@@ -148,7 +148,7 @@ Fs := [].{
 
 	## The working directory.
 	cwd! : () => Str
-	cwd! = || Env.cwd!({})
+	cwd! = || Env.cwd!()
 
 	## Whether something is at `path` (a symbolic link counts as what it links to).
 	exists! : Str => Bool

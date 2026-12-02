@@ -53,7 +53,7 @@ view! = |_| {
 					_ = Solid.set_interval!(
 						250,
 						|| {
-							left = Pomodoro.left(until, Time.now_millis!({}))
+							left = Pomodoro.left(until, Time.now_millis!())
 							set_left!(left)
 							if (left == 0) ended!() else {}
 						},
@@ -64,10 +64,10 @@ view! = |_| {
 			},
 	)
 
-	start! = || set_clock!(Until(Time.now_millis!({}) + left!().to_i64_wrap()))
+	start! = || set_clock!(Until(Time.now_millis!() + left!().to_i64_wrap()))
 	pause! = || {
 		match clock!() {
-			Until(until) => set_left!(Pomodoro.left(until, Time.now_millis!({})))
+			Until(until) => set_left!(Pomodoro.left(until, Time.now_millis!()))
 			Paused => {}
 		}
 		set_clock!(Paused)

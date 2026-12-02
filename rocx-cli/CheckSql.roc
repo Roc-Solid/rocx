@@ -102,7 +102,7 @@ CheckSql := [].{
 			Ok(Said(said)) => {
 				# Under rocx dev (`--quiet`) at a terminal, a check that found nothing is a step's line
 				# (D-107); plain, the line an editor reads as rocx's own.
-				styled = Term.styled!({})
+				styled = Term.styled!()
 				lines =
 					match said.lines {
 						[only] if styled and options.quiet and said.ok and only.ends_with(": no problems") =>
@@ -159,7 +159,7 @@ CheckSql := [].{
 			Ok(built) => return Err(Failed("${Text.trim_end(Str.join_with(built.said, "\n"))}\nrocx build failed"))
 			Err(Problem(message)) => return Err(Failed("Error: ${message}\nrocx build failed"))
 		}
-		target = Hosts.native_target!({})
+		target = Hosts.native_target!()
 		Hosts.server_host!(options.rocx, target)?
 		Fs.make_dirs!(Fs.dirname(output))
 		roc = Hosts.roc!(options.rocx)?

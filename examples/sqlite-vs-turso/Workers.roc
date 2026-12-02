@@ -12,7 +12,7 @@ import Sales
 ## leaves that be.
 Workers := [].{
 
-	name = |{}| "bench-worker"
+	name = || "bench-worker"
 	initial = |_key| {}
 
 	## Whether it is ready: its first turn reads its state, so it is asked this before the clock
@@ -68,7 +68,7 @@ Workers := [].{
 				while $i < count {
 					$i = $i + 1
 					bumped = Db.transaction!(
-						|{}| {
+						|| {
 							_ = Kv.increment!("bench:runs", 1, { ttl_ms: 0 })
 							now : Try({ value : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
 							now = Db.one!("select value from counters where id = $1", [Int(counter)])

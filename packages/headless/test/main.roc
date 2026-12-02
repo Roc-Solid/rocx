@@ -13,7 +13,7 @@ import headless.Tab
 page = "data:text/html,<title>Start</title><form onsubmit=\"event.preventDefault(); document.title = 'sent ' + this.elements.note.value\"><label>Note <input name=note></label><button type=button onclick=\"document.title = 'clicked'\">Go</button></form>"
 
 main! = |_| {
-	chrome = Chrome.launch!(Chrome.find!({})?)?
+	chrome = Chrome.launch!(Chrome.find!()?)?
 	tab = Chrome.open!(chrome)?
 	checked = checks!(tab)
 	Tab.close!(tab)
@@ -68,7 +68,7 @@ checks! = |tab| {
 	clipped = Tab.screenshot!(tab, Clip({ x: 10, y: 10, width: 50, height: 20 }))?
 	same((size(clipped, 16), size(clipped, 20)), (100, 40), "a clip's size at scale 2")?
 
-	nowhere = "http://127.0.0.1:${Http.free_port!({}).map_err(|NoPort(why)| Failed(why))?.to_str()}/"
+	nowhere = "http://127.0.0.1:${Http.free_port!().map_err(|NoPort(why)| Failed(why))?.to_str()}/"
 	failed(Tab.goto!(tab, nowhere, 5_000), "${nowhere}: net::ERR_CONNECTION_REFUSED", "a page nothing serves")?
 	Ok({})
 }

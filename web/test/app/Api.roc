@@ -9,20 +9,20 @@ Api := [].{
 	User : { id : U64, name : Str }
 	Post : { title : Str }
 
-	current_user! : {} => User
-	current_user! = |{}| Endpoint.remote("GET", "/api/current_user").read!()
+	current_user! : () => User
+	current_user! = || Endpoint.remote("GET", "/api/current_user").read!()
 
 	posts_of! : U64 => List(Post)
 	posts_of! = |id| Endpoint.remote("GET", "/api/posts_of/${id.to_str()}").read!()
 
-	friends! : {} => List(Str)
-	friends! = |{}| Endpoint.remote("GET", "/api/friends").read!()
+	friends! : () => List(Str)
+	friends! = || Endpoint.remote("GET", "/api/friends").read!()
 
-	likes! : {} => U64
-	likes! = |{}| Endpoint.remote("GET", "/api/likes").read!()
+	likes! : () => U64
+	likes! = || Endpoint.remote("GET", "/api/likes").read!()
 
-	notifications! : {} => U64
-	notifications! = |{}| Endpoint.remote("GET", "/api/notifications").read!()
+	notifications! : () => U64
+	notifications! = || Endpoint.remote("GET", "/api/notifications").read!()
 
 	## Renames who you are, from a handler: the new name, or why there is none.
 	rename! : Str => Str

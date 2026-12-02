@@ -40,9 +40,9 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 	## `SLACK_API_URL`, else `https://slack.com/api`: tests point it at a stand-in).
 	Options := {
 		on_message! : Chat.Message, Slack => Try({}, Str),
-		bot_token! : ({} => Str) ?? bot_token_from_env!,
-		app_token! : ({} => Str) ?? app_token_from_env!,
-		signing_secret! : ({} => Str) ?? signing_secret_from_env!,
+		bot_token! : (() => Str) ?? bot_token_from_env!,
+		app_token! : (() => Str) ?? app_token_from_env!,
+		signing_secret! : (() => Str) ?? signing_secret_from_env!,
 		api_url : Str ?? "",
 		required : Bool ?? Bool.True,
 	}
@@ -63,17 +63,17 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 		handler! = options.on_message!
 		{
 			name: "slack",
-			starts: [|_context| keep!({ bot_token: bot_token!({}), app_token: app_token!({}), signing_secret: signing_secret!({}), api_url: api_url, required: required })],
-			loops: [{ name: "slack.worker", run!: |_context| worker!(handler!) }, { name: "slack.socket", run!: |_context| socket!({}) }],
-			checks: [{ name: "slack.bot", run!: |_context| check!({}) }],
+			starts: [|_context| keep!({ bot_token: bot_token!(), app_token: app_token!(), signing_secret: signing_secret!(), api_url: api_url, required: required })],
+			loops: [{ name: "slack.worker", run!: |_context| worker!(handler!) }, { name: "slack.socket", run!: |_context| socket!() }],
+			checks: [{ name: "slack.bot", run!: |_context| check!() }],
 		}
 	}
 
 	## The bot's client, for a message the app sends on its own (a reminder, a report): `Off`
 	## without the plugin or a bot token.
-	client! : {} => Try(Slack, [Off])
-	client! = |{}| {
-		settings = settings!({})
+	client! : () => Try(Slack, [Off])
+	client! = || {
+		settings = settings!()
 		if (settings.bot_token.is_empty()) Err(Off) else Ok(client_of(settings))
 	}
 
@@ -86,13 +86,13 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 		if request.method != Post {
 			Endpoint.not_allowed(request, [Post])
 		} else {
-			settings = settings!({})
+			settings = settings!()
 			signed = Events.signed({
 				secret: settings.signing_secret,
 				timestamp: header(request, "x-slack-request-timestamp"),
 				signature: header(request, "x-slack-signature"),
 				body: request.body,
-				now_s: Time.now_millis!({}) // 1000,
+				now_s: Time.now_millis!() // 1000,
 			})
 			if settings.signing_secret.is_empty() or !signed {
 				Server.response({ status: 401, body: Text("not a request of Slack's") })
@@ -264,14 +264,14 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 Given : { bot_token : Str, app_token : Str, signing_secret : Str, api_url : Str, required : Bool }
 
 ## The bot's credentials, from the environment; "" for one that isn't set.
-bot_token_from_env! : {} => Str
-bot_token_from_env! = |{}| Env.var!("SLACK_BOT_TOKEN") ?? ""
+bot_token_from_env! : () => Str
+bot_token_from_env! = || Env.var!("SLACK_BOT_TOKEN") ?? ""
 
-app_token_from_env! : {} => Str
-app_token_from_env! = |{}| Env.var!("SLACK_APP_TOKEN") ?? ""
+app_token_from_env! : () => Str
+app_token_from_env! = || Env.var!("SLACK_APP_TOKEN") ?? ""
 
-signing_secret_from_env! : {} => Str
-signing_secret_from_env! = |{}| Env.var!("SLACK_SIGNING_SECRET") ?? ""
+signing_secret_from_env! : () => Str
+signing_secret_from_env! = || Env.var!("SLACK_SIGNING_SECRET") ?? ""
 
 Settings : { bot_token : Str, app_token : Str, signing_secret : Str, api : Str, bot_user : Str, bot_id : Str, bot_name : Str }
 
@@ -304,7 +304,7 @@ keep! = |given| {
 		bot_name: "",
 	}
 	if resolved.bot_token.is_empty() {
-		if refused({ token: resolved.bot_token, dev: Env.dev!({}), required: given.required }) {
+		if refused({ token: resolved.bot_token, dev: Env.dev!(), required: given.required }) {
 			Err("no SLACK_BOT_TOKEN: the Slack plugin needs its bot's token (xoxb-…), in the environment or from its bot_token! (or `required: Bool.False`, for an app whose bot is optional)")
 		} else {
 			Plugin.keep!(settings_key, Json.to_str(resolved))
@@ -329,8 +329,8 @@ refused : { token : Str, dev : Bool, required : Bool } -> Bool
 refused = |start| start.token.is_empty() and !start.dev and start.required
 
 ## The settings the start kept; none (off) without the plugin.
-settings! : {} => Settings
-settings! = |{}| {
+settings! : () => Settings
+settings! = || {
 	none : Settings
 	none = { bot_token: "", app_token: "", signing_secret: "", api: "https://slack.com/api", bot_user: "", bot_id: "", bot_name: "" }
 	match Plugin.kept!(settings_key) {
@@ -347,9 +347,9 @@ client_of : Settings -> Slack
 client_of = |settings| { token: settings.bot_token, api: settings.api, bot_user: settings.bot_user, bot_id: settings.bot_id }
 
 ## Said on the log once the server has started.
-check! : {} => Try(Str, Str)
-check! = |{}| {
-	settings = settings!({})
+check! : () => Try(Str, Str)
+check! = || {
+	settings = settings!()
 	if settings.bot_token.is_empty() {
 		Ok("Slack off: no SLACK_BOT_TOKEN")
 	} else {
@@ -382,13 +382,13 @@ queued! = |id, event| {
 ## once and its event queued. A new connection when Slack asks for one (`disconnect`), at once; when
 ## the connection breaks, after a wait that doubles each time (a second, then two, up to a minute),
 ## until the server stops.
-socket! : {} => {}
-socket! = |{}| {
+socket! : () => {}
+socket! = || {
 	var $wait = 1_000
 	var $going = Bool.True
 	while $going {
-		settings = settings!({})
-		if settings.app_token.is_empty() or settings.bot_token.is_empty() or Plugin.stopping!({}) {
+		settings = settings!()
+		if settings.app_token.is_empty() or settings.bot_token.is_empty() or Plugin.stopping!() {
 			$going = Bool.False
 		} else {
 			match connected!(settings) {
@@ -423,7 +423,7 @@ connected! = |settings| {
 	var $result = Ok(Again)
 	var $open = Bool.True
 	while $open {
-		if Plugin.stopping!({}) {
+		if Plugin.stopping!() {
 			WebSocket.close!($socket, 1000, "the server is stopping")
 			$result = Ok(Stopping)
 			$open = Bool.False
@@ -484,14 +484,14 @@ worker! = |handler!| {
 		for queued in reversed(newest_first) {
 			handled!(queued, handler!)
 		}
-		$going = !Plugin.stopping!({}) and Live.next!(2_000) != Gone
+		$going = !Plugin.stopping!() and Live.next!(2_000) != Gone
 	}
 }
 
 ## One event, handed to the handler when it is a message for the bot.
 handled! : Queued, (Chat.Message, Slack => Try({}, Str)) => {}
 handled! = |queued, handler!| {
-	settings = settings!({})
+	settings = settings!()
 	event = JsonValue.parse(queued.event) ?? Null
 	match Events.message(event, { bot_user: settings.bot_user }) {
 		Err(Skipped) => {}

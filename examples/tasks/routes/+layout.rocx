@@ -19,7 +19,7 @@ import ../components/Avatar
 view! = |{ meta, children, .. }| {
 	team = Api.get_api_team({})
 	team! = create_memo!(|| team.read!())
-	story! = create_memo!(|| Router.location!({}).path.starts_with("/__rocx/stories/"))
+	story! = create_memo!(|| Router.location!().path.starts_with("/__rocx/stories/"))
 	<>
 		<!doctype html>
 		<html lang="en">

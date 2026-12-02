@@ -18,7 +18,7 @@ label = |subscription| if (subscription) "Subscribe" else "Buy"
 view! = |_| {
 	# What the page shows (`GET /api`).
 	offer! = create_memo!(|| Api.get_api({}).read!())
-	search = use_search_params!({})
+	search = use_search_params!()
 	checkout = Api.post_api_billing_checkout({})
 	buying = use_submission!(checkout)
 	<main>

@@ -11,7 +11,7 @@ import ../components/Nav
 ## A story (a dev build's catalog, /__rocx/stories/…) is the component alone, without the bar.
 view! = |{ meta, children, .. }| {
 	me! = create_memo!(|| Api.get_api_me({}).read!())
-	story! = create_memo!(|| Router.location!({}).path.starts_with("/__rocx/stories/"))
+	story! = create_memo!(|| Router.location!().path.starts_with("/__rocx/stories/"))
 	<>
 		<!doctype html>
 		<html lang="en">

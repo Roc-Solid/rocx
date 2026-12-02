@@ -14,7 +14,7 @@ import ../../../Generated/Api
 meta = { title: "Sign in · Status" }
 
 view! = |_| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	sign_in = Api.post_api_admin_sign_in({})
 	submission = use_submission!(sign_in)
 	<section class="sign-in">

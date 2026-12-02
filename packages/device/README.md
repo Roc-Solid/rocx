@@ -25,7 +25,7 @@ import Generated/App
 
 program = App.program({
 	# …
-	plugins: [AudioPlayer.plugin({}), Vibrator.plugin({}), LocalStore.plugin({})],
+	plugins: [AudioPlayer.plugin(), Vibrator.plugin(), LocalStore.plugin()],
 })
 ```
 
@@ -45,22 +45,22 @@ import device.Local
 ## API
 
 `Audio`, `Vibrate` and `Local` are compiled by both halves (`main.roc` and `browser.roc` list them);
-the plugins by the server's half alone (`main.roc`). Each plugin takes `{}` though it has no options:
+the plugins by the server's half alone (`main.roc`). Each plugin is a function of no arguments (`AudioPlayer.plugin()`):
 a plugin is generic in the app's context type, and in Roc a plain value can have only one type.
 
 | Module | Function | What it does |
 |---|---|---|
 | `Audio` | `play! : Str => {}` | Plays the sound file at the URL, at its own volume and speed. |
 | | `play_with! : Str, { volume : F64, rate : F64 } => {}` | Plays it at a `volume` (0 to 1) and a `rate` (2.0 is twice as fast, and an octave higher). |
-| `AudioPlayer` | `plugin : {} -> Plugin.Value(context)` | The audio plugin: `static/audio.js`, the player, at `/rocx/plugins/audio/audio.js`. |
+| `AudioPlayer` | `plugin : () -> Plugin.Value(context)` | The audio plugin: `static/audio.js`, the player, at `/rocx/plugins/audio/audio.js`. |
 | `Vibrate` | `once! : U64 => {}` | Buzzes once for that many milliseconds: `pattern!([ms])`. |
 | | `pattern! : List(U64) => {}` | Buzzes in a pattern: milliseconds on, off, on…, as `navigator.vibrate` takes them. Each step is cut to 10 s, and only the first 32 play. |
-| `Vibrator` | `plugin : {} -> Plugin.Value(context)` | The vibrate plugin: `static/vibrate.js`, at `/rocx/plugins/vibrate/vibrate.js`. |
+| `Vibrator` | `plugin : () -> Plugin.Value(context)` | The vibrate plugin: `static/vibrate.js`, at `/rocx/plugins/vibrate/vibrate.js`. |
 | `Local` | `signal! : Str, a => ((() => a), (a => {}))` | A signal kept under the key: `default` until what the device keeps is read (once the page is drawn), and when it keeps nothing there or something that isn't `a`'s JSON. Each `set!` keeps the value at once. `a` has `==` and JSON both ways. |
-| | `loaded! : {} => (() => Bool)` | Whether the page's kept signals hold what the device keeps: false while the server renders and a browser hydrates, true once the page is drawn. Ask for it after the page's `signal!`s. |
+| | `loaded! : () => (() => Bool)` | Whether the page's kept signals hold what the device keeps: false while the server renders and a browser hydrates, true once the page is drawn. Ask for it after the page's `signal!`s. |
 | | `read! : Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])` | What the device keeps under the key, now. |
 | | `write! : Str, a => Try({}, [NotKept, Unanswered])` | Keeps the value under the key, now. |
-| `LocalStore` | `plugin : {} -> Plugin.Value(context)` | The local plugin: `static/local.js`, at `/rocx/plugins/local/local.js`. |
+| `LocalStore` | `plugin : () -> Plugin.Value(context)` | The local plugin: `static/local.js`, at `/rocx/plugins/local/local.js`. |
 
 Every page loads a listed plugin's script before `start.js`, so what it registers is there before
 the page wakes.

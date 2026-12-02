@@ -46,12 +46,12 @@ Store := [].{
 	## of each. Two sweeps at once can't claim one monitor twice: SQLite's writes take turns. Due
 	## again an interval later, less a few seconds, so a monitor every 30 s is checked every 30 s by a
 	## sweep every 10 s, not every 40.
-	claim_due! : {} => Try(List(I64), [DbErr(Str), BadRow(Str)])
-	claim_due! = |{}| {
+	claim_due! : () => Try(List(I64), [DbErr(Str), BadRow(Str)])
+	claim_due! = || {
 		rows : Try(List({ id : I64 }), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
 			"update monitors set next_check_at = $1 + interval_s * 1000 - 5000 where not paused and next_check_at <= $1 returning id",
-			[Int(Time.now_millis!({}))],
+			[Int(Time.now_millis!())],
 		)
 		Ok(rows?.map(|row| row.id))
 	}
@@ -73,8 +73,8 @@ Store := [].{
 	record! : Store.Monitor, Store.Found, (I64, [Opened, Closed] => Try({}, [DbErr(Str), BadRow(Str), JobErr(Str)])) => Try(Store.Outcome, [DbErr(Str), BadRow(Str), JobErr(Str)])
 	record! = |monitor, found, alert!|
 		Db.transaction!(
-			|{}| {
-				now_ms = Time.now_millis!({})
+			|| {
+				now_ms = Time.now_millis!()
 				status = if (found.status == 0) Null else Int(found.status.to_i64_wrap())
 				_ = Db.run!(
 					"insert into checks (monitor_id, at, up, status, latency_ms, error) values ($1, $2, $3, $4, $5, $6)",
@@ -145,11 +145,11 @@ Store := [].{
 	## Rolls every day before today up into `daily` (a day rolled up stays as it was: its checks are
 	## all in by then), then deletes the checks older than a week whose day is rolled up. How many
 	## days it rolled up, and how many checks it deleted.
-	roll_up! : {} => Try({ days : U64, deleted : U64 }, [DbErr(Str)])
-	roll_up! = |{}|
+	roll_up! : () => Try({ days : U64, deleted : U64 }, [DbErr(Str)])
+	roll_up! = ||
 		Db.transaction!(
-			|{}| {
-				now_ms = Time.now_millis!({})
+			|| {
+				now_ms = Time.now_millis!()
 				# Today began at midnight UTC: a whole number of days since the epoch.
 				today_ms = now_ms // day_ms * day_ms
 				days = Db.run!(
@@ -167,13 +167,13 @@ Store := [].{
 	# ---- The status page ----
 
 	## The days since the epoch today (UTC), and the moment now.
-	now! : {} => Try({ today : U64, now : Str }, Store.Problem)
-	now! = |{}| Db.one!("select $1 / ${day_ms.to_str()} as today, ${iso("$1")} as now", [Int(Time.now_millis!({}))])
+	now! : () => Try({ today : U64, now : Str }, Store.Problem)
+	now! = || Db.one!("select $1 / ${day_ms.to_str()} as today, ${iso("$1")} as now", [Int(Time.now_millis!())])
 
 	## Every monitor, by group and then as they were added, with its last check and whether it has
 	## an open incident.
-	rows! : {} => Try(List(Store.Row), [DbErr(Str), BadRow(Str)])
-	rows! = |{}| {
+	rows! : () => Try(List(Store.Row), [DbErr(Str), BadRow(Str)])
+	rows! = || {
 		rows : Try(List({ id : I64, name : Str, group_name : Str, paused : Bool, last_up : Db.Nullable(Bool), last_at : Str, last_latency_ms : U64, open : I64 }), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
 			"select m.id, m.name, m.group_name, m.paused, c.up as last_up, coalesce(${iso("c.at")}, '') as last_at, coalesce(c.latency_ms, 0) as last_latency_ms, exists (select 1 from incidents i where i.monitor_id = m.id and i.closed_at is null) as open from monitors m left join checks c on ${last_check} order by (select min(id) from monitors g where g.group_name = m.group_name), m.id",
@@ -183,14 +183,14 @@ Store := [].{
 	}
 
 	## Each monitor's checks in the last 24 hours, and how many passed.
-	last_day! : {} => Try(List({ monitor : I64, checks : U64, up : U64 }), [DbErr(Str), BadRow(Str)])
-	last_day! = |{}| Db.all!("select monitor_id as monitor, count(*) as checks, count(*) filter (where up) as up from checks where at > $1 group by 1", [Int(Time.now_millis!({}) - day_ms)])
+	last_day! : () => Try(List({ monitor : I64, checks : U64, up : U64 }), [DbErr(Str), BadRow(Str)])
+	last_day! = || Db.all!("select monitor_id as monitor, count(*) as checks, count(*) filter (where up) as up from checks where at > $1 group by 1", [Int(Time.now_millis!() - day_ms)])
 
 	## Each monitor's last 90 days: the days rolled up, and the days counted from the checks kept
 	## (`Uptime.combine` puts them together).
-	days! : {} => Try({ rolled : List(Store.DayRow), raw : List(Store.DayRow) }, [DbErr(Str), BadRow(Str)])
-	days! = |{}| {
-		now_ms = Time.now_millis!({})
+	days! : () => Try({ rolled : List(Store.DayRow), raw : List(Store.DayRow) }, [DbErr(Str), BadRow(Str)])
+	days! = || {
+		now_ms = Time.now_millis!()
 		rolled : Try(List(Store.DayRow), [DbErr(Str), BadRow(Str)])
 		rolled = Db.all!("select monitor_id as monitor, day, checks, up, latency_ms_sum from daily where day > ${day("$1")}", [Int(now_ms - 90 * day_ms)])
 		raw : Try(List(Store.DayRow), [DbErr(Str), BadRow(Str)])
@@ -203,18 +203,18 @@ Store := [].{
 
 	## Each monitor's average latency of the checks that passed, an hour at a time over the last
 	## 24 (`hours_ago` 0 is the last hour).
-	hourly! : {} => Try(List({ monitor : I64, hours_ago : U64, latency_ms : U64 }), [DbErr(Str), BadRow(Str)])
-	hourly! = |{}|
+	hourly! : () => Try(List({ monitor : I64, hours_ago : U64, latency_ms : U64 }), [DbErr(Str), BadRow(Str)])
+	hourly! = ||
 		Db.all!(
 			"select monitor_id as monitor, max(0, ($1 - at) / 3600000) as hours_ago, cast(round(avg(latency_ms)) as integer) as latency_ms from checks where at > $1 - ${day_ms.to_str()} and up group by 1, 2",
-			[Int(Time.now_millis!({}))],
+			[Int(Time.now_millis!())],
 		)
 
 	## The incidents open now and those closed in the last 14 days, newest first, with their
 	## updates, newest first; or one monitor's of the last 90 days (`monitor` not 0).
 	incidents! : I64 => Try({ incidents : List(Store.IncidentRow), updates : List(Store.UpdateRow) }, [DbErr(Str), BadRow(Str)])
 	incidents! = |monitor| {
-		now_ms = Time.now_millis!({})
+		now_ms = Time.now_millis!()
 		which = "(i.closed_at is null or i.closed_at > $2 - ${(14 * day_ms).to_str()}) and $1 = 0 or i.monitor_id = $1 and i.opened_at > $2 - ${(90 * day_ms).to_str()}"
 		incidents : Try(List(Store.IncidentRow), [DbErr(Str), BadRow(Str)])
 		incidents = Db.all!("${incident_columns} where ${which} order by i.opened_at desc limit 20", [Int(monitor), Int(now_ms)])
@@ -230,7 +230,7 @@ Store := [].{
 	incident! : I64 => Try({ incident : Store.IncidentRow, updates : List(Store.UpdateRow) }, Store.Problem)
 	incident! = |id| {
 		incident : Store.IncidentRow
-		incident = Db.one!("${incident_columns} where i.id = $1", [Int(id), Int(Time.now_millis!({}))])?
+		incident = Db.one!("${incident_columns} where i.id = $1", [Int(id), Int(Time.now_millis!())])?
 		updates : Try(List(Store.UpdateRow), [DbErr(Str), BadRow(Str)])
 		updates = Db.all!("select incident_id as incident, ${iso("at")} as at, state, body, author from incident_updates where incident_id = $1 order by incident_updates.at desc, id desc", [Int(id)])
 		Ok({ incident, updates: updates? })
@@ -248,7 +248,7 @@ Store := [].{
 	latency! = |id|
 		Db.all!(
 			"select max(0, ($2 - at) / 1800000) as slot, cast(round(avg(latency_ms)) as integer) as latency_ms from checks where monitor_id = $1 and at > $2 - ${day_ms.to_str()} and up group by 1",
-			[Int(id), Int(Time.now_millis!({}))],
+			[Int(id), Int(Time.now_millis!())],
 		)
 
 	## A monitor's failed checks over the last 7 days, by day (`days_ago` 0 is today) and hour (UTC).
@@ -256,7 +256,7 @@ Store := [].{
 	failures! = |id|
 		Db.all!(
 			"select max(0, $2 / ${day_ms.to_str()} - at / ${day_ms.to_str()}) as days_ago, at / 3600000 % 24 as hour, count(*) as failed from checks where monitor_id = $1 and not up and at / ${day_ms.to_str()} > $2 / ${day_ms.to_str()} - 7 group by 1, 2",
-			[Int(id), Int(Time.now_millis!({}))],
+			[Int(id), Int(Time.now_millis!())],
 		)
 
 	## A monitor's last 20 checks, the newest first.
@@ -281,8 +281,8 @@ Store := [].{
 	}
 
 	## Every subscriber's address and unsubscribe token.
-	subscribers! : {} => Try(List({ id : I64, email : Str, token : Str }), [DbErr(Str), BadRow(Str)])
-	subscribers! = |{}| Db.all!("select id, email, token from subscribers order by id", [])
+	subscribers! : () => Try(List({ id : I64, email : Str, token : Str }), [DbErr(Str), BadRow(Str)])
+	subscribers! = || Db.all!("select id, email, token from subscribers order by id", [])
 
 	## The subscriber with `id`, still subscribed.
 	subscriber! : I64 => Try({ email : Str, token : Str }, Store.Problem)
@@ -291,8 +291,8 @@ Store := [].{
 	# ---- The admin's ----
 
 	## Every monitor, as the admin's page lists it.
-	admin_rows! : {} => Try(List({ id : I64, name : Str, url : Str, method : Str, interval_s : U64, paused : Bool, streak : U64, last_up : Db.Nullable(Bool), last_at : Str, open : Bool }), [DbErr(Str), BadRow(Str)])
-	admin_rows! = |{}| {
+	admin_rows! : () => Try(List({ id : I64, name : Str, url : Str, method : Str, interval_s : U64, paused : Bool, streak : U64, last_up : Db.Nullable(Bool), last_at : Str, open : Bool }), [DbErr(Str), BadRow(Str)])
+	admin_rows! = || {
 		rows : Try(List({ id : I64, name : Str, url : Str, method : Str, interval_s : U64, paused : Bool, streak : U64, last_up : Db.Nullable(Bool), last_at : Str, open : I64 }), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
 			"select m.id, m.name, m.url, m.method, m.interval_s, m.paused, m.streak, c.up as last_up, coalesce(${iso("c.at")}, '') as last_at, exists (select 1 from incidents i where i.monitor_id = m.id and i.closed_at is null) as open from monitors m left join checks c on ${last_check} order by m.group_name, m.id",
@@ -302,8 +302,8 @@ Store := [].{
 	}
 
 	## How many subscribers there are.
-	subscriber_count! : {} => Try(U64, Store.Problem)
-	subscriber_count! = |{}| {
+	subscriber_count! : () => Try(U64, Store.Problem)
+	subscriber_count! = || {
 		row : { count : U64 }
 		row = Db.one!("select count(*) as count from subscribers", [])?
 		Ok(row.count)
@@ -313,7 +313,7 @@ Store := [].{
 	toggle_pause! : I64 => Try(Bool, Store.Problem)
 	toggle_pause! = |id| {
 		row : { paused : Bool }
-		row = Db.one!("update monitors set paused = not paused, next_check_at = $2 where id = $1 returning paused", [Int(id), Int(Time.now_millis!({}))])?
+		row = Db.one!("update monitors set paused = not paused, next_check_at = $2 where id = $1 returning paused", [Int(id), Int(Time.now_millis!())])?
 		Ok(row.paused)
 	}
 
@@ -323,8 +323,8 @@ Store := [].{
 	post_update! : I64, Incident.Stage, Str, Str, (I64, [Opened, Closed] => Try({}, [DbErr(Str), BadRow(Str), JobErr(Str)])) => Try({}, [NotFound, DbErr(Str), BadRow(Str), JobErr(Str)])
 	post_update! = |id, stage, body, author, alert!|
 		Db.transaction!(
-			|{}| {
-				now_ms = Time.now_millis!({})
+			|| {
+				now_ms = Time.now_millis!()
 				_open : { id : I64 }
 				_open = Db.one!("select id from incidents where id = $1 and closed_at is null", [Int(id)])?
 				_ = Db.run!("insert into incident_updates (incident_id, at, state, body, author) values ($1, $2, $3, $4, $5)", [Int(id), Int(now_ms), Text(Incident.stage_name(stage)), Text(body), Text(author)])?

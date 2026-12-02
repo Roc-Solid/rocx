@@ -29,7 +29,7 @@ view! = |{ params, .. }| {
 	page = Api.get_api_lists_id({ id: params.id })
 	sheet! : () => Tasks.Sheet
 	sheet! = create_memo!(|| page.read!())
-	address = use_search_params!({})
+	address = use_search_params!()
 	filter! = create_memo!(|| Tasks.filter_named(address.get!("show") ?? ""))
 	<Board list={params.id} sheet!={sheet!()} stale!={is_pending!(sheet!)} reload!={refresh!(sheet!)} filter!={filter!()} />
 }

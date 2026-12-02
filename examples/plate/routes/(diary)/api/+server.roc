@@ -7,6 +7,6 @@ import ../../../Store
 ## day.
 get! : { request : Server.Request, params : {}, context : {} } => Try(Plate.Day, Endpoint.Refusal)
 get! = |_| {
-	today = Store.today!({})?
+	today = Store.today!()?
 	Ok(Store.day!(today)?)
 }

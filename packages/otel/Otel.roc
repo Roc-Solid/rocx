@@ -27,7 +27,7 @@ Otel := [].{
 	## `headers!` finds them as the server starts, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` or else
 	## `OTEL_EXPORTER_OTLP_HEADERS` from the environment, unless the app gives a function of its own
 	## (D-177).
-	Options := { headers! : ({} => Str) ?? headers_from_env! }
+	Options := { headers! : (() => Str) ?? headers_from_env! }
 
 	## The plugin: its start reads the `OTEL_*` settings once (`Config`; the headers from
 	## `headers!`), its check says where the metrics go (`otel.metrics`, on the log), and its loop
@@ -37,15 +37,15 @@ Otel := [].{
 	##     plugins: [Otel.plugin({})],
 	##
 	##     # routes/+middleware.roc
-	##     middleware = Otel.middleware({}).then(Middlewares.default)
+	##     middleware = Otel.middleware().then(Middlewares.default)
 	plugin : Otel.Options -> Plugin.Value(context)
 	plugin = |options| {
 		headers! = options.headers!
 		{
 			name: "otel",
-			starts: [|_context| started!(headers!({}))],
-			checks: [{ name: "otel.metrics", run!: |_context| checked!({}) }, { name: "otel.traces", run!: |_context| traces_checked!({}) }],
-			loops: [{ name: "otel.export", run!: |_context| exporter!({}) }, { name: "otel.spans", run!: |_context| spans_exporter!({}) }],
+			starts: [|_context| started!(headers!())],
+			checks: [{ name: "otel.metrics", run!: |_context| checked!() }, { name: "otel.traces", run!: |_context| traces_checked!() }],
+			loops: [{ name: "otel.export", run!: |_context| exporter!() }, { name: "otel.spans", run!: |_context| spans_exporter!() }],
 		}
 	}
 
@@ -81,14 +81,14 @@ Otel := [].{
 	## Times every request it runs around (`request_duration`). First in the app's middleware
 	## (routes/+middleware.roc), so it times the rest too:
 	##
-	##     middleware = Otel.middleware({}).then(Middlewares.default)
-	middleware : {} -> Middleware(context, context)
-	middleware = |{}|
+	##     middleware = Otel.middleware().then(Middlewares.default)
+	middleware : () -> Middleware(context, context)
+	middleware = ||
 		Middleware.make(
 			|request, context, next!| {
-				started = Time.now_nanos!({})
+				started = Time.now_nanos!()
 				answer = next!(request, context)
-				took = Time.now_nanos!({}) - started
+				took = Time.now_nanos!() - started
 				Otel.record!(Otel.request_duration, took.to_dec() / 1_000_000_000.0, [("http.request.method", method_of(request)), ("http.route", request.route), ("http.response.status_code", answer.status.to_str())])
 				answer
 			},
@@ -113,17 +113,17 @@ headers_key = "otel:headers"
 
 ## The headers the variables give: `OTEL_EXPORTER_OTLP_METRICS_HEADERS`, or else
 ## `OTEL_EXPORTER_OTLP_HEADERS`; "" for none.
-headers_from_env! : {} => Str
-headers_from_env! = |{}| Env.var!("OTEL_EXPORTER_OTLP_METRICS_HEADERS") ?? (Env.var!("OTEL_EXPORTER_OTLP_HEADERS") ?? "")
+headers_from_env! : () => Str
+headers_from_env! = || Env.var!("OTEL_EXPORTER_OTLP_METRICS_HEADERS") ?? (Env.var!("OTEL_EXPORTER_OTLP_HEADERS") ?? "")
 
 ## The plugin's start: the headers `headers!` found, and whether metrics are on, kept for
 ## `record!`.
 started! : Str => Try({}, Str)
 started! = |headers| {
 	Plugin.keep!(headers_key, headers)
-	Plugin.keep!(on_key, if (settings!({}).is_ok()) "on" else "off")
+	Plugin.keep!(on_key, if (settings!().is_ok()) "on" else "off")
 	# Traces (D-199): the spans that finish kept for the loop that sends them.
-	if (trace_settings!({}).is_ok()) Trace.subscribe!(subscriber) else {}
+	if (trace_settings!().is_ok()) Trace.subscribe!(subscriber) else {}
 	Ok({})
 }
 
@@ -141,18 +141,18 @@ spans_at_once : U64
 spans_at_once = 512
 
 ## The plugin's check for traces: where the spans go, or why they don't.
-traces_checked! : {} => Try(Str, Str)
-traces_checked! = |{}|
-	match trace_settings!({}) {
+traces_checked! : () => Try(Str, Str)
+traces_checked! = ||
+	match trace_settings!() {
 		Ok(settings) => Ok("traces sent to ${settings.endpoint}")
 		Err(Off) => Ok("traces off: no endpoint, or OTEL_SDK_DISABLED or OTEL_TRACES_EXPORTER=none says so")
 	}
 
 ## Where spans go (`Config.traces`), the headers as the metrics' (the plugin's `headers!`, unless
 ## `OTEL_EXPORTER_OTLP_TRACES_HEADERS` names its own).
-trace_settings! : {} => Try(Config.TraceSettings, [Off])
-trace_settings! = |{}| {
-	headers = Plugin.kept!(headers_key) ?? headers_from_env!({})
+trace_settings! : () => Try(Config.TraceSettings, [Off])
+trace_settings! = || {
+	headers = Plugin.kept!(headers_key) ?? headers_from_env!()
 	var $found = [("OTEL_EXPORTER_OTLP_HEADERS", headers)]
 	for name in Config.variables {
 		if name != "OTEL_EXPORTER_OTLP_HEADERS" and name != "OTEL_EXPORTER_OTLP_METRICS_HEADERS" {
@@ -170,9 +170,9 @@ trace_settings! = |{}| {
 ## The plugin's loop for spans, for as long as the server runs: every five seconds, and as the
 ## server stops, the spans that finished sent, so many at once; spans dropped (taken too seldom)
 ## said on the log.
-spans_exporter! : {} => {}
-spans_exporter! = |{}|
-	match trace_settings!({}) {
+spans_exporter! : () => {}
+spans_exporter! = ||
+	match trace_settings!() {
 		Err(Off) => {}
 		Ok(settings) => {
 			var $going = Bool.True
@@ -211,18 +211,18 @@ spans_sent! = |settings, spans| {
 }
 
 ## The plugin's check: where the metrics go, or why they don't.
-checked! : {} => Try(Str, Str)
-checked! = |{}|
-	match settings!({}) {
+checked! : () => Try(Str, Str)
+checked! = ||
+	match settings!() {
 		Ok(settings) => Ok("sent to ${settings.endpoint} every ${(settings.interval_ms // 1000).to_str()} s")
 		Err(Off) => Ok("off: OTEL_EXPORTER_OTLP_ENDPOINT isn't set, or OTEL_SDK_DISABLED or OTEL_METRICS_EXPORTER=none says so")
 	}
 
 ## The settings the environment gives (`Config`), with the headers the plugin's start found
 ## (without the plugin, the environment's), or `Err(Off)`.
-settings! : {} => Try(Config.Settings, [Off])
-settings! = |{}| {
-	headers = Plugin.kept!(headers_key) ?? headers_from_env!({})
+settings! : () => Try(Config.Settings, [Off])
+settings! = || {
+	headers = Plugin.kept!(headers_key) ?? headers_from_env!()
 	var $found = [("OTEL_EXPORTER_OTLP_METRICS_HEADERS", headers)]
 	for name in Config.variables {
 		if name != "OTEL_EXPORTER_OTLP_METRICS_HEADERS" and name != "OTEL_EXPORTER_OTLP_HEADERS" {
@@ -240,13 +240,13 @@ settings! = |{}| {
 ## The plugin's loop, for as long as the server runs: each second the measurements waiting added to
 ## the sums (kept here, in the loop's own memory); every export interval, and as the server stops,
 ## the sums sent; measurements dropped since the last export (`Points.add`'s) said on the log.
-exporter! : {} => {}
-exporter! = |{}|
-	match settings!({}) {
+exporter! : () => {}
+exporter! = ||
+	match settings!() {
 		Err(Off) => {}
 		Ok(settings) => {
 			step = U64.min(drain_ms, settings.interval_ms)
-			var $state = { ..Points.empty, start_nanos: Time.now_nanos!({}) }
+			var $state = { ..Points.empty, start_nanos: Time.now_nanos!() }
 			var $since_ms = 0
 			var $dropped = 0
 			var $going = Bool.True
@@ -285,12 +285,12 @@ drained! = |state| {
 waited! : U64 => Bool
 waited! = |ms| {
 	var $left = ms
-	var $going = !Plugin.stopping!({})
+	var $going = !Plugin.stopping!()
 	while $going and $left > 0 {
 		step = U64.min($left, 250)
 		Time.sleep!(step)
 		$left = $left - step
-		$going = !Plugin.stopping!({})
+		$going = !Plugin.stopping!()
 	}
 	$going
 }
@@ -302,7 +302,7 @@ send! = |settings, state|
 	if state.series.is_empty() {
 		{}
 	} else {
-		body = Otlp.metrics(settings.resource, state, Time.now_nanos!({}))
+		body = Otlp.metrics(settings.resource, state, Time.now_nanos!())
 		init : Http.Init
 		init = { method: Post, headers: [{ name: "content-type", value: "application/json" }].concat(settings.headers), body: Http.bytes(body.to_utf8()), timeout_ms: settings.timeout_ms, max_bytes: 1_048_576, redirect: Manual }
 		match Http.fetch!(settings.endpoint, init) {

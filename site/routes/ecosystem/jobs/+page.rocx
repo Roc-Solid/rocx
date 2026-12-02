@@ -129,7 +129,7 @@ view! = |_|
 				<code>DbErr</code>:
 			</p>
 			<Code
-				source={"paused = Db.transaction!(|{}| {\n\tchanged = Db.run!(\"update monitors set paused = true where id = $1\", [Int(id)])?\n\tif changed == 0 {\n\t\tErr(NotFound)\n\t} else {\n\t\tJob.enqueue!(Jobs.paused, { monitor: id }, {})?\n\t\tOk({})\n\t}\n})\nmatch paused {\n\tOk({}) => …\n\tErr(NotFound) => …      # your own: no such monitor\n\tErr(DbErr(why)) => …    # a statement's\n\tErr(JobErr(why)) => …   # the queue's\n}"}
+				source={"paused = Db.transaction!(|| {\n\tchanged = Db.run!(\"update monitors set paused = true where id = $1\", [Int(id)])?\n\tif changed == 0 {\n\t\tErr(NotFound)\n\t} else {\n\t\tJob.enqueue!(Jobs.paused, { monitor: id }, {})?\n\t\tOk()\n\t}\n})\nmatch paused {\n\tOk() => …\n\tErr(NotFound) => …      # your own: no such monitor\n\tErr(DbErr(why)) => …    # a statement's\n\tErr(JobErr(why)) => …   # the queue's\n}"}
 				numbers={Bool.False}
 			/>
 
@@ -265,10 +265,10 @@ view! = |_|
 				the last row's id. Everything else the jobs console uses is there for your pages too:
 			</p>
 			<ul>
-				<li><code>Job.get!(id)</code> reads one job; <code>{"Job.counts!({})"}</code> counts the jobs of each kind in each state.</li>
+				<li><code>Job.get!(id)</code> reads one job; <code>{"Job.counts!()"}</code> counts the jobs of each kind in each state.</li>
 				<li><code>Job.retry!(id)</code> queues a failed or canceled job again; <code>{"Job.cancel!(Id(id))"}</code> cancels a queued one, and <code>{"Job.move!(Id(id), Now)"}</code> makes a queued one due now, each answering how many it changed (0 when it wasn't queued).</li>
-				<li><code>{"Cron.schedules!({})"}</code> lists the schedules and when each comes round next; <code>Cron.trigger!(name)</code> queues a schedule's job now.</li>
-				<li><code>{"Job.kinds!({})"}</code> lists the kinds the plugin runs, with their attempts and time limits, <code>{"Job.keeps!({})"}</code> says how long it keeps finished jobs (<code>{"{ keep_done_ms, keep_failed_ms }"}</code>), and <code>Job.changes</code> (<code>rocx:jobs</code>) is the live topic where the workers say what they start and finish: <code>{"<id> running"}</code>, <code>{"<id> done"}</code>, <code>{"<id> queued"}</code> and <code>{"<id> failed"}</code>.</li>
+				<li><code>{"Cron.schedules!()"}</code> lists the schedules and when each comes round next; <code>Cron.trigger!(name)</code> queues a schedule's job now.</li>
+				<li><code>{"Job.kinds!()"}</code> lists the kinds the plugin runs, with their attempts and time limits, <code>{"Job.keeps!()"}</code> says how long it keeps finished jobs (<code>{"{ keep_done_ms, keep_failed_ms }"}</code>), and <code>Job.changes</code> (<code>rocx:jobs</code>) is the live topic where the workers say what they start and finish: <code>{"<id> running"}</code>, <code>{"<id> done"}</code>, <code>{"<id> queued"}</code> and <code>{"<id> failed"}</code>.</li>
 			</ul>
 			<p>A retry of a job in a state it doesn't apply to is a <code>JobErr</code> saying so.</p>
 
@@ -344,7 +344,7 @@ view! = |_|
 			/>
 			<Code
 				title="Queueing"
-				source={"Job.Opts := { when : When ?? Now }                    # Job.enqueue!'s third argument\nJob.KeyedOpts := { key : Str, when : When ?? Now }    # Job.enqueue_keyed!'s\n\nJob.enqueue!(Jobs.welcome, { member: 7 }, {})                                            # now\nJob.enqueue!(Jobs.welcome, { member: 7 }, { when: At(Time.now_millis!({}) + 60_000) })  # a minute from now\nJob.enqueue_keyed!(Jobs.reminder, { member: \"ada\" }, { key: \"reminder:ada\" })           # Ok(Queued), or Ok(Exists)\nJob.cancel!(Key(\"reminder:ada\"))                          # cancels the queued jobs with that key: how many\nJob.move!(Key(\"reminder:ada\"), At(due))                   # the queued one with that key runs then instead\nJob.move!(Id(id), Now)                                     # job id, queued, is due now"}
+				source={"Job.Opts := { when : When ?? Now }                    # Job.enqueue!'s third argument\nJob.KeyedOpts := { key : Str, when : When ?? Now }    # Job.enqueue_keyed!'s\n\nJob.enqueue!(Jobs.welcome, { member: 7 }, {})                                            # now\nJob.enqueue!(Jobs.welcome, { member: 7 }, { when: At(Time.now_millis!() + 60_000) })  # a minute from now\nJob.enqueue_keyed!(Jobs.reminder, { member: \"ada\" }, { key: \"reminder:ada\" })           # Ok(Queued), or Ok(Exists)\nJob.cancel!(Key(\"reminder:ada\"))                          # cancels the queued jobs with that key: how many\nJob.move!(Key(\"reminder:ada\"), At(due))                   # the queued one with that key runs then instead\nJob.move!(Id(id), Now)                                     # job id, queued, is due now"}
 				numbers={Bool.False}
 			/>
 			<TableWrap>

@@ -242,10 +242,10 @@ Storage := [].{
 					Err(BadExpiry)
 				} else {
 					located(key)?
-					expires = Time.now_millis!({}) // 1000 + opts.expires_s.to_i64_wrap()
+					expires = Time.now_millis!() // 1000 + opts.expires_s.to_i64_wrap()
 					method = opts.method.with_ascii_uppercased()
 					signature = signed(secret!(kept), method, key, expires)
-					Ok("${Env.public_url!({})}${opts.at}?method=${method}&key=${escaped(key)}&expires=${expires.to_str()}&signature=${signature}")
+					Ok("${Env.public_url!()}${opts.at}?method=${method}&key=${escaped(key)}&expires=${expires.to_str()}&signature=${signature}")
 				}
 		}
 
@@ -289,7 +289,7 @@ answered! = |named, request| {
 			expected = signed(secret!(kept), method, key, expires)
 			if key.is_empty() or method != Server.method_name(asked) or !Hmac.equal(expected.to_utf8(), param(request.query, "signature").to_utf8()) {
 				plain(403, "This link isn't one the app made for this.")
-			} else if expires < Time.now_millis!({}) // 1000 {
+			} else if expires < Time.now_millis!() // 1000 {
 				plain(403, "This link has expired.")
 			} else if asked == Get {
 				Server.stored(kept.root, key, request, [])

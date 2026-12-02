@@ -243,7 +243,7 @@ test("styles: rocx build writes every <style>, scoped, into Generated/Styles.roc
 		assert.ok(build([dir], { log: (line) => said.push(line) }), said.join("\n"));
 		const none = readFileSync(join(dir, "Generated", "Styles.roc"), "utf8");
 		assert.match(none, /\tcss = ""\n/);
-		assert.match(none, /\tstyle = Html\.empty\(\{\}\)\n/);
+		assert.match(none, /\tstyle = Html\.empty\(\)\n/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

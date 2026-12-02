@@ -41,8 +41,8 @@ Stripe := [].{
 	## API's secret key (`secret_key!`, `STRIPE_SECRET_KEY`) and the webhook endpoint's signing
 	## secret (`webhook_secret!`, `STRIPE_WEBHOOK_SECRET`).
 	Options := {
-		secret_key! : ({} => Str) ?? secret_key_from_env!,
-		webhook_secret! : ({} => Str) ?? webhook_secret_from_env!,
+		secret_key! : (() => Str) ?? secret_key_from_env!,
+		webhook_secret! : (() => Str) ?? webhook_secret_from_env!,
 	}
 
 	## The webhook, a POST to the app's route file that calls it (`routes/stripe/webhook/+server.roc`,
@@ -174,8 +174,8 @@ Stripe := [].{
 		{
 			name: "stripe",
 			migrations: [{ name: "0001_stripe", sql: table }, { name: "0002_refunds", sql: refunds }, { name: "0003_forgotten", sql: forgotten }],
-			starts: [|_context| keys_needed!({ secret_key: secret_key!({}), webhook_secret: webhook_secret!({}) })],
-			checks: [{ name: "stripe.keys", run!: |_context| keys_look!({}) }],
+			starts: [|_context| keys_needed!({ secret_key: secret_key!(), webhook_secret: webhook_secret!() })],
+			checks: [{ name: "stripe.keys", run!: |_context| keys_look!() }],
 			needs: [Database],
 		}
 	}
@@ -193,7 +193,7 @@ Stripe := [].{
 				Payment => "payment"
 				Subscription => "subscription"
 			}
-		public = Env.public_url!({})
+		public = Env.public_url!()
 		form = |customer|
 			StripeRules.checkout_form({
 				mode: mode,
@@ -208,19 +208,19 @@ Stripe := [].{
 			})
 		customer = customer_for!(asked.user, asked.email)?
 		made =
-			match posted!("/v1/checkout/sessions", form(customer), random_key!({})) {
+			match posted!("/v1/checkout/sessions", form(customer), random_key!()) {
 				Err(Refused(_, said)) if StripeRules.no_customer(said) => {
 					# The customer is gone at Stripe (deleted, or the test data cleared): another.
 					Log.warn!("stripe: a customer Stripe doesn't have was forgotten", { user: asked.user, customer: customer })
 					_ = StripeStore.forget!(customer)?
-					again = made_customer!(asked.user, asked.email, random_key!({}))?
-					posted!("/v1/checkout/sessions", form(again), random_key!({}))
+					again = made_customer!(asked.user, asked.email, random_key!())?
+					posted!("/v1/checkout/sessions", form(again), random_key!())
 				}
 				answered => answered
 			}
 		text = made.map_err(stripe_err)?
 		session = StripeRules.session(text).map_err(|why| StripeErr("Stripe's answer wasn't a Checkout Session: ${why}"))?
-		StripeStore.made!({ id: session.id, user: asked.user, customer: if (session.customer.is_empty()) customer else session.customer, mode: mode, prices: Json.to_str(asked.prices), now: Time.now_millis!({}) })?
+		StripeStore.made!({ id: session.id, user: asked.user, customer: if (session.customer.is_empty()) customer else session.customer, mode: mode, prices: Json.to_str(asked.prices), now: Time.now_millis!() })?
 		if (session.url.is_empty()) Err(StripeErr("Stripe's Checkout Session has no URL")) else Ok(session.url)
 	}
 
@@ -232,7 +232,7 @@ Stripe := [].{
 		match StripeStore.customer_of!(user).map_err(unread)? {
 			Missing => Err(NoCustomer)
 			Found(customer) => {
-				text = posted!("/v1/billing_portal/sessions", [("customer", customer), ("return_url", StripeRules.absolute(return_url, Env.public_url!({})))], random_key!({})).map_err(stripe_err)?
+				text = posted!("/v1/billing_portal/sessions", [("customer", customer), ("return_url", StripeRules.absolute(return_url, Env.public_url!()))], random_key!()).map_err(stripe_err)?
 				url = StripeRules.text(text, ["url"])
 				if (url.is_empty()) Err(StripeErr("Stripe's portal session has no URL")) else Ok(url)
 			}
@@ -248,7 +248,7 @@ Stripe := [].{
 		match StripeStore.customer_of!(user).map_err(unread)? {
 			Missing => Err(NoCustomer)
 			Found(customer) => {
-				text = posted!("/v1/billing_portal/sessions", StripeRules.card_portal_form(customer, StripeRules.absolute(return_url, Env.public_url!({}))), random_key!({})).map_err(stripe_err)?
+				text = posted!("/v1/billing_portal/sessions", StripeRules.card_portal_form(customer, StripeRules.absolute(return_url, Env.public_url!())), random_key!()).map_err(stripe_err)?
 				url = StripeRules.text(text, ["url"])
 				if (url.is_empty()) Err(StripeErr("Stripe's portal session has no URL")) else Ok(url)
 			}
@@ -328,9 +328,9 @@ Stripe := [].{
 		if read.user != user {
 			return Err(NotYours)
 		}
-		now = Time.now_millis!({})
+		now = Time.now_millis!()
 		Db.transaction!(
-			|{}| {
+			|| {
 				if !read.customer.is_empty() {
 					StripeStore.link!({ user: user, customer: read.customer, now: now })?
 				}
@@ -428,7 +428,7 @@ Stripe := [].{
 				Err(problem) => return Err(stripe_err(problem))
 			}
 		}
-		Db.transaction!(|{}| StripeStore.forget_user!({ user, customer, now: Time.now_millis!({}) }))?
+		Db.transaction!(|| StripeStore.forget_user!({ user, customer, now: Time.now_millis!() }))?
 		Log.info!("stripe: user forgotten", { user, customer })
 		Ok({})
 	}
@@ -447,14 +447,14 @@ Stripe := [].{
 	## again on a network error or a 5xx): Stripe's answer, its JSON (`StripeRules.text` reads a
 	## field).
 	post! : Str, List((Str, Str)) => Try(Str, [StripeErr(Str), ..others])
-	post! = |path, fields| posted!(path, fields, random_key!({})).map_err(stripe_err)
+	post! = |path, fields| posted!(path, fields, random_key!()).map_err(stripe_err)
 
 	## As `post!`, with an `Idempotency-Key` of the app's own (`"refund-order-42"`), the same each
 	## time the same thing is asked: a job run again after a crash, or a form sent twice, makes one
 	## refund, not two (Stripe answers a key it has seen, for 24 hours, as it did the first time).
 	## "" makes a new one, as `post!` does.
 	post_with! : { path : Str, fields : List((Str, Str)), idempotency_key : Str } => Try(Str, [StripeErr(Str), ..others])
-	post_with! = |asked| posted!(asked.path, asked.fields, if (asked.idempotency_key.is_empty()) random_key!({}) else asked.idempotency_key).map_err(stripe_err)
+	post_with! = |asked| posted!(asked.path, asked.fields, if (asked.idempotency_key.is_empty()) random_key!() else asked.idempotency_key).map_err(stripe_err)
 
 	## The id of the active price whose lookup key is `key`, for `checkout!`'s prices. A lookup key
 	## is a name set on a price in the Dashboard (`pro_monthly`): the same in test and live mode,
@@ -519,12 +519,12 @@ Stripe := [].{
 }
 
 ## A new `Idempotency-Key`: a create tried again (after a network error) is made once.
-random_key! : {} => Str
-random_key! = |{}| "rocx-${Base64.url_encode(Random.bytes!(18))}"
+random_key! : () => Str
+random_key! = || "rocx-${Base64.url_encode(Random.bytes!(18))}"
 
 ## Where Stripe's API is: `STRIPE_API_URL` (a test's stand-in), else Stripe's.
-api_url! : {} => Str
-api_url! = |{}| {
+api_url! : () => Str
+api_url! = || {
 	match Env.var!("STRIPE_API_URL") {
 		Ok(given) => given.drop_suffix("/")
 		Err(NotFound) => "https://api.stripe.com"
@@ -545,11 +545,11 @@ fetched! = |path, fields| asked!(Get, path, fields, "", 3)
 ## same idempotency key, unless Stripe says not to (`Stripe-Should-Retry: false`).
 asked! : [Get, Post, Delete], Str, List((Str, Str)), Str, U64 => Try(Str, [Refused(U16, Str), Unreached(Str)])
 asked! = |method, path, fields, key, tries| {
-	secret = keys!({}).secret_key
+	secret = keys!().secret_key
 	if secret.is_empty() {
 		return Err(Unreached("STRIPE_SECRET_KEY isn't set"))
 	}
-	url = "${api_url!({})}${path}"
+	url = "${api_url!()}${path}"
 	headers = [{ name: "authorization", value: "Bearer ${secret}" }, { name: "stripe-version", value: Stripe.api_version }, { name: "user-agent", value: "roc-solid-stripe" }].concat(if (key.is_empty()) [] else [{ name: "idempotency-key", value: key }])
 	answer =
 		match method {
@@ -642,7 +642,7 @@ made_customer! = |user, email, key| {
 	if !made.starts_with("cus_") {
 		return Err(StripeErr("Stripe's answer wasn't a customer"))
 	}
-	StripeStore.link!({ user: user, customer: made, now: Time.now_millis!({}) })?
+	StripeStore.link!({ user: user, customer: made, now: Time.now_millis!() })?
 	match StripeStore.customer_of!(user).map_err(unread)? {
 		Found(kept) => Ok(kept)
 		Missing => Ok(made)
@@ -699,9 +699,9 @@ ends! = |user, at_end|
 	match Stripe.subscriptions!(user)?.find_first(|each| !Stripe.ended(each.status)) {
 		Err(_) => Err(NotSubscribed)
 		Ok(current) => {
-			text = posted!(StripeRules.api_path("/v1/subscriptions", current.id), StripeRules.ends_form(at_end, current.cancel_at_period_end, current.cancel_at_ms), random_key!({})).map_err(stripe_err)?
+			text = posted!(StripeRules.api_path("/v1/subscriptions", current.id), StripeRules.ends_form(at_end, current.cancel_at_period_end, current.cancel_at_ms), random_key!()).map_err(stripe_err)?
 			read = StripeRules.subscription(text).map_err(|why| StripeErr("Stripe's answer wasn't a subscription: ${why}"))?
-			row = row_of(read, user, 0, Time.now_millis!({}))
+			row = row_of(read, user, 0, Time.now_millis!())
 			StripeStore.fetched_subscription!(row)?
 			Ok(subscription_of(row))
 		}
@@ -793,7 +793,7 @@ Read : [Sub(StripeRules.Subscription), Sess(StripeRules.Session), Inv(StripeRule
 ## once, a 200 when it is (or was before), a 500 when it couldn't be, so Stripe sends it again.
 webhook! : (Stripe.Event => Try({}, Str)), Server.Request => Server.Response
 webhook! = |on_event!, request| {
-	secret = keys!({}).webhook_secret
+	secret = keys!().webhook_secret
 	# Without a secret (Stripe off, under --dev), nothing is taken: a signature under an empty key
 	# is anyone's to make.
 	if secret.is_empty() {
@@ -801,7 +801,7 @@ webhook! = |on_event!, request| {
 		return Server.refused(503, "Refused: STRIPE_WEBHOOK_SECRET isn't set.")
 	}
 	signed = Server.header(request, "stripe-signature") ?? ""
-	match StripeRules.verify(signed, request.body, secret, Time.now_millis!({}) // 1000) {
+	match StripeRules.verify(signed, request.body, secret, Time.now_millis!() // 1000) {
 		Err(problem) => {
 			why =
 				match problem {
@@ -830,7 +830,7 @@ handled! = |on_event!, event| {
 	outcome =
 		match read!(event) {
 			Err(Unreadable(why)) => Err(Unreadable(why))
-			Ok(ready) => Db.transaction!(|{}| recorded!(on_event!, event, ready))
+			Ok(ready) => Db.transaction!(|| recorded!(on_event!, event, ready))
 		}
 	fields = { event: event.id, type: event.type }
 	match outcome {
@@ -899,7 +899,7 @@ read! = |event|
 ## inside the webhook's transaction, so all of it commits, or none.
 recorded! : (Stripe.Event => Try({}, Str)), StripeRules.Event, Read => Try([Handled(Str), Replayed], [DbErr(Str), Hook(Str), ..others])
 recorded! = |on_event!, event, ready| {
-	now = Time.now_millis!({})
+	now = Time.now_millis!()
 	first = StripeStore.first_time!({ id: event.id, type: event.type, created: event.created * 1000, now: now })?
 	if !first {
 		return Ok(Replayed)
@@ -979,26 +979,26 @@ keys_kept : Str
 keys_kept = "stripe:keys"
 
 ## `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, from the environment; "" when one isn't set.
-secret_key_from_env! : {} => Str
-secret_key_from_env! = |{}| Env.var!("STRIPE_SECRET_KEY") ?? ""
+secret_key_from_env! : () => Str
+secret_key_from_env! = || Env.var!("STRIPE_SECRET_KEY") ?? ""
 
-webhook_secret_from_env! : {} => Str
-webhook_secret_from_env! = |{}| Env.var!("STRIPE_WEBHOOK_SECRET") ?? ""
+webhook_secret_from_env! : () => Str
+webhook_secret_from_env! = || Env.var!("STRIPE_WEBHOOK_SECRET") ?? ""
 
 ## The secrets the plugin's start kept; the environment's, without the plugin.
-keys! : {} => Keys
-keys! = |{}| {
-	from_env! = |{}| { secret_key: secret_key_from_env!({}).trim(), webhook_secret: webhook_secret_from_env!({}).trim() }
+keys! : () => Keys
+keys! = || {
+	from_env! = || { secret_key: secret_key_from_env!().trim(), webhook_secret: webhook_secret_from_env!().trim() }
 	match Plugin.kept!(keys_kept) {
 		Ok(text) => {
 			parsed : Try(Keys, [InvalidJson(Str)])
 			parsed = Json.parse(text)
 			match parsed {
 				Ok(found) => found
-				Err(_) => from_env!({})
+				Err(_) => from_env!()
 			}
 		}
-		Err(NotFound) => from_env!({})
+		Err(NotFound) => from_env!()
 	}
 }
 
@@ -1010,7 +1010,7 @@ keys_needed! = |found| {
 	keys = { secret_key: found.secret_key.trim(), webhook_secret: found.webhook_secret.trim() }
 	Plugin.keep!(keys_kept, Json.to_str(keys))
 	missing = missing_keys(keys)
-	if missing.is_empty() or Env.dev!({}) {
+	if missing.is_empty() or Env.dev!() {
 		Ok({})
 	} else {
 		Err("${Str.join_with(missing, " and ")} not set: the Stripe plugin needs them outside --dev")
@@ -1024,15 +1024,15 @@ missing_keys = |keys| (if (keys.secret_key.is_empty()) ["STRIPE_SECRET_KEY"] els
 ## The look at the keys once the server has started (`stripe.keys`): test or live mode, or what is
 ## wrong with them. Where Stripe sends its events is the app's route that calls `webhook_route!`,
 ## which the plugin can't see, so the line doesn't name it (D-177).
-keys_look! : {} => Try(Str, Str)
-keys_look! = |{}| {
-	keys = keys!({})
+keys_look! : () => Try(Str, Str)
+keys_look! = || {
+	keys = keys!()
 	key = keys.secret_key
 	hook = keys.webhook_secret
 	live = key.starts_with("sk_live_") or key.starts_with("rk_live_")
 	test = key.starts_with("sk_test_") or key.starts_with("rk_test_")
 	missing = missing_keys(keys)
-	if !missing.is_empty() and Env.dev!({}) {
+	if !missing.is_empty() and Env.dev!() {
 		Ok("off under --dev: no ${Str.join_with(missing, " or ")} (each call answers StripeErr, the webhook 503)")
 	} else if !missing.is_empty() {
 		Err("${Str.join_with(missing, " and ")} not set: the Stripe plugin needs them outside --dev")
@@ -1040,7 +1040,7 @@ keys_look! = |{}| {
 		Err("STRIPE_SECRET_KEY isn't a secret key (sk_test_…, sk_live_…, or a restricted rk_…)")
 	} else if !hook.starts_with("whsec_") {
 		Err("STRIPE_WEBHOOK_SECRET isn't a webhook signing secret (whsec_…)")
-	} else if live and Env.dev!({}) {
+	} else if live and Env.dev!() {
 		Err("live keys under --dev: its payments are real")
 	} else {
 		Ok("${if (live) "live" else "test"} mode, Stripe-Version ${Stripe.api_version}")

@@ -14,8 +14,8 @@ meta = { title: "Board" }
 
 ## Who is asking, and every board (`GET /api`), its type said here too (the endpoint's own is in
 ## Generated/Api).
-home! : {} => { me : Board.Person, boards : List(Board.Summary) }
-home! = |{}| Api.get_api({}).read!()
+home! : () => { me : Board.Person, boards : List(Board.Summary) }
+home! = || Api.get_api({}).read!()
 
 view! = |_| {
 	creating = use_submission!(Api.post_api({}))
@@ -23,14 +23,14 @@ view! = |_| {
 		<header class="top">
 			<span class="brand"><span class="mark" aria-hidden="true">▲</span> Board</span>
 			<a class="me" href={"${Paths.join}?then=${Server.encode_segment(Paths.root)}"} title="Not you? Pick another name">
-				{Avatar.view({ person: home!({}).me, label: "" })}
-				<span><span class="hidden">{"You are "}</span>{home!({}).me.name}</span>
+				{Avatar.view({ person: home!().me, label: "" })}
+				<span><span class="hidden">{"You are "}</span>{home!().me.name}</span>
 			</a>
 		</header>
 		<main id="boards">
 			<h1>Boards</h1>
 			<ul class="boards">
-				{...home!({}).boards.map(|each|
+				{...home!().boards.map(|each|
 					<li key={each.slug}>
 						<a href={Paths.b_board({ board: each.slug })}>
 							<span class="name">{each.name}</span>

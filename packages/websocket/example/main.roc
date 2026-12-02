@@ -9,5 +9,5 @@ import Feed
 
 program = App.program({
 	# The server doesn't start without FEED_URL, saying so.
-	init!: |_started| Feed.url!({}).map_ok(|_| {}).map_err(|NoFeed(why)| why),
+	init!: |_started| Feed.url!().map_ok(|_| {}).map_err(|NoFeed(why)| why),
 })

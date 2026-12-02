@@ -68,7 +68,7 @@ view! = |_|
 				A deployed server needs all three in its environment: <code>VAPID_PUBLIC_KEY</code>,
 				<code>VAPID_PRIVATE_KEY</code> and <code>VAPID_SUBJECT</code> (<code>mailto:</code> and an address, or
 				an <code>https:</code> URL), or the plugin's <code>keys!</code>, a function called once as it starts
-				(<code>{"Push.plugin({ keys!: |{}| Vault.vapid_keys!({}) })"}</code>, answering
+				(<code>{"Push.plugin({ keys!: || Vault.vapid_keys!() })"}</code>, answering
 				<code>{"{ public_key, private_key, subject }"}</code>), so the private key never sits in the code.
 				Give it its own pair: under <code>rocx dev</code>, <code>/__rocx/push/keys</code> answers a new one
 				each time, as the two lines to set.
@@ -310,7 +310,7 @@ view! = |_|
 				<table>
 					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>Push</code></td><td><code>{"plugin({})"}</code>, the plugin, whose one option is <code>keys!</code>; <code>key_route!</code>, <code>subscribe_route!</code> and <code>unsubscribe_route!</code>, the handlers the app's route files call; <code>subscribe!(body, owner)</code> (refused as <code>BadEndpoint</code>, <code>NotAPushService</code>, <code>BadP256dh</code> or <code>BadAuth</code>; <code>PushErr(why)</code> for the database's) and <code>unsubscribe!(endpoint, owner)</code>, which those call; <code>notify!(user, notification)</code> and <code>broadcast!(notification)</code>; <code>public_key!</code> and <code>keys!</code> (from the environment, or under <code>--dev</code> without keys the pair the run made, kept in <code>Kv</code>); <code>deliver</code>, the job (<code>push.deliver</code>, 5 attempts, a minute each); <code>send!(keys, subscription, data, options)</code>, one attempt, encrypted (<code>P256.ecdh!</code>, <code>AesGcm.seal_with_nonce!</code>) and signed (<code>P256.sign!</code>), and what the push service's answer means</td></tr>
+						<tr><td><code>Push</code></td><td><code>{"plugin()"}</code>, the plugin, whose one option is <code>keys!</code>; <code>key_route!</code>, <code>subscribe_route!</code> and <code>unsubscribe_route!</code>, the handlers the app's route files call; <code>subscribe!(body, owner)</code> (refused as <code>BadEndpoint</code>, <code>NotAPushService</code>, <code>BadP256dh</code> or <code>BadAuth</code>; <code>PushErr(why)</code> for the database's) and <code>unsubscribe!(endpoint, owner)</code>, which those call; <code>notify!(user, notification)</code> and <code>broadcast!(notification)</code>; <code>public_key!</code> and <code>keys!</code> (from the environment, or under <code>--dev</code> without keys the pair the run made, kept in <code>Kv</code>); <code>deliver</code>, the job (<code>push.deliver</code>, 5 attempts, a minute each); <code>send!(keys, subscription, data, options)</code>, one attempt, encrypted (<code>P256.ecdh!</code>, <code>AesGcm.seal_with_nonce!</code>) and signed (<code>P256.sign!</code>), and what the push service's answer means</td></tr>
 						<tr><td><code>PushStore</code></td><td>the <code>push_subscriptions</code> table: <code>save!</code> (a row for each endpoint; subscribing again updates it), <code>remove!</code>, <code>remove_id!</code>, <code>find!</code>, <code>of_owner!</code>, <code>everyone!</code>, and <code>delivered!</code> and <code>refused!</code>, which the job calls. Each statement runs on Postgres and SQLite; <code>delivered!</code> asks <code>Db.engine!</code> which to run</td></tr>
 					</tbody>
 				</table>

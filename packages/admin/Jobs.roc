@@ -49,12 +49,12 @@ Jobs := [].{
 		state = JobsView.asked(query)
 		kind = param(query, "kind")
 		before = I64.from_str(param(query, "before")) ?? 0
-		now = Time.now_millis!({})
-		known = Job.kinds!({})
-		keeps = Job.keeps!({})
+		now = Time.now_millis!()
+		known = Job.kinds!()
+		keeps = Job.keeps!()
 		of_kind = if (kind.is_empty()) Any else Only(kind)
 		read =
-			match (Job.counts!({}), Job.list!({ state, kind: of_kind, before_id: before, limit: Jobs.per_page })) {
+			match (Job.counts!(), Job.list!({ state, kind: of_kind, before_id: before, limit: Jobs.per_page })) {
 				(Ok(counts), Ok(rows)) => Ok((counts, rows))
 				(Err(JobErr(why)), _) => Err(why)
 				(_, Err(JobErr(why))) => Err(why)
@@ -76,7 +76,7 @@ Jobs := [].{
 					}
 				schedules =
 					if overview {
-						Cron.schedules!({}).map(
+						Cron.schedules!().map(
 							|each| {
 								next_at =
 									match each.next_at {
@@ -91,7 +91,7 @@ Jobs := [].{
 					}
 				Ok({
 					now,
-					note: JobsView.queue_note(Db.engine!({})),
+					note: JobsView.queue_note(Db.engine!()),
 					back: config.back,
 					keeps: { done_ms: keeps.keep_done_ms, failed_ms: keeps.keep_failed_ms },
 					counts,
@@ -109,15 +109,15 @@ Jobs := [].{
 	## One job, for its drawer: `found` is false when there is no such job (it may have been swept).
 	detail! : I64 => Try(JobsView.Detail, Endpoint.Refusal)
 	detail! = |id| {
-		now = Time.now_millis!({})
-		keeps = Job.keeps!({})
+		now = Time.now_millis!()
+		keeps = Job.keeps!()
 		kept = { done_ms: keeps.keep_done_ms, failed_ms: keeps.keep_failed_ms }
 		nobody = { name: "", attempts: 0, timeout_ms: 0, own: Bool.False }
 		match Job.get!(id) {
 			Ok(found) => {
 				row = row_of(found)
 				kind =
-					match Job.kinds!({}).find_first(|each| each.name == row.kind) {
+					match Job.kinds!().find_first(|each| each.name == row.kind) {
 						Ok(each) => { name: each.name, attempts: each.attempts, timeout_ms: each.timeout_ms, own: Bool.True }
 						Err(_) => { ..nobody, name: row.kind }
 					}
@@ -156,8 +156,8 @@ Jobs := [].{
 	## finish, queue or change a job (packages/jobs says so on `Job.changes`, and Postgres's
 	## `rocx_jobs` channel when another process does), `open` once it is open, and `quiet` every 15 s
 	## otherwise, which a page doesn't read again for.
-	changes! : {} => Try(Events(Str), Endpoint.Refusal)
-	changes! = |{}|
+	changes! : () => Try(Events(Str), Endpoint.Refusal)
+	changes! = ||
 		Ok(
 			Events.stream(
 				|{ send!, sleep! }| {
@@ -262,11 +262,11 @@ empty_row = { id: 0, kind: "", input: "", state: Canceled, attempts: 0, max_atte
 activity! : Str => { problem : Str, columns : List(JobsView.Column) }
 activity! = |kind| {
 	read =
-		if Db.engine!({}) != Postgres {
+		if Db.engine!() != Postgres {
 			# The queue's times are milliseconds there (packages/jobs, D-045).
 			Db.all!(
 				"select max(0, min(11, ($2 - finished_at) / 300000)) as bucket, case when state = 'done' and attempts > 1 then 'retried' else state end as state, count(*) as count from rocx_jobs where finished_at > $2 - 3600000 and state in ('done', 'failed') and ($1 = '' or kind = $1) group by 1, 2",
-				[Text(kind), Int(Time.now_millis!({}))],
+				[Text(kind), Int(Time.now_millis!())],
 			)
 		} else {
 			Db.all!(

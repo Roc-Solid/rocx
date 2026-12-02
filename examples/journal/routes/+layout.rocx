@@ -15,7 +15,7 @@ import ../Generated/Styles
 ## navigation keeps it (D-040): `<html lang>` follows the address, and the server's parts are
 ## refreshed from the next page's document.
 view! = |{ children, .. }| {
-	path! = || Router.location!({}).path
+	path! = || Router.location!().path
 	lang! = create_memo!(|| I18n.of_path(path!()))
 	<>
 		<!doctype html>

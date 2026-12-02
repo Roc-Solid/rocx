@@ -6,5 +6,5 @@ import pf.Html
 import pf.Context
 import Picks
 
-main! : {} => Html
-main! = |{}| Context.provide!(Picks.picks_context, Picks.store!({}), [Html.component(|| Picks.view!({}))])
+main! : () => Html
+main! = || Context.provide!(Picks.picks_context, Picks.store!(), [Html.component(|| Picks.view!({}))])

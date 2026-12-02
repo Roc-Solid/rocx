@@ -40,8 +40,8 @@ The plugin reads these as the server starts, unless its options give them (D-177
 
 | Variable | Or the option | What it is |
 |---|---|---|
-| `STRIPE_SECRET_KEY` | `secret_key! : {} => Str` | The API's secret key (`sk_test_…`, `sk_live_…`, or a restricted `rk_…`) |
-| `STRIPE_WEBHOOK_SECRET` | `webhook_secret! : {} => Str` | The webhook endpoint's signing secret (`whsec_…`) |
+| `STRIPE_SECRET_KEY` | `secret_key! : () => Str` | The API's secret key (`sk_test_…`, `sk_live_…`, or a restricted `rk_…`) |
+| `STRIPE_WEBHOOK_SECRET` | `webhook_secret! : () => Str` | The webhook endpoint's signing secret (`whsec_…`) |
 | `STRIPE_API_URL` | | Where Stripe's API is (Stripe's by default; a test's stand-in) |
 
 Outside `--dev` the server doesn't start without both secrets; under it, it starts with Stripe off.

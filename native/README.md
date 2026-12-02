@@ -519,7 +519,7 @@ a ticket (RFC 8252's pattern; native/core's `handoff.rs`, packages/auth's `app_r
    navigation back from a tab never opens another one.
 
 The server's half is packages/auth's (its README, Phone apps): a route file
-(`routes/auth/app/[step]/+server.roc`), `Auth.back_to_app({})` around every request, and the app's
+(`routes/auth/app/[step]/+server.roc`), `Auth.back_to_app()` around every request, and the app's
 URI in the plugin's `apps` or `AUTH_APPS`; `build.sh` prints the URI to list
 (`<the app's id>:/auth/app/back`: its android/app.properties' `id`, D-150, else
 `dev.rocx.example.<folder>`), and `--handoff <path>` moves the server's path (`""`

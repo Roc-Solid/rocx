@@ -41,7 +41,7 @@ SiteDev := [].{
 			}
 			$i = $i + 2
 		}
-		target = Hosts.native_target!({})
+		target = Hosts.native_target!()
 		# rocx older than its Roc: built, and run in this one's place.
 		match Hosts.rocx_binary!(rocx, target) {
 			Ok(Bool.True) => return SiteDev.again!(rocx, args)
@@ -67,7 +67,7 @@ SiteDev := [].{
 		}
 		Dev.run!({
 			label: "rocx site",
-			header!: |{}| {
+			header!: || {
 				_ = Stderr.line!("rocx site: building")
 				{}
 			},
@@ -75,9 +75,9 @@ SiteDev := [].{
 			watch: $watch,
 			skip: ["build", "dist", "Generated", "target", "targets", "node_modules"],
 			edited!: |path| SiteDev.edited!(rocx, path),
-			build!: |{}| SiteDev.build!(tools, args),
+			build!: || SiteDev.build!(tools, args),
 			serve: Cmd.new(Fs.join([out, "server"])).args(["--port", $port, "--static", Fs.join([site, "static"]), "--static", client_static, "--context-file", Fs.join([out, "context.txt"])].concat(database).append("--dev")),
-			started!: |{}| {},
+			started!: || {},
 			check: Nothing,
 		})
 	}
@@ -114,7 +114,7 @@ SiteDev := [].{
 	## lock while it writes there.
 	build! : Dev.Tools, List(Str) => Try({}, [Failed(Str)])
 	build! = |tools, args| {
-		started = Time.now_ms!({})
+		started = Time.now_ms!()
 		rocx = tools.rocx
 		match Hosts.rocx_binary!(rocx, tools.target) {
 			Ok(Bool.True) => {
@@ -132,7 +132,7 @@ SiteDev := [].{
 		Site.release!(rocx)
 		match built {
 			Ok({}) => {
-				_ = Stderr.line!("rocx site: built in ${Dev.seconds(Time.now_ms!({}) - started)} s (dev backend; numbers from the last `just site`)")
+				_ = Stderr.line!("rocx site: built in ${Dev.seconds(Time.now_ms!() - started)} s (dev backend; numbers from the last `just site`)")
 				Ok({})
 			}
 			Err(Failed(message)) => Err(Failed("${Text.trim_end(message)}\nrocx site: the build failed; fix it and save again"))

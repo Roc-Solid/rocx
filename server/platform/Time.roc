@@ -8,20 +8,20 @@ Time := [].{
 
 	## Milliseconds since the Unix epoch, an `I64` as a database's integers are, so a difference of two
 	## (`deadline - now`) may be below zero.
-	now_millis! : {} => I64
-	now_millis! = |{}| Host.now_millis!({}).to_i64_wrap()
+	now_millis! : () => I64
+	now_millis! = || Host.now_millis!({}).to_i64_wrap()
 
 	## Nanoseconds since the Unix epoch, for timing what takes less than a millisecond (a query) and
 	## for OpenTelemetry's timestamps. Its clock doesn't go back while the server runs, so the
 	## difference of two readings is never negative:
 	##
 	## ```roc
-	## started = Time.now_nanos!({})
+	## started = Time.now_nanos!()
 	## rows = Db.all!(query, [])?
-	## took = Time.now_nanos!({}) - started
+	## took = Time.now_nanos!() - started
 	## ```
-	now_nanos! : {} => U64
-	now_nanos! = |{}| Host.now_nanos!({})
+	now_nanos! : () => U64
+	now_nanos! = || Host.now_nanos!({})
 
 	## How far ahead of UTC the clocks of the time zone `zone` are at `at` (milliseconds since the
 	## epoch), in seconds, summer time counted: `zone` is an IANA name (`Europe/Warsaw`,
@@ -29,7 +29,7 @@ Time := [].{
 	## there is `at` plus it, in milliseconds:
 	##
 	## ```roc
-	## now = Time.now_millis!({})
+	## now = Time.now_millis!()
 	## there = now + Time.offset!("Europe/Warsaw", now)? * 1000
 	## ```
 	offset! : Str, I64 => Try(I64, [UnknownZone])

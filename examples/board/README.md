@@ -142,7 +142,7 @@ A new card, and a checklist line being added, are shown from their submissions i
 ### Opening a card
 
 The open card is in the address: `?card=12`, which the page reads with `search.get!("card")`
-(`search` is `use_search_params!({})`). A tile's title is a link to it. With JavaScript, the link
+(`search` is `use_search_params!()`). A tile's title is a link to it. With JavaScript, the link
 opens the card in place and adds a history entry, so Back closes it. Closing it takes `card` out of
 the query (`search.set!([("card", "")])`). Without JavaScript, in a new tab, or from a shared
 link, the same address loads the page with the card open.

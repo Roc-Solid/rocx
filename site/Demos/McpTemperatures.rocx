@@ -29,8 +29,8 @@ McpTemperatures := [].{
 
 	## A request (its method, headers and body, as an MCP client sends them), and the server's answer,
 	## each as the page shows it: what it is, the request, the answer.
-	exchanges! : {} => List({ title : Str, request : Str, answer : Str })
-	exchanges! = |{}| {
+	exchanges! : () => List({ title : Str, request : Str, answer : Str })
+	exchanges! = || {
 		var $shown = []
 		for ask in asked {
 			answered = Mcp.handle!(server, { method: ask.method, headers: ask.headers, body: ask.body }, {})

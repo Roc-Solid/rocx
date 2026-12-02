@@ -21,7 +21,7 @@ Callout := [].{
 	</story>
 
 	<story name="Where it is">
-		<Callout kind="note"><p>{Router.location!({}).path}</p></Callout>
+		<Callout kind="note"><p>{Router.location!().path}</p></Callout>
 	</story>
 }
 `;
@@ -29,11 +29,11 @@ Callout := [].{
 test("stories: each is a definition in its place, its lines kept: an effect's name, given nothing, run where it is rendered", () => {
 	const { code, stories } = transpileModule(CALLOUT, "Ui/Callout.rocx", { module: "Ui/Callout" });
 	const lines = code.split("\n");
-	assert.equal(lines[6], "\tstory_tip! = |{}| Html.join([");
+	assert.equal(lines[6], "\tstory_tip! = || Html.join([");
 	assert.equal(lines[7], '\t\tCallout.view({ kind: "tip", children: [Html.element("p", [], [Html.text("Short."),]),], }),', "a pure component, called where it is written");
 	assert.equal(lines[8], "\t])");
-	assert.equal(lines[10], "\tstory_where_it_is! = |{}| Html.join([");
-	assert.match(lines[11], /Html\.hole_of\(\|\| Html\.hole\(Router\.location!\(\{\}\)\.path\)\)/, "what it needs, it asks for, as a component does");
+	assert.equal(lines[10], "\tstory_where_it_is! = || Html.join([");
+	assert.match(lines[11], /Html\.hole_of\(\|\| Html\.hole\(Router\.location!\(\)\.path\)\)/, "what it needs, it asks for, as a component does");
 	assert.equal(lines[13], "}");
 	assert.deepEqual(stories, [
 		{ component: "Callout", name: "Tip", def: "story_tip!", line: 7 },
@@ -308,7 +308,7 @@ test("stories: a dev build's Routes answers them: the catalog, and each story, t
 	assert.match(root, /^import \.\.\/Counter as StoryCounter$/m);
 	assert.match(root, /\troute = \|path\| \{\n\t\tsegments = [^\n]*\n\t\tif \(path\.starts_with\("\/__rocx\/stories\/"\)\) \{\n\t\t\tStory\(path\.drop_prefix\("\/__rocx\/stories\/"\)\)\n/, "a story's route, matched before the pages'");
 	assert.match(root, /\t\t\tStory\(id\) => "story \$\{id\}"\n/, "a level of its own, in the root layout");
-	assert.match(root, /\t\t\tStory\(id\) => if \(id == "Counter\/at-three"\) Html\.component\(\|\| StoryCounter\.story_at_three!\(\{\}\)\) else Root\.failed\(404, "no story at \/__rocx\/stories\/\$\{id\}"\)\n/);
+	assert.match(root, /\t\t\tStory\(id\) => if \(id == "Counter\/at-three"\) Html\.component\(\|\| StoryCounter\.story_at_three!\(\)\) else Root\.failed\(404, "no story at \/__rocx\/stories\/\$\{id\}"\)\n/);
 	assert.doesNotMatch(rootModule(table, { sources }), /__rocx/, "without stories, nothing");
 });
 
@@ -330,16 +330,16 @@ test("stories: rocx generate --dev writes the catalog, the routes and stories/; 
 		assert.match(catalog, /^Stories := \[\]\.\{$/m);
 		assert.match(catalog, /Ui\/Callout\/where-it-is/);
 		assert.match(readFileSync(join(dir, "Generated", "Routes.roc"), "utf8"), /id == "Ui\/Callout\/where-it-is"\) \{\n\t\t\tRoutes\.page\(200\)/);
-		assert.match(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"), /StoryUiCallout\.story_where_it_is!\(\{\}\)/);
-		assert.match(readFileSync(join(dir, "Ui", "Callout.roc"), "utf8"), /story_tip! = \|\{\}\|/, "the stories are in every build's module");
-		assert.match(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"), /StoryStoriesIdeas\.story_big!\(\{\}\)/, "stories/ is a dev build's");
+		assert.match(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"), /StoryUiCallout\.story_where_it_is!\(\)/);
+		assert.match(readFileSync(join(dir, "Ui", "Callout.roc"), "utf8"), /story_tip! = \|\|/, "the stories are in every build's module");
+		assert.match(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"), /StoryStoriesIdeas\.story_big!\(\)/, "stories/ is a dev build's");
 		assert.match(readFileSync(join(dir, "Generated", "Styles.roc"), "utf8"), /font-size: 3rem/);
 
 		assert.ok(build([dir], { log }), said.join("\n"));
 		assert.ok(!existsSync(join(dir, "Generated", "Stories.roc")), "another build has no catalog");
 		assert.doesNotMatch(readFileSync(join(dir, "Generated", "Routes.roc"), "utf8"), /__rocx\/stories/);
 		assert.doesNotMatch(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"), /__rocx\/stories/);
-		assert.match(readFileSync(join(dir, "Ui", "Callout.roc"), "utf8"), /story_tip! = \|\{\}\|/);
+		assert.match(readFileSync(join(dir, "Ui", "Callout.roc"), "utf8"), /story_tip! = \|\|/);
 		assert.ok(!existsSync(join(dir, "stories", "Ideas.roc")), "another build skips stories/, and what a dev build wrote there goes");
 		assert.doesNotMatch(readFileSync(join(dir, "Generated", "Styles.roc"), "utf8"), /font-size: 3rem/, "its styles too");
 

@@ -7,7 +7,7 @@ import video.Timeline
 LaunchCount := [].{
 	view! : {} => Html
 	view! = |{}| {
-		{ frame!, .. } = Player.clock!({})
+		{ frame!, .. } = Player.clock!()
 		share! = create_memo!(|| Timeline.eased(frame!(), 0, 60, Out))
 		<div class="count">
 			<p class="number">{Timeline.round(share!() * 1000.0).to_str()} launches</p>

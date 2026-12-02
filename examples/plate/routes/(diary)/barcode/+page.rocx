@@ -13,7 +13,7 @@ import ../../../Generated/Paths
 meta = { title: "Barcode" }
 
 view! = |_| {
-	address = use_search_params!({})
+	address = use_search_params!()
 	day! = || address.get!("day") ?? ""
 	meal! = || address.get!("meal") ?? ""
 	live = LiveForm.of!(PlateForm.barcode, Api.post_api_barcode({}))

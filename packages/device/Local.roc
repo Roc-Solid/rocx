@@ -3,7 +3,7 @@ import pf.Solid exposing [create_signal!, on_settled!]
 
 ## Data kept on the device (D-159): a signal that keeps itself (`Local.signal!`), so what a page
 ## knows outlives a reload, a closed tab or a closed app, with no server. In a browser it is kept in
-## `localStorage` (the plugin's script: `LocalStore.plugin({})` in the app's plugins), in an Android
+## `localStorage` (the plugin's script: `LocalStore.plugin()` in the app's plugins), in an Android
 ## app in its `SharedPreferences`, in an iOS app in its `NSUserDefaults` (the phone's shell answers
 ## itself). Each value is kept as its JSON, under the key the app gives it.
 ##
@@ -44,10 +44,10 @@ Local := [].{
 	## not its defaults, so nothing flashes by on the way. Ask for it after the page's
 	## `Local.signal!`s, whose reads it follows.
 	##
-	##     ready! = Local.loaded!({})
+	##     ready! = Local.loaded!()
 	##     {if ready!() <Scores /> else <p class="placeholder"></p>}
-	loaded! : {} => (() => Bool)
-	loaded! = |{}| {
+	loaded! : () => (() => Bool)
+	loaded! = || {
 		(ready!, set_ready!) = create_signal!(Bool.False)
 		on_settled!(|| set_ready!(Bool.True))
 		ready!

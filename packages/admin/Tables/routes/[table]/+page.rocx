@@ -10,7 +10,7 @@ import ../../Generated/Paths
 ## A table's rows, a page of them (`TablesList`): its query is the list's state (`q`, `f.…`, `sort`,
 ## `page`), so every link and form is the same page with another query, answered in place.
 view! = |{ params }| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	listed! : () => TablesView.Listed
 	listed! = create_memo!(|| Api.get_api_table({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame

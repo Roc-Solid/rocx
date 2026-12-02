@@ -316,7 +316,7 @@ Help := [].{
 	## Writes the overview, or `name`'s page (the overview for a name that isn't a command).
 	show! : Str => {}
 	show! = |name| {
-		styled = Stdout.is_terminal!({}) and (Env.var!("NO_COLOR") ?? "").is_empty()
+		styled = Stdout.is_terminal!() and (Env.var!("NO_COLOR") ?? "").is_empty()
 		shown = if (Help.knows(name)) Help.page(name) else Help.overview(styled)
 		_ = Stdout.line!(shown)
 		{}

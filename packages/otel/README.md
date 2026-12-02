@@ -14,7 +14,7 @@ the log, how it works and what it was checked against.
 
 ## Installing it
 
-Name the package in the app's header, list its plugin, and put `Otel.middleware({})` first in
+Name the package in the app's header, list its plugin, and put `Otel.middleware()` first in
 `routes/+middleware.roc`, the middleware around every request (`import otel.Otel` wherever you
 record). Nothing is copied into the app.
 
@@ -35,7 +35,7 @@ program = App.program({
 import otel.Otel
 import ../Middlewares
 
-middleware = Otel.middleware({}).then(Middlewares.default)
+middleware = Otel.middleware().then(Middlewares.default)
 ```
 
 The plugin reads the standard variables once, as the server starts (`rocx dev` reads them from the
@@ -45,7 +45,7 @@ app's `.env` too). **With no endpoint, metrics are off**: nothing is measured, k
 | --- | --- |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector; `/v1/metrics` is added (`http://localhost:4318`). |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | The full URL, used instead when set. |
-| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | Headers, `name=value,…`, each value percent-decoded (`Authorization=Basic%20…`). The second, if set, is used instead. Or the plugin's `headers! : {} => Str`, called once as the server starts (`Otel.plugin({ headers!: \|{}\| Vault.otel_headers!({}) })`), so a collector's credentials are never a value in the code (D-177). |
+| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | Headers, `name=value,…`, each value percent-decoded (`Authorization=Basic%20…`). The second, if set, is used instead. Or the plugin's `headers! : () => Str`, called once as the server starts (`Otel.plugin({ headers!: \|{}\| Vault.otel_headers!() })`), so a collector's credentials are never a value in the code (D-177). |
 | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | The service's name (or `service.name` in the attributes; `unknown_service` without either) and attributes (`key=value,…`). |
 | `OTEL_METRIC_EXPORT_INTERVAL` | Milliseconds between sends (60000, at least 1000). |
 | `OTEL_METRIC_EXPORT_TIMEOUT` | Milliseconds a send may take (30000). |
@@ -65,7 +65,7 @@ app's `.env` too). **With no endpoint, metrics are off**: nothing is measured, k
 | `Otel.plugin({ headers! })` | The plugin: reads the `OTEL_*` settings once at start (the headers from `headers!`, if the app gives it), says where the metrics and the spans go (the `otel.metrics` and `otel.traces` checks, on the log), and runs the loops that add up and send the metrics, and send the spans that finished. |
 | `Otlp.spans(resource, spans)` | Spans as OTLP/HTTP JSON's body for `/v1/traces`: a request's span `SERVER`, a call to a model `CLIENT`, the rest `INTERNAL`; an error's status `ERROR`, with why. |
 | `Otel.record!(instrument, value, attributes)` | Records a `Dec` value with `(key, value)` attributes. An attribute with an empty value is left out. Does nothing with metrics off. |
-| `Otel.middleware({})` | Times every request it runs around, as `http.server.request.duration`. |
+| `Otel.middleware()` | Times every request it runs around, as `http.server.request.duration`. |
 | `Otel.request_duration` | The middleware's instrument, `http.server.request.duration`. |
 | `Otel.buffered` | 20,000: the most measurements that wait in the server's memory for the loop; past it, the oldest go. |
 | `Metric.measure(instrument, value, attributes)` | A measurement, as `record!` hands it to the loop (`Metric.Measurement`). |

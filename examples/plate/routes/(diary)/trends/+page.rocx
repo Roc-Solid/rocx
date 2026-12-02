@@ -21,7 +21,7 @@ import ../../../Generated/Paths
 meta = { title: "Trends" }
 
 view! = |_| {
-	address = use_search_params!({})
+	address = use_search_params!()
 	days! = || address.get!("days") ?? ""
 	trends! : () => Plate.Trends
 	trends! = create_memo!(|| Api.get_api_trends({}).with_query(Query.given([("days", days!())])).read!())

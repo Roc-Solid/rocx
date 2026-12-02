@@ -26,9 +26,9 @@ test("elements, attributes, text and holes", () => {
 	assert.equal(roc(`x = <p>{pill} {...rows}</p>`), `x = Html.element("p", [], [Html.shown(pill), Html.text(" "), Html.join(rows),])`);
 	assert.equal(roc(`x = <br />`), `x = Html.void("br", [])`);
 	assert.equal(roc(`x = <div />`), `x = Html.element("div", [], [])`);
-	assert.equal(roc(`x = <!doctype html>`), `x = Html.doctype({})`);
+	assert.equal(roc(`x = <!doctype html>`), `x = Html.doctype()`);
 	assert.equal(roc(`x = <><b>a</b></>`), `x = Html.join([Html.element("b", [], [Html.text("a"),]),])`);
-	assert.equal(roc(`x = <></>`), `x = Html.join([])`, "the empty fragment: nothing, as Html.empty({}) is");
+	assert.equal(roc(`x = <></>`), `x = Html.join([])`, "the empty fragment: nothing, as Html.empty() is");
 });
 
 test("components: a type's view!, imported or this file's, run where they are rendered; a tag that names none is refused (D-169)", () => {
@@ -444,7 +444,7 @@ test("components: transition, transition:in, transition:out and transition:move 
 
 test("components: a doctype, and <script> and <style> in markup, are the platform's raw text", () => {
 	const reactive = (source) => transpile(source, "T.rocx").replace(/\n\n# rocx: generated from[^\n]*\n$/, "");
-	assert.equal(reactive(`view! = |{}| <><!doctype html><html><body>{n!()}</body></html></>`), `view! = |{}| Html.join([Html.doctype({}), Html.element("html", [], [Html.element("body", [], [Html.hole_of(|| Html.hole(n!())),]),]),])`);
+	assert.equal(reactive(`view! = |{}| <><!doctype html><html><body>{n!()}</body></html></>`), `view! = |{}| Html.join([Html.doctype(), Html.element("html", [], [Html.element("body", [], [Html.hole_of(|| Html.hole(n!())),]),]),])`);
 	assert.equal(reactive(`x = <div><style>p > a { color: red }</style><script>if (a < b) go()</script></div>`), `x = Html.element("div", [], [Html.element("style", [], [Html.source_text("p > a { color: red }"),]), Html.element("script", [], [Html.source_text("if (a < b) go()"),]),])`);
 	assert.equal(reactive("x = <div><script>\n\tlet s = `${n}`\n</script></div>"), 'x = Html.element("div", [], [Html.element("script", [], [Html.source_text(Str.join_with(["", \n\t"\\tlet s = `\\${n}`", \n""], "\\n")),]),])', "its lines kept as lines; ${…} in it is text");
 	// A component's first <style>, in its block, is still its stylesheet: lifted, never raw text.
@@ -469,7 +469,7 @@ test("components: one runs where it is rendered; a context is named, and provide
 	assert.equal(defined[1], `\tpicks_context = Context.required("Picks.picks_context")`);
 	assert.equal(defined[2], `\ttheme = Context.define("Picks.theme", "light")`);
 	// Its provider is its own tag, as in Solid 2.0: here, or in a module that imports it.
-	assert.equal(reactive(`import pf.Context\nimport Tally\n\tpicks_context = create_context()\nx = <PicksContext value={store!({})}><Tally /></PicksContext>`).split("\n")[3], `x = Context.provide!(picks_context, store!({}), [Html.component(|| Tally.view!({})),])`);
+	assert.equal(reactive(`import pf.Context\nimport Tally\n\tpicks_context = create_context()\nx = <PicksContext value={store!()}><Tally /></PicksContext>`).split("\n")[3], `x = Context.provide!(picks_context, store!(), [Html.component(|| Tally.view!({})),])`);
 	assert.equal(reactive(`import pf.Context\nimport Picks\nx = <PicksContext value={s}><p>Hi</p></PicksContext>`, { contexts: { PicksContext: "Picks.picks_context" } }).split("\n")[2], `x = Context.provide!(Picks.picks_context, s, [Html.element("p", [], [Html.text("Hi"),]),])`);
 	assert.throws(() => reactive(`import pf.Context\nx = <PicksContext value={s}><p>Hi</p></PicksContext>`, { contexts: { PicksContext: "Picks.picks_context" } }), /<PicksContext> isn't a component here/, "another module's, only if this one imports it");
 	assert.throws(() => reactive(`import pf.Context\nx = foo(create_context())`), /create_context\(…\) defines a context: write it as a definition/);
@@ -571,10 +571,10 @@ test("components: a pure one (`view`, no `!`) is called where it is written, as 
 
 test("a hole's if with no else (D-070): nothing shows otherwise, an empty fragment rocx adds; each branch a hole, so text or markup; static when the condition reads nothing that changes; lines stay lines", () => {
 	const reactive = (source) => transpile(source, "T.rocx").replace(/\n\n# rocx: generated from[^\n]*\n$/, "");
-	assert.equal(reactive(`x = <div>{if open!() { <p>Open</p> }}</div>`), `x = Html.element("div", [], [Html.branched(|| Ok(if (open!() ) "0" else "1"), || if (open!() ) Html.shown({ Html.element("p", [], [Html.text("Open"),]) }) else Html.empty({})),])`);
-	assert.equal(reactive(`x = <div>{if (ready) <i />}</div>`), `x = Html.element("div", [], [(if (ready) Html.shown( Html.element("i", [], [])) else Html.empty({})),])`, "static");
-	assert.equal(reactive(`x = <p>{if busy!() { "Saving…" }}</p>`), `x = Html.element("p", [], [Html.branched(|| Ok(if (busy!() ) "0" else "1"), || if (busy!() ) Html.shown({ "Saving…" }) else Html.empty({})),])`, "text");
-	assert.equal(reactive(`x = <div>{if (a!()) <i /> else if (b!()) <u />}</div>`), `x = Html.element("div", [], [Html.branched(|| Ok(if (a!()) "0" else if (b!()) "1" else "2"), || if (a!()) Html.shown( Html.element("i", [], []) ) else if (b!()) Html.shown( Html.element("u", [], [])) else Html.empty({})),])`, "else if, and no else");
+	assert.equal(reactive(`x = <div>{if open!() { <p>Open</p> }}</div>`), `x = Html.element("div", [], [Html.branched(|| Ok(if (open!() ) "0" else "1"), || if (open!() ) Html.shown({ Html.element("p", [], [Html.text("Open"),]) }) else Html.empty()),])`);
+	assert.equal(reactive(`x = <div>{if (ready) <i />}</div>`), `x = Html.element("div", [], [(if (ready) Html.shown( Html.element("i", [], [])) else Html.empty()),])`, "static");
+	assert.equal(reactive(`x = <p>{if busy!() { "Saving…" }}</p>`), `x = Html.element("p", [], [Html.branched(|| Ok(if (busy!() ) "0" else "1"), || if (busy!() ) Html.shown({ "Saving…" }) else Html.empty()),])`, "text");
+	assert.equal(reactive(`x = <div>{if (a!()) <i /> else if (b!()) <u />}</div>`), `x = Html.element("div", [], [Html.branched(|| Ok(if (a!()) "0" else if (b!()) "1" else "2"), || if (a!()) Html.shown( Html.element("i", [], []) ) else if (b!()) Html.shown( Html.element("u", [], [])) else Html.empty()),])`, "else if, and no else");
 	const lines = "x = <div>{if open!() {\n\t<p>Open</p>\n}}</div>";
 	assert.equal(reactive(lines).split("\n").length, 3);
 });

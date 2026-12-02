@@ -31,7 +31,7 @@ import headless.Tab
 
 | Function | What it does |
 |---|---|
-| `Chrome.find!({})` | The headless shell: `$CHROME`, else the newest Playwright keeps in its cache (`npx playwright install --only-shell chromium`); `NoChrome(how)` says how to get one |
+| `Chrome.find!()` | The headless shell: `$CHROME`, else the newest Playwright keeps in its cache (`npx playwright install --only-shell chromium`); `NoChrome(how)` says how to get one |
 | `Chrome.launch!(binary)` | Starts it headless in a new profile in the system's temporary directory, as a laptop's browser: motion as a page gets it when it asks for none, scrollbars that take no room, no sandbox (as Playwright runs it). It picks its own DevTools port, read from the profile once it listens. `CantLaunch(why)` with what it said |
 | `Chrome.open!(chrome)` | A new tab at about:blank, on a socket of its own; the tabs share the profile's cookies |
 | `Chrome.close!(chrome)` | Asks it to close, makes it, and deletes its profile |

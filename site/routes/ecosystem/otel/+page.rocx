@@ -53,7 +53,7 @@ view! = |_|
 					<code>import otel.Otel</code> where you record. Nothing is copied into the app.
 				</li>
 				<li>
-					Put <code>Otel.middleware({"{}"})</code> first in the app's
+					Put <code>Otel.middleware()</code> first in the app's
 					<a href={"${Paths.routing}#middleware"}>middleware</a>, <code>routes/+middleware.roc</code>, so it
 					times the rest too.
 				</li>
@@ -74,11 +74,11 @@ view! = |_|
 			<Heading id="requests">Every request, timed</Heading>
 			<Code
 				title="main.roc, in part"
-				source={"# main.roc\nprogram = App.program({\n\tinit!: |started| Ok({ facts: started }),\n\tplugins: [Otel.plugin({})],\n})\n\n# routes/+middleware.roc: around every request, first, so it times the rest too\nmiddleware = Otel.middleware({}).then(Middlewares.default)"}
+				source={"# main.roc\nprogram = App.program({\n\tinit!: |started| Ok({ facts: started }),\n\tplugins: [Otel.plugin({})],\n})\n\n# routes/+middleware.roc: around every request, first, so it times the rest too\nmiddleware = Otel.middleware().then(Middlewares.default)"}
 				numbers={Bool.False}
 			/>
 			<p>
-				<code>Otel.middleware({"{}"})</code> times every request through it as
+				<code>Otel.middleware()</code> times every request through it as
 				<code>http.server.request.duration</code>, a histogram in seconds, with the attributes of
 				OpenTelemetry's HTTP conventions. First in <code>routes/+middleware.roc</code>, it times every
 				request the app answers: every URL is a route file, a package's handlers and the OpenAPI document
@@ -105,7 +105,7 @@ view! = |_|
 			</p>
 			<Code
 				title="Anywhere on the server"
-				source={"signups = Metric.counter({ name: \"app.signups\", description: \"Members who signed up.\", unit: \"{member}\" })\nOtel.record!(signups, 1, [(\"plan\", \"pro\")])\n\ncheckout = Metric.histogram({ name: \"app.checkout.duration\", description: \"Checkout.\", unit: \"s\", buckets: Metric.seconds })\nstarted = Time.now_nanos!({})\n…\nOtel.record!(checkout, (Time.now_nanos!({}) - started).to_dec() / 1_000_000_000, [(\"method\", \"card\")])\n\nup = Metric.gauge({ name: \"app.service.up\", description: \"Whether the service answered (1) or not (0).\", unit: \"1\" })\nOtel.record!(up, 1, [(\"service\", \"payments\")])"}
+				source={"signups = Metric.counter({ name: \"app.signups\", description: \"Members who signed up.\", unit: \"{member}\" })\nOtel.record!(signups, 1, [(\"plan\", \"pro\")])\n\ncheckout = Metric.histogram({ name: \"app.checkout.duration\", description: \"Checkout.\", unit: \"s\", buckets: Metric.seconds })\nstarted = Time.now_nanos!()\n…\nOtel.record!(checkout, (Time.now_nanos!() - started).to_dec() / 1_000_000_000, [(\"method\", \"card\")])\n\nup = Metric.gauge({ name: \"app.service.up\", description: \"Whether the service answered (1) or not (0).\", unit: \"1\" })\nOtel.record!(up, 1, [(\"service\", \"payments\")])"}
 				numbers={Bool.False}
 			/>
 			<ul>
@@ -142,7 +142,7 @@ view! = |_|
 					<tbody>
 						<tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>the collector's address; <code>/v1/metrics</code> is added (<code>http://localhost:4318</code>)</td></tr>
 						<tr><td><code>OTEL_EXPORTER_OTLP_METRICS_ENDPOINT</code></td><td>the full URL, used instead when set</td></tr>
-						<tr><td><code>OTEL_EXPORTER_OTLP_HEADERS</code>, <code>OTEL_EXPORTER_OTLP_METRICS_HEADERS</code></td><td>headers to send, <code>name=value,…</code>, such as a backend's key, each value percent-decoded (<code>Authorization=Basic%20…</code>); the second, if set, is used instead. Or the plugin's <code>headers!</code>, a function called once as the server starts (<code>{"Otel.plugin({ headers!: |{}| Vault.otel_headers!({}) })"}</code>), answering <code>name=value,…</code> as they do, so the key never sits in the code</td></tr>
+						<tr><td><code>OTEL_EXPORTER_OTLP_HEADERS</code>, <code>OTEL_EXPORTER_OTLP_METRICS_HEADERS</code></td><td>headers to send, <code>name=value,…</code>, such as a backend's key, each value percent-decoded (<code>Authorization=Basic%20…</code>); the second, if set, is used instead. Or the plugin's <code>headers!</code>, a function called once as the server starts (<code>{"Otel.plugin({ headers!: || Vault.otel_headers!() })"}</code>), answering <code>name=value,…</code> as they do, so the key never sits in the code</td></tr>
 						<tr><td><code>OTEL_SERVICE_NAME</code>, <code>OTEL_RESOURCE_ATTRIBUTES</code></td><td>the service's name (or <code>service.name</code> in the attributes; <code>unknown_service</code> without either) and attributes (<code>key=value,…</code>)</td></tr>
 						<tr><td><code>OTEL_METRIC_EXPORT_INTERVAL</code></td><td>milliseconds between sends (60000, at least 1000)</td></tr>
 						<tr><td><code>OTEL_METRIC_EXPORT_TIMEOUT</code></td><td>milliseconds a send may take (30000)</td></tr>
@@ -294,7 +294,7 @@ view! = |_|
 						<tr><td><code>{"Otel.plugin({ headers! })"}</code></td><td>The plugin: reads the <code>OTEL_*</code> settings once at start (the headers from <code>headers!</code>, if the app gives it), says where the metrics and the spans go (the <code>otel.metrics</code> and <code>otel.traces</code> checks, on the log), and runs the loops that add up and send the metrics (<code>otel.export</code>), and send the spans that finished (<code>otel.spans</code>).</td></tr>
 						<tr><td><code>Otlp.spans(resource, spans)</code></td><td>Spans as OTLP/HTTP JSON's body for <code>/v1/traces</code>: a request's span <code>SERVER</code>, a call to a model <code>CLIENT</code>, the rest <code>INTERNAL</code>; an error's status <code>ERROR</code>, with why.</td></tr>
 						<tr><td><code>Otel.record!(instrument, value, attributes)</code></td><td>Records a <code>Dec</code> value with <code>(key, value)</code> attributes. An attribute with an empty value is left out. Does nothing with metrics off.</td></tr>
-						<tr><td><code>{"Otel.middleware({})"}</code></td><td>Times every request it runs around (<a href="#requests">above</a>).</td></tr>
+						<tr><td><code>{"Otel.middleware()"}</code></td><td>Times every request it runs around (<a href="#requests">above</a>).</td></tr>
 						<tr><td><code>Otel.request_duration</code></td><td>The middleware's instrument, <code>http.server.request.duration</code>.</td></tr>
 						<tr><td><code>Otel.buffered</code></td><td>20,000: the most measurements that wait in the server's memory for the loop; past it, the oldest go.</td></tr>
 						<tr><td><code>Metric.measure(instrument, value, attributes)</code></td><td>A measurement, as <code>record!</code> hands it to the loop (<code>Metric.Measurement</code>).</td></tr>

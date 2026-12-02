@@ -11,5 +11,5 @@ import Generated/App
 
 program = App.program({
 	init!: |_started| Ok({}),
-	plugins: [LocalStore.plugin({})],
+	plugins: [LocalStore.plugin()],
 })

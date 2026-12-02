@@ -32,7 +32,7 @@ Checks := [].{
 				} else {
 					# A URL that starts with `/` is this app's own (`/health`): where the app is,
 					# as the server says (`--public-url`, or where it listens).
-					url = if (monitor.url.starts_with("/")) "${Env.public_url!({})}${monitor.url}" else monitor.url
+					url = if (monitor.url.starts_with("/")) "${Env.public_url!()}${monitor.url}" else monitor.url
 					found = Checks.probe!(monitor, url)
 					match Store.record!(monitor, found, alert!) {
 						Ok(outcome) => {
@@ -49,7 +49,7 @@ Checks := [].{
 	## Asks `url` as the monitor says, and judges the answer.
 	probe! : Store.Monitor, Str => Store.Found
 	probe! = |monitor, url| {
-		started = Time.now_nanos!({})
+		started = Time.now_nanos!()
 		asked = Http.fetch!(
 			url,
 			{
@@ -59,7 +59,7 @@ Checks := [].{
 				max_bytes: Checks.max_bytes,
 			},
 		)
-		latency_ms = (Time.now_nanos!({}) - started) // 1_000_000
+		latency_ms = (Time.now_nanos!() - started) // 1_000_000
 		answer =
 			match asked {
 				Ok(res) => Answered(res.status.to_u64())

@@ -40,7 +40,7 @@ Sales := [].{
 		total = bought.fold(0, |sum, line| sum + line.quantity * line.price)
 		at = 1700000000000 + n * 1000
 		sold = Db.transaction!(
-			|{}| {
+			|| {
 				_ = Kv.increment!("bench:runs", 1, { ttl_ms: 0 })
 				made : { id : I64 }
 				made = Db.one!("insert into sales (customer, total, created) values ($1, $2, $3) returning id", [Int(customer), Int(total), Int(at)])?

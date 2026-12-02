@@ -14,7 +14,7 @@ import Html
 ## The child is effectful (`=>`): it runs when its row is made, given the row's index, which doesn't
 ## change, and may do what a component does there. The fallback while the count is 0.
 Repeat := [].{
-	Props := { count! : () => U64, from! : (() => U64) ?? (|| 0), fallback : Html ?? Html.empty({}), children : U64 => Html }
+	Props := { count! : () => U64, from! : (() => U64) ?? (|| 0), fallback : Html ?? Html.empty(), children : U64 => Html }
 
 	## What `<Repeat count!={…}>{|index| …}</Repeat>` is: a row per index in the range, made once and
 	## kept while its index is in it.

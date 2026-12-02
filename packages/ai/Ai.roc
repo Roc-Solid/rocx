@@ -44,7 +44,7 @@ Ai := [].{
 	## model a call that names none is given (`model`, an `Ai.Model`; `Default`: `Opus`, or `Haiku`
 	## under `--dev`, where answers should come fast and cost little); and where the API is
 	## (`base_url`; "" for `ANTHROPIC_BASE_URL`, else `https://api.anthropic.com`).
-	Options := { key! : ({} => Str) ?? key_from_env!, model : Ai.Model ?? Default, base_url : Str ?? "" }
+	Options := { key! : (() => Str) ?? key_from_env!, model : Ai.Model ?? Default, base_url : Str ?? "" }
 
 	## The models a call may ask for, by family, each the family's newest, which this package keeps
 	## current (`model_id`): an app names a family, never a version, and a new version comes with a
@@ -77,8 +77,8 @@ Ai := [].{
 		base_url = options.base_url
 		{
 			name: "ai",
-			starts: [|_context| keep!({ key: key!({}), model: model, base_url: base_url })],
-			checks: [{ name: "ai.model", run!: |_context| check!({}) }],
+			starts: [|_context| keep!({ key: key!(), model: model, base_url: base_url })],
+			checks: [{ name: "ai.model", run!: |_context| check!() }],
 		}
 	}
 
@@ -302,7 +302,7 @@ Ai := [].{
 	## `run_with_cost!` without its span.
 	run_untraced! : Request, List(Tool(ctx)), ctx, (Heard => Try({}, err)) => { result : Try(Reply, Problem(err)), cost_usd : Dec }
 	run_untraced! = |request, tools, context, heard!| {
-		settings = settings!({})
+		settings = settings!()
 		if settings.key.is_empty() {
 			return { result: Err(NoKey), cost_usd: 0.0 }
 		}
@@ -449,14 +449,14 @@ settings_key = "ai:settings"
 Settings : { key : Str, model : Str, base_url : Str }
 
 ## `ANTHROPIC_API_KEY`, from the environment; "" when it isn't set.
-key_from_env! : {} => Str
-key_from_env! = |{}| Env.var!("ANTHROPIC_API_KEY") ?? ""
+key_from_env! : () => Str
+key_from_env! = || Env.var!("ANTHROPIC_API_KEY") ?? ""
 
 ## The options (the key as `key!` found it), with the environment's where they leave something out.
 resolved! : Settings => Settings
 resolved! = |given| {
 	key = given.key.trim()
-	model = if (!given.model.is_empty()) given.model else if (Env.dev!({})) dev_model else default_model
+	model = if (!given.model.is_empty()) given.model else if (Env.dev!()) dev_model else default_model
 	base = (if (given.base_url.is_empty()) (Env.var!("ANTHROPIC_BASE_URL") ?? "") else given.base_url).trim()
 	{ key: key, model: model, base_url: if (base.is_empty()) anthropic else base.drop_suffix("/") }
 }
@@ -465,7 +465,7 @@ resolved! = |given| {
 keep! : Settings => Try({}, Str)
 keep! = |given| {
 	found = resolved!(given)
-	if found.key.is_empty() and !Env.dev!({}) {
+	if found.key.is_empty() and !Env.dev!() {
 		Err("no ANTHROPIC_API_KEY: the AI plugin needs an Anthropic API key (console.anthropic.com), in the environment or from its key!")
 	} else {
 		Plugin.keep!(settings_key, Json.to_str(found))
@@ -474,10 +474,10 @@ keep! = |given| {
 }
 
 ## The settings the plugin's start kept; the environment's, without the plugin.
-settings! : {} => Settings
-settings! = |{}| {
+settings! : () => Settings
+settings! = || {
 	none : Settings
-	none = { key: key_from_env!({}), model: "", base_url: "" }
+	none = { key: key_from_env!(), model: "", base_url: "" }
 	match Plugin.kept!(settings_key) {
 		Ok(text) => {
 			parsed : Try(Settings, [InvalidJson(Str)])
@@ -490,9 +490,9 @@ settings! = |{}| {
 
 ## Said on the log once the server has started: the model a call that names none is given (each
 ## call may name its own), and where the API is when it isn't Anthropic's.
-check! : {} => Try(Str, Str)
-check! = |{}| {
-	found = settings!({})
+check! : () => Try(Str, Str)
+check! = || {
+	found = settings!()
 	if found.key.is_empty() {
 		Ok("AI off: no ANTHROPIC_API_KEY (each call answers NoKey)")
 	} else {
@@ -531,7 +531,7 @@ conversation_of = |request|
 ## One turn, for `ask!`, `stream!` and `extract!`: the reply, or the model's refusal.
 asked! : Ai.Request, Try(JsonValue, [NoFormat]), (Turn.Heard => Try({}, err)) => Try(Ai.Reply, Ai.Problem(err))
 asked! = |request, format, heard!| {
-	settings = settings!({})
+	settings = settings!()
 	if settings.key.is_empty() {
 		return Err(NoKey)
 	}
@@ -731,10 +731,10 @@ attempts! = |settings, model, betas, label, body, heard!| {
 	var $attempt = 0
 	var $last = Err(Broken("no attempt"))
 	while $attempt <= 2 {
-		began = Time.now_millis!({})
+		began = Time.now_millis!()
 		match attempt!(settings, betas, body, heard!) {
 			Ok(turn) => {
-				logged!(turn, label, Time.now_millis!({}) - began)
+				logged!(turn, label, Time.now_millis!() - began)
 				return Ok(turn)
 			}
 			Err(Final(problem)) => return Err(problem)

@@ -201,10 +201,10 @@ function app(database, fake, folder = database) {
 	const providers = [
 		"Auth.google",
 		"Auth.github",
-		`Auth.oidc({ name: "test", label: "Test", issuer: "${fake}", authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id!: |{}| Env.var!("TEST_CLIENT_ID") ?? "", client_secret!: |{}| Env.var!("TEST_CLIENT_SECRET") ?? "" })`,
-		`{ ..Auth.github, name: "hub", label: "Hub", flow: GitHub("${fake}/api"), authorize_url: "${fake}/hub/authorize", token_url: "${fake}/hub/token", client_id!: |{}| Env.var!("HUB_CLIENT_ID") ?? "", client_secret!: |{}| Env.var!("HUB_CLIENT_SECRET") ?? "" }`,
+		`Auth.oidc({ name: "test", label: "Test", issuer: "${fake}", authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id!: || Env.var!("TEST_CLIENT_ID") ?? "", client_secret!: || Env.var!("TEST_CLIENT_SECRET") ?? "" })`,
+		`{ ..Auth.github, name: "hub", label: "Hub", flow: GitHub("${fake}/api"), authorize_url: "${fake}/hub/authorize", token_url: "${fake}/hub/token", client_id!: || Env.var!("HUB_CLIENT_ID") ?? "", client_secret!: || Env.var!("HUB_CLIENT_SECRET") ?? "" }`,
 		// Google as a phone's account sheet signs in at it (D-150): its keys at the stand-in.
-		`{ ..Auth.google, name: "native", label: "Native", flow: Oidc(["${fake}"]), authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id!: |{}| Env.var!("TEST_CLIENT_ID") ?? "", client_secret!: |{}| Env.var!("TEST_CLIENT_SECRET") ?? "", keys_url: "${fake}/certs" }`,
+		`{ ..Auth.google, name: "native", label: "Native", flow: Oidc(["${fake}"]), authorize_url: "${fake}/authorize", token_url: "${fake}/token", client_id!: || Env.var!("TEST_CLIENT_ID") ?? "", client_secret!: || Env.var!("TEST_CLIENT_SECRET") ?? "", keys_url: "${fake}/certs" }`,
 	];
 	// The providers are the app's list (Accounts.providers), which the plugin and the provider routes
 	// are both given (D-116).

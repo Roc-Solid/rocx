@@ -11,7 +11,7 @@ import ../../../../Generated/Paths
 get! : { request : Server.Request, params : { id : I64 }, context : Middlewares.Context } => Try(Tasks.Detail, Endpoint.Refusal)
 get! = |{ params, .. }| {
 	found = Store.task!(params.id)?
-	people = Store.people!({})?
+	people = Store.people!()?
 	Ok({ task: found.task, list: found.list, people })
 }
 

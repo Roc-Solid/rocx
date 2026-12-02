@@ -28,12 +28,12 @@ Versions := [].{
 
 	## Where releases come from: `ROCX_RELEASES` (a URL, or a directory laid out as one), else
 	## GitHub's.
-	releases! : {} => Str
-	releases! = |{}| Env.var!("ROCX_RELEASES") ?? "https://github.com/Roc-Solid/rocx/releases"
+	releases! : () => Str
+	releases! = || Env.var!("ROCX_RELEASES") ?? "https://github.com/Roc-Solid/rocx/releases"
 
 	## Where versions are installed: `ROCX_HOME`, else `~/.rocx`.
-	install_root! : {} => Str
-	install_root! = |{}|
+	install_root! : () => Str
+	install_root! = ||
 		match Env.var!("ROCX_HOME") {
 			Ok(given) => given
 			Err(NotFound) => Fs.join([Env.var!("HOME") ?? "/", ".rocx"])
@@ -154,14 +154,14 @@ Versions := [].{
 				}
 		}
 		if Env.var!("ROCX_DISPATCHED") == Ok(wanted) {
-			_ = Stderr.line!("rocx: rocx ${own} was run for this app's rocx ${wanted}, and isn't it: ${Versions.installed(Versions.install_root!({}), wanted)} is broken (rocx upgrade ${wanted} installs it again)")
+			_ = Stderr.line!("rocx: rocx ${own} was run for this app's rocx ${wanted}, and isn't it: ${Versions.installed(Versions.install_root!(), wanted)} is broken (rocx upgrade ${wanted} installs it again)")
 			return Err(Exit(1))
 		}
 		if Versions.is_nix(home) {
 			_ = Stderr.line!("rocx: this app wants rocx ${wanted} (its .rocx-version), and Nix gives rocx ${own} (${home}): bump the flake input that gives rocx to v${wanted}, or change .rocx-version")
 			return Err(Exit(1))
 		}
-		binary = Fs.join([Versions.installed(Versions.install_root!({}), wanted), "bin", "rocx"])
+		binary = Fs.join([Versions.installed(Versions.install_root!(), wanted), "bin", "rocx"])
 		if !File.exists!(binary) {
 			_ = Stderr.line!("rocx: this app wants rocx ${wanted} (its .rocx-version), and this is rocx ${own}: installing rocx ${wanted}")
 			match Versions.install!(Exact(wanted), Bool.True) {
@@ -190,8 +190,8 @@ Versions := [].{
 	## `current` is put back as it was: a version installed for an app alone isn't the default.
 	install! : [Latest, Exact(Str)], Bool => Try({}, [Failed(Str)])
 	install! = |which, keep_current| {
-		install_root = Versions.install_root!({})
-		releases = Versions.releases!({})
+		install_root = Versions.install_root!()
+		releases = Versions.releases!()
 		named =
 			match which {
 				Latest => ["latest", "download", "install.sh"]
@@ -203,7 +203,7 @@ Versions := [].{
 				Exact(version) => "rocx ${version}"
 			}
 		Fs.make_dirs!(install_root)
-		script = Fs.join([install_root, ".install-${Env.pid!({}).to_str()}.sh"])
+		script = Fs.join([install_root, ".install-${Env.pid!().to_str()}.sh"])
 		if releases.starts_with("/") {
 			match File.copy!(Fs.join([releases].concat(named)), script) {
 				Ok({}) => {}
@@ -266,7 +266,7 @@ Versions := [].{
 			_ = Stderr.line!("rocx upgrade: this rocx comes from Nix (${home}), which manages its versions: bump the flake input that gives rocx instead")
 			return Err(Exit(1))
 		}
-		install_root = Versions.install_root!({})
+		install_root = Versions.install_root!()
 		current = Fs.join([install_root, "current"])
 		version =
 			match args.first() {

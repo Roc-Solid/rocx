@@ -350,7 +350,7 @@ respond_for_host! = |given, boxed| {
 	# A redirect answering the browser's runtime comes back as one it can read (D-118); every cookie
 	# `Secure` when the app's public URL is HTTPS (D-123).
 	runtime_read = Endpoint.for_runtime(request, answered)
-	secured = if (Env.public_url!({}).starts_with("https://")) Server.secure_cookies(runtime_read) else runtime_read
+	secured = if (Env.public_url!().starts_with("https://")) Server.secure_cookies(runtime_read) else runtime_read
 	answer = Server.for_host(secured)
 	view! = answer.page
 	{
@@ -360,7 +360,7 @@ respond_for_host! = |given, boxed| {
 		text: answer.text,
 		bytes: answer.bytes,
 		upstream: answer.upstream,
-		page: Box.box(|| Html.serialize!(view!({}))),
+		page: Box.box(|| Html.serialize!(view!())),
 		feed: Box.box({ run!: answer.feed }),
 	}
 }
@@ -393,11 +393,11 @@ init_for_host! : {} => Try({}, Str)
 init_for_host! = |{}| {
 	database_opened!(program.database)?
 	# The plugins, checked all at once: any problem stops the server, with every one.
-	problems = Plugins.problems(program.plugins, program.routes).concat(Plugins.unmet!(program.plugins)).concat(methods_twice(program.actors)).concat(no_database!({}))
+	problems = Plugins.problems(program.plugins, program.routes).concat(Plugins.unmet!(program.plugins)).concat(methods_twice(program.actors)).concat(no_database!())
 	if !problems.is_empty() {
 		return Err(Str.join_with(problems, "\n"))
 	}
-	plugins = plugins_in_order({})
+	plugins = plugins_in_order()
 	Host.actor_kinds!(Str.join_with(kinds_of(program.actors), "\n"))
 	# The plugins' files, which the host serves before the app, and their scripts, which every page
 	# loads.
@@ -407,7 +407,7 @@ init_for_host! = |{}| {
 		}
 	}
 	Host.page_scripts!(Str.join_with(plugins.join_map(|plugin| plugin.scripts.join_map(|script| plugin.files.keep_if(|file| file.path == script).map(|file| Plugin.url(plugin.name, file)))), "\n"))
-	if Db.connected!({}) {
+	if Db.connected!() {
 		# The platform's tables, then each plugin's (recorded as `<plugin>/<name>`), then the app's.
 		theirs = plugins.join_map(|plugin| plugin.migrations.map(|migration| { name: "${plugin.name}/${migration.name}", sql: migration.sql }))
 		Migrations.apply!(Migrations.own(flavor_of(program.database)).concat(theirs).concat(program.migrations))
@@ -422,12 +422,12 @@ init_for_host! = |{}| {
 ## start, its tables never made, and fail at each query: the jobs plugin's workers would quietly
 ## stop); under them, a line on the log says so and it starts, as a test or a page without the
 ## database may. Nothing with tables, or a check of the app's SQL (`--describe-sql`): nothing.
-no_database! : {} => List(Str)
-no_database! = |{}| {
+no_database! : () => List(Str)
+no_database! = || {
 	wanting = (if (program.migrations.is_empty()) [] else ["the app"]).concat(program.plugins.keep_if(|plugin| !plugin.migrations.is_empty()).map(|plugin| plugin.name))
-	if Db.connected!({}) or wanting.is_empty() or !Host.setting!("describe_sql").is_empty() {
+	if Db.connected!() or wanting.is_empty() or !Host.setting!("describe_sql").is_empty() {
 		[]
-	} else if Env.dev!({}) or Env.debug!({}) {
+	} else if Env.dev!() or Env.debug!() {
 		Log.warn!("rocx server: no database, so these tables aren't made, and what reads them fails", { tables: Str.join_with(wanting, ", ") })
 		[]
 	} else {
@@ -454,10 +454,10 @@ context_for_host! = |{}| {
 started_for_host! : Box(AppContext) => Try({}, Str)
 started_for_host! = |boxed| {
 	context = Box.unbox(boxed)
-	if Db.connected!({}) {
-		ActorTimers.load!({})?
+	if Db.connected!() {
+		ActorTimers.load!()?
 	}
-	plugins = plugins_in_order({})
+	plugins = plugins_in_order()
 	for plugin in plugins {
 		for start! in plugin.starts {
 			match start!(context) {
@@ -466,10 +466,10 @@ started_for_host! = |boxed| {
 			}
 		}
 	}
-	Plugins.log!(plugins, Env.debug!({}))
+	Plugins.log!(plugins, Env.debug!())
 	# Under --dev, the places to open (the plugins', the app's own among them), for the server to
 	# list under its address (D-111).
-	if Env.dev!({}) {
+	if Env.dev!() {
 		Host.dev_links!(Plugins.links_text(plugins))
 	}
 	Ok({})
@@ -477,8 +477,8 @@ started_for_host! = |boxed| {
 
 ## The plugins in the order their needs put them, each with only its migrations for the app's
 ## database (for the log and the database).
-plugins_in_order : {} -> List(Plugin.Running(AppContext))
-plugins_in_order = |{}| {
+plugins_in_order : () -> List(Plugin.Running(AppContext))
+plugins_in_order = || {
 	flavor = flavor_of(program.database)
 	Plugins.ordered(program.plugins).map(|plugin| { ..plugin, migrations: plugin.migrations.keep_if(|migration| applies(migration.on, flavor)) })
 }
@@ -563,8 +563,8 @@ early! = |method, target| {
 	if !path.starts_with("/__rocx/") {
 		return Err(NotEarly)
 	}
-	dev = Env.dev!({})
-	debug = Env.debug!({})
+	dev = Env.dev!()
+	debug = Env.debug!()
 	flagged = |under| under.any(|flag| (flag == Dev and dev) or (flag == Debug and debug))
 	wanted = |each| each.method == method or each.method == "*" or (each.method == "GET" and method == "HEAD")
 	match program.plugins.join_map(|plugin| plugin.early).find_first(|each| wanted(each) and Plugin.matches(each.path, path) and flagged(each.under)) {
@@ -577,21 +577,21 @@ early! = |method, target| {
 ## checks (each run once), by where they are in the plugins' order.
 Loop : [Plugged(U64, U64), Checked(U64, U64)]
 
-loops! : {} => List(Loop)
-loops! = |{}| {
+loops! : () => List(Loop)
+loops! = || {
 	plugins = Plugins.ordered(program.plugins)
 	plugins.map_with_index(|plugin, p| plugin.loops.map_with_index(|_, l| Plugged(p, l)).concat(plugin.checks.map_with_index(|_, c| Checked(p, c)))).join_map(|each| each)
 }
 
 background_count_for_host! : {} => U64
-background_count_for_host! = |{}| loops!({}).len()
+background_count_for_host! = |{}| loops!().len()
 
 ## Runs the background loop at `index` to its end, given the app's context: a plugin's loop (until
 ## it returns, or the server stops); a plugin's check, once.
 background_for_host! : U64, Box(AppContext) => {}
 background_for_host! = |index, boxed| {
 	context = Box.unbox(boxed)
-	match loops!({}).get(index) {
+	match loops!().get(index) {
 		Ok(Plugged(p, l)) =>
 			match Plugins.ordered(program.plugins).get(p) {
 				Ok(plugin) =>

@@ -40,8 +40,8 @@ Player := [].{
 
 	## The clock of the `<Player>`, or the `<Sequence>`, around the component calling it, in its
 	## body. Nothing around it is an error, which the nearest `<Errored>` shows.
-	clock! : {} => Clock
-	clock! = |{}| use_context!(clock_context)
+	clock! : () => Clock
+	clock! = || use_context!(clock_context)
 
 	## The frame shown before it plays, by the server and as the page hydrates, and when nothing
 	## plays it: the first, the last, or another.

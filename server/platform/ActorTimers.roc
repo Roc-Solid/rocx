@@ -25,8 +25,8 @@ ActorTimers := [].{
 	set! : Str, Str, U64, Str => U64
 	set! = |kind, key, ms, message| {
 		timer = Host.random_u64!({}) // 2
-		if Db.connected!({}) {
-			kept = { timer: timer.to_str(), kind, key, message, at: (Time.now_millis!({}) + ms.to_i64_wrap()).to_str() }
+		if Db.connected!() {
+			kept = { timer: timer.to_str(), kind, key, message, at: (Time.now_millis!() + ms.to_i64_wrap()).to_str() }
 			ran = Host.isolated!("rocx:actor-timer-set", Json.to_str(kept), 0)
 			if ran.status != 0 {
 				Log.error!("rocx actor: a timer kept in memory alone: its row couldn't be written", { actor: kind, key, error: ran.out })
@@ -41,7 +41,7 @@ ActorTimers := [].{
 	cancel! : U64 => {}
 	cancel! = |timer| {
 		Host.actor_cancel!(timer)
-		if Db.connected!({}) {
+		if Db.connected!() {
 			ran = Host.isolated!("rocx:actor-timer-done", timer.to_str(), 0)
 			if ran.status != 0 {
 				Log.error!("rocx actor: a timer's row couldn't be deleted: it is told again after a restart", { timer: timer.to_str(), error: ran.out })
@@ -51,14 +51,14 @@ ActorTimers := [].{
 
 	## The platform's start: each timer the database keeps, set again for the time it has left (or
 	## now, if that has passed).
-	load! : {} => Try({}, Str)
-	load! = |{}|
-		if Db.connected!({}) {
+	load! : () => Try({}, Str)
+	load! = ||
+		if Db.connected!() {
 			found : Try(List({ id : I64, kind : Str, key : Str, message : Str, at_ms : I64 }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select id, kind, key, message, at_ms from rocx_actor_timers order by at_ms", [])
 			match found {
 				Ok(rows) => {
-					now = Time.now_millis!({})
+					now = Time.now_millis!()
 					for row in rows {
 						left = if (row.at_ms > now) (row.at_ms - now).to_u64_wrap() else 0
 						Host.actor_after!(row.kind, row.key, left, row.message, row.id.to_u64_wrap())

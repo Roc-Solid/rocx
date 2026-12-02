@@ -5,5 +5,5 @@ app [main!] { pf: platform "../../platform/main.roc" }
 import pf.Html
 import Echo
 
-main! : {} => Html
-main! = |{}| Echo.view!({})
+main! : () => Html
+main! = || Echo.view!({})

@@ -10,6 +10,6 @@ HttpStatusCode := [].{
 	view! : { code : U16 } => Html
 	view! = |{ code }| {
 		Host.status!(code)
-		Html.empty({})
+		Html.empty()
 	}
 }

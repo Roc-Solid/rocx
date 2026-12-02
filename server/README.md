@@ -139,7 +139,7 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
 | Body (`Server.Body`) | Made with | `kind` | What the host does |
 | --- | --- | --- | --- |
 | `Text(Str)` | `Server.response`, `refused`, `redirect`… | 0 | Sends it. |
-| `Page({} => Html)` | a route's page | 1 | Renders it in the same call (`render.rs`, with the engine). |
+| `Page(() => Html)` | a route's page | 1 | Renders it in the same call (`render.rs`, with the engine). |
 | `Events(Events(Str))` | `Server.events` | 2 | Runs the stream as a call of its own (`stream_for_host!`), writing each event as it comes. |
 | `Bytes(List(U8))` | `Server.response`'s `body: Bytes(…)` | 3 | Sends them as they are. |
 | `Forward(Upstream)` | `Server.forward` | 4 | Fetches the body from elsewhere and sends it on as it arrives, never through Roc. |
@@ -379,7 +379,7 @@ translated.
 A URL of the wrong kind (a `postgres://` URL for a SQLite app, say) stops the server at start,
 saying which kind the app wants. `Db.engine!` answers `Postgres`, `Sqlite`, `Turso` or `None`. A
 package with SQL for both (packages/jobs) matches it, Turso running SQLite's (D-207):
-`match Db.engine!({}) { Postgres => … Sqlite | Turso => … None => … }`.
+`match Db.engine!() { Postgres => … Sqlite | Turso => … None => … }`.
 
 A package says which databases it works with in its plugin's `needs` (`Database` for either,
 `Postgres`, or `Sqlite`, which Turso meets), and each of its migrations says which it is for
@@ -433,7 +433,7 @@ note = Db.one!("select body from notes where id = $1", [Int(id)])        # the o
 
 added = Db.run!("insert into notes (body) values ($1)", [Text(body)])     # the rows changed
 
-Db.transaction!(|{}| {
+Db.transaction!(|| {
     _ = Db.run!("insert into orders …", […])?
     Job.enqueue!(receipt, { order }, {})?                 # queued only if this commits
     Ok(order)
@@ -730,7 +730,7 @@ An endpoint reads its body only when the request says it is JSON (`application/j
 ending `+json`) or a form. For an upload of any other type (or none), the handler is given `{}` and
 reads `request.body` itself. A body of another type sent to a handler that wants an arg is a 415.
 
-`Server.request!({})`, the request a page or endpoint is answering, comes from the host as text,
+`Server.request!()`, the request a page or endpoint is answering, comes from the host as text,
 so its body is `text_of`'s. A `Bytes` answer is sent as it is; `Server.body_text` reads one as
 text. Bytes are held whole in memory, so send a very large answer as a `Forward` instead.
 
@@ -796,7 +796,7 @@ the path, domain and `secure` the cookie was set with. Values are `%XX`-encoded,
 post! = |{ body, .. }| if body.name.trim().is_empty() Err(BadRequest("a member has a name")) else Ok("Welcome, ${body.name}")
 
 # the page it was posted from
-Server.flash!({})      # Ok({ url: "/api/members/join", fields: [{ name: "name", value: "" }], status: 400, body: "a member has a name" })
+Server.flash!()      # Ok({ url: "/api/members/join", fields: [{ name: "name", value: "" }], status: 400, body: "a member has a name" })
 
 # routes/api/orders/+server.roc: a form's fields, read by the body's types (D-038)
 # item=tea&count=2&gift=on&toppings=milk&toppings=honey&size=Large
@@ -916,7 +916,7 @@ it with `Server.flash_back!` instead, for a result, a refusal, or a body it can'
 An answer of the endpoint's own (a handler's `Ok` whose answer is `Server.Response`, D-106, or
 `Err(Answer(…))`: a redirect that sets a cookie, say) is sent as it is.
 
-The page the browser lands on reads the flash with `Server.flash!({})`, or as its form's
+The page the browser lands on reads the flash with `Server.flash!()`, or as its form's
 submission (`Router.use_submission!(endpoint)`, which reads the flash when it is for that
 endpoint): what was typed, and the result or refusal. The first read during a render takes the
 flash from the store, so a replayed cookie finds nothing. The host keeps it for the page's other
@@ -958,8 +958,8 @@ the list, and the runtime gets the list's id, which the task's own page goes to.
 
 ```roc
 key = Env.var!("APP_SECRET")                                # Try(Str, [NotFound]), trimmed
-link = "${Env.public_url!({})}/unsubscribe?token=${token}"  # PUBLIC_URL, or where it listens
-if (Env.dev!({})) dev_sign_in else Server.refused(404, "No page here.")     # started with --dev
+link = "${Env.public_url!()}/unsubscribe?token=${token}"  # PUBLIC_URL, or where it listens
+if (Env.dev!()) dev_sign_in else Server.refused(404, "No page here.")     # started with --dev
 ```
 
 `Env.var!` reads the server's environment: the app's secrets and whatever differs between machines,
@@ -1025,7 +1025,7 @@ sealed = AesGcm.seal!(app_key, plaintext)?                         # nonce ++ ci
 opened = AesGcm.open!(app_key, sealed)                             # Try(List(U8), [BadKey, Forged])
 signature = P256.sign!(private_key, public_key, message)?          # ES256: 64 bytes, r ++ s
 { public_key, secret } = P256.ecdh!(peer)?                         # a key pair for this call alone
-{ public_key, private_key } = P256.generate!({})                   # a new pair: 65 and 32 bytes
+{ public_key, private_key } = P256.generate!()                   # a new pair: 65 and 32 bytes
 record = AesGcm.seal_with_nonce!(key, nonce, plaintext)?           # ciphertext ++ tag
 ```
 
@@ -1401,7 +1401,7 @@ Carts := [].{
     State : { items : List(Str) }
 
     # The kind (D-068): its name (its actors' state is kept under it) and a new cart.
-    name = |{}| "cart"
+    name = || "cart"
     initial = |_member| { items: [] }
 
     # Its methods' type, once: the kind, the app's context (its init!'s), the key, the state.
@@ -1469,7 +1469,7 @@ A method is given the actor itself (`me`): its key (`me.key()`), and its own tim
 timer that repeats is one that sets the next.
 
 `rocx build` lists the methods an app's modules define (`Actor.method`, at the top of a module's
-block) in `program.actors`, and checks that each kind's name (`name = |{}| "…"`) is its own. Two
+block) in `program.actors`, and checks that each kind's name (`name = || "…"`) is its own. Two
 methods of one kind with one name stop the server at start, and the host refuses a call to a kind
 the app doesn't have.
 
@@ -1810,7 +1810,7 @@ app [program] { pf: platform "../server/platform/main.roc", acme: "../packages/a
 
 import acme.Acme
 
-program = App.program({ init!, plugins: [Acme.plugin({})] })
+program = App.program({ init!, plugins: [Acme.plugin()] })
 ```
 
 ### What a plugin adds
@@ -1835,7 +1835,7 @@ adds no routes (D-116, below).
 Calls, loops and checks are named `<plugin>.<name>`, and are given the app's context. A package
 makes its plugin from options of its own (a nominal record whose fields without a default are
 required). A plugin generic in the app's context is a function even with no options
-(`Acme.plugin({})`).
+(`Acme.plugin()`).
 
 ### A package's routes are the app's files (D-116, D-167)
 

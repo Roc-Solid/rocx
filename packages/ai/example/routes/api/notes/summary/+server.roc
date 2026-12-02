@@ -7,7 +7,7 @@ import ../../../../Notes
 ## cost, in US dollars.
 post! : { request : Server.Request, params : {}, context : c, body : {} } => Try({ text : Str, cost_usd : Dec }, Endpoint.Refusal)
 post! = |_input| {
-	notes = Notes.all!({})
+	notes = Notes.all!()
 	if notes.is_empty() {
 		Ok({ text: "There are no notes yet.", cost_usd: 0.0 })
 	} else {

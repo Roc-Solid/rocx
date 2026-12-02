@@ -14,8 +14,8 @@ import "static/fixture-sw.js" as fixture_sw : List(U8)
 ## every answer is a refusal.
 Fixture := [].{
 
-	plugin : {} -> Plugin.Value(context)
-	plugin = |{}| {
+	plugin : () -> Plugin.Value(context)
+	plugin = || {
 		{
 			name: "fixture",
 			early: [{ method: "GET", path: "/__rocx/fixture", under: [Dev], answer!: |request| text("early ${request.route}") }],
@@ -23,8 +23,8 @@ Fixture := [].{
 			scripts: ["fixture.js"],
 			migrations: [{ name: "0001_notes", sql: notes }],
 			calls: [{ name: "fixture.shout", run!: |_context, input| if (input == "crash") crash "the fixture's call crashed" else Ok(input.with_ascii_uppercased()) }],
-			loops: [{ name: "fixture.beat", run!: |_context| beat!({}) }],
-			starts: [|_context| start!({})],
+			loops: [{ name: "fixture.beat", run!: |_context| beat!() }],
+			starts: [|_context| start!()],
 			checks: [{ name: "fixture.look", run!: |_context| Ok("the fixture looked") }],
 			needs: [Env("FIXTURE_KEY")],
 		}
@@ -45,12 +45,12 @@ Fixture := [].{
 
 	## A plugin with nothing but its name. (A plugin that is generic in the app's context is a
 	## function, even with no options: a value can only have one type.)
-	second : {} -> Plugin.Value(context)
-	second = |{}| { name: "second" }
+	second : () -> Plugin.Value(context)
+	second = || { name: "second" }
 
 	## A plugin that needs `second`.
-	third : {} -> Plugin.Value(context)
-	third = |{}| { name: "third", needs: [Plugin("second")] }
+	third : () -> Plugin.Value(context)
+	third = || { name: "third", needs: [Plugin("second")] }
 
 	## The fixture's call (`fixture.shout`), run in a call of its own with `?word=`: its answer, or
 	## why it failed (a crash, with `crash`). For a route of the app's (D-116).
@@ -59,23 +59,23 @@ Fixture := [].{
 
 	## What the fixture's start and loop did. For a route of the app's.
 	state_route! : Server.Request => Server.Response
-	state_route! = |_| state!({})
+	state_route! = |_| state!()
 
 	## Which migrations of the fixture's were applied. For a route of the app's.
 	migrated_route! : Server.Request => Server.Response
-	migrated_route! = |_| migrated!({})
+	migrated_route! = |_| migrated!()
 }
 
 ## The loop: counts once, and is done.
-beat! : {} => {}
-beat! = |{}| {
+beat! : () => {}
+beat! = || {
 	_ = Kv.increment!("fixture:beats", 1, {})
 	{}
 }
 
 ## The start: keeps that it ran, for `state!`.
-start! : {} => Try({}, Str)
-start! = |{}| {
+start! : () => Try({}, Str)
+start! = || {
 	Plugin.keep!("fixture:started", "started")
 	Ok({})
 }
@@ -92,16 +92,16 @@ shout! = |request| {
 	}
 }
 
-state! : {} => Server.Response
-state! = |{}| {
+state! : () => Server.Response
+state! = || {
 	beats : Try(I64, [NotFound, BadValue(Str)])
 	beats = Kv.get!("fixture:beats")
 	started = Plugin.kept!("fixture:started") ?? "not started"
 	text("${started}, ${(beats ?? 0).to_str()} beat")
 }
 
-migrated! : {} => Server.Response
-migrated! = |{}| {
+migrated! : () => Server.Response
+migrated! = || {
 	found : Try(List({ name : Str }), [DbErr(Str), BadRow(Str)])
 	found = Db.all!("select name from rocx_migrations where name like 'fixture/%' order by name", [])
 	match found {

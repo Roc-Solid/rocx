@@ -21,8 +21,8 @@
 Events(a) :: [Ended, Open({ send! : a => Try({}, [Gone]), sleep! : U64 => {} } => Try({}, [Gone]))].{
 
 	## No events: the stream of an answer that isn't one.
-	none : {} -> Events(a)
-	none = |{}| Ended
+	none : () -> Events(a)
+	none = || Ended
 
 	## A stream that `loop!` sends: each event with `send!`, a pause with `sleep!` (milliseconds).
 	## It ends when `loop!` returns, or when `send!` says the page has gone.
@@ -74,7 +74,7 @@ Events(a) :: [Ended, Open({ send! : a => Try({}, [Gone]), sleep! : U64 => {} } =
 		}
 }
 
-expect Events.is_ended(Events.none({}))
+expect Events.is_ended(Events.none())
 expect !Events.is_ended(Events.from_list([1, 2], 10))
 expect Events.is_ended(Events.from_list([], 10))
 expect !Events.is_ended(Events.map(Events.from_list(["a"], 10), |text| text.concat("!")))

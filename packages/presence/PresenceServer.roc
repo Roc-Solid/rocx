@@ -165,7 +165,7 @@ changed! : PresenceServer.RoomChannel(c, d), (Room(Wire.Meta(d)), I64 -> (Room(W
 	where [d.is_eq : d, d -> Bool, d.Json.Encodable([]), d.Json.Parseable([InvalidJson(Str)])]
 changed! = |channel, step| {
 	at = key_of(channel)
-	now = Time.now_millis!({})
+	now = Time.now_millis!()
 	change = |text| {
 		(swept, gone) = stored(text, now).sweep(now)
 		(after, said) = step(swept, now)

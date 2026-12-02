@@ -7,7 +7,7 @@ import ../../../../Generated/Paths
 
 ## GET /api/recipes: every recipe, by name, with what a serving has.
 get! : { request : Server.Request, params : {}, context : {} } => Try(List(Plate.Card), Endpoint.Refusal)
-get! = |_| Ok(Store.recipes!({})?)
+get! = |_| Ok(Store.recipes!()?)
 
 ## What POST /api/recipes is sent: a name and servings, read and checked by `PlateForm.recipe`
 ## (D-093).

@@ -18,8 +18,8 @@ Http := [].{
 
 	## A TCP port on 127.0.0.1 nothing listens on now, as the system picks one: for a server this
 	## program starts.
-	free_port! : {} => Try(U16, [NoPort(Str)])
-	free_port! = |{}|
+	free_port! : () => Try(U16, [NoPort(Str)])
+	free_port! = ||
 		match Host.free_port!({}) {
 			Ok(port) => Ok(port)
 			Err(why) => Err(NoPort(why))

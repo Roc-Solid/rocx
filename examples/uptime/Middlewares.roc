@@ -15,7 +15,7 @@ Middlewares := [].{
 	## frames and the browser from guessing types.
 	default : Middleware({}, {})
 	default =
-		Otel.middleware({})
+		Otel.middleware()
 			.then(
 				Middleware.headers([
 					{ name: "x-content-type-options", value: "nosniff" },

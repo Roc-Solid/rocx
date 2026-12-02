@@ -80,7 +80,7 @@ made! = |email, name| {
 		Ok(user) => Ok(user.id)
 		Err(NotFound) => {
 			id = Base64.url_encode(Random.bytes!(12))
-			_ = Db.run!("insert into users (id, email, name, created_at) values ($1, $2, $3, $4)", [Text(id), Text(email), Text(name), Int(Time.now_millis!({}))])?
+			_ = Db.run!("insert into users (id, email, name, created_at) values ($1, $2, $3, $4)", [Text(id), Text(email), Text(name), Int(Time.now_millis!())])?
 			Ok(id)
 		}
 		Err(DbErr(why)) => Err(DbErr(why))

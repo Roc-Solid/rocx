@@ -11,7 +11,7 @@ import ../../../../Token
 get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try(Pages.Settings, Endpoint.Refusal)
 get! = |{ context, .. }| {
 	tokens = Store.tokens!(context.person.id)?
-	Ok({ email: context.person.email, mcp: "${Account.origin!({})}/mcp", tokens })
+	Ok({ email: context.person.email, mcp: "${Account.origin!()}/mcp", tokens })
 }
 
 ## POST /api/settings, from its form (`name`, and `write`, a box: ticked, the token may write too;

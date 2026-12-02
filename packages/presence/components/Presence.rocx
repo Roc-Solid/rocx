@@ -191,7 +191,7 @@ Presence := [].{
 		}
 		{
 			moved!: |point| {
-				now = Time.now_millis!({})
+				now = Time.now_millis!()
 				(next, out) = throttle!().push(point, now)
 				set_throttle!(next)
 				match out {
@@ -266,7 +266,7 @@ Presence := [].{
 	create_presence! : (() => {}) => { members! : () => List(Room.Here(meta)), synced! : () => Bool, receive! : Mirror.Message(meta) => {}, lost! : () => {} }
 		where [meta.is_eq : meta, meta -> Bool]
 	create_presence! = |on_gap!| {
-		(mirror!, set_mirror!) = create_signal_with!(Mirror.empty({}), { equals: Never })
+		(mirror!, set_mirror!) = create_signal_with!(Mirror.empty(), { equals: Never })
 		receive! = |message|
 			match mirror!().receive(message) {
 				Ok((next, _)) => set_mirror!(next)

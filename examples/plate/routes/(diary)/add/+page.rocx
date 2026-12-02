@@ -21,7 +21,7 @@ import ../../../components/HitRow
 meta = { title: "Add food" }
 
 view! = |_| {
-	address = use_search_params!({})
+	address = use_search_params!()
 	asked_day! = || address.get!("day") ?? ""
 	asked_meal! = || address.get!("meal") ?? ""
 	words! = || address.get!("q") ?? ""

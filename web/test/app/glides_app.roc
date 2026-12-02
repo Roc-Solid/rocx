@@ -5,5 +5,5 @@ app [main!] { pf: platform "../../platform/main.roc" }
 import pf.Html
 import Glides
 
-main! : {} => Html
-main! = |{}| Html.component(|| Glides.view!({}))
+main! : () => Html
+main! = || Html.component(|| Glides.view!({}))

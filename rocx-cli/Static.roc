@@ -46,7 +46,7 @@ Static := [].{
 	run! : Asked, Str => Try({}, [Exit(I32)])
 	run! = |asked, rocx| {
 		cwd = Fs.cwd!()
-		styled = Term.styled!({})
+		styled = Term.styled!()
 		Term.header!(styled, "rocx build --static", ["${Fs.basename(Fs.real!(asked.dir))} → ${Static.shown(cwd, asked.out)}/", if (asked.base == "/") "" else "for ${asked.base}"])
 		match Static.made!(asked, cwd, rocx) {
 			Ok(made) => {
@@ -69,7 +69,7 @@ Static := [].{
 	## The copy made: how many pages and files, and what to note (what the copy lacks).
 	made! : Asked, Str, Str => Try({ pages : U64, files : U64, notes : List(Str) }, [Failed(Str)])
 	made! = |asked, cwd, rocx| {
-		styled = Term.styled!({})
+		styled = Term.styled!()
 		shown_dir = Static.shown(cwd, asked.dir)
 		if !File.is_dir!(Fs.join([asked.dir, "routes"])) {
 			return Err(Failed("${shown_dir} has no routes/: give the app's directory"))
@@ -115,7 +115,7 @@ Static := [].{
 		# enhanced:src's copies (D-125) are kept beside the build, from one static build to the next.
 		images = Fs.join([dir, "build", "images"])
 		job = { server, served, flags: asked.flags, log: Fs.join([built_at, "static-server.log"]), stage, base: asked.base, routes: asked.routes, pages: Static.plain_pages(table, guarded), guarded, images }
-		copied = match Term.step!(styled, "pages rendered", |{}| Static.prerender!(job)) {
+		copied = match Term.step!(styled, "pages rendered", || Static.prerender!(job)) {
 			Ok(done) => done
 			Err(Failed(why)) => {
 				Fs.delete_all!(stage)
@@ -168,7 +168,7 @@ Static := [].{
 	## app's root (`Hosts.root_of!`).
 	build! : Str, Str, Str => Try({}, [Failed(Str)])
 	build! = |dir, into, rocx| {
-		styled = Term.styled!({})
+		styled = Term.styled!()
 		client = Fs.join([into, "client"])
 		main = Fs.join([dir, "main.roc"])
 		if !File.exists!(main) {
@@ -177,7 +177,7 @@ Static := [].{
 		generated = Term.step!(
 			styled,
 			"app modules",
-			|{}|
+			||
 				match Build.build!([dir], { client: Some(client), cwd: Fs.cwd!(), dev: Bool.False, release: Bool.True, rocx }) {
 					Ok(built) if built.ok => Ok(built.said.keep_if(|line| !Dev.files_written(line)))
 					Ok(built) => Err(Failed("${Str.join_with(built.said, "\n")}\nrocx build failed"))
@@ -188,8 +188,8 @@ Static := [].{
 			_ = Stderr.line!(Str.join_with(generated, "\n"))
 		}
 		tools = Dev.tools!(rocx)?
-		Term.step!(styled, "server host", |{}| Hosts.server_host!(rocx, tools.target))?
-		Term.step!(styled, "server · for rendering", |{}| Static.roc_build!(tools, ["--target=${tools.target}", "--opt=dev", "--output=${Fs.join([into, "server"])}", main], "the server's build"))?
+		Term.step!(styled, "server host", || Hosts.server_host!(rocx, tools.target))?
+		Term.step!(styled, "server · for rendering", || Static.roc_build!(tools, ["--target=${tools.target}", "--opt=dev", "--output=${Fs.join([into, "server"])}", main], "the server's build"))?
 		client_main = Fs.join([client, "main.roc"])
 		if !File.exists!(client_main) {
 			return Err(Failed("rocx build wrote no browser's copy (${client_main}): the app has no pages"))
@@ -197,7 +197,7 @@ Static := [].{
 		Term.step!(
 			styled,
 			"browser wasm · for size",
-			|{}| Static.browser!(tools, dir, client, "size"),
+			|| Static.browser!(tools, dir, client, "size"),
 		)
 	}
 
@@ -351,7 +351,7 @@ Static := [].{
 	## shown with it.
 	prerender! : Run => Try(Copied, [Failed(Str)])
 	prerender! = |job| {
-		port = match Http.free_port!({}) {
+		port = match Http.free_port!() {
 			Ok(free) => free.to_str()
 			Err(NoPort(why)) => return Err(Failed("no free port for the app's server: ${why}"))
 		}
@@ -388,8 +388,8 @@ Static := [].{
 	## Waits until the server answers (up to a minute): `Ended` when it ended first.
 	listening! : Child, Str => Try({}, [Ended(Str), Failed(Str)])
 	listening! = |child, url| {
-		started = Time.now_ms!({})
-		while Time.now_ms!({}) - started < 60_000 {
+		started = Time.now_ms!()
+		while Time.now_ms!() - started < 60_000 {
 			match Http.get!("${url}/__rocx/plugin-files", []) {
 				Ok(_) => return Ok({})
 				Err(_) => {}
@@ -407,8 +407,8 @@ Static := [].{
 	stop! : Child => {}
 	stop! = |child| {
 		Child.terminate!(child)
-		started = Time.now_ms!({})
-		while Time.now_ms!({}) - started < 10_000 {
+		started = Time.now_ms!()
+		while Time.now_ms!() - started < 10_000 {
 			match Events.next!(100) {
 				Exited(id, _) if id == child.id() => return {}
 				_ => {}

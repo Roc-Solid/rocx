@@ -30,7 +30,7 @@ import Generated/Api
 ## Server-only: it imports `Actor`, which only the server's platform has; only route files'
 ## `+server.roc` import it.
 Rooms := [].{
-	name = |{}| "room"
+	name = || "room"
 	initial = |_code| { game: Game.vacant, presence: Room.empty(Rooms.presence).save(), timer: 0 }
 
 	## The type of the room's methods: the app's context (its `init!` makes `{}`), the room's code,
@@ -152,14 +152,14 @@ Rooms := [].{
 	sweep : Rooms.Method({}, {})
 	sweep = Actor.method("sweep", |turn| Rooms.turned!(turn, |state, _now| (state, {})))
 
-	## The question `input`'s time is up (its phase's timer, `timed!`). A function of `{}`: the
+	## The question `input`'s time is up (its phase's timer, `timed!`). A function of no arguments: the
 	## timer it sets names it.
-	close : {} -> Rooms.Method(U64, {})
-	close = |{}| Actor.method("close", |turn| Rooms.turned!(turn, |state, now| ({ ..state, game: Game.close(state.game, turn.input, now) }, {})))
+	close : () -> Rooms.Method(U64, {})
+	close = || Actor.method("close", |turn| Rooms.turned!(turn, |state, now| ({ ..state, game: Game.close(state.game, turn.input, now) }, {})))
 
 	## The answer to question `input` has been shown long enough (its phase's timer, `timed!`).
-	advance : {} -> Rooms.Method(U64, {})
-	advance = |{}| Actor.method("advance", |turn| Rooms.turned!(turn, |state, now| ({ ..state, game: Game.advance(state.game, turn.input, now) }, {})))
+	advance : () -> Rooms.Method(U64, {})
+	advance = || Actor.method("advance", |turn| Rooms.turned!(turn, |state, now| ({ ..state, game: Game.advance(state.game, turn.input, now) }, {})))
 
 	## Presence's settings: a tab unheard for two minutes is gone (the channel beats every 15 s),
 	## and one that left is kept four seconds, in case it is only reconnecting.
@@ -168,8 +168,8 @@ Rooms := [].{
 
 	## How long a question is open and its answer shown, from the environment (`QUIZ_QUESTION_MS`,
 	## `QUIZ_REVEAL_MS`): 20 and 7 seconds unless they say. The tests make them short.
-	timing! : {} => Game.Timing
-	timing! = |{}| {
+	timing! : () => Game.Timing
+	timing! = || {
 		read! = |variable, otherwise|
 			match Env.var!(variable) {
 				Ok(text) => U64.from_str(text) ?? otherwise
@@ -197,7 +197,7 @@ Rooms := [].{
 	## the timer and the channel brought up to date.
 	turned! : Actor.Turn(Rooms, context, Str, Rooms.State, input), (Rooms.State, I64 => (Rooms.State, reply)) => { state : Rooms.State, reply : reply }
 	turned! = |{ me, state, .. }, handle!| {
-		now = Time.now_millis!({})
+		now = Time.now_millis!()
 		swept = Rooms.present(state, Room.load(state.presence).sweep(now))
 		(handled, reply) = handle!(swept, now)
 		timed = Rooms.timed!(me, state.game, handled, now)
@@ -257,8 +257,8 @@ Rooms := [].{
 					wait = if (at > now) (at - now).to_u64_wrap() else 0
 					timer =
 						match then {
-							Close(index) => me.after!(wait, Rooms.close({}), index)
-							Advance(index) => me.after!(wait, Rooms.advance({}), index)
+							Close(index) => me.after!(wait, Rooms.close(), index)
+							Advance(index) => me.after!(wait, Rooms.advance(), index)
 						}
 					{ ..state, timer }
 				}

@@ -481,5 +481,5 @@ expect {
 }
 expect pattern_of("|{ label, faces!, day: today, children, .. }|") == Ok({ text: "|{ label: label!, faces!, day: today!, children, .. }|", props: ["label", "today"], record: None, named: ["label", "faces!", "day", "children"] })
 expect pattern_of("|props|") == Ok({ text: "|props|", props: [], record: Some("props"), named: [] })
-expect pattern_of("|{}|") == Ok({ text: "|{}|", props: [], record: None, named: [] })
+expect pattern_of("||") == Ok({ text: "||", props: [], record: None, named: [] })
 expect pattern_of("|{ kind, on_pick!, ..rest }|") == Ok({ text: "|{ kind: kind!, on_pick!, ..rest }|", props: ["kind"], record: Some("rest"), named: ["kind", "on_pick!"] })

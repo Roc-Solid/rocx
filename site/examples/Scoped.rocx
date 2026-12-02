@@ -1,8 +1,8 @@
 import pf.Html
 
 Scoped := [].{
-	demo : {} -> Html
-	demo = |{}| view({ title: "Scoped", note: "This p is styled; the page's other paragraphs aren't." })
+	demo : () -> Html
+	demo = || view({ title: "Scoped", note: "This p is styled; the page's other paragraphs aren't." })
 
 	# example
 	view : { title : Str, note : Str } -> Html

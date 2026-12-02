@@ -190,7 +190,7 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   (`|failure, retry!| …`) is given it as a value: match `Refused({ status: 404, .. })`, and show
   `Errored.text(failure)` for the rest. Use `.send!({})` to get it as a
   value instead. `.with_query([("q", q!())])` asks it with a query, each pair encoded (never build
-  one by hand); the page's own query is `use_search_params!({}).all!()`, read inside the memo.
+  one by hand); the page's own query is `use_search_params!().all!()`, read inside the memo.
 - **Data that changes**: hand components the memo's accessor (`data!`) and read it where it's
   shown. `refresh!(data!)` asks the server again and keeps the old value showing until the new one
   is in (`is_pending!` says it's waiting). Rows keyed by id then update in place, and a memo of the
@@ -245,7 +245,7 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - `<html data-rocx-transitions>` in the root layout makes each one a View Transition; give lasting
   parts (a header) a `view-transition-name` so they stay put. While one runs the browser takes no
   clicks, so keep them short.
-- `Router.location!({})` reads the path and query; read it where it's used, not once at the top
+- `Router.location!()` reads the path and query; read it where it's used, not once at the top
   of a layout (a layout that does is made again on every navigation, and a dev build says so).
 - `data-rocx-reload` on a link or a form (or around it) leaves it to the browser: a whole load,
   for a sign-out that must drop every state.
@@ -273,7 +273,7 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   with a default: give the setting.
 - A plugin reads its secrets from the variables its README lists, once, as the server starts. To
   take one from elsewhere, give the plugin's option a function, never the value itself:
-  `Email.plugin({ smtp_url!: |{}| Vault.smtp_url!({}) })`, `Auth.plugin({ app_secret!: … })`.
+  `Email.plugin({ smtp_url!: || Vault.smtp_url!() })`, `Auth.plugin({ app_secret!: … })`.
 
 ## Plugins and packages
 
@@ -359,6 +359,9 @@ as anything of the device's is; packages/intl's page shows how
   `Try(Server.Response, Endpoint.Refusal)` and answer `Ok`.
 - A form's refusal that nothing on the page reads.
 - Strings joined into SQL; a migration edited after it ran.
+- A function of no arguments written with `{}`: it takes `()` (`now! = || …`, called `now!()`,
+  typed `() => X`), as `Time.now_millis!()`, `Env.dev!()` and `Db.transaction!(|| …)` do. Options,
+  an endpoint's params (`Api.get_x({})`) and a component's props are records, `{}` when empty.
 - Reading secrets from a file the server finds by itself, or defaulting a required setting.
 - Changing a page, its CSS or its scripts for the phone: give the phone a half in `android/`.
 - Saying a change works without `rocx check` (and `rocx test`, where there are tests).

@@ -92,7 +92,7 @@ test("routes: a route file's own components see its definitions, each one it use
 		"greeting = \"Hello\"",
 		"shown : U64 -> Str",
 		"shown = |count| count.to_str()",
-		"beat! = |{}| {}",
+		"beat! = || {}",
 		"count = 3",
 		"label = \"x\"",
 		"unused = 1",
@@ -100,7 +100,7 @@ test("routes: a route file's own components see its definitions, each one it use
 		"## A board.",
 		"Board := [].{",
 		"\tview! = |_| {",
-		"\t\tbeat!({})",
+		"\t\tbeat!()",
 		"\t\tlabel = shown(count)",
 		"\t\tsaid = \"unused ${Board.tally(LocalPage.greeting)}\" # and unused here",
 		"\t\t<p>{label} {said}</p>",
@@ -209,7 +209,7 @@ test("routes: a page and an endpoint at one path are refused, saying where the e
 });
 
 test("routes: what each method's comment says: the ## lines right above it, or, with one method, the file's", () => {
-	const source = "import pf.Server\n\n## Who you are.\nmiddleware = Guards.member\n\n## What the post is.\n## In **markdown**.\nget! : {} => Try(Str, Refusal)\nget! = |_| Ok(\"\")\n\nput! = |_| Ok({})\n";
+	const source = "import pf.Server\n\n## Who you are.\nmiddleware = Guards.member\n\n## What the post is.\n## In **markdown**.\nget! : () => Try(Str, Refusal)\nget! = |_| Ok(\"\")\n\nput! = |_| Ok({})\n";
 	assert.deepEqual(definitions(source).docs, { "get!": "What the post is.\nIn **markdown**." }, "a method with no comment right above it has none");
 	assert.deepEqual(definitions("## GET /words: the words.\n\nget! = |_| Ok([])\n").docs, { "get!": "GET /words: the words." }, "one method: the file's comment, at its top");
 	assert.deepEqual(definitions("import pf.Server\n\n## The member.\nmiddleware = Guards.member\n\nget! = |_| Ok(1)\n").docs, { "get!": "The member." }, "one method: the file's first comment");
@@ -279,7 +279,7 @@ test("routes: Api.openapi, the endpoints' OpenAPI document, which the app serves
 	// routes/+middleware.roc (D-103): around every request the app answers, every URL a route file (D-116).
 	const guarded = appModule({ middleware: "RootMiddleware" });
 	assert.match(guarded, /^import pf\.Plugin\nimport pf\.Trace\nimport RootMiddleware\nimport Routes\n/m);
-	assert.match(guarded, /\t\t\t\t# [^\n]*\n\t\t\t\tchecked! = \|asked, context\| Middleware\.run!\(RootMiddleware\.middleware, asked, context, \|answered, handed\| Routes\.respond!\(answered, handed\)\)\n\t\t\t\t# [^\n]*\n\t\t\t\tanswer = if \(config\.cross_site == Allowed\) checked!\(request, given\) else Middleware\.run!\(Middleware\.same_origin\(\{\}\), request, given, checked!\)\n\t\t\t\t# [^\n]*\n\t\t\t\tServer\.clear_flash\(request, answer\)\n/, "the app's middleware around every request; a change another site's page sends refused first, unless the app says Allowed");
+	assert.match(guarded, /\t\t\t\t# [^\n]*\n\t\t\t\tchecked! = \|asked, context\| Middleware\.run!\(RootMiddleware\.middleware, asked, context, \|answered, handed\| Routes\.respond!\(answered, handed\)\)\n\t\t\t\t# [^\n]*\n\t\t\t\tanswer = if \(config\.cross_site == Allowed\) checked!\(request, given\) else Middleware\.run!\(Middleware\.same_origin\(\), request, given, checked!\)\n\t\t\t\t# [^\n]*\n\t\t\t\tServer\.clear_flash\(request, answer\)\n/, "the app's middleware around every request; a change another site's page sends refused first, unless the app says Allowed");
 	assert.match(guarded, /\t\tcross_site : \[Refused, Allowed\] \?\? Refused,\n/);
 	assert.doesNotMatch(guarded, /\tmiddleware : /, "the app's middleware is a file, not a field");
 });
@@ -310,7 +310,7 @@ test("Root: the page at where it is, as levels (D-040): the root layout, its <Er
 	assert.match(root, /^import pf\.Html\nimport pf\.Router\nimport pf\.Solid\nimport pf\.Server\nimport pf\.Errored\nimport pf\.HttpStatusCode\nimport BlogLayout\nimport BlogNewPage\nimport BlogSlugPage\nimport RootError\nimport RootLayout\nimport RootPage\n\nRoot := \[\]\.\{$/m, "the component route files; no endpoint");
 	assert.match(
 		root,
-		/\tview! = \|\{\}\| \{\n\t\tRouter\.app!\(\{ build: Root\.build, dev: Bool\.False, routes: Root\.routes \}\)\n\t\troute! = Solid\.create_memo!\(\|\| Root\.route\(Router\.location!\(\{\}\)\.path\)\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Root\.meta\(route!\(\)\)\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Root\.guarded!\(\[Root\.level!\(route!, meta!, 1\)\]\)\] \}\)\)\n\t\}/,
+		/\tview! : \(\) => Html\n\tview! = \|\| \{\n\t\tRouter\.app!\(\{ build: Root\.build, dev: Bool\.False, routes: Root\.routes \}\)\n\t\troute! = Solid\.create_memo!\(\|\| Root\.route\(Router\.location!\(\)\.path\)\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Root\.meta\(route!\(\)\)\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Root\.guarded!\(\[Root\.level!\(route!, meta!, 1\)\]\)\] \}\)\)\n\t\}/,
 		"the app first, for the runtime; the route a memo of the location, the page's meta one of the route (computed once a navigation, in one place); the root layout given no params and the meta, the levels below it inside its <Errored>",
 	);
 	assert.match(root, /\tRoute : \[PageBlogNew, PageRoot, PageBlogSlug\(\{ slug : Str \}\), Missing\(Str\)\]/, "a tag for each page, its params with it");
@@ -323,7 +323,7 @@ test("Root: the page at where it is, as levels (D-040): the root layout, its <Er
 		"a level's key: its file and its own params, so the blog's layout is kept from one post to another",
 	);
 	assert.match(root, /\t\t\tMissing\(path\) => "404 \$\{path\}"\n/);
-	assert.match(root, /\tlevel! = \|route!, meta!, depth\| Html\.switched\(\|\| Ok\(Root\.key\(route!\(\), depth\)\), \|\| Root\.made!\(route!, meta!, depth\), Html\.empty\(\{\}\)\)/, "a keyed part, as a keyed <Show> is");
+	assert.match(root, /\tlevel! = \|route!, meta!, depth\| Html\.switched\(\|\| Ok\(Root\.key\(route!\(\), depth\)\), \|\| Root\.made!\(route!, meta!, depth\), Html\.empty\(\)\)/, "a keyed part, as a keyed <Show> is");
 	assert.match(
 		root,
 		/\t\t\tPageBlogSlug\(params\) => if \(depth == 1\) Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: \[Root\.level!\(route!, meta!, 2\)\] \}\)\) else Html\.component\(\|\| BlogSlugPage\.view!\(\{ params: \|\| params \}\)\)\n/,
@@ -363,13 +363,13 @@ test("Root: the page at where it is, as levels (D-040): the root layout, its <Er
 	assert.match(plain, /\t\t\tPageBlog => if \(depth == 1\) Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: \[Root\.level!\(route!, 2\)\] \}\)\) else Html\.component\(\|\| BlogPage\.view!\(\{ params: \|\| \{\} \}\)\)/);
 	assert.doesNotMatch(plain, /\tmeta = /, "no layout takes meta: none is computed");
 	assert.match(plain, /Html\.element\("main", \[\], \[Html\.element\("h1", \[\], \[Html\.text\(status\.to_str\(\)\)\]\), Html\.element\("p", \[\], \[Html\.text\(problem\)\]\)\]\)/);
-	assert.match(plain, /\tdocument : List\(Html\) -> Html\n\tdocument = \|children\|\n\t\tHtml\.join\(\n\t\t\t\[\n\t\t\t\tHtml\.doctype\(\{\}\),\n\t\t\t\tHtml\.element\("html", \[Html\.attr\("lang", "en"\)\], \[\n\t\t\t\t\tHtml\.element\("head", \[\], \[Html\.void\("meta", \[Html\.attr\("charset", "utf-8"\)\]\), Html\.void\("meta", \[Html\.attr\("name", "viewport"\), Html\.attr\("content", "width=device-width, initial-scale=1"\)\]\), Styles\.style\]\),\n\t\t\t\t\tHtml\.element\("body", \[\], children\),/);
+	assert.match(plain, /\tdocument : List\(Html\) -> Html\n\tdocument = \|children\|\n\t\tHtml\.join\(\n\t\t\t\[\n\t\t\t\tHtml\.doctype\(\),\n\t\t\t\tHtml\.element\("html", \[Html\.attr\("lang", "en"\)\], \[\n\t\t\t\t\tHtml\.element\("head", \[\], \[Html\.void\("meta", \[Html\.attr\("charset", "utf-8"\)\]\), Html\.void\("meta", \[Html\.attr\("name", "viewport"\), Html\.attr\("content", "width=device-width, initial-scale=1"\)\]\), Styles\.style\]\),\n\t\t\t\t\tHtml\.element\("body", \[\], children\),/);
 	assert.match(plain, /^import Styles$/m, "the app's stylesheet, in the default document's <head>");
 	assert.match(plain, /\tkey : Route, U64 -> Str\n/);
 	// One level below the root layout: no depth to say.
 	const flat = routeTable(["+layout.rocx", "+page.rocx", "lists/[id]/+page.rocx"]);
 	const flatRoot = rootModule(flat, { sources: new Map(["+layout.rocx", "+page.rocx", "lists/[id]/+page.rocx"].map((file) => [file, component()])) });
-	assert.match(flatRoot, /\tlevel! = \|route!\| Html\.switched\(\|\| Ok\(Root\.key\(route!\(\)\)\), \|\| Root\.made!\(route!\), Html\.empty\(\{\}\)\)/);
+	assert.match(flatRoot, /\tlevel! = \|route!\| Html\.switched\(\|\| Ok\(Root\.key\(route!\(\)\)\), \|\| Root\.made!\(route!\), Html\.empty\(\)\)/);
 	assert.match(flatRoot, /\t\t\tPageListsId\(params\) => "routes\/lists\/\[id\]\/\+page\.rocx id=\$\{Server\.encode_segment\(params\.id\)\}"\n/);
 });
 
@@ -557,7 +557,7 @@ test("App: the program, with the jobs the app's modules define (found by rocx bu
 		// page or document only if a route of the app's answers it (D-116), then its own.
 		assert.match(app, /\tlinks : List\(Plugin\.Link\) -> List\(Plugin\.Link\)\n\tlinks = \|own\| \{\n\t\tstories = \[\]\n\t\tserved = \[\]\n\t\tstories\.concat\(served\)\.concat\(own\)\n\t\}/);
 		assert.match(appModule({ stories: true, openapi: "/openapi.html" }), /\t\tstories = \[\{ label: "Stories", path: "\/__rocx\/stories" \}\]\n\t\tserved = \[\{ label: "OpenAPI", path: "\/openapi\.html" \}\]\n/, "a dev build's stories, and the OpenAPI page its route serves");
-		assert.match(app, /\tprogram : Config\(_\) -> _\n\tprogram = \|config\| \{\n\t\t# [^\n]*\n\t\tinit!: config\.init!,\n\t\t# [^\n]*\n\t\trespond!: \|parsed, given\| \{\n\t\t\t# [^\n]*\n\t\t\trequest = \{ \.\.parsed, route: Routes\.pattern\(parsed\.path\) \}\n\t\t\t# [^\n]*\n\t\t\tTrace\.set!\(\[\("http\.route", Text\(request\.route\)\)\]\)\n\t\t\t# [^\n]*\n\t\t\t# [^\n]*\n\t\t\tif \(Endpoint\.channel_asked\(request\) == "close"\) \{\n\t\t\t\tRoutes\.closed!\(request\)\n\t\t\t\} else \{\n\t\t\t\tchecked! = \|asked, context\| Routes\.respond!\(asked, context\)\n\t\t\t\t# [^\n]*\n\t\t\t\tanswer = if \(config\.cross_site == Allowed\) checked!\(request, given\) else Middleware\.run!\(Middleware\.same_origin\(\{\}\), request, given, checked!\)\n\t\t\t\t# [^\n]*\n\t\t\t\tServer\.clear_flash\(request, answer\)\n\t\t\t\}\n\t\t\},\n/, "the request as the host gives it (one record, its peer in it), with the route that answers it; every URL a route file (D-116); a page view lets the flash go; a channel subscription's end, outside the middleware");
+		assert.match(app, /\tprogram : Config\(_\) -> _\n\tprogram = \|config\| \{\n\t\t# [^\n]*\n\t\tinit!: config\.init!,\n\t\t# [^\n]*\n\t\trespond!: \|parsed, given\| \{\n\t\t\t# [^\n]*\n\t\t\trequest = \{ \.\.parsed, route: Routes\.pattern\(parsed\.path\) \}\n\t\t\t# [^\n]*\n\t\t\tTrace\.set!\(\[\("http\.route", Text\(request\.route\)\)\]\)\n\t\t\t# [^\n]*\n\t\t\t# [^\n]*\n\t\t\tif \(Endpoint\.channel_asked\(request\) == "close"\) \{\n\t\t\t\tRoutes\.closed!\(request\)\n\t\t\t\} else \{\n\t\t\t\tchecked! = \|asked, context\| Routes\.respond!\(asked, context\)\n\t\t\t\t# [^\n]*\n\t\t\t\tanswer = if \(config\.cross_site == Allowed\) checked!\(request, given\) else Middleware\.run!\(Middleware\.same_origin\(\), request, given, checked!\)\n\t\t\t\t# [^\n]*\n\t\t\t\tServer\.clear_flash\(request, answer\)\n\t\t\t\}\n\t\t\},\n/, "the request as the host gives it (one record, its peer in it), with the route that answers it; every URL a route file (D-116); a page view lets the flash go; a channel subscription's end, outside the middleware");
 		assert.match(app, /\t\tdatabase: config\.database,\n\t\tmigrations: \[\{ name: "0002-first\.sql", sql: m0002_first \}, \{ name: "0010_later\.sql", sql: m0010_later \}\],\n\t\tactors: \[\],\n\t\t# [^\n]*\n\t\tplugins: \[Plugin\.running\(\{ name: "app", links: App\.links\(config\.links\) \}\)\]\.concat\(config\.plugins\.map\(Plugin\.running\)\),\n\t\troutes: Routes\.claims,\n\t\}/, "the platform's program: the migrations, no actors (the jobs are App.jobs', for the plugin), and no log format (ROCX_LOG's, or the terminal's guess)");
 		const none = appModule({});
 		assert.match(app, /^\tjobs = \[Job\.handler\(Jobs\.welcome\), Job\.handler\(Jobs\.nightly\), Job\.handler\(Jobs\.once\), Job\.handler\(ServerMail\.send\), Job\.handler\(MembersServer\.reminder\)\]$/m, "App.jobs: the five, for the jobs plugin");
@@ -584,9 +584,9 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 		writeFileSync(join(dir, path), text);
 	};
 	try {
-		put("Carts.roc", 'import pf.Actor\n\nCarts := [].{\n\tname = |{}| "cart"\n\tinitial = |_| { items: [] }\n\n\tMethod(input, reply) : Actor.Method(Carts, {}, Str, { items : List(Str) }, input, reply)\n\n\tadd : Carts.Method(Str, U64)\n\tadd = Actor.method("add", |{ state, input, .. }| { state: { items: state.items.append(input) }, reply: state.items.len() })\n\n\tmirror = |{}| Actor.method("mirror", |{ state, .. }| { state, reply: state.items })\n}\n');
+		put("Carts.roc", 'import pf.Actor\n\nCarts := [].{\n\tname = || "cart"\n\tinitial = |_| { items: [] }\n\n\tMethod(input, reply) : Actor.Method(Carts, {}, Str, { items : List(Str) }, input, reply)\n\n\tadd : Carts.Method(Str, U64)\n\tadd = Actor.method("add", |{ state, input, .. }| { state: { items: state.items.append(input) }, reply: state.items.len() })\n\n\tmirror = || Actor.method("mirror", |{ state, .. }| { state, reply: state.items })\n}\n');
 		put("routes/rooms/+server.roc", 'import pf.Actor\n\ncount = Actor.method("count", |{ state, .. }| { state, reply: state })\n\nget! = |_| Ok(1)\n');
-		put("Generated/Copy.roc", 'Copy := [].{\n\tname = |{}| "cart"\n\tx = Actor.method("add", |{ state, .. }| { state, reply: 0 })\n}\n');
+		put("Generated/Copy.roc", 'Copy := [].{\n\tname = || "cart"\n\tx = Actor.method("add", |{ state, .. }| { state, reply: 0 })\n}\n');
 		put("Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define({ name: "daily" }, |_context, {}| Ok({}))\n}\n');
 		const table = routeTable(["rooms/+server.roc"]);
 		const { actors, problems } = actorsIn(dir, table);
@@ -604,11 +604,11 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 		const app = appModule({ jobs, actors, jobsPackage: "jobs" });
 		assert.match(app, /^import jobs\.Job\nimport pf\.Actor\nimport Routes\nimport \.\.\/Carts as Carts\nimport \.\.\/Jobs as Jobs\nimport RoomsServer\n/m, "each module once, jobs' and actors' alike");
 		assert.match(app, /^\tjobs = \[Job\.handler\(Jobs\.daily\)\]$/m);
-		assert.match(app, /\t\tmigrations: \[\],\n\t\tactors: \[Actor\.handler\(Carts\.add\), Actor\.handler\(Carts\.mirror\(\{\}\)\), Actor\.handler\(RoomsServer\.count\)\],\n/);
+		assert.match(app, /\t\tmigrations: \[\],\n\t\tactors: \[Actor\.handler\(Carts\.add\), Actor\.handler\(Carts\.mirror\(\)\), Actor\.handler\(RoomsServer\.count\)\],\n/);
 		// A method outside its module's block, or two kinds with one name: refused. A kind is a type,
 		// which may be anywhere.
-		put("Loose.roc", 'import pf.Actor\n\nLoose := [].{\n\tname = |{}| "loose"\n\tinitial = |_| 0\n}\n\nstray = Actor.method("stray", |{ state, .. }| { state, reply: {} })\n');
-		put("Again.roc", 'Again := [].{\n\tname = |{}| "cart"\n\tinitial = |_| 0\n}\n');
+		put("Loose.roc", 'import pf.Actor\n\nLoose := [].{\n\tname = || "loose"\n\tinitial = |_| 0\n}\n\nstray = Actor.method("stray", |{ state, .. }| { state, reply: {} })\n');
+		put("Again.roc", 'Again := [].{\n\tname = || "cart"\n\tinitial = |_| 0\n}\n');
 		assert.deepEqual(actorsIn(dir, table).problems, [
 			'Loose.roc:8: the method "stray" is defined outside its module\'s block: define it at the top of `Loose := [].{ … }`, as `\tstray = Actor.method("…", |{ me, context, state, input }| …)`, so Generated/App can name it (`Loose.stray`)',
 			'Carts.roc:4: there is a kind of actor called "cart" already (Again.roc:2): the host finds an actor\'s kind by its name, and keeps its state under it, so give each its own',
@@ -637,7 +637,7 @@ test("rocx generate --client, for an app of component pages: the browser's main.
 		const web = join(dirname(new URL(import.meta.url).pathname), "..", "web", "platform", "main.roc");
 		assert.match(main, /^app \[main!\] \{ charts: "\.\.\/\.\.\/\.\.\/packages\/charts\/main\.roc", pf: platform "(\.\.\/)+[^"]*web\/platform\/main\.roc" \}$/m, "the server's packages, and the web platform, from there");
 		assert.ok(existsSync(join(out, /pf: platform "([^"]+)"/.exec(main)[1])) === existsSync(web), "rocx's own web platform");
-		assert.match(main, /^import pf\.Html\nimport Generated\/Root\n\nmain! : \{\} => Html\nmain! = \|\{\}\| Root\.view!\(\{\}\)\n/m);
+		assert.match(main, /^import pf\.Html\nimport Generated\/Root\n\nmain! : \(\) => Html\nmain! = \|\| Root\.view!\(\)\n/m);
 		assert.doesNotMatch(main, /answer!/, "the web platform requires main! alone: the browser answers no calls");
 		assert.equal(main, clientMainModule({ web: /pf: platform "([^"]+)"/.exec(main)[1], packages: ['charts: "../../../packages/charts/main.roc"'], dir: "app" }));
 		// The engine's page side and the bootstrap as pages load them: one file, start.js (web/engine.js,
@@ -820,7 +820,7 @@ test("rocx generate --client: an app of components with no routes is checked fro
 	};
 	try {
 		const web = relative(join(dir, "app"), join(dirname(fileURLToPath(import.meta.url)), "..", "web", "platform", "main.roc"));
-		put("app/widget_app.roc", `app [main!] { pf: platform "${web}" }\n\nimport pf.Html\nimport Widget\n\nmain! = |{}| Widget.view!({})\n`);
+		put("app/widget_app.roc", `app [main!] { pf: platform "${web}" }\n\nimport pf.Html\nimport Widget\n\nmain! = || Widget.view!({})\n`);
 		put("app/Secret.roc", 'import pf.Env\n\nSecret := [].{\n\tkey = "k"\n}\n');
 		put("app/Widget.rocx", "import pf.Html\nimport Secret\n\nWidget := [].{\n\tview! = |{}| <p>{Secret.key}</p>\n}\n");
 		const said = [];
@@ -1321,7 +1321,7 @@ test("mounts (D-167): a package's tree written under Generated/<Tree>/, the app'
 		assert.match(routes, /\.concat\(AdminHelloRoutes\.claims\)/);
 		const rootModule = read("my-app/Generated/Root.roc");
 		assert.match(rootModule, /import AdminHello\/Root as AdminHelloRoot/);
-		assert.match(rootModule, /tree! = Solid\.create_memo!\(\|\| Root\.tree\(Router\.location!\(\{\}\)\.path\)\)\n\t\tif \(tree!\(\) == "AdminHello"\) \{\n\t\t\tAdminHelloRoot\.view!\(\{\}\)\n\t\t\} else \{\n\t\t\tRoot\.own!\(\{\}\)/);
+		assert.match(rootModule, /tree! = Solid\.create_memo!\(\|\| Root\.tree\(Router\.location!\(\)\.path\)\)\n\t\tif \(tree!\(\) == "AdminHello"\) \{\n\t\t\tAdminHelloRoot\.view!\(\)\n\t\t\} else \{\n\t\t\tRoot\.own!\(\)/);
 		assert.doesNotMatch(read("my-app/Generated/AdminHello/Root.roc"), /"path":"\/"/, "the tree's route table has its pages alone");
 		assert.match(read("my-app/Generated/AdminHello/Root.roc"), /\\"path\\":\\"\/admin\/hello\/other\\"/);
 

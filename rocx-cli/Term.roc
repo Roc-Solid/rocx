@@ -12,8 +12,8 @@ Term := [].{
 
 	## Whether rocx writes in colour, with steps drawn in place: standard error is a terminal,
 	## NO_COLOR (no-color.org) is unset or empty, and TERM isn't `dumb`.
-	styled! : {} => Bool
-	styled! = |{}| Stderr.is_terminal!({}) and (Env.var!("NO_COLOR") ?? "").is_empty() and Env.var!("TERM") != Ok("dumb")
+	styled! : () => Bool
+	styled! = || Stderr.is_terminal!() and (Env.var!("NO_COLOR") ?? "").is_empty() and Env.var!("TERM") != Ok("dumb")
 
 	paint : Bool, Str, Str -> Str
 	paint = |styled, code, text| if (styled) "\u(1b)[${code}m${text}\u(1b)[0m" else text
@@ -76,12 +76,12 @@ Term := [].{
 			} else {
 				Stderr.line!("  · ${what}…")
 			}
-		{ what, started: Time.now_ms!({}), styled }
+		{ what, started: Time.now_ms!(), styled }
 	}
 
 	## The step done: `  ✓ what  1.2 s`, over its `◌` line at a terminal.
 	done! : Step => {}
-	done! = |step| Term.finish!(step, Term.green(step.styled, "✓"), Term.dim(step.styled, Term.lpad(Term.took(Time.now_ms!({}) - step.started), 8)))
+	done! = |step| Term.finish!(step, Term.green(step.styled, "✓"), Term.dim(step.styled, Term.lpad(Term.took(Time.now_ms!() - step.started), 8)))
 
 	## The step done under another name (what it found out it was): `  ✓ server host · SQLite  0.4 s`.
 	done_named! : Step, Str => {}
@@ -111,10 +111,10 @@ Term := [].{
 	}
 
 	## `work!` as a step named `what`: begun, then drawn done or failed by its answer.
-	step! : Bool, Str, ({} => Try(a, err)) => Try(a, err)
+	step! : Bool, Str, (() => Try(a, err)) => Try(a, err)
 	step! = |styled, what, work!| {
 		step = Term.begin!(styled, what)
-		match work!({}) {
+		match work!() {
 			Ok(value) => {
 				Term.done!(step)
 				Ok(value)
@@ -130,7 +130,7 @@ Term := [].{
 	## `◌` line is cleared first, so the text starts a line of its own; the step's `✓` comes after.
 	note! : Str => {}
 	note! = |text| {
-		_ = Stderr.line!(if (Term.styled!({})) "\r\u(1b)[2K${text}" else text)
+		_ = Stderr.line!(if (Term.styled!()) "\r\u(1b)[2K${text}" else text)
 		{}
 	}
 

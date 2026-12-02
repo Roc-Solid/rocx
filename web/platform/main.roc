@@ -19,7 +19,7 @@
 ## browser's own, under the server's names: the clock, for handlers, effects and timers.
 platform ""
 	requires {
-		main! : {} => Html
+		main! : () => Html
 	}
 	exposes [Browser, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Repeat, Router, Search, Server, Solid, Submission, Submissions, Time, Title, Transition, Variants]
 	packages {}
@@ -145,7 +145,7 @@ import Navigate
 
 ## The app's markup, its holes registered with the runtime, as JSON (`Html.serialize!`).
 mount_for_host! : {} => Str
-mount_for_host! = |{}| Html.serialize!(main!({}))
+mount_for_host! = |{}| Html.serialize!(main!())
 
 ## Runs a computation, a handler or a fallback the runtime keeps; its answer as JSON.
 run_for_host! : Box(() => Str) => Str

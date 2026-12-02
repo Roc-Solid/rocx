@@ -201,7 +201,7 @@ S3 := [].{
 			return { status: 404, headers: [{ name: "content-type", value: "text/plain; charset=utf-8" }], body: Text("Not found.") }
 		}
 		method = if (request.method == Head) "HEAD" else "GET"
-		signed = SigV4.sign(bucket.config.credentials, Time.now_millis!({}), { method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], headers: [], payload: Signed([]) })
+		signed = SigV4.sign(bucket.config.credentials, Time.now_millis!(), { method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], headers: [], payload: Signed([]) })
 		given = [{ name: "content-type", value: opts.content_type }, { name: "cache-control", value: opts.cache_control }]
 		upstream = { method, url: signed.url, headers: signed.headers.concat(passed_on(request.headers)) }
 		{ status: 200, headers: given.keep_if(|each| !each.value.is_empty()), body: Forward(upstream) }
@@ -214,7 +214,7 @@ S3 := [].{
 	signed_url! : Bucket, Str, { method : Str, expires_s : U64 } => Try(Str, [BadExpiry, StorageErr(Str)])
 	signed_url! = |bucket, key, opts| {
 		located(key)?
-		presigned = SigV4.presign(bucket.config.credentials, Time.now_millis!({}), { method: opts.method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], expires_s: opts.expires_s })
+		presigned = SigV4.presign(bucket.config.credentials, Time.now_millis!(), { method: opts.method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], expires_s: opts.expires_s })
 		match presigned {
 			Ok(url) => Ok(url)
 			Err(BadExpiry) => Err(BadExpiry)
@@ -333,7 +333,7 @@ exchange! = |bucket, request, limits| {
 	located(request.key)?
 	signed = SigV4.sign(
 		bucket.config.credentials,
-		Time.now_millis!({}),
+		Time.now_millis!(),
 		{
 			method: request.method,
 			origin: bucket.config.origin,

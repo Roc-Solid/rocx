@@ -12,7 +12,7 @@ import ../../../Generated/Paths
 ## The question before deleting a row (`?k.id=7`, its key), and the button that deletes it; what
 ## the database refused (a row others refer to), it says.
 view! = |{ params }| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	asked! : () => TablesView.Deleting
 	asked! = create_memo!(|| Api.get_api_table_delete({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame

@@ -5,7 +5,7 @@ import pf.Browser
 ## as the browser's `navigator.vibrate` takes them).
 ##
 ## A buzz is a `Browser.call!("vibrate.pattern", { pattern })`, once the handler is done and the
-## screen is patched. In a browser the plugin's script (`Vibrator.plugin({})` in the app's plugins)
+## screen is patched. In a browser the plugin's script (`Vibrator.plugin()` in the app's plugins)
 ## passes it to `navigator.vibrate`: Chrome on Android buzzes; a browser with no motor, or none it
 ## lets a page use (a computer's, Safari, Firefox), does nothing, and that is no failure. On an
 ## Android phone (D-063's native host) the phone's handler buzzes, with no script; on iOS (the

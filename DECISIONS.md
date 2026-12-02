@@ -13946,3 +13946,95 @@ compiler instead of being reported: see test/compiler-bugs.
 
 **Tests.** `just check` (every example, package example and the site), each package's `roc test`
 (packages/guard's rate-limit expects, push's, presence's), rocx-cli/Retired.roc's expects.
+
+## D-214 A function with no arguments takes `()`
+
+**Status.** Current (2026-12-02).
+
+Decided by the maintainer: a function of no arguments takes `()`: defined `|| …`, called `f!()`,
+typed `() => X`. A function that answers nothing still answers `{}`, as the pinned compiler has no
+`()` value (`|| ()` is refused: "empty tuple not allowed").
+
+**Context.** Most such functions took `{}` (`Time.now_millis!({})`, `Env.dev!({})`,
+`Db.connected!({})`, `Html.empty({})`, a plugin's `key!: |{}| …`, `Db.transaction!(|{}| …)`), while
+the reactive ones already took `()` (`create_memo!(|| …)`, a signal's getter `count!()`,
+`Process.set_interval!`, `Random.seed_u64!`). Two spellings for one idea, and `({})` reads as an
+argument when there is none.
+
+**Options.** (a) As it was. (b) `()` for every function whose only argument was `{}` meaning
+nothing, keeping `{}` where it is a value. (c) `()` for those and for a record that happens to be
+empty too (an endpoint's params, a component's props).
+
+**Choice.** (b). What moved, everywhere it is defined, called or written:
+
+- The web platform (and the server's copies): `Time.now_millis!`, `Time.now_nanos!`,
+  `Router.location!`, `Router.is_routing!`, `Router.use_search_params!` (and `use_search_params!`
+  exposed), `Search.query!`, `Search.path!`, `Server.flash!`, `Server.request!`,
+  `Browser.languages!`, `Html.empty`, `Html.doctype`, `Events.none`, `Middleware.same_origin`, and a
+  page body's `Page(() => Html)`; the browser's `main!` (written by `rocx generate`).
+- The server platform: `Db.connected!`, `Db.engine!`, `Db.transaction!`'s function
+  (`Db.transaction!(|| …)`), `Env.dev!`, `Env.debug!`, `Env.public_url!`, `P256.generate!`,
+  `Plugin.stopping!`, `Trace.current!`, and an actor kind's `name` (`name = || "room"`, the
+  `where` clause's `kind.name : () -> Str`).
+- Packages: `Auth.back_to_app`, `Auth.providers!`, `Auth.dev_sign_in!`, a provider's `client_id!`
+  and `client_secret!`, and the options' `app_secret!` and `cookie_domain!`; the `key!` of
+  `Ai.plugin` and `PostHog.plugin`; `Email.plugin`'s `smtp_url!`; `Otel.middleware` and its
+  `headers!`; `Push.plugin`'s `keys!`, `Push.keys!`, `Push.public_key!`; Slack's `bot_token!`,
+  `app_token!`, `signing_secret!` and `Slack.client!`; Stripe's `secret_key!` and
+  `webhook_secret!`; `AudioPlayer.plugin`, `LocalStore.plugin`, `Vibrator.plugin`, `Local.loaded!`;
+  `FeatureFlags.plugin`, `env!`, `overrides!`, `settings!`; `Chrome.find!`; `Cron.schedules!`,
+  `Job.kinds!`, `Job.keeps!`, `Job.counts!`; `McpHttp.openapi`; `Mirror.empty`; and every
+  package's own helpers of no arguments.
+- The rocx command's platform (cli/), whose app is rocx itself: `Env.cwd!`, `Env.exe_path!`,
+  `Env.pid!`, `Http.free_port!`, `Stdin.line!`, `Stdin.read_to_end!`, the `is_terminal!`s,
+  `Time.now_ms!`, `Time.now_ns!`.
+- What `rocx generate` writes: `Root.view!` and `own!`, a story (`story_x! = || …`), and the
+  calls to them; the docs Playground's `main!` (D-200; its `App.view!({})` is a component's); and every example's, the site's, `templates/app`'s and the test apps' own
+  functions of no arguments.
+
+Still a record, `{}` when empty, because it is one:
+
+- A record of options with defaults (`Email.plugin({})`, `Otel.plugin({})`, `Auth.plugin({…})`,
+  `Server.response({})`, `Http.Init`): fields may be given.
+- An endpoint's path params (`Api.get_x({})`, `Api.channel_x({})`): `McpHttp.endpoint` and the
+  like call the accessor generically, as a function of its params.
+- A component's props (`view! = |{}| …`, `<Card />` written `Card.view!({})`): the transpiler
+  writes one call for every component, and `Variants` hands props on as they are.
+- A value that is `{}`: a job's input (`Job.define(…, |{}| …)`), an effect's apply given what its
+  computation answered (`create_effect!(|| {}, |{}| …)`), `map_ok(|{}| …)` on a `Try({}, _)`, a
+  plugin loop's or an MCP resource's context, an action's body (`delete!({})`), an endpoint's body
+  (`.send!({})`).
+- The hosted functions (`Host.*`) and what the hosts call (`*_for_host!`): their ABI is generated
+  (`roc_platform_abi.rs`), and changing it changes every host for no app-visible gain. The
+  platforms' wrappers are what an app sees.
+
+**API.**
+
+```roc
+now = Time.now_millis!()
+if Env.dev!() { … }
+moved = Db.transaction!(|| { … })
+plugins: [AudioPlayer.plugin(), Email.plugin({}), Auth.plugin({ app_secret!: || Vault.secret!() })]
+view! = |{}| <>{if (ready!()) <Card /> else Html.empty()}</>    # a component keeps its props
+Room := [].{ name = || "room", initial = |_| 0 }
+```
+
+**Why.** One spelling for "no arguments", the one the reactive API already used. A record stays a
+record where it is a value or may hold fields, so a call with `{}` always means a record.
+
+**Costs.** Every app moves. `rocx check` names each old call and option (rocx-cli/Retired.roc), and
+`rocx check --fix` rewrites them: the calls of the functions above (`Env.dev!({})` →
+`Env.dev!()`), an option's `|{}|` (`app_secret!: |{}|` → `app_secret!: ||`), `Db.transaction!(|{}|`
+on the call's line or below it, an actor kind's `name = |{}| "…"`, and
+`Time.now_millis!({}).to_i64_wrap()` (D-212) at once to `Time.now_millis!()`. An app's own
+functions of `{}` still compile; moving them is the app's choice. A `|{}|` written where a
+callback now takes nothing, other than those, is the compiler's error ("expects 0 arguments").
+
+**Reversible:** yes, mechanically.
+
+**Tests.** rocx-cli/Retired.roc's expects (each rule and rewrite, a multi-line transaction);
+`rocx check --fix` on master's examples/notes, board, tasks, plate, uptime and journal, each
+checking clean afterwards (quiz too, but for its U64 arithmetic with `Time.now_millis!`, D-212,
+which `--fix` can't decide); `just check`, `just test-rocx`, `just test-web`, `just test-server`,
+`just examples`, `just examples-release`, `just lint-rust`, `just conformance --check`, and the
+playground's test (`site/test/site.test.mjs`).

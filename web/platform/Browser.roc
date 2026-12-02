@@ -82,6 +82,6 @@ Browser := [].{
 	## (packages/intl's `Locale.best`). None in the server's render, which reads the request's
 	## instead; like any question for the device, ask once the page is drawn (`on_settled!`), so
 	## hydration finds what the server wrote.
-	languages! : {} => List(Str)
-	languages! = |{}| Browser.ask!("rocx:languages", {}) ?? []
+	languages! : () => List(Str)
+	languages! = || Browser.ask!("rocx:languages", {}) ?? []
 }

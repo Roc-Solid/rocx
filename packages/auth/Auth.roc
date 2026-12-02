@@ -96,7 +96,7 @@ Auth := [].{
 	## signing keys are (`keys_url`, a JSON Web Key Set: an OpenID Connect provider's `jwks_uri`),
 	## which a phone app's ID token from it is checked with (D-150, `app_route!`'s `id-token`); ""
 	## for none, and a phone signs in at it through a browser tab alone. `Auth.google`, `Auth.github` and `Auth.oidc` make one; a record update changes any
-	## part (`{ ..Auth.google, client_id!: |{}| Vault.google_id!({}) }`).
+	## part (`{ ..Auth.google, client_id!: || Vault.google_id!() }`).
 	Provider : {
 		name : Str,
 		label : Str,
@@ -105,8 +105,8 @@ Auth := [].{
 		token_url : Str,
 		scopes : List(Str),
 		params : List((Str, Str)),
-		client_id! : {} => Str,
-		client_secret! : {} => Str,
+		client_id! : () => Str,
+		client_secret! : () => Str,
 		keys_url : Str,
 	}
 
@@ -169,8 +169,8 @@ Auth := [].{
 		two_factor : Bool ?? Bool.False,
 		code_page : Str ?? "/sign-in/code",
 		issuer : Str ?? "",
-		app_secret! : ({} => Str) ?? app_secret_from_env!,
-		cookie_domain! : ({} => Str) ?? cookie_domain_from_env!,
+		app_secret! : (() => Str) ?? app_secret_from_env!,
+		cookie_domain! : (() => Str) ?? cookie_domain_from_env!,
 		apps : List(Str) ?? [],
 		seen_ms : U64 ?? 10_000,
 	}
@@ -226,8 +226,8 @@ Auth := [].{
 					# The phone apps (D-144): the options' and the environment's.
 					listed = (Env.var!("AUTH_APPS") ?? "").split_on(",").map(|each| each.trim()).keep_if(|each| !each.is_empty())
 					# The session cookie's domain, found once (D-177), and checked against where the app is.
-					domain = Rules.cookie_domain(given_domain!({}))
-					host = Rules.host_of(Env.public_url!({}))
+					domain = Rules.cookie_domain(given_domain!())
+					host = Rules.host_of(Env.public_url!())
 					if !Rules.covers(domain, host) {
 						return Err("auth: the session cookie's domain (AUTH_COOKIE_DOMAIN, or the plugin's cookie_domain!) is ${domain}, but the public URL's host is ${host}: a browser would drop the cookie. Give the host or a domain above it.")
 					}
@@ -237,21 +237,21 @@ Auth := [].{
 					}
 					Plugin.keep!("auth:settings", Json.to_str({ ..settings, apps: settings.apps.concat(listed), cookie_domain: domain }))
 					# The secrets, found once (D-177): the app's, and each provider's client id and secret.
-					Plugin.keep!(secret_kept, given_secret!({}).trim())
+					Plugin.keep!(secret_kept, given_secret!().trim())
 					var $found = []
 					for provider in providers {
-						$found = $found.append({ name: provider.name, client_id: (provider.client_id!)({}).trim(), client_secret: (provider.client_secret!)({}).trim() })
+						$found = $found.append({ name: provider.name, client_id: (provider.client_id!)().trim(), client_secret: (provider.client_secret!)().trim() })
 					}
 					credentials : List(Credentials)
 					credentials = $found
 					Plugin.keep!(credentials_kept, Json.to_str(credentials))
 					# Who was seen, written every `seen_ms` and once more as the server stops (D-147).
-					_ = Process.set_interval!(settings.seen_ms, || wrote_seen!({}))
-					Process.on_stop!(|| wrote_seen!({}))
+					_ = Process.set_interval!(settings.seen_ms, || wrote_seen!())
+					Process.on_stop!(|| wrote_seen!())
 					if settings.two_factor {
 						# The key, checked now rather than at someone's first code.
 						_ = sealing_key!(settings)?
-						if app_secret!({}).is_empty() {
+						if app_secret!().is_empty() {
 							Log.warn!("auth: two-factor secrets are sealed under a development key, as APP_SECRET isn't set (under --dev only)", {})
 						}
 					}
@@ -292,9 +292,9 @@ Auth := [].{
 			taking!(
 				request,
 				[Get],
-				|{}|
+				||
 					match own.providers.find_first(|provider| provider.name == name) {
-						Ok(provider) => away!(settings!({}), provider, request)
+						Ok(provider) => away!(settings!(), provider, request)
 						Err(_) => Server.refused(404, "Not found")
 					},
 			)
@@ -309,9 +309,9 @@ Auth := [].{
 			taking!(
 				request,
 				[Get],
-				|{}|
+				||
 					match own.providers.find_first(|provider| provider.name == name) {
-						Ok(provider) => back!(settings!({}), own.admit!, provider, request)
+						Ok(provider) => back!(settings!(), own.admit!, provider, request)
 						Err(_) => Server.refused(404, "Not found")
 					},
 			)
@@ -320,7 +320,7 @@ Auth := [].{
 		## address it was sent to, given to `admit!`, then signed in. With `link_page`, the link opens
 		## the app's page, which posts its token here. 405 for a method but GET and POST.
 		link_route! : Steps, Server.Request => Server.Response
-		link_route! = |own, request| taking!(request, [Get, Post], |{}| linked!(settings!({}), own.admit!, request))
+		link_route! = |own, request| taking!(request, [Get, Post], || linked!(settings!(), own.admit!, request))
 
 		## The dev sign-in, `POST <at>/dev` (`routes/auth/dev/+server.roc`): under `--dev`, any address
 		## posted (`email`, `then`), as if a provider had checked it, given to `admit!` and signed in, as
@@ -328,7 +328,7 @@ Auth := [].{
 		## its tests, which need no mail and no provider; a server started with `--dev` lets anyone in as
 		## anyone, so never start one that way where others can reach it. 405 for a method but POST.
 		dev_route! : Steps, Server.Request => Server.Response
-		dev_route! = |own, request| taking!(request, [Post], |{}| dev!(settings!({}), own.admit!, request))
+		dev_route! = |own, request| taking!(request, [Post], || dev!(settings!(), own.admit!, request))
 
 		## A phone app's sign-in through a browser tab (D-144), or with an ID token from the phone's own
 		## account sheet (D-150), `<at>/app/<step>` (`routes/auth/app/[step]/+server.roc`), for an app the
@@ -374,16 +374,16 @@ Auth := [].{
 		## 404 for another step, and for every step while `apps` is empty; 405 for another method.
 		app_route! : Steps, Server.Request, Str => Server.Response
 		app_route! = |own, request, step| {
-			settings = settings!({})
+			settings = settings!()
 			if settings.apps.is_empty() {
 				Server.refused(404, "Not found")
 			} else {
 				match step {
-					"transfer" => taking!(request, [Post], |{}| transfer!(request))
-					"start" => taking!(request, [Get], |{}| tab!(settings, request))
-					"exchange" => taking!(request, [Post], |{}| exchange!(settings, request))
-					"nonce" => taking!(request, [Post], |{}| nonced!(own.providers, request))
-					"id-token" => taking!(request, [Post], |{}| id_token!(settings, own.providers, own.admit!, request))
+					"transfer" => taking!(request, [Post], || transfer!(request))
+					"start" => taking!(request, [Get], || tab!(settings, request))
+					"exchange" => taking!(request, [Post], || exchange!(settings, request))
+					"nonce" => taking!(request, [Post], || nonced!(own.providers, request))
+					"id-token" => taking!(request, [Post], || id_token!(settings, own.providers, own.admit!, request))
 					_ => Server.refused(404, "Not found")
 				}
 			}
@@ -398,13 +398,13 @@ Auth := [].{
 	## Signing out, `POST <at>/sign-out` (`routes/auth/sign-out/+server.roc`): the session ended, its
 	## cookie gone, and on to `then` (a form's field), else home. 405 for a method but POST.
 	sign_out_route! : Server.Request => Server.Response
-	sign_out_route! = |request| taking!(request, [Post], |{}| left!(settings!({}), request))
+	sign_out_route! = |request| taking!(request, [Post], || left!(settings!(), request))
 
 	## A sign-in's second factor, `POST <at>/code` (`routes/auth/code/+server.roc`), from the app's
 	## `code_page`: the code (or a recovery code) checked, then signed in, else back to the page. 405
 	## for a method but POST.
 	code_route! : Server.Request => Server.Response
-	code_route! = |request| taking!(request, [Post], |{}| coded!(settings!({}), request))
+	code_route! = |request| taking!(request, [Post], || coded!(settings!(), request))
 
 	## Middleware that sends a browser tab a phone app signs in through back to the app (D-144),
 	## around every request (the app's `routes/+middleware.roc`): once the tab's flow comes back to
@@ -415,15 +415,15 @@ Auth := [].{
 	## tab's session is ended and the browser's own put back as it was. A tab whose sign-in waits
 	## for its code (two-factor) shows the code page first. Requests without the tab's cookie pass
 	## through as they are, so the pages the browser gets don't change.
-	back_to_app : {} -> Middleware(context, context)
-	back_to_app = |{}|
+	back_to_app : () -> Middleware(context, context)
+	back_to_app = ||
 		Middleware.make(
 			|request, context, next!| {
 				answer = next!(request, context)
 				match answer.body {
 					Page(_) if request.method == Get =>
-						match Server.cookie(request, handoff_cookie(https!({}))) {
-							Ok(value) => bounced!(settings!({}), request, value, answer)
+						match Server.cookie(request, handoff_cookie(https!())) {
+							Ok(value) => bounced!(settings!(), request, value, answer)
 							Err(Missing) => answer
 						}
 					_ => answer
@@ -445,8 +445,8 @@ Auth := [].{
 		token_url: "https://oauth2.googleapis.com/token",
 		scopes: ["openid", "email", "profile"],
 		params: [("prompt", "select_account")],
-		client_id!: |{}| Env.var!("GOOGLE_CLIENT_ID") ?? "",
-		client_secret!: |{}| Env.var!("GOOGLE_CLIENT_SECRET") ?? "",
+		client_id!: || Env.var!("GOOGLE_CLIENT_ID") ?? "",
+		client_secret!: || Env.var!("GOOGLE_CLIENT_SECRET") ?? "",
 		keys_url: "https://www.googleapis.com/oauth2/v3/certs",
 	}
 
@@ -462,18 +462,18 @@ Auth := [].{
 		token_url: "https://github.com/login/oauth/access_token",
 		scopes: ["read:user", "user:email"],
 		params: [],
-		client_id!: |{}| Env.var!("GITHUB_CLIENT_ID") ?? "",
-		client_secret!: |{}| Env.var!("GITHUB_CLIENT_SECRET") ?? "",
+		client_id!: || Env.var!("GITHUB_CLIENT_ID") ?? "",
+		client_secret!: || Env.var!("GITHUB_CLIENT_SECRET") ?? "",
 		keys_url: "",
 	}
 
 	## Any OpenID Connect provider, by its issuer and endpoints (its
 	## `/.well-known/openid-configuration` lists them), asking for `openid email profile`, with the
 	## app's client id and secret there (functions, as `Provider`'s, called once as the server
-	## starts: `client_id!: |{}| Env.var!("ACME_ID") ?? ""`). With no
+	## starts: `client_id!: || Env.var!("ACME_ID") ?? ""`). With no
 	## `keys_url` (`{ ..Auth.oidc({ … }), keys_url: "<its jwks_uri>" }` adds it), a phone app signs
 	## in at it through a browser tab.
-	oidc : { name : Str, label : Str, issuer : Str, authorize_url : Str, token_url : Str, client_id! : {} => Str, client_secret! : {} => Str } -> Auth.Provider
+	oidc : { name : Str, label : Str, issuer : Str, authorize_url : Str, token_url : Str, client_id! : () => Str, client_secret! : () => Str } -> Auth.Provider
 	oidc = |given| {
 		name: given.name,
 		label: given.label,
@@ -505,7 +505,7 @@ Auth := [].{
 	link_for! : Str => Try({ email : Str, then : Str }, [Gone])
 	link_for! = |token|
 		if Rules.is_token(token) {
-			match AuthStore.peek_link!(Rules.hash(token), Time.now_millis!({})) {
+			match AuthStore.peek_link!(Rules.hash(token), Time.now_millis!()) {
 				Ok(Found(link)) => Ok({ email: link.email, then: link.return_to })
 				Ok(Missing) => Err(Gone)
 				Err(DbErr(why)) => {
@@ -526,9 +526,9 @@ Auth := [].{
 	## `real_user` the admin's.
 	session! : Server.Request => Try(Auth.Session, [SignedOut])
 	session! = |request| {
-		settings = settings!({})
-		now = Time.now_millis!({})
-		match Server.cookie(request, session_name(settings, https!({}))) {
+		settings = settings!()
+		now = Time.now_millis!()
+		match Server.cookie(request, session_name(settings, https!())) {
 			Ok(token) if Rules.is_token(token) =>
 				match AuthStore.find!(Rules.hash(token), now) {
 					Ok(Found(row)) => Ok({ user: acting(row, now), id: row.id, expires_ms: row.expires_at, real_user: row.user_id })
@@ -589,7 +589,7 @@ Auth := [].{
 	## request signed out after all.
 	signed_out! : Server.Request => Server.Response
 	signed_out! = |request| {
-		settings = settings!({})
+		settings = settings!()
 		if Server.wants_html(request) and request.method == Get {
 			waits = if (settings.two_factor) Auth.waiting!(request).is_ok() else Bool.False
 			Server.redirect(Rules.url(if (waits) settings.code_page else settings.sign_in, [("then", here(request))]))
@@ -606,7 +606,7 @@ Auth := [].{
 	## Where a sign-in may go after: `then` if it is a path of this site, else the plugin's `home`.
 	## For an app's own way in (`sign_in!` after a password it checked).
 	path! : Str => Str
-	path! = |then| Rules.path(then, settings!({}).home)
+	path! = |then| Rules.path(then, settings!().home)
 
 	## `answer`, with a new session for `user` (the app's id for them) in its cookie: for an app's
 	## own way in (a sign-up form that signs in at once, a test). When `user` has two-factor sign-in
@@ -614,10 +614,10 @@ Auth := [].{
 	## signed in goes to the code page.
 	sign_in! : Server.Response, Str => Try(Server.Response, [DbErr(Str), ..others])
 	sign_in! = |answer, user| {
-		settings = settings!({})
+		settings = settings!()
 		token = Rules.token(Random.bytes!(32))
-		now = Time.now_millis!({})
-		https = https!({})
+		now = Time.now_millis!()
+		https = https!()
 		asks = if (settings.two_factor) AuthStore.two_factor_on!(user)? else Bool.False
 		if asks {
 			AuthStore.wait!({ id: Rules.hash(token), user: user, then: settings.home, now: now, expires: now + Rules.code_ms })?
@@ -632,8 +632,8 @@ Auth := [].{
 	## person picked anew, in one step (one `Set-Cookie`).
 	switch! : Server.Request, Server.Response, Str => Try(Server.Response, [DbErr(Str), ..others])
 	switch! = |request, answer, user| {
-		settings = settings!({})
-		match Server.cookie(request, session_name(settings, https!({}))) {
+		settings = settings!()
+		match Server.cookie(request, session_name(settings, https!())) {
 			Ok(token) if Rules.is_token(token) => {
 				_ = AuthStore.end!(Rules.hash(token))?
 				{}
@@ -650,7 +650,7 @@ Auth := [].{
 	impersonate! : Server.Request, Str, U64 => Try({}, [SignedOut, DbErr(Str), ..others])
 	impersonate! = |request, user, ms| {
 		session = Auth.session!(request)?
-		until = Time.now_millis!({}) + ms.to_i64_wrap()
+		until = Time.now_millis!() + ms.to_i64_wrap()
 		_ = AuthStore.act!(session.id, Text(user), Int(until))?
 		Log.info!("auth: impersonating", { real_user: session.real_user, acting_as: user, until_ms: until })
 		Ok({})
@@ -674,8 +674,8 @@ Auth := [].{
 	## `answer`, with the request's session ended and its cookie gone.
 	sign_out! : Server.Request, Server.Response => Server.Response
 	sign_out! = |request, answer| {
-		settings = settings!({})
-		https = https!({})
+		settings = settings!()
+		https = https!()
 		name = session_name(settings, https)
 		match Server.cookie(request, name) {
 			Ok(token) if Rules.is_token(token) =>
@@ -699,7 +699,7 @@ Auth := [].{
 	## it began and when it ends, and whom it acts as while impersonating (`""` otherwise).
 	sessions! : Str => Try(List({ id : Str, created_ms : I64, expires_ms : I64, acting_as : Str }), [DbErr(Str), BadRow(Str), ..others])
 	sessions! = |user| {
-		now = Time.now_millis!({})
+		now = Time.now_millis!()
 		rows = AuthStore.of_user!(user, now)?
 		Ok(rows.map(|row| { id: row.id, created_ms: row.created_at, expires_ms: row.expires_at, acting_as: if (acting(row, now) == row.user_id) "" else acting(row, now) }))
 	}
@@ -723,7 +723,7 @@ Auth := [].{
 	## database error undoes it.
 	user_for! : Auth.Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..others])
 	user_for! = |identity| {
-		now = Time.now_millis!({})
+		now = Time.now_millis!()
 		match identity.user {
 			Known(user) => {
 				if !identity.email.is_empty() {
@@ -760,7 +760,7 @@ Auth := [].{
 	user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..others])
 	user_with_address! = |email| {
 		address = Rules.address(email)?
-		addressed!(address, Time.now_millis!({}))
+		addressed!(address, Time.now_millis!())
 	}
 
 	## The user with id `id`; `NotFound` if there is none (never made, or forgotten).
@@ -792,18 +792,18 @@ Auth := [].{
 	## later makes a new user.
 	forget! : Str => Try({}, [DbErr(Str), ..others])
 	forget! = |id| {
-		Db.transaction!(|{}| AuthStore.forget_user!(id))?
+		Db.transaction!(|| AuthStore.forget_user!(id))?
 		Log.info!("auth: user forgotten", { user: id })
 		Ok({})
 	}
 
 	## The providers the app's sign-in page can offer, for its buttons: those whose client id is
 	## set, each with its label and where its button goes (add `?then=` to come back somewhere).
-	providers! : {} => List({ name : Str, label : Str, path : Str })
-	providers! = |{}| {
-		settings = settings!({})
+	providers! : () => List({ name : Str, label : Str, path : Str })
+	providers! = || {
+		settings = settings!()
 		var $offered = []
-		credentials = credentials!({})
+		credentials = credentials!()
 		for provider in settings.providers {
 			if credentials.any(|each| each.name == provider.name and !each.client_id.is_empty()) {
 				$offered = $offered.append({ name: provider.name, label: provider.label, path: "${settings.at}/${provider.name}" })
@@ -813,8 +813,8 @@ Auth := [].{
 	}
 
 	## Whether the dev sign-in (`POST <at>/dev`, any address) is open: under `--dev` only.
-	dev_sign_in! : {} => Bool
-	dev_sign_in! = |{}| Env.dev!({})
+	dev_sign_in! : () => Bool
+	dev_sign_in! = || Env.dev!()
 
 	## Whether `user`'s two-factor sign-in is on (`Auth.TwoFactor`): for the app's account page,
 	## and for a route only some users may use with it on (an admin's), which the app decides.
@@ -907,10 +907,10 @@ Auth := [].{
 	## `code_page` (which may show whom it signs in).
 	waiting! : Server.Request => Try({ user : Str, then : Str, tries_left : U64 }, [SignedOut])
 	waiting! = |request| {
-		settings = settings!({})
-		match Server.cookie(request, session_name(settings, https!({}))) {
+		settings = settings!()
+		match Server.cookie(request, session_name(settings, https!())) {
 			Ok(token) if Rules.is_token(token) =>
-				match AuthStore.waiting!(Rules.hash(token), Time.now_millis!({})) {
+				match AuthStore.waiting!(Rules.hash(token), Time.now_millis!()) {
 					Ok(Found(row)) => Ok({ user: row.user_id, then: row.return_to, tries_left: (Rules.code_tries - row.attempts).to_u64_wrap() })
 					Ok(Missing) => Err(SignedOut)
 					Err(DbErr(why)) | Err(BadRow(why)) => {
@@ -940,13 +940,13 @@ seen_key = "auth:seen"
 ## The users marked since the last time, written as seen now (the plugin's interval, every
 ## `seen_ms`, and its stop hook); put back for the next time when the
 ## database can't be written.
-wrote_seen! : {} => {}
-wrote_seen! = |{}| {
+wrote_seen! : () => {}
+wrote_seen! = || {
 	taken : Try(List(Str), [NotFound, BadValue(Str)])
 	taken = Kv.take!(seen_key)
 	match taken {
 		Ok(users) if !users.is_empty() =>
-			match AuthStore.seen!(users, Time.now_millis!({})) {
+			match AuthStore.seen!(users, Time.now_millis!()) {
 				Ok(_) => {}
 				Err(DbErr(why)) => {
 					Log.warn!("auth: when users were last seen couldn't be written; again next time", { error: why, users: users.len() })
@@ -984,22 +984,22 @@ settings_of = |options| {
 ## What `link!` does: the link, or why not.
 made_link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str)])
 made_link! = |given, then| {
-	settings = settings!({})
+	settings = settings!()
 	email = Rules.address(given)?
 	token = Rules.token(Random.bytes!(32))
-	AuthStore.link!({ id: Rules.hash(token), email: email, then: Rules.path(then, settings.home), expires: Time.now_millis!({}) + settings.link_ms })?
+	AuthStore.link!({ id: Rules.hash(token), email: email, then: Rules.path(then, settings.home), expires: Time.now_millis!() + settings.link_ms })?
 	page = if (settings.link_page.is_empty()) "${settings.at}/link" else settings.link_page
-	Ok(Rules.url("${Env.public_url!({})}${page}", [("token", token)]))
+	Ok(Rules.url("${Env.public_url!()}${page}", [("token", token)]))
 }
 
 ## What `two_factor_start!` does, its refusals errors (`?` stops at them).
 start_two_factor! : Str, Str => Try({ secret : Str, uri : Str }, [AlreadyOn, NotOffered, DbErr(Str), BadRow(Str)])
 start_two_factor! = |user, account| {
-	settings = settings!({})
+	settings = settings!()
 	key = sealing_key!(settings).map_err(|_| NotOffered)?
 	secret = Random.bytes!(20)
 	sealed = AesGcm.seal!(key, Rules.sealed_plain(secret, user)).map_err(|_| NotOffered)?
-	kept = Db.transaction!(|{}| AuthStore.pending!({ user: user, secret: Base64.url_encode(sealed), now: Time.now_millis!({}) }))?
+	kept = Db.transaction!(|| AuthStore.pending!({ user: user, secret: Base64.url_encode(sealed), now: Time.now_millis!() }))?
 	if kept == 0 {
 		Err(AlreadyOn)
 	} else {
@@ -1010,7 +1010,7 @@ start_two_factor! = |user, account| {
 ## What `two_factor_pending!` does.
 pending_two_factor! : Str, Str => Try({ secret : Str, uri : Str }, [NotPending, DbErr(Str), BadRow(Str)])
 pending_two_factor! = |user, account| {
-	settings = settings!({})
+	settings = settings!()
 	match AuthStore.authenticator!(user)? {
 		Found(row) if row.enabled_at == Null =>
 			match opened!(settings, row.secret, user) {
@@ -1024,8 +1024,8 @@ pending_two_factor! = |user, account| {
 ## What `two_factor_confirm!` does.
 confirm_two_factor! : Str, Str => Try(List(Str), [WrongCode, NotStarted, AlreadyOn, DbErr(Str), BadRow(Str)])
 confirm_two_factor! = |user, code| {
-	settings = settings!({})
-	now = Time.now_millis!({})
+	settings = settings!()
+	now = Time.now_millis!()
 	match AuthStore.authenticator!(user)? {
 		Missing => Err(NotStarted)
 		Found(row) =>
@@ -1034,9 +1034,9 @@ confirm_two_factor! = |user, code| {
 				Null => {
 					secret = opened!(settings, row.secret, user).map_err(|_| NotStarted)?
 					step = Totp.matching(secret, Rules.typed(code), Totp.step(now), 0).map_err(|_| WrongCode)?
-					codes = recovery_codes!({})
+					codes = recovery_codes!()
 					enabled = Db.transaction!(
-						|{}| {
+						|| {
 							changed = AuthStore.enable!(user, now, step)?
 							if changed == 1 {
 								AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), now)?
@@ -1058,7 +1058,7 @@ confirm_two_factor! = |user, code| {
 ## What `two_factor_disable!` does.
 disable_two_factor! : Str, Str => Try({}, [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str)])
 disable_two_factor! = |user, code| {
-	_ = checked!(settings!({}), user, code)?
+	_ = checked!(settings!(), user, code)?
 	AuthStore.disable!(user)?
 	Log.info!("auth: two-factor sign-in turned off", { user: user })
 	Ok({})
@@ -1067,18 +1067,18 @@ disable_two_factor! = |user, code| {
 ## What `two_factor_regenerate!` does.
 regenerate_two_factor! : Str, Str => Try(List(Str), [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str)])
 regenerate_two_factor! = |user, code| {
-	_ = checked!(settings!({}), user, code)?
-	codes = recovery_codes!({})
-	AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), Time.now_millis!({}))?
+	_ = checked!(settings!(), user, code)?
+	codes = recovery_codes!()
+	AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), Time.now_millis!())?
 	Log.info!("auth: recovery codes made anew", { user: user })
 	Ok(codes)
 }
 
 ## `answer!` for a request whose method is one of `methods` (GET takes HEAD too), else 405.
-taking! : Server.Request, List(Server.Method), ({} => Server.Response) => Server.Response
+taking! : Server.Request, List(Server.Method), (() => Server.Response) => Server.Response
 taking! = |request, methods, answer!| {
 	asked = if (request.method == Head) Get else request.method
-	if (methods.contains(asked)) answer!({}) else Endpoint.not_allowed(request, methods)
+	if (methods.contains(asked)) answer!() else Endpoint.not_allowed(request, methods)
 }
 
 ## The settings when the plugin isn't listed (or hasn't started): its options' defaults.
@@ -1094,13 +1094,13 @@ acting = |row, now|
 	}
 
 ## `APP_SECRET`, from the environment; "" when it isn't set.
-app_secret_from_env! : {} => Str
-app_secret_from_env! = |{}| Env.var!("APP_SECRET") ?? ""
+app_secret_from_env! : () => Str
+app_secret_from_env! = || Env.var!("APP_SECRET") ?? ""
 
 ## The session cookie's domain unless the app gives its own (D-177): `AUTH_COOKIE_DOMAIN`, else ""
 ## (the host alone).
-cookie_domain_from_env! : {} => Str
-cookie_domain_from_env! = |{}| Env.var!("AUTH_COOKIE_DOMAIN") ?? ""
+cookie_domain_from_env! : () => Str
+cookie_domain_from_env! = || Env.var!("AUTH_COOKIE_DOMAIN") ?? ""
 
 ## Where the plugin's start keeps the app's secret, and each provider's client id and secret.
 secret_kept : Str
@@ -1113,16 +1113,16 @@ credentials_kept = "auth:credentials"
 Credentials : { name : Str, client_id : Str, client_secret : Str }
 
 ## The app's secret as the plugin's start found it; the environment's, without the plugin.
-app_secret! : {} => Str
-app_secret! = |{}|
+app_secret! : () => Str
+app_secret! = ||
 	match Plugin.kept!(secret_kept) {
 		Ok(text) => text
-		Err(NotFound) => app_secret_from_env!({}).trim()
+		Err(NotFound) => app_secret_from_env!().trim()
 	}
 
 ## Each provider's client id and secret, as the plugin's start found them.
-credentials! : {} => List(Credentials)
-credentials! = |{}|
+credentials! : () => List(Credentials)
+credentials! = ||
 	match Plugin.kept!(credentials_kept) {
 		Ok(text) => {
 			parsed : Try(List(Credentials), _)
@@ -1136,14 +1136,14 @@ credentials! = |{}|
 ## given, or without the plugin) as its functions answer now.
 credentials_of! : Auth.Provider => Credentials
 credentials_of! = |provider|
-	match credentials!({}).find_first(|each| each.name == provider.name) {
+	match credentials!().find_first(|each| each.name == provider.name) {
 		Ok(found) => found
-		Err(_) => { name: provider.name, client_id: (provider.client_id!)({}).trim(), client_secret: (provider.client_secret!)({}).trim() }
+		Err(_) => { name: provider.name, client_id: (provider.client_id!)().trim(), client_secret: (provider.client_secret!)().trim() }
 	}
 
 ## The settings the plugin kept at start.
-settings! : {} => Auth.Settings
-settings! = |{}|
+settings! : () => Auth.Settings
+settings! = ||
 	match Plugin.kept!("auth:settings") {
 		Ok(text) => {
 			parsed : Try(Auth.Settings, _)
@@ -1168,8 +1168,8 @@ user_of : AuthStore.UserRow -> Auth.User
 user_of = |row| { id: row.id, email: row.email, created_ms: row.created_at, last_signed_in_ms: row.last_signed_in_at, last_seen_ms: row.last_seen_at }
 
 ## Whether the app is on HTTPS (its public URL), so its cookies are `Secure` and `__Host-`.
-https! : {} => Bool
-https! = |{}| Env.public_url!({}).starts_with("https://")
+https! : () => Bool
+https! = || Env.public_url!().starts_with("https://")
 
 ## A cookie's options: `Secure` on HTTPS, for `max_age_ms` (0: gone), HttpOnly, Lax, the whole site.
 cookie_opts : Bool, I64 -> Server.CookieOpts
@@ -1204,10 +1204,10 @@ unread! = |why| {
 ## again: its row, and its cookie (unless the answer sets that cookie itself, as signing out does).
 kept! : Server.Request, Auth.Session, Server.Response => Server.Response
 kept! = |request, session, answer| {
-	settings = settings!({})
+	settings = settings!()
 	marked!(session, settings)
-	now = Time.now_millis!({})
-	https = https!({})
+	now = Time.now_millis!()
+	https = https!()
 	name = session_name(settings, https)
 	sets = answer.headers.any(|header| header.name.with_ascii_lowercased() == "set-cookie" and header.value.starts_with("${name}="))
 	if sets or !Rules.renew(session.expires_ms, now, settings.session_ms) {
@@ -1233,9 +1233,9 @@ kept! = |request, session, answer| {
 signed_in! : Auth.Settings, (Auth.Identity => Try(Str, Str)), { provider : Str, subject : Str, email : Str, name : Str }, Str => Server.Response
 signed_in! = |settings, admit!, who, then| {
 	token = Rules.token(Random.bytes!(32))
-	now = Time.now_millis!({})
+	now = Time.now_millis!()
 	started = Db.transaction!(
-		|{}| {
+		|| {
 			known = AuthStore.known!(who.provider, who.subject)?
 			match admit!({ provider: who.provider, subject: who.subject, email: who.email, name: who.name, user: known, then: Rules.path(then, settings.home) }) {
 				Ok(user) => {
@@ -1254,9 +1254,9 @@ signed_in! = |settings, admit!, who, then| {
 		},
 	)
 	match started {
-		Ok(Admitted) => with_session(Server.redirect(Rules.path(then, settings.home)), settings, https!({}), token)
+		Ok(Admitted) => with_session(Server.redirect(Rules.path(then, settings.home)), settings, https!(), token)
 		Ok(Waiting) => {
-			https = https!({})
+			https = https!()
 			Server.set_cookie(Server.redirect(Rules.onward(settings.code_page, Rules.path(then, settings.home))), session_name(settings, https), token, session_opts(settings, https, Rules.code_ms))
 		}
 		Ok(TurnedAway(why)) => Server.redirect(Rules.failed(settings.sign_in, { code: "refused", reason: why, email: who.email, then: then }))
@@ -1278,7 +1278,7 @@ linked! : Auth.Settings, (Auth.Identity => Try(Str, Str)), Server.Request => Ser
 linked! = |settings, admit!, request| {
 	token = if (request.method == Post) Rules.query(Server.text_of(request), "token") else Rules.query(request.query, "token")
 	if Rules.is_token(token) {
-		match AuthStore.use_link!(Rules.hash(token), Time.now_millis!({})) {
+		match AuthStore.use_link!(Rules.hash(token), Time.now_millis!()) {
 			Ok(Found(link)) => signed_in!(settings, admit!, { provider: "email", subject: link.email, email: link.email, name: "" }, link.return_to)
 			Ok(Missing) => {
 				# An expired link still has its row until the next sweep: where it was going.
@@ -1301,7 +1301,7 @@ linked! = |settings, admit!, request| {
 ## there is no such endpoint.
 dev! : Auth.Settings, (Auth.Identity => Try(Str, Str)), Server.Request => Server.Response
 dev! = |settings, admit!, request|
-	if Env.dev!({}) {
+	if Env.dev!() {
 		body = Server.text_of(request)
 		then = Rules.query(body, "then")
 		match Rules.address(Rules.query(body, "email")) {
@@ -1318,7 +1318,7 @@ left! = |settings, request| Auth.sign_out!(request, Server.redirect(Rules.path(R
 
 ## Where a provider sends the browser back to.
 callback! : Auth.Settings, Auth.Provider => Str
-callback! = |settings, provider| "${Env.public_url!({})}${settings.at}/${provider.name}/callback"
+callback! = |settings, provider| "${Env.public_url!()}${settings.at}/${provider.name}/callback"
 
 ## The state cookie's name.
 state_cookie : Bool -> Str
@@ -1337,7 +1337,7 @@ transfer! = |request|
 		Ok(session) if Auth.impersonating(session) => Server.refused(403, "An admin acting as someone signs no browser in as them.")
 		Ok(session) => {
 			token = Rules.token(Random.bytes!(32))
-			match AuthStore.handoff!({ id: Rules.hash(token), kind: "transfer", user: Text(session.user), challenge: "", then: "", expires: Time.now_millis!({}) + Rules.ticket_ms }) {
+			match AuthStore.handoff!({ id: Rules.hash(token), kind: "transfer", user: Text(session.user), challenge: "", then: "", expires: Time.now_millis!() + Rules.ticket_ms }) {
 				Ok({}) => ticketed(token)
 				Err(DbErr(why)) => {
 					Log.error!("auth: a phone app's ticket couldn't be kept", { error: why })
@@ -1372,7 +1372,7 @@ tab! = |settings, request| {
 		# to them).
 		Server.refused(403, "Open this from the app.")
 	} else {
-		https = https!({})
+		https = https!()
 		name = session_name(settings, https)
 		kept =
 			match Server.cookie(request, name) {
@@ -1383,7 +1383,7 @@ tab! = |settings, request| {
 		if ticket.is_empty() {
 			away
 		} else {
-			now = Time.now_millis!({})
+			now = Time.now_millis!()
 			taken = if (Rules.is_token(ticket)) AuthStore.take_handoff!(Rules.hash(ticket), "transfer", now) else Ok(Missing)
 			match taken {
 				Ok(Found(row)) =>
@@ -1409,7 +1409,7 @@ tab! = |settings, request| {
 ## a handoff to one of `apps` (dropped, the page shown).
 bounced! : Auth.Settings, Server.Request, Str, Server.Response => Server.Response
 bounced! = |settings, request, value, answer| {
-	https = https!({})
+	https = https!()
 	dropped = |response| Server.clear_cookie(response, handoff_cookie(https), cookie_opts(https, 0))
 	match Rules.handoff_of(value) {
 		Ok(handoff) if settings.apps.contains(handoff.back) =>
@@ -1417,7 +1417,7 @@ bounced! = |settings, request, value, answer| {
 				answer
 			} else {
 				name = session_name(settings, https)
-				now = Time.now_millis!({})
+				now = Time.now_millis!()
 				current =
 					match Server.cookie(request, name) {
 						Ok(token) if Rules.is_token(token) => token
@@ -1486,7 +1486,7 @@ exchange! = |settings, request| {
 	body = Server.text_of(request)
 	ticket = Rules.query(body, "ticket")
 	failed = Server.redirect(Rules.failed(settings.sign_in, { code: "app", reason: "", email: "", then: "" }))
-	taken = if (Rules.is_token(ticket)) AuthStore.take_handoff!(Rules.hash(ticket), "return", Time.now_millis!({})) else Ok(Missing)
+	taken = if (Rules.is_token(ticket)) AuthStore.take_handoff!(Rules.hash(ticket), "return", Time.now_millis!()) else Ok(Missing)
 	match taken {
 		Ok(Found(row)) if Rules.verified(row.challenge, Rules.query(body, "verifier")) => {
 			then = Rules.path(row.return_to, settings.home)
@@ -1509,12 +1509,12 @@ exchange! = |settings, request| {
 ## and a new one started, in one transaction, on to `then`. Two-factor sign-in was the tab's.
 handed! : Auth.Settings, Server.Request, Str, Str => Server.Response
 handed! = |settings, request, user, then| {
-	https = https!({})
+	https = https!()
 	name = session_name(settings, https)
 	token = Rules.token(Random.bytes!(32))
-	now = Time.now_millis!({})
+	now = Time.now_millis!()
 	started = Db.transaction!(
-		|{}| {
+		|| {
 			match Server.cookie(request, name) {
 				Ok(old) if Rules.is_token(old) => {
 					_ = AuthStore.end!(Rules.hash(old))?
@@ -1572,7 +1572,7 @@ nonced! = |providers, request|
 		Ok(found) => {
 			nonce = Rules.token(Random.bytes!(32))
 			Kv.set!(nonce_key(nonce), found.provider.name, { ttl_ms: nonce_ms.to_u64_wrap() })
-			https = https!({})
+			https = https!()
 			answer = Server.response({ type: "application/json", headers: [{ name: "cache-control", value: "no-store" }], body: Text(Json.to_str({ client_id: found.client_id, nonce: nonce })) })
 			Server.set_cookie(answer, nonce_cookie(https), nonce, cookie_opts(https, nonce_ms))
 		}
@@ -1586,7 +1586,7 @@ id_token! : Auth.Settings, List(Auth.Provider), (Auth.Identity => Try(Str, Str))
 id_token! = |settings, providers, admit!, request| {
 	body = Server.text_of(request)
 	then = Rules.query(body, "then")
-	https = https!({})
+	https = https!()
 	name = nonce_cookie(https)
 	answer =
 		match native!(providers, Rules.query(body, "provider")) {
@@ -1625,7 +1625,7 @@ token_of! = |found, credential, nonce| {
 		Err(UnknownKey) => return Err("the ID token is signed by a key ${found.provider.label} doesn't have")
 		Err(BadSignature) => return Err("the ID token's signature isn't ${found.provider.label}'s")
 	}
-	who = Rules.claims(credential, { issuers: found.issuers, client_id: found.client_id, nonce: nonce, now_s: Time.now_millis!({}) // 1000 })?
+	who = Rules.claims(credential, { issuers: found.issuers, client_id: found.client_id, nonce: nonce, now_s: Time.now_millis!() // 1000 })?
 	taken : Try(Str, _)
 	taken = Kv.take!(nonce_key(nonce))
 	match taken {
@@ -1669,7 +1669,7 @@ away! = |settings, provider, request| {
 	if client_id.is_empty() {
 		Server.redirect(Rules.failed(settings.sign_in, { code: "provider", reason: "Signing in with ${provider.label} isn't set up: it has no client id.", email: "", then: then }))
 	} else {
-		https = https!({})
+		https = https!()
 		state = Rules.token(Random.bytes!(32))
 		verifier = Rules.token(Random.bytes!(32))
 		nonce = Rules.token(Random.bytes!(32))
@@ -1684,7 +1684,7 @@ away! = |settings, provider, request| {
 ## The state cookie goes, whatever happens.
 back! : Auth.Settings, (Auth.Identity => Try(Str, Str)), Auth.Provider, Server.Request => Server.Response
 back! = |settings, admit!, provider, request| {
-	https = https!({})
+	https = https!()
 	name = state_cookie(https)
 	kept =
 		match Server.cookie(request, name) {
@@ -1732,7 +1732,7 @@ who! = |settings, provider, code, state| {
 	answer = traded.map_err(unreached)?
 	tokens = Rules.tokens(answer.text())?
 	match provider.flow {
-		Oidc(issuers) => Rules.claims(tokens.id, { issuers: issuers, client_id: client_id, nonce: state.nonce, now_s: Time.now_millis!({}) // 1000 })
+		Oidc(issuers) => Rules.claims(tokens.id, { issuers: issuers, client_id: client_id, nonce: state.nonce, now_s: Time.now_millis!() // 1000 })
 		GitHub(api) => {
 			headers = [{ name: "authorization", value: "Bearer ${tokens.access}" }, { name: "accept", value: "application/vnd.github+json" }, { name: "user-agent", value: "roc-solid-auth" }]
 			user = Http.fetch!("${api}/user", { headers: headers, timeout_ms: 15_000 }).map_err(unreached)?
@@ -1768,9 +1768,9 @@ coded! = |settings, request| {
 	body = Server.text_of(request)
 	asked = Rules.query(body, "then")
 	timed_out = Server.redirect(Rules.failed(settings.sign_in, { code: "timeout", reason: "", email: "", then: asked }))
-	match Server.cookie(request, session_name(settings, https!({}))) {
+	match Server.cookie(request, session_name(settings, https!())) {
 		Ok(token) if Rules.is_token(token) =>
-			match AuthStore.waiting!(Rules.hash(token), Time.now_millis!({})) {
+			match AuthStore.waiting!(Rules.hash(token), Time.now_millis!()) {
 				Ok(Found(row)) => {
 					then = Rules.path(if (asked.is_empty()) row.return_to else asked, settings.home)
 					match checked!(settings, row.user_id, Rules.query(body, "code")) {
@@ -1792,9 +1792,9 @@ coded! = |settings, request| {
 finished! : Auth.Settings, Str, Str, [Code, Recovery], Str => Server.Response
 finished! = |settings, token, user, how, then| {
 	fresh = Rules.token(Random.bytes!(32))
-	now = Time.now_millis!({})
+	now = Time.now_millis!()
 	started = Db.transaction!(
-		|{}| {
+		|| {
 			match AuthStore.done_waiting!(Rules.hash(token))? {
 				Found(row) => {
 					AuthStore.start!({ id: Rules.hash(fresh), user: row.user_id, now: now, expires: now + settings.session_ms, kind: SignIn })?
@@ -1809,7 +1809,7 @@ finished! = |settings, token, user, how, then| {
 			if how == Recovery {
 				Log.info!("auth: signed in with a recovery code", { user: user })
 			}
-			with_session(Server.redirect(then), settings, https!({}), fresh)
+			with_session(Server.redirect(then), settings, https!(), fresh)
 		}
 		Ok(Gone) => Server.redirect(Rules.failed(settings.sign_in, { code: "timeout", reason: "", email: "", then: then }))
 		Err(DbErr(why)) | Err(BadRow(why)) => unavailable!(settings, why)
@@ -1835,7 +1835,7 @@ ended! = |settings, token, user, code, then| {
 		Err(DbErr(why)) => Log.error!("auth: a sign-in waiting for its code couldn't be ended", { error: why })
 	}
 	Log.warn!("auth: a sign-in ended after too many wrong codes", { user: user, why: code })
-	https = https!({})
+	https = https!()
 	Server.clear_cookie(Server.redirect(Rules.failed(settings.sign_in, { code: code, reason: "", email: "", then: then })), session_name(settings, https), session_opts(settings, https, 0))
 }
 
@@ -1847,7 +1847,7 @@ ended! = |settings, token, user, code, then| {
 ## the count: one of two read at once is `WrongCode`.
 checked! : Auth.Settings, Str, Str => Try([Code, Recovery], [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str), ..others])
 checked! = |settings, user, given| {
-	now = Time.now_millis!({})
+	now = Time.now_millis!()
 	match AuthStore.authenticator!(user)? {
 		Missing => Err(NotOn)
 		Found(row) =>
@@ -1909,12 +1909,12 @@ sealing_key! = |settings|
 	if !settings.two_factor {
 		Err("auth: two-factor sign-in isn't on (the plugin's `two_factor` option)")
 	} else {
-		given = app_secret!({})
+		given = app_secret!()
 		if given.to_utf8().len() >= 32 {
 			Ok(Rules.sealing_key(given))
 		} else if !given.is_empty() {
 			Err("auth: APP_SECRET is too short for two-factor sign-in: give it 32 characters or more (openssl rand -hex 32)")
-		} else if Env.dev!({}) {
+		} else if Env.dev!() {
 			Ok(Rules.sealing_key(Rules.dev_secret))
 		} else {
 			Err("auth: two-factor sign-in needs APP_SECRET (or the plugin's app_secret!), a secret of 32 characters or more (openssl rand -hex 32), which seals each authenticator's secret")
@@ -1925,7 +1925,7 @@ sealing_key! = |settings|
 issuer! : Auth.Settings => Str
 issuer! = |settings|
 	if settings.issuer.is_empty() {
-		url = Env.public_url!({})
+		url = Env.public_url!()
 		match url.split_first("://") {
 			Ok({ after, .. }) => after
 			Err(_) => url
@@ -1935,8 +1935,8 @@ issuer! = |settings|
 	}
 
 ## Ten new recovery codes.
-recovery_codes! : {} => List(Str)
-recovery_codes! = |{}| {
+recovery_codes! : () => List(Str)
+recovery_codes! = || {
 	var $codes = []
 	while $codes.len() < 10 {
 		$codes = $codes.append(Rules.recovery_code(Random.bytes!(10)))

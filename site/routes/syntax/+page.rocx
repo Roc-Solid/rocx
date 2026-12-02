@@ -88,7 +88,7 @@ view! = |_|
 				<code>{"<></>"}</code> is nothing at all. The Roc rocx writes keeps your line numbers, so compiler
 				reports point at your lines.
 			</p>
-			<Example source={Sources.hello} output={Hello.demo({})} live />
+			<Example source={Sources.hello} output={Hello.demo()} live />
 
 			<Heading id="holes">Holes: Roc values in markup</Heading>
 			<p>
@@ -135,7 +135,7 @@ view! = |_|
 					</tbody>
 				</table>
 			</TableWrap>
-			<Example source={Sources.attributes} output={Attributes.demo({})} live />
+			<Example source={Sources.attributes} output={Attributes.demo()} live />
 			<p>
 				rocx refuses an unquoted value (<code>{"class=big"}</code>), a whole computed style
 				(<code>{"style={…}"}</code>) and an inline handler (<code>{"onclick=\"…\""}</code>; in a component,
@@ -166,7 +166,7 @@ view! = |_|
 				<code>else</code>: <code>{"{if (late) <p>Late</p>}"}</code> shows nothing (<code>{"<></>"}</code>)
 				while <code>late</code> is false. This example's list is a plain value, rendered once:
 			</p>
-			<Example source={Sources.lists} output={Lists.demo({})} live />
+			<Example source={Sources.lists} output={Lists.demo()} live />
 			<p>In a component, where values change, they keep the markup they made:</p>
 			<ul>
 				<li>
@@ -207,7 +207,7 @@ view! = |_|
 				<code>List(Html)</code>. A missing prop is a type error, unless the props are a nominal record with
 				defaults (<code>{"title : Str ?? \"\""}</code>).
 			</p>
-			<Example source={Sources.components} output={Components.demo({})} live />
+			<Example source={Sources.components} output={Components.demo()} live />
 			<p>There are two kinds of component (<a href={"${Paths.components}#kinds"}>pure and effectful</a>):</p>
 			<ul>
 				<li>
@@ -322,7 +322,7 @@ view! = |_|
 				lines anywhere, even next to a link or a value, and elements on lines of their own get a space
 				between them. <code>{"<pre>"}</code> and <code>{"<textarea>"}</code> keep text as written.
 			</p>
-			<Example source={Sources.whitespace} output={Whitespace.demo({})} live />
+			<Example source={Sources.whitespace} output={Whitespace.demo()} live />
 
 			<Heading id="raw">Comments, entities, script and style</Heading>
 			<p>
@@ -340,7 +340,7 @@ view! = |_|
 				<code>{"<style>"}</code> beside a component's definitions, outside its markup, is
 				<a href="#styles">scoped</a> to that component.
 			</p>
-			<Example source={Sources.raw} output={Raw.demo({})} live />
+			<Example source={Sources.raw} output={Raw.demo()} live />
 
 			<Heading id="styles">Styles, scoped to their component</Heading>
 			<p>
@@ -355,7 +355,7 @@ view! = |_|
 				no attributes, and no <code>@import</code>, <code>@charset</code> or <code>@namespace</code> (they must
 				come first in a stylesheet). Its lines are blank in the Roc, so line numbers stay yours.
 			</p>
-			<Example source={Sources.scoped} output={Scoped.demo({})} live />
+			<Example source={Sources.scoped} output={Scoped.demo()} live />
 			<p>
 				Reach outside the component as in Svelte: <code>:global(body)</code>, <code>div :global(strong)</code>
 				for any <code>strong</code> inside this component's divs, and a <code>{":global { … }"}</code> block

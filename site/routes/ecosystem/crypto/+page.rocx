@@ -100,7 +100,7 @@ view! = |_|
 				below.
 			</p>
 			<p>
-				A row's id: <code>{"Uuid.v7(Time.now_millis!({}), Random.bytes!(10))"}</code>, the time and
+				A row's id: <code>{"Uuid.v7(Time.now_millis!(), Random.bytes!(10))"}</code>, the time and
 				random bytes from the server platform, as the module is plain Roc. A version 7 id leads with when it
 				was made, so rows added by id go to the end of an index, and sorting by id sorts by time; it also
 				tells whoever sees it when that was, which a version 4 id doesn't. Two made in the same millisecond

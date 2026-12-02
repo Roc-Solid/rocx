@@ -13,5 +13,5 @@ import Generated/App
 program = App.program({
 	init!: |_started| Ok({}),
 	database: Sqlite("data/pomodoro.db"),
-	plugins: [AudioPlayer.plugin({}), Vibrator.plugin({})],
+	plugins: [AudioPlayer.plugin(), Vibrator.plugin()],
 })

@@ -1,7 +1,7 @@
 import Date
 
 ## A moment in time, as a number: milliseconds since 1970-01-01 at midnight UTC (before it, fewer
-## than none), as the platforms' `Time.now_millis!({})` gives it.
+## than none), as the platforms' `Time.now_millis!()` gives it.
 ## Here it is written and read as the formats that carry one: ISO 8601 (`to_iso_str`,
 ## `from_iso_str`), HTTP's headers (`to_http_date`, `from_http_date`) and email's (`to_email_date`).
 ## Each writes UTC. The day a moment is on is `Date.from_millis_since_epoch(ms)`, and packages/intl

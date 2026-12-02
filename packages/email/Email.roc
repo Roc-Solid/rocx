@@ -51,7 +51,7 @@ Email := [].{
 	## goes: the SMTP server's URL, which `smtp_url!` finds when the server starts (`SMTP_URL`, from
 	## the environment, unless the app gives a function of its own: a secret it keeps elsewhere); ""
 	## for none, which only `--dev` and `--debug` allow: mail is kept for the dev mailbox.
-	Options := { from : Str ?? "", smtp_url! : ({} => Str) ?? smtp_url_from_env! }
+	Options := { from : Str ?? "", smtp_url! : (() => Str) ?? smtp_url_from_env! }
 
 	## The email plugin: the dev mailbox's pages, before the app and only under `--dev` (its JSON
 	## under `--debug` too: `/__rocx/mail`, `/__rocx/mail.json`, `/__rocx/mail/<id>`), a look at the
@@ -68,7 +68,7 @@ Email := [].{
 			# Under --dev, where the mail kept for the dev mailbox is read (D-111).
 			links: [{ label: "Mailbox", path: "/__rocx/mail" }],
 			starts: [|_context| keep!(from, smtp_url!)],
-			checks: [{ name: "email.smtp", run!: |_context| check!({}) }],
+			checks: [{ name: "email.smtp", run!: |_context| check!() }],
 		}
 	}
 
@@ -80,15 +80,15 @@ Email := [].{
 	## Without the plugin in the app's list, it reads `SMTP_URL` and `MAIL_FROM` itself.
 	send! : Message => Try({}, [EmailErr(Str)])
 	send! = |message| {
-		settings = settings!({})
+		settings = settings!()
 		from_text = settings.from
 		match read(from_text, message) {
 			Err(why) => Err(EmailErr(why))
 			Ok(envelope) => {
-				now = Time.now_millis!({})
+				now = Time.now_millis!()
 				data = compose(envelope, message, now, Random.seed_u64!() ?? 0)
 				if settings.smtp_url.is_empty() {
-					match unsent(Env.dev!({}) or Env.debug!({})) {
+					match unsent(Env.dev!() or Env.debug!()) {
 						Ok({}) => {
 							Log.info!("email: kept, not sent (no SMTP_URL)", { to: message.to, subject: message.subject })
 							Mailbox.keep!({
@@ -125,31 +125,31 @@ Email := [].{
 }
 
 ## `SMTP_URL`, from the environment; "" when it isn't set.
-smtp_url_from_env! : {} => Str
-smtp_url_from_env! = |{}| Env.var!("SMTP_URL") ?? ""
+smtp_url_from_env! : () => Str
+smtp_url_from_env! = || Env.var!("SMTP_URL") ?? ""
 
 ## Who email is from, and where it goes, as the plugin kept them when the server started; read from
 ## the environment when there is no plugin.
 Settings : { from : Str, smtp_url : Str }
 
-settings! : {} => Settings
-settings! = |{}|
+settings! : () => Settings
+settings! = ||
 	match Plugin.kept!("email:settings") {
 		Ok(kept) =>
 			match Json.parse(kept) {
 				Ok(found) => found
-				Err(InvalidJson(_)) => { from: sender!(""), smtp_url: smtp_url_from_env!({}) }
+				Err(InvalidJson(_)) => { from: sender!(""), smtp_url: smtp_url_from_env!() }
 			}
-		Err(NotFound) => { from: sender!(""), smtp_url: smtp_url_from_env!({}) }
+		Err(NotFound) => { from: sender!(""), smtp_url: smtp_url_from_env!() }
 	}
 
 ## The plugin's start: its options, kept for `send!`; an `Err` (`no_smtp`), which stops the server,
 ## when there is no SMTP server outside `--dev` and `--debug`.
-keep! : Str, ({} => Str) => Try({}, Str)
+keep! : Str, (() => Str) => Try({}, Str)
 keep! = |from, smtp_url!| {
 	found : Settings
-	found = { from: sender!(from), smtp_url: smtp_url!({}) }
-	if found.smtp_url.is_empty() and !(Env.dev!({}) or Env.debug!({})) {
+	found = { from: sender!(from), smtp_url: smtp_url!() }
+	if found.smtp_url.is_empty() and !(Env.dev!() or Env.debug!()) {
 		return Err(no_smtp)
 	}
 	Plugin.keep!("email:settings", Json.to_str(found))
@@ -168,9 +168,9 @@ no_smtp = "SMTP_URL isn't set, so email can't be sent: set it where the server r
 
 ## Whether the SMTP server answers (its greeting, TLS, a goodbye), said on the log once the server
 ## has started: a wrong `SMTP_URL` shows then, not at the first email. Nothing without one.
-check! : {} => Try(Str, Str)
-check! = |{}| {
-	smtp_url = settings!({}).smtp_url
+check! : () => Try(Str, Str)
+check! = || {
+	smtp_url = settings!().smtp_url
 	if smtp_url.is_empty() {
 		Ok("")
 	} else {

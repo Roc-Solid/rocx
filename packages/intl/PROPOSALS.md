@@ -195,7 +195,7 @@ store = Language.device_store!({ supported, catalog, kept!: || Local.read!("app.
 
 # b. The store gets a switch that isn't a pick, and the app settles it.
 store = Language.store!({ supported, catalog, tag: "en", remember!: |tag| Local.write!("app.language", tag) })
-on_settled!(|| store.follow!(I18n.start(Local.read!("app.language"), Browser.languages!({}))))
+on_settled!(|| store.follow!(I18n.start(Local.read!("app.language"), Browser.languages!())))
 ```
 
 **Recommended.** a: an app with no server writes one line, and the device's language is the

@@ -32,8 +32,8 @@ meta = {
 
 ## What the build measured on (site/machine.mjs, among its facts), for the table of builds: "" for
 ## what it didn't record (a build from before it did).
-machine! : {} => Machine.Facts
-machine! = |{}| {
+machine! : () => Machine.Facts
+machine! = || {
 	known! = |key| {
 		value = Facts.fact!("machine_${key}")
 		if (value == "?") "" else value
@@ -299,7 +299,7 @@ view! = |_| {
 				<a href={Paths.examples_js_framework_benchmark}>js-framework-benchmark</a> measures the platform beside
 				Solid, Leptos, Joy, React and hand-written DOM code.
 			</p>
-			<Machine machine={machine!({})} />
+			<Machine machine={machine!()} />
 			<p>
 				Roc's floating-point code weighs most in the wasm. Building with and without it, parsing a float
 				from a string costs about 18 KB compressed, printing one about 12 KB, and sine and cosine about 5 KB.

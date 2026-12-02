@@ -44,32 +44,32 @@ Bench := [].{
 	run! = |asked| {
 		size = asked.max(1).min(1000).to_i64_wrap()
 		rows = 200 * size
-		fresh!({})?
+		fresh!()?
 		var $done = []
 
 		# ---- One caller ----
-		$done = $done.append(logged!(measured("insert-each", "an insert committed alone", 20 * size, 1, 0, timed!(|{}| insert_each!(rows + 1, 20 * size))?)))
-		$done = $done.append(logged!(measured("insert-batch", "an insert, all in one transaction", rows, 1, 1, timed!(|{}| insert_batch!(rows))?)))
-		$done = $done.append(logged!(measured("read-point", "a row read by its key", 200 * size, 1, 0, timed!(|{}| read_points!(200 * size, rows))?)))
-		$done = $done.append(logged!(measured("read-range", "50 rows of a category, by its index", 20 * size, 1, 0, timed!(|{}| read_ranges!(20 * size))?)))
-		$done = $done.append(logged!(measured("aggregate", "a group by over the whole table", size.max(2) // 2, 1, 0, timed!(|{}| aggregates!(size.max(2) // 2))?)))
-		$done = $done.append(logged!(measured("update-each", "an update committed alone", 20 * size, 1, 0, timed!(|{}| update_each!(20 * size, rows))?)))
-		$done = $done.append(logged!(measured("json", "a row's JSON read apart and put together", 50 * size, 1, 0, timed!(|{}| json_reads!(50 * size, rows))?)))
-		$done = $done.append(logged!(measured("recursive", "a recursive query counting to 10,000", size.max(2) // 2, 1, 0, timed!(|{}| recursive!(size.max(2) // 2))?)))
-		$done = $done.append(logged!(measured("scan", "a sum over every row, no index", size.max(2) // 2, 1, 0, timed!(|{}| scans!(size.max(2) // 2))?)))
-		$done = $done.append(logged!(measured("aggregate-no-index", "the group by, its index ruled out: a scan and a sort", size.max(2) // 2, 1, 0, timed!(|{}| aggregates_unindexed!(size.max(2) // 2))?)))
+		$done = $done.append(logged!(measured("insert-each", "an insert committed alone", 20 * size, 1, 0, timed!(|| insert_each!(rows + 1, 20 * size))?)))
+		$done = $done.append(logged!(measured("insert-batch", "an insert, all in one transaction", rows, 1, 1, timed!(|| insert_batch!(rows))?)))
+		$done = $done.append(logged!(measured("read-point", "a row read by its key", 200 * size, 1, 0, timed!(|| read_points!(200 * size, rows))?)))
+		$done = $done.append(logged!(measured("read-range", "50 rows of a category, by its index", 20 * size, 1, 0, timed!(|| read_ranges!(20 * size))?)))
+		$done = $done.append(logged!(measured("aggregate", "a group by over the whole table", size.max(2) // 2, 1, 0, timed!(|| aggregates!(size.max(2) // 2))?)))
+		$done = $done.append(logged!(measured("update-each", "an update committed alone", 20 * size, 1, 0, timed!(|| update_each!(20 * size, rows))?)))
+		$done = $done.append(logged!(measured("json", "a row's JSON read apart and put together", 50 * size, 1, 0, timed!(|| json_reads!(50 * size, rows))?)))
+		$done = $done.append(logged!(measured("recursive", "a recursive query counting to 10,000", size.max(2) // 2, 1, 0, timed!(|| recursive!(size.max(2) // 2))?)))
+		$done = $done.append(logged!(measured("scan", "a sum over every row, no index", size.max(2) // 2, 1, 0, timed!(|| scans!(size.max(2) // 2))?)))
+		$done = $done.append(logged!(measured("aggregate-no-index", "the group by, its index ruled out: a scan and a sort", size.max(2) // 2, 1, 0, timed!(|| aggregates_unindexed!(size.max(2) // 2))?)))
 
 		# ---- Eight callers at once ----
 		inserts = 5 * size
 		$done = $done.append(logged!(measured("concurrent-insert", "an insert committed alone, eight writers at once", 8 * inserts, 8, 0, together!(eight(|w| Insert({ worker: w, from: 1, count: inserts })))?)))
 		own = 2 * size
-		before_own = runs!({})
+		before_own = runs!()
 		took_own = together!(eight(|w| Bump({ counter: w, count: own })))?
-		$done = $done.append(logged!(measured("concurrent-own-rows", "a transaction on a counter of its own, eight at once", 8 * own, 8, runs!({}) - before_own, took_own)))
+		$done = $done.append(logged!(measured("concurrent-own-rows", "a transaction on a counter of its own, eight at once", 8 * own, 8, runs!() - before_own, took_own)))
 		shared = size
-		before_shared = runs!({})
+		before_shared = runs!()
 		took_shared = together!(eight(|_| Bump({ counter: 0, count: shared })))?
-		$done = $done.append(logged!(measured("concurrent-one-row", "a transaction on one counter, eight at once", 8 * shared, 8, runs!({}) - before_shared, took_shared)))
+		$done = $done.append(logged!(measured("concurrent-one-row", "a transaction on one counter, eight at once", 8 * shared, 8, runs!() - before_shared, took_shared)))
 		reads = 20 * size
 		writes = 2 * size
 		mixed = eight(|w| if (w <= 4) Read({ count: reads, rows, seed: w * 1000 }) else Insert({ worker: w, from: inserts + 1, count: writes }))
@@ -78,33 +78,33 @@ Bench := [].{
 		checked!({ own, shared, events: 8 * inserts + 4 * writes, rows: rows + 20 * size })?
 
 		# ---- After a checkpoint: what was written, in the database's own pages ----
-		$done = $done.append(logged!(measured("checkpoint", "a checkpoint: what the log holds, written into the database's pages", 1, 1, 0, timed!(|{}| checkpoint!({}))?)))
-		$done = $done.append(logged!(measured("read-point-checkpointed", "a row read by its key, after the checkpoint", 200 * size, 1, 0, timed!(|{}| read_points!(200 * size, rows))?)))
-		$done = $done.append(logged!(measured("read-range-checkpointed", "50 rows of a category by its index, after the checkpoint", 20 * size, 1, 0, timed!(|{}| read_ranges!(20 * size))?)))
-		$done = $done.append(logged!(measured("aggregate-checkpointed", "the group by, after the checkpoint", size.max(2) // 2, 1, 0, timed!(|{}| aggregates!(size.max(2) // 2))?)))
-		$done = $done.append(logged!(measured("scan-checkpointed", "a sum over every row, after the checkpoint", size.max(2) // 2, 1, 0, timed!(|{}| scans!(size.max(2) // 2))?)))
+		$done = $done.append(logged!(measured("checkpoint", "a checkpoint: what the log holds, written into the database's pages", 1, 1, 0, timed!(|| checkpoint!())?)))
+		$done = $done.append(logged!(measured("read-point-checkpointed", "a row read by its key, after the checkpoint", 200 * size, 1, 0, timed!(|| read_points!(200 * size, rows))?)))
+		$done = $done.append(logged!(measured("read-range-checkpointed", "50 rows of a category by its index, after the checkpoint", 20 * size, 1, 0, timed!(|| read_ranges!(20 * size))?)))
+		$done = $done.append(logged!(measured("aggregate-checkpointed", "the group by, after the checkpoint", size.max(2) // 2, 1, 0, timed!(|| aggregates!(size.max(2) // 2))?)))
+		$done = $done.append(logged!(measured("scan-checkpointed", "a sum over every row, after the checkpoint", size.max(2) // 2, 1, 0, timed!(|| scans!(size.max(2) // 2))?)))
 
 		# ---- A sale in one transaction: four tables, then the same with its receipt job ----
 		sold = 10 * size
-		before_sale = runs!({})
-		took_sale = timed!(|{}| sell_each!(1, sold, Bool.False))?
-		$done = $done.append(logged!(measured("sale", "a sale in one transaction: its row, three lines, a payment, a ledger entry", sold, 1, runs!({}) - before_sale, took_sale)))
-		before_sale_job = runs!({})
-		took_sale_job = timed!(|{}| sell_each!(sold + 1, sold, Bool.True))?
-		$done = $done.append(logged!(measured("sale-job", "the sale, and its receipt job queued in the same transaction", sold, 1, runs!({}) - before_sale_job, took_sale_job)))
+		before_sale = runs!()
+		took_sale = timed!(|| sell_each!(1, sold, Bool.False))?
+		$done = $done.append(logged!(measured("sale", "a sale in one transaction: its row, three lines, a payment, a ledger entry", sold, 1, runs!() - before_sale, took_sale)))
+		before_sale_job = runs!()
+		took_sale_job = timed!(|| sell_each!(sold + 1, sold, Bool.True))?
+		$done = $done.append(logged!(measured("sale-job", "the sale, and its receipt job queued in the same transaction", sold, 1, runs!() - before_sale_job, took_sale_job)))
 		each = 2 * size
-		before_sales = runs!({})
+		before_sales = runs!()
 		took_sales = together!(eight(|w| Sell({ worker: w, from: 1, count: each, job: Bool.False })))?
-		$done = $done.append(logged!(measured("concurrent-sale", "a sale in one transaction, eight at once", 8 * each, 8, runs!({}) - before_sales, took_sales)))
-		before_sales_job = runs!({})
+		$done = $done.append(logged!(measured("concurrent-sale", "a sale in one transaction, eight at once", 8 * each, 8, runs!() - before_sales, took_sales)))
+		before_sales_job = runs!()
 		took_sales_job = together!(eight(|w| Sell({ worker: w, from: each + 1, count: each, job: Bool.True })))?
-		$done = $done.append(logged!(measured("concurrent-sale-job", "a sale and its receipt job in one transaction, eight at once", 8 * each, 8, runs!({}) - before_sales_job, took_sales_job)))
+		$done = $done.append(logged!(measured("concurrent-sale-job", "a sale and its receipt job in one transaction, eight at once", 8 * each, 8, runs!() - before_sales_job, took_sales_job)))
 		sales_checked!({ sales: 2 * sold + 16 * each, receipts: sold + 8 * each })?
 
 		sqlite : { version : Str }
 		sqlite = said(Db.one!("select sqlite_version() as version", []))?
 		Ok({
-			engine: engine!({}),
+			engine: engine!(),
 			version: sqlite.version,
 			size: size.to_u64_wrap(),
 			rows: rows.to_u64_wrap(),
@@ -125,18 +125,18 @@ Bench := [].{
 		customers = orders // 100
 		fetches = orders.min(10000)
 		ranges = (orders // 100).min(1000)
-		tables!({})?
+		tables!()?
 		var $done = []
-		$done = $done.append(logged!(measured("load", "a row inserted, the customers then the orders, 100,000 to a statement", customers + orders, 1, 0, timed!(|{}| load!(customers, orders))?)))
-		$done = $done.append(logged!(measured("load-checkpoint", "a checkpoint after the load", 1, 1, 0, timed!(|{}| checkpoint!({}))?)))
-		$done = $done.append(logged!(measured("fetch-1", "an order by its key", fetches, 1, 0, timed!(|{}| fetch_ones!(fetches, orders))?)))
-		$done = $done.append(logged!(measured("fetch-100", "100 orders by a range of keys", ranges, 1, 0, timed!(|{}| fetch_hundreds!(ranges, orders))?)))
-		$done = $done.append(logged!(measured("fetch-100-by-index", "a customer's 100 orders, by an index", ranges, 1, 0, timed!(|{}| fetch_by_customer!(ranges, customers))?)))
-		$done = $done.append(logged!(measured("join-1", "an order with its customer", fetches, 1, 0, timed!(|{}| join_ones!(fetches, orders))?)))
-		$done = $done.append(logged!(measured("join-100", "a customer with their 100 orders", ranges, 1, 0, timed!(|{}| join_hundreds!(ranges, customers))?)))
-		$done = $done.append(logged!(measured("join-top-10", "the ten customers who spent most: a join, a group by, a sort, over every order", 3, 1, 0, timed!(|{}| join_tops!(3))?)))
-		$done = $done.append(logged!(measured("scan-orders", "a sum over every order", 3, 1, 0, timed!(|{}| order_scans!(3, orders))?)))
-		Ok({ engine: engine!({}), orders: orders.to_u64_wrap(), customers: customers.to_u64_wrap(), workloads: $done })
+		$done = $done.append(logged!(measured("load", "a row inserted, the customers then the orders, 100,000 to a statement", customers + orders, 1, 0, timed!(|| load!(customers, orders))?)))
+		$done = $done.append(logged!(measured("load-checkpoint", "a checkpoint after the load", 1, 1, 0, timed!(|| checkpoint!())?)))
+		$done = $done.append(logged!(measured("fetch-1", "an order by its key", fetches, 1, 0, timed!(|| fetch_ones!(fetches, orders))?)))
+		$done = $done.append(logged!(measured("fetch-100", "100 orders by a range of keys", ranges, 1, 0, timed!(|| fetch_hundreds!(ranges, orders))?)))
+		$done = $done.append(logged!(measured("fetch-100-by-index", "a customer's 100 orders, by an index", ranges, 1, 0, timed!(|| fetch_by_customer!(ranges, customers))?)))
+		$done = $done.append(logged!(measured("join-1", "an order with its customer", fetches, 1, 0, timed!(|| join_ones!(fetches, orders))?)))
+		$done = $done.append(logged!(measured("join-100", "a customer with their 100 orders", ranges, 1, 0, timed!(|| join_hundreds!(ranges, customers))?)))
+		$done = $done.append(logged!(measured("join-top-10", "the ten customers who spent most: a join, a group by, a sort, over every order", 3, 1, 0, timed!(|| join_tops!(3))?)))
+		$done = $done.append(logged!(measured("scan-orders", "a sum over every order", 3, 1, 0, timed!(|| order_scans!(3, orders))?)))
+		Ok({ engine: engine!(), orders: orders.to_u64_wrap(), customers: customers.to_u64_wrap(), workloads: $done })
 	}
 }
 
@@ -164,9 +164,9 @@ logged! = |result| {
 }
 
 ## The engine the server runs on, as the report names it.
-engine! : {} => Str
-engine! = |{}|
-	match Db.engine!({}) {
+engine! : () => Str
+engine! = ||
+	match Db.engine!() {
 		Postgres => "postgres"
 		Sqlite => "sqlite"
 		Turso => "turso"
@@ -174,11 +174,11 @@ engine! = |{}|
 	}
 
 ## How long `work!` took, in nanoseconds.
-timed! : ({} => Try({}, Str)) => Try(U64, Str)
+timed! : (() => Try({}, Str)) => Try(U64, Str)
 timed! = |work!| {
-	started = Time.now_nanos!({})
-	work!({})?
-	Ok(Time.now_nanos!({}) - started)
+	started = Time.now_nanos!()
+	work!()?
+	Ok(Time.now_nanos!() - started)
 }
 
 ## A database error, as the report says it; `no row` for `Db.one!`'s `NotFound`.
@@ -203,13 +203,13 @@ write! = |sql, params|
 ## shared one (0) and one for each worker (1 to 8). On Turso, a checkpoint after the deletes:
 ## without one, rows deleted after Turso checkpointed them slow every later statement down, a run
 ## after two or three on one file taking minutes, not seconds (turso_core 0.8.4, D-049).
-fresh! : {} => Try({}, Str)
-fresh! = |{}| {
+fresh! : () => Try({}, Str)
+fresh! = || {
 	match Db.script!("delete from items; delete from events; delete from ledger; delete from payments; delete from sale_lines; delete from sales; delete from rocx_jobs where kind = 'receipt'; delete from counters; insert into counters (id, value) values (0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0), (7, 0), (8, 0);") {
 		Ok({}) => {}
 		Err(DbErr(why)) => return Err("fresh tables: ${why}")
 	}
-	if Db.engine!({}) == Turso {
+	if Db.engine!() == Turso {
 		match Db.run!("pragma wal_checkpoint(truncate)", []) {
 			Ok(_) => {}
 			Err(DbErr(why)) => return Err("checkpoint: ${why}")
@@ -247,7 +247,7 @@ insert_each! = |from, count| {
 insert_batch! : I64 => Try({}, Str)
 insert_batch! = |rows| {
 	done = Db.transaction!(
-		|{}| {
+		|| {
 			var $id = 1
 			while $id <= rows {
 				_ = Db.run!(insert_sql, item($id))?
@@ -386,8 +386,8 @@ aggregates_unindexed! = |count| {
 
 ## A checkpoint (`wal_checkpoint(truncate)`), on SQLite and Turso alike: what the log holds written
 ## into the database's own pages. On Turso's MVCC that takes rows out of its store of versions.
-checkpoint! : {} => Try({}, Str)
-checkpoint! = |{}|
+checkpoint! : () => Try({}, Str)
+checkpoint! = ||
 	match Db.run!("pragma wal_checkpoint(truncate)", []) {
 		Ok(_) => Ok({})
 		Err(DbErr(why)) => Err("checkpoint: ${why}")
@@ -399,8 +399,8 @@ checkpoint! = |{}|
 ## and their orders, with an index on whose they are. No migration makes them, so the statements
 ## that read them are `Db.unchecked`: `rocx check --sql` checks the app's SQL on a database built
 ## from its migrations, which hasn't these tables (D-058).
-tables! : {} => Try({}, Str)
-tables! = |{}|
+tables! : () => Try({}, Str)
+tables! = ||
 	match Db.script!(
 		Str.join_with(
 			[
@@ -572,8 +572,8 @@ order_scans! = |count, orders| {
 }
 
 ## How many times transaction bodies have run (`Workers`' bumps count each run in `Kv`).
-runs! : {} => U64
-runs! = |{}| (Kv.increment!("bench:runs", 0, { ttl_ms: 0 }) ?? 0).to_u64_wrap()
+runs! : () => U64
+runs! = || (Kv.increment!("bench:runs", 0, { ttl_ms: 0 }) ?? 0).to_u64_wrap()
 
 ## `messages`, one to each worker (`w1`, `w2`…), done at once: each worker asked first, so its state
 ## is read before the clock starts; then all given their work, and asked again, each answer waiting
@@ -585,7 +585,7 @@ together! = |messages| {
 		_ = Workers.ready.ask!(key, {}).map_err(|ActorErr(why)| "${key}: ${why}")?
 		Kv.set!("bench:${key}", "", { ttl_ms: 0 })
 	}
-	started = Time.now_nanos!({})
+	started = Time.now_nanos!()
 	var $n = 0
 	for message in messages {
 		Workers.work.tell!(keys.get($n) ?? "w1", message)
@@ -594,7 +594,7 @@ together! = |messages| {
 	for key in keys {
 		_ = Workers.ready.ask!(key, {}).map_err(|ActorErr(why)| "${key}: ${why}")?
 	}
-	took = Time.now_nanos!({}) - started
+	took = Time.now_nanos!() - started
 	for key in keys {
 		outcome : Try(Str, [NotFound, BadValue(Str)])
 		outcome = Kv.get!("bench:${key}")

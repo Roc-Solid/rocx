@@ -11,10 +11,10 @@ import ../../../../Store
 ## the diary has a password.
 get! : { request : Server.Request, params : {}, context : {} } => Try(Plate.Goals, Endpoint.Refusal)
 get! = |_| {
-	profile = Store.profile!({})?
-	today = Store.today!({})?
+	profile = Store.profile!()?
+	today = Store.today!()?
 	year = Date.from_iso_str(today).map_ok(|date| date.year) ?? 2026
-	Ok({ profile, year, locked: !Session.open!({}) })
+	Ok({ profile, year, locked: !Session.open!() })
 }
 
 ## What POST /api/goals is sent: the profile, read and checked by `PlateForm.profile` (D-093).

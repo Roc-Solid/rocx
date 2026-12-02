@@ -46,8 +46,8 @@ Timers := [].{
 		(stamp!, set_stamp!) = create_signal!(0.I64)
 		(nanos!, set_nanos!) = create_signal!(0.U64)
 		read_clock! = || {
-			set_nanos!(Time.now_nanos!({}))
-			set_stamp!(Time.now_millis!({}))
+			set_nanos!(Time.now_nanos!())
+			set_stamp!(Time.now_millis!())
 		}
 		# An interval while `polling!` is true, none while it isn't: started in an effect's apply.
 		(polling!, set_polling!) = create_signal!(Bool.False)

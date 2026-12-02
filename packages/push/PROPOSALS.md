@@ -40,7 +40,7 @@ after. A push service's answers need two more:
    (failed now, whatever its attempts) or `Err(RetryAt(ms, why))` (queued again at `ms`, counting
    an attempt), beside `Retry(why)`. The jobs plugin's worker (`JobWorker`) reads it: no platform
    change.
-2. **Effects a job calls before answering `Err`:** `Job.give_up!({})`, `Job.retry_at!(ms)`. Easier
+2. **Effects a job calls before answering `Err`:** `Job.give_up!()`, `Job.retry_at!(ms)`. Easier
    to add, but the job's answer no longer says what happens.
 3. Leave it to each job (today).
 

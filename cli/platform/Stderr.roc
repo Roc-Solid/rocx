@@ -16,6 +16,6 @@ Stderr := [].{
 	}
 
 	## Whether standard error is a terminal (rocx's progress lines are drawn in place there).
-	is_terminal! : {} => Bool
-	is_terminal! = |{}| Host.is_terminal!(2)
+	is_terminal! : () => Bool
+	is_terminal! = || Host.is_terminal!(2)
 }

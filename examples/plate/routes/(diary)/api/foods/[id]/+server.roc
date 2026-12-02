@@ -12,8 +12,8 @@ import ../../../../../Store
 get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(Plate.Pick, Endpoint.Refusal)
 get! = |{ params, .. }| {
 	food = Store.food!(params.id)?
-	today = Store.today!({})?
-	meal = Store.meal_now!({})?
+	today = Store.today!()?
+	meal = Store.meal_now!()?
 	Ok({ food, today, meal })
 }
 
@@ -28,6 +28,6 @@ post! : { request : Server.Request, params : { id : I64 }, context : {}, body : 
 post! = |{ params, body, .. }| {
 	day = Date.to_iso_str(body.day)
 	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.count, unit: body.unit })?
-	today = Store.today!({})?
+	today = Store.today!()?
 	Ok(Server.redirect(Links.diary(day, today)))
 }

@@ -7,7 +7,7 @@ import Html
 ##     picks_context : Context(Store)
 ##     picks_context = create_context()        # or create_context(default)
 ##
-##     <PicksContext value={store!({})}>…</PicksContext>
+##     <PicksContext value={store!()}>…</PicksContext>
 ##     store = use_context!(picks_context)     # import pf.Solid exposing [use_context!]
 ##
 ## rocx names a context after its module and definition (`Picks.picks_context`): Roc's values have

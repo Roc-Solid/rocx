@@ -547,7 +547,7 @@ expect {
 
 ## An endpoint's events: each one's data JSON, then `end`.
 ticks : Endpoint({}, {}, Events({ at : U64 }))
-ticks = Endpoint.local("GET", "/ticks", |_, _, _| Ok(Events.none({})))
+ticks = Endpoint.local("GET", "/ticks", |_, _, _| Ok(Events.none()))
 
 expect OpenApi.events(ticks, []) == "\"text/event-stream\":{\"itemSchema\":{\"oneOf\":[{\"type\":\"object\",\"required\":[\"data\"],\"properties\":{\"data\":{\"type\":\"string\",\"contentMediaType\":\"application/json\",\"contentSchema\":{\"type\":\"object\",\"properties\":{\"at\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"at\"]}}}},{\"type\":\"object\",\"required\":[\"event\"],\"properties\":{\"event\":{\"const\":\"end\"}}}]}}"
 

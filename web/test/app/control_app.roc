@@ -5,5 +5,5 @@ app [main!] { pf: platform "../../platform/main.roc" }
 import pf.Html
 import Control
 
-main! : {} => Html
-main! = |{}| Html.component(|| Control.view!({}))
+main! : () => Html
+main! = || Html.component(|| Control.view!({}))

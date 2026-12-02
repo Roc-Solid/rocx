@@ -760,8 +760,8 @@ Sql := [].{
 			"",
 			"## The names a tag union in a row is tried with: the capitalized words in the app's code.",
 			"Tags := [].{",
-			"\tnames : {} -> List(Str)",
-			"\tnames = |{}| [${quoted}]",
+			"\tnames : () -> List(Str)",
+			"\tnames = || [${quoted}]",
 			"}",
 		])
 		used = Str.join_with($entries.map_with_index(|_, i| "DbCheck.Rows.at(q${(i + 1).to_str()})"), ", ")
@@ -1105,7 +1105,7 @@ expect {
 		\\	Row : { id : I64, kind : Kind }
 		\\	Kind : [Small, Large]
 		\\
-		\\	one! = |{}| {
+		\\	one! = || {
 		\\		rows : List({ id : I64, note : Db.Nullable(Str) })
 		\\		rows = Db.all!("select id, note from notes", [])?
 		\\		tried : Try(List(Plate.Entry), [DbErr(Str), BadRow(Str)])
@@ -1115,8 +1115,8 @@ expect {
 		\\		Ok(rows)
 		\\	}
 		\\
-		\\	listed! : {} => Try(List(Row), [DbErr(Str), BadRow(Str)])
-		\\	listed! = |{}| Db.all!("select id, kind from things", [])
+		\\	listed! : () => Try(List(Row), [DbErr(Str), BadRow(Str)])
+		\\	listed! = || Db.all!("select id, kind from things", [])
 		\\
 		\\	last! : Str => Try(List({ kind : Kind }), [DbErr(Str), BadRow(Str)])
 		\\	last! = |slug| {
@@ -1128,8 +1128,8 @@ expect {
 		\\			.map_err(|problem| problem)
 		\\	}
 		\\
-		\\	hidden! : {} => Try(List(Secret), [DbErr(Str), BadRow(Str)])
-		\\	hidden! = |{}| Db.all!("select 1 as one", [])
+		\\	hidden! : () => Try(List(Secret), [DbErr(Str), BadRow(Str)])
+		\\	hidden! = || Db.all!("select 1 as one", [])
 		\\}
 		\\
 		\\Secret : { one : I64 }
@@ -1153,7 +1153,7 @@ expect {
 		\\Store := [].{
 		\\	Row : { id : I64 }
 		\\
-		\\	one! = |{}| {
+		\\	one! = || {
 		\\		row : { id : I64, note : Db.Nullable(Str) }
 		\\		row = Db.one!("select id, note from notes where id = 1", [])?
 		\\		tried : Try(Plate.Entry, [NotFound, DbErr(Str), BadRow(Str)])
@@ -1163,8 +1163,8 @@ expect {
 		\\		Ok(row)
 		\\	}
 		\\
-		\\	first! : {} => Try(Row, [NotFound, DbErr(Str), BadRow(Str)])
-		\\	first! = |{}| Db.one!("select id from things order by id limit 1", [])
+		\\	first! : () => Try(Row, [NotFound, DbErr(Str), BadRow(Str)])
+		\\	first! = || Db.one!("select id from things order by id limit 1", [])
 		\\}
 	found = Sql.scan_text("app/Store.roc", text)
 	found.map(|each| (each.call, each.row, each.qualified))
@@ -1251,6 +1251,6 @@ expect {
 }
 
 expect {
-	text = "Store := [].{\n\tPerson : { id : Str }\n\n\tperson! = |{}| {\n\t\tfound : Try(List(Store.Person), [DbErr(Str)])\n\t\tfound = Db.all!(\"select id from people\", [])\n\t\tfound\n\t}\n}\n"
+	text = "Store := [].{\n\tPerson : { id : Str }\n\n\tperson! = || {\n\t\tfound : Try(List(Store.Person), [DbErr(Str)])\n\t\tfound = Db.all!(\"select id from people\", [])\n\t\tfound\n\t}\n}\n"
 	Sql.scan_text("app/Store.roc", text).map(|each| (each.row, each.qualified)) == [("Store.Person", Bool.True)]
 }

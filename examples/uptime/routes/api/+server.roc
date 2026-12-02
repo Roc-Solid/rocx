@@ -9,6 +9,6 @@ import ../../Store
 ## dashboard can poll it too.
 get! : { request : Server.Request, params : {}, context : {} } => Try(Report.Overview, Endpoint.Refusal)
 get! = |_| {
-	overview = Status.overview!({})?
+	overview = Status.overview!()?
 	Ok(overview)
 }

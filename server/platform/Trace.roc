@@ -65,8 +65,8 @@ Trace := [].{
 
 	## The current span, as text another call continues its trace from (`Trace.start!`'s `from`): its
 	## `traceparent` and the trace's baggage. "" outside a trace.
-	current! : {} => Str
-	current! = |{}| Host.trace_current!({})
+	current! : () => Str
+	current! = || Host.trace_current!({})
 
 	## A span as an exporter reads it: its ids (hex; `parent_id` "" for a trace's first), its name,
 	## when it began and ended (nanoseconds since the Unix epoch), why it failed ("" if it didn't),

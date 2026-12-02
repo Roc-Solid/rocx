@@ -173,7 +173,7 @@ view! = |_|
 				The check runs on every request, before the app's
 				<a href={"${Paths.routing}#middleware"}>middleware</a>, unless <code>App.program</code> says
 				<code>cross_site: Allowed</code> (an API other sites' pages call, with CORS); then
-				<code>{"Middleware.same_origin({})"}</code> in a directory's <code>+middleware.roc</code> puts it
+				<code>{"Middleware.same_origin()"}</code> in a directory's <code>+middleware.roc</code> puts it
 				back where needed. Cookies from <code>Server.with_cookie</code> are <code>HttpOnly</code> (no script
 				reads them) and <code>SameSite=Lax</code> (another site's form doesn't send them). When the app's
 				public URL is HTTPS (<code>--public-url</code>, <code>PUBLIC_URL</code>), the server makes every

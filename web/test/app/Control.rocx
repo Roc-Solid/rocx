@@ -13,7 +13,7 @@ Control := [].{
 
 	view! : {} => Html
 	view! = |{}| {
-		query = Router.location!({}).query
+		query = Router.location!().query
 		(card!, set_card!) = create_signal!(Control.start_card(query))
 		(mode!, set_mode!) = create_signal!(Control.start_mode(query))
 		<div>

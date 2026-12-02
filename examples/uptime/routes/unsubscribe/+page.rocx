@@ -10,7 +10,7 @@ import ../../Generated/Api
 meta = { title: "Unsubscribe · Status" }
 
 view! = |_| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	unsubscribe = Api.post_api_unsubscribe({})
 	submission = use_submission!(unsubscribe)
 	<section class="unsubscribe">

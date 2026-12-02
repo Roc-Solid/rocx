@@ -22,6 +22,6 @@ Lists := [].{
 		</section>
 	# /example
 
-	demo : {} -> Html
-	demo = |{}| view([{ title: "Hello, rocx", status: Published("Nov 19") }, { title: "Islands", status: Draft }])
+	demo : () -> Html
+	demo = || view([{ title: "Hello, rocx", status: Published("Nov 19") }, { title: "Islands", status: Draft }])
 }

@@ -13,8 +13,8 @@ Mirror(meta) := { members : List(Room.Here(meta)), version : U64, heard : Bool, 
 
 	## A copy that hasn't heard yet: no one here, and changes ignored until a snapshot comes. (`heard`:
 	## it has had one; `synced`: it has had one since it last lost track.)
-	empty : {} -> Mirror(meta)
-	empty = |{}| { members: [], version: 0, heard: Bool.False, synced: Bool.False }
+	empty : () -> Mirror(meta)
+	empty = || { members: [], version: 0, heard: Bool.False, synced: Bool.False }
 
 	## The snapshot of `room`, for a page that starts listening.
 	snapshot : Room(meta) -> Mirror.Message(meta)
@@ -72,7 +72,7 @@ here : Str, Str -> Room.Here(Meta)
 here = |key, name| { key, meta: { name }, since: 0 }
 
 fresh : Mirror(Meta)
-fresh = Mirror.empty({})
+fresh = Mirror.empty()
 
 took : Try((Mirror(Meta), List(Room.Change(Meta))), [Gap]) -> Mirror(Meta)
 took = |received|

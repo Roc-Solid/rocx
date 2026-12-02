@@ -49,7 +49,7 @@ Entry := [].{
 		match Sets.load!(id) {
 			Ok(loaded) => {
 				me = Visitor.id!(context)
-				opening = { title: loaded.title, questions: loaded.questions, timing: Rooms.timing!({}), host: me.visitor }
+				opening = { title: loaded.title, questions: loaded.questions, timing: Rooms.timing!(), host: me.visitor }
 				var $code = ""
 				var $tries = 0
 				while $code.is_empty() and $tries < 10 {

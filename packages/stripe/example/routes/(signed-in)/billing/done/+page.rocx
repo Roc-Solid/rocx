@@ -23,7 +23,7 @@ said = |done|
 	}
 
 view! = |_| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	<main>
 		{match bought!(search.get!("session_id") ?? "") {
 			Ok(done) =>

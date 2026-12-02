@@ -122,8 +122,8 @@ Html :: [
 	source_text = |content| Raw(content)
 
 	## `<!doctype html>`, as a page's document begins.
-	doctype : {} -> Html
-	doctype = |{}| Doctype
+	doctype : () -> Html
+	doctype = || Doctype
 
 	html_of : (() => Html) -> Html
 	html_of = |compute| HtmlOf(compute)
@@ -321,8 +321,8 @@ Html :: [
 	join = |parts| Fragment(parts)
 
 	## Nothing: the empty fragment (`<></>`), for plain Roc code.
-	empty : {} -> Html
-	empty = |{}| Fragment([])
+	empty : () -> Html
+	empty = || Fragment([])
 
 	## An element, as markup in a `.rocx` file makes one. Its tag must be a plain name (an ASCII
 	## letter, then letters, digits and `-`), and a `<script>`'s text as a file has it
@@ -606,7 +606,7 @@ Html :: [
 			}
 			$rows
 		}
-		Each(rows_now!, Html.empty({}))
+		Each(rows_now!, Html.empty())
 	}
 
 	## A `.map_with_index` whose row's key is its index (`key={i}`, D-071): a row per position (Solid's
@@ -623,7 +623,7 @@ Html :: [
 			}
 			$rows
 		}
-		Each(rows_now!, Html.empty({}))
+		Each(rows_now!, Html.empty())
 	}
 
 	## A row: its item kept by the host under its key (so the row's name reads the item there now),
@@ -1648,7 +1648,7 @@ expect plain_property("color") and plain_property("-webkit-line-clamp") and plai
 expect Html.to_str(Html.element("h1", [Html.attr("style", "font-size: 22px"), Html.style_var("color", "#11734b"), Html.style_var("background", "url(x)"), Html.style_var("x;y", "red")], [])) == "<h1 style=\"font-size: 22px; color: #11734b\"></h1>"
 expect keys_of("01001k") == { key: "k", shift: Bool.False, ctrl: Bool.True, alt: Bool.False, meta: Bool.False, mod: Bool.True }
 expect keys_of("10000Enter").shift and keys_of("10000Enter").key == "Enter" and keys_of("").key == ""
-expect Html.to_str(Html.join([Html.doctype({}), Html.element("p", [], [Html.text("Tom & 'Jerry' <b>"), Html.empty({})])])) == "<!doctype html><p>Tom &amp; &#39;Jerry&#39; &lt;b&gt;</p>"
+expect Html.to_str(Html.join([Html.doctype(), Html.element("p", [], [Html.text("Tom & 'Jerry' <b>"), Html.empty()])])) == "<!doctype html><p>Tom &amp; &#39;Jerry&#39; &lt;b&gt;</p>"
 expect Html.to_str(Html.element("style", [], [Html.source_text("p > a { color: red }")])) == "<style>p > a { color: red }</style>"
 expect Html.to_str(Html.element("li", [Html.attr("id", "a"), Html.attr("class", "row"), Html.class_if("active", Bool.True), Html.class_if("gone", Bool.False)], [])) == "<li class=\"row active\" id=\"a\"></li>"
 expect Html.to_str(Html.void("input", [Html.attr("type", "checkbox"), Html.attr("checked", Bool.True), Html.attr("disabled", Bool.False), Html.optional("name", ""), Html.optional("title", "a \"b\"")])) == "<input type=\"checkbox\" checked title=\"a &quot;b&quot;\">"
@@ -1659,7 +1659,7 @@ expect Html.to_str(Html.element("span", [Html.style_var("--size", "32px"), Html.
 expect Html.to_str(Html.element("div", [], [Html.void("br", []), Html.element("img", [Html.attr("src", "/a.png")], []), Html.void("p", [])])) == "<div><br><img src=\"/a.png\"><p></p></div>"
 expect Html.to_str(Html.element("button", [Html.on("click", || {}), Html.key("k")], [Html.join([Html.text("a"), Html.text("b")])])) == "<button>ab</button>"
 expect Html.to_str(Html.element("main", [], [Html.no_hydration([Html.element("p", [], [Html.text("a & b")]), Html.join([Html.text("c")])]), Html.text("d")])) == "<main><!--nohydration--><p>a &amp; b</p>c<!--/nohydration-->d</main>"
-expect Html.to_str(Html.no_hydration([Html.loading(Html.empty({}), [Html.text("in")]), Html.no_hydration([Html.text("nested")])])) == "<!--nohydration-->innested<!--/nohydration-->"
+expect Html.to_str(Html.no_hydration([Html.loading(Html.empty(), [Html.text("in")]), Html.no_hydration([Html.text("nested")])])) == "<!--nohydration-->innested<!--/nohydration-->"
 expect Html.to_str(Html.void("input", [Html.attr("type", "password"), Html.attr("name", "password"), Html.attr("value", "hunter2")])) == "<input type=\"password\" name=\"password\">"
 expect Html.to_str(Html.void("input", [Html.attr("name", "q"), Html.optional("value", "roc"), Html.attr("type", "PASSWORD")])) == "<input name=\"q\" type=\"PASSWORD\">"
 expect Html.to_str(Html.void("input", [Html.attr("type", "text"), Html.attr("value", "Ada")])) == "<input type=\"text\" value=\"Ada\">"

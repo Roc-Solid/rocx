@@ -7,8 +7,8 @@ import Game
 Sets := [].{
 
 	## Every set, the newest made first, then the seeded ones in the order they were seeded.
-	all! : {} => Try(List(Draft.Summary), [DbErr(Str), BadRow(Str)])
-	all! = |{}|
+	all! : () => Try(List(Draft.Summary), [DbErr(Str), BadRow(Str)])
+	all! = ||
 		Db.all!(
 			"select s.id, s.title, s.blurb, count(q.position) as questions from quiz_sets s left join quiz_questions q on q.set_id = s.id group by s.id order by s.slug is not null, s.created_at desc, s.id",
 			[],
@@ -28,7 +28,7 @@ Sets := [].{
 	create! : Draft.Made => Try(I64, [NotFound, DbErr(Str), BadRow(Str)])
 	create! = |made|
 		Db.transaction!(
-			|{}| {
+			|| {
 				set : { id : I64 }
 				set = Db.one!("insert into quiz_sets (title, blurb) values ($1, $2) returning id", [Text(made.title), Text(made.blurb)])?
 				id = set.id

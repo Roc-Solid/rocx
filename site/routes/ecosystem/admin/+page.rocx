@@ -224,7 +224,7 @@ view! = |_|
 				A form's POST must come from a page of your app's own (its <code>Origin</code> header): one from
 				another site's page gets a 403 before a table is read. The platform checks that for every app
 				(<a href={"${Paths.safety}#origin"}>requests from other sites</a>), and the tree's endpoints check it
-				again (<code>{"Middleware.same_origin({})"}</code> in its <code>api/</code> folder), so an app that
+				again (<code>{"Middleware.same_origin()"}</code> in its <code>api/</code> folder), so an app that
 				lets other sites post to it (<code>cross_site: Allowed</code>) keeps its admin's forms its own.
 			</p>
 

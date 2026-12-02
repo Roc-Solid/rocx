@@ -75,20 +75,20 @@ Render := [].{
 	## `rocx render …`: the player filmed, each output written, and what was written said.
 	run! : List(Str) => Try({}, [Exit(I32)])
 	run! = |words| {
-		styled = Term.styled!({})
+		styled = Term.styled!()
 		match Render.options(words) {
 			Err(Usage(why)) => {
 				_ = Stderr.line!("${Term.red(styled, "rocx render: ${why}")}. rocx help render says what it takes.")
 				Err(Exit(2))
 			}
 			Ok(asked) => {
-				started = Time.now_ms!({})
+				started = Time.now_ms!()
 				match Render.film!(asked, |line| Stdout.line!(line) ?? {}) {
 					Ok(made) => {
 						for error in made.errors {
 							_ = Stderr.line!("the page threw: ${error}")
 						}
-						seconds = (Time.now_ms!({}) - started).to_f64() / 1000
+						seconds = (Time.now_ms!() - started).to_f64() / 1000
 						_ = Stdout.line!("${Term.green(styled, "✓")} wrote ${Str.join_with(asked.outputs, ", ")}: ${made.frames.to_str()} frames, ${made.width} by ${made.height}, in ${tenths(seconds)} s")
 						Ok({})
 					}
@@ -110,13 +110,13 @@ Render := [].{
 		for out in videos {
 			_ = output_args(out, asked.crf)?
 		}
-		ffmpeg = if (videos.is_empty()) "" else find_ffmpeg!({})?
-		binary = Chrome.find!({}).map_err(|NoChrome(how)| Failed("rendering needs Chromium's headless shell: ${how}"))?
+		ffmpeg = if (videos.is_empty()) "" else find_ffmpeg!()?
+		binary = Chrome.find!().map_err(|NoChrome(how)| Failed("rendering needs Chromium's headless shell: ${how}"))?
 		chrome = Chrome.launch!(binary).map_err(|CantLaunch(why)| Failed(why))?
 		# For the videos, each frame a PNG in a temporary folder, which ffmpeg reads once the last is
 		# taken; the folder goes however filming ends.
 		temporary = (Env.var!("TMPDIR") ?? "/tmp").drop_suffix("/")
-		stills = if (videos.is_empty()) "" else "${temporary}/rocx-render-${Env.pid!({}).to_str()}-${Time.now_ns!({}).to_str()}"
+		stills = if (videos.is_empty()) "" else "${temporary}/rocx-render-${Env.pid!().to_str()}-${Time.now_ns!().to_str()}"
 		filmed = film_in!(chrome, asked, if (stills.is_empty()) folders else folders.append("${stills}/"), log!)
 		Chrome.close!(chrome)
 		made = match filmed {
@@ -320,8 +320,8 @@ dirname = |path| {
 }
 
 ## ffmpeg: `$FFMPEG`, the one on PATH, or Nix's ffmpeg-headless (built once, then from the store).
-find_ffmpeg! : {} => Try(Str, [Failed(Str)])
-find_ffmpeg! = |{}|
+find_ffmpeg! : () => Try(Str, [Failed(Str)])
+find_ffmpeg! = ||
 	match Env.var!("FFMPEG") {
 		Ok(given) => Ok(given)
 		Err(NotFound) =>

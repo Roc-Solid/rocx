@@ -14,7 +14,7 @@ meta = { title: "Host a game" }
 view! = |_| {
 	sets! : () => List({ id : I64, title : Str, blurb : Str, questions : I64 })
 	sets! = create_memo!(|| Api.get_api_host({}).read!())
-	search = use_search_params!({})
+	search = use_search_params!()
 	made! = || search.get!("made") ?? ""
 	<>
 		<Masthead here={Paths.host} />

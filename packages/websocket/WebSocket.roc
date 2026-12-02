@@ -78,7 +78,7 @@ WebSocket := { tcp : Tcp, pending : List(U8), kind : [Between, Text, Binary], ga
 			return Err(WsErr("the socket is closed"))
 		}
 		tcp = socket.tcp
-		until = Time.now_millis!({}) + ms.to_i64_wrap()
+		until = Time.now_millis!() + ms.to_i64_wrap()
 		# What has been read and not yet decoded, and the message being gathered, kept apart from the
 		# socket while the loop runs, so each grows in place.
 		var $pending = socket.pending
@@ -131,7 +131,7 @@ WebSocket := { tcp : Tcp, pending : List(U8), kind : [Between, Text, Binary], ga
 					}
 				}
 				Partial => {
-					now = Time.now_millis!({})
+					now = Time.now_millis!()
 					if $read and now >= until {
 						return Ok({ socket: { tcp, pending: $pending, kind: $kind, gathered: $gathered, open: Bool.True }, got: Quiet })
 					}
@@ -164,7 +164,7 @@ WebSocket := { tcp : Tcp, pending : List(U8), kind : [Between, Text, Binary], ga
 		if socket.open {
 			_ = write!(socket.tcp, Close, Frame.close_payload(code, reason))
 			# RFC 6455 asks a client to wait for the server's close frame, and for it to close first.
-			until = Time.now_millis!({}) + 1000
+			until = Time.now_millis!() + 1000
 			var $pending = socket.pending
 			var $waiting = Bool.True
 			while $waiting {
@@ -176,7 +176,7 @@ WebSocket := { tcp : Tcp, pending : List(U8), kind : [Between, Text, Binary], ga
 							$pending = $pending.drop_first(frame.size)
 						}
 					Partial => {
-						now = Time.now_millis!({})
+						now = Time.now_millis!()
 						match socket.tcp.read_within!(65536, if (until > now) (until - now).to_u64_wrap() else 0) {
 							Ok([]) => {
 								$waiting = Bool.False
@@ -208,7 +208,7 @@ upgrade! = |tcp, request, key| {
 		Ok({}) => {}
 		Err(TcpErr(why)) => return Err(why)
 	}
-	until = Time.now_millis!({}) + 10000
+	until = Time.now_millis!() + 10000
 	var $got = []
 	while Bool.True {
 		match Handshake.head_end($got) {
@@ -222,7 +222,7 @@ upgrade! = |tcp, request, key| {
 		if $got.len() > 65536 {
 			return Err("the server's answer to the upgrade is longer than 64 KiB before its blank line")
 		}
-		now = Time.now_millis!({})
+		now = Time.now_millis!()
 		if now >= until {
 			return Err("the server didn't answer the upgrade within 10 s")
 		}

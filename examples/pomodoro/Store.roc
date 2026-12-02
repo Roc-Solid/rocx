@@ -11,12 +11,12 @@ Store := [].{
 	record! : U64 => Try(Pomodoro.Today, Endpoint.Refusal)
 	record! = |minutes| {
 		_ = Db.run!("insert into sessions (day, minutes) values (date('now', 'localtime'), $1)", [Int(minutes.to_i64_wrap())]).map_err(failed)?
-		Store.today!({})
+		Store.today!()
 	}
 
 	## Today's count.
-	today! : {} => Try(Pomodoro.Today, Endpoint.Refusal)
-	today! = |{}| {
+	today! : () => Try(Pomodoro.Today, Endpoint.Refusal)
+	today! = || {
 		row : { done : I64 }
 		row = Db.one!("select count(*) as done from sessions where day = date('now', 'localtime')", []).map_err(failed)?
 		Ok({ done: row.done.to_u64_wrap(), goal: Pomodoro.daily_goal })

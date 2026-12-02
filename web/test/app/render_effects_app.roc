@@ -4,5 +4,5 @@ app [main!] { pf: platform "../../platform/main.roc" }
 import pf.Html
 import RenderEffects
 
-main! : {} => Html
-main! = |{}| Html.component(|| RenderEffects.view!({}))
+main! : () => Html
+main! = || Html.component(|| RenderEffects.view!({}))

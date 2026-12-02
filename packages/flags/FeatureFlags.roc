@@ -12,7 +12,7 @@ import Flags
 ## the code's (overrides), kept in the server's memory (`Kv`, D-043) under `flags:overrides`. An
 ## admin page lists the flags and sets or resets their rules here. Without more, a restart forgets
 ## the overrides, and the code's rules stand again; an app with a database that lists the plugin
-## (`FeatureFlags.plugin({})`, D-057) keeps them in it too, and they outlive a restart. Two
+## (`FeatureFlags.plugin()`, D-057) keeps them in it too, and they outlive a restart. Two
 ## middlewares ride on the flags: `required` (a route only for those who have a flag on) and
 ## `maintenance` (every request answered 503 while a flag is on).
 ##
@@ -27,12 +27,12 @@ FeatureFlags := [].{
 	## memory in one transaction. It needs a database: an app without one doesn't list it, and its
 	## overrides are in memory alone.
 	##
-	##     program = App.program({ …, plugins: [FeatureFlags.plugin({})] })
-	plugin : {} -> Plugin.Value(context)
-	plugin = |{}| {
+	##     program = App.program({ …, plugins: [FeatureFlags.plugin()] })
+	plugin : () -> Plugin.Value(context)
+	plugin = || {
 		name: "flags",
 		migrations: [{ name: "0001_overrides", sql: flags_table("timestamptz not null default now()"), on: Postgres }, { name: "0001_overrides", sql: flags_table("text not null default current_timestamp"), on: Sqlite }],
-		starts: [|_context| loaded!({})],
+		starts: [|_context| loaded!()],
 		needs: [Database],
 	}
 
@@ -70,17 +70,17 @@ FeatureFlags := [].{
 
 	## The environment the server runs in, for `Flag.in_env`: `APP_ENV`, if it is set; or else
 	## `dev`, when the server was started with `--dev`; or else `production`.
-	env! : {} => Str
-	env! = |{}|
+	env! : () => Str
+	env! = ||
 		match Env.var!("APP_ENV") {
 			Ok(value) => value
-			Err(NotFound) => default_env!({})
+			Err(NotFound) => default_env!()
 		}
 
 	## The overrides set. None, and a warning in the log, when they can't be read: the code's rules
 	## stand.
-	overrides! : {} => List(Flags.Override)
-	overrides! = |{}| {
+	overrides! : () => List(Flags.Override)
+	overrides! = || {
 		found : Try(List(Flags.Override), [NotFound, BadValue(Str)])
 		found = Kv.get!(kept)
 		match found {
@@ -94,22 +94,22 @@ FeatureFlags := [].{
 	}
 
 	## What flags are decided with now: the environment, and the overrides.
-	settings! : {} => Flags.Settings
-	settings! = |{}| { env: FeatureFlags.env!({}), overrides: FeatureFlags.overrides!({}) }
+	settings! : () => Flags.Settings
+	settings! = || { env: FeatureFlags.env!(), overrides: FeatureFlags.overrides!() }
 
 	## Whether `who` has `flag` on now.
 	is_on! : Flag, Flags.Who => Bool
-	is_on! = |flag, who| Flags.is_on(flag, FeatureFlags.settings!({}), who)
+	is_on! = |flag, who| Flags.is_on(flag, FeatureFlags.settings!(), who)
 
 	## Each of `flags`, decided for `who` now: what a page sends the browser (a GET endpoint's
 	## answer, which the page reads as it renders), so the browser shows what the server rendered.
 	values! : List(Flag), Flags.Who => Flags.Values
-	values! = |flags, who| Flags.values(flags, FeatureFlags.settings!({}), who)
+	values! = |flags, who| Flags.values(flags, FeatureFlags.settings!(), who)
 
 	## Each of `flags` as an admin page shows it (`Flags.describe`): the rule in force, the code's,
 	## and whether an override replaces it.
 	describe! : List(Flag) => List({ name : Str, about : Str, rule : Flag.Rule, code : Flag.Rule, overridden : Bool })
-	describe! = |flags| Flags.describe(flags, FeatureFlags.settings!({}))
+	describe! = |flags| Flags.describe(flags, FeatureFlags.settings!())
 
 	## Sets `rule` for `flag`, in place of the code's, until `reset!`. `FlagErr` when it couldn't
 	## be kept: the database's error, or memory that kept changing under it.
@@ -123,8 +123,8 @@ FeatureFlags := [].{
 	reset! = |flag| changed!(Reset(flag.name))
 }
 
-default_env! : {} => Str
-default_env! = |{}| if (Env.dev!({})) "dev" else "production"
+default_env! : () => Str
+default_env! = || if (Env.dev!()) "dev" else "production"
 
 ## Where the overrides are kept (`Kv`).
 kept : Str
@@ -149,7 +149,7 @@ changed! = |change|
 		# table. Memory changes before the commit for that reason; a commit that fails then leaves
 		# memory ahead of the table until a restart, and says so.
 		done = Db.transaction!(
-			|{}| {
+			|| {
 				_ = Db.run!("insert into flags_overrides (name, rule) values ($1, $2) on conflict (name) do update set rule = excluded.rule, updated_at = current_timestamp", [Text(name), Text(rule)])?
 				match in_memory!(change) {
 					Ok({}) => Ok({})
@@ -180,8 +180,8 @@ flags_table = |updated| "create table flags_overrides (name text primary key, ru
 
 ## The plugin's start: the overrides the database keeps, in memory (those it can't read are left
 ## out, with a warning), and the store told to keep each change there too.
-loaded! : {} => Try({}, Str)
-loaded! = |{}| {
+loaded! : () => Try({}, Str)
+loaded! = || {
 	found : Try(List({ name : Str, rule : Str }), [DbErr(Str), BadRow(Str)])
 	found = Db.all!("select name, rule from flags_overrides where rule <> '' order by name", [])
 	match found {

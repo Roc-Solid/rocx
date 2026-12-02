@@ -12,7 +12,7 @@ import ../../Feed
 post! : { request : Server.Request, params : {}, context : c, body : { path : Str, token : Str, steps : List(Str) } } => Try(List(Str), Endpoint.Refusal)
 post! = |{ body, .. }| {
 	url =
-		match Feed.url!({}) {
+		match Feed.url!() {
 			Ok(feed) => feed
 			Err(NoFeed(why)) => return Err(Failed(why))
 		}
@@ -50,11 +50,11 @@ run! = |socket, steps| {
 					Err(WsErr(why)) => return $lines.append("error ${why}")
 				}
 			"receive" => {
-				started = Time.now_millis!({})
+				started = Time.now_millis!()
 				match $socket.receive!(U64.from_str(rest) ?? 1000) {
 					Ok(received) => {
 						$socket = received.socket
-						$lines = $lines.append(described(received.got, Time.now_millis!({}) - started))
+						$lines = $lines.append(described(received.got, Time.now_millis!() - started))
 					}
 					Err(WsErr(why)) => return $lines.append("error ${why}")
 				}

@@ -12,8 +12,8 @@ P256 := [].{
 	## uncompressed point (65 bytes), and `private_key`, its 32-byte scalar, which `sign!` signs
 	## with and anyone with `public_key` can check. Keep the private key secret: in the server's
 	## environment, not in the app's code.
-	generate! : {} => { public_key : List(U8), private_key : List(U8) }
-	generate! = |{}| {
+	generate! : () => { public_key : List(U8), private_key : List(U8) }
+	generate! = || {
 		both = Host.p256_generate!({})
 		{ public_key: both.take_first(65), private_key: both.drop_first(65) }
 	}

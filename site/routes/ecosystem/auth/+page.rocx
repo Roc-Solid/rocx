@@ -130,7 +130,7 @@ view! = |_|
 			<p>
 				<strong>Under <code>--dev</code>.</strong> <code>POST /auth/dev</code> with any <code>email</code> signs
 				it in at once, with no mail. Without <code>--dev</code> the route answers 404, as if there were no
-				such route; <code>{"Auth.dev_sign_in!({})"}</code> tells your sign-in page whether it is open. It is
+				such route; <code>{"Auth.dev_sign_in!()"}</code> tells your sign-in page whether it is open. It is
 				for trying the app and for its tests: never start a server others can reach with <code>--dev</code>.
 			</p>
 			<p>
@@ -535,8 +535,8 @@ view! = |_|
 			<p>
 				The client id and secret are functions, which the plugin calls once as the server starts, keeping
 				what they answer, so a secret never sits in the code (D-177). A record update changes any part of
-				one: <code>{"{ ..Auth.google, client_id!: |{}| Vault.google_id!({}) }"}</code>, or
-				<code>{"|{}| Env.var!(\"ACME_GOOGLE_ID\") ?? \"\""}</code> for another variable. The app's secret is
+				one: <code>{"{ ..Auth.google, client_id!: || Vault.google_id!() }"}</code>, or
+				<code>{"|| Env.var!(\"ACME_GOOGLE_ID\") ?? \"\""}</code> for another variable. The app's secret is
 				the same: <code>APP_SECRET</code>, or the plugin's <code>app_secret!</code>. Don't name a provider
 				<code>link</code>, <code>code</code>, <code>dev</code>, <code>sign-out</code> or <code>app</code>: those
 				are the other steps' paths. The <a href="#api-types">provider's record</a> is below.
@@ -550,7 +550,7 @@ view! = |_|
 				apps do. The phone does its half by itself: a navigation whose redirects leave
 				your site opens a tab. Your server needs one route file, one middleware, and the app's URI:
 			</p>
-			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Accounts.steps.app_route!(request, params.step)\n# routes/+middleware.roc: around every request (or `.then` it into your own)\nmiddleware = Auth.back_to_app({})\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
+			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Accounts.steps.app_route!(request, params.step)\n# routes/+middleware.roc: around every request (or `.then` it into your own)\nmiddleware = Auth.back_to_app()\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
 			<p>
 				The app's URI is <code>{"<its package>:/auth/app/back"}</code>, a custom scheme its manifest registers
 				(rocx's <code>build.sh</code> says it as it builds the APK). With no app listed, the route answers 404
@@ -690,7 +690,7 @@ view! = |_|
 			</p>
 			<Code
 				title="Auth.Options"
-				source={"Auth.Options := {\n\tat : Str ?? \"/auth\",                       # where your route files for its steps are (routes/auth/)\n\tsign_in : Str ?? \"/sign-in\",               # your sign-in page\n\thome : Str ?? \"/\",                         # where a sign-in goes when it wasn't going anywhere\n\tproviders : List(Auth.Provider) ?? [],     # where else one may sign in: the list the provider routes get too\n\tsession_ms : U64 ?? 2_592_000_000,         # how long a session lasts (30 days)\n\tlink_ms : U64 ?? 900_000,                  # how long a mailed link is good for (15 minutes)\n\tlink_page : Str ?? \"\",                     # your page a mailed link opens (\"\": /auth/link)\n\tcookie : Str ?? \"session\",                 # the session cookie's name\n\trefusal : Str ?? \"Sign in first.\",         # the words of required's 401\n\ttwo_factor : Bool ?? Bool.False,           # may users turn on two-factor sign-in\n\tcode_page : Str ?? \"/sign-in/code\",        # your page a sign-in waiting for its code goes to\n\tissuer : Str ?? \"\",                        # the name authenticator apps show (\"\": the public URL's host)\n\tapp_secret! : ({} => Str) ?? (APP_SECRET), # the app's secret, which the sealing key is derived from\n\tcookie_domain! : ({} => Str) ?? (AUTH_COOKIE_DOMAIN), # the session cookie's domain, its subdomains too (\"\": this host)\n\tapps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to, with AUTH_APPS's\n\tseen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at)\n}"}
+				source={"Auth.Options := {\n\tat : Str ?? \"/auth\",                       # where your route files for its steps are (routes/auth/)\n\tsign_in : Str ?? \"/sign-in\",               # your sign-in page\n\thome : Str ?? \"/\",                         # where a sign-in goes when it wasn't going anywhere\n\tproviders : List(Auth.Provider) ?? [],     # where else one may sign in: the list the provider routes get too\n\tsession_ms : U64 ?? 2_592_000_000,         # how long a session lasts (30 days)\n\tlink_ms : U64 ?? 900_000,                  # how long a mailed link is good for (15 minutes)\n\tlink_page : Str ?? \"\",                     # your page a mailed link opens (\"\": /auth/link)\n\tcookie : Str ?? \"session\",                 # the session cookie's name\n\trefusal : Str ?? \"Sign in first.\",         # the words of required's 401\n\ttwo_factor : Bool ?? Bool.False,           # may users turn on two-factor sign-in\n\tcode_page : Str ?? \"/sign-in/code\",        # your page a sign-in waiting for its code goes to\n\tissuer : Str ?? \"\",                        # the name authenticator apps show (\"\": the public URL's host)\n\tapp_secret! : (() => Str) ?? (APP_SECRET), # the app's secret, which the sealing key is derived from\n\tcookie_domain! : (() => Str) ?? (AUTH_COOKIE_DOMAIN), # the session cookie's domain, its subdomains too (\"\": this host)\n\tapps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to, with AUTH_APPS's\n\tseen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at)\n}"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -701,11 +701,11 @@ view! = |_|
 				<table>
 					<thead><tr><th>Variable</th><th>Or</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>APP_SECRET</code></td><td><code>{"app_secret! : {} => Str"}</code></td><td>the app's secret, at least 32 characters, for <a href="#two-factor">two-factor sign-in</a></td></tr>
+						<tr><td><code>APP_SECRET</code></td><td><code>{"app_secret! : () => Str"}</code></td><td>the app's secret, at least 32 characters, for <a href="#two-factor">two-factor sign-in</a></td></tr>
 						<tr><td><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code></td><td><code>Auth.google</code>'s <code>client_id!</code>, <code>client_secret!</code></td><td>its OAuth client (<a href="#providers">providers</a>)</td></tr>
 						<tr><td><code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code></td><td><code>Auth.github</code>'s <code>client_id!</code>, <code>client_secret!</code></td><td>its OAuth app</td></tr>
 						<tr><td><code>AUTH_APPS</code></td><td><code>apps</code> (both count)</td><td>more phone apps that sign in through a browser tab, commas between (<a href="#phone">phone apps</a>)</td></tr>
-						<tr><td><code>AUTH_COOKIE_DOMAIN</code></td><td><code>{"cookie_domain! : {} => Str"}</code></td><td>the domain the session cookie is sent to, its subdomains too; unset, this host alone (<a href="#subdomains">subdomains</a>)</td></tr>
+						<tr><td><code>AUTH_COOKIE_DOMAIN</code></td><td><code>{"cookie_domain! : () => Str"}</code></td><td>the domain the session cookie is sent to, its subdomains too; unset, this host alone (<a href="#subdomains">subdomains</a>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -761,7 +761,7 @@ view! = |_|
 						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>the plugin: its tables, its settings, and the interval that writes who was seen (<code>Process</code>; no routes)</td></tr>
 						<tr><td><code>{"steps : { providers, admit! } -> Steps"}</code></td><td>your sign-in steps, made once; its methods <code>provider_route!</code>, <code>callback_route!</code>, <code>link_route!</code>, <code>dev_route!</code> and <code>app_route!</code> are for your route files (<a href="#routes">the routes</a>)</td></tr>
 						<tr><td><code>code_route!</code>, <code>sign_out_route!</code></td><td>the steps that need nothing of yours, for your route files</td></tr>
-						<tr><td><code>{"back_to_app : {} -> Middleware(context, context)"}</code></td><td>a phone app's browser tab sent back to it, for the root folder's middleware (<a href="#phone">phone apps</a>)</td></tr>
+						<tr><td><code>{"back_to_app : () -> Middleware(context, context)"}</code></td><td>a phone app's browser tab sent back to it, for the root folder's middleware (<a href="#phone">phone apps</a>)</td></tr>
 						<tr><td><code>{"link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..])"}</code></td><td>a sign-in link for an address, going on to <code>then</code>: the URL to mail</td></tr>
 						<tr><td><code>{"link_for! : Str => Try({ email, then }, [Gone])"}</code></td><td>whom a link signs in, without using it</td></tr>
 						<tr><td><code>{"session! : Server.Request => Try(Session, [SignedOut])"}</code></td><td>the request's session</td></tr>
@@ -781,8 +781,8 @@ view! = |_|
 						<tr><td><code>{"user! : Str => Try(User, [NotFound, ..])"}</code>, <code>{"user_by_email! : Str => Try(User, [NotFound, ..])"}</code></td><td>a user, by id or by address</td></tr>
 						<tr><td><code>{"user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..])"}</code></td><td>the user with an address, made if there is none: someone named before they sign in</td></tr>
 						<tr><td><code>{"forget! : Str => Try({}, [DbErr(Str), ..])"}</code></td><td>everything the package keeps for a user, deleted</td></tr>
-						<tr><td><code>{"providers! : {} => List({ name, label, path })"}</code></td><td>the providers set up, for the sign-in page's buttons</td></tr>
-						<tr><td><code>{"dev_sign_in! : {} => Bool"}</code></td><td>whether <code>POST /auth/dev</code> is open (<code>--dev</code>)</td></tr>
+						<tr><td><code>{"providers! : () => List({ name, label, path })"}</code></td><td>the providers set up, for the sign-in page's buttons</td></tr>
+						<tr><td><code>{"dev_sign_in! : () => Bool"}</code></td><td>whether <code>POST /auth/dev</code> is open (<code>--dev</code>)</td></tr>
 						<tr><td><code>two_factor!</code>, <code>two_factor_start!</code>, <code>two_factor_pending!</code>, <code>two_factor_confirm!</code>, <code>two_factor_disable!</code>, <code>two_factor_regenerate!</code>, <code>waiting!</code></td><td>two-factor sign-in (<a href="#two-factor">above</a>)</td></tr>
 						<tr><td><code>google</code>, <code>github</code>, <code>oidc</code></td><td><a href="#providers">providers</a></td></tr>
 					</tbody>
@@ -812,7 +812,7 @@ view! = |_|
 			/>
 			<Code
 				title="Auth.Provider"
-				source={"Auth.Provider : {\n\tname : Str,                                 # its routes: /auth/<name>, /auth/<name>/callback\n\tlabel : Str,                                # for your button\n\tflow : [Oidc(List(Str)), GitHub(Str)],      # the ID token's issuers, or GitHub's API\n\tauthorize_url : Str,\n\ttoken_url : Str,\n\tscopes : List(Str),\n\tparams : List((Str, Str)),                  # more for its authorization endpoint\n\tclient_id! : {} => Str,                     # the client's id, called once as the server starts\n\tclient_secret! : {} => Str,                 # and its secret\n\tkeys_url : Str,                             # its signing keys (a JWK Set): a phone's ID tokens checked by them; \"\" none\n}"}
+				source={"Auth.Provider : {\n\tname : Str,                                 # its routes: /auth/<name>, /auth/<name>/callback\n\tlabel : Str,                                # for your button\n\tflow : [Oidc(List(Str)), GitHub(Str)],      # the ID token's issuers, or GitHub's API\n\tauthorize_url : Str,\n\ttoken_url : Str,\n\tscopes : List(Str),\n\tparams : List((Str, Str)),                  # more for its authorization endpoint\n\tclient_id! : () => Str,                     # the client's id, called once as the server starts\n\tclient_secret! : () => Str,                 # and its secret\n\tkeys_url : Str,                             # its signing keys (a JWK Set): a phone's ID tokens checked by them; \"\" none\n}"}
 				numbers={Bool.False}
 			/>
 			<h3 id="modules">Its other modules</h3>
@@ -873,7 +873,7 @@ view! = |_|
 				<li>
 					The posts its routes answer come from your pages: the platform refuses one another site's page
 					sends (<code>cross_site: Refused</code>, the default; <a href={"${Paths.safety}#origin"}>why</a>). An
-					app that says <code>cross_site: Allowed</code> puts <code>{"Middleware.same_origin({})"}</code> in
+					app that says <code>cross_site: Allowed</code> puts <code>{"Middleware.same_origin()"}</code> in
 					the middleware of the folder its <code>auth/</code> routes are in.
 				</li>
 				<li>

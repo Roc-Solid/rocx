@@ -122,7 +122,7 @@ view! = |_|
 				Everything but the two routes is what <code>Generated/Api</code> calls. The
 				<a href={Paths.ecosystem_ai}>AI</a> package (<code>Ai.schema</code>: a structured answer's and a
 				tool's schemas) and the <a href={Paths.ecosystem_mcp}>MCP</a> package
-				(<code>{"McpHttp.openapi({})"}</code>: a tool's) use <code>body</code> and <code>answer</code> too,
+				(<code>{"McpHttp.openapi()"}</code>: a tool's) use <code>body</code> and <code>answer</code> too,
 				and name this package themselves.
 			</p>
 

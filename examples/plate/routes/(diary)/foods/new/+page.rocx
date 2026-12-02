@@ -13,7 +13,7 @@ import ../../../../Generated/Api
 meta = { title: "Make a food" }
 
 view! = |_| {
-	address = use_search_params!({})
+	address = use_search_params!()
 	day! = || address.get!("day") ?? ""
 	meal! = || address.get!("meal") ?? ""
 	live = LiveForm.filled!(PlateForm.food, Api.post_api_foods_new({}), untrack!(|| [("per", "100"), ("barcode", address.get!("barcode") ?? "")]))

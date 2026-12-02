@@ -73,8 +73,8 @@ Account := [].{
 	## Where the app is, for the MCP server's address: the server's public URL (`PUBLIC_URL`, or
 	## where it listens). Never the request's `Host`, which whoever asks can set. (The plugin makes
 	## sign-in links to it too.)
-	origin! : {} => Str
-	origin! = |{}| Env.public_url!({})
+	origin! : () => Str
+	origin! = || Env.public_url!()
 
 	## A new personal access token for `person`: the token, shown once, and its row, which keeps its
 	## hash.

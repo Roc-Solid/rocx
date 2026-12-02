@@ -66,7 +66,7 @@ ConsentServer := [].{
 	## (`example.com`) shares it with the site's subdomains, as `AUTH_COOKIE_DOMAIN` does a session.
 	choose_route! : Consent.Config, Server.Request, ConsentServer.Who, Consent.Answer => Server.Response
 	choose_route! = |config, request, who, answer| {
-		record = Consent.answered(config, answer, now_ms!({}))
+		record = Consent.answered(config, answer, Time.now_millis!())
 		match (config.keep, who) {
 			(Account, User(id)) => stored!(id, record)
 			_ => {}
@@ -106,9 +106,6 @@ cookie_name = "consent"
 choices_table : Str
 choices_table = "create table consent_choices (person text primary key, record text not null, at_ms bigint not null)"
 
-now_ms! : {} => I64
-now_ms! = |{}| Time.now_millis!({}).to_i64_wrap()
-
 ## What holds for this request: the cookie's record; with `keep: Account` and someone signed in,
 ## the latest of it and their account's. A cookie newer than the account (they chose before signing
 ## in) is copied to the account; an account newer than the cookie (they chose on another browser)
@@ -116,7 +113,7 @@ now_ms! = |{}| Time.now_millis!({}).to_i64_wrap()
 ## the cookie's, with a warning.
 kept! : Consent.Config, Server.Request, ConsentServer.Who => { record : Consent.Record, resync : Bool }
 kept! = |config, request, who| {
-	now = now_ms!({})
+	now = Time.now_millis!()
 	browser = Consent.holding(config, Consent.of_cookie(Server.cookie(request, cookie_name) ?? ""), now)
 	match (config.keep, who) {
 		(Account, User(id)) => {

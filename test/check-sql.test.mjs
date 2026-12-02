@@ -36,13 +36,13 @@ test("rocx check --sql: each statement the engine refuses, each call whose param
 	const { status, out } = check([join("test", "sql-check"), "--verbose"]);
 	assert.equal(status, 1, out);
 	assert.deepEqual(out.trimEnd().split("\n"), [
-		"test/sql-check/Store.roc:31:15: SQLite refuses it: no such column: bodyy in select bodyy as body from notes at offset 7",
+		"test/sql-check/Store.roc:31:13: SQLite refuses it: no such column: bodyy in select bodyy as body from notes at offset 7",
 		"test/sql-check/Store.roc:35:16: parameter $2 is given, and the statement doesn't use it",
 		"test/sql-check/Store.roc:52:10: `body` is read as an integer, and notes.body is a TEXT (text)",
 		"test/sql-check/Store.roc:60:10: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
 		"test/sql-check/Store.roc:68:10: `title` isn't a column the statement returns (it returns id)",
 		"test/sql-check/Store.roc:84:9: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
-		"test/sql-check/Store.roc:39:16: not checked: Db.unchecked",
+		"test/sql-check/Store.roc:39:14: not checked: Db.unchecked",
 		"test/sql-check/Store.roc:74:22: not checked: its SQL is interpolated",
 		"rocx check --sql: 9 statements checked on SQLite (the rows of 7 against their records): 6 problems, 2 calls not checked (--verbose lists them)",
 	]);
@@ -52,7 +52,7 @@ test("rocx check --sql --engine turso: a SQLite app's statements on Turso, which
 	const { status, out } = check([join("test", "sql-check"), "--engine", "turso"]);
 	assert.equal(status, 1, out);
 	const lines = out.trimEnd().split("\n");
-	assert.match(lines[0], /^test\/sql-check\/Store\.roc:31:15: Turso refuses it: .*bodyy/);
+	assert.match(lines[0], /^test\/sql-check\/Store\.roc:31:13: Turso refuses it: .*bodyy/);
 	assert.equal(lines.at(-1), "rocx check --sql: 9 statements checked on Turso (the rows of 7 against their records): 6 problems, 2 calls not checked (--verbose lists them)");
 });
 
@@ -109,7 +109,7 @@ test("rocx dev's check (rocx check --sql --server --quiet): the server it built,
 function outside(definitions) {
 	const app = realpathSync(mkdtempSync(join(tmpdir(), "rocx-sql-check-")));
 	const platform = relative(app, join(root, "server", "platform", "main.roc"));
-	writeFileSync(join(app, "main.roc"), `app [program] { pf: platform ${JSON.stringify(platform)} }\n\nimport pf.Server\nimport Store\n\nprogram = {\n\tinit!: |_started| Ok({}),\n\trespond!: |_, _| Server.response({ body: Text(if (Store.ids!({}).is_ok()) "ok" else "failed") }),\n\tdatabase: Sqlite("data/check.db"),\n\tmigrations: [],\n\tactors: [],\n\tplugins: [],\n\troutes: [],\n}\n`);
+	writeFileSync(join(app, "main.roc"), `app [program] { pf: platform ${JSON.stringify(platform)} }\n\nimport pf.Server\nimport Store\n\nprogram = {\n\tinit!: |_started| Ok({}),\n\trespond!: |_, _| Server.response({ body: Text(if (Store.ids!().is_ok()) "ok" else "failed") }),\n\tdatabase: Sqlite("data/check.db"),\n\tmigrations: [],\n\tactors: [],\n\tplugins: [],\n\troutes: [],\n}\n`);
 	const store = [
 		"import pf.Db",
 		"",
@@ -118,8 +118,8 @@ function outside(definitions) {
 		"\tRow : { id : I64 }",
 		"",
 		"\t## Right.",
-		"\tids! : {} => Try(List(Row), [DbErr(Str), BadRow(Str)])",
-		'\tids! = |{}| Db.all!("select id from notes", [])',
+		"\tids! : () => Try(List(Row), [DbErr(Str), BadRow(Str)])",
+		'\tids! = || Db.all!("select id from notes", [])',
 		...definitions,
 		"}",
 		"",
@@ -134,8 +134,8 @@ function outside(definitions) {
 }
 
 test("rocx check --sql: an app the working directory doesn't hold has its rows checked too (packages/dbcheck named from where both are)", { skip }, () => {
-	const titles = '\ttitles! = |{}| Db.all!("select id from notes", [])';
-	const { shown, store, status, out, err } = outside(["", "\t## Wrong: a field the statement doesn't return.", "\ttitles! : {} => Try(List({ title : Str }), [DbErr(Str), BadRow(Str)])", titles]);
+	const titles = '\ttitles! = || Db.all!("select id from notes", [])';
+	const { shown, store, status, out, err } = outside(["", "\t## Wrong: a field the statement doesn't return.", "\ttitles! : () => Try(List({ title : Str }), [DbErr(Str), BadRow(Str)])", titles]);
 	assert.equal(status, 1, out + err);
 	assert.deepEqual(out.trimEnd().split("\n"), [
 		`${shown}/Store.roc:${store.indexOf(titles) + 1}:${titles.indexOf("Db.") + 1}: \`title\` isn't a column the statement returns (it returns id)`,

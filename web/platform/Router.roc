@@ -21,8 +21,8 @@ Router := [].{
 	## the page on screen was rendered for (`location.pathname` without the site's base, and
 	## `location.search`). Tracked: a hole or a memo that reads it runs again when a navigation in
 	## place changes it.
-	location! : {} => Location
-	location! = |{}| Router.parse(Host.location!({}))
+	location! : () => Location
+	location! = || Router.parse(Host.location!({}))
 
 	## Navigates to `to` (Solid Router's `useNavigate`), from a handler: a path (`Paths` makes them),
 	## a path with a query, or a query alone (`?days=30`, on the page's own path). One of the app's
@@ -53,9 +53,9 @@ Router := [].{
 	## from the click until the new page is on screen, or the navigation fails or is overtaken;
 	## false on the server and while hydrating.
 	##
-	##     <div class="progress" class:on={Router.is_routing!({})} aria-hidden="true"></div>
-	is_routing! : {} => Bool
-	is_routing! = |{}| Host.is_routing!({})
+	##     <div class="progress" class:on={Router.is_routing!()} aria-hidden="true"></div>
+	is_routing! : () => Bool
+	is_routing! = || Host.is_routing!({})
 
 	## Runs `listener!` before each navigation away from the page (Solid Router's `useBeforeLeave`,
 	## D-040), as a handler: a link, `navigate!`, `<Navigate>`, a GET form, a submission's redirect,
@@ -91,11 +91,11 @@ Router := [].{
 	## The page's query (Solid Router's `useSearchParams`, D-040): `get!` and `all!` read it, tracked;
 	## `set!` and `set_with!` change it in place, from a handler. See `Search`.
 	##
-	##     search = use_search_params!({})
+	##     search = use_search_params!()
 	##     days! = || search.get!("days") ?? "7"
 	##     <button on:click={|| search.set!([("days", "30")])}>30 days</button>
-	use_search_params! : {} => Search
-	use_search_params! = |{}| Search.here
+	use_search_params! : () => Search
+	use_search_params! = || Search.here
 
 	## The app, told to the runtime as its page renders: `Generated/Root.roc` calls it first, and an
 	## app never does. `build` is the build's id (rocx build's hash of the app's sources): the server

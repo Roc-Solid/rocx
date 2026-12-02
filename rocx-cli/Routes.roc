@@ -2912,7 +2912,7 @@ Routes := [].{
 					.concat(["\t\t${chain} else {\n\t\t\tMissing(path)\n\t\t}", "\t}"])
 			}
 		story_made =
-			Str.join_with(stories.map(|story| "if (id == ${Text.json_string(story.id)}) Html.component(|| ${story.alias}.${story.def}({})) else "), "")
+			Str.join_with(stories.map(|story| "if (id == ${Text.json_string(story.id)}) Html.component(|| ${story.alias}.${story.def}()) else "), "")
 				.concat("Root.failed(404, \"no story at ${Routes.stories_path}/\${id}\")")
 		key_arms =
 			pages
@@ -3011,12 +3011,12 @@ Routes := [].{
 						# A mounted tree's pages are in its own root layout, and the browser navigates by its own table
 						# (D-167): which tree the page is in is a memo of the location, the same for every navigation the
 						# page's table has (a link to another tree's page loads its document).
-						chain = Str.join_with(told.trees.map(|tree| "if (tree!() == ${Text.json_string(tree.dir)}) {\n\t\t\t${tree.dir}${Routes.root_name}.view!({})\n\t\t} else "), "")
+						chain = Str.join_with(told.trees.map(|tree| "if (tree!() == ${Text.json_string(tree.dir)}) {\n\t\t\t${tree.dir}${Routes.root_name}.view!()\n\t\t} else "), "")
 						[
-							"\tview! : {} => Html",
-							"\tview! = |{}| {",
-							"\t\ttree! = Solid.create_memo!(|| ${Routes.root_name}.tree(Router.location!({}).path))",
-							"\t\t${chain}{\n\t\t\t${Routes.root_name}.own!({})\n\t\t}",
+							"\tview! : () => Html",
+							"\tview! = || {",
+							"\t\ttree! = Solid.create_memo!(|| ${Routes.root_name}.tree(Router.location!().path))",
+							"\t\t${chain}{\n\t\t\t${Routes.root_name}.own!()\n\t\t}",
 							"\t}",
 							"",
 							"\t## Which mounted tree (D-167) a path is in: its folder under Generated/, or \"\" for the app's own.",
@@ -3031,10 +3031,10 @@ Routes := [].{
 					},
 				)
 				.concat([
-					"\t${if (told.trees.is_empty()) "view!" else "own!"} : {} => Html",
-					"\t${if (told.trees.is_empty()) "view!" else "own!"} = |{}| {",
+					"\t${if (told.trees.is_empty()) "view!" else "own!"} : () => Html",
+					"\t${if (told.trees.is_empty()) "view!" else "own!"} = || {",
 					"\t\tRouter.app!({ build: ${Routes.root_name}.build, dev: ${if (told.dev) "Bool.True" else "Bool.False"}, routes: ${Routes.root_name}.routes })",
-					"\t\troute! = Solid.create_memo!(|| Root.route(Router.location!({}).path))",
+					"\t\troute! = Solid.create_memo!(|| Root.route(Router.location!().path))",
 				])
 				.concat(if (metas) ["\t\tmeta! = Solid.create_memo!(|| Root.meta(route!()))"] else [])
 				.concat([
@@ -3078,7 +3078,7 @@ Routes := [].{
 				])
 				.concat(if (threads) [] else ["\tlevel! : (() => Route)${if (deep) ", U64" else ""} => Html"])
 				.concat([
-					"\tlevel! = |route!${meta_param}${depth_param}| Html.switched(|| Ok(Root.key(route!()${depth_param})), || Root.made!(route!${meta_param}${depth_param}), Html.empty({}))",
+					"\tlevel! = |route!${meta_param}${depth_param}| Html.switched(|| Ok(Root.key(route!()${depth_param})), || Root.made!(route!${meta_param}${depth_param}), Html.empty())",
 					"",
 					"\t## What the level is, made: a layout, given its own params, the page's meta and the next level; or",
 					"\t## the page, given its params.",
@@ -3138,7 +3138,7 @@ Routes := [].{
 							"\tdocument = |children|",
 							"\t\tHtml.join(",
 							"\t\t\t[",
-							"\t\t\t\tHtml.doctype({}),",
+							"\t\t\t\tHtml.doctype(),",
 							"\t\t\t\tHtml.element(\"html\", [Html.attr(\"lang\", \"en\")], [",
 							"\t\t\t\t\tHtml.element(\"head\", [], [Html.void(\"meta\", [Html.attr(\"charset\", \"utf-8\")]), Html.void(\"meta\", [Html.attr(\"name\", \"viewport\"), Html.attr(\"content\", \"width=device-width, initial-scale=1\")]), Styles.style]),",
 							"\t\t\t\t\tHtml.element(\"body\", [], children),",
@@ -3446,10 +3446,10 @@ Routes := [].{
 	actor_at : List(U8), U64 -> Try({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, end : U64 }, [NoMatch])
 	actor_at = |bytes, start| {
 		head = Routes.definition_head(bytes, start)?
-		if head.define != "name" or !Text.starts_with_at(bytes, "|{}|".to_utf8(), head.after) {
+		if head.define != "name" or !Text.starts_with_at(bytes, "||".to_utf8(), head.after) {
 			return Err(NoMatch)
 		}
-		quoted = Routes.quoted_at(bytes, Text.skip_space(bytes, head.after + 4))?
+		quoted = Routes.quoted_at(bytes, Text.skip_space(bytes, head.after + 2))?
 		Ok({ indent: head.indent, define: head.define, name: Some(quoted.text), thunk: Bool.False, end: quoted.end })
 	}
 
@@ -3459,8 +3459,8 @@ Routes := [].{
 	method_at = |bytes, start| {
 		head = Routes.definition_head(bytes, start)?
 		call = "Actor.method(".to_utf8()
-		thunked = Text.starts_with_at(bytes, "|{}|".to_utf8(), head.after)
-		at = if (thunked) Text.skip_space(bytes, head.after + 4) else head.after
+		thunked = Text.starts_with_at(bytes, "||".to_utf8(), head.after)
+		at = if (thunked) Text.skip_space(bytes, head.after + 2) else head.after
 		if !Text.starts_with_at(bytes, call, at) {
 			return Err(NoMatch)
 		}
@@ -3469,7 +3469,7 @@ Routes := [].{
 
 	## Every definition `at` finds in `source`, as JavaScript's `matchAll` finds them: each at a
 	## line's start, the next after the last one's end; with its line. With `actors`, a kind's name
-	## (`name = |{}| "…"`) or a method (`Actor.method`, `method`); without, a job.
+	## (`name = || "…"`) or a method (`Actor.method`, `method`); without, a job.
 	matches_in : Str, Bool -> List({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, line : U64, method : Bool })
 	matches_in = |source, actors| {
 		bytes = source.to_utf8()
@@ -3811,14 +3811,14 @@ Routes := [].{
 				)
 				.concat([
 					"\t\t\t\t# A change another site's page sends refused first, unless the app takes them (`cross_site`).",
-					"\t\t\t\tanswer = if (config.cross_site == Allowed) checked!(request, given) else Middleware.run!(Middleware.same_origin({}), request, given, checked!)",
+					"\t\t\t\tanswer = if (config.cross_site == Allowed) checked!(request, given) else Middleware.run!(Middleware.same_origin(), request, given, checked!)",
 					"\t\t\t\t# A page a browser asks for lets a plain form's flash go (`Server.flash!`): it has read it, or never will.",
 					"\t\t\t\tServer.clear_flash(request, answer)",
 					"\t\t\t}",
 					"\t\t},",
 					"\t\tdatabase: config.database,",
 					"\t\tmigrations: [${Str.join_with(embedded.map(|each| "{ name: ${Text.roc_string(each.name)}, sql: ${each.as_name} }"), ", ")}],",
-					"\t\tactors: [${Str.join_with(input.actors.map(|actor| "Actor.handler(${alias(actor)}.${actor.define}${if (actor.thunk) "({})" else ""})"), ", ")}],",
+					"\t\tactors: [${Str.join_with(input.actors.map(|actor| "Actor.handler(${alias(actor)}.${actor.define}${if (actor.thunk) "()" else ""})"), ", ")}],",
 					"\t\t# The app's own plugin first, adding nothing but its places to open (D-111), then the packages'.",
 					"\t\tplugins: [Plugin.running({ name: \"app\", links: App.links(config.links) })].concat(config.plugins.map(Plugin.running)),",
 					"\t\troutes: Routes.claims,",
@@ -3843,8 +3843,8 @@ Routes := [].{
 				"import pf.Html",
 				"import ${Routes.generated_dir}/${Routes.root_name}",
 				"",
-				"main! : {} => Html",
-				"main! = |{}| ${Routes.root_name}.view!({})",
+				"main! : () => Html",
+				"main! = || ${Routes.root_name}.view!()",
 				"",
 				"${Routes.marker} the routes: rocx generate --client writes it.",
 				"",

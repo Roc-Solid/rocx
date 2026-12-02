@@ -6,13 +6,13 @@ meta = { title: "Members" }
 
 ## Who is asking: the page's endpoint (`GET /api/members`, for JSON), behind the same middleware,
 ## which says who. The server answers it as it renders the page, and the page carries the answer.
-who! : {} => Str
-who! = |{}| Api.get_api_members({}).read!()
+who! : () => Str
+who! = || Api.get_api_members({}).read!()
 
 view! = |_|
 	<>
-		<p class="who">{who!({})}</p>
+		<p class="who">{who!()}</p>
 		<NoHydration>
-			<p class="again">{who!({})}, said once</p>
+			<p class="again">{who!()}, said once</p>
 		</NoHydration>
 	</>

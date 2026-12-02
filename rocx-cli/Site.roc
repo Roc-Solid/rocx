@@ -132,7 +132,7 @@ Site := [].{
 	acquire! = |root, what| {
 		lock = Site.lock_of(root)
 		Fs.make_dirs!(Fs.dirname(lock))
-		mine = Value.encode(Object([{ key: "pid", value: Number(Env.pid!({}).to_i64()) }, { key: "what", value: Text(what) }]))
+		mine = Value.encode(Object([{ key: "pid", value: Number(Env.pid!().to_i64()) }, { key: "what", value: Text(what) }]))
 		var $told = Bool.False
 		var $unreadable_since = 0
 		var $taken = Bool.False
@@ -146,7 +146,7 @@ Site := [].{
 			pid = Value.int_or(Value.field(holder, "pid"), 0)
 			if pid <= 0 {
 				# Being written, or gone already; or left half-written by a process that died.
-				now = Time.now_ms!({})
+				now = Time.now_ms!()
 				if $unreadable_since == 0 {
 					$unreadable_since = now
 				} else if now - $unreadable_since > 2000 {
@@ -171,7 +171,7 @@ Site := [].{
 	release! = |root| {
 		lock = Site.lock_of(root)
 		holder = Value.parse(Fs.read_or_empty!(lock)) ?? Null
-		if Value.int_or(Value.field(holder, "pid"), 0) == Env.pid!({}).to_i64() {
+		if Value.int_or(Value.field(holder, "pid"), 0) == Env.pid!().to_i64() {
 			Fs.delete!(lock)
 		}
 	}

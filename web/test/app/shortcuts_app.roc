@@ -4,5 +4,5 @@ app [main!] { pf: platform "../../platform/main.roc" }
 import pf.Html
 import Shortcuts
 
-main! : {} => Html
-main! = |{}| Html.component(|| Shortcuts.view!({}))
+main! : () => Html
+main! = || Html.component(|| Shortcuts.view!({}))

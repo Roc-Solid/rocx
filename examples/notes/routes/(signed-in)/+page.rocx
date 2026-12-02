@@ -18,7 +18,7 @@ import ../../Ui/Topbar
 meta = { title: "Notes" }
 
 view! = |_| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	# The notebook, as `GET /api` answers it for this page's query (`?q=`, `?tag=`, `?archived=true`).
 	home! = create_memo!(|| Api.get_api({}).with_query(search.all!()).read!())
 	<div class="notebook">

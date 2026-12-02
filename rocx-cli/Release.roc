@@ -55,8 +55,8 @@ Release := [].{
 	run! : Asked, Str => Try({}, [Exit(I32)])
 	run! = |asked, rocx| {
 		cwd = Fs.cwd!()
-		styled = Term.styled!({})
-		target = if (asked.target.is_empty()) Hosts.native_target!({}) else asked.target
+		styled = Term.styled!()
+		target = if (asked.target.is_empty()) Hosts.native_target!() else asked.target
 		Term.header!(styled, "rocx build", ["${Fs.basename(Fs.real!(asked.dir))} → ${Static.shown(cwd, asked.out)}/", target])
 		match Release.made!(asked, cwd, rocx) {
 			Ok(made) => {
@@ -95,8 +95,8 @@ Release := [].{
 		if File.is_dir!(asked.out) and !Fs.entries!(asked.out).is_empty() and !File.exists!(Fs.join([asked.out, "server"])) {
 			return Err(Failed("${shown_out} isn't empty and has no server: the build replaces what is there, so give a directory of its own, or empty this one"))
 		}
-		styled = Term.styled!({})
-		started = Time.now_ms!({})
+		styled = Term.styled!()
+		started = Time.now_ms!()
 		root = Hosts.root_of!(dir, rocx)
 		tools = Dev.tools!(root)?
 		target = if (asked.target.is_empty()) tools.target else asked.target
@@ -111,7 +111,7 @@ Release := [].{
 		generated = Term.step!(
 			styled,
 			"app modules",
-			|{}|
+			||
 				match Build.build!([dir], { client: Some(client), cwd, dev: Bool.False, release: Bool.True, rocx: root }) {
 					Ok(built) if built.ok => Ok(built.said.keep_if(|line| !Dev.files_written(line)))
 					Ok(built) => Err(Failed("${Str.join_with(built.said, "\n")}\nrocx build failed"))
@@ -150,7 +150,7 @@ Release := [].{
 		unstripped = Term.step!(
 			styled,
 			"server · --opt=${Release.level(asked.opt, "speed")}",
-			|{}| {
+			|| {
 				built = Static.roc_build!(tools, ["--target=${target}", "--opt=${Release.level(asked.opt, "speed")}", "--specialize=${specialize}", "--output=${server}", main].concat(replaced), "the server's build")
 				# The platform's copy is linked in now: gone, so an app built once (a test's) leaves none.
 				if linked.main != own {
@@ -171,7 +171,7 @@ Release := [].{
 			Term.step!(
 				styled,
 				"browser wasm · --opt=${Release.level(asked.opt, "size")}",
-				|{}| Static.browser!(tools, dir, client, Release.level(asked.opt, "size")),
+				|| Static.browser!(tools, dir, client, Release.level(asked.opt, "size")),
 			)?
 		}
 		stage = "${asked.out}.building"
@@ -196,7 +196,7 @@ Release := [].{
 			Ok({}) => {}
 			Err(CantRename(why)) => return Err(Failed(why))
 		}
-		Ok({ server: Fs.join([asked.out, "server"]), static: if (served.is_empty()) "" else Fs.join([asked.out, "static"]), target, engines: linked.engines, ms: Time.now_ms!({}) - started })
+		Ok({ server: Fs.join([asked.out, "server"]), static: if (served.is_empty()) "" else Fs.join([asked.out, "static"]), target, engines: linked.engines, ms: Time.now_ms!() - started })
 	}
 
 	## The bytes of a file, or of every file under a directory.

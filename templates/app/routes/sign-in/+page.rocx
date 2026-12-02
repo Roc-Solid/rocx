@@ -14,16 +14,16 @@ import ../../Generated/Api
 meta = { title: "Sign in" }
 
 ## What the page offers besides an address (`GET /api/sign-in`).
-offered! : {} => { providers : List({ name : Str, label : Str, path : Str }), dev : Bool }
-offered! = |{}| Api.get_api_sign_in({}).read!()
+offered! : () => { providers : List({ name : Str, label : Str, path : Str }), dev : Bool }
+offered! = || Api.get_api_sign_in({}).read!()
 
 view! = |_| {
-	query = Router.location!({}).query
+	query = Router.location!().query
 	then = SignInError.field(query, "then")
 	failed = SignInError.message(query)
 	sending = use_submission!(Api.post_api_sign_in_mail({}))
 	# Read in a memo and shown where it is read, not in the body: only what shows it waits for it.
-	offers! = create_memo!(|| offered!({}))
+	offers! = create_memo!(|| offered!())
 	<section class="sign-in card">
 		{match sending.result!() {
 			Ok(sent) =>

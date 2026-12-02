@@ -46,7 +46,7 @@ Server := [].{
 	## for the browser to hydrate; a stream of events (`Server.events`); a body the server fetches
 	## from elsewhere and sends on as it comes (`Server.forward`); or an object the server keeps
 	## (`Server.stored`: packages/storage's `file:` and `memory:` buckets, D-047).
-	Body : [Text(Str), Bytes(List(U8)), Page({} => Html), Events(Events(Str)), Forward(Upstream), Stored({ root : Str, key : Str, asked : List({ name : Str, value : Str }) })]
+	Body : [Text(Str), Bytes(List(U8)), Page(() => Html), Events(Events(Str)), Forward(Upstream), Stored({ root : Str, key : Str, asked : List({ name : Str, value : Str }) })]
 
 	## Where a forwarded answer's body comes from (`Server.forward`): the request the server makes
 	## for it, its method, URL and headers (keys and all: packages/storage's `Storage.serve!` signs one
@@ -122,14 +122,14 @@ Server := [].{
 	##   `name: value` a line too.
 	##
 	## The ones an answer doesn't send do nothing.
-	for_host : Response -> { status : U16, headers : Str, kind : U8, text : Str, bytes : List(U8), upstream : { method : Str, url : Str, headers : Str }, page : {} => Html, feed : { send! : Str => Bool, sleep! : U64 => {} } => {} }
+	for_host : Response -> { status : U16, headers : Str, kind : U8, text : Str, bytes : List(U8), upstream : { method : Str, url : Str, headers : Str }, page : () => Html, feed : { send! : Str => Bool, sleep! : U64 => {} } => {} }
 	for_host = |answered| {
 		lines = |headers| Str.join_with(headers.map(|each| "${each.name}: ${each.value}"), "\n")
 		headers = lines(answered.headers)
 		none = { method: "", url: "", headers: "" }
 		match answered.body {
-			Text(text) => { status: answered.status, headers, kind: 0, text, bytes: [], upstream: none, page: |{}| Html.empty({}), feed: |_| {} }
-			Bytes(sent) => { status: answered.status, headers, kind: 3, text: "", bytes: sent, upstream: none, page: |{}| Html.empty({}), feed: |_| {} }
+			Text(text) => { status: answered.status, headers, kind: 0, text, bytes: [], upstream: none, page: || Html.empty(), feed: |_| {} }
+			Bytes(sent) => { status: answered.status, headers, kind: 3, text: "", bytes: sent, upstream: none, page: || Html.empty(), feed: |_| {} }
 			Page(view!) => {
 				typed = answered.headers.any(|each| each.name.with_ascii_lowercased() == "content-type")
 				html = { name: "content-type", value: "text/html; charset=utf-8" }
@@ -137,16 +137,16 @@ Server := [].{
 			}
 			Events(stream) =>
 				if Events.is_ended(stream) {
-					{ status: answered.status, headers, kind: 0, text: "", bytes: [], upstream: none, page: |{}| Html.empty({}), feed: |_| {} }
+					{ status: answered.status, headers, kind: 0, text: "", bytes: [], upstream: none, page: || Html.empty(), feed: |_| {} }
 				} else {
-					{ status: answered.status, headers, kind: 2, text: "", bytes: [], upstream: none, page: |{}| Html.empty({}), feed: |io| sent!(stream, io) }
+					{ status: answered.status, headers, kind: 2, text: "", bytes: [], upstream: none, page: || Html.empty(), feed: |io| sent!(stream, io) }
 				}
 			Forward(from) => {
 				upstream = { method: from.method, url: from.url, headers: lines(from.headers) }
-				{ status: answered.status, headers, kind: 4, text: "", bytes: [], upstream, page: |{}| Html.empty({}), feed: |_| {} }
+				{ status: answered.status, headers, kind: 4, text: "", bytes: [], upstream, page: || Html.empty(), feed: |_| {} }
 			}
 			# A stored object rides in the upstream's fields: its root, its key, and what the request asks of it.
-			Stored(object) => { status: answered.status, headers, kind: 5, text: "", bytes: [], upstream: { method: object.root, url: object.key, headers: lines(object.asked) }, page: |{}| Html.empty({}), feed: |_| {} }
+			Stored(object) => { status: answered.status, headers, kind: 5, text: "", bytes: [], upstream: { method: object.root, url: object.key, headers: lines(object.asked) }, page: || Html.empty(), feed: |_| {} }
 		}
 	}
 
@@ -434,10 +434,10 @@ Server := [].{
 	## page notes it for the browser (a script hydration reads), so both render the same. A field the
 	## page has as an `<input type="password">` is left out of that note, and the page never fills
 	## such an input in again. `Err(NoFlash)` on any other page. `use_submission!` reads it for you.
-	flash! : {} => Try(Flash, [NoFlash])
-	flash! = |{}| {
+	flash! : () => Try(Flash, [NoFlash])
+	flash! = || {
 		found =
-			match Server.cookie(Server.request!({}), flash_cookie) {
+			match Server.cookie(Server.request!(), flash_cookie) {
 				Ok(value) => value
 				Err(Missing) => ""
 			}
@@ -560,8 +560,8 @@ Server := [].{
 	## endpoint's, a GET a page reads as it renders), its `peer` too; empty, a GET of `/`, anywhere
 	## else. The host hands it over as text, so a body that isn't UTF-8 comes with U+FFFD where it
 	## isn't: an endpoint is given its request's bytes as they came.
-	request! : {} => Request
-	request! = |{}| from_wire(Host.request!({}))
+	request! : () => Request
+	request! = || from_wire(Host.request!({}))
 
 	## Why a value can't be sent as JSON: it holds a number JSON has no way to write (an `F64` that is
 	## NaN or an infinity). Any other `F64` is sent as a number, and read back as one.
@@ -885,7 +885,7 @@ expect Server.header(Server.from_host("/", "X-Thing: yes"), "x-thing") == Ok("ye
 expect frame("one\ntwo") == "data: one\ndata: two\n\n"
 expect Server.for_host(Server.redirect("/")).kind == 0
 expect Server.for_host(Server.events(Events.from_list(["a"], 0))).kind == 2
-expect Server.for_host(Server.events(Events.none({}))).kind == 0
+expect Server.for_host(Server.events(Events.none())).kind == 0
 expect Server.for_host(Server.refused(404, "gone")).text == "gone"
 expect Server.for_host(Server.response({ type: "image/png", body: Bytes([0x89, 0x50, 0x00, 0xFF]) })).kind == 3
 expect Server.for_host(Server.response({ type: "image/png", body: Bytes([0x89, 0x50, 0x00, 0xFF]) })).bytes == [0x89, 0x50, 0x00, 0xFF]
@@ -907,13 +907,13 @@ expect Server.clear_flash(Server.from_http("GET", "/j", "accept: text/html\ncook
 expect Server.clear_flash(Server.from_http("GET", "/j", "accept: text/html", []), Server.redirect("/")).headers.len() == 1
 expect Server.clear_flash(Server.from_http("POST", "/j", "accept: text/html\ncookie: rocx-flash=x", []), Server.redirect("/")).headers.len() == 1
 expect Server.explain(Refused(400, "a name")) == "a name"
-expect Server.for_host({ status: 404, headers: [], body: Page(|{}| Html.text("hi")) }).kind == 1
-expect Server.for_host({ status: 404, headers: [], body: Page(|{}| Html.text("hi")) }).status == 404
-expect Server.for_host({ status: 200, headers: [{ name: "set-cookie", value: "a=1" }], body: Page(|{}| Html.text("hi")) }).headers == "set-cookie: a=1\ncontent-type: text/html; charset=utf-8"
-expect Server.for_host({ status: 200, headers: [{ name: "Content-Type", value: "application/xhtml+xml" }], body: Page(|{}| Html.text("hi")) }).headers == "Content-Type: application/xhtml+xml"
+expect Server.for_host({ status: 404, headers: [], body: Page(|| Html.text("hi")) }).kind == 1
+expect Server.for_host({ status: 404, headers: [], body: Page(|| Html.text("hi")) }).status == 404
+expect Server.for_host({ status: 200, headers: [{ name: "set-cookie", value: "a=1" }], body: Page(|| Html.text("hi")) }).headers == "set-cookie: a=1\ncontent-type: text/html; charset=utf-8"
+expect Server.for_host({ status: 200, headers: [{ name: "Content-Type", value: "application/xhtml+xml" }], body: Page(|| Html.text("hi")) }).headers == "Content-Type: application/xhtml+xml"
 expect Server.body_text(Server.refused(401, "members only")) == "members only"
 expect Server.refused(500, Server.failed_text).status == 500
-expect Server.body_text(Server.events(Events.none({}))) == ""
+expect Server.body_text(Server.events(Events.none())) == ""
 expect Server.body_text(Server.response({ body: Bytes("ok".to_utf8()) })) == "ok"
 expect Server.response({ status: 204 }).status == 204 and Server.response({ status: 204 }).headers == [] and Server.body_text(Server.response({ status: 204 })) == ""
 expect from_wire("POST /rocx/call/Demos/Echo.echo?x=1\ncookie: member=Ada\ncontent-type: application/json\n\n\"hi\"\n\nmore") == { method: Post, path: "/rocx/call/Demos/Echo.echo", query: "x=1", headers: [{ name: "cookie", value: "member=Ada" }, { name: "content-type", value: "application/json" }], body: "\"hi\"\n\nmore".to_utf8(), route: "", peer: "" }

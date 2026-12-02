@@ -28,7 +28,7 @@ page, the modules and what is tested.
    ```roc
    import flags.FeatureFlags
 
-   program = App.program({ …, database: Sqlite("data/app.db"), plugins: [FeatureFlags.plugin({})] })
+   program = App.program({ …, database: Sqlite("data/app.db"), plugins: [FeatureFlags.plugin()] })
    ```
 
 The environment that picks among a flag's rules is `APP_ENV` if it is set, or else `dev` when the
@@ -40,12 +40,12 @@ to.
 
 | `FeatureFlags` | What it does |
 |---|---|
-| `plugin({})` | the plugin: the `flags_overrides` table, loaded as the server starts |
+| `plugin()` | the plugin: the `flags_overrides` table, loaded as the server starts |
 | `is_on!(flag, { user, groups })` | whether `who` has the flag on now: `user` is `User(id)`, the app's id for them, or `Nobody` (signed out: the union packages/guard, packages/posthog and packages/push take too), `groups` the groups they are in |
 | `values!(flags, who)` | each flag decided for `who`: what a page sends the browser |
 | `describe!(flags)` | each flag as an admin page shows it: the rule in force, the code's, and whether an override replaces it |
 | `set!(flag, rule)`, `reset!(flag)` | an override, and dropping it; `Err(FlagErr(why))` when it couldn't be kept (the database refused, or memory kept changing under it) |
-| `env!({})`, `overrides!({})`, `settings!({})` | the environment, the overrides, and both together (`Flags.Settings`) |
+| `env!()`, `overrides!()`, `settings!()` | the environment, the overrides, and both together (`Flags.Settings`) |
 | `required(flag, who)` | middleware: answers 404 to anyone who doesn't have the flag on (`who` reads them from the context), as if the route weren't there |
 | `maintenance({ flag, message, retry_after_s, except })` | middleware: while the flag is on, answers 503 with `Retry-After` and a small page, except under the paths in `except` |
 

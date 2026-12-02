@@ -36,7 +36,7 @@ view! = |{ params, .. }| {
 FoodPage := [].{
 	view! : { id : I64, pick! : () => Plate.Pick } => Html
 	view! = |{ id, pick! }| {
-		address = use_search_params!({})
+		address = use_search_params!()
 		food! = || pick!().food
 		# Where the form starts: the day and meal the address asks for, and the food as it was first
 		# read (one read each, meant), not as they change.

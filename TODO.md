@@ -402,7 +402,7 @@ and what is parked, with why.
 - **What the examples' sweep (2026-11-30) left:** examples/quiz's `Entry.join!` answers an actor's
   failure with a 503 of its own words and `open!` drops a failed `Rooms.open.ask!` (`_ => {}`),
   neither logged: `Failed(why)` (D-163). templates/app's sign-in pages (`sign-in/+page.rocx`,
-  `sign-in/code`) read `Router.location!({}).query` once in their body: `use_search_params!` where
+  `sign-in/code`) read `Router.location!().query` once in their body: `use_search_params!` where
   it's used. examples/notes' `Middlewares.person!` builds its 500 by hand (`Log.error!` and
   `Server.refused`) rather than D-163's way; it has the session, not the request. examples/plate's
   entry and ingredient delete bodies are `{ id : Str }` read by `number`: `I64`, as its paths are.
@@ -524,6 +524,9 @@ and what is parked, with why.
     README: build the elements in place, box large closure captures, or capture less.
   - Re-raising a rigid row's error by hand (`match … { Err(e) => Err(e) }`) is still refused
     (`rigid-row-rematch`); `?` works.
+  - A type error captured by a closure inside a closure handed to another function crashes
+    `boxy_lowering` when the cache is used, instead of being reported (`captured-type-error`, a Roc
+    bug: `--no-cache` reports it). An app met it moving to D-212's `I64` clock; fix it in the fork.
 
 ### Docs and the site
 

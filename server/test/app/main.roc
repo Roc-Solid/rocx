@@ -63,7 +63,7 @@ program = {
 	# (`intervals!`, D-151).
 	init!: |started| {
 		match Env.var!("ROCX_TEST_INTERVALS") {
-			Ok("1") => intervals!({})
+			Ok("1") => intervals!()
 			_ => {}
 		}
 		Ok(started)
@@ -74,7 +74,7 @@ program = {
 	# The app's schema, in the executable: applied once each, in order, when the server starts.
 	migrations: [{ name: "0001_tables.sql", sql: tables }, { name: "0002_note_index.sql", sql: note_index }, { name: "0003_admin.sql", sql: admin_tables }, { name: "0004_nested.sql", sql: nested_tables }],
 	# The actors' methods (`rocx build` lists them for an app it builds).
-	actors: [Actor.handler(Counter.add), Actor.handler(Counter.get), Actor.handler(Counter.boom), Actor.handler(Counter.nap), Actor.handler(Mirror.relay), Actor.handler(Mirror.itself), Actor.handler(Mirror.cycle), Actor.handler(Bouncer.back), Actor.handler(Ticker.start), Actor.handler(Ticker.tick({})), Actor.handler(Ticker.stop), Actor.handler(Ticker.ticks)],
+	actors: [Actor.handler(Counter.add), Actor.handler(Counter.get), Actor.handler(Counter.boom), Actor.handler(Counter.nap), Actor.handler(Mirror.relay), Actor.handler(Mirror.itself), Actor.handler(Mirror.cycle), Actor.handler(Bouncer.back), Actor.handler(Ticker.start), Actor.handler(Ticker.tick()), Actor.handler(Ticker.stop), Actor.handler(Ticker.ticks)],
 	# The log's format: `ROCX_LOG` if it's set, or else pretty on a terminal and JSON elsewhere.
 	# The plugins (`plugins`): the platform runs what they add (no routes, D-116).
 	plugins: plugins.map(Plugin.running),
@@ -102,9 +102,9 @@ plugins = [
 	),
 	# Email (packages/email): SMTP_URL and MAIL_FROM from the environment, the dev mailbox under --dev.
 	Email.plugin({}),
-	Fixture.plugin({}),
-	Fixture.third({}),
-	Fixture.second({}),
+	Fixture.plugin(),
+	Fixture.third(),
+	Fixture.second(),
 	traces,
 ]
 
@@ -124,8 +124,8 @@ traces = {
 ## D-151): a count every 100 ms (`interval:ticks`, in Kv); one that crashes every other run
 ## (`interval:crashy`); one cleared before it ran (`interval:never`); and two stop hooks, logged in
 ## the order they were set, the first with the count as it found it.
-intervals! : {} => {}
-intervals! = |{}| {
+intervals! : () => {}
+intervals! = || {
 	_ = Process.set_interval!(100, || counted!("interval:ticks"))
 	_ = Process.set_interval!(
 		100,
@@ -138,7 +138,7 @@ intervals! = |{}| {
 	)
 	never = Process.set_interval!(50, || counted!("interval:never"))
 	never()
-	Process.on_stop!(|| Log.info!("interval test: the first stop hook", { ticks: ticks!({}) }))
+	Process.on_stop!(|| Log.info!("interval test: the first stop hook", { ticks: ticks!() }))
 	Process.on_stop!(|| Log.info!("interval test: the second stop hook", {}))
 }
 
@@ -150,8 +150,8 @@ counted! = |key| {
 }
 
 ## How many times the interval test's counter ran.
-ticks! : {} => I64
-ticks! = |{}| {
+ticks! : () => I64
+ticks! = || {
 	got : Try(I64, [NotFound, BadValue(Str)])
 	got = Kv.get!("interval:ticks")
 	got ?? 0
@@ -160,8 +160,8 @@ ticks! = |{}| {
 ## Lists as parameters (`Db.array`), against Postgres, as JSON: text and bigint arrays with `= any`,
 ## `@>` and `unnest`, text with every character an array's syntax has, nulls, booleans, an empty
 ## list, and what Postgres says of `unnest($1)` with no cast.
-arrays! : {} => Try(Str, [DbErr(Str), BadRow(Str)])
-arrays! = |{}| {
+arrays! : () => Try(Str, [DbErr(Str), BadRow(Str)])
+arrays! = || {
 	awkward = [Text("plain"), Text("two words"), Text("a,b"), Text("{braces}"), Text("say \"hi\""), Text("back\\slash"), Text(""), Text("NULL"), Text("zażółć ✓ 日本")]
 	unnested : Try(List({ i : I64, v : Db.Nullable(Str) }), [DbErr(Str), BadRow(Str)])
 	unnested = Db.all!("select i, v from unnest($1::text[]) with ordinality as t(v, i) order by i", [Db.array(awkward.append(Null))])
@@ -225,7 +225,7 @@ console_job : Endpoint(c, {}, JobsView.Detail)
 console_job = Endpoint.local("GET", "/admin/jobs/api/job", |asked, _, {}| Jobs.detail!(I64.from_str(param(asked.query, "id")) ?? 0))
 
 console_changes : Endpoint(c, {}, Events(Str))
-console_changes = Endpoint.local("GET", "/admin/jobs/api", |_, _, {}| Jobs.changes!({}))
+console_changes = Endpoint.local("GET", "/admin/jobs/api", |_, _, {}| Jobs.changes!())
 
 text : U16, Str -> Server.Response
 text = |status, body| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(body) })
@@ -292,7 +292,7 @@ route! = |request, context| {
 		(Get, "/context") => text(200, context)
 		(Get, "/echo") => text(200, "${Server.method_name(request.method)} ${request.path}?${request.query} ${Server.text_of(request)}")
 		# ---- The connection's address, as the host hands it over, and as `Server.request!` reads it again ----
-		(Get, "/peer") => text(200, "${request.peer} ${Server.request!({}).peer}")
+		(Get, "/peer") => text(200, "${request.peer} ${Server.request!().peer}")
 		(Get, "/peer-json") => Server.response({ type: "application/json", body: Text("\"${request.peer}\"") })
 		(_, "/peer-page") => { status: 200, headers: [{ name: "x-page", value: "yes" }], body: Page(peer_page!) }
 		(Post, "/echo") => text(200, "${Server.method_name(request.method)} ${request.path} ${Server.text_of(request)}")
@@ -329,7 +329,7 @@ route! = |request, context| {
 			rows = strings(2000 + request.query.to_utf8().len(), [])
 			if (rows.len() > 10) crash "after allocating ${rows.len().to_str()} strings" else text(200, "")
 		}
-		(Get, "/now") => text(200, Time.now_millis!({}).to_str())
+		(Get, "/now") => text(200, Time.now_millis!().to_str())
 		(Get, "/log") => {
 			Log.info!("a line from Roc", {})
 			text(200, "logged")
@@ -506,7 +506,7 @@ route! = |request, context| {
 			}
 		}
 		(Get, "/arrays") =>
-			match arrays!({}) {
+			match arrays!() {
 				Ok(said) => text(200, said)
 				Err(DbErr(why)) => text(500, why)
 				Err(BadRow(why)) => text(500, why)
@@ -529,7 +529,7 @@ route! = |request, context| {
 		# ---- Transactions ----
 		(Post, "/tx/commit") => {
 			done = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("committed ${run}")])?
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("also committed ${run}")])?
 					Ok("committed")
@@ -542,7 +542,7 @@ route! = |request, context| {
 		}
 		(Post, "/tx/rollback") => {
 			done = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("rolled back ${run}")])?
 					Err(Refused)
 				},
@@ -555,7 +555,7 @@ route! = |request, context| {
 		}
 		(Post, "/tx/crash") => {
 			done = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("crashed ${run}")])?
 					if (run != "") crash "in a transaction" else Ok("?")
 				},
@@ -567,7 +567,7 @@ route! = |request, context| {
 		}
 		(Post, "/tx/failing-statement") => {
 			done = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("before a bad statement ${run}")])?
 					_ = Db.run!("insert into nowhere values (1)", [])?
 					Ok("?")
@@ -596,10 +596,10 @@ route! = |request, context| {
 		(Post, "/nested") => {
 			ends = param(request.query, "inner")
 			outcome = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into nested_marks (run, label) values ($1, 'outer')", [Text(run)])?
 					inner = Db.transaction!(
-						|{}| {
+						|| {
 							_ = Db.run!("insert into nested_marks (run, label) values ($1, 'inner')", [Text(run)])?
 							match ends {
 								"err" => Err(DbErr("inner on purpose"))
@@ -653,15 +653,15 @@ route! = |request, context| {
 			match Db.listen!("nested") {
 				Err(DbErr(why)) => text(500, why)
 				Ok({}) => {
-					until = Time.now_millis!({}) + number(request.query, "ms")
+					until = Time.now_millis!() + number(request.query, "ms").to_i64_wrap()
 					var $heard = []
 					var $going = Bool.True
 					while $going {
-						now = Time.now_millis!({})
+						now = Time.now_millis!()
 						if now >= until {
 							$going = Bool.False
 						} else {
-							match Live.next!(until - now) {
+							match Live.next!((until - now).to_u64_wrap()) {
 								Heard(said) => {
 									$heard = $heard.append(said.message)
 								}
@@ -676,10 +676,10 @@ route! = |request, context| {
 		# back (`<run>-dropped`), the outer body going on: only the first is queued, and runs.
 		(Post, "/nested/job") => {
 			outcome = Db.transaction!(
-				|{}| {
+				|| {
 					Job.enqueue!(note_job, { run, said: "${run}-kept" }, {})?
 					dropped = Db.transaction!(
-						|{}| {
+						|| {
 							Job.enqueue!(note_job, { run, said: "${run}-dropped" }, {})?
 							Err(JobErr("dropped on purpose"))
 						},
@@ -725,12 +725,12 @@ route! = |request, context| {
 				},
 			)
 			Trace.set!([("work.done", Text("yes"))])
-			text(200, Trace.current!({}))
+			text(200, Trace.current!())
 		}
 		# A job queued in the request's trace, which opens a span of its own as it runs.
 		(Post, "/trace/job") =>
 			match Job.enqueue!(traced_job, { run: run }, {}) {
-				Ok({}) => text(202, Trace.current!({}))
+				Ok({}) => text(202, Trace.current!())
 				Err(JobErr(why)) => text(500, why)
 			}
 		# The spans finished since the last time, as the tests read them.
@@ -747,7 +747,7 @@ route! = |request, context| {
 				Err(JobErr(why)) => text(500, why)
 			}
 		(Post, "/jobs/later") =>
-			match Job.enqueue!(note_job, { run, said: "later" }, { when: At(Time.now_millis!({}) + 400) }) {
+			match Job.enqueue!(note_job, { run, said: "later" }, { when: At(Time.now_millis!() + 400) }) {
 				Ok({}) => text(202, "queued")
 				Err(JobErr(why)) => text(500, why)
 			}
@@ -769,7 +769,7 @@ route! = |request, context| {
 			# One body `?`s Db and Job, with nothing mapped: the transaction's error is both (and
 			# any error of the app's own), and the caller matches each.
 			done = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("with a job ${run}")])?
 					Job.enqueue!(note_job, { run, said: "committed" }, {})?
 					Ok("queued")
@@ -787,7 +787,7 @@ route! = |request, context| {
 			# each rolls back what came before, and the caller matches each case.
 			how = param(request.query, "how")
 			done = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("rolled back ${run}")])?
 					if how == "statement" {
 						_ = Db.run!("insert into nowhere values (1)", [])?
@@ -897,7 +897,7 @@ route! = |request, context| {
 				Err(JobErr(why)) => text(500, why)
 			}
 		(Get, "/jobs/counts") =>
-			match Job.counts!({}) {
+			match Job.counts!() {
 				Ok(counts) => text(200, Str.join_with(counts.map(|each| "${each.kind} ${Job.state_name(each.state)} ${each.count.to_str()}"), "\n"))
 				Err(JobErr(why)) => text(500, why)
 			}
@@ -1034,7 +1034,7 @@ route! = |request, context| {
 			text(200, "flooded")
 		}
 		(Post, "/clock/publish") => {
-			Endpoint.publish!(clock, Time.now_millis!({}))
+			Endpoint.publish!(clock, Time.now_millis!())
 			text(200, "published")
 		}
 
@@ -1230,8 +1230,8 @@ route! = |request, context| {
 				Ok(value) => text(200, "found ${value}")
 				Err(NotFound) => text(200, "not found")
 			}
-		(Get, "/env/dev") => text(200, if (Env.dev!({})) "dev" else "not dev")
-		(Get, "/env/public-url") => text(200, Env.public_url!({}))
+		(Get, "/env/dev") => text(200, if (Env.dev!()) "dev" else "not dev")
+		(Get, "/env/public-url") => text(200, Env.public_url!())
 		(Post, "/jobs/env") =>
 			match Job.enqueue!(env_job, { run, name: param(request.query, "name") }, {}) {
 				Ok({}) => text(202, "queued")
@@ -1268,7 +1268,7 @@ route! = |request, context| {
 			}
 		(Post, "/p256/generate") => {
 			# A new pair: its public key and its private key, as numbers, a line each.
-			{ public_key, private_key } = P256.generate!({})
+			{ public_key, private_key } = P256.generate!()
 			text(200, "${numbers(public_key)}\n${numbers(private_key)}")
 		}
 		(Post, "/p256/sign") =>
@@ -1368,9 +1368,9 @@ route! = |request, context| {
 				(Err(BadRow(why)), _) | (_, Err(BadRow(why))) => text(500, why)
 			}
 		}
-		(Get, "/samples/origin") => text(200, Samples.origin!({}))
+		(Get, "/samples/origin") => text(200, Samples.origin!())
 		(Post, "/samples/dev") => Samples.dev_sign_in!(Server.text_of(request))
-		(Get, "/samples/token") => text(200, "${Samples.token!({})} ${Samples.digest(param(request.query, "of"))}")
+		(Get, "/samples/token") => text(200, "${Samples.token!()} ${Samples.digest(param(request.query, "of"))}")
 		(Get, "/samples/link") => text(200, Samples.signed_link!(param(request.query, "member"), number(request.query, "until")))
 		(Get, "/samples/link/check") =>
 			match Samples.link_member!(param(request.query, "link"), number(request.query, "now")) {
@@ -1408,7 +1408,7 @@ route! = |request, context| {
 		(Post, "/samples/digest") => Samples.upload_digest(request)
 		(_, "/samples/cdn") => Samples.from_cdn(request, param(request.query, "url"))
 		(Post, "/samples/try") => text(200, if (Samples.may_try!(param(request.query, "address"))) "go on" else "wait")
-		(Post, "/samples/sign-in") => text(200, Samples.begin_sign_in!({}))
+		(Post, "/samples/sign-in") => text(200, Samples.begin_sign_in!())
 		(Get, "/samples/sign-in/back") =>
 			match Samples.finish_sign_in!(param(request.query, "state")) {
 				Ok({}) => text(200, "signed in")
@@ -1433,7 +1433,7 @@ route! = |request, context| {
 later! : Str => Job.When
 later! = |query|
 	match U64.from_str(param(query, "in")) {
-		Ok(ms) if ms > 0 => At(Time.now_millis!({}) + ms)
+		Ok(ms) if ms > 0 => At(Time.now_millis!() + ms.to_i64_wrap())
 		_ => Now
 	}
 
@@ -1526,10 +1526,10 @@ tcp_within! = |port|
 			_ = tcp.write_utf8!("go\n")
 			second = said(tcp.read_within!(100, 50))
 			late = said(tcp.read_within!(4, 3000))
-			started = Time.now_millis!({})
+			started = Time.now_millis!()
 			var $bytes = []
 			var $quiet = 0.U64
-			while $bytes.len() < 200 and Time.now_millis!({}) - started < 5000 {
+			while $bytes.len() < 200 and Time.now_millis!() - started < 5000 {
 				match tcp.read_within!(64, 2) {
 					Ok(more) => {
 						$bytes = $bytes.concat(more)
@@ -1603,14 +1603,14 @@ answered_storage = |result, said|
 	}
 
 ## The bucket STORAGE_URL names, made as an app makes one: its URL, and the platform's effects.
-bucket! : {} => Try(Storage.Bucket, [StorageErr(Str)])
-bucket! = |{}| Storage.from_url(Env.var!("STORAGE_URL") ?? "")
+bucket! : () => Try(Storage.Bucket, [StorageErr(Str)])
+bucket! = || Storage.from_url(Env.var!("STORAGE_URL") ?? "")
 
 ## The storage routes (the key, and the rest, in the query; bytes as numbers with `as=numbers`).
 ## Without a bucket (no STORAGE_URL, or one that can't be read), each says why: a 503.
 stored! : Server.Request => Server.Response
 stored! = |request|
-	match bucket!({}) {
+	match bucket!() {
 		Err(StorageErr(why)) => text(503, "StorageErr ${why}")
 		Ok(bucket) => in_bucket!(bucket, request)
 	}
@@ -1784,7 +1784,7 @@ strings = |n, made| if (n == 0) made else strings(n - 1, made.append("row ${n.to
 deep! : Str, Str, U64, U64 => Try(Str, [DbErr(Str)])
 deep! = |run, payload, fail, depth|
 	Db.transaction!(
-		|{}| {
+		|| {
 			label = "l${depth.to_str()}"
 			_ = Db.run!("insert into nested_marks (run, label) values ($1, $2)", [Text(run), Text(label)])?
 			Db.notify!("nested", "${payload}-${label}")?
@@ -1881,7 +1881,7 @@ env_job = Job.define(
 				Ok(found) => found
 				Err(NotFound) => "(none)"
 			}
-		dev = if (Env.dev!({})) "dev" else "not dev"
+		dev = if (Env.dev!()) "dev" else "not dev"
 		match Db.run!("insert into job_log (kind, said) values ('env', $1)", [Text("${run} ${value}, ${dev}")]) {
 			Ok(_) => Ok({})
 			Err(DbErr(why)) => Err(why)
@@ -1958,7 +1958,7 @@ slow_job = Job.define(
 ## A count, one per key, that outlives requests and restarts: a kind (a type with `name` and
 ## `initial`) and its methods.
 Counter := [].{
-	name = |{}| "counter"
+	name = || "counter"
 	initial = |_key| { count: 0 }
 
 	## The type of its methods: the kind, the app's context (`--context-file`'s text), the key, the
@@ -2001,7 +2001,7 @@ counter_reset = Actor.method("reset", |{ .. }| { state: { count: 0 }, reply: 0 }
 
 ## A kind the app doesn't list: the host refuses a call to it.
 Ghost := [].{
-	name = |{}| "ghost"
+	name = || "ghost"
 	initial = |_key| {}
 
 	add : Actor.Method(Ghost, Str, Str, {}, I64, I64)
@@ -2011,7 +2011,7 @@ Ghost := [].{
 ## Asks others: the counter of the same key (`relay`), itself (`itself`, which it can't), or the
 ## bouncer, which asks it back (`cycle`, which the bouncer can't).
 Mirror := [].{
-	name = |{}| "mirror"
+	name = || "mirror"
 	initial = |_key| {}
 
 	Method(input, reply) : Actor.Method(Mirror, Str, Str, {}, input, reply)
@@ -2028,7 +2028,7 @@ Mirror := [].{
 
 ## Asks the mirror of the same key: asked by it, that waits forever, so it is refused.
 Bouncer := [].{
-	name = |{}| "bouncer"
+	name = || "bouncer"
 	initial = |_key| {}
 
 	back : Actor.Method(Bouncer, Str, Str, {}, Str, I64)
@@ -2046,22 +2046,22 @@ asked = |answer|
 ## Counts its own ticks: `start` sets a timer for itself, and each tick sets the next
 ## (`me.after!`) until `stop` cancels the one waiting (`Actor.cancel!`).
 Ticker := [].{
-	name = |{}| "ticker"
+	name = || "ticker"
 	initial = |_key| { ticks: 0, timer: 0, on: Bool.False }
 
 	Method(input, reply) : Actor.Method(Ticker, Str, Str, { ticks : I64, timer : U64, on : Bool }, input, reply)
 
 	start : Ticker.Method(U64, I64)
-	start = Actor.method("start", |{ me, state, input, .. }| { state: { ticks: state.ticks, timer: me.after!(input, Ticker.tick({}), input), on: Bool.True }, reply: state.ticks })
+	start = Actor.method("start", |{ me, state, input, .. }| { state: { ticks: state.ticks, timer: me.after!(input, Ticker.tick(), input), on: Bool.True }, reply: state.ticks })
 
-	## A tick sets the next: a method that names itself, so a function of `{}`.
-	tick : {} -> Ticker.Method(U64, I64)
-	tick = |{}|
+	## A tick sets the next: a method that names itself, so a function of no arguments.
+	tick : () -> Ticker.Method(U64, I64)
+	tick = ||
 		Actor.method(
 			"tick",
 			|{ me, state, input, .. }|
 				if (state.on) {
-					{ state: { ticks: state.ticks + 1, timer: me.after!(input, Ticker.tick({}), input), on: Bool.True }, reply: state.ticks + 1 }
+					{ state: { ticks: state.ticks + 1, timer: me.after!(input, Ticker.tick(), input), on: Bool.True }, reply: state.ticks + 1 }
 				} else {
 					{ state, reply: state.ticks }
 				},
@@ -2083,8 +2083,8 @@ Ticker := [].{
 # ---- Components the server renders, and the endpoints they read ----
 
 ## The probe, on a page of its own, with the page's text after it.
-probing! : {} => Html
-probing! = |{}| Html.element("html", [], [Html.element("body", [], [Html.component(|| probe!({})), Html.element("p", [], [Html.text("after")])])])
+probing! : () => Html
+probing! = || Html.element("html", [], [Html.element("body", [], [Html.component(|| probe!()), Html.element("p", [], [Html.text("after")])])])
 
 ## GET /probe/shout/:word: the word, shouted. The probe reads it while the server renders it.
 shout_at : Str -> Endpoint({}, {}, Str)
@@ -2098,8 +2098,8 @@ shout! = |word| shout_at(word).read!()
 member_probe : Endpoint({ started : Str, member : Str }, {}, Str)
 member_probe = Endpoint.local("GET", "/probe/member", |request, handed, {}| Ok("member ${handed.member}, ${Server.method_name(request.method)} ${request.path}"))
 
-member! : {} => Str
-member! = |{}| member_probe.read!()
+member! : () => Str
+member! = || member_probe.read!()
 
 ## POST /probe/relay: GET /probe/member, sent from its handler (`Endpoint.send!`, as an MCP tool
 ## sends an endpoint): answered in-process by its route, behind `members_only`, with this request's
@@ -2120,7 +2120,7 @@ relay_endpoint = Endpoint.local(
 
 ## A member, as their cookies say: their name, their org, and when their session ends (`until`, ms
 ## since the epoch; none: never).
-Member : { name : Str, org : Str, until : U64 }
+Member : { name : Str, org : Str, until : I64 }
 
 ## What is published on an org's news.
 News : { title : Str, n : U64 }
@@ -2133,7 +2133,7 @@ member_of : Middleware(Str, Member)
 member_of = Middleware.make(
 	|request, _context, next!|
 		match Server.cookie(request, "member") {
-			Ok(name) => next!(request, { name, org: Server.cookie(request, "org") ?? "", until: U64.from_str(Server.cookie(request, "until") ?? "") ?? 9_999_999_999_999 })
+			Ok(name) => next!(request, { name, org: Server.cookie(request, "org") ?? "", until: I64.from_str(Server.cookie(request, "until") ?? "") ?? 9_999_999_999_999 })
 			Err(Missing) => Server.refused(401, "sign in")
 		},
 )
@@ -2148,7 +2148,7 @@ org_news = |org|
 		|_request, member, {}|
 			if member.org != org {
 				Err(Forbidden)
-			} else if Time.now_millis!({}) > member.until {
+			} else if Time.now_millis!() > member.until {
 				Err(Status(401, "the session has ended"))
 			} else {
 				Ok(Channel.allow(member.name))
@@ -2156,7 +2156,7 @@ org_news = |org|
 	)
 
 ## The clock, at /clock: anyone, no hooks.
-clock : Endpoint(Str, {}, Channel({}, U64, []))
+clock : Endpoint(Str, {}, Channel({}, I64, []))
 clock = Endpoint.local("CHANNEL", "/clock", |_request, _context, {}| Ok(Channel.allow({})))
 
 ## The host's asks about a subscription: each channel's check behind its middleware, then its hooks.
@@ -2231,8 +2231,8 @@ channel_closed! = |request| {
 signed_in_probe : Endpoint({ started : Str, member : Str }, {}, Str)
 signed_in_probe = Endpoint.local("GET", "/probe/signed_in", |_, handed, {}| Ok("signed in as ${handed.member}"))
 
-signed_in! : {} => Str
-signed_in! = |{}| signed_in_probe.read!()
+signed_in! : () => Str
+signed_in! = || signed_in_probe.read!()
 
 ## The gate: a member goes on; anyone else is sent to `/login`, their `session` cookie cleared.
 gate : Middleware({ started : Str }, { started : Str, member : Str })
@@ -2289,8 +2289,8 @@ missing = Context.required("Probe.missing")
 
 ## Signals, memos, an endpoint read, a `.map`'s rows (D-071), an if's part, an <Errored> that catches, and
 ## attributes of each kind.
-probe! : {} => Html
-probe! = |{}| {
+probe! : () => Html
+probe! = || {
 	(count!, _set_count!) = Solid.create_signal!(41.U64)
 	doubled! = Solid.create_memo!(|| count!() * 2)
 	(names!, _set_names!) = Solid.create_signal!(["ada", "grace"])
@@ -2315,7 +2315,7 @@ probe! = |{}| {
 			# An if with an else if, the part of the first branch that holds; and a part keyed by a value
 			# (the case its text): a part each.
 			Html.branched(|| Ok(if (count!() > 100) "0" else if (count!() > 10) "1" else "2"), || if (count!() > 100) Html.text("big") else if (count!() > 10) Html.element("p", [Html.attr("class", "matched")], [Html.text_of(|| count!().to_str())]) else Html.text("none")),
-			Html.switched(|| if (count!() > 10) Ok(Str.inspect(count!())) else Err(None), || Html.element("p", [Html.attr("class", "keyed")], [Html.text(count!().to_str())]), Html.empty({})),
+			Html.switched(|| if (count!() > 10) Ok(Str.inspect(count!())) else Err(None), || Html.element("p", [Html.attr("class", "keyed")], [Html.text(count!().to_str())]), Html.empty()),
 			# A value read by parts, a memo of each (D-171, as D-053's stores read it): computed once here,
 			# where nothing runs again, and holes all the same.
 			{
@@ -2333,15 +2333,15 @@ probe! = |{}| {
 			# in-process, with the page's cookies; refused, the <Errored> shows why.
 			Errored.view!({
 				fallback: |failure, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| Errored.text(failure))]),
-				children: [Html.element("p", [Html.attr("class", "member")], [Html.text_of(|| member!({}))])],
+				children: [Html.element("p", [Html.attr("class", "member")], [Html.text_of(|| member!())])],
 			}),
 			# Where the page is (`Router.location!`): the request's path and query.
-			Html.element("p", [Html.attr("class", "at")], [Html.text_of(|| where!({}))]),
+			Html.element("p", [Html.attr("class", "at")], [Html.text_of(|| where!())]),
 			# Holes that read nothing that changes (D-052): static, written without comments.
 			Html.element("p", [Html.attr("class", "untracked")], [Html.text_of(|| Solid.untrack!(|| count!()).to_str())]),
 			Html.html_of(|| Html.element("b", [], [Html.text("static")])),
 			# Raw text, a doctype and the static attributes, as the walker renders them.
-			Html.doctype({}),
+			Html.doctype(),
 			Html.element("style", [Html.class_if("on", Bool.True), Html.class_if("off", Bool.False), Html.attr("class", "s")], [Html.source_text("p > b { content: \"&\" }")]),
 			Html.element("a", [Html.optional("title", ""), Html.optional("href", "javascript:x"), Html.optional("rel", "next")], [Html.text("<a & b>")]),
 		],
@@ -2349,9 +2349,9 @@ probe! = |{}| {
 }
 
 ## Where the page is, as `Router.location!` says.
-where! : {} => Str
-where! = |{}| {
-	at = Router.location!({})
+where! : () => Str
+where! = || {
+	at = Router.location!()
 	"${at.path} ? ${at.query}"
 }
 
@@ -2360,8 +2360,8 @@ where! = |{}| {
 ## A page whose "layout" asks who is signed in, behind a gate (an endpoint's middleware),
 ## with an <Errored> around it, and one around nothing: for a signed-out visitor, the gate's redirect
 ## is the page's answer, caught or not.
-gated! : {} => Html
-gated! = |{}|
+gated! : () => Html
+gated! = ||
 	Html.element(
 		"html",
 		[],
@@ -2370,8 +2370,8 @@ gated! = |{}|
 				"body",
 				[],
 				[
-					Html.element("header", [], [Html.text_of(|| signed_in!({}))]),
-					Errored.view!({ fallback: |failure, _| Html.text_of(|| Errored.text(failure)), children: [Html.element("p", [], [Html.text_of(|| signed_in!({}))])] }),
+					Html.element("header", [], [Html.text_of(|| signed_in!())]),
+					Errored.view!({ fallback: |failure, _| Html.text_of(|| Errored.text(failure)), children: [Html.element("p", [], [Html.text_of(|| signed_in!())])] }),
 				],
 			),
 		],
@@ -2408,7 +2408,7 @@ flash_endpoint = Endpoint.local(
 	"GET",
 	"/reads/flash",
 	|_, {}, {}|
-		match Server.flash!({}) {
+		match Server.flash!() {
 			Ok(flash) => Ok("${flash.url} ${flash.status.to_str()} ${flash.body}")
 			Err(NoFlash) => Ok("no flash")
 		},
@@ -2418,9 +2418,9 @@ flash_endpoint = Endpoint.local(
 ## never pending (`is_pending!`: the server renders final values); one that refuses, as a value
 ## (`read!`) and as a failure an <Errored> shows (`get!`), the same URL asked once; and one inside a
 ## <NoHydration>, which isn't noted for the browser.
-reading! : {} => Html
-reading! = |{}| {
-	data! = Solid.create_memo!(|| reads_endpoint.with_query(Search.pairs(Router.location!({}).query)).read!())
+reading! : () => Html
+reading! = || {
+	data! = Solid.create_memo!(|| reads_endpoint.with_query(Search.pairs(Router.location!().query)).read!())
 	Html.element(
 		"html",
 		[],
@@ -2467,16 +2467,16 @@ reading! = |{}| {
 
 ## A page that reads the address its GET came from, as the server renders it: the in-process read
 ## has the page's.
-peer_page! : {} => Html
-peer_page! = |{}| Html.element("html", [], [Html.element("body", [], [Html.element("p", [Html.attr("class", "peer")], [Html.text_of(|| peer_endpoint.read!())])])])
+peer_page! : () => Html
+peer_page! = || Html.element("html", [], [Html.element("body", [], [Html.element("p", [Html.attr("class", "peer")], [Html.text_of(|| peer_endpoint.read!())])])])
 
 peer_endpoint : Endpoint({}, {}, Str)
 peer_endpoint = Endpoint.remote("GET", "/peer-json")
 
 ## A page whose layout reads an endpoint behind the gate, with an <Errored> around it: for a
 ## signed-out visitor, the gate's redirect is the page's answer (D-019).
-read_gated! : {} => Html
-read_gated! = |{}|
+read_gated! : () => Html
+read_gated! = ||
 	Html.element(
 		"html",
 		[],
@@ -2490,15 +2490,15 @@ read_gated! = |{}|
 	)
 
 ## A page that reads an endpoint whose handler reads the flash a plain form's post left.
-read_flash! : {} => Html
-read_flash! = |{}| Html.element("html", [], [Html.element("body", [], [Html.element("p", [Html.attr("class", "flash")], [Html.text_of(|| flash_endpoint.read!())])])])
+read_flash! : () => Html
+read_flash! = || Html.element("html", [], [Html.element("body", [], [Html.element("p", [Html.attr("class", "flash")], [Html.text_of(|| flash_endpoint.read!())])])])
 
 ## Markup built by hand with names a page can't have (D-079), each left out, and what is around
 ## them written: tags that aren't plain names, inline handlers and attribute names that would end
 ## the tag (static and computed), and `<script>`s made of text or of nothing but a `src`. A
 ## `<script>` whose text is source (`Html.source_text`, as a `.rocx` file's is) is written.
-unnamed! : {} => Html
-unnamed! = |{}| {
+unnamed! : () => Html
+unnamed! = || {
 	(said!, _set_said!) = Solid.create_signal!("alert(2)")
 	from_data = "x onmouseover=alert(1)"
 	Html.element(
@@ -2524,8 +2524,8 @@ unnamed! = |{}| {
 
 ## A page whose `<title>` and `<textarea>` (RCDATA: the parser reads markup there as text) hold
 ## holes: written without comments.
-rcdata! : {} => Html
-rcdata! = |{}| {
+rcdata! : () => Html
+rcdata! = || {
 	(count!, _set_count!) = Solid.create_signal!(2.U64)
 	Html.element(
 		"html",
@@ -2541,8 +2541,8 @@ rcdata! = |{}| {
 ## markers, with none inside (a hole, an `if`'s part, a `.map`'s rows, an `<Errored>` that failed, a component,
 ## one inside another); the GET it reads isn't recorded for the page, the same one read outside it
 ## is.
-region! : {} => Html
-region! = |{}| {
+region! : () => Html
+region! = || {
 	(count!, _set_count!) = Solid.create_signal!(3.U64)
 	(names!, _set_names!) = Solid.create_signal!(["ada", "grace"])
 	Html.element(
@@ -2580,8 +2580,8 @@ region! = |{}| {
 
 ## A page with a handler inside its `<NoHydration>` (a component put it there): it would never run,
 ## so the server refuses to render it.
-region_handler! : {} => Html
-region_handler! = |{}|
+region_handler! : () => Html
+region_handler! = ||
 	Html.element(
 		"html",
 		[],
@@ -2590,8 +2590,8 @@ region_handler! = |{}|
 
 ## A page with an effect, a cleanup and a timer, none of which runs on the server: what they would
 ## write isn't written.
-effects! : {} => Html
-effects! = |{}| {
+effects! : () => Html
+effects! = || {
 	(said!, set_said!) = Solid.create_signal!("not run")
 	Solid.create_effect!(|| said!(), |_| set_said!("an effect ran"))
 	Solid.on_cleanup!(|| set_said!("a cleanup ran"))
@@ -2622,8 +2622,8 @@ away_endpoint = Endpoint.local("POST", "/flash/away", |_, {}, {}| Err(Answer(Ser
 ## A sign-in page: the joining form with a password, each field filled in again from the submission
 ## (`field!`), as a careless page would: the password never is (`Html` leaves its `value` out), and
 ## the page's note of the flash for the browser leaves it out too.
-signing_in! : {} => Html
-signing_in! = |{}| {
+signing_in! : () => Html
+signing_in! = || {
 	submission = Router.use_submission!(join_endpoint)
 	problem =
 		match submission.error!() {
@@ -2655,11 +2655,11 @@ signing_in! = |{}| {
 
 ## The joining page: the flash as it came (`Server.flash!`), and the form's submission
 ## (`use_submission!`): what was typed, and the refusal or the welcome.
-joining! : {} => Html
-joining! = |{}| {
+joining! : () => Html
+joining! = || {
 	submission = Router.use_submission!(join_endpoint)
 	flashed =
-		match Server.flash!({}) {
+		match Server.flash!() {
 			Ok(flash) => "${flash.url} ${flash.status.to_str()} ${Str.join_with(flash.fields.map(|field| "${field.name}=${field.value}"), "&")}"
 			Err(NoFlash) => "no flash"
 		}
@@ -2706,9 +2706,9 @@ joining! = |{}| {
 ## A page that waits as it renders: in a memo, in a read its <Errored> catches (the endpoint refuses,
 ## after waiting too), and in a hole after them, which crashes after its wait with `crash=yes`. Each
 ## says which request it is (`id`), so a test can tell them apart when many render at once.
-waiting! : {} => Html
-waiting! = |{}| {
-	at = Router.location!({})
+waiting! : () => Html
+waiting! = || {
+	at = Router.location!()
 	id = param(at.query, "id")
 	ms = number(at.query, "ms")
 	waited! = Solid.create_memo!(
@@ -2767,7 +2767,7 @@ deep = |n|
 		if (below > 1000) below - 1000 else below + 7
 	}
 
-page : ({} => Html) -> Server.Response
+page : (() => Html) -> Server.Response
 page = |view!| { status: 200, headers: [], body: Page(view!) }
 
 ## A document with no doctype (the host writes one): a signal, a memo that reads an endpoint, a
@@ -2775,14 +2775,14 @@ page = |view!| { status: 200, headers: [], body: Page(view!) }
 ## an endpoint behind its middleware (refused without a cookie), and where it is.
 ## A page whose root tells the app, as `Generated/Root.roc` does (`Router.app!`, D-040): its
 ## bootstrap carries the build's id (`data-build`), for the browser to check a page it fetches against.
-app_page! : {} => Html
-app_page! = |{}| {
+app_page! : () => Html
+app_page! = || {
 	Router.app!({ build: "7f3a91c2", dev: Bool.False, routes: "{\"pages\":[{\"path\":\"/page-app\",\"levels\":[]}],\"error\":null}" })
-	Html.element("html", [], [Html.element("body", [], [Html.element("p", [], [Html.text_of(|| if (Router.is_routing!({})) "routing" else "here")])])])
+	Html.element("html", [], [Html.element("body", [], [Html.element("p", [], [Html.text_of(|| if (Router.is_routing!()) "routing" else "here")])])])
 }
 
-document! : {} => Html
-document! = |{}| {
+document! : () => Html
+document! = || {
 	(count!, _set_count!) = Solid.create_signal!(1.U64)
 	shouted! = Solid.create_memo!(|| shout!("page"))
 	Html.element(
@@ -2802,9 +2802,9 @@ document! = |{}| {
 					}),
 					Errored.view!({
 						fallback: |failure, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| Errored.text(failure))]),
-						children: [Html.element("p", [Html.attr("class", "member")], [Html.text_of(|| member!({}))])],
+						children: [Html.element("p", [Html.attr("class", "member")], [Html.text_of(|| member!())])],
 					}),
-					Html.element("p", [Html.attr("class", "at")], [Html.text_of(|| where!({}))]),
+					Html.element("p", [Html.attr("class", "at")], [Html.text_of(|| where!())]),
 				],
 			),
 		],
@@ -2812,30 +2812,30 @@ document! = |{}| {
 }
 
 ## A page that isn't there: its doctype its own (the host writes none), its status 404.
-gone! : {} => Html
-gone! = |{}|
+gone! : () => Html
+gone! = ||
 	Html.join([
-		Html.doctype({}),
+		Html.doctype(),
 		Html.element("html", [], [Html.element("body", [], [Html.component(|| HttpStatusCode.view!({ code: 404 })), Html.element("h1", [], [Html.text("Not here")])])]),
 	])
 
 ## A page whose hole crashes as the host renders it.
-crashing! : {} => Html
-crashing! = |{}| {
+crashing! : () => Html
+crashing! = || {
 	(on!, _set_on!) = Solid.create_signal!(Bool.True)
 	Html.element("html", [], [Html.element("body", [], [Html.element("p", [], [Html.text_of(|| if (on!()) crash "a page that crashed" else "")])])])
 }
 
 ## A page that crashes as it is made, after allocating.
-mount_crashing! : {} => Html
-mount_crashing! = |{}| {
-	rows = strings(300 + Router.location!({}).path.to_utf8().len(), [])
-	if (rows.len() > 10) crash "a page that crashed as it was made, after ${rows.len().to_str()} strings" else Html.empty({})
+mount_crashing! : () => Html
+mount_crashing! = || {
+	rows = strings(300 + Router.location!().path.to_utf8().len(), [])
+	if (rows.len() > 10) crash "a page that crashed as it was made, after ${rows.len().to_str()} strings" else Html.empty()
 }
 
 ## A page with a failure no <Errored> catches.
-unhandled! : {} => Html
-unhandled! = |{}| Html.element("html", [], [Html.element("body", [], [Html.element("p", [], [Html.text_of(|| Solid.use_context!(missing).name)])])])
+unhandled! : () => Html
+unhandled! = || Html.element("html", [], [Html.element("body", [], [Html.element("p", [], [Html.text_of(|| Solid.use_context!(missing).name)])])])
 
 ## The key-value store's routes: each operation, a text value (`value`), its time to live (`ttl`)
 ## and a list's length (`keep`) in the query; what came back, as text.

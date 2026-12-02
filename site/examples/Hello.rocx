@@ -9,6 +9,6 @@ Hello := [].{
 		</p>
 	# /example
 
-	demo : {} -> Html
-	demo = |{}| view({ name: "Ada <Lovelace>", link: "/people/ada?tab=notes&sort=new" })
+	demo : () -> Html
+	demo = || view({ name: "Ada <Lovelace>", link: "/people/ada?tab=notes&sort=new" })
 }

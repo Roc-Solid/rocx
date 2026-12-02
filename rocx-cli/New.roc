@@ -27,7 +27,7 @@ New := [].{
 		match New.parse(args) {
 			Err(why) => Versions.failed!("rocx new: ${why}\nusage: rocx new [dir] [--db sqlite|postgres|turso]")
 			Ok({ dir: given, db }) => {
-				styled = Term.styled!({})
+				styled = Term.styled!()
 				dir = if (given.is_empty()) ask_name!(styled)? else given
 				template = Fs.join([home, "templates", "app"])
 				if !Fs.is_dir!(template) {
@@ -188,9 +188,9 @@ sqlite_line = "database: Sqlite(\"data/app.db\"),"
 ## The directory, asked at a terminal (`my-app` when the answer is empty); off one, an error.
 ask_name! : Bool => Try(Str, [Exit(I32)])
 ask_name! = |styled|
-	if Stdin.is_terminal!({}) {
+	if Stdin.is_terminal!() {
 		_ = Stderr.write!("  ${Term.bold(styled, "Name")} ${Term.dim(styled, "(the app's directory: my-app)")} ")
-		answer = Stdin.line!({}) ?? ""
+		answer = Stdin.line!() ?? ""
 		_ = Stderr.line!("")
 		Ok(if (Text.trim(answer).is_empty()) "my-app" else Text.trim(answer))
 	} else {
@@ -200,7 +200,7 @@ ask_name! = |styled|
 ## The database, asked at a terminal; off one, SQLite, said.
 ask! : Bool => New.Database
 ask! = |styled|
-	if Stdin.is_terminal!({}) {
+	if Stdin.is_terminal!() {
 		choices = [
 			"  ${Term.bold(styled, "Database")}",
 			"    1  SQLite    ${Term.dim(styled, "a file beside the server (the default)")}",
@@ -209,7 +209,7 @@ ask! = |styled|
 		]
 		_ = Stderr.line!(Str.join_with(choices, "\n"))
 		_ = Stderr.write!("  ${Term.dim(styled, "›")} ")
-		answer = Stdin.line!({}) ?? ""
+		answer = Stdin.line!() ?? ""
 		_ = Stderr.line!("")
 		match Text.trim(answer) {
 			"2" => Postgres

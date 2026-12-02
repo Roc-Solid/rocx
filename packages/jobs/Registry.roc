@@ -25,18 +25,18 @@ Registry := [].{
 	## Keeps a kind another plugin brought (`Job.adopt!`) beside the plugin's own, once.
 	adopt! : Kind => {}
 	adopt! = |kind| {
-		kinds = Registry.kinds!({})
+		kinds = Registry.kinds!()
 		if !kinds.any(|each| each.name == kind.name) {
 			Plugin.keep!("jobs:kinds", Json.to_str(kinds.append(kind)))
 		}
 	}
 
 	## Whether the jobs plugin started: what it keeps is there.
-	installed! : {} => Bool
-	installed! = |{}| Plugin.kept!("jobs:kinds").is_ok()
+	installed! : () => Bool
+	installed! = || Plugin.kept!("jobs:kinds").is_ok()
 
-	kinds! : {} => List(Kind)
-	kinds! = |{}|
+	kinds! : () => List(Kind)
+	kinds! = ||
 		match Plugin.kept!("jobs:kinds") {
 			Ok(kept) =>
 				match Json.parse(kept) {
@@ -46,8 +46,8 @@ Registry := [].{
 			Err(_) => []
 		}
 
-	schedules! : {} => List(Schedule)
-	schedules! = |{}|
+	schedules! : () => List(Schedule)
+	schedules! = ||
 		match Plugin.kept!("jobs:schedules") {
 			Ok(kept) =>
 				match Json.parse(kept) {
@@ -59,8 +59,8 @@ Registry := [].{
 
 	## How long finished jobs are kept: as the plugin has it, or its defaults (a week done, 30 days
 	## failed or canceled) without it.
-	keeps! : {} => Keeps
-	keeps! = |{}| {
+	keeps! : () => Keeps
+	keeps! = || {
 		defaults = { keep_done_ms: 604_800_000, keep_failed_ms: 2_592_000_000 }
 		match Plugin.kept!("jobs:keeps") {
 			Ok(kept) =>
@@ -76,7 +76,7 @@ Registry := [].{
 	## kind it doesn't.
 	attempts! : Str => U64
 	attempts! = |name|
-		match Registry.kinds!({}).find_first(|kind| kind.name == name) {
+		match Registry.kinds!().find_first(|kind| kind.name == name) {
 			Ok(kind) => kind.attempts
 			Err(_) => 5
 		}

@@ -77,17 +77,17 @@ Samples := [].{
 
 	## Where the app is, for a link in an email: `--public-url` or `PUBLIC_URL` when the server has
 	## one, else where it listens. Never a request's `Host`, which whoever asks writes.
-	origin! : {} => Str
-	origin! = |{}| Env.public_url!({})
+	origin! : () => Str
+	origin! = || Env.public_url!()
 
 	## A secret from the server's environment, or none.
-	signing_key! : {} => Try(Str, [NotFound])
-	signing_key! = |{}| Env.var!("APP_SECRET")
+	signing_key! : () => Try(Str, [NotFound])
+	signing_key! = || Env.var!("APP_SECRET")
 
 	## Signing in as anyone, with no email: on a server started with `--dev` only.
 	dev_sign_in! : Str => Server.Response
 	dev_sign_in! = |member|
-		if (Env.dev!({})) {
+		if (Env.dev!()) {
 			Server.with_cookie(Server.redirect("/"), "member", member)
 		} else {
 			Server.refused(404, "No page here.")
@@ -96,8 +96,8 @@ Samples := [].{
 	# ---- Crypto: packages/crypto's Sha256, Hmac, Hkdf, Base64 and Hex; the platform's AesGcm, P256 and Random ----
 
 	## A fresh token for a link: 32 random bytes, URL-safe.
-	token! : {} => Str
-	token! = |{}| Base64.url_encode(Random.bytes!(32))
+	token! : () => Str
+	token! = || Base64.url_encode(Random.bytes!(32))
 
 	## What an app keeps of a token: its digest, never the token, so a leaked table signs no one in.
 	digest : Str -> Str
@@ -108,7 +108,7 @@ Samples := [].{
 	signed_link! : Str, U64 => Str
 	signed_link! = |member, until| {
 		said = "${member}.${until.to_str()}"
-		"${said}.${Base64.url_encode(Hmac.sha256(link_key!({}), said.to_utf8()))}"
+		"${said}.${Base64.url_encode(Hmac.sha256(link_key!(), said.to_utf8()))}"
 	}
 
 	## Whom a signed link is for, if its signature holds and it hasn't run out by `now` (ms).
@@ -118,7 +118,7 @@ Samples := [].{
 			[member, until, signature] => {
 				said = "${member}.${until}"
 				signed = Base64.url_decode(signature) ?? []
-				if (!Hmac.verify_sha256(link_key!({}), said.to_utf8(), signed)) {
+				if (!Hmac.verify_sha256(link_key!(), said.to_utf8(), signed)) {
 					Err(BadLink)
 				} else if ((U64.from_str(until) ?? 0) < now) {
 					Err(Expired)
@@ -133,7 +133,7 @@ Samples := [].{
 	## derived from `APP_SECRET`, as hex.
 	seal! : Str => Try(Str, [BadKey])
 	seal! = |secret| {
-		sealed = AesGcm.seal!(sealing_key!({}), secret.to_utf8())?
+		sealed = AesGcm.seal!(sealing_key!(), secret.to_utf8())?
 		Ok(Hex.encode(sealed))
 	}
 
@@ -141,7 +141,7 @@ Samples := [].{
 	unseal! : Str => Try(Str, [BadKey, Forged, InvalidHex, BadUtf8])
 	unseal! = |kept| {
 		sealed = Hex.decode(kept)?
-		opened = AesGcm.open!(sealing_key!({}), sealed)?
+		opened = AesGcm.open!(sealing_key!(), sealed)?
 		Str.from_utf8(opened).map_err(|_| BadUtf8)
 	}
 
@@ -165,18 +165,18 @@ Samples := [].{
 	## A member's reminder, a day from now: one at a time, keyed by the member, so a second is
 	## `Exists`, and nothing is queued.
 	remind_tomorrow! : Str => Try([Queued, Exists], [JobErr(Str)])
-	remind_tomorrow! = |member| Job.enqueue_keyed!(reminder, { member: member }, { when: At(Time.now_millis!({}) + 86_400_000), key: "reminder:${member}" })
+	remind_tomorrow! = |member| Job.enqueue_keyed!(reminder, { member: member }, { when: At(Time.now_millis!() + 86_400_000), key: "reminder:${member}" })
 
 	## Not tomorrow after all: canceled, or moved to an hour from now. Each says how many it changed.
 	forget_reminder! : Str => Try(U64, [JobErr(Str)])
 	forget_reminder! = |member| Job.cancel!(Key("reminder:${member}"))
 
 	remind_sooner! : Str => Try(U64, [JobErr(Str)])
-	remind_sooner! = |member| Job.move!(Key("reminder:${member}"), At(Time.now_millis!({}) + 3_600_000))
+	remind_sooner! = |member| Job.move!(Key("reminder:${member}"), At(Time.now_millis!() + 3_600_000))
 
 	## The last twenty reminders that failed, and why: what an app's own page of jobs might list.
-	failed_reminders! : {} => Try(List(Str), [JobErr(Str)])
-	failed_reminders! = |{}| {
+	failed_reminders! : () => Try(List(Str), [JobErr(Str)])
+	failed_reminders! = || {
 		rows = Job.list!({ state: Only(Failed), kind: Only("reminder"), before_id: 0, limit: 20 })?
 		Ok(
 			rows.map(
@@ -196,7 +196,7 @@ Samples := [].{
 	award! : Str, I64 => Try({}, [DbErr(Str), TooMany])
 	award! = |customer, points|
 		Db.transaction!(
-			|{}| {
+			|| {
 				_ = Db.run!("insert into points (customer, points) values ($1, $2)", [Text(customer), Int(points)])?
 				if (points > 100) Err(TooMany) else Ok({})
 			},
@@ -207,7 +207,7 @@ Samples := [].{
 	place_order! : Str, I64 => Try(Str, [DbErr(Str)])
 	place_order! = |customer, total|
 		Db.transaction!(
-			|{}| {
+			|| {
 				_ = Db.run!("insert into orders (customer, total) values ($1, $2)", [Text(customer), Int(total)])?
 				match award!(customer, total // 10) {
 					Ok({}) => Ok("ordered, with points")
@@ -220,27 +220,27 @@ Samples := [].{
 	# ---- Files: packages/storage ----
 
 	## The app's bucket: the one its `STORAGE_URL` names (`s3://…`, `file:<dir>`, `memory:`).
-	files! : {} => Try(Storage.Bucket, [StorageErr(Str)])
-	files! = |{}| Storage.from_url(Env.var!("STORAGE_URL") ?? "")
+	files! : () => Try(Storage.Bucket, [StorageErr(Str)])
+	files! = || Storage.from_url(Env.var!("STORAGE_URL") ?? "")
 
 	## A member's avatar, the bytes the browser sent, kept under the member's name.
 	save_avatar! : Str, Server.Request => Try({}, [S3Err(Storage.Refusal), StorageErr(Str)])
 	save_avatar! = |member, request| {
 		type = Server.header(request, "content-type") ?? "application/octet-stream"
-		Storage.put!(Samples.files!({})?, "avatars/${member}", request.body, { content_type: type })
+		Storage.put!(Samples.files!()?, "avatars/${member}", request.body, { content_type: type })
 	}
 
 	## Its size and type, asked without its bytes.
 	avatar_size! : Str => Try(Str, [NotFound, S3Err(Storage.Refusal), StorageErr(Str)])
 	avatar_size! = |member| {
-		info = Storage.head!(Samples.files!({})?, "avatars/${member}")?
+		info = Storage.head!(Samples.files!()?, "avatars/${member}")?
 		Ok("${info.size.to_str()} bytes of ${info.content_type}")
 	}
 
 	## Its bytes, read whole (64 MiB at most), and gone again.
 	take_avatar! : Str => Try(List(U8), [NotFound, S3Err(Storage.Refusal), StorageErr(Str)])
 	take_avatar! = |member| {
-		files = Samples.files!({})?
+		files = Samples.files!()?
 		bytes = Storage.get!(files, "avatars/${member}")?
 		Storage.delete!(files, "avatars/${member}")?
 		Ok(bytes)
@@ -249,13 +249,13 @@ Samples := [].{
 	## A link the browser uploads a file with itself, for an hour: to S3, which the app's server never
 	## sees; or to the app, the storage plugin's (`file:`, `memory:`).
 	upload_link! : Str => Try(Str, [BadExpiry, StorageErr(Str)])
-	upload_link! = |key| Storage.signed_url!(Samples.files!({})?, key, { method: "PUT", expires_s: 3600 })
+	upload_link! = |key| Storage.signed_url!(Samples.files!()?, key, { method: "PUT", expires_s: 3600 })
 
 	## A video in parts, as a browser sends a large file: started, each part sent (5 MiB or more,
 	## but the last, for S3), then finished, the parts put together.
 	save_in_parts! : Str, List(List(U8)) => Try({}, [NotFound, S3Err(Storage.Refusal), StorageErr(Str)])
 	save_in_parts! = |key, parts| {
-		files = Samples.files!({})?
+		files = Samples.files!()?
 		upload = Storage.start_upload!(files, key, { content_type: "video/mp4" })?
 		var $sent = []
 		for part in parts {
@@ -270,7 +270,7 @@ Samples := [].{
 	## and the log says why.
 	serve_video! : Str, Server.Request => Server.Response
 	serve_video! = |key, request|
-		match Samples.files!({}) {
+		match Samples.files!() {
 			Ok(files) => Storage.serve!(files, key, request, { content_type: "video/mp4", cache_control: "private, max-age=3600" })
 			Err(StorageErr(why)) => {
 				Log.error!("no storage", { why: why })
@@ -282,7 +282,7 @@ Samples := [].{
 	serve_whole! : Str, Server.Request => Server.Response
 	serve_whole! = |key, request| {
 		whole = { ..request, headers: request.headers.drop_if(|header| header.name == "range") }
-		match Samples.files!({}) {
+		match Samples.files!() {
 			Ok(files) => Storage.serve!(files, key, whole, { content_type: "video/mp4", cache_control: "private" })
 			Err(_) => Server.refused(500, "Something went wrong.")
 		}
@@ -312,10 +312,10 @@ Samples := [].{
 	}
 
 	## A sign-in with another site begins: a random state it will send back, kept ten minutes.
-	begin_sign_in! : {} => Str
-	begin_sign_in! = |{}| {
+	begin_sign_in! : () => Str
+	begin_sign_in! = || {
 		state = Base64.url_encode(Random.bytes!(16))
-		Kv.set!("oauth:${state}", Time.now_millis!({}), { ttl_ms: 600_000 })
+		Kv.set!("oauth:${state}", Time.now_millis!(), { ttl_ms: 600_000 })
 		state
 	}
 
@@ -337,7 +337,7 @@ Samples := [].{
 	signed_in = |answer, token| Server.set_cookie(answer, "__Host-session", token, { ..Server.cookie_defaults, secure: Bool.True, max_age_s: 30 * 86_400 })
 
 	## A link's review cookie, until the link runs out (ms), for the review pages only.
-	reviewing : Server.Response, Str, U64 -> Server.Response
+	reviewing : Server.Response, Str, I64 -> Server.Response
 	reviewing = |answer, token, until| Server.set_cookie(answer, "review", token, { ..Server.cookie_defaults, expires_ms: until, path: "/review", same_site: Strict })
 
 	## The session gone: cleared with the attributes it was set with.
@@ -347,13 +347,13 @@ Samples := [].{
 
 ## The links' key: derived from the app's secret, for links alone, so no other use of the secret
 ## signs one.
-link_key! : {} => List(U8)
-link_key! = |{}| Hkdf.sha256(app_secret!({}), [], "links".to_utf8(), 32) ?? []
+link_key! : () => List(U8)
+link_key! = || Hkdf.sha256(app_secret!(), [], "links".to_utf8(), 32) ?? []
 
 ## The key secrets are sealed under, derived for that alone.
-sealing_key! : {} => List(U8)
-sealing_key! = |{}| Hkdf.sha256(app_secret!({}), [], "sealed".to_utf8(), 32) ?? []
+sealing_key! : () => List(U8)
+sealing_key! = || Hkdf.sha256(app_secret!(), [], "sealed".to_utf8(), 32) ?? []
 
 ## The app's secret, from its environment (a development one without).
-app_secret! : {} => List(U8)
-app_secret! = |{}| (Env.var!("APP_SECRET") ?? "a development secret, not for production").to_utf8()
+app_secret! : () => List(U8)
+app_secret! = || (Env.var!("APP_SECRET") ?? "a development secret, not for production").to_utf8()

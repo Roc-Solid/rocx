@@ -19,7 +19,7 @@ Jobs := [].{
 
 	## Queues a check of every monitor that is due one.
 	due : Job.Kind(_, {})
-	due = Job.define({ name: "due", attempts: 1, timeout_ms: 30_000 }, |_context, {}| sweep!({}))
+	due = Job.define({ name: "due", attempts: 1, timeout_ms: 30_000 }, |_context, {}| sweep!())
 
 	## Checks one monitor.
 	check : Job.Kind(_, { monitor : I64 })
@@ -39,7 +39,7 @@ Jobs := [].{
 	nightly = Job.define(
 		{ name: "nightly" },
 		|_context, {}|
-			match Store.roll_up!({}) {
+			match Store.roll_up!() {
 				Ok({ days, deleted }) => {
 					Log.info!("uptime: rolled up the checks", { days: days, deleted: deleted })
 					Ok({})
@@ -51,11 +51,11 @@ Jobs := [].{
 
 ## The sweep: each monitor due is claimed and its check queued in one transaction, keyed by the
 ## monitor, so a check still waiting isn't queued twice.
-sweep! : {} => Try({}, Str)
-sweep! = |{}| {
+sweep! : () => Try({}, Str)
+sweep! = || {
 	queued = Db.transaction!(
-		|{}| {
-			ids = Store.claim_due!({})?
+		|| {
+			ids = Store.claim_due!()?
 			for id in ids {
 				_ = Job.enqueue_keyed!(Jobs.check, { monitor: id }, { key: "check:${id.to_str()}" })?
 			}
@@ -74,7 +74,7 @@ sweep! = |{}| {
 ## so they go only if it commits.
 alert! : I64, [Opened, Closed] => Try({}, [DbErr(Str), BadRow(Str), JobErr(Str)])
 alert! = |incident, kind| {
-	for subscriber in Store.subscribers!({})? {
+	for subscriber in Store.subscribers!()? {
 		_ = Job.enqueue_keyed!(Jobs.alert, { incident, kind, subscriber: subscriber.id }, { key: "alert:${incident.to_str()}:${Alerts.kind_name(kind)}:${subscriber.id.to_str()}" })?
 	}
 	Ok({})

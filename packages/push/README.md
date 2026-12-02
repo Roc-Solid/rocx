@@ -64,7 +64,7 @@ answers a new pair.
 
 | Variables | Or the option | What they are |
 |---|---|---|
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | `keys! : {} => { public_key : Str, private_key : Str, subject : Str }` | The pair, in base64url, and the contact push services are given (`mailto:` and an address, or an `https:` URL): `Push.plugin({ keys!: \|{}\| Vault.vapid_keys!({}) })` |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | `keys! : () => { public_key : Str, private_key : Str, subject : Str }` | The pair, in base64url, and the contact push services are given (`mailto:` and an address, or an `https:` URL): `Push.plugin({ keys!: \|{}\| Vault.vapid_keys!() })` |
 
 Then the server sends, from a job or an endpoint: one record says what a notification shows and
 how a push service treats it, with all but `title` and `body` optional:
@@ -96,7 +96,7 @@ On the server platform (`packages/jobs` too); the browser's half doesn't see the
 
 | Module | What it has |
 |---|---|
-| `Push` | `plugin({})`, the plugin. `key_route!(request)`, `subscribe_route!(request, owner)`, `unsubscribe_route!(request, owner)`: the endpoints, for the app's route files. `subscribe!(body, owner)`: saves a subscription the page posted, if it is one at a browser's push service (refused as `BadEndpoint`, `NotAPushService`, `BadP256dh` or `BadAuth` if not; `PushErr(why)` for the database's). `unsubscribe!(endpoint, owner)`. `notify!(user, notification)` (each of the user's browsers) and `broadcast!(notification)` (every browser): queue a `deliver` job per subscription, and answer how many, or `BadTopic`, `TooLarge`, `PushErr(why)`. `public_key!` and `keys!` (from the environment; under `--dev` without keys, the pair the run made, kept in `Kv`). `deliver`: the job (`push.deliver`, 5 attempts, a minute each). `send!(keys, subscription, data, options)`: one attempt, encrypted (`P256.ecdh!`, `AesGcm.seal_with_nonce!`) and signed (`P256.sign!`), and what the push service's answer means |
+| `Push` | `plugin()`, the plugin. `key_route!(request)`, `subscribe_route!(request, owner)`, `unsubscribe_route!(request, owner)`: the endpoints, for the app's route files. `subscribe!(body, owner)`: saves a subscription the page posted, if it is one at a browser's push service (refused as `BadEndpoint`, `NotAPushService`, `BadP256dh` or `BadAuth` if not; `PushErr(why)` for the database's). `unsubscribe!(endpoint, owner)`. `notify!(user, notification)` (each of the user's browsers) and `broadcast!(notification)` (every browser): queue a `deliver` job per subscription, and answer how many, or `BadTopic`, `TooLarge`, `PushErr(why)`. `public_key!` and `keys!` (from the environment; under `--dev` without keys, the pair the run made, kept in `Kv`). `deliver`: the job (`push.deliver`, 5 attempts, a minute each). `send!(keys, subscription, data, options)`: one attempt, encrypted (`P256.ecdh!`, `AesGcm.seal_with_nonce!`) and signed (`P256.sign!`), and what the push service's answer means |
 | `PushStore` | The `push_subscriptions` table: `save!` (one row per endpoint; subscribing again updates it), `remove!`, `remove_id!`, `find!`, `of_owner!`, `everyone!`, `delivered!`, `refused!`. Each statement runs on Postgres and SQLite; `delivered!` asks `Db.engine!` which to run |
 
 ## On a phone

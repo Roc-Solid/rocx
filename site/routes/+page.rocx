@@ -24,7 +24,7 @@ view! = |_| {
 	# Once, here, outside every <NoHydration>: the browser's copy asks the same, from what the page
 	# recorded, and uses it in the numbers, which it hydrates. A call inside a <NoHydration> would be
 	# made by the server alone, and recorded for a copy that never asks.
-	facts = Facts.facts!({})
+	facts = Facts.facts!()
 	<>
 		<NoHydration>
 			<div class="first-screen">

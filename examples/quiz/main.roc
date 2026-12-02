@@ -17,5 +17,5 @@ program = App.program({
 	# A file beside where the server starts (`--database-url sqlite:<path>` puts it elsewhere).
 	database: Sqlite("data/quiz.db"),
 	# The player for its sounds (packages/device): a script every page loads.
-	plugins: [AudioPlayer.plugin({})],
+	plugins: [AudioPlayer.plugin()],
 })

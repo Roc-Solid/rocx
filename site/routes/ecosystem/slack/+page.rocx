@@ -52,7 +52,7 @@ view! = |_|
 				<code>--dev</code>, where it logs <code>Slack off</code>; an app whose bot is optional says
 				<code>{"required: Bool.False"}</code>, and starts with the bot off. The plugin's options can give each
 				credential instead, as a function called once as the server starts
-				(<code>{"bot_token!: |{}| Vault.slack_token!({})"}</code>, <code>app_token!</code>,
+				(<code>{"bot_token!: || Vault.slack_token!()"}</code>, <code>app_token!</code>,
 				<code>signing_secret!</code>), so a secret never sits in the code; <code>api_url</code>
 				(<code>SLACK_API_URL</code>, <code>https://slack.com/api</code> unless set; the tests point it at their
 				stand-in) is a value. Once started it says who the bot is:
@@ -148,7 +148,7 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				<code>{"Slack.client!({})"}</code> is the client for a message the app sends on its own, a reminder or a
+				<code>{"Slack.client!()"}</code> is the client for a message the app sends on its own, a reminder or a
 				report: <code>Err(Off)</code> without the plugin or a token. Every Web API call is a POST of JSON with
 				the bot's token. A rate limit (429) is waited out as <code>retry-after</code> says (30 s at most), twice
 				at most.

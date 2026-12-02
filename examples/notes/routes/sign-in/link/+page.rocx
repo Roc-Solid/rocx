@@ -12,7 +12,7 @@ import ../../../Ui/Brand
 meta = { title: "Sign in · Notes" }
 
 view! = |_| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	token! = || search.get!("token") ?? ""
 	# Who the link signs in, or why it doesn't (used, or expired: 410), as a value: one read.
 	link! = create_memo!(|| Api.get_api_sign_in_link({}).with_query([("token", token!())]).send!({}))

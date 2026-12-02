@@ -28,8 +28,8 @@ Lease := [].{
 	## How long a lease lasts without being renewed: 30 s, three of an open card's renewals
 	## (`Board.renew_every`), or what `BOARD_LEASE_TTL_MS` says (the tests' is short, so a lease
 	## runs out while they wait).
-	ttl_ms! : {} => U64
-	ttl_ms! = |{}| U64.from_str(Env.var!("BOARD_LEASE_TTL_MS") ?? "") ?? 30_000
+	ttl_ms! : () => U64
+	ttl_ms! = || U64.from_str(Env.var!("BOARD_LEASE_TTL_MS") ?? "") ?? 30_000
 
 	## Where a card's lease is kept.
 	key : Str -> Str
@@ -49,7 +49,7 @@ Lease := [].{
 	take! : Str, Board.Person, Str => Try([Taken, Renewed], [HeldBy(Lease.Held), LetGo])
 	take! = |card, me, token| {
 		mine = { person: me.id, name: me.name, token, held: Bool.True }
-		ttl = { ttl_ms: Lease.ttl_ms!({}) }
+		ttl = { ttl_ms: Lease.ttl_ms!() }
 		taken = |was|
 			if !was.held and was.person == me.id and was.token == token {
 				Err(LetGo)
@@ -85,7 +85,7 @@ Lease := [].{
 	release! : Str, Board.Person, Str => Bool
 	release! = |card, me, token| {
 		let_go = { person: me.id, name: me.name, token, held: Bool.False }
-		ttl = { ttl_ms: Lease.ttl_ms!({}) }
+		ttl = { ttl_ms: Lease.ttl_ms!() }
 		released = |was| if (was.held and was.person != me.id) Err(Theirs) else Ok({ value: let_go, out: was.held })
 		match Kv.update!(Lease.key(card), Lease.free, released, ttl) {
 			Ok(was_held) => was_held

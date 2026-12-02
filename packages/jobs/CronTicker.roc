@@ -15,10 +15,10 @@ import Registry
 CronTicker := [].{
 	run! : List({ name : Str, schedule : Str, job : Str, input : Str }) => {}
 	run! = |crons| {
-		if !Db.connected!({}) {
+		if !Db.connected!() {
 			return {}
 		}
-		now = Time.now_millis!({})
+		now = Time.now_millis!()
 		var $pending = crons.keep_oks(
 			|cron|
 				match Cron.parse(cron.schedule) {
@@ -42,12 +42,12 @@ CronTicker := [].{
 					# Nothing will ever be due: sleep until the server stops.
 					Err(Never) => Live.next!(3600000) != Gone
 					Ok(at) => {
-						wait = at - Time.now_millis!({})
+						wait = at - Time.now_millis!()
 						if (wait > 0) Live.next!(wait.to_u64_wrap()) != Gone else Bool.True
 					}
 				}
 			if $going {
-				fired = Time.now_millis!({})
+				fired = Time.now_millis!()
 				var $next = []
 				for each in $pending {
 					$next = $next.append(
@@ -74,11 +74,11 @@ queue! = |cron, due| {
 	key = "cron:${cron.name}:${(due // 1000).to_str()}"
 	params = [Text(cron.job), Text(cron.input), Text(key), Int(Registry.attempts!(cron.job).to_i64_wrap())]
 	queued =
-		if Queue.lite!({}) {
+		if Queue.lite!() {
 			Queue.told!(
 				Db.run!(
 					"insert into rocx_jobs (kind, input, unique_key, max_attempts, run_at, created_at) values ($1, $2, $3, $4, $5, $5) on conflict (unique_key) where state in ('queued', 'running') do nothing",
-					params.append(Int(Time.now_millis!({}))),
+					params.append(Int(Time.now_millis!())),
 				),
 			)
 		} else {

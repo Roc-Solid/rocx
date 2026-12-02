@@ -82,7 +82,7 @@ view! = |_|
 				<code>rocx build</code> finds the methods your modules define (<code>Actor.method</code>, at the top
 				of a module's block) and lists them in the program, so the server can run an actor when nobody
 				waits on it: for a tell or a timer. It also checks that each kind's name
-				(<code>{"name = |{}| \"…\""}</code>) is unique. Two methods of one kind with the same name stop the
+				(<code>{"name = || \"…\""}</code>) is unique. Two methods of one kind with the same name stop the
 				server at start.
 			</p>
 
@@ -105,7 +105,7 @@ view! = |_|
 				A method gets the actor itself, <code>me</code>: its key (<code>me.key()</code>) and its timers.
 				<code>{"me.after!(ms, method, input)"}</code> calls one of its kind's methods later (another kind's
 				doesn't compile) and returns the timer, which <code>Actor.cancel!</code> stops. To repeat, let each
-				call set the next. A method that names itself is a function of <code>{"{}"}</code>, because a value
+				call set the next. A method that names itself is a function of no arguments (<code>()</code>), because a value
 				can't be defined in terms of itself:
 			</p>
 			<Code title={"${Sources.platform_ticker.file}, in part"} source={Sources.platform_ticker.rocx} numbers={Bool.False} />

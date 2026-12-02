@@ -9,6 +9,6 @@ import ../../../../Store
 ## admin's session.
 get! : { request : Server.Request, params : {}, context : {} } => Try(Report.Admin, Endpoint.Refusal)
 get! = |_| {
-	admin = Status.admin!({})?
+	admin = Status.admin!()?
 	Ok(admin)
 }

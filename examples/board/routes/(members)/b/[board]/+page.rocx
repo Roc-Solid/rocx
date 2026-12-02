@@ -61,7 +61,7 @@ view! = |{ params }| {
 	}
 	(dragging!, set_dragging!) = create_signal!("")
 	(over!, set_over!) = create_signal!(Shared.nowhere)
-	search = use_search_params!({})
+	search = use_search_params!()
 	# A card's id, or `""`: what isn't a number opens nothing.
 	open! = create_memo!(
 		|| {

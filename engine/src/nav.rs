@@ -678,7 +678,7 @@ fn drawing(on: bool) {
 }
 
 /// A page drawn without its document (D-160): whether it could be. One whose component read a value
-/// outside its markup that wasn't in yet (its body: `home = home!({})`) needed the document's
+/// outside its markup that wasn't in yet (its body: `home = home!()`) needed the document's
 /// answers, as a browser's navigation brings them, so its document is asked for and the page made
 /// from it (the entry replaced, nothing scrolled). False then.
 fn drawn(to: &str) -> bool {

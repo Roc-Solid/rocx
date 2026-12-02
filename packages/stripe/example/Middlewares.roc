@@ -47,7 +47,7 @@ Middlewares := [].{
 	readers = Auth.required_with(
 		|{}, session|
 			match Accounts.user!(session.user) {
-				Ok(Found(user)) if Stripe.paid_for!(user.id, Plans.ebook!({})) => Ok({ user: user.id, email: user.email })
+				Ok(Found(user)) if Stripe.paid_for!(user.id, Plans.ebook!()) => Ok({ user: user.id, email: user.email })
 				Ok(Found(_)) => Err(Answer(Server.redirect("/")))
 				_ => Err(SignedOut)
 			},

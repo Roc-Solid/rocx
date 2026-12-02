@@ -33,7 +33,7 @@ Document := [].{
 				</head>
 				<body class="page">
 					<h1>A document</h1>
-					<p class="at">{Router.location!({}).path} ? {Router.location!({}).query}</p>
+					<p class="at">{Router.location!().path} ? {Router.location!().query}</p>
 					<button class="count" on:click={|| set_count!(count!() + 1)}>
 						Clicked {count!().to_str()} times
 					</button>

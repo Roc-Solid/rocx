@@ -5,7 +5,7 @@ import tools.JsonValue
 ## What an agent can read from the app, by URI (`notes://index`): reading one gives its contents,
 ## text or bytes. A family of them, whose URIs a template matches, is a `Template`.
 ##
-##     index = Resource.text("notes://index", "index", "text/markdown", |_| Ok(Notes.index_md!({})))
+##     index = Resource.text("notes://index", "index", "text/markdown", |_| Ok(Notes.index_md!()))
 Resource(ctx) := {
 	uri : Str,
 	name : Str,

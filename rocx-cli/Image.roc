@@ -40,8 +40,8 @@ Image := [].{
 	run! : Asked, Str => Try({}, [Exit(I32)])
 	run! = |asked, rocx| {
 		cwd = Fs.cwd!()
-		styled = Term.styled!({})
-		target = if (asked.target.is_empty()) Image.linux_of(Image.machine!({})) else asked.target
+		styled = Term.styled!()
+		target = if (asked.target.is_empty()) Image.linux_of(Image.machine!()) else asked.target
 		shown = Static.shown(cwd, asked.file)
 		Term.header!(styled, "rocx build --image", ["${Fs.basename(Fs.real!(asked.dir))} → ${shown}", asked.tag, "linux/${Image.arch_of(target)}"])
 		match Image.made!({ ..asked, target: target }, cwd, rocx) {
@@ -75,7 +75,7 @@ Image := [].{
 		work = Fs.join([asked.dir, "build", "image"])
 		release = Fs.join([work, "release"])
 		_ = Release.made!({ dir: asked.dir, out: release, target, opt: asked.opt }, cwd, rocx)?
-		Term.step!(Term.styled!({}), "image · one layer, gzipped", |{}| Image.written!(asked, work, release))
+		Term.step!(Term.styled!(), "image · one layer, gzipped", || Image.written!(asked, work, release))
 	}
 
 	## The image of the release in `release`, written to `asked.file` (its layer made in `work`).
@@ -118,7 +118,7 @@ Image := [].{
 		}
 		layer = Image.blob_of(zipped)
 		entrypoint = ["/app/server", "--host", "0.0.0.0"].concat(if (serves) ["--static", "/app/static"] else [])
-		config = Image.blob_of(Value.encode(Image.config_of({ arch: Image.arch_of(target), diff_id, entrypoint, created: Moment.to_iso_str(Time.now_ms!({}).to_i64_wrap()) })).to_utf8())
+		config = Image.blob_of(Value.encode(Image.config_of({ arch: Image.arch_of(target), diff_id, entrypoint, created: Moment.to_iso_str(Time.now_ms!().to_i64_wrap()) })).to_utf8())
 		manifest = Image.blob_of(Value.encode(Image.manifest_of(config, layer)).to_utf8())
 		archive = Image.tarred([
 			File({ path: "oci-layout", mode: Image.file_mode, bytes: "{\"imageLayoutVersion\":\"1.0.0\"}".to_utf8() }),
@@ -306,8 +306,8 @@ Image := [].{
 	}
 
 	## This machine's processor, as `uname -m` says it.
-	machine! : {} => Str
-	machine! = |{}|
+	machine! : () => Str
+	machine! = ||
 		match Cmd.new("uname").args(["-m"]).output!() {
 			Ok(ran) if ran.code == 0 => Text.trim(ran.stdout)
 			_ => ""

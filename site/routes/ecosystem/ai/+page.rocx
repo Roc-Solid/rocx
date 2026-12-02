@@ -96,7 +96,7 @@ view! = |_|
 			<p>
 				Or give each in <code>{"Ai.plugin({ key!, model, base_url })"}</code>, which wins over the
 				environment. The key is a secret, so its option is a function, called once as the server
-				starts (<code>{"key!: |{}| Vault.anthropic_key!({})"}</code>): a secret is never a value in the
+				starts (<code>{"key!: || Vault.anthropic_key!()"}</code>): a secret is never a value in the
 				code. The address is a value, <code>""</code> for the variable; the model a tag,
 				<code>Default</code> for the one above.
 			</p>
@@ -104,7 +104,7 @@ view! = |_|
 				<table>
 					<thead><tr><th>Variable</th><th>Or the option</th><th>Default</th></tr></thead>
 					<tbody>
-						<tr><td><code>ANTHROPIC_API_KEY</code></td><td><code>{"key! : {} => Str"}</code></td><td>none: outside <code>--dev</code> the server doesn't start</td></tr>
+						<tr><td><code>ANTHROPIC_API_KEY</code></td><td><code>{"key! : () => Str"}</code></td><td>none: outside <code>--dev</code> the server doesn't start</td></tr>
 						<tr><td><code>ANTHROPIC_BASE_URL</code></td><td><code>base_url</code></td><td><code>https://api.anthropic.com</code></td></tr>
 					</tbody>
 				</table>
@@ -235,7 +235,7 @@ view! = |_|
 				</li>
 				<li>
 					<strong><code>Ai.schema</code> is a value</strong>, made where the type is known, like
-					<code>{"McpHttp.openapi({})"}</code>.
+					<code>{"McpHttp.openapi()"}</code>.
 				</li>
 			</ul>
 						<p>

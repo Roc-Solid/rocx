@@ -12,13 +12,13 @@ import Uptime
 Status := [].{
 
 	## The status page.
-	overview! : {} => Try(Report.Overview, Store.Problem)
-	overview! = |{}| {
-		clock = Store.now!({})?
-		rows = Store.rows!({})?
-		tallies = Store.last_day!({})?
-		days = Store.days!({})?
-		hourly = Store.hourly!({})?
+	overview! : () => Try(Report.Overview, Store.Problem)
+	overview! = || {
+		clock = Store.now!()?
+		rows = Store.rows!()?
+		tallies = Store.last_day!()?
+		days = Store.days!()?
+		hourly = Store.hourly!()?
 		found = Store.incidents!(0)?
 		labels = Days.back(clock.today, 90)
 		monitors = rows.map(|row| { row, monitor: summary(row, { labels, tallies, days, hourly }) })
@@ -38,9 +38,9 @@ Status := [].{
 	detail! : I64 => Try(Report.Detail, Store.Problem)
 	detail! = |id| {
 		about = Store.about!(id)?
-		overview = Status.overview!({})?
+		overview = Status.overview!()?
 		monitor = overview.groups.join_map(|group| group.monitors).find_first(|each| each.id == id) ?? missing(about.name)
-		clock = Store.now!({})?
+		clock = Store.now!()?
 		latency = Store.latency!(id)?
 		failed = Store.failures!(id)?
 		recent = Store.recent!(id)?
@@ -84,11 +84,11 @@ Status := [].{
 	}
 
 	## The admin's page.
-	admin! : {} => Try(Report.Admin, Store.Problem)
-	admin! = |{}| {
-		rows = Store.admin_rows!({})?
+	admin! : () => Try(Report.Admin, Store.Problem)
+	admin! = || {
+		rows = Store.admin_rows!()?
 		found = Store.incidents!(0)?
-		subscribers = Store.subscriber_count!({})?
+		subscribers = Store.subscriber_count!()?
 		broken : Try(Bool, [NotFound, BadValue(Str)])
 		broken = Kv.get!(Status.broken_key)
 		Ok({

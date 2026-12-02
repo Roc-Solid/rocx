@@ -9,7 +9,7 @@ import "migrations/0001_tables.sql" as tables : Str
 program = {
 	# The context is what the server was started with (`--context-file`), as it was before `init!`.
 	init!: |started| Ok(started),
-	respond!: |_, _| Server.response({ body: Text(Store.all!({})) }),
+	respond!: |_, _| Server.response({ body: Text(Store.all!()) }),
 	database: Sqlite("data/check.db"),
 	migrations: [{ name: "0001_tables.sql", sql: tables }],
 	actors: [],

@@ -95,7 +95,7 @@ view! = |_|
 			This site is static, so nothing here serves MCP. While the site was built, this page sent the server
 			above these requests, as a client would; the answers are as they came back (indented for reading).
 		</p>
-		{...McpTemperatures.exchanges!({}).map_with_index(
+		{...McpTemperatures.exchanges!().map_with_index(
 			|exchange, index|
 				<details class="mcp-exchange" open={index == 0}>
 					<summary>{exchange.title}</summary>
@@ -124,18 +124,18 @@ view! = |_|
 				<thead><tr><th>McpHttp.</th><th>What it is</th></tr></thead>
 				<tbody>
 					<tr><td><code>respond!(server, request, context)</code></td><td>The answer to one request to the MCP route, for its route file's <code>respond!</code>.</td></tr>
-					<tr><td><code>endpoint(Api.x, about, McpHttp.openapi({"{}"}))</code></td><td>An endpoint as a tool. <code>Api.x</code>, in <code>Generated/Api</code> (its contract), is the function from the endpoint's path params to the endpoint. The tool's arguments are one object, read both as the path's params and as the body (<code>{"{ \"id\": \"7\", \"tags\": [\"work\"] }"}</code> for <code>Api.put_api_notes_id_tags</code>); an endpoint with no params takes its body alone. It is sent with the MCP request's headers. The endpoint's answer is the tool's, and a refusal (<code>NotFound</code>, <code>BadRequest</code>, its middleware's 401) goes back to the model as a tool error. A body field with the same name as a path param is a problem <code>Mcp.problems</code> reports.</td></tr>
-					<tr><td><code>function(Module.name!, about, McpHttp.openapi({"{}"}))</code></td><td>A function of the app's own, <code>{"arg => result"}</code>, as a tool, run inside the MCP request, behind the MCP route's middleware. An argument that isn't a record is the arguments' <code>input</code> field.</td></tr>
-					<tr><td><code>tool(about, handler!, McpHttp.openapi({"{}"}))</code></td><td>A handler written for the tool, <code>{"arg, Caller(c) => Try(result, Str)"}</code>, its schemas written from its types.</td></tr>
+					<tr><td><code>endpoint(Api.x, about, McpHttp.openapi())</code></td><td>An endpoint as a tool. <code>Api.x</code>, in <code>Generated/Api</code> (its contract), is the function from the endpoint's path params to the endpoint. The tool's arguments are one object, read both as the path's params and as the body (<code>{"{ \"id\": \"7\", \"tags\": [\"work\"] }"}</code> for <code>Api.put_api_notes_id_tags</code>); an endpoint with no params takes its body alone. It is sent with the MCP request's headers. The endpoint's answer is the tool's, and a refusal (<code>NotFound</code>, <code>BadRequest</code>, its middleware's 401) goes back to the model as a tool error. A body field with the same name as a path param is a problem <code>Mcp.problems</code> reports.</td></tr>
+					<tr><td><code>function(Module.name!, about, McpHttp.openapi())</code></td><td>A function of the app's own, <code>{"arg => result"}</code>, as a tool, run inside the MCP request, behind the MCP route's middleware. An argument that isn't a record is the arguments' <code>input</code> field.</td></tr>
+					<tr><td><code>tool(about, handler!, McpHttp.openapi())</code></td><td>A handler written for the tool, <code>{"arg, Caller(c) => Try(result, Str)"}</code>, its schemas written from its types.</td></tr>
 					<tr><td><code>Caller(c)</code></td><td>What a handler gets: <code>{"{ request, context, progress! }"}</code>. <code>context</code> is what the middleware passed on, such as who is asking.</td></tr>
 					<tr><td><code>About</code></td><td>A tool's <code>{"{ name, description }"}</code>, and optionally <code>title</code> and <code>tags</code> (the names of the tags in its types' unions, for their schemas).</td></tr>
 					<tr><td><code>response(answer)</code></td><td>One of the protocol's answers (<code>Bearer.challenge(…)</code>) as a <code>Server.Response</code>.</td></tr>
-					<tr><td><code>{"openapi({})"}</code></td><td>The OpenAPI package's schema writers (<code>OpenApi</code>'s), as a record.</td></tr>
+					<tr><td><code>{"openapi()"}</code></td><td>The OpenAPI package's schema writers (<code>OpenApi</code>'s), as a record.</td></tr>
 				</tbody>
 			</table>
 		</TableWrap>
 		<p>
-			<code>{"McpHttp.openapi({})"}</code> is always the same argument: packages/openapi's schema writers, passed
+			<code>{"McpHttp.openapi()"}</code> is always the same argument: packages/openapi's schema writers, passed
 			as a value. A compiler limit means one generic function can't both read a type with <code>Json</code>
 			and describe it with <code>OpenApi</code> (each needs its own <code>parser_for</code> on the type), so
 			the writers are passed in where the types are known. The package's <code>PROPOSALS.md</code>, 2, has
@@ -159,7 +159,7 @@ view! = |_|
 			written from them. Hints say what it does:
 		</p>
 		<Code
-			source={"convert! : { celsius : Dec }, McpHttp.Caller(Context) => Try({ fahrenheit : Dec }, Str)\nconvert! = |{ celsius }, _|\n\tif (celsius < -273.15) Err(\"Below absolute zero\") else Ok({ fahrenheit: celsius * 9.0 / 5.0 + 32.0 })\n\nMcpHttp.tool({ name: \"convert\", description: \"Celsius to Fahrenheit\" }, convert!, McpHttp.openapi({})).read_only()"}
+			source={"convert! : { celsius : Dec }, McpHttp.Caller(Context) => Try({ fahrenheit : Dec }, Str)\nconvert! = |{ celsius }, _|\n\tif (celsius < -273.15) Err(\"Below absolute zero\") else Ok({ fahrenheit: celsius * 9.0 / 5.0 + 32.0 })\n\nMcpHttp.tool({ name: \"convert\", description: \"Celsius to Fahrenheit\" }, convert!, McpHttp.openapi()).read_only()"}
 			numbers={Bool.False}
 		/>
 		<ul>
@@ -200,7 +200,7 @@ view! = |_|
 
 		<Heading id="resources">Resources, templates, prompts</Heading>
 		<Code
-			source={"resources: [Resource.text(\"notes://index\", \"index\", \"text/markdown\", |_| Ok(Notes.index!({})))],\ntemplates: [Template.new(\"notes://note/{id}\", \"note\", read_note!).described(\"A note, by its id\")],\nprompts: [Prompt.new(\"summarize\", \"Summarizes a note\", [Prompt.argument(\"id\", \"The note's id\")], |args, _|\n\tOk({ description: \"\", messages: [Prompt.user(\"Summarize note \${args.get(\"id\") ?? \"\"}.\")] }))],"}
+			source={"resources: [Resource.text(\"notes://index\", \"index\", \"text/markdown\", |_| Ok(Notes.index!()))],\ntemplates: [Template.new(\"notes://note/{id}\", \"note\", read_note!).described(\"A note, by its id\")],\nprompts: [Prompt.new(\"summarize\", \"Summarizes a note\", [Prompt.argument(\"id\", \"The note's id\")], |args, _|\n\tOk({ description: \"\", messages: [Prompt.user(\"Summarize note \${args.get(\"id\") ?? \"\"}.\")] }))],"}
 			numbers={Bool.False}
 		/>
 		<ul>

@@ -9,7 +9,7 @@ import ../../../Plans
 ## the plan they are subscribed to ("" for none).
 get! : { request : Server.Request, params : {}, context : Middlewares.Visitor } => Try({ email : Str, plans : List({ name : Str, price : Str, subscription : Bool, cost : Str, blurb : Str }), current : Str }, Endpoint.Refusal)
 get! = |{ context, .. }| {
-	plans = Plans.all!({})
+	plans = Plans.all!()
 	match context.signed {
 		SignedIn(session) =>
 			match Accounts.user!(session.user) {

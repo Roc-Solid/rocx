@@ -7,7 +7,7 @@ import email.Email
 ## GET /api/sign-in: what the page offers besides an address: the providers set up, and whether the dev
 ## sign-in is open (under `--dev`).
 get! : { request : Server.Request, params : {}, context : {} } => Try({ providers : List({ name : Str, label : Str, path : Str }), dev : Bool }, Endpoint.Refusal)
-get! = |_| Ok({ providers: Auth.providers!({}), dev: Auth.dev_sign_in!({}) })
+get! = |_| Ok({ providers: Auth.providers!(), dev: Auth.dev_sign_in!() })
 
 ## POST /api/sign-in, from its form: a sign-in link mailed to `email` (packages/email: the dev mailbox
 ## when the server has no SMTP server), going on to `then`.

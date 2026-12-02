@@ -5,5 +5,5 @@ app [main!] { pf: platform "../../platform/main.roc" }
 import pf.Html
 import Pending
 
-main! : {} => Html
-main! = |{}| Pending.view!({})
+main! : () => Html
+main! = || Pending.view!({})

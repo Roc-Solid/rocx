@@ -37,14 +37,14 @@ CardPanel := [].{
 			</div>
 			{match Board.shown_card(board!().cards, card) {
 				Ok(found) => <Editor found!={found} shared={shared} />
-				Err(_) => CardPanel.gone({})
+				Err(_) => CardPanel.gone()
 			}}
 		</aside>
 	}
 
 	## A card that isn't on the board (archived, deleted, or never there).
-	gone : {} -> Html
-	gone = |{}|
+	gone : () -> Html
+	gone = ||
 		<div class="gone">
 			<h2 id="panel-title">This card isn't on the board</h2>
 			<p>Someone archived or deleted it, or the link is old. The board's archive, below its columns, has the archived ones.</p>
@@ -190,7 +190,7 @@ Editor := [].{
 		create_effect!(|| (editor!(), token!()), |(holder, _)| if (holder.is_empty()) take!() else {})
 		on_settled!(
 			|| {
-				set_token!(Time.now_nanos!({}).to_str())
+				set_token!(Time.now_nanos!().to_str())
 				_ = set_interval!(Board.renew_every, take!)
 				Browser.focus!("card-title")
 			},

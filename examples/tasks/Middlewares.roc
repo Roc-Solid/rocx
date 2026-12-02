@@ -37,9 +37,9 @@ Middlewares := [].{
 	logged = Middleware.make(
 		|request, context, next!| {
 			me = context.me
-			started = Time.now_millis!({})
+			started = Time.now_millis!()
 			answer = next!(request, context)
-			ms = Time.now_millis!({}) - started
+			ms = Time.now_millis!() - started
 			if answer.status >= 500 {
 				Log.error!("failed", { method: Server.method_name(request.method), path: request.path, status: answer.status, ms, me, error: Server.body_text(answer) })
 			} else {

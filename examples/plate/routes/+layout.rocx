@@ -12,10 +12,10 @@ import ../Generated/Styles
 ## the section you are in (`aria-current`, D-086: `page` on its page, `true` on one under it, as
 ## `/recipes/7`); the diary's tab says its own, since its days (`/days/…`) aren't under `/`.
 view! = |{ meta, children, .. }| {
-	story! = create_memo!(|| Router.location!({}).path.starts_with("/__rocx/stories/"))
+	story! = create_memo!(|| Router.location!().path.starts_with("/__rocx/stories/"))
 	diary! = create_memo!(
 		|| {
-			path = Router.location!({}).path
+			path = Router.location!().path
 			path == Paths.root or path.starts_with("/days/")
 		},
 	)

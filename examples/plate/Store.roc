@@ -20,33 +20,33 @@ Store := [].{
 
 	## Now, in the profile's time zone: seconds since the epoch as its clocks read them (a zone
 	## the zone database doesn't have is UTC). SQLite's `date($1, 'unixepoch')` is today there.
-	local_now! : {} => Try(I64, Problem)
-	local_now! = |{}| {
+	local_now! : () => Try(I64, Problem)
+	local_now! = || {
 		rows : List({ timezone : Str })
 		rows = Db.all!("select timezone from profile", [])?
 		zone = rows.first().map_ok(|row| row.timezone) ?? "UTC"
-		now = Time.now_millis!({})
+		now = Time.now_millis!()
 		Ok(now // 1000 + (Time.offset!(zone, now) ?? 0))
 	}
 
 	## Today, in the profile's time zone (`2026-11-22`).
-	today! : {} => Try(Str, Problem)
-	today! = |{}| {
+	today! : () => Try(Str, Problem)
+	today! = || {
 		row : { today : Str }
-		row = Db.one!("select date($1, 'unixepoch') as today", [Int(Store.local_now!({})?)])?
+		row = Db.one!("select date($1, 'unixepoch') as today", [Int(Store.local_now!()?)])?
 		Ok(row.today)
 	}
 
 	## The hour it is now, in the profile's time zone (0 to 23): which meal the time suggests.
-	hour! : {} => Try(U64, Problem)
-	hour! = |{}| {
-		local = Store.local_now!({})?
+	hour! : () => Try(U64, Problem)
+	hour! = || {
+		local = Store.local_now!()?
 		Ok(((local % 86_400 + 86_400) % 86_400 // 3_600).to_u64_wrap())
 	}
 
 	## The meal the time of day suggests.
-	meal_now! : {} => Try(Plate.Meal, Problem)
-	meal_now! = |{}| Ok(Plate.meal_at(Store.hour!({})?))
+	meal_now! : () => Try(Plate.Meal, Problem)
+	meal_now! = || Ok(Plate.meal_at(Store.hour!()?))
 
 	## The diary's day `day` (`2026-11-22`): its entries, in the order they were logged, the days
 	## either side, today, and the target. Not a day: `NotFound`.
@@ -61,8 +61,8 @@ Store := [].{
 			[Text(day)],
 		)?
 		entries = rows.map(|row| { id: row.id, meal: Plate.meal_of(row.meal), food: row.food, name: row.name, amount: row.amount, grams: row.grams, kcal: row.kcal, protein: row.protein, carbs: row.carbs, fat: row.fat })
-		today = Store.today!({})?
-		target = Store.aim!({})?
+		today = Store.today!()?
+		target = Store.aim!()?
 		Ok({ day, today, previous: sides.previous, next: sides.next, entries, target })
 	}
 
@@ -187,7 +187,7 @@ Store := [].{
 	add_food! : { source : Plate.Source, name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) } => Try(I64, Problem)
 	add_food! = |food|
 		Db.transaction!(
-			|{}| {
+			|| {
 				extra = |nutrient| food.extras.find_first(|each| each.nutrient == nutrient).map_ok(|each| Dec(each.amount)) ?? Null
 				row : { id : I64 }
 				row = Db.one!(
@@ -221,8 +221,8 @@ Store := [].{
 	# ---- Recipes ----
 
 	## Every recipe, by name: what a serving has.
-	recipes! : {} => Try(List(Plate.Card), Problem)
-	recipes! = |{}| {
+	recipes! : () => Try(List(Plate.Card), Problem)
+	recipes! = || {
 		rows : List(Plate.Card)
 		rows = Db.all!(
 			"select r.id, r.food_id as food, r.name, r.servings, round(coalesce((select sum(i.grams * f.kcal / 100) from ingredients i join foods f on f.id = i.food_id where i.recipe_id = r.id), 0) * 1.0 / r.servings, 2) as kcal, (select count(*) from ingredients i where i.recipe_id = r.id) as ingredients from recipes r order by lower(r.name), r.id",
@@ -249,7 +249,7 @@ Store := [].{
 	add_recipe! : { name : Str, servings : I64 } => Try(I64, Problem)
 	add_recipe! = |{ name, servings }|
 		Db.transaction!(
-			|{}| {
+			|| {
 				food : { id : I64 }
 				food = Db.one!("insert into foods (source, name, kcal, protein, carbs, fat) values ('recipe', $1, 0, 0, 0, 0) returning id", [Text(name)])?
 				recipe : { id : I64 }
@@ -263,7 +263,7 @@ Store := [].{
 	save_recipe! : I64, { name : Str, servings : I64, notes : Str } => Try({}, Problem)
 	save_recipe! = |id, { name, servings, notes }|
 		Db.transaction!(
-			|{}| {
+			|| {
 				changed = Db.run!("update recipes set name = $2, servings = $3, notes = $4 where id = $1", [Int(id), Text(name), Int(servings), Text(notes)])?
 				if changed == 0 {
 					Err(NotFound)
@@ -278,7 +278,7 @@ Store := [].{
 	add_ingredient! : I64, { food : Str, grams : Dec } => Try({}, Problem)
 	add_ingredient! = |id, { food, grams }|
 		Db.transaction!(
-			|{}| {
+			|| {
 				changed = Db.run!(
 					"insert into ingredients (recipe_id, food_id, grams, position) select r.id, f.id, $3, (select coalesce(max(position) + 1, 0) from ingredients where recipe_id = r.id) from recipes r join foods f on f.id = $2 and f.id <> r.food_id where r.id = $1",
 					[Int(id), Int(number(food)?), Dec(grams)],
@@ -291,7 +291,7 @@ Store := [].{
 	remove_ingredient! : Str => Try(Str, Problem)
 	remove_ingredient! = |id|
 		Db.transaction!(
-			|{}| {
+			|| {
 				rows : List({ recipe : I64 })
 				rows = Db.all!("delete from ingredients where id = $1 returning recipe_id as recipe", [Int(number(id)?)])?
 				match rows.first() {
@@ -334,8 +334,8 @@ Store := [].{
 	# ---- Targets and trends ----
 
 	## The profile the targets are worked out from.
-	profile! : {} => Try(Plate.Profile, Problem)
-	profile! = |{}| {
+	profile! : () => Try(Plate.Profile, Problem)
+	profile! = || {
 		row : { sex : Str, birth_year : I64, height_cm : Dec, weight_kg : Dec, activity : Str, goal : Str, kcal_target : Dec, timezone : Str }
 		row = Db.one!("select sex, birth_year, height_cm, weight_kg, activity, goal, kcal_target, timezone from profile", [])?
 		Ok({ sex: Plate.sex_of(row.sex), birth_year: row.birth_year, height_cm: row.height_cm, weight_kg: row.weight_kg, activity: Plate.activity_of(row.activity), goal: Plate.goal_of(row.goal), kcal_target: row.kcal_target, timezone: row.timezone })
@@ -345,7 +345,7 @@ Store := [].{
 	## `BadZone`.
 	save_profile! : Plate.Profile => Try({}, [BadZone, NotFound, DbErr(Str), BadRow(Str)])
 	save_profile! = |profile| {
-		known = Time.offset!(profile.timezone, Time.now_millis!({})).is_ok()
+		known = Time.offset!(profile.timezone, Time.now_millis!()).is_ok()
 		if known {
 			_ = Db.run!(
 				"update profile set sex = $1, birth_year = $2, height_cm = $3, weight_kg = $4, activity = $5, goal = $6, kcal_target = $7, timezone = $8",
@@ -358,10 +358,10 @@ Store := [].{
 	}
 
 	## Today's target, from the profile, in this year (for its age).
-	aim! : {} => Try(Plate.Nutrients, Problem)
-	aim! = |{}| {
-		profile = Store.profile!({})?
-		today = Store.today!({})?
+	aim! : () => Try(Plate.Nutrients, Problem)
+	aim! = || {
+		profile = Store.profile!()?
+		today = Store.today!()?
 		year = Date.from_iso_str(today).map_ok(|date| date.year) ?? 2026
 		Ok(Plate.aim(profile, year))
 	}
@@ -370,7 +370,7 @@ Store := [].{
 	## day with none).
 	totals! : U64 => Try(List(Plate.Totals), Problem)
 	totals! = |days| {
-		local = Store.local_now!({})?
+		local = Store.local_now!()?
 		Db.all!(
 			"with recursive d (day) as (select date($2, 'unixepoch', '-' || ($1 - 1) || ' days') union all select date(day, '+1 day') from d where day < date($2, 'unixepoch')) select d.day as day, round(coalesce(sum(e.kcal), 0), 2) as kcal, round(coalesce(sum(e.protein), 0), 2) as protein, round(coalesce(sum(e.carbs), 0), 2) as carbs, round(coalesce(sum(e.fat), 0), 2) as fat from d left join entries e on e.day = d.day group by d.day order by d.day",
 			[Int(days.to_i64_wrap()), Int(local)],
@@ -381,7 +381,7 @@ Store := [].{
 	## The weights of the last `days` days, oldest first.
 	weights! : U64 => Try(List(Plate.Weight), Problem)
 	weights! = |days| {
-		local = Store.local_now!({})?
+		local = Store.local_now!()?
 		Db.all!(
 			"select day, kg from weights where day > date($2, 'unixepoch', '-' || $1 || ' days') order by day",
 			[Int(days.to_i64_wrap()), Int(local)],
@@ -394,7 +394,7 @@ Store := [].{
 	weigh! = |day, kg| {
 		_ = Date.from_iso_str(day).map_err(|_| NotFound)?
 		Db.transaction!(
-			|{}| {
+			|| {
 				_ = Db.run!("insert into weights (day, kg) values ($1, $2) on conflict (day) do update set kg = excluded.kg", [Text(day), Dec(kg)])?
 				_ = Db.run!("update profile set weight_kg = $2 where not exists (select 1 from weights where day > $1)", [Text(day), Dec(kg)])?
 				Ok({})

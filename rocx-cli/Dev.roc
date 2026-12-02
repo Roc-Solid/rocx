@@ -36,14 +36,14 @@ Dev := [].{
 	## what it says first.
 	Plan : {
 		label : Str,
-		header! : {} => {},
+		header! : () => {},
 		base : Str,
 		watch : List(Str),
 		skip : List(Str),
 		edited! : Str => Bool,
-		build! : {} => Try({}, [Failed(Str)]),
+		build! : () => Try({}, [Failed(Str)]),
 		serve : Cmd,
-		started! : {} => {},
+		started! : () => {},
 		check : [Run(Cmd), Nothing],
 	}
 
@@ -53,9 +53,9 @@ Dev := [].{
 	run! = |plan| {
 		var $server = Down
 		var $checking = Idle
-		styled = Term.styled!({})
-		(plan.header!)({})
-		match (plan.build!)({}) {
+		styled = Term.styled!()
+		(plan.header!)()
+		match (plan.build!)() {
 			Ok({}) => {
 				$server = Dev.start!(plan)
 				$checking = Dev.check!(plan, Idle)
@@ -91,7 +91,7 @@ Dev := [].{
 					# Plain, the line an editor reads as a build's start (editors/vscode/reports.js).
 					_ = Stderr.line!(if (styled) "  ${Term.cyan(styled, "↻")} ${$pending}" else "${plan.label}: ${$pending} changed")
 					$pending = ""
-					match (plan.build!)({}) {
+					match (plan.build!)() {
 						Ok({}) =>
 							match $server {
 								Up(child) => {
@@ -146,11 +146,11 @@ Dev := [].{
 	start! = |plan|
 		match plan.serve.spawn!() {
 			Ok(child) => {
-				(plan.started!)({})
+				(plan.started!)()
 				Up(child)
 			}
 			Err(CantStart(why)) => {
-				styled = Term.styled!({})
+				styled = Term.styled!()
 				if styled {
 					Term.warn!(styled, "the server didn't start: ${why}")
 				} else {
@@ -290,8 +290,8 @@ Dev := [].{
 		server_flags = $passed.concat(Hosts.env_file!($passed))
 		Dev.run!({
 			label: "rocx dev",
-			header!: |{}| {
-				styled = Term.styled!({})
+			header!: || {
+				styled = Term.styled!()
 				if styled {
 					Dev.banner!(styled, Fs.basename(dir), $port, $lan, Fs.read_or_empty!(main))
 				} else {
@@ -302,9 +302,9 @@ Dev := [].{
 			watch: [dir].concat(Dev.tree_packages!(dir)),
 			skip: ["build", "dist", "Generated", "node_modules", "static"],
 			edited!: |path| Dev.app_edit!(path),
-			build!: |{}| Dev.build_app!({ dir, shown, main, client, server, tools, phone, opt: $opt }),
+			build!: || Dev.build_app!({ dir, shown, main, client, server, tools, phone, opt: $opt }),
 			serve: Cmd.new(server).args(["--port", $port, "--dev"].concat(lan_host).concat(statics).concat(server_flags)),
-			started!: |{}|
+			started!: ||
 				match phone {
 					On(found) => Dev.phone_publish!(found)
 					Off => {}
@@ -325,7 +325,7 @@ Dev := [].{
 	check_app! = |args, rocx| {
 		# At a terminal: a header, a step for each program, and what was found (D-107); elsewhere (an
 		# editor's task, a script) the compiler's reports as they come, on standard output.
-		styled = Term.styled!({})
+		styled = Term.styled!()
 		if styled {
 			Term.header!(styled, "rocx check", [Fs.basename(Fs.real!(Fs.resolve(Fs.cwd!(), [args.first() ?? "."])))])
 		}
@@ -546,7 +546,7 @@ Dev := [].{
 			Err(Failed(message)) => {
 				# The phone shows why on its red screen until the next build.
 				match a.phone {
-					On(phone) => Dev.phone_latest!(phone, "latest.json", Dev.epoch_ms!({}).to_str(), "", message, "")
+					On(phone) => Dev.phone_latest!(phone, "latest.json", Dev.epoch_ms!().to_str(), "", message, "")
 					Off => {}
 				}
 				Err(Failed(message))
@@ -556,18 +556,18 @@ Dev := [].{
 
 	build_all! : { dir : Str, shown : Str, main : Str, client : Str, server : Str, tools : Tools, phone : [On(Phone), Off], opt : Str } => Try({}, [Failed(Str)])
 	build_all! = |a| {
-		styled = Term.styled!({})
+		styled = Term.styled!()
 		if !styled {
 			# Plain, the lines an editor reads as a build's end (editors/vscode/reports.js).
-			started = Time.now_ms!({})
+			started = Time.now_ms!()
 			Dev.build_steps!(a)?
-			_ = Stderr.line!("rocx dev: built ${a.shown} in ${Dev.seconds(Time.now_ms!({}) - started)} s")
+			_ = Stderr.line!("rocx dev: built ${a.shown} in ${Dev.seconds(Time.now_ms!() - started)} s")
 			return Ok({})
 		}
 		step = Term.begin!(styled, "building")
 		match Dev.build_steps!(a) {
 			Ok({}) => {
-				Term.done_as!(step, "built ${Term.dim(styled, "in ${Term.took(Time.now_ms!({}) - step.started)}")}")
+				Term.done_as!(step, "built ${Term.dim(styled, "in ${Term.took(Time.now_ms!() - step.started)}")}")
 				Ok({})
 			}
 			Err(failed) => {
@@ -716,8 +716,8 @@ Dev := [].{
 
 	## Milliseconds since the epoch: a build's name, unique across runs of rocx dev, and when it was
 	## made, which the dev client compares with its own clock.
-	epoch_ms! : {} => U64
-	epoch_ms! = |{}| Time.now_ns!({}) // 1_000_000
+	epoch_ms! : () => U64
+	epoch_ms! = || Time.now_ns!() // 1_000_000
 
 	## FNV-1a, 64 bits, in hex, of `inputs` joined by NULs: native/core/build.rs's fingerprint.
 	fnv : List(Str) -> Str
@@ -745,7 +745,7 @@ Dev := [].{
 			_ = Fs.write!(source, "/* libhost.so's name, for the app's library to need: the dev client has the real one. */\n")
 			Dev.quiet!(Cmd.new(phone.clang).args(["-shared", "-o", stub, "-Wl,-soname,libhost.so", source]), "the phone's stub libhost.so")?
 		}
-		build = Dev.epoch_ms!({}).to_str()
+		build = Dev.epoch_ms!().to_str()
 		file = "app-${build}.so"
 		dir = Fs.join([phone.served, "rocx", "android"])
 		before = Fs.entries!(dir).keep_if(|name| name.starts_with("app-") and name.ends_with(".so"))
@@ -803,7 +803,7 @@ Dev := [].{
 	## the app's phone halves (`halves`, a dex; "" for none).
 	phone_latest! : Phone, Str, Str, Str, Str, Str => {}
 	phone_latest! = |phone, name, build, file, error, halves| {
-		json = "{\"build\":${Text.json_string(build)},\"file\":${Text.json_string(file)},\"fingerprint\":${Text.json_string(phone.fingerprint)},\"built\":${Dev.epoch_ms!({}).to_str()},\"error\":${Text.json_string(error)},\"halves\":${Text.json_string(halves)}}\n"
+		json = "{\"build\":${Text.json_string(build)},\"file\":${Text.json_string(file)},\"fingerprint\":${Text.json_string(phone.fingerprint)},\"built\":${Dev.epoch_ms!().to_str()},\"error\":${Text.json_string(error)},\"halves\":${Text.json_string(halves)}}\n"
 		latest = Fs.join([phone.served, "rocx", "android", name])
 		_ = Fs.write!("${latest}.building", json)
 		_ = File.rename!("${latest}.building", latest)
@@ -889,7 +889,7 @@ Dev := [].{
 	## the page) where it isn't installed; and the page's address as a QR code, here.
 	phone_page! : Phone, Str, Str => {}
 	phone_page! = |phone, port, apk| {
-		address = Dev.lan_address!({})
+		address = Dev.lan_address!()
 		if address.is_empty() {
 			_ = Stderr.line!("rocx dev --android: no address on this network found (Wi-Fi off?); set ROCX_LAN_IP")
 			return {}
@@ -936,8 +936,8 @@ Dev := [].{
 
 	## This computer's address on its network: $ROCX_LAN_IP, else the Wi-Fi's or Ethernet's (macOS's
 	## `ipconfig getifaddr`, Linux's `hostname -I`); "" with none.
-	lan_address! : {} => Str
-	lan_address! = |{}| {
+	lan_address! : () => Str
+	lan_address! = || {
 		match Env.var!("ROCX_LAN_IP") {
 			Ok(given) if !given.is_empty() => return given
 			_ => {}
@@ -1019,7 +1019,7 @@ Dev := [].{
 	tools! : Str => Try(Tools, [Failed(Str)])
 	tools! = |rocx| {
 		Hosts.sync_shared!(rocx)
-		Ok({ rocx, roc: Hosts.roc!(rocx)?, zig: Hosts.zig!(rocx), target: Hosts.native_target!({}) })
+		Ok({ rocx, roc: Hosts.roc!(rocx)?, zig: Hosts.zig!(rocx), target: Hosts.native_target!() })
 	}
 
 	## `roc build`, its reports pointed into the .rocx files (as `rocx check` does). Roc exits 1 on an

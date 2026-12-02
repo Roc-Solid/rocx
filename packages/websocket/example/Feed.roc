@@ -10,8 +10,8 @@ Feed := [].{
 
 	## The feed's address, FEED_URL (`ws://…` or `wss://…`). main.roc's `init!` asks for it as the
 	## server starts, and its `Err` stops the server: without it there is nothing to follow.
-	url! : {} => Try(Str, [NoFeed(Str)])
-	url! = |{}|
+	url! : () => Try(Str, [NoFeed(Str)])
+	url! = ||
 		match Env.var!("FEED_URL") {
 			Ok(url) => Ok(url)
 			Err(NotFound) => Err(NoFeed("FEED_URL isn't set: the feed's address, ws://… or wss://…"))
@@ -20,7 +20,7 @@ Feed := [].{
 	## A connection to `path` on the feed, the token in its `Authorization` header.
 	connect! : Str => Try(WebSocket, [WsErr(Str), NoFeed(Str)])
 	connect! = |path| {
-		url = Feed.url!({})?
+		url = Feed.url!()?
 		token = Env.var!("FEED_TOKEN") ?? ""
 		Ok(WebSocket.connect!("${url}${path}", [{ name: "Authorization", value: "Bearer ${token}" }])?)
 	}
@@ -29,7 +29,7 @@ Feed := [].{
 	## `beat_ms`; then a close. If the feed closes first, its last line says how.
 	listen! : WebSocket, U64, U64 => Try({ heard : List(Str), beats : U64 }, [WsErr(Str)])
 	listen! = |socket, ms, beat_ms| {
-		start = Time.now_millis!({})
+		start = Time.now_millis!()
 		end = start + ms.to_i64_wrap()
 		var $socket = socket
 		var $heard = []
@@ -50,7 +50,7 @@ Feed := [].{
 				Closed({ code, reason }) => return Ok({ heard: $heard.append("closed ${code.to_str()} ${reason}"), beats: $beats })
 				Quiet => {}
 			}
-			$now = Time.now_millis!({})
+			$now = Time.now_millis!()
 			if $now >= $next_beat and $now < end {
 				$beats = $beats + 1
 				$socket.send!("{\"op\":1,\"d\":${$beats.to_str()}}")?

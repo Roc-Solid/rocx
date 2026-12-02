@@ -41,11 +41,11 @@ It reads these as the server starts, once, unless the app gives a function of it
 
 | Variable | Or | What it is |
 | --- | --- | --- |
-| `APP_SECRET` | the plugin's `app_secret! : {} => Str` | The app's secret, at least 32 characters, for two-factor sign-in |
+| `APP_SECRET` | the plugin's `app_secret! : () => Str` | The app's secret, at least 32 characters, for two-factor sign-in |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `Auth.google`'s `client_id!`, `client_secret!` | Its OAuth client |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `Auth.github`'s `client_id!`, `client_secret!` | Its OAuth app |
 | `AUTH_APPS` | the plugin's `apps` (both count) | More phone apps that sign in through a browser tab, commas between |
-| `AUTH_COOKIE_DOMAIN` | the plugin's `cookie_domain! : {} => Str` | The domain the session cookie is sent to, its subdomains too (`example.com`); unset, the host alone ([Subdomains](https://roc-solid.github.io/ecosystem/auth#subdomains)) |
+| `AUTH_COOKIE_DOMAIN` | the plugin's `cookie_domain! : () => Str` | The domain the session cookie is sent to, its subdomains too (`example.com`); unset, the host alone ([Subdomains](https://roc-solid.github.io/ecosystem/auth#subdomains)) |
 
 Each step of signing in is a route file of the app's, one line each, under `routes/auth/`, in no
 folder whose middleware turns a signed-out request away. `Accounts` is the app's module with its
@@ -74,7 +74,7 @@ An app that signs people in its own way (a password, as examples/plate) has no `
 The routes that need a signed-in user are in a folder (a group, `(members)/`, adds nothing to their
 paths) whose `+middleware.roc` is `middleware = Middlewares.signed_in`, with
 `signed_in = Auth.required(|{}, session| { user: session.user })` in the app's `Middlewares.roc`.
-For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app({})`.
+For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app()`.
 
 ## API
 
@@ -83,7 +83,7 @@ For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app({})`.
 | `plugin : Options -> Plugin.Value(context)` | the plugin: its tables, its settings, and the interval that writes who was seen (`Process`; no routes, D-116) |
 | `steps : { providers, admit! } -> Steps` | the app's sign-in steps, whose methods `provider_route!`, `callback_route!`, `link_route!`, `dev_route!` and `app_route!` its route files call ([The routes](https://roc-solid.github.io/ecosystem/auth#routes)) |
 | `code_route!`, `sign_out_route!` | the steps that need nothing of the app's, for its route files |
-| `back_to_app : {} -> Middleware(context, context)` | a phone app's browser tab sent back to it, for the root folder's middleware ([Phone apps](https://roc-solid.github.io/ecosystem/auth#phone)) |
+| `back_to_app : () -> Middleware(context, context)` | a phone app's browser tab sent back to it, for the root folder's middleware ([Phone apps](https://roc-solid.github.io/ecosystem/auth#phone)) |
 | `link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..])` | a sign-in link for an address, going on to `then`: `Link(url)`, the URL to mail |
 | `link_for! : Str => Try({ email, then }, [Gone])` | whom a link signs in, without using it |
 | `session! : Server.Request => Try(Session, [SignedOut])` | the request's session |
@@ -103,8 +103,8 @@ For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app({})`.
 | `user! : Str => Try(User, [NotFound, ..])`, `user_by_email! : Str => Try(User, [NotFound, ..])` | a user, by id or by address |
 | `user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..])` | the user with an address, made if there is none: someone named before they sign in |
 | `forget! : Str => Try({}, [DbErr(Str), ..])` | everything the package keeps for a user, deleted |
-| `providers! : {} => List({ name, label, path })` | the providers set up, for the sign-in page's buttons |
-| `dev_sign_in! : {} => Bool` | whether `POST /auth/dev` is open (`--dev`) |
+| `providers! : () => List({ name, label, path })` | the providers set up, for the sign-in page's buttons |
+| `dev_sign_in! : () => Bool` | whether `POST /auth/dev` is open (`--dev`) |
 | `two_factor!`, `two_factor_start!`, `two_factor_pending!`, `two_factor_confirm!`, `two_factor_disable!`, `two_factor_regenerate!`, `waiting!` | two-factor sign-in ([Two-factor sign-in](https://roc-solid.github.io/ecosystem/auth#two-factor)): what a person's code decides is the answer (`Confirmed(codes)`, `WrongCode`, `TooManyTries`), to match |
 | `google`, `github`, `oidc` | providers |
 
@@ -130,7 +130,7 @@ post! = |{ context, body, .. }|
 ## On a phone
 
 A phone app (rocx's native host, D-063) signs in through a browser tab (D-144): one route file,
-`routes/auth/app/[step]/+server.roc` (above), `Auth.back_to_app({})` in `routes/+middleware.roc`,
+`routes/auth/app/[step]/+server.roc` (above), `Auth.back_to_app()` in `routes/+middleware.roc`,
 and the URI the app goes back to (`<its package>:/auth/app/back`) in the plugin's `apps` or in
 `AUTH_APPS`. With no app listed, the route answers 404 and the phone opens a provider in the
 system's browser. On Android 14 and later, an app built with Google's account sheet signs in with

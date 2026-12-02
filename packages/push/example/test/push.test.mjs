@@ -46,7 +46,7 @@ post! = |{ body, .. }|
 				Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 			}
 		"of_owner" => ids(PushStore.of_owner!(body.owner))
-		"everyone" => ids(PushStore.everyone!({}))
+		"everyone" => ids(PushStore.everyone!())
 		"delivered" => changed(PushStore.delivered!(body.id))
 		"refused" => changed(PushStore.refused!(body.id, body.why))
 		"remove_id" => changed(PushStore.remove_id!(body.id))

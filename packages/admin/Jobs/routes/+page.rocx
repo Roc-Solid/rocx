@@ -25,7 +25,7 @@ import ../Generated/Paths
 ## page stays and reads its data again. Times count on from the server's clock, a second at a time.
 view! = |_| {
 	# What the address asks for: the list's filters, and the job in the drawer.
-	asked! = create_memo!(|| Router.location!({}).query)
+	asked! = create_memo!(|| Router.location!().query)
 	filters! = create_memo!(|| JobsView.without(asked!(), "id"))
 	opened! = create_memo!(|| I64.from_str(JobsView.param(asked!(), "id")) ?? 0)
 	data! : () => JobsView.View

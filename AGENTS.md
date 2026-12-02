@@ -282,7 +282,7 @@ simulator so far). On each one it should either work or say clearly what it does
   - `agents/`, when the code an app writes changes.
 - Prose is short and plain, complete enough for a newcomer, with small examples. Write "Roc Solid"
   in prose, and `rocx` for the command, `.rocx` files and code names. In `.rocx` files write `<></>`,
-  not `Html.empty({})`.
+  not `Html.empty()`.
 - On the docs site, content grids have at most two columns, and cards are used sparingly. Demos
   must work from the static copy that GitHub Pages serves: answered as the page renders, or listed
   in `STATIC_GETS`.
@@ -301,6 +301,10 @@ These hold on the pinned compiler:
 
 - `{ x }` on its own is a block that evaluates to `x`, not a record. Write `{ x: x }`.
 - An unannotated `0` is a `Dec`. Write `0.U64`, or annotate it.
+- A function with no arguments takes `()`: written `|| …`, called `f!()`, typed `() => X`. One that
+  returns nothing still returns `{}`: there is no `()` value (`|| ()` is refused). A record of
+  options, an endpoint's params (`Api.get_x({})`) and a component's props stay records, `{}` when
+  empty (D-214).
 - A nominal type (`:=`) has no `==` until it gets an `is_eq` method, and no JSON encoding. Use
   structural aliases for wire types.
 - `app`, `where`, `with`, `has` and `module` are reserved, even as record field names.

@@ -29,7 +29,7 @@ import "migrations/0002_trace_sqlite.sql" as lite_trace_column : Str
 ## reminder = Job.define({ name: "reminder", attempts: 1, timeout_ms: 20 * 60_000 }, |_context, { member }| …)
 ##
 ## Job.enqueue!(welcome, { member: 7 }, {})                                             # now
-## Job.enqueue!(welcome, { member: 7 }, { when: At(Time.now_millis!({}) + 60_000) })    # a minute from now
+## Job.enqueue!(welcome, { member: 7 }, { when: At(Time.now_millis!() + 60_000) })    # a minute from now
 ## Job.enqueue_keyed!(reminder, { member: "ada" }, { key: "reminder:ada" })             # Queued, or Exists
 ## Job.cancel!(Key("reminder:ada"))                                                      # how many were
 ## ```
@@ -144,11 +144,11 @@ Job := [].{
 	## not.
 	adopt! : Kind(context, input) => Try({}, Str)
 	adopt! = |kind| {
-		if !Registry.installed!({}) {
+		if !Registry.installed!() {
 			return Err("${kind.name} is a job: list Job.plugin({ jobs: App.jobs }) in the app's plugins, and Plugin(\"jobs\") in this plugin's needs")
 		}
 		Registry.adopt!({ name: kind.name, attempts: kind.attempts, timeout_ms: kind.timeout_ms })
-		if Db.connected!({}) {
+		if Db.connected!() {
 			JobWorker.recover!([kind.name])
 		} else {
 			Ok({})
@@ -159,13 +159,13 @@ Job := [].{
 	KindInfo : { name : Str, attempts : U64, timeout_ms : U64 }
 
 	## The kinds of job the plugin runs.
-	kinds! : {} => List(KindInfo)
-	kinds! = |{}| Registry.kinds!({})
+	kinds! : () => List(KindInfo)
+	kinds! = || Registry.kinds!()
 
 	## How long the plugin keeps finished jobs, in milliseconds after they finished, before the sweep
 	## deletes them (its `keep_done_ms` and `keep_failed_ms`): what the jobs console says.
-	keeps! : {} => { keep_done_ms : U64, keep_failed_ms : U64 }
-	keeps! = |{}| Registry.keeps!({})
+	keeps! : () => { keep_done_ms : U64, keep_failed_ms : U64 }
+	keeps! = || Registry.keeps!()
 
 	## The live topic (`Live.listen!`) the workers say on what they start and finish: `<id> running`,
 	## `<id> done`, `<id> queued`, `<id> failed`. (The database notifies `rocx_jobs` too, when a job
@@ -311,7 +311,7 @@ Job := [].{
 	list! : Filter => Try(List(Row), [JobErr(Str), ..others])
 	list! = |filter| {
 		filtered =
-			if Queue.lite!({}) {
+			if Queue.lite!() {
 				"where ($1 = '' or state = $1) and ($2 = '' or kind = $2) and ($3 = 0 or id < $3) order by id desc limit case when $4 = 0 then -1 else $4 end"
 			} else {
 				"where ($1 = '' or state = $1) and ($2 = '' or kind = $2) and ($3::int8 = 0 or id < $3::int8) order by id desc limit nullif($4::int8, 0)"
@@ -327,21 +327,21 @@ Job := [].{
 				Any => ""
 				Only(wanted) => wanted
 			}
-		rows!("${columns!({})} ${filtered}", [Text(state), Text(kind), Int(filter.before_id), Int(filter.limit.to_i64_wrap())])
+		rows!("${columns!()} ${filtered}", [Text(state), Text(kind), Int(filter.before_id), Int(filter.limit.to_i64_wrap())])
 	}
 
 	## The job with this id; `NotFound` if there is none.
 	get! : I64 => Try(Row, [NotFound, JobErr(Str), ..others])
 	get! = |id|
-		match rows!("${columns!({})} where id = $1", [Int(id)]) {
+		match rows!("${columns!()} where id = $1", [Int(id)]) {
 			Ok([row]) => Ok(row)
 			Ok(_) => Err(NotFound)
 			Err(JobErr(why)) => Err(JobErr(why))
 		}
 
 	## How many jobs there are of each kind in each state.
-	counts! : {} => Try(List({ kind : Str, state : State, count : U64 }), [JobErr(Str), ..others])
-	counts! = |{}| {
+	counts! : () => Try(List({ kind : Str, state : State, count : U64 }), [JobErr(Str), ..others])
+	counts! = || {
 		counted : Try(List({ kind : Str, state : Str, count : U64 }), [DbErr(Str), BadRow(Str)])
 		counted = Db.all!("select kind, state, count(*) as count from rocx_jobs group by kind, state order by kind, state", [])
 		match counted {
@@ -383,17 +383,17 @@ Job := [].{
 ## Inserts a job; how many were queued (0 when a pending job has its key).
 queue! : Str, Str, U64, Job.When, Db.Value => Try(U64, Str)
 queue! = |kind, input, attempts, when, key| {
-	if !Registry.installed!({}) {
+	if !Registry.installed!() {
 		return Err("the app has no jobs plugin to run ${kind}: list Job.plugin({ jobs: App.jobs }) in its plugins")
 	}
 	# The span queueing it, which the worker runs it in (D-199): one trace from the request to the job.
-	params = [Text(kind), Text(input), Int(attempts.to_i64_wrap()), at(when), key, Text(Trace.current!({}))]
+	params = [Text(kind), Text(input), Int(attempts.to_i64_wrap()), at(when), key, Text(Trace.current!())]
 	queued =
-		if Queue.lite!({}) {
+		if Queue.lite!() {
 			Queue.told!(
 				Db.run!(
 					"insert into rocx_jobs (kind, input, max_attempts, run_at, unique_key, trace, created_at) values ($1, $2, $3, coalesce($4, $7), $5, $6, $7) on conflict (unique_key) where state in ('queued', 'running') do nothing",
-					params.append(Int(Time.now_millis!({}))),
+					params.append(Int(Time.now_millis!())),
 				),
 			)
 		} else {
@@ -416,9 +416,9 @@ at = |when|
 	}
 
 ## A row of `rocx_jobs` as `Job.Row` reads it: times in milliseconds (on SQLite, as they are kept).
-columns! : {} => Str
-columns! = |{}|
-	if Queue.lite!({}) {
+columns! : () => Str
+columns! = ||
+	if Queue.lite!() {
 		"select id, kind, input, state, attempts, max_attempts, unique_key as key, run_at, locked_at, finished_at, last_error, created_at from rocx_jobs"
 	} else {
 		"select id, kind, input, state, attempts, max_attempts, unique_key as key, (extract(epoch from run_at) * 1000)::int8 as run_at, (extract(epoch from locked_at) * 1000)::int8 as locked_at, (extract(epoch from finished_at) * 1000)::int8 as finished_at, last_error, (extract(epoch from created_at) * 1000)::int8 as created_at from rocx_jobs"
@@ -469,8 +469,8 @@ picked = |which|
 changed! : Str, Str, List(Db.Value) => Try(U64, [JobErr(Str), ..others])
 changed! = |sql, lite_sql, params| {
 	done =
-		if Queue.lite!({}) {
-			Queue.told!(Db.run!(lite_sql, params.append(Int(Time.now_millis!({})))))
+		if Queue.lite!() {
+			Queue.told!(Db.run!(lite_sql, params.append(Int(Time.now_millis!()))))
 		} else {
 			Db.run!("with changed as (${sql}) select pg_notify('rocx_jobs', id::text) from changed", params)
 		}
@@ -527,7 +527,7 @@ started! = |kinds, crons, keeps, sweep_ms| {
 	if sweep_ms == 0 {
 		return Err("jobs: sweep_ms is 0: say how often finished jobs are swept, in milliseconds (an hour unless the plugin's options say)")
 	}
-	if Db.connected!({}) {
+	if Db.connected!() {
 		JobWorker.recover!(names)
 	} else {
 		Ok({})

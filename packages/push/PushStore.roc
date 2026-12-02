@@ -49,14 +49,14 @@ PushStore := [].{
 	of_owner! = |owner| ids!("select id from push_subscriptions where owner = $1 order by id", [Text(owner)])
 
 	## The ids of every subscription.
-	everyone! : {} => Try(List(I64), [DbErr(Str), BadRow(Str)])
-	everyone! = |{}| ids!("select id from push_subscriptions order by id", [])
+	everyone! : () => Try(List(I64), [DbErr(Str), BadRow(Str)])
+	everyone! = || ids!("select id from push_subscriptions order by id", [])
 
 	## Notes that a message reached subscription `id`'s push service.
 	delivered! : I64 => Try(U64, [DbErr(Str)])
 	delivered! = |id|
-		match Db.engine!({}) {
-			Sqlite | Turso => Db.run!("update push_subscriptions set last_sent_at = $2, last_error = null where id = $1", [Int(id), Int(Time.now_millis!({}))])
+		match Db.engine!() {
+			Sqlite | Turso => Db.run!("update push_subscriptions set last_sent_at = $2, last_error = null where id = $1", [Int(id), Int(Time.now_millis!())])
 			Postgres | None => Db.run!("update push_subscriptions set last_sent_at = now(), last_error = null where id = $1", [Int(id)])
 		}
 

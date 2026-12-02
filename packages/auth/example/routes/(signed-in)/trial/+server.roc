@@ -13,7 +13,7 @@ post! = |{ context, .. }|
 	if Accounts.grants!(context.user)?.any(|grant| grant.via == Trial) {
 		Err(Status(409, "You have had your trial."))
 	} else {
-		ends_ms = Time.now_millis!({}) + Accounts.trial_ms
+		ends_ms = Time.now_millis!() + Accounts.trial_ms
 		role : Accounts.Role
 		role = Pro
 		Roles.grant!({ user: context.user, role, via: Trial, by: "trial", ends: At(ends_ms) })?

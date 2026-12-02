@@ -66,12 +66,12 @@ Tab := { socket : WebSocket }.{
 	## Waits until the JavaScript `expression` is true in the page, looking every 25 ms, up to `ms`.
 	wait! : Tab, Str, U64 => Try({}, [Failed(Str)])
 	wait! = |tab, expression, ms| {
-		started = Time.now_ms!({})
+		started = Time.now_ms!()
 		var $done = Bool.False
 		while !$done {
 			if eval!(tab, "Boolean(${expression})")? == Boolean(Bool.True) {
 				$done = Bool.True
-			} else if Time.now_ms!({}) - started >= ms {
+			} else if Time.now_ms!() - started >= ms {
 				return Err(Failed("timed out after ${ms.to_str()} ms waiting for ${expression}"))
 			} else {
 				Time.sleep!(25)

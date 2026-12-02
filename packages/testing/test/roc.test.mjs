@@ -62,8 +62,8 @@ function app(greeting) {
 import pf.Html
 import Greeting
 
-main! : {} => Html
-main! = |{}| Greeting.view({ name: "Ada", unread: [] })
+main! : () => Html
+main! = || Greeting.view({ name: "Ada", unread: [] })
 `,
 		"Greeting.rocx": greeting,
 	};

@@ -28,7 +28,7 @@ program = {
 			$words = $words.append("word ${$index.to_str()}")
 			$index = $index + 1
 		}
-		made_at = Time.now_nanos!({})
+		made_at = Time.now_nanos!()
 		Log.info!(
 			"context made",
 			{
@@ -148,7 +148,7 @@ noting = Job.define(
 ## A kind of actor (D-068: a type of the app's, with `name` and `initial`), and its one method,
 ## which answers with what its turn was given.
 Echo := [].{
-	name = |{}| "echo"
+	name = || "echo"
 	initial = |_key| {}
 
 	said : Actor.Method(Echo, _, Str, {}, {}, Str)
@@ -205,7 +205,7 @@ Slot := [Morning, Evening(U64)].{
 ## Visits, one count a slot, keyed by `Slot`. Its methods' type keeps the app's context a
 ## parameter, as a package's would.
 Visits := [].{
-	name = |{}| "visits"
+	name = || "visits"
 	initial = |_slot| 0.U64
 
 	Method(context, input, reply) : Actor.Method(Visits, context, Slot, U64, input, reply)
@@ -251,7 +251,7 @@ Tally := U64.{
 
 ## A tally keyed by a number, which starts at ten times its key (`initial` is given the key).
 Tallies := [].{
-	name = |{}| "tally"
+	name = || "tally"
 	initial = |Tally.(n)| n * 10
 
 	bump : Actor.Method(Tallies, _, Tally, U64, {}, U64)

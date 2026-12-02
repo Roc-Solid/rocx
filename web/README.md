@@ -80,7 +80,7 @@ node --test --test-concurrency=1 --test-name-pattern="a value read by parts" web
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| Platform header | `platform/main.roc` | Says what an app provides (`main! : {} => Html`, its root), what the platform exposes, and which Roc function each hosted symbol is (`"roc_fetch": Host.fetch!`, …). Gives the host two entry points: `roc_mount` (the root's markup, as JSON) and `roc_run` (run a kept box). Its targets: `wasm32` for the browser, and `arm64musl` and `arm64mac` archives for the phones (below). |
+| Platform header | `platform/main.roc` | Says what an app provides (`main! : () => Html`, its root), what the platform exposes, and which Roc function each hosted symbol is (`"roc_fetch": Host.fetch!`, …). Gives the host two entry points: `roc_mount` (the root's markup, as JSON) and `roc_run` (run a kept box). Its targets: `wasm32` for the browser, and `arm64musl` and `arm64mac` archives for the phones (below). |
 | Platform modules | `platform/*.roc` | What components are written with: `Html`, `Solid`, `Router`, `Endpoint`… ([the modules](#the-modules)). |
 | Host interface | `platform/Host.roc` | Every hosted function, each a call into the engine: signals, memos, rows, contexts, fetches, timers, submissions, navigation. Its `##` comments say what each does. |
 | Engine | `../engine/` | rocx-engine (D-158), the same crate on every target: every hosted function (`hosted.rs`), boxes, signals, memos and computations; what reads what; the flush; a document of its own (`dom.rs`) and the ops that change it; hydration's render; navigation, actions, submissions and channels (`nav.rs`, `live.rs`); what a form sends (`forms.rs`); events' dispatch; transitions' and glides' decisions; head tags; and its server mode (`server.rs`). What it can't do itself it asks of a `Platform` (`platform.rs`). |
@@ -458,7 +458,7 @@ create_effect!(running!, |on| if on { _ = set_interval!(2_500, || refresh!(job!)
 `runtime.timers` (the page side's) holds the running ones. On the server none starts, and the id
 is 0.
 
-`Time.now_millis!({})` is `Date.now()`. `Time.now_nanos!({})` is
+`Time.now_millis!()` is `Date.now()`. `Time.now_nanos!()` is
 `performance.timeOrigin + performance.now()` in nanoseconds, which doesn't go back while the page
 is open. web/host turns JavaScript's floats into whole numbers. Use the clock in handlers,
 effects' applies and timers, not while rendering: markup made from the time would differ from the
@@ -704,7 +704,7 @@ theirs. rocx writes it as `Html.branched(case!, made!)`:
   the card changes, and `card` reads the newest value (the getter matches the value again). Read
   after its arm stopped holding, it calls `Html.unmatched!`, a failure. That shouldn't happen: the
   arm is made anew first.
-- An `if` in a hole needs no `else` (`{if open!() { <Panel /> }}`): rocx gives it `Html.empty({})`.
+- An `if` in a hole needs no `else` (`{if open!() { <Panel /> }}`): rocx gives it `Html.empty()`.
 - Text in every branch (`{if (busy!()) "Saving…" else "Save"}`) stays a text hole, with no part.
 - A part whose case read nothing that changes is static: the server writes it without comments,
   and hydrating adopts it as it is.

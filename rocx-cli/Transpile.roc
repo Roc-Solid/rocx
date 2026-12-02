@@ -1885,7 +1885,7 @@ Transpile := [].{
 		inside = Transpile.read_children(cfg, { ..st0, pos: tag_end + 1 }, "story", start)?
 		told = { component: b.name, name, def, line: Text.line_of(src, start) }
 		# It is given nothing: what it needs, it asks for, as a component does (`Router.location!`).
-		Ok({ st: { ..inside.st, stories: inside.st.stories.append(told) }, out: "${def} = |{}| Html.join([${Transpile.render_items(inside.parts)}])" })
+		Ok({ st: { ..inside.st, stories: inside.st.stories.append(told) }, out: "${def} = || Html.join([${Transpile.render_items(inside.parts)}])" })
 	}
 
 	## The classes of the <style>s whose markup the element at `pos` is in.
@@ -2174,7 +2174,7 @@ Transpile := [].{
 		src = cfg.src
 		start = st0.pos
 		match Transpile.doctype_end(src, start) {
-			Ok(end) => return Ok({ st: { ..st0, pos: end }, out: "Html.doctype({})" })
+			Ok(end) => return Ok({ st: { ..st0, pos: end }, out: "Html.doctype()" })
 			Err(_) => {}
 		}
 		pos = start + 1
@@ -3382,7 +3382,7 @@ Transpile := [].{
 			NoElse => {
 				# No `else`, in a hole: nothing shows otherwise. Each branch is a hole, so an empty one fits
 				# whatever the branches show.
-				made = $made.concat("Html.empty({})").concat(Transpile.newlines_in(src, $at, to))
+				made = $made.concat("Html.empty()").concat(Transpile.newlines_in(src, $at, to))
 				if !$reads {
 					Ok(Flowed({ st: $st, out: "(${made})" }))
 				} else if !$cased {

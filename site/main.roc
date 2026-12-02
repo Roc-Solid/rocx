@@ -22,5 +22,5 @@ program = App.program({
 	init!: |started| Ok({ facts: started }),
 	# Postgres at DATABASE_URL when `rocx site dev` is given one (`--database-url`), and none without.
 	database: Postgres,
-	plugins: [AudioPlayer.plugin({})],
+	plugins: [AudioPlayer.plugin()],
 })

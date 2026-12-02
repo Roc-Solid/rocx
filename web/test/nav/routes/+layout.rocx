@@ -19,7 +19,7 @@ view! = |{ meta, children, .. }|
 			</head>
 			<body class={meta.look}>
 				<a class="skip" href="#main">Skip to the page</a>
-				<div class="progress" class:on={Router.is_routing!({})}></div>
+				<div class="progress" class:on={Router.is_routing!()}></div>
 				<nav>
 					<a class="to-home" href={Paths.root}>Home</a>
 					<a class="to-a" href={Paths.a}>A</a>
@@ -43,7 +43,7 @@ view! = |{ meta, children, .. }|
 				<p class="who">{Api.say!("who")}</p>
 				<NoHydration><p class="note">The layout's note, for {meta.title}</p></NoHydration>
 				<main id="main">{...children}</main>
-				<footer class="at">{Router.location!({}).path}</footer>
+				<footer class="at">{Router.location!().path}</footer>
 			</body>
 		</html>
 	</>

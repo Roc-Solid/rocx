@@ -19,7 +19,7 @@ Fix := [].{
 	## standard output, relative to where rocx runs: `path:line: what changed`. How many changes.
 	app! : Str => Try(U64, [Failed(Str)])
 	app! = |dir| {
-		styled = Term.styled!({})
+		styled = Term.styled!()
 		home = Fs.real!(dir)
 		main_path = Fs.join([home, "main.roc"])
 		aims = Retired.planned(Fs.read_or_empty!(main_path))

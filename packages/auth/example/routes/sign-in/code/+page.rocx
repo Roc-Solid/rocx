@@ -10,14 +10,14 @@ import ../../../Generated/Api
 meta = { title: "Enter your code" }
 
 ## Whom the waiting sign-in is for, or why there is none (410).
-waiting! : {} => Try({ email : Str, tries_left : U64 }, Server.Problem)
-waiting! = |{}| Api.get_api_sign_in_code({}).send!({})
+waiting! : () => Try({ email : Str, tries_left : U64 }, Server.Problem)
+waiting! = || Api.get_api_sign_in_code({}).send!({})
 
 view! = |_| {
-	query = Router.location!({}).query
+	query = Router.location!().query
 	problem = SignInError.message(query)
 	<main>
-		{match waiting!({}) {
+		{match waiting!() {
 			Ok(found) =>
 				<form method="post" action="/auth/code">
 					<h1>Enter your code</h1>

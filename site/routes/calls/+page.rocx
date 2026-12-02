@@ -38,8 +38,8 @@ meta = {
 
 ## The endpoints, as they answered: the page's endpoint (`GET /api/calls`, for JSON), which the
 ## server answers as it renders the page.
-asked! : {} => { asked : List({ method : Str, path : Str, body : Str, status : U16, answer : Str }), shouted : Str }
-asked! = |{}| Api.get_api_calls({}).read!()
+asked! : () => { asked : List({ method : Str, path : Str, body : Str, status : U16, answer : Str }), shouted : Str }
+asked! = || Api.get_api_calls({}).read!()
 
 view! = |_|
 	<>
@@ -114,7 +114,7 @@ view! = |_|
 					the page at <code>/members</code> reads. Both are in the group <code>(members)</code>, behind its
 					<code>Middlewares.member</code> (both files below). To pass the page's query on,
 					<code>{"Api.get_api({}).with_query(search.all!())"}</code> (where
-					<code>{"search = use_search_params!({})"}</code>) reads <code>/api?weeks=1</code> for the page at
+					<code>{"search = use_search_params!()"}</code>) reads <code>/api?weeks=1</code> for the page at
 					<code>/?weeks=1</code>, and the handler reads <code>request.query</code> (<code>Search.pairs</code> gives
 					its pairs back). <code>with_query</code>
 					takes pairs and encodes them: <code>{"with_query([(\"q\", words!())])"}</code>. A layout, or a
@@ -227,7 +227,7 @@ view! = |_|
 				<table class="http">
 					<thead><tr><th>Request</th><th>Body</th><th>Status</th><th>Answer</th></tr></thead>
 					<tbody>
-						{...asked!({}).asked.map(|{ method, path, body, status, answer }|
+						{...asked!().asked.map(|{ method, path, body, status, answer }|
 							<tr>
 								<td><code>{method} {path}</code></td>
 								<td>{if (body.is_empty()) Html.text("none") else <code>{body}</code>}</td>
@@ -267,7 +267,7 @@ view! = |_|
 				<code>{"Api.….send!(arg)"}</code>, answered in-process: no HTTP, but through the
 				endpoint's route and middleware, with the request's headers (cookies, <code>authorization</code>).
 				What guards an endpoint guards every way to it, an MCP tool's call too. This page's endpoint asked
-				the shout endpoint this way: <strong>{asked!({}).shouted}</strong>.
+				the shout endpoint this way: <strong>{asked!().shouted}</strong>.
 			</p>
 			<ul>
 				<li>
@@ -359,7 +359,7 @@ view! = |_|
 					result or refusal. The server keeps the flash for a minute (a cookie holds its id) for the next page
 					view to read once; a typed password is never sent back. There the submission is the flash, so the
 					page shows the refusal and the typed field as it would with JavaScript, and hydrates as rendered.
-					<code>{"Server.flash!({})"}</code> reads the flash as it came.
+					<code>{"Server.flash!()"}</code> reads the flash as it came.
 				</li>
 				<li>
 					<strong>The endpoint says where to go next, either way:</strong>

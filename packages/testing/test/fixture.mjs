@@ -103,13 +103,13 @@ import ../Generated/Api
 meta = { title: "Notes" }
 
 ## How many notes there are: GET /notes, read as the page renders.
-count! : {} => U64
-count! = |{}| Api.get_notes({}).read!()
+count! : () => U64
+count! = || Api.get_notes({}).read!()
 
 view! = |_|
 	<section aria-labelledby="title">
 		<h1 id="title">Notes</h1>
-		<p data-testid="count">{count!({}).to_str()} notes</p>
+		<p data-testid="count">{count!().to_str()} notes</p>
 		<Counter start={1} />
 		<form method="post" action={Endpoint.url_of(Api.post_notes({}))}>
 			<label for="body">New note</label>

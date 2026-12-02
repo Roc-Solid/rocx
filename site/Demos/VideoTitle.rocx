@@ -8,7 +8,7 @@ import ../Ui/Logo
 VideoTitle := [].{
 	view! : {} => Html
 	view! = |{}| {
-		{ frame!, fps, .. } = Player.clock!({})
+		{ frame!, fps, .. } = Player.clock!()
 		pop! = create_memo!(|| Timeline.spring(frame!(), fps))
 		<div class="scene" style:opacity={Timeline.keys(frame!(), [(0, 0.0), (6, 1.0), (62, 1.0), (72, 0.0)]).to_str()}>
 			<span class="mark" style:transform={"scale(${pop!().to_str()})"}><Logo /></span>

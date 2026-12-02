@@ -5,7 +5,7 @@ import Server
 ## makes one. A read (`get!`, `all!`) reads `Router.location!` underneath, so a hole or a memo that
 ## reads it runs again when the query changes, and only those; `set!` changes the query in place.
 ##
-##     search = use_search_params!({})
+##     search = use_search_params!()
 ##     days! = || search.get!("days") ?? "7"
 ##     report! = create_memo!(|| stats.with_query([("days", days!())]).read!())
 ##     <button aria-pressed={if (days!() == "30") "true" else "false"} on:click={|| search.set!([("days", "30")])}>30 days</button>
@@ -26,14 +26,14 @@ Search :: [Here].{
 	## `Err(Missing)` when the query has none. Tracked: what reads it follows the query.
 	get! : Search, Str => Try(Str, [Missing])
 	get! = |_search, name|
-		match Search.pairs(Search.query!({})).find_first(|pair| pair.0 == name) {
+		match Search.pairs(Search.query!()).find_first(|pair| pair.0 == name) {
 			Ok(pair) => Ok(pair.1)
 			Err(_) => Err(Missing)
 		}
 
 	## Every pair of the query, in order, decoded. Tracked, as `get!` is.
 	all! : Search => List((Str, Str))
-	all! = |_search| Search.pairs(Search.query!({}))
+	all! = |_search| Search.pairs(Search.query!())
 
 	## From a handler: the query with `changes` merged in (`Search.merged`), navigated to in place on
 	## the page's own path, an entry pushed, the scroll left where it is (Solid Router's
@@ -55,8 +55,8 @@ Search :: [Here].{
 	##     search.set_with!([("size", "m")], { replace: Bool.True })
 	set_with! : Search, List((Str, Str)), SetOptions => {}
 	set_with! = |_search, changes, options| {
-		query = Search.text(Search.merged(Search.pairs(Search.query!({})), changes))
-		path = Search.path!({})
+		query = Search.text(Search.merged(Search.pairs(Search.query!()), changes))
+		path = Search.path!()
 		Host.navigate!(if (query.is_empty()) path else "${path}?${query}", options.replace, options.scroll)
 	}
 
@@ -97,16 +97,16 @@ Search :: [Here].{
 	text = |all| Str.join_with(all.map(|pair| "${Server.encode_segment(pair.0)}=${Server.encode_segment(pair.1)}"), "&")
 
 	## The location's query (`Router.location!`'s), without its `?`: tracked.
-	query! : {} => Str
-	query! = |{}|
+	query! : () => Str
+	query! = ||
 		match Host.location!({}).split_first("?") {
 			Ok({ after, .. }) => after
 			Err(_) => ""
 		}
 
 	## The location's path.
-	path! : {} => Str
-	path! = |{}|
+	path! : () => Str
+	path! = ||
 		match Host.location!({}).split_first("?") {
 			Ok({ before, .. }) => if (before.is_empty()) "/" else before
 			Err(_) => Host.location!({})

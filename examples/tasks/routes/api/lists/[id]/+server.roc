@@ -13,8 +13,8 @@ get! : { request : Server.Request, params : { id : I64 }, context : Middlewares.
 get! = |{ params, context, .. }| {
 	list = Store.list!(params.id)?
 	tasks = Store.tasks!(params.id)?
-	people = Store.people!({})?
-	today = Store.today!({})?
+	people = Store.people!()?
+	today = Store.today!()?
 	Ok({ id: list.id, name: list.name, tasks, people, me: context.me, today })
 }
 

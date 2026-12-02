@@ -35,7 +35,7 @@ import Notes
 
 main! = |args| {
 	words = args
-	home = Hosts.home!({})
+	home = Hosts.home!()
 	# An app's command runs on the version of rocx the app names (`.rocx-version`), through its
 	# `.rocx` link: another version runs it in this one's place.
 	if Versions.app_commands.contains(words.first() ?? "") {
@@ -56,7 +56,7 @@ main! = |args| {
 			Help.show!(command)
 			Ok({})
 		}
-		Ok("internal") => internal!({})
+		Ok("internal") => internal!()
 		Ok("--version") => {
 			Stdout.line!(Versions.line!(home))?
 			Stdout.line!(Versions.compiler_line!(Hosts.roc!(Hosts.root_of!(Fs.cwd!(), home))))?
@@ -88,7 +88,7 @@ main! = |args| {
 
 ## A command it can't take (`command` the first word): what to read, on standard error; exit 2.
 usage! = |command| {
-	styled = Term.styled!({})
+	styled = Term.styled!()
 	said = if (Help.knows(command)) "rocx ${command}: not with those words" else "rocx: no command `${command}`"
 	Stderr.line!("${Term.red(styled, said)}. ${if (Help.knows(command)) "rocx help ${command}" else "rocx --help"} says what it takes.")?
 	Err(Exit(2))
@@ -153,7 +153,7 @@ build_command! = |args, home|
 ## error; exit 2.
 retired! : Str, Str => Try({}, [Exit(I32)])
 retired! = |what, instead| {
-	styled = Term.styled!({})
+	styled = Term.styled!()
 	_ = Stderr.line!("${Term.red(styled, "${what} is gone")}: ${instead}")
 	Err(Exit(2))
 }
@@ -224,7 +224,7 @@ build! = |rest, home| {
 ## the clone rocx is in (Site.roc), before its wasm and server are built; for `just dev`, and
 ## site/build.mjs (which holds site/build's lock already: `--no-lock`).
 site_prepare! = |flags, home| {
-	exe = Env.exe_path!({})
+	exe = Env.exe_path!()
 	match Site.prepare!(home, if (exe.is_empty()) "rocx" else exe, flags) {
 		Ok({}) => Ok({})
 		Err(Problem(message)) => {
@@ -325,8 +325,8 @@ exit_with = |code| if (code == 0) Ok({}) else Err(Exit(code))
 
 ## `rocx internal`: a call from the repo's JavaScript (rocx-cli/rocx.mjs), `{ "fn": …, "args": […] }` on
 ## stdin, answered on stdout with `{ "ok": … }` or `{ "error": { "kind", "message", … } }`.
-internal! = |{}| {
-	input = Stdin.read_to_end!({})
+internal! = || {
+	input = Stdin.read_to_end!()
 	answer =
 		match Value.parse(input) {
 			Ok(request) =>
@@ -366,7 +366,7 @@ call! = |name, args| {
 	if known(formatted) {
 		return formatted
 	}
-	site = Site.rpc!(Hosts.home!({}), name, args)
+	site = Site.rpc!(Hosts.home!(), name, args)
 	if known(site) {
 		return site
 	}
@@ -387,7 +387,7 @@ call! = |name, args| {
 		arg = |i| args.get(i) ?? Null
 		home = Value.str(arg(0))
 		tools =
-			match Dev.tools!(Hosts.root_of!(home, Hosts.home!({}))) {
+			match Dev.tools!(Hosts.root_of!(home, Hosts.home!())) {
 				Ok(found) => found
 				Err(Failed(why)) => return Err(Failed(Value.problem(why)))
 			}
@@ -409,7 +409,7 @@ call! = |name, args| {
 				cwd,
 				dev: Value.bool_or(Value.field(options, "dev"), Bool.False),
 				release: Value.bool_or(Value.field(options, "release"), Bool.False),
-				rocx: Hosts.root_of!(Fs.resolve(cwd, [dirs.first() ?? "."]), Hosts.home!({})),
+				rocx: Hosts.root_of!(Fs.resolve(cwd, [dirs.first() ?? "."]), Hosts.home!()),
 			},
 		)
 		return

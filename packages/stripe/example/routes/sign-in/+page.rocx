@@ -8,7 +8,7 @@ import auth.SignInError
 meta = { title: "Sign in" }
 
 view! = |_| {
-	query = Router.location!({}).query
+	query = Router.location!().query
 	then = SignInError.field(query, "then")
 	problem = SignInError.message(query)
 	<main>

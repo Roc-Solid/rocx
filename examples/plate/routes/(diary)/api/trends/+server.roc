@@ -11,7 +11,7 @@ get! = |{ request, .. }| {
 	range = Plate.range_of(Query.value(request.query, "days"))
 	totals = Store.totals!(range)?
 	weights = Store.weights!(range)?
-	target = Store.aim!({})?
-	today = Store.today!({})?
+	target = Store.aim!()?
+	today = Store.today!()?
 	Ok({ range, today, totals, target, weights })
 }

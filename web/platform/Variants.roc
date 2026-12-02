@@ -65,7 +65,7 @@ Variants := [].{
 		}
 		Html.join([
 			Context.provide!(Variants.context, store, children),
-			Html.hole_of(|| if (awake!() and !shown!().is_empty()) Variants.bar(shown!(), picks!(), open!(), || set_open!(!open!()), choose!) else Html.empty({})),
+			Html.hole_of(|| if (awake!() and !shown!().is_empty()) Variants.bar(shown!(), picks!(), open!(), || set_open!(!open!()), choose!) else Html.empty()),
 		])
 	}
 

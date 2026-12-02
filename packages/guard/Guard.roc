@@ -65,7 +65,7 @@ Guard := [].{
 				match key(request, context) {
 					Unlimited => next!(request, context)
 					Limit(who) =>
-						match Kept.hit!(name, policy, who, Time.now_millis!({}), max_keys) {
+						match Kept.hit!(name, policy, who, Time.now_millis!(), max_keys) {
 							Ok(decision) =>
 								if decision.allowed {
 									answer = next!(request, context)
@@ -143,7 +143,7 @@ Guard := [].{
 		Middleware.make(
 			|request, context, next!| {
 				answer = next!(request, context)
-				{ ..answer, headers: Security.added(answer.headers, Security.headers(config, { dev: Env.dev!({}) })) }
+				{ ..answer, headers: Security.added(answer.headers, Security.headers(config, { dev: Env.dev!() })) }
 			},
 		)
 

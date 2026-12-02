@@ -10,7 +10,7 @@ import Api
 Reads := [].{
 	view! : {} => Html
 	view! = |{}| {
-		search = use_search_params!({})
+		search = use_search_params!()
 		data! = create_memo!(|| Api.reads({}).with_query(search.all!()).read!())
 		listen! = || {
 			Endpoint.listen!(

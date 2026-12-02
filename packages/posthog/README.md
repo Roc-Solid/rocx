@@ -97,7 +97,7 @@ The plugin reads its settings from the environment as the server starts, unless 
 
 | Variable | Or the option | Default |
 | --- | --- | --- |
-| `POSTHOG_KEY` | `key! : {} => Str`, a function called once as the server starts (the key is the project's credential, kept out of the code) | none: reporting and tracking are off |
+| `POSTHOG_KEY` | `key! : () => Str`, a function called once as the server starts (the key is the project's credential, kept out of the code) | none: reporting and tracking are off |
 | `POSTHOG_HOST` | `host : Str` (`""`: the variable's) | `https://us.i.posthog.com` (`https://eu.i.posthog.com` for EU Cloud) |
 | `POSTHOG_RELEASE` | `release : Str` (`""`: the variable's) | none (set it to the commit a build is from) |
 | | `interval_ms : U64` | `10000` (at least 100) |

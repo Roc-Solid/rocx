@@ -191,22 +191,22 @@ Db := [].{
 
 	## Whether the server has a database: a plugin that works without one (the job workers) does
 	## nothing instead.
-	connected! : {} => Bool
-	connected! = |{}| !Host.db_flavor!({}).is_empty()
+	connected! : () => Bool
+	connected! = || !Host.db_flavor!({}).is_empty()
 
 	## The engine the server runs its statements on (D-046): Postgres, SQLite, Turso (SQLite's SQL on
 	## Turso's engine), or none. A package with SQL for both runs its flavor's, and a feature one
 	## engine has and the other hasn't (SQLite's FTS5) is asked for by name (D-207):
 	##
 	## ```roc
-	## match Db.engine!({}) {
+	## match Db.engine!() {
 	##     Postgres => Db.run!("update jobs set done_at = now() where id = $1", [Int(id)])
 	##     Sqlite | Turso => Db.run!("update jobs set done_at = $2 where id = $1", [Int(id), Int(now)])
 	##     None => Ok(0)
 	## }
 	## ```
-	engine! : {} => [Postgres, Sqlite, Turso, None]
-	engine! = |{}|
+	engine! : () => [Postgres, Sqlite, Turso, None]
+	engine! = ||
 		match Host.db_flavor!({}) {
 			"postgres" => Postgres
 			"sqlite" => Sqlite
@@ -248,7 +248,7 @@ Db := [].{
 	## go on. A crash still rolls back everything. On Turso a level that loses to another's write
 	## doesn't run again by itself: the whole transaction has lost, its statements fail from then
 	## on, and once the error reaches the outermost `transaction!`, that one runs again.
-	transaction! : ({} => Try(a, [DbErr(Str), ..others])) => Try(a, [DbErr(Str), ..others])
+	transaction! : (() => Try(a, [DbErr(Str), ..others])) => Try(a, [DbErr(Str), ..others])
 	transaction! = |body!| attempted!(body!, 1)
 }
 
@@ -259,13 +259,13 @@ attempts = 100
 ## `Db.transaction!`'s run `tries` of `body!`, in a transaction of its own (or a level of the one
 ## the call has open: the host's savepoint, D-076): again after one that lost to another's write
 ## (`Host.db_conflicted!`, never for a level), while there are tries left.
-attempted! : ({} => Try(a, [DbErr(Str), ..others])), U64 => Try(a, [DbErr(Str), ..others])
+attempted! : (() => Try(a, [DbErr(Str), ..others])), U64 => Try(a, [DbErr(Str), ..others])
 attempted! = |body!, tries|
 	match Host.db_begin!({}) {
 		Err(why) => Err(DbErr(why))
 		Ok({}) => {
 			ended =
-				match body!({}) {
+				match body!() {
 					Ok(done) =>
 						match Host.db_commit!({}) {
 							Ok({}) => Ok(done)

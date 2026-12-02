@@ -153,8 +153,8 @@ all_own = [
 apply_one! : { name : Str, sql : Str } => Try({}, Str)
 apply_one! = |migration| {
 	done = Db.transaction!(
-		|{}| {
-			if Db.engine!({}) == Postgres {
+		|| {
+			if Db.engine!() == Postgres {
 				_ = Db.run!("select pg_advisory_xact_lock(7230)", [])?
 			}
 			seen : List({ seen : I64 })

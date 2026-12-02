@@ -48,7 +48,7 @@ Middleware(given, handed) :: { run : Server.Request, given, (Server.Request, han
 	##     # Security headers on every answer but the OpenAPI page's.
 	##     Middleware.when(|request, _| request.path != "/openapi.html", Guard.security_headers(Security.defaults))
 	##     # Sign-in only while the diary has a password.
-	##     Middleware.when(|_, _| !Session.open!({}), Auth.required(|context, _| context))
+	##     Middleware.when(|_, _| !Session.open!(), Auth.required(|context, _| context))
 	when : (Server.Request, context => Bool), Middleware(context, context) -> Middleware(context, context)
 	when = |asked!, guard| {
 		run_guard = guard.run
@@ -59,8 +59,8 @@ Middleware(given, handed) :: { run : Server.Request, given, (Server.Request, han
 	## an action) sent by another site's page refused, with a 403. A page of another site
 	## can make a browser send one, with this site's cookies; a browser says which site's page did
 	## (`Origin`). A client that isn't a page (`curl`) sends none, and is let through.
-	same_origin : {} -> Middleware(context, context)
-	same_origin = |{}|
+	same_origin : () -> Middleware(context, context)
+	same_origin = ||
 		Middleware.make(
 			|request, context, next!|
 				if Server.changes(request) and !Server.same_origin(request) {

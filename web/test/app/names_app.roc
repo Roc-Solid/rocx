@@ -7,8 +7,8 @@ app [main!] { pf: platform "../../platform/main.roc" }
 import pf.Html
 import pf.Solid exposing [create_signal!]
 
-main! : {} => Html
-main! = |{}| {
+main! : () => Html
+main! = || {
 	(said!, set_said!) = create_signal!("alert(2)")
 	from_data = "x onmouseover=alert(1)"
 	Html.element(

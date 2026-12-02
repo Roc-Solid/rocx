@@ -31,7 +31,7 @@ Api := [].{
 }
 ```
 
-Then: `McpHttp.endpoint(Api.post_api_convert, { name: "convert", description: Api.docs.post_api_convert, tags: Api.tags }, McpHttp.openapi({}))`.
+Then: `McpHttp.endpoint(Api.post_api_convert, { name: "convert", description: Api.docs.post_api_convert, tags: Api.tags }, McpHttp.openapi())`.
 
 **Depends on it.** Complete schemas for tag unions in tools; descriptions written once.
 
@@ -45,8 +45,8 @@ and "a type has only one parser_for method". Concrete types are fine (the genera
 at each endpoint's types), but a helper over any endpoint is generic. A record of the two writers
 (`{ body: OpenApi.body, answer: OpenApi.answer }`) as a top-level value isn't generalized either.
 
-**Today.** `McpHttp.openapi({})`, a function returning the record, is passed in where the types are
-known, so the writers are instantiated there: `McpHttp.endpoint(api, about, McpHttp.openapi({}))`.
+**Today.** `McpHttp.openapi()`, a function returning the record, is passed in where the types are
+known, so the writers are instantiated there: `McpHttp.endpoint(api, about, McpHttp.openapi())`.
 It works, at the cost of an argument that is always the same.
 
 **Recommended.** An upstream ask, for the user to make (never an agent): a where clause's method

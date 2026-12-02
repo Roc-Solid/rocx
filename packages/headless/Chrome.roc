@@ -14,8 +14,8 @@ Chrome := { child : Child, port : Str, profile : Str, socket : WebSocket }.{
 
 	## Chromium's headless shell: `$CHROME`, else the newest one Playwright keeps in its cache
 	## (`npx playwright install --only-shell chromium` puts one there). `NoChrome` says how to get one.
-	find! : {} => Try(Str, [NoChrome(Str)])
-	find! = |{}|
+	find! : () => Try(Str, [NoChrome(Str)])
+	find! = ||
 		match Env.var!("CHROME") {
 			Ok(binary) => Ok(binary)
 			Err(NotFound) => {
@@ -47,15 +47,15 @@ Chrome := { child : Child, port : Str, profile : Str, socket : WebSocket }.{
 	launch! : Str => Try(Chrome, [CantLaunch(Str)])
 	launch! = |binary| {
 		temporary = (Env.var!("TMPDIR") ?? "/tmp").drop_suffix("/")
-		profile = "${temporary}/rocx-chrome-${Env.pid!({}).to_str()}-${Time.now_ns!({}).to_str()}"
+		profile = "${temporary}/rocx-chrome-${Env.pid!().to_str()}-${Time.now_ns!().to_str()}"
 		File.make_dirs!(profile).map_err(|CantWrite(why)| CantLaunch(why))?
 		log = "${profile}.log"
 		flags = ["--headless", "--remote-debugging-port=0", "--user-data-dir=${profile}", "--no-first-run", "--no-sandbox", "--force-prefers-no-reduced-motion", "--hide-scrollbars", "about:blank"]
 		child = Cmd.new(binary).args(flags).log(log).spawn!().map_err(|CantStart(why)| CantLaunch(why))?
 		active = "${profile}/DevToolsActivePort"
-		started = Time.now_ms!({})
+		started = Time.now_ms!()
 		var $lines = []
-		while $lines.len() < 2 and Time.now_ms!({}) - started < 15_000 {
+		while $lines.len() < 2 and Time.now_ms!() - started < 15_000 {
 			$lines = (File.read!(active) ?? "").split_on("\n").keep_if(|line| !line.is_empty())
 			if $lines.len() < 2 {
 				Time.sleep!(20)
@@ -116,12 +116,12 @@ Chrome := { child : Child, port : Str, profile : Str, socket : WebSocket }.{
 ## Whether `dir` is gone: deleted, tried again every 50 ms for up to `ms` while it is still there.
 deleted! : Str, U64 => Bool
 deleted! = |dir, ms| {
-	started = Time.now_ms!({})
+	started = Time.now_ms!()
 	var $gone = Bool.False
 	while !$gone {
 		$gone = File.delete!(dir).is_ok() and !File.exists!(dir)
 		if !$gone {
-			if Time.now_ms!({}) - started >= ms {
+			if Time.now_ms!() - started >= ms {
 				return Bool.False
 			}
 			Time.sleep!(50)

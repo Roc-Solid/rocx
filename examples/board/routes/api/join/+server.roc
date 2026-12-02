@@ -7,7 +7,7 @@ import ../../../Store
 ## GET /api/join: everyone who has joined, the joining page's quick picks.
 get! : { request : Server.Request, params : {}, context : {} } => Try(List(Board.Person), Endpoint.Refusal)
 get! = |_|
-	match Store.people!({}) {
+	match Store.people!() {
 		Ok(people) => Ok(people)
 		Err(DbErr(why)) => Err(DbErr(why))
 		Err(BadRow(why)) => Err(BadRow(why))

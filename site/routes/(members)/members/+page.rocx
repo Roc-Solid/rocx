@@ -18,11 +18,11 @@ meta = {
 ## Who the member is: the page's endpoint (`GET /api/members`, for JSON), behind the same
 ## middleware, which read the cookie and handed on the name. The server answers it as it renders
 ## the page, and the page carries the answer.
-member! : {} => Str
-member! = |{}| Api.get_api_members({}).read!().member
+member! : () => Str
+member! = || Api.get_api_members({}).read!().member
 
 view! = |_| {
-	member = member!({})
+	member = member!()
 	<>
 		<PageHero
 			eyebrow="Members"

@@ -20,8 +20,8 @@ meta = { title: "Games played · Rack" }
 view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
 	(kept!, set_kept!) = Local.signal!("rack.games", Rack.no_games)
-	ready! = Local.loaded!({})
-	search = use_search_params!({})
+	ready! = Local.loaded!()
+	search = use_search_params!()
 	picked! = || search.get!("game") ?? ""
 	forget! = |started| set_kept!(kept!().drop_if(|game| game.started == started))
 	screen! = || if (ready!()) Played.screen(kept!(), picked!()) else Reading

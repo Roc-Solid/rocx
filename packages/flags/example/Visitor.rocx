@@ -7,6 +7,6 @@ Visitor := [].{
 	## The app's flags, decided on the server for whoever is signed in: `GET /flags`
 	## (`routes/flags/+server.roc`), which the server answers as it renders the page, and the page
 	## carries, so the browser's first run reads the same values instead of asking again.
-	flags! : {} => Flags.Values
-	flags! = |{}| Api.get_flags({}).read!()
+	flags! : () => Flags.Values
+	flags! = || Api.get_flags({}).read!()
 }

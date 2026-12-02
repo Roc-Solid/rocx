@@ -14,7 +14,7 @@ get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Tr
 get! = |{ context, .. }| {
 	sessions = Auth.sessions!(context.user.id)?
 	two_factor = two_factor!(context.user)?
-	now = Time.now_millis!({})
+	now = Time.now_millis!()
 	Ok({ email: context.user.email, sessions: sessions.map(|session| { id: session.id, current: session.id == context.session, started: Accounts.ago(now, session.created_ms) }), two_factor: two_factor })
 }
 

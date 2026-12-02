@@ -38,7 +38,7 @@ events! = |{ params, .. }|
 			|{ send!, .. }| {
 				said! = |text| send!({ text: text, status: "", agent: "", done: Bool.False, problem: "", notes: [], cost_usd: 0.0 })
 				shown! = |agent, status| send!({ text: "", status: status, agent: agent, done: Bool.False, problem: "", notes: [], cost_usd: 0.0 })
-				finished! = |problem, cost_usd| send!({ text: "", status: "", agent: "", done: Bool.True, problem: problem, notes: Notes.all!({}), cost_usd: cost_usd })
+				finished! = |problem, cost_usd| send!({ text: "", status: "", agent: "", done: Bool.True, problem: problem, notes: Notes.all!(), cost_usd: cost_usd })
 				# A page gone, beside the limit reached: what stops the team.
 				passed = |sent| sent.map_err(|Gone| Gone)
 				conversation = Chats.load!(params.chat)

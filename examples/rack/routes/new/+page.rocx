@@ -18,12 +18,12 @@ view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
 	(known!, set_known!) = Local.signal!("rack.players", Rack.nobody)
 	(table!, set_table!) = Local.signal!("rack.table", Rack.idle)
-	ready! = Local.loaded!({})
+	ready! = Local.loaded!()
 	# Started here: the board is on its way, so this page shows nothing more meanwhile.
 	(started!, set_started!) = create_signal!(Bool.False)
 	start! = |players, language| {
 		set_known!(Rack.remember(known!(), players))
-		set_table!(Playing(Rack.start(players, language, Time.now_millis!({}))))
+		set_table!(Playing(Rack.start(players, language, Time.now_millis!())))
 		set_started!(Bool.True)
 		Router.navigate!(Paths.root)
 	}

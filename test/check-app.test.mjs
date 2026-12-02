@@ -173,7 +173,7 @@ import Acme
 
 program = App.program({
 	init!: |_started| {
-		Acme.started!({})
+		Acme.started!()
 		Ok({})
 	},
 	database: Sqlite("data/acme.db"),
@@ -192,8 +192,8 @@ import guard.Flags
 import auth.Auth
 
 Acme := [].{
-	started! : {} => {}
-	started! = |{}| Log.line!(Acme.label("2026-12-01"))
+	started! : () => {}
+	started! = || Log.line!(Acme.label("2026-12-01"))
 
 	label : Str -> Str
 	label = |text|
@@ -272,7 +272,7 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 			/fixed Acme\.roc:17: Date\.from_str → Date\.from_iso_str \(D-176\)/,
 			/fixed Acme\.roc:26: Server\.without_cookie\(…\) → Server\.clear_cookie/,
 			/fixed Acme\.roc:32: Guard\.feature\(…\) → FeatureFlags\.required\(…\)/,
-			/fixed Acme\.roc:34: client_id_env: … → client_id!: \|\{\}\| Env\.var!\(…\) \?\? "" \(D-177\)/,
+			/fixed Acme\.roc:34: client_id_env: … → client_id!: \|\| Env\.var!\(…\) \?\? "" \(D-177\)/,
 			/fixed Widgets\.roc:5: Html\.flag\(…\) → Html\.attr\(…\) \(D-180\)/,
 			/fixed routes\/\+page\.rocx:10: disabled\?=\{…\} → disabled=\{…\} \(D-180\)/,
 			/fixed routes\/\+page\.rocx:10: latest!\(read!\) → read!\(\) \(D-171\)/,
@@ -290,7 +290,7 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 		}
 		const main = readFileSync(join(dir, "main.roc"), "utf8");
 		assert.match(main.split("\n")[0], /^app \[program\] \{ ai: "[^"]+", auth: "[^"]+", crypto: "[^"]+", device: "[^"]+", flags: "[^"]+", forms: "[^"]+", guard: "[^"]+", pf: platform "[^"]+", stripe: "[^"]+", time: "[^"]+", tools: "[^"]+" \}$/);
-		assert.match(main, /plugins: \[FeatureFlags\.plugin\(\{\}\), AudioPlayer\.plugin\(\{\}\), Stripe\.plugin\(\{\}\), Ai\.plugin\(\{ model: Sonnet \}\)\]/);
+		assert.match(main, /plugins: \[FeatureFlags\.plugin\(\), AudioPlayer\.plugin\(\), Stripe\.plugin\(\{\}\), Ai\.plugin\(\{ model: Sonnet \}\)\]/);
 		const page = readFileSync(join(dir, "routes", "+page.rocx"), "utf8");
 		assert.match(page, /import pf\.Solid exposing \[create_signal!\]\n/);
 		assert.match(page, /disabled=\{count!\(\) > 9\}>Clicked \{count!\(\)\} times<\/button>\n\t\t<p>\{count!\(\)\}<\/p>/);
@@ -325,14 +325,14 @@ test("rocx check --fix: not with --sql or a command; a generated file and one gi
 	const both = spawnSync(rocxBinary(), ["check", "--fix", "--sql", "."], { encoding: "utf8" });
 	assert.equal(both.status, 2);
 	assert.match(both.stderr, /rocx check --fix: not with --sql/);
-	const old = "import pf.Log\n\nsaid! = |{}| Log.line!(\"hi\")\n";
+	const old = "import pf.Log\n\nsaid! = || Log.line!(\"hi\")\n";
 	const dir = app(PAGE, { "Kept.roc": old, "Ignored.roc": old, "Made.roc": `${old}\n# rocx: generated from Made.rocx: edit that file, not this one. Line N here is line N there.\n`, ".gitignore": "Ignored.roc\n" });
 	try {
 		spawnSync("git", ["init", "-q", dir]);
 		const fixed = check(dir, "--fix");
 		assert.match(fixed.said, /fixed \S*\/Kept\.roc:3: Log\.line!/);
 		assert.doesNotMatch(fixed.said, /fixed \S*\/(Ignored|Made)\.roc/);
-		assert.equal(readFileSync(join(dir, "Kept.roc"), "utf8"), "import pf.Log\n\nsaid! = |{}| Log.info!(\"hi\", {})\n");
+		assert.equal(readFileSync(join(dir, "Kept.roc"), "utf8"), "import pf.Log\n\nsaid! = || Log.info!(\"hi\", {})\n");
 		assert.equal(readFileSync(join(dir, "Ignored.roc"), "utf8"), old);
 		assert.ok(readFileSync(join(dir, "Made.roc"), "utf8").startsWith(old));
 	} finally {

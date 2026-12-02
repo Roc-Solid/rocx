@@ -17,4 +17,4 @@ post! = |{ body, .. }| Jobs.act!(body)
 
 ## The console's changes, as they happen: `changed` when a job does, `quiet` now and then.
 events! : { request : Server.Request, params : {}, context : c } => Try(Events(Str), Endpoint.Refusal)
-events! = |_| Jobs.changes!({})
+events! = |_| Jobs.changes!()

@@ -39,7 +39,7 @@ it finds through these variables:
 
 ## API
 
-A scene reads its clock with `Player.clock!({})` (`frame!`, `fps`, `frames`), a composition puts
+A scene reads its clock with `Player.clock!()` (`frame!`, `fps`, `frames`), a composition puts
 scenes on its timeline with `<Sequence>` (`from`, `frames`, `hold`), and a page plays it with
 `<Player>`:
 

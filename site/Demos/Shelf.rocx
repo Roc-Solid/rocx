@@ -10,13 +10,13 @@ import ../Generated/Api
 Shelf := [].{
 
 	## What is on the shelf: `GET /api/shelf`, read as a plain value.
-	stock! : {} => List(Bag.Thing)
-	stock! = |{}| Api.get_api_shelf({}).read!()
+	stock! : () => List(Bag.Thing)
+	stock! = || Api.get_api_shelf({}).read!()
 
 	view! : {} => Html
 	view! = |{}| {
 		{ things!, set_things! } = use_context!(Bag.bag_context)
-		shelved! = create_memo!(|| stock!({}))
+		shelved! = create_memo!(|| stock!())
 		taken! = |thing| things!().any(|in_bag| in_bag.name == thing.name)
 		put! = |thing| if (taken!(thing)) {} else set_things!(things!().append(thing))
 		<div class="shelf">

@@ -4,19 +4,19 @@ import pf.Db
 Store := [].{
 
 	## Every statement run, and what each said: something for the server to answer.
-	all! : {} => Str
-	all! = |{}| {
+	all! : () => Str
+	all! = || {
 		said = [
 			Store.notes!(1).is_ok(),
-			Store.typo!({}).is_ok(),
+			Store.typo!().is_ok(),
 			Store.extra!(1).is_ok(),
-			Store.later!({}).is_ok(),
+			Store.later!().is_ok(),
 			Store.picked!(["body"]).is_ok(),
-			Store.listed!({}).is_ok(),
-			Store.numbers!({}).is_ok(),
-			Store.notes_plain!({}).is_ok(),
-			Store.titled!({}).is_ok(),
-			Store.first!({}).is_ok(),
+			Store.listed!().is_ok(),
+			Store.numbers!().is_ok(),
+			Store.notes_plain!().is_ok(),
+			Store.titled!().is_ok(),
+			Store.first!().is_ok(),
 			Store.one_note!(1).is_ok(),
 		]
 		Str.join_with(said.map(|ok| if (ok) "ok" else "failed"), " ")
@@ -27,43 +27,43 @@ Store := [].{
 	notes! = |author| Db.all!("select id, body, note, done from notes where author = $1", [Int(author)])
 
 	## Wrong: a column the table hasn't.
-	typo! : {} => Try(List({ body : Str }), [DbErr(Str), BadRow(Str)])
-	typo! = |{}| Db.all!("select bodyy as body from notes", [])
+	typo! : () => Try(List({ body : Str }), [DbErr(Str), BadRow(Str)])
+	typo! = || Db.all!("select bodyy as body from notes", [])
 
 	## Wrong: two parameters given, one used.
 	extra! : I64 => Try(U64, [DbErr(Str)])
 	extra! = |id| Db.run!("delete from notes where id = $1", [Int(id), Int(id)])
 
 	## Not checked: a table the app would make as it runs.
-	later! : {} => Try(U64, [DbErr(Str)])
-	later! = |{}| Db.run!(Db.unchecked("delete from made_later"), [])
+	later! : () => Try(U64, [DbErr(Str)])
+	later! = || Db.run!(Db.unchecked("delete from made_later"), [])
 
 	## Right: a row of the module's own type, read by the function's result.
-	listed! : {} => Try(List(Row), [DbErr(Str), BadRow(Str)])
-	listed! = |{}| Db.all!("select id, done, count(*) as n from notes group by id", [])
+	listed! : () => Try(List(Row), [DbErr(Str), BadRow(Str)])
+	listed! = || Db.all!("select id, done, count(*) as n from notes group by id", [])
 
 	## A row: its done, and something worked out (an expression, which the check can't type).
 	Row : { id : I64, done : Bool, n : I64 }
 
 	## Wrong: text read as a number.
-	numbers! : {} => Try(List({ body : I64 }), [DbErr(Str), BadRow(Str)])
-	numbers! = |{}| {
+	numbers! : () => Try(List({ body : I64 }), [DbErr(Str), BadRow(Str)])
+	numbers! = || {
 		rows : List({ body : I64 })
 		rows = Db.all!("select body from notes", [])?
 		Ok(rows)
 	}
 
 	## Wrong: a column that may be null read as a plain value.
-	notes_plain! : {} => Try(List({ note : Str }), [DbErr(Str), BadRow(Str)])
-	notes_plain! = |{}| {
+	notes_plain! : () => Try(List({ note : Str }), [DbErr(Str), BadRow(Str)])
+	notes_plain! = || {
 		rows : List({ note : Str })
 		rows = Db.all!("select note from notes", [])?
 		Ok(rows)
 	}
 
 	## Wrong: a field the statement doesn't return.
-	titled! : {} => Try(List({ id : I64, title : Str }), [DbErr(Str), BadRow(Str)])
-	titled! = |{}| {
+	titled! : () => Try(List({ id : I64, title : Str }), [DbErr(Str), BadRow(Str)])
+	titled! = || {
 		rows : List({ id : I64, title : Str })
 		rows = Db.all!("select id from notes", [])?
 		Ok(rows)
@@ -74,8 +74,8 @@ Store := [].{
 	picked! = |columns| Db.all!("select ${Str.join_with(columns, ", ")} from notes", [])
 
 	## Right: one row (`Db.one!`), read by the function's result.
-	first! : {} => Try({ id : I64, body : Str }, [NotFound, DbErr(Str), BadRow(Str)])
-	first! = |{}| Db.one!("select id, body from notes order by id limit 1", [])
+	first! : () => Try({ id : I64, body : Str }, [NotFound, DbErr(Str), BadRow(Str)])
+	first! = || Db.one!("select id, body from notes order by id limit 1", [])
 
 	## Wrong: one row, a column that may be null read as a plain value.
 	one_note! : I64 => Try(Str, [NotFound, DbErr(Str), BadRow(Str)])

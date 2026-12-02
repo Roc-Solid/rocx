@@ -49,7 +49,7 @@ view! = |_|
 				<li>In a <code>.rocx</code> file: <code>import flags.Flagged</code>, which <code>rocx build</code> copies into the app.</li>
 				<li>
 					Optional: to keep overrides across a restart, an app with a database lists the package's
-					<a href={"${Paths.platform_server}#plugins"}>plugin</a>, <code>{"plugins: [FeatureFlags.plugin({})]"}</code>.
+					<a href={"${Paths.platform_server}#plugins"}>plugin</a>, <code>{"plugins: [FeatureFlags.plugin()]"}</code>.
 				</li>
 			</ul>
 
@@ -93,7 +93,7 @@ view! = |_|
 				The code's rule is the default; an admin page can override it until it is reset. Overrides live in
 				the server's memory (<a href={Paths.platform_kv}>Kv</a>, under <code>flags:overrides</code>), so a
 				restart brings back the code's rules. To keep them across restarts and deploys, an app with a
-				database lists <code>{"FeatureFlags.plugin({})"}</code>: each override is also a row of its table
+				database lists <code>{"FeatureFlags.plugin()"}</code>: each override is also a row of its table
 				(<code>flags_overrides</code>, migration <code>flags/0001_overrides</code>, for Postgres, SQLite and
 				Turso), read back into memory as the server starts, and <code>set!</code> and <code>reset!</code>
 				write the row and memory in one transaction. The plugin needs a database: an app without one doesn't
@@ -179,12 +179,12 @@ view! = |_|
 				<table>
 					<thead><tr><th><code>FeatureFlags</code></th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>{"plugin({})"}</code></td><td>the plugin: the <code>flags_overrides</code> table, loaded as the server starts</td></tr>
+						<tr><td><code>{"plugin()"}</code></td><td>the plugin: the <code>flags_overrides</code> table, loaded as the server starts</td></tr>
 						<tr><td><code>{"is_on!(flag, { user, groups })"}</code></td><td>whether <code>who</code> has the flag on now</td></tr>
 						<tr><td><code>values!(flags, who)</code></td><td>each flag decided for <code>who</code>: what a page sends the browser</td></tr>
 						<tr><td><code>describe!(flags)</code></td><td>each flag as an admin page shows it: the rule in force, the code's, and whether an override replaces it</td></tr>
 						<tr><td><code>set!(flag, rule)</code>, <code>reset!(flag)</code></td><td>an override, and dropping it; <code>Err(FlagErr(why))</code> when it couldn't be kept (the database refused, or memory kept changing under it)</td></tr>
-						<tr><td><code>{"env!({})"}</code>, <code>{"overrides!({})"}</code>, <code>{"settings!({})"}</code></td><td>the environment, the overrides, and both together (<code>Flags.Settings</code>)</td></tr>
+						<tr><td><code>{"env!()"}</code>, <code>{"overrides!()"}</code>, <code>{"settings!()"}</code></td><td>the environment, the overrides, and both together (<code>Flags.Settings</code>)</td></tr>
 						<tr><td><code>required(flag, who)</code>, <code>{"maintenance({ … })"}</code></td><td>the two middlewares (<a href="#server">On the server</a>)</td></tr>
 					</tbody>
 				</table>

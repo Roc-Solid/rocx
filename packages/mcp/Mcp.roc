@@ -14,7 +14,7 @@ import tools.Tool
 ##         name: "notes",
 ##         version: "1.0.0",
 ##         instructions: "Notes, by id. List them first.",
-##         tools: [McpHttp.endpoint(Api.post_api_notes, { name: "add_note", description: "Adds a note" }, McpHttp.openapi({}))],
+##         tools: [McpHttp.endpoint(Api.post_api_notes, { name: "add_note", description: "Adds a note" }, McpHttp.openapi())],
 ##     }
 ##
 ## It speaks both eras of MCP. The current one (2026-07-28) has no handshake: each request says its

@@ -17,7 +17,7 @@ meta = { title: "Sign in · Notes" }
 ## posts only, so this page's GET passes by it. The query (`?then=`, `?error=`) is read where it is
 ## used (`use_search_params!`).
 view! = |_| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	failed! = || SignInError.message(Search.text(search.all!()))
 	sending = use_submission!(Api.post_api_sign_in({}))
 	<main id="main" class="sign-in">

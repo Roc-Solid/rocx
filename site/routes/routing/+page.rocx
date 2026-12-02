@@ -89,7 +89,7 @@ view! = |_|
 				</li>
 				<li>
 					<strong>Its data comes from endpoints.</strong> A page isn't given the request. It reads its
-					location with <code>{"Router.location!({})"}</code> and its data with <code>{"Api.get_….read!()"}</code>,
+					location with <code>{"Router.location!()"}</code> and its data with <code>{"Api.get_….read!()"}</code>,
 					answered by the server as it renders (<a href={Paths.calls}>talking to the server</a>). What
 					middleware knows, such as who is signed in, comes the same way, from an endpoint behind it
 					(<a href="#middleware">below</a>).
@@ -399,10 +399,10 @@ view! = |_|
 						<tr><td><code>{"<a href={…} replace noscroll>"}</code></td><td>replaces the history entry instead of pushing one; keeps the scroll where it is</td></tr>
 						<tr><td><code>{"rel=\"external\""}</code>, <code>target</code>, <code>download</code>, a modifier key</td><td>left to the browser: a reload, a new tab, a download</td></tr>
 						<tr><td><code>{"navigate!(Paths.blog_slug({ slug }))"}</code></td><td>in a handler: goes to that page once the handler is done. <code>{"navigate_with!(to, { replace: Bool.True })"}</code> takes Solid Router's options, any left out (<code>{"import pf.Router exposing [navigate!, navigate_with!]"}</code>)</td></tr>
-						<tr><td><code>{"Router.is_routing!({})"}</code></td><td>whether a navigation is on its way, tracked: a progress bar's <code>{"class:on={…}"}</code></td></tr>
-						<tr><td><code>{"Router.location!({})"}</code></td><td>where the page is, <code>{"{ path, query }"}</code>, tracked: a hole that reads it follows each navigation</td></tr>
+						<tr><td><code>{"Router.is_routing!()"}</code></td><td>whether a navigation is on its way, tracked: a progress bar's <code>{"class:on={…}"}</code></td></tr>
+						<tr><td><code>{"Router.location!()"}</code></td><td>where the page is, <code>{"{ path, query }"}</code>, tracked: a hole that reads it follows each navigation</td></tr>
 						<tr><td><code>{"a[aria-current=\"page\"]"}</code>, <code>{"a[aria-current=\"true\"]"}</code></td><td>every link to one of the app's pages says where the page is: <code>page</code> at its path (and its query, if it has one), <code>true</code> at a path under it (never <code>/</code>), kept right as you navigate. A link that writes its own <code>aria-current</code> is left alone. Style with CSS</td></tr>
-						<tr><td><code>{"search = use_search_params!({})"}</code></td><td>the query: <code>{"search.get!(\"days\")"}</code> and <code>{"search.all!()"}</code> read it, tracked; <code>{"search.set!([(\"days\", \"30\")])"}</code>, in a handler, merges into it (<code>{"\"\""}</code> takes a name out) and changes it in place (<code>{"import pf.Router exposing [use_search_params!]"}</code>)</td></tr>
+						<tr><td><code>{"search = use_search_params!()"}</code></td><td>the query: <code>{"search.get!(\"days\")"}</code> and <code>{"search.all!()"}</code> read it, tracked; <code>{"search.set!([(\"days\", \"30\")])"}</code>, in a handler, merges into it (<code>{"\"\""}</code> takes a name out) and changes it in place (<code>{"import pf.Router exposing [use_search_params!]"}</code>)</td></tr>
 						<tr><td><code>{"<Navigate href={Paths.sign_in} />"}</code></td><td>sends the visitor elsewhere as the page renders: a 303 from the server, or, in the browser, a navigation that replaces the history entry (<code>{"import pf.Navigate"}</code>)</td></tr>
 						<tr><td><code>{"use_before_leave!(|leave| …)"}</code></td><td>in a component: asked before each navigation away; it may stop it (<code>{"leave.prevent!()"}</code>) and let it go later (<code>{"leave.retry!(Force)"}</code>). Solid Router's <code>useBeforeLeave</code> (<code>{"import pf.Router exposing [use_before_leave!]"}</code>)</td></tr>
 						<tr><td><code>{"<form action=\"/search\">"}</code></td><td>a GET form: navigates in place to its URL, with its fields as the query</td></tr>
@@ -418,7 +418,7 @@ view! = |_|
 					<strong>Layouts are kept.</strong> Each layout below the root one, and the page, is a level, made
 					anew only when its file or its own params change: from one blog post to the next, the blog's layout
 					keeps its sidebar's scroll, an open menu and its signals. A level that reads its location once, at
-					the top of its body (<code>{"path = Router.location!({}).path"}</code>), would show a stale location,
+					the top of its body (<code>{"path = Router.location!().path"}</code>), would show a stale location,
 					so the runtime remakes it on every navigation and a dev build warns in the console. Read the
 					location where you use it, in markup or a memo. A kept level's <code>{"<NoHydration>"}</code> parts
 					come from the new document.

@@ -15,7 +15,7 @@ Docs := [].{
 			<html lang="en">
 				<head><meta charset="utf-8" /><title>The docs</title></head>
 				<body>
-					<PicksContext value={Picks.store!({})}>
+					<PicksContext value={Picks.store!()}>
 						<section class="part-echo"><h2>echo</h2><p>Static text between the demos.</p><Echo /></section>
 						<section class="part-picks"><h2>picks</h2><p>Static text between the demos.</p><Picks /></section>
 						<section class="part-tally"><h2>tally</h2><p>Static text between the demos.</p><Tally /></section>

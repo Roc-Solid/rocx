@@ -6,7 +6,7 @@ import "static/vibrate.js" as script : List(U8)
 ## asks for to `navigator.vibrate`. Listed once, in the app's plugins:
 ##
 ## ```roc
-## plugins: [Vibrator.plugin({})]
+## plugins: [Vibrator.plugin()]
 ## ```
 ##
 ## A phone app (D-063's native host) needs no script: on Android the phone's own handler buzzes;
@@ -16,8 +16,8 @@ Vibrator := [].{
 	## The plugin: the script, served before the app and its middleware, and loaded by every page.
 	## (A function even with no options: a plugin is generic in the app's context, and a value can
 	## have only one type.)
-	plugin : {} -> Plugin.Value(context)
-	plugin = |{}| {
+	plugin : () -> Plugin.Value(context)
+	plugin = || {
 		name: "vibrate",
 		files: [{ path: "vibrate.js", at: Plugin, content_type: "text/javascript", body: script }],
 		scripts: ["vibrate.js"],

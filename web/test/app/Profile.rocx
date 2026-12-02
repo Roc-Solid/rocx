@@ -14,11 +14,11 @@ Profile := [].{
 	view! : {} => Html
 	view! = |{}| {
 		# Made first, so every request starts at once; read as plain values.
-		user! = create_memo!(|| Api.current_user!({}))
+		user! = create_memo!(|| Api.current_user!())
 		posts! = create_memo!(|| Api.posts_of!(user!().id))
-		friends! = create_memo!(|| Api.friends!({}))
-		likes! = create_memo!(|| Api.likes!({}))
-		notifications! = create_memo!(|| Api.notifications!({}))
+		friends! = create_memo!(|| Api.friends!())
+		likes! = create_memo!(|| Api.likes!())
+		notifications! = create_memo!(|| Api.notifications!())
 		(count!, set_count!) = create_signal!(0.U64)
 		(draft!, set_draft!) = create_signal!("")
 		rename! = || {
@@ -69,7 +69,7 @@ Profile := [].{
 					</section>
 				</Loading>
 			</Errored>
-			<PicksContext value={Picks.store!({})}><Picks /></PicksContext>
+			<PicksContext value={Picks.store!()}><Picks /></PicksContext>
 		</main>
 	}
 }

@@ -75,11 +75,11 @@ McpHttp := [].{
 	Schemas(c, params, arg, result) : { params : Endpoint(c, params, {}), List(Str) -> Str, body : Endpoint(c, arg, result), List(Str) -> Str, answer : Endpoint(c, arg, result), List(Str) -> Str }
 
 	## The platform's schemas, as /openapi.json has them.
-	openapi = |{}| { params: OpenApi.body, body: OpenApi.body, answer: OpenApi.answer }
+	openapi = || { params: OpenApi.body, body: OpenApi.body, answer: OpenApi.answer }
 
 	## An endpoint as a tool, from the function of its params that names it
 	## (`McpHttp.endpoint(Api.put_api_notes_id_tags, { name: "tag_note", description: "Sets a
-	## note's tags" }, McpHttp.openapi({}))`): the tool's arguments are one object, read as the
+	## note's tags" }, McpHttp.openapi())`): the tool's arguments are one object, read as the
 	## path's params (`{ id : Str }`) and as the endpoint's body (`{ tags : List(Str) }`), so the
 	## model sends `{ "id": "7", "tags": ["work"] }`; its answer is the tool's. An endpoint of no
 	## params is the same (`Api.post_api_search`). It is sent as a handler sends it
@@ -99,7 +99,7 @@ McpHttp := [].{
 	}
 
 	## A function of the app's own as a tool (`McpHttp.function(Notes.add!, { name: "add_note",
-	## description: "Adds a note" }, McpHttp.openapi({}))`): its argument is the tool's (an object's
+	## description: "Adds a note" }, McpHttp.openapi())`): its argument is the tool's (an object's
 	## `input` field, when it isn't a record), its answer the tool's. It runs in the MCP request,
 	## behind the MCP route's middleware.
 	function : (arg => result), About, Schemas(c, {}, arg, result) -> Tool(Caller(c))
@@ -109,7 +109,7 @@ McpHttp := [].{
 	## A handler of the app's own as a tool: its arguments are a Roc type, its answer another, each
 	## with the schema the platform writes for it.
 	##
-	##     McpHttp.tool({ name: "convert", description: "Celsius to Fahrenheit" }, convert!, McpHttp.openapi({}))
+	##     McpHttp.tool({ name: "convert", description: "Celsius to Fahrenheit" }, convert!, McpHttp.openapi())
 	tool : About, (arg, Caller(c) => Try(result, Str)), Schemas(c, {}, arg, result) -> Tool(Caller(c))
 		where [arg.Json.Parseable([InvalidJson(Str)]), result.Json.Encodable(e)]
 	tool = |about, handler!, schemas| {
@@ -151,7 +151,7 @@ appended : { id : Str } -> Endpoint({}, { text : Str }, Str)
 appended = |params| Endpoint.local("POST", "/notes/${params.id}/append", |_, {}, { text }| Ok("${params.id}: ${text}"))
 
 expect
-	Tool.to_json(McpHttp.endpoint(appended, { name: "append", description: "Adds to a note" }, McpHttp.openapi({}))).get("inputSchema").map_ok(JsonValue.to_str)
+	Tool.to_json(McpHttp.endpoint(appended, { name: "append", description: "Adds to a note" }, McpHttp.openapi())).get("inputSchema").map_ok(JsonValue.to_str)
 		== Ok("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"id\",\"text\"]}")
 
 ## A body that names a field as the path does: `Mcp.problems` says so.
@@ -160,7 +160,7 @@ retitled = |params| Endpoint.local("PUT", "/notes/${params.id}/title", |_, {}, {
 
 expect {
 	server : Mcp.Server(McpHttp.Caller({}))
-	server = { name: "notes", version: "1", tools: [McpHttp.endpoint(appended, { name: "append", description: "" }, McpHttp.openapi({})), McpHttp.endpoint(retitled, { name: "retitle", description: "" }, McpHttp.openapi({}))] }
+	server = { name: "notes", version: "1", tools: [McpHttp.endpoint(appended, { name: "append", description: "" }, McpHttp.openapi()), McpHttp.endpoint(retitled, { name: "retitle", description: "" }, McpHttp.openapi())] }
 	Mcp.problems(server) == ["The tool retitle's arguments name id both as its endpoint's path params and in its body: one object can't fill both (rename the body's field)"]
 }
 

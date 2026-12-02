@@ -178,7 +178,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 
 	## The endpoint, asked with a query, its pairs of names and values, each encoded
 	## (`Search.text`): `Api.get_notes({}).with_query([("q", query!())])` asks `/api/notes?q=…`. The
-	## page's own query is `use_search_params!({}).all!()`, to read the data for what it shows. Its
+	## page's own query is `use_search_params!().all!()`, to read the data for what it shows. Its
 	## handler reads it as `request.query` (`Search.pairs` gives its pairs back). It replaces a query
 	## the URL had; no pairs leave the endpoint as it was.
 	##

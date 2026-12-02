@@ -58,7 +58,7 @@ view! = |_|
 				<strong>1. The plugin and the webhook.</strong> List the plugin, for its tables. The server needs
 				<code>STRIPE_SECRET_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> to start, or the plugin's
 				<code>secret_key!</code> and <code>webhook_secret!</code>, functions called once as it starts
-				(<code>{"Stripe.plugin({ secret_key!: |{}| Vault.stripe_key!({}) })"}</code>), so a secret never sits
+				(<code>{"Stripe.plugin({ secret_key!: || Vault.stripe_key!() })"}</code>), so a secret never sits
 				in the code. Under <code>--dev</code> it starts without them, with Stripe off
 				(<a href="#options">the plugin's options</a>). The example's own <code>init!</code> refuses to start
 				without the prices it sells (<code>STRIPE_PRICE_BASIC</code> and the others). The webhook is your
@@ -319,8 +319,8 @@ view! = |_|
 				<table>
 					<thead><tr><th>Variable</th><th>Or the option</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>STRIPE_SECRET_KEY</code></td><td><code>{"secret_key! : {} => Str"}</code></td><td>the API's secret key (<code>sk_test_…</code>, <code>sk_live_…</code>, or a restricted <code>rk_…</code>); needed outside <code>--dev</code></td></tr>
-						<tr><td><code>STRIPE_WEBHOOK_SECRET</code></td><td><code>{"webhook_secret! : {} => Str"}</code></td><td>the webhook endpoint's signing secret (<code>whsec_…</code>); needed outside <code>--dev</code></td></tr>
+						<tr><td><code>STRIPE_SECRET_KEY</code></td><td><code>{"secret_key! : () => Str"}</code></td><td>the API's secret key (<code>sk_test_…</code>, <code>sk_live_…</code>, or a restricted <code>rk_…</code>); needed outside <code>--dev</code></td></tr>
+						<tr><td><code>STRIPE_WEBHOOK_SECRET</code></td><td><code>{"webhook_secret! : () => Str"}</code></td><td>the webhook endpoint's signing secret (<code>whsec_…</code>); needed outside <code>--dev</code></td></tr>
 						<tr><td><code>STRIPE_API_URL</code></td><td></td><td>where Stripe's API is: Stripe's by default; a test's stand-in, or <code>stripe-mock</code></td></tr>
 					</tbody>
 				</table>

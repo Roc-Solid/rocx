@@ -101,7 +101,7 @@ Playground := [].{
 	## The playground's app: the component in App.rocx (transpiled to App.roc), on the web platform,
 	## with no router and no document around it, so the engine mounts it into the preview.
 	main_text : Str
-	main_text = "app [main!] { pf: platform \"../web/platform/main.roc\" }\n\nimport pf.Html\nimport App\n\nmain! : {} => Html\nmain! = |{}| App.view!({})\n"
+	main_text = "app [main!] { pf: platform \"../web/platform/main.roc\" }\n\nimport pf.Html\nimport App\n\nmain! : () => Html\nmain! = || App.view!({})\n"
 
 	## The support code's image and the host's, made by the pin's compiler as it builds a scratch
 	## app on web/platform (`--wasm-images`), when either is missing or older than the host or the
@@ -117,7 +117,7 @@ Playground := [].{
 		# The scratch app names its platform by a path relative to it, as an app must.
 		scratch = Fs.join([root, "site", "build", "playground-images"])
 		Fs.make_dirs!(scratch)
-		_ = Fs.write!(Fs.join([scratch, "main.roc"]), "app [main!] { pf: platform \"../../../web/platform/main.roc\" }\n\nimport pf.Html\n\nmain! : {} => Html\nmain! = |{}| Html.text(\"\")\n")
+		_ = Fs.write!(Fs.join([scratch, "main.roc"]), "app [main!] { pf: platform \"../../../web/platform/main.roc\" }\n\nimport pf.Html\n\nmain! : () => Html\nmain! = || Html.text(\"\")\n")
 		args = ["build", "--target=wasm32", "--opt=dev", "--wasm-images=${into}", "--output=${Fs.join([scratch, "app.wasm"])}", Fs.join([scratch, "main.roc"])]
 		match Cmd.new(roc).args(args).env("NO_COLOR", "1").output!() {
 			Ok(done) if done.code == 0 and Fs.exists!(support) and Fs.exists!(host_image) => Ok({})

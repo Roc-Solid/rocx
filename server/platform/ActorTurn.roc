@@ -35,7 +35,7 @@ ActorTurn := [].{
 ## The state the database keeps for the actor ("" when it is new, or there is no database).
 load! : Str, Str => Try(Str, Str)
 load! = |kind, key|
-	if Db.connected!({}) {
+	if Db.connected!() {
 		found : Try(List({ state : Str }), [DbErr(Str), BadRow(Str)])
 		found = Db.all!("select state from rocx_actors where kind = $1 and key = $2", [Text(kind), Text(key)])
 		match found {
@@ -50,7 +50,7 @@ load! = |kind, key|
 
 save! : Str, Str, Str => Try({}, Str)
 save! = |kind, key, state|
-	if Db.connected!({}) {
+	if Db.connected!() {
 		saved = Db.run!(
 			"insert into rocx_actors (kind, key, state) values ($1, $2, $3) on conflict (kind, key) do update set state = excluded.state, updated_at = current_timestamp",
 			[Text(kind), Text(key), Text(state)],

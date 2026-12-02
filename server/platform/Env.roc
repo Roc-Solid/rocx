@@ -28,20 +28,20 @@ Env := [].{
 		}
 
 	## Whether the server was started with `--dev`.
-	dev! : {} => Bool
-	dev! = |{}| !Host.setting!("dev").is_empty()
+	dev! : () => Bool
+	dev! = || !Host.setting!("dev").is_empty()
 
 	## Whether the server was started with `--debug`, which tests start it with (its debug paths under
 	## `/__rocx/`), never a deployed server: what a plugin keeps for a test to read (the dev mailbox's
 	## mail) rather than doing.
-	debug! : {} => Bool
-	debug! = |{}| !Host.setting!("debug").is_empty()
+	debug! : () => Bool
+	debug! = || !Host.setting!("debug").is_empty()
 
 	## Where the app is, as the world reaches it, for a link it sends (in an email, to another
 	## server): `--public-url` or `PUBLIC_URL` when the server was started with one
 	## (`https://status.example.com`: the proxy in front of it), without the `/` at its end; else
 	## where the server listens (`http://127.0.0.1:8080`), with the port it was given, or the one the
 	## system gave it for `--port 0`. Never a request's `Host`, which whoever asks writes.
-	public_url! : {} => Str
-	public_url! = |{}| Host.setting!("public_url")
+	public_url! : () => Str
+	public_url! = || Host.setting!("public_url")
 }

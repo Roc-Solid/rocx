@@ -52,8 +52,8 @@ Store := [].{
 
 	## Every chunk that has changed since the server started (the others have no box checked), and
 	## how many pages are open.
-	snapshot! : {} => Grid.Snapshot
-	snapshot! = |{}| {
+	snapshot! : () => Grid.Snapshot
+	snapshot! = || {
 		var $chunks = []
 		var $n = 0
 		while $n < Grid.chunk_count {
@@ -66,23 +66,23 @@ Store := [].{
 				}
 			$n = $n + 1
 		}
-		{ chunks: $chunks, online: Store.online!({}) }
+		{ chunks: $chunks, online: Store.online!() }
 	}
 
 	## A page opened the channel: one more online, and every page told.
-	opened! : {} => U64
-	opened! = |{}| Store.counted!(1)
+	opened! : () => U64
+	opened! = || Store.counted!(1)
 
 	## A page's channel closed: one fewer.
-	closed! : {} => {}
-	closed! = |{}| {
+	closed! : () => {}
+	closed! = || {
 		_ = Store.counted!(-1)
 		{}
 	}
 
 	## How many pages are open now.
-	online! : {} => U64
-	online! = |{}| {
+	online! : () => U64
+	online! = || {
 		kept : Try(I64, [NotFound, BadValue(Str)])
 		kept = Kv.get!("boxes:online")
 		(kept ?? 0).to_u64_wrap()

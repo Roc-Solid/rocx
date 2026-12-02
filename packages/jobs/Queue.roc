@@ -8,9 +8,9 @@ import pf.Time
 Queue := [].{
 
 	## Whether the server's database speaks SQLite's SQL (SQLite, or Turso).
-	lite! : {} => Bool
-	lite! = |{}|
-		match Db.engine!({}) {
+	lite! : () => Bool
+	lite! = ||
+		match Db.engine!() {
 			Sqlite | Turso => Bool.True
 			Postgres | None => Bool.False
 		}

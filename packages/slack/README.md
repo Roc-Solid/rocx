@@ -28,13 +28,13 @@ program = App.program({
 
 The plugin reads these as the server starts, unless its options give them (D-177). A secret's option
 is a function, called once then, so a secret never sits in the code
-(`bot_token!: |{}| Vault.slack_token!({})`):
+(`bot_token!: || Vault.slack_token!()`):
 
 | Variable | Or the option | What it is |
 |---|---|---|
-| `SLACK_BOT_TOKEN` | `bot_token! : {} => Str` | The bot's token (`xoxb-…`) |
-| `SLACK_APP_TOKEN` | `app_token! : {} => Str` | An app-level token, for Socket Mode (`xapp-…`) |
-| `SLACK_SIGNING_SECRET` | `signing_secret! : {} => Str` | What the Events API route checks Slack's requests against |
+| `SLACK_BOT_TOKEN` | `bot_token! : () => Str` | The bot's token (`xoxb-…`) |
+| `SLACK_APP_TOKEN` | `app_token! : () => Str` | An app-level token, for Socket Mode (`xapp-…`) |
+| `SLACK_SIGNING_SECRET` | `signing_secret! : () => Str` | What the Events API route checks Slack's requests against |
 | `SLACK_API_URL` | `api_url : Str` | Where Slack's Web API is (`https://slack.com/api`) |
 
 Outside `--dev` the server doesn't start without a bot token; under it, it logs `Slack off`.
@@ -60,7 +60,7 @@ The plugin adds two loops, `slack.socket` (Socket Mode) and `slack.worker` (the 
 | `call!(method, fields)` | Any Web API method, its arguments as JSON's fields: its answer, or Slack's error (`channel_not_found`) |
 | `named!(message)` | The message with its writer's name, as the worker gives it to the handler |
 
-`Slack.client!({})` is the bot's client for a message the app sends on its own (a reminder, a
+`Slack.client!()` is the bot's client for a message the app sends on its own (a reminder, a
 report): `Err(Off)` without the plugin or a token. Beside `Slack`, `Mrkdwn` writes Markdown as
 Slack's mrkdwn (`of_markdown`, `escaped`), and `Events` reads what Slack sends (`signed`, `outer`,
 `envelope`, `ack`, `message`, `of_history`).

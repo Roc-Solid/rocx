@@ -67,7 +67,7 @@ plugins = [
 
 ## A count, one per key: a kind (D-068, a type with `name` and `initial`) and its one method.
 Counter := [].{
-	name = |{}| "counter"
+	name = || "counter"
 	initial = |_key| { count: 0 }
 
 	## Adds `input` to the count: the count after.
@@ -89,7 +89,7 @@ route! = |request, context| {
 		(Get, "/flavor") =>
 			text(
 				200,
-				match Db.engine!({}) {
+				match Db.engine!() {
 					Postgres => "postgres"
 					Sqlite | Turso => "sqlite"
 					None => "none"
@@ -98,7 +98,7 @@ route! = |request, context| {
 		(Get, "/engine") =>
 			text(
 				200,
-				match Db.engine!({}) {
+				match Db.engine!() {
 					Postgres => "postgres"
 					Sqlite => "sqlite"
 					Turso => "turso"
@@ -189,7 +189,7 @@ route! = |request, context| {
 			name = param(query, "name")
 			failing = param(query, "fail") == "yes"
 			outcome = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into items (name) values ($1)", [Text(name)])?
 					if (failing) Err(DbErr("on purpose")) else Ok({})
 				},
@@ -219,7 +219,7 @@ route! = |request, context| {
 			named = if (param(query, "name").is_empty()) "hits" else param(query, "name")
 			_ = Db.run!("insert into counters (name, value) values ($1, 0) on conflict (name) do nothing", [Text(named)])
 			bumped = Db.transaction!(
-				|{}| {
+				|| {
 					now : List({ value : I64 })
 					now = Db.all!("select value from counters where name = $1", [Text(named)])?
 					was =
@@ -252,15 +252,15 @@ route! = |request, context| {
 			match Db.listen!("pings") {
 				Err(DbErr(why)) => text(500, why)
 				Ok({}) => {
-					until = Time.now_millis!({}) + number(query, "ms")
+					until = Time.now_millis!() + number(query, "ms").to_i64_wrap()
 					var $heard = []
 					var $going = Bool.True
 					while $going {
-						now = Time.now_millis!({})
+						now = Time.now_millis!()
 						if now >= until {
 							$going = Bool.False
 						} else {
-							match Live.next!(until - now) {
+							match Live.next!((until - now).to_u64_wrap()) {
 								Heard(said) => {
 									$heard = $heard.append(said.message)
 								}
@@ -275,11 +275,11 @@ route! = |request, context| {
 			payload = param(query, "payload")
 			match param(query, "mode") {
 				"outside" => notified(Db.notify!("pings", payload))
-				"commit" => notified(Db.transaction!(|{}| Db.notify!("pings", payload)))
+				"commit" => notified(Db.transaction!(|| Db.notify!("pings", payload)))
 				"rollback" =>
 					notified(
 						Db.transaction!(
-							|{}| {
+							|| {
 								_ = Db.notify!("pings", payload)?
 								Err(DbErr("rolled back on purpose"))
 							},
@@ -288,7 +288,7 @@ route! = |request, context| {
 				"crash" =>
 					notified(
 						Db.transaction!(
-							|{}| {
+							|| {
 								_ = Db.notify!("pings", payload)?
 								if (payload != "") crash "a crash in a transaction" else Ok({})
 							},
@@ -307,10 +307,10 @@ route! = |request, context| {
 			run = param(query, "run")
 			ends = param(query, "inner")
 			outcome = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Db.run!("insert into nested_marks (run, label) values ($1, 'outer')", [Text(run)])?
 					inner = Db.transaction!(
-						|{}| {
+						|| {
 							_ = Db.run!("insert into nested_marks (run, label) values ($1, 'inner')", [Text(run)])?
 							match ends {
 								"err" => Err(DbErr("inner on purpose"))
@@ -364,15 +364,15 @@ route! = |request, context| {
 			match Db.listen!("nested") {
 				Err(DbErr(why)) => text(500, why)
 				Ok({}) => {
-					until = Time.now_millis!({}) + number(query, "ms")
+					until = Time.now_millis!() + number(query, "ms").to_i64_wrap()
 					var $heard = []
 					var $going = Bool.True
 					while $going {
-						now = Time.now_millis!({})
+						now = Time.now_millis!()
 						if now >= until {
 							$going = Bool.False
 						} else {
-							match Live.next!(until - now) {
+							match Live.next!((until - now).to_u64_wrap()) {
 								Heard(said) => {
 									$heard = $heard.append(said.message)
 								}
@@ -388,10 +388,10 @@ route! = |request, context| {
 		(Post, "/nested/job") => {
 			run = param(query, "run")
 			outcome = Db.transaction!(
-				|{}| {
+				|| {
 					Job.enqueue!(note_job, { said: "${run}-kept" }, {})?
 					dropped = Db.transaction!(
-						|{}| {
+						|| {
 							Job.enqueue!(note_job, { said: "${run}-dropped" }, {})?
 							Err(JobErr("dropped on purpose"))
 						},
@@ -430,10 +430,10 @@ route! = |request, context| {
 			pause = number(query, "ms")
 			_ = Db.run!("insert into counters (name, value) values ($1, 0) on conflict (name) do nothing", [Text(named)])
 			bumped = Db.transaction!(
-				|{}| {
+				|| {
 					_ = Kv.increment!("nested:${run}:outer", 1, {})
 					inner = Db.transaction!(
-						|{}| {
+						|| {
 							_ = Kv.increment!("nested:${run}:inner", 1, {})
 							now : List({ value : I64 })
 							now = Db.all!("select value from counters where name = $1", [Text(named)])?
@@ -529,7 +529,7 @@ route! = |request, context| {
 			failing = param(query, "fail") == "yes"
 			said = param(query, "said")
 			outcome = Db.transaction!(
-				|{}| {
+				|| {
 					Job.enqueue!(note_job, { said: said }, {})?
 					if (failing) Err(JobErr("on purpose")) else Ok({})
 				},
@@ -544,7 +544,7 @@ route! = |request, context| {
 		(Post, "/jobs/slow") => enqueued(Job.enqueue!(slow_job, { said: param(query, "said") }, {}))
 		# Keyed, `in_ms` from now: `Queued`, or `Exists` while one with the key is pending.
 		(Post, "/jobs/keyed") => {
-			due = Time.now_millis!({}) + number(query, "in_ms")
+			due = Time.now_millis!() + number(query, "in_ms").to_i64_wrap()
 			match Job.enqueue_keyed!(note_job, { said: param(query, "said") }, { when: At(due), key: param(query, "key") }) {
 				Ok(Queued) => text(200, "queued")
 				Ok(Exists) => text(200, "exists")
@@ -555,7 +555,7 @@ route! = |request, context| {
 		# made) `age` milliseconds ago: what the sweep keeps or deletes; and the keys of those left.
 		(Post, "/jobs/aged") => {
 			state = param(query, "state")
-			at = Time.now_millis!({}) - (I64.from_str(param(query, "age")) ?? 0)
+			at = Time.now_millis!() - (I64.from_str(param(query, "age")) ?? 0)
 			added = Db.run!(
 				"insert into rocx_jobs (kind, input, state, unique_key, run_at, finished_at, created_at) values ('aged', '{}', $1, $2, $3, case when $1 = 'queued' then null else $3 end, $3)",
 				[Text(state), Text(param(query, "key")), Int(at)],
@@ -595,7 +595,7 @@ route! = |request, context| {
 				Err(JobErr(why)) => text(500, why)
 			}
 		(Get, "/jobs/counts") =>
-			match Job.counts!({}) {
+			match Job.counts!() {
 				Ok(rows) => text(200, Str.join_with(rows.map(|row| "${row.kind} ${Job.state_name(row.state)} ${row.count.to_str()}"), "\n"))
 				Err(JobErr(why)) => text(500, why)
 			}
@@ -713,7 +713,7 @@ slow_job = Job.define(
 	{ name: "slow", attempts: 1, timeout_ms: 300 },
 	|_context, { said }| {
 		counted_up = Db.transaction!(
-			|{}| {
+			|| {
 				_ = Db.run!("insert into job_log (kind, said) values ('slow', $1)", [Text(said)])?
 				many : List({ n : I64 })
 				many = Db.all!("with recursive c(x) as (select 1 union all select x + 1 from c where x < 1000000000) select count(*) as n from c", [])?
@@ -746,7 +746,7 @@ tick_job = Job.define(
 deep! : Str, Str, U64, U64 => Try(Str, [DbErr(Str)])
 deep! = |run, payload, fail, depth|
 	Db.transaction!(
-		|{}| {
+		|| {
 			label = "l${depth.to_str()}"
 			_ = Db.run!("insert into nested_marks (run, label) values ($1, $2)", [Text(run), Text(label)])?
 			Db.notify!("nested", "${payload}-${label}")?

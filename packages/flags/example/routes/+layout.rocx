@@ -10,7 +10,7 @@ view! = |{ children, .. }|
 			<title>flags</title>
 		</head>
 		<body>
-			<FlagsContext value={Visitor.flags!({})}>
+			<FlagsContext value={Visitor.flags!()}>
 				<main>{...children}</main>
 			</FlagsContext>
 		</body>

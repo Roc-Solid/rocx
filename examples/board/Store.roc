@@ -36,8 +36,8 @@ Store := [].{
 		}
 
 	## Everyone, by name: the board's assignees and the joining page's quick picks.
-	people! : {} => Try(List(Board.Person), [DbErr(Str), BadRow(Str)])
-	people! = |{}| Db.all!("select cast(id as text) as id, name, color from people order by lower(name)", [])
+	people! : () => Try(List(Board.Person), [DbErr(Str), BadRow(Str)])
+	people! = || Db.all!("select cast(id as text) as id, name, color from people order by lower(name)", [])
 
 	## Joins as `name`, with `color`: someone new, or the one already called that (whatever its
 	## case), whose colour becomes `color`. No passwords: picking a name is being them.
@@ -52,8 +52,8 @@ Store := [].{
 	# ---- Boards ----
 
 	## Every board, for the front page.
-	boards! : {} => Try(List(Board.Summary), [DbErr(Str), BadRow(Str)])
-	boards! = |{}|
+	boards! : () => Try(List(Board.Summary), [DbErr(Str), BadRow(Str)])
+	boards! = ||
 		Db.all!(
 			"select b.slug, b.name, (select count(*) from cards c where c.board_id = b.id and not c.archived) as cards from boards b order by lower(b.name)",
 			[],
@@ -64,7 +64,7 @@ Store := [].{
 	create_board! : Str, Str => Try({}, [Taken, DbErr(Str)])
 	create_board! = |slug, name|
 		Db.transaction!(
-			|{}| {
+			|| {
 				made = Db.run!("insert into boards (slug, name) values ($1, $2) on conflict (slug) do nothing", [Text(slug), Text(name)])?
 				if made == 0 {
 					Err(Taken)
@@ -107,7 +107,7 @@ Store := [].{
 					{ id: card.id, column: card.column, rank: card.rank, title: card.title, description: card.description, labels: card.labels, assignee: card.assignee, due: card.due, archived: card.archived, checklist }
 				},
 			),
-			people: Store.people!({})?,
+			people: Store.people!()?,
 		})
 	}
 
@@ -128,7 +128,7 @@ Store := [].{
 	add_column! : Str, Str => Try({}, Store.Problem)
 	add_column! = |slug, name|
 		Db.transaction!(
-			|{}| {
+			|| {
 				# The transaction holds the write lock from its start: two columns added at once take
 				# turns for the last rank.
 				board : { id : Str }
@@ -146,7 +146,7 @@ Store := [].{
 	rename_column! : Str, Str, Str => Try(Str, Store.Problem)
 	rename_column! = |slug, column, name|
 		Db.transaction!(
-			|{}| {
+			|| {
 				row : { old : Str }
 				row = Db.one!("select name as old from columns where id = $2 and board_id = (select id from boards where slug = $1)", [Text(slug), Text(column)])?
 				_ = Db.run!("update columns set name = $2 where id = $1", [Text(column), Text(name)])?
@@ -163,7 +163,7 @@ Store := [].{
 			Err(NotFound)
 		} else {
 			Db.transaction!(
-				|{}| {
+				|| {
 					place = Store.lock_column!(slug, column)?
 					rank = Board.rank_for(Store.spots!(column)?, { card: "", column, before: "" })
 					_ = Db.run!(
@@ -184,11 +184,11 @@ Store := [].{
 		match (I64.from_str(move.card), I64.from_str(move.column)) {
 			(Ok(id), Ok(_)) =>
 				Db.transaction!(
-					|{}| {
+					|| {
 						place = Store.lock_column!(slug, move.column)?
 						card = Store.card!(slug, id)?
 						rank = Board.rank_for(Store.spots!(move.column)?, move)
-						_ = Db.run!("update cards set column_id = $2, rank = $3, updated_at = $4 where id = $1", [Int(id), Text(move.column), Text(rank), Int(Time.now_millis!({}))])?
+						_ = Db.run!("update cards set column_id = $2, rank = $3, updated_at = $4 where id = $1", [Int(id), Text(move.column), Text(rank), Int(Time.now_millis!())])?
 						Ok({ title: card.title, column: place.name })
 					},
 				)
@@ -205,7 +205,7 @@ Store := [].{
 	save_card! = |slug, card, fields| {
 		changed = Db.run!(
 			"update cards set title = $3, description = $4, assignee_id = nullif($5, ''), due = nullif($6, ''), updated_at = $7 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Int(card), Text(fields.title), Text(fields.description), Text(fields.assignee), Text(fields.due), Int(Time.now_millis!({}))],
+			[Text(slug), Int(card), Text(fields.title), Text(fields.description), Text(fields.assignee), Text(fields.due), Int(Time.now_millis!())],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
@@ -216,7 +216,7 @@ Store := [].{
 	set_label! = |slug, card, label, on| {
 		changed = Db.run!(
 			"update cards set labels = case when $4 then (case when exists (select 1 from json_each(labels) where value = $3) then labels else json_insert(labels, '$[#]', $3) end) else (select json_group_array(value order by key) from json_each(labels) where value <> $3) end, updated_at = $5 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Int(card), Text(label), Bool(on), Int(Time.now_millis!({}))],
+			[Text(slug), Int(card), Text(label), Bool(on), Int(Time.now_millis!())],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
@@ -226,7 +226,7 @@ Store := [].{
 	set_archived! = |slug, card, archived| {
 		changed = Db.run!(
 			"update cards set archived = $3, updated_at = $4 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Int(card), Bool(archived), Int(Time.now_millis!({}))],
+			[Text(slug), Int(card), Bool(archived), Int(Time.now_millis!())],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}

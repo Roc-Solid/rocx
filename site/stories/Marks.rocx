@@ -14,7 +14,7 @@ Marks := [].{
 
 ## Each mark: its brand, what it is called, where it shows, and what its tab says.
 Members := [].{
-	all = |{}| [
+	all = || [
 		{ brand: Roc, name: "Roc Solid", place: "The docs", tab: "Roc Solid" },
 		{ brand: Stories, name: "Stories", place: "rocx dev's catalog", tab: "Stories · Acme" },
 		{ brand: Jobs, name: "Jobs", place: "The jobs page", tab: "Jobs" },
@@ -23,7 +23,7 @@ Members := [].{
 	]
 
 	## The pages drawn with `Look`, each as its sidebar's top says it: the brand, its name and note.
-	sides = |{}| [
+	sides = || [
 		{ brand: Jobs, place: "The jobs page", name: "Jobs", note: "The queue, in SQLite" },
 		{ brand: Mailbox, place: "The dev mailbox", name: "Mailbox", note: "Mail kept, not sent" },
 		{ brand: Tables, place: "The tables admin", name: "Database", note: "Tables, in SQLite" },
@@ -42,7 +42,7 @@ Family := [].{
 			<div class="title">Roc Solid's marks</div>
 			<div class="sub">The bird, and what it stands on: the docs' slab, and each page's own. Drawn by packages/admin's Look, as the pages draw them.</div>
 			<div class="family">
-				{...Members.all({}).map(|member|
+				{...Members.all().map(|member|
 					<div class="member">
 						<img class="big" src={Look.brand_icon_url(member.brand)} width="96" height="96" alt={member.name} />
 						<div class="small">
@@ -55,14 +55,14 @@ Family := [].{
 			</div>
 			<div class="label">In a browser's tabs, light and dark</div>
 			<div class="strip light">
-				{...Members.all({}).map(|member| <div class="tab"><img src={Look.brand_icon_url(member.brand)} width="16" height="16" alt="" /><span>{member.tab}</span></div>)}
+				{...Members.all().map(|member| <div class="tab"><img src={Look.brand_icon_url(member.brand)} width="16" height="16" alt="" /><span>{member.tab}</span></div>)}
 			</div>
 			<div class="strip dark">
-				{...Members.all({}).map(|member| <div class="tab"><img src={Look.brand_icon_url(member.brand)} width="16" height="16" alt="" /><span>{member.tab}</span></div>)}
+				{...Members.all().map(|member| <div class="tab"><img src={Look.brand_icon_url(member.brand)} width="16" height="16" alt="" /><span>{member.tab}</span></div>)}
 			</div>
 			<div class="label">At the top of each page's sidebar, light and dark</div>
 			<div class="sides">
-				{...Members.sides({}).map(|side|
+				{...Members.sides().map(|side|
 					<div class="pair">
 						<iframe class="side scheme-light" title={"${side.place}'s sidebar, light"} srcdoc={Members.sidebar({ brand: side.brand, name: side.name, note: side.note })} sandbox=""></iframe>
 						<iframe class="side scheme-dark" title={"${side.place}'s sidebar, dark"} srcdoc={Members.sidebar({ brand: side.brand, name: side.name, note: side.note })} sandbox=""></iframe>

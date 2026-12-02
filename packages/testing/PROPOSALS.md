@@ -47,7 +47,7 @@ POST /__rocx/mail/clear                (under --debug and --test too)           
 
 ```roc
 # packages/testing: its plugin, for an app's tests
-plugin = |{}| { name: "testing", early: [{ method: "POST", path: "/__rocx/test/clock", under: [Test], answer!: clock! }, …] }
+plugin = || { name: "testing", early: [{ method: "POST", path: "/__rocx/test/clock", under: [Test], answer!: clock! }, …] }
 ```
 
 In the package, `startServer(executable, { test: true })` passes `--test`, and the server it
@@ -242,7 +242,7 @@ effect (`Routes.respond!`, `Db`, `Job`).
 **Options.**
 1. Effectful tests in the compiler (`expect!`, run by `roc test` with the platform's effects):
    Roc's to decide; `roc test` would also need the host linked.
-2. A test program: `program` gets `tests : List({ name : Str, run! : {} => Try({}, Str) })`
+2. A test program: `program` gets `tests : List({ name : Str, run! : () => Try({}, Str) })`
    (default `[]`; `App.program` lists each `test!` the app's modules define, as it lists jobs), and
    the built server runs them with `--run-tests` instead of listening, under section 2's test mode.
    A test answers requests in-process, as the host already does for an app's own requests
@@ -279,7 +279,7 @@ with, in `server/platform/Test.roc`:
 
 ```roc
 Test := [].{
-	define! : Str, ({} => Try({}, Str)) -> { name : Str, run! : {} => Try({}, Str) }
+	define! : Str, (() => Try({}, Str)) -> { name : Str, run! : () => Try({}, Str) }
 	request! : Server.Request => Try(Server.Response, Str)   # in-process, as Host.fetch! answers one
 	get : Str -> Server.Request
 	form : Server.Method, Str, List({ name : Str, value : Str }) -> Server.Request
@@ -309,7 +309,7 @@ it, by design.
 1. Through its story, today: `rocx generate --dev` serves each `<story>` as a page in the app's layout
    (`storyPath(module, name)` in server.mjs); a test fetches it (`client.get`) and queries it, or
    opens it in Chromium (`browser.open`) and uses it. app.test.mjs does both.
-2. In section 8's test program: `Test.render! : ({} => Html) => Str`, the host's own renderer (the
+2. In section 8's test program: `Test.render! : (() => Html) => Str`, the host's own renderer (the
    one a page goes through), in-process.
 3. A pure renderer that runs holes: impossible, a hole is an effect (`() => Str`).
 

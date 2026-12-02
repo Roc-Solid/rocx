@@ -34,7 +34,7 @@ The plugin reads these once, as the server starts:
 
 | Variable | Or the option | What it is |
 |---|---|---|
-| `SMTP_URL` | `smtp_url! : {} => Str` | Where email goes (`smtps://user:password@host`); `""`: no SMTP server, which only `--dev` and `--debug` allow |
+| `SMTP_URL` | `smtp_url! : () => Str` | Where email goes (`smtps://user:password@host`); `""`: no SMTP server, which only `--dev` and `--debug` allow |
 | `MAIL_FROM` | `from : Str` | Who email is from (`Acme <hello@example.com>`); `MAIL_FROM` wins over `from`; neither: `rocx <rocx@localhost>` |
 
 It adds no routes of the app's: under `--dev` it answers the dev mailbox's paths
@@ -57,7 +57,7 @@ Email.send! : Email.Message => Try({}, [EmailErr(Str)])
 
 Email.Options := {
     from : Str ?? "",                              # unless MAIL_FROM is set; "": "rocx <rocx@localhost>"
-    smtp_url! : ({} => Str) ?? (reads SMTP_URL),   # "": no SMTP server: --dev and --debug only
+    smtp_url! : (() => Str) ?? (reads SMTP_URL),   # "": no SMTP server: --dev and --debug only
 }
 Email.plugin : Email.Options -> Plugin.Value(context)
 ```

@@ -4,7 +4,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207, D-208, D-210, D-212), each found at its line with what to write instead. `rocx build` (and
+## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214), each found at its line with what to write instead. `rocx build` (and
 ## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
 ## package doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
@@ -90,7 +90,7 @@ Retired := [].{
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), own_with_fields : Bool }
+	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), own_with_fields : Bool, old_transaction : Bool }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -103,7 +103,7 @@ Retired := [].{
 	##
 	## `Phrases`: each `old` of `phrases` in the code (where a name starts, or anywhere when it
 	## starts with `.`, a method's call) becomes its `new`.
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys]
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -288,8 +288,20 @@ names_in = |lines, shorthands, own_with_fields| {
 		push_options: imported_as(lines, push, "Options"),
 		feature_flags: imported_as(lines, called_in(shorthands, "flags"), "FeatureFlags"),
 		own_with_fields,
+		old_transaction: old_transaction(Str.join_with(lines, "\n").to_utf8()),
 	}
 }
+
+## Whether `code` calls `Db.transaction!` with a function of `{}` (`Db.transaction!(|{}| …)`, on
+## the call's line or below it), which takes no arguments now (D-214).
+old_transaction : List(U8) -> Bool
+old_transaction = |code|
+	names_at(code, "Db.transaction!(").any(
+		|at| {
+			from = Text.run_end(code, at + 16, |b| b == ' ' or b == '\t' or b == '\n' or b == '\r')
+			Text.starts_with_at(code, "|{}|".to_utf8(), from)
+		},
+	)
 
 ## A module's code, line by line: each byte that a string or a character holds, of a comment, and in
 ## a .rocx file of its markup (text, tags, attributes' values, stylesheets, stories) a space, with
@@ -370,7 +382,7 @@ openers = |pf_names| {
 	of = |options, starts| starts.map(|start| { start, options, call: start, first: Bool.False })
 	solid = pf_names.map(|pf| { start: "import ${pf}.Solid exposing [", options: 0, call: "import pf.Solid exposing [", first: Bool.False })
 	of(1, ["Auth.plugin(", "Auth.oidc(", "Stripe.plugin(", "PostHog.plugin(", "Slack.plugin("].concat(ai_calls))
-		.concat(of(0, ["..Auth.google", "..Auth.github", "..Auth.oidc", "program = {"]))
+		.concat(of(0, ["..Auth.google", "..Auth.github", "..Auth.oidc", "program = {", "Db.transaction!("]))
 		.concat(solid)
 }
 
@@ -513,10 +525,10 @@ checks_in = |look, shorthands, names| {
 	[
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store, rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Call"])), said: "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))", rewrite: None },
-		{ since: "2026.11.30", found: anywhere(of(names.search, "here")), said: "Search.here is the platform's own (D-171): search = use_search_params!({}) (import pf.Router exposing [use_search_params!])", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(of(names.search, "here")), said: "Search.here is the platform's own (D-171): search = use_search_params!() (import pf.Router exposing [use_search_params!])", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(["Solid.latest!"]) or given(solid, ["latest!"]), said: "latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile", rewrite: Some(Latest) },
 		{ since: "2026.11.30", found: anywhere(of(names.endpoint, "with_fields(").concat(method).concat(of(names.endpoint, "base_of("))), said: "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)", rewrite: None },
-		{ since: "2026.11.30", found: anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)"]), said: "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!({}).all!()", rewrite: Some(WithQuery) },
+		{ since: "2026.11.30", found: anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)", ".with_query(Router.location!().query)"]), said: "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!().all!()", rewrite: Some(WithQuery) },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["OpenApi"])), said: "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("forms", ["Date"]).concat(imported("intl", ["Date"]))), said: "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)", rewrite: Some(Date) },
 		{ since: "2026.11.30", found: anywhere(imported("jobs", ["Calendar"])), said: "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday", rewrite: None },
@@ -525,7 +537,7 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.11.30", found: anywhere(of(names.log, "line!(")), said: "Log.line! is gone (D-170): Log.info!(message, {})", rewrite: Some(LogLine) },
 		{ since: "2026.11.30", found: anywhere(["Server.without_cookie("]), said: "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)", rewrite: Some(WithoutCookie) },
 		{ since: "2026.11.30", found: anywhere(["Html.flag(", "Html.flag_of("]), said: "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup", rewrite: Some(Flag) },
-		{ since: "2026.12.02", found: anywhere(["Db.backend!("]), said: "Db.backend! is gone (D-207): Db.engine!({}) is the one, Postgres, Sqlite, Turso or None, and Turso runs SQLite's SQL: match Db.engine!({}) { Postgres => … Sqlite | Turso => … None => … }", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(["Db.backend!("]), said: "Db.backend! is gone (D-207): Db.engine!() is the one, Postgres, Sqlite, Turso or None, and Turso runs SQLite's SQL: match Db.engine!() { Postgres => … Sqlite | Turso => … None => … }", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["Kv.swap!("]), said: "Kv.swap! is gone (D-207): Kv.update!(key, start, |was| Ok({ value: next, out: answer }), opts) reads, changes and keeps a value as one step, reading again when another changed it first; Err(why) from the change writes nothing, and the call answers Refused(why)", rewrite: None },
 		{ since: "2026.12.01", found: anywhere(["Html.on_frame("]), said: "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or create_effect!(moving!, |on| if on { on_frame!(|ms| …) }) while moving!() is true (import pf.Solid exposing [create_effect!, on_frame!])", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(old_http), said: fetch, rewrite: None },
@@ -557,19 +569,23 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["Job.cancel_id!("]), said: "Job.cancel_id! is gone (D-211): Job.cancel!(Id(id)) cancels a queued job, and answers how many it canceled (0 when it wasn't queued: Job.get!(id) says where it is)", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["Job.run_now!("]), said: "Job.run_now! is gone (D-211): Job.move!(Id(id), Now) makes a queued job due now, and answers how many it moved (0 when it wasn't queued)", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["Cron.run_now!("]), said: "Cron.run_now! is Cron.trigger! now (D-211): Cron.trigger!(name) queues a schedule's job now", rewrite: Some(Phrases) },
-		{ since: "2026.12.02", found: anywhere(["Time.now_millis!({}).to_i64_wrap()"]), said: "Time.now_millis! answers an I64 now (D-212), milliseconds since the epoch as Time.offset! and Db's Int take them: Time.now_millis!({}) without .to_i64_wrap()", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(["Time.now_millis!({}).to_i64_wrap()"]), said: "Time.now_millis! answers an I64 now (D-212), milliseconds since the epoch as Time.offset! and Db's Int take them: Time.now_millis!() without .to_i64_wrap()", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(["Time.now_millis!({})", "Time.now_nanos!({})", "Router.location!({})", "Router.is_routing!({})", "Router.use_search_params!({})", "use_search_params!({})", "Search.query!({})", "Search.path!({})", "Server.flash!({})", "Server.request!({})", "Browser.languages!({})", "Html.empty({})", "Html.doctype({})", "Events.none({})", "Middleware.same_origin({})", "Db.connected!({})", "Db.engine!({})", "Env.dev!({})", "Env.debug!({})", "Env.public_url!({})", "P256.generate!({})", "Plugin.stopping!({})", "Trace.current!({})", "Auth.back_to_app({})", "Auth.providers!({})", "Auth.dev_sign_in!({})", "Chrome.find!({})", "Cron.schedules!({})", "Job.kinds!({})", "Job.keeps!({})", "Job.counts!({})", "AudioPlayer.plugin({})", "LocalStore.plugin({})", "Vibrator.plugin({})", "Local.loaded!({})", "FeatureFlags.plugin({})", "FeatureFlags.env!({})", "FeatureFlags.overrides!({})", "FeatureFlags.settings!({})", "McpHttp.openapi({})", "Otel.middleware({})", "Mirror.empty({})", "Push.keys!({})", "Push.public_key!({})", "Slack.client!({})"]), said: "a function with no arguments takes () now (D-214), and is called with nothing: Time.now_millis!(), Env.dev!(), Db.engine!(), Html.empty(), Router.location!(), AudioPlayer.plugin(); one that takes a record of options (Email.plugin({}), Otel.plugin({})), an endpoint's params (Api.get_x({})) or a component's props still takes it", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(["client_id!: |{}|", "client_secret!: |{}|", "app_secret!: |{}|", "cookie_domain!: |{}|", "key!: |{}|", "smtp_url!: |{}|", "headers!: |{}|", "keys!: |{}|", "bot_token!: |{}|", "app_token!: |{}|", "signing_secret!: |{}|", "secret_key!: |{}|", "webhook_secret!: |{}|"]), said: "a function an option takes with no arguments is written || now (D-214): client_id!: || Env.var!(\"ACME_ID\") ?? \"\"", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: names.old_transaction and anywhere(["Db.transaction!("]), said: "Db.transaction! takes a function of no arguments now (D-214): Db.transaction!(|| { … })", rewrite: Some(Transaction) },
+		{ since: "2026.12.02", found: anywhere(["name = |{}| \""]), said: "an actor kind's name takes () now (D-214): name = || \"room\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["Auth.provider_route!(", "Auth.callback_route!(", "Auth.link_route!(", "Auth.dev_route!(", "Auth.app_route!("]), said: "the sign-in steps that let someone in are methods of the app's Auth.Steps now (D-211), made once with its providers and admit!: in Accounts, steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! }); a route file calls Accounts.steps.callback_route!(request, params.provider), Accounts.steps.provider_route!(request, params.provider), Accounts.steps.link_route!(request), Accounts.steps.dev_route!(request) or Accounts.steps.app_route!(request, params.step)", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
 		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)", rewrite: Some(Device) },
 		{ since: "2026.11.30", found: anywhere(of(names.guard, "feature(")), said: "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)", rewrite: Some(Flags) },
 		{ since: "2026.11.30", found: anywhere(of(names.guard, "maintenance(")), said: "Guard.maintenance is FeatureFlags.maintenance now, in packages/flags (D-177)", rewrite: Some(Flags) },
-		{ since: "2026.11.30", found: given("Auth.plugin(", ["key_env:", "apps_env:"]), said: "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: |{}| … (called once as the server starts)", rewrite: None },
-		{ since: "2026.11.30", found: given("Auth.oidc(", ids) or given("..Auth.google", ids) or given("..Auth.github", ids) or given("..Auth.oidc", ids), said: "a provider's client id and secret are functions now (D-177): client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\", client_secret!: |{}| …, called once as the server starts", rewrite: Some(ClientIds) },
+		{ since: "2026.11.30", found: given("Auth.plugin(", ["key_env:", "apps_env:"]), said: "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: || … (called once as the server starts)", rewrite: None },
+		{ since: "2026.11.30", found: given("Auth.oidc(", ids) or given("..Auth.google", ids) or given("..Auth.github", ids) or given("..Auth.oidc", ids), said: "a provider's client id and secret are functions now (D-177): client_id!: || Env.var!(\"ACME_ID\") ?? \"\", client_secret!: || …, called once as the server starts", rewrite: Some(ClientIds) },
 		{ since: "2026.11.30", found: given("Stripe.plugin(", ["webhook_at:"]), said: "Stripe.plugin has no webhook_at now (D-177): the webhook is the app's route file, wherever it is, and the plugin needs nothing more", rewrite: Some(Webhook) },
 		{ since: "2026.12.01", found: ai_calls.any(|call| given(call, ["model: \""])), said: "a model is a tag now (D-193), its family's: model: Opus, Sonnet, Haiku or Fable (Ai.Model), each the family's newest, which rocx keeps current; Default (or no model) for the plugin's", rewrite: Some(AiModel) },
-		{ since: "2026.11.30", found: given("Ai.plugin(", ["key:"]), said: "Ai.plugin's key is key! now (D-177): the plugin reads ANTHROPIC_API_KEY, or calls key!: |{}| … once as the server starts", rewrite: None },
-		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: |{}| … once as the server starts", rewrite: None },
-		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: |{}| … (app_token!, signing_secret!) once as the server starts", rewrite: None },
+		{ since: "2026.11.30", found: given("Ai.plugin(", ["key:"]), said: "Ai.plugin's key is key! now (D-177): the plugin reads ANTHROPIC_API_KEY, or calls key!: || … once as the server starts", rewrite: None },
+		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: || … once as the server starts", rewrite: None },
+		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: || … (app_token!, signing_secret!) once as the server starts", rewrite: None },
 	]
 }
 
@@ -760,7 +776,7 @@ fixed_rules = |source, reading, plan| {
 	)
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Phrases] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases] {
 		if wanted.contains(rewrite) {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
@@ -830,6 +846,7 @@ rewritten = |rewrite, mod| {
 		OptionalAttr | EqualsHole => none
 		JobDefine => { edits: job_defines(mod), needs: [] }
 		JobKeys => { edits: job_keys(mod), needs: [] }
+		Transaction => { edits: transactions(mod), needs: [] }
 		Phrases => { edits: phrases.join_map(|phrase| phrased(mod, phrase)), needs: [] }
 	}
 }
@@ -866,6 +883,21 @@ job_defines = |mod| {
 	)
 	plain.concat(with_options)
 }
+
+## `Db.transaction!(|{}| …)` → `Db.transaction!(|| …)` (D-214), the function on the call's line or
+## below it.
+transactions : Module -> List(Edit)
+transactions = |mod|
+	names_at(mod.code, "Db.transaction!(").join_map(
+		|at|
+			match call_at(mod.code, at + 15) {
+				Some({ args: [first, ..], .. }) => {
+					from = Text.run_end(mod.raw, first.from, |b| b == ' ' or b == '\t' or b == '\n')
+					if (Text.starts_with_at(mod.raw, "|{}|".to_utf8(), from)) [{ from, to: from + 4, text: "||", said: "Db.transaction!(|{}| …) → Db.transaction!(|| …) (D-214)" }] else []
+				}
+				_ => []
+			},
+	)
 
 ## `Job.cancel!(key)` → `Job.cancel!(Key(key))` and `Job.move!(key, when)` → `Job.move!(Key(key), when)`
 ## (D-211): a first argument that isn't a tag already was a key.
@@ -934,7 +966,66 @@ phrases = [
 	{ old: "Endpoint.not_allowed(request, [\"GET\", \"POST\"])", new: "Endpoint.not_allowed(request, [Get, Post])", said: "Endpoint.not_allowed(request, [\"GET\", \"POST\"]) → Endpoint.not_allowed(request, [Get, Post]) (D-208)" },
 	{ old: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"])", new: "Endpoint.not_allowed(request, [Get, Head])", said: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"]) → Endpoint.not_allowed(request, [Get, Head]) (D-208)" },
 	{ old: "Cron.run_now!(", new: "Cron.trigger!(", said: "Cron.run_now!(name) → Cron.trigger!(name) (D-211)" },
-	{ old: "Time.now_millis!({}).to_i64_wrap()", new: "Time.now_millis!({})", said: "Time.now_millis!({}).to_i64_wrap() → Time.now_millis!({}) (D-212)" },
+	{ old: "Time.now_millis!({}).to_i64_wrap()", new: "Time.now_millis!()", said: "Time.now_millis!({}).to_i64_wrap() → Time.now_millis!() (D-212, D-214)" },
+	{ old: "Time.now_millis!({})", new: "Time.now_millis!()", said: "Time.now_millis!({}) → Time.now_millis!() (D-214)" },
+	{ old: "Time.now_nanos!({})", new: "Time.now_nanos!()", said: "Time.now_nanos!({}) → Time.now_nanos!() (D-214)" },
+	{ old: "Router.location!({})", new: "Router.location!()", said: "Router.location!({}) → Router.location!() (D-214)" },
+	{ old: "Router.is_routing!({})", new: "Router.is_routing!()", said: "Router.is_routing!({}) → Router.is_routing!() (D-214)" },
+	{ old: "Router.use_search_params!({})", new: "Router.use_search_params!()", said: "Router.use_search_params!({}) → Router.use_search_params!() (D-214)" },
+	{ old: "use_search_params!({})", new: "use_search_params!()", said: "use_search_params!({}) → use_search_params!() (D-214)" },
+	{ old: "Search.query!({})", new: "Search.query!()", said: "Search.query!({}) → Search.query!() (D-214)" },
+	{ old: "Search.path!({})", new: "Search.path!()", said: "Search.path!({}) → Search.path!() (D-214)" },
+	{ old: "Server.flash!({})", new: "Server.flash!()", said: "Server.flash!({}) → Server.flash!() (D-214)" },
+	{ old: "Server.request!({})", new: "Server.request!()", said: "Server.request!({}) → Server.request!() (D-214)" },
+	{ old: "Browser.languages!({})", new: "Browser.languages!()", said: "Browser.languages!({}) → Browser.languages!() (D-214)" },
+	{ old: "Html.empty({})", new: "Html.empty()", said: "Html.empty({}) → Html.empty() (D-214)" },
+	{ old: "Html.doctype({})", new: "Html.doctype()", said: "Html.doctype({}) → Html.doctype() (D-214)" },
+	{ old: "Events.none({})", new: "Events.none()", said: "Events.none({}) → Events.none() (D-214)" },
+	{ old: "Middleware.same_origin({})", new: "Middleware.same_origin()", said: "Middleware.same_origin({}) → Middleware.same_origin() (D-214)" },
+	{ old: "Db.connected!({})", new: "Db.connected!()", said: "Db.connected!({}) → Db.connected!() (D-214)" },
+	{ old: "Db.engine!({})", new: "Db.engine!()", said: "Db.engine!({}) → Db.engine!() (D-214)" },
+	{ old: "Env.dev!({})", new: "Env.dev!()", said: "Env.dev!({}) → Env.dev!() (D-214)" },
+	{ old: "Env.debug!({})", new: "Env.debug!()", said: "Env.debug!({}) → Env.debug!() (D-214)" },
+	{ old: "Env.public_url!({})", new: "Env.public_url!()", said: "Env.public_url!({}) → Env.public_url!() (D-214)" },
+	{ old: "P256.generate!({})", new: "P256.generate!()", said: "P256.generate!({}) → P256.generate!() (D-214)" },
+	{ old: "Plugin.stopping!({})", new: "Plugin.stopping!()", said: "Plugin.stopping!({}) → Plugin.stopping!() (D-214)" },
+	{ old: "Trace.current!({})", new: "Trace.current!()", said: "Trace.current!({}) → Trace.current!() (D-214)" },
+	{ old: "Auth.back_to_app({})", new: "Auth.back_to_app()", said: "Auth.back_to_app({}) → Auth.back_to_app() (D-214)" },
+	{ old: "Auth.providers!({})", new: "Auth.providers!()", said: "Auth.providers!({}) → Auth.providers!() (D-214)" },
+	{ old: "Auth.dev_sign_in!({})", new: "Auth.dev_sign_in!()", said: "Auth.dev_sign_in!({}) → Auth.dev_sign_in!() (D-214)" },
+	{ old: "Chrome.find!({})", new: "Chrome.find!()", said: "Chrome.find!({}) → Chrome.find!() (D-214)" },
+	{ old: "Cron.schedules!({})", new: "Cron.schedules!()", said: "Cron.schedules!({}) → Cron.schedules!() (D-214)" },
+	{ old: "Job.kinds!({})", new: "Job.kinds!()", said: "Job.kinds!({}) → Job.kinds!() (D-214)" },
+	{ old: "Job.keeps!({})", new: "Job.keeps!()", said: "Job.keeps!({}) → Job.keeps!() (D-214)" },
+	{ old: "Job.counts!({})", new: "Job.counts!()", said: "Job.counts!({}) → Job.counts!() (D-214)" },
+	{ old: "AudioPlayer.plugin({})", new: "AudioPlayer.plugin()", said: "AudioPlayer.plugin({}) → AudioPlayer.plugin() (D-214)" },
+	{ old: "LocalStore.plugin({})", new: "LocalStore.plugin()", said: "LocalStore.plugin({}) → LocalStore.plugin() (D-214)" },
+	{ old: "Vibrator.plugin({})", new: "Vibrator.plugin()", said: "Vibrator.plugin({}) → Vibrator.plugin() (D-214)" },
+	{ old: "Local.loaded!({})", new: "Local.loaded!()", said: "Local.loaded!({}) → Local.loaded!() (D-214)" },
+	{ old: "FeatureFlags.plugin({})", new: "FeatureFlags.plugin()", said: "FeatureFlags.plugin({}) → FeatureFlags.plugin() (D-214)" },
+	{ old: "FeatureFlags.env!({})", new: "FeatureFlags.env!()", said: "FeatureFlags.env!({}) → FeatureFlags.env!() (D-214)" },
+	{ old: "FeatureFlags.overrides!({})", new: "FeatureFlags.overrides!()", said: "FeatureFlags.overrides!({}) → FeatureFlags.overrides!() (D-214)" },
+	{ old: "FeatureFlags.settings!({})", new: "FeatureFlags.settings!()", said: "FeatureFlags.settings!({}) → FeatureFlags.settings!() (D-214)" },
+	{ old: "McpHttp.openapi({})", new: "McpHttp.openapi()", said: "McpHttp.openapi({}) → McpHttp.openapi() (D-214)" },
+	{ old: "Otel.middleware({})", new: "Otel.middleware()", said: "Otel.middleware({}) → Otel.middleware() (D-214)" },
+	{ old: "Mirror.empty({})", new: "Mirror.empty()", said: "Mirror.empty({}) → Mirror.empty() (D-214)" },
+	{ old: "Push.keys!({})", new: "Push.keys!()", said: "Push.keys!({}) → Push.keys!() (D-214)" },
+	{ old: "Push.public_key!({})", new: "Push.public_key!()", said: "Push.public_key!({}) → Push.public_key!() (D-214)" },
+	{ old: "Slack.client!({})", new: "Slack.client!()", said: "Slack.client!({}) → Slack.client!() (D-214)" },
+	{ old: "client_id!: |{}|", new: "client_id!: ||", said: "client_id!: |{}| … → client_id!: || … (D-214)" },
+	{ old: "client_secret!: |{}|", new: "client_secret!: ||", said: "client_secret!: |{}| … → client_secret!: || … (D-214)" },
+	{ old: "app_secret!: |{}|", new: "app_secret!: ||", said: "app_secret!: |{}| … → app_secret!: || … (D-214)" },
+	{ old: "cookie_domain!: |{}|", new: "cookie_domain!: ||", said: "cookie_domain!: |{}| … → cookie_domain!: || … (D-214)" },
+	{ old: "key!: |{}|", new: "key!: ||", said: "key!: |{}| … → key!: || … (D-214)" },
+	{ old: "smtp_url!: |{}|", new: "smtp_url!: ||", said: "smtp_url!: |{}| … → smtp_url!: || … (D-214)" },
+	{ old: "headers!: |{}|", new: "headers!: ||", said: "headers!: |{}| … → headers!: || … (D-214)" },
+	{ old: "keys!: |{}|", new: "keys!: ||", said: "keys!: |{}| … → keys!: || … (D-214)" },
+	{ old: "bot_token!: |{}|", new: "bot_token!: ||", said: "bot_token!: |{}| … → bot_token!: || … (D-214)" },
+	{ old: "app_token!: |{}|", new: "app_token!: ||", said: "app_token!: |{}| … → app_token!: || … (D-214)" },
+	{ old: "signing_secret!: |{}|", new: "signing_secret!: ||", said: "signing_secret!: |{}| … → signing_secret!: || … (D-214)" },
+	{ old: "secret_key!: |{}|", new: "secret_key!: ||", said: "secret_key!: |{}| … → secret_key!: || … (D-214)" },
+	{ old: "webhook_secret!: |{}|", new: "webhook_secret!: ||", said: "webhook_secret!: |{}| … → webhook_secret!: || … (D-214)" },
+	{ old: "name = |{}| \"", new: "name = || \"", said: "name = |{}| \"…\" → name = || \"…\" (D-214)" },
 	{ old: "Middleware.when(Server.changes, ", new: "Middleware.when(|request, _| Server.changes(request), ", said: "Middleware.when(Server.changes, …) → Middleware.when(|request, _| Server.changes(request), …) (D-208)" },
 	{ old: "Guard.rate_limit_with(", new: "Guard.rate_limit(", said: "Guard.rate_limit_with(…) → Guard.rate_limit(…) (D-210)" },
 	{ old: "PostHog.capture!(\"", new: "PostHog.capture!(Nobody, \"", said: "PostHog.capture!(\"…\", …) → PostHog.capture!(Nobody, \"…\", …) (D-210)" },
@@ -1491,7 +1582,8 @@ flags = |mod| {
 					$featured = Bool.True
 				}
 				for at in names_at(mod.code, "FlagStore.") {
-					$edits = $edits.append(rename_at(at, "FlagStore", "FeatureFlags", ""))
+					# Its plugin takes no arguments now (D-214): moved at once, as one edit.
+					$edits = $edits.append(if (Text.starts_with_at(mod.code, "FlagStore.plugin({})".to_utf8(), at)) rename_at(at, "FlagStore.plugin({})", "FeatureFlags.plugin()", "") else rename_at(at, "FlagStore", "FeatureFlags", ""))
 				}
 			}
 		}
@@ -1668,7 +1760,7 @@ client_ids = |mod| {
 		|record|
 			[("client_id_env", "client_id!"), ("client_secret_env", "client_secret!")].join_map(
 				|(old, new)|
-					fields_named(mod, record, old).map(|field| { from: field.item.from, to: field.item.to, text: "${new}: |{}| ${env}.var!(${text_of(mod.raw, field.value)}) ?? \"\"", said: "${old}: … → ${new}: |{}| ${env}.var!(…) ?? \"\" (D-177)" }),
+					fields_named(mod, record, old).map(|field| { from: field.item.from, to: field.item.to, text: "${new}: || ${env}.var!(${text_of(mod.raw, field.value)}) ?? \"\"", said: "${old}: … → ${new}: || ${env}.var!(…) ?? \"\" (D-177)" }),
 			),
 	)
 	if edits.is_empty() or !given.is_empty() {
@@ -1819,12 +1911,12 @@ expect Retired.problems("import pf.Endpoint\n\nurl = Endpoint.base_of(toggle)\n"
 expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(\"days=7\").read!())\n", roc).len() == 1
 # An app's own with_query of a URL is its own.
 expect Retired.problems("url = Http.with_query(\"https://example.com/auth\", [(\"state\", state)])\n", roc).is_empty()
-expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(Router.location!({}).query).read!())\n", roc).len() == 1
+expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(Router.location!().query).read!())\n", roc).len() == 1
 expect Retired.problems("r! = create_memo!(|| stats.with_query([(\"days\", days!())]).read!())\n", roc).is_empty()
 expect Retired.problems("import guard.FlagStore\n\nx = FlagStore.is_on!(f, who)\n", roc).map(|found| found.line) == [1, 3]
 expect Retired.problems("import guard.Guard\n\nm = Guard.feature(Features.beta, who)\n", roc).len() == 1
 expect Retired.problems("plugins: [Ai.plugin({ model: \"x\", key: k })]\n", roc).len() == 2
-expect Retired.problems("plugins: [Ai.plugin({ key!: |{}| Vault.key!({}) })]\n", roc).is_empty()
+expect Retired.problems("plugins: [Ai.plugin({ key!: || Vault.key!() })]\n", roc).is_empty()
 expect Retired.problems("x = { key: 1 }\n", roc).is_empty()
 expect Retired.problems("app [program] { local: \"../../packages/local/main.roc\", pf: platform \"x\" }\nimport local.Local\n", roc).map(|found| found.line) == [1, 2]
 # A removed option is found among its call's options, on the call's line or a line below it, with
@@ -1947,18 +2039,25 @@ expect fix("plugins: [Stripe.plugin({ webhook_at: \"/stripe\" })]\n") == "plugin
 expect fix("plugins: [Ai.plugin({ model: \"claude-sonnet-5-5\" })]\nx = Ai.run_with_cost!({ model: \"\", prompt: p }, tools, w, h!)\n") == "plugins: [Ai.plugin({ model: Sonnet })]\nx = Ai.run_with_cost!({ model: Default, prompt: p }, tools, w, h!)\n"
 # An older version is a choice: it stays, and the rule says it.
 expect fix("x = Ai.ask!({ model: \"claude-opus-4-8\" })\n") == "x = Ai.ask!({ model: \"claude-opus-4-8\" })\n"
-expect fix("plugins: [\n\tStripe.plugin({\n\t\twebhook_at: \"/stripe\",\n\t\tsecret_key!: |{}| \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n") == "plugins: [\n\tStripe.plugin({\n\t\tsecret_key!: |{}| \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n"
+expect fix("plugins: [\n\tStripe.plugin({\n\t\twebhook_at: \"/stripe\",\n\t\tsecret_key!: || \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n") == "plugins: [\n\tStripe.plugin({\n\t\tsecret_key!: || \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n"
 expect fix("stripe = {\n\tlabel: \"x\",\n\twebhook_at: \"/stripe\",\n}\nplugins = [Stripe.plugin(stripe)]\n") == "stripe = {\n\tlabel: \"x\",\n}\nplugins = [Stripe.plugin(stripe)]\n"
-expect fix("import pf.Html\n\nproviders = [{ ..Auth.google, client_id_env: \"ACME_ID\" }]\nsettings = { client_id_env: \"X\" }\n") == "import pf.Html\nimport pf.Env\n\nproviders = [{ ..Auth.google, client_id!: |{}| Env.var!(\"ACME_ID\") ?? \"\" }]\nsettings = { client_id_env: \"X\" }\n"
-expect fix("import pf.Env\n\nacme = Auth.oidc({ name: \"acme\", client_secret_env: secret_name })\n") == "import pf.Env\n\nacme = Auth.oidc({ name: \"acme\", client_secret!: |{}| Env.var!(secret_name) ?? \"\" })\n"
+expect fix("import pf.Html\n\nproviders = [{ ..Auth.google, client_id_env: \"ACME_ID\" }]\nsettings = { client_id_env: \"X\" }\n") == "import pf.Html\nimport pf.Env\n\nproviders = [{ ..Auth.google, client_id!: || Env.var!(\"ACME_ID\") ?? \"\" }]\nsettings = { client_id_env: \"X\" }\n"
+expect fix("import pf.Env\n\nacme = Auth.oidc({ name: \"acme\", client_secret_env: secret_name })\n") == "import pf.Env\n\nacme = Auth.oidc({ name: \"acme\", client_secret!: || Env.var!(secret_name) ?? \"\" })\n"
 # The rules no rewrite has, and code with nothing gone, are left as they are; a rewrite made again
 # changes nothing.
 expect fix("import pf.Store\n\nat = Store.of(read!)\n") == "import pf.Store\n\nat = Store.of(read!)\n"
 expect fix("x = 1\n") == "x = 1\n"
 expect fix("import jobs.Job\n\nJobs := [].{\n\ta = Job.define(\"a\", |_context, {}| Ok({}))\n\tc = Job.define_with(\"c\", { attempts: 1, timeout_ms: 5 }, |_context, input| run!(input))\n}\n") == "import jobs.Job\n\nJobs := [].{\n\ta = Job.define({ name: \"a\" }, |_context, {}| Ok({}))\n\tc = Job.define({ name: \"c\", attempts: 1, timeout_ms: 5 }, |_context, input| run!(input))\n}\n"
 expect fix("import jobs.Job\n\nx = Job.cancel!(\"reminder:\${who}\")\ny = Job.move!(key, At(5))\nz = Job.cancel!(Id(3))\nc = Cron.run_now!(name)\n") == "import jobs.Job\n\nx = Job.cancel!(Key(\"reminder:\${who}\"))\ny = Job.move!(Key(key), At(5))\nz = Job.cancel!(Id(3))\nc = Cron.trigger!(name)\n"
-expect Retired.problems("import pf.Time\n\nx = Time.now_millis!({}).to_i64_wrap()\n", roc).map(|found| found.line) == [3]
-expect fix("import pf.Time\n\nx = Time.now_millis!({}).to_i64_wrap() - 5\n") == "import pf.Time\n\nx = Time.now_millis!({}) - 5\n"
+expect Retired.problems("import pf.Time\n\nx = Time.now_millis!({}).to_i64_wrap()\n", roc).map(|found| found.line) == [3, 3]
+expect fix("import pf.Time\n\nx = Time.now_millis!({}).to_i64_wrap() - 5\n") == "import pf.Time\n\nx = Time.now_millis!() - 5\n"
+expect Retired.problems("import pf.Env\n\nx = Env.dev!({})\ny = Html.empty({})\n", roc).map(|found| found.line) == [3, 4]
+expect Retired.problems("import Store\n\nx = Store.today!({})\ny = Email.plugin({})\n", roc).is_empty()
+expect fix("import pf.Db\n\nx = if (Env.dev!({})) Db.engine!({}) else None\nr = Db.transaction!(|{}| run!(Time.now_millis!({})))\n") == "import pf.Db\n\nx = if (Env.dev!()) Db.engine!() else None\nr = Db.transaction!(|| run!(Time.now_millis!()))\n"
+expect fix("plugins: [Auth.plugin({ app_secret!: |{}| \"s\" }), AudioPlayer.plugin({}), Email.plugin({})]\n") == "plugins: [Auth.plugin({ app_secret!: || \"s\" }), AudioPlayer.plugin(), Email.plugin({})]\n"
+expect Retired.problems("import pf.Db\n\nx = Db.transaction!(\n\t|{}| {\n\t\tOk(1)\n\t},\n)\n", roc).map(|found| found.line) == [3]
+expect fix("import pf.Db\n\nx = Db.transaction!(\n\t|{}| {\n\t\tOk(1)\n\t},\n)\n") == "import pf.Db\n\nx = Db.transaction!(\n\t|| {\n\t\tOk(1)\n\t},\n)\n"
+expect fix("Room := [].{\n\tname = |{}| \"room\"\n}\n") == "Room := [].{\n\tname = || \"room\"\n}\n"
 expect {
 	once = fix("import pf.Log\nimport pf.HttpResponse\n\nx = Log.line!(\"a\")\nr : HttpResponse\n")
 	once == fix(once)

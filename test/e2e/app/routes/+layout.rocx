@@ -18,7 +18,7 @@ view! = |{ meta, children, .. }|
 			<body>
 				<nav><a href="/">Home</a> <a href="/posts/hello">A post</a> <Badge text="e2e" /></nav>
 				<main>{...children}</main>
-				<footer class="at">{Router.location!({}).path}</footer>
+				<footer class="at">{Router.location!().path}</footer>
 			</body>
 		</html>
 	</>

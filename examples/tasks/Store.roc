@@ -27,20 +27,20 @@ Store := [].{
 	}
 
 	## Today, as SQLite has it (`2026-11-24`, in UTC): what a task's due day is counted from.
-	today! : {} => Try(Str, Problem)
-	today! = |{}| {
+	today! : () => Try(Str, Problem)
+	today! = || {
 		row : { today : Str }
 		row = Db.one!("select date('now') as today", [])?
 		Ok(row.today)
 	}
 
 	## Everyone on the team, by name.
-	people! : {} => Try(List(Tasks.Person), Problem)
-	people! = |{}| Ok(Db.all!("select id, name from people order by name", [])?)
+	people! : () => Try(List(Tasks.Person), Problem)
+	people! = || Ok(Db.all!("select id, name from people order by name", [])?)
 
 	## Every list, oldest first, with its counts.
-	lists! : {} => Try(List(Tasks.Summary), Problem)
-	lists! = |{}| {
+	lists! : () => Try(List(Tasks.Summary), Problem)
+	lists! = || {
 		rows : List({ id : I64, name : Str, open : I64, done : I64 })
 		rows = Db.all!(
 			"select l.id, l.name, count(t.id) filter (where not t.done) as open, count(t.id) filter (where t.done) as done from lists l left join tasks t on t.list_id = l.id group by l.id order by l.id",
@@ -128,7 +128,7 @@ Store := [].{
 	move! : Tasks.Move => Try({}, Problem)
 	move! = |move|
 		Db.transaction!(
-			|{}| {
+			|| {
 				list : { list_id : I64 }
 				list = Db.one!("select list_id from tasks where id = $1", [Int(move.id)])?
 				order = Tasks.moved(Store.tasks!(list.list_id)?, move)

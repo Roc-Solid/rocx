@@ -29,7 +29,7 @@ import Server
 ## plugin = |options| {
 ##     name: "acme",
 ##     migrations: [{ name: "0001_notes", sql: notes }],
-##     loops: [{ name: "acme.sync", run!: |_context| sync!({}) }],
+##     loops: [{ name: "acme.sync", run!: |_context| sync!() }],
 ##     needs: [Database, Env("ACME_KEY")],
 ## }
 ## ```
@@ -187,8 +187,8 @@ Plugin := [].{
 	}
 
 	## Whether the server is stopping: a loop's cue to end.
-	stopping! : {} => Bool
-	stopping! = |{}| Host.stopping!({})
+	stopping! : () => Bool
+	stopping! = || Host.stopping!({})
 
 	## Keeps `value` in the server's memory under `key` (the plugin's name first: `jobs:kinds`), for
 	## its modules to read (`kept!`): what a plugin's `starts` keep of its options. Set a handful of

@@ -923,7 +923,7 @@ Build := [].{
 			}
 		style_value =
 			if css.is_empty() {
-				"Html.empty({})"
+				"Html.empty()"
 			} else if href.is_empty() {
 				"Html.element(\"style\", [], [Html.source_text(css)])"
 			} else {

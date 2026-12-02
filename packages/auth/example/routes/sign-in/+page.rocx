@@ -12,7 +12,7 @@ import ../../Generated/Api
 meta = { title: "Sign in" }
 
 view! = |_| {
-	query = Router.location!({}).query
+	query = Router.location!().query
 	then = SignInError.field(query, "then")
 	problem = SignInError.message(query)
 	sending = use_submission!(Api.post_api_sign_in({}))

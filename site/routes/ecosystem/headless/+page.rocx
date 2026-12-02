@@ -57,7 +57,7 @@ view! = |_|
 		<p>Count once on a running app, and photograph the page:</p>
 		<Code
 			title="main.roc"
-			source={"import pf.File\nimport headless.Chrome\nimport headless.Tab\n\nmain! = |_| {\n\tchrome = Chrome.launch!(Chrome.find!({})?)?\n\ttab = Chrome.open!(chrome)?\n\tphotographed = counted!(tab)\n\tChrome.close!(chrome)\n\tFile.write_bytes!(\"counter.png\", photographed?)?\n\tOk({})\n}\n\ncounted! : Tab => Try(List(U8), [Failed(Str)])\ncounted! = |tab| {\n\tTab.goto!(tab, \"http://localhost:8091/\", 10_000)?\n\tTab.click!(tab, \"button.add\")?\n\tTab.wait!(tab, \"document.querySelector('output').textContent === '1'\", 2_000)?\n\tTab.viewport!(tab, { width: 1280, height: 720, scale: 2 })?\n\tTab.screenshot!(tab, Viewport)\n}"}
+			source={"import pf.File\nimport headless.Chrome\nimport headless.Tab\n\nmain! = |_| {\n\tchrome = Chrome.launch!(Chrome.find!()?)?\n\ttab = Chrome.open!(chrome)?\n\tphotographed = counted!(tab)\n\tChrome.close!(chrome)\n\tFile.write_bytes!(\"counter.png\", photographed?)?\n\tOk()\n}\n\ncounted! : Tab => Try(List(U8), [Failed(Str)])\ncounted! = |tab| {\n\tTab.goto!(tab, \"http://localhost:8091/\", 10_000)?\n\tTab.click!(tab, \"button.add\")?\n\tTab.wait!(tab, \"document.querySelector('output').textContent === '1'\", 2_000)?\n\tTab.viewport!(tab, { width: 1280, height: 720, scale: 2 })?\n\tTab.screenshot!(tab, Viewport)\n}"}
 			numbers={Bool.False}
 		/>
 		<p>
@@ -71,7 +71,7 @@ view! = |_|
 			<table>
 				<thead><tr><th>Function</th><th>What it does</th></tr></thead>
 				<tbody>
-					<tr><td><code>Chrome.find!({"{}"})</code></td><td>The headless shell's path: <code>$CHROME</code>, else Playwright's newest. <code>NoChrome(how)</code> says how to get one.</td></tr>
+					<tr><td><code>Chrome.find!()</code></td><td>The headless shell's path: <code>$CHROME</code>, else Playwright's newest. <code>NoChrome(how)</code> says how to get one.</td></tr>
 					<tr><td><code>Chrome.launch!(binary)</code></td><td>Starts it in a new profile in the system's temporary directory. It picks its own DevTools port, read from the profile. <code>CantLaunch(why)</code> with what it said.</td></tr>
 					<tr><td><code>Chrome.open!(chrome)</code></td><td>A new tab at <code>about:blank</code>, on a socket of its own. Tabs share the profile's cookies.</td></tr>
 					<tr><td><code>Chrome.close!(chrome)</code></td><td>Asks it to close, then makes it, and deletes its profile.</td></tr>

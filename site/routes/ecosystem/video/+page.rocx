@@ -100,7 +100,7 @@ view! = |_|
 
 			<Heading id="scene">Writing a scene</Heading>
 			<p>
-				A scene reads its clock with <code>{"Player.clock!({})"}</code> in its body: the frame, as a getter, and
+				A scene reads its clock with <code>{"Player.clock!()"}</code> in its body: the frame, as a getter, and
 				the frames a second. It reads the frame where it is tracked, in a hole, a computed attribute or a
 				memo, so only what depends on it changes each frame; read in the component's body, it is read once.
 				Inside a sequence, the frame counts from the sequence's start, so a scene is written as if it starts
@@ -149,7 +149,7 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				What a composition reads from <code>{"Player.clock!({})"}</code> (<code>Player.Clock</code>):
+				What a composition reads from <code>{"Player.clock!()"}</code> (<code>Player.Clock</code>):
 			</p>
 			<TableWrap>
 				<table>

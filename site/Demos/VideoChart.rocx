@@ -15,7 +15,7 @@ VideoChart := [].{
 
 	view! : {} => Html
 	view! = |{}| {
-		{ frame!, .. } = Player.clock!({})
+		{ frame!, .. } = Player.clock!()
 		morning! = create_memo!(|| U64.min(frame!() // 60, 2))
 		<div class="scene" style:opacity={Timeline.keys(frame!(), [(0, 0.0), (8, 1.0)]).to_str()}>
 			<p class="caption">{"Morning ${(morning!() + 1).to_str()} of 3"}</p>

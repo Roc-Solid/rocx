@@ -20,8 +20,8 @@ Picks := [].{
 	picks_context = create_context()
 
 	## A store with three picks in it.
-	store! : {} => Store
-	store! = |{}| {
+	store! : () => Store
+	store! = || {
 		(picks!, set_picks!) = create_signal!([
 			{ id: 1, name: "Roc" },
 			{ id: 2, name: "Solid" },

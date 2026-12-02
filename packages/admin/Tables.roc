@@ -205,7 +205,7 @@ open! = |config, context| {
 		return Err(Forbidden)
 	}
 	on =
-		match Db.engine!({}) {
+		match Db.engine!() {
 			Sqlite | Turso => { schema: "main", dialect: Sqlite }
 			Postgres | None => { schema: config.schema, dialect: Postgres }
 		}

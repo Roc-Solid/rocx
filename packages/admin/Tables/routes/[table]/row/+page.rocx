@@ -9,7 +9,7 @@ import ../../../Generated/Paths
 
 ## A row's page (`?k.id=7`, its key): its form, or its values for someone who may only look.
 view! = |{ params }| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	row! : () => TablesView.Row
 	row! = create_memo!(|| Api.get_api_table_row({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame

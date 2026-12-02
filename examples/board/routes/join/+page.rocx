@@ -12,22 +12,22 @@ import ../../Ui/Avatar
 meta = { title: "Join · Board" }
 
 ## Everyone who has joined (`GET /api/join`): the quick picks.
-people! : {} => List(Board.Person)
-people! = |{}| Api.get_api_join({}).read!()
+people! : () => List(Board.Person)
+people! = || Api.get_api_join({}).read!()
 
 view! = |_| {
-	search = use_search_params!({})
+	search = use_search_params!()
 	# Where `?then=` says to go after, if it is a path on this site; the front page otherwise.
 	then! = || Board.after_join(search.get!("then") ?? "")
 	joining = use_submission!(Api.post_api_join({}))
 	<main class="join">
 		<h1><span class="mark" aria-hidden="true">▲</span> Board</h1>
 		<p class="lead">Who are you? Pick a name and a colour: that's you on every board, for everyone else to see.</p>
-		{if !people!({}).is_empty() {
+		{if !people!().is_empty() {
 			<section class="quick" aria-labelledby="quick-title">
 				<h2 id="quick-title">Continue as</h2>
 				<ul>
-					{...people!({}).map(|person|
+					{...people!().map(|person|
 						<li key={person.id}>
 							<form method="post" action={Endpoint.url_of(Api.post_api_join({}))}>
 								<input type="hidden" name="name" value={person.name} />

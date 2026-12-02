@@ -18,7 +18,7 @@ import Plans
 program = App.program({
 	# STRIPE_PRICE_BASIC, STRIPE_PRICE_PRO and STRIPE_PRICE_EBOOK, your prices: the server doesn't start
 	# without them.
-	init!: |_started| Plans.needed!({}),
+	init!: |_started| Plans.needed!(),
 	plugins: [
 		Auth.plugin({}),
 		# STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET, from the environment (the Stripe CLI's

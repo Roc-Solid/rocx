@@ -31,7 +31,7 @@ view! = |{ children, .. }| {
 	frame! : () => TablesView.Frame
 	frame! = create_memo!(|| Api.get_api({}).read!())
 	# The table the page is about: the path's part after the admin's.
-	on! = create_memo!(|| (Router.location!({}).path.drop_prefix(Paths.root).split_on("/").keep_if(|part| !part.is_empty()).first()) ?? "")
+	on! = create_memo!(|| (Router.location!().path.drop_prefix(Paths.root).split_on("/").keep_if(|part| !part.is_empty()).first()) ?? "")
 	<>
 		<!doctype html>
 		<html lang="en">

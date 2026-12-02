@@ -16,12 +16,12 @@ meta = { title: "Your account" }
 
 ## The account, as `GET /api/account` says. Only signed-in people get here, as only they get the
 ## page's data: anyone else goes to sign in, and back here after.
-account! : {} => { email : Str, sessions : List({ id : Str, current : Bool, started : Str }), two_factor : [Off, Pending({ secret : Str, uri : Str }), On({ recovery_codes : U64 })] }
-account! = |{}| Api.get_api_account({}).read!()
+account! : () => { email : Str, sessions : List({ id : Str, current : Bool, started : Str }), two_factor : [Off, Pending({ secret : Str, uri : Str }), On({ recovery_codes : U64 })] }
+account! = || Api.get_api_account({}).read!()
 
 view! = |_| {
 	# Read in a memo and shown where it is read, so it is read again after each of the forms.
-	me! = create_memo!(|| account!({}))
+	me! = create_memo!(|| account!())
 	two_factor! = || me!().two_factor
 	setting_up = use_submission!(Api.post_api_account_two_factor({}))
 	confirming = use_submission!(Api.post_api_account_two_factor_confirm({}))

@@ -23,8 +23,8 @@ import ../Generated/Version
 ## keeps the layout (D-040), the sidebar is kept within a part, and the bar, the pager and what is
 ## on the page are made again only when what they show changes.
 view! = |{ meta, children, .. }| {
-	facts = Facts.facts!({})
-	path! = create_memo!(|| Router.location!({}).path)
+	facts = Facts.facts!()
+	path! = create_memo!(|| Router.location!().path)
 	# A story (a dev build's, at /__rocx/stories/…) is the component and nothing around it: no bar,
 	# no pager and no footer, in the front page's frame.
 	story! = create_memo!(|| Nav.is_story(path!()))

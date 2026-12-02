@@ -30,8 +30,8 @@ JobWorker := [].{
 	## it is told to stop, it finishes. With no database, or no kind to run, it ends at once.
 	run! : List(Str), U64, ({ kind : Str, id : I64, attempts : U64, error : Str } => {}) => {}
 	run! = |own, retry_ms, on_failed!| {
-		listed_kinds = Registry.kinds!({})
-		if !Db.connected!({}) or listed_kinds.is_empty() {
+		listed_kinds = Registry.kinds!()
+		if !Db.connected!() or listed_kinds.is_empty() {
 			return {}
 		}
 		kinds = listed_kinds.map(|kind| kind.name)
@@ -42,7 +42,7 @@ JobWorker := [].{
 		var $going = Bool.True
 		while $going {
 			$going =
-				if Plugin.stopping!({}) {
+				if Plugin.stopping!() {
 					Bool.False
 				} else {
 					match take!(kinds) {
@@ -78,7 +78,7 @@ JobWorker := [].{
 	## `JobSweeper`.)
 	recover! : List(Str) => Try({}, Str)
 	recover! = |kinds| {
-		lite = Queue.lite!({})
+		lite = Queue.lite!()
 		requeued =
 			if lite {
 				Db.run!("update rocx_jobs set state = 'queued', locked_at = null where state = 'running' and kind in (select value from json_each($1))", [Queue.kinds(kinds)])
@@ -102,10 +102,10 @@ take! : List(Str) => Try([Some(Taken), None], Str)
 take! = |kinds| {
 	taken : Try(List(Taken), [DbErr(Str), BadRow(Str)])
 	taken =
-		if Queue.lite!({}) {
+		if Queue.lite!() {
 			Db.all!(
 				"update rocx_jobs set state = 'running', attempts = attempts + 1, locked_at = $2 where id = (select id from rocx_jobs where state = 'queued' and run_at <= $2 and kind in (select value from json_each($1)) order by run_at, id limit 1) returning id, kind, input, attempts, max_attempts, trace",
-				[Queue.kinds(kinds), Int(Time.now_millis!({}))],
+				[Queue.kinds(kinds), Int(Time.now_millis!())],
 			)
 		} else {
 			Db.all!(
@@ -144,8 +144,8 @@ attempt! = |job, own, limit_ms| {
 
 finish! : Taken, Try({}, Str), U64, ({ kind : Str, id : I64, attempts : U64, error : Str } => {}) => {}
 finish! = |job, outcome, retry_ms, on_failed!| {
-	lite = Queue.lite!({})
-	now = Time.now_millis!({})
+	lite = Queue.lite!()
+	now = Time.now_millis!()
 	match outcome {
 		Ok({}) => {
 			recorded!(
@@ -228,10 +228,10 @@ due_in! : List(Str) => U64
 due_in! = |kinds| {
 	due : Try(List({ ms : U64 }), [DbErr(Str), BadRow(Str)])
 	due =
-		if Queue.lite!({}) {
+		if Queue.lite!() {
 			Db.all!(
 				"select coalesce(max(0, min(run_at) - $2), 60000) as ms from rocx_jobs where state = 'queued' and kind in (select value from json_each($1))",
-				[Queue.kinds(kinds), Int(Time.now_millis!({}))],
+				[Queue.kinds(kinds), Int(Time.now_millis!())],
 			)
 		} else {
 			Db.all!(

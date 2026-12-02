@@ -7,7 +7,7 @@ import video.Timeline
 LaunchTitle := [].{
 	view! : {} => Html
 	view! = |{}| {
-		{ frame!, fps, .. } = Player.clock!({})
+		{ frame!, fps, .. } = Player.clock!()
 		rise! = create_memo!(|| Timeline.spring(frame!(), fps))
 		<h1 class="title" style:transform={"translateY(${((1.0 - rise!()) * 48.0).to_str()}px)"} style:opacity={Timeline.keys(frame!(), [(0, 0.0), (8, 1.0), (70, 1.0), (80, 0.0)]).to_str()}>
 			{Timeline.typed("Acme Rockets", Timeline.progress(frame!(), 4, 28))}

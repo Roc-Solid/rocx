@@ -16,8 +16,8 @@ Bag := [].{
 	bag_context = create_context()
 
 	## An empty bag.
-	store! : {} => Store
-	store! = |{}| {
+	store! : () => Store
+	store! = || {
 		(things!, set_things!) = create_signal!([])
 		{ things!: things!, set_things!: set_things! }
 	}
@@ -25,14 +25,14 @@ Bag := [].{
 	## Who is reading: `GET /api/reader`, what a session would say on the server (here, always Ada).
 	## The server renders the bag with it, and puts the answer in the page, so the browser doesn't ask
 	## again.
-	reader! : {} => Str
-	reader! = |{}| Api.get_api_reader({}).read!()
+	reader! : () => Str
+	reader! = || Api.get_api_reader({}).read!()
 
 	view! : {} => Html
 	view! = |{}| {
 		{ things!, set_things! } = use_context!(bag_context)
 		<div class="bag">
-			<p class="bag-title">{reader!({})}'s bag</p>
+			<p class="bag-title">{reader!()}'s bag</p>
 			{if !things!().is_empty() {
 				<ul>
 					{...things!().map(|thing|

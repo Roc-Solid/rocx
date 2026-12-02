@@ -14,7 +14,7 @@ meta = {
 }
 
 view! = |{ status, problem }| {
-	path = Router.location!({}).path
+	path = Router.location!().path
 	here = Nav.section_of(path)
 	others = Nav.sections.drop_if(|section| section.name == here.name)
 	<>

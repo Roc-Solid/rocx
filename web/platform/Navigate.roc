@@ -18,6 +18,6 @@ Navigate := [].{
 	view! : { href : Str } => Html
 	view! = |{ href }| {
 		Solid.create_effect!(|| href, |to| Router.navigate_with!(to, { replace: Bool.True, scroll: Bool.True }))
-		Html.empty({})
+		Html.empty()
 	}
 }

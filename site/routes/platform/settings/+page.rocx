@@ -49,7 +49,7 @@ view! = |_|
 					names what it set, never a value. Keep the file out of git.
 				</li>
 				<li>
-					<code>Env.public_url!({"{}"})</code> is where the app is, for a link in an email or another
+					<code>Env.public_url!()</code> is where the app is, for a link in an email or another
 					server's callback: <code>--public-url</code> (or <code>PUBLIC_URL</code>) if given, such as the
 					proxy in front (<code>https://status.example.com</code>). Otherwise, where the server listens, with
 					the port it bound (even one picked for <code>--port 0</code>). Never a request's <code>Host</code>
@@ -86,12 +86,12 @@ view! = |_|
 
 			<Heading id="dev">Only while developing</Heading>
 			<p>
-				<code>Env.dev!({"{}"})</code> says whether the server runs with <code>--dev</code>, as
+				<code>Env.dev!()</code> says whether the server runs with <code>--dev</code>, as
 				<code>rocx dev</code> and <code>just dev</code> start it. Use it for what only a developer's machine
 				should do, like the "sign in as anyone" shortcut above. Under <code>--dev</code> the server also
 				reloads open pages on restart, shows a crash's reason in the answer, and, with the email plugin and
 				no <code>SMTP_URL</code>, keeps outgoing email at <code>/__rocx/mail</code>
-				(<a href={"${Paths.ecosystem_email}#mailbox"}>the dev mailbox</a>). <code>Env.debug!({"{}"})</code>
+				(<a href={"${Paths.ecosystem_email}#mailbox"}>the dev mailbox</a>). <code>Env.debug!()</code>
 				says whether it runs with <code>--debug</code>, as tests start it; the email plugin keeps mail for
 				the tests then too. With neither flag, as deployed, a server with the email plugin and no
 				<code>SMTP_URL</code> won't start rather than lose email; nor will one whose app or plugins have

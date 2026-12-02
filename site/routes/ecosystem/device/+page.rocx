@@ -219,7 +219,7 @@ view! = |_|
 			<p>
 				<code>Audio</code>, <code>Vibrate</code> and <code>Local</code> are compiled by both halves
 				(<code>main.roc</code> and <code>browser.roc</code> list them); the plugins by the server's half alone
-				(<code>main.roc</code>). Each plugin takes <code>{"{}"}</code> though it has no options: a plugin is
+				(<code>main.roc</code>). Each plugin is a function of no arguments (<code>AudioPlayer.plugin()</code>): a plugin is
 				generic in the app's context type, and in Roc a plain value can have only one type.
 			</p>
 			<TableWrap>
@@ -228,15 +228,15 @@ view! = |_|
 					<tbody>
 						<tr><td><code>Audio</code></td><td><code>{"play! : Str => {}"}</code></td><td>plays the sound file at the URL, at its own volume and speed</td></tr>
 						<tr><td></td><td><code>{"play_with! : Str, { volume : F64, rate : F64 } => {}"}</code></td><td>plays it at a <code>volume</code> (0 to 1) and a <code>rate</code> (2.0 is twice as fast, and an octave higher)</td></tr>
-						<tr><td><code>AudioPlayer</code></td><td><code>{"plugin : {} -> Plugin.Value(context)"}</code></td><td>the audio plugin: <code>static/audio.js</code>, the player, at <code>/rocx/plugins/audio/audio.js</code></td></tr>
+						<tr><td><code>AudioPlayer</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the audio plugin: <code>static/audio.js</code>, the player, at <code>/rocx/plugins/audio/audio.js</code></td></tr>
 						<tr><td><code>Vibrate</code></td><td><code>{"once! : U64 => {}"}</code></td><td>buzzes once for that many milliseconds: <code>pattern!([ms])</code></td></tr>
 						<tr><td></td><td><code>{"pattern! : List(U64) => {}"}</code></td><td>buzzes in a pattern: milliseconds on, off, on…, as <code>navigator.vibrate</code> takes them. Each step is cut to 10 s, and only the first 32 play</td></tr>
-						<tr><td><code>Vibrator</code></td><td><code>{"plugin : {} -> Plugin.Value(context)"}</code></td><td>the vibrate plugin: <code>static/vibrate.js</code>, at <code>/rocx/plugins/vibrate/vibrate.js</code></td></tr>
+						<tr><td><code>Vibrator</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the vibrate plugin: <code>static/vibrate.js</code>, at <code>/rocx/plugins/vibrate/vibrate.js</code></td></tr>
 						<tr><td><code>Local</code></td><td><code>{"signal! : Str, a => ((() => a), (a => {}))"}</code></td><td>a signal kept under the key: the default until what the device keeps is read (once the page is drawn), and when it keeps nothing there or something that isn't <code>a</code>'s JSON. Each <code>set!</code> keeps the value at once. <code>a</code> has <code>==</code> and JSON both ways</td></tr>
-						<tr><td></td><td><code>{"loaded! : {} => (() => Bool)"}</code></td><td>whether the page's kept signals hold what the device keeps: false while the server renders and a browser hydrates, true once the page is drawn. Ask for it after the page's <code>signal!</code>s</td></tr>
+						<tr><td></td><td><code>{"loaded! : () => (() => Bool)"}</code></td><td>whether the page's kept signals hold what the device keeps: false while the server renders and a browser hydrates, true once the page is drawn. Ask for it after the page's <code>signal!</code>s</td></tr>
 						<tr><td></td><td><code>{"read! : Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])"}</code></td><td>what the device keeps under the key, now</td></tr>
 						<tr><td></td><td><code>{"write! : Str, a => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the value under the key, now</td></tr>
-						<tr><td><code>LocalStore</code></td><td><code>{"plugin : {} -> Plugin.Value(context)"}</code></td><td>the local plugin: <code>static/local.js</code>, at <code>/rocx/plugins/local/local.js</code></td></tr>
+						<tr><td><code>LocalStore</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the local plugin: <code>static/local.js</code>, at <code>/rocx/plugins/local/local.js</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>

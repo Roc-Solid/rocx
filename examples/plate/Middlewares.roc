@@ -24,7 +24,7 @@ Middlewares := [].{
 	## endpoint sit outside its group, and so does the route that signs out (routes/auth/sign-out/), and
 	## the runtime's files are outside routes/: they are for anyone.
 	gate : Middleware({}, {})
-	gate = Middleware.when(|_, _| !Session.open!({}), Middlewares.signed_in)
+	gate = Middleware.when(|_, _| !Session.open!(), Middlewares.signed_in)
 
 	## The tries at the password: ten at once, then one every six seconds, for all clients together
 	## (packages/guard's `Guard.rate_limit`, counted in the server's memory). Counted together, not by
@@ -44,9 +44,9 @@ Middlewares := [].{
 	logged : Middleware({}, {})
 	logged = Middleware.make(
 		|request, context, next!| {
-			started = Time.now_millis!({})
+			started = Time.now_millis!()
 			answer = next!(request, context)
-			ms = Time.now_millis!({}) - started
+			ms = Time.now_millis!() - started
 			if answer.status >= 500 {
 				Log.error!("failed", { method: Server.method_name(request.method), path: request.path, status: answer.status, ms, error: Server.body_text(answer) })
 			} else {

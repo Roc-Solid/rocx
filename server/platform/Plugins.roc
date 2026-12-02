@@ -77,7 +77,7 @@ Plugins := [].{
 							}
 						}
 					Database =>
-						if !Db.connected!({}) {
+						if !Db.connected!() {
 							$found = $found.append("${plugin.name}: it needs a database: say `database: Sqlite(path)` in the app's program, or start the server with --database-url (or DATABASE_URL)")
 						}
 					Postgres =>
@@ -309,7 +309,7 @@ expect Plugins.problems([{ ..none, name: "auth", needs: [Plugin("email")] }], []
 expect
 	Plugins.problems([{ ..none, name: "auth", needs: [Plugin("email")] }, { ..none, name: "email", needs: [Plugin("auth")] }], [])
 		== ["auth needs email, which needs auth"]
-expect Plugins.problems([{ ..none, name: "push", loops: [{ name: "deliver", run!: |{}| {} }] }], []) == ["push: the loop deliver is named push.deliver, with the plugin's name first"]
+expect Plugins.problems([{ ..none, name: "push", loops: [{ name: "deliver", run!: |_| {} }] }], []) == ["push: the loop deliver is named push.deliver, with the plugin's name first"]
 expect Plugins.problems([{ ..none, name: "a" }, { ..none, name: "a" }], []) == ["two plugins are called a"]
 expect is_file_path("push-sw.js") and is_file_path("icons/bell.svg") and !is_file_path("/sw.js") and !is_file_path("../x") and !is_file_path("a//b") and !is_file_path("")
 expect
@@ -320,7 +320,7 @@ expect
 		== ["/sw.js: the a plugin's file, and the b plugin's file"]
 expect Plugins.problems([{ ..none, name: "a", scripts: ["a.js"] }], []) == ["a: the script a.js is none of its files"]
 expect Plugins.ordered([{ ..none, name: "auth", needs: [Plugin("email")] }, { ..none, name: "email" }]).map(|plugin| plugin.name) == ["email", "auth"]
-expect Plugins.added({ ..none, name: "jobs", migrations: [{ name: "0001", sql: "" }], loops: [{ name: "jobs.a", run!: |{}| {} }, { name: "jobs.b", run!: |{}| {} }] }) == "1 migration, 2 loops"
+expect Plugins.added({ ..none, name: "jobs", migrations: [{ name: "0001", sql: "" }], loops: [{ name: "jobs.a", run!: |_| {} }, { name: "jobs.b", run!: |_| {} }] }) == "1 migration, 2 loops"
 expect Plugins.added({ ..none, name: "quiet" }) == "nothing"
 
 ## The database the server opened (`Host.db_flavor!`), for a message.

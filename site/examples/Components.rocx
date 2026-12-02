@@ -8,8 +8,8 @@ Components := [].{
 			<p>Welcome back, {name}. <Badge count={unread} /></p>
 		</Card>
 
-	demo : {} -> Html
-	demo = |{}| view({ name: "Grace", unread: 3 })
+	demo : () -> Html
+	demo = || view({ name: "Grace", unread: 3 })
 }
 
 Card := [].{

@@ -15,6 +15,6 @@ Navigate := [].{
 	view! : { href : Str } => Html
 	view! = |{ href }| {
 		Host.redirect_page!(href)
-		Html.empty({})
+		Html.empty()
 	}
 }

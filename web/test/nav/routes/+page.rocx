@@ -13,7 +13,7 @@ view! = |_| {
 	leave! = use_action!(Api.leave({}))
 	poke! = use_action!(Api.poke({}))
 	go! = || {
-		said = Api.wait!({})
+		said = Api.wait!()
 		navigate!("${Paths.a}?after=${said}")
 	}
 	<section class="home">

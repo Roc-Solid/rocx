@@ -6,5 +6,5 @@ import pf.Html
 import pf.Variants
 import Varied
 
-main! : {} => Html
-main! = |{}| Variants.root!([Html.component(|| Varied.view!({}))])
+main! : () => Html
+main! = || Variants.root!([Html.component(|| Varied.view!({}))])

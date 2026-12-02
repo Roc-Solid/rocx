@@ -113,7 +113,7 @@ view! = |_|
 			<Heading id="moment">A moment</Heading>
 			<p>
 				<code>Moment</code> writes and reads milliseconds since 1970-01-01 at midnight UTC (before it, fewer
-				than none), as the platforms' <code>{"Time.now_millis!({})"}</code> gives them (an <code>I64</code>), in the formats that carry one. Each writes UTC:
+				than none), as the platforms' <code>{"Time.now_millis!()"}</code> gives them (an <code>I64</code>), in the formats that carry one. Each writes UTC:
 			</p>
 			<TableWrap>
 				<table>
@@ -150,7 +150,7 @@ view! = |_|
 						<tr><td><code>to_iso_str</code></td><td><code>{"Date -> Str"}</code></td><td><code>2026-01-09</code>.</td></tr>
 						<tr><td><code>from_days_since_epoch</code></td><td><code>{"I64 -> Date"}</code></td><td>The day <code>days</code> after 1970-01-01 (0 is that day, -1 the one before).</td></tr>
 						<tr><td><code>to_days_since_epoch</code></td><td><code>{"Date -> I64"}</code></td><td>The other way.</td></tr>
-						<tr><td><code>from_millis_since_epoch</code></td><td><code>{"I64 -> Date"}</code></td><td>The day a moment is on, in UTC. In a zone <code>offset</code> minutes east of UTC: <code>from_millis_since_epoch(ms + offset * 60_000)</code>. Today: <code>{"from_millis_since_epoch(Time.now_millis!({}))"}</code>.</td></tr>
+						<tr><td><code>from_millis_since_epoch</code></td><td><code>{"I64 -> Date"}</code></td><td>The day a moment is on, in UTC. In a zone <code>offset</code> minutes east of UTC: <code>from_millis_since_epoch(ms + offset * 60_000)</code>. Today: <code>{"from_millis_since_epoch(Time.now_millis!())"}</code>.</td></tr>
 						<tr><td><code>weekday</code></td><td><code>{"Date -> I64"}</code></td><td>0 for Sunday, 1 for Monday, to 6 for Saturday.</td></tr>
 						<tr><td><code>add_days</code></td><td><code>{"Date, I64 -> Date"}</code></td><td><code>count</code> days later (earlier when negative).</td></tr>
 						<tr><td><code>add_months</code></td><td><code>{"Date, I64 -> Date"}</code></td><td><code>count</code> months later, the day kept within its month: January 31st and one month is February 28th (29th in a leap year).</td></tr>

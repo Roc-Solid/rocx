@@ -20,8 +20,8 @@ OpenFoodFacts := [].{
 	Product : { name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) }
 
 	## Where Open Food Facts answers: `OFF_URL`, or the real one.
-	base! : {} => Str
-	base! = |{}|
+	base! : () => Str
+	base! = ||
 		match Env.var!("OFF_URL") {
 			Ok(url) => url
 			Err(NotFound) => "https://world.openfoodfacts.org"
@@ -30,7 +30,7 @@ OpenFoodFacts := [].{
 	## Asks Open Food Facts for the product with `barcode`.
 	lookup! : Str => Try(OpenFoodFacts.Product, [NotFound, Unreadable(Str), Unreachable(Str)])
 	lookup! = |barcode| {
-		url = "${OpenFoodFacts.base!({})}/api/v2/product/${barcode}?fields=product_name,product_name_en,generic_name,brands,nutriments,serving_size,serving_quantity"
+		url = "${OpenFoodFacts.base!()}/api/v2/product/${barcode}?fields=product_name,product_name_en,generic_name,brands,nutriments,serving_size,serving_quantity"
 		asked = Http.fetch!(url, { headers: [{ name: "user-agent", value: "Plate/1.0 (a Roc Solid example app)" }, { name: "accept", value: "application/json" }], timeout_ms: 10_000, max_bytes: 2_000_000 })
 		match asked {
 			Ok(answer) if answer.status == 404 => Err(NotFound)

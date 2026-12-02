@@ -30,7 +30,7 @@ Alerts := [].{
 	send! = |{ incident, kind, subscriber }|
 		match (Store.incident!(incident), Store.subscriber!(subscriber)) {
 			(Ok(found), Ok(who)) => {
-				origin = Env.public_url!({})
+				origin = Env.public_url!()
 				said = found.updates.first().map_ok(|update| update.body) ?? found.incident.title
 				message = Alerts.mail({ kind, incident: found.incident, said, origin, to: who.email, token: who.token })
 				Email.send!(message).map_err(|EmailErr(why)| why)

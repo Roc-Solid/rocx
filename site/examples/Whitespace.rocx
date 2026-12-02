@@ -16,6 +16,6 @@ Whitespace := [].{
 		</div>
 	# /example
 
-	demo : {} -> Html
-	demo = |{}| view({ name: "Grace" })
+	demo : () -> Html
+	demo = || view({ name: "Grace" })
 }

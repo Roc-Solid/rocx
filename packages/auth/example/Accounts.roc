@@ -27,7 +27,7 @@ Accounts := [].{
 	admit! : Auth.Identity => Try(Str, Str)
 	admit! = |identity|
 		if identity.email.ends_with("@refused.example") {
-			_ = Db.run!("insert into turned_away (email, at) values ($1, $2)", [Text(identity.email), Int(Time.now_millis!({}))])
+			_ = Db.run!("insert into turned_away (email, at) values ($1, $2)", [Text(identity.email), Int(Time.now_millis!())])
 			Err("This address isn't allowed in.")
 		} else {
 			match Auth.user_for!(identity) {

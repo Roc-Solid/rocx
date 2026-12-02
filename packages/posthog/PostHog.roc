@@ -58,7 +58,7 @@ PostHog := [].{
 	## `https://eu.i.posthog.com` for EU Cloud); the app's version on each event (`release`, a
 	## commit; "" for `POSTHOG_RELEASE`); and how often what was kept is sent (`interval_ms`).
 	Options := {
-		key! : ({} => Str) ?? key_from_env!,
+		key! : (() => Str) ?? key_from_env!,
 		host : Str ?? "",
 		release : Str ?? "",
 		interval_ms : U64 ?? 10_000,
@@ -76,8 +76,8 @@ PostHog := [].{
 		interval_ms = options.interval_ms
 		{
 			name: "posthog",
-			starts: [|_context| keep!({ key: key!({}), host: host, release: release, interval_ms: interval_ms })],
-			checks: [{ name: "posthog.reporting", run!: |_context| check!({}) }],
+			starts: [|_context| keep!({ key: key!(), host: host, release: release, interval_ms: interval_ms })],
+			checks: [{ name: "posthog.reporting", run!: |_context| check!() }],
 		}
 	}
 
@@ -99,7 +99,7 @@ PostHog := [].{
 	## and hydration mismatches to its own path without `.js`, where `errors_route!` is. A GET (HEAD
 	## too); 405 for any other method.
 	script_route : Server.Request -> Server.Response
-	script_route = |request| if (request.method == Get or request.method == Head) script({}) else Endpoint.not_allowed(request, [Get])
+	script_route = |request| if (request.method == Get or request.method == Head) script() else Endpoint.not_allowed(request, [Get])
 
 	## What the middleware reads and does: who asked (`user`, from what the middleware before it
 	## handed on; `Nobody` when it doesn't say), and whether it tracks page views too (`pageviews`,
@@ -144,7 +144,7 @@ PostHog := [].{
 	##     PostHog.capture!(User(member.id), "the payment provider refused a refund", { order: order.id, why: why })
 	capture! : Who, Str, fields => {} where [fields.Json.Encodable(e)]
 	capture! = |user, message, fields| {
-		request = Server.request!({})
+		request = Server.request!()
 		# Outside a request (a job, a loop) the request is an empty GET of `/`.
 		answering = !request.headers.is_empty()
 		report!(
@@ -245,8 +245,8 @@ browsers_minute : I64
 browsers_minute = 120
 
 ## `POSTHOG_KEY`, from the environment; "" when it isn't set.
-key_from_env! : {} => Str
-key_from_env! = |{}| Env.var!("POSTHOG_KEY") ?? ""
+key_from_env! : () => Str
+key_from_env! = || Env.var!("POSTHOG_KEY") ?? ""
 
 ## The plugin's start: its options (the key as `key!` found it), with the environment's where they
 ## leave something out, kept.
@@ -270,8 +270,8 @@ keep! = |given| {
 }
 
 ## The settings the plugin's start kept, or `Off`: no key, or no plugin.
-settings! : {} => Try(Settings, [Off])
-settings! = |{}|
+settings! : () => Try(Settings, [Off])
+settings! = ||
 	match Plugin.kept!(settings_key) {
 		Ok(text) =>
 			match Json.parse(text) {
@@ -282,9 +282,9 @@ settings! = |{}|
 	}
 
 ## Where errors go, or that reporting is off, said on the log once the server has started.
-check! : {} => Try(Str, Str)
-check! = |{}|
-	match settings!({}) {
+check! : () => Try(Str, Str)
+check! = ||
+	match settings!() {
 		Ok(settings) => Ok("errors and events go to ${settings.host}, every ${settings.interval_ms.to_str()} ms")
 		Err(Off) => Ok("off: no POSTHOG_KEY")
 	}
@@ -293,7 +293,7 @@ check! = |{}|
 ## times this minute; nothing when reporting is off.
 report! : Reported, List(Str) => {}
 report! = |reported, parts|
-	match settings!({}) {
+	match settings!() {
 		Err(Off) => {}
 		Ok(_) => {
 			fingerprint = Fingerprint.of(parts)
@@ -313,7 +313,7 @@ report! = |reported, parts|
 						stack: cut(reported.stack, 8_000),
 						session: cut(reported.session, 200),
 						fingerprint: fingerprint,
-						at_ms: Time.now_millis!({}),
+						at_ms: Time.now_millis!(),
 						id: Event.uuid(Random.bytes!(16)),
 					}
 					Kv.push!(queue_key, problem, { keep: kept })
@@ -326,7 +326,7 @@ report! = |reported, parts|
 ## Keeps an event to be sent; nothing when reporting is off.
 tracked! : Track => {}
 tracked! = |given|
-	match settings!({}) {
+	match settings!() {
 		Err(Off) => {}
 		Ok(_) => {
 			event : Event.Tracked
@@ -336,7 +336,7 @@ tracked! = |given|
 				visitor: given.visitor,
 				properties: given.properties,
 				set: given.set,
-				at_ms: Time.now_millis!({}),
+				at_ms: Time.now_millis!(),
 				id: Event.uuid(Random.bytes!(16)),
 			}
 			Kv.push!(events_key, event, { keep: kept_events })
@@ -409,7 +409,7 @@ expect referrer("android-app://com.slack/", "example.com") == "android-app://com
 ## server's memory: a restart makes a new one, and yesterday's visitors are strangers today.
 visitor_of! : Server.Request, Str => Str
 visitor_of! = |request, agent| {
-	day = Time.now_millis!({}) // 86_400_000
+	day = Time.now_millis!() // 86_400_000
 	salt_key = "posthog:salt:${day.to_str()}"
 	made = Event.uuid(Random.bytes!(16))
 	_ = Kv.add!(salt_key, made, { ttl_ms: 2 * 86_400_000 })
@@ -538,8 +538,8 @@ browser! = |request, who|
 ## an error nothing caught, a promise nothing caught the rejection of, and a page that wasn't what
 ## the app renders (the runtime's `rocx:mismatch`, D-112), sent where the script came from without
 ## `.js`; ten a page at most.
-script : {} -> Server.Response
-script = |{}|
+script : () -> Server.Response
+script = ||
 	Server.response({
 		type: "text/javascript; charset=utf-8",
 		headers: [{ name: "cache-control", value: "public, max-age=3600" }],
@@ -552,9 +552,9 @@ script = |{}|
 ## too, said, since they may have been taken.
 sent! : Settings => {}
 sent! = |settings| {
-	ai_kept!({})
-	problems = taken_problems!({})
-	events = taken_events!({})
+	ai_kept!()
+	problems = taken_problems!()
+	events = taken_events!()
 	if problems.is_empty() and events.is_empty() {
 		{}
 	} else {
@@ -591,8 +591,8 @@ sent! = |settings| {
 }
 
 ## The errors kept, newest first, taken from the queue.
-taken_problems! : {} => List(Event.Problem)
-taken_problems! = |{}| {
+taken_problems! : () => List(Event.Problem)
+taken_problems! = || {
 	taken : Try(List(Event.Problem), [NotFound, BadValue(Str)])
 	taken = Kv.take!(queue_key)
 	match taken {
@@ -606,8 +606,8 @@ taken_problems! = |{}| {
 }
 
 ## The events kept, newest first, taken from their queue.
-taken_events! : {} => List(Event.Tracked)
-taken_events! = |{}| {
+taken_events! : () => List(Event.Tracked)
+taken_events! = || {
 	taken : Try(List(Event.Tracked), [NotFound, BadValue(Str)])
 	taken = Kv.take!(events_key)
 	match taken {
@@ -626,8 +626,8 @@ subscriber = "posthog"
 
 ## The spans that finished since the last send: the AI's (`AiEvents`) kept as events, the rest let
 ## go. Spans the host had to drop (more finished between two sends than it keeps) said on the log.
-ai_kept! : {} => {}
-ai_kept! = |{}| {
+ai_kept! : () => {}
+ai_kept! = || {
 	taken = Trace.take!(subscriber)
 	if taken.dropped > 0 {
 		Log.warn!("posthog: spans were dropped before they were read", { dropped: taken.dropped })

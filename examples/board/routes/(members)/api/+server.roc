@@ -8,7 +8,7 @@ import ../../../Store
 ## GET /api: who is asking, and every board: what the front page shows.
 get! : { request : Server.Request, params : {}, context : Middlewares.Member } => Try({ me : Board.Person, boards : List(Board.Summary) }, Endpoint.Refusal)
 get! = |{ context, .. }| {
-	boards = Store.boards!({})?
+	boards = Store.boards!()?
 	Ok({ me: context.me, boards })
 }
 

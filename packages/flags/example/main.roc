@@ -12,5 +12,5 @@ program = App.program({
 	init!: |started| Ok({ facts: started }),
 	# A file beside where the server starts (`--database-url sqlite:<path>` puts it elsewhere).
 	database: Sqlite("data/flags.db"),
-	plugins: [FeatureFlags.plugin({})],
+	plugins: [FeatureFlags.plugin()],
 })

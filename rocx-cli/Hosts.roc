@@ -21,9 +21,9 @@ Hosts := [].{
 
 	## Where rocx is: the folder above the one its binary is in (`bin/rocx`), its links followed. A
 	## clone of the repo, or an installed version (`~/.rocx/versions/<v>`, with `VERSION` in it).
-	home! : {} => Str
-	home! = |{}| {
-		path = Env.exe_path!({})
+	home! : () => Str
+	home! = || {
+		path = Env.exe_path!()
 		if (path.is_empty()) Fs.cwd!() else Fs.dirname(Fs.dirname(Fs.real!(path)))
 	}
 
@@ -60,7 +60,7 @@ Hosts := [].{
 	## fork's fixes.
 	roc! : Str => Try(Str, [Failed(Str)])
 	roc! = |root| {
-		home = Hosts.home!({})
+		home = Hosts.home!()
 		for found in [Fs.join([root, "bin", "roc"]), Fs.join([root, ".tools", "roc-active"]), Fs.join([home, ".tools", "roc-active"])] {
 			if File.exists!(found) {
 				return Ok(Fs.real!(found))
@@ -73,8 +73,8 @@ Hosts := [].{
 	}
 
 	## Roc's name for this machine's target: `arm64mac`, `x64mac`, `arm64musl`, `x64musl`.
-	native_target! : {} => Str
-	native_target! = |{}| {
+	native_target! : () => Str
+	native_target! = || {
 		said =
 			match Cmd.new("uname").args(["-sm"]).output!() {
 				Ok(ran) => ran.stdout
@@ -135,7 +135,7 @@ Hosts := [].{
 	## compiler in another process may be reading it (the tests run at once).
 	write_whole! : Str, Str => {}
 	write_whole! = |path, text| {
-		partial = "${path}.${Env.pid!({}).to_str()}.tmp"
+		partial = "${path}.${Env.pid!().to_str()}.tmp"
 		match Fs.write!(partial, text) {
 			Ok({}) => {
 				_ = File.rename!(partial, path)
@@ -197,7 +197,7 @@ Hosts := [].{
 			return Ok({})
 		}
 		Fs.make_dirs!(Fs.dirname(to))
-		partial = "${to}.${Env.pid!({}).to_str()}.tmp"
+		partial = "${to}.${Env.pid!().to_str()}.tmp"
 		match File.copy!(from, partial) {
 			Ok({}) => {}
 			Err(CantCopy(why)) => return Err(Failed(why))
@@ -240,7 +240,7 @@ Hosts := [].{
 		# would each run cargo and copy the library while another's cargo wrote it.
 		Hosts.holding!(
 			Fs.join([rocx, "server", "platform", "targets", ".building"]),
-			|{}| {
+			|| {
 				Hosts.cargo_host!(rocx, host_dir, target, [])?
 				Hosts.copy_if_changed!(Fs.join([host_dir, "target", triple, "release", "librocx_server_host.a"]), Fs.join([dir, "libhost.a"]))?
 				if musl {
@@ -251,15 +251,15 @@ Hosts := [].{
 		)
 	}
 
-	## `build!({})` holding `lock`: a file with this process's id in it, which one process at a time
+	## `build!()` holding `lock`: a file with this process's id in it, which one process at a time
 	## makes. Another waits for it; one left by a process that is gone is taken at once, one with no
 	## id in it after ten minutes.
-	holding! : Str, ({} => Try({}, [Failed(Str)])) => Try({}, [Failed(Str)])
+	holding! : Str, (() => Try({}, [Failed(Str)])) => Try({}, [Failed(Str)])
 	holding! = |lock, build!| {
 		Fs.make_dirs!(Fs.dirname(lock))
 		var $waiting = Bool.True
 		while $waiting {
-			match File.create_new!(lock, Env.pid!({}).to_str()) {
+			match File.create_new!(lock, Env.pid!().to_str()) {
 				Ok({}) => {
 					$waiting = Bool.False
 				}
@@ -268,7 +268,7 @@ Hosts := [].{
 					holder = U32.from_str(Text.trim(Fs.read_or_empty!(lock))) ?? 0
 					if holder > 0 and !Env.alive!(holder) {
 						_ = File.delete!(lock)
-					} else if File.modified!(lock) > 0 and Time.now_ns!({}) - File.modified!(lock) > 10 * 60 * 1_000_000_000 {
+					} else if File.modified!(lock) > 0 and Time.now_ns!() - File.modified!(lock) > 10 * 60 * 1_000_000_000 {
 						_ = File.delete!(lock)
 					} else {
 						Time.sleep!(200)
@@ -276,7 +276,7 @@ Hosts := [].{
 				}
 			}
 		}
-		built = build!({})
+		built = build!()
 		_ = File.delete!(lock)
 		built
 	}
@@ -338,7 +338,7 @@ Hosts := [].{
 		if Fs.read_or_empty!(path) == text {
 			return Ok({})
 		}
-		partial = "${path}.${Env.pid!({}).to_str()}.tmp"
+		partial = "${path}.${Env.pid!().to_str()}.tmp"
 		match File.write!(partial, text) {
 			Ok({}) => {}
 			Err(CantWrite(why)) => return Err(Failed(why))
@@ -631,7 +631,7 @@ Hosts := [].{
 		_ = Hosts.run!(cargo, "cargo build --release --target ${triple} ${Str.join_with(flags, " ")} (web/host)")?
 		Fs.make_dirs!(Fs.dirname(object))
 		# Whole or not at all: another build may be linking against it right now.
-		partial = "${object}.${Env.pid!({}).to_str()}.tmp"
+		partial = "${object}.${Env.pid!().to_str()}.tmp"
 		library = Fs.join([target, triple, "release", "librocx_web_host.a"])
 		_ = Hosts.run!(Cmd.new(zig).args(["wasm-ld", "-r", "--whole-archive", library, "-o", partial]), "zig wasm-ld -r (web/host)")?
 		match File.rename!(partial, object) {
@@ -676,7 +676,7 @@ Hosts := [].{
 		triple = Hosts.rust_target(target)
 		Hosts.cargo_host!(rocx, host_dir, target, [])?
 		Fs.make_dirs!(dir)
-		partial = "${library}.${Env.pid!({}).to_str()}.tmp"
+		partial = "${library}.${Env.pid!().to_str()}.tmp"
 		match File.copy!(Fs.join([host_dir, "target", triple, "release", "librocx_cli_host.a"]), partial) {
 			Ok({}) => {}
 			Err(CantCopy(why)) => return Err(Failed(why))
@@ -734,7 +734,7 @@ Hosts := [].{
 				Ok(at) => args.get(at + 1) ?? ""
 				Err(_) => ""
 			}
-		native = Hosts.native_target!({})
+		native = Hosts.native_target!()
 		target = if (given("--target").is_empty()) native else given("--target")
 		output = given("--output")
 		built =
@@ -807,7 +807,7 @@ Hosts := [].{
 		var $waiting = Bool.True
 		var $told = Bool.False
 		while $waiting {
-			match File.create_new!(lock, "${Env.pid!({}).to_str()}") {
+			match File.create_new!(lock, "${Env.pid!().to_str()}") {
 				Ok({}) => {
 					$waiting = Bool.False
 				}
@@ -818,7 +818,7 @@ Hosts := [].{
 					holder = U32.from_str(Text.trim(Fs.read_or_empty!(lock))) ?? 0
 					if holder > 0 and !Env.alive!(holder) {
 						_ = File.delete!(lock)
-					} else if File.modified!(lock) > 0 and Time.now_ns!({}) - File.modified!(lock) > 10 * 60 * 1_000_000_000 {
+					} else if File.modified!(lock) > 0 and Time.now_ns!() - File.modified!(lock) > 10 * 60 * 1_000_000_000 {
 						_ = File.delete!(lock)
 					} else {
 						if !$told {
@@ -834,13 +834,13 @@ Hosts := [].{
 				}
 			}
 		}
-		started = Time.now_ms!({})
+		started = Time.now_ms!()
 		_ = Stderr.line!("rocx: building bin/rocx again, as its sources changed (a minute or so)")
 		built = Hosts.build_locked!(rocx, target, out)
 		_ = File.delete!(lock)
 		match built {
 			Ok(Bool.True) => {
-				_ = Stderr.line!("rocx: built bin/rocx in ${((Time.now_ms!({}) - started) // 1000).to_str()} s")
+				_ = Stderr.line!("rocx: built bin/rocx in ${((Time.now_ms!() - started) // 1000).to_str()} s")
 			}
 			_ => {}
 		}
@@ -864,7 +864,7 @@ Hosts := [].{
 	build_rocx! : Str, Str, Str => Try({}, [Failed(Str)])
 	build_rocx! = |rocx, target, out| {
 		roc = Hosts.roc!(rocx)?
-		building = "${out}.building-${Env.pid!({}).to_str()}"
+		building = "${out}.building-${Env.pid!().to_str()}"
 		Fs.make_dirs!(Fs.dirname(out))
 		ran =
 			match Cmd.new(roc).args(["build", "--opt=speed", "--target=${target}", "--output=${building}", Fs.join([rocx, "rocx-cli", "main.roc"])]).output!() {

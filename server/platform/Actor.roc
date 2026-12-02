@@ -16,7 +16,7 @@ import Host
 ##     State : { items : List(Str) }
 ##
 ##     ## The kind: its name (its actors' state is kept under it) and a new cart.
-##     name = |{}| "cart"
+##     name = || "cart"
 ##     initial = |_member| { items: [] }
 ##
 ##     ## Its methods' type, once: the kind, the app's context (its `init!`'s), the key, the state.
@@ -53,7 +53,7 @@ Actor := [].{
 
 	## What a kind of actor is: a type of the app's with `name`, unique in the app (its actors' state
 	## is kept under it), and `initial`, the state of one that is new, from its key.
-	kind.Kind(key, state) : where [kind.name : {} -> Str, kind.initial : key -> state]
+	kind.Kind(key, state) : where [kind.name : () -> Str, kind.initial : key -> state]
 
 	## What a key is: a type with `to_str`, which names its actor (in the host, the log and the
 	## database: what it makes of a key is the key, for as long as the actor's state is kept), and
@@ -78,7 +78,7 @@ Actor := [].{
 			where [kind.Kind(key, state), input.Json.Encodable([])]
 		after! = |Actor.Me.({ named, .. }), ms, called, input| {
 			Kind : kind
-			ActorTimers.set!(Kind.name({}), named, ms, Actor.call_of(called.name_of(), input))
+			ActorTimers.set!(Kind.name(), named, ms, Actor.call_of(called.name_of(), input))
 		}
 	}
 
@@ -105,11 +105,11 @@ Actor := [].{
 			where [kind.Kind(key, state), key.Keyed, input.Json.Encodable([]), reply.Json.Parseable([InvalidJson(Str)])]
 		ask! = |Actor.Method.({ name, .. }), key, input| {
 			Kind : kind
-			match Host.actor_ask!(Kind.name({}), key.to_str(), Actor.call_of(name, input)) {
+			match Host.actor_ask!(Kind.name(), key.to_str(), Actor.call_of(name, input)) {
 				Ok(replied) =>
 					match Json.parse(replied) {
 						Ok(reply) => Ok(reply)
-						Err(InvalidJson(why)) => Err(ActorErr("${Kind.name({})} ${key.to_str()}: its ${name}'s reply isn't what was asked for: ${why}"))
+						Err(InvalidJson(why)) => Err(ActorErr("${Kind.name()} ${key.to_str()}: its ${name}'s reply isn't what was asked for: ${why}"))
 					}
 				Err(why) => Err(ActorErr(why))
 			}
@@ -121,7 +121,7 @@ Actor := [].{
 			where [kind.Kind(key, state), key.Keyed, input.Json.Encodable([])]
 		tell! = |Actor.Method.({ name, .. }), key, input| {
 			Kind : kind
-			Host.actor_tell!(Kind.name({}), key.to_str(), Actor.call_of(name, input))
+			Host.actor_tell!(Kind.name(), key.to_str(), Actor.call_of(name, input))
 		}
 
 		## Calls it on the actor called `key` with `input` in `ms` milliseconds, as `tell!` would then:
@@ -132,7 +132,7 @@ Actor := [].{
 			where [kind.Kind(key, state), key.Keyed, input.Json.Encodable([])]
 		tell_after! = |Actor.Method.({ name, .. }), key, ms, input| {
 			Kind : kind
-			ActorTimers.set!(Kind.name({}), key.to_str(), ms, Actor.call_of(name, input))
+			ActorTimers.set!(Kind.name(), key.to_str(), ms, Actor.call_of(name, input))
 		}
 	}
 
@@ -166,7 +166,7 @@ Actor := [].{
 		where [kind.Kind(key, state), key.Keyed, state.Json.Encodable([]), state.Json.Parseable([InvalidJson(Str)]), input.Json.Parseable([InvalidJson(Str)]), reply.Json.Encodable([])]
 	handler = |called| {
 		Kind : kind
-		{ kind: Kind.name({}), method: called.name_of(), run!: |context, named, kept, sent| turn!(called, context, named, kept, sent) }
+		{ kind: Kind.name(), method: called.name_of(), run!: |context, named, kept, sent| turn!(called, context, named, kept, sent) }
 	}
 
 	## A call as the host carries it (`actor_for_host!` splits it): the method's name, a newline,
@@ -184,7 +184,7 @@ turn! : Actor.Method(kind, context, key, state, input, reply), context, Str, Str
 turn! = |Actor.Method.({ name, run! }), context, named, kept, sent| {
 	Kind : kind
 	Key : key
-	kind_name = Kind.name({})
+	kind_name = Kind.name()
 	key =
 		match Key.from_quote(named) {
 			Ok(read) => read

@@ -10,10 +10,10 @@ import ../../../../Store
 get! : { request : Server.Request, params : {}, context : {} } => Try(Plate.Search, Endpoint.Refusal)
 get! = |{ request, .. }| {
 	query = Query.value(request.query, "q").trim()
-	today = Store.today!({})?
+	today = Store.today!()?
 	asked_day = Query.value(request.query, "day")
 	asked_meal = Query.value(request.query, "meal")
-	meal = if (asked_meal.is_empty()) Store.meal_now!({})? else Plate.meal_of(asked_meal)
+	meal = if (asked_meal.is_empty()) Store.meal_now!()? else Plate.meal_of(asked_meal)
 	hits = Store.search!(query, { limit: 30, except: 0 })?
 	recent = if (query.is_empty()) Store.recent!(12)? else []
 	Ok({ query, day: if (asked_day.is_empty()) today else asked_day, today, meal, hits, recent })

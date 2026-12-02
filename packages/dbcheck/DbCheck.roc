@@ -32,12 +32,12 @@ DbCheck := [].{
 		from_quote : Str -> Try(Rows(rows, tags), [BadQuotedBytes(Str)])
 			where [
 				rows.parser_for : Probe -> (Probe.State -> Try({ value : rows, rest : Probe.State }, Probe.Problem)),
-				tags.names : {} -> List(Str),
+				tags.names : () -> List(Str),
 			]
 		from_quote = |text| {
 			Row : rows
 			Tags : tags
-			names = Tags.names({})
+			names = Tags.names()
 			described = DbCheck.description(text)
 			nulls = Row.parser_for(Probe.Nulls)(Probe.start(names))
 			kinds = Row.parser_for(Probe.Kinds)(Probe.start(names))

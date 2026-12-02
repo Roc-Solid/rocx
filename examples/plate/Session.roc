@@ -17,8 +17,8 @@ Session := [].{
 	me = "me"
 
 	## Whether the diary needs no sign-in: `PLATE_PASSWORD` isn't set.
-	open! : {} => Bool
-	open! = |{}|
+	open! : () => Bool
+	open! = ||
 		Env.var!("PLATE_PASSWORD").is_err()
 
 	## Signs in with `password`, going on to `then` (a path of this site, else `/`): the answer that

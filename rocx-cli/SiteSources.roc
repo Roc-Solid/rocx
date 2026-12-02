@@ -317,7 +317,7 @@ SiteSources := [].{
 	## `view(` and the `)` its line ends with.
 	view_call : Str -> Str
 	view_call = |text| {
-		marker = "demo = |{}| view("
+		marker = "demo = || view("
 		for line in Text.lines(text) {
 			match line.split_first(marker) {
 				Ok({ after, .. }) if after.ends_with(")") => return after.drop_suffix(")")
@@ -654,7 +654,7 @@ SiteSources := [].{
 		Fs.make_dirs!(dir)
 		# An app on the web platform, whose main! renders the posts: `roc check Posts.roc` checks it.
 		web = Fs.relative(dir, Fs.join([root, "web", "platform", "main.roc"]))
-		_ = Fs.write!(Fs.join([dir, "main.roc"]), "app [main!] { pf: platform ${Value.json_string(web)} }\n\nimport pf.Html\nimport Posts\n\nmain! : {} => Html\nmain! = |{}| Posts.view([])\n")
+		_ = Fs.write!(Fs.join([dir, "main.roc"]), "app [main!] { pf: platform ${Value.json_string(web)} }\n\nimport pf.Html\nimport Posts\n\nmain! : () => Html\nmain! = || Posts.view([])\n")
 		_ = Fs.write!(Fs.join([dir, "Posts.rocx"]), source)
 		built = match Cmd.new(rocx).args(["generate", "."]).cwd(dir).merged!() {
 			Ok(ran) => ran
@@ -721,7 +721,7 @@ SiteSources := [].{
 
 expect SiteSources.dedent(["\t\ta", "\t\t\tb", "", "\t\tc"]) == "a\n\tb\n\nc"
 expect SiteSources.snake("EscapeLab") == "escape_lab"
-expect SiteSources.view_call("x\ndemo = |{}| view({ n: 1 })\n") == "{ n: 1 }"
+expect SiteSources.view_call("x\ndemo = || view({ n: 1 })\n") == "{ n: 1 }"
 expect SiteSources.entries("pf: platform \"a\", admin: \"b, c\", x: \"y\"") == ["pf: platform \"a\"", "admin: \"b, c\"", "x: \"y\""]
 
 # Each start finds the next line that starts with it, its indentation aside; the three ways of

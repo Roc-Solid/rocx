@@ -360,7 +360,7 @@ view! = |_|
 				<a href="#contexts">context</a> the <a href="#tree">tally</a> further down reads too.)
 			</p>
 		</NoHydration>
-		<PicksContext value={Picks.store!({})}>
+		<PicksContext value={Picks.store!()}>
 			<Demo inspect="picks" legend>
 				<div data-demo="picks" data-flash="yes"><Picks /></div>
 			</Demo>
@@ -573,7 +573,7 @@ view! = |_|
 				so the browser asked for neither.
 			</p>
 		</NoHydration>
-		<BagContext value={Bag.store!({})}>
+		<BagContext value={Bag.store!()}>
 			<Demo inspect="bag" title="What the bag did, newest first" stacked pair>
 				<div data-demo="shelf"><Shelf /></div>
 				<div data-demo="bag"><Bag /></div>
@@ -592,7 +592,7 @@ view! = |_|
 				</li>
 				<li>
 					<strong>Per request, by construction.</strong> Roc has no module-level state for requests to share;
-					each renders its own tree. This page makes the picks as it runs (<code>{"Picks.store!({})"}</code>):
+					each renders its own tree. This page makes the picks as it runs (<code>{"Picks.store!()"}</code>):
 					per request on the server, and once in the browser as it hydrates.
 				</li>
 				<li>
@@ -689,8 +689,8 @@ view! = |_|
 					waits and runs again navigates once. Navigating while rendering fails.
 				</li>
 				<li>
-					<code>{"Router.location!({})"}</code> and <code>{"Router.is_routing!({})"}</code> say where the page
-					is and whether a navigation is on its way. <code>{"use_search_params!({})"}</code> reads and changes
+					<code>{"Router.location!()"}</code> and <code>{"Router.is_routing!()"}</code> say where the page
+					is and whether a navigation is on its way. <code>{"use_search_params!()"}</code> reads and changes
 					the query in place. <code>{"use_before_leave!"}</code> may stop a navigation (an unsaved draft).
 				</li>
 				<li>
@@ -719,7 +719,7 @@ view! = |_|
 					<code>{"create_effect!(running!, |on| if on { _ = set_interval!(ms, tick!) })"}</code>.
 				</li>
 				<li>
-					<strong>The time.</strong> <code>{"Time.now_millis!({})"}</code> and <code>{"Time.now_nanos!({})"}</code>
+					<strong>The time.</strong> <code>{"Time.now_millis!()"}</code> and <code>{"Time.now_nanos!()"}</code>
 					(<code>import pf.Time</code>, as on the server) read the clock in a handler, an effect's
 					<code>apply</code> or a timer's tick. Never while rendering: the markup would differ from the
 					server's.
@@ -838,7 +838,7 @@ view! = |_|
 			<p>
 				The design came from this component in the browser platform's tests: five answers (you, your posts,
 				friends, likes and notifications), one spinner until all are in. Posts and friends can each fail
-				alone; anything else fails the whole. (<code>{"Api.current_user!({})"}</code> and the others each read a
+				alone; anything else fails the whole. (<code>{"Api.current_user!()"}</code> and the others each read a
 				GET endpoint with its <code>read!()</code>.)
 			</p>
 			<Code title={"${Sources.signals_glance.file}, in part"} source={Sources.signals_glance.rocx} numbers={Bool.False} />
@@ -978,7 +978,7 @@ view! = |_|
 				kept on the server for a minute under an id in a cookie, and read once. The page's submission is then
 				the flash, so the page looks as it would with the runtime and hydrates as rendered. A password field
 				is never filled in again.
-				<code>{"Server.flash!({})"}</code> reads it directly: <code>{"Ok({ url, fields, status, body })"}</code>
+				<code>{"Server.flash!()"}</code> reads it directly: <code>{"Ok({ url, fields, status, body })"}</code>
 				or <code>Err(NoFlash)</code>. The endpoint's side and redirects:
 				<a href={"${Paths.calls}#forms"}>talking to the server</a>.
 			</p>
@@ -1263,8 +1263,8 @@ view! = |_|
 						<tr><td><code>submission.retry()</code></td><td><code>{"submission.retry!()"}</code>, <code>{"moves.retry!(id)"}</code></td></tr>
 						<tr><td><code>{"return json(card, { revalidate: getBoard.key })"}</code></td><td><code>{"Router.revalidate!([Endpoint.url_of(Api.get_board({}))])"}</code>, in the endpoint's handler</td></tr>
 						<tr><td><code>{"const navigate = useNavigate(); navigate(\"/blog/hello\", { replace: true })"}</code></td><td><code>{"navigate_with!(Paths.blog_slug({ slug: \"hello\" }), { replace: Bool.True })"}</code>, in a handler; a plain <code>{"<a href>"}</code> navigates in place, as Solid Router's does</td></tr>
-						<tr><td><code>useIsRouting()</code>, <code>useLocation()</code></td><td><code>{"Router.is_routing!({})"}</code>, <code>{"Router.location!({})"}</code>, both tracked</td></tr>
-						<tr><td><code>{"const [params, set] = useSearchParams(); set({ days: 30 })"}</code></td><td><code>{"search = use_search_params!({})"}</code>, <code>{"search.set!([(\"days\", \"30\")])"}</code>, in a handler</td></tr>
+						<tr><td><code>useIsRouting()</code>, <code>useLocation()</code></td><td><code>{"Router.is_routing!()"}</code>, <code>{"Router.location!()"}</code>, both tracked</td></tr>
+						<tr><td><code>{"const [params, set] = useSearchParams(); set({ days: 30 })"}</code></td><td><code>{"search = use_search_params!()"}</code>, <code>{"search.set!([(\"days\", \"30\")])"}</code>, in a handler</td></tr>
 						<tr><td><code>{"<A href=\"/lists/7\" activeClass=\"current\" end>"}</code></td><td><code>{"<a href={Paths.lists_id({ id })}>"}</code>, styled by <code>{"a[aria-current=\"page\"]"}</code> (at its path) or <code>{"a[aria-current]"}</code> (under it too): every link is marked</td></tr>
 						<tr><td><code>{"<Navigate href=\"/login\" />"}</code></td><td><code>{"<Navigate href={Paths.login} />"}</code></td></tr>
 						<tr><td><code>{"useBeforeLeave((e) => { if (dirty()) e.preventDefault() })"}</code></td><td><code>{"use_before_leave!(|leave| if dirty!() { leave.prevent!() })"}</code></td></tr>

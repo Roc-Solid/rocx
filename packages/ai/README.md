@@ -37,7 +37,7 @@ file `--env-file` names: `rocx dev` names the `.env` where it runs), unless its 
 
 | Variable | Or the option | What it is |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | `key! : {} => Str` | The API key: a secret, so the option is a function, called once as the server starts (`key!: \|{}\| Vault.anthropic_key!({})`) |
+| `ANTHROPIC_API_KEY` | `key! : () => Str` | The API key: a secret, so the option is a function, called once as the server starts (`key!: \|{}\| Vault.anthropic_key!()`) |
 | `ANTHROPIC_BASE_URL` | `base_url : Str` | Where the API is (`""`: the variable's, else `https://api.anthropic.com`; the tests point it at their stand-in) |
 
 A model is named by its family, `Ai.Model`: `Opus`, `Sonnet`, `Haiku` or `Fable`, each the family's

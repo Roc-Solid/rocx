@@ -11,7 +11,7 @@ meta = { title: "An item in a shop", look: "store" }
 ## GET form that navigates.
 view! = |{ params }| {
 	(count!, set_count!) = create_signal!(0.U64)
-	search = use_search_params!({})
+	search = use_search_params!()
 	color! = || search.get!("color") ?? "none"
 	<article class="item-page">
 		<h1>Item {params.item} of {params.cat}</h1>

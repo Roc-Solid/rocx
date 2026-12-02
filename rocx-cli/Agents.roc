@@ -132,7 +132,7 @@ Agents := [].{
 		if !Fs.is_dir!(dir) {
 			return Versions.failed!("rocx agents: no directory ${given.first() ?? "."}")
 		}
-		styled = Term.styled!({})
+		styled = Term.styled!()
 		Term.header!(styled, "rocx agents", [Fs.basename(Fs.real!(dir))])
 		match Agents.write!(dir, home, force) {
 			Ok(said) => {

@@ -48,7 +48,7 @@ view! = |_|
 
 			<Heading id="ids">Ids: UUIDs</Heading>
 			<Code
-				source={"id = Uuid.v7(Time.now_millis!({}), Random.bytes!(10))   # \"019ad2c4-6b1e-7f3a-9c2d-…\"\nkey = Uuid.v4(Random.bytes!(16))                           # random throughout\nUuid.is_uuid(id)                                           # Bool.True"}
+				source={"id = Uuid.v7(Time.now_millis!(), Random.bytes!(10))   # \"019ad2c4-6b1e-7f3a-9c2d-…\"\nkey = Uuid.v4(Random.bytes!(16))                           # random throughout\nUuid.is_uuid(id)                                           # Bool.True"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -87,7 +87,7 @@ view! = |_|
 			</p>
 			<ul>
 				<li>
-					<code>{"P256.generate!({})"}</code> makes a key pair from the operating system's random bytes:
+					<code>{"P256.generate!()"}</code> makes a key pair from the operating system's random bytes:
 					<code>{"{ public_key, private_key }"}</code>, 65 and 32 bytes, for <code>sign!</code>. The push
 					plugin makes its VAPID keys with it under <code>--dev</code>. Keep a private key in the server's
 					environment, never in the app's code.

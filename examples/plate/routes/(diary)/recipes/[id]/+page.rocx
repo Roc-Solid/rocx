@@ -28,7 +28,7 @@ meta = { title: "A recipe" }
 Params : { id : I64 }
 
 view! = |{ params, .. }| {
-	address = use_search_params!({})
+	address = use_search_params!()
 	words! = || address.get!("q") ?? ""
 	(query!, set_query!) = create_signal!(untrack!(words!))
 	create_render_effect!(words!, set_query!)

@@ -33,7 +33,7 @@ ordered! = |user, session| {
 	what = Plans.named!(session.prices.map(|line| line.price))
 	_ = Db.run!(
 		"insert into orders (session_id, user_id, what, amount, currency, created_at) values ($1, $2, $3, $4, $5, $6) on conflict do nothing",
-		[Text(session.id), Text(user), Text(what), Int(session.amount_total), Text(session.currency), Int(Time.now_millis!({}))],
+		[Text(session.id), Text(user), Text(what), Int(session.amount_total), Text(session.currency), Int(Time.now_millis!())],
 	)?
 	Ok({})
 }

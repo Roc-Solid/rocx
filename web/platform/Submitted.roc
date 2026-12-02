@@ -19,7 +19,7 @@ Submitted := [].{
 	found! : Str, Str => [Live(Str), Flashed(Server.Flash), Neither]
 	found! = |url, live|
 		if live.is_empty() {
-			match Server.flash!({}) {
+			match Server.flash!() {
 				Ok(flash) => if (flash.url == url) Flashed(flash) else Neither
 				Err(NoFlash) => Neither
 			}

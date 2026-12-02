@@ -50,10 +50,10 @@ Mailbox := [].{
 		# HEAD as GET: the host sends the headers alone.
 		method = if (request.method == Head) Get else request.method
 		match (method, request.path) {
-			(Get, "/__rocx/mail.json") => json!({})
+			(Get, "/__rocx/mail.json") => json!()
 			(Get, "/__rocx/mail") =>
-				if !dev!({}) or wants_json {
-					json!({})
+				if !dev!() or wants_json {
+					json!()
 				} else if AdminHtml.asks(request.query, "events") {
 					AdminHtml.changes(["email:mailbox"], "")
 				} else {
@@ -61,7 +61,7 @@ Mailbox := [].{
 				}
 			(Post, "/__rocx/mail/clear") =>
 				if Server.same_origin(request) {
-					clear!({})
+					clear!()
 					Server.redirect("/__rocx/mail")
 				} else {
 					Server.refused(403, "The mailbox is cleared from its own page.")
@@ -88,12 +88,12 @@ with_app! = |request, draw!| {
 ## A message kept, with its id.
 Kept : { id : I64, at : I64, from : Str, to : Str, cc : List(Str), bcc : List(Str), reply_to : Str, headers : List({ name : Str, value : Str }), subject : Str, text : Str, html : Str, raw : Str }
 
-dev! : {} => Bool
-dev! = |{}| Env.dev!({})
+dev! : () => Bool
+dev! = || Env.dev!()
 
 ## Every message kept, oldest first.
-all! : {} => Try(List(Kept), Str)
-all! = |{}| {
+all! : () => Try(List(Kept), Str)
+all! = || {
 	listed : Try(List(Kept), [BadValue(Str)])
 	listed = Kv.list!("email:mailbox")
 	match listed {
@@ -102,12 +102,12 @@ all! = |{}| {
 	}
 }
 
-clear! : {} => {}
-clear! = |{}| Kv.delete!("email:mailbox")
+clear! : () => {}
+clear! = || Kv.delete!("email:mailbox")
 
-json! : {} => Server.Response
-json! = |{}|
-	match all!({}) {
+json! : () => Server.Response
+json! = ||
+	match all!() {
 		Ok(messages) => Server.response({ type: "application/json", body: Text(Json.to_str(messages)) })
 		Err(why) => Server.refused(500, why)
 	}
@@ -122,8 +122,8 @@ mail_side = |count, on, to_app| {
 
 listed! : Str => Server.Response
 listed! = |to_app| {
-	now = Time.now_millis!({})
-	match all!({}) {
+	now = Time.now_millis!()
+	match all!() {
 		Err(why) => AdminHtml.page(500, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(0, Bool.True, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: "" })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })
 		Ok(messages) => {
 			rows = messages.fold([], |newest_first, each| newest_first.prepend(each)).map(
@@ -174,9 +174,9 @@ addressed = |message| {
 
 one! : I64, Str => Server.Response
 one! = |id, to_app| {
-	now = Time.now_millis!({})
+	now = Time.now_millis!()
 	back = "<a class=\"btn\" href=\"/__rocx/mail\">${Look.icon("back")}Mailbox</a>"
-	match all!({}) {
+	match all!() {
 		Err(why) => AdminHtml.page(500, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(0, Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: back })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })
 		Ok(messages) =>
 			match messages.find_first(|each| each.id == id) {
