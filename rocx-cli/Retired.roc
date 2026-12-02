@@ -4,7 +4,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207, D-208, D-210), each found at its line with what to write instead. `rocx build` (and
+## D-180, D-183, D-193, D-207, D-208, D-210, D-212), each found at its line with what to write instead. `rocx build` (and
 ## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
 ## package doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
@@ -557,6 +557,7 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["Job.cancel_id!("]), said: "Job.cancel_id! is gone (D-211): Job.cancel!(Id(id)) cancels a queued job, and answers how many it canceled (0 when it wasn't queued: Job.get!(id) says where it is)", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["Job.run_now!("]), said: "Job.run_now! is gone (D-211): Job.move!(Id(id), Now) makes a queued job due now, and answers how many it moved (0 when it wasn't queued)", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["Cron.run_now!("]), said: "Cron.run_now! is Cron.trigger! now (D-211): Cron.trigger!(name) queues a schedule's job now", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(["Time.now_millis!({}).to_i64_wrap()"]), said: "Time.now_millis! answers an I64 now (D-212), milliseconds since the epoch as Time.offset! and Db's Int take them: Time.now_millis!({}) without .to_i64_wrap()", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["Auth.provider_route!(", "Auth.callback_route!(", "Auth.link_route!(", "Auth.dev_route!(", "Auth.app_route!("]), said: "the sign-in steps that let someone in are methods of the app's Auth.Steps now (D-211), made once with its providers and admit!: in Accounts, steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! }); a route file calls Accounts.steps.callback_route!(request, params.provider), Accounts.steps.provider_route!(request, params.provider), Accounts.steps.link_route!(request), Accounts.steps.dev_route!(request) or Accounts.steps.app_route!(request, params.step)", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
 		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)", rewrite: Some(Device) },
@@ -933,6 +934,7 @@ phrases = [
 	{ old: "Endpoint.not_allowed(request, [\"GET\", \"POST\"])", new: "Endpoint.not_allowed(request, [Get, Post])", said: "Endpoint.not_allowed(request, [\"GET\", \"POST\"]) → Endpoint.not_allowed(request, [Get, Post]) (D-208)" },
 	{ old: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"])", new: "Endpoint.not_allowed(request, [Get, Head])", said: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"]) → Endpoint.not_allowed(request, [Get, Head]) (D-208)" },
 	{ old: "Cron.run_now!(", new: "Cron.trigger!(", said: "Cron.run_now!(name) → Cron.trigger!(name) (D-211)" },
+	{ old: "Time.now_millis!({}).to_i64_wrap()", new: "Time.now_millis!({})", said: "Time.now_millis!({}).to_i64_wrap() → Time.now_millis!({}) (D-212)" },
 	{ old: "Middleware.when(Server.changes, ", new: "Middleware.when(|request, _| Server.changes(request), ", said: "Middleware.when(Server.changes, …) → Middleware.when(|request, _| Server.changes(request), …) (D-208)" },
 	{ old: "Guard.rate_limit_with(", new: "Guard.rate_limit(", said: "Guard.rate_limit_with(…) → Guard.rate_limit(…) (D-210)" },
 	{ old: "PostHog.capture!(\"", new: "PostHog.capture!(Nobody, \"", said: "PostHog.capture!(\"…\", …) → PostHog.capture!(Nobody, \"…\", …) (D-210)" },
@@ -1955,6 +1957,8 @@ expect fix("import pf.Store\n\nat = Store.of(read!)\n") == "import pf.Store\n\na
 expect fix("x = 1\n") == "x = 1\n"
 expect fix("import jobs.Job\n\nJobs := [].{\n\ta = Job.define(\"a\", |_context, {}| Ok({}))\n\tc = Job.define_with(\"c\", { attempts: 1, timeout_ms: 5 }, |_context, input| run!(input))\n}\n") == "import jobs.Job\n\nJobs := [].{\n\ta = Job.define({ name: \"a\" }, |_context, {}| Ok({}))\n\tc = Job.define({ name: \"c\", attempts: 1, timeout_ms: 5 }, |_context, input| run!(input))\n}\n"
 expect fix("import jobs.Job\n\nx = Job.cancel!(\"reminder:\${who}\")\ny = Job.move!(key, At(5))\nz = Job.cancel!(Id(3))\nc = Cron.run_now!(name)\n") == "import jobs.Job\n\nx = Job.cancel!(Key(\"reminder:\${who}\"))\ny = Job.move!(Key(key), At(5))\nz = Job.cancel!(Id(3))\nc = Cron.trigger!(name)\n"
+expect Retired.problems("import pf.Time\n\nx = Time.now_millis!({}).to_i64_wrap()\n", roc).map(|found| found.line) == [3]
+expect fix("import pf.Time\n\nx = Time.now_millis!({}).to_i64_wrap() - 5\n") == "import pf.Time\n\nx = Time.now_millis!({}) - 5\n"
 expect {
 	once = fix("import pf.Log\nimport pf.HttpResponse\n\nx = Log.line!(\"a\")\nr : HttpResponse\n")
 	once == fix(once)

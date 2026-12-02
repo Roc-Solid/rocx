@@ -56,7 +56,7 @@ PushStore := [].{
 	delivered! : I64 => Try(U64, [DbErr(Str)])
 	delivered! = |id|
 		match Db.engine!({}) {
-			Sqlite | Turso => Db.run!("update push_subscriptions set last_sent_at = $2, last_error = null where id = $1", [Int(id), Int(Time.now_millis!({}).to_i64_wrap())])
+			Sqlite | Turso => Db.run!("update push_subscriptions set last_sent_at = $2, last_error = null where id = $1", [Int(id), Int(Time.now_millis!({}))])
 			Postgres | None => Db.run!("update push_subscriptions set last_sent_at = now(), last_error = null where id = $1", [Int(id)])
 		}
 

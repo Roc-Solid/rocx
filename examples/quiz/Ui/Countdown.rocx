@@ -37,10 +37,11 @@ Countdown := [].{
 				set_left!(from)
 				set_over!(from == 0)
 				if from > 0 {
-					deadline = Time.now_millis!({}) + from
+					deadline = Time.now_millis!({}) + from.to_i64_wrap()
 					tick! = || {
 						before = left!()
-						after = deadline - U64.min(deadline, Time.now_millis!({}))
+						now = Time.now_millis!({})
+						after = if (deadline > now) (deadline - now).to_u64_wrap() else 0
 						set_left!(after)
 						if Countdown.seconds(after) < Countdown.seconds(before) and Countdown.seconds(after) <= 5 {
 							second!(Countdown.seconds(after))

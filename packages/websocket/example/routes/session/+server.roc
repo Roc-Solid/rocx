@@ -76,7 +76,7 @@ run! = |socket, steps| {
 
 ## A line for what `receive!` got, `ms` after it was asked: a long message by its length and the sum
 ## of its bytes.
-described : WebSocket.Got, U64 -> Str
+described : WebSocket.Got, I64 -> Str
 described = |got, ms|
 	match got {
 		Text(text) =>

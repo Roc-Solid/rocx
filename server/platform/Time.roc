@@ -6,9 +6,10 @@ import Host
 ## the browser.
 Time := [].{
 
-	## Milliseconds since the Unix epoch.
-	now_millis! : {} => U64
-	now_millis! = |{}| Host.now_millis!({})
+	## Milliseconds since the Unix epoch, an `I64` as a database's integers are, so a difference of two
+	## (`deadline - now`) may be below zero.
+	now_millis! : {} => I64
+	now_millis! = |{}| Host.now_millis!({}).to_i64_wrap()
 
 	## Nanoseconds since the Unix epoch, for timing what takes less than a millisecond (a query) and
 	## for OpenTelemetry's timestamps. Its clock doesn't go back while the server runs, so the
@@ -28,7 +29,7 @@ Time := [].{
 	## there is `at` plus it, in milliseconds:
 	##
 	## ```roc
-	## now = Time.now_millis!({}).to_i64_wrap()
+	## now = Time.now_millis!({})
 	## there = now + Time.offset!("Europe/Warsaw", now)? * 1000
 	## ```
 	offset! : Str, I64 => Try(I64, [UnknownZone])

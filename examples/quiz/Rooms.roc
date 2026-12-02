@@ -138,7 +138,7 @@ Rooms := [].{
 						Player(id) => {
 							(left, changes) = Room.load(state.presence).leave(id, tab, now)
 							# The grace, then a sweep: if the tab isn't back by then, its player is gone.
-							_sweep = turn.me.after!(Rooms.presence.grace + 50, Rooms.sweep, {})
+							_sweep = turn.me.after!((Rooms.presence.grace + 50).to_u64_wrap(), Rooms.sweep, {})
 							(Rooms.present({ ..state, presence: left.save() }, (left, changes)), {})
 						}
 						_ => (state, {})
@@ -195,7 +195,7 @@ Rooms := [].{
 	## Every method's turn: presence swept first (a tab whose grace ran out is gone before anything
 	## else is decided), then what the method does (`handle!`: the room after, and the reply), then
 	## the timer and the channel brought up to date.
-	turned! : Actor.Turn(Rooms, context, Str, Rooms.State, input), (Rooms.State, U64 => (Rooms.State, reply)) => { state : Rooms.State, reply : reply }
+	turned! : Actor.Turn(Rooms, context, Str, Rooms.State, input), (Rooms.State, I64 => (Rooms.State, reply)) => { state : Rooms.State, reply : reply }
 	turned! = |{ me, state, .. }, handle!| {
 		now = Time.now_millis!({})
 		swept = Rooms.present(state, Room.load(state.presence).sweep(now))
@@ -209,7 +209,7 @@ Rooms := [].{
 
 	## What a page said, if the one who said it may say it: the host runs the game, and players
 	## answer. An answer that makes everyone's in closes the question at once.
-	heard : Rooms.State, Str, Game.Said, U64 -> (Rooms.State, [Heard, Refused(Str)])
+	heard : Rooms.State, Str, Game.Said, I64 -> (Rooms.State, [Heard, Refused(Str)])
 	heard = |state, visitor, words, now| {
 		game = state.game
 		host = Game.who(game, visitor) == Host
@@ -244,7 +244,7 @@ Rooms := [].{
 
 	## The room's timer, kept with its phase: a new phase cancels the old one's timer, and sets
 	## its own for its deadline (`Game.deadline`), if it has one.
-	timed! : Actor.Me(Rooms, Str, Rooms.State), Game.State, Rooms.State, U64 => Rooms.State
+	timed! : Actor.Me(Rooms, Str, Rooms.State), Game.State, Rooms.State, I64 => Rooms.State
 	timed! = |me, before, state, now|
 		if state.game.phase == before.phase {
 			state
@@ -254,7 +254,7 @@ Rooms := [].{
 			}
 			match Game.deadline(state.game) {
 				Ok({ at, then }) => {
-					wait = at - U64.min(at, now)
+					wait = if (at > now) (at - now).to_u64_wrap() else 0
 					timer =
 						match then {
 							Close(index) => me.after!(wait, Rooms.close({}), index)
@@ -267,7 +267,7 @@ Rooms := [].{
 		}
 
 	## `visitor`'s tab `tab` joins presence's room, if they are a player.
-	tab_joined : Rooms.State, Str, Str, U64 -> Rooms.State
+	tab_joined : Rooms.State, Str, Str, I64 -> Rooms.State
 	tab_joined = |state, visitor, tab, now|
 		match state.game.players.find_first(|player| player.visitor == visitor) {
 			Ok(player) => Rooms.present(state, Room.load(state.presence).join({ key: player.id, tab, meta: Wire.meta(player.name, {}), now }))

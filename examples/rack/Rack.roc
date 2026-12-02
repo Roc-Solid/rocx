@@ -41,14 +41,14 @@ Rack := [].{
 
 	## A game in progress: when it started (`Time.now_millis!`'s, also its id), its letters, the
 	## players in the order they play, and the moves so far, oldest first.
-	Game : { started : U64, language : Rack.Language, players : List(Str), moves : List(Rack.Move) }
+	Game : { started : I64, language : Rack.Language, players : List(Str), moves : List(Rack.Move) }
 
 	## What the game page holds: no game, or one in progress.
 	Table : [Idle, Playing(Rack.Game)]
 
 	## A game finished: its moves, when it ended, and the letters left on each player's rack (in
 	## the players' order, as the set writes them, `?` a blank). Whoever has none left went out.
-	Finished : { started : U64, ended : U64, language : Rack.Language, players : List(Str), moves : List(Rack.Move), racks : List(Str) }
+	Finished : { started : I64, ended : I64, language : Rack.Language, players : List(Str), moves : List(Rack.Move), racks : List(Str) }
 
 	## A word a move makes, and its points.
 	Word : { word : Str, points : U64, letters : List(Rack.Face) }
@@ -431,7 +431,7 @@ Rack := [].{
 	}
 
 	## A new game, started at `now`, in `language`, with `players` in the order they play.
-	start : List(Str), Rack.Language, U64 -> Rack.Game
+	start : List(Str), Rack.Language, I64 -> Rack.Game
 	start = |players, language, now| { started: now, language: language, players: players, moves: [] }
 
 	## Whose turn it is: the next player after the last move's, the first when there are none.
@@ -583,7 +583,7 @@ Rack := [].{
 	unseen_count = |language, board| Rack.unseen(language, board).map(|each| each.left).sum()
 
 	## The game finished at `now`, with the letters left on each player's rack, as typed.
-	finish : Rack.Game, U64, List(Str) -> Rack.Finished
+	finish : Rack.Game, I64, List(Str) -> Rack.Finished
 	finish = |game, now, racks| {
 		started: game.started,
 		ended: now,
@@ -651,8 +651,8 @@ Rack := [].{
 	}
 
 	## A day as `2026-11-29`, from a moment in milliseconds since 1970 (UTC).
-	day : U64 -> Str
-	day = |millis| Date.from_millis_since_epoch(millis.to_i64_wrap()).to_iso_str()
+	day : I64 -> Str
+	day = |millis| Date.from_millis_since_epoch(millis).to_iso_str()
 }
 
 letter : Str, Str, U64, U64 -> Rack.Letter

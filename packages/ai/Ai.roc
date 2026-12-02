@@ -754,7 +754,7 @@ attempts! = |settings, model, betas, label, body, heard!| {
 
 ## A turn on the log: what the call is (its label, when it has one), its model, why it stopped, its
 ## tokens, how long it took.
-logged! : Turn, Str, U64 => {}
+logged! : Turn, Str, I64 => {}
 logged! = |turn, label, ms| {
 	usage = Turn.usage_of(turn)
 	stop =

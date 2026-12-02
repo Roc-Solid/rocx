@@ -15,7 +15,7 @@ post! = |{ context, body, .. }| {
 	Policy.need(context, Grant)?
 	user = Auth.user_by_email!(body.email)?
 	{
-		ends = if (body.days == 0) Never else At(Time.now_millis!({}).to_i64_wrap() + body.days.to_i64_wrap() * 24 * 60 * 60 * 1000)
+		ends = if (body.days == 0) Never else At(Time.now_millis!({}) + body.days.to_i64_wrap() * 24 * 60 * 60 * 1000)
 		granted : Accounts.Role
 		granted = Pro
 		Roles.grant!({ user: user.id, role: granted, via: Gift, by: context.real_user, ends, note: body.note })?

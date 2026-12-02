@@ -49,7 +49,7 @@ Jobs := [].{
 		state = JobsView.asked(query)
 		kind = param(query, "kind")
 		before = I64.from_str(param(query, "before")) ?? 0
-		now = Time.now_millis!({}).to_i64_wrap()
+		now = Time.now_millis!({})
 		known = Job.kinds!({})
 		keeps = Job.keeps!({})
 		of_kind = if (kind.is_empty()) Any else Only(kind)
@@ -109,7 +109,7 @@ Jobs := [].{
 	## One job, for its drawer: `found` is false when there is no such job (it may have been swept).
 	detail! : I64 => Try(JobsView.Detail, Endpoint.Refusal)
 	detail! = |id| {
-		now = Time.now_millis!({}).to_i64_wrap()
+		now = Time.now_millis!({})
 		keeps = Job.keeps!({})
 		kept = { done_ms: keeps.keep_done_ms, failed_ms: keeps.keep_failed_ms }
 		nobody = { name: "", attempts: 0, timeout_ms: 0, own: Bool.False }
@@ -266,7 +266,7 @@ activity! = |kind| {
 			# The queue's times are milliseconds there (packages/jobs, D-045).
 			Db.all!(
 				"select max(0, min(11, ($2 - finished_at) / 300000)) as bucket, case when state = 'done' and attempts > 1 then 'retried' else state end as state, count(*) as count from rocx_jobs where finished_at > $2 - 3600000 and state in ('done', 'failed') and ($1 = '' or kind = $1) group by 1, 2",
-				[Text(kind), Int(Time.now_millis!({}).to_i64_wrap())],
+				[Text(kind), Int(Time.now_millis!({}))],
 			)
 		} else {
 			Db.all!(

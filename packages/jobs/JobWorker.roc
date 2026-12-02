@@ -2,6 +2,7 @@ import pf.Db
 import pf.Live
 import pf.Log
 import pf.Plugin
+import pf.Time
 import pf.Trace
 import Queue
 import Registry
@@ -104,7 +105,7 @@ take! = |kinds| {
 		if Queue.lite!({}) {
 			Db.all!(
 				"update rocx_jobs set state = 'running', attempts = attempts + 1, locked_at = $2 where id = (select id from rocx_jobs where state = 'queued' and run_at <= $2 and kind in (select value from json_each($1)) order by run_at, id limit 1) returning id, kind, input, attempts, max_attempts, trace",
-				[Queue.kinds(kinds), Int(Queue.now!({}))],
+				[Queue.kinds(kinds), Int(Time.now_millis!({}))],
 			)
 		} else {
 			Db.all!(
@@ -144,7 +145,7 @@ attempt! = |job, own, limit_ms| {
 finish! : Taken, Try({}, Str), U64, ({ kind : Str, id : I64, attempts : U64, error : Str } => {}) => {}
 finish! = |job, outcome, retry_ms, on_failed!| {
 	lite = Queue.lite!({})
-	now = Queue.now!({})
+	now = Time.now_millis!({})
 	match outcome {
 		Ok({}) => {
 			recorded!(
@@ -230,7 +231,7 @@ due_in! = |kinds| {
 		if Queue.lite!({}) {
 			Db.all!(
 				"select coalesce(max(0, min(run_at) - $2), 60000) as ms from rocx_jobs where state = 'queued' and kind in (select value from json_each($1))",
-				[Queue.kinds(kinds), Int(Queue.now!({}))],
+				[Queue.kinds(kinds), Int(Time.now_millis!({}))],
 			)
 		} else {
 			Db.all!(

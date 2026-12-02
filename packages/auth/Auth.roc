@@ -505,7 +505,7 @@ Auth := [].{
 	link_for! : Str => Try({ email : Str, then : Str }, [Gone])
 	link_for! = |token|
 		if Rules.is_token(token) {
-			match AuthStore.peek_link!(Rules.hash(token), now!({})) {
+			match AuthStore.peek_link!(Rules.hash(token), Time.now_millis!({})) {
 				Ok(Found(link)) => Ok({ email: link.email, then: link.return_to })
 				Ok(Missing) => Err(Gone)
 				Err(DbErr(why)) => {
@@ -527,7 +527,7 @@ Auth := [].{
 	session! : Server.Request => Try(Auth.Session, [SignedOut])
 	session! = |request| {
 		settings = settings!({})
-		now = now!({})
+		now = Time.now_millis!({})
 		match Server.cookie(request, session_name(settings, https!({}))) {
 			Ok(token) if Rules.is_token(token) =>
 				match AuthStore.find!(Rules.hash(token), now) {
@@ -616,7 +616,7 @@ Auth := [].{
 	sign_in! = |answer, user| {
 		settings = settings!({})
 		token = Rules.token(Random.bytes!(32))
-		now = now!({})
+		now = Time.now_millis!({})
 		https = https!({})
 		asks = if (settings.two_factor) AuthStore.two_factor_on!(user)? else Bool.False
 		if asks {
@@ -650,7 +650,7 @@ Auth := [].{
 	impersonate! : Server.Request, Str, U64 => Try({}, [SignedOut, DbErr(Str), ..others])
 	impersonate! = |request, user, ms| {
 		session = Auth.session!(request)?
-		until = now!({}) + ms.to_i64_wrap()
+		until = Time.now_millis!({}) + ms.to_i64_wrap()
 		_ = AuthStore.act!(session.id, Text(user), Int(until))?
 		Log.info!("auth: impersonating", { real_user: session.real_user, acting_as: user, until_ms: until })
 		Ok({})
@@ -699,7 +699,7 @@ Auth := [].{
 	## it began and when it ends, and whom it acts as while impersonating (`""` otherwise).
 	sessions! : Str => Try(List({ id : Str, created_ms : I64, expires_ms : I64, acting_as : Str }), [DbErr(Str), BadRow(Str), ..others])
 	sessions! = |user| {
-		now = now!({})
+		now = Time.now_millis!({})
 		rows = AuthStore.of_user!(user, now)?
 		Ok(rows.map(|row| { id: row.id, created_ms: row.created_at, expires_ms: row.expires_at, acting_as: if (acting(row, now) == row.user_id) "" else acting(row, now) }))
 	}
@@ -723,7 +723,7 @@ Auth := [].{
 	## database error undoes it.
 	user_for! : Auth.Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..others])
 	user_for! = |identity| {
-		now = now!({})
+		now = Time.now_millis!({})
 		match identity.user {
 			Known(user) => {
 				if !identity.email.is_empty() {
@@ -760,7 +760,7 @@ Auth := [].{
 	user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..others])
 	user_with_address! = |email| {
 		address = Rules.address(email)?
-		addressed!(address, now!({}))
+		addressed!(address, Time.now_millis!({}))
 	}
 
 	## The user with id `id`; `NotFound` if there is none (never made, or forgotten).
@@ -910,7 +910,7 @@ Auth := [].{
 		settings = settings!({})
 		match Server.cookie(request, session_name(settings, https!({}))) {
 			Ok(token) if Rules.is_token(token) =>
-				match AuthStore.waiting!(Rules.hash(token), now!({})) {
+				match AuthStore.waiting!(Rules.hash(token), Time.now_millis!({})) {
 					Ok(Found(row)) => Ok({ user: row.user_id, then: row.return_to, tries_left: (Rules.code_tries - row.attempts).to_u64_wrap() })
 					Ok(Missing) => Err(SignedOut)
 					Err(DbErr(why)) | Err(BadRow(why)) => {
@@ -946,7 +946,7 @@ wrote_seen! = |{}| {
 	taken = Kv.take!(seen_key)
 	match taken {
 		Ok(users) if !users.is_empty() =>
-			match AuthStore.seen!(users, now!({})) {
+			match AuthStore.seen!(users, Time.now_millis!({})) {
 				Ok(_) => {}
 				Err(DbErr(why)) => {
 					Log.warn!("auth: when users were last seen couldn't be written; again next time", { error: why, users: users.len() })
@@ -987,7 +987,7 @@ made_link! = |given, then| {
 	settings = settings!({})
 	email = Rules.address(given)?
 	token = Rules.token(Random.bytes!(32))
-	AuthStore.link!({ id: Rules.hash(token), email: email, then: Rules.path(then, settings.home), expires: now!({}) + settings.link_ms })?
+	AuthStore.link!({ id: Rules.hash(token), email: email, then: Rules.path(then, settings.home), expires: Time.now_millis!({}) + settings.link_ms })?
 	page = if (settings.link_page.is_empty()) "${settings.at}/link" else settings.link_page
 	Ok(Rules.url("${Env.public_url!({})}${page}", [("token", token)]))
 }
@@ -999,7 +999,7 @@ start_two_factor! = |user, account| {
 	key = sealing_key!(settings).map_err(|_| NotOffered)?
 	secret = Random.bytes!(20)
 	sealed = AesGcm.seal!(key, Rules.sealed_plain(secret, user)).map_err(|_| NotOffered)?
-	kept = Db.transaction!(|{}| AuthStore.pending!({ user: user, secret: Base64.url_encode(sealed), now: now!({}) }))?
+	kept = Db.transaction!(|{}| AuthStore.pending!({ user: user, secret: Base64.url_encode(sealed), now: Time.now_millis!({}) }))?
 	if kept == 0 {
 		Err(AlreadyOn)
 	} else {
@@ -1025,7 +1025,7 @@ pending_two_factor! = |user, account| {
 confirm_two_factor! : Str, Str => Try(List(Str), [WrongCode, NotStarted, AlreadyOn, DbErr(Str), BadRow(Str)])
 confirm_two_factor! = |user, code| {
 	settings = settings!({})
-	now = now!({})
+	now = Time.now_millis!({})
 	match AuthStore.authenticator!(user)? {
 		Missing => Err(NotStarted)
 		Found(row) =>
@@ -1069,7 +1069,7 @@ regenerate_two_factor! : Str, Str => Try(List(Str), [WrongCode, NotOn, TooManyTr
 regenerate_two_factor! = |user, code| {
 	_ = checked!(settings!({}), user, code)?
 	codes = recovery_codes!({})
-	AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), now!({}))?
+	AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), Time.now_millis!({}))?
 	Log.info!("auth: recovery codes made anew", { user: user })
 	Ok(codes)
 }
@@ -1153,15 +1153,11 @@ settings! = |{}|
 		Err(NotFound) => defaults
 	}
 
-## Now, in milliseconds since 1970.
-now! : {} => I64
-now! = |{}| Time.now_millis!({}).to_i64_wrap()
-
 ## The id of the user with `address` (as kept), made at `now` if there is none: one statement makes
 ## it (two at once make one), then it is read back.
 addressed! : Str, I64 => Try(Str, [DbErr(Str), BadRow(Str), ..others])
 addressed! = |address, now| {
-	_ = AuthStore.make_user!({ id: Uuid.v7(now.to_u64_wrap(), Random.bytes!(10)), email: address, now })?
+	_ = AuthStore.make_user!({ id: Uuid.v7(now, Random.bytes!(10)), email: address, now })?
 	match AuthStore.user_by_email!(address)? {
 		Found(row) => Ok(row.id)
 		Missing => Err(DbErr("auth: the user made for an address isn't there"))
@@ -1210,7 +1206,7 @@ kept! : Server.Request, Auth.Session, Server.Response => Server.Response
 kept! = |request, session, answer| {
 	settings = settings!({})
 	marked!(session, settings)
-	now = now!({})
+	now = Time.now_millis!({})
 	https = https!({})
 	name = session_name(settings, https)
 	sets = answer.headers.any(|header| header.name.with_ascii_lowercased() == "set-cookie" and header.value.starts_with("${name}="))
@@ -1237,7 +1233,7 @@ kept! = |request, session, answer| {
 signed_in! : Auth.Settings, (Auth.Identity => Try(Str, Str)), { provider : Str, subject : Str, email : Str, name : Str }, Str => Server.Response
 signed_in! = |settings, admit!, who, then| {
 	token = Rules.token(Random.bytes!(32))
-	now = now!({})
+	now = Time.now_millis!({})
 	started = Db.transaction!(
 		|{}| {
 			known = AuthStore.known!(who.provider, who.subject)?
@@ -1282,7 +1278,7 @@ linked! : Auth.Settings, (Auth.Identity => Try(Str, Str)), Server.Request => Ser
 linked! = |settings, admit!, request| {
 	token = if (request.method == Post) Rules.query(Server.text_of(request), "token") else Rules.query(request.query, "token")
 	if Rules.is_token(token) {
-		match AuthStore.use_link!(Rules.hash(token), now!({})) {
+		match AuthStore.use_link!(Rules.hash(token), Time.now_millis!({})) {
 			Ok(Found(link)) => signed_in!(settings, admit!, { provider: "email", subject: link.email, email: link.email, name: "" }, link.return_to)
 			Ok(Missing) => {
 				# An expired link still has its row until the next sweep: where it was going.
@@ -1341,7 +1337,7 @@ transfer! = |request|
 		Ok(session) if Auth.impersonating(session) => Server.refused(403, "An admin acting as someone signs no browser in as them.")
 		Ok(session) => {
 			token = Rules.token(Random.bytes!(32))
-			match AuthStore.handoff!({ id: Rules.hash(token), kind: "transfer", user: Text(session.user), challenge: "", then: "", expires: now!({}) + Rules.ticket_ms }) {
+			match AuthStore.handoff!({ id: Rules.hash(token), kind: "transfer", user: Text(session.user), challenge: "", then: "", expires: Time.now_millis!({}) + Rules.ticket_ms }) {
 				Ok({}) => ticketed(token)
 				Err(DbErr(why)) => {
 					Log.error!("auth: a phone app's ticket couldn't be kept", { error: why })
@@ -1387,7 +1383,7 @@ tab! = |settings, request| {
 		if ticket.is_empty() {
 			away
 		} else {
-			now = now!({})
+			now = Time.now_millis!({})
 			taken = if (Rules.is_token(ticket)) AuthStore.take_handoff!(Rules.hash(ticket), "transfer", now) else Ok(Missing)
 			match taken {
 				Ok(Found(row)) =>
@@ -1421,7 +1417,7 @@ bounced! = |settings, request, value, answer| {
 				answer
 			} else {
 				name = session_name(settings, https)
-				now = now!({})
+				now = Time.now_millis!({})
 				current =
 					match Server.cookie(request, name) {
 						Ok(token) if Rules.is_token(token) => token
@@ -1490,7 +1486,7 @@ exchange! = |settings, request| {
 	body = Server.text_of(request)
 	ticket = Rules.query(body, "ticket")
 	failed = Server.redirect(Rules.failed(settings.sign_in, { code: "app", reason: "", email: "", then: "" }))
-	taken = if (Rules.is_token(ticket)) AuthStore.take_handoff!(Rules.hash(ticket), "return", now!({})) else Ok(Missing)
+	taken = if (Rules.is_token(ticket)) AuthStore.take_handoff!(Rules.hash(ticket), "return", Time.now_millis!({})) else Ok(Missing)
 	match taken {
 		Ok(Found(row)) if Rules.verified(row.challenge, Rules.query(body, "verifier")) => {
 			then = Rules.path(row.return_to, settings.home)
@@ -1516,7 +1512,7 @@ handed! = |settings, request, user, then| {
 	https = https!({})
 	name = session_name(settings, https)
 	token = Rules.token(Random.bytes!(32))
-	now = now!({})
+	now = Time.now_millis!({})
 	started = Db.transaction!(
 		|{}| {
 			match Server.cookie(request, name) {
@@ -1629,7 +1625,7 @@ token_of! = |found, credential, nonce| {
 		Err(UnknownKey) => return Err("the ID token is signed by a key ${found.provider.label} doesn't have")
 		Err(BadSignature) => return Err("the ID token's signature isn't ${found.provider.label}'s")
 	}
-	who = Rules.claims(credential, { issuers: found.issuers, client_id: found.client_id, nonce: nonce, now_s: now!({}) // 1000 })?
+	who = Rules.claims(credential, { issuers: found.issuers, client_id: found.client_id, nonce: nonce, now_s: Time.now_millis!({}) // 1000 })?
 	taken : Try(Str, _)
 	taken = Kv.take!(nonce_key(nonce))
 	match taken {
@@ -1736,7 +1732,7 @@ who! = |settings, provider, code, state| {
 	answer = traded.map_err(unreached)?
 	tokens = Rules.tokens(answer.text())?
 	match provider.flow {
-		Oidc(issuers) => Rules.claims(tokens.id, { issuers: issuers, client_id: client_id, nonce: state.nonce, now_s: now!({}) // 1000 })
+		Oidc(issuers) => Rules.claims(tokens.id, { issuers: issuers, client_id: client_id, nonce: state.nonce, now_s: Time.now_millis!({}) // 1000 })
 		GitHub(api) => {
 			headers = [{ name: "authorization", value: "Bearer ${tokens.access}" }, { name: "accept", value: "application/vnd.github+json" }, { name: "user-agent", value: "roc-solid-auth" }]
 			user = Http.fetch!("${api}/user", { headers: headers, timeout_ms: 15_000 }).map_err(unreached)?
@@ -1774,7 +1770,7 @@ coded! = |settings, request| {
 	timed_out = Server.redirect(Rules.failed(settings.sign_in, { code: "timeout", reason: "", email: "", then: asked }))
 	match Server.cookie(request, session_name(settings, https!({}))) {
 		Ok(token) if Rules.is_token(token) =>
-			match AuthStore.waiting!(Rules.hash(token), now!({})) {
+			match AuthStore.waiting!(Rules.hash(token), Time.now_millis!({})) {
 				Ok(Found(row)) => {
 					then = Rules.path(if (asked.is_empty()) row.return_to else asked, settings.home)
 					match checked!(settings, row.user_id, Rules.query(body, "code")) {
@@ -1796,7 +1792,7 @@ coded! = |settings, request| {
 finished! : Auth.Settings, Str, Str, [Code, Recovery], Str => Server.Response
 finished! = |settings, token, user, how, then| {
 	fresh = Rules.token(Random.bytes!(32))
-	now = now!({})
+	now = Time.now_millis!({})
 	started = Db.transaction!(
 		|{}| {
 			match AuthStore.done_waiting!(Rules.hash(token))? {
@@ -1851,7 +1847,7 @@ ended! = |settings, token, user, code, then| {
 ## the count: one of two read at once is `WrongCode`.
 checked! : Auth.Settings, Str, Str => Try([Code, Recovery], [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str), ..others])
 checked! = |settings, user, given| {
-	now = now!({})
+	now = Time.now_millis!({})
 	match AuthStore.authenticator!(user)? {
 		Missing => Err(NotOn)
 		Found(row) =>

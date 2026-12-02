@@ -70,11 +70,11 @@ Vapid := [].{
 
 	## What a token says: the push service's origin, when it expires (seconds since the epoch),
 	## and who to contact.
-	Claims : { aud : Str, exp : U64, sub : Str }
+	Claims : { aud : Str, exp : I64, sub : Str }
 
 	## The claims for sending to `endpoint` at `now_ms` (milliseconds since the epoch): expiring in
 	## 12 hours, half the most RFC 8292 allows.
-	claims : Keys, Str, U64 -> Try(Claims, [BadEndpoint])
+	claims : Keys, Str, I64 -> Try(Claims, [BadEndpoint])
 	claims = |keys, endpoint, now_ms| {
 		aud = Vapid.audience(endpoint)?
 		Ok({ aud, exp: now_ms // 1000 + 12 * 60 * 60, sub: keys.subject })

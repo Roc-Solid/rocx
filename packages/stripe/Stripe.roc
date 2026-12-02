@@ -220,7 +220,7 @@ Stripe := [].{
 			}
 		text = made.map_err(stripe_err)?
 		session = StripeRules.session(text).map_err(|why| StripeErr("Stripe's answer wasn't a Checkout Session: ${why}"))?
-		StripeStore.made!({ id: session.id, user: asked.user, customer: if (session.customer.is_empty()) customer else session.customer, mode: mode, prices: Json.to_str(asked.prices), now: now!({}) })?
+		StripeStore.made!({ id: session.id, user: asked.user, customer: if (session.customer.is_empty()) customer else session.customer, mode: mode, prices: Json.to_str(asked.prices), now: Time.now_millis!({}) })?
 		if (session.url.is_empty()) Err(StripeErr("Stripe's Checkout Session has no URL")) else Ok(session.url)
 	}
 
@@ -328,7 +328,7 @@ Stripe := [].{
 		if read.user != user {
 			return Err(NotYours)
 		}
-		now = now!({})
+		now = Time.now_millis!({})
 		Db.transaction!(
 			|{}| {
 				if !read.customer.is_empty() {
@@ -428,7 +428,7 @@ Stripe := [].{
 				Err(problem) => return Err(stripe_err(problem))
 			}
 		}
-		Db.transaction!(|{}| StripeStore.forget_user!({ user, customer, now: now!({}) }))?
+		Db.transaction!(|{}| StripeStore.forget_user!({ user, customer, now: Time.now_millis!({}) }))?
 		Log.info!("stripe: user forgotten", { user, customer })
 		Ok({})
 	}
@@ -517,10 +517,6 @@ Stripe := [].{
 			_ => Bool.False
 		}
 }
-
-## Now, in milliseconds since 1970.
-now! : {} => I64
-now! = |{}| Time.now_millis!({}).to_i64_wrap()
 
 ## A new `Idempotency-Key`: a create tried again (after a network error) is made once.
 random_key! : {} => Str
@@ -646,7 +642,7 @@ made_customer! = |user, email, key| {
 	if !made.starts_with("cus_") {
 		return Err(StripeErr("Stripe's answer wasn't a customer"))
 	}
-	StripeStore.link!({ user: user, customer: made, now: now!({}) })?
+	StripeStore.link!({ user: user, customer: made, now: Time.now_millis!({}) })?
 	match StripeStore.customer_of!(user).map_err(unread)? {
 		Found(kept) => Ok(kept)
 		Missing => Ok(made)
@@ -705,7 +701,7 @@ ends! = |user, at_end|
 		Ok(current) => {
 			text = posted!(StripeRules.api_path("/v1/subscriptions", current.id), StripeRules.ends_form(at_end, current.cancel_at_period_end, current.cancel_at_ms), random_key!({})).map_err(stripe_err)?
 			read = StripeRules.subscription(text).map_err(|why| StripeErr("Stripe's answer wasn't a subscription: ${why}"))?
-			row = row_of(read, user, 0, now!({}))
+			row = row_of(read, user, 0, Time.now_millis!({}))
 			StripeStore.fetched_subscription!(row)?
 			Ok(subscription_of(row))
 		}
@@ -805,7 +801,7 @@ webhook! = |on_event!, request| {
 		return Server.refused(503, "Refused: STRIPE_WEBHOOK_SECRET isn't set.")
 	}
 	signed = Server.header(request, "stripe-signature") ?? ""
-	match StripeRules.verify(signed, request.body, secret, now!({}) // 1000) {
+	match StripeRules.verify(signed, request.body, secret, Time.now_millis!({}) // 1000) {
 		Err(problem) => {
 			why =
 				match problem {
@@ -903,7 +899,7 @@ read! = |event|
 ## inside the webhook's transaction, so all of it commits, or none.
 recorded! : (Stripe.Event => Try({}, Str)), StripeRules.Event, Read => Try([Handled(Str), Replayed], [DbErr(Str), Hook(Str), ..others])
 recorded! = |on_event!, event, ready| {
-	now = now!({})
+	now = Time.now_millis!({})
 	first = StripeStore.first_time!({ id: event.id, type: event.type, created: event.created * 1000, now: now })?
 	if !first {
 		return Ok(Replayed)

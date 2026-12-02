@@ -66,7 +66,7 @@ Cron := [].{
 	## `Null` if never: the 30th of February).
 	schedules! : {} => List({ name : Str, schedule : Str, job : Str, next_at : [Null, Some(I64)] })
 	schedules! = |{}| {
-		now = Time.now_millis!({}).to_i64_wrap()
+		now = Time.now_millis!({})
 		Registry.schedules!({}).map(
 			|each| {
 				next_at =
@@ -93,7 +93,7 @@ Cron := [].{
 				params = [Text(found.job), Text(found.input), Int(Registry.attempts!(found.job).to_i64_wrap())]
 				queued =
 					if Queue.lite!({}) {
-						Queue.told!(Db.run!("insert into rocx_jobs (kind, input, max_attempts, run_at, created_at) values ($1, $2, $3, $4, $4)", params.append(Int(Queue.now!({})))))
+						Queue.told!(Db.run!("insert into rocx_jobs (kind, input, max_attempts, run_at, created_at) values ($1, $2, $3, $4, $4)", params.append(Int(Time.now_millis!({})))))
 					} else {
 						Db.run!("with queued as (insert into rocx_jobs (kind, input, max_attempts) values ($1, $2, $3::int) returning id) select pg_notify('rocx_jobs', id::text) from queued", params)
 					}

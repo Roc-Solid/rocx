@@ -13,26 +13,27 @@
 ## # changes == [Joined({ key: "ann", meta: { name: "Ann" }, since: 1000 })]
 ## ```
 ##
-## Time is the caller's: milliseconds, `now`, from a clock it trusts (`Time.now_millis!` on the
-## server; a fake one in tests).
+## Time is the caller's: `now`, milliseconds since the Unix epoch as an `I64` (as `Time.now_millis!`
+## gives them on the server), or a fake clock in tests. Durations (`timeout`, `grace`) are `I64`
+## milliseconds too, so they add to an instant as they are.
 Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Room.Settings }.{
 
 	## How long a tab may go unheard before it is swept out (`timeout`), and how long one that left
 	## is kept, in case it comes back (`grace`): milliseconds.
-	Settings : { timeout : U64, grace : U64 }
+	Settings : { timeout : I64, grace : I64 }
 
 	## Who is here, as others see them: their key (a member's id: the app's, never the browser's
 	## say), their metadata, and when they came.
-	Here(m) : { key : Str, meta : m, since : U64 }
+	Here(m) : { key : Str, meta : m, since : I64 }
 
 	## What others hear: one came, one went (with the metadata they had), one's metadata changed.
 	Change(m) : [Joined(Room.Here(m)), Left(Room.Here(m)), Changed(Room.Here(m))]
 
 	## A tab: its id, when it was last heard, and whether it has left (and when).
-	Tab : { id : Str, seen : U64, left : [Staying, LeftAt(U64)] }
+	Tab : { id : Str, seen : I64, left : [Staying, LeftAt(I64)] }
 
 	## A member, and their tabs.
-	Member(m) : { key : Str, meta : m, since : U64, tabs : List(Room.Tab) }
+	Member(m) : { key : Str, meta : m, since : I64, tabs : List(Room.Tab) }
 
 	## What a room is told, as a message: the same as calling `join`, `heartbeat`, `leave` and
 	## `update`, so a stream can hand on what it heard (`signal`).
@@ -54,7 +55,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 	## `key`'s tab `tab` is here, with `meta`. Someone new is `Joined`; someone here already, from
 	## another tab or this one, is only `Changed`, if `meta` is new (the latest tab's metadata is
 	## the member's). A tab that had left and comes back within `grace` never left.
-	join : Room(meta), { key : Str, tab : Str, meta : meta, now : U64 } -> (Room(meta), List(Room.Change(meta)))
+	join : Room(meta), { key : Str, tab : Str, meta : meta, now : I64 } -> (Room(meta), List(Room.Change(meta)))
 		where [meta.is_eq : meta, meta -> Bool]
 	join = |room, { key, tab, meta, now }|
 		match room.members.find_first(|member| member.key == key) {
@@ -85,7 +86,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 	## `key`'s tab `tab` was heard from at `now`: it stays (and, if it had left, it is back). A tab
 	## the room doesn't know (it was swept out while its laptop slept) is `Err(Unknown)`: its page
 	## should join again.
-	heartbeat : Room(meta), Str, Str, U64 -> Try(Room(meta), [Unknown])
+	heartbeat : Room(meta), Str, Str, I64 -> Try(Room(meta), [Unknown])
 	heartbeat = |room, key, tab, now|
 		match room.members.find_first(|member| member.key == key) {
 			Ok(member) if member.tabs.any(|other| other.id == tab) => {
@@ -98,7 +99,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 	## `key`'s tab `tab` has quit the room at `now`: its page dropped the room's subscription (it
 	## went to another room, say), while the tab stays. Gone at once, whatever the `grace`, and its
 	## member with it if it was their last tab (`Left`).
-	quit : Room(meta), Str, Str, U64 -> (Room(meta), List(Room.Change(meta)))
+	quit : Room(meta), Str, Str, I64 -> (Room(meta), List(Room.Change(meta)))
 	quit = |room, key, tab, _now|
 		match room.members.find_first(|member| member.key == key) {
 			Ok(member) if member.tabs.any(|other| other.id == tab) => room.without_tabs(member, |other| other.id == tab)
@@ -108,7 +109,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 	## `key`'s tab `tab` has left (its stream ended) at `now`. With no `grace`, it is gone at once,
 	## and its member with it if it was their last tab (`Left`); otherwise it goes at the sweep after
 	## `grace`, unless it is back by then.
-	leave : Room(meta), Str, Str, U64 -> (Room(meta), List(Room.Change(meta)))
+	leave : Room(meta), Str, Str, I64 -> (Room(meta), List(Room.Change(meta)))
 	leave = |room, key, tab, now|
 		match room.members.find_first(|member| member.key == key) {
 			Ok(member) if member.tabs.any(|other| other.id == tab) =>
@@ -123,7 +124,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 
 	## The room at `now`: every tab unheard for longer than `timeout`, and every tab that left
 	## `grace` ago or more, gone; and each member with no tab left, `Left`.
-	sweep : Room(meta), U64 -> (Room(meta), List(Room.Change(meta)))
+	sweep : Room(meta), I64 -> (Room(meta), List(Room.Change(meta)))
 	sweep = |room, now| {
 		var $room = room
 		var $changes = []
@@ -136,7 +137,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 	}
 
 	## What `signal` says, done: a stream hands on what it heard.
-	signal : Room(meta), Room.Signal(meta), U64 -> (Room(meta), List(Room.Change(meta)))
+	signal : Room(meta), Room.Signal(meta), I64 -> (Room(meta), List(Room.Change(meta)))
 		where [meta.is_eq : meta, meta -> Bool]
 	signal = |room, said, now|
 		match said {
@@ -152,7 +153,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 
 	## How often a page should beat: a fifth of `timeout`, so a tab survives four lost beats, or
 	## one held back a minute.
-	beat_every : Room.Settings -> U64
+	beat_every : Room.Settings -> I64
 	beat_every = |settings| settings.timeout / 5
 
 	## The room as a plain record, for JSON.
@@ -181,7 +182,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 
 	## When the next sweep could find someone to sweep out: the earliest a tab could expire, or
 	## `Err(Empty)` when no one is here.
-	deadline : Room(meta) -> Try(U64, [Empty])
+	deadline : Room(meta) -> Try(I64, [Empty])
 	deadline = |room| {
 		var $soonest = Err(Empty)
 		for member in room.members {
@@ -189,7 +190,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 				due = Room.expires(room.settings, tab)
 				$soonest =
 					match $soonest {
-						Ok(at) => Ok(U64.min(at, due))
+						Ok(at) => Ok(if (due < at) due else at)
 						Err(Empty) => Ok(due)
 					}
 			}
@@ -198,7 +199,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 	}
 
 	## When `tab` expires: `timeout` after it was last heard, or `grace` after it left.
-	expires : Room.Settings, Room.Tab -> U64
+	expires : Room.Settings, Room.Tab -> I64
 	expires = |settings, tab|
 		match tab.left {
 			Staying => tab.seen + settings.timeout + 1
@@ -206,7 +207,7 @@ Room(meta) := { members : List(Room.Member(meta)), version : U64, settings : Roo
 		}
 
 	## Whether `tab` has expired at `now`.
-	expired : Room.Settings, Room.Tab, U64 -> Bool
+	expired : Room.Settings, Room.Tab, I64 -> Bool
 	expired = |settings, tab, now| now >= Room.expires(settings, tab)
 
 	## The room with `member` in place of the one with their key.

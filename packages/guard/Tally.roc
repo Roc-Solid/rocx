@@ -19,7 +19,7 @@ Tally := { entries : List({ key : Str, state : RateLimit.State }) }.{
 
 	## One more request from the client `key` at `now`: what the limit says, and the tally after
 	## it, with at most `room` clients.
-	hit : Tally, RateLimit, Str, U64, U64 -> { decision : RateLimit.Decision, tally : Tally }
+	hit : Tally, RateLimit, Str, I64, U64 -> { decision : RateLimit.Decision, tally : Tally }
 	hit = |tally, policy, key, now, room| {
 		kept =
 			match tally.entries.find_first(|each| each.key == key) {
@@ -63,7 +63,7 @@ Tally := { entries : List({ key : Str, state : RateLimit.State }) }.{
 }
 
 ## Hits at the given times, each for its key: whether each was allowed, and the tally after.
-hits : RateLimit, List((Str, U64)), U64 -> { allowed : List(Bool), tally : Tally }
+hits : RateLimit, List((Str, I64)), U64 -> { allowed : List(Bool), tally : Tally }
 hits = |policy, requests, room| {
 	var $tally = Tally.empty
 	var $allowed = []

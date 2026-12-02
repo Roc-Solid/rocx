@@ -78,7 +78,7 @@ WebSocket := { tcp : Tcp, pending : List(U8), kind : [Between, Text, Binary], ga
 			return Err(WsErr("the socket is closed"))
 		}
 		tcp = socket.tcp
-		until = Time.now_millis!({}) + ms
+		until = Time.now_millis!({}) + ms.to_i64_wrap()
 		# What has been read and not yet decoded, and the message being gathered, kept apart from the
 		# socket while the loop runs, so each grows in place.
 		var $pending = socket.pending
@@ -136,7 +136,7 @@ WebSocket := { tcp : Tcp, pending : List(U8), kind : [Between, Text, Binary], ga
 						return Ok({ socket: { tcp, pending: $pending, kind: $kind, gathered: $gathered, open: Bool.True }, got: Quiet })
 					}
 					$read = Bool.True
-					match tcp.read_within!(65536, if (until > now) until - now else 0) {
+					match tcp.read_within!(65536, if (until > now) (until - now).to_u64_wrap() else 0) {
 						Ok([]) => {
 							tcp.close!()
 							return Ok({ socket: { tcp, pending: [], kind: Between, gathered: [], open: Bool.False }, got: Closed({ code: 1006, reason: "the connection ended without a close frame" }) })
@@ -177,7 +177,7 @@ WebSocket := { tcp : Tcp, pending : List(U8), kind : [Between, Text, Binary], ga
 						}
 					Partial => {
 						now = Time.now_millis!({})
-						match socket.tcp.read_within!(65536, if (until > now) until - now else 0) {
+						match socket.tcp.read_within!(65536, if (until > now) (until - now).to_u64_wrap() else 0) {
 							Ok([]) => {
 								$waiting = Bool.False
 							}
@@ -226,7 +226,7 @@ upgrade! = |tcp, request, key| {
 		if now >= until {
 			return Err("the server didn't answer the upgrade within 10 s")
 		}
-		match tcp.read_within!(65536, until - now) {
+		match tcp.read_within!(65536, (until - now).to_u64_wrap()) {
 			Ok([]) => return Err("the server closed the connection before answering the upgrade")
 			Ok(bytes) => {
 				$got = $got.concat(bytes)

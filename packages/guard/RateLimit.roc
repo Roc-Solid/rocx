@@ -19,7 +19,7 @@ RateLimit := { limit : U64, window_ms : U64, algorithm : [TokenBucket, SlidingWi
 	##   (a whole bucket is `limit * window_ms`), and `at` when it was last filled;
 	## - a sliding window: `at` is when the current window began (a multiple of `window_ms`),
 	##   `count` the requests counted in it, and `previous` those in the window before.
-	State : { at : U64, count : U64, previous : U64 }
+	State : { at : I64, count : U64, previous : U64 }
 
 	## What a limit says about a request:
 	##
@@ -57,16 +57,16 @@ RateLimit := { limit : U64, window_ms : U64, algorithm : [TokenBucket, SlidingWi
 	sliding = |policy| { ..policy, algorithm: SlidingWindow }
 
 	## What a client the limit hasn't seen keeps, at `now`: a full bucket, an empty window.
-	fresh : RateLimit, U64 -> State
+	fresh : RateLimit, I64 -> State
 	fresh = |policy, now|
 		match policy.algorithm {
 			TokenBucket => { at: now, count: capacity(policy), previous: 0 }
-			SlidingWindow => { at: now - now % policy.window_ms, count: 0, previous: 0 }
+			SlidingWindow => { at: now - now % policy.window_ms.to_i64_wrap(), count: 0, previous: 0 }
 		}
 
 	## What the limit says about one more request at `now`, and what to keep for the next. A
 	## clock that went back (`now` before what was kept) is read as standing still.
-	check : RateLimit, State, U64 -> { decision : Decision, state : State }
+	check : RateLimit, State, I64 -> { decision : Decision, state : State }
 	check = |policy, state, now|
 		match policy.algorithm {
 			TokenBucket => bucket(policy, state, now)
@@ -75,11 +75,11 @@ RateLimit := { limit : U64, window_ms : U64, algorithm : [TokenBucket, SlidingWi
 
 	## Whether forgetting a client's state at `now` changes nothing: its bucket is full again, or
 	## its windows are both past. A tally drops such clients first.
-	idle : RateLimit, State, U64 -> Bool
+	idle : RateLimit, State, I64 -> Bool
 	idle = |policy, state, now|
 		match policy.algorithm {
 			TokenBucket => filled(policy, state, now) >= capacity(policy)
-			SlidingWindow => now >= state.at + 2 * policy.window_ms
+			SlidingWindow => now >= state.at + 2 * policy.window_ms.to_i64_wrap()
 		}
 
 	## The headers that tell a client about its limit (the IETF draft's, as most APIs send them):
@@ -110,6 +110,10 @@ RateLimit := { limit : U64, window_ms : U64, algorithm : [TokenBucket, SlidingWi
 seconds : U64 -> U64
 seconds = |ms| U64.div_ceil_by(ms, 1000)
 
+## Milliseconds from `then` to `now`, none when the clock went back.
+since : I64, I64 -> U64
+since = |then, now| if (now > then) (now - then).to_u64_wrap() else 0
+
 ## A whole bucket: `limit` tokens, each `window_ms` units.
 capacity : RateLimit -> U64
 capacity = |policy| policy.limit * policy.window_ms
@@ -117,16 +121,16 @@ capacity = |policy| policy.limit * policy.window_ms
 ## How full the bucket is at `now`: what it kept, and `limit` units for each millisecond since, up
 ## to a whole bucket. Past a whole window it is full whatever it kept, so the multiplication
 ## stops there and can't overflow.
-filled : RateLimit, State, U64 -> U64
+filled : RateLimit, State, I64 -> U64
 filled = |policy, state, now| {
-	elapsed = U64.min(U64.minus_saturated(now, state.at), policy.window_ms)
+	elapsed = U64.min(since(state.at, now), policy.window_ms)
 	U64.min(capacity(policy), state.count + elapsed * policy.limit)
 }
 
 ## A token bucket: one token (`window_ms` units) a request, `limit` units back each millisecond.
-bucket : RateLimit, State, U64 -> { decision : Decision, state : State }
+bucket : RateLimit, State, I64 -> { decision : Decision, state : State }
 bucket = |policy, state, now| {
-	at = U64.max(now, state.at)
+	at = I64.max(now, state.at)
 	level = filled(policy, state, now)
 	cost = policy.window_ms
 	refill = U64.max(policy.limit, 1)
@@ -147,22 +151,22 @@ bucket = |policy, state, now| {
 
 ## A sliding window: this window's count and the last one's, the last weighted by how much of it
 ## the window ending now still covers. Compared multiplied through by `window_ms`, so exactly.
-window : RateLimit, State, U64 -> { decision : Decision, state : State }
+window : RateLimit, State, I64 -> { decision : Decision, state : State }
 window = |policy, kept, now| {
 	size = policy.window_ms
 	limit = policy.limit
-	started = now - now % size
+	started = now - now % size.to_i64_wrap()
 	# The windows as they stand at `now`: the same, the next (this one's count is now the last's),
 	# or later (both past). A clock that went back stays in the window it kept.
 	state =
 		if started <= kept.at {
 			kept
-		} else if started == kept.at + size {
+		} else if started == kept.at + size.to_i64_wrap() {
 			{ at: started, count: 0, previous: kept.count }
 		} else {
 			{ at: started, count: 0, previous: 0 }
 		}
-	into = U64.min(U64.minus_saturated(now, state.at), size - 1)
+	into = U64.min(since(state.at, now), size - 1)
 	# Requests in the window ending now, times `size`.
 	weighted = state.previous * (size - into) + state.count * size
 	if weighted + size <= limit * size {
@@ -214,7 +218,7 @@ window_retry = |state, limit, size, into|
 
 ## Requests at the given times (milliseconds), each checked as the last left it, from a new
 ## client: whether each was allowed.
-run : RateLimit, List(U64) -> List(Bool)
+run : RateLimit, List(I64) -> List(Bool)
 run = |policy, times| {
 	var $state = policy.fresh(times.first() ?? 0)
 	var $allowed = []
@@ -227,7 +231,7 @@ run = |policy, times| {
 }
 
 ## The decision for one more request at `now`, after requests at `times`.
-after : RateLimit, List(U64), U64 -> RateLimit.Decision
+after : RateLimit, List(I64), I64 -> RateLimit.Decision
 after = |policy, times, now| {
 	var $state = policy.fresh(times.first() ?? now)
 	for at in times {
@@ -238,11 +242,11 @@ after = |policy, times, now| {
 
 ## Whether a refused request's `retry_after_ms` is exact: refused a millisecond before it, allowed
 ## at it.
-retry_is_exact : RateLimit, List(U64), U64 -> Bool
+retry_is_exact : RateLimit, List(I64), I64 -> Bool
 retry_is_exact = |policy, times, now| {
 	refused = after(policy, times, now)
 	wait = refused.retry_after_ms
-	!refused.allowed and wait > 0 and !after(policy, times, now + wait - 1).allowed and after(policy, times, now + wait).allowed
+	!refused.allowed and wait > 0 and !after(policy, times, now + wait.to_i64_wrap() - 1).allowed and after(policy, times, now + wait.to_i64_wrap()).allowed
 }
 
 # A token bucket, 5 a minute: a burst of 5, then one each 12 s.

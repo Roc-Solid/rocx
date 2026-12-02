@@ -43,9 +43,9 @@ Options := { ttl : U64, urgency : [VeryLow, Low, Normal, High], topic : Str }.{
 	## The options for sending at `now_ms` a message queued at `queued_ms`: its `ttl` less the
 	## whole seconds it has waited, so a retry never outlives the message. `Expired` once it has
 	## waited longer than its `ttl` (one of 0 goes within its first second, or never).
-	remaining : Options, U64, U64 -> Try(Options, [Expired])
+	remaining : Options, I64, I64 -> Try(Options, [Expired])
 	remaining = |options, queued_ms, now_ms| {
-		waited = (if (now_ms > queued_ms) now_ms - queued_ms else 0) // 1000
+		waited = (if (now_ms > queued_ms) (now_ms - queued_ms).to_u64_wrap() else 0) // 1000
 		if waited > options.ttl {
 			Err(Expired)
 		} else {

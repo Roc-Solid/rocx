@@ -188,7 +188,7 @@ Store := [].{
 						place = Store.lock_column!(slug, move.column)?
 						card = Store.card!(slug, id)?
 						rank = Board.rank_for(Store.spots!(move.column)?, move)
-						_ = Db.run!("update cards set column_id = $2, rank = $3, updated_at = $4 where id = $1", [Int(id), Text(move.column), Text(rank), Int(now!({}))])?
+						_ = Db.run!("update cards set column_id = $2, rank = $3, updated_at = $4 where id = $1", [Int(id), Text(move.column), Text(rank), Int(Time.now_millis!({}))])?
 						Ok({ title: card.title, column: place.name })
 					},
 				)
@@ -205,7 +205,7 @@ Store := [].{
 	save_card! = |slug, card, fields| {
 		changed = Db.run!(
 			"update cards set title = $3, description = $4, assignee_id = nullif($5, ''), due = nullif($6, ''), updated_at = $7 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Int(card), Text(fields.title), Text(fields.description), Text(fields.assignee), Text(fields.due), Int(now!({}))],
+			[Text(slug), Int(card), Text(fields.title), Text(fields.description), Text(fields.assignee), Text(fields.due), Int(Time.now_millis!({}))],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
@@ -216,7 +216,7 @@ Store := [].{
 	set_label! = |slug, card, label, on| {
 		changed = Db.run!(
 			"update cards set labels = case when $4 then (case when exists (select 1 from json_each(labels) where value = $3) then labels else json_insert(labels, '$[#]', $3) end) else (select json_group_array(value order by key) from json_each(labels) where value <> $3) end, updated_at = $5 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Int(card), Text(label), Bool(on), Int(now!({}))],
+			[Text(slug), Int(card), Text(label), Bool(on), Int(Time.now_millis!({}))],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
@@ -226,7 +226,7 @@ Store := [].{
 	set_archived! = |slug, card, archived| {
 		changed = Db.run!(
 			"update cards set archived = $3, updated_at = $4 where id = $2 and board_id = (select id from boards where slug = $1)",
-			[Text(slug), Int(card), Bool(archived), Int(now!({}))],
+			[Text(slug), Int(card), Bool(archived), Int(Time.now_millis!({}))],
 		)?
 		if (changed == 0) Err(NotFound) else Ok({})
 	}
@@ -288,7 +288,3 @@ Store := [].{
 	spots! : Str => Try(List(Board.Spot), [DbErr(Str), BadRow(Str)])
 	spots! = |column| Db.all!("select cast(id as text) as id, cast(column_id as text) as \"column\", rank from cards where column_id = $1", [Text(column)])
 }
-
-## Now, in milliseconds since the epoch: what a card's `updated_at` is set to.
-now! : {} => I64
-now! = |{}| Time.now_millis!({}).to_i64_wrap()

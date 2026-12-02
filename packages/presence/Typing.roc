@@ -4,14 +4,14 @@ import Stack
 ## it goes on, and says when it stops (`Typist`). Those who hear it keep each typist until a ping's `ttl` runs out
 ## (`started`, `who`): a page that closed mid-word, or lost its network, stops showing as typing on
 ## its own, with no message to say so.
-Typing := { typing : List({ key : Str, until : U64 }), ttl : U64 }.{
+Typing := { typing : List({ key : Str, until : I64 }), ttl : I64 }.{
 
 	## No one typing; a ping lasts `ttl` milliseconds (twice a sender's `every`, or a little more).
-	new : U64 -> Typing
+	new : I64 -> Typing
 	new = |ttl| { typing: [], ttl }
 
 	## `key` started typing at `now`, or is still typing: they are typing for `ttl` more.
-	started : Typing, Str, U64 -> Typing
+	started : Typing, Str, I64 -> Typing
 	started = |typing, key, now|
 		if typing.typing.any(|typist| typist.key == key) {
 			{ ..typing, typing: typing.typing.map(|typist| if (typist.key == key) { key, until: now + typing.ttl } else typist) }
@@ -24,15 +24,15 @@ Typing := { typing : List({ key : Str, until : U64 }), ttl : U64 }.{
 	stopped = |typing, key| { ..typing, typing: typing.typing.drop_if(|typist| typist.key == key) }
 
 	## Who is typing at `now`, in the order they started.
-	who : Typing, U64 -> List(Str)
+	who : Typing, I64 -> List(Str)
 	who = |typing, now| typing.typing.keep_if(|typist| now < typist.until).map(|typist| typist.key)
 
 	## The typists at `now`, without those whose ping ran out.
-	sweep : Typing, U64 -> Typing
+	sweep : Typing, I64 -> Typing
 	sweep = |typing, now| { ..typing, typing: typing.typing.keep_if(|typist| now < typist.until) }
 
 	## When the next ping runs out (`Err(Empty)` when no one is typing): when a page should look again.
-	deadline : Typing -> Try(U64, [Empty])
+	deadline : Typing -> Try(I64, [Empty])
 	deadline = |typing| typing.typing.map(|typist| typist.until).min().map_err(|_| Empty)
 
 	## What a page says, in English, for the names of who is typing: `""`, `"Ann is typing…"`,

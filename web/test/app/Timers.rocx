@@ -43,7 +43,7 @@ Timers := [].{
 		}
 		first = asked!("double", { n: 1 })
 		(answered!, set_answered!) = create_signal!("")
-		(stamp!, set_stamp!) = create_signal!(0.U64)
+		(stamp!, set_stamp!) = create_signal!(0.I64)
 		(nanos!, set_nanos!) = create_signal!(0.U64)
 		read_clock! = || {
 			set_nanos!(Time.now_nanos!({}))

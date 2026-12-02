@@ -15,7 +15,7 @@ GuardLimits := [].{
 	strict = RateLimit.per_minute(5).sliding()
 
 	## When the requests come, in seconds: the window the sliding one counts in starts at 0.
-	seconds : List(U64)
+	seconds : List(I64)
 	seconds = [0, 1, 2, 3, 4, 5, 12, 13, 24, 60, 72]
 
 	view : {} -> Html
@@ -41,7 +41,7 @@ GuardLimits := [].{
 }
 
 ## What each request is answered, each checked as the one before it left the limit.
-answers : RateLimit, List(U64) -> List(Str)
+answers : RateLimit, List(I64) -> List(Str)
 answers = |policy, seconds| {
 	var $state = policy.fresh(0)
 	var $said = []

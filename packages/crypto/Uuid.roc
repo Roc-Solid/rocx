@@ -8,12 +8,13 @@ import Hex
 ## `expect` gives the same bytes and gets the same id.
 Uuid := [].{
 
-	## A version 7 UUID: `millis` (milliseconds since 1970; the low 48 bits, enough until the year
+	## A version 7 UUID: `at_ms` (milliseconds since 1970; the low 48 bits, enough until the year
 	## 10889) in its first 12 digits, then 74 random bits from the first 10 of `random` (a byte
 	## missing counts as 0), with the version and variant bits set. Two made in the same millisecond
 	## are ordered by their random bits, not by which came first (RFC 9562, 6.2, allows that).
-	v7 : U64, List(U8) -> Str
-	v7 = |millis, random| {
+	v7 : I64, List(U8) -> Str
+	v7 = |at_ms, random| {
+		millis = at_ms.to_u64_wrap()
 		at = |index| random.get(index) ?? 0
 		time = [5, 4, 3, 2, 1, 0].map(|place| (millis // (256.U64).pow(place)).to_u8_wrap())
 		rand = [at(0).bitwise_and(0x0f).bitwise_or(0x70), at(1), at(2).bitwise_and(0x3f).bitwise_or(0x80), at(3), at(4), at(5), at(6), at(7), at(8), at(9)]

@@ -13,9 +13,9 @@ Events := [].{
 	## HMAC-SHA256, under the app's signing secret, of `v0:<timestamp>:<body>`, compared in constant
 	## time; and its `x-slack-request-timestamp` is five minutes at most from now, so an old request
 	## can't be sent again.
-	signed : { secret : Str, timestamp : Str, signature : Str, body : List(U8), now_s : U64 } -> Bool
+	signed : { secret : Str, timestamp : Str, signature : Str, body : List(U8), now_s : I64 } -> Bool
 	signed = |given|
-		match U64.from_str(given.timestamp) {
+		match I64.from_str(given.timestamp) {
 			Err(_) => Bool.False
 			Ok(sent) => {
 				fresh = (if (sent > given.now_s) sent - given.now_s else given.now_s - sent) <= 300

@@ -161,7 +161,7 @@ Store := [].{
 	update! = |person, id, note|
 		one!(
 			"update notes set title = $3, body = $4, plain = $5, tags = $6, updated_at = $7 where person_id = $1 and id = $2 returning ${full}",
-			[Int(person), Int(id), Text(note.title), Text(note.body), Text(Note.plain(note.body)), Text(Json.to_str(note.tags)), Int(now!({}))],
+			[Int(person), Int(id), Text(note.title), Text(note.body), Text(Note.plain(note.body)), Text(Json.to_str(note.tags)), Int(Time.now_millis!({}))],
 		)
 
 	## `text` added at a note's end, a blank line before it (`Note.appended`). The body is read and
@@ -177,7 +177,7 @@ Store := [].{
 				body = Note.appended(was.body, text)
 				one!(
 					"update notes set body = $3, plain = $4, updated_at = $5 where person_id = $1 and id = $2 and length($3) <= 100000 returning ${full}",
-					[Int(person), Int(id), Text(body), Text(Note.plain(body)), Int(now!({}))],
+					[Int(person), Int(id), Text(body), Text(Note.plain(body)), Int(Time.now_millis!({}))],
 				)
 			},
 		)
@@ -187,7 +187,7 @@ Store := [].{
 	set_tags! = |person, id, tags|
 		one!(
 			"update notes set tags = $3, updated_at = $4 where person_id = $1 and id = $2 returning ${full}",
-			[Int(person), Int(id), Text(Json.to_str(tags)), Int(now!({}))],
+			[Int(person), Int(id), Text(Json.to_str(tags)), Int(Time.now_millis!({}))],
 		)
 
 	## A note archived (out of the way, kept, still found by search), or brought back.
@@ -195,7 +195,7 @@ Store := [].{
 	set_archived! = |person, id, archived|
 		one!(
 			"update notes set archived = $3, pinned = pinned and not $3, updated_at = $4 where person_id = $1 and id = $2 returning ${full}",
-			[Int(person), Int(id), Bool(archived), Int(now!({}))],
+			[Int(person), Int(id), Bool(archived), Int(Time.now_millis!({}))],
 		)
 
 	## A note pinned to the top of the list, or let go. Its place in time doesn't change.
@@ -243,7 +243,7 @@ Store := [].{
 	## so an agent's busy minute writes one row, not one a call).
 	bearer! : Str => Try({ person : Store.Person, token : Str, read_only : Bool }, Store.Problem)
 	bearer! = |hash| {
-		_ = Db.run!("update tokens set last_used_at = $2 where hash = $1 and (last_used_at is null or last_used_at < $2 - 60000)", [Text(hash), Int(now!({}))])?
+		_ = Db.run!("update tokens set last_used_at = $2 where hash = $1 and (last_used_at is null or last_used_at < $2 - 60000)", [Text(hash), Int(Time.now_millis!({}))])?
 		row : { id : I64, email : Str, token : Str, read_only : Bool }
 		row = Db.one!(
 			"select p.id as id, p.email, cast(t.id as text) as token, t.read_only from tokens t join people p on p.id = t.person_id where t.hash = $1",
@@ -276,10 +276,6 @@ iso = |column| "strftime('%Y-%m-%dT%H:%M:%SZ', ${column} / 1000, 'unixepoch')"
 ## Whether a note has every tag in the JSON list `param` (a statement's `$3`).
 tagged : Str -> Str
 tagged = |param| "not exists (select 1 from json_each(${param}) as wanted where wanted.value not in (select value from json_each(notes.tags)))"
-
-## Now, in milliseconds since the epoch.
-now! : {} => I64
-now! = |{}| Time.now_millis!({}).to_i64_wrap()
 
 ## What a search asks for, a term at a time: words that must be there, words that mustn't, and
 ## `or` between two.

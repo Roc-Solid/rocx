@@ -64,7 +64,7 @@ view! = |_| {
 			},
 	)
 
-	start! = || set_clock!(Until(Time.now_millis!({}) + left!()))
+	start! = || set_clock!(Until(Time.now_millis!({}) + left!().to_i64_wrap()))
 	pause! = || {
 		match clock!() {
 			Until(until) => set_left!(Pomodoro.left(until, Time.now_millis!({})))

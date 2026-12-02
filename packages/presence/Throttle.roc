@@ -10,15 +10,15 @@
 ## (throttle, Hold(1050)) = throttle.push(third, 1020)             # held in its place
 ## (throttle, Send(third)) = throttle.flush(1050)                  # the latest, on time
 ## ```
-Throttle(a) := { every : U64, sent : [Never, At(U64)], held : [Nothing, Held(a)] }.{
+Throttle(a) := { every : I64, sent : [Never, At(I64)], held : [Nothing, Held(a)] }.{
 
 	## A throttle that sends at most once every `every` milliseconds.
-	new : U64 -> Throttle(a)
+	new : I64 -> Throttle(a)
 	new = |every| { every, sent: Never, held: Nothing }
 
 	## `value`, at `now`: `Send` it now, when nothing was sent within `every`; or `Hold` it, in place
 	## of any held before, until `due`, when `flush` sends it.
-	push : Throttle(a), a, U64 -> (Throttle(a), [Send(a), Hold(U64)])
+	push : Throttle(a), a, I64 -> (Throttle(a), [Send(a), Hold(I64)])
 	push = |throttle, value, now|
 		match throttle.due() {
 			Ok(at) if now < at => ({ ..throttle, held: Held(value) }, Hold(at))
@@ -27,7 +27,7 @@ Throttle(a) := { every : U64, sent : [Never, At(U64)], held : [Nothing, Held(a)]
 
 	## What is held, at `now`: `Send` it, once it is due; `Wait` until `due`, if it isn't yet (a
 	## timer that fired early); `Idle` when nothing is held.
-	flush : Throttle(a), U64 -> (Throttle(a), [Send(a), Wait(U64), Idle])
+	flush : Throttle(a), I64 -> (Throttle(a), [Send(a), Wait(I64), Idle])
 	flush = |throttle, now|
 		match throttle.held {
 			Nothing => (throttle, Idle)
@@ -51,7 +51,7 @@ Throttle(a) := { every : U64, sent : [Never, At(U64)], held : [Nothing, Held(a)]
 		}
 
 	## When the next send may go: `every` after the last, or `Err(Never)` when none has gone.
-	due : Throttle(a) -> Try(U64, [Never])
+	due : Throttle(a) -> Try(I64, [Never])
 	due = |throttle|
 		match throttle.sent {
 			Never => Err(Never)
@@ -59,14 +59,14 @@ Throttle(a) := { every : U64, sent : [Never, At(U64)], held : [Nothing, Held(a)]
 		}
 }
 
-sent : (Throttle(Str), [Send(Str), Hold(U64)]) -> Str
+sent : (Throttle(Str), [Send(Str), Hold(I64)]) -> Str
 sent = |(_, said)|
 	match said {
 		Send(value) => value
 		Hold(due) => "hold ${due.to_str()}"
 	}
 
-flushed : (Throttle(Str), [Send(Str), Wait(U64), Idle]) -> Str
+flushed : (Throttle(Str), [Send(Str), Wait(I64), Idle]) -> Str
 flushed = |(_, said)|
 	match said {
 		Send(value) => value

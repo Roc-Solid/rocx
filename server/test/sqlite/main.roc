@@ -555,7 +555,7 @@ route! = |request, context| {
 		# made) `age` milliseconds ago: what the sweep keeps or deletes; and the keys of those left.
 		(Post, "/jobs/aged") => {
 			state = param(query, "state")
-			at = Time.now_millis!({}).to_i64_wrap() - (I64.from_str(param(query, "age")) ?? 0)
+			at = Time.now_millis!({}) - (I64.from_str(param(query, "age")) ?? 0)
 			added = Db.run!(
 				"insert into rocx_jobs (kind, input, state, unique_key, run_at, finished_at, created_at) values ('aged', '{}', $1, $2, $3, case when $1 = 'queued' then null else $3 end, $3)",
 				[Text(state), Text(param(query, "key")), Int(at)],

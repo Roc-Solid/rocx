@@ -25,7 +25,7 @@ Store := [].{
 		rows : List({ timezone : Str })
 		rows = Db.all!("select timezone from profile", [])?
 		zone = rows.first().map_ok(|row| row.timezone) ?? "UTC"
-		now = Time.now_millis!({}).to_i64_wrap()
+		now = Time.now_millis!({})
 		Ok(now // 1000 + (Time.offset!(zone, now) ?? 0))
 	}
 
@@ -345,7 +345,7 @@ Store := [].{
 	## `BadZone`.
 	save_profile! : Plate.Profile => Try({}, [BadZone, NotFound, DbErr(Str), BadRow(Str)])
 	save_profile! = |profile| {
-		known = Time.offset!(profile.timezone, Time.now_millis!({}).to_i64_wrap()).is_ok()
+		known = Time.offset!(profile.timezone, Time.now_millis!({})).is_ok()
 		if known {
 			_ = Db.run!(
 				"update profile set sex = $1, birth_year = $2, height_cm = $3, weight_kg = $4, activity = $5, goal = $6, kcal_target = $7, timezone = $8",

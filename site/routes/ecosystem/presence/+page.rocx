@@ -336,7 +336,7 @@ view! = |_|
 				stores run the same code. The browser sees these modules through the package's
 				<code>browser.roc</code>; the server also sees <code>PresenceServer</code>, for which the package names
 				the server platform (<code>main.roc</code>). Each function that depends on time takes it as an argument
-				(<code>now</code>, in milliseconds), so the tests run on a clock they are given and a timeout is
+				(<code>now</code>, in milliseconds, an <code>I64</code> as <code>Time.now_millis!</code> gives it, with every duration added to it an <code>I64</code> too), so the tests run on a clock they are given and a timeout is
 				tested without waiting for one. <code>roc test packages/presence/main.roc</code> runs their
 				<code>expect</code>s.
 			</p>

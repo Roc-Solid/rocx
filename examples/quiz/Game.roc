@@ -25,7 +25,7 @@ Game := [].{
 	Pick : { player : Str, choice : U64, elapsed : U64 }
 
 	## Where a room is. `Vacant` is a code with no room behind it (yet, or any more).
-	Phase : [Vacant, Lobby, Asking({ index : U64, opened : U64 }), Revealing({ index : U64, at : U64 }), Finished]
+	Phase : [Vacant, Lobby, Asking({ index : U64, opened : I64 }), Revealing({ index : U64, at : I64 }), Finished]
 
 	## A whole room: what the actor keeps, as JSON, between its turns. `version` goes up with every
 	## change, so a page can tell a newer view from an older one.
@@ -132,7 +132,7 @@ Game := [].{
 	}
 
 	## The host starts the game: the first question is asked, from `now`.
-	start : Game.State, U64 -> Try(Game.State, [NotInLobby, NoPlayers, NoQuestions])
+	start : Game.State, I64 -> Try(Game.State, [NotInLobby, NoPlayers, NoQuestions])
 	start = |state, now|
 		match state.phase {
 			Lobby =>
@@ -153,14 +153,14 @@ Game := [].{
 
 	## `visitor` answers question `index` with `choice`, at `now`. Only while that question is
 	## asked, only a player, once each, and only a choice it has.
-	pick : Game.State, { visitor : Str, index : U64, choice : U64, now : U64 } -> Try(Game.State, [NotAsking, NotPlaying, Picked, NoSuchChoice, TooLate])
+	pick : Game.State, { visitor : Str, index : U64, choice : U64, now : I64 } -> Try(Game.State, [NotAsking, NotPlaying, Picked, NoSuchChoice, TooLate])
 	pick = |state, { visitor, index, choice, now }|
 		match state.phase {
 			Asking(asking) if asking.index == index =>
 				match state.players.find_first(|player| player.visitor == visitor) {
 					Err(_) => Err(NotPlaying)
 					Ok(player) => {
-						elapsed = now - U64.min(asking.opened, now)
+						elapsed = if (now > asking.opened) (now - asking.opened).to_u64_wrap() else 0
 						choices = Game.question_at(state, index).choices.len()
 						if state.picks.any(|each| each.player == player.id) {
 							Err(Picked)
@@ -191,7 +191,7 @@ Game := [].{
 	## Question `index` closes at `now`: its answer is revealed, and each player who picked it right
 	## earns their points. A question already closed (the timer and the last answer racing) stays
 	## as it is.
-	close : Game.State, U64, U64 -> Game.State
+	close : Game.State, U64, I64 -> Game.State
 	close = |state, index, now|
 		match state.phase {
 			Asking(asking) if asking.index == index => {
@@ -222,7 +222,7 @@ Game := [].{
 
 	## After question `index`'s reveal, at `now`: the next question, or the podium after the last.
 	## A reveal already moved on stays as it is.
-	advance : Game.State, U64, U64 -> Game.State
+	advance : Game.State, U64, I64 -> Game.State
 	advance = |state, index, now|
 		match state.phase {
 			Revealing(revealing) if revealing.index == index =>
@@ -235,7 +235,7 @@ Game := [].{
 		}
 
 	## The host's Next, at `now`: a question being asked closes now; a reveal moves on now.
-	skip : Game.State, U64 -> Game.State
+	skip : Game.State, I64 -> Game.State
 	skip = |state, now|
 		match state.phase {
 			Asking(asking) => Game.close(state, asking.index, now)
@@ -273,20 +273,20 @@ Game := [].{
 		}
 
 	## When the phase the room is in ends by itself, if it does: the deadline its timer is set for.
-	deadline : Game.State -> Try({ at : U64, then : [Close(U64), Advance(U64)] }, [NoDeadline])
+	deadline : Game.State -> Try({ at : I64, then : [Close(U64), Advance(U64)] }, [NoDeadline])
 	deadline = |state|
 		match state.phase {
-			Asking(asking) => Ok({ at: asking.opened + state.timing.question_ms, then: Close(asking.index) })
-			Revealing(revealing) => Ok({ at: revealing.at + state.timing.reveal_ms, then: Advance(revealing.index) })
+			Asking(asking) => Ok({ at: asking.opened + state.timing.question_ms.to_i64_wrap(), then: Close(asking.index) })
+			Revealing(revealing) => Ok({ at: revealing.at + state.timing.reveal_ms.to_i64_wrap(), then: Advance(revealing.index) })
 			_ => Err(NoDeadline)
 		}
 
 	## The room as everyone sees it, at `now`.
-	view : Game.State, U64 -> Game.View
+	view : Game.State, I64 -> Game.View
 	view = |state, now| {
 		answered = |id| state.picks.any(|each| each.player == id)
 		players = state.players.map(|player| { id: player.id, name: player.name, score: player.score, here: player.here, answered: answered(player.id) })
-		left = |at| at - U64.min(at, now)
+		left = |at| if (at > now) (at - now).to_u64_wrap() else 0
 		stage =
 			match state.phase {
 				Vacant => Vacant
@@ -297,7 +297,7 @@ Game := [].{
 						index: asking.index,
 						prompt: question.prompt,
 						choices: question.choices,
-						left_ms: left(asking.opened + state.timing.question_ms),
+						left_ms: left(asking.opened + state.timing.question_ms.to_i64_wrap()),
 						limit_ms: state.timing.question_ms,
 						answered: state.picks.len(),
 					})
@@ -312,7 +312,7 @@ Game := [].{
 						answer: question.answer,
 						tallies,
 						gains: Game.gains(state, revealing.index),
-						left_ms: left(revealing.at + state.timing.reveal_ms),
+						left_ms: left(revealing.at + state.timing.reveal_ms.to_i64_wrap()),
 						last: revealing.index + 1 >= state.questions.len(),
 					})
 				}
@@ -322,7 +322,7 @@ Game := [].{
 	}
 
 	## The room as `visitor` sees it, at `now`.
-	seat : Game.State, Str, U64 -> Game.Seat
+	seat : Game.State, Str, I64 -> Game.Seat
 	seat = |state, visitor, now| {
 		seen_as = Game.who(state, visitor)
 		picked =

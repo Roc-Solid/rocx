@@ -122,7 +122,7 @@ mail_side = |count, on, to_app| {
 
 listed! : Str => Server.Response
 listed! = |to_app| {
-	now = Time.now_millis!({}).to_i64_wrap()
+	now = Time.now_millis!({})
 	match all!({}) {
 		Err(why) => AdminHtml.page(500, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(0, Bool.True, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: "" })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })
 		Ok(messages) => {
@@ -174,7 +174,7 @@ addressed = |message| {
 
 one! : I64, Str => Server.Response
 one! = |id, to_app| {
-	now = Time.now_millis!({}).to_i64_wrap()
+	now = Time.now_millis!({})
 	back = "<a class=\"btn\" href=\"/__rocx/mail\">${Look.icon("back")}Mailbox</a>"
 	match all!({}) {
 		Err(why) => AdminHtml.page(500, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(0, Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: back })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })

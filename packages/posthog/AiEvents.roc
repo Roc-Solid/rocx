@@ -12,7 +12,7 @@ AiEvents := [].{
 
 	## An event, as the plugin keeps it to send: its name, who, its properties (a JSON object) and
 	## when it began.
-	Made : { event : Str, user : Str, properties : Str, at_ms : U64 }
+	Made : { event : Str, user : Str, properties : Str, at_ms : I64 }
 
 	## The span as an event, if it is the AI's.
 	of : Trace.Span -> Try(AiEvents.Made, [NotAi])
@@ -39,7 +39,7 @@ AiEvents := [].{
 		]
 		made = |event, own| {
 			properties = common.concat(own).keep_oks(|each| each)
-			Ok({ event: event, user: text("enduser.id"), properties: "{${Str.join_with(properties, ",")}}", at_ms: span.start_ns // 1_000_000 })
+			Ok({ event: event, user: text("enduser.id"), properties: "{${Str.join_with(properties, ",")}}", at_ms: (span.start_ns // 1_000_000).to_i64_wrap() })
 		}
 		match operation {
 			"chat" => {

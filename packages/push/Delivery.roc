@@ -39,11 +39,11 @@ Delivery := [].{
 	}
 
 	## What an answer means.
-	Outcome : [Delivered, Gone, RetryAfter(U64), Retry(Str), Refused(Str)]
+	Outcome : [Delivered, Gone, RetryAfter(I64), Retry(Str), Refused(Str)]
 
 	## What the push service's answer means (its status, its headers, each `{ name, value }`, and its
 	## body), at `now_ms` (for a `Retry-After` that is a date).
-	outcome : { status : U16, headers : List({ name : Str, value : Str }), body : List(U8) }, U64 -> Outcome
+	outcome : { status : U16, headers : List({ name : Str, value : Str }), body : List(U8) }, I64 -> Outcome
 	outcome = |{ status, headers, body }, now_ms| {
 		said = excerpt(body)
 		why = if (said.is_empty()) "the push service answered ${status.to_str()}" else "the push service answered ${status.to_str()}: ${said}"
@@ -72,14 +72,14 @@ Delivery := [].{
 
 	## How long a `Retry-After` header says to wait, in milliseconds: its seconds, or the time
 	## until its date (an HTTP date, `Wed, 21 Oct 2015 07:28:00 GMT`; 0 when that has passed).
-	retry_after : Str, U64 -> Try(U64, [BadRetryAfter])
+	retry_after : Str, I64 -> Try(I64, [BadRetryAfter])
 	retry_after = |text, now_ms| {
 		trimmed = text.trim()
 		match U64.from_str(trimmed) {
-			Ok(seconds) => Ok(seconds * 1000)
+			Ok(seconds) => Ok(seconds.to_i64_wrap() * 1000)
 			Err(_) =>
 				match Moment.from_http_date(trimmed) {
-					Ok(at) => Ok(if (at > now_ms.to_i64_wrap()) (at - now_ms.to_i64_wrap()).to_u64_wrap() else 0)
+					Ok(at) => Ok(if (at > now_ms) at - now_ms else 0)
 					Err(_) => Err(BadRetryAfter)
 				}
 		}

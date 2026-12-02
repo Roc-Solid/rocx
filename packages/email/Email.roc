@@ -85,7 +85,7 @@ Email := [].{
 		match read(from_text, message) {
 			Err(why) => Err(EmailErr(why))
 			Ok(envelope) => {
-				now = Time.now_millis!({}).to_i64_wrap()
+				now = Time.now_millis!({})
 				data = compose(envelope, message, now, Random.seed_u64!() ?? 0)
 				if settings.smtp_url.is_empty() {
 					match unsent(Env.dev!({}) or Env.debug!({})) {

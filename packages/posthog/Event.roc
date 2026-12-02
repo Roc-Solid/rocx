@@ -34,7 +34,7 @@ Event := [].{
 		stack : Str,
 		session : Str,
 		fingerprint : Str,
-		at_ms : U64,
+		at_ms : I64,
 		id : Str,
 	}
 
@@ -54,7 +54,7 @@ Event := [].{
 		visitor : Str,
 		properties : Str,
 		set : Str,
-		at_ms : U64,
+		at_ms : I64,
 		id : Str,
 	}
 
@@ -87,7 +87,7 @@ Event := [].{
 				property("release", release),
 				if (event.set.is_empty() or event.set == "{}") Err(None) else Ok("\"$set\":${event.set}"),
 			].keep_oks(|each| each)
-		"{\"event\":${quoted(event.event)},\"uuid\":${quoted(event.id)},\"timestamp\":${quoted(Moment.to_iso_str(event.at_ms.to_i64_wrap()))},\"properties\":{${Str.join_with(properties, ",")}}}"
+		"{\"event\":${quoted(event.event)},\"uuid\":${quoted(event.id)},\"timestamp\":${quoted(Moment.to_iso_str(event.at_ms))},\"properties\":{${Str.join_with(properties, ",")}}}"
 	}
 
 	## One problem as an `$exception` event.
@@ -121,7 +121,7 @@ Event := [].{
 				property("stack", problem.stack),
 				property("$session_id", problem.session),
 			].keep_oks(|each| each)
-		"{\"event\":\"$exception\",\"uuid\":${quoted(problem.id)},\"timestamp\":${quoted(Moment.to_iso_str(problem.at_ms.to_i64_wrap()))},\"properties\":{${Str.join_with(properties, ",")}}}"
+		"{\"event\":\"$exception\",\"uuid\":${quoted(problem.id)},\"timestamp\":${quoted(Moment.to_iso_str(problem.at_ms))},\"properties\":{${Str.join_with(properties, ",")}}}"
 	}
 
 	## A version 4 UUID from 16 random bytes (`Random.bytes!(16)`): `3f2a9c1e-8b7d-4e2a-9c1e-0b7d4e2a9c1e`.

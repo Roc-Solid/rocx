@@ -18,7 +18,7 @@ CronTicker := [].{
 		if !Db.connected!({}) {
 			return {}
 		}
-		now = Time.now_millis!({}).to_i64_wrap()
+		now = Time.now_millis!({})
 		var $pending = crons.keep_oks(
 			|cron|
 				match Cron.parse(cron.schedule) {
@@ -42,12 +42,12 @@ CronTicker := [].{
 					# Nothing will ever be due: sleep until the server stops.
 					Err(Never) => Live.next!(3600000) != Gone
 					Ok(at) => {
-						wait = at - Time.now_millis!({}).to_i64_wrap()
+						wait = at - Time.now_millis!({})
 						if (wait > 0) Live.next!(wait.to_u64_wrap()) != Gone else Bool.True
 					}
 				}
 			if $going {
-				fired = Time.now_millis!({}).to_i64_wrap()
+				fired = Time.now_millis!({})
 				var $next = []
 				for each in $pending {
 					$next = $next.append(
@@ -78,7 +78,7 @@ queue! = |cron, due| {
 			Queue.told!(
 				Db.run!(
 					"insert into rocx_jobs (kind, input, unique_key, max_attempts, run_at, created_at) values ($1, $2, $3, $4, $5, $5) on conflict (unique_key) where state in ('queued', 'running') do nothing",
-					params.append(Int(Queue.now!({}))),
+					params.append(Int(Time.now_millis!({}))),
 				),
 			)
 		} else {

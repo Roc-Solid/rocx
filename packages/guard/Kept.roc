@@ -16,7 +16,7 @@ Kept := [].{
 	## One more request from `key`, under the limit called `name`: what `policy` says, keeping at
 	## most `max_keys` clients for it. An `Err` when the tally kept changing under it (`Kv.update!`'s
 	## `Busy`) or isn't one: the caller lets the request through, rather than refuse everyone.
-	hit! : Str, RateLimit, Str, U64, U64 => Try(RateLimit.Decision, [KeptErr(Str)])
+	hit! : Str, RateLimit, Str, I64, U64 => Try(RateLimit.Decision, [KeptErr(Str)])
 	hit! = |name, policy, key, now, max_keys| {
 		at = "guard:${name}/${Tally.shard(key, Kept.shards).to_str()}"
 		room = U64.max(max_keys // Kept.shards, 1)

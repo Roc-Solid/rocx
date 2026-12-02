@@ -7,14 +7,14 @@
 ## (typist, ping) = Typist.new(3000).typed(now)   # ping: Bool.True, the first key
 ## (typist, stop) = typist.done()                 # stop: Bool.True, it had pinged
 ## ```
-Typist := { every : U64, sent : [Never, At(U64)] }.{
+Typist := { every : I64, sent : [Never, At(I64)] }.{
 
 	## A typist that pings at most every `every` milliseconds.
-	new : U64 -> Typist
+	new : I64 -> Typist
 	new = |every| { every, sent: Never }
 
 	## A key was pressed at `now`: whether to ping (`Bool.True` when it hasn't within `every`).
-	typed : Typist, U64 -> (Typist, Bool)
+	typed : Typist, I64 -> (Typist, Bool)
 	typed = |typist, now|
 		match typist.sent {
 			At(at) if now < at + typist.every => (typist, Bool.False)
@@ -42,7 +42,7 @@ Typist := { every : U64, sent : [Never, At(U64)] }.{
 	## The typist at `now`: once `every` has passed since its last ping with no key pressed, it
 	## rests. The next key pings at once, as it would have; and a stop says nothing, since those who
 	## heard the last ping let it run out by now, or soon (`Typing`'s `ttl`).
-	rest : Typist, U64 -> Typist
+	rest : Typist, I64 -> Typist
 	rest = |typist, now|
 		match typist.sent {
 			At(at) if now >= at + typist.every => { ..typist, sent: Never }

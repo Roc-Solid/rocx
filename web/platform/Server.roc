@@ -291,7 +291,7 @@ Server := [].{
 	## - `path`: the paths it is sent to (`/`: all); `""` leaves it out.
 	## - `domain`: `""` for this host alone, as a `__Host-` cookie must be; a domain (`example.com`)
 	##   sends it to its subdomains too.
-	CookieOpts : { max_age_s : U64, expires_ms : U64, secure : Bool, http_only : Bool, same_site : [Lax, Strict, None], path : Str, domain : Str }
+	CookieOpts : { max_age_s : U64, expires_ms : I64, secure : Bool, http_only : Bool, same_site : [Lax, Strict, None], path : Str, domain : Str }
 
 	## Until the browser closes, over HTTP too, out of scripts' reach, `SameSite=Lax`, the whole
 	## site, this host alone. Change what differs: `{ ..Server.cookie_defaults, secure: Bool.True,
@@ -688,11 +688,11 @@ guarded = |opts| {
 
 ## A moment (milliseconds since the epoch) as HTTP writes one: `Sun, 06 Nov 1994 08:49:37 GMT`, in
 ## UTC. The calendar is Howard Hinnant's civil-from-days.
-http_date : U64 -> Str
+http_date : I64 -> Str
 http_date = |ms| {
 	seconds = ms // 1000
-	days = (seconds // 86400).to_i64_wrap()
-	of_day = seconds % 86400
+	days = seconds // 86400
+	of_day = (seconds % 86400).to_u64_wrap()
 	z = days + 719468
 	era = z // 146097
 	doe = z - era * 146097

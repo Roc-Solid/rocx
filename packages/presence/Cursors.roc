@@ -7,7 +7,7 @@
 Cursors := { cursors : List(Cursors.Cursor) }.{
 
 	## Where a member's cursor is, and when it got there.
-	Cursor : { key : Str, x : Dec, y : Dec, at : U64 }
+	Cursor : { key : Str, x : Dec, y : Dec, at : I64 }
 
 	## A cursor that moved, as it is sent.
 	Move : { key : Str, x : Dec, y : Dec }
@@ -33,7 +33,7 @@ Cursors := { cursors : List(Cursors.Cursor) }.{
 	share = |at| Dec.round_to(Dec.min(Dec.max(at, 0.0), 1.0), { step: 0.001, ties: AwayFromZero })
 
 	## The cursors with `move` made at `now`: its member's cursor there (and last to be drawn).
-	moved : Cursors, Cursors.Move, U64 -> Cursors
+	moved : Cursors, Cursors.Move, I64 -> Cursors
 	moved = |cursors, move, now| {
 		kept = cursors.cursors.drop_if(|cursor| cursor.key == move.key)
 		{ cursors: kept.append({ key: move.key, x: Cursors.share(move.x), y: Cursors.share(move.y), at: now }) }
@@ -44,17 +44,17 @@ Cursors := { cursors : List(Cursors.Cursor) }.{
 	gone = |cursors, key| { cursors: cursors.cursors.drop_if(|cursor| cursor.key == key) }
 
 	## The cursors at `now`, each idle if it hasn't moved for `idle` milliseconds.
-	shown : Cursors, U64, U64 -> List(Cursors.Shown)
+	shown : Cursors, I64, I64 -> List(Cursors.Shown)
 	shown = |cursors, now, idle|
 		cursors.cursors.map(|cursor| { key: cursor.key, x: cursor.x, y: cursor.y, idle: now >= cursor.at + idle })
 
 	## The cursors at `now` without those that haven't moved for `forget` milliseconds.
-	sweep : Cursors, U64, U64 -> Cursors
+	sweep : Cursors, I64, I64 -> Cursors
 	sweep = |cursors, now, forget| { cursors: cursors.cursors.keep_if(|cursor| now < cursor.at + forget) }
 
 	## When the next cursor turns idle after `idle` milliseconds (`Err(Empty)` when there is no
 	## cursor, or all are idle): when a page should look again.
-	next_idle : Cursors, U64, U64 -> Try(U64, [Empty])
+	next_idle : Cursors, I64, I64 -> Try(I64, [Empty])
 	next_idle = |cursors, now, idle|
 		cursors.cursors
 			.map(|cursor| cursor.at + idle)

@@ -242,7 +242,7 @@ Storage := [].{
 					Err(BadExpiry)
 				} else {
 					located(key)?
-					expires = Time.now_millis!({}) // 1000 + opts.expires_s
+					expires = Time.now_millis!({}) // 1000 + opts.expires_s.to_i64_wrap()
 					method = opts.method.with_ascii_uppercased()
 					signature = signed(secret!(kept), method, key, expires)
 					Ok("${Env.public_url!({})}${opts.at}?method=${method}&key=${escaped(key)}&expires=${expires.to_str()}&signature=${signature}")
@@ -284,7 +284,7 @@ answered! = |named, request| {
 		Ok(Kept(kept)) => {
 			method = param(request.query, "method")
 			key = param(request.query, "key")
-			expires = U64.from_str(param(request.query, "expires")) ?? 0
+			expires = I64.from_str(param(request.query, "expires")) ?? 0
 			asked = if (request.method == Head) Get else request.method
 			expected = signed(secret!(kept), method, key, expires)
 			if key.is_empty() or method != Server.method_name(asked) or !Hmac.equal(expected.to_utf8(), param(request.query, "signature").to_utf8()) {
@@ -313,7 +313,7 @@ secret! : { root : Str, secret : Str } => Str
 secret! = |kept| if (kept.secret.is_empty()) Blobs.secret!(kept.root) else kept.secret
 
 ## A signed URL's signature: HMAC-SHA256 of its method, key and expiry, with the secret, as hex.
-signed : Str, Str, Str, U64 -> Str
+signed : Str, Str, Str, I64 -> Str
 signed = |secret, method, key, expires| Hex.encode(Hmac.sha256(secret.to_utf8(), "${method}\n${key}\n${expires.to_str()}".to_utf8()))
 
 ## A key a bucket the host keeps can have: not empty, and not under `.uploads/`, where the bucket

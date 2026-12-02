@@ -237,7 +237,7 @@ view! = |_|
 				<code>Intl.choose(supported, wanted)</code> for the closest of several, and
 				<code>Intl.for_tag(supported, tag)</code> for a tag (a cookie's). Numbers are <code>Dec</code>, Roc's
 				decimal, rounded half away from zero. A moment is milliseconds since the epoch
-				(<code>Time.now_millis!({"{}"}).to_i64_wrap()</code> on the server), written in UTC or at a fixed
+				(<code>Time.now_millis!({"{}"})</code>), written in UTC or at a fixed
 				offset (<code>intl.in_offset(60)</code> for Central European winter time).
 			</p>
 			<TableWrap>

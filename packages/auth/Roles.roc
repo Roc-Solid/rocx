@@ -62,7 +62,7 @@ Roles := [].{
 	## `grant.by`, with `grant.note`; else a grant starts now. Two at once give one grant.
 	grant! : Roles.Grant(role, via) => Try({}, [DbErr(Str), ..others]) where [role.Json.Encodable([]), via.Json.Encodable([])]
 	grant! = |grant| {
-		now = now!({})
+		now = Time.now_millis!({})
 		role = Json.to_str(grant.role)
 		via = Json.to_str(grant.via)
 		ends =
@@ -82,7 +82,7 @@ Roles := [].{
 	revoke! = |revoked| {
 		role = Json.to_str(revoked.role)
 		via = Json.to_str(revoked.via)
-		ended = AuthStore.revoke_role!({ user: revoked.user, role, via, by: revoked.by, now: now!({}) })?
+		ended = AuthStore.revoke_role!({ user: revoked.user, role, via, by: revoked.by, now: Time.now_millis!({}) })?
 		if ended > 0 {
 			Log.info!("auth: role revoked", { user: revoked.user, role, via, by: revoked.by })
 		}
@@ -93,7 +93,7 @@ Roles := [].{
 	## error on the log), so what it guards stays shut.
 	has! : Str, role => Bool where [role.Json.Encodable([])]
 	has! = |user, role|
-		match AuthStore.holds_role!(user, Json.to_str(role), now!({})) {
+		match AuthStore.holds_role!(user, Json.to_str(role), Time.now_millis!({})) {
 			Ok(held) => held
 			Err(DbErr(why)) | Err(BadRow(why)) => {
 				Log.error!("auth: roles couldn't be read", { user, error: why })
@@ -107,7 +107,7 @@ Roles := [].{
 	## said on the log.
 	current! : Str => Try(List(role), [DbErr(Str), BadRow(Str), ..others]) where [role.Json.Parseable([InvalidJson(Str)])]
 	current! = |user| {
-		rows = AuthStore.current_roles!(user, now!({}))?
+		rows = AuthStore.current_roles!(user, Time.now_millis!({}))?
 		var $held = []
 		for row in rows {
 			match Json.parse(row) {
@@ -125,7 +125,7 @@ Roles := [].{
 	## log.
 	of! : Str => Try(List(Roles.Held(role, via)), [DbErr(Str), BadRow(Str), ..others]) where [role.Json.Parseable([InvalidJson(Str)]), via.Json.Parseable([InvalidJson(Str)])]
 	of! = |user| {
-		now = now!({})
+		now = Time.now_millis!({})
 		rows = AuthStore.roles_of!(user)?
 		var $held = []
 		for row in rows {
@@ -173,10 +173,6 @@ Roles := [].{
 				}
 		}
 }
-
-## Now, in milliseconds since 1970.
-now! : {} => I64
-now! = |{}| Time.now_millis!({}).to_i64_wrap()
 
 expect Roles.state({ ends_at: Null, closed_at: Null, revoked_by: Null }, 5) == Current
 expect Roles.state({ ends_at: Some(10), closed_at: Null, revoked_by: Null }, 5) == Current

@@ -97,7 +97,7 @@ Presence := [].{
 		}
 		on_settled!(
 			|| {
-				_ = set_interval!(Room.beat_every(Room.defaults), beat!)
+				_ = set_interval!(Room.beat_every(Room.defaults).to_u64_wrap(), beat!)
 				{}
 			},
 		)
@@ -175,7 +175,7 @@ Presence := [].{
 	## (`on:pointermove.point`), sent at once, then at most once every `every` milliseconds, the
 	## latest kept and sent when its time comes (`Throttle`), so a cursor ends where the pointer
 	## stopped; `away!()` when it leaves the area (what is held is dropped, and `Away` sent).
-	create_pointer! : U64, ([Moved(Html.Point), Away] => {}) => { moved! : Html.Point => {}, away! : () => {} }
+	create_pointer! : I64, ([Moved(Html.Point), Away] => {}) => { moved! : Html.Point => {}, away! : () => {} }
 	create_pointer! = |every, send!| {
 		(throttle!, set_throttle!) = create_signal_with!(Throttle.new(every), { equals: Never })
 		(waiting!, set_waiting!) = create_signal!(Bool.False)
@@ -201,7 +201,7 @@ Presence := [].{
 							{}
 						} else {
 							set_waiting!(Bool.True)
-							_ = set_timeout!(at - U64.min(at, now), || due!(at))
+							_ = set_timeout!(if (at > now) (at - now).to_u64_wrap() else 0, || due!(at))
 							{}
 						}
 				}
@@ -286,7 +286,7 @@ Presence := [].{
 	## Who is typing, as others' pings say: `who!` (their keys, in the order they started),
 	## `started!(key)` for a ping, `stopped!(key)` for a stop (or a member who left). A ping lasts
 	## `ttl` milliseconds.
-	create_typing! : U64 => { who! : () => List(Str), started! : Str => {}, stopped! : Str => {} }
+	create_typing! : I64 => { who! : () => List(Str), started! : Str => {}, stopped! : Str => {} }
 	create_typing! = |ttl| {
 		(now!, set_now!) = create_signal!(0)
 		(typing!, set_typing!) = create_signal_with!(Typing.new(ttl), { equals: Never })
@@ -317,7 +317,7 @@ Presence := [].{
 	## This page's typing, told to others with `send!`: `typed!()` on each key (a ping when typing
 	## starts, then at most every `every` milliseconds), `done!()` when the text is sent or cleared
 	## or the field is left (a stop, if it had pinged).
-	create_typist! : U64, ([Started, Stopped] => {}) => { typed! : () => {}, done! : () => {} }
+	create_typist! : I64, ([Started, Stopped] => {}) => { typed! : () => {}, done! : () => {} }
 	create_typist! = |every, send!| {
 		(now!, set_now!) = create_signal!(0)
 		(typist!, set_typist!) = create_signal_with!(Typist.new(every), { equals: Never })
@@ -356,7 +356,7 @@ Presence := [].{
 	## Others' cursors, as their moves say: `shown!` (each idle once still for `idle` milliseconds),
 	## `moved!` for a move, `gone!(key)` for one whose pointer left the area, or who left. One still
 	## for `forget` milliseconds is forgotten.
-	create_cursors! : { idle : U64, forget : U64 } => { shown! : () => List(Cursors.Shown), moved! : Cursors.Move => {}, gone! : Str => {} }
+	create_cursors! : { idle : I64, forget : I64 } => { shown! : () => List(Cursors.Shown), moved! : Cursors.Move => {}, gone! : Str => {} }
 	create_cursors! = |{ idle, forget }| {
 		(now!, set_now!) = create_signal!(0)
 		(cursors!, set_cursors!) = create_signal_with!(Cursors.none, { equals: Never })
@@ -386,29 +386,29 @@ Presence := [].{
 
 ## How long a typing ping lasts: twice a typist's 3 s (`create_typist!(3000, …)`), and a little
 ## more for the way there.
-typing_ttl : U64
+typing_ttl : I64
 typing_ttl = 7000
 
 ## A page's cursor is sent at most every 50 ms: 20 times a second.
-cursor_every : U64
+cursor_every : I64
 cursor_every = 50
 
 ## A cursor still for 5 s is idle (faded); one still for 30 s is forgotten.
-cursor_idle : U64
+cursor_idle : I64
 cursor_idle = 5000
 
-cursor_forget : U64
+cursor_forget : I64
 cursor_forget = 30000
 
 ## A store's clock ticks this often, in milliseconds.
-tick : U64
+tick : I64
 tick = 250
 
 ## A store's clock: ticking while `on`, stopped (by the effect's cleanup) when not.
 clock! : Bool, (() => {}) => {}
 clock! = |on, tick!|
 	if on {
-		_ = set_interval!(tick, tick!)
+		_ = set_interval!(tick.to_u64_wrap(), tick!)
 		{}
 	} else {
 		{}

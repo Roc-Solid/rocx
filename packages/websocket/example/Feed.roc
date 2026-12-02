@@ -30,14 +30,15 @@ Feed := [].{
 	listen! : WebSocket, U64, U64 => Try({ heard : List(Str), beats : U64 }, [WsErr(Str)])
 	listen! = |socket, ms, beat_ms| {
 		start = Time.now_millis!({})
-		end = start + ms
+		end = start + ms.to_i64_wrap()
 		var $socket = socket
 		var $heard = []
 		var $beats = 0
-		var $next_beat = start + beat_ms
+		var $next_beat = start + beat_ms.to_i64_wrap()
 		var $now = start
 		while $now < end {
-			received = $socket.receive!(U64.min($next_beat, end) - $now)?
+			wait = I64.min($next_beat, end) - $now
+			received = $socket.receive!(if (wait > 0) wait.to_u64_wrap() else 0)?
 			$socket = received.socket
 			match received.got {
 				Text(text) => {
@@ -53,7 +54,7 @@ Feed := [].{
 			if $now >= $next_beat and $now < end {
 				$beats = $beats + 1
 				$socket.send!("{\"op\":1,\"d\":${$beats.to_str()}}")?
-				$next_beat = $next_beat + beat_ms
+				$next_beat = $next_beat + beat_ms.to_i64_wrap()
 			}
 		}
 		$socket.close!(1000, "done")

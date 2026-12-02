@@ -146,14 +146,14 @@ key_of = |channel| "presence:${Endpoint.url_of(channel)}"
 
 ## The room kept (as `Kv` holds it: its JSON, or "" for none), or a new one, numbering on from
 ## `now`.
-stored : Str, U64 -> Room(Wire.Meta(d))
+stored : Str, I64 -> Room(Wire.Meta(d))
 	where [d.is_eq : d, d -> Bool, d.Json.Encodable([]), d.Json.Parseable([InvalidJson(Str)])]
 stored = |text, now| {
 	parsed : Try(Room.Saved(Wire.Meta(d)), [InvalidJson(Str)])
 	parsed = Json.parse(text)
 	match parsed {
 		Ok(saved) => Room.load(saved)
-		Err(_) => Room.load({ members: [], version: now, settings: Room.defaults })
+		Err(_) => Room.load({ members: [], version: if (now > 0) now.to_u64_wrap() else 0, settings: Room.defaults })
 	}
 }
 
@@ -161,7 +161,7 @@ stored = |text, now| {
 ## tab changed it first), and what changed published on the channel: the room as it is now. A room
 ## that kept changing under it (`Busy`), or isn't one, is said on the log, and the change is lost:
 ## the room as it is then, or a new one.
-changed! : PresenceServer.RoomChannel(c, d), (Room(Wire.Meta(d)), U64 -> (Room(Wire.Meta(d)), List(Room.Change(Wire.Meta(d))))) => Room(Wire.Meta(d))
+changed! : PresenceServer.RoomChannel(c, d), (Room(Wire.Meta(d)), I64 -> (Room(Wire.Meta(d)), List(Room.Change(Wire.Meta(d))))) => Room(Wire.Meta(d))
 	where [d.is_eq : d, d -> Bool, d.Json.Encodable([]), d.Json.Parseable([InvalidJson(Str)])]
 changed! = |channel, step| {
 	at = key_of(channel)

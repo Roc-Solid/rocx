@@ -7,7 +7,7 @@ Pomodoro := [].{
 	Mode : [Focus, Break]
 
 	## The clock: stopped (paused, or not started), or running until a moment (`Time.now_millis!`'s).
-	Clock : [Paused, Until(U64)]
+	Clock : [Paused, Until(I64)]
 
 	## Today, as `GET /api/today` and `POST /api/sessions` answer it: the focus sessions done since
 	## midnight (the server's), and how many make a good day.
@@ -51,8 +51,8 @@ Pomodoro := [].{
 		}
 
 	## What is left of `until`, at `now`: none once it has passed.
-	left : U64, U64 -> U64
-	left = |until, now| until - U64.min(until, now)
+	left : I64, I64 -> U64
+	left = |until, now| if (until > now) (until - now).to_u64_wrap() else 0
 
 	## A time left as a clock shows it, rounded up to the second (0.2 s left is 00:01, as a kitchen
 	## timer's): `25:00`, `04:59`, `00:00`.

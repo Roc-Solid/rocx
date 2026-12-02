@@ -15,10 +15,6 @@ Queue := [].{
 			Postgres | None => Bool.False
 		}
 
-	## Now, in milliseconds since the epoch.
-	now! : {} => I64
-	now! = |{}| Time.now_millis!({}).to_i64_wrap()
-
 	## Tells the workers and the jobs console, when `changed` changed any job: on SQLite, where the SQL
 	## can't.
 	told! : Try(U64, [DbErr(Str)]) => Try(U64, [DbErr(Str)])

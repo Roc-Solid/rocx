@@ -7,7 +7,7 @@ import guard.RateLimit
 ## Nothing is sent anywhere. Switching between a token bucket and a sliding window starts again.
 GuardPlayground := [].{
 
-	Answer : { id : U64, second : U64, allowed : Bool, text : Str }
+	Answer : { id : U64, second : I64, allowed : Bool, text : Str }
 
 	view! : {} => Html
 	view! = |{}| {

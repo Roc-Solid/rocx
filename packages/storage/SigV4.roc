@@ -44,7 +44,7 @@ SigV4 := [].{
 	## Signs `request` at `now_ms` (milliseconds since the epoch, as `Time.now_millis!` gives
 	## them). A `host`, `x-amz-date`, `x-amz-content-sha256` or `authorization` among the
 	## request's headers is replaced by the one signed.
-	sign : Credentials, U64, Request -> Signed
+	sign : Credentials, I64, Request -> Signed
 	sign = |credentials, now_ms, request| {
 		date_time = SigV4.amz_date(now_ms)
 		day = amz_day(now_ms)
@@ -65,7 +65,7 @@ SigV4 := [].{
 
 	## A presigned URL for `request`, signed at `now_ms`: query authentication, the payload
 	## `UNSIGNED-PAYLOAD`. `Err(BadExpiry)` unless `expires_s` is 1 to 604800.
-	presign : Credentials, U64, Presign -> Try(Str, [BadExpiry])
+	presign : Credentials, I64, Presign -> Try(Str, [BadExpiry])
 	presign = |credentials, now_ms, request| {
 		if request.expires_s < 1 or request.expires_s > 604800 {
 			return Err(BadExpiry)
@@ -163,9 +163,9 @@ SigV4 := [].{
 	signature = |key, text| Hex.encode(Hmac.sha256(key, text.to_utf8()))
 
 	## A moment (milliseconds since the epoch) as SigV4 writes it: `20130524T000000Z`, in UTC.
-	amz_date : U64 -> Str
+	amz_date : I64 -> Str
 	amz_date = |ms| {
-		of_day = ms // 1000 % 86400
+		of_day = (ms // 1000 % 86400).to_u64_wrap()
 		"${amz_day(ms)}T${digits(of_day // 3600, 2)}${digits(of_day % 3600 // 60, 2)}${digits(of_day % 60, 2)}Z"
 	}
 
@@ -286,8 +286,8 @@ squeezed = |text| {
 }
 
 ## A moment's day as SigV4 writes it: `20130524`, in UTC.
-amz_day : U64 -> Str
-amz_day = |ms| Date.from_millis_since_epoch(ms.to_i64_wrap()).to_iso_str().replace_each("-", "")
+amz_day : I64 -> Str
+amz_day = |ms| Date.from_millis_since_epoch(ms).to_iso_str().replace_each("-", "")
 
 ## `value` in decimal, zero-padded to `width` digits.
 digits : U64, U64 -> Str
@@ -305,7 +305,7 @@ digits = |value, width| {
 example : SigV4.Credentials
 example = { access_key: "AKIAIOSFODNN7EXAMPLE", secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", region: "us-east-1" }
 
-may_24 : U64
+may_24 : I64
 may_24 = 1369353600000
 
 bucket : Str

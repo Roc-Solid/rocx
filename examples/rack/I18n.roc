@@ -32,7 +32,7 @@ I18n := [].{
 
 	## The day a game started, as the language writes it: `November 29, 2026`, `29 listopada 2026`.
 	day : Intl, Rack.Finished -> Str
-	day = |intl, game| intl.date(game.started.to_i64_wrap(), Long)
+	day = |intl, game| intl.date(game.started, Long)
 
 	## Who won a game: `Ada won with 312`, `Ada and Bo tied on 280`.
 	won : Intl, Rack.Finished -> Str

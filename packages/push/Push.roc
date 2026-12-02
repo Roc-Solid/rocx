@@ -211,7 +211,7 @@ Push := [].{
 	## A message for one subscription, as the job keeps it: the data (the notification's JSON), the
 	## options (`urgency` as RFC 8030 writes it), when it was first queued, and how many times a
 	## push service has said to come back later.
-	Input : { subscription : I64, data : Str, ttl : U64, urgency : Str, topic : Str, queued_ms : U64, later : U64 }
+	Input : { subscription : I64, data : Str, ttl : U64, urgency : Str, topic : Str, queued_ms : I64, later : U64 }
 
 	## The job that delivers a message to a subscription. A push service that is down, or answers
 	## 5xx, or a request that fails, fails the attempt, and the worker tries again, waiting longer

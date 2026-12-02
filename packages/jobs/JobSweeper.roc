@@ -2,6 +2,7 @@ import pf.Db
 import pf.Live
 import pf.Log
 import pf.Plugin
+import pf.Time
 import Queue
 
 ## The sweep (the jobs plugin's loop `jobs.sweep`): with a database, it deletes the jobs that have
@@ -34,7 +35,7 @@ JobSweeper := [].{
 	## ones more than `keep_failed_ms` ago, a thousand a statement: how many.
 	sweep! : U64, U64 => Try(U64, [DbErr(Str)])
 	sweep! = |keep_done_ms, keep_failed_ms| {
-		now = Queue.now!({})
+		now = Time.now_millis!({})
 		params = [Int(cutoff(now, keep_done_ms)), Int(cutoff(now, keep_failed_ms))]
 		sql =
 			if Queue.lite!({}) {

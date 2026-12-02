@@ -1,6 +1,7 @@
 import pf.Db
 import pf.Plugin
 import pf.Server
+import pf.Time
 import pf.Trace
 import Cron
 import CronTicker
@@ -191,7 +192,7 @@ Job := [].{
 
 	## When a job runs: `Now`, as soon as a worker is free; or `At(ms)`, not before that moment, in
 	## milliseconds since the epoch (`Time.now_millis!`), one in the past being due now.
-	When : [Now, At(U64)]
+	When : [Now, At(I64)]
 
 	## How a job is queued: `when` it runs, `Now` unless it says. A record whose fields have
 	## defaults, so a call says only what it changes (`{}` for none), and more can be said later
@@ -392,7 +393,7 @@ queue! = |kind, input, attempts, when, key| {
 			Queue.told!(
 				Db.run!(
 					"insert into rocx_jobs (kind, input, max_attempts, run_at, unique_key, trace, created_at) values ($1, $2, $3, coalesce($4, $7), $5, $6, $7) on conflict (unique_key) where state in ('queued', 'running') do nothing",
-					params.append(Int(Queue.now!({}))),
+					params.append(Int(Time.now_millis!({}))),
 				),
 			)
 		} else {
@@ -469,7 +470,7 @@ changed! : Str, Str, List(Db.Value) => Try(U64, [JobErr(Str), ..others])
 changed! = |sql, lite_sql, params| {
 	done =
 		if Queue.lite!({}) {
-			Queue.told!(Db.run!(lite_sql, params.append(Int(Queue.now!({})))))
+			Queue.told!(Db.run!(lite_sql, params.append(Int(Time.now_millis!({})))))
 		} else {
 			Db.run!("with changed as (${sql}) select pg_notify('rocx_jobs', id::text) from changed", params)
 		}

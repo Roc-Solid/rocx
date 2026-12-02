@@ -57,7 +57,7 @@ view! = |_| {
 
 ## One game played: its score sheet, its board move by move, its moves by round.
 Replay := [].{
-	view! : { game : Rack.Finished, forget! : U64 => {} } => Html
+	view! : { game : Rack.Finished, forget! : I64 => {} } => Html
 	view! = |{ game, forget! }| {
 		{ intl!, .. } = use_context!(Language.language_context)
 		# The move the board shows: the last until a button picks another; another game opened, the last again.

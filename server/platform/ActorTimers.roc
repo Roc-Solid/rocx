@@ -1,6 +1,7 @@
 import Db
 import Host
 import Log
+import Time
 
 ## Actors' timers (a method's `tell_after!`, `me.after!`), kept so a restart doesn't lose them
 ## (D-057, Orleans' reminders): with a database, each is a row of `rocx_actor_timers` until the
@@ -25,7 +26,7 @@ ActorTimers := [].{
 	set! = |kind, key, ms, message| {
 		timer = Host.random_u64!({}) // 2
 		if Db.connected!({}) {
-			kept = { timer: timer.to_str(), kind, key, message, at: (Host.now_millis!({}) + ms).to_str() }
+			kept = { timer: timer.to_str(), kind, key, message, at: (Time.now_millis!({}) + ms.to_i64_wrap()).to_str() }
 			ran = Host.isolated!("rocx:actor-timer-set", Json.to_str(kept), 0)
 			if ran.status != 0 {
 				Log.error!("rocx actor: a timer kept in memory alone: its row couldn't be written", { actor: kind, key, error: ran.out })
@@ -57,7 +58,7 @@ ActorTimers := [].{
 			found = Db.all!("select id, kind, key, message, at_ms from rocx_actor_timers order by at_ms", [])
 			match found {
 				Ok(rows) => {
-					now = Host.now_millis!({}).to_i64_wrap()
+					now = Time.now_millis!({})
 					for row in rows {
 						left = if (row.at_ms > now) (row.at_ms - now).to_u64_wrap() else 0
 						Host.actor_after!(row.kind, row.key, left, row.message, row.id.to_u64_wrap())

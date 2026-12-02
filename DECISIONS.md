@@ -13817,6 +13817,48 @@ Whether choices follow the person is picked when the plugin is listed.
 
 **Choice.** 1c, 2b, 3c, 4b.
 
+
+## D-212 Milliseconds since the epoch are an I64 everywhere
+
+**Status.** Current (2026-12-02).
+
+Decided by the maintainer: a moment, in milliseconds since the epoch, is an `I64` in every
+platform and package.
+
+**Context.** `Time.now_millis!` (both platforms) answered a `U64`, while `Time.offset!`, `Db`'s
+`Int`, `Date.from_millis_since_epoch`, packages/time's `Moment` and every table's columns take an
+`I64`. So code wrote `.to_i64_wrap()` after it some thirty-six times, and five modules had their
+own `now! = |{}| Time.now_millis!({}).to_i64_wrap()` (examples/board's and examples/notes' stores,
+packages/auth's `Auth` and `Roles`, examples/uptime's `clock_ms!`; packages/jobs' `Queue.now!` and
+packages/stripe's too). And a `U64` difference crashes when it goes below zero: `deadline - now`
+after the deadline, guarded each time with `U64.min` or `if`. Postgres and SQLite have no unsigned
+integers either.
+
+**Options.** (a) As it was. (b) `I64` for every moment; durations stay as they are where they are
+never subtracted. (c) `I64` for durations too.
+
+**Choice.** (b), each value decided on its own:
+
+- Now an `I64`: `Time.now_millis!` (web and server); `Server.CookieOpts.expires_ms`; packages/jobs'
+  `Job.When`'s `At`; packages/guard's `RateLimit` (`fresh`, `check`, `idle`, its `State.at`) and
+  `Tally.hit`; packages/presence's moments (`Room`, `Typing`, `Typist`, `Throttle`, `Cursors`, and
+  the durations added to them: `Room.Settings`, `create_typing!`'s, `create_cursors!`'s);
+  packages/posthog's `at_ms`; packages/push's `Vapid.claims` (and its `exp`), `Options.remaining`,
+  `Delivery.outcome` and `retry_after` (and `RetryAfter`), the queued message's `queued_ms`;
+  packages/slack's `Events.signed`'s `now_s`; packages/storage's `SigV4.sign` and `presign`, and
+  a signed link's `expires`; packages/crypto's `Uuid.v7`.
+- Still a `U64`, as a length of time never subtracted: `Kv`'s `ttl_ms`, `Http`'s `timeout_ms`,
+  `Cmd.timeout_ms`, `Time.sleep!`, `set_interval!`'s and `set_timeout!`'s, an actor's
+  `tell_after!`/`after!`, `Tcp.read_within!`, `Job.define`'s `timeout_ms` and the jobs' keeps,
+  `RateLimit`'s `window_ms` and a decision's `reset_ms` and `retry_after_ms`, storage's
+  `expires_s`, `CookieOpts.max_age_s`. Where one is added to a moment, it is converted once there
+  (`Time.now_millis!({}) + ms.to_i64_wrap()`), and a moment's difference handed to one is guarded
+  (`if (at > now) (at - now).to_u64_wrap() else 0`).
+- Still a `U64`: `Time.now_nanos!` and a trace's `start_ns`/`end_ns`. Readings of a clock that
+  doesn't go back, subtracted only later from earlier, and OTLP's `fixed64`; no table keeps them.
+- The hosted `Host.now_millis!` still answers a `u64`: the platforms' `Time` converts once, so no
+  host changed. The rocx command's own platform (cli/) is the tool's, not an app's, and is as it was.
+
 **API.**
 
 ```roc
@@ -13876,3 +13918,31 @@ answer across browsers with the latest winning, an answer copied to the account 
 Chromium and Gecko: the script loaded once allowed, withdrawn from the settings with what it kept
 removed, one purpose ticked), `Consent.roc`'s and `ConsentServer.roc`'s expects, `rocx check` of
 the example.
+
+Time.now_millis! : {} => I64
+
+until = Time.now_millis!({}) + 60_000
+left = until - Time.now_millis!({})        # below zero once it has passed
+Db.run!("update cards set updated_at = $1 where id = $2", [Int(Time.now_millis!({})), Int(id)])
+Job.enqueue!(welcome, input, { when: At(Time.now_millis!({}) + 60_000) })
+```
+
+The five `now!` copies, `clock_ms!` and `Queue.now!` are gone; their callers read
+`Time.now_millis!` itself.
+
+**Why.** A moment is compared and subtracted, so it is signed; it is kept in a database column,
+which is signed; and the other functions that take one already took an `I64`. One type for a moment
+removes the conversions, the wrappers and the crash below zero. A duration stays unsigned where
+nothing subtracts it, so the APIs that take one (`ttl_ms`, `timeout_ms`) keep refusing a negative.
+
+**Costs.** An app that did U64 arithmetic with `Time.now_millis!` (`deadline - U64.min(deadline,
+now)`, a `U64` field it put the time in) gets a type error there, and changes the field to `I64`.
+`rocx check` says `.to_i64_wrap()` after `Time.now_millis!({})` is no longer needed, and `rocx check
+--fix` removes it (rocx-cli/Retired.roc). On the pinned compiler, one such type error (U64
+arithmetic with an `I64` inside an effect's closure, in examples/quiz's countdown) crashed the
+compiler instead of being reported: see test/compiler-bugs.
+
+**Reversible:** yes.
+
+**Tests.** `just check` (every example, package example and the site), each package's `roc test`
+(packages/guard's rate-limit expects, push's, presence's), rocx-cli/Retired.roc's expects.

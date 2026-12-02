@@ -12,15 +12,15 @@ import Host
 ##
 ## ```roc
 ## deadline = Time.now_millis!({}) + left_ms # in an effect's apply, from what the server said
-## left = deadline - U64.min(deadline, Time.now_millis!({})) # in each tick
+## left = deadline - Time.now_millis!({}) # in each tick: below zero once it has passed
 ## ```
 ##
 ## The server's `Time.sleep!` isn't here: in the browser, `set_timeout!` waits.
 Time := [].{
 
-	## Milliseconds since the Unix epoch (`Date.now()`).
-	now_millis! : {} => U64
-	now_millis! = |{}| Host.now_millis!({})
+	## Milliseconds since the Unix epoch (`Date.now()`), an `I64` as the server's are.
+	now_millis! : {} => I64
+	now_millis! = |{}| Host.now_millis!({}).to_i64_wrap()
 
 	## Nanoseconds since the Unix epoch, on a clock that doesn't go back while the page is open
 	## (`performance.timeOrigin + performance.now()`), for timing what takes less than a millisecond:
