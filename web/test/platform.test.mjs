@@ -197,7 +197,7 @@ async function answer(method, path, body) {
 
 /** What the document looks like rendered for `/inner/page?x=1`: as the server platform answers it. */
 const DOCUMENT_PAGE =
-	'<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>A document</title> <style>.count { color: red }</style> <script>window.ran = (window.ran ?? 0) + 1</script></head> <body class="page"><h1>A document</h1> <p class="at"><!--x-->/inner/page<!--/x--> ? <!--x-->x=1<!--/x--></p> <button class="count">Clicked <!--x-->0<!--/x--> times</button> <!--loading--><output class="said"><!--x-->Said: hello<!--/x--></output><!--/loading--> <button class="again">Again</button> <svg class="dot" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"></circle></svg> ' +
+	'<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>A document</title> <style>.count { color: red }</style> <script>window.ran = (window.ran ?? 0) + 1</script></head> <body class="page"><h1>A document</h1> <p class="at"><!--x-->/inner/page<!--/x--> ? <!--x-->x=1<!--/x--></p> <button class="count">Clicked <!--x-->0<!--/x--> times</button> <!--loading--><output class="said"><!--x-->Said: hello<!--/x--></output><!--/loading--> <button class="again">Again</button> <svg class="dot" viewBox="0 0 10 10"><defs><linearGradient id="dot-ink"><stop offset="0" stop-color="red"></stop></linearGradient></defs><circle cx="5" cy="5" r="4" fill="url(#dot-ink)"></circle></svg> ' +
 	// The region read an endpoint as the server rendered it ("Said: quiet"): its mark says so (D-120), as
 	// the server writes it (D-158: the engine's server mode; runtime.js's renderer left it
 	// out, signals.rs wrote it).
@@ -2528,6 +2528,7 @@ window.mounted = true;
 				assert.deepEqual(tab.errors, []);
 				assert.equal(await tab.eval("document.querySelectorAll('body > .extension').length + document.querySelectorAll('body > protonpass-root-1f2e').length"), 2, "the extension's elements stay: the one hydrating passed over, and the one after the host's last");
 				assert.equal(await tab.eval("document.querySelector('svg.dot circle')?.namespaceURI"), "http://www.w3.org/2000/svg", "made anew, inside an <svg>: in its namespace");
+				assert.equal(await tab.eval("document.querySelector('svg.dot defs > *')?.localName"), "linearGradient", "an SVG element named with capitals, made anew with its own name");
 				assert.equal(await tab.eval("window.before.h1.isConnected || window.before.h1 === document.querySelector('h1')"), false, "rendered anew");
 				assert.equal(await tab.eval("window.before.prose === document.querySelector('.prose') && window.before.once === document.querySelector('.once') && document.querySelector('.prose').previousSibling.data"), "nohydration:read", "but the <NoHydration> is the server's, its nodes kept, in their markers (marked as read, D-120, as the server writes it)");
 				assert.equal(await tab.eval("document.querySelectorAll('.prose').length + document.querySelectorAll('.aside').length"), 2, "once");

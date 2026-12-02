@@ -217,6 +217,10 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.match(refused(`x = <div on:click.ms={tick!} />`), /on:click.ms is gone \(D-183\)/);
 	assert.match(refused(`x = <div on:viewport.value={seen!} />`), /write on:viewport=\{\|view\| …\}/);
 	assert.match(refused(`x = <Window on:viewport={seen!} />`), /<Window> takes handlers only/);
+	// SVG's elements named with capitals are written as SVG names them; an HTML tag isn't.
+	assert.equal(component(`x = <svg><defs><linearGradient id="g"><stop offset="0" /></linearGradient><clipPath id="c"><rect /></clipPath></defs></svg>`), `x = Html.element("svg", [], [Html.element("defs", [], [Html.element("linearGradient", [Html.attr_literal("id", "g"),], [Html.element("stop", [Html.attr_literal("offset", "0"),], []),]), Html.element("clipPath", [Html.attr_literal("id", "c"),], [Html.element("rect", [], []),]),]),])`);
+	assert.match(refused(`x = <linearGRADIENT />`), /write HTML tags in lower case/);
+	assert.match(refused(`x = <dIv />`), /write HTML tags in lower case: <div>/);
 	// D-198: whether an element is on the screen, and how far it has gone through it.
 	assert.match(refused(`x = <div on:inview.value={seen!} />`), /write on:inview=\{\|shown\| …\}/);
 	assert.match(refused(`x = <div on:passing.point={seen!} />`), /write on:passing=\{\|passing\| …\}/);

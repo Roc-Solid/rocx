@@ -41,7 +41,7 @@ Document := [].{
 						<output class="said">{said!()}</output>
 					</Loading>
 					<button class="again" on:click={|| set_word!("again")}>Again</button>
-					<svg class="dot" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" /></svg>
+					<svg class="dot" viewBox="0 0 10 10"><defs><linearGradient id="dot-ink"><stop offset="0" stop-color="red" /></linearGradient></defs><circle cx="5" cy="5" r="4" fill="url(#dot-ink)" /></svg>
 					<NoHydration>
 						<section class="prose">
 							<Aside title="Unhydrated" />

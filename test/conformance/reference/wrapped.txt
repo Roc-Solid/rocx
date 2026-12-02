@@ -1,4 +1,4 @@
-# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+# Recorded from web-engine at d41a552606 and changes
 ## load
 <!--errored-->
 <html lang="en">
@@ -34,7 +34,10 @@
       "Again"
     " "
     <svg class="dot" viewbox="0 0 10 10">
-      <circle cx="5" cy="5" r="4">
+      <defs>
+        <lineargradient id="dot-ink">
+          <stop offset="0" stop-color="red">
+      <circle cx="5" cy="5" fill="url(#dot-ink)" r="4">
     " "
     <!--nohydration-->
     <!--/nohydration-->

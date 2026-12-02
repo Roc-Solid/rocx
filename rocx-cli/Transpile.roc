@@ -1828,8 +1828,8 @@ Transpile := [].{
 		if component and name_bytes.contains('-') {
 			return Err(Transpile.fail(cfg, "a component's name is a Roc name: <${name}> has a -", start))
 		}
-		if !component and name != lowered {
-			return Err(Transpile.fail(cfg, "write HTML tags in lower case: <${lowered}>", start))
+		if !component and name != lowered and !Transpile.svg_names.contains(name) {
+			return Err(Transpile.fail(cfg, "write HTML tags in lower case: <${lowered}>, and SVG's as SVG names them (<linearGradient>, <clipPath>)", start))
 		}
 		# `<Document on:keydown.Mod+K={…} />`, `<Window on:resize={…} />`: handlers on the whole document
 		# or window, written as an element's are; unless the file has a module of that name.
@@ -1971,6 +1971,11 @@ Transpile := [].{
 		after = if (keeps) { ..inside.st, preformatted: inside.st.preformatted - 1 } else inside.st
 		Ok({ st: after, out: "Html.element(${quoted}, [${Transpile.render_items(attrs)}], [${Transpile.render_items(children)}])" })
 	}
+
+	## SVG's elements whose names have capitals (the HTML spec's list, which its parser keeps the case
+	## of inside `<svg>`): written as SVG names them, `<linearGradient>`, not lowered.
+	svg_names : List(Str)
+	svg_names = ["altGlyph", "altGlyphDef", "altGlyphItem", "animateColor", "animateMotion", "animateTransform", "clipPath", "feBlend", "feColorMatrix", "feComponentTransfer", "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap", "feDistantLight", "feDropShadow", "feFlood", "feFuncA", "feFuncB", "feFuncG", "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset", "fePointLight", "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence", "foreignObject", "glyphRef", "linearGradient", "radialGradient", "textPath"]
 
 	## Whether `<name>` is the platform's `<Document>` or `<Window>`: handlers on the whole document or
 	## window. A module of the file's own by that name (`import Document`) is a component instead.

@@ -227,6 +227,10 @@ export function passingOf(top, height, screen) {
 	return `${through},${within}`;
 }
 
+/** SVG"s elements whose names have capitals, by the name HTML"s parser gives them outside `<svg>`
+ * (a template"s, lowered): `toSvg` makes them with their own. */
+const SVG_CASE = new Map([["altglyph", "altGlyph"], ["altglyphdef", "altGlyphDef"], ["altglyphitem", "altGlyphItem"], ["animatecolor", "animateColor"], ["animatemotion", "animateMotion"], ["animatetransform", "animateTransform"], ["clippath", "clipPath"], ["feblend", "feBlend"], ["fecolormatrix", "feColorMatrix"], ["fecomponenttransfer", "feComponentTransfer"], ["fecomposite", "feComposite"], ["feconvolvematrix", "feConvolveMatrix"], ["fediffuselighting", "feDiffuseLighting"], ["fedisplacementmap", "feDisplacementMap"], ["fedistantlight", "feDistantLight"], ["fedropshadow", "feDropShadow"], ["feflood", "feFlood"], ["fefunca", "feFuncA"], ["fefuncb", "feFuncB"], ["fefuncg", "feFuncG"], ["fefuncr", "feFuncR"], ["fegaussianblur", "feGaussianBlur"], ["feimage", "feImage"], ["femerge", "feMerge"], ["femergenode", "feMergeNode"], ["femorphology", "feMorphology"], ["feoffset", "feOffset"], ["fepointlight", "fePointLight"], ["fespecularlighting", "feSpecularLighting"], ["fespotlight", "feSpotLight"], ["fetile", "feTile"], ["feturbulence", "feTurbulence"], ["foreignobject", "foreignObject"], ["glyphref", "glyphRef"], ["lineargradient", "linearGradient"], ["radialgradient", "radialGradient"], ["textpath", "textPath"]]);
+
 export class Engine {
 	/** How long a page's document fetched is used again (ms), how many are kept, and the rest before
 	 * a link the pointer rests on is fetched ahead. */
@@ -1951,7 +1955,7 @@ export class Engine {
 			return node;
 		}
 		if (node.nodeType !== 1 || node.namespaceURI === SVG) return node;
-		const made = document.createElementNS(SVG, node.localName);
+		const made = document.createElementNS(SVG, SVG_CASE.get(node.localName) ?? node.localName);
 		for (const { name, value } of node.attributes) made.setAttributeNS(null, name, value);
 		for (const child of [...node.childNodes]) made.appendChild(child.nodeType === 1 ? this.toSvg(child) : child);
 		const id = this.ids.get(node);

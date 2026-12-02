@@ -76,7 +76,7 @@ view! = |_|
 		<NoHydration>
 			<Heading id="elements">Elements, text and fragments</Heading>
 			<p>
-				Elements are written as in HTML, tag names in lower case. Empty elements close themselves
+				Elements are written as in HTML, tag names in lower case (SVG's as SVG names them: <code>{"<linearGradient>"}</code>, <code>{"<clipPath>"}</code>). Empty elements close themselves
 				(<code>{"<br />"}</code>, <code>{"<img />"}</code>, <code>{"<input />"}</code>); a bare
 				<code>{"<br>"}</code> is refused. Text is escaped: a <code>{"<"}</code> in a name shows as itself,
 				never as a tag.
