@@ -201,8 +201,16 @@ and what is parked, with why.
   prototype that made each pure component's root markup a template site of its own (its parts
   apart, as a row's; pure, so the markup is still built, and the page asks for the site as it
   writes it) brought those to 1.1x and 1.33x. It would change what rocx writes for every pure
-  component, and each would make its list of parts wherever it runs, the server too: the
-  maintainer's choice, not taken. Each part's JSON still writes its
+  component, and each would make its list of parts wherever it runs, the server too: not taken.
+  The maintainer's direction (2026-12-02): put off until rows' speed is a problem an app has, and
+  then by rocx writing a pure component's markup into the row that uses it, its props replaced by
+  what the row passes, so the row's template holds the component's elements and a prop that reads
+  the row is a hole of the row's (the row as if written without the component: 1.0x, and nothing
+  changes outside rows). Not only for the simple case (a view that is one element reading
+  `props.x`): a spike would say what a view with definitions before its markup, defaults,
+  `children`, an `if` or a `match` at its root, components inside it, names of its own file
+  (helpers, imports, its scoped style) and a rebuild when the component's file changes each take,
+  and where an error in the markup written in is reported. Each part's JSON still writes its
   attribute's name again (`json_str` of `"click"`, of a class's name: a copy and a scan each); and
   the server, a phone and a page being hydrated build the parts and then the markup of them
   (a few lookups a row more than before). Running a row's holes' first runs in the
