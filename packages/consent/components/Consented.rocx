@@ -10,7 +10,7 @@ import consent.Consent
 ## viewers, a map), `fallback` to anyone else.
 ##
 ##     # the root layout: the store, from the app's GET, given to everything inside
-##     consent = Consented.store!({ state: Api.get_api_consent({}).read!(), endpoint: Api.post_api_consent({}) })
+##     consent = Consented.store!({ state: Api.get_consent({}).read!(), endpoint: Api.post_consent({}) })
 ##     <ConsentContext value={consent}>…<ConsentBanner …>…</ConsentBanner></ConsentContext>
 ##
 ##     # anywhere under it

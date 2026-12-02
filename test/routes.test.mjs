@@ -29,6 +29,16 @@ test("routes: each page's path, params, name and layouts; the fixed tried before
 	assert.throws(() => routeTable(["a-b/+page.rocx", "a_b/+page.rocx"]), /would both be/);
 	assert.throws(() => routeTable(["blog/+error.rocx"]), /an error page is the app's/);
 	assert.throws(() => routeTable(["feed/+server.roc", "feed/+server.rocx"]), /the same route: keep one/);
+	// An endpoint's name in Api leaves out a leading api/ (D-215), and only that one.
+	assert.deepEqual(
+		routeTable(["api/tasks/[id]/+server.roc", "(members)/api/account/+server.roc", "api/+server.roc", "admin/api/stats/+server.roc", "[api]/x/+server.roc"]).servers.map((server) => server.name).sort(),
+		["account", "admin_api_stats", "api", "api_x", "tasks_id"],
+	);
+	assert.equal(routeTable(["api/+page.rocx"]).pages[0].name, "api", "a page's Paths name keeps it");
+	assert.throws(
+		() => routeTable(["tasks/+server.roc", "api/tasks/+server.roc"]),
+		/routes\/tasks\/\+server\.roc and routes\/api\/tasks\/\+server\.roc would both be Api\.…_tasks \(Api\.get_tasks, Api\.post_tasks, …\), as an endpoint's name in Api leaves out a leading api\/ \(D-215\): move one of them, or rename one of their directories/,
+	);
 });
 
 test("routes: what a route file defines; a path matched against a route", () => {
@@ -145,7 +155,7 @@ test("routes: Routes answers a request: a page (Root's) for a browser's GET; an 
 	// A page, and its endpoints under api/ (D-172): each behind its own directory's middleware
 	// (D-103), and neither chosen by Accept.
 	assert.match(routes, /else if \(segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("blog"\)\) \{\n\t\t\tif \(method == Get\) \{\n\t\t\t\tMiddleware\.run!\(BlogSlugMiddleware\.middleware, request, context, \|_passed, _handed\| Routes\.page\(200\)\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \[Get\]\)/, "a page reads no params: Root reads them");
-	assert.match(routes, /else if \(segments\.len\(\) == 3 and segments\.get\(0\) == Ok\("api"\) and segments\.get\(1\) == Ok\("blog"\)\) \{\n\t\t\tparams = \{ slug: segments\.get\(2\) \?\? "" \}\n\t\t\tif \(method == Get\) \{\n\t\t\t\tMiddleware\.run!\(ApiBlogSlugMiddleware\.middleware, request, context, \|passed, handed\| Endpoint\.respond!\(Handlers\.get_api_blog_slug\(params\), passed, handed\)\)\n\t\t\t\} else if \(method == Put\) \{\n\t\t\t\tMiddleware\.run!\(ApiBlogSlugMiddleware\.middleware, request, context, \|passed, handed\| Endpoint\.respond!\(Handlers\.put_api_blog_slug\(params\), passed, handed\)\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \[Get, Put\]\)/);
+	assert.match(routes, /else if \(segments\.len\(\) == 3 and segments\.get\(0\) == Ok\("api"\) and segments\.get\(1\) == Ok\("blog"\)\) \{\n\t\t\tparams = \{ slug: segments\.get\(2\) \?\? "" \}\n\t\t\tif \(method == Get\) \{\n\t\t\t\tMiddleware\.run!\(ApiBlogSlugMiddleware\.middleware, request, context, \|passed, handed\| Endpoint\.respond!\(Handlers\.get_blog_slug\(params\), passed, handed\)\)\n\t\t\t\} else if \(method == Put\) \{\n\t\t\t\tMiddleware\.run!\(ApiBlogSlugMiddleware\.middleware, request, context, \|passed, handed\| Endpoint\.respond!\(Handlers\.put_blog_slug\(params\), passed, handed\)\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \[Get, Put\]\)/);
 	assert.doesNotMatch(routes, /and wants_html|Routes\.by_accept\((Middleware|Endpoint|Routes\.page\(200)/, "Accept chooses nothing but the 404");
 	assert.match(routes, /if \(segments == \["feed"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == Get\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.get_feed\(params\), request, context\)/, "an endpoint with no page, and no middleware of its own");
 	assert.match(routes, /if \(wants_html\) \{\n\t\t\t\tRoutes\.by_accept\(Routes\.page\(404\)\)/, "the 404 is chosen by Accept: Vary says so");
@@ -166,8 +176,8 @@ test("routes: Routes answers a request: a page (Root's) for a browser's GET; an 
 	// Api, the contract (D-037): each endpoint's method, URL and types, the handler's annotation's;
 	// the same in the browser's copy, but for the OpenAPI document. No route file.
 	const api = apiModule(table, { sources });
-	assert.match(api, /\t## PUT \/api\/blog\/\[slug\], from routes\/api\/blog\/\[slug\]\/\+server\.rocx\n\tput_api_blog_slug : \{ slug : Str \} -> Endpoint\(context, Post\.Edit, \{\}\)\n\tput_api_blog_slug = \|params\| Endpoint\.remote\("PUT", "\/api\/blog\/\$\{Server\.encode_segment\(params\.slug\)\}"\)\n/, "its params, its body, its answer; any context");
-	assert.match(api, /\tget_api_blog_slug : \{ slug : Str \} -> Endpoint\(context, \{\}, Post\.Full\)\n/, "a GET is sent nothing");
+	assert.match(api, /\t## PUT \/api\/blog\/\[slug\], from routes\/api\/blog\/\[slug\]\/\+server\.rocx\n\tput_blog_slug : \{ slug : Str \} -> Endpoint\(context, Post\.Edit, \{\}\)\n\tput_blog_slug = \|params\| Endpoint\.remote\("PUT", "\/api\/blog\/\$\{Server\.encode_segment\(params\.slug\)\}"\)\n/, "its params, its body, its answer; any context");
+	assert.match(api, /\tget_blog_slug : \{ slug : Str \} -> Endpoint\(context, \{\}, Post\.Full\)\n/, "a GET is sent nothing");
 	assert.match(api, /\t## GET \/feed, from routes\/feed\/\+server\.roc\n\tget_feed = \|_params\| Endpoint\.remote\("GET", "\/feed"\)\n/, "a handler whose types rocx doesn't have: no annotation (rocx build refuses one)");
 	assert.match(api, /^import pf\.Endpoint\nimport pf\.Server\nimport \.\.\/Post\n\nApi := /m, "the module its types name, from Generated/; not Guards, which they don't; no route file; no OpenApi, as nothing names Api.openapi");
 	assert.doesNotMatch(api, /ApiBlogSlugServer|FeedServer/, "nothing a handler does");
@@ -179,7 +189,7 @@ test("routes: Routes answers a request: a page (Root's) for a browser's GET; an 
 	// Handlers: each of Api's endpoints with its handler, the server's alone.
 	const handlers = handlersModule(table, { sources });
 	assert.match(handlers, /^import pf\.Endpoint\nimport Api\nimport ApiBlogSlugServer\nimport FeedServer\n\nHandlers := /m);
-	assert.match(handlers, /\tput_api_blog_slug = \|params\| Endpoint\.bind\(Api\.put_api_blog_slug\(params\), \|request, context, body\| ApiBlogSlugServer\.put!\(\{ request: request, params: params, context: context, body: body \}\)\)\n/);
+	assert.match(handlers, /\tput_blog_slug = \|params\| Endpoint\.bind\(Api\.put_blog_slug\(params\), \|request, context, body\| ApiBlogSlugServer\.put!\(\{ request: request, params: params, context: context, body: body \}\)\)\n/);
 	assert.match(handlers, /\tget_feed = \|params\| Endpoint\.bind\(Api\.get_feed\(params\), \|request, context, \{\}\| FeedServer\.get!\(\{ request: request, params: params, context: context \}\)\)\n/);
 });
 
@@ -190,7 +200,7 @@ test("routes: events! answers a GET that asks for events; beside get!, a GET tha
 	const routes = routesModule(table, { sources });
 	assert.match(
 		routes,
-		/if \(segments == \["api", "live"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == Get and wants_events\) \{\n\t\t\t\tEndpoint\.stream!\(Handlers\.events_api_live\(params\), request, context\)\n\t\t\t\} else if \(method == Get\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.get_api_live\(params\), request, context\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \[Get\]\)/,
+		/if \(segments == \["api", "live"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == Get and wants_events\) \{\n\t\t\t\tEndpoint\.stream!\(Handlers\.events_live\(params\), request, context\)\n\t\t\t\} else if \(method == Get\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.get_live\(params\), request, context\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \[Get\]\)/,
 	);
 	assert.match(routes, /if \(segments == \["live"\]\) \{\n\t\t\tif \(method == Get\) \{\n\t\t\t\tRoutes\.page\(200\)\n/, "the page, a GET of its own");
 	assert.match(routes, /if \(segments == \["ticks"\]\) \{\n\t\t\tparams = \{\}\n\t\t\tif \(method == Get\) \{\n\t\t\t\tEndpoint\.stream!\(Handlers\.events_ticks\(params\), request, context\)/, "alone, events! answers any GET");
@@ -266,7 +276,7 @@ test("routes: Api.openapi, the endpoints' OpenAPI document, which the app serves
 	assert.match(api, /^import openapi\.OpenApi$/m, "packages/openapi, by the name the app's header gives it");
 	assert.doesNotMatch(apiModule(table, { sources, tags: ["Gone", "Red"], title: "blog" }), /OpenApi|openapi :/, "an app whose code doesn't name Api.openapi has none, and needs no package");
 	assert.match(api, /\topenapi : Str\n\topenapi = \{\n\t\ttags = \[\n\t\t\t"Gone", "Red",\n\t\t\]\n\t\tOpenApi\.document\("blog", \[/);
-	assert.match(api, /\t\t\tOpenApi\.path\("\/api\/live", \[\], \[\n\t\t\t\tOpenApi\.operation\("get", "The count\.", "The count\.\\n\\nEach tick, as it comes\.", "", \[OpenApi\.answer\(Api\.get_api_live\(\{\}\), tags\), OpenApi\.events\(Api\.events_api_live\(\{\}\), tags\)\]\),\n\t\t\t\]\),/, "get! and events! are one GET");
+	assert.match(api, /\t\t\tOpenApi\.path\("\/api\/live", \[\], \[\n\t\t\t\tOpenApi\.operation\("get", "The count\.", "The count\.\\n\\nEach tick, as it comes\.", "", \[OpenApi\.answer\(Api\.get_live\(\{\}\), tags\), OpenApi\.events\(Api\.events_live\(\{\}\), tags\)\]\),\n\t\t\t\]\),/, "get! and events! are one GET");
 	assert.match(api, /\t\t\tOpenApi\.path\("\/blog\/\{slug\}", \["slug"\], \[\n\t\t\t\tOpenApi\.operation\("put", "The post, \\"edited\\": \\\$\{not code\}\.", "The post, \\"edited\\": \\\$\{not code\}\.", OpenApi\.sent\(Api\.put_blog_slug\(\{ slug: "" \}\), tags\), \[OpenApi\.answer\(Api\.put_blog_slug\(\{ slug: "" \}\), tags\)\]\),\n\t\t\t\tOpenApi\.operation\("delete", "", "", "", \[OpenApi\.answer\(Api\.delete_blog_slug\(\{ slug: "" \}\), tags\)\]\),/);
 	const routed = new Map([...sources, ["api/live/+server.roc", { ...sources.get("api/live/+server.roc"), docs: { "get!": "GET /api/live: the count, as it is now. It changes.", "events!": "Each tick." } }]]);
 	assert.match(apiModule(table, { sources: routed, openapi: "openapi" }), /OpenApi\.operation\("get", "The count, as it is now\.", "GET \/api\/live: the count, as it is now\. It changes\.\\n\\nEach tick\.", /, "the summary: the comment's first sentence, without the method and path it starts with; the description, the whole comment");
@@ -409,7 +419,7 @@ test("Routes: a component page's GET is Root's page, after its directory's middl
 	assert.match(routes, /\t\t\} else if \(segments == \["members"\]\) \{\n\t\t\tif \(method == Get\) \{\n\t\t\t\tMiddleware\.run!\(MembersMiddleware\.middleware, request, context, \|_passed, _handed\| Routes\.page\(200\)\)\n/);
 	assert.match(routes, /\} else if \(segments == \[\]\) \{\n\t\t\tif \(method == Get\) \{\n\t\t\t\tRoutes\.page\(200\)\n/, "no params read: Root reads them");
 	assert.match(routes, /\} else if \(segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("blog"\)\) \{\n\t\t\tif \(method == Get\) \{\n\t\t\t\tRoutes\.page\(200\)\n\t\t\t\} else \{\n\t\t\t\tEndpoint\.not_allowed\(request, \[Get\]\)/, "a page with params: Root reads them");
-	assert.match(routes, /\} else if \(segments\.len\(\) == 3 and segments\.get\(0\) == Ok\("api"\) and segments\.get\(1\) == Ok\("blog"\)\) \{\n\t\t\tparams = \{ slug: segments\.get\(2\) \?\? "" \}\n\t\t\tif \(method == Put\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.put_api_blog_slug\(params\), request, context\)/, "its endpoint, under api/");
+	assert.match(routes, /\} else if \(segments\.len\(\) == 3 and segments\.get\(0\) == Ok\("api"\) and segments\.get\(1\) == Ok\("blog"\)\) \{\n\t\t\tparams = \{ slug: segments\.get\(2\) \?\? "" \}\n\t\t\tif \(method == Put\) \{\n\t\t\t\tEndpoint\.respond!\(Handlers\.put_blog_slug\(params\), request, context\)/, "its endpoint, under api/");
 	assert.match(routes, /\t\t\} else \{\n\t\t\tif \(wants_html\) \{\n\t\t\t\tRoutes\.by_accept\(Routes\.page\(404\)\)\n\t\t\t\} else \{\n\t\t\t\tRoutes\.by_accept\(Routes\.text\(404, "nothing at \$\{request\.path\}"\)\)\n\t\t\t\}\n\t\t\}/);
 	assert.match(routes, /\tpage : U16 -> Server\.Response\n\tpage = \|status\| \{ status: status, headers: \[\], body: Page\(Root\.view!\) \}/);
 	assert.doesNotMatch(routes, /Routes\.html|\thtml :|RootLayout|RootError/);
@@ -461,7 +471,7 @@ test("routes: a +middleware.roc runs around every route file in its directory an
 	assert.equal(pageAnswer('"account"'), "Middleware.run!(MembersMiddleware.middleware, request, context, |_passed, _handed| Routes.page(200))", "its group's");
 	assert.equal(pageAnswer('"account", "edit"'), "Middleware.run!(MembersMiddleware.middleware, request, context, |_passed, _handed| Routes.page(200))", "a directory's runs around the ones below it too");
 	assert.equal(pageAnswer('"admin"'), "Middleware.run!(MembersMiddleware.middleware, request, context, |passed_1, handed_1| Middleware.run!(MembersAdminMiddleware.middleware, passed_1, handed_1, |_passed, _handed| Routes.page(200)))", "outermost first, each given what the one around it handed on");
-	assert.equal(pageAnswer('"api", "account"'), "Middleware.run!(MembersMiddleware.middleware, request, context, |passed, handed| Endpoint.respond!(Handlers.get_api_account(params), passed, handed))", "a page's endpoint under api/, in the same group: the same middleware");
+	assert.equal(pageAnswer('"api", "account"'), "Middleware.run!(MembersMiddleware.middleware, request, context, |passed, handed| Endpoint.respond!(Handlers.get_account(params), passed, handed))", "a page's endpoint under api/, in the same group: the same middleware");
 	assert.equal(pageAnswer('"open"'), "Routes.page(200)", "routes/'s is App's, around every request: not here");
 	assert.match(routes, /^import Root\nimport MembersAdminMiddleware\nimport MembersMiddleware\n\nRoutes := /m);
 	assert.doesNotMatch(routes, /RootMiddleware/);
@@ -864,7 +874,7 @@ test("routes: a directory may name a file (sitemap.xml, feed.xml): a dot between
 test("routes: a directory may start with an underscore, for a path another service names; its names drop it", () => {
 	const table = routeTable(["api/_site_verification/+server.roc"]);
 	const [route] = table.servers;
-	assert.deepEqual([route.path, route.name, route.module], ["/api/_site_verification", "api_site_verification", "ApiSiteVerificationServer"]);
+	assert.deepEqual([route.path, route.name, route.module], ["/api/_site_verification", "site_verification", "ApiSiteVerificationServer"]);
 	for (const part of ["_", "__x", "_-x", "_X"]) assert.throws(() => routeTable([`${part}/+page.rocx`]), /a directory is a path's part in lower case/, part);
 	assert.throws(() => routeTable(["_verify/+server.roc", "verify/+server.roc"]), /would both be/);
 });
@@ -1163,7 +1173,7 @@ test("a page's own Params (D-101): its path's params typed where its endpoints a
 	assert.match(paths, /\tmonitors_id : \{ id : I64 \} -> Str\n/, "the page's own type");
 	assert.match(paths, /\tmonitors_id_history : \{ id : I64 \} -> Str\n/, "and the pages below its directory");
 	assert.match(rootModule(table, { sources }), /PageMonitorsId\(\{ id : I64 \}\)/);
-	assert.match(apiModule(table, { sources }), /\tget_api_monitors_id : \{ id : I64 \} -> Endpoint/, "the endpoint's, from its handler, as before");
+	assert.match(apiModule(table, { sources }), /\tget_monitors_id : \{ id : I64 \} -> Endpoint/, "the endpoint's, from its handler, as before");
 	// Without its Params, the page's param is Str: rocx never reads a type from the api/ directory.
 	assert.match(pathsModule(table, { sources: new Map([...sources, ["monitors/[id]/+page.rocx", plainPage]]) }), /\tmonitors_id : \{ id : Str \} -> Str\n/);
 	// One type per param, as D-092's: a page's Params and a handler below its directory agree, and a

@@ -38,7 +38,7 @@ Room := [].{
 	view! = |{ leave! }| {
 		(state!, set_state!) = create_signal!("Joining…")
 		(waves!, set_waves!) = create_signal!([])
-		lobby = Api.channel_api_platform_live_lobby({})
+		lobby = Api.channel_platform_live_lobby({})
 		create_effect!(
 			|| {},
 			|{}|

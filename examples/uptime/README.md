@@ -299,7 +299,7 @@ Fixed since, and visible in the code:
   memory, and never puts a password back into the form or the page. The sign-in refuses a wrong
   password with `Status(401, …)`, as any endpoint refuses.
 - `Generated/Api` is the app's contract and imports no route file, so a job can publish on the
-  channel, typed: `News.tell!` uses `Api.channel_api_live({})`. The message type lives in `Report.roc`,
+  channel, typed: `News.tell!` uses `Api.channel_live({})`. The message type lives in `Report.roc`,
   because `Api` imports the module that defines it, and that module can't import `Api` back.
 - `Db`'s and `Job`'s errors are open unions, so a transaction's body can use `?` on both (the sweep,
   `alert!`).

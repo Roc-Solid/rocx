@@ -30,7 +30,7 @@ view! = |_| {
 	opened! = create_memo!(|| I64.from_str(JobsView.param(asked!(), "id")) ?? 0)
 	data! : () => JobsView.View
 	data! = create_memo!(|| Api.get_api({}).with_query(Search.pairs(filters!())).read!())
-	job! = create_memo!(|| if (opened!() == 0) Closed else Opened(Api.get_api_jobs_id({ id: opened!() }).read!()))
+	job! = create_memo!(|| if (opened!() == 0) Closed else Opened(Api.get_jobs_id({ id: opened!() }).read!()))
 	state! = || JobsView.asked(filters!())
 	state_name! = || JobsView.asked_name(state!())
 	kind! = || JobsView.param(filters!(), "kind")

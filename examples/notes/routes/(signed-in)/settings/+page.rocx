@@ -15,9 +15,9 @@ meta = { title: "Settings · Notes" }
 view! = |_| {
 	# Your tokens and the MCP server's address (`GET /api/settings`), read again after a token is
 	# made or revoked.
-	settings! = create_memo!(|| Api.get_api_settings({}).read!())
-	making = use_submission!(Api.post_api_settings({}))
-	revoking = use_submission!(Api.post_api_settings_revoke({}))
+	settings! = create_memo!(|| Api.get_settings({}).read!())
+	making = use_submission!(Api.post_settings({}))
+	revoking = use_submission!(Api.post_settings_revoke({}))
 	<div>
 		{Topbar.view({ email: settings!().email, query: "" })}
 		<main id="main" class="page">
@@ -55,7 +55,7 @@ view! = |_| {
 										<td>{Note.day(token.created)}</td>
 										<td>{if (token.last_used.is_empty()) "Never" else Note.day(token.last_used)}</td>
 										<td>
-											<form method="post" action={Endpoint.url_of(Api.post_api_settings_revoke({}))}>
+											<form method="post" action={Endpoint.url_of(Api.post_settings_revoke({}))}>
 												<input type="hidden" name="id" value={token.id.to_str()} />
 												<button type="submit" class="danger" disabled={revoking.pending!()} aria-label={"Revoke ${token.name}"}>Revoke</button>
 											</form>
@@ -73,7 +73,7 @@ view! = |_| {
 					Err(_) => <></>
 				}}
 
-				<form class="make" method="post" action={Endpoint.url_of(Api.post_api_settings({}))}>
+				<form class="make" method="post" action={Endpoint.url_of(Api.post_settings({}))}>
 					<h3>A new token</h3>
 					<label for="token-name">Name</label>
 					<input id="token-name" name="name" maxlength="60" required placeholder="Laptop: Claude Code" value={making.field!("name")} />
@@ -95,7 +95,7 @@ view! = |_| {
 			<section aria-labelledby="sessions-title">
 				<h2 id="sessions-title">Sessions</h2>
 				<p class="lead">Signed in on a computer that isn't yours? Sign out on every browser at once. Tokens stay until you revoke them.</p>
-				<form method="post" action={Endpoint.url_of(Api.post_api_settings_everywhere({}))} data-rocx-reload>
+				<form method="post" action={Endpoint.url_of(Api.post_settings_everywhere({}))} data-rocx-reload>
 					<button type="submit">Sign out everywhere</button>
 				</form>
 			</section>

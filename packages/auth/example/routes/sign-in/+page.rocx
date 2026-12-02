@@ -15,9 +15,9 @@ view! = |_| {
 	query = Router.location!().query
 	then = SignInError.field(query, "then")
 	problem = SignInError.message(query)
-	sending = use_submission!(Api.post_api_sign_in({}))
+	sending = use_submission!(Api.post_sign_in({}))
 	# What the page offers (`GET /api/sign-in`).
-	offers! = create_memo!(|| Api.get_api_sign_in({}).read!())
+	offers! = create_memo!(|| Api.get_sign_in({}).read!())
 	<main>
 		<h1>Sign in</h1>
 		{if !problem.is_empty() {
@@ -26,7 +26,7 @@ view! = |_| {
 		{match sending.result!() {
 			Ok(sent) => <p role="status">We sent a sign-in link to <strong>{sent.sent}</strong>.</p>
 			Err(_) =>
-				<form method="post" action={Endpoint.url_of(Api.post_api_sign_in({}))}>
+				<form method="post" action={Endpoint.url_of(Api.post_sign_in({}))}>
 					<input type="hidden" name="then" value={then} />
 					<label for="email">Email address</label>
 					<input id="email" name="email" type="email" required autocomplete="email" />

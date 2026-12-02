@@ -15,7 +15,7 @@ meta = { title: "Make a set" }
 ## it as the questions it makes. Saved, it is first on the host's page. Without JavaScript the form
 ## posts, and comes back with what was wrong.
 view! = |_| {
-	live = LiveForm.of!(Draft.form, Api.post_api_sets({}))
+	live = LiveForm.of!(Draft.form, Api.post_sets({}))
 	read! = || Draft.read(live.value!("questions"))
 	<>
 		<Masthead here={Paths.sets_new} />

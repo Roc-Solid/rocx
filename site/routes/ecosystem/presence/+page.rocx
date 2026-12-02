@@ -227,14 +227,14 @@ view! = |_|
 				and the same for <code>on_close!</code> and <code>receive!</code>) and send their tabs nothing
 				of the room:
 			</p>
-			<Code title="routes/api/presence/+server.roc" source={"# Every signed-in tab is here (`Presence.join!`); it hears its own key\nchannel! = |{ context, .. }| Ok(Channel.allow({ key: context.user.email, meta: Wire.meta(context.user.name, {}) }))\n\non_open! = |{ who, tab, .. }| {\n    _ = PresenceServer.on_open!({ who, tab, channel: Api.channel_api_online({}) })\n    [Welcome({ key: who.key, tab })]\n}\n\non_close! = |{ who, tab, why, .. }| PresenceServer.on_close!({ who, tab, why, channel: Api.channel_api_online({}) })\n\nreceive! = |{ who, tab, said, .. }|\n    match said {\n        Here(_) => PresenceServer.receive!({ who, tab, said, channel: Api.channel_api_online({}) })\n        _ => Err(Forbidden)\n    }"} numbers={Bool.False} />
+			<Code title="routes/api/presence/+server.roc" source={"# Every signed-in tab is here (`Presence.join!`); it hears its own key\nchannel! = |{ context, .. }| Ok(Channel.allow({ key: context.user.email, meta: Wire.meta(context.user.name, {}) }))\n\non_open! = |{ who, tab, .. }| {\n    _ = PresenceServer.on_open!({ who, tab, channel: Api.channel_online({}) })\n    [Welcome({ key: who.key, tab })]\n}\n\non_close! = |{ who, tab, why, .. }| PresenceServer.on_close!({ who, tab, why, channel: Api.channel_online({}) })\n\nreceive! = |{ who, tab, said, .. }|\n    match said {\n        Here(_) => PresenceServer.receive!({ who, tab, said, channel: Api.channel_online({}) })\n        _ => Err(Forbidden)\n    }"} numbers={Bool.False} />
 			<p>
 				The watchers' route answers with <code>{"on_open! = PresenceServer.watch!"}</code>, which sends who is
 				here without joining the watcher:
 			</p>
 			<Code title="routes/(operators)/api/online/+server.roc" source={"# The room, watched by the operators, never joined here\nchannel! = |{ context, .. }| Ok(Channel.allow({ key: context.user.email, meta: Wire.meta(context.user.email, {}) }))\n\non_open! = PresenceServer.watch!\n\nreceive! = |_| Err(Forbidden)"} numbers={Bool.False} />
 			<p>Their page reads the room with <code>{"Presence.watch!(channel)"}</code>: who is here, as it changes, saying nothing.</p>
-			<Code source={"online = Presence.watch!(Api.channel_api_online({}))\n<AvatarStack faces!={(online.members!)().map(Wire.face)} />"} numbers={Bool.False} />
+			<Code source={"online = Presence.watch!(Api.channel_online({}))\n<AvatarStack faces!={(online.members!)().map(Wire.face)} />"} numbers={Bool.False} />
 
 			<Heading id="how">How a room works</Heading>
 			<p>

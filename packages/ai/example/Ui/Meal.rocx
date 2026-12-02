@@ -16,7 +16,7 @@ Meal := [].{
 		(state!, set_state!) = create_signal!(idle)
 		read! = || {
 			answered : Try(Meal.Read, Http.Problem)
-			answered = Api.post_api_meal({}).send!({ text: described!() })
+			answered = Api.post_meal({}).send!({ text: described!() })
 			match answered {
 				Ok(meal) => set_state!(Done(meal))
 				Err(problem) => set_state!(Failed(explain(problem)))

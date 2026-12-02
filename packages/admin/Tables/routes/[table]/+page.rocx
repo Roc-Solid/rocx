@@ -12,7 +12,7 @@ import ../../Generated/Paths
 view! = |{ params }| {
 	search = use_search_params!()
 	listed! : () => TablesView.Listed
-	listed! = create_memo!(|| Api.get_api_table({ table: params.table }).with_query(search.all!()).read!())
+	listed! = create_memo!(|| Api.get_table({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame
 	frame! = create_memo!(|| Api.get_api({}).read!())
 	<>

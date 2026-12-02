@@ -24,11 +24,11 @@ view! = |_| {
 	address = use_search_params!()
 	days! = || address.get!("days") ?? ""
 	trends! : () => Plate.Trends
-	trends! = create_memo!(|| Api.get_api_trends({}).with_query(Query.given([("days", days!())])).read!())
+	trends! = create_memo!(|| Api.get_trends({}).with_query(Query.given([("days", days!())])).read!())
 	average! = || Plate.average(trends!().totals)
 	logged! = || Plate.logged(trends!().totals).len()
 	# The form starts at today and the latest weight as first read (one read, meant).
-	weigh = LiveForm.filled!(PlateForm.weight, Api.post_api_weights({}), untrack!(|| [("day", trends!().today), ("kg", trends!().weights.last().map_ok(|weight| Plate.number(weight.kg)) ?? "")]))
+	weigh = LiveForm.filled!(PlateForm.weight, Api.post_weights({}), untrack!(|| [("day", trends!().today), ("kg", trends!().weights.last().map_ok(|weight| Plate.number(weight.kg)) ?? "")]))
 	<section class="trends" class:stale={is_pending!(trends!)}>
 		<h1>Trends</h1>
 		<nav class="ranges" aria-label="How far back">

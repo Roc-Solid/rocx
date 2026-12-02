@@ -230,4 +230,4 @@ instead. None of it needed a change to the platform.
       `words`, `whole`, `sum`, `food`, `value`, `name`).
     - `Paths` has pages only (the endpoints are under `api/`: a path is a page or an endpoint,
       never both), so a form posting to one names it with
-      `Endpoint.url_of(Api.post_api_entries_delete({}))`.
+      `Endpoint.url_of(Api.post_entries_delete({}))`.

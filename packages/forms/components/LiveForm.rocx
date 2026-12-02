@@ -10,7 +10,7 @@ import forms.Issues
 ## with: what is typed in each field, which fields were left, whether it was sent, and what the
 ## endpoint refused, and from those, the issues to show at each field.
 ##
-##     live = LiveForm.of!(Signup.form, Api.post_api_signup({}))
+##     live = LiveForm.of!(Signup.form, Api.post_signup({}))
 ##     <form method="post" action={live.url()} novalidate>
 ##         <TextField live={live} name="email" label="Email" />
 ##     </form>

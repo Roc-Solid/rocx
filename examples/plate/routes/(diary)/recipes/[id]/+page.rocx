@@ -33,7 +33,7 @@ view! = |{ params, .. }| {
 	(query!, set_query!) = create_signal!(untrack!(words!))
 	create_render_effect!(words!, set_query!)
 	kitchen! : () => Try(Plate.Kitchen, Server.Problem)
-	kitchen! = create_memo!(|| Api.get_api_recipes_id({ id: params.id }).with_query(Query.given([("q", query!())])).send!({}))
+	kitchen! = create_memo!(|| Api.get_recipes_id({ id: params.id }).with_query(Query.given([("q", query!())])).send!({}))
 	search = { query!, set_query! }
 	<>{match kitchen!() {
 		Ok(found) => <Kitchen id={params.id} kitchen!={found} search={search} stale!={is_pending!(kitchen!)} />
@@ -52,7 +52,7 @@ Kitchen := [].{
 		# removal as a guess of its own in an optimistic store over the ingredients (D-181), so it
 		# shows at once, and sends it.
 		(ingredients!, set_ingredients!) = create_optimistic_store!(|| recipe!().ingredients)
-		send_remove! = use_action!(Api.post_api_ingredients_delete({}))
+		send_remove! = use_action!(Api.post_ingredients_delete({}))
 		removed! = |gone| {
 			set_ingredients!(|ingredients| ingredients.drop_if(|each| each.id == gone))
 			send_remove!({ id: gone })
@@ -61,18 +61,18 @@ Kitchen := [].{
 		serving! = || Plate.per_serving(whole!(), recipe!().servings)
 		weight! = || ingredients!().fold(0.0, |sum, each| sum + each.grams)
 		# The form starts at the recipe as it was first read (one read, meant), not as it is read again.
-		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_api_recipes_id({ id: id }), untrack!(|| [("name", recipe!().name), ("servings", recipe!().servings.to_str()), ("notes", recipe!().notes)]))
+		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_recipes_id({ id: id }), untrack!(|| [("name", recipe!().name), ("servings", recipe!().servings.to_str()), ("notes", recipe!().notes)]))
 		# Each food found is a form posting here. One the endpoint refuses (grams outside 0.1 to
 		# 20,000) says why under that food's form: the latest submission's refusal, by the food it sent.
-		adding = use_submission!(Api.post_api_recipes_id_ingredients({ id: id }))
-		add = Endpoint.url_of(Api.post_api_recipes_id_ingredients({ id: id }))
+		adding = use_submission!(Api.post_recipes_id_ingredients({ id: id }))
+		add = Endpoint.url_of(Api.post_recipes_id_ingredients({ id: id }))
 		refused! : I64 => Try(Str, [NotRefused])
 		refused! = |food|
 			match adding.error!() {
 				Ok(problem) if adding.field!("food") == food.to_str() => Ok(Kitchen.why(problem))
 				_ => Err(NotRefused)
 			}
-		remove = Endpoint.url_of(Api.post_api_ingredients_delete({}))
+		remove = Endpoint.url_of(Api.post_ingredients_delete({}))
 		<article class="kitchen" class:stale={stale!()}>
 			<Title>{recipe!().name} · Plate</Title>
 			<header>

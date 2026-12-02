@@ -24,8 +24,8 @@ ReactionBar := [].{
 		intl = I18n.intl(lang)
 		# The read named outside the memo: a computation's read that waits mustn't lose what it made.
 		at = { lang: I18n.tag(lang), slug }
-		counts = Api.get_api_posts_lang_slug_reactions(at)
-		sender = Api.post_api_posts_lang_slug_reactions(at)
+		counts = Api.get_posts_lang_slug_reactions(at)
+		sender = Api.post_posts_lang_slug_reactions(at)
 		toggles = use_submissions!(sender)
 		send! = use_action!(sender)
 		# The server's counts, each toggle on its way a guess over them.

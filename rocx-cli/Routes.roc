@@ -394,6 +394,17 @@ Routes := [].{
 		}
 	}
 
+	## The parts of a route's path its names are made of: an endpoint's without a leading `api/`,
+	## when more follows it (D-215), so routes/api/tasks/[id]/+server.roc is Api.get_tasks_id;
+	## routes/api/+server.roc, and routes/x/api/y/, keep theirs.
+	named_parts : Str, List(Str) -> List(Str)
+	named_parts = |kind, parts|
+		if kind == "server" and parts.len() > 1 and (parts.first() ?? "") == "api" {
+			parts.drop_first(1)
+		} else {
+			parts
+		}
+
 	## A directory as a word of a route's names: a param's or a group's brackets, and a leading dot
 	## or underscore, gone.
 	word_of : Str -> Str
@@ -520,7 +531,9 @@ Routes := [].{
 			# A module is named after its file's directories, groups too; Paths' name, after its path.
 			words = dirs.map(Routes.word_of)
 			stem = if (words.is_empty()) "Root" else Str.join_with(words.map(Routes.pascal), "")
-			path_words = parts.map(Routes.word_of)
+			# An endpoint's name in Api leaves out a leading api/ (D-215): routes/api/tasks/[id] is
+			# Api.get_tasks_id. Only the first part, and only with more after it.
+			path_words = Routes.named_parts(kind, parts).map(Routes.word_of)
 			named = if (path_words.is_empty()) "root" else Str.join_with(path_words, "_").replace_each("-", "_").replace_each(".", "_")
 			$made = $made.append({ file: path, kind, parts, dirs, module_name: "${stem}${Routes.pascal(kind)}", name: if (Routes.keywords.contains(named)) "${named}_" else named })
 		}
@@ -586,6 +599,20 @@ Routes := [].{
 				Ok(other) => return Err(Problem("routes/${page.file} and routes/${other.file} would both be Paths.${page.name}: rename one of their directories"))
 				Err(_) => {
 					$names = $names.append(page)
+				}
+			}
+		}
+		# Two endpoints of one name in Api (`routes/x/` and `routes/api/x/`, as Api leaves out a
+		# leading api/, D-215): their functions would clash, so one moves.
+		var $endpoints = []
+		for server in unsorted_servers {
+			match $endpoints.find_first(|other| other.name == server.name) {
+				Ok(other) => {
+					why = if ((other.parts.first() ?? "") == "api" or (server.parts.first() ?? "") == "api") ", as an endpoint's name in Api leaves out a leading api/ (D-215)" else ""
+					return Err(Problem("routes/${other.file} and routes/${server.file} would both be Api.…_${server.name} (Api.get_${server.name}, Api.post_${server.name}, …)${why}: move one of them, or rename one of their directories"))
+				}
+				Err(_) => {
+					$endpoints = $endpoints.append(server)
 				}
 			}
 		}
@@ -1631,9 +1658,28 @@ Routes := [].{
 
 	# ---- what the routes are written as ----
 
-	## An endpoint's name in Api: its method and its path's (`post_blog`, `get_blog_slug`).
+	## An endpoint's name in Api: its method and its path's, a leading api/ left out (`post_blog`,
+	## `get_blog_slug` for routes/api/blog/[slug]/, D-215).
 	api_name : Str, Str -> Str
 	api_name = |method, name| "${method.replace_first("!", "")}_${name}"
+
+	## The Api names an app's endpoints had before D-215, which kept a leading api/ in them
+	## (`get_api_tasks_id`), each with its name now (`get_tasks_id`): for `rocx check`'s message
+	## and `rocx check --fix` (`Retired`). An old name that is an endpoint's now isn't one.
+	renamed_api : Table, List(Source) -> List({ old : Str, new : Str })
+	renamed_api = |table, sources| {
+		now = table.servers.join_map(|server| Routes.contracted(sources, server).map(|method| Routes.api_name(method, server.name)))
+		table.servers
+			.keep_if(|server| Routes.named_parts("server", server.parts) != server.parts)
+			.join_map(
+				|server| {
+					# A keyword's name has an underscore after it (`if_`); `api_if` needs none.
+					bare = if (Routes.keywords.contains(server.name.drop_suffix("_"))) server.name.drop_suffix("_") else server.name
+					Routes.contracted(sources, server).map(|method| { old: Routes.api_name(method, "api_${bare}"), new: Routes.api_name(method, server.name) })
+				},
+			)
+			.keep_if(|each| !now.contains(each.old))
+	}
 
 	## The URL of a path, its params put in, as a Roc string literal.
 	url_of : List(Str) -> Str

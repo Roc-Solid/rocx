@@ -10,7 +10,7 @@ import ../Generated/Api
 SubscribeForm := [].{
 	view! : {} => Html
 	view! = |{}| {
-		subscribe = Api.post_api_subscribe({})
+		subscribe = Api.post_subscribe({})
 		submission = use_submission!(subscribe)
 		<form class="subscribe" method="post" action={Endpoint.url_of(subscribe)}>
 			<label for="subscribe-email">Get an email when an incident opens or closes</label>

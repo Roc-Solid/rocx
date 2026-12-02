@@ -11,7 +11,7 @@ import ../Generated/Styles
 ## The document: the reader's answers (GET /api/consent) given to everything inside, the banner until
 ## they answer, and the analytics script once they allow it.
 view! = |{ children, .. }| {
-	consent = Consented.store!({ state: Api.get_api_consent({}).read!(), endpoint: Api.post_api_consent({}) })
+	consent = Consented.store!({ state: Api.get_consent({}).read!(), endpoint: Api.post_consent({}) })
 	{ reopen!, .. } = consent
 	<>
 		<!doctype html>
@@ -27,7 +27,7 @@ view! = |{ children, .. }| {
 					<main>{...children}</main>
 					<footer><button type="button" class="settings" on:click={|| reopen!()}>Privacy settings</button></footer>
 					<ConsentScript purpose={Analytics} src="/analytics.js" forget={["acme_"]} />
-					<ConsentBanner title="Cookies" action={Endpoint.url_of(Api.post_api_consent({}))} accept="Allow all" reject="Only necessary" labels={[(Analytics, "Analytics"), (Marketing, "Marketing")]}>
+					<ConsentBanner title="Cookies" action={Endpoint.url_of(Api.post_consent({}))} accept="Allow all" reject="Only necessary" labels={[(Analytics, "Analytics"), (Marketing, "Marketing")]}>
 						Acme counts visits to make the app better, and shows videos from another site.
 						<a href={Paths.privacy}>Privacy</a>
 					</ConsentBanner>

@@ -41,14 +41,14 @@
 			"} else if (segments == [\"api\", \"facts\"])",
 			"params = {}",
 			"if (method == Get)",
-			"Endpoint.respond!(Handlers.get_api_facts",
+			"Endpoint.respond!(Handlers.get_facts",
 			"} else {",
 			"Endpoint.not_allowed",
 			"}",
 			"} else if (segments == [\"api\", \"shout\"])",
 			"params = {}",
 			"if (method == Post)",
-			"Endpoint.respond!(Handlers.post_api_shout",
+			"Endpoint.respond!(Handlers.post_shout",
 			"} else {",
 			"Endpoint.not_allowed",
 			"}",
@@ -185,7 +185,7 @@
 			"set_heard!([])",
 			"set_state!(Listening)",
 			"Endpoint.listen!(",
-			"Api.events_api_count_to(",
+			"Api.events_count_to(",
 			"|event|",
 			"match event {",
 			"Event(counted) =>",
@@ -196,12 +196,12 @@
 			"}"
 		] },
 		{ "name": "endpoint_api", "file": "site/Generated/Api.roc", "lines": [
-			"post_api_shout : ",
-			"post_api_shout = ",
-			"get_api_shout_word : ",
-			"get_api_shout_word = "
+			"post_shout : ",
+			"post_shout = ",
+			"get_shout_word : ",
+			"get_shout_word = "
 		] },
-		{ "name": "endpoint_handlers", "file": "site/Generated/Handlers.roc", "lines": ["post_api_shout = ", "get_api_shout_word = "] },
+		{ "name": "endpoint_handlers", "file": "site/Generated/Handlers.roc", "lines": ["post_shout = ", "get_shout_word = "] },
 		{ "name": "demo_shout", "file": "site/Demos/Shout.rocx" },
 		{ "name": "demo_count", "file": "site/Demos/Count.rocx" },
 		{ "name": "route_nav", "file": "site/Ui/Nav.roc", "pick": [
@@ -643,7 +643,7 @@
 			"text = draft!().trim()",
 			"if !text.is_empty() and state!() != Thinking {",
 			"posted : Try({}, Http.Problem)",
-			"posted = Api.post_api_chat_chat({ chat: chat }).send!({ text: text })",
+			"posted = Api.post_chat_chat({ chat: chat }).send!({ text: text })",
 			"match posted {",
 			"Ok({}) => {",
 			"set_state!(Thinking)",
@@ -967,9 +967,9 @@
 			")"
 		] },
 		{ "name": "components_planner", "file": "site/Demos/Planner.rocx", "pick": [
-			"moves = use_submissions!(Api.post_api_planner_move({}))",
-			"send! = use_action!(Api.post_api_planner_move({}))",
-			"week = Api.get_api_planner({})",
+			"moves = use_submissions!(Api.post_planner_move({}))",
+			"send! = use_action!(Api.post_planner_move({}))",
+			"week = Api.get_planner({})",
 			"(plans!, set_plans!) = create_optimistic_store!(|| week.read!())",
 			"move! = |move| {",
 			"set_plans!(|plans| PlannerDay.moved(plans, move))",
@@ -1137,7 +1137,7 @@
 		] },
 		{ "name": "channel_lobby", "file": "site/routes/api/platform/live/lobby/+server.roc" },
 		{ "name": "demo_lobby", "file": "site/Demos/Lobby.rocx", "pick": [
-			"lobby = Api.channel_api_platform_live_lobby({})",
+			"lobby = Api.channel_platform_live_lobby({})",
 			"create_effect!(",
 			"|| {},",
 			"|{}|",
@@ -1165,14 +1165,14 @@
 		{ "name": "endpoint_echo", "file": "site/routes/api/echo/[message]/+server.roc" },
 		{ "name": "members_read", "file": "site/routes/(members)/members/+page.rocx", "pick": [
 			"member! : () => Str",
-			"member! = || Api.get_api_members"
+			"member! = || Api.get_members"
 		] },
 		{ "name": "endpoint_members", "file": "site/routes/(members)/api/members/+server.roc" },
 		{ "name": "test_session", "file": "web/test/app/Profile.rocx" },
 		{ "name": "signals_echo", "file": "site/Demos/Echo.rocx" },
 		{ "name": "calls_component", "file": "site/Demos/Echo.rocx", "pick": [
 			"echo! : Str => Str",
-			"echo! = |message| Api.get_api_echo_message",
+			"echo! = |message| Api.get_echo_message",
 			"messages : List(Str)",
 			"messages = [",
 			"view! : {} => Html",

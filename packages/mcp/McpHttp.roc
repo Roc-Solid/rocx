@@ -78,11 +78,11 @@ McpHttp := [].{
 	openapi = || { params: OpenApi.body, body: OpenApi.body, answer: OpenApi.answer }
 
 	## An endpoint as a tool, from the function of its params that names it
-	## (`McpHttp.endpoint(Api.put_api_notes_id_tags, { name: "tag_note", description: "Sets a
+	## (`McpHttp.endpoint(Api.put_notes_id_tags, { name: "tag_note", description: "Sets a
 	## note's tags" }, McpHttp.openapi())`): the tool's arguments are one object, read as the
 	## path's params (`{ id : Str }`) and as the endpoint's body (`{ tags : List(Str) }`), so the
 	## model sends `{ "id": "7", "tags": ["work"] }`; its answer is the tool's. An endpoint of no
-	## params is the same (`Api.post_api_search`). It is sent as a handler sends it
+	## params is the same (`Api.post_search`). It is sent as a handler sends it
 	## (`.send!(arg)`): answered in-process, by its route, with the MCP request's headers (its
 	## `authorization`), so the endpoint's middleware decides, as it does for a script (D-103). A
 	## refusal (`NotFound`, `BadRequest`) goes back to the model as a tool error. A field of the body

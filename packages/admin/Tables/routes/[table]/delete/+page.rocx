@@ -14,10 +14,10 @@ import ../../../Generated/Paths
 view! = |{ params }| {
 	search = use_search_params!()
 	asked! : () => TablesView.Deleting
-	asked! = create_memo!(|| Api.get_api_table_delete({ table: params.table }).with_query(search.all!()).read!())
+	asked! = create_memo!(|| Api.get_table_delete({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame
 	frame! = create_memo!(|| Api.get_api({}).read!())
-	remove = Api.post_api_table_delete({ table: params.table })
+	remove = Api.post_table_delete({ table: params.table })
 	sent = use_submission!(remove)
 	<>
 		<Title>{"Delete ${asked!().title} · ${frame!().title}"}</Title>

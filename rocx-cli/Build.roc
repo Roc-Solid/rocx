@@ -1230,16 +1230,34 @@ Build := [].{
 			last == "build" or last == "dist" or last == Build.generated
 		}
 		shorthands = Build.header_names!(dir)
+		api = Build.renamed_api!(dir)
 		var $found = []
 		for path in Fs.files!(dir, ".roc", skip).concat(Fs.files!(dir, ".rocx", skip)) {
 			code = Fs.read_or_empty!(path)
 			if !(Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker) {
-				for problem in Retired.problems(code, { rocx: path.ends_with(".rocx"), shorthands }) {
+				for problem in Retired.problems(code, { rocx: path.ends_with(".rocx"), shorthands, api }) {
 					$found = $found.append("${Fs.relative(dir, path)}:${problem.line.to_str()}: ${problem.said}")
 				}
 			}
 		}
 		$found
+	}
+
+	## The Api names the app's endpoints had before D-215 (`get_api_tasks_id`), each with its name
+	## now (`get_tasks_id`): none when its routes can't be read, which the build says itself.
+	renamed_api! : Str => List({ old : Str, new : Str })
+	renamed_api! = |dir| {
+		routes = Fs.join([dir, "routes"])
+		match Routes.route_table(Routes.find_route_files!(routes)) {
+			Ok(table) => {
+				var $sources = []
+				for server in table.servers {
+					$sources = $sources.append({ file: server.file, defs: Routes.definitions(Fs.read_or_empty!(Fs.join([routes].concat(server.file.split_on("/"))))) })
+				}
+				Routes.renamed_api(table, $sources)
+			}
+			Err(_) => []
+		}
 	}
 
 	## What the app's header calls each package, with the folder its main.roc is in

@@ -19,7 +19,7 @@ import ../../../Ui/UpdateForm
 meta = { title: "Admin · Status" }
 
 view! = |_| {
-	read = Api.get_api_admin({})
+	read = Api.get_admin({})
 	admin! : () => Report.Admin
 	admin! = create_memo!(|| read.read!())
 	heard! : Channel.Event(Report.News) => {}
@@ -28,8 +28,8 @@ view! = |_| {
 			Resync | Message(_) => refresh!(admin!)
 			Refused(_, _) | Ended(_) => {}
 		}
-	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_api_live({}), heard!))
-	demo = Api.post_api_admin_demo({})
+	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_live({}), heard!))
+	demo = Api.post_admin_demo({})
 	switched = use_submission!(demo)
 	<div class="admin">
 		<Title>Admin · Status</Title>

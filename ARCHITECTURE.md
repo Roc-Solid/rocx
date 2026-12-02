@@ -62,7 +62,8 @@ path), `+middleware.roc` (runs around everything in its folder and below), and `
 that add nothing to the path. A path is a page or an endpoint: a page's endpoints live under `api/`
 at its path. rocx writes, in the app's `Generated/`: each route file as a module; `Routes.roc`, the
 router; `Paths.roc`, a function per page's path; `Api.roc`, the app's contract (each endpoint's
-method, URL and types, the same in both programs); `Handlers.roc`, each endpoint bound to its
+method, URL and types, the same in both programs, named by its method and path with a leading
+`api/` left out: `Api.get_tasks_id`, D-215); `Handlers.roc`, each endpoint bound to its
 handler (the server's alone); `Root.roc`, the page in its layouts (both programs); `App.roc`, the
 server's program. A `+mount.roc` puts a package's route tree at its folder's path (D-167): the tree
 (`packages/<pkg>/<Module>/routes/`) gets the same modules under `Generated/<Tree>/` (`AdminJobs`, from
@@ -342,6 +343,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-106 An answer of a handler's own is its `Ok`: `Try(Server.Response, Endpoint.Refusal)`
 - D-116 A plugin adds no routes: a package offers handlers, and every URL is a route file (changed by D-211)
 - D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500 (changed by D-208)
+- D-215 An endpoint's name in Api leaves out a leading `api/`
 
 ### The server
 

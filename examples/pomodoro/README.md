@@ -97,7 +97,7 @@ TODO.md.
 | One page, the same on the web and on Android | `routes/+page.rocx`; `rocx dev --android` |
 | A timer kept by a deadline, not by counting ticks | `create_effect!` + `set_interval!` + `Time.now_millis!` in `routes/+page.rocx`; `Pomodoro.left` |
 | A sound and a buzz, each from a plugin with a browser half and a phone half | `Audio.play!`, `Vibrate.pattern!` in the page; `plugins: [AudioPlayer.plugin(), Vibrator.plugin()]` in `main.roc`; the phone's `native/android/app/src/dev/rocx/phone/Calls.kt` |
-| An action without a form, and the reads it refreshes | `use_action!(Api.post_api_sessions({}))`; `today!` |
+| An action without a form, and the reads it refreshes | `use_action!(Api.post_sessions({}))`; `today!` |
 | `<Loading>` and `<Errored>` around a read | the "today" section of `routes/+page.rocx` |
 | SVG, and a percentage width, drawn natively on the phone | the ring, and the bar's `style:width={Pomodoro.progress(…)}` |
 | The tab's title from the page, while the timer runs | `<Title>` in `routes/+page.rocx` |

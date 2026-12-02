@@ -254,23 +254,30 @@ modules: a contract that both programs share, and the handlers only the server h
 get! : { request : Server.Request, params : { board : Str }, context : Middlewares.Member } => Try(Board.Data, Endpoint.Refusal)
 
 # Generated/Api.roc, the contract: the same in the browser's copy; any module may import it
-get_api_b_board : { board : Str } -> Endpoint(context, {}, Board.Data)
-get_api_b_board = |params| Endpoint.remote("GET", "/api/b/${Server.encode_segment(params.board)}")
+get_b_board : { board : Str } -> Endpoint(context, {}, Board.Data)
+get_b_board = |params| Endpoint.remote("GET", "/api/b/${Server.encode_segment(params.board)}")
 
 # Generated/Handlers.roc, the server's alone: what Routes answers with
-get_api_b_board = |params| Endpoint.bind(Api.get_api_b_board(params), |request, context, {}| MembersApiBBoardServer.get!({ request, params, context }))
+get_b_board = |params| Endpoint.bind(Api.get_b_board(params), |request, context, {}| MembersApiBBoardServer.get!({ request, params, context }))
 
 # a page reads it; any module's handler (an MCP server's tools too) sends it, in-process, through
 # the route and its middleware (D-102)
-board = Api.get_api_b_board({ board: "launch" }).read!()
-sent = Api.get_api_b_board({ board: "launch" }).send!({})      # Try(Board.Data, Server.Problem)
+board = Api.get_b_board({ board: "launch" }).read!()
+sent = Api.get_b_board({ board: "launch" }).send!({})      # Try(Board.Data, Server.Problem)
 ```
 
 **`Generated/Api`** says what each endpoint is: its method, its URL, and the types its handler's
 annotation gives (its params, its body, its answer; a channel's `Channel(who, message, said)`;
 what `events!` streams). Its context type is left open. It imports the modules those types name,
 and no route file. So a store module, a job, an actor or another route can import it and call
-`Api.channel_api_b_board({ board }).publish!(news)` with full types.
+`Api.channel_b_board({ board }).publish!(news)` with full types.
+
+Each endpoint is named by its method and its path's parts, a leading `api/` left out (D-215):
+`get_b_board` for `get!` in `routes/(members)/api/b/[board]/`, `post_tasks_toggle` for `post!` in
+`routes/api/tasks/toggle/`. Only the first part goes, and only with more after it:
+`routes/api/+server.roc` is `get_api`, and `routes/admin/api/stats/` is `get_admin_api_stats`. Two
+endpoints that would have one name (`routes/x/` and `routes/api/x/`) are refused by every build,
+which names both files.
 
 A page's endpoints are under `api/` at the page's path (D-100): a path is a page or an endpoint,
 and a folder with both is refused by every build (D-172).
@@ -299,8 +306,8 @@ get! = |{ params, .. }| Ok(Status.detail!(params.id)?)
 Params : { id : I64 }
 
 # Generated/Api.roc
-get_api_monitors_id : { id : I64 } -> Endpoint(context, {}, Report.Detail)
-get_api_monitors_id = |params| Endpoint.remote("GET", "/api/monitors/${Server.encode_param(params.id)}")
+get_monitors_id : { id : I64 } -> Endpoint(context, {}, Report.Detail)
+get_monitors_id = |params| Endpoint.remote("GET", "/api/monitors/${Server.encode_param(params.id)}")
 ```
 
 **`Generated/Handlers`** binds each contract to its handler with `Endpoint.bind`, so the compiler
@@ -891,7 +898,7 @@ post! = |{ request, body, .. }|
 		Ok(upload) =>
 			match Storage.put_upload!(bucket, "photos/${upload.name}", upload) {
 				Ok({}) => {
-					Router.revalidate!([Endpoint.url_of(Api.get_api_photos({}))])
+					Router.revalidate!([Endpoint.url_of(Api.get_photos({}))])
 					Ok(body.title)
 				}
 				Err(_) => Err(Status(503, "the photo wasn't kept"))

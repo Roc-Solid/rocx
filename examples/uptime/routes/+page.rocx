@@ -43,7 +43,7 @@ view! = |_| {
 			}
 			Refused(_, _) | Ended(_) => set_live!(Bool.False)
 		}
-	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_api_live({}), heard!))
+	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_live({}), heard!))
 	<div class="status" class:stale={is_pending!(overview!)}>
 		{<Banner banner={overview!().banner} />}
 		<p class="live">

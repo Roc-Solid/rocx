@@ -9,7 +9,7 @@ import RowPage
 ## `RowPage`, given what the form's latest submission says: why it was refused, with its fields as
 ## they were sent, and whether it is on its way.
 ##
-##     <RowForm row={row!()} title={frame!().title} home={Paths.root} send={Api.post_api_table_row({ table })} />
+##     <RowForm row={row!()} title={frame!().title} home={Paths.root} send={Api.post_table_row({ table })} />
 RowForm := [].{
 	view! : { row : TablesView.Row, title : Str, home : Str, send : Endpoint(c, {}, Server.Response) } => Html
 	view! = |{ row, title, home, send }| {

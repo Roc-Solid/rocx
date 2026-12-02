@@ -24,7 +24,7 @@ CardTile := [].{
 	view! = |{ card!, shared }| {
 		{ board, board!, dragging!, set_dragging!, over!, set_over!, others!, .. } = shared
 		# Its card's: a row per card id, so the id read once is meant.
-		archives = use_submissions!(Api.post_api_b_board_cards_card_archive({ board: board, card: Board.card_number(untrack!(|| card!().id)) }))
+		archives = use_submissions!(Api.post_b_board_cards_card_archive({ board: board, card: Board.card_number(untrack!(|| card!().id)) }))
 		refused_archives! = || Shared.refused(archives.all!().keep_if(|sent| sent.input.map_ok(|input| input.archived) ?? Bool.False))
 		# The drag's end, whether dropped or called off (Escape). A drop that moves this tile to
 		# another column removes it before its dragend: the column's drop handler clears these too.

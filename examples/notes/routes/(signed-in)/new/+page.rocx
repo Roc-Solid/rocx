@@ -13,12 +13,12 @@ meta = { title: "New note · Notes" }
 
 view! = |_| {
 	# Who is writing (`GET /api/new`), for the bar.
-	blank! = create_memo!(|| Api.get_api_new({}).read!())
-	saving = use_submission!(Api.post_api_new({}))
+	blank! = create_memo!(|| Api.get_new({}).read!())
+	saving = use_submission!(Api.post_new({}))
 	<div>
 		{Topbar.view({ email: blank!().email, query: "" })}
 		<main id="main" class="page">
-			<form method="post" action={Endpoint.url_of(Api.post_api_new({}))} class="sheet">
+			<form method="post" action={Endpoint.url_of(Api.post_new({}))} class="sheet">
 				<Editor title={saving.field!("title")} body={saving.field!("body")} tags={saving.field!("tags")} />
 				{match saving.error!() {
 					Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>

@@ -13,7 +13,7 @@ meta = { title: "Host a game" }
 ## marked (`?made=<id>`). The sets are read in a memo and shown where they are read.
 view! = |_| {
 	sets! : () => List({ id : I64, title : Str, blurb : Str, questions : I64 })
-	sets! = create_memo!(|| Api.get_api_host({}).read!())
+	sets! = create_memo!(|| Api.get_host({}).read!())
 	search = use_search_params!()
 	made! = || search.get!("made") ?? ""
 	<>
@@ -29,7 +29,7 @@ view! = |_| {
 						<h2>{set.title}</h2>
 						<p class="blurb">{set.blurb}</p>
 						<p class="count">{if (set.questions == 1) "1 question" else "${set.questions.to_str()} questions"}</p>
-						<form method="post" action={Endpoint.url_of(Api.post_api_rooms({}))}>
+						<form method="post" action={Endpoint.url_of(Api.post_rooms({}))}>
 							<input type="hidden" name="set" value={set.id.to_str()} />
 							<button type="submit" aria-label={"Open a room for ${set.title}"}>Open a room</button>
 						</form>

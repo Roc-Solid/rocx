@@ -20,13 +20,13 @@ Diary := [].{
 	view! = |{ day!, stale! }| {
 		# The day's entries, each removal on its way a guess of its own over them.
 		(entries!, set_entries!) = create_optimistic_store!(|| day!().entries)
-		send_remove! = use_action!(Api.post_api_entries_delete({}))
+		send_remove! = use_action!(Api.post_entries_delete({}))
 		removed! = |id| {
 			set_entries!(|entries| entries.drop_if(|entry| entry.id == id))
 			send_remove!({ id: id })
 		}
 		label! = || Plate.day_label(day!().day, day!().today)
-		remove = Endpoint.url_of(Api.post_api_entries_delete({}))
+		remove = Endpoint.url_of(Api.post_entries_delete({}))
 		<section class="diary" class:stale={stale!()} aria-labelledby="day-name">
 			<Title>{label!()} · Plate</Title>
 			<nav class="days" aria-label="Days">

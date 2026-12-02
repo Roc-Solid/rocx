@@ -17,7 +17,7 @@ import ../components/Avatar
 ## it, the lists down the side with their scroll (D-040); the runtime marks the list you are on
 ## (`aria-current`, D-086).
 view! = |{ meta, children, .. }| {
-	team = Api.get_api_team({})
+	team = Api.get_team({})
 	team! = create_memo!(|| team.read!())
 	story! = create_memo!(|| Router.location!().path.starts_with("/__rocx/stories/"))
 	<>

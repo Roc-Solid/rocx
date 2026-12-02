@@ -13,13 +13,13 @@ meta = { title: "Join · Board" }
 
 ## Everyone who has joined (`GET /api/join`): the quick picks.
 people! : () => List(Board.Person)
-people! = || Api.get_api_join({}).read!()
+people! = || Api.get_join({}).read!()
 
 view! = |_| {
 	search = use_search_params!()
 	# Where `?then=` says to go after, if it is a path on this site; the front page otherwise.
 	then! = || Board.after_join(search.get!("then") ?? "")
-	joining = use_submission!(Api.post_api_join({}))
+	joining = use_submission!(Api.post_join({}))
 	<main class="join">
 		<h1><span class="mark" aria-hidden="true">▲</span> Board</h1>
 		<p class="lead">Who are you? Pick a name and a colour: that's you on every board, for everyone else to see.</p>
@@ -29,7 +29,7 @@ view! = |_| {
 				<ul>
 					{...people!().map(|person|
 						<li key={person.id}>
-							<form method="post" action={Endpoint.url_of(Api.post_api_join({}))}>
+							<form method="post" action={Endpoint.url_of(Api.post_join({}))}>
 								<input type="hidden" name="name" value={person.name} />
 								<input type="hidden" name="color" value={person.color} />
 								<input type="hidden" name="then" value={then!()} />
@@ -43,7 +43,7 @@ view! = |_| {
 				</ul>
 			</section>
 		}}
-		<form class="new" method="post" action={Endpoint.url_of(Api.post_api_join({}))}>
+		<form class="new" method="post" action={Endpoint.url_of(Api.post_join({}))}>
 			<h2>Someone new</h2>
 			<input type="hidden" name="then" value={then!()} />
 			<label for="join-name">Your name</label>

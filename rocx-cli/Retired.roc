@@ -4,7 +4,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214), each found at its line with what to write instead. `rocx build` (and
+## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215), each found at its line with what to write instead. `rocx build` (and
 ## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
 ## package doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
@@ -40,7 +40,9 @@ Retired := [].{
 	## How a module is read: as a .rocx file or as Roc, and what the app's header calls each package
 	## (`{ name: "g", folder: "guard" }` for `g: "…/packages/guard/main.roc"`: a package is the folder
 	## its main.roc is in) and its platform (`folder: "pf"`). With none, each is called by its folder.
-	Reading : { rocx : Bool, shorthands : List({ name : Str, folder : Str }) }
+	## `api`: the Api names the app's endpoints had before D-215 (`get_api_tasks_id`), each with its
+	## name now (`get_tasks_id`), from its routes (`Routes.renamed_api`).
+	Reading : { rocx : Bool, shorthands : List({ name : Str, folder : Str }), api : List({ old : Str, new : Str }) }
 
 	## A call or record an option was taken from (D-170, D-171, D-177), by how it starts (only at a
 	## line's start when `first`), how deep its options sit past that, and the call whose options they
@@ -65,12 +67,12 @@ Retired := [].{
 					Err(_) => line
 				},
 		)
-		if retired_in(Loosely({ text: source, openers: known }), reading.shorthands, names_in(uncommented, reading.shorthands, Bool.False)).is_empty() {
+		if retired_in(Loosely({ text: source, openers: known }), reading.shorthands, { ..names_in(uncommented, reading.shorthands, Bool.False), api: reading.api }).is_empty() {
 			return []
 		}
 		raw = Text.lines(source)
 		lines = code_lines(source, reading.rocx)
-		names = names_in(lines, reading.shorthands, defines(lines, "with_fields"))
+		names = { ..names_in(lines, reading.shorthands, defines(lines, "with_fields")), api: reading.api }
 		header = header_lines(lines)
 		looked_for = known.concat(bound_openers(lines, known))
 		var $found = []
@@ -90,7 +92,7 @@ Retired := [].{
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), own_with_fields : Bool, old_transaction : Bool }
+	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), own_with_fields : Bool, old_transaction : Bool }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -103,7 +105,9 @@ Retired := [].{
 	##
 	## `Phrases`: each `old` of `phrases` in the code (where a name starts, or anywhere when it
 	## starts with `.`, a method's call) becomes its `new`.
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction]
+	##
+	## `ApiNames`: each old Api name (`Api.get_api_tasks_id`) becomes its name now (`Api.get_tasks_id`).
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -275,6 +279,7 @@ names_in = |lines, shorthands, own_with_fields| {
 	guard = called_in(shorthands, "guard")
 	push = called_in(shorthands, "push")
 	{
+		api: [],
 		http: imported_as(lines, pf, "Http"),
 		search: imported_as(lines, pf, "Search"),
 		log: imported_as(lines, pf, "Log"),
@@ -573,6 +578,7 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["Time.now_millis!({})", "Time.now_nanos!({})", "Router.location!({})", "Router.is_routing!({})", "Router.use_search_params!({})", "use_search_params!({})", "Search.query!({})", "Search.path!({})", "Server.flash!({})", "Server.request!({})", "Browser.languages!({})", "Html.empty({})", "Html.doctype({})", "Events.none({})", "Middleware.same_origin({})", "Db.connected!({})", "Db.engine!({})", "Env.dev!({})", "Env.debug!({})", "Env.public_url!({})", "P256.generate!({})", "Plugin.stopping!({})", "Trace.current!({})", "Auth.back_to_app({})", "Auth.providers!({})", "Auth.dev_sign_in!({})", "Chrome.find!({})", "Cron.schedules!({})", "Job.kinds!({})", "Job.keeps!({})", "Job.counts!({})", "AudioPlayer.plugin({})", "LocalStore.plugin({})", "Vibrator.plugin({})", "Local.loaded!({})", "FeatureFlags.plugin({})", "FeatureFlags.env!({})", "FeatureFlags.overrides!({})", "FeatureFlags.settings!({})", "McpHttp.openapi({})", "Otel.middleware({})", "Mirror.empty({})", "Push.keys!({})", "Push.public_key!({})", "Slack.client!({})"]), said: "a function with no arguments takes () now (D-214), and is called with nothing: Time.now_millis!(), Env.dev!(), Db.engine!(), Html.empty(), Router.location!(), AudioPlayer.plugin(); one that takes a record of options (Email.plugin({}), Otel.plugin({})), an endpoint's params (Api.get_x({})) or a component's props still takes it", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["client_id!: |{}|", "client_secret!: |{}|", "app_secret!: |{}|", "cookie_domain!: |{}|", "key!: |{}|", "smtp_url!: |{}|", "headers!: |{}|", "keys!: |{}|", "bot_token!: |{}|", "app_token!: |{}|", "signing_secret!: |{}|", "secret_key!: |{}|", "webhook_secret!: |{}|"]), said: "a function an option takes with no arguments is written || now (D-214): client_id!: || Env.var!(\"ACME_ID\") ?? \"\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: names.old_transaction and anywhere(["Db.transaction!("]), said: "Db.transaction! takes a function of no arguments now (D-214): Db.transaction!(|| { … })", rewrite: Some(Transaction) },
+		{ since: "2026.12.02", found: anywhere(names.api.map(|each| "Api.${each.old}")), said: "an endpoint's name in Api leaves out a leading api/ now (D-215): Api.get_tasks_id for routes/api/tasks/[id]/+server.roc, where it was Api.get_api_tasks_id", rewrite: Some(ApiNames) },
 		{ since: "2026.12.02", found: anywhere(["name = |{}| \""]), said: "an actor kind's name takes () now (D-214): name = || \"room\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["Auth.provider_route!(", "Auth.callback_route!(", "Auth.link_route!(", "Auth.dev_route!(", "Auth.app_route!("]), said: "the sign-in steps that let someone in are methods of the app's Auth.Steps now (D-211), made once with its providers and admit!: in Accounts, steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! }); a route file calls Accounts.steps.callback_route!(request, params.provider), Accounts.steps.provider_route!(request, params.provider), Accounts.steps.link_route!(request), Accounts.steps.dev_route!(request) or Accounts.steps.app_route!(request, params.step)", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
@@ -766,7 +772,7 @@ fixed_rules = |source, reading, plan| {
 		$lines = $lines.append({ from: $from, text })
 		$from = $from + text.to_utf8().len() + 1
 	}
-	mod = { raw, code, lines: $lines, reading, names: names_in(split, reading.shorthands, defines(split, "with_fields")), plan }
+	mod = { raw, code, lines: $lines, reading, names: { ..names_in(split, reading.shorthands, defines(split, "with_fields")), api: reading.api }, plan }
 	wanted = Retired.rules.keep_if(|rule| found.contains(rule.said)).join_map(
 		|rule|
 			match rule.rewrite {
@@ -776,7 +782,7 @@ fixed_rules = |source, reading, plan| {
 	)
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames] {
 		if wanted.contains(rewrite) {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
@@ -848,6 +854,7 @@ rewritten = |rewrite, mod| {
 		JobKeys => { edits: job_keys(mod), needs: [] }
 		Transaction => { edits: transactions(mod), needs: [] }
 		Phrases => { edits: phrases.join_map(|phrase| phrased(mod, phrase)), needs: [] }
+		ApiNames => { edits: mod.names.api.join_map(|each| phrased(mod, { old: "Api.${each.old}", new: "Api.${each.new}", said: "Api.${each.old} → Api.${each.new} (D-215)" })), needs: [] }
 	}
 }
 
@@ -1858,7 +1865,7 @@ offset_at = |bytes, line, column| {
 
 ## How the expects read a module: as Roc, with no header (each package called by its folder).
 roc : Retired.Reading
-roc = { rocx: Bool.False, shorthands: [] }
+roc = { rocx: Bool.False, shorthands: [], api: [] }
 
 expect Retired.problems("import pf.OpenApi\n\nx = 1\n", roc).map(|found| found.line) == [1]
 expect Retired.problems("## Was pf.OpenApi: import pf.OpenApi\n", roc).is_empty()
@@ -1960,7 +1967,7 @@ expect Retired.problems("app [program] {\n\tlocal: \"../../packages/local/main.r
 # `{…}` are.
 expect {
 	given = "import pf.Endpoint\n\nPage := [].{\n\tview! = |_| {\n\t\t<main title=\"Html.flag(x) and Solid.latest!(y)\">\n\t\t\t<p>import pf.Store, then Server.without_cookie(a, b)</p>\n\t\t\t<code>{\"Html.on_frame(tick!)\"}</code>\n\t\t\t<form action={Endpoint.url_of(Endpoint.with_fields(toggle, { id: 7 }))}></form>\n\t\t\t{Solid.latest!(sum!)}\n\t\t</main>\n\t}\n}\n"
-	Retired.problems(given, { rocx: Bool.True, shorthands: [] }).map(|found| found.line) == [8, 9]
+	Retired.problems(given, { rocx: Bool.True, shorthands: [], api: [] }).map(|found| found.line) == [8, 9]
 }
 # with_fields is pf.Endpoint's: called on a value only where the module imports it and has no
 # with_fields of its own, or as Endpoint's.
@@ -1972,9 +1979,9 @@ expect Retired.problems("import pf.Endpoint\n\nForm := [].{\n\twith_fields = |fo
 expect {
 	shorthands = [{ name: "g", folder: "guard" }, { name: "guard", folder: "acme_guard" }, { name: "p", folder: "pf" }]
 	given = "import g.FlagStore\nimport g.Guard\nimport guard.Flags\nimport p.Store\nimport p.Solid exposing [latest!]\n\nm = Guard.maintenance(x)\n"
-	Retired.problems(given, { rocx: Bool.False, shorthands }).map(|found| found.line) == [1, 4, 5, 7]
+	Retired.problems(given, { rocx: Bool.False, shorthands, api: [] }).map(|found| found.line) == [1, 4, 5, 7]
 }
-expect Retired.problems("import store.Local\nimport local.Local\n", { rocx: Bool.False, shorthands: [{ name: "store", folder: "local" }, { name: "local", folder: "acme_local" }] }).map(|found| found.line) == [1]
+expect Retired.problems("import store.Local\nimport local.Local\n", { rocx: Bool.False, shorthands: [{ name: "store", folder: "local" }, { name: "local", folder: "acme_local" }], api: [] }).map(|found| found.line) == [1]
 # A record bound at a line's start to the name a plugin's call is given whole: its fields are the
 # plugin's options. One bound inside a function, or given to no such call, is its own.
 expect Retired.problems("ai_options = {\n\tmodel: \"x\",\n\tkey: k,\n}\n\nprogram = App.program({ plugins: [Ai.plugin(ai_options)] })\n", roc).map(|found| found.line) == [2, 3]
@@ -1985,7 +1992,7 @@ expect Retired.problems("options = { key: 1 }\nother = { key: 2 }\nx = Ai.plugin
 
 ## How the expects read an app's module: its header names each package by its folder.
 an_app : Retired.Reading
-an_app = { rocx: Bool.False, shorthands: ["pf", "forms", "intl", "guard", "audio", "vibrate", "local"].map(|folder| { name: folder, folder }) }
+an_app = { rocx: Bool.False, shorthands: ["pf", "forms", "intl", "guard", "audio", "vibrate", "local"].map(|folder| { name: folder, folder }), api: [] }
 
 ## The expects' app's targets: time, flags and device added beside the packages the code comes from.
 aims_all : Retired.Plan
@@ -2108,3 +2115,11 @@ expect Retired.problems("import PostHog\n\na = PostHog.capture_for!(id, \"x\", {
 expect Retired.fixed("import push.Push\n\na = Push.subscribe_route!(request, \"\")\nb = Push.unsubscribe_route!(request, \"\")\n", roc, aims_all).text == "import push.Push\n\na = Push.subscribe_route!(request, Nobody)\nb = Push.unsubscribe_route!(request, Nobody)\n"
 expect Retired.problems("import push.Notification\nimport push.Options\n\nn = Notification.new(\"a\", \"b\")\no = Options.defaults\n", roc).map(|found| found.line) == [4, 5]
 expect Retired.problems("import flags.FeatureFlags\n\na = FeatureFlags.set!(\"beta\", Flags.on)\nb = FeatureFlags.reset!(\"beta\")\nc = FeatureFlags.set!(Features.beta, Flags.on)\n", roc).map(|found| found.line) == [3, 4]
+
+# D-215: an endpoint's name in Api leaves out a leading api/; only the app's old names are said,
+# not a name that goes on past one (get_api_tasks_id_tags) or one that is an endpoint's now.
+an_api : Retired.Reading
+an_api = { ..roc, api: [{ old: "get_api_tasks_id", new: "get_tasks_id" }, { old: "post_api_tasks", new: "post_tasks" }] }
+expect Retired.problems("a = Api.get_api_tasks_id({ id }).read!()\nb = Api.get_api_tasks_id_tags({ id })\nc = Api.get_tasks_id({ id })\n# Api.post_api_tasks\n", an_api).map(|found| found.line) == [1]
+expect Retired.fixed("a = Api.get_api_tasks_id({ id }).read!()\nb = Api.post_api_tasks({}).send!(x)\nc = Api.get_api_tasks_id_tags({ id })\n", an_api, aims_all).text == "a = Api.get_tasks_id({ id }).read!()\nb = Api.post_tasks({}).send!(x)\nc = Api.get_api_tasks_id_tags({ id })\n"
+expect Retired.fixed("<a href={Endpoint.url_of(Api.post_api_tasks({}))}>Add</a>\n", { ..an_api, rocx: Bool.True }, aims_all).text == "<a href={Endpoint.url_of(Api.post_tasks({}))}>Add</a>\n"

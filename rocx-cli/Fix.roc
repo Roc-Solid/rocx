@@ -24,6 +24,7 @@ Fix := [].{
 		main_path = Fs.join([home, "main.roc"])
 		aims = Retired.planned(Fs.read_or_empty!(main_path))
 		shorthands = Build.header_names!(home)
+		api = Build.renamed_api!(home)
 		skip = |path| {
 			last = Fs.basename(path)
 			last == "build" or last == "dist" or last == Build.generated
@@ -45,7 +46,7 @@ Fix := [].{
 			code = Fs.read_or_empty!(path)
 			generated = (Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker)
 			if !ignored.contains(path) and !generated {
-				done = Retired.fixed(code, { rocx: path.ends_with(".rocx"), shorthands }, aims)
+				done = Retired.fixed(code, { rocx: path.ends_with(".rocx"), shorthands, api }, aims)
 				if done.text != code {
 					match Fs.write!(path, done.text) {
 						Ok({}) => {}

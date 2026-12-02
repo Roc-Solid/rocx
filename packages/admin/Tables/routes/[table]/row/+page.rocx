@@ -11,11 +11,11 @@ import ../../../Generated/Paths
 view! = |{ params }| {
 	search = use_search_params!()
 	row! : () => TablesView.Row
-	row! = create_memo!(|| Api.get_api_table_row({ table: params.table }).with_query(search.all!()).read!())
+	row! = create_memo!(|| Api.get_table_row({ table: params.table }).with_query(search.all!()).read!())
 	frame! : () => TablesView.Frame
 	frame! = create_memo!(|| Api.get_api({}).read!())
 	<>
 		<Title>{"${row!().heading} · ${frame!().title}"}</Title>
-		<RowForm row={row!()} title={frame!().title} home={Paths.root} send={Api.post_api_table_row({ table: params.table })} />
+		<RowForm row={row!()} title={frame!().title} home={Paths.root} send={Api.post_table_row({ table: params.table })} />
 	</>
 }

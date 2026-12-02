@@ -115,7 +115,7 @@ actor only decides when to apply them. Every method's turn goes through `Rooms.t
 2. The method does its work: the room after it, and the reply.
 3. If the phase changed, the timer the old phase had is cancelled and one is set for the new phase's
    deadline (`me.after!`). When it fires, it calls `close` or `advance` like any other caller.
-4. If the room changed, the room's view is published on its channel (`Api.channel_api_rooms_code`),
+4. If the room changed, the room's view is published on its channel (`Api.channel_rooms_code`),
    which every host's screen and every phone follows.
 
 Who is here lives in the actor's state too, as packages/presence's `Room`: each tab that subscribes
@@ -184,7 +184,7 @@ Pinwheel met several gaps while it was built. All are fixed in the platform or i
 app uses the fixes:
 
 - A module below the routes can publish on a route's channel: `Rooms` imports `Generated/Api` and
-  publishes on `Api.channel_api_rooms_code`, typed. `Generated/Api` is the app's contract and imports
+  publishes on `Api.channel_rooms_code`, typed. `Generated/Api` is the app's contract and imports
   no route file, so there is no import cycle (D-037 in DECISIONS.md).
 - The browser's copy of `Generated/Api` has the same types as the server's, so the pages don't
   write an endpoint's answer type by hand.

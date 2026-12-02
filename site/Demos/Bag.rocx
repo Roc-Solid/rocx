@@ -26,7 +26,7 @@ Bag := [].{
 	## The server renders the bag with it, and puts the answer in the page, so the browser doesn't ask
 	## again.
 	reader! : () => Str
-	reader! = || Api.get_api_reader({}).read!()
+	reader! = || Api.get_reader({}).read!()
 
 	view! : {} => Html
 	view! = |{}| {

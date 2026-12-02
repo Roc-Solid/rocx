@@ -83,13 +83,13 @@ This is a reading of the EU's rules, not legal advice.
 5. The store, the banner and the scripts in the root layout:
 
    ```roc
-   consent = Consented.store!({ state: Api.get_api_consent({}).read!(), endpoint: Api.post_api_consent({}) })
+   consent = Consented.store!({ state: Api.get_consent({}).read!(), endpoint: Api.post_consent({}) })
    { reopen!, .. } = consent
    <ConsentContext value={consent}>
        …
        <button type="button" on:click={|| reopen!()}>Privacy settings</button>
        <ConsentScript purpose={Analytics} src="/analytics.js" forget={["ph_"]} />
-       <ConsentBanner title="Cookies" action={Endpoint.url_of(Api.post_api_consent({}))} accept="Allow all" reject="Only necessary">
+       <ConsentBanner title="Cookies" action={Endpoint.url_of(Api.post_consent({}))} accept="Allow all" reject="Only necessary">
            We'd like to count visits to make the app better. <a href="/privacy">More</a>
        </ConsentBanner>
    </ConsentContext>

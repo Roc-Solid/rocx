@@ -145,7 +145,7 @@ Presence := [].{
 	## The route's `on_open!` is `PresenceServer.watch!`. This tab says nothing to the room, and is
 	## not in it.
 	##
-	##     online = Presence.watch!(Api.channel_api_online({}))
+	##     online = Presence.watch!(Api.channel_online({}))
 	##     <AvatarStack faces!={(online.members!)().map(Wire.face)} />
 	watch! : Endpoint(c, {}, Channel(Wire.Member(d), Wire.Event(Wire.Meta(d)), Wire.Said(d))) => { members! : () => List(Room.Here(Wire.Meta(d))), synced! : () => Bool }
 		where [d.is_eq : d, d -> Bool, d.Json.Encodable([]), d.Json.Parseable([InvalidJson(Str)])]

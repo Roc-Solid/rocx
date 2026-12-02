@@ -13,7 +13,7 @@ import ../components/Avatar
 meta = { title: "Your lists" }
 
 view! = |_| {
-	team = Api.get_api_team({})
+	team = Api.get_team({})
 	team! = create_memo!(|| team.read!())
 	live = LiveForm.of!(TaskForm.new_list, Api.post_api({}))
 	me! = || Tasks.name_of(team!().people, team!().me)

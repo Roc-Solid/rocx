@@ -415,7 +415,7 @@ view! = |_|
 				<a href={"${Paths.platform_live}#channels"}>channel</a> instead:
 			</p>
 			<Code
-				source={"# routes/api/chat/[chat]/updates/+server.roc: the channel (Generated/Api's channel_api_chat_chat_updates)\nchannel! : { request : Server.Request, params : { chat : Str }, context : Me } => Try(Channel(Str, Tool.Update, []), Endpoint.Refusal)\n\n# where the work runs\nAgent.chat!(Team.assistant, conversation, {}, |heard|\n\tmatch heard {\n\t\tUpdate(update) => Ok(Endpoint.publish!(Api.channel_api_chat_chat_updates({ chat: chat }), update))\n\t\t_ => Ok({})\n\t})"}
+				source={"# routes/api/chat/[chat]/updates/+server.roc: the channel (Generated/Api's channel_chat_chat_updates)\nchannel! : { request : Server.Request, params : { chat : Str }, context : Me } => Try(Channel(Str, Tool.Update, []), Endpoint.Refusal)\n\n# where the work runs\nAgent.chat!(Team.assistant, conversation, {}, |heard|\n\tmatch heard {\n\t\tUpdate(update) => Ok(Endpoint.publish!(Api.channel_chat_chat_updates({ chat: chat }), update))\n\t\t_ => Ok({})\n\t})"}
 				numbers={Bool.False}
 			/>
 			<p>

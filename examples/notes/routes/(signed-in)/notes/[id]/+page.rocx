@@ -23,10 +23,10 @@ Params : { id : I64 }
 ## note that isn't there, or isn't yours (its endpoint refuses both alike, so nobody learns which
 ## ids are someone else's), is the app's error page, a 404 (the read fails the page).
 view! = |{ params }| {
-	me! = create_memo!(|| Api.get_api_me({}).read!())
-	note! = create_memo!(|| Api.get_api_notes_id({ id: params.id }).read!())
-	acting = use_submission!(Api.post_api_notes_id({ id: params.id }))
-	action = Endpoint.url_of(Api.post_api_notes_id({ id: params.id }))
+	me! = create_memo!(|| Api.get_me({}).read!())
+	note! = create_memo!(|| Api.get_notes_id({ id: params.id }).read!())
+	acting = use_submission!(Api.post_notes_id({ id: params.id }))
+	action = Endpoint.url_of(Api.post_notes_id({ id: params.id }))
 	<div>
 		<Title>{"${note!().title} · Notes"}</Title>
 		{Topbar.view({ email: me!().email, query: "" })}

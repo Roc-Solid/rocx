@@ -16,7 +16,7 @@ view! = |_| {
 	address = use_search_params!()
 	day! = || address.get!("day") ?? ""
 	meal! = || address.get!("meal") ?? ""
-	live = LiveForm.of!(PlateForm.barcode, Api.post_api_barcode({}))
+	live = LiveForm.of!(PlateForm.barcode, Api.post_barcode({}))
 	<section class="barcode">
 		<header>
 			<a class="back" href={Links.add({ day: day!(), meal: meal!(), query: "" })} aria-label="Back to the search">

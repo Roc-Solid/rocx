@@ -30,7 +30,7 @@ Params : { id : I64 }
 ## The task is its endpoint's, read in a memo (`detail!`), and read where it shows: when the
 ## runtime reads it again, what the page shows of it follows, the form kept as it is.
 view! = |{ params, .. }| {
-	read = Api.get_api_tasks_id({ id: params.id })
+	read = Api.get_tasks_id({ id: params.id })
 	detail! : () => Tasks.Detail
 	detail! = create_memo!(|| read.read!())
 	<Editor id={params.id} detail!={detail!()} />
@@ -49,12 +49,12 @@ Editor := [].{
 		task = untrack!(|| detail!().task)
 		ticked = if (task.done) [("done", "on")] else []
 		values = [("title", task.title), ("notes", task.notes), ("due", task.due), ("assignee", task.assignee)].concat(ticked)
-		live = LiveForm.filled!(TaskForm.editing, Api.post_api_tasks_id({ id: id }), values)
+		live = LiveForm.filled!(TaskForm.editing, Api.post_tasks_id({ id: id }), values)
 		list! = || detail!().list
 		# The delete, which the runtime sends (D-095): its answer is the list's id, and once it is in
 		# for this task, the page goes there, asking nothing of changes to a task that is gone. Its
 		# refusal shows under its button.
-		removal = use_submission!(Api.post_api_tasks_delete({}))
+		removal = use_submission!(Api.post_tasks_delete({}))
 		gone! = ||
 			match removal.input!() {
 				Ok(sent) if sent.id == id => removal.result!()
@@ -137,7 +137,7 @@ Editor := [].{
 					<a href={Paths.lists_id({ id: list!().id })}>Cancel</a>
 				</div>
 			</form>
-			<form class="delete" method="post" action={Endpoint.url_of(Api.post_api_tasks_delete({}))}>
+			<form class="delete" method="post" action={Endpoint.url_of(Api.post_tasks_delete({}))}>
 				<input type="hidden" name="id" value={id.to_str()} />
 				<button type="submit" disabled={removal.pending!()}>Delete this task</button>
 			</form>

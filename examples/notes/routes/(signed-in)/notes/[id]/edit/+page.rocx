@@ -21,15 +21,15 @@ Params : { id : I64 }
 ## The note, and who is editing it (`GET /api/me`), for the bar, each read in a memo. A note that
 ## isn't there, or isn't yours, is the app's error page, a 404 (the read fails the page).
 view! = |{ params }| {
-	me! = create_memo!(|| Api.get_api_me({}).read!())
-	note! = create_memo!(|| Api.get_api_notes_id({ id: params.id }).read!())
-	saving = use_submission!(Api.post_api_notes_id_edit({ id: params.id }))
+	me! = create_memo!(|| Api.get_me({}).read!())
+	note! = create_memo!(|| Api.get_notes_id({ id: params.id }).read!())
+	saving = use_submission!(Api.post_notes_id_edit({ id: params.id }))
 	typed! = |name, saved| if (saving.error!().is_ok()) saving.field!(name) else saved
 	<div>
 		<Title>{"Editing ${note!().title} · Notes"}</Title>
 		{Topbar.view({ email: me!().email, query: "" })}
 		<main id="main" class="page">
-			<form method="post" action={Endpoint.url_of(Api.post_api_notes_id_edit({ id: params.id }))} class="sheet">
+			<form method="post" action={Endpoint.url_of(Api.post_notes_id_edit({ id: params.id }))} class="sheet">
 				<Editor title={typed!("title", note!().title)} body={typed!("body", note!().body)} tags={typed!("tags", Note.tags_text(note!().tags))} />
 				{match saving.error!() {
 					Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>

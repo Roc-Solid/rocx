@@ -11,7 +11,7 @@ meta = { title: "Unsubscribe · Status" }
 
 view! = |_| {
 	search = use_search_params!()
-	unsubscribe = Api.post_api_unsubscribe({})
+	unsubscribe = Api.post_unsubscribe({})
 	submission = use_submission!(unsubscribe)
 	<section class="unsubscribe">
 		<Title>Unsubscribe · Status</Title>

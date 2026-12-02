@@ -9,7 +9,7 @@ view! = |_| {
 	# The chat's id (`GET /api`, a new one) and the notes so far (`GET /api/notes`), read where the
 	# chat uses them.
 	started! = create_memo!(|| Api.get_api({}).read!())
-	notes! = create_memo!(|| Api.get_api_notes({}).read!())
+	notes! = create_memo!(|| Api.get_notes({}).read!())
 	<main>
 		<h1>Notes assistant</h1>
 		<p>Claude, from a Roc Solid app's server (packages/ai): a chat whose model keeps your notes with the app's tools, and a meal read into a typed record.</p>

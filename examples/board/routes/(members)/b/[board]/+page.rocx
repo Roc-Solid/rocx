@@ -46,11 +46,11 @@ meta = { title: "Board" }
 ## For members only (its group's middleware), as the board's endpoints are.
 view! = |{ params }| {
 	board = params.board
-	read = Api.get_api_b_board({ board: board })
-	moves = use_submissions!(Api.post_api_b_board_move({ board: board }))
-	send_move! = use_action!(Api.post_api_b_board_move({ board: board }))
-	adds = use_submissions!(Api.post_api_b_board_cards({ board: board }))
-	add! = use_action!(Api.post_api_b_board_cards({ board: board }))
+	read = Api.get_b_board({ board: board })
+	moves = use_submissions!(Api.post_b_board_move({ board: board }))
+	send_move! = use_action!(Api.post_b_board_move({ board: board }))
+	adds = use_submissions!(Api.post_b_board_cards({ board: board }))
+	add! = use_action!(Api.post_b_board_cards({ board: board }))
 	# The board as it shows: the server's, each move on its way a guess of its own over it (D-181).
 	(board!, set_board!) = create_optimistic_store!(|| read.read!())
 	# A move, from a drop, a card's form or its keys: shown at once (`Board.moved` says where the card
@@ -87,12 +87,12 @@ view! = |{ params }| {
 			}
 			Refused(_, _) | Ended(_) => set_live!(Bool.False)
 		}
-	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_api_b_board({ board: board }), heard!))
+	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_b_board({ board: board }), heard!))
 
 	# Who is here (packages/presence): the board's room, on its channel (one stream with the board's
 	# own), and the card this tab has open as its `data`, said whenever that changes; `Away` while
 	# the tab is hidden (`<Document on:visibilitychange.visible>`, below: D-055).
-	here = Presence.join!(Api.channel_api_b_board_presence({ board: board }))
+	here = Presence.join!(Api.channel_b_board_presence({ board: board }))
 	create_effect!(|| open!(), |card| (here.update!)({ card: card }))
 
 	shared = {

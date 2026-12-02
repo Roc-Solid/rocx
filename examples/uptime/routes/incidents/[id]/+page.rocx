@@ -19,7 +19,7 @@ Params : { id : I64 }
 meta = { title: "Incident · Status" }
 
 view! = |{ params }| {
-	read = Api.get_api_incidents_id({ id: params.id })
+	read = Api.get_incidents_id({ id: params.id })
 	incident! : () => Report.Incident
 	incident! = create_memo!(|| read.read!())
 	heard! : Channel.Event(Report.News) => {}
@@ -29,7 +29,7 @@ view! = |{ params }| {
 			Message(news) => if (news.monitor == incident!().monitor) refresh!(incident!) else {}
 			Refused(_, _) | Ended(_) => {}
 		}
-	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_api_live({}), heard!))
+	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_live({}), heard!))
 	<Errored fallback={|failure, _| <Missing failure={failure} what="incident" />}>
 		<div class="incident-page">
 			<Title>{incident!().title} · Status</Title>

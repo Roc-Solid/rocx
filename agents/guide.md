@@ -66,8 +66,9 @@ rocx changes. Write the app's own notes outside that block.
   and gives its files a `+middleware.roc` and a `+layout.rocx` of their own.
 - **A path is a page or an endpoint, not both** (every build refuses a folder with both). A page's
   data and its forms' actions live at the same path under `routes/api/`: the page
-  `routes/lists/[id]/+page.rocx` reads `routes/api/lists/[id]/+server.roc` (`Api.get_api_lists_id`)
-  and its forms post there.
+  `routes/lists/[id]/+page.rocx` reads `routes/api/lists/[id]/+server.roc` (`Api.get_lists_id`:
+  an endpoint's name in Api is its method and its path, a leading `api/` left out) and its forms
+  post there.
   Endpoints whose URL is fixed by someone else (a webhook, an OAuth callback, `/.well-known/…`)
   stay where their URL must be.
 - Params are `Str` unless a type says otherwise: a handler's `params : { id : I64 }`, and a page's
@@ -198,9 +199,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   same. Don't wrap a view in `[data].map(|d| <View key={d} …/>)` to show a new answer: every
   refresh would remount the whole view.
 - Live updates: an endpoint's `events!` streams values; a page listens with
-  `Endpoint.listen!(Api.events_api_x({}), |heard| …)` inside an effect (it stops when the page
+  `Endpoint.listen!(Api.events_x({}), |heard| …)` inside an effect (it stops when the page
   goes) and `refresh!`es what the news is about, not everything. A channel (`channel!`) is
-  subscribed to the same way: `Endpoint.subscribe!(Api.channel_api_x(params), heard!)`.
+  subscribed to the same way: `Endpoint.subscribe!(Api.channel_x(params), heard!)`.
 
 ## Forms and actions
 

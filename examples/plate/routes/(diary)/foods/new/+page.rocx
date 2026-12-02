@@ -16,7 +16,7 @@ view! = |_| {
 	address = use_search_params!()
 	day! = || address.get!("day") ?? ""
 	meal! = || address.get!("meal") ?? ""
-	live = LiveForm.filled!(PlateForm.food, Api.post_api_foods_new({}), untrack!(|| [("per", "100"), ("barcode", address.get!("barcode") ?? "")]))
+	live = LiveForm.filled!(PlateForm.food, Api.post_foods_new({}), untrack!(|| [("per", "100"), ("barcode", address.get!("barcode") ?? "")]))
 	<section class="new-food">
 		<header>
 			<a class="back" href={Links.add({ day: day!(), meal: meal!(), query: "" })} aria-label="Back to the search">

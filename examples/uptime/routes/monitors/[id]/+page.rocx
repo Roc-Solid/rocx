@@ -27,7 +27,7 @@ meta = { title: "Monitor · Status" }
 
 view! = |{ params }| {
 	id = params.id
-	read = Api.get_api_monitors_id({ id: id })
+	read = Api.get_monitors_id({ id: id })
 	detail! : () => Report.Detail
 	detail! = create_memo!(|| read.read!())
 	heard! : Channel.Event(Report.News) => {}
@@ -37,7 +37,7 @@ view! = |{ params }| {
 			Message(news) => if (news.monitor == id) refresh!(detail!) else {}
 			Refused(_, _) | Ended(_) => {}
 		}
-	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_api_live({}), heard!))
+	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_live({}), heard!))
 	<Errored fallback={|failure, _| <Missing failure={failure} what="monitor" />}>
 		<article class="detail">
 			<Title>{detail!().monitor.name} · Status</Title>

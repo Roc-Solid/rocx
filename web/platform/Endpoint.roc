@@ -200,7 +200,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		}
 
 	## Its answer, a refusal as a value: `Ok(result)`, or `Err(Refused(404, why))` and the like
-	## (`Api.post_api_shout({}).send!({ word })`). From a handler, in the browser, the handler stops
+	## (`Api.post_shout({}).send!({ word })`). From a handler, in the browser, the handler stops
 	## until the answer is in, and runs again then; no answer at all (offline) shows the nearest
 	## <Errored>. A GET
 	## (`Api.get_board({}).send!({})`) is asked as `read!` asks it, while the page renders too, for a
@@ -220,7 +220,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		}
 
 	## In the browser, from a handler (an effect's `apply`, an event's): listens to an endpoint's events
-	## (server-sent events: its `events!`), as they come (`Api.events_api_count_to({ to }).listen!(heard!)`): `heard!` runs, as
+	## (server-sent events: its `events!`), as they come (`Api.events_count_to({ to }).listen!(heard!)`): `heard!` runs, as
 	## a handler does, for each event, typed, then once with `Ended`; or with what went wrong: a
 	## refusal (an answer that isn't a stream), no answer (offline, or a stream cut off), or an event
 	## it can't read.

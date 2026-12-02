@@ -19,7 +19,7 @@ get! = |{ context, .. }| {
 		("POST", "/api/shout", "{}", Endpoint.respond!(shout, posted("{}"), context)),
 	]
 	shouted =
-		match Api.get_api_shout_word({ word: "rocx" }).send!({}) {
+		match Api.get_shout_word({ word: "rocx" }).send!({}) {
 			Ok(word) => "${word.shouted}, ${word.bytes.to_str()} bytes"
 			Err(_) => "(no answer)"
 		}
@@ -28,6 +28,6 @@ get! = |{ context, .. }| {
 
 ## The shout endpoints, each Api's contract bound to its handler, as `Generated/Handlers` binds
 ## them (`Endpoint.bind`): this file can't import Handlers, which imports it.
-shout = Endpoint.bind(Api.post_api_shout({}), |request, context, body| ApiShoutServer.post!({ request, params: {}, context, body }))
+shout = Endpoint.bind(Api.post_shout({}), |request, context, body| ApiShoutServer.post!({ request, params: {}, context, body }))
 
-shout_word = |word| Endpoint.bind(Api.get_api_shout_word({ word: word }), |request, context, {}| ApiShoutWordServer.get!({ request, params: { word }, context }))
+shout_word = |word| Endpoint.bind(Api.get_shout_word({ word: word }), |request, context, {}| ApiShoutWordServer.get!({ request, params: { word }, context }))

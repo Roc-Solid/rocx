@@ -30,11 +30,11 @@ Planner := [].{
 
 	view! : {} => Html
 	view! = |{}| {
-		moves = use_submissions!(Api.post_api_planner_move({}))
-		send! = use_action!(Api.post_api_planner_move({}))
+		moves = use_submissions!(Api.post_planner_move({}))
+		send! = use_action!(Api.post_planner_move({}))
 		(dragging!, set_dragging!) = create_signal!("")
 		(over!, set_over!) = create_signal!("")
-		week = Api.get_api_planner({})
+		week = Api.get_planner({})
 		(plans!, set_plans!) = create_optimistic_store!(|| week.read!())
 		move! = |move| {
 			set_plans!(|plans| PlannerDay.moved(plans, move))

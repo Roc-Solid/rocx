@@ -118,7 +118,8 @@ and, not exposed, `FlashStore` (here the flash the page carried), `ErrorLog` and
 functions, [above](#the-pieces)).
 
 `Generated/Api` (written by rocx) is the app's contract: each endpoint's method, URL and
-types, the same in the browser's copy as on the server (D-037). The browser answers no requests:
+types, the same in the browser's copy as on the server (D-037). Each is named by its method and
+path, a leading `api/` left out (D-215): `Api.get_tasks_id` for `routes/api/tasks/[id]/`. The browser answers no requests:
 the server platform answers every endpoint, the GETs a page reads among them.
 
 ### What an app ships

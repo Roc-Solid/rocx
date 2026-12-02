@@ -24,18 +24,18 @@ period = |ending| if (ending) "It ends on" else "It renews on"
 
 view! = |_| {
 	# The account, as `GET /api/account` says.
-	me! = create_memo!(|| Api.get_api_account({}).read!())
+	me! = create_memo!(|| Api.get_account({}).read!())
 	# The card and the invoices, as `GET /api/billing` says (asked of Stripe).
-	paid! = create_memo!(|| Api.get_api_billing({}).read!())
+	paid! = create_memo!(|| Api.get_billing({}).read!())
 	# A subscription that hasn't ended, which may be cancelled or kept.
 	live! = create_memo!(|| !me!().plan.is_empty() and me!().status != "canceled" and me!().status != "incomplete_expired")
-	keep = Api.post_api_billing_keep({})
+	keep = Api.post_billing_keep({})
 	keeping = use_submission!(keep)
-	cancel = Api.post_api_billing_cancel({})
+	cancel = Api.post_billing_cancel({})
 	cancelling = use_submission!(cancel)
-	portal = Api.post_api_billing_portal({})
+	portal = Api.post_billing_portal({})
 	opening = use_submission!(portal)
-	card = Api.post_api_billing_card({})
+	card = Api.post_billing_card({})
 	changing = use_submission!(card)
 	<main>
 		<h1>Your account</h1>

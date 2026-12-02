@@ -14047,3 +14047,73 @@ checking clean afterwards (quiz too, but for its U64 arithmetic with `Time.now_m
 which `--fix` can't decide); `just check`, `just test-rocx`, `just test-web`, `just test-server`,
 `just examples`, `just examples-release`, `just lint-rust`, `just conformance --check`, and the
 playground's test (`site/test/site.test.mjs`).
+
+## D-215 An endpoint's name in Api leaves out a leading `api/`
+
+**Status.** Current (2026-12-02).
+
+Decided by the maintainer: the names `rocx generate` gives endpoints in `Generated/Api` (and
+`Generated/Handlers`) drop a leading `api` path part. `Api.get_api_tasks_id({ id })` is
+`Api.get_tasks_id({ id })`, and `Api.post_api_tasks_delete({})` is `Api.post_tasks_delete({})`.
+
+**Context.** Since D-100 and D-172 a page's endpoints live under `routes/api/`, at the page's
+path, so most endpoints are there: about 280 of the repository's 360 `Api.` references said
+`_api_`, a word every call repeated and nothing told apart. The URL still says `/api/…`; only the
+name was long.
+
+**Options.** (a) As it was. (b) Leave out a leading `api/` part, only that one, and only with more
+after it. (c) Leave out every `api` part.
+
+**Choice.** (b). The rule (`Routes.named_parts`, rocx-cli/Routes.roc):
+
+- An endpoint's name is its method and its path's parts, a leading `api` left out:
+  `routes/(members)/api/b/[board]/+server.roc` is `Api.get_b_board`, as groups add nothing.
+- Only the first part: `routes/admin/api/stats/` is `Api.get_admin_api_stats`.
+- Only with more after it: `routes/api/+server.roc` alone keeps `Api.get_api` (with nothing left,
+  it would be the root's name).
+- A param named `[api]` is a param, not the part.
+- A page's `Paths` name is as it was; only endpoints are named this way.
+
+Two endpoints that would have one name, `routes/x/+server.roc` and `routes/api/x/+server.roc`,
+are refused by every build (`rocx check`, `rocx build`, `rocx dev`), whatever their methods:
+"routes/x/+server.roc and routes/api/x/+server.roc would both be Api.…_x (Api.get_x, Api.post_x,
+…), as an endpoint's name in Api leaves out a leading api/ (D-215): move one of them, or rename one
+of their directories". Refusing on any shared name rather than only a shared method keeps one
+rule, and such a pair is two URLs for one thing anyway.
+
+**What else carries the name.** Nothing outside the app's code:
+
+- The OpenAPI document (packages/openapi, `Api.openapi`) is keyed by path and method and writes no
+  `operationId`, so it is the same document.
+- packages/mcp's tools are named by the app (`McpHttp.endpoint(Api.post_notes, { name: "add_note",
+  … })`), so no MCP client sees a tool renamed.
+- URLs, `Paths`, the route modules' names (`ApiTasksIdServer`) and `rocx routes` are as they were.
+- A mounted tree's own Api (packages/admin's Tables) follows the same rule, inside the package.
+
+**API.**
+
+```roc
+# routes/api/tasks/[id]/+server.roc
+task = Api.get_tasks_id({ id }).read!()
+_ = Api.post_tasks_delete({}).send!({ id })
+here = Presence.join!(Api.channel_rooms_room({ room: params.room }))
+```
+
+**Why.** The name says the endpoint, not the folder every page's endpoints share; calls read
+shorter, as the docs' examples and the apps show.
+
+**Costs.** Every app with endpoints under `routes/api/` moves. `rocx check` names each old name
+it finds in the app's own code, at its line ("an endpoint's name in Api leaves out a leading api/
+now (D-215)"), from the app's routes: only a name one of its endpoints had before
+(`Routes.renamed_api`: its method's name with `api_` put back), and not one that is an endpoint's
+name now (an app with `routes/api/api/x/`). `rocx check --fix` rewrites each of those,
+`Api.get_api_tasks_id` → `Api.get_tasks_id`, and nothing else (rocx-cli/Retired.roc, `ApiNames`).
+A name in a string or a comment is left as it is.
+
+**Reversible:** yes, mechanically.
+
+**Tests.** test/routes.test.mjs (the names, a leading `api/` only, the clash's message);
+rocx-cli/Retired.roc's expects (the rule and its rewrite, a longer name left alone); the
+`rocx check --fix` app in test/check-app.test.mjs; every example, the site, `templates/app`, the
+packages' examples and the test apps moved to the new names; `just check`, `just test-rocx`,
+`just test-web`, `just test-server` and `just examples`.

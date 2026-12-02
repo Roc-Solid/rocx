@@ -8,7 +8,7 @@ meta = { title: "Pro" }
 
 view! = |_| {
 	# Whose page it is (`GET /api/pro`).
-	reader! = create_memo!(|| Api.get_api_pro({}).read!())
+	reader! = create_memo!(|| Api.get_pro({}).read!())
 	<main>
 		<h1>The pro pages</h1>
 		<p>Thank you for subscribing, {reader!().email}. Everything here is yours while your subscription is.</p>

@@ -24,14 +24,14 @@ Api := [].{
 	tags = ["A", "Actions", …]
 
 	## What each endpoint's comment says.
-	docs = { post_api_convert: "Celsius to Fahrenheit. Below absolute zero is refused.", … }
+	docs = { post_convert: "Celsius to Fahrenheit. Below absolute zero is refused.", … }
 
 	openapi : Str
-	openapi = OpenApi.document("app", [ … OpenApi.sent(Api.post_api_convert({}), Api.tags) … ])
+	openapi = OpenApi.document("app", [ … OpenApi.sent(Api.post_convert({}), Api.tags) … ])
 }
 ```
 
-Then: `McpHttp.endpoint(Api.post_api_convert, { name: "convert", description: Api.docs.post_api_convert, tags: Api.tags }, McpHttp.openapi())`.
+Then: `McpHttp.endpoint(Api.post_convert, { name: "convert", description: Api.docs.post_convert, tags: Api.tags }, McpHttp.openapi())`.
 
 **Depends on it.** Complete schemas for tag unions in tools; descriptions written once.
 

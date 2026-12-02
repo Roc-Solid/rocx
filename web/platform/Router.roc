@@ -126,7 +126,7 @@ Router := [].{
 	## posts, and the endpoint sends the browser back to the page with a flash, which the submission
 	## is.
 	##
-	##     join = Api.post_api_members_join({})
+	##     join = Api.post_members_join({})
 	##     submission = use_submission!(join)
 	##     <form method="post" action={Endpoint.url_of(join)}>…</form>
 	use_submission! : Endpoint(context, arg, result) => Submission(arg, result)
@@ -140,7 +140,7 @@ Router := [].{
 	## forms' (sent with `fetch`, as `use_submission!` says) and its actions' (`use_action!`). See
 	## `Submissions`.
 	##
-	##     moves = use_submissions!(Api.post_api_planner_move({}))
+	##     moves = use_submissions!(Api.post_planner_move({}))
 	##     <p class:saving={moves.pending!()}>…</p>
 	use_submissions! : Endpoint(context, arg, result) => Submissions(arg, result)
 	use_submissions! = |endpoint| {
@@ -156,7 +156,7 @@ Router := [].{
 	## (200) has the page's reads read again before the submission is done; a refusal is its error
 	## (the `error` of its record in `Submissions.all!`, or `Submission.error!` of the latest).
 	##
-	##     move! = use_action!(Api.post_api_planner_move({}))
+	##     move! = use_action!(Api.post_planner_move({}))
 	##     <li on:drop={|| move!({ card: dragged!(), day })}>…</li>
 	##
 	## Called from anywhere but a handler, its function fails; on the server, no handler runs.

@@ -8,7 +8,7 @@ meta = { title: "The e-book" }
 
 view! = |_| {
 	# The book (`GET /api/ebook`).
-	book! = create_memo!(|| Api.get_api_ebook({}).read!())
+	book! = create_memo!(|| Api.get_ebook({}).read!())
 	<main>
 		<h1>{book!().title}</h1>
 		<ol>

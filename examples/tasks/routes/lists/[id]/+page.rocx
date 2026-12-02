@@ -26,7 +26,7 @@ meta = { title: "A list" }
 Params : { id : I64 }
 
 view! = |{ params, .. }| {
-	page = Api.get_api_lists_id({ id: params.id })
+	page = Api.get_lists_id({ id: params.id })
 	sheet! : () => Tasks.Sheet
 	sheet! = create_memo!(|| page.read!())
 	address = use_search_params!()
@@ -43,13 +43,13 @@ Board := [].{
 		# contract (Generated/Api): what it sends, what it answers. A row's forms post to these
 		# without JavaScript; with it, a row's handlers send them as actions, and the page reads
 		# their submissions here (on their way, refused).
-		adds = use_submissions!(Api.post_api_lists_id({ id: list }))
-		toggles = use_submissions!(Api.post_api_tasks_toggle({}))
-		moves = use_submissions!(Api.post_api_tasks_move({}))
-		removes = use_submissions!(Api.post_api_tasks_delete({}))
-		send_toggle! = use_action!(Api.post_api_tasks_toggle({}))
-		send_move! = use_action!(Api.post_api_tasks_move({}))
-		send_remove! = use_action!(Api.post_api_tasks_delete({}))
+		adds = use_submissions!(Api.post_lists_id({ id: list }))
+		toggles = use_submissions!(Api.post_tasks_toggle({}))
+		moves = use_submissions!(Api.post_tasks_move({}))
+		removes = use_submissions!(Api.post_tasks_delete({}))
+		send_toggle! = use_action!(Api.post_tasks_toggle({}))
+		send_move! = use_action!(Api.post_tasks_move({}))
+		send_remove! = use_action!(Api.post_tasks_delete({}))
 		# The task being dragged, and the one it is over: 0 for none (no task's id).
 		(dragging!, set_dragging!) = create_signal!(0.I64)
 		(over!, set_over!) = create_signal!(0.I64)
@@ -124,9 +124,9 @@ Board := [].{
 			shown!,
 			people!: || sheet!().people,
 			today!: || sheet!().today,
-			toggle: Endpoint.url_of(Api.post_api_tasks_toggle({})),
-			move: Endpoint.url_of(Api.post_api_tasks_move({})),
-			remove: Endpoint.url_of(Api.post_api_tasks_delete({})),
+			toggle: Endpoint.url_of(Api.post_tasks_toggle({})),
+			move: Endpoint.url_of(Api.post_tasks_move({})),
+			remove: Endpoint.url_of(Api.post_tasks_delete({})),
 			toggle!,
 			move!,
 			remove!,

@@ -17,7 +17,7 @@ meta = {
 }
 
 view! = |_| {
-	join = Api.post_api_members_join({})
+	join = Api.post_members_join({})
 	submission = use_submission!(join)
 	<>
 		<NoHydration>

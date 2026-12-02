@@ -29,7 +29,7 @@ view! = |_| {
 	(query!, set_query!) = create_signal!(untrack!(words!))
 	create_render_effect!(words!, set_query!)
 	found! : () => Plate.Search
-	found! = create_memo!(|| Api.get_api_add({}).with_query(Query.given([("q", query!()), ("day", asked_day!()), ("meal", asked_meal!())])).read!())
+	found! = create_memo!(|| Api.get_add({}).with_query(Query.given([("q", query!()), ("day", asked_day!()), ("meal", asked_meal!())])).read!())
 	meal! = || found!().meal
 	where! = || { day: found!().day, meal: Plate.meal_id(found!().meal) }
 	<section class="add">

@@ -12,7 +12,7 @@ Echo := [].{
 
 	## What the server says back to a message: `GET /api/echo/{message}`, read as a plain value.
 	echo! : Str => Str
-	echo! = |message| Api.get_api_echo_message({ message: message }).read!()
+	echo! = |message| Api.get_echo_message({ message: message }).read!()
 
 	## What there is to say.
 	messages : List(Str)

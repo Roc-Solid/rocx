@@ -12,13 +12,13 @@ meta = { title: "Phone hello" }
 
 view! = |_| {
 	(count!, set_count!) = create_signal!(0.I64)
-	greeting! = create_memo!(|| Api.get_api_greeting({}).read!())
+	greeting! = create_memo!(|| Api.get_greeting({}).read!())
 	(draft!, set_draft!) = create_signal!("")
 	(said!, set_said!) = create_signal!("Nothing sent yet")
 	# A handler that waits for the server: it stops while the answer is on its way, and runs again
 	# once it is in, as in the browser.
 	send! = || {
-		match Api.post_api_echo({}).send!({ text: draft!() }) {
+		match Api.post_echo({}).send!({ text: draft!() }) {
 			Ok(answer) => set_said!("${answer.shout} (${answer.length.to_str()} characters)")
 			Err(problem) => set_said!("Not sent: ${Server.explain(problem)}")
 		}

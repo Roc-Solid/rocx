@@ -55,7 +55,7 @@ import presence.Wire
 import ../../../Generated/Api
 
 view! = |{ params }| {
-    here = Presence.join!(Api.channel_api_rooms_room({ room: params.room }))
+    here = Presence.join!(Api.channel_rooms_room({ room: params.room }))
     <section>
         <Document on:visibilitychange.visible={here.visible!} />
         <AvatarStack faces!={(here.members!)().map(Wire.face)} />

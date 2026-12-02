@@ -75,7 +75,7 @@ or set the variables. Behind a proxy that speaks TLS, set `PUBLIC_URL=https://â€
 
 | Feature | Where to look |
 |---|---|
-| A page that reads an endpoint as it renders (`Api.get_api_b_board({ board: board })`, then `.read!()`), and a 404 page for a board that isn't there (`Missing`, given the read's failure as a value, `Errored.Failure`: a `Refused` 404 is a 404, anything else a 500). A page's endpoints are under `api/`, at the page's path (`GET /b/launch` is the page, `GET /api/b/launch` the board as JSON): a path is a page or an endpoint, never both | `routes/(members)/b/[board]/+page.rocx` (`board!`, `Missing`), `routes/(members)/api/b/[board]/+server.roc` (`get!`) |
+| A page that reads an endpoint as it renders (`Api.get_b_board({ board: board })`, then `.read!()`), and a 404 page for a board that isn't there (`Missing`, given the read's failure as a value, `Errored.Failure`: a `Refused` 404 is a 404, anything else a 500). A page's endpoints are under `api/`, at the page's path (`GET /b/launch` is the page, `GET /api/b/launch` the board as JSON): a path is a page or an endpoint, never both | `routes/(members)/b/[board]/+page.rocx` (`board!`, `Missing`), `routes/(members)/api/b/[board]/+server.roc` (`get!`) |
 | A card's id in its endpoints' paths is a number (`params : { board : Str, card : I64 }`, D-092): a path whose part isn't one is a 404 before anything runs, and the id goes to SQL as `Int(card)` | `routes/(members)/api/b/[board]/(writes)/cards/[card]/`, `Store.roc`, `Board.card_number` |
 | Links from `Paths`, which rocx writes from the routes: `Paths.b_board({ board: slug })`, and `Paths.join` with `?then=` after it | `routes/(members)/+page.rocx`, `routes/(members)/b/[board]/+page.rocx`, `routes/(members)/api/+server.roc` |
 | Drag and drop: tiles are dragged, a whole column is a drop target, and the card lands where the drag last was. Touch works too, with the same markup | `Ui/CardTile.rocx` (`on:dragstart`, `on:dragenter`), `Ui/ColumnView.rocx` (`on:drop`) |
@@ -114,7 +114,7 @@ column's form). A part that reads one of them is patched when it changes, and on
 ### Moves before the server has them
 
 `board!` is an optimistic store (`create_optimistic_store!`, D-181): the board as the server last
-sent it (`read.read!()`, where `read` is `Api.get_api_b_board({ board: board })`), with each move
+sent it (`read.read!()`, where `read` is `Api.get_b_board({ board: board })`), with each move
 still on its way applied to it as a guess of its own. A drop, a card's Move form or its Up and Down
 buttons call `move!`, which writes the guess and sends the move as an action, without the page
 waiting:
@@ -278,7 +278,7 @@ The board was built while Roc Solid was young, and it met many gaps on the way. 
 in the platform or in rocx since, and the app uses the fix:
 
 - A module below the routes can publish on a route's channel: `News.tell!` publishes on
-  `Api.channel_api_b_board`, typed, because `Generated/Api` is the app's contract and imports no route
+  `Api.channel_b_board`, typed, because `Generated/Api` is the app's contract and imports no route
   file (D-037 in DECISIONS.md).
 - Packages bring their own server code: `Middlewares.roc` imports `guard.Guard` and the presence
   route `presence.PresenceServer`, with nothing copied into the app.

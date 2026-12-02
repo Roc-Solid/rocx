@@ -14,8 +14,8 @@ meta = { title: "Sign in" }
 
 view! = |_| {
 	address = use_search_params!()
-	live = LiveForm.of!(PlateForm.password, Api.post_api_sign_in({}))
-	signing_in = use_submission!(Api.post_api_sign_in({}))
+	live = LiveForm.of!(PlateForm.password, Api.post_sign_in({}))
+	signing_in = use_submission!(Api.post_sign_in({}))
 	<section class="sign-in card">
 		<h1>Plate</h1>
 		<p class="quiet">This diary has a password.</p>

@@ -6,7 +6,7 @@ import ../Generated/Api
 
 ## Listens to an endpoint's events, `GET /api/count/[to]` (a route's `events!`): Start, and the
 ## server sends each count as it makes it; the component shows each as it comes, says when the server
-## stopped sending (it ended the stream), and can start again. `Api.events_api_count_to` is what
+## stopped sending (it ended the stream), and can start again. `Api.events_count_to` is what
 ## rocx wrote for it, the same in both copies: its URL, and the type of its events, copied from the
 ## handler's annotation (D-037).
 Count := [].{
@@ -22,7 +22,7 @@ Count := [].{
 			set_heard!([])
 			set_state!(Listening)
 			Endpoint.listen!(
-				Api.events_api_count_to({ to: U64.from_str(to!().trim()) ?? 0 }),
+				Api.events_count_to({ to: U64.from_str(to!().trim()) ?? 0 }),
 				|event|
 					match event {
 						Event(counted) => set_heard!(heard!().append(counted))

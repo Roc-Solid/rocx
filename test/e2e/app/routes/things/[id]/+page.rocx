@@ -5,4 +5,4 @@ meta = { title: "A thing" }
 
 ## A thing, read from its endpoint (`GET /api/things/<id>`) with `read!`: one that isn't there is the
 ## app's error page, 404; a shelf that is down, 500.
-view! = |{ params }| <p class="thing">{Api.get_api_things_id({ id: params.id }).read!()}</p>
+view! = |{ params }| <p class="thing">{Api.get_things_id({ id: params.id }).read!()}</p>

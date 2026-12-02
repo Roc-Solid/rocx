@@ -505,7 +505,7 @@ regex_calls = "zip = Regex.must(\"\\\\d{2}-\\\\d{3}\")\nzip.matches(\"12-345\") 
 
 ## What an app's page says for the form, in part: a live form that posts to the endpoint.
 signup_page : Str
-signup_page = "live = LiveForm.of!(Signup.form, Api.post_api_signup({}))\n<form method=\"post\" action={live.url()} novalidate>\n\t<TextField live={live} name=\"name\" label=\"Name\" autocomplete=\"name\" />\n\t…\n\t<label for=\"field-plan\">Plan</label>\n\t<select id=\"field-plan\" name=\"plan\" on:change.value={|picked| live.input!(\"plan\", picked)}>\n\t\t<option value=\"\">Choose…</option>\n\t\t<option value=\"free\" selected={live.value!(\"plan\") == \"free\"}>Free</option>\n\t\t<option value=\"pro\" selected={live.value!(\"plan\") == \"pro\"}>Pro</option>\n\t</select>\n\t<button type=\"submit\" disabled={live.pending!()}>Sign up</button>\n</form>"
+signup_page = "live = LiveForm.of!(Signup.form, Api.post_signup({}))\n<form method=\"post\" action={live.url()} novalidate>\n\t<TextField live={live} name=\"name\" label=\"Name\" autocomplete=\"name\" />\n\t…\n\t<label for=\"field-plan\">Plan</label>\n\t<select id=\"field-plan\" name=\"plan\" on:change.value={|picked| live.input!(\"plan\", picked)}>\n\t\t<option value=\"\">Choose…</option>\n\t\t<option value=\"free\" selected={live.value!(\"plan\") == \"free\"}>Free</option>\n\t\t<option value=\"pro\" selected={live.value!(\"plan\") == \"pro\"}>Pro</option>\n\t</select>\n\t<button type=\"submit\" disabled={live.pending!()}>Sign up</button>\n</form>"
 
 ## The endpoint's answer to a body (a form's, or JSON's when it starts with `{`), as the server
 ## answers it (`Endpoint.respond!`): its status, its type when it is JSON, and what it sends.

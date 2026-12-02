@@ -39,7 +39,7 @@ meta = {
 ## The endpoints, as they answered: the page's endpoint (`GET /api/calls`, for JSON), which the
 ## server answers as it renders the page.
 asked! : () => { asked : List({ method : Str, path : Str, body : Str, status : U16, answer : Str }), shouted : Str }
-asked! = || Api.get_api_calls({}).read!()
+asked! = || Api.get_calls({}).read!()
 
 view! = |_|
 	<>
@@ -241,7 +241,8 @@ view! = |_|
 			<p>
 				The app calls them as functions. rocx writes <code>Generated/Api.roc</code>, the app's contract: for
 				each endpoint, a function of the path's params (<code>{"{}"}</code> with none), typed by the
-				handler's annotation. It holds the method, URL and types, nothing the handler does, so the browser
+				handler's annotation and named by its method and path, a leading <code>api/</code> left out
+				(<code>Api.post_shout</code> for <code>routes/api/shout/</code>). It holds the method, URL and types, nothing the handler does, so the browser
 				gets it too and any module may import it: a component, a route, a job, an actor.
 				<code>Generated/Handlers.roc</code>, the server's alone, binds each endpoint to its handler for the
 				router (<code>Endpoint.bind</code> checks that the two agree):
@@ -254,7 +255,7 @@ view! = |_|
 				In the browser, an event handler (an <code>on:click</code>, say) sends any endpoint with
 				<code>{"Api.….send!(arg)"}</code> and gets <code>Ok(result)</code> or <code>Err(problem)</code>. The
 				handler pauses until the answer is in, then runs again; only that run's writes are kept. This
-				component shouts the clicked word, <code>{"Api.get_api_shout_word({ word: word }).send!({})"}</code>. On this
+				component shouts the clicked word, <code>{"Api.get_shout_word({ word: word }).send!({})"}</code>. On this
 				site's static copy, the three words' answers are files written at build time:
 			</p>
 		</NoHydration>
@@ -316,7 +317,7 @@ view! = |_|
 			</p>
 			<Code
 				title="A form that shows its refusal"
-				source={"import pf.Router exposing [use_submission!]\n\njoin = Api.post_api_members_join({})\nsubmission = use_submission!(join)\n<form method=\"post\" action={Endpoint.url_of(join)}>\n\t<input name=\"name\" value={submission.field!(\"name\")} />\n\t<button disabled={submission.pending!()}>Join</button>\n\t{match submission.error!() {\n\t\tOk(problem) => <p class=\"problem\">{Server.explain(problem)}</p>\n\t\tErr(_) => <></>\n\t}}\n</form>"}
+				source={"import pf.Router exposing [use_submission!]\n\njoin = Api.post_members_join({})\nsubmission = use_submission!(join)\n<form method=\"post\" action={Endpoint.url_of(join)}>\n\t<input name=\"name\" value={submission.field!(\"name\")} />\n\t<button disabled={submission.pending!()}>Join</button>\n\t{match submission.error!() {\n\t\tOk(problem) => <p class=\"problem\">{Server.explain(problem)}</p>\n\t\tErr(_) => <></>\n\t}}\n</form>"}
 				numbers={Bool.False}
 			/>
 			<ul>
@@ -495,9 +496,10 @@ view! = |_|
 			<Trace>
 				<li>
 					<p>
-						<strong>It names each endpoint</strong> by its method and path, in <code>Generated/Api.roc</code>:
-						<code>get_api_echo_message</code> for <code>get!</code> in
-						<code>routes/api/echo/[message]/+server.roc</code>. It is a function of the path's params, so no URL
+						<strong>It names each endpoint</strong> by its method and path, a leading <code>api/</code> left
+						out, in <code>Generated/Api.roc</code>: <code>get_echo_message</code> for <code>get!</code> in
+						<code>routes/api/echo/[message]/+server.roc</code>. Two endpoints that would have one name
+						(<code>routes/x/</code> and <code>routes/api/x/</code>) are refused by the build. It is a function of the path's params, so no URL
 						is written twice and wrong params don't compile. Its type is copied from the handler's annotation
 						(body and answer; a channel's <code>Channel(who, message, said)</code>), with the imports those
 						types need and no route file. So a module a route imports (a store, a job, an actor) may import

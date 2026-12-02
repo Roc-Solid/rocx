@@ -24,7 +24,7 @@ meta = { title: "Host" }
 ## said on the channel). Anyone else who opens it sees the room without the buttons. The room, as
 ## the visitor sees it (`GET /api/rooms/:code`), is read in a memo and handed to the screen in markup.
 view! = |{ params }| {
-	seat! = create_memo!(|| Api.get_api_rooms_code({ code: params.code }).read!())
+	seat! = create_memo!(|| Api.get_rooms_code({ code: params.code }).read!())
 	<>
 		{match seat!().who {
 			Host => <Screen code={params.code} first={seat!().view} hosting={Bool.True} />
