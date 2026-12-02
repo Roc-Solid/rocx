@@ -26,7 +26,7 @@ import Wire
 ## said, and passed on, never kept.
 ##
 ## The room is kept in the server's memory (`Kv`, under `presence:<the channel's URL>`), as a
-## `Room`: each change reads it, sweeps it, changes it and swaps it back (`Kv.swap!`), so two tabs
+## `Room`: each change reads it, sweeps it, changes it and keeps it (`Kv.update!`), so two tabs
 ## joining at once both count, and nothing is written to the database. What changed is published on the
 ## channel, numbered; a page that misses a number asks for a snapshot again (`Endpoint.resync!`).
 ## A room nobody beats in for a quarter of an hour is forgotten; one made again numbers on from the

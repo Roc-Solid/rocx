@@ -1,8 +1,9 @@
 # Proposals: what packages/markdown would like from outside it
 
-Each is open, and nothing outside `packages/markdown/` was changed for them: the package compiles
-and its tests pass without any of them. Each section: the problem, the options, the recommended
-change (sketched), what in the package depends on it, and how to undo it.
+Proposals 1 and 2 are open, and nothing outside `packages/markdown/` was changed for them: the
+package compiles and its tests pass without any of them. Proposal 3 was declined. Each section: the
+problem, the options, the recommended change (sketched), what in the package depends on it, and how
+to undo it.
 
 ## 1. Trusted raw HTML in `<Markdown>`
 
@@ -96,53 +97,23 @@ browser's wasm renders the coloured code. **Undo:** move the file back.
 
 ## 3. A component that never hydrates
 
-**Problem.** A page that renders `<Markdown>` and hydrates puts the parser in the browser's wasm:
-in a scratch app, a page of one `<Markdown>` was 278 KB of wasm (94 KB gzipped); with the same
-`<Markdown>` inside `<NoHydration>`, 52 KB (21 KB). Most Markdown is a post or a docs page that
-the server renders once, and writing `<NoHydration>` around each one is easy to forget.
-
-**Options.**
-
-1. Document `<NoHydration>` (done: the docs site's Markdown page,
-   [In the browser](https://roc-solid.github.io/ecosystem/markdown#browser)).
-2. Let a component say it renders on the server only: rocx writes each `<Markdown …/>` tag as if it
-   were inside `<NoHydration>`, its call gone from the browser's copy. A live preview still has the
-   function, `{Markdown.view({ source: draft!() })}`, which isn't a tag and hydrates.
-3. rocx strips any pure component with nothing reactive in its props from the browser's copy. Too
-   clever: a pure component in a hole must render again in the browser.
-
-**Recommended: 2, if the user wants `<Markdown>` server-only by default (open question 2).** In the
-component's block, a definition rocx reads, as it reads `view` and `view!`:
-
-```roc
-Markdown := [].{
-	## Rendered on the server only: rocx writes each <Markdown> as if inside <NoHydration>.
-	hydrates = Bool.False
-	…
-}
-```
-
-In `rocx-cli/Transpile.roc`, a tag whose module says so is written as
-`Html.no_hydration([Markdown.view({ … })])`, and in the browser's copy `Html.no_hydration([])`; a
-handler in its props is refused, as inside `<NoHydration>`.
-
-**Depends on it in the package:** nothing. **Undo:** drop the rule; the tag hydrates again.
+**Decided (the maintainer, 2026-11-30): no.** `<Markdown>` stays a component like any other, and a
+page keeps it out of the browser's wasm with `<NoHydration>`, as the docs site's Markdown page says
+([In the browser](https://roc-solid.github.io/ecosystem/markdown#browser)). The proposal was a
+definition in the component's block (`hydrates = Bool.False`) that made rocx write each
+`<Markdown …/>` tag as if inside `<NoHydration>`: a page of one `<Markdown>` was 278 KB of wasm
+(94 KB gzipped) hydrated, and 52 KB (21 KB) inside `<NoHydration>`, in a scratch app.
 
 ## Open questions
 
 1. **Trusted HTML.** Should `Html` gain a node that writes trusted markup as it is (proposal 1,
    option 2)? It would be the one way around "nothing outside `Html` can wrap a string as markup".
    Or should Markdown only ever sanitize (option 1)?
-2. **Server-only by default.** Should `<Markdown>` render on the server only unless used as a
-   function in a hole (proposal 3)? It saves about 225 KB of wasm on every page that forgets
-   `<NoHydration>`, and costs nothing for live previews, which call `Markdown.view` anyway.
-   **Answered (the maintainer, 2026-11-30): no**, `<Markdown>` stays a component like any other;
-   a page keeps it out of the wasm with `<NoHydration>`.
-3. **Where a collection's type lives.** Built as a `.roc` file beside its Markdown
+2. **Where a collection's type lives.** Built as a `.roc` file beside its Markdown
    (`content/posts/Post.roc`, D-042). Keep that, or one file declaring every collection, as Astro's
    `content.config.ts` does?
-4. **Heading ids.** GitHub's slugs (`"Hello, World!"` is `hello-world`, non-ASCII letters kept as
+3. **Heading ids.** GitHub's slugs (`"Hello, World!"` is `hello-world`, non-ASCII letters kept as
    they are, duplicates numbered `-1`, `-2`): the convention you want?
-5. **The specs' examples.** `Spec.roc` holds 202 examples from the CommonMark and GFM specs (both
+4. **The specs' examples.** `Spec.roc` holds 202 examples from the CommonMark and GFM specs (both
    CC BY-SA 4.0), credited in its header, as markdown-it and others ship them. The repo is public
    now: keep them, or keep only examples written here?

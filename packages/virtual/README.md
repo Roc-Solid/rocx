@@ -45,3 +45,10 @@ into each app that names the package (`Generated/virtual/`).
 | `label` | `Str ?? ""` | The box's `aria-label`; left out when empty. The box has `role="group"`. |
 | `on_view!` | `(Html.Viewport => {}) ?? (\|_\| {})` | Called with each measure of the box (`top`, `left`, `width`, `height`, in pixels): the box's width, say, to lay rows out by. |
 | the child | `U64 => Html` | A row, given its index from 0. It runs once, when the row is made, as an effectful component does. |
+
+## On a phone
+
+`<VirtualList>` is pure Roc on the platform's `<Repeat>` and `on:viewport`, with no script of its
+own, so on Android and iOS it runs in the same engine as in the browser. The phone's layout tells
+`on:viewport` the box's scroll and size, as a browser does (`native/README.md`, "CSS and layout"),
+and the box scrolls as a native scroll view.

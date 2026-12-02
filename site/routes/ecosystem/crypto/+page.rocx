@@ -52,8 +52,9 @@ view! = |_|
 				Packages that use it name it in their own headers, so an app that uses one of them doesn't have to
 				name this one too: storage (S3's signatures, signed URLs), push (Web Push's HKDF and keys), auth
 				(tokens' digests, PKCE, two-factor codes, sealing keys, users' ids, Google's ID tokens), stripe
-				(webhook signatures, idempotency keys), email (Base64 for SMTP and MIME), headless, mcp, tools and ai
-				(Base64), forms, admin, otel, mcp and auth (<code>Percent</code>), and flags and guard
+				(webhook signatures, idempotency keys), slack (request signatures), websocket (the handshake's SHA-1
+				and Base64), posthog (a visitor's digest), email (Base64 for SMTP and MIME), headless, mcp, tools
+				and ai (Base64), forms, admin, otel, mcp and auth (<code>Percent</code>), and flags and guard
 				(<code>Hash</code>).
 			</p>
 
@@ -77,7 +78,7 @@ view! = |_|
 					<thead><tr><th>Module</th><th>What it has</th></tr></thead>
 					<tbody>
 						<tr><td><code>Sha256</code></td><td><code>hash</code> (the 32-byte digest), <code>hex</code> (the digest as 64 lowercase hex digits), <code>chunks</code> (the digest of several pieces, without joining them first)</td></tr>
-						<tr><td><code>Sha1</code></td><td><code>hash</code> (the 20-byte digest) and <code>hex</code>: for authenticator apps' codes alone (below)</td></tr>
+						<tr><td><code>Sha1</code></td><td><code>hash</code> (the 20-byte digest) and <code>hex</code>: for authenticator apps' codes and a WebSocket handshake alone (below)</td></tr>
 						<tr><td><code>Hmac</code></td><td><code>sha256(key, message)</code>; <code>verify_sha256(key, message, signature)</code>; <code>sha1</code> and <code>verify_sha1</code>, the same over SHA-1; <code>equal</code>, a constant-time comparison of two byte lists</td></tr>
 						<tr><td><code>Hkdf</code></td><td><code>sha256(key, salt, info, length)</code>, which fails with <code>TooLong</code> past 8160 bytes; its two steps, <code>extract</code> and <code>expand</code></td></tr>
 						<tr><td><code>Hash</code></td><td><code>of(text)</code>, a small, stable hash of text, the same on every machine and in every build (not cryptographic); <code>bucket(text, count)</code>, the text's place among <code>count</code>: a user's place in a rollout, a key's shard</td></tr>
@@ -111,6 +112,8 @@ view! = |_|
 			<p>
 				SHA-1, HMAC-SHA1 and Base32 serve one job: an authenticator app's six-digit codes (TOTP, RFC 6238),
 				which <a href={"${Paths.ecosystem_auth}#two-factor"}>the auth package's two-factor sign-in</a> checks.
+				SHA-1 alone also makes a WebSocket handshake's <code>Sec-WebSocket-Accept</code> (RFC 6455), which
+				<a href={Paths.ecosystem_websocket}>the websocket package</a> checks.
 				SHA-1 is broken for collisions, so don't sign with it or store a token's digest in it. HMAC-SHA1
 				doesn't rest on collisions, but use HMAC-SHA256 for anything new.
 			</p>
@@ -131,7 +134,7 @@ view! = |_|
 						<tr><td></td><td><code>{"hex : List(U8) -> Str"}</code></td><td>The digest as 64 lowercase hex digits, as <code>sha256sum</code> and AWS SigV4 write it.</td></tr>
 						<tr><td></td><td><code>{"chunks : List(List(U8)) -> List(U8)"}</code></td><td>The digest of the pieces one after another, without joining them first.</td></tr>
 						<tr><td></td><td><code>block_size : U64</code></td><td>64, the bytes SHA-256 works on at a time (HMAC pads its key to this).</td></tr>
-						<tr><td><code>Sha1</code></td><td><code>{"hash : List(U8) -> List(U8)"}</code></td><td>The 20-byte SHA-1 digest, for HMAC-SHA1 (TOTP) alone: SHA-1 is broken for collisions, so never sign with it or keep a token's digest in it.</td></tr>
+						<tr><td><code>Sha1</code></td><td><code>{"hash : List(U8) -> List(U8)"}</code></td><td>The 20-byte SHA-1 digest, for HMAC-SHA1 (TOTP) and a WebSocket handshake's <code>Sec-WebSocket-Accept</code> alone: SHA-1 is broken for collisions, so never sign with it or keep a token's digest in it.</td></tr>
 						<tr><td></td><td><code>{"hex : List(U8) -> Str"}</code></td><td>The digest as 40 lowercase hex digits, as <code>sha1sum</code> writes it.</td></tr>
 						<tr><td></td><td><code>block_size : U64</code></td><td>64.</td></tr>
 						<tr><td><code>Hmac</code></td><td><code>{"sha256 : List(U8), List(U8) -> List(U8)"}</code></td><td>The 32-byte HMAC-SHA256 of a message (second) under a key (first).</td></tr>
@@ -144,6 +147,7 @@ view! = |_|
 						<tr><td></td><td><code>{"expand : List(U8), List(U8), U64 -> Try(List(U8), [TooLong])"}</code></td><td><code>length</code> bytes from a pseudorandom key and <code>info</code>.</td></tr>
 						<tr><td><code>Hash</code></td><td><code>{"of : Str -> U64"}</code></td><td>A small, stable hash of text, the same on every machine and in every build: FNV-1a (64 bits), mixed by MurmurHash3's finalizer. Not cryptographic: for buckets and shards (packages/flags' rollouts, packages/guard's tallies).</td></tr>
 						<tr><td></td><td><code>{"bucket : Str, U64 -> U64"}</code></td><td>The text's place among <code>count</code> (0 up to <code>count - 1</code>); 0 when <code>count</code> is 0.</td></tr>
+						<tr><td></td><td><code>{"fnv1a : Str -> U64"}</code></td><td>FNV-1a alone, without the mixing, as its authors publish it: for checking against their test values.</td></tr>
 						<tr><td><code>Base64</code></td><td><code>{"encode : List(U8) -> Str"}</code></td><td>The standard alphabet (<code>+</code>, <code>/</code>), padded with <code>=</code>.</td></tr>
 						<tr><td></td><td><code>{"encode_unpadded : List(U8) -> Str"}</code></td><td>The standard alphabet, without padding.</td></tr>
 						<tr><td></td><td><code>{"url_encode : List(U8) -> Str"}</code></td><td>The URL and filename alphabet (<code>-</code>, <code>_</code>), without padding: tokens in links.</td></tr>
@@ -166,6 +170,8 @@ view! = |_|
 						<tr><td><code>Jwt</code></td><td><code>{"verify_rs256 : Str, List(Jwt.Key) -> Try(Str, [BadJwt, NotRs256, UnknownKey, BadSignature])"}</code></td><td>A token's claims (their JSON text), if its header says <code>RS256</code> and one of the keys signed it: the key its <code>kid</code> names, or each key when the token or the key has no <code>kid</code>. <code>NotRs256</code> for any other <code>alg</code> (<code>none</code>, <code>HS256</code>: a token never chooses how it is checked); <code>UnknownKey</code> when no key has its <code>kid</code> (fetch the set again: the provider may have changed keys); <code>BadSignature</code> when none signed it. What the claims must say (issuer, audience, expiry, nonce) is the caller's to check.</td></tr>
 						<tr><td></td><td><code>{"keys : Str -> Try(List(Jwt.Key), [BadKeys])"}</code></td><td>The RSA keys of a JSON Web Key Set's JSON (<code>{"{\"keys\":[{\"kty\":\"RSA\",\"kid\":…,\"n\":…,\"e\":…}]}"}</code>, RFC 7517). A set with a key of another kind in it (an elliptic curve's) isn't read.</td></tr>
 						<tr><td></td><td><code>{"parse : Str -> Try(Jwt.Token, [BadJwt])"}</code></td><td>A token's parts, unchecked: <code>alg</code>, <code>kid</code> ("" for none), the header and claims as JSON text, the bytes the signature covers, the signature.</td></tr>
+						<tr><td></td><td><code>{"Token : { alg : Str, kid : Str, header : Str, claims : Str, signed : List(U8), signature : List(U8) }"}</code></td><td>What <code>parse</code> answers.</td></tr>
+						<tr><td></td><td><code>{"Key : { kid : Str, key : Rsa.PublicKey }"}</code></td><td>A key of a set, with its <code>kid</code> ("" for none).</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>

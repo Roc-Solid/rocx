@@ -388,9 +388,9 @@ view! = |_|
 					nullability. Those still show when the query runs (<code>BadRow</code>).
 				</li>
 				<li>
-					<strong>Parameters</strong> are four kinds (null, text, integer, boolean) and arrays of them: no
-					floats (pass a number as <code>Text</code>, which Postgres reads as the type its place wants) and
-					no bytes yet. A row reads an array column through a cast (<code>array_to_json(tags)</code>).
+					<strong>Parameters</strong> are five kinds (null, text, integer, boolean, decimal) and arrays of
+					them: no bytes yet. A row reads an array column through a cast (<code>array_to_json(tags)</code>),
+					and a Postgres <code>numeric</code> column too (<code>::float8</code>, or <code>::text</code>).
 				</li>
 				<li><strong>No cursors or streaming:</strong> a query's rows come back whole.</li>
 				<li><strong>SQLite</strong> is a file: no in-memory database (the server's connections couldn't share it), and a blob is read through <code>hex(…)</code>.</li>

@@ -39,7 +39,14 @@ to register.
 | `class` | `Str` | `""` | More classes for the `<svg>`, besides `qr-code`. |
 
 Anywhere else, `Qr.encode(text, level)` makes a code (or `Err(TooLong)`), and `Qr.svg`, `Qr.path`
-with `Qr.view_box`, `Qr.terminal` and `Qr.pbm` draw it
+with `Qr.view_box`, `Qr.terminal` and `Qr.pbm` draw it. `Qr.is_dark(code, x, y)` reads one module,
+and `Qr.capacity(level)` is the most bytes a code holds
 ([Anywhere else](https://roc-solid.github.io/ecosystem/qr#anywhere)).
+
+## On a phone
+
+The encoder is plain Roc, so a phone makes the same code as the browser and the server. On Android
+and iOS, `<QrCode>`'s `<svg>` (a `<rect>` and one `<path>`) is drawn by rocx-native as an `svg` view
+(native/README.md), with no script and nothing for a phone's shell to answer.
 
 `PROPOSALS.md` says what it waits on.

@@ -21,11 +21,12 @@ Roc Solid has three parts:
 - **The ecosystem**: packages any app can use, in `packages/`. Sign-in (mailed links, Google,
   GitHub, OpenID Connect; users and roles), payments, subscriptions and a billing page through
   Stripe, Claude from the server (streamed answers, typed answers, the app's functions as tools,
-  agents as tools), charts, forms, Markdown, intl, an admin, guards (rate limits), feature flags,
-  jobs and cron, email, MCP, presence, Web Push, OpenTelemetry, PostHog error tracking, storage
-  (S3, files, memory), crypto (UUIDs too), QR codes, sounds, vibration and data kept on the
-  device, testing helpers, virtual lists, and videos made of components (played live, or rendered
-  to MP4 and WebM).
+  agents as tools), chat bots (Slack), charts, forms, Markdown, intl, dates, an admin, guards (rate
+  limits), feature flags, jobs and cron, email, MCP, tools for models, an OpenAPI document,
+  presence, Web Push, OpenTelemetry, PostHog (errors and events), storage (S3, files, memory), a
+  WebSocket client, crypto (UUIDs too), QR codes, sounds, vibration and data kept on the device,
+  testing helpers, headless Chromium, virtual lists, and videos made of components (played live,
+  or rendered to MP4 and WebM).
 
 ## How it works
 
@@ -405,7 +406,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `packages/chat`, `slack` | Chat platforms behind one interface: a handler written once for a `Chat.Message` and its client's methods (`reply!`, `edit!`, `react!`, `working!`, `history!`, `download!`), in plain Roc; and a Slack bot (`Slack.plugin`), whose client has those methods and calls any of Slack's Web API, over Socket Mode or the Events API, with no SDK |
 | `packages/openapi` | An app's endpoints as an OpenAPI 3.2 document, `Api.openapi`, which rocx writes from the routes and the handlers' types, and the route files that serve it |
 | `packages/storage`, `crypto`, `qr`, `websocket` | Files in a bucket whose URL says where (S3, a directory, memory) with signed URLs; SHA-256, HMAC, HKDF, Base64, hex, percent-decoding and UUIDs (version 7 and 4) in plain Roc (and SHA-1 and Base32, for authenticator codes); QR codes and `<QrCode>`; a WebSocket client (`ws://`, `wss://`) on the server's `Tcp` |
-| `packages/admin`, `guard`, `intl`, `markdown`, `mcp`, `otel`, `posthog`, `presence`, `testing`, `video`, `virtual` | A Django-style admin for the app's tables (and the jobs console, a route tree an app mounts); rate limits and request guards; formatting and translations; Markdown with typed frontmatter; an MCP server; OpenTelemetry metrics and logs; PostHog error tracking; who is here; test helpers; videos made of components, played live or rendered to MP4 and WebM; virtual lists |
+| `packages/admin`, `guard`, `intl`, `markdown`, `mcp`, `otel`, `posthog`, `presence`, `testing`, `video`, `virtual` | A Django-style admin for the app's tables (and the jobs console, a route tree an app mounts); rate limits and request guards; formatting and translations; Markdown with typed frontmatter; an MCP server; OpenTelemetry metrics, traces and logs; PostHog error tracking and events; who is here; test helpers; videos made of components, played live or rendered to MP4 and WebM; virtual lists |
 | `packages/dbcheck` | What `rocx check --sql` checks rows with; apps don't import it |
 | `packages/headless` | Chromium's headless shell driven from Roc, on the CLI platform: what `rocx render` films videos with; apps don't import it |
 | `examples/` | Whole apps, each with its README and tests ([Examples](#examples)) |

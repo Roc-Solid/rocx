@@ -30,8 +30,18 @@ Then import what you need: `import forms.Form` (and `Value`, `Issues`, `Regex`) 
 |---|---|
 | `Form` | a form: fields by name (`Form.text`, `int`, `dec`, `checkbox`, `choice`, `date`, `field`, `optional`, `list`, `always`), put together with Roc's record builder; `.check`, `.check_at` (across fields), `.map`, `.try_map`, `.message`; `.parse(posted)`, `.parse_body(body)`, `.issues(posted)`; `.attributes(name)` and `.json_schema()`; `.names()`, `.is_list(name)`, `.secrets()`; `Form.decode(body)` |
 | `Value` | one value, read and checked: `Value.text(checks)`, `int`, `dec`, `checkbox`, `choice`, `date`; `.check`, `.map`, `.try_map`, `.parse(raw)`; `.attributes()`, `.schema()`, `.is_required()` |
-| `Issues` | what is wrong: `Issues.Issue` (`field`, `code`, `message`), `Issues.Code`; `at_field`; `english`, `key` and `params` (for translations); `at`, `under`, `messages`; `to_json`, `from_json`, `refusal`, `from_problem` |
+| `Issues` | what is wrong: `Issues.Issue` (`field`, `code`, `message`), `Issues.Code`; `at_field`; `status` (422); `english`, `key` and `params` (for translations); `at`, `under`, `messages`; `to_json`, `from_json`, `refusal`, `from_problem` |
 | `Regex` | regular expressions in plain Roc, in linear time: `compile`, `must`, `source`, `matches`, `found_in`, `find`, `find_all` |
-| `LiveForm`, `<TextField>`, `<CheckboxField>`, `<IssueSummary>` | the components (`components/`, copied into the app): a form's state in a component, and the fields and the summary that show it |
+| `LiveForm`, `<TextField>`, `<CheckboxField>`, `<IssueSummary>` | the components (`components/`, copied into the app): a form's state in a component (`LiveForm.of!`, `filled!`, `local!`, `local_filled!`), and the fields and the summary that show it |
+
+## On a phone
+
+The rules are plain Roc, so a phone checks a form with the same code as the browser and the
+endpoint. The components are markup and signals, which rocx-engine runs on Android and iOS as it
+does in the browser: the fields are the phone's own inputs, and the engine sends the form and reads
+the endpoint's issues back (`Router.use_submission!`). Nothing here reaches past Roc, so there is no
+native half to write. On Android, `novalidate` works as in a browser: without it, the phone holds a
+send back on what the inputs' attributes say, with its own message at the field (native/README.md,
+"Forms").
 
 `PROPOSALS.md` says what it waits on.

@@ -160,7 +160,7 @@ view! = |_|
 				Every span the app and its packages record is sent too, with nothing more to set up. A span is a
 				piece of work, timed and named, inside the trace it belongs to. The server platform keeps each
 				call's trace (its <code>Trace</code> module, in the
-				<a href={"${Paths.platform_reference}#system"}>platform reference</a>), so no one passes ids
+				<a href={"${Paths.platform_reference}#Trace"}>platform reference</a>), so no one passes ids
 				around:
 			</p>
 			<ul>
@@ -296,15 +296,19 @@ view! = |_|
 						<tr><td><code>Otel.record!(instrument, value, attributes)</code></td><td>Records a <code>Dec</code> value with <code>(key, value)</code> attributes. An attribute with an empty value is left out. Does nothing with metrics off.</td></tr>
 						<tr><td><code>{"Otel.middleware({})"}</code></td><td>Times every request it runs around (<a href="#requests">above</a>).</td></tr>
 						<tr><td><code>Otel.request_duration</code></td><td>The middleware's instrument, <code>http.server.request.duration</code>.</td></tr>
+						<tr><td><code>Otel.buffered</code></td><td>20,000: the most measurements that wait in the server's memory for the loop; past it, the oldest go.</td></tr>
+						<tr><td><code>Metric.measure(instrument, value, attributes)</code></td><td>A measurement, as <code>record!</code> hands it to the loop (<code>Metric.Measurement</code>).</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
 				The other modules are what <code>Otel</code> is built on, and what its <code>expect</code>s test:
 				<code>Points</code> (the sums: <code>Points.empty</code>, <code>Points.add</code>,
-				<code>Points.limit</code>), <code>Otlp.metrics</code> (the sums as OTLP/HTTP JSON),
-				<code>Config.from</code> (the settings the environment gives, or <code>Err(Off)</code>) and
-				<code>Config.traces</code> (where spans go, or <code>Err(Off)</code>).
+				<code>Points.limit</code>, <code>Points.bucket_of</code>), <code>Otlp.metrics</code> (the sums as
+				OTLP/HTTP JSON), <code>Config.from</code> (the settings the environment gives, or
+				<code>Err(Off)</code>), <code>Config.traces</code> (where spans go, or <code>Err(Off)</code>) and
+				<code>Config.variables</code> (the variables they read). Spans are recorded with the server
+				platform's <code>Trace</code>, not with this package, which only sends them.
 			</p>
 
 			<Heading id="checked">Checked against</Heading>

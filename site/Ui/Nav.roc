@@ -134,8 +134,8 @@ Nav := [].{
 			{
 				name: "Monitoring",
 				pages: [
-					{ path: Paths.ecosystem_otel, label: "OpenTelemetry", blurb: "Request timings and the app's metrics over OTLP; logs for a collector" },
-					{ path: Paths.ecosystem_posthog, label: "PostHog", blurb: "5xx answers, handled errors, failed jobs and browser errors, as PostHog issues" },
+					{ path: Paths.ecosystem_otel, label: "OpenTelemetry", blurb: "Request timings, the app's metrics and traces over OTLP; logs for a collector" },
+					{ path: Paths.ecosystem_posthog, label: "PostHog", blurb: "Errors as PostHog issues, and what people do as events, from the server" },
 				],
 			},
 		],

@@ -83,3 +83,12 @@ The stores, called in a component as `create_signal!` is (`components/Presence.r
 | `create_pointer!(every, send!)` | `moved!(point)` (sent at once, then at most every `every` ms, the latest held and sent when due), `away!()` (what is held dropped); `send!` is given `Moved(point)` or `Away` |
 
 `PROPOSALS.md` says what it waits on.
+
+## On a phone
+
+Presence has no script of its own: the stores and components are Roc on a route's channel, and
+rocx-native carries channels over the same live stream as a browser (`native/README.md`, D-140).
+So on Android and iOS a page joins its room, shows who is here and who is typing, and sees
+others' cursors. Two events a phone's shells don't send yet: `pointermove`, so `<LiveCursors>`'
+`on_move!` never runs and a phone sends no cursor of its own, and `visibilitychange`, so a phone in
+the background stays `Online` until its stream ends (`Gone`) or the 75-second sweep.

@@ -17,6 +17,8 @@ import testing.Dom
 expect Dom.parse(Html.to_str(Greeting.view({ name: "Ada" }))).contains(Named("button", "Wave"))
 ```
 
+`rocx test` runs an app's `expect`s, each failure at its line in the `.rocx` file.
+
 ```js
 const page = await app.client().get("/");
 page.dom.getByRole("heading", { name: "Notes" });
@@ -124,5 +126,12 @@ the same queries, and its elements are used with real clicks and keys; `tab.drag
 `tab.touchDrag` drag by mouse and by touch; and `tab.page` is the driver's page
 (web/test/browser.mjs). The page's [In a browser](https://roc-solid.github.io/ecosystem/testing#browser)
 says how each works in each engine, and how a component with signals is tested through its story.
+
+## On a phone
+
+`Dom` is plain Roc, so it reads HTML the same on every target, and an `expect` that uses it runs
+wherever `rocx test` runs it. The JavaScript half tests the web: the server over HTTP, and pages in
+Chromium and Gecko. Nothing here drives an Android or iOS app yet; look at a phone (`rocx dev
+--android`, or `native/ios` on the simulator) by hand.
 
 `PROPOSALS.md` says what it waits on.

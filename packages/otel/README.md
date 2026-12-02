@@ -67,5 +67,21 @@ app's `.env` too). **With no endpoint, metrics are off**: nothing is measured, k
 | `Otel.record!(instrument, value, attributes)` | Records a `Dec` value with `(key, value)` attributes. An attribute with an empty value is left out. Does nothing with metrics off. |
 | `Otel.middleware({})` | Times every request it runs around, as `http.server.request.duration`. |
 | `Otel.request_duration` | The middleware's instrument, `http.server.request.duration`. |
+| `Otel.buffered` | 20,000: the most measurements that wait in the server's memory for the loop; past it, the oldest go. |
+| `Metric.measure(instrument, value, attributes)` | A measurement, as `record!` hands it to the loop (`Metric.Measurement`). |
+| `Otlp.metrics(resource, state, now_nanos)` | The sums as OTLP/HTTP JSON's body for `/v1/metrics`. |
+| `Points.empty`, `Points.add(state, measurement)`, `Points.limit`, `Points.bucket_of(bounds, value)` | The sums the loop keeps: none yet, one measurement added, the 2000 series an instrument keeps at most, the bucket a value falls in. |
+| `Config.from(found, service)`, `Config.traces(found, service)`, `Config.variables` | The settings for metrics and for spans that the variables give (`Err(Off)` when off), and the variables they read. |
+
+`Metric`, `Points`, `Otlp` and `Config` are plain Roc on no platform (`browser.roc` lists them for
+a page); `Otel` is on the server's platform. Spans are recorded with the server platform's `Trace`
+(`Trace.span!`, `Trace.baggage!`, `Trace.failed!`), not with this package: the plugin only sends
+them.
+
+## On a phone
+
+Nothing runs on the phone. The plugin, the middleware and the spans are the server's, and a phone
+app's pages reach the same server, so their requests are timed and traced there as a browser's are.
+The plain modules run the same on any target, but a page has nothing to send their sums to.
 
 `PROPOSALS.md` says what it waits on.

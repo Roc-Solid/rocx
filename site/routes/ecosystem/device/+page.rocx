@@ -99,7 +99,7 @@ view! = |_|
 				use (NaN, an infinity, below 0, above 1000) is 1 before it is sent.
 			</p>
 			<p>
-				<code>under</code>, which the runtime gives every effect, puts a path starting with <code>/</code>
+				<code>under</code>, which the engine (<code>web/engine.js</code>) gives every effect, puts a path starting with <code>/</code>
 				under the site's base: <code>/sounds/eat.wav</code> becomes <code>/rocx/sounds/eat.wav</code> when your
 				site is served at <code>/rocx/</code>.
 			</p>

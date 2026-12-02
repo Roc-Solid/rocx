@@ -55,5 +55,12 @@ message, what the page threw, or what timed out.
 | `Tab.errors!(tab)` | What the page threw since this was last asked, oldest first |
 | `Tab.call!(tab, method, params)` | Any method of the DevTools protocol, with its params as a `JsonValue`: its result |
 | `Tab.close!(tab)` | Closes the tab |
+| `Tab.at(socket)` | The tab on a DevTools socket (`ws://…/devtools/page/<id>`): what `Chrome.open!` gives, for a socket opened some other way |
+
+## On a phone
+
+Nothing here runs in an app, on a phone or anywhere else: the package is for programs on the CLI
+platform, on a computer, and it drives Chromium alone. A page's look on a phone is checked on the
+phone itself (native/README.md), not through this package.
 
 `PROPOSALS.md` says what it waits on.

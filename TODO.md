@@ -218,7 +218,9 @@ and what is parked, with why.
   on strings"): a plugin's early route (`Plugin`'s `early`, server/platform/Plugins.roc and
   main.roc's `wanted`) names its method as text (`"GET"`, `"*"`), where a request's is a
   `Server.Method` since D-208. `Host.db_flavor!` answers a `Str` that Db.roc (210) and
-  Plugins.roc (84, 88, 326) each match: one flavor decoded once.
+  Plugins.roc (84, 88, 326) each match: one flavor decoded once. `Tcp.read_within!`
+  (server/platform/Tcp.roc 77) turns the host's `Err("timeout")` into `TimedOut` by its words,
+  what D-207 ended for `Http` and `Blobs`; packages/websocket leans on it.
 - **One error type for a store's queries** (D-208): examples/{tasks,board,plate,notes,uptime}'s
   `Store.roc` each name `Problem : [NotFound, DbErr(Str), BadRow(Str)]`, what `Db.one!` answers; a
   `Db.Problem` would be the one. A unique constraint's conflict as a 409 waits on D-207's option 5.
@@ -364,6 +366,9 @@ and what is parked, with why.
     the icons, nineteen names matched twice (Look.roc 159 and components/Icon.rocx 14); a filter's
     kind (ListFilter.rocx 18); what a save did (TablesView.roc 266).
   - packages/dbcheck: its column and field types (DbCheck.roc 113, 125, 138).
+  - packages/mcp: `Mcp.Incoming`'s `method` is a `Str` compared with `"POST"`, which McpHttp.roc
+    makes from a `Server.Method` with `Server.method_name`: a union turned back into text. Mcp
+    imports no platform, so it takes its own small union or `Server.Method`.
   - examples/plate: a food's source (`"usda"`, `"off"`, `"recipe"`, `"mine"`, Plate.roc 30, 452,
     463; components/HitRow.rocx 24) and a profile's sex (325). examples/uptime: an incident's
     status (Incident.roc 59) and what happened (Words.roc 43). examples/quiz: a podium slot
@@ -416,8 +421,8 @@ and what is parked, with why.
   (packages/slack's replies from a handler) without waiting for the loop's next `Quiet`; `wss://`
   through a proxy.
 - **packages/video's next steps (D-126):** a player that rests on its poster under
-  `prefers-reduced-motion` (a `Platform` method answered by engine.js's `reducedMotion()` and by
-  each phone's setting; a gap for any app today); one that starts as it scrolls into view (an event for an element coming into view); real input
+  `prefers-reduced-motion` (a `Platform` method answered by engine.js and by
+  each phone's setting; a gap for any app today); one that starts as it scrolls into view (`on:inview`, D-198, is there; the player doesn't use it yet); real input
   scripted at frames (a demo's clicks dispatched, replayed when scrubbed back); `rocx render`
   feeding ffmpeg as it films, not after (D-128: the CLI platform can't write to a child's stdin
   yet); an audio track mixed in by ffmpeg; rendering on the server

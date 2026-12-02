@@ -389,8 +389,8 @@ view! = |_|
 			<ul>
 				<li>
 					<code>{"Progress({ agent, says })"}</code>: a note the model wrote between tool calls (“I'll look
-					through your notes first.”). Asked for on Claude Opus 5.5, Sonnet 5.5, Fable and Mythos, whose
-					reasoning stays hidden. Claude Haiku 5.5 writes them as plain <code>Text</code>.
+					through your notes first.”). Asked for on <code>Opus</code>, <code>Sonnet</code> and <code>Fable</code>,
+					whose reasoning stays hidden. <code>Haiku</code> writes them as plain <code>Text</code>.
 				</li>
 				<li>
 					<code>{"Using({ agent, tool, says })"}</code>: one of the app's tools starting, with what it
@@ -415,7 +415,7 @@ view! = |_|
 				<a href={"${Paths.platform_live}#channels"}>channel</a> instead:
 			</p>
 			<Code
-				source={"# routes/api/chat/[chat]/updates/+server.roc: the channel (Generated/Api's channel_api_chat_chat_updates)\nchannel! : { request : Server.Request, params : { chat : Str }, context : Me } => Try(Channel(Str, Tool.Update, []), Endpoint.Refusal)\n\n# where the work runs\nAgent.chat!(Team.assistant, conversation, {}, |heard|\n\tmatch heard {\n\t\tUpdate(update) => Ok(Endpoint.publish!(Api.channel_api_chat_chat_updates({ chat }), update))\n\t\t_ => Ok({})\n\t})"}
+				source={"# routes/api/chat/[chat]/updates/+server.roc: the channel (Generated/Api's channel_api_chat_chat_updates)\nchannel! : { request : Server.Request, params : { chat : Str }, context : Me } => Try(Channel(Str, Tool.Update, []), Endpoint.Refusal)\n\n# where the work runs\nAgent.chat!(Team.assistant, conversation, {}, |heard|\n\tmatch heard {\n\t\tUpdate(update) => Ok(Endpoint.publish!(Api.channel_api_chat_chat_updates({ chat: chat }), update))\n\t\t_ => Ok({})\n\t})"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -653,18 +653,15 @@ view! = |_|
 				<code>thinking-display-updates-2026-08-18</code> (beside the fallback's, comma separated).
 			</p>
 			<p>
-				<code>effort</code> is always sent. Claude Opus 4.5 and every model from 4.6 on accept it; Claude
-				Haiku 4.5 and Sonnet 4.5 refuse it (a 400), so <code>ANTHROPIC_MODEL</code> can't name them. Opus
-				4.5 takes <code>Low</code> to <code>High</code> only, and the 4.6s have no <code>XHigh</code>.
+				<code>effort</code> is always sent; every model <code>Ai.Model</code> names accepts it.
 			</p>
 			<p>
-				On models that support it (<code>claude-opus-5-5</code>, <code>claude-opus-5</code>,
-				<code>claude-sonnet-5-5</code>, <code>claude-fable-5-2</code>, <code>claude-fable-5-1</code>, and
-				Mythos
-				5.2 and 5.1), it sends <code>"fallbacks": "default"</code> with
+				On <code>Opus</code>, <code>Sonnet</code> and <code>Fable</code> (<code>claude-opus-5-5</code>,
+				<code>claude-sonnet-5-5</code>, <code>claude-fable-5-2</code>), it sends
+				<code>"fallbacks": "default"</code> with
 				<code>anthropic-beta: server-side-fallback-2026-07-01</code>. When the model's safety classifiers
 				decline a request, the API reruns it, in the same call, on the model it names for that refusal.
-				<code>claude-haiku-5-5</code> has no fallback: a refusal there is <code>Refused</code>.
+				<code>Haiku</code> has no fallback: a refusal there is <code>Refused</code>.
 			</p>
 
 			<Heading id="example">The example app</Heading>
@@ -715,7 +712,7 @@ view! = |_|
 				<table>
 					<thead><tr><th>Module</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>Ai</code></td><td><code>plugin</code> and its <code>Options</code>, <code>Request</code> and its <code>Effort</code>, <code>ask!</code>, <code>stream!</code>, <code>extract!</code>, <code>extract_with_cost!</code> and <code>schema</code> (a <code>Schema</code>), <code>run!</code>, <code>run_with_cost!</code> and <code>tool</code>, <code>Heard</code>, <code>Reply</code>, <code>Problem</code>, <code>explain</code>, <code>without_calls</code> (a message without its tool calls, as <code>run!</code> keeps a turn cut off at <code>max_tokens</code>)</td></tr>
+						<tr><td><code>Ai</code></td><td><code>plugin</code> and its <code>Options</code>, <code>Model</code> and <code>model_id</code>, <code>Request</code> and its <code>Effort</code>, <code>ask!</code>, <code>stream!</code>, <code>extract!</code>, <code>extract_with_cost!</code> and <code>schema</code> (a <code>Schema</code>), <code>run!</code>, <code>run_with_cost!</code> and <code>tool</code>, <code>Heard</code>, <code>Reply</code>, <code>Problem</code>, <code>explain</code>, <code>without_calls</code> (a message without its tool calls, as <code>run!</code> keeps a turn cut off at <code>max_tokens</code>)</td></tr>
 						<tr><td><code>Agent</code></td><td>A model with its role and tools: <code>ask!</code>, <code>chat!</code>, <code>as_tool</code></td></tr>
 						<tr><td><code>Message</code></td><td>A conversation's message: <code>user</code>, <code>user_with</code> (its <code>Part</code>s: text, images, PDFs), <code>assistant</code>, <code>of_blocks</code>, <code>role_of</code>, <code>blocks</code>, <code>text</code>, <code>to_json</code>, <code>from_json</code>, <code>save</code>, <code>load</code>; <code>File</code>, what a request's <code>files</code> hold</td></tr>
 						<tr><td><code>Price</code></td><td>What a request costs at the API's list prices: <code>usd</code>, <code>rates</code>; <code>Rates</code></td></tr>

@@ -374,11 +374,15 @@ view! = |_|
 			whitespace collapsed, or a <code>RegExp</code>.
 		</p>
 		<p>
-			A <code>Node</code> has <code>tag</code>, <code>text</code>, <code>attr(name)</code>,
-			<code>role</code>, <code>name</code>, <code>hasClass(name)</code> and <code>elements</code>.
-			The rules are <code>Dom.roc</code>'s. Also <code>roles(node)</code>,
-			<code>isHidden(node)</code>, <code>normalize(text)</code>, <code>decode(text)</code>,
-			<code>serialize(node)</code>.
+			A <code>Node</code> has <code>type</code> (<code>"root"</code>, <code>"element"</code>,
+			<code>"text"</code> or <code>"comment"</code>), <code>tag</code>, <code>attrs</code>,
+			<code>text</code>, <code>attr(name)</code> (<code>null</code> when it has none),
+			<code>role</code>, <code>name</code>, <code>hasClass(name)</code>, <code>children</code>,
+			<code>elements</code>, <code>parent</code>, <code>root</code> and <code>toString()</code> (its
+			HTML). The rules are <code>Dom.roc</code>'s. What <code>within</code> answers also has
+			<code>scope</code>, <code>roles()</code> and <code>text()</code>. Also <code>roles(node)</code>,
+			<code>isHidden(node)</code>, <code>text(node)</code>, <code>normalize(text)</code>,
+			<code>decode(text)</code>, <code>serialize(node)</code>.
 		</p>
 		<h3 id="server-mjs"><code>server.mjs</code></h3>
 		<p>
@@ -394,28 +398,37 @@ view! = |_|
 			<code>DATABASE_URL</code> set as without.
 		</p>
 		<p>
-			A <code>Server</code> has <code>url</code>, <code>client()</code>, <code>mail()</code> (each
+			A <code>Server</code> has <code>url</code>, <code>{"client({ origin, headers })"}</code> (the
+			<code>Origin</code> its changes carry, the server's own by default, and headers every request
+			carries), <code>mail()</code> (each
 			message's <code>to</code>, <code>cc</code>, <code>bcc</code>, <code>reply_to</code>,
 			<code>headers</code>, …), <code>{"waitForMail(match, { after, ms })"}</code> (a list's field
 			matches when one item does), <code>logs()</code> (the JSON log, parsed, as far as it has come: the
 			server writes its log from a thread of its own, so a line logged while answering may come a moment
-			after the answer, and a test waits for it with <code>until</code>) and <code>stop()</code>.
+			after the answer, and a test waits for it with <code>until</code>), <code>said()</code> (the log
+			as it was written) and <code>stop()</code> (SIGTERM, as a deploy stops it: its exit code).
 		</p>
 		<p>
 			A <code>Client</code> is one person's cookie jar: <code>get</code> (a page),
 			<code>post</code> (a plain form, from the last page), <code>submit</code> (as the runtime
 			sends a form), <code>json(path, value, method)</code>, <code>put(path, bytes)</code>,
-			<code>read(path)</code> (a GET endpoint, as a page reads it; a <code>ReadError</code> unless
-			200), <code>events(path)</code> (an <code>Events</code> stream: <code>next()</code>,
+			<code>read(path)</code> (a GET endpoint, as a page reads it; a <code>ReadError</code>, with its
+			<code>status</code> and <code>text</code>, unless 200), <code>events(path)</code> (an <code>Events</code> stream: <code>next()</code>,
 			<code>take(n)</code>, <code>close()</code>, or <code>for await</code>),
-			<code>{"request(path, { method, headers, body })"}</code>, <code>cookies</code> and
-			<code>flash</code>.
+			<code>{"request(path, { method, headers, body })"}</code>, <code>cookies</code> (a
+			<code>Map</code>), <code>page</code> (the last page it got, which a <code>post</code> is sent
+			from) and <code>flash</code>. Each of <code>get</code>, <code>post</code>, <code>submit</code>,
+			<code>json</code>, <code>put</code>, <code>read</code> and <code>events</code> takes headers of its
+			own last.
 		</p>
 		<p>
 			Each <code>Answer</code> has <code>status</code>, <code>headers</code>,
 			<code>location</code>, <code>text</code>, <code>bytes</code>, <code>json()</code>,
 			<code>dom</code> and <code>follow()</code>. Also <code>links(message)</code>,
-			<code>{"until(check, { ms })"}</code> and <code>storyPath(module, name)</code>.
+			<code>{"until(check, { ms, every, what })"}</code> (asks <code>check</code> every
+			<code>every</code> ms, 25 by default, until it answers something truthy; <code>what</code> names
+			it in the timeout's error) and <code>storyPath(module, name, component)</code>
+			(<code>component</code> when it isn't the module's own).
 		</p>
 		<h3 id="postgres-mjs"><code>postgres.mjs</code></h3>
 		<p>
@@ -429,12 +442,15 @@ view! = |_|
 		<p>
 			<code>connect(url)</code> opens one connection with the same methods. A client of its own,
 			over Node's sockets: the simple query protocol; SCRAM-SHA-256, MD5 or a clear-text password;
-			rows as objects of numbers, booleans, JSON and text.
+			rows as objects of numbers, booleans, JSON and text. Also <code>literal(value)</code>,
+			<code>ident(name)</code> and <code>sqlText(strings, values)</code>, which write a value, a name and
+			a tagged template as SQL.
 		</p>
 		<h3 id="sqlite-mjs"><code>sqlite.mjs</code></h3>
 		<p>
-			<code>{"testSqlite({ prefix })"}</code>: a SQLite file of the test's own, with
-			<code>url</code>, <code>path</code>, <code>query(sql, params)</code>,
+			<code>{"testSqlite({ prefix })"}</code>: a SQLite file of the test's own (at once, not a
+			promise), with <code>url</code>, <code>path</code>, <code>dir</code>,
+			<code>query(sql, params)</code> (<code>?</code> placeholders),
 			<code>{"sql`…\${value}`"}</code> (values as parameters: a boolean as 1 or 0, a date as ISO
 			text, an object as JSON), <code>jobs</code>, <code>enqueue</code>, <code>settleJobs</code>
 			(the workers woken through the server), <code>close()</code> and <code>drop()</code>, over
@@ -461,8 +477,10 @@ view! = |_|
 			<code>goto(url)</code>, <code>dom()</code>, <code>text()</code>, <code>requested()</code>,
 			<code>errors</code>, <code>console</code>,
 			<code>{"screenshot({ width, height, full, dark })"}</code>,
-			<code>{"drag(source, target, { drop })"}</code>, <code>{"finish({ cancel })"}</code>,
-			<code>{"touchDrag(source, target, { hold, lift })"}</code>, <code>lift()</code>,
+			<code>{"drag(source, target, { drop })"}</code> (what the drag carried,
+			<code>{"{ items: [{ mimeType, data }] }"}</code>), <code>{"finish({ cancel })"}</code>,
+			<code>{"touchDrag(source, target, { hold, lift })"}</code> (each also a point,
+			<code>{"{ x, y }"}</code>), <code>lift()</code>,
 			<code>close()</code>, and <code>page</code>, the driver's page (web/test/browser.mjs:
 			<code>eval</code>, <code>wait</code>, <code>reload</code>, <code>setViewport</code>,
 			<code>emulateMedia</code>, <code>moveTo</code>, <code>mouseDrag</code>, <code>tap</code>,
@@ -472,8 +490,9 @@ view! = |_|
 			Each <code>Element</code> has <code>tag</code>, <code>text</code>, <code>role</code>,
 			<code>name</code>, <code>attr(name)</code>, <code>click()</code>, <code>focus()</code>,
 			<code>fill(text)</code>, <code>type(text)</code>,
-			<code>{"press(key, { modifiers })"}</code>, <code>value()</code>, <code>checked()</code> and
-			<code>selector()</code>.
+			<code>{"press(key, { modifiers })"}</code>, <code>value()</code>, <code>checked()</code>,
+			<code>selector()</code> and <code>node</code> (the <code>Node</code> it was found as). A
+			<code>Browser</code> has its <code>engine</code>.
 		</p>
 		<h3 id="build-mjs"><code>build.mjs</code></h3>
 		<p>
@@ -491,7 +510,8 @@ view! = |_|
 			<code>withBuildLock(dir, fn)</code>: <code>fn()</code> while this process holds that lock
 			(<code>{"<dir>/build/.building"}</code>), for a test that writes the app's Generated/ some
 			other way (<code>rocx build --static</code>). Also <code>repo</code>, the repository it
-			uses.
+			uses, and <code>serverBuild()</code>, which imports that repository's
+			<code>server/build.mjs</code>.
 		</p>
 
 		<Heading id="status">Status and limits</Heading>

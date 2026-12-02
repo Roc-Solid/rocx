@@ -248,10 +248,10 @@ view! = |_| {
 			</Way>
 			<Way kind="Ecosystem" href={Paths.ecosystem} more="The ecosystem →" code={[<Code source={Sources.charts_use.rocx} numbers={Bool.False} />]}>
 				Packages of plain Roc and components, for both halves of an app. Thirty-one so far: sign-in,
-				Stripe payments, Claude, charts, crypto, file storage (S3, disk or memory), email, forms, Markdown,
-				intl, dates, an admin, guards, feature flags, jobs and cron, MCP, tools for models, OpenTelemetry,
-				PostHog, presence, Web Push, QR codes, sounds and vibration, testing, headless Chromium, videos
-				and virtual lists.
+				Stripe payments, Claude, chat bots (Slack), charts, crypto, file storage (S3, disk or memory),
+				email, forms, Markdown, intl, dates, an admin, guards, feature flags, jobs and cron, MCP, tools for
+				models, OpenAPI, a WebSocket client, OpenTelemetry, PostHog, presence, Web Push, QR codes, sounds
+				and vibration, testing, headless Chromium, videos and virtual lists.
 			</Way>
 
 			<Heading id="numbers">Measured on this build</Heading>

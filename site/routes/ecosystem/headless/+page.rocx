@@ -106,6 +106,7 @@ view! = |_|
 					<tr><td><code>Tab.errors!(tab)</code></td><td>What the page threw since this was last asked, oldest first.</td></tr>
 					<tr><td><code>Tab.call!(tab, method, params)</code></td><td>Any method of the DevTools protocol, its params a <code>JsonValue</code>: its result.</td></tr>
 					<tr><td><code>Tab.close!(tab)</code></td><td>Closes the tab.</td></tr>
+					<tr><td><code>Tab.at(socket)</code></td><td>The tab on a DevTools socket (<code>{"ws://…/devtools/page/<id>"}</code>): what <code>Chrome.open!</code> gives, for a socket opened some other way.</td></tr>
 				</tbody>
 			</table>
 		</TableWrap>
@@ -126,9 +127,11 @@ view! = |_|
 		<Heading id="tests">Its tests</Heading>
 		<Code source={"node --test 'packages/headless/test/*.test.mjs'"} numbers={Bool.False} />
 		<p>
-			This runs the <code>WebSocket</code>'s unit tests (<code>cli/host/src/websocket.rs</code>), then builds
-			<code>test/main.roc</code> and runs it in the headless shell. Without a headless shell the browser checks
-			skip. In CI, or with <code>ROCX_BROWSERS=required</code>, a missing one is an error.
+			This builds <code>test/main.roc</code> and runs it in the headless shell (<code>just test-server</code>
+			runs it with every package's tests). Without a headless shell it skips. In CI, or with
+			<code>ROCX_BROWSERS=required</code>, a missing one is an error. The CLI platform's
+			<code>WebSocket</code> has unit tests of its own (<code>cli/host/src/websocket.rs</code>), which
+			<code>just test-engine</code> runs.
 		</p>
 
 		<Heading id="limits">Not yet</Heading>

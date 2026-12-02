@@ -45,4 +45,11 @@ import markdown.Markdown
 | `Spec` | Nothing to import: examples from the specs, as `expect`s. |
 | `<Markdown>` | The component (`components/Markdown.rocx`): `source` or `doc`, `raw`, `class`, and the hooks `heading`, `code`, `link`, `image`, `footnote` and `notes`; `Markdown.highlight` makes a `code` hook from any highlighter. |
 
+## On a phone
+
+The parser, frontmatter and collections are plain Roc, and `<Markdown>` makes plain markup
+(headings, lists, tables, links, images), so on Android and iOS a document renders as the same
+elements a browser gets, drawn by rocx-native. Nothing here reaches past Roc, so a phone has nothing
+to answer.
+
 `PROPOSALS.md` says what it waits on.

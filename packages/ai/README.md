@@ -64,6 +64,12 @@ answered isn't in them. packages/otel sends them to a collector, and packages/po
 PostHog's AI observability; who a run was for is the trace's `enduser.id`
 (`Trace.baggage!([("enduser.id", Text(member.id))])`).
 
+## On a phone
+
+The package runs on the server only, and the key never leaves it: a phone app's pages talk to their
+server as a browser does, so a chat streamed to a page (`events!`) or a channel's updates reach a
+phone the same way. There is nothing for Android or iOS to answer.
+
 ## API
 
 | Module | What it is |

@@ -134,20 +134,21 @@ view! = |_|
 
 			<Heading id="signals">Writing signals from on_view!</Heading>
 			<p>
-				<code>on_view!</code> runs on every scroll, at most once per animation frame. A signal's setter
-				doesn't compare values (a memo does, D-109): every write re-runs whatever reads the signal, changed or not. So write a
-				signal from <code>on_view!</code> only when the part of the view you use has changed. The
+				<code>on_view!</code> runs on every scroll, at most once per animation frame. A signal given the value
+				it has tells no one (D-145), so write from it the part of the view you use, not the whole view, whose
+				<code>top</code> changes with every scroll. The
 				<a href={Paths.examples_checkboxes}>checkboxes example</a> fits as many boxes in a row as the list's
-				width allows, and writes the column count only when it changes:
+				width allows, and sets the column count on every measure; what reads it runs again only when it
+				changes:
 			</p>
 			<Code
 				title="examples/checkboxes/routes/+page.rocx, in part"
-				source={"on_view!={|view| if (Grid.columns(view.width) != columns!()) set_columns!(Grid.columns(view.width)) else {}}"}
+				source={"on_view!={|view| set_columns!(Grid.columns(view.width))}"}
 				numbers={Bool.False}
 			/>
 			<p>
-				The list does the same: it writes its view only when the range of rows changes (the result of
-				<code>Rows.shown</code>), so scrolling within a row writes nothing.
+				The list does the same: it writes the measure only when the rows it shows change (the result of
+				<code>Rows.shown</code>), so scrolling within a row runs nothing.
 			</p>
 
 			<Heading id="tall">Lists taller than a browser allows</Heading>

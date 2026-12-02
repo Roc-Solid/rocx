@@ -48,4 +48,10 @@ What every platform's client has:
 An `Err` is the platform's reason, in words. The helpers (`Chat.reply_long!`, `Chat.split`,
 `Chat.key`) are on the page.
 
+## On a phone
+
+Pure Roc, on no platform, and run by the server: a bot answers in the chat platform, not on a page,
+so a phone app has nothing to do with it. Nothing here reaches past Roc, so there is nothing for
+Android or iOS to answer.
+
 `PROPOSALS.md` says what it waits on.

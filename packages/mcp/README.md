@@ -57,4 +57,11 @@ middleware = Middlewares.signed_in
 | `response(answer)` | One of the protocol's answers (`Bearer.challenge(…)`) as a `Server.Response`. |
 | `openapi({})` | packages/openapi's schema writers (`OpenApi`'s), as a record. |
 
+## On a phone
+
+The server is the app's server's: an agent asks it over HTTP, wherever the app's pages run. A phone
+app's pages talk to the same server, so nothing changes for them, and nothing here reaches past Roc
+on the client: the protocol's modules the browser's half may import are pure Roc, and run the same
+on Android and iOS.
+
 `PROPOSALS.md` says what it waits on.

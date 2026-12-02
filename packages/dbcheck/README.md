@@ -58,8 +58,10 @@ reader of its own. The engine names the columns, so it needs no SQL parser eithe
   - a boolean column decodes into `Bool`;
   - a JSON column decodes into anything.
 
-  A SQLite column with no recognised affinity (`numeric`, `date`) stores whatever was written, so
-  any field type passes. A blob, or a Postgres type the host can't read (`numeric`, arrays), is
+  On SQLite, a column's kind comes from its declared type: `boolean` or `bool` is a boolean, `json`
+  or `jsonb` JSON, then SQLite's own affinity rules (`INT` an integer; `CHAR`, `CLOB` or `TEXT`
+  text; `BLOB` a blob; `REAL`, `FLOA` or `DOUB` a real). A column with no recognised affinity
+  (`numeric`, `date`) stores whatever was written, so any field type passes. A blob, or a Postgres type the host can't read (`numeric`, arrays), is
   refused with the cast that makes it readable: `hex(…)` on SQLite, `::text` on Postgres.
 - **A plain field over a column that may be null**, that is a table column without `not null`.
   Read such a field as `Db.Nullable(a)`, or turn the column into an expression that can't be null

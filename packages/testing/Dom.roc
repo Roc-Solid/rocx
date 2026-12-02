@@ -33,8 +33,9 @@ Dom :: [
 	## - `Attr(name, value)`: elements whose attribute `name` is `value`, hidden or not.
 	##
 	## Roles, names, text and labels skip what a reader can't see: an element that is `hidden`,
-	## `aria-hidden="true"` or `display: none` in its `style`, and what is inside it; `<head>`,
-	## `<script>`, `<style>`, `<template>`. Text is compared as a reader sees it: its whitespace
+	## `aria-hidden="true"`, or `display: none` or `visibility: hidden` in its `style`, and what is
+	## inside it; `<head>`, `<script>`, `<style>`, `<template>`, `<noscript>` and
+	## `<input type="hidden">`. Text is compared as a reader sees it: its whitespace
 	## collapsed, and trimmed.
 	Query : [Role(Str), Named(Str, Str), Text(Str), Label(Str), TestId(Str), Tag(Str), Attr(Str, Str)]
 

@@ -1,7 +1,8 @@
 import Hex
 
 ## SHA-1 (FIPS 180-4), in pure Roc: what an authenticator app's codes are made with (TOTP, RFC
-## 6238, is HMAC-SHA1 unless it says otherwise, and every app reads that), under `Hmac.sha1`.
+## 6238, is HMAC-SHA1 unless it says otherwise, and every app reads that), under `Hmac.sha1`, and
+## what a WebSocket handshake's `Sec-WebSocket-Accept` is (packages/websocket).
 ## SHA-1 is broken for collisions, so never sign with it, name content by it or keep a token's
 ## digest in it (use `Sha256`); HMAC-SHA1, which is all TOTP needs, doesn't rest on collisions
 ## (RFC 6194, section 3.2).

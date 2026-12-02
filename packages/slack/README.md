@@ -61,6 +61,14 @@ The plugin adds two loops, `slack.socket` (Socket Mode) and `slack.worker` (the 
 | `named!(message)` | The message with its writer's name, as the worker gives it to the handler |
 
 `Slack.client!({})` is the bot's client for a message the app sends on its own (a reminder, a
-report): `Err(Off)` without the plugin or a token.
+report): `Err(Off)` without the plugin or a token. Beside `Slack`, `Mrkdwn` writes Markdown as
+Slack's mrkdwn (`of_markdown`, `escaped`), and `Events` reads what Slack sends (`signed`, `outer`,
+`envelope`, `ack`, `message`, `of_history`).
+
+## On a phone
+
+The bot runs on the server only: Slack talks to the app's server (over Socket Mode or the Events
+API), and its answers go to Slack, not to a page. A phone app's pages are unchanged, and there is
+nothing for Android or iOS to answer.
 
 `PROPOSALS.md` says what it waits on.

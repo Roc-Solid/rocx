@@ -24,8 +24,8 @@ import virtual.Rows
 ## pixels): its box scrolls through that many, and each pixel moves through more of the rows.
 ##
 ## `on_view!` hears each measure too: the box's width, say, to lay rows out by. It hears every
-## scroll, so write a signal from it only when what you take from the view changes: every write runs
-## what reads the signal, a change or not.
+## scroll, so write a signal from it only what you take from the view: a signal given the value it
+## has tells no one, so a scroll that doesn't change it runs nothing.
 VirtualList := [].{
 	Props := {
 		count : U64,
@@ -42,7 +42,7 @@ VirtualList := [].{
 	view! = |{ count, row_height, overscan, first_height, class, label, on_view!, children }| {
 		(seen!, set_seen!) = create_signal!({ top: 0, left: 0, width: 0, height: first_height })
 		shown! = create_memo!(|| Rows.shown({ count: count, row_height: row_height, top: seen!().top, height: seen!().height, overscan: overscan }))
-		# Every write runs what reads it, so the view is written only when the rows it shows change, or
+		# The view is written only when the rows it shows change, or
 		# where they go (a scroll within a row, or a measure that is the same, writes nothing; a scaled
 		# list's rows move with every scroll).
 		saw! = |view| {

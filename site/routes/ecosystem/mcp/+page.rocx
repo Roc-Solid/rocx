@@ -363,7 +363,7 @@ view! = |_|
 		<Heading id="status">What is tested</Heading>
 		<ul>
 			<li>
-				The protocol, in both eras, by 93 <code>expect</code>s, and <code>McpHttp</code> by 2 (what a tool is
+				The protocol, in both eras, by 93 <code>expect</code>s, and <code>McpHttp</code> by 3 (what a tool is
 				has its own, in <a href={Paths.ecosystem_tools}>the tools package</a>).
 			</li>
 			<li>

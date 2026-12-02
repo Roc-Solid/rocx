@@ -326,7 +326,7 @@ view! = |_|
 				<li><code>{"<Markdown>"}</code>, its hooks and <code>Markdown.highlight</code>, on the server and in the browser, whose wasm renders the same page as the server.</li>
 				<li>Frontmatter read into a record, collections found under <code>content/</code> (D-042), and a bad file failing the build.</li>
 			</ul>
-			<p>Not yet (each a proposal in <code>packages/markdown/PROPOSALS.md</code>):</p>
+			<p>Not yet (the first two are proposals in <code>packages/markdown/PROPOSALS.md</code>):</p>
 			<ul>
 				<li>Trusted raw HTML in <code>{"<Markdown>"}</code>, or HTML from an allowlist.</li>
 				<li>The highlighter these docs use, in a package of its own, so any app can colour code.</li>
@@ -335,8 +335,11 @@ view! = |_|
 					yet. <code>examples/journal</code> writes its own Atom feed
 					(<code>routes/[lang]/feed.xml/+server.roc</code>).
 				</li>
-				<li>A component that never hydrates, so <code>{"<Markdown>"}</code> stays out of the wasm without <code>{"<NoHydration>"}</code> around it.</li>
 			</ul>
+			<p>
+				<code>{"<Markdown>"}</code> stays a component like any other: a page keeps it out of the wasm with
+				<code>{"<NoHydration>"}</code>, as <a href="#browser">above</a>.
+			</p>
 			<p>Limits:</p>
 			<ul>
 				<li>

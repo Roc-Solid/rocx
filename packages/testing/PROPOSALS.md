@@ -232,7 +232,7 @@ const mail = await app.waitForMail({ to: "ada@example.com" });
 
 ---
 
-## 8. Requests answered in-process, from Roc: `rocx test`
+## 8. Requests answered in-process, from Roc, under `rocx test`
 
 **Problem.** Everything above tests from Node, over a socket. A Roc author would rather test an
 endpoint, a page or a server function in Roc, beside it, with the types: build a request, answer
@@ -246,15 +246,16 @@ effect (`Routes.respond!`, `Db`, `Job`).
    (default `[]`; `App.program` lists each `test!` the app's modules define, as it lists jobs), and
    the built server runs them with `--run-tests` instead of listening, under section 2's test mode.
    A test answers requests in-process, as the host already does for an app's own requests
-   (`Host.fetch!`, behind `Call.fetch!`: a page's endpoint reads while it renders, and a handler's
-   `Endpoint.send!`, behind the endpoint's middleware, D-103). Each test runs in a transaction
+   (`Host.fetch!`: a page's endpoint reads while it renders, and a handler's `Endpoint.send!`,
+   behind the endpoint's middleware, D-103). Each test runs in a transaction
    rolled back after it, its in-process requests on the same connection, so tests share a database
    and leave nothing in it.
 3. Node only (today): it works, but the test is in another language, away from the code.
 
-**Recommended: 2**, behind a `rocx test <dir>` that builds the server half with `--dev`, runs its
-`--run-tests` against `DATABASE_URL`, and reports failures at the `.rocx` lines (`rocx check`'s
-remapping). A sketch, in a server module of the app's:
+**Recommended: 2**, behind `rocx test <dir>`. That command exists and runs an app's `expect`s
+(`roc test`, each failure at its `.rocx` line); it would also build the server half with `--dev`,
+run its `--run-tests` against `DATABASE_URL`, and report those failures the same way. A sketch, in
+a server module of the app's:
 
 ```roc
 import pf.Test
@@ -265,7 +266,7 @@ Notes := [].{
 	adds_a_note = Test.define!(
 		"a note posted from the page is added, and the page shows it",
 		|| {
-			posted = Test.request!(Test.form("POST", "/notes", [("body", "milk")]))?
+			posted = Test.request!(Test.form(Post, "/notes", [{ name: "body", value: "milk" }]))?
 			Test.equal(posted.status, 303)?
 			page = Test.request!(Test.get("/"))?
 			Test.ok(Dom.parse(Test.text(page)).contains(Named("listitem", "milk")))
@@ -281,8 +282,8 @@ Test := [].{
 	define! : Str, ({} => Try({}, Str)) -> { name : Str, run! : {} => Try({}, Str) }
 	request! : Server.Request => Try(Server.Response, Str)   # in-process, as Host.fetch! answers one
 	get : Str -> Server.Request
-	form : Str, Str, List((Str, Str)) -> Server.Request
-	json : Str, Str, Str -> Server.Request
+	form : Server.Method, Str, List({ name : Str, value : Str }) -> Server.Request
+	json : Server.Method, Str, Str -> Server.Request
 	text : Server.Response -> Str                            # a page rendered as the host renders one
 	equal : a, a -> Try({}, Str) where [a.is_eq, a.Inspect]
 	ok : Bool -> Try({}, Str)

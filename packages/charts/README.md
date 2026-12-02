@@ -38,3 +38,12 @@ import it as it is (`import charts.Format`).
 
 The arithmetic they draw with, for charts of your own, is `Scale`, `Band`, `Ticks`, `Path`,
 `Format`, `Ease` and `Keys`.
+
+## On a phone
+
+The charts are pure Roc and SVG, with no script of their own, so on Android and iOS they run in the
+same engine as in the browser and glide the same way. The phone draws each `<svg>` as one view
+(`native/core/src/svg.rs`): paths, shapes and text, with the fill, stroke and dashes from the
+attributes and the stylesheet. What it can't draw yet (gradients, clipping, a CSS `filter` such as
+Neon's glow) is left out. Each frame of a glide sends the whole drawing again, so a glide costs a
+few milliseconds a frame (`native/README.md`).

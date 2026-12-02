@@ -299,13 +299,14 @@ view! = |_|
 				<li>
 					<strong>Reduced motion.</strong> A player plays whatever the reader's
 					<code>prefers-reduced-motion</code> says, since nothing in Roc can read a media query yet. Its corner
-					button pauses it. The smallest platform change is a read of the runtime's
-					<code>reducedMotion()</code> (one host function); then a player would rest on its poster.
+					button pauses it. The smallest platform change is one <code>Platform</code> method, answered by
+					<code>web/engine.js</code> in a browser and by each phone's setting; then a player would rest on its
+					poster.
 				</li>
 				<li>
 					<strong>Playing when seen.</strong> A player starts as the page goes live, not as it scrolls into
-					view; one further down plays its loop meanwhile. An event for an element coming into view would
-					start it there.
+					view; one further down plays its loop meanwhile. The platform's <code>on:inview</code> (D-198) could
+					start it there; the player doesn't use it yet.
 				</li>
 				<li>
 					<strong>Scripted input.</strong> A demo is driven by its props from the frame (a pointer drawn
