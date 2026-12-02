@@ -104,6 +104,9 @@ eachEngine("the jobs console in a browser", (engine) => {
 		await tab.page.click(".side-nav a[href$='state=done']");
 		await tab.findByRole("heading", { level: 1, name: "Done jobs" });
 		assert.equal(await tab.page.eval("document.title"), "Done jobs");
+		assert.equal(await tab.page.eval("document.querySelector('.chip .state').className"), "state state-done", "the state asked for, a tag drawn by its name");
+		const states = await tab.page.eval("[...document.querySelectorAll('table.jobs tbody .state')].map((each) => each.textContent).join(',')");
+		assert.ok(states.length > 0 && states.split(",").every((each) => each === "done"), states);
 
 		// The counts follow the queue, through the tree's stream, without a reload.
 		const before = await all();

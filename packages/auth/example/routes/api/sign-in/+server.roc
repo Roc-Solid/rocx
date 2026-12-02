@@ -13,8 +13,8 @@ get! = |_| Ok({ providers: Auth.providers!({}), dev: Auth.dev_sign_in!({}) })
 ## when the server has no SMTP server), going on to `then`.
 post! : { request : Server.Request, params : {}, context : {}, body : { email : Str, then : Str } } => Try({ sent : Str }, Endpoint.Refusal)
 post! = |{ body, .. }|
-	match Auth.link!(body.email, body.then) {
-		Ok(url) => {
+	match Auth.link!(body.email, body.then)? {
+		Link(url) => {
 			to = body.email.trim()
 			sent = Email.send!({
 				to: to,
@@ -30,6 +30,5 @@ post! = |{ body, .. }|
 				}
 			}
 		}
-		Err(NotAnAddress) => Err(BadRequest("That isn't an email address."))
-		Err(DbErr(why)) => Err(Failed(why))
+		NotAnAddress => Err(BadRequest("That isn't an email address."))
 	}

@@ -225,7 +225,7 @@ view! = |_|
 				</li>
 				<li>
 					<strong>A package's endpoints are route files too.</strong> A package that answers requests
-					offers handlers (<code>Auth.callback_route!</code>, <code>Stripe.webhook_route!</code>,
+					offers handlers (<code>Auth.sign_out_route!</code>, <code>Stripe.webhook_route!</code>,
 					<code>Push.subscribe_route!</code>). The app puts each at the path it wants with a route file whose
 					<code>respond!</code> calls it, so <code>rocx routes</code> lists it and its folder's middleware
 					guards it. A plugin adds tables, jobs and scripts to the server, never a route. Stripe's webhook,

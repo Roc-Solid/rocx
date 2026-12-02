@@ -33,7 +33,7 @@ attempt, beside its input.
 A job that wants its lines kept logs them through the package:
 
 ```roc
-sync = Job.define_logged("sync", |_context, { account }, job| {
+sync = Job.define_logged({ name: "sync" }, |_context, { account }, job| {
     job.log!("fetching", { account })
     ...
 })

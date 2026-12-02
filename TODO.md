@@ -357,10 +357,7 @@ and what is parked, with why.
 
 - **Packages and examples match strings for closed sets** (AGENTS.md, "Match on unions, not on
   strings"); each becomes a union where its text arrives:
-  - packages/admin: a job's state (`"queued"`, `"running"`, `"failed"`, `"done"`, `"canceled"`)
-    matched in JobsView.roc (69, 153, 168) and Jobs/routes/+page.rocx (402, 435), from
-    packages/jobs, whose `Job` and `Filter` carry `state : Str` (Job.roc 259, 272); a column's
-    database type (`"int2"`, `"timestamptz"`, …) matched in Listing.roc (140), Sql.roc (53, 61,
+  - packages/admin: a column's database type (`"int2"`, `"timestamptz"`, …) matched in Listing.roc (140), Sql.roc (53, 61,
     277) and Widget.roc (39); `Widget.Kind`, a union already, turned back into text
     (TablesView.roc 356-371: `kind: "area"`) and matched again in components/Field.rocx (24);
     the icons, nineteen names matched twice (Look.roc 159 and components/Icon.rocx 14); a filter's
@@ -372,12 +369,15 @@ and what is parked, with why.
   - examples/plate: a food's source (`"usda"`, `"off"`, `"recipe"`, `"mine"`, Plate.roc 30, 452,
     463; components/HitRow.rocx 24) and a profile's sex (325). examples/uptime: an incident's
     status (Incident.roc 59) and what happened (Words.roc 43). examples/quiz: a podium slot
-    (Ui/Podium.rocx 56). templates/app: the account page's two-factor state
-    ((signed-in)/account/+page.rocx 61).
+    (Ui/Podium.rocx 56).
   - Decoders that are right as they are (they turn a vendor's or a user's text into a union, or
     read data): Stripe.roc 477, ai's Turn.roc and Ai.roc 758, push's PushState.roc and Push.roc
     438, intl's Plural.roc and Message.roc, auth's SignInError.roc, storage's Storage.roc 54,
     slack's Events.roc, testing's Dom.roc (HTML tags), journal's Search.roc (letters).
+- **packages/auth's other refusals beside the database's** (D-211): `user_for!`'s `NoAddress`,
+  `user_with_address!`'s `NotAnAddress` and `impersonate!`'s `SignedOut` are still errors in one
+  union with `DbErr`, where the two-factor functions and `link!` answer what a person decided in
+  `Ok`. The maintainer's call whether they move too (their callers are `admit!`s and admin routes).
 - **What the examples' sweep (2026-11-30) left:** examples/quiz's `Entry.join!` answers an actor's
   failure with a 503 of its own words and `open!` drops a failed `Rooms.open.ask!` (`_ => {}`),
   neither logged: `Failed(why)` (D-163). templates/app's sign-in pages (`sign-in/+page.rocx`,

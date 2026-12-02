@@ -22,15 +22,15 @@ import "migrations/0002_trace_sqlite.sql" as lite_trace_column : Str
 ##
 ## ```roc
 ## welcome : Job.Kind(_, { member : I64 })
-## welcome = Job.define("welcome", |_context, { member }| { … Email.send!(…) … })
+## welcome = Job.define({ name: "welcome" }, |_context, { member }| { … Email.send!(…) … })
 ##
 ## # Once, within 20 minutes: a reminder sent twice is worse than one missed.
-## reminder = Job.define_with("reminder", { attempts: 1, timeout_ms: 20 * 60_000 }, |_context, { member }| …)
+## reminder = Job.define({ name: "reminder", attempts: 1, timeout_ms: 20 * 60_000 }, |_context, { member }| …)
 ##
 ## Job.enqueue!(welcome, { member: 7 }, {})                                             # now
 ## Job.enqueue!(welcome, { member: 7 }, { when: At(Time.now_millis!({}) + 60_000) })    # a minute from now
 ## Job.enqueue_keyed!(reminder, { member: "ada" }, { key: "reminder:ada" })             # Queued, or Exists
-## Job.cancel!("reminder:ada")
+## Job.cancel!(Key("reminder:ada"))                                                      # how many were
 ## ```
 ##
 ## Each function's error is an open union (`[JobErr(Str), ..others]`), as `Db`'s are, so a
@@ -43,11 +43,11 @@ import "migrations/0002_trace_sqlite.sql" as lite_trace_column : Str
 ## plugins: [Job.plugin({ jobs: App.jobs, crons: [Cron.every("0 3 * * *", Jobs.tidy, {})] })]
 ## ```
 ##
-## `App.jobs` is every kind the app's modules define (`rocx generate` finds each `Job.define` and
-## `Job.define_with` at the top of a module's block); a program written by hand lists
-## `Job.handler(kind)` for each. `list!`, `get!` and `counts!` read the queue, `retry!`,
-## `cancel_id!` and `run_now!` act on one job, and `kinds!` and `changes` say what the plugin runs
-## and when the queue changes: what a jobs console is made of (packages/admin's jobs tree, `Jobs`).
+## `App.jobs` is every kind the app's modules define (`rocx generate` finds each `Job.define` at the
+## top of a module's block); a program written by hand lists `Job.handler(kind)` for each. `list!`,
+## `get!` and `counts!` read the queue, `retry!`, `cancel!` and `move!` act on jobs (by id or by
+## key), and `kinds!` and `changes` say what the plugin runs and when the queue changes: what a jobs
+## console is made of (packages/admin's jobs tree, `Jobs`).
 Job := [].{
 
 	## A kind of job: its name, how many times one is tried, its time limit (milliseconds, 0 for
@@ -172,16 +172,22 @@ Job := [].{
 	changes : Str
 	changes = "rocx:jobs"
 
-	## A kind tried five times, with no time limit.
-	define : Str, (context, input => Try({}, Str)) -> Kind(context, input)
-	define = |name, run!| Job.define_with(name, { attempts: 5, timeout_ms: 0 }, run!)
+	## What a kind of job is (`define`): its name, how many times one is tried (`attempts`, one at
+	## least; five unless it says), and each attempt's time limit (`timeout_ms`, milliseconds; 0, the
+	## default, for none). The first effect that waits past the limit (Postgres, a socket, `Http`)
+	## ends the run, which fails with "timed out after …", and is tried again if it has attempts left;
+	## Roc that never waits is ended where it runs (D-057), as a crash would end it.
+	KindOpts := { name : Str, attempts : U64 ?? 5, timeout_ms : U64 ?? 0 }
 
-	## A kind tried `attempts` times (one at least), each within `timeout_ms` milliseconds (0: no
-	## limit). The first effect that waits past the limit (Postgres, a socket, `Http`) ends the
-	## run, which fails with "timed out after …", and is tried again if it has attempts left; Roc
-	## that never waits is ended where it runs (D-057), as a crash would end it.
-	define_with : Str, { attempts : U64, timeout_ms : U64 }, (context, input => Try({}, Str)) -> Kind(context, input)
-	define_with = |name, { attempts, timeout_ms }, run!| { name, attempts: U64.max(attempts, 1), timeout_ms, run! }
+	## A kind of job: `opts` (`KindOpts`: its name, and its attempts and time limit when they aren't
+	## five and none), and what running one does.
+	##
+	## ```roc
+	## welcome = Job.define({ name: "welcome" }, |_context, { member }| …)
+	## reminder = Job.define({ name: "reminder", attempts: 1, timeout_ms: 20 * 60_000 }, |_context, { member }| …)
+	## ```
+	define : KindOpts, (context, input => Try({}, Str)) -> Kind(context, input)
+	define = |opts, run!| { name: opts.name, attempts: U64.max(opts.attempts, 1), timeout_ms: opts.timeout_ms, run! }
 
 	## When a job runs: `Now`, as soon as a worker is free; or `At(ms)`, not before that moment, in
 	## milliseconds since the epoch (`Time.now_millis!`), one in the past being due now.
@@ -220,23 +226,33 @@ Job := [].{
 			Err(why) => Err(JobErr(why))
 		}
 
-	## Cancels the queued jobs with `key`: how many there were. One that is running isn't stopped.
-	cancel! : Str => Try(U64, [JobErr(Str), ..others])
-	cancel! = |key|
-		changed!(
-			"update rocx_jobs set state = 'canceled', finished_at = now() where unique_key = $1 and state = 'queued' returning id",
-			"update rocx_jobs set state = 'canceled', finished_at = $2 where unique_key = $1 and state = 'queued'",
-			[Text(key)],
-		)
+	## Which jobs a call acts on: the one with an id (`Id`), or those with a key (`Key`,
+	## `enqueue_keyed!`'s).
+	Which : [Id(I64), Key(Str)]
 
-	## Moves the queued job with `key` to run `when` instead: how many there were (0 or 1).
-	move! : Str, When => Try(U64, [JobErr(Str), ..others])
-	move! = |key, when|
+	## Cancels the queued jobs `which` picks: how many there were (0 when none is queued: done,
+	## failed, canceled, running, or not there). One that is running isn't stopped.
+	cancel! : Which => Try(U64, [JobErr(Str), ..others])
+	cancel! = |which| {
+		(column, param) = picked(which)
 		changed!(
-			"update rocx_jobs set run_at = coalesce(to_timestamp($2::bigint / 1000.0), now()) where unique_key = $1 and state = 'queued' returning id",
-			"update rocx_jobs set run_at = coalesce($2, $3) where unique_key = $1 and state = 'queued'",
-			[Text(key), at(when)],
+			"update rocx_jobs set state = 'canceled', finished_at = now() where ${column} = $1 and state = 'queued' returning id",
+			"update rocx_jobs set state = 'canceled', finished_at = $2 where ${column} = $1 and state = 'queued'",
+			[param],
 		)
+	}
+
+	## Moves the queued jobs `which` picks to run `when` instead (`Now`: due now, a job queued for
+	## later or waiting to be tried again): how many there were.
+	move! : Which, When => Try(U64, [JobErr(Str), ..others])
+	move! = |which, when| {
+		(column, param) = picked(which)
+		changed!(
+			"update rocx_jobs set run_at = coalesce(to_timestamp($2::bigint / 1000.0), now()) where ${column} = $1 and state = 'queued' returning id",
+			"update rocx_jobs set run_at = coalesce($2, $3) where ${column} = $1 and state = 'queued'",
+			[param, at(when)],
+		)
+	}
 
 	## How the workers run jobs of `kind`, for the plugin's `jobs`: their input decoded from JSON.
 	handler : Kind(context, input) -> Handler(context)
@@ -252,14 +268,30 @@ Job := [].{
 			},
 	}
 
-	## A job, as the queue has it: its state is `queued`, `running`, `done`, `failed` or `canceled`;
-	## `attempts` how many times it has been tried; times in milliseconds since the epoch (`run_at`:
-	## when it is due, or was; `locked_at`: when its last attempt began).
+	## Where a job is: waiting (`Queued`, due now or later), being run (`Running`), or finished:
+	## `Done`, `Failed` (its last attempt failed) or `Canceled`.
+	State : [Queued, Running, Done, Failed, Canceled]
+
+	## A state as the queue's `state` column has it (`queued`, `failed`): what its statements and a
+	## jobs console's addresses say.
+	state_name : State -> Str
+	state_name = |state|
+		match state {
+			Queued => "queued"
+			Running => "running"
+			Done => "done"
+			Failed => "failed"
+			Canceled => "canceled"
+		}
+
+	## A job, as the queue has it: its `state`; `attempts` how many times it has been tried; times in
+	## milliseconds since the epoch (`run_at`: when it is due, or was; `locked_at`: when its last
+	## attempt began).
 	Row : {
 		id : I64,
 		kind : Str,
 		input : Str,
-		state : Str,
+		state : State,
 		attempts : U64,
 		max_attempts : U64,
 		key : Db.Nullable(Str),
@@ -270,9 +302,9 @@ Job := [].{
 		created_at : I64,
 	}
 
-	## Which jobs `list!` reads: in a `state`, of a `kind` ("" for any), older than `before_id` (0 for
-	## any), `limit` at most (0 for all).
-	Filter : { state : Str, kind : Str, before_id : I64, limit : U64 }
+	## Which jobs `list!` reads: in a `state` (`Any`, or `Only(Failed)`), of a `kind` (`Any`, or
+	## `Only("welcome")`), older than `before_id` (0 for any), `limit` at most (0 for all).
+	Filter : { state : [Any, Only(State)], kind : [Any, Only(Str)], before_id : I64, limit : U64 }
 
 	## The jobs `filter` picks, newest first. A page goes on with `before_id` set to the last one's id.
 	list! : Filter => Try(List(Row), [JobErr(Str), ..others])
@@ -283,7 +315,18 @@ Job := [].{
 			} else {
 				"where ($1 = '' or state = $1) and ($2 = '' or kind = $2) and ($3::int8 = 0 or id < $3::int8) order by id desc limit nullif($4::int8, 0)"
 			}
-		rows!("${columns!({})} ${filtered}", [Text(filter.state), Text(filter.kind), Int(filter.before_id), Int(filter.limit.to_i64_wrap())])
+		# The statement's own "": any.
+		state =
+			match filter.state {
+				Any => ""
+				Only(wanted) => Job.state_name(wanted)
+			}
+		kind =
+			match filter.kind {
+				Any => ""
+				Only(wanted) => wanted
+			}
+		rows!("${columns!({})} ${filtered}", [Text(state), Text(kind), Int(filter.before_id), Int(filter.limit.to_i64_wrap())])
 	}
 
 	## The job with this id; `NotFound` if there is none.
@@ -296,12 +339,19 @@ Job := [].{
 		}
 
 	## How many jobs there are of each kind in each state.
-	counts! : {} => Try(List({ kind : Str, state : Str, count : U64 }), [JobErr(Str), ..others])
+	counts! : {} => Try(List({ kind : Str, state : State, count : U64 }), [JobErr(Str), ..others])
 	counts! = |{}| {
 		counted : Try(List({ kind : Str, state : Str, count : U64 }), [DbErr(Str), BadRow(Str)])
 		counted = Db.all!("select kind, state, count(*) as count from rocx_jobs group by kind, state order by kind, state", [])
 		match counted {
-			Ok(counts) => Ok(counts)
+			Ok(counts) => {
+				var $read = []
+				for each in counts {
+					state = state_of(each.state)?
+					$read = $read.append({ kind: each.kind, state, count: each.count })
+				}
+				Ok($read)
+			}
 			Err(DbErr(why)) => Err(JobErr(why))
 			Err(BadRow(why)) => Err(JobErr(why))
 		}
@@ -312,32 +362,21 @@ Job := [].{
 	## the error says why.
 	retry! : I64 => Try({}, [NotFound, JobErr(Str), ..others])
 	retry! = |id|
-		acted!(
-			id,
-			{ done: "retried", from: ["failed", "canceled"] },
+		match changed!(
 			"update rocx_jobs set state = 'queued', attempts = 0, run_at = now(), locked_at = null, finished_at = null where id = $1 and state in ('failed', 'canceled') and ${pending_key} returning id",
 			"update rocx_jobs set state = 'queued', attempts = 0, run_at = $2, locked_at = null, finished_at = null where id = $1 and state in ('failed', 'canceled') and ${pending_key}",
-		)
-
-	## Cancels a queued job.
-	cancel_id! : I64 => Try({}, [NotFound, JobErr(Str), ..others])
-	cancel_id! = |id|
-		acted!(
-			id,
-			{ done: "canceled", from: [] },
-			"update rocx_jobs set state = 'canceled', finished_at = now() where id = $1 and state = 'queued' returning id",
-			"update rocx_jobs set state = 'canceled', finished_at = $2 where id = $1 and state = 'queued'",
-		)
-
-	## Makes a queued job due now (one queued for later, or waiting to be tried again).
-	run_now! : I64 => Try({}, [NotFound, JobErr(Str), ..others])
-	run_now! = |id|
-		acted!(
-			id,
-			{ done: "run now", from: [] },
-			"update rocx_jobs set run_at = now() where id = $1 and state = 'queued' returning id",
-			"update rocx_jobs set run_at = $2 where id = $1 and state = 'queued'",
-		)
+			[Int(id)],
+		) {
+			Ok(0) =>
+				match Job.get!(id) {
+					Ok({ state: Failed, .. }) | Ok({ state: Canceled, .. }) => Err(JobErr("job #${id.to_str()} can't be retried: another job with its key is pending"))
+					Ok(row) => Err(JobErr("job #${id.to_str()} is ${Job.state_name(row.state)}: it can't be retried"))
+					Err(NotFound) => Err(NotFound)
+					Err(JobErr(why)) => Err(JobErr(why))
+				}
+			Ok(_) => Ok({})
+			Err(JobErr(why)) => Err(JobErr(why))
+		}
 }
 
 ## Inserts a job; how many were queued (0 when a pending job has its key).
@@ -384,16 +423,44 @@ columns! = |{}|
 		"select id, kind, input, state, attempts, max_attempts, unique_key as key, (extract(epoch from run_at) * 1000)::int8 as run_at, (extract(epoch from locked_at) * 1000)::int8 as locked_at, (extract(epoch from finished_at) * 1000)::int8 as finished_at, last_error, (extract(epoch from created_at) * 1000)::int8 as created_at from rocx_jobs"
 	}
 
+## The rows `sql` reads, each job's state read once, here, from the column's text.
 rows! : Str, List(Db.Value) => Try(List(Job.Row), [JobErr(Str), ..others])
 rows! = |sql, params| {
-	found : Try(List(Job.Row), [DbErr(Str), BadRow(Str)])
+	found : Try(List({ id : I64, kind : Str, input : Str, state : Str, attempts : U64, max_attempts : U64, key : Db.Nullable(Str), run_at : I64, locked_at : Db.Nullable(I64), finished_at : Db.Nullable(I64), last_error : Db.Nullable(Str), created_at : I64 }), [DbErr(Str), BadRow(Str)])
 	found = Db.all!(sql, params)
 	match found {
-		Ok(rows) => Ok(rows)
+		Ok(rows) => {
+			var $read = []
+			for row in rows {
+				state = state_of(row.state)?
+				$read = $read.append({ id: row.id, kind: row.kind, input: row.input, state, attempts: row.attempts, max_attempts: row.max_attempts, key: row.key, run_at: row.run_at, locked_at: row.locked_at, finished_at: row.finished_at, last_error: row.last_error, created_at: row.created_at })
+			}
+			Ok($read)
+		}
 		Err(DbErr(why)) => Err(JobErr(why))
 		Err(BadRow(why)) => Err(JobErr(why))
 	}
 }
+
+## A state as the queue's `state` column has it, read: the column's check allows only these five.
+state_of : Str -> Try(Job.State, [JobErr(Str), ..others])
+state_of = |text|
+	match text {
+		"queued" => Ok(Queued)
+		"running" => Ok(Running)
+		"done" => Ok(Done)
+		"failed" => Ok(Failed)
+		"canceled" => Ok(Canceled)
+		_ => Err(JobErr("a job's state the jobs package doesn't know: ${text}"))
+	}
+
+## The column and the value a call's `Job.Which` picks its jobs by.
+picked : Job.Which -> (Str, Db.Value)
+picked = |which|
+	match which {
+		Id(id) => ("id", Int(id))
+		Key(key) => ("unique_key", Text(key))
+	}
 
 ## Runs `sql` (an `update … returning id`), on SQLite `lite_sql` (an `update`, given now after
 ## `params`), then tells the workers and the jobs console (`rocx_jobs` is notified, when its
@@ -417,23 +484,6 @@ changed! = |sql, lite_sql, params| {
 ## than fail.
 pending_key : Str
 pending_key = "(unique_key is null or not exists (select 1 from rocx_jobs other where other.unique_key = rocx_jobs.unique_key and other.state in ('queued', 'running')))"
-
-## Acts on job `id` (`sql`, which changes it only in the states it may be in, `from`): `NotFound`
-## when there is no such job; why not, when it is in another state, or when it was in one of them
-## and still changed nothing (another job with its key is pending).
-acted! : I64, { done : Str, from : List(Str) }, Str, Str => Try({}, [NotFound, JobErr(Str), ..others])
-acted! = |id, { done, from }, sql, lite_sql|
-	match changed!(sql, lite_sql, [Int(id)]) {
-		Ok(0) =>
-			match Job.get!(id) {
-				Ok(row) if from.contains(row.state) => Err(JobErr("job #${id.to_str()} can't be ${done}: another job with its key is pending"))
-				Ok(row) => Err(JobErr("job #${id.to_str()} is ${row.state}: it can't be ${done}"))
-				Err(NotFound) => Err(NotFound)
-				Err(JobErr(why)) => Err(JobErr(why))
-			}
-		Ok(_) => Ok({})
-		Err(JobErr(why)) => Err(JobErr(why))
-	}
 
 ## What `on_failed!` does when the app doesn't say: nothing (the worker has logged it).
 ignored! : Job.Failure => {}
@@ -482,3 +532,7 @@ started! = |kinds, crons, keeps, sweep_ms| {
 		Ok({})
 	}
 }
+
+expect state_of("failed") == Ok(Failed)
+expect Job.state_name(Canceled) == "canceled"
+expect [Queued, Running, Done, Failed, Canceled].all(|state| state_of(Job.state_name(state)) == Ok(state))

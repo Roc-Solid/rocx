@@ -6,11 +6,11 @@ import ../../../../Accounts
 import ../../../../Middlewares
 
 ## GET /api/account: the signed-in user's address, their sessions (a browser each), the newest first
-## (whether it is this browser's, and when it started), and their two-factor sign-in: its `state`,
-## `off`, `pending` (set up, waiting for the app's first code: the key, and the URI its QR code
-## holds) or `on` (with the recovery codes left). Signed-in requests only (the group's
-## `+middleware.roc`, around the page at /account too): it is the user's own.
-get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try({ email : Str, sessions : List({ id : Str, current : Bool, started : Str }), two_factor : { state : Str, secret : Str, uri : Str, recovery_codes : U64 } }, Endpoint.Refusal)
+## (whether it is this browser's, and when it started), and their two-factor sign-in: `Off`,
+## `Pending` (set up, waiting for the app's first code: the key, and the URI its QR code holds) or
+## `On` (with the recovery codes left). Signed-in requests only (the group's `+middleware.roc`,
+## around the page at /account too): it is the user's own.
+get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try({ email : Str, sessions : List({ id : Str, current : Bool, started : Str }), two_factor : [Off, Pending({ secret : Str, uri : Str }), On({ recovery_codes : U64 })] }, Endpoint.Refusal)
 get! = |{ context, .. }| {
 	sessions = Auth.sessions!(context.user.id)?
 	two_factor = two_factor!(context.user)?
@@ -19,18 +19,16 @@ get! = |{ context, .. }| {
 }
 
 ## `user`'s two-factor sign-in, for the page.
-two_factor! : Accounts.User => Try({ state : Str, secret : Str, uri : Str, recovery_codes : U64 }, [DbErr(Str), BadRow(Str)])
+two_factor! : Accounts.User => Try([Off, Pending({ secret : Str, uri : Str }), On({ recovery_codes : U64 })], [DbErr(Str), BadRow(Str)])
 two_factor! = |user|
 	match Auth.two_factor!(user.id)? {
-		On({ recovery_codes, .. }) => Ok({ state: "on", secret: "", uri: "", recovery_codes: recovery_codes })
+		On({ recovery_codes, .. }) => Ok(On({ recovery_codes: recovery_codes }))
 		Pending =>
-			match Auth.two_factor_pending!(user.id, user.email) {
-				Ok(pending) => Ok({ state: "pending", secret: pending.secret, uri: pending.uri, recovery_codes: 0 })
-				Err(NotPending) => Ok({ state: "off", secret: "", uri: "", recovery_codes: 0 })
-				Err(DbErr(why)) => Err(DbErr(why))
-				Err(BadRow(why)) => Err(BadRow(why))
+			match Auth.two_factor_pending!(user.id, user.email)? {
+				Pending(key) => Ok(Pending(key))
+				NotPending => Ok(Off)
 			}
-		Off => Ok({ state: "off", secret: "", uri: "", recovery_codes: 0 })
+		Off => Ok(Off)
 	}
 
 ## POST /api/account, from the account page's "Sign out everywhere" form: signed out everywhere,

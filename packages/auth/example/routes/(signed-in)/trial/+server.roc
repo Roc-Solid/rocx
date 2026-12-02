@@ -10,16 +10,12 @@ import ../../../Middlewares
 ## (`Roles.of!`), which is why the package keeps it.
 post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : {} } => Try({ ends_ms : I64 }, Endpoint.Refusal)
 post! = |{ context, .. }|
-	match Accounts.grants!(context.user) {
-		Ok(grants) if grants.any(|grant| grant.via == "trial") => Err(Status(409, "You have had your trial."))
-		Ok(_) => {
-			ends_ms = Time.now_millis!({}).to_i64_wrap() + Accounts.trial_ms
-			role : Accounts.Role
-			role = Pro
-			match Roles.grant!({ user: context.user, role, via: Trial, by: "trial", ends: At(ends_ms) }) {
-				Ok({}) => Ok({ ends_ms: ends_ms })
-				Err(DbErr(why)) => Err(Failed(why))
-			}
-		}
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	if Accounts.grants!(context.user)?.any(|grant| grant.via == Trial) {
+		Err(Status(409, "You have had your trial."))
+	} else {
+		ends_ms = Time.now_millis!({}).to_i64_wrap() + Accounts.trial_ms
+		role : Accounts.Role
+		role = Pro
+		Roles.grant!({ user: context.user, role, via: Trial, by: "trial", ends: At(ends_ms) })?
+		Ok({ ends_ms: ends_ms })
 	}

@@ -10,11 +10,10 @@ post! = |{ context, body, .. }|
 	if context.user != context.real_user {
 		Err(Forbidden)
 	} else {
-		match Auth.two_factor_confirm!(context.user, body.code) {
-			Ok(codes) => Ok({ recovery_codes: codes })
-			Err(WrongCode) => Err(BadRequest("That isn't the code your app shows now."))
-			Err(NotStarted) => Err(Conflict("Start turning two-factor sign-in on first."))
-			Err(AlreadyOn) => Err(Conflict("Two-factor sign-in is on already."))
-			Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+		match Auth.two_factor_confirm!(context.user, body.code)? {
+			Confirmed(codes) => Ok({ recovery_codes: codes })
+			WrongCode => Err(BadRequest("That isn't the code your app shows now."))
+			NotStarted => Err(Conflict("Start turning two-factor sign-in on first."))
+			AlreadyOn => Err(Conflict("Two-factor sign-in is on already."))
 		}
 	}

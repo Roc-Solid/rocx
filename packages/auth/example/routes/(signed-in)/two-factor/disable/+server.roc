@@ -10,11 +10,10 @@ post! = |{ context, body, .. }|
 	if context.user != context.real_user {
 		Err(Forbidden)
 	} else {
-		match Auth.two_factor_disable!(context.user, body.code) {
-			Ok({}) => Ok({})
-			Err(WrongCode) => Err(BadRequest("That code didn't work."))
-			Err(NotOn) => Err(Conflict("Two-factor sign-in isn't on."))
-			Err(TooManyTries) => Err(Status(429, "Too many wrong codes in a row. Wait a quarter of an hour."))
-			Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+		match Auth.two_factor_disable!(context.user, body.code)? {
+			Disabled => Ok({})
+			WrongCode => Err(BadRequest("That code didn't work."))
+			NotOn => Err(Conflict("Two-factor sign-in isn't on."))
+			TooManyTries => Err(Status(429, "Too many wrong codes in a row. Wait a quarter of an hour."))
 		}
 	}

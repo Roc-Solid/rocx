@@ -56,6 +56,9 @@ post! = |{ request, body, .. }|
 	}
 `;
 
+/** Where a grant stands, by its tag's name (`"Current"`, or `{"Revoked":{…}}`'s). */
+const stateOf = (grant) => (typeof grant.state === "string" ? grant.state : Object.keys(grant.state)[0]);
+
 /** The route the roles test adds: a user's grants forgotten (`Roles.forget!`), as an app that deletes a person would. */
 const forgetRoute = `import pf.Server
 import pf.Endpoint
@@ -498,7 +501,7 @@ for (const database of databases) {
 			assert.equal(await pro(dee), 200);
 			const gifted = await dee.read("/roles");
 			assert.equal(gifted.pro, true);
-			assert.deepEqual(gifted.grants.map(({ since_ms, ...grant }) => grant), [{ role: "pro", via: "gift", by: bossId, ends_ms: 0, note: "a friend", state: "current", revoked_by: "" }]);
+			assert.deepEqual(gifted.grants.map(({ since_ms, ...grant }) => grant), [{ role: "Pro", via: "Gift", by: bossId, ends: "Never", note: "a friend", state: "Current" }], "as Roles.of! reads it: tags, as JSON");
 			const kept = await db.query(`select role, via, granted_by from auth_roles where user_id = '${deeId}'`);
 			assert.deepEqual(kept.map((row) => ({ ...row })), [{ role: '"Pro"', via: '"Gift"', granted_by: bossId }], "each tag kept as its JSON");
 
@@ -513,7 +516,7 @@ for (const database of databases) {
 			assert.equal(await pro(dee), 403, "the trial ran out");
 			assert.equal((await dee.json("/trial", {})).status, 409, "and doesn't come again");
 			const ended = (await dee.read("/roles")).grants;
-			assert.deepEqual(ended.map((grant) => [grant.via, grant.state, grant.revoked_by]).sort(), [["gift", "revoked", bossId], ["trial", "ended", ""]]);
+			assert.deepEqual(ended.map((grant) => [grant.via, stateOf(grant), grant.state.Revoked?.by ?? ""]).sort(), [["Gift", "Revoked", bossId], ["Trial", "Ended", ""]]);
 
 			// A gift again, for 30 days: a new grant (the last one ended); then for 60, while it lasts: the same one, its end moved.
 			const before = Date.now();
@@ -521,19 +524,19 @@ for (const database of databases) {
 			assert.equal(await pro(dee), 200);
 			let grants = (await dee.read("/roles")).grants;
 			assert.equal(grants.length, 3);
-			assert.equal(grants[0].state, "current");
-			assert.ok(grants[0].ends_ms >= before + 30 * day && grants[0].ends_ms <= Date.now() + 30 * day, String(grants[0].ends_ms));
+			assert.equal(grants[0].state, "Current");
+			assert.ok(grants[0].ends.At >= before + 30 * day && grants[0].ends.At <= Date.now() + 30 * day, JSON.stringify(grants[0].ends));
 			await boss.json("/roles/grant", { email: "dee@example.com", days: 60, note: "longer" });
 			grants = (await dee.read("/roles")).grants;
 			assert.equal(grants.length, 3, "the same grant, longer");
-			assert.deepEqual([grants[0].note, grants[0].ends_ms >= before + 60 * day], ["longer", true]);
+			assert.deepEqual([grants[0].note, grants[0].ends.At >= before + 60 * day], ["longer", true]);
 
 			// A grant that ran out and is given again starts a row of its own.
 			await db.query(`update auth_roles set ends_at = 1 where user_id = '${deeId}' and via = '"Gift"' and closed_at is null`);
 			await boss.json("/roles/grant", { email: "dee@example.com", days: 0, note: "" });
 			grants = (await dee.read("/roles")).grants;
-			assert.deepEqual([grants.length, grants[0].via, grants[0].state, grants[0].ends_ms], [4, "gift", "current", 0], "the newest first: a gift for good");
-			assert.deepEqual(grants.map((grant) => grant.state).sort(), ["current", "ended", "ended", "revoked"]);
+			assert.deepEqual([grants.length, grants[0].via, grants[0].state, grants[0].ends], [4, "Gift", "Current", "Never"], "the newest first: a gift for good");
+			assert.deepEqual(grants.map(stateOf).sort(), ["Current", "Ended", "Ended", "Revoked"]);
 		});
 
 		test("roles: grants at once open one grant; an admin acting as someone sees their Pro; forget! leaves no grant", async () => {
@@ -722,7 +725,7 @@ for (const database of databases) {
 		test("two-factor: started (an otpauth URI for the app), a wrong first code refused, the right one turns it on with ten recovery codes; the secret and the codes aren't kept in clear", async () => {
 			const client = await signedIn("tf-ann@example.com");
 			const user = (await client.read("/me")).user;
-			assert.deepEqual(await client.read("/two-factor"), { state: "off", recovery_codes: 0, secret: "" });
+			assert.deepEqual(await client.read("/two-factor"), "Off", "a tag, as JSON");
 			const started = (await client.json("/two-factor", {})).json();
 			assert.match(started.secret, /^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/, "20 bytes of Base32, in groups of four");
 			const uri = new URL(started.uri);
@@ -731,7 +734,7 @@ for (const database of databases) {
 			assert.equal(decodeURIComponent(uri.pathname), "/Auth example:tf-ann@example.com");
 			assert.equal(uri.searchParams.get("secret"), started.secret.replaceAll(" ", ""));
 			assert.equal(uri.searchParams.get("issuer"), "Auth example");
-			assert.deepEqual(await client.read("/two-factor"), { state: "pending", recovery_codes: 0, secret: started.secret }, "its secret again, while it waits");
+			assert.deepEqual(await client.read("/two-factor"), { Pending: { secret: started.secret } }, "its secret again, while it waits");
 			// Starting again makes another secret: the first one's codes don't turn it on.
 			const again = (await client.json("/two-factor", {})).json();
 			assert.notEqual(again.secret, started.secret);
@@ -744,7 +747,7 @@ for (const database of databases) {
 			assert.equal(codes.length, 10);
 			assert.equal(new Set(codes).size, 10);
 			for (const code of codes) assert.match(code, /^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$/);
-			assert.deepEqual(await client.read("/two-factor"), { state: "on", recovery_codes: 10, secret: "" });
+			assert.deepEqual(await client.read("/two-factor"), { On: { recovery_codes: 10 } });
 			assert.equal((await client.json("/two-factor", {})).status, 409, "on already");
 			// Kept sealed, and as hashes.
 			const [row] = await db.query(`select secret, enabled_at, last_step from auth_two_factor where user_id = '${user}'`);
@@ -798,7 +801,7 @@ for (const database of databases) {
 			const recovered = await replay.client.post("/auth/code", { code: codes[0].replaceAll("-", "").toUpperCase(), then: "/private" });
 			assert.equal(recovered.location, "/private");
 			assert.equal((await replay.client.read("/me")).user, user);
-			assert.deepEqual(await first.read("/two-factor"), { state: "on", recovery_codes: 9, secret: "" });
+			assert.deepEqual(await first.read("/two-factor"), { On: { recovery_codes: 9 } });
 			const twice = await waiting("tf-bo@example.com");
 			assert.equal((await twice.client.post("/auth/code", { code: codes[0], then: "/private" })).location, "/sign-in/code?error=code&then=%2Fprivate");
 			await until(() => server.logs().some((line) => line.msg === "auth: signed in with a recovery code" && line.user === user), { what: "the recovery code's sign-in on the log" });
@@ -836,7 +839,7 @@ for (const database of databases) {
 			assert.equal((await client.json("/two-factor/disable", { code: codes[1] })).status, 400, "the old codes are gone");
 			assert.equal((await client.json("/two-factor/disable", { code: "" })).status, 400);
 			assert.equal((await client.json("/two-factor/disable", { code: fresh[3] })).status, 200);
-			assert.deepEqual(await client.read("/two-factor"), { state: "off", recovery_codes: 0, secret: "" });
+			assert.deepEqual(await client.read("/two-factor"), "Off", "a tag, as JSON");
 			assert.equal((await client.json("/two-factor/disable", { code: fresh[4] })).status, 409, "off already");
 			const { location } = await waiting("tf-di@example.com", "/private");
 			assert.equal(location, "/private", "signed in at once");

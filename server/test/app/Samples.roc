@@ -160,7 +160,7 @@ Samples := [].{
 
 	## A reminder: tried once, within a minute (`Job.define`'s are tried five times, with no limit).
 	reminder : Job.Kind(_, { member : Str })
-	reminder = Job.define_with("reminder", { attempts: 1, timeout_ms: 60_000 }, |_context, { member }| if (member.is_empty()) Err("no one to remind") else Ok({}))
+	reminder = Job.define({ name: "reminder", attempts: 1, timeout_ms: 60_000 }, |_context, { member }| if (member.is_empty()) Err("no one to remind") else Ok({}))
 
 	## A member's reminder, a day from now: one at a time, keyed by the member, so a second is
 	## `Exists`, and nothing is queued.
@@ -169,15 +169,15 @@ Samples := [].{
 
 	## Not tomorrow after all: canceled, or moved to an hour from now. Each says how many it changed.
 	forget_reminder! : Str => Try(U64, [JobErr(Str)])
-	forget_reminder! = |member| Job.cancel!("reminder:${member}")
+	forget_reminder! = |member| Job.cancel!(Key("reminder:${member}"))
 
 	remind_sooner! : Str => Try(U64, [JobErr(Str)])
-	remind_sooner! = |member| Job.move!("reminder:${member}", At(Time.now_millis!({}) + 3_600_000))
+	remind_sooner! = |member| Job.move!(Key("reminder:${member}"), At(Time.now_millis!({}) + 3_600_000))
 
 	## The last twenty reminders that failed, and why: what an app's own page of jobs might list.
 	failed_reminders! : {} => Try(List(Str), [JobErr(Str)])
 	failed_reminders! = |{}| {
-		rows = Job.list!({ state: "failed", kind: "reminder", before_id: 0, limit: 20 })?
+		rows = Job.list!({ state: Only(Failed), kind: Only("reminder"), before_id: 0, limit: 20 })?
 		Ok(
 			rows.map(
 				|row|

@@ -338,7 +338,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-102 An endpoint is read and sent by its own methods: `read!` and `send!` (changed by D-171)
 - D-103 Middleware by folder: `+middleware.roc`, groups, and guards that go with an endpoint (changed by D-116 and D-208)
 - D-106 An answer of a handler's own is its `Ok`: `Try(Server.Response, Endpoint.Refusal)`
-- D-116 A plugin adds no routes: a package offers handlers, and every URL is a route file
+- D-116 A plugin adds no routes: a package offers handlers, and every URL is a route file (changed by D-211)
 - D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500 (changed by D-208)
 
 ### The server
@@ -402,9 +402,9 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 ### The packages
 
 - D-004 Crypto: `Sha256`, `Hmac`, `Hkdf`, `AesGcm`, `Base64`, `Hex`, `Random.bytes!` (changed by D-025)
-- D-008 Jobs: attempts and a time limit per kind (changed by D-034 and D-057)
-- D-009 Jobs: keys unique while pending; cancel and move (changed by D-034)
-- D-010 Jobs: listing and control (changed by D-034)
+- D-008 Jobs: attempts and a time limit per kind (changed by D-034, D-057 and D-211)
+- D-009 Jobs: keys unique while pending; cancel and move (changed by D-034 and D-211)
+- D-010 Jobs: listing and control (changed by D-034 and D-211)
 - D-012 The dev mailbox (changed by D-028 and D-035)
 - D-034 Jobs and cron are a package, and a plugin (changed by D-116 and D-167)
 - D-035 Email is a package, and a plugin (changed by D-079)
@@ -412,7 +412,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-047 Storage: one package, three backends (S3, files, memory) (changed by D-116 and D-207)
 - D-072 Sign-in as a package: packages/auth (changed by D-116, D-134 and D-182)
 - D-077 packages/auth, round two: impersonation, and what moving the apps found
-- D-081 Two-factor sign-in: an authenticator app's codes, and recovery codes (changed by D-177)
+- D-081 Two-factor sign-in: an authenticator app's codes, and recovery codes (changed by D-177 and D-211)
 - D-082 Payments and subscriptions through Stripe: packages/stripe (changed by D-116 and D-177)
 - D-085 Claude from the server: packages/ai, and packages/tools (changed by D-177 and D-193)
 - D-089 Updates: what a page shows while a model works
@@ -440,6 +440,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-195 packages/posthog tracks what people do, from the server, without cookies (changed by D-210)
 - D-204 `Ai.extract_with_cost!`: what a typed answer cost
 - D-210 Packages: who asks is a union, one function each, and errors as tags
+- D-211 Jobs and auth packages tidied: states and answers are tags, one shape per verb, steps made once
 
 ### rocx, the build, the tests and these docs
 

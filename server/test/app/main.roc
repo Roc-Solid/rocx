@@ -869,19 +869,19 @@ route! = |request, context| {
 			}
 		}
 		(Post, "/jobs/cancel") =>
-			match Job.cancel!(param(request.query, "key")) {
+			match Job.cancel!(Key(param(request.query, "key"))) {
 				Ok(count) => text(200, count.to_str())
 				Err(JobErr(why)) => text(500, why)
 			}
 		(Post, "/jobs/move") =>
-			match Job.move!(param(request.query, "key"), later!(request.query)) {
+			match Job.move!(Key(param(request.query, "key")), later!(request.query)) {
 				Ok(count) => text(200, count.to_str())
 				Err(JobErr(why)) => text(500, why)
 			}
 		(Get, "/jobs/list") => {
 			filter = {
-				state: param(request.query, "state"),
-				kind: param(request.query, "kind"),
+				state: asked_state(param(request.query, "state")),
+				kind: asked_kind(param(request.query, "kind")),
 				before_id: I64.from_str(param(request.query, "before")) ?? 0,
 				limit: U64.from_str(param(request.query, "limit")) ?? 0,
 			}
@@ -898,7 +898,7 @@ route! = |request, context| {
 			}
 		(Get, "/jobs/counts") =>
 			match Job.counts!({}) {
-				Ok(counts) => text(200, Str.join_with(counts.map(|each| "${each.kind} ${each.state} ${each.count.to_str()}"), "\n"))
+				Ok(counts) => text(200, Str.join_with(counts.map(|each| "${each.kind} ${Job.state_name(each.state)} ${each.count.to_str()}"), "\n"))
 				Err(JobErr(why)) => text(500, why)
 			}
 		# Postgres's backends still running the slow job's statement.
@@ -1450,7 +1450,7 @@ described_job = |row| {
 			Some(why) => why
 			Null => "-"
 		}
-	"${row.id.to_str()} ${row.kind} ${row.state} ${row.attempts.to_str()}/${row.max_attempts.to_str()} ${key} ${error}"
+	"${row.id.to_str()} ${row.kind} ${Job.state_name(row.state)} ${row.attempts.to_str()}/${row.max_attempts.to_str()} ${key} ${error}"
 }
 
 ## Admins only: a request saying `x-admin: yes`; anyone else is refused (403).
@@ -1806,7 +1806,7 @@ deep! = |run, payload, fail, depth|
 ## Writes what it was told to the job log.
 note_job : Job.Kind(_, { run : Str, said : Str })
 note_job = Job.define(
-	"note",
+	{ name: "note" },
 	|_context, { run, said }|
 		match Db.run!("insert into job_log (kind, said) values ('note', $1)", [Text("${run} ${said}")]) {
 			Ok(_) => Ok({})
@@ -1817,7 +1817,7 @@ note_job = Job.define(
 ## Fails `fails` times, then writes to the job log.
 flaky_job : Job.Kind(_, { run : Str, fails : I64 })
 flaky_job = Job.define(
-	"flaky",
+	{ name: "flaky" },
 	|_context, { run, fails }| {
 		tried : Try(List({ tries : I64 }), [DbErr(Str), BadRow(Str)])
 		tried = Db.all!("insert into flaky (name, tries) values ($1, 1) on conflict (name) do update set tries = flaky.tries + 1 returning tries::int8", [Text(run)])
@@ -1836,12 +1836,12 @@ flaky_job = Job.define(
 
 ## Crashes, every time.
 crash_job : Job.Kind(_, { run : Str })
-crash_job = Job.define("crash", |_context, { run }| if (run != "") crash "a job that always crashes" else Ok({}))
+crash_job = Job.define({ name: "crash" }, |_context, { run }| if (run != "") crash "a job that always crashes" else Ok({}))
 
 ## Sends an email.
 mail_job : Job.Kind(_, { to : Str, run : Str })
 mail_job = Job.define(
-	"mail",
+	{ name: "mail" },
 	|_context, { to, run }|
 		match Email.send!({ to, subject: "From a job ${run}", text: "Sent by a job.", html: "" }) {
 			Ok({}) => Ok({})
@@ -1852,7 +1852,7 @@ mail_job = Job.define(
 ## Every second (`crons`): a tick in the job log.
 tick_job : Job.Kind(_, {})
 tick_job = Job.define(
-	"tick",
+	{ name: "tick" },
 	|_context, {}|
 		match Db.run!("insert into job_log (kind, said) values ('tick', 'tick')", []) {
 			Ok(_) => Ok({})
@@ -1865,7 +1865,7 @@ tick_job = Job.define(
 ## A job that opens a span as it runs: part of the trace of the request that queued it (D-199).
 traced_job : Job.Kind(_, { run : Str })
 traced_job = Job.define(
-	"traced",
+	{ name: "traced" },
 	|_context, { run }| {
 		Trace.span!("in the job", [("run", Text(run))], || {})
 		Ok({})
@@ -1874,7 +1874,7 @@ traced_job = Job.define(
 
 env_job : Job.Kind(_, { run : Str, name : Str })
 env_job = Job.define(
-	"env",
+	{ name: "env" },
 	|_context, { run, name }| {
 		value =
 			match Env.var!(name) {
@@ -1891,7 +1891,7 @@ env_job = Job.define(
 
 ## Fails every time: tried as many times as its kind says (two), then failed for good.
 twice_job : Job.Kind(_, { run : Str })
-twice_job = Job.define_with("twice", { attempts: 2, timeout_ms: 0 }, |_context, { run }| Err("fails every time (${run})"))
+twice_job = Job.define({ name: "twice", attempts: 2, timeout_ms: 0 }, |_context, { run }| Err("fails every time (${run})"))
 
 ## Waits on Postgres, another server or a socket (`on`: `tcp`, or `within` for `Tcp.read_within!`
 ## given a minute) longer than its limit (300 ms), and ignores what it is told: the limit cuts it
@@ -1899,9 +1899,8 @@ twice_job = Job.define_with("twice", { attempts: 2, timeout_ms: 0 }, |_context, 
 ## forever, the first on numbers alone, the second making and dropping text; the limit cuts them
 ## off too (D-057). `on: "none"` is done in time.
 slow_job : Job.Kind(_, { run : Str, on : Str, url : Str })
-slow_job = Job.define_with(
-	"slow",
-	{ attempts: 2, timeout_ms: 300 },
+slow_job = Job.define(
+	{ name: "slow", attempts: 2, timeout_ms: 300 },
 	|_context, { run, on, url }| {
 		if on == "db" {
 			slept : Try(List({ one : I64 }), [DbErr(Str), BadRow(Str)])
@@ -2909,3 +2908,19 @@ kept! = |request| {
 		_ => text(404, "no such kv route")
 	}
 }
+
+## A state asked for in a query (`state=failed`), read once: any when there is none.
+asked_state : Str -> [Any, Only(Job.State)]
+asked_state = |said|
+	match said {
+		"queued" => Only(Queued)
+		"running" => Only(Running)
+		"done" => Only(Done)
+		"failed" => Only(Failed)
+		"canceled" => Only(Canceled)
+		_ => Any
+	}
+
+## A kind asked for in a query: any when there is none.
+asked_kind : Str -> [Any, Only(Str)]
+asked_kind = |said| if (said.is_empty()) Any else Only(said)

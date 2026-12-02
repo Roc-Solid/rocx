@@ -12,8 +12,8 @@ import email.Email
 post! : { request : Server.Request, params : {}, context : {}, body : { email : Str, then : Str } } => Try({ sent : Str }, Endpoint.Refusal)
 post! = |{ body, .. }| {
 	to = body.email.trim().with_ascii_lowercased()
-	match Auth.link!(to, body.then) {
-		Ok(url) =>
+	match Auth.link!(to, body.then)? {
+		Link(url) =>
 			match Email.send!(message(to, url)) {
 				Ok({}) => Ok({ sent: to })
 				Err(EmailErr(why)) => {
@@ -21,8 +21,7 @@ post! = |{ body, .. }| {
 					Err(Status(503, "The email couldn't be sent just now. Try again in a minute."))
 				}
 			}
-		Err(NotAnAddress) => Err(BadRequest("That isn't an email address."))
-		Err(DbErr(why)) => Err(Failed(why))
+		NotAnAddress => Err(BadRequest("That isn't an email address."))
 	}
 }
 

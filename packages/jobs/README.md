@@ -37,9 +37,10 @@ import jobs.Job
 
 Jobs := [].{
     welcome : Job.Kind(_, { member : I64 })
-    welcome = Job.define("welcome", |_context, { member }| { … Email.send!(…) … })    # Ok({}), or Err(why)
+    welcome = Job.define({ name: "welcome" }, |_context, { member }| { … Email.send!(…) … })    # Ok({}), or Err(why)
 
-    nightly = Job.define("nightly", |_context, {}| …)
+    # Tried once (five times unless it says), within 20 minutes (no limit unless it says).
+    nightly = Job.define({ name: "nightly", attempts: 1, timeout_ms: 20 * 60_000 }, |_context, {}| …)
 }
 ```
 
@@ -56,8 +57,12 @@ records inside it. The trace's baggage comes along: who it was for (`enduser.id`
 
 | Module | What it has |
 |---|---|
-| `Job` | kinds (`define`, `define_with`, `handler`; a plugin's, `call` and `adopt!`), queueing (`enqueue!`, `enqueue_keyed!`, `cancel!`, `move!`), reading and acting on the queue (`list!`, `get!`, `counts!`, `retry!`, `cancel_id!`, `run_now!`), `kinds!`, `keeps!`, `changes`, and the plugin (`Options`, `plugin`) |
-| `Cron` | `every`, the parser (`parse`, `after`), `check`, `schedules!`, `run_now!` |
+| `Job` | kinds (`define` with its `KindOpts`, `handler`; a plugin's, `call` and `adopt!`), queueing (`enqueue!`, `enqueue_keyed!`), acting on queued jobs by id or key (`cancel!(Id(id))`, `move!(Key(key), when)`), reading the queue (`list!` with its `Filter`, `get!`, `counts!`; a job's `State`, `state_name`), `retry!`, `kinds!`, `keeps!`, `changes`, and the plugin (`Options`, `plugin`) |
+| `Cron` | `every`, the parser (`parse`, `after`), `check`, `schedules!`, `trigger!` |
 | `JobWorker`, `CronTicker`, `JobSweeper`, `Registry`, `Queue` | the package's own: the workers, the schedules' loop, the sweep, what the plugin keeps at start, and what the queue's statements share across the two databases |
+
+A job's state is a tag, `Job.State : [Queued, Running, Done, Failed, Canceled]`, read once from
+the table's text, so a page that matches one covers every state. Its errors follow the packages'
+rule: what a call can refuse is a tag (`NotFound`), and anything else is `JobErr(why)`.
 
 `PROPOSALS.md` says what it waits on.

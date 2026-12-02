@@ -114,7 +114,7 @@ Where to look in the code for each Roc Solid feature the app uses.
 | Feature | Where |
 |---|---|
 | packages/jobs as a plugin: `Job.plugin({ jobs: App.jobs, crons, keep_done_ms })` in `main.roc`. A cron every 10 seconds queues the checks that are due, and another runs a roll-up each night at 03:00 UTC; done jobs are kept an hour, not a week. | `main.roc`, `Jobs.roc` |
-| Job kinds with their own retries and time limits (`Job.define_with`): a check is tried three times; an alert (`Job.define`, five tries) is tried again, waiting longer each time, while the mail server doesn't answer. | `Jobs.roc` |
+| Job kinds with their own retries and time limits (`Job.define({ name, attempts, timeout_ms }, …)`): a check is tried three times; an alert (`Job.define({ name: "alert" }, …)`, five tries) is tried again, waiting longer each time, while the mail server doesn't answer. | `Jobs.roc` |
 | The sweep: one `update … returning` claims the monitors that are due, and their checks are queued in the same transaction. Each check is keyed by its monitor (`Job.enqueue_keyed!`), so a check still waiting isn't queued twice. | `sweep!` in `Jobs.roc`, `Store.claim_due!` |
 | A check: `Http.fetch!` with the monitor's method and time limit, timed with `Time.now_nanos!`, then judged by `Checks.judge` (which has its own `expect` tests). | `Checks.roc` |
 | Storing a check in one transaction: the check, the streak of failures, the incident that `Incident.decide` opens or closes, its update, and the alert jobs it queues. All of it is stored, or none of it. | `Store.record!` |

@@ -17,7 +17,7 @@ Sales := [].{
 	## `Bench` checks that every receipt was queued with its sale.
 	receipt : Job.Kind(_, { sale : I64 })
 	receipt = Job.define(
-		"receipt",
+		{ name: "receipt" },
 		|_context, { sale }| {
 			found : Try({ total : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
 			found = Db.one!("select total from sales where id = $1", [Int(sale)])

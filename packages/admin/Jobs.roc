@@ -46,14 +46,15 @@ Jobs := [].{
 	## A queue that can't be read is a refusal that says why.
 	view! : Config, Str => Try(JobsView.View, Endpoint.Refusal)
 	view! = |config, query| {
-		state = param(query, "state")
+		state = JobsView.asked(query)
 		kind = param(query, "kind")
 		before = I64.from_str(param(query, "before")) ?? 0
 		now = Time.now_millis!({}).to_i64_wrap()
 		known = Job.kinds!({})
 		keeps = Job.keeps!({})
+		of_kind = if (kind.is_empty()) Any else Only(kind)
 		read =
-			match (Job.counts!({}), Job.list!({ state, kind, before_id: before, limit: Jobs.per_page })) {
+			match (Job.counts!({}), Job.list!({ state, kind: of_kind, before_id: before, limit: Jobs.per_page })) {
 				(Ok(counts), Ok(rows)) => Ok((counts, rows))
 				(Err(JobErr(why)), _) => Err(why)
 				(_, Err(JobErr(why))) => Err(why)
@@ -61,12 +62,12 @@ Jobs := [].{
 		match read {
 			Err(why) => Err(Status(500, "The queue can't be read: ${why}"))
 			Ok((counts, rows)) => {
-				overview = state.is_empty() and kind.is_empty() and before == 0
+				overview = state == Any and kind.is_empty() and before == 0
 				kinds = known.map(|each| { name: each.name, attempts: each.attempts, timeout_ms: each.timeout_ms, own: Bool.True })
-				hour = if (state.is_empty() and before == 0) activity!(kind) else { problem: "", columns: [] }
+				hour = if (state == Any and before == 0) activity!(kind) else { problem: "", columns: [] }
 				failures =
 					if overview {
-						match Job.list!({ state: "failed", kind: "", before_id: 0, limit: 5 }) {
+						match Job.list!({ state: Only(Failed), kind: Any, before_id: 0, limit: 5 }) {
 							Ok(found) => { problem: "", rows: found.map(row_of) }
 							Err(JobErr(why)) => { problem: why, rows: [] }
 						}
@@ -128,28 +129,26 @@ Jobs := [].{
 	}
 
 	## An action, done (`JobsView.Action`): retry, cancel or run now a job, or run a schedule now.
-	## What was done, or why it couldn't be: 404 for a job that isn't there, 409 for one in a state
-	## that doesn't allow it.
+	## What was done, or why it couldn't be: 400 for an action the console doesn't know, 404 for a
+	## job or a schedule that isn't there, 409 for a job in a state that doesn't allow it.
 	act! : JobsView.Action => Try(Str, Endpoint.Refusal)
 	act! = |asked| {
-		id = I64.from_str(asked.id)
-		done =
-			match (asked.action, id) {
-				("retry", Ok(job)) => Job.retry!(job).map_ok(|{}| "Job #${asked.id} is queued again.")
-				("cancel", Ok(job)) => Job.cancel_id!(job).map_ok(|{}| "Job #${asked.id} is canceled.")
-				("run_now", Ok(job)) => Job.run_now!(job).map_ok(|{}| "Job #${asked.id} runs now.")
-				("run_schedule", _) =>
-					match Cron.run_now!(asked.name) {
-						Ok({}) => Ok("${asked.name} is queued now.")
-						Err(NotFound) => Err(JobErr("no schedule is called ${asked.name}"))
-						Err(JobErr(why)) => Err(JobErr(why))
-					}
-				_ => Err(JobErr("not something the console does: action=${asked.action}, id=${asked.id}"))
-			}
-		match done {
-			Ok(said) => Ok(said)
-			Err(NotFound) => Err(Status(404, "There is no job #${asked.id}."))
-			Err(JobErr(why)) => Err(Conflict(why))
+		match JobsView.act_of(asked) {
+			Err(why) => Err(BadRequest(why))
+			Ok(RunSchedule(name)) =>
+				match Cron.trigger!(name) {
+					Ok({}) => Ok("${name} is queued now.")
+					Err(NotFound) => Err(Status(404, "There is no schedule called ${name}."))
+					Err(JobErr(why)) => Err(Conflict(why))
+				}
+			Ok(Retry(id)) =>
+				match Job.retry!(id) {
+					Ok({}) => Ok("Job #${id.to_str()} is queued again.")
+					Err(NotFound) => Err(Status(404, "There is no job #${id.to_str()}."))
+					Err(JobErr(why)) => Err(Conflict(why))
+				}
+			Ok(Cancel(id)) => queued!(id, "canceled", Job.cancel!(Id(id)), "Job #${id.to_str()} is canceled.")
+			Ok(RunNow(id)) => queued!(id, "run now", Job.move!(Id(id), Now), "Job #${id.to_str()} runs now.")
 		}
 	}
 
@@ -192,6 +191,22 @@ Jobs := [].{
 			),
 		)
 }
+
+## What an action on a queued job (`Job.cancel!`, `Job.move!`) answers: `done` when it changed the
+## job, else why not (404 for a job that isn't there, 409 for one that isn't queued); a queue that
+## can't be read or written is a 500, its why logged.
+queued! : I64, Str, Try(U64, [JobErr(Str)]), Str => Try(Str, Endpoint.Refusal)
+queued! = |id, verb, changed, done|
+	match changed {
+		Ok(0) =>
+			match Job.get!(id) {
+				Ok(row) => Err(Conflict("job #${id.to_str()} is ${JobsView.state_name(row.state)}: only a queued job can be ${verb}"))
+				Err(NotFound) => Err(Status(404, "There is no job #${id.to_str()}."))
+				Err(JobErr(why)) => Err(Failed(why))
+			}
+		Ok(_) => Ok(done)
+		Err(JobErr(why)) => Err(Failed(why))
+	}
 
 ## A query's value for `name` ("" when it has none), its `+` a space and its `%XX` decoded.
 param : Str, Str -> Str
@@ -240,7 +255,7 @@ time_of = |value|
 	}
 
 empty_row : JobsView.Row
-empty_row = { id: 0, kind: "", input: "", state: "", attempts: 0, max_attempts: 0, key: "", run_at: 0, locked_at: 0, finished_at: 0, last_error: "", created_at: 0 }
+empty_row = { id: 0, kind: "", input: "", state: Canceled, attempts: 0, max_attempts: 0, key: "", run_at: 0, locked_at: 0, finished_at: 0, last_error: "", created_at: 0 }
 
 ## What finished in each five minutes of the last hour (of `kind`, or of all if ""): done, done
 ## after a retry, failed; or why it couldn't be read.

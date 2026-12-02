@@ -7,7 +7,7 @@ address each, and what each holds, and why (`Roles`, D-127). Sessions are kept i
 database (Postgres, SQLite or Turso), as their token's hash, and middleware hands the signed-in
 user on to the routes; what a user may do is the app's own function (D-132). It has no pages and no
 routes of its own: its steps are handlers the app's route files call (D-116), and the app's
-`admit!`, given to those routes, says who gets in.
+`admit!`, given once to its `Auth.Steps`, says who gets in.
 
 The docs site's [Auth page](https://roc-solid.github.io/ecosystem/auth) is the reference: the
 example app file by file, how signing in goes, users, sessions and the middleware, impersonation,
@@ -49,16 +49,27 @@ It reads these as the server starts, once, unless the app gives a function of it
 
 Each step of signing in is a route file of the app's, one line each, under `routes/auth/`, in no
 folder whose middleware turns a signed-out request away. `Accounts` is the app's module with its
-`providers` and `admit!` (an identity in, the id of its user out, or why not); write the files for
-the steps the app uses:
+`providers` and `admit!` (an identity in, the id of its user out, or why not), and the steps made
+once from both:
 
-- `routes/auth/[provider]/+server.roc`: `respond! = |{ request, params, .. }| Auth.provider_route!(request, Accounts.providers, params.provider)`
-- `routes/auth/[provider]/callback/+server.roc`: `respond! = |{ request, params, .. }| Auth.callback_route!(request, Accounts.providers, params.provider, Accounts.admit!)`
-- `routes/auth/link/+server.roc`: `respond! = |{ request, .. }| Auth.link_route!(request, Accounts.admit!)`
+```roc
+# Accounts.roc, in its block
+steps : Auth.Steps
+steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })
+```
+
+Write the files for the steps the app uses:
+
+- `routes/auth/[provider]/+server.roc`: `respond! = |{ request, params, .. }| Accounts.steps.provider_route!(request, params.provider)`
+- `routes/auth/[provider]/callback/+server.roc`: `respond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)`
+- `routes/auth/link/+server.roc`: `respond! = |{ request, .. }| Accounts.steps.link_route!(request)`
+- `routes/auth/dev/+server.roc`: `respond! = |{ request, .. }| Accounts.steps.dev_route!(request)`
+- `routes/auth/app/[step]/+server.roc`: `respond! = |{ request, params, .. }| Accounts.steps.app_route!(request, params.step)`
 - `routes/auth/code/+server.roc`: `respond! = |{ request, .. }| Auth.code_route!(request)`
 - `routes/auth/sign-out/+server.roc`: `respond! = |{ request, .. }| Auth.sign_out_route!(request)`
-- `routes/auth/dev/+server.roc`: `respond! = |{ request, .. }| Auth.dev_route!(request, Accounts.admit!)`
-- `routes/auth/app/[step]/+server.roc`: `respond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)`
+
+An app that signs people in its own way (a password, as examples/plate) has no `Steps`: it calls
+`sign_in!`, and only `Auth.sign_out_route!` for signing out.
 
 The routes that need a signed-in user are in a folder (a group, `(members)/`, adds nothing to their
 paths) whose `+middleware.roc` is `middleware = Middlewares.signed_in`, with
@@ -70,9 +81,10 @@ For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app({})`.
 | Function | Does |
 | --- | --- |
 | `plugin : Options -> Plugin.Value(context)` | the plugin: its tables, its settings, and the interval that writes who was seen (`Process`; no routes, D-116) |
-| `provider_route!`, `callback_route!`, `link_route!`, `code_route!`, `sign_out_route!`, `dev_route!`, `app_route!` | the steps, for the app's route files ([The routes](https://roc-solid.github.io/ecosystem/auth#routes)) |
+| `steps : { providers, admit! } -> Steps` | the app's sign-in steps, whose methods `provider_route!`, `callback_route!`, `link_route!`, `dev_route!` and `app_route!` its route files call ([The routes](https://roc-solid.github.io/ecosystem/auth#routes)) |
+| `code_route!`, `sign_out_route!` | the steps that need nothing of the app's, for its route files |
 | `back_to_app : {} -> Middleware(context, context)` | a phone app's browser tab sent back to it, for the root folder's middleware ([Phone apps](https://roc-solid.github.io/ecosystem/auth#phone)) |
-| `link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str), ..])` | a sign-in link for an address, going on to `then`: the URL to mail |
+| `link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..])` | a sign-in link for an address, going on to `then`: `Link(url)`, the URL to mail |
 | `link_for! : Str => Try({ email, then }, [Gone])` | whom a link signs in, without using it |
 | `session! : Server.Request => Try(Session, [SignedOut])` | the request's session |
 | `required`, `required_with`, `optional` | the middleware |
@@ -93,8 +105,23 @@ For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app({})`.
 | `forget! : Str => Try({}, [DbErr(Str), ..])` | everything the package keeps for a user, deleted |
 | `providers! : {} => List({ name, label, path })` | the providers set up, for the sign-in page's buttons |
 | `dev_sign_in! : {} => Bool` | whether `POST /auth/dev` is open (`--dev`) |
-| `two_factor!`, `two_factor_start!`, `two_factor_pending!`, `two_factor_confirm!`, `two_factor_disable!`, `two_factor_regenerate!`, `waiting!` | two-factor sign-in ([Two-factor sign-in](https://roc-solid.github.io/ecosystem/auth#two-factor)) |
+| `two_factor!`, `two_factor_start!`, `two_factor_pending!`, `two_factor_confirm!`, `two_factor_disable!`, `two_factor_regenerate!`, `waiting!` | two-factor sign-in ([Two-factor sign-in](https://roc-solid.github.io/ecosystem/auth#two-factor)): what a person's code decides is the answer (`Confirmed(codes)`, `WrongCode`, `TooManyTries`), to match |
 | `google`, `github`, `oidc` | providers |
+
+Errors: a function's `Err` is what failed, the database's own `DbErr` and `BadRow` (and
+`NotFound` for a lookup), which a handler `?`s (an endpoint answers them, D-208) and a transaction
+rolls back on. What a person's input decides, a wrong code or an address that isn't one, is the
+function's answer, a tag in `Ok` to match:
+
+```roc
+post! = |{ context, body, .. }|
+    match Auth.two_factor_confirm!(context.user.id, body.code)? {
+        Confirmed(codes) => Ok({ recovery_codes: codes })
+        WrongCode => Err(BadRequest("That isn't the code your app shows."))
+        NotStarted => Err(Conflict("Set it up again."))
+        AlreadyOn => Err(Conflict("It is on already."))
+    }
+```
 
 ## On a phone
 

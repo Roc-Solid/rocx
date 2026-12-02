@@ -7,10 +7,9 @@ import ../../../../../../Middlewares
 ## sign-in on. The answer is the user's ten recovery codes, which the page shows this once.
 post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : { code : Str } } => Try({ recovery_codes : List(Str) }, Endpoint.Refusal)
 post! = |{ context, body, .. }|
-	match Auth.two_factor_confirm!(context.user.id, body.code) {
-		Ok(codes) => Ok({ recovery_codes: codes })
-		Err(WrongCode) => Err(BadRequest("That isn't the code your app shows. Enter the newest one."))
-		Err(NotStarted) => Err(Conflict("Set it up again: that key has gone."))
-		Err(AlreadyOn) => Err(Conflict("Two-factor sign-in is on already."))
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	match Auth.two_factor_confirm!(context.user.id, body.code)? {
+		Confirmed(codes) => Ok({ recovery_codes: codes })
+		WrongCode => Err(BadRequest("That isn't the code your app shows. Enter the newest one."))
+		NotStarted => Err(Conflict("Set it up again: that key has gone."))
+		AlreadyOn => Err(Conflict("Two-factor sign-in is on already."))
 	}

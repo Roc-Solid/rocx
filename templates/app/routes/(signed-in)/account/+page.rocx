@@ -16,7 +16,7 @@ meta = { title: "Your account" }
 
 ## The account, as `GET /api/account` says. Only signed-in people get here, as only they get the
 ## page's data: anyone else goes to sign in, and back here after.
-account! : {} => { email : Str, sessions : List({ id : Str, current : Bool, started : Str }), two_factor : { state : Str, secret : Str, uri : Str, recovery_codes : U64 } }
+account! : {} => { email : Str, sessions : List({ id : Str, current : Bool, started : Str }), two_factor : [Off, Pending({ secret : Str, uri : Str }), On({ recovery_codes : U64 })] }
 account! = |{}| Api.get_api_account({}).read!()
 
 view! = |_| {
@@ -57,10 +57,10 @@ view! = |_| {
 					</div>
 				Err(_) => <></>
 			}}
-			{match two_factor!().state {
-				"on" =>
+			{match two_factor!() {
+				On({ recovery_codes }) =>
 					<form method="post" action={Endpoint.url_of(Api.post_api_account_two_factor_off({}))}>
-						<p>On: signing in asks for the code your authenticator app shows. You have {two_factor!().recovery_codes} recovery codes left.</p>
+						<p>On: signing in asks for the code your authenticator app shows. You have {recovery_codes} recovery codes left.</p>
 						<label for="off-code">To turn it off, a code from your app or a recovery code</label>
 						<input id="off-code" name="code" required autocomplete="one-time-code" autocapitalize="off" spellcheck="false" />
 						<button type="submit">Turn off</button>
@@ -69,13 +69,13 @@ view! = |_| {
 							Err(_) => <></>
 						}}
 					</form>
-				"pending" =>
+				Pending({ secret, uri }) =>
 					<form method="post" action={Endpoint.url_of(Api.post_api_account_two_factor_confirm({}))}>
 						<p>Scan this with your authenticator app, or type in the key below it. Then enter the code the app shows.</p>
 						<div class="qr">
-							<QrCode text={two_factor!().uri} label="A QR code for your authenticator app" />
+							<QrCode text={uri} label="A QR code for your authenticator app" />
 						</div>
-						<p class="key"><code>{two_factor!().secret}</code></p>
+						<p class="key"><code>{secret}</code></p>
 						<label for="confirm-code">The code your app shows</label>
 						<input id="confirm-code" name="code" required inputmode="numeric" autocomplete="one-time-code" />
 						<button type="submit" class="primary">Turn on</button>
@@ -84,7 +84,7 @@ view! = |_| {
 							Err(_) => <></>
 						}}
 					</form>
-				_ =>
+				Off =>
 					<form method="post" action={Endpoint.url_of(Api.post_api_account_two_factor({}))}>
 						<p>Off. Turned on, signing in asks for a code from an authenticator app on your phone too, so a stolen email account isn't enough to get in.</p>
 						<button type="submit" disabled={setting_up.pending!()}>Set up</button>

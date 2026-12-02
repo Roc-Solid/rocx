@@ -138,7 +138,7 @@ program = {
 
 ## A job that notes the context it was given under its input's key.
 noting = Job.define(
-	"noting",
+	{ name: "noting" },
 	|context, { key }| {
 		Kv.set!(key, "${key} saw ${context.started}", {})
 		Ok({})

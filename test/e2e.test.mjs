@@ -479,10 +479,10 @@ test("an app of components: rocx build refuses a job outside its module's block,
 			rmSync(dir, { recursive: true, force: true });
 		}
 	};
-	const outside = attempt((dir) => writeFileSync(join(dir, "Loose.roc"), 'import jobs.Job\n\nloose = Job.define("loose", |{}| Ok({}))\n\nLoose := [].{}\n'));
+	const outside = attempt((dir) => writeFileSync(join(dir, "Loose.roc"), 'import jobs.Job\n\nloose = Job.define({ name: "loose" }, |{}| Ok({}))\n\nLoose := [].{}\n'));
 	assert.equal(outside.status, 1);
 	assert.match(outside.stderr, /Loose\.roc:3: the job "loose" is defined outside its module's block: define it at the top of `Loose := \[\]\.\{ … \}`/);
-	const twice = attempt((dir) => writeFileSync(join(dir, "Again.roc"), 'import jobs.Job\n\nAgain := [].{\n\twelcome = Job.define("welcome", |{}| Ok({}))\n}\n'));
+	const twice = attempt((dir) => writeFileSync(join(dir, "Again.roc"), 'import jobs.Job\n\nAgain := [].{\n\twelcome = Job.define({ name: "welcome" }, |{}| Ok({}))\n}\n'));
 	assert.equal(twice.status, 1);
 	assert.match(twice.stderr, /Jobs\.roc:\d+: there is a job called "welcome" already \(Again\.roc:4\)/);
 	const old = attempt((dir) => {
@@ -603,7 +603,7 @@ function contractApp() {
 	put("routes/news/+server.roc", 'import pf.Server\nimport pf.Endpoint\nimport pf.Channel\nimport ../../News\n\n## The news: anyone may listen.\nchannel! : { request : Server.Request, params : {}, context : {} } => Try(Channel(Str, News.Said, []), Endpoint.Refusal)\nchannel! = |_| Ok(Channel.allow("anyone"))\n');
 	// An actor and a job, each publishing on it through Api.
 	put("Room.roc", 'import pf.Actor\nimport pf.Endpoint\nimport Generated/Api\n\nRoom := [].{\n\tname = |{}| "room"\n\tinitial = |_| 0\n\n\tbump : Actor.Method(Room, _, Str, U64, {}, U64)\n\tbump = Actor.method("bump", |{ state, .. }| {\n\t\tEndpoint.publish!(Api.channel_news({}), { from: "actor", n: state + 1 })\n\t\t{ state: state + 1, reply: state + 1 }\n\t})\n}\n');
-	put("Jobs.roc", 'import jobs.Job\nimport pf.Endpoint\nimport Generated/Api\n\nJobs := [].{\n\tshout : Job.Kind(_, { n : U64 })\n\tshout = Job.define("shout", |_context, { n }| {\n\t\tEndpoint.publish!(Api.channel_news({}), { from: "job", n })\n\t\tOk({})\n\t})\n}\n');
+	put("Jobs.roc", 'import jobs.Job\nimport pf.Endpoint\nimport Generated/Api\n\nJobs := [].{\n\tshout : Job.Kind(_, { n : U64 })\n\tshout = Job.define({ name: "shout" }, |_context, { n }| {\n\t\tEndpoint.publish!(Api.channel_news({}), { from: "job", n })\n\t\tOk({})\n\t})\n}\n');
 	// A route that publishes itself, asks the actor, and queues the job (`?job=yes`).
 	put("routes/publish/+server.roc", 'import pf.Server\nimport pf.Endpoint\nimport pf.Actor\nimport jobs.Job\nimport ../../Generated/Api\nimport ../../Room\nimport ../../Jobs\n\n## Publishes on the news, from here, from the actor, and from a job.\npost! : { request : Server.Request, params : {}, context : {}, body : { n : U64 } } => Try(Str, Endpoint.Refusal)\npost! = |{ request, body, .. }| {\n\tEndpoint.publish!(Api.channel_news({}), { from: "route", n: body.n })\n\t_ = Room.bump.ask!("lobby", {})\n\tqueued = if (request.query.contains("job=yes")) Job.enqueue!(Jobs.shout, { n: body.n }, { when: Now }) else Ok({})\n\tmatch queued {\n\t\tOk({}) => Ok("published")\n\t\tErr(JobErr(why)) => Err(Status(503, why))\n\t}\n}\n');
 	// A page that reads an endpoint, and sends one: typed by the contract in both copies.

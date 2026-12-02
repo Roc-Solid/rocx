@@ -103,7 +103,7 @@ Retired := [].{
 	##
 	## `Phrases`: each `old` of `phrases` in the code (where a name starts, or anywhere when it
 	## starts with `.`, a method's call) becomes its `new`.
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response]
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -552,6 +552,12 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(of(names.notification, "new(")), said: "Notification.new is gone (D-210): Push.notify!(user, { title, body, url: \"/\" }) and Push.broadcast!({ title, body }) take one record, every field but title and body optional (url, tag, icon, ttl, urgency, topic)", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(of(names.push_options, "defaults")), said: "Options.defaults is gone (D-210): a notification's ttl, urgency and topic are fields of its record, a day, Normal and none when left out: Push.broadcast!({ title, body, ttl: 3_600 })", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(of(names.feature_flags, "set!(\"").concat(of(names.feature_flags, "reset!(\""))), said: "FeatureFlags.set! and reset! take the flag now, not its name (D-210): FeatureFlags.set!(Features.new_checkout, Flags.on); a name a form posts is Flags.find(Features.all, name), or Unknown", rewrite: None },
+		{ since: "2026.12.02", found: positional(look, "Job.define(") or anywhere(["Job.define_with("]), said: "Job.define takes one record now (D-211), with Job.define_with's options in it: Job.define({ name: \"welcome\" }, run!), Job.define({ name: \"reminder\", attempts: 1, timeout_ms: 60_000 }, run!); attempts is 5 and timeout_ms 0 (none) when left out", rewrite: Some(JobDefine) },
+		{ since: "2026.12.02", found: tagged_not(look, "Job.cancel!(", ["Id(", "Key("]) or tagged_not(look, "Job.move!(", ["Id(", "Key("]), said: "Job.cancel! and Job.move! say which jobs by a tag now (D-211): Job.cancel!(Key(key)) or Job.cancel!(Id(id)), Job.move!(Key(key), when) or Job.move!(Id(id), when); each answers how many jobs it changed", rewrite: Some(JobKeys) },
+		{ since: "2026.12.02", found: anywhere(["Job.cancel_id!("]), said: "Job.cancel_id! is gone (D-211): Job.cancel!(Id(id)) cancels a queued job, and answers how many it canceled (0 when it wasn't queued: Job.get!(id) says where it is)", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(["Job.run_now!("]), said: "Job.run_now! is gone (D-211): Job.move!(Id(id), Now) makes a queued job due now, and answers how many it moved (0 when it wasn't queued)", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(["Cron.run_now!("]), said: "Cron.run_now! is Cron.trigger! now (D-211): Cron.trigger!(name) queues a schedule's job now", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(["Auth.provider_route!(", "Auth.callback_route!(", "Auth.link_route!(", "Auth.dev_route!(", "Auth.app_route!("]), said: "the sign-in steps that let someone in are methods of the app's Auth.Steps now (D-211), made once with its providers and admit!: in Accounts, steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! }); a route file calls Accounts.steps.callback_route!(request, params.provider), Accounts.steps.provider_route!(request, params.provider), Accounts.steps.link_route!(request), Accounts.steps.dev_route!(request) or Accounts.steps.app_route!(request, params.step)", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
 		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)", rewrite: Some(Device) },
 		{ since: "2026.11.30", found: anywhere(of(names.guard, "feature(")), said: "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)", rewrite: Some(Flags) },
@@ -588,6 +594,33 @@ positional = |look, call| {
 			}
 			first = Text.at(bytes, $j)
 			$found = $j < bytes.len() and first != '{' and first != ')'
+		}
+		$i = $i + 1
+	}
+	$found
+}
+
+## Whether `look` has a call of `call` (`Job.cancel!(`) whose first argument starts with none of
+## `tags` (`Id(`, `Key(`): the form from before its argument was a tag. In a line, a call whose
+## argument starts on the next line isn't counted.
+tagged_not : [Line({ code : Str, paths : Str, inside : List({ call : Str, text : Str }) }), Loosely({ text : Str, openers : List(Retired.Opener) })], Str, List(Str) -> Bool
+tagged_not = |look, call, tags| {
+	text =
+		match look {
+			Line(line) => line.code
+			Loosely(loose) => loose.text
+		}
+	bytes = text.to_utf8()
+	wanted = call.to_utf8()
+	var $i = 0
+	var $found = Bool.False
+	while !$found and $i + wanted.len() <= bytes.len() {
+		if Text.starts_with_at(bytes, wanted, $i) and ($i == 0 or !(Text.is_word(Text.at(bytes, $i - 1)) or Text.at(bytes, $i - 1) == '.')) {
+			var $j = $i + wanted.len()
+			while $j < bytes.len() and (Text.at(bytes, $j) == ' ' or Text.at(bytes, $j) == '\t' or Text.at(bytes, $j) == '\n') {
+				$j = $j + 1
+			}
+			$found = $j < bytes.len() and Text.at(bytes, $j) != ')' and !tags.any(|tag| Text.starts_with_at(bytes, tag.to_utf8(), $j))
 		}
 		$i = $i + 1
 	}
@@ -726,7 +759,7 @@ fixed_rules = |source, reading, plan| {
 	)
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, Phrases] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Phrases] {
 		if wanted.contains(rewrite) {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
@@ -794,9 +827,66 @@ rewritten = |rewrite, mod| {
 		AiModel => { edits: ai_models(mod), needs: [] }
 		Response => if (imports_plainly(mod, "pf", "Server")) { edits: responses(mod), needs: [] } else none
 		OptionalAttr | EqualsHole => none
+		JobDefine => { edits: job_defines(mod), needs: [] }
+		JobKeys => { edits: job_keys(mod), needs: [] }
 		Phrases => { edits: phrases.join_map(|phrase| phrased(mod, phrase)), needs: [] }
 	}
 }
+
+## `Job.define("name", run!)` → `Job.define({ name: "name" }, run!)`, and
+## `Job.define_with("name", { attempts: 1 }, run!)` → `Job.define({ name: "name", attempts: 1 }, run!)`
+## (D-211): only the call's start changes, up to its options, so a function given after them is as
+## it was.
+job_defines : Module -> List(Edit)
+job_defines = |mod| {
+	said = "Job.define(name, …) and Job.define_with(name, options, …) → Job.define({ name, …options }, …) (D-211)"
+	plain = names_at(mod.code, "Job.define(").join_map(
+		|at|
+			match call_at(mod.code, at + 10) {
+				Some({ args: [name, _, ..], .. }) if text_of(mod.raw, name).starts_with("\"") => [{ from: at, to: name.to, text: "Job.define({ name: ${text_of(mod.raw, name)} }", said }]
+				_ => []
+			},
+	)
+	with_options = names_at(mod.code, "Job.define_with(").join_map(
+		|at|
+			match call_at(mod.code, at + 15) {
+				Some({ args: [name, options, _, ..], .. }) => {
+					given = text_of(mod.raw, options)
+					if given.starts_with("{") and given.ends_with("}") {
+						inner = given.drop_prefix("{").drop_suffix("}").trim()
+						fields = if (inner.is_empty()) "" else ", ${inner}"
+						[{ from: at, to: options.to, text: "Job.define({ name: ${text_of(mod.raw, name)}${fields} }", said }]
+					} else {
+						[]
+					}
+				}
+				_ => []
+			},
+	)
+	plain.concat(with_options)
+}
+
+## `Job.cancel!(key)` → `Job.cancel!(Key(key))` and `Job.move!(key, when)` → `Job.move!(Key(key), when)`
+## (D-211): a first argument that isn't a tag already was a key.
+job_keys : Module -> List(Edit)
+job_keys = |mod|
+	[("Job.cancel!", "Job.cancel!(key) → Job.cancel!(Key(key)) (D-211)"), ("Job.move!", "Job.move!(key, when) → Job.move!(Key(key), when) (D-211)")].join_map(
+		|(call, said)|
+			names_at(mod.code, "${call}(").join_map(
+				|at|
+					match call_at(mod.code, at + call.to_utf8().len()) {
+						Some({ args: [first, ..], .. }) => {
+							given = text_of(mod.raw, first)
+							if given.starts_with("Id(") or given.starts_with("Key(") {
+								[]
+							} else {
+								[{ from: first.from, to: first.to, text: "Key(${given})", said }]
+							}
+						}
+						_ => []
+					},
+			),
+	)
 
 ## `Server.response(status, headers, text)` → `Server.response({ status, headers, body: Text(text) })`,
 ## and `Server.bytes(…)`'s with `Bytes` (D-208).
@@ -842,6 +932,7 @@ phrases = [
 	{ old: "Endpoint.not_allowed(request, [\"POST\"])", new: "Endpoint.not_allowed(request, [Post])", said: "Endpoint.not_allowed(request, [\"POST\"]) → Endpoint.not_allowed(request, [Post]) (D-208)" },
 	{ old: "Endpoint.not_allowed(request, [\"GET\", \"POST\"])", new: "Endpoint.not_allowed(request, [Get, Post])", said: "Endpoint.not_allowed(request, [\"GET\", \"POST\"]) → Endpoint.not_allowed(request, [Get, Post]) (D-208)" },
 	{ old: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"])", new: "Endpoint.not_allowed(request, [Get, Head])", said: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"]) → Endpoint.not_allowed(request, [Get, Head]) (D-208)" },
+	{ old: "Cron.run_now!(", new: "Cron.trigger!(", said: "Cron.run_now!(name) → Cron.trigger!(name) (D-211)" },
 	{ old: "Middleware.when(Server.changes, ", new: "Middleware.when(|request, _| Server.changes(request), ", said: "Middleware.when(Server.changes, …) → Middleware.when(|request, _| Server.changes(request), …) (D-208)" },
 	{ old: "Guard.rate_limit_with(", new: "Guard.rate_limit(", said: "Guard.rate_limit_with(…) → Guard.rate_limit(…) (D-210)" },
 	{ old: "PostHog.capture!(\"", new: "PostHog.capture!(Nobody, \"", said: "PostHog.capture!(\"…\", …) → PostHog.capture!(Nobody, \"…\", …) (D-210)" },
@@ -1683,6 +1774,10 @@ expect Retired.problems("import pf.Log\n\nLog.line!(\"hi\")\n", roc).map(|found|
 expect Retired.problems("import Log\n\nLog.line!(\"hi\")\n", roc).is_empty()
 expect Retired.problems("import pf.Db\n\nlite = Db.backend!({}) == Sqlite\n", roc).map(|found| found.line) == [3]
 expect Retired.problems("import pf.Kv\n\nx = Kv.swap!(key, was, now, {})\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("import jobs.Job\n\nJobs := [].{\n\ta = Job.define(\"a\", |_, {}| Ok({}))\n\tb = Job.define({ name: \"b\" }, |_, {}| Ok({}))\n\tc = Job.define_with(\"c\", { attempts: 1 }, |_, {}| Ok({}))\n}\n", roc).map(|found| found.line) == [4, 6]
+expect Retired.problems("import jobs.Job\n\nx = Job.cancel!(\"k\")\ny = Job.cancel!(Key(k))\nz = Job.move!(Id(1), Now)\nw = Job.move!(key, Now)\n", roc).map(|found| found.line) == [3, 6]
+expect Retired.problems("import jobs.Job\n\nx = Job.cancel_id!(1)\ny = Job.run_now!(2)\nz = Cron.run_now!(\"n\")\n", roc).map(|found| found.line) == [3, 4, 5]
+expect Retired.problems("import auth.Auth\n\nrespond! = |{ request, .. }| Auth.link_route!(request, Accounts.admit!)\nout! = |{ request, .. }| Auth.code_route!(request)\n", roc).map(|found| found.line) == [3]
 expect Retired.problems("import pf.Kv\n\nx = Kv.update!(key, 0, |n| Ok({ value: n + 1, out: n }), {})\n", roc).is_empty()
 expect Retired.problems("answer = Server.without_cookie(given, \"session\")\n", roc).len() == 1
 expect Retired.problems("x = Html.void(\"input\", [Html.flag(\"checked\", on), Html.flag_of(\"disabled\", || busy!())])\n", roc).len() == 1
@@ -1858,6 +1953,8 @@ expect fix("import pf.Env\n\nacme = Auth.oidc({ name: \"acme\", client_secret_en
 # changes nothing.
 expect fix("import pf.Store\n\nat = Store.of(read!)\n") == "import pf.Store\n\nat = Store.of(read!)\n"
 expect fix("x = 1\n") == "x = 1\n"
+expect fix("import jobs.Job\n\nJobs := [].{\n\ta = Job.define(\"a\", |_context, {}| Ok({}))\n\tc = Job.define_with(\"c\", { attempts: 1, timeout_ms: 5 }, |_context, input| run!(input))\n}\n") == "import jobs.Job\n\nJobs := [].{\n\ta = Job.define({ name: \"a\" }, |_context, {}| Ok({}))\n\tc = Job.define({ name: \"c\", attempts: 1, timeout_ms: 5 }, |_context, input| run!(input))\n}\n"
+expect fix("import jobs.Job\n\nx = Job.cancel!(\"reminder:\${who}\")\ny = Job.move!(key, At(5))\nz = Job.cancel!(Id(3))\nc = Cron.run_now!(name)\n") == "import jobs.Job\n\nx = Job.cancel!(Key(\"reminder:\${who}\"))\ny = Job.move!(Key(key), At(5))\nz = Job.cancel!(Id(3))\nc = Cron.trigger!(name)\n"
 expect {
 	once = fix("import pf.Log\nimport pf.HttpResponse\n\nx = Log.line!(\"a\")\nr : HttpResponse\n")
 	once == fix(once)

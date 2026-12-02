@@ -8,9 +8,8 @@ import ../../../../../Middlewares
 ## turns it on (`confirm/`). Signed-in requests only: it is the user's own.
 post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : {} } => Try({}, Endpoint.Refusal)
 post! = |{ context, .. }|
-	match Auth.two_factor_start!(context.user.id, context.user.email) {
-		Ok(_) => Ok({})
-		Err(AlreadyOn) => Err(Conflict("Two-factor sign-in is on already."))
-		Err(NotOffered) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	match Auth.two_factor_start!(context.user.id, context.user.email)? {
+		Started(_) => Ok({})
+		AlreadyOn => Err(Conflict("Two-factor sign-in is on already."))
+		NotOffered => Err(NotFound)
 	}

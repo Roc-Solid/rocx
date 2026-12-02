@@ -19,15 +19,15 @@ Jobs := [].{
 
 	## Queues a check of every monitor that is due one.
 	due : Job.Kind(_, {})
-	due = Job.define_with("due", { attempts: 1, timeout_ms: 30_000 }, |_context, {}| sweep!({}))
+	due = Job.define({ name: "due", attempts: 1, timeout_ms: 30_000 }, |_context, {}| sweep!({}))
 
 	## Checks one monitor.
 	check : Job.Kind(_, { monitor : I64 })
-	check = Job.define_with("check", { attempts: 3, timeout_ms: 45_000 }, |_context, { monitor }| Checks.run!(monitor, alert!))
+	check = Job.define({ name: "check", attempts: 3, timeout_ms: 45_000 }, |_context, { monitor }| Checks.run!(monitor, alert!))
 
 	## Mails one subscriber that an incident opened or closed.
 	alert : Job.Kind(_, { incident : I64, kind : Alerts.Kind, subscriber : I64 })
-	alert = Job.define("alert", |_context, input| Alerts.send!(input))
+	alert = Job.define({ name: "alert" }, |_context, input| Alerts.send!(input))
 
 	## Queues an incident's alerts (what a check does when it opens or closes one, and the admin's
 	## "Resolved" update): for a transaction that changes an incident.
@@ -37,7 +37,7 @@ Jobs := [].{
 	## Rolls up the days before today, and deletes checks older than a week.
 	nightly : Job.Kind(_, {})
 	nightly = Job.define(
-		"nightly",
+		{ name: "nightly" },
 		|_context, {}|
 			match Store.roll_up!({}) {
 				Ok({ days, deleted }) => {

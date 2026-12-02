@@ -190,7 +190,7 @@ name: a cron's input is in the program, not the database, so `enqueue(kind, inpu
 1. `POST /__rocx/test/jobs/run` (under `--test`) takes and runs every due job in the request's own
    call, one after another, the ones they queue too, and answers what ran:
    `[{ id, kind, state, attempts, last_error }]`. `{ later: true }` makes the queued ones due
-   first. `POST /__rocx/test/cron/<name>` is `Cron.run_now!(name)`, then the same.
+   first. `POST /__rocx/test/cron/<name>` is `Cron.trigger!(name)`, then the same.
 2. Keep SQL (today's `settleJobs`): no platform change, but a poll.
 
 **Recommended: 1, keeping 2** for a server started without `--test`. The workers' loop is

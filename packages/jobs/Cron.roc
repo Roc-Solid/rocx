@@ -84,9 +84,9 @@ Cron := [].{
 	}
 
 	## Queues the job of the schedule called `name` now, besides its own times (tried as many times
-	## as its kind says).
-	run_now! : Str => Try({}, [NotFound, JobErr(Str), ..others])
-	run_now! = |name|
+	## as its kind says): what a jobs console's "Run now" on a schedule does.
+	trigger! : Str => Try({}, [NotFound, JobErr(Str), ..others])
+	trigger! = |name|
 		match Registry.schedules!({}).find_first(|each| each.name == name) {
 			Err(_) => Err(NotFound)
 			Ok(found) => {

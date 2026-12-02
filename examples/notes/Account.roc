@@ -28,7 +28,11 @@ Account := [].{
 	## plugin sends anything else to `/`), good for `link_ms`, and once.
 	send_link! : Str, Str => Try({}, [EmailErr(Str), NotAnAddress, DbErr(Str)])
 	send_link! = |email, then| {
-		url = Auth.link!(email, then)?
+		url =
+			match Auth.link!(email, then)? {
+				Link(made) => made
+				NotAnAddress => return Err(NotAnAddress)
+			}
 		minutes = (Account.link_ms // 60_000).to_str()
 		Email.send!({
 			to: email,
@@ -38,6 +42,11 @@ Account := [].{
 		})?
 		Ok({})
 	}
+
+	## The sign-in step that lets someone in (packages/auth's `Steps`): a mailed link, which
+	## routes/auth/link/ calls, asking `admit!`. Notes has no providers.
+	steps : Auth.Steps
+	steps = Auth.steps({ providers: [], admit!: Account.admit! })
 
 	## Who gets in, as the plugin asks at each sign-in: anyone with the address a link was mailed
 	## to. Its person is the one with that address, or someone new (`Store.person_for!`, which starts

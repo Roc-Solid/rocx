@@ -9,10 +9,9 @@ get! : { request : Server.Request, params : {}, context : Middlewares.Visitor } 
 get! = |{ context, .. }|
 	match context.signed {
 		SignedIn(session) =>
-			match Accounts.user!(session.user) {
-				Ok(Found(user)) => Ok({ email: user.email })
-				Ok(Missing) => Ok({ email: "" })
-				Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+			match Accounts.user!(session.user)? {
+				Found(user) => Ok({ email: user.email })
+				Missing => Ok({ email: "" })
 			}
 		SignedOut => Ok({ email: "" })
 	}

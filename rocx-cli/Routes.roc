@@ -3411,24 +3411,33 @@ Routes := [].{
 		}
 	}
 
-	## A job's definition at `start`: `^([ \t]*)([a-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*Job\.define(?:_with)?\(\s*"([^"]+)"`.
+	## A job's definition at `start`, its name the `name` of the record it starts with:
+	## `^([ \t]*)([a-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*Job\.define\(\s*\{[^}]*?\bname\s*:\s*"([^"]+)"`.
 	job_at : List(U8), U64 -> Try({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, end : U64 }, [NoMatch])
 	job_at = |bytes, start| {
 		head = Routes.definition_head(bytes, start)?
-		call = "Job.define".to_utf8()
+		call = "Job.define(".to_utf8()
 		if !Text.starts_with_at(bytes, call, head.after) {
 			return Err(NoMatch)
 		}
-		after_call = head.after + call.len()
-		opened =
-			if Text.starts_with_at(bytes, "_with(".to_utf8(), after_call) {
-				Ok(after_call + 6)
-			} else if Text.at(bytes, after_call) == '(' and after_call < bytes.len() {
-				Ok(after_call + 1)
-			} else {
-				Err(NoMatch)
+		opened = Text.skip_space(bytes, head.after + call.len())
+		if Text.at(bytes, opened) != '{' or opened >= bytes.len() {
+			return Err(NoMatch)
+		}
+		# The record's `name:` field, wherever it is in the record (before its first `}`).
+		close = Text.index_of_byte(bytes, '}', opened) ?? bytes.len()
+		var $at = opened + 1
+		var $found = Err(NoMatch)
+		while $at < close and $found == Err(NoMatch) {
+			if Text.starts_with_at(bytes, "name".to_utf8(), $at) and !Text.is_word(Text.at(bytes, $at - 1)) {
+				colon = Text.skip_space(bytes, $at + 4)
+				if Text.at(bytes, colon) == ':' {
+					$found = Routes.quoted_at(bytes, Text.skip_space(bytes, colon + 1))
+				}
 			}
-		quoted = Routes.quoted_at(bytes, Text.skip_space(bytes, opened?))?
+			$at = $at + 1
+		}
+		quoted = $found?
 		Ok({ indent: head.indent, define: head.define, name: Some(quoted.text), thunk: Bool.False, end: quoted.end })
 	}
 
@@ -3501,7 +3510,7 @@ Routes := [].{
 		$found
 	}
 
-	## The jobs the app under `dir` defines (`Job.define`, `Job.define_with`), and what is wrong.
+	## The jobs the app under `dir` defines (`Job.define`), and what is wrong.
 	jobs_in! : Str, Table => { jobs : List(Found), problems : List(Str) }
 	jobs_in! = |dir, table| {
 		found = Routes.defined_in!(dir, table, Bool.False)

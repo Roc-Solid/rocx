@@ -11,6 +11,10 @@ Accounts := [].{
 	## Someone who has signed in.
 	User : { id : Str, email : Str }
 
+	## The dev sign-in (packages/auth's `Steps`), which routes/auth/dev/ calls, asking `admit!`.
+	steps : Auth.Steps
+	steps = Auth.steps({ providers: [], admit!: Accounts.admit! })
+
 	## Who gets in: anyone with an address. An identity that signed in before is its user again; a
 	## new one is the user with its address, or a new user.
 	admit! : Auth.Identity => Try(Str, Str)

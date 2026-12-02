@@ -220,7 +220,7 @@ Push := [].{
 	## gone is deleted; a refusal (a bad VAPID key, a message too large) is logged and noted on the
 	## subscription, not tried again.
 	deliver : Job.Kind(_, Input)
-	deliver = Job.define_with("push.deliver", { attempts: 5, timeout_ms: 60_000 }, |_context, input| deliver!(input))
+	deliver = Job.define({ name: "push.deliver", attempts: 5, timeout_ms: 60_000 }, |_context, input| deliver!(input))
 
 	## One attempt at sending `data` (empty: a push with no data, which the service worker shows as
 	## a notification with no text) to `subscription`, with `options`: what the push service's

@@ -10,14 +10,10 @@ import ../../../Policy
 post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : { email : Str } } => Try({ acting_as : Str }, Endpoint.Refusal)
 post! = |{ request, context, body, .. }| {
 	Policy.need(context, Impersonate)?
-	match Auth.user_by_email!(body.email) {
-		Ok(user) =>
-			match Auth.impersonate!(request, user.id, 30 * 60 * 1000) {
-				Ok({}) => Ok({ acting_as: user.email })
-				Err(SignedOut) => Err(Unauthorized)
-				Err(DbErr(why)) => Err(Failed(why))
-			}
-		Err(NotFound) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	user = Auth.user_by_email!(body.email)?
+	match Auth.impersonate!(request, user.id, 30 * 60 * 1000) {
+		Ok({}) => Ok({ acting_as: user.email })
+		Err(SignedOut) => Err(Unauthorized)
+		Err(DbErr(why)) => Err(DbErr(why))
 	}
 }

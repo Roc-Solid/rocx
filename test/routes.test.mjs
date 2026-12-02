@@ -526,12 +526,12 @@ test("App: the program, with the jobs the app's modules define (found by rocx bu
 		writeFileSync(join(dir, path), text);
 	};
 	try {
-		put("Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\twelcome : Job.Kind({ member : I64 })\n\twelcome = Job.define(\n\t\t"welcome",\n\t\t|_| Ok({}),\n\t)\n\n\tnightly = Job.define("nightly", |{}| Ok({}))\n\n\tonce = Job.define_with("once", { attempts: 1, timeout_ms: 60_000 }, |{}| Ok({}))\n}\n');
-		put("Server/Mail.rocx", 'import jobs.Job\n\nMail := [].{\n\t# old = Job.define("old", |{}| Ok({}))\n\tsend = Job.define("mail", |{}| Ok({}))\n}\n');
-		put("Server/Mail.roc", 'Mail := [].{\n\tsend = Job.define("mail", |{}| Ok({}))\n}\n\n# rocx: generated from Mail.rocx: edit that file\n');
-		put("routes/members/+server.roc", 'import jobs.Job\n\nreminder = Job.define("reminder", |{}| Ok({}))\n\nget! = |_| Ok(1)\n');
-		put("Generated/Copy.roc", 'Copy := [].{\n\tx = Job.define("welcome", |{}| Ok({}))\n}\n');
-		put("build/client/Jobs.roc", 'Jobs := [].{\n\twelcome = Job.define("welcome", |{}| Ok({}))\n}\n');
+		put("Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\twelcome : Job.Kind({ member : I64 })\n\twelcome = Job.define(\n\t\t{ name: "welcome" },\n\t\t|_| Ok({}),\n\t)\n\n\tnightly = Job.define({ name: "nightly" }, |{}| Ok({}))\n\n\tonce = Job.define({ attempts: 1, name: "once", timeout_ms: 60_000 }, |{}| Ok({}))\n}\n');
+		put("Server/Mail.rocx", 'import jobs.Job\n\nMail := [].{\n\t# old = Job.define({ name: "old" }, |{}| Ok({}))\n\tsend = Job.define({ name: "mail" }, |{}| Ok({}))\n}\n');
+		put("Server/Mail.roc", 'Mail := [].{\n\tsend = Job.define({ name: "mail" }, |{}| Ok({}))\n}\n\n# rocx: generated from Mail.rocx: edit that file\n');
+		put("routes/members/+server.roc", 'import jobs.Job\n\nreminder = Job.define({ name: "reminder" }, |{}| Ok({}))\n\nget! = |_| Ok(1)\n');
+		put("Generated/Copy.roc", 'Copy := [].{\n\tx = Job.define({ name: "welcome" }, |{}| Ok({}))\n}\n');
+		put("build/client/Jobs.roc", 'Jobs := [].{\n\twelcome = Job.define({ name: "welcome" }, |{}| Ok({}))\n}\n');
 		put("migrations/0010_later.sql", "select 2;");
 		put("migrations/0002-first.sql", "select 1;");
 		put("migrations/README.md", "not a migration");
@@ -547,7 +547,7 @@ test("App: the program, with the jobs the app's modules define (found by rocx bu
 				["mail", "send", "Server/Mail", "Server/Mail.rocx", 5],
 				["reminder", "reminder", "Generated/MembersServer", "routes/members/+server.roc", 3],
 			],
-			"a route file's top is its module's block; Generated/, build/ and the .roc a .rocx file became are rocx's; Job.define_with's kinds too",
+			"a route file's top is its module's block; Generated/, build/ and the .roc a .rocx file became are rocx's; a kind found by its record's name wherever it is",
 		);
 		assert.deepEqual(migrationsIn(dir), ["0002-first.sql", "0010_later.sql"]);
 		const app = appModule({ jobs, migrations: migrationsIn(dir), jobsPackage: "jobs" });
@@ -565,8 +565,8 @@ test("App: the program, with the jobs the app's modules define (found by rocx bu
 		assert.match(none, /\t\tactors: \[\],\n\t\t# [^\n]*\n\t\tplugins: \[Plugin\.running\(\{ name: "app", links: App\.links\(config\.links\) \}\)\]\.concat\(config\.plugins\.map\(Plugin\.running\)\),\n\t\troutes: Routes\.claims,\n\t\}\n\}/, "App.program has no log format; the platform gets the plugins and the app's routes, to check them at start");
 		assert.doesNotMatch(none, /jobs\.Job|pf\.Actor|import "|\tjobs = /, "no jobs package named: no App.jobs");
 		// A job outside its module's block, or inside a definition, can't be named; two with one name are refused.
-		put("Loose.roc", 'import jobs.Job\n\nloose = Job.define("loose", |{}| Ok({}))\n\nLoose := [].{\n\tmake = |{}| {\n\t\tdeep = Job.define("deep", |{}| Ok({}))\n\t\tdeep\n\t}\n}\n');
-		put("Again.roc", 'Again := [].{\n\tagain = Job.define("welcome", |{}| Ok({}))\n}\n');
+		put("Loose.roc", 'import jobs.Job\n\nloose = Job.define({ name: "loose" }, |{}| Ok({}))\n\nLoose := [].{\n\tmake = |{}| {\n\t\tdeep = Job.define({ name: "deep" }, |{}| Ok({}))\n\t\tdeep\n\t}\n}\n');
+		put("Again.roc", 'Again := [].{\n\tagain = Job.define({ name: "welcome" }, |{}| Ok({}))\n}\n');
 		assert.deepEqual(jobsIn(dir, table).problems, [
 			'Loose.roc:3: the job "loose" is defined outside its module\'s block: define it at the top of `Loose := [].{ … }`, as `\tloose = Job.define(…)`, so Generated/App can name it (`Loose.loose`)',
 			'Loose.roc:7: the job "deep" is defined inside a definition: define it at the top of `Loose := [].{ … }`, as `\tdeep = Job.define(…)`, so Generated/App can name it (`Loose.deep`)',
@@ -587,7 +587,7 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 		put("Carts.roc", 'import pf.Actor\n\nCarts := [].{\n\tname = |{}| "cart"\n\tinitial = |_| { items: [] }\n\n\tMethod(input, reply) : Actor.Method(Carts, {}, Str, { items : List(Str) }, input, reply)\n\n\tadd : Carts.Method(Str, U64)\n\tadd = Actor.method("add", |{ state, input, .. }| { state: { items: state.items.append(input) }, reply: state.items.len() })\n\n\tmirror = |{}| Actor.method("mirror", |{ state, .. }| { state, reply: state.items })\n}\n');
 		put("routes/rooms/+server.roc", 'import pf.Actor\n\ncount = Actor.method("count", |{ state, .. }| { state, reply: state })\n\nget! = |_| Ok(1)\n');
 		put("Generated/Copy.roc", 'Copy := [].{\n\tname = |{}| "cart"\n\tx = Actor.method("add", |{ state, .. }| { state, reply: 0 })\n}\n');
-		put("Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define("daily", |_context, {}| Ok({}))\n}\n');
+		put("Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define({ name: "daily" }, |_context, {}| Ok({}))\n}\n');
 		const table = routeTable(["rooms/+server.roc"]);
 		const { actors, problems } = actorsIn(dir, table);
 		assert.deepEqual(problems, []);
@@ -629,7 +629,7 @@ test("rocx generate --client, for an app of component pages: the browser's main.
 		put("packages/jobs/main.roc", 'package [Job, Cron] { pf: platform "../../server/platform/main.roc" }\n');
 		put("app/main.roc", 'app [program] { charts: "../packages/charts/main.roc", jobs: "../packages/jobs/main.roc", pf: platform "../server/platform/main.roc" }\n\nimport jobs.Job\nimport Generated/App\n\nprogram = App.program({ context: |s| s, middleware: M.none, plugins: [Job.plugin({ jobs: App.jobs })] })\n');
 		put("app/routes/+page.rocx", "import pf.Html\n\nview! = |_| <p>Home</p>\n");
-		put("app/Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define("daily", |{}| Ok({}))\n}\n');
+		put("app/Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define({ name: "daily" }, |{}| Ok({}))\n}\n');
 		const said = [];
 		assert.equal(build([join(dir, "app")], { client: join(dir, "app", "build", "client"), cwd: dir, log: (line) => said.push(line) }), true, said.join("\n"));
 		const out = join(dir, "app", "build", "client");
@@ -673,9 +673,9 @@ test("rocx generate --client, for an app of component pages: the browser's main.
 		said.length = 0;
 		assert.equal(build([join(dir, "site")], { cwd: dir, log: (line) => said.push(line) }), false);
 		assert.match(said.join("\n"), /site\/routes\/\+page\.rocx: a page is a component, which defines view!: `view! = \|\{ params \}\| …`/);
-		// An app of endpoints alone: its program, with its jobs (Job.define_with's too) and migrations.
+		// An app of endpoints alone: its program, with its jobs and migrations.
 		put("api/routes/notes/+server.roc", "import pf.Server\nimport pf.Endpoint\n\nget! : { request : Server.Request, params : {}, context : c } => Try(U64, Endpoint.Refusal)\nget! = |_| Ok(1)\n");
-		put("api/Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define_with("daily", { attempts: 1, timeout_ms: 0 }, |{}| Ok({}))\n}\n');
+		put("api/Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define({ name: "daily", attempts: 1, timeout_ms: 0 }, |{}| Ok({}))\n}\n');
 		put("api/migrations/0001_notes.sql", "create table notes (id bigint);");
 		// Jobs, and no jobs package in the header: refused, saying what to add.
 		said.length = 0;

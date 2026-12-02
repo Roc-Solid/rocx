@@ -39,24 +39,28 @@ import "migrations/0008_seen.sql" as seen_table : Str
 ##
 ## Its steps are the app's routes (D-116): a route file under `at` (`routes/auth/` for `/auth`)
 ## for each, calling its handler, behind the middleware of the folder it is in (which must let a
-## signed-out request through: these are how one signs in):
+## signed-out request through: these are how one signs in). Those that let someone in are methods of
+## the app's `Steps`, made once with its providers and its `admit!`:
 ##
 ## ```roc
+## # Accounts.roc, in its block
+## steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })
+##
 ## # routes/auth/[provider]/+server.roc: GET <at>/<provider>?then=…, off to a provider
-## respond! = |{ request, params, .. }| Auth.provider_route!(request, Accounts.providers, params.provider)
+## respond! = |{ request, params, .. }| Accounts.steps.provider_route!(request, params.provider)
 ## # routes/auth/[provider]/callback/+server.roc: GET, back from it (the redirect URI to register)
-## respond! = |{ request, params, .. }| Auth.callback_route!(request, Accounts.providers, params.provider, Accounts.admit!)
+## respond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)
 ## # routes/auth/link/+server.roc: GET|POST <at>/link?token=…, a mailed link, used once
-## respond! = |{ request, .. }| Auth.link_route!(request, Accounts.admit!)
+## respond! = |{ request, .. }| Accounts.steps.link_route!(request)
+## # routes/auth/dev/+server.roc: POST, any address, under --dev only (404 otherwise)
+## respond! = |{ request, .. }| Accounts.steps.dev_route!(request)
+## # routes/auth/app/[step]/+server.roc: a phone app's sign-in, through a browser tab (D-144) or
+## # with an ID token from the phone's own account sheet (D-150)
+## respond! = |{ request, params, .. }| Accounts.steps.app_route!(request, params.step)
 ## # routes/auth/code/+server.roc: POST, a sign-in's second factor, from the app's `code_page`
 ## respond! = |{ request, .. }| Auth.code_route!(request)
 ## # routes/auth/sign-out/+server.roc: POST
 ## respond! = |{ request, .. }| Auth.sign_out_route!(request)
-## # routes/auth/dev/+server.roc: POST, any address, under --dev only (404 otherwise)
-## respond! = |{ request, .. }| Auth.dev_route!(request, Accounts.admit!)
-## # routes/auth/app/[step]/+server.roc: a phone app's sign-in, through a browser tab (D-144) or
-## # with an ID token from the phone's own account sheet (D-150)
-## respond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)
 ## ```
 ##
 ## An app lists only the steps it uses. Each answers with a redirect: where the browser was going, or
@@ -113,7 +117,7 @@ Auth := [].{
 	##   that failed go (`/sign-in`).
 	## - `home`: where a sign-in goes when it wasn't going anywhere (`/`).
 	## - `providers`: where else one may sign in (none: links alone): the list the app's provider
-	##   routes are given too, so keep it in a module they import (`Accounts.providers`).
+	##   steps are given too (`Auth.steps`), so keep it in one place (`Accounts.providers`).
 	## - `session_ms`: how long a session lasts (30 days); one used in its second half is kept for
 	##   as long again.
 	## - `link_ms`: how long a mailed link is good for (15 minutes).
@@ -205,7 +209,7 @@ Auth := [].{
 	## Postgres), its settings, kept at start for its handlers and middleware, and an interval that
 	## writes when users were last seen (every `seen_ms`, and once more as the server stops: D-147,
 	## `Process`). No
-	## routes (D-116): the app's route files call its handlers (`provider_route!` and the rest). It
+	## routes (D-116): the app's route files call its handlers (`Steps`, `code_route!`, `sign_out_route!`). It
 	## needs a database; with `two_factor`, the app's secret too (it won't start without it, but
 	## under `--dev`).
 	plugin : Auth.Options -> Plugin.Value(context)
@@ -260,60 +264,136 @@ Auth := [].{
 		}
 	}
 
-	## A provider's first step, `GET <at>/<provider>?then=…` (`routes/auth/[provider]/+server.roc`,
-	## D-116): off to the provider called `name` among `providers` (the plugin's list,
-	## `Accounts.providers`), which asks who is signing in. 404 for a name none of them has; 405 for a
-	## method but GET.
-	provider_route! : Server.Request, List(Auth.Provider), Str => Server.Response
-	provider_route! = |request, providers, name|
-		taking!(
-			request,
-			[Get],
-			|{}|
-				match providers.find_first(|provider| provider.name == name) {
-					Ok(provider) => away!(settings!({}), provider, request)
-					Err(_) => Server.refused(404, "Not found")
-				},
-		)
-
-	## Back from the provider called `name`, `GET <at>/<provider>/callback`
-	## (`routes/auth/[provider]/callback/+server.roc`: the redirect URI to register with it): who
-	## signed in there, given to `admit!`, then signed in (or asked for their second factor), and on
-	## to where they were going. 404 for a name none of `providers` has; 405 for a method but GET.
+	## The sign-in steps that let someone in (D-116, D-211): the app's, made once (`Auth.steps`) with
+	## where else one may sign in (`providers`, the list the plugin is given too) and who gets in
+	## (`admit!`), which its route files call by its methods:
 	##
-	## `admit!` says who gets in, here, by a link (`link_route!`) and by the dev sign-in
-	## (`dev_route!`): given who is signing in, the app's id for its user, or why not (shown on the
-	## sign-in page). It runs inside the transaction that starts the session: what it writes (a new
-	## user's row, a request to join a waiting list, a job it queues) commits with the session, or
-	## with its refusal, and a database error rolls all of it back. Keep anything slow (a fetch) out
-	## of it. An app that signs people in its own way (a password it checks, a name picked) calls
-	## `sign_in!` instead, and has no routes for these.
-	callback_route! : Server.Request, List(Auth.Provider), Str, (Auth.Identity => Try(Str, Str)) => Server.Response
-	callback_route! = |request, providers, name, admit!|
-		taking!(
-			request,
-			[Get],
-			|{}|
-				match providers.find_first(|provider| provider.name == name) {
-					Ok(provider) => back!(settings!({}), admit!, provider, request)
-					Err(_) => Server.refused(404, "Not found")
-				},
-		)
+	## ```roc
+	## # Accounts.roc
+	## steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })
+	## # routes/auth/[provider]/callback/+server.roc
+	## respond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)
+	## ```
+	##
+	## `admit!` says who gets in, by a provider (`callback_route!`, `app_route!`'s `id-token`), by a
+	## link (`link_route!`) and by the dev sign-in (`dev_route!`): given who is signing in, the app's
+	## id for its user, or why not (shown on the sign-in page). It runs inside the transaction that
+	## starts the session: what it writes (a new user's row, a request to join a waiting list, a job
+	## it queues) commits with the session, or with its refusal, and a database error rolls all of it
+	## back. Keep anything slow (a fetch) out of it. An app that signs people in its own way (a
+	## password it checks, a name picked) calls `sign_in!` instead, and has no steps.
+	Steps := { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) }.{
 
-	## A mailed link, `GET|POST <at>/link?token=…` (`routes/auth/link/+server.roc`), used once: the
-	## address it was sent to, given to `admit!` (as `callback_route!` says), then signed in. With
-	## `link_page`, the link opens the app's page, which posts its token here. 405 for a method but
-	## GET and POST.
-	link_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response
-	link_route! = |request, admit!| taking!(request, [Get, Post], |{}| linked!(settings!({}), admit!, request))
+		## A provider's first step, `GET <at>/<provider>?then=…` (`routes/auth/[provider]/+server.roc`,
+		## D-116): off to the provider called `name` among the steps' `providers`, which asks who is
+		## signing in. 404 for a name none of them has; 405 for a method but GET.
+		provider_route! : Steps, Server.Request, Str => Server.Response
+		provider_route! = |own, request, name|
+			taking!(
+				request,
+				[Get],
+				|{}|
+					match own.providers.find_first(|provider| provider.name == name) {
+						Ok(provider) => away!(settings!({}), provider, request)
+						Err(_) => Server.refused(404, "Not found")
+					},
+			)
 
-	## The dev sign-in, `POST <at>/dev` (`routes/auth/dev/+server.roc`): under `--dev`, any address
-	## posted (`email`, `then`), as if a provider had checked it, given to `admit!` and signed in, as
-	## a link would; without `--dev`, 404, as if there were no such route. For trying an app and for
-	## its tests, which need no mail and no provider; a server started with `--dev` lets anyone in as
-	## anyone, so never start one that way where others can reach it. 405 for a method but POST.
-	dev_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response
-	dev_route! = |request, admit!| taking!(request, [Post], |{}| dev!(settings!({}), admit!, request))
+		## Back from the provider called `name`, `GET <at>/<provider>/callback`
+		## (`routes/auth/[provider]/callback/+server.roc`: the redirect URI to register with it): who
+		## signed in there, given to the steps' `admit!`, then signed in (or asked for their second
+		## factor), and on to where they were going. 404 for a name none of `providers` has; 405 for a
+		## method but GET.
+		callback_route! : Steps, Server.Request, Str => Server.Response
+		callback_route! = |own, request, name|
+			taking!(
+				request,
+				[Get],
+				|{}|
+					match own.providers.find_first(|provider| provider.name == name) {
+						Ok(provider) => back!(settings!({}), own.admit!, provider, request)
+						Err(_) => Server.refused(404, "Not found")
+					},
+			)
+
+		## A mailed link, `GET|POST <at>/link?token=…` (`routes/auth/link/+server.roc`), used once: the
+		## address it was sent to, given to `admit!`, then signed in. With `link_page`, the link opens
+		## the app's page, which posts its token here. 405 for a method but GET and POST.
+		link_route! : Steps, Server.Request => Server.Response
+		link_route! = |own, request| taking!(request, [Get, Post], |{}| linked!(settings!({}), own.admit!, request))
+
+		## The dev sign-in, `POST <at>/dev` (`routes/auth/dev/+server.roc`): under `--dev`, any address
+		## posted (`email`, `then`), as if a provider had checked it, given to `admit!` and signed in, as
+		## a link would; without `--dev`, 404, as if there were no such route. For trying an app and for
+		## its tests, which need no mail and no provider; a server started with `--dev` lets anyone in as
+		## anyone, so never start one that way where others can reach it. 405 for a method but POST.
+		dev_route! : Steps, Server.Request => Server.Response
+		dev_route! = |own, request| taking!(request, [Post], |{}| dev!(settings!({}), own.admit!, request))
+
+		## A phone app's sign-in through a browser tab (D-144), or with an ID token from the phone's own
+		## account sheet (D-150), `<at>/app/<step>` (`routes/auth/app/[step]/+server.roc`), for an app the
+		## plugin lists in `apps`. A provider
+		## refuses to sign anyone in inside an app's own views, and a phone's browser doesn't share the
+		## app's cookies, so the app opens a tab (Android's Custom Tab) at `start`, the flow runs there
+		## as in any browser, and the tab sends the app a ticket back (`back_to_app`), which the app
+		## trades for a session of its own (RFC 8252's pattern, with PKCE binding the ticket to it):
+		## - `POST <at>/app/transfer`, from the app with its session cookie: `{"ticket":"…"}`, which
+		##   signs the tab in as the same user, for a flow that needs them (an account connected at
+		##   another site); good once, for a minute. `{"ticket":""}` signed out; 403 while an admin acts
+		##   as someone.
+		## - `GET <at>/app/start?challenge=…&back=…&then=…[&ticket=…]`, the tab's first page: `back` (one
+		##   of `apps`) and `challenge` (PKCE's S256 of a verifier the app keeps) kept in a cookie for ten
+		##   minutes, beside the session the browser had (set aside, not ended); with a transfer ticket,
+		##   the tab signed in for those ten minutes (never longer); then on to `then` (a path of this
+		##   site: where the app was going, which leaves for the provider). 400 for an app not in `apps`
+		##   or no challenge; 403 for a transfer ticket in a tab no app opened (its `Referer` isn't
+		##   `android-app://…`: a web page's link or redirect); 410 for one used or expired.
+		## - `POST <at>/app/exchange` (`ticket`, `verifier`), from the app once the tab sent it back:
+		##   the ticket used (once, within a minute, with the verifier of its challenge), the app's
+		##   session (if any) ended and a new one started for whoever the tab signed in as (none when no
+		##   one did: a sign-in turned away), and on to the page the tab came back to. Anything else: the
+		##   sign-in page, `?error=app`.
+		##
+		## A phone that has a provider's own account sheet (Android's Credential Manager for Google,
+		## D-150) signs in there instead, with no tab, by an ID token the provider gives it for the app's
+		## client id, at a provider of the steps' `providers` that has a `keys_url`:
+		## - `POST <at>/app/nonce` (`provider`): `{"client_id":"…","nonce":"…"}`, what the phone's sheet
+		##   asks the provider with: the client id the token must be for (the same as the web's), and a
+		##   nonce the token must carry, good once, for five minutes, in a cookie of the phone's too.
+		##   404 for a provider not in `providers`, without a `keys_url` or without a client id: the
+		##   phone signs in through a tab.
+		## - `POST <at>/app/id-token` (`provider`, `credential`, `then`), from the phone with the token,
+		##   as a form a page posts: the token checked (its `RS256` signature by the provider's key its
+		##   `kid` names, the keys fetched from `keys_url` and kept as long as their `cache-control`
+		##   says; its issuer, its audience the client id, its expiry and when it was issued, a minute's
+		##   leeway either way; its nonce the phone's cookie's, used up), who signed in given to
+		##   `admit!` as `callback_route!` gives them (their address only if the provider says it is
+		##   verified), then signed in (or asked for their second factor), on to `then`. A token that
+		##   doesn't pass: the sign-in page, `?error=provider` with why, as a provider's refusal on the
+		##   web; one `admit!` turns away, `?error=refused`.
+		## 404 for another step, and for every step while `apps` is empty; 405 for another method.
+		app_route! : Steps, Server.Request, Str => Server.Response
+		app_route! = |own, request, step| {
+			settings = settings!({})
+			if settings.apps.is_empty() {
+				Server.refused(404, "Not found")
+			} else {
+				match step {
+					"transfer" => taking!(request, [Post], |{}| transfer!(request))
+					"start" => taking!(request, [Get], |{}| tab!(settings, request))
+					"exchange" => taking!(request, [Post], |{}| exchange!(settings, request))
+					"nonce" => taking!(request, [Post], |{}| nonced!(own.providers, request))
+					"id-token" => taking!(request, [Post], |{}| id_token!(settings, own.providers, own.admit!, request))
+					_ => Server.refused(404, "Not found")
+				}
+			}
+		}
+
+	}
+
+	## The app's sign-in steps (`Steps`), from its providers and its `admit!`.
+	steps : { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) } -> Steps
+	steps = |given| { providers: given.providers, admit!: given.admit! }
 
 	## Signing out, `POST <at>/sign-out` (`routes/auth/sign-out/+server.roc`): the session ended, its
 	## cookie gone, and on to `then` (a form's field), else home. 405 for a method but POST.
@@ -325,65 +405,6 @@ Auth := [].{
 	## for a method but POST.
 	code_route! : Server.Request => Server.Response
 	code_route! = |request| taking!(request, [Post], |{}| coded!(settings!({}), request))
-
-	## A phone app's sign-in through a browser tab (D-144), or with an ID token from the phone's own
-	## account sheet (D-150), `<at>/app/<step>` (`routes/auth/app/[step]/+server.roc`), for an app the
-	## plugin lists in `apps`. A provider
-	## refuses to sign anyone in inside an app's own views, and a phone's browser doesn't share the
-	## app's cookies, so the app opens a tab (Android's Custom Tab) at `start`, the flow runs there
-	## as in any browser, and the tab sends the app a ticket back (`back_to_app`), which the app
-	## trades for a session of its own (RFC 8252's pattern, with PKCE binding the ticket to it):
-	## - `POST <at>/app/transfer`, from the app with its session cookie: `{"ticket":"…"}`, which
-	##   signs the tab in as the same user, for a flow that needs them (an account connected at
-	##   another site); good once, for a minute. `{"ticket":""}` signed out; 403 while an admin acts
-	##   as someone.
-	## - `GET <at>/app/start?challenge=…&back=…&then=…[&ticket=…]`, the tab's first page: `back` (one
-	##   of `apps`) and `challenge` (PKCE's S256 of a verifier the app keeps) kept in a cookie for ten
-	##   minutes, beside the session the browser had (set aside, not ended); with a transfer ticket,
-	##   the tab signed in for those ten minutes (never longer); then on to `then` (a path of this
-	##   site: where the app was going, which leaves for the provider). 400 for an app not in `apps`
-	##   or no challenge; 403 for a transfer ticket in a tab no app opened (its `Referer` isn't
-	##   `android-app://…`: a web page's link or redirect); 410 for one used or expired.
-	## - `POST <at>/app/exchange` (`ticket`, `verifier`), from the app once the tab sent it back:
-	##   the ticket used (once, within a minute, with the verifier of its challenge), the app's
-	##   session (if any) ended and a new one started for whoever the tab signed in as (none when no
-	##   one did: a sign-in turned away), and on to the page the tab came back to. Anything else: the
-	##   sign-in page, `?error=app`.
-	##
-	## A phone that has a provider's own account sheet (Android's Credential Manager for Google,
-	## D-150) signs in there instead, with no tab, by an ID token the provider gives it for the app's
-	## client id, at a provider of `providers` (the plugin's list) that has a `keys_url`:
-	## - `POST <at>/app/nonce` (`provider`): `{"client_id":"…","nonce":"…"}`, what the phone's sheet
-	##   asks the provider with: the client id the token must be for (the same as the web's), and a
-	##   nonce the token must carry, good once, for five minutes, in a cookie of the phone's too.
-	##   404 for a provider not in `providers`, without a `keys_url` or without a client id: the
-	##   phone signs in through a tab.
-	## - `POST <at>/app/id-token` (`provider`, `credential`, `then`), from the phone with the token,
-	##   as a form a page posts: the token checked (its `RS256` signature by the provider's key its
-	##   `kid` names, the keys fetched from `keys_url` and kept as long as their `cache-control`
-	##   says; its issuer, its audience the client id, its expiry and when it was issued, a minute's
-	##   leeway either way; its nonce the phone's cookie's, used up), who signed in given to
-	##   `admit!` as `callback_route!` gives them (their address only if the provider says it is
-	##   verified), then signed in (or asked for their second factor), on to `then`. A token that
-	##   doesn't pass: the sign-in page, `?error=provider` with why, as a provider's refusal on the
-	##   web; one `admit!` turns away, `?error=refused`.
-	## 404 for another step, and for every step while `apps` is empty; 405 for another method.
-	app_route! : Server.Request, List(Auth.Provider), Str, (Auth.Identity => Try(Str, Str)) => Server.Response
-	app_route! = |request, providers, step, admit!| {
-		settings = settings!({})
-		if settings.apps.is_empty() {
-			Server.refused(404, "Not found")
-		} else {
-			match step {
-				"transfer" => taking!(request, [Post], |{}| transfer!(request))
-				"start" => taking!(request, [Get], |{}| tab!(settings, request))
-				"exchange" => taking!(request, [Post], |{}| exchange!(settings, request))
-				"nonce" => taking!(request, [Post], |{}| nonced!(providers, request))
-				"id-token" => taking!(request, [Post], |{}| id_token!(settings, providers, admit!, request))
-				_ => Server.refused(404, "Not found")
-			}
-		}
-	}
 
 	## Middleware that sends a browser tab a phone app signs in through back to the app (D-144),
 	## around every request (the app's `routes/+middleware.roc`): once the tab's flow comes back to
@@ -467,17 +488,16 @@ Auth := [].{
 	}
 
 	## A sign-in link for `email` that goes on to `then` (a path of this site, else `home`): the URL
-	## to mail them (to `link_page`, or to `<at>/link`), good once, for `link_ms`. The app sends it,
-	## as it likes (packages/email, from a job). `NotAnAddress` when `email` isn't one.
-	link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str), ..others])
-	link! = |given, then| {
-		settings = settings!({})
-		email = Rules.address(given)?
-		token = Rules.token(Random.bytes!(32))
-		AuthStore.link!({ id: Rules.hash(token), email: email, then: Rules.path(then, settings.home), expires: now!({}) + settings.link_ms })?
-		page = if (settings.link_page.is_empty()) "${settings.at}/link" else settings.link_page
-		Ok(Rules.url("${Env.public_url!({})}${page}", [("token", token)]))
-	}
+	## to mail them (to `link_page`, or to `<at>/link`), good once, for `link_ms`: `Link(url)`, or
+	## `NotAnAddress` when `email` isn't one. The app sends it, as it likes (packages/email, from a
+	## job). The error is the database's alone, which an endpoint answers with a 500 (D-208).
+	link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..others])
+	link! = |given, then|
+		match made_link!(given, then) {
+			Ok(url) => Ok(Link(url))
+			Err(NotAnAddress) => Ok(NotAnAddress)
+			Err(DbErr(why)) => Err(DbErr(why))
+		}
 
 	## Whom a mailed link signs in, and where it goes after, while it is good, without using it: what
 	## the app's `link_page` shows before its button posts the token. `Gone` once it has been used or
@@ -813,99 +833,74 @@ Auth := [].{
 	## kept sealed, waiting for its first code (`two_factor_confirm!`), in place of one that was
 	## waiting. What the app shows them: the secret in Base32, in groups of four, for an app that
 	## can't scan, and the `otpauth://` URI, as a QR code, which names the plugin's `issuer` and
-	## `account` (their address, say). `AlreadyOn` when it is; `NotOffered` when the plugin's
-	## `two_factor` is off.
-	two_factor_start! : Str, Str => Try({ secret : Str, uri : Str }, [AlreadyOn, NotOffered, DbErr(Str), BadRow(Str), ..others])
-	two_factor_start! = |user, account| {
-		settings = settings!({})
-		key = sealing_key!(settings).map_err(|_| NotOffered)?
-		secret = Random.bytes!(20)
-		sealed = AesGcm.seal!(key, Rules.sealed_plain(secret, user)).map_err(|_| NotOffered)?
-		kept = Db.transaction!(|{}| AuthStore.pending!({ user: user, secret: Base64.url_encode(sealed), now: now!({}) }))?
-		if kept == 0 {
-			Err(AlreadyOn)
-		} else {
-			Ok({ secret: Totp.grouped(secret), uri: Totp.uri({ issuer: issuer!(settings), account: account, secret: secret }) })
+	## `account` (their address, say): `Started({ secret, uri })`; or `AlreadyOn` when it is, and
+	## `NotOffered` when the plugin's `two_factor` is off.
+	two_factor_start! : Str, Str => Try([Started({ secret : Str, uri : Str }), AlreadyOn, NotOffered], [DbErr(Str), BadRow(Str), ..others])
+	two_factor_start! = |user, said|
+		match start_two_factor!(user, said) {
+			Ok(key) => Ok(Started(key))
+			Err(AlreadyOn) => Ok(AlreadyOn)
+			Err(NotOffered) => Ok(NotOffered)
+			Err(DbErr(why)) => Err(DbErr(why))
+			Err(BadRow(why)) => Err(BadRow(why))
 		}
-	}
 
 	## The authenticator `two_factor_start!` made for `user`, while it waits for its first code: its
 	## secret and URI again (`account` as there), for their page shown again (reloaded, or after a
-	## wrong code). Once it is on, never: `NotPending`.
-	two_factor_pending! : Str, Str => Try({ secret : Str, uri : Str }, [NotPending, DbErr(Str), BadRow(Str), ..others])
-	two_factor_pending! = |user, account| {
-		settings = settings!({})
-		match AuthStore.authenticator!(user)? {
-			Found(row) if row.enabled_at == Null =>
-				match opened!(settings, row.secret, user) {
-					Ok(secret) => Ok({ secret: Totp.grouped(secret), uri: Totp.uri({ issuer: issuer!(settings), account: account, secret: secret }) })
-					Err(Unopened) => Err(NotPending)
-				}
-			_ => Err(NotPending)
+	## wrong code): `Pending({ secret, uri })`. Once it is on, or when none was started, `NotPending`.
+	two_factor_pending! : Str, Str => Try([Pending({ secret : Str, uri : Str }), NotPending], [DbErr(Str), BadRow(Str), ..others])
+	two_factor_pending! = |user, said|
+		match pending_two_factor!(user, said) {
+			Ok(key) => Ok(Pending(key))
+			Err(NotPending) => Ok(NotPending)
+			Err(DbErr(why)) => Err(DbErr(why))
+			Err(BadRow(why)) => Err(BadRow(why))
 		}
-	}
 
 	## Turns on `user`'s two-factor sign-in, given the first code their app shows for the secret
-	## `two_factor_start!` made: their ten recovery codes, each good once in place of a code (show
-	## them once: only their hashes are kept). `WrongCode` when it isn't the code now (or a step
-	## either side); `NotStarted` when nothing was started; `AlreadyOn` when it is.
-	two_factor_confirm! : Str, Str => Try(List(Str), [WrongCode, NotStarted, AlreadyOn, DbErr(Str), BadRow(Str), ..others])
-	two_factor_confirm! = |user, code| {
-		settings = settings!({})
-		now = now!({})
-		match AuthStore.authenticator!(user)? {
-			Missing => Err(NotStarted)
-			Found(row) =>
-				match row.enabled_at {
-					Some(_) => Err(AlreadyOn)
-					Null => {
-						secret = opened!(settings, row.secret, user).map_err(|_| NotStarted)?
-						step = Totp.matching(secret, Rules.typed(code), Totp.step(now), 0).map_err(|_| WrongCode)?
-						codes = recovery_codes!({})
-						enabled = Db.transaction!(
-							|{}| {
-								changed = AuthStore.enable!(user, now, step)?
-								if changed == 1 {
-									AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), now)?
-								}
-								Ok(changed)
-							},
-						)?
-						if enabled == 1 {
-							Log.info!("auth: two-factor sign-in turned on", { user: user })
-							Ok(codes)
-						} else {
-							Err(AlreadyOn)
-						}
-					}
-				}
+	## `two_factor_start!` made: `Confirmed(codes)`, their ten recovery codes, each good once in place
+	## of a code (show them once: only their hashes are kept). `WrongCode` when it isn't the code now
+	## (or a step either side); `NotStarted` when nothing was started; `AlreadyOn` when it is.
+	two_factor_confirm! : Str, Str => Try([Confirmed(List(Str)), WrongCode, NotStarted, AlreadyOn], [DbErr(Str), BadRow(Str), ..others])
+	two_factor_confirm! = |user, said|
+		match confirm_two_factor!(user, said) {
+			Ok(codes) => Ok(Confirmed(codes))
+			Err(WrongCode) => Ok(WrongCode)
+			Err(NotStarted) => Ok(NotStarted)
+			Err(AlreadyOn) => Ok(AlreadyOn)
+			Err(DbErr(why)) => Err(DbErr(why))
+			Err(BadRow(why)) => Err(BadRow(why))
 		}
-	}
 
 	## Turns `user`'s two-factor sign-in off, given a code their app shows now, or one of their
-	## recovery codes: their secret and recovery codes gone. `WrongCode` when it is neither;
+	## recovery codes: their secret and recovery codes gone, `Disabled`. `WrongCode` when it is neither;
 	## `NotOn` when it isn't on; `TooManyTries` when they have given ten wrong codes in a row, here,
 	## at a sign-in or for new recovery codes, the last less than a quarter of an hour ago (the code
 	## isn't looked at).
-	two_factor_disable! : Str, Str => Try({}, [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str), ..others])
-	two_factor_disable! = |user, code| {
-		_ = checked!(settings!({}), user, code)?
-		AuthStore.disable!(user)?
-		Log.info!("auth: two-factor sign-in turned off", { user: user })
-		Ok({})
-	}
+	two_factor_disable! : Str, Str => Try([Disabled, WrongCode, NotOn, TooManyTries], [DbErr(Str), BadRow(Str), ..others])
+	two_factor_disable! = |user, said|
+		match disable_two_factor!(user, said) {
+			Ok({}) => Ok(Disabled)
+			Err(WrongCode) => Ok(WrongCode)
+			Err(NotOn) => Ok(NotOn)
+			Err(TooManyTries) => Ok(TooManyTries)
+			Err(DbErr(why)) => Err(DbErr(why))
+			Err(BadRow(why)) => Err(BadRow(why))
+		}
 
 	## New recovery codes for `user`, in place of those they had, given a code their app shows now
-	## (or a recovery code): ten more, each good once (show them once). `WrongCode`, `NotOn` and
+	## (or a recovery code): `Regenerated(codes)`, ten more, each good once (show them once). `WrongCode`, `NotOn` and
 	## `TooManyTries` as for `two_factor_disable!`.
-	two_factor_regenerate! : Str, Str => Try(List(Str), [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str), ..others])
-	two_factor_regenerate! = |user, code| {
-		_ = checked!(settings!({}), user, code)?
-		codes = recovery_codes!({})
-		AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), now!({}))?
-		Log.info!("auth: recovery codes made anew", { user: user })
-		Ok(codes)
-	}
+	two_factor_regenerate! : Str, Str => Try([Regenerated(List(Str)), WrongCode, NotOn, TooManyTries], [DbErr(Str), BadRow(Str), ..others])
+	two_factor_regenerate! = |user, said|
+		match regenerate_two_factor!(user, said) {
+			Ok(codes) => Ok(Regenerated(codes))
+			Err(WrongCode) => Ok(WrongCode)
+			Err(NotOn) => Ok(NotOn)
+			Err(TooManyTries) => Ok(TooManyTries)
+			Err(DbErr(why)) => Err(DbErr(why))
+			Err(BadRow(why)) => Err(BadRow(why))
+		}
 
 	## The sign-in this browser has waiting for its code, if it has one that hasn't expired: whose
 	## it is, where it goes after, and how many more wrong codes it may have. For the app's
@@ -984,6 +979,99 @@ settings_of = |options| {
 	issuer: options.issuer,
 	apps: options.apps,
 	seen_ms: options.seen_ms,
+}
+
+## What `link!` does: the link, or why not.
+made_link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str)])
+made_link! = |given, then| {
+	settings = settings!({})
+	email = Rules.address(given)?
+	token = Rules.token(Random.bytes!(32))
+	AuthStore.link!({ id: Rules.hash(token), email: email, then: Rules.path(then, settings.home), expires: now!({}) + settings.link_ms })?
+	page = if (settings.link_page.is_empty()) "${settings.at}/link" else settings.link_page
+	Ok(Rules.url("${Env.public_url!({})}${page}", [("token", token)]))
+}
+
+## What `two_factor_start!` does, its refusals errors (`?` stops at them).
+start_two_factor! : Str, Str => Try({ secret : Str, uri : Str }, [AlreadyOn, NotOffered, DbErr(Str), BadRow(Str)])
+start_two_factor! = |user, account| {
+	settings = settings!({})
+	key = sealing_key!(settings).map_err(|_| NotOffered)?
+	secret = Random.bytes!(20)
+	sealed = AesGcm.seal!(key, Rules.sealed_plain(secret, user)).map_err(|_| NotOffered)?
+	kept = Db.transaction!(|{}| AuthStore.pending!({ user: user, secret: Base64.url_encode(sealed), now: now!({}) }))?
+	if kept == 0 {
+		Err(AlreadyOn)
+	} else {
+		Ok({ secret: Totp.grouped(secret), uri: Totp.uri({ issuer: issuer!(settings), account: account, secret: secret }) })
+	}
+}
+
+## What `two_factor_pending!` does.
+pending_two_factor! : Str, Str => Try({ secret : Str, uri : Str }, [NotPending, DbErr(Str), BadRow(Str)])
+pending_two_factor! = |user, account| {
+	settings = settings!({})
+	match AuthStore.authenticator!(user)? {
+		Found(row) if row.enabled_at == Null =>
+			match opened!(settings, row.secret, user) {
+				Ok(secret) => Ok({ secret: Totp.grouped(secret), uri: Totp.uri({ issuer: issuer!(settings), account: account, secret: secret }) })
+				Err(Unopened) => Err(NotPending)
+			}
+		_ => Err(NotPending)
+	}
+}
+
+## What `two_factor_confirm!` does.
+confirm_two_factor! : Str, Str => Try(List(Str), [WrongCode, NotStarted, AlreadyOn, DbErr(Str), BadRow(Str)])
+confirm_two_factor! = |user, code| {
+	settings = settings!({})
+	now = now!({})
+	match AuthStore.authenticator!(user)? {
+		Missing => Err(NotStarted)
+		Found(row) =>
+			match row.enabled_at {
+				Some(_) => Err(AlreadyOn)
+				Null => {
+					secret = opened!(settings, row.secret, user).map_err(|_| NotStarted)?
+					step = Totp.matching(secret, Rules.typed(code), Totp.step(now), 0).map_err(|_| WrongCode)?
+					codes = recovery_codes!({})
+					enabled = Db.transaction!(
+						|{}| {
+							changed = AuthStore.enable!(user, now, step)?
+							if changed == 1 {
+								AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), now)?
+							}
+							Ok(changed)
+						},
+					)?
+					if enabled == 1 {
+						Log.info!("auth: two-factor sign-in turned on", { user: user })
+						Ok(codes)
+					} else {
+						Err(AlreadyOn)
+					}
+				}
+			}
+	}
+}
+
+## What `two_factor_disable!` does.
+disable_two_factor! : Str, Str => Try({}, [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str)])
+disable_two_factor! = |user, code| {
+	_ = checked!(settings!({}), user, code)?
+	AuthStore.disable!(user)?
+	Log.info!("auth: two-factor sign-in turned off", { user: user })
+	Ok({})
+}
+
+## What `two_factor_regenerate!` does.
+regenerate_two_factor! : Str, Str => Try(List(Str), [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str)])
+regenerate_two_factor! = |user, code| {
+	_ = checked!(settings!({}), user, code)?
+	codes = recovery_codes!({})
+	AuthStore.recovery_codes!(user, codes.map(|each| Rules.hash(Rules.typed(each))), now!({}))?
+	Log.info!("auth: recovery codes made anew", { user: user })
+	Ok(codes)
 }
 
 ## `answer!` for a request whose method is one of `methods` (GET takes HEAD too), else 405.

@@ -13,17 +13,12 @@ import ../../../../Policy
 post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : { email : Str, days : U64, note : Str } } => Try({ granted : Str }, Endpoint.Refusal)
 post! = |{ context, body, .. }| {
 	Policy.need(context, Grant)?
-	match Auth.user_by_email!(body.email) {
-		Ok(user) => {
-			ends = if (body.days == 0) Never else At(Time.now_millis!({}).to_i64_wrap() + body.days.to_i64_wrap() * 24 * 60 * 60 * 1000)
-			granted : Accounts.Role
-			granted = Pro
-			match Roles.grant!({ user: user.id, role: granted, via: Gift, by: context.real_user, ends, note: body.note }) {
-				Ok({}) => Ok({ granted: user.email })
-				Err(DbErr(why)) => Err(Failed(why))
-			}
-		}
-		Err(NotFound) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	user = Auth.user_by_email!(body.email)?
+	{
+		ends = if (body.days == 0) Never else At(Time.now_millis!({}).to_i64_wrap() + body.days.to_i64_wrap() * 24 * 60 * 60 * 1000)
+		granted : Accounts.Role
+		granted = Pro
+		Roles.grant!({ user: user.id, role: granted, via: Gift, by: context.real_user, ends, note: body.note })?
+		Ok({ granted: user.email })
 	}
 }

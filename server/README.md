@@ -1868,7 +1868,7 @@ what the app does with a Stripe event (`on_event!`).
 
 | Package | Handlers | Route files (as the examples put them) |
 | --- | --- | --- |
-| packages/auth | `Auth.provider_route!`, `callback_route!`, `link_route!`, `code_route!`, `sign_out_route!`, `dev_route!` | `routes/auth/[provider]/`, `[provider]/callback/`, `link/`, `code/`, `sign-out/`, `dev/` |
+| packages/auth | `Auth.code_route!`, `sign_out_route!`, and the app's `Auth.Steps`' (`Accounts.steps`): `provider_route!`, `callback_route!`, `link_route!`, `dev_route!`, `app_route!` | `routes/auth/[provider]/`, `[provider]/callback/`, `link/`, `code/`, `sign-out/`, `dev/`, `app/[step]/` |
 | packages/push | `Push.key_route!`, `subscribe_route!`, `unsubscribe_route!` | `routes/push/key/`, `subscribe/`, `unsubscribe/` |
 | packages/posthog | `PostHog.errors_route!`, `script_route` | `routes/rocx-errors/`, `routes/rocx-errors.js/` |
 | packages/stripe | `Stripe.webhook_route!` | `routes/stripe/webhook/` |

@@ -13,6 +13,11 @@ Accounts := [].{
 	providers : List(Auth.Provider)
 	providers = [Auth.google, Auth.github]
 
+	## The sign-in steps that let someone in (packages/auth's `Steps`), for routes/auth/'s files: by a
+	## link, at a provider and back, the dev sign-in and a phone app's, each asking `admit!`.
+	steps : Auth.Steps
+	steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })
+
 	## Who gets in: anyone with a verified address, but nobody at refused.example (the example's
 	## stand-in for an address an app turns away), whose attempt is written down (`turned_away`, as
 	## a waiting list would keep its requests). Everyone else is one of the package's users
@@ -60,48 +65,9 @@ Accounts := [].{
 	trial_ms : I64
 	trial_ms = 14 * 24 * 60 * 60 * 1000
 
-	## A grant as the routes answer it: its role and reason by name, who gave it and when, when it
-	## ends (0: never), its note, and where it stands (`current`, `ended`, or `revoked` and by whom).
-	Shown : { role : Str, via : Str, by : Str, since_ms : I64, ends_ms : I64, note : Str, state : Str, revoked_by : Str }
-
-	## Every grant user `id` has had, the latest given first, as the routes show them.
-	grants! : Str => Try(List(Accounts.Shown), [DbErr(Str), BadRow(Str)])
-	grants! = |id| {
-		held : List(Roles.Held(Accounts.Role, Accounts.Via))
-		held = Roles.of!(id)?
-		Ok(
-			held.map(
-				|grant| {
-					role: (
-						match grant.role {
-							Pro => "pro"
-						}
-					),
-					via: (
-						match grant.via {
-							Gift => "gift"
-							Trial => "trial"
-						}
-					),
-					by: grant.by,
-					since_ms: grant.since_ms,
-					ends_ms: Roles.ends_ms(grant.ends),
-					note: grant.note,
-					state: (
-						match grant.state {
-							Current => "current"
-							Ended => "ended"
-							Revoked(_) => "revoked"
-						}
-					),
-					revoked_by: (
-						match grant.state {
-							Revoked(revoked) => revoked.by
-							_ => ""
-						}
-					),
-				},
-			),
-		)
-	}
+	## Every grant user `id` has had, the latest given first (packages/auth's `Roles.of!`): its role
+	## and reason as the app's own tags, who gave it and when, when it ends, its note, and where it
+	## stands. The routes answer them as they are: a tag goes as JSON (`"Gift"`, `{"At":…}`).
+	grants! : Str => Try(List(Roles.Held(Accounts.Role, Accounts.Via)), [DbErr(Str), BadRow(Str)])
+	grants! = |id| Roles.of!(id)
 }

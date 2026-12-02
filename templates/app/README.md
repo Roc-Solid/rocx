@@ -28,7 +28,7 @@ and reloads the page when you save a file. Under `rocx dev`:
 | `main.roc` | The server's program: the plugins (mail and sign-in), the database |
 | `AGENTS.md`, `CLAUDE.md` | Notes for coding agents: rocx's rules in a block `rocx agents` keeps up to date, and yours outside it; `CLAUDE.md` imports `AGENTS.md` |
 | `Middlewares.roc` | What requests go through: `default` (every request), `signed_in`, `anyone`, `mail_limit`; each `+middleware.roc` under `routes/` names one |
-| `Accounts.roc` | The app's users: who may sign in (`admit!`), where else one may sign in (`providers`), and reading a user (`user!`) |
+| `Accounts.roc` | The app's users: who may sign in (`admit!`), where else one may sign in (`providers`), the sign-in steps that ask both (`steps`, which `routes/auth/` calls), and reading a user (`user!`) |
 | `migrations/` | The database's tables, as SQL, applied in order as the server starts |
 | `routes/` | The pages and endpoints: a folder each, its path the URL |
 | `routes/+middleware.roc` | What runs around every request: the security headers |

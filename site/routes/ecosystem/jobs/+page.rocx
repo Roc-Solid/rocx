@@ -105,7 +105,7 @@ view! = |_|
 			<Code title={"${Sources.platform_job.file}, in part"} source={Sources.platform_job.rocx} numbers={Bool.False} />
 			<p>
 				Define kinds at the top of a module's block, as here: <code>rocx generate</code> (and every build)
-				finds every <code>Job.define</code> and <code>Job.define_with</code> there and lists them in
+				finds every <code>Job.define</code> there and lists it in
 				<code>App.jobs</code>. A kind annotated <code>{"Job.Kind(_, input)"}</code>, or not annotated, takes the
 				context as your app has it. A program written by hand lists <code>Job.handler(kind)</code> for each
 				kind instead.
@@ -154,9 +154,10 @@ view! = |_|
 			<Code title={"${Sources.platform_job_options.file}, in part"} source={Sources.platform_job_options.rocx} numbers={Bool.False} />
 			<ul>
 				<li>
-					<strong>Attempts and a time limit.</strong> <code>{"Job.define_with(name, { attempts, timeout_ms }, run!)"}</code>
+					<strong>Attempts and a time limit.</strong> <code>{"Job.define({ name, attempts, timeout_ms }, run!)"}</code>
 					makes a kind tried <code>attempts</code> times in all, each run within <code>timeout_ms</code>
-					milliseconds (0 means no limit). A <code>Job.define</code> kind gets five attempts and no limit.
+					milliseconds (0 means no limit). Left out, a kind gets five attempts and no limit:
+					<code>{"Job.define({ name: \"welcome\" }, run!)"}</code>.
 				</li>
 				<li>
 					<strong>Keys.</strong> <code>{"Job.enqueue_keyed!(kind, input, { key })"}</code> (and
@@ -164,9 +165,10 @@ view! = |_|
 					and queues nothing when a job with that key is queued or running. The key is free again once that
 					job is done, failed or canceled (a unique index on <code>unique_key</code> where the state is
 					<code>queued</code> or <code>running</code>). A key names what the job is for (<code>reminder:ada</code>), so you
-					can find the job by it: <code>Job.cancel!(key)</code> cancels the queued ones (not a running one),
-					and <code>{"Job.move!(key, when)"}</code> moves the queued one to another time. Each says how many
-					jobs it changed and, inside a transaction, takes effect only if it commits.
+					can find the job by it: <code>{"Job.cancel!(Key(key))"}</code> cancels the queued ones (not a running
+					one), and <code>{"Job.move!(Key(key), when)"}</code> moves the queued one to another time. Each takes
+					<code>{"Id(id)"}</code> for one job too, says how many jobs it changed and, inside a transaction, takes
+					effect only if it commits.
 				</li>
 			</ul>
 
@@ -242,7 +244,7 @@ view! = |_|
 					console shows it, and its jobs a stop cut short are queued again), and <code>Plugin("jobs")</code> in
 					its <code>needs</code>, so the jobs plugin starts first:
 					<Code
-						source={"deliver : Job.Kind(_, Input)\ndeliver = Job.define_with(\"push.deliver\", { attempts: 5, timeout_ms: 60_000 }, |_context, input| deliver!(input))\n\nplugin = |{}| { name: \"push\", calls: [Job.call(deliver)], starts: [|_context| Job.adopt!(deliver)], needs: [Plugin(\"jobs\")], … }"}
+						source={"deliver : Job.Kind(_, Input)\ndeliver = Job.define({ name: \"push.deliver\", attempts: 5, timeout_ms: 60_000 }, |_context, input| deliver!(input))\n\nplugin = |{}| { name: \"push\", calls: [Job.call(deliver)], starts: [|_context| Job.adopt!(deliver)], needs: [Plugin(\"jobs\")], … }"}
 						numbers={Bool.False}
 					/>
 				</li>
@@ -251,21 +253,23 @@ view! = |_|
 			<Heading id="listing">Reading the queue</Heading>
 			<Code title={"${Sources.platform_job_list.file}, in part"} source={Sources.platform_job_list.rocx} numbers={Bool.False} />
 			<p>
-				<code>{"Job.list!({ state, kind, before_id, limit })"}</code> reads jobs, newest first; <code>""</code>
-				and <code>0</code> mean any. Each is a <code>Job.Row</code>: id, kind, input (as JSON), state
-				(<code>queued</code>, <code>running</code>, <code>done</code>, <code>failed</code> or
-				<code>canceled</code>), attempts and <code>max_attempts</code>, key, last error, and times in
+				<code>{"Job.list!({ state, kind, before_id, limit })"}</code> reads jobs, newest first: <code>state</code>
+				is <code>Any</code> or <code>{"Only(Failed)"}</code>, <code>kind</code> <code>Any</code> or
+				<code>{"Only(\"welcome\")"}</code>, and a <code>0</code> means any. Each is a <code>Job.Row</code>: id,
+				kind, input (as JSON), state (a <code>Job.State</code>: <code>Queued</code>, <code>Running</code>,
+				<code>Done</code>, <code>Failed</code> or <code>Canceled</code>, read once from the table's text;
+				<code>Job.state_name</code> writes it back), attempts and <code>max_attempts</code>, key, last error, and times in
 				milliseconds (<code>run_at</code>, <code>locked_at</code> when its last attempt began,
 				<code>finished_at</code>, <code>created_at</code>). A page goes on with <code>before_id</code> set to
 				the last row's id. Everything else the jobs console uses is there for your pages too:
 			</p>
 			<ul>
 				<li><code>Job.get!(id)</code> reads one job; <code>{"Job.counts!({})"}</code> counts the jobs of each kind in each state.</li>
-				<li><code>Job.retry!(id)</code> queues a failed or canceled job again, <code>Job.cancel_id!(id)</code> cancels a queued one, and <code>Job.run_now!(id)</code> makes a queued one due now.</li>
-				<li><code>{"Cron.schedules!({})"}</code> lists the schedules and when each comes round next; <code>Cron.run_now!(name)</code> queues a schedule's job now.</li>
+				<li><code>Job.retry!(id)</code> queues a failed or canceled job again; <code>{"Job.cancel!(Id(id))"}</code> cancels a queued one, and <code>{"Job.move!(Id(id), Now)"}</code> makes a queued one due now, each answering how many it changed (0 when it wasn't queued).</li>
+				<li><code>{"Cron.schedules!({})"}</code> lists the schedules and when each comes round next; <code>Cron.trigger!(name)</code> queues a schedule's job now.</li>
 				<li><code>{"Job.kinds!({})"}</code> lists the kinds the plugin runs, with their attempts and time limits, <code>{"Job.keeps!({})"}</code> says how long it keeps finished jobs (<code>{"{ keep_done_ms, keep_failed_ms }"}</code>), and <code>Job.changes</code> (<code>rocx:jobs</code>) is the live topic where the workers say what they start and finish: <code>{"<id> running"}</code>, <code>{"<id> done"}</code>, <code>{"<id> queued"}</code> and <code>{"<id> failed"}</code>.</li>
 			</ul>
-			<p>An action on a job in a state it doesn't apply to is a <code>JobErr</code> saying so.</p>
+			<p>A retry of a job in a state it doesn't apply to is a <code>JobErr</code> saying so.</p>
 
 			<Heading id="page">The jobs console</Heading>
 			<p>
@@ -338,15 +342,15 @@ view! = |_|
 			/>
 			<Code
 				title="Queueing"
-				source={"Job.Opts := { when : When ?? Now }                    # Job.enqueue!'s third argument\nJob.KeyedOpts := { key : Str, when : When ?? Now }    # Job.enqueue_keyed!'s\n\nJob.enqueue!(Jobs.welcome, { member: 7 }, {})                                            # now\nJob.enqueue!(Jobs.welcome, { member: 7 }, { when: At(Time.now_millis!({}) + 60_000) })  # a minute from now\nJob.enqueue_keyed!(Jobs.reminder, { member: \"ada\" }, { key: \"reminder:ada\" })           # Ok(Queued), or Ok(Exists)\nJob.cancel!(\"reminder:ada\")                               # cancels the queued jobs with that key: how many\nJob.move!(\"reminder:ada\", At(due))                        # the queued one with that key runs then instead"}
+				source={"Job.Opts := { when : When ?? Now }                    # Job.enqueue!'s third argument\nJob.KeyedOpts := { key : Str, when : When ?? Now }    # Job.enqueue_keyed!'s\n\nJob.enqueue!(Jobs.welcome, { member: 7 }, {})                                            # now\nJob.enqueue!(Jobs.welcome, { member: 7 }, { when: At(Time.now_millis!({}) + 60_000) })  # a minute from now\nJob.enqueue_keyed!(Jobs.reminder, { member: \"ada\" }, { key: \"reminder:ada\" })           # Ok(Queued), or Ok(Exists)\nJob.cancel!(Key(\"reminder:ada\"))                          # cancels the queued jobs with that key: how many\nJob.move!(Key(\"reminder:ada\"), At(due))                   # the queued one with that key runs then instead\nJob.move!(Id(id), Now)                                     # job id, queued, is due now"}
 				numbers={Bool.False}
 			/>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Module</th><th>What it has</th></tr></thead>
 					<tbody>
-						<tr><td><code>Job</code></td><td>kinds (<code>define</code>, <code>define_with</code>, <code>handler</code>; a plugin's, <code>call</code> and <code>adopt!</code>), queueing (<code>enqueue!</code>, <code>enqueue_keyed!</code>, <code>cancel!</code>, <code>move!</code>), reading and acting on the queue (<code>list!</code>, <code>get!</code>, <code>counts!</code>, <code>retry!</code>, <code>cancel_id!</code>, <code>run_now!</code>), <code>kinds!</code>, <code>keeps!</code>, <code>changes</code>, and the plugin (<code>Options</code>, <code>plugin</code>)</td></tr>
-						<tr><td><code>Cron</code></td><td><code>every</code>, the parser (<code>parse</code>, <code>after</code>), <code>check</code>, <code>schedules!</code>, <code>run_now!</code></td></tr>
+						<tr><td><code>Job</code></td><td>kinds (<code>define</code>, <code>handler</code>; a plugin's, <code>call</code> and <code>adopt!</code>), queueing (<code>enqueue!</code>, <code>enqueue_keyed!</code>), acting on queued jobs by id or key (<code>cancel!</code>, <code>move!</code>), reading the queue (<code>list!</code>, <code>get!</code>, <code>counts!</code>, <code>State</code>, <code>state_name</code>), <code>retry!</code>, <code>kinds!</code>, <code>keeps!</code>, <code>changes</code>, and the plugin (<code>Options</code>, <code>plugin</code>)</td></tr>
+						<tr><td><code>Cron</code></td><td><code>every</code>, the parser (<code>parse</code>, <code>after</code>), <code>check</code>, <code>schedules!</code>, <code>trigger!</code></td></tr>
 						<tr><td><code>JobWorker</code>, <code>CronTicker</code>, <code>JobSweeper</code>, <code>Registry</code>, <code>Queue</code></td><td>the package's own: the workers, the schedules' loop, the sweep, what the plugin keeps at start, and what the queue's statements share across the two databases</td></tr>
 					</tbody>
 				</table>

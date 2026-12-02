@@ -570,8 +570,8 @@ route! = |request, context| {
 			keys = Db.all!("select coalesce(unique_key, '') as key from rocx_jobs where kind = 'aged' order by id", [])
 			lines(keys, |row| row.key)
 		}
-		(Post, "/jobs/cancel") => counted(Job.cancel!(param(query, "key")))
-		(Post, "/jobs/move") => counted(Job.move!(param(query, "key"), Now))
+		(Post, "/jobs/cancel") => counted(Job.cancel!(Key(param(query, "key"))))
+		(Post, "/jobs/move") => counted(Job.move!(Key(param(query, "key")), Now))
 		(Post, "/jobs/retry") =>
 			match Job.retry!(I64.from_str(param(query, "id")) ?? 0) {
 				Ok({}) => text(200, "retried")
@@ -590,13 +590,13 @@ route! = |request, context| {
 		}
 		# The queue, as `Job.list!` reads it: `id kind state attempts`, newest first, and `last_error`.
 		(Get, "/jobs/list") =>
-			match Job.list!({ state: param(query, "state"), kind: param(query, "kind"), before_id: 0, limit: 0 }) {
-				Ok(rows) => text(200, Str.join_with(rows.map(|row| "${row.id.to_str()} ${row.kind} ${row.state} ${row.attempts.to_str()} ${shown(row.last_error)}"), "\n"))
+			match Job.list!({ state: asked_state(param(query, "state")), kind: asked_kind(param(query, "kind")), before_id: 0, limit: 0 }) {
+				Ok(rows) => text(200, Str.join_with(rows.map(|row| "${row.id.to_str()} ${row.kind} ${Job.state_name(row.state)} ${row.attempts.to_str()} ${shown(row.last_error)}"), "\n"))
 				Err(JobErr(why)) => text(500, why)
 			}
 		(Get, "/jobs/counts") =>
 			match Job.counts!({}) {
-				Ok(rows) => text(200, Str.join_with(rows.map(|row| "${row.kind} ${row.state} ${row.count.to_str()}"), "\n"))
+				Ok(rows) => text(200, Str.join_with(rows.map(|row| "${row.kind} ${Job.state_name(row.state)} ${row.count.to_str()}"), "\n"))
 				Err(JobErr(why)) => text(500, why)
 			}
 		# packages/admin's tables admin, on the app's SQLite.
@@ -678,7 +678,7 @@ counted = |result|
 ## Writes what it was given to the job log.
 note_job : Job.Kind(_, { said : Str })
 note_job = Job.define(
-	"note",
+	{ name: "note" },
 	|_context, { said }|
 		match Db.run!("insert into job_log (kind, said) values ('note', $1)", [Text(said)]) {
 			Ok(_) => Ok({})
@@ -689,7 +689,7 @@ note_job = Job.define(
 ## Fails `fails` times, then writes to the job log.
 flaky_job : Job.Kind(_, { name : Str, fails : I64 })
 flaky_job = Job.define(
-	"flaky",
+	{ name: "flaky" },
 	|_context, { name, fails }| {
 		tried : Try(List({ tries : I64 }), [DbErr(Str), BadRow(Str)])
 		tried = Db.all!("insert into flaky (name, tries) values ($1, 1) on conflict (name) do update set tries = tries + 1 returning tries", [Text(name)])
@@ -709,9 +709,8 @@ flaky_job = Job.define(
 ## Writes to the job log in a transaction, then counts for far longer than its 300 ms: cut off, its
 ## statement interrupted, its transaction rolled back with its connection. Tried once.
 slow_job : Job.Kind(_, { said : Str })
-slow_job = Job.define_with(
-	"slow",
-	{ attempts: 1, timeout_ms: 300 },
+slow_job = Job.define(
+	{ name: "slow", attempts: 1, timeout_ms: 300 },
 	|_context, { said }| {
 		counted_up = Db.transaction!(
 			|{}| {
@@ -732,7 +731,7 @@ slow_job = Job.define_with(
 ## The schedule's job: a tick in the job log.
 tick_job : Job.Kind(_, {})
 tick_job = Job.define(
-	"tick",
+	{ name: "tick" },
 	|_context, {}|
 		match Db.run!("insert into job_log (kind, said) values ('tick', 'tick')", []) {
 			Ok(_) => Ok({})
@@ -812,3 +811,19 @@ param = |query, name| {
 
 number : Str, Str -> U64
 number = |query, name| U64.from_str(param(query, name)) ?? 0
+
+## A state asked for in a query (`state=failed`), read once: any when there is none.
+asked_state : Str -> [Any, Only(Job.State)]
+asked_state = |said|
+	match said {
+		"queued" => Only(Queued)
+		"running" => Only(Running)
+		"done" => Only(Done)
+		"failed" => Only(Failed)
+		"canceled" => Only(Canceled)
+		_ => Any
+	}
+
+## A kind asked for in a query: any when there is none.
+asked_kind : Str -> [Any, Only(Str)]
+asked_kind = |said| if (said.is_empty()) Any else Only(said)

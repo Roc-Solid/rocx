@@ -7,13 +7,15 @@ import time.Date
 ## there is "".
 JobsView := [].{
 
-	## A job, as the queue has it: its state is `queued`, `running`, `done`, `failed` or `canceled`;
-	## `attempts` how many times it has been tried; `run_at` when it is due, or was; `locked_at` when
-	## its last attempt began.
-	Row : { id : I64, kind : Str, input : Str, state : Str, attempts : U64, max_attempts : U64, key : Str, run_at : I64, locked_at : I64, finished_at : I64, last_error : Str, created_at : I64 }
+	## Where a job is (packages/jobs' `Job.State`): waiting, being run, or finished.
+	State : [Queued, Running, Done, Failed, Canceled]
+
+	## A job, as the queue has it: its `state`; `attempts` how many times it has been tried; `run_at`
+	## when it is due, or was; `locked_at` when its last attempt began.
+	Row : { id : I64, kind : Str, input : Str, state : State, attempts : U64, max_attempts : U64, key : Str, run_at : I64, locked_at : I64, finished_at : I64, last_error : Str, created_at : I64 }
 
 	## How many jobs of a kind are in a state.
-	Count : { kind : Str, state : Str, count : U64 }
+	Count : { kind : Str, state : State, count : U64 }
 
 	## A kind of job: its name, its attempts and time limit (0: none), and whether it is this app's
 	## (`own`: one the queue has jobs of that the app doesn't run is another app's).
@@ -54,23 +56,80 @@ JobsView := [].{
 	## job's `id`; `run_schedule` with the schedule's `name`. A field it doesn't need is "".
 	Action : { action : Str, id : Str, name : Str }
 
-	## The states a job is in, in the order the console lists them.
-	states : List(Str)
-	states = ["queued", "running", "failed", "done", "canceled"]
+	## An action, read once from its form's fields (`Action`): what the console does, or why it
+	## doesn't (a form's text it doesn't know).
+	act_of : Action -> Try([Retry(I64), Cancel(I64), RunNow(I64), RunSchedule(Str)], Str)
+	act_of = |sent| {
+		id = I64.from_str(sent.id)
+		match (sent.action, id) {
+			("retry", Ok(job)) => Ok(Retry(job))
+			("cancel", Ok(job)) => Ok(Cancel(job))
+			("run_now", Ok(job)) => Ok(RunNow(job))
+			("run_schedule", _) => Ok(RunSchedule(sent.name))
+			_ => Err("not something the console does: action=${sent.action}, id=${sent.id}")
+		}
+	}
 
-	## How many are in `state` (of `kind`, or of all if ""; in every state if "").
-	count_of : List(Count), Str, Str -> U64
-	count_of = |counts, kind, state| counts.keep_if(|each| (kind.is_empty() or each.kind == kind) and (state.is_empty() or each.state == state)).fold(0, |sum, each| sum + each.count)
+	## The states a job is in, in the order the console lists them.
+	states : List(State)
+	states = [Queued, Running, Failed, Done, Canceled]
+
+	## A state as the console's addresses and classes say it: `queued`, `failed`.
+	state_name : State -> Str
+	state_name = |state|
+		match state {
+			Queued => "queued"
+			Running => "running"
+			Done => "done"
+			Failed => "failed"
+			Canceled => "canceled"
+		}
+
+	## A state as a heading says it: `Queued`, `Failed`.
+	state_label : State -> Str
+	state_label = |state|
+		match state {
+			Queued => "Queued"
+			Running => "Running"
+			Done => "Done"
+			Failed => "Failed"
+			Canceled => "Canceled"
+		}
+
+	## The state a query asks for (`state=failed`), read once from the address's text: `Any` when it
+	## asks for none, or for one there isn't.
+	asked : Str -> [Any, Only(State)]
+	asked = |text|
+		match JobsView.param(text, "state") {
+			"queued" => Only(Queued)
+			"running" => Only(Running)
+			"done" => Only(Done)
+			"failed" => Only(Failed)
+			"canceled" => Only(Canceled)
+			_ => Any
+		}
+
+	## A state asked for, as a query's value: its name, or "" for any.
+	asked_name : [Any, Only(State)] -> Str
+	asked_name = |wanted|
+		match wanted {
+			Any => ""
+			Only(state) => JobsView.state_name(state)
+		}
+
+	## How many are in `state` (or in any), of `kind` (or of all if "").
+	count_of : List(Count), Str, [Any, Only(State)] -> U64
+	count_of = |counts, kind, state| counts.keep_if(|each| (kind.is_empty() or each.kind == kind) and (state == Any or state == Only(each.state))).fold(0, |sum, each| sum + each.count)
 
 	## The colour a state is drawn in (a `tone-` class).
-	tone : Str -> Str
+	tone : State -> Str
 	tone = |state|
 		match state {
-			"queued" => "warn"
-			"running" => "active"
-			"failed" => "bad"
-			"done" => "good"
-			_ => "neutral"
+			Queued => "warn"
+			Running => "active"
+			Failed => "bad"
+			Done => "good"
+			Canceled => "neutral"
 		}
 
 	## Each kind's name: the app's, then any other the queue has jobs of.
@@ -125,16 +184,6 @@ JobsView := [].{
 		if (bytes.len() <= 140 and line == text) line else "${Str.from_utf8_lossy(bytes.take_first(140))}…"
 	}
 
-	## A word with its first letter a capital (ASCII).
-	capitalized : Str -> Str
-	capitalized = |word| {
-		bytes = word.to_utf8()
-		match bytes.first() {
-			Ok(first) if first >= 'a' and first <= 'z' => Str.from_utf8_lossy(bytes.drop_first(1).prepend(first - 32))
-			_ => word
-		}
-	}
-
 	## What the sidebar says of the queue: the database it is in (Turso by its name, though its SQL
 	## is SQLite's).
 	queue_note : [Postgres, Sqlite, Turso, None] -> Str
@@ -150,14 +199,14 @@ JobsView := [].{
 	timing : Row, I64 -> Str
 	timing = |row, now|
 		match row.state {
-			"queued" =>
+			Queued =>
 				if row.run_at > now {
 					"${if (row.attempts > 0) "again " else "runs "}${JobsView.relative(row.run_at, now)}"
 				} else {
 					"due ${JobsView.relative(row.run_at, now)}"
 				}
-			"running" => if (row.locked_at == 0) "" else "started ${JobsView.relative(row.locked_at, now)}"
-			_ => if (row.finished_at == 0) "" else "${row.state} ${JobsView.relative(row.finished_at, now)}"
+			Running => if (row.locked_at == 0) "" else "started ${JobsView.relative(row.locked_at, now)}"
+			Done | Failed | Canceled => if (row.finished_at == 0) "" else "${JobsView.state_name(row.state)} ${JobsView.relative(row.finished_at, now)}"
 		}
 
 	## A job's times, in order: queued, due, its last attempt, finished; each with its tone and label.
@@ -165,9 +214,9 @@ JobsView := [].{
 	timeline = |row, now| {
 		queued = [{ tone: "neutral", label: "Queued", at: row.created_at }]
 		due_past = if (row.run_at <= now and row.run_at - row.created_at > 1000) [{ tone: "neutral", label: "Due", at: row.run_at }] else []
-		began = if (row.locked_at == 0) [] else [{ tone: "active", label: if (row.state == "running") "Started" else if (row.attempts > 1) "Last attempt began" else "Started", at: row.locked_at }]
+		began = if (row.locked_at == 0) [] else [{ tone: "active", label: if (row.state == Running) "Started" else if (row.attempts > 1) "Last attempt began" else "Started", at: row.locked_at }]
 		due_later = if (row.run_at > now) [{ tone: "warn", label: if (row.attempts > 0) "Tried again" else "Runs", at: row.run_at }] else []
-		finished = if (row.finished_at == 0) [] else [{ tone: JobsView.tone(row.state), label: JobsView.capitalized(row.state), at: row.finished_at }]
+		finished = if (row.finished_at == 0) [] else [{ tone: JobsView.tone(row.state), label: JobsView.state_label(row.state), at: row.finished_at }]
 		queued.concat(due_past).concat(began).concat(due_later).concat(finished)
 	}
 
@@ -422,4 +471,8 @@ expect JobsView.without("state=failed&id=12", "id") == "state=failed"
 expect JobsView.without("id=12", "id") == ""
 expect JobsView.json_pieces("{\"a\":1}").map(|piece| piece.text) == ["{\n  ", "\"a\"", ": ", "1", "\n}"]
 expect JobsView.json_pieces("[1,true]") == [{ kind: Plain, text: "[\n  " }, { kind: Literal, text: "1" }, { kind: Plain, text: ",\n  " }, { kind: Literal, text: "true" }, { kind: Plain, text: "\n]" }]
-expect JobsView.count_of([{ kind: "a", state: "done", count: 2 }, { kind: "b", state: "done", count: 3 }, { kind: "a", state: "failed", count: 1 }], "a", "") == 3
+expect JobsView.count_of([{ kind: "a", state: Done, count: 2 }, { kind: "b", state: Done, count: 3 }, { kind: "a", state: Failed, count: 1 }], "a", Any) == 3
+expect JobsView.count_of([{ kind: "a", state: Done, count: 2 }, { kind: "b", state: Done, count: 3 }, { kind: "a", state: Failed, count: 1 }], "", Only(Done)) == 5
+expect JobsView.asked("state=failed&kind=x") == Only(Failed) and JobsView.asked("state=nope") == Any and JobsView.asked("") == Any
+expect JobsView.states.all(|state| JobsView.asked("state=${JobsView.state_name(state)}") == Only(state))
+expect JobsView.act_of({ action: "cancel", id: "12", name: "" }) == Ok(Cancel(12)) and JobsView.act_of({ action: "cancel", id: "x", name: "" }).is_err()

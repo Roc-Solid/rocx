@@ -16,6 +16,11 @@ Accounts := [].{
 	providers : List(Auth.Provider)
 	providers = [Auth.google, Auth.github]
 
+	## The sign-in steps that let someone in (packages/auth's `Steps`), which routes/auth/'s files
+	## call: a mailed link, a provider and back, and the dev sign-in, each asking `admit!`.
+	steps : Auth.Steps
+	steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })
+
 	## Who gets in: packages/auth asks at every sign-in. Someone who signed in before is their user
 	## again. Someone new is the user with their address, or a new user. An address-less sign-in
 	## (a provider that didn't vouch for one) is refused, with the words the sign-in page shows.

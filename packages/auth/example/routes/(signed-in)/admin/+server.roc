@@ -11,9 +11,8 @@ import ../../../Policy
 get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try({ admin : Str }, Endpoint.Refusal)
 get! = |{ context, .. }| {
 	Policy.need(context, Administer)?
-	match Auth.two_factor!(context.real_user) {
-		Ok(On(_)) => Ok({ admin: context.real_user })
-		Ok(_) => Err(Status(403, "Turn on two-factor sign-in first, at /two-factor."))
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	match Auth.two_factor!(context.real_user)? {
+		On(_) => Ok({ admin: context.real_user })
+		Pending | Off => Err(Status(403, "Turn on two-factor sign-in first, at /two-factor."))
 	}
 }

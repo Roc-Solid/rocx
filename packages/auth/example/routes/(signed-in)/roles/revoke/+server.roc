@@ -12,16 +12,11 @@ import ../../../../Policy
 post! : { request : Server.Request, params : {}, context : Middlewares.Me, body : { email : Str } } => Try({ revoked : Bool }, Endpoint.Refusal)
 post! = |{ context, body, .. }| {
 	Policy.need(context, Grant)?
-	match Auth.user_by_email!(body.email) {
-		Ok(user) => {
-			revoked : Accounts.Role
-			revoked = Pro
-			match Roles.revoke!({ user: user.id, role: revoked, via: Gift, by: context.real_user }) {
-				Ok(ended) => Ok({ revoked: ended })
-				Err(DbErr(why)) => Err(Failed(why))
-			}
-		}
-		Err(NotFound) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	user = Auth.user_by_email!(body.email)?
+	{
+		revoked : Accounts.Role
+		revoked = Pro
+		ended = Roles.revoke!({ user: user.id, role: revoked, via: Gift, by: context.real_user })?
+		Ok({ revoked: ended })
 	}
 }

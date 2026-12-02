@@ -345,8 +345,8 @@ optional fields. **Reversible:** yes (additive).
 
 ## D-008 Jobs: attempts and a time limit per kind
 
-**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's) and D-057 (2026-11-23: a time
-limit ends a job where it runs).
+**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's), D-057 (2026-11-23: a time
+limit ends a job where it runs) and D-211 (2026-12-02: one `Job.define`, its options in its record).
 
 **Context.** Every job got five attempts, and a job that never returned held a worker forever. Some
 work must run once (an upload cut off must never repeat) and within a time limit.
@@ -379,7 +379,8 @@ off; the docs say so. (Since D-057 it is: a signal ends it where it runs.)
 
 ## D-009 Jobs: keys unique while pending; cancel and move
 
-**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's).
+**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's) and D-211 (2026-12-02: `cancel!`
+and `move!` take `Id(id)` or `Key(key)`).
 
 **Context.** `rocx_jobs.unique_key` existed, but only cron set it, and it was unique forever. An app
 with per-record work wants one pending job per record (`reminder:<id>`) that can recur after it ran,
@@ -418,7 +419,9 @@ call answers (`Queued` or `Exists`).
 
 ## D-010 Jobs: listing and control
 
-**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's).
+**Status.** Changed by D-034 (2026-11-22: jobs are packages/jobs's) and D-211 (2026-12-02: a state is
+`Job.State`; `cancel_id!` and `run_now!` are `cancel!(Id(id))` and `move!(Id(id), Now)`;
+`Cron.run_now!` is `Cron.trigger!`).
 
 **Context.** Nothing listed jobs or acted on them. The jobs page (D-011) is built on this, and an app
 may build its own.
@@ -5212,7 +5215,8 @@ failing every delivery with a reason.
 
 ## D-081 Two-factor sign-in: an authenticator app's codes, and recovery codes
 
-**Status.** Changed by D-177 (2026-11-30: the plugin's key is `app_secret!`, not `key_env`).
+**Status.** Changed by D-177 (2026-11-30: the plugin's key is `app_secret!`, not `key_env`) and
+D-211 (2026-12-02: what a code decides is the answer, `Confirmed(codes)` or `WrongCode`, in `Ok`).
 
 The maintainer asked for two-factor sign-in in packages/auth (TOTP authenticator apps, plus recovery
 codes), and for `rocx new`'s app to have it.
@@ -7078,7 +7082,8 @@ plugins drop the option.
 
 ## D-116 A plugin adds no routes: a package offers handlers, and every URL is a route file
 
-**Status.** Current (2026-11-27).
+**Status.** Changed by D-211 (2026-12-02: auth's steps that let someone in are methods of the app's
+`Auth.Steps`, made once with its providers and `admit!`).
 
 The maintainer's call, the same day as D-114, which it replaces in part.
 
@@ -13422,3 +13427,158 @@ callers are the plugin's start and the job, which want a message. `Push.Who` is 
 `Flags.find`, the rollouts by `User`); packages/flags' example test (a state or flag it doesn't
 know is a 400 and changes nothing); rocx-cli/Retired.roc's expects; `just check`, `just test-rocx`,
 `just test-server`, and the examples moved (board, journal, notes, plate, uptime).
+
+## D-211 Jobs and auth packages tidied: states and answers are tags, one shape per verb, steps made once
+
+**Status.** Current (2026-12-02).
+
+The maintainer approved a cleanup of the jobs, auth, email and storage packages, packages/admin's
+jobs console and `rocx new`'s template's sign-in routes, by D-207's and D-208's yardstick: flexible
+first, then one way to do each thing (merging and removing are wins), then not surprising. D-210
+did guard, posthog, push and flags at the same time.
+
+**Context.**
+
+- A job's state was a `Str` from the table's column. packages/admin matched `"queued"` and the
+  rest in five places (JobsView's `tone` and `timing`, the console page's actions and drawer), and
+  `Job.Filter`'s `state` and `kind` took `""` for any.
+- Jobs had two shapes for one verb: `Job.cancel!(key)` answered how many, `Job.cancel_id!(id)` a
+  `NotFound` or an error; `Job.move!(key, when)` stood beside `Job.run_now!(id)`, which is a move to
+  now; and `Cron.run_now!(name)` beside both, a different thing under the same name.
+- `Job.define(name, run!)` and `Job.define_with(name, { attempts, timeout_ms }, run!)`: two
+  functions, the second's record given whole every time.
+- Each of auth's route files said again what the plugin had been given:
+  `Auth.callback_route!(request, Accounts.providers, params.provider, Accounts.admit!)`, and
+  `admit!` in three more. The plugin can't keep `admit!` (`Plugin.keep!` keeps JSON).
+- `rocx new`'s template turned `Auth.TwoFactor` into `"on"`, `"pending"` or `"off"`, with an empty
+  secret and a 0 for the fields that didn't apply, and its page matched the text.
+- Auth's two-factor functions put a person's wrong code beside the database's failure in one error
+  union, so every route matched `Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))` after the
+  arms that mattered. D-208's endpoints take `DbErr` and `BadRow` as they are, but the pinned
+  compiler doesn't narrow a union by the arms before, so `Err(other) => Err(other)` can't pass the
+  rest on.
+
+**Options.**
+
+1. A job's state: (a) text; (b) `Job.State : [Queued, Running, Done, Failed, Canceled]`, read once
+   where the rows are read, and a filter's `[Any, Only(State)]` and `[Any, Only(Str)]`.
+2. The verbs: (a) as they were; (b) `cancel!` and `move!` taking `Which : [Id(I64), Key(Str)]`, each
+   answering how many it changed, `run_now!` gone (`move!(Id(id), Now)`), `Cron.run_now!` renamed
+   `Cron.trigger!`; (c) as (b), with `Cron.trigger!` taking the schedule's value.
+3. Defining a kind: (a) both; (b) one `Job.define(KindOpts, run!)`, `KindOpts := { name, attempts
+   ?? 5, timeout_ms ?? 0 }`.
+4. `enqueue!`'s `{}`: (a) as it is; (b) defaults that remove it.
+5. Auth's steps: (a) as they were; (b) `Auth.Steps`, made once in app code (`Auth.steps({
+   providers, admit! })`), its methods the steps that let someone in; (c) one `[step]` route for
+   all of them.
+6. Auth's errors: (a) `DbErr` and `BadRow` as they come, the refusals beside them; (b) `AuthErr(Str)`
+   for the database's, D-210's convention; (c) the database's in `Err`, as they come, and what a
+   person's code or address decides in `Ok`, a tag to match.
+
+**Choice.** 1b, 2b, 3b, 4a, 5b, 6c; email and storage as they are.
+
+**API.**
+
+```roc
+Job.State : [Queued, Running, Done, Failed, Canceled]
+Job.state_name : State -> Str                                   # "queued": the column's, an address's
+Job.Row : { id, kind, input, state : State, attempts, … }
+Job.Filter : { state : [Any, Only(State)], kind : [Any, Only(Str)], before_id : I64, limit : U64 }
+Job.counts! : {} => Try(List({ kind : Str, state : State, count : U64 }), [JobErr(Str), ..])
+
+Job.Which : [Id(I64), Key(Str)]
+Job.cancel! : Which => Try(U64, [JobErr(Str), ..])              # how many queued jobs were canceled
+Job.move! : Which, When => Try(U64, [JobErr(Str), ..])          # move!(Id(id), Now): due now
+Cron.trigger! : Str => Try({}, [NotFound, JobErr(Str), ..])     # a schedule's job, queued now
+
+Job.KindOpts := { name : Str, attempts : U64 ?? 5, timeout_ms : U64 ?? 0 }
+Job.define : KindOpts, (context, input => Try({}, Str)) -> Kind(context, input)
+
+Auth.Steps := { providers : List(Provider), admit! : Identity => Try(Str, Str) }
+Auth.steps : { providers, admit! } -> Steps          # its methods: provider_route!, callback_route!,
+                                                     # link_route!, dev_route!, app_route!
+Auth.link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..])
+Auth.two_factor_start! : Str, Str => Try([Started({ secret, uri }), AlreadyOn, NotOffered], [DbErr(Str), BadRow(Str), ..])
+Auth.two_factor_pending! : Str, Str => Try([Pending({ secret, uri }), NotPending], …)
+Auth.two_factor_confirm! : Str, Str => Try([Confirmed(List(Str)), WrongCode, NotStarted, AlreadyOn], …)
+Auth.two_factor_disable! : Str, Str => Try([Disabled, WrongCode, NotOn, TooManyTries], …)
+Auth.two_factor_regenerate! : Str, Str => Try([Regenerated(List(Str)), WrongCode, NotOn, TooManyTries], …)
+```
+
+```roc
+# Accounts.roc
+steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })
+# routes/auth/[provider]/callback/+server.roc
+respond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)
+# routes/(signed-in)/api/account/two-factor/confirm/+server.roc
+post! = |{ context, body, .. }|
+	match Auth.two_factor_confirm!(context.user.id, body.code)? {
+		Confirmed(codes) => Ok({ recovery_codes: codes })
+		WrongCode => Err(BadRequest("That isn't the code your app shows."))
+		NotStarted => Err(Conflict("Set it up again: that key has gone."))
+		AlreadyOn => Err(Conflict("Two-factor sign-in is on already."))
+	}
+
+reminder = Job.define({ name: "reminder", attempts: 1, timeout_ms: 20 * 60_000 }, |_context, { member }| …)
+Job.cancel!(Key("reminder:ada"))?
+Job.list!({ state: Only(Failed), kind: Any, before_id: 0, limit: 20 })?
+```
+
+- packages/admin's console reads the address's `?state=` once (`JobsView.asked`, `Any` for one it
+  doesn't know) and its forms' `action` once (`JobsView.act_of`: `Retry`, `Cancel`, `RunNow`,
+  `RunSchedule`; an unknown one is a 400). A cancel or a run now that changed nothing says why from
+  the job's row: 404 when it isn't there, 409 with its state. A schedule that isn't there is a 404
+  (it was a 409). Its endpoints send a state as JSON's tag (`"Failed"`).
+- `Auth.code_route!` and `Auth.sign_out_route!` stay functions: they need nothing of the app's, and
+  an app that signs in its own way (plate, uptime) signs out without making `Steps`.
+- templates/app's `GET /api/account` sends `two_factor : [Off, Pending({ secret, uri }), On({
+  recovery_codes })]` and its page matches it; its routes `?` their database calls.
+  packages/auth's example sends the same at `/two-factor`, and its grants as `Roles.Held` (tags) in
+  place of text, so its trial route asks `grant.via == Trial`.
+- `rocx generate` finds a kind by its record's `name` field, wherever it is in the record.
+- `rocx check` names each old form (rocx-cli/Retired.roc). `rocx check --fix` rewrites
+  `Job.define(name, …)` and `Job.define_with(name, { … }, …)` into the record,
+  `Job.cancel!(key)` and `Job.move!(key, when)` into `Key(key)`, and `Cron.run_now!(` into
+  `Cron.trigger!(`. `Job.cancel_id!`, `Job.run_now!` (their answer is a count now) and auth's old
+  `*_route!` calls (the app makes its `Steps` first) are named with what to write. A state compared
+  with text, a filter's `""` and a two-factor function's old answer are the compiler's type errors,
+  which name the union.
+
+**Why.**
+
+- 1b: a match on a state covers all five, and a state added later is a compile error at each place
+  that must handle it. The column's check allows only the five, so the decoder's case for another
+  is a `JobErr`, never seen.
+- 2b: one verb, one shape: what a call acts on is its argument's tag, and every call that changes
+  queued jobs answers how many. The console says why a call changed nothing from the job's row, as
+  an app's own page would. `trigger!` is not a move: a schedule has no queued job to move, so it
+  gets a name of its own (2c would need the schedule's value, which a form that posts a name hasn't).
+- 3b: `Job.Options`' and `Http.Init`'s pattern; the defaults are said once, in the type.
+- 4a: some calls give `when`, and Roc has no optional argument; a second function to drop the `{}`
+  would be the twin 3b removed.
+- 5b: the providers and `admit!` are named once, in the app's code, where the plugin can't keep a
+  function. 5c would give `/auth/link`, `/auth/dev` and a provider's callback one route file,
+  against routes following folders.
+- 6c: a handler `?`s the call (the database's errors are D-208's refusals) and matches only what a
+  person decided, each case once; `Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))` is gone
+  from every route. 6b would make every handler map `AuthErr` (an endpoint doesn't take it) and
+  break `?` in the transactions that write the app's rows beside auth's: the case D-210's
+  convention leaves the database's errors as they are for. Auth's other refusals (`user_for!`'s
+  `NoAddress`, `impersonate!`'s `SignedOut`) aren't a person's input, and stay errors.
+- Email (`[EmailErr(Str)]`) and Job (`NotFound`, `JobErr(Str)`) already follow D-210's convention.
+  Storage's `S3Err({ status, code, message })` is S3's own refusal, which a caller acts on (a 503's
+  `SlowDown`, a missing bucket told from a missing key), so it stays beside `StorageErr`.
+
+**Costs.** A function that `?`ed `Auth.link!` into an error union of its own matches `Link(url)`
+first (examples/notes' `send_link!`). A job's state in a log line or an address is
+`Job.state_name(state)`. Code that read the jobs console's JSON sees `"Failed"` for `"failed"`. An
+app with its own `Accounts` adds one line (`steps = Auth.steps(…)`) and changes each step's file.
+
+**Reversible:** yes, each part apart.
+
+**Tests.** rocx-cli/Retired.roc's expects (each rule, the rewrites), Job.roc's and JobsView.roc's
+expects (the decoders), test/routes.test.mjs (a kind found by `name` anywhere in its record),
+server/test's jobs console test (a state is a tag, 400 for an unknown action, 404 for a missing
+schedule, 409 for a job that isn't queued), packages/auth/example's tests (`/two-factor` and
+`/roles` as tags), `just check`, `just test-rocx`, `just test-server`, `just examples`, and
+`rocx check` of every package example and of a fresh `rocx new` app.

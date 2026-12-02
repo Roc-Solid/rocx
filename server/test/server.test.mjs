@@ -1482,7 +1482,7 @@ test("the jobs console's handlers (packages/admin's Jobs, D-167), on Postgres: t
 	const failed = await view("?state=failed&kind=twice");
 	assert.deepEqual([failed.hour.columns, failed.failures.rows, failed.schedules], [[], [], []], "a state asked for: no last hour, and not the overview");
 	const row = failed.jobs[0];
-	assert.deepEqual([row.kind, row.state, row.attempts, row.max_attempts], ["twice", "failed", 2, 2]);
+	assert.deepEqual([row.kind, row.state, row.attempts, row.max_attempts], ["twice", "Failed", 2, 2], "a state is a tag");
 	assert.match(row.last_error, new RegExp(`fails every time \\(${run}twice\\)`));
 	const id = String(row.id);
 	const one = await job(id);
@@ -1519,7 +1519,9 @@ test("the jobs console's handlers (packages/admin's Jobs, D-167), on Postgres: t
 	const ticksBefore = (await jobRows("kind=tick")).filter((each) => each.key === "-").length;
 	assert.equal((await act({ action: "run_schedule", name: "tick * * * * * *" })).status, 200);
 	assert.equal((await jobRows("kind=tick")).filter((each) => each.key === "-").length, ticksBefore + 1, "queued, with no key");
-	assert.equal((await act({ action: "run_schedule", name: "nope" })).status, 409);
+	assert.equal((await act({ action: "run_schedule", name: "nope" })).status, 404, "a schedule that isn't there");
+	assert.equal((await act({ action: "nope", id: "1" })).status, 400, "an action the console doesn't know");
+	assert.equal((await act({ action: "cancel", id: String(first.id) })).status, 409, "a job that isn't queued can't be canceled");
 
 	// Its stream: `open`, then `changed` when something changes (or `quiet`).
 	const gone = new AbortController();

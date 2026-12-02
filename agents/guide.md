@@ -303,6 +303,17 @@ observability. Never put prompts, bodies or addresses in a span's attributes.
 
 packages/auth can keep the app's users (`Auth.user_for!` in the app's `admit!`, `Auth.user!`;
 `rocx new`'s template still keeps a `users` table of its own) and their roles (`Roles.current!`).
+Its sign-in steps are made once, `steps = Auth.steps({ providers: Accounts.providers, admit!:
+Accounts.admit! })` in `Accounts`, and each file under `routes/auth/` calls one of its methods
+(`Accounts.steps.callback_route!(request, params.provider)`), or `Auth.code_route!` and
+`Auth.sign_out_route!`. What a person's input decides is a call's answer, a tag to match: `match
+Auth.two_factor_confirm!(user, code)? { Confirmed(codes) => … WrongCode => … }`; its error is the
+database's, which a handler `?`s.
+
+A kind of job is `Job.define({ name: "welcome" }, |_context, input| …)`, with `attempts` (5) and
+`timeout_ms` (0, none) in the record when they differ. A job's state is a tag (`Job.State`:
+`Queued`, `Running`, `Done`, `Failed`, `Canceled`), and `Job.cancel!` and `Job.move!` take the jobs
+by `Id(id)` or `Key(key)`.
 What a user may do is the app's own pure function of what the request knows
 (`Policy.can(context, Edit(post))`, and `Policy.need(context, Edit(post))?` in a route), never a
 stored list: the docs site's Auth page, "What a user may do"

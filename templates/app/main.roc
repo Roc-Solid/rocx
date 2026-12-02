@@ -23,8 +23,9 @@ program = App.program({
 		Email.plugin({ from: "{{title}} <hello@example.com>" }),
 		# Signing in (packages/auth): its tables and settings. Its steps are routes of the app's, in
 		# routes/auth/ (a mailed link, a provider and back, the code, signing out, the dev sign-in),
-		# where `Accounts.admit!` says which user someone is. A mailed link opens /sign-in/link; a
-		# provider of `Accounts.providers` is offered once its environment variables are set.
+		# where `Accounts.steps` asks `Accounts.admit!` which user someone is. A mailed link opens
+		# /sign-in/link; a provider of `Accounts.providers` is offered once its environment variables
+		# are set.
 		# Two-factor sign-in, for those who turn it on: their sign-in waits at /sign-in/code for the
 		# code their authenticator app shows. Its secrets are sealed under a key from APP_SECRET:
 		# set it where the server runs (`rocx dev` makes do without).

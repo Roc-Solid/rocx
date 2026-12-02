@@ -38,7 +38,7 @@ Jobs := [].{
 	## Welcomes an address, by email.
 	welcome : Job.Kind(_, { to : Str })
 	welcome = Job.define(
-		"welcome",
+		{ name: "welcome" },
 		|_context, { to }|
 			match Email.send!({ to, subject: "Welcome", text: "Your notes are at https://notes.example/notes", html: "<p>Your notes are at <a href=\\"https://notes.example/notes\\">your notes</a>.</p>" }) {
 				Ok({}) => Ok({})

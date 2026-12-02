@@ -68,10 +68,12 @@ view! = |_|
 			<Code title={Sources.auth_example_main.file} source={Sources.auth_example_main.rocx} />
 			<p>
 				Each step of signing in is your route under <code>routes/auth/</code>, calling one of the package's
-				handlers. Its folder's middleware must let a signed-out request through. Add the steps you use, and
-				pass <code>admit!</code> to the ones that let someone in:
+				handlers. Its folder's middleware must let a signed-out request through. The steps that let someone
+				in are methods of your <code>Auth.Steps</code>, made once in <code>Accounts</code> from your providers
+				and <code>admit!</code> (<code>{"steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })"}</code>,
+				below). Add the steps you use:
 			</p>
-			<Code title="routes/auth/" source={"# [provider]/+server.roc: GET /auth/<provider>?then=…, off to a provider\nrespond! = |{ request, params, .. }| Auth.provider_route!(request, Accounts.providers, params.provider)\n# [provider]/callback/+server.roc: back from it (the redirect URI to register)\nrespond! = |{ request, params, .. }| Auth.callback_route!(request, Accounts.providers, params.provider, Accounts.admit!)\n# link/+server.roc: a mailed link\nrespond! = |{ request, .. }| Auth.link_route!(request, Accounts.admit!)\n# code/+server.roc: a sign-in's second factor\nrespond! = |{ request, .. }| Auth.code_route!(request)\n# sign-out/+server.roc\nrespond! = |{ request, .. }| Auth.sign_out_route!(request)\n# dev/+server.roc: any address, under --dev only\nrespond! = |{ request, .. }| Auth.dev_route!(request, Accounts.admit!)"} numbers={Bool.False} />
+			<Code title="routes/auth/" source={"# [provider]/+server.roc: GET /auth/<provider>?then=…, off to a provider\nrespond! = |{ request, params, .. }| Accounts.steps.provider_route!(request, params.provider)\n# [provider]/callback/+server.roc: back from it (the redirect URI to register)\nrespond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)\n# link/+server.roc: a mailed link\nrespond! = |{ request, .. }| Accounts.steps.link_route!(request)\n# dev/+server.roc: any address, under --dev only\nrespond! = |{ request, .. }| Accounts.steps.dev_route!(request)\n# code/+server.roc: a sign-in's second factor\nrespond! = |{ request, .. }| Auth.code_route!(request)\n# sign-out/+server.roc\nrespond! = |{ request, .. }| Auth.sign_out_route!(request)"} numbers={Bool.False} />
 			<p>
 				<strong>2. Who gets in</strong> (<a href="#admit"><code>admit!</code></a>). Here anyone gets in but
 				addresses at <code>refused.example</code>, and <a href="#users"><code>Auth.user_for!</code></a> finds
@@ -109,7 +111,8 @@ view! = |_|
 			<Heading id="how">How signing in goes</Heading>
 			<p>
 				<strong>By a mailed link.</strong> <code>{"Auth.link!(email, then)"}</code> stores the link (its
-				token's hash, the address, where it goes after, its expiry) and gives you the URL. A link works
+				token's hash, the address, where it goes after, its expiry) and gives you the URL,
+				<code>{"Link(url)"}</code> (or <code>NotAnAddress</code>, for you to say so). A link works
 				once, for 15 minutes (<code>link_ms</code>). With a <code>link_page</code>, the URL opens your page,
 				which shows whom it signs in (<code>{"Auth.link_for!(token)"}</code>, which doesn't use it) and
 				posts its token to <code>/auth/link</code> from a button. Without one, the URL is
@@ -426,15 +429,18 @@ view! = |_|
 			</p>
 			<p>
 				<strong>Turning it on.</strong> <code>{"Auth.two_factor_start!(user, account)"}</code> makes a secret (20
-				random bytes) and keeps it sealed, waiting for its first code. It gives you its
+				random bytes) and keeps it sealed, waiting for its first code. It gives you, as
+				<code>{"Started({ secret, uri })"}</code>, its
 				<code>otpauth://</code> URI, to show as a QR code (<a href={Paths.ecosystem_qr}>packages/qr</a>'s
 				<code>{"<QrCode>"}</code>), and the secret as text (Base32 in groups of four) for an app that can't
 				scan; <code>account</code> is what the app shows beside the issuer (their address).
 				<code>{"Auth.two_factor_pending!(user, account)"}</code> gives both again while it waits (the page
 				reloaded, or a wrong code). <code>{"Auth.two_factor_confirm!(user, code)"}</code> takes the first
-				code the app shows and turns it on: the answer is ten recovery codes
-				(<code>k7qx-m2pa-r4tz-b6wd</code>), each good once in place of a code. Show them once: only their
-				hashes are kept. The example's endpoints:
+				code the app shows and turns it on: the answer is <code>{"Confirmed(codes)"}</code>, ten recovery
+				codes (<code>k7qx-m2pa-r4tz-b6wd</code>), each good once in place of a code. Show them once: only
+				their hashes are kept. What a person's code decides (<code>WrongCode</code>, <code>AlreadyOn</code>)
+				is each function's answer, a tag to match, and its error is the database's alone, which your
+				handler <code>?</code>s. The example's endpoints:
 			</p>
 			<Code title={Sources.auth_example_two_factor.file} source={Sources.auth_example_two_factor.rocx} />
 			<Code title={Sources.auth_example_two_factor_confirm.file} source={Sources.auth_example_two_factor_confirm.rocx} />
@@ -544,7 +550,7 @@ view! = |_|
 				apps do. The phone does its half by itself: a navigation whose redirects leave
 				your site opens a tab. Your server needs one route file, one middleware, and the app's URI:
 			</p>
-			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)\n# routes/+middleware.roc: around every request (or `.then` it into your own)\nmiddleware = Auth.back_to_app({})\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
+			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Accounts.steps.app_route!(request, params.step)\n# routes/+middleware.roc: around every request (or `.then` it into your own)\nmiddleware = Auth.back_to_app({})\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
 			<p>
 				The app's URI is <code>{"<its package>:/auth/app/back"}</code>, a custom scheme its manifest registers
 				(rocx's <code>build.sh</code> says it as it builds the APK). With no app listed, the route answers 404
@@ -720,20 +726,20 @@ view! = |_|
 			</p>
 			<Code
 				title="the handlers"
-				source={"Auth.provider_route! : Server.Request, List(Auth.Provider), Str => Server.Response\nAuth.callback_route! : Server.Request, List(Auth.Provider), Str, (Auth.Identity => Try(Str, Str)) => Server.Response\nAuth.link_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response\nAuth.dev_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response\nAuth.code_route! : Server.Request => Server.Response\nAuth.sign_out_route! : Server.Request => Server.Response\nAuth.app_route! : Server.Request, List(Auth.Provider), Str, (Auth.Identity => Try(Str, Str)) => Server.Response"}
+				source={"Auth.Steps := { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) }\nAuth.steps : { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) } -> Auth.Steps\n\nsteps.provider_route! : Server.Request, Str => Server.Response\nsteps.callback_route! : Server.Request, Str => Server.Response\nsteps.link_route! : Server.Request => Server.Response\nsteps.dev_route! : Server.Request => Server.Response\nsteps.app_route! : Server.Request, Str => Server.Response\n\nAuth.code_route! : Server.Request => Server.Response\nAuth.sign_out_route! : Server.Request => Server.Response"}
 				numbers={Bool.False}
 			/>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Route file and its call</th><th>Answers</th></tr></thead>
 					<tbody>
-						<tr><td><code>routes/auth/link/+server.roc</code>: <code>{"Auth.link_route!(request, Accounts.admit!)"}</code></td><td><code>{"GET /auth/link?token=…"}</code>, <code>POST /auth/link</code> (<code>token</code>): uses a mailed link: signed in, on to where it was going</td></tr>
-						<tr><td><code>routes/auth/[provider]/+server.roc</code>: <code>{"Auth.provider_route!(request, Accounts.providers, params.provider)"}</code></td><td><code>{"GET /auth/<provider>?then=…"}</code>: off to the provider (404 for a name the list hasn't)</td></tr>
-						<tr><td><code>routes/auth/[provider]/callback/+server.roc</code>: <code>{"Auth.callback_route!(request, Accounts.providers, params.provider, Accounts.admit!)"}</code></td><td><code>{"GET /auth/<provider>/callback"}</code>: back from it: signed in, on to <code>then</code></td></tr>
+						<tr><td><code>routes/auth/link/+server.roc</code>: <code>{"Accounts.steps.link_route!(request)"}</code></td><td><code>{"GET /auth/link?token=…"}</code>, <code>POST /auth/link</code> (<code>token</code>): uses a mailed link: signed in, on to where it was going</td></tr>
+						<tr><td><code>routes/auth/[provider]/+server.roc</code>: <code>{"Accounts.steps.provider_route!(request, params.provider)"}</code></td><td><code>{"GET /auth/<provider>?then=…"}</code>: off to the provider (404 for a name the list hasn't)</td></tr>
+						<tr><td><code>routes/auth/[provider]/callback/+server.roc</code>: <code>{"Accounts.steps.callback_route!(request, params.provider)"}</code></td><td><code>{"GET /auth/<provider>/callback"}</code>: back from it: signed in, on to <code>then</code></td></tr>
 						<tr><td><code>routes/auth/sign-out/+server.roc</code>: <code>{"Auth.sign_out_route!(request)"}</code></td><td><code>POST /auth/sign-out</code> (<code>then</code>): the session ended, its cookie gone, on to <code>then</code> (else <code>home</code>)</td></tr>
-						<tr><td><code>routes/auth/dev/+server.roc</code>: <code>{"Auth.dev_route!(request, Accounts.admit!)"}</code></td><td><code>POST /auth/dev</code> (<code>email</code>, <code>then</code>): under <code>--dev</code> only (404 otherwise): that address signed in</td></tr>
+						<tr><td><code>routes/auth/dev/+server.roc</code>: <code>{"Accounts.steps.dev_route!(request)"}</code></td><td><code>POST /auth/dev</code> (<code>email</code>, <code>then</code>): under <code>--dev</code> only (404 otherwise): that address signed in</td></tr>
 						<tr><td><code>routes/auth/code/+server.roc</code>: <code>{"Auth.code_route!(request)"}</code></td><td><code>POST /auth/code</code> (<code>code</code>, <code>then</code>): a sign-in's second factor: signed in, on to <code>then</code>; or back to the code page</td></tr>
-						<tr><td><code>routes/auth/app/[step]/+server.roc</code>: <code>{"Auth.app_route!(request, Accounts.providers, params.step, Accounts.admit!)"}</code></td><td><code>POST /auth/app/transfer</code>, <code>GET /auth/app/start</code>, <code>POST /auth/app/exchange</code>: a phone app's sign-in through a browser tab; <code>POST /auth/app/nonce</code>, <code>POST /auth/app/id-token</code>: with Google's own account sheet on the phone (<a href="#phone">phone apps</a>)</td></tr>
+						<tr><td><code>routes/auth/app/[step]/+server.roc</code>: <code>{"Accounts.steps.app_route!(request, params.step)"}</code></td><td><code>POST /auth/app/transfer</code>, <code>GET /auth/app/start</code>, <code>POST /auth/app/exchange</code>: a phone app's sign-in through a browser tab; <code>POST /auth/app/nonce</code>, <code>POST /auth/app/id-token</code>: with Google's own account sheet on the phone (<a href="#phone">phone apps</a>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -753,7 +759,7 @@ view! = |_|
 						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>the plugin: its tables, its settings, and the interval that writes who was seen (<code>Process</code>; no routes)</td></tr>
 						<tr><td><code>provider_route!</code>, <code>callback_route!</code>, <code>link_route!</code>, <code>code_route!</code>, <code>sign_out_route!</code>, <code>dev_route!</code>, <code>app_route!</code></td><td>the steps, for your route files (<a href="#routes">the routes</a>)</td></tr>
 						<tr><td><code>{"back_to_app : {} -> Middleware(context, context)"}</code></td><td>a phone app's browser tab sent back to it, for the root folder's middleware (<a href="#phone">phone apps</a>)</td></tr>
-						<tr><td><code>{"link! : Str, Str => Try(Str, [NotAnAddress, DbErr(Str), ..])"}</code></td><td>a sign-in link for an address, going on to <code>then</code>: the URL to mail</td></tr>
+						<tr><td><code>{"link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..])"}</code></td><td>a sign-in link for an address, going on to <code>then</code>: the URL to mail</td></tr>
 						<tr><td><code>{"link_for! : Str => Try({ email, then }, [Gone])"}</code></td><td>whom a link signs in, without using it</td></tr>
 						<tr><td><code>{"session! : Server.Request => Try(Session, [SignedOut])"}</code></td><td>the request's session</td></tr>
 						<tr><td><code>required</code>, <code>required_with</code>, <code>optional</code></td><td>the middleware</td></tr>
@@ -798,7 +804,7 @@ view! = |_|
 			/>
 			<Code
 				title="two-factor sign-in"
-				source={"Auth.TwoFactor : [Off, Pending, On({ since_ms : I64, recovery_codes : U64 })]\n\nAuth.two_factor! : Str => Try(TwoFactor, [DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_start! : Str, Str => Try({ secret : Str, uri : Str }, [AlreadyOn, NotOffered, DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_pending! : Str, Str => Try({ secret : Str, uri : Str }, [NotPending, DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_confirm! : Str, Str => Try(List(Str), [WrongCode, NotStarted, AlreadyOn, DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_disable! : Str, Str => Try({}, [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_regenerate! : Str, Str => Try(List(Str), [WrongCode, NotOn, TooManyTries, DbErr(Str), BadRow(Str), ..])\nAuth.waiting! : Server.Request => Try({ user : Str, then : Str, tries_left : U64 }, [SignedOut])"}
+				source={"Auth.TwoFactor : [Off, Pending, On({ since_ms : I64, recovery_codes : U64 })]\n\nAuth.two_factor! : Str => Try(TwoFactor, [DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_start! : Str, Str => Try([Started({ secret : Str, uri : Str }), AlreadyOn, NotOffered], [DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_pending! : Str, Str => Try([Pending({ secret : Str, uri : Str }), NotPending], [DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_confirm! : Str, Str => Try([Confirmed(List(Str)), WrongCode, NotStarted, AlreadyOn], [DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_disable! : Str, Str => Try([Disabled, WrongCode, NotOn, TooManyTries], [DbErr(Str), BadRow(Str), ..])\nAuth.two_factor_regenerate! : Str, Str => Try([Regenerated(List(Str)), WrongCode, NotOn, TooManyTries], [DbErr(Str), BadRow(Str), ..])\nAuth.waiting! : Server.Request => Try({ user : Str, then : Str, tries_left : U64 }, [SignedOut])"}
 				numbers={Bool.False}
 			/>
 			<Code

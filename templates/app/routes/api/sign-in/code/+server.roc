@@ -9,10 +9,9 @@ get! : { request : Server.Request, params : {}, context : {} } => Try({ email : 
 get! = |{ request, .. }|
 	match Auth.waiting!(request) {
 		Ok(waiting) =>
-			match Accounts.user!(waiting.user) {
-				Ok(Found(user)) => Ok({ email: user.email })
-				Ok(Missing) => Err(Status(410, "Sign in again."))
-				Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+			match Accounts.user!(waiting.user)? {
+				Found(user) => Ok({ email: user.email })
+				Missing => Err(Status(410, "Sign in again."))
 			}
 		Err(SignedOut) => Err(Status(410, "No sign-in is waiting for a code here. Sign in again."))
 	}
