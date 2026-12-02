@@ -1137,7 +1137,7 @@ view! = |_|
 					own: <code>{"Transition.style([(\"opacity\", \"0\"), (\"translate\", \"0 8px\")])"}</code>.
 					<code>.ms(…)</code> (default 200), <code>.delay(…)</code>, <code>.easing(…)</code> and
 					<code>.origin(…)</code> adjust it; <code>.plus(…)</code> plays two at once. A style value with
-					anything but letters, digits, spaces and <code>.,%#()-+</code> is dropped, so data can't write CSS.
+					anything but letters, digits, spaces and <code>.,%#()-+*/</code> (or with a comment, <code>/*</code>) is dropped, so data can't write CSS.
 				</li>
 				<li>
 					<strong>They play when a row or part comes or goes</strong>, on that row's or part's own elements

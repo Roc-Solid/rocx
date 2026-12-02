@@ -47,8 +47,8 @@ Transition :: { hidden : List((Str, Str)), ms : U64, delay : U64, easing : Str, 
 		}
 
 	## The element's style while it is hidden, any CSS properties: `[("opacity", "0"), ("translate",
-	## "0 8px")]`. A value with anything but letters, digits, spaces and `.,%#()-+` in it is dropped,
-	## as a custom property's is: data can't write CSS.
+	## "0 8px")]`. A value with anything but letters, digits, spaces and `.,%#()-+*/` in it (or a
+	## comment, `/*`) is dropped, as a custom property's is: data can't write CSS.
 	style : List((Str, Str)) -> Transition
 	style = |hidden| { hidden, ms: 200, delay: 0, easing: "ease-out", origin: "" }
 

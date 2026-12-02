@@ -1434,12 +1434,15 @@ pairs_json = |items| "[${Str.join_with(items.map(|(kind, value)| "[${json_str(ki
 
 expect pairs_json([("text/plain", "a \"b\"")]) == "[[\"text/plain\",\"a \\\"b\\\"\"]]" and pairs_json([]) == "[]"
 
-## A style's value, if it is plain: letters, digits, spaces and `.,%#()-+`, and no function but
-## one that computes a value (`css_functions`); otherwise none.
+## A style's value, if it is plain: letters, digits, spaces and `.,%#()-+*/`, but no comment
+## (`/*` or `*/`, which could hide the declarations after it), and no function but one that
+## computes a value (`css_functions`); otherwise none. So `calc(var(--done) / var(--total) * 100%)`,
+## `rgb(0 0 0 / 50%)` and `16 / 9` are kept.
 safe_css : Str -> Str
 safe_css = |value| {
 	bytes = value.to_utf8()
-	if (bytes.all(|byte| (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or " .,%#()-+".to_utf8().contains(byte)) and computes_only(bytes)) value else ""
+	plain = bytes.all(|byte| (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or " .,%#()-+*/".to_utf8().contains(byte))
+	if (plain and !value.contains("/*") and !value.contains("*/") and computes_only(bytes)) value else ""
 }
 
 ## A style property's value as `safe_css` makes it, and none for a name that isn't plain.
@@ -1590,6 +1593,10 @@ expect safe_value("img", "src", "javascript:alert(1)") == unsafe and safe_value(
 expect safe_css("12.5%") == "12.5%" and safe_css("red; background: url(x)") == ""
 expect safe_css("url(x)") == "" and safe_css("URL(x)") == "" and safe_css("image-set(a 1x)") == "" and safe_css("calc(var(--a) + (2px - 1%))") == "calc(var(--a) + (2px - 1%))"
 expect safe_css("hsl(120 50% 40%)") == "hsl(120 50% 40%)" and safe_css("#11734b") == "#11734b"
+
+expect safe_css("52 / 96") == "52 / 96" and safe_css("calc(var(--a) / 3 * 100%)") == "calc(var(--a) / 3 * 100%)" and safe_css("rgb(0 0 0 / 50%)") == "rgb(0 0 0 / 50%)"
+
+expect safe_css("1px /* x") == "" and safe_css("red */ ") == "" and safe_css("1px/*x*/") == ""
 expect plain_property("color") and plain_property("-webkit-line-clamp") and plain_property("--size-2") and !plain_property("col0r") and !plain_property("--") and !plain_property("a:b") and !plain_property("")
 expect Html.to_str(Html.element("h1", [Html.attr("style", "font-size: 22px"), Html.style_var("color", "#11734b"), Html.style_var("background", "url(x)"), Html.style_var("x;y", "red")], [])) == "<h1 style=\"font-size: 22px; color: #11734b\"></h1>"
 expect keys_of("01001k") == { key: "k", shift: Bool.False, ctrl: Bool.True, alt: Bool.False, meta: Bool.False, mod: Bool.True }

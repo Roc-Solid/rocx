@@ -305,6 +305,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame`
 - D-192 `set_interval_with!`: an interval while something holds
 - D-198 Where an element is on the screen: `on:inview` and `on:passing`
+- D-203 A style's value may divide and multiply
 
 ### Navigation and forms
 
@@ -413,7 +414,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-085 Claude from the server: packages/ai, and packages/tools (changed by D-177 and D-193)
 - D-089 Updates: what a page shows while a model works
 - D-097 VAPID keys without Node: `P256.generate!`, and the push plugin's own pair under `--dev`
-- D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport (changed by D-128 and D-183)
+- D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport (changed by D-128, D-183 and D-203)
 - D-127 Roles: what a user holds and why, in packages/auth
 - D-128 Chromium driven from Roc: the CLI platform's WebSocket, packages/headless, `rocx render`
 - D-129 An app's own billing page: the card, the invoices, cancelling and keeping, in packages/stripe

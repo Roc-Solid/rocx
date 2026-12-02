@@ -107,20 +107,13 @@ view! = |_|
 				at 0:
 			</p>
 			<Code title={Sources.video_title.file} source={Sources.video_title.rocx} markup />
-			<p>Three things are worth knowing:</p>
+			<p>Two things are worth knowing:</p>
 			<ul>
 				<li>
 					<strong>Give a pure component a memo, not the frame.</strong> A pure component given a value made from
 					the frame is made again when that value changes. Write <code>{"ticked! = create_memo!(|| frame!() >= 14)"}</code>
 					and pass <code>{"ticked!()"}</code>: a memo computed again to the same value tells no one (D-109), so the
 					component is made once per change, and its own CSS transitions play.
-				</li>
-				<li>
-					<strong>A computed style doesn't multiply.</strong> A style's value may hold letters, digits, spaces
-					and <code>.,%#()-+</code> (<code>safe_css</code>), so <code>calc(… * …)</code> and <code>a / b</code> are
-					dropped. Pass the number as a custom property (<code>{"style:--row={row!().to_str()}"}</code>) and do
-					the arithmetic in the stylesheet
-					(<code>transform: translateY(calc(var(--row) * (100% + 8px)))</code>).
 				</li>
 				<li>
 					<strong>Components keep their own motion.</strong> CSS transitions, <code>transition:in</code> and

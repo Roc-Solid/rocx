@@ -7415,7 +7415,7 @@ bigger by the image code when an app uses it. A photo whose colours are in anoth
 
 ## D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport
 
-**Status.** Changed by D-128 (2026-11-28: `rocx render`, in Roc, renders the videos) and D-183 (2026-11-30: the player's frames are `on_frame!`'s).
+**Status.** Changed by D-128 (2026-11-28: `rocx render`, in Roc, renders the videos), D-183 (2026-11-30: the player's frames are `on_frame!`'s) and D-203 (2026-12-02: a computed style may divide and multiply).
 
 On the maintainer's ask: a Remotion-like way to make videos of an app's real components, so a video
 changes when they do; both motion pieces (written from the frame) and demos of the real screens; MP4
@@ -12895,3 +12895,35 @@ does it while `--env-file` names a file with a value: unset it in the file inste
 
 **Tests.** `dotenv.rs`'s cargo test (`an_empty_variable_takes_the_files_value`); server/test's
 envfile test (an empty variable in the environment, the file's value read, named among those set).
+
+## D-203 A style's value may divide and multiply
+
+**Status.** Current (2026-12-02).
+
+**Context.** `safe_css` (every `style:` value, and `Transition.style`'s) kept letters, digits,
+spaces and `.,%#()-+`, and dropped any other value whole, without a word. Plain CSS uses `/` and
+`*` often: `calc(var(--done) / var(--total) * 100%)`, `rgb(0 0 0 / 50%)`, `aspect-ratio: 16 / 9`,
+`grid-row: 1 / 3`. A private app's progress bar, `style:--done={"52 / 96"}`, stayed full, and
+D-126 told videos to keep their arithmetic in the stylesheet.
+
+**Options.**
+1. As it was.
+2. `/` and `*` allowed, but not as a comment (`/*` or `*/`).
+3. The same, and a warning on the console in dev for a value dropped.
+
+**Choice.** 2. A warning (3) would help for what is still dropped; it needs a dev-only path from
+the platform's `Html` to the console, left for later.
+
+**API.** No change of API. `Html.safe_css` also keeps `*` and `/`, unless the value holds `/*` or
+`*/`.
+
+**Why.** Neither can end a declaration or call a function that loads something, the two things
+the check is for. A comment could: in a server-written `style` attribute, `/*` hides every
+declaration after it until a `*/`, so a comment stays out.
+
+**Costs.** None found: a value from data still can't reach another declaration or load anything.
+
+**Reversible:** yes.
+
+**Tests.** `web/platform/Html.roc`'s expects: `52 / 96`, `calc(var(--a) / 3 * 100%)` and
+`rgb(0 0 0 / 50%)` kept; `1px /* x`, `red */` and `1px/*x*/` dropped.

@@ -144,7 +144,7 @@ view! = |_|
 				<code>xml:lang</code>, <code>xmlns:</code>, written as they are): <code>@click</code>,
 				<code>bind:value</code>, <code>use:</code> and the like are refused, with what to write.
 				A <code>style:</code> value is dropped if it holds anything but
-				letters, digits, spaces and <code>.,%#()-+</code>, or calls a CSS function that could load something
+				letters, digits, spaces and <code>.,%#()-+*/</code>, holds a comment (<code>/*</code>), or calls a CSS function that could load something
 				(<code>rgb()</code>, <code>calc()</code>, <code>var()</code> and other computing functions are fine;
 				<code>url()</code> is not). URL attributes (<code>href</code>, <code>src</code>,
 				<code>action</code> and a few more) take only <a href={"${Paths.safety}#urls"}>safe URLs</a>.
