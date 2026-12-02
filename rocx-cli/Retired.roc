@@ -100,7 +100,10 @@ Retired := [].{
 	## A rule's rewrite, which `rocx check --fix` makes where the move is certain (`fixed`): each is
 	## made only in a module the rule finds something in, only where the rule looks, and only in a
 	## shape whose new form is known to be right; anything else stays the rule's message.
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole]
+	##
+	## `Phrases`: each `old` of `phrases` in the code (where a name starts, or anywhere when it
+	## starts with `.`, a method's call) becomes its `new`.
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -513,8 +516,14 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.11.30", found: anywhere(["Html.flag(", "Html.flag_of("]), said: "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup", rewrite: Some(Flag) },
 		{ since: "2026.12.02", found: anywhere(["Db.backend!("]), said: "Db.backend! is gone (D-207): Db.engine!({}) is the one, Postgres, Sqlite, Turso or None, and Turso runs SQLite's SQL: match Db.engine!({}) { Postgres => … Sqlite | Turso => … None => … }", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["Kv.swap!("]), said: "Kv.swap! is gone (D-207): Kv.update!(key, start, |was| Ok({ value: next, out: answer }), opts) reads, changes and keeps a value as one step, reading again when another changed it first; Err(why) from the change writes nothing, and the call answers Refused(why)", rewrite: None },
-		{ since: "2026.12.01", found: anywhere(["Html.on_frame("]), said: "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])", rewrite: None },
+		{ since: "2026.12.01", found: anywhere(["Html.on_frame("]), said: "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or create_effect!(moving!, |on| if on { on_frame!(|ms| …) }) while moving!() is true (import pf.Solid exposing [create_effect!, on_frame!])", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(old_http), said: fetch, rewrite: None },
+		{ since: "2026.12.02", found: anywhere(["set_interval_with!"]), said: "set_interval_with! is gone (D-208): start the interval in an effect's apply, which the next apply's cleanups stop: create_effect!(running!, |on| if on { _ = set_interval!(ms, tick!) }), running! a memo or a signal (import pf.Solid exposing [create_effect!, set_interval!])", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(["on_frame_with!"]), said: "on_frame_with! is gone (D-208): start the frames in an effect's apply, which the next apply's cleanups stop: create_effect!(moving!, |on| if on { on_frame!(|ms| …) }), moving! a memo or a signal (import pf.Solid exposing [create_effect!, on_frame!])", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(["equals: |_, _| Bool.False"]), said: "create_signal_with!'s equals is a tag now (D-208), as Solid's equals: false or a function: equals: Never writes whatever it is given, equals: By(|a, b| …) compares", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(["create_signal_with!("]) and anywhere(["equals: |"]), said: "create_signal_with!'s equals is a tag now (D-208): equals: By(|a, b| …) compares with the function, equals: Never writes whatever it is given (Solid's equals: false)", rewrite: None },
+		{ since: "2026.12.02", found: anywhere([".retry!(Bool.True)"]), said: "Leave.retry! takes a tag now (D-208): leave.retry!(Force) goes without asking the listeners again, leave.retry!(AskAgain) asks them", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere([".retry!(Bool.False)"]), said: "Leave.retry! takes a tag now (D-208): leave.retry!(AskAgain) asks the listeners again, leave.retry!(Force) goes without", rewrite: Some(Phrases) },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
 		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)", rewrite: Some(Device) },
 		{ since: "2026.11.30", found: anywhere(of(names.guard, "feature(")), said: "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)", rewrite: Some(Flags) },
@@ -661,7 +670,7 @@ fixed_rules = |source, reading, plan| {
 	)
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Phrases] {
 		if wanted.contains(rewrite) {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
@@ -728,7 +737,44 @@ rewritten = |rewrite, mod| {
 		ClientIds => { edits: client_ids(mod), needs: [] }
 		AiModel => { edits: ai_models(mod), needs: [] }
 		OptionalAttr | EqualsHole => none
+		Phrases => { edits: phrases.join_map(|phrase| phrased(mod, phrase)), needs: [] }
 	}
+}
+
+## The `Phrases` rewrite: each `old` in code becomes `new`, the change said as `said`. Only where
+## the move is certain: the same words always mean the same new ones.
+phrases : List({ old : Str, new : Str, said : Str })
+phrases = [
+	{ old: "equals: |_, _| Bool.False", new: "equals: Never", said: "equals: |_, _| Bool.False → equals: Never (D-208)" },
+	{ old: ".retry!(Bool.True)", new: ".retry!(Force)", said: "leave.retry!(Bool.True) → leave.retry!(Force) (D-208)" },
+	{ old: ".retry!(Bool.False)", new: ".retry!(AskAgain)", said: "leave.retry!(Bool.False) → leave.retry!(AskAgain) (D-208)" },
+]
+
+## Each `phrase.old` in the module's code, as an edit to `phrase.new`: found in the code with its
+## strings blanked (`mod.code`), as `old`'s are, and kept where the text there is `old` itself.
+phrased : Module, { old : Str, new : Str, said : Str } -> List(Edit)
+phrased = |mod, phrase| {
+	old = phrase.old.to_utf8()
+	length = old.len()
+	blanked = Str.from_utf8_lossy(Text.blank_code(old, []))
+	ats =
+		if phrase.old.starts_with(".") {
+			wanted = blanked.to_utf8()
+			var $found = []
+			var $i = 0
+			while $i + length <= mod.code.len() {
+				if Text.starts_with_at(mod.code, wanted, $i) {
+					$found = $found.append($i)
+					$i = $i + length
+				} else {
+					$i = $i + 1
+				}
+			}
+			$found
+		} else {
+			names_at(mod.code, blanked)
+		}
+	ats.keep_if(|at| Text.slice(mod.raw, at, at + length) == old).map(|at| { from: at, to: at + length, text: phrase.new, said: phrase.said })
 }
 
 ## Whether the module imports `name` of the package in `folder` as itself (`import pf.Server`, or
@@ -1542,7 +1588,11 @@ expect Retired.problems("answer = Server.without_cookie(given, \"session\")\n", 
 expect Retired.problems("x = Html.void(\"input\", [Html.flag(\"checked\", on), Html.flag_of(\"disabled\", || busy!())])\n", roc).len() == 1
 expect Retired.problems("x = Html.attr(\"checked\", on)\ny = Html.flagged(1)\n", roc).is_empty()
 expect Retired.problems("x = Html.element(\"i\", [Html.on_frame(tick!)], [])\n", roc).len() == 1
-expect Retired.problems("on_frame!(tick!)\non_frame_with!(tick!, { running: moving! })\n", roc).is_empty()
+expect Retired.problems("on_frame!(tick!)\ncreate_effect!(moving!, |on| if on { on_frame!(tick!) })\n", roc).is_empty()
+expect Retired.problems("on_frame_with!(tick!, { running: moving! })\nset_interval_with!(9, tick!, { running: on! })\n", roc).map(|found| found.line) == [1, 2]
+expect Retired.problems("(t!, set_t!) = create_signal_with!(Stopped, { equals: |a, b| a.id == b.id })\n", roc).len() == 1
+expect fix("(t!, set_t!) = create_signal_with!(Stopped, { equals: |_, _| Bool.False })\nx = leave.retry!(Bool.True)\ny = leave.retry!(Bool.False)\n") == "(t!, set_t!) = create_signal_with!(Stopped, { equals: Never })\nx = leave.retry!(Force)\ny = leave.retry!(AskAgain)\n"
+expect Retired.problems("(t!, set_t!) = create_signal_with!(Stopped, { equals: Never })\nleave.retry!(Force)\n", roc).is_empty()
 expect Retired.problems("import pf.Http\n\nres = Http.send!(Http.get(url), Http.defaults)\n", roc).map(|found| found.line) == [3]
 expect Retired.problems("import pf.Http as Client\n\nres = Client.send!(request, { ..Client.defaults, timeout_ms: 5 })\n", roc).len() == 1
 expect Retired.problems("import pf.Http\n\nres : Http.Response\nres = Http.fetch!(url, {})?\n", roc).is_empty()

@@ -120,7 +120,7 @@ view! = |_|
 						(<code>count!()</code>) and tracks the read; a setter, <code>set_count!</code>, writes a new
 						one. Its type is fixed when it is made. Given a value <code>==</code> the one it has, the setter
 						tells no one, so its value is data; for one that holds a function (a timer's <code>clear!</code>),
-						<code>create_signal_with!</code> takes Solid's <code>equals</code>.
+						<code>{"create_signal_with!(value, { equals: Never })"}</code> takes Solid's <code>equals</code>.
 					</p>
 				</Feature>
 				<Feature title="A hole">
@@ -685,7 +685,7 @@ view! = |_|
 				<li>
 					<code>{"navigate!(Paths.blog_slug({ slug }))"}</code> (<code>import pf.Router exposing [navigate!]</code>,
 					Solid Router's <code>useNavigate</code>) goes there once the handler ends;
-					<code>{"navigate_with!(to, { replace, scroll })"}</code> takes Solid Router's options. A handler that
+					<code>{"navigate_with!(to, { replace: Bool.True })"}</code> takes Solid Router's options, any left out. A handler that
 					waits and runs again navigates once. Navigating while rendering fails.
 				</li>
 				<li>
@@ -714,9 +714,9 @@ view! = |_|
 					<strong>Timers.</strong> <code>set_interval!(ms, tick!)</code> runs <code>tick!</code> every
 					<code>ms</code> milliseconds; <code>set_timeout!(ms, done!)</code> runs <code>done!</code> once after
 					<code>ms</code>. Each returns a <code>clear!</code>, and stops by itself when what started it goes
-					(<a href="#effects">effects, cleanups and timers</a>). <code>{"set_interval_with!(ms, tick!, { running })"}</code>
-					ticks only while <code>running</code> is true, as <code>on_frame_with!</code> runs frames: a poll while a
-					job runs, a clock while a timer is on.
+					(<a href="#effects">effects, cleanups and timers</a>). One that ticks only while something holds (a
+					poll while a job runs, a clock while a timer is on) is started in an effect's <code>apply</code>:
+					<code>{"create_effect!(running!, |on| if on { _ = set_interval!(ms, tick!) })"}</code>.
 				</li>
 				<li>
 					<strong>The time.</strong> <code>{"Time.now_millis!({})"}</code> and <code>{"Time.now_nanos!({})"}</code>
@@ -758,7 +758,7 @@ view! = |_|
 			</p>
 			<Code
 				title="rocx"
-				source={"import pf.Solid exposing [create_signal!, create_effect!, on_cleanup!, set_interval_with!]\n\n(heard!, set_heard!) = create_signal!(0.U64)\ncreate_effect!(\n\t|| room!(),\n\t|room| {\n\t\t# the room's stream, while this is on the page; another when the room changes\n\t\tEndpoint.listen!(Api.events_room({ room }), |_| set_heard!(heard!() + 1))\n\t\ton_cleanup!(|| set_heard!(0))\n\t},\n)\n\n(seconds!, set_seconds!) = create_signal!(0.U64)\n# a tick a second while running: an effect starts it, and its next apply's cleanups stop it\nset_interval_with!(1000, || set_seconds!(seconds!() + 1), { running: running! })"}
+				source={"import pf.Solid exposing [create_signal!, create_effect!, on_cleanup!, set_interval!]\n\n(heard!, set_heard!) = create_signal!(0.U64)\ncreate_effect!(\n\t|| room!(),\n\t|room| {\n\t\t# the room's stream, while this is on the page; another when the room changes\n\t\tEndpoint.listen!(Api.events_room({ room }), |_| set_heard!(heard!() + 1))\n\t\ton_cleanup!(|| set_heard!(0))\n\t},\n)\n\n(seconds!, set_seconds!) = create_signal!(0.U64)\n# a tick a second while running: an effect starts it, and its next apply's cleanups stop it\ncreate_effect!(running!, |on| if on { _ = set_interval!(1000, || set_seconds!(seconds!() + 1)) })"}
 				numbers={Bool.False}
 			/>
 			<ul>
@@ -792,7 +792,7 @@ view! = |_|
 				<li>
 					<strong><code>{"on_frame!(|ms| …)"}</code> runs every animation frame</strong>, given the
 					milliseconds since the last (at most 100), from when the component is on the page until it goes; in
-					an effect's <code>apply</code>, until the next. <code>{"on_frame_with!(|ms| …, { running: moving! })"}</code>
+					an effect's <code>apply</code>, until the next. <code>{"create_effect!(moving!, |on| if on { on_frame!(|ms| …) })"}</code>
 					runs frames only while <code>moving!()</code> is true, so a page where nothing moves asks for none:
 					<code>{"moving! = create_memo!(|| drawn!() != goal!())"}</code>. The
 					<a href={"${Paths.showcase}#snake"}>showcase's games</a> and the
@@ -1214,7 +1214,7 @@ view! = |_|
 					<thead><tr><th>Solid 2.0</th><th>Roc Solid</th></tr></thead>
 					<tbody>
 						<tr><td><code>{"const [n, setN] = createSignal(0)"}</code></td><td><code>{"(n!, set_n!) = create_signal!(0)"}</code></td></tr>
-						<tr><td><code>{"createSignal(timer, { equals: false })"}</code></td><td><code>{"create_signal_with!(timer, { equals: |_, _| Bool.False })"}</code></td></tr>
+						<tr><td><code>{"createSignal(timer, { equals: false })"}</code></td><td><code>{"create_signal_with!(timer, { equals: Never })"}</code></td></tr>
 						<tr><td><code>{"setN((n) => n + 1)"}</code></td><td><code>{"update!(n!, set_n!, |n| n + 1)"}</code>, in a handler</td></tr>
 						<tr><td><code>{"const user = createMemo(() => …)"}</code></td><td><code>{"user! = create_memo!(|| …)"}</code></td></tr>
 						<tr><td><code>refresh(user)</code></td><td><code>refresh!(user!)</code></td></tr>
@@ -1245,7 +1245,7 @@ view! = |_|
 						<tr><td><code>{"onSettled(() => …)"}</code> (<code>onMount</code> before 2.0)</td><td><code>{"on_settled!(|| …)"}</code></td></tr>
 						<tr><td><code>{"const id = setInterval(tick, 1000)"}</code>, <code>{"onCleanup(() => clearInterval(id))"}</code></td><td><code>{"clear! = set_interval!(1000, tick!)"}</code>, cleared with what started it</td></tr>
 						<tr><td><code>{"setTimeout(done, 400)"}</code>, <code>clearTimeout(id)</code></td><td><code>{"clear! = set_timeout!(400, done!)"}</code>, <code>clear!()</code></td></tr>
-						<tr><td><code>{"createRAF((t) => …)"}</code> (Solid Primitives), started and stopped by hand</td><td><code>{"on_frame!(|ms| …)"}</code>; <code>{"on_frame_with!(|ms| …, { running: moving! })"}</code> while a signal says so</td></tr>
+						<tr><td><code>{"createRAF((t) => …)"}</code> (Solid Primitives), started and stopped by hand</td><td><code>{"on_frame!(|ms| …)"}</code>, in an effect's <code>apply</code> while a signal says so</td></tr>
 						<tr><td><code>{"onClick={(e) => { e.preventDefault(); go() }}"}</code></td><td><code>{"on:click.prevent={go!}"}</code></td></tr>
 						<tr><td><code>{"makeEventListener(document, \"keydown\", …)"}</code> (Solid Primitives)</td><td><code>{"<Document on:keydown.Mod+K={open!} />"}</code></td></tr>
 						<tr><td><code>{"new Audio(url).play()"}</code></td><td><code>{"Audio.play!(url)"}</code> (<code>import device.Audio</code>)</td></tr>
@@ -1260,7 +1260,7 @@ view! = |_|
 						<tr><td><code>{"<form action={toggle.with(todo.id)} method=\"post\">"}</code></td><td><code>{"<form action={Endpoint.url_of(toggle.with_query([(\"id\", todo.id.to_str())]))} method=\"post\">"}</code></td></tr>
 						<tr><td><code>submission.retry()</code></td><td><code>{"submission.retry!()"}</code>, <code>{"moves.retry!(id)"}</code></td></tr>
 						<tr><td><code>{"return json(card, { revalidate: getBoard.key })"}</code></td><td><code>{"Router.revalidate!([Endpoint.url_of(Api.get_board({}))])"}</code>, in the endpoint's handler</td></tr>
-						<tr><td><code>{"const navigate = useNavigate(); navigate(\"/blog/hello\", { replace: true })"}</code></td><td><code>{"navigate_with!(Paths.blog_slug({ slug: \"hello\" }), { replace: Bool.True, scroll: Bool.True })"}</code>, in a handler; a plain <code>{"<a href>"}</code> navigates in place, as Solid Router's does</td></tr>
+						<tr><td><code>{"const navigate = useNavigate(); navigate(\"/blog/hello\", { replace: true })"}</code></td><td><code>{"navigate_with!(Paths.blog_slug({ slug: \"hello\" }), { replace: Bool.True })"}</code>, in a handler; a plain <code>{"<a href>"}</code> navigates in place, as Solid Router's does</td></tr>
 						<tr><td><code>useIsRouting()</code>, <code>useLocation()</code></td><td><code>{"Router.is_routing!({})"}</code>, <code>{"Router.location!({})"}</code>, both tracked</td></tr>
 						<tr><td><code>{"const [params, set] = useSearchParams(); set({ days: 30 })"}</code></td><td><code>{"search = use_search_params!({})"}</code>, <code>{"search.set!([(\"days\", \"30\")])"}</code>, in a handler</td></tr>
 						<tr><td><code>{"<A href=\"/lists/7\" activeClass=\"current\" end>"}</code></td><td><code>{"<a href={Paths.lists_id({ id })}>"}</code>, styled by <code>{"a[aria-current=\"page\"]"}</code> (at its path) or <code>{"a[aria-current]"}</code> (under it too): every link is marked</td></tr>
@@ -1323,7 +1323,7 @@ view! = |_|
 					equal write to a signal runs nothing, and a memo computed again to an equal value tells no one, as
 					Solid's do, so what they hold is data (a type of one's own needs its <code>is_eq</code>). A value
 					that doesn't compare, a timer's <code>clear!</code>, goes in
-					<code>{"create_signal_with!(value, { equals: |_, _| Bool.False })"}</code>.
+					<code>{"create_signal_with!(value, { equals: Never })"}</code>.
 				</li>
 			</ul>
 

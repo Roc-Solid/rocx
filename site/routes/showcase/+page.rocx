@@ -68,8 +68,8 @@ view! = |_|
 			<FeatureGrid>
 				<Feature title="Time is a handler">
 					<p>
-						<code>{"on_frame_with!(|ms| send!(Frame(ms)), { running: flying! })"}</code>, in the component's
-						body, runs its handler every animation frame, given the milliseconds since the last, while
+						<code>{"create_effect!(flying!, |on| if on { on_frame!(|ms| send!(Frame(ms))) })"}</code>, in the
+						component's body, runs its handler every animation frame, given the milliseconds since the last, while
 						<code>flying!()</code> is true. The snake's runs only while you play, so a paused game, like an
 						empty sky, runs no frames.
 					</p>

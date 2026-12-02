@@ -26,7 +26,7 @@ Remap := [].{
 	## What it adds to a report that a signal's value can't be compared (D-145): `create_signal!`'s
 	## setter compares the value it is given with the one the signal has.
 	signal_hint : Str
-	signal_hint = "Hint: create_signal!'s setter compares the value it is given with the one the signal has (==, D-145), so the value must compare. For a value that holds a function (a timer's clear!, a Leave) or a type without is_eq, write create_signal_with!(value, { equals: |_, _| Bool.False }), which writes whatever it is given; or give the type an is_eq."
+	signal_hint = "Hint: create_signal!'s setter compares the value it is given with the one the signal has (==, D-145), so the value must compare. For a value that holds a function (a timer's clear!, a Leave) or a type without is_eq, write create_signal_with!(value, { equals: Never }), which writes whatever it is given; or give the type an is_eq."
 
 	## What it adds to a report that `Html.token` was given a `Bool` (D-180): an `aria-*` attribute
 	## (or `draggable`, `spellcheck`, `contenteditable`, `translate`) given one.

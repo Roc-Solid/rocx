@@ -3,12 +3,12 @@ import Context
 
 ## Solid 2.0's primitives, as Roc names them: `createSignal` is `create_signal!`, and so on. A read
 ## is an accessor (`count!()`), and it is tracked: a computation that reads it runs again when it
-## changes. The browser's timers are here too (`set_interval!`, `set_timeout!`, and
-## `set_interval_with!` for one that ticks only while something holds), each stopped by the `clear!`
-## it answers, or when what started it goes, and the display's frames (`on_frame!`,
-## `on_frame_with!`), which stop when what started them goes.
+## changes. The browser's timers are here too (`set_interval!`, `set_timeout!`), each stopped by the
+## `clear!` it answers, or when what started it goes, and the display's frames (`on_frame!`), which
+## stop when what started them goes. One only while something holds is started in an effect's
+## `apply` (`set_interval!`'s example).
 ##
-##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_optimistic_store!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, untrack!, use_context!, set_interval!, set_interval_with!]
+##     import pf.Solid exposing [create_signal!, update!, create_memo!, create_selector!, create_optimistic!, create_optimistic_store!, create_effect!, create_render_effect!, create_effect_with!, on_cleanup!, on_settled!, refresh!, is_pending!, untrack!, use_context!, set_interval!]
 ##
 ##     (count!, set_count!) = create_signal!(0.U64)
 ##     doubled! = create_memo!(|| count!() * 2)
@@ -27,19 +27,25 @@ Solid := [].{
 	## a type of one's own needs its `is_eq`). For a value that doesn't (a timer's `clear!`), see
 	## `create_signal_with!`.
 	create_signal! : a => ((() => a), (a => {})) where [a.is_eq : a, a -> Bool]
-	create_signal! = |value| Solid.create_signal_with!(value, { equals: |a, b| a == b })
+	create_signal! = |value| Solid.create_signal_with!(value, { equals: By(|a, b| a == b) })
 
-	## A signal with its options (Solid's `createSignal(value, { equals })`): `equals` says whether
-	## the value given to the setter is the one it has (the handler's writes so far applied), and
-	## then the setter writes nothing. `|_, _| Bool.False` writes whatever it is given, as Solid's
-	## `equals: false` does: for a value that doesn't compare, a function in it (a timer's `clear!`)
-	## or a type of one's own without `is_eq`.
+	## A signal with its options (Solid's `createSignal(value, { equals })`): `equals` says when the
+	## value given to the setter is the one it has (the handler's writes so far applied), and then
+	## the setter writes nothing. `Never` (Solid's `equals: false`) writes whatever it is given: for
+	## a value that doesn't compare, a function in it (a timer's `clear!`) or a type of one's own
+	## without `is_eq`. `By(same)` compares with `same` (Solid's `equals: (prev, next) => …`): true
+	## when they are the same, so nothing is written.
 	##
-	##     (timer!, set_timer!) = create_signal_with!(Stopped, { equals: |_, _| Bool.False })
+	##     (timer!, set_timer!) = create_signal_with!(Stopped, { equals: Never })
 	##     start! = || set_timer!(Running(set_interval!(1000, tick!)))
-	create_signal_with! : a, { equals : a, a -> Bool } => ((() => a), (a => {}))
+	##     (card!, set_card!) = create_signal_with!(first, { equals: By(|a, b| a.id == b.id) })
+	create_signal_with! : a, { equals : [Never, By((a, a -> Bool))] } => ((() => a), (a => {}))
 	create_signal_with! = |value, options| {
-		equals = options.equals
+		equals = |old, new|
+			match options.equals {
+				Never => Bool.False
+				By(same) => same(old, new)
+			}
 		id = Host.signal_new!(Box.box(|| value))
 		read! = || {
 			current = Box.unbox(Host.signal_get!(id))
@@ -379,30 +385,17 @@ Solid := [].{
 	##     (seconds!, set_seconds!) = create_signal!(0)
 	##     stop! = set_interval!(1000, || set_seconds!(seconds!() + 1))
 	##
-	## An interval only while something holds is `set_interval_with!`.
+	## An interval only while something holds (a poll while a job runs) is started in an effect's
+	## `apply`: it starts when what `compute` answers turns true, and the next `apply`'s cleanups stop
+	## it. A memo (or a signal) compares, so the effect runs again only when that changes, not each
+	## time what the memo reads does:
+	##
+	##     running! = create_memo!(|| job!().running)
+	##     create_effect!(running!, |on| if on { _ = set_interval!(2_500, || refresh!(job!)) })
 	set_interval! : U64, (() => {}) => (() => {})
 	set_interval! = |ms, tick!| {
 		id = Host.interval!(ms, Box.box(|| handled!(tick!)))
 		|| Host.clear_timer!(id)
-	}
-
-	## Runs `tick!` every `ms` milliseconds while `running` (an accessor: a signal's or a memo's, or a
-	## function of them) says so (D-192), as `on_frame_with!` runs frames: the interval starts when it
-	## turns true and stops when it turns false, starting again, from a whole `ms`, when it turns true
-	## again, and stops with what started it, as `set_interval!`'s does. `running` is compared, so the
-	## interval isn't restarted while it stays true, whatever it reads changes. Between, nothing ticks.
-	## A poll while a job runs:
-	##
-	##     set_interval_with!(2_500, || refresh!(job!), { running: || job!().running })
-	set_interval_with! : U64, (() => {}), { running : () => Bool } => {}
-	set_interval_with! = |ms, tick!, options| {
-		running! = Solid.create_memo!(options.running)
-		Solid.create_effect!(
-			|| running!(),
-			|on| if on {
-				_ = Solid.set_interval!(ms, tick!)
-			},
-		)
 	}
 
 	## Runs `done!` once, `ms` milliseconds from now, as a handler runs: its `clear!`, which calls
@@ -429,30 +422,14 @@ Solid := [].{
 	##     on_frame!(|ms| set_angle!(angle!() + ms * 0.36))
 	##
 	## Solid has no frame primitive; this is Solid Primitives' `createRAF`, started at once, with its
-	## cleanup built in.
-	on_frame! : (F64 => {}) => {}
-	on_frame! = |tick!| Host.frames!(Box.box(|| handled!(|| tick!(frame_ms(Host.event_value!({}))))))
-
-	## Frames only while `running` (an accessor: a signal's or a memo's, passed as it is) says so:
-	## `on_frame!` from when it turns true, stopped when it turns false, so a page where nothing moves
-	## asks for no frames. Each run begins again: its first `ms` is 16.7. `running` is compared, so
-	## frames don't start again while it stays true.
+	## cleanup built in. Frames only while something holds (a glide while what is drawn isn't where
+	## it goes), so a page where nothing moves asks for none, are started in an effect's `apply`, as
+	## an interval is (`set_interval!`): each run begins again, its first `ms` 16.7.
 	##
 	##     moving! = create_memo!(|| drawn!() != goal!())
-	##     on_frame_with!(|ms| set_drawn!(glide(drawn!(), goal!(), ms)), { running: moving! })
-	on_frame_with! : (F64 => {}), { running : () => Bool } => {}
-	on_frame_with! = |tick!, options| {
-		running! = Solid.create_memo!(options.running)
-		Solid.create_effect!(
-			|| running!(),
-			|on|
-				if on {
-					Solid.on_frame!(tick!)
-				} else {
-					{}
-				},
-		)
-	}
+	##     create_effect!(moving!, |on| if on { on_frame!(|ms| set_drawn!(glide(drawn!(), goal!(), ms))) })
+	on_frame! : (F64 => {}) => {}
+	on_frame! = |tick!| Host.frames!(Box.box(|| handled!(|| tick!(frame_ms(Host.event_value!({}))))))
 }
 
 handled! : (() => {}) => Str

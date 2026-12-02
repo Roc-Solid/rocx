@@ -1526,7 +1526,7 @@ window.hydrated = true;
 			assert.equal(await timers(), 0);
 			assert.equal(await kept(), idle);
 
-			// An interval while something holds (set_interval_with!): none until it does, one ticking
+			// An interval while something holds (started in an effect's apply): none until it does, one ticking
 			// while it does, none again once it doesn't, and one again when it does again.
 			await tab.click(".poll");
 			await tab.wait("Number(document.querySelector('.polled').textContent) >= 3");
@@ -1574,7 +1574,7 @@ window.hydrated = true;
 	});
 
 
-	test("frames (D-183): on_frame! runs a handler every animation frame for as long as its component lives, named by its first element; on_frame_with! while a signal says so; a handler can't start them; the server runs none", async () => {
+	test("frames (D-183): on_frame! runs a handler every animation frame for as long as its component lives, named by its first element; frames started in an effect while a signal says so; a handler can't start them; the server runs none", async () => {
 		const wasm = readFileSync(join(out, "frames.wasm"));
 		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
@@ -1628,7 +1628,7 @@ window.hydrated = true;
 			assert.deepEqual(await named(), [], "no frame told");
 			const idle = await tab.eval("window.runtime.kept.size");
 
-			// on_frame_with!: no frame until its signal says so, then frames, each run from 16.7 ms.
+			// Frames in an effect's apply: no frame until its signal says so, then frames, each run from 16.7 ms.
 			assert.equal(await number(".ran"), 0);
 			await tab.click(".run");
 			await tab.wait("Number(document.querySelector('.ran').textContent) >= 5");

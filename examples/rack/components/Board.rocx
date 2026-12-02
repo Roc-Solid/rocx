@@ -42,7 +42,7 @@ Board := [].{
 		(cursor!, set_cursor!) = create_signal!((Rack.centre, Rack.centre))
 		# Told every time it is set, even to what it was: a letter the set hasn't is dropped from the
 		# field as it is typed, and the field is written again without it.
-		(draft!, set_draft!) = create_signal_with!("", { equals: |_, _| Bool.False })
+		(draft!, set_draft!) = create_signal_with!("", { equals: Never })
 		(blanks!, set_blanks!) = create_signal!(Board.no_blanks)
 		# Whether the word as it is now was played and refused: its problem is said till it changes.
 		(tried!, set_tried!) = create_signal!(Bool.False)

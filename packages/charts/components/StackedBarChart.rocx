@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!, untrack!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_frame!, untrack!]
 import pf.Transition
 import charts.Band
 import charts.Ease
@@ -60,7 +60,12 @@ StackedBarChart := [].{
 		}
 		# Frames only while something moves: once the columns are where the data says, none.
 		moving! = create_memo!(|| drawn!() != goal!())
-		on_frame_with!(|ms| set_drawn!(StackedBarChart.glide(drawn!(), goal!(), ms, parts)), { running: moving! })
+		create_effect!(
+			moving!,
+			|on| if on {
+				on_frame!(|ms| set_drawn!(StackedBarChart.glide(drawn!(), goal!(), ms, parts)))
+			},
+		)
 		<figure class="stacked-chart">
 			<ul class="legend" aria-hidden="true">
 				{...props.series.map_with_index(|name, i|

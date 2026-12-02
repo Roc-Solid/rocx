@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!, untrack!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_frame!, untrack!]
 import charts.Ease
 import charts.Format
 import charts.Path
@@ -28,7 +28,12 @@ Sparkline := [].{
 		last! = || points!().last() ?? (right, bottom)
 		# Frames only while the line moves.
 		moving! = create_memo!(|| drawn!() != data!())
-		on_frame_with!(|ms| set_drawn!(Sparkline.glide(drawn!(), data!(), ms)), { running: moving! })
+		create_effect!(
+			moving!,
+			|on| if on {
+				on_frame!(|ms| set_drawn!(Sparkline.glide(drawn!(), data!(), ms)))
+			},
+		)
 		<svg class="sparkline" viewBox="0 0 120 32" role="img" aria-label={label!()}>
 			<path class="area" d={Path.smooth_area(points!(), 32.0)} />
 			<path class="line" d={Path.smooth(points!())} />

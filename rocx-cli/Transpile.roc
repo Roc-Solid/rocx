@@ -2731,7 +2731,7 @@ Transpile := [].{
 			None => Err(Transpile.fail(cfg, "${attr}: write on:event={a handler}, e.g. on:click={save!}", name_start))
 			Some({ event, takes }) =>
 				if event == "frame" or takes == "ms" {
-					Err(Transpile.fail(cfg, "${attr} is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])", name_start))
+					Err(Transpile.fail(cfg, "${attr} is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or create_effect!(moving!, |on| if on { on_frame!(|ms| …) }) while moving!() is true (import pf.Solid exposing [create_effect!, on_frame!])", name_start))
 				} else if event == "viewport" {
 					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:viewport={|view| …}, which gets what of the element shows (an Html.Viewport)", name_start)) else Ok({ event, takes, key: None })
 				} else if event == "inview" {

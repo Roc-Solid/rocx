@@ -6,14 +6,14 @@ import Host
 ## redirect, a change of the query alone, back and forward), and may stop it (`prevent!`), then let
 ## it go later (`retry!`), from another handler: an app's own "Discard your changes?" dialog.
 ##
-##     (leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: |_, _| Bool.False })
+##     (leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: Never })
 ##     use_before_leave!(|leave|
 ##         if dirty!() {
 ##             leave.prevent!()
 ##             set_leaving!(Ok(leave))
 ##         }
 ##     )
-##     <button on:click={|| match leaving!() { Ok(leave) => leave.retry!(Bool.True), Err(_) => {} }}>Discard</button>
+##     <button on:click={|| match leaving!() { Ok(leave) => leave.retry!(Force), Err(_) => {} }}>Discard</button>
 ##
 ## - `to`: where it goes, a path and its query as `Router.location!` writes them (`/lists/3?tab=done`,
 ##   the site's base left out); "" for a load (leaving the site, reloading, closing the tab), which
@@ -34,14 +34,21 @@ Leave := { id : U64, to : Str, from : { path : Str, query : Str }, options : { r
 	prevent! : Leave => {}
 	prevent! = |leave| Host.leave_prevent!(leave.id)
 
-	## Navigates where it was going after all (Solid Router's `retry`), from a handler, once it is
-	## done: a dialog's "Discard" button, long after the listener stopped it. With `force`, the
-	## listeners aren't asked again; without, they are, so one whose reason has gone (the form saved
-	## since) lets it go. Back and forward go there again in history, while the page is still on the
-	## entry it was left from (else to its URL). Anywhere but a handler it fails; on the server, no
-	## handler runs.
-	retry! : Leave, Bool => {}
-	retry! = |leave, force| Host.leave_retry!(leave.id, force)
+	## Navigates where it was going after all (Solid Router's `retry(force)`), from a handler, once
+	## it is done: a dialog's "Discard" button, long after the listener stopped it. `Force` goes
+	## without asking the listeners again (Solid's `retry(true)`); `AskAgain` asks them, so one whose
+	## reason has gone (the form saved since) lets it go (`retry()`). Back and forward go there again
+	## in history, while the page is still on the entry it was left from (else to its URL). Anywhere
+	## but a handler it fails; on the server, no handler runs.
+	retry! : Leave, [Force, AskAgain] => {}
+	retry! = |leave, how|
+		Host.leave_retry!(
+			leave.id,
+			match how {
+				Force => Bool.True
+				AskAgain => Bool.False
+			},
+		)
 
 	## A leave as the runtime tells it (`Host.event_value!`), a line each: its id, `to`, the path and
 	## the query it leaves, `replace` and `scroll` (`1` or `0`), `delta`, and whether a listener

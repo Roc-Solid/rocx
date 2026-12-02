@@ -21,7 +21,7 @@ view! = |{ params }| {
 		<p class="color-said">{Api.say!("color-${color!()}")}</p>
 		<button class="to-red" on:click={|| search.set!([("color", "red")])}>Red</button>
 		<button class="to-plain" on:click={|| search.set!([("color", "")])}>No color</button>
-		<button class="to-size" on:click={|| search.set_with!([("size", "m")], { replace: Bool.True, scroll: Bool.False })}>Size m, replacing</button>
+		<button class="to-size" on:click={|| search.set_with!([("size", "m")], { replace: Bool.True })}>Size m, replacing</button>
 		<form class="find" action={"/shop/${params.cat}/2"}>
 			<input name="color" value="blue" />
 			<button class="find-go">Find</button>

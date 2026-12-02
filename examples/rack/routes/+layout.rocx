@@ -22,7 +22,7 @@ import ../Generated/Styles
 ## shows under any base (the static copy's /rack/) with nothing to fetch.
 view! = |{ meta, children, .. }| {
 	path! = || Router.location!({}).path
-	(intl!, set_intl!) = create_signal_with!(Shell.words("en"), { equals: |_, _| Bool.False })
+	(intl!, set_intl!) = create_signal_with!(Shell.words("en"), { equals: Never })
 	(ready!, set_ready!) = create_signal!(Bool.False)
 	# The store intl's components read (`<Language>`, `use_context!`): a pick is kept on the device.
 	choose! = |tag| {

@@ -298,21 +298,21 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-084 A `.map`'s row is a template
 - D-094 A setter's function form: `update!`
 - D-109 A memo computed again to the same value tells no one
-- D-145 A signal given the value it has tells no one; `create_signal_with!` takes Solid's `equals`
+- D-145 A signal given the value it has tells no one; `create_signal_with!` takes Solid's `equals` (changed by D-208)
 - D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused (changed by D-180)
 - D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle (changed by D-181)
 - D-180 An attribute's kind comes from its value's type: a `Bool` makes a boolean attribute, and `name?=` is refused
 - D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
-- D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame`
-- D-192 `set_interval_with!`: an interval while something holds
+- D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame` (changed by D-208)
 - D-198 Where an element is on the screen: `on:inview` and `on:passing`
 - D-203 A style's value may divide and multiply
+- D-208 The web platform's API, cleaned up: values, not text; one way each
 
 ### Navigation and forms
 
 - D-018 Web platform: form actions (changed by D-030 and D-095)
 - D-030 Actions without a form, every submission, optimistic values
-- D-040 Client-side navigation (changed by D-086, D-095, D-119 and D-158)
+- D-040 Client-side navigation (changed by D-086, D-095, D-119, D-158 and D-208)
 - D-054 Solid Router's actions, createOptimistic, @solidjs/meta's head elements, form bodies in OpenAPI (changed by D-171)
 - D-086 Every link says where the page is; `<A>` is gone
 - D-095 A form to an endpoint is always sent with `fetch` (changed by D-118)
@@ -335,14 +335,14 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-100 A path is a page or an endpoint: a page's endpoints under `api/` (changed by D-172)
 - D-101 A page says its params' types: `Params : { id : I64 }`
 - D-102 An endpoint is read and sent by its own methods: `read!` and `send!` (changed by D-171)
-- D-103 Middleware by folder: `+middleware.roc`, groups, and guards that go with an endpoint (changed by D-116)
+- D-103 Middleware by folder: `+middleware.roc`, groups, and guards that go with an endpoint (changed by D-116 and D-208)
 - D-106 An answer of a handler's own is its `Ok`: `Try(Server.Response, Endpoint.Refusal)`
 - D-116 A plugin adds no routes: a package offers handlers, and every URL is a route file
-- D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500
+- D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500 (changed by D-208)
 
 ### The server
 
-- D-001 Binary request and response bodies (changed by D-041)
+- D-001 Binary request and response bodies (changed by D-041 and D-208)
 - D-002 Bodies streamed from elsewhere: `Forward`
 - D-006 App settings readable everywhere: `Env`
 - D-007 Cookie options (changed by D-123)

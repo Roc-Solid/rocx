@@ -14,7 +14,7 @@ Shuffle := [].{
 
 	view! : { roll! : () => {}, look! : () => Shuffle.Look, set_look! : Shuffle.Look => {}, children : List(Html) } => Html
 	view! = |{ roll!, look!, set_look!, children }| {
-		(auto!, set_auto!) = create_signal_with!(On(set_interval!(every, roll!)), { equals: |_, _| Bool.False })
+		(auto!, set_auto!) = create_signal_with!(On(set_interval!(every, roll!)), { equals: Never })
 		toggle! = ||
 			match auto!() {
 				On(clear!) => {

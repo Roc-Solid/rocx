@@ -30,7 +30,7 @@ Countdown := [].{
 		(left!, set_left!) = create_signal!(Countdown.left_of(view!()))
 		(over!, set_over!) = create_signal!(Bool.False)
 		# The interval's clear!, while it runs: what it calls to stop itself at zero.
-		(ticking!, set_ticking!) = create_signal_with!(Countdown.stopped, { equals: |_, _| Bool.False })
+		(ticking!, set_ticking!) = create_signal_with!(Countdown.stopped, { equals: Never })
 		create_effect!(
 			|| Countdown.left_of(view!()),
 			|from| {

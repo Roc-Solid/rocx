@@ -388,7 +388,7 @@ view! = |_|
 			<Heading id="moving">How they move</Heading>
 			<p>
 				A chart keeps what it has drawn in a <a href={"${Paths.components}#primitives"}>signal</a>, apart from
-				its data. While the two differ, <code>{"on_frame_with!(|ms| …, { running: moving! })"}</code> runs a
+				its data. While the two differ, <code>{"create_effect!(moving!, |on| if on { on_frame!(|ms| …) })"}</code> runs a
 				handler that, once per animation frame, moves the drawing a share of the remaining way
 				(<code>Ease.toward</code>). Once the drawing reaches the data, <code>moving!()</code> turns false and
 				the frames stop. The line under each demo counts them.

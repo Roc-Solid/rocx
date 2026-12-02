@@ -14,7 +14,7 @@ Timers := [].{
 	view! = |{}| {
 		# The stopwatch: tenths of a second, and, while it runs, its interval's clear!.
 		(tenths!, set_tenths!) = create_signal!(0.U64)
-		(watch!, set_watch!) = create_signal_with!(stopped, { equals: |_, _| Bool.False })
+		(watch!, set_watch!) = create_signal_with!(stopped, { equals: Never })
 		toggle! = ||
 			match watch!() {
 				Running(clear!) => {
@@ -28,7 +28,7 @@ Timers := [].{
 		# timeout waiting for that pause.
 		(draft!, set_draft!) = create_signal!("")
 		(query!, set_query!) = create_signal!("")
-		(search!, set_search!) = create_signal_with!(idle, { equals: |_, _| Bool.False })
+		(search!, set_search!) = create_signal_with!(idle, { equals: Never })
 		(keys!, set_keys!) = create_signal!(0.U64)
 		(searches!, set_searches!) = create_signal!(0.U64)
 		typed! = |text| {

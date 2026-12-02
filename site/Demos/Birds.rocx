@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_frame!]
 import device.Audio
 import Random
 
@@ -36,7 +36,12 @@ Birds := [].{
 		}
 		# Time flows only while there are birds: an empty sky asks for no frames.
 		flying! = create_memo!(|| wanted!() > 0)
-		on_frame_with!(|ms| send!(Frame(ms)), { running: flying! })
+		create_effect!(
+			flying!,
+			|on| if on {
+				on_frame!(|ms| send!(Frame(ms)))
+			},
+		)
 		<div class="flock">
 			<div class="flock-bar">
 				<div class="flock-size" role="group" aria-label="How many birds">

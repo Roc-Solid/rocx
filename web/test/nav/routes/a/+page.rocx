@@ -36,7 +36,7 @@ view! = |_| {
 		<p class="said">{Api.say!("a")}</p>
 		<p class="ticks">{ticks!().to_str()}</p>
 		<p class="heard">{Str.join_with(heard!(), ", ")}</p>
-		<button class="home-replacing" on:click={|| navigate_with!(Paths.root, { replace: Bool.True, scroll: Bool.True })}>Home, in this entry</button>
+		<button class="home-replacing" on:click={|| navigate_with!(Paths.root, { replace: Bool.True })}>Home, in this entry</button>
 		<div class="tall"></div>
 	</section>
 }

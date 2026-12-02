@@ -42,15 +42,22 @@ Search :: [Here].{
 	##
 	##     search.set!([("days", "30"), ("page", "")])
 	set! : Search, List((Str, Str)) => {}
-	set! = |search, changes| search.set_with!(changes, { replace: Bool.False, scroll: Bool.False })
+	set! = |search, changes| search.set_with!(changes, {})
 
-	## `set!`, saying whether the entry is replaced instead of a new one pushed, and whether the page
-	## scrolls to its top.
-	set_with! : Search, List((Str, Str)), { replace : Bool, scroll : Bool } => {}
-	set_with! = |_search, changes, { replace, scroll }| {
+	## `set_with!`'s options, each with its default when left out, as `set!` has them: `replace`
+	## replaces the entry instead of pushing one (`Bool.False`); `scroll` takes the page to its top
+	## (`Bool.False`: the scroll stays where it is).
+	SetOptions := { replace : Bool ?? Bool.False, scroll : Bool ?? Bool.False }
+
+	## `set!` with options (`SetOptions`): whether the entry is replaced instead of a new one pushed,
+	## and whether the page scrolls to its top.
+	##
+	##     search.set_with!([("size", "m")], { replace: Bool.True })
+	set_with! : Search, List((Str, Str)), SetOptions => {}
+	set_with! = |_search, changes, options| {
 		query = Search.text(Search.merged(Search.pairs(Search.query!({})), changes))
 		path = Search.path!({})
-		Host.navigate!(if (query.is_empty()) path else "${path}?${query}", replace, scroll)
+		Host.navigate!(if (query.is_empty()) path else "${path}?${query}", options.replace, options.scroll)
 	}
 
 	## A query (`days=7&tag=a+b`, without its `?`) as its pairs, decoded, in order.

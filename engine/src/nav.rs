@@ -61,7 +61,7 @@ pub struct Options {
     pub scroll: bool,
     /// Back: the history entry it goes to.
     pub pop: Option<usize>,
-    /// A `Leave.retry!(force)`'s: the leave listeners aren't asked.
+    /// A `Leave.retry!(Force)`'s: the leave listeners aren't asked.
     pub force: bool,
     /// Asked already (back, after its listeners let it go).
     pub asked: bool,

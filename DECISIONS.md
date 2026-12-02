@@ -26,7 +26,8 @@ commit. ARCHITECTURE.md's "Which decisions hold" is an index of the entries that
 
 ## D-001 Binary request and response bodies
 
-**Status.** Changed by D-041 (2026-11-22: the host hands a request over as one record).
+**Status.** Changed by D-041 (2026-11-22: the host hands a request over as one record) and D-208
+(2026-12-02: `Server.bytes` is `Server.response`'s `Bytes`).
 
 **Context.** The host read a request's body into a string (lossy UTF-8), `respond!` took it as
 `Str`, and an answer was text, a page or events. Any binary body was corrupted, both ways. An app
@@ -2306,7 +2307,8 @@ guess. **Reversible:** yes: `remote` and `local` without the reader read strings
 
 **Status.** Changed by D-086 (2026-11-26: `<A>` is gone), D-095 (2026-11-26: every form to an
 endpoint is sent with `fetch`), D-119 (2026-11-27: what a navigation keeps follows its document) and
-D-158 (2026-11-29: navigation is rocx-engine's).
+D-158 (2026-11-29: navigation is rocx-engine's) and D-208 (2026-12-02: `Leave.retry!` takes `Force`
+or `AskAgain`, and `navigate_with!`'s options have defaults).
 
 Accepted on 2026-11-23, with every recommendation of the design's §17 as the maintainer's answer:
 the page's own document (1a), plain `<a>` (2a), the old page kept until the document is in (3a), a
@@ -6430,7 +6432,9 @@ by hand.
 
 ## D-103 Middleware by folder: `+middleware.roc`, groups, and guards that go with an endpoint
 
-**Status.** Changed by D-116 (2026-11-27: `routes/+middleware.roc` is around every request again).
+**Status.** Changed by D-116 (2026-11-27: `routes/+middleware.roc` is around every request again)
+and D-208 (2026-12-02: `Middleware.when` takes an effectful predicate of the request and the
+context).
 
 The maintainer's call, after a review of where an app names middleware; changes D-079 (a page's
 middleware from the `+server.roc` beside it).
@@ -8801,7 +8805,7 @@ catch its return (RFC 8252 §8.6): what an App Link closes.
 
 ## D-145 A signal given the value it has tells no one; `create_signal_with!` takes Solid's `equals`
 
-**Status.** Current (2026-11-29).
+**Status.** Changed by D-208 (2026-12-02: `equals` is `Never` or `By(same)`).
 
 **Context.** A memo computed again to the same value tells no one (D-109), but a signal's setter
 queued its write whatever it was given, so `set_open!(Bool.True)` on an open panel ran every reader
@@ -10009,7 +10013,7 @@ journal's are 0.3 to 2 KB). What svg.rs can't draw yet is missing here too, as i
 
 ## D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500
 
-**Status.** Current (2026-11-29).
+**Status.** Changed by D-208 (2026-12-02: a database's `DbErr` and `BadRow` are refusals too).
 
 The maintainer's choice, from TODO.md's "Database errors sent to clients".
 
@@ -11585,7 +11589,7 @@ browser holding the `__Secure-` one is signed out once).
 
 ## D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame`
 
-**Status.** Current (2026-11-30).
+**Status.** Changed by D-208 (2026-12-02: `on_frame_with!` is gone: frames while something holds start in an effect).
 
 The maintainer's decision of 2026-11-30 (TODO.md's "Decided by the maintainer").
 
@@ -12180,7 +12184,7 @@ nothing; and `--fix` with `--sql` refused, a file git ignores and one rocx wrote
 
 ## D-192 `set_interval_with!`: an interval while something holds
 
-**Status.** Current (2026-12-01).
+**Status.** Superseded by D-208 (2026-12-02: the interval is started in an effect's apply).
 
 Added on the maintainer's suggestion, after an app polled an endpoint every few seconds while a
 job ran and wrote it twice: once as a timer that checked a flag on every tick and did nothing when
@@ -13118,3 +13122,112 @@ refusal writes nothing, a time to live renewed by an unchanged value); its Postg
 bound as a `real` and read back the same); Db.roc's expects (`encoded`, `Db.array` of decimals);
 rocx-cli/Retired.roc's expects; `just check`, `just test-server`, `just test-rocx`, and the
 examples moved (board, checkboxes, plate, uptime).
+
+## D-208 The web platform's API, cleaned up: values, not text; one way each
+
+**Status.** Current (2026-12-02).
+
+Approved by the maintainer from a review of the web platform's API, to be built by the agents; the
+maintainer's yardstick for each change: flexible first, then minimal (one way to do each thing,
+merging or removing is a win), then not surprising.
+
+**Context.** Several of the web platform's functions had grown a second way to do the same thing,
+or handed over text that its reader had to parse back:
+
+- An `<Errored>` fallback was given a `Str` (`GET /notes/9: 404: Not found`), and
+  `Errored.status_of` parsed the status back out of it.
+- `Middleware.when` took a pure predicate of the request alone, so a guard that depended on a
+  session or a flag (plate's sign-in gate) or on the context was written out by hand with
+  `Middleware.make` and `Middleware.run!`; notes and journal did so for "security headers but on
+  `/openapi.html`".
+- `Server.Request`'s `method` was a `Str`, compared with literals in packages, examples and the
+  routes rocx writes, where the server's own `Http.Method` was already a union.
+- `set_interval_with!` and `on_frame_with!` were each a memo, an effect and the base call; Solid
+  has neither. `create_signal_with!`'s `equals: |_, _| Bool.False` spelled Solid's `equals: false`
+  as a function. `Leave.retry!(Bool)` hid what the Bool meant. `navigate_with!` and
+  `Search.set_with!` made a caller give every option.
+- `Server.response(status, headers, text)` and `Server.bytes(status, headers, bytes)` were two
+  constructors of one thing, and 20 of their calls wrote the `content-type` header out by hand.
+- A handler that read the database mapped `NotFound`, `DbErr` and `BadRow` to refusals by hand: five
+  examples each kept a copy of the same `refusal` function, and each `?` on a store call went
+  through it (`.map_err(Store.refusal)?`).
+
+**Choice.** Each, as follows.
+
+1. **A failure is a value.** `Errored.Failure : [Refused({ method : Server.Method, url : Str, status
+   : U16, why : Str }), Failed(Str)]` is what a fallback is given (`fallback={|failure, retry!| …}`)
+   and what `create_effect_with!`'s `error` is given and may pass on (`Err(failure)`).
+   `Endpoint.read!`'s refusal is `Refused`; anything else (no answer, a body that isn't the type, a
+   failure of the page's own, the engine's) is `Failed(text)`. It crosses the engine as text it
+   doesn't read: `Errored.wire` writes a refusal as JSON (`{"refused":{…}}`) and anything else as
+   its text, `Errored.of` reads it back, and `Errored.text` says a failure for a person or a log.
+   `Errored.status_of` is gone; the root `<Errored>` rocx writes matches the failure (a refusal's
+   4xx, else 500) and hands the error page `Errored.text(failure)` as its `problem`, so
+   `+error.rocx` is as it was.
+2. **`Middleware.when(asked!, guard)`** takes `(Server.Request, context => Bool)`: effectful, and
+   given the context. `Middleware.when(|request, _| Server.changes(request), limit)`;
+   `Middleware.when(|_, _| !Session.open!({}), signed_in)`; `Guard.under` is one too.
+3. **`Server.Method : [Get, Head, Post, Put, Patch, Delete, Options, Other(Str)]`**, read once in
+   `Server.from_http` (`Server.method_of`, any case; `Other` in capitals), the same tags as
+   `Http.Method`, which is now `Server.Method` by name too; `Server.method_name` writes
+   one for a log line or a header. `Endpoint.not_allowed(request, [Post])`,
+   `Checks.methods([Get, Post], request.method)`, `Guard.methods([Get])`. The routes rocx writes
+   compare tags (`method == Get`). An endpoint's own `method` (Generated/Api's) stays text: it is
+   what the browser sends.
+4. **Solid's `_with`s.** `set_interval_with!` and `on_frame_with!` are gone; the composition is
+   documented where they were: `create_effect!(running!, |on| if on { … })`, with `running!` a memo
+   or a signal, which compare. `create_signal_with!`'s `equals : [Never, By((a, a -> Bool))]`, as
+   Solid's `equals: false | (prev, next) => boolean`. `navigate_with!` takes
+   `Router.NavigateOptions := { replace : Bool ?? Bool.False, scroll : Bool ?? Bool.True }`
+   (Solid Router's defaults) and `Search.set_with!` takes `Search.SetOptions` (`set!`'s: neither
+   replaces nor scrolls), so `navigate_with!(to, { replace: Bool.True })` is whole. The bases stay:
+   merging them would put `{}` on every call. `create_effect_with!` stays: its record is the effect
+   itself (`apply`, `error`), not options of `create_effect!`'s.
+5. **`Leave.retry!(Force)` and `Leave.retry!(AskAgain)`**, Solid Router's `retry(true)` and
+   `retry()`.
+6. **One constructor of an answer:** `Server.response : ResponseInit -> Response`, with
+   `ResponseInit := { status : U16 ?? 200, type : Str ?? "", headers : … ?? [], body : [Text(Str),
+   Bytes(List(U8))] ?? Text("") }`, as `new Response(body, init)`; `type`, when given, is the
+   `content-type`, sent before `headers`. `Server.bytes` is gone.
+7. **A database's errors are refusals.** `Endpoint.Refusal` has `DbErr(Str)` and `BadRow(Str)`
+   besides its `NotFound`: a handler `?`s a query, or an app's store function whose errors are
+   `Db`'s, and the pinned compiler's `?` widens the closed union into the refusal's. `DbErr` and
+   `BadRow` are logged with the request and answered with a plain 500, as `Failed` is; `NotFound`
+   is a 404. The examples' `refusal` functions are gone, and their stores keep their `Problem`
+   alias, the errors their functions answer.
+
+```roc
+<Errored fallback={|failure, retry!|
+	match failure {
+		Refused({ status: 404, .. }) => <p>No such board.</p>
+		_ => <p>{Errored.text(failure)} <button on:click={retry!}>Again</button></p>
+	}}>
+
+security = Middleware.when(|request, _| request.path != "/openapi.html", Guard.security_headers(Security.defaults))
+webhook_route! = |request, on_event!| if (request.method == Post) webhook!(on_event!, request) else Endpoint.not_allowed(request, [Post])
+create_effect!(moving!, |on| if on { on_frame!(|ms| set_drawn!(glide(drawn!(), goal!(), ms))) })
+(timer!, set_timer!) = create_signal_with!(Stopped, { equals: Never })
+Server.response({ type: "application/xml; charset=utf-8", body: Text(Xml.sitemap(pages)) })
+get! = |{ params, .. }| Ok(Store.note!(params.id)?)
+```
+
+**Moved.** Every caller in the repository: the examples, the packages, the site, the tests,
+templates/app and `agents/`. `rocx check` names each old form at its line (`Retired`), and
+`rocx check --fix` rewrites those that are mechanical: `Server.response`/`Server.bytes` with three
+arguments, `request.method == "GET"` and `!=`, `Endpoint.not_allowed(request, ["POST"])`,
+`Middleware.when(Server.changes, …)`, `equals: |_, _| Bool.False`, and `leave.retry!(Bool.True)`
+and `(Bool.False)` (one rewrite, `Phrases`, of literal phrases found in code). `Errored.status_of`,
+`set_interval_with!`, `on_frame_with!` and an `equals` function are named with what to write.
+
+**Why.** Each failure, method and option is a value the compiler checks: a match on a failure's
+status or on a method covers its cases, and a typo is a compile error, not a fall into `_`. One
+constructor, one guard combinator and one timer each make the right way the only one.
+
+**Costs.** A fallback that shows the failure writes `Errored.text(failure)`. A request's method in
+a log line is `Server.method_name(request.method)`. A unique constraint's violation is still a
+`DbErr`, so a 500 (D-207 left a `Conflict` tag out); a handler that means a 409 matches it first.
+
+**Reversible:** yes, each part apart.
+
+**Tests.** `just check`, `just test-rocx`, `just test-web`, `just test-server`, `just conformance`,
+`just examples` for the examples moved.

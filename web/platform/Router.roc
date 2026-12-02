@@ -36,12 +36,17 @@ Router := [].{
 	navigate! : Str => {}
 	navigate! = |to| Host.navigate!(to, Bool.False, Bool.True)
 
-	## `navigate!` with Solid Router's options: `replace` replaces the history entry instead of
-	## pushing one; `scroll: Bool.False` leaves the scroll where it is (else the new page starts at
-	## the top, or at the element its hash names).
+	## `navigate_with!`'s options, Solid Router's `NavigateOptions`, each with its default when left
+	## out: `replace` replaces the history entry instead of pushing one (`Bool.False`); `scroll:
+	## Bool.False` leaves the scroll where it is (`Bool.True`: the new page starts at the top, or at
+	## the element its hash names).
+	NavigateOptions := { replace : Bool ?? Bool.False, scroll : Bool ?? Bool.True }
+
+	## `navigate!` with Solid Router's options (`NavigateOptions`), those left out as `navigate!` has
+	## them.
 	##
-	##     navigate_with!(Paths.lists_id({ id: list.id }), { replace: Bool.True, scroll: Bool.True })
-	navigate_with! : Str, { replace : Bool, scroll : Bool } => {}
+	##     navigate_with!(Paths.lists_id({ id: list.id }), { replace: Bool.True })
+	navigate_with! : Str, NavigateOptions => {}
 	navigate_with! = |to, options| Host.navigate!(to, options.replace, options.scroll)
 
 	## Whether a navigation in place is on its way (Solid Router's `useIsRouting`), tracked: true
@@ -56,7 +61,7 @@ Router := [].{
 	## D-040), as a handler: a link, `navigate!`, `<Navigate>`, a GET form, a submission's redirect,
 	## a change of the query alone, back and forward. It is given the navigation (`Leave`: `to`,
 	## `from`, `options`, `delta`), which it may stop (`leave.prevent!()`), and let go later
-	## (`leave.retry!(force)`, from another handler: an app's own dialog). Called in a component (or
+	## (`leave.retry!(Force)`, from another handler: an app's own dialog). Called in a component (or
 	## a computation), it listens while that is there, and stops when it goes. Listeners are asked in
 	## the order they came.
 	##

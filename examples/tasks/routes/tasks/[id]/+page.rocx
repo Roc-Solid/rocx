@@ -68,7 +68,7 @@ Editor := [].{
 					Err(NoResult) => {}
 				},
 		)
-		(leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: |_, _| Bool.False })
+		(leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: Never })
 		unsaved! = || Editor.changed(live.fields!(), values) and !live.pending!() and gone!().is_err()
 		use_before_leave!(
 			|leave|
@@ -81,7 +81,7 @@ Editor := [].{
 			match leaving!() {
 				Ok(leave) => {
 					set_leaving!(Err(Staying))
-					leave.retry!(Bool.True)
+					leave.retry!(Force)
 				}
 				Err(_) => {}
 			}

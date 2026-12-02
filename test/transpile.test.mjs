@@ -213,7 +213,7 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.match(refused(`x = <b on:input.constructor={a} />`), /not .constructor/);
 	// D-183: frames are a hook in the component's body, not an element's handler.
 	assert.match(refused(`x = <div on:frame={tick!} />`), /on:frame is gone \(D-183\): frames are a hook in the component's body, on_frame!\(\|ms\| …\)/);
-	assert.match(refused(`x = <i on:frame.ms={tick!}></i>`), /on:frame.ms is gone \(D-183\).*on_frame_with!\(\|ms\| …, \{ running: moving! \}\)/);
+	assert.match(refused(`x = <i on:frame.ms={tick!}></i>`), /on:frame.ms is gone \(D-183\).*create_effect!\(moving!, \|on\| if on \{ on_frame!\(\|ms\| …\) \}\)/);
 	assert.match(refused(`x = <div on:click.ms={tick!} />`), /on:click.ms is gone \(D-183\)/);
 	assert.match(refused(`x = <div on:viewport.value={seen!} />`), /write on:viewport=\{\|view\| …\}/);
 	assert.match(refused(`x = <Window on:viewport={seen!} />`), /<Window> takes handlers only/);

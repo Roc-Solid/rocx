@@ -14,7 +14,7 @@ meta = { title: "Editor", look: "editor" }
 view! = |_| {
 	(draft!, set_draft!) = create_signal!("")
 	(saved!, set_saved!) = create_signal!("")
-	(leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: |_, _| Bool.False })
+	(leaving!, set_leaving!) = create_signal_with!(Err(Staying), { equals: Never })
 	(strict!, set_strict!) = create_signal!(Bool.False)
 	dirty! = || draft!() != saved!()
 	use_before_leave!(
@@ -28,13 +28,13 @@ view! = |_| {
 	)
 	# Discard lets it go past every listener, and closes the dialog; asking again keeps it open, for
 	# a listener may stop it again.
-	retry! = |force| {
+	retry! = |how| {
 		match leaving!() {
 			Ok(leave) => {
-				if force {
+				if how == Force {
 					set_leaving!(Err(Staying))
 				}
-				leave.retry!(force)
+				leave.retry!(how)
 			}
 			Err(_) => {}
 		}
@@ -51,8 +51,8 @@ view! = |_| {
 			Ok(leave) =>
 				<div class="dialog" role="dialog">
 					<p class="leaving">Leave for {leave.to}?</p>
-					<button class="discard" on:click={|| retry!(Bool.True)}>Discard</button>
-					<button class="again" on:click={|| retry!(Bool.False)}>Ask again</button>
+					<button class="discard" on:click={|| retry!(Force)}>Discard</button>
+					<button class="again" on:click={|| retry!(AskAgain)}>Ask again</button>
 					<button class="stay" on:click={|| set_leaving!(Err(Staying))}>Stay</button>
 				</div>
 			Err(_) => <></>

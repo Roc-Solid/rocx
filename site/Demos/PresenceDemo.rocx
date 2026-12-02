@@ -58,7 +58,7 @@ PresenceDemo := [].{
 			}
 		}
 		act! = |action| did!(PresenceDemo.act(members!(), seed!(), action))
-		(auto!, set_auto!) = create_signal_with!(On(set_interval!(every, || act!(Tick))), { equals: |_, _| Bool.False })
+		(auto!, set_auto!) = create_signal_with!(On(set_interval!(every, || act!(Tick))), { equals: Never })
 		toggle! = ||
 			match auto!() {
 				On(clear!) => {

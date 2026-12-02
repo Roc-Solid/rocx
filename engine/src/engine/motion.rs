@@ -231,8 +231,9 @@ pub fn is_leaving(engine: &Engine, node: NodeId) -> bool {
 
 /// `on_frame!` (D-183): `runner`, a handler run each frame of the display from the next on, for as
 /// long as what made it lives (its cleanups let it go). Made where a cleanup can go: a component's
-/// body, a computation, an effect's apply (`on_frame_with!` makes it in one, while its `running` is
-/// true). In an event handler it is refused, as `on_cleanup!` is: nothing would ever stop it. The
+/// body, a computation, an effect's apply (frames only while something holds start in one,
+/// `create_effect!(moving!, |on| …)`, D-208). In an event handler it is refused, as `on_cleanup!`
+/// is: nothing would ever stop it. The
 /// component it is made in (the nearest above what made it) names it to the page: its first
 /// element.
 pub fn frames_new(runner: Callable) -> Result<(), String> {
@@ -262,7 +263,7 @@ pub fn frames_new(runner: Callable) -> Result<(), String> {
     });
     if refused {
         roc::release(runner);
-        return Err("on_frame! is called in a component's body, a computation or an effect: in an event handler, nothing would ever stop it (on_frame_with!(|ms| …, { running: moving! }) runs while a signal the handler sets says so)".into());
+        return Err("on_frame! is called in a component's body, a computation or an effect: in an event handler, nothing would ever stop it (create_effect!(moving!, |on| if on { on_frame!(|ms| …) }) runs while a signal the handler sets says so)".into());
     }
     Ok(())
 }

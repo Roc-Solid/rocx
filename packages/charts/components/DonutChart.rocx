@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!, untrack!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_frame!, untrack!]
 import pf.Transition
 import charts.Ease
 import charts.Format
@@ -83,7 +83,12 @@ DonutChart := [].{
 			}
 		# Frames only while something moves: once the slices are where the data says, none.
 		moving! = create_memo!(|| drawn!().slices != goal!())
-		on_frame_with!(|ms| set_drawn!(DonutChart.glide(drawn!(), goal!(), ms)), { running: moving! })
+		create_effect!(
+			moving!,
+			|on| if on {
+				on_frame!(|ms| set_drawn!(DonutChart.glide(drawn!(), goal!(), ms)))
+			},
+		)
 		<figure class="donut-chart">
 			<svg viewBox="0 0 320 320" role="group" aria-label={props.label}>
 				{...keys!().map(|key|

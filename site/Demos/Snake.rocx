@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, on_frame_with!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_frame!]
 import device.Audio
 import Random
 
@@ -55,7 +55,12 @@ Snake := [].{
 		}
 		# Frames while the game runs; paused or over, none: time stands still.
 		playing! = create_memo!(|| game!().phase == Playing)
-		on_frame_with!(frame!, { running: playing! })
+		create_effect!(
+			playing!,
+			|on| if on {
+				on_frame!(frame!)
+			},
+		)
 		<div
 			class="snake"
 			on:keydown.ArrowUp={|| send!(Turn(Up))}

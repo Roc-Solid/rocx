@@ -354,8 +354,8 @@ A signal's setter compares too (D-145, Solid's `createSignal`): given a value `=
 handler's writes so far leave (`Host.signal_latest!`), it writes nothing, so nothing runs again.
 `create_signal!` asks for `a.is_eq`. A signal of what doesn't compare, a value holding a function
 (a timer's `clear!`, a `Leave`) or a type of one's own without `is_eq`, is made by
-`create_signal_with!(value, { equals: |_, _| Bool.False })`, Solid's `equals: false`, which writes
-whatever it is given; `equals` may compare as it likes.
+`create_signal_with!(value, { equals: Never })`, Solid's `equals: false`, which writes
+whatever it is given; `equals: By(|a, b| …)` compares as it likes (D-208).
 
 ### `is_pending!`
 
@@ -438,12 +438,15 @@ A timer belongs to what started it, and stops with that run's cleanups, as if it
 - started in an effect's apply: before the next apply;
 - started in an event handler: when the element whose handler it is goes.
 
-An interval only while something holds is `set_interval_with!(ms, tick!, { running })` (D-192),
-as `on_frame_with!` is for frames: it starts when `running` turns true and stops when it turns
-false, an effect's apply starting it and the next apply's cleanups stopping it, with `running`
-compared (a memo) so a change that leaves it true doesn't restart it.
-`set_interval_with!(2_500, || refresh!(job!), { running: || job!().running })` polls while a job
-runs, and nothing ticks between.
+An interval only while something holds is started in an effect's apply (D-208): it starts when
+what `compute` answers turns true, and the next apply's cleanups stop it. A memo (or a signal)
+compares, so a change that leaves it true doesn't restart it. This polls while a job runs, and
+nothing ticks between:
+
+```roc
+running! = create_memo!(|| job!().running)
+create_effect!(running!, |on| if on { _ = set_interval!(2_500, || refresh!(job!)) })
+```
 
 `runtime.timers` (the page side's) holds the running ones. On the server none starts, and the id
 is 0.
@@ -465,15 +468,14 @@ the first frame the component's markup is on the page (one a `<Loading>` holds b
 long as the component lives; in a computation, until it runs again; in an effect's apply, until the
 next apply. In an event handler it fails, since nothing would stop it.
 
-`on_frame_with!(|ms| …, { running: moving! })` runs frames only while `running` (an accessor, the
-signal or memo passed as it is) is true: an effect of `running` that calls `on_frame!` in its apply
-when it turns true, and whose cleanup stops it when it turns false. A page where nothing moves asks
-for no frames. Each run begins again, its first `ms` 16.7.
+Frames only while something holds are started the same way, in an effect's apply: the effect of
+`moving!` calls `on_frame!` when it turns true, and its cleanup stops the frames when it turns
+false. A page where nothing moves asks for no frames. Each run begins again, its first `ms` 16.7.
 
 ```roc
 (drawn!, set_drawn!) = create_signal!(untrack!(goal!))
 moving! = create_memo!(|| drawn!() != goal!())
-on_frame_with!(|ms| set_drawn!(glide(drawn!(), goal!(), ms)), { running: moving! })
+create_effect!(moving!, |on| if on { on_frame!(|ms| set_drawn!(glide(drawn!(), goal!(), ms))) })
 ```
 
 The engine (`engine/src/engine/motion.rs`, `Host.frames!`) keeps each handler with its owner's
@@ -1380,7 +1382,8 @@ filter's, a range's) is never fetched ahead: it is navigated in place, with no d
 - `Leave.prevent!` (`nav::prevent(id)`) stops the leave being asked.
 - The leaves asked lately are kept (16, `LEAVES` in `nav.rs`, by id) for `Leave.retry!`
   (`nav::retry(id, force)`), a write applied when its handler is done, after the navigation it
-  stopped has been decided: a navigation to its URL with its options and `force`.
+  stopped has been decided: a navigation to its URL with its options, forced for
+  `leave.retry!(Force)` (Solid's `retry(true)`) and asked again for `leave.retry!(AskAgain)`.
 
 **Back and forward.** Each history entry's state is `{ rocx: { key, index } }`, the index one more
 for each entry pushed (and for the browser's own entry for a hash). So `nav::popped` knows how far
@@ -1436,7 +1439,7 @@ builds or patches) get the base, as the static export gives the server's.
   from its bottom at the bottom to its top at the top): a tall section whose sticky content changes
   as it scrolls. Once it is on the page, then at most once an animation frame while anything
   scrolls or the element or the window changes size, and only when a share changed. A spring or a
-  glide over it is the app's, with `on_frame_with!`.
+  glide over it is the app's, with `on_frame!` in an effect.
 
   ```roc
   (goal!, set_goal!) = create_signal!(0.0)
