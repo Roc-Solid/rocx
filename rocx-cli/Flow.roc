@@ -335,10 +335,17 @@ Flow := [].{
 			body_to =
 				match arrows.get($i + 1) {
 					Ok(next) => {
-						# The next arm's pattern starts after the last `,` or line end before its `=>`.
+						# The next arm's pattern starts after the last `,` or line end before its `=>`,
+						# past comment lines; this arm's code ends at the first `,` or line end after
+						# which there is nothing but those comment lines. (Ended at the last, the code
+						# took the comments in, and what closes the arm's code was written after them,
+						# on a comment's line.)
 						seps = inside.keep_if(|t| t.at > arrow.at and t.at < next.at and (t.kind == Comma or t.kind == Newline))
 						match seps.last() {
-							Ok(sep) => sep.at
+							Ok(last) => {
+								pattern_at = Flow.skip_comments(src, last.at + 1)
+								(seps.find_first(|sep| Flow.skip_comments(src, sep.at + 1) >= pattern_at) ?? last).at
+							}
 							Err(_) => return Err(NotFlow)
 						}
 					}
@@ -551,6 +558,12 @@ Flow := [].{
 		$out
 	}
 
+	## The names a pattern binds, each once: an or-pattern (`A(why) | B(why)`) binds its names in
+	## each of its alternatives.
+	bound_names : Str -> List(Str)
+	bound_names = |pattern|
+		Flow.bindings(pattern).fold([], |seen, binding| if (seen.contains(binding.name)) seen else seen.append(binding.name))
+
 	## The pattern with only the names in `keep` bound: each other name `_` (`{ name }`'s `name: _`,
 	## a rest's name gone, `as total` gone), so that a pattern matches as it did and binds no name
 	## that would go unused.
@@ -687,6 +700,8 @@ expect {
 expect Flow.bindings("Ok({ name, age: years })").map(|b| b.name) == ["name", "years"]
 expect Flow.bindings("[first, ..rest]").map(|b| b.name) == ["first", "rest"]
 expect Flow.bindings("Point(x, _y) as p").map(|b| b.name) == ["x", "p"]
+
+expect Flow.bound_names("Ok(A(why)) | Ok(B(why))") == ["why"] and Flow.bound_names("(a, b) | (b, a)") == ["a", "b"]
 expect Flow.keeping("Ok({ name, age: years })", []) == "Ok({ name: _, age: _ })"
 expect Flow.keeping("Ok({ name, age: years })", ["years"]) == "Ok({ name: _, age: years })"
 expect Flow.keeping("[first, ..rest]", ["first"]) == "[first, ..]"

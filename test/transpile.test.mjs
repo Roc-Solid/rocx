@@ -610,6 +610,12 @@ test("a hole's if and match (D-070): one that reads what changes is the part its
 	assert.ok(reactive(noted).includes(`Html.branched(|| Ok(match  found!()  { Found(_) => "0", Missing => "1" })`), reactive(noted));
 	assert.equal(reactive(noted).split("\n").length, noted.split("\n").length, "as many lines, the comments' kept as lines");
 	assert.match(reactive(noted).split("\n")[2], /^\tFound\(_\) => /, "the arm on its line");
+	assert.ok(!reactive(noted).includes("#"), "the comments after an arm aren't taken into its code, where they hid what closes it");
+	assert.match(reactive(noted).split("\n")[2], /\)\)\)\(\|\| match {2}found!\(\) {2}\{ Found\(data\) => data, _ => /, "the arm's code closed on its own line, then its getter");
+	// An or-pattern binds its names in each alternative: each is one getter, read by the arm.
+	const either = reactive(`x = <div>{match said!() {\n\tOk(A(why)) | Ok(B(why)) => <p>{why}</p>\n\tErr(_) => <></>\n}}</div>`);
+	assert.ok(either.includes(`Ok(A(_)) | Ok(B(_)) => (|why!| `), either);
+	assert.ok(either.includes(`(|| match  said!()  { Ok(A(why)) | Ok(B(why)) => why, _ => Html.unmatched!("why is read after its match arm stopped matching") })\n`), "one getter, with the whole pattern");
 });
 
 test("a hole's .map (D-071): a list that changes is its rows, by the root's key, its names getters; by position with .map_with_index and key={i}; a list that doesn't change is made once, as before", () => {

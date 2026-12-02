@@ -3212,7 +3212,7 @@ Transpile := [].{
 		var $index = 0.U64
 		for arm in found.arms {
 			pattern_text = Text.trim(Text.cut(src, arm.pattern.from, arm.pattern.to))
-			names = Flow.bindings(pattern_text).map(|binding| binding.name)
+			names = Flow.bound_names(pattern_text)
 			(guard, guard_names) =
 				match arm.guard {
 					Guard(piece) => {
