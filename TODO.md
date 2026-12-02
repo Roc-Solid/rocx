@@ -190,11 +190,13 @@ and what is parked, with why.
   list (a row kept makes no box, a known site's row isn't checked again, keys aren't copied to be
   looked up). What is left: each hole is a computation of its own; a list read again still runs Roc
   over every item (its key inspected and counted in a `Dict`, a box made for `row_last!`'s
-  fallback, the key's JSON); and a row made builds its whole markup in Roc (every element and
-  written attribute, a list each) only for `Html.template!` to walk it for its parts. rocx could
-  write the parts where it writes the markup now (the skeleton made once, by a function called for
-  a site's first row): the largest part of the app's Roc in creating rows (about 2 ms of 9 for a
-  thousand), and a change to what `rocx generate` writes. Running a row's holes' first runs in the
+  fallback, the key's JSON). D-201 has rocx write a row's parts apart from its markup, so a row
+  made builds no markup once its site is known (another twelfth off making rows). Left there: a
+  pure component in a row is one part, built node by node (it was more of the skeleton when its
+  markup happened to be one element; rocx can't see into it); each part's JSON still writes its
+  attribute's name again (`json_str` of `"click"`, of a class's name: a copy and a scan each); and
+  the server, a phone and a page being hydrated build the parts and then the markup of them
+  (a few lookups a row more than before). Running a row's holes' first runs in the
   row's own call (as Joy runs one call an update) would take most of the per-hole cost, but a hole
   that waits would then make its row wait: not done. The engine reads each run's JSON into a tree
   (0.6 ms of those 9, and many small allocations): a reader that walks it in place is the other

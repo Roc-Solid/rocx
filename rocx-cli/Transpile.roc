@@ -64,6 +64,10 @@ Transpile := [].{
 		# Where the `key` of the `.map` row being read is (D-071): the row's key, which can't change
 		# while the row is there (another key is another row), so an element's is written once.
 		row_key : [At(U64), Nowhere],
+		# Whether the element being read is one of a `.map` row's own (its root, and the elements
+		# written inside it, not those in its holes): its parts are marked as they are written
+		# (`marked_attrs`, `marked_children`), for `row_template` to write them apart (D-201).
+		row_parts : Bool,
 		# Whether a capitalised tag must name a component this file knows (D-169): not for `rocx fmt`,
 		# which knows no other file's contexts, and asks only where markup is.
 		tags_checked : Bool,
@@ -609,7 +613,7 @@ Transpile := [].{
 		src = source.to_utf8()
 		file_name = Transpile.last_part(file)
 		module_path = if (opts.module_path == "") (if (file_name.ends_with(".rocx")) file_name.drop_suffix(".rocx") else file_name) else opts.module_path
-		base = { src, file, module_path, client: opts.client, dev: opts.dev, scopes, modules: [], packaged: [], contexts: [], pure: [], getters: [], swaps: [], arms: [], row_key: Nowhere, tags_checked: Bool.True }
+		base = { src, file, module_path, client: opts.client, dev: opts.dev, scopes, modules: [], packaged: [], contexts: [], pure: [], getters: [], swaps: [], arms: [], row_key: Nowhere, row_parts: Bool.False, tags_checked: Bool.True }
 		starts = Transpile.line_starts(src)
 		# Markup is components, written with the platform's Html (both platforms have it): there is no
 		# other (the html package, which rendered static pages, is gone).
@@ -714,6 +718,167 @@ Transpile := [].{
 	## A transpiler at the start of the file.
 	fresh : St
 	fresh = { pos: 0, styles: [], stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [], holes: [] }
+
+	## A `.map` row's attributes, each one not written in the file marked as a part of its `tag`'s
+	## (D-201): between bytes no file has (`row_template` reads them, `unmarked` takes them out), `A`
+	## and the tag before its code. One written in the file (`Html.attr_literal`) is the skeleton's.
+	marked_attrs : Str, List(Part) -> List(Part)
+	marked_attrs = |tag, attrs|
+		attrs.map(
+			|part|
+				match part {
+					Item(code) => if (code.starts_with("Html.attr_literal(")) part else Item("\u(1)A${tag}\u(2)${code}\u(3)")
+					_ => part
+				},
+		)
+
+	## The same for its children: an element or a text written in the file is the skeleton's; any
+	## other child is a part, `K` when what rocx wrote for it is never an element or a text (a hole,
+	## a value shown, a component put off, rows, an `if`'s or a `match`'s part), `C` when it may be either (a pure component's
+	## call): the runtime then takes it as one part whatever it turns out to be (`Html.slot_at`).
+	marked_children : List(Part) -> List(Part)
+	marked_children = |children|
+		children.map(
+			|part|
+				match part {
+					Item(code) =>
+						if ["Html.element(", "Html.void(", "Html.text("].any(|start| code.starts_with(start)) {
+							part
+						} else if ["Html.hole_of(", "Html.shown(", "Html.component(", "Html.html_of(", "Html.rows!(", "Html.rows_at!(", "Html.join(", "Html.list_of(", "Html.branched(", "Html.switched("].any(|start| code.starts_with(start)) {
+							Item("\u(1)K\u(2)${code}\u(3)")
+						} else {
+							Item("\u(1)C\u(2)${code}\u(3)")
+						}
+					_ => part
+				},
+		)
+
+	## The mark that a row can't be written with its parts apart (`row_template` then writes it
+	## whole, `Html.template`): it holds a `<script>` or a `<style>`, which no skeleton holds, or an
+	## `<input>` whose `value` the runtime may leave out (`Html.unfilled`: a password's), which only
+	## it knows as the row is made.
+	row_whole : Str
+	row_whole = "\u(4)"
+
+	## Whether an `<input>`'s attributes may lose its `value` as it is made: it has one, and its `type`
+	## isn't written in the file as something other than a password.
+	value_at_risk : List(Part) -> Bool
+	value_at_risk = |attrs| {
+		named = |name|
+			attrs.keep_if(
+				|part|
+					match part {
+						Item(code) => code.contains("(\"${name}\",")
+						_ => Bool.False
+					},
+			)
+		safe = |part|
+			match part {
+				Item(code) => code.starts_with("Html.attr_literal(\"type\", ") and !Text.lower(code).contains("password")
+				_ => Bool.True
+			}
+		!named("value").is_empty() and !named("type").all(safe)
+	}
+
+	## A row's body, read with its parts marked, as `Html.template_row!` takes it (D-201): `list`, the
+	## parts in the order they are written (an attribute's with its tag, `Html.part`; a child's,
+	## `Html.slot`), with every line break the body has, so each part's code is on the line it is
+	## written on; and `markup`, the body on one line with each part read from `rocx_row_parts` where
+	## it was. `Whole`: the body as it is, its marks taken out, when it can't be written so: its
+	## root isn't an element, it has no part, or it is marked `row_whole`.
+	row_template : Str -> [Parts({ list : Str, markup : Str }), Whole(Str)]
+	row_template = |code| {
+		bytes = code.to_utf8()
+		var $markup = []
+		var $list = []
+		var $part = []
+		var $kind = []
+		var $depth = 0.U64
+		var $count = 0.U64
+		var $whole = Bool.False
+		# After a line break of the markup's, while only its indentation has come: that goes with the
+		# break, so a line of the list is indented as its line of the body was (a line that starts in
+		# the first column is a definition's, to what reads the module's shape).
+		var $indenting = Bool.False
+		var $i = 0
+		while $i < bytes.len() {
+			b = Text.at(bytes, $i)
+			if b == 1 {
+				sep = Text.index_of_byte(bytes, 2, $i) ?? bytes.len()
+				if $depth == 0 {
+					$kind = Text.slice(bytes, $i + 1, sep)
+					$part = []
+					$indenting = Bool.False
+				}
+				$depth = $depth + 1
+				$i = sep + 1
+			} else if b == 3 {
+				if $depth == 1 {
+					at = $count.to_str()
+					written = Str.from_utf8_lossy($part)
+					wrote =
+						match $kind {
+							['A', .. as tag] => { item: "Html.part(${Text.roc_string(Str.from_utf8_lossy(tag))}, ${written}), ", read: "Html.part_at(rocx_row_parts, ${at})" }
+							['K', ..] => { item: "Html.slot(${written}), ", read: "Html.kept_at(rocx_row_parts, ${at})" }
+							_ => { item: "Html.slot(${written}), ", read: "Html.slot_at(rocx_row_parts, ${at})" }
+						}
+					$list = $list.concat(wrote.item.to_utf8())
+					$markup = $markup.concat(wrote.read.to_utf8())
+					$count = $count + 1
+				}
+				$depth = if ($depth > 0) $depth - 1 else 0
+				$i = $i + 1
+			} else if b == 4 {
+				if $depth == 0 {
+					$whole = Bool.True
+				}
+				$i = $i + 1
+			} else {
+				if $depth > 0 {
+					$part = $part.append(b)
+				} else if b == '\n' {
+					$list = $list.append(b)
+					$indenting = Bool.True
+				} else if $indenting and (b == ' ' or b == '\t') {
+					$list = $list.append(b)
+				} else {
+					$indenting = Bool.False
+					$markup = $markup.append(b)
+				}
+				$i = $i + 1
+			}
+		}
+		markup = Str.from_utf8_lossy($markup)
+		rooted = ["Html.element(", "Html.void("].any(|start| Text.trim(markup).starts_with(start))
+		if $whole or $count == 0 or !rooted {
+			Whole(Transpile.unmarked(code))
+		} else {
+			Parts({ list: Str.from_utf8_lossy($list), markup })
+		}
+	}
+
+	## Code as it is written with no part marked (`marked_attrs`, `marked_children`, `row_whole`).
+	unmarked : Str -> Str
+	unmarked = |code| {
+		bytes = code.to_utf8()
+		if !bytes.any(|b| b >= 1 and b <= 4) {
+			return code
+		}
+		var $out = []
+		var $i = 0
+		while $i < bytes.len() {
+			b = Text.at(bytes, $i)
+			if b == 1 {
+				$i = (Text.index_of_byte(bytes, 2, $i) ?? bytes.len()) + 1
+			} else {
+				if b != 3 and b != 4 {
+					$out = $out.append(b)
+				}
+				$i = $i + 1
+			}
+		}
+		Str.from_utf8_lossy($out)
+	}
 
 	## Items of a Roc list or record, separated by commas, with newlines where the source had them.
 	render_items : List(Part) -> Str
@@ -1798,7 +1963,12 @@ Transpile := [].{
 
 	## One element, component, fragment or doctype, as a Roc expression.
 	read_markup : Cfg, St -> Try({ st : St, out : Str }, [Rocx(RocxError), Crash(Str)])
-	read_markup = |cfg, st0| {
+	read_markup = |given, st0| {
+		# A `.map` row's own elements have their parts marked (`Cfg`'s `row_parts`, D-201): this one's,
+		# and the elements written in it (its children are read as it is), not what its attributes'
+		# values, its holes or a component's children hold.
+		marks = given.row_parts
+		cfg = { ..given, row_parts: Bool.False }
 		src = cfg.src
 		start = st0.pos
 		match Transpile.doctype_end(src, start) {
@@ -1949,27 +2119,32 @@ Transpile := [].{
 				Ok(list)
 			}
 		quoted = Text.roc_string(name)
+		# In a row, its attributes with those that are parts marked.
+		row_attrs = |list| if (marks) Transpile.marked_attrs(name, list) else list
 		if Transpile.void_elements.contains(name) {
 			if !self_closing {
 				return Err(Transpile.fail(cfg, "<${name}> has no children or closing tag: write <${name} />", start))
 			}
-			return Ok({ st: st1, out: "Html.void(${quoted}, [${Transpile.render_items(attrs)}])" })
+			whole = if (marks and name == "input" and Transpile.value_at_risk(attrs)) Transpile.row_whole else ""
+			return Ok({ st: st1, out: "Html.void(${quoted}, [${Transpile.render_items(row_attrs(attrs))}])${whole}" })
 		}
+		# A `<script>` or a `<style>` is no skeleton's: a row that holds one is written whole.
+		unparsed = if (marks and (name == "script" or name == "style")) Transpile.row_whole else ""
 		if self_closing {
 			# A `<script … />` is the file's too, its text none (D-079: a script is written only with
 			# its text as the file has it).
 			empty_text = if (name == "script") "Html.source_text(\"\")" else ""
-			return Ok({ st: st1, out: "Html.element(${quoted}, [${Transpile.render_items(attrs)}], [${empty_text}])" })
+			return Ok({ st: st1, out: "Html.element(${quoted}, [${Transpile.render_items(row_attrs(attrs))}], [${empty_text}])${unparsed}" })
 		}
 		if name == "script" or name == "style" {
 			raw = Transpile.read_raw_text(cfg, st1, name, start)?
-			return Ok({ st: raw.st, out: "Html.element(${quoted}, [${Transpile.render_items(attrs)}], [${Transpile.render_items([Item(raw.out)])}])" })
+			return Ok({ st: raw.st, out: "Html.element(${quoted}, [${Transpile.render_items(row_attrs(attrs))}], [${Transpile.render_items([Item(raw.out)])}])${unparsed}" })
 		}
 		keeps = Transpile.preformatted_elements.contains(name)
-		inside = Transpile.read_children(cfg, if (keeps) { ..st1, preformatted: st1.preformatted + 1 } else st1, name, start)?
+		inside = Transpile.read_children(if (marks) given else cfg, if (keeps) { ..st1, preformatted: st1.preformatted + 1 } else st1, name, start)?
 		children = function_child(inside.parts)?
 		after = if (keeps) { ..inside.st, preformatted: inside.st.preformatted - 1 } else inside.st
-		Ok({ st: after, out: "Html.element(${quoted}, [${Transpile.render_items(attrs)}], [${Transpile.render_items(children)}])" })
+		Ok({ st: after, out: "Html.element(${quoted}, [${Transpile.render_items(row_attrs(attrs))}], [${Transpile.render_items(if (marks) Transpile.marked_children(children) else children)}])" })
 	}
 
 	## SVG's elements whose names have capitals (the HTML spec's list, which its parser keeps the case
@@ -2711,7 +2886,8 @@ Transpile := [].{
 						$parts = flushed(Bool.False)?
 						$has_text = Bool.False
 						$said = []
-						hole = Transpile.read_hole(cfg, $st)?
+						# What a hole holds is its own: none of a row's elements (`Cfg`'s `row_parts`).
+						hole = Transpile.read_hole({ ..cfg, row_parts: Bool.False }, $st)?
 						$parts = $parts.concat(hole.parts)
 						$st = hole.st
 						$text_start = $st.pos
@@ -3139,7 +3315,11 @@ Transpile := [].{
 				Ok(outer) => { ..outer, from: found.body.from, to: found.body.to, props: outer.props.keep_if(|prop| !names.contains(prop)).concat(names) }
 				Err(_) => { from: found.body.from, to: found.body.to, props: names, record: None, fields: [], all: [], component: "" }
 			}
-		body = Transpile.read_piece({ ..cfg, getters: cfg.getters.append(view), arms: cfg.arms.concat(names), row_key: At(key.name_at) }, keyed.st, found.body)?
+		# The row's own elements read with their parts marked (D-201), unless the file has the marks'
+		# bytes itself.
+		marking = !Text.slice(src, found.body.from, found.body.to).any(|b| b >= 1 and b <= 4)
+		marked = Transpile.read_piece({ ..cfg, getters: cfg.getters.append(view), arms: cfg.arms.concat(names), row_key: At(key.name_at), row_parts: marking }, keyed.st, found.body)?
+		body = { ..marked, out: Transpile.unmarked(marked.out) }
 		# A name the row doesn't read (`_`, `_item`, or one never read: its getter not called) is `_`.
 		param = |name| if (name == "" or name.starts_with("_") or !Transpile.calls(body.out, "${name}!")) "_" else "${name}!"
 		item_param = param(found.item)
@@ -3162,7 +3342,18 @@ Transpile := [].{
 		site = Text.roc_string("${cfg.module_path}:${Transpile.maps_before(src, found.list.from).to_str()}")
 		root_code = Text.trim(Text.cut(src, found.body.from, found.body.to))
 		branches = root_code.starts_with("if ") or root_code.starts_with("if(") or root_code.starts_with("match ")
-		templated = if (branches) " ${body.out}" else " Html.template(${site}, ${body.out})"
+		# A row whose root is an element is written with its parts apart from its markup (D-201,
+		# `row_template`): where the runtime has the site's skeleton, Roc then makes a row's parts and
+		# none of the markup every row shares. Any other is its markup, whole.
+		templated =
+			if branches {
+				" ${body.out}"
+			} else {
+				match Transpile.row_template(marked.out) {
+					Parts(apart) => " Html.template_row!(${site}, [${apart.list}], |rocx_row_parts| ${apart.markup})"
+					Whole(code) => " Html.template(${site}, ${code})"
+				}
+			}
 		out = head.concat(Transpile.newlines_in(src, found.list.to, found.body.from)).concat(templated).concat(Transpile.newlines_in(src, found.body.to, to)).concat(")")
 		Ok(Rowed({ st: body.st, out }))
 	}

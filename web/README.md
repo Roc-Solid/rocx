@@ -190,8 +190,8 @@ text, or markup.
 | `x`, `h` | `Html.text_of`, `Html.html_of` | A hole that always shows text, or always markup. rocx writes `h` for a pure component's call that reads what changes; `x` is for hand-written Roc. |
 | `l` | `Html.list_of` | A list hole (`{...xs}`) whose list changes but isn't a `.map`'s rows: remade whole each time. |
 | `show` | `Html.branched` (`"b": 1`), `Html.switched` | A part. `r` answers the name of the branch that holds (`"#0"`), or `false`; `with` makes the part. |
-| `for` | `Html.each` (`Html.rows!`, `Html.rows_at!`, `<Repeat>`) | Rows. `r` answers `[{k, r}]`: each row's key and the box that makes it. |
-| `tpl` | `Html.template` | A `.map`'s row as a template (D-084): its site's id `s`, its skeleton `k` the first time, and its parts `p` ([below](#a-maps-rows-d-071)). |
+| `for` | `Html.each` (`Html.rows!`, `Html.rows_at!`, `<Repeat>`) | Rows. `r` answers the rows: a new one is `{k, r}`, its key and the box that makes it; one the list has already is its key alone (D-197). |
+| `tpl` | `Html.template_row!`, `Html.template` | A `.map`'s row as a template (D-084): its site's id `s`, its skeleton `k` the first time, and its parts `p` ([below](#a-maps-rows-d-071)). |
 | `c` | `Html.component` | A component, run where it is rendered. |
 | `loading`, `errored` | `<Loading>`, `<Errored>` | Boundaries: `<Loading>`'s fallback, and a box that makes `<Errored>`'s. |
 | `ctx` | `Context.provide!` | A context's value for what is inside. |
@@ -703,10 +703,32 @@ it again, once its value is in.) Its holes, and the getters it gives its compone
 item. A row may hold another `.map` or an `if`, owned by the row (D-036). A key that is gone drops
 its row, after the row's transitions out.
 
-**A row is a template (D-084).** rocx writes a row's markup as `Html.template(site, …)`, `site`
-naming the module and how many `.map`s come before it there. It also marks what was written in the
-file: an attribute's literal value is `Html.attr_literal`, and a hole that reads nothing that
-changes is `Html.shown` (a value, even when it is text). Once the page is up, the first row made at
+**A row is a template (D-084).** rocx writes a row whose root is an element as
+`Html.template_row!(site, parts, make)` (D-201), `site` naming the module and how many `.map`s come
+before it there. `parts` is what the row doesn't share with every other row of its site, in the
+order it is written: each attribute not written in the file (`Html.part`, with its element's tag)
+and each child that isn't an element or text written in the file (`Html.slot`: a hole, a
+component, rows of its own). `make` is the row's markup with each part read where it goes
+(`Html.part_at`, `Html.kept_at`, `Html.slot_at`):
+
+```roc
+# <li key={todo.id} class="todo"><b>{todo.title}</b></li>
+Html.template_row!("Todos:0", [
+	Html.part("li", Html.key(todo!().id)),
+	Html.slot(Html.hole_of(|| Html.hole(todo!().title))),
+], |rocx_row_parts| Html.element("li", [Html.part_at(rocx_row_parts, 0), Html.attr_literal("class", "todo")], [
+	Html.element("b", [], [Html.kept_at(rocx_row_parts, 1)]),
+]))
+```
+
+Each part's code is on the line it is written on, and the markup on the row's last. What was
+written in the file is marked as such: an attribute's literal value is `Html.attr_literal`, and a
+hole that reads nothing that changes is `Html.shown` (a value, even when it is text). A child rocx
+can't tell from an element (a pure component's call) is one part whatever it turns out to be
+(`Html.slot_at`). A row is written whole instead, `Html.template(site, markup)`, when its root is
+a component, when it holds a `<script>` or a `<style>`, or when it has an `<input>` whose `value`
+the runtime may leave out (a password's: its `type` a password, or not written in the file). Once
+the page is up, the first row made at
 a site sends the engine its skeleton: its elements with their literal attributes, its literal text,
 and a slot for everything else (`{"t":"tpl","s":id,"k":…,"p":[…]}`). Each row after that sends only
 its parts (`"p"`: its holes, handlers, keys, attributes from values, components), in its slots'
@@ -715,15 +737,17 @@ copy the page makes in one step (op 13, CLONE: engine.js's `cloneNode`), and the
 slot by its path with the code `element` uses (`instantiate`, `fill`). A child's slot is a text node
 of one space where it stands between elements or alone in its parent, and a part that is text
 alone is put in that node, nothing made or replaced; elsewhere, and for any other part, the slot is
-a comment that the part takes the place of (D-197). Once the engine has a site's skeleton, a row's
-own elements aren't read or checked again: `Html.template!` sends its parts alone. So a row costs Roc a walk and
-a short JSON, not its whole markup, and the browser one copy, not an element at a time (D-084
+a comment that the part takes the place of (D-197). `Html.template_row!` asks the engine, as the
+row is made, whether it has the site's skeleton: once it has, `make` isn't called, and Roc makes
+the row's parts and none of the markup every row shares (a row written whole is still built, and
+walked for its parts). So a row costs Roc its parts and a short JSON,
+not its whole markup, and the browser one copy, not an element at a time (D-084
 measured creating 1,000 js-framework-benchmark rows go from 110 allocations a row to 39, and from
 about 30 ms to 24, on runtime.js). On the server, on a phone and while hydrating (the nodes there
 must be the server's, node for node), and once engine.js's `refuseTemplates()` was called (the
-tests'), `Host.template!` answers 0, and a row is its markup, as before; so is a row whose root
-isn't an element, or that holds a `<script>`, `<style>`, `<title>` or `<textarea>` or a name markup
-can't have (D-079).
+tests'), `Host.template!` answers 0, and a row is its markup (what `make` builds of its parts); so
+is a row whose root isn't an element, or that holds a `<script>`, `<style>`, `<title>` or
+`<textarea>` or a name markup can't have (D-079).
 
 ### `<Repeat>`
 

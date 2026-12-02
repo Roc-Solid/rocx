@@ -362,7 +362,7 @@ test("rocx check: a report that an aria-* attribute was given a Bool gets a hint
 test("components: holes and attributes are computations, handlers effects", () => {
 	const reactive = (source) => transpile(source, "T.rocx").replace(/\n\n# rocx: generated from[^\n]*\n$/, "");
 	assert.equal(reactive(`x = <p title="Hi" class:on={a.get!()}>Hi {name.get!()}</p>`), `x = Html.element("p", [Html.attr_literal("title", "Hi"), Html.class_of("on", || a.get!()),], [Html.text("Hi "), Html.hole_of(|| Html.hole(name.get!())),])`);
-	assert.equal(reactive(`x = <ul>{...items.get!().map(|i| <li key={i}>{i}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows!(|| items.get!(), |i| i, |i!, _| Html.template("T:0",  Html.element("li", [Html.key(i!()),], [Html.hole_of(|| Html.hole(i!())),]))),])`, "its rows (D-071): `{i}` reads the row's item now");
+	assert.equal(reactive(`x = <ul>{...items.get!().map(|i| <li key={i}>{i}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows!(|| items.get!(), |i| i, |i!, _| Html.template_row!("T:0", [Html.part("li", Html.key(i!())), Html.slot(Html.hole_of(|| Html.hole(i!()))), ], |rocx_row_parts|  Html.element("li", [Html.part_at(rocx_row_parts, 0),], [Html.kept_at(rocx_row_parts, 1),]))),])`, "its rows (D-071): `{i}` reads the row's item now");
 	assert.equal(reactive(`x = <button on:click={|| n.set!(1)} disabled={busy.get!()}>Go</button>`), `x = Html.element("button", [Html.on("click", || n.set!(1)), Html.attr_of("disabled", || Html.attr_value(busy.get!())),], [Html.text("Go"),])`);
 	assert.equal(reactive(`x = <input on:input.value={|v| draft.set!(v)} value={draft.get!()} />`), `x = Html.void("input", [Html.on_value("input", |v| draft.set!(v)), Html.attr_of("value", || Html.attr_value(draft.get!())),])`);
 	// Frames, keys' names, custom properties and optional attributes.
@@ -614,8 +614,8 @@ test("a hole's if and match (D-070): one that reads what changes is the part its
 
 test("a hole's .map (D-071): a list that changes is its rows, by the root's key, its names getters; by position with .map_with_index and key={i}; a list that doesn't change is made once, as before", () => {
 	const line = (source) => transpile(source, "T.rocx").split("\n")[0];
-	assert.equal(line(`x = <ul>{...posts!().map(|post| <li key={post.id}>{post.title}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows!(|| posts!(), |post| post.id, |post!, _| Html.template("T:0",  Html.element("li", [Html.key(post!().id),], [Html.hole_of(|| Html.hole(post!().title)),]))),])`);
-	assert.equal(line(`x = <ul>{...names!().map_with_index(|name, i| <li key={i}>{i.to_str()} {name}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows_at!(|| names!(), |name!, i| Html.template("T:0",  Html.element("li", [Html.key(i),], [Html.shown(i.to_str()), Html.text(" "), Html.hole_of(|| Html.hole(name!())),]))),])`);
+	assert.equal(line(`x = <ul>{...posts!().map(|post| <li key={post.id}>{post.title}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows!(|| posts!(), |post| post.id, |post!, _| Html.template_row!("T:0", [Html.part("li", Html.key(post!().id)), Html.slot(Html.hole_of(|| Html.hole(post!().title))), ], |rocx_row_parts|  Html.element("li", [Html.part_at(rocx_row_parts, 0),], [Html.kept_at(rocx_row_parts, 1),]))),])`);
+	assert.equal(line(`x = <ul>{...names!().map_with_index(|name, i| <li key={i}>{i.to_str()} {name}</li>)}</ul>`), `x = Html.element("ul", [], [Html.rows_at!(|| names!(), |name!, i| Html.template_row!("T:0", [Html.part("li", Html.key(i)), Html.slot(Html.shown(i.to_str())), Html.slot(Html.hole_of(|| Html.hole(name!()))), ], |rocx_row_parts|  Html.element("li", [Html.part_at(rocx_row_parts, 0),], [Html.kept_at(rocx_row_parts, 1), Html.text(" "), Html.kept_at(rocx_row_parts, 2),]))),])`);
 	// A row that is an if (or a match) is one shape or another: no template, which is one skeleton for every row.
 	assert.equal(line(`x = <tr>{...cells!().map_with_index(|cell, i| if i == 0 { <th key={i}>{cell}</th> } else { <td key={i}><a href="/">{cell}</a></td> })}</tr>`), `x = Html.element("tr", [], [Html.rows_at!(|| cells!(), |cell!, i|  if i == 0 { Html.element("th", [Html.key(i),], [Html.hole_of(|| Html.hole(cell!())),]) } else { Html.element("td", [Html.key(i),], [Html.element("a", [Html.attr_literal("href", "/"),], [Html.hole_of(|| Html.hole(cell!())),]),]) }),])`);
 	// A component's key is the row's, never a prop.
@@ -625,6 +625,53 @@ test("a hole's .map (D-071): a list that changes is its rows, by the root's key,
 	assert.throws(() => line(`x = <ul>{...xs!().map(|a| <li>{a}</li>)}</ul>`), /T\.rocx:1:27: a list that changes is a row per key, kept as the list changes/);
 	assert.throws(() => line(`x = <ul>{...xs!().map_with_index(|a, i| <li key={a.id + i}>{a}</li>)}</ul>`), /a key made from the index is a row per position: write key=\{i\} alone/);
 	assert.throws(() => line(`import pf.For\nx = <For each!={xs!()} keyed={|a| a}>{|a!, _| <li />}</For>`), /<For> is gone \(D-071\)/);
+});
+
+test("a row's parts are written apart from its markup (D-201): each on the line it is written on, the markup they go in on the row's last; a row that can't be is written whole", () => {
+	const roc = (source) => transpile(source, "T.rocx").replace(/\n\n# rocx: generated from[^\n]*\n$/, "");
+	const source = [
+		`x = <ul>{...xs!().map(|x|`,
+		`\t<li key={x.id} class="row"`,
+		`\t\ttitle={x.title}>`,
+		`\t\t<b>{x.name}</b> and`,
+		`\t\t<input type="checkbox" checked={x.done} on:change={|| toggle!(x.id)} />`,
+		`\t\t{if x.done { <i>done</i> } else { <i>open</i> }}`,
+		`\t</li>)}</ul>`,
+	];
+	const lines = roc(source.join("\n")).split("\n");
+	assert.equal(lines.length, source.length, "as many lines as the row is written on");
+	assert.match(lines[0], /Html\.template_row!\("T:0", \[$/);
+	// An attribute not written in the file is a part, with its element's tag; one written in it isn't.
+	// A line of the parts is indented as its line of the row is: one in the first column would read as a
+	// definition of the module's.
+	assert.equal(lines[1], `\tHtml.part("li", Html.key(x!().id)), `);
+	assert.match(lines[6], /^\t\], \|rocx_row_parts\| /);
+	assert.equal(lines[2].trim(), `Html.part("li", Html.attr_of("title", || Html.attr_value(x!().title))),`);
+	// A child that isn't an element or text written in the file is a part too.
+	assert.equal(lines[3].trim(), `Html.slot(Html.hole_of(|| Html.hole(x!().name))),`);
+	assert.equal(lines[4].trim(), `Html.part("input", Html.attr_of("checked", || Html.attr_value(x!().done))), Html.part("input", Html.on("change", || toggle!(x!().id))),`);
+	assert.match(lines[5], /^\t\tHtml\.slot\(Html\.branched\(/);
+	// The markup, on one line, each part read where it was; what the file writes stays in it.
+	assert.equal(
+		lines[6].replaceAll("\t", ""),
+		`], |rocx_row_parts| Html.element("li", [Html.part_at(rocx_row_parts, 0), Html.attr_literal("class", "row"),Html.part_at(rocx_row_parts, 1),], [Html.element("b", [], [Html.kept_at(rocx_row_parts, 2),]), Html.text(" and "),Html.void("input", [Html.attr_literal("type", "checkbox"), Html.part_at(rocx_row_parts, 3), Html.part_at(rocx_row_parts, 4),]), Html.text(" "),Html.kept_at(rocx_row_parts, 5),]))),])`,
+	);
+	assert.doesNotMatch(lines.join("\n"), /[\u0001-\u0004]/, "no mark is left in what is written");
+	// A component put off, rows of its own and a hole are known not to be elements (`kept_at`); a pure
+	// component's call may be one, and is one part whatever it is (`slot_at`).
+	const mixed = roc(`import Row\nimport Heading\nx = <ul>{...xs!().map(|x| <li key={x.id}><Row label={x.name} /><Heading text="a" />{...x.kids!().map(|k| <b key={k}>{k}</b>)}</li>)}</ul>`, "T.rocx");
+	assert.match(mixed, /Html\.slot\(Html\.component\(\|\| Row\.view!/);
+	assert.match(mixed, /Html\.slot\(Html\.rows!\(\|\| x!\(\)\.kids!\(\), \|k\| k, \|k!, _\| Html\.template_row!\("T:1", /, "a row's rows are a part of it, with parts of their own");
+	// Written whole (`Html.template`): a row whose root is a component, one that holds a <style> or a
+	// <script>, and one with an <input> whose value the runtime may leave out (a password's: its type
+	// a password, or not written in the file).
+	const whole = (row) => roc(`import Row\nx = <ul>{...xs!().map(|x| ${row})}</ul>`).split("\n")[1];
+	assert.match(whole(`<Row key={x.id} label={x.name} />`), /Html\.template\("T:0",  Html\.component\(/);
+	assert.match(whole(`<li key={x.id}><style>{"b{}"}</style></li>`), /Html\.template\("T:0",  Html\.element\("li", \[Html\.key\(x!\(\)\.id\),\]/);
+	assert.match(whole(`<li key={x.id}><input type="password" value={x.secret} /></li>`), /Html\.template\("T:0",  Html\.element\("li"/);
+	assert.match(whole(`<li key={x.id}><input type={x.kind} value={x.v} /></li>`), /Html\.template\("T:0",  Html\.element\("li"/);
+	assert.match(whole(`<li key={x.id}><input type="text" value={x.v} /></li>`), /Html\.template_row!\("T:0", \[Html\.part\("li", Html\.key\(x!\(\)\.id\)\), Html\.part\("input", Html\.attr_of\("value"/);
+	assert.match(whole(`<li key={x.id}><input on:input.value={|v| set!(v)} /></li>`), /Html\.template_row!\(/, "an input with no value is no risk");
 });
 
 test("<NoHydration>: what is inside renders on the server only; the browser's copy has none of it, nor an import only it used", () => {

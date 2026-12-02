@@ -278,6 +278,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own
 - D-196 The engine's memory: what a page has the most of fits the allocator's slots
 - D-197 A list read again and a row made cost less: what was done twice, or for nothing
+- D-201 A row's parts are written apart from its markup: a row made builds no markup
 
 ### Components and signals (Solid 2.0)
 

@@ -26,6 +26,8 @@ Html :: [
 	NoHydration(List(Html)),
 	Listen(Str, List(Html.Attr)),
 	Template(Str, Html),
+	TemplateParts(U32, List(Html.Part)),
+	Slot(Html),
 	Shown(Html),
 ].{
 	Attr := [
@@ -62,6 +64,10 @@ Html :: [
 		AnimateOf([In, Out, Both, Move], () => Transition),
 		Enhanced,
 	]
+
+	## A part of a row's template (`Html.template_row!`): an attribute, with its element's tag, or a
+	## child.
+	Part := [OfAttr(Str, Html.Attr), OfChild(Html)]
 
 	## A key pressed, and the modifier keys held with it (`on:keydown.keys={|keys| …}`): the key as
 	## the browser names it (`event.key`: `"k"`, `"K"` with Shift, `"Enter"`, `"ArrowUp"`), and
@@ -156,6 +162,63 @@ Html :: [
 	## the markup itself. rocx writes this.
 	template : Str, Html -> Html
 	template = |site, markup| Template(site, markup)
+
+	## The same, the row's parts given apart from its markup (D-201), as rocx writes a row whose root
+	## is an element: `parts` is what the row doesn't share with every other row of its site (each
+	## attribute not written in the file, `Html.part`; each child that isn't an element or text
+	## written in the file, `Html.slot`), in the order they are written, and `make` is the row's
+	## markup, with each part where it goes (`Html.part_at`, `Html.slot_at`, `Html.kept_at`). Once the
+	## runtime has the site's skeleton, the row is its parts and `make` isn't called: nothing of the
+	## markup every row shares is built again. The first row made at a site, the server, a phone and
+	## a page being hydrated call it, and the row is `Html.template`'s.
+	##
+	## `make` is called here, as the row is made, and never kept in the markup: kept, every row's
+	## would be reached from the one place that reads markup, which an optimizing build then makes
+	## them all a part of, at every depth of the markup it reads.
+	template_row! : Str, List(Html.Part), (List(Html.Part) -> Html) => Html
+	template_row! = |site, parts, make| {
+		answer = Host.template!(site)
+		if (answer % 2 == 1) TemplateParts(answer, parts) else Template(site, make(parts))
+	}
+
+	## A template's part that is an attribute of a `tag` element (`Html.template_row!`). One written
+	## as a literal is a value here: a skeleton's literals are the ones rocx left out of the parts.
+	part : Str, Attr -> Html.Part
+	part = |tag, attribute|
+		match attribute {
+			Literal(name, value) => OfAttr(tag, Value(name, value))
+			_ => OfAttr(tag, attribute)
+		}
+
+	## A template's part that is a child.
+	slot : Html -> Html.Part
+	slot = |child| OfChild(child)
+
+	## The attribute that is part `at` (`Html.template_row!`'s `make`).
+	part_at : List(Html.Part), U64 -> Attr
+	part_at = |parts, at|
+		match parts.get(at) {
+			Ok(OfAttr(_, attribute)) => attribute
+			_ => Optional("", "")
+		}
+
+	## The child that is part `at`, as a slot whatever it is: a child that turns out to be an element
+	## or text (a pure component's markup, say) is still one part, not more of the skeleton.
+	slot_at : List(Html.Part), U64 -> Html
+	slot_at = |parts, at|
+		match parts.get(at) {
+			Ok(OfChild(child)) => Slot(child)
+			_ => Fragment([])
+		}
+
+	## The same for a child rocx knows is neither (a hole, a component put off, a value shown): as
+	## it is.
+	kept_at : List(Html.Part), U64 -> Html
+	kept_at = |parts, at|
+		match parts.get(at) {
+			Ok(OfChild(child)) => child
+			_ => Fragment([])
+		}
 
 	## What a name a `match` arm binds reads (D-070: rocx makes it a getter, so the arm stays while
 	## its value changes) once its arm no longer holds: never, as the arm is made again first; if it
@@ -735,7 +798,10 @@ Html :: [
 			NoHydration(children) => "{\"t\":\"nh\",\"c\":[${nodes!(children)}]}"
 			Listen(target, handlers) => "{\"t\":\"listen\",\"to\":${json_str(target)},\"a\":[${attributes!(target, handlers)}]}"
 			Shown(markup) => serialize!(markup)
+			Slot(markup) => serialize!(markup)
 			Template(site, markup) => template!(site, markup)
+			# A row whose site's skeleton the runtime has (`Html.template_row!`): its parts alone.
+			TemplateParts(answer, parts) => "{\"t\":\"tpl\",\"s\":${(answer // 2).to_str()},\"p\":[${part_list!(parts)}]}"
 		}
 }
 
@@ -764,6 +830,22 @@ template! = |site, markup| {
 	} else {
 		Html.serialize!(markup)
 	}
+}
+
+## A template's parts as the runtime reads them, in their order: each as `parts!` writes it.
+part_list! : List(Html.Part) => Str
+part_list! = |parts| {
+	var $out = List.with_capacity(parts.len())
+	for one in parts {
+		$out =
+			$out.append(
+				match one {
+					OfAttr(tag, attribute) => attribute!(tag, attribute)
+					OfChild(child) => Html.serialize!(child)
+				},
+			)
+	}
+	Str.join_with($out, ",")
 }
 
 ## Whether a skeleton can hold markup: an element at its root, no element whose content the
@@ -881,6 +963,7 @@ plain! = |parts| {
 				Fragment(children) => plain!(children)
 				NoHydration(children) => plain!(children)
 				Shown(markup) => plain!([markup])
+				Slot(markup) => plain!([markup])
 				Template(_, markup) => plain!([markup])
 				HtmlOf(compute) => plain!([compute()])
 				HoleOf(compute) => plain!([compute()])
@@ -939,6 +1022,7 @@ raw_text! = |parts| {
 				Raw(content) => content
 				Text(content) => content
 				Shown(markup) => raw_text!([markup])
+				Slot(markup) => raw_text!([markup])
 				Template(_, markup) => raw_text!([markup])
 				TextOf(compute) => compute()
 				Fragment(children) => raw_text!(children)
@@ -1170,6 +1254,7 @@ static_str = |node, quiet|
 		Provided(_, _, children) => static_nodes(children, quiet)
 		NoHydration(children) => marked("nohydration", static_nodes(children, Bool.True), quiet)
 		Shown(markup) => static_str(markup, quiet)
+		Slot(markup) => static_str(markup, quiet)
 		Template(_, markup) => static_str(markup, quiet)
 		# Handlers on the document or the window: nothing on the page.
 		Listen(_, _) => ""

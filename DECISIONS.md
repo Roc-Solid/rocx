@@ -12751,3 +12751,111 @@ packages/ai's example test (a chat with an agent used as a tool: the run's spans
 tools nested, their tokens and cost, nothing asked or answered in them); packages/posthog's expects
 (`AiEvents`) and its test (a run's generation, agent and tool arriving as one trace, the person the
 trace's, nothing else of the request).
+
+## D-201 A row's parts are written apart from its markup: a row made builds no markup
+
+**Status.** Current (2026-12-02).
+
+Asked by the maintainer, after D-197 named it as the largest part of the app's Roc in making a
+row, and before deciding whether the engine is built for speed (D-197's option 2).
+
+**Context.** rocx wrote a `.map`'s row as `Html.template(site, markup)` (D-084). Each row built its
+whole markup in Roc: every element, every attribute written in the file, a list of attributes and
+one of children for each element. `Html.template!` then walked it for its parts (D-197: only its
+first row is also checked and made a skeleton of). For a row the engine has the skeleton of, all
+that markup was built to be walked past: the parts are a sixth of it in js-framework-benchmark's
+row (six parts among eight elements, seven written attributes and three texts).
+
+What is a part is known where the row is written: an attribute that isn't written in the file, and
+a child that isn't an element or text written in the file. The runtime finds the same ones by
+walking (`Html.parts!`).
+
+**Options.**
+1. rocx writes the parts as a list and the markup as a function of that list, called only when the
+   markup is needed.
+2. rocx writes the skeleton's JSON itself, as text, and Roc builds no markup anywhere. It would have
+   to do what `Html.safe_value` does to a written attribute's value (which URLs an element may
+   have), in a second place.
+3. The markup's elements made lazy (a thunk each): as many closures as there were elements.
+
+```roc
+# <li key={todo.id} class="todo"><b>{todo.title}</b></li>
+
+# 1, chosen
+Html.template_row!("Todos:0", [
+	Html.part("li", Html.key(todo!().id)),
+	Html.slot(Html.hole_of(|| Html.hole(todo!().title))),
+], |rocx_row_parts| Html.element("li", [Html.part_at(rocx_row_parts, 0), Html.attr_literal("class", "todo")], [
+	Html.element("b", [], [Html.kept_at(rocx_row_parts, 1)]),
+]))
+
+# before
+Html.template("Todos:0", Html.element("li", [Html.key(todo!().id), Html.attr_literal("class", "todo")], [
+	Html.element("b", [], [Html.hole_of(|| Html.hole(todo!().title))]),
+]))
+```
+
+**Choice.** 1. The markup stays Roc's to build, check and make a skeleton of, with the code it has
+(`templatable`, `skeleton`, `serialize!`); only when it is built changes.
+
+The function is called where the row is made, never kept. The first build kept it in the markup
+(a `TemplateOf(site, parts, make)`, called when the markup was read): every row's function in an
+app was then reached from the one place that reads markup, and an optimizing build made them all
+a part of it, their room taken at every depth of the markup it read. Rendering the docs site's
+front page then took 256 KB of stack built for size where it had taken 64, and 4 MB built for
+speed where it had taken 128 KB: more than the wasm's default, so `just site`'s speed build
+crashed ("memory access out of bounds"), with every test of the dev build and of the size build
+passing. Asked as the row is made, the two are 64 and 128 KB again.
+
+**API** (what `rocx generate` writes; no app writes it).
+
+- `Html.template_row! : Str, List(Html.Part), (List(Html.Part) -> Html) => Html`. It asks the
+  runtime, as the row is made, whether it has the site's skeleton (`Host.template!` answers an odd
+  number): then the row is its parts (`TemplateParts`), and `make` isn't called. Else it is
+  `Html.template(site, make(parts))`, as before: the site's first row in a browser (which makes the
+  skeleton), the server, a phone and a page being hydrated.
+- `Html.part : Str, Html.Attr -> Html.Part`, an attribute with its element's tag (which URLs it may
+  have depends on the tag); `Html.slot : Html -> Html.Part`, a child.
+- `Html.part_at`, `Html.kept_at`, `Html.slot_at : List(Html.Part), U64 -> …`: a part read in the
+  markup. `kept_at` is the child as it is, where what rocx wrote for it is never an element or a
+  text (a hole, a value shown, a component put off, rows, an `if`'s part). `slot_at` wraps it
+  (`Slot`), so a child that turns out to be an element (a pure component's call) is still one part,
+  not more of the skeleton.
+- `Html.template` stays, for a row written whole.
+
+**How rocx writes it.** While it reads a row's own elements (its root and the elements written in
+it, not what its holes hold: `Cfg`'s `row_parts`), it marks each part in the code it writes
+(`marked_attrs`, `marked_children`). `row_template` then writes the parts as a list, with every
+line break the row has, so each part's code is on the line it is written on (a Roc error still
+names the `.rocx` line), each line indented as it was; and the markup on the row's last line, each
+part read from the list where it was. A row is written whole when its root isn't an element (a
+component, an `if`), when it holds a `<script>` or a `<style>` (no skeleton holds one), and when
+it has an `<input>` with a `value` whose `type` is a password or isn't written in the file: the
+runtime leaves a password's value out as the row is made (`Html.unfilled`), which only it knows
+then, and the parts must be the same every time.
+
+**Measured** (js-framework-benchmark's keyed entry, script time as in D-197, this build against
+d41a552, the least and the median of 50 clicks): creating 1,000 rows
+0.90x and 0.91x, replacing them 0.91x and 0.95x, appending 0.93x and 0.95x; updating, swapping and
+removing the same (no row is made). The entry's wasm is 2 KB bigger (0.8 KB with brotli).
+
+The server's pages are the same HTML, byte for byte, as master's (hello, tasks, board and journal,
+eight pages, `just measure render`, on the first build), their render times within 0.98x to 1.06x.
+The docs site's front page takes the stack it took (64 KB built for size, 128 KB for speed).
+
+**Why.** A row's markup is the same for every row of its site; only its parts are the row's. Roc
+now makes what is the row's.
+
+**Costs.** A pure component in a row is one part, built node by node from its JSON: before, when
+its markup happened to be one element, it was more of the skeleton (and wrong when it wasn't the
+same shape every time). Where no template is made, a row builds its parts and then its markup of
+them: a list and a lookup a part more than before. Generated code for a row is in two places, the
+parts and the markup, which a reader of `Generated/` has to put together.
+
+**Reversible:** yes: rocx writes `Html.template` again; `Html.template_row!` stays harmless.
+
+**Tests.** test/transpile.test.mjs (a row over several lines: each part on its line and indented
+as it was, the markup on the last; a component, rows and a hole kept as they are, a row's rows with
+parts of their own; the rows written whole), `just check` (every example, package and the site
+type-checks as generated), `just conformance --check`, `just test-web`, `just test-server`, `just
+examples`, `just test-rocx`, `just site` (its build for speed too) and `just examples-release`.
