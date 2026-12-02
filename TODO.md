@@ -21,12 +21,6 @@ and what is parked, with why.
 
 ## Waiting on the maintainer's decision
 
-- **The engine built for speed in a browser, not size** (D-197's option 2): `opt-level = 3` for
-  rocx-engine and rocx-memory in web/host's release profile (`[profile.release.package.…]`, the
-  rest of the host left at `s`). Measured alone on js-framework-benchmark's keyed entry (script
-  time): creating, replacing and appending rows 0.91x to 0.92x, the other operations 0.93x to
-  0.98x; the entry's wasm 86 KB bigger (555 KB against 469), 16 KB with brotli (161 against 146),
-  the same in every app's download. Take it?
 - **The docs' playground, compiled in the browser** (spike/playground/README.md): the spike builds
   a page with the Roc compiler as wasm in a worker (about 1 s, then 0.75 s an edit, in Chromium and
   Gecko) and mounts it; the transpiler runs in a page too. Go ahead with a Playground tab ("Before

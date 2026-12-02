@@ -12957,3 +12957,44 @@ cost 0; an answer read, or one that didn't fit, or was cut off, costs what its t
 
 **Tests.** packages/ai's example test: the meal endpoint (now `extract_with_cost!`) answers what
 reading the meal cost, and its refusal for an answer that didn't fit says what was spent.
+
+## D-205 The engine is built for speed in a browser, the rest of its host for size
+
+**Status.** Current (2026-12-02).
+
+The maintainer's choice, of D-197's option 2, once D-197 and D-201 had taken what could be had
+without it and the sizes were in front of them.
+
+**Context.** The browser's host (web/host) was built whole at `opt-level = "s"`. The engine and
+its allocator are what runs on every click; the rest is the page's glue. Built for size, the
+compiler leaves the engine's small, hot functions as calls (a node reached, an op written, a key
+hashed).
+
+**Options** (examples/hello's wasm, at ed6e4e0):
+
+| The host built | Raw | gzip | brotli |
+|---|---|---|---|
+| 1. all for size (`s`), as it was | 419 KB | 166 KB | 131 KB |
+| 2. rocx-engine and rocx-memory at 3, the rest at `s` | 492 KB | 186 KB | 144 KB |
+| 3. all at 3 | 521 KB | 194 KB | 148 KB |
+
+**Choice.** 2: `[profile.release.package.rocx-engine]` and `[profile.release.package.rocx-memory]`
+at `opt-level = 3` in web/host/Cargo.toml. An app's own Roc is built as before (`--opt=size` in a
+browser).
+
+**Measured** (js-framework-benchmark's keyed entry, script time as in D-197, against the same tree
+built for size, the least and the median of 50 clicks): creating 1,000 rows 0.91x and 0.92x,
+replacing them 0.92x, appending 0.92x, clearing 0.95x and 0.91x; the operations under a
+millisecond (updating, swapping, removing) about 0.9x, at the clock's resolution. The entry's wasm
+is 562 KB where it was 481 (163 KB with brotli where it was 149).
+
+**Why.** Speed comes before size here, and this is the speed of everything an app does in a page,
+for 12 KB of its download.
+
+**Costs.** Every app's download is 12 to 14 KB bigger with brotli (hello's 9% more), and its wasm
+takes that much longer to compile.
+
+**Reversible:** yes: the two tables taken out of web/host/Cargo.toml.
+
+**Tests.** `just lint-rust`, `just conformance --check`, `just test-web`, `just site`, `just
+examples`.

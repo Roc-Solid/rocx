@@ -41,8 +41,17 @@ messages = []
 # in an app's build: rocx build links the host without it.
 render = ["rocx-engine/render"]
 
+# The host is built for size, and the engine and its allocator in it for speed (D-205): they are
+# what runs on every click, where the rest (the page's glue) runs little. On js-framework-benchmark
+# that is about a twelfth off making rows, for 12 to 14 KB more of every app's download with brotli.
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+[profile.release.package.rocx-engine]
+opt-level = 3
+
+[profile.release.package.rocx-memory]
+opt-level = 3

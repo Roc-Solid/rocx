@@ -1729,7 +1729,8 @@ its `<NoHydration>`s. `just test-web` runs all three.
 
 - **What the browser downloads** (D-158): the engine in every app's wasm, 79 to 125 KB more with
   brotli than runtime.js was, after the size work (examples/hello 135.0 KB against 56.0, the docs
-  site 493.5 against 368.3). js-framework-benchmark after the clearing fix: CPU 0.92x runtime.js,
+  site 493.5 against 368.3), and 12 KB more since the engine is built for speed in it (D-205:
+  hello's wasm 143.6 KB with brotli, where built for size it is 131.4). js-framework-benchmark after the clearing fix: CPU 0.92x runtime.js,
   updating every tenth row 1.28x by its mean (3 samples in 10 much slower than the rest). Wasm
   memory grown by a page isn't given back (a wasm's memory can't shrink): a thousand rows of that
   benchmark take 6.6 MB of it over the page's 1.9, and making and clearing them again and again
