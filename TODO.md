@@ -14,10 +14,18 @@ and what is parked, with why.
 
 ## Bugs
 
-None known.
+- **To check: an `<input>` with a fixed `value` and `on:input.value`** (spike/playground/README.md,
+  "Found on the way"): typing leaves the field at the fixed value and the handler's signal
+  unchanged, in Chromium and Gecko; with `value` as a hole it works. The engine's, or what a fixed
+  value means?
 
 ## Waiting on the maintainer's decision
 
+- **The docs' playground, compiled in the browser** (spike/playground/README.md): the spike builds
+  a page with the Roc compiler as wasm in a worker (about 1 s, then 0.75 s an edit, in Chromium and
+  Gecko) and mounts it; the transpiler runs in a page too. Go ahead with a Playground tab ("Before
+  it's a docs tab" lists the work)? And the fork's local branch `playground-build`: two 32-bit-host
+  fixes and `zig build build-wasm-compiler`, for upstream when you choose.
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.

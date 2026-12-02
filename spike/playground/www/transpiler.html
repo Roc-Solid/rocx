@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>The .rocx transpiler in the browser</title></head>
+<body>
+	<div id="app"></div>
+	<script type="module">
+		// spike/playground/transpiler/main.roc, built for wasm32 (prepare.mjs copies it here).
+		import { Engine } from "./engine.js";
+		const started = performance.now();
+		const runtime = await Engine.load(fetch("transpiler.wasm"), { base: "/" });
+		runtime.mount(document.getElementById("app"));
+		window.__transpiler = { ms: Math.round(performance.now() - started) };
+	</script>
+</body>
+</html>

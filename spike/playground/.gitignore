@@ -1,0 +1,15 @@
+# What prepare.mjs writes: the compiler, its images, copies of web/engine.js and the sources, the
+# transpiler's page's wasm, and the copies of the transpiler's modules.
+www/compiler.wasm
+www/images/
+www/src/
+www/engine.js
+www/sources.json
+www/transpiler.wasm
+transpiler/Transpile.roc
+transpiler/Flow.roc
+transpiler/Styles.roc
+transpiler/Getters.roc
+transpiler/Value.roc
+transpiler/Text.roc
+images/
