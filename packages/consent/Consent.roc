@@ -72,6 +72,22 @@ Consent := [].{
 	asking : Consent.State -> Bool
 	asking = |state| state.purposes.any(|purpose| Consent.choice(state, purpose) == Unasked)
 
+	## Which answer `state` is, for the buttons that give one (`aria-pressed`): every purpose
+	## granted (`All`), none (`None`), some (`Picked`), or not every purpose answered yet (`Unasked`).
+	summary : Consent.State -> [Unasked, All, None, Picked]
+	summary = |state| {
+		choices = state.purposes.map(|purpose| Consent.choice(state, purpose))
+		if state.purposes.is_empty() or choices.contains(Unasked) {
+			Unasked
+		} else if choices.all(|each| each == Granted) {
+			All
+		} else if choices.all(|each| each == Denied) {
+			None
+		} else {
+			Picked
+		}
+	}
+
 	## What still holds of `record` at `now_ms`: nothing once it was said under another version,
 	## longer ago than `max_age_days`, or (a clock set wrong) in the future; else its answers for
 	## the purposes the app asks about now.
@@ -208,6 +224,11 @@ expect {
 	!Consent.asking(state) and Consent.choice(state, Analytics) == Denied and !state.resync
 }
 expect !Consent.asking(Consent.silent)
+expect Consent.summary(Consent.silent) == Unasked
+expect Consent.summary({ purposes: [Analytics, Marketing], said: [{ purpose: Analytics, granted: Bool.True }], resync: Bool.False }) == Unasked
+expect Consent.summary({ purposes: [Analytics, Marketing], said: [{ purpose: Analytics, granted: Bool.True }, { purpose: Marketing, granted: Bool.True }], resync: Bool.False }) == All
+expect Consent.summary({ purposes: [Analytics], said: [{ purpose: Analytics, granted: Bool.False }], resync: Bool.False }) == None
+expect Consent.summary({ purposes: [Analytics, Marketing], said: [{ purpose: Analytics, granted: Bool.True }, { purpose: Marketing, granted: Bool.False }], resync: Bool.False }) == Picked
 expect Consent.again({ purposes: [Analytics, Marketing], said: [{ purpose: Analytics, granted: Bool.False }, { purpose: Marketing, granted: Bool.True }], resync: Bool.True }) == { answer: Picked, granted: [Marketing] }
 expect {
 	all : List(Consent.Purpose)

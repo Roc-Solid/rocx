@@ -6,6 +6,7 @@ import consent.ConsentBanner
 import consent.ConsentScript
 import ../Generated/Api
 import ../Generated/Paths
+import ../Generated/Styles
 
 ## The document: the reader's answers (GET /api/consent) given to everything inside, the banner until
 ## they answer, and the analytics script once they allow it.
@@ -19,6 +20,7 @@ view! = |{ children, .. }| {
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
 				<title>Acme</title>
+				{Styles.style}
 			</head>
 			<body>
 				<ConsentContext value={consent}>
@@ -34,3 +36,11 @@ view! = |{ children, .. }| {
 		</html>
 	</>
 }
+
+<style>
+	/* The app's own look for the package's banner: its styles weigh nothing, so this plain rule
+	   wins (`:global`, since the banner is the package's markup, not this file's). */
+	:global(.consent-banner) {
+		border-radius: 0.25rem;
+	}
+</style>

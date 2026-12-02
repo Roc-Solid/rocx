@@ -111,15 +111,17 @@ view! = |_|
 					<tbody>
 						<tr><td><code>Consented</code></td><td><code>{"store!({ state, endpoint })"}</code> makes the store; <code>{"<Consented purpose fallback>"}</code> shows its children only to those who granted the purpose</td></tr>
 						<tr><td><code>ConsentBanner</code></td><td>the banner: its <code>title</code>, your words as its children, then the answers; shown while a purpose is unanswered, or after <code>{"reopen!()"}</code></td></tr>
-						<tr><td><code>ConsentChoices</code></td><td>the answers alone, for a privacy page: allow all, allow none, and a box for each purpose when there are several</td></tr>
+						<tr><td><code>ConsentChoices</code></td><td>the answers alone, for a privacy page: allow all, allow none, and a box for each purpose when there are several; the answer that holds is pressed (<code>aria-pressed</code>)</td></tr>
 						<tr><td><code>ConsentScript</code></td><td>loads <code>src</code> once <code>purpose</code> is granted; otherwise removes the cookies and storage keys that start with one of <code>forget</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
 				The banner uses the page's colours (<code>Canvas</code>, <code>CanvasText</code>), so it fits light and
-				dark. Its classes are <code>consent-banner</code> and <code>consent-choices</code>, for your own
-				stylesheet. An app that starts a script its own way (identifying a person to posthog-js, say) reads
+				dark. Its styles weigh nothing (every selector is in <code>:where(…)</code>), so any rule of yours
+				wins: from a scoped style, <code>{":global(.consent-banner) { … }"}</code> (the banner is the package's
+				markup, not your file's). Its classes are <code>consent-banner</code>, <code>consent-choices</code>
+				and <code>consent-buttons</code>. An app that starts a script its own way (identifying a person to posthog-js, say) reads
 				<code>{"state!()"}</code> from the context in an effect, as <code>ConsentScript</code> does.
 			</p>
 
@@ -127,7 +129,9 @@ view! = |_|
 			<p>
 				<code>{"ConsentServer.granted!(config, request, who, purpose)"}</code> is what a middleware or an
 				endpoint asks before it tracks from the server; <code>choice!</code> says <code>Unasked</code>,
-				<code>Granted</code> or <code>Denied</code>.
+				<code>Granted</code> or <code>Denied</code>. Away from a request (a job, a schedule),
+				<code>{"ConsentServer.account_choice!(config, who, purpose)"}</code> reads the account's answer:
+				<code>Unasked</code> for <code>Nobody</code> or with <code>keep: Cookie</code>.
 			</p>
 			<Code title={Sources.consent_tracked.file} source={Sources.consent_tracked.rocx} />
 

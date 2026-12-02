@@ -83,6 +83,25 @@ ConsentServer := [].{
 		Server.set_cookie(answer_for, cookie_name, Consent.cookie(record), opts)
 	}
 
+	## What `who` left `purpose` as on their account, with no request to read a cookie from: for
+	## work done away from a request (a job, a schedule, an event from another system) that is about
+	## a person. `Unasked` for `Nobody`, for `keep: Cookie` (nothing is kept on an account) and for
+	## someone who never answered while signed in; `ConsentErr` when the database couldn't say.
+	##
+	##     match ConsentServer.account_choice!(Privacy.consent, User(member.id), Analytics) {
+	##         Ok(Denied) => PostHog.track!(Nobody, "post published", props)
+	##         _ => PostHog.track!(User(member.id), "post published", props)
+	##     }
+	account_choice! : Consent.Config, ConsentServer.Who, Consent.Purpose => Try(Consent.Choice, [ConsentErr(Str)])
+	account_choice! = |config, who, purpose|
+		match (config.keep, who) {
+			(Account, User(id)) => {
+				record = account!(config, id, Time.now_millis!())?
+				Ok(Consent.choice({ purposes: config.purposes, said: record.said, resync: Bool.False }, purpose))
+			}
+			_ => Ok(Unasked)
+		}
+
 	## Forgets what `who` said on their account (`keep: Account`): for an account that is deleted.
 	## Their browsers' cookies stay until they expire, or they choose again.
 	forget! : ConsentServer.Who => {}
@@ -116,34 +135,34 @@ kept! = |config, request, who| {
 	now = Time.now_millis!()
 	browser = Consent.holding(config, Consent.of_cookie(Server.cookie(request, cookie_name) ?? ""), now)
 	match (config.keep, who) {
-		(Account, User(id)) => {
-			row : Try({ record : Str }, [NotFound, DbErr(Str), BadRow(Str)])
-			row = Db.one!("select record from consent_choices where person = $1", [Text(id)])
-			match row {
-				Ok(found) => {
-					account = Consent.holding(config, Consent.of_cookie(found.record), now)
+		(Account, User(id)) =>
+			match account!(config, id, now) {
+				Ok(account) =>
 					if account.at_ms > browser.at_ms {
 						{ record: account, resync: Bool.True }
 					} else {
 						if (browser.at_ms > account.at_ms and !browser.said.is_empty()) stored!(id, browser)
 						{ record: browser, resync: Bool.False }
 					}
-				}
-				Err(NotFound) => {
-					if (!browser.said.is_empty()) stored!(id, browser)
-					{ record: browser, resync: Bool.False }
-				}
-				Err(DbErr(why)) => {
-					Log.warn!("consent: an account's choice couldn't be read; the cookie's holds", { error: why })
-					{ record: browser, resync: Bool.False }
-				}
-				Err(BadRow(why)) => {
+				Err(ConsentErr(why)) => {
 					Log.warn!("consent: an account's choice couldn't be read; the cookie's holds", { error: why })
 					{ record: browser, resync: Bool.False }
 				}
 			}
-		}
 		_ => { record: browser, resync: Bool.False }
+	}
+}
+
+## What still holds of `person`'s account's record at `now_ms`: `nothing` when they have none.
+account! : Consent.Config, Str, I64 => Try(Consent.Record, [ConsentErr(Str)])
+account! = |config, person, now_ms| {
+	row : Try({ record : Str }, [NotFound, DbErr(Str), BadRow(Str)])
+	row = Db.one!("select record from consent_choices where person = $1", [Text(person)])
+	match row {
+		Ok(found) => Ok(Consent.holding(config, Consent.of_cookie(found.record), now_ms))
+		Err(NotFound) => Ok(Consent.nothing)
+		Err(DbErr(why)) => Err(ConsentErr(why))
+		Err(BadRow(why)) => Err(ConsentErr(why))
 	}
 }
 

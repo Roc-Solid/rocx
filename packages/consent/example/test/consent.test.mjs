@@ -127,6 +127,15 @@ test("signed in, the answer follows the person to another browser, and the lates
 	assert.deepEqual((await signedOut.read("/api/consent")).said, all);
 });
 
+test("an account's answer, read with no request of theirs (account_choice!), as a job would", async () => {
+	assert.equal(await reader().read("/api/later/nobody-yet"), "Unasked");
+	assert.equal((await reader("carol").json("/api/consent", { answer: "Picked", granted: ["Marketing"] })).status, 204);
+	assert.equal(await reader().read("/api/later/carol"), "Denied");
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.equal((await reader("carol").json("/api/consent", { answer: "All", granted: [] })).status, 204);
+	assert.equal(await reader().read("/api/later/carol"), "Granted");
+});
+
 test("an answer given before signing in is kept on the account once signed in", async () => {
 	const client = reader();
 	assert.equal((await client.json("/api/consent", { answer: "Picked", granted: ["Marketing"] })).status, 204);
@@ -163,6 +172,20 @@ eachEngine("the banner in a browser", { parallel: true }, (engine) => {
 		await tab.waitFor(async () => (await traces(tab)).counted === "yes");
 		assert.equal(await tab.queryByRole("complementary", { name: "Cookies" }), null);
 		assert.deepEqual(tab.errors, []);
+	});
+
+	test("the app's own rule restyles the banner, and the answer that holds is pressed on the privacy page", async () => {
+		const tab = await browser.open(`${app.url}/`, { cookies: [["user", `${engine}-look`], ["consent", ""]] });
+		// The package's default is 1rem; the example's plain :global(.consent-banner) rule wins.
+		assert.equal(await tab.page.eval(`getComputedStyle(document.querySelector(".consent-banner")).borderTopLeftRadius`), "4px");
+		const pressed = () => tab.page.eval(`[...document.querySelectorAll(".consent-buttons button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)`);
+		assert.deepEqual(await pressed(), [], "nothing answered, nothing pressed");
+		await (await tab.getByRole("button", { name: "Only necessary" })).click();
+		await tab.goto(`${app.url}/privacy`);
+		assert.deepEqual(await pressed(), ["Only necessary"]);
+		await (await tab.getByRole("checkbox", { name: "Analytics" })).click();
+		await (await tab.getByRole("button", { name: "Save choices" })).click();
+		await tab.waitFor(async () => JSON.stringify(await pressed()) === JSON.stringify(["Save choices"]));
 	});
 
 	test("taken back from the settings: the page loads again without the script, and what it kept is gone", async () => {

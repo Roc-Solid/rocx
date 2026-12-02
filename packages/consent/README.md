@@ -112,6 +112,7 @@ This is a reading of the EU's rules, not legal advice.
 | `Config : { purposes, version, keep, max_age_days }` | what an app asks; `keep` is `Cookie` or `Account` |
 | `State`, `Answer` | what a page is told as it renders, and what it posts back |
 | `choice(state, purpose)`, `granted(state, purpose)`, `asking(state)` | a purpose's choice, whether it is granted, whether a page should ask |
+| `summary(state)` | which answer holds: `All`, `None`, `Picked`, or `Unasked` while a purpose is unanswered |
 
 `ConsentServer` is the server's half:
 
@@ -121,6 +122,7 @@ This is a reading of the EU's rules, not legal advice.
 | `state!(config, request, who)` | the app's GET: what still holds for this reader |
 | `choose_route!(config, request, who, answer)` | the app's POST: keeps the answer; a form's post goes back to its page, the page's gets a 204 |
 | `granted!(config, request, who, purpose)`, `choice!(…)` | what a middleware asks before it tracks from the server |
+| `account_choice!(config, who, purpose)` | what `who` left a purpose as on their account, with no request: for a job or a schedule that counts something a person did; `Unasked` for `Nobody` or `keep: Cookie`, `Err(ConsentErr(why))` when the database can't say |
 | `forget!(who)` | forgets an account's answer, for an account that is deleted |
 
 `who` is `User(id)`, the app's id for whoever is signed in, or `Nobody` (the union packages/guard,
@@ -132,11 +134,19 @@ The components, which `rocx build` copies into the app:
 |---|---|
 | `Consented` | `store!({ state, endpoint })`, the store a layout gives `<ConsentContext>`; and `<Consented purpose fallback>`, what only those who granted the purpose see (an embedded video) |
 | `ConsentBanner` | the banner: `title`, the app's words as its children, then the answers; shown while a purpose is unanswered or the reader opened it again |
-| `ConsentChoices` | the answers alone, a form that works without a script: allow all, allow none, and a box for each purpose when there are several; for a privacy page |
+| `ConsentChoices` | the answers alone, a form that works without a script: allow all, allow none, and a box for each purpose when there are several; the answer that holds is pressed (`aria-pressed`); for a privacy page |
 | `ConsentScript` | a script loaded once `purpose` is granted (`src`); when it isn't, the cookies and storage keys starting with one of `forget` are removed |
 
-The banner's look uses the page's colours (`Canvas`, `CanvasText`). Its classes are
-`consent-banner` and `consent-choices`, for an app's own stylesheet.
+The banner's look uses the page's colours (`Canvas`, `CanvasText`). Its styles are defaults with no
+weight (every selector in `:where(…)`), so any rule of the app's wins. From a scoped `<style>`,
+`:global` reaches the package's markup:
+
+```css
+:global(.consent-banner) { border-radius: 0.25rem; background: var(--card); }
+:global(.consent-buttons button[aria-pressed="true"]) { background: var(--ink); color: var(--paper); }
+```
+
+Its classes are `consent-banner`, `consent-choices` and `consent-buttons`.
 
 ## On a phone
 

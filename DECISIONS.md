@@ -13882,7 +13882,14 @@ consent = Consented.store!({ state: Api.get_api_consent({}).read!(), endpoint: A
 </ConsentContext>
 
 ConsentServer.granted!(Privacy.consent, request, context.user, Analytics)   # before the server tracks
+ConsentServer.account_choice!(Privacy.consent, User(id), Analytics)          # a job's: Try(Choice, [ConsentErr(Str)])
 ```
+
+The components' styles are defaults with no weight (`:global { :where(.consent-banner) { … } }`),
+so an app's plain `:global(.consent-banner) { … }` wins; `ConsentChoices` presses the answer that
+holds (`aria-pressed`, `Consent.summary`). Both, and `account_choice!`, came from moving the first
+two apps onto the package: one restyled the banner with `body .consent-banner[class]` to beat the
+scoped selectors, and one read the plugin's table itself for its jobs.
 
 The cookie is `consent=v=1;at=<ms>;Analytics=1;Marketing=0`, `HttpOnly`, `SameSite=Lax`, for
 `max_age_days`; `CONSENT_COOKIE_DOMAIN` shares it with subdomains. `Consent.Answer` is

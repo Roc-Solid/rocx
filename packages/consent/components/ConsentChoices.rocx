@@ -6,8 +6,12 @@ import Consented
 ## The answers a person can give, as one form posting to the app's POST (`action`), so they work
 ## without a script: allow all, allow none, and, when the app asks about more than one purpose, a
 ## box for each and a button to save those. Allowing and refusing are equally plain: neither is the
-## easier one. With a script a click is the store's (`Consented`), which acts at once. In the banner
-## (`ConsentBanner`), and on a privacy page to change an answer.
+## easier one. With a script a click is the store's (`Consented`), which acts at once. The answer
+## that holds is pressed (`aria-pressed="true"`). In the banner (`ConsentBanner`), and on a privacy
+## page to change an answer.
+##
+## Its styles are defaults with no weight (`:where(…)`), so any rule of the app's wins:
+## `.consent-choices button { … }`, `.consent-choices button[aria-pressed="true"] { … }`.
 ##
 ##     <ConsentChoices action={Endpoint.url_of(Api.post_consent({}))} accept="Allow all" reject="Only necessary"
 ##         save="Save choices" labels={[(Analytics, "Analytics"), (Marketing, "Marketing")]} />
@@ -28,6 +32,8 @@ ConsentChoices := [].{
 				Ok((_, text)) => text
 				Err(_) => Consent.name(purpose)
 			}
+		# The answer given is pressed (`aria-pressed`), so a privacy page shows what holds.
+		pressed! = |answer| if (Consent.summary(state!()) == answer) "true" else "false"
 		toggle! = |purpose, on|
 			set_picked!(if (on) picked!().append(purpose) else picked!().drop_if(|each| each == purpose))
 		<form class="consent-choices" method="post" action={props.action}>
@@ -42,59 +48,68 @@ ConsentChoices := [].{
 				</fieldset>
 			}}
 			<div class="consent-buttons">
-				<button type="submit" name="answer" value="None" on:click.prevent={|| choose!({ answer: None, granted: [] })}>{props.reject}</button>
+				<button type="submit" name="answer" value="None" aria-pressed={pressed!(None)} on:click.prevent={|| choose!({ answer: None, granted: [] })}>{props.reject}</button>
 				{if purposes.len() > 1 {
-					<button type="submit" name="answer" value="Picked" on:click.prevent={|| choose!({ answer: Picked, granted: picked!() })}>{props.save}</button>
+					<button type="submit" name="answer" value="Picked" aria-pressed={pressed!(Picked)} on:click.prevent={|| choose!({ answer: Picked, granted: picked!() })}>{props.save}</button>
 				}}
-				<button type="submit" name="answer" value="All" on:click.prevent={|| choose!({ answer: All, granted: [] })}>{props.accept}</button>
+				<button type="submit" name="answer" value="All" aria-pressed={pressed!(All)} on:click.prevent={|| choose!({ answer: All, granted: [] })}>{props.accept}</button>
 			</div>
 		</form>
 	}
 
 	<style>
-		.consent-choices {
-			display: grid;
-			gap: 0.75rem;
-			margin: 0;
-		}
+		/* Defaults with no weight: each selector is in :where(), outside the file's scope, so any rule
+		   an app writes for .consent-choices wins over it. */
+		:global {
+			:where(.consent-choices) {
+				display: grid;
+				gap: 0.75rem;
+				margin: 0;
+			}
 
-		fieldset {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 0.5rem 1rem;
-			margin: 0;
-			padding: 0;
-			border: 0;
-		}
+			:where(.consent-choices fieldset) {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.5rem 1rem;
+				margin: 0;
+				padding: 0;
+				border: 0;
+			}
 
-		label {
-			display: inline-flex;
-			gap: 0.4rem;
-			align-items: center;
-		}
+			:where(.consent-choices label) {
+				display: inline-flex;
+				gap: 0.4rem;
+				align-items: center;
+			}
 
-		.consent-buttons {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 0.5rem;
-		}
+			:where(.consent-buttons) {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.5rem;
+			}
 
-		/* Every answer looks the same: none is the easier one. */
-		button {
-			flex: 1 1 8rem;
-			padding: 0.55rem 1rem;
-			border: 1.5px solid currentColor;
-			border-radius: 999px;
-			background: transparent;
-			color: inherit;
-			font: inherit;
-			font-weight: 600;
-			cursor: pointer;
-		}
+			/* Every answer looks the same: none is the easier one. */
+			:where(.consent-buttons button) {
+				flex: 1 1 8rem;
+				padding: 0.55rem 1rem;
+				border: 1.5px solid currentColor;
+				border-radius: 999px;
+				background: transparent;
+				color: inherit;
+				font: inherit;
+				font-weight: 600;
+				cursor: pointer;
+			}
 
-		button:focus-visible {
-			outline: 3px solid Highlight;
-			outline-offset: 2px;
+			:where(.consent-buttons button[aria-pressed="true"]) {
+				background: CanvasText;
+				color: Canvas;
+			}
+
+			:where(.consent-buttons button:focus-visible) {
+				outline: 3px solid Highlight;
+				outline-offset: 2px;
+			}
 		}
 	</style>
 }
