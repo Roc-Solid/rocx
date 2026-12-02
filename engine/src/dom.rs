@@ -49,19 +49,27 @@ pub fn closing(label: Label) -> Label {
 pub enum Kind {
     /// Its tag and its attributes' names are shared (`Dom::name`), and a template's written values
     /// are its skeleton's: an element made, or a copy of a template, allocates no text of its own.
-    /// `order`: the markup's order of its attributes, class and style, where its storage's isn't
-    /// (one with computed attributes, flags, or class or style parts: `Dom::set_order`).
+    /// `Extra::order`: the markup's order of its attributes, class and style, where its storage's
+    /// isn't (one with computed attributes, flags, or class or style parts: `Dom::set_order`).
     Element {
         tag: Rc<str>,
         attrs: Vec<(Rc<str>, Rc<str>)>,
-        styles: Vec<(String, String)>,
-        order: Option<Box<Order>>,
+        /// What few elements have (`Extra`: `style:name`s, the markup's order), apart from the node.
+        extra: Option<Box<Extra>>,
     },
     Text(String),
     /// A range's marker, and what the server writes in it (`<!--x-->`: `Label`).
     Comment(Label),
     /// A detached list of nodes, which moves its children where it is put (`DocumentFragment`).
     Fragment,
+}
+
+/// What few elements have, apart from the node (`Kind::Element`), so a node stays small: its
+/// `style:name`s (`Dom::set_style`), and its markup's order (`Dom::set_order`).
+#[derive(Debug, Default)]
+pub struct Extra {
+    pub styles: Vec<(String, String)>,
+    pub order: Option<Order>,
 }
 
 /// An element's attributes as its markup has them, for what writes them as the server does
@@ -98,14 +106,17 @@ pub enum StylePart {
 /// A node, linked to its parent, its first and last child and its siblings: a child is put in,
 /// taken out or moved in constant time, as the DOM's are, however many its parent has (a table of
 /// 10,000 rows).
+///
+/// A page has the most of these, so one is kept small: 64 bytes in a browser (the size checked
+/// below), which makes a block of them (`Nodes`) one page of the wasm's memory.
 #[derive(Debug)]
 pub struct Node {
     pub kind: Kind,
-    pub parent: Option<NodeId>,
-    first: Option<NodeId>,
-    last: Option<NodeId>,
-    prev: Option<NodeId>,
-    next: Option<NodeId>,
+    parent: Link,
+    first: Link,
+    last: Link,
+    prev: Link,
+    next: Link,
     /// Let go of (`free`): its id is used again once the next render is over (`recycle`).
     gone: bool,
     /// Named by the engine beside the document (a handler, a typed value, a class, a transition,
@@ -118,6 +129,114 @@ pub struct Node {
     pub inside: u64,
 }
 
+impl Node {
+    /// The node it is in, if it is in one.
+    pub fn parent(&self) -> Option<NodeId> {
+        self.parent.get()
+    }
+}
+
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(size_of::<Node>() <= 64);
+
+/// A node's link to another (its parent, a child, a sibling), or none: the other's id in 32 bits
+/// (an id is one already wherever it is sent: the page's ops, a phone's views), `u32::MAX` for
+/// none, so five links take 20 bytes of a node, not 40 (80 on a 64-bit machine).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Link(u32);
+
+impl Link {
+    const NONE: Link = Link(u32::MAX);
+
+    fn to(node: NodeId) -> Link {
+        debug_assert!(node < u32::MAX as usize);
+        Link(node as u32)
+    }
+
+    fn of(node: Option<NodeId>) -> Link {
+        node.map_or(Link::NONE, Link::to)
+    }
+
+    fn get(self) -> Option<NodeId> {
+        (self != Link::NONE).then_some(self.0 as usize)
+    }
+
+    /// What it linked to, linking to nothing from now on.
+    fn take(&mut self) -> Option<NodeId> {
+        core::mem::replace(self, Link::NONE).get()
+    }
+}
+
+/// The document's nodes, by id: in blocks of `BLOCK`, so a page that grows (a table of ten thousand
+/// rows) takes a block more at a time, and a full block is never moved. One list of them would
+/// double as it grew, holding up to twice what its nodes need, and copy every node each time; in a
+/// browser that memory is never given back. The first block grows as a list does until it is
+/// full, so a small page (and a server's render, which has a document of its own) takes little;
+/// each one after it is allocated whole.
+pub struct Nodes {
+    blocks: Vec<Vec<Node>>,
+    len: usize,
+}
+
+/// How many nodes a block holds: 1,024, a page of the wasm's memory at 64 bytes a node.
+const BLOCK_BITS: u32 = 10;
+const BLOCK: usize = 1 << BLOCK_BITS;
+
+impl Nodes {
+    fn new() -> Nodes {
+        Nodes { blocks: Vec::new(), len: 0 }
+    }
+
+    /// How many ids were given so far (those of nodes gone, until used again, among them).
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn get(&self, id: NodeId) -> Option<&Node> {
+        self.blocks.get(id >> BLOCK_BITS)?.get(id & (BLOCK - 1))
+    }
+
+    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+        self.blocks.get_mut(id >> BLOCK_BITS)?.get_mut(id & (BLOCK - 1))
+    }
+
+    /// Every node, by id, those gone among them.
+    pub fn iter(&self) -> impl Iterator<Item = &Node> {
+        self.blocks.iter().flatten()
+    }
+
+    fn push(&mut self, node: Node) {
+        match self.blocks.last_mut() {
+            Some(block) if block.len() < BLOCK => block.push(node),
+            // The first block grows as it fills; each one after it is whole from the start.
+            last => {
+                let mut block = Vec::with_capacity(if last.is_some() { BLOCK } else { 0 });
+                block.push(node);
+                self.blocks.push(block);
+            }
+        }
+        self.len += 1;
+    }
+}
+
+impl core::ops::Index<NodeId> for Nodes {
+    type Output = Node;
+
+    fn index(&self, id: NodeId) -> &Node {
+        &self.blocks[id >> BLOCK_BITS][id & (BLOCK - 1)]
+    }
+}
+
+impl core::ops::IndexMut<NodeId> for Nodes {
+    fn index_mut(&mut self, id: NodeId) -> &mut Node {
+        &mut self.blocks[id >> BLOCK_BITS][id & (BLOCK - 1)]
+    }
+}
+
 /// The nodes between two comments: what a markup or list hole, a <Show>, a <For>, a row or a
 /// boundary shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +246,7 @@ pub struct Range {
 }
 
 pub struct Dom {
-    pub nodes: Vec<Node>,
+    pub nodes: Nodes,
     /// What the app's markup goes in: the screen.
     pub root: NodeId,
     /// Whether changes are recorded as ops (`ops`): a front end that applies them to a DOM of its
@@ -167,6 +286,9 @@ pub struct Dom {
     /// One more each time the document changes: a phone's render with nothing changed since the
     /// last is skipped (native.rs, D-137).
     pub version: u64,
+    /// One more each time a front end has shown the document (`recycle`): what was taken off
+    /// before the last one is on no screen any more (`let_go_seen`).
+    pub renders: u64,
     /// A link's `href` was set or taken off since navigation last marked the links (`nav::mark_links`).
     pub links_changed: bool,
 }
@@ -181,7 +303,7 @@ impl Dom {
 
     pub fn new(recording: bool) -> Dom {
         let mut dom = Dom {
-            nodes: Vec::new(),
+            nodes: Nodes::new(),
             root: 0,
             recording,
             ops: Vec::new(),
@@ -195,6 +317,7 @@ impl Dom {
             sent: Vec::new(),
             names: HashSet::default(),
             version: 0,
+            renders: 0,
             links_changed: false,
         };
         dom.root = dom.element("rocx-root");
@@ -205,11 +328,11 @@ impl Dom {
         self.version += 1;
         let node = Node {
             kind: Kind::Comment(""),
-            parent: None,
-            first: None,
-            last: None,
-            prev: None,
-            next: None,
+            parent: Link::NONE,
+            first: Link::NONE,
+            last: Link::NONE,
+            prev: Link::NONE,
+            next: Link::NONE,
             gone: false,
             named: false,
             changed: self.version,
@@ -264,21 +387,21 @@ impl Dom {
         let mut stack = nodes.clone();
         while let Some(node) = stack.pop() {
             self.tell_freed(node);
-            let mut child = self.nodes[node].first;
+            let mut child = self.nodes[node].first.get();
             while let Some(each) = child {
-                child = self.nodes[each].next;
+                child = self.nodes[each].next.get();
                 stack.push(each);
             }
         }
         for &node in &nodes {
             let at = &mut self.nodes[node];
-            at.parent = None;
-            at.prev = None;
-            at.next = None;
+            at.parent = Link::NONE;
+            at.prev = Link::NONE;
+            at.next = Link::NONE;
         }
-        self.nodes[range.start].next = Some(range.end);
-        self.nodes[range.end].prev = Some(range.start);
-        if let Some(parent) = self.nodes[range.start].parent {
+        self.nodes[range.start].next = Link::to(range.end);
+        self.nodes[range.end].prev = Link::to(range.start);
+        if let Some(parent) = self.nodes[range.start].parent.get() {
             self.touch(parent);
         }
         nodes
@@ -295,6 +418,18 @@ impl Dom {
         self.letting_go(nodes, false)
     }
 
+    /// The same, for trees the page was told are gone in a batch it has shown since (`clear_inside`
+    /// in an earlier flush: `renders` has moved on): their ids may be used again at once, as
+    /// `recycle` would let them be after the next render. So a list cleared and made again takes
+    /// the ids (and the blocks of nodes) its rows had, not as many again.
+    pub fn let_go_seen(&mut self, nodes: Vec<NodeId>) -> Vec<NodeId> {
+        let waiting = core::mem::take(&mut self.freed);
+        let named = self.letting_go(nodes, false);
+        let seen = core::mem::replace(&mut self.freed, waiting);
+        self.spare_more(seen);
+        named
+    }
+
     fn letting_go(&mut self, mut nodes: Vec<NodeId>, tell: bool) -> Vec<NodeId> {
         self.version += 1;
         let mut named = Vec::new();
@@ -303,19 +438,19 @@ impl Dom {
             if at.gone {
                 continue;
             }
-            let mut child = at.first;
+            let mut child = at.first.get();
             at.gone = true;
-            at.parent = None;
-            at.first = None;
-            at.last = None;
-            at.prev = None;
-            at.next = None;
+            at.parent = Link::NONE;
+            at.first = Link::NONE;
+            at.last = Link::NONE;
+            at.prev = Link::NONE;
+            at.next = Link::NONE;
             at.kind = Kind::Comment("");
             if core::mem::take(&mut at.named) {
                 named.push(node);
             }
             while let Some(each) = child {
-                child = self.nodes[each].next;
+                child = self.nodes[each].next.get();
                 nodes.push(each);
             }
             self.freed.push(node);
@@ -372,7 +507,7 @@ impl Dom {
                 match open {
                     Some(_)
                         if start - open_end <= 64
-                            && self.nodes[open_end..start].iter().all(|node| node.gone) => {}
+                            && (open_end..start).all(|id| self.nodes[id].gone) => {}
                     Some(at) => {
                         runs.extend_from_slice(&[at as u32, (open_end - at) as u32]);
                         open = Some(start);
@@ -440,7 +575,7 @@ impl Dom {
     /// `old` replaced by `node` (a fragment: its children) where it is, and taken off the page: 14
     /// REPLACE old node.
     pub fn replace(&mut self, old: NodeId, node: NodeId) {
-        let Some(parent) = self.nodes[old].parent else { return };
+        let Some(parent) = self.nodes[old].parent.get() else { return };
         self.op(14, &[old as u32, node as u32], &[]);
         self.quietly(|dom| {
             dom.insert_before(parent, node, Some(old));
@@ -451,22 +586,27 @@ impl Dom {
     /// The render after nodes were let go of is over: their ids may be used again (the page told
     /// first: a FREE op its batch didn't have opens the next one).
     pub fn recycle(&mut self) {
+        self.renders += 1;
         self.flush_frees();
-        if self.freed.is_empty() {
+        let freed = core::mem::take(&mut self.freed);
+        self.spare_more(freed);
+    }
+
+    /// Ids free to use again, among the spare ones.
+    fn spare_more(&mut self, mut ids: Vec<NodeId>) {
+        if ids.is_empty() {
             return;
         }
         // The spare ids greatest first, so `add` (taking the last) uses the least: what is made next
         // gets ids in a row, which a FREE op says in a few runs when it goes, and ids stay low, as
         // the page's list of nodes stays short (a list of a thousand rows cleared and made again).
-        self.freed.sort_unstable_by(|a, b| b.cmp(a));
+        ids.sort_unstable_by(|a, b| b.cmp(a));
         if self.spare.is_empty() {
-            core::mem::swap(&mut self.spare, &mut self.freed);
+            self.spare = ids;
             return;
         }
-        let (mut old, mut new) = (
-            core::mem::take(&mut self.spare).into_iter().peekable(),
-            self.freed.drain(..).peekable(),
-        );
+        let (mut old, mut new) =
+            (core::mem::take(&mut self.spare).into_iter().peekable(), ids.into_iter().peekable());
         let mut merged = Vec::with_capacity(old.len() + new.len());
         while let (Some(&a), Some(&b)) = (old.peek(), new.peek()) {
             merged.push(if a > b { old.next() } else { new.next() }.unwrap_or_default());
@@ -504,23 +644,18 @@ impl Dom {
                 break;
             }
             self.nodes[up].inside = version;
-            at = self.nodes[up].parent;
+            at = self.nodes[up].parent.get();
         }
     }
 
     pub fn element(&mut self, tag: &str) -> NodeId {
         let tag = self.name(tag);
-        self.add(Kind::Element { tag, attrs: Vec::new(), styles: Vec::new(), order: None })
+        self.add(Kind::Element { tag, attrs: Vec::new(), extra: None })
     }
 
     /// The same, its tag kept already (`name`): a template's copy looks nothing up.
     pub fn element_named(&mut self, tag: &Rc<str>) -> NodeId {
-        self.add(Kind::Element {
-            tag: tag.clone(),
-            attrs: Vec::new(),
-            styles: Vec::new(),
-            order: None,
-        })
+        self.add(Kind::Element { tag: tag.clone(), attrs: Vec::new(), extra: None })
     }
 
     /// A tag or an attribute's name, kept once: the same text, shared.
@@ -580,7 +715,7 @@ impl Dom {
 
     /// Takes a node out of its parent, if it has one.
     pub fn detach(&mut self, node: NodeId) {
-        if self.nodes[node].parent.is_some() {
+        if self.nodes[node].parent.get().is_some() {
             self.op(6, &[node as u32], &[]);
         }
         self.unlink(node);
@@ -588,28 +723,28 @@ impl Dom {
 
     /// The same, said to no one: the node is put somewhere else at once (`insert_before`).
     fn unlink(&mut self, node: NodeId) {
-        if let Some(parent) = self.nodes[node].parent {
+        if let Some(parent) = self.nodes[node].parent.get() {
             self.touch(parent);
         }
         let Some(parent) = self.nodes[node].parent.take() else { return };
         let (prev, next) = (self.nodes[node].prev.take(), self.nodes[node].next.take());
         match prev {
-            Some(prev) => self.nodes[prev].next = next,
-            None => self.nodes[parent].first = next,
+            Some(prev) => self.nodes[prev].next = Link::of(next),
+            None => self.nodes[parent].first = Link::of(next),
         }
         match next {
-            Some(next) => self.nodes[next].prev = prev,
-            None => self.nodes[parent].last = prev,
+            Some(next) => self.nodes[next].prev = Link::of(prev),
+            None => self.nodes[parent].last = Link::of(prev),
         }
     }
 
     /// A node's children, first to last.
     pub fn children(&self, node: NodeId) -> Children<'_> {
-        Children { dom: self, at: self.nodes[node].first }
+        Children { dom: self, at: self.nodes[node].first.get() }
     }
 
     pub fn first_child(&self, node: NodeId) -> Option<NodeId> {
-        self.nodes[node].first
+        self.nodes[node].first.get()
     }
 
     /// The first element inside `node`, depth first (a component's, D-183): none if it holds none.
@@ -626,14 +761,14 @@ impl Dom {
     }
 
     pub fn previous_sibling(&self, node: NodeId) -> Option<NodeId> {
-        self.nodes[node].prev
+        self.nodes[node].prev.get()
     }
 
     /// Puts comments around `node`, where it is: a range that holds it (a D-070 hole whose text
     /// turned into markup), labelled `label`.
     pub fn wrap_in_range(&mut self, node: NodeId, label: Label) -> Range {
         let (start, end) = (self.comment(label), self.comment(closing(label)));
-        if let Some(parent) = self.nodes[node].parent {
+        if let Some(parent) = self.nodes[node].parent.get() {
             let after = self.next_sibling(node);
             self.insert_before(parent, start, Some(node));
             self.insert_before(parent, end, after);
@@ -650,11 +785,11 @@ impl Dom {
             // the DOM's do), the document's children moved here one by one, saying nothing more. Not
             // into the root, which the page has as the document (or a test's container), and takes
             // only comments into.
-            let before = before.filter(|&before| self.nodes[before].parent == Some(parent));
+            let before = before.filter(|&before| self.nodes[before].parent.get() == Some(parent));
             let whole = self.recording
                 && !self.quiet
                 && parent != self.root
-                && self.nodes[node].first.is_some();
+                && self.nodes[node].first.get().is_some();
             if whole {
                 self.op(
                     5,
@@ -663,7 +798,7 @@ impl Dom {
                 );
                 self.quiet = true;
             }
-            while let Some(child) = self.nodes[node].first {
+            while let Some(child) = self.nodes[node].first.get() {
                 self.unlink(child);
                 self.insert_before(parent, child, before);
             }
@@ -680,26 +815,26 @@ impl Dom {
         }
         self.unlink(node);
         // A `before` that isn't `parent`'s child puts the node last, as it always has here.
-        let before = before.filter(|&before| self.nodes[before].parent == Some(parent));
+        let before = before.filter(|&before| self.nodes[before].parent.get() == Some(parent));
         self.op(
             5,
             &[parent as u32, node as u32, before.map_or(u32::MAX, |before| before as u32)],
             &[],
         );
         let prev = match before {
-            Some(before) => self.nodes[before].prev,
-            None => self.nodes[parent].last,
+            Some(before) => self.nodes[before].prev.get(),
+            None => self.nodes[parent].last.get(),
         };
-        self.nodes[node].parent = Some(parent);
-        self.nodes[node].prev = prev;
-        self.nodes[node].next = before;
+        self.nodes[node].parent = Link::to(parent);
+        self.nodes[node].prev = Link::of(prev);
+        self.nodes[node].next = Link::of(before);
         match prev {
-            Some(prev) => self.nodes[prev].next = Some(node),
-            None => self.nodes[parent].first = Some(node),
+            Some(prev) => self.nodes[prev].next = Link::to(node),
+            None => self.nodes[parent].first = Link::to(node),
         }
         match before {
-            Some(before) => self.nodes[before].prev = Some(node),
-            None => self.nodes[parent].last = Some(node),
+            Some(before) => self.nodes[before].prev = Link::to(node),
+            None => self.nodes[parent].last = Link::to(node),
         }
     }
 
@@ -708,7 +843,7 @@ impl Dom {
     }
 
     pub fn next_sibling(&self, node: NodeId) -> Option<NodeId> {
-        self.nodes[node].next
+        self.nodes[node].next.get()
     }
 
     /// A range of its own, in a fragment (`makeRange`), labelled `label`: the fragment, to put it
@@ -740,7 +875,7 @@ impl Dom {
         for node in self.inside(range) {
             self.detach(node);
         }
-        if let Some(parent) = self.nodes[range.end].parent {
+        if let Some(parent) = self.nodes[range.end].parent.get() {
             self.insert_before(parent, content, Some(range.end));
         }
     }
@@ -752,7 +887,7 @@ impl Dom {
         for &node in &inside {
             self.detach(node);
         }
-        if let Some(parent) = self.nodes[range.end].parent {
+        if let Some(parent) = self.nodes[range.end].parent.get() {
             self.insert_before(parent, content, Some(range.end));
         }
         self.let_go(inside)
@@ -762,7 +897,7 @@ impl Dom {
     pub fn move_range(&mut self, range: Range, parent: NodeId, before: Option<NodeId>) {
         let mut at = Some(range.start);
         while let Some(node) = at {
-            let next = self.nodes[node].next;
+            let next = self.nodes[node].next.get();
             self.insert_before(parent, node, before);
             if node == range.end {
                 break;
@@ -813,7 +948,22 @@ impl Dom {
         }
         let name = self.name(name);
         if let Kind::Element { attrs, .. } = &mut self.nodes[node].kind {
+            // Its first: room for the one (most elements have a class and no more; a list's first
+            // room would be for four).
+            if attrs.capacity() == 0 {
+                attrs.reserve_exact(1);
+            }
             attrs.push((name, Rc::from(value)));
+        }
+    }
+
+    /// Room for `count` attributes, exactly, on an element that has none yet: what a template's
+    /// copy is about to be given.
+    pub fn reserve_attrs(&mut self, node: NodeId, count: usize) {
+        if let Kind::Element { attrs, .. } = &mut self.nodes[node].kind
+            && attrs.capacity() == 0
+        {
+            attrs.reserve_exact(count);
         }
     }
 
@@ -871,20 +1021,31 @@ impl Dom {
     }
 
     pub fn style(&self, node: NodeId, name: &str) -> &str {
+        self.styles(node)
+            .iter()
+            .find(|(named, _)| named == name)
+            .map(|(_, value)| value.as_str())
+            .unwrap_or("")
+    }
+
+    /// An element's `style:name`s, each with its value, in the order they were set (none for
+    /// another node, or an element with none).
+    pub fn styles(&self, node: NodeId) -> &[(String, String)] {
         match &self.nodes[node].kind {
-            Kind::Element { styles, .. } => styles
-                .iter()
-                .find(|(named, _)| named == name)
-                .map(|(_, value)| value.as_str())
-                .unwrap_or(""),
-            _ => "",
+            Kind::Element { extra: Some(extra), .. } => &extra.styles,
+            _ => &[],
         }
     }
 
     pub fn set_style(&mut self, node: NodeId, name: &str, value: &str) {
         self.touch(node);
         self.op(10, &[node as u32], &[name, value]);
-        if let Kind::Element { styles, .. } = &mut self.nodes[node].kind {
+        if let Kind::Element { extra, .. } = &mut self.nodes[node].kind {
+            // Nothing to take off an element with no styles (and no `Extra` made to hold none).
+            if value.is_empty() && extra.is_none() {
+                return;
+            }
+            let styles = &mut extra.get_or_insert_with(Box::default).styles;
             // Where it was, if it was: a changed style keeps its place (the server writes the
             // markup's order, `Order::styles`).
             match styles.iter().position(|(named, _)| named == name) {
@@ -904,8 +1065,8 @@ impl Dom {
     /// written from its parts.
     pub fn set_order(&mut self, node: NodeId, order: Order) {
         let composes = !order.classes.is_empty();
-        if let Kind::Element { order: slot, .. } = &mut self.nodes[node].kind {
-            *slot = Some(Box::new(order));
+        if let Kind::Element { extra, .. } = &mut self.nodes[node].kind {
+            extra.get_or_insert_with(Box::default).order = Some(order);
         }
         if composes {
             self.compose_class(node);
@@ -914,14 +1075,14 @@ impl Dom {
 
     pub fn order(&self, node: NodeId) -> Option<&Order> {
         match &self.nodes[node].kind {
-            Kind::Element { order, .. } => order.as_deref(),
+            Kind::Element { extra: Some(extra), .. } => extra.order.as_ref(),
             _ => None,
         }
     }
 
     fn order_mut(&mut self, node: NodeId) -> Option<&mut Order> {
         match &mut self.nodes[node].kind {
-            Kind::Element { order, .. } => order.as_deref_mut(),
+            Kind::Element { extra: Some(extra), .. } => extra.order.as_mut(),
             _ => None,
         }
     }
@@ -1004,12 +1165,13 @@ impl Dom {
     /// as it is, a `style:name` as `name: value`), then any set another way, `; ` between; "" for
     /// none.
     pub fn style_text(&self, node: NodeId) -> String {
-        let Kind::Element { attrs, styles, order, .. } = &self.nodes[node].kind else {
+        let Kind::Element { attrs, .. } = &self.nodes[node].kind else {
             return String::new();
         };
+        let (styles, order) = (self.styles(node), self.order(node));
         let mut parts: Vec<String> = Vec::new();
         let mut named: Vec<&str> = Vec::new();
-        match order.as_deref() {
+        match order {
             Some(order) if !order.styles.is_empty() => {
                 for part in &order.styles {
                     match part {
@@ -1057,10 +1219,11 @@ impl Dom {
         if !self.records() || self.quiet {
             return;
         }
-        let Kind::Element { attrs, styles, order, .. } = &self.nodes[node].kind else { return };
-        if order.is_none() {
+        let Kind::Element { attrs, .. } = &self.nodes[node].kind else { return };
+        if self.order(node).is_none() {
             return;
         }
+        let styles = self.styles(node);
         let set: Vec<Rc<str>> = attrs.iter().map(|(name, _)| name.clone()).collect();
         let styled = !styles.is_empty();
         let wanted = self.attributes(node);
@@ -1079,13 +1242,14 @@ impl Dom {
     }
 
     pub fn attributes(&self, node: NodeId) -> Vec<(Rc<str>, Option<String>)> {
-        let Kind::Element { attrs, order, .. } = &self.nodes[node].kind else { return Vec::new() };
+        let Kind::Element { attrs, .. } = &self.nodes[node].kind else { return Vec::new() };
+        let order = self.order(node);
         let mut out: Vec<(Rc<str>, Option<String>)> = Vec::new();
         if let Some((name, value)) = attrs.iter().find(|(name, _)| &**name == "class") {
             out.push((name.clone(), Some(value.to_string())));
         }
         let plain = |name: &str| name != "class" && name != "style";
-        let listed = order.as_deref().map(|order| order.attrs.as_slice()).unwrap_or(&[]);
+        let listed = order.map(|order| order.attrs.as_slice()).unwrap_or(&[]);
         for (name, flag) in listed {
             if !plain(name) {
                 continue;
@@ -1121,7 +1285,7 @@ impl Dom {
             if node == self.root {
                 return true;
             }
-            at = self.nodes[node].parent;
+            at = self.nodes[node].parent.get();
         }
         false
     }
@@ -1138,7 +1302,7 @@ impl Iterator for Children<'_> {
 
     fn next(&mut self) -> Option<NodeId> {
         let node = self.at?;
-        self.at = self.dom.nodes[node].next;
+        self.at = self.dom.nodes[node].next.get();
         Some(node)
     }
 }
@@ -1174,6 +1338,98 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn nodes_are_kept_in_blocks_that_never_move() {
+        let mut dom = Dom::new(false);
+        let list = dom.element("ul");
+        // More than two blocks' worth, each with its place among its siblings.
+        let count = 2 * BLOCK + 300;
+        let mut made: Vec<NodeId> = Vec::new();
+        let mut places: Option<(*const Node, *const Node)> = None;
+        for at in 0..count {
+            let text = dom.text(&at.to_string());
+            dom.append(list, text);
+            made.push(text);
+            // The first block full and the second begun: where a node of each is.
+            if text == BLOCK {
+                places = Some((&dom.nodes[list], &dom.nodes[text]));
+            }
+        }
+        assert_eq!(dom.nodes.len(), count + 2, "the root, the list and its texts");
+        assert!(dom.nodes.get(count + 2).is_none() && dom.nodes.get(count + 1).is_some());
+        assert_eq!(dom.nodes.iter().count(), count + 2);
+        let now: (*const Node, *const Node) = (&dom.nodes[list], &dom.nodes[BLOCK]);
+        assert_eq!(places, Some(now), "a full block, and one begun, stay where they are");
+        let children: Vec<NodeId> = dom.children(list).collect();
+        assert_eq!(children, made);
+        for (at, &text) in made.iter().enumerate().step_by(97) {
+            assert_eq!(dom.text_of(text), at.to_string());
+            assert_eq!(dom.nodes[text].parent(), Some(list));
+            assert_eq!(dom.previous_sibling(text), at.checked_sub(1).map(|before| made[before]));
+            assert_eq!(dom.next_sibling(text), made.get(at + 1).copied());
+        }
+        // One taken out: its neighbours are each other's.
+        dom.detach(made[BLOCK]);
+        assert_eq!(dom.nodes[made[BLOCK]].parent(), None);
+        assert_eq!(dom.next_sibling(made[BLOCK - 1]), Some(made[BLOCK + 1]));
+        assert_eq!(dom.previous_sibling(made[BLOCK + 1]), Some(made[BLOCK - 1]));
+    }
+
+    #[test]
+    fn what_a_render_has_seen_cleared_gives_its_ids_back_at_once() {
+        let mut dom = Dom::new(true);
+        let list = dom.element("ul");
+        let (range, fragment) = dom.make_range("for");
+        dom.append(list, fragment);
+        let rows: Vec<NodeId> = (0..4)
+            .map(|_| {
+                let row = dom.element("li");
+                dom.insert_before(list, row, Some(range.end));
+                row
+            })
+            .collect();
+        dom.recycle();
+        // The id the range's fragment had, used: none is spare.
+        dom.comment("");
+        let before = dom.nodes.len();
+        // Cleared in one render, let go of after it: the ids are free at once, the least first.
+        let cleared = dom.clear_inside(range);
+        assert_eq!(cleared, rows);
+        dom.recycle();
+        dom.let_go_seen(cleared);
+        let again = dom.element("li");
+        assert_eq!(again, rows[0], "what the page has shown gone is used again at once");
+        assert_eq!(dom.nodes.len(), before, "no id more was given");
+        dom.insert_before(list, again, Some(range.end));
+        // Cleared and let go of in the same render: its id waits until that render is over.
+        let cleared = dom.clear_inside(range);
+        assert_eq!(cleared, [again]);
+        dom.let_go_told(cleared);
+        let other = dom.element("li");
+        assert_eq!(other, rows[1], "an id no render has seen go isn't used again yet");
+        assert!(dom.is_gone(again) && !dom.is_gone(other));
+        dom.recycle();
+        assert_eq!(dom.element("li"), again, "once the render is over, it is");
+    }
+
+    #[test]
+    fn an_elements_styles_are_kept_apart_from_it() {
+        let mut dom = Dom::new(false);
+        let div = dom.element("div");
+        assert!(dom.styles(div).is_empty() && dom.order(div).is_none());
+        // Taking off a style it never had makes nothing to hold it.
+        dom.set_style(div, "color", "");
+        assert!(matches!(dom.nodes[div].kind, Kind::Element { extra: None, .. }));
+        dom.set_style(div, "color", "red");
+        dom.set_style(div, "width", "2px");
+        dom.set_style(div, "color", "blue");
+        assert_eq!((dom.style(div, "color"), dom.style(div, "width")), ("blue", "2px"));
+        assert_eq!(dom.style_text(div), "color: blue; width: 2px");
+        dom.set_style(div, "color", "");
+        assert_eq!(dom.style_text(div), "width: 2px");
+        assert_eq!(dom.style(dom.root, "color"), "");
     }
 
     #[test]

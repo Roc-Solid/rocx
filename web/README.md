@@ -1677,7 +1677,9 @@ its `<NoHydration>`s. `just test-web` runs all three.
   brotli than runtime.js was, after the size work (examples/hello 135.0 KB against 56.0, the docs
   site 493.5 against 368.3). js-framework-benchmark after the clearing fix: CPU 0.92x runtime.js,
   updating every tenth row 1.28x by its mean (3 samples in 10 much slower than the rest). Wasm
-  memory grown by a page isn't given back.
+  memory grown by a page isn't given back (a wasm's memory can't shrink): a thousand rows of that
+  benchmark take 6.6 MB of it over the page's 1.9, and making and clearing them again and again
+  takes no more (D-196).
 - **Files a handler is given** are kept by their `blob:` URL, the newest 256, not let go of with
   their owner as runtime.js did.
 - **Navigation in place** (D-040): a query that only server-rendered markup reads (a

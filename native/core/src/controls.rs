@@ -64,12 +64,12 @@ fn is_type(dom: &Dom, node: NodeId, kind: &str) -> bool {
 }
 
 fn parent_element(dom: &Dom, node: NodeId) -> Option<NodeId> {
-    let mut at = dom.nodes.get(node)?.parent;
+    let mut at = dom.nodes.get(node)?.parent();
     while let Some(up) = at {
         if dom.tag(up).is_some() {
             return Some(up);
         }
-        at = dom.nodes.get(up)?.parent;
+        at = dom.nodes.get(up)?.parent();
     }
     None
 }
@@ -111,7 +111,7 @@ pub fn control_of(dom: &Dom, label: NodeId) -> Option<NodeId> {
 
 fn document_root(dom: &Dom, node: NodeId) -> NodeId {
     let mut at = node;
-    while let Some(up) = dom.nodes.get(at).and_then(|each| each.parent) {
+    while let Some(up) = dom.nodes.get(at).and_then(|each| each.parent()) {
         at = up;
     }
     at
@@ -326,7 +326,7 @@ mod tests {
     fn path(dom: &Dom, node: NodeId) -> Vec<NodeId> {
         let mut out = vec![node];
         let mut at = node;
-        while let Some(up) = dom.nodes[at].parent {
+        while let Some(up) = dom.nodes[at].parent() {
             out.push(up);
             at = up;
         }

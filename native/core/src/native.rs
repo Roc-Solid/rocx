@@ -400,7 +400,7 @@ impl<'a> css::Elem<'a> for El<'a> {
         self.dom.attr(self.node, name)
     }
     fn parent(self) -> Option<Self> {
-        let mut at = self.dom.nodes[self.node].parent;
+        let mut at = self.dom.nodes[self.node].parent();
         while let Some(up) = at {
             if up == self.dom.root {
                 return None;
@@ -408,7 +408,7 @@ impl<'a> css::Elem<'a> for El<'a> {
             if self.dom.tag(up).is_some() {
                 return Some(self.at(up));
             }
-            at = self.dom.nodes[up].parent;
+            at = self.dom.nodes[up].parent();
         }
         None
     }
@@ -458,7 +458,7 @@ impl<'a> css::Elem<'a> for El<'a> {
                     if node == self.node {
                         return true;
                     }
-                    at = self.dom.nodes[node].parent;
+                    at = self.dom.nodes[node].parent();
                 }
                 false
             }),
@@ -916,10 +916,7 @@ impl<'a> Projection<'a> {
     }
 
     fn inline_style(&self, node: NodeId) -> &'a [(String, String)] {
-        match &self.dom.nodes[node].kind {
-            Kind::Element { styles, .. } => styles,
-            _ => &[],
-        }
+        self.dom.styles(node)
     }
 
     fn compute(&self, node: NodeId, parent: &Computed) -> Computed {
@@ -2833,7 +2830,7 @@ impl<'a> Projection<'a> {
     /// The element with this `id` in the outermost `<svg>` around `from`, for a `<use>`.
     fn svg_by_id(&self, from: NodeId, id: &str) -> Option<NodeId> {
         let root = std::iter::successors(Some(from), |&node| {
-            self.dom.nodes.get(node).and_then(|n| n.parent)
+            self.dom.nodes.get(node).and_then(|n| n.parent())
         })
         .filter(|&node| self.dom.tag(node) == Some("svg"))
         .last()?;
@@ -2965,12 +2962,12 @@ pub fn svg_image(text: &str) -> Result<SvgFile, String> {
 
 /// The nearest element above `node` with this tag.
 fn parent_tag(dom: &Dom, node: NodeId, tag: &str) -> Option<NodeId> {
-    let mut at = dom.nodes.get(node)?.parent;
+    let mut at = dom.nodes.get(node)?.parent();
     while let Some(up) = at {
         if dom.tag(up) == Some(tag) {
             return Some(up);
         }
-        at = dom.nodes.get(up)?.parent;
+        at = dom.nodes.get(up)?.parent();
     }
     None
 }

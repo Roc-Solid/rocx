@@ -176,6 +176,7 @@ fn skeletal<'a>(
         Skel::Element { tag, written, attrs, parts, children } => {
             let element = dom.element_named(tag);
             nodes.push(element);
+            dom.reserve_attrs(element, written.len());
             for (name, value) in written {
                 dom.set_shared_attr(element, name, value);
             }

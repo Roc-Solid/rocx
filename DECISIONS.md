@@ -12353,3 +12353,114 @@ another's, nothing of the id, the query, the address or the other site's path se
 404, a read and the script not counted; a page's error with posthog-js's person and session; `/bare`'s
 `{ shop }`, sent without properties and logged).
 
+## D-196 The engine's memory: what a page has the most of fits the allocator's slots
+
+**Status.** Current (2026-12-02).
+
+Asked by the maintainer: see whether the engine can be faster or hold less. Measured first, on
+js-framework-benchmark's keyed entry (`benchmarks/measure/rows.mjs`, and counters put in the
+allocator for the measuring): a thousand rows took 13.6 MB of the wasm's memory over the page's
+1.9, and five rounds of making and clearing them left it at 29.3 MB.
+
+**Context.** A browser's allocator (rocx-memory's `brk`, Zig's for wasm) gives slots whose sizes
+are powers of two, and whole pages past 32 KiB; wasm memory is never given back. So a size one byte
+past a power of two takes twice the room, and what counts is which slot a thing lands in. Where the
+13.6 MB was:
+
+| What | Each | Its slot | For 1,000 rows |
+|---|---|---|---|
+| a computation (four a row) | 520 bytes | 1,024 | 4.0 MB |
+| the document's nodes, one list that doubles | 96 bytes | 3.1 MB for 1.6 MB of nodes | 3.1 MB |
+| an element's handlers, a list with room for four (two a row) | 480 | 512 | 1.0 MB |
+| an element's order of attributes (three a row) | 36 + 96 | 64 + 128 | 0.6 MB |
+| an element's attributes, a list with room for four (seven a row) | 64 | 64 | 0.45 MB |
+| a computation's sources, a list with room for four (three a row) | 96 | 128 | 0.4 MB |
+
+A computation had grown eight bytes past 512 since D-158 measured it, which doubled it unseen. And
+a list cleared leaves what it held for an idle moment (D-158's clearing fix): rows made again
+before the page was idle were made beside the old ones, and the old rows' node ids were free only
+after the next render, so the table of nodes doubled even when the page had been idle.
+
+The speed was measured too (Chromium's profiler, creating a thousand rows, 25 ms): the browser's
+own layout and painting are half, the page's JavaScript and DOM 14%, the engine 14%, the app's Roc
+10%, the allocator and copying 7%. Nothing in the engine stands out, so this entry is about memory;
+holding less is what makes it a little faster (less to allocate, zero and copy).
+
+**Options.**
+1. Sizes that fit the slots: the computation and the node made smaller, lists made for what they
+   hold, and the garbage swept before rows are made.
+2. An allocator with more sizes (one between each two powers of two): about 0.4 MB of the 13.6,
+   and a change to what every allocation goes through.
+3. Row keys as ids, the rows' holes run in the row's call (TODO.md): speed more than memory, and a
+   change to how a list settles.
+
+**Choice.** 1. It is where the memory was, and each part is local.
+
+- **A computation is 240 bytes** (a slot of 256). What few have is apart, in `Rare`, made when
+  first written: a part's (`<Show>`, `<For>`, a selector), an effect's, the requests and
+  `is_pending!` answers of one that asks, a fallback's boundary, a title's place. A computation
+  with none reads a blank one (`Comp::rare`), and writes go through `Comp::rare_mut`. What a run
+  makes while it runs is boxed (`making`), a markup hole's first answer waits in the engine
+  (`Engine::peeked`), and its name is shared with the document's names. A browser's build fails
+  when a computation passes 256 bytes or a node 64.
+- **A node is 64 bytes**: its five links are ids in 32 bits (`Link`; an id is one already wherever
+  it is sent), and its `style:name`s and its markup's order are apart (`dom::Extra`). A node's
+  parent is read with `Node::parent()`.
+- **The nodes are kept in blocks of 1,024** (`dom::Nodes`, one page of wasm memory each): a page
+  that grows takes a block more, where one list doubled and copied every node. The first block
+  grows as a list does, so a small page and a server's render take little.
+- **Lists are made for what they hold**: an element's handlers (one, mostly; the event's name
+  shared, how it is taken a union, `Heard`), a template's copy's attributes, a run's sources (as
+  many as the last run read).
+- **An element whose class the markup only writes keeps no order** (`markup_order`,
+  `written_class`), where its attributes are set in the markup's order anyway: its class is an
+  attribute like its others, set first. A row's `<a class="…" on:click={…}>` kept a box and a list
+  each. A template's copy with a part written as it is (`<text class="…" x={…} dy="…">`) keeps
+  its order: its skeleton's attributes are set before its parts, and `Dom::reorder` needs the
+  order to put them as the markup has them (the docs site's charts page is the test).
+- **Garbage is swept before a list makes rows** (`settle_for`), and node ids the page has shown
+  gone are free as soon as they are let go of (`Dom::let_go_seen`, `Dom::renders`), not a render
+  later. A click that only clears still leaves its sweep for an idle moment.
+- **A big batch's room isn't kept** (web/host's `take_ops`): past 32 KiB the ops' and strings'
+  buffers are let go of once sent.
+
+**Measured** (keyed entry, Chromium, `rows.mjs --memory`; before is 29cdcd6):
+
+| | Before | After |
+|---|---|---|
+| wasm memory, page ready | 1.9 MB | 1.9 MB |
+| wasm memory, 1,000 rows | 15.5 MB | 8.5 MB |
+| wasm memory, five rounds of making and clearing 1,000 | 29.3 MB | 9.2 MB |
+| wasm memory, 10,000 rows | 124.4 MB | 64.1 MB |
+
+The clicks take as long as before (the same script, the median of 15 clicks, two rounds, each
+build in turn, run twice on a busy machine: between 0.89x and 1.05x across the nine operations,
+creating and replacing 1,000 rows 0.95x to 0.97x both times, swapping and removing a row 1.00x and
+0.91x in one run, 1.03x and 1.05x in the other). The entry's wasm is 7 KB bigger (469 KB against
+462; 1.8 KB with brotli).
+
+The page's own memory, as the browser measures it without the wasm's (what js-framework-benchmark
+reports), is the same once it settles: 0.91 MB after one round of making and clearing in both
+builds, 0.94 MB after forty in both, and V8's heap the same at five. At five and fifteen rounds
+the build before reads 0.81 MB where this one reads 0.94: it dips there and comes back, for a
+reason on the browser's side that wasn't found (the difference is in what the measure counts
+beside V8's heap). The benchmark's "run and clear" memory is taken at five rounds, so it may read
+0.13 MB more while nothing more is held.
+
+**Why.** A page's memory is its busiest moment's, for good, so what a table of rows takes is what
+the tab holds from then on; on a phone's browser that is the difference between a page kept and a
+page reloaded. The sizes are checked where they are defined, so the next field added says so at
+build time instead of doubling every computation.
+
+**Costs.** A read of what few computations have is a call (`rare()`), and a write may allocate.
+A node's id past `u32::MAX` isn't representable (four billion nodes; the page's ops already send
+ids as 32 bits). The garbage's sweep now runs in the click that makes rows after a clear, when the
+page wasn't idle between the two. The server's render and the phones get the same sizes; neither
+was measured.
+
+**Reversible:** yes, each part alone.
+
+**Tests.** `just test-engine` (the blocks and the links; ids free at once after a render, not
+before; styles apart; the class that keeps no order; a computation with nothing rare), `just
+conformance --check` (every page's documents the same on Chromium, Gecko and the phones' engine),
+`just test-web`, `just test-server`, `just lint-rust`.

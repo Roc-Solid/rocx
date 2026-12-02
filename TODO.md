@@ -140,9 +140,15 @@ None known.
     lands in those (the idle sweep, a GC, memory growing) under the runner's 16x slowdown. Swapping
     and removing a row measured 1.09x and 1.05x in one run and 0.78x and 0.97x in another (a small
     change to a long list runs the list again, and `settle_for` hashes and copies each row's key:
-    row keys interned as ids). The wasm's memory with 1,000 rows is 13.75 MB against runtime.js's
-    3.4 (a computation is 512 bytes, a node 96: 256 and 64 would save about 2.5 MB), never given
-    back; a `<Loading>`'s fallback nodes stay once it reveals (its computations live on).
+    row keys interned as ids). The wasm's memory with 1,000 rows is 8.5 MB (15.5 before D-196,
+    which sized a computation to 240 bytes and a node to 64, and sweeps a cleared list's garbage
+    before rows are made); what is left of it, by size: Roc's own boxes (eight a row, each with
+    rocx-memory's header, 16 bytes when Roc asks for 16-byte alignment: 120 bytes of Roc's take a
+    slot of 256), the row's key copied as text into each map and source that names it (17 small
+    allocations a row), the engine's tables (1.2 MB, never shrunk once a list is cleared), and the
+    slots' rounding (an allocator with a size between each two powers of two would save about 0.4
+    MB). Memory is never given back; a `<Loading>`'s fallback nodes stay once it reveals (its
+    computations live on).
   - A file a handler or form is given: let go of with its owner, not kept by its `blob:` URL.
   - The server's render: a test each, against master's output, of where it does otherwise than
     signals.rs did; a release server without the parts of the engine it never runs.
@@ -151,6 +157,12 @@ None known.
   - After a navigation a phone focuses nothing (the browser focuses `<body>`'s start): the
     maintainer kept it so (focusing a container makes Android's ScrollView follow it); an
     accessibility focus is the other way.
+- **A template's copy with no class sets its attributes out of the markup's order** (found with
+  D-196): a row's `<text x={…} dy="0.3em">` has `dy` from its skeleton, then `x` from its parts, and
+  keeps no order (`markup_order` keeps one only for a class, a style, a flag or a computed
+  attribute), so `Dom::reorder` leaves the page's `dy, x` where the server wrote `x, dy`. Nothing
+  shows it but a comparison of the two documents; with a class the order is kept and put right.
+  The fix: an order whenever `in_order` is false.
 - **js-framework-benchmark: what is still slower** (D-074; `just js-bench`, `benchmarks/jsframework/`).
   `site/js-framework-benchmark.json` is the runner's run of 2026-11-26 at 505b0e7, on runtime.js:
   CPU 1.68× the fastest (React 1.70×), ready to use 262 ms (the last; Leptos 230). Since D-158 the
@@ -472,6 +484,12 @@ None known.
 
 ### Tests and CI
 
+- **site/test's "rebuilds fast" times a host build after an edit under `engine/`, `web/host/` or
+  `web/memory/`** (found with D-196): the dev build it times is the first to want the default
+  browser's host, which is stale then, so cargo's seven seconds count as the rebuild (9 s against a
+  limit of 2) and `just test-web` fails once; `just web-host` first, or the test again, passes. The
+  fix: the host built before the clock starts (the suite's `before`, or `test-web` depending on
+  `web-host` as `test-server` does).
 - **A jump out of a hosted function skips frames Rust says it mustn't** (rocx-engine's and
   server/host's `roc.rs`, "The guard"): rocx-engine's `abort`, and the server's `fail`,
   `crash_outward` and `hosted::preempted`, longjmp to the call's guard (the browser throws), which

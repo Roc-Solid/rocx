@@ -377,7 +377,7 @@ impl<'a> Elem<'a> for Page<'a> {
         self.dom.attr(self.node, name)
     }
     fn parent(self) -> Option<Self> {
-        let mut at = self.dom.nodes[self.node].parent;
+        let mut at = self.dom.nodes[self.node].parent();
         while let Some(up) = at {
             if up == self.dom.root {
                 return None;
@@ -385,7 +385,7 @@ impl<'a> Elem<'a> for Page<'a> {
             if self.dom.tag(up).is_some() {
                 return Some(self.at(up));
             }
-            at = self.dom.nodes[up].parent;
+            at = self.dom.nodes[up].parent();
         }
         None
     }
@@ -467,7 +467,7 @@ fn closest(
         if dom.tag(each).is_some() && query.matches(Page { dom, values, node: each }) {
             return Some(each);
         }
-        at = dom.nodes.get(each).and_then(|node| node.parent);
+        at = dom.nodes.get(each).and_then(|node| node.parent());
     }
     None
 }
@@ -479,7 +479,7 @@ fn contains(dom: &Dom, node: NodeId, other: NodeId) -> bool {
         if each == node {
             return true;
         }
-        at = dom.nodes.get(each).and_then(|node| node.parent);
+        at = dom.nodes.get(each).and_then(|node| node.parent());
     }
     false
 }

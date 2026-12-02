@@ -484,7 +484,7 @@ fn views_up(node: dom::NodeId) -> Vec<u64> {
         let mut at = Some(node);
         while let Some(each) = at {
             chain.push(each as u64 + 1);
-            at = engine.dom.nodes.get(each).and_then(|each| each.parent);
+            at = engine.dom.nodes.get(each).and_then(|each| each.parent());
         }
         chain
     })

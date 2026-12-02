@@ -435,8 +435,9 @@ pub fn write(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
 /// `style` even when empty, as an own `style` that may be empty only when it isn't, a `style:name`
 /// as `name: value` when it has one), then what only the server adds (`Render::extra`).
 fn attributes(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
-    let Kind::Element { attrs, styles, order, .. } = &dom.nodes[node].kind else { return };
-    match order.as_deref() {
+    let Kind::Element { attrs, .. } = &dom.nodes[node].kind else { return };
+    let styles = dom.styles(node);
+    match dom.order(node) {
         None => {
             for (name, value) in attrs {
                 attribute(name, Some(value), out);

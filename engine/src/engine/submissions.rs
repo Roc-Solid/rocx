@@ -420,7 +420,7 @@ fn reloads(dom: &Dom, node: NodeId) -> bool {
         if let Some(marked) = dom.attr(node, "data-rocx-reload") {
             return marked != "off";
         }
-        at = dom.nodes.get(node).and_then(|node| node.parent);
+        at = dom.nodes.get(node).and_then(|node| node.parent());
     }
     false
 }
@@ -591,7 +591,7 @@ pub(super) fn revalidate(then: Finish, keys: Option<Vec<String>>, among: Option<
             .filter(|id| {
                 among.as_ref().is_none_or(|among| among.contains(id))
                     && engine.comps.get(id).is_some_and(|comp| {
-                        !comp.disposed && comp.calls.keys().any(|call| named(call))
+                        !comp.disposed && comp.rare().calls.keys().any(|call| named(call))
                     })
             })
             .collect();
@@ -602,7 +602,7 @@ pub(super) fn revalidate(then: Finish, keys: Option<Vec<String>>, among: Option<
         engine.revalidations.insert(at, Revalidation { left: targets.len(), then: then.clone() });
         for target in &targets {
             if let Some(comp) = engine.comp(*target) {
-                comp.revalidating.push(at);
+                comp.rare_mut().revalidating.push(at);
             }
         }
         targets
@@ -680,7 +680,7 @@ fn empties(form: Option<NodeId>) -> bool {
             if engine.dom.attr(node, "data-rocx-keep").is_some() {
                 return false;
             }
-            at = engine.dom.nodes.get(node).and_then(|node| node.parent);
+            at = engine.dom.nodes.get(node).and_then(|node| node.parent());
         }
         true
     })
@@ -724,7 +724,7 @@ pub(super) fn fail_around(node: Option<NodeId>, problem: String) {
                     break;
                 }
                 depth += 1;
-                at = engine.dom.nodes.get(each).and_then(|each| each.parent);
+                at = engine.dom.nodes.get(each).and_then(|each| each.parent());
             }
             if found && best.is_none_or(|(_, nearest)| depth < nearest) {
                 best = Some((id, depth));
@@ -883,7 +883,8 @@ pub(super) fn revalidated(id: u64) {
         let waiting = engine
             .comps
             .get_mut(&id)
-            .map(|comp| core::mem::take(&mut comp.revalidating))
+            .and_then(|comp| comp.rare.as_mut())
+            .map(|rare| core::mem::take(&mut rare.revalidating))
             .unwrap_or_default();
         let mut done = Vec::new();
         for at in waiting {

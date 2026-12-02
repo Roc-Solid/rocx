@@ -200,14 +200,14 @@ fn matches_all(dom: &Dom, node: NodeId, compounds: &[Compound]) -> bool {
     if !matches(dom, node, last) {
         return false;
     }
-    let mut at = dom.nodes.get(node).and_then(|each| each.parent);
+    let mut at = dom.nodes.get(node).and_then(|each| each.parent());
     let mut wanted = before.len();
     while wanted > 0 {
         let Some(node) = at else { return false };
         if matches(dom, node, &before[wanted - 1]) {
             wanted -= 1;
         }
-        at = dom.nodes.get(node).and_then(|each| each.parent);
+        at = dom.nodes.get(node).and_then(|each| each.parent());
     }
     true
 }

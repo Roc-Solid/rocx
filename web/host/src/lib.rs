@@ -813,7 +813,7 @@ pub extern "C" fn rocx_describe() -> u32 {
         };
         let mut roots = vec![dom.root];
         for (id, node) in dom.nodes.iter().enumerate() {
-            if id != dom.root && node.parent.is_none() && !dom.is_gone(id) {
+            if id != dom.root && node.parent().is_none() && !dom.is_gone(id) {
                 roots.push(id);
             }
         }
@@ -1146,9 +1146,20 @@ fn take_ops() -> Vec<u8> {
         ops.extend_from_slice(&(dom.texts.len() as u32).to_le_bytes());
         ops.append(&mut dom.ops);
         ops.append(&mut dom.texts);
+        // A big batch's room (a table of rows made) isn't kept for the small ones after it: let go
+        // of, it is whole pages for whatever needs them next.
+        if dom.ops.capacity() > BATCH_ROOM {
+            dom.ops = Vec::new();
+        }
+        if dom.texts.capacity() > BATCH_ROOM {
+            dom.texts = Vec::new();
+        }
         ops
     })
 }
+
+/// The room the document's ops and their strings keep between batches, at most (`take_ops`).
+const BATCH_ROOM: usize = 32 * 1024;
 
 /// Sends a batch (its ops, or none), with what else the page is to do as JSON after them: the
 /// events to listen for, the title, the head's elements, where to scroll, what plays a transition

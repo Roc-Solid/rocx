@@ -210,7 +210,7 @@ pub fn leaving_token_of(node: NodeId) -> Option<u64> {
                 if inside.contains(&up) {
                     return Some(*token);
                 }
-                at = engine.dom.nodes.get(up).and_then(|each| each.parent);
+                at = engine.dom.nodes.get(up).and_then(|each| each.parent());
             }
         }
         None
@@ -224,7 +224,7 @@ pub fn is_leaving(engine: &Engine, node: NodeId) -> bool {
         if engine.dom.attr(node, "inert").is_some() {
             return true;
         }
-        at = engine.dom.nodes.get(node).and_then(|node| node.parent);
+        at = engine.dom.nodes.get(node).and_then(|node| node.parent());
     }
     false
 }

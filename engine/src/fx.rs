@@ -51,5 +51,8 @@ impl Hasher for FxHasher {
     }
 }
 
+/// The hasher's builder, for a map made where `Default` can't be called (a `static`'s).
+pub const BUILD: BuildHasherDefault<FxHasher> = BuildHasherDefault::new();
+
 pub type HashMap<K, V> = hashbrown::HashMap<K, V, BuildHasherDefault<FxHasher>>;
 pub type HashSet<K> = hashbrown::HashSet<K, BuildHasherDefault<FxHasher>>;

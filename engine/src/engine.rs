@@ -224,22 +224,24 @@ enum Target {
     Range(Range),
 }
 
+/// A computation. A page has the most of these (a hole each, a row each), so it is kept small: in a
+/// browser it fits a slot of 256 bytes (the size checked below), and what only some computations
+/// have is apart, in `Rare`.
 struct Comp {
     kind: CompKind,
     runner: Callable,
     scope: Scope,
     target: Target,
-    name: String,
+    /// What it patches (an attribute's name, a class's, a style's), shared with the document's
+    /// names (`Dom::name`).
+    name: Rc<str>,
     sources: Vec<Source>,
     made: Made,
-    making: Option<Made>,
-    /// Its requests' answers, by method, URL and body (`fetchFor`).
-    calls: HashMap<String, u64>,
-    used: HashSet<String>,
+    /// What the run going on makes, while it runs: boxed, as it is there only then.
+    making: Option<Box<Made>>,
     disposed: bool,
     untracked: bool,
     recheck: bool,
-    queries: Vec<Query>,
     // A memo's.
     state: MemoState,
     value: Callable,
@@ -249,6 +251,35 @@ struct Comp {
     stale: bool,
     /// Its run's value is the one it had (a store's selection, D-053): its readers aren't told.
     same: bool,
+    // A <For>'s.
+    settled: bool,
+    // A markup hole's first run (`peek`), before its place is known: what it answered is kept for
+    // `build` to take (`Engine::peeked`).
+    peek: bool,
+    // A D-070 hole while it shows text alone: its target a text node, patched as a text hole's.
+    hole_text: bool,
+    /// What made it (`owner`), and whether it is an `if`'s or `match`'s part picking its branch.
+    owner: Option<u64>,
+    choosing: bool,
+    /// A component's first element, once its markup is built (with the `frames` feature): the
+    /// element named as running its `on_frame!`s' frames (D-183).
+    first: Option<NodeId>,
+    /// What few computations have (`Rare`): read with `rare`, written with `rare_mut`.
+    rare: Option<Box<Rare>>,
+}
+
+/// What few computations have, apart from the computation (`Comp::rare`) and made when one of
+/// them is first written: a part's (a `<Show>`, a `<For>`, a selector), an effect's, the requests
+/// and `is_pending!` answers of one that asks, an `<Errored>` fallback's boundary, a title's
+/// place. One that has none reads as `BLANK`.
+#[derive(Default)]
+struct Rare {
+    /// Its requests' answers, by method, URL and body (`fetchFor`).
+    calls: HashMap<String, u64>,
+    used: HashSet<String>,
+    queries: Vec<Query>,
+    /// Submissions waiting for it to read again (`revalidate`).
+    revalidating: Vec<u64>,
     // A <Show>'s and a <For>'s.
     node: Option<Rc<Value>>,
     /// What its condition answered last (`true`, `false`, or a keyed one's case, `"#…"`).
@@ -259,12 +290,6 @@ struct Comp {
     /// A D-070 hole showing text alone: the `x` range its text is in (made `html` if it turns into
     /// markup).
     text_range: Option<Range>,
-    settled: bool,
-    // A markup hole's first run (`peek`), before its place is known.
-    peek: bool,
-    peeked: Option<Vec<Value>>,
-    // A D-070 hole while it shows text alone: its target a text node, patched as a text hole's.
-    hole_text: bool,
     // An effect's.
     cleanups: Vec<Cleanup>,
     apply: u64,
@@ -273,34 +298,57 @@ struct Comp {
     failure: Option<String>,
     /// An <Errored>'s fallback: the boundary.
     boundary: Option<u64>,
-    /// Submissions waiting for it to read again (`revalidate`).
-    revalidating: Vec<u64>,
     title_seq: u64,
-    /// What made it (`owner`), and whether it is an `if`'s or `match`'s part picking its branch.
-    owner: Option<u64>,
-    choosing: bool,
-    /// A component's first element, once its markup is built (with the `frames` feature): the
-    /// element named as running its `on_frame!`s' frames (D-183).
-    first: Option<NodeId>,
 }
 
+/// The `Rare` of a computation that has none (`Comp::rare`): nothing in it, never written.
+struct Blank(Rare);
+
+// SAFETY: `BLANK` is only ever read (`Comp::rare` hands out `&Rare`; `rare_mut` makes a
+// computation its own instead), and what it holds is empty: no `Rc`, no box of Roc's, nothing
+// with a cell inside. Sharing it between threads shares nothing that changes.
+unsafe impl Sync for Blank {}
+
+static BLANK: Blank = Blank(Rare {
+    calls: HashMap::with_hasher(crate::fx::BUILD),
+    used: HashSet::with_hasher(crate::fx::BUILD),
+    queries: Vec::new(),
+    revalidating: Vec::new(),
+    node: None,
+    holds: None,
+    part: None,
+    list: None,
+    fallback_range: None,
+    text_range: None,
+    cleanups: Vec::new(),
+    apply: 0,
+    render: false,
+    on_error: 0,
+    failure: None,
+    boundary: None,
+    title_seq: 0,
+});
+
+// A computation's slot in a browser (rocx-memory's `brk` gives sizes that are powers of two): one
+// byte past 256 and each takes 512, as many again for every hole on the page. What is added goes
+// in `Rare` unless most computations have it.
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(size_of::<Comp>() <= 256);
+
 impl Comp {
-    fn new(kind: CompKind, runner: Callable, scope: Scope, target: Target, name: &str) -> Comp {
+    fn new(kind: CompKind, runner: Callable, scope: Scope, target: Target, name: Rc<str>) -> Comp {
         Comp {
             kind,
             runner,
             scope,
             target,
-            name: name.to_string(),
+            name,
             sources: Vec::new(),
             made: Made::default(),
             making: None,
-            calls: HashMap::default(),
-            used: HashSet::default(),
             disposed: false,
             untracked: false,
             recheck: false,
-            queries: Vec::new(),
             state: MemoState::Pending,
             value: core::ptr::null_mut(),
             next: core::ptr::null_mut(),
@@ -308,28 +356,28 @@ impl Comp {
             refreshing: false,
             stale: false,
             same: false,
-            node: None,
-            holds: None,
-            part: None,
-            list: None,
-            fallback_range: None,
-            text_range: None,
             settled: false,
             peek: false,
             hole_text: false,
-            peeked: None,
-            cleanups: Vec::new(),
-            apply: 0,
-            render: false,
-            on_error: 0,
-            failure: None,
-            boundary: None,
-            revalidating: Vec::new(),
-            title_seq: 0,
             owner: None,
             choosing: false,
             first: None,
+            rare: None,
         }
+    }
+
+    /// What few computations have (`Rare`), to read: a blank one's for a computation with none.
+    fn rare(&self) -> &Rare {
+        match &self.rare {
+            Some(rare) => rare,
+            None => &BLANK.0,
+        }
+    }
+
+    /// The same to write, made if it has none: only for what is being set (a write of nothing to a
+    /// computation with none would make one for nothing: such a write looks at `rare` first).
+    fn rare_mut(&mut self) -> &mut Rare {
+        self.rare.get_or_insert_with(Box::default)
     }
 }
 
@@ -446,12 +494,49 @@ enum Answer {
 }
 
 struct Listener {
-    event: String,
-    kind: String,
+    /// The event's name, shared with the document's names (`Dom::name`).
+    event: Rc<str>,
+    kind: Heard,
     runner: u64,
     wanted: Option<String>,
     scope: Scope,
     owner: Option<u64>,
+}
+
+/// How a handler takes its event, as its attribute says it (`on`, `onp`, `onk`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heard {
+    /// `on:<event>`: given the event's value.
+    On,
+    /// `onp`: the same, and the event's default is prevented.
+    Prevented,
+    /// `onk` (`.keys`, `Html.on_keys`): given the key and the modifier keys held.
+    Keys,
+}
+
+impl Heard {
+    /// A handler attribute's kind, as the markup's JSON says it: read here, once.
+    fn of(kind: &str) -> Heard {
+        match kind {
+            "onp" => Heard::Prevented,
+            "onk" => Heard::Keys,
+            _ => Heard::On,
+        }
+    }
+}
+
+impl Engine {
+    /// A handler bound to `element`. An element's handlers are a list made for as many as it has
+    /// (one, mostly: a list's first room would be for four, in every row of a table).
+    fn listen(&mut self, element: NodeId, listener: Listener) {
+        self.dom.name_node(element);
+        match self.listeners.get_mut(&element) {
+            Some(listeners) => listeners.push(listener),
+            None => {
+                self.listeners.insert(element, vec![listener]);
+            }
+        }
+    }
 }
 
 /// A key's event as the phone sends it (D-142): the modifier keys (`<shift><ctrl><alt><meta>
@@ -578,7 +663,7 @@ struct FrameListener {
 /// stopped, after the page's own.
 struct DocumentListener {
     event: String,
-    kind: String,
+    kind: Heard,
     runner: u64,
     wanted: Option<String>,
     scope: Scope,
@@ -734,9 +819,14 @@ pub struct Engine {
     pub live: crate::live::Live,
     kept: HashMap<u64, Callable>,
     signals: HashMap<u64, Callable>,
-    /// Each computation, boxed: the table holds a pointer, not the computation (half a kilobyte), so
-    /// growing it moves little, and a table grown for many rows once keeps only pointers' room.
+    /// Each computation, boxed: the table holds a pointer, not the computation (a quarter of a
+    /// kilobyte), so growing it moves little, and a table grown for many rows once keeps only
+    /// pointers' room.
     comps: HashMap<u64, Box<Comp>>,
+    /// The name of a computation that patches nothing by name (`Comp::name`), shared.
+    unnamed: Rc<str>,
+    /// What a markup hole's first run answered (`Comp::peek`), by the hole, until `build` takes it.
+    peeked: HashMap<u64, Vec<Value>>,
     observers: HashMap<Source, Vec<u64>>,
     lists: HashMap<u64, List>,
     boundaries: HashMap<u64, Errored>,
@@ -853,6 +943,10 @@ pub struct Engine {
     /// sweeps it, once asked for.
     garbage: Garbage,
     garbage_call: Option<u64>,
+    /// The document's `renders` when that garbage was left: once it has moved on, the page has
+    /// shown the document without the garbage's nodes, and their ids may be used again as soon as
+    /// they are let go of (`Dom::let_go_seen`).
+    garbage_at: u64,
     /// A server's render (`server.rs`): what it notes beside the document. None elsewhere.
     #[cfg(feature = "render")]
     pub server: Option<Box<crate::server::Render>>,
@@ -960,6 +1054,8 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
         kept: HashMap::default(),
         signals: HashMap::default(),
         comps: HashMap::default(),
+        unnamed: Rc::from(""),
+        peeked: HashMap::default(),
         observers: HashMap::default(),
         lists: HashMap::default(),
         boundaries: HashMap::default(),
@@ -1023,6 +1119,7 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
         head_changed: false,
         garbage: Garbage::default(),
         garbage_call: None,
+        garbage_at: 0,
         #[cfg(feature = "render")]
         server: None,
     }
@@ -1131,7 +1228,7 @@ impl Engine {
     pub fn listens(&self, node: NodeId, event: &str) -> bool {
         self.listeners
             .get(&node)
-            .is_some_and(|listeners| listeners.iter().any(|listener| listener.event == event))
+            .is_some_and(|listeners| listeners.iter().any(|listener| &*listener.event == event))
             || (DRAG && event == "dragstart" && self.drags.contains_key(&node))
     }
 
@@ -1155,7 +1252,7 @@ impl Engine {
     /// The running computation's run, if it is one that makes things.
     fn making(&mut self) -> Option<&mut Made> {
         match self.current {
-            Some(Current::Comp(id)) => self.comps.get_mut(&id)?.making.as_mut(),
+            Some(Current::Comp(id)) => self.comps.get_mut(&id)?.making.as_deref_mut(),
             _ => None,
         }
     }
@@ -1171,6 +1268,8 @@ impl Engine {
         name: &str,
     ) -> u64 {
         let id = self.id();
+        // No name (most computations: a text hole, a part, a memo) is one shared empty text.
+        let name = if name.is_empty() { self.unnamed.clone() } else { self.dom.name(name) };
         let mut comp = Comp::new(kind, runner, scope, target, name);
         comp.owner = owner;
         self.comps.insert(id, Box::new(comp));
@@ -1194,6 +1293,11 @@ impl Engine {
             return;
         }
         if !making.sources.contains(&source) {
+            // Room for one more, exactly, up to four (most runs read one source or two, and a list's
+            // first room would be for four); past that it doubles, as a list does.
+            if making.sources.len() == making.sources.capacity() && making.sources.len() < 4 {
+                making.sources.reserve_exact(1);
+            }
             making.sources.push(source);
         }
         let component = matches!(self.current, Some(Current::Comp(id)) if self.comps.get(&id).is_some_and(|comp| comp.kind == CompKind::Component));
@@ -1403,7 +1507,7 @@ impl Engine {
                 match self.handlers.get(&id).and_then(|handler| handler.cleanups_of) {
                     Some(effect) => match self.comps.get_mut(&effect) {
                         Some(effect) => {
-                            effect.cleanups.push(cleanup);
+                            effect.rare_mut().cleanups.push(cleanup);
                             Ok(())
                         }
                         None => Err(cleanup),
@@ -1460,8 +1564,13 @@ pub fn run(id: u64) -> Option<Outcome> {
     clean_up(cleanups);
     let previous = with(|engine| {
         let comp = engine.comp(id)?;
-        comp.making = Some(Made::default());
-        comp.used = HashSet::default();
+        // A run again reads what it read, mostly: room for as many sources, exactly.
+        let mut making = Box::<Made>::default();
+        making.sources.reserve_exact(comp.sources.len());
+        comp.making = Some(making);
+        if let Some(rare) = &mut comp.rare {
+            rare.used.clear();
+        }
         Some(engine.current.replace(Current::Comp(id)))
     })?;
     // A phone's and a browser's root is the app's mount; a server's, its page's box (`mount_page`).
@@ -1534,16 +1643,25 @@ pub fn run(id: u64) -> Option<Outcome> {
         let old = with(|engine| {
             let comp = engine.comp(id)?;
             let making = comp.making.take().unwrap_or_default();
-            let old = core::mem::replace(&mut comp.made, making);
-            comp.queries = comp.made.queries.clone();
-            let used = core::mem::take(&mut comp.used);
-            let dropped: Vec<u64> = comp
-                .calls
-                .iter()
-                .filter(|(key, _)| !used.contains(*key))
-                .map(|(_, &request)| request)
-                .collect();
-            comp.calls.retain(|key, _| used.contains(key));
+            let old = core::mem::replace(&mut comp.made, *making);
+            // What only one that asks has (`Rare`): its `is_pending!` answers, and the requests
+            // this run didn't make again, forgotten.
+            let mut dropped = Vec::new();
+            if !comp.made.queries.is_empty() || !comp.rare().queries.is_empty() {
+                comp.rare_mut().queries = comp.made.queries.clone();
+            }
+            if let Some(rare) = &mut comp.rare
+                && !rare.calls.is_empty()
+            {
+                let used = core::mem::take(&mut rare.used);
+                dropped.extend(
+                    rare.calls
+                        .iter()
+                        .filter(|(key, _)| !used.contains(*key))
+                        .map(|(_, &request)| request),
+                );
+                rare.calls.retain(|key, _| used.contains(key));
+            }
             engine.forget_requests(&dropped);
             Some(old)
         });
@@ -1562,7 +1680,7 @@ pub fn run(id: u64) -> Option<Outcome> {
             making
         });
         if let Some(making) = making {
-            drop_made(making);
+            drop_made(*making);
         }
         if let Some(frame) = unwound {
             frame.reclaim();
@@ -1668,7 +1786,8 @@ fn answers_changed(id: u64) -> bool {
             .comps
             .get(&id)
             .map(|comp| {
-                comp.queries
+                comp.rare()
+                    .queries
                     .iter()
                     .map(|query| {
                         (engine.kept.get(&query.probe).copied(), query.memos.clone(), query.answer)
@@ -1750,7 +1869,7 @@ fn settle(id: u64, out: String) {
             // Only the readers of the key it had and of the key it has run again.
             let waiters = with(|engine| {
                 let comp = engine.comp(id)?;
-                let was = comp.holds.replace(out.clone());
+                let was = comp.rare_mut().holds.replace(out.clone());
                 if let Some(was) = was
                     && was != out
                 {
@@ -1764,9 +1883,10 @@ fn settle(id: u64, out: String) {
         CompKind::Reaction => {
             let render = with(|engine| {
                 let comp = engine.comp(id)?;
-                comp.apply = out.trim_matches('"').parse().unwrap_or(0);
-                comp.failure = None;
-                let render = comp.render;
+                let rare = comp.rare_mut();
+                rare.apply = out.trim_matches('"').parse().unwrap_or(0);
+                rare.failure = None;
+                let render = rare.render;
                 if render {
                     engine.due.remove(&id);
                 } else {
@@ -1834,7 +1954,7 @@ fn settle(id: u64, out: String) {
             let peek = with(|engine| {
                 let comp = engine.comp(id)?;
                 if comp.peek {
-                    comp.peeked = Some(nodes.clone());
+                    engine.peeked.insert(id, nodes.clone());
                     return Some(true);
                 }
                 Some(false)
@@ -1860,7 +1980,7 @@ fn settle(id: u64, out: String) {
                         let (kept, label) = engine
                             .comps
                             .get(&id)
-                            .map(|comp| (comp.text_range, comp.scope.label("html")))
+                            .map(|comp| (comp.rare().text_range, comp.scope.label("html")))
                             .unwrap_or((None, ""));
                         // Its text's `x` range, a markup hole's from now on (`html`).
                         let range = match kept {
@@ -1873,7 +1993,9 @@ fn settle(id: u64, out: String) {
                         if let Some(made) = engine.comp(id) {
                             made.target = Target::Range(range);
                             made.hole_text = false;
-                            made.text_range = None;
+                            if let Some(rare) = &mut made.rare {
+                                rare.text_range = None;
+                            }
                         }
                         Target::Range(range)
                     })
@@ -2017,7 +2139,7 @@ fn whole_class(now: &str, old: &str, new: &str) -> String {
 fn failed(id: u64, why: String, memo: Option<u64>) {
     loading_done(id);
     let (kind, errored, on_error) = match with(|engine| {
-        engine.comps.get(&id).map(|comp| (comp.kind, comp.scope.errored, comp.on_error))
+        engine.comps.get(&id).map(|comp| (comp.kind, comp.scope.errored, comp.rare().on_error))
     }) {
         Some(found) => found,
         None => return,
@@ -2036,7 +2158,7 @@ fn failed(id: u64, why: String, memo: Option<u64>) {
     if kind == CompKind::Reaction && on_error != 0 {
         with(|engine| {
             if let Some(comp) = engine.comp(id) {
-                comp.failure = Some(why.clone());
+                comp.rare_mut().failure = Some(why.clone());
             }
             engine.due.insert(id);
         });
@@ -2102,22 +2224,22 @@ fn retire(id: u64, garbage: &mut Garbage) {
         }
         comp.disposed = true;
         let kind = comp.kind;
-        let cleanups = if kind == CompKind::Reaction {
-            core::mem::take(&mut comp.cleanups)
-        } else {
-            Vec::new()
-        };
         let made = core::mem::take(&mut comp.made);
-        let part = comp.part.take();
-        let list = comp.list;
-        // What only some have, looked at here once rather than looked up again below (a list of a
-        // thousand rows cleared retires four thousand).
-        let revalidating = !comp.revalidating.is_empty();
         let loading = comp.scope.loading.is_some();
-        if !comp.calls.is_empty() {
-            let requests: Vec<u64> = comp.calls.drain().map(|(_, request)| request).collect();
-            engine.forget_requests(&requests);
+        // What only some have (`Rare`), looked at here once rather than looked up again below (a
+        // list of a thousand rows cleared retires four thousand).
+        let (mut cleanups, mut part, mut list, mut revalidating) = (Vec::new(), None, None, false);
+        let mut requests = Vec::new();
+        if let Some(rare) = &mut comp.rare {
+            if kind == CompKind::Reaction {
+                cleanups = core::mem::take(&mut rare.cleanups);
+            }
+            part = rare.part.take();
+            list = rare.list;
+            revalidating = !rare.revalidating.is_empty();
+            requests.extend(rare.calls.drain().map(|(_, request)| request));
         }
+        engine.forget_requests(&requests);
         if !engine.readers.is_empty() {
             engine.readers.remove(&id);
         }
@@ -2174,6 +2296,12 @@ fn retire_made(made: Made, garbage: &mut Garbage) {
 /// Lets go of what retiring left (`retire`): each computation unobserved and forgotten, with its own
 /// boxes; the boxes, signals and items; the trees of nodes, forgotten.
 fn sweep(garbage: Garbage) {
+    sweep_nodes(garbage, false)
+}
+
+/// The same; `seen`: the page has shown the document since the garbage's nodes were taken off it
+/// (garbage left for later, `sweep_kept`), so their ids are free at once.
+fn sweep_nodes(garbage: Garbage, seen: bool) {
     if garbage.is_empty() {
         return;
     }
@@ -2220,7 +2348,12 @@ fn sweep(garbage: Garbage) {
             roc::release(item);
         }
         if !garbage.nodes.is_empty() {
-            for node in engine.dom.let_go_told(garbage.nodes) {
+            let named = if seen {
+                engine.dom.let_go_seen(garbage.nodes)
+            } else {
+                engine.dom.let_go_told(garbage.nodes)
+            };
+            for node in named {
                 forget_node(engine, node);
             }
         }
@@ -2236,10 +2369,10 @@ fn sweep_later(garbage: Garbage) {
     }
     // What an earlier one left, if the front end wasn't idle since: swept now, so what waits is one
     // list's at most (a list made and cleared again and again, faster than the page is idle).
-    let older = with(|engine| core::mem::take(&mut engine.garbage));
-    sweep(older);
+    sweep_kept();
     with(|engine| {
         engine.garbage = garbage;
+        engine.garbage_at = engine.dom.renders;
         if engine.garbage_call.is_none() {
             let id = engine.id();
             engine.garbage_call = Some(id);
@@ -2254,11 +2387,17 @@ pub fn sweep_garbage() {
     if !started() {
         return;
     }
-    let garbage = with(|engine| {
-        engine.garbage_call = None;
-        core::mem::take(&mut engine.garbage)
+    with(|engine| engine.garbage_call = None);
+    sweep_kept();
+}
+
+/// Sweeps the garbage left for later, if there is any: at an idle moment (`sweep_garbage`), before
+/// more is left (`sweep_later`), and before a list makes rows (`settle_for`).
+fn sweep_kept() {
+    let (garbage, seen) = with(|engine| {
+        (core::mem::take(&mut engine.garbage), engine.dom.renders > engine.garbage_at)
     });
-    sweep(garbage);
+    sweep_nodes(garbage, seen);
 }
 
 /// Runs cleanups, the last first (`cleanUp`): a kept box as a handler (it may write signals), then
@@ -2405,13 +2544,14 @@ fn apply_reaction(id: u64) {
         if comp.disposed {
             return None;
         }
-        let failure = comp.failure.take();
-        let runner = if failure.is_some() { comp.on_error } else { comp.apply };
-        let cleanups = core::mem::take(&mut comp.cleanups);
+        let rare = comp.rare_mut();
+        let failure = rare.failure.take();
+        let runner = if failure.is_some() { rare.on_error } else { rare.apply };
+        let cleanups = core::mem::take(&mut rare.cleanups);
         let scope = comp.scope.clone();
         if !engine.kept.contains_key(&runner) {
             if let Some(comp) = engine.comp(id) {
-                comp.cleanups = cleanups;
+                comp.rare_mut().cleanups = cleanups;
             }
             return None;
         }
@@ -2426,7 +2566,10 @@ fn apply_reaction(id: u64) {
 fn refresh(memo: u64) {
     with(|engine| {
         if let Some(comp) = engine.comp(memo) {
-            let dropped: Vec<u64> = comp.calls.drain().map(|(_, request)| request).collect();
+            let dropped: Vec<u64> = match &mut comp.rare {
+                Some(rare) => rare.calls.drain().map(|(_, request)| request).collect(),
+                None => Vec::new(),
+            };
             engine.forget_requests(&dropped);
             let Some(comp) = engine.comp(memo) else { return };
             if comp.state == MemoState::Failed {
@@ -2585,7 +2728,7 @@ fn go(id: u64) {
         let callable = engine.kept.get(&runner).copied()?;
         let mark = effect
             .and_then(|effect| engine.comps.get(&effect))
-            .map(|effect| effect.cleanups.len())
+            .map(|effect| effect.rare().cleanups.len())
             .unwrap_or(0);
         Some((callable, effect, mark, engine.current.replace(Current::Handler(id))))
     });
@@ -2636,6 +2779,7 @@ fn go(id: u64) {
                 }
                 effect
                     .and_then(|effect| engine.comp(effect))
+                    .and_then(|effect| effect.rare.as_mut())
                     .map(|effect| effect.cleanups.split_off(mark.min(effect.cleanups.len())))
                     .unwrap_or_default()
             });
@@ -2655,7 +2799,8 @@ fn go(id: u64) {
                     let passed = with(|engine| {
                         let handler = engine.handlers.get(&id)?;
                         let effect = engine.comps.get(&handler.cleanups_of?)?;
-                        (effect.on_error != 0 && effect.on_error == handler.runner)
+                        let on_error = effect.rare().on_error;
+                        (on_error != 0 && on_error == handler.runner)
                             .then_some(handler.scope.errored)
                     });
                     match passed {
@@ -2778,7 +2923,7 @@ fn errored_fallback(boundary: u64) {
         let fallback =
             engine.new_comp(CompKind::Html, runner, owner, scope, Target::Range(range), "fallback");
         if let Some(comp) = engine.comp(fallback) {
-            comp.boundary = Some(boundary);
+            comp.rare_mut().boundary = Some(boundary);
         }
         if let Some(errored) = engine.boundaries.get_mut(&boundary) {
             errored.fallback = Some(fallback);
@@ -2870,13 +3015,15 @@ fn settle_show(id: u64, answer: String) {
     let holds = !matches!(answer.as_str(), "false" | "null" | "\"\"" | "0");
     let found = with(|engine| {
         let comp = engine.comp(id)?;
-        if comp.holds.as_deref() == Some(answer.as_str()) {
+        if comp.rare().holds.as_deref() == Some(answer.as_str()) {
             return None;
         }
-        let first = comp.holds.is_none();
-        comp.holds = Some(answer);
+        let rare = comp.rare_mut();
+        let first = rare.holds.is_none();
+        rare.holds = Some(answer);
         let Target::Range(range) = comp.target else { return None };
-        Some((comp.part.take(), comp.node.clone()?, range, comp.scope.clone(), first))
+        let rare = comp.rare_mut();
+        Some((rare.part.take(), rare.node.clone()?, range, comp.scope.clone(), first))
     });
     let Some((old, node, mut range, scope, first)) = found else { return };
     with(|engine| {
@@ -2895,7 +3042,7 @@ fn settle_show(id: u64, answer: String) {
             // The leaving part's range is the engine's own; the <Show>'s goes on, labelled as it was.
             let label = engine.dom.label(range.start).unwrap_or("");
             let (end, start) = (engine.dom.comment(""), engine.dom.comment(label));
-            if let Some(parent) = engine.dom.nodes[range.end].parent {
+            if let Some(parent) = engine.dom.nodes[range.end].parent() {
                 engine.dom.insert_before(parent, end, Some(range.end));
                 engine.dom.insert_before(parent, start, Some(range.end));
             }
@@ -2953,7 +3100,7 @@ fn settle_show(id: u64, answer: String) {
     };
     with(|engine| {
         if let Some(comp) = engine.comp(id) {
-            comp.part = Some(made);
+            comp.rare_mut().part = Some(made);
         }
     });
     // What it shows now plays its transitions in, once on the screen.
@@ -2971,7 +3118,8 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         let later = comp.settled;
         comp.settled = true;
         let Target::Range(range) = comp.target else { return None };
-        let found = (comp.list?, range, comp.scope.clone(), comp.node.clone()?, later);
+        let rare = comp.rare();
+        let found = (rare.list?, range, comp.scope.clone(), rare.node.clone()?, later);
         engine.dom.name_node(range.start);
         engine.parts.insert(range.start, range.end);
         Some(found)
@@ -2989,6 +3137,20 @@ fn settle_for(id: u64, entries: Vec<Value>) {
                 making.kept.retain(|kept| !runners.contains(kept));
             }
         });
+    }
+    // Rows about to be made while what a list emptied left is still held (the page wasn't idle
+    // since): that is swept first, so the new rows take the room and the ids the old ones had, and
+    // the page holds one list's rows at its busiest, not two.
+    let sweeps = with(|engine| {
+        !engine.garbage.is_empty()
+            && engine.lists.get(&list).is_some_and(|list| {
+                entries.iter().any(|entry| {
+                    !list.indexes.contains_key(entry.get("k").and_then(Value::as_str).unwrap_or(""))
+                })
+            })
+    });
+    if sweeps {
+        sweep_kept();
     }
     let mut made = Vec::new();
     let mut made_now = 0;
@@ -3126,16 +3288,20 @@ fn settle_for(id: u64, entries: Vec<Value>) {
             .unwrap_or_default();
     // The fallback while there are no rows.
     let (part_now, fallback_range) = with(|engine| {
-        engine.comp(id).map(|comp| (comp.part, comp.fallback_range)).unwrap_or_default()
+        engine
+            .comps
+            .get(&id)
+            .map(|comp| (comp.rare().part, comp.rare().fallback_range))
+            .unwrap_or_default()
     });
     if !order.is_empty() {
         if let Some(part) = part_now {
             dispose(part);
         }
         with(|engine| {
-            if let Some(comp) = engine.comp(id) {
-                comp.part = None;
-                if let Some(fallback) = comp.fallback_range.take() {
+            if let Some(rare) = engine.comp(id).and_then(|comp| comp.rare.as_mut()) {
+                rare.part = None;
+                if let Some(fallback) = rare.fallback_range.take() {
                     // Its part disposed above: its nodes go for good.
                     free_nodes(engine, fallback);
                 }
@@ -3144,7 +3310,7 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     } else if fallback_range.is_none() {
         let fallback = with(|engine| {
             let (fallback, fragment) = engine.dom.make_range(scope.label("fallback"));
-            if let Some(parent) = engine.dom.nodes[range.end].parent {
+            if let Some(parent) = engine.dom.nodes[range.end].parent() {
                 engine.dom.insert_before(parent, fragment, Some(range.end));
             }
             fallback
@@ -3153,8 +3319,9 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         let made = part(&nodes, &scope, fallback);
         with(|engine| {
             if let Some(comp) = engine.comp(id) {
-                comp.part = Some(made);
-                comp.fallback_range = Some(fallback);
+                let rare = comp.rare_mut();
+                rare.part = Some(made);
+                rare.fallback_range = Some(fallback);
             }
         });
     }
@@ -3166,7 +3333,7 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         if made_now == 0 && in_order {
             return;
         }
-        let Some(parent) = engine.dom.nodes[range.start].parent else { return };
+        let Some(parent) = engine.dom.nodes[range.start].parent() else { return };
         let Some(rows) = engine.lists.get(&list).map(|list| &list.rows) else { return };
         let position: HashMap<&str, usize> =
             was.iter().enumerate().map(|(at, key)| (key.as_str(), at)).collect();
@@ -3508,9 +3675,8 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             });
             let outcome = run(comp);
             let nodes = with(|engine| {
-                let made = engine.comp(comp)?;
-                made.peek = false;
-                made.peeked.take()
+                engine.comp(comp)?.peek = false;
+                engine.peeked.remove(&comp)
             });
             if is_static(comp, outcome) {
                 let fragment = with(|engine| engine.dom.fragment());
@@ -3550,9 +3716,8 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
             });
             let outcome = run(comp);
             let nodes = with(|engine| {
-                let made = engine.comp(comp)?;
-                made.peek = false;
-                made.peeked.take()
+                engine.comp(comp)?.peek = false;
+                engine.peeked.remove(&comp)
             });
             if is_static(comp, outcome) {
                 let fragment = with(|engine| engine.dom.fragment());
@@ -3571,7 +3736,6 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                         if let Some(made) = engine.comp(comp) {
                             made.target = Target::Node(text);
                             made.hole_text = true;
-                            made.text_range = None;
                         }
                         return text;
                     }
@@ -3580,7 +3744,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                     if let Some(made) = engine.comp(comp) {
                         made.target = Target::Node(text);
                         made.hole_text = true;
-                        made.text_range = Some(range);
+                        made.rare_mut().text_range = Some(range);
                     }
                     fragment
                 });
@@ -3701,9 +3865,10 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                     engine.lists.entry(list).or_default();
                 }
                 if let Some(made) = engine.comp(comp) {
-                    made.node = Some(shared);
+                    let rare = made.rare_mut();
+                    rare.node = Some(shared);
                     if kind == "for" {
-                        made.list = list;
+                        rare.list = list;
                     }
                 }
                 (comp, fragment)
@@ -3837,7 +4002,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 engine.note_event(text_at(attr, 1));
                 engine.documents.push(DocumentListener {
                     event: text_at(attr, 1).to_string(),
-                    kind: kind.to_string(),
+                    kind: Heard::of(kind),
                     runner,
                     wanted,
                     scope: scope.clone(),
@@ -4144,8 +4309,22 @@ fn fill_unordered(
         // The markup's order, kept beside the element where its storage's differs (computed
         // attributes come after written ones, a flag is stored as "", the class and style have
         // parts): what the server writes (`Dom::attributes`). The class is written from its parts.
-        if let Some(order) = markup_order(&mut engine.dom, all) {
-            engine.dom.set_order(element, order);
+        // Whether the element's attributes end up in the markup's order as they are set: all of them
+        // set here, in that order; or, a template's copy (its written ones set already, before its
+        // parts), no part that is an attribute written as it is.
+        let in_order =
+            all.len() == own.len() || !own.iter().any(|attr| matches!(text_at(attr, 0), "v" | "o"));
+        match markup_order(&mut engine.dom, all, in_order) {
+            Some(order) => engine.dom.set_order(element, order),
+            // A class the markup only writes: an attribute as its others are, set first, as the
+            // server writes it first (a template's copy has it already).
+            None => {
+                if let Some(class) = written_class(all)
+                    && engine.dom.attr(element, "class") != Some(class.as_str())
+                {
+                    engine.dom.set_attr(element, "class", &class);
+                }
+            }
         }
         for attr in own {
             let kind = text_at(attr, 0);
@@ -4191,17 +4370,18 @@ fn fill_unordered(
             "on" | "onp" | "onk" => {
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 let wanted = attr.get(3).and_then(Value::as_str).map(str::to_string);
+                let heard = Heard::of(kind);
                 with(|engine| {
                     engine.note_event(name);
-                    engine.dom.name_node(element);
-                    engine.listeners.entry(element).or_default().push(Listener {
-                        event: name.to_string(),
-                        kind: kind.to_string(),
+                    let listener = Listener {
+                        event: engine.dom.name(name),
+                        kind: heard,
                         runner,
                         wanted,
                         scope: scope.clone(),
                         owner,
-                    })
+                    };
+                    engine.listen(element, listener)
                 });
             }
             // `on:viewport` (D-137): its handler told the element's scroll and size once it is laid
@@ -4210,15 +4390,15 @@ fn fill_unordered(
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 with(|engine| {
                     engine.new_views.push(element);
-                    engine.dom.name_node(element);
-                    engine.listeners.entry(element).or_default().push(Listener {
-                        event: "viewport".to_string(),
-                        kind: kind.to_string(),
+                    let listener = Listener {
+                        event: engine.dom.name("viewport"),
+                        kind: Heard::On,
                         runner,
                         wanted: None,
                         scope: scope.clone(),
                         owner,
-                    })
+                    };
+                    engine.listen(element, listener)
                 });
             }
             // `on:pointermove.point`: its handler given where the pointer is
@@ -4231,15 +4411,15 @@ fn fill_unordered(
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
                 with(|engine| {
                     engine.new_points.push((element, name.to_string()));
-                    engine.dom.name_node(element);
-                    engine.listeners.entry(element).or_default().push(Listener {
-                        event: format!("pt:{name}"),
-                        kind: "on".to_string(),
+                    let listener = Listener {
+                        event: engine.dom.name(&format!("pt:{name}")),
+                        kind: Heard::On,
                         runner,
                         wanted: None,
                         scope: scope.clone(),
                         owner,
-                    })
+                    };
+                    engine.listen(element, listener)
                 });
             }
             // Roc's transition directives (D-142): kept by element, played as it comes, goes or moves.
@@ -4312,14 +4492,21 @@ fn fill_unordered(
 }
 
 /// An element's attributes, class and style in the markup's order (`dom::Order`), when its storage's
-/// order isn't the server's: none for one whose attributes are all written, none of them a flag, a
-/// class or a style.
-fn markup_order(dom: &mut Dom, all: &[&Vec<Value>]) -> Option<crate::dom::Order> {
-    let needed = all.iter().any(|attr| {
-        let (kind, name) = (text_at(attr, 0), text_at(attr, 1));
+/// order isn't the server's: none for one whose attributes are all written, none of them a flag or
+/// a style, and whose class, if it has one, is only written (`written_class`: no part of it
+/// computed, no `class:name`) while its attributes are set in the markup's order (`in_order`). So a
+/// row's `<a class="…" on:click={…}>` keeps no order of its own (a box and a list each, in every
+/// row of a table). One with a class keeps its order when an attribute of its markup is written
+/// only when it isn't empty (`name=?{…}`: navigation reads which attributes its markup names,
+/// `nav::mark_links`), and when it is a template's copy with a part written as it is before a
+/// written one (`<text class="…" x={…} dy="…">` in a row: `reorder` puts them in order).
+fn markup_order(dom: &mut Dom, all: &[&Vec<Value>], in_order: bool) -> Option<crate::dom::Order> {
+    let kinds = || all.iter().map(|attr| (text_at(attr, 0), text_at(attr, 1)));
+    let needed = kinds().any(|(kind, name)| {
         matches!(kind, "vo" | "oo" | "f" | "fo" | "ci" | "co" | "sv" | "so")
-            || (matches!(kind, "v" | "o") && (name == "class" || name == "style"))
-    });
+            || (matches!(kind, "v" | "o") && name == "style")
+    }) || (kinds().any(|(kind, name)| matches!(kind, "v" | "o") && name == "class")
+        && (!in_order || kinds().any(|(kind, name)| kind == "o" && name != "class")));
     if !needed {
         return None;
     }
@@ -4391,6 +4578,23 @@ fn markup_order(dom: &mut Dom, all: &[&Vec<Value>]) -> Option<crate::dom::Order>
 }
 
 /// An attribute's field `at` as text ("" when it isn't).
+/// The class of an element whose markup only writes it (`markup_order` keeps no order for it), as
+/// `Dom::compose_class` would make it from its parts: each `class="…"` (even empty) and each
+/// `class=?{…}` that isn't empty, a space between; none when the markup writes no class.
+fn written_class(all: &[&Vec<Value>]) -> Option<String> {
+    let mut parts = all
+        .iter()
+        .filter(|attr| text_at(attr, 1) == "class")
+        .filter_map(|attr| match text_at(attr, 0) {
+            "v" => Some(text_at(attr, 2)),
+            "o" if !text_at(attr, 2).is_empty() => Some(text_at(attr, 2)),
+            _ => None,
+        })
+        .peekable();
+    parts.peek()?;
+    Some(parts.collect::<Vec<_>>().join(" "))
+}
+
 fn text_at(attr: &[Value], at: usize) -> &str {
     attr.get(at).and_then(Value::as_str).unwrap_or("")
 }
@@ -4409,7 +4613,7 @@ fn component(
         let comp =
             engine.new_comp(CompKind::Component, runner, owner, scope.clone(), Target::None, "");
         if let Some(made) = engine.comp(comp) {
-            made.making = Some(Made::default());
+            made.making = Some(Box::default());
         }
         engine.counts.runs += 1;
         (comp, engine.current.replace(Current::Comp(comp)), core::mem::take(&mut engine.place))
@@ -4419,7 +4623,7 @@ fn component(
         engine.current = previous;
         engine.place = place;
         if let Some(made) = engine.comp(comp) {
-            made.made = made.making.take().unwrap_or_default();
+            made.made = made.making.take().map(|making| *making).unwrap_or_default();
         }
     });
     match result {
@@ -4640,6 +4844,7 @@ pub(crate) fn reads_of(id: u64) -> Option<Vec<(String, Option<String>)>> {
     with(|engine| {
         let comp = engine.comps.get(&id).filter(|comp| !comp.disposed)?;
         let reads: Vec<(String, Option<String>)> = comp
+            .rare()
             .calls
             .iter()
             .filter(|(key, _)| key.starts_with("GET "))
@@ -4659,9 +4864,9 @@ pub(crate) fn reads_of(id: u64) -> Option<Vec<(String, Option<String>)>> {
 pub(crate) fn read_again(id: u64, keys: Vec<String>) {
     with(|engine| {
         let mut dropped = Vec::new();
-        if let Some(comp) = engine.comp(id) {
+        if let Some(rare) = engine.comp(id).and_then(|comp| comp.rare.as_mut()) {
             for key in &keys {
-                dropped.extend(comp.calls.remove(key));
+                dropped.extend(rare.calls.remove(key));
             }
         }
         engine.forget_requests(&dropped);
@@ -4705,7 +4910,7 @@ pub(crate) fn remake_level(level: u64) {
         }
         if let Some(comp) = engine.comp(level) {
             // Its key (the level's case: its route file, after a marker), said once it is made anew.
-            let key = comp.holds.replace(REMADE.to_string());
+            let key = comp.rare_mut().holds.replace(REMADE.to_string());
             // The marker before the name dropped.
             let named = key
                 .as_deref()
@@ -4742,7 +4947,7 @@ pub fn fire(node: NodeId, event: &str, value: &str) {
             .map(|listeners| {
                 listeners
                     .iter()
-                    .filter(|listener| listener.event == event)
+                    .filter(|listener| &*listener.event == event)
                     .map(|listener| (listener.runner, listener.scope.clone(), listener.owner))
                     .collect()
             })
@@ -4817,7 +5022,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                 && let Some(name) = engine.dom.attr(node, "name").map(str::to_string)
             {
                 let mut top = node;
-                while let Some(parent) = engine.dom.nodes.get(top).and_then(|each| each.parent) {
+                while let Some(parent) = engine.dom.nodes.get(top).and_then(|each| each.parent()) {
                     top = parent;
                     if engine.dom.tag(top) == Some("form") {
                         break;
@@ -4852,7 +5057,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
         let mut at = Some(node);
         while let Some(node) = at {
             path.push(node);
-            at = engine.dom.nodes.get(node).and_then(|node| node.parent);
+            at = engine.dom.nodes.get(node).and_then(|node| node.parent());
         }
         path
     });
@@ -4861,14 +5066,14 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     let mut prevented = false;
     // A key's event (D-142): its key, its code and the modifier keys held.
     let press = matches!(event, "keydown" | "keyup").then(|| KeyPress::of(value));
-    let heard = |listeners: Vec<(u64, Scope, Option<u64>, Option<String>, String)>,
+    let heard = |listeners: Vec<(u64, Scope, Option<u64>, Option<String>, Heard)>,
                  prevented: &mut bool| {
         for (runner, scope, owner, wanted, kind) in listeners {
             // A key's handler (`on:keydown.Enter`, `Mod+K`) runs for that key with exactly those
             // modifier keys; `.checked`, `.data`, `.files` say what a handler is given, not which
             // event it takes.
             let named = wanted.as_deref().filter(|wanted| !wanted.starts_with('.'));
-            if kind != "onk"
+            if kind != Heard::Keys
                 && let Some(named) = named
             {
                 let matches = match &press {
@@ -4879,17 +5084,20 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                     continue;
                 }
             }
-            if kind == "onp" || event == "submit" || (kind != "onk" && named.is_some()) {
+            if kind == Heard::Prevented
+                || event == "submit"
+                || (kind != Heard::Keys && named.is_some())
+            {
                 *prevented = true;
             }
             // What it is given: a key handler (`.keys`, `Html.on_keys`) the key and the modifier
             // keys held, as `KeyPress::keys` writes them; another of a key's event the field's text,
             // as `target.value`.
             let given = match &press {
-                Some(press) if kind == "onk" => press.keys(),
+                Some(press) if kind == Heard::Keys => press.keys(),
                 // A `.keys` handler of another event (`on:click.keys`): the modifier keys the front end
                 // read off it (`.keys`, no key), none held where it gives none (a phone's tap).
-                None if kind == "onk" => GIVEN
+                None if kind == Heard::Keys => GIVEN
                     .with(|given| {
                         given
                             .borrow()
@@ -4927,21 +5135,21 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
         }
     };
     for at in &path {
-        let listeners: Vec<(u64, Scope, Option<u64>, Option<String>, String)> = with(|engine| {
+        let listeners: Vec<(u64, Scope, Option<u64>, Option<String>, Heard)> = with(|engine| {
             engine
                 .listeners
                 .get(at)
                 .map(|listeners| {
                     listeners
                         .iter()
-                        .filter(|listener| listener.event == event)
+                        .filter(|listener| &*listener.event == event)
                         .map(|listener| {
                             (
                                 listener.runner,
                                 listener.scope.clone(),
                                 listener.owner,
                                 listener.wanted.clone(),
-                                listener.kind.clone(),
+                                listener.kind,
                             )
                         })
                         .collect()
@@ -4961,7 +5169,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
     }
     // The document's and the window's handlers (`<Document>`, `<Window>`, D-142), after the page's
     // elements', those whose box was let go of (their owner ran again or went) dropped.
-    let documents: Vec<(u64, Scope, Option<u64>, Option<String>, String)> = with(|engine| {
+    let documents: Vec<(u64, Scope, Option<u64>, Option<String>, Heard)> = with(|engine| {
         let kept = &engine.kept;
         engine.documents.retain(|listener| kept.contains_key(&listener.runner));
         engine
@@ -4974,7 +5182,7 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                     listener.scope.clone(),
                     listener.owner,
                     listener.wanted.clone(),
-                    listener.kind.clone(),
+                    listener.kind,
                 )
             })
             .collect()
@@ -5218,7 +5426,7 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
         let current = engine.current;
         let known = match current {
             Some(Current::Comp(id)) => {
-                engine.comps.get(&id).and_then(|comp| comp.calls.get(&key).copied())
+                engine.comps.get(&id).and_then(|comp| comp.rare().calls.get(&key).copied())
             }
             Some(Current::Handler(id)) => {
                 engine.handlers.get(&id).and_then(|handler| handler.calls.get(&key).copied())
@@ -5238,7 +5446,7 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
                 match current {
                     Some(Current::Comp(id)) => {
                         if let Some(comp) = engine.comp(id) {
-                            comp.calls.insert(key.clone(), request);
+                            comp.rare_mut().calls.insert(key.clone(), request);
                         }
                     }
                     Some(Current::Handler(id)) => {
@@ -5279,7 +5487,7 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
                 match current {
                     Some(Current::Comp(id)) => {
                         if let Some(comp) = engine.comp(id) {
-                            comp.calls.insert(key.clone(), request);
+                            comp.rare_mut().calls.insert(key.clone(), request);
                         }
                     }
                     Some(Current::Handler(id)) => {
@@ -5300,7 +5508,7 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
         if let Some(Current::Comp(id)) = current
             && let Some(comp) = engine.comps.get_mut(&id)
         {
-            comp.used.insert(key.clone());
+            comp.rare_mut().used.insert(key.clone());
             const READERS: [CompKind; 10] = [
                 CompKind::Memo,
                 CompKind::Text,
@@ -5602,6 +5810,7 @@ pub fn title(text: String) -> Result<(), String> {
         }
         let seq = match engine.comps.get_mut(&owner) {
             Some(comp) => {
+                let comp = comp.rare_mut();
                 if comp.title_seq == 0 {
                     engine.title_seqs += 1;
                     comp.title_seq = engine.title_seqs;
@@ -5779,7 +5988,7 @@ pub fn selector_is(id: u64, key: String) -> Result<bool, Abort> {
                 None,
             ));
         };
-        let answer = selector.holds.as_ref().map(|held| *held == key);
+        let answer = selector.rare().holds.as_ref().map(|held| *held == key);
         engine.track(Source::Selector(id, key));
         answer.ok_or(Abort::Wait(Wait::Memo(id)))
     })
@@ -6037,7 +6246,7 @@ pub fn event_value() -> String {
 pub fn boundary() -> u64 {
     with(|engine| match engine.current {
         Some(Current::Comp(id)) => {
-            engine.comps.get(&id).and_then(|comp| comp.boundary).unwrap_or(0)
+            engine.comps.get(&id).and_then(|comp| comp.rare().boundary).unwrap_or(0)
         }
         _ => 0,
     })
@@ -6046,7 +6255,7 @@ pub fn boundary() -> u64 {
 pub fn problem() -> String {
     with(|engine| {
         let boundary = match engine.current {
-            Some(Current::Comp(id)) => engine.comps.get(&id).and_then(|comp| comp.boundary),
+            Some(Current::Comp(id)) => engine.comps.get(&id).and_then(|comp| comp.rare().boundary),
             _ => None,
         };
         boundary
@@ -6230,8 +6439,9 @@ pub fn effect_options(render: bool, error_box: u64) {
             && let Some(comp) = engine.comps.get_mut(&id)
             && comp.kind == CompKind::Reaction
         {
-            comp.render = render;
-            comp.on_error = error_box;
+            let rare = comp.rare_mut();
+            rare.render = render;
+            rare.on_error = error_box;
         }
     });
 }
@@ -6301,6 +6511,75 @@ mod tests {
         assert!(KeyPress::of("00000/\tSlash").matches("/"));
         assert!(KeyPress::of("10000Shift\tShiftLeft").matches("Shift"), "a modifier's own key");
         assert!(KeyPress::of("00000ArrowDown\tArrowDown").matches("ArrowDown"));
+    }
+
+    /// An element's attributes as its markup's JSON has them (`[kind, name, value]` each).
+    fn attrs(json: &str) -> Vec<Vec<Value>> {
+        let parsed = json::parse(json).unwrap_or(Value::Null);
+        parsed.as_array().into_iter().flatten().filter_map(Value::as_array).cloned().collect()
+    }
+
+    #[test]
+    fn a_class_the_markup_only_writes_keeps_no_order() {
+        let mut dom = Dom::new(false);
+        let order = |dom: &mut Dom, json: &str| {
+            let attrs = attrs(json);
+            let all: Vec<&Vec<Value>> = attrs.iter().collect();
+            (markup_order(dom, &all, true).is_some(), written_class(&all))
+        };
+        // A row's `<a class="lbl" on:click={…}>`: its class is an attribute like any other.
+        assert_eq!(
+            order(&mut dom, r#"[["v","class","lbl big"],["on","click",7],["v","href","/a"]]"#),
+            (false, Some("lbl big".to_string()))
+        );
+        // Written twice, and one written only when it isn't empty: joined as its parts would be.
+        assert_eq!(
+            order(&mut dom, r#"[["v","class","a"],["o","class",""],["o","class","b"]]"#),
+            (false, Some("a b".to_string()))
+        );
+        // `class=""` is written, empty; `class=?{""}` alone isn't.
+        assert_eq!(order(&mut dom, r#"[["v","class",""]]"#), (false, Some(String::new())));
+        assert_eq!(order(&mut dom, r#"[["o","class",""]]"#), (false, None));
+        assert_eq!(order(&mut dom, r#"[["v","id","x"]]"#), (false, None));
+        // A part of the class computed, a `class:name`, a flag, a style, a computed attribute: the
+        // markup's order is kept, and the class is made from its parts.
+        for needs in [
+            r#"[["v","class","a"],["co","on",3]]"#,
+            r#"[["v","class","a"],["ci","on",true]]"#,
+            r#"[["vo","class",3]]"#,
+            r#"[["v","class","a"],["f","hidden",true]]"#,
+            r#"[["v","class","a"],["v","style","color: red"]]"#,
+            r#"[["v","id","x"],["vo","title",3]]"#,
+            // What navigation reads: the attributes the markup names beside a class.
+            r#"[["v","class","a"],["o","aria-current",""]]"#,
+        ] {
+            assert!(order(&mut dom, needs).0, "{needs}");
+        }
+        // A template's copy whose part, written as it is, comes before a written attribute: set
+        // after it, so the order is kept for `Dom::reorder` to put them as the markup has them.
+        let row = attrs(r#"[["v","class","row"],["v","x","40"],["v","dy","0.32em"]]"#);
+        let all: Vec<&Vec<Value>> = row.iter().collect();
+        assert!(markup_order(&mut dom, &all, false).is_some());
+        assert!(markup_order(&mut dom, &all, true).is_none());
+    }
+
+    #[test]
+    fn a_computation_fits_its_slot() {
+        // What a browser's allocator gives is a power of two: the sizes its build checks
+        // (`Comp`, `dom::Node`), said here for the machine the tests run on, where a pointer is
+        // twice the size.
+        assert!(size_of::<Comp>() <= 512, "{}", size_of::<Comp>());
+        assert!(size_of::<crate::dom::Node>() <= 128, "{}", size_of::<crate::dom::Node>());
+        // One with nothing rare reads a blank one, and has none made by reading.
+        let comp = Comp::new(
+            CompKind::Text,
+            core::ptr::null_mut(),
+            Scope::default(),
+            Target::None,
+            Rc::from(""),
+        );
+        assert!(comp.rare().calls.is_empty() && comp.rare().part.is_none());
+        assert!(comp.rare.is_none());
     }
 
     #[test]
