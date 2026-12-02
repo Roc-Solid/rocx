@@ -154,7 +154,7 @@ CheckSql := [].{
 	## through `rocx check`, its reports pointed into the .rocx files. Silent unless a step fails.
 	build_server! : Str, Str, Options => Try({}, [Failed(Str)])
 	build_server! = |dir_path, output, options| {
-		match Build.build!([dir_path], { client: None, cwd: options.cwd, dev: Bool.False, rocx: options.rocx }) {
+		match Build.build!([dir_path], { client: None, cwd: options.cwd, dev: Bool.False, release: Bool.False, rocx: options.rocx }) {
 			Ok(built) if built.ok => {}
 			Ok(built) => return Err(Failed("${Text.trim_end(Str.join_with(built.said, "\n"))}\nrocx build failed"))
 			Err(Problem(message)) => return Err(Failed("Error: ${message}\nrocx build failed"))

@@ -1,0 +1,30 @@
+import pf.Html
+
+## A component with variants, for the tests (D-209): its own view (the default, its own <style>), a
+## variant with a <style> of its own, and one with none.
+Varied := [].{
+	view! = |_|
+		<p class="plain">Plain</p>
+
+	<style>
+		.plain {
+			color: red;
+		}
+	</style>
+
+	<variant name="Loud">
+		view! = |_|
+			<h2 class="loud">Loud</h2>
+
+		<style>
+			.loud {
+				color: blue;
+			}
+		</style>
+	</variant>
+
+	<variant name="Quiet one">
+		view! = |_|
+			<small class="quiet">Quiet</small>
+	</variant>
+}

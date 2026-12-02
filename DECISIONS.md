@@ -13231,3 +13231,66 @@ a log line is `Server.method_name(request.method)`. A unique constraint's violat
 
 **Tests.** `just check`, `just test-rocx`, `just test-web`, `just test-server`, `just conformance`,
 `just examples` for the examples moved.
+
+## D-209 Variants: a component's other designs, compared in place in a dev build
+
+**Status.** Current (2026-12-02).
+
+The maintainer's idea, while picking among three looks for one section of an app: a way to write
+several designs of a component in one place and switch between them on the page itself.
+
+**Context.** Comparing designs meant a query parameter and a hand-made switch in the component, or
+stories, which show a component alone, away from the page around it.
+
+**Options.**
+1. Stories only: each design a `<story>`, compared in the catalog.
+2. Several `view!`s in a component, picked by a floating bar a dev build shows on the page.
+   - a. The variants share the component's `<style>`.
+   - b. Each variant has its own `<style>`; the component's top one is the default's alone.
+
+**Choice.** 2b. The default stays the component's own `view!` and `<style>`.
+
+**API.**
+
+```roc
+Proof := [].{
+	view! = |_| …                  # the default
+	<style> … </style>             # the default's alone
+	<variant name="Behind">
+		view! = |_| …
+		<style> … </style>         # Behind's alone
+	</variant>
+}
+```
+
+- Each `view!` becomes a definition in its place (`variant_default!`, `variant_behind!`), its
+  lines kept, and the component's `view!` is `Html.variants!(which, title, names, render!)`, which
+  renders the one picked through `Html.branched`. The props pass through as getters, so every
+  variant takes the same props; a pure `view` is refused.
+- Each variant's `<style>` is scoped by a class of its own (module, component and variant); the
+  top `<style>` skips the variants' markup.
+- When an app has a component with variants (so never in a release), the generated Root wraps the
+  page in `Variants.root!` (a new shared module in both platforms); any other app's Root and HTML
+  are as they were. It provides `Variants.context` and, once the page has settled and has a
+  component with variants, shows a "Variants" button in the corner with a button per version. Picks
+  are kept in `localStorage` through `Browser.ask!("rocx:variants.get")` and
+  `Browser.call!("rocx:variants.set")`, both answered by engine.js. The server renders the default.
+- `rocx build` and `rocx build --static` refuse a component with variants and say to keep one.
+  `rocx check`, `rocx dev` and `rocx generate` accept them.
+- Refused too: a `<variant>` outside a component's block, unnamed, unclosed, a name that doesn't
+  start with a letter, "Default", or a name used twice.
+
+**Why.** The page around a component is most of what decides between its designs; switching in
+place, with the pick kept across reloads, shows that. Separate styles keep each design whole, so
+the one kept is copied out as it is. Refusing a release keeps drafts out of what is deployed, and
+wrapping only an app that has variants leaves every other page's HTML as it was.
+
+**Costs.** Markup a variant gets from a helper or another component carries that place's style
+class, not the variant's: a variant's `<style>` reaches it with `:global(…)`. The page shows the
+default for a moment before the pick.
+
+**Reversible:** yes; nothing outside a dev build depends on it.
+
+**Tests.** test/variants.test.mjs (the definitions written, the scopes, the refusals, Root with
+variants and without), and web/test's "varied" app in both engines: the server's default, strict hydration,
+the bar, a pick scoped to its variant, kept in `localStorage`, and kept across a reload.

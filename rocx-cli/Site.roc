@@ -68,7 +68,7 @@ Site := [].{
 		# what the bar says, and the page of changes.
 		Site.write_if_changed!(Fs.join([generated, "Version.roc"]), Notes.site_module!(root))
 		# rocx build, in this process.
-		built = Build.build!(["site"], { client: Some("site/build/client"), cwd: root, dev, rocx: root })?
+		built = Build.build!(["site"], { client: Some("site/build/client"), cwd: root, dev, release: Bool.False, rocx: root })?
 		if !built.ok {
 			return Err(Problem("rocx build failed:\n${Str.join_with(built.said, "\n")}"))
 		}

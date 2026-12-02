@@ -41,7 +41,7 @@ Build := [].{
 	## `rocx build`: whether every file built, and what it had to say, a message each. Paths are
 	## relative to `cwd`; `rocx` is where rocx is (the repo: web/platform, web/start.js and
 	## web/engine.js are there). `Err` for what the JavaScript threw (a wrong `--client`).
-	build! : List(Str), { client : [Some(Str), None], cwd : Str, dev : Bool, rocx : Str } => Try({ ok : Bool, said : List(Str) }, [Problem(Str)])
+	build! : List(Str), { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str } => Try({ ok : Bool, said : List(Str) }, [Problem(Str)])
 	build! = |dirs, options| {
 		match options.client {
 			Some(_) if dirs.len() > 1 => return Err(Problem("rocx generate --client: one directory, the app's"))
@@ -57,7 +57,7 @@ Build := [].{
 	}
 
 	## One directory's build: what `build!` does for each.
-	build_dir! : Str, { client : [Some(Str), None], cwd : Str, dev : Bool, rocx : Str }, { failed : Bool, written : U64, said : List(Str) } => Try({ failed : Bool, written : U64, said : List(Str) }, [Problem(Str)])
+	build_dir! : Str, { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str }, { failed : Bool, written : U64, said : List(Str) } => Try({ failed : Bool, written : U64, said : List(Str) }, [Problem(Str)])
 	build_dir! = |given, options, state| {
 		cwd = options.cwd
 		dir = Fs.resolve(cwd, [given])
@@ -74,6 +74,8 @@ Build := [].{
 		var $tree_styles = []
 		var $package_styles = []
 		var $stories = []
+		# Whether a component has variants (D-209): only then does Root wrap the page in Variants.root!.
+		var $varied = Bool.False
 		var $contexts = []
 		# D-070's check across files (`held_once`): what components' bodies read once, and match arms'
 		# names given to components, each with its file.
@@ -157,7 +159,7 @@ Build := [].{
 						None => Routes.route_module(code, place)
 						Some(_) => Routes.tree_route_module(code, place)
 					}
-				server_copy = { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev }
+				server_copy = { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }
 				attempt =
 					match Transpile.transpile_module(source, file, server_copy) {
 						Err(Rocx(problem)) => Err(Build.rocx_message!(path, problem))
@@ -173,7 +175,7 @@ Build := [].{
 											None => Ok(None)
 											Some(_) if entry.kind == "middleware" or entry.kind == "mount" => Ok(None)
 											Some(_) =>
-												match Transpile.transpile_module(source, file, { module_path, client: Bool.True, contexts, views, route: Bool.True, dev: options.dev }) {
+												match Transpile.transpile_module(source, file, { module_path, client: Bool.True, contexts, views, route: Bool.True, dev: options.dev, release: options.release }) {
 													Err(Rocx(problem)) => Err(Build.rocx_message!(path, problem))
 													Err(Crash(message)) => Err("✗ ${message}")
 													Ok(browser_made) =>
@@ -202,6 +204,7 @@ Build := [].{
 						$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file }))
 						$handed = $handed.concat(made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path }))
 						$codes = $codes.append(made.code)
+						$varied = $varied or made.varied
 						file_in_app = Fs.relative(dir, path)
 						made_styles = made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css })
 						match each.tree {
@@ -237,7 +240,7 @@ Build := [].{
 					source = Build.link_components(Fs.read_or_empty!(path), path, dir, pkgs)
 					file = Fs.relative(cwd, path)
 					module_path = Fs.relative(dir, path).drop_suffix(".rocx")
-					match Transpile.transpile_module(source, file, { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev }) {
+					match Transpile.transpile_module(source, file, { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }) {
 						Err(Rocx(problem)) => {
 							$said = $said.append(Build.rocx_message!(path, problem))
 							$failed = Bool.True
@@ -250,6 +253,7 @@ Build := [].{
 							$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file }))
 							$handed = $handed.concat(made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path }))
 							$codes = $codes.append(made.code)
+							$varied = $varied or made.varied
 							file_in_app = Fs.relative(dir, path)
 							$styles = $styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
 							$stories = $stories.concat(made.stories.map(|story| { file: file_in_app, module_path, component: story.component, name: story.name, def: story.def, line: story.line }))
@@ -257,7 +261,7 @@ Build := [].{
 								None => {}
 								Some(_) =>
 									if made.regions > 0 {
-										match Transpile.transpile_module(source, file, { module_path, client: Bool.True, contexts, views, route: Bool.False, dev: options.dev }) {
+										match Transpile.transpile_module(source, file, { module_path, client: Bool.True, contexts, views, route: Bool.False, dev: options.dev, release: options.release }) {
 											Ok(browser_made) => {
 												$browser = $browser.append({ key: path, value: browser_made.code })
 											}
@@ -294,7 +298,7 @@ Build := [].{
 					read = Fs.read_or_empty!(path)
 					# Its own package, which it imports by the package's directory's name, as the app names it.
 					source = if (pkg.own != pkg.name) Build.rename_package_imports(read, pkg.own, pkg.name) else read
-					match Transpile.transpile_module(source, Fs.relative(cwd, path), { module_path: "${Build.generated}/${pkg.name}/${name}", client: Bool.False, contexts, views, route: Bool.False, dev: options.dev }) {
+					match Transpile.transpile_module(source, Fs.relative(cwd, path), { module_path: "${Build.generated}/${pkg.name}/${name}", client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }) {
 						Err(Rocx(problem)) => {
 							$said = $said.append(Build.rocx_message!(path, problem))
 							$failed = Bool.True
@@ -303,6 +307,7 @@ Build := [].{
 						Ok(made) => {
 							$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file: Fs.relative(cwd, path) }))
 							$codes = $codes.append(made.code)
+							$varied = $varied or made.varied
 							file_in_app = Fs.relative(dir, path)
 							$styles = $styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
 							$package_styles = $package_styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
@@ -470,7 +475,7 @@ Build := [].{
 								None => []
 							}
 						),
-						{ build: Build.build_id!(dir, options.rocx), dev: options.dev, trees: paged.map(|tree| { dir: tree.dir, parts: tree.mount.parts }) },
+						{ build: Build.build_id!(dir, options.rocx), dev: options.dev, variants: $varied, trees: paged.map(|tree| { dir: tree.dir, parts: tree.mount.parts }) },
 					),
 				},
 			] else []
@@ -534,7 +539,7 @@ Build := [].{
 								Err(_) => Build.styles_module("", None)
 							}
 						[{ name: in_tree("Routes"), content: Routes.tree_routes_module(tree) }, { name: in_tree("Paths"), content: Routes.paths_module(tree.table, tree.sources) }, { name: in_tree("Mount"), content: Routes.mount_module(tree) }, { name: in_tree("Styles"), content: styled }]
-							.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], { build: build_id, dev: options.dev, trees: [] }) }] else [])
+							.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], { build: build_id, dev: options.dev, variants: $varied, trees: [] }) }] else [])
 							.concat(if (served) [{ name: in_tree("Api"), content: Routes.api_module(tree.table, tree.sources, { client: Bool.False, tags: [], title, openapi: "" }) }, { name: in_tree("Handlers"), content: Routes.handlers_module(tree.table, tree.sources) }] else [])
 					},
 				)

@@ -35,6 +35,7 @@ meta = {
 		{ id: "raw", label: "Comments, entities, script and style" },
 		{ id: "styles", label: "Scoped styles" },
 		{ id: "stories", label: "Stories" },
+		{ id: "variants", label: "Variants" },
 		{ id: "where", label: "Where < starts markup" },
 		{ id: "types", label: "Types" },
 	],
@@ -300,6 +301,7 @@ view! = |_|
 						<tr><td><code>{"<Meta name=\"description\" content={…} />"}</code>, <code>{"<Link … />"}</code>, <code>{"<Style>…</Style>"}</code></td><td>A <code>{"<meta>"}</code>, <code>{"<link>"}</code> or <code>{"<style>"}</code> in the document's <code>{"<head>"}</code>, while the markup around the tag is rendered.</td></tr>
 						<tr><td><code>{"<!doctype html>"}</code></td><td>The doctype, at the top of a root layout.</td></tr>
 						<tr><td><code>{"<story name=\"…\">…</story>"}</code></td><td>One way a component looks, for the dev build's catalog (<a href="#stories">stories</a>).</td></tr>
+						<tr><td><code>{"<variant name=\"…\">…</variant>"}</code></td><td>Another version of a component, to compare in place in a dev build (<a href="#variants">variants</a>).</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -379,6 +381,17 @@ view! = |_|
 				(<code>rocx dev</code>) shows it, in a catalog at <code>/__rocx/stories</code>
 				(<a href={"${Paths.tooling}#stories"}>stories</a>).
 			</p>
+
+			<Heading id="variants">Variants</Heading>
+			<p>
+				To compare designs, a component with <code>view!</code> may hold other versions of itself: each a
+				<code>{"<variant name=\"…\">"}</code> in its block, with a <code>view!</code> of the same props
+				and a <code>{"<style>"}</code> of its own. The component's top <code>{"<style>"}</code> is its own
+				<code>view!</code>'s alone. A dev build shows a Variants button in the page's corner that switches
+				each in place, and keeps the pick in the browser. <code>rocx build</code> refuses a component with
+				variants: keep the one picked and delete the rest.
+			</p>
+			<Code title="Proof.rocx" source={"Proof := [].{\n\tview! = |_|\n\t\t<section class=\"wall\">…</section>\n\n\t<style>\n\t\t.wall { margin-top: 0; }\n\t</style>\n\n\t<variant name=\"Behind\">\n\t\tview! = |_|\n\t\t\t<section class=\"wall\">…</section>\n\n\t\t<style>\n\t\t\t.wall { margin-top: -260px; }\n\t\t</style>\n\t</variant>\n}"} />
 
 			<Heading id="where">Where {"<"} starts markup</Heading>
 			<p>

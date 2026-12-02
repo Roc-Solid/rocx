@@ -160,6 +160,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   runs on the server: render what shows before it is seen.
 - `<style>` in a component is scoped to it. `transition={Transition.fade}` (`import pf.Transition`)
   animates a row or a part as it comes and goes.
+- To compare designs, a component with `view!` may hold others beside it: `<variant name="Behind">`
+  blocks in its block, each with a `view!` of the same props and a `<style>` of its own (the
+  component's top `<style>` is its own `view!`'s alone). A dev build shows a "Variants" button in
+  the page's corner that switches each in place; `rocx build` refuses a component with variants, so
+  keep the one picked (its `view!` and `<style>` in place of the component's) and delete the rest.
 
 ## Data and reactivity
 

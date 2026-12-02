@@ -443,7 +443,7 @@ Dev := [].{
 			}
 		client = Fs.join([dir, "build", "client"])
 		built =
-			match Build.build!([dir], { client: Some(client), cwd: Fs.cwd!(), dev: Bool.True, rocx: tools.rocx }) {
+			match Build.build!([dir], { client: Some(client), cwd: Fs.cwd!(), dev: Bool.True, release: Bool.False, rocx: tools.rocx }) {
 				Ok(done) => done
 				Err(Problem(message)) => {
 					_ = Stdout.line!("Error: ${message}")
@@ -617,7 +617,7 @@ Dev := [].{
 
 	build_steps! : { dir : Str, shown : Str, main : Str, client : Str, server : Str, tools : Tools, phone : [On(Phone), Off], opt : Str } => Try({}, [Failed(Str)])
 	build_steps! = |a| {
-		built = match Build.build!([a.dir], { client: Some(a.client), cwd: Fs.cwd!(), dev: Bool.True, rocx: a.tools.rocx }) {
+		built = match Build.build!([a.dir], { client: Some(a.client), cwd: Fs.cwd!(), dev: Bool.True, release: Bool.False, rocx: a.tools.rocx }) {
 			Ok(done) => done
 			Err(Problem(message)) => return Err(Failed("Error: ${message}\nrocx dev: rocx build failed; fix it and save again"))
 		}

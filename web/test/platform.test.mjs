@@ -60,6 +60,7 @@ if (!skip) {
 		["nested", join(here, "app", "nested_app.roc"), "dev"],
 		["scroller", join(here, "app", "scroller_app.roc"), "dev"],
 		["places", join(here, "app", "places_app.roc"), "dev"],
+		["varied", join(here, "app", "varied_app.roc"), "dev"],
 		["timers", join(here, "app", "timers_app.roc"), "dev"],
 		["frames", join(here, "app", "frames_app.roc"), "dev"],
 		["props", join(here, "app", "props_app.roc"), "dev"],
@@ -566,6 +567,61 @@ window.hydrated = true;
 			// The box scrolled: its row comes into view (the page's scroll doesn't matter to it).
 			await tab.eval("window.scrollTo(0, 0); document.querySelector('.box').scrollTop = 400");
 			await tab.wait("document.querySelector('.row').textContent === 'in'");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			await site.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("varied: a component with variants renders its own view on the server; once the page is drawn, the bar lists it and switches it in place, each variant with its own style alone, and a reload keeps the pick (D-209)", async () => {
+		const wasm = readFileSync(join(out, "varied.wasm"));
+		const server = await Engine.load(wasm);
+		const { html } = server.renderToString({ path: "/" });
+		assert.match(html, /<p class="plain rx-[a-z0-9]+">Plain<\/p>/, "the server renders the default, in its own style");
+		assert.doesNotMatch(html, /rocx-variants/, "and no bar: it comes once the page is drawn");
+		const dir = mkdtempSync(join(tmpdir(), "rocx-varied-"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
+		writeFileSync(join(dir, "varied.wasm"), wasm);
+		const page = `<!doctype html><html><body><div id="app">${html}</div>
+<script type="module">
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/varied.wasm"));
+window.runtime.hydrate(document.getElementById("app"));
+window.hydrated = true;
+</script></body></html>`;
+		const site = await serve(dir, (path) => (path === "/" ? page : null));
+		try {
+			const tab = await browser.page();
+			await tab.goto(`${site.url}/`);
+			await tab.wait("window.hydrated === true", 3000);
+			assert.deepEqual(tab.console, [], "hydrated without a mismatch");
+			await tab.eval("localStorage.removeItem('rocx:variants')");
+			await tab.wait("document.querySelector('.rocx-variants-toggle') !== null");
+			assert.equal(await textOf(tab, ".rocx-variants-toggle"), "Variants · 1");
+			await tab.click(".rocx-variants-toggle");
+			await tab.wait("document.querySelector('.rocx-variants-panel') !== null");
+			assert.equal(await textOf(tab, ".rocx-variants-title"), "Varied");
+			assert.deepEqual(await tab.eval("[...document.querySelectorAll('.rocx-variants-pick')].map((b) => b.textContent + ':' + b.getAttribute('aria-pressed'))"), ["Default:true", "Loud:false", "Quiet one:false"]);
+			const own = await tab.eval("[...document.querySelector('p.plain').classList].find((c) => c.startsWith('rx-'))");
+
+			// Loud: switched in place, its own style's class alone.
+			await tab.eval("document.querySelectorAll('.rocx-variants-pick')[1].click()");
+			await tab.wait("document.querySelector('h2.loud') !== null && document.querySelector('p.plain') === null");
+			const loud = await tab.eval("[...document.querySelector('h2.loud').classList]");
+			assert.ok(loud.some((c) => c.startsWith("rx-") && c !== own), "Loud's own scope");
+			assert.ok(!loud.includes(own), "and not the component's own style's");
+			assert.deepEqual(JSON.parse(await tab.eval("localStorage.getItem('rocx:variants')")), [{ key: "Varied.Varied", at: 1 }], "the pick, kept in the browser");
+
+			// Quiet one: no <style> of its own, and none of the default's.
+			await tab.eval("document.querySelectorAll('.rocx-variants-pick')[2].click()");
+			await tab.wait("document.querySelector('small.quiet') !== null");
+			assert.deepEqual(await tab.eval("[...document.querySelector('small.quiet').classList]"), ["quiet"]);
+
+			// A reload: the server's default, then the pick once the page is drawn.
+			await tab.goto(`${site.url}/`);
+			await tab.wait("window.hydrated === true", 3000);
+			await tab.wait("document.querySelector('small.quiet') !== null");
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			await site.close();

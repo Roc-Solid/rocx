@@ -178,7 +178,7 @@ Static := [].{
 			styled,
 			"app modules",
 			|{}|
-				match Build.build!([dir], { client: Some(client), cwd: Fs.cwd!(), dev: Bool.False, rocx }) {
+				match Build.build!([dir], { client: Some(client), cwd: Fs.cwd!(), dev: Bool.False, release: Bool.True, rocx }) {
 					Ok(built) if built.ok => Ok(built.said.keep_if(|line| !Dev.files_written(line)))
 					Ok(built) => Err(Failed("${Str.join_with(built.said, "\n")}\nrocx build failed"))
 					Err(Problem(message)) => Err(Failed("Error: ${message}\nrocx build failed"))

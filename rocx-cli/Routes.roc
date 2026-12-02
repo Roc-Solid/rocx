@@ -2829,7 +2829,7 @@ Routes := [].{
 	## So a navigation keeps the layouts it can, and the query alone changing keeps the page. A layout
 	## is given its own params (its directory's) and the page's `meta`, as a getter that follows it.
 	## `told`: the build's id, and whether it is a dev build, for `Router.app!`.
-	root_module : Table, List(Source), List(Placed), { build : Str, dev : Bool, trees : List({ dir : Str, parts : List(Str) }) } -> Str
+	root_module : Table, List(Source), List(Placed), { build : Str, dev : Bool, variants : Bool, trees : List({ dir : Str, parts : List(Str) }) } -> Str
 	root_module = |table, sources, stories, told| {
 		pages = table.pages
 		# Each page's params with their types (D-092): a part that isn't its param's type is no page.
@@ -2990,6 +2990,7 @@ Routes := [].{
 				.concat(if (pages.is_empty() and told.trees.is_empty()) [] else ["import pf.Server"])
 				.concat(if (pages.any(|page| Routes.is_typed(typed_of(page)))) ["import pf.Endpoint"] else [])
 				.concat(["import pf.Errored", "import pf.HttpStatusCode"])
+				.concat(if (told.variants) ["import pf.Variants"] else [])
 				.concat(modules.map(|module_name| "import ${module_name}"))
 				.concat(told.trees.map(|tree| "import ${tree.dir}/${Routes.root_name} as ${tree.dir}${Routes.root_name}"))
 				.concat(story_modules.map(|each| "import ../${each.module_path} as ${each.alias}"))
@@ -3092,9 +3093,16 @@ Routes := [].{
 					"\t\t}",
 					"",
 					"\t## What is inside the root layout: when it fails and nothing in it catches that, the error page,",
-					"\t## its status the failure's (`status_of`), and why (`Errored.text`).",
+					"\t## its status the failure's (`status_of`), and why (`Errored.text`).${if (told.variants) " In a" else ""}",
+				])
+				.concat(if (told.variants) ["\t## dev build of an app with variants, in Variants.root!, whose bar switches them in place (D-209)."] else [])
+				.concat([
 					"\tguarded! : List(Html) => Html",
-					"\tguarded! = |children| Errored.view!({ fallback: |failure, _retry| ${Routes.root_name}.failed(${Routes.root_name}.status_of(failure), Errored.text(failure)), children: children })",
+					if !told.variants {
+						"\tguarded! = |children| Errored.view!({ fallback: |failure, _retry| ${Routes.root_name}.failed(${Routes.root_name}.status_of(failure), Errored.text(failure)), children: children })"
+					} else {
+						"\tguarded! = |children| Variants.root!([Errored.view!({ fallback: |failure, _retry| ${Routes.root_name}.failed(${Routes.root_name}.status_of(failure), Errored.text(failure)), children: children })])"
+					},
 					"",
 					"\t## The status a failure answers the error page with: a refused read's 4xx (404 for data that",
 					"\t## isn't there, as for a path no page has), else 500.",
@@ -4291,7 +4299,7 @@ Routes := [].{
 			}
 			"rootModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.root_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), { build: Value.str_or(option("build"), "0badc0de"), dev: Value.bool_or(option("dev"), Bool.False), trees: [] })))
+				Ok(Text(Routes.root_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), { build: Value.str_or(option("build"), "0badc0de"), dev: Value.bool_or(option("dev"), Bool.False), variants: Value.bool_or(option("variants"), Bool.False), trees: [] })))
 			}
 			"jobsIn" => {
 				table = Routes.table_from(arg(1))?

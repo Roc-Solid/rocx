@@ -336,9 +336,27 @@ export class Engine {
 		/** Each RCDATA element's shadow (`rcdataOf`): the engine's nodes in it, whose text it shows. */
 		this.shadows = new Map();
 		/** The effects rocx itself has (`Browser.call!("rocx:focus", id)`). */
-		this.builtins = { "rocx:focus": (id) => this.page?.getElementById?.(id)?.focus() };
+		this.builtins = {
+			"rocx:focus": (id) => this.page?.getElementById?.(id)?.focus(),
+			// The dev bar's picks (D-209), kept for the next load.
+			"rocx:variants.set": (picks) => {
+				try {
+					globalThis.localStorage?.setItem("rocx:variants", JSON.stringify(picks));
+				} catch {}
+			},
+		};
 		/** The questions rocx itself answers (`Browser.languages!`, D-164: the browser's languages). */
-		this.builtinAsks = { "rocx:languages": () => (typeof navigator === "undefined" ? [] : [...(navigator.languages ?? [navigator.language].filter(Boolean))]) };
+		this.builtinAsks = {
+			"rocx:languages": () => (typeof navigator === "undefined" ? [] : [...(navigator.languages ?? [navigator.language].filter(Boolean))]),
+			// The variants the dev bar picked (D-209), kept in the browser: `[{ key, at }]`.
+			"rocx:variants.get": () => {
+				try {
+					return JSON.parse(globalThis.localStorage?.getItem("rocx:variants") ?? "[]");
+				} catch {
+					return [];
+				}
+			},
+		};
 	}
 
 	// ---- The wasm ----

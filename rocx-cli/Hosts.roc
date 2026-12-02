@@ -17,7 +17,7 @@ Hosts := [].{
 	## server platform, so the same code compiles on both. The copies aren't in git: every build
 	## writes them (`sync_shared!`), and server/platform/.gitignore, which it writes too, lists them.
 	shared_modules : List(Str)
-	shared_modules = ["Html", "Solid", "Repeat", "Loading", "Errored", "Server", "Context", "Endpoint", "FormBody", "Middleware", "Events", "Router", "HttpStatusCode", "Transition", "Browser", "Submission", "Submissions", "Submitted", "Title", "Channel", "Search", "Leave"]
+	shared_modules = ["Html", "Solid", "Repeat", "Loading", "Errored", "Server", "Context", "Endpoint", "FormBody", "Middleware", "Events", "Router", "HttpStatusCode", "Transition", "Browser", "Submission", "Submissions", "Submitted", "Title", "Channel", "Search", "Leave", "Variants"]
 
 	## Where rocx is: the folder above the one its binary is in (`bin/rocx`), its links followed. A
 	## clone of the repo, or an installed version (`~/.rocx/versions/<v>`, with `VERSION` in it).

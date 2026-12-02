@@ -21,7 +21,7 @@ platform ""
 	requires {
 		main! : {} => Html
 	}
-	exposes [Browser, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Repeat, Router, Search, Server, Solid, Submission, Submissions, Time, Title, Transition]
+	exposes [Browser, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Repeat, Router, Search, Server, Solid, Submission, Submissions, Time, Title, Transition, Variants]
 	packages {}
 	provides { "roc_mount": mount_for_host!, "roc_run": run_for_host! }
 	hosted {
@@ -121,6 +121,7 @@ platform ""
 import Host
 import Html
 import Browser
+import Variants
 import Solid
 import Repeat
 import Loading

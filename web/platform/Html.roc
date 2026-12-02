@@ -662,6 +662,44 @@ Html :: [
 	component : (() => Html) -> Html
 	component = |run!| Component(run!)
 
+	## What the dev bar's provider gives each component with variants (D-209): which variant to show
+	## (0 for the default), and where to say that the component is on the page and is gone again.
+	## Variants.root! provides it, under the name `Variants.context`.
+	VariantsStore : { chosen! : Str => U64, show! : { key : Str, title : Str, names : List(Str) } => {}, hide! : Str => {} }
+
+	## A component with variants (`<variant name="Behind">` blocks beside its `view!`, D-209): the one
+	## the dev bar picked, made anew when the pick changes. rocx writes this as such a component's
+	## `view!`; `render!` makes the variant at an index (0 is the component's own `view!`, then each
+	## `<variant>` in order). `which` tells the component apart (`Landing/Proof.Proof`), `title` is
+	## what the bar calls it, `names` are its variants'. Where no provider is (nothing above
+	## Variants.root!: a story, a phone), it is the default; on the server too, which knows no pick.
+	variants! : Str, Str, List(Str), (U64 => Html) => Html
+	variants! = |which, title, names, render!| {
+		found = Host.context_find!("Variants.context")
+		if found == 0 {
+			render!(0)
+		} else {
+			made : () -> Html.VariantsStore
+			made = Box.unbox(Host.context_get!(found))
+			store = made()
+			# On the page, the bar lists it; gone, it doesn't (an effect: never on the server).
+			shown! = || {
+				(store.show!)({ key: which, title: title, names: names })
+				""
+			}
+			Host.effect_new!(Box.box(|| Host.keep!(Box.box(shown!)).to_str()))
+			Host.cleanup!(
+				Box.box(
+					|| {
+						(store.hide!)(which)
+						""
+					},
+				),
+			)
+			Branched(|| Ok((store.chosen!)(which).to_str()), || render!((store.chosen!)(which)))
+		}
+	}
+
 	## Reads, saying where (`Ui/Chart.rocx:44:39`): a dev build (`rocx dev`, `rocx generate --dev`)
 	## writes each accessor a component's body calls (`goal!()`) as `Html.read_at!("…", goal!)`, so
 	## the browser's runtime can say where a read made once, as the component runs, is (Solid 2.0's

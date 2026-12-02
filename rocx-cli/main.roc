@@ -204,7 +204,7 @@ build! = |rest, home| {
 			}
 			cwd = Fs.cwd!()
 			root = Hosts.root_of!(Fs.resolve(cwd, [dirs.first() ?? "."]), home)
-			match Build.build!(dirs, { client: given, cwd, dev, rocx: root }) {
+			match Build.build!(dirs, { client: given, cwd, dev, release: Bool.False, rocx: root }) {
 				Ok(built) => {
 					for message in built.said {
 						Stderr.line!(message)?
@@ -408,6 +408,7 @@ call! = |name, args| {
 				client: Value.maybe_str(Value.field(options, "client")),
 				cwd,
 				dev: Value.bool_or(Value.field(options, "dev"), Bool.False),
+				release: Value.bool_or(Value.field(options, "release"), Bool.False),
 				rocx: Hosts.root_of!(Fs.resolve(cwd, [dirs.first() ?? "."]), Hosts.home!({})),
 			},
 		)

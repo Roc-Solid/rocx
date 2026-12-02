@@ -72,7 +72,7 @@ platform ""
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Trace, Transition, Wasm]
+	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Trace, Transition, Variants, Wasm]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -313,6 +313,7 @@ import Search
 import Leave
 import Navigate
 import Transition
+import Variants
 import Wasm
 
 ## A request as the host hands it over, everything it knows of it in one record: its method, its

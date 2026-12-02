@@ -636,6 +636,55 @@ that its holes read, which keeps it (examples/quiz's `Countdown`). Made anew, a 
 loses no state, since it has none. It loses only what the browser keeps in its elements: the
 focus, a field's text, the scroll.
 
+### Variants: designs to compare in place (D-209)
+
+A component with `view!` may hold other versions of itself beside its own, to compare while its
+design is being picked. Each is a `<variant name="…">` block in the component's block, with a
+`view!` of the same props and, if it wants one, a `<style>` of its own:
+
+```roc
+Proof := [].{
+	view! = |_|
+		<section class="wall">…</section>
+
+	<style>
+		/* the default's alone */
+		.wall { margin-top: 0; }
+	</style>
+
+	<variant name="Behind">
+		view! = |_|
+			<section class="wall">…</section>
+
+		<style>
+			/* Behind's alone */
+			.wall { margin-top: -260px; }
+		</style>
+	</variant>
+}
+```
+
+- **What rocx writes.** Each `view!` becomes a definition in its place (`variant_default!`,
+  `variant_behind!`), its lines kept, and the component's `view!` is `Html.variants!(key, title,
+  names, render!)`, which renders the one picked: through `Html.branched`, so a pick makes the part
+  anew. The props pass through as getters (D-039), so every variant takes the same props; a pure
+  `view` is refused.
+- **Styles.** The component's top `<style>` scopes its own `view!`'s markup and none of a
+  variant's; each variant's `<style>` scopes that variant's (its class is named for the module, the
+  component and the variant). Markup a variant gets from a helper or another component carries that
+  place's class: reach it with `:global(…)`.
+- **The bar.** When an app has a component with variants, the generated Root wraps the page in
+  `Variants.root!` (an app without any gets the Root it always had). It
+  provides `Variants.context`, which `Html.variants!` reads (with no provider, the default renders),
+  and once the page has settled and holds a component with variants, it shows a "Variants" button in
+  the page's corner. It opens a panel with each such component and a button for each version, the
+  one shown pressed. A pick is kept in `localStorage` (`rocx:variants`, through the
+  `rocx:variants.get` question and the `rocx:variants.set` call), so a reload keeps it. The server
+  renders the default; the browser hydrates it and then switches to the pick.
+- **A release build** (`rocx build`, `--static`) refuses a component with variants: a release has
+  one version of each. Keep the one picked: its `view!` and `<style>` in place of the component's
+  own, and the `<variant>` blocks gone.
+
 ### A hole's `if` and `match` (D-070)
 
 ```roc

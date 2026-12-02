@@ -184,20 +184,20 @@ Format := [].{
 		}
 		prefix = $prefix
 		spans =
-			match Transpile.markup_spans(source, file, { module_path: "", client: Bool.False, contexts: [], views: [], route: Bool.False, dev: Bool.False }) {
+			match Transpile.markup_spans(source, file, { module_path: "", client: Bool.False, contexts: [], views: [], route: Bool.False, dev: Bool.False, release: Bool.False }) {
 				Ok(found) => found
 				Err(Rocx(e)) => return Err(Rocx(e))
 				Err(Crash(message)) => return Err(Crash(message))
 			}
 		# Each piece of markup, and how it stands in for it: `Inline`, a name (on one line, or after code
 		# on its line); `Lines`, a `\\` string a line per line it has, so that Roc keeps it on its own
-		# lines; `Sheet`, a comment (a stylesheet or a story stands where definitions go).
+		# lines; `Sheet`, a comment (a stylesheet, a story or a variant stands where definitions go).
 		pieces = Format.outermost(spans).map_with_index(
 			|span, i| {
 				text = Text.cut(bytes, span.from, span.to)
 				line_begins = Text.line_start(bytes, span.from)
 				own_line = Text.is_blank(Text.cut(bytes, line_begins, span.from))
-				kind = if (span.kind == "style" or span.kind == "story") Sheet else if (own_line and text.contains("\n")) Lines else Inline
+				kind = if (span.kind == "style" or span.kind == "story" or span.kind == "variant") Sheet else if (own_line and text.contains("\n")) Lines else Inline
 				{ from: span.from, to: span.to, text, kind, name: "${prefix}${i.to_str()}", indent: Text.indent(Text.cut(bytes, line_begins, bytes.len())) }
 			},
 		)

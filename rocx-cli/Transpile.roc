@@ -23,7 +23,8 @@ Transpile := [].{
 	## `<NoHydration>` has no children, the imports only those used dropped. `contexts` are the contexts other modules define, by their providers'
 	## tags (`PicksContext` → `Picks.picks_context`), and `views` how other modules' components are
 	## called (`Heading` → `view`: pure, called where written; `view!`, put off in `Html.component`).
-	Options : { module_path : Str, client : Bool, contexts : List({ key : Str, value : Str }), views : List({ key : Str, value : Str }), route : Bool, dev : Bool }
+	## A `release` build (`rocx build`, `--static`) refuses a component with variants (D-209).
+	Options : { module_path : Str, client : Bool, contexts : List({ key : Str, value : Str }), views : List({ key : Str, value : Str }), route : Bool, dev : Bool, release : Bool }
 
 	## What a file is, transpiled: its code; how many `<NoHydration>`s it has; its <style>s, scoped (a
 	## component's, or the file's when `component` is `None`); its stories (`<story>` in a component's
@@ -32,7 +33,7 @@ Transpile := [].{
 	## For D-070's check across files (`Build.held_once`): `once`, the props a component's body reads
 	## once, as it runs (its tag's, the first read of each); `handed`, a match arm's names given to a
 	## component's value props, where the arm stays while its value changes.
-	Module : { code : Str, regions : U64, styles : List({ css : Str, line : U64, component : [Some(Str), None] }), stories : List({ component : Str, name : Str, def : Str, line : U64 }), warnings : List(RocxError), once : List(Once), handed : List(Handed) }
+	Module : { code : Str, regions : U64, styles : List({ css : Str, line : U64, component : [Some(Str), None] }), stories : List({ component : Str, name : Str, def : Str, line : U64 }), varied : Bool, warnings : List(RocxError), once : List(Once), handed : List(Handed) }
 
 	## A prop a component's body reads once (D-052's read, D-070's check): the component's tag, the
 	## prop, where.
@@ -50,7 +51,13 @@ Transpile := [].{
 		# A dev build's (`rocx generate --dev`): accessors a component's body calls say where they are
 		# (`Html.read_at!`, D-052).
 		dev : Bool,
-		scopes : List({ scope : Str, from : U64, to : U64 }),
+		# A release build's (`rocx build`): a component with variants is refused (D-209).
+		release : Bool,
+		# Each <style>'s class and the bytes it styles, less those of the variants in it (D-209).
+		scopes : List(Scope),
+		# The components with variants, as the first read found them: the second writes each one's
+		# `view!` as Html.variants!, on its first `<variant>`'s line (D-209).
+		varied : List(Varied),
 		modules : List(Str),
 		packaged : List(Str),
 		contexts : List({ key : Str, value : Str }),
@@ -76,7 +83,10 @@ Transpile := [].{
 	## Where a transpiler is in the file, and what it has found so far.
 	St : {
 		pos : U64,
-		styles : List({ css : Str, line : U64, component : [Some(Str), None], scope : Str, from : U64, owner : [File, Block(U64)] }),
+		styles : List({ css : Str, line : U64, component : [Some(Str), None], scope : Str, from : U64, owner : [File, Block(U64), Variant(U64)] }),
+		# The `<variant>`s read (D-209), and the one being read.
+		variants : List(Variant),
+		in_variant : [In(Variant), Out],
 		stories : List({ component : Str, name : Str, def : Str, line : U64 }),
 		preformatted : U64,
 		spans : List({ kind : Str, from : U64, to : U64 }),
@@ -117,6 +127,19 @@ Transpile := [].{
 
 	## A type's block (`Counter := [].{`), open: where a <style> styles that component.
 	Open : { name : Str, from : U64, items_indent : Str, id : U64 }
+
+	## A <style>'s class and the bytes whose markup it styles: its component's block, or its variant's,
+	## or the file; a component's leaves out its variants' blocks (`except`, D-209).
+	Scope : { scope : Str, from : U64, to : U64, except : List({ from : U64, to : U64 }) }
+
+	## A `<variant name="Behind">…</variant>` in a component's block (D-209): its component, its name,
+	## the definition its `view!` is written as (`variant_behind!`), where it starts and ends, and how
+	## deep its contents are indented (its `view!`'s line).
+	Variant : { component : Str, block : U64, name : Str, def : Str, from : U64, to : U64, indent : U64 }
+
+	## A component with variants, for the second read: its variants' names and definitions in order,
+	## and where the first one starts (its line holds the component's `view!`).
+	Varied : { component : Str, names : List(Str), defs : List(Str), first : U64 }
 
 	## The last lines of every generated file start with this; tools tell generated files by it.
 	marker : Str
@@ -608,12 +631,12 @@ Transpile := [].{
 		)
 
 	## What a transpiler knows of the file; or the problem with how it imports Html.
-	new_cfg : Str, Str, Options, List({ scope : Str, from : U64, to : U64 }) -> Try(Cfg, [Rocx(RocxError), Crash(Str)])
-	new_cfg = |source, file, opts, scopes| {
+	new_cfg : Str, Str, Options, List(Scope), List(Varied) -> Try(Cfg, [Rocx(RocxError), Crash(Str)])
+	new_cfg = |source, file, opts, scopes, varied| {
 		src = source.to_utf8()
 		file_name = Transpile.last_part(file)
 		module_path = if (opts.module_path == "") (if (file_name.ends_with(".rocx")) file_name.drop_suffix(".rocx") else file_name) else opts.module_path
-		base = { src, file, module_path, client: opts.client, dev: opts.dev, scopes, modules: [], packaged: [], contexts: [], pure: [], getters: [], swaps: [], arms: [], row_key: Nowhere, row_parts: Bool.False, tags_checked: Bool.True }
+		base = { src, file, module_path, client: opts.client, dev: opts.dev, release: opts.release, scopes, varied, modules: [], packaged: [], contexts: [], pure: [], getters: [], swaps: [], arms: [], row_key: Nowhere, row_parts: Bool.False, tags_checked: Bool.True }
 		starts = Transpile.line_starts(src)
 		# Markup is components, written with the platform's Html (both platforms have it): there is no
 		# other (the html package, which rendered static pages, is gone).
@@ -717,7 +740,7 @@ Transpile := [].{
 
 	## A transpiler at the start of the file.
 	fresh : St
-	fresh = { pos: 0, styles: [], stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [], holes: [] }
+	fresh = { pos: 0, styles: [], variants: [], in_variant: Out, stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [], holes: [] }
 
 	## A `.map` row's attributes, each one not written in the file marked as a part of its `tag`'s
 	## (D-201): between bytes no file has (`row_template` reads them, `unmarked` takes them out), `A`
@@ -1453,6 +1476,38 @@ Transpile := [].{
 				$out = $out.concat(literal.out)
 				$st = literal.st
 				$last = "'"
+			} else if c == '<' and !inside_braces and !Transpile.in_variant($st) and Transpile.directive_here(cfg, $st, "variant", $depth, $parens, $blocks) != Elsewhere {
+				# A component's variant (D-209): what follows, to its `</variant>`, is its own definitions.
+				begun = Transpile.read_variant(cfg, $st, Transpile.directive_here(cfg, $st, "variant", $depth, $parens, $blocks))?
+				$out = $out.concat(begun.out)
+				$st = begun.st
+				$last = ")"
+			} else if c == '<' and Transpile.in_variant($st) and Text.starts_with_at(src, "</variant>".to_utf8(), pos) {
+				# The whole <variant>, one span: rocx fmt keeps it as written, as a story.
+				began =
+					match $st.in_variant {
+						In(v) => v.from
+						Out => pos
+					}
+				$st = Transpile.variant_closed($st, pos)
+				$st = { ..$st, pos: pos + 10, spans: $st.spans.append({ kind: "variant", from: began, to: pos + 10 }) }
+				$last = ")"
+			} else if c == '<' and !inside_braces and Transpile.variant_style_here(cfg, $st, $depth, $parens, $blocks) != Elsewhere {
+				sheet = Transpile.read_stylesheet(cfg, $st, Transpile.variant_style_here(cfg, $st, $depth, $parens, $blocks))?
+				$out = Transpile.trim_spaces_end($out).concat(sheet.out)
+				$st = { ..sheet.st, spans: sheet.st.spans.append({ kind: "style", from: pos, to: sheet.st.pos }) }
+			} else if Transpile.is_ident_start(c) and Transpile.view_renamed(cfg, $st, pos, $depth, $blocks) != Kept {
+				# The view of a component with variants (D-209): its own is `variant_default!`, a variant's
+				# `variant_<name>!`; the component's `view!` is Html.variants!, on its first variant's line.
+				end = Text.run_end(src, pos, Transpile.is_ident_part)
+				match Transpile.view_renamed(cfg, $st, pos, $depth, $blocks) {
+					Renamed(name) => {
+						$out = $out.concat(name)
+						$st = { ..$st, pos: end }
+						$last = Text.cut(src, pos, end)
+					}
+					_ => return Err(Transpile.fail(cfg, "a component with variants writes view! (an effect) as its own view and in each <variant>, so the variant picked can be switched in place (D-209)", pos))
+				}
 			} else if c == '<' and !inside_braces and Transpile.directive_here(cfg, $st, "story", $depth, $parens, $blocks) != Elsewhere {
 				owner = Transpile.directive_here(cfg, $st, "story", $depth, $parens, $blocks)
 				story = Transpile.read_story(cfg, $st, owner)?
@@ -1724,9 +1779,16 @@ Transpile := [].{
 	read_stylesheet = |cfg, st0, owner| {
 		src = cfg.src
 		start = st0.pos
+		# A variant's <style> (D-209) is its own: scoped to its block alone.
+		variant =
+			match (owner, st0.in_variant) {
+				(Owner(b), In(v)) if v.block == b.id => Some(v)
+				_ => None
+			}
 		owner_name =
-			match owner {
-				Owner(b) => Some(b.name)
+			match (owner, variant) {
+				(Owner(b), Some(v)) => Some("${b.name}.${v.name}")
+				(Owner(b), None) => Some(b.name)
 				_ => None
 			}
 		if st0.styles.any(|s| s.component == owner_name) {
@@ -1769,12 +1831,14 @@ Transpile := [].{
 			line: Text.line_of(src, start),
 			component: owner_name,
 			scope,
-			from: match owner {
-				Owner(b) => b.from
+			from: match (owner, variant) {
+				(_, Some(v)) => v.from
+				(Owner(b), None) => b.from
 				_ => 0
 			},
-			owner: match owner {
-				Owner(b) => Block(b.id)
+			owner: match (owner, variant) {
+				(_, Some(v)) => Variant(v.from)
+				(Owner(b), None) => Block(b.id)
 				_ => File
 			},
 		}
@@ -1808,6 +1872,38 @@ Transpile := [].{
 			return Err(Transpile.fail(cfg, "a <story> is named, and takes nothing else: <story name=\"Tip\">", start))
 		}
 		name = Text.trim(Text.cut(src, value_start, value_end))
+		words = Transpile.words_of(name)
+		if !Text.is_lower(Text.at(words.to_utf8(), 0)) {
+			return Err(Transpile.fail(cfg, "a story's name starts with a letter: \"${name}\"", start))
+		}
+		# A component's story is an effect's name, as its view is, and run where it is rendered (`Root`).
+		def = "story_${words}!"
+		match st0.stories.find_first(|s| s.component == b.name and s.def == def) {
+			Ok(twin) => return Err(Transpile.fail(cfg, "${b.name} has a story \"${twin.name}\" already, which \"${name}\" would be named like (${def})", start))
+			Err(_) => {}
+		}
+		inside = Transpile.read_children(cfg, { ..st0, pos: tag_end + 1 }, "story", start)?
+		told = { component: b.name, name, def, line: Text.line_of(src, start) }
+		# It is given nothing: what it needs, it asks for, as a component does (`Router.location!`).
+		Ok({ st: { ..inside.st, stories: inside.st.stories.append(told) }, out: "${def} = |{}| Html.join([${Transpile.render_items(inside.parts)}])" })
+	}
+
+	## The classes of the <style>s whose markup the element at `pos` is in.
+	scopes_at : Cfg, U64 -> List(Str)
+	scopes_at = |cfg, pos| cfg.scopes.keep_if(|s| s.from <= pos and pos <= s.to and !s.except.any(|e| e.from <= pos and pos <= e.to)).map(|s| s.scope)
+
+	## Whether a `<variant>` is being read (D-209).
+	in_variant : St -> Bool
+	in_variant = |st|
+		match st.in_variant {
+			In(_) => Bool.True
+			Out => Bool.False
+		}
+
+	## A story's or a variant's name as a definition's words (`Tip top` → `tip_top`): lower case,
+	## letters and digits, each run of anything else one `_`.
+	words_of : Str -> Str
+	words_of = |name| {
 		lowered = Transpile.story_lower(name).to_utf8()
 		var $words = []
 		var $in_gap = Bool.False
@@ -1827,25 +1923,131 @@ Transpile := [].{
 		while $words_end > words_start and Text.at($words, $words_end - 1) == '_' {
 			$words_end = $words_end - 1
 		}
-		words = Text.cut($words, words_start, $words_end)
-		if !Text.is_lower(Text.at(words.to_utf8(), 0)) {
-			return Err(Transpile.fail(cfg, "a story's name starts with a letter: \"${name}\"", start))
-		}
-		# A component's story is an effect's name, as its view is, and run where it is rendered (`Root`).
-		def = "story_${words}!"
-		match st0.stories.find_first(|s| s.component == b.name and s.def == def) {
-			Ok(twin) => return Err(Transpile.fail(cfg, "${b.name} has a story \"${twin.name}\" already, which \"${name}\" would be named like (${def})", start))
-			Err(_) => {}
-		}
-		inside = Transpile.read_children(cfg, { ..st0, pos: tag_end + 1 }, "story", start)?
-		told = { component: b.name, name, def, line: Text.line_of(src, start) }
-		# It is given nothing: what it needs, it asks for, as a component does (`Router.location!`).
-		Ok({ st: { ..inside.st, stories: inside.st.stories.append(told) }, out: "${def} = |{}| Html.join([${Transpile.render_items(inside.parts)}])" })
+		Text.cut($words, words_start, $words_end)
 	}
 
-	## The classes of the <style>s whose markup the element at `pos` is in.
-	scopes_at : Cfg, U64 -> List(Str)
-	scopes_at = |cfg, pos| cfg.scopes.keep_if(|s| s.from <= pos and pos <= s.to).map(|s| s.scope)
+	## `<variant name="Behind">`, beside a component's definitions (D-209): another version of it, its
+	## own `view!` (written `variant_behind!`) and `<style>` up to `</variant>`. Its line holds the
+	## component's `view!` (Html.variants!) when it is the component's first variant; otherwise
+	## nothing. A release build refuses it.
+	read_variant : Cfg, St, [Elsewhere, TopLevel, Owner(Open)] -> Try({ st : St, out : Str }, [Rocx(RocxError), Crash(Str)])
+	read_variant = |cfg, st0, owner| {
+		src = cfg.src
+		start = st0.pos
+		b =
+			match owner {
+				Owner(open) => open
+				_ => return Err(Transpile.fail(cfg, "a <variant> goes in a component's block, beside its view!: `Card := [].{ view! = … <variant name=\"Wide\"> view! = … </variant> }`", start))
+			}
+		# `/^<variant[ \t]+name="([^"\n]*)"[ \t]*>/`
+		spaced = Text.run_end(src, start + 8, Transpile.is_space_or_tab)
+		value_start = spaced + 6
+		value_end = Text.run_end(src, value_start, |c| c != '"' and c != '\n')
+		tag_end = Text.run_end(src, value_end + 1, Transpile.is_space_or_tab)
+		tagged = spaced > start + 8 and Text.starts_with_at(src, "name=\"".to_utf8(), spaced) and Text.at(src, value_end) == '"' and value_end < src.len() and Text.at(src, tag_end) == '>' and tag_end < src.len()
+		if !tagged {
+			return Err(Transpile.fail(cfg, "a <variant> is named, and takes nothing else: <variant name=\"Wide\">", start))
+		}
+		name = Text.trim(Text.cut(src, value_start, value_end))
+		words = Transpile.words_of(name)
+		if !Text.is_lower(Text.at(words.to_utf8(), 0)) {
+			return Err(Transpile.fail(cfg, "a variant's name starts with a letter: \"${name}\"", start))
+		}
+		if words == "default" {
+			return Err(Transpile.fail(cfg, "\"${name}\" is the name of ${b.name}'s own view!, the default: give this variant another", start))
+		}
+		def = "variant_${words}!"
+		match st0.variants.find_first(|v| v.component == b.name and v.def == def) {
+			Ok(twin) => return Err(Transpile.fail(cfg, "${b.name} has a variant \"${twin.name}\" already, which \"${name}\" would be named like (${def})", start))
+			Err(_) => {}
+		}
+		if cfg.release {
+			return Err(Transpile.fail(cfg, "${b.name} has variants (\"${name}\" here): a release build has one version of each component, so keep one first: its view! and <style> in place of ${b.name}'s own, the <variant> blocks gone (D-209)", start))
+		}
+		line_from = Text.line_start(src, start)
+		begun = { component: b.name, block: b.id, name, def, from: start, to: 0, indent: start - line_from }
+		out =
+			match cfg.varied.find_first(|v| v.component == b.name and v.first == start) {
+				Ok(varied) => Transpile.variants_view(cfg, varied)
+				Err(_) => ""
+			}
+		Ok({ st: { ..st0, pos: tag_end + 1, in_variant: In(begun) }, out })
+	}
+
+	## A component's `view!` when it has variants (D-209): the one picked, by index (0: its own).
+	variants_view : Cfg, Varied -> Str
+	variants_view = |cfg, varied| {
+		c = varied.component
+		picks = Str.join_with(varied.defs.map_with_index(|def, i| "if (at == ${(i + 1).to_str()}) ${c}.${def}(props) else "), "")
+		names = "[${Str.join_with(varied.names.map(Text.roc_string), ", ")}]"
+		"view! = |props| Html.variants!(${Text.roc_string("${cfg.module_path}.${c}")}, ${Text.roc_string(c)}, ${names}, |at| ${picks}${c}.variant_default!(props))"
+	}
+
+	## The `<variant>` being read, ended at its `</variant>` (D-209).
+	variant_closed : St, U64 -> St
+	variant_closed = |st, at|
+		match st.in_variant {
+			In(v) => { ..st, in_variant: Out, variants: st.variants.append({ ..v, to: at }) }
+			Out => st
+		}
+
+	## Whether a `<style>` here is a variant's (D-209): first on its line, in a `<variant>`, directly in
+	## its component's block.
+	variant_style_here : Cfg, St, I64, List(Bool), List([Opened(Open), NotABlock]) -> [Elsewhere, TopLevel, Owner(Open)]
+	variant_style_here = |cfg, st, depth, parens, blocks| {
+		src = cfg.src
+		pos = st.pos
+		next = pos + 6
+		if !Transpile.in_variant(st) or !parens.is_empty() or !Text.starts_with_at(src, "<style".to_utf8(), pos) or (next < src.len() and Text.is_word(Text.at(src, next))) {
+			return Elsewhere
+		}
+		indent = Text.slice(src, Text.line_start(src, pos), pos)
+		if Text.skip_space(indent, 0) < indent.len() {
+			return Elsewhere
+		}
+		match blocks.last() {
+			Ok(Opened(b)) => if (blocks.len().to_i64_wrap() == depth) Owner(b) else Elsewhere
+			_ => Elsewhere
+		}
+	}
+
+	## A `view!` (or `view`) defined at the start of its line, directly in the block of a component
+	## with variants (D-209): what it is written as. Its own (at its definitions' indentation) is
+	## `variant_default!`, a variant's (deeper, inside its `<variant>`) that variant's definition; a
+	## pure `view` is refused (`Pure`). Anything else is `Kept`.
+	view_renamed : Cfg, St, U64, I64, List([Opened(Open), NotABlock]) -> [Renamed(Str), Pure, Kept]
+	view_renamed = |cfg, st, pos, depth, blocks| {
+		src = cfg.src
+		end = Text.run_end(src, pos, Transpile.is_ident_part)
+		word = Text.cut(src, pos, end)
+		if word != "view!" and word != "view" {
+			return Kept
+		}
+		line_from = Text.line_start(src, pos)
+		if Text.skip_space(Text.slice(src, line_from, pos), 0) < pos - line_from {
+			return Kept
+		}
+		after = Text.run_end(src, end, Transpile.is_space_or_tab)
+		defined = (Text.at(src, after) == '=' and Text.at(src, after + 1) != '=') or (Text.at(src, after) == ':' and Text.at(src, after + 1) != ':' and Text.at(src, after + 1) != '=')
+		if !defined {
+			return Kept
+		}
+		b =
+			match blocks.last() {
+				Ok(Opened(open)) if blocks.len().to_i64_wrap() == depth => open
+				_ => return Kept
+			}
+		if !cfg.varied.any(|v| v.component == b.name) {
+			return Kept
+		}
+		renamed =
+			match st.in_variant {
+				In(v) if v.block == b.id and pos - line_from > v.indent => v.def
+				In(_) => return Kept
+				Out => if (Text.utf16_units(Text.slice(src, line_from, pos)) <= b.items_indent.to_utf8().len()) "variant_default!" else return Kept
+			}
+		if (word == "view") Pure else Renamed(renamed)
+	}
 
 	## Whether the `<` at `pos` starts markup: an expression may begin here, and a tag follows.
 	markup_starts : List(U8), U64, Str -> Bool
@@ -3715,9 +3917,14 @@ Transpile := [].{
 	## of those whose markup it is in.
 	transpile_module : Str, Str, Options -> Try(Module, [Rocx(RocxError), Crash(Str)])
 	transpile_module = |source, file, opts| {
-		cfg1 = Transpile.new_cfg(source, file, opts, [])?
+		cfg1 = Transpile.new_cfg(source, file, opts, [], [])?
 		first = Transpile.read_code(cfg1, Transpile.fresh, Bool.False)?
+		match first.st.in_variant {
+			In(open) => return Err(Transpile.fail(cfg1, "<variant name=\"${open.name}\"> is never closed: end it with </variant>", open.from))
+			Out => {}
+		}
 		len = cfg1.src.len()
+		variants = first.st.variants
 		styles = first.st.styles.map(
 			|s| {
 				to =
@@ -3728,22 +3935,43 @@ Transpile := [].{
 								Ok(c) => c.to
 								Err(_) => len
 							}
+						Variant(at) =>
+							match variants.find_first(|v| v.from == at) {
+								Ok(v) => v.to
+								Err(_) => len
+							}
 					}
-				{ css: s.css, line: s.line, component: s.component, scope: s.scope, from: s.from, to }
+				# A component's <style> styles none of its variants' markup (D-209).
+				except =
+					match s.owner {
+						Block(id) => variants.keep_if(|v| v.block == id).map(|v| { from: v.from, to: v.to })
+						_ => []
+					}
+				{ css: s.css, line: s.line, component: s.component, scope: s.scope, from: s.from, to, except }
 			},
 		)
-		scopes = styles.map(|s| { scope: s.scope, from: s.from, to: s.to })
+		scopes = styles.map(|s| { scope: s.scope, from: s.from, to: s.to, except: s.except })
+		# Each component with variants, its variants in order (D-209).
+		varied = variants.fold(
+			[],
+			|all, v|
+				if all.any(|one| one.component == v.component) {
+					all.map(|one| if (one.component == v.component) { ..one, names: one.names.append(v.name), defs: one.defs.append(v.def) } else one)
+				} else {
+					all.append({ component: v.component, names: [v.name], defs: [v.def], first: v.from })
+				},
+		)
 		second =
-			if scopes.is_empty() {
+			if scopes.is_empty() and varied.is_empty() {
 				first
 			} else {
-				cfg2 = Transpile.new_cfg(source, file, opts, scopes)?
+				cfg2 = Transpile.new_cfg(source, file, opts, scopes, varied)?
 				Transpile.read_code(cfg2, Transpile.fresh, Bool.False)?
 			}
 		body0 = second.out
 		body =
 			if opts.client and second.st.regions > 0 {
-				server_cfg = Transpile.new_cfg(source, file, { ..opts, client: Bool.False }, scopes)?
+				server_cfg = Transpile.new_cfg(source, file, { ..opts, client: Bool.False }, scopes, varied)?
 				server = Transpile.read_code(server_cfg, Transpile.fresh, Bool.False)?
 				Transpile.without_server_bindings(Transpile.without_server_imports(body0, server.out), server.out)
 			} else {
@@ -3764,14 +3992,14 @@ Transpile := [].{
 		warnings = first.st.warnings.map(|w| { reason: w.reason, file, line: Text.line_of(cfg1.src, w.at), column: Text.column(cfg1.src, w.at) })
 		once = first.st.once.map(|o| { component: o.component, prop: o.prop, line: Text.line_of(cfg1.src, o.at), column: Text.column(cfg1.src, o.at) })
 		handed = first.st.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: Text.line_of(cfg1.src, h.at), column: Text.column(cfg1.src, h.at) })
-		Ok({ code, regions: second.st.regions, styles: styles.map(|s| { css: s.css, line: s.line, component: s.component }), stories: first.st.stories, warnings, once, handed })
+		Ok({ code, regions: second.st.regions, styles: styles.map(|s| { css: s.css, line: s.line, component: s.component }), stories: first.st.stories, varied: !first.st.variants.is_empty(), warnings, once, handed })
 	}
 
 	## Where a .rocx file's markup is, for rocx fmt: each markup expression its Roc has, those in holes too
 	## (`kind: "markup"`), each stylesheet (`"style"`) and each story (`"story"`), as byte offsets.
 	markup_spans : Str, Str, Options -> Try(List({ kind : Str, from : U64, to : U64 }), [Rocx(RocxError), Crash(Str)])
 	markup_spans = |source, file, opts| {
-		cfg = Transpile.new_cfg(source, file, opts, [])?
+		cfg = Transpile.new_cfg(source, file, opts, [], [])?
 		read = Transpile.read_code({ ..cfg, tags_checked: Bool.False }, Transpile.fresh, Bool.False)?
 		Ok(read.st.spans)
 	}
@@ -3781,7 +4009,7 @@ Transpile := [].{
 	## again and may hold markup of its own.
 	code_spans : Str, Str -> Try(List({ kind : Str, from : U64, to : U64 }), [Rocx(RocxError), Crash(Str)])
 	code_spans = |source, file| {
-		cfg = Transpile.new_cfg(source, file, { module_path: "", client: Bool.False, contexts: [], views: [], route: Bool.False, dev: Bool.False }, [])?
+		cfg = Transpile.new_cfg(source, file, { module_path: "", client: Bool.False, contexts: [], views: [], route: Bool.False, dev: Bool.False, release: Bool.False }, [], [])?
 		read = Transpile.read_code({ ..cfg, tags_checked: Bool.False }, Transpile.fresh, Bool.False)?
 		Ok(read.st.spans.concat(read.st.holes.map(|hole| { kind: "code", from: hole.from, to: hole.to })))
 	}
@@ -3797,6 +4025,7 @@ Transpile := [].{
 			views: pairs(Value.field(given, "views")),
 			route: Value.bool_or(Value.field(given, "route"), Bool.False),
 			dev: Value.bool_or(Value.field(given, "dev"), Bool.False),
+			release: Value.bool_or(Value.field(given, "release"), Bool.False),
 		}
 	}
 
@@ -3828,6 +4057,7 @@ Transpile := [].{
 								{ key: "regions", value: Value.count(m.regions) },
 								{ key: "styles", value: Array(m.styles.map(|s| Object([{ key: "css", value: Text(s.css) }, { key: "line", value: Value.count(s.line) }, { key: "component", value: Value.text_or_null(s.component) }]))) },
 								{ key: "stories", value: Array(m.stories.map(|s| Object([{ key: "component", value: Text(s.component) }, { key: "name", value: Text(s.name) }, { key: "def", value: Text(s.def) }, { key: "line", value: Value.count(s.line) }]))) },
+								{ key: "varied", value: Boolean(m.varied) },
 								{ key: "warnings", value: Array(m.warnings.map(|w| Object([{ key: "reason", value: Text(w.reason) }, { key: "line", value: Value.count(w.line) }, { key: "column", value: Value.count(w.column) }]))) },
 							]),
 						)
