@@ -183,7 +183,7 @@ test("a page view: the route's pattern, how the page was reached, and who; no pr
 	const viewsOf = (pick) => events(fake).filter((event) => event.event === "$pageview" && pick(event));
 	const item = (event) => event.properties.$pathname === "/items/[id]";
 
-	const loaded = await app.client({ headers: { ...firefox, referer: "https://www.example.org/search?q=private" } }).get("/items/42?ref=mail");
+	const loaded = await app.client({ headers: { ...firefox, referer: "https://www.example.org/search?q=private" } }).get("/items/shelf-42?ref=mail");
 	assert.equal(loaded.status, 200);
 	const [view] = await named(fake, "$pageview", (event) => item(event) && event.properties.navigation === "load");
 	assert.equal(view.properties.$referrer, "https://www.example.org");
@@ -191,7 +191,8 @@ test("a page view: the route's pattern, how the page was reached, and who; no pr
 	assert.equal(view.properties.$raw_user_agent, firefox["user-agent"]);
 	assert.equal(view.properties.$process_person_profile, false);
 	assert.match(view.properties.distinct_id, /^[0-9a-f]{32}$/);
-	assert.doesNotMatch(JSON.stringify(view), /42|ref=mail|203\.0\.113\.7|q=private/, "no id, query, address or another site's path is sent");
+	// The id is a word no random field (the event's uuid, its time, the visitor's hash, a port) can hold.
+	assert.doesNotMatch(JSON.stringify(view), /shelf|ref=mail|203\.0\.113\.7|q=private/, "no id, query, address or another site's path is sent");
 
 	// The same visitor again, navigating in place: the same id. Another address: another visitor.
 	await app.client({ headers: { ...firefox, "x-rocx-navigate": "1" } }).get("/items/7");
