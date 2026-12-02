@@ -79,18 +79,19 @@ after(() => {
 	if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-test("--env-file's file is in its environment; the environment's own value wins; the log names what it set and kept", { skip }, async () => {
-	const cwd = place({ ".env": "# the app's settings\nENVFILE_ONE=from the file\nexport ENVFILE_TWO = two # a comment\nENVFILE_QUOTED=\"a \\\"quoted\\\" value\"\nENVFILE_KEPT=from the file\n" });
-	const server = await start(cwd, { flags: ["--env-file", ".env"], env: { ENVFILE_KEPT: "from the environment" } });
+test("--env-file's file is in its environment; the environment's own value wins, but not an empty one (D-202); the log names what it set and kept", { skip }, async () => {
+	const cwd = place({ ".env": "# the app's settings\nENVFILE_ONE=from the file\nexport ENVFILE_TWO = two # a comment\nENVFILE_QUOTED=\"a \\\"quoted\\\" value\"\nENVFILE_KEPT=from the file\nENVFILE_EMPTY=from the file\n" });
+	const server = await start(cwd, { flags: ["--env-file", ".env"], env: { ENVFILE_KEPT: "from the environment", ENVFILE_EMPTY: "" } });
 	try {
 		assert.equal(server.exited, undefined, server.logged());
 		assert.equal(await server.env("ENVFILE_ONE"), "from the file");
 		assert.equal(await server.env("ENVFILE_TWO"), "two");
 		assert.equal(await server.env("ENVFILE_QUOTED"), 'a "quoted" value');
 		assert.equal(await server.env("ENVFILE_KEPT"), "from the environment");
+		assert.equal(await server.env("ENVFILE_EMPTY"), "from the file", "a name set with nothing in it takes the file's value");
 		assert.equal(await server.env("ENVFILE_NOWHERE"), "(none)");
 		const read = lines(server).find((line) => line.msg === "rocx server: settings read");
-		assert.deepEqual({ file: read.file, set: read.set, kept: read.kept }, { file: ".env", set: "ENVFILE_ONE, ENVFILE_TWO, ENVFILE_QUOTED", kept: "ENVFILE_KEPT" });
+		assert.deepEqual({ file: read.file, set: read.set, kept: read.kept }, { file: ".env", set: "ENVFILE_ONE, ENVFILE_TWO, ENVFILE_QUOTED, ENVFILE_EMPTY", kept: "ENVFILE_KEPT" });
 		assert.ok(!server.logged().includes("from the file"), "never a value on the log");
 	} finally {
 		await server.stop();

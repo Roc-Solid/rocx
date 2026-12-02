@@ -42,7 +42,8 @@ view! = |_|
 					<code>ANTHROPIC_API_KEY=sk-ant-…</code> as if the shell had exported it. <code>rocx dev</code> names
 					the <code>.env</code> in its folder. Without the flag no file is read, so test, CI and production
 					servers have only the environment they were given. A variable already in the environment keeps
-					its value. Lines are <code>NAME=value</code> (or <code>export NAME=value</code>), with
+					its value, unless it is empty and the file has one (some tools set a secret's name with nothing in
+					it). Lines are <code>NAME=value</code> (or <code>export NAME=value</code>), with
 					<code>#</code> comments and quoted values; any other line stops the server, saying which. The log
 					names what it set, never a value. Keep the file out of git.
 				</li>

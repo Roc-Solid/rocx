@@ -961,7 +961,8 @@ the app's), the server reads the file `--env-file FILE` names (which must be the
 environment, so a key kept there (`ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`, `SMTP_URL`,
 `DATABASE_URL`) is read as if the shell had exported it, by the app and by every plugin. A variable
 the environment already has keeps its value: the file is the default, the environment says
-otherwise. `rocx dev` names the `.env` in the folder it runs in, when there is one, for its server
+otherwise. An empty one doesn't, when the file has a value (D-202): some tools start programs with
+a secret's name set and nothing in it. `rocx dev` names the `.env` in the folder it runs in, when there is one, for its server
 and its SQL check. Without the flag no file is read, a `.env` beside the server neither: a server
 started by a test, by CI or in production has the environment it was given and nothing else, with
 nothing for a harness to turn off. A flag, and no variable, names the file, as a variable would
@@ -2085,7 +2086,7 @@ header (with the other platforms' glue).
 <app> --port 8080 --host 127.0.0.1        where to listen (PORT)
       --static DIR, --file /PATH=FILE     files served as they are
       --context-file FILE                 what the app's init! is given, once, as it starts
-      --env-file FILE                     settings for the environment, read as it starts (none without it: a .env here isn't read unless named); the environment wins
+      --env-file FILE                     settings for the environment, read as it starts (none without it: a .env here isn't read unless named); the environment wins, but for an empty variable
       --database-url URL                  the database (DATABASE_URL): postgres://…, or sqlite:<path> (turso:<path>) for a SQLite (Turso) app's file elsewhere
       --actor-idle-ms 900000              an actor idle this long is let go (0: never; kept in the database)
       --kv-max-mb 64                      the key-value store's limit (KV_MAX_MB): the least recently used goes past it

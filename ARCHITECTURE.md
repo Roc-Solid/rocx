@@ -361,7 +361,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-068 A kind of actor is a type; a method is called on the method
 - D-079 Safe by default: a page's middleware, email with no SMTP server, names in hand-built markup (changed by D-103 and D-172)
 - D-080 P-256 and AES-128-GCM in the server's host, so Web Push sends
-- D-098 The server reads a settings file only when `--env-file` names it
+- D-098 The server reads a settings file only when `--env-file` names it (changed by D-202)
 - D-113 A pretty line's fields: a request's first, durations in their unit
 - D-123 Behind HTTPS, every cookie is `Secure`
 - D-125 `enhanced:src`: smaller copies of a photo, made by the server as pages show it
@@ -372,6 +372,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-185 A server runs programs and uses files: `Cmd` and `File`
 - D-186 A hosted app's instance, one a space, and what isn't used let go of
 - D-199 Traces: each call carries its trace, and packages record spans that exporters send
+- D-202 An empty environment variable takes `--env-file`'s value
 
 ### Databases
 

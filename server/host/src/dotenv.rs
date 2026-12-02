@@ -4,7 +4,9 @@
 //! `--env-file` names is read, and it must be there: a `.env` beside the server is read when asked
 //! for (`rocx dev` asks for the one where it runs), never by itself, so a server started by a test,
 //! by CI or in production has only the environment it was given. A variable the environment has
-//! already keeps its value: the file is the default, the environment says otherwise.
+//! already keeps its value: the file is the default, the environment says otherwise. But not an
+//! empty one, when the file has a value: some tools start a server with a secret's name set and
+//! nothing in it (Claude Code's `ANTHROPIC_API_KEY`), and that isn't saying otherwise (D-202).
 //!
 //! The file's lines, as dotenv writes them: `NAME=value`, `export NAME=value`, blank lines and
 //! `# comments`. A value is as written, its spaces around trimmed, a ` #` and what follows it a
@@ -81,7 +83,7 @@ pub unsafe fn load(named: Option<&str>) -> Loaded {
     let mut set = Vec::new();
     let mut kept = Vec::new();
     for (name, value) in pairs {
-        if std::env::var_os(&name).is_some() {
+        if !takes_file(std::env::var_os(&name).as_deref(), &value) {
             kept.push(name);
         } else {
             // SAFETY: the process has one thread (this function's condition, which `main` meets).
@@ -92,6 +94,15 @@ pub unsafe fn load(named: Option<&str>) -> Loaded {
     match failure {
         Some(why) => Loaded::Failed { file, why },
         None => Loaded::Read { file, set, kept },
+    }
+}
+
+/// Whether a variable takes the file's value: when the environment hasn't it, or has it empty and
+/// the file's isn't.
+fn takes_file(environment: Option<&std::ffi::OsStr>, file: &str) -> bool {
+    match environment {
+        None => true,
+        Some(value) => value.is_empty() && !file.is_empty(),
     }
 }
 
@@ -228,7 +239,7 @@ pub fn shown(file: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{parse, takes_file};
 
     fn pairs(text: &str) -> Vec<(String, String)> {
         let (pairs, failure) = parse(text);
@@ -238,6 +249,15 @@ mod tests {
 
     fn pair(name: &str, value: &str) -> (String, String) {
         (name.to_string(), value.to_string())
+    }
+
+    #[test]
+    fn an_empty_variable_takes_the_files_value() {
+        use std::ffi::OsStr;
+        assert!(takes_file(None, "x"), "one the environment hasn't");
+        assert!(takes_file(Some(OsStr::new("")), "x"), "one it has empty, the file's isn't");
+        assert!(!takes_file(Some(OsStr::new("y")), "x"), "the environment's own value wins");
+        assert!(!takes_file(Some(OsStr::new("")), ""), "both empty: as it was");
     }
 
     #[test]

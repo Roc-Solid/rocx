@@ -83,7 +83,7 @@ Help := [].{
 			usage: ["rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--android [--lan]] [-- server options…]"],
 			about: [
 				"The app in `dir` (here by default: a directory with `routes/`) built and served in development mode at http://localhost:8080. Each save builds it again, restarts the server and reloads open pages; a failing build's errors show at their `.rocx` lines while the last good build keeps running. An app without a `main.roc` gets the smallest one. After each start the app's SQL is checked (`rocx check --sql`).",
-				"Development mode adds the stories (`/__rocx/stories`), plugins' development pages (the email package's mailbox) and crashes' messages in 500 answers. At a terminal it opens with the app's address and database, and the places to open under it. A `.env` in the directory it runs in goes to the server and its SQL check (`--env-file .env`); the environment wins.",
+				"Development mode adds the stories (`/__rocx/stories`), plugins' development pages (the email package's mailbox) and crashes' messages in 500 answers. At a terminal it opens with the app's address and database, and the places to open under it. A `.env` in the directory it runs in goes to the server and its SQL check (`--env-file .env`); the environment wins, but for an empty variable.",
 			],
 			options: [
 				[

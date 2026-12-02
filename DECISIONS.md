@@ -6178,7 +6178,7 @@ browsers at each restart of `rocx dev`.
 
 ## D-098 The server reads a settings file only when `--env-file` names it
 
-**Status.** Current (2026-11-26).
+**Status.** Changed by D-202 (2026-12-02: an empty variable in the environment takes the file's value).
 
 The maintainer's call; it replaces D-088.
 
@@ -12859,3 +12859,39 @@ as it was, the markup on the last; a component, rows and a hole kept as they are
 parts of their own; the rows written whole), `just check` (every example, package and the site
 type-checks as generated), `just conformance --check`, `just test-web`, `just test-server`, `just
 examples`, `just test-rocx`, `just site` (its build for speed too) and `just examples-release`.
+
+## D-202 An empty environment variable takes `--env-file`'s value
+
+**Status.** Current (2026-12-02).
+
+The maintainer agreed to it when a private app's server, started from a coding agent's shell, found
+no API key.
+
+**Context.** D-098: the file `--env-file` names is the default, and a variable the environment
+already has keeps its value. Some tools start programs with a secret's name set and nothing in it
+(Claude Code sets `ANTHROPIC_API_KEY` to ""). A server started from one read its `.env`, kept the
+empty key, and every call to the model failed with "no ANTHROPIC_API_KEY", though the file had one.
+The log said the name was kept, which is easy to miss.
+
+**Options.**
+1. As it was: the environment wins, empty or not. Whoever starts the server unsets the variable.
+2. An empty variable takes the file's value when the file's isn't empty.
+3. The file wins over the environment.
+
+**Choice.** 2.
+
+**API.** No change of API. `dotenv.rs`'s `takes_file`: a variable takes the file's value when the
+environment hasn't it, or has it empty and the file's value isn't. Such a variable is named among
+those `set` on the log, not `kept`. Both empty: kept, as before.
+
+**Why.** An empty value is almost never a setting someone chose over the file; it is a tool's
+placeholder. Option 3 would let a developer's `.env` beat what CI or production set. Option 1 makes
+every developer find the cause on their own.
+
+**Costs.** A variable set to "" on purpose, to switch something off that `.env` turns on, no longer
+does it while `--env-file` names a file with a value: unset it in the file instead.
+
+**Reversible:** yes.
+
+**Tests.** `dotenv.rs`'s cargo test (`an_empty_variable_takes_the_files_value`); server/test's
+envfile test (an empty variable in the environment, the file's value read, named among those set).
