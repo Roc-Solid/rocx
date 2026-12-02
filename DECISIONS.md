@@ -12639,3 +12639,115 @@ showing, half way in, gone above), several scrolls in a frame one reading at mos
 a box's fold seen once the box scrolls; test/transpile.test.mjs's cases; Html.roc's `passing_of`
 expects; rocx-native's `passing_of` test; on the Mac runner, a page with a section 1,500 dp down
 read at four scrolls, each as a browser's formula says.
+
+## D-199 Traces: each call carries its trace, and packages record spans that exporters send
+
+**Status.** Current (2026-12-02).
+
+The maintainer asked for AI observability (each model call's tokens, cost and time, grouped by the
+run and the person it was for) in packages rather than in each app, and agreed that the missing
+piece was a trace the platform carries, which every package can then record into.
+
+**Context.** Packages already record from anywhere: `PostHog.track!` and `Otel.record!` push onto a
+`Kv` queue that their plugin's loop sends. What they couldn't know is what a record belongs to:
+
+- A function given to a plugin (`Ai.plugin({ on_turn!: … })`) reaches only the plugin's own loops
+  and calls. `Ai.run!` is called from the app's code, which finds nothing but text in `Kv` and
+  `Plugin.keep!`, so one package couldn't hand another a hook.
+- There was no ambient context. OpenTelemetry's SDKs find the current span in a thread-local or the
+  async context; a Roc call has neither, so a trace id would be an argument to everything, and a
+  job couldn't know the request that queued it.
+- packages/otel had metrics and no traces; packages/ai told a run's steps only to the app's
+  `heard!`.
+
+The host already keeps per-call state: every call into Roc is a coroutine (D-027) that never moves
+to another thread, and its context (`hosted::Context`) is taken out as it pauses and put back as it
+resumes; a call run inside another (`in_context`) already inherits its deadline and its actor.
+
+**Options.**
+
+1. Each app passes ids around and reports each model call itself, as an app did:
+
+   ```roc
+   ran = Ai.run_with_cost!(request, tools, work, |heard| report!(owner, build_id, heard))
+   ```
+
+2. A package-level queue: packages/ai pushes a record of each turn onto a documented `Kv` key, and
+   exporters read it. No platform change, but no nesting, nothing for a request or a job, and each
+   package would invent its own record.
+
+3. The platform carries the trace: the host keeps each call's open spans, a `Trace` module records
+   spans into them, and exporters (plugins) take the finished ones.
+
+   ```roc
+   Trace.baggage!([("enduser.id", Text(member.id))])
+   Trace.span!("build", [("space", Text(name))], || Builds.run!(name, build))
+   ```
+
+**Choice.** 3, kept small: the host keeps the ids, the times and the attributes; what a span is
+called, what it says and where it goes are Roc's, in the platform's `Trace` module and in packages
+(D-025).
+
+- **Each call has its trace** (`server/host/src/trace.rs`, a field of the call's context). A
+  request's call opens its root span, `http.request`, continuing the trace of its `traceparent`
+  header (W3C Trace Context); it is named `<method> <route>` as it closes, once the generated
+  program has set `http.route` (the route's pattern, never the path), with `http.request.method`,
+  `url.path` and `http.response.status_code`, an error from 500. A call run inside another
+  (`Plugin.isolated!`, a job's run) begins under its caller's current span. Any other call has no
+  trace until it opens a span, which starts one.
+- **`Trace.span!(name, attributes, run!)`**: a span, child of the current one, around `run!`,
+  closed as it returns; its answer is `run!`'s. `Trace.set!(attributes)` adds to the current span,
+  `Trace.failed!(why)` marks it an error. Attributes are pairs, a name and a `Trace.Value` (`Text`,
+  `Int`, `Float` as a `Dec`, `Bool`, `Json`): OpenTelemetry's names are dotted, which a record's
+  fields can't be.
+- **`Trace.baggage!(attributes)`**: attributes every span of the trace carries from then on, the
+  open ones too, and the jobs it queues (`enduser.id` for who: exporters read it).
+- **`Trace.start!({ from, name, attributes }, run!)`**: a span that begins a trace of its own, or
+  continues the one `from` carries; `Trace.current!({})` answers the current span as that text (its
+  `traceparent` and the baggage, as JSON; "" outside a trace).
+- **Jobs carry it.** `Job.enqueue!` keeps `Trace.current!` with the job (a column, `trace`,
+  packages/jobs' migration 0002); a worker runs each job in `Trace.start!` from it, as
+  `job <kind>` with `job.kind`, `job.id` and `job.attempt`, failed if the job failed.
+- **The log carries it.** A line written inside a span has `trace_id` and `span_id`.
+- **Exporters subscribe.** `Trace.subscribe!(name)` in a plugin's start, `Trace.take!(name)` in its
+  loop: the spans finished since, oldest first (`Trace.Span`: the ids, the name, the times in Unix
+  nanoseconds, why it failed, the attributes with the baggage), and how many were dropped. The host
+  keeps the newest 4,096 for each subscriber; with none, a span costs its ids and a clock read.
+- **packages/ai records** `invoke_agent <label>` around a run, `chat <model>` around each call to
+  the model (the GenAI conventions: `gen_ai.operation.name`, `gen_ai.provider.name`,
+  `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`,
+  `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`,
+  `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.response.finish_reasons`; and
+  `rocx.ai.cost_usd`, `rocx.ai.label`) and `execute_tool <name>` around each tool. What was asked
+  and answered isn't recorded.
+- **packages/otel sends** every span over OTLP/HTTP JSON (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, or
+  the endpoint with `/v1/traces`; `OTEL_TRACES_EXPORTER=none` turns traces off alone), every five
+  seconds and as the server stops, 512 at most a request.
+- **packages/posthog sends** the AI's spans as its AI observability takes them (`AiEvents`): a call
+  to the model an `$ai_generation` (model, tokens, cost, latency, stop reason), a tool's run and an
+  agent's an `$ai_span`, each with its trace, span and parent, the person the trace's `enduser.id`.
+  PostHog makes the trace itself from events that share `$ai_trace_id`. No other span goes there.
+
+**Why.** A trace is the one context every package needs, and only the host can keep it, since only
+the host knows which call is running. With it, a package records where its work happens and needs
+no hook from the app; the app says who in one place; a job belongs to the request that queued it;
+a log line, an error and a span can be found from each other.
+
+**Costs.** Nine hosted functions and a field of each call's context. The platform's own effects (a
+query, a request to another server, a command) open no spans yet, and an outgoing request doesn't
+send its `traceparent`. Nothing is sampled: every span goes to every subscriber, and one that falls
+behind loses the oldest. Attributes are pairs, wordier than a record.
+
+**Reversible:** yes; every part is an addition, and the jobs' column has a default.
+
+**Tests.** `trace.rs`'s cargo tests (`traceparent` read and written, what a call carries, spans
+nested with their baggage, a request continuing its `traceparent` and an isolated call its
+caller's, a subscriber that falls behind); `server/platform/Trace.roc`'s expects (attributes as
+JSON, the host's spans read); server/test's "traces" tests (a request's span continuing its
+`traceparent`, nested spans, baggage, a failure, a log line's ids; a job's run in the trace of the
+request that queued it, what it does inside it); packages/otel's expects (`Config.traces`,
+`Otlp.spans`) and examples/uptime's (spans at a collector, the page's named by its route);
+packages/ai's example test (a chat with an agent used as a tool: the run's spans, its calls and its
+tools nested, their tokens and cost, nothing asked or answered in them); packages/posthog's expects
+(`AiEvents`) and its test (a run's generation, agent and tool arriving as one trace, the person the
+trace's, nothing else of the request).

@@ -271,7 +271,10 @@ test("the log, with ROCX_LOG unset and stderr not a terminal, is JSON: every lin
 	// cut short is said to be queued again.
 	assert.ok(all.some((event) => /^rocx server: http:\/\/127\.0\.0\.1:\d+ \(Roc, native\)$/.test(event.msg)), "the host's own lines too");
 	const line = all.find((event) => event.msg === "a line from Roc");
-	assert.deepEqual(Object.keys(line), ["time", "level", "msg"], "no fields");
+	// No fields of its own: the request's trace and span alone (D-199), as every line written in one.
+	assert.deepEqual(Object.keys(line), ["time", "level", "msg", "span_id", "trace_id"], "no fields");
+	assert.match(line.trace_id, /^[0-9a-f]{32}$/);
+	assert.match(line.span_id, /^[0-9a-f]{16}$/);
 	assert.equal(line.level, "info");
 	// A value of ROCX_LOG it doesn't know is said, and the format guessed.
 	const unknown = await start([], app, { ROCX_LOG: "loud" });
@@ -294,7 +297,16 @@ test("ROCX_LOG=json: the server's lines and an app's events, with their fields b
 		assert.match(event.time, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
 		assert.ok(Math.abs(Date.parse(event.time) - Date.now()) < 60_000, "now");
 	}
-	const without = (event) => ({ ...event, time: undefined });
+	// A line Roc wrote in the request's call has its trace and span (D-199), the same for each; the
+	// host's own lines have none.
+	const roc = all.filter((event) => / from Roc$/.test(event.msg));
+	assert.equal(roc.length, 4);
+	for (const event of roc) {
+		assert.match(event.trace_id, /^[0-9a-f]{32}$/);
+		assert.equal(event.trace_id, roc[0].trace_id);
+		assert.equal(event.span_id, roc[0].span_id);
+	}
+	const without = (event) => ({ ...event, time: undefined, trace_id: undefined, span_id: undefined });
 	const find = (msg) => without(all.find((event) => event.msg === msg));
 	assert.ok(all.some((event) => /^rocx server: http:\/\/127\.0\.0\.1:\d+ \(Roc, native\)$/.test(event.msg)));
 	assert.deepEqual(find("an event from Roc"), {
@@ -307,12 +319,15 @@ test("ROCX_LOG=json: the server's lines and an app's events, with their fields b
 		note: "two words",
 		ok: true,
 		path: "/log/fields",
+		trace_id: undefined,
+		span_id: undefined,
 	});
-	assert.deepEqual(find("a warning from Roc"), { time: undefined, level: "warn", msg: "a warning from Roc", run: "r1" });
-	assert.deepEqual(find("an error from Roc"), { time: undefined, level: "error", msg: "an error from Roc" }, "{} is no fields");
-	assert.deepEqual(find("a detail from Roc"), { time: undefined, level: "debug", msg: "a detail from Roc", nested: { list: [1, 2] } });
-	assert.deepEqual(find("rocx server: Roc crashed"), { time: undefined, level: "error", msg: "rocx server: Roc crashed", method: "GET", target: "/crash", error: "on purpose" });
-	assert.deepEqual(without(all.at(-1)), { time: undefined, level: "info", msg: "rocx server: stopping" });
+	const traced = { trace_id: undefined, span_id: undefined };
+	assert.deepEqual(find("a warning from Roc"), { time: undefined, level: "warn", msg: "a warning from Roc", run: "r1", ...traced });
+	assert.deepEqual(find("an error from Roc"), { time: undefined, level: "error", msg: "an error from Roc", ...traced }, "{} is no fields");
+	assert.deepEqual(find("a detail from Roc"), { time: undefined, level: "debug", msg: "a detail from Roc", nested: { list: [1, 2] }, ...traced });
+	assert.deepEqual(find("rocx server: Roc crashed"), { time: undefined, level: "error", msg: "rocx server: Roc crashed", method: "GET", target: "/crash", error: "on purpose", ...traced });
+	assert.deepEqual(without(all.at(-1)), { time: undefined, level: "info", msg: "rocx server: stopping", ...traced });
 });
 
 test("the log leaves out debug's lines unless asked for (D-143): a server, under --dev too, writes info and above; ROCX_LOG=debug (or json,debug) writes debug's too, as --debug does", { skip: skipDb }, async () => {
@@ -383,7 +398,9 @@ test("pretty, a request's fields first in the order they are read (path, method,
 	await logsEvent({ path: "/posts" }, json);
 	const event = events(json).find((each) => each.path === "/posts");
 	await json.stop();
-	assert.deepEqual({ ...event, time: "" }, { time: "", level: "info", msg: "", body: "page", duration_ns: 12345, method: "GET", path: "/posts", status: 200 });
+	// JSON as it was, with the request's trace and span (D-199), which a pretty line leaves out.
+	assert.match(event.trace_id, /^[0-9a-f]{32}$/);
+	assert.deepEqual({ ...event, time: "", trace_id: "", span_id: "" }, { time: "", level: "info", msg: "", body: "page", duration_ns: 12345, method: "GET", path: "/posts", status: 200, trace_id: "", span_id: "" });
 });
 
 test("the log is written off the request path, in order: 200 requests at once, logging 5 lines each, every line there, whole, each request's in the order it logged them", { skip }, async () => {
@@ -396,6 +413,73 @@ test("the log is written off the request path, in order: 200 requests at once, l
 	const seen = new Map(runs.map((each) => [each, []]));
 	for (const event of ours()) seen.get(event.run).push(event.line);
 	for (const [each, lines] of seen) assert.deepEqual(lines, [1, 2, 3, 4, 5], each);
+});
+
+// ---- Traces (D-199) ----
+
+/** The spans finished since the last time (`/trace/taken`), and how many were dropped. */
+const taken = async () => JSON.parse(await text("/trace/taken"));
+
+/** An attribute's value, as text, if the span has it. */
+const attribute = (span, key) => span.attributes.find((each) => each.key === key)?.value;
+
+test("traces: a request is a span continuing its traceparent; spans nest in it, carry the trace's baggage, fail, and lines logged in one say its ids", { skip }, async () => {
+	await taken();
+	const parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+	const response = await get("/trace/work", { headers: { traceparent: parent } });
+	assert.equal(response.status, 200);
+	const carried = JSON.parse(await response.text());
+	assert.match(carried.traceparent, /^00-0af7651916cd43dd8448eb211c80319c-[0-9a-f]{16}-01$/, "the current span, as text a job continues from");
+	assert.deepEqual(carried.baggage, { "enduser.id": "ada" });
+	let spans = [];
+	await until(async () => {
+		spans = spans.concat((await taken()).spans.filter((span) => span.trace_id === "0af7651916cd43dd8448eb211c80319c"));
+		return spans.length === 3;
+	});
+	const named = Object.fromEntries(spans.map((span) => [span.name, span]));
+	const request = named.GET;
+	assert.ok(request, JSON.stringify(spans));
+	assert.equal(request.parent_id, "b7ad6b7169203331", "the request continues the trace its traceparent names");
+	assert.equal(attribute(request, "url.path"), "/trace/work");
+	assert.equal(attribute(request, "http.response.status_code"), "200");
+	assert.equal(attribute(request, "work.done"), "yes", "Trace.set! on the request's span");
+	assert.equal(attribute(request, "enduser.id"), "ada", "the baggage, on every span of the trace");
+	assert.equal(request.error, "");
+	assert.equal(named.work.parent_id, request.span_id);
+	assert.equal(attribute(named.work, "work.items"), "2");
+	assert.equal(attribute(named.work, "work.ok"), "true");
+	assert.equal(attribute(named.work, "enduser.id"), "ada");
+	assert.equal(named.inner.parent_id, named.work.span_id);
+	assert.equal(named.inner.error, "it broke on purpose");
+	assert.ok(request.took_ns >= named.work.took_ns, "the request's span holds the ones inside it");
+	await logsEvent({ msg: "trace test: inside work", trace_id: "0af7651916cd43dd8448eb211c80319c", span_id: named.work.span_id });
+	// Without a traceparent: a trace of its own.
+	await get("/trace/work");
+	await until(async () => {
+		spans = (await taken()).spans.filter((span) => span.name === "work");
+		return spans.length === 1;
+	});
+	assert.notEqual(spans[0].trace_id, "0af7651916cd43dd8448eb211c80319c");
+	assert.match(spans[0].trace_id, /^[0-9a-f]{32}$/);
+});
+
+test("traces: a job is part of the trace of the request that queued it, its run a span with the job's", { skip: skipDb }, async () => {
+	await taken();
+	const response = await get(`/trace/job?run=${run}trace`, { method: "POST", headers: { traceparent: "00-1bf7651916cd43dd8448eb211c80319c-c7ad6b7169203331-01" } });
+	assert.equal(response.status, 202);
+	const queuedIn = JSON.parse(await response.text()).traceparent.split("-")[2];
+	let spans = [];
+	await until(async () => {
+		spans = spans.concat((await taken()).spans.filter((span) => span.trace_id === "1bf7651916cd43dd8448eb211c80319c"));
+		return spans.some((span) => span.name === "in the job") && spans.some((span) => span.name === "job traced");
+	}, 10000);
+	const job = spans.find((span) => span.name === "job traced");
+	const inside = spans.find((span) => span.name === "in the job");
+	assert.equal(job.parent_id, queuedIn, "the job's run is the child of the span that queued it");
+	assert.equal(attribute(job, "job.kind"), "traced");
+	assert.equal(attribute(job, "job.attempt"), "1");
+	assert.equal(inside.parent_id, job.span_id, "and what the job does, inside it (an isolated call inherits its caller's span)");
+	assert.equal(attribute(inside, "run"), `${run}trace`);
 });
 
 test("what is logged just before a stop is written before the process exits: the log's queue is flushed", { skip }, async () => {
@@ -1813,17 +1897,18 @@ test("plugins: a plugin's handlers answer on the app's routes (D-116: a plugin h
 			.filter((event) => event.msg === "rocx plugins: added")
 			.map(({ level, plugin, adds }) => `${level} ${plugin}: ${adds}`),
 		[
-			"debug jobs: 1 early route, 1 migration, 1 call, 6 loops, 1 start",
+			"debug jobs: 1 early route, 2 migrations, 1 call, 6 loops, 1 start",
 			"debug email: 4 early routes, 1 start, 1 check",
 			"debug fixture: 1 early route, 2 files, 1 script, 1 migration, 1 call, 1 loop, 1 start, 1 check",
+			"debug traces: 1 start",
 		],
-		"listed jobs, email, fixture, third, second: what each added at debug (D-111), second and third nothing, so no line",
+		"listed jobs, email, fixture, third, second, traces: what each added at debug (D-111), second and third nothing, so no line",
 	);
 	assert.deepEqual(
 		events()
 			.filter((event) => event.msg.startsWith("rocx plugins: ") && event.msg !== "rocx plugins: added")
 			.map(({ level, msg }) => `${level} ${msg}`),
-		["info rocx plugins: jobs, email, fixture"],
+		["info rocx plugins: jobs, email, fixture, traces"],
 		"one line at info, naming those that add something in their order (D-111): second and third add nothing",
 	);
 	await logsEvent({ level: "info", msg: "the fixture looked", check: "fixture.look" });

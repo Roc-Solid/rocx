@@ -72,8 +72,9 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				The plugin adds the queue's table, <code>rocx_jobs</code> (migration <code>jobs/0001_jobs</code>,
-				applied after the platform's migrations and before your app's); the workers (loops named
+				The plugin adds the queue's table, <code>rocx_jobs</code> (migration <code>jobs/0001_jobs</code>, and
+				<code>jobs/0002_trace</code> for its <code>trace</code> column, applied after the platform's migrations
+				and before your app's); the workers (loops named
 				<code>jobs.worker</code>), the schedules' loop (<code>jobs.schedules</code>, when there is a schedule)
 				and the sweep (<code>jobs.sweep</code>), each ending at once without a database (a worker also without
 				a kind to run); and a call, <code>jobs.run</code>, in which each job runs, isolated
@@ -206,6 +207,17 @@ view! = |_|
 					never waits (a loop with no effect) is stopped too: the server interrupts its thread and ends the
 					call there.
 				</li>
+				<li id="traces">
+					<strong>In the trace that queued it.</strong> A job is part of the trace of the request (or the job)
+					that queued it, so one trace shows a request and the work it left for later. <code>enqueue!</code>
+					keeps the current span with the job (<code>Trace.current!</code>, in the <code>trace</code>
+					column), and the worker runs each attempt in a span of that trace, <code>{"job <kind>"}</code>, with
+					<code>job.kind</code>, <code>job.id</code> and <code>job.attempt</code>, an error (with why) if the
+					attempt failed. What the job records (a call to a model, a span of its own) sits inside it. The
+					trace's baggage comes along, so who it was for (<code>enduser.id</code>) is the job's too. A job
+					queued outside a trace (a schedule's) begins a trace of its own. Where the spans go is
+					<a href={Paths.ecosystem_otel}>packages/otel</a>'s business (<a href={"${Paths.ecosystem_otel}#traces"}>traces</a>).
+				</li>
 				<li>
 					<strong>Across restarts.</strong> A job running when the server stopped runs again at the next
 					start.
@@ -311,7 +323,8 @@ view! = |_|
 					SQLite, a socket, another server, and in Roc looping forever without waiting), checking nothing is
 					left held. They queue, cancel and move jobs by key, list them, use the jobs console's handlers behind a
 					guard, leave alone a job another app queued, and run a schedule every second. They run the plugin on
-					Postgres and on SQLite, and the sweep on rows they age past a short keep.
+					Postgres and on SQLite, and the sweep on rows they age past a short keep. A job's run is checked to be
+					in the trace of the request that queued it, with what it does inside it.
 					<code>roc test packages/jobs/main.roc</code> runs the package's <code>expect</code>s: the cron parser,
 					the backoff, the sweep's cutoff.
 				</p>

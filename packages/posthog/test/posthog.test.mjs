@@ -171,6 +171,33 @@ test("an event the app tracks arrives, with its properties, who did it and the r
 	assert.equal(events(fake).filter((event) => event.event === "$identify" && event.properties.distinct_id !== "grace").length, 0);
 });
 
+test("a model's calls arrive as AI observability (D-199): a generation with its model, tokens, cost and time, a tool's and an agent's spans, one trace, the person the trace's", async () => {
+	assert.equal((await app.client({ headers: { "x-user": "lin" } }).get("/answer")).status, 200);
+	const [generation] = await named(fake, "$ai_generation", (event) => event.properties.distinct_id === "lin");
+	const p = generation.properties;
+	assert.equal(p.$ai_model, "claude-haiku-5-5");
+	assert.equal(p.$ai_provider, "anthropic");
+	assert.equal(p.$ai_input_tokens, 12);
+	assert.equal(p.$ai_output_tokens, 40);
+	assert.equal(p.$ai_cache_read_input_tokens, 300);
+	assert.equal(p.$ai_total_cost_usd, 0.0021);
+	assert.equal(p.$ai_stop_reason, "tool_use");
+	assert.equal(p.$ai_is_error, false);
+	assert.equal(typeof p.$ai_latency, "number");
+	assert.match(p.$ai_trace_id, /^[0-9a-f]{32}$/);
+	const spans = await named(fake, "$ai_span", (event) => event.properties.$ai_trace_id === p.$ai_trace_id, 2);
+	const agent = spans.find((event) => event.properties.$ai_span_name === "support");
+	const tool = spans.find((event) => event.properties.$ai_span_name === "lookup_order");
+	assert.equal(p.$ai_parent_id, agent.properties.$ai_span_id, "the call inside the agent's run");
+	assert.equal(tool.properties.$ai_parent_id, agent.properties.$ai_span_id);
+	assert.equal(tool.properties.$ai_is_error, true);
+	assert.equal(tool.properties.$ai_error, "no such order");
+	assert.equal(tool.properties.distinct_id, "lin");
+	// Nothing of the request itself: PostHog gets the AI's spans alone.
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	assert.equal(events(fake).filter((event) => event.properties?.$ai_trace_id === p.$ai_trace_id).length, 3);
+});
+
 test("properties that aren't a record go, and the log says why", async () => {
 	assert.equal((await app.client().get("/bare")).status, 200);
 	const [bare] = await named(fake, "bare visit");

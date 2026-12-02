@@ -44,8 +44,13 @@ Jobs := [].{
 ```
 
 It reads no variables of its own: the queue is in the app's database. It adds no routes of the
-app's. It adds the table `rocx_jobs` (migration `jobs/0001_jobs`), the workers, the schedules' loop
-and the sweep, and under `--dev` or `--debug` `POST /__rocx/jobs/wake` (for packages/testing).
+app's. It adds the table `rocx_jobs` (migration `jobs/0001_jobs`, and `jobs/0002_trace`: the trace each
+job was queued in), the workers, the schedules' loop and the sweep, and under `--dev` or `--debug` `POST /__rocx/jobs/wake` (for packages/testing).
+
+A job is part of the trace of the request (or the job) that queued it (D-199): `enqueue!` keeps
+the current span (`Trace.current!`), and the worker runs the job in a span of that trace,
+`job <kind>` (with `job.kind`, `job.id` and `job.attempt`; an error if it failed), what the job
+records inside it. The trace's baggage comes along: who it was for (`enduser.id`).
 
 ## API
 

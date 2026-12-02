@@ -1,6 +1,7 @@
 import pf.Db
 import pf.Plugin
 import pf.Server
+import pf.Trace
 import Cron
 import CronTicker
 import JobSweeper
@@ -9,6 +10,8 @@ import Queue
 import Registry
 import "migrations/0001_jobs.sql" as jobs_table : Str
 import "migrations/0001_jobs_sqlite.sql" as lite_jobs_table : Str
+import "migrations/0002_trace.sql" as trace_column : Str
+import "migrations/0002_trace_sqlite.sql" as lite_trace_column : Str
 
 ## Work to do outside any request: queued in the app's database (`rocx_jobs`, on Postgres or
 ## SQLite), run in the background by the
@@ -109,7 +112,7 @@ Job := [].{
 		sweeper = { name: "jobs.sweep", run!: |_context| JobSweeper.run!(kept) }
 		{
 			name: "jobs",
-			migrations: [{ name: "0001_jobs", sql: jobs_table, on: Postgres }, { name: "0001_jobs", sql: lite_jobs_table, on: Sqlite }],
+			migrations: [{ name: "0001_jobs", sql: jobs_table, on: Postgres }, { name: "0001_jobs", sql: lite_jobs_table, on: Sqlite }, { name: "0002_trace", sql: trace_column, on: Postgres }, { name: "0002_trace", sql: lite_trace_column, on: Sqlite }],
 			early: [{ method: "POST", path: "/__rocx/jobs/wake", under: [Dev, Debug], answer!: woken! }],
 			calls: [{ name: "jobs.run", run!: |context, input| ran!(handlers, context, input) }],
 			loops: workers.concat(ticker).append(sweeper),
@@ -342,18 +345,19 @@ queue! = |kind, input, attempts, when, key| {
 	if !Registry.installed!({}) {
 		return Err("the app has no jobs plugin to run ${kind}: list Job.plugin({ jobs: App.jobs }) in its plugins")
 	}
-	params = [Text(kind), Text(input), Int(attempts.to_i64_wrap()), at(when), key]
+	# The span queueing it, which the worker runs it in (D-199): one trace from the request to the job.
+	params = [Text(kind), Text(input), Int(attempts.to_i64_wrap()), at(when), key, Text(Trace.current!({}))]
 	queued =
 		if Queue.lite!({}) {
 			Queue.told!(
 				Db.run!(
-					"insert into rocx_jobs (kind, input, max_attempts, run_at, unique_key, created_at) values ($1, $2, $3, coalesce($4, $6), $5, $6) on conflict (unique_key) where state in ('queued', 'running') do nothing",
+					"insert into rocx_jobs (kind, input, max_attempts, run_at, unique_key, trace, created_at) values ($1, $2, $3, coalesce($4, $7), $5, $6, $7) on conflict (unique_key) where state in ('queued', 'running') do nothing",
 					params.append(Int(Queue.now!({}))),
 				),
 			)
 		} else {
 			Db.run!(
-				"with queued as (insert into rocx_jobs (kind, input, max_attempts, run_at, unique_key) values ($1, $2, $3::int, coalesce(to_timestamp($4::bigint / 1000.0), now()), $5) on conflict (unique_key) where state in ('queued', 'running') do nothing returning id) select pg_notify('rocx_jobs', id::text) from queued",
+				"with queued as (insert into rocx_jobs (kind, input, max_attempts, run_at, unique_key, trace) values ($1, $2, $3::int, coalesce(to_timestamp($4::bigint / 1000.0), now()), $5, $6) on conflict (unique_key) where state in ('queued', 'running') do nothing returning id) select pg_notify('rocx_jobs', id::text) from queued",
 				params,
 			)
 		}

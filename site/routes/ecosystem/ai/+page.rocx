@@ -27,6 +27,7 @@ meta = {
 		{ id: "conversations", label: "Conversations" },
 		{ id: "steps", label: "Steps" },
 		{ id: "cost", label: "What it costs" },
+		{ id: "traces", label: "Traces" },
 		{ id: "problems", label: "What went wrong" },
 		{ id: "sends", label: "What it sends" },
 		{ id: "example", label: "The example app" },
@@ -555,6 +556,55 @@ view! = |_|
 				under the model's minimum (512 to 4,096 tokens, by model) isn't cached, and asking costs nothing
 				extra. The other levers are the model and <code>effort</code>: <code>--dev</code> uses
 				<code>claude-haiku-5-5</code>, and the example <code>Low</code> effort.
+			</p>
+
+			<Heading id="traces">Traces</Heading>
+			<p>
+				Every run and every call to the model is a span of the trace the call is in (the server platform's
+				<code>Trace</code>, in the <a href={"${Paths.platform_reference}#system"}>platform reference</a>),
+				with nothing for the app to do. In a request, they sit under the request's own span; in a job, under
+				the job's.
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Span</th><th>Around</th><th>What it says</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"invoke_agent <label>"}</code></td><td>a run with tools (<code>run!</code>, <code>run_with_cost!</code>, an agent's), its calls and tools inside it</td><td><code>gen_ai.agent.name</code> (the label), the run's tokens and model, <code>rocx.ai.cost_usd</code> (what the whole run cost), and an error if it failed</td></tr>
+						<tr><td><code>{"chat <model>"}</code></td><td>each call to the model, its retries included: a run's turns, and <code>ask!</code>, <code>stream!</code> and <code>extract!</code></td><td><code>gen_ai.request.model</code>, <code>gen_ai.response.model</code>, the tokens, <code>gen_ai.response.finish_reasons</code>, <code>rocx.ai.cost_usd</code>, <code>rocx.ai.label</code> (the request's label, when it has one), and an error if it failed</td></tr>
+						<tr><td><code>{"execute_tool <name>"}</code></td><td>each tool the model asked for</td><td><code>gen_ai.tool.name</code>, <code>gen_ai.tool.call.id</code>, and <code>rocx.ai.cost_usd</code> when the tool is an agent that spent something</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				The names are OpenTelemetry's GenAI conventions. Each span has <code>gen_ai.operation.name</code>
+				(<code>invoke_agent</code>, <code>chat</code> or <code>execute_tool</code>), and the run's and the
+				call's <code>gen_ai.provider.name</code> (<code>anthropic</code>). The tokens are
+				<code>gen_ai.usage.input_tokens</code>, <code>gen_ai.usage.output_tokens</code>,
+				<code>gen_ai.usage.cache_read.input_tokens</code> and
+				<code>gen_ai.usage.cache_creation.input_tokens</code>, the cache's apart from the rest of the input,
+				as Anthropic counts them. <code>rocx.ai.cost_usd</code> is the cost <a href="#cost">above</a>, in US
+				dollars.
+			</p>
+			<p>
+				<strong>What was asked and answered is never recorded</strong>: no prompt, no answer, no tool's input
+				or result. A span goes wherever an exporter sends it.
+			</p>
+			<p>
+				Who a run is for is the trace's <code>enduser.id</code>. Say it once, where the app knows who is
+				asking (a middleware, or the handler), and every span of the trace carries it, in the jobs it queues
+				too:
+			</p>
+			<Code
+				source={"Trace.baggage!([(\"enduser.id\", Text(member.id))])\nreply = Ai.run!({ prompt: question, label: \"support\" }, tools, {}, |_| Ok({}))?"}
+				numbers={Bool.False}
+			/>
+			<p>
+				The package records the spans; a plugin sends them. <a href={Paths.ecosystem_otel}>packages/otel</a>
+				sends every span of the trace to an OpenTelemetry collector, and
+				<a href={Paths.ecosystem_posthog}>packages/posthog</a> sends the AI's as
+				<a href={"${Paths.ecosystem_posthog}#ai"}>PostHog's AI observability</a>, a call to the model as an
+				<code>$ai_generation</code>. With neither in the app, a span costs its ids and a clock read, and is
+				gone as it closes.
 			</p>
 
 			<Heading id="problems">What went wrong</Heading>

@@ -9,7 +9,9 @@ import pf.Process
 import pf.Random
 import pf.Server
 import pf.Time
+import pf.Trace
 import crypto.Sha256
+import AiEvents
 import Event
 import Fingerprint
 
@@ -259,6 +261,8 @@ keep! = |given| {
 	Plugin.keep!(settings_key, Json.to_str(found))
 	# Reporting on: what was kept sent every `interval_ms`, and once more as the server stops.
 	if !found.key.is_empty() {
+		# The spans that finish, kept for the AI's to be sent (`AiEvents`, D-199).
+		Trace.subscribe!(subscriber)
 		_ = Process.set_interval!(found.interval_ms, || sent!(found))
 		Process.on_stop!(|| sent!(found))
 	}
@@ -536,6 +540,7 @@ script = |{}|
 ## too, said, since they may have been taken.
 sent! : Settings => {}
 sent! = |settings| {
+	ai_kept!({})
 	problems = taken_problems!({})
 	events = taken_events!({})
 	if problems.is_empty() and events.is_empty() {
@@ -599,6 +604,30 @@ taken_events! = |{}| {
 		Err(BadValue(why)) => {
 			Log.warn!("posthog: the events kept can't be read, and go", { error: why })
 			[]
+		}
+	}
+}
+
+## The plugin's name for the spans it takes (`Trace.subscribe!`).
+subscriber : Str
+subscriber = "posthog"
+
+## The spans that finished since the last send: the AI's (`AiEvents`) kept as events, the rest let
+## go. Spans the host had to drop (more finished between two sends than it keeps) said on the log.
+ai_kept! : {} => {}
+ai_kept! = |{}| {
+	taken = Trace.take!(subscriber)
+	if taken.dropped > 0 {
+		Log.warn!("posthog: spans were dropped before they were read", { dropped: taken.dropped })
+	}
+	for span in taken.spans {
+		match AiEvents.of(span) {
+			Ok(made) => {
+				event : Event.Tracked
+				event = { event: made.event, user: cut(made.user, 200), visitor: "", properties: made.properties, set: "", at_ms: made.at_ms, id: Event.uuid(Random.bytes!(16)) }
+				Kv.push!(events_key, event, { keep: kept_events })
+			}
+			Err(NotAi) => {}
 		}
 	}
 }

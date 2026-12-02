@@ -226,6 +226,8 @@ struct Context {
     chunked: Vec<u64>,
     /// In an actor's turn, and the calls it runs: the actor, and the ones waiting on it.
     turn: Option<Turn>,
+    /// Its trace: the spans open in it, and the span of the call it runs inside (D-199).
+    spans: crate::trace::Spans,
 }
 
 /// The actor whose turn a call is (`id`), and the actors whose turns wait on its answer
@@ -256,6 +258,7 @@ impl Context {
         for id in self.chunked.drain(..) {
             client::let_go(id);
         }
+        self.spans.end();
     }
 
     /// The call's transaction has ended (rolled back, or gone with its connection): its levels, why
@@ -293,10 +296,14 @@ thread_local! {
 /// (the outer call, sharing it, is told).
 fn in_context<T>(mut context: Context, run: impl FnOnce() -> T) -> (T, Option<u64>) {
     let outer = CALL.with(|current| {
-        let (deadline, limit_ms, turn) = {
+        let (deadline, limit_ms, turn, parent) = {
             let current = current.borrow();
-            (current.deadline, current.limit_ms, current.turn.clone())
+            (current.deadline, current.limit_ms, current.turn.clone(), current.spans.current())
         };
+        // A call run inside another (an isolated one: a job's run) is part of its trace.
+        if parent.is_some() {
+            context.spans = crate::trace::Spans::under(parent);
+        }
         if let Some(sooner) =
             deadline.filter(|outer| context.deadline.is_none_or(|own| *outer < own))
         {
@@ -614,7 +621,117 @@ fn rolled_back(client: db::Client) {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_log(level: u8, message: RocStr, fields: RocStr) {
     let _host = preempt::host();
-    crate::logging::from_roc(level, taken(message), taken(fields));
+    let ids = CALL.with(|context| context.borrow().spans.ids());
+    crate::logging::from_roc(level, taken(message), with_trace(taken(fields), ids));
+}
+
+/// A log event's fields (JSON, or "") with the trace and span it was written in, if it was.
+fn with_trace(fields: String, ids: Option<(String, String)>) -> String {
+    let Some((trace_id, span_id)) = ids else { return fields };
+    let own = fields.trim();
+    let inner = own.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')).unwrap_or("").trim();
+    let ids = format!("\"trace_id\":\"{trace_id}\",\"span_id\":\"{span_id}\"");
+    if own.is_empty() || inner.is_empty() && own.starts_with('{') {
+        format!("{{{ids}}}")
+    } else if own.starts_with('{') {
+        format!("{{{inner},{ids}}}")
+    } else {
+        fields
+    }
+}
+
+// ---- Traces (D-199, `crate::trace`) ----
+
+/// Runs `change` on the running call's spans.
+fn spans<T>(change: impl FnOnce(&mut crate::trace::Spans) -> T) -> T {
+    CALL.with(|context| change(&mut context.borrow_mut().spans))
+}
+
+/// Opens a span, the child of the current one (or the first of a trace of its own): `Trace.span!`.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_open(name: RocStr, attributes: RocStr) {
+    let _host = preempt::host();
+    let (name, attributes) = (taken(name), crate::trace::attributes(&taken(attributes)));
+    spans(|spans| spans.open(&name, attributes, None));
+}
+
+/// Opens a span that begins a trace of its own, or continues the one `carried` names (what
+/// `roc_host_trace_current` gave another call): `Trace.start!`.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_start(carried: RocStr, name: RocStr, attributes: RocStr) {
+    let _host = preempt::host();
+    let parent = crate::trace::parse_carried(&taken(carried));
+    let (name, attributes) = (taken(name), crate::trace::attributes(&taken(attributes)));
+    spans(|spans| spans.start(&name, attributes, parent));
+}
+
+/// Closes the innermost span.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_close() {
+    let _host = preempt::host();
+    spans(|spans| spans.close());
+}
+
+/// Adds attributes (a JSON object) to the innermost span: `Trace.set!`.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_set(attributes: RocStr) {
+    let _host = preempt::host();
+    let attributes = crate::trace::attributes(&taken(attributes));
+    spans(|spans| spans.set(attributes));
+}
+
+/// Adds attributes (a JSON object) to the trace's baggage: `Trace.baggage!`.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_baggage(attributes: RocStr) {
+    let _host = preempt::host();
+    let attributes = crate::trace::attributes(&taken(attributes));
+    spans(|spans| spans.baggage(attributes));
+}
+
+/// Marks the innermost span as an error: `Trace.failed!`.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_fail(why: RocStr) {
+    let _host = preempt::host();
+    let why = taken(why);
+    spans(|spans| spans.fail(&why));
+}
+
+/// The current span, carried as text to continue its trace elsewhere (a job): "" outside a trace.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_current() -> RocStr {
+    let _host = preempt::host();
+    let carried = spans(|spans| spans.current()).map(|parent| crate::trace::carried(&parent));
+    roc_str(&carried.unwrap_or_default())
+}
+
+/// From now on, finished spans are kept for `name` too: an exporter's plugin, as it starts.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_subscribe(name: RocStr) {
+    let _host = preempt::host();
+    crate::trace::subscribe(&taken(name));
+}
+
+/// The spans finished since `name` last took them, as JSON (`crate::trace::take`).
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_trace_take(name: RocStr) -> RocStr {
+    let _host = preempt::host();
+    roc_str(&crate::trace::take(&taken(name)))
+}
+
+/// The running call answers a request: its root span opens, continuing the trace of its
+/// `traceparent` header, if it has one.
+pub fn trace_request(asked: &Asked) {
+    let path = asked.target.split('?').next().unwrap_or("").to_string();
+    let traceparent = asked.headers.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim().eq_ignore_ascii_case("traceparent").then(|| value.trim().to_string())
+    });
+    spans(|spans| spans.open_request(&asked.method, &path, traceparent.as_deref()));
+}
+
+/// The running call's request is answered with `status`: its root span closes.
+pub fn trace_answered(status: u16) {
+    spans(|spans| spans.close_request(status));
 }
 
 /// Under `--dev`, the places to open, as the platform gathered them from the plugins as it started

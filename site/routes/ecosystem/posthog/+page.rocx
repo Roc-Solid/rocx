@@ -9,11 +9,12 @@ import ../../../Ui/TableWrap
 ## The posthog package: an app's errors sent to PostHog's error tracking, from the app itself (a
 ## middleware, two route handlers and a plugin's loop), the events it sends, grouped by fingerprints
 ## of its own; the daily digest that reads them; what people do, tracked from the server with no
-## cookie (events, a person's properties, page views); its API and tests: the package's reference.
+## cookie (events, a person's properties, page views); a model's calls as PostHog's AI observability;
+## its API and tests: the package's reference.
 ## Static: PostHog is a server.
 meta = {
 	title: "PostHog",
-	description: "packages/posthog, a plugin for Roc Solid's server: 5xx answers, errors the app deals with, jobs that failed for good and errors in the browser, sent to PostHog's error tracking, grouped into issues, with a daily digest that reads them; and what people do, events and page views, tracked from the server with no cookie.",
+	description: "packages/posthog, a plugin for Roc Solid's server: 5xx answers, errors the app deals with, jobs that failed for good and errors in the browser, sent to PostHog's error tracking, grouped into issues, with a daily digest that reads them; what people do, events and page views, tracked from the server with no cookie; and a model's calls, as PostHog's AI observability.",
 	toc: [
 		{ id: "install", label: "Installing it" },
 		{ id: "what", label: "What it reports" },
@@ -24,6 +25,7 @@ meta = {
 		{ id: "digest", label: "A daily digest" },
 		{ id: "limits", label: "Not reported" },
 		{ id: "people", label: "What people do" },
+		{ id: "ai", label: "AI observability" },
 		{ id: "api", label: "Its API" },
 		{ id: "tests", label: "Its tests" },
 	],
@@ -284,13 +286,77 @@ view! = |_|
 				replay.
 			</p>
 
+			<Heading id="ai">AI observability</Heading>
+			<p>
+				The same plugin sends a model's calls to
+				<a href="https://posthog.com/docs/ai-observability">PostHog's AI observability</a>, from the spans
+				<a href={Paths.ecosystem_ai}>packages/ai</a> records (<a href={"${Paths.ecosystem_ai}#traces"}>its
+				traces</a>). The app does nothing but say who a run is for, once, where it knows:
+			</p>
+			<Code
+				source={"Trace.baggage!([(\"enduser.id\", Text(member.id))])"}
+				numbers={Bool.False}
+			/>
+			<p>
+				That is the trace's <code>enduser.id</code>, and each event's person. Without it the events are
+				nobody's, and make no person. Each span of packages/ai becomes one event:
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Span</th><th>Event</th><th><code>$ai_span_name</code></th></tr></thead>
+					<tbody>
+						<tr><td><code>{"chat <model>"}</code>, a call to the model</td><td><code>$ai_generation</code></td><td>the request's label, else the span's name</td></tr>
+						<tr><td><code>{"execute_tool <name>"}</code>, a tool's run</td><td><code>$ai_span</code></td><td>the tool's name</td></tr>
+						<tr><td><code>{"invoke_agent <label>"}</code>, an agent's run</td><td><code>$ai_span</code></td><td>the agent's name, else <code>agent</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>Every event has</p>
+			<ul>
+				<li>
+					<code>$ai_trace_id</code>, <code>$ai_span_id</code> and <code>$ai_parent_id</code> (left out for a
+					trace's first span): PostHog builds the trace from the events that share <code>$ai_trace_id</code>,
+					draws a run as a tree, and adds up its tokens and cost;
+				</li>
+				<li><code>$ai_latency</code>: how long the span took, in seconds;</li>
+				<li>
+					<code>$ai_is_error</code>, and <code>$ai_error</code> (why) when the span failed;
+				</li>
+				<li><code>$ai_span_name</code>, as above.</li>
+			</ul>
+			<p>A generation also has</p>
+			<ul>
+				<li><code>$ai_model</code>: the model that answered (else the one asked), and <code>$ai_provider</code> (<code>anthropic</code>);</li>
+				<li>
+					the tokens: <code>$ai_input_tokens</code>, <code>$ai_output_tokens</code>,
+					<code>$ai_cache_read_input_tokens</code> and <code>$ai_cache_creation_input_tokens</code>, with
+					<code>$ai_cache_reporting_exclusive: true</code>, since Anthropic counts the cache's apart from the
+					rest of the input;
+				</li>
+				<li><code>$ai_total_cost_usd</code>: what packages/ai says the call cost;</li>
+				<li><code>$ai_stop_reason</code>: why the model stopped (<code>end_turn</code>, <code>tool_use</code>, …).</li>
+			</ul>
+			<p>
+				What was asked and answered isn't sent, since packages/ai doesn't record it: no
+				<code>$ai_input</code> or <code>$ai_output_choices</code>. No other span goes to PostHog: a request's
+				or a job's span is left out, as is the app's own. To send a whole trace somewhere, use
+				<a href={Paths.ecosystem_otel}>packages/otel</a> beside this package.
+			</p>
+			<p>
+				With a key, the plugin asks the server to keep each span that finishes for it
+				(<code>Trace.subscribe!</code>), and at each send takes them, keeps the AI's as events, and sends them
+				in the same batch as the rest. The server keeps the newest 4,096 spans between two sends, and the log
+				says when some were dropped (<code>posthog: spans were dropped before they were read</code>). Without
+				a key nothing is kept.
+			</p>
+
 			<Heading id="api">Its API</Heading>
 			<p>All of it is in the <code>PostHog</code> module (<code>import posthog.PostHog</code>).</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>The plugin: an interval that sends what was kept (and a last send as the server stops), and a check that logs, once the server has started, where errors go or <code>off: no POSTHOG_KEY</code> (<code>posthog.reporting</code>). No routes: the two below are the app's.</td></tr>
+						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>The plugin: an interval that sends what was kept (and a last send as the server stops), the AI's spans among it (<a href="#ai">AI observability</a>), and a check that logs, once the server has started, where errors go or <code>off: no POSTHOG_KEY</code> (<code>posthog.reporting</code>). No routes: the two below are the app's.</td></tr>
 						<tr><td><code>{"script_route : Server.Request -> Server.Response"}</code></td><td>The page's script, for <code>routes/rocx-errors.js/+server.roc</code>: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without <code>.js</code>.</td></tr>
 						<tr><td><code>{"errors_route! : Server.Request => Server.Response"}</code></td><td>Where the script sends an error, for <code>routes/rocx-errors/+server.roc</code>: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. Its person and session are posthog-js's, when the page runs it.</td></tr>
 						<tr><td><code>{"errors_route_for! : Server.Request, Str => Server.Response"}</code></td><td><code>errors_route!</code> for someone the app knows (<code>""</code> for nobody): their page's errors are theirs.</td></tr>
@@ -305,14 +371,16 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				The package also exposes <code>Event</code> (the <code>$exception</code> event, a tracked event and the batch body)
-				and <code>Fingerprint</code> (<code>of</code> and <code>normalized</code>), which the plugin uses and
-				its tests check.
+				The package also exposes <code>Event</code> (the <code>$exception</code> event, a tracked event and the batch body),
+				<code>Fingerprint</code> (<code>of</code> and <code>normalized</code>) and <code>AiEvents</code>
+				(<code>AiEvents.of(span)</code>: the AI's span as the event the plugin sends,
+				<code>$ai_generation</code> or <code>$ai_span</code>, or <code>NotAi</code> for any other), which the
+				plugin uses and its tests check.
 			</p>
 
 			<Heading id="tests">Its tests</Heading>
 			<ul>
-				<li><code>roc test packages/posthog/main.roc</code>: the fingerprints and the events' JSON.</li>
+				<li><code>roc test packages/posthog/main.roc</code>: the fingerprints, the events' JSON, and the AI's spans as events (a generation, a tool that failed for nobody known, a span that isn't the AI's).</li>
 				<li>
 					<code>packages/posthog/test/posthog.test.mjs</code> builds <code>example/</code>, starts it against a
 					fake PostHog, and checks that every kind of error arrives. In a browser, in each engine (Chromium,
@@ -321,7 +389,7 @@ view! = |_|
 					words, with its place and its stack, and the rejection as a <code>RangeError</code>, grouped with
 					its numbers taken out. It also covers an error tied to posthog-js's person and session, an event
 					tracked and a person identified, page views (the route's pattern, a load and a navigation in place,
-					the same visitor's id, nothing sent of an id, a query or an address, no prefetch or read counted), the per-issue cap, a resend after a 503, and a server with no
+					the same visitor's id, nothing sent of an id, a query or an address, no prefetch or read counted), a model's calls (an agent's run, a generation and a tool that failed, one trace, the person the trace's, nothing else of the request), the per-issue cap, a resend after a 503, and a server with no
 					key, which sends nothing. The job's test needs <code>DATABASE_URL</code>.
 				</li>
 			</ul>

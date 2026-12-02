@@ -6,17 +6,19 @@ import ../../../Ui/TableWrap
 import ../../../Generated/Paths
 
 ## The otel package: setting it up, every request timed by its route, the app's own counters,
-## histograms and gauges, where they are sent, the server's JSON log for a collector, how it works,
+## histograms and gauges, where they are sent, the spans of every trace, the server's JSON log for a
+## collector, how it works,
 ## its API, what it was checked against, and what it doesn't do yet: the package's reference.
 ## Static: a collector is a server.
 meta = {
 	title: "OpenTelemetry",
-	description: "The otel package for Roc Solid apps: metrics sent over OTLP to any OpenTelemetry Collector or backend, every request timed by its route, the app's own counters, histograms and gauges, and the server's JSON log for a collector to read.",
+	description: "The otel package for Roc Solid apps: metrics and traces sent over OTLP to any OpenTelemetry Collector or backend, every request timed by its route, the app's own counters, histograms and gauges, every span the app and its packages record, and the server's JSON log for a collector to read.",
 	toc: [
 		{ id: "setup", label: "Setting up" },
 		{ id: "requests", label: "Every request, timed" },
 		{ id: "instruments", label: "Measuring your own" },
 		{ id: "where", label: "Where they go" },
+		{ id: "traces", label: "Traces" },
 		{ id: "logs", label: "Logs" },
 		{ id: "how", label: "How it works" },
 		{ id: "api", label: "Its API" },
@@ -30,16 +32,17 @@ view! = |_|
 		<NoHydration>
 			<PageHero
 				kicker={[<>{"The ecosystem · "}</>, <code>packages/otel</code>]}
-				title="Metrics and logs, for any OpenTelemetry backend"
+				title="Metrics, traces and logs, for any OpenTelemetry backend"
 			>
-				Time every request by its route, count what your app cares about, and send it over OTLP to an
-				OpenTelemetry Collector or a backend that accepts it (Grafana Cloud, Honeycomb, Datadog, and
-				others). For logs, a collector reads the server's JSON log; the app adds nothing.
+				Time every request by its route, count what your app cares about, send every span of every trace
+				(each request, each job, each call to a model), all over OTLP to an OpenTelemetry Collector or a
+				backend that accepts it (Grafana Cloud, Honeycomb, Datadog, and others). For logs, a collector
+				reads the server's JSON log; the app adds nothing.
 			</PageHero>
 			<p>
 				OpenTelemetry is the standard most monitoring tools accept. The
 				<a href={Paths.examples_uptime}>uptime example</a> uses this package: a histogram of each check's
-				latency, and a gauge of whether each monitor is up.
+				latency, a gauge of whether each monitor is up, and its requests' and jobs' spans.
 			</p>
 
 			<Heading id="setup">Setting up</Heading>
@@ -61,7 +64,8 @@ view! = |_|
 				</li>
 			</ol>
 			<p>
-				Once started, the plugin logs where the metrics go (the <code>otel.metrics</code> check). Without the
+				Once started, the plugin logs where the metrics go and where the spans go (the
+				<code>otel.metrics</code> and <code>otel.traces</code> checks). Without the
 				plugin in the app's list, <code>Otel.record!</code> measures nothing, and says so once on the log.
 				The package's <code>example/</code> does all of this (<code>rocx dev</code>):
 				<code>{"GET /hello/<name>"}</code> counts <code>app.greetings</code>.
@@ -151,6 +155,72 @@ view! = |_|
 				develop.
 			</p>
 
+			<Heading id="traces">Traces</Heading>
+			<p>
+				Every span the app and its packages record is sent too, with nothing more to set up. A span is a
+				piece of work, timed and named, inside the trace it belongs to. The server platform keeps each
+				call's trace (its <code>Trace</code> module, in the
+				<a href={"${Paths.platform_reference}#system"}>platform reference</a>), so no one passes ids
+				around:
+			</p>
+			<ul>
+				<li>
+					<strong>Each request</strong> is a span, named by its method and route (<code>{"GET /posts/[id]"}</code>,
+					never the path), with <code>http.request.method</code>, <code>http.route</code>,
+					<code>url.path</code> and <code>http.response.status_code</code>; an error from 500. A request with
+					a <code>traceparent</code> header (W3C Trace Context) continues that trace.
+				</li>
+				<li>
+					<strong>Each job</strong> (<a href={Paths.ecosystem_jobs}>packages/jobs</a>) is a span,
+					<code>{"job <kind>"}</code>, in the trace of the request that queued it.
+				</li>
+				<li>
+					<strong>Each call to a model</strong> (<a href={Paths.ecosystem_ai}>packages/ai</a>) is a span,
+					<code>{"chat <model>"}</code>, with its tokens and cost, inside its run's and beside its tools'.
+				</li>
+				<li>
+					<strong>The app's own</strong>: <code>Trace.span!</code> around a piece of work, the child of the
+					current span.
+				</li>
+			</ul>
+			<Code
+				title="Anywhere on the server"
+				source={"Trace.baggage!([(\"enduser.id\", Text(member.id))])   # who the trace is for: every span of it carries it\nmade = Trace.span!(\"invoice\", [(\"invoice.lines\", Int(List.len(lines).to_i64()))], || Invoices.make!(order))\nTrace.failed!(\"the card was declined\")              # the current span is an error, saying why"}
+				numbers={Bool.False}
+			/>
+			<p>
+				The plugin sends the spans that finished every five seconds, and once more as the server stops, over
+				OTLP/HTTP in JSON to the endpoint with <code>/v1/traces</code> (or
+				<code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code>), 512 at most a request. Each span's kind is
+				<code>SERVER</code> for a request, <code>CLIENT</code> for a call to a model, and
+				<code>INTERNAL</code> for the rest; a span that failed has the status <code>ERROR</code>, with why.
+				The resource is the metrics' (<code>service.name</code> and the rest).
+			</p>
+			<TableWrap>
+				<table>
+					<thead><tr><th>Variable</th><th>What it sets</th></tr></thead>
+					<tbody>
+						<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code></td><td>the full URL spans go to, instead of the endpoint with <code>/v1/traces</code></td></tr>
+						<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_HEADERS</code></td><td>the spans' own headers, <code>name=value,…</code>; else the metrics' (<code>OTEL_EXPORTER_OTLP_HEADERS</code>, or the plugin's <code>headers!</code>)</td></tr>
+						<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_TIMEOUT</code></td><td>milliseconds a send may take (10000)</td></tr>
+						<tr><td><code>OTEL_TRACES_EXPORTER=none</code></td><td>spans off, metrics on (and <code>OTEL_METRICS_EXPORTER=none</code> the other way round)</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				With no endpoint, or <code>OTEL_SDK_DISABLED=true</code>, spans are off: the plugin doesn't ask for
+				them, and a span costs its ids and a clock read. At start the <code>otel.traces</code> check logs
+				where the spans go (<code>{"traces sent to <endpoint>"}</code>) or that they are off. A send that
+				fails, or that the collector refuses, is a warning on the log, and those spans are gone. The server
+				keeps the newest 4,096 finished spans between two sends; past that the oldest go, and the log says
+				how many (<code>otel: spans were dropped</code>).
+			</p>
+			<p>
+				A span's attributes go wherever it is sent, so nothing private belongs in them: packages/ai records
+				no prompt and no answer. A line on the server's log written inside a span has its
+				<code>trace_id</code> and <code>span_id</code>, so a log line and its span find each other.
+			</p>
+
 			<Heading id="logs">Logs</Heading>
 			<p>
 				Logs need nothing from this package. The server's <a href={"${Paths.platform_server}#logging"}>log</a>
@@ -188,6 +258,12 @@ view! = |_|
 				<code>Otlp</code>).
 			</p>
 			<p>
+				Spans take another way. At start, with traces on, the plugin asks the server to keep each span that
+				finishes for it (<code>Trace.subscribe!</code>), and a second loop (<code>otel.spans</code>) takes
+				them every five seconds (<code>Trace.take!</code>) and sends them (<code>Otlp.spans</code>). A
+				request records its spans as it goes and never waits for a send.
+			</p>
+			<p>
 				Counters and histograms are cumulative sums, since the loop started, so a failed send loses nothing:
 				the next carries it all, and the failure is logged as a warning (<code>otel: the metrics couldn't be
 				sent</code>, or <code>otel: the collector refused the metrics</code> with its status). A gauge is sent
@@ -215,7 +291,8 @@ view! = |_|
 						<tr><td><code>{"Metric.histogram({ name, description, unit, buckets })"}</code></td><td>A histogram: how many values fell in each bucket, how many in all, and their sum.</td></tr>
 						<tr><td><code>{"Metric.gauge({ name, description, unit })"}</code></td><td>A gauge: the last value set for each set of attributes, negative values too.</td></tr>
 						<tr><td><code>Metric.seconds</code></td><td>OpenTelemetry's buckets for durations in seconds, 5 ms to 10 s.</td></tr>
-						<tr><td><code>{"Otel.plugin({ headers! })"}</code></td><td>The plugin: reads the <code>OTEL_*</code> settings once at start (the headers from <code>headers!</code>, if the app gives it), says where the metrics go (the <code>otel.metrics</code> check, on the log), and runs the loop that adds them up and sends them.</td></tr>
+						<tr><td><code>{"Otel.plugin({ headers! })"}</code></td><td>The plugin: reads the <code>OTEL_*</code> settings once at start (the headers from <code>headers!</code>, if the app gives it), says where the metrics and the spans go (the <code>otel.metrics</code> and <code>otel.traces</code> checks, on the log), and runs the loops that add up and send the metrics (<code>otel.export</code>), and send the spans that finished (<code>otel.spans</code>).</td></tr>
+						<tr><td><code>Otlp.spans(resource, spans)</code></td><td>Spans as OTLP/HTTP JSON's body for <code>/v1/traces</code>: a request's span <code>SERVER</code>, a call to a model <code>CLIENT</code>, the rest <code>INTERNAL</code>; an error's status <code>ERROR</code>, with why.</td></tr>
 						<tr><td><code>Otel.record!(instrument, value, attributes)</code></td><td>Records a <code>Dec</code> value with <code>(key, value)</code> attributes. An attribute with an empty value is left out. Does nothing with metrics off.</td></tr>
 						<tr><td><code>{"Otel.middleware({})"}</code></td><td>Times every request it runs around (<a href="#requests">above</a>).</td></tr>
 						<tr><td><code>Otel.request_duration</code></td><td>The middleware's instrument, <code>http.server.request.duration</code>.</td></tr>
@@ -225,8 +302,9 @@ view! = |_|
 			<p>
 				The other modules are what <code>Otel</code> is built on, and what its <code>expect</code>s test:
 				<code>Points</code> (the sums: <code>Points.empty</code>, <code>Points.add</code>,
-				<code>Points.limit</code>), <code>Otlp.metrics</code> (the sums as OTLP/HTTP JSON) and
-				<code>Config.from</code> (the settings the environment gives, or <code>Err(Off)</code>).
+				<code>Points.limit</code>), <code>Otlp.metrics</code> (the sums as OTLP/HTTP JSON),
+				<code>Config.from</code> (the settings the environment gives, or <code>Err(Off)</code>) and
+				<code>Config.traces</code> (where spans go, or <code>Err(Off)</code>).
 			</p>
 
 			<Heading id="checked">Checked against</Heading>
@@ -234,11 +312,13 @@ view! = |_|
 				<li>
 					<code>roc test packages/otel/main.roc</code>: instruments, sums, buckets, gauges' last values, the
 					series limit (each instrument's), the state as JSON both ways, OTLP's JSON (sums, histograms,
-					gauges), the variables.
+					gauges), the variables, where spans go, and spans as OTLP's JSON (kinds, ids, typed attributes,
+					an error's status).
 				</li>
 				<li>
 					The uptime example's tests: the plugin sends every second to a stand-in collector; the latency
-					histogram, the request histogram, and a gauge that goes from 1 to 0.
+					histogram, the request histogram, and a gauge that goes from 1 to 0; and spans at the stand-in
+					collector, the page's named by its route.
 				</li>
 				<li>
 					The example, built native, sending to OpenTelemetry Collector 0.165.0 (<code>otlp</code> receiver,
@@ -251,9 +331,12 @@ view! = |_|
 			<Heading id="limits">Not yet</Heading>
 			<ul>
 				<li>
-					<strong>Traces.</strong> They need to know, in <code>Db.all!</code> and <code>Http.fetch!</code>,
-					which request they run for, without the app passing it by hand. Roc has no such context, so traces
-					wait on a talk with Roc's designers.
+					<strong>Spans of the platform's own effects.</strong> A database statement, a request to another
+					server and a command open no span yet, and an outgoing request doesn't send its
+					<code>traceparent</code>.
+				</li>
+				<li>
+					<strong>Sampling.</strong> Every span is sent; the server keeps the newest 4,096 between sends.
 				</li>
 				<li>Up-down counters, exemplars, and Prometheus's <code>/metrics</code> for pulling.</li>
 				<li>A job's duration and outcome (a wrapper for <code>Job.define</code>).</li>

@@ -2,6 +2,7 @@ import pf.Db
 import pf.Live
 import pf.Log
 import pf.Plugin
+import pf.Trace
 import Queue
 import Registry
 
@@ -46,7 +47,19 @@ JobWorker := [].{
 					match take!(kinds) {
 						Ok(Some(job)) => {
 							Live.publish!("rocx:jobs", "${job.id.to_str()} running")
-							finish!(job, attempt!(job, own.contains(job.kind), limit(listed_kinds, job.kind)), retry_ms, on_failed!)
+							# The job's run is a span of the trace that queued it (D-199), or the first of its own.
+							attributes = [("job.kind", Text(job.kind)), ("job.id", Int(job.id)), ("job.attempt", Int(job.attempts.to_i64_wrap()))]
+							Trace.start!(
+								{ from: job.trace, name: "job ${job.kind}", attributes },
+								|| {
+									outcome = attempt!(job, own.contains(job.kind), limit(listed_kinds, job.kind))
+									match outcome {
+										Ok({}) => {}
+										Err(why) => Trace.failed!(why)
+									}
+									finish!(job, outcome, retry_ms, on_failed!)
+								},
+							)
 							Bool.True
 						}
 						Ok(None) => Live.next!(due_in!(kinds)) != Gone
@@ -82,7 +95,7 @@ JobWorker := [].{
 }
 
 ## A job a worker has taken.
-Taken : { id : I64, kind : Str, input : Str, attempts : U64, max_attempts : U64 }
+Taken : { id : I64, kind : Str, input : Str, attempts : U64, max_attempts : U64, trace : Str }
 
 take! : List(Str) => Try([Some(Taken), None], Str)
 take! = |kinds| {
@@ -90,12 +103,12 @@ take! = |kinds| {
 	taken =
 		if Queue.lite!({}) {
 			Db.all!(
-				"update rocx_jobs set state = 'running', attempts = attempts + 1, locked_at = $2 where id = (select id from rocx_jobs where state = 'queued' and run_at <= $2 and kind in (select value from json_each($1)) order by run_at, id limit 1) returning id, kind, input, attempts, max_attempts",
+				"update rocx_jobs set state = 'running', attempts = attempts + 1, locked_at = $2 where id = (select id from rocx_jobs where state = 'queued' and run_at <= $2 and kind in (select value from json_each($1)) order by run_at, id limit 1) returning id, kind, input, attempts, max_attempts, trace",
 				[Queue.kinds(kinds), Int(Queue.now!({}))],
 			)
 		} else {
 			Db.all!(
-				"update rocx_jobs set state = 'running', attempts = attempts + 1, locked_at = now() where id = (select id from rocx_jobs where state = 'queued' and run_at <= now() and kind = any(string_to_array($1, E'\\n')) order by run_at, id for update skip locked limit 1) returning id, kind, input, attempts, max_attempts",
+				"update rocx_jobs set state = 'running', attempts = attempts + 1, locked_at = now() where id = (select id from rocx_jobs where state = 'queued' and run_at <= now() and kind = any(string_to_array($1, E'\\n')) order by run_at, id for update skip locked limit 1) returning id, kind, input, attempts, max_attempts, trace",
 				[listed(kinds)],
 			)
 		}

@@ -6,6 +6,7 @@ import pf.Middleware
 import pf.Plugin
 import pf.Server
 import pf.Time
+import pf.Trace
 import Config
 import Metric
 import Otlp
@@ -43,8 +44,8 @@ Otel := [].{
 		{
 			name: "otel",
 			starts: [|_context| started!(headers!({}))],
-			checks: [{ name: "otel.metrics", run!: |_context| checked!({}) }],
-			loops: [{ name: "otel.export", run!: |_context| exporter!({}) }],
+			checks: [{ name: "otel.metrics", run!: |_context| checked!({}) }, { name: "otel.traces", run!: |_context| traces_checked!({}) }],
+			loops: [{ name: "otel.export", run!: |_context| exporter!({}) }, { name: "otel.spans", run!: |_context| spans_exporter!({}) }],
 		}
 	}
 
@@ -124,7 +125,92 @@ started! : Str => Try({}, Str)
 started! = |headers| {
 	Plugin.keep!(headers_key, headers)
 	Plugin.keep!(on_key, if (settings!({}).is_ok()) "on" else "off")
+	# Traces (D-199): the spans that finish kept for the loop that sends them.
+	if (trace_settings!({}).is_ok()) Trace.subscribe!(subscriber) else {}
 	Ok({})
+}
+
+## The plugin's name for the spans it takes (`Trace.subscribe!`).
+subscriber : Str
+subscriber = "otel"
+
+## How often the spans that finished are sent: every five seconds (OpenTelemetry's batch processor's
+## `OTEL_BSP_SCHEDULE_DELAY`), and as the server stops.
+spans_every_ms : U64
+spans_every_ms = 5_000
+
+## The most spans one request sends: what is left goes in the next.
+spans_at_once : U64
+spans_at_once = 512
+
+## The plugin's check for traces: where the spans go, or why they don't.
+traces_checked! : {} => Try(Str, Str)
+traces_checked! = |{}|
+	match trace_settings!({}) {
+		Ok(settings) => Ok("traces sent to ${settings.endpoint}")
+		Err(Off) => Ok("traces off: no endpoint, or OTEL_SDK_DISABLED or OTEL_TRACES_EXPORTER=none says so")
+	}
+
+## Where spans go (`Config.traces`), the headers as the metrics' (the plugin's `headers!`, unless
+## `OTEL_EXPORTER_OTLP_TRACES_HEADERS` names its own).
+trace_settings! : {} => Try(Config.TraceSettings, [Off])
+trace_settings! = |{}| {
+	headers = Plugin.kept!(headers_key) ?? headers_from_env!({})
+	var $found = [("OTEL_EXPORTER_OTLP_HEADERS", headers)]
+	for name in Config.variables {
+		if name != "OTEL_EXPORTER_OTLP_HEADERS" and name != "OTEL_EXPORTER_OTLP_METRICS_HEADERS" {
+			match Env.var!(name) {
+				Ok(value) => {
+					$found = $found.append((name, value))
+				}
+				Err(NotFound) => {}
+			}
+		}
+	}
+	Config.traces($found, "unknown_service")
+}
+
+## The plugin's loop for spans, for as long as the server runs: every five seconds, and as the
+## server stops, the spans that finished sent, so many at once; spans dropped (taken too seldom)
+## said on the log.
+spans_exporter! : {} => {}
+spans_exporter! = |{}|
+	match trace_settings!({}) {
+		Err(Off) => {}
+		Ok(settings) => {
+			var $going = Bool.True
+			while $going {
+				$going = waited!(spans_every_ms)
+				taken = Trace.take!(subscriber)
+				if taken.dropped > 0 {
+					Log.warn!("otel: spans were dropped", { dropped: taken.dropped, why: "more finished between two sends than the host keeps" })
+				}
+				var $left = taken.spans
+				while !$left.is_empty() {
+					spans_sent!(settings, $left.take_first(spans_at_once))
+					$left = $left.drop_first(spans_at_once)
+				}
+			}
+		}
+	}
+
+## Sends spans to the collector; what goes wrong is logged, and those spans go.
+spans_sent! : Config.TraceSettings, List(Trace.Span) => {}
+spans_sent! = |settings, spans| {
+	body = Otlp.spans(settings.resource, spans)
+	init : Http.Init
+	init = { method: Post, headers: [{ name: "content-type", value: "application/json" }].concat(settings.headers), body: Http.bytes(body.to_utf8()), timeout_ms: settings.timeout_ms, max_bytes: 1_048_576, redirect: Manual }
+	match Http.fetch!(settings.endpoint, init) {
+		Ok(answer) =>
+			if answer.status >= 200 and answer.status < 300 {
+				{}
+			} else {
+				Log.warn!("otel: the collector refused the spans", { endpoint: settings.endpoint, status: answer.status, count: spans.len(), answer: Str.from_utf8_lossy(answer.body.take_first(300)) })
+			}
+		Err(HttpErr(why)) => Log.warn!("otel: the spans couldn't be sent", { endpoint: settings.endpoint, count: spans.len(), error: why })
+		Err(TimedOut) => Log.warn!("otel: the spans couldn't be sent", { endpoint: settings.endpoint, count: spans.len(), error: "timed out" })
+		Err(TooLarge) => Log.warn!("otel: the collector's answer was too large", { endpoint: settings.endpoint })
+	}
 }
 
 ## The plugin's check: where the metrics go, or why they don't.

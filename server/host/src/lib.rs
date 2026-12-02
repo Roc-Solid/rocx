@@ -56,6 +56,7 @@ mod settings;
 mod tcp;
 mod timers;
 mod tls;
+mod trace;
 #[cfg(feature = "wasm")]
 mod wasm;
 

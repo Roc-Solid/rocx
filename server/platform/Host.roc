@@ -354,6 +354,35 @@ Host := [].{
 
 	tcp_write! : U64, List(U8) => Try({}, Str)
 
+	## The running call's trace (D-199, `Trace`): opens a span, named, with attributes (a JSON
+	## object), the child of the current one, or the first of a trace of its own.
+	trace_open! : Str, Str => {}
+
+	## Opens a span that begins a trace of its own, or continues the one carried (what
+	## `trace_current!` gave another call; "" for none), named, with attributes.
+	trace_start! : Str, Str, Str => {}
+
+	## Closes the innermost span: it goes to every subscriber.
+	trace_close! : {} => {}
+
+	## Adds attributes (a JSON object) to the innermost span.
+	trace_set! : Str => {}
+
+	## Adds attributes (a JSON object) to the trace's baggage: every span of it carries them.
+	trace_baggage! : Str => {}
+
+	## Marks the innermost span as an error, saying why.
+	trace_fail! : Str => {}
+
+	## The current span, as text another call continues its trace from; "" outside a trace.
+	trace_current! : {} => Str
+
+	## From now on, the spans that finish are kept for this subscriber too (an exporter).
+	trace_subscribe! : Str => {}
+
+	## The spans finished since the subscriber last took them: `{"spans":[…],"dropped":n}`.
+	trace_take! : Str => Str
+
 	## Exactly so many bytes; `Err("eof")` if the connection ends first.
 	tcp_read_exactly! : U64, U64 => Try(List(U8), Str)
 

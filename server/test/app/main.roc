@@ -50,6 +50,7 @@ import pf.Plugin
 import pf.Process
 import pf.Events
 import pf.Router
+import pf.Trace
 import Samples
 import "migrations/0001_tables.sql" as tables : Str
 import "migrations/0002_note_index.sql" as note_index : Str
@@ -89,7 +90,7 @@ plugins : List(Plugin.Value(Str))
 plugins = [
 	Job.plugin(
 		{
-			jobs: [Job.handler(note_job), Job.handler(flaky_job), Job.handler(crash_job), Job.handler(mail_job), Job.handler(tick_job), Job.handler(env_job), Job.handler(twice_job), Job.handler(slow_job)],
+			jobs: [Job.handler(note_job), Job.handler(flaky_job), Job.handler(crash_job), Job.handler(mail_job), Job.handler(tick_job), Job.handler(env_job), Job.handler(twice_job), Job.handler(slow_job), Job.handler(traced_job)],
 			crons: [Cron.every("* * * * * *", tick_job, {})],
 			retry_ms: 20,
 			# Finished jobs kept an hour when done, two when failed or canceled, and swept twice a
@@ -104,7 +105,20 @@ plugins = [
 	Fixture.plugin({}),
 	Fixture.third({}),
 	Fixture.second({}),
+	traces,
 ]
+
+## Traces (D-199): every span that finishes kept for the trace tests (`/trace/taken`).
+traces : Plugin.Value(Str)
+traces = {
+	name: "traces",
+	starts: [
+		|_context| {
+			Trace.subscribe!("test")
+			Ok({})
+		},
+	],
+}
 
 ## The intervals and stop hooks the interval test starts the server with (`ROCX_TEST_INTERVALS=1`,
 ## D-151): a count every 100 ms (`interval:ticks`, in Kv); one that crashes every other run
@@ -689,6 +703,35 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(500, why)
 				Err(BadRow(why)) => text(500, why)
 			}
+		}
+
+		# ---- Traces (D-199) ----
+		# Who the trace is for, a span with a span inside it that fails, and a line on the log in the
+		# first; answers the current span as text another call continues from.
+		("GET", "/trace/work") => {
+			Trace.baggage!([("enduser.id", Text("ada"))])
+			Trace.span!(
+				"work",
+				[("work.items", Int(2)), ("work.ok", Bool(Bool.True))],
+				|| {
+					Log.info!("trace test: inside work", {})
+					Trace.span!("inner", [], || Trace.failed!("it broke on purpose"))
+				},
+			)
+			Trace.set!([("work.done", Text("yes"))])
+			text(200, Trace.current!({}))
+		}
+		# A job queued in the request's trace, which opens a span of its own as it runs.
+		("POST", "/trace/job") =>
+			match Job.enqueue!(traced_job, { run: run }, {}) {
+				Ok({}) => text(202, Trace.current!({}))
+				Err(JobErr(why)) => text(500, why)
+			}
+		# The spans finished since the last time, as the tests read them.
+		("GET", "/trace/taken") => {
+			taken = Trace.take!("test")
+			spans = taken.spans.map(|span| { trace_id: span.trace_id, span_id: span.span_id, parent_id: span.parent_id, name: span.name, error: span.error, took_ns: span.end_ns - span.start_ns, attributes: span.attributes.map(|(key, value)| { key: key, value: Trace.text(value) }) })
+			Server.response(200, [{ name: "content-type", value: "application/json" }], Json.to_str({ spans: spans, dropped: taken.dropped }))
 		}
 
 		# ---- Jobs ----
@@ -1813,6 +1856,16 @@ tick_job = Job.define(
 
 ## Writes what the environment says to the job log: a variable, and whether the server runs under
 ## `--dev`.
+## A job that opens a span as it runs: part of the trace of the request that queued it (D-199).
+traced_job : Job.Kind(_, { run : Str })
+traced_job = Job.define(
+	"traced",
+	|_context, { run }| {
+		Trace.span!("in the job", [("run", Text(run))], || {})
+		Ok({})
+	},
+)
+
 env_job : Job.Kind(_, { run : Str, name : Str })
 env_job = Job.define(
 	"env",

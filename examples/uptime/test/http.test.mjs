@@ -375,6 +375,20 @@ test("metrics reach the collector: the check latency histogram, and the up/down 
 	target.status = 200;
 });
 
+test("spans go to the collector (D-199): a page's request named by its route, a SERVER span with its status, and the service's name", async () => {
+	await app.client().get("/");
+	const spans = () => target.traces.flatMap((body) => body.resourceSpans.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans)));
+	const deadline = Date.now() + 15_000;
+	while (!spans().some((span) => span.name === "GET /") && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
+	const page = spans().find((span) => span.name === "GET /");
+	assert.ok(page, spans().map((span) => span.name).join(", "));
+	assert.equal(page.kind, 2, "a request answered is a SERVER span");
+	assert.match(page.traceId, /^[0-9a-f]{32}$/);
+	assert.ok(page.attributes.some((attribute) => attribute.key === "http.response.status_code" && attribute.value.intValue === "200"));
+	assert.ok(page.attributes.some((attribute) => attribute.key === "http.route" && attribute.value.stringValue === "/"));
+	assert.ok(JSON.stringify(target.traces).includes('"acme-status"'), "the service's name, the metrics' resource");
+});
+
 test("the admin's session outlives a restart: it is kept in the database, not in the server's memory", async () => {
 	const person = await admin(app);
 	app = await running.restart();

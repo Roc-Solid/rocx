@@ -4625,6 +4625,72 @@ pub struct HostTcpWriteArgs {
     pub arg1: RocListWith<u8, false>,
 }
 
+/// Arguments for Host.trace_baggage!
+/// Roc signature: Str => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTraceBaggageArgs {
+    pub arg0: RocStr,
+}
+
+/// Arguments for Host.trace_fail!
+/// Roc signature: Str => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTraceFailArgs {
+    pub arg0: RocStr,
+}
+
+/// Arguments for Host.trace_open!
+/// Roc signature: Str, Str => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTraceOpenArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+}
+
+/// Arguments for Host.trace_set!
+/// Roc signature: Str => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTraceSetArgs {
+    pub arg0: RocStr,
+}
+
+/// Arguments for Host.trace_start!
+/// Roc signature: Str, Str, Str => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTraceStartArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+    pub arg2: RocStr,
+}
+
+/// Arguments for Host.trace_subscribe!
+/// Roc signature: Str => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTraceSubscribeArgs {
+    pub arg0: RocStr,
+}
+
+/// Arguments for Host.trace_take!
+/// Roc signature: Str => Str
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTraceTakeArgs {
+    pub arg0: RocStr,
+}
+
 /// Arguments for Host.wasm_migrate!
 /// Roc signature: Str, Str, Str => Try({}, Str)
 /// Refcounted fields are owned by the hosted function.
@@ -7278,6 +7344,68 @@ unsafe extern "C" {
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_tcp_write(arg0: u64, arg1: RocListWith<u8, false>) -> HostBlobCheckResult;
+
+    /// Hosted symbol for Host.trace_baggage!
+    /// Roc signature: Str => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    pub fn roc_host_trace_baggage(arg0: RocStr);
+
+    /// Hosted symbol for Host.trace_close!
+    /// Roc signature: {} => {}
+    pub fn roc_host_trace_close();
+
+    /// Hosted symbol for Host.trace_current!
+    /// Roc signature: {} => Str
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_trace_current() -> RocStr;
+
+    /// Hosted symbol for Host.trace_fail!
+    /// Roc signature: Str => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    pub fn roc_host_trace_fail(arg0: RocStr);
+
+    /// Hosted symbol for Host.trace_open!
+    /// Roc signature: Str, Str => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    pub fn roc_host_trace_open(arg0: RocStr, arg1: RocStr);
+
+    /// Hosted symbol for Host.trace_set!
+    /// Roc signature: Str => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    pub fn roc_host_trace_set(arg0: RocStr);
+
+    /// Hosted symbol for Host.trace_start!
+    /// Roc signature: Str, Str, Str => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    ///     unsafe { arg2.decref(roc_host); }
+    pub fn roc_host_trace_start(arg0: RocStr, arg1: RocStr, arg2: RocStr);
+
+    /// Hosted symbol for Host.trace_subscribe!
+    /// Roc signature: Str => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    pub fn roc_host_trace_subscribe(arg0: RocStr);
+
+    /// Hosted symbol for Host.trace_take!
+    /// Roc signature: Str => Str
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_trace_take(arg0: RocStr) -> RocStr;
 
     /// Hosted symbol for Host.wasm_migrate!
     /// Roc signature: Str, Str, Str => Try({}, Str)

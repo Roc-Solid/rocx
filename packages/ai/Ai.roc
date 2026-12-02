@@ -5,6 +5,7 @@ import pf.Log
 import openapi.OpenApi
 import pf.Plugin
 import pf.Time
+import pf.Trace
 import crypto.Base64
 import tools.Content
 import tools.JsonValue
@@ -264,6 +265,27 @@ Ai := [].{
 	## then. An agent used as a tool answers its caller this, so its caller counts what it cost.
 	run_with_cost! : Request, List(Tool(ctx)), ctx, (Heard => Try({}, err)) => { result : Try(Reply, Problem(err)), cost_usd : Dec }
 	run_with_cost! = |request, tools, context, heard!| {
+		# The run is a span (D-199): `invoke_agent <label>`, its turns and tools inside it.
+		named = if (request.label.is_empty()) "invoke_agent" else "invoke_agent ${request.label}"
+		agent = if (request.label.is_empty()) [] else [("gen_ai.agent.name", Text(request.label))]
+		Trace.span!(
+			named,
+			[("gen_ai.operation.name", Text("invoke_agent")), ("gen_ai.provider.name", Text("anthropic"))].concat(agent),
+			|| {
+				ran = run_untraced!(request, tools, context, heard!)
+				Trace.set!([("rocx.ai.cost_usd", Float(ran.cost_usd))])
+				match ran.result {
+					Ok(reply) => Trace.set!(usage_attributes(reply.usage).append(("gen_ai.response.model", Text(reply.model))))
+					Err(problem) => Trace.failed!(Ai.explain(problem))
+				}
+				ran
+			},
+		)
+	}
+
+	## `run_with_cost!` without its span.
+	run_untraced! : Request, List(Tool(ctx)), ctx, (Heard => Try({}, err)) => { result : Try(Reply, Problem(err)), cost_usd : Dec }
+	run_untraced! = |request, tools, context, heard!| {
 		settings = settings!({})
 		if settings.key.is_empty() {
 			return { result: Err(NoKey), cost_usd: 0.0 }
@@ -556,7 +578,20 @@ tool_json = |tool| {
 ## A tool the model asked for, run: its result, as the next turn sends it back, and what running
 ## it cost (an agent's calls; 0 for any other tool).
 called! : List(Tool(ctx)), ctx, { id : Str, name : Str, input : Try(JsonValue, [InvalidJson(Str)]) }, Bool, (Ai.Heard => Try({}, err)) => { result : JsonValue, cost_usd : Dec }
-called! = |tools, context, call, updates, heard!| {
+called! = |tools, context, call, updates, heard!|
+	# A tool's run is a span (D-199): `execute_tool <name>`.
+	Trace.span!(
+		"execute_tool ${call.name}",
+		[("gen_ai.operation.name", Text("execute_tool")), ("gen_ai.tool.name", Text(call.name)), ("gen_ai.tool.call.id", Text(call.id))],
+		|| {
+			ran = called_untraced!(tools, context, call, updates, heard!)
+			if (ran.cost_usd > 0) Trace.set!([("rocx.ai.cost_usd", Float(ran.cost_usd))]) else {}
+			ran
+		},
+	)
+
+called_untraced! : List(Tool(ctx)), ctx, { id : Str, name : Str, input : Try(JsonValue, [InvalidJson(Str)]) }, Bool, (Ai.Heard => Try({}, err)) => { result : JsonValue, cost_usd : Dec }
+called_untraced! = |tools, context, call, updates, heard!| {
 	answered = |content, error|
 		JsonValue.object_of([
 			("type", Ok(String("tool_result"))),
@@ -629,7 +664,54 @@ text_block = |said| Object([("type", String("text")), ("text", String(said))])
 ## anything was heard, is tried again, twice, after what the API's `retry-after` says (a minute at
 ## most; else half a second, then a second).
 turn! : Settings, Str, Str, Str, Str, (Turn.Heard => Try({}, err)) => Try(Turn, Ai.Problem(err))
-turn! = |settings, model, betas, label, body, heard!| {
+turn! = |settings, model, betas, label, body, heard!|
+	# A call to the model is a span (D-199): `chat <model>`, with what it used and cost.
+	Trace.span!(
+		"chat ${model}",
+		[("gen_ai.operation.name", Text("chat")), ("gen_ai.provider.name", Text("anthropic")), ("gen_ai.request.model", Text(model))].concat(if (label.is_empty()) [] else [("rocx.ai.label", Text(label))]),
+		|| {
+			done = attempts!(settings, model, betas, label, body, heard!)
+			match done {
+				Ok(turn) =>
+					Trace.set!(
+						usage_attributes(Turn.usage_of(turn)).concat([
+							("gen_ai.response.model", Text(Turn.model_of(turn))),
+							("gen_ai.response.finish_reasons", Json(Json.to_str([stop_word(Turn.stop_of(turn))]))),
+							("rocx.ai.cost_usd", Float(cost_of(turn))),
+						]),
+					)
+				Err(problem) => Trace.failed!(Ai.explain(problem))
+			}
+			done
+		},
+	)
+
+## A turn's tokens as OpenTelemetry's GenAI attributes: those read from the prompt's cache and
+## written to it apart from the rest of the input, as Anthropic counts them.
+usage_attributes : Turn.Usage -> List((Str, Trace.Value))
+usage_attributes = |usage| [
+	("gen_ai.usage.input_tokens", Int(usage.input.to_i64_wrap())),
+	("gen_ai.usage.output_tokens", Int(usage.output.to_i64_wrap())),
+	("gen_ai.usage.cache_read.input_tokens", Int(usage.cache_read.to_i64_wrap())),
+	("gen_ai.usage.cache_creation.input_tokens", Int(usage.cache_write.to_i64_wrap())),
+]
+
+## Why a turn stopped, as the API says it.
+stop_word : Turn.Stop -> Str
+stop_word = |stop|
+	match stop {
+		EndTurn => "end_turn"
+		MaxTokens => "max_tokens"
+		StopSequence => "stop_sequence"
+		ToolUse => "tool_use"
+		PauseTurn => "pause_turn"
+		Refusal(_) => "refusal"
+		Other(reason) => reason
+	}
+
+## `turn!` without its span: the attempts.
+attempts! : Settings, Str, Str, Str, Str, (Turn.Heard => Try({}, err)) => Try(Turn, Ai.Problem(err))
+attempts! = |settings, model, betas, label, body, heard!| {
 	var $attempt = 0
 	var $last = Err(Broken("no attempt"))
 	while $attempt <= 2 {

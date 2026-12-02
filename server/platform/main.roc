@@ -72,7 +72,7 @@ platform ""
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Transition, Wasm]
+	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Trace, Transition, Wasm]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -202,6 +202,15 @@ platform ""
 		"roc_host_tcp_read_within": Host.tcp_read_within!,
 		"roc_host_tcp_start_tls": Host.tcp_start_tls!,
 		"roc_host_tcp_write": Host.tcp_write!,
+		"roc_host_trace_baggage": Host.trace_baggage!,
+		"roc_host_trace_close": Host.trace_close!,
+		"roc_host_trace_current": Host.trace_current!,
+		"roc_host_trace_fail": Host.trace_fail!,
+		"roc_host_trace_open": Host.trace_open!,
+		"roc_host_trace_set": Host.trace_set!,
+		"roc_host_trace_start": Host.trace_start!,
+		"roc_host_trace_subscribe": Host.trace_subscribe!,
+		"roc_host_trace_take": Host.trace_take!,
 		"roc_host_wasm_migrate": Host.wasm_migrate!,
 		"roc_host_wasm_respond": Host.wasm_respond!,
 		"roc_host_zone_offset": Host.zone_offset!,
@@ -299,6 +308,7 @@ import Submissions
 import Tcp
 import Time
 import Title
+import Trace
 import Search
 import Leave
 import Navigate

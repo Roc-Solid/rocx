@@ -19,6 +19,15 @@ the address nor the browser's words are kept, and PostHog's own look-up of a pla
 A page that runs posthog-js (for session replay, with the reader's consent) has its errors tied
 to the person and the session posthog-js has, so an issue in PostHog links to the replay.
 
+And it sends a model's calls to [PostHog's AI observability](https://posthog.com/docs/ai-observability),
+from the spans packages/ai records (the server platform's `Trace`, D-199), with nothing for the app
+to do but say who: a call to the model is an `$ai_generation` (its model, tokens in, out and from
+the cache, cost, time and why it stopped), a tool's run and an agent's an `$ai_span`, each with its
+trace, span and parent, so PostHog draws a run as a tree and adds up what it cost. Who it was for
+is the trace's `enduser.id` (`Trace.baggage!([("enduser.id", Text(member.id))])`; else nobody,
+and no person). What was asked and answered isn't sent; no other span goes to PostHog
+(packages/otel sends a trace whole, to a collector).
+
 The docs site's [PostHog page](https://roc-solid.github.io/ecosystem/posthog) is the reference: what
 it reports and the events it sends, how errors are grouped into issues, its limits and tests, and a
 daily digest that reads them.
@@ -96,7 +105,7 @@ All of it is in the `PostHog` module (`import posthog.PostHog`).
 
 | Function | What it does |
 | --- | --- |
-| `plugin : Options -> Plugin.Value(context)` | The plugin: an interval that sends what was kept (and a last send as the server stops, `Process`), and a check that logs, once the server has started, where errors go or `off: no POSTHOG_KEY` (`posthog.reporting`). No routes (D-116): the two below are the app's. |
+| `plugin : Options -> Plugin.Value(context)` | The plugin: an interval that sends what was kept (and a last send as the server stops, `Process`), the AI's spans among it (`AiEvents`), and a check that logs, once the server has started, where errors go or `off: no POSTHOG_KEY` (`posthog.reporting`). No routes (D-116): the two below are the app's. |
 | `script_route : Server.Request -> Server.Response` | The page's script, for `routes/rocx-errors.js/+server.roc`: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without `.js`. |
 | `errors_route! : Server.Request => Server.Response` | Where the script sends an error, for `routes/rocx-errors/+server.roc`: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. The error is the person posthog-js names, when the page runs it, and in its session. |
 | `errors_route_for! : Server.Request, Str => Server.Response` | `errors_route!`, for someone the app knows (`""` for nobody): their page's errors are theirs. |
@@ -107,6 +116,9 @@ All of it is in the `PostHog` module (`import posthog.PostHog`).
 | `track! : Str, Str, properties => {}` | Tracks an event: who (as the app names them; `""` for nobody known, whose event makes no person), its name, and its properties (a record: `{ org: org }`, since `{ org }` alone is a block that answers `org`; properties that aren't a record go, said on the log). |
 | `identify! : Str, properties => {}` | Sets properties on someone's person (`$identify` with `$set`); nothing for `""`. |
 | `pageviews : (context -> Str) -> Middleware(context, context)` | Tracks every page a browser loads or navigates to in place (not a prefetch, a read, or an answer but 200) as a `$pageview`: the route's pattern, the host, where the visitor came from (another site's origin or `$direct`), `navigation` (`load` or `in place`), the browser's user agent; who, from the context, or the day's visitor. |
+
+`AiEvents.of(span)` is the AI's span as the event the plugin sends (`$ai_generation` or `$ai_span`),
+or `NotAi` for any other.
 
 ## On a phone
 

@@ -51,6 +51,19 @@ plugins: [Ai.plugin({ model: Sonnet })]
 summary = Ai.ask!({ prompt: note.body, model: Haiku })?.text
 ```
 
+## Traces
+
+Every run and every call to the model is a span of the call's trace (D-199, the server platform's
+`Trace`), with nothing for the app to do: `invoke_agent <label>` around a run, `chat <model>` around
+each call to the model, `execute_tool <name>` around each tool. A call's span says what
+OpenTelemetry's GenAI conventions name: `gen_ai.request.model`, `gen_ai.response.model`, the tokens
+(`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`,
+`gen_ai.usage.cache_creation.input_tokens`), `gen_ai.response.finish_reasons`, and what it cost
+(`rocx.ai.cost_usd`); a run's, what it all cost and an error if it failed. What was asked and
+answered isn't in them. packages/otel sends them to a collector, and packages/posthog sends them as
+PostHog's AI observability; who a run was for is the trace's `enduser.id`
+(`Trace.baggage!([("enduser.id", Text(member.id))])`).
+
 ## API
 
 | Module | What it is |

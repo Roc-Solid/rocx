@@ -69,6 +69,7 @@ The Rust host (`host/src/`):
 | `settings.rs` | What the server was started with, for Roc (`Host.setting!`). |
 | `dotenv.rs` | The file `--env-file` names, read into the environment as the server starts (D-088, D-098). |
 | `logging.rs` | The log: one queue, one writer thread, pretty or JSON lines. |
+| `trace.rs` | Traces (D-199): each call's spans (kept in its context, so they pause and resume with it), W3C `traceparent`, and the finished spans each exporter takes. |
 | `roc_platform_abi.rs` | Glue generated from `platform/main.roc` (`just glue`). Don't edit it. |
 
 The platform's Roc (`platform/`):
@@ -1740,6 +1741,45 @@ server that couldn't start, before an abort (a crash outside a guarded call, out
 a panic (itself an event, `rocx server: the host panicked`). `--help` prints its usage as plain
 text.
 
+## Traces: `Trace` (D-199)
+
+Every call into Roc carries its trace, kept by the host in the call's context, so no one passes ids
+around. Packages record spans where their work happens, and an exporter (packages/otel over OTLP;
+packages/posthog for the AI's) takes the finished ones and sends them.
+
+```roc
+# who the trace is for, in one place: every span of it carries it, in the jobs it queues too
+Trace.baggage!([("enduser.id", Text(member.id))])
+
+# a span around work, the child of the current one; its answer is the function's
+made = Trace.span!("invoice", [("invoice.lines", Int(List.len(lines).to_i64()))], || Invoices.make!(order))
+
+# what went wrong, on the current span
+Trace.failed!("the card was declined")
+```
+
+- **A request** is a span of its own, `http.request`: named `<method> <route>` (the generated
+  program sets `http.route`, the route's pattern, never its path), with `http.request.method`,
+  `url.path` and the answer's `http.response.status_code`, an error from 500. It closes when the
+  answer is made, the page rendered. A request with a `traceparent` header (W3C Trace Context)
+  continues that trace.
+- **A call run inside another** (`Plugin.isolated!`, so a job's run) is part of its caller's trace:
+  its first span is the child of the caller's current one.
+- **Any other call** (a loop, an interval's tick, a start) has no trace until it opens a span, which
+  starts one. `Trace.start!({ from, name, attributes }, run!)` opens a span that begins a trace of
+  its own, or continues the one `from` carries (`Trace.current!` in another call): packages/jobs
+  keeps it with each job it queues and runs the job in it, so a request and its jobs are one trace.
+- **The log**: a line written inside a span has `trace_id` and `span_id` among its fields.
+- **Attributes** are pairs, a name (dotted, as OpenTelemetry's: `http.route`) and a `Trace.Value`:
+  `Text`, `Int`, `Float` (a `Dec`), `Bool` or `Json`. Nothing private belongs in them: a span goes
+  wherever an exporter sends it.
+- **Exporters**: a plugin's start subscribes (`Trace.subscribe!(name)`), its loop takes what
+  finished since (`Trace.take!(name)`: the spans, oldest first, and how many were dropped). The host
+  keeps the newest 4,096 for each subscriber. With none, a span is its ids and a clock read, and is
+  gone as it closes.
+- A span still open when its call ends (a crash, a cut-off) is closed then, as an error. The
+  platform's own effects (a query, a request to another server, a command) open no spans yet.
+
 ## Plugins: `Plugin` (D-033)
 
 A plugin is what a package adds to an app, as one value the app lists.
@@ -2189,6 +2229,9 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
   (a phone's Display P3, with its ICC profile) comes out slightly paler. No AVIF, no HEIC (an
   iPhone's own format), and no photos of other sites (a list of allowed hosts would let them in).
 - A stack overflow in Roc still ends the process.
+- Traces (D-199): the platform's own effects (a query, a request to another server, a command) open
+  no spans, an outgoing request doesn't send its `traceparent`, and a trace isn't sampled: every
+  span is kept for every subscriber, the newest 4,096.
 - The engine's server mode (D-158) is tested through the pages it writes (site/test, test/e2e, the
   server's tests) and its writer's own cargo tests, not on its own. Reading the code found a few
   cases where it does otherwise than signals.rs did, none met by the site or the examples: a list

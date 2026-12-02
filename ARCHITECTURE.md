@@ -171,6 +171,12 @@ middleware runs as for any client. Before `</body>` the HTML gets the flash the 
 plugins' scripts, and `<script type="module" data-rocx src="/rocx/start.js?v=…">`. A redirect a
 read meets, or a `<Navigate>`, makes the whole page that redirect.
 
+The call that answers is a trace's span (D-199), `http.request`, opened as it starts (continuing a
+`traceparent` header's trace) and closed once the answer is made, named by the route the generated
+program sets. Spans a package or the app opens (`Trace.span!`) nest in it, a call run inside it
+(`Plugin.isolated!`, a job's run) inherits it, and the finished ones go to each exporter that
+subscribed (`Trace.take!`): `server/host/src/trace.rs`, in the call's context.
+
 ## A page's life in the browser
 
 1. **Load.** `start.js` fetches `app.wasm` with its own `?v=` (both kept a year by the browser) and
@@ -364,6 +370,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-184 Other apps' server halves: `Wasm`, a module's contract, migrations at deploy, precompiled modules (changed by D-186)
 - D-185 A server runs programs and uses files: `Cmd` and `File`
 - D-186 A hosted app's instance, one a space, and what isn't used let go of
+- D-199 Traces: each call carries its trace, and packages record spans that exporters send
 
 ### Databases
 

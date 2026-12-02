@@ -431,3 +431,46 @@ test("each turn is logged: its model, why it stopped, its tokens, what they cost
 	const line = JSON.stringify(turns[0]);
 	for (const part of ['"model":"claude-opus-5-5"', '"input":25', '"output":42', '"cache_read":12', '"cost_usd":0.0009424']) assert.ok(line.includes(part), line);
 });
+
+test("a run's spans (D-199): the assistant's run, each call to the model and each tool, the agent it uses as a tool inside its tool's span, with the GenAI attributes and what each cost", async () => {
+	await app.client().get("/api/spans");
+	api.turn({ blocks: [{ type: "tool_use", id: "toolu_s1", name: "notes_keeper", input: { task: "Add a note: Buy rice" } }], stop: "tool_use" });
+	api.turn({ blocks: [{ type: "tool_use", id: "toolu_s2", name: "add_note", input: { text: "Buy rice" } }], stop: "tool_use" });
+	api.turn({ blocks: [{ type: "text", text: "Added a note: Buy rice." }] });
+	api.turn({ blocks: [{ type: "text", text: "Noted: buy rice." }] });
+	const heard = await say(app.client(), "spans", "Remember to buy rice");
+	assert.equal(heard.at(-1).done, true);
+	// Each read takes what finished since the last: gathered until the run's own span is in.
+	const spans = [];
+	await until(async () => {
+		spans.push(...(await app.client().get("/api/spans")).json());
+		return spans.some((span) => span.name === "invoke_agent assistant");
+	}, { what: "the run's spans" });
+	const value = (span, key) => span.attributes.find((each) => each.key === key)?.value;
+	// The run's trace (the spans' reads are requests, each a trace of its own).
+	const [assistant] = spans.filter((span) => span.name === "invoke_agent assistant");
+	const ours = spans.filter((span) => span.trace_id === assistant.trace_id);
+	const named = (name) => ours.filter((span) => span.name === name);
+	const [keeper] = named("invoke_agent notes_keeper");
+	const [tool] = named("execute_tool notes_keeper");
+	const [add] = named("execute_tool add_note");
+	const chats = named("chat claude-opus-5-5");
+	assert.ok(keeper && tool && add, ours.map((span) => span.name).join(", "));
+	assert.equal(chats.length, 4, "a span for each call to the model");
+	assert.equal(tool.parent_id, assistant.span_id, "the tool is the assistant's");
+	assert.equal(keeper.parent_id, tool.span_id, "the agent used as a tool runs inside its tool's span");
+	assert.equal(add.parent_id, keeper.span_id);
+	assert.deepEqual(chats.map((chat) => chat.parent_id).sort(), [assistant.span_id, assistant.span_id, keeper.span_id, keeper.span_id].sort());
+	const [first] = chats;
+	assert.equal(value(first, "gen_ai.operation.name"), "chat");
+	assert.equal(value(first, "gen_ai.provider.name"), "anthropic");
+	assert.equal(value(first, "gen_ai.request.model"), "claude-opus-5-5");
+	assert.equal(value(first, "gen_ai.usage.input_tokens"), "25");
+	assert.equal(value(first, "gen_ai.usage.output_tokens"), "42");
+	assert.equal(value(first, "gen_ai.usage.cache_read.input_tokens"), "12");
+	assert.equal(value(first, "rocx.ai.cost_usd"), "0.0009424");
+	assert.equal(value(assistant, "gen_ai.agent.name"), "assistant");
+	assert.equal(value(assistant, "rocx.ai.cost_usd"), "0.0037696", "the run's cost counts its agent's");
+	assert.equal(value(add, "gen_ai.tool.name"), "add_note");
+	assert.ok(!JSON.stringify(ours).includes("Buy rice"), "what was asked and answered isn't in a span");
+});

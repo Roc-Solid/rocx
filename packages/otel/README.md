@@ -1,10 +1,12 @@
 # otel
 
-OpenTelemetry for Roc Solid apps: **metrics** sent over OTLP, and **logs** read from the server's
-JSON log. The middleware times every request by its route, and the app records numbers of its own.
-Everything goes to any OpenTelemetry Collector, or to a backend that accepts OTLP/HTTP (Grafana
-Cloud, Honeycomb, Datadog, and others). Traces come later. `examples/uptime` uses it for each
-check's latency and each monitor's state.
+OpenTelemetry for Roc Solid apps: **metrics** and **traces** sent over OTLP, and **logs** read from
+the server's JSON log. The middleware times every request by its route, and the app records numbers
+of its own; every span the app and its packages record (the server platform's `Trace`, D-199: each
+request, each job, each call to a model) is sent as it finishes. Everything goes to any
+OpenTelemetry Collector, or to a backend that accepts OTLP/HTTP (Grafana Cloud, Honeycomb, Datadog,
+and others). `examples/uptime` uses it for each check's latency and each monitor's state, and its
+requests' and jobs' spans.
 
 The docs site's [OpenTelemetry page](https://roc-solid.github.io/ecosystem/otel) is the reference:
 every request timed, the app's own instruments, where they go, the collector's configuration for
@@ -48,6 +50,9 @@ app's `.env` too). **With no endpoint, metrics are off**: nothing is measured, k
 | `OTEL_METRIC_EXPORT_INTERVAL` | Milliseconds between sends (60000, at least 1000). |
 | `OTEL_METRIC_EXPORT_TIMEOUT` | Milliseconds a send may take (30000). |
 | `OTEL_SDK_DISABLED=true`, `OTEL_METRICS_EXPORTER=none` | Off. |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Where spans go, instead of the endpoint with `/v1/traces`. With no endpoint, spans are off: none is kept for the plugin. |
+| `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | The spans' own headers (else the metrics'), and the milliseconds a send may take (10000). Spans go every five seconds, and as the server stops, 512 at most a request. |
+| `OTEL_TRACES_EXPORTER=none` | Spans off, metrics on. |
 
 ## API
 
@@ -57,7 +62,8 @@ app's `.env` too). **With no endpoint, metrics are off**: nothing is measured, k
 | `Metric.histogram({ name, description, unit, buckets })` | A histogram: how many values fell in each bucket (`buckets` are upper bounds, smallest first; a value past every bound goes in the last), how many in all, and their sum. |
 | `Metric.gauge({ name, description, unit })` | A gauge: the last value set for each set of attributes, negative values too. |
 | `Metric.seconds` | OpenTelemetry's buckets for durations in seconds, 5 ms to 10 s. |
-| `Otel.plugin({ headers! })` | The plugin: reads the `OTEL_*` settings once at start (the headers from `headers!`, if the app gives it), says where the metrics go (the `otel.metrics` check, on the log), and runs the loop that adds them up and sends them. |
+| `Otel.plugin({ headers! })` | The plugin: reads the `OTEL_*` settings once at start (the headers from `headers!`, if the app gives it), says where the metrics and the spans go (the `otel.metrics` and `otel.traces` checks, on the log), and runs the loops that add up and send the metrics, and send the spans that finished. |
+| `Otlp.spans(resource, spans)` | Spans as OTLP/HTTP JSON's body for `/v1/traces`: a request's span `SERVER`, a call to a model `CLIENT`, the rest `INTERNAL`; an error's status `ERROR`, with why. |
 | `Otel.record!(instrument, value, attributes)` | Records a `Dec` value with `(key, value)` attributes. An attribute with an empty value is left out. Does nothing with metrics off. |
 | `Otel.middleware({})` | Times every request it runs around, as `http.server.request.duration`. |
 | `Otel.request_duration` | The middleware's instrument, `http.server.request.duration`. |

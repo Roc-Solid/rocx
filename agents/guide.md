@@ -270,6 +270,12 @@ folder's path, behind that folder's middleware: `mount = Jobs.mount({ back: { la
 package's README says what it adds, the settings it reads and the route files it wants. Import a
 package's module by its name (`import auth.Auth`); never copy a package's code into the app.
 
+Every request, job and call to a model is a span of a trace the platform carries (`Trace`, D-199):
+say who it is for once, in the middleware that knows (`Trace.baggage!([("enduser.id",
+Text(member.id))])`), and wrap the app's own slow steps in `Trace.span!(name, attributes, || …)`.
+packages/otel sends the spans to a collector, packages/posthog a model's calls to PostHog's AI
+observability. Never put prompts, bodies or addresses in a span's attributes.
+
 packages/auth can keep the app's users (`Auth.user_for!` in the app's `admit!`, `Auth.user!`;
 `rocx new`'s template still keeps a `users` table of its own) and their roles (`Roles.current!`).
 What a user may do is the app's own pure function of what the request knows

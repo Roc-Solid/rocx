@@ -1,7 +1,8 @@
 // What the app's tests share: the app, built once for all of a run's files (packages/testing's
 // buildForTests), its server started on a SQLite file of its own with its static files and an admin
 // password, and a fake target: an HTTP server that answers 200 or 500 as a test says, and doubles
-// as an OpenTelemetry collector (`POST /v1/metrics`), so checks and metrics need no network.
+// as an OpenTelemetry collector (`POST /v1/metrics` and `POST /v1/traces`), so checks, metrics and
+// spans need no network.
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,17 +20,23 @@ export function build() {
 }
 
 /**
- * A fake target: `GET /…` answers `target.status` (200 to start with), and `POST /v1/metrics` keeps
- * what an OpenTelemetry exporter sends, in `target.metrics` (each body, parsed). `url`, `close()`.
+ * A fake target: `GET /…` answers `target.status` (200 to start with), and `POST /v1/metrics` and
+ * `POST /v1/traces` keep what an OpenTelemetry exporter sends, in `target.metrics` and
+ * `target.traces` (each body, parsed). `url`, `close()`.
  */
 export async function fakeTarget() {
-	const target = { status: 200, asked: 0, metrics: [], url: "", close: () => {} };
+	const target = { status: 200, asked: 0, metrics: [], traces: [], url: "", close: () => {} };
 	const server = createServer((request, response) => {
 		let body = "";
 		request.on("data", (chunk) => (body += chunk));
 		request.on("end", () => {
 			if (request.method === "POST" && request.url === "/v1/metrics") {
 				target.metrics.push(JSON.parse(body));
+				response.writeHead(200, { "content-type": "application/json" }).end("{}");
+				return;
+			}
+			if (request.method === "POST" && request.url === "/v1/traces") {
+				target.traces.push(JSON.parse(body));
 				response.writeHead(200, { "content-type": "application/json" }).end("{}");
 				return;
 			}

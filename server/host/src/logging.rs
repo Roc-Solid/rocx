@@ -528,15 +528,23 @@ fn line(record: &Record) -> String {
 /// and what came of it; then the durations; then the rest as they came.
 const LEADING: [&str; 3] = ["path", "method", "status"];
 
+/// The fields that say which trace and span a line was written in (D-199): a JSON line's alone.
+const TRACED: [&str; 2] = ["trace_id", "span_id"];
+
 /// A pretty line's fields, each its name and its value as shown (D-113): `path`, `method` and
 /// `status` first, then the durations, then the rest in their order. A duration is a number whose
 /// name ends in `_ns`, `_us` or `_ms`: shown without the suffix, in the unit that reads best
-/// (`duration_ns=12345` is `duration=12µs`). JSON keeps the fields as they are.
+/// (`duration_ns=12345` is `duration=12µs`). A line's trace and span (`trace_id`, `span_id`, D-199)
+/// are for a collector, so a person at a terminal doesn't see them. JSON keeps the fields as they
+/// are.
 fn arranged(fields: &[(String, Value)]) -> Vec<(String, String)> {
     let mut leading: Vec<(usize, String, String)> = Vec::new();
     let mut durations = Vec::new();
     let mut rest = Vec::new();
     for (name, value) in fields {
+        if TRACED.contains(&name.as_str()) {
+            continue;
+        }
         if let Some(at) = LEADING.iter().position(|each| *each == name.as_str()) {
             leading.push((at, key(name).into_owned(), pretty(value)));
         } else if let Some((short, nanos)) = duration(name, value) {

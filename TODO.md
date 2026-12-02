@@ -214,6 +214,10 @@ and what is parked, with why.
 
 ### The server
 
+- **Spans around the platform's own effects** (D-199's costs, server/README.md "Not yet"): a query,
+  a request to another server and a command as spans of the call's trace, off unless asked (their
+  volume), and `traceparent` sent with outgoing requests to the app's own services; then sampling
+  (a ratio, or errors kept), so a busy app sends less.
 - **The platform matches strings it should hold as unions** (AGENTS.md, "Match on unions, not
   on strings"): `Server.Request.method` is a `Str` (web/platform/Server.roc:28), compared with
   `"GET"`, `"POST"`, `"*"` in middlewares, packages and examples (about 35 places); a union
