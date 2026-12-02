@@ -42,7 +42,10 @@ class Collection {
 	}
 }
 
-const settings = { path: "" };
+const settings = { path: "", checkOnSave: true };
+// The extension's other hooks: on save, formatting, hover; and the status bar's messages.
+const hooks = { save: null, format: null, hover: null };
+const statuses = [];
 const collections = [];
 let provider = null;
 let workspace = null;
@@ -60,6 +63,13 @@ const vscode = {
 		}
 	},
 	DiagnosticSeverity: { Error: 0, Warning: 1 },
+	TextEdit: { replace: (range, newText) => ({ range, newText }) },
+	window: {
+		setStatusBarMessage: (text) => {
+			statuses.push(text);
+			return { dispose() {} };
+		},
+	},
 	Uri: { file: (fsPath) => ({ fsPath }) },
 	RelativePattern: class {
 		constructor(base, pattern) {
@@ -84,10 +94,26 @@ const vscode = {
 			collections.push(collection);
 			return collection;
 		},
+		registerDocumentFormattingEditProvider: (language, given) => {
+			assert.equal(language, "rocx");
+			hooks.format = given;
+			return { dispose() {} };
+		},
+		registerHoverProvider: (language, given) => {
+			assert.equal(language, "rocx");
+			hooks.hover = given;
+			return { dispose() {} };
+		},
 	},
 	workspace: {
 		get workspaceFolders() {
 			return [workspace];
+		},
+		isTrusted: true,
+		getWorkspaceFolder: () => workspace,
+		onDidSaveTextDocument: (listener) => {
+			hooks.save = listener;
+			return { dispose() {} };
 		},
 		getConfiguration: () => ({ get: (key) => settings[key] }),
 		// The route files under the folder, what the extension's pattern and exclusions find.
@@ -312,4 +338,83 @@ test("no rocx to run: said in the terminal, with what to do", async () => {
 	await until("the terminal to close", () => run.closed !== null);
 	assert.match(run.output, /ENOENT[\s\S]*rocx\.path/);
 	settings.path = "";
+});
+
+// A fake rocx that writes what it was asked into a file, and for `fmt` formats its file (tabs for
+// four spaces) or, given `broken`, says where it doesn't parse.
+const fakeRocx = (dir) => {
+	const fake = path.join(dir, "fake-rocx.mjs");
+	fs.writeFileSync(
+		fake,
+		`#!/usr/bin/env node
+import fs from "node:fs";
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(path.join(dir, "asked.txt"))}, args.join(" ") + "\\n");
+if (args[0] === "fmt") {
+	const text = fs.readFileSync(args[1], "utf8");
+	if (text.includes("broken")) { process.stderr.write("✗ " + args[1] + ":1:1: expected_expr\\n"); process.exit(1); }
+	fs.writeFileSync(args[1], text.replaceAll("    ", "\\t"));
+} else {
+	process.stdout.write(${JSON.stringify(devFailed)});
+	process.exit(1);
+}
+`,
+	);
+	fs.chmodSync(fake, 0o755);
+	return fake;
+};
+
+const documentAt = (file, text = "") => ({
+	uri: { fsPath: file },
+	getText: () => text,
+	lineCount: text.split("\n").length,
+	lineAt: (line) => {
+		const lines = text.split("\n");
+		return { text: lines[line], range: { end: { line, character: lines[line].length } } };
+	},
+});
+
+test("a save checks the app the file is in, with the check task's problems", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	settings.path = fakeRocx(dir);
+	workspace = folderAt(dir);
+	touch(path.join(dir, "app", "routes", "+page.rocx"));
+	touch(path.join(dir, "app", "Ui", "Card.rocx"));
+	touch(path.join(dir, "packages", "x", "Thing.roc"));
+	const asked = () => (fs.existsSync(path.join(dir, "asked.txt")) ? fs.readFileSync(path.join(dir, "asked.txt"), "utf8") : "");
+
+	hooks.save(documentAt(path.join(dir, "app", "Ui", "Card.rocx")));
+	const problems = () => collections.findLast((collection) => collection.name === "rocx: check app")?.files;
+	await until("the check's problems", () => problems()?.get(path.join(dir, "app", "routes", "+page.rocx"))?.length === 2);
+	assert.equal(asked(), "check app\n");
+	assert.ok(statuses.includes("$(sync~spin) rocx check app"));
+
+	// A file in no app, one rocx wrote, and one that isn't Roc: nothing runs.
+	hooks.save(documentAt(path.join(dir, "packages", "x", "Thing.roc")));
+	hooks.save(documentAt(path.join(dir, "app", "Generated", "RootPage.roc")));
+	hooks.save(documentAt(path.join(dir, "app", "static", "app.css")));
+	// Turned off.
+	settings.checkOnSave = false;
+	hooks.save(documentAt(path.join(dir, "app", "routes", "+page.rocx")));
+	settings.checkOnSave = true;
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	assert.equal(asked(), "check app\n");
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
+});
+
+test("formatting: rocx fmt on a copy of the buffer; one that doesn't parse stays, with why", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	settings.path = fakeRocx(dir);
+	workspace = folderAt(dir);
+	const file = path.join(dir, "app", "Ui", "Card.rocx");
+	const [edit] = await hooks.format.provideDocumentFormattingEdits(documentAt(file, "x =\n    1\n"));
+	assert.equal(edit.newText, "x =\n\t1\n");
+	assert.deepEqual({ ...edit.range }, { startLine: 0, startColumn: 0, endLine: 2, endColumn: 0 });
+	assert.deepEqual(await hooks.format.provideDocumentFormattingEdits(documentAt(file, "x =\n\t1\n")), [], "already formatted");
+	assert.deepEqual(await hooks.format.provideDocumentFormattingEdits(documentAt(file, "broken (")), []);
+	assert.equal(statuses.at(-1), "$(warning) ✗ Card.rocx:1:1: expected_expr");
+	assert.equal(fs.existsSync(file), false, "the file itself isn't touched");
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
 });

@@ -1,7 +1,8 @@
 {
 	"name": "rocx",
 	"displayName": "Roc Solid (rocx)",
-	"description": "Highlighting for .rocx files (Roc with markup, CSS in <style>), and rocx dev's errors as problems at your .rocx lines.",
+	"description": "Highlighting for .rocx files (Roc with markup, CSS in <style>), problems at your .rocx lines on each save, formatting, and types on hover.",
+	"icon": "icons/icon.png",
 	"version": "0.1.0",
 	"publisher": "roc-solid",
 	"license": "MIT",
@@ -14,17 +15,17 @@
 	"engines": {
 		"vscode": "^1.91.0"
 	},
-	"categories": ["Programming Languages", "Linters"],
+	"categories": ["Programming Languages", "Linters", "Formatters"],
 	"keywords": ["roc", "rocx", "roc solid", "solid"],
 	"extensionDependencies": ["roclang.roc"],
 	"main": "./extension.js",
-	"files": ["extension.js", "reports.js", "syntaxes/**", "README.md"],
+	"files": ["extension.js", "reports.js", "lowered.js", "types.js", "syntaxes/**", "icons/**", "README.md"],
 	"activationEvents": ["onTaskType:rocx", "onLanguage:rocx", "workspaceContains:**/*.rocx"],
 	"capabilities": {
 		"untrustedWorkspaces": {
 			"supported": "limited",
-			"description": "In restricted mode only highlighting works: the rocx tasks run the workspace's rocx, which builds and runs its code.",
-			"restrictedConfigurations": ["rocx.path"]
+			"description": "In restricted mode only highlighting works: checking, formatting and types run the workspace's rocx, which builds and runs its code.",
+			"restrictedConfigurations": ["rocx.path", "rocx.checkOnSave"]
 		},
 		"virtualWorkspaces": false
 	},
@@ -34,7 +35,8 @@
 				"id": "rocx",
 				"aliases": ["rocx", "Roc Solid"],
 				"extensions": [".rocx"],
-				"configuration": "./syntaxes/rocx.language-configuration.json"
+				"configuration": "./syntaxes/rocx.language-configuration.json",
+				"icon": { "light": "./icons/rocx.svg", "dark": "./icons/rocx.svg" }
 			}
 		],
 		"grammars": [
@@ -81,6 +83,12 @@
 					"default": "",
 					"scope": "machine-overridable",
 					"markdownDescription": "Path to the `rocx` executable (`~` is expanded). Empty: `bin/rocx` in the workspace folder when there is one (the rocx repository's own), else `rocx` from `PATH`."
+				},
+				"rocx.checkOnSave": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"markdownDescription": "Run `rocx check <app>` each time a `.rocx` or `.roc` file in an app is saved, and show its problems. Not while the app's `rocx dev` task runs: that builds on each save already."
 				}
 			}
 		}

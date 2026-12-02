@@ -1,14 +1,22 @@
-// Roc Solid's VS Code extension. Highlighting is all package.json's (the grammar in syntaxes/);
-// this is the `rocx` task type: `rocx dev <app>` and `rocx check <app>` for each app in the workspace
-// (a directory with routes/ in it), or any command line (`just dev`), run in a terminal of its own whose output is
-// read (reports.js) into problems at their .rocx lines, again on each build. No language server:
-// what the editor shows is what the build says.
+// Roc Solid's VS Code extension. Highlighting and the file icon are all package.json's (the grammar
+// in syntaxes/, the icons in icons/); this is the rest:
+//
+// - the `rocx` task type: `rocx dev <app>` and `rocx check <app>` for each app in the workspace (a
+//   directory with routes/ in it), or any command line (`just dev`), run in a terminal of its own
+//   whose output is read (reports.js) into problems at their .rocx lines, again on each build;
+// - `rocx check <app>` on each save of a .rocx or .roc file in an app, unless its `rocx dev` task
+//   is running (which builds on save anyway): the same problems, without a terminal;
+// - formatting a .rocx file, by `rocx fmt` on a copy of the buffer;
+// - types on hover, from the Roc compiler's language server on the Roc rocx writes (types.js).
+//
+// No language server of rocx's own: what the editor shows is what the build says.
 const vscode = require("vscode");
 const childProcess = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { Reports } = require("./reports");
+const types = require("./types");
 
 const TYPE = "rocx";
 const IGNORED = "**/{node_modules,Generated,build,dist,target,.git}/**";
@@ -18,6 +26,10 @@ const IGNORED = "**/{node_modules,Generated,build,dist,target,.git}/**";
 const collections = new Map();
 // The runs going on, stopped with the extension: their commands run in process groups of their own.
 const running = new Set();
+// The check on save going on for each app, by its collection's key: a save stops it and starts again.
+const checks = new Map();
+// A language server for each Roc compiler, by its path; null where rocx names none.
+const servers = new Map();
 
 function activate(context) {
 	context.subscriptions.push(
@@ -25,10 +37,14 @@ function activate(context) {
 			provideTasks: () => provideTasks(),
 			resolveTask: (task) => resolveTask(task),
 		}),
+		vscode.workspace.onDidSaveTextDocument((document) => checkOnSave(document)),
+		vscode.languages.registerDocumentFormattingEditProvider("rocx", { provideDocumentFormattingEdits: (document) => format(document) }),
+		vscode.languages.registerHoverProvider("rocx", { provideHover: (document, position) => hover(document, position) }),
 		{
 			dispose: () => {
 				running.forEach((run) => run.stop());
 				collections.forEach((collection) => collection.dispose());
+				servers.forEach((server) => server?.stop());
 			},
 		},
 	);
@@ -80,6 +96,92 @@ function rocxPath(folder) {
 	if (configured) return configured.replace(/^~(?=$|\/)/, os.homedir());
 	const local = path.join(folder.uri.fsPath, "bin", "rocx");
 	return fs.existsSync(local) ? local : "rocx";
+}
+
+// The app a file is in: the nearest directory above it with routes/ in it, inside its workspace
+// folder; null for a file in no app (a package's), or one rocx wrote.
+function appOf(folder, file) {
+	const root = folder.uri.fsPath;
+	const relative = path.relative(root, file);
+	if (relative.startsWith("..") || /(^|[\\/])(Generated|build|dist|node_modules)[\\/]/.test(relative)) return null;
+	for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+		if (fs.existsSync(path.join(dir, "routes"))) return path.relative(root, dir).split(path.sep).join("/") || ".";
+		if (dir === root || path.dirname(dir) === dir) return null;
+	}
+}
+
+function checkOnSave(document) {
+	const file = document.uri.fsPath;
+	if (!/\.rocx?$/.test(file) || !vscode.workspace.isTrusted) return;
+	const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+	if (!folder || vscode.workspace.getConfiguration("rocx", folder.uri).get("checkOnSave") === false) return;
+	const dir = appOf(folder, file);
+	if (dir === null) return;
+	const dev = [...running].some(
+		(run) => run.folder.uri.fsPath === folder.uri.fsPath && !run.definition.command && !run.definition.check && path.normalize(run.definition.dir) === path.normalize(dir),
+	);
+	if (dev) return;
+	const label = `check ${dir}`;
+	const key = `${folder.uri.fsPath}\0${label}`;
+	checks.get(key)?.stop();
+	const run = new Run(folder, { type: TYPE, dir, check: true }, label);
+	checks.set(key, run);
+	const ended = new Promise((resolve) => run.onDidClose(resolve));
+	ended.then(() => checks.get(key) === run && checks.delete(key));
+	vscode.window.setStatusBarMessage(`$(sync~spin) rocx ${label}`, ended);
+	run.open();
+}
+
+// The whole buffer, formatted by `rocx fmt` on a copy of it in a directory of its own (the file
+// may be unsaved, and rocx fmt formats files). A buffer that doesn't parse stays as it is, and the
+// status bar says why.
+async function format(document) {
+	const folder = vscode.workspace.getWorkspaceFolder(document.uri) ?? vscode.workspace.workspaceFolders?.[0];
+	if (!folder || !vscode.workspace.isTrusted) return [];
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-fmt-"));
+	const copy = path.join(dir, path.basename(document.uri.fsPath));
+	const text = document.getText();
+	try {
+		fs.writeFileSync(copy, text);
+		const said = await new Promise((resolve) =>
+			childProcess.execFile(rocxPath(folder), ["fmt", copy], { cwd: folder.uri.fsPath, env: { ...process.env, NO_COLOR: "1" }, timeout: 30000 }, (error, stdout, stderr) =>
+				resolve({ failed: Boolean(error), output: `${stdout}${stderr}` }),
+			),
+		);
+		if (said.failed) {
+			const why = said.output.split("\n").find((line) => line.trim() !== "") ?? "rocx fmt failed";
+			vscode.window.setStatusBarMessage(`$(warning) ${why.replace(copy, path.basename(copy))}`, 8000);
+			return [];
+		}
+		const formatted = fs.readFileSync(copy, "utf8");
+		if (formatted === text) return [];
+		const end = document.lineAt(document.lineCount - 1).range.end;
+		return [vscode.TextEdit.replace(new vscode.Range(0, 0, end.line, end.character), formatted)];
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+// The type of what is under the pointer, as of the last build.
+async function hover(document, position) {
+	const folder = vscode.workspace.getWorkspaceFolder(document.uri) ?? vscode.workspace.workspaceFolders?.[0];
+	if (!folder || !vscode.workspace.isTrusted) return null;
+	const range = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_]*!?/);
+	if (!range) return null;
+	const server = serverFor(folder);
+	if (!server) return null;
+	const said = await types.hover(server, document.uri.fsPath, document.lineAt(position.line).text, position.line, position.character);
+	return said ? new vscode.Hover(new vscode.MarkdownString(said), range) : null;
+}
+
+// The language server of the compiler the folder's rocx runs, started once (and again if it died).
+function serverFor(folder) {
+	const rocx = rocxPath(folder);
+	if (!servers.has(rocx) || servers.get(rocx)?.dead) {
+		const roc = types.compilerOf(rocx, folder.uri.fsPath);
+		servers.set(rocx, roc ? new types.Server(roc) : null);
+	}
+	return servers.get(rocx);
 }
 
 // A task's terminal: runs the command, shows what it prints, and reads it into problems.

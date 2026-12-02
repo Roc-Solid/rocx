@@ -1,8 +1,8 @@
 # Roc Solid (rocx) for VS Code
 
-Highlighting for `.rocx` files, the files Roc Solid's pages and components are written in, and
-tasks that run `rocx dev` and `rocx check` and show what they report as problems at your `.rocx`
-lines.
+For `.rocx` files, the files Roc Solid's pages and components are written in: highlighting and a
+file icon, `rocx check` on each save with its problems at your `.rocx` lines, formatting by
+`rocx fmt`, types on hover, and tasks that run `rocx dev` and `rocx check`.
 
 ## Highlighting
 
@@ -26,9 +26,14 @@ coloured as markup.
 
 ## Problems
 
-There is no language server yet. What the editor shows is what the build says.
+There is no language server of rocx's own. What the editor shows is what the build says.
 
-**Terminal → Run Task… → rocx** lists two tasks for each app in the workspace (each folder with a
+**On save.** Each time you save a `.rocx` or `.roc` file in an app (the nearest folder above it
+with `routes/` in it), the extension runs `rocx check <app>` and shows what it reports, replacing
+the last check's. The status bar says when a check runs. It doesn't while that app's `dev` task
+runs, because `rocx dev` builds on each save itself. Turn it off with `rocx.checkOnSave`.
+
+**Tasks.** **Terminal → Run Task… → rocx** lists two tasks for each app in the workspace (each folder with a
 `routes/` folder holding a `+page.rocx`, `+layout.rocx` or `+server.roc`):
 
 - `dev <dir>` runs `rocx dev <dir>` in a terminal of its own. Each time a save builds the app
@@ -68,13 +73,33 @@ A task's properties:
 
 A command's problems stay after it ends, until it runs again.
 
+## Formatting
+
+**Format Document** (or saving, with `editor.formatOnSave`) runs `rocx fmt` on a copy of the
+buffer: the Roc is formatted by `roc fmt`, and markup moves only with the code around it. A buffer
+that doesn't parse stays as it is, and the status bar says where.
+
+## Types
+
+Hover over a name in a `.rocx` file to see its type, and its `##` doc when it has one. The
+extension asks the Roc compiler's language server (`roc experimental-lsp`, the compiler
+`rocx --version` names) about the Roc that rocx writes from the file. That Roc has the same lines
+as the `.rocx`; on a line with markup, the extension finds the same word in the same place among
+its repeats. So:
+
+- the types are the last build's (a save, with check on save or `rocx dev` running), not the
+  unsaved buffer's;
+- a tag's or an attribute's name, and text between tags, have no type;
+- on a line where the markup turns a name into more or fewer names (rare), there is no hover.
+
 ## Settings
 
 - `rocx.path`: the `rocx` to run (`~` is expanded). When it is empty, the extension runs `bin/rocx`
   in the workspace folder if there is one (the rocx repository's own), else `rocx` from your `PATH`.
+- `rocx.checkOnSave`: `rocx check` on each save (on by default).
 
-In a workspace you haven't trusted (VS Code's restricted mode), only highlighting works: the tasks
-run the workspace's `rocx`, which builds and runs its code.
+In a workspace you haven't trusted (VS Code's restricted mode), only highlighting works: checks,
+formatting and types run the workspace's `rocx`, which builds and runs its code.
 
 ## Installing
 

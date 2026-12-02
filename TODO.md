@@ -649,11 +649,12 @@ and what is parked, with why.
   per job; worth it once an app keeps files too big for a request's body.
 - **packages/jobs:** a job's log in the jobs console, parked by the maintainer on 2026-11-23 with its
   two options in its `PROPOSALS.md`.
-- **Errors in an editor, beyond a build's** (the user, 2026-11-24: `rocx check` is enough for now;
-  the VS Code extension shows a `rocx dev` task's on each build, and a `rocx check` task's): `rocx
-  lsp`, running `rocx check <dir>` on save, for every editor with a language-server client; then hover and completion by
-  `roc experimental-lsp` on the transpiled buffer (lines map already, columns need a map from the
-  transpiler). Orca has no language-server client.
+- **Editors beyond VS Code**: the VS Code extension checks on save and shows types on hover
+  (editors/vscode/README.md), in JavaScript. A `rocx lsp` would give every editor with a
+  language-server client the same, and then completion and go-to-definition, through the Roc
+  compiler's server on the Roc rocx writes. Hover finds a column by its word on the line; a column
+  map from the transpiler would make it exact, and let a hover show types for the unsaved buffer.
+  Orca has no language-server client.
 - **examples/pomodoro's alert while the app is in the background**, left for later by the
   maintainer: a session that ends with the screen off says nothing until the app is opened again.
   A time the system keeps (AlarmManager, or a notification scheduled for the deadline), and a native

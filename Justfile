@@ -718,7 +718,8 @@ grammar-check:
 # the PATH), for every workspace. Again after a pull, to update it.
 vscode-extension:
     rm -rf editors/build/vscode && mkdir -p editors/build/vscode/syntaxes
-    cp editors/vscode/package.json editors/vscode/extension.js editors/vscode/reports.js editors/vscode/README.md editors/build/vscode/
+    cp editors/vscode/package.json editors/vscode/extension.js editors/vscode/reports.js editors/vscode/lowered.js editors/vscode/types.js editors/vscode/README.md editors/build/vscode/
+    cp -R editors/vscode/icons editors/build/vscode/
     cp editors/grammars/rocx.tmLanguage.json editors/grammars/rocx.language-configuration.json editors/build/vscode/syntaxes/
     cd editors/build/vscode && npx --yes @vscode/vsce@3 package --no-dependencies --skip-license --out ../rocx.vsix
     code --install-extension editors/build/rocx.vsix --force

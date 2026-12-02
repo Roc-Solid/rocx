@@ -126,14 +126,27 @@ view! = |_|
 			</p>
 			<p>
 				<strong>VS Code</strong>: <code>just vscode-extension</code> installs the extension for every
-				workspace (it needs <code>code</code> on your <code>PATH</code>, and Node). Besides highlighting,
-				it adds a task type: <em>Terminal → Run Task… → rocx</em> lists <code>dev</code> (runs
-				<code>rocx dev</code> in its own terminal) and <code>check</code> (runs <code>rocx check</code>
-				once) for each app. Their reports show at the <code>.rocx</code> line and in the Problems panel
-				until the next run. A task of your own in <code>.vscode/tasks.json</code> runs any command the same
-				way (<code>{"{ \"type\": \"rocx\", \"command\": \"just check\" }"}</code>). There is no language
-				server yet: the editor shows what the build reports.
+				workspace (it needs <code>code</code> on your <code>PATH</code>, and Node). Besides highlighting
+				and an icon for <code>.rocx</code> files, it:
 			</p>
+			<ul>
+				<li>
+					runs <code>rocx check</code> on the app each time you save one of its <code>.rocx</code> or
+					<code>.roc</code> files, and shows the problems at their <code>.rocx</code> lines (setting
+					<code>rocx.checkOnSave</code>);
+				</li>
+				<li>formats a <code>.rocx</code> file with <code>rocx fmt</code> (<em>Format Document</em>, or on save with <code>editor.formatOnSave</code>);</li>
+				<li>
+					shows the type of a name under the pointer, from the Roc compiler's language server, as of the
+					last save;
+				</li>
+				<li>
+					adds a task type: <em>Terminal → Run Task… → rocx</em> lists <code>dev</code> (runs
+					<code>rocx dev</code> in its own terminal) and <code>check</code> for each app. A task of your
+					own in <code>.vscode/tasks.json</code> runs any command the same way
+					(<code>{"{ \"type\": \"rocx\", \"command\": \"just check\" }"}</code>).
+				</li>
+			</ul>
 			<p>
 				<strong>Orca</strong>: <code>just orca-plugin</code> installs a plugin that highlights
 				<code>.rocx</code> and <code>.roc</code> files. It runs nothing, so it needs no access. Orca
