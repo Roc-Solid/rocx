@@ -276,8 +276,9 @@ Each endpoint is named by its method and its path's parts, a leading `api/` left
 `get_b_board` for `get!` in `routes/(members)/api/b/[board]/`, `post_tasks_toggle` for `post!` in
 `routes/api/tasks/toggle/`. Only the first part goes, and only with more after it:
 `routes/api/+server.roc` is `get_api`, and `routes/admin/api/stats/` is `get_admin_api_stats`. Two
-endpoints that would have one name (`routes/x/` and `routes/api/x/`) are refused by every build,
-which names both files.
+endpoints that would have one name (a `get!` in `routes/x/` and in `routes/api/x/`) are refused by
+every build, which names both files; a file that only answers by hand (`respond!`) has no name in
+Api.
 
 A page's endpoints are under `api/` at the page's path (D-100): a path is a page or an endpoint,
 and a folder with both is refused by every build (D-172).

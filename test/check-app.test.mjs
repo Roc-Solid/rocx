@@ -308,6 +308,32 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 	}
 });
 
+// D-215: an old Api name is said as the call found and its name now, from the app's own endpoints
+// (routes/api/space/ here, and nothing else), and --fix rewrites it.
+test("rocx check <dir>: an Api name with its old api_ is named at its line with its name now, and --fix rewrites it (D-215)", { skip }, () => {
+	const page = `import pf.Html
+import ../Generated/Api
+
+view! = |_| {
+	space = Api.get_api_space({}).read!()
+	<main>{space}</main>
+}
+`;
+	const dir = app(page, { "routes/api/space/+server.roc": STATS });
+	try {
+		const before = check(dir);
+		assert.equal(before.code, 1, before.said);
+		assert.match(before.said, /routes\/\+page\.rocx:5: Api\.get_api_space is Api\.get_space now \(D-215\): an endpoint's name in Api leaves out a leading api\//);
+		assert.doesNotMatch(before.said, /tasks/);
+		const fixed = check(dir, "--fix");
+		assert.equal(fixed.code, 0, fixed.said);
+		assert.match(fixed.said, /routes\/\+page\.rocx:5: Api\.get_api_space → Api\.get_space \(D-215\)/);
+		assert.match(readFileSync(join(dir, "routes", "+page.rocx"), "utf8"), /space = Api\.get_space\(\{\}\)\.read!\(\)/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("rocx check --fix outside a git repository: git check-ignore ends at once, and rocx, writing it the app's paths, goes on (no SIGPIPE)", { skip }, () => {
 	// More paths than a pipe holds (64 KiB), so writing them to git, which ends at once outside a
 	// repository without reading them, meets a closed pipe every time, not only when git is quick.

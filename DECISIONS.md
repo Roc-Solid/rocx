@@ -14078,12 +14078,13 @@ after it. (c) Leave out every `api` part.
 - A param named `[api]` is a param, not the part.
 - A page's `Paths` name is as it was; only endpoints are named this way.
 
-Two endpoints that would have one name, `routes/x/+server.roc` and `routes/api/x/+server.roc`,
-are refused by every build (`rocx check`, `rocx build`, `rocx dev`), whatever their methods:
-"routes/x/+server.roc and routes/api/x/+server.roc would both be Api.…_x (Api.get_x, Api.post_x,
-…), as an endpoint's name in Api leaves out a leading api/ (D-215): move one of them, or rename one
-of their directories". Refusing on any shared name rather than only a shared method keeps one
-rule, and such a pair is two URLs for one thing anyway.
+Two endpoints that would have one name in Api, a `get!` in both `routes/x/+server.roc` and
+`routes/api/x/+server.roc`, are refused by every build (`rocx check`, `rocx build`, `rocx dev`):
+"routes/api/x/+server.roc and routes/x/+server.roc would both be Api.get_x, as an endpoint's name
+in Api leaves out a leading api/ (D-215): move one of them, or rename one of their directories"
+(`Routes.name_clashes`). Only what is in Api counts: a method or a channel. A file that only
+answers by hand (`respond!`, a health check at `/health` beside a typed `/api/health`) has no
+name there, and `get!` in one beside `post!` in the other are two names.
 
 **What else carries the name.** Nothing outside the app's code:
 
@@ -14107,8 +14108,9 @@ here = Presence.join!(Api.channel_rooms_room({ room: params.room }))
 shorter, as the docs' examples and the apps show.
 
 **Costs.** Every app with endpoints under `routes/api/` moves. `rocx check` names each old name
-it finds in the app's own code, at its line ("an endpoint's name in Api leaves out a leading api/
-now (D-215)"), from the app's routes: only a name one of its endpoints had before
+it finds in the app's own code, at its line, with its name now ("Api.get_api_space is
+Api.get_space now (D-215): an endpoint's name in Api leaves out a leading api/"), from the app's
+routes: only a name one of its endpoints had before
 (`Routes.renamed_api`: its method's name with `api_` put back), and not one that is an endpoint's
 name now (an app with `routes/api/api/x/`). `rocx check --fix` rewrites each of those,
 `Api.get_api_tasks_id` → `Api.get_tasks_id`, and nothing else (rocx-cli/Retired.roc, `ApiNames`).

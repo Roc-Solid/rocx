@@ -35,10 +35,17 @@ test("routes: each page's path, params, name and layouts; the fixed tried before
 		["account", "admin_api_stats", "api", "api_x", "tasks_id"],
 	);
 	assert.equal(routeTable(["api/+page.rocx"]).pages[0].name, "api", "a page's Paths name keeps it");
-	assert.throws(
-		() => routeTable(["tasks/+server.roc", "api/tasks/+server.roc"]),
-		/routes\/tasks\/\+server\.roc and routes\/api\/tasks\/\+server\.roc would both be Api\.…_tasks \(Api\.get_tasks, Api\.post_tasks, …\), as an endpoint's name in Api leaves out a leading api\/ \(D-215\): move one of them, or rename one of their directories/,
-	);
+	// Two endpoints with one name in Api clash; only what is in Api counts (D-215).
+	const typedGet = "import pf.Server\nimport pf.Endpoint\n\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok(\"ok\")\n";
+	const typedPost = typedGet.replaceAll("get!", "post!").replace("context : c }", "context : c, body : {} }");
+	const byHand = "import pf.Server\n\nrespond! = |_| Server.response({ body: Text(\"ok\") })\n";
+	const clashes = (one, two) => {
+		const files = ["health/+server.roc", "api/health/+server.roc"];
+		return contractProblems(routeTable(files), new Map([[files[0], definitions(one)], [files[1], definitions(two)]]));
+	};
+	assert.deepEqual(clashes(typedGet, typedGet), ["routes/api/health/+server.roc and routes/health/+server.roc would both be Api.get_health, as an endpoint's name in Api leaves out a leading api/ (D-215): move one of them, or rename one of their directories"]);
+	assert.deepEqual(clashes(byHand, typedGet), [], "a file that answers by hand has no name in Api");
+	assert.deepEqual(clashes(typedPost, typedGet), [], "Api.post_health and Api.get_health");
 });
 
 test("routes: what a route file defines; a path matched against a route", () => {

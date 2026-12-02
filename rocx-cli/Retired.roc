@@ -527,6 +527,13 @@ checks_in = |look, shorthands, names| {
 	verbs = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 	method_compares = ["==", "!="].join_map(|op| verbs.join_map(|verb| ["request.method ${op} \"${verb}\"", "request.method ${op} \"${Str.repeat(" ", verb.count_utf8_bytes())}\""]))
 	ids = ["client_id_env:", "client_secret_env:"]
+	# The app's old Api names (D-215) where `look` looks, each said with its name now.
+	old_api =
+		match look {
+			Line(line) => names.api.keep_if(|each| has_word(line.code, "Api.${each.old}"))
+			Loosely(loose) => names.api.keep_if(|each| loose.text.contains("Api.${each.old}"))
+		}
+	renamed = if (old_api.is_empty()) "Api.<method>_api_<path> is Api.<method>_<path>" else Str.join_with(old_api.map(|each| "Api.${each.old} is Api.${each.new}"), ", ")
 	[
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store, rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Call"])), said: "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))", rewrite: None },
@@ -578,7 +585,7 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["Time.now_millis!({})", "Time.now_nanos!({})", "Router.location!({})", "Router.is_routing!({})", "Router.use_search_params!({})", "use_search_params!({})", "Search.query!({})", "Search.path!({})", "Server.flash!({})", "Server.request!({})", "Browser.languages!({})", "Html.empty({})", "Html.doctype({})", "Events.none({})", "Middleware.same_origin({})", "Db.connected!({})", "Db.engine!({})", "Env.dev!({})", "Env.debug!({})", "Env.public_url!({})", "P256.generate!({})", "Plugin.stopping!({})", "Trace.current!({})", "Auth.back_to_app({})", "Auth.providers!({})", "Auth.dev_sign_in!({})", "Chrome.find!({})", "Cron.schedules!({})", "Job.kinds!({})", "Job.keeps!({})", "Job.counts!({})", "AudioPlayer.plugin({})", "LocalStore.plugin({})", "Vibrator.plugin({})", "Local.loaded!({})", "FeatureFlags.plugin({})", "FeatureFlags.env!({})", "FeatureFlags.overrides!({})", "FeatureFlags.settings!({})", "McpHttp.openapi({})", "Otel.middleware({})", "Mirror.empty({})", "Push.keys!({})", "Push.public_key!({})", "Slack.client!({})"]), said: "a function with no arguments takes () now (D-214), and is called with nothing: Time.now_millis!(), Env.dev!(), Db.engine!(), Html.empty(), Router.location!(), AudioPlayer.plugin(); one that takes a record of options (Email.plugin({}), Otel.plugin({})), an endpoint's params (Api.get_x({})) or a component's props still takes it", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["client_id!: |{}|", "client_secret!: |{}|", "app_secret!: |{}|", "cookie_domain!: |{}|", "key!: |{}|", "smtp_url!: |{}|", "headers!: |{}|", "keys!: |{}|", "bot_token!: |{}|", "app_token!: |{}|", "signing_secret!: |{}|", "secret_key!: |{}|", "webhook_secret!: |{}|"]), said: "a function an option takes with no arguments is written || now (D-214): client_id!: || Env.var!(\"ACME_ID\") ?? \"\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: names.old_transaction and anywhere(["Db.transaction!("]), said: "Db.transaction! takes a function of no arguments now (D-214): Db.transaction!(|| { … })", rewrite: Some(Transaction) },
-		{ since: "2026.12.02", found: anywhere(names.api.map(|each| "Api.${each.old}")), said: "an endpoint's name in Api leaves out a leading api/ now (D-215): Api.get_tasks_id for routes/api/tasks/[id]/+server.roc, where it was Api.get_api_tasks_id", rewrite: Some(ApiNames) },
+		{ since: "2026.12.02", found: !old_api.is_empty(), said: "${renamed} now (D-215): an endpoint's name in Api leaves out a leading api/", rewrite: Some(ApiNames) },
 		{ since: "2026.12.02", found: anywhere(["name = |{}| \""]), said: "an actor kind's name takes () now (D-214): name = || \"room\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["Auth.provider_route!(", "Auth.callback_route!(", "Auth.link_route!(", "Auth.dev_route!(", "Auth.app_route!("]), said: "the sign-in steps that let someone in are methods of the app's Auth.Steps now (D-211), made once with its providers and admit!: in Accounts, steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! }); a route file calls Accounts.steps.callback_route!(request, params.provider), Accounts.steps.provider_route!(request, params.provider), Accounts.steps.link_route!(request), Accounts.steps.dev_route!(request) or Accounts.steps.app_route!(request, params.step)", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
@@ -780,10 +787,12 @@ fixed_rules = |source, reading, plan| {
 				None => []
 			},
 	)
+	# D-215's message names the module's own old names, so it isn't one of `rules`' as written.
+	api_wanted = if (mod.names.api.is_empty()) [] else [ApiNames]
 	var $edits = []
 	var $needs = []
 	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames] {
-		if wanted.contains(rewrite) {
+		if wanted.contains(rewrite) or api_wanted.contains(rewrite) {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
 			$needs = $needs.concat(made.needs)
@@ -2121,5 +2130,8 @@ expect Retired.problems("import flags.FeatureFlags\n\na = FeatureFlags.set!(\"be
 an_api : Retired.Reading
 an_api = { ..roc, api: [{ old: "get_api_tasks_id", new: "get_tasks_id" }, { old: "post_api_tasks", new: "post_tasks" }] }
 expect Retired.problems("a = Api.get_api_tasks_id({ id }).read!()\nb = Api.get_api_tasks_id_tags({ id })\nc = Api.get_tasks_id({ id })\n# Api.post_api_tasks\n", an_api).map(|found| found.line) == [1]
+# The message names the call found and its name now, not another endpoint's.
+expect Retired.problems("a = Api.get_api_space({}).read!()\nb = Api.post_api_consent({})\n", { ..roc, api: [{ old: "get_api_space", new: "get_space" }, { old: "post_api_consent", new: "post_consent" }] }) == [{ line: 1, said: "Api.get_api_space is Api.get_space now (D-215): an endpoint's name in Api leaves out a leading api/" }, { line: 2, said: "Api.post_api_consent is Api.post_consent now (D-215): an endpoint's name in Api leaves out a leading api/" }]
+expect Retired.fixed("a = Api.get_api_space({}).read!()\n", { ..roc, api: [{ old: "get_api_space", new: "get_space" }] }, aims_all).text == "a = Api.get_space({}).read!()\n"
 expect Retired.fixed("a = Api.get_api_tasks_id({ id }).read!()\nb = Api.post_api_tasks({}).send!(x)\nc = Api.get_api_tasks_id_tags({ id })\n", an_api, aims_all).text == "a = Api.get_tasks_id({ id }).read!()\nb = Api.post_tasks({}).send!(x)\nc = Api.get_api_tasks_id_tags({ id })\n"
 expect Retired.fixed("<a href={Endpoint.url_of(Api.post_api_tasks({}))}>Add</a>\n", { ..an_api, rocx: Bool.True }, aims_all).text == "<a href={Endpoint.url_of(Api.post_tasks({}))}>Add</a>\n"

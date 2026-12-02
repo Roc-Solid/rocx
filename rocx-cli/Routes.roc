@@ -602,20 +602,6 @@ Routes := [].{
 				}
 			}
 		}
-		# Two endpoints of one name in Api (`routes/x/` and `routes/api/x/`, as Api leaves out a
-		# leading api/, D-215): their functions would clash, so one moves.
-		var $endpoints = []
-		for server in unsorted_servers {
-			match $endpoints.find_first(|other| other.name == server.name) {
-				Ok(other) => {
-					why = if ((other.parts.first() ?? "") == "api" or (server.parts.first() ?? "") == "api") ", as an endpoint's name in Api leaves out a leading api/ (D-215)" else ""
-					return Err(Problem("routes/${other.file} and routes/${server.file} would both be Api.…_${server.name} (Api.get_${server.name}, Api.post_${server.name}, …)${why}: move one of them, or rename one of their directories"))
-				}
-				Err(_) => {
-					$endpoints = $endpoints.append(server)
-				}
-			}
-		}
 		by_route = |a, b| Routes.route_order(a.params.len(), a.parts.len(), a.path, b.params.len(), b.parts.len(), b.path)
 		pages = unsorted_pages.sort_with(by_route)
 		servers = unsorted_servers.sort_with(by_route)
@@ -2654,7 +2640,31 @@ Routes := [].{
 					},
 				),
 		)
-		problems.concat(Routes.contract_clashes(table, sources)).concat(Routes.param_problems(table, sources)).concat(Routes.body_problems(table, sources))
+		problems.concat(Routes.name_clashes(table, sources)).concat(Routes.contract_clashes(table, sources)).concat(Routes.param_problems(table, sources)).concat(Routes.body_problems(table, sources))
+	}
+
+	## Two endpoints with one name in Api (`get!` in routes/x/ and in routes/api/x/, as Api leaves
+	## out a leading api/, D-215): a line each. Only what is in Api counts, a method or a channel;
+	## a file that only answers by hand (`respond!`) has no name there.
+	name_clashes : Table, List(Source) -> List(Str)
+	name_clashes = |table, sources| {
+		var $seen = []
+		var $problems = []
+		for server in table.servers {
+			for method in Routes.contracted(sources, server) {
+				name = Routes.api_name(method, server.name)
+				match $seen.find_first(|before| before.name == name) {
+					Ok(before) => {
+						why = if ((before.parts.first() ?? "") == "api" or (server.parts.first() ?? "") == "api") ", as an endpoint's name in Api leaves out a leading api/ (D-215)" else ""
+						$problems = $problems.append("routes/${before.file} and routes/${server.file} would both be Api.${name}${why}: move one of them, or rename one of their directories")
+					}
+					Err(_) => {
+						$seen = $seen.append({ name, file: server.file, parts: server.parts })
+					}
+				}
+			}
+		}
+		$problems
 	}
 
 	## What is wrong with the rules route files name for their bodies (D-093), a line each: rules
