@@ -347,6 +347,16 @@ test("rocx check: a report that a signal's value doesn't compare gets a hint, cr
 	assert.equal(hinted(equality("type mismatch", "(n!, set_n!) = create_signal!(0)", "This expression is used in an unexpected way.")), -1, "another report about a signal, no hint");
 });
 
+test("rocx check: a type mismatch between pairs and { name, value } records gets a hint (D-216)", () => {
+	const report = (given, needed) =>
+		remap(["── ✗ type mismatch ──── Page.roc:6:12", "", "The first argument being passed to this function has the wrong type.", "", 'x = search.set!([("a", "b")])', "               ^^^^^^^^^^^^", "", "This argument has the type:", "", `    ${given}`, "", "But search.set! needs the first argument to be:", "", `    ${needed}`, "", "── 1 errors and 0 warnings ──"].join("\n")).split("\n");
+	const hinted = (lines) => lines.findIndex((line) => line.startsWith("Hint: a list of names and values is a list of records now"));
+	const pairs = report("List((c, d))", "List({ name: Str, value: Str })");
+	assert.ok(hinted(pairs) > 0 && hinted(pairs) < pairs.indexOf("── 1 errors and 0 warnings ──"), pairs.join("\n"));
+	assert.ok(hinted(report("List({ name: Str, value: Str })", "List((Str, Str))")) > 0, "records where an app's own helper takes pairs");
+	assert.equal(hinted(report("List(Str)", "List({ name: Str, value: Str })")), -1, "no pair, no hint");
+});
+
 test("rocx check: a report that an aria-* attribute was given a Bool gets a hint, the state spelled out (D-180)", () => {
 	const report = (needed) =>
 		remap(["── ✗ type mismatch ──── Menu.roc:3:10", "", "The encode_bool method on Html.Hole has an incompatible type.", "", "x = 1", "^^^^", "", "The method encode_bool has the type:", "", "    Html.Hole, Bool -> Try(Html.Flagged, [])", "", "But I need it to have the type:", "", `    ${needed}`, "", "── 1 errors and 0 warnings ──"].join("\n")).split("\n");

@@ -14204,23 +14204,38 @@ live = LiveForm.filled!(TaskForm.editing, save, [{ name: "title", value: task.ti
 part is which where a pair says `.0` and `.1`.
 
 **Costs.** Every app moves. `rocx check` names each list of pairs given where records are taken
-now, at its line (rocx-cli/Retired.roc), and `rocx check --fix` rewrites it when it is written
-there whole: a list literal, on the call's line, of pairs each a string and a value, as an
-argument of a call that takes records now (`search.set!`, `.with_query`, `LiveForm.filled!`,
-`intl.t`, `Trace.span!`, `Http.form`, `Otel.record!`, `Form.choice` and the rest of
-`pair_calls`), or as Http.fetch!'s `query`, Trace.start!'s `attributes`, an email's `headers`,
-Stripe's `metadata`, a provider's `params` or Admin's `labels` and `widgets` in a module that
-imports that module: `[("days", "30")]` → `[{ name: "days", value: "30" }]`. A method called on
-an app's own module (`Http.with_query(` of an app's `Http`) and a list given to an app's own
-function are left alone. The transpiler refuses `drag:data={[(…)]}`, and `--fix` writes its items
-as `{ type, value }`. `Catalog.new` with pairs is named, not rewritten (its languages become
-records of their own). A list built elsewhere (`values = [(…)]`, `.map(|x| (k, x))`), one that
-starts on the next line, and an app's own helpers over pairs stay the compiler's to say.
+now, at its call's line, with what it is now: "[("days", "30")] given to search.set! is
+[{ name: "days", value: "30" }] now (D-216): …" (rocx-cli/Retired.roc, `pair_findings`). It looks
+in the arguments of each call that takes records now (`search.set!`, `.with_query`,
+`LiveForm.filled!`, `intl.t`, `Trace.span!`, `Trace.set!`, `Trace.baggage!`, `Http.form`,
+`Otel.record!`, `Form.choice`, `Security.csp`, `Slack`'s `call!`, a JSON object's `Object` and the
+rest of `pair_calls`), and in Http.fetch!'s `query`, Trace.start!'s `attributes`, an email's
+`headers`, Stripe's `metadata` and post_with!'s `fields`, a provider's `params`, Intl.error's
+`args`, Admin's `labels` and `widgets`, Guard's `directives`, a tool's `hints` and
+`<IssueSummary labels>`, each in a module that imports that module. A bare tag counts only where
+its type is imported from its package (`Object(` with tools' JsonValue, `Map(` with markdown's
+Yaml, `Element(` with testing's Dom), so an app's own `Object` is its own. `rocx check --fix`
+moves a list when it is written there whole, on that line or below it, even inside `untrack!(||
+…)`: `[("days", "30")]` → `[{ name: "days", value: "30" }]`. What is given moves as one: a list in
+a pair's value (`Object([("id", …)])` in a field of a JSON object), `.append(("error", e))` and
+`.concat([(…)])` on it. A value of more than one line gets a record of a line for each field, as
+`roc fmt` writes it. Where anything in what is given isn't certain (an item that isn't a pair of a
+string and a value, a list joined with one built elsewhere, a pair a function makes,
+`.map(|(key, value)| (key, …))`), nothing in it moves, and the message says why and what to
+write. A method called on an app's own module (`Http.with_query(` of an app's `Http`) and a list
+given to an app's own function are left alone. The transpiler refuses `drag:data={[(…)]}`, and
+`--fix` writes its items as `{ type, value }`. `Catalog.new` with pairs is named, not rewritten
+(its languages become records of their own). A list built elsewhere (`values = [(…)]`) and an
+app's own helpers over pairs stay the compiler's to say; a type mismatch between a pair and a
+`{ name, value }` record gets a hint that names D-216 (rocx-cli/Remap.roc, `hint_pairs`).
 
 **Reversible:** yes, mechanically.
 
 **Tests.** rocx-cli/Retired.roc's expects (each call and field, a list left alone, the rewrites,
-`drag:data` in a .rocx file); test/transpile.test.mjs (`drag:data`'s records and its refusal);
+`drag:data` in a .rocx file, an app's own `Object`, a list in a value, `.append`, a pair a
+function makes, a value of more than one line, the message naming the list);
+test/transpile.test.mjs (`drag:data`'s records and its refusal, the type mismatch's hint); the
+D-216 app in test/check-app.test.mjs (named, moved, then checked clean);
 `rocx check --fix` on master's examples/journal, rack, notes, board and uptime, then checked; the
 platforms', packages' and examples' expects; `just check`, `just test-rocx`, `just test-web`,
 `just test-server`, `just examples` and `just conformance --check`.

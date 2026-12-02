@@ -317,6 +317,12 @@ and what is parked, with why.
 - **`rocx check` checks the dev build**, whose `Html.read_at!` reads kept
   `effectful-closure-dec-default` from showing; a failure only the release program meets shows in
   `rocx build` alone. rocx could also check the release build's program.
+- **`rocx check` and a running `rocx dev` share the app's `build/`**: a check during a dev rebuild
+  once reported 111 errors that weren't there.
+- **`rocx check --fix` and D-216's lists it can't move** (rocx-cli/Retired.roc, `pair_findings`): a
+  list built elsewhere and given by name, an app's own helper over pairs (`Query.given([(…)])`),
+  and `pair.0`/`pair.1` on what `Search.pairs` or `Server.form_fields` answers stay the compiler's
+  to say (a type mismatch there gets D-216's hint; an "invalid tuple access" doesn't).
 - **rocx on Linux** (D-062, D-069, D-078): on arm64 it runs (CI's), its watching polls (inotify is
   the next step). x86_64: the release builds its host and rocx (cross-built by Zig on the Mac), and its
   fork compiler is published (D-115); neither has run on x86_64 here.

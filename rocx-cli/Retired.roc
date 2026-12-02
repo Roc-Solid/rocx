@@ -75,6 +75,16 @@ Retired := [].{
 		names = { ..names_in(lines, reading.shorthands, defines(lines, "with_fields")), api: reading.api }
 		header = header_lines(lines)
 		looked_for = known.concat(bound_openers(lines, known))
+		# Lists of pairs (D-216) are read from the whole module, each said at its call's line.
+		bytes = source.to_utf8()
+		code = if (pairs_maybe(source, names) or source.contains("Catalog.new(")) Text.blank_code(bytes, markup_of(source, reading.rocx)) else []
+		catalogs = catalog_findings(code).map(|at| { line: Text.line_of(bytes, at), said: catalog_said })
+		paired =
+			if pairs_maybe(source, names) {
+				catalogs.concat(pair_findings(code, bytes, names).map(|found| { line: Text.line_of(bytes, found.at), said: found.said }))
+			} else {
+				catalogs
+			}
 		var $found = []
 		var $at = 0
 		var $open = []
@@ -86,13 +96,16 @@ Retired := [].{
 			for said in retired_in(Line({ code: line, paths, inside: read.inside }), reading.shorthands, names) {
 				$found = $found.append({ line: $at, said: said })
 			}
+			for found in paired.keep_if(|each| each.line == $at) {
+				$found = $found.append(found)
+			}
 		}
 		$found
 	}
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), own_with_fields : Bool, old_transaction : Bool }
+	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), json_value : List(Str), yaml : List(Str), dom : List(Str), slack : List(Str), intl : List(Str), security : List(Str), tool : List(Str), issue_summary : List(Str), own_with_fields : Bool, old_transaction : Bool }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -299,6 +312,14 @@ names_in = |lines, shorthands, own_with_fields| {
 		stripe: imported_as(lines, called_in(shorthands, "stripe"), "Stripe"),
 		auth: imported_as(lines, called_in(shorthands, "auth"), "Auth"),
 		admin: imported_as(lines, called_in(shorthands, "admin"), "Admin").concat(imported_as(lines, called_in(shorthands, "admin"), "Tables")),
+		json_value: imported_as(lines, called_in(shorthands, "tools"), "JsonValue"),
+		yaml: imported_as(lines, called_in(shorthands, "markdown"), "Yaml"),
+		dom: imported_as(lines, called_in(shorthands, "testing"), "Dom"),
+		slack: imported_as(lines, called_in(shorthands, "slack"), "Slack"),
+		intl: imported_as(lines, called_in(shorthands, "intl"), "Intl"),
+		security: imported_as(lines, guard, "Security"),
+		tool: imported_as(lines, called_in(shorthands, "tools"), "Tool"),
+		issue_summary: imported_as(lines, called_in(shorthands, "forms"), "IssueSummary"),
 		own_with_fields,
 		old_transaction: old_transaction(Str.join_with(lines, "\n").to_utf8()),
 	}
@@ -541,27 +562,25 @@ checks_in = |look, shorthands, names| {
 			Loosely(loose) => names.api.keep_if(|each| loose.text.contains("Api.${each.old}"))
 		}
 	renamed = if (old_api.is_empty()) "Api.<method>_api_<path> is Api.<method>_<path>" else Str.join_with(old_api.map(|each| "Api.${each.old} is Api.${each.new}"), ", ")
-	# A list of pairs, `[("`, given where a list of records is taken now (D-216): after a call of
-	# `pair_calls` on its line, or as a field of `pair_fields` (in a module importing its module).
+	# A list of pairs given where a list of records is taken now (D-216): read from the whole module
+	# (`pair_findings`, which says each at its line), so a line finds none; loosely, a call or field
+	# that takes one, and a pair.
 	tupled =
 		match look {
-			Line(line) => {
-				code = line.code.to_utf8()
-				pair_call_spots(code).any(|spot| pairs_given(code, spot.at + spot.call.to_utf8().len() - 1))
-					or pair_fields(names).any(|field| line.code.contains("${field} [(\""))
-			}
-			Loosely(loose) => loose.text.contains("[(\"") and (pair_calls.any(|call| loose.text.contains(call)) or pair_fields(names).any(|field| loose.text.contains(field)) or loose.text.contains("Catalog.new("))
+			Line(_) => Bool.False
+			Loosely(loose) => pairs_maybe(loose.text, names)
 		}
-	# `Catalog.new(` with a pair on its line (its languages, or their messages, as pairs).
+	# `Catalog.new(` given a pair (its languages, or their messages, as pairs): read from the whole
+	# module (`catalog_findings`), so a line finds none.
 	catalog_pairs =
 		match look {
-			Line(line) => line.code.contains("Catalog.new(") and line.code.contains("[(")
-			Loosely(loose) => loose.text.contains("Catalog.new(") and loose.text.contains("(\"")
+			Line(_) => Bool.False
+			Loosely(loose) => loose.text.contains("Catalog.new(") and (loose.text.contains("(\"") or loose.text.contains("(\n"))
 		}
-	pairs_said = "a list of names and values is a list of records now (D-216), never of pairs: [{ name: \"days\", value: \"30\" }] where it was [(\"days\", \"30\")]. So are a query (search.set!, with_query, Http.fetch!'s query, Http.form), a span's attributes (Trace), Transition.style, LiveForm.filled!, Form.choice and Value.choice, Intl's arguments, Otel.record!'s, an email's headers, Stripe's metadata and fields, Admin's labels and widgets, a JSON object's fields (JsonValue.Object) and Slack.call!'s"
+	pairs_said = "a list of names and values is a list of records now (D-216), never of pairs: [{ name: \"days\", value: \"30\" }] where it was [(\"days\", \"30\")]; rocx check names each list it finds, with what to write"
 	[
 		{ since: "2026.12.02", found: tupled, said: pairs_said, rewrite: Some(Pairs) },
-		{ since: "2026.12.02", found: catalog_pairs, said: "Catalog.new takes each language as a record now (D-216), its messages as name and value records: Catalog.new(\"en\", [{ locale: \"en\", messages: [{ name: \"hello\", value: \"Hello\" }] }, { locale: \"pl\", messages: polish }])", rewrite: None },
+		{ since: "2026.12.02", found: catalog_pairs, said: catalog_said, rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store, rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Call"])), said: "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(of(names.search, "here")), said: "Search.here is the platform's own (D-171): search = use_search_params!() (import pf.Router exposing [use_search_params!])", rewrite: None },
@@ -629,59 +648,106 @@ checks_in = |look, shorthands, names| {
 	]
 }
 
+## What `rocx check` says of `Catalog.new(` given pairs (D-216).
+catalog_said : Str
+catalog_said = "Catalog.new takes each language as a record now (D-216), its messages as name and value records: Catalog.new(\"en\", [{ locale: \"en\", messages: [{ name: \"hello\", value: \"Hello\" }] }, { locale: \"pl\", messages: polish }])"
+
+## Where `code` calls `Catalog.new(` with a tuple anywhere in its arguments (D-216), on the
+## call's line or below it.
+catalog_findings : List(U8) -> List(U64)
+catalog_findings = |code|
+	names_at(code, "Catalog.new(").keep_if(
+		|at|
+			match close_of(code, at + 11) {
+				Some(close) => !tuples_in(code, at + 11, close).is_empty()
+				None => Bool.False
+			},
+	)
+
+## Whether `text` may give a list of pairs where a list of records is taken now (D-216): it has a
+## pair and a call or field that takes one (`pair_findings` says which, if any).
+pairs_maybe : Str, Retired.Names -> Bool
+pairs_maybe = |text, names|
+	(text.contains("(\"") or text.contains("(\n"))
+		and (pair_calls(names).any(|call| text.contains(call))
+			or pair_fields(names).any(|field| text.contains(field))
+			or pair_call_fields(names).any(|each| text.contains(each.call))
+			or (!names.issue_summary.is_empty() and text.contains("labels={")))
+
 ## The calls that take a list of names and values (D-216), a list of records now where it was a
-## list of pairs (`[("days", "30")]`): a method (`.set!(`) wherever it is called, and a module's
-## member as it is written. `Html.drag_data(`'s items are `{ type, value }`, the rest `{ name,
-## value }`.
-pair_calls : List(Str)
-pair_calls = [
-	".set!(",
-	".set_with!(",
-	".with_query(",
-	".filled!(",
-	".local_filled!(",
-	".t(",
-	".format(",
-	"Endpoint.with_query(",
-	"LiveForm.filled!(",
-	"LiveForm.local_filled!(",
-	"Intl.t(",
-	"Intl.format(",
-	"Search.text(",
-	"Search.merged(",
-	"Transition.style(",
-	"Html.drag_data(",
-	"Http.form(",
-	"Trace.span!(",
-	"Form.choice(",
-	"Value.choice(",
-	"Otel.record!(",
-	"Metric.measure(",
-	"Catalog.add(",
-	"Stripe.post!(",
-	"Stripe.get!(",
-	"Slack.call!(",
-	"Security.directive(",
-	"Object(",
-	"JsonValue.object_of(",
-]
+## list of pairs (`[("days", "30")]`), in a module that calls the modules they are in `names`: a
+## method (`.set!(`) wherever it is called, and a module's member as it is written. A bare tag
+## counts only in a module that imports its type from its package (`Object(` with tools'
+## JsonValue, `Map(` with markdown's Yaml, `Element(` with testing's Dom), as an app's own type may
+## have a tag of that name; so does `.call!(` (Slack's) and Trace's `set!(` and `baggage!(`.
+## `Html.drag_data(`'s items are `{ type, value }`, the rest `{ name, value }`.
+pair_calls : Retired.Names -> List(Str)
+pair_calls = |names| {
+	of = |given, calls| given.join_map(|name| calls.map(|call| "${name}.${call}"))
+	bare = |given, calls| if (given.is_empty()) [] else calls
+	everywhere = [
+		".set!(",
+		".set_with!(",
+		".with_query(",
+		".filled!(",
+		".local_filled!(",
+		".t(",
+		".format(",
+		"Endpoint.with_query(",
+		"LiveForm.filled!(",
+		"LiveForm.local_filled!(",
+		"Intl.t(",
+		"Intl.format(",
+		"Message.format(",
+		"Search.text(",
+		"Search.merged(",
+		"Transition.style(",
+		"Html.drag_data(",
+		"Http.form(",
+		"Trace.span!(",
+		"Form.choice(",
+		"Value.choice(",
+		"Otel.record!(",
+		"Metric.measure(",
+		"Catalog.add(",
+		"Rules.url(",
+		"Stripe.post!(",
+		"Stripe.get!(",
+		"Slack.call!(",
+		"Security.directive(",
+		"Security.csp(",
+		"Keys.slots(",
+		"Keys.slot_of(",
+		"JsonValue.Object(",
+		"JsonValue.object_of(",
+		"Yaml.Map(",
+		"Dom.Element(",
+	]
+	Text.unique(
+		everywhere
+			.concat(of(names.trace, ["set!(", "baggage!("]))
+			.concat(of(names.json_value, ["Object(", "object_of("]))
+			.concat(of(names.yaml, ["Map("]))
+			.concat(of(names.dom, ["Element("]))
+			.concat(bare(names.json_value, ["Object("]))
+			.concat(bare(names.yaml, ["Map("]))
+			.concat(bare(names.dom, ["Element("]))
+			.concat(bare(names.slack, [".call!("])),
+	)
+}
 
 ## Where `code` calls one of `pair_calls`: a module's member where a name starts; a method where
 ## it is called on a value (`search.set!(`, `Api.get_x({}).with_query(`), not on a module of the
 ## app's own (`Http.with_query(`, whose receiver starts with a capital).
-pair_call_spots : List(U8) -> List({ at : U64, call : Str })
-pair_call_spots = |code|
-	pair_calls.join_map(
+pair_call_spots : List(U8), Retired.Names -> List({ at : U64, call : Str })
+pair_call_spots = |code, names|
+	pair_calls(names).join_map(
 		|call|
 			if call.starts_with(".") {
 				method_at(code, call).keep_if(
 					|at| {
-						var $from = at
-						while $from > 0 and Text.is_word(Text.at(code, $from - 1)) {
-							$from = $from - 1
-						}
-						first = Text.at(code, $from)
-						$from == at or !(first >= 'A' and first <= 'Z')
+						first = Text.at(code, receiver_start(code, at))
+						receiver_start(code, at) == at or !(first >= 'A' and first <= 'Z')
 					},
 				).map(|at| { at, call })
 			} else {
@@ -689,59 +755,434 @@ pair_call_spots = |code|
 			},
 	)
 
-## Whether the call whose `(` is at `open` in a line's `code` is given a list of pairs (`[("`) as
-## one of its arguments, as far as the line goes.
-pairs_given : List(U8), U64 -> Bool
-pairs_given = |code, open| {
-	close =
-		match close_of(code, open) {
-			Some(at) => at
-			None => code.len()
-		}
-	items_of(code, open, close).any(
-		|arg| {
-			first = Text.skip_space(code, arg.from + 1)
-			Text.at(code, arg.from) == '[' and Text.at(code, first) == '(' and Text.at(code, Text.skip_space(code, first + 1)) == '"'
-		},
-	)
+## Where the name a method is called on starts, when the method's `.` is at `at` (`at` itself when
+## it is called on something else, `f().set!(`).
+receiver_start : List(U8), U64 -> U64
+receiver_start = |code, at| {
+	var $from = at
+	while $from > 0 and Text.is_word(Text.at(code, $from - 1)) {
+		$from = $from - 1
+	}
+	$from
 }
 
 ## The fields whose list of pairs is a list of records now (D-216), each where the module imports
 ## the module whose record it is: Http.fetch!'s `query`, Trace.start!'s `attributes`, an email's
-## `headers`, Stripe's `metadata`, a provider's `params` (Auth), and a table's `labels` and
-## `widgets` (Admin).
+## `headers`, Stripe's `metadata`, a provider's `params` (Auth), a table's `labels` and `widgets`
+## (Admin), Guard's `directives` (Security) and a tool's `hints` (Tool).
 pair_fields : Retired.Names -> List(Str)
 pair_fields = |names| {
 	when = |given, fields| if (given.is_empty()) [] else fields
-	when(names.http, ["query:"]).concat(when(names.trace, ["attributes:"])).concat(when(names.email, ["headers:"])).concat(when(names.stripe, ["metadata:"])).concat(when(names.auth, ["params:"])).concat(when(names.admin, ["labels:", "widgets:"]))
+	when(names.http, ["query:"])
+		.concat(when(names.trace, ["attributes:"]))
+		.concat(when(names.email, ["headers:"]))
+		.concat(when(names.stripe, ["metadata:"]))
+		.concat(when(names.auth, ["params:"]))
+		.concat(when(names.admin, ["labels:", "widgets:"]))
+		.concat(when(names.security, ["directives:"]))
+		.concat(when(names.tool, ["hints:"]))
 }
 
-## Each list of pairs given where a list of records is taken now (D-216) → that list of records:
-## `[("days", "30")]` → `[{ name: "days", value: "30" }]` (`Html.drag_data`'s: `{ type, value }`),
-## in the arguments of `pair_calls` and as the value of `pair_fields`; only a list written there,
-## whose every pair is two items, a string first (anything else stays the compiler's to say).
-pairs_rewritten : Module -> List(Edit)
-pairs_rewritten = |mod| {
-	called = pair_call_spots(mod.code).join_map(
+## The fields of a call's record whose list of pairs is a list of records now (D-216), only in that
+## call: Stripe.post_with!'s `fields`, and Intl.error's `args` (`intl.error({ code, args })` too, in
+## a module that imports Intl).
+pair_call_fields : Retired.Names -> List({ call : Str, field : Str })
+pair_call_fields = |names| {
+	method = if (names.intl.is_empty()) [] else [{ call: ".error(", field: "args:" }]
+	[{ call: "Stripe.post_with!(", field: "fields:" }, { call: "Intl.error(", field: "args:" }].concat(method)
+}
+
+## A place a list of names and values is given (D-216): where its call or field is (`at`), what a
+## message calls it (`label`: "given to search.set!", "as query"), what its records' first field
+## is (`field`), where what it is given starts (`value`), and whether that is a .rocx attribute's
+## (`attribute`: what follows its list is markup).
+PairSpot : { at : U64, label : Str, field : Str, value : U64, attribute : Bool }
+
+## Every place in a module (`code`, its strings blanked; `raw` as written) a list of names and
+## values is given (D-216): each argument of `pair_calls`, the value of each of `pair_fields` and
+## `pair_call_fields`, and, in a module importing forms' IssueSummary, a `labels={…}` attribute's.
+pair_spots : List(U8), List(U8), Retired.Names -> List(PairSpot)
+pair_spots = |code, raw, names| {
+	blank = |b| b == ' ' or b == '\t' or b == '\n' or b == '\r'
+	after = |at| Text.run_end(code, at, blank)
+	called = pair_call_spots(code, names).join_map(
 		|spot| {
+			name = spot.call.drop_suffix("(")
+			label = if (spot.call.starts_with(".")) "given to ${Text.cut(code, receiver_start(code, spot.at), spot.at)}${name}" else "given to ${name}"
 			field = if (spot.call == "Html.drag_data(") "type" else "name"
-			match call_at(mod.code, spot.at + spot.call.to_utf8().len() - 1) {
-				Some({ args, .. }) => args.join_map(|arg| if (Text.at(mod.code, arg.from) == '[') listed_pairs(mod.code, mod.raw, arg.from, field) else [])
+			match call_at(code, spot.at + spot.call.to_utf8().len() - 1) {
+				Some({ args, .. }) => args.map(|arg| { at: spot.at, label, field, value: untracked(code, arg.from), attribute: Bool.False })
 				None => []
 			}
 		},
 	)
-	fielded = pair_fields(mod.names).join_map(
-		|field|
-			names_at(mod.code, field).join_map(
-				|at| {
-					from = Text.run_end(mod.code, at + field.to_utf8().len(), |b| b == ' ' or b == '\t' or b == '\n' or b == '\r')
-					if (Text.at(mod.code, from) == '[') listed_pairs(mod.code, mod.raw, from, "name") else []
-				},
-			),
+	fielded = pair_fields(names).join_map(
+		|field| names_at(code, field).map(|at| { at, label: "as ${field.drop_suffix(":")}", field: "name", value: after(at + field.to_utf8().len()), attribute: Bool.False }),
 	)
-	called.concat(fielded)
+	in_calls = pair_call_fields(names).join_map(
+		|each| {
+			calls = if (each.call.starts_with(".")) method_at(code, each.call) else names_at(code, each.call)
+			calls.join_map(
+				|at|
+					match call_at(code, at + each.call.to_utf8().len() - 1) {
+						Some({ args, .. }) =>
+							args.join_map(
+								|arg|
+									if Text.at(code, arg.from) == '{' and Text.at(code, arg.to - 1) == '}' {
+										items_of(code, arg.from, arg.to - 1).keep_if(|item| Text.starts_with_at(code, each.field.to_utf8(), item.from)).map(
+											|item| { at: item.from, label: "as ${each.call.drop_prefix(".").drop_suffix("(")}'s ${each.field.drop_suffix(":")}", field: "name", value: after(item.from + each.field.to_utf8().len()), attribute: Bool.False },
+										)
+									} else {
+										[]
+									},
+							)
+						None => []
+					},
+			)
+		},
+	)
+	# In a .rocx file, an attribute is markup, blanked in `code` but for the code in its `{…}`.
+	attributes =
+		if names.issue_summary.is_empty() {
+			[]
+		} else {
+			method_at(raw, " labels={").keep_if(|at| Text.at(code, at + 1) == ' ').map(|at| { at: at + 1, label: "as IssueSummary's labels", field: "name", value: after(at + 9), attribute: Bool.True })
+		}
+	called.concat(fielded).concat(in_calls).concat(attributes)
 }
+
+## Where what an argument at `from` gives starts: the list `untrack!(|| [(…)])` answers, as
+## `LiveForm.filled!` is often given, or the argument itself.
+untracked : List(U8), U64 -> U64
+untracked = |code, from| {
+	blank = |b| b == ' ' or b == '\t' or b == '\n' or b == '\r'
+	body = Text.run_end(code, from + 9, blank)
+	if Text.starts_with_at(code, "untrack!(".to_utf8(), from) and Text.starts_with_at(code, "||".to_utf8(), body) {
+		Text.run_end(code, body + 2, blank)
+	} else {
+		from
+	}
+}
+
+## Where the expression that starts at `from` in `code` ends: at the comma or the closing bracket
+## outside brackets, without the spaces before it.
+expression_end : List(U8), U64 -> U64
+expression_end = |code, from| {
+	var $depth = 0
+	var $i = from
+	while $i < code.len() {
+		b = Text.at(code, $i)
+		if b == '(' or b == '[' or b == '{' {
+			$depth = $depth + 1
+		} else if b == ')' or b == ']' or b == '}' {
+			if $depth == 0 {
+				return trimmed(code, { from, to: $i }).to
+			}
+			$depth = $depth - 1
+		} else if b == ',' and $depth == 0 {
+			return trimmed(code, { from, to: $i }).to
+		}
+		$i = $i + 1
+	}
+	trimmed(code, { from, to: $i }).to
+}
+
+## Each tuple in `code` from `from` to `to`, a pattern's too (`|(key, value)|`): a bracket `(` that
+## isn't a call's (after a name, a `!`, a `?` or a closing bracket) with more than one item in it.
+tuples_in : List(U8), U64, U64 -> List({ from : U64, to : U64 })
+tuples_in = |code, from, to| {
+	var $found = []
+	var $i = from
+	while $i < to {
+		if Text.at(code, $i) == '(' {
+			before = if ($i == 0) ' ' else Text.at(code, $i - 1)
+			called = Text.is_word(before) or before == '!' or before == '?' or before == ')' or before == ']' or before == '}'
+			found =
+				match close_of(code, $i) {
+					Some(close) if !called and items_of(code, $i, close).len() > 1 => [{ from: $i, to: close + 1 }]
+					_ => []
+				}
+			$found = $found.concat(found)
+		}
+		$i = $i + 1
+	}
+	$found
+}
+
+## The tuple at `tuple` as a pair of a string and a value (`("days", "30")`): its two items.
+pair_in : List(U8), List(U8), { from : U64, to : U64 } -> [Some({ first : { from : U64, to : U64 }, second : { from : U64, to : U64 } }), None]
+pair_in = |code, raw, tuple|
+	if Text.at(code, tuple.from) == '(' and close_of(code, tuple.from) == Some(tuple.to - 1) {
+		match items_of(code, tuple.from, tuple.to - 1) {
+			[first, second] if Text.at(raw, first.from) == '"' => Some({ first, second })
+			_ => None
+		}
+	} else {
+		None
+	}
+
+## Whether the list whose `[` is at `open` in `code` is one of pairs, a string first, as its first
+## item says (`[("days", …`).
+pairs_listed : List(U8), U64 -> Bool
+pairs_listed = |code, open|
+	match close_of(code, open) {
+		Some(close) =>
+			match items_of(code, open, close) {
+				[first, ..] => Text.at(code, first.from) == '(' and Text.at(code, Text.run_end(code, first.from + 1, |b| b == ' ' or b == '\t' or b == '\n' or b == '\r')) == '"'
+				[] => Bool.False
+			}
+		None => Bool.False
+	}
+
+## Each list of pairs given where a list of records is taken now (D-216), in a module (`code`, its
+## strings blanked; `raw` as written): where it is given (`at`, its call's or field's), what
+## `rocx check` says of it, and the edits `rocx check --fix` makes, `[("days", "30")]` →
+## `[{ name: "days", value: "30" }]`. A list given inside another's value (a JSON object's in a
+## field of one) is moved with it, as one. It is moved only when that is certain: every item of
+## each such list a pair of a string and a value, nothing joined to a list but `.append((…))` and
+## `.concat([…])` of pairs, and no other tuple anywhere in what is given (one a function makes,
+## `.map(|(key, value)| (key, …))`, or a list not given to such a call); else nothing in it is
+## moved, and the message says what to write.
+pair_findings : List(U8), List(U8), Retired.Names -> List({ at : U64, said : Str, edits : List(Edit) })
+pair_findings = |code, raw, names| {
+	listed = pair_spots(code, raw, names).keep_if(|spot| Text.at(code, spot.value) == '[' and pairs_listed(code, spot.value)).map(
+		|spot| {
+			to =
+				match close_of(code, spot.value) {
+					Some(close) if spot.attribute => close + 1
+					_ => expression_end(code, spot.value)
+				}
+			{ spot, scope: { from: spot.value, to } }
+		},
+	)
+	inside = |inner, outer| outer.from <= inner.from and inner.to <= outer.to
+	# Each given once (a call found by two names, `JsonValue.Object(` and `Object(`), the outermost
+	# with those inside it.
+	var $seen = []
+	var $given = []
+	for each in listed {
+		if !$seen.contains(each.scope.from) {
+			$seen = $seen.append(each.scope.from)
+			$given = $given.append(each)
+		}
+	}
+	outermost = $given.keep_if(|each| !$given.any(|other| other.scope != each.scope and inside(each.scope, other.scope)))
+	outermost.map(
+		|outer| {
+			inner = $given.keep_if(|each| inside(each.scope, outer.scope))
+			moved = inner.map(|each| pairs_moved(code, raw, each.scope, each.spot.field))
+			blocked = moved.join_map(
+				|each|
+					match each {
+						Moved(_) => []
+						Stuck(why) => [why]
+					},
+			)
+			pairs = moved.join_map(
+				|each|
+					match each {
+						Moved(found) => found
+						Stuck(_) => []
+					},
+			)
+			stray = tuples_in(code, outer.scope.from, outer.scope.to).drop_if(|tuple| pairs.any(|pair| pair.tuple == tuple))
+			why =
+				match (blocked, stray) {
+					([first, ..], _) => Some(first)
+					([], [tuple, ..]) => Some("${shown(raw, tuple)} in it is a pair it can't move")
+					([], []) => None
+				}
+			old = shown(raw, outer.scope)
+			match why {
+				Some(reason) => {
+					said = "${old} ${outer.spot.label} is a list of records now (D-216), never of pairs; rocx check --fix leaves it, as ${reason}: write each pair as a record, [{ ${outer.spot.field}: \"days\", value: \"30\" }] where it was [(\"days\", \"30\")]"
+					{ at: outer.spot.at, said, edits: [] }
+				}
+				None => {
+					edits = pair_edits(raw, pairs)
+					new = shown_with(raw, outer.scope, edits)
+					said = "${old} ${outer.spot.label} is ${new} now (D-216): a list of names and values is a list of records, never of pairs"
+					{ at: outer.spot.at, said, edits: edits.map(|edit| { ..edit, said: "" }).concat([{ from: outer.scope.from, to: outer.scope.from, text: "", said: "[(\"…\", …)] → [{ ${outer.spot.field}: \"…\", value: … }] (D-216)" }]) }
+				}
+			}
+		},
+	)
+}
+
+## A pair found to move: the tuple, its two items, and its record's first field.
+MovedPair : { tuple : { from : U64, to : U64 }, first : { from : U64, to : U64 }, second : { from : U64, to : U64 }, field : Str }
+
+## The pairs of what is given at `scope`, a list (`[` at its start), with what is joined to it:
+## `Moved` with each when every item of it (and of a list it is concatenated with) is a pair of a
+## string and a value, and nothing but `.append((…))` and `.concat([…])` follows it; else `Stuck`,
+## with why.
+pairs_moved : List(U8), List(U8), { from : U64, to : U64 }, Str -> [Moved(List(MovedPair)), Stuck(Str)]
+pairs_moved = |code, raw, scope, field| {
+	of_list = |open|
+		match close_of(code, open) {
+			Some(close) => {
+				items = items_of(code, open, close)
+				found = items.join_map(
+					|item|
+						match pair_in(code, raw, item) {
+							Some(pair) => [{ tuple: item, first: pair.first, second: pair.second, field }]
+							None => []
+						},
+				)
+				match items.find_first(|item| pair_in(code, raw, item) == None) {
+					Ok(item) => Err("${shown(raw, item)} isn't a pair of a string and a value")
+					Err(_) => Ok({ found, close })
+				}
+			}
+			None => Err("its list isn't closed")
+		}
+	match of_list(scope.from) {
+		Err(why) => Stuck(why)
+		Ok(first) => {
+			var $pairs = first.found
+			var $at = first.close + 1
+			var $stuck = None
+			while $stuck == None and $at < scope.to {
+				joined =
+					if Text.starts_with_at(code, ".append(".to_utf8(), $at) {
+						match call_at(code, $at + 7) {
+							Some({ args: [arg], close }) =>
+								match pair_in(code, raw, arg) {
+									Some(pair) => Ok({ found: [{ tuple: arg, first: pair.first, second: pair.second, field }], close })
+									None => Err("${shown(raw, arg)} appended to it isn't a pair of a string and a value")
+								}
+							_ => Err("${shown(raw, { from: $at, to: scope.to })} follows it")
+						}
+					} else if Text.starts_with_at(code, ".concat(".to_utf8(), $at) {
+						match call_at(code, $at + 7) {
+							Some({ args: [arg], close }) if Text.at(code, arg.from) == '[' and close_of(code, arg.from) == Some(arg.to - 1) =>
+								match of_list(arg.from) {
+									Ok(list) => Ok({ found: list.found, close })
+									Err(why) => Err(why)
+								}
+							_ => Err("${shown(raw, { from: $at, to: scope.to })} follows it")
+						}
+					} else {
+						Err("${shown(raw, { from: $at, to: scope.to })} follows it")
+					}
+				match joined {
+					Ok(more) => {
+						$pairs = $pairs.concat(more.found)
+						$at = more.close + 1
+					}
+					Err(why) => {
+						$stuck = Some(why)
+					}
+				}
+			}
+			match $stuck {
+				Some(why) => Stuck(why)
+				None => Moved($pairs)
+			}
+		}
+	}
+}
+
+## The edits that write each of `pairs` as a record, `("days", "30")` → `{ name: "days", value: "30" }`,
+## its brackets and comma only, so a list in its value moves too. A value of more than one line
+## gets a record of a line for each field, as `roc fmt` writes it, and, when it started on the
+## pair's line, its lines one tab further in.
+pair_edits : List(U8), List(MovedPair) -> List(Edit)
+pair_edits = |raw, pairs| {
+	tall = |pair| Text.cut(raw, pair.second.from, pair.second.to).contains("\n") and !Text.cut(raw, pair.second.from, pair.second.to).contains("\"\"\"")
+	flat = |pair| !Text.cut(raw, pair.tuple.from, pair.first.from).contains("\n")
+	moving = pairs.keep_if(|pair| tall(pair) and flat(pair))
+	pairs.join_map(
+		|pair| {
+			first = Text.cut(raw, pair.first.from, pair.first.to)
+			if tall(pair) {
+				deeper = moving.keep_if(|other| other.tuple != pair.tuple and other.second.from <= pair.tuple.from and pair.tuple.to <= other.second.to).len()
+				indent = Str.concat(indent_at(raw, pair.tuple.from), Str.repeat("\t", deeper))
+				tabs =
+					if flat(pair) {
+						line_starts(raw, pair.second.from, pair.second.to).map(|at| { from: at, to: at, text: "\t", said: "" })
+					} else {
+						[]
+					}
+				[{ from: pair.tuple.from, to: pair.second.from, text: "{\n${indent}\t${pair.field}: ${first},\n${indent}\tvalue: ", said: "" }].concat(tabs).concat([{ from: pair.second.to, to: pair.tuple.to, text: ",\n${indent}}", said: "" }])
+			} else {
+				[{ from: pair.tuple.from, to: pair.second.from, text: "{ ${pair.field}: ${first}, value: ", said: "" }, { from: pair.second.to, to: pair.tuple.to, text: " }", said: "" }]
+			}
+		},
+	)
+}
+
+## Where each line that isn't empty starts in `raw` after a line end from `from` to `to`.
+line_starts : List(U8), U64, U64 -> List(U64)
+line_starts = |raw, from, to| {
+	var $found = []
+	var $i = from
+	while $i < to {
+		next = Text.at(raw, $i + 1)
+		if Text.at(raw, $i) == '\n' and next != '\n' and next != '\r' {
+			$found = $found.append($i + 1)
+		}
+		$i = $i + 1
+	}
+	$found
+}
+
+## The spaces and tabs the line `at` is on starts with.
+indent_at : List(U8), U64 -> Str
+indent_at = |raw, at| {
+	var $start = at
+	while $start > 0 and Text.at(raw, $start - 1) != '\n' {
+		$start = $start - 1
+	}
+	Text.cut(raw, $start, Text.run_end(raw, $start, |b| b == ' ' or b == '\t'))
+}
+
+## `span` of `raw` as a message shows it: on one line, and cut short past 70 bytes.
+shown : List(U8), { from : U64, to : U64 } -> Str
+shown = |raw, span| one_line(Text.cut(raw, span.from, span.to))
+
+## `span` of `raw` with `edits` (those inside it) made, as a message shows it.
+shown_with : List(U8), { from : U64, to : U64 }, List(Edit) -> Str
+shown_with = |raw, span, edits| {
+	inside = edits.keep_if(|edit| span.from <= edit.from and edit.to <= span.to).map(|edit| { ..edit, from: edit.from - span.from, to: edit.to - span.from })
+	one_line(apply(Text.slice(raw, span.from, span.to), inside).text)
+}
+
+## `text` on one line (each run of spaces, tabs and line ends one space, none just inside a bracket),
+## cut short past 70 bytes with `…`.
+one_line : Str -> Str
+one_line = |text| {
+	var $out = []
+	var $space = Bool.False
+	for b in text.to_utf8() {
+		if b == ' ' or b == '\t' or b == '\n' or b == '\r' {
+			$space = Bool.True
+		} else {
+			last = if ($out.is_empty()) ' ' else Text.at($out, $out.len() - 1)
+			closer = b == ')' or b == ']' or b == '}'
+			# A trailing comma goes: `{ a: 1, }` is `{ a: 1 }`.
+			if closer and last == ',' {
+				$out = $out.drop_last(1)
+			}
+			if (b == '}' and last != '{' and last != ' ' and !$out.is_empty()) or ($space and !$out.is_empty() and last != '(' and last != '[' and !closer) {
+				$out = $out.append(' ')
+			}
+			$out = $out.append(b)
+			$space = Bool.False
+		}
+	}
+	line = Str.from_utf8_lossy($out)
+	if $out.len() > 70 {
+		Str.concat(Str.from_utf8_lossy($out.sublist({ start: 0, len: 69 })), "…")
+	} else {
+		line
+	}
+}
+
+## Each list of pairs given where a list of records is taken now (D-216) → that list of records
+## (`pair_findings`), where the move is certain.
+pairs_rewritten : Module -> List(Edit)
+pairs_rewritten = |mod| pair_findings(mod.code, mod.raw, mod.names).join_map(|found| found.edits)
 
 ## The list whose `[` is at `open` in `code` (its strings blanked; `raw` as written), each of its
 ## items that is a pair of two, a string first, written as a record: `{ ${field}: …, value: … }`.
@@ -959,7 +1400,8 @@ fixed_rules = |source, reading, plan| {
 	var $edits = []
 	var $needs = []
 	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, Pairs] {
-		if wanted.contains(rewrite) or api_wanted.contains(rewrite) {
+		# D-216's messages name the lists found, so Pairs is tried wherever something is found.
+		if wanted.contains(rewrite) or api_wanted.contains(rewrite) or rewrite == Pairs {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
 			$needs = $needs.concat(made.needs)
@@ -2331,3 +2773,34 @@ expect fix("import pf.Http\n\nq = Http.fetch!(url, { query: [(\"city\", city)], 
 expect fix("x = search.set!([(\"days\", \"30\"), pair])\n") == "x = search.set!([(\"days\", \"30\"), pair])\n"
 expect fix("x = search.set!([(name, \"30\")])\n") == "x = search.set!([(name, \"30\")])\n"
 expect Retired.fixed("x = |{}| <li drag:data={[(\"text/plain\", title)]} />\n", { ..roc, rocx: Bool.True }, aims_all).text == "x = |{}| <li drag:data={[{ type: \"text/plain\", value: title }]} />\n"
+# The message names the list found and what it is now (D-216).
+expect Retired.problems("x = search.set!([(\"days\", \"30\")])\n", roc) == [{ line: 1, said: "[(\"days\", \"30\")] given to search.set! is [{ name: \"days\", value: \"30\" }] now (D-216): a list of names and values is a list of records, never of pairs" }]
+expect Retired.problems("import pf.Http\n\nq = Http.fetch!(url, { query: [(\"city\", city)] })\n", roc) == [{ line: 3, said: "[(\"city\", city)] as query is [{ name: \"city\", value: city }] now (D-216): a list of names and values is a list of records, never of pairs" }]
+# An app's own type's Object tag is its own; tools' JsonValue's, bare or not, takes records.
+expect Retired.problems("Json := [Null, Object(List((Str, Json)))]\n\nx = Object([(\"a\", Null)])\n", roc).is_empty()
+expect Retired.fixed("Json := [Null, Object(List((Str, Json)))]\n\nx = Object([(\"a\", Null)])\n", roc, aims_all).text == "Json := [Null, Object(List((Str, Json)))]\n\nx = Object([(\"a\", Null)])\n"
+expect Retired.fixed("import tools.JsonValue\n\nx = Object([(\"a\", Null)])\ny = JsonValue.Object([(\"b\", Null)])\n", roc, aims_all).text == "import tools.JsonValue\n\nx = Object([{ name: \"a\", value: Null }])\ny = JsonValue.Object([{ name: \"b\", value: Null }])\n"
+# Trace's set! and baggage!, in a module that imports pf.Trace.
+expect Retired.fixed("import pf.Trace\n\nx = Trace.baggage!([(\"tenant\", Str(t))])\ny = Trace.set!([(\"n\", Int(1))])\n", roc, aims_all).text == "import pf.Trace\n\nx = Trace.baggage!([{ name: \"tenant\", value: Str(t) }])\ny = Trace.set!([{ name: \"n\", value: Int(1) }])\n"
+expect Retired.problems("x = Trace.baggage!([(\"tenant\", Str(t))])\n", roc).is_empty()
+# A list in a value moves with the list it is in, and a pair appended to one moves with it.
+expect Retired.fixed("import tools.JsonValue\n\nx = Slack.call!(c, \"m\", [(\"category\", Object([(\"id\", String(id))]))])\n", roc, aims_all).text == "import tools.JsonValue\n\nx = Slack.call!(c, \"m\", [{ name: \"category\", value: Object([{ name: \"id\", value: String(id) }]) }])\n"
+expect Retired.fixed("import tools.JsonValue\n\nx = Object([(\"a\", Null)].append((\"error\", String(e))).concat([(\"b\", Null)]))\n", roc, aims_all).text == "import tools.JsonValue\n\nx = Object([{ name: \"a\", value: Null }].append({ name: \"error\", value: String(e) }).concat([{ name: \"b\", value: Null }]))\n"
+# Pairs a function makes, or a list joined with one built elsewhere, leave the whole list as it was,
+# and the message says why.
+lambda_pairs = "import tools.JsonValue\n\nx = Object([(\"a\", Object(xs.map(|(key, value)| (key, String(value)))))])\n"
+expect Retired.fixed(lambda_pairs, roc, aims_all).text == lambda_pairs
+expect Retired.problems(lambda_pairs, roc).map(|found| found.said.contains("rocx check --fix leaves it, as (key, value) in it is a pair it can't move")) == [Bool.True]
+expect fix("x = search.set!([(\"days\", \"30\")].concat(more))\n") == "x = search.set!([(\"days\", \"30\")].concat(more))\n"
+# A value of more than one line: a record of a line for each field, as roc fmt writes it.
+expect fix("t = Trace.span!(\"a\", [(\"x\", match y {\n\tA => 1\n\tB => 2\n})], || 1)\n") == "t = Trace.span!(\"a\", [{\n\tname: \"x\",\n\tvalue: match y {\n\t\tA => 1\n\t\tB => 2\n\t},\n}], || 1)\n"
+expect fix("t = Trace.span!(\n\t\"a\",\n\t[\n\t\t(\n\t\t\t\"x\",\n\t\t\tmatch y {\n\t\t\t\tA => 1\n\t\t\t},\n\t\t),\n\t\t(\n\t\t\t\"y\",\n\t\t\t2,\n\t\t),\n\t],\n\t|| 1,\n)\n") == "t = Trace.span!(\n\t\"a\",\n\t[\n\t\t{\n\t\t\tname: \"x\",\n\t\t\tvalue: match y {\n\t\t\t\tA => 1\n\t\t\t},\n\t\t},\n\t\t{ name: \"y\", value: 2 },\n\t],\n\t|| 1,\n)\n"
+# IssueSummary's labels, in a .rocx file that imports it.
+expect Retired.fixed("import forms.IssueSummary\n\nview! = |_| <IssueSummary live={live} title=\"Fix\" labels={[(\"email\", \"Email\")]} />\n", { ..roc, rocx: Bool.True }, aims_all).text == "import forms.IssueSummary\n\nview! = |_| <IssueSummary live={live} title=\"Fix\" labels={[{ name: \"email\", value: \"Email\" }]} />\n"
+expect Retired.fixed("import forms.IssueSummary\n\nview! = |_| <div><IssueSummary live={live} labels={[(\"email\", \"Email\")]} />\n<form action={live.url()}></form></div>\n", { ..roc, rocx: Bool.True }, aims_all).text == "import forms.IssueSummary\n\nview! = |_| <div><IssueSummary live={live} labels={[{ name: \"email\", value: \"Email\" }]} />\n<form action={live.url()}></form></div>\n"
+# A list untrack! answers, given to LiveForm.filled!.
+expect fix("live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [(\"title\", task!().title)]))\n") == "live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [{ name: \"title\", value: task!().title }]))\n"
+# Catalog.new with its pairs on the lines below it.
+expect Retired.problems("c = Catalog.new(\n\t\"en\",\n\t[\n\t\t(\n\t\t\t\"en\",\n\t\t\tenglish,\n\t\t),\n\t],\n)\n", roc).map(|found| found.line) == [1]
+# Stripe.post_with!'s fields and Intl.error's args, only in those calls.
+expect fix("x = Stripe.post_with!({ path: \"/v1/x\", fields: [(\"a\", \"1\")], idempotency_key: k })\ny = { fields: [(\"a\", \"1\")] }\n") == "x = Stripe.post_with!({ path: \"/v1/x\", fields: [{ name: \"a\", value: \"1\" }], idempotency_key: k })\ny = { fields: [(\"a\", \"1\")] }\n"

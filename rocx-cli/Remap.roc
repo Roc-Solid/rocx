@@ -37,6 +37,11 @@ Remap := [].{
 	flag_hint : Str
 	flag_hint = "Hint: a hole shows text, a number or markup; a Bool is an attribute's value (disabled={…}, D-180). To show one, say what it means: {if (done) \"Done\" else \"To do\"}."
 
+	## What it adds to a report of a type mismatch between a pair and a `{ name, value }` record
+	## (D-216): a list of names and values is a list of records now.
+	pairs_hint : Str
+	pairs_hint = "Hint: a list of names and values is a list of records now, never of pairs (D-216): [{ name: \"days\", value: \"30\" }] where it was [(\"days\", \"30\")], as a query, a span's attributes, a JSON object's fields and every other such list in rocx and its packages are. rocx check --fix moves a list written whole where it is given."
+
 	## A generated file's lines and its .rocx file's, and the .rocx file's path as reports name it.
 	Entry : { rocx : Str, generated : List(Str), source : List(Str) }
 
@@ -391,7 +396,7 @@ Remap := [].{
 				}
 			}
 		}
-		Str.join_with(Remap.hint_values(Remap.hint_signal(Remap.hint_spread($out))), "\n")
+		Str.join_with(Remap.hint_pairs(Remap.hint_values(Remap.hint_signal(Remap.hint_spread($out)))), "\n")
 	}
 
 	## Where a spread's hint goes (`hint_spread`): lines no report has.
@@ -492,6 +497,30 @@ Remap := [].{
 			$out = $out.append(line)
 		}
 		$out.concat(hint_of($report).fold([], |shown, hint| shown.concat(["", hint])))
+	}
+
+	## Adds `pairs_hint` at the end of each type mismatch whose types (the report's indented lines)
+	## have a pair, `(c, d)` or `(Str, …)`, and a `{ name: …, value: … }` record (D-216).
+	hint_pairs : List(Str) -> List(Str)
+	hint_pairs = |lines| {
+		var $out = []
+		var $report = { mismatch: Bool.False, pair: Bool.False, record: Bool.False }
+		hinted = |report| if (report.mismatch and report.pair and report.record) ["", Remap.pairs_hint] else []
+		for line in lines {
+			if line.starts_with("── ") {
+				shown = hinted($report)
+				$out = $out.concat(if (shown.is_empty()) [] else shown.append(""))
+				$report = { mismatch: line.contains("type mismatch"), pair: Bool.False, record: Bool.False }
+			} else if line.starts_with("    ") {
+				$report = {
+					..$report,
+					pair: $report.pair or line.contains("((") or line.contains("(Str, "),
+					record: $report.record or (line.contains("{ name: ") and line.contains("value: ")),
+				}
+			}
+			$out = $out.append(line)
+		}
+		$out.concat(hinted($report))
 	}
 
 	## `rocx internal`'s calls of this module's functions (rocx-cli/rocx.mjs names them), by name.

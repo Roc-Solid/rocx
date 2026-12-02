@@ -337,6 +337,98 @@ view! = |_| {
 	}
 });
 
+// D-216: lists of pairs where records are taken now. Each is named at its line with what it is now;
+// --fix moves each list whole, the lists in its values and what is appended to it too, and a value
+// of more than one line as roc fmt writes it; an app's own Object tag is its own; a list with pairs
+// a function makes is left whole, and named with why. Then the app checks clean.
+const PAIRS_MAIN = (platform, packages) => `app [program] { pf: platform "${platform}", tools: "${packages}/tools/main.roc" }
+
+import Generated/App
+import Acme
+import Own
+
+program = App.program({
+	init!: |_started| {
+		Acme.traced!(Acme.event("a", Own.size(Own.sample)))
+		Ok({})
+	},
+})
+`;
+
+const PAIRS_ACME = `import pf.Trace
+import tools.JsonValue
+
+Acme := [].{
+	traced! : JsonValue => {}
+	traced! = |json| {
+		Trace.baggage!([("tenant", Text("acme"))])
+		Trace.set!([
+			("kind", match json {
+				Null => Text("none")
+				_ => Text("some")
+			}),
+		])
+	}
+
+	event : Str, U64 -> JsonValue
+	event = |id, size| Object([("category", Object([("id", String(id))]))].append(("size", Number(size.to_str()))))
+}
+`;
+
+const PAIRS_OWN = `Own := [Leaf(Str), Object(List((Str, Own)))].{
+	sample : Own
+	sample = Object([("a", Leaf("b"))])
+
+	size : Own -> U64
+	size = |own|
+		match own {
+			Leaf(text) => text.count_utf8_bytes()
+			Object(pairs) => pairs.len()
+		}
+}
+`;
+
+const PAIRS_MADE = `import tools.JsonValue
+
+Made := [].{
+	all : List(Str) -> JsonValue
+	all = |keys| Object([("all", Object(keys.map(|key| (key, String(key)))))])
+}
+`;
+
+test("rocx check --fix <dir>: lists of pairs where records are taken now, named and moved whole, or left whole and named (D-216)", { skip }, () => {
+	const dir = app(PAGE, { "Acme.roc": PAIRS_ACME, "Own.roc": PAIRS_OWN, "Made.roc": PAIRS_MADE });
+	try {
+		const platform = relative(dir, realpathSync(join(repo, "server", "platform", "main.roc")));
+		const packages = relative(dir, realpathSync(join(repo, "packages")));
+		writeFileSync(join(dir, "main.roc"), PAIRS_MAIN(platform, packages).replace("import Own\n", "import Own\nimport Made\n").replace("Ok({})", "_ = Made.all([])\n\t\tOk({})"));
+		const before = check(dir);
+		assert.equal(before.code, 1, before.said);
+		assert.match(before.said, /Acme\.roc:7: \[\("tenant", Text\("acme"\)\)\] given to Trace\.baggage! is \[\{ name: "tenant", value: Text\("acme"\) \}\] now \(D-216\)/);
+		assert.match(before.said, /Acme\.roc:8: .* given to Trace\.set! is \[\{ name: "kind", value: match json \{/);
+		assert.match(before.said, /Acme\.roc:17: \[\("category", Object\(\[\("id", String\(id\)\)\]\)\)\]\.append\(\("size", Number\(s… given to Object is \[\{ name: "category", value: Object\(\[\{ name: "id", value: String\(id\) \}… now \(D-216\)/);
+		assert.match(before.said, /Made\.roc:5: .* given to Object is a list of records now \(D-216\), never of pairs; rocx check --fix leaves it, as \(key, String\(key\)\) in it is a pair it can't move/);
+		assert.doesNotMatch(before.said, /Own\.roc/);
+		const fixed = check(dir, "--fix");
+		assert.match(fixed.said, /fixed \S*Acme\.roc:7: \[\("…", …\)\] → \[\{ name: "…", value: … \}\] \(D-216\)/);
+		const acme = readFileSync(join(dir, "Acme.roc"), "utf8");
+		assert.match(acme, /Trace\.baggage!\(\[\{ name: "tenant", value: Text\("acme"\) \}\]\)/);
+		assert.match(acme, /Trace\.set!\(\[\n\t\t\t\{\n\t\t\t\tname: "kind",\n\t\t\t\tvalue: match json \{\n\t\t\t\t\tNull => Text\("none"\)\n\t\t\t\t\t_ => Text\("some"\)\n\t\t\t\t\},\n\t\t\t\},\n\t\t\]\)/);
+		assert.match(acme, /Object\(\[\{ name: "category", value: Object\(\[\{ name: "id", value: String\(id\) \}\]\) \}\]\.append\(\{ name: "size", value: Number\(size\.to_str\(\)\) \}\)\)/);
+		assert.equal(readFileSync(join(dir, "Own.roc"), "utf8"), PAIRS_OWN);
+		assert.equal(readFileSync(join(dir, "Made.roc"), "utf8"), PAIRS_MADE);
+		// roc fmt has nothing to change in what --fix wrote.
+		const formatted = spawnSync(compiler, ["fmt", "--check", join(dir, "Acme.roc")], { encoding: "utf8" });
+		assert.equal(formatted.status, 0, `${formatted.stdout}${formatted.stderr}`);
+		// What it left, written by hand as it says; then the app checks clean.
+		writeFileSync(join(dir, "Made.roc"), PAIRS_MADE.replace('[("all", Object(keys.map(|key| (key, String(key)))))]', '[{ name: "all", value: Object(keys.map(|key| { name: key, value: String(key) })) }]'));
+		const after = check(dir);
+		assert.equal(after.code, 0, after.said);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("rocx check --fix outside a git repository: git check-ignore ends at once, and rocx, writing it the app's paths, goes on (no SIGPIPE)", { skip }, () => {
 	// More paths than a pipe holds (64 KiB), so writing them to git, which ends at once outside a
 	// repository without reading them, meets a closed pipe every time, not only when git is quick.
