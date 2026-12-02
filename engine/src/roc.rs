@@ -220,6 +220,20 @@ pub fn taken(text: RocStr) -> String {
     copy
 }
 
+/// A Str Roc gave a hosted function, read where it is and then let go of: for a key the engine
+/// only looks up (a row's, each time its list is read again), which needs no copy. `f` must not
+/// jump out of the hosted function (`fail`, `abort`), or the Str's reference is never let go of:
+/// what `f` answers is acted on after.
+pub fn lent<R>(text: RocStr, f: impl FnOnce(&str) -> R) -> R {
+    let answer = f(text.as_str());
+    if !in_read_only_data(&text) {
+        // SAFETY: as `taken`'s: the hosted function's own reference, let go of once, after its
+        // last use (`f` has returned, and what it answered borrows nothing of the Str).
+        unsafe { text.decref(&host()) };
+    }
+    answer
+}
+
 /// Whether a Str is a literal in the app's read-only data (its refcount 0: never let go of) that
 /// sits at an address no allocation would: what Roc allocates is word-aligned, a literal (the
 /// route table `Router.app!` is given, say) needn't be, and the glue's `decref` reads the refcount

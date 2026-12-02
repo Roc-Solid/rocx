@@ -688,7 +688,10 @@ A list hole whose `.map` reads a list that changes is a list of **rows**, kept a
 
 How it runs. The rows node is `{"t":"for"}`. Each time the list is read again, every row's item
 is set again (`Host.row_set!`) with whether it is `==` the item the row had (`Host.row_last!`).
-Only a row whose item changed is told. So one changed item in a thousand runs that row's holes
+Only a row whose item changed is told. `row_set!` answers whether the list has that row already: a
+row kept is then its key alone in what the list's run answers (`"7"`), and only a new one comes
+with the box that makes it (`{"k":"7","r":…}`), so a long list read again makes no box for the rows
+it keeps (D-197). So one changed item in a thousand runs that row's holes
 alone: the tests count 3 runs (the list and the row's two holes) against 2,001 when every item
 changes. Items must compare, as a store's parts do: a list of records holding functions or markup
 can't be rows.
@@ -709,7 +712,11 @@ and a slot for everything else (`{"t":"tpl","s":id,"k":…,"p":[…]}`). Each ro
 its parts (`"p"`: its holes, handlers, keys, attributes from values, components), in its slots'
 order. The engine sends the page the skeleton's markup once (op 12, TEMPLATE); each row is then a
 copy the page makes in one step (op 13, CLONE: engine.js's `cloneNode`), and the engine fills each
-slot by its path with the code `element` uses (`instantiate`, `fill`). So a row costs Roc a walk and
+slot by its path with the code `element` uses (`instantiate`, `fill`). A child's slot is a text node
+of one space where it stands between elements or alone in its parent, and a part that is text
+alone is put in that node, nothing made or replaced; elsewhere, and for any other part, the slot is
+a comment that the part takes the place of (D-197). Once the engine has a site's skeleton, a row's
+own elements aren't read or checked again: `Html.template!` sends its parts alone. So a row costs Roc a walk and
 a short JSON, not its whole markup, and the browser one copy, not an element at a time (D-084
 measured creating 1,000 js-framework-benchmark rows go from 110 allocations a row to 39, and from
 about 30 ms to 24, on runtime.js). On the server, on a phone and while hydrating (the nodes there

@@ -131,6 +131,7 @@ pub struct Node {
 
 impl Node {
     /// The node it is in, if it is in one.
+    #[inline(always)]
     pub fn parent(&self) -> Option<NodeId> {
         self.parent.get()
     }
@@ -148,20 +149,24 @@ struct Link(u32);
 impl Link {
     const NONE: Link = Link(u32::MAX);
 
+    #[inline(always)]
     fn to(node: NodeId) -> Link {
         debug_assert!(node < u32::MAX as usize);
         Link(node as u32)
     }
 
+    #[inline(always)]
     fn of(node: Option<NodeId>) -> Link {
         node.map_or(Link::NONE, Link::to)
     }
 
+    #[inline(always)]
     fn get(self) -> Option<NodeId> {
         (self != Link::NONE).then_some(self.0 as usize)
     }
 
     /// What it linked to, linking to nothing from now on.
+    #[inline(always)]
     fn take(&mut self) -> Option<NodeId> {
         core::mem::replace(self, Link::NONE).get()
     }
@@ -196,10 +201,12 @@ impl Nodes {
         self.len == 0
     }
 
+    #[inline(always)]
     pub fn get(&self, id: NodeId) -> Option<&Node> {
         self.blocks.get(id >> BLOCK_BITS)?.get(id & (BLOCK - 1))
     }
 
+    #[inline(always)]
     pub fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
         self.blocks.get_mut(id >> BLOCK_BITS)?.get_mut(id & (BLOCK - 1))
     }
@@ -226,12 +233,14 @@ impl Nodes {
 impl core::ops::Index<NodeId> for Nodes {
     type Output = Node;
 
+    #[inline(always)]
     fn index(&self, id: NodeId) -> &Node {
         &self.blocks[id >> BLOCK_BITS][id & (BLOCK - 1)]
     }
 }
 
 impl core::ops::IndexMut<NodeId> for Nodes {
+    #[inline(always)]
     fn index_mut(&mut self, id: NodeId) -> &mut Node {
         &mut self.blocks[id >> BLOCK_BITS][id & (BLOCK - 1)]
     }
@@ -267,6 +276,8 @@ pub struct Dom {
     /// name other nodes in a later batch); one op, last in a batch, for every node the batch let go
     /// of (`flush_frees`), as the page then only forgets them. 16 REMADE start: what a markup hole's
     /// range (opened by `start`) shows was made anew, for the page's observer alone.
+    /// 17 RANGE fragment start end label closing: a fragment holding two comments, a range of its
+    /// own (`make_range`), in one op.
     pub ops: Vec<u8>,
     pub texts: Vec<u8>,
     /// Nodes let go of since the last render, and the ids free to use again.
@@ -635,6 +646,10 @@ impl Dom {
     /// A node changed (its attributes, its children, its text, what the phone says of it: its
     /// focus, what a field holds): it, and everything above it, is projected again.
     pub fn touch(&mut self, node: NodeId) {
+        // A browser's page is told each change as an op, and reads no stamp.
+        if crate::BROWSER {
+            return;
+        }
         self.version += 1;
         let version = self.version;
         self.nodes[node].changed = version;
@@ -849,10 +864,16 @@ impl Dom {
     /// A range of its own, in a fragment (`makeRange`), labelled `label`: the fragment, to put it
     /// where it goes.
     pub fn make_range(&mut self, label: Label) -> (Range, NodeId) {
-        let fragment = self.fragment();
-        let (start, end) = (self.comment(label), self.comment(closing(label)));
-        self.append(fragment, start);
-        self.append(fragment, end);
+        // The page is told of the three nodes, and where they are, in one op (17 RANGE), where each
+        // made and put in its place would be five: a row has a range, and so has every hole.
+        let (fragment, start, end) = self.quietly(|dom| {
+            let fragment = dom.fragment();
+            let (start, end) = (dom.comment(label), dom.comment(closing(label)));
+            dom.append(fragment, start);
+            dom.append(fragment, end);
+            (fragment, start, end)
+        });
+        self.op(17, &[fragment as u32, start as u32, end as u32], &[label, closing(label)]);
         (Range { start, end }, fragment)
     }
 
@@ -1433,6 +1454,28 @@ mod tests {
     }
 
     #[test]
+    fn a_range_is_one_op() {
+        let mut dom = Dom::new(true);
+        dom.ops.clear();
+        dom.texts.clear();
+        let (range, fragment) = dom.make_range("row");
+        let ids = [fragment as u32, range.start as u32, range.end as u32];
+        let mut wanted = vec![17];
+        for value in ids.into_iter().chain([3, 4]) {
+            wanted.extend_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(dom.ops, wanted, "17 RANGE fragment start end, its two labels' lengths");
+        assert_eq!(dom.texts, b"row/row");
+        assert_eq!(dom.children(fragment).collect::<Vec<_>>(), [range.start, range.end]);
+        assert_eq!((dom.label(range.start), dom.label(range.end)), (Some("row"), Some("/row")));
+        // What is put in it afterwards is said as ever.
+        let text = dom.text("a");
+        dom.insert_before(fragment, text, Some(range.end));
+        assert_eq!(dom.ops[wanted.len()], 2, "TEXT");
+        assert_eq!(dom.ops[wanted.len() + 9], 5, "INSERT");
+    }
+
+    #[test]
     fn ranges_are_labelled_as_the_server_writes_them() {
         let mut dom = Dom::new(false);
         let p = dom.element("p");
@@ -1571,6 +1614,7 @@ mod tests {
                 4 | 6 | 16 => at += 4,
                 5 => at += 12,
                 14 | 15 => at += 8,
+                17 => at += 20,
                 _ => panic!("op {op}"),
             }
         }

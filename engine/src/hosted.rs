@@ -351,24 +351,22 @@ pub extern "C" fn roc_row_index(list: u64, key: RocStr) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_row_set(list: u64, key: RocStr, value: Callable, same: bool) -> bool {
     let _host = roc::entered();
-    let key = taken(key);
     if outside() {
-        drop(key);
+        drop(taken(key));
         release_and_fail(value, "rocx: a row of a list that isn't there")
     }
-    engine::row_set(list, key, handed(value), same);
-    // The engine makes each row from its box: none is kept.
-    false
+    // Whether the page shows that row already: Roc then makes no box to make it again (`Html.row!`).
+    roc::lent(key, |key| engine::row_set(list, key, handed(value), same))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_row_last(list: u64, key: RocStr, fallback: Callable) -> Callable {
     let _host = roc::entered();
-    let key = taken(key);
     if outside() {
+        drop(taken(key));
         return fallback;
     }
-    engine::row_last(list, key, fallback)
+    roc::lent(key, |key| engine::row_last(list, key, fallback))
 }
 
 #[unsafe(no_mangle)]

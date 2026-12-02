@@ -1951,16 +1951,15 @@ fn settle(id: u64, out: String) {
                 Value::String(text) => vec![Value::text_node(text)],
                 other => vec![other],
             };
-            let peek = with(|engine| {
-                let comp = engine.comp(id)?;
-                if comp.peek {
-                    engine.peeked.insert(id, nodes.clone());
-                    return Some(true);
+            // A markup hole's first run, its place not known yet: what it answered is `build`'s to
+            // take (not copied for it).
+            match with(|engine| engine.comp(id).map(|comp| comp.peek)) {
+                Some(false) => {}
+                Some(true) => {
+                    with(|engine| engine.peeked.insert(id, nodes));
+                    return;
                 }
-                Some(false)
-            });
-            if peek != Some(false) {
-                return;
+                None => return,
             }
             // D-070's hole while it shows text alone: its text patched; markup now, its text's place a
             // range from here on.
@@ -3144,9 +3143,7 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     let sweeps = with(|engine| {
         !engine.garbage.is_empty()
             && engine.lists.get(&list).is_some_and(|list| {
-                entries.iter().any(|entry| {
-                    !list.indexes.contains_key(entry.get("k").and_then(Value::as_str).unwrap_or(""))
-                })
+                entries.iter().any(|entry| !list.indexes.contains_key(entry_key(entry)))
             })
     });
     if sweeps {
@@ -3154,22 +3151,34 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     }
     let mut made = Vec::new();
     let mut made_now = 0;
-    let mut order = Vec::new();
-    let mut seen: HashSet<String> =
+    // The order the rows were in: for the moves below, and the list's still when this settle says
+    // the same keys in the same order (an item changed, a row selected: most settles of a long
+    // list), so no key is copied for it. `changed`: the new order, from the first key that isn't
+    // where it was; until one isn't, the new order is the first `count` of `was`.
+    let mut was =
+        with(|engine| engine.lists.get_mut(&list).map(|list| core::mem::take(&mut list.order)))
+            .unwrap_or_default();
+    let mut changed: Option<Vec<String>> = None;
+    let mut count = 0;
+    // The keys are the entries' own text: none is copied to know it was seen.
+    let mut seen: HashSet<&str> =
         HashSet::with_capacity_and_hasher(entries.len(), Default::default());
     // Whether a row kept moved to another index, and whether the rows kept are in the order they
     // were (each one's index before greater than the one's before it): then none moves on the page.
     let mut shifted = false;
     let mut in_order = true;
     let mut last: Option<u64> = None;
+    // A row's index as a source, to ask who reads it: one, its key written over for each row that
+    // moved (a row taken out of a thousand moves every row after it).
+    let mut index_of = Source::Index(list, String::new());
     for (index, entry) in entries.iter().enumerate() {
-        let key = entry.get("k").and_then(Value::as_str).unwrap_or("").to_string();
+        let key = entry_key(entry);
         let runner = entry.get("r").and_then(Value::as_u64).unwrap_or(0);
         let fresh = with(|engine| {
             let was = engine
                 .lists
                 .get_mut(&list)
-                .and_then(|list| list.indexes.get_mut(&key))
+                .and_then(|list| list.indexes.get_mut(key))
                 .map(|at| core::mem::replace(at, index as u64));
             if let Some(was) = was {
                 // Still there: the box this run made for it isn't needed.
@@ -3182,7 +3191,11 @@ fn settle_for(id: u64, entries: Vec<Value>) {
                 last = Some(was);
                 if was != index as u64 {
                     shifted = true;
-                    engine.schedule_observers(&Source::Index(list, key.clone()));
+                    if let Source::Index(_, of) = &mut index_of {
+                        of.clear();
+                        of.push_str(key);
+                    }
+                    engine.schedule_observers(&index_of);
                 }
                 return None;
             }
@@ -3200,28 +3213,44 @@ fn settle_for(id: u64, entries: Vec<Value>) {
                 row.untracked = true;
             }
             let list = engine.lists.get_mut(&list)?;
-            list.indexes.insert(key.clone(), index as u64);
-            list.rows
-                .insert(key.clone(), Row { runner, range: row_range, comp, fresh: Some(fragment) });
+            list.indexes.insert(key.to_string(), index as u64);
+            list.rows.insert(
+                key.to_string(),
+                Row { runner, range: row_range, comp, fresh: Some(fragment) },
+            );
             Some(comp)
         });
         if let Some(comp) = fresh {
             run(comp);
             made_now += 1;
             if later {
-                made.push(key.clone());
+                made.push(key.to_string());
             }
         }
-        if seen.insert(key.clone()) {
-            order.push(key);
+        if seen.insert(key) {
+            match &mut changed {
+                Some(order) => order.push(key.to_string()),
+                None if was.get(count).is_some_and(|at| at == key) => {}
+                None => {
+                    let mut order = Vec::with_capacity(entries.len());
+                    order.extend_from_slice(&was[..count]);
+                    order.push(key.to_string());
+                    changed = Some(order);
+                }
+            }
+            count += 1;
         }
     }
-    // Rows whose key is gone.
+    let order: &[String] = match &changed {
+        Some(order) => order,
+        None => &was[..count],
+    };
+    // Rows whose key is gone: none when there are as many rows as keys seen (every key seen has
+    // its row), which is so for most settles; else each row's key is asked for.
     let gone: Vec<String> = with(|engine| {
-        engine
-            .lists
-            .get(&list)
-            .map(|list| list.rows.keys().filter(|key| !seen.contains(*key)).cloned().collect())
+        engine.lists.get(&list).filter(|list| list.rows.len() != seen.len()).map(|list| {
+            list.rows.keys().filter(|key| !seen.contains(key.as_str())).cloned().collect()
+        })
     })
     .unwrap_or_default();
     let gone_none = gone.is_empty();
@@ -3251,9 +3280,14 @@ fn settle_for(id: u64, entries: Vec<Value>) {
         if seen.is_empty() {
             garbage.items.extend(list.items.drain().map(|(_, item)| item));
         } else {
-            let keys: Vec<String> =
-                list.items.keys().filter(|key| !seen.contains(*key)).cloned().collect();
-            garbage.items.extend(keys.iter().filter_map(|key| list.items.remove(key)));
+            let items = &mut garbage.items;
+            list.items.retain(|key, item| {
+                let kept = seen.contains(key.as_str());
+                if !kept {
+                    items.push(*item);
+                }
+                kept
+            });
         }
     });
     if quietly {
@@ -3282,10 +3316,6 @@ fn settle_for(id: u64, entries: Vec<Value>) {
     if later && (shifted || made_now > 0 || !gone_none) {
         with(|engine| engine.moved = true);
     }
-    // The order the rows were in, for the moves below (the new order is the list's once they are done).
-    let was =
-        with(|engine| engine.lists.get_mut(&list).map(|list| core::mem::take(&mut list.order)))
-            .unwrap_or_default();
     // The fallback while there are no rows.
     let (part_now, fallback_range) = with(|engine| {
         engine
@@ -3361,6 +3391,11 @@ fn settle_for(id: u64, entries: Vec<Value>) {
             before = row_range.start;
         }
     });
+    // The new order is the list's: the one it had (its first `count` keys), or the one made.
+    let order = changed.unwrap_or_else(|| {
+        was.truncate(count);
+        was
+    });
     with(|engine| {
         if let Some(list) = engine.lists.get_mut(&list) {
             list.order = order;
@@ -3374,6 +3409,12 @@ fn settle_for(id: u64, entries: Vec<Value>) {
             entered(range);
         }
     }
+}
+
+/// The key of one of a list's entries, as `Html.each` writes them: a row the page shows already is
+/// its key alone (`"7"`), a new one its key and the box that makes it (`{"k":"7","r":…}`).
+fn entry_key(entry: &Value) -> &str {
+    entry.as_str().or_else(|| entry.get("k").and_then(Value::as_str)).unwrap_or("")
 }
 
 /// Which of the rows, by where each was (`None`: new), stay where they are: a longest run of them
@@ -3619,19 +3660,48 @@ fn is_static(id: u64, outcome: Option<Outcome>) -> bool {
 
 /// Builds a node of the markup's JSON (`build`): a node of the engine's document, or a fragment.
 pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
+    build_in(node, owner, scope, None)
+}
+
+/// The text a template's copy's text slot holds until its part is put in (`templates::skeletal`): a
+/// space, which markup can hold (an empty text it can't).
+pub(crate) const SLOT_TEXT: &str = " ";
+
+/// `spare`'s text made `value`, where it isn't.
+fn fill_spare(engine: &mut Engine, spare: NodeId, value: &str) -> NodeId {
+    if engine.dom.text_of(spare) != value {
+        engine.dom.set_text(spare, value);
+    }
+    spare
+}
+
+/// `build`, where a text node stands already in the place of what is built (`spare`: a template's
+/// copy's text slot): text alone (a text, a text hole, a hole showing text) is put in that node,
+/// which is answered, so nothing is made and nothing replaced; anything else is built as ever, and
+/// what is answered isn't `spare`. Not where a live text hole is made between comments
+/// (`marks_holes`): no template is copied there.
+fn build_in(node: &Value, owner: Option<u64>, scope: &Scope, spare: Option<NodeId>) -> NodeId {
     let kind = node.get("t").and_then(Value::as_str).unwrap_or("");
     let reference = node.get("r").and_then(Value::as_u64);
     #[cfg(feature = "render")]
     if let Some(built) = server_build(node, kind, owner, scope) {
         return built;
     }
+    let spare = spare.filter(|_| with(|engine| !engine.marks_holes()));
     match kind {
-        "s" | "raw" => {
-            with(|engine| engine.dom.text(node.get("v").and_then(Value::as_str).unwrap_or("")))
-        }
+        "s" | "raw" => with(|engine| {
+            let value = node.get("v").and_then(Value::as_str).unwrap_or("");
+            match spare.filter(|_| kind == "s") {
+                Some(spare) => fill_spare(engine, spare, value),
+                None => engine.dom.text(value),
+            }
+        }),
         "x" => {
             let (text, comp) = with(|engine| {
-                let text = engine.dom.text("");
+                let text = match spare {
+                    Some(spare) => spare,
+                    None => engine.dom.text(""),
+                };
                 let runner = reference
                     .and_then(|id| engine.kept.get(&id).copied())
                     .unwrap_or(core::ptr::null_mut());
@@ -3648,6 +3718,14 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 )
             });
             let outcome = run(comp);
+            // A slot's text is a space until its hole says its own: nothing while the hole waits.
+            if spare.is_some() && outcome != Some(Outcome::Ok) {
+                with(|engine| {
+                    if engine.dom.text_of(text) == SLOT_TEXT {
+                        engine.dom.set_text(text, "");
+                    }
+                });
+            }
             if is_static(comp, outcome) {
                 forget(comp, owner);
                 return text;
@@ -3720,6 +3798,10 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 engine.peeked.remove(&comp)
             });
             if is_static(comp, outcome) {
+                // Static text alone, in a slot: the slot's node is the text.
+                if let (Some(spare), Some(value)) = (spare, nodes.as_deref().and_then(lone_text)) {
+                    return with(|engine| fill_spare(engine, spare, &value));
+                }
                 let fragment = with(|engine| engine.dom.fragment());
                 for child in nodes.unwrap_or_default() {
                     let built = build(&child, Some(comp), scope);
@@ -3731,7 +3813,10 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                 // Text alone, live: between `x` comments, as the server writes a text hole (where no
                 // server wrote the page, the text alone: its range made if it turns into markup).
                 return with(|engine| {
-                    let text = engine.dom.text(&value);
+                    let text = match spare {
+                        Some(spare) => fill_spare(engine, spare, &value),
+                        None => engine.dom.text(&value),
+                    };
                     if !engine.marks_holes() {
                         if let Some(made) = engine.comp(comp) {
                             made.target = Target::Node(text);
@@ -3788,7 +3873,7 @@ pub fn build(node: &Value, owner: Option<u64>, scope: &Scope) -> NodeId {
                     let mut html = String::new();
                     template_html(skeleton, &mut html);
                     let root = compile(&mut engine.dom, skeleton);
-                    engine.templates[id] = Some(Rc::new(Template { root, html }));
+                    engine.templates[id] = Some(Rc::new(Template::of(root, html)));
                 }
                 engine.templates.get(id).cloned().flatten()
             });
@@ -6287,29 +6372,38 @@ pub fn row_index(list: u64, key: String) -> u64 {
 }
 
 /// A row's item; `same`: it is `==` the one the row had (`<For compared>`, D-053), so the row isn't
-/// told (it keeps the newest).
-pub fn row_set(list: u64, key: String, value: Callable, same: bool) {
+/// told (it keeps the newest). Answers whether the list has a row of that key already.
+pub fn row_set(list: u64, key: &str, value: Callable, same: bool) -> bool {
     with(|engine| {
-        let Some(items) = engine.lists.get_mut(&list).map(|list| &mut list.items) else {
+        let Some(list_now) = engine.lists.get_mut(&list) else {
             roc::release(value);
-            return;
+            return false;
         };
-        match items.insert(key.clone(), value) {
-            None => {}
-            Some(old) => {
-                roc::release(old);
+        // Whether the page shows a row of that key already (it has its row, not only an item a
+        // run that stopped early left): the list's run then makes no box to make it again, and
+        // `settle_for` has none to let go of.
+        let known = list_now.rows.contains_key(key);
+        // A row there already keeps its key: the key is copied for a new row, and to tell the
+        // readers of one whose item changed, not each time the list is read again.
+        match list_now.items.get_mut(key) {
+            None => {
+                list_now.items.insert(key.to_string(), value);
+            }
+            Some(item) => {
+                roc::release(core::mem::replace(item, value));
                 if !same {
-                    engine.schedule_observers(&Source::Item(list, key));
+                    engine.schedule_observers(&Source::Item(list, key.to_string()));
                 }
             }
         }
-    });
+        known
+    })
 }
 
 /// A row's item, untracked, for a `<For compared>` to compare its new one with, or `fallback` for a
 /// new row (`row_last!`, D-053).
-pub fn row_last(list: u64, key: String, fallback: Callable) -> Callable {
-    with(|engine| match engine.lists.get(&list).and_then(|list| list.items.get(&key).copied()) {
+pub fn row_last(list: u64, key: &str, fallback: Callable) -> Callable {
+    with(|engine| match engine.lists.get(&list).and_then(|list| list.items.get(key).copied()) {
         Some(value) => {
             roc::release(fallback);
             roc::retain(value)
@@ -6580,6 +6674,50 @@ mod tests {
         );
         assert!(comp.rare().calls.is_empty() && comp.rare().part.is_none());
         assert!(comp.rare.is_none());
+    }
+
+    #[test]
+    fn a_templates_text_slot_is_filled_where_it_stands() {
+        init(Rc::new(crate::platform::Quiet), String::new(), "/".into());
+        let id = template("test:0".into()) / 2;
+        // A slot alone in its cell, one after a text, one that takes markup.
+        let skeleton = concat!(
+            r#"{"t":"e","tag":"tr","a":[["v","class","row"]],"c":["#,
+            r#"{"t":"e","tag":"td","a":[],"c":[{"t":"?"}]},{"t":"s","v":" "},"#,
+            r#"{"t":"e","tag":"td","a":[],"c":[{"t":"s","v":"Hello "},{"t":"?"}]},"#,
+            r#"{"t":"e","tag":"td","a":[],"c":[{"t":"?"}]}]}"#
+        );
+        let parsed = json::parse(skeleton).unwrap_or(Value::Null);
+        let mut html = String::new();
+        template_html(&parsed, &mut html);
+        assert_eq!(
+            html, r#"<tr class="row"><td> </td> <td>Hello <!----></td><td> </td></tr>"#,
+            "a slot between elements or alone is a text of one space; beside a text, a comment"
+        );
+        let copy = format!(
+            r#"{{"t":"tpl","s":{id},"k":{skeleton},"p":[{{"t":"s","v":"one"}},{{"t":"s","v":"two"}},{{"t":"e","tag":"b","a":[],"c":[]}}]}}"#
+        );
+        let before = with(|engine| engine.dom.nodes.len());
+        let row = build(&json::parse(&copy).unwrap_or(Value::Null), None, &Scope::default());
+        with(|engine| {
+            let dom = &engine.dom;
+            let cells: Vec<NodeId> =
+                dom.children(row).filter(|&child| dom.tag(child) == Some("td")).collect();
+            let inside = |cell: NodeId| dom.children(cell).collect::<Vec<_>>();
+            // Its text put in the slot's own node: the cell's one child, made with the skeleton.
+            let [first] = inside(cells[0])[..] else { panic!("one child") };
+            assert_eq!(dom.text_of(first), "one");
+            // A comment's slot: the text made, and put in the comment's place.
+            let [hello, second] = inside(cells[1])[..] else { panic!("two children") };
+            assert_eq!((dom.text_of(hello), dom.text_of(second)), ("Hello ", "two"));
+            // Markup in a text slot takes the slot's place, as it takes a comment's.
+            let [third] = inside(cells[2])[..] else { panic!("one child") };
+            assert_eq!(dom.tag(third), Some("b"));
+            // The row, three cells, two texts and three slots; then one text and one element made:
+            // the first part made nothing.
+            assert_eq!(dom.nodes.len() - before, 9 + 2);
+        });
+        let _ = take();
     }
 
     #[test]

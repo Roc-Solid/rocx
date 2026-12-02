@@ -9,6 +9,30 @@ use super::*;
 pub(crate) struct Template {
     pub(super) root: Skel,
     pub(super) html: String,
+    /// How many nodes and slots a copy has (`skeletal`'s lists are made for as many).
+    nodes: usize,
+    slots: usize,
+}
+
+impl Template {
+    pub(super) fn of(root: Skel, html: String) -> Template {
+        let (nodes, slots) = root.sizes();
+        Template { root, html, nodes, slots }
+    }
+}
+
+impl Skel {
+    /// How many nodes `skeletal` makes of it, and how many slots it has.
+    fn sizes(&self) -> (usize, usize) {
+        match self {
+            Skel::Text(text) => (usize::from(!text.is_empty()), 0),
+            Skel::Slot { .. } => (1, 1),
+            Skel::Element { parts, children, .. } => children
+                .iter()
+                .map(Skel::sizes)
+                .fold((1, usize::from(*parts)), |sum, each| (sum.0 + each.0, sum.1 + each.1)),
+        }
+    }
 }
 
 /// A skeleton's node, ready to copy: an element's tag and written attributes shared, its attributes
@@ -22,7 +46,27 @@ pub(super) enum Skel {
         parts: bool,
         children: Vec<Skel>,
     },
-    Slot,
+    /// Where a part that is a child goes. `text`: its placeholder is a text node (`SLOT_TEXT`),
+    /// which a part that is text alone fills where it stands (`build_in`); else a comment.
+    Slot {
+        text: bool,
+    },
+}
+
+/// Whether the child slot at `at` among an element's children (their JSON) is held by a text node:
+/// where the page's parser keeps a text of one space as a node of its own, in its place, so the
+/// copy's nodes are the skeleton's, one for one. So not beside a text or another slot (two texts
+/// side by side are one to the parser), and not in an element whose content isn't parsed as markup
+/// or that drops space (`<html>` before its `<head>`). `compile` and `template_html` both ask.
+fn text_slot(tag: &str, kids: &[&Value], at: usize) -> bool {
+    let element = |kid: Option<&&Value>| {
+        kid.is_none_or(|kid| kid.get("t").and_then(Value::as_str) == Some("e"))
+    };
+    !matches!(
+        tag,
+        "html" | "frameset" | "noscript" | "iframe" | "noembed" | "noframes" | "plaintext" | "xmp"
+    ) && element(at.checked_sub(1).and_then(|before| kids.get(before)))
+        && element(kids.get(at + 1))
 }
 
 /// A skeleton's JSON (`Html.skeleton`), compiled: what `skeletal` copies.
@@ -60,15 +104,19 @@ pub(super) fn compile(dom: &mut Dom, node: &Value) -> Skel {
                 }
             }
             let parts = attrs.iter().any(Option::is_none);
-            Skel::Element {
-                tag: dom.name(node.get("tag").and_then(Value::as_str).unwrap_or("div")),
-                written: shared,
-                attrs,
-                parts,
-                children: children(node).map(|child| compile(dom, child)).collect(),
-            }
+            let tag = node.get("tag").and_then(Value::as_str).unwrap_or("div");
+            let kids: Vec<&Value> = children(node).collect();
+            let children = kids
+                .iter()
+                .enumerate()
+                .map(|(at, child)| match compile(dom, child) {
+                    Skel::Slot { .. } => Skel::Slot { text: text_slot(tag, &kids, at) },
+                    other => other,
+                })
+                .collect();
+            Skel::Element { tag: dom.name(tag), written: shared, attrs, parts, children }
         }
-        _ => Skel::Slot,
+        _ => Skel::Slot { text: false },
     }
 }
 
@@ -76,7 +124,8 @@ pub(super) fn compile(dom: &mut Dom, node: &Value) -> Skel {
 /// attributes, `None` where each part goes), or the placeholder where a child goes.
 enum Slot<'a> {
     Attrs(NodeId, &'a [Option<Vec<Value>>]),
-    Child(NodeId),
+    /// The placeholder, and whether it is a text node (`Skel::Slot`).
+    Child(NodeId, bool),
 }
 
 /// A copy of template `id`'s skeleton with a row's parts put in: the skeleton built quietly here
@@ -90,12 +139,12 @@ pub(super) fn instantiate(
     owner: Option<u64>,
     scope: &Scope,
 ) -> NodeId {
-    let mut slots = Vec::new();
+    let mut slots = Vec::with_capacity(template.slots);
     let root = with(|engine| {
         if engine.dom.records() && !engine.dom.template_sent(id) {
             engine.dom.template_op(id, &template.html);
         }
-        let mut nodes = Vec::new();
+        let mut nodes = Vec::with_capacity(template.nodes);
         let root = engine.dom.quietly(|dom| skeletal(dom, &template.root, &mut nodes, &mut slots));
         engine.dom.clone_op(id, &nodes);
         root
@@ -140,14 +189,17 @@ pub(super) fn instantiate(
                 }
                 fill(element, &all, &own, owner, scope);
             }
-            Slot::Child(placeholder) => {
+            Slot::Child(placeholder, text) => {
                 let part = parts.get(at).unwrap_or(&Value::Null);
                 at += 1;
-                let built = build(part, owner, scope);
-                with(|engine| {
-                    engine.dom.replace(placeholder, built);
-                    engine.dom.let_go(vec![placeholder]);
-                });
+                // Text alone in a text slot fills the slot's node; anything else takes its place.
+                let built = build_in(part, owner, scope, text.then_some(placeholder));
+                if built != placeholder {
+                    with(|engine| {
+                        engine.dom.replace(placeholder, built);
+                        engine.dom.let_go(vec![placeholder]);
+                    });
+                }
             }
         }
     }
@@ -155,9 +207,9 @@ pub(super) fn instantiate(
 }
 
 /// A skeleton's nodes, made (quietly): an element with the attributes written in the file, the
-/// text written in the file (but empty text, which markup can't hold), and a placeholder comment
-/// where each other child goes; each node in document order (`nodes`), each slot in its parts'
-/// order (`slots`).
+/// text written in the file (but empty text, which markup can't hold), and a placeholder where
+/// each other child goes (a comment, or a text of one space: `Skel::Slot`); each node in document
+/// order (`nodes`), each slot in its parts' order (`slots`).
 fn skeletal<'a>(
     dom: &mut Dom,
     node: &'a Skel,
@@ -190,10 +242,10 @@ fn skeletal<'a>(
             }
             Some(element)
         }
-        Skel::Slot => {
-            let placeholder = dom.comment("");
+        Skel::Slot { text } => {
+            let placeholder = if *text { dom.text(SLOT_TEXT) } else { dom.comment("") };
             nodes.push(placeholder);
-            slots.push(Slot::Child(placeholder));
+            slots.push(Slot::Child(placeholder, *text));
             Some(placeholder)
         }
     }
@@ -257,8 +309,13 @@ pub(super) fn template_html(node: &Value, out: &mut String) {
             ) {
                 return;
             }
-            for child in children(node) {
-                template_html(child, out);
+            let kids: Vec<&Value> = children(node).collect();
+            for (at, child) in kids.iter().enumerate() {
+                match child.get("t").and_then(Value::as_str) {
+                    Some("s" | "e") => template_html(child, out),
+                    _ if text_slot(tag, &kids, at) => out.push_str(SLOT_TEXT),
+                    _ => template_html(child, out),
+                }
             }
             out.push_str("</");
             out.push_str(tag);

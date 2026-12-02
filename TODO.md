@@ -21,6 +21,12 @@ and what is parked, with why.
 
 ## Waiting on the maintainer's decision
 
+- **The engine built for speed in a browser, not size** (D-197's option 2): `opt-level = 3` for
+  rocx-engine and rocx-memory in web/host's release profile (`[profile.release.package.…]`, the
+  rest of the host left at `s`). Measured alone on js-framework-benchmark's keyed entry (script
+  time): creating, replacing and appending rows 0.91x to 0.92x, the other operations 0.93x to
+  0.98x; the entry's wasm 86 KB bigger (555 KB against 469), 16 KB with brotli (161 against 146),
+  the same in every app's download. Take it?
 - **The docs' playground, compiled in the browser** (spike/playground/README.md): the spike builds
   a page with the Roc compiler as wasm in a worker (about 1 s, then 0.75 s an edit, in Chromium and
   Gecko) and mounts it; the transpiler runs in a page too. Go ahead with a Playground tab ("Before
@@ -147,8 +153,9 @@ and what is parked, with why.
     updating every tenth row take about 42 ms where the rest take 15 (runtime.js 17): find what
     lands in those (the idle sweep, a GC, memory growing) under the runner's 16x slowdown. Swapping
     and removing a row measured 1.09x and 1.05x in one run and 0.78x and 0.97x in another (a small
-    change to a long list runs the list again, and `settle_for` hashes and copies each row's key:
-    row keys interned as ids). The wasm's memory with 1,000 rows is 8.5 MB (15.5 before D-196,
+    change to a long list runs the list again: since D-197 a row kept makes no box and its key
+    isn't copied to be looked up, a quarter off those two; `settle_for` still hashes each key four
+    times a settle, which row keys interned as ids would end). The wasm's memory with 1,000 rows is 8.4 MB (15.5 before D-196,
     which sized a computation to 240 bytes and a node to 64, and sweeps a cleared list's garbage
     before rows are made); what is left of it, by size: Roc's own boxes (eight a row, each with
     rocx-memory's header, 16 bytes when Roc asks for 16-byte alignment: 120 bytes of Roc's take a
@@ -179,11 +186,19 @@ and what is parked, with why.
   row 1.28× (above), memory after five create-and-clear cycles 1.0 MB against 1.9 (before it:
   1.10×, 1.8×, 1.13×, 3.1 MB; `spike/one-runtime/REPORT.md`). The runner's full run,
   beside the other frameworks, on the user's go on a quiet machine, then the site's page from it.
-  What is left, measured on runtime.js and likely the same on the engine: each hole is a computation
-  of its own; a list read again runs Roc over every item (its key inspected, `row_last!` and
-  `row_set!` with the key as text). Running a row's holes' first runs in the row's own call (as Joy
-  runs one call an update) would take most of the per-hole cost, but a hole that waits would then
-  make its row wait: not done. The wasm is the bigger part of what a page downloads. The entries go
+  D-197 took a sixth off the script time of making rows and a quarter off a small change to a long
+  list (a row kept makes no box, a known site's row isn't checked again, keys aren't copied to be
+  looked up). What is left: each hole is a computation of its own; a list read again still runs Roc
+  over every item (its key inspected and counted in a `Dict`, a box made for `row_last!`'s
+  fallback, the key's JSON); and a row made builds its whole markup in Roc (every element and
+  written attribute, a list each) only for `Html.template!` to walk it for its parts. rocx could
+  write the parts where it writes the markup now (the skeleton made once, by a function called for
+  a site's first row): the largest part of the app's Roc in creating rows (about 2 ms of 9 for a
+  thousand), and a change to what `rocx generate` writes. Running a row's holes' first runs in the
+  row's own call (as Joy runs one call an update) would take most of the per-hole cost, but a hole
+  that waits would then make its row wait: not done. The engine reads each run's JSON into a tree
+  (0.6 ms of those 9, and many small allocations): a reader that walks it in place is the other
+  way. The wasm is the bigger part of what a page downloads. The entries go
   upstream once the repository is public and its compiler can be downloaded.
 - **A `Failed` refusal's why for packages/posthog (D-163):** its middleware sends a 5xx's body as the
   error, so a `Failed` reaches PostHog as `Internal server error`, its why on the server's log alone.

@@ -1146,14 +1146,11 @@ fn take_ops() -> Vec<u8> {
         ops.extend_from_slice(&(dom.texts.len() as u32).to_le_bytes());
         ops.append(&mut dom.ops);
         ops.append(&mut dom.texts);
-        // A big batch's room (a table of rows made) isn't kept for the small ones after it: let go
-        // of, it is whole pages for whatever needs them next.
-        if dom.ops.capacity() > BATCH_ROOM {
-            dom.ops = Vec::new();
-        }
-        if dom.texts.capacity() > BATCH_ROOM {
-            dom.texts = Vec::new();
-        }
+        // A big batch's room (a table of rows made) isn't kept for the small ones after it: what is
+        // past `BATCH_ROOM` is let go of where it is (no copy), whole pages for whatever needs them
+        // next, and the next big batch grows from there, not from nothing.
+        dom.ops.shrink_to(BATCH_ROOM);
+        dom.texts.shrink_to(BATCH_ROOM);
         ops
     })
 }

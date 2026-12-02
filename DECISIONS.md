@@ -12464,3 +12464,106 @@ was measured.
 before; styles apart; the class that keeps no order; a computation with nothing rare), `just
 conformance --check` (every page's documents the same on Chromium, Gecko and the phones' engine),
 `just test-web`, `just test-server`, `just lint-rust`.
+
+## D-197 A list read again and a row made cost less: what was done twice, or for nothing
+
+**Status.** Current (2026-12-02).
+
+Asked by the maintainer, after D-196: another round. D-196 found the engine's time spread thin, so
+this one measured closer: the script time of each of js-framework-benchmark's operations (the
+click's handler alone: the app's Roc, the engine, the page's applier; the browser's layout left
+out), the builds measured in turn, the least and the median of 40 to 60 clicks. The same build
+measured twice agrees within 2%, where a whole click's time on a busy machine moves by 5 to 8%.
+
+**Context.** What the profiles and the code showed, most first:
+
+- **A list read again made a box for every row it kept.** `Host.row_set!` answers whether the page
+  shows a row of that key already, so that the list's run makes no box to make it again (a step
+  taken on runtime.js for this benchmark). Since D-158 the browser runs the engine the phones had,
+  which answered no for every row: each time a list of a thousand was read again, Roc made a
+  thousand boxes and kept them with the engine, and `settle_for` let go of a thousand.
+- **A row checked its whole markup against a template's rules every time** (`templatable`: each
+  tag and written attribute's name, read byte by byte from a copy), though the engine had the
+  site's skeleton since the site's first row, and a copy uses the skeleton's elements, not the
+  row's.
+- **A row's key was copied to look it up**: once by `row_last!`, once by `row_set!` and once more
+  to keep it (thrown away when the row was there), then twice in `settle_for` (to know it was seen,
+  and for the list's order, the same order as before more often than not).
+- **A text hole in a row was a text made and put in a comment's place**: the page copied the
+  comment with the row, made a text, and swapped the two; the engine did the same, and let go of the
+  comment.
+- **A range was five ops** (a fragment, two comments, each put in the fragment), for every row and
+  every hole.
+- **Asked of each copy what could be asked of the template once** (whether it holds a `<title>` or a
+  `<textarea>`); each node moved asked the page for its `<html>`, `<head>` and `<body>`.
+- **A browser kept the stamps a phone reads** (which node changed, and in which render), on every
+  change of the document; and the nodes' table (D-196's blocks) was reached through a call.
+
+**Options.**
+1. Do each of these once, or not at all.
+2. Build the engine for speed, not size (`opt-level = 3` for rocx-engine and rocx-memory in
+   web/host's release profile, the rest left at `s`). Measured alone, before any of 1: creating
+   rows 0.91x, replacing 0.92x, appending 0.91x, the rest 0.93x to 0.98x; the keyed entry's wasm 86
+   KB bigger (555 KB against 469; 16 KB with brotli, 161 against 146).
+3. The row's markup not built at all after the first (rocx writing a template's parts where it
+   writes the row's markup now): the largest part of what is left, and a change to what `rocx
+   generate` writes.
+
+**Choice.** 1, all of it. 2 is the maintainer's to take or leave: it is speed for every app's
+download (TODO.md, "Waiting on the maintainer's decision"). 3 is in TODO.md.
+
+- **`row_set!` answers whether the list has that row** (`engine::row_set`: its row, not only an
+  item a run that stopped early left), on every front end. A row kept is its key alone in the
+  list's JSON (`"7"`, where a new one is `{"k":"7","r":…}`: `entry_key`).
+- **A site whose skeleton the engine has sends its parts and nothing else** (`Html.template!`):
+  `templatable` is asked for a site's first row. Its root must be an element before the engine is
+  asked anything.
+- **Keys are read where they are**: `roc::lent` gives a hosted function Roc's text for as long as
+  it looks something up (`row_last!`, `row_set!`); `settle_for` knows its keys by the entries' own
+  text, keeps the list's order when it is the same, and asks which rows are gone only when the
+  counts say some are.
+- **A template's child slot is a text node where it can be** (`Skel::Slot`, `text_slot`: between
+  elements or alone in its parent; a text of one space, which the page's parser keeps as a node).
+  A part that is text alone is put in it (`build_in`), and nothing is made or replaced. Beside a
+  text or another slot, and for any other part, it is a comment or replaced, as before.
+- **One op for a range** (17 RANGE: the fragment, its two comments, their labels).
+- **engine.js** asks a template once whether it holds RCDATA elements, and answers `singleton`
+  for a text, a comment or a fragment without asking the page.
+- **A browser's build keeps no change stamps** (`Dom::touch`), and reaches a node without a call.
+- What a markup hole's first run answered is given to `build`, not copied for it; a template's
+  copy's lists are made for its nodes and slots; a big batch's buffers keep 32 KiB, not nothing.
+
+**Measured** (script time, this build against 254fd76, the least and the median of 60 clicks):
+
+| | Least | Median |
+|---|---|---|
+| create 1,000 rows | 0.83x | 0.81x |
+| replace 1,000 rows | 0.86x | 0.86x |
+| append 1,000 rows | 0.83x | 0.82x |
+| update every tenth row | 0.83x | 0.81x |
+| swap two rows | 0.79x | 0.75x |
+| remove a row | 0.82x | 0.77x |
+| clear 1,000 rows | 0.97x | 0.94x |
+| select a row | the same | the same |
+
+A whole click, the browser's layout with it (`rows.mjs`, the median of 15, two rounds, a busy
+machine, so each within 5 to 8%): creating 1,000 rows 0.90x, 10,000 rows 0.91x, updating every
+tenth 0.79x, removing a row 0.91x, appending 0.94x, the others 0.97x to 0.98x; the layout is half
+of a click or more, and is the browser's. The wasm's memory with 1,000 rows is 8.4 MB (8.5), after
+five rounds of making and clearing 8.8 (9.2): a text slot is two nodes fewer a row while it is
+made. The entry's wasm is 9 KB bigger (478 KB against 469; 2.2 KB with brotli), its start.js 0.7 KB
+(0.1 with brotli).
+
+**Why.** A long list read again is what an app does on every change to it, and its cost was mostly
+bookkeeping for rows that didn't change. None of it changes what an app writes.
+
+**Costs.** A template's site is taken to be the same markup every time (it is where rocx writes
+one): a row at a site the engine knows is no longer checked, as only its parts are used. A page's
+ops have one more kind, and engine.js and dom.rs both say it. `roc::lent`'s closure must not jump
+out of its hosted function, which nothing checks.
+
+**Reversible:** yes, each part alone.
+
+**Tests.** `just test-engine` (a range is one op; a template's text slot filled where it stands,
+a comment's replaced, markup in a text slot), `just conformance --check`, `just test-web`, `just
+test-server`, `just check`, `just lint-rust`.

@@ -689,11 +689,13 @@ Html :: [
 			Each(made_rows!, fallback) => {
 				id = Host.for_new!({})
 				listed! = || {
-					var $out = []
-					for entry in made_rows!(id) {
+					rows = made_rows!(id)
+					var $out = List.with_capacity(rows.len())
+					for entry in rows {
 						row = entry.row
-						# A row the page shows already is kept: no box to make it again (`known`).
-						$out = $out.append(if (entry.known) "{\"k\":${json_str(entry.key)}}" else "{\"k\":${json_str(entry.key)},\"r\":${keep!(|| serialize!(row()))}}")
+						# A row the page shows already is kept: its key alone says so (`known`), with no box
+						# to make it again; a new one's key comes with the box that makes it.
+						$out = $out.append(if (entry.known) json_str(entry.key) else "{\"k\":${json_str(entry.key)},\"r\":${keep!(|| serialize!(row()))}}")
 					}
 					"[${Str.join_with($out, ",")}]"
 				}
@@ -712,15 +714,26 @@ Html :: [
 ## runtime makes no templates (the server, a phone, while hydrating: `Host.template!` answers 0) or
 ## a skeleton can't hold it (`templatable`); else `{"t":"tpl","s":id,"p":[…]}`, its parts in its
 ## skeleton's slots' order, with its skeleton (`"k"`) the first time the runtime is told of it.
+##
+## A site's markup is the same elements and written attributes every time (rocx writes a template
+## where a row's root is markup, not an `if` or a `match`), so once the runtime has the site's
+## skeleton (an odd answer), a row is its parts alone: its own elements are neither read nor checked
+## (`templatable`) again, as the copy is made of the skeleton's, which were.
 template! : Str, Html => Str
 template! = |site, markup| {
-	answer = if (templatable(markup)) Host.template!(site) else 0
-	if answer == 0 {
-		Html.serialize!(markup)
+	rooted =
+		match markup {
+			Element(_, _, _) => Bool.True
+			Void(_, _) => Bool.True
+			_ => Bool.False
+		}
+	answer = if (rooted) Host.template!(site) else 0
+	if answer % 2 == 1 {
+		"{\"t\":\"tpl\",\"s\":${(answer // 2).to_str()},\"p\":[${Str.join_with(parts!(markup, []), ",")}]}"
+	} else if answer != 0 and templatable(markup) {
+		"{\"t\":\"tpl\",\"s\":${(answer // 2).to_str()},\"k\":${skeleton(markup)},\"p\":[${Str.join_with(parts!(markup, []), ",")}]}"
 	} else {
-		parts = Str.join_with(parts!(markup, []), ",")
-		known = if (answer % 2 == 1) "" else ",\"k\":${skeleton(markup)}"
-		"{\"t\":\"tpl\",\"s\":${(answer // 2).to_str()}${known},\"p\":[${parts}]}"
+		Html.serialize!(markup)
 	}
 }
 

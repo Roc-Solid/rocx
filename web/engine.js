@@ -259,6 +259,7 @@ export class Engine {
 			has: (node) => node?.[key] !== undefined,
 		};
 		this.templates = [];
+		this.templateRcdata = [];
 		this.events = new Set();
 		this.streams = new Map();
 		this.timers = new Map();
@@ -1621,11 +1622,16 @@ export class Engine {
 					const id = u32();
 					const template = document.createElement("template");
 					template.innerHTML = str();
-					this.templates[id] = template.content.firstChild;
+					const root = template.content.firstChild;
+					this.templates[id] = root;
+					// Whether it holds a <title> or a <textarea> (their text is read as text: `rcdataOf`),
+					// asked once here, not of each copy (a table's every row).
+					this.templateRcdata[id] = root.nodeType === 1 && (RCDATA.has(root.localName) || root.querySelector("title, textarea") !== null);
 					break;
 				}
 				case 13: {
-					const root = this.templates[u32()].cloneNode(true);
+					const template = u32();
+					const root = this.templates[template].cloneNode(true);
 					const count = u32();
 					let node = root;
 					for (let i = 0; i < count; i++) {
@@ -1638,7 +1644,7 @@ export class Engine {
 							node = node === root ? null : node.nextSibling;
 						}
 					}
-					for (const element of root.nodeType === 1 ? [root, ...root.querySelectorAll("title, textarea")] : []) if (RCDATA.has(element.localName) && element.namespaceURI === HTML) this.rcdataOf(element);
+					if (this.templateRcdata[template]) for (const element of [root, ...root.querySelectorAll("title, textarea")]) if (RCDATA.has(element.localName) && element.namespaceURI === HTML) this.rcdataOf(element);
 					break;
 				}
 				case 14: {
@@ -1675,6 +1681,25 @@ export class Engine {
 					const start = nodes[u32()];
 					if (told && start?.parentNode) told.patches.push({ kind: "html", name: null, node: start.parentNode });
 					this.stats.patches++;
+					break;
+				}
+				case 17: {
+					// A range in a fragment of its own (dom.rs's `make_range`): the fragment, and its two
+					// comments in it, as ops 4, 3, 3, 5 and 5 would make them.
+					const fragment = document.createDocumentFragment();
+					nodes[u32()] = fragment;
+					const id = u32();
+					const end = u32();
+					const label = str();
+					const start = document.createComment(label);
+					nodes[id] = start;
+					nodes[end] = document.createComment(str());
+					fragment.append(start, nodes[end]);
+					// A row's opening comment, by its node: an observer's row events say its key.
+					if (label === "row") {
+						this.ids.set(start, id);
+						if (told) told.rows.set(start, "made");
+					}
 					break;
 				}
 				default:
@@ -1744,6 +1769,13 @@ export class Engine {
 				u32();
 				u32();
 				return;
+			case 17:
+				u32();
+				u32();
+				u32();
+				str();
+				str();
+				return;
 			default:
 				throw new Error(`rocx: op ${op}`);
 		}
@@ -1752,8 +1784,13 @@ export class Engine {
 	/** Whether `node` is one of the page's own (`<html>`, `<head>`, `<body>`, the document, the
 	 * container a test mounted in): never moved or taken away by an op. */
 	singleton(node) {
+		// Only an element or a document can be one: the text, comments and fragments most ops move
+		// are answered without asking the page for its `<html>`, `<head>` and `<body>`.
+		if (node === this.container) return true;
+		const type = node.nodeType;
+		if (type !== 1 && type !== 9) return false;
 		const doc = this.page;
-		return node === doc || node === doc?.documentElement || node === doc?.head || node === doc?.body || node === this.container;
+		return node === doc || node === doc?.documentElement || node === doc?.head || node === doc?.body;
 	}
 
 	/** An element the engine made (op 1): the page's own `<html>`, `<head>` and `<body>` where the app
