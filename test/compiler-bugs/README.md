@@ -37,6 +37,8 @@ since D-194), the fork's fixes on that main, each two commits. An arrow in the p
 | [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | **open:** a constant read into a Model the platform passes unboxed has no instance under `--specialize=yes` (a debug compiler stops; a release one builds) | – | – | crash (`--specialize=no`) | debug stops |
 | [rigid-row-rematch](rigid-row-rematch/) | **open:** handing on a rigid row's error by hand (`Err(e) => Err(e)`) is refused; `?` works | ✗ | ✗ | ✗ | ✗ |
 | [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | a `--opt=dev` archive for arm64mac put its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal wrote to a read-only page (SIGBUS); upstream's #13568, fixed in rocx-fixes-7 | crash | crash | crash | ✓ |
+| [stored-image-32-bit-host](stored-image-32-bit-host/) | on a 32-bit compiler (the compiler built as wasm), a constant reading another that holds a pointer is stored wrong (a crash with safety checks); fixed on `playground-on-9` | – | – | – | crash |
+| [interpreted-function-constant](interpreted-function-constant/) | where compile-time evaluation is interpreted (the compiler built as wasm), an evaluated constant holding a function stops the compiler; fixed on `playground-on-9` | – | – | – | crash |
 | [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | – | 41,744 B | **276,192 B** | 28,672 B |
 | [json-to-str-try-nominal](json-to-str-try-nominal/) | writing a record holding a nominal type to JSON crashes the compiler | crash | ✓ | crash | ✓ |
 | [list-map-reuse-opt-speed](list-map-reuse-opt-speed/) | `List.map` writes past its items under `--opt=speed` | crash | ✓ | crash | ✓ |
@@ -74,6 +76,14 @@ start). Their repros and READMEs are in git at 32ebb26.
 The server repros (`*-opt-speed`) build apps on `server/platform`, so its host must be built (`just
 server-host`, which `just compiler-bugs` runs first) for the compiler's glue. This checkout's platform serves the pin
 and upstream's main, whose glue is the same.
+
+`stored-image-32-bit-host` and `interpreted-function-constant` show their bugs only with the
+compiler built as wasm (the fork's `zig build build-wasm-compiler`, a 32-bit host whose compile-time
+evaluation is interpreted), which `test/compiler-bugs/wasm-roc.mjs` runs in Node: `ROC_WASM=…/roc_build_wasm.wasm`
+runs that part of the repro, and without it the repro checks natively only. Their table rows read
+the pin's code (`rocx-fixes-8`) built as wasm, from the playground spike (spike/playground); no
+nightly is built as wasm, so `compare.mjs` doesn't compare them. The fork tests both with that build
+run in bytebox (`zig build run-test-build-wasm`).
 
 `literal-misaligned-arm64mac-dev` links what it builds with the system's `cc`, so it needs macOS on
 Apple silicon with Xcode's command line tools; elsewhere it says it was skipped.

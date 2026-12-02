@@ -61,11 +61,19 @@ function run(bug, roc) {
 	return { said: normal(said), ended: ran.error ? `didn't end: ${ran.error.message}` : `exit ${ran.status ?? ran.signal}` };
 }
 
+/** A repro that shows its bug only with the compiler built as wasm (its repro.sh reads ROC_WASM): a
+ * native compiler passes it either way, so two native compilers saying the same proves nothing. */
+const wasmOnly = (bug) => readFileSync(join(here, bug, "repro.sh"), "utf8").includes("ROC_WASM");
+
 const version = (roc) => spawnSync(roc, ["version"], { encoding: "utf8" }).stdout?.trim() ?? "?";
 const rows = [];
 const details = [];
 for (const bug of bugs) {
 	process.stderr.write(`${bug}…\n`);
+	if (wasmOnly(bug)) {
+		rows.push(`| ${bug} | ${told.get(bug)?.short ?? ""} | not compared: it shows only with each compiler built as wasm |`);
+		continue;
+	}
 	const ours = run(bug, pin);
 	const theirs = run(bug, other);
 	const same = ours.said === theirs.said;
