@@ -17,7 +17,7 @@ import Flags
 ## `maintenance` (every request answered 503 while a flag is on).
 ##
 ##     on = FeatureFlags.is_on!(Features.new_checkout, { user: context.user, groups: [] })
-##     FeatureFlags.set!("new_checkout", Flags.rollout(50))?
+##     FeatureFlags.set!(Features.new_checkout, Flags.rollout(50))?
 FeatureFlags := [].{
 
 	## The overrides kept in the app's database as well as in memory, so a restart (a deploy)
@@ -39,7 +39,7 @@ FeatureFlags := [].{
 	## Only for those who have `flag` on (`who` reads them from the context); anyone else is
 	## answered 404, as if the route weren't there. In the route's folder's `+middleware.roc`:
 	##
-	##     middleware = FeatureFlags.required(Features.new_checkout, |context| { user: context.user, groups: [] })
+	##     middleware = FeatureFlags.required(Features.new_checkout, |context| { user: User(context.user.id), groups: [] })
 	required : Flag, (c -> Flags.Who) -> Middleware(c, c)
 	required = |flag, who|
 		Middleware.make(
@@ -111,13 +111,16 @@ FeatureFlags := [].{
 	describe! : List(Flag) => List({ name : Str, about : Str, rule : Flag.Rule, code : Flag.Rule, overridden : Bool })
 	describe! = |flags| Flags.describe(flags, FeatureFlags.settings!({}))
 
-	## Sets `rule` for the flag called `name`, in place of the code's, until `reset!`.
-	set! : Str, Flag.Rule => Try({}, [FlagErr(Str)])
-	set! = |name, rule| changed!(Set({ name, rule }))
+	## Sets `rule` for `flag`, in place of the code's, until `reset!`. `FlagErr` when it couldn't
+	## be kept: the database's error, or memory that kept changing under it.
+	##
+	##     FeatureFlags.set!(Features.new_checkout, Flags.on)?
+	set! : Flag, Flag.Rule => Try({}, [FlagErr(Str)])
+	set! = |flag, rule| changed!(Set({ name: flag.name, rule }))
 
-	## Drops the override for the flag called `name`: the code's rule again.
-	reset! : Str => Try({}, [FlagErr(Str)])
-	reset! = |name| changed!(Reset(name))
+	## Drops the override for `flag`: the code's rule again.
+	reset! : Flag => Try({}, [FlagErr(Str)])
+	reset! = |flag| changed!(Reset(flag.name))
 }
 
 default_env! : {} => Str

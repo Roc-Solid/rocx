@@ -1,16 +1,13 @@
-## How a push service treats a message (RFC 8030, section 5): how long it keeps one for a browser
-## that is offline (`ttl`, seconds; 0: deliver now or never), how soon it must arrive (`urgency`: a
-## phone on battery may hold `VeryLow` and `Low` back), and its `topic`, by which a newer message
-## replaces one still waiting (`"order-17"`: only the latest status arrives).
+## How a push service treats a message (RFC 8030, section 5), as a request to it carries it: how
+## long it keeps one for a browser that is offline (`ttl`, seconds; 0: deliver now or never), how
+## soon it must arrive (`urgency`), and its `topic`, by which a newer message replaces one still
+## waiting. An app gives them in its `Notification` (`Notification.options`); the job that delivers
+## sends them (`Delivery.request`).
 Options := { ttl : U64, urgency : [VeryLow, Low, Normal, High], topic : Str }.{
 
 	## Whether two are the same options.
 	is_eq : Options, Options -> Bool
 	is_eq = |left, right| left.ttl == right.ttl and left.urgency == right.urgency and left.topic == right.topic
-
-	## A day, `Normal`, no topic.
-	defaults : Options
-	defaults = { ttl: 86_400, urgency: Normal, topic: "" }
 
 	## The longest a push service keeps a message (Chrome's, four weeks): a longer `ttl` is sent as
 	## this.
@@ -57,26 +54,30 @@ Options := { ttl : U64, urgency : [VeryLow, Low, Normal, High], topic : Str }.{
 	}
 }
 
-expect Options.defaults.headers() == [{ name: "TTL", value: "86400" }, { name: "Urgency", value: "normal" }]
+expect defaults.headers() == [{ name: "TTL", value: "86400" }, { name: "Urgency", value: "normal" }]
 expect
 	Options.headers({ ttl: 60, urgency: VeryLow, topic: "order-17" })
 		== [{ name: "TTL", value: "60" }, { name: "Urgency", value: "very-low" }, { name: "Topic", value: "order-17" }]
-expect { ..Options.defaults, urgency: High }.headers().get(1) == Ok({ name: "Urgency", value: "high" })
-expect { ..Options.defaults, urgency: Low }.headers().get(1) == Ok({ name: "Urgency", value: "low" })
-expect { ..Options.defaults, ttl: 99_999_999 }.headers().first() == Ok({ name: "TTL", value: "2419200" })
-expect { ..Options.defaults, ttl: 0 }.headers().first() == Ok({ name: "TTL", value: "0" })
+expect { ..defaults, urgency: High }.headers().get(1) == Ok({ name: "Urgency", value: "high" })
+expect { ..defaults, urgency: Low }.headers().get(1) == Ok({ name: "Urgency", value: "low" })
+expect { ..defaults, ttl: 99_999_999 }.headers().first() == Ok({ name: "TTL", value: "2419200" })
+expect { ..defaults, ttl: 0 }.headers().first() == Ok({ name: "TTL", value: "0" })
 
-expect Options.check({ ..Options.defaults, topic: "order-17_a" }).is_ok()
-expect Options.check({ ..Options.defaults, topic: Str.repeat("a", 32) }).is_ok()
-expect Options.check({ ..Options.defaults, topic: Str.repeat("a", 33) }) == Err(BadTopic)
-expect Options.check({ ..Options.defaults, topic: "order 17" }) == Err(BadTopic)
-expect Options.check({ ..Options.defaults, topic: "order/17" }) == Err(BadTopic)
-expect Options.check({ ..Options.defaults, topic: "é" }) == Err(BadTopic)
+expect Options.check({ ..defaults, topic: "order-17_a" }).is_ok()
+expect Options.check({ ..defaults, topic: Str.repeat("a", 32) }).is_ok()
+expect Options.check({ ..defaults, topic: Str.repeat("a", 33) }) == Err(BadTopic)
+expect Options.check({ ..defaults, topic: "order 17" }) == Err(BadTopic)
+expect Options.check({ ..defaults, topic: "order/17" }) == Err(BadTopic)
+expect Options.check({ ..defaults, topic: "é" }) == Err(BadTopic)
 
-expect Options.remaining({ ..Options.defaults, ttl: 60 }, 1_000_000, 1_000_000) == Ok({ ..Options.defaults, ttl: 60 })
-expect Options.remaining({ ..Options.defaults, ttl: 60 }, 1_000_000, 1_010_999) == Ok({ ..Options.defaults, ttl: 50 })
-expect Options.remaining({ ..Options.defaults, ttl: 60 }, 1_000_000, 1_060_999) == Ok({ ..Options.defaults, ttl: 0 })
-expect Options.remaining({ ..Options.defaults, ttl: 60 }, 1_000_000, 1_061_000) == Err(Expired)
-expect Options.remaining({ ..Options.defaults, ttl: 0 }, 1_000_000, 1_000_999) == Ok({ ..Options.defaults, ttl: 0 })
-expect Options.remaining({ ..Options.defaults, ttl: 0 }, 1_000_000, 1_001_000) == Err(Expired)
-expect Options.remaining({ ..Options.defaults, ttl: 60 }, 2_000_000, 1_000_000) == Ok({ ..Options.defaults, ttl: 60 })
+expect Options.remaining({ ..defaults, ttl: 60 }, 1_000_000, 1_000_000) == Ok({ ..defaults, ttl: 60 })
+expect Options.remaining({ ..defaults, ttl: 60 }, 1_000_000, 1_010_999) == Ok({ ..defaults, ttl: 50 })
+expect Options.remaining({ ..defaults, ttl: 60 }, 1_000_000, 1_060_999) == Ok({ ..defaults, ttl: 0 })
+expect Options.remaining({ ..defaults, ttl: 60 }, 1_000_000, 1_061_000) == Err(Expired)
+expect Options.remaining({ ..defaults, ttl: 0 }, 1_000_000, 1_000_999) == Ok({ ..defaults, ttl: 0 })
+expect Options.remaining({ ..defaults, ttl: 0 }, 1_000_000, 1_001_000) == Err(Expired)
+expect Options.remaining({ ..defaults, ttl: 60 }, 2_000_000, 1_000_000) == Ok({ ..defaults, ttl: 60 })
+
+## A day, `Normal`, no topic: a notification's own when it says none.
+defaults : Options
+defaults = { ttl: 86_400, urgency: Normal, topic: "" }

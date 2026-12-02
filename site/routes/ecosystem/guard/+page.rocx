@@ -113,23 +113,23 @@ view! = |_|
 
 			<h3>Who is counted</h3>
 			<p>
-				<code>Guard.rate_limit(name, limit, key)</code> counts each key separately. The
+				<code>{"Guard.rate_limit({ name, policy, key })"}</code> counts each key separately. The
 				<code>name</code> keeps one limit's counts apart from another's (<code>"login"</code>,
 				<code>"api"</code>). Put a limit in the <code>+middleware.roc</code> of the directory it guards
 				(<code>routes/api/+middleware.roc</code> for the whole API). Every URL is a route file, a package's
 				handlers included, so each is in a directory that can hold a limit; <code>Guard.under</code> in a
 				middleware above them limits a path and those under it, whichever directories (groups) their files
-				are in. The key, any <code>{"Server.Request, context -> Str"}</code>, says who a request counts as:
+				are in. The key, any <code>{"Server.Request, context -> [Limit(Str), Unlimited]"}</code>, says who a request counts as:
 			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Key</th><th>Counts</th></tr></thead>
 					<tbody>
 						<tr><td><code>Guard.ip(trust)</code></td><td>each address, found as <a href="#proxies">trust</a> says; an IPv6 address by its first 64 bits, the block one household is given. Clients whose address can't be told (an <code>X-Forwarded-For</code> that isn't an address, where it is trusted) all count as one, <code>unknown</code>, so a made-up header doesn't make a client unlimited</td></tr>
-						<tr><td><code>{"Guard.user(|context| context.user, trust)"}</code></td><td>each signed-in user, as the context names them; each address when signed out</td></tr>
+						<tr><td><code>{"Guard.user(|context| context.user, trust)"}</code></td><td>each signed-in user, as the context names them (<code>Guard.Who</code>: <code>User(id)</code> or <code>Nobody</code>, the union packages/posthog, push and flags take too); <code>Nobody</code> by their address</td></tr>
 						<tr><td><code>Guard.route</code></td><td>each method and path</td></tr>
 						<tr><td><code>Guard.both(key, key)</code></td><td>each pair: <code>Guard.both(Guard.ip(trust), Guard.route)</code> is each address on each route</td></tr>
-						<tr><td><code>{"|request, context| …"}</code></td><td>whatever your function says. A request whose key is <code>""</code> isn't limited</td></tr>
+						<tr><td><code>{"|request, context| …"}</code></td><td>whatever your function says: <code>Limit(text)</code>, or <code>Unlimited</code>, not counted. Say <code>Unlimited</code> only where there is nothing to count by and the route refuses the request anyway (a sign-in post with no address)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -148,8 +148,7 @@ view! = |_|
 
 			<h3>Memory stays bounded</h3>
 			<p>
-				Each limit keeps at most 10,000 clients (<code>Guard.rate_limit_with</code> takes another number,
-				<code>max_keys</code>).
+				Each limit keeps at most 10,000 clients (<code>max_keys</code> says another number).
 				Clients whose limit is whole again are forgotten first, which changes nothing; past that, the client
 				seen longest ago is forgotten and starts again. Each limit's clients are split into 64 tallies, so a
 				request reads and writes about 150 of them at most.

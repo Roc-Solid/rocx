@@ -15,13 +15,13 @@ FlagsRules := [].{
 
 	people : List({ label : Str, who : Flags.Who })
 	people = [
-		{ label: "ada, listed", who: { user: "ada", groups: [] } },
-		{ label: "bea, in staff", who: { user: "bea", groups: ["staff"] } },
-		{ label: "cy", who: { user: "cy", groups: [] } },
-		{ label: "dee", who: { user: "dee", groups: [] } },
-		{ label: "jo", who: { user: "jo", groups: [] } },
-		{ label: "kai", who: { user: "kai", groups: [] } },
-		{ label: "max", who: { user: "max", groups: [] } },
+		{ label: "ada, listed", who: { user: User("ada"), groups: [] } },
+		{ label: "bea, in staff", who: { user: User("bea"), groups: ["staff"] } },
+		{ label: "cy", who: { user: User("cy"), groups: [] } },
+		{ label: "dee", who: { user: User("dee"), groups: [] } },
+		{ label: "jo", who: { user: User("jo"), groups: [] } },
+		{ label: "kai", who: { user: User("kai"), groups: [] } },
+		{ label: "max", who: { user: User("max"), groups: [] } },
 		{ label: "signed out", who: Flags.anyone },
 	]
 
@@ -36,7 +36,12 @@ FlagsRules := [].{
 					|person|
 						<tr>
 							<td>{person.label}</td>
-							<td>{if (person.who.user.is_empty()) "none" else Flags.bucket("new_checkout", person.who.user).to_str()}</td>
+							<td>
+								{match person.who.user {
+									User(id) => Flags.bucket("new_checkout", id).to_str()
+									Nobody => "none"
+								}}
+							</td>
 							<td>{on_or_off(Flags.is_on(FlagsRules.new_checkout, { env: "production", overrides: [] }, person.who))}</td>
 							<td>{on_or_off(Flags.is_on(FlagsRules.new_checkout, { env: "dev", overrides: [] }, person.who))}</td>
 						</tr>,

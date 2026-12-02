@@ -59,10 +59,11 @@ view! = |_|
 			<Code title={Sources.posthog_middleware.file} source={Sources.posthog_middleware.rocx} numbers={Bool.False} />
 			<ul>
 				<li>
-					<strong>The middleware</strong>, <code>PostHog.middleware(user)</code>, goes in
+					<strong>The middleware</strong>, <code>{"PostHog.middleware({ user })"}</code>, goes in
 					<code>routes/+middleware.roc</code>, after the middleware that knows who is asking. <code>user</code>
-					maps that middleware's context to the person's id, or <code>""</code> when nobody is known. With no
-					such middleware, put PostHog's first, with <code>{"|_| \"\""}</code>.
+					maps that middleware's context to who is asking, <code>PostHog.Who</code>: <code>User(id)</code>, or
+					<code>Nobody</code> (the union packages/guard, push and flags take too). With no such middleware,
+					put PostHog's first, with <code>{"PostHog.middleware({})"}</code>: everyone is <code>Nobody</code>.
 				</li>
 				<li>
 					<strong>The plugin</strong>, <code>{"PostHog.plugin({})"}</code>, goes in the app's plugins; it reads
@@ -71,7 +72,7 @@ view! = |_|
 				<li>
 					<strong>The routes</strong> for the browser's errors are yours:
 					<code>routes/rocx-errors/+server.roc</code> answers with
-					<code>{"PostHog.errors_route!(request)"}</code>, and <code>routes/rocx-errors.js/+server.roc</code>
+					<code>{"PostHog.errors_route!(request, Nobody)"}</code> (or the app's <code>User(id)</code>, from its context), and <code>routes/rocx-errors.js/+server.roc</code>
 					with <code>{"PostHog.script_route(request)"}</code>, the page's script, which sends to its own path
 					without <code>.js</code>.
 				</li>
@@ -120,10 +121,10 @@ view! = |_|
 			</p>
 			<Code title={"${Sources.posthog_capture.file}, in part"} source={Sources.posthog_capture.rocx} numbers={Bool.False} />
 			<p>
-				<code>capture!</code> takes a message and a record of fields, as <code>Log.error!</code> does. Called
-				while answering a request, it adds that request's path and method.
-				<code>{"PostHog.capture_for!(user, message, fields)"}</code> also names the person it reached, so
-				PostHog can count the people an issue affects.
+				<code>capture!</code> takes who it happened to, a message and a record of fields, as
+				<code>Log.error!</code> does. Called while answering a request, it adds that request's path and method.
+				A <code>User(id)</code> names the person it reached, so PostHog can count the people an issue affects;
+				<code>Nobody</code> names no one.
 			</p>
 
 			<Heading id="where">Where they go</Heading>
@@ -258,15 +259,15 @@ view! = |_|
 			<ul>
 				<li>
 					<code>{"PostHog.track!(user, event, properties)"}</code> tracks an event the app names, where it
-					happens: <code>{"PostHog.track!(member.id, \"order placed\", { items: 3 })"}</code>. For nobody known
-					(<code>""</code>) it makes no person.
+					happens: <code>{"PostHog.track!(User(member.id), \"order placed\", { items: 3 })"}</code>. For
+					<code>Nobody</code> it makes no person.
 				</li>
 				<li>
 					<code>{"PostHog.identify!(user, properties)"}</code> sets properties on someone's person
 					(<code>$identify</code> with <code>$set</code>), what a cohort or a filter reads.
 				</li>
 				<li>
-					<code>PostHog.pageviews(user)</code>, a middleware beside <code>PostHog.middleware</code>, sends a
+					<code>{"PostHog.middleware({ user, pageviews: Bool.True })"}</code> also sends a
 					<code>$pageview</code> for every page a browser loads or a <a href={"${Paths.platform_browser}#navigation"}>navigation in place</a>
 					fetches (not a prefetch, a read, or an answer but 200).
 				</li>
@@ -358,15 +359,12 @@ view! = |_|
 					<tbody>
 						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>The plugin: an interval that sends what was kept (and a last send as the server stops), the AI's spans among it (<a href="#ai">AI observability</a>), and a check that logs, once the server has started, where errors go or <code>off: no POSTHOG_KEY</code> (<code>posthog.reporting</code>). No routes: the two below are the app's.</td></tr>
 						<tr><td><code>{"script_route : Server.Request -> Server.Response"}</code></td><td>The page's script, for <code>routes/rocx-errors.js/+server.roc</code>: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without <code>.js</code>.</td></tr>
-						<tr><td><code>{"errors_route! : Server.Request => Server.Response"}</code></td><td>Where the script sends an error, for <code>routes/rocx-errors/+server.roc</code>: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. Its person and session are posthog-js's, when the page runs it.</td></tr>
-						<tr><td><code>{"errors_route_for! : Server.Request, Str => Server.Response"}</code></td><td><code>errors_route!</code> for someone the app knows (<code>""</code> for nobody): their page's errors are theirs.</td></tr>
-						<tr><td><code>{"middleware : (context -> Str) -> Middleware(context, context)"}</code></td><td>Reports every answer with a 5xx status that passes through it. The function names who asked, from the context the middleware before it handed on (<code>""</code> for nobody known).</td></tr>
-						<tr><td><code>{"capture! : Str, fields => {}"}</code></td><td>Reports an error the app dealt with, with fields (a record, as <code>Log.error!</code> takes them). While answering a request, the report also carries the request's path and method.</td></tr>
-						<tr><td><code>{"capture_for! : Str, Str, fields => {}"}</code></td><td><code>capture!</code> for a person the app knows (the first argument, as the app names them), so PostHog counts the people an issue reached.</td></tr>
+						<tr><td><code>{"errors_route! : Server.Request, Who => Server.Response"}</code></td><td>Where the script sends an error, for <code>routes/rocx-errors/+server.roc</code>: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. A <code>User(id)</code>'s page errors are theirs; for <code>Nobody</code>, its person and session are posthog-js's, when the page runs it.</td></tr>
+						<tr><td><code>{"middleware : Watching(context) -> Middleware(context, context)"}</code></td><td>Reports every answer with a 5xx status that passes through it, for <code>user</code>, a function of the context the middleware before it handed on (<code>Nobody</code> when not given); with <code>pageviews: Bool.True</code> (off unless asked), tracks every page a browser is answered with as a <code>$pageview</code>, by its route's pattern, for who the context names or the day's visitor.</td></tr>
+						<tr><td><code>{"capture! : Who, Str, fields => {}"}</code></td><td>Reports an error the app dealt with, for whom (so PostHog counts the people an issue reached), with fields (a record, as <code>Log.error!</code> takes them). While answering a request, the report also carries the request's path and method.</td></tr>
 						<tr><td><code>{"job_failed! : { kind : Str, id : I64, attempts : U64, error : Str } => {}"}</code></td><td>Reports a job that failed for good. Give it to the jobs plugin as <code>on_failed!</code>.</td></tr>
-						<tr><td><code>{"track! : Str, Str, properties => {}"}</code></td><td>Tracks an event: who (<code>""</code> for nobody known), its name, its properties (a record).</td></tr>
-						<tr><td><code>{"identify! : Str, properties => {}"}</code></td><td>Sets properties on someone's person; nothing for <code>""</code>.</td></tr>
-						<tr><td><code>{"pageviews : (context -> Str) -> Middleware(context, context)"}</code></td><td>Tracks every page a browser is answered with as a <code>$pageview</code>, by its route's pattern, for who the context names or the day's visitor.</td></tr>
+						<tr><td><code>{"track! : Who, Str, properties => {}"}</code></td><td>Tracks an event: who (<code>Nobody</code> makes no person), its name, its properties (a record).</td></tr>
+						<tr><td><code>{"identify! : Who, properties => {}"}</code></td><td>Sets properties on someone's person; nothing for <code>Nobody</code>.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>

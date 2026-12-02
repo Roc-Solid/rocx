@@ -291,7 +291,7 @@ for (const database of databases) {
 			point[64] ^= 1;
 			const offCurve = await client.json("/push/subscribe", { ...subscription("x"), keys: { ...again.keys, p256dh: point.toString("base64url") } });
 			assert.equal(offCurve.status, 400);
-			assert.equal(offCurve.text, "keys.p256dh isn't a point on P-256");
+			assert.equal(offCurve.text, "keys.p256dh isn't a point on P-256, in base64url");
 			assert.equal((await rows()).length, 1);
 		});
 

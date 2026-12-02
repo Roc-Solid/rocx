@@ -212,7 +212,7 @@ Acme := [].{
 	beta_flag = Flag.define("beta", "The beta", Flags.off)
 
 	beta : Middleware({}, {})
-	beta = Guard.feature(Acme.beta_flag, |_| { user: "", groups: [] })
+	beta = Guard.feature(Acme.beta_flag, |_| Flags.anyone)
 
 	google = { ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }
 }

@@ -39,7 +39,7 @@ Event := [].{
 	}
 
 	## What the package keeps of an event the app tracks (`PostHog.track!`), a page view
-	## (`PostHog.pageviews`) or who someone is (`PostHog.identify!`) until it is sent.
+	## (`PostHog.middleware`, with `pageviews`) or who someone is (`PostHog.identify!`) until it is sent.
 	##
 	## - `event`: its name (`post scheduled`, `$pageview`, `$identify`).
 	## - `user`: who, as the app names them; "" for nobody known.

@@ -5,7 +5,7 @@ import crypto.Hash
 ## server sends it, in the browser.
 ##
 ##     settings = { env: "production", overrides }       # the server's: `FeatureFlags.settings!`
-##     if Flags.is_on(new_checkout, settings, { user: "ada", groups: ["staff"] }) { … }
+##     if Flags.is_on(new_checkout, settings, { user: User("ada"), groups: ["staff"] }) { … }
 ##
 ##     values = Flags.values([new_checkout, dark_mode], settings, who)   # for the page
 ##     Flags.enabled(values, "new_checkout")                              # in a component
@@ -14,8 +14,10 @@ import crypto.Hash
 ## server), or else what the code says for the environment (`Flag.in_env`), or else the flag's own.
 Flags := [].{
 
-	## Who is asking: a user's id ("" when no one is signed in) and the groups they are in.
-	Who : { user : Str, groups : List(Str) }
+	## Who is asking: the user (`User(id)`, the app's id for them, or `Nobody` when no one is signed
+	## in: the union packages/guard, packages/posthog and packages/push take too) and the groups
+	## they are in.
+	Who : { user : [Nobody, User(Str)], groups : List(Str) }
 
 	## A rule set while the server runs, in place of what the code says, until it is reset.
 	Override : { name : Str, rule : Flag.Rule }
@@ -45,7 +47,16 @@ Flags := [].{
 
 	## No one signed in.
 	anyone : Who
-	anyone = { user: "", groups: [] }
+	anyone = { user: Nobody, groups: [] }
+
+	## The flag called `name` among `flags` (the app's, `Features.all`): what an admin's form, which
+	## posts a flag's name, reads it back with. `Unknown` when none is called that.
+	find : List(Flag), Str -> Try(Flag, [Unknown])
+	find = |flags, name|
+		match flags.find_first(|flag| flag.name == name) {
+			Ok(flag) => Ok(flag)
+			Err(_) => Err(Unknown)
+		}
 
 	## The rule a flag has now: the override set for it, or the code's for the environment.
 	rule_for : Flag, Settings -> Flag.Rule
@@ -67,14 +78,13 @@ Flags := [].{
 			Bool.False
 		} else if given.percent >= 100 {
 			Bool.True
-		} else if !who.user.is_empty() and given.users.contains(who.user) {
-			Bool.True
 		} else if given.groups.any(|group| who.groups.contains(group)) {
 			Bool.True
-		} else if who.user.is_empty() {
-			Bool.False
 		} else {
-			Flags.bucket(name, who.user) < given.percent
+			match who.user {
+				Nobody => Bool.False
+				User(id) => given.users.contains(id) or Flags.bucket(name, id) < given.percent
+			}
 		}
 
 	## Where `user` falls for the flag `name`, 0 to 99: in a rollout of `percent` when below it.
@@ -133,7 +143,7 @@ prod : Flags.Settings
 prod = { env: "production", overrides: [] }
 
 ada : Flags.Who
-ada = { user: "ada", groups: [] }
+ada = { user: User("ada"), groups: [] }
 
 ## The ids `user-0`, `user-1`, … of `count` users.
 users : U64 -> List(Str)
@@ -149,18 +159,18 @@ users = |count| {
 
 ## How many of a thousand signed-in users have `flag` on.
 counted : Flag, Flags.Settings -> U64
-counted = |flag, settings| users(1000).keep_if(|user| Flags.is_on(flag, settings, { user, groups: [] })).len()
+counted = |flag, settings| users(1000).keep_if(|user| Flags.is_on(flag, settings, { user: User(user), groups: [] })).len()
 
 # On and off, for everyone, signed in or not.
 expect Flags.is_on(Flag.define("a", "", Flags.on), prod, Flags.anyone)
 expect !Flags.is_on(Flag.define("a", "", Flags.off), prod, ada)
 # Off is off, whoever is listed.
-expect !Flags.is_on(Flag.define("a", "", { ..Flags.only(["ada"], ["staff"]), on: Bool.False }), prod, { user: "ada", groups: ["staff"] })
+expect !Flags.is_on(Flag.define("a", "", { ..Flags.only(["ada"], ["staff"]), on: Bool.False }), prod, { user: User("ada"), groups: ["staff"] })
 # Users and groups.
 expect Flags.is_on(Flag.define("a", "", Flags.only(["ada"], [])), prod, ada)
-expect !Flags.is_on(Flag.define("a", "", Flags.only(["ada"], [])), prod, { user: "bob", groups: [] })
-expect Flags.is_on(Flag.define("a", "", Flags.only([], ["staff"])), prod, { user: "bob", groups: ["staff"] })
-expect Flags.is_on(Flag.define("a", "", Flags.only([], ["staff"])), prod, { user: "", groups: ["staff"] })
+expect !Flags.is_on(Flag.define("a", "", Flags.only(["ada"], [])), prod, { user: User("bob"), groups: [] })
+expect Flags.is_on(Flag.define("a", "", Flags.only([], ["staff"])), prod, { user: User("bob"), groups: ["staff"] })
+expect Flags.is_on(Flag.define("a", "", Flags.only([], ["staff"])), prod, { user: Nobody, groups: ["staff"] })
 expect !Flags.is_on(Flag.define("a", "", Flags.only([""], [])), prod, Flags.anyone)
 
 # A rollout: about its share of users (25% of 1000, give or take 5 points), the same each time;
@@ -178,19 +188,19 @@ expect Flags.rollout(250).percent == 100
 # Raising a rollout only adds people: everyone in at 10% is in at 30%.
 expect users(1000).all(
 	|user| {
-		who = { user, groups: [] }
+		who = { user: User(user), groups: [] }
 		!Flags.is_on(Flag.define("a", "", Flags.rollout(10)), prod, who) or Flags.is_on(Flag.define("a", "", Flags.rollout(30)), prod, who)
 	},
 )
 # Two flags at 50% don't pick the same half.
 expect users(100).any(
 	|user| {
-		who = { user, groups: [] }
+		who = { user: User(user), groups: [] }
 		Flags.is_on(Flag.define("a", "", Flags.rollout(50)), prod, who) != Flags.is_on(Flag.define("b", "", Flags.rollout(50)), prod, who)
 	},
 )
 # A rollout and a group: either puts you in.
-expect Flags.is_on(Flag.define("a", "", { ..Flags.rollout(0), groups: ["beta"] }), prod, { user: "zed", groups: ["beta"] })
+expect Flags.is_on(Flag.define("a", "", { ..Flags.rollout(0), groups: ["beta"] }), prod, { user: User("zed"), groups: ["beta"] })
 
 # The environment's rule, where the code gives one.
 expect Flags.is_on(checkout, { env: "dev", overrides: [] }, Flags.anyone)
@@ -213,6 +223,8 @@ expect {
 	Flags.overrides_from_str(Flags.overrides_to_str(overrides)) == overrides
 }
 expect Flags.overrides_from_str("") == []
+expect Flags.find([checkout], "new_checkout").map_ok(|flag| flag.name) == Ok("new_checkout")
+expect Flags.find([checkout], "old_checkout").is_err()
 expect Flags.overrides_from_str("{\"not\":\"a list\"}") == []
 
 # What an admin page shows: the rule in force, the code's, and whether it is overridden.

@@ -112,7 +112,8 @@ as a handler and may call `Browser.call!` now, so that look could start from `<P
    at Google's, Mozilla's, Apple's or Microsoft's push service (`Subscription.services`), since
    the server sends a request to whatever URL a subscription names. A new browser's push service
    would need adding to the list. Under `--dev`, an `http:` one on this machine is allowed too.
-3. **Owners as text.** `push_subscriptions.owner` is `text` (`""` for a visitor), so an app with
+3. **Owners as text.** `push_subscriptions.owner` is `text` (`User(id)`'s id, or `""` for
+   `Nobody`, a visitor), so an app with
    integer or UUID ids can use it, and packages/auth's ids (version 7 UUIDs, D-134) fit as they
    are. Would you rather it were `bigint`, or an app-defined column?
 4. **The default TTL** is a day (Chrome keeps a message four weeks at most). Is a day right for

@@ -380,9 +380,10 @@
 		] },
 		{ "name": "guard_playground", "file": "site/Demos/GuardPlayground.rocx" },
 		{ "name": "guard_middleware_api", "file": "packages/guard/Guard.roc", "lines": [
+			"Who : ",
 			"Key(c) : ",
+			"LimitOptions(c) := ",
 			"rate_limit : ",
-			"rate_limit_with : ",
 			"ip : ",
 			"user : ",
 			"route : ",

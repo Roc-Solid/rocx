@@ -4,7 +4,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207), each found at its line with what to write instead. `rocx build` (and
+## D-180, D-183, D-193, D-207, D-208, D-210), each found at its line with what to write instead. `rocx build` (and
 ## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
 ## package doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
@@ -90,7 +90,7 @@ Retired := [].{
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), own_with_fields : Bool }
+	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), own_with_fields : Bool }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -273,6 +273,7 @@ names_in : List(Str), List({ name : Str, folder : Str }), Bool -> Retired.Names
 names_in = |lines, shorthands, own_with_fields| {
 	pf = called_in(shorthands, "pf")
 	guard = called_in(shorthands, "guard")
+	push = called_in(shorthands, "push")
 	{
 		http: imported_as(lines, pf, "Http"),
 		search: imported_as(lines, pf, "Search"),
@@ -281,6 +282,11 @@ names_in = |lines, shorthands, own_with_fields| {
 		errored: imported_as(lines, pf, "Errored"),
 		guard: imported_as(lines, guard, "Guard"),
 		flag_store: imported_as(lines, guard, "FlagStore"),
+		posthog: imported_as(lines, called_in(shorthands, "posthog"), "PostHog"),
+		push: imported_as(lines, push, "Push"),
+		notification: imported_as(lines, push, "Notification"),
+		push_options: imported_as(lines, push, "Options"),
+		feature_flags: imported_as(lines, called_in(shorthands, "flags"), "FeatureFlags"),
 		own_with_fields,
 	}
 }
@@ -534,6 +540,18 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["create_signal_with!("]) and anywhere(["equals: |"]), said: "create_signal_with!'s equals is a tag now (D-208): equals: By(|a, b| …) compares with the function, equals: Never writes whatever it is given (Solid's equals: false)", rewrite: None },
 		{ since: "2026.12.02", found: anywhere([".retry!(Bool.True)"]), said: "Leave.retry! takes a tag now (D-208): leave.retry!(Force) goes without asking the listeners again, leave.retry!(AskAgain) asks them", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere([".retry!(Bool.False)"]), said: "Leave.retry! takes a tag now (D-208): leave.retry!(AskAgain) asks the listeners again, leave.retry!(Force) goes without", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(of(names.guard, "rate_limit_with(")), said: "Guard.rate_limit_with is Guard.rate_limit now (D-210): one record, Guard.rate_limit({ name, policy, key, max_keys }), max_keys 10,000 when left out", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: names.guard.any(|guard| positional(look, "${guard}.rate_limit(")), said: "Guard.rate_limit takes one record now (D-210): Guard.rate_limit({ name: \"login\", policy: RateLimit.per_minute(5), key: Guard.ip(Hops(1)) }); a key answers Limit(text), or Unlimited (not counted) where it answered \"\", and Guard.user's function answers User(id) or Nobody", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(of(names.posthog, "capture_for!(")), said: "PostHog.capture_for! is PostHog.capture! now (D-210), who first: PostHog.capture!(User(id), message, fields), or Nobody", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(of(names.posthog, "capture!(\"")), said: "PostHog.capture! takes who first now (D-210): PostHog.capture!(Nobody, message, fields), or User(id), as track! does", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(of(names.posthog, "errors_route_for!(")), said: "PostHog.errors_route_for! is PostHog.errors_route! now (D-210): PostHog.errors_route!(request, User(id)), or Nobody for the person the page's posthog-js names", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(of(names.posthog, "errors_route!(request)")), said: "PostHog.errors_route! takes who asks now (D-210): PostHog.errors_route!(request, Nobody), or User(id)", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(of(names.posthog, "pageviews(")), said: "PostHog.pageviews is PostHog.middleware's now (D-210): PostHog.middleware({ user: |c| User(c.member.id), pageviews: Bool.True }), one middleware for errors and page views", rewrite: None },
+		{ since: "2026.12.02", found: names.posthog.any(|posthog| positional(look, "${posthog}.middleware(")), said: "PostHog.middleware takes a record now (D-210): PostHog.middleware({ user: |c| User(c.member.id) }), whose user answers PostHog.Who, User(id) or Nobody, where it answered text and \"\"; pageviews: Bool.True tracks page views too; PostHog.middleware({}) for nobody known", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(of(names.push, "subscribe_route!(request, \"\")").concat(of(names.push, "unsubscribe_route!(request, \"\")"))), said: "Push's routes take a Push.Who now (D-210): Nobody for a visitor, where it was \"\", or User(id)", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(of(names.notification, "new(")), said: "Notification.new is gone (D-210): Push.notify!(user, { title, body, url: \"/\" }) and Push.broadcast!({ title, body }) take one record, every field but title and body optional (url, tag, icon, ttl, urgency, topic)", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(of(names.push_options, "defaults")), said: "Options.defaults is gone (D-210): a notification's ttl, urgency and topic are fields of its record, a day, Normal and none when left out: Push.broadcast!({ title, body, ttl: 3_600 })", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(of(names.feature_flags, "set!(\"").concat(of(names.feature_flags, "reset!(\""))), said: "FeatureFlags.set! and reset! take the flag now, not its name (D-210): FeatureFlags.set!(Features.new_checkout, Flags.on); a name a form posts is Flags.find(Features.all, name), or Unknown", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
 		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)", rewrite: Some(Device) },
 		{ since: "2026.11.30", found: anywhere(of(names.guard, "feature(")), said: "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)", rewrite: Some(Flags) },
@@ -825,6 +843,11 @@ phrases = [
 	{ old: "Endpoint.not_allowed(request, [\"GET\", \"POST\"])", new: "Endpoint.not_allowed(request, [Get, Post])", said: "Endpoint.not_allowed(request, [\"GET\", \"POST\"]) → Endpoint.not_allowed(request, [Get, Post]) (D-208)" },
 	{ old: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"])", new: "Endpoint.not_allowed(request, [Get, Head])", said: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"]) → Endpoint.not_allowed(request, [Get, Head]) (D-208)" },
 	{ old: "Middleware.when(Server.changes, ", new: "Middleware.when(|request, _| Server.changes(request), ", said: "Middleware.when(Server.changes, …) → Middleware.when(|request, _| Server.changes(request), …) (D-208)" },
+	{ old: "Guard.rate_limit_with(", new: "Guard.rate_limit(", said: "Guard.rate_limit_with(…) → Guard.rate_limit(…) (D-210)" },
+	{ old: "PostHog.capture!(\"", new: "PostHog.capture!(Nobody, \"", said: "PostHog.capture!(\"…\", …) → PostHog.capture!(Nobody, \"…\", …) (D-210)" },
+	{ old: "PostHog.errors_route!(request)", new: "PostHog.errors_route!(request, Nobody)", said: "PostHog.errors_route!(request) → PostHog.errors_route!(request, Nobody) (D-210)" },
+	{ old: "Push.subscribe_route!(request, \"\")", new: "Push.subscribe_route!(request, Nobody)", said: "Push.subscribe_route!(request, \"\") → Push.subscribe_route!(request, Nobody) (D-210)" },
+	{ old: "Push.unsubscribe_route!(request, \"\")", new: "Push.unsubscribe_route!(request, Nobody)", said: "Push.unsubscribe_route!(request, \"\") → Push.unsubscribe_route!(request, Nobody) (D-210)" },
 ]
 
 ## Each `phrase.old` in the module's code, as an edit to `phrase.new`: found in the code with its
@@ -1874,3 +1897,14 @@ expect {
 	main = "app [program] { pf: platform \"x\" }\n"
 	Retired.fixed_header(main, Retired.planned(main), []).text == main
 }
+
+# D-210: packages' who asks, and one function each.
+expect Retired.problems("import guard.Guard\n\na = Guard.rate_limit(\"login\", policy, key)\nb = Guard.rate_limit_with({ name, policy, key, max_keys: 5 })\nc = Guard.rate_limit({ name, policy, key })\n", roc).map(|found| found.line) == [3, 4]
+expect Retired.fixed("import guard.Guard\n\nb = Guard.rate_limit_with({ name, policy, key, max_keys: 5 })\n", roc, aims_all).text == "import guard.Guard\n\nb = Guard.rate_limit({ name, policy, key, max_keys: 5 })\n"
+expect Retired.problems("import posthog.PostHog\n\na = PostHog.capture_for!(id, \"x\", {})\nb = PostHog.errors_route_for!(request, id)\nc = PostHog.pageviews(|c| c.id)\nd = PostHog.middleware(|c| c.id)\ne = PostHog.middleware({ user: |c| User(c.id) })\nf = PostHog.capture!(Nobody, \"x\", {})\n", roc).map(|found| found.line) == [3, 4, 5, 6]
+expect Retired.fixed("import posthog.PostHog\n\na = PostHog.capture!(\"refused\", { why })\nr = PostHog.errors_route!(request)\n", roc, aims_all).text == "import posthog.PostHog\n\na = PostHog.capture!(Nobody, \"refused\", { why })\nr = PostHog.errors_route!(request, Nobody)\n"
+# An app's own PostHog is its own.
+expect Retired.problems("import PostHog\n\na = PostHog.capture_for!(id, \"x\", {})\n", roc).is_empty()
+expect Retired.fixed("import push.Push\n\na = Push.subscribe_route!(request, \"\")\nb = Push.unsubscribe_route!(request, \"\")\n", roc, aims_all).text == "import push.Push\n\na = Push.subscribe_route!(request, Nobody)\nb = Push.unsubscribe_route!(request, Nobody)\n"
+expect Retired.problems("import push.Notification\nimport push.Options\n\nn = Notification.new(\"a\", \"b\")\no = Options.defaults\n", roc).map(|found| found.line) == [4, 5]
+expect Retired.problems("import flags.FeatureFlags\n\na = FeatureFlags.set!(\"beta\", Flags.on)\nb = FeatureFlags.reset!(\"beta\")\nc = FeatureFlags.set!(Features.beta, Flags.on)\n", roc).map(|found| found.line) == [3, 4]

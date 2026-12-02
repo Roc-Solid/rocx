@@ -114,7 +114,7 @@ Middlewares := [].{
 	agent_limit = Middleware.make(
 		|request, me, next!| {
 			limit = U64.from_str(Env.var!("NOTES_MCP_PER_MINUTE") ?? "") ?? 120
-			Middleware.run!(Guard.rate_limit("mcp", RateLimit.per_minute(limit), |_, asking| asking.token), request, me, next!)
+			Middleware.run!(Guard.rate_limit({ name: "mcp", policy: RateLimit.per_minute(limit), key: |_, asking| Limit(asking.token) }), request, me, next!)
 		},
 	)
 
@@ -122,11 +122,11 @@ Middlewares := [].{
 	## someone's inbox with links. Counted by the address the link is for, not the client's: the
 	## inbox is what needs keeping.
 	mail_limit : Middleware({}, {})
-	mail_limit = Middleware.when(|request, _| Server.changes(request), Guard.rate_limit("sign-in mail", RateLimit.per_hour(5), |request, _| Middlewares.address_in(request)))
+	mail_limit = Middleware.when(|request, _| Server.changes(request), Guard.rate_limit({ name: "sign-in mail", policy: RateLimit.per_hour(5), key: by_address }))
 
-	## The address a sign-in form (or JSON) was sent for, as `Address.of` reads it; `""` (not counted)
-	## when there is none, which the endpoint refuses anyway.
-	address_in : Server.Request -> Str
+	## The address a sign-in form (or JSON) was sent for, as `Address.of` reads it; `NoAddress` when
+	## there is none.
+	address_in : Server.Request -> Try(Str, [NoAddress])
 	address_in = |request| {
 		body = Server.text_of(request)
 		given =
@@ -137,9 +137,18 @@ Middlewares := [].{
 			} else {
 				Server.form_fields(body).find_first(|field| field.name == "email").map_ok(|field| field.value) ?? ""
 			}
-		Address.of(given) ?? ""
+		Address.of(given).map_err(|_| NoAddress)
 	}
 }
+
+## The sign-in mail limit's key: the address the mail is for. A post with none isn't counted
+## (`Unlimited`): there is nothing to count it by, and the endpoint refuses it anyway.
+by_address : Server.Request, c -> [Limit(Str), Unlimited]
+by_address = |request, _context|
+	match Middlewares.address_in(request) {
+		Ok(address) => Limit(address)
+		Err(NoAddress) => Unlimited
+	}
 
 ## Not signed in, or a token that isn't good: 401, and how to send one.
 unauthorized : Server.Response

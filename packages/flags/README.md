@@ -41,12 +41,22 @@ to.
 | `FeatureFlags` | What it does |
 |---|---|
 | `plugin({})` | the plugin: the `flags_overrides` table, loaded as the server starts |
-| `is_on!(flag, { user, groups })` | whether `who` has the flag on now |
+| `is_on!(flag, { user, groups })` | whether `who` has the flag on now: `user` is `User(id)`, the app's id for them, or `Nobody` (signed out: the union packages/guard, packages/posthog and packages/push take too), `groups` the groups they are in |
 | `values!(flags, who)` | each flag decided for `who`: what a page sends the browser |
 | `describe!(flags)` | each flag as an admin page shows it: the rule in force, the code's, and whether an override replaces it |
-| `set!(name, rule)`, `reset!(name)` | an override, and dropping it; `Err(FlagErr(why))` when the database refuses |
+| `set!(flag, rule)`, `reset!(flag)` | an override, and dropping it; `Err(FlagErr(why))` when the database refuses |
 | `env!({})`, `overrides!({})`, `settings!({})` | the environment, the overrides, and both together (`Flags.Settings`) |
 | `required(flag, who)` | middleware: answers 404 to anyone who doesn't have the flag on (`who` reads them from the context), as if the route weren't there |
 | `maintenance({ flag, message, retry_after_s, except })` | middleware: while the flag is on, answers 503 with `Retry-After` and a small page, except under the paths in `except` |
+
+An admin's form posts a flag's name; `Flags.find(Features.all, name)` reads it back as the flag,
+or `Unknown`, so a name the app doesn't have is refused rather than kept:
+
+```roc
+match Flags.find(Features.all, body.name) {
+	Ok(flag) => FeatureFlags.set!(flag, Flags.on)
+	Err(Unknown) => …   # example/routes/admin/flags/+server.roc answers 400
+}
+```
 
 `PROPOSALS.md` says what it waits on.

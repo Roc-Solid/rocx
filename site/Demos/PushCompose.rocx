@@ -1,13 +1,12 @@
 import pf.Html
 import pf.Solid exposing [create_memo!, create_signal!]
 import push.Notification
-import push.Options
 import push.WebPush
 
 ## A notification, and how a push service should treat it: what a server sends. The push page's
 ## live demo, run by the package's own functions in the browser: `Notification.to_json` (the data
-## the service worker reads), `Options.headers` (what the push service reads), and the two checks
-## `Push.notify!` makes before it queues anything (`Options.check`, and `WebPush.max_data`).
+## the service worker reads), its `options`' headers (what the push service reads), and the check
+## `Push.notify!` makes before it queues anything (`Notification.check`).
 PushCompose := [].{
 
 	## How long a push service keeps the message for a browser that is offline.
@@ -34,13 +33,15 @@ PushCompose := [].{
 		(body!, set_body!) = create_signal!("orders.csv, 3 MB")
 		(url!, set_url!) = create_signal!("/exports/17")
 		(tag!, set_tag!) = create_signal!("")
-		(ttl!, set_ttl!) = create_signal!(Options.defaults.ttl)
-		(urgency!, set_urgency!) = create_signal!(Options.defaults.urgency)
+		(ttl!, set_ttl!) = create_signal!(86_400)
+		(urgency!, set_urgency!) = create_signal!(Normal)
 		(topic!, set_topic!) = create_signal!("")
-		json! = create_memo!(|| { ..Notification.new(title!(), body!()), url: url!(), tag: tag!() }.to_json())
-		options! = create_memo!(|| { ttl: ttl!(), urgency: urgency!(), topic: topic!() })
+		notification! : () => Notification
+		notification! = || { title: title!(), body: body!(), url: url!(), tag: tag!(), ttl: ttl!(), urgency: urgency!(), topic: topic!() }
+		json! = create_memo!(|| Notification.to_json(notification!()))
+		headers! = create_memo!(|| Str.join_with(Notification.options(notification!()).headers().map(|header| "${header.name}: ${header.value}"), "\n"))
 		size! = create_memo!(|| json!().to_utf8().len())
-		verdict! = create_memo!(|| verdict(options!(), size!()))
+		verdict! = create_memo!(|| verdict(Notification.check(notification!())))
 		<div class="compose">
 			<div class="compose-fields">
 				<label>Title <input type="text" value={title!()} on:input.value={set_title!} /></label>
@@ -69,8 +70,8 @@ PushCompose := [].{
 				The data, <code>Notification.to_json</code>: <span class="size">{size!().to_str()}</span> of {WebPush.max_data.to_str()} bytes
 			</p>
 			<pre class="json"><code>{json!()}</code></pre>
-			<p class="compose-caption">The headers the push service reads, <code>Options.headers</code></p>
-			<pre class="headers"><code>{Str.join_with(options!().headers().map(|header| "${header.name}: ${header.value}"), "\n")}</code></pre>
+			<p class="compose-caption">The headers the push service reads, <code>Notification.options</code>'s</p>
+			<pre class="headers"><code>{headers!()}</code></pre>
 			<p class="verdict" class:refused={verdict!().refused} aria-live="polite">{verdict!().said}</p>
 		</div>
 	}
@@ -152,14 +153,10 @@ PushCompose := [].{
 }
 
 ## What `Push.notify!` would do with them: queue it, or refuse it, and why.
-verdict : Options, U64 -> { refused : Bool, said : Str }
-verdict = |options, size|
-	match Options.check(options) {
-		Err(BadTopic) => { refused: Bool.True, said: "Push.notify! would refuse it: a topic is 32 characters at most, of letters, digits, - and _." }
-		Ok(_) =>
-			if size > WebPush.max_data {
-				{ refused: Bool.True, said: "Push.notify! would refuse it: a push message holds ${WebPush.max_data.to_str()} bytes at most." }
-			} else {
-				{ refused: Bool.False, said: "Push.notify! would queue it: a job for each of the user's browsers." }
-			}
+verdict : Try(Notification, [BadTopic, TooLarge]) -> { refused : Bool, said : Str }
+verdict = |checked|
+	match checked {
+		Err(BadTopic) => { refused: Bool.True, said: "Push.notify! would refuse it, BadTopic: a topic is 32 characters at most, of letters, digits, - and _." }
+		Err(TooLarge) => { refused: Bool.True, said: "Push.notify! would refuse it, TooLarge: a push message holds ${WebPush.max_data.to_str()} bytes at most." }
+		Ok(_) => { refused: Bool.False, said: "Push.notify! would queue it: a job for each of the user's browsers." }
 	}

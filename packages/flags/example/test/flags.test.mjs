@@ -37,6 +37,10 @@ test("a flag's override: an admin turns maintenance on (every page 503, but /adm
 	assert.equal((await visitor.request("/beta")).status, 200);
 	assert.equal((await admin.json("/admin/flags", { name: "new_checkout", state: "reset" })).status, 200);
 	assert.equal((await visitor.request("/beta")).status, 404);
+	// A state that isn't one, or a flag the app doesn't have, is refused and changes nothing.
+	assert.equal((await admin.json("/admin/flags", { name: "new_checkout", state: "of" })).status, 400, "not on, off or reset");
+	assert.equal((await admin.json("/admin/flags", { name: "old_checkout", state: "on" })).status, 400, "no such flag");
+	assert.equal((await visitor.request("/beta")).status, 404, "nothing changed");
 });
 
 test("a flag's override outlives a restart (D-057): kept in the app's database by the package's plugin, read back at start; a reset one stays reset", async () => {

@@ -41,11 +41,11 @@ import "static/push.js" as script : List(U8)
 ## ```roc
 ## # routes/push/key/+server.roc: GET, the public key
 ## respond! = |{ request, .. }| Push.key_route!(request)
-## # routes/push/subscribe/+server.roc: POST; whose: "" for a visitor, or the app's id for the user
-## # its folder's middleware handed on (`context.member`)
-## respond! = |{ request, .. }| Push.subscribe_route!(request, "")
+## # routes/push/subscribe/+server.roc: POST; whose: Nobody for a visitor, or User(id), the app's id
+## # for the user its folder's middleware handed on (`context.member`)
+## respond! = |{ request, .. }| Push.subscribe_route!(request, Nobody)
 ## # routes/push/unsubscribe/+server.roc: POST
-## respond! = |{ request, .. }| Push.unsubscribe_route!(request, "")
+## respond! = |{ request, .. }| Push.unsubscribe_route!(request, Nobody)
 ## ```
 ##
 ## The keys come from the environment: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (a P-256 pair in
@@ -60,20 +60,25 @@ import "static/push.js" as script : List(U8)
 ## signature VAPID wants), and so is the AES (`AesGcm.seal_with_nonce!`, AES-128-GCM): D-080.
 Push := [].{
 
+	## Who a subscription is kept for, as the app knows them: `User(id)`, the app's id for someone
+	## signed in, or `Nobody`, a visitor. The same union packages/guard, packages/posthog and
+	## packages/flags take.
+	Who : [Nobody, User(Str)]
+
 	## The public key, `GET <api>/key` (`routes/push/key/+server.roc`, D-116), which a page subscribes
 	## with. 405 for a method but GET.
 	key_route! : Server.Request => Server.Response
 	key_route! = |request| taking!(request, [Get], |{}| key!({}))
 
 	## A subscription a page posts, `POST <api>/subscribe` (`routes/push/subscribe/+server.roc`),
-	## kept as `owner`'s: the app's id for the user (what the folder's middleware handed on, say), or
-	## "" for a visitor. 405 for a method but POST.
-	subscribe_route! : Server.Request, Str => Server.Response
+	## kept as `owner`'s: `User(id)` for a user (what the folder's middleware handed on, say), or
+	## `Nobody` for a visitor. 405 for a method but POST.
+	subscribe_route! : Server.Request, Who => Server.Response
 	subscribe_route! = |request, owner| taking!(request, [Post], |{}| subscribed!(request, owner))
 
 	## A subscription a page drops, `POST <api>/unsubscribe` (`routes/push/unsubscribe/+server.roc`),
 	## if it is `owner`'s. 405 for a method but POST.
-	unsubscribe_route! : Server.Request, Str => Server.Response
+	unsubscribe_route! : Server.Request, Who => Server.Response
 	unsubscribe_route! = |request, owner| taking!(request, [Post], |{}| unsubscribed!(request, owner))
 
 	## The push plugin: the service worker at the
@@ -147,48 +152,61 @@ Push := [].{
 			Err(_) => ""
 		}
 
-	## Saves the subscription a page posted (an endpoint's body), for `owner` (the app's id for a
-	## user, or "" for a visitor). It must be at a browser's push service
-	## (`Subscription.known_service`), or, under `--dev`, at one on this machine, and its key a
-	## point on P-256 (an ECDH with it is tried); `Invalid` says why not.
-	subscribe! : Subscription.Body, Str => Try({}, [Invalid(Str), DbErr(Str)])
+	## Saves the subscription a page posted (an endpoint's body), for `owner` (`User(id)`, or
+	## `Nobody` for a visitor). Refused when it isn't one: `BadEndpoint`, not an https: URL;
+	## `NotAPushService`, not at a browser's push service (`Subscription.known_service`; under
+	## `--dev`, one on this machine is); `BadP256dh`, a key that isn't a point on P-256 (an ECDH
+	## with it is tried); `BadAuth`, a secret that isn't 16 bytes. `PushErr` for the database's.
+	subscribe! : Subscription.Body, Who => Try({}, [BadEndpoint, NotAPushService, BadP256dh, BadAuth, PushErr(Str)])
 	subscribe! = |body, owner|
 		match Subscription.from_body(body) {
 			Ok(subscription) =>
 				if !(subscription.known_service() or (Env.dev!({}) and !subscription.endpoint.starts_with("https://"))) {
-					Err(Invalid("the endpoint isn't at a browser's push service"))
+					Err(NotAPushService)
 				} else if P256.ecdh!(subscription.p256dh).is_err() {
-					Err(Invalid("keys.p256dh isn't a point on P-256"))
+					Err(BadP256dh)
 				} else {
-					PushStore.save!(subscription, owner)
+					PushStore.save!(subscription, owner_of(owner)).map_err(|DbErr(why)| PushErr(why))
 				}
-			Err(BadEndpoint) => Err(Invalid("the endpoint isn't an https: URL"))
-			Err(BadP256dh) => Err(Invalid("keys.p256dh isn't a P-256 public key in base64url"))
-			Err(BadAuth) => Err(Invalid("keys.auth isn't 16 bytes in base64url"))
+			Err(BadEndpoint) => Err(BadEndpoint)
+			Err(BadP256dh) => Err(BadP256dh)
+			Err(BadAuth) => Err(BadAuth)
 		}
 
 	## Forgets `owner`'s subscription at `endpoint` (the page unsubscribed).
-	unsubscribe! : Str, Str => Try({}, [DbErr(Str)])
-	unsubscribe! = |endpoint, owner| PushStore.remove!(endpoint, owner).map_ok(|_| {})
+	unsubscribe! : Str, Who => Try({}, [PushErr(Str)])
+	unsubscribe! = |endpoint, owner| PushStore.remove!(endpoint, owner_of(owner)).map_ok(|_| {}).map_err(|DbErr(why)| PushErr(why))
 
-	## Queues `notification` for each of `owner`'s subscriptions: how many. In a transaction
-	## (`Db.transaction!`), they are queued only if it commits.
-	notify! : Str, Notification, Options => Try(U64, Str)
-	notify! = |owner, notification, options|
-		match PushStore.of_owner!(owner) {
-			Ok(ids) => queue_each!(ids, Notification.to_json(notification), options)
-			Err(DbErr(why)) => Err(why)
-			Err(BadRow(why)) => Err(why)
+	## Queues `notification` for each of the subscriptions of the user the app knows as `user` (a
+	## browser each): how many. In a transaction (`Db.transaction!`), they are queued only if it
+	## commits. Refused, with nothing queued, for a `BadTopic` or a notification `TooLarge` for a
+	## push message (`Notification.check`); `PushErr` for the database's or the queue's. A visitor's
+	## subscriptions, kept for `Nobody`, are reached by `broadcast!`.
+	##
+	##     Push.notify!(member.id, { title: "New reply", body: "Ada answered", url: "/questions/42" })
+	notify! : Str, Notification => Try(U64, [BadTopic, TooLarge, PushErr(Str)])
+	notify! = |user, notification| {
+		checked = Notification.check(notification)?
+		match PushStore.of_owner!(user) {
+			Ok(ids) => queue_each!(ids, checked)
+			Err(DbErr(why)) => Err(PushErr(why))
+			Err(BadRow(why)) => Err(PushErr(why))
 		}
+	}
 
-	## Queues `notification` for every subscription: how many.
-	broadcast! : Notification, Options => Try(U64, Str)
-	broadcast! = |notification, options|
+	## Queues `notification` for every subscription, users' and visitors': how many. Refused as
+	## `notify!` is.
+	##
+	##     Push.broadcast!({ title: "Hello", body: "A notification for everyone", url: "/" })
+	broadcast! : Notification => Try(U64, [BadTopic, TooLarge, PushErr(Str)])
+	broadcast! = |notification| {
+		checked = Notification.check(notification)?
 		match PushStore.everyone!({}) {
-			Ok(ids) => queue_each!(ids, Notification.to_json(notification), options)
-			Err(DbErr(why)) => Err(why)
-			Err(BadRow(why)) => Err(why)
+			Ok(ids) => queue_each!(ids, checked)
+			Err(DbErr(why)) => Err(PushErr(why))
+			Err(BadRow(why)) => Err(PushErr(why))
 		}
+	}
 
 	## A message for one subscription, as the job keeps it: the data (the notification's JSON), the
 	## options (`urgency` as RFC 8030 writes it), when it was first queued, and how many times a
@@ -339,8 +357,16 @@ key! = |{}| {
 	if (key.is_empty()) refused(503, "the server has no VAPID_PUBLIC_KEY") else json(Json.to_str(key))
 }
 
+## What a subscription is kept for in the table: the user's id, or "" for a visitor.
+owner_of : Push.Who -> Str
+owner_of = |who|
+	match who {
+		Nobody => ""
+		User(id) => id
+	}
+
 ## `POST <at>/subscribe`: the subscription the page posted (`toJSON()`'s), kept for `owner`.
-subscribed! : Server.Request, Str => Server.Response
+subscribed! : Server.Request, Push.Who => Server.Response
 subscribed! = |request, owner| {
 	body : Try(Subscription.Body, [InvalidJson(Str)])
 	body = Json.parse(Server.text_of(request))
@@ -349,14 +375,17 @@ subscribed! = |request, owner| {
 		Ok(given) =>
 			match Push.subscribe!(given, owner) {
 				Ok({}) => json("{}")
-				Err(Invalid(why)) => refused(400, why)
-				Err(DbErr(why)) => Server.failed!(request, why)
+				Err(BadEndpoint) => refused(400, "the endpoint isn't an https: URL")
+				Err(NotAPushService) => refused(400, "the endpoint isn't at a browser's push service")
+				Err(BadP256dh) => refused(400, "keys.p256dh isn't a point on P-256, in base64url")
+				Err(BadAuth) => refused(400, "keys.auth isn't 16 bytes in base64url")
+				Err(PushErr(why)) => Server.failed!(request, why)
 			}
 	}
 }
 
 ## `POST <at>/unsubscribe`: `owner`'s subscription at the endpoint the page posted, forgotten.
-unsubscribed! : Server.Request, Str => Server.Response
+unsubscribed! : Server.Request, Push.Who => Server.Response
 unsubscribed! = |request, owner| {
 	body : Try({ endpoint : Str }, [InvalidJson(Str)])
 	body = Json.parse(Server.text_of(request))
@@ -365,7 +394,7 @@ unsubscribed! = |request, owner| {
 		Ok(given) =>
 			match Push.unsubscribe!(given.endpoint, owner) {
 				Ok({}) => json("{}")
-				Err(DbErr(why)) => Server.failed!(request, why)
+				Err(PushErr(why)) => Server.failed!(request, why)
 			}
 	}
 }
@@ -400,23 +429,17 @@ encrypted! = |subscription, data| {
 	}
 }
 
-queue_each! : List(I64), Str, Options => Try(U64, Str)
-queue_each! = |ids, data, options| {
-	checked =
-		match Options.check(options) {
-			Ok(fine) => fine
-			Err(BadTopic) => return Err("the topic ${Json.to_str(options.topic)} isn't 32 characters at most of letters, digits, - and _")
-		}
-	if data.to_utf8().len() > WebPush.max_data {
-		return Err("the notification is ${data.to_utf8().len().to_str()} bytes as JSON: a push message holds ${WebPush.max_data.to_str()} at most")
-	}
+## Queues a `notification` already checked (`Notification.check`) for each of `ids`.
+queue_each! : List(I64), Notification => Try(U64, [PushErr(Str)])
+queue_each! = |ids, notification| {
+	data = Notification.to_json(notification)
 	now = Time.now_millis!({})
 	var $count = 0
 	for id in ids {
-		input = { subscription: id, data, ttl: checked.ttl, urgency: urgency_text(checked.urgency), topic: checked.topic, queued_ms: now, later: 0 }
+		input = { subscription: id, data, ttl: notification.ttl, urgency: urgency_text(notification.urgency), topic: notification.topic, queued_ms: now, later: 0 }
 		match Job.enqueue!(Push.deliver, input, {}) {
 			Ok({}) => {}
-			Err(JobErr(why)) => return Err(why)
+			Err(JobErr(why)) => return Err(PushErr(why))
 		}
 		$count = $count + 1
 	}

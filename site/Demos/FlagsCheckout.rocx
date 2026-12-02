@@ -12,9 +12,14 @@ FlagsCheckout := [].{
 	view! : { who : Flags.Who } => Html
 	view! = |{ who }| {
 		flags = Flags.values([FlagsRules.new_checkout], { env: "production", overrides: [] }, who)
+		name =
+			match who.user {
+				User(id) => id
+				Nobody => "a visitor"
+			}
 		<FlagsContext value={flags}>
-			<Flagged name="new_checkout" fallback={<p>The old checkout, for {who.user}</p>}>
-				<p>The new checkout, for {who.user}</p>
+			<Flagged name="new_checkout" fallback={<p>The old checkout, for {name}</p>}>
+				<p>The new checkout, for {name}</p>
 			</Flagged>
 		</FlagsContext>
 	}

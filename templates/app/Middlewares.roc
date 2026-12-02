@@ -52,8 +52,8 @@ Middlewares := [].{
 	## page saying when to try again.
 	mail_limit : Middleware({}, {})
 	mail_limit =
-		Guard.rate_limit("sign-in mail from a client", RateLimit.per_minute(5), Guard.ip(Middlewares.proxies))
-			.then(Guard.rate_limit("sign-in mail to an address", RateLimit.per_hour(5), |request, _| Middlewares.address_in(request)))
+		Guard.rate_limit({ name: "sign-in mail from a client", policy: RateLimit.per_minute(5), key: Guard.ip(Middlewares.proxies) })
+			.then(Guard.rate_limit({ name: "sign-in mail to an address", policy: RateLimit.per_hour(5), key: by_address }))
 
 	## Who a client is, for the rate limits: the address the connection came from, unless that is a
 	## proxy on this machine or in the server's private network (Caddy, a load balancer), whose
@@ -63,9 +63,9 @@ Middlewares := [].{
 	proxies : ClientIp.Trust
 	proxies = Proxies(Ip.private)
 
-	## The address a sign-in form (or JSON) was posted for, lower-cased; "" (not counted) when there
-	## is none, which the endpoint refuses anyway.
-	address_in : Server.Request -> Str
+	## The address a sign-in form (or JSON) was posted for, lower-cased; `NoAddress` when there is
+	## none.
+	address_in : Server.Request -> Try(Str, [NoAddress])
 	address_in = |request| {
 		body = Server.text_of(request)
 		given =
@@ -76,6 +76,16 @@ Middlewares := [].{
 			} else {
 				Server.form_fields(body).find_first(|field| field.name == "email").map_ok(|field| field.value) ?? ""
 			}
-		given.trim().with_ascii_lowercased()
+		address = given.trim().with_ascii_lowercased()
+		if (address.is_empty()) Err(NoAddress) else Ok(address)
 	}
 }
+
+## The sign-in mail limit's key: the address the mail is for. A post with none isn't counted
+## (`Unlimited`): there is nothing to count it by, and the endpoint refuses it anyway.
+by_address : Server.Request, c -> [Limit(Str), Unlimited]
+by_address = |request, _context|
+	match Middlewares.address_in(request) {
+		Ok(address) => Limit(address)
+		Err(NoAddress) => Unlimited
+	}

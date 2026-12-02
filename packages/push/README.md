@@ -30,8 +30,9 @@ program = App.program({
 ```
 
 The endpoints are the app's own route files (D-116), each calling its handler, in `routes/push/`
-where `<PushButton api="/push">` looks. The second argument is whose a subscription is: the app's
-id for the user, or `""` for a visitor.
+where `<PushButton api="/push">` looks. The second argument is whose a subscription is,
+`Push.Who`: `User(id)`, the app's id for the user, or `Nobody` for a visitor (the union
+packages/guard, packages/posthog and packages/flags take too).
 
 ```roc
 # routes/push/key/+server.roc: GET /push/key, the public key
@@ -41,10 +42,10 @@ respond! = |{ request, .. }| Push.key_route!(request)
 ```
 
 ```roc
-# routes/push/subscribe/+server.roc: POST /push/subscribe, a visitor's subscription ("")
+# routes/push/subscribe/+server.roc: POST /push/subscribe, a visitor's subscription
 import push.Push
 
-respond! = |{ request, .. }| Push.subscribe_route!(request, "")
+respond! = |{ request, .. }| Push.subscribe_route!(request, Nobody)
 ```
 
 `routes/push/unsubscribe/+server.roc` is the same, with `Push.unsubscribe_route!`. Then a button,
@@ -65,16 +66,37 @@ answers a new pair.
 |---|---|---|
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | `keys! : {} => { public_key : Str, private_key : Str, subject : Str }` | The pair, in base64url, and the contact push services are given (`mailto:` and an address, or an `https:` URL): `Push.plugin({ keys!: \|{}\| Vault.vapid_keys!({}) })` |
 
+Then the server sends, from a job or an endpoint: one record says what a notification shows and
+how a push service treats it, with all but `title` and `body` optional:
+
+```roc
+Push.notify!(member.id, { title: "New reply", body: "Ada answered your question", url: "/questions/42" })?
+Push.broadcast!({ title: "Hello", body: "A notification for everyone", urgency: High, ttl: 3_600 })?
+```
+
+| Field | Default | What it is |
+|---|---|---|
+| `title`, `body` | (required) | what the notification says |
+| `url` | `""` (the site's front page) | the page a click opens, on this site |
+| `tag` | `""` | a newer notification with the same tag replaces an older one |
+| `icon` | `""` | an icon's URL |
+| `ttl` | `86_400` (a day) | seconds a push service keeps it for a browser that is offline; 0 is now or never, more than four weeks is sent as four weeks |
+| `urgency` | `Normal` | `VeryLow`, `Low`, `Normal` or `High`: a phone on battery may hold the low ones back |
+| `topic` | `""` | a newer message with the same topic replaces one still waiting (32 characters at most of letters, digits, `-`, `_`) |
+
+Each answers how many it queued, or refuses with nothing queued: `BadTopic`, `TooLarge` (the JSON
+is more than a push message holds, 3,993 bytes), or `PushErr(why)` (the database's or the queue's).
+
 `example/` is a small app with every step.
 
 ## API
 
-On the server platform (`packages/jobs` too); the browser's half doesn't see these. `owner` is the
-app's id for a user, as text, or `""` for a visitor.
+On the server platform (`packages/jobs` too); the browser's half doesn't see these. `owner` is a
+`Push.Who`, `User(id)` or `Nobody` (a visitor); `user` is the app's id for a user.
 
 | Module | What it has |
 |---|---|
-| `Push` | `plugin({})`, the plugin. `key_route!(request)`, `subscribe_route!(request, owner)`, `unsubscribe_route!(request, owner)`: the endpoints, for the app's route files. `subscribe!(body, owner)`: saves a subscription the page posted, if its endpoint is at a browser's push service (`Invalid(why)` if not). `unsubscribe!(endpoint, owner)`. `notify!(owner, notification, options)` and `broadcast!(notification, options)`: queue a `deliver` job per subscription, and answer how many. `public_key!` and `keys!` (from the environment; under `--dev` without keys, the pair the run made, kept in `Kv`). `deliver`: the job (`push.deliver`, 5 attempts, a minute each). `send!(keys, subscription, data, options)`: one attempt, encrypted (`P256.ecdh!`, `AesGcm.seal_with_nonce!`) and signed (`P256.sign!`), and what the push service's answer means |
+| `Push` | `plugin({})`, the plugin. `key_route!(request)`, `subscribe_route!(request, owner)`, `unsubscribe_route!(request, owner)`: the endpoints, for the app's route files. `subscribe!(body, owner)`: saves a subscription the page posted, if it is one at a browser's push service (refused as `BadEndpoint`, `NotAPushService`, `BadP256dh` or `BadAuth` if not; `PushErr(why)` for the database's). `unsubscribe!(endpoint, owner)`. `notify!(user, notification)` (each of the user's browsers) and `broadcast!(notification)` (every browser): queue a `deliver` job per subscription, and answer how many, or `BadTopic`, `TooLarge`, `PushErr(why)`. `public_key!` and `keys!` (from the environment; under `--dev` without keys, the pair the run made, kept in `Kv`). `deliver`: the job (`push.deliver`, 5 attempts, a minute each). `send!(keys, subscription, data, options)`: one attempt, encrypted (`P256.ecdh!`, `AesGcm.seal_with_nonce!`) and signed (`P256.sign!`), and what the push service's answer means |
 | `PushStore` | The `push_subscriptions` table: `save!` (one row per endpoint; subscribing again updates it), `remove!`, `remove_id!`, `find!`, `of_owner!`, `everyone!`, `delivered!`, `refused!`. Each statement runs on Postgres and SQLite; `delivered!` asks `Db.engine!` which to run |
 
 ## On a phone

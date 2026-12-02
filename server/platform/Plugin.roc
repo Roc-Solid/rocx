@@ -19,7 +19,7 @@ import Server
 ##
 ## ```roc
 ## # routes/push/subscribe/+server.roc
-## respond! = |{ request, .. }| Push.subscribe_route!(request, "")
+## respond! = |{ request, .. }| Push.subscribe_route!(request, Nobody)
 ## # routes/(admin)/admin/jobs/+mount.roc: packages/admin's jobs console at /admin/jobs
 ## mount = Jobs.mount({ back: { label: "Status", href: "/admin" } })
 ## ```

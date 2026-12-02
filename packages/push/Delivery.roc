@@ -108,7 +108,7 @@ expect
 			],
 			body: [1, 2],
 		}
-expect Delivery.request({ endpoint: "https://push.example.net/s/1", authorization: "vapid t=x, k=y", body: [], options: Options.defaults }).headers.len() == 3
+expect Delivery.request({ endpoint: "https://push.example.net/s/1", authorization: "vapid t=x, k=y", body: [], options: { ttl: 86_400, urgency: Normal, topic: "" } }).headers.len() == 3
 
 # Answers.
 expect Delivery.outcome(answer(201, [{ name: "Location", value: "https://push.example.net/m/1" }], ""), 0) == Delivered

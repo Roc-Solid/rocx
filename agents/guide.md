@@ -288,6 +288,13 @@ folder's path, behind that folder's middleware: `mount = Jobs.mount({ back: { la
 package's README says what it adds, the settings it reads and the route files it wants. Import a
 package's module by its name (`import auth.Auth`); never copy a package's code into the app.
 
+Packages that ask who someone is (guard's `Guard.user`, posthog, push, flags) take
+`[Nobody, User(Str)]`, `User` with the app's id, never a `Str` with `""` for nobody: keep it in
+the context once (`user : Guard.Who`) and pass it to each. A rate limit's key answers `Limit(text)`,
+or `Unlimited` only where there is nothing to count by and the route refuses the request anyway.
+A package's options are one record with defaults (`Guard.rate_limit({ name, policy, key })`,
+`Push.broadcast!({ title, body })`), and its errors are tags to match plus one `<Package>Err(why)`.
+
 Every request, job and call to a model is a span of a trace the platform carries (`Trace`, D-199):
 say who it is for once, in the middleware that knows (`Trace.baggage!([("enduser.id",
 Text(member.id))])`), and wrap the app's own slow steps in `Trace.span!(name, attributes, || …)`.

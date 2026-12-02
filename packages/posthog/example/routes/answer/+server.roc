@@ -1,14 +1,18 @@
 import pf.Server
 import pf.Endpoint
 import pf.Trace
+import posthog.PostHog
 
 ## GET /answer: what packages/ai records of a run (D-199), for who asks (the `x-user` header,
 ## as the trace's `enduser.id`): an agent's span, a call to the model inside it, with its tokens and
 ## cost, and a tool's run that failed. The plugin sends them as PostHog's AI observability takes
 ## them (`AiEvents`).
-get! : { request : Server.Request, params : {}, context : { started : Str, user : Str } } => Try(Str, Endpoint.Refusal)
+get! : { request : Server.Request, params : {}, context : { started : Str, user : PostHog.Who } } => Try(Str, Endpoint.Refusal)
 get! = |{ context, .. }| {
-	Trace.baggage!([("enduser.id", Text(context.user))])
+	match context.user {
+		User(id) => Trace.baggage!([("enduser.id", Text(id))])
+		Nobody => {}
+	}
 	Trace.span!(
 		"invoke_agent support",
 		[("gen_ai.operation.name", Text("invoke_agent")), ("gen_ai.agent.name", Text("support"))],

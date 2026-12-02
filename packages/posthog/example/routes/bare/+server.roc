@@ -8,7 +8,7 @@ get! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoi
 get! = |_input| {
 	shop = "acme"
 	PostHog.track!(
-		"",
+		Nobody,
 		"bare visit",
 		{
 			shop

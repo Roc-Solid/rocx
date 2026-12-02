@@ -82,6 +82,32 @@ view! = |_|
 				of <code>main.roc</code>. If a page imports any other module, rocx stops and names the import.
 			</p>
 
+			<Heading id="conventions">How a package's API reads</Heading>
+			<p>
+				The packages share three habits (D-210), so a new one reads like the rest:
+			</p>
+			<ul>
+				<li>
+					<strong>Who is asking</strong> is <code>[Nobody, User(Str)]</code>, <code>User</code> with the app's
+					id for someone signed in, never a <code>Str</code> with <code>""</code> for nobody. Each package names
+					it (<code>Guard.Who</code>, <code>PostHog.Who</code>, <code>Push.Who</code>, the <code>user</code> of
+					<code>Flags.Who</code>); a structural union is the same type wherever it is written, so one function
+					of the app's context serves them all.
+				</li>
+				<li>
+					<strong>One function each.</strong> Options are one record, a nominal type whose optional fields
+					have defaults (<code>{"LimitOptions(c) := { name : Str, policy : RateLimit, key : Key(c), max_keys : U64 ?? 10_000 }"}</code>),
+					not a function and its <code>_with</code> or <code>_for</code> twin.
+				</li>
+				<li>
+					<strong>Errors</strong> are the refusals a caller acts on, each a tag
+					(<code>BadTopic</code>, <code>TooLarge</code>, <code>NotAPushService</code>), and one
+					<code>{"<Package>Err(Str)"}</code> for the rest, said for a person or a log
+					(<code>PushErr(why)</code>, <code>FlagErr(why)</code>). A database's errors become that one, unless a
+					caller would act on them.
+				</li>
+			</ul>
+
 			<Heading id="use">Adding one to an app</Heading>
 			<p>
 				Name the package in the app's header (<code>main.roc</code>), beside the platform. You import it by

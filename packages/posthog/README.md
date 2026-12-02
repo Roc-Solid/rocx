@@ -9,7 +9,7 @@ Errors wait in the server's memory and go to PostHog in batches; a request never
 
 It also tracks what people do, from the server, with no cookie and no script of PostHog's: events
 the app names (`track!`), properties on someone's person (`identify!`), and every page view
-(`pageviews`, a middleware), in the same batches. A page view's path is its route's pattern
+(the middleware, with `pageviews: Bool.True`), in the same batches. A page view's path is its route's pattern
 (`/posts/[id]`): ids and queries stay on the server. Someone signed in is who the app says; a
 visitor nobody knows is a hash of their address and browser with a secret that changes each day,
 so they are counted for a day and never followed further, and make no person in PostHog. Neither
@@ -60,8 +60,9 @@ program = App.program({
 # routes/rocx-errors.js/+server.roc: the page's script, which sends to its own path without .js
 respond! = |{ request, .. }| PostHog.script_route(request)
 
-# routes/rocx-errors/+server.roc: where the script sends errors
-respond! = |{ request, .. }| PostHog.errors_route!(request)
+# routes/rocx-errors/+server.roc: where the script sends errors (Nobody: the person posthog-js
+# names, if the page runs it; or the app's own, User(id), from its context)
+respond! = |{ request, .. }| PostHog.errors_route!(request, Nobody)
 ```
 
 Each file imports `posthog.PostHog`. Every page sends its errors there, so keep the two files out
@@ -73,14 +74,14 @@ import posthog.PostHog
 import ../Middlewares
 
 # After the middleware that knows who is signed in, so an error and a page view say who.
-middleware = Middlewares.member.then(PostHog.middleware(|c| c.member.id)).then(PostHog.pageviews(|c| c.member.id))
+middleware = Middlewares.member.then(PostHog.middleware({ user: |c| User(c.member.id), pageviews: Bool.True }))
 ```
 
 And where something happens that is worth counting:
 
 ```roc
-PostHog.track!(member.id, "order placed", { items: 3, total: 12.5 })
-PostHog.identify!(member.id, { plan: "pro" })
+PostHog.track!(User(member.id), "order placed", { items: 3, total: 12.5 })
+PostHog.identify!(User(member.id), { plan: "pro" })
 ```
 
 And in the layout, so pages send their errors too:
@@ -101,21 +102,21 @@ The plugin reads its settings from the environment as the server starts, unless 
 
 ## API
 
-All of it is in the `PostHog` module (`import posthog.PostHog`).
+All of it is in the `PostHog` module (`import posthog.PostHog`). Who is asking is
+`PostHog.Who : [Nobody, User(Str)]`, `User` with the app's id for someone signed in: the union
+packages/guard, packages/push and packages/flags take too, so one function of the context serves
+them all.
 
 | Function | What it does |
 | --- | --- |
 | `plugin : Options -> Plugin.Value(context)` | The plugin: an interval that sends what was kept (and a last send as the server stops, `Process`), the AI's spans among it (`AiEvents`), and a check that logs, once the server has started, where errors go or `off: no POSTHOG_KEY` (`posthog.reporting`). No routes (D-116): the two below are the app's. |
 | `script_route : Server.Request -> Server.Response` | The page's script, for `routes/rocx-errors.js/+server.roc`: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without `.js`. |
-| `errors_route! : Server.Request => Server.Response` | Where the script sends an error, for `routes/rocx-errors/+server.roc`: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. The error is the person posthog-js names, when the page runs it, and in its session. |
-| `errors_route_for! : Server.Request, Str => Server.Response` | `errors_route!`, for someone the app knows (`""` for nobody): their page's errors are theirs. |
-| `middleware : (context -> Str) -> Middleware(context, context)` | Reports every answer with a 5xx status that passes through it. The function names who asked, from the context the middleware before it handed on (`""` for nobody known). Put it after the middleware that knows who is signed in, or first, with `\|_\| ""`. |
-| `capture! : Str, fields => {}` | Reports an error the app dealt with, with fields (a record, as `Log.error!` takes them). While answering a request, the report also carries the request's path and method. |
-| `capture_for! : Str, Str, fields => {}` | `capture!` for a person the app knows (the first argument, as the app names them), so PostHog counts the people an issue reached. |
+| `errors_route! : Server.Request, Who => Server.Response` | Where the script sends an error, for `routes/rocx-errors/+server.roc`: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. A `User(id)` the app knows makes their page's errors theirs; for `Nobody`, the error is the person posthog-js names, when the page runs it, and in its session. |
+| `middleware : Watching(context) -> Middleware(context, context)` | Reports every answer with a 5xx status that passes through it, for `user`, a function of the context the middleware before it handed on (`Nobody` when it isn't given). With `pageviews: Bool.True` (off unless asked), it also tracks every page a browser loads or navigates to in place (not a prefetch, a read, or an answer but 200) as a `$pageview`: the route's pattern, the host, where the visitor came from (another site's origin or `$direct`), `navigation` (`load` or `in place`), the browser's user agent; who, or for `Nobody` the day's visitor. Put it after the middleware that knows who is signed in. |
+| `capture! : Who, Str, fields => {}` | Reports an error the app dealt with, for whom (so PostHog counts the people an issue reached), with fields (a record, as `Log.error!` takes them). While answering a request, the report also carries the request's path and method. |
 | `job_failed! : { kind : Str, id : I64, attempts : U64, error : Str } => {}` | Reports a job that failed for good. Give it to the jobs plugin as `on_failed!`. |
-| `track! : Str, Str, properties => {}` | Tracks an event: who (as the app names them; `""` for nobody known, whose event makes no person), its name, and its properties (a record: `{ org: org }`, since `{ org }` alone is a block that answers `org`; properties that aren't a record go, said on the log). |
-| `identify! : Str, properties => {}` | Sets properties on someone's person (`$identify` with `$set`); nothing for `""`. |
-| `pageviews : (context -> Str) -> Middleware(context, context)` | Tracks every page a browser loads or navigates to in place (not a prefetch, a read, or an answer but 200) as a `$pageview`: the route's pattern, the host, where the visitor came from (another site's origin or `$direct`), `navigation` (`load` or `in place`), the browser's user agent; who, from the context, or the day's visitor. |
+| `track! : Who, Str, properties => {}` | Tracks an event: who (`Nobody`'s event makes no person), its name, and its properties (a record: `{ org: org }`, since `{ org }` alone is a block that answers `org`; properties that aren't a record go, said on the log). |
+| `identify! : Who, properties => {}` | Sets properties on someone's person (`$identify` with `$set`); nothing for `Nobody`. |
 
 `AiEvents.of(span)` is the AI's span as the event the plugin sends (`$ai_generation` or `$ai_span`),
 or `NotAi` for any other.

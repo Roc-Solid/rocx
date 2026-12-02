@@ -18,7 +18,7 @@ import Fingerprint
 ## Errors, sent to PostHog's error tracking, from the app itself: no platform hook. What it reports:
 ##
 ## - every answer with a 5xx status (`middleware`): its route's pattern, its method, its text;
-## - an error the app dealt with but wants seen (`capture!`, `capture_for!`), with fields;
+## - an error the app dealt with but wants seen (`capture!`), with fields;
 ## - a job that failed for good (`job_failed!`, the jobs plugin's `on_failed!`);
 ## - an error nothing caught in a browser, and a hydration mismatch (the page's script,
 ##   `script_route`, sends it to its own path without `.js`, where the app calls `errors_route!`).
@@ -34,20 +34,20 @@ import Fingerprint
 ## ```roc
 ## plugins: [PostHog.plugin({})]   # POSTHOG_KEY, POSTHOG_HOST and POSTHOG_RELEASE, from the environment
 ## # routes/rocx-errors/+server.roc: where a page's script sends errors (D-116: the app's routes)
-## respond! = |{ request, .. }| PostHog.errors_route!(request)
+## respond! = |{ request, .. }| PostHog.errors_route!(request, Nobody)
 ## # routes/rocx-errors.js/+server.roc: the script, which sends to its own path without `.js`
 ## respond! = |{ request, .. }| PostHog.script_route(request)
-## middleware = Middlewares.member.then(PostHog.middleware(|context| context.member.id))   # routes/+middleware.roc
+## middleware = Middlewares.member.then(PostHog.middleware({ user: |context| User(context.member.id) }))   # routes/+middleware.roc
 ##
-## PostHog.capture!("the payment provider refused a refund", { order: order.id, why: why })
+## PostHog.capture!(Nobody, "the payment provider refused a refund", { order: order.id, why: why })
 ## ```
 ##
 ## And what people do, from the server, with no cookie and no script (`Event.tracked`, kept and sent
 ## with the errors, in the same batches):
 ##
-## - an event the app tracks (`track!`): `PostHog.track!(member.id, "post scheduled", { platforms: 2 })`;
+## - an event the app tracks (`track!`): `PostHog.track!(User(member.id), "post scheduled", { platforms: 2 })`;
 ## - who someone is (`identify!`): properties PostHog keeps on their person;
-## - every page a browser loads or navigates to in place (`pageviews`, a middleware): a `$pageview`
+## - every page a browser loads or navigates to in place (`middleware`, with `pageviews`): a `$pageview`
 ##   with the route's pattern as its path (`/posts/[id]`, never the ids or a query), for someone
 ##   signed in or a visitor known for the day by a hash of their address and browser.
 PostHog := [].{
@@ -81,16 +81,18 @@ PostHog := [].{
 		}
 	}
 
-	## Where a page's script sends an error (`routes/rocx-errors/+server.roc`, D-116): a POST of JSON
-	## (at most 16 KiB), kept to be sent; 405 for any other method.
-	errors_route! : Server.Request => Server.Response
-	errors_route! = |request| PostHog.errors_route_for!(request, "")
+	## Who is asking, as the app knows them: `User(id)`, the app's id for someone signed in, or
+	## `Nobody`. The same union packages/guard, packages/push and packages/flags take.
+	Who : [Nobody, User(Str)]
 
-	## `errors_route!`, for someone the app knows (`user`, as it names them; "" for nobody): their
-	## page's errors are theirs. Without one, an error is the person the page's posthog-js says, if it
-	## runs.
-	errors_route_for! : Server.Request, Str => Server.Response
-	errors_route_for! = |request, user| if (request.method == Post) browser!(request, user) else Endpoint.not_allowed(request, [Post])
+	## Where a page's script sends an error (`routes/rocx-errors/+server.roc`, D-116): a POST of JSON
+	## (at most 16 KiB), kept to be sent; 405 for any other method. `user` is who the app knows the
+	## page's reader as: their errors are theirs. `Nobody`: the person the page's posthog-js says, if
+	## it runs.
+	##
+	##     respond! = |{ request, .. }| PostHog.errors_route!(request, Nobody)
+	errors_route! : Server.Request, Who => Server.Response
+	errors_route! = |request, user| if (request.method == Post) browser!(request, user) else Endpoint.not_allowed(request, [Post])
 
 	## The page's script (`routes/rocx-errors.js/+server.roc`), which every page loads
 	## (`<script src="/rocx-errors.js" defer>`): it sends a page's uncaught errors, rejected promises
@@ -99,35 +101,49 @@ PostHog := [].{
 	script_route : Server.Request -> Server.Response
 	script_route = |request| if (request.method == Get or request.method == Head) script({}) else Endpoint.not_allowed(request, [Get])
 
+	## What the middleware reads and does: who asked (`user`, from what the middleware before it
+	## handed on; `Nobody` when it doesn't say), and whether it tracks page views too (`pageviews`,
+	## off unless asked).
+	Watching(context) := { user : (context -> Who) ?? (|_| Nobody), pageviews : Bool ?? Bool.False }
+
 	## Reports every answer with a 5xx status, from the middleware after it: its route's pattern, its
-	## method, its status and its text (the first line, when it isn't HTML). `user` names who asked,
-	## from what the middleware before handed on ("" for nobody known): put it after the one that
-	## knows who is signed in, or first with `|_| ""`.
+	## method, its status and its text (the first line, when it isn't HTML), for `user`. Put it after
+	## the middleware that knows who is signed in.
+	##
+	## With `pageviews: Bool.True`, it also tracks every page a browser is answered with, as a
+	## `$pageview`: one it loads, and one a navigation in place fetches (`x-rocx-navigate: 1`), but
+	## not a prefetch (`preload`), a read or anything not a page. Its path is the route's pattern
+	## (`/posts/[id]`): no ids, no query. Someone `Nobody` knows is a visitor, known for the day by a
+	## hash of their address and browser with a secret that changes daily, kept in the server's
+	## memory; neither the address nor the hash's parts are sent.
 	##
 	##     # routes/+middleware.roc
-	##     middleware = Middlewares.member.then(PostHog.middleware(|context| context.member.id))
-	middleware : (context -> Str) -> Middleware(context, context)
-	middleware = |user|
+	##     middleware = Middlewares.member.then(PostHog.middleware({ user: |c| User(c.member.id), pageviews: Bool.True }))
+	middleware : Watching(context) -> Middleware(context, context)
+	middleware = |watching| {
+		user = watching.user
+		pageviews = watching.pageviews
 		Middleware.make(
 			|request, context, next!| {
 				answer = next!(request, context)
-				if (answer.status >= 500) answered!(request, answer, user(context)) else {}
+				who = user(context)
+				if (answer.status >= 500) answered!(request, answer, who) else {}
+				if (pageviews and is_page_view(request, answer)) viewed!(request, who) else {}
 				answer
 			},
 		)
+	}
 
 	## Reports an error the app dealt with but wants seen, with fields (a record, as `Log.error!`
 	## takes them), and the request being answered, if one is. Its fingerprint is the message's:
 	## one issue wherever it happens.
 	##
-	##     PostHog.capture!("the payment provider refused a refund", { order: order.id, why: why })
-	capture! : Str, fields => {} where [fields.Json.Encodable(e)]
-	capture! = |message, fields| PostHog.capture_for!("", message, fields)
-
-	## `capture!`, for someone the app knows (`user`, as it names them): PostHog counts the people
+	## `user` is who it happened to (`Nobody` when no one the app knows): PostHog counts the people
 	## an issue reached.
-	capture_for! : Str, Str, fields => {} where [fields.Json.Encodable(e)]
-	capture_for! = |user, message, fields| {
+	##
+	##     PostHog.capture!(User(member.id), "the payment provider refused a refund", { order: order.id, why: why })
+	capture! : Who, Str, fields => {} where [fields.Json.Encodable(e)]
+	capture! = |user, message, fields| {
 		request = Server.request!({})
 		# Outside a request (a job, a loop) the request is an empty GET of `/`.
 		answering = !request.headers.is_empty()
@@ -140,7 +156,7 @@ PostHog := [].{
 				place: if (answering) request.path else "",
 				method: if (answering) Server.method_name(request.method) else "",
 				status: 0,
-				user: user,
+				user: id_of(user),
 				fields: written(fields),
 				stack: "",
 				session: "",
@@ -150,39 +166,23 @@ PostHog := [].{
 	}
 
 	## Tracks what someone did (`event`, its name: `post scheduled`), with properties (a record, as
-	## `Log.info!` takes them). `user` names who, as the app names them; "" for nobody known, whose
-	## event makes no person. Kept, and sent with the next batch; nothing when reporting is off.
+	## `Log.info!` takes them). `user` says who; `Nobody`'s event makes no person. Kept, and sent with
+	## the next batch; nothing when reporting is off.
 	##
-	##     PostHog.track!(member.id, "post scheduled", { platforms: 2, kind: "video" })
-	track! : Str, Str, properties => {} where [properties.Json.Encodable(e)]
-	track! = |user, event, properties| tracked!({ event: event, user: user, visitor: "", properties: object!(properties, event), set: "" })
+	##     PostHog.track!(User(member.id), "post scheduled", { platforms: 2, kind: "video" })
+	track! : Who, Str, properties => {} where [properties.Json.Encodable(e)]
+	track! = |user, event, properties| tracked!({ event: event, user: id_of(user), visitor: "", properties: object!(properties, event), set: "" })
 
 	## Sets properties on someone's person in PostHog (`$identify` with `$set`): what a filter or a
-	## cohort reads (`{ plan: "pro" }`). Nothing for nobody ("").
+	## cohort reads (`{ plan: "pro" }`). Nothing for `Nobody`.
 	##
-	##     PostHog.identify!(member.id, { plan: "pro", orgs: 2 })
-	identify! : Str, properties => {} where [properties.Json.Encodable(e)]
-	identify! = |user, properties| if (user.is_empty()) {} else tracked!({ event: "$identify", user: user, visitor: "", properties: "{}", set: object!(properties, "$identify") })
-
-	## Tracks every page a browser is answered with, as a `$pageview`: one it loads, and one a
-	## navigation in place fetches (`x-rocx-navigate: 1`), but not a prefetch (`preload`), a read or
-	## anything not a page. Its path is the route's pattern (`/posts/[id]`): no ids, no query. `user`
-	## names who asked, from what the middleware before handed on (`""` for nobody known): one nobody
-	## knows is a visitor, known for the day by a hash of their address and browser with a secret
-	## that changes daily, kept in the server's memory; neither the address nor the hash's parts are
-	## sent.
-	##
-	##     # routes/+middleware.roc
-	##     middleware = Middlewares.member.then(PostHog.middleware(|c| c.member.id)).then(PostHog.pageviews(|c| c.member.id))
-	pageviews : (context -> Str) -> Middleware(context, context)
-	pageviews = |user|
-		Middleware.make(
-			|request, context, next!| {
-				answer = next!(request, context)
-				if (is_page_view(request, answer)) viewed!(request, user(context)) else {}
-				answer
-			},
-		)
+	##     PostHog.identify!(User(member.id), { plan: "pro", orgs: 2 })
+	identify! : Who, properties => {} where [properties.Json.Encodable(e)]
+	identify! = |user, properties|
+		match user {
+			Nobody => {}
+			User(id) => tracked!({ event: "$identify", user: id, visitor: "", properties: "{}", set: object!(properties, "$identify") })
+		}
 
 	## Reports a job that failed for good: what the jobs plugin calls with its `on_failed!`.
 	##
@@ -357,8 +357,9 @@ is_page_view = |request, answer|
 
 ## A page view, kept: its route's pattern, the host, where the visitor came from (another site's
 ## origin, or `$direct`), how they got there, their browser; who, or the visitor.
-viewed! : Server.Request, Str => {}
-viewed! = |request, user| {
+viewed! : Server.Request, PostHog.Who => {}
+viewed! = |request, who| {
+	user = id_of(who)
 	host = Server.header(request, "host") ?? ""
 	scheme = Server.header(request, "x-forwarded-proto") ?? "http"
 	page = if (request.route.is_empty()) request.path else request.route
@@ -423,8 +424,16 @@ visitor_of! = |request, agent| {
 	Sha256.hex(Sha256.hash("${salt}|${address}|${agent}".to_utf8())).to_utf8().take_first(32) |> Str.from_utf8_lossy
 }
 
+## The id PostHog is given for `who`: "" for `Nobody`, whose event makes no person.
+id_of : PostHog.Who -> Str
+id_of = |who|
+	match who {
+		Nobody => ""
+		User(id) => id
+	}
+
 ## A 5xx answer, reported.
-answered! : Server.Request, Server.Response, Str => {}
+answered! : Server.Request, Server.Response, PostHog.Who => {}
 answered! = |request, answer, user| {
 	text = Server.body_text(answer).trim()
 	line =
@@ -444,7 +453,7 @@ answered! = |request, answer, user| {
 			place: place,
 			method: Server.method_name(request.method),
 			status: answer.status,
-			user: user,
+			user: id_of(user),
 			fields: "{}",
 			stack: "",
 			session: "",
@@ -486,8 +495,8 @@ expect sent_of("[]").is_err()
 ## An error a page's script sent (`POST <at>`): reported, unless browsers sent their 120 this
 ## minute; `user` as the app knows them, else the person posthog-js names. 204 whatever happens to
 ## it, 400 for what isn't one, 413 for over 16 KiB.
-browser! : Server.Request, Str => Server.Response
-browser! = |request, user|
+browser! : Server.Request, PostHog.Who => Server.Response
+browser! = |request, who|
 	if request.body.len() > 16_384 {
 		Server.response({ status: 413 })
 	} else {
@@ -507,7 +516,10 @@ browser! = |request, user|
 								place: cut(sent.page, 500),
 								method: "",
 								status: 0,
-								user: if (user.is_empty()) cut(sent.person.trim(), 200) else user,
+								user: match who {
+									User(id) => id
+									Nobody => cut(sent.person.trim(), 200)
+								},
 								fields: "{}",
 								stack: sent.stack,
 								session: sent.session.trim(),

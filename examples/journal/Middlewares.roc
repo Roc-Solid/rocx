@@ -54,7 +54,7 @@ Middlewares := [].{
 	## the connection's (`request.peer`), or behind a proxy the address it saw (`Hops(1)`: the last
 	## in `X-Forwarded-For`). Reading the counts isn't limited: every post's page does it.
 	reactions_limit : Middleware(Middlewares.Context, Middlewares.Context)
-	reactions_limit = Middleware.when(|request, _| Server.changes(request), Guard.rate_limit("reactions", RateLimit.per_minute(20), Guard.user(|context| context.reader, Hops(1))))
+	reactions_limit = Middleware.when(|request, _| Server.changes(request), Guard.rate_limit({ name: "reactions", policy: RateLimit.per_minute(20), key: Guard.user(|context| if (context.reader.is_empty()) Nobody else User(context.reader), Hops(1)) }))
 }
 
 expect Middlewares.is_reader("r1234567890") and !Middlewares.is_reader("r") and !Middlewares.is_reader("admin")

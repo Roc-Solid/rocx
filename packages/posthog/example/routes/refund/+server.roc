@@ -6,6 +6,6 @@ import posthog.PostHog
 ## wants seen.
 get! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)
 get! = |_input| {
-	PostHog.capture!("the payment provider refused a refund", { order: 42, why: "expired card" })
+	PostHog.capture!(Nobody, "the payment provider refused a refund", { order: 42, why: "expired card" })
 	Ok("A person will look at your refund.")
 }

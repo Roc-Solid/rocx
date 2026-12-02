@@ -37,5 +37,5 @@ Middlewares := [].{
 	## 429, with when to try again, before the password is looked at; the sign-in page shows it as it
 	## shows a wrong password, and a plain form goes back to the page with it.
 	sign_in_limit : Middleware({}, {})
-	sign_in_limit = Guard.rate_limit("admin-sign-in", RateLimit.per_minute(10), |_request, _context| "everyone")
+	sign_in_limit = Guard.rate_limit({ name: "admin-sign-in", policy: RateLimit.per_minute(10), key: |_request, _context| Limit("everyone") })
 }

@@ -3162,8 +3162,9 @@ worker's scope) are a plugin's to take, checked at start like its routes. **Reve
 
 ## D-051 Push and audio are plugins
 
-**Status.** Changed by D-116 (2026-11-27: push's routes are handlers) and D-177 (2026-11-30: audio
-is packages/device's).
+**Status.** Changed by D-116 (2026-11-27: push's routes are handlers), D-177 (2026-11-30: audio
+is packages/device's) and D-210 (2026-12-02: an owner is `User(id)` or `Nobody`, and a notification
+one record).
 
 The maintainer's go with D-050: the plugin design's phase 2, for the two packages that waited on
 files and scripts.
@@ -11127,7 +11128,8 @@ writes it), and `rocx build --image` writes its `created` to the millisecond.
 
 ## D-177 Packages trimmed: a plugin takes a secret one way, feature flags are packages/flags, and audio, vibrate and local are packages/device
 
-**Status.** Current (2026-11-30).
+**Status.** Changed by D-210 (2026-12-02: `FeatureFlags.set!` and `reset!` take the flag, and who
+asks is `User(id)` or `Nobody`).
 
 From the audit of the framework that the maintainer approved. Flags as a package of their own, with
 `FeatureFlags` its main module, and the three device packages as one were the maintainer's calls. It
@@ -12299,7 +12301,8 @@ test/check-app.test.mjs (the scratch app's `Ai.plugin({ model: "claude-sonnet-5-
 
 ## D-195 packages/posthog tracks what people do, from the server, without cookies
 
-**Status.** Current (2026-12-02).
+**Status.** Changed by D-210 (2026-12-02: page views are `PostHog.middleware`'s `pageviews`, and
+who is `User(id)` or `Nobody`).
 
 The maintainer asked for product analytics in an app on packages/posthog, server-side, with the
 browser's errors; and another app, which runs posthog-js for session replay behind a consent
@@ -13294,3 +13297,128 @@ default for a moment before the pick.
 **Tests.** test/variants.test.mjs (the definitions written, the scopes, the refusals, Root with
 variants and without), and web/test's "varied" app in both engines: the server's default, strict hydration,
 the bar, a pick scoped to its variant, kept in `localStorage`, and kept across a reload.
+
+## D-210 Packages: who asks is a union, one function each, and errors as tags
+
+**Status.** Current (2026-12-02).
+
+The maintainer approved a cleanup of four packages' APIs (guard, posthog, push and flags), by
+D-207's and D-208's yardstick: flexible first, then one way to do each thing (merging and removing
+are wins), then not surprising.
+
+**Context.**
+
+- Who is asking was a `Str`, `""` for nobody, and each package read it its own way.
+  `Guard.user` counted `""` by the client's address without saying so in its type; a rate limit's
+  key that answered `""` turned the limit off, and `rocx new`'s template's `address_in` answered
+  `""` for a post with no address. PostHog's `track!`, `capture_for!`, `errors_route_for!`,
+  `middleware` and `pageviews`, Push's `subscribe_route!` and `notify!`, and flags' `Flags.Who`
+  each took the same `""`.
+- Twins: `Guard.rate_limit` and `rate_limit_with` (for `max_keys`), `PostHog.capture!` and
+  `capture_for!`, `errors_route!` and `errors_route_for!`; and `PostHog.middleware` and `pageviews`,
+  two middlewares given the same function, always side by side.
+- Push's `broadcast!({ ..Notification.new(title, body), url: "/" }, Options.defaults)`: two
+  records, a constructor and a defaults value for one message. Its errors were a bare `Str`, so a
+  caller couldn't tell a bad topic from a database down.
+- `FeatureFlags.set!("new_checkout", rule)` took a flag's name, so a typo set an override for no
+  flag; packages/flags' example reset a flag on any state it didn't know.
+
+**Options.**
+
+1. Who asks: (a) `Str` with `""`, as it was; (b) `[Nobody, User(Str)]`, a structural union each
+   package names (`Guard.Who`, `PostHog.Who`, `Push.Who`, `Flags.Who`'s `user`); (c) one shared
+   module of it, which every package would have to name in its header.
+2. A rate limit's key with nothing to count by: (a) `""`, silently unlimited; (b) refused, 400;
+   (c) counted by the client's address; (d) the key says, `[Limit(Str), Unlimited]`.
+3. PostHog's two middlewares: (a) both, as they were; (b) one, `PostHog.middleware({ user ?? |_|
+   Nobody, pageviews ?? Bool.True })`; (c) one, with `pageviews ?? Bool.False`.
+4. `Push.notify!`'s who: (a) a `Push.Who`; (b) the user's id, `Str`.
+5. Flags: (a) `set!` and `reset!` by name; (b) by the `Flag`, with `Flags.find(all, name)` for a
+   form.
+
+**Choice.** 1b, 2d, 3c, 4b, 5b, and errors as tags.
+
+**API.**
+
+```roc
+Guard.Who : [Nobody, User(Str)]                          # PostHog.Who, Push.Who, Flags.Who's user: the same type
+Guard.Key(c) : Server.Request, c -> [Limit(Str), Unlimited]
+Guard.LimitOptions(c) := { name : Str, policy : RateLimit, key : Key(c), max_keys : U64 ?? 10_000 }
+Guard.rate_limit : LimitOptions(c) -> Middleware(c, c)
+Guard.user : (c -> Who), ClientIp.Trust -> Key(c)        # Nobody counted by their address, as before
+
+PostHog.Watching(context) := { user : (context -> Who) ?? (|_| Nobody), pageviews : Bool ?? Bool.False }
+PostHog.middleware : Watching(context) -> Middleware(context, context)
+PostHog.errors_route! : Server.Request, Who => Server.Response
+PostHog.capture! : Who, Str, fields => {}
+PostHog.track! : Who, Str, properties => {}
+PostHog.identify! : Who, properties => {}
+
+Notification := { title : Str, body : Str, url : Str ?? "", tag : Str ?? "", icon : Str ?? "",
+    ttl : U64 ?? 86_400, urgency : [VeryLow, Low, Normal, High] ?? Normal, topic : Str ?? "" }
+Push.notify! : Str, Notification => Try(U64, [BadTopic, TooLarge, PushErr(Str)])
+Push.broadcast! : Notification => Try(U64, [BadTopic, TooLarge, PushErr(Str)])
+Push.subscribe_route! : Server.Request, Who => Server.Response        # unsubscribe_route! too
+Push.subscribe! : Subscription.Body, Who => Try({}, [BadEndpoint, NotAPushService, BadP256dh, BadAuth, PushErr(Str)])
+Push.unsubscribe! : Str, Who => Try({}, [PushErr(Str)])
+
+Flags.Who : { user : [Nobody, User(Str)], groups : List(Str) }
+Flags.find : List(Flag), Str -> Try(Flag, [Unknown])
+FeatureFlags.set! : Flag, Flag.Rule => Try({}, [FlagErr(Str)])
+FeatureFlags.reset! : Flag => Try({}, [FlagErr(Str)])
+```
+
+```roc
+login_limit = Guard.rate_limit({ name: "login", policy: RateLimit.per_minute(5), key: Guard.ip(Hops(1)) })
+by_address = |request, _| match Middlewares.address_in(request) { Ok(a) => Limit(a), Err(NoAddress) => Unlimited }
+middleware = Middlewares.member.then(PostHog.middleware({ user: |c| User(c.member.id), pageviews: Bool.True }))
+Push.broadcast!({ title: "Hello", body: "A notification for everyone", url: "/" })
+```
+
+- `Notification` keeps `to_json`, and gains `options` (its `Options`, which the job sends) and
+  `check` (`BadTopic`, `TooLarge`); `Notification.new`, `Notification.data` and `Options.defaults`
+  are gone. `Options` stays, for the request a delivery makes.
+- The convention every package follows, written on the docs site's Packages page ("How a
+  package's API reads") and in `agents/guide.md`: who asks is `[Nobody, User(Str)]`; options are
+  one nominal record with `??` defaults, not a `_with` or `_for` twin; errors are the refusals a
+  caller acts on, as tags, and one `<Package>Err(Str)` for the rest (a database's errors become it
+  unless a caller would act on them).
+- packages/flags' example refuses an unknown flag or state with a 400; templates/app's and
+  examples/notes' `address_in` answer `Try(Str, [NoAddress])`.
+- `rocx check` names each old form (rocx-cli/Retired.roc), and `rocx check --fix` rewrites
+  `Guard.rate_limit_with(`, `PostHog.capture!("…`, `PostHog.errors_route!(request)` and
+  `Push.subscribe_route!(request, "")` / `unsubscribe_route!`. Positional `Guard.rate_limit` and
+  `PostHog.middleware`, `capture_for!`, `errors_route_for!`, `pageviews`, `Notification.new`,
+  `Options.defaults` and `FeatureFlags.set!("…")` are named with what to write; a key or a context
+  that still answers text is the compiler's type error, which names the union.
+
+**Why.**
+
+- 1b: the compiler checks that `Nobody` is handled, and an id can't be empty by accident. A
+  structural union is one type wherever it is written (checked on the pinned compiler: a context
+  field of `Guard.Who` given to `Guard.user`, `PostHog.middleware` and `Flags.Who`), so 1c's shared
+  module would cost every package a header entry for nothing.
+- 2d: an app's key decides, in its code, what a request with nothing to count by does; a limit is
+  never off without a word. 2b would answer a sign-in post with no address with the limit's 400
+  instead of the endpoint's message; 2c is a fallback a client could pick.
+- 3c: one middleware for one function of the context. Page views are tracking, and optional
+  features are off by default; an app that had only `PostHog.middleware` sends what it did.
+- 4b: a notification goes to someone; a visitor's subscriptions are reached by `broadcast!`. With
+  a `Who`, `notify!(Nobody, …)` would either reach every visitor (as `""` did, a surprise) or no
+  one.
+- 5b: a flag the app doesn't define can't be overridden, and the name a form posts is read once,
+  where it arrives.
+- Errors as tags: a caller matches the refusals it can do something about (an endpoint's 400 for a
+  bad topic); the rest is text for a log.
+
+**Costs.** A context that kept a user's id as text wraps it once (`User(context.me.id)`). PostHog's
+`track!` and `capture!` calls take a `Who` first. `Push.keys!` and `send!` still answer text: their
+callers are the plugin's start and the job, which want a message. `Push.Who` is kept in
+`push_subscriptions.owner` as before (`""` for `Nobody`).
+
+**Reversible:** yes, each part apart.
+
+**Tests.** The packages' expects (`roc test packages/<name>/main.roc`: `Notification.check`,
+`Flags.find`, the rollouts by `User`); packages/flags' example test (a state or flag it doesn't
+know is a 400 and changes nothing); rocx-cli/Retired.roc's expects; `just check`, `just test-rocx`,
+`just test-server`, and the examples moved (board, journal, notes, plate, uptime).

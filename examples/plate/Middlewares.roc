@@ -32,7 +32,7 @@ Middlewares := [].{
 	## limited as guesses from one are. One past the limit is answered 429, with when to try again,
 	## which the sign-in page shows under its field; a plain form goes back to the page with it.
 	sign_in_limit : Middleware({}, {})
-	sign_in_limit = Guard.rate_limit("sign-in", RateLimit.per_minute(10), |_request, _context| "everyone")
+	sign_in_limit = Guard.rate_limit({ name: "sign-in", policy: RateLimit.per_minute(10), key: |_request, _context| Limit("everyone") })
 
 	## Someone signed in (a session of packages/auth's), or the way to sign in.
 	signed_in : Middleware({}, {})

@@ -98,13 +98,18 @@ view! = |_|
 				Turso), read back into memory as the server starts, and <code>set!</code> and <code>reset!</code>
 				write the row and memory in one transaction. The plugin needs a database: an app without one doesn't
 				list it, and keeps its overrides in memory alone. Only admins may set a rule: in the example,
-				<code>Middlewares.admins</code> answers anyone else <code>403</code>.
+				<code>Middlewares.admins</code> answers anyone else <code>403</code>. <code>set!</code> and
+				<code>reset!</code> take the flag, not its name: the form posts a name, and
+				<code>Flags.find(Features.all, name)</code> reads it back, or answers <code>Unknown</code>, which the
+				example refuses with a <code>400</code>, as it does a state that isn't on, off or reset.
 			</p>
 			<Code title={Sources.flags_overrides.file} source={Sources.flags_overrides.rocx} />
 
 			<Heading id="server">On the server</Heading>
 			<p>
-				<code>{"FeatureFlags.is_on!(flag, { user, groups })"}</code> answers in an endpoint. Two middlewares
+				<code>{"FeatureFlags.is_on!(flag, { user, groups })"}</code> answers in an endpoint: <code>user</code> is
+				<code>User(id)</code>, the app's id for them, or <code>Nobody</code> when no one is signed in (the union
+				packages/guard, posthog and push take too). Two middlewares
 				ride on a flag. <code>FeatureFlags.required(flag, who)</code> answers <code>404</code> to anyone
 				without it, as if the route weren't there. <code>{"FeatureFlags.maintenance({ flag, message, retry_after_s, except })"}</code>
 				answers every request <code>503</code> while its flag is on (for anyone: <code>Flags.anyone</code>),
@@ -127,8 +132,8 @@ view! = |_|
 				new checkout; cy isn't, nor in the rollout's quarter:
 			</p>
 			<div class="flags-checkouts">
-				<FlagsCheckout who={{ user: "ada", groups: [] }} />
-				<FlagsCheckout who={{ user: "cy", groups: [] }} />
+				<FlagsCheckout who={{ user: User("ada"), groups: [] }} />
+				<FlagsCheckout who={{ user: User("cy"), groups: [] }} />
 			</div>
 			<Code title={Sources.flags_checkout.file} source={Sources.flags_checkout.rocx} />
 			<TableWrap>
@@ -165,7 +170,7 @@ view! = |_|
 					<thead><tr><th>Module</th><th>What it does</th></tr></thead>
 					<tbody>
 						<tr><td><code>Flag</code></td><td>a flag in code: <code>Flag.define(name, about, rule)</code>, <code>.in_env(env, rule)</code>, <code>.rule_in(env)</code>; the <code>Rule</code> record</td></tr>
-						<tr><td><code>Flags</code></td><td>who has a flag on: rules (<code>on</code>, <code>off</code>, <code>rollout(percent)</code>, <code>only(users, groups)</code>), <code>anyone</code>; <code>is_on</code>, <code>decide</code>, <code>rule_for</code>, <code>bucket</code>; <code>values</code> and <code>enabled</code> (for a page); overrides (<code>set</code>, <code>reset</code>, <code>overrides_to_str</code>, <code>overrides_from_str</code>); <code>describe</code> (for an admin page)</td></tr>
+						<tr><td><code>Flags</code></td><td>who has a flag on: rules (<code>on</code>, <code>off</code>, <code>rollout(percent)</code>, <code>only(users, groups)</code>), <code>anyone</code>; <code>find</code> (a flag by its name, or <code>Unknown</code>: what an admin's form posts); <code>is_on</code>, <code>decide</code>, <code>rule_for</code>, <code>bucket</code>; <code>values</code> and <code>enabled</code> (for a page); overrides (<code>set</code>, <code>reset</code>, <code>overrides_to_str</code>, <code>overrides_from_str</code>); <code>describe</code> (for an admin page)</td></tr>
 						<tr><td><code>FeatureFlags</code></td><td>the flags while the server runs: the plugin, the two middlewares, the overrides (the server compiles it alone)</td></tr>
 					</tbody>
 				</table>
@@ -178,7 +183,7 @@ view! = |_|
 						<tr><td><code>{"is_on!(flag, { user, groups })"}</code></td><td>whether <code>who</code> has the flag on now</td></tr>
 						<tr><td><code>values!(flags, who)</code></td><td>each flag decided for <code>who</code>: what a page sends the browser</td></tr>
 						<tr><td><code>describe!(flags)</code></td><td>each flag as an admin page shows it: the rule in force, the code's, and whether an override replaces it</td></tr>
-						<tr><td><code>set!(name, rule)</code>, <code>reset!(name)</code></td><td>an override, and dropping it; <code>Err(FlagErr(why))</code> when the database refuses</td></tr>
+						<tr><td><code>set!(flag, rule)</code>, <code>reset!(flag)</code></td><td>an override, and dropping it; <code>Err(FlagErr(why))</code> when the database refuses</td></tr>
 						<tr><td><code>{"env!({})"}</code>, <code>{"overrides!({})"}</code>, <code>{"settings!({})"}</code></td><td>the environment, the overrides, and both together (<code>Flags.Settings</code>)</td></tr>
 						<tr><td><code>required(flag, who)</code>, <code>{"maintenance({ … })"}</code></td><td>the two middlewares (<a href="#server">On the server</a>)</td></tr>
 					</tbody>

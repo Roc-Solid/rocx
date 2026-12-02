@@ -33,7 +33,7 @@ import guard.Guard
 
 Middlewares := [].{
 
-	Context : { facts : Str, user : Str }
+	Context : { facts : Str, user : Guard.Who }
 
 	## Every request (routes/+middleware.roc): who is signed in, then the guards.
 	default : Middleware({ facts : Str }, Context)
@@ -44,17 +44,26 @@ Middlewares := [].{
 
 	## 5 a minute from each client, behind one proxy.
 	login_limit : Middleware(Context, Context)
-	login_limit = Guard.rate_limit("login", RateLimit.per_minute(5), Guard.ip(Hops(1)))
+	login_limit = Guard.rate_limit({ name: "login", policy: RateLimit.per_minute(5), key: Guard.ip(Hops(1)) })
 
 	## 100 a minute for each user, or each address when signed out.
 	api_limit : Middleware(Context, Context)
-	api_limit = Guard.rate_limit("api", RateLimit.per_minute(100), Guard.user(|context| context.user, Hops(1)))
+	api_limit = Guard.rate_limit({ name: "api", policy: RateLimit.per_minute(100), key: Guard.user(|context| context.user, Hops(1)) })
 }
 
 ## Who is signed in: the `user` cookie, handed on as `context.user`. A stand-in for the app's own
 ## sign-in: the cookie isn't signed, so anyone can claim any name. A real app reads its session.
 signed_in : Middleware({ facts : Str }, Middlewares.Context)
-signed_in = Middleware.make(|request, context, next!| next!(request, { facts: context.facts, user: Server.cookie(request, "user") ?? "" }))
+signed_in = Middleware.make(
+	|request, context, next!| {
+		user =
+			match Server.cookie(request, "user") {
+				Ok(name) if !name.is_empty() => User(name)
+				_ => Nobody
+			}
+		next!(request, { facts: context.facts, user: user })
+	},
+)
 ```
 
 Each goes in the `+middleware.roc` of the directory it guards, which runs around every route in it
@@ -74,15 +83,26 @@ middleware = Middlewares.login_limit
 ## API
 
 ```roc
-Guard.rate_limit(name, policy, key)                                     # up to 10,000 clients
-Guard.rate_limit_with({ name, policy, key, max_keys: 50_000 })
+Guard.rate_limit({ name, policy, key })                                 # up to 10,000 clients
+Guard.rate_limit({ name, policy, key, max_keys: 50_000 })
+```
+
+A key says who a request is counted as: `Limit(text)`, or `Unlimited`, not counted. `Guard.ip(trust)`
+counts each client's address, `Guard.user(who, trust)` each signed-in user, and someone signed out
+by their address, `Guard.route` each method and path, and `Guard.both(a, b)` each pair. `who`
+reads `Guard.Who`, `[Nobody, User(Str)]`, from the context, the union packages/posthog,
+packages/push and packages/flags take too. An app's own key returns `Unlimited` only where there
+is nothing to count by and the route refuses the request anyway (a sign-in post with no address):
+
+```roc
+key: |request, _| match Middlewares.address_in(request) { Ok(address) => Limit(address), Err(NoAddress) => Unlimited }
 ```
 
 | Guard | Does |
 |---|---|
 | `Guard.security_headers(Security.defaults)` | adds `Content-Security-Policy`, `Strict-Transport-Security` (a year), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN` and `Cross-Origin-Opener-Policy: same-origin` to every answer; a header the answer sets itself is kept. Under `--dev`, no HSTS, and the CSP only reports |
 | `Guard.body_limit(bytes)` | refuses a larger body, 413 |
-| `Guard.methods(["GET", "POST"])` | refuses any other method, 405, with `Allow` |
+| `Guard.methods([Get, Post])` | refuses any other method, 405, with `Allow` |
 | `Guard.hosts(["example.com", "*.example.com"])` | refuses any other `Host`, 400 |
 | `Guard.ips({ allow, deny, trust })` | refuses an address in `deny`, or (when `allow` lists any) one not in `allow`, 403 |
 | `Guard.under("/jobs", guard)` | runs `guard` for `/jobs` and the paths under it only (not `/jobsite`), whichever directories their files are in; a route is usually guarded by its directory's `+middleware.roc`, a package's handlers too (D-116) |
