@@ -18,8 +18,9 @@ the address nor the browser's words are kept, and PostHog's own look-up of a pla
 
 A page that runs posthog-js (for session replay, with the reader's consent: packages/consent's
 `<ConsentScript>` loads it once they allow it) has its errors tied to the person and the session
-posthog-js has, so an issue in PostHog links to the replay. The server-side tracking above needs
-no consent banner.
+posthog-js has, so an issue in PostHog links to the replay. The server-side tracking above stores
+nothing on the device, so it usually needs no banner; it is still personal data, and packages/
+consent's README says what an app still owes for it.
 
 And it sends a model's calls to [PostHog's AI observability](https://posthog.com/docs/ai-observability),
 from the spans packages/ai records (the server platform's `Trace`, D-199), with nothing for the app

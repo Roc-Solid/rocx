@@ -9,12 +9,21 @@ The docs site's [Consent page](https://roc-solid.github.io/ecosystem/consent) is
 
 ## When an app needs it
 
-Only when a page runs something that stores or reads from the visitor's device for a purpose the
-app doesn't need to work. packages/posthog's server-side tracking needs no banner: it sets no cookie
-and runs no script in the page, and an unknown visitor is a hash that changes every day. An app
-needs consent once it adds posthog-js (session replay), an ad pixel, or an embed that follows its
-viewers. Its session cookie and Stripe's hosted Checkout are needed to work, and are never asked
-about. (This is the usual reading of the EU's rules, not legal advice.)
+When a page runs something that stores or reads from the visitor's device for a purpose the app
+doesn't need to work: posthog-js (session replay), an ad pixel, an embed that follows its viewers.
+That is what the ePrivacy rule (art. 5(3)) asks consent for. Its session cookie and Stripe's
+hosted Checkout are needed to work, and are never asked about.
+
+packages/posthog's server-side tracking usually needs no banner: it sets no cookie and runs no
+script in the page, and an unknown visitor is a hash that changes every day. Two cautions:
+
+- It is still personal data under GDPR. The app needs a privacy notice that says what it counts,
+  and a legal basis (legitimate interest is the usual one for analytics).
+- The EDPB's Guidelines 2/2023 read art. 5(3) broadly, to cover some identifiers built from what a
+  browser sends; that reading isn't settled. Tracking a signed-in person by their id is safest
+  behind `ConsentServer.choice!`: at least, stop tying events to someone who said no.
+
+This is a reading of the EU's rules, not legal advice.
 
 ## What it gets right
 

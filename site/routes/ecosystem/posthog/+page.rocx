@@ -285,7 +285,8 @@ view! = |_|
 				A page that also runs posthog-js (session replay, with the reader's consent, which the
 				<a href={Paths.ecosystem_consent}>consent</a> package asks for) has its errors tied to the person and the
 				session posthog-js has: the script sends both, and the error in PostHog links to the replay. The
-				tracking from the server needs no consent banner.
+				tracking from the server stores nothing on the device, so it usually needs no banner; it is still
+				personal data, and the consent page says what an app still owes for it.
 			</p>
 
 			<Heading id="ai">AI observability</Heading>

@@ -13789,7 +13789,9 @@ Whether choices follow the person is picked when the plugin is listed.
 **Context.**
 
 - packages/posthog tracks from the server with no cookie and no script in the page, so an app
-  that uses it alone needs no banner. Once an app runs something on the visitor's device for a
+  that uses it alone usually needs no banner (it is still personal data under GDPR, and the EDPB's
+  Guidelines 2/2023 read the ePrivacy rule broadly, which isn't settled; the package's README says
+  what an app still owes). Once an app runs something on the visitor's device for a
   purpose it doesn't need to work (posthog-js for session replay, an ad pixel, an embed that
   follows its viewers), it has to ask first.
 - One app had already written it for itself: a `Choice` union with its JSON boilerplate, a cookie,
@@ -13890,7 +13892,7 @@ as JSON.
 **Why.**
 
 - 1c: what has to be right is the same for PostHog's replay, a pixel and an embed. posthog keeps
-  its server-side tracking, which needs no consent, and an app wraps its page script in
+  its server-side tracking, which usually needs no banner, and an app wraps its page script in
   `<ConsentScript>`. It needs nothing of the platforms: a cookie, two handlers, components and a
   plugin's script.
 - 2b: Roc forces it (the context's one type). The three categories are the ones consent tools and

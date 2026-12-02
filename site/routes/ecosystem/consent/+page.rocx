@@ -38,12 +38,20 @@ view! = |_|
 
 			<Heading id="when">When you need it</Heading>
 			<p>
-				Only when a page runs something on the visitor's device for a purpose the app doesn't need to work.
-				The <a href={Paths.ecosystem_posthog}>PostHog</a> package's tracking needs no banner: it counts from
-				the server, sets no cookie and runs no script in the page, and an unknown visitor is a hash that
-				changes every day. An app needs consent once it adds posthog-js for session replay, an ad pixel, or
-				an embed that follows its viewers. The session cookie and Stripe's hosted Checkout are needed to work,
-				and are never asked about. (This is the usual reading of the EU's rules, not legal advice.)
+				When a page runs something that stores or reads from the visitor's device for a purpose the app doesn't
+				need to work: posthog-js for session replay, an ad pixel, an embed that follows its viewers. That is
+				what the ePrivacy rule (art. 5(3)) asks consent for. The session cookie and Stripe's hosted Checkout
+				are needed to work, and are never asked about.
+			</p>
+			<p>
+				The <a href={Paths.ecosystem_posthog}>PostHog</a> package's tracking usually needs no banner: it counts
+				from the server, sets no cookie and runs no script in the page, and an unknown visitor is a hash that
+				changes every day. It is still personal data under GDPR, so the app needs a privacy notice and a legal
+				basis (legitimate interest is the usual one for analytics). The EDPB's Guidelines 2/2023 read the
+				ePrivacy rule broadly, to cover some identifiers built from what a browser sends, and that reading
+				isn't settled. Tracking a signed-in person by their id is safest behind
+				<code>{"ConsentServer.choice!"}</code>: at least, stop tying events to someone who said no. (A reading
+				of the EU's rules, not legal advice.)
 			</p>
 			<p>
 				An app asks about some of three purposes, <code>Consent.Purpose</code>: <code>Analytics</code>
