@@ -59,6 +59,7 @@ if (!skip) {
 		["picks", join(here, "app", "picks_app.roc"), "size"],
 		["nested", join(here, "app", "nested_app.roc"), "dev"],
 		["scroller", join(here, "app", "scroller_app.roc"), "dev"],
+		["places", join(here, "app", "places_app.roc"), "dev"],
 		["timers", join(here, "app", "timers_app.roc"), "dev"],
 		["frames", join(here, "app", "frames_app.roc"), "dev"],
 		["props", join(here, "app", "props_app.roc"), "dev"],
@@ -495,6 +496,76 @@ window.hydrated = true;
 			await tab.eval("document.querySelector('.box').scrollTop = 0");
 			await tab.wait("document.querySelector('.seen').textContent.startsWith('0 ')");
 			assert.deepEqual(await tab.eval(rows), range(0, 22));
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			await site.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("places: on:inview says whether an element is on the screen, a box's clipping counted, and on:passing how far it has gone through the screen, as the page and the box scroll (D-198)", async () => {
+		const wasm = readFileSync(join(out, "places.wasm"));
+		const server = await Engine.load(wasm);
+		const { html } = server.renderToString({ path: "/" });
+		assert.match(html, /<span class="shown"><!--x-->out<!--\/x--><\/span>/, "the server's first view: not seen");
+		assert.doesNotMatch(html, /inview|passing/, "nothing of the handlers on the page");
+		const dir = mkdtempSync(join(tmpdir(), "rocx-places-"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
+		writeFileSync(join(dir, "places.wasm"), wasm);
+		const page = `<!doctype html><html><body style="margin: 0"><div id="app">${html}</div>
+<script type="module">
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/places.wasm"));
+window.runtime.hydrate(document.getElementById("app"));
+window.hydrated = true;
+</script></body></html>`;
+		const site = await serve(dir, (path) => (path === "/" ? page : null));
+		const reading = async () => {
+			const [shown, through, within, passes, row] = (await textOf(tab, ".readings")).trim().split(/\s+/);
+			return { shown, through: Number(through), within: Number(within), passes: Number(passes), row };
+		};
+		let tab;
+		try {
+			tab = await browser.page();
+			await tab.goto(`${site.url}/`);
+			await tab.wait("window.hydrated === true", 3000);
+			assert.deepEqual(tab.console, [], "hydrated without a mismatch");
+			await tab.wait("document.querySelector('.passes').textContent !== '0'");
+			const screen = await tab.eval("window.innerHeight");
+			const top = await tab.eval("document.querySelector('.target').getBoundingClientRect().top + window.scrollY");
+			let now = await reading();
+			assert.equal(now.shown, "out", "below the screen: not seen");
+			assert.equal(now.row, "out", "below the box's fold: not seen");
+			assert.equal(now.through, 0);
+
+			// Its top at the screen's top: all of it shows, a third of its way through.
+			await tab.eval(`window.scrollTo(0, ${top})`);
+			await tab.wait("document.querySelector('.shown').textContent === 'in'");
+			await tab.wait(`Math.abs(Number(document.querySelector('.through').textContent) - ${screen / (screen + 300)}) < 0.001`);
+			now = await reading();
+			assert.equal(now.within, 1, "a box shorter than the screen: within is 1 once its top reaches the top");
+
+			// Half way into the screen from below: through and within between.
+			await tab.eval(`window.scrollTo(0, ${top - screen + 150})`);
+			await tab.wait(`Math.abs(Number(document.querySelector('.through').textContent) - ${150 / (screen + 300)}) < 0.001`);
+			now = await reading();
+			assert.equal(now.shown, "in");
+			assert.equal(now.within, 0, "not all of it shows yet");
+
+			// Gone above the screen.
+			await tab.eval(`window.scrollTo(0, ${top + 400})`);
+			await tab.wait("document.querySelector('.shown').textContent === 'out'");
+			await tab.wait("Number(document.querySelector('.through').textContent) === 1");
+
+			// Several scrolls in a frame: one reading at most.
+			const passes = (await reading()).passes;
+			await tab.eval(`window.scrollTo(0, ${top}); window.scrollTo(0, ${top + 1}); window.scrollTo(0, ${top + 400})`);
+			await sleep(100);
+			assert.ok((await reading()).passes <= passes + 1, "several scrolls in a frame: one reading at most, none when it ends where it was");
+
+			// The box scrolled: its row comes into view (the page's scroll doesn't matter to it).
+			await tab.eval("window.scrollTo(0, 0); document.querySelector('.box').scrollTop = 400");
+			await tab.wait("document.querySelector('.row').textContent === 'in'");
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			await site.close();

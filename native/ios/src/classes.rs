@@ -23,7 +23,7 @@ use objc2_foundation::{NSDictionary, NSNotification, NSSet};
 use objc2_quartz_core::CADisplayLink;
 use objc2_ui_kit::{
     UIApplication, UIApplicationDelegate, UIEvent, UIGestureRecognizer, UIPress, UIPressesEvent,
-    UIResponder, UIScene, UISceneConnectionOptions, UISceneDelegate, UISceneSession,
+    UIResponder, UIScene, UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIScrollView,
     UIScrollViewDelegate, UITextField, UITextView, UITextViewDelegate, UIView, UIViewController,
     UIWindow, UIWindowSceneDelegate,
 };
@@ -276,7 +276,14 @@ define_class!(
 
     unsafe impl NSObjectProtocol for Target {}
 
-    unsafe impl UIScrollViewDelegate for Target {}
+    unsafe impl UIScrollViewDelegate for Target {
+        /// The screen scrolled (D-198): what watches where it is on the screen is told. Only the
+        /// screen has the target as its delegate.
+        #[unsafe(method(scrollViewDidScroll:))]
+        fn scroll_view_did_scroll(&self, _screen: &UIScrollView) {
+            shell::screen_scrolled();
+        }
+    }
 
     unsafe impl UITextViewDelegate for Target {
         #[unsafe(method(textViewDidChange:))]

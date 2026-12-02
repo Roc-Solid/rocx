@@ -252,6 +252,8 @@ view! = |_|
 						<tr><td><code>{"on:pointermove.point={|p| …}"}</code></td><td>Given where the pointer is over the element, as shares of its width and height.</td></tr>
 						<tr><td><code>{"on:drop.data={|items| …}"}</code>, <code>.files</code></td><td>Given what a drop or a paste carries, or its files; <code>on:change.files</code> on a file input gives the files chosen.</td></tr>
 						<tr><td><code>{"on:viewport={|view| …}"}</code></td><td>Runs when the element shows, and each time it scrolls or changes size, given what of it shows.</td></tr>
+						<tr><td><code>{"on:inview={|shown| …}"}</code></td><td>Given whether any of the element is on the screen, then again each time that changes.</td></tr>
+						<tr><td><code>{"on:passing={|passing| …}"}</code></td><td>Given how far the element has gone through the screen as the page scrolls, as shares from 0 to 1.</td></tr>
 						<tr><td><code>{"on:visibilitychange.visible={|shown| …}"}</code></td><td>On <code>{"<Document>"}</code>: given whether the page shows (false while its tab is hidden).</td></tr>
 					</tbody>
 				</table>

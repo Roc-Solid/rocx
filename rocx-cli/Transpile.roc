@@ -2528,7 +2528,8 @@ Transpile := [].{
 
 	## `on:input.value` → the event (`input`) and what its handler is given (`value`; "" for nothing).
 	## `on:viewport` is the runtime's own event, once the element shows and each time it scrolls or
-	## changes size (`on:frame` is gone: frames are `on_frame!`, a hook, D-183); `on:keydown.ArrowUp` (a key's
+	## changes size; so are `on:inview`, whether any of it is on the screen, and `on:passing`, how far
+	## it has gone through the screen as the page scrolls (D-198) (`on:frame` is gone: frames are `on_frame!`, a hook, D-183); `on:keydown.ArrowUp` (a key's
 	## name: capitalised, or one letter or digit; `.Space` for the space bar) runs its handler for that
 	## key only, with no modifier key held; `on:keydown.Shift+Enter`, with exactly those held (`Shift`,
 	## `Ctrl`, `Alt`, `Meta`, and `Mod`: ⌘ on macOS, Ctrl elsewhere), each once, before the key.
@@ -2553,6 +2554,10 @@ Transpile := [].{
 					Err(Transpile.fail(cfg, "${attr} is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])", name_start))
 				} else if event == "viewport" {
 					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:viewport={|view| …}, which gets what of the element shows (an Html.Viewport)", name_start)) else Ok({ event, takes, key: None })
+				} else if event == "inview" {
+					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:inview={|shown| …}, which gets whether any of the element is on the screen (a Bool)", name_start)) else Ok({ event, takes, key: None })
+				} else if event == "passing" {
+					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:passing={|passing| …}, which gets how far the element has gone through the screen (an Html.Passing)", name_start)) else Ok({ event, takes, key: None })
 				} else if takes == "key" {
 					Err(Transpile.fail(cfg, "${attr}: write on:${event}.keys={|keys| …}, which gets the key (keys.key) and the modifier keys held", name_start))
 				} else if takes == "visible" and event != "visibilitychange" {
@@ -2734,6 +2739,12 @@ Transpile := [].{
 			h = Transpile.handler_name(cfg, attr, name_start)?
 			if h.event == "viewport" {
 				return Ok("Html.on_viewport(${expr})")
+			}
+			if h.event == "inview" {
+				return Ok("Html.on_in_view(${expr})")
+			}
+			if h.event == "passing" {
+				return Ok("Html.on_passing(${expr})")
 			}
 			return match h.key {
 				Some(k) => Ok("Html.on_named_key(${Text.roc_string(h.event)}, ${Text.roc_string(k)}, ${expr})")

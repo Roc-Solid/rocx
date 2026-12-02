@@ -47,6 +47,8 @@ Html :: [
 		OnNamedKey(Str, Str, () => {}),
 		OnPrevent(Str, () => {}),
 		OnViewport(Html.Viewport => {}),
+		OnInView(Bool => {}),
+		OnPassing(Html.Passing => {}),
 		OnPoint(Str, Html.Point => {}),
 		OnData(Str, List(Html.DragItem) => {}),
 		OnFiles(Str, List(Html.File) => {}),
@@ -72,6 +74,19 @@ Html :: [
 	## its borders (`width`, `height`: `clientWidth`, `clientHeight`). A virtual list reads it to
 	## render only the rows that show.
 	Viewport : { top : U64, left : U64, width : U64, height : U64 }
+
+	## How far an element has gone through the screen as the page scrolls (`on:passing={|passing| …}`),
+	## each a share from 0 to 1, to ten-thousandths:
+	##
+	## - `through`: from its top coming in at the bottom of the screen (0) to its bottom going out at
+	##   the top (1). A parallax or a reading progress bar reads it.
+	## - `within`: while it covers the screen, from its top at the top (0) to its bottom at the bottom
+	##   (1); for one shorter than the screen, while all of it shows, from its bottom at the bottom (0)
+	##   to its top at the top (1). A tall section whose sticky content changes as it scrolls reads it.
+	##
+	## The screen is the window's: an element in a box of its own that scrolls goes through it as that
+	## box's scroll moves it too.
+	Passing : { through : Dec, within : Dec }
 
 	## Where the pointer is over an element (`on:pointermove.point={|point| …}`): shares of its box's
 	## width and height, from 0 (its left, its top) to 1 (its right, its bottom), to thousandths, so the
@@ -380,6 +395,20 @@ Html :: [
 	## view the server and the browser agree on, and let the handler's measure replace it.
 	on_viewport : (Html.Viewport => {}) -> Attr
 	on_viewport = |handler| OnViewport(handler)
+
+	## A handler told whether any of the element is on the screen (`on:inview={|shown| …}`): once the
+	## element is on the page, then each time that changes (an `IntersectionObserver` in a browser).
+	## Solid Primitives' `createVisibilityObserver`. Nothing runs on the server, which has no screen:
+	## render what shows before it is seen (a section's fade-in starts from the server's markup).
+	on_in_view : (Bool => {}) -> Attr
+	on_in_view = |handler| OnInView(handler)
+
+	## A handler told how far the element has gone through the screen (`on:passing={|passing| …}`, an
+	## `Html.Passing`): once the element is on the page, then as the page scrolls or the element or
+	## the screen changes size, at most once an animation frame and only when a share changed. Nothing
+	## runs on the server.
+	on_passing : (Html.Passing => {}) -> Attr
+	on_passing = |handler| OnPassing(handler)
 
 	## A handler given where the pointer is over the element (`on:pointermove.point={|point| …}`, a
 	## `Html.Point`: shares of its box). For `pointermove` (and `mousemove`, `touchmove`), at most once an
@@ -1063,6 +1092,8 @@ attribute! = |tag, attribute|
 		OnNamedKey(event, wanted, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(handler))},${json_str(wanted)}]"
 		OnPrevent(event, handler) => "[\"onp\",${json_str(event)},${keep!(|| handled!(handler))}]"
 		OnViewport(handler) => "[\"view\",\"viewport\",${keep!(|| handled!(|| handler(viewport_of(Host.event_value!({})))))}]"
+		OnInView(handler) => "[\"view\",\"inview\",${keep!(|| handled!(|| handler(Host.event_value!({}) == "true")))}]"
+		OnPassing(handler) => "[\"view\",\"passing\",${keep!(|| handled!(|| handler(passing_of(Host.event_value!({})))))}]"
 		OnPoint(event, handler) => "[\"pt\",${json_str(event)},${keep!(|| handled!(|| handler(point_of(Host.event_value!({})))))}]"
 		OnData(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(drag_items_of(Host.event_value!({})))))},\".data\"]"
 		OnFiles(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(files_of(Host.event_value!({})))))},\".files\"]"
@@ -1269,6 +1300,17 @@ viewport_of = |said| {
 
 expect viewport_of("120,0,800,600") == { top: 120, left: 0, width: 800, height: 600 }
 expect viewport_of("") == { top: 0, left: 0, width: 0, height: 0 }
+
+## How far an element has gone through the screen, from the runtime's `through,within` in
+## ten-thousandths; what isn't a number is 0, and nothing is past 1.
+passing_of : Str -> Html.Passing
+passing_of = |said| {
+	parts = said.split_on(",").map(|part| U64.min(U64.from_str(part) ?? 0, 10000))
+	share = |index| (parts.get(index) ?? 0).to_dec() / 10000.0
+	{ through: share(0), within: share(1) }
+}
+
+expect passing_of("2500,10000") == { through: 0.25, within: 1.0 } and passing_of("") == { through: 0.0, within: 0.0 } and passing_of("12000,x") == { through: 1.0, within: 0.0 }
 
 ## Where the pointer is, from the runtime's `x,y`: thousandths of the element's width and height,
 ## whole numbers from 0 to 1000 (Roc reads an integer with far less code than a float).

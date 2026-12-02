@@ -934,9 +934,12 @@ pub struct Engine {
     /// front end last asked (`new_events`): a browser listens for each on its document.
     events: HashSet<String>,
     pub new_events: Vec<String>,
-    /// Elements given an `on:viewport` handler since a front end last asked (D-137): a browser
-    /// watches each one's scroll and size (a phone's layout says them).
-    pub new_views: Vec<NodeId>,
+    /// Elements given an `on:viewport`, `on:inview` or `on:passing` handler since a front end last
+    /// asked (D-048, D-198), with which: a browser watches each (a phone's layout says them).
+    pub new_views: Vec<(NodeId, Watch)>,
+    /// Whether an element has watched where it is on the screen (`on:inview`, `on:passing`, D-198)
+    /// since the engine started: a phone then tells every scroll view's scroll, which moves it.
+    pub places_watched: bool,
     /// Elements given an `on:<event>.point` handler since a front end last asked, with the event.
     pub new_points: Vec<(NodeId, String)>,
     /// What a list emptied or replaced in one go left to let go of (`sweep_later`), and the idle call that
@@ -1113,6 +1116,7 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
         events: HashSet::default(),
         new_events: Vec::new(),
         new_views: Vec::new(),
+        places_watched: false,
         new_points: Vec::new(),
         heads: HashMap::default(),
         head_seqs: 0,
@@ -4469,14 +4473,18 @@ fn fill_unordered(
                     engine.listen(element, listener)
                 });
             }
-            // `on:viewport` (D-137): its handler told the element's scroll and size once it is laid
-            // out and each time they change (native::render's `viewports`, `fire`).
+            // `on:viewport` (D-048): its handler told the element's scroll and size once it is laid
+            // out and each time they change; `on:inview` and `on:passing` (D-198), whether it is on
+            // the screen and how far it has gone through it (native::render's `viewports`, `fire`).
             "view" => {
                 let runner = attr.get(2).and_then(Value::as_u64).unwrap_or(0);
+                // Html.roc writes only these three.
+                let Some(watch) = Watch::named(name) else { continue };
                 with(|engine| {
-                    engine.new_views.push(element);
+                    engine.new_views.push((element, watch));
+                    engine.places_watched |= watch != Watch::Viewport;
                     let listener = Listener {
-                        event: engine.dom.name("viewport"),
+                        event: engine.dom.name(watch.event()),
                         kind: Heard::On,
                         runner,
                         wanted: None,
@@ -5016,6 +5024,39 @@ pub(crate) fn remake_level(level: u64) {
 /// A level's case that no `<Show>` answers (D-040: it read the location once), so its part is made
 /// anew.
 const REMADE: &str = "\u{1}remade";
+
+/// What a front end watches an element for, for its `view` handler (`on:viewport`, D-048;
+/// `on:inview` and `on:passing`, D-198): the event fired on the element alone, and its value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Watch {
+    /// Its scroll and the size of what shows inside its borders: `top,left,width,height`.
+    Viewport,
+    /// Whether any of it is on the screen: `true` or `false`.
+    InView,
+    /// How far it has gone through the screen: `through,within`, in ten-thousandths.
+    Passing,
+}
+
+impl Watch {
+    /// The watch an attribute's name says (Html.roc writes `["view",<name>,<runner>]`).
+    pub fn named(name: &str) -> Option<Watch> {
+        match name {
+            "viewport" => Some(Watch::Viewport),
+            "inview" => Some(Watch::InView),
+            "passing" => Some(Watch::Passing),
+            _ => None,
+        }
+    }
+
+    /// The event its handler listens for, and the name a front end is told.
+    pub fn event(self) -> &'static str {
+        match self {
+            Watch::Viewport => "viewport",
+            Watch::InView => "inview",
+            Watch::Passing => "passing",
+        }
+    }
+}
 
 // ---- Events ----
 

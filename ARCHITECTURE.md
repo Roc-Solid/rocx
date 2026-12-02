@@ -297,6 +297,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
 - D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame`
 - D-192 `set_interval_with!`: an interval while something holds
+- D-198 Where an element is on the screen: `on:inview` and `on:passing`
 
 ### Navigation and forms
 

@@ -1189,15 +1189,19 @@ fn send(mut ops: Vec<u8>) {
             }
             out.push(']');
         }
-        // Elements with an `on:viewport` handler, new since the last batch: the page watches them.
+        // Elements with an `on:viewport`, `on:inview` or `on:passing` handler, new since the last
+        // batch, each with what it is watched for: the page watches them (`[[id,"viewport"],…]`).
         if !engine.new_views.is_empty() {
             field(&mut out, "views");
-            let views: Vec<String> = core::mem::take(&mut engine.new_views)
-                .iter()
-                .map(|node| node.to_string())
-                .collect();
             out.push('[');
-            out.push_str(&views.join(","));
+            for (at, (node, watch)) in core::mem::take(&mut engine.new_views).iter().enumerate() {
+                if at > 0 {
+                    out.push(',');
+                }
+                out.push_str(&format!("[{node},"));
+                json::quote(watch.event(), &mut out);
+                out.push(']');
+            }
             out.push(']');
         }
         // Elements with an `on:<event>.point` handler: the page tells where the pointer is over them.

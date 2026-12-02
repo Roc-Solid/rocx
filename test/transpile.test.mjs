@@ -217,6 +217,10 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.match(refused(`x = <div on:click.ms={tick!} />`), /on:click.ms is gone \(D-183\)/);
 	assert.match(refused(`x = <div on:viewport.value={seen!} />`), /write on:viewport=\{\|view\| …\}/);
 	assert.match(refused(`x = <Window on:viewport={seen!} />`), /<Window> takes handlers only/);
+	// D-198: whether an element is on the screen, and how far it has gone through it.
+	assert.match(refused(`x = <div on:inview.value={seen!} />`), /write on:inview=\{\|shown\| …\}/);
+	assert.match(refused(`x = <div on:passing.point={seen!} />`), /write on:passing=\{\|passing\| …\}/);
+	assert.match(refused(`x = <Window on:passing={seen!} />`), /<Window> takes handlers only/);
 	// D-055: where the pointer is, whether the page shows, what a drop carries and its files; what a
 	// drag of an element carries and shows.
 	assert.equal(component(`x = <div on:pointermove.point={moved!} on:drop.data={took!} on:drop.files={kept!} />`), `x = Html.element("div", [Html.on_point("pointermove", moved!), Html.on_data("drop", took!), Html.on_files("drop", kept!),], [])`);
@@ -364,6 +368,7 @@ test("components: holes and attributes are computations, handlers effects", () =
 	assert.equal(more(`x = <p on:keydown.ArrowUp={up!}></p>`), `x = Html.element("p", [Html.on_named_key("keydown", "ArrowUp", up!),], [])`);
 	assert.equal(more(`x = <p on:keydown.Space={go!}></p>`), `x = Html.element("p", [Html.on_named_key("keydown", " ", go!),], [])`);
 	assert.equal(more(`x = <div on:viewport={seen!}></div>`), `x = Html.element("div", [Html.on_viewport(seen!),], [])`);
+	assert.equal(more(`x = <div on:inview={seen!} on:passing={|p| went!(p)}></div>`), `x = Html.element("div", [Html.on_in_view(seen!), Html.on_passing(|p| went!(p)),], [])`);
 	assert.equal(more(`x = <p style:color={b!()} style:-webkit-line-clamp={n}></p>`), `x = Html.element("p", [Html.style_of("color", || b!()), Html.style_var("-webkit-line-clamp", n),], [])`, "a property of the style, computed or not");
 	assert.throws(() => more(`x = <p style:col0r={b}></p>`), /a style property's name is letters and dashes \(style:color=\{…\}\), or a custom property's/);
 	// A component's children are its `view!`'s `children`: markup, or a function child as it is.

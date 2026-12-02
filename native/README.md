@@ -159,8 +159,9 @@ and `at:<id>=<text>` (a view by its id: tapped, or typed into), `link:<text>` (a
 (`Router.navigate!`), `back`, `where` (the location and the history), `cookies`, `css`; layout's
 (D-137): `show` prints each view's frame (`[x y wxh]`, in its parent), `boxes` each element's box on
 the page (tag, class, x, y, w, h: what a browser's `getBoundingClientRect` says, to compare),
-`width:<dp>` (the screen's width: a rotation), `time` (the last layout's), `bench:<n>` (n renders
-with nothing changed); signing in through a browser tab's (D-144): `--handoff <path>` and `--back
+`width:<dp>` (the screen's width: a rotation), `scroll:<dp>` (the screen scrolled that far, as a
+shell tells it: `on:inview` and `on:passing` follow, D-198), `time` (the last layout's), `bench:<n>`
+(n renders with nothing changed); signing in through a browser tab's (D-144): `--handoff <path>` and `--back
 <uri>` (the manifest's), `tab-to:<file>` (the URL the last tab opened at, for a script to play the
 tab), `return:<uri>` and `return-from:<file>` (the app opened at its URI, the second once a script
 wrote it); Google's account sheet's (D-150): `--google <path>` (the manifest's), `google-to:<file>`
@@ -980,7 +981,12 @@ fixed` views sit on a layer over the page that doesn't scroll; `position: sticky
 (or `bottom`) from its scroll view's edge within its parent, moved by the applier as the scroll
 goes. `on:viewport` handlers are
 told their element's scroll and size after each layout that changed them (a header that packs what
-doesn't fit into "More" does).
+doesn't fit into "More" does). `on:inview` and `on:passing` handlers (D-198) are told where their
+element is on the screen, worked out from its view's frame and those it is drawn in, less the scroll
+of each scroll view above it and the screen's: after each render, and after a scroll, since once a
+page has such a handler every scroll view tells its scroll, and each shell tells the screen's
+(`screen:scroll`: Android's activity, iOS's screen delegate). Android's shell says the screen's
+scroll in dp, as its views are measured.
 
 **Paint** (Kotlin's `CssPaint`, every view's background): a colour, gradient layers (linear with an
 angle or a side, radial with its centre and size, conic), borders per side (width, colour; dashed and

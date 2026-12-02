@@ -129,18 +129,19 @@ object Rocx {
      * scrolled to the top, or back to where an entry was, after one. */
     var screen: View? = null
 
-    @JvmStatic fun scrollX(): Float = screen?.scrollX?.toFloat() ?: 0f
+    /** How far the screen is scrolled, in dp, as rocx-native's views are measured (D-198). */
+    @JvmStatic fun scrollX(): Float = (screen?.scrollX?.toFloat() ?: 0f) / density()
 
-    @JvmStatic fun scrollY(): Float = screen?.scrollY?.toFloat() ?: 0f
+    @JvmStatic fun scrollY(): Float = (screen?.scrollY?.toFloat() ?: 0f) / density()
 
     /** After the batch that made the page: once it is laid out (its height known), so the scroll
-     * isn't cut short. */
+     * isn't cut short. In dp, as `scrollX` and `scrollY` say it. */
     @JvmStatic fun scrollTo(x: Float, y: Float) {
         val view = screen ?: return
         view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 view.viewTreeObserver.removeOnPreDrawListener(this)
-                view.scrollTo(x.toInt(), y.toInt())
+                view.scrollTo((x * density()).toInt(), (y * density()).toInt())
                 return true
             }
         })

@@ -12567,3 +12567,75 @@ out of its hosted function, which nothing checks.
 **Tests.** `just test-engine` (a range is one op; a template's text slot filled where it stands,
 a comment's replaced, markup in a text slot), `just conformance --check`, `just test-web`, `just
 test-server`, `just check`, `just lint-rust`.
+
+## D-198 Where an element is on the screen: `on:inview` and `on:passing`
+
+**Status.** Current (2026-12-02).
+
+Asked by the maintainer, after a landing page copied into Roc Solid needed its own JavaScript for
+two effects: sections that fade in as they come into view, and a tall section whose content turns
+flat as the page scrolls through it (a spring following the scroll). Of the options shown, the
+maintainer picked the second below.
+
+**Context.** A handler could learn an element's own scroll and size (`on:viewport`, D-048), but not
+where the element is on the screen. The engine had an `IntersectionObserver` of its own (links that
+prefetch as they come into sight), and a page script could measure, but nothing reached a Roc
+handler, so an app needed a page script for each such effect, and a phone none at all. Solid
+Primitives has both readings (`createVisibilityObserver`, and a target's scroll progress, as
+Framer Motion's `useScroll({ target })` has).
+
+**Options.**
+1. `on:inview` alone: whether the element shows.
+2. `on:inview`, and `on:passing`, how far the element has gone through the screen, each worked out
+   by every target (the browser, and rocx-native from its layout), as `on:viewport` is.
+3. The smallest platform change: a page script's `CustomEvent` reaches a handler with its `detail`
+   as JSON, and both readings live in a package with a script of its own. A phone runs no page
+   scripts, so each reading would need a phone half, and the event's value would be a JSON the
+   compiler checks nothing of.
+
+**Choice.** 2.
+
+- **`on:inview={|shown| …}`** (`Html.on_in_view`): a `Bool`, whether any of the element is on the
+  screen, once it is on the page, then each time that changes. A browser watches every such element
+  with one `IntersectionObserver`, so a box that scrolls and clips it counts.
+- **`on:passing={|passing| …}`** (`Html.on_passing`): an `Html.Passing`, `{ through : Dec, within :
+  Dec }`, shares from 0 to 1 in ten-thousandths. `through` runs from the element's top coming in at
+  the bottom of the screen to its bottom going out at the top. `within` runs while it covers the
+  screen, from its top at the top to its bottom at the bottom; for an element shorter than the
+  screen, while all of it shows, from its bottom at the bottom to its top at the top. Told once the
+  element is on the page, then at most once an animation frame while anything scrolls (one
+  listener, capturing every scroll) or the element or the window changes size, and only when a
+  share changed. A spring or a glide over it is the app's, with `on_frame_with!`.
+- **One path with `on:viewport`**: Html.roc writes `["view",<name>,<runner>]`; the engine's `Watch`
+  (`Viewport`, `InView`, `Passing`) says which, its listener is the event of that name, and
+  `new_views` is a list of `(node, watch)`, sent to a browser as `"views":[[id,"inview"],…]`.
+  Neither event runs on the server, takes a modifier, is `<Window>`'s or `<Document>`'s, or is
+  allowed in a `<NoHydration>`.
+- **On a phone**, rocx-native works out both from its layout after each pump: the element's view's
+  frame and those of the views it is drawn in, less the scroll of each scroll view above it and the
+  screen's (`Platform::scroll`), told when what it says changed (`native::places`). Once a page has
+  such a handler (`Engine::places_watched`), every scroll view tells its scroll, and each shell tells
+  when the screen scrolls (`screen:scroll`, at most once a frame): Android's activity, iOS's screen
+  delegate, the Mac runner's `scroll:<dp>`. The screen's scroll is in dp on every target, so
+  Android's shell, which said it in pixels (harmless while only `scroll_to` read it back), says it
+  in dp and scrolls by dp.
+
+**Why.** Both are common on landing pages and long reads (a fade-in, a video paused off the screen,
+the next page of a list as its end comes into view, a scroll-told section, a reading bar), and with
+them an app writes no JavaScript for any of these. A typed event each, worked out by every target,
+keeps them on phones too, where a page script can't run.
+
+**Costs.** A browser runs one pass a frame over every `on:passing` element while anything scrolls
+(a `getBoundingClientRect` each). A phone with such a handler tells every scroll view's scroll,
+where it told only those something listened on. A page whose elements move without a scroll or a
+resize (an animation) isn't measured again until something scrolls.
+
+**Reversible:** yes; both are additions, and the batch's `views` field is the engine's and
+engine.js's alone.
+
+**Tests.** web/test/app/Places.rocx in Chromium and Gecko: the server's first view, hydrated
+strictly, then readings as the page scrolls (in view, a third of the way through with all of it
+showing, half way in, gone above), several scrolls in a frame one reading at most, and a row below
+a box's fold seen once the box scrolls; test/transpile.test.mjs's cases; Html.roc's `passing_of`
+expects; rocx-native's `passing_of` test; on the Mac runner, a page with a section 1,500 dp down
+read at four scrolls, each as a browser's formula says.

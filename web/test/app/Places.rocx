@@ -1,0 +1,40 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+
+## Where elements are on the screen, for the tests (D-198): a section 300 pixels high, 1500 pixels
+## down a tall page, says whether it is in view (`on:inview`) and how far it has gone through the
+## screen (`on:passing`), and a row below the fold of a box that scrolls says whether it is in view.
+## The readings sit fixed at the top of the screen.
+Places := [].{
+	view! : {} => Html
+	view! = |{}| {
+		(shown!, set_shown!) = create_signal!(Bool.False)
+		(passing!, set_passing!) = create_signal!({ through: 0.0, within: 0.0 })
+		(passes!, set_passes!) = create_signal!(0.U64)
+		(row_shown!, set_row_shown!) = create_signal!(Bool.False)
+		went! = |passing| {
+			set_passing!(passing)
+			set_passes!(passes!() + 1)
+		}
+		<section class="places">
+			<p class="readings" style="position: fixed; top: 0; left: 0; margin: 0">
+				<span class="shown">{if (shown!()) "in" else "out"}</span>
+				{" "}
+				<span class="through">{passing!().through.to_str()}</span>
+				{" "}
+				<span class="within">{passing!().within.to_str()}</span>
+				{" "}
+				<span class="passes">{passes!().to_str()}</span>
+				{" "}
+				<span class="row">{if (row_shown!()) "in" else "out"}</span>
+			</p>
+			<div class="box" style="height: 100px; overflow-y: auto; margin-top: 40px">
+				<div style="height: 400px"></div>
+				<p class="far" style="height: 20px; margin: 0" on:inview={set_row_shown!}>Far down the box</p>
+			</div>
+			<div style="height: 1360px"></div>
+			<div class="target" style="height: 300px; background: #eee" on:inview={set_shown!} on:passing={went!}>Target</div>
+			<div style="height: 3000px"></div>
+		</section>
+	}
+}

@@ -16,7 +16,7 @@
 //! or radio beside that text, toggled); controls' (D-139): `choose:<id>=<value>` (a select's or a
 //! date field's choice), `pick:<id>=<path>,…` (files from the system's picker); layout's (D-137):
 //! `boxes` (each element's box on the page), `width:<dp>` (the screen's width, 412 at first: a
-//! rotation), `time` (how long the last layout took), `bench:<n>` (n renders with nothing changed,
+//! rotation), `scroll:<dp>` (the screen scrolled that far from its top, D-198), `time` (how long the last layout took), `bench:<n>` (n renders with nothing changed,
 //! timed); motion's (D-142): `tick:<ms>` (that long of the display's frames, 16 ms each, on a clock of
 //! the runner's: what moves sends its looks, `ops` prints them), `key:<combo>` (a hardware keyboard's
 //! key down and up, `Mod+K`, `/`, `ArrowDown`, `Escape`, to the focused element or the body:
@@ -66,8 +66,16 @@ static SHEET: Mutex<String> = Mutex::new(String::new());
 /// What packages/device keeps (`Browser.ask!("local.set", …)`, D-159), for the run.
 static LOCAL: Mutex<std::collections::BTreeMap<String, String>> =
     Mutex::new(std::collections::BTreeMap::new());
+/// How far the screen is scrolled, in dp (`scroll:<dp>`, D-198; a navigation's `scroll_to`).
+static SCREEN_SCROLL: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
 
 impl Platform for Mac {
+    fn scroll(&self) -> (f32, f32) {
+        *SCREEN_SCROLL.lock().unwrap()
+    }
+    fn scroll_to(&self, x: f32, y: f32) {
+        *SCREEN_SCROLL.lock().unwrap() = (x, y);
+    }
     fn wake(&self) {
         let _ = self.wake.lock().map(|wake| wake.send(()));
     }
@@ -302,6 +310,13 @@ fn main() {
                 core::viewport(width, 915.0);
             }
             "boxes" => print!("{}", core::native::boxes()),
+            // The screen scrolled to `<dp>` from its top (D-198), as a phone's shell tells it.
+            "scroll" => {
+                let top: f32 = value.parse().unwrap_or(0.0);
+                *SCREEN_SCROLL.lock().unwrap() = (0.0, top);
+                println!("scroll {top}");
+                core::event(0, "screen:scroll", "");
+            }
             // The screen rendered again `n` times, nothing changed: what a flush's projection,
             // diff and layout cost.
             "bench" => {

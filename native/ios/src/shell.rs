@@ -103,6 +103,9 @@ pub fn connect(scene: &UIScene) -> Option<Retained<UIWindow>> {
     screen.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);
     screen.setAlwaysBounceVertical(true);
     stage.addSubview(&screen);
+    // SAFETY: objc2 rule: the delegate, kept weakly, is the app's `Target`, which outlives the
+    // screen; its `scrollViewDidScroll:` tells the screen's scroll (D-198).
+    unsafe { screen.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*target))) };
     let white = objc2_ui_kit::UIColor::whiteColor();
     stage.setBackgroundColor(Some(&white));
     screen.setBackgroundColor(Some(&white));
@@ -642,6 +645,12 @@ fn choose(id: u64, view: &UIView) {
 
 /// A field's control event: `input` (typed), `focus`, `blur` (with `change` first when its text
 /// changed since the focus), `enter` (the keyboard's return: `keydown` Enter, as Android's done key).
+/// The screen scrolled (D-198): rocx-native tells what watches where it is on the screen
+/// (`on:inview`, `on:passing`), which it works out from the screen's scroll (`scroll`).
+pub fn screen_scrolled() {
+    rocx_native::event(0, "screen:scroll", "");
+}
+
 pub fn field_event(field: &UITextField, name: &str) {
     if applier::applying() {
         return;

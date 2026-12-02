@@ -145,6 +145,10 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - A `view!`'s props are getters: it reads the newest value where it uses one. A pure `view`'s are
   values, and its call is made again when one changes (pass `name!={…}`, an accessor, to keep its
   elements). Components run once; holes and effects run again as what they read changes.
+- Where an element is on the screen: `on:inview={|shown| …}` (whether any of it shows: a fade-in, a
+  video paused off the screen) and `on:passing={|passing| …}` (`Html.Passing`, how far it has gone
+  through the screen, 0 to 1: a scroll-told section, a spring over it with `on_frame_with!`). Neither
+  runs on the server: render what shows before it is seen.
 - `<style>` in a component is scoped to it. `transition={Transition.fade}` (`import pf.Transition`)
   animates a row or a part as it comes and goes.
 

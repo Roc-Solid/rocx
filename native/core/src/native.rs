@@ -1262,7 +1262,10 @@ impl<'a> Projection<'a> {
                 }
                 if is_scroller(&computed) {
                     // Its scroll told to the host (`scroll` events) when something listens.
-                    if self.engine.listens(node, "scroll") || self.engine.listens(node, "viewport")
+                    // `on:inview` and `on:passing` (D-198): any scroll may move what watches its place.
+                    if self.engine.listens(node, "scroll")
+                        || self.engine.listens(node, "viewport")
+                        || self.engine.places_watched
                     {
                         view.props.insert("watch".into(), "true".into());
                     }
@@ -4243,6 +4246,110 @@ thread_local! {
     static VIEWPORTS: RefCell<(HashMap<NodeId, String>, Vec<(NodeId, String)>)> = RefCell::new((HashMap::default(), Vec::new()));
     /// How far each scrolling view is scrolled (its `scroll` events'), `top,left` in dp.
     static SCROLLS: RefCell<HashMap<NodeId, (f32, f32)>> = RefCell::new(HashMap::default());
+    /// `on:inview`'s and `on:passing`'s (D-198): what each element was last told.
+    static PLACES: RefCell<(HashMap<NodeId, bool>, HashMap<NodeId, String>)> = RefCell::new((HashMap::default(), HashMap::default()));
+}
+
+/// What `on:inview` and `on:passing` handlers are to be told now (D-198), with the event: where
+/// each element that listens is on the screen, from its view's frame and those of the views it is
+/// drawn in (each frame in its parent's), less the scroll of each scroll view above it and the
+/// screen's (`screen_top`, dp), told when what it says changed. Like a browser's, an element is in
+/// view when any of it is on the screen.
+pub fn places(screen_top: f32) -> Vec<(NodeId, &'static str, String)> {
+    let listening: Vec<(u64, NodeId, bool, bool)> = engine::with(|engine| {
+        if !engine.places_watched {
+            return Vec::new();
+        }
+        SHOWN.with(|shown| {
+            let shown = shown.borrow();
+            let Some(shown) = shown.as_ref() else { return Vec::new() };
+            shown
+                .views
+                .keys()
+                .filter(|id| **id & !LOW == 0)
+                .filter_map(|id| node_of(*id).map(|node| (*id, node)))
+                .map(|(id, node)| {
+                    (id, node, engine.listens(node, "inview"), engine.listens(node, "passing"))
+                })
+                .filter(|(_, _, sight, passing)| *sight || *passing)
+                .collect()
+        })
+    });
+    if listening.is_empty() {
+        return Vec::new();
+    }
+    let screen = SCREEN.with(|screen| screen.borrow().height);
+    SHOWN.with(|shown| {
+        let shown = shown.borrow();
+        let Some(shown) = shown.as_ref() else { return Vec::new() };
+        let mut drawn_in: HashMap<u64, u64> = HashMap::default();
+        for (id, view) in &shown.views {
+            for child in &view.children {
+                drawn_in.insert(*child, *id);
+            }
+        }
+        let scrolls = SCROLLS.with(|scrolls| scrolls.borrow().clone());
+        PLACES.with(|places| {
+            let mut places = places.borrow_mut();
+            let mut told = Vec::new();
+            for (id, node, sight, passing) in listening {
+                let Some((frame, _)) = shown.frames.get(&id) else { continue };
+                let mut top = frame[1];
+                let mut up = drawn_in.get(&id).copied();
+                while let Some(view) = up {
+                    if let Some((frame, _)) = shown.frames.get(&view) {
+                        top += frame[1];
+                    }
+                    if shown.views.get(&view).is_some_and(|view| view.kind.starts_with("scroll"))
+                        && let Some(scroll) = node_of(view).and_then(|node| scrolls.get(&node))
+                    {
+                        top -= scroll.0;
+                    }
+                    up = drawn_in.get(&view).copied();
+                }
+                top -= screen_top;
+                let height = frame[3];
+                if sight {
+                    let shows = top < screen && top + height > 0.0;
+                    if places.0.get(&node) != Some(&shows) {
+                        places.0.insert(node, shows);
+                        told.push((node, "inview", shows.to_string()));
+                    }
+                }
+                if passing {
+                    let now = passing_of(top, height, screen);
+                    if places.1.get(&node) != Some(&now) {
+                        places.1.insert(node, now.clone());
+                        told.push((node, "passing", now));
+                    }
+                }
+            }
+            told
+        })
+    })
+}
+
+/// How far a box `height` high, its top `top` from the screen's, has gone through a screen
+/// `screen` high (D-198, web/engine.js's `passingOf`): `through,within` in ten-thousandths.
+pub fn passing_of(top: f32, height: f32, screen: f32) -> String {
+    let share = |part: f32, whole: f32| -> u32 {
+        if whole > 0.0 {
+            ((part / whole).clamp(0.0, 1.0) * 10000.0).round() as u32
+        } else if part >= 0.0 {
+            10000
+        } else {
+            0
+        }
+    };
+    let through = share(screen - top, screen + height);
+    let within = if height > screen {
+        share(-top, height - screen)
+    } else if height < screen {
+        share(screen - top - height, screen - height)
+    } else {
+        share(-top, 0.0)
+    };
+    format!("{through},{within}")
 }
 
 /// A scrolling view's scroll (its `scroll` event's value, `top,left`).
@@ -5241,6 +5348,35 @@ mod tests {
             views[&two].props.get("style.background").map(String::as_str),
             Some("#ff00ff00"),
             "taken again as it was"
+        );
+    }
+
+    #[test]
+    fn how_far_a_box_has_gone_through_the_screen() {
+        // A box 300 high on a screen 600 high (D-198), as web/engine.js's `passingOf` says it.
+        assert_eq!(super::passing_of(600.0, 300.0, 600.0), "0,0", "its top at the screen's bottom");
+        assert_eq!(
+            super::passing_of(0.0, 300.0, 600.0),
+            "6667,10000",
+            "its top at the top: all of it shows"
+        );
+        assert_eq!(super::passing_of(450.0, 300.0, 600.0), "1667,0", "half of it in");
+        assert_eq!(super::passing_of(-300.0, 300.0, 600.0), "10000,10000", "gone above");
+        // Taller than the screen: within while it covers it.
+        assert_eq!(
+            super::passing_of(-700.0, 1000.0, 600.0),
+            "8125,10000",
+            "its bottom at the bottom"
+        );
+        assert_eq!(
+            super::passing_of(-200.0, 1000.0, 600.0),
+            "5000,5000",
+            "half way through covering it"
+        );
+        assert_eq!(
+            super::passing_of(-1.0, 600.0, 600.0),
+            "5008,10000",
+            "as tall as the screen, past its top"
         );
     }
 

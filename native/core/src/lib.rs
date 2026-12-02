@@ -760,6 +760,12 @@ pub fn tick(now: f64) -> bool {
 
 /// An event on a native view (its id, the event's name, its value), as the DOM's.
 pub fn event(id: u64, name: &str, value: &str) {
+    // The screen scrolled (D-198): what watches where it is on the screen is told (`pump`'s end,
+    // `native::places`).
+    if name == "screen:scroll" {
+        pump();
+        return;
+    }
     // A view pressed (`active` 1) or let go (0), D-142: `:active` follows, when the page's CSS has it.
     if name == "active" {
         if let Some(node) = native::node_of(id)
@@ -900,6 +906,19 @@ pub fn pump() {
         if depth < 4 {
             for (node, value) in told {
                 engine::fire(node, "viewport", &value);
+            }
+            pump();
+        }
+        VIEWPORT_ROUNDS.fetch_sub(1, Ordering::Relaxed);
+    }
+    // `on:inview` and `on:passing` (D-198): where what watches its place is on the screen now,
+    // told when it changed (after a render, a scroll view's scroll or the screen's).
+    let places = native::places(scrolled().1);
+    if !places.is_empty() {
+        let depth = VIEWPORT_ROUNDS.fetch_add(1, Ordering::Relaxed);
+        if depth < 4 {
+            for (node, event, value) in places {
+                engine::fire(node, event, &value);
             }
             pump();
         }

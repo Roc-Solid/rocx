@@ -38,6 +38,18 @@ class RocxActivity : Activity() {
         // The first use of Rocx loads libapp.so (an app's) or libhost.so (the dev client's).
         Rocx.applier = Applier(this, screen)
         Rocx.screen = screen
+        // The screen's own scroll (D-198), told at most once a frame: what watches where it is on
+        // the screen (on:inview, on:passing) hears it.
+        var scrollAsked = false
+        screen.setOnScrollChangeListener { _, _, _, _, _ ->
+            if (!scrollAsked) {
+                scrollAsked = true
+                screen.postOnAnimation {
+                    scrollAsked = false
+                    Rocx.event(0, "screen:scroll", "")
+                }
+            }
+        }
         val loaded = SystemClock.uptimeMillis()
         // Navigation (D-138): the cookie jar in the app's files, and back through the app's history
         // before the app closes (Android 13's back callback; onBackPressed before it). HTTPS

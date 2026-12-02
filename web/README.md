@@ -1399,6 +1399,29 @@ builds or patches) get the base, as the static export gives the server's.
   when one of the four changed (a scroll listener and a `ResizeObserver`, taken off with the
   owner's cleanups). The server measures nothing, so render a first view both agree on, and let
   the measure replace it.
+- `on:inview` (`Html.on_in_view`, D-198) gives a `Bool`: whether any of the element is on the
+  screen, once it is on the page, then each time that changes (one `IntersectionObserver` for every
+  such element; a box that scrolls and clips it counts). A section's fade-in, a video paused off the
+  screen, the next page of a list as its end comes into view. Solid Primitives'
+  `createVisibilityObserver`.
+- `on:passing` (`Html.on_passing`, D-198) gives an `Html.Passing`: how far the element has gone
+  through the screen as the page (or a box it is in) scrolls, shares from 0 to 1 in
+  ten-thousandths. `through` runs from its top coming in at the bottom (0) to its bottom going out
+  at the top (1): a parallax, a reading bar. `within` runs while it covers the screen, from its top
+  at the top to its bottom at the bottom (for one shorter than the screen, while all of it shows,
+  from its bottom at the bottom to its top at the top): a tall section whose sticky content changes
+  as it scrolls. Once it is on the page, then at most once an animation frame while anything
+  scrolls or the element or the window changes size, and only when a share changed. A spring or a
+  glide over it is the app's, with `on_frame_with!`.
+
+  ```roc
+  (goal!, set_goal!) = create_signal!(0.0)
+  <section class="story" on:passing={|passing| set_goal!(passing.within)}>…</section>
+  ```
+
+  Neither runs on the server, and neither is `<Window>`'s or `<Document>`'s. On a phone, rocx-native
+  works them out from its layout, the scroll of each scroll view above the element and the screen's
+  (which each shell tells it, D-198).
 - `on:pointermove.point` (`Html.on_point`) gives an `Html.Point`: shares of the element's box (`x`,
   `y`, 0 to 1, to thousandths). A move (`pointermove`, `mousemove`, `touchmove`) runs it at most
   once an animation frame, with the latest place. On `<Document>` and `<Window>`, shares of the
@@ -1657,7 +1680,7 @@ from the dev backend and optimized (`--opt=size`), mounted from nothing (`main.r
 `*_app.roc`, an app whose root is one of the `.rocx` files, as a test needs it. Most tests render a
 page as the server would, from the answers a scripted server gave, hydrate it strictly in a
 browser, then click and type. They cover loading and failures; control flow and rows; names markup
-can't have; `<Repeat>` and `on:viewport`; props; static holes and untracked reads; effects and
+can't have; `<Repeat>` and `on:viewport`; `on:inview` and `on:passing`; props; static holes and untracked reads; effects and
 timers; a value read by parts; server reads; documents; the docs' demos; titles and the head;
 forms, actions and optimistic values; channels; drags and glides; transitions; keys; and memory (no
 allocation left behind after many runs that waited). Each test's name says what it checks:

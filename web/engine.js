@@ -213,6 +213,20 @@ function regionsOf(root) {
 	return regions;
 }
 
+/**
+ * How far a box has gone through a screen `screen` pixels high, as `on:passing` tells it
+ * (Html.Passing): `through`, from its top at the screen's bottom (0) to its bottom at the screen's
+ * top (1); `within`, while it covers the screen, from its top at the top to its bottom at the
+ * bottom, or for a box shorter than the screen, while all of it shows, from its bottom at the
+ * bottom to its top at the top. Each in ten-thousandths, `through,within`.
+ */
+export function passingOf(top, height, screen) {
+	const share = (part, whole) => (whole > 0 ? Math.round(Math.min(Math.max(part / whole, 0), 1) * 10000) : part >= 0 ? 10000 : 0);
+	const through = share(screen - top, screen + height);
+	const within = height > screen ? share(-top, height - screen) : height < screen ? share(screen - top - height, screen - height) : share(-top, 0);
+	return `${through},${within}`;
+}
+
 export class Engine {
 	/** How long a page's document fetched is used again (ms), how many are kept, and the rest before
 	 * a link the pointer rests on is fetched ahead. */
@@ -1351,7 +1365,7 @@ export class Engine {
 		// Levels made anew for having read the location once (D-040 §4.3): told.
 		for (const level of extras.remade ?? []) this.notify("remade", { level });
 		if (extras.arriving) this.arrive(extras.arriving); //#nav
-		if (extras.views) for (const id of extras.views) this.watchView(id);
+		if (extras.views) for (const [id, watch] of extras.views) this.watch(id, watch);
 		if (extras.points) for (const [id, name] of extras.points) this.pointAt(id, name); //#point
 		if (extras.scroll) this.scrolled(extras.scroll); //#nav
 		if (extras.enter && !reducedMotion()) for (const [id, spec] of extras.enter) this.play(this.nodes[id], spec, "in"); //#motion
@@ -1449,11 +1463,6 @@ export class Engine {
 		});
 	}
 
-	/**
-	 * `on:viewport` (D-137): the element's handler given what of its content
-	 * shows, `top,left,width,height` in whole pixels, once it is on the page, then each time it
-	 * scrolls or changes size, at most once a frame, and only when one of the four changed.
-	 */
 	/** `on:<event>.point`: the element's handler (`pt:<event>`, on it alone)
 	 * given where the pointer is over it, `x,y` in thousandths of its box; a move at most once a frame. */
 	pointAt(id, name) {
@@ -1482,6 +1491,18 @@ export class Engine {
 		);
 	}
 
+	/** An element whose handler the page tells something of where it is (D-048, D-198). */
+	watch(id, watch) {
+		if (watch === "viewport") this.watchView(id);
+		else if (watch === "inview") this.watchInView(id);
+		else if (watch === "passing") this.watchPassing(id);
+	}
+
+	/**
+	 * `on:viewport` (D-048): the element's handler given what of its content
+	 * shows, `top,left,width,height` in whole pixels, once it is on the page, then each time it
+	 * scrolls or changes size, at most once a frame, and only when one of the four changed.
+	 */
 	watchView(id) {
 		const element = this.nodes[id];
 		if (!element || element.nodeType !== 1) return;
@@ -1503,6 +1524,80 @@ export class Engine {
 		element.addEventListener("scroll", ask, { passive: true });
 		if (typeof ResizeObserver === "function") new ResizeObserver(ask).observe(element);
 		ask();
+	}
+
+
+	/**
+	 * `on:inview` (D-198): the element's handler told whether any of it is on the screen, `true` or
+	 * `false`, once it is on the page, then each time that changes. One IntersectionObserver watches
+	 * every such element; one that left the page is let go. Without IntersectionObserver, it shows.
+	 */
+	watchInView(id) {
+		const element = this.nodes[id];
+		if (!element || element.nodeType !== 1) return;
+		const View = this.page.defaultView?.IntersectionObserver ?? globalThis.IntersectionObserver;
+		if (typeof View !== "function") return this.send(id, "inview", "true", false);
+		this.inViewShown ??= new WeakMap();
+		this.inView ??= new View((entries) => {
+			for (const entry of entries) {
+				const element = entry.target;
+				const at = this.ids.get(element);
+				if (!element.isConnected || at === undefined) {
+					this.inView.unobserve(element);
+					continue;
+				}
+				const now = entry.isIntersecting ? "true" : "false";
+				if (this.inViewShown.get(element) === now) continue;
+				this.inViewShown.set(element, now);
+				this.send(at, "inview", now, false);
+			}
+		});
+		this.inView.observe(element);
+	}
+
+	/**
+	 * `on:passing` (D-198): the element's handler told how far it has gone through the screen,
+	 * `through,within` in ten-thousandths (Html.Passing), once it is on the page, then as anything
+	 * scrolls (the page or a box the element is in) or the element or the window changes size: one
+	 * pass a frame over every such element, each told only when a share changed.
+	 */
+	watchPassing(id) {
+		const element = this.nodes[id];
+		if (!element || element.nodeType !== 1) return;
+		const win = this.page.defaultView ?? globalThis;
+		if (!this.passing) {
+			this.passing = new Map();
+			let asked = 0;
+			const say = () => {
+				asked = 0;
+				const screen = win.innerHeight;
+				for (const [element, seen] of this.passing) {
+					if (!element.isConnected || this.ids.get(element) !== seen.id) {
+						this.passing.delete(element);
+						this.passingSizes?.unobserve(element);
+						continue;
+					}
+					const box = element.getBoundingClientRect();
+					const now = passingOf(box.top, box.height, screen);
+					if (now === seen.last) continue;
+					seen.last = now;
+					this.send(seen.id, "passing", now, false);
+				}
+			};
+			this.askPassing = () => {
+				asked ||= win.requestAnimationFrame(say);
+			};
+			win.addEventListener("scroll", this.askPassing, { capture: true, passive: true });
+			win.addEventListener("resize", this.askPassing, { passive: true });
+			this.listeners.push(() => {
+				win.removeEventListener("scroll", this.askPassing, { capture: true });
+				win.removeEventListener("resize", this.askPassing);
+			});
+			if (typeof win.ResizeObserver === "function") this.passingSizes = new win.ResizeObserver(this.askPassing);
+		}
+		this.passing.set(element, { id, last: null });
+		this.passingSizes?.observe(element);
+		this.askPassing();
 	}
 
 	/** The ops (dom.rs's `ops`): `templatesOnly`, hydrating's first batch, makes the templates alone. */
@@ -1969,7 +2064,7 @@ export class Engine {
 				this.dragging = true;
 				this.listenFor(DRAGS);
 			}
-			if (this.events.has(name) || name === "submit" || name === "viewport" || name.startsWith("pt:")) continue;
+			if (this.events.has(name) || name === "submit" || name === "viewport" || name === "inview" || name === "passing" || name.startsWith("pt:")) continue;
 			this.events.add(name);
 			const listener = (event) => this.heard(event);
 			const target = WINDOW.has(name) ? this.page.defaultView : this.page;

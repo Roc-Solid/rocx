@@ -638,6 +638,8 @@ view! = |_|
 						<tr><td><code>{"on:keydown.Shift+Enter={…}"}</code>, <code>{"on:keydown.Mod+K={…}"}</code></td><td>Runs with exactly those modifier keys held. <code>Mod</code> is ⌘ on macOS and Ctrl elsewhere.</td></tr>
 						<tr><td><code>{"on:click.prevent={…}"}</code></td><td>The browser's default is prevented first: a link's click goes where the handler says, not to its <code>href</code>.</td></tr>
 						<tr><td><code>{"on:viewport={|view| …}"}</code></td><td>The part of the element's content that shows (<code>Html.Viewport</code>: <code>top</code>, <code>left</code>, <code>width</code>, <code>height</code>), once it is on the page, then on each scroll or resize, at most once a frame. A virtual list renders by it.</td></tr>
+						<tr><td><code>{"on:inview={|shown| …}"}</code></td><td>Whether any of the element is on the screen (a <code>Bool</code>), once it is on the page, then each time that changes. A fade-in starts by it.</td></tr>
+						<tr><td><code>{"on:passing={|passing| …}"}</code></td><td>How far the element has gone through the screen (<code>Html.Passing</code>: <code>through</code>, from its top coming in at the bottom to its bottom going out at the top; <code>within</code>, while it covers the screen), from 0 to 1, as anything scrolls, at most once a frame. A scroll-told section reads it.</td></tr>
 						<tr><td><code>{"on:pointermove.point={|point| …}"}</code></td><td>Where the pointer is over the element, as fractions of its width and height from 0 to 1 (<code>Html.Point</code>), at most once a frame. Live cursors send this.</td></tr>
 						<tr><td><code>on:drop.files</code>, <code>on:paste.files</code>, <code>on:change.files</code></td><td>The files dropped, pasted or picked (<a href="#drag">drag and drop</a>).</td></tr>
 					</tbody>
@@ -1382,7 +1384,7 @@ view! = |_|
 						<li><code>.map</code> by key and by position; <code>{"<Repeat>"}</code> by index</li>
 						<li>Stores tracked by part; selectors; rows told only when their item changed</li>
 						<li><code>{"<Loading>"}</code>, <code>{"<Errored>"}</code>, retry</li>
-						<li>Handlers that wait for the server; modifier keys; <code>on:viewport</code>; document and window events</li>
+						<li>Handlers that wait for the server; modifier keys; <code>on:viewport</code>, <code>on:inview</code> and <code>on:passing</code>; document and window events</li>
 						<li>Effects split as in Solid 2.0; render effects; error handlers; <code>on_cleanup!</code>, <code>on_settled!</code></li>
 						<li>Timers, cleared by <code>clear!</code> or with their part; frames (<code>on_frame!</code>), while a signal says so</li>
 						<li>Forms sent by the runtime, or answered in place as plain forms; emptied after a success; a flash without JavaScript</li>
