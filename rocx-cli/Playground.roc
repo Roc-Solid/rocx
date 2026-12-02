@@ -8,7 +8,8 @@
 ## 2. site/static/playground-files/, beside the element's scripts there: the Roc compiler built as
 ##    wasm (the pin's `roc_build_wasm.wasm`, which `just setup` puts beside its `roc`), the two
 ##    images it links a program with (the support code's and web/platform's host's, which take
-##    `wasm-ld -r` to make, so the pin's `roc build --wasm-images` makes them), web/platform's
+##    `wasm-ld -r` to make, so the pin's `roc build --wasm-images` makes them, after the host is
+##    built if it isn't yet), web/platform's
 ##    sources (each module as a .txt file, which the site's checks of its Roc pass by),
 ##    web/engine.js, and sources.json, which names each source's path in the compiler's memory and
 ##    says the compiler's size (for the element's progress bar). A pin with no compiler built as wasm leaves this out, and the element says so.
@@ -17,6 +18,7 @@
 import pf.Cmd
 import pf.File
 import Fs
+import Hosts
 import Value
 
 Playground := [].{
@@ -66,6 +68,13 @@ Playground := [].{
 		Fs.make_dirs!(dir)
 		Playground.copy_newer!(compiler, Fs.join([dir, "compiler.wasm"]))?
 		Playground.copy_newer!(Fs.join([root, "web", "engine.js"]), Fs.join([dir, "engine.js"]))?
+		# web/platform's host, which the images and the sources below take. The site's own build
+		# links a host of its own, so a fresh clone (CI's) has none until this builds it; it is
+		# built again only when its Rust is newer.
+		match Hosts.web_host!(root, Hosts.zig!(root)) {
+			Ok({}) => {}
+			Err(Failed(why)) => return Err(Problem("the playground's host: ${why}"))
+		}
 		host = Fs.join([root, "web", "platform", "targets", "wasm32", "host.wasm"])
 		Playground.images!(root, roc, host, Fs.join([dir, "images"]))?
 		# web/platform's modules and its host, at /rocx/web/platform in the compiler's memory: the
