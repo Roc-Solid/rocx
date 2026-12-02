@@ -122,13 +122,6 @@ Snake := [].{
 				)}
 				{if (game!().phase != Playing) <>{message(game!())}</>}
 			</div>
-			<div class="pad" aria-label="Steer">
-				<button type="button" class="pad-up" on:click={|| send!(Turn(Up))} aria-label="Up">▲</button>
-				<button type="button" class="pad-left" on:click={|| send!(Turn(Left))} aria-label="Left">◀</button>
-				<button type="button" class="pad-toggle" on:click={|| send!(Toggle)}>{if (game!().phase == Playing) "Pause" else "Play"}</button>
-				<button type="button" class="pad-right" on:click={|| send!(Turn(Right))} aria-label="Right">▶</button>
-				<button type="button" class="pad-down" on:click={|| send!(Turn(Down))} aria-label="Down">▼</button>
-			</div>
 		</div>
 	}
 
@@ -546,40 +539,6 @@ Snake := [].{
 		.board :global(.board-hint) {
 			color: rgb(241 236 255 / 0.6);
 			font-size: var(--size-xs);
-		}
-
-		.pad {
-			display: grid;
-			grid-template-columns: repeat(3, 3rem);
-			grid-template-areas: ". up ." "left toggle right" ". down .";
-			justify-content: center;
-			gap: var(--space-1);
-		}
-
-		.pad button {
-			height: 2.5rem;
-			padding: 0;
-			font-size: var(--size-sm);
-		}
-
-		.pad-up {
-			grid-area: up;
-		}
-
-		.pad-left {
-			grid-area: left;
-		}
-
-		.pad-toggle {
-			grid-area: toggle;
-		}
-
-		.pad-right {
-			grid-area: right;
-		}
-
-		.pad-down {
-			grid-area: down;
 		}
 
 		@media (prefers-reduced-motion: reduce) {
