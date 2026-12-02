@@ -61,3 +61,17 @@ Email.Options := {
 }
 Email.plugin : Email.Options -> Plugin.Value(context)
 ```
+
+Two more modules, which the plugin uses and an app rarely needs:
+
+| Module | What it has |
+|---|---|
+| `Smtp` | `Url` (`{ tls : [Implicit, Required, Opportunistic, Never], host, port, user, password }`), `parse(text)` (an `SMTP_URL`, or what is wrong with it), `send!(url, from, to, data)` (hands a written message to the server, a `RCPT TO` each; one refused fails it all), `check!(url)` (whether the server answers) |
+| `Mailbox` | The dev mailbox: `Message` (a kept message, `raw` as SMTP's DATA would carry it), `keep!(message)` (the last 100, in `Kv`), `early` (its paths, answered before the app), `respond!(request)` |
+
+## On a phone
+
+Nothing runs on the phone. Sending is the server's, so a phone app's pages that ask their server to
+send (a sign-in link, say) send the same way a browser's do, and the dev mailbox is a page of the
+dev server, read in a browser. The package has no script, `Browser.call!` or custom element, so
+there is no native half to write.

@@ -198,7 +198,7 @@ view! = |_|
 					<tbody>
 						<tr><td><code>Guard.security_headers(Security.defaults)</code></td><td>adds the headers below to every answer, but not those it sets itself</td></tr>
 						<tr><td><code>Guard.body_limit(bytes)</code></td><td>refuses a larger body, <code>413</code></td></tr>
-						<tr><td><code>{"Guard.methods([\"GET\", \"POST\"])"}</code></td><td>refuses any other method, <code>405</code>, with <code>Allow</code></td></tr>
+						<tr><td><code>{"Guard.methods([Get, Post])"}</code></td><td>refuses any other method, <code>405</code>, with <code>Allow</code></td></tr>
 						<tr><td><code>{"Guard.hosts([\"example.com\", \"*.example.com\"])"}</code></td><td>refuses any other <code>Host</code>, <code>400</code></td></tr>
 						<tr><td><code>{"Guard.ips({ allow, deny, trust })"}</code></td><td>refuses an address in <code>deny</code>, or not in <code>allow</code> when it lists any, <code>403</code></td></tr>
 						<tr><td><code>{"Guard.under(\"/api\", guard)"}</code></td><td>runs <code>guard</code> for <code>/api</code> and the paths under it only (not <code>/apiary</code>), whichever directories their files are in</td></tr>

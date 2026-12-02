@@ -66,7 +66,13 @@ Everything is in the `Storage` module. A key is a file's name in the bucket, `/`
 | `serve!(bucket, key, request, { content_type, cache_control })` | a `Server.Response` ([Serving one](https://roc-solid.github.io/ecosystem/storage#serve)) | none: a 404 for a missing file |
 | `check!(bucket)` | `{}` if the bucket answers | `S3Err`, `StorageErr` |
 | `said(refusal)` | an `S3Err`'s refusal as a line: `403 SignatureDoesNotMatch: …` | |
-| `signed_route!(request, env)` | the answer to a signed URL of the directory or memory bucket whose URL is the environment variable `env` (`"STORAGE_URL"`), for `routes/_storage/+server.roc` (or the route at `signed_url!`'s `at`) | none: a 403, 405 or 503 ([Signed links](https://roc-solid.github.io/ecosystem/storage#signed)) |
+| `signed_route!(request, env)` | the answer to a signed URL of the directory or memory bucket whose URL is the environment variable `env` (`"STORAGE_URL"`), for `routes/_storage/+server.roc` (or the route at `signed_url!`'s `at`) | none: a 403, 404 (an S3 bucket's), 405 or 503, or a 400 for a `PUT` that couldn't be kept ([Signed links](https://roc-solid.github.io/ecosystem/storage#signed)) |
 
 Types: `Bucket` (`[S3(S3.Bucket), Kept({ root, secret })]`), `Refusal` (`{ status, code, message }`),
 `Info`, `LinkOpts` (`{ method, expires_s, at ?? "/_storage" }`).
+
+## On a phone
+
+Nothing runs on the phone. The buckets are the server's: a phone app's pages reach files through
+their server's answers (`serve!`) and the links it makes (`signed_url!`), as a browser's pages do.
+The package has no script, `Browser.call!` or custom element, so there is no native half to write.

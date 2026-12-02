@@ -30,7 +30,7 @@ Guard := [].{
 
 	## Who is asking, as the app knows them: `User(id)`, the app's id for someone signed in, or
 	## `Nobody`. The same union packages/posthog, packages/push and packages/flags take, so one
-	## function of the context serves them all (`|context| context.member.map_ok(|m| m.id)`, say).
+	## function of the context serves them all (`|context| User(context.member.id)`, say).
 	Who : [Nobody, User(Str)]
 
 	## Who a rate limit counts a request as, from the request and the context its middleware so far

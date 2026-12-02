@@ -95,8 +95,8 @@ view! = |_|
 				<table>
 					<thead><tr><th>What</th><th>How</th><th>Type in PostHog</th><th>Handled</th></tr></thead>
 					<tbody>
-						<tr><td>an answer with a 5xx status</td><td><code>PostHog.middleware(user)</code></td><td><code>ServerError</code></td><td>no</td></tr>
-						<tr><td>an error the app dealt with</td><td><code>PostHog.capture!(message, fields)</code></td><td><code>Error</code></td><td>yes</td></tr>
+						<tr><td>an answer with a 5xx status</td><td><code>{"PostHog.middleware({ user })"}</code></td><td><code>ServerError</code></td><td>no</td></tr>
+						<tr><td>an error the app dealt with</td><td><code>PostHog.capture!(who, message, fields)</code></td><td><code>Error</code></td><td>yes</td></tr>
 						<tr><td>a job that failed for good</td><td><code>on_failed!: PostHog.job_failed!</code></td><td><code>JobFailed</code></td><td>no</td></tr>
 						<tr><td>an error or a rejected promise nothing caught in a browser</td><td><code>/rocx-errors.js</code></td><td>the error's own (<code>TypeError</code>)</td><td>no</td></tr>
 						<tr><td>a page that wasn't what the app renders, so the runtime rendered <code>{"<body>"}</code> again (<a href={"${Paths.platform_browser}#hydration"}>a hydration mismatch</a>, the runtime's <code>rocx:mismatch</code>)</td><td><code>/rocx-errors.js</code></td><td><code>HydrationMismatch</code></td><td>no</td></tr>
@@ -258,12 +258,12 @@ view! = |_|
 			</p>
 			<ul>
 				<li>
-					<code>{"PostHog.track!(user, event, properties)"}</code> tracks an event the app names, where it
+					<code>{"PostHog.track!(who, event, properties)"}</code> tracks an event the app names, where it
 					happens: <code>{"PostHog.track!(User(member.id), \"order placed\", { items: 3 })"}</code>. For
 					<code>Nobody</code> it makes no person.
 				</li>
 				<li>
-					<code>{"PostHog.identify!(user, properties)"}</code> sets properties on someone's person
+					<code>{"PostHog.identify!(who, properties)"}</code> sets properties on someone's person
 					(<code>$identify</code> with <code>$set</code>), what a cohort or a filter reads.
 				</li>
 				<li>

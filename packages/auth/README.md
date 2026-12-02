@@ -108,6 +108,10 @@ For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app({})`.
 | `two_factor!`, `two_factor_start!`, `two_factor_pending!`, `two_factor_confirm!`, `two_factor_disable!`, `two_factor_regenerate!`, `waiting!` | two-factor sign-in ([Two-factor sign-in](https://roc-solid.github.io/ecosystem/auth#two-factor)): what a person's code decides is the answer (`Confirmed(codes)`, `WrongCode`, `TooManyTries`), to match |
 | `google`, `github`, `oidc` | providers |
 
+The other modules: `Roles` (`grant!`, `revoke!`, `has!`, `current!`, `of!`, `forget!`: what a user
+holds, and why), `SignInError` (a failed sign-in's sentence, on no platform, so in the browser too),
+`Totp` (authenticator apps' codes) and `Rules` (the plain Roc, with its `expect`s).
+
 Errors: a function's `Err` is what failed, the database's own `DbErr` and `BadRow` (and
 `NotFound` for a lookup), which a handler `?`s (an endpoint answers them, D-208) and a transaction
 rolls back on. What a person's input decides, a wrong code or an address that isn't one, is the
@@ -133,5 +137,9 @@ system's browser. On Android 14 and later, an app built with Google's account sh
 Google with no tab (D-150): `Auth.google` has its `keys_url`, and Google Cloud needs an Android
 OAuth client beside the web one. The host does its half by itself (native/README.md); the page's
 [Phone apps](https://roc-solid.github.io/ecosystem/auth#phone) has the steps and their safety.
+
+On iOS (the simulator) the shell has no browser tab and no account sheet yet: a provider opens in
+Safari, which doesn't come back to the app. A sign-in that stays on the app's own pages (the dev
+sign-in, a code) works as in a browser.
 
 `PROPOSALS.md` says what it waits on.

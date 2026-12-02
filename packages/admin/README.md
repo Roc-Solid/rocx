@@ -70,4 +70,14 @@ options (`Admin.Table`) and the widgets are on the docs page.
 | `title : Str` | `"Database"` | what its pages call it |
 | `back : { label : Str, href : Str }` | none (`href` `""`) | a link back to the app's own pages, first in every page's sidebar (`{ label: "Status admin", href: "/admin" }`) |
 
+`Jobs.mount` takes `back` alone, as above (none by default). The console's data is `JobsView`: a
+job's state is packages/jobs' tag (`Queued`, `Running`, `Done`, `Failed`, `Canceled`), read once
+from the address (`?state=failed`, `asked`), and a form's action once (`act_of`: an unknown one is a
+400). Its endpoints send a state as the tag's name (`"Failed"`).
+
+## On a phone
+
+Nothing of it runs on the phone. Both consoles are the server's pages, in documents of their own,
+for admins in a browser (a phone's browser too: they fit a narrow screen). A phone app doesn't need them.
+
 `PROPOSALS.md` says what it waits on.

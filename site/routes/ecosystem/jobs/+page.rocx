@@ -255,7 +255,8 @@ view! = |_|
 			<p>
 				<code>{"Job.list!({ state, kind, before_id, limit })"}</code> reads jobs, newest first: <code>state</code>
 				is <code>Any</code> or <code>{"Only(Failed)"}</code>, <code>kind</code> <code>Any</code> or
-				<code>{"Only(\"welcome\")"}</code>, and a <code>0</code> means any. Each is a <code>Job.Row</code>: id,
+				<code>{"Only(\"welcome\")"}</code>; a <code>before_id</code> of <code>0</code> means from the newest, and a
+				<code>limit</code> of <code>0</code> all. Each is a <code>Job.Row</code>: id,
 				kind, input (as JSON), state (a <code>Job.State</code>: <code>Queued</code>, <code>Running</code>,
 				<code>Done</code>, <code>Failed</code> or <code>Canceled</code>, read once from the table's text;
 				<code>Job.state_name</code> writes it back), attempts and <code>max_attempts</code>, key, last error, and times in
@@ -298,7 +299,8 @@ view! = |_|
 				<li>
 					<strong>What it does.</strong> Retry, cancel and run now (for a job or a schedule) are forms to the
 					tree's endpoint. With the page's script the page stays and reads its data again; a plain form goes back
-					to the page. An action that can't be done says why.
+					to the page. An action that can't be done says why: a 404 for a job or schedule that isn't there, a 409
+					for a job whose state doesn't allow it (a cancel of a running one), a 400 for an action it doesn't know.
 				</li>
 				<li>
 					<strong>As jobs change</strong>, the tree's endpoint says so over a stream of events, and the page

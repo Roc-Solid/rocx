@@ -49,7 +49,7 @@ after. A push service's answers need two more:
 
 ```roc
 Job.Outcome : [Retry(Str), RetryAt(U64, Str), GiveUp(Str)]
-Job.define_outcomes : Str, { attempts : U64, timeout_ms : U64 }, (context, input => Try({}, Job.Outcome)) -> Kind(context, input)
+Job.define_outcomes : KindOpts, (context, input => Try({}, Job.Outcome)) -> Kind(context, input)
 ```
 
 **What in the package depends on it.** The `Refused` and `RetryAfter` branches of `deliver!`

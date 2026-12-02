@@ -107,4 +107,13 @@ key: |request, _| match Middlewares.address_in(request) { Ok(address) => Limit(a
 | `Guard.ips({ allow, deny, trust })` | refuses an address in `deny`, or (when `allow` lists any) one not in `allow`, 403 |
 | `Guard.under("/jobs", guard)` | runs `guard` for `/jobs` and the paths under it only (not `/jobsite`), whichever directories their files are in; a route is usually guarded by its directory's `+middleware.roc`, a package's handlers too (D-116) |
 
+## On a phone
+
+The guards are the server's: a phone app's pages ask the same server, so its requests are limited
+and checked as a browser's are, counted by the address `trust` finds or the user the context names.
+The security headers are for a browser; a phone's views don't read them. The logic modules
+(`RateLimit`, `Tally`, `ClientIp`, `Ip`, `Security`, `Checks`) are plain Roc with no platform, so a
+page that uses them runs them alike in a browser, on Android and on iOS. The package has no script,
+`Browser.call!` or custom element, so there is no native half to write.
+
 `PROPOSALS.md` says what it waits on.

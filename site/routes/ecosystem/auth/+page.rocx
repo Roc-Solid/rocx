@@ -558,6 +558,8 @@ view! = |_|
 				signed-out requests away must let <code>/auth/app/transfer</code>, <code>/auth/app/start</code>,
 				<code>/auth/app/exchange</code>, <code>/auth/app/nonce</code> and <code>/auth/app/id-token</code>
 				through. Your provider and connect routes don't change, and neither do the pages a browser gets.
+				On iOS (the simulator) the shell has no tab yet: a provider opens in Safari, which doesn't come back
+				to the app.
 			</p>
 			<TableWrap>
 				<table>
@@ -757,7 +759,8 @@ view! = |_|
 					<thead><tr><th>Function</th><th>Does</th></tr></thead>
 					<tbody>
 						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>the plugin: its tables, its settings, and the interval that writes who was seen (<code>Process</code>; no routes)</td></tr>
-						<tr><td><code>provider_route!</code>, <code>callback_route!</code>, <code>link_route!</code>, <code>code_route!</code>, <code>sign_out_route!</code>, <code>dev_route!</code>, <code>app_route!</code></td><td>the steps, for your route files (<a href="#routes">the routes</a>)</td></tr>
+						<tr><td><code>{"steps : { providers, admit! } -> Steps"}</code></td><td>your sign-in steps, made once; its methods <code>provider_route!</code>, <code>callback_route!</code>, <code>link_route!</code>, <code>dev_route!</code> and <code>app_route!</code> are for your route files (<a href="#routes">the routes</a>)</td></tr>
+						<tr><td><code>code_route!</code>, <code>sign_out_route!</code></td><td>the steps that need nothing of yours, for your route files</td></tr>
 						<tr><td><code>{"back_to_app : {} -> Middleware(context, context)"}</code></td><td>a phone app's browser tab sent back to it, for the root folder's middleware (<a href="#phone">phone apps</a>)</td></tr>
 						<tr><td><code>{"link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..])"}</code></td><td>a sign-in link for an address, going on to <code>then</code>: the URL to mail</td></tr>
 						<tr><td><code>{"link_for! : Str => Try({ email, then }, [Gone])"}</code></td><td>whom a link signs in, without using it</td></tr>

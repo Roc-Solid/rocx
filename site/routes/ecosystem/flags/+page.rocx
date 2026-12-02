@@ -183,7 +183,7 @@ view! = |_|
 						<tr><td><code>{"is_on!(flag, { user, groups })"}</code></td><td>whether <code>who</code> has the flag on now</td></tr>
 						<tr><td><code>values!(flags, who)</code></td><td>each flag decided for <code>who</code>: what a page sends the browser</td></tr>
 						<tr><td><code>describe!(flags)</code></td><td>each flag as an admin page shows it: the rule in force, the code's, and whether an override replaces it</td></tr>
-						<tr><td><code>set!(flag, rule)</code>, <code>reset!(flag)</code></td><td>an override, and dropping it; <code>Err(FlagErr(why))</code> when the database refuses</td></tr>
+						<tr><td><code>set!(flag, rule)</code>, <code>reset!(flag)</code></td><td>an override, and dropping it; <code>Err(FlagErr(why))</code> when it couldn't be kept (the database refused, or memory kept changing under it)</td></tr>
 						<tr><td><code>{"env!({})"}</code>, <code>{"overrides!({})"}</code>, <code>{"settings!({})"}</code></td><td>the environment, the overrides, and both together (<code>Flags.Settings</code>)</td></tr>
 						<tr><td><code>required(flag, who)</code>, <code>{"maintenance({ … })"}</code></td><td>the two middlewares (<a href="#server">On the server</a>)</td></tr>
 					</tbody>

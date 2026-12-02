@@ -65,4 +65,10 @@ A job's state is a tag, `Job.State : [Queued, Running, Done, Failed, Canceled]`,
 the table's text, so a page that matches one covers every state. Its errors follow the packages'
 rule: what a call can refuse is a tag (`NotFound`), and anything else is `JobErr(why)`.
 
+## On a phone
+
+Nothing runs on the phone. The queue, the workers and the schedules are the server's, and a phone
+app's pages reach the same server, so what they queue runs there as a browser's does. The jobs
+console (packages/admin) is a page of that server's too.
+
 `PROPOSALS.md` says what it waits on.

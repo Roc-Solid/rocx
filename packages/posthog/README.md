@@ -118,13 +118,16 @@ them all.
 | `track! : Who, Str, properties => {}` | Tracks an event: who (`Nobody`'s event makes no person), its name, and its properties (a record: `{ org: org }`, since `{ org }` alone is a block that answers `org`; properties that aren't a record go, said on the log). |
 | `identify! : Who, properties => {}` | Sets properties on someone's person (`$identify` with `$set`); nothing for `Nobody`. |
 
-`AiEvents.of(span)` is the AI's span as the event the plugin sends (`$ai_generation` or `$ai_span`),
-or `NotAi` for any other.
+The package also exposes `Event` (the `$exception` event, a tracked event and the batch body),
+`Fingerprint` (`of` and `normalized`) and `AiEvents` (`AiEvents.of(span)`: the AI's span as the
+event the plugin sends, `$ai_generation` or `$ai_span`, or `NotAi` for any other), which the plugin
+uses and its tests check.
 
 ## On a phone
 
 The server's half reports as it does for a browser: a phone app's pages talk to the same server, so
-its 5xx answers, `capture!` and failed jobs arrive the same way. The page's script doesn't run on a
+its 5xx answers, `capture!`, failed jobs, `track!`, `identify!` and a model's calls arrive the same
+way. The page's script doesn't run on a
 phone: Android and iOS draw the pages as native views, with no JavaScript
 ([native/README.md](../../native/README.md)), and no phone half does the script's work, so a
 phone's own page errors aren't reported.

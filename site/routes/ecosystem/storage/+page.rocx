@@ -210,7 +210,8 @@ view! = |_|
 				<code>HEAD</code> may use a <code>GET</code>'s link), its expiry and its signature: an HMAC-SHA256 of
 				the method, the key and the expiry, made with the bucket's <code>secret</code>. A link it didn't make,
 				a changed one, one used with another method and an expired one get a 403. A link signed for a method
-				other than <code>GET</code> or <code>PUT</code> gets a 405, and a variable that names no bucket a 503.
+				other than <code>GET</code> or <code>PUT</code> gets a 405, a variable that names no bucket a 503, and a
+				<code>PUT</code> the bucket couldn't keep a 400.
 				A <code>PUT</code> through the route is an ordinary request body, so it is limited to 16 MiB unless the
 				server's <code>--max-body</code> allows more; send larger files in parts, from the server. For an S3
 				bucket the route has nothing to answer (a 404): S3 answers its own links.
@@ -290,7 +291,7 @@ view! = |_|
 						<tr><td><code>{"serve!(bucket, key, request, { content_type, cache_control })"}</code></td><td>a <code>Server.Response</code> (<a href="#serve">serving one</a>)</td><td>none: a 404 for a missing file</td></tr>
 						<tr><td><code>check!(bucket)</code></td><td><code>{"{}"}</code> if the bucket answers</td><td><code>S3Err</code>, <code>StorageErr</code></td></tr>
 						<tr><td><code>said(refusal)</code></td><td>an <code>S3Err</code>'s refusal as a line: <code>403 SignatureDoesNotMatch: …</code></td><td></td></tr>
-						<tr><td><code>signed_route!(request, env)</code></td><td>the answer to a signed URL of the directory or memory bucket whose URL is the environment variable <code>env</code> (<code>"STORAGE_URL"</code>), for <code>routes/_storage/+server.roc</code> (or the route at <code>signed_url!</code>'s <code>at</code>)</td><td>none: a 403, 405 or 503 (<a href="#signed">signed links</a>)</td></tr>
+						<tr><td><code>signed_route!(request, env)</code></td><td>the answer to a signed URL of the directory or memory bucket whose URL is the environment variable <code>env</code> (<code>"STORAGE_URL"</code>), for <code>routes/_storage/+server.roc</code> (or the route at <code>signed_url!</code>'s <code>at</code>)</td><td>none: a 403, 404 (an S3 bucket's), 405 or 503, or a 400 for a <code>PUT</code> that couldn't be kept (<a href="#signed">signed links</a>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
