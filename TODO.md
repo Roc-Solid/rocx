@@ -14,6 +14,10 @@ and what is parked, with why.
 
 ## Bugs
 
+- **A route's module can take a package module's name** (found building packages/consent, D-213):
+  `routes/consent/+server.roc` becomes a module named `ConsentServer`, and an app that imports
+  `consent.ConsentServer` there gets "the type ConsentServer is being redeclared". A bug in rocx's
+  route naming, not in Roc. packages/consent's README says to put its route elsewhere for now.
 - **To check: an `<input>` with a fixed `value` and `on:input.value`** (spike/playground/README.md,
   "Found on the way"): typing leaves the field at the fixed value and the handler's signal
   unchanged, in Chromium and Gecko; with `value` as a hole it works. The engine's, or what a fixed
@@ -362,6 +366,10 @@ and what is parked, with why.
 
 ### Packages and examples
 
+- **packages/consent, next** (D-213): try it on Android and iOS; posthog's page script (replay)
+  behind `<ConsentScript>`, with an option of posthog's that starts and stops posthog-js and
+  identifies the person; Google's Consent Mode signals; and a line in `rocx new`'s template's
+  README that server-side analytics needs no banner.
 - **Packages and examples match strings for closed sets** (AGENTS.md, "Match on unions, not on
   strings"); each becomes a union where its text arrives:
   - packages/admin: a column's database type (`"int2"`, `"timestamptz"`, …) matched in Listing.roc (140), Sql.roc (53, 61,

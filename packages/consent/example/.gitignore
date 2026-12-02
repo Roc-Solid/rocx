@@ -1,0 +1,6 @@
+# Written by rocx build
+Generated/
+# Written by the tests (buildForTests)
+build/
+# The example's database (main.roc)
+data/

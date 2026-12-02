@@ -1,0 +1,10 @@
+import pf.Html
+import consent.Consented
+
+view! = |_|
+	<section>
+		<h1>Acme</h1>
+		<Consented purpose={Marketing} fallback={<p id="no-video">The launch video needs your OK to marketing.</p>}>
+			<p id="video">The launch video plays here.</p>
+		</Consented>
+	</section>

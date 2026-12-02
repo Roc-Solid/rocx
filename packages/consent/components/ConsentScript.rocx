@@ -1,0 +1,32 @@
+import pf.Html
+import pf.Browser
+import pf.Solid exposing [create_effect!, use_context!]
+import consent.Consent
+import Consented
+
+## A third party's script (product analytics, an ad pixel, a chat widget), loaded only once its
+## `purpose` is granted (the plugin's `static/consent.js`, `consent.load`): never before, and at once
+## when the person says yes on the page. When it isn't granted, what such scripts kept on the device
+## is removed: the cookies and storage keys whose names begin with one of `forget` (PostHog's `ph_`,
+## Google's `_ga`); and a script that already ran on the page is taken back by loading the page
+## again. It renders nothing. On a phone it does nothing: no page scripts run there.
+##
+##     <ConsentScript purpose={Analytics} src="/analytics.js" forget={["ph_"]} />
+ConsentScript := [].{
+
+	Props := { purpose : Consent.Purpose, src : Str, forget : List(Str) ?? [] }
+
+	view! : Props => Html
+	view! = |props| {
+		{ state!, saving!, .. } = use_context!(Consented.consent_context)
+		create_effect!(
+			|| (Consent.choice(state!(), props.purpose), saving!()),
+			|(choice, saving)|
+				match choice {
+					Granted => Browser.call!("consent.load", { src: props.src })
+					Denied | Unasked => Browser.call!("consent.forget", { src: props.src, prefixes: props.forget, reload: !saving })
+				},
+		)
+		<></>
+	}
+}

@@ -1,0 +1,71 @@
+import pf.Html
+import pf.Solid exposing [use_context!]
+import consent.Consent
+import Consented
+import ConsentChoices
+
+## The banner that asks: the app's own words (`title`, and what it tracks and why as its children,
+## with a link to its privacy page), then the answers (`ConsentChoices`). At the bottom of the page
+## while a purpose is unanswered, or the person opened it again (`Consented.Store`'s `reopen!`);
+## gone once they answer. Without a script its buttons post their form, and the page comes back
+## without it.
+##
+##     <ConsentBanner title="Cookies" action={Endpoint.url_of(Api.post_consent({}))} accept="Allow all" reject="Only necessary">
+##         We'd like to count visits and record sessions to make the app better. <a href="/privacy">More</a>
+##     </ConsentBanner>
+ConsentBanner := [].{
+
+	Props := { title : Str, action : Str, accept : Str, reject : Str, save : Str ?? "Save choices", labels : List((Consent.Purpose, Str)) ?? [], children : List(Html) }
+
+	view! : Props => Html
+	view! = |props| {
+		{ asking!, .. } = use_context!(Consented.consent_context)
+		<>
+			{if asking!() {
+				<aside class="consent-banner" aria-labelledby="consent-banner-title">
+					<h2 id="consent-banner-title">{props.title}</h2>
+					<p>{...props.children}</p>
+					<ConsentChoices action={props.action} accept={props.accept} reject={props.reject} save={props.save} labels={props.labels} />
+				</aside>
+			}}
+		</>
+	}
+
+	<style>
+		/* A card at the bottom of the page, over it but out of the way: in the corner on a wide
+		   screen, across the bottom on a phone. Its colours are the page's (`Canvas`, `CanvasText`),
+		   so it fits light and dark; an app restyles it from its own stylesheet. */
+		.consent-banner {
+			position: fixed;
+			right: 1rem;
+			bottom: 1rem;
+			z-index: 20;
+			max-width: 28rem;
+			padding: 1rem 1.25rem 1.25rem;
+			border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+			border-radius: 1rem;
+			background: Canvas;
+			box-shadow: 0 12px 40px rgb(0 0 0 / 0.18);
+			color: CanvasText;
+		}
+
+		h2 {
+			margin: 0 0 0.4rem;
+			font-size: 1.1rem;
+		}
+
+		p {
+			margin: 0 0 1rem;
+			font-size: 0.95rem;
+		}
+
+		@media (max-width: 30rem) {
+			.consent-banner {
+				right: 0.5rem;
+				bottom: 0.5rem;
+				left: 0.5rem;
+				max-width: none;
+			}
+		}
+	</style>
+}

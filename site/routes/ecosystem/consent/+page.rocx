@@ -1,0 +1,148 @@
+import pf.Html
+import ../../../Ui/Code
+import ../../../Ui/Heading
+import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
+import ../../../Generated/Paths
+import ../../../Generated/Sources
+
+## The consent package: when an app needs it, installing it, cookie or account, the components, the
+## server's check, what happens on a phone, and what it doesn't do yet. Its code is the package's
+## example's (packages/consent/example).
+meta = {
+	title: "Consent",
+	description: "The consent package for Roc Solid apps: a banner that asks before analytics, replay or ads run, the answer kept in a cookie or on the account, and scripts loaded only once their purpose is granted.",
+	toc: [
+		{ id: "when", label: "When you need it" },
+		{ id: "install", label: "Installing" },
+		{ id: "keep", label: "Cookie or account" },
+		{ id: "page", label: "In a page" },
+		{ id: "server", label: "On the server" },
+		{ id: "right", label: "What it gets right" },
+		{ id: "phone", label: "On a phone" },
+		{ id: "limits", label: "Not yet" },
+	],
+}
+
+view! = |_|
+	<>
+		<NoHydration>
+			<PageHero
+				kicker={[<>{"The ecosystem · "}</>, <code>packages/consent</code>]}
+				title="Ask before you track"
+			>
+				A banner that asks until the reader answers, the answer kept in a cookie or on their account, and
+				third-party scripts that load only once their purpose is granted.
+
+			</PageHero>
+
+			<Heading id="when">When you need it</Heading>
+			<p>
+				Only when a page runs something on the visitor's device for a purpose the app doesn't need to work.
+				The <a href={Paths.ecosystem_posthog}>PostHog</a> package's tracking needs no banner: it counts from
+				the server, sets no cookie and runs no script in the page, and an unknown visitor is a hash that
+				changes every day. An app needs consent once it adds posthog-js for session replay, an ad pixel, or
+				an embed that follows its viewers. The session cookie and Stripe's hosted Checkout are needed to work,
+				and are never asked about. (This is the usual reading of the EU's rules, not legal advice.)
+			</p>
+			<p>
+				An app asks about some of three purposes, <code>Consent.Purpose</code>: <code>Analytics</code>
+				(product analytics, replay), <code>Marketing</code> (ad pixels, embeds that follow people) and
+				<code>Preferences</code> (what a third party remembers, a chat widget's). They are the usual
+				categories, the same as Google's Consent Mode.
+			</p>
+
+			<Heading id="install">Installing</Heading>
+			<p>
+				Name the package in the app's header, say once what the app asks about, and list the plugin, which
+				serves the script that loads and forgets third-party scripts:
+			</p>
+			<Code title={Sources.consent_privacy.file} source={Sources.consent_privacy.rocx} />
+			<Code title={Sources.consent_main.file} source={Sources.consent_main.rocx} />
+			<p>
+				A route takes the answers, behind the middleware that knows who is signed in (<code>User(id)</code>,
+				or <code>Nobody</code>: the union packages/guard, posthog, push and flags take too). Put it anywhere
+				but <code>routes/consent/</code>, whose module rocx would name <code>ConsentServer</code>, as the
+				package's is.
+			</p>
+			<Code title={Sources.consent_route.file} source={Sources.consent_route.rocx} />
+
+			<Heading id="keep">Cookie or account</Heading>
+			<p>
+				The config's <code>keep</code> says where an answer is kept. <code>Cookie</code>: in the
+				<code>consent</code> cookie alone, this browser's, with nothing to store. <code>Account</code>: on the
+				signed-in person's account too, in the plugin's <code>consent_choices</code> table, so the app needs a
+				database. Their answer then follows them to every browser they sign in on.
+			</p>
+			<ul>
+				<li>The latest answer holds: someone who says no on their phone has said no on their laptop too.</li>
+				<li>An answer given before signing in is copied to the account once they sign in.</li>
+				<li>A browser whose cookie is behind the account's sends the account's answer back as the page starts, so its cookie catches up.</li>
+				<li>Signed out, a browser has its own answer again: a new person on a shared computer is asked.</li>
+				<li><code>{"ConsentServer.forget!(who)"}</code> removes an account's answer, for an account that is deleted.</li>
+			</ul>
+			<p>
+				An answer holds for <code>max_age_days</code>, and only under the config's <code>version</code>: raise
+				it when what a purpose covers changes, and everyone is asked again. The cookie is
+				<code>HttpOnly</code> and <code>SameSite=Lax</code>; <code>CONSENT_COOKIE_DOMAIN</code>
+				(<code>example.com</code>) shares it with the site's subdomains.
+			</p>
+
+			<Heading id="page">In a page</Heading>
+			<p>
+				The root layout makes the store from the route's GET, read as the page renders, so a page that needs
+				no banner never shows one, and gives it to everything inside. The components read it:
+			</p>
+			<Code title={Sources.consent_layout.file} source={Sources.consent_layout.rocx} />
+			<Code title={Sources.consent_page.file} source={Sources.consent_page.rocx} />
+			<TableWrap>
+				<table>
+					<thead>
+						<tr><th>Component</th><th>What it does</th></tr>
+					</thead>
+					<tbody>
+						<tr><td><code>Consented</code></td><td><code>{"store!({ state, endpoint })"}</code> makes the store; <code>{"<Consented purpose fallback>"}</code> shows its children only to those who granted the purpose</td></tr>
+						<tr><td><code>ConsentBanner</code></td><td>the banner: its <code>title</code>, your words as its children, then the answers; shown while a purpose is unanswered, or after <code>{"reopen!()"}</code></td></tr>
+						<tr><td><code>ConsentChoices</code></td><td>the answers alone, for a privacy page: allow all, allow none, and a box for each purpose when there are several</td></tr>
+						<tr><td><code>ConsentScript</code></td><td>loads <code>src</code> once <code>purpose</code> is granted; otherwise removes the cookies and storage keys that start with one of <code>forget</code></td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				The banner uses the page's colours (<code>Canvas</code>, <code>CanvasText</code>), so it fits light and
+				dark. Its classes are <code>consent-banner</code> and <code>consent-choices</code>, for your own
+				stylesheet. An app that starts a script its own way (identifying a person to posthog-js, say) reads
+				<code>{"state!()"}</code> from the context in an effect, as <code>ConsentScript</code> does.
+			</p>
+
+			<Heading id="server">On the server</Heading>
+			<p>
+				<code>{"ConsentServer.granted!(config, request, who, purpose)"}</code> is what a middleware or an
+				endpoint asks before it tracks from the server; <code>choice!</code> says <code>Unasked</code>,
+				<code>Granted</code> or <code>Denied</code>.
+			</p>
+			<Code title={Sources.consent_tracked.file} source={Sources.consent_tracked.rocx} />
+
+			<Heading id="right">What it gets right</Heading>
+			<ul>
+				<li>Nothing said is no: a purpose is granted only once someone granted it.</li>
+				<li>The banner works without a script: its buttons post a form, and the page comes back without it. The post goes back to the page's path on this site, never to another site.</li>
+				<li>Refusing is as easy as allowing: the buttons look the same, and the banner opens again from your "Privacy settings" button.</li>
+				<li>A refusal removes what the purpose's scripts kept. A script that already ran can't be unloaded, so the page loads again without it, once the answer has reached the server.</li>
+			</ul>
+
+			<Heading id="phone">On a phone</Heading>
+			<p>
+				Not tried on a phone yet. The banner and <code>{"<Consented>"}</code> are markup the phone draws from the
+				same state. <code>{"<ConsentScript>"}</code> does nothing there: a phone runs no page scripts, and its
+				two calls have no native half.
+			</p>
+
+			<Heading id="limits">Not yet</Heading>
+			<ul>
+				<li>Google's Consent Mode signals, for an app with Google's tags.</li>
+				<li>A record of every answer over time: the account keeps the latest.</li>
+				<li>Purposes beyond the three.</li>
+			</ul>
+		</NoHydration>
+	</>

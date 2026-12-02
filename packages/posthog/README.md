@@ -16,8 +16,10 @@ so they are counted for a day and never followed further, and make no person in 
 the address nor the browser's words are kept, and PostHog's own look-up of a place is off
 (`$geoip_disable`).
 
-A page that runs posthog-js (for session replay, with the reader's consent) has its errors tied
-to the person and the session posthog-js has, so an issue in PostHog links to the replay.
+A page that runs posthog-js (for session replay, with the reader's consent: packages/consent's
+`<ConsentScript>` loads it once they allow it) has its errors tied to the person and the session
+posthog-js has, so an issue in PostHog links to the replay. The server-side tracking above needs
+no consent banner.
 
 And it sends a model's calls to [PostHog's AI observability](https://posthog.com/docs/ai-observability),
 from the spans packages/ai records (the server platform's `Trace`, D-199), with nothing for the app

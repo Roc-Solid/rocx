@@ -1,0 +1,11 @@
+import pf.Html
+import pf.Endpoint
+import consent.ConsentChoices
+import ../../Generated/Api
+
+view! = |_|
+	<section>
+		<h1>Privacy</h1>
+		<p>Acme counts visits only if you allow analytics, and shows videos from another site only if you allow marketing.</p>
+		<ConsentChoices action={Endpoint.url_of(Api.post_api_consent({}))} accept="Allow all" reject="Only necessary" labels={[(Analytics, "Analytics"), (Marketing, "Marketing")]} />
+	</section>

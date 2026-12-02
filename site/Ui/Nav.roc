@@ -136,6 +136,7 @@ Nav := [].{
 				pages: [
 					{ path: Paths.ecosystem_otel, label: "OpenTelemetry", blurb: "Request timings, the app's metrics and traces over OTLP; logs for a collector" },
 					{ path: Paths.ecosystem_posthog, label: "PostHog", blurb: "Errors as PostHog issues, and what people do as events, from the server" },
+					{ path: Paths.ecosystem_consent, label: "Consent", blurb: "A banner that asks before analytics or ads run, kept in a cookie or on the account: a plugin" },
 				],
 			},
 		],

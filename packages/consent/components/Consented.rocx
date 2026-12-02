@@ -1,0 +1,73 @@
+import pf.Html
+import pf.Context
+import pf.Endpoint
+import pf.Router exposing [use_action!, use_submissions!]
+import pf.Solid exposing [create_effect!, create_signal!, use_context!]
+import consent.Consent
+
+## What a person said about being tracked, for everything under the layout, as a Solid context; and,
+## as a component, what is shown only to those who granted a purpose (a video that follows its
+## viewers, a map), `fallback` to anyone else.
+##
+##     # the root layout: the store, from the app's GET, given to everything inside
+##     consent = Consented.store!({ state: Api.get_api_consent({}).read!(), endpoint: Api.post_api_consent({}) })
+##     <ConsentContext value={consent}>…<ConsentBanner …>…</ConsentBanner></ConsentContext>
+##
+##     # anywhere under it
+##     <Consented purpose={Marketing} fallback={<p>The video needs your OK to marketing cookies.</p>}>
+##         <iframe src="https://www.youtube-nocookie.com/embed/…" title="Launch" />
+##     </Consented>
+##
+## A page with no store above it grants nothing and never asks.
+Consented := [].{
+
+	## What the context holds: what was said (`state!`), whether the banner shows (`asking!`: a
+	## purpose is unanswered, or the person opened it again), a way to answer (`choose!`: shown at
+	## once, and posted), whether an answer is still on its way to the server (`saving!`), and a way
+	## to open the banner again (`reopen!`, a "Privacy settings" button's).
+	Store : { state! : () => Consent.State, asking! : () => Bool, choose! : Consent.Answer => {}, saving! : () => Bool, reopen! : () => {} }
+
+	consent_context : Context(Store)
+	consent_context = create_context(silent)
+
+	## A store, from what the server said as the page rendered (`state`, the app's GET), and where an
+	## answer is kept (`endpoint`, the app's POST, sent as an action). When this browser's cookie is
+	## behind the account's (`resync`), the page sends the account's answer back at once.
+	store! : { state : Consent.State, endpoint : Endpoint(context, Consent.Answer, result) } => Store
+	store! = |{ state, endpoint }| {
+		save! = use_action!(endpoint)
+		sent = use_submissions!(endpoint)
+		(state!, set_state!) = create_signal!(state)
+		(open!, set_open!) = create_signal!(Bool.False)
+		create_effect!(
+			|| state!(),
+			|now|
+				if now.resync {
+					set_state!({ ..now, resync: Bool.False })
+					save!(Consent.again(now))
+				},
+		)
+		# Sent first, so that what reacts to the answer sees it on its way (`saving!`).
+		choose! = |answer| {
+			save!(answer)
+			set_state!(Consent.chosen(state!(), answer))
+			set_open!(Bool.False)
+		}
+		asking! = || open!() or Consent.asking(state!())
+		saving! = || sent.pending!()
+		reopen! = || set_open!(Bool.True)
+		{ state!: state!, asking!: asking!, choose!: choose!, saving!: saving!, reopen!: reopen! }
+	}
+
+	Props := { purpose : Consent.Purpose, fallback : Html ?? <></>, children : List(Html) }
+
+	view! : Props => Html
+	view! = |props| {
+		{ state!, .. } = use_context!(consent_context)
+		<>{if (Consent.granted(state!(), props.purpose)) <>{...props.children}</> else props.fallback}</>
+	}
+}
+
+## The store where no layout gave one: nothing asked, nothing granted.
+silent : Consented.Store
+silent = { state!: || Consent.silent, asking!: || Bool.False, choose!: |_| {}, saving!: || Bool.False, reopen!: || {} }

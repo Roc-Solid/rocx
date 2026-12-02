@@ -395,6 +395,12 @@
 			"hosts : ",
 			"ips : "
 		] },
+		{ "name": "consent_privacy", "file": "packages/consent/example/Privacy.roc" },
+		{ "name": "consent_main", "file": "packages/consent/example/main.roc" },
+		{ "name": "consent_route", "file": "packages/consent/example/routes/api/consent/+server.roc" },
+		{ "name": "consent_layout", "file": "packages/consent/example/routes/+layout.rocx" },
+		{ "name": "consent_page", "file": "packages/consent/example/routes/+page.rocx" },
+		{ "name": "consent_tracked", "file": "packages/consent/example/routes/tracked/+server.roc" },
 		{ "name": "flags_rule", "file": "site/Demos/FlagsRules.rocx", "picks": [
 			["import flags.Flag", "import flags.Flags"],
 			["## On for ada, for anyone in staff", "## development, on for everyone.", "new_checkout : Flag", "new_checkout = ", ".in_env("]

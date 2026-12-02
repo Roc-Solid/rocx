@@ -282,9 +282,10 @@ view! = |_|
 				every event says <code>$geoip_disable</code>, since the address PostHog sees is the server's.
 			</p>
 			<p>
-				A page that also runs posthog-js (session replay, with the reader's consent) has its errors tied to the
-				person and the session posthog-js has: the script sends both, and the error in PostHog links to the
-				replay.
+				A page that also runs posthog-js (session replay, with the reader's consent, which the
+				<a href={Paths.ecosystem_consent}>consent</a> package asks for) has its errors tied to the person and the
+				session posthog-js has: the script sends both, and the error in PostHog links to the replay. The
+				tracking from the server needs no consent banner.
 			</p>
 
 			<Heading id="ai">AI observability</Heading>

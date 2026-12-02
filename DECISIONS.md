@@ -13687,3 +13687,101 @@ example at `--opt=speed`, no failures); just compiler-bugs; each repro run again
 with the build fix and against the pin.
 
 **Reversible:** yes. The pin goes back to 4abc379d9a and `roc_commit` to f79ae91d2f.
+## D-213 packages/consent: asking before an app tracks, kept in a cookie or on the account
+
+**Status.** Current (2026-12-02).
+
+The maintainer wants apps to reach production quickly with analytics, consent, payments and
+sign-in that work end to end, and asked for a consent package that two apps of theirs would use.
+Whether choices follow the person is picked when the plugin is listed.
+
+**Context.**
+
+- packages/posthog tracks from the server with no cookie and no script in the page, so an app
+  that uses it alone needs no banner. Once an app runs something on the visitor's device for a
+  purpose it doesn't need to work (posthog-js for session replay, an ad pixel, an embed that
+  follows its viewers), it has to ask first.
+- One app had already written it for itself: a `Choice` union with its JSON boilerplate, a cookie,
+  a GET and a POST, a banner and its two buttons, and page JS that started and stopped PostHog.
+  Each app that needs replay or a pixel would write it again, and asking properly has six parts
+  that are easy to get one of wrong: nothing said is no; the banner works without a script; no
+  flash (the server knows the answer as it renders); refusing as easy as allowing, and a way to
+  change one's mind; an answer that expires and is asked again when the question changes; and,
+  shared across subdomains, the cookie's domain.
+- A Solid context's value has one type (`create_context` makes a value, and a value can't be
+  generic), so a store of the app's own purpose union can't be the package's context.
+
+**Options.**
+
+1. Where it lives: (a) in each app; (b) in packages/posthog; (c) a package of its own, for any
+   script.
+2. The purposes: (a) the app's own tag union, named by a function it gives; (b) a fixed union,
+   `[Analytics, Marketing, Preferences]`, the usual categories, of which an app lists those it
+   asks about.
+3. Where an answer is kept: (a) the cookie alone; (b) on the account too; (c) either, picked in
+   the config the plugin is given.
+4. Taking back a script that already ran: (a) a stop function each script's page JS provides;
+   (b) the page loaded again, once the answer has reached the server; (c) nothing until the next
+   page.
+
+**Choice.** 1c, 2b, 3c, 4b.
+
+**API.**
+
+```roc
+# Privacy.roc, the app's
+consent : Consent.Config
+consent = { purposes: [Analytics, Marketing], version: 1, keep: Cookie, max_age_days: 182 }
+
+plugins: [ConsentServer.plugin(Privacy.consent)]          # keep: Account adds consent_choices
+
+# routes/api/consent/+server.roc
+get! = |{ request, context, .. }| Ok(ConsentServer.state!(Privacy.consent, request, context.user))
+post! = |{ request, context, body, .. }| Ok(ConsentServer.choose_route!(Privacy.consent, request, context.user, body))
+
+# the root layout
+consent = Consented.store!({ state: Api.get_api_consent({}).read!(), endpoint: Api.post_api_consent({}) })
+<ConsentContext value={consent}>
+    <ConsentScript purpose={Analytics} src="/analytics.js" forget={["ph_"]} />
+    <ConsentBanner title="Cookies" action={…} accept="Allow all" reject="Only necessary">…</ConsentBanner>
+</ConsentContext>
+
+ConsentServer.granted!(Privacy.consent, request, context.user, Analytics)   # before the server tracks
+```
+
+The cookie is `consent=v=1;at=<ms>;Analytics=1;Marketing=0`, `HttpOnly`, `SameSite=Lax`, for
+`max_age_days`; `CONSENT_COOKIE_DOMAIN` shares it with subdomains. `Consent.Answer` is
+`{ answer : [All, None, Picked], granted : List(Purpose) }`, the same record as a form's fields and
+as JSON.
+
+**Why.**
+
+- 1c: what has to be right is the same for PostHog's replay, a pixel and an embed. posthog keeps
+  its server-side tracking, which needs no consent, and an app wraps its page script in
+  `<ConsentScript>`. It needs nothing of the platforms: a cookie, two handlers, components and a
+  plugin's script.
+- 2b: Roc forces it (the context's one type). The three categories are the ones consent tools and
+  Google's Consent Mode use, so mapping to the latter later is direct, and a typo in a purpose is a
+  compile error.
+- 3c: the cookie alone needs no table and works for everyone. On the account, a choice follows the
+  person, and a stored record with its time helps show that consent was given (GDPR art. 7(1)). The
+  latest answer wins, so a refusal on one browser is a refusal on all; a cookie behind the account
+  is brought up to date by the page (`resync`), and an answer given before signing in is copied to
+  the account.
+- 4b: a script can't be unloaded, and asking each script for a stop function puts the burden on
+  every app. The reload waits for the POST (`Submissions.pending!`), so the page that comes back
+  has the new cookie and doesn't load the script again.
+- A form's post goes back to the path of its `Referer` on this site, never another site's.
+
+**Costs.** Purposes beyond the three need a new package version. Withdrawing reloads the page. An
+app's own start and stop (identifying a person to posthog-js, say) reads `Consented.Store`'s
+`state!` in an effect of its own, as `ConsentScript` does.
+
+**Reversible:** yes. An app removes the plugin, the route and the components; the cookie expires.
+
+**Tests.** packages/consent/example/test/consent.test.mjs (over HTTP: no answer is no, a form
+without a script, the cookie's attributes, refusals, the `Referer`, an old version, the account's
+answer across browsers with the latest winning, an answer copied to the account at sign-in; in
+Chromium and Gecko: the script loaded once allowed, withdrawn from the settings with what it kept
+removed, one purpose ticked), `Consent.roc`'s and `ConsentServer.roc`'s expects, `rocx check` of
+the example.

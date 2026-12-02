@@ -1,0 +1,100 @@
+import pf.Html
+import pf.Solid exposing [create_signal!, untrack!, use_context!]
+import consent.Consent
+import Consented
+
+## The answers a person can give, as one form posting to the app's POST (`action`), so they work
+## without a script: allow all, allow none, and, when the app asks about more than one purpose, a
+## box for each and a button to save those. Allowing and refusing are equally plain: neither is the
+## easier one. With a script a click is the store's (`Consented`), which acts at once. In the banner
+## (`ConsentBanner`), and on a privacy page to change an answer.
+##
+##     <ConsentChoices action={Endpoint.url_of(Api.post_consent({}))} accept="Allow all" reject="Only necessary"
+##         save="Save choices" labels={[(Analytics, "Analytics"), (Marketing, "Marketing")]} />
+ConsentChoices := [].{
+
+	## `labels` names each purpose's box (a purpose without one is named as the package names it);
+	## `save` is the button for the boxes.
+	Props := { action : Str, accept : Str, reject : Str, save : Str ?? "Save choices", labels : List((Consent.Purpose, Str)) ?? [] }
+
+	view! : Props => Html
+	view! = |props| {
+		{ state!, choose!, .. } = use_context!(Consented.consent_context)
+		# The purposes never change while the page runs; the boxes start as the answer was.
+		purposes = untrack!(|| state!().purposes)
+		(picked!, set_picked!) = create_signal!(untrack!(|| state!().said.keep_if(|said| said.granted).map(|said| said.purpose)))
+		label = |purpose|
+			match props.labels.find_first(|(each, _)| each == purpose) {
+				Ok((_, text)) => text
+				Err(_) => Consent.name(purpose)
+			}
+		toggle! = |purpose, on|
+			set_picked!(if (on) picked!().append(purpose) else picked!().drop_if(|each| each == purpose))
+		<form class="consent-choices" method="post" action={props.action}>
+			{if purposes.len() > 1 {
+				<fieldset>
+					{...purposes.map(|purpose|
+						<label key={Consent.name(purpose)}>
+							<input type="checkbox" name="granted" value={Consent.name(purpose)} checked={picked!().contains(purpose)} on:change.checked={|on| toggle!(purpose, on)} />
+							{label(purpose)}
+						</label>
+					)}
+				</fieldset>
+			}}
+			<div class="consent-buttons">
+				<button type="submit" name="answer" value="None" on:click.prevent={|| choose!({ answer: None, granted: [] })}>{props.reject}</button>
+				{if purposes.len() > 1 {
+					<button type="submit" name="answer" value="Picked" on:click.prevent={|| choose!({ answer: Picked, granted: picked!() })}>{props.save}</button>
+				}}
+				<button type="submit" name="answer" value="All" on:click.prevent={|| choose!({ answer: All, granted: [] })}>{props.accept}</button>
+			</div>
+		</form>
+	}
+
+	<style>
+		.consent-choices {
+			display: grid;
+			gap: 0.75rem;
+			margin: 0;
+		}
+
+		fieldset {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.5rem 1rem;
+			margin: 0;
+			padding: 0;
+			border: 0;
+		}
+
+		label {
+			display: inline-flex;
+			gap: 0.4rem;
+			align-items: center;
+		}
+
+		.consent-buttons {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.5rem;
+		}
+
+		/* Every answer looks the same: none is the easier one. */
+		button {
+			flex: 1 1 8rem;
+			padding: 0.55rem 1rem;
+			border: 1.5px solid currentColor;
+			border-radius: 999px;
+			background: transparent;
+			color: inherit;
+			font: inherit;
+			font-weight: 600;
+			cursor: pointer;
+		}
+
+		button:focus-visible {
+			outline: 3px solid Highlight;
+			outline-offset: 2px;
+		}
+	</style>
+}
