@@ -152,7 +152,7 @@ view! = |_|
 			<p>
 				An app's page posts to its endpoint instead, with no <code>on:submit</code>. A
 				<code>{"<select>"}</code> has no component: hand its changes to the live form, as here for a plan
-				(<code>{"Form.choice(\"plan\", [(\"free\", Free), (\"pro\", Pro)])"}</code>).
+				(<code>{"Form.choice(\"plan\", [{ name: \"free\", value: Free }, …])"}</code>).
 				<code>pending!()</code> is true while the form is on its way:
 			</p>
 			<Code title="routes/signup/+page.rocx, in part" source={signup_page} numbers={Bool.False} />
@@ -180,7 +180,7 @@ view! = |_|
 			</ul>
 			<p>
 				An edit form starts filled in:
-				<code>{"LiveForm.filled!(TaskForm.editing, save, [(\"title\", task.title), (\"notes\", task.notes)])"}</code>.
+				<code>{"LiveForm.filled!(TaskForm.editing, save, [{ name: \"title\", value: task.title }, …])"}</code>.
 				From a handler, <code>live.reset!()</code> puts back what the form started with and forgets every
 				issue, keeping the inputs and focus (Start again, in the demo).
 			</p>
@@ -231,7 +231,7 @@ view! = |_|
 						<tr><td><code>Value.int(checks)</code></td><td><code>I64</code>: <code>42</code>, <code>-3</code>, <code>+7</code>, with white space around it allowed</td><td><code>Min(n)</code>, <code>Max(n)</code>, <code>Step(n)</code> (counted from the <code>Min</code>, or from 0, as a browser's <code>step</code> is)</td></tr>
 						<tr><td><code>Value.dec(checks)</code></td><td><code>Dec</code>: <code>2.5</code>, <code>.5</code>, <code>-0.75</code>; a <code>.</code> before the decimals, no exponent</td><td><code>Min(x)</code>, <code>Max(x)</code>, <code>Step(x)</code></td></tr>
 						<tr><td><code>Value.checkbox(checks)</code></td><td><code>Bool</code>: sent or not</td><td><code>[Required]</code>: it must be ticked</td></tr>
-						<tr><td><code>Value.choice(options)</code></td><td>what the chosen option stands for: <code>{"[(\"free\", Free), (\"pro\", Pro)]"}</code> reads <code>"pro"</code> as <code>Pro</code></td><td>one of them</td></tr>
+						<tr><td><code>Value.choice(options)</code></td><td>what the chosen option stands for: <code>{"[{ name: \"pro\", value: Pro }, …]"}</code> reads <code>"pro"</code> as <code>Pro</code></td><td>one of them</td></tr>
 						<tr><td><code>Value.date(checks)</code></td><td>a <code>Date</code> (<a href={Paths.ecosystem_time}>packages/time</a>'s): <code>2026-11-21</code></td><td><code>Min("2026-01-01")</code>, <code>Max(…)</code></td></tr>
 					</tbody>
 				</table>
@@ -377,7 +377,7 @@ view! = |_|
 					<tbody>
 						<tr><td><code>{"<TextField>"}</code></td><td><code>live</code>, <code>name</code>, <code>label</code>; <code>hint</code> (shown under the label, and read with the input), <code>type</code> (the input's, when its checks don't give one: <code>tel</code>, <code>search</code>), <code>autocomplete</code></td></tr>
 						<tr><td><code>{"<CheckboxField>"}</code></td><td><code>live</code>, <code>name</code>, <code>label</code></td></tr>
-						<tr><td><code>{"<IssueSummary>"}</code></td><td><code>live</code>, <code>title</code>: once the form is sent and has issues, a list of them, each a link to its field (<code>role="alert"</code>); <code>labels</code> (<code>{"[(\"name\", \"Name\")]"}</code>), the fields' labels by name, so a link says which field it is about (<code>Name: Fill this in</code>)</td></tr>
+						<tr><td><code>{"<IssueSummary>"}</code></td><td><code>live</code>, <code>title</code>: once the form is sent and has issues, a list of them, each a link to its field (<code>role="alert"</code>); <code>labels</code> (<code>{"[{ name: \"name\", value: \"Name\" }]"}</code>), the fields' labels by name, so a link says which field it is about (<code>Name: Fill this in</code>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -399,7 +399,7 @@ view! = |_|
 					<thead><tr><th>LiveForm</th><th>What it is</th></tr></thead>
 					<tbody>
 						<tr><td><code>LiveForm.of!(form, endpoint)</code></td><td>a live form that posts to <code>endpoint</code>, empty</td></tr>
-						<tr><td><code>LiveForm.filled!(form, endpoint, values)</code></td><td>the same, starting with <code>values</code> typed in, field by field: an edit form's record as it is now, <code>{"[(\"title\", task.title), (\"notes\", task.notes)]"}</code>. A ticked box is <code>{"(\"done\", \"on\")"}</code>; leave out one that isn't</td></tr>
+						<tr><td><code>LiveForm.filled!(form, endpoint, values)</code></td><td>the same, starting with <code>values</code> typed in, field by field: an edit form's record as it is now, <code>{"[{ name: \"title\", value: task.title }, …]"}</code>. A ticked box is <code>{"{ name: \"done\", value: \"on\" }"}</code>; leave out one that isn't</td></tr>
 						<tr><td><code>LiveForm.local!(form)</code>, <code>local_filled!(form, values)</code></td><td>a live form that posts nowhere, for an <code>on:submit</code> handler that shows every issue (<code>show_all!</code>) and reads the form (<code>form.parse(live.fields!())</code>), then sends it itself (<code>Api.x(params).send!(arg)</code>) or keeps it in the browser</td></tr>
 						<tr><td><code>live.reset!()</code></td><td>from a handler: starts afresh where it is. What it started with is typed in again, no field is left, nothing is sent, and the endpoint's answer is forgotten, so no issue shows. The inputs stay, and so does focus</td></tr>
 						<tr><td><code>live.accepted!()</code></td><td>whether the endpoint accepted what the runtime last sent (answered with its result, not a refusal), until <code>reset!</code>: a "Saved" to show. The live form starts afresh as the runtime empties the form then</td></tr>

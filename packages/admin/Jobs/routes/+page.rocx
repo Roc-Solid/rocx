@@ -37,7 +37,7 @@ view! = |_| {
 	before! = || I64.from_str(JobsView.param(filters!(), "before")) ?? 0
 	overview! = || state!() == Any and kind!().is_empty() and before!() == 0
 	link = |params| "${Paths.root}${JobsView.query(params)}"
-	here! = || link([("state", state_name!()), ("kind", kind!()), ("before", if (before!() == 0) "" else before!().to_str())])
+	here! = || link([{ name: "state", value: state_name!() }, { name: "kind", value: kind!() }, { name: "before", value: if (before!() == 0) "" else before!().to_str() }])
 	# The server's clock, counted on a second at a time from when its data came.
 	(seconds!, set_seconds!) = create_signal!(0.I64)
 	create_effect!(
@@ -101,13 +101,13 @@ view! = |_| {
 			<NavLink href={Paths.root} icon="overview" tone="accent" count="" on={state!() == Any and kind!().is_empty()}>Overview</NavLink>
 			<p class="nav-label">States</p>
 			{...JobsView.states.map(|each|
-				<NavLink key={JobsView.state_name(each)} href={link([("state", JobsView.state_name(each))])} icon="" tone={if (each == Failed and count!("", Only(each)) == 0) "neutral" else JobsView.tone(each)} count={count!("", Only(each)).to_str()} on={kind!().is_empty() and state!() == Only(each)}>{JobsView.state_label(each)}</NavLink>
+				<NavLink key={JobsView.state_name(each)} href={link([{ name: "state", value: JobsView.state_name(each) }])} icon="" tone={if (each == Failed and count!("", Only(each)) == 0) "neutral" else JobsView.tone(each)} count={count!("", Only(each)).to_str()} on={kind!().is_empty() and state!() == Only(each)}>{JobsView.state_label(each)}</NavLink>
 			)}
 			{if !JobsView.kind_names(data!().kinds, data!().counts).is_empty() {
 				<p class="nav-label">Kinds</p>
 			}}
 			{...JobsView.kind_names(data!().kinds, data!().counts).map(|name|
-				<NavLink key={name} href={link([("kind", name)])} icon="layers" tone="neutral" count={count!(name, Any).to_str()} on={kind!() == name}><code>{name}</code></NavLink>
+				<NavLink key={name} href={link([{ name: "kind", value: name }])} icon="layers" tone="neutral" count={count!(name, Any).to_str()} on={kind!() == name}><code>{name}</code></NavLink>
 			)}
 		</Side>
 		<main>
@@ -141,7 +141,7 @@ view! = |_| {
 			}}
 			<nav class="metrics" aria-label="States">
 				{...[Any].concat(JobsView.states.map(|each| Only(each))).map(|wanted|
-					<a key={JobsView.asked_name(wanted)} class={"metric${match wanted { Any => "" Only(shown) => " tone-${JobsView.tone(shown)}" }}${if (count!(kind!(), wanted) == 0) " zero" else ""}"} href={link([("state", JobsView.asked_name(wanted)), ("kind", kind!())])} aria-current??={if (wanted == state!()) "page" else ""}>
+					<a key={JobsView.asked_name(wanted)} class={"metric${match wanted { Any => "" Only(shown) => " tone-${JobsView.tone(shown)}" }}${if (count!(kind!(), wanted) == 0) " zero" else ""}"} href={link([{ name: "state", value: JobsView.asked_name(wanted) }, { name: "kind", value: kind!() }])} aria-current??={if (wanted == state!()) "page" else ""}>
 						<span class="metric-label">
 							{if wanted != Any {
 								<i class="dot"></i>
@@ -157,11 +157,11 @@ view! = |_| {
 			</nav>
 			{if overview!() {
 				<div class="grid">
-					<Hour hour={data!().hour} failed_link={link([("state", "failed"), ("kind", kind!())])} />
-					<Failures failures={data!().failures} count={count!("", Only(Failed))} all={link([("state", "failed")])} link={|id| link([("id", id.to_str())])} now!={now!} />
+					<Hour hour={data!().hour} failed_link={link([{ name: "state", value: "failed" }, { name: "kind", value: kind!() }])} />
+					<Failures failures={data!().failures} count={count!("", Only(Failed))} all={link([{ name: "state", value: "failed" }])} link={|id| link([{ name: "id", value: id.to_str() }])} now!={now!} />
 				</div>
 			} else if state!() == Any and before!() == 0 {
-				<Hour hour={data!().hour} failed_link={link([("state", "failed"), ("kind", kind!())])} />
+				<Hour hour={data!().hour} failed_link={link([{ name: "state", value: "failed" }, { name: "kind", value: kind!() }])} />
 			}}
 			{if overview!() {
 				<div class={if (data!().schedules.is_empty()) "" else "grid"}>
@@ -172,7 +172,7 @@ view! = |_| {
 								{...data!().schedules.map(|each|
 									<li key={each.name} class="schedule">
 										<div>
-											<a href={link([("kind", each.job)])}><code>{each.job}</code></a>
+											<a href={link([{ name: "kind", value: each.job }])}><code>{each.job}</code></a>
 											<form class="act" method="post" action={Endpoint.url_of(act)}>
 												<input type="hidden" name="action" value="run_schedule" />
 												<input type="hidden" name="id" value="" />
@@ -202,11 +202,11 @@ view! = |_| {
 				aside={
 					<>
 						{match state!() {
-							Only(shown) => <span class="chip"><span class={"state state-${JobsView.state_name(shown)}"}>{JobsView.state_name(shown)}</span><a href={link([("kind", kind!())])} aria-label="Any state" title="Any state"><Icon name="close" /></a></span>
+							Only(shown) => <span class="chip"><span class={"state state-${JobsView.state_name(shown)}"}>{JobsView.state_name(shown)}</span><a href={link([{ name: "kind", value: kind!() }])} aria-label="Any state" title="Any state"><Icon name="close" /></a></span>
 							Any => <></>
 						}}
 						{if !kind!().is_empty() {
-							<span class="chip"><code>{kind!()}</code><a href={link([("state", state_name!())])} aria-label="Every kind" title="Every kind"><Icon name="close" /></a></span>
+							<span class="chip"><code>{kind!()}</code><a href={link([{ name: "state", value: state_name!() }])} aria-label="Every kind" title="Every kind"><Icon name="close" /></a></span>
 						}}
 					</>
 				}
@@ -225,7 +225,7 @@ view! = |_| {
 								{...data!().jobs.map(|row|
 									<tr key={row.id} class:selected={opened!() == row.id}>
 										<td class="job">
-											<a class="row-link" href={link([("state", state_name!()), ("kind", kind!()), ("before", if (before!() == 0) "" else before!().to_str()), ("id", row.id.to_str())])}><strong>{row.kind}</strong><span>{"#${row.id.to_str()}"}</span></a>
+											<a class="row-link" href={link([{ name: "state", value: state_name!() }, { name: "kind", value: kind!() }, { name: "before", value: if (before!() == 0) "" else before!().to_str() }, { name: "id", value: row.id.to_str() }])}><strong>{row.kind}</strong><span>{"#${row.id.to_str()}"}</span></a>
 											{if !row.last_error.is_empty() {
 												<span class="err" title={row.last_error}>{JobsView.shortened(row.last_error)}</span>
 											}}
@@ -251,10 +251,10 @@ view! = |_| {
 						</span>
 						<span class="pages">
 							{if before!() != 0 {
-								<a class="btn" href={link([("state", state_name!()), ("kind", kind!())])}><Icon name="back" />Newest</a>
+								<a class="btn" href={link([{ name: "state", value: state_name!() }, { name: "kind", value: kind!() }])}><Icon name="back" />Newest</a>
 							}}
 							{match data!().jobs.last() {
-								Ok(last) if data!().jobs.len().to_u64() == data!().per_page => <a class="btn" href={link([("state", state_name!()), ("kind", kind!()), ("before", last.id.to_str())])}>Older<Icon name="next" /></a>
+								Ok(last) if data!().jobs.len().to_u64() == data!().per_page => <a class="btn" href={link([{ name: "state", value: state_name!() }, { name: "kind", value: kind!() }, { name: "before", value: last.id.to_str() }])}>Older<Icon name="next" /></a>
 								_ => <></>
 							}}
 						</span>
@@ -263,7 +263,7 @@ view! = |_| {
 			</Panel>
 		</main>
 		{match job!() {
-			Opened(detail) => <Drawer detail={detail} act={act} close={here!()} now!={now!} kind_link={link([("kind", detail.row.kind)])} />
+			Opened(detail) => <Drawer detail={detail} act={act} close={here!()} now!={now!} kind_link={link([{ name: "kind", value: detail.row.kind }])} />
 			Closed => <></>
 		}}
 	</div>
@@ -357,7 +357,7 @@ Failures := [].{
 ## Each kind (the app's, and any other in the queue), its attempts and time limit, and how many of
 ## its jobs are in each state.
 Kinds := [].{
-	view! : { kinds : List(JobsView.Kind), counts : List(JobsView.Count), link : List((Str, Str)) -> Str } => Html
+	view! : { kinds : List(JobsView.Kind), counts : List(JobsView.Count), link : List({ name : Str, value : Str }) -> Str } => Html
 	view! = |{ kinds, counts, link }| {
 		names! = || JobsView.kind_names(kinds, counts)
 		<>{if !names!().is_empty() {
@@ -374,7 +374,7 @@ Kinds := [].{
 						<tbody>
 							{...names!().map(|name|
 								<tr key={name}>
-									<td><a class="kind-name" href={link([("kind", name)])}><code>{name}</code></a><span class="kind-meta">{JobsView.kind_meta(kinds, name)}</span></td>
+									<td><a class="kind-name" href={link([{ name: "kind", value: name }])}><code>{name}</code></a><span class="kind-meta">{JobsView.kind_meta(kinds, name)}</span></td>
 									<td class="spread">
 										<div class="dist" title={"${JobsView.count_of(counts, name, Any).to_str()} jobs"}>
 											{...JobsView.states.keep_if(|state| JobsView.count_of(counts, name, Only(state)) > 0).map(|state|
@@ -386,7 +386,7 @@ Kinds := [].{
 										if JobsView.count_of(counts, name, Only(state)) == 0 {
 											<td key={JobsView.state_name(state)} class="n count zero">0</td>
 										} else {
-											<td key={JobsView.state_name(state)} class={"n count tone-${JobsView.tone(state)}"}><a href={link([("state", JobsView.state_name(state)), ("kind", name)])}>{JobsView.count_of(counts, name, Only(state)).to_str()}</a></td>
+											<td key={JobsView.state_name(state)} class={"n count tone-${JobsView.tone(state)}"}><a href={link([{ name: "state", value: JobsView.state_name(state) }, { name: "kind", value: name }])}>{JobsView.count_of(counts, name, Only(state)).to_str()}</a></td>
 										}
 									)}
 								</tr>
@@ -429,7 +429,7 @@ Drawer := [].{
 		<>
 			<Document on:keydown.Escape={|| navigate!(close)} />
 			<a class="scrim" href={close} tabindex="-1" aria-hidden="true" transition={Transition.fade.ms(180)}></a>
-			<aside class="drawer" role="dialog" aria-labelledby="job-title" transition:in={Transition.style([("transform", "translateX(100%)")]).ms(260).easing("cubic-bezier(.2,0,0,1)")} transition:out={Transition.style([("transform", "translateX(100%)")]).ms(180).easing("cubic-bezier(.4,0,1,1)")}>
+			<aside class="drawer" role="dialog" aria-labelledby="job-title" transition:in={Transition.style([{ name: "transform", value: "translateX(100%)" }]).ms(260).easing("cubic-bezier(.2,0,0,1)")} transition:out={Transition.style([{ name: "transform", value: "translateX(100%)" }]).ms(180).easing("cubic-bezier(.4,0,1,1)")}>
 				<header class="drawer-head">
 					<div>
 						<p class="eyebrow">{"Job #${row!().id.to_str()}"}</p>

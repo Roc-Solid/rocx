@@ -34,19 +34,19 @@ Profile := [].{
 			PlateForm.profile,
 			Api.post_goals({}),
 			[
-				("sex", Plate.sex_key(profile.sex)),
-				("birth_year", profile.birth_year.to_str()),
-				("height_cm", Plate.number(profile.height_cm)),
-				("weight_kg", Plate.number(profile.weight_kg)),
-				("activity", Plate.activity_key(profile.activity)),
-				("goal", Plate.goal_key(profile.goal)),
-				("kcal_target", if (profile.kcal_target > 0.0) Plate.number(profile.kcal_target) else ""),
-				("timezone", profile.timezone),
+				{ name: "sex", value: Plate.sex_key(profile.sex) },
+				{ name: "birth_year", value: profile.birth_year.to_str() },
+				{ name: "height_cm", value: Plate.number(profile.height_cm) },
+				{ name: "weight_kg", value: Plate.number(profile.weight_kg) },
+				{ name: "activity", value: Plate.activity_key(profile.activity) },
+				{ name: "goal", value: Plate.goal_key(profile.goal) },
+				{ name: "kcal_target", value: if (profile.kcal_target > 0.0) Plate.number(profile.kcal_target) else "" },
+				{ name: "timezone", value: profile.timezone },
 			],
 		)
 		# The targets as the form says them now; the saved ones while it says something that isn't a profile.
 		aim! = || {
-			typed = Search.text(Query.given(live.fields!().map(|field| (field.name, field.value))))
+			typed = Search.text(Query.given(live.fields!()))
 			match PlateForm.profile.parse_body(typed) {
 				Ok(changed) => Plate.aim(changed, goals!().year)
 				Err(_) => Plate.aim(goals!().profile, goals!().year)

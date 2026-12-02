@@ -54,8 +54,8 @@ Html :: [
 		OnPoint(Str, Html.Point => {}),
 		OnData(Str, List(Html.DragItem) => {}),
 		OnFiles(Str, List(Html.File) => {}),
-		DragData(List((Str, Str))),
-		DragDataOf(() => List((Str, Str))),
+		DragData(List(Html.DragItem)),
+		DragDataOf(() => List(Html.DragItem)),
 		DragImage(Str),
 		DragImageOf(() => Str),
 		Key(Str),
@@ -497,15 +497,16 @@ Html :: [
 	on_files : Str, (List(Html.File) => {}) -> Attr
 	on_files = |event, handler| OnFiles(event, handler)
 
-	## What the element's drag carries for other pages and programs (`drag:data={[("text/uri-list",
-	## url), ("text/plain", title)]}`), each by its type, put on it as the drag starts: a link dropped in
-	## another tab opens, a title in an editor is typed. A drop on this page reads it with
-	## `on:drop.data`.
-	drag_data : List((Str, Str)) -> Attr
+	## What the element's drag carries for other pages and programs, each by its type, put on it as
+	## the drag starts: a link dropped in another tab opens, a title in an editor is typed. A drop on
+	## this page reads the same items with `on:drop.data`.
+	##
+	##     drag:data={[{ type: "text/uri-list", value: url }, { type: "text/plain", value: title }]}
+	drag_data : List(Html.DragItem) -> Attr
 	drag_data = |items| DragData(items)
 
 	## The same, computed: what it says as the drag starts.
-	drag_data_of : (() => List((Str, Str))) -> Attr
+	drag_data_of : (() => List(Html.DragItem)) -> Attr
 	drag_data_of = |compute| DragDataOf(compute)
 
 	## What a drag of the element shows under the pointer (`drag:image={"ghost-${card.id}"}`): the
@@ -1228,8 +1229,8 @@ attribute! = |tag, attribute|
 		OnPoint(event, handler) => "[\"pt\",${json_str(event)},${keep!(|| handled!(|| handler(point_of(Host.event_value!({})))))}]"
 		OnData(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(drag_items_of(Host.event_value!({})))))},\".data\"]"
 		OnFiles(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(files_of(Host.event_value!({})))))},\".files\"]"
-		DragData(items) => "[\"dd\",\"data\",${json_str(pairs_json(items))}]"
-		DragDataOf(compute) => "[\"ddo\",\"data\",${keep!(|| json_str(pairs_json(compute())))}]"
+		DragData(items) => "[\"dd\",\"data\",${json_str(items_json(items))}]"
+		DragDataOf(compute) => "[\"ddo\",\"data\",${keep!(|| json_str(items_json(compute())))}]"
 		DragImage(id) => "[\"dd\",\"image\",${json_str(id)}]"
 		DragImageOf(compute) => "[\"ddo\",\"image\",${keep!(|| json_str(compute()))}]"
 		Key(id) => "[\"k\",${json_str(id)}]"
@@ -1476,10 +1477,10 @@ files_of = |said|
 expect files_of("[{\"name\":\"a.png\",\"type\":\"image/png\",\"size\":3,\"url\":\"blob:x\"}]") == [{ name: "a.png", type: "image/png", size: 3, url: "blob:x" }]
 
 ## Types and values as the runtime reads a drag's data: `[["text/plain","…"],…]`.
-pairs_json : List((Str, Str)) -> Str
-pairs_json = |items| "[${Str.join_with(items.map(|(kind, value)| "[${json_str(kind)},${json_str(value)}]"), ",")}]"
+items_json : List(Html.DragItem) -> Str
+items_json = |items| "[${Str.join_with(items.map(|item| "[${json_str(item.type)},${json_str(item.value)}]"), ",")}]"
 
-expect pairs_json([("text/plain", "a \"b\"")]) == "[[\"text/plain\",\"a \\\"b\\\"\"]]" and pairs_json([]) == "[]"
+expect items_json([{ type: "text/plain", value: "a \"b\"" }]) == "[[\"text/plain\",\"a \\\"b\\\"\"]]" and items_json([]) == "[]"
 
 ## A style's value, if it is plain: letters, digits, spaces and `.,%#()-+*/`, but no comment
 ## (`/*` or `*/`, which could hide the declarations after it), and no function but one that
@@ -1541,8 +1542,8 @@ url_attributes = ["href", "src", "action", "formaction", "poster", "cite"]
 ## The attributes in which the browser only ever shows a URL as an image: `<img src>`, `<link
 ## href>` (an icon), `<source src>` and `<video poster>`. (`srcset`, `<img>`'s and `<source>`'s, is
 ## never checked: it holds nothing but images.)
-image_attributes : List((Str, Str))
-image_attributes = [("img", "src"), ("link", "href"), ("source", "src"), ("video", "poster")]
+image_attributes : List({ element : Str, attribute : Str })
+image_attributes = [{ element: "img", attribute: "src" }, { element: "link", attribute: "href" }, { element: "source", attribute: "src" }, { element: "video", attribute: "poster" }]
 
 ## An attribute's value on a `tag` element, made safe: a URL that could run script is replaced
 ## with `about:invalid#rocx-unsafe-url`. Allowed anywhere: a relative URL, or http, https, mailto
@@ -1556,7 +1557,7 @@ safe_value : Str, Str, Str -> Str
 safe_value = |tag, name, value| {
 	if !url_attributes.any(|each| name.caseless_ascii_equals(each)) or safe_url(value) {
 		value
-	} else if image_attributes.any(|(element, attribute)| tag.caseless_ascii_equals(element) and name.caseless_ascii_equals(attribute)) and compact(value).starts_with("data:image/") {
+	} else if image_attributes.any(|image| tag.caseless_ascii_equals(image.element) and name.caseless_ascii_equals(image.attribute)) and compact(value).starts_with("data:image/") {
 		value
 	} else {
 		"about:invalid#rocx-unsafe-url"

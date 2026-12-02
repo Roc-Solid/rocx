@@ -31,7 +31,7 @@ import stripe.Stripe
 ## answer. Written by packages/stripe's tests into the app they build; the example has none.
 post! : { request : Server.Request, params : {}, context : {}, body : { payment_intent : Str } } => Try(Str, Endpoint.Refusal)
 post! = |{ body, .. }|
-	match Stripe.post_with!({ path: "/v1/refunds", fields: [("payment_intent", body.payment_intent)], idempotency_key: "refund-\${body.payment_intent}" }) {
+	match Stripe.post_with!({ path: "/v1/refunds", fields: [{ name: "payment_intent", value: body.payment_intent }], idempotency_key: "refund-\${body.payment_intent}" }) {
 		Ok(answer) => Ok(answer)
 		Err(StripeErr(why)) => Err(Status(502, why))
 	}

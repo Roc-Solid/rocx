@@ -85,7 +85,7 @@ Chrome := { child : Child, port : Str, profile : Str, socket : WebSocket }.{
 	## A new tab, at about:blank, with a socket of its own.
 	open! : Chrome => Try(Tab, [Failed(Str)])
 	open! = |chrome| {
-		created = WebSocket.request!(chrome.socket, JsonValue.to_str(Object([("method", String("Target.createTarget")), ("params", Object([("url", String("about:blank"))]))])), 30_000)
+		created = WebSocket.request!(chrome.socket, JsonValue.to_str(Object([{ name: "method", value: String("Target.createTarget") }, { name: "params", value: Object([{ name: "url", value: String("about:blank") }]) }])), 30_000)
 		match created.map_err(|_| Missing).map_ok(target_of) {
 			Ok(Ok(id)) =>
 				match WebSocket.connect!("ws://127.0.0.1:${chrome.port}/devtools/page/${id}") {
@@ -99,7 +99,7 @@ Chrome := { child : Child, port : Str, profile : Str, socket : WebSocket }.{
 	## Ends the browser (asked to close, then made to), and deletes its profile.
 	close! : Chrome => {}
 	close! = |chrome| {
-		_ = WebSocket.request!(chrome.socket, JsonValue.to_str(Object([("method", String("Browser.close"))])), 2_000)
+		_ = WebSocket.request!(chrome.socket, JsonValue.to_str(Object([{ name: "method", value: String("Browser.close") }])), 2_000)
 		WebSocket.close!(chrome.socket)
 		# The profile is deleted once the browser has stopped writing in it: tried again until it
 		# goes, and the browser made to stop when it hasn't in 3 s.

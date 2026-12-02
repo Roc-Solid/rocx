@@ -383,6 +383,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-207 The server platform's API, tidied: one way for each thing, and tags where it said text
 - D-212 Milliseconds since the epoch are an I64 everywhere
 - D-214 A function with no arguments takes `()`
+- D-216 Names and values are `{ name, value }` records everywhere, never pairs
 
 ### Databases
 

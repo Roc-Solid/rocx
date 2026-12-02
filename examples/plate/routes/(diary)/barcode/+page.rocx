@@ -35,7 +35,7 @@ view! = |_| {
 		</form>
 		{if !live.issues!("barcode").is_empty() {
 			<p>
-				<a class="button quiet" href={Query.link(Paths.foods_new, [("barcode", live.value!("barcode").trim()), ("day", day!()), ("meal", meal!())])}>Make the food yourself</a>
+				<a class="button quiet" href={Query.link(Paths.foods_new, [{ name: "barcode", value: live.value!("barcode").trim() }, { name: "day", value: day!() }, { name: "meal", value: meal!() }])}>Make the food yourself</a>
 			</p>
 		}}
 	</section>

@@ -127,9 +127,9 @@ Tables := [].{
 		found = rows!(Sql.insert(opened.on, shown.table, values, key)).map_err(|why| Status(422, why))?
 		row = found.first() ?? { cells: [], nulls: [] }
 		if key.is_empty() {
-			Ok(Server.redirect(TablesView.list_link(at, name, [("done", "created")])))
+			Ok(Server.redirect(TablesView.list_link(at, name, [{ name: "done", value: "created" }])))
 		} else {
-			created = key.map_with_index(|column, i| (column.name, Catalog.cell(row, i)))
+			created = key.map_with_index(|column, i| { name: column.name, value: Catalog.cell(row, i) })
 			Ok(Server.redirect("${TablesView.row_link(at, name, created)}&done=created"))
 		}
 	}
@@ -189,7 +189,7 @@ Tables := [].{
 		statement = Sql.delete(opened.on, shown.table, key)
 		match Db.run!(statement.sql, statement.params) {
 			Ok(0) => Err(Status(404, "${Admin.label(shown)} has no row whose ${TablesView.described(shown, named(key))}: it may have been deleted already."))
-			Ok(_) => Ok(Server.redirect(TablesView.list_link(at, name, [("done", "deleted")])))
+			Ok(_) => Ok(Server.redirect(TablesView.list_link(at, name, [{ name: "done", value: "deleted" }])))
 			Err(DbErr(why)) => Err(Conflict(why))
 		}
 	}
@@ -233,8 +233,8 @@ keyed = |shown, given|
 	}
 
 ## A key's columns by name.
-named : List((Catalog.Column, Str)) -> List((Str, Str))
-named = |key| key.map(|(column, value)| (column.name, value))
+named : List((Catalog.Column, Str)) -> List({ name : Str, value : Str })
+named = |key| key.map(|(column, value)| { name: column.name, value: value })
 
 ## The schema's tables, from its catalog: Postgres's, or SQLite's.
 read_catalog! : Sql.On => Try(List(Catalog.Table), Str)

@@ -11,7 +11,7 @@
 ## elements (`<br>`, `<input>`) need no end tag, `<script>` and `<style>` hold text as written,
 ## `<textarea>` and `<title>` text, and an end tag closes the elements still open inside it.
 Dom :: [
-	Element(Str, List((Str, Str)), List(Dom)),
+	Element(Str, List({ name : Str, value : Str }), List(Dom)),
 	Text(Str),
 	Comment(Str),
 	Root(List(Dom)),
@@ -134,10 +134,10 @@ Dom :: [
 	## The role and the accessible name of each element inside `node` that a reader can reach, in
 	## the page's order: what `Role` and `Named` look through (Testing Library's `logRoles`), for a
 	## `dbg` when a query finds nothing.
-	roles : Dom -> List((Str, Str))
+	roles : Dom -> List({ role : Str, name : Str })
 	roles = |node| {
 		entries = index(node)
-		entries.keep_if(|entry| !entry.hidden and !entry.role.is_empty()).map(|entry| (entry.role, name_of(entries, entry)))
+		entries.keep_if(|entry| !entry.hidden and !entry.role.is_empty()).map(|entry| { role: entry.role, name: name_of(entries, entry) })
 	}
 }
 
@@ -145,7 +145,7 @@ Dom :: [
 
 ## An element of the tree being searched, with what the queries look at: where it is (its child
 ## indices from the top: an element's identity), its role, and whether a reader can see it.
-Entry : { node : Dom, path : List(U64), tag : Str, attrs : List((Str, Str)), role : Str, hidden : Bool }
+Entry : { node : Dom, path : List(U64), tag : Str, attrs : List({ name : Str, value : Str }), role : Str, hidden : Bool }
 
 ## Every element inside `node`, in the page's order.
 index : Dom -> List(Entry)
@@ -324,13 +324,13 @@ name_content = |node|
 	}
 
 ## The role an element has: its `role`'s first word, or its tag's (HTML-AAM's common cases).
-role_of : Str, List((Str, Str)), Bool -> Str
+role_of : Str, List({ name : Str, value : Str }), Bool -> Str
 role_of = |tag, attrs, sectioned| {
 	written = (value(attrs, "role") ?? "").trim().split_on(" ").first() ?? ""
 	if (written.is_empty()) implicit_role(tag, attrs, sectioned) else written
 }
 
-implicit_role : Str, List((Str, Str)), Bool -> Str
+implicit_role : Str, List({ name : Str, value : Str }), Bool -> Str
 implicit_role = |tag, attrs, sectioned| {
 	has_href = value(attrs, "href").is_ok()
 	named = value(attrs, "aria-label").is_ok() or value(attrs, "aria-labelledby").is_ok()
@@ -374,7 +374,7 @@ implicit_role = |tag, attrs, sectioned| {
 	}
 }
 
-input_role : List((Str, Str)) -> Str
+input_role : List({ name : Str, value : Str }) -> Str
 input_role = |attrs| {
 	listed = value(attrs, "list").is_ok()
 	match input_type(attrs) {
@@ -389,7 +389,7 @@ input_role = |attrs| {
 	}
 }
 
-input_type : List((Str, Str)) -> Str
+input_type : List({ name : Str, value : Str }) -> Str
 input_type = |attrs| (value(attrs, "type") ?? "text").with_ascii_lowercased()
 
 ## The elements a `<header>` or `<footer>` inside is no longer the page's banner or footer.
@@ -401,7 +401,7 @@ unread : List(Str)
 unread = ["script", "style", "template"]
 
 ## Whether a reader can't see the element, nor what is inside it.
-hides : Str, List((Str, Str)) -> Bool
+hides : Str, List({ name : Str, value : Str }) -> Bool
 hides = |tag, attrs| {
 	style = (value(attrs, "style") ?? "").replace_each(" ", "").with_ascii_lowercased()
 	value(attrs, "hidden").is_ok()
@@ -451,8 +451,8 @@ described = |query|
 	}
 
 ## The value of the attribute `name` (the first, if it is written twice).
-value : List((Str, Str)), Str -> Try(Str, [NotFound])
-value = |attrs, name| attrs.find_first(|(written, _)| written == name).map_ok(|(_, said)| said)
+value : List({ name : Str, value : Str }), Str -> Try(Str, [NotFound])
+value = |attrs, name| attrs.find_first(|attr| attr.name == name).map_ok(|attr| attr.value)
 
 ## Its text, as `textContent` has it, without `<script>`, `<style>` and `<template>`.
 content : Dom -> Str
@@ -505,7 +505,7 @@ normalize = |text| {
 # The parser.
 
 ## An element still open while parsing: its tag, its attributes, and its children so far.
-Open : { tag : Str, attrs : List((Str, Str)), children : List(Dom) }
+Open : { tag : Str, attrs : List({ name : Str, value : Str }), children : List(Dom) }
 
 parse_bytes : List(U8) -> Dom
 parse_bytes = |bytes| {
@@ -564,7 +564,7 @@ step = |bytes, open, i| {
 }
 
 ## A tag's attributes from `from` to its `>`: them, whether it ended `/>`, and where after it.
-attributes : List(U8), U64, List((Str, Str)) -> { attrs : List((Str, Str)), closed : Bool, next : U64 }
+attributes : List(U8), U64, List({ name : Str, value : Str }) -> { attrs : List({ name : Str, value : Str }), closed : Bool, next : U64 }
 attributes = |bytes, from, so_far| {
 	i = span(bytes, from, is_space)
 	byte = at(bytes, i)
@@ -585,13 +585,13 @@ attributes = |bytes, from, so_far| {
 			quote = at(bytes, start)
 			if quote == '"' or quote == '\'' {
 				end = index_of_byte(bytes, quote, start + 1) ?? bytes.len()
-				attributes(bytes, end + 1, so_far.append((name, decode(bytes.sublist({ start: start + 1, len: end - start - 1 })))))
+				attributes(bytes, end + 1, so_far.append({ name, value: decode(bytes.sublist({ start: start + 1, len: end - start - 1 })) }))
 			} else {
 				end = span(bytes, start, |each| !is_space(each) and each != '>')
-				attributes(bytes, end, so_far.append((name, decode(bytes.sublist({ start, len: end - start })))))
+				attributes(bytes, end, so_far.append({ name, value: decode(bytes.sublist({ start, len: end - start })) }))
 			}
 		} else {
-			attributes(bytes, after_name, so_far.append((name, "")))
+			attributes(bytes, after_name, so_far.append({ name, value: "" }))
 		}
 	}
 }
@@ -674,8 +674,8 @@ code_point = |name|
 		if (digits.first() == Ok('x') or digits.first() == Ok('X')) number(digits.drop_first(1), 16) else number(digits, 10)
 	} else {
 		word = Str.from_utf8_lossy(name)
-		match named_references.find_first(|(written, _)| written == word) {
-			Ok((_, point)) => point
+		match named_references.find_first(|each| each.name == word) {
+			Ok(entity) => entity.value
 			Err(_) => 0
 		}
 	}
@@ -719,50 +719,50 @@ utf8 = |point|
 	}
 
 ## The named references pages use; `rocx` writes these, and a browser may.
-named_references : List((Str, U32))
+named_references : List({ name : Str, value : U32 })
 named_references = [
-	("amp", 38),
-	("lt", 60),
-	("gt", 62),
-	("quot", 34),
-	("apos", 39),
-	("nbsp", 160),
-	("middot", 183),
-	("mdash", 8212),
-	("ndash", 8211),
-	("hellip", 8230),
-	("copy", 169),
-	("reg", 174),
-	("trade", 8482),
-	("times", 215),
-	("minus", 8722),
-	("larr", 8592),
-	("rarr", 8594),
-	("uarr", 8593),
-	("darr", 8595),
-	("laquo", 171),
-	("raquo", 187),
-	("lsquo", 8216),
-	("rsquo", 8217),
-	("ldquo", 8220),
-	("rdquo", 8221),
-	("bull", 8226),
-	("deg", 176),
-	("plusmn", 177),
-	("para", 182),
-	("sect", 167),
-	("euro", 8364),
-	("pound", 163),
-	("yen", 165),
-	("cent", 162),
-	("shy", 173),
-	("ensp", 8194),
-	("emsp", 8195),
-	("thinsp", 8201),
-	("zwj", 8205),
-	("zwnj", 8204),
-	("check", 10003),
-	("star", 9734),
+	{ name: "amp", value: 38 },
+	{ name: "lt", value: 60 },
+	{ name: "gt", value: 62 },
+	{ name: "quot", value: 34 },
+	{ name: "apos", value: 39 },
+	{ name: "nbsp", value: 160 },
+	{ name: "middot", value: 183 },
+	{ name: "mdash", value: 8212 },
+	{ name: "ndash", value: 8211 },
+	{ name: "hellip", value: 8230 },
+	{ name: "copy", value: 169 },
+	{ name: "reg", value: 174 },
+	{ name: "trade", value: 8482 },
+	{ name: "times", value: 215 },
+	{ name: "minus", value: 8722 },
+	{ name: "larr", value: 8592 },
+	{ name: "rarr", value: 8594 },
+	{ name: "uarr", value: 8593 },
+	{ name: "darr", value: 8595 },
+	{ name: "laquo", value: 171 },
+	{ name: "raquo", value: 187 },
+	{ name: "lsquo", value: 8216 },
+	{ name: "rsquo", value: 8217 },
+	{ name: "ldquo", value: 8220 },
+	{ name: "rdquo", value: 8221 },
+	{ name: "bull", value: 8226 },
+	{ name: "deg", value: 176 },
+	{ name: "plusmn", value: 177 },
+	{ name: "para", value: 182 },
+	{ name: "sect", value: 167 },
+	{ name: "euro", value: 8364 },
+	{ name: "pound", value: 163 },
+	{ name: "yen", value: 165 },
+	{ name: "cent", value: 162 },
+	{ name: "shy", value: 173 },
+	{ name: "ensp", value: 8194 },
+	{ name: "emsp", value: 8195 },
+	{ name: "thinsp", value: 8201 },
+	{ name: "zwj", value: 8205 },
+	{ name: "zwnj", value: 8204 },
+	{ name: "check", value: 10003 },
+	{ name: "star", value: 9734 },
 ]
 
 at : List(U8), U64 -> U8
@@ -863,7 +863,7 @@ expect sample.get(Named("button", "Save")) == Err(NotFound("nothing is a button 
 expect sample.get(Named("tab", "One")) == Err(NotFound("nothing is a tab named \"One\"; the roles here: banner, navigation, link, link, main, heading, paragraph, list, listitem, listitem, form, textbox, checkbox, button, button, button, img, textbox, article, heading, table, row, columnheader, row, cell, paragraph, contentinfo, paragraph"))
 expect sample.get(Label("Name")) == Err(NotFound("nothing is a control labelled \"Name\"; the labels here: \"New item\", \"Urgent\""))
 expect sample.get(TestId("none")) == Err(NotFound("nothing is an element with data-testid=\"none\""))
-expect sample.roles().take_first(3) == [("banner", ""), ("navigation", "Main"), ("link", "Home")]
+expect sample.roles().take_first(3) == [{ role: "banner", name: "" }, { role: "navigation", name: "Main" }, { role: "link", name: "Home" }]
 
 # The parser's edges.
 expect Dom.parse("a <b>bold</b> <i>c</B> d").text() == "a bold c d"

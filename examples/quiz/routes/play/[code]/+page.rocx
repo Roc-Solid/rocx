@@ -66,7 +66,7 @@ Entering := [].{
 			<Logo size="2rem" spinning={Bool.True} />
 			<h1 id="entering-title">Join room <span class="code">{code}</span></h1>
 			<p class="set">{title}</p>
-			<IssueSummary live={live} title="Check this, then join again" labels={[("name", "Your name")]} />
+			<IssueSummary live={live} title="Check this, then join again" labels={[{ name: "name", value: "Your name" }]} />
 			<form method="post" action={live.url()} novalidate>
 				<TextField live={live} name="name" label="Your name" hint="What the room will see." autocomplete="nickname" />
 				<button type="submit" class="go" disabled={live.pending!()}>Join</button>

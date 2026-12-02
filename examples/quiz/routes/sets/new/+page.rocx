@@ -28,7 +28,7 @@ view! = |_| {
 					to {Draft.most_questions.to_str()} questions.
 				</p>
 			</header>
-			<IssueSummary live={live} title="Fix these, then save again" labels={[("title", "Title"), ("blurb", "About it"), ("questions", "Questions")]} />
+			<IssueSummary live={live} title="Fix these, then save again" labels={[{ name: "title", value: "Title" }, { name: "blurb", value: "About it" }, { name: "questions", value: "Questions" }]} />
 			<form method="post" action={live.url()} novalidate>
 				<TextField live={live} name="title" label="Title" hint="Up to 60 letters." />
 				<TextField live={live} name="blurb" label="About it" hint="Optional: a line the host's page shows under the title." />

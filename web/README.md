@@ -839,8 +839,8 @@ nearest `<Errored>` says why.
 ### Endpoint reads
 
 `endpoint.read!()` reads a GET endpoint as a plain value (`endpoint.send!({})` gives a refusal
-as a value; `endpoint.with_query([("q", q)])` adds a query, each pair encoded). Both go through
-`Host.fetch!`:
+as a value; `endpoint.with_query([{ name: "q", value: q }])` adds a query, each name and value
+encoded). Both go through `Host.fetch!`:
 
 - In the browser, the engine's `fetch_for` asks engine.js to fetch it from the server
   (`Platform::request`, `accept: application/json`). Until the answer is in, the read waits ([Waiting](#waiting-reads-that-arent-in-yet)). An answer that isn't
@@ -906,7 +906,7 @@ A submission is kept under its endpoint's path (its query is fields given ahead 
 A form a component reads goes with its fields URL-encoded, `accept: application/json` and
 `x-rocx-submission: 1`. A form with files (`enctype="multipart/form-data"`, D-054) goes as the
 browser's `FormData`; its input is its fields URL-encoded, a file's field being the file's name. A form whose URL is a known
-endpoint's with fields in its query (`Endpoint.url_of(toggle.with_query([("id", "7")]))`, Solid
+endpoint's with fields in its query (`Endpoint.url_of(toggle.with_query([{ name: "id", value: "7" }]))`, Solid
 Router's `action.with`: `/todos/toggle?id=7`) belongs to that endpoint. The URL's fields come first in its
 input, as the server reads them, with or without JavaScript.
 
@@ -1618,7 +1618,7 @@ A mouse keeps the browser's own drag, which carries data and files to other wind
 
 ### What a drag carries and shows (D-055)
 
-- `drag:data={[(type, value), …]}` (`Html.drag_data`, or computed) is put on the drag as dragstart
+- `drag:data={[{ type, value }, …]}` (`Html.drag_data`, or computed) is put on the drag as dragstart
   ends, each by its type. A drag with none still carries `application/x-rocx`.
 - `drag:image={id}` (`Html.drag_image`) is what the drag shows: a copy of the element with that id
   (hidden or not, its ids taken off, `data-rocx-drag-image` on it for the app's CSS), put just
@@ -1815,7 +1815,7 @@ its `<NoHydration>`s. `just test-web` runs all three.
   getter). One a helper makes (`total!(items)`) isn't reported, nor one at the top of a `.map`'s row
   (made once too).
 - **The rest of Solid Router's actions and Solid 2.0's optimistic values:** `createOptimisticStore`;
-  `.with` is the form's URL's query (`Endpoint.url_of(toggle.with_query([("id", id)]))`), and an
+  `.with` is the form's URL's query (`Endpoint.url_of(toggle.with_query([{ name: "id", value: id }]))`), and an
   action's values are bound by a closure instead; a revalidate key is a URL or the start of one, not a query's name and
   arguments; an optimistic write is a value, not a function applied again to the source's new
   value; a file is read whole with the request's body (`--max-body`), not streamed as it comes.

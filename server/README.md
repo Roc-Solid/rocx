@@ -592,10 +592,10 @@ not part of the platform.
 ## Requests to other servers: `Http`
 
 ```roc
-weather = Http.fetch!("${api}/forecast", { query: [("city", city)] })?.json()?
+weather = Http.fetch!("${api}/forecast", { query: [{ name: "city", value: city }] })?.json()?
 
 granted : { access_token : Str }
-granted = Http.fetch!("https://oauth2.example.com/token", { method: Post, body: Http.form([("grant_type", "authorization_code"), ("code", code)]) })?.json()?
+granted = Http.fetch!("https://oauth2.example.com/token", { method: Post, body: Http.form([{ name: "grant_type", value: "authorization_code" }, { name: "code", value: code }]) })?.json()?
 
 authed : Http.Init
 authed = { headers: [{ name: "authorization", value: "Bearer ${granted.access_token}" }] }
@@ -626,8 +626,8 @@ Every field of `init` (an `Http.Init`) has a default, so `{}` is a GET:
 | --- | --- | --- |
 | `method` | `Get` | `Get`, `Post`, `Put`, `Patch`, `Delete`, `Head`, `Options`, `Other(Str)` |
 | `headers` | `[]` | `{ name, value }` records, as a `Server.Request`'s and a `Server.Response`'s |
-| `query` | `[]` | pairs, percent-encoded onto the URL (after an `&` if it has a query already) |
-| `body` | `Empty` | `Http.json(value)`, `Http.form(pairs)`, `Http.plain_text(text)`, `Http.bytes(list)` |
+| `query` | `[]` | `{ name, value }` records, percent-encoded onto the URL (after an `&` if it has a query already) |
+| `body` | `Empty` | `Http.json(value)`, `Http.form(fields)`, `Http.plain_text(text)`, `Http.bytes(list)` |
 | `timeout_ms` | 30 000 | from connecting to the body's last byte; 0 for none |
 | `max_bytes` | 64 MiB | the most the body may be; 0 for any |
 | `redirect` | `Follow` | or `Manual`: a redirect is the answer |
@@ -880,7 +880,7 @@ stores one.
 
 A form's URL query counts as fields too, before the body's (fields given ahead of time, Solid
 Router's `action.with`: `action="/todos/toggle?id=7"`, which
-`Endpoint.url_of(toggle.with_query([("id", "7")]))` writes). For a non-list field both have, the
+`Endpoint.url_of(toggle.with_query([{ name: "id", value: "7" }]))` writes). For a non-list field both have, the
 body's wins.
 
 A file is part of the request body, read whole: over `--max-body` (16 MiB by default) it is a 413,
@@ -1585,7 +1585,7 @@ held are freed when it ends.
 ### Endpoint reads while rendering
 
 A component reads a GET endpoint with `endpoint.read!()` (or `endpoint.send!({})`, which gives a
-refusal as a value; `endpoint.with_query([("q", q)])` adds a query). That asks the host (`Host.fetch!`, `roc_fetch` in
+refusal as a value; `endpoint.with_query([{ name: "q", value: q }])` adds a query). That asks the host (`Host.fetch!`, `roc_fetch` in
 `render.rs`; while a page renders, the engine's `server::fetch`, through its platform's `read`).
 
 While the host renders a page, a GET of one of the app's own paths (`/…`) is made in-process:
@@ -1777,10 +1777,10 @@ packages/posthog for the AI's) takes the finished ones and sends them.
 
 ```roc
 # who the trace is for, in one place: every span of it carries it, in the jobs it queues too
-Trace.baggage!([("enduser.id", Text(member.id))])
+Trace.baggage!([{ name: "enduser.id", value: Text(member.id) }])
 
 # a span around work, the child of the current one; its answer is the function's
-made = Trace.span!("invoice", [("invoice.lines", Int(List.len(lines).to_i64()))], || Invoices.make!(order))
+made = Trace.span!("invoice", [{ name: "invoice.lines", value: Int(List.len(lines).to_i64()) }], || Invoices.make!(order))
 
 # what went wrong, on the current span
 Trace.failed!("the card was declined")
@@ -1798,8 +1798,8 @@ Trace.failed!("the card was declined")
   its own, or continues the one `from` carries (`Trace.current!` in another call): packages/jobs
   keeps it with each job it queues and runs the job in it, so a request and its jobs are one trace.
 - **The log**: a line written inside a span has `trace_id` and `span_id` among its fields.
-- **Attributes** are pairs, a name (dotted, as OpenTelemetry's: `http.route`) and a `Trace.Value`:
-  `Text`, `Int`, `Float` (a `Dec`), `Bool` or `Json`. Nothing private belongs in them: a span goes
+- **Attributes** are `{ name, value }` records, a name (dotted, as OpenTelemetry's:
+  `http.route`) and a `Trace.Value`: `Text`, `Int`, `Float` (a `Dec`), `Bool` or `Json`. Nothing private belongs in them: a span goes
   wherever an exporter sends it.
 - **Exporters**: a plugin's start subscribes (`Trace.subscribe!(name)`), its loop takes what
   finished since (`Trace.take!(name)`: the spans, oldest first, and how many were dropped). The host

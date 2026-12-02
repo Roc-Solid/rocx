@@ -11,8 +11,8 @@ import ../../../../Notebook
 get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try(List(Note.Summary), Endpoint.Refusal)
 get! = |{ request, context, .. }| {
 	asked = Search.pairs(request.query)
-	archived = asked.any(|pair| pair.0 == "archived" and pair.1 == "true")
-	tags = asked.keep_if(|pair| pair.0 == "tag").map(|pair| pair.1)
+	archived = asked.any(|pair| pair.name == "archived" and pair.value == "true")
+	tags = asked.keep_if(|pair| pair.name == "tag").map(|pair| pair.value)
 	Notebook.list!(context, { archived, tags })
 }
 

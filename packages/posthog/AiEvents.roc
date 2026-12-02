@@ -97,18 +97,18 @@ sample = {
 	end_ns: 1_795_352_594_845_000_000,
 	error: "",
 	attributes: [
-		("gen_ai.operation.name", Text("chat")),
-		("gen_ai.provider.name", Text("anthropic")),
-		("gen_ai.request.model", Text("claude-sonnet-5-5")),
-		("gen_ai.response.model", Text("claude-sonnet-5-5-20261101")),
-		("rocx.ai.label", Text("hatch")),
-		("gen_ai.usage.input_tokens", Int(12)),
-		("gen_ai.usage.output_tokens", Int(40)),
-		("gen_ai.usage.cache_read.input_tokens", Int(4000)),
-		("gen_ai.usage.cache_creation.input_tokens", Int(0)),
-		("gen_ai.response.finish_reasons", Json("[\"tool_use\"]")),
-		("rocx.ai.cost_usd", Float(0.0123)),
-		("enduser.id", Text("member-7")),
+		{ name: "gen_ai.operation.name", value: Text("chat") },
+		{ name: "gen_ai.provider.name", value: Text("anthropic") },
+		{ name: "gen_ai.request.model", value: Text("claude-sonnet-5-5") },
+		{ name: "gen_ai.response.model", value: Text("claude-sonnet-5-5-20261101") },
+		{ name: "rocx.ai.label", value: Text("hatch") },
+		{ name: "gen_ai.usage.input_tokens", value: Int(12) },
+		{ name: "gen_ai.usage.output_tokens", value: Int(40) },
+		{ name: "gen_ai.usage.cache_read.input_tokens", value: Int(4000) },
+		{ name: "gen_ai.usage.cache_creation.input_tokens", value: Int(0) },
+		{ name: "gen_ai.response.finish_reasons", value: Json("[\"tool_use\"]") },
+		{ name: "rocx.ai.cost_usd", value: Float(0.0123) },
+		{ name: "enduser.id", value: Text("member-7") },
 	],
 }
 
@@ -123,7 +123,7 @@ expect
 
 # A tool's run, failed, for nobody known.
 expect {
-	tool = { ..sample, error: "no such file", attributes: [("gen_ai.operation.name", Text("execute_tool")), ("gen_ai.tool.name", Text("read_file"))] }
+	tool = { ..sample, error: "no such file", attributes: [{ name: "gen_ai.operation.name", value: Text("execute_tool") }, { name: "gen_ai.tool.name", value: Text("read_file") }] }
 	match AiEvents.of(tool) {
 		Ok(made) => made.event == "$ai_span" and made.user == "" and made.properties.contains("\"$ai_is_error\":true,\"$ai_error\":\"no such file\",\"$ai_span_name\":\"read_file\"")
 		Err(_) => Bool.False
@@ -131,4 +131,4 @@ expect {
 }
 
 # A span that isn't the AI's isn't sent.
-expect AiEvents.of({ ..sample, attributes: [("http.route", Text("/"))] }) == Err(NotAi)
+expect AiEvents.of({ ..sample, attributes: [{ name: "http.route", value: Text("/") }] }) == Err(NotAi)

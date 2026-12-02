@@ -715,16 +715,16 @@ route! = |request, context| {
 		# Who the trace is for, a span with a span inside it that fails, and a line on the log in the
 		# first; answers the current span as text another call continues from.
 		(Get, "/trace/work") => {
-			Trace.baggage!([("enduser.id", Text("ada"))])
+			Trace.baggage!([{ name: "enduser.id", value: Text("ada") }])
 			Trace.span!(
 				"work",
-				[("work.items", Int(2)), ("work.ok", Bool(Bool.True))],
+				[{ name: "work.items", value: Int(2) }, { name: "work.ok", value: Bool(Bool.True) }],
 				|| {
 					Log.info!("trace test: inside work", {})
 					Trace.span!("inner", [], || Trace.failed!("it broke on purpose"))
 				},
 			)
-			Trace.set!([("work.done", Text("yes"))])
+			Trace.set!([{ name: "work.done", value: Text("yes") }])
 			text(200, Trace.current!())
 		}
 		# A job queued in the request's trace, which opens a span of its own as it runs.
@@ -736,7 +736,7 @@ route! = |request, context| {
 		# The spans finished since the last time, as the tests read them.
 		(Get, "/trace/taken") => {
 			taken = Trace.take!("test")
-			spans = taken.spans.map(|span| { trace_id: span.trace_id, span_id: span.span_id, parent_id: span.parent_id, name: span.name, error: span.error, took_ns: span.end_ns - span.start_ns, attributes: span.attributes.map(|(key, value)| { key: key, value: Trace.text(value) }) })
+			spans = taken.spans.map(|span| { trace_id: span.trace_id, span_id: span.span_id, parent_id: span.parent_id, name: span.name, error: span.error, took_ns: span.end_ns - span.start_ns, attributes: span.attributes.map(|each| { key: each.name, value: Trace.text(each.value) }) })
 			Server.response({ type: "application/json", body: Text(Json.to_str({ spans: spans, dropped: taken.dropped })) })
 		}
 
@@ -958,8 +958,8 @@ route! = |request, context| {
 			headers = params(request.query, "header").map(
 				|header|
 					match header.split_first(":") {
-						Ok({ before, after: value }) => (before, value)
-						Err(_) => (header, "")
+						Ok({ before, after: said }) => { name: before, value: said }
+						Err(_) => { name: header, value: "" }
 					},
 			)
 			match Email.send!({ to: param(request.query, "to"), cc: params(request.query, "cc"), bcc: params(request.query, "bcc"), reply_to: param(request.query, "reply_to"), headers, subject: "More ${run}", text: Server.text_of(request) }) {
@@ -1157,7 +1157,7 @@ route! = |request, context| {
 			init = {
 				method: method_of(param(asked, "method")),
 				headers: [{ name: "x-rocx", value: "yes" }, { name: "authorization", value: "Bearer sesame" }].concat(given_type),
-				query: if (param(asked, "query") == "yes") [("city", "São Paulo"), ("a&b", "c=d ✓")] else [],
+				query: if (param(asked, "query") == "yes") [{ name: "city", value: "São Paulo" }, { name: "a&b", value: "c=d ✓" }] else [],
 				body: body_of(param(asked, "send"), Server.text_of(request)),
 			}
 			timed = match U64.from_str(param(asked, "timeout")) {
@@ -1587,7 +1587,7 @@ body_of : Str, Str -> Http.Body
 body_of = |named, said|
 	match named {
 		"json" => Http.json({ a: 1.I64 })
-		"form" => Http.form([("name", "Ada Lovelace"), ("says", "a&b=c ✓")])
+		"form" => Http.form([{ name: "name", value: "Ada Lovelace" }, { name: "says", value: "a&b=c ✓" }])
 		"text" => Http.plain_text(said)
 		"bytes" => Http.bytes([0, 255, 13, 10, 128])
 		_ => Empty
@@ -1867,7 +1867,7 @@ traced_job : Job.Kind(_, { run : Str })
 traced_job = Job.define(
 	{ name: "traced" },
 	|_context, { run }| {
-		Trace.span!("in the job", [("run", Text(run))], || {})
+		Trace.span!("in the job", [{ name: "run", value: Text(run) }], || {})
 		Ok({})
 	},
 )
@@ -2458,7 +2458,7 @@ reading! = || {
 						],
 					),
 					Errored.view!({ fallback: |failure, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| Errored.text(failure))]), children: [Html.text_of(|| missing_endpoint.read!())] }),
-					Html.no_hydration([Html.element("p", [Html.attr("class", "static")], [Html.text_of(|| reads_endpoint.with_query([("weeks", "region")]).read!().weeks)])]),
+					Html.no_hydration([Html.element("p", [Html.attr("class", "static")], [Html.text_of(|| reads_endpoint.with_query([{ name: "weeks", value: "region" }]).read!().weeks)])]),
 				],
 			),
 		],

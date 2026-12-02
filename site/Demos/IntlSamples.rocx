@@ -40,7 +40,7 @@ IntlSamples := [].{
 	chosen = |header| Intl.choose([Locales.en, Locales.en_gb, Locales.pl, Locales.de], Locale.accept_language(header)).tag()
 
 	## A message, with its arguments, as a locale writes it.
-	say : Intl, Str, List((Str, Message.Arg)) -> Str
+	say : Intl, Str, List({ name : Str, value : Message.Arg }) -> Str
 	say = |intl, source, args| intl.format(source, args)
 
 	## A form's issue, from packages/forms' key and params, as a locale writes it.
@@ -54,25 +54,25 @@ IntlSamples := [].{
 	files_catalog = Catalog.new(
 		"en",
 		[
-			("en", [("files", "{count, plural, =0 {No files} one {# file} other {# files}}")]),
-			("de", [("files", "{count, plural, =0 {Keine Dateien} one {# Datei} other {# Dateien}}")]),
-			("pl", [("files", "{count, plural, =0 {Brak plików} one {# plik} few {# pliki} many {# plików} other {# pliku}}")]),
-			("ar", [("files", "{count, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}")]),
-			("ja", [("files", "{count, plural, other {# 件のファイル}}")]),
+			{ locale: "en", messages: [{ name: "files", value: "{count, plural, =0 {No files} one {# file} other {# files}}" }] },
+			{ locale: "de", messages: [{ name: "files", value: "{count, plural, =0 {Keine Dateien} one {# Datei} other {# Dateien}}" }] },
+			{ locale: "pl", messages: [{ name: "files", value: "{count, plural, =0 {Brak plików} one {# plik} few {# pliki} many {# plików} other {# pliku}}" }] },
+			{ locale: "ar", messages: [{ name: "files", value: "{count, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}" }] },
+			{ locale: "ja", messages: [{ name: "files", value: "{count, plural, other {# 件のファイル}}" }] },
 		],
 	)
 
 	## The message `files` for `count` files, as `data`'s locale writes it.
 	files : Locales.Data, I64 -> Str
-	files = |data, count| Intl.new(data).with_catalog(IntlSamples.files_catalog).t("files", [("count", Int(count))])
+	files = |data, count| Intl.new(data).with_catalog(IntlSamples.files_catalog).t("files", [{ name: "count", value: Int(count) }])
 
 	## A catalog with mistakes in it: what `Catalog.problems` finds.
 	typos : Catalog
 	typos = Catalog.new(
 		"en",
 		[
-			("en", [("hello", "Hello, {name}!"), ("cart", "{count, plural, one {# item} other {# items}}"), ("colour", "Colour")]),
-			("pl", [("hello", "Cześć, {imie}!"), ("cart", "{count, plural, one {# produkt} few {# produkty} other {# produktów}"), ("extra", "Nadmiar")]),
+			{ locale: "en", messages: [{ name: "hello", value: "Hello, {name}!" }, { name: "cart", value: "{count, plural, one {# item} other {# items}}" }, { name: "colour", value: "Colour" }] },
+			{ locale: "pl", messages: [{ name: "hello", value: "Cześć, {imie}!" }, { name: "cart", value: "{count, plural, one {# produkt} few {# produkty} other {# produktów}" }, { name: "extra", value: "Nadmiar" }] },
 		],
 	)
 }

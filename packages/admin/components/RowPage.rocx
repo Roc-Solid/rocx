@@ -13,11 +13,11 @@ import Notice
 ##
 ##     <RowPage row={row} title="Database" home="/admin/db" action="/admin/db/api/books/row" problem={{ title: "", why: "" }} sent={[]} pending={Bool.False} />
 RowPage := [].{
-	view : { row : TablesView.Row, title : Str, home : Str, action : Str, problem : { title : Str, why : Str }, sent : List((Str, Str)), pending : Bool } -> Html
+	view : { row : TablesView.Row, title : Str, home : Str, action : Str, problem : { title : Str, why : Str }, sent : List({ name : Str, value : Str }), pending : Bool } -> Html
 	view = |{ row, title, home, action, problem, sent, pending }| {
 		value = |field|
-			match sent.find_first(|(name, _)| name == field.name) {
-				Ok((_, typed)) => typed
+			match sent.find_first(|each| each.name == field.name) {
+				Ok(found) => found.value
 				Err(_) => field.value
 			}
 		<>
@@ -40,7 +40,7 @@ RowPage := [].{
 			}}
 			{if row.writes {
 				<form class="edit panel" method="post" action={action}>
-					{...row.key.map(|(column, key_value)| <input type="hidden" name={"k.${column}"} value={key_value} />)}
+					{...row.key.map(|{ name: column, value: key_value }| <input type="hidden" name={"k.${column}"} value={key_value} />)}
 					<div class="fields">
 						{...row.fields.map(|field| <div class="field"><Field field={field} value={value(field)} /></div>)}
 					</div>

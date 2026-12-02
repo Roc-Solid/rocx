@@ -64,7 +64,7 @@ app's `.env` too). **With no endpoint, metrics are off**: nothing is measured, k
 | `Metric.seconds` | OpenTelemetry's buckets for durations in seconds, 5 ms to 10 s. |
 | `Otel.plugin({ headers! })` | The plugin: reads the `OTEL_*` settings once at start (the headers from `headers!`, if the app gives it), says where the metrics and the spans go (the `otel.metrics` and `otel.traces` checks, on the log), and runs the loops that add up and send the metrics, and send the spans that finished. |
 | `Otlp.spans(resource, spans)` | Spans as OTLP/HTTP JSON's body for `/v1/traces`: a request's span `SERVER`, a call to a model `CLIENT`, the rest `INTERNAL`; an error's status `ERROR`, with why. |
-| `Otel.record!(instrument, value, attributes)` | Records a `Dec` value with `(key, value)` attributes. An attribute with an empty value is left out. Does nothing with metrics off. |
+| `Otel.record!(instrument, value, attributes)` | Records a `Dec` value with attributes, each `{ name, value }`. An attribute with an empty value is left out. Does nothing with metrics off. |
 | `Otel.middleware()` | Times every request it runs around, as `http.server.request.duration`. |
 | `Otel.request_duration` | The middleware's instrument, `http.server.request.duration`. |
 | `Otel.buffered` | 20,000: the most measurements that wait in the server's memory for the loop; past it, the oldest go. |

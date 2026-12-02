@@ -122,7 +122,7 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 
 	## A form's fields as its body again (`name=Ada%20L`), as the runtime keeps one.
 	form_body : List({ name : Str, value : Str }) -> Str
-	form_body = |fields| Search.text(fields.map(|field| (field.name, field.value)))
+	form_body = |fields| Search.text(fields)
 
 	## The arg a submission's input is, as its endpoint reads it: a form's body (`name=Ada`), read by
 	## `form`, the endpoint's reader (its arg's types: a number from its text, a box left unticked

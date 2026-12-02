@@ -28,7 +28,7 @@ Samples := [].{
 	forecast! : Str, Str => Try({ tomorrow : Str }, [HttpErr(Str), TimedOut, TooLarge, InvalidJson(Str), Refused(U16)])
 	forecast! = |api, city| {
 		token = Env.var!("FORECAST_TOKEN") ?? "none"
-		res = Http.fetch!("${api}/forecast", { query: [("city", city)], headers: [{ name: "authorization", value: "Bearer ${token}" }] })?
+		res = Http.fetch!("${api}/forecast", { query: [{ name: "city", value: city }], headers: [{ name: "authorization", value: "Bearer ${token}" }] })?
 		if (res.ok) Ok(res.json()?) else Err(Refused(res.status))
 	}
 

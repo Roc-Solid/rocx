@@ -53,9 +53,9 @@ Otel := [].{
 	## value now), which go out with the next export. Nothing with metrics off; nothing, said once on
 	## the log, when the app's plugins don't list `Otel.plugin`.
 	##
-	##     Otel.record!(signups, 1, [("plan", "pro")])
+	##     Otel.record!(signups, 1, [{ name: "plan", value: "pro" }])
 	##     Otel.record!(waiting, 12, [])
-	record! : Metric.Instrument, Dec, List((Str, Str)) => {}
+	record! : Metric.Instrument, Dec, List(Metric.Attribute) => {}
 	record! = |instrument, value, attributes|
 		match Plugin.kept!(on_key) {
 			Ok("on") => Kv.push!(buffer_key, Metric.measure(instrument, value, attributes), { keep: Otel.buffered })
@@ -89,7 +89,7 @@ Otel := [].{
 				started = Time.now_nanos!()
 				answer = next!(request, context)
 				took = Time.now_nanos!() - started
-				Otel.record!(Otel.request_duration, took.to_dec() / 1_000_000_000.0, [("http.request.method", method_of(request)), ("http.route", request.route), ("http.response.status_code", answer.status.to_str())])
+				Otel.record!(Otel.request_duration, took.to_dec() / 1_000_000_000.0, [{ name: "http.request.method", value: method_of(request) }, { name: "http.route", value: request.route }, { name: "http.response.status_code", value: answer.status.to_str() }])
 				answer
 			},
 		)
@@ -153,12 +153,12 @@ traces_checked! = ||
 trace_settings! : () => Try(Config.TraceSettings, [Off])
 trace_settings! = || {
 	headers = Plugin.kept!(headers_key) ?? headers_from_env!()
-	var $found = [("OTEL_EXPORTER_OTLP_HEADERS", headers)]
+	var $found = [{ name: "OTEL_EXPORTER_OTLP_HEADERS", value: headers }]
 	for name in Config.variables {
 		if name != "OTEL_EXPORTER_OTLP_HEADERS" and name != "OTEL_EXPORTER_OTLP_METRICS_HEADERS" {
 			match Env.var!(name) {
 				Ok(value) => {
-					$found = $found.append((name, value))
+					$found = $found.append({ name, value })
 				}
 				Err(NotFound) => {}
 			}
@@ -223,12 +223,12 @@ checked! = ||
 settings! : () => Try(Config.Settings, [Off])
 settings! = || {
 	headers = Plugin.kept!(headers_key) ?? headers_from_env!()
-	var $found = [("OTEL_EXPORTER_OTLP_METRICS_HEADERS", headers)]
+	var $found = [{ name: "OTEL_EXPORTER_OTLP_METRICS_HEADERS", value: headers }]
 	for name in Config.variables {
 		if name != "OTEL_EXPORTER_OTLP_METRICS_HEADERS" and name != "OTEL_EXPORTER_OTLP_HEADERS" {
 			match Env.var!(name) {
 				Ok(value) => {
-					$found = $found.append((name, value))
+					$found = $found.append({ name, value })
 				}
 				Err(NotFound) => {}
 			}

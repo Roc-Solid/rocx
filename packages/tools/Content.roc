@@ -34,32 +34,32 @@ Content := [
 	contents_json = |read| {
 		body =
 			match read.body {
-				Text(said) => ("text", String(said))
-				Blob(bytes) => ("blob", String(Base64.encode(bytes)))
+				Text(said) => { name: "text", value: Ok(String(said)) }
+				Blob(bytes) => { name: "blob", value: Ok(String(Base64.encode(bytes))) }
 			}
-		JsonValue.object_of([("uri", Ok(String(read.uri))), ("mimeType", JsonValue.text_unless_empty(read.mime)), (body.0, Ok(body.1))])
+		JsonValue.object_of([{ name: "uri", value: Ok(String(read.uri)) }, { name: "mimeType", value: JsonValue.text_unless_empty(read.mime) }, body])
 	}
 
 	## The content as MCP writes it (a `ContentBlock`).
 	to_json : Content -> JsonValue
 	to_json = |content|
 		match content {
-			Text(said) => Object([("type", String("text")), ("text", String(said))])
-			Image(media) => Object([("type", String("image")), ("data", String(Base64.encode(media.data))), ("mimeType", String(media.mime))])
-			Audio(media) => Object([("type", String("audio")), ("data", String(Base64.encode(media.data))), ("mimeType", String(media.mime))])
+			Text(said) => Object([{ name: "type", value: String("text") }, { name: "text", value: String(said) }])
+			Image(media) => Object([{ name: "type", value: String("image") }, { name: "data", value: String(Base64.encode(media.data)) }, { name: "mimeType", value: String(media.mime) }])
+			Audio(media) => Object([{ name: "type", value: String("audio") }, { name: "data", value: String(Base64.encode(media.data)) }, { name: "mimeType", value: String(media.mime) }])
 			Link(linked) =>
 				JsonValue.object_of([
-					("type", Ok(String("resource_link"))),
-					("uri", Ok(String(linked.uri))),
-					("name", Ok(String(linked.name))),
-					("description", JsonValue.text_unless_empty(linked.description)),
-					("mimeType", JsonValue.text_unless_empty(linked.mime)),
+					{ name: "type", value: Ok(String("resource_link")) },
+					{ name: "uri", value: Ok(String(linked.uri)) },
+					{ name: "name", value: Ok(String(linked.name)) },
+					{ name: "description", value: JsonValue.text_unless_empty(linked.description) },
+					{ name: "mimeType", value: JsonValue.text_unless_empty(linked.mime) },
 				])
-			Embedded(contents) => Object([("type", String("resource")), ("resource", Content.contents_json(contents))])
+			Embedded(contents) => Object([{ name: "type", value: String("resource") }, { name: "resource", value: Content.contents_json(contents) }])
 		}
 }
 
-expect Content.to_json(Content.text("hi")) == Object([("type", String("text")), ("text", String("hi"))])
-expect Content.to_json(Content.image([1, 2, 3], "image/png")) == Object([("type", String("image")), ("data", String("AQID")), ("mimeType", String("image/png"))])
-expect Content.to_json(Content.link("notes://note/1", "note 1")) == Object([("type", String("resource_link")), ("uri", String("notes://note/1")), ("name", String("note 1"))])
+expect Content.to_json(Content.text("hi")) == Object([{ name: "type", value: String("text") }, { name: "text", value: String("hi") }])
+expect Content.to_json(Content.image([1, 2, 3], "image/png")) == Object([{ name: "type", value: String("image") }, { name: "data", value: String("AQID") }, { name: "mimeType", value: String("image/png") }])
+expect Content.to_json(Content.link("notes://note/1", "note 1")) == Object([{ name: "type", value: String("resource_link") }, { name: "uri", value: String("notes://note/1") }, { name: "name", value: String("note 1") }])
 expect JsonValue.to_str(Content.to_json(Embedded({ uri: "notes://index", mime: "text/plain", body: Text("hi") }))) == "{\"type\":\"resource\",\"resource\":{\"uri\":\"notes://index\",\"mimeType\":\"text/plain\",\"text\":\"hi\"}}"

@@ -18,19 +18,19 @@
 ## that to its own style, and goes from its own to that, the same way back. The browser plays it
 ## (`element.animate`), so it costs Roc nothing per frame. For someone who asked their system for
 ## less motion, none plays.
-Transition :: { hidden : List((Str, Str)), ms : U64, delay : U64, easing : Str, origin : Str }.{
+Transition :: { hidden : List({ name : Str, value : Str }), ms : U64, delay : U64, easing : Str, origin : Str }.{
 
 	## Faded in and out.
 	fade : Transition
-	fade = Transition.style([("opacity", "0")])
+	fade = Transition.style([{ name: "opacity", value: "0" }])
 
 	## Coming from `x` and `y` pixels away (and going there), faded.
 	fly : { x : Dec, y : Dec } -> Transition
-	fly = |{ x, y }| Transition.style([("translate", "${x.to_str()}px ${y.to_str()}px"), ("opacity", "0")])
+	fly = |{ x, y }| Transition.style([{ name: "translate", value: "${x.to_str()}px ${y.to_str()}px" }, { name: "opacity", value: "0" }])
 
 	## Scaled from `start` (0 is nothing, 1 its own size), faded.
 	scale : Dec -> Transition
-	scale = |start| Transition.style([("scale", start.to_str()), ("opacity", "0")])
+	scale = |start| Transition.style([{ name: "scale", value: start.to_str() }, { name: "opacity", value: "0" }])
 
 	## No hidden style, at a pace for moving (250 ms, easing out): what `transition:move` plays.
 	glide : Transition
@@ -40,16 +40,17 @@ Transition :: { hidden : List((Str, Str)), ms : U64, delay : U64, easing : Str, 
 	grow : [Top, Bottom, Left, Right] -> Transition
 	grow = |edge|
 		match edge {
-			Top => Transition.style([("scale", "1 0")]).origin("top")
-			Bottom => Transition.style([("scale", "1 0")]).origin("bottom")
-			Left => Transition.style([("scale", "0 1")]).origin("left")
-			Right => Transition.style([("scale", "0 1")]).origin("right")
+			Top => Transition.style([{ name: "scale", value: "1 0" }]).origin("top")
+			Bottom => Transition.style([{ name: "scale", value: "1 0" }]).origin("bottom")
+			Left => Transition.style([{ name: "scale", value: "0 1" }]).origin("left")
+			Right => Transition.style([{ name: "scale", value: "0 1" }]).origin("right")
 		}
 
-	## The element's style while it is hidden, any CSS properties: `[("opacity", "0"), ("translate",
-	## "0 8px")]`. A value with anything but letters, digits, spaces and `.,%#()-+*/` in it (or a
-	## comment, `/*`) is dropped, as a custom property's is: data can't write CSS.
-	style : List((Str, Str)) -> Transition
+	## The element's style while it is hidden, any CSS properties, each a name and a value:
+	## `[{ name: "opacity", value: "0" }, { name: "translate", value: "0 8px" }]`. A value with
+	## anything but letters, digits, spaces and `.,%#()-+*/` in it (or a comment, `/*`) is dropped, as
+	## a custom property's is: data can't write CSS.
+	style : List({ name : Str, value : Str }) -> Transition
 	style = |hidden| { hidden, ms: 200, delay: 0, easing: "ease-out", origin: "" }
 
 	## How long it takes, in milliseconds (200 unless said).
@@ -73,7 +74,7 @@ Transition :: { hidden : List((Str, Str)), ms : U64, delay : U64, easing : Str, 
 	## Both at once: `other`'s style too (its value, where both set a property), at this one's pace.
 	plus : Transition, Transition -> Transition
 	plus = |self, other| {
-		kept = self.hidden.keep_if(|(name, _)| !other.hidden.any(|(theirs, _)| theirs == name))
+		kept = self.hidden.keep_if(|mine| !other.hidden.any(|theirs| theirs.name == mine.name))
 		{ ..self, hidden: kept.concat(other.hidden), origin: if (self.origin.is_empty()) other.origin else self.origin }
 	}
 
@@ -83,8 +84,8 @@ Transition :: { hidden : List((Str, Str)), ms : U64, delay : U64, easing : Str, 
 	json = |self| {
 		hidden =
 			self.hidden
-				.keep_if(|(name, value)| plain_name(name) and !value.is_empty() and plain_value(value))
-				.map(|(name, value)| "[\"${name}\",\"${value}\"]")
+				.keep_if(|hide| plain_name(hide.name) and !hide.value.is_empty() and plain_value(hide.value))
+				.map(|hide| "[\"${hide.name}\",\"${hide.value}\"]")
 		pace = if (plain_value(self.easing)) self.easing else "ease-out"
 		from = if (plain_value(self.origin)) self.origin else ""
 		"{\"h\":[${Str.join_with(hidden, ",")}],\"ms\":${self.ms.to_str()},\"delay\":${self.delay.to_str()},\"easing\":\"${pace}\",\"origin\":\"${from}\"}"
@@ -102,6 +103,6 @@ plain_value = |value| value.to_utf8().all(|byte| (byte >= 'a' and byte <= 'z') o
 expect Transition.fade.json() == "{\"h\":[[\"opacity\",\"0\"]],\"ms\":200,\"delay\":0,\"easing\":\"ease-out\",\"origin\":\"\"}"
 expect Transition.grow(Bottom).plus(Transition.fade).ms(150).json() == "{\"h\":[[\"scale\",\"1 0\"],[\"opacity\",\"0\"]],\"ms\":150,\"delay\":0,\"easing\":\"ease-out\",\"origin\":\"bottom\"}"
 expect Transition.fly({ x: 0.0, y: -8.0 }).json() == "{\"h\":[[\"translate\",\"0.0px -8.0px\"],[\"opacity\",\"0\"]],\"ms\":200,\"delay\":0,\"easing\":\"ease-out\",\"origin\":\"\"}"
-expect Transition.style([("background", "url(\"x\"); color: red"), ("Opacity", "0"), ("opacity", "0.5")]).json() == "{\"h\":[[\"opacity\",\"0.5\"]],\"ms\":200,\"delay\":0,\"easing\":\"ease-out\",\"origin\":\"\"}"
+expect Transition.style([{ name: "background", value: "url(\"x\"); color: red" }, { name: "Opacity", value: "0" }, { name: "opacity", value: "0.5" }]).json() == "{\"h\":[[\"opacity\",\"0.5\"]],\"ms\":200,\"delay\":0,\"easing\":\"ease-out\",\"origin\":\"\"}"
 expect Transition.fade.plus(Transition.scale(0.5)).json() == "{\"h\":[[\"scale\",\"0.5\"],[\"opacity\",\"0\"]],\"ms\":200,\"delay\":0,\"easing\":\"ease-out\",\"origin\":\"\"}"
 expect Transition.fade.easing("x; y").delay(50).json() == "{\"h\":[[\"opacity\",\"0\"]],\"ms\":200,\"delay\":50,\"easing\":\"ease-out\",\"origin\":\"\"}"

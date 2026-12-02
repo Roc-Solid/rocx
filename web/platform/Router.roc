@@ -93,7 +93,7 @@ Router := [].{
 	##
 	##     search = use_search_params!()
 	##     days! = || search.get!("days") ?? "7"
-	##     <button on:click={|| search.set!([("days", "30")])}>30 days</button>
+	##     <button on:click={|| search.set!([{ name: "days", value: "30" }])}>30 days</button>
 	use_search_params! : () => Search
 	use_search_params! = || Search.here
 

@@ -8,7 +8,7 @@ import auth.Auth
 ## posts the token to packages/auth's /auth/link, which uses it.
 get! : { request : Server.Request, params : {}, context : {} } => Try({ email : Str }, Endpoint.Refusal)
 get! = |{ request, .. }| {
-	token = Search.pairs(request.query).find_first(|pair| pair.0 == "token").map_ok(|pair| pair.1) ?? ""
+	token = Search.pairs(request.query).find_first(|pair| pair.name == "token").map_ok(|pair| pair.value) ?? ""
 	match Auth.link_for!(token) {
 		Ok(link) => Ok({ email: link.email })
 		Err(Gone) => Err(Status(410, "This sign-in link has been used, or it has expired. Ask for another."))

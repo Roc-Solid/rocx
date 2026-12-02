@@ -238,8 +238,8 @@ Ai := [].{
 				Err(InvalidJson(why)) => return { result: Err(Broken("the answer's schema isn't JSON: ${why}")), cost_usd: 0.0 }
 			}
 		wrapped = described.get("type") != Ok(String("object"))
-		outer = if (wrapped) Object([("type", String("object")), ("properties", Object([("result", described)])), ("required", Array([String("result")])), ("additionalProperties", Boolean(Bool.False))]) else described
-		format = Object([("type", String("json_schema")), ("schema", outer)])
+		outer = if (wrapped) Object([{ name: "type", value: String("object") }, { name: "properties", value: Object([{ name: "result", value: described }]) }, { name: "required", value: Array([String("result")]) }, { name: "additionalProperties", value: Boolean(Bool.False) }]) else described
+		format = Object([{ name: "type", value: String("json_schema") }, { name: "schema", value: outer }])
 		reply =
 			match asked!(request, Ok(format), |_| Ok({})) {
 				Ok(answered) => answered
@@ -283,15 +283,15 @@ Ai := [].{
 	run_with_cost! = |request, tools, context, heard!| {
 		# The run is a span (D-199): `invoke_agent <label>`, its turns and tools inside it.
 		named = if (request.label.is_empty()) "invoke_agent" else "invoke_agent ${request.label}"
-		agent = if (request.label.is_empty()) [] else [("gen_ai.agent.name", Text(request.label))]
+		agent = if (request.label.is_empty()) [] else [{ name: "gen_ai.agent.name", value: Text(request.label) }]
 		Trace.span!(
 			named,
-			[("gen_ai.operation.name", Text("invoke_agent")), ("gen_ai.provider.name", Text("anthropic"))].concat(agent),
+			[{ name: "gen_ai.operation.name", value: Text("invoke_agent") }, { name: "gen_ai.provider.name", value: Text("anthropic") }].concat(agent),
 			|| {
 				ran = run_untraced!(request, tools, context, heard!)
-				Trace.set!([("rocx.ai.cost_usd", Float(ran.cost_usd))])
+				Trace.set!([{ name: "rocx.ai.cost_usd", value: Float(ran.cost_usd) }])
 				match ran.result {
-					Ok(reply) => Trace.set!(usage_attributes(reply.usage).append(("gen_ai.response.model", Text(reply.model))))
+					Ok(reply) => Trace.set!(usage_attributes(reply.usage).append({ name: "gen_ai.response.model", value: Text(reply.model) }))
 					Err(problem) => Trace.failed!(Ai.explain(problem))
 				}
 				ran
@@ -550,19 +550,19 @@ asked! = |request, format, heard!| {
 ## as text (`display: "updates"`; its reasoning stays hidden).
 body_of : Str, Ai.Request, List(Message), List(JsonValue), Try(JsonValue, [NoFormat]) -> Str
 body_of = |model, request, messages, tools, format| {
-	output = JsonValue.object_of([("effort", Ok(String(effort_name(request.effort)))), ("format", format.map_err(|NoFormat| Absent))])
+	output = JsonValue.object_of([{ name: "effort", value: Ok(String(effort_name(request.effort))) }, { name: "format", value: format.map_err(|NoFormat| Absent) }])
 	JsonValue.to_str(
 		JsonValue.object_of([
-			("model", Ok(String(model))),
-			("max_tokens", Ok(JsonValue.uint(request.max_tokens))),
-			("stream", Ok(Boolean(Bool.True))),
-			("system", JsonValue.text_unless_empty(request.system)),
-			("messages", Ok(Array(messages.map(Message.to_json)))),
-			("tools", if (tools.is_empty()) Err(Absent) else Ok(Array(tools))),
-			("output_config", Ok(output)),
-			("cache_control", if (request.cache) Ok(Object([("type", String("ephemeral"))])) else Err(Absent)),
-			("fallbacks", if (falls_back(model)) Ok(String("default")) else Err(Absent)),
-			("thinking", if (request.updates and writes_updates(model)) Ok(Object([("type", String("adaptive")), ("display", String("updates"))])) else Err(Absent)),
+			{ name: "model", value: Ok(String(model)) },
+			{ name: "max_tokens", value: Ok(JsonValue.uint(request.max_tokens)) },
+			{ name: "stream", value: Ok(Boolean(Bool.True)) },
+			{ name: "system", value: JsonValue.text_unless_empty(request.system) },
+			{ name: "messages", value: Ok(Array(messages.map(Message.to_json))) },
+			{ name: "tools", value: if (tools.is_empty()) Err(Absent) else Ok(Array(tools)) },
+			{ name: "output_config", value: Ok(output) },
+			{ name: "cache_control", value: if (request.cache) Ok(Object([{ name: "type", value: String("ephemeral") }])) else Err(Absent) },
+			{ name: "fallbacks", value: if (falls_back(model)) Ok(String("default")) else Err(Absent) },
+			{ name: "thinking", value: if (request.updates and writes_updates(model)) Ok(Object([{ name: "type", value: String("adaptive") }, { name: "display", value: String("updates") }])) else Err(Absent) },
 		]),
 	)
 }
@@ -584,10 +584,10 @@ tool_json : Tool(ctx) -> JsonValue
 tool_json = |tool| {
 	listed = Tool.to_json(tool)
 	JsonValue.object_of([
-		("name", listed.get("name").map_err(|_| Absent)),
-		("description", listed.get("description").map_err(|_| Absent)),
-		("input_schema", Ok(listed.get("inputSchema") ?? Object([("type", String("object"))]))),
-		("eager_input_streaming", Ok(Boolean(Bool.True))),
+		{ name: "name", value: listed.get("name").map_err(|_| Absent) },
+		{ name: "description", value: listed.get("description").map_err(|_| Absent) },
+		{ name: "input_schema", value: Ok(listed.get("inputSchema") ?? Object([{ name: "type", value: String("object") }])) },
+		{ name: "eager_input_streaming", value: Ok(Boolean(Bool.True)) },
 	])
 }
 
@@ -598,10 +598,10 @@ called! = |tools, context, call, updates, heard!|
 	# A tool's run is a span (D-199): `execute_tool <name>`.
 	Trace.span!(
 		"execute_tool ${call.name}",
-		[("gen_ai.operation.name", Text("execute_tool")), ("gen_ai.tool.name", Text(call.name)), ("gen_ai.tool.call.id", Text(call.id))],
+		[{ name: "gen_ai.operation.name", value: Text("execute_tool") }, { name: "gen_ai.tool.name", value: Text(call.name) }, { name: "gen_ai.tool.call.id", value: Text(call.id) }],
 		|| {
 			ran = called_untraced!(tools, context, call, updates, heard!)
-			if (ran.cost_usd > 0) Trace.set!([("rocx.ai.cost_usd", Float(ran.cost_usd))]) else {}
+			if (ran.cost_usd > 0) Trace.set!([{ name: "rocx.ai.cost_usd", value: Float(ran.cost_usd) }]) else {}
 			ran
 		},
 	)
@@ -610,10 +610,10 @@ called_untraced! : List(Tool(ctx)), ctx, { id : Str, name : Str, input : Try(Jso
 called_untraced! = |tools, context, call, updates, heard!| {
 	answered = |content, error|
 		JsonValue.object_of([
-			("type", Ok(String("tool_result"))),
-			("tool_use_id", Ok(String(call.id))),
-			("content", Ok(Array(content))),
-			("is_error", if (error) Ok(Boolean(Bool.True)) else Err(Absent)),
+			{ name: "type", value: Ok(String("tool_result")) },
+			{ name: "tool_use_id", value: Ok(String(call.id)) },
+			{ name: "content", value: Ok(Array(content)) },
+			{ name: "is_error", value: if (error) Ok(Boolean(Bool.True)) else Err(Absent) },
 		])
 	refused = |why| answered([text_block(why)], Bool.True)
 	free = |result| { result: result, cost_usd: 0.0 }
@@ -668,12 +668,12 @@ content_json : Content -> JsonValue
 content_json = |content|
 	match content {
 		Text(said) => text_block(said)
-		Image({ data, mime }) => Object([("type", String("image")), ("source", Object([("type", String("base64")), ("media_type", String(mime)), ("data", String(Base64.encode(data)))]))])
+		Image({ data, mime }) => Object([{ name: "type", value: String("image") }, { name: "source", value: Object([{ name: "type", value: String("base64") }, { name: "media_type", value: String(mime) }, { name: "data", value: String(Base64.encode(data)) }]) }])
 		_ => text_block(JsonValue.to_str(Content.to_json(content)))
 	}
 
 text_block : Str -> JsonValue
-text_block = |said| Object([("type", String("text")), ("text", String(said))])
+text_block = |said| Object([{ name: "type", value: String("text") }, { name: "text", value: String(said) }])
 
 ## One turn: the request sent, its stream read into the turn (`heard!` given what it says as it
 ## comes), and logged. A 408, 409, 429, 500, 502, 503, 504 or 529, or an overloaded stream, before
@@ -684,16 +684,16 @@ turn! = |settings, model, betas, label, body, heard!|
 	# A call to the model is a span (D-199): `chat <model>`, with what it used and cost.
 	Trace.span!(
 		"chat ${model}",
-		[("gen_ai.operation.name", Text("chat")), ("gen_ai.provider.name", Text("anthropic")), ("gen_ai.request.model", Text(model))].concat(if (label.is_empty()) [] else [("rocx.ai.label", Text(label))]),
+		[{ name: "gen_ai.operation.name", value: Text("chat") }, { name: "gen_ai.provider.name", value: Text("anthropic") }, { name: "gen_ai.request.model", value: Text(model) }].concat(if (label.is_empty()) [] else [{ name: "rocx.ai.label", value: Text(label) }]),
 		|| {
 			done = attempts!(settings, model, betas, label, body, heard!)
 			match done {
 				Ok(turn) =>
 					Trace.set!(
 						usage_attributes(Turn.usage_of(turn)).concat([
-							("gen_ai.response.model", Text(Turn.model_of(turn))),
-							("gen_ai.response.finish_reasons", Json(Json.to_str([stop_word(Turn.stop_of(turn))]))),
-							("rocx.ai.cost_usd", Float(cost_of(turn))),
+							{ name: "gen_ai.response.model", value: Text(Turn.model_of(turn)) },
+							{ name: "gen_ai.response.finish_reasons", value: Json(Json.to_str([stop_word(Turn.stop_of(turn))])) },
+							{ name: "rocx.ai.cost_usd", value: Float(cost_of(turn)) },
 						]),
 					)
 				Err(problem) => Trace.failed!(Ai.explain(problem))
@@ -704,12 +704,12 @@ turn! = |settings, model, betas, label, body, heard!|
 
 ## A turn's tokens as OpenTelemetry's GenAI attributes: those read from the prompt's cache and
 ## written to it apart from the rest of the input, as Anthropic counts them.
-usage_attributes : Turn.Usage -> List((Str, Trace.Value))
+usage_attributes : Turn.Usage -> List({ name : Str, value : Trace.Value })
 usage_attributes = |usage| [
-	("gen_ai.usage.input_tokens", Int(usage.input.to_i64_wrap())),
-	("gen_ai.usage.output_tokens", Int(usage.output.to_i64_wrap())),
-	("gen_ai.usage.cache_read.input_tokens", Int(usage.cache_read.to_i64_wrap())),
-	("gen_ai.usage.cache_creation.input_tokens", Int(usage.cache_write.to_i64_wrap())),
+	{ name: "gen_ai.usage.input_tokens", value: Int(usage.input.to_i64_wrap()) },
+	{ name: "gen_ai.usage.output_tokens", value: Int(usage.output.to_i64_wrap()) },
+	{ name: "gen_ai.usage.cache_read.input_tokens", value: Int(usage.cache_read.to_i64_wrap()) },
+	{ name: "gen_ai.usage.cache_creation.input_tokens", value: Int(usage.cache_write.to_i64_wrap()) },
 ]
 
 ## Why a turn stopped, as the API says it.
@@ -930,9 +930,9 @@ strict : JsonValue -> JsonValue
 strict = |schema|
 	match schema {
 		Object(fields) => {
-			kept = fields.keep_if(|(key, value)| kept_keyword(key, value)).map(|(key, value)| strict_field(key, value))
-			closed = fields.any(|(key, value)| key == "type" and value == String("object")) and !kept.any(|(key, _)| key == "additionalProperties")
-			Object(if (closed) kept.append(("additionalProperties", Boolean(Bool.False))) else kept)
+			kept = fields.keep_if(|field| kept_keyword(field.name, field.value)).map(|field| strict_field(field.name, field.value))
+			closed = fields.any(|field| field.name == "type" and field.value == String("object")) and !kept.any(|field| field.name == "additionalProperties")
+			Object(if (closed) kept.append({ name: "additionalProperties", value: Boolean(Bool.False) }) else kept)
 		}
 		_ => schema
 	}
@@ -952,18 +952,18 @@ kept_keyword = |key, value|
 	}
 
 ## A keyword with the schemas in it made strict too.
-strict_field : Str, JsonValue -> (Str, JsonValue)
+strict_field : Str, JsonValue -> { name : Str, value : JsonValue }
 strict_field = |key, value|
 	match key {
 		"properties" | "$defs" | "definitions" =>
 			match value {
-				Object(named) => (key, Object(named.map(|(name, inner)| (name, strict(inner)))))
-				_ => (key, value)
+				Object(named) => { name: key, value: Object(named.map(|inner| { name: inner.name, value: strict(inner.value) })) }
+				_ => { name: key, value: value }
 			}
-		"items" | "additionalProperties" | "not" => (key, strict(value))
-		"oneOf" => ("anyOf", strict_each(value))
-		"anyOf" | "allOf" | "prefixItems" => (key, strict_each(value))
-		_ => (key, value)
+		"items" | "additionalProperties" | "not" => { name: key, value: strict(value) }
+		"oneOf" => { name: "anyOf", value: strict_each(value) }
+		"anyOf" | "allOf" | "prefixItems" => { name: key, value: strict_each(value) }
+		_ => { name: key, value: value }
 	}
 
 strict_each : JsonValue -> JsonValue
@@ -983,10 +983,10 @@ expect wait_of("2") == Ok(2000) and wait_of("0") == Ok(0) and wait_of("") == Err
 expect error_message("{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"max_tokens: too large\"}}".to_utf8()) == "invalid_request_error: max_tokens: too large"
 
 expect {
-	cut = Message.of_blocks(Assistant, [Object([("type", String("text")), ("text", String("Let me add "))]), Object([("type", String("tool_use")), ("id", String("toolu_1")), ("name", String("add_note")), ("input", Object([]))])])
-	Message.blocks(Ai.without_calls(cut)) == [Object([("type", String("text")), ("text", String("Let me add "))])] and Message.role_of(Ai.without_calls(cut)) == Assistant
+	cut = Message.of_blocks(Assistant, [Object([{ name: "type", value: String("text") }, { name: "text", value: String("Let me add ") }]), Object([{ name: "type", value: String("tool_use") }, { name: "id", value: String("toolu_1") }, { name: "name", value: String("add_note") }, { name: "input", value: Object([]) }])])
+	Message.blocks(Ai.without_calls(cut)) == [Object([{ name: "type", value: String("text") }, { name: "text", value: String("Let me add ") }])] and Message.role_of(Ai.without_calls(cut)) == Assistant
 }
-expect Message.blocks(Ai.without_calls(Message.of_blocks(Assistant, [Object([("type", String("tool_use")), ("id", String("toolu_1")), ("name", String("x")), ("input", Object([]))])]))).is_empty()
+expect Message.blocks(Ai.without_calls(Message.of_blocks(Assistant, [Object([{ name: "type", value: String("tool_use") }, { name: "id", value: String("toolu_1") }, { name: "name", value: String("x") }, { name: "input", value: Object([]) }])]))).is_empty()
 
 # Every model a call may name has a price, so what it costs counts (`cost_usd`), and a budget kept by
 # it stops it.

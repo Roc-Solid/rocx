@@ -27,7 +27,7 @@ PlateForm := [].{
 
 	## A meal, as a form posts it (`lunch`).
 	meal : Str -> Form(Plate.Meal)
-	meal = |name| Form.choice(name, Plate.meals.map(|each| (Plate.meal_id(each), each)))
+	meal = |name| Form.choice(name, Plate.meals.map(|each| { name: Plate.meal_id(each), value: each }))
 
 	## How much of a food was eaten, at which meal, on which day: `amount` of the portion `unit`
 	## (its place among the food's portions, or `g` for grams). The food's page posts it.
@@ -91,12 +91,12 @@ PlateForm := [].{
 	## Who the targets are for.
 	profile : Form(Plate.Profile)
 	profile = {
-		sex: Form.choice("sex", Plate.sexes.map(|each| (Plate.sex_key(each), each))),
+		sex: Form.choice("sex", Plate.sexes.map(|each| { name: Plate.sex_key(each), value: each })),
 		birth_year: Form.int("birth_year", [Min(1900), Max(2020)]),
 		height_cm: Form.dec("height_cm", [Min(100.0), Max(250.0)]),
 		weight_kg: Form.dec("weight_kg", [Min(25.0), Max(400.0)]),
-		activity: Form.choice("activity", Plate.activities.map(|each| (Plate.activity_key(each), each))),
-		goal: Form.choice("goal", Plate.goals.map(|each| (Plate.goal_key(each), each))),
+		activity: Form.choice("activity", Plate.activities.map(|each| { name: Plate.activity_key(each), value: each })),
+		goal: Form.choice("goal", Plate.goals.map(|each| { name: Plate.goal_key(each), value: each })),
 		kcal_target: Form.optional("kcal_target", Value.dec([Min(1000.0), Max(6000.0)])).map(|target| target ?? 0.0),
 		timezone: Form.text("timezone", [Trim, Required, MaxLength(64)]),
 	}.Form

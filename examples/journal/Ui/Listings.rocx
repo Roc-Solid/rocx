@@ -23,7 +23,7 @@ Listings := [].{
 				<header class="intro">
 					<h1 id="listing-title">{intl.t("index.title", [])}</h1>
 					<p>{intl.t("site.description", [])}</p>
-					{if (pages > 1) <p class="where">{intl.t("index.page", [("page", Int(page.to_i64_wrap())), ("pages", Int(pages.to_i64_wrap()))])}</p>}
+					{if (pages > 1) <p class="where">{intl.t("index.page", [{ name: "page", value: Int(page.to_i64_wrap()) }, { name: "pages", value: Int(pages.to_i64_wrap()) }])}</p>}
 				</header>
 				{Listings.cards(lang, Posts.page(lang, page))}
 				<Pagination lang={lang} page={page} pages={pages} />
@@ -44,8 +44,8 @@ Listings := [].{
 			<section class="listing" aria-labelledby="listing-title">
 				<header class="intro">
 					<p class="kicker"><a href={Paths.lang_tags({ lang: I18n.tag(lang) })}>{intl.t("tags.title", [])}</a></p>
-					<h1 id="listing-title">{intl.t("tag.title", [("tag", Text(wanted))])}</h1>
-					<p>{intl.t("posts.count", [("count", Int(posts.len().to_i64_wrap()))])}</p>
+					<h1 id="listing-title">{intl.t("tag.title", [{ name: "tag", value: Text(wanted) }])}</h1>
+					<p>{intl.t("posts.count", [{ name: "count", value: Int(posts.len().to_i64_wrap()) }])}</p>
 				</header>
 				{Listings.cards(lang, posts)}
 			</section>
@@ -61,9 +61,9 @@ Listings := [].{
 				posts = Posts.by(lang, id)
 				<section class="listing" aria-labelledby="listing-title">
 					<header class="intro">
-						<h1 id="listing-title">{intl.t("author.title", [("name", Text(found.name))])}</h1>
+						<h1 id="listing-title">{intl.t("author.title", [{ name: "name", value: Text(found.name) }])}</h1>
 						<p class="bio">{Authors.bio(found, lang)}</p>
-						<p>{intl.t("posts.count", [("count", Int(posts.len().to_i64_wrap()))])}</p>
+						<p>{intl.t("posts.count", [{ name: "count", value: Int(posts.len().to_i64_wrap()) }])}</p>
 					</header>
 					{Listings.cards(lang, posts)}
 				</section>
@@ -81,7 +81,7 @@ Listings := [].{
 				<p>{intl.t("tags.lead", [])}</p>
 			</header>
 			<ul class="cloud">
-				{...Posts.tags(lang).map(|found| <li><a href={Paths.lang_tags_tag({ lang: I18n.tag(lang), tag: found.tag })}>{"#${found.tag}"}</a> <span class="count">{intl.t("posts.count", [("count", Int(found.count.to_i64_wrap()))])}</span></li>)}
+				{...Posts.tags(lang).map(|found| <li><a href={Paths.lang_tags_tag({ lang: I18n.tag(lang), tag: found.tag })}>{"#${found.tag}"}</a> <span class="count">{intl.t("posts.count", [{ name: "count", value: Int(found.count.to_i64_wrap()) }])}</span></li>)}
 			</ul>
 		</section>
 	}

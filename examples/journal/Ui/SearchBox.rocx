@@ -20,14 +20,14 @@ SearchBox := [].{
 	view! : { lang : I18n.Lang } => Html
 	view! = |{ lang }| {
 		intl = I18n.intl(lang)
-		read = Api.get_posts({}).with_query([("lang", I18n.tag(lang))])
+		read = Api.get_posts({}).with_query([{ name: "lang", value: I18n.tag(lang) }])
 		posts! = create_memo!(|| read.read!())
 		search = use_search_params!()
 		(query!, set_query!) = create_signal!(untrack!(|| search.get!("q") ?? ""))
 		found! = create_memo!(|| Search.results(query!(), posts!()))
 		said! = || {
 			count = Int(found!().len().to_i64_wrap())
-			if (query!().trim().is_empty()) intl.t("search.all", [("count", count)]) else intl.t("search.found", [("count", count), ("query", Text(query!().trim()))])
+			if (query!().trim().is_empty()) intl.t("search.all", [{ name: "count", value: count }]) else intl.t("search.found", [{ name: "count", value: count }, { name: "query", value: Text(query!().trim()) }])
 		}
 		<div class="search">
 			<form role="search" method="get" action={Paths.lang_search({ lang: I18n.tag(lang) })}>

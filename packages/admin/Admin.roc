@@ -31,11 +31,13 @@ Admin := [].{
 	##   first). A click on a column's heading sorts by it instead.
 	## - `read_only`: shown on its form, never written; `hidden`: never read, shown or written
 	##   (a password's hash).
-	## - `labels`: what to call its columns (`[("email", "Email address")]`).
+	## - `labels`: what to call its columns, each by its name (`[{ name: "email", value: "Email
+	##   address" }]`).
 	## - `title`: the column that names a row: its page's heading, and a foreign key's choice ("" —
 	##   its first text column that isn't its key, else its key).
 	## - `per_page`: rows a page (50).
-	## - `widgets`: another widget for a column than its type's (`[("body", LongText)]`).
+	## - `widgets`: another widget for a column than its type's, each by its name (`[{ name: "body",
+	##   value: LongText }]`).
 	## - `create`, `delete`: whether rows may be added or deleted here (yes).
 	Table := {
 		name : Str,
@@ -45,10 +47,10 @@ Admin := [].{
 		ordering : List(Str) ?? [],
 		read_only : List(Str) ?? [],
 		hidden : List(Str) ?? [],
-		labels : List((Str, Str)) ?? [],
+		labels : List({ name : Str, value : Str }) ?? [],
 		title : Str ?? "",
 		per_page : U64 ?? 50,
-		widgets : List((Str, Widget.Kind)) ?? [],
+		widgets : List({ name : Str, value : Widget.Kind }) ?? [],
 		create : Bool ?? Bool.True,
 		delete : Bool ?? Bool.True,
 	}
@@ -91,16 +93,16 @@ Admin := [].{
 					Err(NotFound) => ["`${options.name}`, in `tables`, isn't a table of the schema."]
 					Ok(table) => {
 						named = [
-							("list", options.list),
-							("search", options.search),
-							("ordering", options.ordering.map(|each| each.drop_prefix("-"))),
-							("read_only", options.read_only),
-							("hidden", options.hidden),
-							("labels", options.labels.map(|(name, _)| name)),
-							("widgets", options.widgets.map(|(name, _)| name)),
-							("title", if (options.title.is_empty()) [] else [options.title]),
+							{ name: "list", value: options.list },
+							{ name: "search", value: options.search },
+							{ name: "ordering", value: options.ordering.map(|each| each.drop_prefix("-")) },
+							{ name: "read_only", value: options.read_only },
+							{ name: "hidden", value: options.hidden },
+							{ name: "labels", value: options.labels.map(|each| each.name) },
+							{ name: "widgets", value: options.widgets.map(|each| each.name) },
+							{ name: "title", value: if (options.title.is_empty()) [] else [options.title] },
 						]
-						named.join_map(|(field, names)| names.drop_if(|name| table.columns.any(|column| column.name == name)).map(|name| "`${name}`, in ${options.name}'s `${field}`, isn't a column of ${options.name}."))
+						named.join_map(|{ name: field, value: names }| names.drop_if(|name| table.columns.any(|column| column.name == name)).map(|name| "`${name}`, in ${options.name}'s `${field}`, isn't a column of ${options.name}."))
 					}
 				},
 		)
@@ -144,8 +146,8 @@ Admin := [].{
 	## What the pages call a column of a table.
 	column_label : Shown, Str -> Str
 	column_label = |shown, name|
-		match shown.options.labels.find_first(|(column, _)| column == name) {
-			Ok((_, said)) => said
+		match shown.options.labels.find_first(|each| each.name == name) {
+			Ok(found) => found.value
 			Err(_) => readable(name)
 		}
 
@@ -172,8 +174,8 @@ Admin := [].{
 	## A column's widget: the app's choice, else its type's.
 	widget : Shown, Catalog.Column -> Widget.Kind
 	widget = |shown, column|
-		match shown.options.widgets.find_first(|(name, _)| name == column.name) {
-			Ok((_, kind)) => kind
+		match shown.options.widgets.find_first(|each| each.name == column.name) {
+			Ok(found) => found.value
 			Err(_) => Widget.of(column)
 		}
 
@@ -264,12 +266,12 @@ expect {
 }
 expect {
 	config : Admin.Config({})
-	config = { access: |_| Edit, tables: [{ name: "books", list: ["id", "title"], ordering: ["-id"], hidden: ["secret"], labels: [("len", "Length")], title: "title" }, { name: "tags" }] }
+	config = { access: |_| Edit, tables: [{ name: "books", list: ["id", "title"], ordering: ["-id"], hidden: ["secret"], labels: [{ name: "len", value: "Length" }], title: "title" }, { name: "tags" }] }
 	Admin.problems(config, tables) == []
 }
 expect {
 	config : Admin.Config({})
-	config = { access: |_| Edit, tables: [{ name: "books", hidden: ["secrett"], ordering: ["-nope"], widgets: [("body", LongText)] }, { name: "athors" }] }
+	config = { access: |_| Edit, tables: [{ name: "books", hidden: ["secrett"], ordering: ["-nope"], widgets: [{ name: "body", value: LongText }] }, { name: "athors" }] }
 	Admin.problems(config, tables)
 		== [
 			"`nope`, in books's `ordering`, isn't a column of books.",
@@ -284,7 +286,7 @@ expect {
 	Admin.showing(config, tables).map(|each| each.table.name) == ["tags", "books", "authors"]
 }
 expect {
-	shown = Admin.pair(books, { name: "books", label: "Our books", labels: [("len", "Title's length")] })
+	shown = Admin.pair(books, { name: "books", label: "Our books", labels: [{ name: "len", value: "Title's length" }] })
 	Admin.label(shown) == "Our books" and Admin.label(Admin.pair({ ..books, name: "book_tags" }, { name: "book_tags" })) == "Book tags" and Admin.column_label(shown, "len") == "Title's length" and Admin.column_label(shown, "created_at") == "Created at"
 }
 expect {
@@ -296,7 +298,7 @@ expect {
 	Admin.listed(shown).map(|c| c.name) == ["id", "title", "state", "len"] and Admin.key(shown).map(|c| c.name) == ["id"]
 }
 expect {
-	shown = Admin.pair(books, { name: "books", read_only: ["state"], widgets: [("title", LongText)] })
+	shown = Admin.pair(books, { name: "books", read_only: ["state"], widgets: [{ name: "title", value: LongText }] })
 	title = column_of("title", "text")
 	Admin.writable(shown, Edit, title, Editing)
 		and !Admin.writable(shown, ReadOnly, title, Editing)

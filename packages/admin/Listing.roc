@@ -60,21 +60,21 @@ Listing := [].{
 
 	## The state as a query's params, the table's first; the first page isn't said, and neither is
 	## a value that was ignored.
-	params : Str, State -> List((Str, Str))
+	params : Str, State -> List({ name : Str, value : Str })
 	params = |table, state| {
 		filters = state.filters.map(
 			|each|
 				match each.is {
-					Equal(value) => ("f.${each.column}", value)
-					Null => ("is.${each.column}", "null")
-					Set => ("is.${each.column}", "set")
-					Contains(text) => ("has.${each.column}", text)
-					AtLeast(value) => ("from.${each.column}", value)
-					AtMost(value) => ("to.${each.column}", value)
+					Equal(value) => { name: "f.${each.column}", value: value }
+					Null => { name: "is.${each.column}", value: "null" }
+					Set => { name: "is.${each.column}", value: "set" }
+					Contains(text) => { name: "has.${each.column}", value: text }
+					AtLeast(value) => { name: "from.${each.column}", value: value }
+					AtMost(value) => { name: "to.${each.column}", value: value }
 				},
 		)
-		sort = state.sort.map(|each| ("sort", "${if (each.descending) "-" else ""}${each.column}"))
-		[("table", table), ("q", state.search)].concat(filters).concat(sort).append(("page", if (state.page <= 1) "" else state.page.to_str()))
+		sort = state.sort.map(|each| { name: "sort", value: "${if (each.descending) "-" else ""}${each.column}" })
+		[{ name: "table", value: table }, { name: "q", value: state.search }].concat(filters).concat(sort).append({ name: "page", value: if (state.page <= 1) "" else state.page.to_str() })
 	}
 
 	## What the rows must be, for the statements. A moment of a `timestamptz` is in UTC, as the
@@ -436,22 +436,22 @@ expect Listing.read(shown_books, Form.fields("f.in_print=false&f.mood=happy&f.st
 expect {
 	state = Listing.read(shown_books, Form.fields("from.price=lots&to.price=1e5&from.pages=40000&to.pages=1.5&from.born=2026-02-30&to.born=2026-1-1&from.published_at=2026-11-01&to.published_at=2026-11-01T24%3A00&from.opens=9%3A00&f.in_print=yes&f.mood=angry&f.author_id=abc&f.isbn=nope&is.id=x"))
 	state.filters == []
-		and state.invalid.map(|each| (each.field, each.expected))
+		and state.invalid.map(|each| { name: each.field, value: each.expected })
 			== [
-				("is.id", "a whole number"),
-				("from.price", "a number"),
-				("to.price", "a number"),
-				("from.pages", "a whole number from -32768 to 32767"),
-				("to.pages", "a whole number"),
-				("from.published_at", "a date and time: YYYY-MM-DDTHH:MM"),
-				("to.published_at", "a date and time: YYYY-MM-DDTHH:MM"),
-				("from.born", "a date: YYYY-MM-DD"),
-				("to.born", "a date: YYYY-MM-DD"),
-				("from.opens", "a time: HH:MM"),
-				("f.in_print", "true or false"),
-				("f.mood", "one of its values"),
-				("f.author_id", "a whole number"),
-				("f.isbn", "a UUID"),
+				{ name: "is.id", value: "a whole number" },
+				{ name: "from.price", value: "a number" },
+				{ name: "to.price", value: "a number" },
+				{ name: "from.pages", value: "a whole number from -32768 to 32767" },
+				{ name: "to.pages", value: "a whole number" },
+				{ name: "from.published_at", value: "a date and time: YYYY-MM-DDTHH:MM" },
+				{ name: "to.published_at", value: "a date and time: YYYY-MM-DDTHH:MM" },
+				{ name: "from.born", value: "a date: YYYY-MM-DD" },
+				{ name: "to.born", value: "a date: YYYY-MM-DD" },
+				{ name: "from.opens", value: "a time: HH:MM" },
+				{ name: "f.in_print", value: "true or false" },
+				{ name: "f.mood", value: "one of its values" },
+				{ name: "f.author_id", value: "a whole number" },
+				{ name: "f.isbn", value: "a UUID" },
 			]
 		and state.invalid.first() == Ok({ column: "id", field: "is.id", value: "x", expected: "a whole number" })
 }
@@ -469,8 +469,8 @@ expect {
 	kinds = Admin.listed(shown_books).map(|column| Listing.kind(shown_books, column))
 	kinds == [Range(Integer), Contains, OneOf(["draft", "published"]), Range(Decimal), Range(Integer), Range(Moment), Range(Day), Range(Time), YesNo, OneOf(["happy", "sad"]), Exact, Contains]
 }
-expect Listing.kind(Admin.pair(books, { name: "books", widgets: [("title", Choice(["a", "b"])), ("price", Text)] }), column_named("title")) == OneOf(["a", "b"])
-expect Listing.kind(Admin.pair(books, { name: "books", widgets: [("price", Text)] }), column_named("price")) == Range(Decimal)
+expect Listing.kind(Admin.pair(books, { name: "books", widgets: [{ name: "title", value: Choice(["a", "b"]) }, { name: "price", value: Text }] }), column_named("title")) == OneOf(["a", "b"])
+expect Listing.kind(Admin.pair(books, { name: "books", widgets: [{ name: "price", value: Text }] }), column_named("price")) == Range(Decimal)
 expect Listing.kind(shown_books, { ..column_of("length", "int4"), generated: Bool.True }) == Range(Integer)
 expect Listing.kind(shown_books, column_of("details", "jsonb")) == Contains
 # Back to a query: each kind's field; ignored values aren't kept.

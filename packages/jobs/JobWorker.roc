@@ -49,7 +49,7 @@ JobWorker := [].{
 						Ok(Some(job)) => {
 							Live.publish!("rocx:jobs", "${job.id.to_str()} running")
 							# The job's run is a span of the trace that queued it (D-199), or the first of its own.
-							attributes = [("job.kind", Text(job.kind)), ("job.id", Int(job.id)), ("job.attempt", Int(job.attempts.to_i64_wrap()))]
+							attributes = [{ name: "job.kind", value: Text(job.kind) }, { name: "job.id", value: Int(job.id) }, { name: "job.attempt", value: Int(job.attempts.to_i64_wrap()) }]
 							Trace.start!(
 								{ from: job.trace, name: "job ${job.kind}", attributes },
 								|| {

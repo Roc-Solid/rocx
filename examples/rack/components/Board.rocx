@@ -209,7 +209,7 @@ Board := [].{
 								<span id="blanks-label">{intl!().t("board.blanks", [])}</span>
 								<div class="letters" role="group" aria-labelledby="blanks-label">
 									{...Board.laid(attempt!()).map(|tile|
-										<button key={Rack.square(tile.row, tile.col)} type="button" class="letter-tile" class:blank={tile.blank} aria-pressed={if (tile.blank) "true" else "false"} aria-label={intl!().t("board.blank", [("letter", Text(tile.letter)), ("square", Text(Rack.square(tile.row, tile.col)))])} on:click={|| blank!(tile)}>{tile.letter}</button>
+										<button key={Rack.square(tile.row, tile.col)} type="button" class="letter-tile" class:blank={tile.blank} aria-pressed={if (tile.blank) "true" else "false"} aria-label={intl!().t("board.blank", [{ name: "letter", value: Text(tile.letter) }, { name: "square", value: Text(Rack.square(tile.row, tile.col)) }])} on:click={|| blank!(tile)}>{tile.letter}</button>
 									)}
 								</div>
 							</div>
@@ -273,7 +273,7 @@ Board := [].{
 			</ol>
 			<Grid cells!={cells!} cursor!={cursor!} playing={Bool.True} pick!={pick!} move!={move!} />
 			<details class="unseen">
-				<summary>{intl!().t("unseen", [("count", Int(Rack.unseen_count(game.language, now!()).to_i64_wrap()))])}</summary>
+				<summary>{intl!().t("unseen", [{ name: "count", value: Int(Rack.unseen_count(game.language, now!()).to_i64_wrap()) }])}</summary>
 				<ul aria-label={intl!().t("unseen.label", [])}>
 					{...Rack.unseen(game.language, now!()).map(|each|
 						<li key={Rack.piece_text(each.piece)} class:gone={each.left == 0}>
@@ -300,7 +300,7 @@ Board := [].{
 						</span>
 						<span class="made">{shown.made}</span>
 						{if (Board.panel(stage!()) == Entering) {
-							<button type="button" class="change" aria-label={intl!().t("moves.edit", [("n", Int((shown.at + 1).to_i64_wrap())), ("name", Text(shown.name)), ("what", Text(shown.what))])} aria-pressed={if (stage!() == Editing(shown.at)) "true" else "false"} on:click={|| edit!(shown.at)}>✎</button>
+							<button type="button" class="change" aria-label={intl!().t("moves.edit", [{ name: "n", value: Int((shown.at + 1).to_i64_wrap()) }, { name: "name", value: Text(shown.name) }, { name: "what", value: Text(shown.what) }])} aria-pressed={if (stage!() == Editing(shown.at)) "true" else "false"} on:click={|| edit!(shown.at)}>✎</button>
 						}}
 					</li>
 				)}
@@ -354,7 +354,7 @@ Board := [].{
 		match stage {
 			Editing(at) => {
 				named = (game.moves.get(at) ?? { player: 0, play: Pass }).player
-				intl.t("board.editing", [("n", Int((at + 1).to_i64_wrap())), ("name", Text(game.players.get(named) ?? ""))])
+				intl.t("board.editing", [{ name: "n", value: Int((at + 1).to_i64_wrap()) }, { name: "name", value: Text(game.players.get(named) ?? "") }])
 			}
 			_ => Board.whose(intl, game)
 		}
@@ -363,10 +363,10 @@ Board := [].{
 	breaks : Intl, Rack.Game, Rack.Broken -> Str
 	breaks = |intl, game, broken| {
 		named = (game.moves.get(broken.at) ?? { player: 0, play: Pass }).player
-		which = [("n", Int((broken.at + 1).to_i64_wrap())), ("name", Text(game.players.get(named) ?? ""))]
+		which = [{ name: "n", value: Int((broken.at + 1).to_i64_wrap()) }, { name: "name", value: Text(game.players.get(named) ?? "") }]
 		match broken.why {
-			Covered(square) => intl.t("edit.covered", which.append(("square", Text(square))))
-			Unplayable(why) => intl.t("edit.unplayable", which.append(("why", Text(I18n.problem(intl, why)))))
+			Covered(square) => intl.t("edit.covered", which.append({ name: "square", value: Text(square) }))
+			Unplayable(why) => intl.t("edit.unplayable", which.append({ name: "why", value: Text(I18n.problem(intl, why)) }))
 		}
 	}
 
@@ -411,7 +411,7 @@ Board := [].{
 		match Board.ready(tried) {
 			Ok(it) => {
 				words = Str.join_with(it.scored.words.map(|word| "${word.word} ${word.points.to_str()}"), " · ")
-				seven = if (it.scored.all_seven) " · ${intl.t("board.all_seven", [("points", Int(Rack.bonus_all_seven.to_i64_wrap()))])}" else ""
+				seven = if (it.scored.all_seven) " · ${intl.t("board.all_seven", [{ name: "points", value: Int(Rack.bonus_all_seven.to_i64_wrap()) }])}" else ""
 				"${words}${seven}"
 			}
 			Err(why) => if (refused and tried != Nothing) I18n.problem(intl, why) else ""
@@ -422,15 +422,15 @@ Board := [].{
 	play_label : Intl, Board.Attempt, Board.Stage -> Str
 	play_label = |intl, tried, stage|
 		match (Board.ready(tried), stage) {
-			(Ok(it), Editing(_)) => intl.t("board.keep_for", [("points", Int(it.scored.points.to_i64_wrap()))])
+			(Ok(it), Editing(_)) => intl.t("board.keep_for", [{ name: "points", value: Int(it.scored.points.to_i64_wrap()) }])
 			(Err(_), Editing(_)) => intl.t("board.keep", [])
-			(Ok(it), _) => intl.t("board.play_for", [("points", Int(it.scored.points.to_i64_wrap()))])
+			(Ok(it), _) => intl.t("board.play_for", [{ name: "points", value: Int(it.scored.points.to_i64_wrap()) }])
 			(Err(_), _) => intl.t("board.play", [])
 		}
 
 	## Whose turn it is.
 	whose : Intl, Rack.Game -> Str
-	whose = |intl, game| intl.t("board.whose", [("name", Text(game.players.get(Rack.turn(game)) ?? ""))])
+	whose = |intl, game| intl.t("board.whose", [{ name: "name", value: Text(game.players.get(Rack.turn(game)) ?? "") }])
 
 	## Whether a player's card picks them to play now: the first round's, of a player who hasn't
 	## played yet, while there is a choice.
@@ -444,7 +444,7 @@ Board := [].{
 			NoStart => intl.t("board.from.none", [])
 			Start(start) => {
 				named = Text(Rack.square(start.row, start.col))
-				if (start.direction == Across) intl.t("board.from.across", [("square", named)]) else intl.t("board.from.down", [("square", named)])
+				if (start.direction == Across) intl.t("board.from.across", [{ name: "square", value: named }]) else intl.t("board.from.down", [{ name: "square", value: named }])
 			}
 		}
 
@@ -455,7 +455,7 @@ Board := [].{
 			NoStart => intl.t("board.typing.none", [])
 			Start(start) => {
 				named = Text(Rack.square(start.row, start.col))
-				if (start.direction == Across) intl.t("board.typing.across", [("square", named)]) else intl.t("board.typing.down", [("square", named)])
+				if (start.direction == Across) intl.t("board.typing.across", [{ name: "square", value: named }]) else intl.t("board.typing.down", [{ name: "square", value: named }])
 			}
 		}
 

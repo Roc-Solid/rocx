@@ -58,10 +58,10 @@ Bearer := [].{
 	metadata = |about|
 		JsonValue.to_str(
 			JsonValue.object_of([
-				("resource", Ok(String(about.resource))),
-				("authorization_servers", Ok(Array(about.authorization_servers.map(|server| String(server))))),
-				("scopes_supported", if (about.scopes.is_empty()) Err(Absent) else Ok(Array(about.scopes.map(|scope| String(scope))))),
-				("bearer_methods_supported", Ok(Array([String("header")]))),
+				{ name: "resource", value: Ok(String(about.resource)) },
+				{ name: "authorization_servers", value: Ok(Array(about.authorization_servers.map(|server| String(server)))) },
+				{ name: "scopes_supported", value: if (about.scopes.is_empty()) Err(Absent) else Ok(Array(about.scopes.map(|scope| String(scope)))) },
+				{ name: "bearer_methods_supported", value: Ok(Array([String("header")])) },
 			]),
 		)
 }

@@ -36,15 +36,15 @@ Email := [].{
 	##   told of them (`RCPT TO`), so nobody who gets it sees them.
 	## - `reply_to`: where a reply goes, in a `Reply-To` header, one address or several; "" for none
 	##   (a reply goes to who it is from).
-	## - `headers`: headers of the app's own, `("List-Unsubscribe", "<https://example.com/unsubscribe?t=…>")`
-	##   say, written as given (a value that isn't printable ASCII as an encoded word). A CR or LF in
-	##   a name or a value (which would start a header of its own), a name that isn't printable
-	##   ASCII with no space or colon, a header the package writes itself (`From`, `To`, `Cc`,
-	##   `Bcc`, `Reply-To`, `Subject`, `Date`, `Message-ID`, `MIME-Version`, `Content-*`), and one
-	##   longer than SMTP's 998-byte line are refused.
+	## - `headers`: headers of the app's own, each `{ name, value }` (`{ name: "List-Unsubscribe",
+	##   value: "<https://example.com/unsubscribe?t=…>" }` say), written as given (a value that isn't
+	##   printable ASCII as an encoded word). A CR or LF in a name or a value (which would start a
+	##   header of its own), a name that isn't printable ASCII with no space or colon, a header the
+	##   package writes itself (`From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Subject`, `Date`, `Message-ID`,
+	##   `MIME-Version`, `Content-*`), and one longer than SMTP's 998-byte line are refused.
 	##
 	## Only `to`, `subject` and `text` must be given, so `{ to, subject, text, html }` is a message.
-	Message := { to : Str, subject : Str, text : Str, html : Str ?? "", cc : List(Str) ?? [], bcc : List(Str) ?? [], reply_to : Str ?? "", headers : List((Str, Str)) ?? [] }
+	Message := { to : Str, subject : Str, text : Str, html : Str ?? "", cc : List(Str) ?? [], bcc : List(Str) ?? [], reply_to : Str ?? "", headers : List({ name : Str, value : Str }) ?? [] }
 
 	## Who email is from (`MAIL_FROM` when it is set, so a deploy says it; else `from`; else
 	## `rocx <rocx@localhost>`), and where it
@@ -98,7 +98,7 @@ Email := [].{
 								cc: message.cc,
 								bcc: message.bcc,
 								reply_to: message.reply_to,
-								headers: message.headers.map(|(name, value)| { name: name, value: value }),
+								headers: message.headers,
 								subject: message.subject,
 								text: message.text,
 								html: message.html,
@@ -334,7 +334,7 @@ address_header = |name, boxes| {
 
 ## A message's addresses, read, and the app's headers, checked: what `compose` writes, and whom
 ## SMTP is told to deliver to.
-Envelope : { from : Addressee, to : List(Addressee), cc : List(Addressee), bcc : List(Addressee), reply_to : List(Addressee), headers : List((Str, Str)) }
+Envelope : { from : Addressee, to : List(Addressee), cc : List(Addressee), bcc : List(Addressee), reply_to : List(Addressee), headers : List({ name : Str, value : Str }) }
 
 ## Reads `from` (who mail is from) and `message`'s addresses, and checks its headers: an `Err` says
 ## which field (and which address or header) is wrong, and why.
@@ -390,12 +390,12 @@ recipients = |envelope| {
 }
 
 ## The app's headers, each as `header_problem` lets it through.
-checked : List((Str, Str)) -> Try(List((Str, Str)), Str)
+checked : List({ name : Str, value : Str }) -> Try(List({ name : Str, value : Str }), Str)
 checked = |headers| {
 	var $failed = ""
-	for (name, value) in headers {
+	for header in headers {
 		if $failed.is_empty() {
-			match header_problem(name, value) {
+			match header_problem(header.name, header.value) {
 				Ok({}) => {}
 				Err(why) => {
 					$failed = why
@@ -447,7 +447,7 @@ compose = |envelope, message, now, random| {
 			.concat(cc)
 			.concat(reply_to)
 			.concat(["Subject: ${encoded_header(message.subject)}", "Message-ID: <${id}@rocx>", "MIME-Version: 1.0"])
-			.concat(envelope.headers.map(|(name, value)| "${name}: ${encoded_header(value)}"))
+			.concat(envelope.headers.map(|header| "${header.name}: ${encoded_header(header.value)}"))
 	lines =
 		if message.html.is_empty() {
 			headers.concat(part("text/plain", message.text))
@@ -537,7 +537,7 @@ everyone = {
 	cc: ["lin@example.com", "Max M <max@example.com>, ada@example.com"],
 	bcc: ["secret@example.com"],
 	reply_to: "Help <help@example.com>",
-	headers: [("List-Unsubscribe", "<https://example.com/unsubscribe?t=1>"), ("X-Note", "Zażółć")],
+	headers: [{ name: "List-Unsubscribe", value: "<https://example.com/unsubscribe?t=1>" }, { name: "X-Note", value: "Zażółć" }],
 	subject: "Minutes",
 	text: "one",
 }
@@ -571,7 +571,7 @@ expect read("a@x.example", { to: "", subject: "Hi", text: "" }) == Err("to: no a
 expect read("a@x.example", { to: " , ", bcc: ["b@x.example"], subject: "Hi", text: "" }).is_err()
 expect read("a@x.example", { to: "b@x.example", cc: ["nope"], subject: "Hi", text: "" }) == Err("cc nope: not an email address")
 expect read("a@x.example", { to: "b@x.example", reply_to: "nope", subject: "Hi", text: "" }) == Err("reply_to nope: not an email address")
-expect read("a@x.example", { to: "b@x.example", headers: [("Subject", "x")], subject: "Hi", text: "" }).is_err()
+expect read("a@x.example", { to: "b@x.example", headers: [{ name: "Subject", value: "x" }], subject: "Hi", text: "" }).is_err()
 expect header_problem("List-Unsubscribe", "<https://example.com/u>") == Ok({})
 expect header_problem("X-Note", "a\r\nBcc: them@example.com").is_err()
 expect header_problem("X-Note", "a\nb").is_err()

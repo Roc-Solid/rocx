@@ -13,7 +13,7 @@ NumberFormat := [].{
 		minus : Str,
 		percent : Str,
 		currency : Str,
-		currency_symbols : List((Str, Str)),
+		currency_symbols : List({ name : Str, value : Str }),
 		compact : List(Str),
 	}
 
@@ -81,8 +81,8 @@ NumberFormat := [].{
 		options = { min_fraction: places, max_fraction: places, grouping: Bool.True }
 		{ negative, body } = localized(symbols, NumberFormat.digits(amount, options), Bool.True, symbols.min_grouping)
 		symbol =
-			match symbols.currency_symbols.find_first(|(each, _)| each == code) {
-				Ok((_, found)) => found
+			match symbols.currency_symbols.find_first(|each| each.name == code) {
+				Ok(found) => found.value
 				Err(_) => code
 			}
 		# CLDR's currency spacing: a symbol that ends in a letter is kept apart from the digits.
@@ -276,7 +276,7 @@ en = {
 	minus: "-",
 	percent: "{-}{0}%",
 	currency: "{-}¤{0}",
-	currency_symbols: [("USD", "\$"), ("EUR", "€")],
+	currency_symbols: [{ name: "USD", value: "\$" }, { name: "EUR", value: "€" }],
 	compact: ["0K", "00K", "000K", "0M", "00M", "000M", "0B", "00B", "000B", "0T", "00T", "000T"],
 }
 
@@ -288,7 +288,7 @@ pl = {
 	minus: "-",
 	percent: "{-}{0}%",
 	currency: "{-}{0}\u(A0)¤",
-	currency_symbols: [("EUR", "€"), ("PLN", "zł")],
+	currency_symbols: [{ name: "EUR", value: "€" }, { name: "PLN", value: "zł" }],
 	compact: ["0\u(A0)tys.", "00\u(A0)tys.", "000\u(A0)tys.", "0\u(A0)mln", "00\u(A0)mln", "000\u(A0)mln", "0\u(A0)mld", "00\u(A0)mld", "000\u(A0)mld", "0\u(A0)bln", "00\u(A0)bln", "000\u(A0)bln"],
 }
 

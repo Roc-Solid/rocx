@@ -62,7 +62,7 @@ Events := [].{
 
 	## The acknowledgement Socket Mode wants for an envelope, within three seconds.
 	ack : Str -> Str
-	ack = |id| JsonValue.to_str(Object([("envelope_id", String(id))]))
+	ack = |id| JsonValue.to_str(Object([{ name: "envelope_id", value: String(id) }]))
 
 	## An event as a message the bot is sent: a mention (`app_mention`), or a direct message (a
 	## `message` in an `im`). Anything else is `Skipped`: the bot's own messages and other bots',

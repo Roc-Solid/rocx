@@ -21,13 +21,13 @@ Intro := [].{
 				</a>
 				<a class="choice" href={Paths.games}>
 					<span class="title">{intl!().t("intro.games", [])}</span>
-					<span class="detail">{if (games.is_empty()) intl!().t("intro.games.none", []) else intl!().t("intro.games.count", [("count", Int(games.len().to_i64_wrap()))])}</span>
+					<span class="detail">{if (games.is_empty()) intl!().t("intro.games.none", []) else intl!().t("intro.games.count", [{ name: "count", value: Int(games.len().to_i64_wrap()) }])}</span>
 				</a>
 			</div>
 			{match games.first() {
 				Ok(last) =>
 					<a class="last" href={"${Paths.games}?game=${last.started.to_str()}"}>
-						<span class="when">{intl!().t("intro.last", [("day", Text(I18n.day(intl!(), last)))])}</span>
+						<span class="when">{intl!().t("intro.last", [{ name: "day", value: Text(I18n.day(intl!(), last)) }])}</span>
 						<span class="won">{I18n.won(intl!(), last)}</span>
 						<span class="all">{I18n.line(last)}</span>
 					</a>

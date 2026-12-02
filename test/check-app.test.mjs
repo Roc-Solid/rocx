@@ -238,6 +238,7 @@ view! = |_| {
 		<button on:click={|| set_count!(count!() + 1)} disabled?={count!() > 9}>Clicked {latest!(count!)} times</button>
 		<p>{=count!()}</p>
 		<a href={Endpoint.url_of(Api.get_api_stats({}).with_query("days=7"))}>The week</a>
+		<p draggable="true" drag:data={[("text/plain", "Seven days")]}>Seven</p>
 		{Widgets.checkbox(Bool.True)}
 	</main>
 }
@@ -277,8 +278,9 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 			/fixed routes\/\+page\.rocx:10: disabled\?=\{…\} → disabled=\{…\} \(D-180\)/,
 			/fixed routes\/\+page\.rocx:10: latest!\(read!\) → read!\(\) \(D-171\)/,
 			/fixed routes\/\+page\.rocx:11: \{=…\} → \{…\} \(D-169\)/,
-			/fixed routes\/\+page\.rocx:12: with_query\(text\) → with_query\(pairs\) \(D-171\)/,
+			/fixed routes\/\+page\.rocx:12: with_query\(text\) → with_query\(\[\{ name, value \}\]\) \(D-171\)/,
 			/fixed routes\/\+page\.rocx:12: Api\.get_api_stats → Api\.get_stats \(D-215\)/,
+			/fixed routes\/\+page\.rocx:13: drag:data=\{\[\(type, value\)\]\} → drag:data=\{\[\{ type, value \}\]\} \(D-216\)/,
 			/fixed main\.roc:4: FlagStore → FeatureFlags, in packages\/flags/,
 			/fixed main\.roc:5: import audio\.AudioPlayer → import device\.AudioPlayer \(D-177\)/,
 			/fixed main\.roc:16: Stripe\.plugin's webhook_at goes \(D-177\)/,
@@ -295,7 +297,8 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 		const page = readFileSync(join(dir, "routes", "+page.rocx"), "utf8");
 		assert.match(page, /import pf\.Solid exposing \[create_signal!\]\n/);
 		assert.match(page, /disabled=\{count!\(\) > 9\}>Clicked \{count!\(\)\} times<\/button>\n\t\t<p>\{count!\(\)\}<\/p>/);
-		assert.match(page, /Api\.get_stats\(\{\}\)\.with_query\(\[\("days", "7"\)\]\)/);
+		assert.match(page, /Api\.get_stats\(\{\}\)\.with_query\(\[\{ name: "days", value: "7" \}\]\)/);
+		assert.match(page, /drag:data=\{\[\{ type: "text\/plain", value: "Seven days" \}\]\}/);
 		const after = check(dir);
 		assert.equal(after.code, 0, after.said);
 		const files = ["main.roc", "Acme.roc", "Widgets.roc", "routes/+page.rocx"].map((file) => readFileSync(join(dir, file), "utf8"));

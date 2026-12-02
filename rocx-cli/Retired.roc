@@ -4,7 +4,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215), each found at its line with what to write instead. `rocx build` (and
+## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216), each found at its line with what to write instead. `rocx build` (and
 ## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
 ## package doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
@@ -92,7 +92,7 @@ Retired := [].{
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), own_with_fields : Bool, old_transaction : Bool }
+	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), own_with_fields : Bool, old_transaction : Bool }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -107,7 +107,7 @@ Retired := [].{
 	## starts with `.`, a method's call) becomes its `new`.
 	##
 	## `ApiNames`: each old Api name (`Api.get_api_tasks_id`) becomes its name now (`Api.get_tasks_id`).
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames]
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, Pairs, DragPairs]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -256,6 +256,7 @@ Retired := [].{
 		{ what: "rocx lint, and its word in Versions.app_commands (D-172)", file: "main.roc", refused: "retired!(\"rocx lint\"", since: "2026.11.30", rewrite: None },
 		{ what: "rocx qr (D-172)", file: "main.roc", refused: "retired!(\"rocx qr\"", since: "2026.11.30", rewrite: None },
 		{ what: "on:frame (D-183)", file: "Transpile.roc", refused: "is gone (D-183): frames are a hook", since: "2026.12.01", rewrite: None },
+		{ what: "drag:data given pairs (D-216)", file: "Transpile.roc", refused: "drag:data takes { type, value } records now", since: "2026.12.02", rewrite: Some(DragPairs) },
 	]
 
 	## For test/retired.test.mjs (`rocx internal`): `retired`, every entry of this rule, each with what
@@ -292,6 +293,11 @@ names_in = |lines, shorthands, own_with_fields| {
 		notification: imported_as(lines, push, "Notification"),
 		push_options: imported_as(lines, push, "Options"),
 		feature_flags: imported_as(lines, called_in(shorthands, "flags"), "FeatureFlags"),
+		trace: imported_as(lines, pf, "Trace"),
+		email: imported_as(lines, called_in(shorthands, "email"), "Email"),
+		stripe: imported_as(lines, called_in(shorthands, "stripe"), "Stripe"),
+		auth: imported_as(lines, called_in(shorthands, "auth"), "Auth"),
+		admin: imported_as(lines, called_in(shorthands, "admin"), "Admin").concat(imported_as(lines, called_in(shorthands, "admin"), "Tables")),
 		own_with_fields,
 		old_transaction: old_transaction(Str.join_with(lines, "\n").to_utf8()),
 	}
@@ -534,13 +540,33 @@ checks_in = |look, shorthands, names| {
 			Loosely(loose) => names.api.keep_if(|each| loose.text.contains("Api.${each.old}"))
 		}
 	renamed = if (old_api.is_empty()) "Api.<method>_api_<path> is Api.<method>_<path>" else Str.join_with(old_api.map(|each| "Api.${each.old} is Api.${each.new}"), ", ")
+	# A list of pairs, `[("`, given where a list of records is taken now (D-216): after a call of
+	# `pair_calls` on its line, or as a field of `pair_fields` (in a module importing its module).
+	tupled =
+		match look {
+			Line(line) => {
+				code = line.code.to_utf8()
+				pair_call_spots(code).any(|spot| pairs_given(code, spot.at + spot.call.to_utf8().len() - 1))
+					or pair_fields(names).any(|field| line.code.contains("${field} [(\""))
+			}
+			Loosely(loose) => loose.text.contains("[(\"") and (pair_calls.any(|call| loose.text.contains(call)) or pair_fields(names).any(|field| loose.text.contains(field)) or loose.text.contains("Catalog.new("))
+		}
+	# `Catalog.new(` with a pair on its line (its languages, or their messages, as pairs).
+	catalog_pairs =
+		match look {
+			Line(line) => line.code.contains("Catalog.new(") and line.code.contains("[(")
+			Loosely(loose) => loose.text.contains("Catalog.new(") and loose.text.contains("(\"")
+		}
+	pairs_said = "a list of names and values is a list of records now (D-216), never of pairs: [{ name: \"days\", value: \"30\" }] where it was [(\"days\", \"30\")]. So are a query (search.set!, with_query, Http.fetch!'s query, Http.form), a span's attributes (Trace), Transition.style, LiveForm.filled!, Form.choice and Value.choice, Intl's arguments, Otel.record!'s, an email's headers, Stripe's metadata and fields, Admin's labels and widgets, a JSON object's fields (JsonValue.Object) and Slack.call!'s"
 	[
+		{ since: "2026.12.02", found: tupled, said: pairs_said, rewrite: Some(Pairs) },
+		{ since: "2026.12.02", found: catalog_pairs, said: "Catalog.new takes each language as a record now (D-216), its messages as name and value records: Catalog.new(\"en\", [{ locale: \"en\", messages: [{ name: \"hello\", value: \"Hello\" }] }, { locale: \"pl\", messages: polish }])", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store, rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Call"])), said: "Call is gone (D-171): an endpoint's own methods send it and listen to it (Api.post_x({}).send!(arg), Api.events_x({}).listen!(heard!))", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(of(names.search, "here")), said: "Search.here is the platform's own (D-171): search = use_search_params!() (import pf.Router exposing [use_search_params!])", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(["Solid.latest!"]) or given(solid, ["latest!"]), said: "latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile", rewrite: Some(Latest) },
-		{ since: "2026.11.30", found: anywhere(of(names.endpoint, "with_fields(").concat(method).concat(of(names.endpoint, "base_of("))), said: "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([(\"id\", id)]))}; its submissions are the endpoint's (Endpoint.url_of)", rewrite: None },
-		{ since: "2026.11.30", found: anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)", ".with_query(Router.location!().query)"]), said: "with_query takes pairs now (D-171), each encoded: with_query([(\"q\", q)]); the page's own query is use_search_params!().all!()", rewrite: Some(WithQuery) },
+		{ since: "2026.11.30", found: anywhere(of(names.endpoint, "with_fields(").concat(method).concat(of(names.endpoint, "base_of("))), said: "with_fields and base_of are gone (D-171): a form's fields given ahead of time are a query, action={Endpoint.url_of(toggle.with_query([{ name: \"id\", value: id }]))}; its submissions are the endpoint's (Endpoint.url_of)", rewrite: None },
+		{ since: "2026.11.30", found: anywhere(["}).with_query(\"", ".with_query(Search.text(", ".with_query(Router.location!({}).query)", ".with_query(Router.location!().query)"]), said: "with_query takes names and values now (D-171, D-216), each encoded: with_query([{ name: \"q\", value: q }]); the page's own query is use_search_params!().all!()", rewrite: Some(WithQuery) },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["OpenApi"])), said: "OpenApi is a package now (D-170): name it in the app's header, openapi: \"…/packages/openapi/main.roc\", and import openapi.OpenApi", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("forms", ["Date"]).concat(imported("intl", ["Date"]))), said: "Date is packages/time's now (D-176), one for forms, intl and the app: name it in the app's header, time: \"…/packages/time/main.roc\", and import time.Date (from_iso_str, to_iso_str, to_days_since_epoch, from_days_since_epoch, from_millis_since_epoch)", rewrite: Some(Date) },
 		{ since: "2026.11.30", found: anywhere(imported("jobs", ["Calendar"])), said: "Calendar is gone (D-176): packages/time's Date.from_days_since_epoch(days) is the day, and Date.weekday(date) its weekday", rewrite: None },
@@ -600,6 +626,146 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: || … once as the server starts", rewrite: None },
 		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: || … (app_token!, signing_secret!) once as the server starts", rewrite: None },
 	]
+}
+
+## The calls that take a list of names and values (D-216), a list of records now where it was a
+## list of pairs (`[("days", "30")]`): a method (`.set!(`) wherever it is called, and a module's
+## member as it is written. `Html.drag_data(`'s items are `{ type, value }`, the rest `{ name,
+## value }`.
+pair_calls : List(Str)
+pair_calls = [
+	".set!(",
+	".set_with!(",
+	".with_query(",
+	".filled!(",
+	".local_filled!(",
+	".t(",
+	".format(",
+	"Endpoint.with_query(",
+	"LiveForm.filled!(",
+	"LiveForm.local_filled!(",
+	"Intl.t(",
+	"Intl.format(",
+	"Search.text(",
+	"Search.merged(",
+	"Transition.style(",
+	"Html.drag_data(",
+	"Http.form(",
+	"Trace.span!(",
+	"Form.choice(",
+	"Value.choice(",
+	"Otel.record!(",
+	"Metric.measure(",
+	"Catalog.add(",
+	"Stripe.post!(",
+	"Stripe.get!(",
+	"Slack.call!(",
+	"Security.directive(",
+	"Object(",
+	"JsonValue.object_of(",
+]
+
+## Where `code` calls one of `pair_calls`: a module's member where a name starts; a method where
+## it is called on a value (`search.set!(`, `Api.get_x({}).with_query(`), not on a module of the
+## app's own (`Http.with_query(`, whose receiver starts with a capital).
+pair_call_spots : List(U8) -> List({ at : U64, call : Str })
+pair_call_spots = |code|
+	pair_calls.join_map(
+		|call|
+			if call.starts_with(".") {
+				method_at(code, call).keep_if(
+					|at| {
+						var $from = at
+						while $from > 0 and Text.is_word(Text.at(code, $from - 1)) {
+							$from = $from - 1
+						}
+						first = Text.at(code, $from)
+						$from == at or !(first >= 'A' and first <= 'Z')
+					},
+				).map(|at| { at, call })
+			} else {
+				names_at(code, call).map(|at| { at, call })
+			},
+	)
+
+## Whether the call whose `(` is at `open` in a line's `code` is given a list of pairs (`[("`) as
+## one of its arguments, as far as the line goes.
+pairs_given : List(U8), U64 -> Bool
+pairs_given = |code, open| {
+	close =
+		match close_of(code, open) {
+			Some(at) => at
+			None => code.len()
+		}
+	items_of(code, open, close).any(
+		|arg| {
+			first = Text.skip_space(code, arg.from + 1)
+			Text.at(code, arg.from) == '[' and Text.at(code, first) == '(' and Text.at(code, Text.skip_space(code, first + 1)) == '"'
+		},
+	)
+}
+
+## The fields whose list of pairs is a list of records now (D-216), each where the module imports
+## the module whose record it is: Http.fetch!'s `query`, Trace.start!'s `attributes`, an email's
+## `headers`, Stripe's `metadata`, a provider's `params` (Auth), and a table's `labels` and
+## `widgets` (Admin).
+pair_fields : Retired.Names -> List(Str)
+pair_fields = |names| {
+	when = |given, fields| if (given.is_empty()) [] else fields
+	when(names.http, ["query:"]).concat(when(names.trace, ["attributes:"])).concat(when(names.email, ["headers:"])).concat(when(names.stripe, ["metadata:"])).concat(when(names.auth, ["params:"])).concat(when(names.admin, ["labels:", "widgets:"]))
+}
+
+## Each list of pairs given where a list of records is taken now (D-216) → that list of records:
+## `[("days", "30")]` → `[{ name: "days", value: "30" }]` (`Html.drag_data`'s: `{ type, value }`),
+## in the arguments of `pair_calls` and as the value of `pair_fields`; only a list written there,
+## whose every pair is two items, a string first (anything else stays the compiler's to say).
+pairs_rewritten : Module -> List(Edit)
+pairs_rewritten = |mod| {
+	called = pair_call_spots(mod.code).join_map(
+		|spot| {
+			field = if (spot.call == "Html.drag_data(") "type" else "name"
+			match call_at(mod.code, spot.at + spot.call.to_utf8().len() - 1) {
+				Some({ args, .. }) => args.join_map(|arg| if (Text.at(mod.code, arg.from) == '[') listed_pairs(mod.code, mod.raw, arg.from, field) else [])
+				None => []
+			}
+		},
+	)
+	fielded = pair_fields(mod.names).join_map(
+		|field|
+			names_at(mod.code, field).join_map(
+				|at| {
+					from = Text.run_end(mod.code, at + field.to_utf8().len(), |b| b == ' ' or b == '\t' or b == '\n' or b == '\r')
+					if (Text.at(mod.code, from) == '[') listed_pairs(mod.code, mod.raw, from, "name") else []
+				},
+			),
+	)
+	called.concat(fielded)
+}
+
+## The list whose `[` is at `open` in `code` (its strings blanked; `raw` as written), each of its
+## items that is a pair of two, a string first, written as a record: `{ ${field}: …, value: … }`.
+## None when an item is anything else, so a list is moved whole or not at all.
+listed_pairs : List(U8), List(U8), U64, Str -> List(Edit)
+listed_pairs = |code, raw, open, field| {
+	said = "[(\"…\", …)] → [{ ${field}: \"…\", value: … }] (D-216)"
+	match close_of(code, open) {
+		Some(close) => {
+			items = items_of(code, open, close)
+			edits = items.join_map(
+				|item|
+					if Text.at(code, item.from) == '(' and close_of(code, item.from) == Some(item.to - 1) {
+						match items_of(code, item.from, item.to - 1) {
+							[first, second] if Text.at(raw, first.from) == '"' => [{ from: item.from, to: item.to, text: "{ ${field}: ${text_of(raw, first)}, value: ${text_of(raw, second)} }", said }]
+							_ => []
+						}
+					} else {
+						[]
+					},
+			)
+			if (edits.len() == items.len()) edits else []
+		}
+		None => []
+	}
 }
 
 ## Whether `look` has a call of `call` (`Server.response(`) whose first argument isn't a record:
@@ -791,7 +957,7 @@ fixed_rules = |source, reading, plan| {
 	api_wanted = if (mod.names.api.is_empty()) [] else [ApiNames]
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, Pairs] {
 		if wanted.contains(rewrite) or api_wanted.contains(rewrite) {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
@@ -858,12 +1024,13 @@ rewritten = |rewrite, mod| {
 		ClientIds => { edits: client_ids(mod), needs: [] }
 		AiModel => { edits: ai_models(mod), needs: [] }
 		Response => if (imports_plainly(mod, "pf", "Server")) { edits: responses(mod), needs: [] } else none
-		OptionalAttr | EqualsHole => none
+		OptionalAttr | EqualsHole | DragPairs => none
 		JobDefine => { edits: job_defines(mod), needs: [] }
 		JobKeys => { edits: job_keys(mod), needs: [] }
 		Transaction => { edits: transactions(mod), needs: [] }
 		Phrases => { edits: phrases.join_map(|phrase| phrased(mod, phrase)), needs: [] }
 		ApiNames => { edits: mod.names.api.join_map(|each| phrased(mod, { old: "Api.${each.old}", new: "Api.${each.new}", said: "Api.${each.old} → Api.${each.new} (D-215)" })), needs: [] }
+		Pairs => { edits: pairs_rewritten(mod), needs: [] }
 	}
 }
 
@@ -1394,12 +1561,12 @@ latests = |mod| {
 	qualified.concat(bare).concat(unused)
 }
 
-## `Api.get_x({}).with_query("days=7")` → `.with_query([("days", "7")])`, for a query of letters,
-## digits and `-._~` alone (encoded as it was), and `.with_query(Search.text(pairs))` →
-## `.with_query(pairs)` (D-171).
+## `Api.get_x({}).with_query("days=7")` → `.with_query([{ name: "days", value: "7" }])` (D-216),
+## for a query of letters, digits and `-._~` alone (encoded as it was), and
+## `.with_query(Search.text(pairs))` → `.with_query(pairs)` (D-171).
 with_queries : Module -> List(Edit)
 with_queries = |mod| {
-	said = "with_query(text) → with_query(pairs) (D-171)"
+	said = "with_query(text) → with_query([{ name, value }]) (D-171)"
 	plain = |b| Text.is_alnum(b) or b == '-' or b == '.' or b == '_' or b == '~'
 	literal = names_at(mod.code, "}).with_query(\"").join_map(
 		|at| {
@@ -1411,7 +1578,7 @@ with_queries = |mod| {
 					pairs = inner.split_on("&").map(|pair| pair.split_on("="))
 					fine = written.starts_with("\"") and written.ends_with("\"") and !inner.is_empty() and pairs.all(|parts| parts.len() == 2 and parts.all(|part| Text.all_of(part, plain) or part.is_empty()) and (parts.first() ?? "") != "")
 					if fine {
-						[{ from: given.from, to: given.to, text: "[${Str.join_with(pairs.map(|parts| "(\"${parts.first() ?? ""}\", \"${parts.get(1) ?? ""}\")"), ", ")}]", said }]
+						[{ from: given.from, to: given.to, text: "[${Str.join_with(pairs.map(|parts| "{ name: \"${parts.first() ?? ""}\", value: \"${parts.get(1) ?? ""}\" }"), ", ")}]", said }]
 					} else {
 						[]
 					}
@@ -1821,19 +1988,26 @@ fixed_markup = |source| {
 			Err(Rocx(problem)) => {
 				bytes = $text.to_utf8()
 				at = offset_at(bytes, problem.line, problem.column)
+				dropped = |drop, said| Some({ edits: [{ from: drop, to: drop + 1, text: "", said }], said })
 				gone =
 					if problem.reason.starts_with("{=…} is gone") and Text.at(bytes, at) == '{' and Text.at(bytes, at + 1) == '=' {
-						Some({ drop: at + 1, said: "{=…} → {…} (D-169)" })
+						dropped(at + 1, "{=…} → {…} (D-169)")
+					} else if problem.reason.starts_with("drag:data takes { type, value } records now") and Text.starts_with_at(bytes, "drag:data={".to_utf8(), at) {
+						# The list from its `[` on, read as code: each pair a `{ type, value }`.
+						open = Text.skip_space(bytes, at + 11)
+						rest = Text.slice(bytes, open, bytes.len())
+						edits = listed_pairs(Text.blank_code(rest, []), rest, 0, "type").map(|edit| { ..edit, from: edit.from + open, to: edit.to + open })
+						if (edits.is_empty()) None else Some({ edits, said: "drag:data={[(type, value)]} → drag:data={[{ type, value }]} (D-216)" })
 					} else {
 						match problem.reason.split_first("?= is gone") {
 							Ok({ before: name, after: _ }) if !Transpile.spelled_out(name) and Text.starts_with_at(bytes, "${name}?={".to_utf8(), at) =>
-								Some({ drop: at + name.to_utf8().len(), said: "${name}?={…} → ${name}={…} (D-180)" })
+								dropped(at + name.to_utf8().len(), "${name}?={…} → ${name}={…} (D-180)")
 							_ => None
 						}
 					}
 				match gone {
 					Some(fix) => {
-						$text = Str.from_utf8_lossy(Text.slice(bytes, 0, fix.drop).concat(Text.slice(bytes, fix.drop + 1, bytes.len())))
+						$text = apply(bytes, fix.edits).text
 						change = { line: problem.line, said: fix.said }
 						if !$changes.contains(change) {
 							$changes = $changes.append(change)
@@ -1928,7 +2102,7 @@ expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(\"days=7\
 # An app's own with_query of a URL is its own.
 expect Retired.problems("url = Http.with_query(\"https://example.com/auth\", [(\"state\", state)])\n", roc).is_empty()
 expect Retired.problems("r! = create_memo!(|| Api.get_x({}).with_query(Router.location!().query).read!())\n", roc).len() == 1
-expect Retired.problems("r! = create_memo!(|| stats.with_query([(\"days\", days!())]).read!())\n", roc).is_empty()
+expect Retired.problems("r! = create_memo!(|| stats.with_query([{ name: \"days\", value: days!() }]).read!())\n", roc).is_empty()
 expect Retired.problems("import guard.FlagStore\n\nx = FlagStore.is_on!(f, who)\n", roc).map(|found| found.line) == [1, 3]
 expect Retired.problems("import guard.Guard\n\nm = Guard.feature(Features.beta, who)\n", roc).len() == 1
 expect Retired.problems("plugins: [Ai.plugin({ model: \"x\", key: k })]\n", roc).len() == 2
@@ -2026,7 +2200,7 @@ expect fix("import pf.Solid exposing [latest!]\n\nx = latest!(sum!)\n") == "\nx 
 expect fix("import pf.Solid exposing [\n\tcreate_memo!,\n\tlatest!,\n]\n\nx = latest!(sum!)\n") == "import pf.Solid exposing [\n\tcreate_memo!,\n]\n\nx = sum!()\n"
 # One use that isn't an accessor named whole keeps the import, and every bare call, as they are.
 expect fix("import pf.Solid exposing [latest!]\n\nx = latest!(sum!)\ny = latest!(|| 2)\n") == "import pf.Solid exposing [latest!]\n\nx = latest!(sum!)\ny = latest!(|| 2)\n"
-expect fix("x = Api.get_x({}).with_query(\"days=7&mode=all\").read!()\n") == "x = Api.get_x({}).with_query([(\"days\", \"7\"), (\"mode\", \"all\")]).read!()\n"
+expect fix("x = Api.get_x({}).with_query(\"days=7&mode=all\").read!()\n") == "x = Api.get_x({}).with_query([{ name: \"days\", value: \"7\" }, { name: \"mode\", value: \"all\" }]).read!()\n"
 expect fix("x = Api.get_x({}).with_query(\"q=\${q}\").read!()\ny = Api.get_y({}).with_query(\"a b=1\").read!()\n") == "x = Api.get_x({}).with_query(\"q=\${q}\").read!()\ny = Api.get_y({}).with_query(\"a b=1\").read!()\n"
 expect fix("import pf.Search\n\nx = Api.get_x({}).with_query(Search.text(pairs)).read!()\n") == "import pf.Search\n\nx = Api.get_x({}).with_query(pairs).read!()\n"
 expect fix("import pf.HttpResponse\n\nr : HttpResponse\nr = HttpResponse.new(200)\n") == "import pf.Http\n\nr : Http.Response\nr = Http.Response.new(200)\n"
@@ -2135,3 +2309,24 @@ expect Retired.problems("a = Api.get_api_space({}).read!()\nb = Api.post_api_con
 expect Retired.fixed("a = Api.get_api_space({}).read!()\n", { ..roc, api: [{ old: "get_api_space", new: "get_space" }] }, aims_all).text == "a = Api.get_space({}).read!()\n"
 expect Retired.fixed("a = Api.get_api_tasks_id({ id }).read!()\nb = Api.post_api_tasks({}).send!(x)\nc = Api.get_api_tasks_id_tags({ id })\n", an_api, aims_all).text == "a = Api.get_tasks_id({ id }).read!()\nb = Api.post_tasks({}).send!(x)\nc = Api.get_api_tasks_id_tags({ id })\n"
 expect Retired.fixed("<a href={Endpoint.url_of(Api.post_api_tasks({}))}>Add</a>\n", { ..an_api, rocx: Bool.True }, aims_all).text == "<a href={Endpoint.url_of(Api.post_tasks({}))}>Add</a>\n"
+
+# A list of pairs where a list of records is taken (D-216): each call and field, said and rewritten.
+expect Retired.problems("x = search.set!([(\"days\", \"30\")])\n", roc).map(|found| found.line) == [1]
+expect Retired.problems("x = search.set!([{ name: \"days\", value: \"30\" }])\n", roc).is_empty()
+expect Retired.problems("t = Trace.span!(\"resize\", [(\"image.width\", Int(640))], || 1)\n", roc).len() == 1
+expect Retired.problems("x = Kv.set!(\"days\", \"30\")\n", roc).is_empty()
+expect Retired.problems("q = { query: [(\"a\", \"b\")] }\n", roc).is_empty()
+# An app's own function's pairs, given to a call that takes records, are its own.
+expect Retired.problems("r = stats.with_query(Query.given([(\"q\", q)]))\n", roc).is_empty()
+expect Retired.problems("import pf.Http\n\nq = Http.fetch!(url, { query: [(\"city\", city)] })\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("c = Catalog.new(\"en\", [(\"en\", english)])\n", roc).len() == 1
+expect fix("x = search.set!([(\"days\", \"30\"), (\"page\", \"\")])\n") == "x = search.set!([{ name: \"days\", value: \"30\" }, { name: \"page\", value: \"\" }])\n"
+expect fix("x = stats.with_query([(\"q\", \"(a, b)\"), (\"n\", n.to_str())]).read!()\n") == "x = stats.with_query([{ name: \"q\", value: \"(a, b)\" }, { name: \"n\", value: n.to_str() }]).read!()\n"
+expect fix("t = Trace.span!(\"resize\", [(\"image.width\", Int(640))], || 1)\n") == "t = Trace.span!(\"resize\", [{ name: \"image.width\", value: Int(640) }], || 1)\n"
+expect fix("live = LiveForm.filled!(TaskForm.editing, save, [(\"title\", task.title)])\n") == "live = LiveForm.filled!(TaskForm.editing, save, [{ name: \"title\", value: task.title }])\n"
+expect fix("d = Html.drag_data([(\"text/plain\", title)])\n") == "d = Html.drag_data([{ type: \"text/plain\", value: title }])\n"
+expect fix("import pf.Http\n\nq = Http.fetch!(url, { query: [(\"city\", city)], body: Http.form([(\"a\", \"1\")]) })\n") == "import pf.Http\n\nq = Http.fetch!(url, { query: [{ name: \"city\", value: city }], body: Http.form([{ name: \"a\", value: \"1\" }]) })\n"
+# A list with anything but pairs of a string and a value stays the compiler's to say.
+expect fix("x = search.set!([(\"days\", \"30\"), pair])\n") == "x = search.set!([(\"days\", \"30\"), pair])\n"
+expect fix("x = search.set!([(name, \"30\")])\n") == "x = search.set!([(name, \"30\")])\n"
+expect Retired.fixed("x = |{}| <li drag:data={[(\"text/plain\", title)]} />\n", { ..roc, rocx: Bool.True }, aims_all).text == "x = |{}| <li drag:data={[{ type: \"text/plain\", value: title }]} />\n"

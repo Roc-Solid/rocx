@@ -186,7 +186,7 @@ view! = |_|
 						<tr><td><code>success_url</code>, <code>cancel_url</code></td><td>a path of your site, or a URL; the success URL gets <code>{"session_id={CHECKOUT_SESSION_ID}"}</code></td></tr>
 						<tr><td><code>trial_days : U64</code></td><td>a subscription's free days first (optional)</td></tr>
 						<tr><td><code>promotion_codes : Bool</code></td><td>whether a promotion code may be typed (optional)</td></tr>
-						<tr><td><code>{"metadata : List((Str, Str))"}</code></td><td>more of your own, on the session (optional)</td></tr>
+						<tr><td><code>{"metadata : List({ name : Str, value : Str })"}</code></td><td>more of your own, on the session (optional)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -344,7 +344,7 @@ view! = |_|
 			<h3 id="checkout">Checkout</h3>
 			<Code
 				title="Stripe.checkout!"
-				source={"Stripe.Checkout := {\n\tuser : Str,                                          # your id for whoever pays\n\temail : Str ?? \"\",                                   # their address, for a customer made now\n\tmode : [Payment, Subscription],\n\tprices : List({ price : Str, quantity : U64 }),       # Stripe's price ids, and how many\n\tsuccess_url : Str,                                   # a path of this site, or a URL\n\tcancel_url : Str,\n\ttrial_days : U64 ?? 0,                               # a subscription's free days first\n\tpromotion_codes : Bool ?? Bool.False,                # whether a promotion code may be typed\n\tmetadata : List((Str, Str)) ?? [],                   # more of your own, on the session\n}\n\nStripe.checkout! : Stripe.Checkout => Try(Str, [StripeErr(Str), DbErr(Str), ..])"}
+				source={"Stripe.Checkout := {\n\tuser : Str,                                          # your id for whoever pays\n\temail : Str ?? \"\",                                   # their address, for a customer made now\n\tmode : [Payment, Subscription],\n\tprices : List({ price : Str, quantity : U64 }),       # Stripe's price ids, and how many\n\tsuccess_url : Str,                                   # a path of this site, or a URL\n\tcancel_url : Str,\n\ttrial_days : U64 ?? 0,                               # a subscription's free days first\n\tpromotion_codes : Bool ?? Bool.False,                # whether a promotion code may be typed\n\tmetadata : List({ name : Str, value : Str }) ?? [],                   # more of your own, on the session\n}\n\nStripe.checkout! : Stripe.Checkout => Try(Str, [StripeErr(Str), DbErr(Str), ..])"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -484,7 +484,7 @@ view! = |_|
 
 			<h3 id="events">The webhook's events</h3>
 			<Code
-				source={"Stripe.webhook_route! : Server.Request, (Stripe.Event => Try({}, Str)) => Server.Response\n\nStripe.Event : { id : Str, type : Str, created_ms : I64, livemode : Bool, user : Str, about : Stripe.About, object : Str }\nStripe.About : [Session(Stripe.Session), Subscription(Stripe.Subscription), Invoice(Stripe.Invoice), Other]\nStripe.Session : { id : Str, user : Str, customer : Str, mode : [Payment, Subscription, Setup], status : [Open, Complete, Expired], paid : Bool, amount_total : I64, currency : Str, subscription : Str, prices : List({ price : Str, quantity : U64 }), metadata : List((Str, Str)) }\nStripe.Invoice : { id : Str, customer : Str, subscription : Str, status : Str, amount_due : I64, amount_paid : I64, currency : Str, hosted_url : Str, attempt_count : U64, billing_reason : Str, created_ms : I64, number : Str, pdf_url : Str }"}
+				source={"Stripe.webhook_route! : Server.Request, (Stripe.Event => Try({}, Str)) => Server.Response\n\nStripe.Event : { id : Str, type : Str, created_ms : I64, livemode : Bool, user : Str, about : Stripe.About, object : Str }\nStripe.About : [Session(Stripe.Session), Subscription(Stripe.Subscription), Invoice(Stripe.Invoice), Other]\nStripe.Session : { id : Str, user : Str, customer : Str, mode : [Payment, Subscription, Setup], status : [Open, Complete, Expired], paid : Bool, amount_total : I64, currency : Str, subscription : Str, prices : List({ price : Str, quantity : U64 }), metadata : List({ name : Str, value : Str }) }\nStripe.Invoice : { id : Str, customer : Str, subscription : Str, status : Str, amount_due : I64, amount_paid : I64, currency : Str, hosted_url : Str, attempt_count : U64, billing_reason : Str, created_ms : I64, number : Str, pdf_url : Str }"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -532,7 +532,7 @@ view! = |_|
 
 			<h3 id="other">Anything else of Stripe's API</h3>
 			<Code
-				source={"Stripe.post! : Str, List((Str, Str)) => Try(Str, [StripeErr(Str), ..])\nStripe.get! : Str, List((Str, Str)) => Try(Str, [StripeErr(Str), ..])\nStripe.post_with! : { path : Str, fields : List((Str, Str)), idempotency_key : Str } => Try(Str, [StripeErr(Str), ..])"}
+				source={"Stripe.post! : Str, List({ name : Str, value : Str }) => Try(Str, [StripeErr(Str), ..])\nStripe.get! : Str, List({ name : Str, value : Str }) => Try(Str, [StripeErr(Str), ..])\nStripe.post_with! : { path : Str, fields : List({ name : Str, value : Str }), idempotency_key : Str } => Try(Str, [StripeErr(Str), ..])"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -549,7 +549,7 @@ view! = |_|
 				is asked: Stripe answers a key it has seen (for 24 hours) as it did the first time, and makes nothing
 				more.
 			</p>
-			<Code source={"refund = Stripe.post_with!({ path: \"/v1/refunds\", fields: [(\"payment_intent\", intent)], idempotency_key: \"refund-order-\${order.id}\" })?"} numbers={Bool.False} />
+			<Code source={"refund = Stripe.post_with!({ path: \"/v1/refunds\", fields: [{ name: \"payment_intent\", value: intent }], idempotency_key: \"refund-order-\${order.id}\" })?"} numbers={Bool.False} />
 
 			<h3 id="forget">Deleting a user</h3>
 			<p>

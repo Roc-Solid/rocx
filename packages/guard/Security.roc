@@ -23,31 +23,32 @@ Security := [].{
 	## The Content-Security-Policy's directives, as `defaults` has them: everything from the
 	## site's own origin; images also as `data:` URLs; styles also inline (`style="…"`, as
 	## components write them); scripts also WebAssembly (`'wasm-unsafe-eval'`); no plugins
-	## (`object-src 'none'`); `<base>`, forms and frames only to and from the site.
-	directives : List((Str, List(Str)))
+	## (`object-src 'none'`); `<base>`, forms and frames only to and from the site. Each is
+	## `{ name, value }`: the directive's name and its sources.
+	directives : List({ name : Str, value : List(Str) })
 	directives = [
-		("default-src", ["'self'"]),
-		("script-src", ["'self'", "'wasm-unsafe-eval'"]),
-		("style-src", ["'self'", "'unsafe-inline'"]),
-		("img-src", ["'self'", "data:"]),
-		("connect-src", ["'self'"]),
-		("font-src", ["'self'"]),
-		("object-src", ["'none'"]),
-		("base-uri", ["'self'"]),
-		("form-action", ["'self'"]),
-		("frame-ancestors", ["'self'"]),
+		{ name: "default-src", value: ["'self'"] },
+		{ name: "script-src", value: ["'self'", "'wasm-unsafe-eval'"] },
+		{ name: "style-src", value: ["'self'", "'unsafe-inline'"] },
+		{ name: "img-src", value: ["'self'", "data:"] },
+		{ name: "connect-src", value: ["'self'"] },
+		{ name: "font-src", value: ["'self'"] },
+		{ name: "object-src", value: ["'none'"] },
+		{ name: "base-uri", value: ["'self'"] },
+		{ name: "form-action", value: ["'self'"] },
+		{ name: "frame-ancestors", value: ["'self'"] },
 	]
 
 	## The directives with `name` set to `sources` (in place of what it was, or added).
-	directive : List((Str, List(Str))), Str, List(Str) -> List((Str, List(Str)))
+	directive : List({ name : Str, value : List(Str) }), Str, List(Str) -> List({ name : Str, value : List(Str) })
 	directive = |given, name, sources| {
-		replaced = given.map(|(each, was)| if (each == name) (each, sources) else (each, was))
-		if (given.any(|(each, _)| each == name)) replaced else given.append((name, sources))
+		replaced = given.map(|each| if (each.name == name) { ..each, value: sources } else each)
+		if (given.any(|each| each.name == name)) replaced else given.append({ name, value: sources })
 	}
 
 	## Directives as a Content-Security-Policy's value: `default-src 'self'; img-src 'self' data:`.
-	csp : List((Str, List(Str))) -> Str
-	csp = |given| Str.join_with(given.map(|(name, sources)| if (sources.is_empty()) name else "${name} ${Str.join_with(sources, " ")}"), "; ")
+	csp : List({ name : Str, value : List(Str) }) -> Str
+	csp = |given| Str.join_with(given.map(|each| if (each.value.is_empty()) each.name else "${each.name} ${Str.join_with(each.value, " ")}"), "; ")
 
 	## Sane defaults: the CSP of `directives`; HTTPS only, for a year (add `; includeSubDomains`
 	## once every subdomain is HTTPS too); `nosniff`; the origin alone sent to other sites
@@ -95,7 +96,7 @@ named = |headers, name|
 		Err(_) => ""
 	}
 
-expect Security.csp([("default-src", ["'self'"]), ("upgrade-insecure-requests", [])]) == "default-src 'self'; upgrade-insecure-requests"
+expect Security.csp([{ name: "default-src", value: ["'self'"] }, { name: "upgrade-insecure-requests", value: [] }]) == "default-src 'self'; upgrade-insecure-requests"
 expect named(Security.headers(Security.defaults, { dev: Bool.False }), "content-security-policy") == "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 expect Security.headers(Security.defaults, { dev: Bool.False }).len() == 6
 expect named(Security.headers(Security.defaults, { dev: Bool.False }), "strict-transport-security") == "max-age=31536000"
@@ -106,7 +107,7 @@ expect named(Security.headers(Security.defaults, { dev: Bool.True }), "content-s
 # "" leaves a header out.
 expect Security.headers({ ..Security.defaults, frame_options: "", content_security_policy: "" }, { dev: Bool.False }).len() == 4
 # A directive changed, or added.
-expect Security.csp(Security.directive([("img-src", ["'self'"])], "img-src", ["'self'", "https://images.example.com"])) == "img-src 'self' https://images.example.com"
-expect Security.csp(Security.directive([("img-src", ["'self'"])], "media-src", ["'self'"])) == "img-src 'self'; media-src 'self'"
+expect Security.csp(Security.directive([{ name: "img-src", value: ["'self'"] }], "img-src", ["'self'", "https://images.example.com"])) == "img-src 'self' https://images.example.com"
+expect Security.csp(Security.directive([{ name: "img-src", value: ["'self'"] }], "media-src", ["'self'"])) == "img-src 'self'; media-src 'self'"
 # An answer's own header stays; the rest are added.
 expect Security.added([{ name: "Content-Security-Policy", value: "default-src 'none'" }], [{ name: "content-security-policy", value: "x" }, { name: "x-content-type-options", value: "nosniff" }]) == [{ name: "Content-Security-Policy", value: "default-src 'none'" }, { name: "x-content-type-options", value: "nosniff" }]

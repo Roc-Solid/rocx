@@ -32,22 +32,22 @@ AdminPreview := [].{
 	row_page : Str
 	row_page = {
 		values = [
-			("id", "21"),
-			("author_id", "3"),
-			("title", "A field guide to clouds"),
-			("state", "published"),
-			("price", "24.90"),
-			("in_print", "true"),
-			("published_at", "2026-03-14T09:30:00"),
-			("blurb", "Cumulus, stratus and the rest,\nwith a chapter on fog."),
+			{ name: "id", value: "21" },
+			{ name: "author_id", value: "3" },
+			{ name: "title", value: "A field guide to clouds" },
+			{ name: "state", value: "published" },
+			{ name: "price", value: "24.90" },
+			{ name: "in_print", value: "true" },
+			{ name: "published_at", value: "2026-03-14T09:30:00" },
+			{ name: "blurb", value: "Cumulus, stratus and the rest,\nwith a chapter on fog." },
 		]
 		shown_row = TablesView.row({
 			mount: base,
 			tables: shown_tables,
 			access: Edit,
 			shown: books,
-			key: [("id", "21")],
-			values: values.map(|(name, value)| { name, value, null: Bool.False }),
+			key: [{ name: "id", value: "21" }],
+			values: values.map(|each| { name: each.name, value: each.value, null: Bool.False }),
 			options: [{ column: "author_id", options: [("3", "Ines Hart"), ("1", "Mara Quill"), ("2", "Tomas Reed")] }],
 			notice: "saved",
 		})

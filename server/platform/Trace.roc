@@ -14,12 +14,12 @@ import Host
 ## - Any other call (a loop, an interval's tick) has none until it opens a span, which starts one.
 ##
 ## ```roc
-## Trace.baggage!([("enduser.id", Text(member.id))])
-## made = Trace.span!("invoice", [("invoice.lines", Int(List.len(lines).to_i64()))], || Invoices.make!(order))
+## Trace.baggage!([{ name: "enduser.id", value: Text(member.id) }])
+## made = Trace.span!("invoice", [{ name: "invoice.lines", value: Int(List.len(lines).to_i64()) }], || Invoices.make!(order))
 ## ```
 ##
-## A span's attributes are pairs, each a name (OpenTelemetry's are dotted: `http.route`) and a
-## `Value`. Prompts, bodies and addresses don't belong in them: a span goes wherever an exporter
+## A span's attributes are a list of `{ name, value }`, each a name (OpenTelemetry's are dotted:
+## `http.route`) and a `Value`. Prompts, bodies and addresses don't belong in them: a span goes wherever an exporter
 ## sends it. With no exporter (no plugin has subscribed), a span costs its ids and a clock read, and
 ## nothing is kept. A line on the log written inside a span has its `trace_id` and `span_id`.
 Trace := [].{
@@ -27,8 +27,8 @@ Trace := [].{
 	## A span named `name`, with `attributes`, around `run!`, the child of the current span (or the
 	## first of a trace of its own): it closes as `run!` returns, and its answer is `run!`'s.
 	##
-	##     Trace.span!("resize", [("image.width", Int(640))], || Images.resize!(photo, 640))
-	span! : Str, List((Str, Trace.Value)), (() => answer) => answer
+	##     Trace.span!("resize", [{ name: "image.width", value: Int(640) }], || Images.resize!(photo, 640))
+	span! : Str, List({ name : Str, value : Trace.Value }), (() => answer) => answer
 	span! = |name, attributes, run!| {
 		Host.trace_open!(name, Trace.written(attributes))
 		answer = run!()
@@ -40,8 +40,8 @@ Trace := [].{
 	## `Trace.current!` answered in another call; "" for none), whatever this call's current span is:
 	## a loop's turn at work another call asked for (a job, queued in a request).
 	##
-	##     Trace.start!({ from: job.trace, name: "job ${job.kind}", attributes: [("job.id", Int(job.id))] }, || run!(job))
-	start! : { from : Str, name : Str, attributes : List((Str, Trace.Value)) }, (() => answer) => answer
+	##     Trace.start!({ from: job.trace, name: "job ${job.kind}", attributes: [{ name: "job.id", value: Int(job.id) }] }, || run!(job))
+	start! : { from : Str, name : Str, attributes : List({ name : Str, value : Trace.Value }) }, (() => answer) => answer
 	start! = |{ from, name, attributes }, run!| {
 		Host.trace_start!(from, name, Trace.written(attributes))
 		answer = run!()
@@ -50,13 +50,13 @@ Trace := [].{
 	}
 
 	## Adds `attributes` to the current span (outside a trace: nothing).
-	set! : List((Str, Trace.Value)) => {}
+	set! : List({ name : Str, value : Trace.Value }) => {}
 	set! = |attributes| Host.trace_set!(Trace.written(attributes))
 
 	## Adds `attributes` to the trace's baggage: every span of the trace open now carries them, and
 	## every one opened under them, here and in the jobs this call queues. Who a trace is for, in
-	## one place: `Trace.baggage!([("enduser.id", Text(user.id))])`.
-	baggage! : List((Str, Trace.Value)) => {}
+	## one place: `Trace.baggage!([{ name: "enduser.id", value: Text(user.id) }])`.
+	baggage! : List({ name : Str, value : Trace.Value }) => {}
 	baggage! = |attributes| Host.trace_baggage!(Trace.written(attributes))
 
 	## Marks the current span as an error, saying why.
@@ -79,7 +79,7 @@ Trace := [].{
 		start_ns : U64,
 		end_ns : U64,
 		error : Str,
-		attributes : List((Str, Trace.Value)),
+		attributes : List({ name : Str, value : Trace.Value }),
 	}
 
 	## An attribute's value, as it was written: text, a whole number, a number with a fraction, a
@@ -109,19 +109,19 @@ Trace := [].{
 
 	## Attributes as a JSON object, as the host keeps them: a `Json` value as the JSON it holds
 	## (anything else, as text).
-	written : List((Str, Trace.Value)) -> Str
+	written : List({ name : Str, value : Trace.Value }) -> Str
 	written = |attributes| {
 		pairs = attributes.map(
-			|(key, value)| {
+			|each| {
 				said =
-					match value {
+					match each.value {
 						Text(said_text) => Json.to_str(said_text)
 						Int(n) => n.to_str()
 						Float(x) => x.to_str()
 						Bool(yes) => if (yes) "true" else "false"
 						Json(json) => if (json.trim().is_empty()) "null" else json
 					}
-				"${Json.to_str(key)}:${said}"
+				"${Json.to_str(each.name)}:${said}"
 			},
 		)
 		"{${Str.join_with(pairs, ",")}}"
@@ -138,11 +138,11 @@ Trace := [].{
 			Json(json) => json
 		}
 
-	## The value of the attribute `key`, if the span has it.
+	## The value of the attribute called `name`, if the span has it.
 	attribute : Trace.Span, Str -> Try(Trace.Value, [Missing])
-	attribute = |span, key|
-		match span.attributes.find_first(|(each, _)| each == key) {
-			Ok((_, value)) => Ok(value)
+	attribute = |span, name|
+		match span.attributes.find_first(|each| each.name == name) {
+			Ok(found) => Ok(found.value)
 			Err(_) => Err(Missing)
 		}
 }
@@ -159,7 +159,7 @@ span_of = |wire| {
 	start_ns: wire.start_ns,
 	end_ns: wire.end_ns,
 	error: wire.error,
-	attributes: wire.attributes.map(|each| (each.key, value_of(each.kind, each.value))),
+	attributes: wire.attributes.map(|each| { name: each.key, value: value_of(each.kind, each.value) }),
 }
 
 ## The host's kind of an attribute, made a `Value`: the one place its words are read.
@@ -181,7 +181,7 @@ value_of = |kind, value|
 		_ => Json(value)
 	}
 
-expect Trace.written([("http.route", Text("/a \"b\"")), ("n", Int(3)), ("x", Float(0.5)), ("ok", Bool(Bool.True)), ("l", Json("[1]"))]) == "{\"http.route\":\"/a \\\"b\\\"\",\"n\":3,\"x\":0.5,\"ok\":true,\"l\":[1]}"
+expect Trace.written([{ name: "http.route", value: Text("/a \"b\"") }, { name: "n", value: Int(3) }, { name: "x", value: Float(0.5) }, { name: "ok", value: Bool(Bool.True) }, { name: "l", value: Json("[1]") }]) == "{\"http.route\":\"/a \\\"b\\\"\",\"n\":3,\"x\":0.5,\"ok\":true,\"l\":[1]}"
 expect Trace.written([]) == "{}"
 expect {
 	taken = Trace.read("{\"spans\":[{\"trace_id\":\"ab\",\"span_id\":\"cd\",\"parent_id\":\"\",\"name\":\"GET /\",\"start_ns\":1,\"end_ns\":2,\"error\":\"\",\"attributes\":[{\"key\":\"n\",\"kind\":\"int\",\"value\":\"3\"},{\"key\":\"who\",\"kind\":\"text\",\"value\":\"ada\"},{\"key\":\"x\",\"kind\":\"float\",\"value\":\"0.5\"},{\"key\":\"ok\",\"kind\":\"bool\",\"value\":\"true\"},{\"key\":\"l\",\"kind\":\"json\",\"value\":\"[1]\"}]}],\"dropped\":4}")

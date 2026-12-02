@@ -28,9 +28,9 @@ StripeRules := [].{
 	## too old; `Forged`: no `v1` matches.
 	verify : Str, List(U8), Str, I64 -> Try({}, [Unsigned, Stale(I64), Forged])
 	verify = |header, body, secret, now_s| {
-		pairs = header.split_on(",").keep_oks(|part| part.trim().split_first("=").map_ok(|{ before, after }| (before, after)))
-		stamp = pairs.find_first(|(name, _)| name == "t").map_ok(|(_, value)| value) ?? ""
-		given = pairs.keep_if(|(name, _)| name == "v1").map(|(_, value)| value)
+		parts = header.split_on(",").keep_oks(|part| part.trim().split_first("=").map_ok(|{ before, after }| { name: before, value: after }))
+		stamp = parts.find_first(|part| part.name == "t").map_ok(|part| part.value) ?? ""
+		given = parts.keep_if(|part| part.name == "v1").map(|part| part.value)
 		match I64.from_str(stamp) {
 			Ok(t) if !given.is_empty() and !secret.is_empty() =>
 				if now_s - t > StripeRules.tolerance_s {
@@ -119,7 +119,7 @@ StripeRules := [].{
 
 	## Each field of the object `json` is, with its string value (a value that isn't a string is
 	## left out): an object's `metadata`.
-	strings : Str -> List((Str, Str))
+	strings : Str -> List({ name : Str, value : Str })
 	strings = |json| {
 		bytes = json.to_utf8()
 		start = skip(bytes, 0)
@@ -131,7 +131,7 @@ StripeRules := [].{
 						if value.starts_with("\"") {
 							read : Try(Str, _)
 							read = Json.parse(value)
-							read.map_ok(|decoded| (member.name, decoded)).map_err(|_| NotText)
+							read.map_ok(|decoded| { name: member.name, value: decoded }).map_err(|_| NotText)
 						} else {
 							Err(NotText)
 						}
@@ -219,7 +219,7 @@ StripeRules := [].{
 	## customer and subscription ("" for none), its total in the currency's smallest unit, its
 	## currency, its URL (while it is open), its metadata, and the PaymentIntent (`pi_…`) a payment's
 	## charge is for ("" for none: a subscription's, or one not paid yet).
-	Session : { id : Str, mode : Str, status : Str, payment_status : Str, user : Str, customer : Str, subscription : Str, amount_total : I64, currency : Str, url : Str, metadata : List((Str, Str)), payment_intent : Str }
+	Session : { id : Str, mode : Str, status : Str, payment_status : Str, user : Str, customer : Str, subscription : Str, amount_total : I64, currency : Str, url : Str, metadata : List({ name : Str, value : Str }), payment_intent : Str }
 
 	## The Checkout Session `json` is.
 	session : Str -> Try(StripeRules.Session, Str)
@@ -330,27 +330,27 @@ StripeRules := [].{
 	## The form of a Customer Portal session for `customer` opened at changing their card
 	## (`flow_data[type]=payment_method_update`), going back to `return_url` once it is changed, and
 	## from the portal's own link back.
-	card_portal_form : Str, Str -> List((Str, Str))
+	card_portal_form : Str, Str -> List({ name : Str, value : Str })
 	card_portal_form = |customer, return_url| [
-		("customer", customer),
-		("return_url", return_url),
-		("flow_data[type]", "payment_method_update"),
-		("flow_data[after_completion][type]", "redirect"),
-		("flow_data[after_completion][redirect][return_url]", return_url),
+		{ name: "customer", value: customer },
+		{ name: "return_url", value: return_url },
+		{ name: "flow_data[type]", value: "payment_method_update" },
+		{ name: "flow_data[after_completion][type]", value: "redirect" },
+		{ name: "flow_data[after_completion][redirect][return_url]", value: return_url },
 	]
 
 	## The form that sets whether a subscription ends at its period's end (`cancel!`: `Bool.True`),
 	## or goes on (`keep!`). Going on undoes either way it was set to end: `cancel_at_period_end`
 	## (which sets `cancel_at` to the period's end too), or a `cancel_at` of its own (set in the
 	## Dashboard), which an empty value unsets. `cancel_at_ms` is the subscription's (0: none).
-	ends_form : Bool, Bool, I64 -> List((Str, Str))
+	ends_form : Bool, Bool, I64 -> List({ name : Str, value : Str })
 	ends_form = |at_end, cancel_at_period_end, cancel_at_ms|
 		if at_end {
-			[("cancel_at_period_end", "true")]
+			[{ name: "cancel_at_period_end", value: "true" }]
 		} else if !cancel_at_period_end and cancel_at_ms != 0 {
-			[("cancel_at", "")]
+			[{ name: "cancel_at", value: "" }]
 		} else {
-			[("cancel_at_period_end", "false")]
+			[{ name: "cancel_at_period_end", value: "false" }]
 		}
 
 	## Where an event about a subscription stands among the others about it: its time (seconds) four
@@ -376,17 +376,17 @@ StripeRules := [].{
 	## the app's user (as `client_reference_id`, and in the session's metadata, and its subscription's
 	## or payment's), each price and quantity, where it goes after, a trial (`trial_days`, a
 	## subscription's; 0 for none), whether promotion codes may be typed, and the app's own metadata.
-	checkout_form : { mode : Str, customer : Str, user : Str, prices : List({ price : Str, quantity : U64 }), success_url : Str, cancel_url : Str, trial_days : U64, promotion_codes : Bool, metadata : List((Str, Str)) } -> List((Str, Str))
+	checkout_form : { mode : Str, customer : Str, user : Str, prices : List({ price : Str, quantity : U64 }), success_url : Str, cancel_url : Str, trial_days : U64, promotion_codes : Bool, metadata : List({ name : Str, value : Str }) } -> List({ name : Str, value : Str })
 	checkout_form = |asked| {
-		lines = List.join(asked.prices.map_with_index(|line, i| [("line_items[${i.to_str()}][price]", line.price), ("line_items[${i.to_str()}][quantity]", line.quantity.to_str())]))
-		tagged = [(StripeRules.user_key, asked.user)].concat(asked.metadata.drop_if(|(name, _)| name == StripeRules.user_key))
+		lines = List.join(asked.prices.map_with_index(|line, i| [{ name: "line_items[${i.to_str()}][price]", value: line.price }, { name: "line_items[${i.to_str()}][quantity]", value: line.quantity.to_str() }]))
+		tagged = [{ name: StripeRules.user_key, value: asked.user }].concat(asked.metadata.drop_if(|each| each.name == StripeRules.user_key))
 		about = if (asked.mode == "subscription") "subscription_data" else "payment_intent_data"
-		trial = if (asked.mode == "subscription" and asked.trial_days > 0) [("subscription_data[trial_period_days]", asked.trial_days.to_str())] else []
-		promotion = if (asked.promotion_codes) [("allow_promotion_codes", "true")] else []
-		[("mode", asked.mode), ("customer", asked.customer), ("client_reference_id", asked.user), ("success_url", asked.success_url), ("cancel_url", asked.cancel_url)]
+		trial = if (asked.mode == "subscription" and asked.trial_days > 0) [{ name: "subscription_data[trial_period_days]", value: asked.trial_days.to_str() }] else []
+		promotion = if (asked.promotion_codes) [{ name: "allow_promotion_codes", value: "true" }] else []
+		[{ name: "mode", value: asked.mode }, { name: "customer", value: asked.customer }, { name: "client_reference_id", value: asked.user }, { name: "success_url", value: asked.success_url }, { name: "cancel_url", value: asked.cancel_url }]
 			.concat(lines)
-			.concat(tagged.map(|(name, value)| ("metadata[${name}]", value)))
-			.concat([("${about}[metadata][${StripeRules.user_key}]", asked.user)])
+			.concat(tagged.map(|each| { name: "metadata[${each.name}]", value: each.value }))
+			.concat([{ name: "${about}[metadata][${StripeRules.user_key}]", value: asked.user }])
 			.concat(trial)
 			.concat(promotion)
 	}
@@ -615,7 +615,7 @@ expect StripeRules.id_at(doc, ["o"]) == "cus_9" and StripeRules.id_at(doc, ["id"
 expect StripeRules.at(doc, ["o", "deep"]) == Ok("[1, {\"x\": \"]\"}, 3]")
 expect StripeRules.elements(StripeRules.at(doc, ["list"]) ?? "") == ["{\"a\": 1}", "{\"a\": 2}"]
 expect StripeRules.elements("[]") == [] and StripeRules.elements("{}") == []
-expect StripeRules.strings("{\"app_user_id\":\"u1\",\"n\":2,\"plan\":\"pro\"}") == [("app_user_id", "u1"), ("plan", "pro")]
+expect StripeRules.strings("{\"app_user_id\":\"u1\",\"n\":2,\"plan\":\"pro\"}") == [{ name: "app_user_id", value: "u1" }, { name: "plan", value: "pro" }]
 expect StripeRules.at("{\"a\": ", ["a"]).is_err()
 expect StripeRules.event("{\"id\":\"evt_1\",\"type\":\"invoice.paid\",\"created\":1700000000,\"livemode\":false,\"data\":{\"object\":{\"id\":\"in_1\"}}}") == Ok({ id: "evt_1", type: "invoice.paid", created: 1700000000, livemode: Bool.False, object: "{\"id\":\"in_1\"}" })
 expect StripeRules.event("{\"id\":\"evt_1\"}").is_err()
@@ -634,7 +634,7 @@ expect StripeRules.subscription(acacia) == Ok({ id: "sub_2", customer: "cus_2", 
 expect StripeRules.subscription("{\"id\":\"in_1\"}").is_err()
 expect StripeRules.subscription_item("{\"price\":\"price_1\",\"quantity\":1}") == { price: "price_1", product: "", quantity: 1, unit_amount: 0, currency: "", interval: "", interval_count: 0, lookup_key: "" }
 expect StripeRules.subscription_item("{\"price\":{\"id\":\"price_2\",\"product\":\"prod_2\",\"unit_amount\":499,\"currency\":\"usd\",\"recurring\":{\"interval\":\"month\",\"interval_count\":3},\"lookup_key\":null},\"quantity\":1}").interval_count == 3
-expect StripeRules.session("{\"id\":\"cs_test_1\",\"mode\":\"payment\",\"status\":\"complete\",\"payment_status\":\"paid\",\"client_reference_id\":\"u1\",\"customer\":\"cus_1\",\"subscription\":null,\"amount_total\":1500,\"currency\":\"eur\",\"url\":null,\"metadata\":{\"app_user_id\":\"u1\",\"order\":\"7\"},\"payment_intent\":\"pi_1\"}") == Ok({ id: "cs_test_1", mode: "payment", status: "complete", payment_status: "paid", user: "u1", customer: "cus_1", subscription: "", amount_total: 1500, currency: "eur", url: "", metadata: [("app_user_id", "u1"), ("order", "7")], payment_intent: "pi_1" })
+expect StripeRules.session("{\"id\":\"cs_test_1\",\"mode\":\"payment\",\"status\":\"complete\",\"payment_status\":\"paid\",\"client_reference_id\":\"u1\",\"customer\":\"cus_1\",\"subscription\":null,\"amount_total\":1500,\"currency\":\"eur\",\"url\":null,\"metadata\":{\"app_user_id\":\"u1\",\"order\":\"7\"},\"payment_intent\":\"pi_1\"}") == Ok({ id: "cs_test_1", mode: "payment", status: "complete", payment_status: "paid", user: "u1", customer: "cus_1", subscription: "", amount_total: 1500, currency: "eur", url: "", metadata: [{ name: "app_user_id", value: "u1" }, { name: "order", value: "7" }], payment_intent: "pi_1" })
 expect StripeRules.charge_change("charge.refunded", "{\"id\":\"ch_1\",\"payment_intent\":\"pi_1\",\"refunded\":true,\"amount_refunded\":900}") == Refunded("pi_1")
 expect StripeRules.charge_change("charge.refunded", "{\"id\":\"ch_1\",\"payment_intent\":\"pi_1\",\"refunded\":false,\"amount_refunded\":100}") == Unchanged
 expect StripeRules.charge_change("charge.dispute.created", "{\"id\":\"dp_1\",\"charge\":\"ch_1\",\"payment_intent\":\"pi_1\",\"status\":\"needs_response\"}") == Disputed("pi_1")
@@ -652,25 +652,25 @@ expect StripeRules.version(100, "customer.subscription.deleted") < StripeRules.v
 
 # ---- the checkout's form, and where it goes back to ----
 expect
-	StripeRules.checkout_form({ mode: "subscription", customer: "cus_1", user: "u1", prices: [{ price: "price_pro", quantity: 1 }, { price: "price_seat", quantity: 3 }], success_url: "https://a.example/done?session_id={CHECKOUT_SESSION_ID}", cancel_url: "https://a.example/", trial_days: 14, promotion_codes: Bool.True, metadata: [("plan", "pro"), ("app_user_id", "someone else")] })
+	StripeRules.checkout_form({ mode: "subscription", customer: "cus_1", user: "u1", prices: [{ price: "price_pro", quantity: 1 }, { price: "price_seat", quantity: 3 }], success_url: "https://a.example/done?session_id={CHECKOUT_SESSION_ID}", cancel_url: "https://a.example/", trial_days: 14, promotion_codes: Bool.True, metadata: [{ name: "plan", value: "pro" }, { name: "app_user_id", value: "someone else" }] })
 		== [
-			("mode", "subscription"),
-			("customer", "cus_1"),
-			("client_reference_id", "u1"),
-			("success_url", "https://a.example/done?session_id={CHECKOUT_SESSION_ID}"),
-			("cancel_url", "https://a.example/"),
-			("line_items[0][price]", "price_pro"),
-			("line_items[0][quantity]", "1"),
-			("line_items[1][price]", "price_seat"),
-			("line_items[1][quantity]", "3"),
-			("metadata[app_user_id]", "u1"),
-			("metadata[plan]", "pro"),
-			("subscription_data[metadata][app_user_id]", "u1"),
-			("subscription_data[trial_period_days]", "14"),
-			("allow_promotion_codes", "true"),
+			{ name: "mode", value: "subscription" },
+			{ name: "customer", value: "cus_1" },
+			{ name: "client_reference_id", value: "u1" },
+			{ name: "success_url", value: "https://a.example/done?session_id={CHECKOUT_SESSION_ID}" },
+			{ name: "cancel_url", value: "https://a.example/" },
+			{ name: "line_items[0][price]", value: "price_pro" },
+			{ name: "line_items[0][quantity]", value: "1" },
+			{ name: "line_items[1][price]", value: "price_seat" },
+			{ name: "line_items[1][quantity]", value: "3" },
+			{ name: "metadata[app_user_id]", value: "u1" },
+			{ name: "metadata[plan]", value: "pro" },
+			{ name: "subscription_data[metadata][app_user_id]", value: "u1" },
+			{ name: "subscription_data[trial_period_days]", value: "14" },
+			{ name: "allow_promotion_codes", value: "true" },
 		]
-expect StripeRules.checkout_form({ mode: "payment", customer: "cus_1", user: "u1", prices: [], success_url: "s", cancel_url: "c", trial_days: 14, promotion_codes: Bool.False, metadata: [] }).contains(("payment_intent_data[metadata][app_user_id]", "u1"))
-expect !StripeRules.checkout_form({ mode: "payment", customer: "cus_1", user: "u1", prices: [], success_url: "s", cancel_url: "c", trial_days: 14, promotion_codes: Bool.False, metadata: [] }).any(|(name, _)| name.contains("trial"))
+expect StripeRules.checkout_form({ mode: "payment", customer: "cus_1", user: "u1", prices: [], success_url: "s", cancel_url: "c", trial_days: 14, promotion_codes: Bool.False, metadata: [] }).contains({ name: "payment_intent_data[metadata][app_user_id]", value: "u1" })
+expect !StripeRules.checkout_form({ mode: "payment", customer: "cus_1", user: "u1", prices: [], success_url: "s", cancel_url: "c", trial_days: 14, promotion_codes: Bool.False, metadata: [] }).any(|field| field.name.contains("trial"))
 expect StripeRules.absolute("/billing/done", "https://a.example") == "https://a.example/billing/done"
 expect StripeRules.absolute("https://b.example/x", "https://a.example") == "https://b.example/x"
 expect StripeRules.absolute("//b.example/x", "https://a.example") == "//b.example/x"
@@ -700,9 +700,9 @@ expect StripeRules.card_at("{\"invoice_settings\":{\"default_payment_method\":{\
 expect StripeRules.card_at("{\"default_payment_method\":\"pm_1\"}", ["default_payment_method"]) == Err(NoCard)
 expect StripeRules.card_at("{\"default_payment_method\":null}", ["default_payment_method"]) == Err(NoCard)
 expect StripeRules.card_at("{\"default_payment_method\":{\"type\":\"us_bank_account\",\"us_bank_account\":{\"last4\":\"6789\"}}}", ["default_payment_method"]) == Err(NoCard)
-expect StripeRules.card_portal_form("cus_1", "https://example.com/account").contains(("flow_data[after_completion][redirect][return_url]", "https://example.com/account"))
-expect StripeRules.card_portal_form("cus_1", "https://example.com/account").contains(("flow_data[type]", "payment_method_update"))
-expect StripeRules.ends_form(Bool.True, Bool.False, 0) == [("cancel_at_period_end", "true")]
-expect StripeRules.ends_form(Bool.False, Bool.True, 1702592000000) == [("cancel_at_period_end", "false")]
-expect StripeRules.ends_form(Bool.False, Bool.False, 1702592000000) == [("cancel_at", "")]
-expect StripeRules.ends_form(Bool.False, Bool.False, 0) == [("cancel_at_period_end", "false")]
+expect StripeRules.card_portal_form("cus_1", "https://example.com/account").contains({ name: "flow_data[after_completion][redirect][return_url]", value: "https://example.com/account" })
+expect StripeRules.card_portal_form("cus_1", "https://example.com/account").contains({ name: "flow_data[type]", value: "payment_method_update" })
+expect StripeRules.ends_form(Bool.True, Bool.False, 0) == [{ name: "cancel_at_period_end", value: "true" }]
+expect StripeRules.ends_form(Bool.False, Bool.True, 1702592000000) == [{ name: "cancel_at_period_end", value: "false" }]
+expect StripeRules.ends_form(Bool.False, Bool.False, 1702592000000) == [{ name: "cancel_at", value: "" }]
+expect StripeRules.ends_form(Bool.False, Bool.False, 0) == [{ name: "cancel_at_period_end", value: "false" }]

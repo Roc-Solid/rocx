@@ -69,7 +69,7 @@ view! = |{ params }| {
 			if (I64.from_str(card).is_ok()) card else ""
 		},
 	)
-	set_open! = |card| search.set!([("card", card)])
+	set_open! = |card| search.set!([{ name: "card", value: card }])
 
 	# The board's channel: read the board again whenever it changes, and say who changed what.
 	(live!, set_live!) = create_signal!(Bool.False)

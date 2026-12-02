@@ -19,7 +19,7 @@ Otlp := [].{
 		start_ns : U64,
 		end_ns : U64,
 		error : Str,
-		attributes : List((Str, [Text(Str), Int(I64), Float(Dec), Bool(Bool), Json(Str)])),
+		attributes : List({ name : Str, value : [Text(Str), Int(I64), Float(Dec), Bool(Bool), Json(Str)] }),
 	}
 
 	## The request's body for spans (OTLP/HTTP JSON, to `/v1/traces`): one resource, one scope
@@ -76,16 +76,16 @@ span_json = |span| {
 	# A request answered (it has its status): SERVER; a call to a model: CLIENT; else INTERNAL.
 	kind : U8
 	kind =
-		if span.attributes.any(|(key, _)| key == "http.response.status_code") {
+		if span.attributes.any(|each| each.name == "http.response.status_code") {
 			2
-		} else if span.attributes.any(|(key, value)| key == "gen_ai.operation.name" and value == Text("chat")) {
+		} else if span.attributes.any(|each| each.name == "gen_ai.operation.name" and each.value == Text("chat")) {
 			3
 		} else {
 			1
 		}
 	parent = if (span.parent_id.is_empty()) "" else ",\"parentSpanId\":${quoted(span.parent_id)}"
 	status = if (span.error.is_empty()) "{}" else "{\"code\":2,\"message\":${quoted(span.error)}}"
-	typed = span.attributes.map(|(key, value)| "{\"key\":${quoted(key)},\"value\":${any_value(value)}}")
+	typed = span.attributes.map(|each| "{\"key\":${quoted(each.name)},\"value\":${any_value(each.value)}}")
 	"{\"traceId\":${quoted(span.trace_id)},\"spanId\":${quoted(span.span_id)}${parent},\"name\":${quoted(span.name)},\"kind\":${kind.to_str()},\"startTimeUnixNano\":${big(span.start_ns)},\"endTimeUnixNano\":${big(span.end_ns)},\"attributes\":[${Str.join_with(typed, ",")}],\"status\":${status}}"
 }
 
@@ -102,7 +102,7 @@ any_value = |value|
 
 attributes : List(Metric.Attribute) -> Str
 attributes = |list| {
-	written = list.map(|attribute| "{\"key\":${quoted(attribute.key)},\"value\":{\"stringValue\":${quoted(attribute.value)}}}")
+	written = list.map(|attribute| "{\"key\":${quoted(attribute.name)},\"value\":{\"stringValue\":${quoted(attribute.value)}}}")
 	"[${Str.join_with(written, ",")}]"
 }
 
@@ -115,32 +115,32 @@ big = |n| "\"${n.to_str()}\""
 
 expect {
 	signups = Metric.counter({ name: "app.signups", description: "Members", unit: "1" })
-	state = { ..Points.add(Points.empty, Metric.measure(signups, 2.0, [("plan", "pro")])), start_nanos: 5 }
-	Otlp.metrics([{ key: "service.name", value: "shop" }], state, 9)
+	state = { ..Points.add(Points.empty, Metric.measure(signups, 2.0, [{ name: "plan", value: "pro" }])), start_nanos: 5 }
+	Otlp.metrics([{ name: "service.name", value: "shop" }], state, 9)
 		== "{\"resourceMetrics\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"shop\"}}]},\"scopeMetrics\":[{\"scope\":{\"name\":\"rocx.otel\",\"version\":\"0.1.0\"},\"metrics\":[{\"name\":\"app.signups\",\"description\":\"Members\",\"unit\":\"1\",\"sum\":{\"aggregationTemporality\":2,\"isMonotonic\":true,\"dataPoints\":[{\"attributes\":[{\"key\":\"plan\",\"value\":{\"stringValue\":\"pro\"}}],\"startTimeUnixNano\":\"5\",\"timeUnixNano\":\"9\",\"asDouble\":2.0}]}}]}]}]}"
 }
 
 expect {
 	took = Metric.histogram({ name: "took", description: "", unit: "s", buckets: [0.1, 1.0] })
-	state = Points.add(Points.add(Points.empty, Metric.measure(took, 0.05, [("route", "/a")])), Metric.measure(took, 0.5, [("route", "/b")]))
+	state = Points.add(Points.add(Points.empty, Metric.measure(took, 0.05, [{ name: "route", value: "/a" }])), Metric.measure(took, 0.5, [{ name: "route", value: "/b" }]))
 	written = Otlp.metrics([], state, 1)
 	written.contains("\"metrics\":[{\"name\":\"took\",\"description\":\"\",\"unit\":\"s\",\"histogram\":{\"aggregationTemporality\":2,\"dataPoints\":[{\"attributes\":[{\"key\":\"route\",\"value\":{\"stringValue\":\"/a\"}}],\"startTimeUnixNano\":\"0\",\"timeUnixNano\":\"1\",\"count\":\"1\",\"sum\":0.05,\"bucketCounts\":[\"1\",\"0\",\"0\"],\"explicitBounds\":[0.1,1.0]},{")
 }
 
 expect {
 	up = Metric.gauge({ name: "uptime.up", description: "Up (1) or down (0)", unit: "1" })
-	state = { ..Points.add(Points.add(Points.add(Points.empty, Metric.measure(up, 1.0, [("monitor", "api")])), Metric.measure(up, 0.0, [("monitor", "api")])), Metric.measure(up, -1.5, [("monitor", "web")])), start_nanos: 5 }
+	state = { ..Points.add(Points.add(Points.add(Points.empty, Metric.measure(up, 1.0, [{ name: "monitor", value: "api" }])), Metric.measure(up, 0.0, [{ name: "monitor", value: "api" }])), Metric.measure(up, -1.5, [{ name: "monitor", value: "web" }])), start_nanos: 5 }
 	Otlp.metrics([], state, 9)
 		== "{\"resourceMetrics\":[{\"resource\":{\"attributes\":[]},\"scopeMetrics\":[{\"scope\":{\"name\":\"rocx.otel\",\"version\":\"0.1.0\"},\"metrics\":[{\"name\":\"uptime.up\",\"description\":\"Up (1) or down (0)\",\"unit\":\"1\",\"gauge\":{\"dataPoints\":[{\"attributes\":[{\"key\":\"monitor\",\"value\":{\"stringValue\":\"api\"}}],\"startTimeUnixNano\":\"5\",\"timeUnixNano\":\"9\",\"asDouble\":0.0},{\"attributes\":[{\"key\":\"monitor\",\"value\":{\"stringValue\":\"web\"}}],\"startTimeUnixNano\":\"5\",\"timeUnixNano\":\"9\",\"asDouble\":-1.5}]}}]}]}]}"
 }
 
 # A name or value with quotes in it stays JSON.
-expect attributes([{ key: "q\"", value: "a\nb" }]) == "[{\"key\":\"q\\\"\",\"value\":{\"stringValue\":\"a\\nb\"}}]"
+expect attributes([{ name: "q\"", value: "a\nb" }]) == "[{\"key\":\"q\\\"\",\"value\":{\"stringValue\":\"a\\nb\"}}]"
 
 expect {
-	span = { trace_id: "0af7651916cd43dd8448eb211c80319c", span_id: "b7ad6b7169203331", parent_id: "", name: "GET /items/[id]", start_ns: 5, end_ns: 9, error: "answered 500", attributes: [("http.request.method", Text("GET")), ("http.response.status_code", Int(500)), ("x", Float(0.5)), ("ok", Bool(Bool.True)), ("l", Json("[1]"))] }
-	Otlp.spans([{ key: "service.name", value: "shop" }], [span])
+	span = { trace_id: "0af7651916cd43dd8448eb211c80319c", span_id: "b7ad6b7169203331", parent_id: "", name: "GET /items/[id]", start_ns: 5, end_ns: 9, error: "answered 500", attributes: [{ name: "http.request.method", value: Text("GET") }, { name: "http.response.status_code", value: Int(500) }, { name: "x", value: Float(0.5) }, { name: "ok", value: Bool(Bool.True) }, { name: "l", value: Json("[1]") }] }
+	Otlp.spans([{ name: "service.name", value: "shop" }], [span])
 		== "{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"shop\"}}]},\"scopeSpans\":[{\"scope\":{\"name\":\"rocx\",\"version\":\"0.1.0\"},\"spans\":[{\"traceId\":\"0af7651916cd43dd8448eb211c80319c\",\"spanId\":\"b7ad6b7169203331\",\"name\":\"GET /items/[id]\",\"kind\":2,\"startTimeUnixNano\":\"5\",\"endTimeUnixNano\":\"9\",\"attributes\":[{\"key\":\"http.request.method\",\"value\":{\"stringValue\":\"GET\"}},{\"key\":\"http.response.status_code\",\"value\":{\"intValue\":\"500\"}},{\"key\":\"x\",\"value\":{\"doubleValue\":0.5}},{\"key\":\"ok\",\"value\":{\"boolValue\":true}},{\"key\":\"l\",\"value\":{\"stringValue\":\"[1]\"}}],\"status\":{\"code\":2,\"message\":\"answered 500\"}}]}]}]}"
 }
 
-expect Otlp.spans([], [{ trace_id: "t", span_id: "s", parent_id: "p", name: "chat m", start_ns: 1, end_ns: 2, error: "", attributes: [("gen_ai.operation.name", Text("chat"))] }]).contains("\"parentSpanId\":\"p\",\"name\":\"chat m\",\"kind\":3,")
+expect Otlp.spans([], [{ trace_id: "t", span_id: "s", parent_id: "p", name: "chat m", start_ns: 1, end_ns: 2, error: "", attributes: [{ name: "gen_ai.operation.name", value: Text("chat") }] }]).contains("\"parentSpanId\":\"p\",\"name\":\"chat m\",\"kind\":3,")

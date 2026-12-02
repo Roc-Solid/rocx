@@ -25,7 +25,7 @@ RowForm := [].{
 			var $typed = []
 			if !problem!().why.is_empty() {
 				for field in row.fields {
-					$typed = $typed.append((field.name, submitted.field!(field.name)))
+					$typed = $typed.append({ name: field.name, value: submitted.field!(field.name) })
 				}
 			}
 			$typed

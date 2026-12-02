@@ -112,12 +112,12 @@ expect Points.bucket_of([0.1, 1.0], 3.0) == 2
 expect Points.bucket_of([], 3.0) == 0
 
 expect {
-	state = of([Metric.measure(signups, 1.0, [("plan", "pro")]), Metric.measure(signups, 2.0, [("plan", "pro")]), Metric.measure(signups, 1.0, [("plan", "free")])])
+	state = of([Metric.measure(signups, 1.0, [{ name: "plan", value: "pro" }]), Metric.measure(signups, 2.0, [{ name: "plan", value: "pro" }]), Metric.measure(signups, 1.0, [{ name: "plan", value: "free" }])])
 	state.series.map(|series| (series.count, series.sum)) == [(2, 3.0), (1, 1.0)]
 }
 
 # Attributes in another order are the same series.
-expect of([Metric.measure(signups, 1.0, [("a", "1"), ("b", "2")]), Metric.measure(signups, 1.0, [("b", "2"), ("a", "1")])]).series.len() == 1
+expect of([Metric.measure(signups, 1.0, [{ name: "a", value: "1" }, { name: "b", value: "2" }]), Metric.measure(signups, 1.0, [{ name: "b", value: "2" }, { name: "a", value: "1" }])]).series.len() == 1
 
 expect {
 	state = of([Metric.measure(took, 0.05, []), Metric.measure(took, 0.5, []), Metric.measure(took, 5.0, []), Metric.measure(took, 0.07, [])])
@@ -132,8 +132,8 @@ expect {
 
 # A gauge keeps the last value set for each set of attributes, negative ones too.
 expect {
-	state = of([Metric.measure(up, 1.0, [("monitor", "api")]), Metric.measure(up, 0.0, [("monitor", "web")]), Metric.measure(up, 0.0, [("monitor", "api")]), Metric.measure(up, -3.5, [("monitor", "web")])])
-	state.series.map(|series| (series.attributes, series.count, series.sum)) == [([{ key: "monitor", value: "api" }], 2, 0.0), ([{ key: "monitor", value: "web" }], 2, -3.5)] and state.dropped == 0
+	state = of([Metric.measure(up, 1.0, [{ name: "monitor", value: "api" }]), Metric.measure(up, 0.0, [{ name: "monitor", value: "web" }]), Metric.measure(up, 0.0, [{ name: "monitor", value: "api" }]), Metric.measure(up, -3.5, [{ name: "monitor", value: "web" }])])
+	state.series.map(|series| (series.attributes, series.count, series.sum)) == [([{ name: "monitor", value: "api" }], 2, 0.0), ([{ name: "monitor", value: "web" }], 2, -3.5)] and state.dropped == 0
 }
 
 # A gauge and a counter (or a histogram) of one name don't mix: the second kind is dropped.
@@ -144,16 +144,16 @@ expect {
 
 # Past the limit, new series are dropped and the kept ones go on.
 expect {
-	filled = |state, n| if (n == 0) state else filled(Points.add(state, Metric.measure(signups, 1.0, [("n", n.to_str())])), n - 1)
+	filled = |state, n| if (n == 0) state else filled(Points.add(state, Metric.measure(signups, 1.0, [{ name: "n", value: n.to_str() }])), n - 1)
 	full = filled(Points.empty, Points.limit)
-	more = Points.add(Points.add(full, Metric.measure(signups, 1.0, [("n", "new")])), Metric.measure(signups, 1.0, [("n", Points.limit.to_str())]))
+	more = Points.add(Points.add(full, Metric.measure(signups, 1.0, [{ name: "n", value: "new" }])), Metric.measure(signups, 1.0, [{ name: "n", value: Points.limit.to_str() }]))
 	more.series.len() == Points.limit and more.dropped == 1 and more.series.first().map_ok(|series| series.count) == Ok(2)
 		and Points.add(more, Metric.measure(took, 0.5, [])).series.len() == Points.limit + 1
 }
 
 # What reaches it through the server's memory is JSON, both ways.
 expect {
-	state = of([Metric.measure(took, 0.25, [("route", "/posts/[id]")]), Metric.measure(up, 1.0, [])])
+	state = of([Metric.measure(took, 0.25, [{ name: "route", value: "/posts/[id]" }]), Metric.measure(up, 1.0, [])])
 	parsed : Try(Points.State, _)
 	parsed = Json.parse(Json.to_str(state))
 	parsed == Ok(state)

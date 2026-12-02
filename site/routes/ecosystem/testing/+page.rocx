@@ -184,7 +184,7 @@ view! = |_|
 					<tr><td><code>node.attr(name)</code></td><td><code>Try(Str, [Missing])</code>; <code>""</code> for an attribute written bare, as <code>checked</code></td></tr>
 					<tr><td><code>node.tag()</code></td><td>its tag name in lower case; <code>""</code> for text, a comment or the document</td></tr>
 					<tr><td><code>node.has_class(class)</code></td><td>whether <code>class</code> is one of its classes</td></tr>
-					<tr><td><code>node.roles()</code></td><td><code>List((Str, Str))</code>: the role and accessible name of every element a reader can reach, in order (Testing Library's <code>logRoles</code>)</td></tr>
+					<tr><td><code>node.roles()</code></td><td><code>{"List({ role : Str, name : Str })"}</code>: the role and accessible name of every element a reader can reach, in order (Testing Library's <code>logRoles</code>)</td></tr>
 				</tbody>
 			</table>
 		</TableWrap>

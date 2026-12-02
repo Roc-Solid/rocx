@@ -42,11 +42,11 @@ Template(ctx) := {
 	to_json : Template(ctx) -> JsonValue
 	to_json = |family|
 		JsonValue.object_of([
-			("uriTemplate", Ok(String(family.pattern))),
-			("name", Ok(String(family.name))),
-			("title", JsonValue.text_unless_empty(family.title)),
-			("description", JsonValue.text_unless_empty(family.description)),
-			("mimeType", JsonValue.text_unless_empty(family.mime)),
+			{ name: "uriTemplate", value: Ok(String(family.pattern)) },
+			{ name: "name", value: Ok(String(family.name)) },
+			{ name: "title", value: JsonValue.text_unless_empty(family.title) },
+			{ name: "description", value: JsonValue.text_unless_empty(family.description) },
+			{ name: "mimeType", value: JsonValue.text_unless_empty(family.mime) },
 		])
 
 	## The values a URI gives a template's names, if it matches it: `notes://note/{id}` and

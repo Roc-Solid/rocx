@@ -33,7 +33,7 @@ view! = |{ params, .. }| {
 	(query!, set_query!) = create_signal!(untrack!(words!))
 	create_render_effect!(words!, set_query!)
 	kitchen! : () => Try(Plate.Kitchen, Server.Problem)
-	kitchen! = create_memo!(|| Api.get_recipes_id({ id: params.id }).with_query(Query.given([("q", query!())])).send!({}))
+	kitchen! = create_memo!(|| Api.get_recipes_id({ id: params.id }).with_query(Query.given([{ name: "q", value: query!() }])).send!({}))
 	search = { query!, set_query! }
 	<>{match kitchen!() {
 		Ok(found) => <Kitchen id={params.id} kitchen!={found} search={search} stale!={is_pending!(kitchen!)} />
@@ -61,7 +61,7 @@ Kitchen := [].{
 		serving! = || Plate.per_serving(whole!(), recipe!().servings)
 		weight! = || ingredients!().fold(0.0, |sum, each| sum + each.grams)
 		# The form starts at the recipe as it was first read (one read, meant), not as it is read again.
-		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_recipes_id({ id: id }), untrack!(|| [("name", recipe!().name), ("servings", recipe!().servings.to_str()), ("notes", recipe!().notes)]))
+		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_recipes_id({ id: id }), untrack!(|| [{ name: "name", value: recipe!().name }, { name: "servings", value: recipe!().servings.to_str() }, { name: "notes", value: recipe!().notes }]))
 		# Each food found is a form posting here. One the endpoint refuses (grams outside 0.1 to
 		# 20,000) says why under that food's form: the latest submission's refusal, by the food it sent.
 		adding = use_submission!(Api.post_recipes_id_ingredients({ id: id }))

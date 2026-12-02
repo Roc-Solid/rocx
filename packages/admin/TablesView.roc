@@ -60,8 +60,8 @@ TablesView := [].{
 		comment : Str,
 		add : Str,
 		list : Str,
-		search : { shown : Bool, value : Str, placeholder : Str, kept : List((Str, Str)), clear : Str },
-		filters : { kept : List((Str, Str)), clear : Str },
+		search : { shown : Bool, value : Str, placeholder : Str, kept : List({ name : Str, value : Str }), clear : Str },
+		filters : { kept : List({ name : Str, value : Str }), clear : Str },
 		heads : List(Head),
 		rows : List({ href : Str, cells : List(Cell) }),
 		empty : Str,
@@ -81,11 +81,11 @@ TablesView := [].{
 	## A row's page: its table and label, what it is called (`heading`), whether it is a new row,
 	## the list's page, its key (the form's `k.` fields; [] for a new row), whether its form writes
 	## anything, the question before deleting it ("" for none), its fields, and what a form just did.
-	Row : { table : Str, label : Str, heading : Str, creating : Bool, list : Str, key : List((Str, Str)), writes : Bool, delete : Str, fields : List(Field), notice : Str }
+	Row : { table : Str, label : Str, heading : Str, creating : Bool, list : Str, key : List({ name : Str, value : Str }), writes : Bool, delete : Str, fields : List(Field), notice : Str }
 
 	## The question before deleting a row: its table and label, what it is called, the list's page,
 	## its key, its key said (`id 7`), and its page (`keep`).
-	Deleting : { table : Str, label : Str, title : Str, list : Str, key : List((Str, Str)), described : Str, keep : Str }
+	Deleting : { table : Str, label : Str, title : Str, list : Str, key : List({ name : Str, value : Str }), described : Str, keep : Str }
 
 	## The frame, from the admin's path, title, link back, what the visitor may do, the tables it
 	## shows, and what its options name that the schema doesn't have.
@@ -120,14 +120,14 @@ TablesView := [].{
 		)
 		rows = given.rows.map(
 			|found| {
-				key_values = key.map(|each| (each.name, Catalog.cell(found, columns.len() + (key.find_first_index(|other| other.name == each.name) ?? 0))))
+				key_values = key.map(|each| { name: each.name, value: Catalog.cell(found, columns.len() + (key.find_first_index(|other| other.name == each.name) ?? 0)) })
 				href = if (key.is_empty()) "" else TablesView.row_link(mount, name, key_values)
 				cells = columns.map_with_index(|column, i| cell_of(mount, given.tables, shown, column, Catalog.cell(found, i), Catalog.null_at(found, i), 80))
 				{ href, cells }
 			},
 		)
 		filtering = !state.filters.is_empty() or !state.invalid.is_empty()
-		kept = |changed| list_params(name, changed).keep_if(|(_, value)| !value.is_empty())
+		kept = |changed| list_params(name, changed).keep_if(|each| !each.value.is_empty())
 		searched = Admin.searchable(shown)
 		range = Paging.shows(given.page)
 		links =
@@ -170,7 +170,7 @@ TablesView := [].{
 	## A row's page: its form (`key` [] for a new row), its `values` (each column's text and whether
 	## it is null), a reference's `options`, and what a form just did. Someone who may only look sees
 	## the values.
-	row : { mount : Str, tables : List(Admin.Shown), access : Admin.Access, shown : Admin.Shown, key : List((Str, Str)), values : List({ name : Str, value : Str, null : Bool }), options : List({ column : Str, options : List((Str, Str)) }), notice : Str } -> Row
+	row : { mount : Str, tables : List(Admin.Shown), access : Admin.Access, shown : Admin.Shown, key : List({ name : Str, value : Str }), values : List({ name : Str, value : Str, null : Bool }), options : List({ column : Str, options : List((Str, Str)) }), notice : Str } -> Row
 	row = |given| {
 		mount = given.mount
 		shown = given.shown
@@ -214,7 +214,7 @@ TablesView := [].{
 	}
 
 	## The question before deleting the row of `key`, called `title`.
-	deleting : { mount : Str, shown : Admin.Shown, key : List((Str, Str)), title : Str } -> Deleting
+	deleting : { mount : Str, shown : Admin.Shown, key : List({ name : Str, value : Str }), title : Str } -> Deleting
 	deleting = |given| {
 		name = given.shown.table.name
 		{
@@ -223,29 +223,29 @@ TablesView := [].{
 			title: given.title,
 			list: TablesView.list_link(given.mount, name, []),
 			key: given.key,
-			described: Str.join_with(given.key.map(|(column, value)| "${Admin.column_label(given.shown, column)} ${value}"), ", "),
+			described: Str.join_with(given.key.map(|{ name: column, value: value }| "${Admin.column_label(given.shown, column)} ${value}"), ", "),
 			keep: TablesView.row_link(given.mount, name, given.key),
 		}
 	}
 
 	## A table's list (`/books`), with a query's params (each that isn't "").
-	list_link : Str, Str, List((Str, Str)) -> Str
+	list_link : Str, Str, List({ name : Str, value : Str }) -> Str
 	list_link = |mount, table, params| Form.link("${mount}/${Form.encode(table)}", params)
 
 	## A row's page (`/books/row?k.id=7`).
-	row_link : Str, Str, List((Str, Str)) -> Str
-	row_link = |mount, table, key| Form.link("${mount}/${Form.encode(table)}/row", key.map(|(column, value)| ("k.${column}", value)))
+	row_link : Str, Str, List({ name : Str, value : Str }) -> Str
+	row_link = |mount, table, key| Form.link("${mount}/${Form.encode(table)}/row", key.map(|{ name: column, value: value }| { name: "k.${column}", value: value }))
 
 	## A table's new row's page (`/books/new`).
 	new_link : Str, Str -> Str
 	new_link = |mount, table| "${mount}/${Form.encode(table)}/new"
 
 	## The question before deleting a row (`/books/delete?k.id=7`).
-	delete_link : Str, Str, List((Str, Str)) -> Str
-	delete_link = |mount, table, key| Form.link("${mount}/${Form.encode(table)}/delete", key.map(|(column, value)| ("k.${column}", value)))
+	delete_link : Str, Str, List({ name : Str, value : Str }) -> Str
+	delete_link = |mount, table, key| Form.link("${mount}/${Form.encode(table)}/delete", key.map(|{ name: column, value: value }| { name: "k.${column}", value: value }))
 
 	## What a row's page calls it: its title column's value, else its key's values.
-	row_title : Admin.Shown, List((Str, Str)), List({ name : Str, value : Str, null : Bool }) -> Str
+	row_title : Admin.Shown, List({ name : Str, value : Str }), List({ name : Str, value : Str, null : Bool }) -> Str
 	row_title = |shown, key, values| {
 		titled =
 			match Admin.title(shown) {
@@ -256,7 +256,7 @@ TablesView := [].{
 					}
 				Err(NoTitle) => Err(Untitled)
 			}
-		titled ?? "#${Str.join_with(key.map(|(_, value)| value), ", ")}"
+		titled ?? "#${Str.join_with(key.map(|each| each.value), ", ")}"
 	}
 
 	## What `done` (after a form, on the page it went to) says.
@@ -271,8 +271,8 @@ TablesView := [].{
 		}
 
 	## `id is 7`, `book id is 1 and tag is new`: a row's key, said.
-	described : Admin.Shown, List((Str, Str)) -> Str
-	described = |shown, key| Str.join_with(key.map(|(column, value)| "${Admin.column_label(shown, column).with_ascii_lowercased()} is ${value}"), " and ")
+	described : Admin.Shown, List({ name : Str, value : Str }) -> Str
+	described = |shown, key| Str.join_with(key.map(|{ name: column, value: value }| "${Admin.column_label(shown, column).with_ascii_lowercased()} is ${value}"), " and ")
 }
 
 ## Whether someone may add rows to a table here: they may edit, its options allow it, and it has a
@@ -281,8 +281,8 @@ may_create : Admin.Access, Admin.Shown -> Bool
 may_create = |access, shown| access == Edit and shown.options.create and Admin.visible(shown).any(|column| Admin.writable(shown, Edit, column, Creating))
 
 ## A list's state as its query, without the table (its path says it).
-list_params : Str, Listing.State -> List((Str, Str))
-list_params = |table, state| Listing.params(table, state).drop_if(|(name, _)| name == "table")
+list_params : Str, Listing.State -> List({ name : Str, value : Str })
+list_params = |table, state| Listing.params(table, state).drop_if(|each| each.name == "table")
 
 ## A value as a page shows it, through its widget; a foreign key's, the row it refers to (when the
 ## admin shows that table, and the column is its whole key).
@@ -295,7 +295,7 @@ cell_of = |mount, tables, shown, column, value, null, longest| {
 	} else {
 		href =
 			match refers_to(tables, column) {
-				Ok(other) => TablesView.row_link(mount, other.table, [(other.column, value)])
+				Ok(other) => TablesView.row_link(mount, other.table, [{ name: other.column, value: value }])
 				Err(Unlinked) => ""
 			}
 		match kind {
@@ -330,7 +330,7 @@ open_link = |mount, tables, kind, current|
 				""
 			} else {
 				match Admin.find(tables, other.table) {
-					Ok(target) if target.table.key == [other.column] => TablesView.row_link(mount, other.table, [(other.column, current.value)])
+					Ok(target) if target.table.key == [other.column] => TablesView.row_link(mount, other.table, [{ name: other.column, value: current.value }])
 					_ => ""
 				}
 			}

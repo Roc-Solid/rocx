@@ -76,7 +76,7 @@ Replay := [].{
 		go! = |to| set_step!(At(U64.min(to, game.moves.len())))
 		<>
 			<p class="back"><a href={Paths.games}>{intl!().t("games.all", [])}</a></p>
-			<h1>{intl!().t("games.of", [("day", Text(I18n.day(intl!(), game)))])}</h1>
+			<h1>{intl!().t("games.of", [{ name: "day", value: Text(I18n.day(intl!(), game)) }])}</h1>
 			<table class="sheet">
 				<thead>
 					<tr><th scope="col">{intl!().t("games.player", [])}</th><th scope="col">{intl!().t("games.left", [])}</th><th scope="col">{intl!().t("games.score", [])}</th></tr>
@@ -170,7 +170,7 @@ Played := [].{
 
 	## A player's name, marked when they went out.
 	named : Intl, Rack.Finished, U64, Str -> Str
-	named = |intl, game, at, name| if (Rack.out(game) == Player(at)) intl.t("games.out", [("name", Text(name))]) else name
+	named = |intl, game, at, name| if (Rack.out(game) == Player(at)) intl.t("games.out", [{ name: "name", value: Text(name) }]) else name
 
 	## What was left on a player's rack and its worth (`ŹA, −10`), or what the one who went out got
 	## (`+10`).
@@ -202,7 +202,7 @@ Played := [].{
 			intl.t("games.before", [])
 		} else {
 			match turns.get(step - 1) {
-				Ok(turn) => intl.t("games.step", [("n", Int(step.to_i64_wrap())), ("count", Int(turns.len().to_i64_wrap())), ("name", Text(game.players.get(turn.player) ?? "")), ("made", Text(Played.made(intl, turn)))])
+				Ok(turn) => intl.t("games.step", [{ name: "n", value: Int(step.to_i64_wrap()) }, { name: "count", value: Int(turns.len().to_i64_wrap()) }, { name: "name", value: Text(game.players.get(turn.player) ?? "") }, { name: "made", value: Text(Played.made(intl, turn)) }])
 				Err(_) => ""
 			}
 		}
@@ -214,7 +214,7 @@ Played := [].{
 			Word(_) => {
 				main = (turn.words.first() ?? Rack.no_word).word
 				also = turn.words.drop_first(1).map(|word| word.word)
-				more = if (also.is_empty()) "" else " ${intl.t("games.also", [("words", Text(Str.join_with(also, ", ")))])}"
+				more = if (also.is_empty()) "" else " ${intl.t("games.also", [{ name: "words", value: Text(Str.join_with(also, ", ")) }])}"
 				"${main} ${turn.points.to_str()}${more}"
 			}
 			Pass => intl.t("moves.pass", [])

@@ -7,5 +7,5 @@ import pf.Trace
 get! : { request : Server.Request, params : {}, context : c } => Try(List({ trace_id : Str, span_id : Str, parent_id : Str, name : Str, error : Str, attributes : List({ key : Str, value : Str }) }), Endpoint.Refusal)
 get! = |_input| {
 	taken = Trace.take!("example")
-	Ok(taken.spans.map(|span| { trace_id: span.trace_id, span_id: span.span_id, parent_id: span.parent_id, name: span.name, error: span.error, attributes: span.attributes.map(|(key, value)| { key: key, value: Trace.text(value) }) }))
+	Ok(taken.spans.map(|span| { trace_id: span.trace_id, span_id: span.span_id, parent_id: span.parent_id, name: span.name, error: span.error, attributes: span.attributes.map(|each| { key: each.name, value: Trace.text(each.value) }) }))
 }

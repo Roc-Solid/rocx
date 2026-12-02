@@ -100,9 +100,9 @@ AdminHtml := [].{
 		)
 
 	## `path`, with the non-empty ones of `params` as its query.
-	link : Str, List((Str, Str)) -> Str
+	link : Str, List({ name : Str, value : Str }) -> Str
 	link = |path, params| {
-		given = params.keep_if(|(_, value)| !value.is_empty()).map(|(name, value)| "${Server.encode_segment(name)}=${Server.encode_segment(value)}")
+		given = params.keep_if(|each| !each.value.is_empty()).map(|{ name: name, value: value }| "${Server.encode_segment(name)}=${Server.encode_segment(value)}")
 		if (given.is_empty()) path else "${path}?${Str.join_with(given, "&")}"
 	}
 
@@ -454,7 +454,7 @@ stylesheet =
 expect AdminHtml.param("state=failed&kind=a+b%26c", "kind") == "a b&c"
 expect AdminHtml.param("state=failed", "kind") == ""
 expect AdminHtml.asks("events", "events") and AdminHtml.asks("a=1&events=", "events") and !AdminHtml.asks("eventsx=1", "events")
-expect AdminHtml.link("/jobs", [("state", "failed"), ("kind", ""), ("before", "12")]) == "/jobs?state=failed&before=12"
+expect AdminHtml.link("/jobs", [{ name: "state", value: "failed" }, { name: "kind", value: "" }, { name: "before", value: "12" }]) == "/jobs?state=failed&before=12"
 expect AdminHtml.moment(1795211647000) == "2026-11-20 21:54:07 UTC"
 expect AdminHtml.span(-4000) == "4 s"
 expect Look.escape("<a href=\"x\">'") == "&lt;a href=&quot;x&quot;&gt;&#39;"

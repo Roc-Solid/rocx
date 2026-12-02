@@ -8,7 +8,7 @@ import Server
 ## them, `Http.fetch!(url, init)`, as JS's `fetch` does; `init` says what isn't a plain GET, each
 ## field left out has its default, and `{}` is a GET:
 ##
-##     weather = Http.fetch!("${api}/forecast", { query: [("city", city)] })?.json()?
+##     weather = Http.fetch!("${api}/forecast", { query: [{ name: "city", value: city }] })?.json()?
 ##     Http.fetch!(url, { method: Post, body: Http.json(order) })?
 ##
 ## The host makes each request (`server/host/src/client.rs`), the call pausing while it waits, as
@@ -29,7 +29,7 @@ Http := [].{
 
 	## What a request sends: `Empty` (no body: the default), or what `Http.json`, `Http.form`,
 	## `Http.plain_text` or `Http.bytes` make of a value, with its `content-type`.
-	Body := [Empty, Json(Str), Form(List((Str, Str))), PlainText(Str), Bytes(List(U8))]
+	Body := [Empty, Json(Str), Form(List({ name : Str, value : Str })), PlainText(Str), Bytes(List(U8))]
 
 	## How a request is made (`fetch!`'s `init`), as `fetch`'s `RequestInit` says; any field may be
 	## left out:
@@ -37,8 +37,8 @@ Http := [].{
 	## - `method`: `Get`;
 	## - `headers`: each `{ name, value }`, sent as given (and a `content-type` given wins over the
 	##   body's);
-	## - `query`: `(name, value)` pairs, each percent-encoded, added to the URL's query (after a `&`
-	##   if it has one already);
+	## - `query`: each `{ name, value }`, percent-encoded, added to the URL's query (after a `&` if
+	##   it has one already);
 	## - `body`: `Empty`;
 	## - `timeout_ms`: how long it may take, from connecting to the last byte of its answer: 30 s
 	##   (0: no limit);
@@ -54,7 +54,7 @@ Http := [].{
 	Init := {
 		method : Method ?? Get,
 		headers : List({ name : Str, value : Str }) ?? [],
-		query : List((Str, Str)) ?? [],
+		query : List({ name : Str, value : Str }) ?? [],
 		body : Body ?? Empty,
 		timeout_ms : U64 ?? 30_000,
 		max_bytes : U64 ?? 67_108_864,
@@ -149,9 +149,11 @@ Http := [].{
 	json : a -> Body where [a.Json.Encodable([])]
 	json = |value| Json(Json.to_str(value))
 
-	## A form's fields, each percent-encoded, `content-type: application/x-www-form-urlencoded`: what
-	## OAuth's token endpoints take.
-	form : List((Str, Str)) -> Body
+	## A form's fields, each `{ name, value }` percent-encoded, `content-type:
+	## application/x-www-form-urlencoded`: what OAuth's token endpoints take.
+	##
+	##     body: Http.form([{ name: "grant_type", value: "refresh_token" }, { name: "refresh_token", value: token }])
+	form : List({ name : Str, value : Str }) -> Body
 	form = |fields| Form(fields)
 
 	## Text, UTF-8, `content-type: text/plain; charset=utf-8`.
@@ -226,14 +228,14 @@ sent = |body|
 		Bytes(data) => ("", data)
 	}
 
-## Pairs as a query or a form writes them: `name=value`, each percent-encoded, joined by `&`
+## Names and values as a query or a form writes them: `name=value`, each percent-encoded, joined by `&`
 ## (`Search.text`, the platform's one encoder).
-encoded : List((Str, Str)) -> Str
+encoded : List({ name : Str, value : Str }) -> Str
 encoded = |pairs| Search.text(pairs)
 
 ## `url` with `pairs` added to its query: after a `?`, or a `&` if it has a query already, and
 ## before its fragment.
-with_query : Str, List((Str, Str)) -> Str
+with_query : Str, List({ name : Str, value : Str }) -> Str
 with_query = |url, pairs|
 	if pairs.is_empty() {
 		url
@@ -277,14 +279,14 @@ parsed = |lines|
 	)
 
 expect with_query("https://example.com/a", []) == "https://example.com/a"
-expect with_query("https://example.com/forecast", [("city", "São Paulo"), ("days", "3")]) == "https://example.com/forecast?city=S%C3%A3o%20Paulo&days=3"
-expect with_query("https://example.com/a?b=1", [("c", "a&b=c")]) == "https://example.com/a?b=1&c=a%26b%3Dc"
-expect with_query("https://example.com/a?", [("c", "1")]) == "https://example.com/a?c=1"
-expect with_query("https://example.com/a?b=1&", [("c", "1")]) == "https://example.com/a?b=1&c=1"
-expect with_query("https://example.com/a#top", [("c", "1")]) == "https://example.com/a?c=1#top"
-expect with_query("https://example.com/a?b=1#top", [("c", "1")]) == "https://example.com/a?b=1&c=1#top"
+expect with_query("https://example.com/forecast", [{ name: "city", value: "São Paulo" }, { name: "days", value: "3" }]) == "https://example.com/forecast?city=S%C3%A3o%20Paulo&days=3"
+expect with_query("https://example.com/a?b=1", [{ name: "c", value: "a&b=c" }]) == "https://example.com/a?b=1&c=a%26b%3Dc"
+expect with_query("https://example.com/a?", [{ name: "c", value: "1" }]) == "https://example.com/a?c=1"
+expect with_query("https://example.com/a?b=1&", [{ name: "c", value: "1" }]) == "https://example.com/a?b=1&c=1"
+expect with_query("https://example.com/a#top", [{ name: "c", value: "1" }]) == "https://example.com/a?c=1#top"
+expect with_query("https://example.com/a?b=1#top", [{ name: "c", value: "1" }]) == "https://example.com/a?b=1&c=1#top"
 expect sent(Http.json({ a: 1.U8, b: "x" })) == ("application/json", "{\"a\":1,\"b\":\"x\"}".to_utf8())
-expect sent(Http.form([("grant_type", "authorization_code"), ("code", "a b&c")])) == ("application/x-www-form-urlencoded", "grant_type=authorization_code&code=a%20b%26c".to_utf8())
+expect sent(Http.form([{ name: "grant_type", value: "authorization_code" }, { name: "code", value: "a b&c" }])) == ("application/x-www-form-urlencoded", "grant_type=authorization_code&code=a%20b%26c".to_utf8())
 expect sent(Http.plain_text("héllo")) == ("text/plain; charset=utf-8", "héllo".to_utf8())
 expect sent(Http.bytes([0, 255])) == ("", [0, 255])
 expect sent(Empty) == ("", [])

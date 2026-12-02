@@ -11,7 +11,7 @@ import pf.Search
 get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try(Pages.Home, Endpoint.Refusal)
 get! = |{ request, context, .. }| {
 	asked = Search.pairs(request.query)
-	given = |name| asked.find_first(|pair| pair.0 == name).map_ok(|pair| pair.1) ?? ""
+	given = |name| asked.find_first(|pair| pair.name == name).map_ok(|pair| pair.value) ?? ""
 	query = given("q").trim()
 	tag = given("tag")
 	archived = given("archived") == "true"

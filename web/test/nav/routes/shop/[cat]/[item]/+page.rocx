@@ -17,11 +17,11 @@ view! = |{ params }| {
 		<h1>Item {params.item} of {params.cat}</h1>
 		<button class="item-count" on:click={|| set_count!(count!() + 1)}>Item clicks {count!().to_str()}</button>
 		<p class="color">{color!()}</p>
-		<p class="query">{Str.join_with(search.all!().map(|pair| "${pair.0}=${pair.1}"), "&")}</p>
+		<p class="query">{Str.join_with(search.all!().map(|pair| "${pair.name}=${pair.value}"), "&")}</p>
 		<p class="color-said">{Api.say!("color-${color!()}")}</p>
-		<button class="to-red" on:click={|| search.set!([("color", "red")])}>Red</button>
-		<button class="to-plain" on:click={|| search.set!([("color", "")])}>No color</button>
-		<button class="to-size" on:click={|| search.set_with!([("size", "m")], { replace: Bool.True })}>Size m, replacing</button>
+		<button class="to-red" on:click={|| search.set!([{ name: "color", value: "red" }])}>Red</button>
+		<button class="to-plain" on:click={|| search.set!([{ name: "color", value: "" }])}>No color</button>
+		<button class="to-size" on:click={|| search.set_with!([{ name: "size", value: "m" }], { replace: Bool.True })}>Size m, replacing</button>
 		<form class="find" action={"/shop/${params.cat}/2"}>
 			<input name="color" value="blue" />
 			<button class="find-go">Find</button>

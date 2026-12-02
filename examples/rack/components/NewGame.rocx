@@ -87,7 +87,7 @@ NewGame := [].{
 									<span class="place" aria-hidden="true">{if (chosen!().contains(name)) "✓" else ""}</span>
 									{name}
 								</button>
-								<button type="button" class="forget" aria-label={intl!().t("new.forget", [("name", Text(name))])} on:click={|| forget!(name)}>×</button>
+								<button type="button" class="forget" aria-label={intl!().t("new.forget", [{ name: "name", value: Text(name) }])} on:click={|| forget!(name)}>×</button>
 							</li>
 						)}
 					</ul>
@@ -104,7 +104,7 @@ NewGame := [].{
 							{...chosen!().map(|name|
 								<li key={name}>
 									<span class="name">{name}</span>
-									<button type="button" class="out" aria-label={intl!().t("new.out", [("name", Text(name))])} on:click={|| take_out!(name)}>×</button>
+									<button type="button" class="out" aria-label={intl!().t("new.out", [{ name: "name", value: Text(name) }])} on:click={|| take_out!(name)}>×</button>
 								</li>
 							)}
 						</ul>
@@ -137,10 +137,10 @@ NewGame := [].{
 	said = |intl, problem|
 		match problem {
 			Fine => ""
-			Most => intl.t("new.most", [("count", Int(Rack.most.to_i64_wrap()))])
+			Most => intl.t("new.most", [{ name: "count", value: Int(Rack.most.to_i64_wrap()) }])
 			Empty => intl.t("new.empty", [])
 			Taken => intl.t("new.taken", [])
-			Fewest => intl.t("new.fewest", [("count", Int(Rack.fewest.to_i64_wrap()))])
+			Fewest => intl.t("new.fewest", [{ name: "count", value: Int(Rack.fewest.to_i64_wrap()) }])
 		}
 
 	<style>

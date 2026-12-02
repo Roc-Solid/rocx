@@ -255,7 +255,7 @@ for (const l of locales) {
 			minus: ${roc(n.minus)},
 			percent: ${roc(n.percent)},
 			currency: ${roc(n.currency)},
-			currency_symbols: [${n.symbols.map(([c, s]) => `(${roc(c)}, ${roc(s)})`).join(", ")}],
+			currency_symbols: [${n.symbols.map(([c, s]) => `{ name: ${roc(c)}, value: ${roc(s)} }`).join(", ")}],
 			compact: ${list(n.compact)},
 		},
 		dates: {

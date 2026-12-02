@@ -35,7 +35,7 @@ Tab := { socket : WebSocket }.{
 	before_each_document! : Tab, Str => Try({}, [Failed(Str)])
 	before_each_document! = |tab, source| {
 		_ = call!(tab, "Page.enable", Object([]))?
-		_ = call!(tab, "Page.addScriptToEvaluateOnNewDocument", Object([("source", String(source))]))?
+		_ = call!(tab, "Page.addScriptToEvaluateOnNewDocument", Object([{ name: "source", value: String(source) }]))?
 		Ok({})
 	}
 
@@ -45,7 +45,7 @@ Tab := { socket : WebSocket }.{
 	goto! = |tab, url, ms| {
 		_ = call!(tab, "Runtime.enable", Object([]))?
 		_ = call!(tab, "Page.enable", Object([]))?
-		went = call!(tab, "Page.navigate", Object([("url", String(url))]))?
+		went = call!(tab, "Page.navigate", Object([{ name: "url", value: String(url) }]))?
 		match went.get("errorText") {
 			Ok(String(why)) if !why.is_empty() => Err(Failed("${url}: ${why}"))
 			_ => wait!(tab, "document.readyState === 'complete'", ms)
@@ -56,7 +56,7 @@ Tab := { socket : WebSocket }.{
 	## (`Null` for `undefined`); `Failed` with what it threw.
 	eval! : Tab, Str => Try(JsonValue, [Failed(Str)])
 	eval! = |tab, expression| {
-		evaluated = call!(tab, "Runtime.evaluate", Object([("expression", String(expression)), ("awaitPromise", Boolean(Bool.True)), ("returnByValue", Boolean(Bool.True))]))?
+		evaluated = call!(tab, "Runtime.evaluate", Object([{ name: "expression", value: String(expression) }, { name: "awaitPromise", value: Boolean(Bool.True) }, { name: "returnByValue", value: Boolean(Bool.True) }]))?
 		match evaluated.get("exceptionDetails") {
 			Ok(details) => Err(Failed(thrown(details)))
 			Err(Missing) => Ok(field(evaluated, ["result", "value"]) ?? Null)
@@ -92,7 +92,7 @@ Tab := { socket : WebSocket }.{
 	click_at! : Tab, F64, F64 => Try({}, [Failed(Str)])
 	click_at! = |tab, x, y| {
 		for kind in ["mousePressed", "mouseReleased"] {
-			_ = call!(tab, "Input.dispatchMouseEvent", Object([("type", String(kind)), ("x", number(x)), ("y", number(y)), ("button", String("left")), ("clickCount", Number("1"))]))?
+			_ = call!(tab, "Input.dispatchMouseEvent", Object([{ name: "type", value: String(kind) }, { name: "x", value: number(x) }, { name: "y", value: number(y) }, { name: "button", value: String("left") }, { name: "clickCount", value: Number("1") }]))?
 		}
 		Ok({})
 	}
@@ -102,7 +102,7 @@ Tab := { socket : WebSocket }.{
 	type! : Tab, Str, Str => Try({}, [Failed(Str)])
 	type! = |tab, selector, text| {
 		_ = eval!(tab, "document.querySelector(${JsonValue.to_str(String(selector))}).focus()")?
-		_ = call!(tab, "Input.insertText", Object([("text", String(text))]))?
+		_ = call!(tab, "Input.insertText", Object([{ name: "text", value: String(text) }]))?
 		Ok({})
 	}
 
@@ -113,9 +113,9 @@ Tab := { socket : WebSocket }.{
 	press! : Tab, Str => Try({}, [Failed(Str)])
 	press! = |tab, key| {
 		{ code, virtual, text } = key_of(key)
-		down = [("type", String(if (text.is_empty()) "rawKeyDown" else "keyDown")), ("key", String(key)), ("code", String(code)), ("windowsVirtualKeyCode", JsonValue.uint(virtual))]
-		_ = call!(tab, "Input.dispatchKeyEvent", Object(if (text.is_empty()) down else down.append(("text", String(text)))))?
-		_ = call!(tab, "Input.dispatchKeyEvent", Object([("type", String("keyUp")), ("key", String(key)), ("code", String(code)), ("windowsVirtualKeyCode", JsonValue.uint(virtual))]))?
+		down = [{ name: "type", value: String(if (text.is_empty()) "rawKeyDown" else "keyDown") }, { name: "key", value: String(key) }, { name: "code", value: String(code) }, { name: "windowsVirtualKeyCode", value: JsonValue.uint(virtual) }]
+		_ = call!(tab, "Input.dispatchKeyEvent", Object(if (text.is_empty()) down else down.append({ name: "text", value: String(text) })))?
+		_ = call!(tab, "Input.dispatchKeyEvent", Object([{ name: "type", value: String("keyUp") }, { name: "key", value: String(key) }, { name: "code", value: String(code) }, { name: "windowsVirtualKeyCode", value: JsonValue.uint(virtual) }]))?
 		Ok({})
 	}
 
@@ -123,7 +123,7 @@ Tab := { socket : WebSocket }.{
 	## photograph twice as sharp), as a desktop browser (not a phone's).
 	viewport! : Tab, { width : U64, height : U64, scale : F64 } => Try({}, [Failed(Str)])
 	viewport! = |tab, { width, height, scale }| {
-		_ = call!(tab, "Emulation.setDeviceMetricsOverride", Object([("width", JsonValue.uint(width)), ("height", JsonValue.uint(height)), ("deviceScaleFactor", number(scale)), ("mobile", Boolean(Bool.False))]))?
+		_ = call!(tab, "Emulation.setDeviceMetricsOverride", Object([{ name: "width", value: JsonValue.uint(width) }, { name: "height", value: JsonValue.uint(height) }, { name: "deviceScaleFactor", value: number(scale) }, { name: "mobile", value: Boolean(Bool.False) }]))?
 		Ok({})
 	}
 
@@ -132,8 +132,8 @@ Tab := { socket : WebSocket }.{
 	screenshot! : Tab, [Viewport, Clip({ x : F64, y : F64, width : F64, height : F64 })] => Try(List(U8), [Failed(Str)])
 	screenshot! = |tab, area| {
 		params = match area {
-			Viewport => [("format", String("png"))]
-			Clip({ x, y, width, height }) => [("format", String("png")), ("captureBeyondViewport", Boolean(Bool.True)), ("clip", Object([("x", number(x)), ("y", number(y)), ("width", number(width)), ("height", number(height)), ("scale", Number("1"))]))]
+			Viewport => [{ name: "format", value: String("png") }]
+			Clip({ x, y, width, height }) => [{ name: "format", value: String("png") }, { name: "captureBeyondViewport", value: Boolean(Bool.True) }, { name: "clip", value: Object([{ name: "x", value: number(x) }, { name: "y", value: number(y) }, { name: "width", value: number(width) }, { name: "height", value: number(height) }, { name: "scale", value: Number("1") }]) }]
 		}
 		# The answer is the PNG in Base64 (megabytes, for a large page): read from where it starts, not
 		# parsed as a whole.
@@ -183,7 +183,7 @@ Tab := { socket : WebSocket }.{
 ## The answer's text, or why there is none.
 asked! : Tab, Str, JsonValue => Try(Str, [Failed(Str)])
 asked! = |tab, method, params| {
-	request = JsonValue.to_str(Object([("method", String(method)), ("params", params)]))
+	request = JsonValue.to_str(Object([{ name: "method", value: String(method) }, { name: "params", value: params }]))
 	match WebSocket.request!(tab.socket, request, 60_000) {
 		Ok(text) => Ok(text)
 		Err(Timeout) => Err(Failed("${method}: no answer in a minute"))
@@ -272,12 +272,12 @@ key_of = |key|
 	}
 
 expect number(12.5) == Number("12.5")
-expect field(Object([("result", Object([("value", Number("3"))]))]), ["result", "value"]) == Ok(Number("3"))
-expect field(Object([("result", Null)]), ["result", "value"]) == Err(Missing)
+expect field(Object([{ name: "result", value: Object([{ name: "value", value: Number("3") }]) }]), ["result", "value"]) == Ok(Number("3"))
+expect field(Object([{ name: "result", value: Null }]), ["result", "value"]) == Err(Missing)
 expect key_of("Enter").text == "\r"
 expect key_of("a") == { code: "KeyA", virtual: 65, text: "a" }
 expect key_of("Q") == { code: "KeyQ", virtual: 81, text: "Q" }
 expect key_of("7") == { code: "Digit7", virtual: 55, text: "7" }
 expect key_of("F5") == { code: "F5", virtual: 0, text: "" }
-expect thrown(Object([("text", String("Uncaught")), ("exception", Object([("description", String("Error: boom"))]))])) == "Error: boom"
-expect thrown(Object([("text", String("Uncaught"))])) == "Uncaught"
+expect thrown(Object([{ name: "text", value: String("Uncaught") }, { name: "exception", value: Object([{ name: "description", value: String("Error: boom") }]) }])) == "Error: boom"
+expect thrown(Object([{ name: "text", value: String("Uncaught") }])) == "Uncaught"

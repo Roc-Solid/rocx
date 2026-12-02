@@ -116,8 +116,8 @@ view! = |_|
 					<code>{"Api.get_api({}).with_query(search.all!())"}</code> (where
 					<code>{"search = use_search_params!()"}</code>) reads <code>/api?weeks=1</code> for the page at
 					<code>/?weeks=1</code>, and the handler reads <code>request.query</code> (<code>Search.pairs</code> gives
-					its pairs back). <code>with_query</code>
-					takes pairs and encodes them: <code>{"with_query([(\"q\", words!())])"}</code>. A layout, or a
+					its names and values back). <code>with_query</code>
+					takes <code>{"{ name, value }"}</code> records and encodes them: <code>{"with_query([{ name: \"q\", value: words!() }])"}</code>. A layout, or a
 					component many pages show, reads an endpoint at a path of its own: this site's footer reads
 					<code>GET /api/facts</code>.
 				</p>
@@ -405,7 +405,7 @@ view! = |_|
 				</li>
 				<li>
 					Solid's <code>action.with</code> is the form's URL's query:
-					<code>{"Endpoint.url_of(toggle.with_query([(\"id\", id)]))"}</code>, its fields read before the
+					<code>{"Endpoint.url_of(toggle.with_query([{ name: \"id\", value: id }]))"}</code>, its fields read before the
 					form's own; an action binds its values with a closure instead.
 				</li>
 				<li>

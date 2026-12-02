@@ -19,7 +19,7 @@ Tool(ctx) := {
 	description : Str,
 	input : Try(JsonValue, [InvalidJson(Str), Clash(List(Str))]),
 	output : Try(JsonValue, [NoOutput, InvalidJson(Str)]),
-	hints : List((Str, Bool)),
+	hints : List({ name : Str, value : Bool }),
 	reports : Bool,
 	prepare : JsonValue -> Try(ctx => Outcome, Str),
 	doing : Str,
@@ -196,7 +196,7 @@ Tool(ctx) := {
 	answers : Tool(ctx), Str -> Tool(ctx)
 	answers = |tool, schema| {
 		read = schema_of(schema)
-		wrapped = if (is_object_schema(read)) read else read.map_ok(|inner| Object([("type", String("object")), ("properties", Object([("result", inner)])), ("required", Array([String("result")]))]))
+		wrapped = if (is_object_schema(read)) read else read.map_ok(|inner| Object([{ name: "type", value: String("object") }, { name: "properties", value: Object([{ name: "result", value: inner }]) }, { name: "required", value: Array([String("result")]) }]))
 		{ ..tool, output: wrapped.map_err(|InvalidJson(why)| InvalidJson(why)) }
 	}
 
@@ -231,7 +231,7 @@ Tool(ctx) := {
 	## value as its `result` field).
 	structured : JsonValue -> Outcome
 	structured = |data| {
-		object = if (data.is_object()) data else Object([("result", data)])
+		object = if (data.is_object()) data else Object([{ name: "result", value: data }])
 		Answered({ content: [Text(JsonValue.to_str(data))], structured: Ok(object) })
 	}
 
@@ -243,42 +243,42 @@ Tool(ctx) := {
 	## `Mcp.problems` names it).
 	to_json : Tool(ctx) -> JsonValue
 	to_json = |tool| {
-		any = Object([("type", String("object"))])
+		any = Object([{ name: "type", value: String("object") }])
 		JsonValue.object_of([
-			("name", Ok(String(tool.name))),
-			("title", JsonValue.text_unless_empty(tool.title)),
-			("description", JsonValue.text_unless_empty(tool.description)),
-			("inputSchema", Ok(tool.input ?? any)),
-			("outputSchema", tool.output.map_err(|_| Absent)),
-			("annotations", if (tool.hints.is_empty()) Err(Absent) else Ok(Object(tool.hints.map(|(hint, yes)| (hint, Boolean(yes)))))),
+			{ name: "name", value: Ok(String(tool.name)) },
+			{ name: "title", value: JsonValue.text_unless_empty(tool.title) },
+			{ name: "description", value: JsonValue.text_unless_empty(tool.description) },
+			{ name: "inputSchema", value: Ok(tool.input ?? any) },
+			{ name: "outputSchema", value: tool.output.map_err(|_| Absent) },
+			{ name: "annotations", value: if (tool.hints.is_empty()) Err(Absent) else Ok(Object(tool.hints.map(|hint| { name: hint.name, value: Boolean(hint.value) }))) },
 		])
 	}
 
 	## What running a tool came to, as `tools/call` answers it (or `Failed`, which isn't).
-	outcome_json : Outcome -> Try(List((Str, JsonValue)), [Failed(Str)])
+	outcome_json : Outcome -> Try(List({ name : Str, value : JsonValue }), [Failed(Str)])
 	outcome_json = |outcome|
 		match outcome {
 			Answered(done) => {
 				data =
 					match done.structured {
-						Ok(given) => [("structuredContent", given)]
+						Ok(given) => [{ name: "structuredContent", value: given }]
 						Err(Unstructured) => []
 					}
-				Ok([("content", Array(done.content.map(Content.to_json)))].concat(data))
+				Ok([{ name: "content", value: Array(done.content.map(Content.to_json)) }].concat(data))
 			}
-			Refused(why) => Ok([("content", Array([Content.to_json(Text(why))])), ("isError", Boolean(Bool.True))])
+			Refused(why) => Ok([{ name: "content", value: Array([Content.to_json(Text(why))]) }, { name: "isError", value: Boolean(Bool.True) }])
 			Failed(why) => Err(Failed(why))
 		}
 }
 
 ## A schema's JSON; `""`, any object's.
 schema_of : Str -> Try(JsonValue, [InvalidJson(Str)])
-schema_of = |schema| if (schema.trim().is_empty()) Ok(Object([("type", String("object"))])) else JsonValue.parse(schema)
+schema_of = |schema| if (schema.trim().is_empty()) Ok(Object([{ name: "type", value: String("object") }])) else JsonValue.parse(schema)
 
 ## An object's schema with `inner` as its one field, `input`: the arguments of a tool that takes
 ## another value.
 wrap_input : JsonValue -> JsonValue
-wrap_input = |inner| Object([("type", String("object")), ("properties", Object([("input", inner)])), ("required", Array([String("input")]))])
+wrap_input = |inner| Object([{ name: "type", value: String("object") }, { name: "properties", value: Object([{ name: "input", value: inner }]) }, { name: "required", value: Array([String("input")]) }])
 
 ## The arguments' schema of a tool with params (`typed_with_params`): the params' properties and the
 ## body's, and both required lists; `Clash` with the names both have. Params of no fields, the body's.
@@ -293,9 +293,9 @@ merged = |params, body|
 				Ok(of_body)
 			} else {
 				own = fields_of(of_body, "properties")
-				both = named.keep_if(|(key, _)| own.any(|(other, _)| other == key)).map(|(key, _)| key)
+				both = named.keep_if(|field| own.any(|other| other.name == field.name)).map(|field| field.name)
 				if both.is_empty() {
-					Ok(Object([("type", String("object")), ("properties", Object(named.concat(own))), ("required", Array(items_of(of_params, "required").concat(items_of(of_body, "required"))))]))
+					Ok(Object([{ name: "type", value: String("object") }, { name: "properties", value: Object(named.concat(own)) }, { name: "required", value: Array(items_of(of_params, "required").concat(items_of(of_body, "required"))) }]))
 				} else {
 					Err(Clash(both))
 				}
@@ -304,7 +304,7 @@ merged = |params, body|
 	}
 
 ## An object's field that is an object: its fields; none if it isn't one.
-fields_of : JsonValue, Str -> List((Str, JsonValue))
+fields_of : JsonValue, Str -> List({ name : Str, value : JsonValue })
 fields_of = |value, key|
 	match value.get(key) {
 		Ok(Object(fields)) => fields
@@ -329,7 +329,7 @@ is_object_schema = |read|
 	}
 
 hinted : Tool(ctx), Str, Bool -> Tool(ctx)
-hinted = |tool, hint, yes| { ..tool, hints: tool.hints.keep_if(|(name, _)| name != hint).append((hint, yes)) }
+hinted = |tool, hint, yes| { ..tool, hints: tool.hints.keep_if(|each| each.name != hint).append({ name: hint, value: yes }) }
 
 adding : { a : I64, b : I64 }, {} => Try({ sum : I64 }, Str)
 adding = |args, _| if (args.a < 0) Err("Only counts") else Ok({ sum: args.a + args.b })
@@ -392,16 +392,16 @@ expect
 	JsonValue.to_str(Tool.to_json(shout))
 		== "{\"name\":\"shout\",\"description\":\"Shouts\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"result\":{\"type\":\"string\"}},\"required\":[\"result\"]}}"
 
-expect Tool.to_json(Tool.new("any", "", "", |_, _| Tool.text("ok")).additive().additive()).get("annotations") == Ok(Object([("destructiveHint", Boolean(Bool.False))]))
-expect Tool.to_json(Tool.new("broken", "", "{", |_, _| Tool.text("ok"))).get("inputSchema") == Ok(Object([("type", String("object"))]))
+expect Tool.to_json(Tool.new("any", "", "", |_, _| Tool.text("ok")).additive().additive()).get("annotations") == Ok(Object([{ name: "destructiveHint", value: Boolean(Bool.False) }]))
+expect Tool.to_json(Tool.new("broken", "", "{", |_, _| Tool.text("ok"))).get("inputSchema") == Ok(Object([{ name: "type", value: String("object") }]))
 
 ## Outcomes, as `tools/call` answers them.
 expect {
 	done : Try({ sum : I64 }, Str)
 	done = Ok({ sum: 3 })
-	Tool.answer(done) == Answered({ content: [Text("{\"sum\":3}")], structured: Ok(Object([("sum", Number("3"))])) })
+	Tool.answer(done) == Answered({ content: [Text("{\"sum\":3}")], structured: Ok(Object([{ name: "sum", value: Number("3") }])) })
 }
-expect Tool.answer(Ok("LOUD")) == Answered({ content: [Text("\"LOUD\"")], structured: Ok(Object([("result", String("LOUD"))])) })
+expect Tool.answer(Ok("LOUD")) == Answered({ content: [Text("\"LOUD\"")], structured: Ok(Object([{ name: "result", value: String("LOUD") }])) })
 expect {
 	done : Try(Str, Str)
 	done = Err("No note 7")
@@ -413,7 +413,7 @@ expect
 		== Ok("{\"content\":[{\"type\":\"text\",\"text\":\"No note 7\"}],\"isError\":true}")
 expect Tool.outcome_json(Failed("the disk")) == Err(Failed("the disk"))
 expect
-	Tool.outcome_json(Tool.structured(Object([("sum", Number("3"))]))).map_ok(|fields| JsonValue.to_str(Object(fields)))
+	Tool.outcome_json(Tool.structured(Object([{ name: "sum", value: Number("3") }]))).map_ok(|fields| JsonValue.to_str(Object(fields)))
 		== Ok("{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"sum\\\":3}\"}],\"structuredContent\":{\"sum\":3}}")
 
 expect {

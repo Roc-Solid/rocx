@@ -50,11 +50,11 @@ Resource(ctx) := {
 	to_json : Resource(ctx) -> JsonValue
 	to_json = |resource|
 		JsonValue.object_of([
-			("uri", Ok(String(resource.uri))),
-			("name", Ok(String(resource.name))),
-			("title", JsonValue.text_unless_empty(resource.title)),
-			("description", JsonValue.text_unless_empty(resource.description)),
-			("mimeType", JsonValue.text_unless_empty(resource.mime)),
+			{ name: "uri", value: Ok(String(resource.uri)) },
+			{ name: "name", value: Ok(String(resource.name)) },
+			{ name: "title", value: JsonValue.text_unless_empty(resource.title) },
+			{ name: "description", value: JsonValue.text_unless_empty(resource.description) },
+			{ name: "mimeType", value: JsonValue.text_unless_empty(resource.mime) },
 		])
 
 	## What reading a resource gives (`Resource.contents`): packages/tools' `Content.Contents`, which
@@ -66,5 +66,5 @@ Resource(ctx) := {
 	contents_json = |read| Content.contents_json(read)
 }
 
-expect Resource.contents_json({ uri: "notes://index", mime: "text/markdown", body: Text("# Notes") }) == Object([("uri", String("notes://index")), ("mimeType", String("text/markdown")), ("text", String("# Notes"))])
-expect Resource.contents_json({ uri: "pics://dot", mime: "", body: Blob([0, 255]) }) == Object([("uri", String("pics://dot")), ("blob", String("AP8="))])
+expect Resource.contents_json({ uri: "notes://index", mime: "text/markdown", body: Text("# Notes") }) == Object([{ name: "uri", value: String("notes://index") }, { name: "mimeType", value: String("text/markdown") }, { name: "text", value: String("# Notes") }])
+expect Resource.contents_json({ uri: "pics://dot", mime: "", body: Blob([0, 255]) }) == Object([{ name: "uri", value: String("pics://dot") }, { name: "blob", value: String("AP8=") }])

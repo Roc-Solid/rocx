@@ -26,12 +26,12 @@ Message := [
 	Number(Str, [Plain, Integer, Percent]),
 	Dated(Str, DateFormat.Style),
 	Timed(Str, [Short, Medium]),
-	Plural({ name : Str, ordinal : Bool, offset : I64, cases : List((Str, Message)) }),
-	Select({ name : Str, cases : List((Str, Message)) }),
+	Plural({ name : Str, ordinal : Bool, offset : I64, cases : List({ name : Str, value : Message }) }),
+	Select({ name : Str, cases : List({ name : Str, value : Message }) }),
 	Pound,
 ].{
 
-	## What a message is given: `[("name", Text("Ada")), ("count", Int(3))]`. A `Moment` is
+	## What a message is given: `[{ name: "name", value: Text("Ada") }, { name: "count", value: Int(3) }]`. A `Moment` is
 	## milliseconds since the epoch, for `date` and `time`. It is a plain tag union, so a package that
 	## doesn't depend on this one can build the same arguments.
 	Arg : [Text(Str), Int(I64), Num(Dec), Moment(I64)]
@@ -57,14 +57,14 @@ Message := [
 
 	## The message with its arguments put in, as `data`'s locale writes them; a moment's date and
 	## time `offset_minutes` east of UTC. An argument it isn't given is left as `{name}`, so it shows.
-	format : Message, Locales.Data, I64, List((Str, Arg)) -> Str
+	format : Message, Locales.Data, I64, List({ name : Str, value : Arg }) -> Str
 	format = |message, data, offset_minutes, args| written(message, { data, offset: offset_minutes, args, pound: Err(NoPlural) })
 
 	## The arguments the message reads, each once, in the order it first reads them.
 	names : Message -> List(Str)
 	names = |message| {
 		add = |known, name| if (known.contains(name)) known else known.append(name)
-		inside = |known, cases| cases.fold(known, |so_far, (_, branch)| Message.names(branch).fold(so_far, add))
+		inside = |known, cases| cases.fold(known, |so_far, case| Message.names(case.value).fold(so_far, add))
 		match message {
 			Parts(each) => each.fold([], |known, part| Message.names(part).fold(known, add))
 			Literal(_) => []
@@ -81,7 +81,7 @@ Message := [
 
 Problem : { at : U64, why : Str }
 
-Scope : { data : Locales.Data, offset : I64, args : List((Str, Message.Arg)), pound : Try(Dec, [NoPlural]) }
+Scope : { data : Locales.Data, offset : I64, args : List({ name : Str, value : Message.Arg }), pound : Try(Dec, [NoPlural]) }
 
 written : Message, Scope -> Str
 written = |message, scope|
@@ -130,10 +130,10 @@ written = |message, scope|
 			match number_of(scope, plural.name) {
 				Ok(value) => {
 					shown = value - plural.offset.to_dec()
-					exact = plural.cases.find_first(|(key, _)| key.starts_with("=") and Dec.from_str(key.drop_prefix("=")) == Ok(value))
+					exact = plural.cases.find_first(|case| case.name.starts_with("=") and Dec.from_str(case.name.drop_prefix("=")) == Ok(value))
 					chosen =
 						match exact {
-							Ok((_, branch)) => branch
+							Ok(case) => case.value
 							Err(_) => {
 								rule = if (plural.ordinal) scope.data.ordinal else scope.data.cardinal
 								case_for(plural.cases, Plural.name(rule(Plural.of_dec(shown))))
@@ -156,8 +156,8 @@ written = |message, scope|
 
 argument : Scope, Str -> Try(Message.Arg, [Missing])
 argument = |scope, name|
-	match scope.args.find_first(|(each, _)| each == name) {
-		Ok((_, value)) => Ok(value)
+	match scope.args.find_first(|each| each.name == name) {
+		Ok(found) => Ok(found.value)
 		Err(_) => Err(Missing)
 	}
 
@@ -177,13 +177,13 @@ number_of = |scope, name|
 		Err(Missing) => Err(NotANumber("{${name}}"))
 	}
 
-case_for : List((Str, Message)), Str -> Message
+case_for : List({ name : Str, value : Message }), Str -> Message
 case_for = |cases, key|
-	match cases.find_first(|(each, _)| each == key) {
-		Ok((_, branch)) => branch
+	match cases.find_first(|case| case.name == key) {
+		Ok(case) => case.value
 		Err(_) =>
-			match cases.find_first(|(each, _)| each == "other") {
-				Ok((_, branch)) => branch
+			match cases.find_first(|case| case.name == "other") {
+				Ok(case) => case.value
 				Err(_) => Parts([])
 			}
 	}
@@ -386,7 +386,7 @@ cases_at = |bytes, from, name, kind, in_plural, depth| {
 			} else {
 				match parts(bytes, open + 1, in_plural, depth + 1) {
 					Ok({ found, next }) => {
-						$cases = $cases.append((if (exact) "=${key}" else key, found))
+						$cases = $cases.append({ name: if (exact) "=${key}" else key, value: found })
 						$i = next + 1
 					}
 					Err(problem) => {
@@ -400,7 +400,7 @@ cases_at = |bytes, from, name, kind, in_plural, depth| {
 	match $problem {
 		Err(problem) => Err(problem)
 		Ok(_) =>
-			if !$cases.any(|(key, _)| key == "other") {
+			if !$cases.any(|case| case.name == "other") {
 				Err({ at: $i, why: "`${name}`'s ${kind} has no `other` case" })
 			} else if kind == "select" {
 				Ok({ found: Select({ name, cases: $cases }), next: $i + 1 })
@@ -412,7 +412,7 @@ cases_at = |bytes, from, name, kind, in_plural, depth| {
 
 # --- Tests, in English, Polish, French and Arabic.
 
-say : Locales.Data, Str, List((Str, Message.Arg)) -> Str
+say : Locales.Data, Str, List({ name : Str, value : Message.Arg }) -> Str
 say = |data, source, args|
 	match Message.parse(source) {
 		Ok(message) => Message.format(message, data, 0, args)
@@ -425,36 +425,36 @@ files = "{count, plural, =0 {No files} one {# file} other {# files}}"
 pliki : Str
 pliki = "{count, plural, =0 {Brak plików} one {# plik} few {# pliki} many {# plików} other {# pliku}}"
 
-expect say(Locales.en, "Hello, {name}!", [("name", Text("Ada"))]) == "Hello, Ada!"
+expect say(Locales.en, "Hello, {name}!", [{ name: "name", value: Text("Ada") }]) == "Hello, Ada!"
 expect say(Locales.en, "Hello, {name}!", []) == "Hello, {name}!"
-expect say(Locales.en, files, [("count", Int(0))]) == "No files"
-expect say(Locales.en, files, [("count", Int(1))]) == "1 file"
-expect say(Locales.en, files, [("count", Int(1234))]) == "1,234 files"
-expect say(Locales.en, files, [("count", Num(1.5))]) == "1.5 files"
-expect say(Locales.pl, pliki, [("count", Int(1))]) == "1 plik"
-expect say(Locales.pl, pliki, [("count", Int(3))]) == "3 pliki"
-expect say(Locales.pl, pliki, [("count", Int(5))]) == "5 plików"
-expect say(Locales.pl, pliki, [("count", Int(22))]) == "22 pliki"
-expect say(Locales.pl, pliki, [("count", Int(12))]) == "12 plików"
-expect say(Locales.pl, pliki, [("count", Num(2.5))]) == "2,5 pliku"
-expect say(Locales.pl, pliki, [("count", Int(12345))]) == "12\u(A0)345 plików"
-expect say(Locales.ar, "{n, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}", [("n", Int(2))]) == "ملفان"
-expect say(Locales.ar, "{n, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}", [("n", Int(11))]) == "11 ملفًا"
-expect say(Locales.en, "{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}", [("place", Int(22))]) == "22nd"
-expect say(Locales.en, "{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}", [("place", Int(13))]) == "13th"
-expect say(Locales.fr, "{place, selectordinal, one {#er} other {#e}}", [("place", Int(1))]) == "1er"
-expect say(Locales.en, "{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}", [("guests", Int(3)), ("host", Text("Ada"))]) == "Ada and 2 others"
-expect say(Locales.en, "{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}", [("guests", Int(2)), ("host", Text("Ada"))]) == "Ada and 1 other"
-expect say(Locales.en, "{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}", [("guests", Int(1)), ("host", Text("Ada"))]) == "Ada"
-expect say(Locales.en, "{role, select, admin {Administrator} other {Member}}", [("role", Text("admin"))]) == "Administrator"
-expect say(Locales.en, "{role, select, admin {Administrator} other {Member}}", [("role", Text("guest"))]) == "Member"
-expect say(Locales.en, "{role, select, admin {{n, plural, one {# admin} other {# admins}}} other {#}}", [("role", Text("admin")), ("n", Int(2))]) == "2 admins"
-expect say(Locales.de, "{total, number} · {share, number, percent} · {n, number, integer}", [("total", Num(1234.5)), ("share", Num(0.25)), ("n", Num(2.5))]) == "1.234,5 · 25\u(A0)% · 3"
-expect say(Locales.en, "{when, date, long} at {when, time, short}", [("when", Moment(1795273445000))]) == "November 21, 2026 at 3:04 PM"
-expect say(Locales.pl, "{when, date, long}", [("when", Moment(1795273445000))]) == "21 listopada 2026"
+expect say(Locales.en, files, [{ name: "count", value: Int(0) }]) == "No files"
+expect say(Locales.en, files, [{ name: "count", value: Int(1) }]) == "1 file"
+expect say(Locales.en, files, [{ name: "count", value: Int(1234) }]) == "1,234 files"
+expect say(Locales.en, files, [{ name: "count", value: Num(1.5) }]) == "1.5 files"
+expect say(Locales.pl, pliki, [{ name: "count", value: Int(1) }]) == "1 plik"
+expect say(Locales.pl, pliki, [{ name: "count", value: Int(3) }]) == "3 pliki"
+expect say(Locales.pl, pliki, [{ name: "count", value: Int(5) }]) == "5 plików"
+expect say(Locales.pl, pliki, [{ name: "count", value: Int(22) }]) == "22 pliki"
+expect say(Locales.pl, pliki, [{ name: "count", value: Int(12) }]) == "12 plików"
+expect say(Locales.pl, pliki, [{ name: "count", value: Num(2.5) }]) == "2,5 pliku"
+expect say(Locales.pl, pliki, [{ name: "count", value: Int(12345) }]) == "12\u(A0)345 plików"
+expect say(Locales.ar, "{n, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}", [{ name: "n", value: Int(2) }]) == "ملفان"
+expect say(Locales.ar, "{n, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}", [{ name: "n", value: Int(11) }]) == "11 ملفًا"
+expect say(Locales.en, "{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}", [{ name: "place", value: Int(22) }]) == "22nd"
+expect say(Locales.en, "{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}", [{ name: "place", value: Int(13) }]) == "13th"
+expect say(Locales.fr, "{place, selectordinal, one {#er} other {#e}}", [{ name: "place", value: Int(1) }]) == "1er"
+expect say(Locales.en, "{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}", [{ name: "guests", value: Int(3) }, { name: "host", value: Text("Ada") }]) == "Ada and 2 others"
+expect say(Locales.en, "{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}", [{ name: "guests", value: Int(2) }, { name: "host", value: Text("Ada") }]) == "Ada and 1 other"
+expect say(Locales.en, "{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}", [{ name: "guests", value: Int(1) }, { name: "host", value: Text("Ada") }]) == "Ada"
+expect say(Locales.en, "{role, select, admin {Administrator} other {Member}}", [{ name: "role", value: Text("admin") }]) == "Administrator"
+expect say(Locales.en, "{role, select, admin {Administrator} other {Member}}", [{ name: "role", value: Text("guest") }]) == "Member"
+expect say(Locales.en, "{role, select, admin {{n, plural, one {# admin} other {# admins}}} other {#}}", [{ name: "role", value: Text("admin") }, { name: "n", value: Int(2) }]) == "2 admins"
+expect say(Locales.de, "{total, number} · {share, number, percent} · {n, number, integer}", [{ name: "total", value: Num(1234.5) }, { name: "share", value: Num(0.25) }, { name: "n", value: Num(2.5) }]) == "1.234,5 · 25\u(A0)% · 3"
+expect say(Locales.en, "{when, date, long} at {when, time, short}", [{ name: "when", value: Moment(1795273445000) }]) == "November 21, 2026 at 3:04 PM"
+expect say(Locales.pl, "{when, date, long}", [{ name: "when", value: Moment(1795273445000) }]) == "21 listopada 2026"
 expect say(Locales.fr, "l'heure est venue", []) == "l'heure est venue"
-expect say(Locales.en, "It''s '{literal}' and '#' and {n, plural, other {'#' is #}}", [("n", Int(5))]) == "It's {literal} and '#' and # is 5"
-expect say(Locales.en, "  spaced {  name  }  ", [("name", Text("x"))]) == "  spaced x  "
+expect say(Locales.en, "It''s '{literal}' and '#' and {n, plural, other {'#' is #}}", [{ name: "n", value: Int(5) }]) == "It's {literal} and '#' and # is 5"
+expect say(Locales.en, "  spaced {  name  }  ", [{ name: "name", value: Text("x") }]) == "  spaced x  "
 expect say(Locales.en, "{n, plural, one {# file}}", []) == "!! at 24: `n`'s plural has no `other` case"
 expect say(Locales.en, "{n, plural, lots {#} other {#}}", []) == "!! at 12: `lots` isn't a plural category: zero, one, two, few, many, other, or `=` and a number"
 expect say(Locales.en, "Hello {name", []) == "!! at 11: `name` followed by neither `}` nor `,`"
@@ -464,8 +464,8 @@ expect say(Locales.en, "{n, money}", []) == "!! at 4: `money` isn't a type: `num
 expect say(Locales.en, "{}", []) == "!! at 1: an argument with no name"
 expect Message.parse(files).map_ok(Message.names) == Ok(["count"])
 expect Message.parse("{a} {b, plural, one {{c}} other {{a}}} {d, select, x {{e}} other {}}").map_ok(Message.names) == Ok(["a", "b", "c", "d", "e"])
-expect say(Locales.pl, pliki, [("count", Text("22"))]) == "22 pliki"
-expect say(Locales.de, "{n, number}", [("n", Text("1500.5"))]) == "1.500,5"
-expect say(Locales.de, "{n, number}", [("n", Text("lots"))]) == "lots"
-expect say(Locales.pl, "{d, date, long}", [("d", Text("2026-01-05"))]) == "5 stycznia 2026"
-expect say(Locales.pl, "{d, date, long}", [("d", Text("soon"))]) == "soon"
+expect say(Locales.pl, pliki, [{ name: "count", value: Text("22") }]) == "22 pliki"
+expect say(Locales.de, "{n, number}", [{ name: "n", value: Text("1500.5") }]) == "1.500,5"
+expect say(Locales.de, "{n, number}", [{ name: "n", value: Text("lots") }]) == "lots"
+expect say(Locales.pl, "{d, date, long}", [{ name: "d", value: Text("2026-01-05") }]) == "5 stycznia 2026"
+expect say(Locales.pl, "{d, date, long}", [{ name: "d", value: Text("soon") }]) == "soon"

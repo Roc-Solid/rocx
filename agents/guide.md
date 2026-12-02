@@ -189,9 +189,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   the read is answered in-process and the answer travels with the page, so hydrating fetches
   nothing. A refusal fails the read for the nearest `<Errored>`, whose fallback
   (`|failure, retry!| …`) is given it as a value: match `Refused({ status: 404, .. })`, and show
-  `Errored.text(failure)` for the rest. Use `.send!({})` to get it as a
-  value instead. `.with_query([("q", q!())])` asks it with a query, each pair encoded (never build
-  one by hand); the page's own query is `use_search_params!().all!()`, read inside the memo.
+  `Errored.text(failure)` for the rest. Use `.send!({})` to get it as a value instead.
+  `.with_query([{ name: "q", value: q!() }])` asks it with a query, each value encoded (never
+  build one by hand); the page's own query is `use_search_params!().all!()`, read inside the memo.
 - **Data that changes**: hand components the memo's accessor (`data!`) and read it where it's
   shown. `refresh!(data!)` asks the server again and keeps the old value showing until the new one
   is in (`is_pending!` says it's waiting). Rows keyed by id then update in place, and a memo of the
@@ -304,10 +304,10 @@ that follows people) is a `<ConsentScript purpose src>` of packages/consent, nev
 `ConsentServer.choice!`, and sends them anonymously for someone who said no.
 
 Every request, job and call to a model is a span of a trace the platform carries (`Trace`, D-199):
-say who it is for once, in the middleware that knows (`Trace.baggage!([("enduser.id",
-Text(member.id))])`), and wrap the app's own slow steps in `Trace.span!(name, attributes, || …)`.
-packages/otel sends the spans to a collector, packages/posthog a model's calls to PostHog's AI
-observability. Never put prompts, bodies or addresses in a span's attributes.
+say who it is for once, in the middleware that knows
+(`Trace.baggage!([{ name: "enduser.id", value: Text(member.id) }])`), and wrap the app's own slow
+steps in `Trace.span!(name, attributes, || …)`. packages/otel sends the spans to a collector,
+packages/posthog a model's calls to PostHog's AI observability. Never put prompts, bodies or addresses in a span's attributes.
 
 packages/auth can keep the app's users (`Auth.user_for!` in the app's `admit!`, `Auth.user!`;
 `rocx new`'s template still keeps a `users` table of its own) and their roles (`Roles.current!`).
@@ -365,6 +365,9 @@ as anything of the device's is; packages/intl's page shows how
 - A function of no arguments written with `{}`: it takes `()` (`now! = || …`, called `now!()`,
   typed `() => X`), as `Time.now_millis!()`, `Env.dev!()` and `Db.transaction!(|| …)` do. Options,
   an endpoint's params (`Api.get_x({})`) and a component's props are records, `{}` when empty.
+- Names and values as tuples (`[("days", "30")]`): every such list in the API is a list of
+  records, `[{ name: "days", value: "30" }]` (a query, form fields, headers, a span's attributes,
+  a metric's labels, a message's arguments); a drag's items are `{ type, value }`.
 - Reading secrets from a file the server finds by itself, or defaulting a required setting.
 - Changing a page, its CSS or its scripts for the phone: give the phone a half in `android/`.
 - Saying a change works without `rocx check` (and `rocx test`, where there are tests).

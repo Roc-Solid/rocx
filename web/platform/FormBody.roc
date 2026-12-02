@@ -295,61 +295,58 @@ shapeless = |state, why|
 		name => Bad(name, why)
 	}
 
-pairs_of : List((Str, Str)) -> List({ name : Str, value : Str })
-pairs_of = |pairs| pairs.map(|(name, value)| { name: name, value: value })
-
 expect {
 	got : Try({ name : Str, count : U64, ok : Bool, off : Bool, tags : List(Str), none : List(U64), price : Dec, level : [Low, High] }, Str)
-	got = FormBody.parse(pairs_of([("name", "Ada"), ("count", " 2 "), ("ok", "on"), ("tags", "a"), ("tags", "b"), ("price", "1.5"), ("level", "High"), ("extra", "x")]))
+	got = FormBody.parse([{ name: "name", value: "Ada" }, { name: "count", value: " 2 " }, { name: "ok", value: "on" }, { name: "tags", value: "a" }, { name: "tags", value: "b" }, { name: "price", value: "1.5" }, { name: "level", value: "High" }, { name: "extra", value: "x" }])
 	got == Ok({ name: "Ada", count: 2, ok: Bool.True, off: Bool.False, tags: ["a", "b"], none: [], price: 1.5, level: High })
 }
 expect {
 	got : Try({ name : Str }, Str)
-	got = FormBody.parse(pairs_of([]))
+	got = FormBody.parse([])
 	got == Err("the field name is missing")
 }
 expect {
 	got : Try({ name : Str }, Str)
-	got = FormBody.parse(pairs_of([("name", "")]))
+	got = FormBody.parse([{ name: "name", value: "" }])
 	got == Ok({ name: "" })
 }
 expect {
 	got : Try({ count : U64 }, Str)
-	got = FormBody.parse(pairs_of([("count", "")]))
+	got = FormBody.parse([{ name: "count", value: "" }])
 	got == Err("the field count is missing")
 }
 expect {
 	got : Try({ count : U64 }, Str)
-	got = FormBody.parse(pairs_of([("count", "two")]))
+	got = FormBody.parse([{ name: "count", value: "two" }])
 	got == Err("the field count needs a whole number, 0 or more, not \"two\"")
 }
 expect {
 	got : Try({ ok : Bool }, Str)
-	got = FormBody.parse(pairs_of([("ok", "maybe")]))
+	got = FormBody.parse([{ name: "ok", value: "maybe" }])
 	got == Err("the field ok is yes or no (on, true or 1; false, 0 or nothing), not \"maybe\"")
 }
 expect {
 	got : Try({ ok : Bool, a : Bool, b : Bool }, Str)
-	got = FormBody.parse(pairs_of([("ok", "false"), ("ok", "on"), ("a", "1"), ("b", "0")]))
+	got = FormBody.parse([{ name: "ok", value: "false" }, { name: "ok", value: "on" }, { name: "a", value: "1" }, { name: "b", value: "0" }])
 	got == Ok({ ok: Bool.True, a: Bool.True, b: Bool.False })
 }
 expect {
 	got : Try({ ids : List(U64) }, Str)
-	got = FormBody.parse(pairs_of([("ids", "1"), ("ids", "x")]))
+	got = FormBody.parse([{ name: "ids", value: "1" }, { name: "ids", value: "x" }])
 	got == Err("the field ids needs a whole number, 0 or more, not \"x\"")
 }
 expect {
 	got : Try({ level : [Low, High] }, Str)
-	got = FormBody.parse(pairs_of([("level", "Middle")]))
+	got = FormBody.parse([{ name: "level", value: "Middle" }])
 	got == Err("the field level isn't one of its choices: \"Middle\"")
 }
 expect {
 	got : Try({ inner : { a : Str } }, Str)
-	got = FormBody.parse(pairs_of([("a", "x")]))
+	got = FormBody.parse([{ name: "a", value: "x" }])
 	got == Err("the field inner can't be a record: a form's fields are flat")
 }
 expect {
 	got : Try({}, Str)
-	got = FormBody.parse(pairs_of([("a", "x")]))
+	got = FormBody.parse([{ name: "a", value: "x" }])
 	got == Ok({})
 }

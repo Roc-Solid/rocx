@@ -47,8 +47,8 @@ Editor := [].{
 	view! : { id : I64, detail! : () => Tasks.Detail } => Html
 	view! = |{ id, detail! }| {
 		task = untrack!(|| detail!().task)
-		ticked = if (task.done) [("done", "on")] else []
-		values = [("title", task.title), ("notes", task.notes), ("due", task.due), ("assignee", task.assignee)].concat(ticked)
+		ticked = if (task.done) [{ name: "done", value: "on" }] else []
+		values = [{ name: "title", value: task.title }, { name: "notes", value: task.notes }, { name: "due", value: task.due }, { name: "assignee", value: task.assignee }].concat(ticked)
 		live = LiveForm.filled!(TaskForm.editing, Api.post_tasks_id({ id: id }), values)
 		list! = || detail!().list
 		# The delete, which the runtime sends (D-095): its answer is the list's id, and once it is in
@@ -149,8 +149,8 @@ Editor := [].{
 	}
 
 	## Whether what is typed isn't what the form started with, field by field (in any order).
-	changed : List({ name : Str, value : Str }), List((Str, Str)) -> Bool
-	changed = |typed, values| typed.len() != values.len() or !values.all(|(name, value)| typed.any(|field| field.name == name and field.value == value))
+	changed : List({ name : Str, value : Str }), List({ name : Str, value : Str }) -> Bool
+	changed = |typed, values| typed.len() != values.len() or !values.all(|given| typed.any(|field| field.name == given.name and field.value == given.value))
 }
 
 ## A field with a control of its own (`children`, whose `id` is `field-<name>`): its label, the

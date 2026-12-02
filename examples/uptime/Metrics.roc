@@ -20,7 +20,7 @@ Metrics := [].{
 	record! : Str, U64, Bool => {}
 	record! = |monitor, latency_ms, passed| {
 		outcome = if (passed) "up" else "down"
-		Otel.record!(Metrics.duration, latency_ms.to_dec() / 1000.0, [("monitor", monitor), ("outcome", outcome)])
-		Otel.record!(Metrics.up, if (passed) 1.0 else 0.0, [("monitor", monitor)])
+		Otel.record!(Metrics.duration, latency_ms.to_dec() / 1000.0, [{ name: "monitor", value: monitor }, { name: "outcome", value: outcome }])
+		Otel.record!(Metrics.up, if (passed) 1.0 else 0.0, [{ name: "monitor", value: monitor }])
 	}
 }

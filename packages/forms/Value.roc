@@ -9,7 +9,7 @@ import time.Date
 ##
 ##     Value.text([Trim, Required, MaxLength(80)])
 ##     Value.int([Min(18), Max(130)])
-##     Value.choice([("free", Free), ("pro", Pro)])
+##     Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }])
 ##
 ## A text check other than `Required` passes an empty value, as a browser's `minlength` and
 ## `pattern` do: `Value.text([Email])` takes `""` or an email address.
@@ -215,19 +215,19 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 	}
 
 	## One of some choices, by the value a `<select>`'s option or a radio button sends, read as
-	## what it stands for: `Value.choice([("free", Free), ("pro", Pro)])` reads `"pro"` as `Pro`.
+	## what it stands for: `Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }])` reads `"pro"` as `Pro`.
 	## Empty (a select's "Choose…" option, or no radio button picked) is `Required`; any other
 	## value, `NotOneOf` the options.
-	choice : List((Str, a)) -> Value(a)
+	choice : List({ name : Str, value : a }) -> Value(a)
 	choice = |options| {
-		keys = options.map(|(key, _)| key)
+		keys = options.map(|option| option.name)
 		{
 			read: |raw|
 				if raw.is_empty() {
 					{ value: Err(Unread), codes: [Required] }
 				} else {
-					match options.find_first(|(key, _)| key == raw) {
-						Ok((_, chosen)) => { value: Ok(chosen), codes: [] }
+					match options.find_first(|option| option.name == raw) {
+						Ok(chosen) => { value: Ok(chosen.value), codes: [] }
 						Err(_) => { value: Err(Unread), codes: [NotOneOf(keys)] }
 					}
 				},
@@ -596,9 +596,9 @@ expect Value.dec([Step(0.25)]).parse("1.8") == Err([NotStep(1.75, 2.0)])
 expect Value.checkbox([]).parse("") == Ok(Bool.False)
 expect Value.checkbox([]).parse("on") == Ok(Bool.True)
 expect Value.checkbox([Required]).parse("") == Err([Unchecked])
-expect Value.choice([("free", Free), ("pro", Pro)]).parse("pro") == Ok(Pro)
-expect Value.choice([("free", Free), ("pro", Pro)]).parse("") == Err([Required])
-expect Value.choice([("free", Free), ("pro", Pro)]).parse("gold") == Err([NotOneOf(["free", "pro"])])
+expect Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }]).parse("pro") == Ok(Pro)
+expect Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }]).parse("") == Err([Required])
+expect Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }]).parse("gold") == Err([NotOneOf(["free", "pro"])])
 expect Value.date([]).parse("2026-11-21").map_ok(Date.to_iso_str) == Ok("2026-11-21")
 expect Value.date([]).parse("2026-02-30") == Err([NotDate])
 expect Value.date([Min("2026-01-01"), Max("2026-12-31")]).parse("2025-12-31") == Err([TooEarly("2026-01-01")])
@@ -627,7 +627,7 @@ expect Value.int([Min(18), Max(130)]).schema() == "{\"type\":\"integer\",\"minim
 expect Value.int([Step(5)]).schema() == "{\"type\":\"integer\",\"multipleOf\":5}"
 expect Value.dec([Min(0.5)]).schema() == "{\"type\":\"number\",\"minimum\":0.5}"
 expect Value.checkbox([]).schema() == "{\"type\":\"boolean\"}"
-expect Value.choice([("free", Free), ("pro", Pro)]).schema() == "{\"type\":\"string\",\"enum\":[\"free\",\"pro\"]}"
+expect Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }]).schema() == "{\"type\":\"string\",\"enum\":[\"free\",\"pro\"]}"
 expect Value.date([Min("2026-01-01")]).schema() == "{\"type\":\"string\",\"format\":\"date\",\"formatMinimum\":\"2026-01-01\"}"
 expect Value.text([Required, MinLength(8), Secret]).attributes().type == "password"
 expect Value.text([Required, Secret]).schema() == "{\"type\":\"string\",\"minLength\":1,\"format\":\"password\"}"

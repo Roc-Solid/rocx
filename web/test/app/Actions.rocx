@@ -103,7 +103,7 @@ Actions := [].{
 					<button class="read-other" on:click={|| revalidate!([Endpoint.url_of(others)])}>Read the other</button>
 					<button class="describe" on:click={|| set_description!("Second")}>Describe</button>
 					<button class="less" on:click={|| set_more!(!more!())}>Less</button>
-					<form class="with" method="post" action={Endpoint.url_of(Actions.add({}).with_query([("by", "5")]))}>
+					<form class="with" method="post" action={Endpoint.url_of(Actions.add({}).with_query([{ name: "by", value: "5" }]))}>
 						<input name="note" value="formed" />
 						<button type="submit">Add 5</button>
 					</form>

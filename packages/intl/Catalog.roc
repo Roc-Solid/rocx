@@ -7,8 +7,8 @@ import Message
 ## differently, and a missing translation shows the default's words rather than nothing.
 ##
 ##     catalog = Catalog.new("en", [
-##         ("en", [("cart.items", "{count, plural, =0 {Your cart is empty} one {# item} other {# items}}")]),
-##         ("pl", [("cart.items", "{count, plural, =0 {Koszyk jest pusty} one {# produkt} few {# produkty} other {# produktów}}")]),
+##         { locale: "en", messages: [{ name: "cart.items", value: "{count, plural, =0 {Your cart is empty} one {# item} other {# items}}" }] },
+##         { locale: "pl", messages: [{ name: "cart.items", value: "{count, plural, =0 {Koszyk jest pusty} one {# produkt} few {# produkty} other {# produktów}}" }] },
 ##     ])
 ##
 ## `catalog.problems()` lists what a translator still has to do (a key missing, one the default
@@ -24,29 +24,30 @@ Catalog := { default : Locale, sets : List({ locale : Locale, messages : Dict(St
 		Arguments({ locale : Str, key : Str, wanted : List(Str), found : List(Str) }),
 	]
 
-	## A catalog whose default locale is `default` (a tag, `"en"`), with a set of `(key, message)`
-	## pairs for each locale. Each message is read once, here; one that can't be read is kept as
-	## its text, shown as it is, and reported by `problems`. Tags are the app's literals: a bad
-	## one crashes, as `Locale.of` does.
-	new : Str, List((Str, List((Str, Str)))) -> Catalog
-	new = |default, sets| sets.fold(Catalog.empty(default), |catalog, (tag, pairs)| catalog.add(tag, pairs))
+	## A catalog whose default locale is `default` (a tag, `"en"`), with a set of messages for each
+	## locale: `{ locale, messages }`, each message `{ name, value }`, its key and its ICU text. Each
+	## message is read once, here; one that can't be read is kept as its text, shown as it is, and
+	## reported by `problems`. Tags are the app's literals: a bad one crashes, as `Locale.of` does.
+	new : Str, List({ locale : Str, messages : List({ name : Str, value : Str }) }) -> Catalog
+	new = |default, sets| sets.fold(Catalog.empty(default), |catalog, set| catalog.add(set.locale, set.messages))
 
 	## A catalog with no messages yet.
 	empty : Str -> Catalog
 	empty = |default| { default: Locale.of(default), sets: [] }
 
-	## More messages for the locale `tag`, replacing any with the same keys.
-	add : Catalog, Str, List((Str, Str)) -> Catalog
-	add = |catalog, tag, pairs| {
+	## More messages for the locale `tag`, each `{ name, value }` (its key and its ICU text),
+	## replacing any with the same keys.
+	add : Catalog, Str, List({ name : Str, value : Str }) -> Catalog
+	add = |catalog, tag, given| {
 		locale = Locale.of(tag)
-		read = pairs.fold(
+		read = given.fold(
 			Dict.empty(),
-			|messages, (key, source)|
+			|messages, each|
 				messages.insert(
-					key,
-					match Message.parse(source) {
+					each.name,
+					match Message.parse(each.value) {
 						Ok(message) => Ready(message)
-						Err(BadMessage({ at: offset, why })) => Broken({ source, why: "at ${offset.to_str()}, ${why}" })
+						Err(BadMessage({ at: offset, why })) => Broken({ source: each.value, why: "at ${offset.to_str()}, ${why}" })
 					},
 				),
 		)
@@ -188,9 +189,9 @@ shop : Catalog
 shop = Catalog.new(
 	"en",
 	[
-		("en", [("title", "Shop"), ("cart", "{count, plural, one {# item} other {# items}}"), ("hello", "Hello, {name}!"), ("colour", "Colour")]),
-		("en-GB", [("colour", "Colour (GB)")]),
-		("pl", [("title", "Sklep"), ("cart", "{count, plural, one {# produkt} few {# produkty} other {# produktów}"), ("hello", "Cześć, {imie}!"), ("extra", "Nadmiar")]),
+		{ locale: "en", messages: [{ name: "title", value: "Shop" }, { name: "cart", value: "{count, plural, one {# item} other {# items}}" }, { name: "hello", value: "Hello, {name}!" }, { name: "colour", value: "Colour" }] },
+		{ locale: "en-GB", messages: [{ name: "colour", value: "Colour (GB)" }] },
+		{ locale: "pl", messages: [{ name: "title", value: "Sklep" }, { name: "cart", value: "{count, plural, one {# produkt} few {# produkty} other {# produktów}" }, { name: "hello", value: "Cześć, {imie}!" }, { name: "extra", value: "Nadmiar" }] },
 	],
 )
 
@@ -219,8 +220,8 @@ expect {
 }
 
 expect {
-	package_words = Catalog.new("en", [("en", [("a", "A"), ("b", "B")]), ("pl", [("a", "A-pl")])])
-	app_words = Catalog.new("en", [("en", [("b", "Bee")]), ("de", [("a", "A-de")])])
+	package_words = Catalog.new("en", [{ locale: "en", messages: [{ name: "a", value: "A" }, { name: "b", value: "B" }] }, { locale: "pl", messages: [{ name: "a", value: "A-pl" }] }])
+	app_words = Catalog.new("en", [{ locale: "en", messages: [{ name: "b", value: "Bee" }] }, { locale: "de", messages: [{ name: "a", value: "A-de" }] }])
 	merged = Catalog.merge(package_words, app_words)
 	Catalog.keys(merged, "en") == ["a", "b"] and Catalog.keys(merged, "de") == ["a"] and Catalog.keys(merged, "pl") == ["a"] and Catalog.problems(merged).len() == 2
 }

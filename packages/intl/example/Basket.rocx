@@ -14,7 +14,7 @@ Basket := [].{
 		<section class="basket">
 			<Language label="Language" />
 			<h1>{intl!().t("title", [])}</h1>
-			<p>{intl!().t("items", [("count", Int(count!()))])}</p>
+			<p>{intl!().t("items", [{ name: "count", value: Int(count!()) }])}</p>
 			<p>{intl!().currency(1234.5, "EUR")} · {intl!().date(1795273445000, Long)} · {intl!().relative(-2, Hour)}</p>
 			<p>{intl!().issue("too_short", [{ name: "min", value: count!().to_str() }])}</p>
 			<button on:click={|| set_count!(count!() + 1)}>+</button>

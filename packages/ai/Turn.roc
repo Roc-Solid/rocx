@@ -198,7 +198,7 @@ Turn := {
 }
 
 ## A content block as it comes: the fields its start gave, and its deltas joined.
-Block : { start : List((Str, JsonValue)), kind : Str, text : Str, thinking : Str, signature : Str, json : Str }
+Block : { start : List({ name : Str, value : JsonValue }), kind : Str, text : Str, thinking : Str, signature : Str, json : Str }
 
 ## The blocks the next turn is sent: after the last `fallback` block, all; before it, none of the
 ## declining model's thinking or tool uses.
@@ -262,13 +262,13 @@ input_of = |block|
 		}
 	}
 
-## The fields with `key` set to `value`: in its place if it is there, else last.
-with_field : List((Str, JsonValue)), Str, JsonValue -> List((Str, JsonValue))
-with_field = |fields, key, value|
-	if fields.any(|(name, _)| name == key) {
-		fields.map(|(name, old)| if (name == key) (name, value) else (name, old))
+## The fields with the one called `name` set to `value`: in its place if it is there, else last.
+with_field : List({ name : Str, value : JsonValue }), Str, JsonValue -> List({ name : Str, value : JsonValue })
+with_field = |fields, name, value|
+	if fields.any(|field| field.name == name) {
+		fields.map(|field| if (field.name == name) { name: name, value: value } else field)
 	} else {
-		fields.append((key, value))
+		fields.append({ name: name, value: value })
 	}
 
 ## A field that is text; "" if it isn't there, or isn't text.
@@ -421,7 +421,7 @@ replaced : List(a), U64, a -> List(a)
 replaced = |items, index, item| items.set(index, item) ?? items
 
 ## An object of these fields.
-object : List((Str, JsonValue)) -> JsonValue
+object : List({ name : Str, value : JsonValue }) -> JsonValue
 object = |fields| Object(fields)
 
 # A progress note: a thinking block with text, heard when it ends; an empty one (reasoning, hidden)

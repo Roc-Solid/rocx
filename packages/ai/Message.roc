@@ -69,7 +69,7 @@ Message := { role : [User, Assistant], content : List(JsonValue) }.{
 				User => "user"
 				Assistant => "assistant"
 			}
-		Object([("role", String(role)), ("content", Array(message.content))])
+		Object([{ name: "role", value: String(role) }, { name: "content", value: Array(message.content) }])
 	}
 
 	## A message the API (or `to_json`) wrote. Content that is text alone (`"content":"Hi"`) is one
@@ -113,17 +113,17 @@ part_block : Message.Part -> Try(JsonValue, [Missing])
 part_block = |part|
 	match part {
 		Text(said) => if (said.is_empty()) Err(Missing) else Ok(text_block(said))
-		Image({ data, mime }) => Ok(Object([("type", String("image")), ("source", base64_source(mime, data))]))
-		Pdf(data) => Ok(Object([("type", String("document")), ("source", base64_source("application/pdf", data))]))
+		Image({ data, mime }) => Ok(Object([{ name: "type", value: String("image") }, { name: "source", value: base64_source(mime, data) }]))
+		Pdf(data) => Ok(Object([{ name: "type", value: String("document") }, { name: "source", value: base64_source("application/pdf", data) }]))
 	}
 
 ## Bytes as a content block's source: base64, with their type.
 base64_source : Str, List(U8) -> JsonValue
-base64_source = |mime, data| Object([("type", String("base64")), ("media_type", String(mime)), ("data", String(Base64.encode(data)))])
+base64_source = |mime, data| Object([{ name: "type", value: String("base64") }, { name: "media_type", value: String(mime) }, { name: "data", value: String(Base64.encode(data)) }])
 
 ## A text block.
 text_block : Str -> JsonValue
-text_block = |said| Object([("type", String("text")), ("text", String(said))])
+text_block = |said| Object([{ name: "type", value: String("text") }, { name: "text", value: String(said) }])
 
 expect Message.text(Message.user("Hi")) == "Hi"
 
@@ -132,9 +132,9 @@ expect JsonValue.to_str(Message.to_json(Message.user("Hi"))) == "{\"role\":\"use
 # Thinking and a tool's use aren't its text; two text blocks are.
 expect {
 	blocks = [
-		Object([("type", String("thinking")), ("thinking", String("hmm")), ("signature", String("s"))]),
+		Object([{ name: "type", value: String("thinking") }, { name: "thinking", value: String("hmm") }, { name: "signature", value: String("s") }]),
 		text_block("Let me look. "),
-		Object([("type", String("tool_use")), ("id", String("t1")), ("name", String("find")), ("input", Object([]))]),
+		Object([{ name: "type", value: String("tool_use") }, { name: "id", value: String("t1") }, { name: "name", value: String("find") }, { name: "input", value: Object([]) }]),
 		text_block("Found it."),
 	]
 	Message.text(Message.of_blocks(Assistant, blocks)) == "Let me look. Found it."
@@ -142,12 +142,12 @@ expect {
 
 # A conversation saved and loaded is the same, exactly.
 expect {
-	thinking = Object([("type", String("thinking")), ("thinking", String("")), ("signature", String("EqQBCgIYAhIM"))])
+	thinking = Object([{ name: "type", value: String("thinking") }, { name: "thinking", value: String("") }, { name: "signature", value: String("EqQBCgIYAhIM") }])
 	conversation = [Message.user("Hi"), Message.of_blocks(Assistant, [thinking, text_block("Hello")])]
 	Message.load(Message.save(conversation)) == Ok(conversation)
 }
 
-expect Message.from_json(Object([("role", String("user")), ("content", String("Hi"))])) == Ok(Message.user("Hi"))
+expect Message.from_json(Object([{ name: "role", value: String("user") }, { name: "content", value: String("Hi") }])) == Ok(Message.user("Hi"))
 
 # Images and PDFs, as the API takes them, before the text; empty text left out.
 expect {

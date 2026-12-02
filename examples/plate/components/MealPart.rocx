@@ -25,7 +25,7 @@ MealPart := [].{
 						<li key={entry.id} class="entry" transition:in={Transition.fade} transition:out={Transition.fade}>
 							<div class="what">
 								{if entry.food > 0 {
-									<a class="name" href={Query.link(Paths.foods_id({ id: entry.food }), [("day", day), ("meal", id)])}>{entry.name}</a>
+									<a class="name" href={Query.link(Paths.foods_id({ id: entry.food }), [{ name: "day", value: day }, { name: "meal", value: id }])}>{entry.name}</a>
 								} else {
 									<span class="name">{entry.name}</span>
 								}}
@@ -42,7 +42,7 @@ MealPart := [].{
 					)}
 				</ul>
 			}}
-			<a class="add" href={Query.link(Paths.add, [("day", day), ("meal", id)])}>
+			<a class="add" href={Query.link(Paths.add, [{ name: "day", value: day }, { name: "meal", value: id }])}>
 				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
 				Add to {name}
 			</a>

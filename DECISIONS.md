@@ -14123,3 +14123,104 @@ rocx-cli/Retired.roc's expects (the rule and its rewrite, a longer name left alo
 `rocx check --fix` app in test/check-app.test.mjs; every example, the site, `templates/app`, the
 packages' examples and the test apps moved to the new names; `just check`, `just test-rocx`,
 `just test-web`, `just test-server` and `just examples`.
+
+## D-216 Names and values are `{ name, value }` records everywhere, never pairs
+
+**Status.** Current (2026-12-02).
+
+Decided by the maintainer: every list of names and values in the API, the platforms' and the
+packages', is a list of records, `List({ name : Str, value : … })`. Tuples go.
+
+**Context.** Headers have been `{ name, value }` records since D-170 (`Server.Request`,
+`Http.Init`, `Middleware.headers`), as are a form's fields (`Server.form_fields`, `FormBody`,
+`Endpoint.read_params`), while a query, `Http.form`'s fields, a span's attributes, a transition's
+style, `LiveForm.filled!`'s values, Intl's arguments and a dozen packages' lists were pairs,
+`[("days", "30")]`. Two shapes for one idea, and a pair says nothing of which half is which
+(`pair.0`, `pair.1`). TODO.md had the platform's half of it since 2026-11-30.
+
+**Options.** (a) As it was. (b) Records, `{ name, value }`, for every list of names and values.
+(c) Records keyed by name, `{ x_header: … }`: rejected, as a header's or a query's name may have a
+hyphen (no field can), HTTP allows a name twice, and most names aren't known when the app is
+compiled.
+
+**Choice.** (b). Where a record of another shape already says the same thing, it is kept: a drag's
+items are `Html.DragItem`, `{ type, value }`, the shape `on:drop.data` already gives;
+`Catalog.new`'s languages are `{ locale, messages }`, the shape the catalog keeps them in. No type
+alias is added: the record is written out, as the platforms have written headers since D-170, so a
+signature says its fields and a package needs no import for it.
+
+What moved (`NV` is `{ name : Str, value : Str }`):
+
+- The web platform (and the server's copies): `Search.all! : Search => List(NV)`, `Search.set!`
+  and `set_with!` take a `List(NV)`, `Search.pairs : Str -> List(NV)` (what `Server.form_fields`
+  reads), `Search.merged` and `Search.text`; `Endpoint.with_query : Endpoint(c, a, r), List(NV) ->
+  Endpoint(c, a, r)`; `Transition.style : List(NV) -> Transition`; `Html.drag_data :
+  List(Html.DragItem) -> Attr` and `drag_data_of`, so `drag:data={[{ type: "text/plain", value:
+  title }]}`.
+- The server platform: `Http.Init`'s `query : List(NV)`, `Http.form : List(NV) -> Body`;
+  `Trace.span!`, `Trace.start!`'s `attributes`, `Trace.set!`, `Trace.baggage!` and `Trace.Span`'s
+  `attributes` are a `List({ name : Str, value : Trace.Value })`; `Trace.attribute(span, name)`.
+- packages/forms: `Value.choice` and `Form.choice` take `List({ name : Str, value : a })` (the text
+  an option posts, and what it stands for); `LiveForm.filled!` and `local_filled!` take a
+  `List(NV)`; `<IssueSummary labels>` is a `List(NV)`.
+- packages/intl: `Intl.t`, `Intl.format`, `Intl.error`'s `args` and `Message.format` take
+  `List({ name : Str, value : Message.Arg })`; `Catalog.new : Str, List({ locale : Str, messages :
+  List(NV) }) -> Catalog`; `Catalog.add : Catalog, Str, List(NV) -> Catalog`.
+- packages/auth: a provider's `params`, `Rules.url` and `Rules.authorize`'s `params`, `List(NV)`.
+- packages/email: `Email.Message`'s `headers : List(NV)`.
+- packages/stripe: `metadata : List(NV)` (a checkout's and a session's); `Stripe.post!`,
+  `Stripe.get!` and `post_with!`'s `fields`, `List(NV)`.
+- packages/guard: `Security.directives : List({ name : Str, value : List(Str) })`, and
+  `Security.directive` and `Security.csp` over them.
+- packages/testing: `Dom.Element(Str, List(NV), List(Dom))`; `Dom.roles` answers `List({ role :
+  Str, name : Str })` (a role and an accessible name, not a name and a value).
+- packages/otel: `Otel.record!` and `Metric.measure` take `List(Metric.Attribute)`, which is
+  `{ name : Str, value : Str }` now (it was `{ key, value }`), as a span's attributes are.
+- packages/tools: `JsonValue.Object(List({ name : Str, value : JsonValue }))`,
+  `JsonValue.object_of`, `Tool.outcome_json`; a tool's hints. packages/slack: `Slack.call!`'s
+  fields. packages/markdown: `Yaml.Map(List({ name : Str, value : Yaml }))`. packages/admin: a
+  table's `labels : List(NV)` and `widgets : List({ name : Str, value : Widget.Kind })`,
+  `Catalog.checks_in`. packages/charts: `Keys.slots` and `slot_of`, `{ name, value : U64 }`.
+- What `rocx generate` writes (a route's `Trace.set!`), every example, the site, `templates/app`,
+  the packages' examples, the test apps and the docs.
+
+Still a tuple, because it is no name and value: a chart's points `(Dec, Dec)`, a video's keyframes
+`(U64, F64)`, a regex's ranges, packages/admin's select options (a value and its label, read only
+inside the package) and its keys of a `Catalog.Column`, packages/mcp's arguments (a `Dict`), and
+tests' own tables.
+
+**API.**
+
+```roc
+search.set!([{ name: "days", value: "30" }])
+report! = create_memo!(|| Api.get_stats({}).with_query([{ name: "days", value: days!() }]).read!())
+weather = Http.fetch!("${api}/forecast", { query: [{ name: "city", value: city }] })?.json()?
+made = Trace.span!("invoice", [{ name: "invoice.lines", value: Int(lines.len().to_i64()) }], || Invoices.make!(order))
+live = LiveForm.filled!(TaskForm.editing, save, [{ name: "title", value: task.title }])
+<li draggable="true" drag:data={[{ type: "text/plain", value: card.title }]}>…</li>
+```
+
+**Why.** One shape for one idea, the one headers and form fields already had; a record says which
+part is which where a pair says `.0` and `.1`.
+
+**Costs.** Every app moves. `rocx check` names each list of pairs given where records are taken
+now, at its line (rocx-cli/Retired.roc), and `rocx check --fix` rewrites it when it is written
+there whole: a list literal, on the call's line, of pairs each a string and a value, as an
+argument of a call that takes records now (`search.set!`, `.with_query`, `LiveForm.filled!`,
+`intl.t`, `Trace.span!`, `Http.form`, `Otel.record!`, `Form.choice` and the rest of
+`pair_calls`), or as Http.fetch!'s `query`, Trace.start!'s `attributes`, an email's `headers`,
+Stripe's `metadata`, a provider's `params` or Admin's `labels` and `widgets` in a module that
+imports that module: `[("days", "30")]` → `[{ name: "days", value: "30" }]`. A method called on
+an app's own module (`Http.with_query(` of an app's `Http`) and a list given to an app's own
+function are left alone. The transpiler refuses `drag:data={[(…)]}`, and `--fix` writes its items
+as `{ type, value }`. `Catalog.new` with pairs is named, not rewritten (its languages become
+records of their own). A list built elsewhere (`values = [(…)]`, `.map(|x| (k, x))`), one that
+starts on the next line, and an app's own helpers over pairs stay the compiler's to say.
+
+**Reversible:** yes, mechanically.
+
+**Tests.** rocx-cli/Retired.roc's expects (each call and field, a list left alone, the rewrites,
+`drag:data` in a .rocx file); test/transpile.test.mjs (`drag:data`'s records and its refusal);
+`rocx check --fix` on master's examples/journal, rack, notes, board and uptime, then checked; the
+platforms', packages' and examples' expects; `just check`, `just test-rocx`, `just test-web`,
+`just test-server`, `just examples` and `just conformance --check`.

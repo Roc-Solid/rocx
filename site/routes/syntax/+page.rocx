@@ -279,7 +279,7 @@ view! = |_|
 					(<a href={"${Paths.components}#transitions"}>transitions</a>).
 				</li>
 				<li>
-					<code>{"drag:data={[(type, value)]}"}</code> is what a drag of the element carries, and
+					<code>{"drag:data={[{ type, value }]}"}</code> is what a drag of the element carries, and
 					<code>{"drag:image={id}"}</code> the element shown while it is dragged
 					(<a href={"${Paths.components}#drag"}>drag and drop</a>).
 				</li>

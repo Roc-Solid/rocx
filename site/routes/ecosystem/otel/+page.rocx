@@ -105,7 +105,7 @@ view! = |_|
 			</p>
 			<Code
 				title="Anywhere on the server"
-				source={"signups = Metric.counter({ name: \"app.signups\", description: \"Members who signed up.\", unit: \"{member}\" })\nOtel.record!(signups, 1, [(\"plan\", \"pro\")])\n\ncheckout = Metric.histogram({ name: \"app.checkout.duration\", description: \"Checkout.\", unit: \"s\", buckets: Metric.seconds })\nstarted = Time.now_nanos!()\n…\nOtel.record!(checkout, (Time.now_nanos!() - started).to_dec() / 1_000_000_000, [(\"method\", \"card\")])\n\nup = Metric.gauge({ name: \"app.service.up\", description: \"Whether the service answered (1) or not (0).\", unit: \"1\" })\nOtel.record!(up, 1, [(\"service\", \"payments\")])"}
+				source={"signups = Metric.counter({ name: \"app.signups\", description: \"Members who signed up.\", unit: \"{member}\" })\nOtel.record!(signups, 1, [{ name: \"plan\", value: \"pro\" }])\n\ncheckout = Metric.histogram({ name: \"app.checkout.duration\", description: \"Checkout.\", unit: \"s\", buckets: Metric.seconds })\nstarted = Time.now_nanos!()\n…\nOtel.record!(checkout, (Time.now_nanos!() - started).to_dec() / 1_000_000_000, [{ name: \"method\", value: \"card\" }])\n\nup = Metric.gauge({ name: \"app.service.up\", description: \"Whether the service answered (1) or not (0).\", unit: \"1\" })\nOtel.record!(up, 1, [{ name: \"service\", value: \"payments\" }])"}
 				numbers={Bool.False}
 			/>
 			<ul>
@@ -185,7 +185,7 @@ view! = |_|
 			</ul>
 			<Code
 				title="Anywhere on the server"
-				source={"Trace.baggage!([(\"enduser.id\", Text(member.id))])   # who the trace is for: every span of it carries it\nmade = Trace.span!(\"invoice\", [(\"invoice.lines\", Int(List.len(lines).to_i64()))], || Invoices.make!(order))\nTrace.failed!(\"the card was declined\")              # the current span is an error, saying why"}
+				source={"Trace.baggage!([{ name: \"enduser.id\", value: Text(member.id) }])   # who the trace is for: every span of it carries it\nmade = Trace.span!(\"invoice\", [{ name: \"invoice.lines\", value: Int(List.len(lines).to_i64()) }], || Invoices.make!(order))\nTrace.failed!(\"the card was declined\")              # the current span is an error, saying why"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -293,7 +293,7 @@ view! = |_|
 						<tr><td><code>Metric.seconds</code></td><td>OpenTelemetry's buckets for durations in seconds, 5 ms to 10 s.</td></tr>
 						<tr><td><code>{"Otel.plugin({ headers! })"}</code></td><td>The plugin: reads the <code>OTEL_*</code> settings once at start (the headers from <code>headers!</code>, if the app gives it), says where the metrics and the spans go (the <code>otel.metrics</code> and <code>otel.traces</code> checks, on the log), and runs the loops that add up and send the metrics (<code>otel.export</code>), and send the spans that finished (<code>otel.spans</code>).</td></tr>
 						<tr><td><code>Otlp.spans(resource, spans)</code></td><td>Spans as OTLP/HTTP JSON's body for <code>/v1/traces</code>: a request's span <code>SERVER</code>, a call to a model <code>CLIENT</code>, the rest <code>INTERNAL</code>; an error's status <code>ERROR</code>, with why.</td></tr>
-						<tr><td><code>Otel.record!(instrument, value, attributes)</code></td><td>Records a <code>Dec</code> value with <code>(key, value)</code> attributes. An attribute with an empty value is left out. Does nothing with metrics off.</td></tr>
+						<tr><td><code>Otel.record!(instrument, value, attributes)</code></td><td>Records a <code>Dec</code> value with attributes, each <code>{"{ name, value }"}</code>. An attribute with an empty value is left out. Does nothing with metrics off.</td></tr>
 						<tr><td><code>{"Otel.middleware()"}</code></td><td>Times every request it runs around (<a href="#requests">above</a>).</td></tr>
 						<tr><td><code>Otel.request_duration</code></td><td>The middleware's instrument, <code>http.server.request.duration</code>.</td></tr>
 						<tr><td><code>Otel.buffered</code></td><td>20,000: the most measurements that wait in the server's memory for the loop; past it, the oldest go.</td></tr>

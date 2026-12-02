@@ -67,28 +67,28 @@ Rpc := [].{
 
 	## The answer to the request `id`: its result.
 	result : JsonValue, JsonValue -> Str
-	result = |id, answer| JsonValue.to_str(Object([("jsonrpc", String("2.0")), ("id", id), ("result", answer)]))
+	result = |id, answer| JsonValue.to_str(Object([{ name: "jsonrpc", value: String("2.0") }, { name: "id", value: id }, { name: "result", value: answer }]))
 
 	## The answer to the request `id` (or to one whose id couldn't be read): an error.
 	error : Try(JsonValue, [NoId]), Error -> Str
 	error = |id, failed| {
 		data =
 			match failed.data {
-				Ok(given) => [("data", given)]
+				Ok(given) => [{ name: "data", value: given }]
 				Err(NoData) => []
 			}
-		written = Object([("code", JsonValue.int(failed.code)), ("message", String(failed.message))].concat(data))
+		written = Object([{ name: "code", value: JsonValue.int(failed.code) }, { name: "message", value: String(failed.message) }].concat(data))
 		identified =
 			match id {
-				Ok(given) => [("id", given)]
+				Ok(given) => [{ name: "id", value: given }]
 				Err(NoId) => []
 			}
-		JsonValue.to_str(Object([("jsonrpc", String("2.0"))].concat(identified).append(("error", written))))
+		JsonValue.to_str(Object([{ name: "jsonrpc", value: String("2.0") }].concat(identified).append({ name: "error", value: written })))
 	}
 
 	## A notification: its method and params.
 	notification : Str, JsonValue -> Str
-	notification = |method, params| JsonValue.to_str(Object([("jsonrpc", String("2.0")), ("method", String(method)), ("params", params)]))
+	notification = |method, params| JsonValue.to_str(Object([{ name: "jsonrpc", value: String("2.0") }, { name: "method", value: String(method) }, { name: "params", value: params }]))
 
 	## An error with nothing more to say.
 	fail : I64, Str -> Error
@@ -134,7 +134,7 @@ is_whole = |written| written.to_utf8().all(|byte| (byte >= '0' and byte <= '9') 
 
 expect
 	Rpc.read("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"cursor\":\"2\"}}")
-		== Ok(Request({ id: Number("1"), method: "tools/list", params: Object([("cursor", String("2"))]) }))
+		== Ok(Request({ id: Number("1"), method: "tools/list", params: Object([{ name: "cursor", value: String("2") }]) }))
 
 expect Rpc.read("{\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"method\":\"ping\"}") == Ok(Request({ id: String("a-1"), method: "ping", params: Object([]) }))
 expect Rpc.read("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") == Ok(Notification({ method: "notifications/initialized", params: Object([]) }))
@@ -160,7 +160,7 @@ expect code_of("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\",\"params
 ## The answers, as the spec's examples write them.
 expect Rpc.result(String("123"), Object([])) == "{\"jsonrpc\":\"2.0\",\"id\":\"123\",\"result\":{}}"
 expect
-	Rpc.error(Ok(Number("1")), { code: Rpc.unsupported_version, message: "Unsupported protocol version", data: Ok(Object([("supported", Array([String("2026-07-28")])), ("requested", String("1900-01-01"))])) })
+	Rpc.error(Ok(Number("1")), { code: Rpc.unsupported_version, message: "Unsupported protocol version", data: Ok(Object([{ name: "supported", value: Array([String("2026-07-28")]) }, { name: "requested", value: String("1900-01-01") }])) })
 		== "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32022,\"message\":\"Unsupported protocol version\",\"data\":{\"supported\":[\"2026-07-28\"],\"requested\":\"1900-01-01\"}}}"
 expect Rpc.error(Err(NoId), Rpc.fail(Rpc.parse_error, "Not JSON")) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Not JSON\"}}"
-expect Rpc.notification("notifications/progress", Object([("progress", Number("1"))])) == "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1}}"
+expect Rpc.notification("notifications/progress", Object([{ name: "progress", value: Number("1") }])) == "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1}}"

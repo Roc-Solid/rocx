@@ -213,7 +213,7 @@ Catalog := [].{
 		checks = rows.tables.join_map(
 			|each|
 				Catalog.checks_in(Catalog.cell(each, 3)).map(
-					|(checked, values)| {
+					|{ name: checked, value: values }| {
 						quoted = values.map(|value| "'${value.replace_each("'", "''")}'::text")
 						{ cells: [Catalog.cell(each, 0), "${Catalog.cell(each, 0)}_${checked}_check", "c", checked, "", "", "", "1", "CHECK ((${checked} = ANY (ARRAY[${Str.join_with(quoted, ", ")}])))"], nulls: [] }
 					},
@@ -259,7 +259,7 @@ Catalog := [].{
 	## The columns a SQLite `create table` checks are one of a few values, each with its values:
 	## `state text check (state in ('draft', 'sent'))`, or the same as a table's check. Any other
 	## check (`price > 0`, an `in` of numbers, one of several columns) isn't one.
-	checks_in : Str -> List((Str, List(Str)))
+	checks_in : Str -> List({ name : Str, value : List(Str) })
 	checks_in = |sql| {
 		bytes = sql.to_utf8()
 		lower = bytes.map(|byte| if (byte >= 'A' and byte <= 'Z') byte + 32 else byte)
@@ -447,7 +447,7 @@ spaced = |bytes, at| {
 }
 
 ## After `check` at `at`: `(column in ('a', 'b'))`, the column and its values; or not one.
-check_at : List(U8), List(U8), U64 -> Try((Str, List(Str)), [NotOne])
+check_at : List(U8), List(U8), U64 -> Try({ name : Str, value : List(Str) }, [NotOne])
 check_at = |bytes, lower, start| {
 	open = spaced(bytes, start)
 	if (bytes.get(open) ?? ' ') != '(' {
@@ -526,7 +526,7 @@ check_at = |bytes, lower, start| {
 	}
 	closed = spaced(bytes, $at + 1)
 	if $whole and (bytes.get($at) ?? ' ') == ')' and (bytes.get(closed) ?? ' ') == ')' and !$values.is_empty() {
-		Ok((column, $values))
+		Ok({ name: column, value: $values })
 	} else {
 		Err(NotOne)
 	}
@@ -580,7 +580,7 @@ expect Catalog.sqlite_type("json") == { base: "json", category: "U" }
 expect Catalog.sqlite_type("timestamptz") == { base: "timestamp", category: "D" }
 expect Catalog.sqlite_type("") == { base: "text", category: "S" }
 expect Catalog.sqlite_type("numeric(8, 2)") == { base: "numeric", category: "N" }
-expect Catalog.checks_in("create table t (\n\tid integer primary key,\n\tstate text not null default 'draft' CHECK (state IN ('draft', 'it''s')),\n\tprice real check (price > 0),\n\tsize integer check (size in (1, 2)),\n\t\"kind\" text,\n\tcheck(\"kind\" in ('a,b'))\n)") == [("state", ["draft", "it's"]), ("kind", ["a,b"])]
+expect Catalog.checks_in("create table t (\n\tid integer primary key,\n\tstate text not null default 'draft' CHECK (state IN ('draft', 'it''s')),\n\tprice real check (price > 0),\n\tsize integer check (size in (1, 2)),\n\t\"kind\" text,\n\tcheck(\"kind\" in ('a,b'))\n)") == [{ name: "state", value: ["draft", "it's"] }, { name: "kind", value: ["a,b"] }]
 expect Catalog.checks_in("create table t (x text) -- unchecked") == []
 expect Catalog.parsed({ cells: "[\"1\",\"a\"]", nulls: "[false,true]" }) == { cells: ["1", "a"], nulls: [Bool.False, Bool.True] }
 expect Catalog.parsed({ cells: "not json", nulls: "[]" }) == { cells: [], nulls: [] }

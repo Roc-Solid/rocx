@@ -11,9 +11,9 @@ Links := [].{
 
 	## The add page, for a day and a meal (and a search, if there is one).
 	add : { day : Str, meal : Str, query : Str } -> Str
-	add = |{ day, meal, query }| Query.link(Paths.add, [("day", day), ("meal", meal), ("q", query)])
+	add = |{ day, meal, query }| Query.link(Paths.add, [{ name: "day", value: day }, { name: "meal", value: meal }, { name: "q", value: query }])
 
 	## A food's page, with the day and meal its form starts at.
 	food : I64, { day : Str, meal : Str } -> Str
-	food = |id, { day, meal }| Query.link(Paths.foods_id({ id: id }), [("day", day), ("meal", meal)])
+	food = |id, { day, meal }| Query.link(Paths.foods_id({ id: id }), [{ name: "day", value: day }, { name: "meal", value: meal }])
 }

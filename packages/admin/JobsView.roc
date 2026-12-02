@@ -394,9 +394,9 @@ JobsView := [].{
 		)
 
 	## A link's query (`?state=failed&before=12`): the non-empty ones of `params`, or "" with none.
-	query : List((Str, Str)) -> Str
+	query : List({ name : Str, value : Str }) -> Str
 	query = |params| {
-		given = params.keep_if(|(_, value)| !value.is_empty()).map(|(name, value)| "${encoded(name)}=${encoded(value)}")
+		given = params.keep_if(|each| !each.value.is_empty()).map(|{ name: name, value: value }| "${encoded(name)}=${encoded(value)}")
 		if (given.is_empty()) "" else "?${Str.join_with(given, "&")}"
 	}
 }
@@ -461,8 +461,8 @@ expect JobsView.relative(0, 180_000) == "3 min ago"
 expect JobsView.relative(1_000, 1_500) == "now"
 expect JobsView.moment(1_763_733_903_000) == "2025-11-21 14:05:03 UTC"
 expect JobsView.moment(951_782_400_000) == "2000-02-29 00:00:00 UTC" and JobsView.moment(-1) == "1969-12-31 23:59:59 UTC"
-expect JobsView.query([("state", "failed"), ("kind", ""), ("before", "12")]) == "?state=failed&before=12"
-expect JobsView.query([("kind", "send email")]) == "?kind=send%20email"
+expect JobsView.query([{ name: "state", value: "failed" }, { name: "kind", value: "" }, { name: "before", value: "12" }]) == "?state=failed&before=12"
+expect JobsView.query([{ name: "kind", value: "send email" }]) == "?kind=send%20email"
 expect JobsView.query([]) == ""
 expect JobsView.param("state=failed&kind=send+email", "kind") == "send email"
 expect JobsView.param("kind=a%2Fb", "kind") == "a/b"

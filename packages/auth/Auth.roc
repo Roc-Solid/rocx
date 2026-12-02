@@ -104,7 +104,7 @@ Auth := [].{
 		authorize_url : Str,
 		token_url : Str,
 		scopes : List(Str),
-		params : List((Str, Str)),
+		params : List({ name : Str, value : Str }),
 		client_id! : () => Str,
 		client_secret! : () => Str,
 		keys_url : Str,
@@ -444,7 +444,7 @@ Auth := [].{
 		authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",
 		token_url: "https://oauth2.googleapis.com/token",
 		scopes: ["openid", "email", "profile"],
-		params: [("prompt", "select_account")],
+		params: [{ name: "prompt", value: "select_account" }],
 		client_id!: || Env.var!("GOOGLE_CLIENT_ID") ?? "",
 		client_secret!: || Env.var!("GOOGLE_CLIENT_SECRET") ?? "",
 		keys_url: "https://www.googleapis.com/oauth2/v3/certs",
@@ -592,7 +592,7 @@ Auth := [].{
 		settings = settings!()
 		if Server.wants_html(request) and request.method == Get {
 			waits = if (settings.two_factor) Auth.waiting!(request).is_ok() else Bool.False
-			Server.redirect(Rules.url(if (waits) settings.code_page else settings.sign_in, [("then", here(request))]))
+			Server.redirect(Rules.url(if (waits) settings.code_page else settings.sign_in, [{ name: "then", value: here(request) }]))
 		} else {
 			Server.refused(401, settings.refusal)
 		}
@@ -989,7 +989,7 @@ made_link! = |given, then| {
 	token = Rules.token(Random.bytes!(32))
 	AuthStore.link!({ id: Rules.hash(token), email: email, then: Rules.path(then, settings.home), expires: Time.now_millis!() + settings.link_ms })?
 	page = if (settings.link_page.is_empty()) "${settings.at}/link" else settings.link_page
-	Ok(Rules.url("${Env.public_url!()}${page}", [("token", token)]))
+	Ok(Rules.url("${Env.public_url!()}${page}", [{ name: "token", value: token }]))
 }
 
 ## What `two_factor_start!` does, its refusals errors (`?` stops at them).
@@ -1445,7 +1445,7 @@ bounced! = |settings, request, value, answer| {
 								Err(DbErr(why)) => Log.error!("auth: a browser tab's session couldn't be ended", { error: why })
 							}
 						}
-						to_app = dropped(Server.redirect(Rules.url(handoff.back, [("ticket", ticket)])))
+						to_app = dropped(Server.redirect(Rules.url(handoff.back, [{ name: "ticket", value: ticket }])))
 						if changed {
 							restored!(to_app, settings, https, handoff.kept, now)
 						} else {
@@ -1725,7 +1725,7 @@ who! = |settings, provider, code, state| {
 		{
 			method: Post,
 			headers: [{ name: "accept", value: "application/json" }],
-			body: Http.form([("grant_type", "authorization_code"), ("code", code), ("redirect_uri", callback!(settings, provider)), ("client_id", client_id), ("client_secret", secret), ("code_verifier", state.verifier)]),
+			body: Http.form([{ name: "grant_type", value: "authorization_code" }, { name: "code", value: code }, { name: "redirect_uri", value: callback!(settings, provider) }, { name: "client_id", value: client_id }, { name: "client_secret", value: secret }, { name: "code_verifier", value: state.verifier }]),
 			timeout_ms: 15_000,
 		},
 	)

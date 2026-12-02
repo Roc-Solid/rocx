@@ -38,7 +38,7 @@ DonutChart := [].{
 
 	## What is drawn: the slices, in the ring's order (one that is going too, until it has shrunk
 	## to nothing), and each slice's colour.
-	Drawn : { slices : List(DonutChart.Placed), slots : List((Str, U64)) }
+	Drawn : { slices : List(DonutChart.Placed), slots : List({ name : Str, value : U64 }) }
 
 	## Where a slice is drawn, in turns: 0 is twelve o'clock, 1 all the way round.
 	Arc : { key : Str, from : Dec, to : Dec }

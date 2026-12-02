@@ -12,7 +12,7 @@ import FormsSignup
 ## the form reads; Start again goes back to what it started with (`reset!`). An app's page posts
 ## it instead (`LiveForm.of!(form, endpoint)`). `values` fills it in to start with.
 FormsDemo := [].{
-	Props := { values : List((Str, Str)) ?? [] }
+	Props := { values : List({ name : Str, value : Str }) ?? [] }
 
 	view! : FormsDemo.Props => Html
 	view! = |{ values }| {
@@ -36,8 +36,8 @@ FormsDemo := [].{
 	}
 
 	## Each field's label, by its name: the fields' and the summary's.
-	labels : List((Str, Str))
-	labels = [("name", "Name"), ("email", "Email"), ("age", "Age"), ("password", "Password"), ("confirm", "Password, again"), ("terms", "The terms")]
+	labels : List({ name : Str, value : Str })
+	labels = [{ name: "name", value: "Name" }, { name: "email", value: "Email" }, { name: "age", value: "Age" }, { name: "password", value: "Password" }, { name: "confirm", value: "Password, again" }, { name: "terms", value: "The terms" }]
 
 	## What the form reads, as Roc writes the record (its passwords left out); nothing while it has
 	## issues, which the fields show.
@@ -53,7 +53,7 @@ FormsDemo := [].{
 	</story>
 
 	<story name="Filled in">
-		<FormsDemo values={[("name", "Ada Lovelace"), ("email", "ada@example.com"), ("age", "36"), ("terms", "on")]} />
+		<FormsDemo values={[{ name: "name", value: "Ada Lovelace" }, { name: "email", value: "ada@example.com" }, { name: "age", value: "36" }, { name: "terms", value: "on" }]} />
 	</story>
 
 	<style>

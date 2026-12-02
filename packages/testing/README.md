@@ -74,7 +74,7 @@ The JavaScript reads these variables:
 | `node.attr(name)` | `Try(Str, [Missing])`; `""` for an attribute written bare, as `checked` |
 | `node.tag()` | its tag name in lower case; `""` for text, a comment or the document |
 | `node.has_class(class)` | whether `class` is one of its classes |
-| `node.roles()` | `List((Str, Str))`: the role and accessible name of every element a reader can reach, in order (Testing Library's `logRoles`) |
+| `node.roles()` | `List({ role : Str, name : Str })`: the role and accessible name of every element a reader can reach, in order (Testing Library's `logRoles`) |
 
 The JavaScript modules (`dom.mjs`, `server.mjs`, `postgres.mjs`, `sqlite.mjs`, `browser.mjs`,
 `build.mjs`) are on the page, each in full

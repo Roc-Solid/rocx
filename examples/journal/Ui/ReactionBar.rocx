@@ -78,8 +78,8 @@ ReactionBar := [].{
 		intl = I18n.intl(lang)
 		match error {
 			Ok(Refused(429, _)) => intl.t("react.slow", [])
-			Ok(Refused(_, said)) => intl.t("react.failed", [("why", Text(said))])
-			Ok(problem) => intl.t("react.failed", [("why", Text(Server.explain(problem)))])
+			Ok(Refused(_, said)) => intl.t("react.failed", [{ name: "why", value: Text(said) }])
+			Ok(problem) => intl.t("react.failed", [{ name: "why", value: Text(Server.explain(problem)) }])
 			Err(NoError) => ""
 		}
 	}

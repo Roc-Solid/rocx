@@ -18,7 +18,7 @@ Metric := [].{
 	Instrument : { name : Str, description : Str, unit : Str, kind : Kind }
 
 	## An attribute: a measurement's label (`http.route`, `/posts/[id]`).
-	Attribute : { key : Str, value : Str }
+	Attribute : { name : Str, value : Str }
 
 	## A measurement, as the plugin's loop that adds them up is handed it (through `Kv`): its
 	## instrument, flattened (whether
@@ -46,7 +46,7 @@ Metric := [].{
 
 	## A measurement of `instrument`: `value`, labelled with `attributes`. An attribute with an
 	## empty value is left out (a request no route matched has no `http.route`).
-	measure : Instrument, Dec, List((Str, Str)) -> Measurement
+	measure : Instrument, Dec, List(Attribute) -> Measurement
 	measure = |instrument, value, attributes| {
 		(is_histogram, bounds) =
 			match instrument.kind {
@@ -61,18 +61,18 @@ Metric := [].{
 			histogram: is_histogram,
 			gauge: instrument.kind == Gauge,
 			bounds: bounds,
-			attributes: attributes.keep_if(|(_, value_of)| !value_of.is_empty()).map(|(key, value_of)| { key: key, value: value_of }),
+			attributes: attributes.keep_if(|attribute| !attribute.value.is_empty()),
 			value: value,
 		}
 	}
 }
 
-expect Metric.measure(Metric.counter({ name: "a", description: "", unit: "1" }), 1.0, [("plan", "pro"), ("empty", "")]).attributes == [{ key: "plan", value: "pro" }]
+expect Metric.measure(Metric.counter({ name: "a", description: "", unit: "1" }), 1.0, [{ name: "plan", value: "pro" }, { name: "empty", value: "" }]).attributes == [{ name: "plan", value: "pro" }]
 expect !Metric.measure(Metric.counter({ name: "a", description: "", unit: "1" }), 1.0, []).histogram
 expect Metric.measure(Metric.histogram({ name: "d", description: "", unit: "s", buckets: Metric.seconds }), 0.2, []).histogram
 expect Metric.measure(Metric.histogram({ name: "d", description: "", unit: "s", buckets: [] }), 0.2, []).histogram
 expect {
-	measured = Metric.measure(Metric.gauge({ name: "g", description: "", unit: "1" }), -2.5, [("monitor", "api")])
+	measured = Metric.measure(Metric.gauge({ name: "g", description: "", unit: "1" }), -2.5, [{ name: "monitor", value: "api" }])
 	measured.gauge and !measured.histogram and measured.bounds == [] and measured.value == -2.5
 }
 expect !Metric.measure(Metric.counter({ name: "a", description: "", unit: "1" }), 1.0, []).gauge

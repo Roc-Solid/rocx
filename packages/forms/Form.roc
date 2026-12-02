@@ -162,7 +162,7 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 	checkbox = |name, checks| Form.field(name, Value.checkbox(checks))
 
 	## `Form.field(name, Value.choice(options))`: one of the options.
-	choice : Str, List((Str, a)) -> Form(a)
+	choice : Str, List({ name : Str, value : a }) -> Form(a)
 	choice = |name, options| Form.field(name, Value.choice(options))
 
 	## `Form.field(name, Value.date(checks))`: a day.
@@ -348,15 +348,11 @@ list_schema = |item, checks| {
 	"{\"type\":\"array\",\"items\":${item}${Str.join_with(counts, "")}}"
 }
 
-## What a test posts.
-posted : List((Str, Str)) -> List({ name : Str, value : Str })
-posted = |pairs| pairs.map(|(name, value)| { name, value })
-
-codes : Try(a, List(Issues.Issue)) -> List((Str, Issues.Code))
+codes : Try(a, List(Issues.Issue)) -> List({ name : Str, value : Issues.Code })
 codes = |parsed|
 	match parsed {
 		Ok(_) => []
-		Err(found) => found.map(|issue| (issue.field, issue.code))
+		Err(found) => found.map(|issue| { name: issue.field, value: issue.code })
 	}
 
 signup : Form({ name : Str, email : Str, age : I64, plan : [Free, Pro], terms : Bool })
@@ -364,18 +360,18 @@ signup = {
 	name: Form.text("name", [Trim, Required, MaxLength(20)]),
 	email: Form.text("email", [Trim, Lowercase, Required, Email]),
 	age: Form.int("age", [Min(18), Max(130)]),
-	plan: Form.choice("plan", [("free", Free), ("pro", Pro)]),
+	plan: Form.choice("plan", [{ name: "free", value: Free }, { name: "pro", value: Pro }]),
 	terms: Form.checkbox("terms", [Required]),
 }.Form
 
 good : List({ name : Str, value : Str })
-good = posted([("name", " Ada "), ("email", "Ada@Example.com"), ("age", "36"), ("plan", "pro"), ("terms", "on")])
+good = [{ name: "name", value: " Ada " }, { name: "email", value: "Ada@Example.com" }, { name: "age", value: "36" }, { name: "plan", value: "pro" }, { name: "terms", value: "on" }]
 
 expect signup.parse(good) == Ok({ name: "Ada", email: "ada@example.com", age: 36, plan: Pro, terms: Bool.True })
-expect codes(signup.parse(posted([("name", ""), ("email", "ada@"), ("age", "12"), ("plan", "gold")]))) == [("name", Required), ("email", NotEmail), ("age", TooSmall(18.0)), ("plan", NotOneOf(["free", "pro"])), ("terms", Unchecked)]
-expect codes(signup.parse(good.drop_last(1))) == [("terms", Unchecked)]
+expect codes(signup.parse([{ name: "name", value: "" }, { name: "email", value: "ada@" }, { name: "age", value: "12" }, { name: "plan", value: "gold" }])) == [{ name: "name", value: Required }, { name: "email", value: NotEmail }, { name: "age", value: TooSmall(18.0) }, { name: "plan", value: NotOneOf(["free", "pro"]) }, { name: "terms", value: Unchecked }]
+expect codes(signup.parse(good.drop_last(1))) == [{ name: "terms", value: Unchecked }]
 expect signup.issues(good) == []
-expect signup.issues(posted([("age", "x")])).map(|issue| issue.message).first() == Ok("Fill this in")
+expect signup.issues([{ name: "age", value: "x" }]).map(|issue| issue.message).first() == Ok("Fill this in")
 expect signup.names() == ["name", "email", "age", "plan", "terms"]
 expect signup.parse_body("name=Ada+L&email=ada%40example.com&age=36&plan=free&terms=on") == Ok({ name: "Ada L", email: "ada@example.com", age: 36, plan: Free, terms: Bool.True })
 
@@ -388,45 +384,45 @@ passwords = ({ password: Form.text("password", [Required, MinLength(8)]), confir
 account : Form({ email : Str, passwords : Passwords })
 account = { email: Form.text("email", [Required, Email]), passwords }.Form
 
-expect account.parse(posted([("email", "a@b.c"), ("password", "longenough"), ("confirm", "longenough")])) == Ok({ email: "a@b.c", passwords: { password: "longenough", confirm: "longenough" } })
-expect codes(account.parse(posted([("email", "a@b.c"), ("password", "longenough"), ("confirm", "longenuff")]))) == [("confirm", NotSame("password"))]
+expect account.parse([{ name: "email", value: "a@b.c" }, { name: "password", value: "longenough" }, { name: "confirm", value: "longenough" }]) == Ok({ email: "a@b.c", passwords: { password: "longenough", confirm: "longenough" } })
+expect codes(account.parse([{ name: "email", value: "a@b.c" }, { name: "password", value: "longenough" }, { name: "confirm", value: "longenuff" }])) == [{ name: "confirm", value: NotSame("password") }]
 # Too short and not the same: said together, the record being readable.
-expect codes(account.parse(posted([("email", ""), ("password", "short"), ("confirm", "shirt")]))) == [("email", Required), ("password", TooShort(8)), ("confirm", NotSame("password"))]
-expect Form.issues(passwords, posted([("password", "longenough"), ("confirm", "x")])).map(|issue| issue.message) == ["These don't match"]
+expect codes(account.parse([{ name: "email", value: "" }, { name: "password", value: "short" }, { name: "confirm", value: "shirt" }])) == [{ name: "email", value: Required }, { name: "password", value: TooShort(8) }, { name: "confirm", value: NotSame("password") }]
+expect Form.issues(passwords, [{ name: "password", value: "longenough" }, { name: "confirm", value: "x" }]).map(|issue| issue.message) == ["These don't match"]
 
 # Days, one after another.
 trip : Form({ start : Date, end : Date })
 trip = ({ start: Form.date("start", []), end: Form.date("end", []) }.Form).check_at("end", |t| t.end > t.start, Custom("end_after_start", "End after the start"))
 
-expect codes(trip.parse(posted([("start", "2026-11-21"), ("end", "2026-11-20")]))) == [("end", Custom("end_after_start", "End after the start"))]
-expect trip.parse(posted([("start", "2026-11-21"), ("end", "2026-11-28")])).is_ok()
-expect codes(trip.parse(posted([("start", "2026-11-21"), ("end", "")]))) == [("end", Required)]
+expect codes(trip.parse([{ name: "start", value: "2026-11-21" }, { name: "end", value: "2026-11-20" }])) == [{ name: "end", value: Custom("end_after_start", "End after the start") }]
+expect trip.parse([{ name: "start", value: "2026-11-21" }, { name: "end", value: "2026-11-28" }]).is_ok()
+expect codes(trip.parse([{ name: "start", value: "2026-11-21" }, { name: "end", value: "" }])) == [{ name: "end", value: Required }]
 
 # Optional fields and lists.
 profile : Form({ age : Try(I64, [Missing]), site : Str, topics : List([Roc, Zig, Rust]), tags : List(Str) })
 profile = {
 	age: Form.optional("age", Value.int([Min(18)])),
 	site: Form.text("site", [Trim, Url]),
-	topics: Form.list("topics", Value.choice([("roc", Roc), ("zig", Zig), ("rust", Rust)]), [MinItems(1), MaxItems(2)]),
+	topics: Form.list("topics", Value.choice([{ name: "roc", value: Roc }, { name: "zig", value: Zig }, { name: "rust", value: Rust }]), [MinItems(1), MaxItems(2)]),
 	tags: Form.list("tags", Value.text([Trim, MaxLength(5)]), []),
 }.Form
 
-expect profile.parse(posted([("age", " "), ("topics", "roc")])) == Ok({ age: Err(Missing), site: "", topics: [Roc], tags: [] })
-expect profile.parse(posted([("age", "40"), ("site", "https://roc-lang.org"), ("topics", "roc"), ("topics", "zig"), ("tags", "a"), ("tags", ""), ("tags", "b")])) == Ok({ age: Ok(40), site: "https://roc-lang.org", topics: [Roc, Zig], tags: ["a", "b"] })
-expect codes(profile.parse(posted([("age", "9"), ("site", "roc-lang.org")]))) == [("age", TooSmall(18.0)), ("site", NotUrl), ("topics", TooFew(1))]
-expect codes(profile.parse(posted([("topics", "roc"), ("topics", "go"), ("topics", "zig"), ("topics", "rust")]))) == [("topics[1]", NotOneOf(["roc", "zig", "rust"])), ("topics", TooMany(2))]
-expect codes(profile.parse(posted([("topics", "roc"), ("tags", ""), ("tags", "toolong")]))) == [("tags[1]", TooLong(5))]
+expect profile.parse([{ name: "age", value: " " }, { name: "topics", value: "roc" }]) == Ok({ age: Err(Missing), site: "", topics: [Roc], tags: [] })
+expect profile.parse([{ name: "age", value: "40" }, { name: "site", value: "https://roc-lang.org" }, { name: "topics", value: "roc" }, { name: "topics", value: "zig" }, { name: "tags", value: "a" }, { name: "tags", value: "" }, { name: "tags", value: "b" }]) == Ok({ age: Ok(40), site: "https://roc-lang.org", topics: [Roc, Zig], tags: ["a", "b"] })
+expect codes(profile.parse([{ name: "age", value: "9" }, { name: "site", value: "roc-lang.org" }])) == [{ name: "age", value: TooSmall(18.0) }, { name: "site", value: NotUrl }, { name: "topics", value: TooFew(1) }]
+expect codes(profile.parse([{ name: "topics", value: "roc" }, { name: "topics", value: "go" }, { name: "topics", value: "zig" }, { name: "topics", value: "rust" }])) == [{ name: "topics[1]", value: NotOneOf(["roc", "zig", "rust"]) }, { name: "topics", value: TooMany(2) }]
+expect codes(profile.parse([{ name: "topics", value: "roc" }, { name: "tags", value: "" }, { name: "tags", value: "toolong" }])) == [{ name: "tags[1]", value: TooLong(5) }]
 
 # Checks, changes, messages.
 username : Form(Str)
 username = Form.text("username", [Trim, Required]).check(|name| name != "admin", Custom("taken", "That name is taken"))
 
-expect codes(username.parse(posted([("username", "admin")]))) == [("username", Custom("taken", "That name is taken"))]
-expect codes(username.parse(posted([]))) == [("username", Required)]
-expect Form.text("zip", [Matches("\\d{5}")]).message("Enter five digits").issues(posted([("zip", "123")])) == [{ field: "zip", code: NoMatch("\\d{5}"), message: "Enter five digits" }]
-expect Form.int("n", []).map(|n| n + 1).parse(posted([("n", "1")])) == Ok(2)
-expect codes(Form.int("n", []).try_map(|n| if (n % 2 == 0) Ok(n // 2) else Err(Custom("even", "Enter an even number"))).parse(posted([("n", "3")]))) == [("n", Custom("even", "Enter an even number"))]
-expect codes(({ a: Form.always(1), b: Form.always(2) }.Form).check(|r| r.a > r.b, Custom("order", "a after b")).parse([])) == [("", Custom("order", "a after b"))]
+expect codes(username.parse([{ name: "username", value: "admin" }])) == [{ name: "username", value: Custom("taken", "That name is taken") }]
+expect codes(username.parse([])) == [{ name: "username", value: Required }]
+expect Form.text("zip", [Matches("\\d{5}")]).message("Enter five digits").issues([{ name: "zip", value: "123" }]) == [{ field: "zip", code: NoMatch("\\d{5}"), message: "Enter five digits" }]
+expect Form.int("n", []).map(|n| n + 1).parse([{ name: "n", value: "1" }]) == Ok(2)
+expect codes(Form.int("n", []).try_map(|n| if (n % 2 == 0) Ok(n // 2) else Err(Custom("even", "Enter an even number"))).parse([{ name: "n", value: "3" }])) == [{ name: "n", value: Custom("even", "Enter an even number") }]
+expect codes(({ a: Form.always(1), b: Form.always(2) }.Form).check(|r| r.a > r.b, Custom("order", "a after b")).parse([])) == [{ name: "", value: Custom("order", "a after b") }]
 
 # What a browser and an OpenAPI document are told.
 expect signup.attributes("email") == { type: "email", required: Bool.True, minlength: "", maxlength: "", pattern: "", min: "", max: "", step: "" }
@@ -441,7 +437,7 @@ expect signup.json_schema() == "{\"type\":\"object\",\"properties\":{\"name\":{\
 expect profile.json_schema() == "{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\",\"minimum\":18},\"site\":{\"type\":\"string\",\"format\":\"uri\"},\"topics\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"roc\",\"zig\",\"rust\"]},\"minItems\":1,\"maxItems\":2},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"maxLength\":5}}},\"required\":[\"topics\"]}"
 
 # A form's body.
-expect Form.decode("name=Ada+L&plan=a%26b&empty=&bare&x=%E2%9C%93") == posted([("name", "Ada L"), ("plan", "a&b"), ("empty", ""), ("bare", ""), ("x", "✓")])
+expect Form.decode("name=Ada+L&plan=a%26b&empty=&bare&x=%E2%9C%93") == [{ name: "name", value: "Ada L" }, { name: "plan", value: "a&b" }, { name: "empty", value: "" }, { name: "bare", value: "" }, { name: "x", value: "✓" }]
 expect Form.decode("") == []
-expect Form.decode("pct=100%25&odd=%zz") == posted([("pct", "100%"), ("odd", "%zz")])
-expect Form.decode("sign=%+f") == posted([("sign", "% f")])
+expect Form.decode("pct=100%25&odd=%zz") == [{ name: "pct", value: "100%" }, { name: "odd", value: "%zz" }]
+expect Form.decode("sign=%+f") == [{ name: "sign", value: "% f" }]

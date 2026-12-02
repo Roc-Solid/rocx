@@ -103,7 +103,7 @@ view! = |_|
 			</p>
 			<Code
 				title="Minutes, to the team"
-				source={"Email.send!({\n\tto: \"Ada <ada@example.com>, \\\"Lovelace, Grace\\\" <grace@example.com>\",\n\tcc: [\"lin@example.com\"],\n\tbcc: [\"archive@example.com\"],\n\treply_to: \"team@example.com\",\n\theaders: [(\"List-Unsubscribe\", \"<https://example.com/unsubscribe?t=\${token}>\")],\n\tsubject: \"Minutes\",\n\ttext: minutes,\n})"}
+				source={"Email.send!({\n\tto: \"Ada <ada@example.com>, \\\"Lovelace, Grace\\\" <grace@example.com>\",\n\tcc: [\"lin@example.com\"],\n\tbcc: [\"archive@example.com\"],\n\treply_to: \"team@example.com\",\n\theaders: [{ name: \"List-Unsubscribe\", value: \"<https://example.com/unsubscribe?t=\${token}>\" }],\n\tsubject: \"Minutes\",\n\ttext: minutes,\n})"}
 				numbers={Bool.False}
 			/>
 			<TableWrap>
@@ -115,7 +115,7 @@ view! = |_|
 						<tr><td><code>cc : List(Str)</code></td><td><code>[]</code></td><td>more who see it, in its <code>Cc</code> header; each item one address or several</td></tr>
 						<tr><td><code>bcc : List(Str)</code></td><td><code>[]</code></td><td>more who get it, named in no header: only the SMTP server is told, so no recipient sees them</td></tr>
 						<tr><td><code>reply_to : Str</code></td><td><code>""</code></td><td>where a reply goes; <code>""</code>: to the sender</td></tr>
-						<tr><td><code>{"headers : List((Str, Str))"}</code></td><td><code>[]</code></td><td>your own headers, such as <code>List-Unsubscribe</code></td></tr>
+						<tr><td><code>{"headers : List({ name : Str, value : Str })"}</code></td><td><code>[]</code></td><td>your own headers, such as <code>List-Unsubscribe</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -248,7 +248,7 @@ view! = |_|
 			<Heading id="reference">Reference</Heading>
 			<Code
 				title="Email"
-				source={"Email.Message := {\n\tto : Str,                          # one address, or several separated by commas\n\tsubject : Str,\n\ttext : Str,\n\thtml : Str ?? \"\",                  # \"\": text alone\n\tcc : List(Str) ?? [],              # each item one address or several, as `to`\n\tbcc : List(Str) ?? [],             # as `cc`; named in no header\n\treply_to : Str ?? \"\",              # \"\": replies go to who it is from\n\theaders : List((Str, Str)) ?? [],  # your own: (\"List-Unsubscribe\", \"<https://…>\")\n}\nEmail.send! : Email.Message => Try({}, [EmailErr(Str)])\n\nEmail.Options := {\n\tfrom : Str ?? \"\",                              # unless MAIL_FROM is set; \"\": \"rocx <rocx@localhost>\"\n\tsmtp_url! : (() => Str) ?? (reads SMTP_URL),   # \"\": no SMTP server: --dev and --debug only\n}\nEmail.plugin : Email.Options -> Plugin.Value(context)"}
+				source={"Email.Message := {\n\tto : Str,                          # one address, or several separated by commas\n\tsubject : Str,\n\ttext : Str,\n\thtml : Str ?? \"\",                  # \"\": text alone\n\tcc : List(Str) ?? [],              # each item one address or several, as `to`\n\tbcc : List(Str) ?? [],             # as `cc`; named in no header\n\treply_to : Str ?? \"\",              # \"\": replies go to who it is from\n\theaders : List({ name : Str, value : Str }) ?? [],  # your own: { name: \"List-Unsubscribe\", value: \"<https://…>\" }\n}\nEmail.send! : Email.Message => Try({}, [EmailErr(Str)])\n\nEmail.Options := {\n\tfrom : Str ?? \"\",                              # unless MAIL_FROM is set; \"\": \"rocx <rocx@localhost>\"\n\tsmtp_url! : (() => Str) ?? (reads SMTP_URL),   # \"\": no SMTP server: --dev and --debug only\n}\nEmail.plugin : Email.Options -> Plugin.Value(context)"}
 				numbers={Bool.False}
 			/>
 

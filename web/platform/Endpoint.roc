@@ -176,17 +176,17 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 			}
 		}
 
-	## The endpoint, asked with a query, its pairs of names and values, each encoded
-	## (`Search.text`): `Api.get_notes({}).with_query([("q", query!())])` asks `/api/notes?q=…`. The
+	## The endpoint, asked with a query, its names and values each encoded (`Search.text`):
+	## `Api.get_notes({}).with_query([{ name: "q", value: query!() }])` asks `/api/notes?q=…`. The
 	## page's own query is `use_search_params!().all!()`, to read the data for what it shows. Its
-	## handler reads it as `request.query` (`Search.pairs` gives its pairs back). It replaces a query
-	## the URL had; no pairs leave the endpoint as it was.
+	## handler reads it as `request.query` (`Search.pairs` gives its names and values back). It
+	## replaces a query the URL had; an empty list leaves the endpoint as it was.
 	##
 	## A form's fields given ahead of time (Solid Router's `action.with`) are a query too: the form's
-	## `action` is `Endpoint.url_of(toggle.with_query([("id", todo.id.to_str())]))`, which the
-	## endpoint reads before the form's own fields, with JavaScript or without. Its submissions are
+	## `action` is `Endpoint.url_of(toggle.with_query([{ name: "id", value: todo.id.to_str() }]))`,
+	## which the endpoint reads before the form's own fields, with JavaScript or without. Its submissions are
 	## the endpoint's (`use_submission!(toggle)`): the runtime keeps a form's by its URL's path.
-	with_query : Endpoint(context, arg, result), List((Str, Str)) -> Endpoint(context, arg, result)
+	with_query : Endpoint(context, arg, result), List({ name : Str, value : Str }) -> Endpoint(context, arg, result)
 	with_query = |endpoint, pairs|
 		if pairs.is_empty() {
 			endpoint
@@ -775,7 +775,7 @@ is_form = |type| type == "application/x-www-form-urlencoded" or type == "multipa
 form_input : [Fields(List({ name : Str, value : Str })), Read(Str), Unread(Str)] -> Str
 form_input = |read|
 	match read {
-		Fields(fields) => Search.text(fields.map(|field| (field.name, field.value)))
+		Fields(fields) => Search.text(fields)
 		Read(json) => json
 		Unread(_) => ""
 	}
@@ -961,10 +961,10 @@ expect {
 	read.is_err()
 }
 expect Endpoint.url_of(Endpoint.bind(Endpoint.remote("POST", "/shout"), |_, _, said| Ok(Str.concat(said, "!")))) == "/shout"
-expect Endpoint.url_of(Endpoint.with_query(shout, [("weeks", "1")])) == "/shout?weeks=1"
-expect Endpoint.url_of(Endpoint.with_query(Endpoint.with_query(shout, [("weeks", "1")]), [("weeks", "2")])) == "/shout?weeks=2"
+expect Endpoint.url_of(Endpoint.with_query(shout, [{ name: "weeks", value: "1" }])) == "/shout?weeks=1"
+expect Endpoint.url_of(Endpoint.with_query(Endpoint.with_query(shout, [{ name: "weeks", value: "1" }]), [{ name: "weeks", value: "2" }])) == "/shout?weeks=2"
 expect Endpoint.url_of(Endpoint.with_query(shout, [])) == "/shout"
-expect Endpoint.url_of(shout.with_query([("q", "tea & cake"), ("tag", "a/b")])) == "/shout?q=tea%20%26%20cake&tag=a%2Fb"
+expect Endpoint.url_of(shout.with_query([{ name: "q", value: "tea & cake" }, { name: "tag", value: "a/b" }])) == "/shout?q=tea%20%26%20cake&tag=a%2Fb"
 expect input_of(Server.from_http("POST", "/shout", "content-type: application/json", "\"hi\"".to_utf8())) == Read("\"hi\"")
 expect input_of(Server.from_http("POST", "/shout", "Content-Type: application/merge-patch+json; charset=utf-8", "{}".to_utf8())) == Read("{}")
 expect input_of(Server.from_http("POST", "/shout", "content-type: application/x-www-form-urlencoded", "said=hi".to_utf8())) == Fields([{ name: "said", value: "hi" }])
@@ -1031,7 +1031,7 @@ expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age",
 expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age", value: "12" }]) == Err("[{\"field\":\"age\",\"message\":\"Enter 18 or more\"}]")
 expect Endpoint.checked_schema(signing) == Ok("{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\",\"minimum\":18}}}")
 expect Endpoint.checked_schema(shout) == Err(Unchecked)
-expect Endpoint.url_of(Endpoint.with_query(signing, [("x", "1")])) == "/sign?x=1"
+expect Endpoint.url_of(Endpoint.with_query(signing, [{ name: "x", value: "1" }])) == "/sign?x=1"
 expect Endpoint.refused(Json(422, "[]")) == (422, "[]")
 expect Endpoint.refused(Failed("no such table: notes")) == (500, "Internal server error")
 expect refusal_answer(Failed("no such table: notes")).headers == [{ name: "content-type", value: "text/plain; charset=utf-8" }]

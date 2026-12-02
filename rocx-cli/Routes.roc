@@ -3848,7 +3848,7 @@ Routes := [].{
 					"\t\t\t# The route that answers it (`/blog/[slug]`), for the middleware: what a metric groups requests by.",
 					"\t\t\trequest = { ..parsed, route: Routes.pattern(parsed.path) }",
 					"\t\t\t# The request's span is named by its route (`GET /blog/[slug]`), never its path (D-199).",
-					"\t\t\tTrace.set!([(\"http.route\", Text(request.route))])",
+					"\t\t\tTrace.set!([{ name: \"http.route\", value: Text(request.route) }])",
 					"\t\t\t# The end of a channel's subscription, as the host tells it: its route's `on_close!`, outside",
 					"\t\t\t# the middleware (a subscriber refused at a beat ends too).",
 					"\t\t\tif (Endpoint.channel_asked(request) == \"close\") {",

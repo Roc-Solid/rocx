@@ -261,10 +261,10 @@ view! = |_|
 						<tr><td><code>ordering : List(Str)</code></td><td>its key, newest first</td><td>the list's order; <code>-</code> for descending: <code>["-published_at", "title"]</code>. A click on a heading sorts by that column instead</td></tr>
 						<tr><td><code>read_only : List(Str)</code></td><td>none</td><td>columns shown on the form, never written</td></tr>
 						<tr><td><code>hidden : List(Str)</code></td><td>none</td><td>columns never read, shown or written, such as a password's hash</td></tr>
-						<tr><td><code>labels : List((Str, Str))</code></td><td>each column's name, made readable</td><td>what to call its columns: <code>[("email", "Email address")]</code></td></tr>
+						<tr><td><code>{"labels : List({ name : Str, value : Str })"}</code></td><td>each column's name, made readable</td><td>what to call its columns, each by its name: <code>{"[{ name: \"email\", value: \"Email address\" }]"}</code></td></tr>
 						<tr><td><code>title : Str</code></td><td>its first text column that isn't its key, else its key</td><td>the column that names a row: the heading of its page, and its name in a foreign key's select</td></tr>
 						<tr><td><code>per_page : U64</code></td><td>50</td><td>rows a page</td></tr>
-						<tr><td><code>widgets : List((Str, Widget.Kind))</code></td><td>the column's type's</td><td>another input for a column: <code>[("body", LongText)]</code></td></tr>
+						<tr><td><code>{"widgets : List({ name : Str, value : Widget.Kind })"}</code></td><td>the column's type's</td><td>another input for a column, by its name: <code>{"[{ name: \"body\", value: LongText }]"}</code></td></tr>
 						<tr><td><code>create : Bool</code>, <code>delete : Bool</code></td><td><code>Bool.True</code></td><td>whether rows may be added or deleted here</td></tr>
 					</tbody>
 				</table>

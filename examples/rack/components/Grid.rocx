@@ -128,7 +128,7 @@ Grid := [].{
 						Last => intl.t("grid.last", [])
 						_ => ""
 					}
-				tile = if (cell.blank) intl.t("grid.blank", [("letter", Text(cell.letter))]) else intl.t("grid.tile", [("letter", Text(cell.letter)), ("points", Int(cell.points.to_i64_wrap()))])
+				tile = if (cell.blank) intl.t("grid.blank", [{ name: "letter", value: Text(cell.letter) }]) else intl.t("grid.tile", [{ name: "letter", value: Text(cell.letter) }, { name: "points", value: Int(cell.points.to_i64_wrap()) }])
 				"${tile}${kind}"
 			} else {
 				match cell.bonus {

@@ -18,7 +18,7 @@ import Catalog
 ##     intl.currency(19.99, "EUR")                       # "€19.99"       "19,99 €"
 ##     intl.date(moment, Long)                           # "November 21, 2026"   "21 listopada 2026"
 ##     intl.relative(-3, Day)                            # "3 days ago"   "3 dni temu"
-##     intl.t("cart.items", [("count", Int(3))])         # "3 items"      "3 produkty"
+##     intl.t("cart.items", [{ name: "count", value: Int(3) }])         # "3 items"      "3 produkty"
 ##
 ## The server and the browser run the same Roc on the same data, so a page renders the same text
 ## in both, and hydrates without a difference.
@@ -169,7 +169,7 @@ Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
 
 	## The catalog's message for `key`, in this locale (or what it falls back to, or the default),
 	## with `args` put in. A key no set has is shown as itself, so it is seen and fixed.
-	t : Intl, Str, List((Str, Message.Arg)) -> Str
+	t : Intl, Str, List({ name : Str, value : Message.Arg }) -> Str
 	t = |intl, key, args|
 		match intl.catalog.find(Locale.of(intl.data.tag), key) {
 			Ok(message) => Message.format(message, intl.data, intl.offset, args)
@@ -180,9 +180,9 @@ Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
 	translated : Intl, Str -> Bool
 	translated = |intl, key| intl.catalog.has_key(Locale.of(intl.data.tag), key)
 
-	## An ICU message given here, not from the catalog: `intl.format("{n, plural, one {# day} other {# days}}", [("n", Int(2))])`.
+	## An ICU message given here, not from the catalog: `intl.format("{n, plural, one {# day} other {# days}}", [{ name: "n", value: Int(2) }])`.
 	## One that can't be read is shown as written.
-	format : Intl, Str, List((Str, Message.Arg)) -> Str
+	format : Intl, Str, List({ name : Str, value : Message.Arg }) -> Str
 	format = |intl, source, args|
 		match Message.parse(source) {
 			Ok(message) => Message.format(message, intl.data, intl.offset, args)
@@ -192,7 +192,7 @@ Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
 	## A validation error's words: `t("validation.${code}", args)`. The contract with
 	## `packages/forms` (or any validator): an error is a code and its arguments, and
 	## `Validation.catalog` has the words for the common codes.
-	error : Intl, { code : Str, args : List((Str, Message.Arg)) } -> Str
+	error : Intl, { code : Str, args : List({ name : Str, value : Message.Arg }) } -> Str
 	error = |intl, problem| Intl.t(intl, "validation.${problem.code}", problem.args)
 
 	## A form's issue in this locale, from packages/forms' `Issues.key(code)` and
@@ -200,7 +200,7 @@ Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
 	## `"Wpisz co najmniej 3 znaki"` in Polish. Numbers in the params are read as numbers (for
 	## plurals, and written as the locale writes them), ISO dates as days.
 	issue : Intl, Str, List({ name : Str, value : Str }) -> Str
-	issue = |intl, key, params| Intl.error(intl, { code: key, args: params.map(|param| (param.name, Text(param.value))) })
+	issue = |intl, key, params| Intl.error(intl, { code: key, args: params.map(|param| { name: param.name, value: Text(param.value) }) })
 }
 
 # --- Tests: each locale against Node's Intl (ICU 78, CLDR 48) with the same inputs.
@@ -327,24 +327,24 @@ expect Intl.new(Locales.pl).ago(late - 3 * 3600000, late) == "3 godziny temu"
 expect Intl.new(Locales.cs).relative(-2, Hour) == "před 2 hodinami"
 expect Intl.new(Locales.ar).relative(2, Hour) == "خلال ساعتين"
 expect Intl.new(Locales.fr).relative_day(0) == "aujourd’hui"
-expect Intl.new(Locales.en).format("{n, plural, one {# day} other {# days}} left", [("n", Int(2))]) == "2 days left"
+expect Intl.new(Locales.en).format("{n, plural, one {# day} other {# days}} left", [{ name: "n", value: Int(2) }]) == "2 days left"
 expect Intl.new(Locales.en).format("{broken", []) == "{broken"
 
 words : Catalog
 words = Catalog.new(
 	"en",
 	[
-		("en", [("cart.items", "{count, plural, =0 {Your cart is empty} one {# item} other {# items}}"), ("colour", "Color")]),
-		("en-GB", [("colour", "Colour")]),
-		("pl", [("cart.items", "{count, plural, =0 {Koszyk jest pusty} one {# produkt} few {# produkty} other {# produktów}}")]),
+		{ locale: "en", messages: [{ name: "cart.items", value: "{count, plural, =0 {Your cart is empty} one {# item} other {# items}}" }, { name: "colour", value: "Color" }] },
+		{ locale: "en-GB", messages: [{ name: "colour", value: "Colour" }] },
+		{ locale: "pl", messages: [{ name: "cart.items", value: "{count, plural, =0 {Koszyk jest pusty} one {# produkt} few {# produkty} other {# produktów}}" }] },
 	],
 )
 
-expect Intl.choose(supported, [Locale.of("pl-PL")]).with_catalog(words).t("cart.items", [("count", Int(3))]) == "3 produkty"
-expect Intl.choose(supported, [Locale.of("pl-PL")]).with_catalog(words).t("cart.items", [("count", Int(25))]) == "25 produktów"
-expect Intl.new(Locales.en).with_catalog(words).t("cart.items", [("count", Int(0))]) == "Your cart is empty"
+expect Intl.choose(supported, [Locale.of("pl-PL")]).with_catalog(words).t("cart.items", [{ name: "count", value: Int(3) }]) == "3 produkty"
+expect Intl.choose(supported, [Locale.of("pl-PL")]).with_catalog(words).t("cart.items", [{ name: "count", value: Int(25) }]) == "25 produktów"
+expect Intl.new(Locales.en).with_catalog(words).t("cart.items", [{ name: "count", value: Int(0) }]) == "Your cart is empty"
 expect Intl.new(Locales.en_gb).with_catalog(words).t("colour", []) == "Colour"
-expect Intl.new(Locales.en_gb).with_catalog(words).t("cart.items", [("count", Int(1))]) == "1 item"
+expect Intl.new(Locales.en_gb).with_catalog(words).t("cart.items", [{ name: "count", value: Int(1) }]) == "1 item"
 expect Intl.new(Locales.pl).with_catalog(words).t("colour", []) == "Color"
 expect Intl.new(Locales.de).with_catalog(words).t("no.such.key", []) == "no.such.key"
 expect Intl.new(Locales.pl).with_catalog(words).translated("cart.items")

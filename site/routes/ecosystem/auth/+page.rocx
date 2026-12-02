@@ -812,7 +812,7 @@ view! = |_|
 			/>
 			<Code
 				title="Auth.Provider"
-				source={"Auth.Provider : {\n\tname : Str,                                 # its routes: /auth/<name>, /auth/<name>/callback\n\tlabel : Str,                                # for your button\n\tflow : [Oidc(List(Str)), GitHub(Str)],      # the ID token's issuers, or GitHub's API\n\tauthorize_url : Str,\n\ttoken_url : Str,\n\tscopes : List(Str),\n\tparams : List((Str, Str)),                  # more for its authorization endpoint\n\tclient_id! : () => Str,                     # the client's id, called once as the server starts\n\tclient_secret! : () => Str,                 # and its secret\n\tkeys_url : Str,                             # its signing keys (a JWK Set): a phone's ID tokens checked by them; \"\" none\n}"}
+				source={"Auth.Provider : {\n\tname : Str,                                 # its routes: /auth/<name>, /auth/<name>/callback\n\tlabel : Str,                                # for your button\n\tflow : [Oidc(List(Str)), GitHub(Str)],      # the ID token's issuers, or GitHub's API\n\tauthorize_url : Str,\n\ttoken_url : Str,\n\tscopes : List(Str),\n\tparams : List({ name : Str, value : Str }),                  # more for its authorization endpoint\n\tclient_id! : () => Str,                     # the client's id, called once as the server starts\n\tclient_secret! : () => Str,                 # and its secret\n\tkeys_url : Str,                             # its signing keys (a JWK Set): a phone's ID tokens checked by them; \"\" none\n}"}
 				numbers={Bool.False}
 			/>
 			<h3 id="modules">Its other modules</h3>

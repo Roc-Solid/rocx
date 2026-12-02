@@ -129,10 +129,10 @@ Mcp := [].{
 		Rpc.notification(
 			"notifications/progress",
 			JsonValue.object_of([
-				("progressToken", Ok(running.progress ?? Null)),
-				("progress", Ok(JsonValue.uint(done))),
-				("total", if (total == 0) Err(Absent) else Ok(JsonValue.uint(total))),
-				("message", JsonValue.text_unless_empty(message)),
+				{ name: "progressToken", value: Ok(running.progress ?? Null) },
+				{ name: "progress", value: Ok(JsonValue.uint(done)) },
+				{ name: "total", value: if (total == 0) Err(Absent) else Ok(JsonValue.uint(total)) },
+				{ name: "message", value: JsonValue.text_unless_empty(message) },
 			]),
 		)
 
@@ -248,7 +248,7 @@ origin_allowed = |server, incoming|
 era_of : Mcp.Incoming, { id : JsonValue, method : Str, params : JsonValue } -> Try(Mcp.Era, Mcp.Answer)
 era_of = |incoming, request| {
 	refused = |code, message, data| Err(json_answer(400, Rpc.error(Ok(request.id), { code: code, message: message, data: data })))
-	unsupported = |version| refused(Rpc.unsupported_version, "Unsupported protocol version", Ok(Object([("supported", Array(Mcp.versions.map(|known| String(known)))), ("requested", String(version))])))
+	unsupported = |version| refused(Rpc.unsupported_version, "Unsupported protocol version", Ok(Object([{ name: "supported", value: Array(Mcp.versions.map(|known| String(known))) }, { name: "requested", value: String(version) }])))
 	mismatch = |name, sent, body| refused(Rpc.header_mismatch, "Header mismatch: ${name} header value '${sent}' does not match body value '${body}'", Err(NoData))
 	meta = request.params.get("_meta") ?? Null
 	asked = header(incoming, "mcp-protocol-version")
@@ -318,10 +318,10 @@ answer = |server, incoming, era, request| {
 			Ok(shown) => {
 				next =
 					match shown.next {
-						Ok(cursor) => [("nextCursor", String(cursor))]
+						Ok(cursor) => [{ name: "nextCursor", value: String(cursor) }]
 						Err(End) => []
 					}
-				answered([(key, Array(shown.items))].concat(next).concat(cached(era, server.ttl_ms, "public")))
+				answered([{ name: key, value: Array(shown.items) }].concat(next).concat(cached(era, server.ttl_ms, "public")))
 			}
 			Err(BadCursor) => failed(Rpc.invalid_params, "Invalid cursor")
 		}
@@ -334,13 +334,13 @@ answer = |server, incoming, era, request| {
 	match (era, request.method) {
 		(Current(_), "server/discover") =>
 			answered(
-				[("supportedVersions", Array(Mcp.versions.map(|known| String(known)))), ("capabilities", capabilities(server))]
+				[{ name: "supportedVersions", value: Array(Mcp.versions.map(|known| String(known))) }, { name: "capabilities", value: capabilities(server) }]
 					.concat(instructions(server))
 					.concat(cached(era, server.ttl_ms, "public"))
-					.append(("_meta", Object([(server_info_key, server_info(server))]))),
+					.append({ name: "_meta", value: Object([{ name: server_info_key, value: server_info(server) }]) }),
 			)
 		(Earlier(version), "initialize") =>
-			answered([("protocolVersion", String(version)), ("capabilities", capabilities(server)), ("serverInfo", server_info(server))].concat(instructions(server)))
+			answered([{ name: "protocolVersion", value: String(version) }, { name: "capabilities", value: capabilities(server) }, { name: "serverInfo", value: server_info(server) }].concat(instructions(server)))
 		(Earlier(_), "ping") => answered([])
 		(_, "tools/list") => listed(server.tools.map(Tool.to_json), "tools")
 		(_, "resources/list") => listed(server.resources.map(Resource.to_json), "resources")
@@ -420,18 +420,18 @@ answer = |server, incoming, era, request| {
 }
 
 ## A result as the era writes it: current MCP's says it is complete (`resultType`).
-complete : Mcp.Era, List((Str, JsonValue)) -> List((Str, JsonValue))
+complete : Mcp.Era, List({ name : Str, value : JsonValue }) -> List({ name : Str, value : JsonValue })
 complete = |era, fields|
 	match era {
-		Current(_) => [("resultType", String("complete"))].concat(fields)
+		Current(_) => [{ name: "resultType", value: String("complete") }].concat(fields)
 		Earlier(_) => fields
 	}
 
 ## How long a client may keep a result, and whether one client's may be another's (current MCP).
-cached : Mcp.Era, U64, Str -> List((Str, JsonValue))
+cached : Mcp.Era, U64, Str -> List({ name : Str, value : JsonValue })
 cached = |era, ttl_ms, scope|
 	match era {
-		Current(_) => [("ttlMs", JsonValue.uint(ttl_ms)), ("cacheScope", String(scope))]
+		Current(_) => [{ name: "ttlMs", value: JsonValue.uint(ttl_ms) }, { name: "cacheScope", value: String(scope) }]
 		Earlier(_) => []
 	}
 
@@ -448,17 +448,17 @@ capabilities : Mcp.Server(ctx) -> JsonValue
 capabilities = |server| {
 	offered = |yes| if (yes) Ok(Object([])) else Err(Absent)
 	JsonValue.object_of([
-		("tools", offered(!server.tools.is_empty())),
-		("resources", offered(!server.resources.is_empty() or !server.templates.is_empty())),
-		("prompts", offered(!server.prompts.is_empty())),
+		{ name: "tools", value: offered(!server.tools.is_empty()) },
+		{ name: "resources", value: offered(!server.resources.is_empty() or !server.templates.is_empty()) },
+		{ name: "prompts", value: offered(!server.prompts.is_empty()) },
 	])
 }
 
 server_info : Mcp.Server(ctx) -> JsonValue
-server_info = |server| JsonValue.object_of([("name", Ok(String(server.name))), ("title", JsonValue.text_unless_empty(server.title)), ("version", Ok(String(server.version)))])
+server_info = |server| JsonValue.object_of([{ name: "name", value: Ok(String(server.name)) }, { name: "title", value: JsonValue.text_unless_empty(server.title) }, { name: "version", value: Ok(String(server.version)) }])
 
-instructions : Mcp.Server(ctx) -> List((Str, JsonValue))
-instructions = |server| if (server.instructions.is_empty()) [] else [("instructions", String(server.instructions))]
+instructions : Mcp.Server(ctx) -> List({ name : Str, value : JsonValue })
+instructions = |server| if (server.instructions.is_empty()) [] else [{ name: "instructions", value: String(server.instructions) }]
 
 ## The page a cursor starts (none: the first), `size` long (0: all), and the cursor of the next, if
 ## there is one. A cursor is where its page starts; any other is refused.
@@ -516,7 +516,7 @@ tool_ran = |era, id, name, outcome|
 read_ran : Mcp.Era, JsonValue, Str, Try(List(Resource.Contents), [NotFound, Failed(Str)]) -> Mcp.Ran
 read_ran = |era, id, uri, read|
 	match read {
-		Ok(contents) => { answer: json_answer(200, Rpc.result(id, Object(complete(era, [("contents", Array(contents.map(Resource.contents_json)))].concat(cached(era, 0, "private")))))), failure: Err(NoFailure) }
+		Ok(contents) => { answer: json_answer(200, Rpc.result(id, Object(complete(era, [{ name: "contents", value: Array(contents.map(Resource.contents_json)) }].concat(cached(era, 0, "private")))))), failure: Err(NoFailure) }
 		Err(NotFound) => { answer: not_found(era, id, uri), failure: Err(NoFailure) }
 		Err(Failed(why)) => { answer: json_answer(200, Rpc.error(Ok(id), Rpc.fail(Rpc.internal_error, "Reading ${uri} failed"))), failure: Ok("Reading ${uri} failed: ${why}") }
 	}
@@ -529,7 +529,7 @@ not_found = |era, id, uri| {
 			Current(_) => Rpc.invalid_params
 			Earlier(_) => -32002
 		}
-	json_answer(200, Rpc.error(Ok(id), { code: code, message: "Resource not found", data: Ok(Object([("uri", String(uri))])) }))
+	json_answer(200, Rpc.error(Ok(id), { code: code, message: "Resource not found", data: Ok(Object([{ name: "uri", value: String(uri) }])) }))
 }
 
 ## The answer to a `prompts/get`: its messages, or why it can't make them (an argument it can't use).
@@ -602,13 +602,13 @@ example = {
 
 ## A request of current MCP: its method, the name `Mcp-Name` repeats (`""` for none), its params
 ## (an object's fields, `_meta` added), and headers changed (`""` drops one).
-current_request : Str, Str, List((Str, JsonValue)), List((Str, Str)) -> Mcp.Incoming
+current_request : Str, Str, List({ name : Str, value : JsonValue }), List({ name : Str, value : Str }) -> Mcp.Incoming
 current_request = |method, name, params, changed| {
-	meta = Object([(version_key, String("2026-07-28")), ("io.modelcontextprotocol/clientInfo", Object([("name", String("ExampleClient")), ("version", String("1.0.0"))])), (capabilities_key, Object([]))])
-	body = JsonValue.to_str(Object([("jsonrpc", String("2.0")), ("id", Number("1")), ("method", String(method)), ("params", Object(params.append(("_meta", meta))))]))
-	usual = [("content-type", "application/json"), ("accept", "application/json, text/event-stream"), ("mcp-protocol-version", "2026-07-28"), ("mcp-method", method)].concat(if (name.is_empty()) [] else [("mcp-name", name)])
-	headers = usual.keep_if(|(key, _)| !changed.any(|(other, _)| other == key)).concat(changed.keep_if(|(_, value)| !value.is_empty()))
-	{ method: "POST", headers: headers.map(|(key, value)| { name: key, value: value }), body: body }
+	meta = Object([{ name: version_key, value: String("2026-07-28") }, { name: "io.modelcontextprotocol/clientInfo", value: Object([{ name: "name", value: String("ExampleClient") }, { name: "version", value: String("1.0.0") }]) }, { name: capabilities_key, value: Object([]) }])
+	body = JsonValue.to_str(Object([{ name: "jsonrpc", value: String("2.0") }, { name: "id", value: Number("1") }, { name: "method", value: String(method) }, { name: "params", value: Object(params.append({ name: "_meta", value: meta })) }]))
+	usual = [{ name: "content-type", value: "application/json" }, { name: "accept", value: "application/json, text/event-stream" }, { name: "mcp-protocol-version", value: "2026-07-28" }, { name: "mcp-method", value: method }].concat(if (name.is_empty()) [] else [{ name: "mcp-name", value: name }])
+	headers = usual.keep_if(|usual_one| !changed.any(|other| other.name == usual_one.name)).concat(changed.keep_if(|given| !given.value.is_empty()))
+	{ method: "POST", headers: headers, body: body }
 }
 
 ## A request of earlier MCP: its body, and its `MCP-Protocol-Version` (`""` for none).
@@ -648,7 +648,7 @@ expect {
 }
 
 ## Versions: one the server doesn't speak (the spec's example), and `_meta` without capabilities.
-expect replied(current_request("tools/list", "", [], [("mcp-protocol-version", "1900-01-01")])) == Replied(400, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32020,\"message\":\"Header mismatch: MCP-Protocol-Version header value '1900-01-01' does not match body value '2026-07-28'\"}}")
+expect replied(current_request("tools/list", "", [], [{ name: "mcp-protocol-version", value: "1900-01-01" }])) == Replied(400, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32020,\"message\":\"Header mismatch: MCP-Protocol-Version header value '1900-01-01' does not match body value '2026-07-28'\"}}")
 expect {
 	body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"1900-01-01\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
 	replied({ method: "POST", headers: [{ name: "mcp-protocol-version", value: "1900-01-01" }, { name: "mcp-method", value: "tools/list" }], body: body })
@@ -664,10 +664,10 @@ expect (result_of(earlier_request("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"to
 
 ## Headers that don't repeat the body: the method, the tool's name (sent in Base64 when it isn't
 ## plain ASCII, as `Mcp-Name: =?base64?…?=`).
-expect (result_of(current_request("tools/list", "", [], [("mcp-method", "prompts/list")]))).get("code") == Ok(Number("-32020"))
-expect (result_of(current_request("tools/list", "", [], [("mcp-method", "")]))).get("code") == Ok(Number("-32020"))
-expect (result_of(current_request("tools/call", "shout", [("name", String("add")), ("arguments", Object([]))], []))).get("message") == Ok(String("Header mismatch: Mcp-Name header value 'shout' does not match body value 'add'"))
-expect replied(current_request("tools/call", "=?base64?YWRk?=", [("name", String("add")), ("arguments", Object([("a", Number("1")), ("b", Number("2"))]))], [])) == Runs("tools/call", "add", Bool.False)
+expect (result_of(current_request("tools/list", "", [], [{ name: "mcp-method", value: "prompts/list" }]))).get("code") == Ok(Number("-32020"))
+expect (result_of(current_request("tools/list", "", [], [{ name: "mcp-method", value: "" }]))).get("code") == Ok(Number("-32020"))
+expect (result_of(current_request("tools/call", "shout", [{ name: "name", value: String("add") }, { name: "arguments", value: Object([]) }], []))).get("message") == Ok(String("Header mismatch: Mcp-Name header value 'shout' does not match body value 'add'"))
+expect replied(current_request("tools/call", "=?base64?YWRk?=", [{ name: "name", value: String("add") }, { name: "arguments", value: Object([{ name: "a", value: Number("1") }, { name: "b", value: Number("2") }]) }], [])) == Runs("tools/call", "add", Bool.False)
 
 ## Lists, a page at a time (`page_size: 1`): the cursor of the next page, then none.
 expect {
@@ -676,32 +676,32 @@ expect {
 		== "{\"resultType\":\"complete\",\"tools\":[{\"name\":\"add\",\"description\":\"Adds two numbers\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"integer\"},\"b\":{\"type\":\"integer\"}},\"required\":[\"a\",\"b\"]},\"annotations\":{\"readOnlyHint\":true}}],\"nextCursor\":\"1\",\"ttlMs\":300000,\"cacheScope\":\"public\"}"
 }
 expect {
-	listed = result_of(current_request("tools/list", "", [("cursor", String("1"))], []))
+	listed = result_of(current_request("tools/list", "", [{ name: "cursor", value: String("1") }], []))
 	(listed.get("tools") ?? Null).to_str().starts_with("[{\"name\":\"shout\"") and listed.get("nextCursor") == Err(Missing)
 }
-expect (result_of(current_request("tools/list", "", [("cursor", String("nine"))], []))).get("message") == Ok(String("Invalid cursor"))
+expect (result_of(current_request("tools/list", "", [{ name: "cursor", value: String("nine") }], []))).get("message") == Ok(String("Invalid cursor"))
 expect JsonValue.to_str(result_of(current_request("resources/templates/list", "", [], []))) == "{\"resultType\":\"complete\",\"resourceTemplates\":[{\"uriTemplate\":\"notes://note/{id}\",\"name\":\"note\"}],\"ttlMs\":300000,\"cacheScope\":\"public\"}"
 expect (result_of(current_request("prompts/list", "", [], []))).get("prompts").map_ok(|found| found.to_str().contains("\"required\":true")) == Ok(Bool.True)
 
 ## `tools/call`: an unknown tool and arguments that aren't an object are JSON-RPC errors; arguments
 ## that don't fit go back to the model, as a tool error; ones that fit, to run. A tool that reports
 ## progress streams, for a client that asks (a `progressToken`).
-expect (result_of(current_request("tools/call", "nope", [("name", String("nope"))], []))).get("message") == Ok(String("Unknown tool: nope"))
-expect (result_of(current_request("tools/call", "add", [("name", String("add")), ("arguments", Array([]))], []))).get("code") == Ok(Number("-32602"))
+expect (result_of(current_request("tools/call", "nope", [{ name: "name", value: String("nope") }], []))).get("message") == Ok(String("Unknown tool: nope"))
+expect (result_of(current_request("tools/call", "add", [{ name: "name", value: String("add") }, { name: "arguments", value: Array([]) }], []))).get("code") == Ok(Number("-32602"))
 expect {
-	refused = result_of(current_request("tools/call", "add", [("name", String("add")), ("arguments", Object([("a", String("one"))]))], []))
+	refused = result_of(current_request("tools/call", "add", [{ name: "name", value: String("add") }, { name: "arguments", value: Object([{ name: "a", value: String("one") }]) }], []))
 	refused.get("isError") == Ok(Boolean(Bool.True)) and refused.get("resultType") == Ok(String("complete"))
 }
-expect replied(current_request("tools/call", "shout", [("name", String("shout")), ("arguments", Object([("input", String("hi"))]))], [])) == Runs("tools/call", "shout", Bool.False)
+expect replied(current_request("tools/call", "shout", [{ name: "name", value: String("shout") }, { name: "arguments", value: Object([{ name: "input", value: String("hi") }]) }], [])) == Runs("tools/call", "shout", Bool.False)
 expect {
-	asked = current_request("tools/call", "shout", [("name", String("shout")), ("arguments", Object([("input", String("hi"))]))], [])
+	asked = current_request("tools/call", "shout", [{ name: "name", value: String("shout") }, { name: "arguments", value: Object([{ name: "input", value: String("hi") }]) }], [])
 	with_token = { ..asked, body: asked.body.replace_first("\"_meta\":{", "\"_meta\":{\"progressToken\":\"p1\",") }
 	replied(with_token) == Runs("tools/call", "shout", Bool.True)
 }
 
 ## What running a tool comes to, as its answer: its result; its failure, kept out of the answer.
 expect {
-	ran = tool_ran(Current("2026-07-28"), Number("4"), "add", Tool.structured(Object([("sum", Number("3"))])))
+	ran = tool_ran(Current("2026-07-28"), Number("4"), "add", Tool.structured(Object([{ name: "sum", value: Number("3") }])))
 	ran.answer.body == "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"sum\\\":3}\"}],\"structuredContent\":{\"sum\":3}}}" and ran.failure == Err(NoFailure)
 }
 expect {
@@ -711,9 +711,9 @@ expect {
 
 ## `resources/read`: a resource of its own URI, one a template matches, and none (the spec's
 ## example error, with the URI).
-expect replied(current_request("resources/read", "notes://index", [("uri", String("notes://index"))], [])) == Runs("resources/read", "notes://index", Bool.False)
-expect replied(current_request("resources/read", "notes://note/1", [("uri", String("notes://note/1"))], [])) == Runs("resources/read", "notes://note/1", Bool.False)
-expect replied(current_request("resources/read", "file:///nonexistent.txt", [("uri", String("file:///nonexistent.txt"))], [])) == Replied(200, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"Resource not found\",\"data\":{\"uri\":\"file:///nonexistent.txt\"}}}")
+expect replied(current_request("resources/read", "notes://index", [{ name: "uri", value: String("notes://index") }], [])) == Runs("resources/read", "notes://index", Bool.False)
+expect replied(current_request("resources/read", "notes://note/1", [{ name: "uri", value: String("notes://note/1") }], [])) == Runs("resources/read", "notes://note/1", Bool.False)
+expect replied(current_request("resources/read", "file:///nonexistent.txt", [{ name: "uri", value: String("file:///nonexistent.txt") }], [])) == Replied(200, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"Resource not found\",\"data\":{\"uri\":\"file:///nonexistent.txt\"}}}")
 expect (read_ran(Current("2026-07-28"), Number("5"), "notes://note/2", Err(NotFound))).answer.body.contains("\"code\":-32602,\"message\":\"Resource not found\"")
 expect
 	(read_ran(Earlier("2025-06-18"), Number("5"), "notes://note/1", Ok([Resource.contents("notes://note/1", "text/plain", Text("Buy milk"))]))).answer.body
@@ -721,9 +721,9 @@ expect
 expect (read_ran(Earlier("2025-11-25"), Number("5"), "notes://note/2", Err(NotFound))).answer.body.contains("\"code\":-32002")
 
 ## `prompts/get`: an unknown prompt, a missing argument, and one to get.
-expect (result_of(current_request("prompts/get", "nope", [("name", String("nope"))], []))).get("message") == Ok(String("Unknown prompt: nope"))
-expect (result_of(current_request("prompts/get", "summarize", [("name", String("summarize"))], []))).get("message") == Ok(String("Missing required argument: id"))
-expect replied(current_request("prompts/get", "summarize", [("name", String("summarize")), ("arguments", Object([("id", String("1"))]))], [])) == Runs("prompts/get", "summarize", Bool.False)
+expect (result_of(current_request("prompts/get", "nope", [{ name: "name", value: String("nope") }], []))).get("message") == Ok(String("Unknown prompt: nope"))
+expect (result_of(current_request("prompts/get", "summarize", [{ name: "name", value: String("summarize") }], []))).get("message") == Ok(String("Missing required argument: id"))
+expect replied(current_request("prompts/get", "summarize", [{ name: "name", value: String("summarize") }, { name: "arguments", value: Object([{ name: "id", value: String("1") }]) }], [])) == Runs("prompts/get", "summarize", Bool.False)
 expect (prompt_ran(Current("2026-07-28"), Number("2"), Ok({ description: "Code review prompt", messages: [Prompt.user("Please review this Python code")] }))).answer.body == "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"resultType\":\"complete\",\"description\":\"Code review prompt\",\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":\"Please review this Python code\"}}]}}"
 
 ## No such method: 404 in current MCP; a JSON-RPC error (200) in earlier MCP, where `ping` is.

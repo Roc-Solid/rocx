@@ -55,20 +55,20 @@ Prompt(ctx) := {
 	to_json = |prompt| {
 		argument_json = |taken|
 			JsonValue.object_of([
-				("name", Ok(String(taken.name))),
-				("description", JsonValue.text_unless_empty(taken.description)),
-				("required", Ok(Boolean(taken.required))),
+				{ name: "name", value: Ok(String(taken.name)) },
+				{ name: "description", value: JsonValue.text_unless_empty(taken.description) },
+				{ name: "required", value: Ok(Boolean(taken.required)) },
 			])
 		JsonValue.object_of([
-			("name", Ok(String(prompt.name))),
-			("title", JsonValue.text_unless_empty(prompt.title)),
-			("description", JsonValue.text_unless_empty(prompt.description)),
-			("arguments", if (prompt.arguments.is_empty()) Err(Absent) else Ok(Array(prompt.arguments.map(argument_json)))),
+			{ name: "name", value: Ok(String(prompt.name)) },
+			{ name: "title", value: JsonValue.text_unless_empty(prompt.title) },
+			{ name: "description", value: JsonValue.text_unless_empty(prompt.description) },
+			{ name: "arguments", value: if (prompt.arguments.is_empty()) Err(Absent) else Ok(Array(prompt.arguments.map(argument_json))) },
 		])
 	}
 
 	## What a prompt made, as `prompts/get` answers it.
-	got_json : Got -> List((Str, JsonValue))
+	got_json : Got -> List({ name : Str, value : JsonValue })
 	got_json = |got| {
 		message_json = |message| {
 			role =
@@ -76,10 +76,10 @@ Prompt(ctx) := {
 					User => "user"
 					Assistant => "assistant"
 				}
-			Object([("role", String(role)), ("content", Content.to_json(message.content))])
+			Object([{ name: "role", value: String(role) }, { name: "content", value: Content.to_json(message.content) }])
 		}
-		described = if (got.description.is_empty()) [] else [("description", String(got.description))]
-		described.append(("messages", Array(got.messages.map(message_json))))
+		described = if (got.description.is_empty()) [] else [{ name: "description", value: String(got.description) }]
+		described.append({ name: "messages", value: Array(got.messages.map(message_json)) })
 	}
 
 	## The arguments `prompts/get` was sent, as the prompt takes them: each a string; a required one
@@ -93,12 +93,12 @@ Prompt(ctx) := {
 				_ => return Err("A prompt's arguments are an object of strings")
 			}
 		var $taken = []
-		for (key, value) in pairs {
-			match value {
+		for field in pairs {
+			match field.value {
 				String(said) => {
-					$taken = $taken.append((key, said))
+					$taken = $taken.append((field.name, said))
 				}
-				_ => return Err("The argument ${key} is a string")
+				_ => return Err("The argument ${field.name} is a string")
 			}
 		}
 		taken = Dict.from_list($taken)
@@ -119,9 +119,9 @@ expect
 	JsonValue.to_str(Prompt.to_json(review))
 		== "{\"name\":\"review\",\"title\":\"Review a note\",\"description\":\"Reviews a note\",\"arguments\":[{\"name\":\"id\",\"description\":\"The note's id\",\"required\":true},{\"name\":\"tone\",\"description\":\"How blunt\",\"required\":false}]}"
 
-expect Prompt.arguments_of(review, Object([("id", String("7"))])).map_ok(|taken| taken.get("id")) == Ok(Ok("7"))
-expect Prompt.arguments_of(review, Object([("tone", String("kind"))])) == Err("Missing required argument: id")
-expect Prompt.arguments_of(review, Object([("id", Number("7"))])) == Err("The argument id is a string")
+expect Prompt.arguments_of(review, Object([{ name: "id", value: String("7") }])).map_ok(|taken| taken.get("id")) == Ok(Ok("7"))
+expect Prompt.arguments_of(review, Object([{ name: "tone", value: String("kind") }])) == Err("Missing required argument: id")
+expect Prompt.arguments_of(review, Object([{ name: "id", value: Number("7") }])) == Err("The argument id is a string")
 expect Prompt.arguments_of(review, Null) == Err("Missing required argument: id")
 
 expect

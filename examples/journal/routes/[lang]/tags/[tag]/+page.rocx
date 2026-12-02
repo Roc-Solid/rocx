@@ -9,7 +9,7 @@ view! = |{ params }|
 	<>{match I18n.from_tag(params.lang) {
 		Ok(lang) =>
 			<>
-				<Title>{I18n.intl(lang).t("tag.title", [("tag", Text(params.tag))])} · Journal</Title>
+				<Title>{I18n.intl(lang).t("tag.title", [{ name: "tag", value: Text(params.tag) }])} · Journal</Title>
 				<NoHydration>{Listings.tag(lang, params.tag)}</NoHydration>
 			</>
 		Err(Unknown) => <NotFound lang={I18n.default} status={404} problem="" />

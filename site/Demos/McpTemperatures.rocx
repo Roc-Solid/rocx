@@ -127,7 +127,7 @@ indented = |value, at| {
 	inner = "${at}  "
 	match value {
 		Array(items) if !items.is_empty() => "[\n${Str.join_with(items.map(|item| "${inner}${indented(item, inner)}"), ",\n")}\n${at}]"
-		Object(fields) if !fields.is_empty() => "{\n${Str.join_with(fields.map(|(key, item)| "${inner}${Json.to_str(key)}: ${indented(item, inner)}"), ",\n")}\n${at}}"
+		Object(fields) if !fields.is_empty() => "{\n${Str.join_with(fields.map(|field| "${inner}${Json.to_str(field.name)}: ${indented(field.value, inner)}"), ",\n")}\n${at}}"
 		_ => JsonValue.to_str(value)
 	}
 }

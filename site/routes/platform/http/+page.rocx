@@ -56,12 +56,12 @@ view! = |_|
 					<code>Server.Request</code>'s and a <code>Server.Response</code>'s headers have.
 				</li>
 				<li>
-					<code>query</code>: pairs, percent-encoded and added to the URL's query (after an
-					<code>&amp;</code> if it has one).
+					<code>query</code>: <code>{"{ name, value }"}</code> records, percent-encoded and added to
+					the URL's query (after an <code>&amp;</code> if it has one).
 				</li>
 				<li>
 					<code>body</code>: <code>Empty</code> (the default), or <code>{"Http.json(value)"}</code>,
-					<code>{"Http.form(pairs)"}</code>, <code>{"Http.plain_text(text)"}</code> or
+					<code>{"Http.form(fields)"}</code>, <code>{"Http.plain_text(text)"}</code> or
 					<code>{"Http.bytes(list)"}</code>. Each sets <code>content-type</code> unless
 					<code>headers</code> has one; bytes set none, like <code>fetch</code> with a
 					<code>Uint8Array</code>.

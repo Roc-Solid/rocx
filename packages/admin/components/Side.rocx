@@ -13,7 +13,7 @@ Side := [].{
 	view! = |{ brand, name, note, home, to_app, foot, children }|
 		<aside class="side">
 			<a class="brand" href={home}>
-				<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">{Html.join(Look.brand_shapes(brand).map(|shape| Html.element(shape.tag, shape.attrs.map(|(attr, value)| Html.attr(attr, value)), [])))}</svg>
+				<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">{Html.join(Look.brand_shapes(brand).map(|shape| Html.element(shape.tag, shape.attrs.map(|{ name: attr, value: value }| Html.attr(attr, value)), [])))}</svg>
 				<span><strong>{name}</strong><small>{note}</small></span>
 			</a>
 			<nav class="side-nav" aria-label={name}>{...children}</nav>

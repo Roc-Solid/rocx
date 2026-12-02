@@ -18,7 +18,7 @@ import intl.Locales
 ##
 ##     # any component under it
 ##     { intl!, .. } = use_context!(Language.language_context)
-##     <p>{intl!().t("cart.items", [("count", Int(count!()))])}</p>
+##     <p>{intl!().t("cart.items", [{ name: "count", value: Int(count!()) }])}</p>
 ##
 ## `tag` is the locale the server chose for the request (a GET endpoint's answer, read as the page
 ## renders, so the browser hydrates in the same one). `remember!` is called with each tag the

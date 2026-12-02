@@ -29,7 +29,7 @@ view! = |_| {
 			</section>
 			<section class="card join" aria-labelledby="join-title">
 				<h2 id="join-title">Join a game</h2>
-				<IssueSummary live={live} title="Check these, then join again" labels={[("code", "Room code"), ("name", "Your name")]} />
+				<IssueSummary live={live} title="Check these, then join again" labels={[{ name: "code", value: "Room code" }, { name: "name", value: "Your name" }]} />
 				<form method="post" action={live.url()} novalidate>
 					<TextField live={live} name="code" label="Room code" hint="Four letters, on the host's screen." autocomplete="off" />
 					<TextField live={live} name="name" label="Your name" hint="What the room will see." autocomplete="nickname" />

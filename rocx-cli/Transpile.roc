@@ -2640,10 +2640,15 @@ Transpile := [].{
 				drag = !component and name.starts_with("drag:")
 				if drag {
 					if !(name == "drag:data" or name == "drag:image") {
-						return Err(oops("${name}: write drag:data={[(type, value), …]} (what a drag of it carries) or drag:image={id} (the element it shows)"))
+						return Err(oops("${name}: write drag:data={[{ type, value }, …]} (what a drag of it carries) or drag:image={id} (the element it shows)"))
 					}
 					if optional or Text.at(src, eq) != '=' or (Text.at(src, eq + 1) != '{' and !(name == "drag:image" and (Text.at(src, eq + 1) == '"' or Text.at(src, eq + 1) == '\''))) {
-						return Err(oops(if (name == "drag:data") "drag:data needs {a list of (type, value)}: write drag:data={[(\"text/plain\", title)]}" else "drag:image needs an element's id: write drag:image=\"ghost\" or drag:image={id}"))
+						return Err(oops(if (name == "drag:data") "drag:data needs {a list of { type, value }}: write drag:data={[{ type: \"text/plain\", value: title }]}" else "drag:image needs an element's id: write drag:image=\"ghost\" or drag:image={id}"))
+					}
+					# A list of pairs, as drag:data took before D-216.
+					listed = Text.skip_space(src, eq + 2)
+					if name == "drag:data" and Text.at(src, listed) == '[' and Text.at(src, Text.skip_space(src, listed + 1)) == '(' {
+						return Err(oops("drag:data takes { type, value } records now, as on:drop.data gives them (D-216): write drag:data={[{ type: \"text/plain\", value: title }]}"))
 					}
 				}
 				# `enhanced:src={…}` (D-125): an `<img>`'s photo, which the server makes smaller copies of.

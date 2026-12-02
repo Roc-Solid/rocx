@@ -91,7 +91,7 @@ Look := [].{
 
 	## A mark's parts (`brand_parts`) as shapes a page draws as elements: each one's tag and its
 	## attributes, in order (D-167: the package's `Side` draws a console's mark with them).
-	brand_shapes : Brand -> List({ tag : Str, attrs : List((Str, Str)) })
+	brand_shapes : Brand -> List({ tag : Str, attrs : List({ name : Str, value : Str }) })
 	brand_shapes = |brand| shapes_of(brand_parts(brand))
 
 	## A mark's parts, in a 64-unit box: Roc Solid's bird (the docs site's Logo, "Perch": a bird of
@@ -183,9 +183,9 @@ Look := [].{
 
 	## A form that posts `fields` (hidden) to `action`, as a button saying `label`, with a class on
 	## its form (`act-primary`, `act-danger`; "" for none) and an icon before its label ("" for none).
-	button_with : Str, Str, Str, List((Str, Str)), Str -> Str
+	button_with : Str, Str, Str, List({ name : Str, value : Str }), Str -> Str
 	button_with = |class, symbol, action, fields, label| {
-		hidden = fields.map(|(name, value)| "<input type=\"hidden\" name=\"${escape(name)}\" value=\"${escape(value)}\">")
+		hidden = fields.map(|{ name: name, value: value }| "<input type=\"hidden\" name=\"${escape(name)}\" value=\"${escape(value)}\">")
 		drawn = if (symbol.is_empty()) "" else Look.icon(symbol)
 		classes = if (class.is_empty()) "act" else "act ${class}"
 		"<form class=\"${classes}\" method=\"post\" action=\"${escape(action)}\">${Str.join_with(hidden, "")}<button>${drawn}${escape(label)}</button></form>"
@@ -544,7 +544,7 @@ expect Look.icon("plus").contains("<path d=\"M12 5v14M5 12h14\"/>") and Look.ico
 
 ## The shapes of a mark's parts (`<rect class="mark-bird" x="29" …/>`, each closed in itself): each
 ## tag, and its attributes as written, in order.
-shapes_of : Str -> List({ tag : Str, attrs : List((Str, Str)) })
+shapes_of : Str -> List({ tag : Str, attrs : List({ name : Str, value : Str }) })
 shapes_of = |parts|
 	parts.split_on("<").keep_oks(
 		|piece| {
@@ -557,7 +557,7 @@ shapes_of = |parts|
 				attrs = inside.drop_prefix(tag).split_on("\"").chunks_of(2).keep_oks(
 					|pair|
 						match pair {
-							[name, value] => Ok((name.trim().drop_suffix("=").trim(), value))
+							[name, value] => Ok({ name: name.trim().drop_suffix("=").trim(), value: value })
 							_ => Err(Unpaired)
 						},
 				)
@@ -566,8 +566,8 @@ shapes_of = |parts|
 		},
 	)
 
-expect Look.brand_shapes(Jobs).first() == Ok({ tag: "rect", attrs: [("class", "mark-bird"), ("x", "29"), ("y", "40"), ("width", "2.6"), ("height", "9")] })
-expect Look.brand_shapes(Jobs).any(|shape| shape.tag == "circle" and shape.attrs.contains(("class", "mark-hole")))
+expect Look.brand_shapes(Jobs).first() == Ok({ tag: "rect", attrs: [{ name: "class", value: "mark-bird" }, { name: "x", value: "29" }, { name: "y", value: "40" }, { name: "width", value: "2.6" }, { name: "height", value: "9" }] })
+expect Look.brand_shapes(Jobs).any(|shape| shape.tag == "circle" and shape.attrs.contains({ name: "class", value: "mark-hole" }))
 expect Look.brand_shapes(Roc).len() == 9
 expect Look.brand_icon(Jobs) == "<link rel=\"icon\" href=\"${Look.brand_icon_url(Jobs)}\">"
-expect [Roc, Jobs, Mailbox, Tables, Stories].all(|brand| Look.brand_shapes(brand).all(|shape| !shape.tag.is_empty() and shape.attrs.any(|(name, _)| name == "class")))
+expect [Roc, Jobs, Mailbox, Tables, Stories].all(|brand| Look.brand_shapes(brand).all(|shape| !shape.tag.is_empty() and shape.attrs.any(|attr| attr.name == "class")))

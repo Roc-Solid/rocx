@@ -11,6 +11,6 @@ greetings = Metric.counter({ name: "app.greetings", description: "Greetings give
 get! : { request : Server.Request, params : { name : Str }, context : c } => Try(Str, Endpoint.Refusal)
 get! = |input| {
 	name = input.params.name
-	Otel.record!(greetings, 1, [("long", if (name.count_utf8_bytes() > 8) "yes" else "no")])
+	Otel.record!(greetings, 1, [{ name: "long", value: if (name.count_utf8_bytes() > 8) "yes" else "no" }])
 	Ok("Hello, ${name}!")
 }

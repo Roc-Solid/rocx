@@ -5,9 +5,10 @@
 ##
 ## A number keeps the text it was written with (`Number("1e3")`), so a request's id goes back exactly
 ## as it came, and a tool's arguments reach `Json.parse` as the client wrote them: an `I64` or a `Dec`
-## loses nothing on the way through an `F64`. An object keeps its keys in order, each once (a key
-## given twice keeps its first place and its last value, as `JSON.parse` does).
-JsonValue := [Null, Boolean(Bool), Number(Str), String(Str), Array(List(JsonValue)), Object(List((Str, JsonValue)))].{
+## loses nothing on the way through an `F64`. An object keeps its fields in order, each a `{ name,
+## value }` and each name once (a name given twice keeps its first place and its last value, as
+## `JSON.parse` does).
+JsonValue := [Null, Boolean(Bool), Number(Str), String(Str), Array(List(JsonValue)), Object(List({ name : Str, value : JsonValue }))].{
 	is_eq : _
 
 	## The value `text` holds, whitespace around it allowed; nested at most `max_depth` deep.
@@ -32,16 +33,16 @@ JsonValue := [Null, Boolean(Bool), Number(Str), String(Str), Array(List(JsonValu
 			Number(text) => text
 			String(text) => Json.to_str(text)
 			Array(items) => "[${Str.join_with(items.map(JsonValue.to_str), ",")}]"
-			Object(fields) => "{${Str.join_with(fields.map(|(key, item)| "${Json.to_str(key)}:${JsonValue.to_str(item)}"), ",")}}"
+			Object(fields) => "{${Str.join_with(fields.map(|field| "${Json.to_str(field.name)}:${JsonValue.to_str(field.value)}"), ",")}}"
 		}
 
-	## An object's field; `Missing` when it has no such key, or isn't an object.
+	## An object's field's value; `Missing` when it has no field of that name, or isn't an object.
 	get : JsonValue, Str -> Try(JsonValue, [Missing])
-	get = |value, key|
+	get = |value, name|
 		match value {
 			Object(fields) =>
-				match fields.find_first(|(name, _)| name == key) {
-					Ok((_, found)) => Ok(found)
+				match fields.find_first(|field| field.name == name) {
+					Ok(found) => Ok(found.value)
 					Err(_) => Err(Missing)
 				}
 			_ => Err(Missing)
@@ -90,8 +91,10 @@ JsonValue := [Null, Boolean(Bool), Number(Str), String(Str), Array(List(JsonValu
 
 	## An object of only the fields that are given: `Ok(value)` kept, `Err(_)` left out. For a
 	## result's optional fields (`title`, `mimeType`).
-	object_of : List((Str, Try(JsonValue, [Absent]))) -> JsonValue
-	object_of = |given| Object(given.keep_oks(|(key, maybe)| maybe.map_ok(|value| (key, value))))
+	##
+	##     JsonValue.object_of([{ name: "uri", value: Ok(String(uri)) }, { name: "title", value: JsonValue.text_unless_empty(title) }])
+	object_of : List({ name : Str, value : Try(JsonValue, [Absent]) }) -> JsonValue
+	object_of = |given| Object(given.keep_oks(|field| field.value.map_ok(|value| { name: field.name, value: value })))
 
 	## A string, or nothing when it is empty: an optional text field.
 	text_unless_empty : Str -> Try(JsonValue, [Absent])
@@ -248,7 +251,7 @@ object_at = |bytes, start, depth| {
 }
 
 ## An object's fields, from the next one's key on.
-fields_at : List(U8), U64, U64, List((Str, JsonValue)) -> Try(Read, [InvalidJson(Str)])
+fields_at : List(U8), U64, U64, List({ name : Str, value : JsonValue }) -> Try(Read, [InvalidJson(Str)])
 fields_at = |bytes, at, depth, fields| {
 	if bytes.get(at) != Ok('"') {
 		return Err(InvalidJson("a key expected, at byte ${at.to_str()}"))
@@ -268,13 +271,14 @@ fields_at = |bytes, at, depth, fields| {
 	}
 }
 
-## The fields with `key` set to `value`: in its place if it is there already, else at the end.
-with_field : List((Str, JsonValue)), Str, JsonValue -> List((Str, JsonValue))
-with_field = |fields, key, value|
-	if fields.any(|(name, _)| name == key) {
-		fields.map(|(name, old)| if (name == key) (name, value) else (name, old))
+## The fields with the one called `name` set to `value`: in its place if it is there already, else at
+## the end.
+with_field : List({ name : Str, value : JsonValue }), Str, JsonValue -> List({ name : Str, value : JsonValue })
+with_field = |fields, name, value|
+	if fields.any(|field| field.name == name) {
+		fields.map(|field| if (field.name == name) { name: name, value: value } else field)
 	} else {
-		fields.append((key, value))
+		fields.append({ name: name, value: value })
 	}
 
 skip_space : List(U8), U64 -> U64
@@ -292,8 +296,8 @@ is_space = |byte| byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r'
 expect JsonValue.parse(" null ") == Ok(Null)
 expect JsonValue.parse("true") == Ok(Boolean(Bool.True))
 expect JsonValue.parse("[1, -2.5e3, 0, 0.25]") == Ok(Array([Number("1"), Number("-2.5e3"), Number("0"), Number("0.25")]))
-expect JsonValue.parse("{\"a\": {\"b\": [\"x\\n\\u00e9\"]}, \"c\": false}") == Ok(Object([("a", Object([("b", Array([String("x\né")]))])), ("c", Boolean(Bool.False))]))
-expect JsonValue.parse("{\"a\":1,\"b\":2,\"a\":3}") == Ok(Object([("a", Number("3")), ("b", Number("2"))]))
+expect JsonValue.parse("{\"a\": {\"b\": [\"x\\n\\u00e9\"]}, \"c\": false}") == Ok(Object([{ name: "a", value: Object([{ name: "b", value: Array([String("x\né")]) }]) }, { name: "c", value: Boolean(Bool.False) }]))
+expect JsonValue.parse("{\"a\":1,\"b\":2,\"a\":3}") == Ok(Object([{ name: "a", value: Number("3") }, { name: "b", value: Number("2") }]))
 expect JsonValue.parse("{}") == Ok(Object([]))
 expect JsonValue.parse("[]") == Ok(Array([]))
 
@@ -320,23 +324,23 @@ expect {
 	said = String("a")
 	said.get("name") == Err(Missing)
 }
-expect JsonValue.object_of([("a", Ok(Null)), ("b", Err(Absent)), ("c", JsonValue.text_unless_empty("x"))]) == Object([("a", Null), ("c", String("x"))])
+expect JsonValue.object_of([{ name: "a", value: Ok(Null) }, { name: "b", value: Err(Absent) }, { name: "c", value: JsonValue.text_unless_empty("x") }]) == Object([{ name: "a", value: Null }, { name: "c", value: String("x") }])
 
 ## Into a Roc type, and back.
 expect {
 	parsed : Try({ city : Str, days : U8 }, [InvalidJson(Str)])
-	parsed = JsonValue.decode(Object([("city", String("Oslo")), ("days", Number("3"))]))
+	parsed = JsonValue.decode(Object([{ name: "city", value: String("Oslo") }, { name: "days", value: Number("3") }]))
 	parsed == Ok({ city: "Oslo", days: 3 })
 }
 
 expect {
 	parsed : Try({ city : Str, days : U8 }, [InvalidJson(Str)])
-	parsed = JsonValue.decode(Object([("city", String("Oslo"))]))
+	parsed = JsonValue.decode(Object([{ name: "city", value: String("Oslo") }]))
 	parsed.is_err()
 }
 
 expect {
 	total : I64
 	total = 3
-	JsonValue.encode({ total: total, names: ["a"] }) == Ok(Object([("names", Array([String("a")])), ("total", Number("3"))]))
+	JsonValue.encode({ total: total, names: ["a"] }) == Ok(Object([{ name: "names", value: Array([String("a")]) }, { name: "total", value: Number("3") }]))
 }

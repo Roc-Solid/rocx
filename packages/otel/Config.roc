@@ -54,7 +54,7 @@ Config := [].{
 
 	## Where spans go, from the variables in `found`, as `from` reads them; `Err(Off)` when traces
 	## are off (no endpoint, `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none`).
-	traces : List((Str, Str)), Str -> Try(TraceSettings, [Off])
+	traces : List({ name : Str, value : Str }), Str -> Try(TraceSettings, [Off])
 	traces = |found, service| {
 		off = lookup(found, "OTEL_SDK_DISABLED").with_ascii_lowercased() == "true" or lookup(found, "OTEL_TRACES_EXPORTER").with_ascii_lowercased() == "none"
 		own = lookup(found, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
@@ -64,14 +64,14 @@ Config := [].{
 			Err(Off)
 		} else {
 			own_headers = lookup(found, "OTEL_EXPORTER_OTLP_TRACES_HEADERS")
-			headers = pairs(if (own_headers.is_empty()) lookup(found, "OTEL_EXPORTER_OTLP_HEADERS") else own_headers).map(|(name, value)| { name: name, value: value })
+			headers = pairs(if (own_headers.is_empty()) lookup(found, "OTEL_EXPORTER_OTLP_HEADERS") else own_headers)
 			Ok({ endpoint: endpoint, headers: headers, resource: resource_of(found, service), timeout_ms: number(lookup(found, "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"), 10_000) })
 		}
 	}
 
 	## The settings the variables in `found` (a name, its value) give, with `service` as the
 	## service's name when they don't name one; `Err(Off)` when metrics are off.
-	from : List((Str, Str)), Str -> Try(Settings, [Off])
+	from : List({ name : Str, value : Str }), Str -> Try(Settings, [Off])
 	from = |found, service| {
 		off = lookup(found, "OTEL_SDK_DISABLED").with_ascii_lowercased() == "true" or lookup(found, "OTEL_METRICS_EXPORTER").with_ascii_lowercased() == "none"
 		own = lookup(found, "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT")
@@ -88,7 +88,7 @@ Config := [].{
 			Err(Off)
 		} else {
 			own_headers = lookup(found, "OTEL_EXPORTER_OTLP_METRICS_HEADERS")
-			headers = pairs(if (own_headers.is_empty()) lookup(found, "OTEL_EXPORTER_OTLP_HEADERS") else own_headers).map(|(name, value)| { name: name, value: value })
+			headers = pairs(if (own_headers.is_empty()) lookup(found, "OTEL_EXPORTER_OTLP_HEADERS") else own_headers)
 			Ok({
 				endpoint: endpoint,
 				headers: headers,
@@ -102,7 +102,7 @@ Config := [].{
 
 ## The service: its name (`OTEL_SERVICE_NAME`, else `service.name` in `OTEL_RESOURCE_ATTRIBUTES`,
 ## else `service`) and the resource's other attributes.
-resource_of : List((Str, Str)), Str -> List(Metric.Attribute)
+resource_of : List({ name : Str, value : Str }), Str -> List(Metric.Attribute)
 resource_of = |found, service| {
 	given = pairs(lookup(found, "OTEL_RESOURCE_ATTRIBUTES"))
 	named = lookup(found, "OTEL_SERVICE_NAME")
@@ -110,26 +110,26 @@ resource_of = |found, service| {
 		if !named.is_empty() {
 			named
 		} else {
-			match given.find_first(|(key, _)| key == "service.name") {
-				Ok((_, value)) => value
+			match given.find_first(|each| each.name == "service.name") {
+				Ok(given_name) => given_name.value
 				Err(_) => service
 			}
 		}
-	others = given.keep_if(|(key, _)| key != "service.name").map(|(key, value)| { key: key, value: value })
-	[{ key: "service.name", value: service_name }].concat(others)
+	others = given.keep_if(|each| each.name != "service.name")
+	[{ name: "service.name", value: service_name }].concat(others)
 }
 
 ## The value of the variable `name` in `found`, trimmed, or "".
-lookup : List((Str, Str)), Str -> Str
+lookup : List({ name : Str, value : Str }), Str -> Str
 lookup = |found, name|
-	match found.find_first(|(key, _)| key == name) {
-		Ok((_, value)) => value.trim()
+	match found.find_first(|each| each.name == name) {
+		Ok(each) => each.value.trim()
 		Err(_) => ""
 	}
 
 ## `name=value,name=value`, each part trimmed and each value percent-decoded; a part with no `=` or
 ## no name is skipped.
-pairs : Str -> List((Str, Str))
+pairs : Str -> List({ name : Str, value : Str })
 pairs = |text|
 	text.split_on(",").fold(
 		[],
@@ -139,7 +139,7 @@ pairs = |text|
 					if before.trim().is_empty() {
 						kept
 					} else {
-						kept.append((before.trim(), Percent.decode(after.trim())))
+						kept.append({ name: before.trim(), value: Percent.decode(after.trim()) })
 					}
 				Err(_) => kept
 			},
@@ -154,18 +154,18 @@ number = |text, default|
 	}
 
 expect Config.from([], "shop") == Err(Off)
-expect Config.from([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318/")], "shop").map_ok(|s| s.endpoint) == Ok("http://collector:4318/v1/metrics")
-expect Config.from([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318"), ("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "https://m.example/otlp/v1/metrics")], "shop").map_ok(|s| s.endpoint) == Ok("https://m.example/otlp/v1/metrics")
-expect Config.from([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318"), ("OTEL_SDK_DISABLED", "TRUE")], "shop") == Err(Off)
-expect Config.from([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318"), ("OTEL_METRICS_EXPORTER", "none")], "shop") == Err(Off)
+expect Config.from([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://collector:4318/" }], "shop").map_ok(|s| s.endpoint) == Ok("http://collector:4318/v1/metrics")
+expect Config.from([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c:4318" }, { name: "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value: "https://m.example/otlp/v1/metrics" }], "shop").map_ok(|s| s.endpoint) == Ok("https://m.example/otlp/v1/metrics")
+expect Config.from([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c:4318" }, { name: "OTEL_SDK_DISABLED", value: "TRUE" }], "shop") == Err(Off)
+expect Config.from([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c:4318" }, { name: "OTEL_METRICS_EXPORTER", value: "none" }], "shop") == Err(Off)
 
 expect {
 	settings = Config.from(
 		[
-			("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318"),
-			("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Basic%20abc%3D%3D, x-tenant = 7 ,broken"),
-			("OTEL_RESOURCE_ATTRIBUTES", "service.name=from-resource,deployment.environment=prod"),
-			("OTEL_METRIC_EXPORT_INTERVAL", "10"),
+			{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c:4318" },
+			{ name: "OTEL_EXPORTER_OTLP_HEADERS", value: "Authorization=Basic%20abc%3D%3D, x-tenant = 7 ,broken" },
+			{ name: "OTEL_RESOURCE_ATTRIBUTES", value: "service.name=from-resource,deployment.environment=prod" },
+			{ name: "OTEL_METRIC_EXPORT_INTERVAL", value: "10" },
 		],
 		"shop",
 	)
@@ -173,19 +173,19 @@ expect {
 		== Ok({
 			endpoint: "http://c:4318/v1/metrics",
 			headers: [{ name: "Authorization", value: "Basic abc==" }, { name: "x-tenant", value: "7" }],
-			resource: [{ key: "service.name", value: "from-resource" }, { key: "deployment.environment", value: "prod" }],
+			resource: [{ name: "service.name", value: "from-resource" }, { name: "deployment.environment", value: "prod" }],
 			interval_ms: 1_000,
 			timeout_ms: 30_000,
 		})
 }
 
-expect Config.from([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c"), ("OTEL_SERVICE_NAME", "named"), ("OTEL_RESOURCE_ATTRIBUTES", "service.name=other")], "shop").map_ok(|s| s.resource) == Ok([{ key: "service.name", value: "named" }])
-expect Config.from([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c")], "shop").map_ok(|s| (s.resource, s.interval_ms)) == Ok(([{ key: "service.name", value: "shop" }], 60_000))
+expect Config.from([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c" }, { name: "OTEL_SERVICE_NAME", value: "named" }, { name: "OTEL_RESOURCE_ATTRIBUTES", value: "service.name=other" }], "shop").map_ok(|s| s.resource) == Ok([{ name: "service.name", value: "named" }])
+expect Config.from([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c" }], "shop").map_ok(|s| (s.resource, s.interval_ms)) == Ok(([{ name: "service.name", value: "shop" }], 60_000))
 expect Percent.decode("100%25%zz%4") == "100%%zz%4"
 
 expect Config.traces([], "shop") == Err(Off)
-expect Config.traces([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318/")], "shop").map_ok(|s| s.endpoint) == Ok("http://c:4318/v1/traces")
-expect Config.traces([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c"), ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://t.example/v1/traces"), ("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "k=v")], "shop").map_ok(|s| (s.endpoint, s.headers)) == Ok(("https://t.example/v1/traces", [{ name: "k", value: "v" }]))
-expect Config.traces([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c"), ("OTEL_TRACES_EXPORTER", "none")], "shop") == Err(Off)
+expect Config.traces([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c:4318/" }], "shop").map_ok(|s| s.endpoint) == Ok("http://c:4318/v1/traces")
+expect Config.traces([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c" }, { name: "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", value: "https://t.example/v1/traces" }, { name: "OTEL_EXPORTER_OTLP_TRACES_HEADERS", value: "k=v" }], "shop").map_ok(|s| (s.endpoint, s.headers)) == Ok(("https://t.example/v1/traces", [{ name: "k", value: "v" }]))
+expect Config.traces([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c" }, { name: "OTEL_TRACES_EXPORTER", value: "none" }], "shop") == Err(Off)
 # Metrics off, traces on: each is its own.
-expect Config.traces([("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c"), ("OTEL_METRICS_EXPORTER", "none")], "shop").is_ok()
+expect Config.traces([{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "http://c" }, { name: "OTEL_METRICS_EXPORTER", value: "none" }], "shop").is_ok()

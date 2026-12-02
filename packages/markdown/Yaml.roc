@@ -8,7 +8,7 @@ import Chars
 ## A scalar stays text until it is decoded: `Yaml.decode` reads a value into any Roc type with a
 ## parser (a record, a list, a number, a tag union), so the type says whether `2026` is a number or
 ## a string. A field set to null is left out, so its default (`??`) holds.
-Yaml := [Null, Scalar(Str), Seq(List(Yaml)), Map(List((Str, Yaml)))].{
+Yaml := [Null, Scalar(Str), Seq(List(Yaml)), Map(List({ name : Str, value : Yaml }))].{
 
 	## What went wrong: the YAML itself (on which line, counting from 1), a field the type needs and
 	## the YAML hasn't, or a value that isn't what the type says.
@@ -55,13 +55,13 @@ Yaml := [Null, Scalar(Str), Seq(List(Yaml)), Map(List((Str, Yaml)))].{
 			_ => Bool.False
 		}
 
-	## A map's value for `key`.
+	## A map's value for the key `name`.
 	get : Yaml, Str -> Try(Yaml, [NotFound])
-	get = |yaml, key|
+	get = |yaml, name|
 		match yaml {
 			Map(entries) =>
-				match entries.find_first(|(name, _)| name == key) {
-					Ok((_, value)) => Ok(value)
+				match entries.find_first(|entry| entry.name == name) {
+					Ok(found) => Ok(found.value)
 					Err(_) => Err(NotFound)
 				}
 			_ => Err(NotFound)
@@ -191,14 +191,14 @@ Yaml := [Null, Scalar(Str), Seq(List(Yaml)), Map(List((Str, Yaml)))].{
 		parse_record_start : Yaml.Reader, Yaml.State -> Try([Counted({ len : U64, rest : Yaml.State }), Uncounted(Yaml.State)], Yaml.Problem)
 		parse_record_start = |_, state|
 			match take(state) {
-				Ok((Map(entries), rest)) => Ok(Uncounted({ ..rest, stack: rest.stack.append(Entries(entries.drop_if(|(_, value)| value == Null))) }))
+				Ok((Map(entries), rest)) => Ok(Uncounted({ ..rest, stack: rest.stack.append(Entries(entries.drop_if(|entry| entry.value == Null))) }))
 				_ => Err(Invalid({ field: state.field, expected: "a map (key: value)", found: shown(state) }))
 			}
 
 		parse_record_field : Yaml.Reader, Encoding.FieldName.FieldNames(_shape), Yaml.State -> Try([Field({ field : Encoding.FieldName(_shape), rest : Yaml.State }), TryField({ name : Str, rest : Yaml.State }), TryFieldCaseless({ name : Str, rest : Yaml.State }), Continue(Yaml.State), Done(Yaml.State)], Yaml.Problem)
 		parse_record_field = |_, _, state|
 			match state.stack.last() {
-				Ok(Entries([(name, value), .. as others])) => Ok(TryField({ name, rest: { field: name, stack: state.stack.drop_last(1).append(Entries(others)).append(Value(value)) } }))
+				Ok(Entries([{ name, value }, .. as others])) => Ok(TryField({ name, rest: { field: name, stack: state.stack.drop_last(1).append(Entries(others)).append(Value(value)) } }))
 				_ => Ok(Done({ ..state, stack: state.stack.drop_last(1) }))
 			}
 
@@ -234,7 +234,7 @@ Yaml := [Null, Scalar(Str), Seq(List(Yaml)), Map(List((Str, Yaml)))].{
 		parse_key_str : Yaml.Reader, Yaml.State -> Try({ value : Str, rest : Yaml.State }, Yaml.Problem)
 		parse_key_str = |_, state|
 			match state.stack.last() {
-				Ok(Entries([(name, value), .. as others])) => Ok({ value: name, rest: { field: name, stack: state.stack.drop_last(1).append(Entries(others)).append(Value(value)) } })
+				Ok(Entries([{ name, value }, .. as others])) => Ok({ value: name, rest: { field: name, stack: state.stack.drop_last(1).append(Entries(others)).append(Value(value)) } })
 				_ => Err(Invalid({ field: state.field, expected: "a key", found: "none" }))
 			}
 
@@ -255,7 +255,7 @@ Yaml := [Null, Scalar(Str), Seq(List(Yaml)), Map(List((Str, Yaml)))].{
 			tagged =
 				match take(state) {
 					Ok((Scalar(name), rest)) => Ok({ name, rest, payload: Bool.False })
-					Ok((Map([(name, payload)]), rest)) => Ok({ name, rest: { ..rest, stack: rest.stack.append(Value(payload)) }, payload: Bool.True })
+					Ok((Map([{ name, value: payload }]), rest)) => Ok({ name, rest: { ..rest, stack: rest.stack.append(Value(payload)) }, payload: Bool.True })
 					_ => Err(wrong)
 				}
 			found = tagged?
@@ -276,7 +276,7 @@ Yaml := [Null, Scalar(Str), Seq(List(Yaml)), Map(List((Str, Yaml)))].{
 }
 
 ## What `decode` has still to read: a value; a list's items left; a map's entries left.
-Frame : [Value(Yaml), Items(List(Yaml)), Entries(List((Str, Yaml)))]
+Frame : [Value(Yaml), Items(List(Yaml)), Entries(List({ name : Str, value : Yaml }))]
 
 ## The next value: the one at the top, or a list's next item.
 take : Yaml.State -> Try((Yaml, Yaml.State), [Empty])
@@ -381,11 +381,11 @@ mapping = |lines, start, indent| {
 			Ok(j) if (line_at(lines, j)).indent == indent and !is_item((line_at(lines, j)).text) => {
 				line = line_at(lines, j)
 				split = key_split(line.text).map_err(|_| syntax(lines, j, "expected `key: value`"))?
-				if $entries.any(|(name, _)| name == split.key) {
+				if $entries.any(|entry| entry.name == split.key) {
 					return Err(syntax(lines, j, "`${split.key}` is set twice"))
 				}
 				found = value_after(lines, j, indent, split.rest)?
-				$entries = $entries.append((split.key, found.value))
+				$entries = $entries.append({ name: split.key, value: found.value })
 				$i = found.next
 			}
 			Ok(j) if (line_at(lines, j)).indent > indent => return Err(syntax(lines, j, "this line is indented more than the key before it"))
@@ -603,7 +603,7 @@ inline = |text| {
 			entries = parts.map_try(
 				|part|
 					match key_split(part) {
-						Ok({ key, rest }) => inline(rest).map_ok(|value| (key, value))
+						Ok({ key, rest }) => inline(rest).map_ok(|value| { name: key, value: value })
 						Err(_) => Err("expected `key: value` in a { map }")
 					},
 			)?
@@ -771,15 +771,15 @@ post = |source|
 		Err(Syntax(problem)) => Err(Syntax(problem))
 	}
 
-expect Yaml.parse("title: Hello\ntags: [a, \"b c\"]\nnested:\n  x: 1\n  y: ~\nlist:\n  - one\n  - two # comment\n") == Ok(Map([("title", Scalar("Hello")), ("tags", Seq([Scalar("a"), Scalar("b c")])), ("nested", Map([("x", Scalar("1")), ("y", Null)])), ("list", Seq([Scalar("one"), Scalar("two")]))]))
-expect Yaml.parse("people:\n- name: Ada\n  role: maths\n- name: Grace\n") == Ok(Map([("people", Seq([Map([("name", Scalar("Ada")), ("role", Scalar("maths"))]), Map([("name", Scalar("Grace"))])]))]))
-expect Yaml.parse("a: |\n  one\n    two\n\nb: >-\n  folded\n  text\n\n  para\nc: 'it''s'\nd: \"tab\\there \\u00e9\"\n") == Ok(Map([("a", Scalar("one\n  two\n")), ("b", Scalar("folded text\npara")), ("c", Scalar("it's")), ("d", Scalar("tab\there é"))]))
+expect Yaml.parse("title: Hello\ntags: [a, \"b c\"]\nnested:\n  x: 1\n  y: ~\nlist:\n  - one\n  - two # comment\n") == Ok(Map([{ name: "title", value: Scalar("Hello") }, { name: "tags", value: Seq([Scalar("a"), Scalar("b c")]) }, { name: "nested", value: Map([{ name: "x", value: Scalar("1") }, { name: "y", value: Null }]) }, { name: "list", value: Seq([Scalar("one"), Scalar("two")]) }]))
+expect Yaml.parse("people:\n- name: Ada\n  role: maths\n- name: Grace\n") == Ok(Map([{ name: "people", value: Seq([Map([{ name: "name", value: Scalar("Ada") }, { name: "role", value: Scalar("maths") }]), Map([{ name: "name", value: Scalar("Grace") }])]) }]))
+expect Yaml.parse("a: |\n  one\n    two\n\nb: >-\n  folded\n  text\n\n  para\nc: 'it''s'\nd: \"tab\\there \\u00e9\"\n") == Ok(Map([{ name: "a", value: Scalar("one\n  two\n") }, { name: "b", value: Scalar("folded text\npara") }, { name: "c", value: Scalar("it's") }, { name: "d", value: Scalar("tab\there é") }]))
 expect Yaml.parse("") == Ok(Map([]))
 expect Yaml.parse("a: 1\n  b: 2") == Err(Syntax({ line: 2, message: "this line is indented more than the key before it" }))
 expect Yaml.parse("a: 1\na: 2") == Err(Syntax({ line: 2, message: "`a` is set twice" }))
-expect Yaml.parse("url: https://example.com/a#b\nwhen: 12:30\n") == Ok(Map([("url", Scalar("https://example.com/a#b")), ("when", Scalar("12:30"))]))
-expect Yaml.parse("description: a long\n  line, folded\nnext: x") == Ok(Map([("description", Scalar("a long line, folded")), ("next", Scalar("x"))]))
-expect Yaml.parse("tags: [a,\n  b]\nmap: { x: 1, y: [2, 3] }") == Ok(Map([("tags", Seq([Scalar("a"), Scalar("b")])), ("map", Map([("x", Scalar("1")), ("y", Seq([Scalar("2"), Scalar("3")]))]))]))
+expect Yaml.parse("url: https://example.com/a#b\nwhen: 12:30\n") == Ok(Map([{ name: "url", value: Scalar("https://example.com/a#b") }, { name: "when", value: Scalar("12:30") }]))
+expect Yaml.parse("description: a long\n  line, folded\nnext: x") == Ok(Map([{ name: "description", value: Scalar("a long line, folded") }, { name: "next", value: Scalar("x") }]))
+expect Yaml.parse("tags: [a,\n  b]\nmap: { x: 1, y: [2, 3] }") == Ok(Map([{ name: "tags", value: Seq([Scalar("a"), Scalar("b")]) }, { name: "map", value: Map([{ name: "x", value: Scalar("1") }, { name: "y", value: Seq([Scalar("2"), Scalar("3")]) }]) }]))
 
 expect {
 	got = post("title: Hello\ndate: 2026-11-21\ncount: 3\ntags: [a, b]\nstatus: Live\nrating: 4.5\nextra: ignored")
@@ -804,6 +804,6 @@ expect Yaml.describe(Invalid({ field: "count", expected: "a number", found: "\"m
 
 expect {
 	got : Try(Dict(Str, Str), Yaml.Problem)
-	got = Yaml.decode(Map([("a", Scalar("1")), ("b", Scalar("2"))]))
+	got = Yaml.decode(Map([{ name: "a", value: Scalar("1") }, { name: "b", value: Scalar("2") }]))
 	got.map_ok(|dict| dict.get("b")) == Ok(Ok("2"))
 }

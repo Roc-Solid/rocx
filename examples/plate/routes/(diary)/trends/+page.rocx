@@ -24,15 +24,15 @@ view! = |_| {
 	address = use_search_params!()
 	days! = || address.get!("days") ?? ""
 	trends! : () => Plate.Trends
-	trends! = create_memo!(|| Api.get_trends({}).with_query(Query.given([("days", days!())])).read!())
+	trends! = create_memo!(|| Api.get_trends({}).with_query(Query.given([{ name: "days", value: days!() }])).read!())
 	average! = || Plate.average(trends!().totals)
 	logged! = || Plate.logged(trends!().totals).len()
 	# The form starts at today and the latest weight as first read (one read, meant).
-	weigh = LiveForm.filled!(PlateForm.weight, Api.post_weights({}), untrack!(|| [("day", trends!().today), ("kg", trends!().weights.last().map_ok(|weight| Plate.number(weight.kg)) ?? "")]))
+	weigh = LiveForm.filled!(PlateForm.weight, Api.post_weights({}), untrack!(|| [{ name: "day", value: trends!().today }, { name: "kg", value: trends!().weights.last().map_ok(|weight| Plate.number(weight.kg)) ?? "" }]))
 	<section class="trends" class:stale={is_pending!(trends!)}>
 		<h1>Trends</h1>
 		<nav class="ranges" aria-label="How far back">
-			{...Plate.ranges.map(|range| <a class="chip" href={Query.link(Paths.trends, [("days", range.to_str())])} aria-current??={if (trends!().range == range) "page" else ""}>{Ranges.name(range)}</a>)}
+			{...Plate.ranges.map(|range| <a class="chip" href={Query.link(Paths.trends, [{ name: "days", value: range.to_str() }])} aria-current??={if (trends!().range == range) "page" else ""}>{Ranges.name(range)}</a>)}
 		</nav>
 		<section class="card" aria-labelledby="energy">
 			<h2 id="energy">Energy each day</h2>

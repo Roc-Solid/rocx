@@ -111,7 +111,7 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 	## Any of Slack's Web API methods (`chat.postMessage`, `conversations.info`, …), with its
 	## arguments as JSON's fields: its answer, or Slack's error (`channel_not_found`). A rate limit
 	## (429) is waited out, as `retry-after` says, twice at most.
-	call! : Slack, Str, List((Str, JsonValue)) => Try(JsonValue, Str)
+	call! : Slack, Str, List({ name : Str, value : JsonValue }) => Try(JsonValue, Str)
 	call! = |client, method, fields| {
 		init : Http.Init
 		init = {
@@ -163,15 +163,15 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 	## none), its Markdown written as Slack writes it (`Mrkdwn`). Links aren't unfurled.
 	reply! : Slack, Chat.Message, Str => Try(Chat.Sent, Str)
 	reply! = |client, message, text| {
-		threaded = if (message.thread.is_empty()) [] else [("thread_ts", String(message.thread))]
-		answer = client.call!("chat.postMessage", [("channel", String(message.space)), ("text", String(Mrkdwn.of_markdown(text))), ("unfurl_links", Boolean(Bool.False))].concat(threaded))?
+		threaded = if (message.thread.is_empty()) [] else [{ name: "thread_ts", value: String(message.thread) }]
+		answer = client.call!("chat.postMessage", [{ name: "channel", value: String(message.space) }, { name: "text", value: String(Mrkdwn.of_markdown(text)) }, { name: "unfurl_links", value: Boolean(Bool.False) }].concat(threaded))?
 		Ok({ space: message.space, thread: message.thread, id: text_at(answer, "ts") })
 	}
 
 	## A message the bot sent, rewritten.
 	edit! : Slack, Chat.Sent, Str => Try({}, Str)
 	edit! = |client, sent, text| {
-		_ = client.call!("chat.update", [("channel", String(sent.space)), ("ts", String(sent.id)), ("text", String(Mrkdwn.of_markdown(text)))])?
+		_ = client.call!("chat.update", [{ name: "channel", value: String(sent.space) }, { name: "ts", value: String(sent.id) }, { name: "text", value: String(Mrkdwn.of_markdown(text)) }])?
 		Ok({})
 	}
 
@@ -179,7 +179,7 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 	## Slack's own name (`"eyes"`, `":tada:"`). One already there is fine.
 	react! : Slack, Chat.Message, Str => Try({}, Str)
 	react! = |client, message, emoji|
-		match client.call!("reactions.add", [("channel", String(message.space)), ("timestamp", String(message.id)), ("name", String(emoji_name(emoji)))]) {
+		match client.call!("reactions.add", [{ name: "channel", value: String(message.space) }, { name: "timestamp", value: String(message.id) }, { name: "name", value: String(emoji_name(emoji)) }]) {
 			Ok(_) => Ok({})
 			Err("already_reacted") => Ok({})
 			Err(why) => Err(why)
@@ -191,7 +191,7 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 		if on {
 			client.react!(message, "👀")
 		} else {
-			match client.call!("reactions.remove", [("channel", String(message.space)), ("timestamp", String(message.id)), ("name", String("eyes"))]) {
+			match client.call!("reactions.remove", [{ name: "channel", value: String(message.space) }, { name: "timestamp", value: String(message.id) }, { name: "name", value: String("eyes") }]) {
 				Ok(_) => Ok({})
 				Err("no_reaction") => Ok({})
 				Err(why) => Err(why)
@@ -206,9 +206,9 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 		threaded = !message.thread.is_empty()
 		answer =
 			if threaded {
-				client.call!("conversations.replies", [("channel", String(message.space)), ("ts", String(message.thread)), ("limit", JsonValue.uint(limit))])?
+				client.call!("conversations.replies", [{ name: "channel", value: String(message.space) }, { name: "ts", value: String(message.thread) }, { name: "limit", value: JsonValue.uint(limit) }])?
 			} else {
-				client.call!("conversations.history", [("channel", String(message.space)), ("limit", JsonValue.uint(limit))])?
+				client.call!("conversations.history", [{ name: "channel", value: String(message.space) }, { name: "limit", value: JsonValue.uint(limit) }])?
 			}
 		items =
 			match answer.get("messages") {
@@ -244,7 +244,7 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 			match cached {
 				Ok(known) => known
 				Err(_) =>
-					match client.call!("users.info", [("user", String(message.user.id))]) {
+					match client.call!("users.info", [{ name: "user", value: String(message.user.id) }]) {
 						Ok(answer) => {
 							person = answer.get("user") ?? Null
 							profile = person.get("profile") ?? Null

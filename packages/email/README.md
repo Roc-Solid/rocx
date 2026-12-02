@@ -51,7 +51,7 @@ Email.Message := {
     cc : List(Str) ?? [],              # each item one address or several, as `to`
     bcc : List(Str) ?? [],             # as `cc`; named in no header
     reply_to : Str ?? "",              # "": replies go to who it is from
-    headers : List((Str, Str)) ?? [],  # the app's own: ("List-Unsubscribe", "<https://…>")
+    headers : List({ name : Str, value : Str }) ?? [],  # the app's own: { name: "List-Unsubscribe", value: "<https://…>" }
 }
 Email.send! : Email.Message => Try({}, [EmailErr(Str)])
 

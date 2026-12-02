@@ -285,7 +285,7 @@ view! = |_|
 			<Heading id="messages">Messages</Heading>
 			<p>
 				A catalog holds keyed messages for each locale, one locale the default:
-				<code>{"Catalog.new(\"en\", [(\"en\", [(key, message), …]), (\"pl\", […])])"}</code>, as in
+				<code>{"Catalog.new(\"en\", [{ locale: \"en\", messages: [{ name: key, value: message }, …] }, { locale: \"pl\", messages: […] }])"}</code>, as in
 				<code>I18n.rocx</code> above. <code>{"intl.t(key, args)"}</code> looks a key up in the reader's
 				locale, then its fallbacks (<code>pl-PL</code>, then <code>pl</code>), then the default. So a
 				regional set (<code>en-GB</code>) holds only what differs, and a missing translation shows the
@@ -296,7 +296,7 @@ view! = |_|
 			</p>
 			<p>
 				The demo's message, <code>files</code>, in five languages, and what
-				<code>{"t(\"files\", [(\"count\", Int(n))])"}</code> says for a few counts. Each language has its own
+				<code>{"t(\"files\", [{ name: \"count\", value: Int(n) }])"}</code> says for a few counts. Each language has its own
 				plural categories: German two, Polish four (and <code>=0</code>), Arabic six, Japanese one.
 			</p>
 			<Code title={Sources.intl_files.file} source={Sources.intl_files.rocx} />
@@ -321,9 +321,9 @@ view! = |_|
 			</TableWrap>
 			<p>
 				Messages use a subset of ICU MessageFormat, which translators' tools read and write. Arguments are
-				name–value pairs: <code>{"(\"name\", Text(\"Ada\"))"}</code>,
-				<code>{"(\"count\", Int(3))"}</code>, <code>{"(\"price\", Num(9.99))"}</code> or
-				<code>{"(\"when\", Moment(ms))"}</code>. <code>Message.Arg</code> is a plain tag union, so a
+				each a name and a value: <code>{"{ name: \"name\", value: Text(\"Ada\") }"}</code>,
+				<code>{"{ name: \"count\", value: Int(3) }"}</code>, <code>{"{ name: \"price\", value: Num(9.99) }"}</code> or
+				<code>{"{ name: \"when\", value: Moment(ms) }"}</code>. <code>Message.Arg</code> is a plain tag union, so a
 				package that doesn't depend on this one can build them. A <code>Text</code> of ASCII digits counts
 				as a number in a plural or <code>number</code>, and an ISO date as a day in <code>date</code>.
 			</p>
@@ -331,13 +331,13 @@ view! = |_|
 				<table>
 					<thead><tr><th>Message</th><th>With</th><th>Is</th></tr></thead>
 					<tbody>
-						<tr><td><code>{"Hello, {name}!"}</code></td><td><code>name: Ada</code></td><td>{IntlSamples.say(IntlSamples.en, "Hello, {name}!", [("name", Text("Ada"))])}</td></tr>
-						<tr><td><code>{"{count, plural, =0 {No files} one {# file} other {# files}}"}</code></td><td><code>count: 0</code>, <code>1</code>, <code>1234</code></td><td>{Str.join_with([0, 1, 1234].map(|n| IntlSamples.say(IntlSamples.en, "{count, plural, =0 {No files} one {# file} other {# files}}", [("count", Int(n))])), " · ")}</td></tr>
-						<tr><td><code>{"{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}"}</code></td><td><code>place: 1</code>, <code>22</code>, <code>13</code></td><td>{Str.join_with([1, 22, 13].map(|n| IntlSamples.say(IntlSamples.en, "{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}", [("place", Int(n))])), " · ")}</td></tr>
-						<tr><td><code>{"{role, select, admin {Administrator} other {Member}}"}</code></td><td><code>role: admin</code>, <code>guest</code></td><td>{Str.join_with(["admin", "guest"].map(|role| IntlSamples.say(IntlSamples.en, "{role, select, admin {Administrator} other {Member}}", [("role", Text(role))])), " · ")}</td></tr>
-						<tr><td><code>{"{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}"}</code></td><td><code>host: Ada</code>, <code>guests: 3</code></td><td>{IntlSamples.say(IntlSamples.en, "{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}", [("guests", Int(3)), ("host", Text("Ada"))])}</td></tr>
-						<tr><td><code>{"{total, number} · {share, number, percent}"}</code></td><td><code>total: 1234.5</code>, <code>share: 0.25</code></td><td>{IntlSamples.say(IntlSamples.en, "{total, number} · {share, number, percent}", [("total", Num(1234.5)), ("share", Num(0.25))])}</td></tr>
-						<tr><td><code>{"{when, date, long} at {when, time, short}"}</code></td><td><code>when: moment</code></td><td>{IntlSamples.say(IntlSamples.en, "{when, date, long} at {when, time, short}", [("when", Moment(IntlSamples.moment))])}</td></tr>
+						<tr><td><code>{"Hello, {name}!"}</code></td><td><code>name: Ada</code></td><td>{IntlSamples.say(IntlSamples.en, "Hello, {name}!", [{ name: "name", value: Text("Ada") }])}</td></tr>
+						<tr><td><code>{"{count, plural, =0 {No files} one {# file} other {# files}}"}</code></td><td><code>count: 0</code>, <code>1</code>, <code>1234</code></td><td>{Str.join_with([0, 1, 1234].map(|n| IntlSamples.say(IntlSamples.en, "{count, plural, =0 {No files} one {# file} other {# files}}", [{ name: "count", value: Int(n) }])), " · ")}</td></tr>
+						<tr><td><code>{"{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}"}</code></td><td><code>place: 1</code>, <code>22</code>, <code>13</code></td><td>{Str.join_with([1, 22, 13].map(|n| IntlSamples.say(IntlSamples.en, "{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}", [{ name: "place", value: Int(n) }])), " · ")}</td></tr>
+						<tr><td><code>{"{role, select, admin {Administrator} other {Member}}"}</code></td><td><code>role: admin</code>, <code>guest</code></td><td>{Str.join_with(["admin", "guest"].map(|role| IntlSamples.say(IntlSamples.en, "{role, select, admin {Administrator} other {Member}}", [{ name: "role", value: Text(role) }])), " · ")}</td></tr>
+						<tr><td><code>{"{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}"}</code></td><td><code>host: Ada</code>, <code>guests: 3</code></td><td>{IntlSamples.say(IntlSamples.en, "{guests, plural, offset:1 =0 {Nobody} =1 {{host}} one {{host} and # other} other {{host} and # others}}", [{ name: "guests", value: Int(3) }, { name: "host", value: Text("Ada") }])}</td></tr>
+						<tr><td><code>{"{total, number} · {share, number, percent}"}</code></td><td><code>total: 1234.5</code>, <code>share: 0.25</code></td><td>{IntlSamples.say(IntlSamples.en, "{total, number} · {share, number, percent}", [{ name: "total", value: Num(1234.5) }, { name: "share", value: Num(0.25) }])}</td></tr>
+						<tr><td><code>{"{when, date, long} at {when, time, short}"}</code></td><td><code>when: moment</code></td><td>{IntlSamples.say(IntlSamples.en, "{when, date, long} at {when, time, short}", [{ name: "when", value: Moment(IntlSamples.moment) }])}</td></tr>
 						<tr><td><code>{"It''s '{literal}'"}</code></td><td></td><td>{IntlSamples.say(IntlSamples.en, "It''s '{literal}'", [])}</td></tr>
 					</tbody>
 				</table>
@@ -362,7 +362,7 @@ view! = |_|
 					<thead><tr><th>With</th><th>Is</th><th>Because</th></tr></thead>
 					<tbody>
 						{...[("1", "one"), ("3", "few: 2–4, 22–24…"), ("5", "many: the other whole numbers"), ("12", "many: 12–14 too"), ("22", "few"), ("2.5", "other: a fraction")].map(
-							|(n, why)| <tr><td><code>count: {n}</code></td><td>{IntlSamples.say(IntlSamples.pl, "{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}", [("count", Text(n))])}</td><td>{why}</td></tr>,
+							|(n, why)| <tr><td><code>count: {n}</code></td><td>{IntlSamples.say(IntlSamples.pl, "{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}", [{ name: "count", value: Text(n) }])}</td><td>{why}</td></tr>,
 						)}
 					</tbody>
 				</table>

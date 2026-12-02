@@ -80,7 +80,7 @@ Stripe := [].{
 		cancel_url : Str,
 		trial_days : U64 ?? 0,
 		promotion_codes : Bool ?? Bool.False,
-		metadata : List((Str, Str)) ?? [],
+		metadata : List({ name : Str, value : Str }) ?? [],
 	}
 
 	## A subscription's status, as Stripe's `incomplete`, `incomplete_expired`, `trialing`, `active`,
@@ -127,7 +127,7 @@ Stripe := [].{
 		currency : Str,
 		subscription : Str,
 		prices : List({ price : Str, quantity : U64 }),
-		metadata : List((Str, Str)),
+		metadata : List({ name : Str, value : Str }),
 	}
 
 	## An invoice: its id (`in_…`), its customer, the subscription it bills ("" for none), its status
@@ -232,7 +232,7 @@ Stripe := [].{
 		match StripeStore.customer_of!(user).map_err(unread)? {
 			Missing => Err(NoCustomer)
 			Found(customer) => {
-				text = posted!("/v1/billing_portal/sessions", [("customer", customer), ("return_url", StripeRules.absolute(return_url, Env.public_url!()))], random_key!()).map_err(stripe_err)?
+				text = posted!("/v1/billing_portal/sessions", [{ name: "customer", value: customer }, { name: "return_url", value: StripeRules.absolute(return_url, Env.public_url!()) }], random_key!()).map_err(stripe_err)?
 				url = StripeRules.text(text, ["url"])
 				if (url.is_empty()) Err(StripeErr("Stripe's portal session has no URL")) else Ok(url)
 			}
@@ -270,7 +270,7 @@ Stripe := [].{
 		subscribed =
 			match current {
 				Ok(subscription) => {
-					text = fetched!(StripeRules.api_path("/v1/subscriptions", subscription.id), [("expand[]", "default_payment_method")]).map_err(stripe_err)?
+					text = fetched!(StripeRules.api_path("/v1/subscriptions", subscription.id), [{ name: "expand[]", value: "default_payment_method" }]).map_err(stripe_err)?
 					StripeRules.card_at(text, ["default_payment_method"])
 				}
 				Err(_) => Err(NoCard)
@@ -278,7 +278,7 @@ Stripe := [].{
 		match subscribed {
 			Ok(card) => Ok(card)
 			Err(NoCard) => {
-				text = fetched!(StripeRules.api_path("/v1/customers", customer), [("expand[]", "invoice_settings.default_payment_method")]).map_err(stripe_err)?
+				text = fetched!(StripeRules.api_path("/v1/customers", customer), [{ name: "expand[]", value: "invoice_settings.default_payment_method" }]).map_err(stripe_err)?
 				StripeRules.card_at(text, ["invoice_settings", "default_payment_method"])
 			}
 		}
@@ -292,7 +292,7 @@ Stripe := [].{
 		match StripeStore.customer_of!(user).map_err(unread)? {
 			Missing => Ok([])
 			Found(customer) => {
-				text = fetched!("/v1/invoices", [("customer", customer), ("limit", "24")]).map_err(stripe_err)?
+				text = fetched!("/v1/invoices", [{ name: "customer", value: customer }, { name: "limit", value: "24" }]).map_err(stripe_err)?
 				Ok(StripeRules.invoices_in(text).map(invoice_of))
 			}
 		}
@@ -323,7 +323,7 @@ Stripe := [].{
 		if !StripeRules.is_session_id(id) or user.is_empty() {
 			return Err(NotYours)
 		}
-		text = fetched!(StripeRules.api_path("/v1/checkout/sessions", id), [("expand[]", "subscription")]).map_err(stripe_err)?
+		text = fetched!(StripeRules.api_path("/v1/checkout/sessions", id), [{ name: "expand[]", value: "subscription" }]).map_err(stripe_err)?
 		read = StripeRules.session(text).map_err(|why| StripeErr("Stripe's answer wasn't a Checkout Session: ${why}"))?
 		if read.user != user {
 			return Err(NotYours)
@@ -446,14 +446,14 @@ Stripe := [].{
 	## asked as the package asks (the secret key, `Stripe-Version`, a new `Idempotency-Key`, tried
 	## again on a network error or a 5xx): Stripe's answer, its JSON (`StripeRules.text` reads a
 	## field).
-	post! : Str, List((Str, Str)) => Try(Str, [StripeErr(Str), ..others])
+	post! : Str, List({ name : Str, value : Str }) => Try(Str, [StripeErr(Str), ..others])
 	post! = |path, fields| posted!(path, fields, random_key!()).map_err(stripe_err)
 
 	## As `post!`, with an `Idempotency-Key` of the app's own (`"refund-order-42"`), the same each
 	## time the same thing is asked: a job run again after a crash, or a form sent twice, makes one
 	## refund, not two (Stripe answers a key it has seen, for 24 hours, as it did the first time).
 	## "" makes a new one, as `post!` does.
-	post_with! : { path : Str, fields : List((Str, Str)), idempotency_key : Str } => Try(Str, [StripeErr(Str), ..others])
+	post_with! : { path : Str, fields : List({ name : Str, value : Str }), idempotency_key : Str } => Try(Str, [StripeErr(Str), ..others])
 	post_with! = |asked| posted!(asked.path, asked.fields, if (asked.idempotency_key.is_empty()) random_key!() else asked.idempotency_key).map_err(stripe_err)
 
 	## The id of the active price whose lookup key is `key`, for `checkout!`'s prices. A lookup key
@@ -462,12 +462,12 @@ Stripe := [].{
 	## the old one keep it). `NoPrice` when no active price has it. Asked of Stripe each time.
 	price! : Str => Try(Str, [NoPrice, StripeErr(Str), ..others])
 	price! = |key| {
-		text = fetched!("/v1/prices", [("lookup_keys[]", key), ("active", "true"), ("limit", "1")]).map_err(stripe_err)?
+		text = fetched!("/v1/prices", [{ name: "lookup_keys[]", value: key }, { name: "active", value: "true" }, { name: "limit", value: "1" }]).map_err(stripe_err)?
 		StripeRules.price_in(text)
 	}
 
 	## Anything else of Stripe's API that reads (`/v1/invoices`, with its query's fields): its JSON.
-	get! : Str, List((Str, Str)) => Try(Str, [StripeErr(Str), ..others])
+	get! : Str, List({ name : Str, value : Str }) => Try(Str, [StripeErr(Str), ..others])
 	get! = |path, fields| fetched!(path, fields).map_err(stripe_err)
 
 	## The status Stripe writes as `text` (`past_due`).
@@ -532,18 +532,18 @@ api_url! = || {
 }
 
 ## Stripe's answer to `POST <path>` with `fields`, made with the idempotency key `key`.
-posted! : Str, List((Str, Str)), Str => Try(Str, [Refused(U16, Str), Unreached(Str)])
+posted! : Str, List({ name : Str, value : Str }), Str => Try(Str, [Refused(U16, Str), Unreached(Str)])
 posted! = |path, fields, key| asked!(Post, path, fields, key, 3)
 
 ## Stripe's answer to `GET <path>` with `fields` in its query.
-fetched! : Str, List((Str, Str)) => Try(Str, [Refused(U16, Str), Unreached(Str)])
+fetched! : Str, List({ name : Str, value : Str }) => Try(Str, [Refused(U16, Str), Unreached(Str)])
 fetched! = |path, fields| asked!(Get, path, fields, "", 3)
 
 ## Stripe's answer to a request: its JSON when it is a success; `Refused(status, json)` when it
 ## isn't; `Unreached(why)` when there was none. A network error, a 409 (the same key in use), a 429
 ## or a 5xx is tried again, `tries` times in all, half a second and then a second later, with the
 ## same idempotency key, unless Stripe says not to (`Stripe-Should-Retry: false`).
-asked! : [Get, Post, Delete], Str, List((Str, Str)), Str, U64 => Try(Str, [Refused(U16, Str), Unreached(Str)])
+asked! : [Get, Post, Delete], Str, List({ name : Str, value : Str }), Str, U64 => Try(Str, [Refused(U16, Str), Unreached(Str)])
 asked! = |method, path, fields, key, tries| {
 	secret = keys!().secret_key
 	if secret.is_empty() {
@@ -636,7 +636,7 @@ customer_for! = |user, email|
 ## and kept as theirs: the one kept, if another request kept one first.
 made_customer! : Str, Str, Str => Try(Str, [StripeErr(Str), DbErr(Str), ..others])
 made_customer! = |user, email, key| {
-	fields = (if (email.is_empty()) [] else [("email", email)]).concat([("metadata[${StripeRules.user_key}]", user)])
+	fields = (if (email.is_empty()) [] else [{ name: "email", value: email }]).concat([{ name: "metadata[${StripeRules.user_key}]", value: user }])
 	text = posted!("/v1/customers", fields, key).map_err(stripe_err)?
 	made = StripeRules.text(text, ["id"])
 	if !made.starts_with("cus_") {

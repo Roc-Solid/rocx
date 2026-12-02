@@ -27,7 +27,7 @@ from the spans packages/ai records (the server platform's `Trace`, D-199), with 
 to do but say who: a call to the model is an `$ai_generation` (its model, tokens in, out and from
 the cache, cost, time and why it stopped), a tool's run and an agent's an `$ai_span`, each with its
 trace, span and parent, so PostHog draws a run as a tree and adds up what it cost. Who it was for
-is the trace's `enduser.id` (`Trace.baggage!([("enduser.id", Text(member.id))])`; else nobody,
+is the trace's `enduser.id` (`Trace.baggage!([{ name: "enduser.id", value: Text(member.id) }])`; else nobody,
 and no person). What was asked and answered isn't sent; no other span goes to PostHog
 (packages/otel sends a trace whole, to a collector).
 

@@ -41,7 +41,7 @@ TablesList := [].{
 					<div class="tools">
 						{if listed.search.shown {
 							<form class="search" method="get" action={listed.list}>
-								{...listed.search.kept.map(|(name, value)| <input key={name} type="hidden" name={name} value={value} />)}
+								{...listed.search.kept.map(|{ name: name, value: value }| <input key={name} type="hidden" name={name} value={value} />)}
 								<input type="search" name="q" value={listed.search.value} aria-label="Search" placeholder={listed.search.placeholder} />
 								<button class="btn"><Icon name="search" />Search</button>
 								{if !listed.search.clear.is_empty() {
@@ -63,7 +63,7 @@ TablesList := [].{
 					<Empty icon="table" title="No columns to show" line="The app's options for this table list none, or hide them all." />
 				} else {
 					<form id="filters" class="filters" method="get" action={listed.list}>
-						{...listed.filters.kept.map(|(name, value)| <input key={name} type="hidden" name={name} value={value} />)}
+						{...listed.filters.kept.map(|{ name: name, value: value }| <input key={name} type="hidden" name={name} value={value} />)}
 						<div class="rows">
 							<table>
 								<thead>

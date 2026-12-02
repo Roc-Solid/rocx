@@ -297,7 +297,7 @@ view! = |_|
 				traces</a>). The app does nothing but say who a run is for, once, where it knows:
 			</p>
 			<Code
-				source={"Trace.baggage!([(\"enduser.id\", Text(member.id))])"}
+				source={"Trace.baggage!([{ name: \"enduser.id\", value: Text(member.id) }])"}
 				numbers={Bool.False}
 			/>
 			<p>

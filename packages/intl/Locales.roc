@@ -37,7 +37,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}%",
 			currency: "{-}¤{0}",
-			currency_symbols: [("USD", "\$"), ("EUR", "€"), ("GBP", "£"), ("JPY", "¥"), ("CNY", "CN¥"), ("INR", "₹"), ("CAD", "CA\$"), ("AUD", "A\$"), ("BRL", "R\$"), ("MXN", "MX\$"), ("KRW", "₩"), ("ILS", "₪")],
+			currency_symbols: [{ name: "USD", value: "\$" }, { name: "EUR", value: "€" }, { name: "GBP", value: "£" }, { name: "JPY", value: "¥" }, { name: "CNY", value: "CN¥" }, { name: "INR", value: "₹" }, { name: "CAD", value: "CA\$" }, { name: "AUD", value: "A\$" }, { name: "BRL", value: "R\$" }, { name: "MXN", value: "MX\$" }, { name: "KRW", value: "₩" }, { name: "ILS", value: "₪" }],
 			compact: ["0K", "00K", "000K", "0M", "00M", "000M", "0B", "00B", "000B", "0T", "00T", "000T"],
 		},
 		dates: {
@@ -81,7 +81,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}%",
 			currency: "{-}¤{0}",
-			currency_symbols: [("USD", "US\$"), ("EUR", "€"), ("GBP", "£"), ("JPY", "JP¥"), ("CNY", "CN¥"), ("INR", "₹"), ("CAD", "CA\$"), ("AUD", "A\$"), ("BRL", "R\$"), ("MXN", "MX\$"), ("KRW", "₩"), ("ILS", "₪")],
+			currency_symbols: [{ name: "USD", value: "US\$" }, { name: "EUR", value: "€" }, { name: "GBP", value: "£" }, { name: "JPY", value: "JP¥" }, { name: "CNY", value: "CN¥" }, { name: "INR", value: "₹" }, { name: "CAD", value: "CA\$" }, { name: "AUD", value: "A\$" }, { name: "BRL", value: "R\$" }, { name: "MXN", value: "MX\$" }, { name: "KRW", value: "₩" }, { name: "ILS", value: "₪" }],
 			compact: ["0k", "00k", "000k", "0m", "00m", "000m", "0bn", "00bn", "000bn", "0tn", "00tn", "000tn"],
 		},
 		dates: {
@@ -125,7 +125,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}\u(A0)%",
 			currency: "{-}{0}\u(A0)¤",
-			currency_symbols: [("USD", "\$"), ("EUR", "€"), ("GBP", "£"), ("JPY", "¥"), ("CNY", "CN¥"), ("INR", "₹"), ("CAD", "CA\$"), ("AUD", "AU\$"), ("BRL", "R\$"), ("MXN", "MX\$"), ("KRW", "₩"), ("ILS", "₪")],
+			currency_symbols: [{ name: "USD", value: "\$" }, { name: "EUR", value: "€" }, { name: "GBP", value: "£" }, { name: "JPY", value: "¥" }, { name: "CNY", value: "CN¥" }, { name: "INR", value: "₹" }, { name: "CAD", value: "CA\$" }, { name: "AUD", value: "AU\$" }, { name: "BRL", value: "R\$" }, { name: "MXN", value: "MX\$" }, { name: "KRW", value: "₩" }, { name: "ILS", value: "₪" }],
 			compact: ["0", "0", "0", "0\u(A0)Mio.", "00\u(A0)Mio.", "000\u(A0)Mio.", "0\u(A0)Mrd.", "00\u(A0)Mrd.", "000\u(A0)Mrd.", "0\u(A0)Bio.", "00\u(A0)Bio.", "000\u(A0)Bio."],
 		},
 		dates: {
@@ -169,7 +169,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}\u(A0)%",
 			currency: "{-}{0}\u(A0)¤",
-			currency_symbols: [("USD", "\$US"), ("EUR", "€"), ("GBP", "£GB"), ("INR", "₹"), ("CAD", "\$CA"), ("AUD", "\$AU"), ("BRL", "R\$"), ("MXN", "\$MX"), ("KRW", "₩"), ("ILS", "₪")],
+			currency_symbols: [{ name: "USD", value: "\$US" }, { name: "EUR", value: "€" }, { name: "GBP", value: "£GB" }, { name: "INR", value: "₹" }, { name: "CAD", value: "\$CA" }, { name: "AUD", value: "\$AU" }, { name: "BRL", value: "R\$" }, { name: "MXN", value: "\$MX" }, { name: "KRW", value: "₩" }, { name: "ILS", value: "₪" }],
 			compact: ["0\u(A0)k", "00\u(A0)k", "000\u(A0)k", "0\u(A0)M", "00\u(A0)M", "000\u(A0)M", "0\u(A0)Md", "00\u(A0)Md", "000\u(A0)Md", "0\u(A0)Bn", "00\u(A0)Bn", "000\u(A0)Bn"],
 		},
 		dates: {
@@ -213,7 +213,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}\u(A0)%",
 			currency: "{-}{0}\u(A0)¤",
-			currency_symbols: [("USD", "US\$"), ("EUR", "€")],
+			currency_symbols: [{ name: "USD", value: "US\$" }, { name: "EUR", value: "€" }],
 			compact: ["0\u(A0)mil", "00\u(A0)mil", "000\u(A0)mil", "0\u(A0)M", "00\u(A0)M", "000\u(A0)M", "0000\u(A0)M", "00\u(A0)mil\u(A0)M", "000\u(A0)mil\u(A0)M", "0\u(A0)B", "00\u(A0)B", "000\u(A0)B"],
 		},
 		dates: {
@@ -257,7 +257,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}%",
 			currency: "{-}{0}\u(A0)¤",
-			currency_symbols: [("EUR", "€"), ("PLN", "zł"), ("BRL", "R\$")],
+			currency_symbols: [{ name: "EUR", value: "€" }, { name: "PLN", value: "zł" }, { name: "BRL", value: "R\$" }],
 			compact: ["0\u(A0)tys.", "00\u(A0)tys.", "000\u(A0)tys.", "0\u(A0)mln", "00\u(A0)mln", "000\u(A0)mln", "0\u(A0)mld", "00\u(A0)mld", "000\u(A0)mld", "0\u(A0)bln", "00\u(A0)bln", "000\u(A0)bln"],
 		},
 		dates: {
@@ -301,7 +301,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}\u(A0)%",
 			currency: "{-}{0}\u(A0)¤",
-			currency_symbols: [("USD", "US\$"), ("EUR", "€"), ("GBP", "£"), ("JPY", "JP¥"), ("CNY", "CN¥"), ("CAD", "CA\$"), ("AUD", "AU\$"), ("CZK", "Kč"), ("BRL", "R\$"), ("MXN", "MX\$"), ("KRW", "₩")],
+			currency_symbols: [{ name: "USD", value: "US\$" }, { name: "EUR", value: "€" }, { name: "GBP", value: "£" }, { name: "JPY", value: "JP¥" }, { name: "CNY", value: "CN¥" }, { name: "CAD", value: "CA\$" }, { name: "AUD", value: "AU\$" }, { name: "CZK", value: "Kč" }, { name: "BRL", value: "R\$" }, { name: "MXN", value: "MX\$" }, { name: "KRW", value: "₩" }],
 			compact: ["0\u(A0)tis.", "00\u(A0)tis.", "000\u(A0)tis.", "0\u(A0)mil.", "00\u(A0)mil.", "000\u(A0)mil.", "0\u(A0)mld.", "00\u(A0)mld.", "000\u(A0)mld.", "0\u(A0)bil.", "00\u(A0)bil.", "000\u(A0)bil."],
 		},
 		dates: {
@@ -345,7 +345,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}\u(A0)%",
 			currency: "{-}{0}\u(A0)¤",
-			currency_symbols: [("USD", "\$"), ("EUR", "€"), ("GBP", "£"), ("JPY", "¥"), ("CNY", "CN¥"), ("INR", "₹"), ("CAD", "CA\$"), ("AUD", "A\$"), ("RUB", "₽"), ("UAH", "₴"), ("BRL", "R\$"), ("MXN", "MX\$"), ("KRW", "₩"), ("ILS", "₪")],
+			currency_symbols: [{ name: "USD", value: "\$" }, { name: "EUR", value: "€" }, { name: "GBP", value: "£" }, { name: "JPY", value: "¥" }, { name: "CNY", value: "CN¥" }, { name: "INR", value: "₹" }, { name: "CAD", value: "CA\$" }, { name: "AUD", value: "A\$" }, { name: "RUB", value: "₽" }, { name: "UAH", value: "₴" }, { name: "BRL", value: "R\$" }, { name: "MXN", value: "MX\$" }, { name: "KRW", value: "₩" }, { name: "ILS", value: "₪" }],
 			compact: ["0\u(A0)тыс.", "00\u(A0)тыс.", "000\u(A0)тыс.", "0\u(A0)млн", "00\u(A0)млн", "000\u(A0)млн", "0\u(A0)млрд", "00\u(A0)млрд", "000\u(A0)млрд", "0\u(A0)трлн", "00\u(A0)трлн", "000\u(A0)трлн"],
 		},
 		dates: {
@@ -389,7 +389,7 @@ Locales := [].{
 			minus: "\u(200E)-",
 			percent: "{-}{0}\u(200E)%\u(200E)",
 			currency: "\u(200F){-}{0}\u(A0)¤",
-			currency_symbols: [("USD", "US\$"), ("EUR", "€"), ("GBP", "UK£"), ("JPY", "JP¥"), ("CNY", "CN¥"), ("INR", "₹"), ("CAD", "CA\$"), ("AUD", "AU\$"), ("BRL", "R\$"), ("MXN", "MX\$"), ("KRW", "₩"), ("ILS", "₪"), ("AED", "د.إ.\u(200F)"), ("SAR", "ر.س.\u(200F)"), ("EGP", "ج.م.\u(200F)")],
+			currency_symbols: [{ name: "USD", value: "US\$" }, { name: "EUR", value: "€" }, { name: "GBP", value: "UK£" }, { name: "JPY", value: "JP¥" }, { name: "CNY", value: "CN¥" }, { name: "INR", value: "₹" }, { name: "CAD", value: "CA\$" }, { name: "AUD", value: "AU\$" }, { name: "BRL", value: "R\$" }, { name: "MXN", value: "MX\$" }, { name: "KRW", value: "₩" }, { name: "ILS", value: "₪" }, { name: "AED", value: "د.إ.\u(200F)" }, { name: "SAR", value: "ر.س.\u(200F)" }, { name: "EGP", value: "ج.م.\u(200F)" }],
 			compact: ["0\u(A0)ألف", "00\u(A0)ألف", "000\u(A0)ألف", "0\u(A0)مليون", "00\u(A0)مليون", "000\u(A0)مليون", "0\u(A0)مليار", "00\u(A0)مليار", "000\u(A0)مليار", "0\u(A0)ترليون", "00\u(A0)ترليون", "000\u(A0)ترليون"],
 		},
 		dates: {
@@ -433,7 +433,7 @@ Locales := [].{
 			minus: "-",
 			percent: "{-}{0}%",
 			currency: "{-}¤{0}",
-			currency_symbols: [("USD", "\$"), ("EUR", "€"), ("GBP", "£"), ("JPY", "￥"), ("CNY", "元"), ("INR", "₹"), ("CAD", "CA\$"), ("AUD", "A\$"), ("BRL", "R\$"), ("MXN", "MX\$"), ("KRW", "₩"), ("ILS", "₪")],
+			currency_symbols: [{ name: "USD", value: "\$" }, { name: "EUR", value: "€" }, { name: "GBP", value: "£" }, { name: "JPY", value: "￥" }, { name: "CNY", value: "元" }, { name: "INR", value: "₹" }, { name: "CAD", value: "CA\$" }, { name: "AUD", value: "A\$" }, { name: "BRL", value: "R\$" }, { name: "MXN", value: "MX\$" }, { name: "KRW", value: "₩" }, { name: "ILS", value: "₪" }],
 			compact: ["0", "0万", "00万", "000万", "0000万", "0億", "00億", "000億", "0000億", "0兆", "00兆", "000兆"],
 		},
 		dates: {

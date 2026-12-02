@@ -62,7 +62,7 @@ OpenTelemetry's GenAI conventions name: `gen_ai.request.model`, `gen_ai.response
 (`rocx.ai.cost_usd`); a run's, what it all cost and an error if it failed. What was asked and
 answered isn't in them. packages/otel sends them to a collector, and packages/posthog sends them as
 PostHog's AI observability; who a run was for is the trace's `enduser.id`
-(`Trace.baggage!([("enduser.id", Text(member.id))])`).
+(`Trace.baggage!([{ name: "enduser.id", value: Text(member.id) }])`).
 
 ## On a phone
 

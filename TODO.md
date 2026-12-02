@@ -109,8 +109,6 @@ and what is parked, with why.
 
 ### Decided by the maintainer on 2026-11-30, to build
 
-- **`{ name, value }` records for every name/value pair** (D-170's way): `Http.Init`'s `query`,
-  `Http.form`'s fields, `Endpoint.with_query`'s pairs and packages/email's headers.
 - **A checked endpoint's typed arg written as its form's fields by the browser** (D-093): its
   `Form` writes a value back (an inverse per `Value`), so `send!(arg)` and `use_action!` of a typed
   arg reach the server as a form post's fields and are checked by the one path (examples/plate's

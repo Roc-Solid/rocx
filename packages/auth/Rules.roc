@@ -108,10 +108,10 @@ Rules := [].{
 			Err(_) => ""
 		}
 
-	## `base` with `params` as its query, each value encoded.
-	url : Str, List((Str, Str)) -> Str
+	## `base` with `params` as its query, each `{ name, value }` encoded.
+	url : Str, List({ name : Str, value : Str }) -> Str
 	url = |base, params| {
-		encoded = params.map(|(name, value)| "${Server.encode_segment(name)}=${Server.encode_segment(value)}")
+		encoded = params.map(|param| "${Server.encode_segment(param.name)}=${Server.encode_segment(param.value)}")
 		joiner = if (base.contains("?")) "&" else "?"
 		if (encoded.is_empty()) base else "${base}${joiner}${Str.join_with(encoded, "&")}"
 	}
@@ -144,19 +144,19 @@ Rules := [].{
 	## Where to send the browser to sign in at a provider: its authorization endpoint with the code
 	## flow's parameters, PKCE's challenge, and, for OpenID Connect, the nonce; then the provider's
 	## own (`params`: Google's `prompt=select_account`).
-	authorize : { authorize_url : Str, client_id : Str, redirect_uri : Str, scopes : List(Str), state : Str, verifier : Str, nonce : Str, params : List((Str, Str)) } -> Str
+	authorize : { authorize_url : Str, client_id : Str, redirect_uri : Str, scopes : List(Str), state : Str, verifier : Str, nonce : Str, params : List({ name : Str, value : Str }) } -> Str
 	authorize = |asked|
 		Rules.url(
 			asked.authorize_url,
 			[
-				("response_type", "code"),
-				("client_id", asked.client_id),
-				("redirect_uri", asked.redirect_uri),
-				("scope", Str.join_with(asked.scopes, " ")),
-				("state", asked.state),
-				("code_challenge", Rules.challenge(asked.verifier)),
-				("code_challenge_method", "S256"),
-				("nonce", asked.nonce),
+				{ name: "response_type", value: "code" },
+				{ name: "client_id", value: asked.client_id },
+				{ name: "redirect_uri", value: asked.redirect_uri },
+				{ name: "scope", value: Str.join_with(asked.scopes, " ") },
+				{ name: "state", value: asked.state },
+				{ name: "code_challenge", value: Rules.challenge(asked.verifier) },
+				{ name: "code_challenge_method", value: "S256" },
+				{ name: "nonce", value: asked.nonce },
 			].concat(asked.params),
 		)
 
@@ -306,7 +306,7 @@ Rules := [].{
 	## `page`, going on to `then` after (`?then=`, left out when it is "" or "/"): the code page a
 	## sign-in waiting for its code goes to.
 	onward : Str, Str -> Str
-	onward = |page, then| Rules.url(page, if (then.is_empty() or then == "/") [] else [("then", then)])
+	onward = |page, then| Rules.url(page, if (then.is_empty() or then == "/") [] else [{ name: "then", value: then }])
 
 	## A code as typed, as it is compared: trimmed, without the spaces and dashes a person or an app
 	## puts in it, lower-cased.
@@ -403,8 +403,8 @@ Rules := [].{
 	## (`?error=code`).
 	failed : Str, { code : Str, reason : Str, email : Str, then : Str } -> Str
 	failed = |sign_in, why| {
-		given = [("error", why.code), ("reason", why.reason), ("email", why.email)].keep_if(|(_, value)| !value.is_empty())
-		Rules.url(sign_in, given.concat(if (why.then.is_empty() or why.then == "/") [] else [("then", why.then)]))
+		given = [{ name: "error", value: why.code }, { name: "reason", value: why.reason }, { name: "email", value: why.email }].keep_if(|param| !param.value.is_empty())
+		Rules.url(sign_in, given.concat(if (why.then.is_empty() or why.then == "/") [] else [{ name: "then", value: why.then }]))
 	}
 }
 
@@ -509,8 +509,8 @@ expect Rules.address("a b@c") == Err(NotAnAddress)
 expect Rules.address("@c") == Err(NotAnAddress)
 expect Rules.query("token=abc&then=%2Fnotes%2F4", "then") == "/notes/4"
 expect Rules.query("token=abc", "then") == ""
-expect Rules.url("https://p/auth", [("a", "x y"), ("b", "/&=")]) == "https://p/auth?a=x%20y&b=%2F%26%3D"
-expect Rules.url("/sign-in?x=1", [("error", "link")]) == "/sign-in?x=1&error=link"
+expect Rules.url("https://p/auth", [{ name: "a", value: "x y" }, { name: "b", value: "/&=" }]) == "https://p/auth?a=x%20y&b=%2F%26%3D"
+expect Rules.url("/sign-in?x=1", [{ name: "error", value: "link" }]) == "/sign-in?x=1&error=link"
 expect Rules.url("/sign-in", []) == "/sign-in"
 expect Rules.failed("/sign-in", { code: "link", reason: "", email: "", then: "/" }) == "/sign-in?error=link"
 expect Rules.failed("/sign-in", { code: "refused", reason: "Not on the list", email: "a@b.c", then: "/notes" }) == "/sign-in?error=refused&reason=Not%20on%20the%20list&email=a%40b.c&then=%2Fnotes"
@@ -526,7 +526,7 @@ expect Rules.state_of("nonsense") == Err(BadState)
 expect Rules.same_state("abc", "abc") and !Rules.same_state("abc", "abd")
 expect {
 	random = Rules.token(List.repeat(1, 32))
-	url = Rules.authorize({ authorize_url: "https://p/authorize", client_id: "id", redirect_uri: "https://app/auth/p/callback", scopes: ["openid", "email"], state: random, verifier: "v", nonce: "n", params: [("prompt", "select_account")] })
+	url = Rules.authorize({ authorize_url: "https://p/authorize", client_id: "id", redirect_uri: "https://app/auth/p/callback", scopes: ["openid", "email"], state: random, verifier: "v", nonce: "n", params: [{ name: "prompt", value: "select_account" }] })
 	url.starts_with("https://p/authorize?response_type=code&client_id=id&redirect_uri=https%3A%2F%2Fapp%2Fauth%2Fp%2Fcallback&scope=openid%20email&state=") and url.ends_with("&code_challenge=${Rules.challenge("v")}&code_challenge_method=S256&nonce=n&prompt=select_account")
 }
 
@@ -536,30 +536,30 @@ encode = |json| Base64.url_encode(json.to_utf8())
 
 ## An ID token with good claims, each in `changed` (a name and its JSON, "" to leave it out) in
 ## place of its own.
-id_token : List((Str, Str)) -> Str
+id_token : List({ name : Str, value : Str }) -> Str
 id_token = |changed| {
-	base = [("iss", "\"https://issuer\""), ("aud", "\"client\""), ("exp", "2000"), ("iat", "900"), ("sub", "\"123\""), ("nonce", "\"n1\""), ("email", "\"Ada@Example.com\""), ("email_verified", "true"), ("name", "\"Ada\"")]
-	fields = base.map(|(name, json)| (name, changed.find_first(|(n, _)| n == name).map_ok(|(_, j)| j) ?? json)).keep_if(|(_, json)| !json.is_empty())
-	body = Str.join_with(fields.map(|(name, json)| "\"${name}\":${json}"), ",")
+	base = [{ name: "iss", value: "\"https://issuer\"" }, { name: "aud", value: "\"client\"" }, { name: "exp", value: "2000" }, { name: "iat", value: "900" }, { name: "sub", value: "\"123\"" }, { name: "nonce", value: "\"n1\"" }, { name: "email", value: "\"Ada@Example.com\"" }, { name: "email_verified", value: "true" }, { name: "name", value: "\"Ada\"" }]
+	fields = base.map(|claim| { ..claim, value: changed.find_first(|each| each.name == claim.name).map_ok(|each| each.value) ?? claim.value }).keep_if(|claim| !claim.value.is_empty())
+	body = Str.join_with(fields.map(|claim| "\"${claim.name}\":${claim.value}"), ",")
 	"${encode("{\"alg\":\"RS256\"}")}.${encode("{${body}}")}.signature"
 }
 
 expected = { issuers: ["https://issuer"], client_id: "client", nonce: "n1", now_s: 1000 }
 
 expect Rules.claims(id_token([]), expected) == Ok({ subject: "123", email: "ada@example.com", name: "Ada" })
-expect Rules.claims(id_token([("aud", "[\"other\",\"client\"]")]), expected) == Ok({ subject: "123", email: "ada@example.com", name: "Ada" })
-expect Rules.claims(id_token([("email_verified", "false")]), expected) == Ok({ subject: "123", email: "", name: "Ada" })
-expect Rules.claims(id_token([("aud", "\"other\"")]), expected).is_err()
-expect Rules.claims(id_token([("iss", "\"https://evil\"")]), expected).is_err()
-expect Rules.claims(id_token([("exp", "900")]), expected).is_err()
-expect Rules.claims(id_token([("nonce", "\"n2\"")]), expected).is_err()
+expect Rules.claims(id_token([{ name: "aud", value: "[\"other\",\"client\"]" }]), expected) == Ok({ subject: "123", email: "ada@example.com", name: "Ada" })
+expect Rules.claims(id_token([{ name: "email_verified", value: "false" }]), expected) == Ok({ subject: "123", email: "", name: "Ada" })
+expect Rules.claims(id_token([{ name: "aud", value: "\"other\"" }]), expected).is_err()
+expect Rules.claims(id_token([{ name: "iss", value: "\"https://evil\"" }]), expected).is_err()
+expect Rules.claims(id_token([{ name: "exp", value: "900" }]), expected).is_err()
+expect Rules.claims(id_token([{ name: "nonce", value: "\"n2\"" }]), expected).is_err()
 expect Rules.claims("nonsense", expected).is_err()
 # A minute's leeway either way: expired 30 seconds ago, issued 30 seconds ahead, still good.
-expect Rules.claims(id_token([("exp", "970")]), expected).is_ok()
-expect Rules.claims(id_token([("exp", "940")]), expected).is_err()
-expect Rules.claims(id_token([("iat", "1030")]), expected).is_ok()
-expect Rules.claims(id_token([("iat", "1061")]), expected) == Err("the ID token was issued in the future")
-expect Rules.claims(id_token([("iat", "")]), expected).is_ok()
+expect Rules.claims(id_token([{ name: "exp", value: "970" }]), expected).is_ok()
+expect Rules.claims(id_token([{ name: "exp", value: "940" }]), expected).is_err()
+expect Rules.claims(id_token([{ name: "iat", value: "1030" }]), expected).is_ok()
+expect Rules.claims(id_token([{ name: "iat", value: "1061" }]), expected) == Err("the ID token was issued in the future")
+expect Rules.claims(id_token([{ name: "iat", value: "" }]), expected).is_ok()
 
 # ---- Cache-Control ----
 expect Rules.max_age("public, max-age=19863, must-revalidate, no-transform") == 19_863_000

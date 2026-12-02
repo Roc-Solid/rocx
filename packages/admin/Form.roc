@@ -33,11 +33,11 @@ Form := [].{
 
 	## The fields whose names start with `prefix`, without it, each name once (its last value):
 	## `k.id=3` is `("id", "3")` for `"k."`.
-	prefixed : List(Field), Str -> List((Str, Str))
+	prefixed : List(Field), Str -> List({ name : Str, value : Str })
 	prefixed = |given, prefix| {
 		names = given.keep_if(|field| field.name.starts_with(prefix) and field.name != prefix).map(|field| field.name.drop_prefix(prefix))
 		once = names.fold([], |seen, name| if (seen.contains(name)) seen else seen.append(name))
-		once.map(|name| (name, Form.get(given, "${prefix}${name}")))
+		once.map(|name| { name: name, value: Form.get(given, "${prefix}${name}") })
 	}
 
 	## Text as a part of a query: anything but a letter, a digit or `-._~` as `%XX`.
@@ -56,9 +56,9 @@ Form := [].{
 	}
 
 	## `path`, with `params` as its query; a param whose value is "" is left out.
-	link : Str, List((Str, Str)) -> Str
+	link : Str, List({ name : Str, value : Str }) -> Str
 	link = |path, params| {
-		given = params.keep_if(|(_, value)| !value.is_empty()).map(|(name, value)| "${Form.encode(name)}=${Form.encode(value)}")
+		given = params.keep_if(|each| !each.value.is_empty()).map(|{ name: name, value: value }| "${Form.encode(name)}=${Form.encode(value)}")
 		if (given.is_empty()) path else "${path}?${Str.join_with(given, "&")}"
 	}
 }
@@ -72,8 +72,8 @@ expect Form.fields("q=caf%C3%A9&bad=%zz%4") == [{ name: "q", value: "café" }, {
 expect Form.get(Form.fields("v.on=false&v.on=true"), "v.on") == "true"
 expect Form.get(Form.fields("a=1"), "b") == ""
 expect Form.asks(Form.fields("table=users&new"), "new") and !Form.asks(Form.fields("table=users"), "new")
-expect Form.prefixed(Form.fields("table=t&k.id=3&k.lang=en&k.id=4&k.=x"), "k.") == [("id", "4"), ("lang", "en")]
+expect Form.prefixed(Form.fields("table=t&k.id=3&k.lang=en&k.id=4&k.=x"), "k.") == [{ name: "id", value: "4" }, { name: "lang", value: "en" }]
 expect Form.encode("a b&c/é") == "a%20b%26c%2F%C3%A9"
-expect Form.link("/admin", [("table", "users"), ("q", ""), ("k.id", "3")]) == "/admin?table=users&k.id=3"
+expect Form.link("/admin", [{ name: "table", value: "users" }, { name: "q", value: "" }, { name: "k.id", value: "3" }]) == "/admin?table=users&k.id=3"
 expect Form.link("/admin", []) == "/admin"
 expect Form.fields(Form.encode("x=1&y")) == [{ name: "x=1&y", value: "" }]

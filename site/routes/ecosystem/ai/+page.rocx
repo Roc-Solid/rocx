@@ -597,7 +597,7 @@ view! = |_|
 				too:
 			</p>
 			<Code
-				source={"Trace.baggage!([(\"enduser.id\", Text(member.id))])\nreply = Ai.run!({ prompt: question, label: \"support\" }, tools, {}, |_| Ok({}))?"}
+				source={"Trace.baggage!([{ name: \"enduser.id\", value: Text(member.id) }])\nreply = Ai.run!({ prompt: question, label: \"support\" }, tools, {}, |_| Ok({}))?"}
 				numbers={Bool.False}
 			/>
 			<p>
