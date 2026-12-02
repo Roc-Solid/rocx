@@ -528,7 +528,8 @@ and what is parked, with why.
     (`rigid-row-rematch`); `?` works.
   - A type error captured by a closure inside a closure handed to another function crashes
     `boxy_lowering` when the cache is used, instead of being reported (`captured-type-error`, a Roc
-    bug: `--no-cache` reports it). An app met it moving to D-212's `I64` clock; fix it in the fork.
+    bug). Fixed in the fork, branch `fix-captured-type-error` (53864a5758); it waits for the fork's
+    publish and the next pin.
 
 ### Docs and the site
 
