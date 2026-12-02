@@ -10,6 +10,7 @@ import Logo
 ## whose top shows the name and the mark large, the bar leaves them out, and the parts still don't
 ## move. It stays at the top as the page scrolls; on a phone, the end has no room, and isn't shown.
 Topbar := [].{
+	view : { sections : List({ name : Str, home : Str, .. }), current : Str, landing : Bool, stamp : Str } -> Html
 	view = |{ sections, current, landing, stamp }|
 		<header class="topbar" class:landing={landing}>
 			{if (landing) <></> else <a class="brand" href={Paths.root} aria-label="Roc Solid, home"><Logo />Roc Solid</a>}

@@ -91,6 +91,7 @@ const COUNTER = `import pf.Html
 import Heading
 
 Counter := [].{
+	view! : { start : I64 } => Html
 	view! = |{ start }|
 		<div class="counter" class:negative={start < 0}>
 			<Heading text="Count" />
@@ -108,18 +109,19 @@ test("styles: a component's <style> goes, its lines kept, and each element in it
 	const scope = scopeClass("Demos/Counter.Counter");
 	const { code, styles } = transpileModule(COUNTER, "Demos/Counter.rocx", { module: "Demos/Counter" });
 	const lines = code.split("\n");
-	assert.equal(lines[5], `\t\tHtml.element("div", [Html.attr_literal("class", "counter ${scope}"), Html.class_of("negative", || start!() < 0),], [`);
-	assert.equal(lines[6], '\t\t\tHtml.component(|| Heading.view!({ text: || "Count", })), Html.text(" "),', "a component it renders has its own file's styles");
-	assert.equal(lines[7], `\t\t\tHtml.element("output", [Html.attr_of("class", || Html.attr_value(Str.concat(if (start!() > 9) "big" else "", " ${scope}"))),], [Html.hole_of(|| Html.hole(start!().to_str())),]), Html.text(" "),`);
-	assert.equal(lines[8], '\t\t\tHtml.element("style", [], [Html.source_text("p { color: red }"),]),', "a <style> in markup is as written");
-	assert.deepEqual(lines.slice(11, 15), ["", "", "", "}"], "the <style>'s lines, blank");
-	assert.deepEqual(styles, [{ css: `.counter.${scope} { display: flex }`, line: 12, component: "Counter" }]);
+	assert.equal(lines[6], `\t\tHtml.element("div", [Html.attr_literal("class", "counter ${scope}"), Html.class_of("negative", || start!() < 0),], [`);
+	assert.equal(lines[7], '\t\t\tHtml.component(|| Heading.view!({ text: || "Count", })), Html.text(" "),', "a component it renders has its own file's styles");
+	assert.equal(lines[8], `\t\t\tHtml.element("output", [Html.attr_of("class", || Html.attr_value(Str.concat(if (start!() > 9) "big" else "", " ${scope}"))),], [Html.hole_of(|| Html.hole(start!().to_str())),]), Html.text(" "),`);
+	assert.equal(lines[9], '\t\t\tHtml.element("style", [], [Html.source_text("p { color: red }"),]),', "a <style> in markup is as written");
+	assert.deepEqual(lines.slice(12, 16), ["", "", "", "}"], "the <style>'s lines, blank");
+	assert.deepEqual(styles, [{ css: `.counter.${scope} { display: flex }`, line: 13, component: "Counter" }]);
 	assert.equal(transpileModule(COUNTER, "Demos/Counter.rocx", { module: "Demos/Counter", client: true }).code, code, "the browser's copy has the same classes");
 });
 
 const IDEAS = `import pf.Html
 
 CounterIdeas := [].{
+	view! : {} => Html
 	view! = |{}|
 		<section>
 			<Stepper start={1} />
@@ -128,6 +130,7 @@ CounterIdeas := [].{
 }
 
 Stepper := [].{
+	view! : { start : I64 } => Html
 	view! = |{ start }| <div class="counter">{start.to_str()}</div>
 
 	<style>
@@ -136,6 +139,7 @@ Stepper := [].{
 }
 
 Slider := [].{
+	view! : { start : I64 } => Html
 	view! = |{ start }| <div class="counter"><input type="range" /></div>
 	<style>
 		.counter { display: grid }
@@ -148,13 +152,13 @@ test("styles: several components in a file, each with its own <style>; a tag cal
 	const slider = scopeClass("Sketches/CounterIdeas.Slider");
 	const { code, styles } = transpileModule(IDEAS, "Sketches/CounterIdeas.rocx", { module: "Sketches/CounterIdeas" });
 	const lines = code.split("\n");
-	assert.equal(lines[4], '\t\tHtml.element("section", [], [', "a component with no <style> is as it was");
-	assert.equal(lines[5], "\t\t\tHtml.component(|| Stepper.view!({ start: || 1, })), Html.text(\" \"),");
-	assert.equal(lines[11], `\tview! = |{ start: start! }| Html.element("div", [Html.attr_literal("class", "counter ${stepper}"),], [Html.hole_of(|| Html.hole(start!().to_str())),])`);
-	assert.equal(lines[19], `\tview! = |{ start: start! }| Html.element("div", [Html.attr_literal("class", "counter ${slider}"),], [Html.void("input", [Html.attr_literal("type", "range"), Html.attr_literal("class", "${slider}"),]),])`);
+	assert.equal(lines[5], '\t\tHtml.element("section", [], [', "a component with no <style> is as it was");
+	assert.equal(lines[6], "\t\t\tHtml.component(|| Stepper.view!({ start: || 1, })), Html.text(\" \"),");
+	assert.equal(lines[13], `\tview! = |{ start: start! }| Html.element("div", [Html.attr_literal("class", "counter ${stepper}"),], [Html.hole_of(|| Html.hole(start!().to_str())),])`);
+	assert.equal(lines[22], `\tview! = |{ start: start! }| Html.element("div", [Html.attr_literal("class", "counter ${slider}"),], [Html.void("input", [Html.attr_literal("type", "range"), Html.attr_literal("class", "${slider}"),]),])`);
 	assert.deepEqual(styles, [
-		{ css: `.counter.${stepper} { display: flex }`, line: 14, component: "Stepper" },
-		{ css: `.counter.${slider} { display: grid }`, line: 21, component: "Slider" },
+		{ css: `.counter.${stepper} { display: flex }`, line: 16, component: "Stepper" },
+		{ css: `.counter.${slider} { display: grid }`, line: 24, component: "Slider" },
 	]);
 });
 
@@ -170,7 +174,7 @@ test("styles: a page's <style>, at the file's top level, styles the file; not wh
 });
 
 test("styles: an element in a styled component of a styled file gets both classes", () => {
-	const source = "import pf.Html\n\nCard := [].{\n\tview! = |{}| <p class=\"a\">x</p>\n\t<style>.a { color: red }</style>\n}\n\n<style>p { margin: 0 }</style>\n";
+	const source = "import pf.Html\n\nCard := [].{\n\tview! : {} => Html\n\tview! = |{}| <p class=\"a\">x</p>\n\t<style>.a { color: red }</style>\n}\n\n<style>p { margin: 0 }</style>\n";
 	const { code } = transpileModule(source, "Card.rocx", { module: "Card" });
 	assert.ok(code.includes(`Html.attr_literal("class", "a ${scopeClass("Card.Card")} ${scopeClass("Card")}")`), code);
 });
@@ -184,12 +188,12 @@ test("styles: a link is an element, styled as one, and a component's class prop 
 });
 
 test("styles: a <style> in a definition's body, or in markup, is an element, as written", () => {
-	const source = "import pf.Html\n\nview = |_|\n\t<style>.a {}</style>\n\nT := [].{\n\tview = |_|\n\t\t<style>.b {}</style>\n}\n";
+	const source = "import pf.Html\n\nview = |_|\n\t<style>.a {}</style>\n\nT := [].{\n\tview : {} -> Html\n\tview = |_|\n\t\t<style>.b {}</style>\n}\n";
 	const { code, styles } = transpileModule(source, "T.rocx");
 	assert.deepEqual(styles, []);
 	assert.ok(!code.includes("rx-"));
 	assert.equal(code.split("\n")[3], '\tHtml.element("style", [], [Html.source_text(".a {}"),])');
-	assert.equal(code.split("\n")[7], '\t\tHtml.element("style", [], [Html.source_text(".b {}"),])');
+	assert.equal(code.split("\n")[8], '\t\tHtml.element("style", [], [Html.source_text(".b {}"),])');
 });
 
 test("styles: a file with no <style> is as it was", () => {
@@ -224,7 +228,7 @@ test("styles: rocx build writes every <style>, scoped, into Generated/Styles.roc
 		};
 		file("routes/+layout.rocx", 'import pf.Html\n\nview! = |{ children, .. }|\n\t<main>{...children}</main>\n\n<style>\n\tmain { margin: 0 auto }\n</style>\n');
 		file("routes/+page.rocx", "import pf.Html\n\nview! = |_|\n\t<p>Hi</p>\n");
-		file("Ui/Card.rocx", 'import pf.Html\n\nCard := [].{\n\tview = |{ title }| <h2 class="card">{title}</h2>\n\n\t<style>\n\t\t.card { font-weight: 700 }\n\t</style>\n}\n');
+		file("Ui/Card.rocx", 'import pf.Html\n\nCard := [].{\n\tview : { title : Str } -> Html\n\tview = |{ title }| <h2 class="card">{title}</h2>\n\n\t<style>\n\t\t.card { font-weight: 700 }\n\t</style>\n}\n');
 		const said = [];
 		assert.ok(build([dir], { log: (line) => said.push(line) }), said.join("\n"));
 		const styles = readFileSync(join(dir, "Generated", "Styles.roc"), "utf8");
@@ -256,7 +260,7 @@ test("styles: with the browser's copy (--client), the stylesheet is a file named
 			mkdirSync(dirname(join(dir, path)), { recursive: true });
 			writeFileSync(join(dir, path), content);
 		};
-		const card = (weight) => `import pf.Html\n\nCard := [].{\n\tview = |{ title }| <h2 class="card">{title}</h2>\n\n\t<style>\n\t\t.card { font-weight: ${weight} }\n\t</style>\n}\n`;
+		const card = (weight) => `import pf.Html\n\nCard := [].{\n\tview : { title : Str } -> Html\n\tview = |{ title }| <h2 class="card">{title}</h2>\n\n\t<style>\n\t\t.card { font-weight: ${weight} }\n\t</style>\n}\n`;
 		file("routes/+layout.rocx", 'import pf.Html\n\nview! = |{ children, .. }|\n\t<main>{...children}</main>\n\n<style>\n\tmain { margin: 0 auto }\n</style>\n');
 		file("routes/+page.rocx", "import pf.Html\n\nview! = |_|\n\t<p>Hi</p>\n");
 		file("Ui/Card.rocx", card(700));

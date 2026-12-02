@@ -257,6 +257,7 @@ Retired := [].{
 		{ what: "rocx qr (D-172)", file: "main.roc", refused: "retired!(\"rocx qr\"", since: "2026.11.30", rewrite: None },
 		{ what: "on:frame (D-183)", file: "Transpile.roc", refused: "is gone (D-183): frames are a hook", since: "2026.12.01", rewrite: None },
 		{ what: "drag:data given pairs (D-216)", file: "Transpile.roc", refused: "drag:data takes { type, value } records now", since: "2026.12.02", rewrite: Some(DragPairs) },
+		{ what: "a component's view or view! without its type (D-217)", file: "Transpile.roc", refused: "has no type: write its props above it", since: "2026.12.02", rewrite: None },
 	]
 
 	## For test/retired.test.mjs (`rocx internal`): `retired`, every entry of this rule, each with what
@@ -2149,8 +2150,8 @@ expect Retired.problems("app [program] {\n\tlocal: \"../../packages/local/main.r
 # In a .rocx file, markup's text and attributes' strings aren't code; its holes and attributes'
 # `{…}` are.
 expect {
-	given = "import pf.Endpoint\n\nPage := [].{\n\tview! = |_| {\n\t\t<main title=\"Html.flag(x) and Solid.latest!(y)\">\n\t\t\t<p>import pf.Store, then Server.without_cookie(a, b)</p>\n\t\t\t<code>{\"Html.on_frame(tick!)\"}</code>\n\t\t\t<form action={Endpoint.url_of(Endpoint.with_fields(toggle, { id: 7 }))}></form>\n\t\t\t{Solid.latest!(sum!)}\n\t\t</main>\n\t}\n}\n"
-	Retired.problems(given, { rocx: Bool.True, shorthands: [], api: [] }).map(|found| found.line) == [8, 9]
+	given = "import pf.Endpoint\n\nPage := [].{\n\tview! : {} => Html\n\tview! = |_| {\n\t\t<main title=\"Html.flag(x) and Solid.latest!(y)\">\n\t\t\t<p>import pf.Store, then Server.without_cookie(a, b)</p>\n\t\t\t<code>{\"Html.on_frame(tick!)\"}</code>\n\t\t\t<form action={Endpoint.url_of(Endpoint.with_fields(toggle, { id: 7 }))}></form>\n\t\t\t{Solid.latest!(sum!)}\n\t\t</main>\n\t}\n}\n"
+	Retired.problems(given, { rocx: Bool.True, shorthands: [], api: [] }).map(|found| found.line) == [9, 10]
 }
 # with_fields is pf.Endpoint's: called on a value only where the module imports it and has no
 # with_fields of its own, or as Endpoint's.

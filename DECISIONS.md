@@ -14224,3 +14224,63 @@ starts on the next line, and an app's own helpers over pairs stay the compiler's
 `rocx check --fix` on master's examples/journal, rack, notes, board and uptime, then checked; the
 platforms', packages' and examples' expects; `just check`, `just test-rocx`, `just test-web`,
 `just test-server`, `just examples` and `just conformance --check`.
+
+## D-217 A component's view has its type written above it
+
+**Status.** Current (2026-12-03).
+
+Decided by the maintainer: a component's `view` (or `view!`) is annotated, and rocx refuses one
+that isn't. The annotation is the component's props, what its tag takes.
+
+**Context.** A component is a type with a block whose `view` is a function from a record of props
+to `Html` (D-070, D-169). Nearly every component wrote that function's type, but nothing made it:
+eleven didn't, among them the site's Footer, Pager and Sidebar. Without one, Roc infers the props
+from how `view` takes its record apart, so they are written nowhere, and a mistake shows up at a
+caller instead. Two of those eleven, once typed, showed callers passing more than the view read.
+
+**Options.**
+
+(a) As it was: the type is optional.
+
+(b) rocx refuses a component whose view has no type (`rocx check`, at the view's line):
+
+```roc
+Badge := [].{
+	view : { count : U64 } -> Html
+	view = |{ count }| <span class="badge">{count.to_str()} new</span>
+}
+```
+
+(c) A `Component` constraint on the type (`c.Component : where [c.view : props -> Html]`).
+Rejected: Roc has no declaration that a type meets a constraint, and one is checked only at a call
+generic over the type; a tag is a direct call, `Badge.view({ count: n })`, so it would never be
+checked.
+
+(d) A `component` keyword that rocx owns, its props in its header:
+
+```roc
+component Badge({ count : U64 }) =
+	<span class="badge">{count.to_str()} new</span>
+```
+
+Shorter, and syntax that rocx owns could keep its shape while Roc's changes under it. Rejected
+for now: new syntax for the grammars, the formatter and the editors, a second way beside the Roc a
+reader already knows, and its header would have to keep each line where the Roc rocx writes has it.
+
+**Choice.** (b). It adds no syntax, so a component is the Roc a reader sees. A `Props := { … }`
+type in the block stays optional, for props with defaults (`view : Props -> Html`). A view of a
+component's variant (D-209) needs no type of its own: the component's covers it. A page's or a
+layout's `view!` is no component's (it is in no type's block), and its props are the route's.
+
+**API.** `Transpile.view_untyped` (rocx-cli/Transpile.roc) raises, at the first untyped view's
+line: `Badge's view has no type: write its props above it, as in `view : { title : Str } -> Html`
+(`{}` when it takes none, D-217)`; the same for `view!`, with `=>`. Its entry in
+`Retired.refusals` dates it.
+
+**What moved.** The eleven views without a type: the site's Footer, Pager, Refusals, Sidebar, Toc,
+Topbar, Tokens' Palette and stories/Marks' Family, and web/test/app/Varied. Pager and Refusals take
+open records (`{ path : Str, label : Str, .. }`), as their callers pass more. The syntax page and
+`agents/guide.md` say it; the tests' sources write the types.
+
+**Tests.** test/transpile.test.mjs (the refusal, a variant's view, a page's view); the tests'
+sources typed; `just check`, `just test-rocx`.

@@ -47,6 +47,7 @@ test("the Roc around markup is formatted, and the markup, holes too, is kept as 
 test("markup on lines of its own stays on them, moved with the code it is in; a comma after it stays", needsRoc, () => {
 	const written = [
 		"List := [].{",
+		"\tview : List(Str) -> Html",
 		"\tview = |items|   Html.fragment(",
 		"\t\t\t<ul>",
 		"\t\t\t\t{items.map(|item| <li>{item}</li>)}",
@@ -66,6 +67,7 @@ test("markup on lines of its own stays on them, moved with the code it is in; a 
 		format(written),
 		[
 			"List := [].{",
+			"\tview : List(Str) -> Html",
 			"\tview = |items| Html.fragment(",
 			"\t\t<ul>",
 			"\t\t\t{items.map(|item| <li>{item}</li>)}",
@@ -85,24 +87,25 @@ test("markup on lines of its own stays on them, moved with the code it is in; a 
 });
 
 test("markup straight after an if's condition keeps the parentheses that make it markup", needsRoc, () => {
-	const written = "Badge := [].{\n\tview = |ok| if (ok) <b>yes</b> else <i>no</i>\n}\n";
+	const written = "Badge := [].{\n\tview : Bool -> Html\n\tview = |ok| if (ok) <b>yes</b> else <i>no</i>\n}\n";
 	assert.equal(format(written), written);
 	assert.match(transpileModule(format(written), "Badge.rocx").code, /Html\.element\("b"/);
 });
 
 test("a <pre>'s text stays where it is when the markup around it moves", needsRoc, () => {
-	const written = "Page := [].{\n\tview = |_|\n\t\t\t<div>\n\t\t\t\t<pre>\n\t\t\t\t\tkeep\n\t\t\t\t</pre>\n\t\t\t</div>\n}\n";
-	assert.equal(format(written), "Page := [].{\n\tview = |_|\n\t\t<div>\n\t\t\t<pre>\n\t\t\t\t\tkeep\n\t\t\t\t</pre>\n\t\t</div>\n}\n");
+	const written = "Page := [].{\n\tview : {} -> Html\n\tview = |_|\n\t\t\t<div>\n\t\t\t\t<pre>\n\t\t\t\t\tkeep\n\t\t\t\t</pre>\n\t\t\t</div>\n}\n";
+	assert.equal(format(written), "Page := [].{\n\tview : {} -> Html\n\tview = |_|\n\t\t<div>\n\t\t\t<pre>\n\t\t\t\t\tkeep\n\t\t\t\t</pre>\n\t\t</div>\n}\n");
 });
 
 test("a file's and a component's <style> are kept as written", needsRoc, () => {
-	const written = "import pf.Html\n\n<style>\n  p { color: red; }\n</style>\n\nCard := [].{\n\t<style>\n\t\t.card { padding: 1em; }\n\t</style>\n\n\tview! = |_|    <p class=\"card\">hi</p>\n}\n";
+	const written = "import pf.Html\n\n<style>\n  p { color: red; }\n</style>\n\nCard := [].{\n\t<style>\n\t\t.card { padding: 1em; }\n\t</style>\n\n\tview! : {} => Html\n\tview! = |_|    <p class=\"card\">hi</p>\n}\n";
 	assert.equal(format(written), written.replace("|_|    <p", "|_| <p"));
 });
 
 test("formatting keeps a space on a tag's line, and a line break next to one, as written: the text is the same", needsRoc, () => {
 	const written = [
 		"Page := [].{",
+		"\tview : Str -> Html",
 		"\tview = |name|    Html.fragment(",
 		"\t\t\t\t<p><b>Note: </b>a space on the tag's line stays.<span> </span>",
 		"\t\t\t\t\tand one after {name} too </p>",
@@ -118,8 +121,8 @@ test("formatting keeps a space on a tag's line, and a line break next to one, as
 });
 
 test("what roc can't read is reported at the file's line, past markup that took several", needsRoc, () => {
-	const written = "Page := [].{\n\tview = |_| Html.fragment(<div>\n\t\t<p>hi</p>\n\t</div>)\n\tbroken = = 1\n}\n";
-	assert.throws(() => format(written, "Broken.rocx"), (error) => error instanceof FormatError && /^Broken\.rocx:5:\d+: /.test(error.message));
+	const written = "Page := [].{\n\tview : {} -> Html\n\tview = |_| Html.fragment(<div>\n\t\t<p>hi</p>\n\t</div>)\n\tbroken = = 1\n}\n";
+	assert.throws(() => format(written, "Broken.rocx"), (error) => error instanceof FormatError && /^Broken\.rocx:6:\d+: /.test(error.message));
 });
 
 test("every .rocx file here: formatting it keeps its code, and formatting it again changes nothing", needsRoc, () => {
@@ -156,7 +159,7 @@ test("rocx fmt formats an app's .rocx and hand-written .roc files, leaves rocx's
 	const dir = mkdtempSync(join(tmpdir(), "rocx-fmt-"));
 	try {
 		mkdirSync(join(dir, "Generated"));
-		writeFileSync(join(dir, "Page.rocx"), "Page := [].{\n\tview = |_|    <p>hi</p>\n}\n");
+		writeFileSync(join(dir, "Page.rocx"), "Page := [].{\n\tview : {} -> Html\n\tview = |_|    <p>hi</p>\n}\n");
 		writeFileSync(join(dir, "Util.roc"), "Util := [].{\n\ttwice = |x|    x * 2\n}\n");
 		const generated = "Page := [].{\n\tview = |_|    1\n}\n\n# rocx: generated from Page.rocx: edit that file, not this one. Line N here is line N there.\n";
 		writeFileSync(join(dir, "Gen.roc"), generated);
@@ -170,7 +173,7 @@ test("rocx fmt formats an app's .rocx and hand-written .roc files, leaves rocx's
 		assert.doesNotMatch(checked.stderr, /Gen\.roc|Routes\.roc/);
 
 		assert.equal(rocx(dir).status, 0);
-		assert.equal(readFileSync(join(dir, "Page.rocx"), "utf8"), "Page := [].{\n\tview = |_| <p>hi</p>\n}\n");
+		assert.equal(readFileSync(join(dir, "Page.rocx"), "utf8"), "Page := [].{\n\tview : {} -> Html\n\tview = |_| <p>hi</p>\n}\n");
 		assert.equal(readFileSync(join(dir, "Util.roc"), "utf8"), "Util := [].{\n\ttwice = |x| x * 2\n}\n");
 		assert.equal(readFileSync(join(dir, "Gen.roc"), "utf8"), generated);
 		assert.equal(readFileSync(join(dir, "Generated", "Routes.roc"), "utf8"), "x =    1\n");

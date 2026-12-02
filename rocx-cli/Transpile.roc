@@ -502,9 +502,23 @@ Transpile := [].{
 	## A block with neither isn't there.
 	views_defined : Str -> List({ key : Str, value : Str })
 	views_defined = |source| {
-		src = source.to_utf8()
-		blocks = Transpile.type_blocks(src)
 		var $views = []
+		for line in Transpile.view_lines(source.to_utf8()) {
+			if Transpile.lookup($views, line.owner) != Some("view!") {
+				$views = Transpile.set_key($views, line.owner, if (line.bang) "view!" else "view")
+			}
+		}
+		$views
+	}
+
+	## Each line that starts a component's `view` or `view!` (first on its line, followed by `:` or
+	## `=`): the component's name, whether it is `view!`, whether the line is its type (`Annotation`)
+	## or its definition, and where the line's `view` is. The component is the type block it is a
+	## direct member of: the innermost one opened before it whose indentation is less than its own.
+	view_lines : List(U8) -> List({ owner : Str, bang : Bool, kind : [Annotation, Definition], at : U64 })
+	view_lines = |src| {
+		blocks = Transpile.type_blocks(src)
+		var $lines = []
 		for ls in Transpile.line_starts(src) {
 			indent_end = Text.run_end(src, ls, Transpile.is_space_or_tab)
 			if indent_end > ls and Text.starts_with_at(src, "view".to_utf8(), indent_end) {
@@ -514,8 +528,6 @@ Transpile := [].{
 				if (c == ':' or c == '=') and q < src.len() {
 					indent = Text.cut(src, ls, indent_end)
 					indent_len = indent_end - ls
-					# A `view` is the block's it is a direct member of: the innermost one opened before it whose
-					# indentation is less than its own.
 					owner = blocks.fold(
 						None,
 						|best, b|
@@ -530,16 +542,30 @@ Transpile := [].{
 					)
 					match owner {
 						Some(b) => {
-							if Transpile.lookup($views, b.name) != Some("view!") {
-								$views = Transpile.set_key($views, b.name, if (bang) "view!" else "view")
-							}
+							$lines = $lines.append({ owner: b.name, bang, kind: if (c == ':') Annotation else Definition, at: indent_end })
 						}
 						None => {}
 					}
 				}
 			}
 		}
-		$views
+		$lines
+	}
+
+	## Why a component is refused for its view's missing type, if one is: its props are the type of
+	## `view`'s (or `view!`'s) argument, written above it, so a component says what it takes. Where
+	## the first component without one defines its view.
+	view_untyped : List(U8) -> [Untyped({ reason : Str, at : U64 }), Typed]
+	view_untyped = |src| {
+		lines = Transpile.view_lines(src)
+		for line in lines {
+			if line.kind == Definition and !lines.any(|l| l.owner == line.owner and l.kind == Annotation) {
+				name = if (line.bang) "view!" else "view"
+				arrow = if (line.bang) "=>" else "->"
+				return Untyped({ reason: "${line.owner}'s ${name} has no type: write its props above it, as in `${name} : { title : Str } ${arrow} Html` (`{}` when it takes none, D-217)", at: line.at })
+			}
+		}
+		Typed
 	}
 
 	## `^import\s+(?:([a-z_][a-z0-9_]*)\.)?(?:\.{0,2}\/)*(?:[A-Za-z0-9_]+\/)*([A-Z][A-Za-z0-9]*)(?:\s+as\s+([A-Z][A-Za-z0-9]*))?`
@@ -729,6 +755,10 @@ Transpile := [].{
 			if Transpile.lookup(known, name) == Some("view") and !$packaged.contains(name) {
 				$pure = $pure.append(name)
 			}
+		}
+		match Transpile.view_untyped(src) {
+			Untyped(u) => return Err(Transpile.fail(base, u.reason, u.at))
+			Typed => {}
 		}
 		found =
 			match Getters.find(src, Transpile.type_blocks(src)) {
@@ -2898,7 +2928,7 @@ Transpile := [].{
 				},
 		)
 		if updates.len() > 1 {
-			return Err(Transpile.fail(cfg, "<${tag}> is given two records whose fields rocx doesn't know, which Roc can't merge: annotate the props of the view that names them (view! : { … } => Html), so rocx writes their fields out", start))
+			return Err(Transpile.fail(cfg, "<${tag}> is given two records whose fields rocx doesn't know, which Roc can't merge: spread one, and give the other's fields as attributes", start))
 		}
 		var $kept = []
 		var $i = 0

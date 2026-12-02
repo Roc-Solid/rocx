@@ -196,6 +196,7 @@ Tokens := [].{
 
 ## Swatches, a row to a group: each token's colour, its name, and what it is for.
 Palette := [].{
+	view : { groups : List({ name : Str, tokens : List((Str, Str)) }) } -> Html
 	view = |{ groups }|
 		<div class="palette">
 			{...groups.map(|group|

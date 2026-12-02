@@ -781,7 +781,7 @@ test("rocx generate --client: a module the browser's copy reaches that imports w
 		// A page that imports it itself.
 		put("app/routes/direct/+page.rocx", "import pf.Html\nimport pf.Db\n\nview! = |_| <p>{Db.name}</p>\n");
 		// A module of components nothing imports: the browser never compiles it.
-		put("app/Unused.rocx", "import pf.Html\nimport pf.Db\n\nUnused := [].{\n\tview = |_| <p>unused</p>\n}\n");
+		put("app/Unused.rocx", "import pf.Html\nimport pf.Db\n\nUnused := [].{\n\tview : {} -> Html\n\tview = |_| <p>unused</p>\n}\n");
 		const said = [];
 		assert.equal(build([join(dir, "app")], { client: join(dir, "app", "build", "client"), cwd: dir, log: (line) => said.push(line) }), true, "a warning, not a failure: the browser's build says the rest");
 		assert.deepEqual(said.filter((line) => line.startsWith("⚠")).sort(), [
@@ -839,7 +839,7 @@ test("rocx generate --client: an app of components with no routes is checked fro
 		const web = relative(join(dir, "app"), join(dirname(fileURLToPath(import.meta.url)), "..", "web", "platform", "main.roc"));
 		put("app/widget_app.roc", `app [main!] { pf: platform "${web}" }\n\nimport pf.Html\nimport Widget\n\nmain! = || Widget.view!({})\n`);
 		put("app/Secret.roc", 'import pf.Env\n\nSecret := [].{\n\tkey = "k"\n}\n');
-		put("app/Widget.rocx", "import pf.Html\nimport Secret\n\nWidget := [].{\n\tview! = |{}| <p>{Secret.key}</p>\n}\n");
+		put("app/Widget.rocx", "import pf.Html\nimport Secret\n\nWidget := [].{\n\tview! : {} => Html\n\tview! = |{}| <p>{Secret.key}</p>\n}\n");
 		const said = [];
 		assert.equal(build([join(dir, "app")], { client: join(dir, "out"), cwd: dir, log: (line) => said.push(line) }), true, said.join("\n"));
 		assert.deepEqual(said.filter((line) => line.startsWith("⚠")), [

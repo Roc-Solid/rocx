@@ -107,6 +107,10 @@ and what is parked, with why.
 
 ## Next work
 
+- **D-052's record update for a `view!` is dead code since D-217** (rocx-cli/Getters.roc,
+  Transpile.roc): every `view!` has a typed record of props now (an unknown type is refused, D-039),
+  so rocx always writes a spread's fields out. Trim that path and its comments; a pure `view` keeps it.
+
 ### Decided by the maintainer on 2026-11-30, to build
 
 - **A checked endpoint's typed arg written as its form's fields by the browser** (D-093): its

@@ -37,6 +37,7 @@ Members := [].{
 ## The marks side by side at a tab's sizes, then in a browser's tabs, light and dark, then at the
 ## top of each sidebar drawn with `Look`.
 Family := [].{
+	view : {} -> Html
 	view = |{}|
 		<div class="page">
 			<div class="title">Roc Solid's marks</div>

@@ -6,6 +6,7 @@ import pf.Html
 ## its pages. Its props are getters (D-039), read where they are used, so a navigation within a part
 ## keeps it, its scroll with it, and only moves the mark (D-040).
 Sidebar := [].{
+	view! : { title : Str, groups : List({ name : Str, pages : List({ path : Str, label : Str, blurb : Str }) }), path : Str } => Html
 	view! = |{ title, groups, path }|
 		<nav class="sidebar" aria-label={"${title}: its pages"}>
 			{...groups.map(|group|

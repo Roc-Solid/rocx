@@ -32,7 +32,7 @@ test("elements, attributes, text and holes", () => {
 });
 
 test("components: a type's view!, imported or this file's, run where they are rendered; a tag that names none is refused (D-169)", () => {
-	const source = `import ui.StatusPill\nimport Button as Btn\n\nx = <StatusPill status={s} />\ny = <Btn label="Go" primary />\nz = <Local>hi</Local>\n\nLocal := [].{\n\tview! = |{ children }| <p>{...children}</p>\n}`;
+	const source = `import ui.StatusPill\nimport Button as Btn\n\nx = <StatusPill status={s} />\ny = <Btn label="Go" primary />\nz = <Local>hi</Local>\n\nLocal := [].{\n\tview! : { children : List(Html) } => Html\n\tview! = |{ children }| <p>{...children}</p>\n}`;
 	const lines = roc(source).split("\n");
 	assert.equal(lines[3], `x = StatusPill.view!({ status: s, })`, "a package's is markup, made where it is written");
 	assert.equal(lines[4], `y = Html.component(|| Btn.view!({ label: || "Go", primary: || Bool.True, }))`, "its value props are getters (D-039)");
@@ -299,14 +299,14 @@ test("components: a record spread on a component passes its fields on as they ar
 	assert.equal(annotated[3], "\tview! = |{ kind: kind!, ..rest }| Html.component(|| Base.view!({ label: rest.label, on_press!: rest.on_press!, size: || 3, class: || kind!(), }))", "the fields rocx knows, written out, getters as they are; an attribute after replaces one");
 	const before = code(["import Base", "Button := [].{", "\tview! : { label : Str } => Html", "\tview! = |props| <Base label=\"x\" {...props} />", "}"]);
 	assert.equal(before[3], "\tview! = |props| Html.component(|| Base.view!({ label: props.label, }))", "a spread after an attribute replaces it, as in JSX");
-	const unknown = code(["import Base", "Button := [].{", "\tview! = |{ kind, ..rest }| <Base {...rest} size={3} />", "}"]);
-	assert.equal(unknown[2], "\tview! = |{ kind: kind!, ..rest }| Html.component(|| Base.view!({ ..rest, size: || 3, }))", "fields rocx doesn't know: Roc's record update");
-	const alone = code(["import Base", "Button := [].{", "\tview! = |{ kind, ..rest }| <Base {...rest} />", "}"]);
-	assert.equal(alone[2], "\tview! = |{ kind: kind!, ..rest }| Html.component(|| Base.view!(rest))", "alone, the record as it is");
+	const unknown = code(["import Base", "Button := [].{", "\tview : { kind : Str, label : Str } -> Html", "\tview = |{ kind, ..rest }| <Base {...rest} size={3} />", "}"]);
+	assert.equal(unknown[3], "\tview = |{ kind, ..rest }| Html.component(|| Base.view!({ ..rest, size: || 3, }))", "a pure view's, whose fields rocx doesn't write out: Roc's record update");
+	const alone = code(["import Base", "Button := [].{", "\tview : { kind : Str, label : Str } -> Html", "\tview = |{ kind, ..rest }| <Base {...rest} />", "}"]);
+	assert.equal(alone[3], "\tview = |{ kind, ..rest }| Html.component(|| Base.view!(rest))", "alone, the record as it is");
 	const read = code(["Button := [].{", "\tview! : { kind : Str, label : Str } => Html", "\tview! = |{ kind, ..rest }| <p>{rest.label} {kind}</p>", "}"]);
 	assert.equal(read[2], `\tview! = |{ kind: kind!, ..rest }| Html.element("p", [], [Html.hole_of(|| Html.hole((rest.label)())), Html.text(" "), Html.hole_of(|| Html.hole(kind!())),])`, "a field of the rest read through its getter, as a whole record's is");
-	assert.throws(() => code(["import Base", "Button := [].{", "\tview! = |{ kind, ..rest }| <Base {...rest} {...kind} />", "}"]), /two records whose fields rocx doesn't know/);
-	assert.throws(() => code(["import pf.Loading", "Button := [].{", "\tview! = |{ kind, ..rest }| <Loading {...rest} />", "}"]), /<Loading> takes its props as they are written/);
+	assert.throws(() => code(["import Base", "Button := [].{", "\tview : { kind : Str, label : Str } -> Html", "\tview = |{ kind, ..rest }| <Base {...rest} {...kind} />", "}"]), /two records whose fields rocx doesn't know/);
+	assert.throws(() => code(["import pf.Loading", "Button := [].{", "\tview! : { kind : Str, label : Str } => Html", "\tview! = |{ kind, ..rest }| <Loading {...rest} />", "}"]), /<Loading> takes its props as they are written/);
 	assert.throws(() => code(["import Base", "x = <Base {...make(1)} />"]), /spread a record by its name/);
 	assert.throws(() => code(["x = <div {...attrs} />"]), /unexpected "\{" in <div>/, "an element takes no spread");
 });
@@ -323,13 +323,13 @@ test("rocx check: a report at a component given a record's fields gets a hint, w
 			const quoted = generated.split("\n")[line - 1].trim();
 			return remap([`── ✗ type mismatch ──── ${join(dir, "Button.roc")}:${line}:30`, "", "This expression is used in an unexpected way.", "", quoted, "^^^^", "", "Hint: This record is missing the field: size", "", "── 1 errors and 0 warnings ──"].join("\n")).split("\n");
 		};
-		const update = report(["import Base", "Button := [].{", "\tview! = |{ kind, ..rest }| <Base {...rest} size={3} />", "}"], 3);
+		const update = report(["import Base", "Button := [].{", "\tview : { kind : Str, label : Str } -> Html", "\tview = |{ kind, ..rest }| <Base {...rest} size={3} />", "}"], 4);
 		const hint = update.findIndex((line) => line.startsWith("Hint: rocx passes {...record} on as Roc's record update"));
 		assert.ok(hint > 0 && hint < update.indexOf("── 1 errors and 0 warnings ──"), update.join("\n"));
-		assert.ok(update.some((line) => line.trim() === "view! = |{ kind, ..rest }| <Base {...rest} size={3} />"), "the .rocx line quoted");
+		assert.ok(update.some((line) => line.trim() === "view = |{ kind, ..rest }| <Base {...rest} size={3} />"), "the .rocx line quoted");
 		const written = report(["import Base", "Button := [].{", "\tview! : { kind : Str, label : Str } => Html", "\tview! = |{ kind, ..rest }| <Base {...rest} />", "}"], 4);
 		assert.ok(written.some((line) => line.startsWith("Hint: rocx passes {...record} on field by field")), written.join("\n"));
-		const plain = report(["import Base", "Button := [].{", "\tview! = |{ kind }| <Base size={3} />", "}"], 3);
+		const plain = report(["import Base", "Button := [].{", "\tview! : { kind : Str } => Html", "\tview! = |{ kind }| <Base size={3} />", "}"], 4);
 		assert.ok(!plain.some((line) => line.startsWith("Hint: rocx passes")), "no spread, no hint");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -449,15 +449,15 @@ test("components: a doctype, and <script> and <style> in markup, are the platfor
 	assert.equal(reactive(`x = <div><style>p > a { color: red }</style><script>if (a < b) go()</script></div>`), `x = Html.element("div", [], [Html.element("style", [], [Html.source_text("p > a { color: red }"),]), Html.element("script", [], [Html.source_text("if (a < b) go()"),]),])`);
 	assert.equal(reactive("x = <div><script>\n\tlet s = `${n}`\n</script></div>"), 'x = Html.element("div", [], [Html.element("script", [], [Html.source_text(Str.join_with(["", \n\t"\\tlet s = `\\${n}`", \n""], "\\n")),]),])', "its lines kept as lines; ${…} in it is text");
 	// A component's first <style>, in its block, is still its stylesheet: lifted, never raw text.
-	const source = "import pf.Html\n\nCard := [].{\n\tview! = |{}| <p class=\"a\">{n!()}<style>i {}</style></p>\n\n\t<style>.a { color: red }</style>\n}\n";
+	const source = "import pf.Html\n\nCard := [].{\n\tview! : {} => Html\n\tview! = |{}| <p class=\"a\">{n!()}<style>i {}</style></p>\n\n\t<style>.a { color: red }</style>\n}\n";
 	const { code, styles } = transpileModule(source, "Card.rocx", { module: "Card" });
 	const scope = scopeClass("Card.Card");
-	assert.equal(code.split("\n")[3], `\tview! = |{}| Html.element("p", [Html.attr_literal("class", "a ${scope}"),], [Html.hole_of(|| Html.hole(n!())), Html.element("style", [], [Html.source_text("i {}"),]),])`);
-	assert.equal(code.split("\n")[5], "", "the stylesheet's line, blank");
-	assert.deepEqual(styles, [{ css: `.a.${scope} { color: red }`, line: 6, component: "Card" }]);
+	assert.equal(code.split("\n")[4], `\tview! = |{}| Html.element("p", [Html.attr_literal("class", "a ${scope}"),], [Html.hole_of(|| Html.hole(n!())), Html.element("style", [], [Html.source_text("i {}"),]),])`);
+	assert.equal(code.split("\n")[6], "", "the stylesheet's line, blank");
+	assert.deepEqual(styles, [{ css: `.a.${scope} { color: red }`, line: 7, component: "Card" }]);
 	// A computed class keeps the scope class, in the computation.
-	const computed = transpileModule("import pf.Html\n\nCard := [].{\n\tview! = |{}| <p class={c!()}></p>\n\t<style>p {}</style>\n}\n", "Card.rocx", { module: "Card" }).code;
-	assert.equal(computed.split("\n")[3], `\tview! = |{}| Html.element("p", [Html.attr_of("class", || Html.attr_value(Str.concat(c!(), " ${scope}"))),], [])`);
+	const computed = transpileModule("import pf.Html\n\nCard := [].{\n\tview! : {} => Html\n\tview! = |{}| <p class={c!()}></p>\n\t<style>p {}</style>\n}\n", "Card.rocx", { module: "Card" }).code;
+	assert.equal(computed.split("\n")[4], `\tview! = |{}| Html.element("p", [Html.attr_of("class", || Html.attr_value(Str.concat(c!(), " ${scope}"))),], [])`);
 });
 
 test("components: one runs where it is rendered; a context is named, and provided by its own tag", () => {
@@ -504,7 +504,7 @@ test("components: a component's value props are getters inside it (D-039): its t
 });
 
 test("components: a prop read in a lambda that may be pure is read where that lambda is made (D-039)", () => {
-	const line = (body) => transpileModule(["Day := [].{", "\tview! = |{ day, me }| {", `\t\t${body}`, "\t}", "}"].join("\n"), "Page.rocx", { module: "Page" }).code.split("\n")[2];
+	const line = (body) => transpileModule(["Day := [].{", "\tview! : { day : { id : U64 }, me : Str } => Html", "\tview! = |{ day, me }| {", `\t\t${body}`, "\t}", "}"].join("\n"), "Page.rocx", { module: "Page" }).code.split("\n")[3];
 	assert.equal(line("here! = || plans!().keep_if(|plan| plan.day == day.id)"), "\t\there! = || plans!().keep_if((|day| |plan| plan.day == day.id)(day!()))", "given to keep_if: read when the lambda is made, in here!");
 	assert.equal(line("<p>{xs.map(|x| x.concat(me).concat(day)).join(\",\")}</p>"), `\t\tHtml.element("p", [], [Html.hole_of(|| Html.hole(xs.map((|me, day| |x| x.concat(me).concat(day))(me!(), day!())).join(","))),])`, "in a hole, the hole reads them: it is a computation");
 	assert.equal(line("fmt = |x| \"${x} ${me}\""), "\t\tfmt = (|me| |x| \"${x} ${me}\")(me!())", "a pure helper in the body: read once, as it is made");
@@ -536,7 +536,7 @@ test("components: a dev build says where a component's body calls an accessor, f
 });
 
 test("components: a prop's name can't be bound again in its view (D-039)", () => {
-	const fails = (body) => assert.throws(() => transpileModule(["Day := [].{", "\tview! = |{ day }| {", `\t\t${body}`, "\t\tday", "\t}", "}"].join("\n"), "Page.rocx", { module: "Page" }), /day is a prop of this component/);
+	const fails = (body) => assert.throws(() => transpileModule(["Day := [].{", "\tview! : { day : U64 } => Html", "\tview! = |{ day }| {", `\t\t${body}`, "\t\tday", "\t}", "}"].join("\n"), "Page.rocx", { module: "Page" }), /day is a prop of this component/);
 	fails("day = 1");
 	fails("xs.map(|day| day)");
 	fails("for day in days {}");
@@ -554,6 +554,18 @@ test("components: a function of the file's is called in a hole, not written as a
 	assert.throws(() => code("Rows := [].{\n\tview_with! = |{ children }| children(0)\n}"), /Page\.rocx:2:2: view_with! is view! now: a function child is the children view! is given \(D-169\)/);
 });
 
+test("components: a view without a type is refused at its line, saying what to write (D-217)", () => {
+	assert.deepEqual(failure("T := [].{\n\ttitle = \"x\"\n\tview = |{ title }| <h1>{title}</h1>\n}"), {
+		reason: "T's view has no type: write its props above it, as in `view : { title : Str } -> Html` (`{}` when it takes none, D-217)",
+		line: 3,
+		column: 2,
+	});
+	assert.match(failure("T := [].{\n\tview! = |{}| <p />\n}").reason, /^T's view! has no type: .*`view! : \{ title : Str \} => Html`/, "a view!'s says =>");
+	const typed = "Varied := [].{\n\tview! : {} => Html\n\tview! = |_|\n\t\t<p>Plain</p>\n\n\t<variant name=\"Loud\">\n\t\tview! = |_|\n\t\t\t<h2>Loud</h2>\n\t</variant>\n}\n";
+	assert.doesNotThrow(() => transpileModule(typed, "Varied.rocx", { module: "Varied", dev: true }), "a variant's view! has its component's type (D-209)");
+	assert.doesNotThrow(() => transpile("import pf.Html\n\nview! = |{ params }| <p>{params.lang}</p>\n", "+page.rocx"), "a route's view!, in no type's block, has the route's props");
+});
+
 test("components: a pure one (`view`, no `!`) is called where it is written, as a function; it makes the hole it is in no computation", () => {
 	const reactive = (source, options = {}) => transpileModule(source, "Page.rocx", { module: "Page", ...options }).code.replace(/\n\n# rocx: generated from[^\n]*\n$/, "");
 	const views = { Heading: "view", Counter: "view!" };
@@ -562,7 +574,7 @@ test("components: a pure one (`view`, no `!`) is called where it is written, as 
 	assert.equal(reactive(`import Ui/Heading\nx = <Heading id={id!()}>Hi</Heading>`, { views }).split("\n")[1], `x = Html.html_of(|| Heading.view({ id: id!(), children: [Html.text("Hi"),], }))`, "given a value read from what changes, its call is a hole of its own (D-039)");
 	assert.equal(reactive(`import Badge\nx = <Badge />`).split("\n")[1], `x = Html.component(|| Badge.view!({}))`, "not known to be pure: view!");
 	assert.equal(reactive(`import Ui/Heading\nx = <ul>{...items.map(|item| <li><Heading id={item}>{item}</Heading></li>)}</ul>`, { views }).split("\n")[1], `x = Html.element("ul", [], [Html.join(items.map(|item| Html.element("li", [], [Heading.view({ id: item, children: [Html.shown(item),], }),]))),])`, "static: nothing in the hole is an effect");
-	assert.equal(reactive(`Card := [].{\n\tview = |{ title }| <h2>{title}</h2>\n}\nx = <Card title="T" />`).split("\n")[3], `x = Card.view({ title: "T", })`, "this file's own");
+	assert.equal(reactive(`Card := [].{\n\tview : { title : Str } -> Html\n\tview = |{ title }| <h2>{title}</h2>\n}\nx = <Card title="T" />`).split("\n")[4], `x = Card.view({ title: "T", })`, "this file's own");
 	assert.equal(reactive(`import pf.Loading\nx = <Loading fallback={<p />}><p /></Loading>`, { views: { Loading: "view" } }).split("\n")[1], `x = Loading.view!({ fallback: Html.element("p", [], []), children: [Html.element("p", [], []),], })`, "a platform's is the platform's");
 	assert.deepEqual(viewsDefined("Heading := [].{\n\tview : { id : Str } -> Html\n\tview = |_| x\n}\n\nCounter := [].{\n\tview! = |_| x\n\tview_with = 1\n}\n\nOther := [].{\n\tx = 1\n}\n"), { Heading: "view", Counter: "view!" });
 	// A type nested above the view: the view is the outer block's.

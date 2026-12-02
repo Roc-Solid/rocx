@@ -198,9 +198,12 @@ view! = |_|
 			<Heading id="components">Components</Heading>
 			<p>
 				A capitalised tag is a component: a type with a block whose <code>view</code> (or <code>view!</code>)
-				is a function from a record of props to <code>Html</code>. <code>{"<StatusPill status={s} />"}</code>
+				is a function from a record of props to <code>Html</code>, with its type written above it:
+				<code>{"view : { status : Status } -> Html"}</code> (<code>{"view! : … => Html"}</code>,
+				<code>{"{}"}</code> when it takes none). That type is what the component takes, and rocx refuses a
+				view without one (D-217). <code>{"<StatusPill status={s} />"}</code>
 				calls <code>StatusPill.view</code> (or <code>view!</code>), defined in this file
-				(<code>{"StatusPill := [].{ view = … }"}</code>, one of several a file may have) or imported. A tag
+				(<code>{"StatusPill := [].{ view : … }"}</code>, one of several a file may have) or imported. A tag
 				that names no such type is refused at its line: a plain function is called in a hole,
 				<code>{"{status_pill({ status: s })}"}</code>. Each attribute is a prop: a string, a Roc value in braces, or a
 				bare name (<code>Bool.True</code>). What is between the tags is the <code>children</code> prop, a
@@ -391,7 +394,7 @@ view! = |_|
 				each in place, and keeps the pick in the browser. <code>rocx build</code> refuses a component with
 				variants: keep the one picked and delete the rest.
 			</p>
-			<Code title="Proof.rocx" source={"Proof := [].{\n\tview! = |_|\n\t\t<section class=\"wall\">…</section>\n\n\t<style>\n\t\t.wall { margin-top: 0; }\n\t</style>\n\n\t<variant name=\"Behind\">\n\t\tview! = |_|\n\t\t\t<section class=\"wall\">…</section>\n\n\t\t<style>\n\t\t\t.wall { margin-top: -260px; }\n\t\t</style>\n\t</variant>\n}"} />
+			<Code title="Proof.rocx" source={"Proof := [].{\n\tview! : {} => Html\n\tview! = |_|\n\t\t<section class=\"wall\">…</section>\n\n\t<style>\n\t\t.wall { margin-top: 0; }\n\t</style>\n\n\t<variant name=\"Behind\">\n\t\tview! = |_|\n\t\t\t<section class=\"wall\">…</section>\n\n\t\t<style>\n\t\t\t.wall { margin-top: -260px; }\n\t\t</style>\n\t</variant>\n}"} />
 
 			<Heading id="where">Where {"<"} starts markup</Heading>
 			<p>

@@ -14,6 +14,7 @@ const CALLOUT = `import pf.Html
 import pf.Router
 
 Callout := [].{
+	view : { kind : Str, children : List(Html) } -> Html
 	view = |{ kind, children }| <aside class={kind}>{...children}</aside>
 
 	<story name="Tip">
@@ -29,20 +30,20 @@ Callout := [].{
 test("stories: each is a definition in its place, its lines kept: an effect's name, given nothing, run where it is rendered", () => {
 	const { code, stories } = transpileModule(CALLOUT, "Ui/Callout.rocx", { module: "Ui/Callout" });
 	const lines = code.split("\n");
-	assert.equal(lines[6], "\tstory_tip! = || Html.join([");
-	assert.equal(lines[7], '\t\tCallout.view({ kind: "tip", children: [Html.element("p", [], [Html.text("Short."),]),], }),', "a pure component, called where it is written");
-	assert.equal(lines[8], "\t])");
-	assert.equal(lines[10], "\tstory_where_it_is! = || Html.join([");
-	assert.match(lines[11], /Html\.hole_of\(\|\| Html\.hole\(Router\.location!\(\)\.path\)\)/, "what it needs, it asks for, as a component does");
-	assert.equal(lines[13], "}");
+	assert.equal(lines[7], "\tstory_tip! = || Html.join([");
+	assert.equal(lines[8], '\t\tCallout.view({ kind: "tip", children: [Html.element("p", [], [Html.text("Short."),]),], }),', "a pure component, called where it is written");
+	assert.equal(lines[9], "\t])");
+	assert.equal(lines[11], "\tstory_where_it_is! = || Html.join([");
+	assert.match(lines[12], /Html\.hole_of\(\|\| Html\.hole\(Router\.location!\(\)\.path\)\)/, "what it needs, it asks for, as a component does");
+	assert.equal(lines[14], "}");
 	assert.deepEqual(stories, [
-		{ component: "Callout", name: "Tip", def: "story_tip!", line: 7 },
-		{ component: "Callout", name: "Where it is", def: "story_where_it_is!", line: 11 },
+		{ component: "Callout", name: "Tip", def: "story_tip!", line: 8 },
+		{ component: "Callout", name: "Where it is", def: "story_where_it_is!", line: 12 },
 	]);
-	const source = 'import pf.Html\n\nCounter := [].{\n\tview! = |{ start }| <button>{start.to_str()}</button>\n\n\t<story name="At three">\n\t\t<Counter start={3} />\n\t</story>\n}\n';
+	const source = 'import pf.Html\n\nCounter := [].{\n\tview! : { start : I64 } => Html\n\tview! = |{ start }| <button>{start.to_str()}</button>\n\n\t<story name="At three">\n\t\t<Counter start={3} />\n\t</story>\n}\n';
 	const counter = transpileModule(source, "Counter.rocx", { module: "Counter", views: { Counter: "view!" } });
-	assert.equal(counter.code.split("\n")[6], "\t\tHtml.component(|| Counter.view!({ start: || 3, })),", "an effectful one, put off, given getters (D-039)");
-	assert.deepEqual(counter.stories, [{ component: "Counter", name: "At three", def: "story_at_three!", line: 6 }]);
+	assert.equal(counter.code.split("\n")[7], "\t\tHtml.component(|| Counter.view!({ start: || 3, })),", "an effectful one, put off, given getters (D-039)");
+	assert.deepEqual(counter.stories, [{ component: "Counter", name: "At three", def: "story_at_three!", line: 7 }]);
 });
 
 test("stories: a story is a component's, named, and only one by each name", () => {
@@ -60,7 +61,7 @@ test("stories: a story is a component's, named, and only one by each name", () =
 	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story name="1st"><p>x</p></story>\n}\n'), /starts with a letter/);
 	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story name="Tip"><p>x</p></story>\n\t<story name="tip!"><p>y</p></story>\n}\n'), /^5:2: T has a story "Tip" already/);
 	// Deeper in a definition, `<story>` is an element like any other.
-	const { stories } = transpileModule("import pf.Html\n\nT := [].{\n\tview = |_|\n\t\t<story><p>x</p></story>\n}\n", "T.rocx");
+	const { stories } = transpileModule("import pf.Html\n\nT := [].{\n\tview : {} -> Html\n\tview = |_|\n\t\t<story><p>x</p></story>\n}\n", "T.rocx");
 	assert.deepEqual(stories, []);
 });
 
@@ -322,7 +323,7 @@ test("stories: rocx generate --dev writes the catalog, the routes and stories/; 
 		file("routes/+layout.rocx", "import pf.Html\n\nview! = |{ children, .. }|\n\t<main>{...children}</main>\n");
 		file("routes/+page.rocx", "import pf.Html\n\nview! = |_|\n\t<p>Hi</p>\n");
 		file("Ui/Callout.rocx", CALLOUT);
-		file("stories/Ideas.rocx", 'import pf.Html\n\nIdeas := [].{\n\t<story name="Big">\n\t\t<Big />\n\t</story>\n}\n\nBig := [].{\n\tview = |{}| <p class="big">Big</p>\n\n\t<style>\n\t\t.big { font-size: 3rem }\n\t</style>\n}\n');
+		file("stories/Ideas.rocx", 'import pf.Html\n\nIdeas := [].{\n\t<story name="Big">\n\t\t<Big />\n\t</story>\n}\n\nBig := [].{\n\tview : {} -> Html\n\tview = |{}| <p class="big">Big</p>\n\n\t<style>\n\t\t.big { font-size: 3rem }\n\t</style>\n}\n');
 		const said = [];
 		const log = (line) => said.push(line);
 		assert.ok(build([dir], { log, dev: true }), said.join("\n"));
@@ -348,7 +349,7 @@ test("stories: rocx generate --dev writes the catalog, the routes and stories/; 
 		file("routes/api/+server.roc", 'import pf.Server\nimport pf.Endpoint\n\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok("hi")\n');
 		said.length = 0;
 		assert.ok(!build([dir], { log, dev: true }));
-		assert.match(said.join("\n"), /Ui\/Callout\.rocx:7: the story "Tip" is shown as the app's page, and the app has none: give it routes\/ with a \+page\.rocx/);
+		assert.match(said.join("\n"), /Ui\/Callout\.rocx:8: the story "Tip" is shown as the app's page, and the app has none: give it routes\/ with a \+page\.rocx/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

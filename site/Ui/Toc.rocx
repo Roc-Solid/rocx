@@ -3,6 +3,7 @@ import pf.Html
 ## What is on this page, down its right side: a link to each section. A narrower screen hasn't the
 ## room, and leaves it out.
 Toc := [].{
+	view : { links : List({ id : Str, label : Str }) } -> Html
 	view = |{ links }|
 		<aside class="toc" aria-label="On this page">
 			<p class="title">On this page</p>

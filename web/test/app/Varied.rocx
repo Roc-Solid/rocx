@@ -3,6 +3,7 @@ import pf.Html
 ## A component with variants, for the tests (D-209): its own view (the default, its own <style>), a
 ## variant with a <style> of its own, and one with none.
 Varied := [].{
+	view! : {} => Html
 	view! = |_|
 		<p class="plain">Plain</p>
 

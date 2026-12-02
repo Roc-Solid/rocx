@@ -311,6 +311,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-203 A style's value may divide and multiply
 - D-208 The web platform's API, cleaned up: values, not text; one way each
 - D-209 Variants: a component's other designs, compared in place in a dev build
+- D-217 A component's view has its type written above it
 
 ### Navigation and forms
 

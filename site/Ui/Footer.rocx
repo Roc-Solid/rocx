@@ -4,6 +4,7 @@ import ../Facts
 ## The end of every page: what the site is written in and runs on, with what the build measured
 ## (`facts`, the build's `key=value` lines).
 Footer := [].{
+	view : { facts : Str } -> Html
 	view = |{ facts }|
 		<footer class="footer">
 			<p>

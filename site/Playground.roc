@@ -61,7 +61,7 @@ expect
 	}
 
 expect
-	match Playground.transpile("App := [].{\n\tview! = |{}| <p>\n}\n") {
-		Err(problem) => problem.line >= 2
+	match Playground.transpile("App := [].{\n\tview! : {} => Html\n\tview! = |{}| <p>\n}\n") {
+		Err(problem) => problem.line >= 3
 		Ok(_) => Bool.False
 	}

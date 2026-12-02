@@ -17,13 +17,13 @@ test("packages: rocx build copies a package's components into the app, and `impo
 		};
 		file("packages/charts/main.roc", "package [Scale] {}\n");
 		file("packages/charts/Scale.roc", "Scale := [].{\n\tat = |x| x\n}\n");
-		file("packages/charts/components/Bars.rocx", 'import pf.Html\nimport charts.Scale\n\nBars := [].{\n\tview! = |{ n }| <p class="bars">{Scale.at(n).to_str()}</p>\n\n\t<style>\n\t\t.bars { color: red }\n\t</style>\n}\n');
-		file("packages/charts/components/Pie.rocx", "import pf.Html\n\nPie := [].{\n\tview! = |{}| <p>pie</p>\n}\n");
+		file("packages/charts/components/Bars.rocx", 'import pf.Html\nimport charts.Scale\n\nBars := [].{\n\tview! : { n : U64 } => Html\n\tview! = |{ n }| <p class="bars">{Scale.at(n).to_str()}</p>\n\n\t<style>\n\t\t.bars { color: red }\n\t</style>\n}\n');
+		file("packages/charts/components/Pie.rocx", "import pf.Html\n\nPie := [].{\n\tview! : {} => Html\n\tview! = |{}| <p>pie</p>\n}\n");
 		// The app names the package `plots`, not `charts`: the copies import it by that name.
 		file("app/main.roc", 'app [main!] { plots: "../packages/charts/main.roc", pf: platform "../web/platform/main.roc" }\n');
 		file("app/routes/+layout.rocx", "import pf.Html\n\nview! = |{ children, .. }|\n\t<main>{...children}</main>\n");
 		file("app/routes/+page.rocx", "import pf.Html\n\nview! = |_|\n\t<p>Hi</p>\n");
-		file("app/Demos/Chart.rocx", "import pf.Html\nimport plots.Bars\nimport plots.Scale\n\nChart := [].{\n\tview! = |{}| <div><Bars n={1} /></div>\n}\n");
+		file("app/Demos/Chart.rocx", "import pf.Html\nimport plots.Bars\nimport plots.Scale\n\nChart := [].{\n\tview! : {} => Html\n\tview! = |{}| <div><Bars n={1} /></div>\n}\n");
 		const app = join(root, "app");
 		const said = [];
 		assert.ok(build([app], { log: (line) => said.push(line) }), said.join("\n"));

@@ -3,6 +3,7 @@ import pf.Html
 ## What rocx refuses, and what it says, as a compiler would: each piece of markup, and rocx's own
 ## message for it. Put it in `<TableWrap>`.
 Refusals := [].{
+	view : { refusals : List({ source : Str, reason : Str, .. }) } -> Html
 	view = |{ refusals }|
 		<table class="refusals">
 			<thead><tr><th>You write</th><th>rocx says</th></tr></thead>

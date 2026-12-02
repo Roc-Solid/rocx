@@ -137,8 +137,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - A `.rocx` file is a Roc module with markup in it. A page has `view! = |{ params, .. }| …` and
   may have `meta = { title: … }`. A component is a type with a block, `Card := [].{ … }` (a file
   may have several), that has `view` (pure: markup from its props), or `view!` when it makes signals
-  or memos, reads a context or reads an endpoint. A `Props := { … }` type is optional, for defaults
-  (`title : Str ?? ""`). `<Card …>` names such a type; a plain function is called in a hole,
+  or memos, reads a context or reads an endpoint. Write its type above it, its props:
+  `view : { title : Str } -> Html`, `view! : {} => Html` (rocx refuses a view without one). A
+  `Props := { … }` type is optional, for defaults (`title : Str ?? ""`): `view : Props -> Html`. `<Card …>` names such a type; a plain function is called in a hole,
   `{card({ title: t })}`, never written as a tag.
 - Holes: `{x}` shows text, a number or markup, by its type.
   `{...items.map(|item| <li key={item.id}>…</li>)}` shows a list. `{if …}` and `{match …}` in a

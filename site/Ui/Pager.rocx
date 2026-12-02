@@ -2,6 +2,7 @@ import pf.Html
 
 ## The page before this one and the one after, in its part: `Ok(page)` for each there is.
 Pager := [].{
+	view : { previous : Try({ path : Str, label : Str, .. }, [OutOfBounds]), next : Try({ path : Str, label : Str, .. }, [OutOfBounds]) } -> Html
 	view = |{ previous, next }|
 		<nav class="pager" aria-label="Previous and next page">
 			{match previous {
