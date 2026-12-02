@@ -136,10 +136,6 @@ own = |room, who|
 		Err(_) => who.meta
 	}
 
-## How many times a change reads the room again when another changed it first.
-tries : U64
-tries = 50
-
 ## How long a room is kept after its last change: a quarter of an hour.
 keep_ms : U64
 keep_ms = 900_000
@@ -148,11 +144,11 @@ keep_ms = 900_000
 key_of : PresenceServer.RoomChannel(c, d) -> Str
 key_of = |channel| "presence:${Endpoint.url_of(channel)}"
 
-## The room kept, or a new one, numbering on from `now`.
-stored! : Try(Str, [NotFound, BadValue(Str)]), U64 => Room(Wire.Meta(d))
+## The room kept (as `Kv` holds it: its JSON, or "" for none), or a new one, numbering on from
+## `now`.
+stored : Str, U64 -> Room(Wire.Meta(d))
 	where [d.is_eq : d, d -> Bool, d.Json.Encodable([]), d.Json.Parseable([InvalidJson(Str)])]
-stored! = |kept, now| {
-	text = kept ?? ""
+stored = |text, now| {
 	parsed : Try(Room.Saved(Wire.Meta(d)), [InvalidJson(Str)])
 	parsed = Json.parse(text)
 	match parsed {
@@ -161,37 +157,39 @@ stored! = |kept, now| {
 	}
 }
 
-## The room on `channel`, swept, then changed by `step`, kept, and what changed published on the
-## channel: the room as it is now.
+## The room on `channel`, swept, then changed by `step`, kept (`Kv.update!`: read again when another
+## tab changed it first), and what changed published on the channel: the room as it is now. A room
+## that kept changing under it (`Busy`), or isn't one, is said on the log, and the change is lost:
+## the room as it is then, or a new one.
 changed! : PresenceServer.RoomChannel(c, d), (Room(Wire.Meta(d)), U64 -> (Room(Wire.Meta(d)), List(Room.Change(Wire.Meta(d))))) => Room(Wire.Meta(d))
 	where [d.is_eq : d, d -> Bool, d.Json.Encodable([]), d.Json.Parseable([InvalidJson(Str)])]
 changed! = |channel, step| {
 	at = key_of(channel)
-	var $left = tries
-	var $last = Room.empty(Room.defaults)
-	while $left > 0 {
-		was : Try(Str, [NotFound, BadValue(Str)])
-		was = Kv.get!(at)
-		now = Time.now_millis!({})
-		(swept, gone) = stored!(was, now).sweep(now)
+	now = Time.now_millis!({})
+	change = |text| {
+		(swept, gone) = stored(text, now).sweep(now)
 		(after, said) = step(swept, now)
-		next = Json.to_str(after.save())
-		kept =
-			match was {
-				Ok(text) => Kv.swap!(at, text, next, { ttl_ms: keep_ms })
-				Err(_) => Kv.add!(at, next, { ttl_ms: keep_ms }).map_err(|_| Changed)
-			}
-		if kept.is_ok() {
-			for message in Mirror.deltas(after, gone.concat(said)) {
+		Ok({ value: Json.to_str(after.save()), out: (after, gone.concat(said)) })
+	}
+	match Kv.update!(at, "", change, { ttl_ms: keep_ms }) {
+		Ok((after, changes)) => {
+			for message in Mirror.deltas(after, changes) {
 				event : Wire.Event(Wire.Meta(d))
 				event = Presence(message)
 				Endpoint.publish!(channel, event)
 			}
-			return after
+			after
 		}
-		$last = after
-		$left = $left - 1
+		Err(Busy) => {
+			Log.warn!("presence: a room kept changing while a change tried", { room: at })
+			kept : Try(Str, [NotFound, BadValue(Str)])
+			kept = Kv.get!(at)
+			stored(kept ?? "", now)
+		}
+		Err(BadValue(why)) => {
+			Log.warn!("presence: a room couldn't be read", { room: at, error: why })
+			stored("", now)
+		}
+		Err(Refused(_)) => stored("", now)
 	}
-	Log.warn!("presence: a room changed under each try", { room: at, tries })
-	$last
 }

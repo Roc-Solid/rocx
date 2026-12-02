@@ -326,6 +326,7 @@ fn bind(statement: &mut Statement, params: &[Param]) -> Result<(), String> {
             Param::Null => Sql::Null,
             Param::Text(text) => Sql::build_text(text.clone()),
             Param::Int(number) => Sql::from_i64(*number),
+            Param::Dec { real, .. } => Sql::from_f64(*real),
             Param::Bool(yes) => Sql::from_i64(i64::from(*yes)),
         };
         statement.bind_at(slot, value).map_err(described)?;

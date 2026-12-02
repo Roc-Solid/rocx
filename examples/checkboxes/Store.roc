@@ -30,19 +30,22 @@ Store := [].{
 		at = index % Grid.chunk_size
 		with_box = |was| {
 			bytes = Grid.decode(was.bits)
-			if (Grid.bit(bytes, at) == on) was else { version: was.version + 1, bits: Grid.encode(Grid.with_bit(bytes, at, on)) }
+			now = { version: was.version + 1, bits: Grid.encode(Grid.with_bit(bytes, at, on)) }
+			if (Grid.bit(bytes, at) == on) Ok({ value: was, out: Same }) else Ok({ value: now, out: Moved(now) })
 		}
-		changed : Try({ was : Store.Kept, now : Store.Kept }, [Busy, BadValue(Str)])
+		told! = |now| Endpoint.publish_latest!(Api.channel_boxes({}), chunk.to_str(), Changed({ chunk: chunk, version: now.version, bits: now.bits }))
+		changed : Try([Same, Moved(Store.Kept)], [Busy, BadValue(Str), Refused([])])
 		changed = Kv.update!(name, { version: 0, bits: "" }, with_box, {})
 		match changed {
-			Ok({ was, now }) => if (now.version != was.version) Endpoint.publish_latest!(Api.channel_boxes({}), chunk.to_str(), Changed({ chunk: chunk, version: now.version, bits: now.bits })) else {}
+			Ok(Moved(now)) => told!(now)
+			Ok(Same) => {}
 			Err(Busy) => Log.warn!("a box wasn't written: its chunk changed a thousand times while it tried", { index: index, chunk: chunk })
 			Err(BadValue(why)) => {
 				# Not a chunk (a key another version of the app wrote): a fresh one in its place.
 				Log.warn!("a chunk that didn't read was written afresh", { chunk: chunk, error: why })
-				fresh = with_box({ version: 0, bits: "" })
+				fresh = { version: 1, bits: Grid.encode(Grid.with_bit(Grid.decode(""), at, on)) }
 				Kv.set!(name, fresh, {})
-				Endpoint.publish_latest!(Api.channel_boxes({}), chunk.to_str(), Changed({ chunk: chunk, version: fresh.version, bits: fresh.bits }))
+				told!(fresh)
 			}
 		}
 	}

@@ -71,8 +71,8 @@ Plugins := [].{
 				match need {
 					Env(name) =>
 						match Env.var!(name) {
-							Ok(value) if !value.is_empty() => {}
-							_ => {
+							Ok(_) => {}
+							Err(NotFound) => {
 								$found = $found.append("${plugin.name}: ${name} isn't set")
 							}
 						}

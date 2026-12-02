@@ -529,8 +529,10 @@ random_key! = |{}| "rocx-${Base64.url_encode(Random.bytes!(18))}"
 ## Where Stripe's API is: `STRIPE_API_URL` (a test's stand-in), else Stripe's.
 api_url! : {} => Str
 api_url! = |{}| {
-	given = (Env.var!("STRIPE_API_URL") ?? "").trim()
-	if (given.is_empty()) "https://api.stripe.com" else if (given.ends_with("/")) given.drop_suffix("/") else given
+	match Env.var!("STRIPE_API_URL") {
+		Ok(given) => given.drop_suffix("/")
+		Err(NotFound) => "https://api.stripe.com"
+	}
 }
 
 ## Stripe's answer to `POST <path>` with `fields`, made with the idempotency key `key`.

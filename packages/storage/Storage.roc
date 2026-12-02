@@ -76,7 +76,7 @@ Storage := [].{
 			S3(s3) => S3.put!(s3, key, bytes, opts)
 			Kept(kept) => {
 				located(key)?
-				blob(Blobs.put!(kept.root, key, bytes, opts.content_type))
+				blob(Blobs.put!({ root: kept.root, key, bytes, content_type: opts.content_type }))
 			}
 		}
 
@@ -148,7 +148,7 @@ Storage := [].{
 				located(key)?
 				upload = Hex.encode(Random.bytes!(12))
 				# What the upload is of, kept with its parts, for `finish_upload!`.
-				blob(Blobs.put!(kept.root, part_key(upload, 0), "${key}\n${opts.content_type}".to_utf8(), "text/plain"))?
+				blob(Blobs.put!({ root: kept.root, key: part_key(upload, 0), bytes: "${key}\n${opts.content_type}".to_utf8(), content_type: "text/plain" }))?
 				Ok(upload)
 			}
 		}
@@ -162,7 +162,7 @@ Storage := [].{
 			S3(s3) => S3.upload_part!(s3, key, upload, number, bytes)
 			Kept(kept) => {
 				_ = started!(kept.root, upload, key)?
-				blob(Blobs.put!(kept.root, part_key(upload, number), bytes, "application/octet-stream"))?
+				blob(Blobs.put!({ root: kept.root, key: part_key(upload, number), bytes, content_type: "application/octet-stream" }))?
 				info = found(Blobs.head!(kept.root, part_key(upload, number)))?
 				Ok(info.etag)
 			}
@@ -185,7 +185,7 @@ Storage := [].{
 						Err(BlobErr(why)) => return Err(StorageErr(why))
 					}
 				}
-				found(Blobs.compose!(kept.root, sorted.map(|part| part_key(upload, part.number)), key, content_type))?
+				found(Blobs.compose!({ root: kept.root, parts: sorted.map(|part| part_key(upload, part.number)), key, content_type }))?
 				forgotten!(kept.root, upload)
 			}
 		}
@@ -295,7 +295,7 @@ answered! = |named, request| {
 				Server.stored(kept.root, key, request, [])
 			} else if asked == "PUT" {
 				content_type = Server.header(request, "content-type") ?? "application/octet-stream"
-				match Blobs.put!(kept.root, key, request.body, content_type) {
+				match Blobs.put!({ root: kept.root, key, bytes: request.body, content_type }) {
 					Ok({}) => plain(200, "")
 					Err(BlobErr(why)) => plain(400, why)
 				}

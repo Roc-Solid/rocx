@@ -1066,7 +1066,7 @@ test("Postgres: statements with parameters, rows decoded into records, nulls as 
 	assert.equal(await bad.text(), '42P01: relation "nowhere" does not exist');
 });
 
-test("Postgres: a list as one parameter (Db.array), text or bigint, with = any, @> and unnest; quotes, backslashes, commas, braces, empty text, NULL as text, unicode and nulls as they were", { skip: skipDb }, async () => {
+test("Postgres: a list as one parameter (Db.array), text, bigint or numeric, with = any, @> and unnest; quotes, backslashes, commas, braces, empty text, NULL as text, unicode and nulls as they were", { skip: skipDb }, async () => {
 	const answer = await get("/arrays");
 	const said = await answer.text();
 	assert.equal(answer.status, 200, said);
@@ -1082,6 +1082,7 @@ test("Postgres: a list as one parameter (Db.array), text or bigint, with = any, 
 	assert.deepEqual(arrays.numbers, [{ total: 39999999999, nulls: 1, hit: true, miss: false, holds: true }], "bigint arrays: unnest, = any, @>");
 	assert.deepEqual(arrays.flags, [{ all: false, count: 2 }], "booleans");
 	assert.deepEqual(arrays.empty, [{ n: 0, none: true }], "an empty list");
+	assert.deepEqual(arrays.decimals, [{ exact: "0.3", near: -12.5, summed: "3.75" }], "Dec parameters, read exactly as numeric, as float8, and in an array (D-207)");
 	assert.match(arrays.uncast, /^42725: function unnest\(unknown\) is not unique/, "unnest($1) alone: Postgres can't tell which array, so it takes a cast");
 });
 
@@ -3273,7 +3274,7 @@ test("kv: 200 increments at once all count, and each gets its own number", { ski
 	assert.equal(claims.filter(([status]) => status === 200).length, 1, "one add gets in");
 });
 
-test("kv: update! reads, changes and swaps back as one step: 300 at once on one key all count, each its own step, none gives up; one that changes nothing writes nothing; a value of another type is refused", { skip }, async () => {
+test("kv: update! reads, changes and swaps back as one step: 300 at once on one key all count, each its own step, none gives up; one that changes nothing writes nothing, unless it renews a time to live; a refusal writes nothing; a value of another type is refused", { skip }, async () => {
 	const key = `${run}-kv-update`;
 	const answers = await atOnce(300, () => kv(`update?key=${key}`));
 	assert.deepEqual(answers.filter(([status]) => status !== 200), [], "none Busy");
@@ -3291,6 +3292,15 @@ test("kv: update! reads, changes and swaps back as one step: 300 at once on one 
 	await kv(`set?key=${key}-text&value=seven`);
 	assert.match((await kv(`update?key=${key}-text`))[1], /^BadValue /);
 	assert.deepEqual(await kv(`get?key=${key}-text`), [200, "seven"], "left as it was");
+	// A change that refuses writes nothing, and its call says why (D-207).
+	assert.deepEqual(await kv(`update?key=${key}&by=-99`), [409, "Refused"]);
+	assert.deepEqual(await kv(`count?key=${key}`), [200, "300"], "a refusal writes nothing");
+	// The same value with a time to live is written again: its time to live renewed (a lease).
+	assert.deepEqual(await kv(`update?key=${key}-renew&by=1&ttl=300`), [200, "0 1"]);
+	await sleep(200);
+	assert.deepEqual(await kv(`update?key=${key}-renew&by=0&ttl=300`), [200, "1 1"]);
+	await sleep(200);
+	assert.deepEqual(await kv(`count?key=${key}-renew`), [200, "1"], "renewed, so not expired yet");
 });
 
 test("samples: what the docs show of Kv runs as they say: five tries a minute, a sign-in's state good once", { skip }, async () => {

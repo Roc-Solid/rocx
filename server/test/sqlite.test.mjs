@@ -193,7 +193,7 @@ function suite({ engine, name, tag, run, server, home }) {
 		}
 	});
 
-	test("parameters are bound as what they are, at their names; rows are read into records: a declared boolean, json, a real, a null; one row read alone (Db.one!), or NotFound", { skip }, async () => {
+	test("parameters are bound as what they are, at their names; rows are read into records: a declared boolean, json, a real (given as a Dec), a null; one row read alone (Db.one!), or NotFound", { skip }, async () => {
 		assert.equal(await server().post("/items?name=apple&count=3&done=yes&note=crisp&weight=0.25"), "1");
 		assert.equal(await server().post("/items?name=pear"), "2");
 		assert.equal(await server().text("/items"), "1 apple 3 done crisp a+b 0.25\n2 pear 0 open - a+b -");
@@ -202,7 +202,10 @@ function suite({ engine, name, tag, run, server, home }) {
 		assert.equal(await server().text("/items/newest"), "pear", "the first of the two, newest first");
 		assert.equal(await server().text("/items/one?name=plum"), "none");
 		assert.equal(await server().text("/params/order"), "b a a");
-		assert.equal(await server().text("/params/types"), "integer integer text null");
+		assert.equal(await server().text("/params/types"), "integer integer text null real");
+		// A decimal (Db.Dec, D-207) is bound as a real and read back as the same Dec.
+		assert.equal(await server().text("/params/dec?x=1234.5678"), "1234.5678 1235.0678");
+		assert.equal(await server().text("/params/dec?x=-0.25"), "-0.25 0.25");
 		assert.equal(await server().text("/params/missing"), "the statement uses $2, and 1 parameter was given");
 		assert.equal(await server().text("/params/unused"), "parameter $2 was given, and the statement doesn't use it");
 		// A boolean worked out in a statement is 0 or 1.
@@ -388,6 +391,13 @@ function suite({ engine, name, tag, run, server, home }) {
 		assert.doesNotMatch(await server().text("/jobs/log"), /later|again/);
 		// Canceled, the key is free again.
 		assert.equal(await server().post("/jobs/keyed?key=k1&said=free&in_ms=60000"), "queued");
+		assert.equal(await server().post("/jobs/cancel?key=k1"), "1");
+		// A canceled job retried while another with its key is pending changes nothing, and says why
+		// (the statement checks, rather than the unique index failing it: D-207).
+		assert.equal(await server().post("/jobs/keyed?key=k1&said=pending&in_ms=60000"), "queued");
+		const canceled = /^(\d+) note canceled/m.exec(await server().text("/jobs/list?state=canceled&kind=note"));
+		assert.ok(canceled, "a canceled note");
+		assert.match(await server().post(`/jobs/retry?id=${canceled[1]}`), /can't be retried: another job with its key is pending$/);
 		assert.equal(await server().post("/jobs/cancel?key=k1"), "1");
 	});
 

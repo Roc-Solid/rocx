@@ -7,8 +7,9 @@ import Host
 ##
 ## A value is any type JSON can write, kept as JSON and read back as the type its reader asks for.
 ## Each operation is atomic: two requests incrementing one counter both count, two adding one key
-## let one in, and a value taken is taken once. A key names its owner first, by convention
-## (`email:mailbox`, `guard:login:203.0.113.7`), so a package's keys never meet an app's.
+## let one in, a value taken is taken once, and two updating one value both change it (`update!`).
+## A key names its owner first, by convention (`email:mailbox`, `guard:login:203.0.113.7`), so a
+## package's keys never meet an app's.
 ##
 ## The store holds 64 MiB (`--kv-max-mb`, or `KV_MAX_MB`); past that the least recently read or
 ## written values go, so a cache can't grow without end. One instance of an app means one store.
@@ -55,29 +56,27 @@ Kv := [].{
 	add! : Str, value, Opts => Try({}, [Exists]) where [value.Json.Encodable([])]
 	add! = |key, value, opts| if (Host.kv_add!(key, Json.to_str(value), opts.ttl_ms)) Ok({}) else Err(Exists)
 
-	## Replaces the value under `key` with `value`, and its time to live, only if it is still `was`
-	## (compared as JSON, as this module writes it): `Changed` otherwise, or when nothing is there
-	## (`add!` puts a first one). A change that reads a value and writes the next one (a tally, a
-	## list of overrides) swaps, and on `Changed` reads again: of two at once, one wins and the other
-	## tries again with what it wrote, so none is lost (D-043). `update!` is that loop, done so that no
-	## writer starves.
-	swap! : Str, was, value, Opts => Try({}, [Changed]) where [was.Json.Encodable([]), value.Json.Encodable([])]
-	swap! = |key, was, value, opts| if (Host.kv_swap!(key, Json.to_str(was), Json.to_str(value), opts.ttl_ms)) Ok({}) else Err(Changed)
-
-	## Changes the value under `key` with `change`, as one step as far as anyone else can tell: what
-	## is there (`start` when nothing is, or it has expired) is read, changed, and kept for as long as
-	## `opts` says only if nothing changed it meanwhile (`swap!`, or `add!` for a first one); if
-	## something did, it is read and changed again, so `change` may run more than once. It answers
-	## what was there and what is now; when `change` gives back what was there, nothing is written.
+	## Changes the value under `key` with `change`, as one step as far as anyone else can tell (D-043,
+	## D-207): what is there (`start` when nothing is, or it has expired) is read and given to
+	## `change`, which answers the next value and what the call answers (`out`); the next value is
+	## kept, for as long as `opts` says, only if nothing changed the key meanwhile. If something did,
+	## it is read and changed again, so `change` may run more than once: keep it pure. When `change`
+	## refuses (`Err`), nothing is written and the call answers `Refused` with why.
 	##
-	##     Kv.update!("visits", 0, |count| count + 1, {})?        # { was: 41, now: 42 }
+	## ```roc
+	## Kv.update!("visits", 0, |count| Ok({ value: count + 1, out: count + 1 }), {})?    # 42
 	##
-	## A change that keeps losing to others isn't starved: after three lost tries each waits a moment
-	## first, up to 4 ms chosen at random, so writers that keep colliding spread out instead of trying
-	## again in step; after a thousand lost tries it gives up, `Busy`, nothing written.
-	## `BadValue` when what is there isn't the type (nothing written). Prefer it to a loop of your own
-	## around `swap!`.
-	update! : Str, value, (value -> value), Opts => Try({ was : value, now : value }, [Busy, BadValue(Str)]) where [value.Json.Encodable([]), value.Json.Parseable([InvalidJson(Str)])]
+	## # A claim: refused while another holds it.
+	## Kv.update!("lease:${card}", "", |holder| if (holder == "" or holder == me) Ok({ value: me, out: {} }) else Err(HeldBy(holder)), { ttl_ms: 30_000 })
+	## ```
+	##
+	## A next value that is what was there is written again only to renew a time to live
+	## (`ttl_ms` > 0); with none, nothing is written. A change that keeps losing to others isn't
+	## starved: after three lost tries each waits a moment first, up to 4 ms chosen at random, so
+	## writers that keep colliding spread out instead of trying again in step; after a thousand lost
+	## tries it gives up, `Busy`, nothing written. `BadValue` when what is there isn't the type
+	## (nothing written).
+	update! : Str, value, (value -> Try({ value : value, out : out }, err)), Opts => Try(out, [Busy, BadValue(Str), Refused(err)]) where [value.Json.Encodable([]), value.Json.Parseable([InvalidJson(Str)])]
 	update! = |key, start, change, opts| {
 		var $tries = 0
 		while $tries < update_tries {
@@ -95,10 +94,14 @@ Kv := [].{
 						}
 					Err(_) => (start, "")
 				}
-			now = change(was)
-			written = Json.to_str(now)
+			next =
+				match change(was) {
+					Ok(changed) => changed
+					Err(why) => return Err(Refused(why))
+				}
+			written = Json.to_str(next.value)
 			kept =
-				if read.is_ok() and written == text {
+				if read.is_ok() and written == text and opts.ttl_ms == 0 {
 					Bool.True
 				} else if read.is_ok() {
 					Host.kv_swap!(key, text, written, opts.ttl_ms)
@@ -106,7 +109,7 @@ Kv := [].{
 					Host.kv_add!(key, written, opts.ttl_ms)
 				}
 			if kept {
-				return Ok({ was, now })
+				return Ok(next.out)
 			}
 			$tries = $tries + 1
 		}

@@ -430,10 +430,12 @@ and what is parked, with why.
   `Browser.languages!` asks its languages (D-164), would put a game started after midnight on its
   own day.
 - **Small cleanups:** packages/presence's `Wire.topic` is unused but for its own expect; packages/mcp's
-  McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102);
-  packages/guard's `Kept`, packages/flags' `FeatureFlags`, packages/presence's rooms and examples/board's `Lease`
-  still loop around `Kv.swap!` themselves, where `Kv.update!` would do (guard's lets a request
-  through after 50 lost tries: `Busy` would say when).
+  McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102).
+- **Db's open ends (D-207):** a Postgres `numeric` column isn't read (postgres.rs `read`; a `Dec` is
+  read back with `::float8`), as exact reading needs JSON numbers of any precision in the host. A
+  unique constraint's violation is still `DbErr(Str)`: a `Conflict` tag on `Db.run!` was tried and
+  left out, as its error union reaches every function that `?`s a statement (packages/auth's 47,
+  then Auth's and every app's); D-207 says the options.
 
 ### Phones
 

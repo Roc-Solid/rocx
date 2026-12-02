@@ -32,7 +32,7 @@ pub enum Flavor {
 }
 
 impl Flavor {
-    /// As Roc reads it (`Db.engine!`; `Db.backend!` reads "turso" as SQLite, its SQL).
+    /// As Roc reads it (`Db.engine!`).
     pub fn name(self) -> &'static str {
         match self {
             Flavor::Postgres => "postgres",
@@ -154,16 +154,26 @@ pub async fn client() -> Result<Client, String> {
     }
 }
 
-/// A parameter as Roc gave it (`Db.Value`).
+/// A parameter as Roc gave it (`Db.Value`). A decimal keeps its digits as Roc wrote them (`text`),
+/// which Postgres reads exactly, and the nearest double to it (`real`), which SQLite and Turso keep.
 #[derive(Debug, Clone)]
 pub enum Param {
     Null,
     Text(String),
     Int(i64),
     Bool(bool),
+    Dec {
+        #[cfg_attr(
+            not(feature = "postgres"),
+            expect(dead_code, reason = "only Postgres reads a decimal's digits")
+        )]
+        text: String,
+        real: f64,
+    },
 }
 
-/// The parameters, from the JSON array `Db` sends: text, an integer, a boolean or null.
+/// The parameters, from the JSON array `Db` sends: text, an integer, a boolean, null, or a decimal
+/// as `{"dec":"12.5"}`.
 fn parameters(json: &str) -> Result<Vec<Param>, String> {
     let Value::Array(items) =
         serde_json::from_str(json).map_err(|error| format!("parameters: {error}"))?
@@ -180,8 +190,15 @@ fn parameters(json: &str) -> Result<Vec<Param>, String> {
                 .as_i64()
                 .map(Param::Int)
                 .ok_or_else(|| format!("parameters: {number} isn't an I64")),
+            Value::Object(fields) => match fields.get("dec") {
+                Some(Value::String(text)) => text
+                    .parse::<f64>()
+                    .map(|real| Param::Dec { text: text.clone(), real })
+                    .map_err(|_| format!("parameters: {text} isn't a decimal")),
+                _ => Err("parameters: an object that isn't a decimal".into()),
+            },
             other => {
-                Err(format!("parameters: {other} is neither text, an integer, a boolean nor null"))
+                Err(format!("parameters: {other} is neither text, a number, a boolean nor null"))
             }
         })
         .collect()

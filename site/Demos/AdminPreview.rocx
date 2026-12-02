@@ -166,6 +166,7 @@ param_text = |param|
 		Null => "null"
 		Text(text) => "'${text.replace_each("'", "''")}'"
 		Int(n) => n.to_str()
+		Dec(n) => n.to_str()
 		Bool(yes) => if (yes) "true" else "false"
 	}
 

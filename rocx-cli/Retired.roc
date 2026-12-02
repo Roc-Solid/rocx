@@ -4,9 +4,9 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193), each found at its line with what to write instead. `rocx build` (and so `rocx
-## check`) says these before the compiler does, whose errors (a module the platform or a package
-## doesn't expose, a field the program doesn't have) don't say what replaced them.
+## D-180, D-183, D-193, D-207), each found at its line with what to write instead. `rocx build` (and
+## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
+## package doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
 ## (text, tags, attributes' values, stylesheets, stories; a hole's and an attribute's `{…}` are
 ## code), is blanked first (`code_lines`), so prose or a sample that names a removed API isn't one.
@@ -511,6 +511,8 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.11.30", found: anywhere(of(names.log, "line!(")), said: "Log.line! is gone (D-170): Log.info!(message, {})", rewrite: Some(LogLine) },
 		{ since: "2026.11.30", found: anywhere(["Server.without_cookie("]), said: "Server.without_cookie is gone (D-170): Server.clear_cookie(answer, name, Server.cookie_defaults)", rewrite: Some(WithoutCookie) },
 		{ since: "2026.11.30", found: anywhere(["Html.flag(", "Html.flag_of("]), said: "Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup", rewrite: Some(Flag) },
+		{ since: "2026.12.02", found: anywhere(["Db.backend!("]), said: "Db.backend! is gone (D-207): Db.engine!({}) is the one, Postgres, Sqlite, Turso or None, and Turso runs SQLite's SQL: match Db.engine!({}) { Postgres => … Sqlite | Turso => … None => … }", rewrite: None },
+		{ since: "2026.12.02", found: anywhere(["Kv.swap!("]), said: "Kv.swap! is gone (D-207): Kv.update!(key, start, |was| Ok({ value: next, out: answer }), opts) reads, changes and keeps a value as one step, reading again when another changed it first; Err(why) from the change writes nothing, and the call answers Refused(why)", rewrite: None },
 		{ since: "2026.12.01", found: anywhere(["Html.on_frame("]), said: "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or on_frame_with!(|ms| …, { running: moving! }) while moving!() is true (import pf.Solid exposing [on_frame!, on_frame_with!])", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(old_http), said: fetch, rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
@@ -1533,6 +1535,9 @@ expect Retired.problems("program = {\n\tlogs: { format: Auto },\n}\n", roc).map(
 expect Retired.problems("import pf.Log\n\nLog.line!(\"hi\")\n", roc).map(|found| found.line) == [3]
 # An app's own module called Log is its own.
 expect Retired.problems("import Log\n\nLog.line!(\"hi\")\n", roc).is_empty()
+expect Retired.problems("import pf.Db\n\nlite = Db.backend!({}) == Sqlite\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("import pf.Kv\n\nx = Kv.swap!(key, was, now, {})\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("import pf.Kv\n\nx = Kv.update!(key, 0, |n| Ok({ value: n + 1, out: n }), {})\n", roc).is_empty()
 expect Retired.problems("answer = Server.without_cookie(given, \"session\")\n", roc).len() == 1
 expect Retired.problems("x = Html.void(\"input\", [Html.flag(\"checked\", on), Html.flag_of(\"disabled\", || busy!())])\n", roc).len() == 1
 expect Retired.problems("x = Html.attr(\"checked\", on)\ny = Html.flagged(1)\n", roc).is_empty()

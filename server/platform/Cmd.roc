@@ -13,7 +13,7 @@ import Host
 ##
 ## ```roc
 ## checked = Cmd.new("roc").args(["check", "main.roc"]).cwd("workspaces/ada").timeout_ms(120_000).output!()?
-## if checked.code != 0 { Log.warn!("doesn't compile", [("errors", checked.stderr)]) }
+## if checked.code != 0 { Log.warn!("doesn't compile", { errors: checked.stderr }) }
 ## ```
 Cmd := { program : Str, arguments : List(Str), dir : Str, vars : List(Str), input : Str, limit_ms : U64, cap : U64 }.{
 	new : Str -> Cmd

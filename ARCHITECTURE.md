@@ -375,12 +375,13 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-186 A hosted app's instance, one a space, and what isn't used let go of
 - D-199 Traces: each call carries its trace, and packages record spans that exporters send
 - D-202 An empty environment variable takes `--env-file`'s value
+- D-207 The server platform's API, tidied: one way for each thing, and tags where it said text
 
 ### Databases
 
 - D-016 List parameters and checked queries (changed by D-058)
-- D-045 The database is pluggable: Postgres or SQLite, as the app chooses (changed by D-105)
-- D-046 Turso: SQLite's SQL on Turso's engine, a third backend (changed by D-049)
+- D-045 The database is pluggable: Postgres or SQLite, as the app chooses (changed by D-105 and D-207)
+- D-046 Turso: SQLite's SQL on Turso's engine, a third backend (changed by D-049 and D-207)
 - D-049 Turso writes at once: MVCC by default
 - D-058 `Db`'s queries checked at build: the engine describes, the compiler checks rows
 - D-076 A transaction inside a transaction is a savepoint of it
@@ -406,8 +407,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-012 The dev mailbox (changed by D-028 and D-035)
 - D-034 Jobs and cron are a package, and a plugin (changed by D-116 and D-167)
 - D-035 Email is a package, and a plugin (changed by D-079)
-- D-043 guard keeps its state in `Kv`, with a compare-and-swap, and names the server platform (changed by D-057 and D-177)
-- D-047 Storage: one package, three backends (S3, files, memory) (changed by D-116)
+- D-043 guard keeps its state in `Kv`, with a compare-and-swap, and names the server platform (changed by D-057, D-177 and D-207)
+- D-047 Storage: one package, three backends (S3, files, memory) (changed by D-116 and D-207)
 - D-072 Sign-in as a package: packages/auth (changed by D-116, D-134 and D-182)
 - D-077 packages/auth, round two: impersonation, and what moving the apps found
 - D-081 Two-factor sign-in: an authenticator app's codes, and recovery codes (changed by D-177)

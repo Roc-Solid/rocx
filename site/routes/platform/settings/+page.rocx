@@ -32,9 +32,10 @@ view! = |_|
 			<Code title={"${Sources.platform_settings.file}, in part"} source={Sources.platform_settings.rocx} numbers={Bool.False} />
 			<ul>
 				<li>
-					<code>Env.var!(name)</code> reads a server environment variable: <code>Ok(value)</code> or
-					<code>Err(NotFound)</code>. It works the same in a request, a job or a schedule, so read a secret
-					where you need it.
+					<code>Env.var!(name)</code> reads a server environment variable: <code>Ok(value)</code>, without
+					the spaces around it, or <code>Err(NotFound)</code>, for one that isn't set or is empty, so a caller
+					has one case to handle. It works the same in a request, a job or a schedule, so read a secret where
+					you need it.
 				</li>
 				<li>
 					The file <code>--env-file</code> names is read into the server's environment at start, before

@@ -186,12 +186,12 @@ prepared = |url, init| {
 	Ok({ method: method_name(init.method), url: with_query(url, init.query), headers: lines, body: payload, follow, via })
 }
 
-## Why the host had no answer, as `fetch!` says it.
-failed : Str -> [HttpErr(Str), TimedOut, TooLarge, ..others]
-failed = |why|
-	match why {
-		"timed out" => TimedOut
-		"too large" => TooLarge
+## Why the host had no answer, as `fetch!` says it: the host's code, as a tag (D-207).
+failed : { code : U8, why : Str } -> [HttpErr(Str), TimedOut, TooLarge, ..others]
+failed = |{ code, why }|
+	match code {
+		1 => TimedOut
+		2 => TooLarge
 		_ => HttpErr(why)
 	}
 

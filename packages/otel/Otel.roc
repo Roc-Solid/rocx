@@ -114,10 +114,7 @@ headers_key = "otel:headers"
 ## The headers the variables give: `OTEL_EXPORTER_OTLP_METRICS_HEADERS`, or else
 ## `OTEL_EXPORTER_OTLP_HEADERS`; "" for none.
 headers_from_env! : {} => Str
-headers_from_env! = |{}| {
-	own = (Env.var!("OTEL_EXPORTER_OTLP_METRICS_HEADERS") ?? "").trim()
-	if (own.is_empty()) (Env.var!("OTEL_EXPORTER_OTLP_HEADERS") ?? "").trim() else own
-}
+headers_from_env! = |{}| Env.var!("OTEL_EXPORTER_OTLP_METRICS_HEADERS") ?? (Env.var!("OTEL_EXPORTER_OTLP_HEADERS") ?? "")
 
 ## The plugin's start: the headers `headers!` found, and whether metrics are on, kept for
 ## `record!`.

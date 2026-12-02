@@ -308,14 +308,15 @@ Job := [].{
 	}
 
 	## Queues a failed or canceled job again, due now, its attempts back to none. A job with a key
-	## another pending job has now can't be.
+	## another pending job has now can't be: the statement leaves it as it is (`pending_key`), and
+	## the error says why.
 	retry! : I64 => Try({}, [NotFound, JobErr(Str), ..others])
 	retry! = |id|
 		acted!(
 			id,
-			"retried",
-			"update rocx_jobs set state = 'queued', attempts = 0, run_at = now(), locked_at = null, finished_at = null where id = $1 and state in ('failed', 'canceled') returning id",
-			"update rocx_jobs set state = 'queued', attempts = 0, run_at = $2, locked_at = null, finished_at = null where id = $1 and state in ('failed', 'canceled')",
+			{ done: "retried", from: ["failed", "canceled"] },
+			"update rocx_jobs set state = 'queued', attempts = 0, run_at = now(), locked_at = null, finished_at = null where id = $1 and state in ('failed', 'canceled') and ${pending_key} returning id",
+			"update rocx_jobs set state = 'queued', attempts = 0, run_at = $2, locked_at = null, finished_at = null where id = $1 and state in ('failed', 'canceled') and ${pending_key}",
 		)
 
 	## Cancels a queued job.
@@ -323,7 +324,7 @@ Job := [].{
 	cancel_id! = |id|
 		acted!(
 			id,
-			"canceled",
+			{ done: "canceled", from: [] },
 			"update rocx_jobs set state = 'canceled', finished_at = now() where id = $1 and state = 'queued' returning id",
 			"update rocx_jobs set state = 'canceled', finished_at = $2 where id = $1 and state = 'queued'",
 		)
@@ -333,7 +334,7 @@ Job := [].{
 	run_now! = |id|
 		acted!(
 			id,
-			"run now",
+			{ done: "run now", from: [] },
 			"update rocx_jobs set run_at = now() where id = $1 and state = 'queued' returning id",
 			"update rocx_jobs set run_at = $2 where id = $1 and state = 'queued'",
 		)
@@ -411,24 +412,27 @@ changed! = |sql, lite_sql, params| {
 	}
 }
 
-## Acts on job `id` (`sql`, which changes it only in the states it may be in): `NotFound` when there
-## is no such job; why not, when it is in another state.
-acted! : I64, Str, Str, Str => Try({}, [NotFound, JobErr(Str), ..others])
-acted! = |id, done, sql, lite_sql|
+## The condition a statement that queues a job again adds, so that it changes nothing when another
+## pending job has the job's key (the unique index on pending jobs' keys would refuse it), rather
+## than fail.
+pending_key : Str
+pending_key = "(unique_key is null or not exists (select 1 from rocx_jobs other where other.unique_key = rocx_jobs.unique_key and other.state in ('queued', 'running')))"
+
+## Acts on job `id` (`sql`, which changes it only in the states it may be in, `from`): `NotFound`
+## when there is no such job; why not, when it is in another state, or when it was in one of them
+## and still changed nothing (another job with its key is pending).
+acted! : I64, { done : Str, from : List(Str) }, Str, Str => Try({}, [NotFound, JobErr(Str), ..others])
+acted! = |id, { done, from }, sql, lite_sql|
 	match changed!(sql, lite_sql, [Int(id)]) {
 		Ok(0) =>
 			match Job.get!(id) {
+				Ok(row) if from.contains(row.state) => Err(JobErr("job #${id.to_str()} can't be ${done}: another job with its key is pending"))
 				Ok(row) => Err(JobErr("job #${id.to_str()} is ${row.state}: it can't be ${done}"))
 				Err(NotFound) => Err(NotFound)
 				Err(JobErr(why)) => Err(JobErr(why))
 			}
 		Ok(_) => Ok({})
-		Err(JobErr(why)) =>
-			if why.starts_with("23505") or why.contains("UNIQUE constraint failed") {
-				Err(JobErr("job #${id.to_str()} can't be ${done}: another job with its key is pending"))
-			} else {
-				Err(JobErr(why))
-			}
+		Err(JobErr(why)) => Err(JobErr(why))
 	}
 
 ## What `on_failed!` does when the app doesn't say: nothing (the worker has logged it).

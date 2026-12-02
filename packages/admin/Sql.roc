@@ -9,7 +9,7 @@ import Catalog
 Sql := [].{
 
 	## A parameter, as `Db.Value` has it.
-	Param : [Null, Text(Str), Int(I64), Bool(Bool)]
+	Param : [Null, Text(Str), Int(I64), Bool(Bool), Dec(Dec)]
 
 	## A statement and its parameters, for `Db.all!` or `Db.run!`.
 	Statement : { sql : Str, params : List(Param) }

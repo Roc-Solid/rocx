@@ -11,9 +11,8 @@ import Board
 ## Each opening of a card has a token of its own, which it takes the lease with and lets it go with.
 ## Letting it go leaves the lease marked as let go by that token, for as long as a lease lasts, so a
 ## take the card sent before it was closed, still on its way (a renewal, or the board read again
-## after a save), finds it let go and takes nothing. Every write is an `add!` where nothing is or a
-## `swap!` of what was read, so of a take and a release at once, whichever comes second sees the
-## other's.
+## after a save), finds it let go and takes nothing. Every write is a `Kv.update!` of what was
+## read, so of a take and a release at once, whichever comes second sees the other's.
 ##
 ## A lease is memory only: a restart forgets them all, which is right for something that lasts half
 ## a minute.
@@ -36,6 +35,10 @@ Lease := [].{
 	key : Str -> Str
 	key = |card| "board:lease:${card}"
 
+	## No lease: what `Kv.update!` reads where none is kept (held by no one, so it is free).
+	free : Lease.Kept
+	free = { person: "", name: "", token: "", held: Bool.False }
+
 	## The lease on `card`, as it is kept now.
 	kept! : Str => Try(Lease.Kept, [NotFound, BadValue(Str)])
 	kept! = |card| Kv.get!(Lease.key(card))
@@ -47,20 +50,19 @@ Lease := [].{
 	take! = |card, me, token| {
 		mine = { person: me.id, name: me.name, token, held: Bool.True }
 		ttl = { ttl_ms: Lease.ttl_ms!({}) }
-		match Lease.kept!(card) {
-			Ok(was) if !was.held and was.person == me.id and was.token == token => Err(LetGo)
-			Ok(was) if was.held and was.person != me.id => Err(HeldBy({ person: was.person, name: was.name }))
-			Ok(was) =>
-				match Kv.swap!(Lease.key(card), was, mine, ttl) {
-					Ok({}) => Ok(if (was.held) Renewed else Taken)
-					# Someone wrote it after it was read: read it again.
-					Err(Changed) => Lease.take!(card, me, token)
-				}
-			Err(NotFound) =>
-				match Kv.add!(Lease.key(card), mine, ttl) {
-					Ok({}) => Ok(Taken)
-					Err(Exists) => Lease.take!(card, me, token)
-				}
+		taken = |was|
+			if !was.held and was.person == me.id and was.token == token {
+				Err(LetGo)
+			} else if was.held and was.person != me.id {
+				Err(HeldBy({ person: was.person, name: was.name }))
+			} else {
+				Ok({ value: mine, out: if (was.held) Renewed else Taken })
+			}
+		match Kv.update!(Lease.key(card), Lease.free, taken, ttl) {
+			Ok(done) => Ok(done)
+			Err(Refused(why)) => Err(why)
+			# Others kept changing it: tried again, as a take always was.
+			Err(Busy) => Lease.take!(card, me, token)
 			# Not a lease (a value of another shape): replaced.
 			Err(BadValue(_)) => {
 				Kv.set!(Lease.key(card), mine, ttl)
@@ -84,18 +86,11 @@ Lease := [].{
 	release! = |card, me, token| {
 		let_go = { person: me.id, name: me.name, token, held: Bool.False }
 		ttl = { ttl_ms: Lease.ttl_ms!({}) }
-		match Lease.kept!(card) {
-			Ok(was) if was.held and was.person != me.id => Bool.False
-			Ok(was) =>
-				match Kv.swap!(Lease.key(card), was, let_go, ttl) {
-					Ok({}) => was.held
-					Err(Changed) => Lease.release!(card, me, token)
-				}
-			Err(NotFound) =>
-				match Kv.add!(Lease.key(card), let_go, ttl) {
-					Ok({}) => Bool.False
-					Err(Exists) => Lease.release!(card, me, token)
-				}
+		released = |was| if (was.held and was.person != me.id) Err(Theirs) else Ok({ value: let_go, out: was.held })
+		match Kv.update!(Lease.key(card), Lease.free, released, ttl) {
+			Ok(was_held) => was_held
+			Err(Refused(Theirs)) => Bool.False
+			Err(Busy) => Lease.release!(card, me, token)
 			Err(BadValue(_)) => {
 				Kv.set!(Lease.key(card), let_go, ttl)
 				Bool.False

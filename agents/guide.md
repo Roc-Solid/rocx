@@ -245,8 +245,10 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 
 ## Settings and secrets
 
-- `Env.var!("NAME")` reads the server's environment, in a request, a job or a schedule alike.
-  `Env.dev!` says whether it runs under `--dev`.
+- `Env.var!("NAME")` reads the server's environment, in a request, a job or a schedule alike:
+  trimmed, and `NotFound` for a variable that is empty as for one that isn't set, so
+  `Env.var!("NAME") ?? "default"` needs no `is_empty` check. `Env.dev!` says whether it runs under
+  `--dev`.
 - A `.env` file is read only when the server is started with `--env-file` (`rocx dev` passes the
   folder's own). Tests, CI and production get exactly the environment they're given. Never commit
   `.env`.

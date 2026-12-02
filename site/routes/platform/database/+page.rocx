@@ -73,7 +73,8 @@ view! = |_|
 				A package names the databases it works with in its
 				<a href={"${Paths.platform_server}#plugins"}>plugin</a>'s needs: <code>Database</code> (either),
 				<code>Postgres</code> or <code>Sqlite</code>; a mismatch stops the app at start. A package with SQL
-				for both asks <code>Db.backend!</code> which to run, and lists a migration for each
+				for both matches <code>Db.engine!</code> (<code>Postgres</code>, <code>Sqlite</code>,
+				<code>Turso</code> or <code>None</code>) for which to run, and lists a migration for each
 				(<code>{"{ name: \"0001_jobs\", sql: lite, on: Sqlite }"}</code>), as the jobs plugin does.
 			</p>
 
@@ -91,10 +92,11 @@ view! = |_|
 			<Code title={"${Sources.platform_query.file}, in part"} source={Sources.platform_query.rocx} numbers={Bool.False} />
 			<p>
 				Parameters are <code>$1</code>, <code>$2</code>… on both databases, each a <code>Db.Value</code>:
-				<code>Null</code>, <code>Text</code>, <code>Int</code> or <code>Bool</code>. Postgres receives text
-				and reads it as the type its place wants (<code>$1</code> in <code>where id = $1</code> becomes a
-				<code>bigint</code>). SQLite receives each as it is (a <code>Bool</code> as 1 or 0), and a number
-				column accepts numeric text. Never build a statement from strings: pass values as parameters.
+				<code>Null</code>, <code>Text</code>, <code>Int</code>, <code>Bool</code> or <code>Dec</code> (a
+				decimal). Postgres receives text and reads it as the type its place wants (<code>$1</code> in
+				<code>where id = $1</code> becomes a <code>bigint</code>, a <code>Dec</code> for a
+				<code>numeric</code> column is exact). SQLite receives each as it is (a <code>Bool</code> as 1 or 0,
+				a <code>Dec</code> as a <code>real</code>). Never build a statement from strings: pass values as parameters.
 			</p>
 			<p>
 				On Postgres, <code>Db.array</code> passes a list as one parameter, in Postgres's text form for
@@ -308,8 +310,8 @@ view! = |_|
 				<code>Turso(path)</code> is <code>Sqlite(path)</code> on
 				<a href="https://github.com/tursodatabase/turso">Turso</a>, SQLite rewritten in Rust, also inside the
 				server's process. Its SQL and file format are SQLite's, so what this page says of SQLite holds for it,
-				including packages' and plugins' SQLite migrations and needs. <code>Db.backend!</code> answers
-				<code>Sqlite</code> for both; <code>Db.engine!</code> tells them apart.
+				including packages' and plugins' SQLite migrations and needs. <code>Db.engine!</code> tells them
+				apart: <code>Sqlite | Turso</code> in a match runs SQLite's SQL on either.
 			</p>
 			<Code
 				title="main.roc"

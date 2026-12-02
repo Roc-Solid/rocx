@@ -154,7 +154,7 @@ apply_one! : { name : Str, sql : Str } => Try({}, Str)
 apply_one! = |migration| {
 	done = Db.transaction!(
 		|{}| {
-			if Db.backend!({}) == Postgres {
+			if Db.engine!({}) == Postgres {
 				_ = Db.run!("select pg_advisory_xact_lock(7230)", [])?
 			}
 			seen : List({ seen : I64 })

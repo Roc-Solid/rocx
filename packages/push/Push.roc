@@ -263,9 +263,9 @@ started! = |found| {
 	}
 }
 
-## The environment variable `name`, trimmed; "" when it isn't set.
+## The environment variable `name` (`Env.var!` trims it); "" when it isn't set.
 setting! : Str => Str
-setting! = |name| (Env.var!(name) ?? "").trim()
+setting! = |name| Env.var!(name) ?? ""
 
 ## The VAPID keys from the environment, as text ("" for one that isn't set): what `keys!` gives
 ## when the app gives no function of its own.

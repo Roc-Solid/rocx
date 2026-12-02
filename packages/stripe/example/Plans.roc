@@ -60,7 +60,7 @@ Plans := [].{
 ## The price in the environment variable `name` (`price_…`); "" when it isn't set, which only
 ## `needed!` sees, as the server doesn't start then.
 price! : Str => Str
-price! = |name| (Env.var!(name) ?? "").trim()
+price! = |name| Env.var!(name) ?? ""
 
 expect Plans.day(0) == "1970-01-01"
 expect Plans.day(951_782_400_000) == "2000-02-29"

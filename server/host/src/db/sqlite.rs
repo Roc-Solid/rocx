@@ -213,6 +213,7 @@ fn bind(statement: &mut Statement, params: &[Param]) -> Result<(), String> {
             Param::Null => Sql::Null,
             Param::Text(text) => Sql::Text(text.clone()),
             Param::Int(number) => Sql::Integer(*number),
+            Param::Dec { real, .. } => Sql::Real(*real),
             Param::Bool(yes) => Sql::Integer(i64::from(*yes)),
         };
         statement.raw_bind_parameter(index, value).map_err(described)?;

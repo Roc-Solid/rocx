@@ -156,10 +156,10 @@ view! = |_|
 			</p>
 			<p>
 				The counts live in the server's memory (<a href={Paths.platform_kv}>Kv</a>), each tally under
-				<code>{"guard:<limit>/<shard>"}</code>, never in the database. A request reads its tally and swaps the
-				next one in (<code>Kv.swap!</code>), reading again if another request changed it first, so no hit is
-				lost. If the tally changes under it 50 tries in a row, the request goes on and the log says so: a
-				failing limiter shouldn't take the site down. A restart resets every limit.
+				<code>{"guard:<limit>/<shard>"}</code>, never in the database. A request reads its tally and keeps the
+				next one (<code>Kv.update!</code>), reading again if another request changed it first, so no hit is
+				lost. If the tally keeps changing under it (<code>Busy</code>, after a thousand tries), the request
+				goes on and the log says so: a failing limiter shouldn't take the site down. A restart resets every limit.
 			</p>
 
 			<Heading id="proxies">Behind a proxy</Heading>

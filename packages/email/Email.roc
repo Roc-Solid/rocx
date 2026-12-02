@@ -190,8 +190,8 @@ check! = |{}| {
 sender! : Str => Str
 sender! = |given|
 	match Env.var!("MAIL_FROM") {
-		Ok(from) if !from.trim().is_empty() => from.trim()
-		_ => if (given.is_empty()) "rocx <rocx@localhost>" else given
+		Ok(from) => from
+		Err(NotFound) => if (given.is_empty()) "rocx <rocx@localhost>" else given
 	}
 
 ## An address as written, `Ada Lovelace <ada@example.com>` or `ada@example.com`: its name (perhaps

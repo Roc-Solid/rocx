@@ -181,6 +181,12 @@ arrays! = |{}| {
 	flags = Db.all!("select bool_and(b) as all, count(*)::int8 as count from unnest($1::bool[]) as b", [Db.array([Bool(Bool.True), Bool(Bool.False)])])
 	empty : Try(List({ n : I64, none : Bool }), [DbErr(Str), BadRow(Str)])
 	empty = Db.all!("select cardinality($1::text[])::int8 as n, not ('x' = any($1::text[])) as none", [Db.array([])])
+	# Decimals (D-207): read exactly as numeric, and in an array.
+	decimals : Try(List({ exact : Str, near : Dec, summed : Str }), [DbErr(Str), BadRow(Str)])
+	decimals = Db.all!(
+		"select ($1::numeric + $2::numeric)::text as exact, $3::float8 as near, (select sum(x) from unnest($4::numeric[]) as x)::text as summed",
+		[Dec(0.1), Dec(0.2), Dec(-12.5), Db.array([Dec(1.5), Dec(2.25), Null])],
+	)
 	uncast : Try(List({ x : Str }), [DbErr(Str), BadRow(Str)])
 	uncast = Db.all!("select x from unnest($1) as x", [Db.array([Text("a")])])
 	said =
@@ -189,7 +195,7 @@ arrays! = |{}| {
 			Err(DbErr(why)) => why
 			Err(BadRow(why)) => why
 		}
-	Ok(Json.to_str({ unnested: unnested?, found: found?.map(|row| row.v), contains: contains?, numbers: numbers?, flags: flags?, empty: empty?, uncast: said }))
+	Ok(Json.to_str({ unnested: unnested?, found: found?.map(|row| row.v), contains: contains?, numbers: numbers?, flags: flags?, empty: empty?, decimals: decimals?, uncast: said }))
 }
 
 respond! : Server.Request, Str => Server.Response
@@ -2875,10 +2881,13 @@ kept! = |request| {
 		"/kv/update" => {
 			# A count changed by `by` (1 unless said), from 0: `by=0` changes nothing, so nothing is written.
 			by = I64.from_str(param(request.query, "by")) ?? 1
-			match Kv.update!(key, 0.I64, |count| count + by, opts) {
-				Ok({ was, now }) => text(200, "${was.to_str()} ${now.to_str()}")
+			# `by=-99` is refused: nothing is written, and the answer says why.
+			changed = Kv.update!(key, 0.I64, |count| if (by == -99) Err(TooLow) else Ok({ value: count + by, out: "${count.to_str()} ${(count + by).to_str()}" }), opts)
+			match changed {
+				Ok(said) => text(200, said)
 				Err(Busy) => text(503, "Busy")
 				Err(BadValue(why)) => text(500, "BadValue ${why}")
+				Err(Refused(TooLow)) => text(409, "Refused")
 			}
 		}
 		"/kv/push" => {

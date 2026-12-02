@@ -91,16 +91,18 @@ Db := [].{
 		}
 	}
 
-	## A parameter.
-	Value : [Null, Text(Str), Int(I64), Bool(Bool)]
+	## A parameter. A `Dec` is a decimal (D-207): Postgres reads it, exactly, as the type its place
+	## wants (`numeric`, `real`, `double precision`); SQLite is given it as a `real`, the nearest
+	## double to it, which reads back as the same `Dec` when it has 15 digits or fewer.
+	Value : [Null, Text(Str), Int(I64), Bool(Bool), Dec(Dec)]
 
 	## A list as one parameter, on Postgres: an array, sent as Postgres writes one in text
 	## (`{"work","to do",NULL}`), which it reads as the array its place wants, of text or of numbers
 	## alike: `where tag = any($1)`, `where tags @> $1`, `$1::bigint[]`, `unnest($1::text[])` (a
 	## place that doesn't say which array, as `unnest($1)` alone, needs the cast). Each `Text` is
 	## quoted, its `"` and `\` escaped, so a comma, a brace, a space or the word NULL in one stays
-	## text; `Null` is a null; an `Int` and a `Bool` are as Postgres writes them (`-7`, `t`, `f`); an
-	## empty list is `{}`.
+	## text; `Null` is a null; an `Int`, a `Dec` and a `Bool` are as Postgres writes them (`-7`,
+	## `12.5`, `t`, `f`); an empty list is `{}`.
 	##
 	## ```roc
 	## tagged : Try(List({ id : I64 }), [DbErr(Str), BadRow(Str)])
@@ -117,6 +119,7 @@ Db := [].{
 					Null => "NULL"
 					Text(text) => "\"${text.replace_each("\\", "\\\\").replace_each("\"", "\\\"")}\""
 					Int(number) => number.to_str()
+					Dec(number) => number.to_str()
 					Bool(yes) => if (yes) "t" else "f"
 				},
 		)
@@ -191,20 +194,17 @@ Db := [].{
 	connected! : {} => Bool
 	connected! = |{}| !Host.db_flavor!({}).is_empty()
 
-	## The database the server has, as its SQL: a package with SQL for both runs its flavor's.
-	## Turso's SQL is SQLite's, so a Turso app's answer is `Sqlite` (`engine!` tells them apart).
-	backend! : {} => [Postgres, Sqlite, None]
-	backend! = |{}|
-		match Host.db_flavor!({}) {
-			"postgres" => Postgres
-			"sqlite" => Sqlite
-			"turso" => Sqlite
-			_ => None
-		}
-
-	## The engine the server runs its statements on (D-046): Postgres, SQLite, or Turso (SQLite's SQL,
-	## Turso's engine). For what one engine has and the other hasn't (SQLite's FTS5), and for saying
-	## which: the SQL to run is `backend!`'s.
+	## The engine the server runs its statements on (D-046): Postgres, SQLite, Turso (SQLite's SQL on
+	## Turso's engine), or none. A package with SQL for both runs its flavor's, and a feature one
+	## engine has and the other hasn't (SQLite's FTS5) is asked for by name (D-207):
+	##
+	## ```roc
+	## match Db.engine!({}) {
+	##     Postgres => Db.run!("update jobs set done_at = now() where id = $1", [Int(id)])
+	##     Sqlite | Turso => Db.run!("update jobs set done_at = $2 where id = $1", [Int(id), Int(now)])
+	##     None => Ok(0)
+	## }
+	## ```
 	engine! : {} => [Postgres, Sqlite, Turso, None]
 	engine! = |{}|
 		match Host.db_flavor!({}) {
@@ -310,7 +310,8 @@ misread = |rows, why| {
 	}
 }
 
-## The parameters as the host takes them: a JSON array of text, integers, booleans and nulls.
+## The parameters as the host takes them: a JSON array of text, integers, booleans and nulls, and
+## each decimal as `{"dec":"12.5"}`, its digits as Roc writes them, so none is lost on the way.
 encoded : List(Db.Value) -> Str
 encoded = |params| {
 	each = params.map(
@@ -319,6 +320,7 @@ encoded = |params| {
 				Null => "null"
 				Text(text) => Json.to_str(text)
 				Int(number) => number.to_str()
+				Dec(number) => "{\"dec\":\"${number.to_str()}\"}"
 				Bool(yes) => if (yes) "true" else "false"
 			},
 	)
@@ -334,3 +336,5 @@ expect Db.array([Text(""), Null, Text("NULL")]) == Text("{\"\",NULL,\"NULL\"}")
 expect Db.array([Text("zażółć ✓ 日本")]) == Text("{\"zażółć ✓ 日本\"}")
 expect Db.array([Int(7), Int(-12), Int(9_000_000_000), Null]) == Text("{7,-12,9000000000,NULL}")
 expect Db.array([Bool(Bool.True), Bool(Bool.False)]) == Text("{t,f}")
+expect Db.array([Dec(12.5), Dec(-0.25), Dec(3)]) == Text("{12.5,-0.25,3.0}")
+expect encoded([Dec(12.5), Int(7), Text("a"), Null, Bool(Bool.True)]) == "[{\"dec\":\"12.5\"},7,\"a\",null,true]"

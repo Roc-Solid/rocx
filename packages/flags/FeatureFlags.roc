@@ -73,7 +73,7 @@ FeatureFlags := [].{
 	env! : {} => Str
 	env! = |{}|
 		match Env.var!("APP_ENV") {
-			Ok(value) => if (value.trim().is_empty()) default_env!({}) else value.trim()
+			Ok(value) => value
 			Err(NotFound) => default_env!({})
 		}
 
@@ -208,30 +208,21 @@ loaded! = |{}| {
 }
 
 ## Applies `change` to the overrides in memory, reading them again when another request changed
-## them first.
+## them first (`Kv.update!`).
 in_memory! : Change => Try({}, [FlagErr(Str)])
 in_memory! = |change| {
-	var $left = 50
-	while $left > 0 {
-		was : Try(List(Flags.Override), [NotFound, BadValue(Str)])
-		was = Kv.get!(kept)
-		overrides = was ?? []
-		next =
-			match change {
-				Set(given) => Flags.set(overrides, given.name, given.rule)
-				Reset(name) => Flags.reset(overrides, name)
-			}
-		stored =
-			match was {
-				Ok(_) => Kv.swap!(kept, overrides, next, {})
-				Err(_) => Kv.add!(kept, next, {}).map_err(|_| Changed)
-			}
-		if stored.is_ok() {
-			return Ok({})
+	changed = |overrides|
+		match change {
+			Set(given) => Ok({ value: Flags.set(overrides, given.name, given.rule), out: {} })
+			Reset(name) => Ok({ value: Flags.reset(overrides, name), out: {} })
 		}
-		$left = $left - 1
+	done : Try({}, [Busy, BadValue(Str), Refused([])])
+	done = Kv.update!(kept, [], changed, {})
+	match done {
+		Ok({}) => Ok({})
+		Err(Busy) => Err(FlagErr("the overrides kept changing while this change tried"))
+		Err(BadValue(why)) => Err(FlagErr("the overrides: ${why}"))
 	}
-	Err(FlagErr("the overrides changed under each of 50 tries"))
 }
 
 ## The answer while the site is down for maintenance: 503, `Retry-After` (seconds), and `message`,

@@ -89,9 +89,9 @@ route! = |request, context| {
 		("GET", "/flavor") =>
 			text(
 				200,
-				match Db.backend!({}) {
+				match Db.engine!({}) {
 					Postgres => "postgres"
-					Sqlite => "sqlite"
+					Sqlite | Turso => "sqlite"
 					None => "none"
 				},
 			)
@@ -119,7 +119,10 @@ route! = |request, context| {
 					Bool(param(query, "done") == "yes"),
 					if (note.is_empty()) Null else Text(note),
 					Text("{\"tags\":[\"a\",\"b\"]}"),
-					if (weight.is_empty()) Null else Text(weight),
+					match Dec.from_str(weight) {
+						Ok(kg) => Dec(kg)
+						Err(_) => Null
+					},
 				],
 			)
 			lines(added, |row| row.id.to_str())
@@ -146,11 +149,17 @@ route! = |request, context| {
 			ordered = Db.all!("select $2 as second, $1 as first, $1 as again", [Text("a"), Text("b")])
 			lines(ordered, |row| "${row.second} ${row.first} ${row.again}")
 		}
-		# What each parameter is, in SQLite: an Int and a Bool are integers, a Text text.
+		# What each parameter is, in SQLite: an Int and a Bool are integers, a Text text, a Dec a real.
 		("GET", "/params/types") => {
-			typed : Try(List({ i : Str, b : Str, t : Str, n : Str }), [DbErr(Str), BadRow(Str)])
-			typed = Db.all!("select typeof($1) as i, typeof($2) as b, typeof($3) as t, typeof($4) as n", [Int(7), Bool(Bool.True), Text("7"), Null])
-			lines(typed, |row| "${row.i} ${row.b} ${row.t} ${row.n}")
+			typed : Try(List({ i : Str, b : Str, t : Str, n : Str, d : Str }), [DbErr(Str), BadRow(Str)])
+			typed = Db.all!("select typeof($1) as i, typeof($2) as b, typeof($3) as t, typeof($4) as n, typeof($5) as d", [Int(7), Bool(Bool.True), Text("7"), Null, Dec(12.5)])
+			lines(typed, |row| "${row.i} ${row.b} ${row.t} ${row.n} ${row.d}")
+		}
+		# A decimal there and back (D-207): bound as a real, read back as the same Dec.
+		("GET", "/params/dec") => {
+			read : Try({ x : Dec, sum : Dec }, [NotFound, DbErr(Str), BadRow(Str)])
+			read = Db.one!("select $1 as x, $1 + $2 as sum", [Dec(Dec.from_str(param(query, "x")) ?? 0), Dec(0.5)])
+			one(read, |row| "${row.x.to_str()} ${row.sum.to_str()}")
 		}
 		("GET", "/params/missing") => {
 			missing : Try(List({ x : Str }), [DbErr(Str), BadRow(Str)])

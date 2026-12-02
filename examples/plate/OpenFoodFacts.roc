@@ -23,8 +23,8 @@ OpenFoodFacts := [].{
 	base! : {} => Str
 	base! = |{}|
 		match Env.var!("OFF_URL") {
-			Ok(url) if !url.is_empty() => url
-			_ => "https://world.openfoodfacts.org"
+			Ok(url) => url
+			Err(NotFound) => "https://world.openfoodfacts.org"
 		}
 
 	## Asks Open Food Facts for the product with `barcode`.

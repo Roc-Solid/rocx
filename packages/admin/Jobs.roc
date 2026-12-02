@@ -247,7 +247,7 @@ empty_row = { id: 0, kind: "", input: "", state: "", attempts: 0, max_attempts: 
 activity! : Str => { problem : Str, columns : List(JobsView.Column) }
 activity! = |kind| {
 	read =
-		if Db.backend!({}) == Sqlite {
+		if Db.engine!({}) != Postgres {
 			# The queue's times are milliseconds there (packages/jobs, D-045).
 			Db.all!(
 				"select max(0, min(11, ($2 - finished_at) / 300000)) as bucket, case when state = 'done' and attempts > 1 then 'retried' else state end as state, count(*) as count from rocx_jobs where finished_at > $2 - 3600000 and state in ('done', 'failed') and ($1 = '' or kind = $1) group by 1, 2",

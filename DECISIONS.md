@@ -2703,8 +2703,9 @@ Posts.get(id)    # Try(Collection.Entry(Post), [NotFound])
 
 ## D-043 guard keeps its state in `Kv`, with a compare-and-swap, and names the server platform
 
-**Status.** Changed by D-057 (2026-11-23: flags' overrides are kept in a table) and D-177
-(2026-11-30: flags are packages/flags).
+**Status.** Changed by D-057 (2026-11-23: flags' overrides are kept in a table), D-177
+(2026-11-30: flags are packages/flags) and D-207 (2026-12-02: `Kv.update!` is the one
+read-modify-write, and `Kv.swap!` is gone).
 
 **Context.** packages/guard's middleware (`Guard`), with what it keeps between requests (`Kept`, the
 rate limits' tallies; `FlagStore`, the flags' overrides), was copied into every app that used it
@@ -2762,7 +2763,8 @@ before, none `Busy`).
 
 ## D-045 The database is pluggable: Postgres or SQLite, as the app chooses
 
-**Status.** Changed by D-105 (2026-11-26: SQLite's `data/app.db` is the default).
+**Status.** Changed by D-105 (2026-11-26: SQLite's `data/app.db` is the default) and D-207
+(2026-12-02: `Db.backend!` is gone, `Db.engine!` is the one; `Db.Value` has `Dec`).
 
 With the maintainer's answers: the path is the program's, the examples are on SQLite, Plate moved
 without its data. The platform and the host (`db/postgres.rs`, `db/sqlite.rs`), `Db.notify!` and
@@ -2857,7 +2859,8 @@ plugin's workers stopped, and every query failing. As D-079 made email refuse ra
 
 ## D-046 Turso: SQLite's SQL on Turso's engine, a third backend
 
-**Status.** Changed by D-049 (2026-11-23: its writes go on at once, by MVCC).
+**Status.** Changed by D-049 (2026-11-23: its writes go on at once, by MVCC) and D-207
+(2026-12-02: `Db.engine!` alone says which engine; `Db.backend!` is gone).
 
 `Turso(path)` in the program, `turso:<path>` as a URL, the host's `db/turso.rs` on `turso_core`
 0.8.4, `Db.engine!`, the server's SQLite tests run on both engines, the docs (`/platform/database`).
@@ -2910,7 +2913,8 @@ vectors; `rocx new`'s question offering Turso.
 
 ## D-047 Storage: one package, three backends (S3, files, memory)
 
-**Status.** Changed by D-116 (2026-11-27: the signed route is a handler, at `/_storage`).
+**Status.** Changed by D-116 (2026-11-27: the signed route is a handler, at `/_storage`) and D-207
+(2026-12-02: `Blobs.put!` and `Blobs.compose!` take one record).
 
 With the maintainer's answers: signed URLs are the app's to answer, by a plugin's route; `memory:`
 is the host's, not `Kv`; the package is `packages/storage`. The host's `Blobs` (with the keys under
@@ -12998,3 +13002,119 @@ takes that much longer to compile.
 
 **Tests.** `just lint-rust`, `just conformance --check`, `just test-web`, `just site`, `just
 examples`.
+
+## D-207 The server platform's API, tidied: one way for each thing, and tags where it said text
+
+**Status.** Current (2026-12-02).
+
+The maintainer approved a list of eight cleanups of the server platform, judged by three questions:
+is it flexible, is there one way to do each thing, and does it surprise. Seven are here; the eighth
+(a `Conflict` tag for a unique constraint's violation) was tried and left out, below.
+
+**Context.** A read of `server/platform/` found two ways of doing several things, and text matched
+where a tag should travel:
+
+- `Env.var!` answered `Ok("")` for a variable set and empty, so callers wrote `Ok("") => …` arms
+  and `.trim().is_empty()` checks (examples/plate's and examples/uptime's sign-in, packages/flags'
+  `APP_ENV`, packages/email's `MAIL_FROM`, packages/websocket's example), and some trimmed and some
+  didn't. D-202 already treats an empty variable as unset when `--env-file` has a value.
+- `Kv` had `swap!` and `update!`. Four places (packages/guard's `Kept`, packages/flags'
+  `FeatureFlags`, packages/presence's rooms, examples/board's `Lease`) still looped around `swap!`
+  by hand, with their own try counts and no backoff, because `update!`'s change couldn't refuse or
+  answer anything but the value.
+- `Db.backend!` (`[Postgres, Sqlite, None]`, Turso read as SQLite) beside `Db.engine!` (`[Postgres,
+  Sqlite, Turso, None]`).
+- `Db.Value` had no decimal: examples/plate wrote each amount as text to two places
+  (`Text(Format.num(x, 2))`) for its `real` columns.
+- `Http`'s `failed` matched the host's "timed out" and "too large", and `Blobs`' matched
+  "NotFound": the host's words, compared in Roc.
+- `Blobs.put!(root, key, bytes, content_type)` and `compose!(root, parts, key, content_type)`: Strs
+  side by side, easy to swap.
+- Cmd.roc's example gave `Log.warn!` a list of pairs; its fields are a record.
+
+**Options.**
+
+1. `Env.var!`: (a) as it was; (b) empty or blank is `NotFound`, the value as it is; (c) empty or
+   blank is `NotFound`, the value trimmed.
+2. Read-modify-write: (a) both, as they were; (b) `update!` alone, its change answering
+   `Try({ value, out }, err)`: the next value and what the call answers, or a refusal that writes
+   nothing; `swap!` kept inside `Kv`.
+3. Which database: (a) both; (b) `engine!` alone, matched (`Sqlite | Turso => …`).
+4. Decimals: (a) text, as plate did; (b) `Dec(Dec)`, sent as its digits (`{"dec":"12.5"}`),
+   Postgres given the text (exact, as its place reads it), SQLite and Turso a `real`.
+5. A unique constraint's violation: (a) `DbErr(Str)`, as it is; (b) `Conflict({ constraint })` from
+   every `Db.run!`, classified by the host from Postgres's SQLSTATE 23505 and SQLite's extended
+   code; (c) an opt-in: a separate call, or SQL that says what it wants (`on conflict do nothing`,
+   `where not exists (…)`), its count read.
+6. The host's failures: (a) text; (b) a code beside the text (`{ code : U8, why : Str }`), turned
+   into the tag once, in the module, as `Live.next!` does with a status.
+7. `Blobs.put!` and `compose!`: (a) positional; (b) one record each.
+
+**Choice.** 1c, 2b, 3b, 4b, 5a (with 5c for packages/jobs), 6b, 7b, and Cmd's example mended.
+
+**API.**
+
+```roc
+Env.var! : Str => Try(Str, [NotFound])        # trimmed; empty or blank is NotFound
+
+Kv.update! : Str, value, (value -> Try({ value : value, out : out }, err)), Kv.Opts
+    => Try(out, [Busy, BadValue(Str), Refused(err)])
+
+Kv.update!("visits", 0, |n| Ok({ value: n + 1, out: n + 1 }), {})?
+taken = Kv.update!(key, free, |was| if (was.held and was.person != me) Err(HeldBy(was.name)) else Ok({ value: mine, out: {} }), { ttl_ms: 30_000 })
+
+Db.engine! : {} => [Postgres, Sqlite, Turso, None]
+Db.Value : [Null, Text(Str), Int(I64), Bool(Bool), Dec(Dec)]
+
+Blobs.put! : { root : Str, key : Str, bytes : List(U8), content_type : Str } => Try({}, [BlobErr(Str), ..others])
+Blobs.compose! : { root : Str, parts : List(Str), key : Str, content_type : Str } => Try({}, [NotFound, BlobErr(Str), ..others])
+```
+
+- `Kv.update!` writes nothing when the next value is what was there and no time to live is given;
+  with one, it writes it again, renewing it (a lease renewed by its holder). Its backoff is D-043's:
+  after three lost tries a random wait of up to 4 ms, `Busy` after a thousand.
+- The hosted `http_send!`, `http_open!`, `http_read!`, `blob_get!`, `blob_range!`, `blob_head!` and
+  `blob_compose!` answer `Err({ code, why })`: `Http`'s 1 is `TimedOut` and 2 `TooLarge`, from the
+  host's `client::Failure`; `Blobs`' 1 is `NotFound`, from the host's own `blobs::NOT_FOUND`. 0 is
+  `HttpErr(why)` or `BlobErr(why)`.
+- packages/jobs' `retry!` adds `where not exists` a pending job with its key, and says why when it
+  changed nothing though the job was failed or canceled, instead of matching "23505" and "UNIQUE
+  constraint failed".
+- `rocx check` says what replaced `Db.backend!` and `Kv.swap!` (rocx-cli/Retired.roc); neither has
+  a rewrite, as `backend!`'s `Sqlite` meant Turso too and a swap loop's shape varies.
+
+**Why.**
+
+- 1c: an empty variable and an unset one mean the same everywhere they were read, and a value with
+  a stray space or a `\r` from a file edited on Windows is never what was meant. A secret with
+  spaces at its ends isn't one anyone writes.
+- 2b: the hand-rolled loops each had their own try count (50) and none had a backoff; `Refused`
+  covers a lease held by another, `out` a guard's decision, so all four are `update!` now. A pure
+  change, since it may run more than once.
+- 3b: `engine!` says everything `backend!` did, and `Sqlite | Turso` says in the code that Turso
+  runs SQLite's SQL.
+- 4b: a decimal stays a decimal on its way to Postgres; SQLite has no decimal type, and a `real`
+  is what its columns hold.
+- 5a: with `Conflict` in `Db.run!`'s error, every function that `?`s a statement has to name it in
+  its annotation (an annotation's `..others` is rigid): packages/auth's AuthStore had 47 such,
+  then Auth's own functions and every app's sign-in. One place in the repository and none in the
+  apps outside it matched a constraint's text, and SQL already says it (`on conflict do nothing`).
+  If a tag is wanted later, an opt-in that doesn't reach every caller is the shape to look for.
+- 6b: the host knows what failed; the module turns its code into the tag once, and the words stay
+  words, for a person.
+- 7b: four Strs in a row are a swap waiting to happen; a record names each.
+
+**Costs.** `Kv.update!`'s old callers must answer `Ok({ value, out })` (the compiler's error says
+the shape; examples/checkboxes and the server's test app moved). A `Db.Value` matched exhaustively
+needs a `Dec` arm (packages/admin's `Sql.Param`, the site's admin demo). A Postgres `numeric`
+column still isn't read (a `Dec` written to one is read back with `::float8`): TODO.md. An app
+that set a variable to "" to mean something now reads `NotFound`.
+
+**Reversible:** yes, each part on its own.
+
+**Tests.** server/test's envfile test (an empty, a blank and a padded variable); its Kv test (a
+refusal writes nothing, a time to live renewed by an unchanged value); its Postgres arrays test
+(`Dec` read exactly as `numeric`, as `float8`, and in `Db.array`); the SQLite suite (a `Dec`
+bound as a `real` and read back the same); Db.roc's expects (`encoded`, `Db.array` of decimals);
+rocx-cli/Retired.roc's expects; `just check`, `just test-server`, `just test-rocx`, and the
+examples moved (board, checkboxes, plate, uptime).

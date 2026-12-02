@@ -12,9 +12,9 @@ Blobs := [].{
 	## An object's size in bytes, its content type, and its ETag (no quotes).
 	Info : { size : U64, content_type : Str, etag : Str }
 
-	## Keeps `bytes` at `key`, with their content type, in place of what was there.
-	put! : Str, Str, List(U8), Str => Try({}, [BlobErr(Str), ..others])
-	put! = |root, key, bytes, content_type|
+	## Keeps `bytes` at `key` under `root`, with their content type, in place of what was there.
+	put! : { root : Str, key : Str, bytes : List(U8), content_type : Str } => Try({}, [BlobErr(Str), ..others])
+	put! = |{ root, key, bytes, content_type }|
 		match Host.blob_put!(root, key, bytes, content_type) {
 			Ok({}) => Ok({})
 			Err(why) => Err(BlobErr(why))
@@ -52,9 +52,10 @@ Blobs := [].{
 			Err(why) => Err(BlobErr(why))
 		}
 
-	## The bytes at `parts`, joined in order, kept at `key` with a content type (the parts stay).
-	compose! : Str, List(Str), Str, Str => Try({}, [NotFound, BlobErr(Str), ..others])
-	compose! = |root, parts, key, content_type|
+	## The bytes at `parts` under `root`, joined in order, kept at `key` with a content type (the
+	## parts stay). `NotFound` when one of the parts isn't there.
+	compose! : { root : Str, parts : List(Str), key : Str, content_type : Str } => Try({}, [NotFound, BlobErr(Str), ..others])
+	compose! = |{ root, parts, key, content_type }|
 		match Host.blob_compose!(root, parts, key, content_type) {
 			Ok({}) => Ok({})
 			Err(why) => Err(failed(why))
@@ -82,6 +83,6 @@ Blobs := [].{
 	secret! = |root| Host.blob_secret!(root)
 }
 
-## The host's "NotFound" as `NotFound`; any other text as why it failed.
-failed : Str -> [NotFound, BlobErr(Str), ..others]
-failed = |why| if (why == "NotFound") NotFound else BlobErr(why)
+## The host's code 1 as `NotFound` (D-207); any other failure as why.
+failed : { code : U8, why : Str } -> [NotFound, BlobErr(Str), ..others]
+failed = |{ code, why }| if (code == 1) NotFound else BlobErr(why)

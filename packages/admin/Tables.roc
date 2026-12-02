@@ -205,9 +205,9 @@ open! = |config, context| {
 		return Err(Forbidden)
 	}
 	on =
-		match Db.backend!({}) {
-			Sqlite => { schema: "main", dialect: Sqlite }
-			_ => { schema: config.schema, dialect: Postgres }
+		match Db.engine!({}) {
+			Sqlite | Turso => { schema: "main", dialect: Sqlite }
+			Postgres | None => { schema: config.schema, dialect: Postgres }
 		}
 	catalog = read_catalog!(on).map_err(|why| Status(500, "The database can't be read: ${why}"))?
 	problems = Admin.problems(config, catalog)

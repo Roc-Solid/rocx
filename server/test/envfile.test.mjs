@@ -108,6 +108,17 @@ test("without --env-file nothing is read, a .env where it starts neither, and no
 	}
 });
 
+test("Env.var! answers a value without the spaces around it, and NotFound for one that is empty or only spaces (D-207)", { skip }, async () => {
+	const server = await start(place({}), { env: { ENVFILE_EMPTY: "", ENVFILE_BLANK: "  \t ", ENVFILE_PADDED: "  a key\r\n" } });
+	try {
+		assert.equal(await server.env("ENVFILE_EMPTY"), "(none)");
+		assert.equal(await server.env("ENVFILE_BLANK"), "(none)");
+		assert.equal(await server.env("ENVFILE_PADDED"), "a key");
+	} finally {
+		await server.stop();
+	}
+});
+
 test("--env-file names any file, and only that one is read", { skip }, async () => {
 	const cwd = place({ ".env": "ENVFILE_ONE=from .env\n", "production.env": "ENVFILE_NAMED=from the named file\n" });
 	const server = await start(cwd, { flags: ["--env-file=production.env"] });

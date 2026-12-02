@@ -132,8 +132,8 @@ impl ToSql for Text {
     to_sql_checked!();
 }
 
-/// The parameters as Postgres is sent them: text (a number as it is written, a `Bool` as `true` or
-/// `false`), or null.
+/// The parameters as Postgres is sent them: text (a number as it is written, a decimal's digits
+/// too, a `Bool` as `true` or `false`), or null.
 fn parameters(params: &[Param]) -> Vec<Text> {
     params
         .iter()
@@ -141,6 +141,7 @@ fn parameters(params: &[Param]) -> Vec<Text> {
             Param::Null => Text(None),
             Param::Text(text) => Text(Some(text.clone())),
             Param::Int(number) => Text(Some(number.to_string())),
+            Param::Dec { text, .. } => Text(Some(text.clone())),
             Param::Bool(yes) => Text(Some(yes.to_string())),
         })
         .collect()

@@ -23,7 +23,6 @@ Session := [].{
 	sign_in! = |password, then|
 		match Env.var!("ADMIN_PASSWORD") {
 			Err(NotFound) => Err(Closed)
-			Ok("") => Err(Closed)
 			Ok(wanted) =>
 				if Hmac.equal(wanted.to_utf8(), password.to_utf8()) {
 					Auth.sign_in!(Server.redirect(Auth.path!(then)), Session.admin)

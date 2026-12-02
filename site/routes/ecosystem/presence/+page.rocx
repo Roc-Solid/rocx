@@ -278,10 +278,10 @@ view! = |_|
 					means a missed change, and the page asks for a fresh snapshot (<code>Endpoint.resync!</code>).
 				</li>
 				<li>
-					<strong>Kept in memory, swapped in.</strong> Each room lives in the server's
+					<strong>Kept in memory, changed as one step.</strong> Each room lives in the server's
 					<a href={Paths.platform_kv}>Kv</a> store, under <code>{"presence:<the channel's URL>"}</code>. A
 					change reads the room, sweeps it, changes it, and writes it back only if no one else changed it
-					meanwhile (<code>Kv.swap!</code>), else reads it again. So two tabs joining at once both count, and nothing is written to the database. The
+					meanwhile (<code>Kv.update!</code>), else reads it again. So two tabs joining at once both count, and nothing is written to the database. The
 					change is then published on the room's channel, numbered. Since each change sweeps first, a
 					tab past its grace or its timeout goes at the room's next change: another tab's beat, within 15
 					seconds. A room silent for a quarter of an hour is forgotten; one made again numbers on from the

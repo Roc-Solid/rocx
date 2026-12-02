@@ -19,10 +19,7 @@ Session := [].{
 	## Whether the diary needs no sign-in: `PLATE_PASSWORD` isn't set.
 	open! : {} => Bool
 	open! = |{}|
-		match Env.var!("PLATE_PASSWORD") {
-			Ok(password) => password.is_empty()
-			Err(NotFound) => Bool.True
-		}
+		Env.var!("PLATE_PASSWORD").is_err()
 
 	## Signs in with `password`, going on to `then` (a path of this site, else `/`): the answer that
 	## does, with the new session's cookie.
@@ -30,7 +27,6 @@ Session := [].{
 	sign_in! = |password, then|
 		match Env.var!("PLATE_PASSWORD") {
 			Err(NotFound) => Err(Open)
-			Ok("") => Err(Open)
 			Ok(wanted) =>
 				if Hmac.equal(wanted.to_utf8(), password.to_utf8()) {
 					Auth.sign_in!(Server.redirect(Auth.path!(then)), Session.me)

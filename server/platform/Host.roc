@@ -169,8 +169,9 @@ Host := [].{
 	## body; given up after `timeout_ms` (0: never), refused past `max_bytes` of body (0: any size),
 	## redirects followed if `follow`, through the proxy `via` says (`env`: the environment's,
 	## `direct`: none, `via <url>`: that one). Any status is an answer, its headers a `name: value` a
-	## line; an `Err` means there was none: "timed out", "too large", or why.
-	http_send! : Str, Str, Str, List(U8), U64, U64, Bool, Str => Try({ status : U16, headers : Str, body : List(U8) }, Str)
+	## line; an `Err` means there was none, its `code` saying why (D-207): 1, no whole answer in time;
+	## 2, a body over `max_bytes`; 0, anything else, which `why` says.
+	http_send! : Str, Str, Str, List(U8), U64, U64, Bool, Str => Try({ status : U16, headers : Str, body : List(U8) }, { code : U8, why : Str })
 
 	## Another app's server half answers a request (`Wasm`, server/host's wasm.rs): its module (a
 	## path), its data directory, the URLs it may fetch (prefixes, a line each), then the request's
@@ -242,12 +243,12 @@ Host := [].{
 
 	## The same request, its answer's body kept for this call to read in chunks (`http_read!`): `<id>
 	## <status>`, a line break, then its headers, a `name: value` a line. The time limit runs to the
-	## body's last byte, and `max_bytes` counts every chunk.
-	http_open! : Str, Str, Str, List(U8), U64, U64, Bool, Str => Try(Str, Str)
+	## body's last byte, and `max_bytes` counts every chunk. Its `Err` is `http_send!`'s.
+	http_open! : Str, Str, Str, List(U8), U64, U64, Bool, Str => Try(Str, { code : U8, why : Str })
 
 	## The next chunk of an answer's body this call keeps (`http_open!`), as it comes: `[]` at its
-	## end; "timed out", "too large", or why it broke off. After either, the host has let it go.
-	http_read! : U64 => Try(List(U8), Str)
+	## end; or why it broke off, as `http_send!` says it. After either, the host has let it go.
+	http_read! : U64 => Try(List(U8), { code : U8, why : Str })
 
 	## Lets go of an answer's body this call keeps before its end: its connection is closed (unless
 	## the rest of it has come already). The host lets go of what a call keeps when the call ends.
@@ -262,9 +263,9 @@ Host := [].{
 	db_flavor! : {} => Str
 
 	## The rows a statement reads, as a JSON array of objects (a column's name, its value), for
-	## the parameters in `params`, a JSON array of text, integers, booleans and nulls (Postgres is
-	## sent each as text, which it reads as the type its place wants; SQLite and Turso bind each as
-	## it is).
+	## the parameters in `params`, a JSON array of text, integers, booleans, nulls and decimals
+	## (`{"dec":"12.5"}`; Postgres is sent each as text, which it reads as the type its place wants;
+	## SQLite and Turso bind each as it is, a decimal as a `real`).
 	db_query! : Str, Str => Try(Str, Str)
 
 	## How many rows a statement changed.
@@ -301,21 +302,22 @@ Host := [].{
 	## in place of what was there (`Blobs`, D-047).
 	blob_put! : Str, Str, List(U8), Str => Try({}, Str)
 
-	## The bytes at a key, whole; `Err("NotFound")` for none.
-	blob_get! : Str, Str => Try(List(U8), Str)
+	## The bytes at a key, whole. An `Err`'s `code` is 1 when nothing is there (D-207); 0 for
+	## anything else, which `why` says.
+	blob_get! : Str, Str => Try(List(U8), { code : U8, why : Str })
 
-	## So many bytes at a key from an offset (fewer at its end), and its size; `Err("NotFound")`.
-	blob_range! : Str, Str, U64, U64 => Try({ bytes : List(U8), size : U64 }, Str)
+	## So many bytes at a key from an offset (fewer at its end), and its size; `Err` as `blob_get!`'s.
+	blob_range! : Str, Str, U64, U64 => Try({ bytes : List(U8), size : U64 }, { code : U8, why : Str })
 
-	## A key's size, content type and ETag; `Err("NotFound")`.
-	blob_head! : Str, Str => Try({ size : U64, content_type : Str, etag : Str }, Str)
+	## A key's size, content type and ETag; `Err` as `blob_get!`'s.
+	blob_head! : Str, Str => Try({ size : U64, content_type : Str, etag : Str }, { code : U8, why : Str })
 
 	## The bytes at a key gone (none is no problem).
 	blob_delete! : Str, Str => Try({}, Str)
 
-	## The keys' bytes joined in order, kept at another key with a content type; `Err("NotFound")`
-	## when one isn't there.
-	blob_compose! : Str, List(Str), Str, Str => Try({}, Str)
+	## The keys' bytes joined in order, kept at another key with a content type; `Err` as
+	## `blob_get!`'s, its code 1 when one of them isn't there.
+	blob_compose! : Str, List(Str), Str, Str => Try({}, { code : U8, why : Str })
 
 	## The keys under a root that start with a prefix, in order.
 	blob_keys! : Str, Str => Try(List(Str), Str)

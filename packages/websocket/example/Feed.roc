@@ -13,8 +13,8 @@ Feed := [].{
 	url! : {} => Try(Str, [NoFeed(Str)])
 	url! = |{}|
 		match Env.var!("FEED_URL") {
-			Ok(url) if !url.trim().is_empty() => Ok(url.trim())
-			_ => Err(NoFeed("FEED_URL isn't set: the feed's address, ws://… or wss://…"))
+			Ok(url) => Ok(url)
+			Err(NotFound) => Err(NoFeed("FEED_URL isn't set: the feed's address, ws://… or wss://…"))
 		}
 
 	## A connection to `path` on the feed, the token in its `Authorization` header.

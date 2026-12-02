@@ -1,7 +1,6 @@
 import pf.Db
 import pf.Endpoint
 import pf.Time
-import charts.Format
 import time.Date
 import Plate
 
@@ -94,11 +93,11 @@ Store := [].{
 				Int(food),
 				Text(Plate.full_name(found.name, found.brand)),
 				Text(Plate.amount_label(count, unit, found.portions)),
-				dec(grams),
-				dec(eaten.kcal),
-				dec(eaten.protein),
-				dec(eaten.carbs),
-				dec(eaten.fat),
+				Dec(grams),
+				Dec(eaten.kcal),
+				Dec(eaten.protein),
+				Dec(eaten.carbs),
+				Dec(eaten.fat),
 			],
 		)?
 		Ok(row.id.to_str())
@@ -200,7 +199,7 @@ Store := [].{
 	add_food! = |food|
 		Db.transaction!(
 			|{}| {
-				extra = |nutrient| food.extras.find_first(|each| each.nutrient == nutrient).map_ok(|each| dec(each.amount)) ?? Null
+				extra = |nutrient| food.extras.find_first(|each| each.nutrient == nutrient).map_ok(|each| Dec(each.amount)) ?? Null
 				row : { id : I64 }
 				row = Db.one!(
 					"insert into foods (source, source_id, name, brand, barcode, kcal, protein, carbs, fat, fiber, sugars, sat_fat, sodium) values ($1, $2, $3, $4, nullif($2, ''), $5, $6, $7, $8, $9, $10, $11, $12) returning id",
@@ -209,10 +208,10 @@ Store := [].{
 						Text(food.barcode),
 						Text(food.name),
 						Text(food.brand),
-						dec(food.per100.kcal),
-						dec(food.per100.protein),
-						dec(food.per100.carbs),
-						dec(food.per100.fat),
+						Dec(food.per100.kcal),
+						Dec(food.per100.protein),
+						Dec(food.per100.carbs),
+						Dec(food.per100.fat),
 						extra(Fibre),
 						extra(Sugars),
 						extra(SatFat),
@@ -221,7 +220,7 @@ Store := [].{
 				)?
 				match food.portion {
 					Ok(portion) => {
-						_ = Db.run!("insert into portions (food_id, label, grams) values ($1, $2, $3)", [Int(row.id), Text(portion.label), dec(portion.grams)])?
+						_ = Db.run!("insert into portions (food_id, label, grams) values ($1, $2, $3)", [Int(row.id), Text(portion.label), Dec(portion.grams)])?
 						{}
 					}
 					Err(Missing) => {}
@@ -293,7 +292,7 @@ Store := [].{
 			|{}| {
 				changed = Db.run!(
 					"insert into ingredients (recipe_id, food_id, grams, position) select r.id, f.id, $3, (select coalesce(max(position) + 1, 0) from ingredients where recipe_id = r.id) from recipes r join foods f on f.id = $2 and f.id <> r.food_id where r.id = $1",
-					[Int(id), Int(number(food)?), dec(grams)],
+					[Int(id), Int(number(food)?), Dec(grams)],
 				)?
 				if (changed == 0) Err(NotFound) else Store.mix!(id)
 			},
@@ -331,12 +330,12 @@ Store := [].{
 		weight = parts.fold(0.0, |sum, part| sum + part.grams)
 		_ = Db.run!(
 			"update foods set kcal = $2, protein = $3, carbs = $4, fat = $5 where id = $1",
-			[Int(found.food), dec(per100.kcal), dec(per100.protein), dec(per100.carbs), dec(per100.fat)],
+			[Int(found.food), Dec(per100.kcal), Dec(per100.protein), Dec(per100.carbs), Dec(per100.fat)],
 		)?
 		_ = Db.run!("delete from portions where food_id = $1", [Int(found.food)])?
 		if weight > 0.0 {
 			serving = weight / found.servings.to_dec()
-			_ = Db.run!("insert into portions (food_id, label, grams) values ($1, '1 serving', $2)", [Int(found.food), dec(serving)])?
+			_ = Db.run!("insert into portions (food_id, label, grams) values ($1, '1 serving', $2)", [Int(found.food), Dec(serving)])?
 			Ok({})
 		} else {
 			Ok({})
@@ -361,7 +360,7 @@ Store := [].{
 		if known {
 			_ = Db.run!(
 				"update profile set sex = $1, birth_year = $2, height_cm = $3, weight_kg = $4, activity = $5, goal = $6, kcal_target = $7, timezone = $8",
-				[Text(Plate.sex_key(profile.sex)), Int(profile.birth_year), dec(profile.height_cm), dec(profile.weight_kg), Text(Plate.activity_key(profile.activity)), Text(Plate.goal_key(profile.goal)), dec(profile.kcal_target), Text(profile.timezone)],
+				[Text(Plate.sex_key(profile.sex)), Int(profile.birth_year), Dec(profile.height_cm), Dec(profile.weight_kg), Text(Plate.activity_key(profile.activity)), Text(Plate.goal_key(profile.goal)), Dec(profile.kcal_target), Text(profile.timezone)],
 			)?
 			Ok({})
 		} else {
@@ -407,8 +406,8 @@ Store := [].{
 		_ = Date.from_iso_str(day).map_err(|_| NotFound)?
 		Db.transaction!(
 			|{}| {
-				_ = Db.run!("insert into weights (day, kg) values ($1, $2) on conflict (day) do update set kg = excluded.kg", [Text(day), dec(kg)])?
-				_ = Db.run!("update profile set weight_kg = $2 where not exists (select 1 from weights where day > $1)", [Text(day), dec(kg)])?
+				_ = Db.run!("insert into weights (day, kg) values ($1, $2) on conflict (day) do update set kg = excluded.kg", [Text(day), Dec(kg)])?
+				_ = Db.run!("update profile set weight_kg = $2 where not exists (select 1 from weights where day > $1)", [Text(day), Dec(kg)])?
 				Ok({})
 			},
 		)
@@ -431,10 +430,6 @@ hits = |rows| rows.map(|row| { id: row.id, name: row.name, brand: row.brand, sou
 ## A path's ids are typed by their routes (`params : { id : I64 }`, D-092) and come as numbers.
 number : Str -> Try(I64, [NotFound])
 number = |text| I64.from_str(text.trim()).map_err(|_| NotFound)
-
-## A decimal as a `real` column takes it: text, to two places.
-dec : Dec -> Db.Value
-dec = |x| Text(Format.num(x, 2))
 
 expect Store.words("Chicken  breast, roasted!") == ["chicken", "breast", "roasted"]
 expect Store.words("a:* & b | !c") == ["a", "b", "c"]

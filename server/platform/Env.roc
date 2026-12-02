@@ -6,15 +6,24 @@ import Host
 ## may do, and where the app is (`public_url!`), for the links it sends.
 Env := [].{
 
-	## The environment variable `name`, as the server was started with it; `NotFound` when it has
-	## none. The file `--env-file` names (`rocx dev` names the `.env` where it runs) is read into the
+	## The environment variable `name`, as the server was started with it, without the spaces and
+	## line ends around it; `NotFound` when it has none, or one that is empty or only spaces (D-207):
+	## `SMTP_URL=` says no more than leaving it out, so a caller has one case to handle, not two. The
+	## file `--env-file` names (`rocx dev` names the `.env` where it runs) is read into the
 	## environment first, so `ANTHROPIC_API_KEY=…` there is read here as if the shell had exported
-	## it; a variable the environment already has keeps its value. Without the flag no file is read,
-	## a `.env` beside the server neither (D-088, D-098).
+	## it; a variable the environment already has keeps its value, unless it is empty (D-202).
+	## Without the flag no file is read, a `.env` beside the server neither (D-088, D-098).
+	##
+	## ```roc
+	## from = Env.var!("MAIL_FROM") ?? "Acme <hello@example.com>"
+	## ```
 	var! : Str => Try(Str, [NotFound])
 	var! = |name|
 		match Host.env_var!(name) {
-			Ok(value) => Ok(value)
+			Ok(value) => {
+				trimmed = value.trim()
+				if (trimmed.is_empty()) Err(NotFound) else Ok(trimmed)
+			}
 			Err(_) => Err(NotFound)
 		}
 

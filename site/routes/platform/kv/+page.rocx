@@ -68,14 +68,12 @@ view! = |_|
 				<li><code>Kv.take!(key)</code> reads a value and forgets it: a one-time token.</li>
 				<li>
 					<code>Kv.update!(key, start, change, opts)</code> changes a value from its old one (a tally, a
-					list of overrides): read (<code>start</code> when there is none), changed, and swapped back only if
+					list of overrides, a lease): read (<code>start</code> when there is none), changed, and kept only if
 					nothing changed it meanwhile, else read and changed again, so concurrent updates never lose one.
+					The change answers <code>{"Ok({ value, out })"}</code>, the next value and what the call answers,
+					or refuses with <code>Err(why)</code>, which writes nothing and answers <code>Refused(why)</code>.
 					Writers that keep colliding spread out (a random wait of up to 4 ms after three lost tries), so
 					none is starved; after a thousand it answers <code>Busy</code>.
-				</li>
-				<li>
-					<code>Kv.swap!(key, was, value, opts)</code>, the step <code>update!</code> is made of, replaces a
-					value only if it is still <code>was</code>, else answers <code>Changed</code>.
 				</li>
 				<li>
 					<code>{"Kv.push!(key, value, { keep })"}</code> puts a value at the front of a capped list,

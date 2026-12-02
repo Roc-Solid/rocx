@@ -7,9 +7,13 @@ import pf.Time
 ## `Db.notify!` on `rocx_jobs` (held until the transaction commits), and a list of kinds is JSON.
 Queue := [].{
 
-	## Whether the server's database is SQLite.
+	## Whether the server's database speaks SQLite's SQL (SQLite, or Turso).
 	lite! : {} => Bool
-	lite! = |{}| Db.backend!({}) == Sqlite
+	lite! = |{}|
+		match Db.engine!({}) {
+			Sqlite | Turso => Bool.True
+			Postgres | None => Bool.False
+		}
 
 	## Now, in milliseconds since the epoch.
 	now! : {} => I64

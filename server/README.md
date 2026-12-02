@@ -373,9 +373,9 @@ translated.
 | `Turso(path)` | The same, on Turso's engine | `turso:<path>` runs a SQLite app on Turso; `sqlite:<path>` runs a Turso app on SQLite. |
 
 A URL of the wrong kind (a `postgres://` URL for a SQLite app, say) stops the server at start,
-saying which kind the app wants. `Db.backend!` answers `Postgres`, `Sqlite` or `None` (Turso
-answers `Sqlite`, since its SQL is SQLite's); `Db.engine!` tells SQLite and Turso apart. A package
-with SQL for both (packages/jobs) asks `Db.backend!`.
+saying which kind the app wants. `Db.engine!` answers `Postgres`, `Sqlite`, `Turso` or `None`. A
+package with SQL for both (packages/jobs) matches it, Turso running SQLite's (D-207):
+`match Db.engine!({}) { Postgres => … Sqlite | Turso => … None => … }`.
 
 A package says which databases it works with in its plugin's `needs` (`Database` for either,
 `Postgres`, or `Sqlite`, which Turso meets), and each of its migrations says which it is for
@@ -436,12 +436,15 @@ Db.transaction!(|{}| {
 })
 ```
 
-Parameters are `$1`, `$2`… on both kinds, each a `Db.Value`: `Null`, `Text(Str)`, `Int(I64)` or
-`Bool(Bool)`. They reach the host as JSON.
+Parameters are `$1`, `$2`… on both kinds, each a `Db.Value`: `Null`, `Text(Str)`, `Int(I64)`,
+`Bool(Bool)` or `Dec(Dec)`. They reach the host as JSON, a decimal as its digits
+(`{"dec":"12.5"}`, D-207).
 
 - Postgres is sent each one as text, and reads it as the type its place in the statement wants
-  (`where id = $1` reads `Int(7)` as an integer).
-- SQLite binds each as what it is (a `Bool` as 1 or 0), by name.
+  (`where id = $1` reads `Int(7)` as an integer, `price = $2` reads `Dec(12.5)` as a `numeric`,
+  exactly).
+- SQLite binds each as what it is (a `Bool` as 1 or 0, a `Dec` as a `real`: the nearest double,
+  which reads back as the same `Dec` up to 15 digits), by name.
 - On both, a parameter given and unused, or used and not given, is an error.
 - A list is one parameter. On Postgres use `Db.array` (an array in Postgres's text form,
   `{"a","b c",NULL}`, each text quoted): `where tag = any($1)`, `tags @> $1`,
@@ -457,7 +460,7 @@ record says what may be null, so the host never asks the catalog (D-022).
 
 | From | Read as |
 | --- | --- |
-| Postgres | booleans, integers, floats, text, `json`/`jsonb`, `uuid`, timestamps and dates. Anything else needs a cast (`::text`). |
+| Postgres | booleans, integers, floats, text, `json`/`jsonb`, `uuid`, timestamps and dates. Anything else needs a cast (`::text`; a `numeric` read as a `Dec`, `::float8`). |
 | SQLite and Turso | each value as what it is (an integer or a real a number, text a string). A column declared `boolean` is a `Bool`; one declared `json` is its JSON. A boolean computed in a statement (`exists (…)`) is 0 or 1, an `I64`. Read a blob through `hex(…)`. |
 
 Each function's error is an open union (`[DbErr(Str), ..others]`), so one body can `?` a statement
@@ -692,7 +695,9 @@ Storage.serve!(bucket, "videos/${id}", request, { content_type: "video/mp4", cac
 
 The host keeps `file:` and `memory:` objects (`host/src/blobs.rs`, the platform's `Blobs`): put,
 get, a range, head, delete, the keys under a prefix, and joining parts in order (a multipart
-upload's end). A put is written to a temporary file and then renamed into place, so a crash never
+upload's end). `Blobs.put!` and `Blobs.compose!` take one record, each part named
+(`{ root, key, bytes, content_type }`, D-207); nothing at a key is `NotFound`, a tag the host's code
+for it becomes. A put is written to a temporary file and then renamed into place, so a crash never
 leaves half an object. Each object's content type and ETag (its MD5) are kept beside it, in
 `<dir>/.storage/`. A key that would leave its root (`..`, a leading `/`, an empty segment) is
 refused. File operations run on tokio's blocking threads.
@@ -948,13 +953,16 @@ the list, and the runtime gets the list's id, which the task's own page goes to.
 ## Settings: `Env`
 
 ```roc
-key = Env.var!("APP_SECRET")                                # Try(Str, [NotFound])
+key = Env.var!("APP_SECRET")                                # Try(Str, [NotFound]), trimmed
 link = "${Env.public_url!({})}/unsubscribe?token=${token}"  # PUBLIC_URL, or where it listens
 if (Env.dev!({})) dev_sign_in else Server.refused(404, "No page here.")     # started with --dev
 ```
 
 `Env.var!` reads the server's environment: the app's secrets and whatever differs between machines,
-read the same way in a request, a job or a schedule (twelve-factor; Phoenix's `runtime.exs`).
+read the same way in a request, a job or a schedule (twelve-factor; Phoenix's `runtime.exs`). Its
+value comes without the spaces and line ends around it, and a variable that is set but empty (or
+only spaces) is `NotFound`, as one that isn't set (D-207): `SMTP_URL=` says no more than leaving it
+out, so a caller has one case to handle.
 
 **`--env-file`** (D-088, D-098): as it starts, before anything else (its own settings, the log's,
 the app's), the server reads the file `--env-file FILE` names (which must be there) into its
@@ -1045,8 +1053,7 @@ Kv.set!("cache:${url}", page, { ttl_ms: 60_000 })                  # any type JS
 page = Kv.get!("cache:${url}")?                                     # Try(value, [NotFound, BadValue(Str)])
 tries = Kv.increment!("login:${address}", 1, { ttl_ms: 60_000 })?   # a window a minute long
 Kv.add!("seen:${request_id}", {}, { ttl_ms: 86_400_000 })?          # Err(Exists): one request gets in
-Kv.update!("visits:${page}", 0, |count| count + 1, {})?             # { was, now }: read, changed, swapped back
-Kv.swap!("guard:login/7", was, next, {})?                           # Err(Changed): another changed it; read again
+Kv.update!("visits:${page}", 0, |n| Ok({ value: n + 1, out: n + 1 }), {})?   # read, changed, kept: 42
 state = Kv.take!("oauth:${given}")?                                 # good once
 Kv.push!("email:mailbox", message, { keep: 100 })                    # a capped list, newest first
 Kv.list!("email:mailbox")?
@@ -1059,12 +1066,18 @@ read back as the type its reader asks for. Each operation is atomic. A new count
 time to live starts when it is made; later increments and pushes don't extend it. By convention a
 key starts with its owner (`email:mailbox`).
 
-`update!` changes a value from what it was: it reads it (its `start` when there is none), changes it
-with a pure function, and swaps it back only if nothing changed it meanwhile, else reads and changes
-it again. It answers what was there and what is now, and writes nothing when the change gives back
-what was. A change that keeps losing to others isn't starved: after three lost tries each waits up
-to 4 ms, chosen at random, so colliding writers spread out; after a thousand it gives up (`Busy`).
-`swap!` is the step it is made of, for a loop that does something else between tries.
+`update!` is the one read-modify-write (D-043, D-207): it reads a value (its `start` when there is
+none), gives it to a pure function, and keeps what that answers only if nothing changed the key
+meanwhile, else reads and changes it again. The function answers `Ok({ value, out })`: the next
+value, and what the call answers (a decision, the new count, anything). Or it refuses, `Err(why)`:
+nothing is written, and the call answers `Refused(why)` (a lease someone else holds). A next value
+that is what was there is written only to renew a time to live. A change that keeps losing to others
+isn't starved: after three lost tries each waits up to 4 ms, chosen at random, so colliding writers
+spread out; after a thousand it gives up (`Busy`).
+
+```roc
+taken = Kv.update!("lease:${card}", free, |was| if (was.held and was.person != me) Err(HeldBy(was.name)) else Ok({ value: mine, out: {} }), { ttl_ms: 30_000 })
+```
 
 The host keeps one map behind one lock (`host/src/kv.rs`), and nothing is awaited while the lock
 is held. Expired entries go at the next operation. Past `--kv-max-mb` (64 MiB by default) the
@@ -2230,6 +2243,12 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
   (a phone's Display P3, with its ICC profile) comes out slightly paler. No AVIF, no HEIC (an
   iPhone's own format), and no photos of other sites (a list of allowed hosts would let them in).
 - A stack overflow in Roc still ends the process.
+- `Db`: a Postgres `numeric` column isn't read yet (a `Dec` is written to one exactly, and read
+  back with `::float8`, the nearest double); exactly, it would need JSON numbers of any precision in
+  the host. A unique constraint's violation is a `DbErr` like any other, its text
+  `23505: duplicate key…` on Postgres and `ConstraintViolation: UNIQUE constraint failed: …` on
+  SQLite: a statement that would rather not fail says so in its SQL (`on conflict do nothing`, or
+  `where not exists (…)`), and reads its count.
 - Traces (D-199): the platform's own effects (a query, a request to another server, a command) open
   no spans, an outgoing request doesn't send its `traceparent`, and a trace isn't sampled: every
   span is kept for every subscriber, the newest 4,096.

@@ -32,12 +32,15 @@
 use crate::abi::{
     AnonStruct2e6fc7635560c0c3 as Isolated, AnonStruct3ed536693d8b85f3 as Answered,
     AnonStruct932918cc5391b9a4 as Ranged, AnonStructA446d6e722328094 as WasmRefused,
-    AnonStructF4ca8ee1c443b810 as Headed, AnonStructFa59a42fc999ca94 as Heard, HostBlobHeadResult,
-    HostBlobHeadResultPayload, HostBlobHeadResultTag, HostBlobKeysResult,
+    AnonStructB2c3eaec370f1fcd as CodedAbi, AnonStructF4ca8ee1c443b810 as Headed,
+    AnonStructFa59a42fc999ca94 as Heard, HostBlobComposeResult, HostBlobComposeResultPayload,
+    HostBlobComposeResultTag, HostBlobGetResult, HostBlobGetResultPayload, HostBlobGetResultTag,
+    HostBlobHeadResult, HostBlobHeadResultPayload, HostBlobHeadResultTag, HostBlobKeysResult,
     HostBlobKeysResultPayload, HostBlobKeysResultTag, HostBlobRangeResult,
     HostBlobRangeResultPayload, HostBlobRangeResultTag, HostDbExecuteResult,
     HostDbExecuteResultPayload, HostDbExecuteResultTag, HostDbScriptResult,
-    HostDbScriptResultPayload, HostDbScriptResultTag, HostHttpSendResult,
+    HostDbScriptResultPayload, HostDbScriptResultTag, HostHttpOpenResult,
+    HostHttpOpenResultPayload, HostHttpOpenResultTag, HostHttpSendResult,
     HostHttpSendResultPayload, HostHttpSendResultTag, HostStoreGetResult as TextResult,
     HostStoreGetResultPayload as TextPayload, HostStoreGetResultTag as TextTag,
     HostTcpReadExactlyResult as BytesResult, HostTcpReadExactlyResultPayload as BytesPayload,
@@ -508,6 +511,54 @@ fn number_or_error(result: Result<u64, String>) -> HostDbExecuteResult {
     }
 }
 
+/// A failure a `Host` function says the kind of (D-207): a `code` its platform module turns into a
+/// tag once (`Http`'s `TimedOut` and `TooLarge`, `Blobs`' `NotFound`), and
+/// `why`. Code 0 is any other kind, which `why` says.
+struct Coded {
+    code: u8,
+    why: String,
+}
+
+impl From<String> for Coded {
+    fn from(why: String) -> Self {
+        Coded { code: 0, why }
+    }
+}
+
+impl Coded {
+    fn abi(&self) -> ManuallyDrop<CodedAbi> {
+        ManuallyDrop::new(CodedAbi { why: roc_str(&self.why), code: self.code })
+    }
+}
+
+/// `Http`'s codes: no whole answer in time; a body larger than allowed.
+const TIMED_OUT: u8 = 1;
+const TOO_LARGE: u8 = 2;
+/// `Blobs`' code for nothing at a key.
+const NOT_FOUND: u8 = 1;
+
+/// A blob's failure, coded: nothing at its key (`blobs::NOT_FOUND`, which the host's own `blobs`
+/// gives), or anything else.
+fn blob_failure(why: String) -> Coded {
+    if why == blobs::NOT_FOUND { Coded { code: NOT_FOUND, why } } else { why.into() }
+}
+
+fn blob_bytes(result: Result<Vec<u8>, Coded>) -> HostBlobGetResult {
+    match result {
+        Ok(bytes) => HostBlobGetResult {
+            payload: HostBlobGetResultPayload {
+                // SAFETY: bytes are plain values: a shallow copy owns them outright.
+                ok: ManuallyDrop::new(unsafe { RocListWith::from_slice(&bytes, &roc::host()) }),
+            },
+            tag: HostBlobGetResultTag::Ok,
+        },
+        Err(failed) => HostBlobGetResult {
+            payload: HostBlobGetResultPayload { err: failed.abi() },
+            tag: HostBlobGetResultTag::Err,
+        },
+    }
+}
+
 fn bytes_or_error(result: Result<Vec<u8>, String>) -> BytesResult {
     match result {
         Ok(bytes) => BytesResult {
@@ -525,8 +576,9 @@ fn bytes_or_error(result: Result<Vec<u8>, String>) -> BytesResult {
 }
 
 /// Runs `with` and catches a panic: it must never unwind into Roc.
-fn guarded<T>(with: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    catch_unwind(AssertUnwindSafe(with)).unwrap_or_else(|_| Err("the host panicked".into()))
+fn guarded<T, E: From<String>>(with: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    catch_unwind(AssertUnwindSafe(with))
+        .unwrap_or_else(|_| Err(E::from("the host panicked".to_string())))
 }
 
 /// Runs a statement (`work`) on the call's transaction's connection, if it has one (taken out of
@@ -1521,7 +1573,7 @@ pub extern "C" fn roc_host_live_next(ms: u64) -> Heard {
 // ---- TCP ----
 
 /// What a socket's effect came to, or `Late` if it failed because the call's deadline passed.
-fn socket_in_time<T>(done: Result<T, String>) -> Result<Result<T, String>, Late> {
+fn socket_in_time<T, E>(done: Result<T, E>) -> Result<Result<T, E>, Late> {
     match done {
         Err(_) if past_deadline() => Err(Late),
         done => Ok(done),
@@ -1602,8 +1654,8 @@ pub extern "C" fn roc_host_tcp_close(id: u64) {
 // ---- HTTP: requests to other servers ----
 
 /// Makes a request and reads its answer whole (`client::fetch`), through the proxy `via` says
-/// (`env`, `direct`, `via <url>`): any status is an answer; an `Err` is "timed out", "too large",
-/// or why there was none.
+/// (`env`, `direct`, `via <url>`): any status is an answer; an `Err` says why there was none, coded
+/// (`failure`).
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_http_send(
     method: RocStr,
@@ -1619,7 +1671,7 @@ pub extern "C" fn roc_host_http_send(
     let waited = {
         let (method, url, headers, body, via) =
             (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
-        let fetched = guarded(|| {
+        let fetched = guarded(|| -> Result<_, Coded> {
             let outbound = client::Outbound::new(&method, &url, &headers, body)?.through(&via)?;
             let (timeout, max_bytes) =
                 (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
@@ -1640,8 +1692,8 @@ pub extern "C" fn roc_host_http_send(
                 tag: HostHttpSendResultTag::Ok,
             }
         }
-        Err(why) => HostHttpSendResult {
-            payload: HostHttpSendResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+        Err(failed) => HostHttpSendResult {
+            payload: HostHttpSendResultPayload { err: failed.abi() },
             tag: HostHttpSendResultTag::Err,
         },
     }
@@ -1773,11 +1825,11 @@ fn request_timeout(timeout_ms: u64) -> Option<Duration> {
 }
 
 /// Why a request to another server came to nothing, as Roc reads it.
-fn failure(failure: client::Failure) -> String {
+fn failure(failure: client::Failure) -> Coded {
     match failure {
-        client::Failure::Http(why) => why,
-        client::Failure::TimedOut => "timed out".to_string(),
-        client::Failure::TooLarge => "too large".to_string(),
+        client::Failure::Http(why) => why.into(),
+        client::Failure::TimedOut => Coded { code: TIMED_OUT, why: "timed out".into() },
+        client::Failure::TooLarge => Coded { code: TOO_LARGE, why: "too large".into() },
     }
 }
 
@@ -1793,12 +1845,12 @@ pub extern "C" fn roc_host_http_open(
     max_bytes: u64,
     follow: bool,
     via: RocStr,
-) -> TextResult {
+) -> HostHttpOpenResult {
     let _host = preempt::host();
     let waited = {
         let (method, url, headers, body, via) =
             (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
-        let opened = guarded(|| {
+        let opened = guarded(|| -> Result<_, Coded> {
             let outbound = client::Outbound::new(&method, &url, &headers, body)?.through(&via)?;
             let (timeout, max_bytes) =
                 (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
@@ -1811,18 +1863,27 @@ pub extern "C" fn roc_host_http_open(
         });
         socket_in_time(opened)
     };
-    text_or_error(in_time(waited))
+    match in_time(waited) {
+        Ok(text) => HostHttpOpenResult {
+            payload: HostHttpOpenResultPayload { ok: ManuallyDrop::new(roc_str(&text)) },
+            tag: HostHttpOpenResultTag::Ok,
+        },
+        Err(failed) => HostHttpOpenResult {
+            payload: HostHttpOpenResultPayload { err: failed.abi() },
+            tag: HostHttpOpenResultTag::Err,
+        },
+    }
 }
 
 /// The next chunk of an answer's body this call keeps (`roc_host_http_open`), as it comes: empty at
 /// its end; "timed out", "too large", or why it broke off. After either, it is let go.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_http_read(id: u64) -> BytesResult {
+pub extern "C" fn roc_host_http_read(id: u64) -> HostBlobGetResult {
     let _host = preempt::host();
     let waited = {
-        let read = guarded(|| {
+        let read = guarded(|| -> Result<_, Coded> {
             if !CALL.with(|context| context.borrow().chunked.contains(&id)) {
-                return Err("that answer's body isn't this call's to read".to_string());
+                return Err("that answer's body isn't this call's to read".to_string().into());
             }
             let read = wait(async { Ok(client::chunk(id).await) })?.map_err(failure);
             if !matches!(&read, Ok(chunk) if !chunk.is_empty()) {
@@ -1832,7 +1893,7 @@ pub extern "C" fn roc_host_http_read(id: u64) -> BytesResult {
         });
         socket_in_time(read)
     };
-    bytes_or_error(in_time(waited))
+    blob_bytes(in_time(waited))
 }
 
 /// Lets go of an answer's body this call keeps, read or not: its connection is closed, unless what
@@ -2090,10 +2151,10 @@ pub extern "C" fn roc_host_blob_put(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_blob_get(root: RocStr, key: RocStr) -> BytesResult {
+pub extern "C" fn roc_host_blob_get(root: RocStr, key: RocStr) -> HostBlobGetResult {
     let _host = preempt::host();
     let (root, key) = (taken(root), taken(key));
-    bytes_or_error(blocking(move || blobs::get(&blobs::root(&root)?, &key)))
+    blob_bytes(blocking(move || blobs::get(&blobs::root(&root)?, &key)).map_err(blob_failure))
 }
 
 #[unsafe(no_mangle)]
@@ -2113,7 +2174,7 @@ pub extern "C" fn roc_host_blob_range(
             tag: HostBlobRangeResultTag::Ok,
         },
         Err(why) => HostBlobRangeResult {
-            payload: HostBlobRangeResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            payload: HostBlobRangeResultPayload { err: blob_failure(why).abi() },
             tag: HostBlobRangeResultTag::Err,
         },
     }
@@ -2135,7 +2196,7 @@ pub extern "C" fn roc_host_blob_head(root: RocStr, key: RocStr) -> HostBlobHeadR
             tag: HostBlobHeadResultTag::Ok,
         },
         Err(why) => HostBlobHeadResult {
-            payload: HostBlobHeadResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            payload: HostBlobHeadResultPayload { err: blob_failure(why).abi() },
             tag: HostBlobHeadResultTag::Err,
         },
     }
@@ -2154,14 +2215,23 @@ pub extern "C" fn roc_host_blob_compose(
     parts: RocList<RocStr>,
     key: RocStr,
     content_type: RocStr,
-) -> HostDbScriptResult {
+) -> HostBlobComposeResult {
     let _host = preempt::host();
     let (root, key, content_type) = (taken(root), taken(key), taken(content_type));
     let named: Vec<String> = parts.as_slice().iter().map(|part| part.as_str().to_owned()).collect();
     // SAFETY: Roc's ABI (roc.rs): the hosted function owns this list's reference (and so its
     // Strs'), let go of once, after the copies.
     unsafe { crate::abi::decref_list_of_str(parts, &roc::host()) };
-    done(blocking(move || blobs::compose(&blobs::root(&root)?, &named, &key, &content_type)))
+    match blocking(move || blobs::compose(&blobs::root(&root)?, &named, &key, &content_type)) {
+        Ok(()) => HostBlobComposeResult {
+            payload: HostBlobComposeResultPayload { ok: [] },
+            tag: HostBlobComposeResultTag::Ok,
+        },
+        Err(why) => HostBlobComposeResult {
+            payload: HostBlobComposeResultPayload { err: blob_failure(why).abi() },
+            tag: HostBlobComposeResultTag::Err,
+        },
+    }
 }
 
 #[unsafe(no_mangle)]

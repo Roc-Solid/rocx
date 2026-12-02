@@ -172,7 +172,7 @@ Rooms := [].{
 	timing! = |{}| {
 		read! = |variable, otherwise|
 			match Env.var!(variable) {
-				Ok(text) => U64.from_str(text.trim()) ?? otherwise
+				Ok(text) => U64.from_str(text) ?? otherwise
 				Err(NotFound) => otherwise
 			}
 		{ question_ms: read!("QUIZ_QUESTION_MS", 20_000), reveal_ms: read!("QUIZ_REVEAL_MS", 7_000) }
