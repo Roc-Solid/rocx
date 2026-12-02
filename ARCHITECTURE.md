@@ -435,6 +435,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-182 A session on a domain's subdomains: packages/auth's cookie domain
 - D-193 A model is its family's tag: `Ai.Model`, each the family's newest, and never a setting
 - D-195 packages/posthog tracks what people do, from the server, without cookies
+- D-204 `Ai.extract_with_cost!`: what a typed answer cost
 
 ### rocx, the build, the tests and these docs
 

@@ -217,27 +217,43 @@ Ai := [].{
 	## The schema is the API's subset: a record's fields are all required, none other allowed, and
 	## what the API doesn't hold a model to (a `U8`'s range) is checked as it is read.
 	extract! : Request, Schema(a, {}) => Try(a, Problem([])) where [a.Json.Parseable([InvalidJson(Str)])]
-	extract! = |request, wanted| {
+	extract! = |request, wanted| Ai.extract_with_cost!(request, wanted).result
+
+	## `extract!`, with what the call cost however it ended: an answer that didn't fit its type, or
+	## was cut off at `max_tokens`, was still billed. (A request the API refused, or that never got
+	## an answer, cost nothing.) For an app that counts what each call costs, as a judge of answers
+	## does.
+	##
+	##     judged = Ai.extract_with_cost!({ prompt: rubric, model: Sonnet }, Ai.schema([]))
+	##     spent = spent + judged.cost_usd
+	##     verdict : Verdict
+	##     verdict = judged.result?
+	extract_with_cost! : Request, Schema(a, {}) => { result : Try(a, Problem([])), cost_usd : Dec } where [a.Json.Parseable([InvalidJson(Str)])]
+	extract_with_cost! = |request, wanted| {
 		describe = wanted.describe
 		written = describe(witness_for(wanted), wanted.tags)
 		described =
 			match JsonValue.parse(written) {
 				Ok(parsed) => strict(parsed)
-				Err(InvalidJson(why)) => return Err(Broken("the answer's schema isn't JSON: ${why}"))
+				Err(InvalidJson(why)) => return { result: Err(Broken("the answer's schema isn't JSON: ${why}")), cost_usd: 0.0 }
 			}
 		wrapped = described.get("type") != Ok(String("object"))
 		outer = if (wrapped) Object([("type", String("object")), ("properties", Object([("result", described)])), ("required", Array([String("result")])), ("additionalProperties", Boolean(Bool.False))]) else described
 		format = Object([("type", String("json_schema")), ("schema", outer)])
-		reply = asked!(request, Ok(format), |_| Ok({}))?
+		reply =
+			match asked!(request, Ok(format), |_| Ok({})) {
+				Ok(answered) => answered
+				Err(problem) => return { result: Err(problem), cost_usd: 0.0 }
+			}
 		if reply.stop == MaxTokens {
-			return Err(Truncated)
+			return { result: Err(Truncated), cost_usd: reply.cost_usd }
 		}
 		answered =
 			match JsonValue.parse(reply.text) {
 				Ok(parsed) => parsed
-				Err(InvalidJson(why)) => return Err(InvalidJson("the answer isn't JSON: ${why}"))
+				Err(InvalidJson(why)) => return { result: Err(InvalidJson("the answer isn't JSON: ${why}")), cost_usd: reply.cost_usd }
 			}
-		decode_for(wanted, if (wrapped) (answered.get("result") ?? Null) else answered)
+		{ result: decode_for(wanted, if (wrapped) (answered.get("result") ?? Null) else answered), cost_usd: reply.cost_usd }
 	}
 
 	## The model, with the app's tools: each turn that asks for tools has them run (each in turn,

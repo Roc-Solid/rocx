@@ -12927,3 +12927,33 @@ declaration after it until a `*/`, so a comment stays out.
 
 **Tests.** `web/platform/Html.roc`'s expects: `52 / 96`, `calc(var(--a) / 3 * 100%)` and
 `rgb(0 0 0 / 50%)` kept; `1px /* x`, `red */` and `1px/*x*/` dropped.
+
+## D-204 `Ai.extract_with_cost!`: what a typed answer cost
+
+**Status.** Current (2026-12-02).
+
+**Context.** `Ai.extract!` answers the value read into its type, or a `Problem`, and not what the
+call cost, though every `Reply` has `cost_usd` (D-146) and `run!` has `run_with_cost!` (D-149). A
+private app that judges answers with a model, one `extract!` per answer, couldn't count what judging
+cost. An answer that didn't fit its type, or was cut off at `max_tokens`, was billed and then lost
+with its cost.
+
+**Options.**
+1. `extract!` answers `{ value, cost_usd }`: every caller changes.
+2. `extract_with_cost!` beside it, as `run_with_cost!` is beside `run!`: `{ result, cost_usd }`, the
+   cost known however it ended.
+
+**Choice.** 2.
+
+**API.** `Ai.extract_with_cost! : Request, Schema(a, {}) => { result : Try(a, Problem([])),
+cost_usd : Dec }`. `extract!` is its `result`. A request the API refused, or that got no answer,
+cost 0; an answer read, or one that didn't fit, or was cut off, costs what its turn was billed.
+
+**Why.** The pair is the shape packages/ai already has, and no caller of `extract!` changes.
+
+**Costs.** One more function in `Ai`.
+
+**Reversible:** yes; it is an addition.
+
+**Tests.** packages/ai's example test: the meal endpoint (now `extract_with_cost!`) answers what
+reading the meal cost, and its refusal for an answer that didn't fit says what was spent.

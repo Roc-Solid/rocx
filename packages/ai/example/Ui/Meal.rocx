@@ -3,10 +3,10 @@ import pf.Solid exposing [create_signal!]
 import pf.Server as Http
 import ../Generated/Api
 
-## A meal described in words, read into a record by the model (`Ai.extract!` on the server): each
-## food, how much, its calories.
+## A meal described in words, read into a record by the model (`Ai.extract_with_cost!` on the
+## server): each food, how much, its calories, and what reading it cost.
 Meal := [].{
-	Read : { items : List({ food : Str, grams : U32, kcal : U32 }), total_kcal : U32 }
+	Read : { items : List({ food : Str, grams : U32, kcal : U32 }), total_kcal : U32, cost_usd : Dec }
 
 	State : [Idle, Reading, Done(Meal.Read), Failed(Str)]
 
@@ -31,6 +31,7 @@ Meal := [].{
 			{match state!() {
 				Done(meal) =>
 					<table>
+						<caption>{"Read for ${meal.cost_usd.to_str()} USD"}</caption>
 						<thead><tr><th>Food</th><th>Grams</th><th>kcal</th></tr></thead>
 						<tbody>
 							{...meal.items.map(|item| <tr key={item.food}><td>{item.food}</td><td>{item.grams.to_str()}</td><td>{item.kcal.to_str()}</td></tr>)}

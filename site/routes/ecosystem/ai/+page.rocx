@@ -521,6 +521,8 @@ view! = |_|
 				<li>
 					<code>Ai.run_with_cost!</code> is <code>run!</code> with what the run cost however it ended (a
 					failed run's turns are billed too), for an app that budgets failed runs.
+					<code>Ai.extract_with_cost!</code> is <code>extract!</code>'s: an answer that didn't fit its type, or
+					was cut off, was billed (D-204). The example's meal endpoint answers what reading it cost.
 				</li>
 			</ul>
 			<p>A spending limit, checked at each step:</p>
@@ -713,7 +715,7 @@ view! = |_|
 				<table>
 					<thead><tr><th>Module</th><th>What it is</th></tr></thead>
 					<tbody>
-						<tr><td><code>Ai</code></td><td><code>plugin</code> and its <code>Options</code>, <code>Request</code> and its <code>Effort</code>, <code>ask!</code>, <code>stream!</code>, <code>extract!</code> and <code>schema</code> (a <code>Schema</code>), <code>run!</code>, <code>run_with_cost!</code> and <code>tool</code>, <code>Heard</code>, <code>Reply</code>, <code>Problem</code>, <code>explain</code>, <code>without_calls</code> (a message without its tool calls, as <code>run!</code> keeps a turn cut off at <code>max_tokens</code>)</td></tr>
+						<tr><td><code>Ai</code></td><td><code>plugin</code> and its <code>Options</code>, <code>Request</code> and its <code>Effort</code>, <code>ask!</code>, <code>stream!</code>, <code>extract!</code>, <code>extract_with_cost!</code> and <code>schema</code> (a <code>Schema</code>), <code>run!</code>, <code>run_with_cost!</code> and <code>tool</code>, <code>Heard</code>, <code>Reply</code>, <code>Problem</code>, <code>explain</code>, <code>without_calls</code> (a message without its tool calls, as <code>run!</code> keeps a turn cut off at <code>max_tokens</code>)</td></tr>
 						<tr><td><code>Agent</code></td><td>A model with its role and tools: <code>ask!</code>, <code>chat!</code>, <code>as_tool</code></td></tr>
 						<tr><td><code>Message</code></td><td>A conversation's message: <code>user</code>, <code>user_with</code> (its <code>Part</code>s: text, images, PDFs), <code>assistant</code>, <code>of_blocks</code>, <code>role_of</code>, <code>blocks</code>, <code>text</code>, <code>to_json</code>, <code>from_json</code>, <code>save</code>, <code>load</code>; <code>File</code>, what a request's <code>files</code> hold</td></tr>
 						<tr><td><code>Price</code></td><td>What a request costs at the API's list prices: <code>usd</code>, <code>rates</code>; <code>Rates</code></td></tr>

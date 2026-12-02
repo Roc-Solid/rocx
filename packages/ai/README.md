@@ -68,7 +68,7 @@ PostHog's AI observability; who a run was for is the trace's `enduser.id`
 
 | Module | What it is |
 |---|---|
-| `Ai` | `plugin` and its `Options`, `Model` and `model_id`, `Request` and its `Effort`, `ask!`, `stream!`, `extract!` and `schema` (a `Schema`), `run!`, `run_with_cost!` and `tool`, `Heard`, `Reply`, `Problem`, `explain`, `without_calls` (a message without its tool calls, as `run!` keeps a turn cut off at `max_tokens`) |
+| `Ai` | `plugin` and its `Options`, `Model` and `model_id`, `Request` and its `Effort`, `ask!`, `stream!`, `extract!`, `extract_with_cost!` and `schema` (a `Schema`), `run!`, `run_with_cost!` and `tool`, `Heard`, `Reply`, `Problem`, `explain`, `without_calls` (a message without its tool calls, as `run!` keeps a turn cut off at `max_tokens`) |
 | `Agent` | A model with its role and tools: `ask!`, `chat!`, `as_tool` |
 | `Message` | A conversation's message: `user`, `user_with` (its `Part`s: text, images, PDFs), `assistant`, `of_blocks`, `role_of`, `blocks`, `text`, `to_json`, `from_json`, `save`, `load`; `File`, what a request's `files` hold |
 | `Price` | What a request costs at the API's list prices: `usd`, `rates`; `Rates` |

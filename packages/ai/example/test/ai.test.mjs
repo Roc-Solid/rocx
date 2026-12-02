@@ -269,7 +269,7 @@ test("a meal read into a record: the schema the API is sent, and the answer read
 	api.turn({ blocks: [{ type: "text", text: '{"items":[{"food":"egg","grams":100,"kcal":143},{"food":"toast","grams":30,"kcal":80}],"total_kcal":223}' }] });
 	const answer = await app.client().json("/api/meal", { text: "two eggs and toast" });
 	assert.equal(answer.status, 200, answer.text);
-	assert.deepEqual(answer.json(), { items: [{ food: "egg", grams: 100, kcal: 143 }, { food: "toast", grams: 30, kcal: 80 }], total_kcal: 223 });
+	assert.deepEqual(answer.json(), { items: [{ food: "egg", grams: 100, kcal: 143 }, { food: "toast", grams: 30, kcal: 80 }], total_kcal: 223, cost_usd: 0.0009424 }, "with what it cost (extract_with_cost!)");
 	const format = api.requests[sent].body.output_config;
 	assert.equal(format.effort, "low");
 	assert.deepEqual(format.format, {
@@ -286,11 +286,12 @@ test("a meal read into a record: the schema the API is sent, and the answer read
 	});
 });
 
-test("an answer that doesn't fit the type is a problem the app can say, not a crash", async () => {
+test("an answer that doesn't fit the type is a problem the app can say, not a crash, with what it cost", async () => {
 	api.turn({ blocks: [{ type: "text", text: '{"items":[{"food":"egg","grams":-5,"kcal":1}],"total_kcal":1}' }] });
 	const answer = await app.client().json("/api/meal", { text: "an egg" });
 	assert.equal(answer.status, 502);
 	assert.match(answer.text, /the answer didn't fit its type/);
+	assert.match(answer.text, /\(0\.0009424 USD spent\)/, "an answer that didn't fit was billed, and extract_with_cost! says what for");
 });
 
 test("a meal photographed: the photo goes to the model before the text, as an image", async () => {
@@ -301,7 +302,7 @@ test("a meal photographed: the photo goes to the model before the text, as an im
 	form.append("photo", new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), "lunch.png");
 	const answer = await app.client().request("/api/meal", { method: "POST", headers: { accept: "application/json", "x-rocx-submission": "1" }, body: form });
 	assert.equal(answer.status, 200, answer.text);
-	assert.deepEqual(answer.json(), { items: [{ food: "apple", grams: 180, kcal: 94 }], total_kcal: 94 });
+	assert.deepEqual(answer.json(), { items: [{ food: "apple", grams: 180, kcal: 94 }], total_kcal: 94, cost_usd: 0.0009424 });
 	assert.deepEqual(api.requests[sent].body.messages, [
 		{
 			role: "user",
