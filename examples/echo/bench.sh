@@ -10,11 +10,11 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${TMPDIR:-/tmp}/rocx-echo
 mkdir -p "$out"
 cd "$root"
-rocx=$(node --input-type=module -e "import { rocxBinary } from './server/build.mjs'; console.log(rocxBinary())")
-"$rocx" generate examples/echo
-node server/build.mjs examples/echo/main.roc "$out/echo" --opt=speed
+rocx=$(node --input-type=module -e "import { rocxBinary } from './test/repo.mjs'; console.log(rocxBinary())")
+# As it is deployed: --opt=speed, boxy (D-064), into $out/server.
+"$rocx" build examples/echo --out "$out"
 # Started in $out, where it keeps SQLite's data/app.db (D-105), not in the repository.
-(cd "$out" && exec ./echo --port "$port" --host 127.0.0.1 > server.log 2>&1) &
+(cd "$out" && exec ./server --port "$port" --host 127.0.0.1 > server.log 2>&1) &
 server=$!
 trap 'kill $server 2>/dev/null' EXIT INT TERM
 until curl -s -o /dev/null "http://127.0.0.1:$port/"; do sleep 0.1; done

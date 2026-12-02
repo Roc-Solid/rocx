@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasRust, roc, root } from "../server/build.mjs";
+import { hasRust, roc, root } from "./repo.mjs";
 import { buildForTests, eachEngine, launchBrowser, startServer, until } from "../packages/testing/index.mjs";
 
 let hasRoc = true;

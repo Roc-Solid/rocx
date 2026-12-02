@@ -8,7 +8,7 @@ description = "The browser's host: rocx-engine (engine/) for wasm32, linked into
 [lib]
 path = "src/lib.rs"
 # A static library, which `zig wasm-ld -r` makes the relocatable object Roc links an app's wasm
-# with (web/platform/targets/wasm32/host.wasm): Hosts.roc's web_host!, server/build.mjs's
+# with (web/platform/targets/wasm32/host.wasm): Hosts.roc's web_host!, test/repo.mjs's
 # buildWebHost.
 crate-type = ["staticlib"]
 

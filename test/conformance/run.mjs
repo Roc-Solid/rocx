@@ -48,7 +48,7 @@ import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSy
 import { createInterface } from "node:readline";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, buildWebHost, nativeTarget, renderBuildFlags, renderPlatform } from "../../server/build.mjs";
+import { roc as findRoc, buildWebHost, nativeTarget, renderBuildFlags, renderPlatform } from "../../test/repo.mjs";
 import { engines, launch, launchGecko, findChrome, findGecko } from "../../web/test/browser.mjs";
 import { PAGES, describe } from "./pages.mjs";
 import { diff, lines, normalize, select } from "./normalize.mjs";
@@ -145,7 +145,11 @@ function serverHalf(app, output) {
 function prepare(tree) {
 	run(join(tree, "bin", "rocx"), ["generate", join(tree, "web", "test", "app"), "--client", join(out, "app-client", basename(tree))], { cwd: tree });
 	if (tree === root) buildWebHost();
-	else run("node", ["-e", 'import("./server/build.mjs").then((build) => build.buildWebHost())'], { cwd: tree });
+	else {
+		// A tree from before the helpers moved into test/ has them at server/build.mjs.
+		const helpers = existsSync(join(tree, "test", "repo.mjs")) ? "./test/repo.mjs" : "./server/build.mjs";
+		run("node", ["-e", `import("${helpers}").then((build) => build.buildWebHost())`], { cwd: tree });
+	}
 }
 
 // ---- The documents, taken ----

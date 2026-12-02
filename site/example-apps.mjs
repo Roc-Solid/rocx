@@ -23,7 +23,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import { buildApp, buildWebHost, roc, rocxBinary } from "../server/build.mjs";
+import { buildApp, buildWebHost, roc, rocxBinary } from "../test/repo.mjs";
 import { machine } from "./machine.mjs";
 
 export const root = join(import.meta.dirname, "..");

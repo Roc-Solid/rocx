@@ -20,7 +20,7 @@ import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp, buildHost, hasRust, roc, root, start, syncShared, zig } from "../build.mjs";
+import { buildApp, buildHost, hasRust, roc, root, start, syncShared, zig } from "../../test/repo.mjs";
 import { until } from "../../packages/testing/server.mjs";
 
 let hasRoc = true;

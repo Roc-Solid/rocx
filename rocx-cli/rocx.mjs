@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rocxBinary } from "../server/build.mjs";
+import { rocxBinary } from "../test/repo.mjs";
 
 /** A problem in a .rocx file, at a line and column (both from 1). */
 export class RocxError extends Error {

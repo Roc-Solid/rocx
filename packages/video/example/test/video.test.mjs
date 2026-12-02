@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildForTests, eachEngine, findChrome, launchBrowser, startServer, testSqlite } from "../../../testing/index.mjs";
-import { rocxBinary } from "../../../../server/build.mjs";
+import { rocxBinary } from "../../../../test/repo.mjs";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 let built;

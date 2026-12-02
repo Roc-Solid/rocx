@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "../rocx-cli/rocx.mjs";
-import { roc as findRoc } from "../server/build.mjs";
+import { roc as findRoc } from "./repo.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const roc = (() => {

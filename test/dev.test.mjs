@@ -14,7 +14,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasRust, roc, rocxBinary, zig } from "../server/build.mjs";
+import { hasRust, roc, rocxBinary, zig } from "./repo.mjs";
 import { engineName, engines, findEngine, launchEngine } from "../web/test/browser.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");

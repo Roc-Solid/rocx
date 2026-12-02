@@ -7,13 +7,13 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, rocxBinary } from "../server/build.mjs";
+import { roc as findRoc, rocxBinary } from "./repo.mjs";
 import { FormatError, formatRocx, rocFmt } from "../rocx-cli/rocx.mjs";
 import { contextsDefined, pascalCase, transpileModule } from "../rocx-cli/rocx.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
-// The compiler `just setup` links (the fork rocx builds with), else $ROC: server/build.mjs's. Never
+// The compiler `just setup` links (the fork rocx builds with), else $ROC: test/repo.mjs's. Never
 // the `roc` on PATH, which may lack the fork's fixes.
 const roc = (() => {
 	try {

@@ -17,7 +17,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSyn
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { nativeTarget, roc, root, rocxBinary } from "../server/build.mjs";
+import { nativeTarget, roc, root, rocxBinary } from "./repo.mjs";
 
 const VERSION = "2026.11.25";
 const OTHER = "2026.11.26";

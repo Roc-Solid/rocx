@@ -11,14 +11,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "../server/build.mjs";
+import { buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "./repo.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
 // D-158: the engine's page side.
 import { Engine } from "../web/engine.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rocx = rocxBinary();
-// The compiler `just setup` links (the fork rocx builds with), else $ROC: server/build.mjs's. Never
+// The compiler `just setup` links (the fork rocx builds with), else $ROC: test/repo.mjs's. Never
 // the `roc` on PATH, which may lack the fork's fixes.
 const roc = (() => {
 	try {

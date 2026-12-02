@@ -43,7 +43,7 @@ is `rocx dev` and `rocx check` (`CheckSql.roc` its `--sql`, `Fix.roc` its `--fix
 release-notes`, which the release workflow runs), and the docs site's stamp of the version it
 describes (D-187).
 In a clone, `rocx self-build` rebuilds `bin/rocx` when its Roc changed, and builds each host for
-the Justfile, the release and the JavaScript (`--host server|web|cli`; `server/build.mjs` runs it):
+the Justfile, the release and the JavaScript (`--host server|web|cli`; `test/repo.mjs` runs it for the JavaScript):
 `Hosts.roc` is the one implementation of those builds. An app made by `rocx new`
 names its version of rocx through `.rocx/`, a link (to an installed version, or a clone), never by
 a path written into its files.

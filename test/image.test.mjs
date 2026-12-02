@@ -19,7 +19,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { roc, root, rocxBinary } from "../server/build.mjs";
+import { roc, root, rocxBinary } from "./repo.mjs";
 
 let compiler = null;
 try {

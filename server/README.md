@@ -26,13 +26,12 @@ exposed function.
 just setup                  # the toolchain, once: Zig and Rust (unless PATH's will do), the Roc fork, bin/rocx
 just dev                    # the docs site on this platform: http://localhost:8080, rebuilt on save
 just db                     # a Postgres in Docker; prints its DATABASE_URL (a SQLite app needs none)
-node server/build.mjs app.roc out/app [--opt=speed] [--target=arm64musl] [--specialize=yes]
-out/app --port 8080         # --help lists every flag (Running, below)
+bin/rocx build app --out out    # an app with routes/, as deployed: out/server (Building, below)
+out/server --port 8080      # --help lists every flag (Running, below)
 just test-server            # this platform's tests (DATABASE_URL for the Postgres ones)
 ```
 
-An app with routes (`routes/`) is usually built and run with `rocx dev <dir>` instead, which writes
-its `Generated/` modules first.
+While working on an app, `rocx dev <dir>` builds and runs it, rebuilt as you save.
 
 ## The big picture
 
@@ -2058,13 +2057,18 @@ share the app's context.
 
 ## Building
 
-`server/build.mjs` builds the host with cargo into `server/platform/targets/<target>/libhost.a`
-(first copying the shared modules from `web/platform`), then the app with `roc build`, which links
-the two into one executable:
+`rocx build <dir>` builds an app with routes as it is deployed (`--out`, `--target`, `--opt`; the
+docs' deploying page). Under it are two steps, which a bare `app.roc` on the platform (a test's app,
+say) takes by hand: `rocx self-build --host server` builds the host with cargo into
+`server/platform/targets/<target>/libhost.a` (first copying the shared modules from
+`web/platform`), then `roc build` links the app and the host into one executable:
 
 ```sh
-node server/build.mjs <app.roc> <output> [--opt=dev|speed] [--target=arm64mac|x64mac|arm64musl|x64musl] [--specialize=yes]
+bin/rocx self-build --host server [--target arm64mac|x64mac|arm64musl|x64musl]
+.tools/roc-active build --opt=speed --specialize=no [--target=…] --output=out/app app.roc
 ```
+
+The repository's JavaScript does the same through `test/repo.mjs` (`buildHost`, `buildApp`).
 
 - **Toolchain:** cargo is the one on `PATH` (from Nix, say), or else `.tools/rust` from
   `just setup`. Roc is the fork `just setup` links as `.tools/roc-active`, or else `$ROC`; never

@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc, rocxBinary } from "../server/build.mjs";
+import { roc, rocxBinary } from "./repo.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const compiler = (() => {

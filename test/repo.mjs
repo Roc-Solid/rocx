@@ -1,12 +1,11 @@
-// The repository's builds, for its JavaScript (the tests, site/build.mjs, the scripts): rocx itself
-// (bin/rocx), the platforms' hosts, and an app on the server platform as one native executable.
-// rocx builds itself and the hosts (`rocx self-build`, rocx-cli/Hosts.roc: the one implementation,
-// which `rocx dev` and `rocx build` use too); the functions here run it.
+// The repository's builds, for its JavaScript (the tests, site/build.mjs, the scripts): its Roc
+// compiler, rocx itself (bin/rocx), the platforms' hosts, an app on the server platform as one native
+// executable, and a built server started for a test. rocx builds itself and the hosts (`rocx
+// self-build`, rocx-cli/Hosts.roc: the one implementation, which `rocx dev` and `rocx build` use
+// too); the functions here run it. To build an app by hand, `rocx build` does it (`--opt dev`,
+// `--target arm64musl`).
 //
-//   node server/build.mjs <app.roc> <output> [--opt=dev|speed] [--target=arm64mac|x64mac|arm64musl|x64musl]
-//                                             [--specialize=yes]
-//
-// `--opt=speed` builds with boxy lowering (`--specialize=no`) unless `--specialize=yes` or
+// `buildApp`'s `--opt=speed` builds with boxy lowering (`--specialize=no`) unless `specialize` or
 // `ROCX_SPECIALIZE=yes` asks for lambda-set specialization (D-064: specialized, a large app's
 // render can outgrow its stack).
 //
@@ -210,21 +209,4 @@ export function specializeFlags(opt, specialize = process.env.ROCX_SPECIALIZE ==
 export function buildApp(app, output, { target = nativeTarget(), opt = "dev", specialize } = {}) {
 	mkdirSync(dirname(output), { recursive: true });
 	run(roc(), ["build", `--target=${target}`, `--opt=${opt}`, ...specializeFlags(opt, specialize), `--output=${output}`, app]);
-}
-
-// Run as a script, by its path or through a link to it (an app's `.rocx`: `node .rocx/server/build.mjs`),
-// whose path isn't the module's own.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const args = process.argv.slice(2);
-	const option = (name, otherwise) => args.find((arg) => arg.startsWith(`--${name}=`))?.split("=")[1] ?? otherwise;
-	const [app, output] = args.filter((arg) => !arg.startsWith("--"));
-	if (!app || !output) {
-		console.error(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(0, 8).join("\n"));
-		process.exit(2);
-	}
-	const target = option("target", nativeTarget());
-	buildHost({ target });
-	const specialize = option("specialize");
-	buildApp(app, output, { target, opt: option("opt", "dev"), specialize: specialize === undefined ? undefined : specialize === "yes" });
-	console.error(`built ${output} (${target})`);
 }

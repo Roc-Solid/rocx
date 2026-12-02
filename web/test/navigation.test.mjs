@@ -14,7 +14,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../server/build.mjs";
+import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../test/repo.mjs";
 import { HOLD_STILL, eachEngine, launchEngine } from "./browser.mjs";
 import { serve } from "./serve.mjs";
 import { Engine } from "../engine.js";

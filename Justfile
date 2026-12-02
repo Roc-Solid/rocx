@@ -20,7 +20,7 @@ rust_version := "1.100.0"
 # (roc_commit) that has them: roc_fork_commit, in the fork in ~/roc-fork (ROC_FORK names another),
 # local only until they are upstream. `just setup` builds its commit into .tools/roc-fork/<commit>/
 # and links it as .tools/roc-active: the compiler every script uses (`roc` here; site/build.mjs,
-# server/build.mjs and the tests), or, without it, the one ROC names; never the `roc` on PATH,
+# test/repo.mjs and the tests), or, without it, the one ROC names; never the `roc` on PATH,
 # which may lack the fixes. test/compiler-bugs/ has each bug it fixes, and `just compiler-bugs`
 # shows which a nightly still has. The nightly stays in .tools/roc/.
 roc_fork := env_var_or_default("ROC_FORK", env_var("HOME") + "/roc-fork")
@@ -53,7 +53,7 @@ roc := if path_exists(".tools/roc-active") == "true" { ".tools/roc-active" } els
 zig := if `zig version 2>/dev/null || true` == zig_version { "zig" } else { justfile_directory() / ".tools/zig/zig" }
 # rocx itself: bin/rocx, built from its Roc (rocx-cli/*.roc, on the CLI platform in cli/) when that
 # changed, by rocx (`rocx self-build`, which also brings server/platform's copies of web/platform's
-# modules up to date; server/build.mjs's rocxBinary runs it for the JavaScript); by the shell when
+# modules up to date; test/repo.mjs's rocxBinary runs it for the JavaScript); by the shell when
 # there is none yet, or it is one from before `self-build` (`just rocx-bootstrap`). What it says
 # (building, a minute or so; waiting for another process's build) reaches the terminal.
 rocx := `{ test -x bin/rocx && bin/rocx self-build; } || { just rocx-bootstrap >&2 && bin/rocx self-build; }`

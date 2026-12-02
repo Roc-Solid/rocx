@@ -217,7 +217,7 @@ builds it, and every recipe and script builds it again when `rocx-cli/` has chan
 self-build` rebuilds it when it is stale, and builds the hosts too (`rocx self-build --host
 server|web|cli`, which `just server-host`, `just web-host` and the release run). From another
 directory, run `<repo>/bin/rocx …`, or put `<repo>/bin` on your PATH. A Node script gets its path
-from `rocxBinary()` (`import { rocxBinary } from "<repo>/server/build.mjs"`). `just fmt` formats the
+from `rocxBinary()` (`import { rocxBinary } from "<repo>/test/repo.mjs"`). `just fmt` formats the
 repository's Roc (`rocx fmt`), and `just check` fails on a file that isn't formatted. `just fmt-rust`
 formats its Rust (rustfmt, by `rustfmt.toml` at the root: lines of 100, as the comments are
 wrapped), and `just lint-rust` fails on a crate that isn't formatted. The commit that first
@@ -552,7 +552,7 @@ just test
   tests are `just test-engine`'s. A server those files start (`server/test/servers.mjs`) that
   doesn't say it listens, or doesn't stop, within 30 s (times `ROCX_TIME_SCALE`) is killed and
   fails its test, and none outlives its file, so a stuck server fails a test rather than hold the
-  run. No server a test starts inherits `DATABASE_URL` (`server/build.mjs`'s `start`, which
+  run. No server a test starts inherits `DATABASE_URL` (`test/repo.mjs`'s `start`, which
   test/e2e and the site's tests use too, leaves it out): a test names a server's database
   (`--database-url`), so a SQLite app's tests pass with `DATABASE_URL` set as without.
   `server.test.mjs` gives its app, which is Postgres's, the variable on purpose.

@@ -1,7 +1,7 @@
 ## What rocx builds apps with, from the clone it is in (`rocx`, the repo's root): the Roc compiler,
 ## Zig, this machine's target, and the platforms' hosts (Rust), built and put where Roc links them;
 ## and rocx itself. The one implementation of these builds: `rocx dev` and `rocx build` use it, and
-## the repo's Justfile and JavaScript (server/build.mjs) through `rocx self-build`.
+## the repo's Justfile and JavaScript (test/repo.mjs) through `rocx self-build`.
 import pf.Cmd
 import pf.Env
 import pf.File
@@ -179,7 +179,7 @@ Hosts := [].{
 		}
 	}
 
-	## A command that must succeed: its output, or why it failed (server/build.mjs's `run`).
+	## A command that must succeed: its output, or why it failed (test/repo.mjs's `run`).
 	run! : Cmd, Str => Try(Str, [Failed(Str)])
 	run! = |command, shown| {
 		match command.output!() {
@@ -570,7 +570,7 @@ Hosts := [].{
 		Hosts.web_host_object!(rocx, zig, [], Fs.join([host_dir, "target"]), object)
 	}
 
-	## The tests' browser host (`rocx self-build --host web --render`, server/build.mjs's
+	## The tests' browser host (`rocx self-build --host web --render`, test/repo.mjs's
 	## renderPlatform): web/host with its `render` feature too (the engine's server mode in the app's
 	## wasm, so a test renders a page in Node as the server does), in a cargo target directory of its
 	## own, into web/test/build/render-host.wasm; never the platform's host.wasm, which rocx build ships.
@@ -704,7 +704,7 @@ Hosts := [].{
 	}
 
 	## `rocx self-build` (`args`, the words after it), for the repo's Justfile and JavaScript
-	## (server/build.mjs), in a clone (`rocx`): what it is asked for, built when its sources changed,
+	## (test/repo.mjs), in a clone (`rocx`): what it is asked for, built when its sources changed,
 	## and its path on stdout.
 	##
 	## - Nothing: rocx itself (bin/rocx, `rocx_binary!`; the rocx running this is the one before),

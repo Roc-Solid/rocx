@@ -19,7 +19,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
+import { buildApp, buildHost, hasRust, roc, root } from "../../test/repo.mjs";
 import { adminWorks } from "./admin-checks.mjs";
 import { nestedTests } from "./nested-checks.mjs";
 import { listening, stopped } from "./servers.mjs";

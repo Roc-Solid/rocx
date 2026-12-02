@@ -39,7 +39,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { connect as tcpConnect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
+import { buildApp, buildHost, hasRust, roc, root } from "../../test/repo.mjs";
 import { testDatabase } from "../../packages/testing/postgres.mjs";
 import { adminWorks } from "./admin-checks.mjs";
 import { nestedTests } from "./nested-checks.mjs";

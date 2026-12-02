@@ -13,8 +13,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** The Roc Solid repository: the one this package is in, or `ROCX_ROOT`. */
 export const repo = process.env.ROCX_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** The server platform's build (server/build.mjs): its Roc compiler, its target, its app build. */
-export const serverBuild = () => import(pathToFileURL(join(repo, "server", "build.mjs")).href);
+/** The repository's builds (test/repo.mjs): its Roc compiler, its target, its app build. */
+export const serverBuild = () => import(pathToFileURL(join(repo, "test", "repo.mjs")).href);
 
 function run(command, args, options = {}) {
 	const done = spawnSync(command, args, { encoding: "utf8", maxBuffer: 1 << 28, ...options });
@@ -90,7 +90,7 @@ const builds = new Map();
  * half (no wasm: pages aren't hydrated), as an app of endpoints alone has none; `dev: true` adds the stories (`rocx generate --dev`), each a page
  * at `storyPath(…)`; `opt` is the server's optimization (`dev`, quick to build, or `speed`, with boxy
  * lowering unless `specialize` or `ROCX_SPECIALIZE=yes` asks for lambda-set specialization, as
- * server/build.mjs builds an app: D-064), by default what `ROCX_TEST_OPT` says, else `dev`: with
+ * test/repo.mjs builds an app: D-064), by default what `ROCX_TEST_OPT` says, else `dev`: with
  * `ROCX_TEST_OPT=speed` an app's tests run against the server a release has (`just
  * examples-release`), where some compiler bugs show that a dev build hides. A markup problem, a type
  * error or a warning throws, said at its line in the .rocx file.
@@ -134,7 +134,7 @@ async function build(dir, { out, client, dev, opt, specialize }) {
 		if (answer.error) throw new Error(`the browser's half of ${dir} didn't build:\n${answer.error.message}`);
 	}
 	const host = join(repo, "server", "platform", "targets", nativeTarget(), "libhost.a");
-	if (!existsSync(host)) throw new Error(`the server's host isn't built (${host}): \`node server/build.mjs\` or \`just test\` builds it`);
+	if (!existsSync(host)) throw new Error(`the server's host isn't built (${host}): \`rocx self-build --host server\` or \`just test\` builds it`);
 	mkdirSync(out, { recursive: true });
 	rocBuild(rocx, compiler, [`--target=${nativeTarget()}`, `--opt=${opt}`, ...specializeFlags(opt, specialize ?? undefined), `--output=${join(out, "server")}`, join(dir, "main.roc")]);
 	return { server: join(out, "server"), statics: browser ? [join(clientDir, "static")] : [] };

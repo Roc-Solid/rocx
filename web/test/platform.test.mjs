@@ -14,7 +14,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../server/build.mjs";
+import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../test/repo.mjs";
 import { eachEngine, launchEngine } from "./browser.mjs";
 import { serve } from "./serve.mjs";
 import { Engine } from "../engine.js";
@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
 const root = join(web, "..");
 const out = join(here, "build");
-// The compiler `just setup` links (the fork rocx builds with), else $ROC: server/build.mjs's.
+// The compiler `just setup` links (the fork rocx builds with), else $ROC: test/repo.mjs's.
 const roc = (() => {
 	try {
 		return findRoc();

@@ -28,7 +28,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join, relative } from "node:path";
-import { rocxBinary } from "../../server/build.mjs";
+import { rocxBinary } from "../../test/repo.mjs";
 import { machine } from "../../site/machine.mjs";
 
 const here = import.meta.dirname;

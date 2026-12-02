@@ -302,7 +302,7 @@ and what is parked, with why.
     their SQL is in no app's sources); the checks in the app's own compile; a check at run time
     (blocked by `test/compiler-bugs/two-formats-one-where`).
 - **A lock on bin/rocx's build left by a killed Node process holds for ten minutes:**
-  server/build.mjs's `rocxBinary()` makes bin/.rocx-building a directory with no pid in it, which its
+  test/repo.mjs's `rocxBinary()` makes bin/.rocx-building a directory with no pid in it, which its
   `deadHolder` reads as rocx's pid file (`Hosts.rocx_binary!` writes one) and can't, so only the
   ten minutes take it over. Node could write its pid in it as rocx does.
 - **`rocx internal` ignores SIGTERM:** the CLI host turns the signal into an event that `internal!`

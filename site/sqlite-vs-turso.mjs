@@ -22,7 +22,7 @@ import { request } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp, roc, rocxBinary } from "../server/build.mjs";
+import { buildApp, roc, rocxBinary } from "../test/repo.mjs";
 import { machine, machineLine } from "./machine.mjs";
 
 export const root = join(import.meta.dirname, "..");

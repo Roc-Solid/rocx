@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { roc, root, rocxBinary } from "../server/build.mjs";
+import { roc, root, rocxBinary } from "./repo.mjs";
 
 let compiler = null;
 try {

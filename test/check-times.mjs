@@ -20,7 +20,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform } from "node:os";
 import { join } from "node:path";
-import { roc, rocxBinary } from "../server/build.mjs";
+import { roc, rocxBinary } from "./repo.mjs";
 import { exampleNames, root } from "../site/example-apps.mjs";
 
 const RUNS = 3;

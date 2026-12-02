@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp, buildHost, hasRust, roc, root, start, syncShared } from "../build.mjs";
+import { buildApp, buildHost, hasRust, roc, root, start, syncShared } from "../../test/repo.mjs";
 
 let hasRoc = true;
 try {

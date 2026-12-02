@@ -1118,7 +1118,7 @@ are JSON's own instead: `Try(a, [Null])` is a value that may be `null`, and a re
 The server renders with the engine's server mode (`engine/src/server.rs`, D-158). The tests render
 the same way in Node, with the same code: a test build of an app's wasm has web/host's `render`
 feature (built on a copy of web/platform beside it, `web/test/build/render-platform/`:
-`server/build.mjs`'s `renderPlatform`), and engine.js's `renderToString` calls its `rocx_render`.
+`test/repo.mjs`'s `renderPlatform`), and engine.js's `renderToString` calls its `rocx_render`.
 That is the server's writer, in wasm, so site/test and test/e2e compare the native server's pages
 with it byte for byte. An app's own build has no `render`. On a server, nothing waits:
 

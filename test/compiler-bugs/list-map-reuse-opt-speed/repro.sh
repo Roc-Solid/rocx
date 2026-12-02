@@ -4,7 +4,7 @@
 # pinned compiler does with it.
 #
 # Needs the server platform's host (server/platform/targets/<arch>/libhost.a: `just test` or
-# `node server/build.mjs` builds it), curl, and free ports from 18980.
+# `rocx self-build --host server` builds it), curl, and free ports from 18980.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 roc=${ROC:-$(ls -d "$here"/../../../.tools/roc/roc_nightly-*/roc 2>/dev/null | head -1)}

@@ -13,7 +13,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildCliHost, roc } from "../../../server/build.mjs";
+import { buildCliHost, roc } from "../../../test/repo.mjs";
 import { findChrome } from "../../../web/test/browser.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));

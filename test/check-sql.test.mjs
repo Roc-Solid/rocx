@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { hasRust, roc, root, rocxBinary } from "../server/build.mjs";
+import { hasRust, roc, root, rocxBinary } from "./repo.mjs";
 
 let hasRoc = true;
 try {

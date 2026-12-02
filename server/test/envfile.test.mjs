@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp, buildHost, hasRust, roc, root } from "../build.mjs";
+import { buildApp, buildHost, hasRust, roc, root } from "../../test/repo.mjs";
 import { stopped } from "./servers.mjs";
 
 let hasRoc = true;

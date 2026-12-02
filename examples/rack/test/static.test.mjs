@@ -14,7 +14,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eachEngine, launchBrowser, withBuildLock } from "../../../packages/testing/index.mjs";
-import { roc, rocxBinary } from "../../../server/build.mjs";
+import { roc, rocxBinary } from "../../../test/repo.mjs";
 import { serve } from "../../../web/test/serve.mjs";
 import { dir } from "./app.mjs";
 

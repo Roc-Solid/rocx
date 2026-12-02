@@ -40,7 +40,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { definitionsOf, findRouteFiles, routeTable } from "../rocx-cli/rocx.mjs";
 import { machine } from "./machine.mjs";
 import { Engine } from "../web/engine.js";
-import { buildApp, buildHost, buildWebHost, rocxBinary, start } from "../server/build.mjs";
+import { buildApp, buildHost, buildWebHost, rocxBinary, start } from "../test/repo.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const site = join(root, "site");

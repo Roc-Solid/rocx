@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { root, rocxBinary } from "../server/build.mjs";
+import { root, rocxBinary } from "./repo.mjs";
 
 const FROM = "v2026.11.29";
 const TO = "07dd335144a60e7c61d9f89c1b105066dfc3b7d5";

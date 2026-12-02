@@ -511,7 +511,7 @@ view! = |_|
 			(<code>{"<dir>/build/.building"}</code>), for a test that writes the app's Generated/ some
 			other way (<code>rocx build --static</code>). Also <code>repo</code>, the repository it
 			uses, and <code>serverBuild()</code>, which imports that repository's
-			<code>server/build.mjs</code>.
+			<code>test/repo.mjs</code>.
 		</p>
 
 		<Heading id="status">Status and limits</Heading>
@@ -577,7 +577,7 @@ view! = |_|
 			</li>
 			<li>
 				The JavaScript uses the Roc Solid repository it is in (or the one <code>ROCX_ROOT</code> names), by
-				path: its compiler, its <code>bin/rocx</code> (through <code>server/build.mjs</code>), its browser
+				path: its compiler, its <code>bin/rocx</code> (through <code>test/repo.mjs</code>), its browser
 				driver (<code>web/test/browser.mjs</code>), and its platforms' hosts, which must be built first
 				(<code>just test</code> builds them). An installed release has no <code>.mjs</code> files: tests from
 				Node need a clone.

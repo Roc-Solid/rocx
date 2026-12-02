@@ -1,6 +1,6 @@
 // A Roc Solid app's server under test: started on a port of its own, asked as a browser asks it (a
 // cookie jar, forms, JSON, endpoint reads, events), its dev mailbox read, its log parsed. The
-// server is the app as built (`node server/build.mjs main.roc build/server`, after `rocx generate`).
+// server is the app as built (`rocx build`'s `server`, or `buildForTests`').
 //
 //   const app = await startServer("build/server", { database: db.url });
 //   const browser = app.client();
