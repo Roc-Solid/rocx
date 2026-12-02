@@ -28,7 +28,9 @@ post! = |{ params, body, .. }| {
 						Ok("Posted.")
 					}
 					Err(NotFound) => Err(Conflict("That incident is closed already."))
-					Err(problem) => Err(Store.refused(problem))
+					Err(DbErr(why)) => Err(DbErr(why))
+					Err(BadRow(why)) => Err(BadRow(why))
+					Err(JobErr(why)) => Err(Failed("a job wasn't queued: ${why}"))
 				}
 			}
 	}

@@ -13,5 +13,5 @@ post! : { request : Server.Request, params : {}, context : Middlewares.Me, body 
 post! = |{ request, context, .. }|
 	match Auth.sign_out_everywhere!(context.person.id.to_str()) {
 		Ok(_) => Ok(Auth.sign_out!(request, Server.redirect(Paths.sign_in)))
-		Err(DbErr(why)) => Err(Store.refused(DbErr(why)))
+		Err(DbErr(why)) => Err(DbErr(why))
 	}

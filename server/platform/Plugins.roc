@@ -302,7 +302,7 @@ expect is_name("push") and is_name("open-api2") and !is_name("Push") and !is_nam
 expect shape("/push/[id]/x") == "/push/[]/x"
 expect same_method("*", "POST") and same_method("GET", "HEAD") and !same_method("GET", "POST")
 expect
-	Plugins.problems([{ ..none, name: "a", early: [{ method: "*", path: "/__rocx/x/[id]", under: [Dev], answer!: |_| Server.response(200, [], "") }] }, { ..none, name: "b", early: [{ method: "POST", path: "/__rocx/x/[key]", under: [Dev], answer!: |_| Server.response(200, [], "") }] }], [])
+	Plugins.problems([{ ..none, name: "a", early: [{ method: "*", path: "/__rocx/x/[id]", under: [Dev], answer!: |_| Server.response({}) }] }, { ..none, name: "b", early: [{ method: "POST", path: "/__rocx/x/[key]", under: [Dev], answer!: |_| Server.response({}) }] }], [])
 		== ["POST /__rocx/x/[id]: the a plugin (early), and the b plugin (early)"]
 expect Plugins.problems([], [{ method: "GET", path: "/m", file: "routes/m/+page.rocx" }, { method: "GET", path: "/m", file: "routes/m/+server.roc" }]) == []
 expect Plugins.problems([{ ..none, name: "auth", needs: [Plugin("email")] }], []) == ["auth needs the email plugin, which isn't in plugins"]

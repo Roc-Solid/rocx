@@ -85,8 +85,8 @@ route! = |request, context| {
 	match (request.method, request.path) {
 		# The jobs console's data (packages/admin's `Jobs`, D-167), as its tree's endpoint answers it,
 		# open to all.
-		("GET", "/admin/jobs/api") => Endpoint.respond!(console_view, request, context)
-		("GET", "/flavor") =>
+		(Get, "/admin/jobs/api") => Endpoint.respond!(console_view, request, context)
+		(Get, "/flavor") =>
 			text(
 				200,
 				match Db.engine!({}) {
@@ -95,7 +95,7 @@ route! = |request, context| {
 					None => "none"
 				},
 			)
-		("GET", "/engine") =>
+		(Get, "/engine") =>
 			text(
 				200,
 				match Db.engine!({}) {
@@ -107,7 +107,7 @@ route! = |request, context| {
 			)
 
 		# ---- Parameters, bound as what they are; rows, read into records ----
-		("POST", "/items") => {
+		(Post, "/items") => {
 			note = param(query, "note")
 			weight = param(query, "weight")
 			added : Try(List({ id : I64 }), [DbErr(Str), BadRow(Str)])
@@ -127,65 +127,65 @@ route! = |request, context| {
 			)
 			lines(added, |row| row.id.to_str())
 		}
-		("GET", "/items") => {
+		(Get, "/items") => {
 			found : Try(List({ id : I64, name : Str, count : I64, done : Bool, note : Db.Nullable(Str), meta : Db.Nullable({ tags : List(Str) }), weight : Db.Nullable(Dec) }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select id, name, count, done, note, meta, weight from items order by id", [])
 			lines(found, |row| "${row.id.to_str()} ${row.name} ${row.count.to_str()} ${if (row.done) "done" else "open"} ${shown(row.note)} ${tagged(row.meta)} ${weighed(row.weight)}")
 		}
 		# One row (`Db.one!`, D-096): the item called `name`, or none; the newest of them all.
-		("GET", "/items/one") => {
+		(Get, "/items/one") => {
 			found : Try({ id : I64, name : Str, note : Db.Nullable(Str) }, [NotFound, DbErr(Str), BadRow(Str)])
 			found = Db.one!("select id, name, note from items where name = $1", [Text(param(query, "name"))])
 			one(found, |row| "${row.id.to_str()} ${row.name} ${shown(row.note)}")
 		}
-		("GET", "/items/newest") => {
+		(Get, "/items/newest") => {
 			found : Try({ name : Str }, [NotFound, DbErr(Str), BadRow(Str)])
 			found = Db.one!("select name from items order by id desc", [])
 			one(found, |row| row.name)
 		}
 		# `$2` before `$1`, and `$1` twice: each bound at its name.
-		("GET", "/params/order") => {
+		(Get, "/params/order") => {
 			ordered : Try(List({ second : Str, first : Str, again : Str }), [DbErr(Str), BadRow(Str)])
 			ordered = Db.all!("select $2 as second, $1 as first, $1 as again", [Text("a"), Text("b")])
 			lines(ordered, |row| "${row.second} ${row.first} ${row.again}")
 		}
 		# What each parameter is, in SQLite: an Int and a Bool are integers, a Text text, a Dec a real.
-		("GET", "/params/types") => {
+		(Get, "/params/types") => {
 			typed : Try(List({ i : Str, b : Str, t : Str, n : Str, d : Str }), [DbErr(Str), BadRow(Str)])
 			typed = Db.all!("select typeof($1) as i, typeof($2) as b, typeof($3) as t, typeof($4) as n, typeof($5) as d", [Int(7), Bool(Bool.True), Text("7"), Null, Dec(12.5)])
 			lines(typed, |row| "${row.i} ${row.b} ${row.t} ${row.n} ${row.d}")
 		}
 		# A decimal there and back (D-207): bound as a real, read back as the same Dec.
-		("GET", "/params/dec") => {
+		(Get, "/params/dec") => {
 			read : Try({ x : Dec, sum : Dec }, [NotFound, DbErr(Str), BadRow(Str)])
 			read = Db.one!("select $1 as x, $1 + $2 as sum", [Dec(Dec.from_str(param(query, "x")) ?? 0), Dec(0.5)])
 			one(read, |row| "${row.x.to_str()} ${row.sum.to_str()}")
 		}
-		("GET", "/params/missing") => {
+		(Get, "/params/missing") => {
 			missing : Try(List({ x : Str }), [DbErr(Str), BadRow(Str)])
 			missing = Db.all!("select $2 as x", [Text("a")])
 			lines(missing, |row| row.x)
 		}
-		("GET", "/params/unused") => {
+		(Get, "/params/unused") => {
 			unused : Try(List({ x : Str }), [DbErr(Str), BadRow(Str)])
 			unused = Db.all!("select $1 as x", [Text("a"), Text("b")])
 			lines(unused, |row| row.x)
 		}
 		# A boolean SQLite works out is 0 or 1: an `I64`.
-		("GET", "/exists") => {
+		(Get, "/exists") => {
 			exists : Try(List({ found : I64 }), [DbErr(Str), BadRow(Str)])
 			exists = Db.all!("select exists (select 1 from items where name = $1) as found", [Text(param(query, "name"))])
 			lines(exists, |row| row.found.to_str())
 		}
 		# How many rows a statement changed (`run!`): an update's, none for a table made.
-		("POST", "/changed") => {
+		(Post, "/changed") => {
 			made = Db.run!("create table if not exists scratch (x integer)", []) ?? 99
 			updated = Db.run!("update items set count = count + 1 where name = $1", [Text(param(query, "name"))]) ?? 99
 			text(200, "${made.to_str()} ${updated.to_str()}")
 		}
 
 		# ---- Transactions, and a script that fails ----
-		("POST", "/tx") => {
+		(Post, "/tx") => {
 			name = param(query, "name")
 			failing = param(query, "fail") == "yes"
 			outcome = Db.transaction!(
@@ -199,12 +199,12 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(200, "rolled back: ${why}")
 			}
 		}
-		("POST", "/script/bad") =>
+		(Post, "/script/bad") =>
 			match Db.script!("insert into counters (name, value) values ('half', 1); insert into nowhere values (1)") {
 				Ok({}) => text(200, "ran")
 				Err(DbErr(why)) => text(200, "failed: ${why}")
 			}
-		("GET", "/counters") => {
+		(Get, "/counters") => {
 			named : Try(List({ name : Str, value : I64 }), [DbErr(Str), BadRow(Str)])
 			named = Db.all!("select name, value from counters order by name", [])
 			lines(named, |row| "${row.name}=${row.value.to_str()}")
@@ -213,7 +213,7 @@ route! = |request, context| {
 		# ---- Writes take turns; reads go on beside one ----
 		# Reads the counter, waits `ms`, writes it back one more: in a transaction, which holds the
 		# write lock from its start, so many at once each see the one before.
-		("POST", "/bump") => {
+		(Post, "/bump") => {
 			pause = number(query, "ms")
 			# The counter `name` (hits unless it says), made at 0 when missing.
 			named = if (param(query, "name").is_empty()) "hits" else param(query, "name")
@@ -241,14 +241,14 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/count") => {
+		(Get, "/count") => {
 			counted : Try(List({ n : I64 }), [DbErr(Str), BadRow(Str)])
 			counted = Db.all!("select count(*) as n from items", [])
 			lines(counted, |row| row.n.to_str())
 		}
 
 		# ---- What is notified: heard once its transaction commits, never if it rolls back ----
-		("GET", "/listen") =>
+		(Get, "/listen") =>
 			match Db.listen!("pings") {
 				Err(DbErr(why)) => text(500, why)
 				Ok({}) => {
@@ -271,7 +271,7 @@ route! = |request, context| {
 					text(200, Str.join_with($heard, ","))
 				}
 			}
-		("POST", "/notify") => {
+		(Post, "/notify") => {
 			payload = param(query, "payload")
 			match param(query, "mode") {
 				"outside" => notified(Db.notify!("pings", payload))
@@ -303,7 +303,7 @@ route! = |request, context| {
 		# (its own error), `statement` (a failing statement, `?`d), `swallow` (a failing statement
 		# whose error it drops, then `Ok`) or `crash`. The outer body says how the inner ended, writes
 		# `after`, and ends as `outer` says: `ok` or `err`.
-		("POST", "/nested") => {
+		(Post, "/nested") => {
 			run = param(query, "run")
 			ends = param(query, "inner")
 			outcome = Db.transaction!(
@@ -344,13 +344,13 @@ route! = |request, context| {
 			}
 		}
 		# Three levels, each writing and telling `nested` its name (`deep!`); level `fail` errs.
-		("POST", "/nested/deep") =>
+		(Post, "/nested/deep") =>
 			match deep!(param(query, "run"), param(query, "payload"), number(query, "fail"), 1) {
 				Ok(said) => text(200, said)
 				Err(DbErr(why)) => text(200, "rolled back: ${why}")
 			}
 		# The marks a run's levels left, in the order they were written.
-		("GET", "/nested/marks") => {
+		(Get, "/nested/marks") => {
 			marks : Try(List({ label : Str }), [DbErr(Str), BadRow(Str)])
 			marks = Db.all!("select label from nested_marks where run = $1 order by id", [Text(param(query, "run"))])
 			match marks {
@@ -360,7 +360,7 @@ route! = |request, context| {
 			}
 		}
 		# What is told on `nested` for `ms` milliseconds, in order.
-		("GET", "/nested/listen") =>
+		(Get, "/nested/listen") =>
 			match Db.listen!("nested") {
 				Err(DbErr(why)) => text(500, why)
 				Ok({}) => {
@@ -385,7 +385,7 @@ route! = |request, context| {
 			}
 		# A job queued in a transaction (`<run>-kept`), and one queued in a level inside it that rolls
 		# back (`<run>-dropped`), the outer body going on: only the first is queued, and runs.
-		("POST", "/nested/job") => {
+		(Post, "/nested/job") => {
 			run = param(query, "run")
 			outcome = Db.transaction!(
 				|{}| {
@@ -410,7 +410,7 @@ route! = |request, context| {
 			}
 		}
 		# How many of a run's two jobs (`/nested/job`) are in the queue, and how many ran.
-		("GET", "/nested/jobs") => {
+		(Get, "/nested/jobs") => {
 			run = param(query, "run")
 			counts : Try(List({ queued_kept : I64, queued_dropped : I64, ran_kept : I64, ran_dropped : I64 }), [DbErr(Str), BadRow(Str)])
 			counts = Db.all!(
@@ -424,7 +424,7 @@ route! = |request, context| {
 		# inner level lost to another's write (`nested:<run>:outer`, `…:inner`, `…:lost`). With
 		# `handle=yes` the outer body takes the inner's error in its stride: it writes a mark
 		# (`after a lost level`), drops that write's error, and returns `Ok(0)`.
-		("POST", "/nested/bump") => {
+		(Post, "/nested/bump") => {
 			run = param(query, "run")
 			named = param(query, "name")
 			pause = number(query, "ms")
@@ -476,7 +476,7 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/nested/runs") => {
+		(Get, "/nested/runs") => {
 			run = param(query, "run")
 			outer = Kv.increment!("nested:${run}:outer", 0, {}) ?? 0
 			inner = Kv.increment!("nested:${run}:inner", 0, {}) ?? 0
@@ -485,47 +485,47 @@ route! = |request, context| {
 		}
 
 		# ---- The schema: the app's, the platform's, and the plugin's for SQLite ----
-		("GET", "/tables") => {
+		(Get, "/tables") => {
 			named : Try(List({ name : Str }), [DbErr(Str), BadRow(Str)])
 			named = Db.all!("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like '\\_\\_turso\\_internal\\_%' escape '\\' order by name", [])
 			lines(named, |row| row.name)
 		}
-		("GET", "/migrated") => {
+		(Get, "/migrated") => {
 			named : Try(List({ name : Str }), [DbErr(Str), BadRow(Str)])
 			named = Db.all!("select name from rocx_migrations order by name", [])
 			lines(named, |row| row.name)
 		}
 
 		# ---- An actor's state, kept in the database ----
-		("POST", "/actors/add") =>
+		(Post, "/actors/add") =>
 			match Counter.add.ask!(param(query, "key"), 1) {
 				Ok(count) => text(200, count.to_str())
 				Err(ActorErr(why)) => text(500, why)
 			}
 		# A timer (D-057): the counter told to add `by` in `ms` milliseconds; kept in the file.
-		("POST", "/actors/later") => {
+		(Post, "/actors/later") => {
 			timer = Counter.add.tell_after!(param(query, "key"), number(query, "ms"), U64.to_i64_wrap(number(query, "by")))
 			text(200, timer.to_str())
 		}
-		("POST", "/actors/cancel") => {
+		(Post, "/actors/cancel") => {
 			Actor.cancel!(number(query, "timer"))
 			text(200, "cancelled")
 		}
-		("GET", "/actors/count") =>
+		(Get, "/actors/count") =>
 			match Counter.add.ask!(param(query, "key"), 0) {
 				Ok(count) => text(200, count.to_str())
 				Err(ActorErr(why)) => text(500, why)
 			}
-		("GET", "/actors/timers") => {
+		(Get, "/actors/timers") => {
 			kept : Try(List({ timers : I64 }), [DbErr(Str), BadRow(Str)])
 			kept = Db.all!("select count(*) as timers from rocx_actor_timers where key = $1", [Text(param(query, "key"))])
 			lines(kept, |row| row.timers.to_str())
 		}
 
 		# ---- Jobs ----
-		("POST", "/jobs/note") => enqueued(Job.enqueue!(note_job, { said: param(query, "said") }, {}))
+		(Post, "/jobs/note") => enqueued(Job.enqueue!(note_job, { said: param(query, "said") }, {}))
 		# Queued in a transaction: there only if it commits.
-		("POST", "/jobs/note-tx") => {
+		(Post, "/jobs/note-tx") => {
 			failing = param(query, "fail") == "yes"
 			said = param(query, "said")
 			outcome = Db.transaction!(
@@ -540,10 +540,10 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(500, why)
 			}
 		}
-		("POST", "/jobs/flaky") => enqueued(Job.enqueue!(flaky_job, { name: param(query, "name"), fails: I64.from_str(param(query, "fails")) ?? 0 }, {}))
-		("POST", "/jobs/slow") => enqueued(Job.enqueue!(slow_job, { said: param(query, "said") }, {}))
+		(Post, "/jobs/flaky") => enqueued(Job.enqueue!(flaky_job, { name: param(query, "name"), fails: I64.from_str(param(query, "fails")) ?? 0 }, {}))
+		(Post, "/jobs/slow") => enqueued(Job.enqueue!(slow_job, { said: param(query, "said") }, {}))
 		# Keyed, `in_ms` from now: `Queued`, or `Exists` while one with the key is pending.
-		("POST", "/jobs/keyed") => {
+		(Post, "/jobs/keyed") => {
 			due = Time.now_millis!({}) + number(query, "in_ms")
 			match Job.enqueue_keyed!(note_job, { said: param(query, "said") }, { when: At(due), key: param(query, "key") }) {
 				Ok(Queued) => text(200, "queued")
@@ -553,7 +553,7 @@ route! = |request, context| {
 		}
 		# A job of a kind no worker runs (`aged`), keyed `key`, in `state`, finished (or, queued,
 		# made) `age` milliseconds ago: what the sweep keeps or deletes; and the keys of those left.
-		("POST", "/jobs/aged") => {
+		(Post, "/jobs/aged") => {
 			state = param(query, "state")
 			at = Time.now_millis!({}).to_i64_wrap() - (I64.from_str(param(query, "age")) ?? 0)
 			added = Db.run!(
@@ -565,36 +565,36 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(500, why)
 			}
 		}
-		("GET", "/jobs/aged") => {
+		(Get, "/jobs/aged") => {
 			keys : Try(List({ key : Str }), [DbErr(Str), BadRow(Str)])
 			keys = Db.all!("select coalesce(unique_key, '') as key from rocx_jobs where kind = 'aged' order by id", [])
 			lines(keys, |row| row.key)
 		}
-		("POST", "/jobs/cancel") => counted(Job.cancel!(param(query, "key")))
-		("POST", "/jobs/move") => counted(Job.move!(param(query, "key"), Now))
-		("POST", "/jobs/retry") =>
+		(Post, "/jobs/cancel") => counted(Job.cancel!(param(query, "key")))
+		(Post, "/jobs/move") => counted(Job.move!(param(query, "key"), Now))
+		(Post, "/jobs/retry") =>
 			match Job.retry!(I64.from_str(param(query, "id")) ?? 0) {
 				Ok({}) => text(200, "retried")
 				Err(NotFound) => text(404, "no such job")
 				Err(JobErr(why)) => text(409, why)
 			}
-		("GET", "/jobs/log") => {
+		(Get, "/jobs/log") => {
 			logged : Try(List({ kind : Str, said : Str }), [DbErr(Str), BadRow(Str)])
 			logged = Db.all!("select kind, said from job_log where kind <> 'tick' order by id", [])
 			lines(logged, |row| "${row.kind} ${row.said}")
 		}
-		("GET", "/jobs/ticks") => {
+		(Get, "/jobs/ticks") => {
 			ticks : Try(List({ n : I64 }), [DbErr(Str), BadRow(Str)])
 			ticks = Db.all!("select count(*) as n from job_log where kind = 'tick'", [])
 			lines(ticks, |row| row.n.to_str())
 		}
 		# The queue, as `Job.list!` reads it: `id kind state attempts`, newest first, and `last_error`.
-		("GET", "/jobs/list") =>
+		(Get, "/jobs/list") =>
 			match Job.list!({ state: param(query, "state"), kind: param(query, "kind"), before_id: 0, limit: 0 }) {
 				Ok(rows) => text(200, Str.join_with(rows.map(|row| "${row.id.to_str()} ${row.kind} ${row.state} ${row.attempts.to_str()} ${shown(row.last_error)}"), "\n"))
 				Err(JobErr(why)) => text(500, why)
 			}
-		("GET", "/jobs/counts") =>
+		(Get, "/jobs/counts") =>
 			match Job.counts!({}) {
 				Ok(rows) => text(200, Str.join_with(rows.map(|row| "${row.kind} ${row.state} ${row.count.to_str()}"), "\n"))
 				Err(JobErr(why)) => text(500, why)
@@ -615,13 +615,13 @@ tables_answer! = |request, context| {
 	at = "/admin/db"
 	parts = request.path.drop_prefix("${at}/api").split_on("/").keep_if(|part| !part.is_empty())
 	match (request.method, parts) {
-		("GET", []) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
-		("GET", [table]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
-		("GET", [table, "new"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
-		("POST", [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
-		("GET", [table, "row"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
-		("POST", [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
-		("POST", [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Get, []) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
+		(Get, [table]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
+		(Get, [table, "new"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
+		(Post, [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Get, [table, "row"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
+		(Post, [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Post, [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
 		_ => Server.refused(404, "nothing at ${request.path}")
 	}
 }
@@ -640,7 +640,7 @@ console_view : Endpoint(c, {}, JobsView.View)
 console_view = Endpoint.local("GET", "/admin/jobs/api", |asked, _, {}| Jobs.view!({ back: { label: "Tests", href: "/" } }, asked.query))
 
 text : U16, Str -> Server.Response
-text = |status, body| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], body)
+text = |status, body| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(body) })
 
 ## Each row, as `line` says, a line each; or the error, a 500.
 lines : Try(List(row), [DbErr(Str), BadRow(Str)]), (row -> Str) -> Server.Response

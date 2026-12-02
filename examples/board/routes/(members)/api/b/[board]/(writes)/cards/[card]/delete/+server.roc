@@ -10,16 +10,12 @@ import ../../../../../../../../../Store
 post! : { request : Server.Request, params : { board : Str, card : I64 }, context : Middlewares.Member, body : {} } => Try(Str, Endpoint.Refusal)
 post! = |{ params, context, .. }| {
 	Lease.editable!(params.card.to_str(), context.me)?
-	match Store.card!(params.board, params.card) {
-		Err(problem) => Err(Store.refused(problem))
-		Ok(card) if !card.archived => Err(Conflict("Archive a card before deleting it."))
-		Ok(card) =>
-			match Store.delete_card!(params.board, params.card) {
-				Ok({}) => {
-					News.tell!(params.board, context.me, "deleted “${card.title}”")
-					Ok("deleted")
-				}
-				Err(problem) => Err(Store.refused(problem))
-			}
+	card = Store.card!(params.board, params.card)?
+	if !card.archived {
+		Err(Conflict("Archive a card before deleting it."))
+	} else {
+		Store.delete_card!(params.board, params.card)?
+		News.tell!(params.board, context.me, "deleted “${card.title}”")
+		Ok("deleted")
 	}
 }

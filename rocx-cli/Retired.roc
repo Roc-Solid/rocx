@@ -90,7 +90,7 @@ Retired := [].{
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), guard : List(Str), flag_store : List(Str), own_with_fields : Bool }
+	Names : { http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), own_with_fields : Bool }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -103,7 +103,7 @@ Retired := [].{
 	##
 	## `Phrases`: each `old` of `phrases` in the code (where a name starts, or anywhere when it
 	## starts with `.`, a method's call) becomes its `new`.
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases]
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -278,6 +278,7 @@ names_in = |lines, shorthands, own_with_fields| {
 		search: imported_as(lines, pf, "Search"),
 		log: imported_as(lines, pf, "Log"),
 		endpoint: imported_as(lines, pf, "Endpoint"),
+		errored: imported_as(lines, pf, "Errored"),
 		guard: imported_as(lines, guard, "Guard"),
 		flag_store: imported_as(lines, guard, "FlagStore"),
 		own_with_fields,
@@ -498,6 +499,10 @@ checks_in = |look, shorthands, names| {
 	# has none of its own.
 	method = if (names.endpoint.is_empty() or names.own_with_fields) [] else [".with_fields("]
 	solid = "import pf.Solid exposing ["
+	# `request.method` compared with a method's name: as code has it (its string blanked, three to
+	# seven spaces: GET to OPTIONS) and as the text does.
+	verbs = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+	method_compares = ["==", "!="].join_map(|op| verbs.join_map(|verb| ["request.method ${op} \"${verb}\"", "request.method ${op} \"${Str.repeat(" ", verb.count_utf8_bytes())}\""]))
 	ids = ["client_id_env:", "client_secret_env:"]
 	[
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store, rewrite: None },
@@ -518,6 +523,11 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["Kv.swap!("]), said: "Kv.swap! is gone (D-207): Kv.update!(key, start, |was| Ok({ value: next, out: answer }), opts) reads, changes and keeps a value as one step, reading again when another changed it first; Err(why) from the change writes nothing, and the call answers Refused(why)", rewrite: None },
 		{ since: "2026.12.01", found: anywhere(["Html.on_frame("]), said: "Html.on_frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or create_effect!(moving!, |on| if on { on_frame!(|ms| …) }) while moving!() is true (import pf.Solid exposing [create_effect!, on_frame!])", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(old_http), said: fetch, rewrite: None },
+		{ since: "2026.12.02", found: anywhere(of(names.errored, "status_of(")), said: "Errored.status_of is gone (D-208): the fallback is given what failed as a value, Errored.Failure: match it (Refused({ status: 404, .. }) => …), and Errored.text(failure) says it as text", rewrite: None },
+		{ since: "2026.12.02", found: positional(look, "Server.response(") or anywhere(["Server.bytes("]), said: "Server.response and Server.bytes are one, Server.response({ status, type, headers, body }) (D-208): body: Text(…) or Bytes(…), type its content-type; status is 200, type none, headers [] and body Text(\"\") when left out", rewrite: Some(Response) },
+		{ since: "2026.12.02", found: anywhere(method_compares), said: "a request's method is a tag now (D-208), Server.Method: Get, Head, Post, Put, Patch, Delete, Options or Other(\"PROPFIND\"); Server.method_name(method) writes it as text, for a log line", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(["Endpoint.not_allowed(request, [\""]), said: "Endpoint.not_allowed takes Server.Method tags now (D-208): Endpoint.not_allowed(request, [Post])", rewrite: Some(Phrases) },
+		{ since: "2026.12.02", found: anywhere(["Middleware.when(Server.changes, "]), said: "Middleware.when takes an effectful predicate of the request and the context now (D-208): Middleware.when(|request, _| Server.changes(request), guard)", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["set_interval_with!"]), said: "set_interval_with! is gone (D-208): start the interval in an effect's apply, which the next apply's cleanups stop: create_effect!(running!, |on| if on { _ = set_interval!(ms, tick!) }), running! a memo or a signal (import pf.Solid exposing [create_effect!, set_interval!])", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["on_frame_with!"]), said: "on_frame_with! is gone (D-208): start the frames in an effect's apply, which the next apply's cleanups stop: create_effect!(moving!, |on| if on { on_frame!(|ms| …) }), moving! a memo or a signal (import pf.Solid exposing [create_effect!, on_frame!])", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["equals: |_, _| Bool.False"]), said: "create_signal_with!'s equals is a tag now (D-208), as Solid's equals: false or a function: equals: Never writes whatever it is given, equals: By(|a, b| …) compares", rewrite: Some(Phrases) },
@@ -536,6 +546,34 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: |{}| … once as the server starts", rewrite: None },
 		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: |{}| … (app_token!, signing_secret!) once as the server starts", rewrite: None },
 	]
+}
+
+## Whether `look` has a call of `call` (`Server.response(`) whose first argument isn't a record:
+## the positional form a record of options replaced. In a line, a call whose argument starts on
+## the next line isn't counted.
+positional : [Line({ code : Str, paths : Str, inside : List({ call : Str, text : Str }) }), Loosely({ text : Str, openers : List(Retired.Opener) })], Str -> Bool
+positional = |look, call| {
+	text =
+		match look {
+			Line(line) => line.code
+			Loosely(loose) => loose.text
+		}
+	bytes = text.to_utf8()
+	wanted = call.to_utf8()
+	var $i = 0
+	var $found = Bool.False
+	while !$found and $i + wanted.len() <= bytes.len() {
+		if Text.starts_with_at(bytes, wanted, $i) and ($i == 0 or !(Text.is_word(Text.at(bytes, $i - 1)) or Text.at(bytes, $i - 1) == '.')) {
+			var $j = $i + wanted.len()
+			while $j < bytes.len() and (Text.at(bytes, $j) == ' ' or Text.at(bytes, $j) == '\t' or Text.at(bytes, $j) == '\n') {
+				$j = $j + 1
+			}
+			first = Text.at(bytes, $j)
+			$found = $j < bytes.len() and first != '{' and first != ')'
+		}
+		$i = $i + 1
+	}
+	$found
 }
 
 ## Whether `word` is in `line` where a name starts (not inside a longer name: `MyHttp.get(`). A
@@ -670,7 +708,7 @@ fixed_rules = |source, reading, plan| {
 	)
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Phrases] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, Phrases] {
 		if wanted.contains(rewrite) {
 			made = rewritten(rewrite, mod)
 			$edits = $edits.concat(made.edits)
@@ -736,10 +774,30 @@ rewritten = |rewrite, mod| {
 		Webhook => { edits: webhooks(mod), needs: [] }
 		ClientIds => { edits: client_ids(mod), needs: [] }
 		AiModel => { edits: ai_models(mod), needs: [] }
+		Response => if (imports_plainly(mod, "pf", "Server")) { edits: responses(mod), needs: [] } else none
 		OptionalAttr | EqualsHole => none
 		Phrases => { edits: phrases.join_map(|phrase| phrased(mod, phrase)), needs: [] }
 	}
 }
+
+## `Server.response(status, headers, text)` → `Server.response({ status, headers, body: Text(text) })`,
+## and `Server.bytes(…)`'s with `Bytes` (D-208).
+responses : Module -> List(Edit)
+responses = |mod|
+	[("Server.response", "Text"), ("Server.bytes", "Bytes")].join_map(
+		|(call, body)|
+			names_at(mod.code, "${call}(").join_map(
+				|at|
+					match call_at(mod.code, at + call.to_utf8().len()) {
+						Some({ args: [status, headers, sent], close }) => {
+							said = "${call}(status, headers, body) → Server.response({ status, headers, body: ${body}(…) }) (D-208)"
+							made = "Server.response({ status: ${text_of(mod.raw, status).trim()}, headers: ${text_of(mod.raw, headers).trim()}, body: ${body}(${text_of(mod.raw, sent).trim()}) })"
+							[{ from: at, to: close + 1, text: made, said }]
+						}
+						_ => []
+					},
+			),
+	)
 
 ## The `Phrases` rewrite: each `old` in code becomes `new`, the change said as `said`. Only where
 ## the move is certain: the same words always mean the same new ones.
@@ -748,6 +806,25 @@ phrases = [
 	{ old: "equals: |_, _| Bool.False", new: "equals: Never", said: "equals: |_, _| Bool.False → equals: Never (D-208)" },
 	{ old: ".retry!(Bool.True)", new: ".retry!(Force)", said: "leave.retry!(Bool.True) → leave.retry!(Force) (D-208)" },
 	{ old: ".retry!(Bool.False)", new: ".retry!(AskAgain)", said: "leave.retry!(Bool.False) → leave.retry!(AskAgain) (D-208)" },
+	{ old: "request.method == \"GET\"", new: "request.method == Get", said: "request.method == \"GET\" → request.method == Get (D-208)" },
+	{ old: "request.method != \"GET\"", new: "request.method != Get", said: "request.method != \"GET\" → request.method != Get (D-208)" },
+	{ old: "request.method == \"HEAD\"", new: "request.method == Head", said: "request.method == \"HEAD\" → request.method == Head (D-208)" },
+	{ old: "request.method != \"HEAD\"", new: "request.method != Head", said: "request.method != \"HEAD\" → request.method != Head (D-208)" },
+	{ old: "request.method == \"POST\"", new: "request.method == Post", said: "request.method == \"POST\" → request.method == Post (D-208)" },
+	{ old: "request.method != \"POST\"", new: "request.method != Post", said: "request.method != \"POST\" → request.method != Post (D-208)" },
+	{ old: "request.method == \"PUT\"", new: "request.method == Put", said: "request.method == \"PUT\" → request.method == Put (D-208)" },
+	{ old: "request.method != \"PUT\"", new: "request.method != Put", said: "request.method != \"PUT\" → request.method != Put (D-208)" },
+	{ old: "request.method == \"PATCH\"", new: "request.method == Patch", said: "request.method == \"PATCH\" → request.method == Patch (D-208)" },
+	{ old: "request.method != \"PATCH\"", new: "request.method != Patch", said: "request.method != \"PATCH\" → request.method != Patch (D-208)" },
+	{ old: "request.method == \"DELETE\"", new: "request.method == Delete", said: "request.method == \"DELETE\" → request.method == Delete (D-208)" },
+	{ old: "request.method != \"DELETE\"", new: "request.method != Delete", said: "request.method != \"DELETE\" → request.method != Delete (D-208)" },
+	{ old: "request.method == \"OPTIONS\"", new: "request.method == Options", said: "request.method == \"OPTIONS\" → request.method == Options (D-208)" },
+	{ old: "request.method != \"OPTIONS\"", new: "request.method != Options", said: "request.method != \"OPTIONS\" → request.method != Options (D-208)" },
+	{ old: "Endpoint.not_allowed(request, [\"GET\"])", new: "Endpoint.not_allowed(request, [Get])", said: "Endpoint.not_allowed(request, [\"GET\"]) → Endpoint.not_allowed(request, [Get]) (D-208)" },
+	{ old: "Endpoint.not_allowed(request, [\"POST\"])", new: "Endpoint.not_allowed(request, [Post])", said: "Endpoint.not_allowed(request, [\"POST\"]) → Endpoint.not_allowed(request, [Post]) (D-208)" },
+	{ old: "Endpoint.not_allowed(request, [\"GET\", \"POST\"])", new: "Endpoint.not_allowed(request, [Get, Post])", said: "Endpoint.not_allowed(request, [\"GET\", \"POST\"]) → Endpoint.not_allowed(request, [Get, Post]) (D-208)" },
+	{ old: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"])", new: "Endpoint.not_allowed(request, [Get, Head])", said: "Endpoint.not_allowed(request, [\"GET\", \"HEAD\"]) → Endpoint.not_allowed(request, [Get, Head]) (D-208)" },
+	{ old: "Middleware.when(Server.changes, ", new: "Middleware.when(|request, _| Server.changes(request), ", said: "Middleware.when(Server.changes, …) → Middleware.when(|request, _| Server.changes(request), …) (D-208)" },
 ]
 
 ## Each `phrase.old` in the module's code, as an edit to `phrase.new`: found in the code with its
@@ -1593,6 +1670,15 @@ expect Retired.problems("on_frame_with!(tick!, { running: moving! })\nset_interv
 expect Retired.problems("(t!, set_t!) = create_signal_with!(Stopped, { equals: |a, b| a.id == b.id })\n", roc).len() == 1
 expect fix("(t!, set_t!) = create_signal_with!(Stopped, { equals: |_, _| Bool.False })\nx = leave.retry!(Bool.True)\ny = leave.retry!(Bool.False)\n") == "(t!, set_t!) = create_signal_with!(Stopped, { equals: Never })\nx = leave.retry!(Force)\ny = leave.retry!(AskAgain)\n"
 expect Retired.problems("(t!, set_t!) = create_signal_with!(Stopped, { equals: Never })\nleave.retry!(Force)\n", roc).is_empty()
+expect Retired.problems("import pf.Errored\n\ns = Errored.status_of(why)\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("a = Server.response(200, [], \"\")\nb = Server.bytes(\n\t200, [], png)\nc = Server.response({ status: 204 })\nd = Server.response(\n\t{ body: Text(t) },\n)\n", roc).map(|found| found.line) == [1, 2]
+expect fix("import pf.Server\n\na = Server.response(200, [{ name: \"x\", value: \"y\" }], \"hi\")\nb = Server.bytes(404, [], png)\n") == "import pf.Server\n\na = Server.response({ status: 200, headers: [{ name: \"x\", value: \"y\" }], body: Text(\"hi\") })\nb = Server.response({ status: 404, headers: [], body: Bytes(png) })\n"
+expect Retired.problems("x = if (request.method == \"POST\") a else b\n", roc).len() == 1
+# An app's own request whose method is no HTTP method's (JSON-RPC's) is its own.
+expect Retired.problems("x = if (request.method == \"initialize\") a else b\n", roc).is_empty()
+expect fix("x = if (request.method == \"POST\") a else b\ny = request.method != \"GET\"\nz = request.method == \"PROPFIND\"\nn = Endpoint.not_allowed(request, [\"POST\"])\n") == "x = if (request.method == Post) a else b\ny = request.method != Get\nz = request.method == \"PROPFIND\"\nn = Endpoint.not_allowed(request, [Post])\n"
+expect fix("w = Middleware.when(Server.changes, limit)\n") == "w = Middleware.when(|request, _| Server.changes(request), limit)\n"
+expect Retired.problems("w = Middleware.when(|request, _| Server.changes(request), limit)\nx = request.method == Post\nn = Endpoint.not_allowed(request, [Post])\n", roc).is_empty()
 expect Retired.problems("import pf.Http\n\nres = Http.send!(Http.get(url), Http.defaults)\n", roc).map(|found| found.line) == [3]
 expect Retired.problems("import pf.Http as Client\n\nres = Client.send!(request, { ..Client.defaults, timeout_ms: 5 })\n", roc).len() == 1
 expect Retired.problems("import pf.Http\n\nres : Http.Response\nres = Http.fetch!(url, {})?\n", roc).is_empty()

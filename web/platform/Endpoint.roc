@@ -5,6 +5,7 @@ import FormBody
 import Host
 import ErrorLog
 import Search
+import Errored
 
 ## An HTTP endpoint: a method at a path, which a route's `+server.roc` defines (`get!`, `post!`,
 ## `put!`, `patch!`, `delete!`; `events!`, a stream of events, asked for with GET). Anyone may call
@@ -45,8 +46,12 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## path, method and route, while the client gets a plain 500 (`Internal server error`), never why
 	## (a database's text can name the app's tables, columns and values); or exactly this answer.
 	##
-	##     Err(DbErr(why)) => Err(Failed(why))
-	Refusal : [BadRequest(Str), Unauthorized, Forbidden, NotFound, Conflict(Str), Status(U16, Str), Json(U16, Str), Failed(Str), Answer(Server.Response)]
+	## A database's errors are refusals as they come (D-208), so a handler `?`s a query, or a store
+	## function of the app's whose errors are `Db`'s: `NotFound` (`Db.one!` read no row) is a 404, and
+	## `DbErr` and `BadRow` are `Failed`'s, logged and answered with a plain 500.
+	##
+	##     get! = |{ params, .. }| Ok(Store.note!(params.id)?)
+	Refusal : [BadRequest(Str), Unauthorized, Forbidden, NotFound, Conflict(Str), Status(U16, Str), Json(U16, Str), Failed(Str), DbErr(Str), BadRow(Str), Answer(Server.Response)]
 
 	## An endpoint of the app's own, with its handler, outside the routes: its method, its URL and
 	## what it does (a test's, or a witness of its types). Its reader of a form (`FormBody`) is
@@ -143,11 +148,12 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## - Hydrating, the browser reads that answer from the page and asks nothing.
 	## - Asked again later (`refresh!`), the browser GETs the endpoint's URL.
 	##
-	## An answer that isn't 200 fails the computation: the nearest <Errored> shows its status and
-	## why (`GET /api/likes: 500: the database is down`). One no <Errored> of the page's catches
-	## reaches the app's root one (rocx writes it), and the page is the app's error page
-	## (`+error.rocx`), answered with the refusal's status when it is a 4xx (`GET /notes/9: 404: Not
-	## found` is a 404, as a path no page has is: `Errored.status_of`), else 500. A boundary of the
+	## An answer that isn't 200 fails the computation: the nearest <Errored> is given it as a value,
+	## `Refused({ method, url, status, why })` (`Errored.Failure`); no answer at all, or one that isn't
+	## the type, is `Failed(why)`. One no <Errored> of the page's catches reaches the app's root one
+	## (rocx writes it), and the page is the app's error page (`+error.rocx`), answered with the
+	## refusal's status when it is a 4xx (a note that isn't there is a 404, as a path no page has
+	## is), else 500. A boundary of the
 	## page's own that catches it shows its fallback, as it would in the browser, and the page is
 	## answered as it is (200, unless the fallback says otherwise with `<HttpStatusCode>`). A
 	## redirect, while the page renders (a signed-out visitor sent to sign in), is the page's answer
@@ -159,12 +165,13 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		match asked!(endpoint) {
 			Ok(result) => result
 			Err(problem) => {
-				why =
+				failure : Errored.Failure
+				failure =
 					match problem {
-						Refused(status, said) => "${status.to_str()}: ${said}"
-						_ => Server.explain(problem)
+						Refused(status, said) => Refused({ method: Server.method_of(endpoint.method), url: endpoint.url, status: status, why: said })
+						_ => Failed("${endpoint.method} ${endpoint.url}: ${Server.explain(problem)}")
 					}
-				Host.fail!("${endpoint.method} ${endpoint.url}: ${why}")
+				Host.fail!(Errored.wire(failure))
 				crash "unreachable: fail! doesn't return"
 			}
 		}
@@ -332,7 +339,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 				} else if asked == "receive" {
 					received! = hooks.received!
 					match received!(who, tab, Server.text_of(request)) {
-						Ok({}) => Server.response(204, [], "")
+						Ok({}) => Server.response({ status: 204 })
 						Err(Answer(own)) => own
 						Err(refusal) => {
 							told!(request, refusal)
@@ -374,7 +381,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		match closing(Server.text_of(request)) {
 			Ok({ who, why }) => {
 				on_close!(who, tab, why)
-				Server.response(204, [], "")
+				Server.response({ status: 204 })
 			}
 			Err(InvalidJson(why)) => text(400, "${endpoint.url} can't read who the subscriber was: ${why}")
 		}
@@ -540,18 +547,22 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 			Conflict(why) => (409, why)
 			Status(status, why) => (status, why)
 			Json(status, json) => (status, json)
-			Failed(_) => (500, Server.failed_text)
+			Failed(_) | DbErr(_) | BadRow(_) => (500, Server.failed_text)
 			Answer(own) => (own.status, Server.body_text(own))
 		}
 
-	## The answer a method that isn't there gets: 405, and the ones that are (`Allow`).
-	not_allowed : Server.Request, List(Str) -> Server.Response
-	not_allowed = |request, allowed|
-		Server.response(
-			405,
-			[{ name: "allow", value: Str.join_with(allowed, ", ") }, { name: "content-type", value: "text/plain; charset=utf-8" }],
-			"${request.path} takes ${Str.join_with(allowed, ", ")}, not ${request.method}",
-		)
+	## The answer a method that isn't there gets: 405, and the ones that are (`Allow`):
+	## `Endpoint.not_allowed(request, [Post])`.
+	not_allowed : Server.Request, List(Server.Method) -> Server.Response
+	not_allowed = |request, allowed| {
+		names = Str.join_with(allowed.map(Server.method_name), ", ")
+		Server.response({
+			status: 405,
+			type: "text/plain; charset=utf-8",
+			headers: [{ name: "allow", value: names }],
+			body: Text("${request.path} takes ${names}, not ${Server.method_name(request.method)}"),
+		})
+	}
 }
 
 ## `respond!`'s and `respond_as_is!`'s answer: the body read as the endpoint reads it, its handler
@@ -567,7 +578,7 @@ answered! = |endpoint, request, context, ok| {
 	reply! = |status, kind, body|
 		match posted {
 			PlainForm => Server.flash_back!(request, { url: endpoint.url, input: form_input(read), status, body })
-			_ => Server.response(status, [{ name: "content-type", value: kind }], body)
+			_ => Server.response({ status: status, type: kind, body: Text(body) })
 		}
 	match parsed {
 		Ok(arg) => {
@@ -724,7 +735,7 @@ messages_json = |messages| {
 
 ## An answer to the host: JSON.
 json_answer : Str -> Server.Response
-json_answer = |json| Server.response(200, [{ name: "content-type", value: "application/json" }], json)
+json_answer = |json| Server.response({ type: "application/json", body: Text(json) })
 
 ## What the host says when a subscription ends: who it was, and why it ended.
 closing : Str -> Try({ who : who, why : Channel.Closed }, [InvalidJson(Str)]) where [who.Json.Parseable([InvalidJson(Str)])]
@@ -888,7 +899,7 @@ has_body : Str -> Bool
 has_body = |method| method == "POST" or method == "PUT" or method == "PATCH"
 
 text : U16, Str -> Server.Response
-text = |status, body| Server.response(status, [{ name: "content-type", value: text_type }], body)
+text = |status, body| Server.response({ status: status, type: text_type, body: Text(body) })
 
 text_type : Str
 text_type = "text/plain; charset=utf-8"
@@ -896,14 +907,18 @@ text_type = "text/plain; charset=utf-8"
 json_type : Str
 json_type = "application/json"
 
-## A refusal that failed on the server's side (`Failed`): why goes on the server's log, with the
-## request it answers (`ErrorLog`). Any other is the client's to read, and nothing is logged.
+## A refusal that failed on the server's side (`Failed`, a database's `DbErr` and `BadRow`): why
+## goes on the server's log, with the request it answers (`ErrorLog`). Any other is the client's to
+## read, and nothing is logged.
 told! : Server.Request, Endpoint.Refusal => {}
-told! = |request, refusal|
+told! = |request, refusal| {
+	logged! = |why| ErrorLog.failed!({ path: request.path, method: Server.method_name(request.method), route: request.route }, why)
 	match refusal {
-		Failed(why) => ErrorLog.failed!({ path: request.path, method: request.method, route: request.route }, why)
+		Failed(why) | DbErr(why) => logged!(why)
+		BadRow(why) => logged!("a row isn't the type it is read as: ${why}")
 		_ => {}
 	}
+}
 
 ## What a refusal's body is: JSON for a `Json` refusal, else text.
 type_of : Endpoint.Refusal -> Str
@@ -920,7 +935,7 @@ refusal_answer = |refusal|
 		Answer(own) => own
 		_ => {
 			(status, why) = Endpoint.refused(refusal)
-			Server.response(status, [{ name: "content-type", value: type_of(refusal) }], why)
+			Server.response({ status: status, type: type_of(refusal), body: Text(why) })
 		}
 	}
 
@@ -966,7 +981,7 @@ expect Endpoint.posted_by(Server.from_http("POST", "/shout", "content-type: appl
 expect redirected(Server.with_cookie(Server.redirect("/members"), "member", "Ada")).headers == [{ name: "x-rocx-redirect", value: "/members" }, { name: "set-cookie", value: "member=Ada; Path=/; HttpOnly; SameSite=Lax" }]
 expect redirected(Server.redirect("/members")).status == 200
 expect redirected(Server.refused(409, "taken")).status == 409
-expect Endpoint.not_allowed(Server.from_host("/shout", ""), ["POST"]).headers.first() == Ok({ name: "allow", value: "POST" })
+expect Endpoint.not_allowed(Server.from_host("/shout", ""), [Post]).headers.contains({ name: "allow", value: "POST" })
 expect json_fields("{\"done\":true,\"id\":7,\"note\":\"a, \\\"b\\\"\",\"tags\":[\"x\",\"y\"],\"gone\":null}") == Ok([{ name: "done", value: "true" }, { name: "id", value: "7" }, { name: "note", value: "a, \"b\"" }, { name: "tags", value: "x" }, { name: "tags", value: "y" }])
 expect json_fields("{\"at\":{\"x\":1}}") == Err("the field at is a record, which a form doesn't have")
 expect input_of(Server.from_http("POST", "/todos/toggle?id=7", "content-type: application/x-www-form-urlencoded", "done=on".to_utf8())) == Fields([{ name: "id", value: "7" }, { name: "done", value: "on" }])
@@ -987,7 +1002,7 @@ expect Endpoint.posted_by(Server.from_http("POST", "/shout", "content-type: appl
 expect Endpoint.for_runtime(Server.from_http("POST", "/shout", "x-rocx-in-place: 1", []), Server.redirect("/notes")).headers == [{ name: "x-rocx-redirect", value: "/notes" }]
 expect Endpoint.for_runtime(Server.from_http("POST", "/shout", "x-rocx-submission: 1", []), Server.redirect("/sign-in")).status == 200
 expect Endpoint.for_runtime(Server.from_http("POST", "/shout", "accept: text/html", []), Server.redirect("/notes")).status == 303
-expect Endpoint.for_runtime(Server.from_http("POST", "/shout", "x-rocx-in-place: 1", []), Server.response(409, [], "no")).status == 409
+expect Endpoint.for_runtime(Server.from_http("POST", "/shout", "x-rocx-in-place: 1", []), Server.response({ status: 409, body: Text("no") })).status == 409
 
 ## Rules of an app's own (packages/forms' `Form` is such): an age of at least `min`, and a name.
 Adult := { min : U64 }.{

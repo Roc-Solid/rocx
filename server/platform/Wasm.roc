@@ -58,7 +58,7 @@ Wasm := [].{
 	respond! = |given, request| {
 		target = if (request.query.is_empty()) request.path else "${request.path}?${request.query}"
 		headers = Str.join_with(request.headers.map(|header| "${header.name}: ${header.value}"), "\n")
-		match Host.wasm_respond!(given.wasm, given.data, Str.join_with(given.http, "\n"), request.method, target, headers, request.body) {
+		match Host.wasm_respond!(given.wasm, given.data, Str.join_with(given.http, "\n"), Server.method_name(request.method), target, headers, request.body) {
 			Ok(answer) => Ok({ status: answer.status, headers: Server.from_http("GET", "/", answer.headers, []).headers, body: Bytes(answer.body) })
 			Err(refused) =>
 				if refused.busy {

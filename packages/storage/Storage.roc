@@ -211,12 +211,12 @@ Storage := [].{
 				answer = S3.serve!(s3, key, request, opts)
 				match answer.body {
 					Forward(upstream) => Server.forward(upstream, answer.headers)
-					Text(text) => Server.response(answer.status, answer.headers, text)
+					Text(text) => Server.response({ status: answer.status, headers: answer.headers, body: Text(text) })
 				}
 			}
 			Kept(kept) =>
 				if key.is_empty() or is_own(key) {
-					Server.response(404, [{ name: "content-type", value: "text/plain; charset=utf-8" }], "Not found.")
+					Server.response({ status: 404, type: "text/plain; charset=utf-8", body: Text("Not found.") })
 				} else {
 					given = [{ name: "content-type", value: opts.content_type }, { name: "cache-control", value: opts.cache_control }]
 					Server.stored(kept.root, key, request, given.keep_if(|each| !each.value.is_empty()))
@@ -279,21 +279,21 @@ Storage := [].{
 ## The answer to a signed URL (`Storage.signed_route!`).
 answered! : Str, Server.Request => Server.Response
 answered! = |named, request| {
-	plain = |status, text| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], text)
+	plain = |status, text| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(text) })
 	match Storage.from_url(Env.var!(named) ?? "") {
 		Ok(Kept(kept)) => {
 			method = param(request.query, "method")
 			key = param(request.query, "key")
 			expires = U64.from_str(param(request.query, "expires")) ?? 0
-			asked = if (request.method == "HEAD") "GET" else request.method
+			asked = if (request.method == Head) Get else request.method
 			expected = signed(secret!(kept), method, key, expires)
-			if key.is_empty() or method != asked or !Hmac.equal(expected.to_utf8(), param(request.query, "signature").to_utf8()) {
+			if key.is_empty() or method != Server.method_name(asked) or !Hmac.equal(expected.to_utf8(), param(request.query, "signature").to_utf8()) {
 				plain(403, "This link isn't one the app made for this.")
 			} else if expires < Time.now_millis!({}) // 1000 {
 				plain(403, "This link has expired.")
-			} else if asked == "GET" {
+			} else if asked == Get {
 				Server.stored(kept.root, key, request, [])
-			} else if asked == "PUT" {
+			} else if asked == Put {
 				content_type = Server.header(request, "content-type") ?? "application/octet-stream"
 				match Blobs.put!({ root: kept.root, key, bytes: request.body, content_type }) {
 					Ok({}) => plain(200, "")

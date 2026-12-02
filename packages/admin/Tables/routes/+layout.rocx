@@ -13,6 +13,15 @@ import ../Generated/Api
 import ../Generated/Paths
 import ../Generated/Styles
 
+## The status the page answers a failure with: a refusal's 4xx (403 for a visitor the app refuses),
+## else 500.
+status_of : Errored.Failure -> U16
+status_of = |failure|
+	match failure {
+		Refused({ status, .. }) if status >= 400 and status <= 499 => status
+		_ => 500
+	}
+
 ## The tables admin's document (D-167): its own, so none of the app's layouts or styles reach it.
 ## Its icon in the browser's tab (the bird perched on a table), the console's look (`Console`), the
 ## sidebar of the tables (the frame, `GET api`), and the page. While the app's options name what the
@@ -37,12 +46,12 @@ view! = |{ children, .. }| {
 				<NoHydration>{Styles.style}</NoHydration>
 			</head>
 			<body class="rocx-admin">
-				<Errored fallback={|problem, _retry|
+				<Errored fallback={|failure, _retry|
 					<div class="shell bare">
 						<main>
-							{Html.component(|| HttpStatusCode.view!({ code: Errored.status_of(problem) }))}
-							<header class="top"><div class="top-title"><p class="eyebrow">Tables</p><h1>{if (Errored.status_of(problem) == 403) "Not for you" else "The tables can't be shown"}</h1></div></header>
-							<section class="panel"><div class="callout tone-bad"><Icon name="alert" /><div><p class="problem">{if (Errored.status_of(problem) == 403) "This admin isn't open to you." else problem}</p></div></div></section>
+							{Html.component(|| HttpStatusCode.view!({ code: status_of(failure) }))}
+							<header class="top"><div class="top-title"><p class="eyebrow">Tables</p><h1>{if (status_of(failure) == 403) "Not for you" else "The tables can't be shown"}</h1></div></header>
+							<section class="panel"><div class="callout tone-bad"><Icon name="alert" /><div><p class="problem">{if (status_of(failure) == 403) "This admin isn't open to you." else Errored.text(failure)}</p></div></div></section>
 						</main>
 					</div>
 				}>

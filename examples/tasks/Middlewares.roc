@@ -32,7 +32,7 @@ Middlewares := [].{
 
 	## Logs each answer: its method, path, status and time, and who asked (`Log.info!`), and what it
 	## said when it failed (`Log.error!`): the plain message the client got; why the database failed
-	## is the platform's line, logged as the handler answered `Failed(why)` (`Store.refusal`).
+	## is the platform's line, logged as the handler `?`ed the store's `DbErr` (D-208).
 	logged : Middleware(Middlewares.Context, Middlewares.Context)
 	logged = Middleware.make(
 		|request, context, next!| {
@@ -41,9 +41,9 @@ Middlewares := [].{
 			answer = next!(request, context)
 			ms = Time.now_millis!({}) - started
 			if answer.status >= 500 {
-				Log.error!("failed", { method: request.method, path: request.path, status: answer.status, ms, me, error: Server.body_text(answer) })
+				Log.error!("failed", { method: Server.method_name(request.method), path: request.path, status: answer.status, ms, me, error: Server.body_text(answer) })
 			} else {
-				Log.info!("answered", { method: request.method, path: request.path, status: answer.status, ms, me })
+				Log.info!("answered", { method: Server.method_name(request.method), path: request.path, status: answer.status, ms, me })
 			}
 			answer
 		},

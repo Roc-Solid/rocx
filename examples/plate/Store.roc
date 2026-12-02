@@ -1,5 +1,4 @@
 import pf.Db
-import pf.Endpoint
 import pf.Time
 import time.Date
 import Plate
@@ -16,16 +15,6 @@ Store := [].{
 
 	## Why the store couldn't do something.
 	Problem : [NotFound, DbErr(Str), BadRow(Str)]
-
-	## An endpoint's refusal for a problem: a 404, or a failure (`Failed`), whose why the platform
-	## logs with the request, never sending it to the client (a plain 500): the database's text can
-	## name the app's tables, columns and values.
-	refusal : Problem -> Endpoint.Refusal
-	refusal = |problem|
-		match problem {
-			NotFound => NotFound
-			DbErr(why) | BadRow(why) => Failed(why)
-		}
 
 	# ---- Days ----
 

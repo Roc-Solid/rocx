@@ -40,5 +40,5 @@ Middlewares := [].{
 	## (packages/guard's token bucket, counted for each person), so a stuck script can't flood
 	## everyone's board. Reads pass by it.
 	writes : Middleware(Middlewares.Member, Middlewares.Member)
-	writes = Middleware.when(Server.changes, Guard.rate_limit("writes", RateLimit.per_minute(60), Guard.user(|context| context.me.id, Hops(1))))
+	writes = Middleware.when(|request, _| Server.changes(request), Guard.rate_limit("writes", RateLimit.per_minute(60), Guard.user(|context| context.me.id, Hops(1))))
 }

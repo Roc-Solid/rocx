@@ -13,4 +13,4 @@ post_body = PlateForm.ingredient
 ## still in its address; with it, sent with fetch, and the recipe read again. Grams outside 0.1 to
 ## 20,000 are refused (422), and the page says so under that food.
 post! : { request : Server.Request, params : { id : I64 }, context : {}, body : PlateForm.Ingredient } => Try({}, Endpoint.Refusal)
-post! = |{ params, body, .. }| Store.add_ingredient!(params.id, body).map_err(Store.refusal)
+post! = |{ params, body, .. }| Ok(Store.add_ingredient!(params.id, body)?)

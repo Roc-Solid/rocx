@@ -99,9 +99,9 @@ view! = |_| {
 			<button on:click={|| choose!(Pomodoro.next(mode!()))}>Skip</button>
 		</div>
 		<section class="today">
-			<Errored fallback={|problem, retry|
+			<Errored fallback={|failure, retry|
 				<div>
-					<p>Today's count can't be read: {problem}</p>
+					<p>Today's count can't be read: {Errored.text(failure)}</p>
 					<button on:click={retry}>Again</button>
 				</div>
 			}>

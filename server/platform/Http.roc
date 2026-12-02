@@ -1,6 +1,7 @@
 import Host
 import HttpResponse
 import Search
+import Server
 
 ## Requests to other servers over HTTP/1.1, plain or over TLS (`https`, the server's certificate
 ## checked against the web's certificate authorities): an API, an OAuth server, S3. One effect makes
@@ -23,8 +24,8 @@ import Search
 Http := [].{
 
 	## A request's method: `Get` unless `init` says otherwise. `Other("PROPFIND")` is any other,
-	## sent as written.
-	Method : [Get, Post, Put, Patch, Delete, Head, Options, Other(Str)]
+	## sent as written. The same union as a request the app is sent has (`Server.Method`, D-208).
+	Method : Server.Method
 
 	## What a request sends: `Empty` (no body: the default), or what `Http.json`, `Http.form`,
 	## `Http.plain_text` or `Http.bytes` make of a value, with its `content-type`.
@@ -183,7 +184,7 @@ prepared = |url, init| {
 			Via(proxy_url) => "via ${proxy_url}"
 		}
 	lines = header_lines(headers)?
-	Ok({ method: method_name(init.method), url: with_query(url, init.query), headers: lines, body: payload, follow, via })
+	Ok({ method: Server.method_name(init.method), url: with_query(url, init.query), headers: lines, body: payload, follow, via })
 }
 
 ## Why the host had no answer, as `fetch!` says it: the host's code, as a tag (D-207).
@@ -253,20 +254,6 @@ with_query = |url, pairs|
 		"${joined}${fragment}"
 	}
 
-## A method as HTTP writes it.
-method_name : Http.Method -> Str
-method_name = |method|
-	match method {
-		Get => "GET"
-		Post => "POST"
-		Put => "PUT"
-		Patch => "PATCH"
-		Delete => "DELETE"
-		Head => "HEAD"
-		Options => "OPTIONS"
-		Other(written) => written
-	}
-
 ## The headers as the host takes them, a `name: value` a line; a line break in one would make
 ## another, so it is refused.
 header_lines : List({ name : Str, value : Str }) -> Try(Str, Str)
@@ -301,8 +288,8 @@ expect sent(Http.form([("grant_type", "authorization_code"), ("code", "a b&c")])
 expect sent(Http.plain_text("héllo")) == ("text/plain; charset=utf-8", "héllo".to_utf8())
 expect sent(Http.bytes([0, 255])) == ("", [0, 255])
 expect sent(Empty) == ("", [])
-expect method_name(Delete) == "DELETE"
-expect method_name(Other("PROPFIND")) == "PROPFIND"
+expect Server.method_name(Delete) == "DELETE"
+expect Server.method_name(Other("PROPFIND")) == "PROPFIND"
 expect header_lines([{ name: "a", value: "1" }, { name: "b", value: "2" }]) == Ok("a: 1\nb: 2")
 expect header_lines([{ name: "a", value: "1\r\nx-injected: yes" }]).is_err()
 expect header_lines([{ name: "a:b", value: "1" }]).is_err()

@@ -23,7 +23,7 @@ Reads := [].{
 			)
 		}
 		<div class="reads">
-			<Errored fallback={|problem, _| <p class="problem">{problem}</p>}>
+			<Errored fallback={|failure, _| <p class="problem">{Errored.text(failure)}</p>}>
 				<p class="data">count {data!().count.to_str()}, weeks {data!().weeks}</p>
 			</Errored>
 			<button type="button" on:click={listen!}>Listen</button>

@@ -41,14 +41,7 @@ Middlewares := [].{
 
 	## guard's headers, but on `/openapi.html`.
 	security : Middleware({}, {})
-	security = Middleware.make(
-		|request, context, next!|
-			if request.path == "/openapi.html" {
-				next!(request, context)
-			} else {
-				Middleware.run!(Guard.security_headers(Security.defaults), request, context, next!)
-			},
-	)
+	security = Middleware.when(|request, _| request.path != "/openapi.html", Guard.security_headers(Security.defaults))
 
 	## Pages: someone signed in (packages/auth's `Auth.required_with`, which keeps a session in use
 	## going). A browser asking for a page is sent to sign in, and back here after; anything else is
@@ -129,7 +122,7 @@ Middlewares := [].{
 	## someone's inbox with links. Counted by the address the link is for, not the client's: the
 	## inbox is what needs keeping.
 	mail_limit : Middleware({}, {})
-	mail_limit = Middleware.when(Server.changes, Guard.rate_limit("sign-in mail", RateLimit.per_hour(5), |request, _| Middlewares.address_in(request)))
+	mail_limit = Middleware.when(|request, _| Server.changes(request), Guard.rate_limit("sign-in mail", RateLimit.per_hour(5), |request, _| Middlewares.address_in(request)))
 
 	## The address a sign-in form (or JSON) was sent for, as `Address.of` reads it; `""` (not counted)
 	## when there is none, which the endpoint refuses anyway.
@@ -151,8 +144,9 @@ Middlewares := [].{
 ## Not signed in, or a token that isn't good: 401, and how to send one.
 unauthorized : Server.Response
 unauthorized =
-	Server.response(
-		401,
-		[{ name: "www-authenticate", value: "Bearer realm=\"Notes\"" }, { name: "content-type", value: "text/plain; charset=utf-8" }],
-		"Unauthorized: send a personal access token (Authorization: Bearer acme_pat_…). Make one in Settings.",
-	)
+	Server.response({
+		status: 401,
+		type: "text/plain; charset=utf-8",
+		headers: [{ name: "www-authenticate", value: "Bearer realm=\"Notes\"" }],
+		body: Text("Unauthorized: send a personal access token (Authorization: Bearer acme_pat_…). Make one in Settings."),
+	})

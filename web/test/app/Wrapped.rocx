@@ -7,7 +7,7 @@ import Document
 Wrapped := [].{
 	view! : {} => Html
 	view! = |{}|
-		<Errored fallback={|problem, _retry| <p class="problem">{problem}</p>}>
+		<Errored fallback={|failure, _retry| <p class="problem">{Errored.text(failure)}</p>}>
 			<Document />
 		</Errored>
 }

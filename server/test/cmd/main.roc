@@ -41,7 +41,7 @@ respond! = |request, dir| {
 		"/files" => files!(dir)
 		_ => "no such case"
 	}
-	Server.response(200, [], text)
+	Server.response({ body: Text(text) })
 }
 
 ran : Try({ code : I32, stdout : Str, stderr : Str }, [CantStart(Str)]) -> Str

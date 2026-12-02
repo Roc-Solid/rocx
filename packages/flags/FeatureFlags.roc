@@ -61,7 +61,7 @@ FeatureFlags := [].{
 				spared = config.except.any(|prefix| request.path == prefix.drop_suffix("/") or request.path.starts_with("${prefix.drop_suffix("/")}/"))
 				if !spared and FeatureFlags.is_on!(config.flag, Flags.anyone) {
 					answer = down(config.message, config.retry_after_s, Server.wants_html(request))
-					Server.response(answer.status, answer.headers, answer.body)
+					Server.response({ status: answer.status, headers: answer.headers, body: Text(answer.body) })
 				} else {
 					next!(request, context)
 				}

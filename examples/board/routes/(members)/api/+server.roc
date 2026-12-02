@@ -7,11 +7,10 @@ import ../../../Store
 
 ## GET /api: who is asking, and every board: what the front page shows.
 get! : { request : Server.Request, params : {}, context : Middlewares.Member } => Try({ me : Board.Person, boards : List(Board.Summary) }, Endpoint.Refusal)
-get! = |{ context, .. }|
-	match Store.boards!({}) {
-		Ok(boards) => Ok({ me: context.me, boards })
-		Err(problem) => Err(Store.refused(problem))
-	}
+get! = |{ context, .. }| {
+	boards = Store.boards!({})?
+	Ok({ me: context.me, boards })
+}
 
 ## POST /api, from the front page's form (`name`): a new board, with three columns, and on to it.
 post! : { request : Server.Request, params : {}, context : Middlewares.Member, body : { name : Str } } => Try(Server.Response, Endpoint.Refusal)
@@ -26,7 +25,7 @@ post! = |{ body, .. }|
 				match Store.create_board!(slug, name) {
 					Ok({}) => Ok(Server.redirect(Paths.b_board({ board: slug })))
 					Err(Taken) => Err(Conflict("There is a board called that already."))
-					Err(DbErr(why)) => Err(Store.refused(DbErr(why)))
+					Err(DbErr(why)) => Err(DbErr(why))
 				}
 			}
 		}

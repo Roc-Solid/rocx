@@ -109,7 +109,7 @@ view! = |{ params }| {
 		adds,
 		add!,
 	}
-	<Errored fallback={|why, _| <Missing why={why} />}>
+	<Errored fallback={|failure, _| <Missing failure={failure} />}>
 		<div class="page">
 			<Title>{board!().name} · Board</Title>
 			<Document on:visibilitychange.visible={here.visible!} />
@@ -144,13 +144,17 @@ view! = |{ params }| {
 	</Errored>
 }
 
-## A board that isn't there (its read refused with a 404), or that couldn't be read (a 500): the
-## status its read's failure stands for (`Errored.status_of`).
+## A board that isn't there (its read refused with a 404), or that couldn't be read (anything
+## else, a 500): the page's status says which.
 Missing := [].{
 
-	view! : { why : Str } => Html
-	view! = |{ why }| {
-		status = Errored.status_of(why)
+	view! : { failure : Errored.Failure } => Html
+	view! = |{ failure }| {
+		status =
+			match failure {
+				Refused({ status: 404, .. }) => 404
+				_ => 500
+			}
 		<main class="missing">
 			<HttpStatusCode code={status} />
 			<h1>{if (status == 404) "There's no board here" else "The board couldn't be shown"}</h1>

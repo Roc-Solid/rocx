@@ -299,7 +299,7 @@ test("stories: a dev build's Routes answers them: the catalog, and each story, t
 	const routes = routesModule(table, { sources, stories: [story] });
 	assert.match(routes, /^import Stories$/m);
 	assert.match(routes, /if \(request\.path == "\/__rocx\/stories" or request\.path\.starts_with\("\/__rocx\/stories\/"\)\) \{/);
-	assert.match(routes, /Server\.response\(200, \[\{ name: "content-type", value: "text\/html; charset=utf-8" \}\], Stories\.catalog\)/);
+	assert.match(routes, /Server\.response\(\{ type: "text\/html; charset=utf-8", body: Text\(Stories\.catalog\) \}\)/);
 	assert.match(routes, /\} else if \(id == "Counter\/at-three"\) \{\n\t\t\tRoutes\.page\(200\)/);
 	assert.doesNotMatch(routes, /import \.\.\/Counter/, "Root imports it, not Routes");
 	assert.match(routes, /story = \|id, request\|/);

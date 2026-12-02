@@ -22,7 +22,7 @@ post! = |{ request, body, .. }| {
 		Ok(answer) => Ok(answer)
 		Err(Open) => Ok(Server.redirect("/"))
 		Err(Wrong) => refused("That isn't the password")
-		Err(DbErr(why)) => Err(Store.refusal(DbErr(why)))
+		Err(DbErr(why)) => Err(DbErr(why))
 	}
 }
 

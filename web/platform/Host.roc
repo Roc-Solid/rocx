@@ -41,13 +41,15 @@ Host := [].{
 	## caller runs again when that answer changes.
 	is_pending! : Box(() => Str) => Bool
 
-	## Fails the caller, with why: the nearest <Errored> shows it.
+	## Fails the caller, with what failed as `Errored.wire` writes it (a refusal's JSON, or text):
+	## the nearest <Errored> shows it.
 	fail! : Str => {}
 
 	## The value of the event a handler runs for (`on:input`).
 	event_value! : {} => Str
 
-	## In an <Errored> fallback: the boundary, and what failed.
+	## In an <Errored> fallback: the boundary, and what failed, as `fail!` was given it
+	## (`Errored.of` reads it).
 	boundary! : {} => U64
 	problem! : {} => Str
 	retry! : U64 => {}

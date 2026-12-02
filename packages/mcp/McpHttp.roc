@@ -36,7 +36,7 @@ McpHttp := [].{
 	## is logged, as an error, with why; the client is only told that it failed.
 	respond! : Mcp.Server(Caller(c)), Server.Request, c => Server.Response
 	respond! = |server, request, context| {
-		incoming = { method: request.method, headers: request.headers, body: Server.text_of(request) }
+		incoming = { method: Server.method_name(request.method), headers: request.headers, body: Server.text_of(request) }
 		match Mcp.receive(server, incoming) {
 			Reply(answer) => McpHttp.response(answer)
 			Run(running) => {
@@ -66,7 +66,7 @@ McpHttp := [].{
 
 	## An answer of the protocol's (`Mcp.Answer`, `Bearer.challenge`) as the server sends it.
 	response : { status : U16, headers : List({ name : Str, value : Str }), body : Str } -> Server.Response
-	response = |answer| Server.response(answer.status, answer.headers, answer.body)
+	response = |answer| Server.response({ status: answer.status, headers: answer.headers, body: Text(answer.body) })
 
 	## How the platform writes the JSON Schemas of what an endpoint's path holds (`params`), what it
 	## is sent and what it answers: `McpHttp.openapi`. (Given to `endpoint`, `function` and `tool`

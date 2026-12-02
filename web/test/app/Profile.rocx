@@ -26,9 +26,9 @@ Profile := [].{
 			refresh!(user!)
 		}
 		<main>
-			<Errored fallback={|problem, retry|
+			<Errored fallback={|failure, retry|
 				<p class="page-problem">
-					The page failed: {problem} <button on:click={retry}>Again</button>
+					The page failed: {Errored.text(failure)} <button on:click={retry}>Again</button>
 				</p>
 			}>
 				<Loading fallback={<p class="spinner">Loading…</p>}>
@@ -42,9 +42,9 @@ Profile := [].{
 						<button type="submit">Rename</button>
 					</form>
 					<section class="posts">
-						<Errored fallback={|problem, retry|
+						<Errored fallback={|failure, retry|
 							<p class="problem">
-								No posts: {problem} <button on:click={retry}>Again</button>
+								No posts: {Errored.text(failure)} <button on:click={retry}>Again</button>
 							</p>
 						}>
 							<ul>
@@ -55,9 +55,9 @@ Profile := [].{
 						</Errored>
 					</section>
 					<section class="friends">
-						<Errored fallback={|problem, retry|
+						<Errored fallback={|failure, retry|
 							<p class="problem">
-								No friends: {problem} <button on:click={retry}>Again</button>
+								No friends: {Errored.text(failure)} <button on:click={retry}>Again</button>
 							</p>
 						}>
 							<ul>

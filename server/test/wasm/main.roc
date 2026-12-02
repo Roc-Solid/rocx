@@ -26,17 +26,17 @@ respond! = |request, context| {
 	wasm = lines.first() ?? ""
 	data = lines.get(1) ?? ""
 	given = { wasm, data, http: lines.drop_first(2) }
-	if request.method == "POST" and request.path == "/__migrate" {
+	if request.method == Post and request.path == "/__migrate" {
 		match Wasm.migrate!(given) {
-			Ok({}) => Server.response(204, [], "")
-			Err(WasmErr(why)) => Server.response(502, [], why)
+			Ok({}) => Server.response({ status: 204 })
+			Err(WasmErr(why)) => Server.response({ status: 502, body: Text(why) })
 		}
 	} else {
 		match Wasm.respond!(given, request) {
 			Ok(answer) => answer
-			Err(NotMigrated(names)) => Server.response(503, [], "not migrated: ${names}")
-			Err(Busy) => Server.response(503, [], "busy")
-			Err(WasmErr(why)) => Server.response(502, [], why)
+			Err(NotMigrated(names)) => Server.response({ status: 503, body: Text("not migrated: ${names}") })
+			Err(Busy) => Server.response({ status: 503, body: Text("busy") })
+			Err(WasmErr(why)) => Server.response({ status: 502, body: Text(why) })
 		}
 	}
 }

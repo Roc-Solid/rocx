@@ -1,5 +1,6 @@
 import Host
 import Context
+import Errored
 
 ## Solid 2.0's primitives, as Roc names them: `createSignal` is `create_signal!`, and so on. A read
 ## is an accessor (`count!()`), and it is tracked: a computation that reads it runs again when it
@@ -327,22 +328,23 @@ Solid := [].{
 
 	## An effect whose `compute` may fail (Solid 2.0's `createEffect(compute, { effect, error })`):
 	## as `create_effect!`, with `apply` and `error` in a record. A `compute` that fails (a read that
-	## failed, a context nothing provides) calls `error` with why, instead of showing the nearest
-	## <Errored>: after the flush, as `apply` runs (a handler: it may write signals; its
-	## `on_cleanup!`s run before the next `apply` or `error`), and only if it is still failed then.
-	## When `compute` answers again, `apply` runs as before. `error` answers `Ok({})` when it has
-	## dealt with it, or `Err(why)` to pass it on to the nearest <Errored> after all (Solid's rethrow:
-	## a handler that logs, or notes, and still shows the boundary); what else fails in it is passed on
-	## too. What fails in `apply` is its own, as a handler's is.
+	## failed, a context nothing provides) calls `error` with what failed (`Errored.Failure`, as an
+	## <Errored>'s fallback is given it), instead of showing the nearest <Errored>: after the flush,
+	## as `apply` runs (a handler: it may write signals; its `on_cleanup!`s run before the next `apply`
+	## or `error`), and only if it is still failed then. When `compute` answers again, `apply` runs as
+	## before. `error` answers `Ok({})` when it has dealt with it, or `Err(failure)` to pass it on to
+	## the nearest <Errored> after all (Solid's rethrow: a handler that logs, or notes, and still shows
+	## the boundary); what else fails in it is passed on too. What fails in `apply` is its own, as a
+	## handler's is.
 	##
-	##     create_effect_with!(|| Api.get_room({ room: room!() }).read!(), { apply: |room| set_topic!(room.topic), error: |why| { set_problem!(why); Ok({}) } })
-	create_effect_with! : (() => a), { apply : a => {}, error : Str => Try({}, Str) } => {}
+	##     create_effect_with!(|| Api.get_room({ room: room!() }).read!(), { apply: |room| set_topic!(room.topic), error: |failure| { set_problem!(Errored.text(failure)); Ok({}) } })
+	create_effect_with! : (() => a), { apply : a => {}, error : Errored.Failure => Try({}, Errored.Failure) } => {}
 	create_effect_with! = |compute, handlers| {
 		error = handlers.error
 		failed! = || handled!(
-			|| match error(Host.event_value!({})) {
+			|| match error(Errored.of(Host.event_value!({}))) {
 				Ok({}) => {}
-				Err(why) => Host.fail!(why)
+				Err(failure) => Host.fail!(Errored.wire(failure))
 			},
 		)
 		effect_with!(compute, handlers.apply, Bool.False, Host.keep!(Box.box(failed!)))

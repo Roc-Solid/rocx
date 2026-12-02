@@ -190,9 +190,11 @@ view! = |_|
 				<code>put!</code>, <code>patch!</code> or <code>delete!</code>. A handler gets the request, the path's
 				params, its middleware's context and, for a method with a body, the body as its annotated type. It
 				answers <code>Ok(result)</code>, sent as JSON with a 200, or <code>Err(refusal)</code>, such as
-				<code>BadRequest(why)</code> (400) or <code>NotFound</code> (404). A query that failed is
-				<code>Failed(why)</code>: why goes on the server's log with the request, and the client gets a
-				plain 500 with nothing of it, since a database's error can name the app's tables and values. Annotated
+				<code>BadRequest(why)</code> (400) or <code>NotFound</code> (404). A query's errors are refusals as they
+				come, so a handler <code>?</code>s one: a row that isn't there is a 404, and a query that failed
+				(or <code>Failed(why)</code>, for any other failure) goes on the server's log with the request, while
+				the client gets a plain 500 with nothing of it, since a database's error can name the app's tables
+				and values. Annotated
 				<code>{"Try(Server.Response, Endpoint.Refusal)"}</code>, it answers with its own response: a redirect,
 				a cookie, a file that isn't JSON. This one answers the form on this site's
 				<a href={Paths.members_join}>joining page</a> and sets a cookie:
@@ -312,7 +314,7 @@ view! = |_|
 					nothing (a group emptied by a move): <code>rocx build</code> warns of it.
 				</li>
 				<li>
-					<strong>Only some requests.</strong> <code>{"Middleware.when(Server.changes, guard)"}</code> runs
+					<strong>Only some requests.</strong> <code>{"Middleware.when(|request, _| Server.changes(request), guard)"}</code> runs
 					<code>guard</code> only for requests that change something, and lets reads by: a rate limit on a
 					form's posts, say.
 				</li>

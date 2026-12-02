@@ -1,3 +1,4 @@
+import pf.Server
 import Ip
 
 ## Small checks on a request, each deciding whether it may go on or what to refuse it with: its
@@ -5,23 +6,22 @@ import Ip
 ## The server's middleware (`Guard`) runs them; here they are plain functions of what they look
 ## at.
 ##
-##     Checks.methods(["GET", "POST"], request.method)            # Err: 405, with `Allow`
+##     Checks.methods([Get, Post], request.method)                # Err: 405, with `Allow`
 ##     Checks.hosts(["example.com", "*.example.com"], request.headers)
 Checks := [].{
 
 	## What a request is refused with: its status, headers and body (text).
 	Refusal : { status : U16, headers : List({ name : Str, value : Str }), body : Str }
 
-	## Allowed when its method is one of `allowed` (any case); else 405, with `Allow`.
-	methods : List(Str), Str -> Try({}, Refusal)
-	methods = |allowed, method| {
-		upper = allowed.map(|each| each.with_ascii_uppercased())
-		if upper.contains(method.with_ascii_uppercased()) {
+	## Allowed when its method is one of `allowed`; else 405, with `Allow`.
+	methods : List(Server.Method), Server.Method -> Try({}, Refusal)
+	methods = |allowed, method|
+		if allowed.contains(method) {
 			Ok({})
 		} else {
-			Err(refusal(405, [{ name: "allow", value: Str.join_with(upper, ", ") }], "${method} isn't allowed here: ${Str.join_with(upper, ", ")}"))
+			names = Str.join_with(allowed.map(Server.method_name), ", ")
+			Err(refusal(405, [{ name: "allow", value: names }], "${Server.method_name(method)} isn't allowed here: ${names}"))
 		}
-	}
 
 	## Allowed when its `Host` is one of `allowed`: a name (`example.com`), any subdomain of one
 	## (`*.example.com`, not `example.com` itself), with a port only when the pattern has one
@@ -127,9 +127,9 @@ host : Str -> List({ name : Str, value : Str })
 host = |value| [{ name: "host", value }]
 
 # Methods: any case; refused, 405 with what is allowed.
-expect status(Checks.methods(["GET", "post"], "POST")) == 200
-expect status(Checks.methods(["GET", "POST"], "DELETE")) == 405
-expect Checks.methods(["get", "POST"], "PUT") == Err({ status: 405, headers: [{ name: "allow", value: "GET, POST" }, { name: "content-type", value: "text/plain; charset=utf-8" }], body: "PUT isn't allowed here: GET, POST" })
+expect status(Checks.methods([Get, Post], Post)) == 200
+expect status(Checks.methods([Get, Post], Delete)) == 405
+expect Checks.methods([Get, Post], Put) == Err({ status: 405, headers: [{ name: "allow", value: "GET, POST" }, { name: "content-type", value: "text/plain; charset=utf-8" }], body: "PUT isn't allowed here: GET, POST" })
 
 # Hosts: a name, with or without a port; subdomains by `*.`, not the name itself; nothing else.
 expect status(Checks.hosts(["example.com"], host("example.com"))) == 200

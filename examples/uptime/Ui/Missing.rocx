@@ -2,14 +2,18 @@ import pf.Html
 import pf.Errored
 import pf.HttpStatusCode
 
-## What a monitor's or an incident's page shows when it can't: the status its read's failure stands
-## for (`Errored.status_of`), a 404 for one that isn't there (its read refused with a 404), a 500
-## otherwise. It sets the page's status, so it is effectful (`view!`).
+## What a monitor's or an incident's page shows when it can't: a 404 for one that isn't there (its
+## read refused with a 404), a 500 otherwise, whatever the words of the failure say. It sets the
+## page's status, so it is effectful (`view!`).
 Missing := [].{
-	view! : { why : Str, what : Str } => Html
-	view! = |{ why, what }| {
-		status = Errored.status_of(why)
-		gone = status == 404
+	view! : { failure : Errored.Failure, what : Str } => Html
+	view! = |{ failure, what }| {
+		gone =
+			match failure {
+				Refused({ status: 404, .. }) => Bool.True
+				_ => Bool.False
+			}
+		status = if (gone) 404 else 500
 		<section class="missing" role="alert">
 			<HttpStatusCode code={status} />
 			<h1>{if (gone) "There's no ${what} here" else "This ${what} couldn't be shown"}</h1>

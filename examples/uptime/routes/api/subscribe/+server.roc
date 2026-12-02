@@ -12,7 +12,7 @@ post! = |{ body, .. }| {
 	} else {
 		match Store.subscribe!(email) {
 			Ok(_) => Ok("Subscribed: ${email} hears about incidents as they open and close.")
-			Err(DbErr(why)) => Err(Store.refused(DbErr(why)))
+			Err(DbErr(why)) => Err(DbErr(why))
 		}
 	}
 }

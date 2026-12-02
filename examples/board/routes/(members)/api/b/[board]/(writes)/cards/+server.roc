@@ -10,12 +10,9 @@ post! : { request : Server.Request, params : { board : Str }, context : Middlewa
 post! = |{ params, context, body, .. }|
 	match Board.title_of(body.title) {
 		Err(why) => Err(BadRequest(why))
-		Ok(title) =>
-			match Store.add_card!(params.board, body.column, title) {
-				Ok(column) => {
-					News.tell!(params.board, context.me, "added “${title}” to ${column}")
-					Ok("added")
-				}
-				Err(problem) => Err(Store.refused(problem))
-			}
+		Ok(title) => {
+			column = Store.add_card!(params.board, body.column, title)?
+			News.tell!(params.board, context.me, "added “${title}” to ${column}")
+			Ok("added")
+		}
 	}

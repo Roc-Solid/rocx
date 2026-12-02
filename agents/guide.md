@@ -94,8 +94,14 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   `Failed(why)`: something that failed on the server's side (a query, a service). Its why goes on
   the server's log with the request's path, method and route, and the client gets a plain 500
   (`Internal server error`), since a database's text can name the app's tables, columns and
-  values: `Err(DbErr(why)) => Err(Failed(why))`. A handler that makes its own answers (a route's
-  `respond!`) answers `Server.failed!(request, why)`, which does the same.
+  values. A database's errors are refusals as they come: `?` a query (or a store function whose
+  errors are `Db`'s) in the handler, `note = Store.note!(id)?`; `NotFound` is a 404, `DbErr` and
+  `BadRow` are logged as `Failed` is. Don't write a mapper. A handler that makes its own answers (a
+  route's `respond!`) answers `Server.failed!(request, why)`, which does the same.
+- A response of its own is `Server.response({ status, type, headers, body: Text(…) })` (or
+  `Bytes(…)`); every field may be left out (200, no type, no headers, empty text).
+- `request.method` is a tag (`Get`, `Post`, … `Other("PROPFIND")`): match it, and write
+  `Endpoint.not_allowed(request, [Post])`. `Server.method_name(method)` is for log lines.
 - **An answer of its own**: a handler whose every success is a response it makes (a file, a
   redirect that sets a cookie, text a service fetches) is annotated
   `=> Try(Server.Response, Endpoint.Refusal)` and answers `Ok(Server.redirect(…))`. Its typed
@@ -121,6 +127,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   `api/` endpoints inside `(members)/`, and public pages outside.
 - A route file never names middleware; rocx refuses one that does.
 - `Middleware.make(|request, context, next!| …)` makes one; `a.then(b)` chains two.
+- `Middleware.when(|request, context| …, guard)` runs `guard` only where the predicate (which may
+  look things up) says: `Middleware.when(|request, _| Server.changes(request), limit)`. Use it
+  rather than an `if` around `Middleware.run!`.
 
 ## Pages and components
 
@@ -172,7 +181,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   timer that checks a flag on every tick.
 - A page reads its data with `Api.get_x(params).read!()` inside a memo. While the server renders,
   the read is answered in-process and the answer travels with the page, so hydrating fetches
-  nothing. A refusal fails the read for the nearest `<Errored>`; use `.send!({})` to get it as a
+  nothing. A refusal fails the read for the nearest `<Errored>`, whose fallback
+  (`|failure, retry!| …`) is given it as a value: match `Refused({ status: 404, .. })`, and show
+  `Errored.text(failure)` for the rest. Use `.send!({})` to get it as a
   value instead. `.with_query([("q", q!())])` asks it with a query, each pair encoded (never build
   one by hand); the page's own query is `use_search_params!({}).all!()`, read inside the memo.
 - **Data that changes**: hand components the memo's accessor (`data!`) and read it where it's

@@ -11,10 +11,10 @@ import ../../../../TaskForm
 ## (`params : { id : I64 }`, D-092): a path whose part isn't one is a 404 before this runs.
 get! : { request : Server.Request, params : { id : I64 }, context : Middlewares.Context } => Try(Tasks.Sheet, Endpoint.Refusal)
 get! = |{ params, context, .. }| {
-	list = Store.list!(params.id).map_err(Store.refusal)?
-	tasks = Store.tasks!(params.id).map_err(Store.refusal)?
-	people = Store.people!({}).map_err(Store.refusal)?
-	today = Store.today!({}).map_err(Store.refusal)?
+	list = Store.list!(params.id)?
+	tasks = Store.tasks!(params.id)?
+	people = Store.people!({})?
+	today = Store.today!({})?
 	Ok({ id: list.id, name: list.name, tasks, people, me: context.me, today })
 }
 
@@ -32,11 +32,11 @@ post! = |{ params, body, .. }| {
 	# Who it is for is checked here, against the team in the database: a form can't know.
 	known =
 		match body.assignee {
-			Ok(person) => Store.is_person!(person).map_err(Store.refusal)?
+			Ok(person) => Store.is_person!(person)?
 			Err(Missing) => Bool.True
 		}
 	if known {
-		Store.add!(params.id, body).map_err(Store.refusal)
+		Ok(Store.add!(params.id, body)?)
 	} else {
 		Err(Issues.refusal([{ field: "assignee", code: Custom("unknown", "Choose someone on the team"), message: "Choose someone on the team" }]))
 	}

@@ -63,18 +63,18 @@ Push := [].{
 	## The public key, `GET <api>/key` (`routes/push/key/+server.roc`, D-116), which a page subscribes
 	## with. 405 for a method but GET.
 	key_route! : Server.Request => Server.Response
-	key_route! = |request| taking!(request, ["GET"], |{}| key!({}))
+	key_route! = |request| taking!(request, [Get], |{}| key!({}))
 
 	## A subscription a page posts, `POST <api>/subscribe` (`routes/push/subscribe/+server.roc`),
 	## kept as `owner`'s: the app's id for the user (what the folder's middleware handed on, say), or
 	## "" for a visitor. 405 for a method but POST.
 	subscribe_route! : Server.Request, Str => Server.Response
-	subscribe_route! = |request, owner| taking!(request, ["POST"], |{}| subscribed!(request, owner))
+	subscribe_route! = |request, owner| taking!(request, [Post], |{}| subscribed!(request, owner))
 
 	## A subscription a page drops, `POST <api>/unsubscribe` (`routes/push/unsubscribe/+server.roc`),
 	## if it is `owner`'s. 405 for a method but POST.
 	unsubscribe_route! : Server.Request, Str => Server.Response
-	unsubscribe_route! = |request, owner| taking!(request, ["POST"], |{}| unsubscribed!(request, owner))
+	unsubscribe_route! = |request, owner| taking!(request, [Post], |{}| unsubscribed!(request, owner))
 
 	## The push plugin: the service worker at the
 	## site's root (`/push-sw.js`, so its scope is the whole site) and the page's script
@@ -240,9 +240,9 @@ Push := [].{
 }
 
 ## `answer!` for a request whose method is one of `methods` (GET takes HEAD too), else 405.
-taking! : Server.Request, List(Str), ({} => Server.Response) => Server.Response
+taking! : Server.Request, List(Server.Method), ({} => Server.Response) => Server.Response
 taking! = |request, methods, answer!| {
-	asked = if (request.method == "HEAD") "GET" else request.method
+	asked = if (request.method == Head) Get else request.method
 	if (methods.contains(asked)) answer!({}) else Endpoint.not_allowed(request, methods)
 }
 
@@ -325,11 +325,11 @@ dev_pair! = |{}|
 new_keys! : {} => Server.Response
 new_keys! = |{}| {
 	made = P256.generate!({})
-	Server.response(
-		200,
-		[{ name: "content-type", value: "text/plain; charset=utf-8" }, { name: "cache-control", value: "no-store" }],
-		"VAPID_PUBLIC_KEY=${Base64.url_encode(made.public_key)}\nVAPID_PRIVATE_KEY=${Base64.url_encode(made.private_key)}\n",
-	)
+	Server.response({
+		type: "text/plain; charset=utf-8",
+		headers: [{ name: "cache-control", value: "no-store" }],
+		body: Text("VAPID_PUBLIC_KEY=${Base64.url_encode(made.public_key)}\nVAPID_PRIVATE_KEY=${Base64.url_encode(made.private_key)}\n"),
+	})
 }
 
 ## `GET <at>/key`: the public key, as JSON, for the page to subscribe with.
@@ -371,10 +371,10 @@ unsubscribed! = |request, owner| {
 }
 
 json : Str -> Server.Response
-json = |text| Server.response(200, [{ name: "content-type", value: "application/json" }], text)
+json = |text| Server.response({ type: "application/json", body: Text(text) })
 
 refused : U16, Str -> Server.Response
-refused = |status, why| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], why)
+refused = |status, why| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(why) })
 
 ## What a VAPID pair that isn't one is said to be.
 not_a_pair : Str

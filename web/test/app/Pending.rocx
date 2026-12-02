@@ -34,9 +34,9 @@ Pending := [].{
 		(upstream!, set_upstream!) = create_signal!(Bool.False)
 		<div class="pending">
 			<p class="outside">{if (is_pending!(item!)) "pending" else "settled"}</p>
-			<Errored fallback={|problem, retry|
+			<Errored fallback={|failure, retry|
 				<p class="problem">
-					{problem} <button class="again" on:click={retry}>Again</button>
+					{Errored.text(failure)} <button class="again" on:click={retry}>Again</button>
 				</p>
 			}>
 				<Loading fallback={<p class="loading">Loading…</p>}>

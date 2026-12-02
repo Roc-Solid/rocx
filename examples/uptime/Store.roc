@@ -1,5 +1,4 @@
 import pf.Db
-import pf.Endpoint
 import pf.Http
 import pf.Time
 import Incident
@@ -40,17 +39,6 @@ Store := [].{
 
 	## A check, as a monitor's page lists it.
 	CheckRow : { at : Str, up : Bool, status : Db.Nullable(U64), latency_ms : U64, error : Str }
-
-	## What a route answers for a query that failed: a 404 for a row that isn't there, a failure
-	## (`Failed`) for the rest (the database's error, or the job queue's when it queued alerts), its
-	## details in the server's log (the platform's) rather than in the answer, a plain 500.
-	refused : [NotFound, DbErr(Str), BadRow(Str), JobErr(Str)] -> Endpoint.Refusal
-	refused = |problem|
-		match problem {
-			NotFound => NotFound
-			DbErr(why) | BadRow(why) => Failed(why)
-			JobErr(why) => Failed("a job wasn't queued: ${why}")
-		}
 
 	# ---- Checking ----
 

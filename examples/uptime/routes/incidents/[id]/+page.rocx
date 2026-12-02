@@ -30,7 +30,7 @@ view! = |{ params }| {
 			Refused(_, _) | Ended(_) => {}
 		}
 	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_api_live({}), heard!))
-	<Errored fallback={|why, _| <Missing why={why} what="incident" />}>
+	<Errored fallback={|failure, _| <Missing failure={failure} what="incident" />}>
 		<div class="incident-page">
 			<Title>{incident!().title} · Status</Title>
 			<p class="crumbs">

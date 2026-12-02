@@ -24,14 +24,7 @@ Middlewares := [].{
 	## endpoint sit outside its group, and so does the route that signs out (routes/auth/sign-out/), and
 	## the runtime's files are outside routes/: they are for anyone.
 	gate : Middleware({}, {})
-	gate = Middleware.make(
-		|request, context, next!|
-			if Session.open!({}) {
-				next!(request, context)
-			} else {
-				Middleware.run!(Middlewares.signed_in, request, context, next!)
-			},
-	)
+	gate = Middleware.when(|_, _| !Session.open!({}), Middlewares.signed_in)
 
 	## The tries at the password: ten at once, then one every six seconds, for all clients together
 	## (packages/guard's `Guard.rate_limit`, counted in the server's memory). Counted together, not by
@@ -47,7 +40,7 @@ Middlewares := [].{
 
 	## Logs each answer: its method, path, status and time (`Log.info!`), and what it said when it
 	## failed (`Log.error!`): the plain message the client got; why the database failed is the
-	## platform's line, logged as the handler answered `Failed(why)` (`Store.refusal`).
+	## platform's line, logged as the handler `?`ed the store's `DbErr` (D-208).
 	logged : Middleware({}, {})
 	logged = Middleware.make(
 		|request, context, next!| {
@@ -55,9 +48,9 @@ Middlewares := [].{
 			answer = next!(request, context)
 			ms = Time.now_millis!({}) - started
 			if answer.status >= 500 {
-				Log.error!("failed", { method: request.method, path: request.path, status: answer.status, ms, error: Server.body_text(answer) })
+				Log.error!("failed", { method: Server.method_name(request.method), path: request.path, status: answer.status, ms, error: Server.body_text(answer) })
 			} else {
-				Log.info!("answered", { method: request.method, path: request.path, status: answer.status, ms })
+				Log.info!("answered", { method: Server.method_name(request.method), path: request.path, status: answer.status, ms })
 			}
 			answer
 		},

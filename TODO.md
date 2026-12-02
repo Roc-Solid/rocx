@@ -215,12 +215,13 @@ and what is parked, with why.
   volume), and `traceparent` sent with outgoing requests to the app's own services; then sampling
   (a ratio, or errors kept), so a busy app sends less.
 - **The platform matches strings it should hold as unions** (AGENTS.md, "Match on unions, not
-  on strings"): `Server.Request.method` is a `Str` (web/platform/Server.roc:28), compared with
-  `"GET"`, `"POST"`, `"*"` in middlewares, packages and examples (about 35 places); a union
-  (`[Get, Head, Post, Put, Patch, Delete, Options, Other(Str)]`) is an API change, so discuss it
-  first. `Host.db_flavor!` answers a `Str` that Db.roc (199, 211) and Plugins.roc (330) each match:
-  one `Db.Flavor` decoded once. `Http.failed` (server/platform/Http.roc:190) tells `TimedOut` and
-  `TooLarge` by the host's error words: the host should answer a code.
+  on strings"): a plugin's early route (`Plugin`'s `early`, server/platform/Plugins.roc and
+  main.roc's `wanted`) names its method as text (`"GET"`, `"*"`), where a request's is a
+  `Server.Method` since D-208. `Host.db_flavor!` answers a `Str` that Db.roc (210) and
+  Plugins.roc (84, 88, 326) each match: one flavor decoded once.
+- **One error type for a store's queries** (D-208): examples/{tasks,board,plate,notes,uptime}'s
+  `Store.roc` each name `Problem : [NotFound, DbErr(Str), BadRow(Str)]`, what `Db.one!` answers; a
+  `Db.Problem` would be the one. A unique constraint's conflict as a 409 waits on D-207's option 5.
 - **The server's other limits** are in `server/README.md`, "Not yet": actors' timers set again at
   start, the x64 hosts never run here, D-057's interrupt told by a flag rather than by address.
 - **enhanced:src's next steps (D-125):** what `server/README.md`'s "Not yet" says it lacks (colour
@@ -470,6 +471,11 @@ and what is parked, with why.
   `aria-labelledby`'s text, nor a live region (`aria-live`) read out as it changes.
 
 ### The Roc compiler (the fork in `~/roc-fork`)
+
+- **A record update can't add a field** (record extension, `{ ..context, user: user }` where
+  `context` has no `user`): a middleware that hands on more than it was given copies the context's
+  fields by hand (site/Middlewares.roc:29, packages' example middlewares). A compiler feature Roc
+  doesn't have yet, not something to work around in rocx.
 
 - **The pin is `rocx-fixes-8`** (4abc379d9a, D-179): upstream's main at f79ae91d2f, not a nightly
   (the fixes go upstream as PRs against main), with the fork's fixes, each a two-commit branch (a

@@ -228,7 +228,7 @@ console_changes : Endpoint(c, {}, Events(Str))
 console_changes = Endpoint.local("GET", "/admin/jobs/api", |_, _, {}| Jobs.changes!({}))
 
 text : U16, Str -> Server.Response
-text = |status, body| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], body)
+text = |status, body| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(body) })
 
 ## A query's parameter (`run=abc&fails=2`), or "".
 param : Str, Str -> Str
@@ -286,20 +286,20 @@ route! : Server.Request, Str => Server.Response
 route! = |request, context| {
 	run = param(request.query, "run")
 	match (request.method, request.path) {
-		("GET", "/") => text(200, "Hello from Roc, natively.")
+		(Get, "/") => text(200, "Hello from Roc, natively.")
 		# packages/admin's tables admin, on the app's Postgres.
 		(_, path) if path == "/admin/db/api" or path.starts_with("/admin/db/api/") => tables_answer!(request, context)
-		("GET", "/context") => text(200, context)
-		("GET", "/echo") => text(200, "${request.method} ${request.path}?${request.query} ${Server.text_of(request)}")
+		(Get, "/context") => text(200, context)
+		(Get, "/echo") => text(200, "${Server.method_name(request.method)} ${request.path}?${request.query} ${Server.text_of(request)}")
 		# ---- The connection's address, as the host hands it over, and as `Server.request!` reads it again ----
-		("GET", "/peer") => text(200, "${request.peer} ${Server.request!({}).peer}")
-		("GET", "/peer-json") => Server.response(200, [{ name: "content-type", value: "application/json" }], "\"${request.peer}\"")
+		(Get, "/peer") => text(200, "${request.peer} ${Server.request!({}).peer}")
+		(Get, "/peer-json") => Server.response({ type: "application/json", body: Text("\"${request.peer}\"") })
 		(_, "/peer-page") => { status: 200, headers: [{ name: "x-page", value: "yes" }], body: Page(peer_page!) }
-		("POST", "/echo") => text(200, "${request.method} ${request.path} ${Server.text_of(request)}")
+		(Post, "/echo") => text(200, "${Server.method_name(request.method)} ${request.path} ${Server.text_of(request)}")
 		# ---- Bytes: a request's body as it came; an answer of bytes ----
-		("POST", "/bytes/echo") => Server.bytes(200, [{ name: "content-type", value: "application/octet-stream" }], request.body)
-		("POST", "/bytes/sha") => text(200, "${request.body.len().to_str()} ${Sha256.hex(request.body)}")
-		(_, "/bytes/counting") => Server.bytes(200, [{ name: "content-type", value: "application/octet-stream" }], counting(number(request.query, "size")))
+		(Post, "/bytes/echo") => Server.response({ type: "application/octet-stream", body: Bytes(request.body) })
+		(Post, "/bytes/sha") => text(200, "${request.body.len().to_str()} ${Sha256.hex(request.body)}")
+		(_, "/bytes/counting") => Server.response({ type: "application/octet-stream", body: Bytes(counting(number(request.query, "size"))) })
 		# ---- An endpoint's body: read as JSON or a form, or left as it came for its handler ----
 		(_, "/endpoint/upload") => Endpoint.respond!(upload_endpoint, request, {})
 		(_, "/endpoint/shout") => Endpoint.respond!(shout_endpoint, request, {})
@@ -317,31 +317,31 @@ route! = |request, context| {
 			upstream = { method: if (method.is_empty()) "GET" else method, url: param(request.query, "url"), headers: [{ name: "x-rocx", value: "yes" }].concat(passed) }
 			Server.forward(upstream, [{ name: "content-type", value: "video/mp4" }, { name: "cache-control", value: "private, max-age=60" }, { name: "set-cookie", value: "seen=1" }])
 		}
-		("GET", "/crash") => crash "on purpose"
-		("GET", "/overflow") => {
+		(Get, "/crash") => crash "on purpose"
+		(Get, "/overflow") => {
 			# A U64 below zero: Roc crashes rather than wrap.
 			taken : U64
 			taken = request.query.to_utf8().len()
 			text(200, (0.U64 - taken).to_str())
 		}
-		("GET", "/big") => {
+		(Get, "/big") => {
 			# Allocates a lot, then crashes: the host frees what the call held.
 			rows = strings(2000 + request.query.to_utf8().len(), [])
 			if (rows.len() > 10) crash "after allocating ${rows.len().to_str()} strings" else text(200, "")
 		}
-		("GET", "/now") => text(200, Time.now_millis!({}).to_str())
-		("GET", "/log") => {
+		(Get, "/now") => text(200, Time.now_millis!({}).to_str())
+		(Get, "/log") => {
 			Log.info!("a line from Roc", {})
 			text(200, "logged")
 		}
 		# ---- The log: events with fields, at each level ----
-		("GET", "/log/request") => {
+		(Get, "/log/request") => {
 			# A request's line as an app writes it (D-113): no message, its fields in any order.
 			Log.info!("", { status: 200.U64, method: "GET", body: "page", duration_ns: 12_345.U64, path: "/posts" })
 			Log.info!("timings", { quick_ns: 50.U64, wait_us: 1_500.U64, took_ms: 2_500.U64, lag_ms: 61_000.U64, ms: 3.U64 })
 			text(200, "logged")
 		}
-		("GET", "/log/fields") => {
+		(Get, "/log/fields") => {
 			Log.info!("an event from Roc", { path: request.path, count: 3.U64, ok: Bool.True, note: "two words", msg: "not the message", level: "not the level" })
 			# One field: `{ run }` alone would be a block (`run`), not a record.
 			Log.warn!("a warning from Roc", { run: run })
@@ -350,7 +350,7 @@ route! = |request, context| {
 			text(200, "logged")
 		}
 		# `lines` events, numbered, for the request `run`: the log keeps their order.
-		("GET", "/log/burst") => {
+		(Get, "/log/burst") => {
 			lines = number(request.query, "lines")
 			var $line = 1.U64
 			while $line <= lines {
@@ -359,7 +359,7 @@ route! = |request, context| {
 			}
 			text(200, "logged ${lines.to_str()}")
 		}
-		("GET", "/count") =>
+		(Get, "/count") =>
 		# A stream is a loop: send, sleep, round again.
 			Server.events(
 				Events.stream(
@@ -374,7 +374,7 @@ route! = |request, context| {
 					},
 				),
 			)
-		("GET", "/ticks") =>
+		(Get, "/ticks") =>
 		# Until the client goes (or ten thousand ticks): then `send!` says so, and `?` ends the
 		# loop.
 			Server.events(
@@ -390,8 +390,8 @@ route! = |request, context| {
 					},
 				),
 			)
-		("GET", "/list") => Server.events(Events.from_list(["a", "b", "c"], 5))
-		("GET", "/stream-crash") =>
+		(Get, "/list") => Server.events(Events.from_list(["a", "b", "c"], 5))
+		(Get, "/stream-crash") =>
 			Server.events(
 				Events.stream(
 					|{ send!, sleep! }| {
@@ -405,16 +405,16 @@ route! = |request, context| {
 
 		# ---- Calls that wait: each pauses, and holds no thread meanwhile (D-027) ----
 		# `Live.next!` with no topic to hear is a sleep: `ms` of quiet.
-		("GET", "/wait") => {
+		(Get, "/wait") => {
 			_ = Live.next!(number(request.query, "ms"))
 			text(200, "waited")
 		}
-		("GET", "/wait/crash") => {
+		(Get, "/wait/crash") => {
 			_ = Live.next!(number(request.query, "ms"))
 			crash "crash ${param(request.query, "id")} after waiting"
 		}
 		# A stream that says it is open, then waits `ms` (or until its client goes) before it ends.
-		("GET", "/wait/stream") => {
+		(Get, "/wait/stream") => {
 			ms = number(request.query, "ms")
 			Server.events(
 				Events.stream(
@@ -428,26 +428,26 @@ route! = |request, context| {
 			)
 		}
 		(_, "/wait/page") => page(waiting!)
-		("GET", "/wait/refuse") => Endpoint.respond!(refusing_endpoint, request, {})
-		("POST", "/wait/tcp") => {
+		(Get, "/wait/refuse") => Endpoint.respond!(refusing_endpoint, request, {})
+		(Post, "/wait/tcp") => {
 			_ = Live.next!(number(request.query, "ms"))
 			answered(tcp_round!(U16.from_str(param(request.query, "port")) ?? 0, param(request.query, "id")))
 		}
 		# A stack `n` calls deep: a large `n` overflows it.
-		("GET", "/deep") => text(200, deep(number(request.query, "n")).to_str())
+		(Get, "/deep") => text(200, deep(number(request.query, "n")).to_str())
 
 		# ---- Postgres ----
-		("POST", "/reset") =>
+		(Post, "/reset") =>
 			match Db.script!("truncate notes, job_log, flaky restart identity; delete from rocx_jobs") {
 				Ok(_) => text(200, "ready")
 				Err(DbErr(why)) => text(500, why)
 			}
-		("POST", "/notes") =>
+		(Post, "/notes") =>
 			match Db.run!("insert into notes (body, note) values ($1, $2)", [Text(Server.text_of(request)), if (request.query == "noted") Text("a note") else Null]) {
 				Ok(count) => text(201, "added ${count.to_str()}")
 				Err(DbErr(why)) => text(500, why)
 			}
-		("GET", "/notes") => {
+		(Get, "/notes") => {
 			found : Try(List({ id : I64, body : Str, note : Db.Nullable(Str) }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select id, body, note from notes order by id", [])
 			match found {
@@ -456,7 +456,7 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/note") => {
+		(Get, "/note") => {
 			found : Try(List({ body : Str }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select body from notes where id = $1", [Int(1)])
 			match found {
@@ -465,7 +465,7 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/notes/one") => {
+		(Get, "/notes/one") => {
 			# One row (`Db.one!`, D-096): the note `id`; with `id` 0 the first of them all; or none.
 			found : Try({ id : I64, body : Str, note : Db.Nullable(Str) }, [NotFound, DbErr(Str), BadRow(Str)])
 			found = Db.one!("select id, body, note from notes where id = $1 or $1 = 0 order by id", [Int(I64.from_str(param(request.query, "id")) ?? 0)])
@@ -476,7 +476,7 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/nullable") => {
+		(Get, "/nullable") => {
 			found : Try(List({ maybe : Str }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select null::text as maybe", [])
 			match found {
@@ -485,7 +485,7 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/nullable-marked") => {
+		(Get, "/nullable-marked") => {
 			# The old way of saying a column may be null, in its name: refused, with how to say it now.
 			found : Try(List({ maybe : Db.Nullable(Str) }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select null::text as \"maybe?\"", [])
@@ -495,7 +495,7 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/nullables") => {
+		(Get, "/nullables") => {
 			# Nulls and values in the same columns, nested in JSON too, and written back as JSON has them.
 			found : Try(List({ n : Db.Nullable(I64), tags : Db.Nullable(List(Str)), doc : Db.Nullable({ a : Db.Nullable(I64) }) }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select * from (values (1::int8, '[\"x\",\"y\"]'::jsonb, '{\"a\":null}'::jsonb), (null, null, null)) as t(n, tags, doc)", [])
@@ -505,13 +505,13 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/arrays") =>
+		(Get, "/arrays") =>
 			match arrays!({}) {
 				Ok(said) => text(200, said)
 				Err(DbErr(why)) => text(500, why)
 				Err(BadRow(why)) => text(500, why)
 			}
-		("GET", "/sleep") => {
+		(Get, "/sleep") => {
 			slept : Try(List({ done : I64 }), [DbErr(Str), BadRow(Str)])
 			slept = Db.all!("select 1::int8 as done from pg_sleep(0.3)", [])
 			match slept {
@@ -520,14 +520,14 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/bad-sql") =>
+		(Get, "/bad-sql") =>
 			match Db.run!("insert into nowhere values (1)", []) {
 				Ok(_) => text(200, "?")
 				Err(DbErr(why)) => text(500, why)
 			}
 
 		# ---- Transactions ----
-		("POST", "/tx/commit") => {
+		(Post, "/tx/commit") => {
 			done = Db.transaction!(
 				|{}| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("committed ${run}")])?
@@ -540,7 +540,7 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(500, why)
 			}
 		}
-		("POST", "/tx/rollback") => {
+		(Post, "/tx/rollback") => {
 			done = Db.transaction!(
 				|{}| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("rolled back ${run}")])?
@@ -553,7 +553,7 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(500, why)
 			}
 		}
-		("POST", "/tx/crash") => {
+		(Post, "/tx/crash") => {
 			done = Db.transaction!(
 				|{}| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("crashed ${run}")])?
@@ -565,7 +565,7 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(500, why)
 			}
 		}
-		("POST", "/tx/failing-statement") => {
+		(Post, "/tx/failing-statement") => {
 			done = Db.transaction!(
 				|{}| {
 					_ = Db.run!("insert into notes (body) values ($1)", [Text("before a bad statement ${run}")])?
@@ -578,7 +578,7 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(500, why)
 			}
 		}
-		("GET", "/tx/notes") => {
+		(Get, "/tx/notes") => {
 			found : Try(List({ body : Str }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select body from notes where body like $1 order by id", [Text("%${run}")])
 			match found {
@@ -593,7 +593,7 @@ route! = |request, context| {
 		# (its own error), `statement` (a failing statement, `?`d), `swallow` (a failing statement
 		# whose error it drops, then `Ok`) or `crash`. The outer body says how the inner ended, writes
 		# `after`, and ends as `outer` says: `ok` or `err`.
-		("POST", "/nested") => {
+		(Post, "/nested") => {
 			ends = param(request.query, "inner")
 			outcome = Db.transaction!(
 				|{}| {
@@ -633,13 +633,13 @@ route! = |request, context| {
 			}
 		}
 		# Three levels, each writing and telling `nested` its name (`deep!`); level `fail` errs.
-		("POST", "/nested/deep") =>
+		(Post, "/nested/deep") =>
 			match deep!(run, param(request.query, "payload"), number(request.query, "fail"), 1) {
 				Ok(said) => text(200, said)
 				Err(DbErr(why)) => text(200, "rolled back: ${why}")
 			}
 		# The marks a run's levels left, in the order they were written.
-		("GET", "/nested/marks") => {
+		(Get, "/nested/marks") => {
 			marks : Try(List({ label : Str }), [DbErr(Str), BadRow(Str)])
 			marks = Db.all!("select label from nested_marks where run = $1 order by id", [Text(run)])
 			match marks {
@@ -649,7 +649,7 @@ route! = |request, context| {
 			}
 		}
 		# What is told on `nested` for `ms` milliseconds, in order.
-		("GET", "/nested/listen") =>
+		(Get, "/nested/listen") =>
 			match Db.listen!("nested") {
 				Err(DbErr(why)) => text(500, why)
 				Ok({}) => {
@@ -674,7 +674,7 @@ route! = |request, context| {
 			}
 		# A job queued in a transaction (`<run>-kept`), and one queued in a level inside it that rolls
 		# back (`<run>-dropped`), the outer body going on: only the first is queued, and runs.
-		("POST", "/nested/job") => {
+		(Post, "/nested/job") => {
 			outcome = Db.transaction!(
 				|{}| {
 					Job.enqueue!(note_job, { run, said: "${run}-kept" }, {})?
@@ -698,7 +698,7 @@ route! = |request, context| {
 			}
 		}
 		# How many of a run's two jobs (`/nested/job`) are in the queue, and how many ran.
-		("GET", "/nested/jobs") => {
+		(Get, "/nested/jobs") => {
 			counts : Try(List({ queued_kept : I64, queued_dropped : I64, ran_kept : I64, ran_dropped : I64 }), [DbErr(Str), BadRow(Str)])
 			counts = Db.all!(
 				"select (select count(*) from rocx_jobs where input like $1) as queued_kept, (select count(*) from rocx_jobs where input like $2) as queued_dropped, (select count(*) from job_log where said like $3) as ran_kept, (select count(*) from job_log where said like $4) as ran_dropped",
@@ -714,7 +714,7 @@ route! = |request, context| {
 		# ---- Traces (D-199) ----
 		# Who the trace is for, a span with a span inside it that fails, and a line on the log in the
 		# first; answers the current span as text another call continues from.
-		("GET", "/trace/work") => {
+		(Get, "/trace/work") => {
 			Trace.baggage!([("enduser.id", Text("ada"))])
 			Trace.span!(
 				"work",
@@ -728,30 +728,30 @@ route! = |request, context| {
 			text(200, Trace.current!({}))
 		}
 		# A job queued in the request's trace, which opens a span of its own as it runs.
-		("POST", "/trace/job") =>
+		(Post, "/trace/job") =>
 			match Job.enqueue!(traced_job, { run: run }, {}) {
 				Ok({}) => text(202, Trace.current!({}))
 				Err(JobErr(why)) => text(500, why)
 			}
 		# The spans finished since the last time, as the tests read them.
-		("GET", "/trace/taken") => {
+		(Get, "/trace/taken") => {
 			taken = Trace.take!("test")
 			spans = taken.spans.map(|span| { trace_id: span.trace_id, span_id: span.span_id, parent_id: span.parent_id, name: span.name, error: span.error, took_ns: span.end_ns - span.start_ns, attributes: span.attributes.map(|(key, value)| { key: key, value: Trace.text(value) }) })
-			Server.response(200, [{ name: "content-type", value: "application/json" }], Json.to_str({ spans: spans, dropped: taken.dropped }))
+			Server.response({ type: "application/json", body: Text(Json.to_str({ spans: spans, dropped: taken.dropped })) })
 		}
 
 		# ---- Jobs ----
-		("POST", "/jobs/note") =>
+		(Post, "/jobs/note") =>
 			match Job.enqueue!(note_job, { run, said: Server.text_of(request) }, {}) {
 				Ok({}) => text(202, "queued")
 				Err(JobErr(why)) => text(500, why)
 			}
-		("POST", "/jobs/later") =>
+		(Post, "/jobs/later") =>
 			match Job.enqueue!(note_job, { run, said: "later" }, { when: At(Time.now_millis!({}) + 400) }) {
 				Ok({}) => text(202, "queued")
 				Err(JobErr(why)) => text(500, why)
 			}
-		("POST", "/jobs/flaky") => {
+		(Post, "/jobs/flaky") => {
 			fails : I64
 			fails = I64.from_str(param(request.query, "fails")) ?? 0
 			match Job.enqueue!(flaky_job, { run, fails }, {}) {
@@ -759,13 +759,13 @@ route! = |request, context| {
 				Err(JobErr(why)) => text(500, why)
 			}
 		}
-		("POST", "/jobs/crash") =>
+		(Post, "/jobs/crash") =>
 			# `{ when: Now }` says what `{}` leaves to the default (the other calls here).
 			match Job.enqueue!(crash_job, { run: run }, { when: Now }) {
 				Ok({}) => text(202, "queued")
 				Err(JobErr(why)) => text(500, why)
 			}
-		("POST", "/jobs/commit") => {
+		(Post, "/jobs/commit") => {
 			# One body `?`s Db and Job, with nothing mapped: the transaction's error is both (and
 			# any error of the app's own), and the caller matches each.
 			done = Db.transaction!(
@@ -781,7 +781,7 @@ route! = |request, context| {
 				Err(JobErr(why)) => text(500, why)
 			}
 		}
-		("POST", "/jobs/rollback") => {
+		(Post, "/jobs/rollback") => {
 			# A note and a job, then the app's own error (`Refused`), a statement that fails
 			# (`DbErr`), or the queue refusing a job in a transaction Postgres has aborted (`JobErr`):
 			# each rolls back what came before, and the caller matches each case.
@@ -808,7 +808,7 @@ route! = |request, context| {
 				Err(JobErr(why)) => text(500, "JobErr: ${why}")
 			}
 		}
-		("GET", "/jobs/log") => {
+		(Get, "/jobs/log") => {
 			found : Try(List({ kind : Str, said : Str }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select kind, said from job_log where said like $1 order by id", [Text("${run} %")])
 			match found {
@@ -817,7 +817,7 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("GET", "/jobs/state") => {
+		(Get, "/jobs/state") => {
 			found : Try(List({ state : Str, attempts : I32, error : Str }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select state, attempts, coalesce(last_error, '') as error from rocx_jobs where input like $1 order by id", [Text("%\"${run}\"%")])
 			match found {
@@ -827,28 +827,28 @@ route! = |request, context| {
 			}
 		}
 		# A job of a kind this app doesn't list, as another app sharing the database would queue.
-		("POST", "/jobs/foreign") =>
+		(Post, "/jobs/foreign") =>
 			match Db.run!("with queued as (insert into rocx_jobs (kind, input) values ('another-app', $1) returning id) select pg_notify('rocx_jobs', id::text) from queued", [Text("{\"run\":\"${run}\"}")]) {
 				Ok(_) => text(202, "queued")
 				Err(DbErr(why)) => text(500, why)
 			}
-		("DELETE", "/jobs/foreign") =>
+		(Delete, "/jobs/foreign") =>
 			match Db.run!("delete from rocx_jobs where kind = 'another-app' and input like $1", [Text("%\"${run}\"%")]) {
 				Ok(count) => text(200, count.to_str())
 				Err(DbErr(why)) => text(500, why)
 			}
-		("POST", "/jobs/twice") =>
+		(Post, "/jobs/twice") =>
 			match Job.enqueue!(twice_job, { run: run }, {}) {
 				Ok({}) => text(202, "queued")
 				Err(JobErr(why)) => text(500, why)
 			}
-		("POST", "/jobs/slow") =>
+		(Post, "/jobs/slow") =>
 			match Job.enqueue!(slow_job, { run, on: param(request.query, "on"), url: param(request.query, "url") }, {}) {
 				Ok({}) => text(202, "queued")
 				Err(JobErr(why)) => text(500, why)
 			}
 		# A note job with a key, now or `in` milliseconds: queued, or not (a pending one has the key).
-		("POST", "/jobs/keyed") =>
+		(Post, "/jobs/keyed") =>
 			match Job.enqueue_keyed!(note_job, { run, said: Server.text_of(request) }, { when: later!(request.query), key: param(request.query, "key") }) {
 				Ok(Queued) => text(202, "queued")
 				Ok(Exists) => text(200, "exists")
@@ -856,7 +856,7 @@ route! = |request, context| {
 			}
 		# A job of a kind no worker runs (`aged`), keyed `key`, in `state`, finished (or, queued,
 		# made) `age` milliseconds ago: what the sweep keeps or deletes.
-		("POST", "/jobs/aged") => {
+		(Post, "/jobs/aged") => {
 			state = param(request.query, "state")
 			age = I64.from_str(param(request.query, "age")) ?? 0
 			added = Db.run!(
@@ -868,17 +868,17 @@ route! = |request, context| {
 				Err(DbErr(why)) => text(500, why)
 			}
 		}
-		("POST", "/jobs/cancel") =>
+		(Post, "/jobs/cancel") =>
 			match Job.cancel!(param(request.query, "key")) {
 				Ok(count) => text(200, count.to_str())
 				Err(JobErr(why)) => text(500, why)
 			}
-		("POST", "/jobs/move") =>
+		(Post, "/jobs/move") =>
 			match Job.move!(param(request.query, "key"), later!(request.query)) {
 				Ok(count) => text(200, count.to_str())
 				Err(JobErr(why)) => text(500, why)
 			}
-		("GET", "/jobs/list") => {
+		(Get, "/jobs/list") => {
 			filter = {
 				state: param(request.query, "state"),
 				kind: param(request.query, "kind"),
@@ -890,19 +890,19 @@ route! = |request, context| {
 				Err(JobErr(why)) => text(500, why)
 			}
 		}
-		("GET", "/jobs/get") =>
+		(Get, "/jobs/get") =>
 			match Job.get!(I64.from_str(param(request.query, "id")) ?? 0) {
 				Ok(row) => text(200, described_job(row))
 				Err(NotFound) => text(404, "not found")
 				Err(JobErr(why)) => text(500, why)
 			}
-		("GET", "/jobs/counts") =>
+		(Get, "/jobs/counts") =>
 			match Job.counts!({}) {
 				Ok(counts) => text(200, Str.join_with(counts.map(|each| "${each.kind} ${each.state} ${each.count.to_str()}"), "\n"))
 				Err(JobErr(why)) => text(500, why)
 			}
 		# Postgres's backends still running the slow job's statement.
-		("GET", "/jobs/sleepers") => {
+		(Get, "/jobs/sleepers") => {
 			found : Try(List({ sleepers : I64 }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select count(*) as sleepers from pg_stat_activity where state = 'active' and query like '%pg_sleep(30)%' and pid <> pg_backend_pid()", [])
 			match found {
@@ -914,7 +914,7 @@ route! = |request, context| {
 		# The jobs console's handlers (packages/admin's `Jobs`), as its tree's endpoints answer them
 		# (D-167), behind a guard of its own: its data for a query (or, asked for its events, its
 		# stream of changes), an action, and one job.
-		("GET", "/admin/jobs/api") =>
+		(Get, "/admin/jobs/api") =>
 			Middleware.run!(
 				admins_only,
 				request,
@@ -926,8 +926,8 @@ route! = |request, context| {
 						Endpoint.respond!(console_view, passed, handed)
 					},
 			)
-		("POST", "/admin/jobs/api") => Middleware.run!(admins_only, request, context, |passed, handed| Endpoint.respond!(console_act, passed, handed))
-		("GET", "/admin/jobs/api/job") => Middleware.run!(admins_only, request, context, |passed, handed| Endpoint.respond!(console_job, passed, handed))
+		(Post, "/admin/jobs/api") => Middleware.run!(admins_only, request, context, |passed, handed| Endpoint.respond!(console_act, passed, handed))
+		(Get, "/admin/jobs/api/job") => Middleware.run!(admins_only, request, context, |passed, handed| Endpoint.respond!(console_job, passed, handed))
 		# The signed URLs of a file: or memory: bucket (packages/storage), on a route of the app's.
 		(_, "/_storage") => Storage.signed_route!(request, "STORAGE_URL")
 		# Signed links at a path of the app's choosing (`signed_url!`'s `at`).
@@ -936,7 +936,7 @@ route! = |request, context| {
 		(_, "/fixture/shout") => Fixture.shout_route!(request)
 		(_, "/fixture/state") => Fixture.state_route!(request)
 		(_, "/fixture/migrated") => Fixture.migrated_route!(request)
-		("GET", "/jobs/ticks") => {
+		(Get, "/jobs/ticks") => {
 			found : Try(List({ ticks : I64 }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select count(*) as ticks from job_log where kind = 'tick'", [])
 			match found {
@@ -947,12 +947,12 @@ route! = |request, context| {
 		}
 
 		# ---- Email ----
-		("POST", "/mail") =>
+		(Post, "/mail") =>
 			match Email.send!({ to: param(request.query, "to"), subject: "Hello ${run}", text: Server.text_of(request), html: "<p>${Server.text_of(request)}</p>" }) {
 				Ok({}) => text(200, "sent")
 				Err(EmailErr(why)) => text(500, why)
 			}
-		("POST", "/mail/more") => {
+		(Post, "/mail/more") => {
 			# Text alone (no html), to several, with Cc, Bcc, Reply-To and headers of its own
 			# (`header=Name:value`), each from the query.
 			headers = params(request.query, "header").map(
@@ -967,14 +967,14 @@ route! = |request, context| {
 				Err(EmailErr(why)) => text(500, why)
 			}
 		}
-		("POST", "/jobs/mail") =>
+		(Post, "/jobs/mail") =>
 			match Job.enqueue!(mail_job, { to: param(request.query, "to"), run }, {}) {
 				Ok({}) => text(202, "queued")
 				Err(JobErr(why)) => text(500, why)
 			}
 
 		# ---- Live ----
-		("GET", "/online") =>
+		(Get, "/online") =>
 		# Who is here: this stream counts until it ends, and hears when others come and go.
 			Server.events(
 				Events.stream(
@@ -989,8 +989,8 @@ route! = |request, context| {
 					},
 				),
 			)
-		("GET", "/online/count") => text(200, Live.count!("online").to_str())
-		("GET", "/shouts") =>
+		(Get, "/online/count") => text(200, Live.count!("online").to_str())
+		(Get, "/shouts") =>
 			Server.events(
 				Events.stream(
 					|{ send!, .. }| {
@@ -1010,17 +1010,17 @@ route! = |request, context| {
 					},
 				),
 			)
-		("POST", "/shout") => {
+		(Post, "/shout") => {
 			Live.publish!("shouts", Server.text_of(request))
 			text(200, "shouted")
 		}
 
 		# ---- Channels: published from a request (a job or an actor would do the same) ----
-		("POST", "/news/publish") => {
+		(Post, "/news/publish") => {
 			Endpoint.publish!(org_news(param(request.query, "org")), { title: param(request.query, "title"), n: number(request.query, "n") })
 			text(200, "published")
 		}
-		("POST", "/news/flood") => {
+		(Post, "/news/flood") => {
 			# `count` messages of `size` bytes, as fast as they go: ordered, or latest-wins (one key).
 			news = org_news(param(request.query, "org"))
 			filler = Str.repeat("x", number(request.query, "size"))
@@ -1033,33 +1033,33 @@ route! = |request, context| {
 			}
 			text(200, "flooded")
 		}
-		("POST", "/clock/publish") => {
+		(Post, "/clock/publish") => {
 			Endpoint.publish!(clock, Time.now_millis!({}))
 			text(200, "published")
 		}
 
 		# ---- Actors ----
-		("POST", "/actors/boom") => answered_actor(Counter.boom.ask!(run, {}))
-		("POST", "/actors/self") => answered_actor(Mirror.itself.ask!(run, run))
-		("POST", "/actors/relay") => answered_actor(Mirror.relay.ask!(run, run))
-		("POST", "/actors/cycle") => answered_actor(Mirror.cycle.ask!(run, run))
-		("POST", "/actors/tell") => {
+		(Post, "/actors/boom") => answered_actor(Counter.boom.ask!(run, {}))
+		(Post, "/actors/self") => answered_actor(Mirror.itself.ask!(run, run))
+		(Post, "/actors/relay") => answered_actor(Mirror.relay.ask!(run, run))
+		(Post, "/actors/cycle") => answered_actor(Mirror.cycle.ask!(run, run))
+		(Post, "/actors/tell") => {
 			Counter.add.tell!(run, I64.from_str(param(request.query, "by")) ?? 1)
 			text(200, "told")
 		}
-		("POST", "/actors/later") => {
+		(Post, "/actors/later") => {
 			ms = U64.from_str(param(request.query, "ms")) ?? 100
 			timer = Counter.add.tell_after!(run, ms, I64.from_str(param(request.query, "by")) ?? 1)
 			text(200, timer.to_str())
 		}
-		("POST", "/actors/cancel") => {
+		(Post, "/actors/cancel") => {
 			Actor.cancel!(U64.from_str(param(request.query, "timer")) ?? 0)
 			text(200, "cancelled")
 		}
 		# The counter's turn taking `ms` milliseconds (Postgres sleeps): what is sent meanwhile waits.
-		("POST", "/actors/nap") => answered_actor(Counter.nap.ask!(run, I64.from_str(param(request.query, "ms")) ?? 100))
+		(Post, "/actors/nap") => answered_actor(Counter.nap.ask!(run, I64.from_str(param(request.query, "ms")) ?? 100))
 		# The timers kept for the counter called `run` (D-057).
-		("GET", "/actors/timers") => {
+		(Get, "/actors/timers") => {
 			kept : Try(List({ timers : I64 }), [DbErr(Str), BadRow(Str)])
 			kept = Db.all!("select count(*) as timers from rocx_actor_timers where key = $1", [Text(run)])
 			match kept {
@@ -1068,36 +1068,36 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
-		("POST", "/actors/wrong") => answered_actor(stale_add.ask!(run, "to what?"))
-		("POST", "/actors/missing") => answered_actor(counter_reset.ask!(run, {}))
-		("POST", "/actors/wrong-tell") => {
+		(Post, "/actors/wrong") => answered_actor(stale_add.ask!(run, "to what?"))
+		(Post, "/actors/missing") => answered_actor(counter_reset.ask!(run, {}))
+		(Post, "/actors/wrong-tell") => {
 			stale_add.tell!(run, "to what?")
 			text(200, "told")
 		}
-		("POST", "/actors/ghost") => answered_actor(Ghost.add.ask!(run, 1))
-		("POST", "/actors/tick/start") => answered_actor(Ticker.start.ask!(run, U64.from_str(param(request.query, "ms")) ?? 20))
-		("POST", "/actors/tick/stop") => answered_actor(Ticker.stop.ask!(run, {}))
-		("GET", "/actors/tick") => answered_actor(Ticker.ticks.ask!(run, {}))
-		("POST", "/actors/poke") =>
+		(Post, "/actors/ghost") => answered_actor(Ghost.add.ask!(run, 1))
+		(Post, "/actors/tick/start") => answered_actor(Ticker.start.ask!(run, U64.from_str(param(request.query, "ms")) ?? 20))
+		(Post, "/actors/tick/stop") => answered_actor(Ticker.stop.ask!(run, {}))
+		(Get, "/actors/tick") => answered_actor(Ticker.ticks.ask!(run, {}))
+		(Post, "/actors/poke") =>
 			# The counter's state, written to Postgres behind its back: an actor that is awake keeps
 			# the state it has; one let go reads this when it wakes.
 			match Db.run!("update rocx_actors set state = $1 where kind = 'counter' and key = $2", [Text("{\"count\":${param(request.query, "count")}}"), Text(run)]) {
 				Ok(_) => text(200, "poked")
 				Err(DbErr(why)) => text(500, why)
 			}
-		("POST", path) if path.starts_with("/actors/count/") => {
+		(Post, path) if path.starts_with("/actors/count/") => {
 			by : I64
 			by = I64.from_str(param(request.query, "by")) ?? 1
 			answered_actor(Counter.add.ask!(after(path, "/actors/count/"), by))
 		}
-		("GET", path) if path.starts_with("/actors/count/") => answered_actor(Counter.get.ask!(after(path, "/actors/count/"), {}))
+		(Get, path) if path.starts_with("/actors/count/") => answered_actor(Counter.get.ask!(after(path, "/actors/count/"), {}))
 
 		# ---- Endpoint reads: a page reads GET endpoints as the server renders it (D-023) ----
-		("GET", "/reads") if !Server.wants_html(request) => Endpoint.respond!(reads_endpoint, request, {})
+		(Get, "/reads") if !Server.wants_html(request) => Endpoint.respond!(reads_endpoint, request, {})
 		(_, "/reads") => page(reading!)
-		("GET", "/reads/member") => Middleware.run!(gate, request, { started: context }, |passed, handed| Endpoint.respond!(member_endpoint, passed, handed))
-		("GET", "/reads/missing") => Endpoint.respond!(missing_endpoint, request, {})
-		("GET", "/reads/flash") => Endpoint.respond!(flash_endpoint, request, {})
+		(Get, "/reads/member") => Middleware.run!(gate, request, { started: context }, |passed, handed| Endpoint.respond!(member_endpoint, passed, handed))
+		(Get, "/reads/missing") => Endpoint.respond!(missing_endpoint, request, {})
+		(Get, "/reads/flash") => Endpoint.respond!(flash_endpoint, request, {})
 		(_, "/reads-gated") => { status: 200, headers: [{ name: "x-page", value: "yes" }], body: Page(read_gated!) }
 		(_, "/reads-flash") => page(read_flash!)
 
@@ -1121,21 +1121,21 @@ route! = |request, context| {
 		# ---- Form actions: a plain form's post comes back to its page with a flash ----
 		(_, "/flash/join") => Endpoint.respond!(join_endpoint, request, {})
 		(_, "/flash/away") => Endpoint.respond!(away_endpoint, request, {})
-		("GET", "/flash/page") => page(joining!)
-		("GET", "/flash/sign-in") => page(signing_in!)
+		(Get, "/flash/page") => page(joining!)
+		(Get, "/flash/sign-in") => page(signing_in!)
 
 		# ---- TCP ----
-		("POST", "/tcp") =>
+		(Post, "/tcp") =>
 			match tcp_round!(U16.from_str(param(request.query, "port")) ?? 0, Server.text_of(request)) {
 				Ok(said) => text(200, said)
 				Err(why) => text(500, why)
 			}
-		("POST", "/tcp-within") =>
+		(Post, "/tcp-within") =>
 			match tcp_within!(U16.from_str(param(request.query, "port")) ?? 0) {
 				Ok(said) => text(200, said)
 				Err(why) => text(500, why)
 			}
-		("POST", "/tcp-left-open") =>
+		(Post, "/tcp-left-open") =>
 		# Connects and writes, and never closes: the host closes it when this call ends.
 			match Tcp.connect!("127.0.0.1", U16.from_str(param(request.query, "port")) ?? 0) {
 				Ok(tcp) => {
@@ -1146,7 +1146,7 @@ route! = |request, context| {
 			}
 
 		# ---- HTTP: requests to other servers ----
-		("POST", "/http") => {
+		(Post, "/http") => {
 			# `url`, asked with `Http.fetch!`: `method` (GET unless it says), a header of its own and a
 			# token, a `content-type` if `type` says one, query pairs if `query=yes`, the body `send`
 			# says, and `timeout`, `max`, `follow=no` and `proxy` (`direct`, or a URL) if given (the
@@ -1177,7 +1177,7 @@ route! = |request, context| {
 				}
 			answered_fetch(Http.fetch!(param(asked, "url"), proxied))
 		}
-		("POST", "/http/chunks") => {
+		(Post, "/http/chunks") => {
 			# `url`'s answer a chunk at a time (`Http.fetch_chunks!`): its status, how many chunks came
 			# and what they said; `stop` ends it after that many, `crash` crashes there, `timeout` and
 			# `max` as `/http`'s (no limits if not given).
@@ -1203,13 +1203,13 @@ route! = |request, context| {
 				Err(HttpErr(why)) => text(502, "no answer: ${why}")
 			}
 		}
-		("POST", "/http/plain") =>
+		(Post, "/http/plain") =>
 		# `Http.fetch!(url, {})`: a GET, with every default.
 			match Http.fetch!(param(request.query, "url"), {}) {
 				Ok(res) => text(200, "${res.status.to_str()} ${if (res.ok) "ok" else "not ok"}\n${res.text()}")
 				Err(_) => text(502, "no answer")
 			}
-		("POST", "/http/json") => {
+		(Post, "/http/json") => {
 			# A forecast read as JSON of a type: what it says, or why it isn't that.
 			match weather!(param(request.query, "url")) {
 				Ok({ tomorrow, high }) => text(200, "${tomorrow} ${high.to_str()}")
@@ -1217,7 +1217,7 @@ route! = |request, context| {
 				Err(_) => text(502, "no answer")
 			}
 		}
-		("POST", "/http/bytes") =>
+		(Post, "/http/bytes") =>
 		# Bytes each way: these sent, and the answer's as numbers.
 			match Http.fetch!(param(request.query, "url"), { method: Put, headers: [{ name: "content-type", value: "application/octet-stream" }], body: Http.bytes([0, 255, 13, 10, 128]) }) {
 				Ok(response) => text(200, numbers(response.bytes()))
@@ -1225,33 +1225,33 @@ route! = |request, context| {
 			}
 
 		# ---- The environment ----
-		("GET", "/env") =>
+		(Get, "/env") =>
 			match Env.var!(param(request.query, "name")) {
 				Ok(value) => text(200, "found ${value}")
 				Err(NotFound) => text(200, "not found")
 			}
-		("GET", "/env/dev") => text(200, if (Env.dev!({})) "dev" else "not dev")
-		("GET", "/env/public-url") => text(200, Env.public_url!({}))
-		("POST", "/jobs/env") =>
+		(Get, "/env/dev") => text(200, if (Env.dev!({})) "dev" else "not dev")
+		(Get, "/env/public-url") => text(200, Env.public_url!({}))
+		(Post, "/jobs/env") =>
 			match Job.enqueue!(env_job, { run, name: param(request.query, "name") }, {}) {
 				Ok({}) => text(202, "queued")
 				Err(JobErr(why)) => text(500, why)
 			}
 
 		# ---- AES-GCM, random bytes ----
-		("POST", "/aes/seal") =>
+		(Post, "/aes/seal") =>
 		# Bytes as numbers, `1,2,3`, each way: the key in the query, what to seal the body.
 			match AesGcm.seal!(from_numbers(param(request.query, "key")), request.body) {
 				Ok(sealed) => text(200, numbers(sealed))
 				Err(BadKey) => text(400, "BadKey")
 			}
-		("POST", "/aes/open") =>
+		(Post, "/aes/open") =>
 			match AesGcm.open!(from_numbers(param(request.query, "key")), from_numbers(Server.text_of(request))) {
 				Ok(opened) => text(200, Str.from_utf8_lossy(opened))
 				Err(BadKey) => text(400, "BadKey")
 				Err(Forged) => text(400, "Forged")
 			}
-		("POST", "/aes/seal-with-nonce") =>
+		(Post, "/aes/seal-with-nonce") =>
 		# The key and the nonce in the query, as numbers; what to seal the body.
 			match AesGcm.seal_with_nonce!(from_numbers(param(request.query, "key")), from_numbers(param(request.query, "nonce")), request.body) {
 				Ok(sealed) => text(200, numbers(sealed))
@@ -1260,24 +1260,24 @@ route! = |request, context| {
 			}
 
 		# ---- P-256: ECDH with a key pair of its own, ES256 ----
-		("POST", "/p256/ecdh") =>
+		(Post, "/p256/ecdh") =>
 		# The peer's public key, as numbers, the body: the host's public key and the secret, a line each.
 			match P256.ecdh!(from_numbers(Server.text_of(request))) {
 				Ok({ public_key, secret }) => text(200, "${numbers(public_key)}\n${numbers(secret)}")
 				Err(BadKey) => text(400, "BadKey")
 			}
-		("POST", "/p256/generate") => {
+		(Post, "/p256/generate") => {
 			# A new pair: its public key and its private key, as numbers, a line each.
 			{ public_key, private_key } = P256.generate!({})
 			text(200, "${numbers(public_key)}\n${numbers(private_key)}")
 		}
-		("POST", "/p256/sign") =>
+		(Post, "/p256/sign") =>
 		# The keys in the query, as numbers; the message the body.
 			match P256.sign!(from_numbers(param(request.query, "private")), from_numbers(param(request.query, "public")), request.body) {
 				Ok(signature) => text(200, numbers(signature))
 				Err(BadKey) => text(400, "BadKey")
 			}
-		("POST", "/crypto") =>
+		(Post, "/crypto") =>
 		# The crypto written in Roc, compiled: the body's SHA-256, its HMAC and an HKDF under the
 		# key (hex, in the query), its Base64; and whether each decodes to what was encoded.
 			match Hex.decode(param(request.query, "key")) {
@@ -1292,13 +1292,13 @@ route! = |request, context| {
 					text(200, Str.join_with(said, "\n"))
 				}
 			}
-		("GET", "/random") => text(200, numbers(Random.bytes!(U64.from_str(param(request.query, "count")) ?? 0)))
+		(Get, "/random") => text(200, numbers(Random.bytes!(U64.from_str(param(request.query, "count")) ?? 0)))
 
 		# ---- Storage: packages/storage, in the bucket STORAGE_URL names (`stored!`) ----
 		(_, path) if path.starts_with("/storage/") => stored!(request)
 
 		# ---- An interval set after the start: refused (D-151) ----
-		("GET", "/intervals/late") => {
+		(Get, "/intervals/late") => {
 			_ = Process.set_interval!(1000, || {})
 			text(200, "set")
 		}
@@ -1307,7 +1307,7 @@ route! = |request, context| {
 		(_, path) if path.starts_with("/kv/") => kept!(request)
 
 		# ---- Cookies: each kind the platform writes ----
-		("GET", "/cookies") => {
+		(Get, "/cookies") => {
 			given = Server.redirect("/")
 			plain = Server.with_cookie(given, "plain", "a b;c")
 			lasting = Server.set_cookie(plain, "__Host-session", "token", { ..Server.cookie_defaults, secure: Bool.True, max_age_s: 30 * 86_400 })
@@ -1318,45 +1318,45 @@ route! = |request, context| {
 		}
 
 		# ---- What the docs show (Samples.roc), run ----
-		("GET", "/samples/forecast") =>
+		(Get, "/samples/forecast") =>
 			match Samples.forecast!(param(request.query, "api"), param(request.query, "city")) {
 				Ok(said) => text(200, said.tomorrow)
 				Err(Refused(status)) => text(502, "refused: ${status.to_str()}")
 				Err(InvalidJson(_)) => text(502, "not a forecast")
 				Err(_) => text(504, "no answer")
 			}
-		("POST", "/samples/order") =>
+		(Post, "/samples/order") =>
 			match Samples.order!(param(request.query, "shop"), param(request.query, "token"), { item: "tea", count: 2 }) {
 				Ok(id) => text(200, "ordered and cancelled ${id}")
 				Err(Refused(status)) => text(502, "refused: ${status.to_str()}")
 				Err(InvalidJson(_)) => text(502, "no order id")
 				Err(_) => text(504, "no answer")
 			}
-		("GET", "/samples/preview") =>
+		(Get, "/samples/preview") =>
 			match Samples.preview!(param(request.query, "url")) {
 				Ok(answer) => text(200, "${answer.status.to_str()} ${answer.header("location") ?? "-"}")
 				Err(TooLarge) => text(502, "too large")
 				Err(_) => text(504, "no answer")
 			}
-		("GET", "/samples/lines") =>
+		(Get, "/samples/lines") =>
 			match Samples.lines!(param(request.query, "url")) {
 				Ok(count) => text(200, "${count.to_str()} lines")
 				Err(Stopped(Refused(status))) => text(502, "refused: ${status.to_str()}")
 				Err(_) => text(504, "no answer")
 			}
-		("GET", "/samples/partner") =>
+		(Get, "/samples/partner") =>
 			match Samples.partner!(param(request.query, "url")) {
 				Ok(answer) => text(200, "${answer.status.to_str()} ${answer.text()}")
 				Err(HttpErr(why)) => text(502, why)
 				Err(_) => text(504, "no answer")
 			}
-		("POST", "/samples/orders") =>
+		(Post, "/samples/orders") =>
 			match Samples.place_order!(param(request.query, "customer"), I64.from_str(param(request.query, "total")) ?? 0) {
 				Ok(said) => text(200, said)
 				Err(DbErr(why)) => text(500, why)
 			}
 		# A customer's orders and points: `orders 500,5000; points 50`.
-		("GET", "/samples/orders") => {
+		(Get, "/samples/orders") => {
 			customer = param(request.query, "customer")
 			orders : Try(List({ total : I64 }), [DbErr(Str), BadRow(Str)])
 			orders = Db.all!("select total from orders where customer = $1 order by id", [Text(customer)])
@@ -1368,62 +1368,62 @@ route! = |request, context| {
 				(Err(BadRow(why)), _) | (_, Err(BadRow(why))) => text(500, why)
 			}
 		}
-		("GET", "/samples/origin") => text(200, Samples.origin!({}))
-		("POST", "/samples/dev") => Samples.dev_sign_in!(Server.text_of(request))
-		("GET", "/samples/token") => text(200, "${Samples.token!({})} ${Samples.digest(param(request.query, "of"))}")
-		("GET", "/samples/link") => text(200, Samples.signed_link!(param(request.query, "member"), number(request.query, "until")))
-		("GET", "/samples/link/check") =>
+		(Get, "/samples/origin") => text(200, Samples.origin!({}))
+		(Post, "/samples/dev") => Samples.dev_sign_in!(Server.text_of(request))
+		(Get, "/samples/token") => text(200, "${Samples.token!({})} ${Samples.digest(param(request.query, "of"))}")
+		(Get, "/samples/link") => text(200, Samples.signed_link!(param(request.query, "member"), number(request.query, "until")))
+		(Get, "/samples/link/check") =>
 			match Samples.link_member!(param(request.query, "link"), number(request.query, "now")) {
 				Ok(member) => text(200, member)
 				Err(BadLink) => text(403, "BadLink")
 				Err(Expired) => text(410, "Expired")
 			}
-		("POST", "/samples/seal") =>
+		(Post, "/samples/seal") =>
 			match Samples.seal!(Server.text_of(request)) {
 				Ok(kept) => text(200, kept)
 				Err(BadKey) => text(500, "BadKey")
 			}
-		("POST", "/samples/es256") =>
+		(Post, "/samples/es256") =>
 			match Samples.es256_token!(Server.text_of(request), Base64.url_decode(param(request.query, "private")) ?? [], Base64.url_decode(param(request.query, "public")) ?? []) {
 				Ok(token) => text(200, token)
 				Err(BadKey) => text(400, "BadKey")
 			}
-		("POST", "/samples/unseal") =>
+		(Post, "/samples/unseal") =>
 			match Samples.unseal!(Server.text_of(request)) {
 				Ok(secret) => text(200, secret)
 				Err(Forged) => text(400, "Forged")
 				Err(_) => text(400, "unreadable")
 			}
-		("PUT", "/samples/avatar") => answered_storage(Samples.save_avatar!(param(request.query, "member"), request), |{}| "saved")
-		("GET", "/samples/avatar") => answered_storage(Samples.avatar_size!(param(request.query, "member")), |said| said)
-		("POST", "/samples/avatar/take") => answered_storage(Samples.take_avatar!(param(request.query, "member")), |bytes| Str.from_utf8_lossy(bytes))
-		("GET", "/samples/upload-link") =>
+		(Put, "/samples/avatar") => answered_storage(Samples.save_avatar!(param(request.query, "member"), request), |{}| "saved")
+		(Get, "/samples/avatar") => answered_storage(Samples.avatar_size!(param(request.query, "member")), |said| said)
+		(Post, "/samples/avatar/take") => answered_storage(Samples.take_avatar!(param(request.query, "member")), |bytes| Str.from_utf8_lossy(bytes))
+		(Get, "/samples/upload-link") =>
 			match Samples.upload_link!(param(request.query, "key")) {
 				Ok(url) => text(200, url)
 				Err(_) => text(503, "no link")
 			}
-		("POST", "/samples/parts") => answered_storage(Samples.save_in_parts!(param(request.query, "key"), [request.body]), |{}| "saved")
+		(Post, "/samples/parts") => answered_storage(Samples.save_in_parts!(param(request.query, "key"), [request.body]), |{}| "saved")
 		(_, "/samples/video") => Samples.serve_video!(param(request.query, "key"), request)
 		(_, "/samples/video/whole") => Samples.serve_whole!(param(request.query, "key"), request)
-		("POST", "/samples/digest") => Samples.upload_digest(request)
+		(Post, "/samples/digest") => Samples.upload_digest(request)
 		(_, "/samples/cdn") => Samples.from_cdn(request, param(request.query, "url"))
-		("POST", "/samples/try") => text(200, if (Samples.may_try!(param(request.query, "address"))) "go on" else "wait")
-		("POST", "/samples/sign-in") => text(200, Samples.begin_sign_in!({}))
-		("GET", "/samples/sign-in/back") =>
+		(Post, "/samples/try") => text(200, if (Samples.may_try!(param(request.query, "address"))) "go on" else "wait")
+		(Post, "/samples/sign-in") => text(200, Samples.begin_sign_in!({}))
+		(Get, "/samples/sign-in/back") =>
 			match Samples.finish_sign_in!(param(request.query, "state")) {
 				Ok({}) => text(200, "signed in")
 				Err(UnknownState) => text(400, "UnknownState")
 			}
-		("GET", "/samples/cookies") => Samples.signed_out(Samples.reviewing(Samples.signed_in(text(200, "cookies"), "token"), "review", 1_795_000_000_000))
+		(Get, "/samples/cookies") => Samples.signed_out(Samples.reviewing(Samples.signed_in(text(200, "cookies"), "token"), "review", 1_795_000_000_000))
 
 		# ---- The probes' endpoints, which its pages read ----
-		("GET", path) if path.starts_with("/probe/shout/") => Endpoint.respond!(shout_at(""), request, {})
-		("GET", "/probe/member") => Middleware.run!(members_only, request, { started: context }, |passed, handed| Endpoint.respond!(member_probe, passed, handed))
-		("GET", "/probe/signed_in") => Middleware.run!(gate, request, { started: context }, |passed, handed| Endpoint.respond!(signed_in_probe, passed, handed))
-		("POST", "/probe/measure") => Endpoint.respond!(measure_endpoint, request, {})
-		("POST", "/probe/length") => Endpoint.respond!(length_endpoint, request, {})
-		("POST", "/probe/award") => Middleware.run!(badged, request, { started: context }, |passed, handed| Endpoint.respond!(award_endpoint, passed, handed))
-		("POST", "/probe/relay") => Endpoint.respond!(relay_endpoint, request, {})
+		(Get, path) if path.starts_with("/probe/shout/") => Endpoint.respond!(shout_at(""), request, {})
+		(Get, "/probe/member") => Middleware.run!(members_only, request, { started: context }, |passed, handed| Endpoint.respond!(member_probe, passed, handed))
+		(Get, "/probe/signed_in") => Middleware.run!(gate, request, { started: context }, |passed, handed| Endpoint.respond!(signed_in_probe, passed, handed))
+		(Post, "/probe/measure") => Endpoint.respond!(measure_endpoint, request, {})
+		(Post, "/probe/length") => Endpoint.respond!(length_endpoint, request, {})
+		(Post, "/probe/award") => Middleware.run!(badged, request, { started: context }, |passed, handed| Endpoint.respond!(award_endpoint, passed, handed))
+		(Post, "/probe/relay") => Endpoint.respond!(relay_endpoint, request, {})
 
 		_ => text(404, "No page at ${request.path}.")
 	}
@@ -1464,13 +1464,13 @@ tables_answer! = |request, context| {
 	at = "/admin/db"
 	parts = request.path.drop_prefix("${at}/api").split_on("/").keep_if(|part| !part.is_empty())
 	match (request.method, parts) {
-		("GET", []) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
-		("GET", [table]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
-		("GET", [table, "new"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
-		("POST", [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
-		("GET", [table, "row"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
-		("POST", [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
-		("POST", [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Get, []) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
+		(Get, [table]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
+		(Get, [table, "new"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
+		(Post, [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Get, [table, "row"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
+		(Post, [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Post, [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
 		_ => Server.refused(404, "nothing at ${request.path}")
 	}
 }
@@ -1618,29 +1618,29 @@ stored! = |request|
 in_bucket! : Storage.Bucket, Server.Request => Server.Response
 in_bucket! = |bucket, request|
 	match (request.method, request.path) {
-		("POST", "/storage/put") => {
+		(Post, "/storage/put") => {
 			bytes = if (param(request.query, "as") == "numbers") from_numbers(Server.text_of(request)) else request.body
 			answered_storage(Storage.put!(bucket, param(request.query, "key"), bytes, { content_type: param(request.query, "type") }), |{}| "stored")
 		}
-		("POST", "/storage/fill") =>
+		(Post, "/storage/fill") =>
 		# `size` bytes, each `fill`: an object larger than a request's body carries well as numbers.
 			answered_storage(Storage.put!(bucket, param(request.query, "key"), filled(request.query), { content_type: "application/octet-stream" }), |{}| "stored")
-		("GET", "/storage/get") => answered_storage(Storage.get!(bucket, param(request.query, "key")), |bytes| shown_bytes(request.query, bytes))
-		("GET", "/storage/sha") => answered_storage(Storage.get!(bucket, param(request.query, "key")), |bytes| Sha256.hex(bytes))
-		("GET", "/storage/range") => {
+		(Get, "/storage/get") => answered_storage(Storage.get!(bucket, param(request.query, "key")), |bytes| shown_bytes(request.query, bytes))
+		(Get, "/storage/sha") => answered_storage(Storage.get!(bucket, param(request.query, "key")), |bytes| Sha256.hex(bytes))
+		(Get, "/storage/range") => {
 			range = { offset: number(request.query, "offset"), length: number(request.query, "length") }
 			answered_storage(Storage.get_range!(bucket, param(request.query, "key"), range), |got| "${got.size.to_str()} ${shown_bytes(request.query, got.bytes)}")
 		}
-		("GET", "/storage/head") => answered_storage(Storage.head!(bucket, param(request.query, "key")), |info| "${info.size.to_str()} ${info.content_type} ${info.etag}")
+		(Get, "/storage/head") => answered_storage(Storage.head!(bucket, param(request.query, "key")), |info| "${info.size.to_str()} ${info.content_type} ${info.etag}")
 		(_, "/storage/serve") => {
 			# `whole=1`: the request's range dropped from the record, so the whole object is sent.
 			served = if (param(request.query, "whole") == "1") { ..request, headers: request.headers.keep_if(|each| each.name != "range") } else request
 			Storage.serve!(bucket, param(request.query, "key"), served, { content_type: param(request.query, "type"), cache_control: param(request.query, "cache") })
 		}
-		("POST", "/storage/delete") => answered_storage(Storage.delete!(bucket, param(request.query, "key")), |{}| "deleted")
-		("POST", "/storage/start") => answered_storage(Storage.start_upload!(bucket, param(request.query, "key"), { content_type: param(request.query, "type") }), |upload| upload)
-		("POST", "/storage/part") => answered_storage(Storage.upload_part!(bucket, param(request.query, "key"), param(request.query, "upload"), number(request.query, "number"), filled(request.query)), |etag| etag)
-		("POST", "/storage/finish") => {
+		(Post, "/storage/delete") => answered_storage(Storage.delete!(bucket, param(request.query, "key")), |{}| "deleted")
+		(Post, "/storage/start") => answered_storage(Storage.start_upload!(bucket, param(request.query, "key"), { content_type: param(request.query, "type") }), |upload| upload)
+		(Post, "/storage/part") => answered_storage(Storage.upload_part!(bucket, param(request.query, "key"), param(request.query, "upload"), number(request.query, "number"), filled(request.query)), |etag| etag)
+		(Post, "/storage/finish") => {
 			# The parts, a `number etag` a line.
 			parts = Server.text_of(request).split_on("\n").keep_if(|line| !line.is_empty()).map(
 				|line|
@@ -1651,8 +1651,8 @@ in_bucket! = |bucket, request|
 			)
 			answered_storage(Storage.finish_upload!(bucket, param(request.query, "key"), param(request.query, "upload"), parts), |{}| "finished")
 		}
-		("POST", "/storage/abort") => answered_storage(Storage.abort_upload!(bucket, param(request.query, "key"), param(request.query, "upload")), |{}| "aborted")
-		("GET", "/storage/signed") =>
+		(Post, "/storage/abort") => answered_storage(Storage.abort_upload!(bucket, param(request.query, "key"), param(request.query, "upload")), |{}| "aborted")
+		(Get, "/storage/signed") =>
 			match Storage.signed_url!(bucket, param(request.query, "key"), if (param(request.query, "at").is_empty()) { method: param(request.query, "method"), expires_s: number(request.query, "expires") } else { method: param(request.query, "method"), expires_s: number(request.query, "expires"), at: param(request.query, "at") }) {
 				Ok(url) => text(200, url)
 				Err(BadExpiry) => text(400, "BadExpiry")
@@ -1660,7 +1660,7 @@ in_bucket! = |bucket, request|
 			}
 		# Whether the bucket answers: S3, with these keys, for this bucket; a directory, written to (what
 		# an app's health check asks).
-		("GET", "/storage/check") =>
+		(Get, "/storage/check") =>
 			match Storage.check!(bucket) {
 				Ok({}) => text(200, "the bucket answers")
 				Err(S3Err(refused)) => text(502, "S3Err ${Storage.said(refused)}")
@@ -2097,7 +2097,7 @@ shout! = |word| shout_at(word).read!()
 ## GET /probe/member, behind a middleware of its own (`members_only`), as a route file's endpoint
 ## is behind the file's: who the member is, from what the middleware handed on, and the request.
 member_probe : Endpoint({ started : Str, member : Str }, {}, Str)
-member_probe = Endpoint.local("GET", "/probe/member", |request, handed, {}| Ok("member ${handed.member}, ${request.method} ${request.path}"))
+member_probe = Endpoint.local("GET", "/probe/member", |request, handed, {}| Ok("member ${handed.member}, ${Server.method_name(request.method)} ${request.path}"))
 
 member! : {} => Str
 member! = |{}| member_probe.read!()
@@ -2223,7 +2223,7 @@ channel_closed! = |request| {
 			},
 		)
 	} else {
-		Server.response(204, [], "")
+		Server.response({ status: 204 })
 	}
 }
 
@@ -2326,14 +2326,14 @@ probe! = |{}| {
 				Html.element("p", [Html.attr("class", "store")], [Html.text_of(|| name!()), Html.text_of(|| n!().to_str())])
 			},
 			Errored.view!({
-				fallback: |problem, _| Html.element("p", [Html.attr("class", "failed")], [Html.text_of(|| problem)]),
+				fallback: |failure, _| Html.element("p", [Html.attr("class", "failed")], [Html.text_of(|| Errored.text(failure))]),
 				children: [Html.element("p", [], [Html.text_of(|| Solid.use_context!(missing).name)])],
 			}),
 			Html.void("input", [Html.attr("disabled", Bool.True), Html.attr("value", "a & b")]),
 			# An endpoint behind its middleware, read while the server renders: answered by its route,
 			# in-process, with the page's cookies; refused, the <Errored> shows why.
 			Errored.view!({
-				fallback: |problem, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| problem)]),
+				fallback: |failure, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| Errored.text(failure))]),
 				children: [Html.element("p", [Html.attr("class", "member")], [Html.text_of(|| member!({}))])],
 			}),
 			# Where the page is (`Router.location!`): the request's path and query.
@@ -2372,7 +2372,7 @@ gated! = |{}|
 				[],
 				[
 					Html.element("header", [], [Html.text_of(|| signed_in!({}))]),
-					Errored.view!({ fallback: |problem, _| Html.text_of(|| problem), children: [Html.element("p", [], [Html.text_of(|| signed_in!({}))])] }),
+					Errored.view!({ fallback: |failure, _| Html.text_of(|| Errored.text(failure)), children: [Html.element("p", [], [Html.text_of(|| signed_in!({}))])] }),
 				],
 			),
 		],
@@ -2389,7 +2389,7 @@ reads_endpoint = Endpoint.local(
 	"/reads",
 	|request, {}, {}|
 		if Server.header(request, "if-none-match").is_ok() {
-			Err(Answer(Server.response(304, [], "")))
+			Err(Answer(Server.response({ status: 304 })))
 		} else {
 			Ok({ weeks: param(request.query, "weeks"), member: Server.cookie(request, "member") ?? "nobody", probe: Server.header(request, "x-probe") ?? "" })
 		},
@@ -2458,7 +2458,7 @@ reading! = |{}| {
 							),
 						],
 					),
-					Errored.view!({ fallback: |problem, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| problem)]), children: [Html.text_of(|| missing_endpoint.read!())] }),
+					Errored.view!({ fallback: |failure, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| Errored.text(failure))]), children: [Html.text_of(|| missing_endpoint.read!())] }),
 					Html.no_hydration([Html.element("p", [Html.attr("class", "static")], [Html.text_of(|| reads_endpoint.with_query([("weeks", "region")]).read!().weeks)])]),
 				],
 			),
@@ -2485,7 +2485,7 @@ read_gated! = |{}|
 			Html.element(
 				"body",
 				[],
-				[Errored.view!({ fallback: |problem, _| Html.text_of(|| problem), children: [Html.element("header", [], [Html.text_of(|| member_endpoint.read!())])] })],
+				[Errored.view!({ fallback: |failure, _| Html.text_of(|| Errored.text(failure)), children: [Html.element("header", [], [Html.text_of(|| member_endpoint.read!())])] })],
 			),
 		],
 	)
@@ -2566,7 +2566,7 @@ region! = |{}| {
 							],
 						),
 						Errored.view!({
-							fallback: |problem, _| Html.element("i", [], [Html.text_of(|| problem)]),
+							fallback: |failure, _| Html.element("i", [], [Html.text_of(|| Errored.text(failure))]),
 							children: [Html.text_of(|| Solid.use_context!(missing).name)],
 						}),
 						Html.component(|| Html.element("b", [], [Html.text_of(|| "made once")])),
@@ -2728,7 +2728,7 @@ waiting! = |{}| {
 				[
 					Html.element("p", [Html.attr("class", "waited")], [Html.text_of(|| waited!())]),
 					Errored.view!({
-						fallback: |problem, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| problem)]),
+						fallback: |failure, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| Errored.text(failure))]),
 						children: [Html.text_of(|| refusing_endpoint.with_query(Search.pairs(at.query)).read!())],
 					}),
 					Html.element(
@@ -2798,11 +2798,11 @@ document! = |{}| {
 					Html.element("p", [Html.attr("class", "count")], [Html.text_of(|| count!().to_str())]),
 					Loading.view!({ fallback: Html.text("loading"), children: [Html.element("p", [Html.attr("class", "shouted")], [Html.text_of(|| shouted!())])] }),
 					Errored.view!({
-						fallback: |problem, _| Html.element("p", [Html.attr("class", "failed")], [Html.text_of(|| problem)]),
+						fallback: |failure, _| Html.element("p", [Html.attr("class", "failed")], [Html.text_of(|| Errored.text(failure))]),
 						children: [Html.element("p", [], [Html.text_of(|| Solid.use_context!(missing).name)])],
 					}),
 					Errored.view!({
-						fallback: |problem, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| problem)]),
+						fallback: |failure, _| Html.element("p", [Html.attr("class", "refused")], [Html.text_of(|| Errored.text(failure))]),
 						children: [Html.element("p", [Html.attr("class", "member")], [Html.text_of(|| member!({}))])],
 					}),
 					Html.element("p", [Html.attr("class", "at")], [Html.text_of(|| where!({}))]),

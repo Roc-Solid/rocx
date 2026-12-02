@@ -15,12 +15,8 @@ post! = |{ params, context, body, .. }| {
 	if !Board.labels.any(|label| label.key == body.label) {
 		Err(BadRequest("There's no label called that."))
 	} else {
-		match Store.set_label!(params.board, params.card, body.label, body.on) {
-			Ok({}) => {
-				News.tell!(params.board, context.me, "")
-				Ok("labelled")
-			}
-			Err(problem) => Err(Store.refused(problem))
-		}
+		Store.set_label!(params.board, params.card, body.label, body.on)?
+		News.tell!(params.board, context.me, "")
+		Ok("labelled")
 	}
 }

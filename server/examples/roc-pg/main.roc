@@ -37,8 +37,8 @@ program = {
 
 respond! = |_request, url|
 	match planets!(url) {
-		Ok(listed) => Server.response(200, [{ name: "content-type", value: "text/plain; charset=utf-8" }], listed)
-		Err(_) => Server.response(500, [{ name: "content-type", value: "text/plain; charset=utf-8" }], "roc-pg failed")
+		Ok(listed) => Server.response({ type: "text/plain; charset=utf-8", body: Text(listed) })
+		Err(_) => Server.response({ status: 500, type: "text/plain; charset=utf-8", body: Text("roc-pg failed") })
 	}
 
 ## Connects (a connection a request, which roc-pg recommends: it has no pool), writes, reads.

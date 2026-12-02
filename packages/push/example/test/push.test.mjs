@@ -86,7 +86,7 @@ function app(database, { guarded = false } = {}) {
 	writeFileSync(join(dir, "main.roc"), main);
 	if (guarded) {
 		// The app's middleware (routes/+middleware.roc, D-103), around every request it answers.
-		writeFileSync(join(dir, "routes", "+middleware.roc"), 'import pf.Middleware\nimport pf.Server\n\nmiddleware = Middleware.make(|request, context, next!| if (request.path.ends_with(".js")) Server.response(403, [], "the guard refuses scripts") else next!(request, context))\n');
+		writeFileSync(join(dir, "routes", "+middleware.roc"), 'import pf.Middleware\nimport pf.Server\n\nmiddleware = Middleware.make(|request, context, next!| if (request.path.ends_with(".js")) Server.response({ status: 403, body: Text("the guard refuses scripts") }) else next!(request, context))\n');
 	}
 	mkdirSync(join(dir, "routes", "test", "store"), { recursive: true });
 	writeFileSync(join(dir, "routes", "test", "store", "+server.roc"), storeRoute);

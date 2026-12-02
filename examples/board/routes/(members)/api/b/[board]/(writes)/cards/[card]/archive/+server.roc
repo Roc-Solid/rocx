@@ -11,15 +11,8 @@ post! : { request : Server.Request, params : { board : Str, card : I64 }, contex
 post! = |{ params, context, body, .. }| {
 	Lease.editable!(params.card.to_str(), context.me)?
 	archived = body.archived
-	match Store.card!(params.board, params.card) {
-		Err(problem) => Err(Store.refused(problem))
-		Ok(card) =>
-			match Store.set_archived!(params.board, params.card, archived) {
-				Ok({}) => {
-					News.tell!(params.board, context.me, if (archived) "archived “${card.title}”" else "brought back “${card.title}”")
-					Ok(if (archived) "archived" else "restored")
-				}
-				Err(problem) => Err(Store.refused(problem))
-			}
-	}
+	card = Store.card!(params.board, params.card)?
+	Store.set_archived!(params.board, params.card, archived)?
+	News.tell!(params.board, context.me, if (archived) "archived “${card.title}”" else "brought back “${card.title}”")
+	Ok(if (archived) "archived" else "restored")
 }

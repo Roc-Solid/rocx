@@ -14,9 +14,9 @@ Upstream := [].{
 		source! = create_memo!(|| Api.flaky({}).read!())
 		doubled! = create_memo!(|| "doubled ${(source!().n * 2).to_str()}")
 		<div class="upstream">
-			<Errored fallback={|problem, retry|
+			<Errored fallback={|failure, retry|
 				<p class="upstream-problem">
-					{problem} <button class="upstream-again" on:click={retry}>Again</button>
+					{Errored.text(failure)} <button class="upstream-again" on:click={retry}>Again</button>
 				</p>
 			}>
 				<Loading fallback={<p class="upstream-loading">Loading…</p>}>

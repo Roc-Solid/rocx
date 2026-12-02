@@ -14,7 +14,7 @@ import ../../../../Generated/Paths
 ## lists' counts. Not the task's own page, which would be a 404 before it goes to the list.
 post! : { request : Server.Request, params : {}, context : Middlewares.Context, body : Tasks.Remove } => Try(I64, Endpoint.Refusal)
 post! = |{ request, body, .. }| {
-	list = Store.remove!(body.id).map_err(Store.refusal)?
+	list = Store.remove!(body.id)?
 	match Endpoint.posted_by(request) {
 		PlainForm => Err(Answer(Server.redirect(if (list == 0) Paths.root else Paths.lists_id({ id: list }))))
 		Runtime | Other => {

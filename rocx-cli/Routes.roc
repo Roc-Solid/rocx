@@ -174,6 +174,13 @@ Routes := [].{
 	verb_of : Str -> Str
 	verb_of = |method| if (method == "events!") "GET" else Text.upper(method.replace_first("!", ""))
 
+	## A verb (`DELETE`) as `Server.Method` names it (`Delete`), in the code rocx writes.
+	verb_tag : Str -> Str
+	verb_tag = |verb| {
+		bytes = Text.lower(verb).to_utf8()
+		Str.from_utf8_lossy(bytes.take_first(1).map(|byte| if (byte >= 'a' and byte <= 'z') byte - 32 else byte).concat(bytes.drop_first(1)))
+	}
+
 	## Whether some text is there and not empty (JavaScript's truthiness of a string or null).
 	filled : [Some(Str), None] -> Bool
 	filled = |maybe|
@@ -1998,14 +2005,14 @@ Routes := [].{
 							.concat(if (methods.contains("get!")) [{ accepts: "", then: endpoint(at, "get!") }] else [])
 				}
 			allowed = if (at.page == None) Text.unique(methods.map(Routes.verb_of)) else ["GET"]
-			get_arms = gets.map_with_index(|get, i| { test: if (!get.accepts.is_empty() and (i + 1 < gets.len() or respond)) "method == \"GET\" and ${get.accepts}" else "method == \"GET\"", then: get.then })
-			other_arms = methods.keep_if(|method| Routes.verb_of(method) != "GET").map(|method| { test: "method == ${Text.json_string(Routes.verb_of(method))}", then: endpoint(at, method) })
+			get_arms = gets.map_with_index(|get, i| { test: if (!get.accepts.is_empty() and (i + 1 < gets.len() or respond)) "method == Get and ${get.accepts}" else "method == Get", then: get.then })
+			other_arms = methods.keep_if(|method| Routes.verb_of(method) != "GET").map(|method| { test: "method == ${Routes.verb_tag(Routes.verb_of(method))}", then: endpoint(at, method) })
 			server = Routes.server_of(at)
 			last_arm =
 				if respond {
 					Routes.guarded(table, server, |request, context| "${server.module_name}.respond!({ request: ${request}, params: params, context: ${context} })")
 				} else {
-					"Endpoint.not_allowed(request, [${Str.join_with(allowed.map(Text.json_string), ", ")}])"
+					"Endpoint.not_allowed(request, [${Str.join_with(allowed.map(Routes.verb_tag), ", ")}])"
 				}
 			arms = get_arms.concat(other_arms).append({ test: "", then: last_arm })
 			dispatch = Str.join_with(
@@ -2086,7 +2093,7 @@ Routes := [].{
 			closes_with = "Endpoint.closed!(${channel}, request, |who, tab, why| ${server.module_name}.on_close!({ params: params, who: who, tab: tab, why: why, channel: ${channel} }))"
 			typed = Routes.typed_params(types, at.parts, at.params)
 			if Routes.is_typed(typed) {
-				Str.join_with(["if (${Routes.matched_by(at.parts, at.params)}) {", "\t\t\t${Routes.params_read(typed, "\t\t\t", Bool.True, closes_with, "Server.response(204, [], \"\")")}", "\t\t}"], "\n")
+				Str.join_with(["if (${Routes.matched_by(at.parts, at.params)}) {", "\t\t\t${Routes.params_read(typed, "\t\t\t", Bool.True, closes_with, "Server.response({ status: 204 })")}", "\t\t}"], "\n")
 			} else {
 				Str.join_with(["if (${Routes.matched_by(at.parts, at.params)}) {", "\t\t\tparams = ${Routes.params_of(at.params)}", "\t\t\t${closes_with}", "\t\t}"], "\n")
 			}
@@ -2094,12 +2101,12 @@ Routes := [].{
 		closed_arms = table.mounts.map(|mount| Str.join_with(["if (${Routes.mounted_by(mount)}) {", "\t\t\t${Routes.tree_dir(mount)}Routes.closed!(request)", "\t\t}"], "\n")).concat(closing.map(closed_arm))
 		closed_function =
 			if closed_arms.is_empty() {
-				["\tclosed! = |_request| Server.response(204, [], \"\")"]
+				["\tclosed! = |_request| Server.response({ status: 204 })"]
 			} else {
 				[
 					"\tclosed! = |request| {",
 					"\t\tsegments = request.path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)",
-					"\t\t${Str.join_with(closed_arms, " else ")} else {\n\t\t\tServer.response(204, [], \"\")\n\t\t}",
+					"\t\t${Str.join_with(closed_arms, " else ")} else {\n\t\t\tServer.response({ status: 204 })\n\t\t}",
 					"\t}",
 				]
 			}
@@ -2128,7 +2135,7 @@ Routes := [].{
 					"\t## ${Routes.stories_path}, and each story at ${Routes.stories_path}/<id>, in the root layout (`Root`).",
 					"\tstory = |id, request| {",
 					"\t\tif (id == \"\") {",
-					"\t\t\tServer.response(200, [{ name: \"content-type\", value: \"text/html; charset=utf-8\" }], Stories.catalog)",
+					"\t\t\tServer.response({ type: \"text/html; charset=utf-8\", body: Text(Stories.catalog) })",
 				]
 					.concat(told.join_map(|story| ["\t\t} else if (id == ${Text.json_string(story.id)}) {", "\t\t\tRoutes.page(200)"]))
 					.concat([
@@ -2197,7 +2204,7 @@ Routes := [].{
 					"\trespond! = |request, ${context_name}| {",
 					"\t\tsegments = request.path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)",
 				])
-				.concat(if (uses_method) ["\t\tmethod = if (request.method == \"HEAD\") \"GET\" else request.method"] else [])
+				.concat(if (uses_method) ["\t\tmethod = if (request.method == Head) Get else request.method"] else [])
 				.concat(if (wants_html) ["\t\twants_html = (Server.header(request, \"accept\") ?? \"\").contains(\"text/html\")"] else [])
 				.concat(if (wants_events) ["\t\twants_events = (Server.header(request, \"accept\") ?? \"\").contains(\"text/event-stream\")"] else [])
 				.concat([chained, "\t}", ""])
@@ -2234,7 +2241,7 @@ Routes := [].{
 				.concat([
 					"",
 					"\ttext : U16, Str -> Server.Response",
-					"\ttext = |status, body| Server.response(status, [{ name: \"content-type\", value: \"text/plain; charset=utf-8\" }], body)",
+					"\ttext = |status, body| Server.response({ status: status, type: \"text/plain; charset=utf-8\", body: Text(body) })",
 					"",
 					"\t## An answer chosen by the request's `Accept` (the error page, or text where nothing is):",
 					"\t## `Vary: Accept`, so a cache keeps each kind apart.",
@@ -3085,9 +3092,18 @@ Routes := [].{
 					"\t\t}",
 					"",
 					"\t## What is inside the root layout: when it fails and nothing in it catches that, the error page,",
-					"\t## its status the failure's (`Errored.status_of`: a refused read's 4xx, 404 for data that isn't there).",
+					"\t## its status the failure's (`status_of`), and why (`Errored.text`).",
 					"\tguarded! : List(Html) => Html",
-					"\tguarded! = |children| Errored.view!({ fallback: |problem, _retry| ${Routes.root_name}.failed(Errored.status_of(problem), problem), children: children })",
+					"\tguarded! = |children| Errored.view!({ fallback: |failure, _retry| ${Routes.root_name}.failed(${Routes.root_name}.status_of(failure), Errored.text(failure)), children: children })",
+					"",
+					"\t## The status a failure answers the error page with: a refused read's 4xx (404 for data that",
+					"\t## isn't there, as for a path no page has), else 500.",
+					"\tstatus_of : Errored.Failure -> U16",
+					"\tstatus_of = |failure|",
+					"\t\tmatch failure {",
+					"\t\t\tRefused({ status, .. }) if status >= 400 and status <= 499 => status",
+					"\t\t\t_ => 500",
+					"\t\t}",
 					"",
 					"\t## The build's id: a hash of what the app is built from, on each page's bootstrap (`data-build`).",
 					"\tbuild : Str",
@@ -4321,6 +4337,7 @@ Routes := [].{
 expect Routes.params_alias(["import pf.Html", "", "Params : { id : I64 }", "", "view! = |_| x"]) == Some({ text: "{ id : I64 }", line: 3 })
 expect Routes.params_alias(["Params : {", "\tid : I64,", "}"]) == Some({ text: "{ id : I64, }", line: 1 })
 expect Routes.params_alias(["view! = |_| x"]) == None
+expect Routes.verb_tag("DELETE") == "Delete" and Routes.verb_tag("GET") == "Get"
 expect Routes.definitions("import pf.Html\n\nParams : { id : I64 }\n\nview! = |_| x\n").params == Some({ text: "{ id : I64 }", line: 3 })
 expect Routes.summary("GET /hello: a greeting, as JSON.") == "A greeting, as JSON."
 expect Routes.summary("POST /b/<board>/cards (`column`: a key): a new card.\nIt goes last.") == "A new card."

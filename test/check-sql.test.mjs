@@ -109,7 +109,7 @@ test("rocx dev's check (rocx check --sql --server --quiet): the server it built,
 function outside(definitions) {
 	const app = realpathSync(mkdtempSync(join(tmpdir(), "rocx-sql-check-")));
 	const platform = relative(app, join(root, "server", "platform", "main.roc"));
-	writeFileSync(join(app, "main.roc"), `app [program] { pf: platform ${JSON.stringify(platform)} }\n\nimport pf.Server\nimport Store\n\nprogram = {\n\tinit!: |_started| Ok({}),\n\trespond!: |_, _| Server.response(200, [], if (Store.ids!({}).is_ok()) "ok" else "failed"),\n\tdatabase: Sqlite("data/check.db"),\n\tmigrations: [],\n\tactors: [],\n\tplugins: [],\n\troutes: [],\n}\n`);
+	writeFileSync(join(app, "main.roc"), `app [program] { pf: platform ${JSON.stringify(platform)} }\n\nimport pf.Server\nimport Store\n\nprogram = {\n\tinit!: |_started| Ok({}),\n\trespond!: |_, _| Server.response({ body: Text(if (Store.ids!({}).is_ok()) "ok" else "failed") }),\n\tdatabase: Sqlite("data/check.db"),\n\tmigrations: [],\n\tactors: [],\n\tplugins: [],\n\troutes: [],\n}\n`);
 	const store = [
 		"import pf.Db",
 		"",

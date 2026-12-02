@@ -57,7 +57,7 @@ Stripe := [].{
 	## (for up to three days). Keep slow work (a fetch, sending mail) out of it: queue a job. It runs
 	## once an event: one Stripe sends again is answered, not handled again. `|_| Ok({})` for none.
 	webhook_route! : Server.Request, (Stripe.Event => Try({}, Str)) => Server.Response
-	webhook_route! = |request, on_event!| if (request.method == "POST") webhook!(on_event!, request) else Endpoint.not_allowed(request, ["POST"])
+	webhook_route! = |request, on_event!| if (request.method == Post) webhook!(on_event!, request) else Endpoint.not_allowed(request, [Post])
 
 	## What a Checkout Session is made with (`checkout!`):
 	## - `user`: the app's id for whoever pays: their customer is made the first time and used every
@@ -840,11 +840,11 @@ handled! = |on_event!, event| {
 	match outcome {
 		Ok(Handled(user)) => {
 			Log.info!("stripe: an event was handled", { event: event.id, type: event.type, user: user })
-			Server.response(200, [{ name: "content-type", value: "application/json" }], "{\"received\":true}")
+			Server.response({ type: "application/json", body: Text("{\"received\":true}") })
 		}
 		Ok(Replayed) => {
 			Log.debug!("stripe: an event came again, handled before", fields)
-			Server.response(200, [{ name: "content-type", value: "application/json" }], "{\"received\":true}")
+			Server.response({ type: "application/json", body: Text("{\"received\":true}") })
 		}
 		Err(Unreadable(why)) => {
 			Log.error!("stripe: an event couldn't be read", { event: event.id, type: event.type, error: why })

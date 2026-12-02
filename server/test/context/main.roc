@@ -174,7 +174,7 @@ plugins = [
 ]
 
 text : U16, Str -> Server.Response
-text = |status, body| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], body)
+text = |status, body| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(body) })
 
 ## A slot of the day: a key of the app's own type (D-067). Its `to_str` names its actor (in the
 ## database too), and its `from_quote` reads that back.

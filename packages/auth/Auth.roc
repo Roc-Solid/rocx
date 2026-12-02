@@ -268,7 +268,7 @@ Auth := [].{
 	provider_route! = |request, providers, name|
 		taking!(
 			request,
-			["GET"],
+			[Get],
 			|{}|
 				match providers.find_first(|provider| provider.name == name) {
 					Ok(provider) => away!(settings!({}), provider, request)
@@ -292,7 +292,7 @@ Auth := [].{
 	callback_route! = |request, providers, name, admit!|
 		taking!(
 			request,
-			["GET"],
+			[Get],
 			|{}|
 				match providers.find_first(|provider| provider.name == name) {
 					Ok(provider) => back!(settings!({}), admit!, provider, request)
@@ -305,7 +305,7 @@ Auth := [].{
 	## `link_page`, the link opens the app's page, which posts its token here. 405 for a method but
 	## GET and POST.
 	link_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response
-	link_route! = |request, admit!| taking!(request, ["GET", "POST"], |{}| linked!(settings!({}), admit!, request))
+	link_route! = |request, admit!| taking!(request, [Get, Post], |{}| linked!(settings!({}), admit!, request))
 
 	## The dev sign-in, `POST <at>/dev` (`routes/auth/dev/+server.roc`): under `--dev`, any address
 	## posted (`email`, `then`), as if a provider had checked it, given to `admit!` and signed in, as
@@ -313,18 +313,18 @@ Auth := [].{
 	## its tests, which need no mail and no provider; a server started with `--dev` lets anyone in as
 	## anyone, so never start one that way where others can reach it. 405 for a method but POST.
 	dev_route! : Server.Request, (Auth.Identity => Try(Str, Str)) => Server.Response
-	dev_route! = |request, admit!| taking!(request, ["POST"], |{}| dev!(settings!({}), admit!, request))
+	dev_route! = |request, admit!| taking!(request, [Post], |{}| dev!(settings!({}), admit!, request))
 
 	## Signing out, `POST <at>/sign-out` (`routes/auth/sign-out/+server.roc`): the session ended, its
 	## cookie gone, and on to `then` (a form's field), else home. 405 for a method but POST.
 	sign_out_route! : Server.Request => Server.Response
-	sign_out_route! = |request| taking!(request, ["POST"], |{}| left!(settings!({}), request))
+	sign_out_route! = |request| taking!(request, [Post], |{}| left!(settings!({}), request))
 
 	## A sign-in's second factor, `POST <at>/code` (`routes/auth/code/+server.roc`), from the app's
 	## `code_page`: the code (or a recovery code) checked, then signed in, else back to the page. 405
 	## for a method but POST.
 	code_route! : Server.Request => Server.Response
-	code_route! = |request| taking!(request, ["POST"], |{}| coded!(settings!({}), request))
+	code_route! = |request| taking!(request, [Post], |{}| coded!(settings!({}), request))
 
 	## A phone app's sign-in through a browser tab (D-144), or with an ID token from the phone's own
 	## account sheet (D-150), `<at>/app/<step>` (`routes/auth/app/[step]/+server.roc`), for an app the
@@ -375,11 +375,11 @@ Auth := [].{
 			Server.refused(404, "Not found")
 		} else {
 			match step {
-				"transfer" => taking!(request, ["POST"], |{}| transfer!(request))
-				"start" => taking!(request, ["GET"], |{}| tab!(settings, request))
-				"exchange" => taking!(request, ["POST"], |{}| exchange!(settings, request))
-				"nonce" => taking!(request, ["POST"], |{}| nonced!(providers, request))
-				"id-token" => taking!(request, ["POST"], |{}| id_token!(settings, providers, admit!, request))
+				"transfer" => taking!(request, [Post], |{}| transfer!(request))
+				"start" => taking!(request, [Get], |{}| tab!(settings, request))
+				"exchange" => taking!(request, [Post], |{}| exchange!(settings, request))
+				"nonce" => taking!(request, [Post], |{}| nonced!(providers, request))
+				"id-token" => taking!(request, [Post], |{}| id_token!(settings, providers, admit!, request))
 				_ => Server.refused(404, "Not found")
 			}
 		}
@@ -400,7 +400,7 @@ Auth := [].{
 			|request, context, next!| {
 				answer = next!(request, context)
 				match answer.body {
-					Page(_) if request.method == "GET" =>
+					Page(_) if request.method == Get =>
 						match Server.cookie(request, handoff_cookie(https!({}))) {
 							Ok(value) => bounced!(settings!({}), request, value, answer)
 							Err(Missing) => answer
@@ -570,7 +570,7 @@ Auth := [].{
 	signed_out! : Server.Request => Server.Response
 	signed_out! = |request| {
 		settings = settings!({})
-		if Server.wants_html(request) and request.method == "GET" {
+		if Server.wants_html(request) and request.method == Get {
 			waits = if (settings.two_factor) Auth.waiting!(request).is_ok() else Bool.False
 			Server.redirect(Rules.url(if (waits) settings.code_page else settings.sign_in, [("then", here(request))]))
 		} else {
@@ -987,9 +987,9 @@ settings_of = |options| {
 }
 
 ## `answer!` for a request whose method is one of `methods` (GET takes HEAD too), else 405.
-taking! : Server.Request, List(Str), ({} => Server.Response) => Server.Response
+taking! : Server.Request, List(Server.Method), ({} => Server.Response) => Server.Response
 taking! = |request, methods, answer!| {
-	asked = if (request.method == "HEAD") "GET" else request.method
+	asked = if (request.method == Head) Get else request.method
 	if (methods.contains(asked)) answer!({}) else Endpoint.not_allowed(request, methods)
 }
 
@@ -1192,7 +1192,7 @@ unavailable! = |settings, why| {
 ## first posts it), signing in its address.
 linked! : Auth.Settings, (Auth.Identity => Try(Str, Str)), Server.Request => Server.Response
 linked! = |settings, admit!, request| {
-	token = if (request.method == "POST") Rules.query(Server.text_of(request), "token") else Rules.query(request.query, "token")
+	token = if (request.method == Post) Rules.query(Server.text_of(request), "token") else Rules.query(request.query, "token")
 	if Rules.is_token(token) {
 		match AuthStore.use_link!(Rules.hash(token), now!({})) {
 			Ok(Found(link)) => signed_in!(settings, admit!, { provider: "email", subject: link.email, email: link.email, name: "" }, link.return_to)
@@ -1266,7 +1266,7 @@ transfer! = |request|
 
 ## A transfer ticket's answer: JSON, never kept by a cache.
 ticketed : Str -> Server.Response
-ticketed = |ticket| Server.response(200, [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }], Json.to_str({ ticket: ticket }))
+ticketed = |ticket| Server.response({ type: "application/json", headers: [{ name: "cache-control", value: "no-store" }], body: Text(Json.to_str({ ticket: ticket })) })
 
 ## `<at>/app/start` (D-144): the tab's first page. The app's `back` and `challenge` kept in the
 ## handoff's cookie, beside the session the browser had before (set aside: it is the browser's,
@@ -1489,7 +1489,7 @@ nonced! = |providers, request|
 			nonce = Rules.token(Random.bytes!(32))
 			Kv.set!(nonce_key(nonce), found.provider.name, { ttl_ms: nonce_ms.to_u64_wrap() })
 			https = https!({})
-			answer = Server.response(200, [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }], Json.to_str({ client_id: found.client_id, nonce: nonce }))
+			answer = Server.response({ type: "application/json", headers: [{ name: "cache-control", value: "no-store" }], body: Text(Json.to_str({ client_id: found.client_id, nonce: nonce })) })
 			Server.set_cookie(answer, nonce_cookie(https), nonce, cookie_opts(https, nonce_ms))
 		}
 		Err(NotFound) => Server.refused(404, "Not found")

@@ -24,7 +24,7 @@ post! = |{ request, body, .. }|
 				Ok(kept(Server.redirect(Server.header(request, "referer") ?? "/")))
 			} else {
 				Router.revalidate!([])
-				Ok(kept(Server.response(204, [], "")))
+				Ok(kept(Server.response({ status: 204 })))
 			}
 		}
 		Err(_) => Err(BadRequest("not a language tag: ${body.tag}"))

@@ -114,7 +114,8 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
    `x-rocx-tab` headers (only the host may send them), reads the body (up to `--max-body`, else
    413), and runs `roc::respond` as a coroutine on one of Roc's threads.
 4. In Roc, `respond_for_host!` turns the host's record (`HostRequest`: method, target, headers,
-   body, peer) into a `Server.Request`. A plugin's early path (`Plugin.Early`, under its flag)
+   body, peer) into a `Server.Request`, its method read once into a tag (`Server.Method`: `Get`,
+   `Post`… or `Other("PROPFIND")`, D-208). A plugin's early path (`Plugin.Early`, under its flag)
    answers first. Otherwise `program.respond!` runs. For an app built by rocx, that is
    `Generated/App`: it sets `request.route`, sends a channel's end (`x-rocx-channel: close`)
    straight to the route's `on_close!`, and runs everything else through the platform's cross-site
@@ -140,7 +141,7 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
 | `Text(Str)` | `Server.response`, `refused`, `redirect`… | 0 | Sends it. |
 | `Page({} => Html)` | a route's page | 1 | Renders it in the same call (`render.rs`, with the engine). |
 | `Events(Events(Str))` | `Server.events` | 2 | Runs the stream as a call of its own (`stream_for_host!`), writing each event as it comes. |
-| `Bytes(List(U8))` | `Server.bytes` | 3 | Sends them as they are. |
+| `Bytes(List(U8))` | `Server.response`'s `body: Bytes(…)` | 3 | Sends them as they are. |
 | `Forward(Upstream)` | `Server.forward` | 4 | Fetches the body from elsewhere and sends it on as it arrives, never through Roc. |
 | `Stored(…)` | `Server.stored` | 5 | Sends an object `Blobs` keeps, with ranges and an ETag. |
 
@@ -292,7 +293,7 @@ parameter its type's schema.
 ```roc
 # routes/api/monitors/[id]/+server.roc
 get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(Report.Detail, Endpoint.Refusal)
-get! = |{ params, .. }| Status.detail!(params.id).map_err(Store.refused)
+get! = |{ params, .. }| Ok(Status.detail!(params.id)?)
 
 # routes/monitors/[id]/+page.rocx
 Params : { id : I64 }
@@ -324,7 +325,7 @@ or reads a submission's `error!()`, never its `result!()`.
 get! : { request : Server.Request, params : { file : Str }, context : c } => Try(Server.Response, Endpoint.Refusal)
 get! = |{ params, .. }|
 	if params.file == "token.txt" {
-		Ok(Server.response(200, [{ name: "content-type", value: "text/plain; charset=utf-8" }], "token=abc"))
+		Ok(Server.response({ type: "text/plain; charset=utf-8", body: Text("token=abc") }))
 	} else {
 		Err(NotFound)
 	}
@@ -339,13 +340,16 @@ is the refusal `Failed(why)`. `why` goes on the server's log, an error with the 
 `method` and `route`, and the client gets a plain 500, `Internal server error`, never why: a
 database's text can name the app's tables, columns and values. A plain form's flash says the same.
 
+A database's errors are refusals as they come (D-208), so a handler `?`s a query, or a store
+function of its own whose errors are `Db`'s: `NotFound` (`Db.one!` read no row) is a 404, and
+`DbErr` and `BadRow` are logged and answered as `Failed` is.
+
 ```roc
-get! = |{ params, .. }|
-	match Db.one!("select body from notes where id = $1", [Int(params.id)]) {
-		Ok(note) => Ok(note)
-		Err(NotFound) => Err(NotFound)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
-	}
+get! = |{ params, .. }| {
+	note : { body : Str }
+	note = Db.one!("select body from notes where id = $1", [Int(params.id)])?
+	Ok(note)
+}
 ```
 
 ```
@@ -711,12 +715,12 @@ file that calls `Storage.signed_route!` (D-116). The docs site's
 [storage page](https://roc-solid.github.io/ecosystem/storage) has the rest: URLs, operations,
 errors, signed URLs and limits.
 
-## Bodies as bytes: `request.body` and `Server.bytes`
+## Bodies as bytes: `request.body` and `Bytes`
 
 ```roc
 Server.text_of(request)                  # the body as text (UTF-8; U+FFFD where it isn't): JSON, a form
 Storage.put!(bucket, "images/${id}", request.body, { content_type: "image/jpeg" })?  # the bytes as they came
-Server.bytes(200, [{ name: "content-type", value: "image/jpeg" }], cover)       # sent as they are
+Server.response({ type: "image/jpeg", body: Bytes(cover) })   # sent as they are
 ```
 
 A request's body is `List(U8)`, never decoded on the way, so an upload is exactly the bytes the
@@ -1105,7 +1109,7 @@ match Wasm.respond!(given, request) {
     Ok(answer) => answer
     Err(NotMigrated(_)) => Server.refused(503, "This app is being updated.")
     Err(Busy) => Server.refused(503, "This app is busy. Try again in a moment.")
-    Err(WasmErr(why)) => Server.response(502, [], why)
+    Err(WasmErr(why)) => Server.response({ status: 502, body: Text(why) })
 }
 ```
 
@@ -1589,10 +1593,12 @@ this host, and `accept: application/json`; it has its own guard and allocations.
   the read.
 - Any other request (a POST, another site's URL) belongs to a browser handler: the render fails it.
 
-A read that isn't 200 fails what read it, and the nearest `<Errored>` shows its fallback. If no
-`<Errored>` of the page's catches it, it reaches the root one rocx writes, whose fallback is the
-app's `+error.rocx`. That page is answered with the refusal's status when it is a 4xx
-(`Errored.status_of`: a `NotFound` is the page's 404, as for a path no page has), else 500. A
+A read that isn't 200 fails what read it, and the nearest `<Errored>` shows its fallback, given
+the failure as a value (`Refused({ method, url, status, why })`, D-208). If no `<Errored>` of the
+page's catches it, it reaches the root one rocx writes, whose fallback is the app's `+error.rocx`
+(given `Errored.text(failure)` as its `problem`). That page is answered with the refusal's status
+when it is a 4xx (the generated root's `status_of`: a `NotFound` is the page's 404, as for a path
+no page has), else 500. A
 boundary of the page's own that catches it shows its fallback, and the page is answered normally
 (200, unless that fallback says otherwise with `<HttpStatusCode>`), as in the browser.
 

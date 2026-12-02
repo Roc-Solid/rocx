@@ -1,5 +1,4 @@
 import pf.Db
-import pf.Endpoint
 import time.Date
 import Tasks
 
@@ -26,16 +25,6 @@ Store := [].{
 		assignee: or_empty(row.assignee),
 		done: row.done,
 	}
-
-	## An endpoint's refusal for a problem: a 404, or a failure (`Failed`), whose why the platform
-	## logs with the request, never sending it to the client (a plain 500): the database's text can
-	## name the app's tables, columns and values.
-	refusal : Problem -> Endpoint.Refusal
-	refusal = |problem|
-		match problem {
-			NotFound => NotFound
-			DbErr(why) | BadRow(why) => Failed(why)
-		}
 
 	## Today, as SQLite has it (`2026-11-24`, in UTC): what a task's due day is counted from.
 	today! : {} => Try(Str, Problem)

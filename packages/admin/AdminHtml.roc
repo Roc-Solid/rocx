@@ -27,15 +27,12 @@ AdminHtml := [].{
 		clock = if (shown.now == 0) "" else " data-now=\"${shown.now.to_str()}\""
 		shell = if (shown.side.is_empty()) "shell bare" else "shell"
 		document = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>${Look.escape(shown.title)}</title>${Look.brand_icon(shown.brand)}<style>${stylesheet}</style></head><body class=\"rocx-admin\"><div class=\"${shell}\"${stream}${clock}>${shown.side}<main>${shown.body}</main></div><script>${script}</script></body></html>"
-		Server.response(
-			status,
-			[
-				{ name: "content-type", value: "text/html; charset=utf-8" },
-				{ name: "cache-control", value: "no-store" },
-				{ name: "x-frame-options", value: "DENY" },
-			],
-			document,
-		)
+		Server.response({
+			status: status,
+			type: "text/html; charset=utf-8",
+			headers: [{ name: "cache-control", value: "no-store" }, { name: "x-frame-options", value: "DENY" }],
+			body: Text(document),
+		})
 	}
 
 	## A page that says why an action couldn't be done, with a way back, in its page's brand.

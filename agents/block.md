@@ -22,8 +22,9 @@ The rules that matter most:
 - Every handler is annotated, `=> Try(T, Endpoint.Refusal)` with `T` what it answers, and rocx
   copies its types into `Generated/Api`. `Ok` is sent as JSON. A handler whose every answer is a
   response of its own (a file, a redirect that sets a cookie) is annotated
-  `Try(Server.Response, Endpoint.Refusal)`. A query that failed is `Err(Failed(why))`: why goes on
-  the server's log, never to the client, which gets a plain 500.
+  `Try(Server.Response, Endpoint.Refusal)`. A handler `?`s a query: `NotFound` is a 404, and a
+  query that failed (`DbErr`, `BadRow`, or `Failed(why)` for any other) goes on the server's log,
+  never to the client, which gets a plain 500.
 - Pages read with `Api.get_…(params).read!()` (answered while the page renders, and carried with
   it) and send with `.send!(arg)`. Forms post to an endpoint (`Endpoint.url_of(…)`) and work
   without JavaScript; `use_submission!` reads what came back.

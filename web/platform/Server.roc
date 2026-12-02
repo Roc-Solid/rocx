@@ -10,7 +10,7 @@ import ErrorLog
 ## the server through endpoints (`Endpoint`).
 Server := [].{
 
-	## What the server knows about a request: its method, its path and query, its headers (cookies
+	## What the server knows about a request: its method (`Method`), its path and query, its headers (cookies
 	## among them) and its body, the bytes as they came (`text_of` reads them as text: JSON, a form).
 	## A page has the request it was rendered for; an endpoint, the request it came in.
 	##
@@ -25,13 +25,24 @@ Server := [].{
 	## (packages/guard's `ClientIp` reads that as far as the app trusts its proxies). A GET a page
 	## reads as the server renders it has the page's. `""` in the browser, and in a request made by
 	## hand (`from_http`).
-	Request : { method : Str, path : Str, query : Str, headers : List({ name : Str, value : Str }), body : List(U8), route : Str, peer : Str }
+	Request : { method : Method, path : Str, query : Str, headers : List({ name : Str, value : Str }), body : List(U8), route : Str, peer : Str }
+
+	## A request's method, read once where the request comes in (`from_http`): `Other("PROPFIND")`
+	## is any other, as it came, in capitals. The same tags as `Http.Method`, a request's method the
+	## app sends; `Server.method_name` writes one as HTTP does (`GET`), for a log line.
+	##
+	##     match request.method {
+	##         Get | Head => page
+	##         Post => saved!(request)
+	##         _ => Endpoint.not_allowed(request, [Get, Post])
+	##     }
+	Method : [Get, Head, Post, Put, Patch, Delete, Options, Other(Str)]
 
 	## The server's answer to a request: its status, its headers and its body.
 	Response : { status : U16, headers : List({ name : Str, value : Str }), body : Body }
 
 	## What an answer sends after its status and headers: text (HTML, JSON, why it refused); bytes
-	## (an image, a file: `Server.bytes`); a page of components, which the server renders, a document
+	## (an image, a file: `Server.response`'s `Bytes`); a page of components, which the server renders, a document
 	## for the browser to hydrate; a stream of events (`Server.events`); a body the server fetches
 	## from elsewhere and sends on as it comes (`Server.forward`); or an object the server keeps
 	## (`Server.stored`: packages/storage's `file:` and `memory:` buckets, D-047).
@@ -68,8 +79,36 @@ Server := [].{
 				Ok({ before, after }) => (before, after)
 				Err(_) => (target, "")
 			}
-		{ method: method.with_ascii_uppercased(), path: path, query: query, headers: headers, body: body, route: "", peer: "" }
+		{ method: Server.method_of(method), path: path, query: query, headers: headers, body: body, route: "", peer: "" }
 	}
+
+	## A method as HTTP writes it (any case), as a `Method`.
+	method_of : Str -> Method
+	method_of = |written|
+		match written.with_ascii_uppercased() {
+			"GET" => Get
+			"HEAD" => Head
+			"POST" => Post
+			"PUT" => Put
+			"PATCH" => Patch
+			"DELETE" => Delete
+			"OPTIONS" => Options
+			other => Other(other)
+		}
+
+	## A method as HTTP writes it (`GET`): for a log line, a header (`Allow`), a signature.
+	method_name : Method -> Str
+	method_name = |method|
+		match method {
+			Get => "GET"
+			Head => "HEAD"
+			Post => "POST"
+			Put => "PUT"
+			Patch => "PATCH"
+			Delete => "DELETE"
+			Options => "OPTIONS"
+			Other(written) => written
+		}
 
 	## The answer as the server platform's host takes it: its headers a `name: value` a line, and its
 	## `kind`, which says which of the rest it sends:
@@ -111,14 +150,39 @@ Server := [].{
 		}
 	}
 
-	## An answer: its status, headers and body.
-	response : U16, List({ name : Str, value : Str }), Str -> Response
-	response = |status, headers, body| { status: status, headers: headers, body: Text(body) }
+	## What `response` makes an answer of, as `new Response(body, init)` is given it; any field may
+	## be left out:
+	##
+	## - `status`: 200;
+	## - `type`: its `content-type` (`application/json`, `image/png`), sent before `headers`; `""`
+	##   sends none;
+	## - `headers`: the rest, each `{ name, value }`: `[]`;
+	## - `body`: `Text` (HTML, JSON, why it refused) or `Bytes`, sent as they are (an image, a file):
+	##   `Text("")`.
+	ResponseInit := {
+		status : U16 ?? 200,
+		type : Str ?? "",
+		headers : List({ name : Str, value : Str }) ?? [],
+		body : [Text(Str), Bytes(List(U8))] ?? Text(""),
+	}
 
-	## An answer whose body is bytes, sent as they are (an image, a file): its status, headers (its
-	## `content-type` among them) and bytes.
-	bytes : U16, List({ name : Str, value : Str }), List(U8) -> Response
-	bytes = |status, headers, sent| { status: status, headers: headers, body: Bytes(sent) }
+	## An answer, from what it says (`ResponseInit`):
+	##
+	##     Server.response({ type: "application/xml; charset=utf-8", body: Text(Xml.sitemap(pages)) })
+	##     Server.response({ status: 204 })
+	##     Server.response({ type: "image/png", headers: [{ name: "cache-control", value: "max-age=60" }], body: Bytes(png) })
+	response : ResponseInit -> Response
+	response = |init| {
+		typed = if (init.type.is_empty()) [] else [{ name: "content-type", value: init.type }]
+		{
+			status: init.status,
+			headers: typed.concat(init.headers),
+			body: match init.body {
+				Text(text) => Text(text)
+				Bytes(sent) => Bytes(sent)
+			},
+		}
+	}
 
 	## An answer whose body the server fetches from `upstream` and sends on as it comes, never
 	## through Roc: a file in S3 (packages/storage's `Storage.serve!`), a video of 500 MB. Upstream's status is the
@@ -175,7 +239,11 @@ Server := [].{
 
 	## Whether a request would change something: its method isn't GET, HEAD or OPTIONS.
 	changes : Request -> Bool
-	changes = |asked| !(asked.method == "GET" or asked.method == "HEAD" or asked.method == "OPTIONS")
+	changes = |asked|
+		match asked.method {
+			Get | Head | Options => Bool.False
+			_ => Bool.True
+		}
 
 	## Whether a browser sent it for a page (it accepts HTML), not a script or another program.
 	wants_html : Request -> Bool
@@ -183,11 +251,11 @@ Server := [].{
 
 	## An answer that sends the browser elsewhere (303, See Other: with GET, whatever sent it).
 	redirect : Str -> Response
-	redirect = |location| Server.response(303, [{ name: "location", value: location }], "")
+	redirect = |location| Server.response({ status: 303, headers: [{ name: "location", value: location }] })
 
 	## A refusal: its status, and why, as text.
 	refused : U16, Str -> Response
-	refused = |status, why| Server.response(status, [{ name: "content-type", value: "text/plain; charset=utf-8" }], why)
+	refused = |status, why| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(why) })
 
 	## The answer to a request that failed on the server's side (a query, a service that didn't
 	## answer), for a handler that makes its own answers (a route's `respond!`, a package's
@@ -199,7 +267,7 @@ Server := [].{
 	##     Err(DbErr(why)) => Server.failed!(request, why)
 	failed! : Request, Str => Response
 	failed! = |asked, why| {
-		ErrorLog.failed!({ path: asked.path, method: asked.method, route: asked.route }, why)
+		ErrorLog.failed!({ path: asked.path, method: Server.method_name(asked.method), route: asked.route }, why)
 		Server.refused(500, Server.failed_text)
 	}
 
@@ -385,14 +453,14 @@ Server := [].{
 	## to read (`flash!`): in the server's memory for a minute, under a random id that a cookie
 	## (`rocx-flash`, HttpOnly) holds, and nothing else. However long what was typed, it is kept.
 	flash_back! : Request, { url : Str, input : Str, status : U16, body : Str } => Response
-	flash_back! = |asked, posted| Server.response(303, [{ name: "location", value: referrer(asked) }].concat(FlashStore.keep!(posted)), "")
+	flash_back! = |asked, posted| Server.response({ status: 303, headers: [{ name: "location", value: referrer(asked) }].concat(FlashStore.keep!(posted)) })
 
 	## The answer, letting the flash go if the request is a browser's GET of a page that had one (the
 	## page the flash was for: it reads it now, or never), so a reload doesn't show it again.
 	## `App.program` does this for every answer.
 	clear_flash : Request, Response -> Response
 	clear_flash = |asked, answer|
-		if asked.method == "GET" and Server.wants_html(asked) and Server.cookie(asked, flash_cookie).is_ok() {
+		if asked.method == Get and Server.wants_html(asked) and Server.cookie(asked, flash_cookie).is_ok() {
 			{ ..answer, headers: answer.headers.append({ name: "set-cookie", value: "${flash_cookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax" }) }
 		} else {
 			answer
@@ -689,8 +757,10 @@ hex_value = |digit|
 		Err(NotHex)
 	}
 
-expect Server.from_host("/p?q=1", "Cookie: a=1; user=Grace%20Hopper\nx-empty: \nbroken") == { method: "GET", path: "/p", query: "q=1", headers: [{ name: "cookie", value: "a=1; user=Grace%20Hopper" }, { name: "x-empty", value: "" }], body: [], route: "", peer: "" }
-expect Server.from_http("post", "/rocx/call/x", "", "{}".to_utf8()).method == "POST"
+expect Server.from_host("/p?q=1", "Cookie: a=1; user=Grace%20Hopper\nx-empty: \nbroken") == { method: Get, path: "/p", query: "q=1", headers: [{ name: "cookie", value: "a=1; user=Grace%20Hopper" }, { name: "x-empty", value: "" }], body: [], route: "", peer: "" }
+expect Server.from_http("post", "/rocx/call/x", "", "{}".to_utf8()).method == Post
+expect Server.from_http("PROPFIND", "/", "", []).method == Other("PROPFIND")
+expect [Get, Head, Post, Put, Patch, Delete, Options, Other("PROPFIND")].all(|method| Server.method_of(Server.method_name(method)) == method)
 expect Server.text_of(Server.from_http("POST", "/", "", [0x22, 0xC3, 0xA9, 0xFF, 0x22])) == "\"é\u(FFFD)\""
 expect Server.same_origin(Server.from_http("POST", "/", "origin: http://localhost:8080\nhost: localhost:8080", []))
 expect !Server.same_origin(Server.from_http("POST", "/", "origin: https://evil.example\nhost: localhost:8080", []))
@@ -817,9 +887,9 @@ expect Server.for_host(Server.redirect("/")).kind == 0
 expect Server.for_host(Server.events(Events.from_list(["a"], 0))).kind == 2
 expect Server.for_host(Server.events(Events.none({}))).kind == 0
 expect Server.for_host(Server.refused(404, "gone")).text == "gone"
-expect Server.for_host(Server.bytes(200, [{ name: "content-type", value: "image/png" }], [0x89, 0x50, 0x00, 0xFF])).kind == 3
-expect Server.for_host(Server.bytes(200, [{ name: "content-type", value: "image/png" }], [0x89, 0x50, 0x00, 0xFF])).bytes == [0x89, 0x50, 0x00, 0xFF]
-expect Server.for_host(Server.bytes(200, [{ name: "content-type", value: "image/png" }], [0x89, 0x50, 0x00, 0xFF])).headers == "content-type: image/png"
+expect Server.for_host(Server.response({ type: "image/png", body: Bytes([0x89, 0x50, 0x00, 0xFF]) })).kind == 3
+expect Server.for_host(Server.response({ type: "image/png", body: Bytes([0x89, 0x50, 0x00, 0xFF]) })).bytes == [0x89, 0x50, 0x00, 0xFF]
+expect Server.for_host(Server.response({ type: "image/png", body: Bytes([0x89, 0x50, 0x00, 0xFF]) })).headers == "content-type: image/png"
 expect Server.for_host(Server.forward({ method: "GET", url: "http://s3/b/k", headers: [{ name: "x-amz-date", value: "20261121T000000Z" }, { name: "authorization", value: "AWS4 …" }] }, [{ name: "cache-control", value: "private" }])).kind == 4
 expect Server.for_host(Server.forward({ method: "GET", url: "http://s3/b/k", headers: [{ name: "x-amz-date", value: "20261121T000000Z" }, { name: "authorization", value: "AWS4 …" }] }, [{ name: "cache-control", value: "private" }])).upstream == { method: "GET", url: "http://s3/b/k", headers: "x-amz-date: 20261121T000000Z\nauthorization: AWS4 …" }
 expect Server.for_host(Server.forward({ method: "GET", url: "http://s3/b/k", headers: [] }, [{ name: "cache-control", value: "private" }])).headers == "cache-control: private"
@@ -844,11 +914,12 @@ expect Server.for_host({ status: 200, headers: [{ name: "Content-Type", value: "
 expect Server.body_text(Server.refused(401, "members only")) == "members only"
 expect Server.refused(500, Server.failed_text).status == 500
 expect Server.body_text(Server.events(Events.none({}))) == ""
-expect Server.body_text(Server.bytes(200, [], "ok".to_utf8())) == "ok"
-expect from_wire("POST /rocx/call/Demos/Echo.echo?x=1\ncookie: member=Ada\ncontent-type: application/json\n\n\"hi\"\n\nmore") == { method: "POST", path: "/rocx/call/Demos/Echo.echo", query: "x=1", headers: [{ name: "cookie", value: "member=Ada" }, { name: "content-type", value: "application/json" }], body: "\"hi\"\n\nmore".to_utf8(), route: "", peer: "" }
-expect from_wire("GET /about") == { method: "GET", path: "/about", query: "", headers: [], body: [], route: "", peer: "" }
-expect from_wire("GET /about?x=1 203.0.113.7\nhost: example.com") == { method: "GET", path: "/about", query: "x=1", headers: [{ name: "host", value: "example.com" }], body: [], route: "", peer: "203.0.113.7" }
-expect from_wire("") == { method: "GET", path: "/", query: "", headers: [], body: [], route: "", peer: "" }
+expect Server.body_text(Server.response({ body: Bytes("ok".to_utf8()) })) == "ok"
+expect Server.response({ status: 204 }).status == 204 and Server.response({ status: 204 }).headers == [] and Server.body_text(Server.response({ status: 204 })) == ""
+expect from_wire("POST /rocx/call/Demos/Echo.echo?x=1\ncookie: member=Ada\ncontent-type: application/json\n\n\"hi\"\n\nmore") == { method: Post, path: "/rocx/call/Demos/Echo.echo", query: "x=1", headers: [{ name: "cookie", value: "member=Ada" }, { name: "content-type", value: "application/json" }], body: "\"hi\"\n\nmore".to_utf8(), route: "", peer: "" }
+expect from_wire("GET /about") == { method: Get, path: "/about", query: "", headers: [], body: [], route: "", peer: "" }
+expect from_wire("GET /about?x=1 203.0.113.7\nhost: example.com") == { method: Get, path: "/about", query: "x=1", headers: [{ name: "host", value: "example.com" }], body: [], route: "", peer: "203.0.113.7" }
+expect from_wire("") == { method: Get, path: "/", query: "", headers: [], body: [], route: "", peer: "" }
 
 ## A form with a file, as a browser sends it: its text fields, and the file, its name the field's value.
 expect {

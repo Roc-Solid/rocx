@@ -23,7 +23,7 @@ get! = |{ request, params, .. }| {
 			)
 			tag = I18n.tag(lang)
 			feed = Xml.atom({ lang: tag, title: "Journal", subtitle: I18n.t(lang, "site.tagline"), self: "${origin}/${tag}/feed.xml", home: "${origin}/${tag}", items })
-			Ok(Server.response(200, [{ name: "content-type", value: "application/atom+xml; charset=utf-8" }], feed))
+			Ok(Server.response({ type: "application/atom+xml; charset=utf-8", body: Text(feed) }))
 		}
 	}
 }

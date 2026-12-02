@@ -90,14 +90,14 @@ PostHog := [].{
 	## page's errors are theirs. Without one, an error is the person the page's posthog-js says, if it
 	## runs.
 	errors_route_for! : Server.Request, Str => Server.Response
-	errors_route_for! = |request, user| if (request.method == "POST") browser!(request, user) else Endpoint.not_allowed(request, ["POST"])
+	errors_route_for! = |request, user| if (request.method == Post) browser!(request, user) else Endpoint.not_allowed(request, [Post])
 
 	## The page's script (`routes/rocx-errors.js/+server.roc`), which every page loads
 	## (`<script src="/rocx-errors.js" defer>`): it sends a page's uncaught errors, rejected promises
 	## and hydration mismatches to its own path without `.js`, where `errors_route!` is. A GET (HEAD
 	## too); 405 for any other method.
 	script_route : Server.Request -> Server.Response
-	script_route = |request| if (request.method == "GET" or request.method == "HEAD") script({}) else Endpoint.not_allowed(request, ["GET"])
+	script_route = |request| if (request.method == Get or request.method == Head) script({}) else Endpoint.not_allowed(request, [Get])
 
 	## Reports every answer with a 5xx status, from the middleware after it: its route's pattern, its
 	## method, its status and its text (the first line, when it isn't HTML). `user` names who asked,
@@ -138,7 +138,7 @@ PostHog := [].{
 				handled: Bool.True,
 				source: "server",
 				place: if (answering) request.path else "",
-				method: if (answering) request.method else "",
+				method: if (answering) Server.method_name(request.method) else "",
 				status: 0,
 				user: user,
 				fields: written(fields),
@@ -346,7 +346,7 @@ tracked! = |given|
 ## A page a browser loads or navigates to: a GET answered 200 with a page, not a prefetch.
 is_page_view : Server.Request, Server.Response -> Bool
 is_page_view = |request, answer|
-	if request.method != "GET" or answer.status != 200 or (Server.header(request, "x-rocx-navigate") ?? "") == "preload" {
+	if request.method != Get or answer.status != 200 or (Server.header(request, "x-rocx-navigate") ?? "") == "preload" {
 		Bool.False
 	} else {
 		match answer.body {
@@ -442,7 +442,7 @@ answered! = |request, answer, user| {
 			handled: Bool.False,
 			source: "server",
 			place: place,
-			method: request.method,
+			method: Server.method_name(request.method),
 			status: answer.status,
 			user: user,
 			fields: "{}",
@@ -489,11 +489,11 @@ expect sent_of("[]").is_err()
 browser! : Server.Request, Str => Server.Response
 browser! = |request, user|
 	if request.body.len() > 16_384 {
-		Server.response(413, [], "")
+		Server.response({ status: 413 })
 	} else {
 		parsed = sent_of(Str.from_utf8_lossy(request.body))
 		match parsed {
-			Err(_) => Server.response(400, [], "")
+			Err(_) => Server.response({ status: 400 })
 			Ok(sent) => {
 				match Kv.increment!("posthog:browsers", 1, { ttl_ms: 60_000 }) {
 					Ok(count) if count <= browsers_minute => {
@@ -517,7 +517,7 @@ browser! = |request, user|
 					}
 					_ => {}
 				}
-				Server.response(204, [], "")
+				Server.response({ status: 204 })
 			}
 		}
 	}
@@ -528,11 +528,11 @@ browser! = |request, user|
 ## `.js`; ten a page at most.
 script : {} -> Server.Response
 script = |{}|
-	Server.response(
-		200,
-		[{ name: "content-type", value: "text/javascript; charset=utf-8" }, { name: "cache-control", value: "public, max-age=3600" }],
-		"(()=>{const src=document.currentScript.src;const who=()=>{try{const p=window.posthog;if(p?.__loaded)return{person:String(p.get_distinct_id()??\"\"),session:String(p.get_session_id()??\"\")}}catch{}return{person:\"\",session:\"\"}};const at=src.slice(0,src.lastIndexOf(\".js\"));let left=10;const send=(kind,message,stack)=>{if(left<=0)return;left-=1;const body=JSON.stringify({kind:String(kind||\"Error\"),message:String(message??\"\").slice(0,1000),stack:String(stack??\"\").slice(0,4000),page:location.pathname,...who()});if(!navigator.sendBeacon?.(at,new Blob([body],{type:\"application/json\"})))fetch(at,{method:\"POST\",body,headers:{\"content-type\":\"application/json\"},keepalive:true}).catch(()=>{})};addEventListener(\"error\",(e)=>send(e.error?.name,e.error?.message??e.message,e.error?.stack));addEventListener(\"unhandledrejection\",(e)=>send(e.reason?.name??\"UnhandledRejection\",e.reason?.message??e.reason,e.reason?.stack));document.addEventListener(\"rocx:mismatch\",(e)=>send(\"HydrationMismatch\",e.detail?.message,\"\"))})();\n",
-	)
+	Server.response({
+		type: "text/javascript; charset=utf-8",
+		headers: [{ name: "cache-control", value: "public, max-age=3600" }],
+		body: Text("(()=>{const src=document.currentScript.src;const who=()=>{try{const p=window.posthog;if(p?.__loaded)return{person:String(p.get_distinct_id()??\"\"),session:String(p.get_session_id()??\"\")}}catch{}return{person:\"\",session:\"\"}};const at=src.slice(0,src.lastIndexOf(\".js\"));let left=10;const send=(kind,message,stack)=>{if(left<=0)return;left-=1;const body=JSON.stringify({kind:String(kind||\"Error\"),message:String(message??\"\").slice(0,1000),stack:String(stack??\"\").slice(0,4000),page:location.pathname,...who()});if(!navigator.sendBeacon?.(at,new Blob([body],{type:\"application/json\"})))fetch(at,{method:\"POST\",body,headers:{\"content-type\":\"application/json\"},keepalive:true}).catch(()=>{})};addEventListener(\"error\",(e)=>send(e.error?.name,e.error?.message??e.message,e.error?.stack));addEventListener(\"unhandledrejection\",(e)=>send(e.reason?.name??\"UnhandledRejection\",e.reason?.message??e.reason,e.reason?.stack));document.addEventListener(\"rocx:mismatch\",(e)=>send(\"HydrationMismatch\",e.detail?.message,\"\"))})();\n"),
+	})
 
 ## Sends what was kept, oldest first: the errors and the events, in one batch. PostHog not
 ## answering (or answering 5xx) puts them back for the next time; refusing them (4xx: a wrong key)

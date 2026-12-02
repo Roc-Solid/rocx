@@ -48,10 +48,10 @@ Mailbox := [].{
 	respond! = |request| {
 		wants_json = (Server.header(request, "accept") ?? "").contains("application/json")
 		# HEAD as GET: the host sends the headers alone.
-		method = if (request.method == "HEAD") "GET" else request.method
+		method = if (request.method == Head) Get else request.method
 		match (method, request.path) {
-			("GET", "/__rocx/mail.json") => json!({})
-			("GET", "/__rocx/mail") =>
+			(Get, "/__rocx/mail.json") => json!({})
+			(Get, "/__rocx/mail") =>
 				if !dev!({}) or wants_json {
 					json!({})
 				} else if AdminHtml.asks(request.query, "events") {
@@ -59,14 +59,14 @@ Mailbox := [].{
 				} else {
 					with_app!(request, listed!)
 				}
-			("POST", "/__rocx/mail/clear") =>
+			(Post, "/__rocx/mail/clear") =>
 				if Server.same_origin(request) {
 					clear!({})
 					Server.redirect("/__rocx/mail")
 				} else {
 					Server.refused(403, "The mailbox is cleared from its own page.")
 				}
-			("GET", path) =>
+			(Get, path) =>
 				match I64.from_str(path.drop_prefix("/__rocx/mail/")) {
 					Ok(id) => with_app!(request, |to_app| one!(id, to_app))
 					Err(_) => Server.refused(404, "No page at ${path}.")
@@ -108,7 +108,7 @@ clear! = |{}| Kv.delete!("email:mailbox")
 json! : {} => Server.Response
 json! = |{}|
 	match all!({}) {
-		Ok(messages) => Server.response(200, [{ name: "content-type", value: "application/json" }], Json.to_str(messages))
+		Ok(messages) => Server.response({ type: "application/json", body: Text(Json.to_str(messages)) })
 		Err(why) => Server.refused(500, why)
 	}
 

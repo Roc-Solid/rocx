@@ -703,9 +703,15 @@ fn emptied(form: Option<NodeId>) {
     platform().reset_form(form);
 }
 
-/// What failed, shown where `node` is (`failAround`, D-121): the nearest `<Errored>` around it
-/// shows its fallback; with none, the log says so.
-pub(super) fn fail_around(node: Option<NodeId>, problem: String) {
+/// A plain form's refusal, shown where `node` is (`failAround`, D-121): the nearest `<Errored>`
+/// around it shows its fallback, given it as `Errored.Failure`'s `Refused` (the JSON
+/// `Errored.wire` writes, D-208); with none, the log says so, as text.
+pub(super) fn fail_around(node: Option<NodeId>, url: &str, status: u16, why: &str) {
+    let mut problem = String::from("{\"refused\":{\"method\":\"POST\",\"url\":");
+    json::quote(url, &mut problem);
+    problem.push_str(&format!(",\"status\":{status},\"why\":"));
+    json::quote(why, &mut problem);
+    problem.push_str("}}");
     let nearest = with(|engine| {
         let node = node?;
         let mut best: Option<(u64, usize)> = None;
@@ -736,7 +742,9 @@ pub(super) fn fail_around(node: Option<NodeId>, problem: String) {
         Some(boundary) => errored_fail(boundary, problem, None),
         None => log(
             Level::Error,
-            &format!("rocx: {problem}, and no <Errored> on the page is around the form to show it"),
+            &format!(
+                "rocx: POST {url}: {status}: {why}, and no <Errored> on the page is around the form to show it"
+            ),
         ),
     }
 }

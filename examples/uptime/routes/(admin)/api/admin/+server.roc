@@ -8,8 +8,7 @@ import ../../../../Store
 ## how many subscribers there are and whether the flaky demo is broken on purpose. Only with the
 ## admin's session.
 get! : { request : Server.Request, params : {}, context : {} } => Try(Report.Admin, Endpoint.Refusal)
-get! = |_|
-	match Status.admin!({}) {
-		Ok(admin) => Ok(admin)
-		Err(problem) => Err(Store.refused(problem))
-	}
+get! = |_| {
+	admin = Status.admin!({})?
+	Ok(admin)
+}

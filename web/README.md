@@ -344,7 +344,13 @@ per call ([server/README.md](../server/README.md), "Rendering pages of component
 
 The nearest `<Loading>` shows its fallback until everything inside has its first values. After
 that, a memo read again keeps showing its last value while it waits, and `is_pending!` says so. A
-failure shows the nearest `<Errored>`.
+failure shows the nearest `<Errored>`, whose fallback is given what failed as a value,
+`Errored.Failure` (D-208): `Refused({ method, url, status, why })` for a read the server refused,
+`Failed(why)` for anything else (no answer, a context nothing provides, a crash). The engine carries
+a failure as a string it doesn't read: `Endpoint.read!` fails with a refusal as JSON
+(`Errored.wire`, `{"refused":{…}}`), and the fallback reads it back (`Errored.of`); any other text,
+the engine's own failures among it, is `Failed`. `Errored.text(failure)` says one as text
+(`GET /api/notes/9: 404: Not found`).
 
 A memo computed again compares its value with the last by Roc's `==` (D-109), as a store's
 selection does (`Host.memo_last!`, then `memo_done!`'s `same`): an equal one tells no one, so its
@@ -400,10 +406,11 @@ options (`Host.effect_options!`):
   has answered, as the render does, not after the flush. Made in a component, it runs before the
   component's markup is built; run again in a flush, it runs before the effects' applies.
 - `create_effect_with!(compute, { apply, error })` (`createEffect(compute, { effect, error })`)
-  keeps a box for `error`. A `compute` that fails calls `error` with why (`Host.event_value!`),
-  in the apply's place (after the flush, as a handler, the last apply's cleanups first), and no
-  `<Errored>` shows. If `compute` answers again before then, `apply` runs instead. `error` answers
-  `Ok({})`, or `Err(why)` to pass it on (Solid's rethrow): the Roc side fails the handler with why,
+  keeps a box for `error`. A `compute` that fails calls `error` with what failed
+  (`Errored.Failure`, read from `Host.event_value!`), in the apply's place (after the flush, as a
+  handler, the last apply's cleanups first), and no `<Errored>` shows. If `compute` answers again
+  before then, `apply` runs instead. `error` answers `Ok({})`, or `Err(failure)` to pass it on
+  (Solid's rethrow): the Roc side fails the handler with it,
   and the engine shows the nearest `<Errored>` around the effect, where any other handler's
   failure is only logged.
 
@@ -787,7 +794,7 @@ as a value; `endpoint.with_query([("q", q)])` adds a query, each pair encoded). 
 
 - In the browser, the engine's `fetch_for` asks engine.js to fetch it from the server
   (`Platform::request`, `accept: application/json`). Until the answer is in, the read waits ([Waiting](#waiting-reads-that-arent-in-yet)). An answer that isn't
-  200 fails the reader, and the nearest `<Errored>` shows why.
+  200 fails the reader, and the nearest `<Errored>` is given it (`Refused({ status, why, .. })`).
 - A GET (a read, a page's document) that gets no answer at all (a server being restarted) is
   asked again for 3 s (engine.js's `RETRY`) before it fails. A submission isn't: the browser can't
   tell a refused connection from one lost after the body went out.
@@ -834,7 +841,8 @@ it goes does (D-118):
   page shows what a plain post would show, the flash among it, and only what changed changes. An
   answer that isn't where to go (a crash's 500, a middleware's refusal, no answer at all) is shown
   where the form is (D-121, `fail_around`): the nearest `<Errored>` around it shows its fallback (the
-  app's error page, around the page, at the least), given `POST /notes: 500: …` and a retry.
+  app's error page, around the page, at the least), given `Failed("POST /notes: 500: …")` and a
+  retry.
 - **Succeeded** (a result, or a redirect that isn't a refusal coming back in a plain form's flash):
   the form is reset, its fields their own values again, as the page a plain post comes back to has
   it and SvelteKit's are (D-122: the engine's `emptied` asks engine.js to reset it), unless it, or

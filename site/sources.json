@@ -40,20 +40,20 @@
 			"Routes.channel!(segments, request, context)",
 			"} else if (segments == [\"api\", \"facts\"])",
 			"params = {}",
-			"if (method == \"GET\")",
+			"if (method == Get)",
 			"Endpoint.respond!(Handlers.get_api_facts",
 			"} else {",
 			"Endpoint.not_allowed",
 			"}",
 			"} else if (segments == [\"api\", \"shout\"])",
 			"params = {}",
-			"if (method == \"POST\")",
+			"if (method == Post)",
 			"Endpoint.respond!(Handlers.post_api_shout",
 			"} else {",
 			"Endpoint.not_allowed",
 			"}",
 			"} else if (segments == [\"calls\"])",
-			"if (method == \"GET\")",
+			"if (method == Get)",
 			"Routes.page(200)",
 			"} else {",
 			"Endpoint.not_allowed",
@@ -90,13 +90,13 @@
 		{ "name": "route_members", "file": "site/Generated/Routes.roc", "pick": [
 			"} else if (segments == [\"api\", \"members\"])",
 			"params = {}",
-			"if (method == \"GET\")",
+			"if (method == Get)",
 			"Middleware.run!(MembersMiddleware.middleware",
 			"} else {",
 			"Endpoint.not_allowed",
 			"}",
 			"} else if (segments == [\"members\"])",
-			"if (method == \"GET\")",
+			"if (method == Get)",
 			"Middleware.run!(MembersMiddleware.middleware",
 			"} else {",
 			"Endpoint.not_allowed",
@@ -872,7 +872,7 @@
 		] },
 		{ "name": "platform_site_program", "file": "site/main.roc", "pick": ["program = App.program({", "init!:", "plugins:", "})"] },
 		{ "name": "platform_notes", "file": "server/test/app/main.roc", "pick": [
-			"(\"GET\", \"/notes\") => {",
+			"(Get, \"/notes\") => {",
 			"found : Try(",
 			"found = Db.all!(",
 			"match found {",
@@ -883,14 +883,14 @@
 			"}"
 		] },
 		{ "name": "platform_insert", "file": "server/test/app/main.roc", "pick": [
-			"(\"POST\", \"/notes\") =>",
+			"(Post, \"/notes\") =>",
 			"match Db.run!(",
 			"Ok(count) =>",
 			"Err(DbErr(why))",
 			"}"
 		] },
 		{ "name": "platform_transaction", "file": "server/test/app/main.roc", "pick": [
-			"(\"POST\", \"/jobs/commit\") => {",
+			"(Post, \"/jobs/commit\") => {",
 			"# One body",
 			"# any error",
 			"done = Db.transaction!(",
@@ -939,12 +939,12 @@
 			")"
 		] },
 		{ "name": "platform_enqueue", "file": "server/test/app/main.roc", "pick": [
-			"(\"POST\", \"/jobs/note\") =>",
+			"(Post, \"/jobs/note\") =>",
 			"match Job.enqueue!(",
 			"Ok({}) =>",
 			"Err(JobErr(why))",
 			"}",
-			"(\"POST\", \"/jobs/later\") =>",
+			"(Post, \"/jobs/later\") =>",
 			"match Job.enqueue!("
 		] },
 		{ "name": "platform_mail_job", "file": "server/test/app/main.roc", "pick": [
@@ -1018,7 +1018,7 @@
 		{ "name": "platform_job_list", "file": "server/test/app/Samples.roc", "defined": ["failed_reminders!"] },
 		{ "name": "jobs_mount", "file": "examples/uptime/routes/(admin)/admin/jobs/+mount.roc" },
 		{ "name": "platform_online", "file": "server/test/app/main.roc", "pick": [
-			"(\"GET\", \"/online\") =>",
+			"(Get, \"/online\") =>",
 			"# Who is here",
 			"Server.events(",
 			"Events.stream(",
@@ -1035,7 +1035,7 @@
 			")"
 		] },
 		{ "name": "platform_shouts", "file": "server/test/app/main.roc", "pick": [
-			"(\"GET\", \"/shouts\") =>",
+			"(Get, \"/shouts\") =>",
 			"Server.events(",
 			"Events.stream(",
 			"|{ send!, .. }| {",
@@ -1055,7 +1055,7 @@
 			"},",
 			"),",
 			")",
-			"(\"POST\", \"/shout\") => {",
+			"(Post, \"/shout\") => {",
 			"Live.publish!(\"shouts\", Server.text_of(request))"
 		] },
 		{ "name": "platform_counter", "file": "server/test/app/main.roc", "pick": [
@@ -1079,13 +1079,13 @@
 			"}"
 		] },
 		{ "name": "platform_ask", "file": "server/test/app/main.roc", "pick": [
-			"(\"POST\", path) if path.starts_with(\"/actors/count/\") => {",
+			"(Post, path) if path.starts_with(\"/actors/count/\") => {",
 			"by : I64",
 			"by = I64.from_str(",
 			"answered_actor(Counter.add.ask!("
 		] },
 		{ "name": "platform_tell", "file": "server/test/app/main.roc", "pick": [
-			"(\"POST\", \"/actors/tell\") => {",
+			"(Post, \"/actors/tell\") => {",
 			"Counter.add.tell!(run,",
 			"text(200, \"told\")",
 			"}"
@@ -1187,7 +1187,7 @@
 			")}",
 			"<Errored fallback",
 			"<output class=\"echo-answer failed\">",
-			"{problem}",
+			"{Errored.text(failure)}",
 			"</output>",
 			"}>",
 			"<Loading fallback",

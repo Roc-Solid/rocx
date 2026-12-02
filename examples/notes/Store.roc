@@ -1,5 +1,4 @@
 import pf.Db
-import pf.Endpoint
 import pf.Time
 import Note
 import Token
@@ -21,16 +20,6 @@ Store := [].{
 
 	## What a query can fail with: no such row, or the database's own error.
 	Problem : [NotFound, DbErr(Str), BadRow(Str)]
-
-	## What a route answers for a query that failed: a 404 for a row that isn't there (or isn't
-	## yours), a failure (`Failed`) for the rest, its details in the server's log (the platform's)
-	## rather than in the answer, a plain 500.
-	refused : Store.Problem -> Endpoint.Refusal
-	refused = |problem|
-		match problem {
-			NotFound => NotFound
-			DbErr(why) | BadRow(why) => Failed(why)
-		}
 
 	# ---- People ----
 

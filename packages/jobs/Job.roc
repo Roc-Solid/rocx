@@ -444,8 +444,8 @@ ignored! = |_failure| {}
 woken! : Server.Request => Server.Response
 woken! = |_request|
 	match Db.notify!("rocx_jobs", "") {
-		Ok({}) => Server.response(204, [], "")
-		Err(DbErr(why)) => Server.response(503, [], why)
+		Ok({}) => Server.response({ status: 204 })
+		Err(DbErr(why)) => Server.response({ status: 503, body: Text(why) })
 	}
 
 ## Runs a job (the plugin's call `jobs.run`): `input` is its kind, a newline, and its input as JSON.

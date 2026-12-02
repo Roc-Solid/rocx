@@ -23,14 +23,7 @@ Middlewares := [].{
 	## guard's security headers (a Content-Security-Policy that lets the page run only its own
 	## scripts and wasm, and the rest), but on the OpenAPI page, which loads Scalar from jsDelivr.
 	security : Middleware({}, {})
-	security = Middleware.make(
-		|request, context, next!|
-			if request.path == "/openapi.html" {
-				next!(request, context)
-			} else {
-				Middleware.run!(Guard.security_headers(Security.defaults), request, context, next!)
-			},
-	)
+	security = Middleware.when(|request, _| request.path != "/openapi.html", Guard.security_headers(Security.defaults))
 
 	## The reader: their `reader` cookie, handed on as `context.reader`. A browser's first page gives
 	## it one (random, kept a year), for its next requests; until then the reader is `""`.
@@ -40,7 +33,7 @@ Middlewares := [].{
 			match Server.cookie(request, "reader") {
 				Ok(id) if Middlewares.is_reader(id) => next!(request, { reader: id })
 				_ =>
-					if request.method == "GET" and Server.wants_html(request) {
+					if request.method == Get and Server.wants_html(request) {
 						answer = next!(request, { reader: "" })
 						match Random.seed_u64!() {
 							Ok(seed) => Server.set_cookie(answer, "reader", "r${seed.to_str()}", { ..Server.cookie_defaults, max_age_s: 365 * 86400 })
@@ -61,7 +54,7 @@ Middlewares := [].{
 	## the connection's (`request.peer`), or behind a proxy the address it saw (`Hops(1)`: the last
 	## in `X-Forwarded-For`). Reading the counts isn't limited: every post's page does it.
 	reactions_limit : Middleware(Middlewares.Context, Middlewares.Context)
-	reactions_limit = Middleware.when(Server.changes, Guard.rate_limit("reactions", RateLimit.per_minute(20), Guard.user(|context| context.reader, Hops(1))))
+	reactions_limit = Middleware.when(|request, _| Server.changes(request), Guard.rate_limit("reactions", RateLimit.per_minute(20), Guard.user(|context| context.reader, Hops(1))))
 }
 
 expect Middlewares.is_reader("r1234567890") and !Middlewares.is_reader("r") and !Middlewares.is_reader("admin")

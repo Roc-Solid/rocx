@@ -29,5 +29,5 @@ get! = |{ request, .. }| {
 			indexes.concat(posts).concat(tags).concat(writers)
 		},
 	)
-	Ok(Server.response(200, [{ name: "content-type", value: "application/xml; charset=utf-8" }], Xml.sitemap(pages)))
+	Ok(Server.response({ type: "application/xml; charset=utf-8", body: Text(Xml.sitemap(pages)) }))
 }

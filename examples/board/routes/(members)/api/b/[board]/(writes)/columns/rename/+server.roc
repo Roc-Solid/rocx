@@ -10,12 +10,9 @@ post! : { request : Server.Request, params : { board : Str }, context : Middlewa
 post! = |{ params, context, body, .. }|
 	match Board.column_name_of(body.name) {
 		Err(why) => Err(BadRequest(why))
-		Ok(name) =>
-			match Store.rename_column!(params.board, body.column, name) {
-				Ok(old) => {
-					News.tell!(params.board, context.me, "renamed the column ${old} to ${name}")
-					Ok("renamed")
-				}
-				Err(problem) => Err(Store.refused(problem))
-			}
+		Ok(name) => {
+			old = Store.rename_column!(params.board, body.column, name)?
+			News.tell!(params.board, context.me, "renamed the column ${old} to ${name}")
+			Ok("renamed")
+		}
 	}

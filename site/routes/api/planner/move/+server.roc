@@ -10,7 +10,7 @@ post! : { request : Server.Request, params : {}, context : c, body : { plan : St
 post! = |{ request, body, .. }| {
 	Time.sleep!(800)
 	match Plans.moved(Plans.of(request), body) {
-		Ok(plans) => Err(Answer(Server.with_cookie(Server.response(200, [{ name: "content-type", value: "application/json" }], "\"moved\""), "planner", Plans.kept(plans))))
+		Ok(plans) => Err(Answer(Server.with_cookie(Server.response({ type: "application/json", body: Text("\"moved\"") }), "planner", Plans.kept(plans))))
 		Err(why) => Err(Conflict(why))
 	}
 }

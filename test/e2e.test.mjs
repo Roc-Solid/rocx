@@ -511,7 +511,7 @@ test("routes, served natively: each page in its layouts, a param a page's, a pat
 	// cookie and goes on; their successes are `Ok`, not `Err(Answer(…))`.
 	put(
 		"routes/verify/[file]/+server.roc",
-		'import pf.Server\nimport pf.Endpoint\n\n## The file a service fetches to check the site is ours, as it is.\nget! : { request : Server.Request, params : { file : Str }, context : c } => Try(Server.Response, Endpoint.Refusal)\nget! = |{ params, .. }| if (params.file == "token.txt") Ok(Server.response(200, [{ name: "content-type", value: "text/plain; charset=utf-8" }], "token=abc")) else Err(NotFound)\n',
+		'import pf.Server\nimport pf.Endpoint\n\n## The file a service fetches to check the site is ours, as it is.\nget! : { request : Server.Request, params : { file : Str }, context : c } => Try(Server.Response, Endpoint.Refusal)\nget! = |{ params, .. }| if (params.file == "token.txt") Ok(Server.response({ type: "text/plain; charset=utf-8", body: Text("token=abc") })) else Err(NotFound)\n',
 	);
 	put(
 		"routes/enter/+server.roc",
@@ -519,7 +519,7 @@ test("routes, served natively: each page in its layouts, a param a page's, a pat
 	);
 	put(
 		"routes/mcp/+server.roc",
-		'import pf.Server\n\n## Every method, as it comes.\nrespond! : { request : Server.Request, params : {}, context : Str } => Server.Response\nrespond! = |{ request, context, .. }| Server.response(200, [{ name: "content-type", value: "text/plain" }], "${request.method} ${Server.text_of(request)} ${context}")\n',
+		'import pf.Server\n\n## Every method, as it comes.\nrespond! : { request : Server.Request, params : {}, context : Str } => Server.Response\nrespond! = |{ request, context, .. }| Server.response({ type: "text/plain", body: Text("${Server.method_name(request.method)} ${Server.text_of(request)} ${context}") })\n',
 	);
 	// An app that serves its endpoints' OpenAPI document (`Document`: no page), as a program it writes
 	// itself does: `OpenApi.respond` first, then the routes.
@@ -610,7 +610,7 @@ function contractApp() {
 	put("routes/hello/+server.roc", 'import pf.Server\nimport pf.Endpoint\nimport ../../News\n\n## The latest news.\nget! : { request : Server.Request, params : {}, context : {} } => Try(News.Said, Endpoint.Refusal)\nget! = |_| Ok({ from: "hello", n: 7 })\n');
 	// A route of respond! alone (as an MCP route is): it sends another route's endpoint, which the
 	// server answers in-process, through that route (D-103).
-	put("routes/raw/+server.roc", 'import pf.Server\nimport pf.Endpoint\nimport ../../Generated/Api\n\n## Every method: the hello endpoint\'s answer, sent from here.\nrespond! : { request : Server.Request, params : {}, context : {} } => Server.Response\nrespond! = |_|\n\tmatch Endpoint.send!(Api.get_hello({}), {}) {\n\t\tOk(said) => Server.response(200, [], "${said.from} ${said.n.to_str()}")\n\t\tErr(_) => Server.response(500, [], "no answer")\n\t}\n');
+	put("routes/raw/+server.roc", 'import pf.Server\nimport pf.Endpoint\nimport ../../Generated/Api\n\n## Every method: the hello endpoint\'s answer, sent from here.\nrespond! : { request : Server.Request, params : {}, context : {} } => Server.Response\nrespond! = |_|\n\tmatch Endpoint.send!(Api.get_hello({}), {}) {\n\t\tOk(said) => Server.response({ body: Text("${said.from} ${said.n.to_str()}") })\n\t\tErr(_) => Server.response({ status: 500, body: Text("no answer") })\n\t}\n');
 	put("routes/+page.rocx", 'import pf.Html\nimport pf.Endpoint\nimport ../Generated/Api\n\nview! = |_| {\n\tlatest = Api.get_hello({}).read!()\n\tsend! = || {\n\t\t_ = Api.post_publish({}).send!({ n: latest.n })\n\t\t{}\n\t}\n\t<button type="button" on:click={send!}>{latest.from}</button>\n}\n');
 	return dir;
 }

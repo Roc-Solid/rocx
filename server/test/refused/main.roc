@@ -8,7 +8,7 @@ import pf.Server
 program = {
 	# The context is what the server was started with (`--context-file`), as it was before `init!`.
 	init!: |started| Ok(started),
-	respond!: |_, _| Server.response(200, [], "never"),
+	respond!: |_, _| Server.response({ body: Text("never") }),
 	database: Postgres,
 	migrations: [],
 	actors: [],
@@ -47,4 +47,4 @@ file : Str, [Plugin, Root] -> Plugin.File
 file = |path, at| { path, at, content_type: "text/javascript", body: [] }
 
 answer : Server.Response
-answer = Server.response(200, [], "plugged")
+answer = Server.response({ body: Text("plugged") })

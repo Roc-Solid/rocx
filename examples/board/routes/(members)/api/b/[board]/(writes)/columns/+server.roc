@@ -10,12 +10,9 @@ post! : { request : Server.Request, params : { board : Str }, context : Middlewa
 post! = |{ params, context, body, .. }|
 	match Board.column_name_of(body.name) {
 		Err(why) => Err(BadRequest(why))
-		Ok(name) =>
-			match Store.add_column!(params.board, name) {
-				Ok({}) => {
-					News.tell!(params.board, context.me, "added the column ${name}")
-					Ok("added")
-				}
-				Err(problem) => Err(Store.refused(problem))
-			}
+		Ok(name) => {
+			Store.add_column!(params.board, name)?
+			News.tell!(params.board, context.me, "added the column ${name}")
+			Ok("added")
+		}
 	}

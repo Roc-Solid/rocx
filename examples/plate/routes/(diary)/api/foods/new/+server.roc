@@ -38,8 +38,7 @@ post! = |{ request, body, .. }| {
 				per100: { kcal: per(food.kcal), protein: per(food.protein), carbs: per(food.carbs), fat: per(food.fat) },
 				extras,
 				portion,
-			})
-				.map_err(Store.refusal)?
+			})?
 		# Where to go after: the form's own fields, beside the food's.
 		posted = Server.text_of(request)
 		Ok(Server.redirect(Links.food(id, { day: Query.value(posted, "then_day"), meal: Query.value(posted, "then_meal") })))

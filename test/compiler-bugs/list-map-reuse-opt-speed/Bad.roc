@@ -33,7 +33,7 @@ program = {
 		cells = rows(request.path.count_utf8_bytes()).map(cell)
 		# A button whose action captures the path: the program's cells hold closures like it.
 		all = cells.concat([Button("path", |{}| "pressed ${request.path}")])
-		Server.response(200, [], Str.join_with(all.map(said), "; "))
+		Server.response({ body: Text(Str.join_with(all.map(said), "; ")) })
 	},
 	database: Postgres,
 	migrations: [],

@@ -82,7 +82,7 @@ Planner := [].{
 			remove!({ card: Planner.epsilon.id })
 		}
 		<main class="planner">
-			<Errored fallback={|problem, _| <p class="problem">{problem}</p>}>
+			<Errored fallback={|failure, _| <p class="problem">{Errored.text(failure)}</p>}>
 				<div class="days" class:stale={is_pending!(cards!)}>
 					<ul class="day" data-day="mon" class:over={over!() == "mon"} on:dragenter={|| set_over!("mon")} on:dragleave={|| set_over!("")} on:drop={|| dropped!("mon")}>
 						{...on_day!("mon").map(|card|

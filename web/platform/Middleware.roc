@@ -10,8 +10,8 @@ import Server
 ##             Err(_) => Server.redirect("/sign-in")
 ##         })
 ##
-## `a.then(b)` is `a`, then `b`; `Middleware.when(Server.changes, guard)` is `guard` for some
-## requests alone. Middleware is named by folder, as routes are (D-103): a `+middleware.roc` under
+## `a.then(b)` is `a`, then `b`; `Middleware.when(|request, _| Server.changes(request), guard)` is
+## `guard` for some requests alone. Middleware is named by folder, as routes are (D-103): a `+middleware.roc` under
 ## `routes/` (`middleware = Middlewares.member`) runs around every page, endpoint and channel in its
 ## folder and the folders below it, outermost first; the one in `routes/` itself runs around every
 ## request the app answers: every URL is a route file (D-116), a package's handlers and the OpenAPI
@@ -40,13 +40,19 @@ Middleware(given, handed) :: { run : Server.Request, given, (Server.Request, han
 		go(request, context, last!)
 	}
 
-	## `guard` for the requests `asked` says, and the rest passed on as they are
-	## (`Middleware.when(Server.changes, Guard.rate_limit(…))`: a limit on what changes something,
-	## reads let through).
-	when : (Server.Request -> Bool), Middleware(context, context) -> Middleware(context, context)
-	when = |asked, guard| {
+	## `guard` for the requests `asked!` says, given each request and the context so far, and the
+	## rest passed on as they are. It may look things up (a session, a flag):
+	##
+	##     # A limit on what changes something; reads let through.
+	##     Middleware.when(|request, _| Server.changes(request), Guard.rate_limit(…))
+	##     # Security headers on every answer but the OpenAPI page's.
+	##     Middleware.when(|request, _| request.path != "/openapi.html", Guard.security_headers(Security.defaults))
+	##     # Sign-in only while the diary has a password.
+	##     Middleware.when(|_, _| !Session.open!({}), Auth.required(|context, _| context))
+	when : (Server.Request, context => Bool), Middleware(context, context) -> Middleware(context, context)
+	when = |asked!, guard| {
 		run_guard = guard.run
-		{ run: |request, context, next!| if (asked(request)) run_guard(request, context, next!) else next!(request, context) }
+		{ run: |request, context, next!| if (asked!(request, context)) run_guard(request, context, next!) else next!(request, context) }
 	}
 
 	## A request that would change something (POST, PUT, PATCH, DELETE: a form, an endpoint's send,
@@ -58,7 +64,7 @@ Middleware(given, handed) :: { run : Server.Request, given, (Server.Request, han
 		Middleware.make(
 			|request, context, next!|
 				if Server.changes(request) and !Server.same_origin(request) {
-					Server.refused(403, "${request.method} ${request.path} is sent from a page of this site")
+					Server.refused(403, "${Server.method_name(request.method)} ${request.path} is sent from a page of this site")
 				} else {
 					next!(request, context)
 				},

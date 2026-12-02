@@ -1,3 +1,4 @@
+import pf.Endpoint
 import pf.Env
 import pf.Http
 import pf.Kv
@@ -82,8 +83,8 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 	## and an event acknowledged at once and queued for the worker.
 	events_route! : Server.Request => Server.Response
 	events_route! = |request|
-		if request.method != "POST" {
-			Server.response(405, [{ name: "allow", value: "POST" }], "only POST")
+		if request.method != Post {
+			Endpoint.not_allowed(request, [Post])
 		} else {
 			settings = settings!({})
 			signed = Events.signed({
@@ -94,15 +95,15 @@ Slack := { token : Str, api : Str, bot_user : Str, bot_id : Str }.{
 				now_s: Time.now_millis!({}) // 1000,
 			})
 			if settings.signing_secret.is_empty() or !signed {
-				Server.response(401, [], "not a request of Slack's")
+				Server.response({ status: 401, body: Text("not a request of Slack's") })
 			} else {
 				match Events.outer(Str.from_utf8_lossy(request.body)) {
-					Challenge(challenge) => Server.response(200, [{ name: "content-type", value: "text/plain" }], challenge)
+					Challenge(challenge) => Server.response({ type: "text/plain", body: Text(challenge) })
 					Event({ id, event }) => {
 						queued!(id, event)
-						Server.response(200, [], "")
+						Server.response({})
 					}
-					Ignored => Server.response(200, [], "")
+					Ignored => Server.response({})
 				}
 			}
 		}

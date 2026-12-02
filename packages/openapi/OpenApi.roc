@@ -131,10 +131,10 @@ OpenApi := [].{
 ## `text` as `kind` for a GET (HEAD too); 405 for any other method.
 served : Server.Request, Str, Str -> Server.Response
 served = |request, kind, text|
-	if request.method == "GET" or request.method == "HEAD" {
-		Server.response(200, [{ name: "content-type", value: kind }], text)
+	if request.method == Get or request.method == Head {
+		Server.response({ type: kind, body: Text(text) })
 	} else {
-		Endpoint.not_allowed(request, ["GET"])
+		Endpoint.not_allowed(request, [Get])
 	}
 
 ## A path's entry: its params, each with its schema, then its methods.

@@ -81,14 +81,14 @@ start! = |{}| {
 }
 
 text : Str -> Server.Response
-text = |body| Server.response(200, [{ name: "content-type", value: "text/plain; charset=utf-8" }], body)
+text = |body| Server.response({ type: "text/plain; charset=utf-8", body: Text(body) })
 
 shout! : Server.Request => Server.Response
 shout! = |request| {
 	word = request.query.drop_prefix("word=")
 	match Plugin.isolated!("fixture.shout", word, 0) {
 		Ok(said) => text(said)
-		Err(why) => Server.response(500, [], why)
+		Err(why) => Server.response({ status: 500, body: Text(why) })
 	}
 }
 
@@ -106,7 +106,7 @@ migrated! = |{}| {
 	found = Db.all!("select name from rocx_migrations where name like 'fixture/%' order by name", [])
 	match found {
 		Ok(rows) => text(Str.join_with(rows.map(|row| row.name), ","))
-		Err(DbErr(why)) => Server.response(500, [], why)
-		Err(BadRow(why)) => Server.response(500, [], why)
+		Err(DbErr(why)) => Server.response({ status: 500, body: Text(why) })
+		Err(BadRow(why)) => Server.response({ status: 500, body: Text(why) })
 	}
 }

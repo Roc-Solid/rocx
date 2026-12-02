@@ -24,9 +24,9 @@ Echo := [].{
 				value={draft!()}
 				on:input.value={set_draft!}
 			/>
-			<Errored fallback={|problem, retry|
+			<Errored fallback={|failure, retry|
 				<output class="echo-answer failed">
-					{problem} <button type="button" on:click={retry}>Again</button>
+					{Errored.text(failure)} <button type="button" on:click={retry}>Again</button>
 				</output>
 			}>
 				<Loading fallback={<output class="echo-answer">…</output>}>

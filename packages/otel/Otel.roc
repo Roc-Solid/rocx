@@ -321,4 +321,8 @@ send! = |settings, state|
 ## A method OpenTelemetry knows, or `_OTHER`: a client can send any, and each would be a series.
 method_of : Server.Request -> Str
 method_of = |request|
-	if (["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"].contains(request.method)) request.method else "_OTHER"
+	match request.method {
+		Other("CONNECT") | Other("TRACE") => Server.method_name(request.method)
+		Other(_) => "_OTHER"
+		known => Server.method_name(known)
+	}

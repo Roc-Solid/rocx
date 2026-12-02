@@ -6,7 +6,7 @@ import pf.Solid exposing [create_effect!, create_effect_with!, create_render_eff
 ## Render effects and an effect's error handler (D-052), for the tests (`render_effects_app.roc`): an
 ## effect, a render effect and an effect with an error handler, each noting its apply in the log; the
 ## last one's compute reads a context nothing provides while `broken!` says so. Below, inside an
-## <Errored>, an effect whose error handler notes why and passes it on (`Err(why)`) while
+## <Errored>, an effect whose error handler notes why and passes it on (`Err(failure)`) while
 ## `passing!` says so.
 RenderEffects := [].{
 
@@ -25,8 +25,8 @@ RenderEffects := [].{
 			|| if (broken!()) use_context!(missing) else count!(),
 			{
 				apply: |n| note!("applied ${n.to_str()}"),
-				error: |why| {
-					note!("failed: ${why}")
+				error: |failure| {
+					note!("failed: ${Errored.text(failure)}")
 					Ok({})
 				},
 			},
@@ -35,7 +35,7 @@ RenderEffects := [].{
 			<button class="more" on:click={|| set_count!(count!() + 1)}>More</button>
 			<button class="break" on:click={|| set_broken!(!broken!())}>Break</button>
 			<p class="log">{Str.join_with(log!(), " | ")}</p>
-			<Errored fallback={|problem, _retry| <p class="passed">{problem}</p>}>
+			<Errored fallback={|failure, _retry| <p class="passed">{Errored.text(failure)}</p>}>
 				<Passing />
 			</Errored>
 		</div>
@@ -53,7 +53,7 @@ Passing := [].{
 		(passing!, set_passing!) = create_signal!(Bool.False)
 		create_effect_with!(
 			|| if (passing!()) use_context!(missing) else 0,
-			{ apply: |_| {}, error: |why| Err("passed on: ${why}") },
+			{ apply: |_| {}, error: |failure| Err(Failed("passed on: ${Errored.text(failure)}")) },
 		)
 		<button class="pass" on:click={|| set_passing!(Bool.True)}>Pass on</button>
 	}

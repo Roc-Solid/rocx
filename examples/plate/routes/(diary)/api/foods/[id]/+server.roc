@@ -11,9 +11,9 @@ import ../../../../../Store
 ## (`params : { id : I64 }`, D-092): a path whose part isn't one is a 404 before this runs.
 get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(Plate.Pick, Endpoint.Refusal)
 get! = |{ params, .. }| {
-	food = Store.food!(params.id).map_err(Store.refusal)?
-	today = Store.today!({}).map_err(Store.refusal)?
-	meal = Store.meal_now!({}).map_err(Store.refusal)?
+	food = Store.food!(params.id)?
+	today = Store.today!({})?
+	meal = Store.meal_now!({})?
 	Ok({ food, today, meal })
 }
 
@@ -27,7 +27,7 @@ post_body = PlateForm.amount
 post! : { request : Server.Request, params : { id : I64 }, context : {}, body : PlateForm.Amount } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ params, body, .. }| {
 	day = Date.to_iso_str(body.day)
-	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.count, unit: body.unit }).map_err(Store.refusal)?
-	today = Store.today!({}).map_err(Store.refusal)?
+	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.count, unit: body.unit })?
+	today = Store.today!({})?
 	Ok(Server.redirect(Links.diary(day, today)))
 }

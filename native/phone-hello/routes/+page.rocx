@@ -30,9 +30,9 @@ view! = |_| {
 			<button on:click={|| set_count!(count!() + 1)}>Tap</button>
 		</section>
 		<section class="greeting">
-			<Errored fallback={|problem, retry|
+			<Errored fallback={|failure, retry|
 				<div>
-					<p>{problem}</p>
+					<p>{Errored.text(failure)}</p>
 					<button on:click={retry}>Again</button>
 				</div>
 			}>

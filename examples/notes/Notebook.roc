@@ -13,26 +13,26 @@ Notebook := [].{
 	## Someone's notes, pinned first: the archived ones, or the rest; only those with every tag in
 	## `tags`.
 	list! : Middlewares.Me, { archived : Bool, tags : List(Str) } => Try(List(Note.Summary), Endpoint.Refusal)
-	list! = |me, asked| stored!(Store.notes!(me.person.id, asked))
+	list! = |me, asked| Ok(Store.notes!(me.person.id, asked)?)
 
 	## Someone's notes that match a search box's text (`Note.query_of`: words, and `#tags`).
 	search! : Middlewares.Me, Str => Try(List(Note.Summary), Endpoint.Refusal)
-	search! = |me, text| stored!(Store.search!(me.person.id, Note.query_of(text)))
+	search! = |me, text| Ok(Store.search!(me.person.id, Note.query_of(text))?)
 
 	## Someone's tags, with how many notes have each.
 	tags! : Middlewares.Me => Try(List(Note.Tagged), Endpoint.Refusal)
-	tags! = |me| stored!(Store.tags!(me.person.id))
+	tags! = |me| Ok(Store.tags!(me.person.id)?)
 
 	## One of someone's notes. Another person's is a 404, as one that isn't there.
 	read! : Middlewares.Me, I64 => Try(Note.Full, Endpoint.Refusal)
-	read! = |me, id| stored!(Store.note!(me.person.id, id))
+	read! = |me, id| Ok(Store.note!(me.person.id, id)?)
 
 	## A new note: a title, Markdown, tags.
 	create! : Middlewares.Me, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Endpoint.Refusal)
 	create! = |me, given| {
 		Notebook.writer(me)?
 		note = checked(given)?
-		stored!(Store.create!(me.person.id, note))
+		Ok(Store.create!(me.person.id, note)?)
 	}
 
 	## A note's title, body and tags, changed.
@@ -40,7 +40,7 @@ Notebook := [].{
 	update! = |me, id, given| {
 		Notebook.writer(me)?
 		note = checked(given)?
-		stored!(Store.update!(me.person.id, id, note))
+		Ok(Store.update!(me.person.id, id, note)?)
 	}
 
 	## Text added at a note's end, after a blank line: a log kept up by hand, or by an agent.
@@ -52,7 +52,7 @@ Notebook := [].{
 		if note.body.count_utf8_bytes() + text.count_utf8_bytes() + 2 > 100_000 {
 			Err(BadRequest("The note would be over 100,000 characters."))
 		} else {
-			stored!(Store.append!(me.person.id, id, text))
+			Ok(Store.append!(me.person.id, id, text)?)
 		}
 	}
 
@@ -61,7 +61,7 @@ Notebook := [].{
 	tag! = |me, id, given| {
 		Notebook.writer(me)?
 		tags = Note.tags_of(given).map_err(|why| BadRequest(why))?
-		stored!(Store.set_tags!(me.person.id, id, tags))
+		Ok(Store.set_tags!(me.person.id, id, tags)?)
 	}
 
 	## A note archived (out of the list, still found by search), or brought back. An archived note
@@ -69,14 +69,14 @@ Notebook := [].{
 	archive! : Middlewares.Me, I64, Bool => Try(Note.Full, Endpoint.Refusal)
 	archive! = |me, id, archived| {
 		Notebook.writer(me)?
-		stored!(Store.set_archived!(me.person.id, id, archived))
+		Ok(Store.set_archived!(me.person.id, id, archived)?)
 	}
 
 	## A note pinned to the top of the list, or let go. An archived note can't be pinned.
 	pin! : Middlewares.Me, I64, Bool => Try(Note.Full, Endpoint.Refusal)
 	pin! = |me, id, pinned| {
 		Notebook.writer(me)?
-		stored!(Store.set_pinned!(me.person.id, id, pinned))
+		Ok(Store.set_pinned!(me.person.id, id, pinned)?)
 	}
 
 	## A note deleted for good: an archived one only (409 otherwise), so a slip loses nothing,
@@ -86,7 +86,7 @@ Notebook := [].{
 		Notebook.writer(me)?
 		note = Notebook.read!(me, id)?
 		if note.archived {
-			stored!(Store.delete!(me.person.id, id))
+			Ok(Store.delete!(me.person.id, id)?)
 		} else {
 			Err(Conflict("Archive a note before deleting it."))
 		}
@@ -106,11 +106,3 @@ checked = |given| {
 	tags = Note.tags_of(given.tags).map_err(|why| BadRequest(why))?
 	Ok({ title, body, tags })
 }
-
-## A query's answer, or the refusal its problem is (`Store.refused`).
-stored! : Try(a, Store.Problem) => Try(a, Endpoint.Refusal)
-stored! = |done|
-	match done {
-		Ok(value) => Ok(value)
-		Err(problem) => Err(Store.refused(problem))
-	}

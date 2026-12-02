@@ -18,13 +18,9 @@ post! = |{ params, context, body, .. }| {
 			if !(fields.assignee.is_empty() or Store.person!(fields.assignee).is_ok()) {
 				Err(BadRequest("No one by that id has joined."))
 			} else {
-				match Store.save_card!(params.board, params.card, fields) {
-					Ok({}) => {
-						News.tell!(params.board, context.me, "edited “${fields.title}”")
-						Ok("saved")
-					}
-					Err(problem) => Err(Store.refused(problem))
-				}
+				Store.save_card!(params.board, params.card, fields)?
+				News.tell!(params.board, context.me, "edited “${fields.title}”")
+				Ok("saved")
 			}
 	}
 }

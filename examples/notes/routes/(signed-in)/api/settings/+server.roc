@@ -9,11 +9,10 @@ import ../../../../Token
 ## GET /api/settings: your personal access tokens (never the tokens themselves), and the MCP
 ## server's address, for connecting a client.
 get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try(Pages.Settings, Endpoint.Refusal)
-get! = |{ context, .. }|
-	match Store.tokens!(context.person.id) {
-		Ok(tokens) => Ok({ email: context.person.email, mcp: "${Account.origin!({})}/mcp", tokens })
-		Err(problem) => Err(Store.refused(problem))
-	}
+get! = |{ context, .. }| {
+	tokens = Store.tokens!(context.person.id)?
+	Ok({ email: context.person.email, mcp: "${Account.origin!({})}/mcp", tokens })
+}
 
 ## POST /api/settings, from its form (`name`, and `write`, a box: ticked, the token may write too;
 ## left unticked, it sends nothing, which is `Bool.False`): a new personal access token. The token
@@ -22,9 +21,8 @@ post! : { request : Server.Request, params : {}, context : Middlewares.Me, body 
 post! = |{ context, body, .. }|
 	match Token.name_of(body.name) {
 		Err(why) => Err(BadRequest(why))
-		Ok(name) =>
-			match Account.make_token!(context.person.id, { name, read_only: !body.write }) {
-				Ok(made) => Ok(made)
-				Err(problem) => Err(Store.refused(problem))
-			}
+		Ok(name) => {
+			made = Account.make_token!(context.person.id, { name, read_only: !body.write })?
+			Ok(made)
+		}
 	}

@@ -62,7 +62,7 @@ Guard := [].{
 								Log.info!("guard: rate limited", { limit: config.name, path: request.path, retry_after_ms: decision.retry_after_ms })
 								match Endpoint.posted_by(request) {
 									PlainForm => Server.flash_back!(request, { url: request.path, input: Server.text_of(request), status: 429, body: RateLimit.explain(decision) })
-									_ => Server.response(429, RateLimit.headers(policy, decision).append({ name: "content-type", value: "text/plain; charset=utf-8" }), RateLimit.explain(decision))
+									_ => Server.response({ status: 429, type: "text/plain; charset=utf-8", headers: RateLimit.headers(policy, decision), body: Text(RateLimit.explain(decision)) })
 								}
 							}
 						Err(KeptErr(why)) => {
@@ -103,7 +103,7 @@ Guard := [].{
 	## Each method and path counted apart: with another key, `Guard.both(Guard.ip(trust),
 	## Guard.route)`, each client's count on each route.
 	route : Key(c)
-	route = |request, _context| "${request.method} ${request.path}"
+	route = |request, _context| "${Server.method_name(request.method)} ${request.path}"
 
 	## Both keys: counted apart for each pair. `""` when either is.
 	both : Key(c), Key(c) -> Key(c)
@@ -121,14 +121,7 @@ Guard := [].{
 	under : Str, Middleware(c, c) -> Middleware(c, c)
 	under = |prefix, middleware| {
 		trimmed = prefix.drop_suffix("/")
-		Middleware.make(
-			|request, context, next!|
-				if request.path == trimmed or request.path.starts_with("${trimmed}/") {
-					Middleware.run!(middleware, request, context, next!)
-				} else {
-					next!(request, context)
-				},
-		)
+		Middleware.when(|request, _| request.path == trimmed or request.path.starts_with("${trimmed}/"), middleware)
 	}
 
 	## Every answer with the headers `config` says (`Security.defaults`), but those it sets itself.
@@ -148,7 +141,7 @@ Guard := [].{
 	body_limit = |max| checked(|request, _| Checks.body_size(max, request.headers, request.body.len()))
 
 	## Only these methods; any other refused, 405, with `Allow`.
-	methods : List(Str) -> Middleware(c, c)
+	methods : List(Server.Method) -> Middleware(c, c)
 	methods = |allowed| checked(|request, _| Checks.methods(allowed, request.method))
 
 	## Only requests for these hosts (`example.com`, `*.example.com`, `localhost:3000`); any other
@@ -174,7 +167,7 @@ checked = |check|
 	)
 
 answered : Checks.Refusal -> Server.Response
-answered = |refused| Server.response(refused.status, refused.headers, refused.body)
+answered = |refused| Server.response({ status: refused.status, headers: refused.headers, body: Text(refused.body) })
 
 ## The address the connection came from (`Server.Request`'s `peer`, D-041): the client's, or the
 ## proxy's in front of the server, which `Hops` and `Proxies` look past. `""` only for a request

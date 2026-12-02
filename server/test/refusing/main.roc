@@ -10,7 +10,7 @@ import pf.Server
 program = {
 	# The context is what the server was started with (`--context-file`), as it was before `init!`.
 	init!: |started| Ok(started),
-	respond!: |_, _| Server.response(403, [{ name: "content-type", value: "text/plain; charset=utf-8" }], "refused"),
+	respond!: |_, _| Server.response({ status: 403, type: "text/plain; charset=utf-8", body: Text("refused") }),
 	database: Postgres,
 	migrations: [],
 	actors: [],

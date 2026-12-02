@@ -817,8 +817,8 @@ view! = |_|
 					<strong>An effect can handle its own failure.</strong>
 					<code>{"create_effect_with!(compute, { apply, error })"}</code> is Solid 2.0's
 					<code>{"createEffect(compute, { effect, error })"}</code>. When <code>compute</code> fails (a failed
-					read, a missing context), <code>error</code> gets why after the update, instead of an
-					<code>{"<Errored>"}</code> showing. It answers <code>{"Ok({})"}</code>, or <code>Err(why)</code> to pass it
+					read, a missing context), <code>error</code> gets what failed (<code>Errored.Failure</code>) after the
+					update, instead of an <code>{"<Errored>"}</code> showing. It answers <code>{"Ok({})"}</code>, or <code>Err(failure)</code> to pass it
 					on to the nearest <code>{"<Errored>"}</code> after all (Solid's rethrow: log it, or note it, and still
 					show the boundary). When <code>compute</code> succeeds again, <code>apply</code> runs.
 				</li>
@@ -872,9 +872,11 @@ view! = |_|
 					can flag them.
 				</li>
 				<li>
-					<strong><code>{"<Errored fallback={|problem, retry| …}>"}</code></strong> shows its fallback when
+					<strong><code>{"<Errored fallback={|failure, retry| …}>"}</code></strong> shows its fallback when
 					something inside fails: a refused read, a request with no answer, a context nothing provides. It
-					gets why (a <code>Str</code>) and <code>retry</code>, a handler that asks again for what failed (and
+					gets what failed as a value, <code>Errored.Failure</code> (<code>{"Refused({ method, url, status, why })"}</code>
+					or <code>Failed(why)</code>, to match; <code>Errored.text(failure)</code> says it), and
+					<code>retry</code>, a handler that asks again for what failed (and
 					the failed reads it came from, even ones nothing inside reads), then renders the children again.
 				</li>
 				<li>
@@ -1251,7 +1253,7 @@ view! = |_|
 						<tr><td><code>{"new Audio(url).play()"}</code></td><td><code>{"Audio.play!(url)"}</code> (<code>import device.Audio</code>)</td></tr>
 						<tr><td>any other browser API, called in a handler</td><td><code>{"Browser.call!(\"vibrate\", arg)"}</code>, the page's own function</td></tr>
 						<tr><td><code>{"makePersisted(createSignal(games), { name: \"games\" })"}</code> (Solid Primitives)</td><td><code>{"Local.signal!(\"games\", games)"}</code> (<code>import device.Local</code>)</td></tr>
-						<tr><td><code>{"<Loading>"}</code>, <code>{"<Errored>"}</code></td><td>the same</td></tr>
+						<tr><td><code>{"<Loading>"}</code>, <code>{"<Errored>"}</code></td><td>the same; <code>{"<Errored>"}</code>'s fallback is given what failed as a value (<code>Errored.Failure</code>), not an error object</td></tr>
 						<tr><td><code>{"<form action={join} method=\"post\">"}</code>, <code>useSubmission(join)</code> (Solid Router)</td><td><code>{"<form action={Endpoint.url_of(join)} method=\"post\">"}</code>, <code>use_submission!(join)</code></td></tr>
 						<tr><td><code>{"const move = useAction(moveAction); move(card, day)"}</code></td><td><code>{"move! = use_action!(Api.post_move({}))"}</code>, <code>{"move!({ card, day })"}</code>, in a handler</td></tr>
 						<tr><td><code>useSubmissions(moveAction)</code></td><td><code>{"moves = use_submissions!(Api.post_move({}))"}</code>, <code>{"moves.all!()"}</code> as records</td></tr>

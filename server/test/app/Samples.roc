@@ -292,7 +292,7 @@ Samples := [].{
 
 	## An upload's digest: its body, the bytes as they came.
 	upload_digest : Server.Request -> Server.Response
-	upload_digest = |request| Server.response(200, [{ name: "content-type", value: "text/plain" }], Sha256.hex(request.body))
+	upload_digest = |request| Server.response({ type: "text/plain", body: Text(Sha256.hex(request.body)) })
 
 	## A file from another server (a CDN), sent on as it comes, its range and cache questions with it.
 	from_cdn : Server.Request, Str -> Server.Response

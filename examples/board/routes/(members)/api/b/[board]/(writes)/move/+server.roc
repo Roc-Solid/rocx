@@ -14,11 +14,7 @@ post! = |{ params, context, body, .. }|
 	if body.card == body.before {
 		Err(BadRequest("A card can't go before itself."))
 	} else {
-		match Store.move!(params.board, body) {
-			Ok(moved) => {
-				News.tell!(params.board, context.me, "moved “${moved.title}” to ${moved.column}")
-				Ok("moved")
-			}
-			Err(problem) => Err(Store.refused(problem))
-		}
+		moved = Store.move!(params.board, body)?
+		News.tell!(params.board, context.me, "moved “${moved.title}” to ${moved.column}")
+		Ok("moved")
 	}

@@ -130,8 +130,9 @@ view! = |_|
 			<Heading id="problems">When a read fails</Heading>
 			<p>
 				An answer that isn't a success (a 2xx) fails the memo or hole that read it, and the nearest
-				<a href={"${Paths.components}#waiting"}><code>{"<Errored>"}</code></a> shows its fallback, given why
-				as text (<code>GET /api/notes/9: 404: Not found</code>) and a function that tries again. To handle a
+				<a href={"${Paths.components}#waiting"}><code>{"<Errored>"}</code></a> shows its fallback, given what failed
+				as a value (<code>{"Refused({ method: Get, url: \"/api/notes/9\", status: 404, why: \"Not found\" })"}</code>,
+				or <code>Failed(why)</code> for no answer) and a function that tries again. To handle a
 				refusal yourself, use <code>{"Api.get_….send!({})"}</code> instead, which returns
 				<code>Ok(result)</code> or <code>Err(problem)</code>. A problem is a <code>Server.Problem</code>:
 			</p>
@@ -203,6 +204,12 @@ view! = |_|
 				<li>
 					<code>Json(code, json)</code>: a JSON body, sent as <code>application/json</code>, such as a form's
 					issues (<code>Issues.refusal</code>);
+				</li>
+				<li>
+					<code>Failed(why)</code>: something that failed on the server's side. Why goes on the server's log,
+					and the client gets a plain 500. A query's errors are refusals as they come, so a handler
+					<code>?</code>s one: <code>NotFound</code> is a 404, <code>DbErr</code> and <code>BadRow</code> are
+					logged as <code>Failed</code> is;
 				</li>
 				<li><code>Answer(response)</code>: a response of its own in the result's place (JSON with a cookie).</li>
 			</ul>
