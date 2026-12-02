@@ -30,12 +30,6 @@ and what is parked, with why.
 
 ## Waiting on the maintainer's decision
 
-- **The playground's look** (D-200; `site/Ui/PlaygroundView.rocx`, three stories): A, the field
-  and the preview side by side (the page's for now); B, one above the other; C, side by side with
-  the Roc the transpiler made on request. The one picked stays and the `look` prop goes.
-- **The fork's two 32-bit-host fixes, upstream** (D-200; test/compiler-bugs'
-  `stored-image-32-bit-host` and `interpreted-function-constant`): whether to send them to
-  roc-lang/roc, with or without the compiler built as wasm they need to show.
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a
   new game and one for the games played, with the last game's result) or a plainer draft (two
   buttons). The other goes, and the file with it.

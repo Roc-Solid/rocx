@@ -12841,7 +12841,11 @@ one), in about 190 MB of wasm memory.
 **Not yet** (TODO.md): web/platform's checked modules and the Builtin module's unit shipped with
 the compiler, so a build checks only the page; the docs' examples opened in the playground;
 packages' sources in its memory; an editor better than a textarea; a link that carries what was
-typed. The page's look waits on the maintainer's pick among `Ui/PlaygroundView`'s three stories.
+typed.
+
+**Picked after it landed** (2026-12-02). Of `Ui/PlaygroundView`'s three drafts, the maintainer chose
+the field and the preview side by side; one above the other and the Roc shown on request went. The
+two compiler fixes stay in the fork: the maintainer reports the bugs upstream on their own.
 
 **Docs.** README.md ("The docs site", the fork's compilers), ARCHITECTURE.md ("Where to look"),
 TODO.md, spike/playground/README.md, test/compiler-bugs/README.md and the two repros' READMEs.

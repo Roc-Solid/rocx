@@ -7,6 +7,5 @@ meta = {
 	toc: [],
 }
 
-## The playground: a component written and run in the browser (Ui/PlaygroundView). Its look waits on
-## a pick among PlaygroundView's stories.
-view! = |_| <PlaygroundView look={SideBySide} />
+## The playground: a component written and run in the browser (Ui/PlaygroundView).
+view! = |_| <PlaygroundView />

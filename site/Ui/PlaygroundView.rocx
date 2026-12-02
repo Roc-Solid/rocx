@@ -5,21 +5,14 @@ import ../Playground
 ## The playground (site/routes/playground): App.rocx in a field, transpiled on every keystroke in the
 ## site's own wasm (`Playground.transpile`), and the Roc that makes handed to <roc-playground>, which
 ## compiles it with the Roc compiler built as wasm and runs it in a frame of its own
-## (site/static/playground-files). Three looks, drafted for a pick (`look`): the field and the
-## preview side by side, one above the other, or side by side with the Roc the transpiler made on
-## request.
+## (site/static/playground-files). The field and the preview sit side by side, one above the other
+## on a narrow screen.
 PlaygroundView := [].{
-	Look : [SideBySide, Stacked, ShowsRoc]
-
-	view! : { look : Look } => Html
-	view! = |{ look }| {
+	view! : {} => Html
+	view! = |{}| {
 		(source!, set_source!) = create_signal!(Playground.sample)
 		made! = create_memo!(|| Playground.transpile(source!()))
-		<section
-			class="playground"
-			class:stacked={look == Stacked}
-			aria-label="Playground"
-		>
+		<section class="playground" aria-label="Playground">
 			<div class="source">
 				<label for="playground-source">App.rocx</label>
 				<textarea id="playground-source" spellcheck="false" autocapitalize="off" wrap="off" on:input.value={set_source!}>{Playground.sample}</textarea>
@@ -27,21 +20,6 @@ PlaygroundView := [].{
 					match made!() {
 						Ok(_) => <></>
 						Err(problem) => <p class="problem" role="alert">App.rocx:{problem.line.to_str()}:{problem.column.to_str()}: {problem.reason}</p>
-					}
-				}
-				{
-					if (look == ShowsRoc) {
-						<details class="roc">
-							<summary>The Roc it makes</summary>
-							<pre><code>{
-								match made!() {
-									Ok(done) => done.roc
-									Err(_) => ""
-								}
-							}</code></pre>
-						</details>
-					} else {
-						<></>
 					}
 				}
 			</div>
@@ -62,16 +40,8 @@ PlaygroundView := [].{
 		</section>
 	}
 
-	<story name="A: side by side">
-		<PlaygroundView look={SideBySide} />
-	</story>
-
-	<story name="B: one above the other">
-		<PlaygroundView look={Stacked} />
-	</story>
-
-	<story name="C: side by side, the Roc on request">
-		<PlaygroundView look={ShowsRoc} />
+	<story name="The sample">
+		<PlaygroundView />
 	</story>
 
 	<style>
@@ -81,15 +51,9 @@ PlaygroundView := [].{
 			gap: 1.5rem;
 			align-items: start;
 		}
-		.playground.stacked {
-			grid-template-columns: minmax(0, 1fr);
-		}
-		.stacked textarea {
-			min-height: 20rem;
-		}
 		.source {
 			display: grid;
-			/* The Roc's lines scroll in their own box rather than widen the column. */
+			/* A long line scrolls in the field rather than widen the column. */
 			grid-template-columns: minmax(0, 1fr);
 			gap: 0.5rem;
 			min-width: 0;
@@ -113,11 +77,6 @@ PlaygroundView := [].{
 			margin: 0;
 			font: 0.8rem/1.4 var(--mono);
 			color: var(--bad);
-		}
-		.roc pre {
-			max-height: 24rem;
-			overflow: auto;
-			font: 0.75rem/1.45 var(--mono);
 		}
 		@media (max-width: 60rem) {
 			.playground {

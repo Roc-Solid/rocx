@@ -2,7 +2,7 @@
 
 **Status: fixed in the fork since `rocx-fixes-9`** (965bbb31f7, D-200), with the compiler built as
 wasm (`zig build build-wasm-compiler`) that shows it. A bug in Roc, not in rocx. Upstream has no
-issue or PR for it.
+issue or PR for it. The fix stays in the fork, and the maintainer reports the bug upstream.
 
 ## In one sentence
 
