@@ -24,7 +24,7 @@ rust_version := "1.100.0"
 # which may lack the fixes. test/compiler-bugs/ has each bug it fixes, and `just compiler-bugs`
 # shows which a nightly still has. The nightly stays in .tools/roc/.
 roc_fork := env_var_or_default("ROC_FORK", env_var("HOME") + "/roc-fork")
-roc_fork_commit := "965bbb31f774ea65fefe34d19f8dc69964b15947"
+roc_fork_commit := "db6341ee4a4bb14ee2837b00f3209f7ec734455c"
 # Where there is no fork to build it from (CI's machine, a newcomer's), `just setup` downloads the
 # fork's compiler prebuilt instead: a release of this repository, roc-fork-<the commit's first 10>,
 # the binary alone (not the fork's source), for macOS on Apple silicon and for Linux on arm64 (CI's
@@ -32,12 +32,12 @@ roc_fork_commit := "965bbb31f774ea65fefe34d19f8dc69964b15947"
 # roc-fork-linux [arm64|x86_64]` cross-builds Linux's on the machine with the fork; `just
 # publish-roc-fork` uploads what is built and prints the SHA-256s. A release of rocx (`just
 # release-compilers`) carries the same three.
-roc_fork_sha256_macos_apple_silicon := "56b4f77709e78f9014ebd86c1f3655f6842e7103c30406d8a39d8c741f9c3110"
-roc_fork_sha256_linux_arm64 := "519147a9f7567d6a859c6681b6db788d8e983095007920225ec8a4daa5bc1d24"
-roc_fork_sha256_linux_x86_64 := "158f337f10aed0eedc20766e4d04b5b6cf884a4711e87eb414a38fe3df6c5923"
+roc_fork_sha256_macos_apple_silicon := "98688a3e1888a19c7544b8fa35f96f2ac9462ef88a64a3b64f3f8b7e78ed909c"
+roc_fork_sha256_linux_arm64 := "4229721d27885eb20c0ff70146447b7728e8e4ba4f4e0f332d943360aa41a6fa"
+roc_fork_sha256_linux_x86_64 := "b04879808876b465c42bd69a9a285f32551d7c396ead7d7e48d24e7a07ed8bfe"
 # The fork's compiler built as wasm (`zig build build-wasm-compiler`, the docs' playground's: one
 # file for every machine), in the same release: `just setup` puts it beside `roc`.
-roc_fork_sha256_wasm := "24588c647db3df6cd8c77416b07b2c036fb326e8b761e8b9170f65db23465f0f"
+roc_fork_sha256_wasm := "4b2b7c84eb7d0c61c81601837103b0b960e50b888e44b130e6cee27b4de4f362"
 
 # Variables are worked out when a recipe uses them: `just setup` needs no compiler yet.
 set lazy

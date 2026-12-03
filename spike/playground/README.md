@@ -54,8 +54,8 @@ other jobs were also using.
 
 ## What it took in the compiler
 
-The spike made it on a local branch on `rocx-fixes-8`; it is on `rocx-fixes-9` now (965bbb31f7,
-D-200), each fix as a failing test and its fix, in three commits then:
+The spike made it on a local branch on `rocx-fixes-8`; it is on `rocx-fixes-9` (965bbb31f7,
+D-200; and so in `rocx-fixes-10`, D-220), each fix as a failing test and its fix, in three commits then:
 
 1. **Copy a stored constant's image on a 32-bit compiler host.** A Roc bug: a value-form root that
    reads another constant walked that constant's stored image (always at the 64-bit layout) as a

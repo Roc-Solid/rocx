@@ -1691,8 +1691,9 @@ Sessions := [].{
   person's call. `Test.keep!(who, response)` gives that browser the cookies a response sets: a
   session the test starts in the server itself (`Auth.sign_in!`). The test may use any of the
   server's modules too: `Db`, `Kv`, `Job`, the app's own.
-- **What fails it.** An inline `expect` whose condition is false, each one counted (the host keeps
-  the call's failures: `roc_expect_failed`, `Host.expects_failed!`); an `Err` it returns, shown as
+- **What fails it.** An inline `expect` whose condition is false, each one said as the compiler
+  says it, `expect failed at Visits.roc:41:4: statuses == [200, 429]` (the host keeps the call's
+  failures: `roc_expect_failed`, `Host.expects_failed!`; D-220); an `Err` it returns, shown as
   `Str.inspect` shows it; a crash, which ends only that test's request (a 500, with why under
   `--dev`). An inline `expect`'s condition is pure and can't use `?`: bind the effect's result
   first. Optimized builds leave inline `expect`s out, which is why `rocx test` builds a dev one.

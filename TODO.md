@@ -89,7 +89,8 @@ and what is parked, with why.
 - **The VS Code extension on the Marketplace**: needs a Marketplace account (the user's call); until
   then `just vscode-extension` installs it from a clone.
 - **Fixes prepared on the fork wait for the user to open them as PRs**: each two-commit branch of
-  the pin's, `rocx-fixes-9` (below, "The Roc compiler"), and its fix for main's build
+  the pin's, `rocx-fixes-10` (below, "The Roc compiler"; `expect-location` answers upstream's
+  issue 11840), and its fix for main's build
   (`fix-main-frame-call`, 0a605344a8), and `rocx-fixes-3`'s nested codec
   derivation (dc48e823c8) and `List.map` output item (159add67a5); the Try codecs, `List.map`'s
   in-place extraction, the inlined call's clone and the binding group's claim are upstream's now.
@@ -110,12 +111,6 @@ and what is parked, with why.
 - **D-052's record update for a `view!` is dead code since D-217** (rocx-cli/Getters.roc,
   Transpile.roc): every `view!` has a typed record of props now (an unknown type is refused, D-039),
   so rocx always writes a spread's fields out. Trim that path and its comments; a pure `view` keeps it.
-- **A failed inline `expect` says where it is** (D-218): the compiler passes the host only "expect
-  failed" for an `expect` inside a function, so `rocx test` can't say which of a test's failed. The
-  fork's branch `expect-location` (on the pin, two commits: 947fbf587d the test, 9536d1f506 the
-  change; report in its worktree's EXPECT-LOCATION.md) passes `expect failed at Notes.roc:12:5:
-  page.status == 200`, as upstream's issue 11840 asks. It waits for the maintainer's go to be
-  published and pinned.
 - **The rest of the apps' JavaScript tests in Roc** (D-218): what still needs Node is a real
   browser (packages/headless's PROPOSALS.md, 4), an event or channel stream read as it comes, and
   things done at the same time. `Test` could gain a stream reader (`Http.fetch_chunks!` to the
@@ -528,11 +523,12 @@ and what is parked, with why.
   fields by hand (site/Middlewares.roc:29, packages' example middlewares). A compiler feature Roc
   doesn't have yet, not something to work around in rocx.
 
-- **The pin is `rocx-fixes-9`** (4b0100cba0, D-194): upstream's main at 3e495cfc8e (after Roc 0.1),
+- **The pin is `rocx-fixes-10`** (db6341ee4a, D-220: `rocx-fixes-9` of D-194 and D-200, and two
+  fixes more): upstream's main at 3e495cfc8e (after Roc 0.1),
   not a nightly or the 0.1.0 tag (the fixes go upstream as PRs against main), with a one-commit fix
   main needs to build (`fix-main-frame-call`) and the fork's fixes, each a two-commit branch (a
   failing test, then the fix) with a repro and a plain-words README in `test/compiler-bugs/` (the
-  index is its README.md). Upstream's main still has all nineteen bugs the pin fixes (its #13568
+  index is its README.md). Upstream's main still has every bug the pin fixes (its #13568
   among them); seven are regressions of PR #13549's polymorphic constants that rocx met on main, and
   one of them (`recursive-constant-generic-member`) was partly the fork's own: its
   nested-lambda-literal-default fix exposed a gap a follow-up closes.
@@ -549,10 +545,6 @@ and what is parked, with why.
     README: build the elements in place, box large closure captures, or capture less.
   - Re-raising a rigid row's error by hand (`match … { Err(e) => Err(e) }`) is still refused
     (`rigid-row-rematch`); `?` works.
-  - A type error captured by a closure inside a closure handed to another function crashes
-    `boxy_lowering` when the cache is used, instead of being reported (`captured-type-error`, a Roc
-    bug). Fixed in the fork, branch `fix-captured-type-error` (53864a5758); it waits for the fork's
-    publish and the next pin.
 
 ### Docs and the site
 

@@ -13,11 +13,13 @@ D-069). Each fix there is a branch of two commits: a test that fails, then the f
 
 The compilers: upstream's nightly-2026-11-18-a520eed (the nightly rocx pinned until D-115); the fork
 at an old pin, 4674b5973d (`rocx-fixes-2`); upstream's main at 3e495cfc8e (2026-12-01, after Roc 0.1,
-with the one-commit fix it needs to build, 0a605344a8); and `rocx-fixes-9` (4b0100cba0, the pin
-since D-194), the fork's fixes on that main, each two commits. An arrow in the pin's column is what `rocx-fixes-7`
-(a6628342f1, the pin of D-157) still did, then what the pin does.
+with the one-commit fix it needs to build, 0a605344a8); and `rocx-fixes-10` (db6341ee4a, the pin
+since D-220), the fork's fixes on that main, each two commits: `rocx-fixes-9` (4b0100cba0 of D-194,
+then 965bbb31f7 of D-200) and two more. An arrow in the pin's column is what an earlier pin still
+did, then what the pin does: `rocx-fixes-7` (a6628342f1, the pin of D-157) for the rows fixed in
+rocx-fixes-8, `rocx-fixes-9` for those fixed in rocx-fixes-10.
 
-| Bug | In short | nightly | 4674b59 (old pin) | upstream main | rocx-fixes-9 (pin) |
+| Bug | In short | nightly | 4674b59 (old pin) | upstream main | rocx-fixes-10 (pin) |
 |---|---|---|---|---|---|
 | [effectful-closure-dec-default](effectful-closure-dec-default/) | a closure checked against `() => T` makes a number it captured a `Dec` | ✗ | ✗ | ✗ | ✓ |
 | [nested-lambda-literal-default](nested-lambda-literal-default/) | a number a local closure passes to a captured function becomes a `Dec` | ✗ | ✗ | ✗ | ✓ |
@@ -36,7 +38,8 @@ since D-194), the fork's fixes on that main, each two commits. An arrow in the p
 | [recursive-constant-generic-member](recursive-constant-generic-member/) | a constant and an unannotated function in one recursive group fail at run time (#13549, and the fork's nested-literal fix); fixed in rocx-fixes-7 | ✓ | ✓ | crash | ✓ |
 | [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | **open:** a constant read into a Model the platform passes unboxed has no instance under `--specialize=yes` (a debug compiler stops; a release one builds) | – | – | crash (`--specialize=no`) | debug stops |
 | [rigid-row-rematch](rigid-row-rematch/) | **open:** handing on a rigid row's error by hand (`Err(e) => Err(e)`) is refused; `?` works | ✗ | ✗ | ✗ | ✗ |
-| [captured-type-error](captured-type-error/) | a value with a type error, captured by a closure inside a closure handed to a function, crashes `boxy_lowering` with a cache instead of being reported (it is a type error; `--no-cache` reports it); fixed in the fork (`fix-captured-type-error`), waiting for the next pin | crash | crash | – | crash |
+| [captured-type-error](captured-type-error/) | a value with a type error, captured by a closure inside a closure handed to a function, crashes `boxy_lowering` with a cache instead of being reported (it is a type error; `--no-cache` reports it); fixed in rocx-fixes-10 | crash | crash | – | crash → reported |
+| [inline-expect-location](inline-expect-location/) | a failed inline `expect` tells the platform only "expect failed", not where it is or what it checks (upstream's #11840); fixed in rocx-fixes-10 | ✗ | ✗ | ✗ | ✗ → ✓ |
 | [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | a `--opt=dev` archive for arm64mac put its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal wrote to a read-only page (SIGBUS); upstream's #13568, fixed in rocx-fixes-7 | crash | crash | crash | ✓ |
 | [stored-image-32-bit-host](stored-image-32-bit-host/) | on a 32-bit compiler (the compiler built as wasm), a constant reading another that holds a pointer is stored wrong (a crash with safety checks); fixed in `rocx-fixes-9` (D-200) | – | – | – | crash |
 | [interpreted-function-constant](interpreted-function-constant/) | where compile-time evaluation is interpreted (the compiler built as wasm), an evaluated constant holding a function stops the compiler; fixed in `rocx-fixes-9` (D-200) | – | – | – | crash |

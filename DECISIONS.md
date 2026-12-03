@@ -12770,7 +12770,7 @@ trace's, nothing else of the request).
 
 ## D-200 The docs' playground: a component written and run in the browser, the compiler there too
 
-**Status.** Current (2026-12-02).
+**Status.** Changed by D-220 (2026-12-03: the pin moved on to `rocx-fixes-10`, which keeps its commits).
 
 Asked by the maintainer: a Playground tab on the docs where what is typed is compiled in the
 browser, with no server. The spike (spike/playground/README.md) showed it can be: the fork's
@@ -14302,7 +14302,7 @@ sources typed; `just check`, `just test-rocx`.
 
 ## D-218 An app's tests that do things are Roc, run in its own server
 
-**Status.** Current (2026-12-03).
+**Status.** Changed by D-220 (2026-12-03: a failed inline `expect` says where it is and what it checks).
 
 Asked for by the maintainer: an app's tests over HTTP in Roc, with Roc's own way of testing
 effects, in place of the JavaScript (`node:test` and packages/testing) that most of them were.
@@ -14368,9 +14368,9 @@ Sessions := [].{
 - Generated/App imports a module of the app's by its path's segments capitalized
   (`test/Echo` → `TestEcho`): a lowercase alias didn't parse, for a job in a lowercase folder too.
 
-**Costs.** A failed inline `expect` reaches the host as the bare text "expect failed": the compiler
-passes no location or expression for one inside a function, so a report can't say which failed
-until the fork passes them (TODO.md). Tests share one database and one server, so they are written
+**Costs.** A failed inline `expect` reached the host as the bare text "expect failed": the
+compiler passed no location or expression for one inside a function, so a report couldn't say
+which failed, until the fork passed them (D-220). Tests share one database and one server, so they are written
 to stand beside one another. What needs a real browser, a stream read as it comes, things done at
 the same time, or the server started differently stays JavaScript (packages/testing).
 
@@ -14446,3 +14446,41 @@ offers, which knows nothing of markup (no tag or attribute names). The Roc compi
 type at its string, rocx's own, completion after a dot); rocx-cli/Lowered.roc's and Lsp.roc's
 expects; editors/vscode/test/lsp.test.mjs (the client); cli/host's `messages` test; `just check`,
 `just grammar-check`, `just lint-rust`.
+
+## D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is
+
+**Status.** Current (2026-12-03).
+
+**Context.** D-218 runs an app's tests in its server, checked with inline `expect`s, and the host
+reports each one that fails. The compiler gave the host only the text "expect failed" for one
+inside a function body, from every backend (dev, LLVM, wasm, the interpreter): nothing said which
+`expect` it was or what it checked, so a test with six false ones printed six identical lines. A
+gap in Roc, not in rocx, which upstream's issue roc-lang/roc#11840 asks to close; no PR there yet.
+A second fix was waiting for a pin: a type error captured by a closure inside a closure handed to
+another function crashed `boxy_lowering` with a cache instead of being reported
+(`captured-type-error`).
+
+**Decision.** The maintainer asked for both on top of the pin's fixes, published and pinned.
+
+- **The pin is `rocx-fixes-10`**, db6341ee4a: `rocx-fixes-9` at 965bbb31f7 (D-194, D-200), then
+  two branches of two commits each, a failing test and its fix:
+  - `fix-captured-type-error` (10c4090856, 53864a5758; here 8db82d4b22, ab82a8c421): a closure
+    that captures a name its retired statement no longer binds is retired too, so the type error is
+    reported.
+  - `expect-location` (947fbf587d, 9536d1f506; here f41d891ab6, db6341ee4a): the message is
+    written while the source is at hand, `expect failed at Notes.roc:12:5: page.status == 200` (the
+    module's file name, the line and column of `expect`, the condition on one line, cut at 120
+    bytes), carried to the LIR `expect` statement, and passed by each backend.
+- **The compilers are published** as roc-fork-db6341ee4a (macOS on Apple silicon, Linux arm64 and
+  x86_64, and the compiler built as wasm for the playground) and pinned by SHA-256.
+- `roc_commit` stays 3e495cfc8e; `just glue` writes the same three files.
+
+**Tests.** The fork at db6341ee4a: `zig build run-test-eval-host-effects` (112 passed),
+`run-test-eval` (2,686 passed, 57 skipped), `run-test-zig` (9,757 passed), `run-test-cli -- --suite
+subcommands --suite echo` (3,611 passed, 37 skipped). rocx on that compiler, in a worktree with its
+own .tools: `just glue-check`; `just check`; `just test-rocx`; `just test-server` (packages/stripe's
+example hung once under the load of four compiler builds, and passed alone); `just test-web`;
+`just examples-release`; `just conformance --check`; test/compiler-bugs' `inline-expect-location`
+(new) and `captured-type-error` against the pin.
+
+**Reversible:** yes. The pin goes back to 965bbb31f7.

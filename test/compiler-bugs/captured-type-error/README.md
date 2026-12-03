@@ -1,11 +1,10 @@
 # A type error captured by a nested closure crashes the compiler with a cache
 
 Branch `fix-captured-type-error` in the fork, two commits on `rocx-fixes-9` (965bbb31f7):
-10c4090856 (a failing test), 53864a5758 (the fix). Not pushed or published yet.
+10c4090856 (a failing test), 53864a5758 (the fix).
 
-Status: **fixed in the fork, waiting for the next pin.** The program has a real type error; the
-fixed compiler only reports it. The pin (`rocx-fixes-9`) still crashes until the fork is published
-with the fix and the Justfile's `roc_fork_commit` moves to it.
+Status: **fixed by the pin**, `rocx-fixes-10` (db6341ee4a, D-220). The program has a real type
+error; the fixed compiler only reports it.
 
 ## In one sentence
 
@@ -47,6 +46,16 @@ check --no-cache app.roc           exit 1   1 error and 0 warnings
 check app.roc                      exit 139 Segmentation fault (SIGSEGV) (in post-check boxy_lowering)
 test --no-cache Clock.roc          exit 1   1 passed Compilation failed with 1 error
 test Clock.roc                     exit 139 Segmentation fault (SIGSEGV) (in post-check boxy_lowering)
+test Reported.roc                  exit 1   1 passed Compilation failed with 1 error
+```
+
+On the pin, `rocx-fixes-10` (db6341ee4a), every run reports the error:
+
+```
+check --no-cache app.roc           exit 1   1 error and 0 warnings
+check app.roc                      exit 1   1 error and 0 warnings
+test --no-cache Clock.roc          exit 1   1 passed Compilation failed with 1 error
+test Clock.roc                     exit 1   1 passed Compilation failed with 1 error
 test Reported.roc                  exit 1   1 passed Compilation failed with 1 error
 ```
 

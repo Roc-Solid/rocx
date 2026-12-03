@@ -478,9 +478,10 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-189 The Rust is formatted by rustfmt, and the lints check it
 - D-190 `rocx check --fix`: the mechanical moves off a removed API, made in place
 - D-194 The pin moves to `rocx-fixes-9`: the fork's fixes on upstream's main after Roc 0.1 (changed by D-200)
-- D-200 The docs' playground: a component written and run in the browser, the compiler there too
-- D-218 An app's tests that do things are Roc, run in its own server
+- D-200 The docs' playground: a component written and run in the browser, the compiler there too (changed by D-220)
+- D-218 An app's tests that do things are Roc, run in its own server (changed by D-220)
 - D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's
+- D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is
 
 ### Phones
 
