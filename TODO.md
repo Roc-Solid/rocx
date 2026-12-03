@@ -111,8 +111,10 @@ and what is parked, with why.
   Transpile.roc): every `view!` has a typed record of props now (an unknown type is refused, D-039),
   so rocx always writes a spread's fields out. Trim that path and its comments; a pure `view` keeps it.
 - **A failed inline `expect` says where it is** (D-218): the compiler passes the host only "expect
-  failed" for an `expect` inside a function, so `rocx test` can't say which of a test's failed. A
-  fork change gives the host its module, line and condition; it waits for the maintainer's go to be
+  failed" for an `expect` inside a function, so `rocx test` can't say which of a test's failed. The
+  fork's branch `expect-location` (on the pin, two commits: 947fbf587d the test, 9536d1f506 the
+  change; report in its worktree's EXPECT-LOCATION.md) passes `expect failed at Notes.roc:12:5:
+  page.status == 200`, as upstream's issue 11840 asks. It waits for the maintainer's go to be
   published and pinned.
 - **The rest of the apps' JavaScript tests in Roc** (D-218): what still needs Node is a real
   browser (packages/headless's PROPOSALS.md, 4), an event or channel stream read as it comes, and
