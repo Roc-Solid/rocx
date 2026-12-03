@@ -149,8 +149,6 @@ and what is parked, with why.
 - **The examples' and tests' wasm specialized** (`--specialize=yes`, D-064), as the site's, a
   release's and `buildForTests`' are: `just example-apps`, test/e2e, web/test, README's build line;
   then `just example-apps` measured again.
-- **Link-time optimization of the server's host for release builds only** (D-104: `lto = "fat"`,
-  one codegen unit; 12 MB less on disk, 2.6 MB less to send), dev and test builds as now.
 - **packages/intl's `Language.device_store!`** for an app with no server (its PROPOSALS.md, 7;
   D-164): renders in the default, then settles on the language kept or the device's, keeping only
   a pick; examples/rack drops its own store for it.

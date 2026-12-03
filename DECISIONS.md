@@ -6530,7 +6530,7 @@ call is a second request through the app's middleware (its log, its limits) insi
 
 ## D-104 A release's host has the app's database engine alone, and no debug info
 
-**Status.** Current (2026-11-26).
+**Status.** Changed by D-222 (2026-12-04: the hosts only a release links are optimized at link time).
 
 The maintainer's call: the images `rocx build --image` (D-099) wrote were big (a large app's 19 MB
 to send, a hello world's 15), and a release should carry SQLite alone where that's all it needs. Per
@@ -14536,3 +14536,44 @@ page script), and a crash's message in an app's release build is what Roc says, 
 
 **Tests.** packages/posthog's browser test (Chromium and Gecko): a button whose handler crashes
 arrives as a `RocCrash` with its message, page and fingerprint.
+
+## D-222 A release's host is optimized at link time
+
+**Status.** Current (2026-12-04).
+
+The maintainer's decision of 2026-11-30 (TODO.md, from D-104's "Not chosen yet"): link-time
+optimization of the server's host, for release builds only.
+
+**Context.** A release's server is the app's Roc linked with the host (server/host, a static
+library). cargo built the host a crate at a time, so the library carried every function of every
+crate, and the link kept whatever sat in an object the server reached.
+
+**Choice.** The hosts only a release links are built with `lto = "fat"` and one codegen unit
+(`Hosts.release_profile`, given to cargo as `--config`): `engines_host!`'s, each set of database
+engines in its own target directory (D-104), which `rocx build`, `--image` and a release of rocx
+(release/hosts.sh's hosts per engine) link. The platform's own host (`server_host!`: `rocx dev`'s,
+the tests', `rocx check --sql`'s) is built as before: it is built again after each edit of the
+host, and nothing ships it.
+
+**Measured** (examples/hello, SQLite alone; the host's build from nothing):
+
+| The server | On disk | gzip | The host's build |
+|---|---|---|---|
+| Linux arm64 (musl), before | 10.67 MB | 4.08 MB | 19 s |
+| Linux arm64 (musl), now | 8.03 MB | 3.51 MB | 41 s |
+| macOS arm64, before | 9.79 MB | 3.87 MB | 39 s |
+| macOS arm64, now | 7.37 MB | 3.33 MB | 54 s |
+
+A quarter less on disk and a seventh less to send. D-104 measured the full host at 12 MB less on
+disk and 2.6 MB less to send.
+
+**Costs.** The first release of each set of engines takes the host's build twice as long (20 to
+40 s more for SQLite alone); cargo keeps it after that, until the host's Rust changes. An app that
+needs every engine and `Wasm` still links the platform's own host, without it: a build of that
+host with link-time optimization takes minutes, and would be a second copy of the largest host.
+
+**Reversible:** yes: `Hosts.release_profile` emptied.
+
+**Tests.** `just test-rocx`, `just test-server` (test/image.test.mjs: the image's server keeps its
+symbols and has no debug info), `just examples-release` (every example as deployed, on these
+hosts).

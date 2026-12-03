@@ -2153,8 +2153,11 @@ host, and Postgres and Turso are cargo features of `host/` (`postgres`, `turso`)
 `rocx dev`, the tests and `rocx check --sql`. `Hosts.engines_of` reads the engine from the app's
 `main.roc` (SQLite when it names none, D-105), and each set of engines is built in a target
 directory of its own (`host/target/engines-<name>`). A server started with an engine it wasn't
-built with stops, saying what to write in the program. A musl release's server loses its debug info
-(`llvm-strip --strip-debug`) and keeps its symbols, for a backtrace's names.
+built with stops, saying what to write in the program. Those hosts, which only a release links, are
+optimized at link time (D-222: `lto = "fat"`, one codegen unit; a release's server is a quarter
+smaller for it), and the platform's own host, built again after each edit, isn't. A musl release's
+server loses its debug info (`llvm-strip --strip-debug`) and keeps its symbols, for a backtrace's
+names.
 
 `just glue` regenerates `host/src/roc_platform_abi.rs` after a change to `platform/main.roc`'s
 header (with the other platforms' glue).

@@ -361,6 +361,13 @@ Hosts := [].{
 		Ok({})
 	}
 
+	## cargo's flags for a host only a release links (`engines_host!`): the whole host optimized as
+	## one unit at link time (D-222), so what the app's server never reaches is left out of it and
+	## calls across crates are inlined. A build of it takes longer, which a host built after each edit
+	## (`rocx dev`'s, the tests') shouldn't.
+	release_profile : List(Str)
+	release_profile = ["--config", "profile.release.lto=\"fat\"", "--config", "profile.release.codegen-units=1"]
+
 	## The database engines a server's host can have besides SQLite, which every host has: server/host's
 	## cargo features (D-104). `rocx dev`'s host, the tests' and an installed version's have both.
 	all_engines : List(Str)
@@ -461,14 +468,16 @@ Hosts := [].{
 	## (server/host's cargo features, D-104: [] for SQLite alone), built by cargo in a target
 	## directory of its own for each set, beside the full host's: the library's path. A release of an
 	## app that names one engine links it (`release_platform!`), and a release of rocx carries
-	## SQLite's and Postgres's for each Linux target (release/hosts.sh).
+	## SQLite's and Postgres's for each Linux target (release/hosts.sh). Only releases link it, so it
+	## is built with link-time optimization (`release_profile`), which `rocx dev`'s host and the
+	## tests' (`server_host!`) go without.
 	engines_host! : Str, Str, List(Str) => Try(Str, [Failed(Str)])
 	engines_host! = |rocx, target, engines| {
 		host_dir = Fs.join([rocx, "server", "host"])
 		variant = if (engines.is_empty()) "sqlite" else Str.join_with(engines, "-")
 		target_dir = Fs.join([host_dir, "target", "engines-${variant}"])
 		features = if (engines.is_empty()) [] else ["--features", Str.join_with(engines, ",")]
-		Hosts.cargo_host!(rocx, host_dir, target, ["--no-default-features", "--target-dir", target_dir].concat(features))?
+		Hosts.cargo_host!(rocx, host_dir, target, ["--no-default-features", "--target-dir", target_dir].concat(Hosts.release_profile).concat(features))?
 		Ok(Fs.join([target_dir, Hosts.rust_target(target), "release", "librocx_server_host.a"]))
 	}
 
