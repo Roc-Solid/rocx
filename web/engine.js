@@ -446,6 +446,14 @@ export class Engine {
 					if (this.logs.length > 200) this.logs.shift();
 				}
 			},
+			// What went wrong that the app didn't handle (a Roc crash, or an error nothing took): said on
+			// the console already, and here as `rocx:error` ({ kind: "crash" | "error", message }) for
+			// an app's error reporting (packages/posthog's script). After the call, so a listener may
+			// call into the engine.
+			js_fault: (kind, ptr, len) => {
+				const detail = { kind: kind === 0 ? "crash" : "error", message: this.text(ptr, len) };
+				queueMicrotask(() => globalThis.document?.dispatchEvent(new CustomEvent("rocx:error", { detail })));
+			},
 			js_apply: (ptr, len) => this.batch(new Uint8Array(this.ex.memory.buffer, ptr, len).slice()),
 			js_guarded: (call, data) => {
 				const sp = this.ex.__stack_pointer.value;

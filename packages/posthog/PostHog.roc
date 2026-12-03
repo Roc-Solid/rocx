@@ -20,7 +20,8 @@ import Fingerprint
 ## - every answer with a 5xx status (`middleware`): its route's pattern, its method, its text;
 ## - an error the app dealt with but wants seen (`capture!`), with fields;
 ## - a job that failed for good (`job_failed!`, the jobs plugin's `on_failed!`);
-## - an error nothing caught in a browser, and a hydration mismatch (the page's script,
+## - an error nothing caught in a browser, a Roc crash there or an error the app didn't handle
+##   (the engine's `rocx:error`: `RocCrash`, `RocError`), and a hydration mismatch (the page's script,
 ##   `script_route`, sends it to its own path without `.js`, where the app calls `errors_route!`).
 ##
 ## Each is kept in the server's memory (`Kv`, the newest 1,000) and an interval sends what there is
@@ -28,8 +29,9 @@ import Fingerprint
 ## grouped by a fingerprint of their own (`Fingerprint`); one issue is sent at most 20 times a
 ## minute. Without a project key it is all off, and costs nothing.
 ##
-## A crash in Roc ends its call before the middleware sees an answer: the host answers it, and logs
-## it (`rocx server: Roc crashed`), so crashes are on the server's log, not here.
+## A crash in Roc on the server ends its call before the middleware sees an answer: the host answers
+## it, and logs it (`rocx server: Roc crashed`), so the server's crashes are on its log, not here. A
+## crash in a browser is here (`RocCrash`).
 ##
 ## ```roc
 ## plugins: [PostHog.plugin({})]   # POSTHOG_KEY, POSTHOG_HOST and POSTHOG_RELEASE, from the environment
@@ -95,8 +97,9 @@ PostHog := [].{
 	errors_route! = |request, user| if (request.method == Post) browser!(request, user) else Endpoint.not_allowed(request, [Post])
 
 	## The page's script (`routes/rocx-errors.js/+server.roc`), which every page loads
-	## (`<script src="/rocx-errors.js" defer>`): it sends a page's uncaught errors, rejected promises
-	## and hydration mismatches to its own path without `.js`, where `errors_route!` is. A GET (HEAD
+	## (`<script src="/rocx-errors.js" defer>`): it sends a page's uncaught errors, rejected promises,
+	## Roc's crashes and errors the app didn't handle (`rocx:error`) and hydration mismatches to its
+	## own path without `.js`, where `errors_route!` is. A GET (HEAD
 	## too); 405 for any other method.
 	script_route : Server.Request -> Server.Response
 	script_route = |request| if (request.method == Get or request.method == Head) script() else Endpoint.not_allowed(request, [Get])
@@ -535,15 +538,16 @@ browser! = |request, who|
 	}
 
 ## The page's script (`GET <at>.js`, in a layout: `<script src="/rocx-errors.js" defer></script>`):
-## an error nothing caught, a promise nothing caught the rejection of, and a page that wasn't what
-## the app renders (the runtime's `rocx:mismatch`, D-112), sent where the script came from without
-## `.js`; ten a page at most.
+## an error nothing caught, a promise nothing caught the rejection of, a Roc crash or an error the
+## app didn't handle (the engine's `rocx:error`: `RocCrash`, `RocError`, its message), and a page
+## that wasn't what the app renders (the runtime's `rocx:mismatch`, D-112), sent where the script
+## came from without `.js`; ten a page at most.
 script : () -> Server.Response
 script = ||
 	Server.response({
 		type: "text/javascript; charset=utf-8",
 		headers: [{ name: "cache-control", value: "public, max-age=3600" }],
-		body: Text("(()=>{const src=document.currentScript.src;const who=()=>{try{const p=window.posthog;if(p?.__loaded)return{person:String(p.get_distinct_id()??\"\"),session:String(p.get_session_id()??\"\")}}catch{}return{person:\"\",session:\"\"}};const at=src.slice(0,src.lastIndexOf(\".js\"));let left=10;const send=(kind,message,stack)=>{if(left<=0)return;left-=1;const body=JSON.stringify({kind:String(kind||\"Error\"),message:String(message??\"\").slice(0,1000),stack:String(stack??\"\").slice(0,4000),page:location.pathname,...who()});if(!navigator.sendBeacon?.(at,new Blob([body],{type:\"application/json\"})))fetch(at,{method:\"POST\",body,headers:{\"content-type\":\"application/json\"},keepalive:true}).catch(()=>{})};addEventListener(\"error\",(e)=>send(e.error?.name,e.error?.message??e.message,e.error?.stack));addEventListener(\"unhandledrejection\",(e)=>send(e.reason?.name??\"UnhandledRejection\",e.reason?.message??e.reason,e.reason?.stack));document.addEventListener(\"rocx:mismatch\",(e)=>send(\"HydrationMismatch\",e.detail?.message,\"\"))})();\n"),
+		body: Text("(()=>{const src=document.currentScript.src;const who=()=>{try{const p=window.posthog;if(p?.__loaded)return{person:String(p.get_distinct_id()??\"\"),session:String(p.get_session_id()??\"\")}}catch{}return{person:\"\",session:\"\"}};const at=src.slice(0,src.lastIndexOf(\".js\"));let left=10;const send=(kind,message,stack)=>{if(left<=0)return;left-=1;const body=JSON.stringify({kind:String(kind||\"Error\"),message:String(message??\"\").slice(0,1000),stack:String(stack??\"\").slice(0,4000),page:location.pathname,...who()});if(!navigator.sendBeacon?.(at,new Blob([body],{type:\"application/json\"})))fetch(at,{method:\"POST\",body,headers:{\"content-type\":\"application/json\"},keepalive:true}).catch(()=>{})};addEventListener(\"error\",(e)=>send(e.error?.name,e.error?.message??e.message,e.error?.stack));addEventListener(\"unhandledrejection\",(e)=>send(e.reason?.name??\"UnhandledRejection\",e.reason?.message??e.reason,e.reason?.stack));document.addEventListener(\"rocx:mismatch\",(e)=>send(\"HydrationMismatch\",e.detail?.message,\"\"));document.addEventListener(\"rocx:error\",(e)=>send(e.detail?.kind===\"crash\"?\"RocCrash\":\"RocError\",e.detail?.message,\"\"))})();\n"),
 	})
 
 ## Sends what was kept, oldest first: the errors and the events, in one batch. PostHog not

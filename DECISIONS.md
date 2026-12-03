@@ -14488,3 +14488,51 @@ example hung once under the load of four compiler builds, and passed alone); `ju
 (new) and `captured-type-error` against the pin.
 
 **Reversible:** yes. The pin goes back to 965bbb31f7.
+
+## D-221 A Roc crash in the browser tells the page, so an app's error reporting sees it
+
+**Status.** Current (2026-12-03).
+
+**Context.** A Roc `crash` in the browser (in a component, a memo, a probe or a handler) is caught
+by the engine: the call ends at its guard, the nearest `<Errored>` shows it, and the console says
+`rocx native: Roc crashed …`. Nothing reached the window's `error` event, the only error
+packages/posthog's page script listened to besides `rocx:mismatch`, so apps on it never heard of a
+crash, nor of a failure an `<Errored>` showed or nothing caught. The maintainer wants those reported,
+to dogfood the apps and hear when something doesn't work.
+
+**Options.**
+
+- (a) packages/posthog reads the console (wraps `console.error`) and matches the engine's words.
+  Matching an error message's text, which AGENTS.md rules out.
+- (b) The engine tells the page with an event, as a hydration mismatch does (`rocx:mismatch`,
+  D-112), and the script listens.
+- (c) A hosted function an app's Roc calls on a crash. A crash ends the app's call: there is no
+  Roc left to run until the next one.
+
+**Choice.** (b). The engine says it through its platform (`Platform::fault(Fault, why)`, nothing by
+default), at each place that decides the app didn't handle it: a crash where it is caught, and a
+failure where it reaches an `<Errored>` or nothing. A failure an effect's error handler takes isn't
+said; a crash that then fails its `<Errored>` is said once, as a crash. The browser's host passes it
+to `engine.js` (`js_fault`), which dispatches `rocx:error` on the document after the call, so a
+listener may call into the engine.
+
+**API.**
+
+```js
+document.addEventListener("rocx:error", (event) => {
+	event.detail.kind;    // "crash" or "error"
+	event.detail.message; // the crash's message, or the failure's text
+});
+```
+
+packages/posthog's script sends it as an `$exception` of type `RocCrash` or `RocError`, from the
+browser, its message the exception's value.
+
+**Costs.** A failure an `<Errored>` shows on purpose (a read the server refused with a 404, say)
+is reported too; PostHog groups each by its message. A phone logs it only (its shells have no
+page script), and a crash's message in an app's release build is what Roc says, no more.
+
+**Reversible:** yes. The event and the platform method go; nothing else depends on them.
+
+**Tests.** packages/posthog's browser test (Chromium and Gecko): a button whose handler crashes
+arrives as a `RocCrash` with its message, page and fingerprint.

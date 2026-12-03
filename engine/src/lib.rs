@@ -55,7 +55,7 @@ pub mod url;
 /// out at build time, so a browser's wasm doesn't carry it.
 pub(crate) const BROWSER: bool = cfg!(all(feature = "browser", not(feature = "render")));
 
-pub use platform::{Answered, Heard, History, Level, Platform, Quiet, Request, Said};
+pub use platform::{Answered, Fault, Heard, History, Level, Platform, Quiet, Request, Said};
 
 /// What every module uses that a no_std crate has no prelude for.
 pub(crate) mod prelude {

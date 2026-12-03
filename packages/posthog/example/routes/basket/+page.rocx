@@ -1,0 +1,9 @@
+import pf.Html
+
+## A page whose button crashes Roc in the browser: the engine says so as `rocx:error`, and
+## packages/posthog's script sends it as a `RocCrash`.
+view! = |_|
+	<section>
+		<h1>Your basket</h1>
+		<button type="button" on:click={|| crash "the basket has no items"}>Check out</button>
+	</section>

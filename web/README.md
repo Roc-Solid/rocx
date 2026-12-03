@@ -353,6 +353,14 @@ a failure as a string it doesn't read: `Endpoint.read!` fails with a refusal as 
 the engine's own failures among it, is `Failed`. `Errored.text(failure)` says one as text
 (`GET /api/notes/9: 404: Not found`).
 
+What went wrong that the app didn't handle tells the page as well as the console: a Roc crash (a
+`crash`, an overflow) in a component, a memo or a handler, and a failure the nearest `<Errored>`
+shows or nothing catches. After the call into the wasm, the document gets a `rocx:error` event
+(`detail: { kind, message }`, `kind` `"crash"` or `"error"`) for an app's error reporting
+(packages/posthog's page script sends it as `RocCrash` or `RocError`). A failure an effect's error
+handler takes is the app's own, and tells no one. The engine says it through `Platform::fault`;
+a phone only logs it, and a server's render answers 500.
+
 A memo computed again compares its value with the last by Roc's `==` (D-109), as a store's
 selection does (`Host.memo_last!`, then `memo_done!`'s `same`): an equal one tells no one, so its
 readers run only when it changed. `create_memo!` asks for `a.is_eq`: a memo holds data.

@@ -54,7 +54,7 @@ use rocx_engine::dom::{Kind, NodeId};
 #[cfg(feature = "files")]
 use rocx_engine::forms::Picked;
 use rocx_engine::json::{self, Value};
-use rocx_engine::{Answered, Heard, Level, Platform, Request, engine, live, nav};
+use rocx_engine::{Answered, Fault, Heard, Level, Platform, Request, engine, live, nav};
 
 // Roc's memory and the engine's: rocx-memory's allocator (Zig's for wasm, ported).
 #[global_allocator]
@@ -82,6 +82,9 @@ fn panicked(info: &core::panic::PanicInfo) -> ! {
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
     fn js_log(level: u32, ptr: *const u8, len: usize);
+    /// What went wrong that the app didn't handle (`Platform::fault`): a crash (0) or an error (1),
+    /// and why; the page says it as a `rocx:error` event.
+    fn js_fault(kind: u32, ptr: *const u8, len: usize);
     /// A flush's batch (`pump`): its ops, their strings, then what else the page is to do (JSON).
     fn js_apply(ptr: *const u8, len: usize);
     fn js_guarded(call: usize, data: usize) -> i32;
@@ -331,6 +334,14 @@ impl Platform for Page {
     }
     fn log(&self, level: Level, text: &str) {
         log(level, text);
+    }
+    fn fault(&self, fault: Fault, why: &str) {
+        let kind = match fault {
+            Fault::Crash => 0,
+            Fault::Error => 1,
+        };
+        // SAFETY: The page: `js_fault` reads why, a live slice, during the call.
+        unsafe { js_fault(kind, why.as_ptr(), why.len()) }
     }
     fn request(&self, request: Request) {
         let mut out = Out::default();

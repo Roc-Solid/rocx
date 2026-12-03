@@ -99,6 +99,8 @@ view! = |_|
 						<tr><td>an error the app dealt with</td><td><code>PostHog.capture!(who, message, fields)</code></td><td><code>Error</code></td><td>yes</td></tr>
 						<tr><td>a job that failed for good</td><td><code>on_failed!: PostHog.job_failed!</code></td><td><code>JobFailed</code></td><td>no</td></tr>
 						<tr><td>an error or a rejected promise nothing caught in a browser</td><td><code>/rocx-errors.js</code></td><td>the error's own (<code>TypeError</code>)</td><td>no</td></tr>
+						<tr><td>Roc crashed in the browser (a <code>crash</code>, an overflow), in a component, a memo or a handler (the runtime's <code>rocx:error</code>)</td><td><code>/rocx-errors.js</code></td><td><code>RocCrash</code></td><td>no</td></tr>
+						<tr><td>a failure in the browser that the nearest <code>{"<Errored>"}</code> shows, or that nothing catches (the runtime's <code>rocx:error</code>)</td><td><code>/rocx-errors.js</code></td><td><code>RocError</code></td><td>no</td></tr>
 						<tr><td>a page that wasn't what the app renders, so the runtime rendered <code>{"<body>"}</code> again (<a href={"${Paths.platform_browser}#hydration"}>a hydration mismatch</a>, the runtime's <code>rocx:mismatch</code>)</td><td><code>/rocx-errors.js</code></td><td><code>HydrationMismatch</code></td><td>no</td></tr>
 					</tbody>
 				</table>

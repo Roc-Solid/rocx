@@ -29,7 +29,7 @@ use crate::fx::{HashMap, HashSet};
 use crate::html;
 use crate::json::{self, Value};
 use crate::names;
-use crate::platform::{Answered, Platform, Request, Said};
+use crate::platform::{Answered, Fault, Platform, Request, Said};
 use crate::prelude::*;
 use crate::roc::{self, Abort, Wait};
 use crate::{Level, log};
@@ -1599,7 +1599,7 @@ pub fn run(id: u64) -> Option<Outcome> {
         }
         Err((Abort::Failed(why, memo), frame)) => {
             unwound = Some(frame);
-            (Outcome::Failed, None, Some((why, memo)))
+            (Outcome::Failed, None, Some((why, memo, Fault::Error)))
         }
         // A server's render ends at a crash (a 500).
         Err((Abort::Crash(why), _)) if serving => {
@@ -1608,7 +1608,8 @@ pub fn run(id: u64) -> Option<Outcome> {
         }
         Err((Abort::Crash(why), _)) => {
             log(Level::Error, &format!("rocx native: Roc crashed: {why}"));
-            (Outcome::Failed, None, Some((format!("crashed: {why}"), None)))
+            faulted(Fault::Crash, &why);
+            (Outcome::Failed, None, Some((format!("crashed: {why}"), None, Fault::Crash)))
         }
     };
     // What it reads now is what it depends on, whatever the outcome; an untracked run depends on
@@ -1699,8 +1700,8 @@ pub fn run(id: u64) -> Option<Outcome> {
             if kind != CompKind::Reaction {
                 loading_wait(id);
             }
-        } else if let Some((why, memo)) = failure {
-            failed(id, why, memo);
+        } else if let Some((why, memo, fault)) = failure {
+            failed(id, why, memo, fault);
         }
     }
     if kind == CompKind::Memo {
@@ -1820,7 +1821,8 @@ pub fn probe(callable: Callable) -> Vec<u64> {
     let result = roc::run(callable);
     match result {
         Err((Abort::Crash(why), _)) => {
-            log(Level::Error, &format!("rocx native: Roc crashed in a probe: {why}"))
+            log(Level::Error, &format!("rocx native: Roc crashed in a probe: {why}"));
+            faulted(Fault::Crash, &why);
         }
         Err((_, frame)) => frame.reclaim(),
         Ok(_) => {}
@@ -2138,8 +2140,9 @@ fn whole_class(now: &str, old: &str, new: &str) -> String {
 }
 
 /// What failed in a computation: a memo fails, an effect with an error handler is told, anything
-/// else shows the nearest <Errored> (`failed`).
-fn failed(id: u64, why: String, memo: Option<u64>) {
+/// else shows the nearest <Errored> (`failed`), and is the platform's to report (`faulted`): a
+/// crash already was, as it happened.
+fn failed(id: u64, why: String, memo: Option<u64>, fault: Fault) {
     loading_done(id);
     let (kind, errored, on_error) = match with(|engine| {
         engine.comps.get(&id).map(|comp| (comp.kind, comp.scope.errored, comp.rare().on_error))
@@ -2168,11 +2171,25 @@ fn failed(id: u64, why: String, memo: Option<u64>) {
         return;
     }
     let memo = if kind == CompKind::Memo { Some(id) } else { memo };
+    if fault == Fault::Error {
+        faulted(Fault::Error, &why);
+    }
     match errored {
         Some(boundary) => errored_fail(boundary, why, memo),
         // A server's render: a failure nothing catches is the page's (a 500).
         None if with(|engine| engine.serving()) => with(|engine| stop_render(engine, why, false)),
         None => log(Level::Error, &format!("rocx: {why} (no <Errored> around it)")),
+    }
+}
+
+/// Tells the platform what went wrong that the app didn't handle (`Platform::fault`), once it is
+/// on the log; a server's render says it with its answer instead.
+fn faulted(fault: Fault, why: &str) {
+    if with(|engine| engine.serving()) {
+        return;
+    }
+    if let Some(platform) = platform_now() {
+        platform.fault(fault, why);
     }
 }
 
@@ -2819,12 +2836,14 @@ fn go(id: u64) {
             if !matches!(why, Abort::Crash(_)) {
                 frame.reclaim();
             }
+            let fault = if matches!(why, Abort::Crash(_)) { Fault::Crash } else { Fault::Error };
             match why {
                 Abort::Wait(wait) => with(|engine| {
                     engine.counts.aborts += 1;
                     engine.waiters.entry(wait).or_default().push(Waiter::Handler(id))
                 }),
                 Abort::Failed(why, _) | Abort::Crash(why) => {
+                    faulted(fault, &why);
                     // An effect's error handler that fails (its `Err(why)`) passes it on to the
                     // nearest <Errored> around the effect, as Solid's rethrow does (D-052); any other
                     // handler's failure is its own, said on the log.
@@ -4769,7 +4788,7 @@ fn component(
             (Some(comp), Vec::new())
         }
         Err((Abort::Failed(why, memo), frame)) => {
-            failed(comp, why, memo);
+            failed(comp, why, memo, Fault::Error);
             frame.reclaim();
             (Some(comp), Vec::new())
         }
@@ -4780,7 +4799,8 @@ fn component(
                 return (Some(comp), Vec::new());
             }
             log(Level::Error, &format!("rocx native: Roc crashed in a component: {why}"));
-            failed(comp, format!("crashed: {why}"), None);
+            faulted(Fault::Crash, &why);
+            failed(comp, format!("crashed: {why}"), None, Fault::Crash);
             (Some(comp), Vec::new())
         }
     }

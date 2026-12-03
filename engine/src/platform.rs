@@ -30,6 +30,17 @@ use crate::fx::HashMap;
 use crate::prelude::*;
 use crate::url::Url;
 
+/// What went wrong in an app on the client (`Platform::fault`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Roc crashed (a `crash`, an integer overflow, a list read past its end): what was running
+    /// ended, and the nearest <Errored> shows it.
+    Crash,
+    /// A computation or a handler failed with an error the app didn't take itself (an effect's
+    /// error handler takes one): the nearest <Errored> shows it, or nothing does.
+    Error,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     Debug,
@@ -130,6 +141,11 @@ pub trait Platform {
 
     /// A log line (the browser's console, Android's logcat, the server's log). Under the borrow.
     fn log(&self, level: Level, text: &str);
+    /// Something went wrong in the app that the app didn't handle (`Fault`), said once it is on
+    /// the log: a browser tells the page (a `rocx:error` event), so an app's error reporting sees
+    /// it. Nothing by default: the log line is all. Never on a server's render (its 500 says it).
+    /// Under the borrow.
+    fn fault(&self, _fault: Fault, _why: &str) {}
 
     // ---- Requests, streams and timers ----
 

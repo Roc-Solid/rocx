@@ -1,6 +1,6 @@
 // packages/posthog against a fake PostHog: the example app (../example) built, started with its key
 // and host pointed at an HTTP server here that keeps each batch it is sent, and asked for a 5xx, an
-// error it deals with, a page's error (in each browser engine) and (with DATABASE_URL) a job that
+// error it deals with, a page's error and a Roc crash in the page (in each browser engine) and (with DATABASE_URL) a job that
 // fails for good; each must
 // arrive as an `$exception` event, grouped, capped, and sent again when PostHog didn't take it. And
 // what people do: an event tracked, a person's properties set, and page views, with no cookie.
@@ -264,6 +264,22 @@ eachEngine("in a browser", (engine) => {
 			const rejected = (await arrived(fake, "price 12.50 is out of range", rejectedBefore + 1)).at(-1);
 			assert.equal(rejected.properties.$exception_list[0].type, "RangeError");
 			assert.equal(rejected.properties.$exception_fingerprint, "browser | RangeError | price <n>.<n> is out of range");
+		} finally {
+			await browser.close();
+		}
+	});
+
+	test("a Roc crash in the browser arrives as a RocCrash, with its message", async () => {
+		const browser = await launchBrowser({ engine });
+		const before = events(fake).filter((event) => event.properties.$exception_list?.[0].value === "the basket has no items").length;
+		try {
+			const tab = await browser.open(`${app.url}/basket`, { strict: false });
+			await (await tab.getByRole("button", { name: "Check out" })).click();
+			const crashed = (await arrived(fake, "the basket has no items", before + 1)).at(-1);
+			assert.equal(crashed.properties.source, "browser");
+			assert.equal(crashed.properties.$exception_list[0].type, "RocCrash");
+			assert.equal(crashed.properties.place, "/basket");
+			assert.equal(crashed.properties.$exception_fingerprint, "browser | RocCrash | the basket has no items");
 		} finally {
 			await browser.close();
 		}

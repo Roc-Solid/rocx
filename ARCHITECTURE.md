@@ -283,6 +283,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-201 A row's parts are written apart from its markup: a row made builds no markup
 - D-205 The engine is built for speed in a browser, the rest of its host for size
 - D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share
+- D-221 A Roc crash in the browser tells the page, so an app's error reporting sees it
 
 ### Components and signals (Solid 2.0)
 

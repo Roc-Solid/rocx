@@ -2,7 +2,8 @@
 
 Send a Roc Solid app's errors to [PostHog's error tracking](https://posthog.com/docs/error-tracking):
 answers with a 5xx status, errors the app dealt with but wants seen, jobs that failed for good, and
-a page's uncaught errors, rejected promises and hydration mismatches. Everything runs in the app: a
+a page's uncaught errors, rejected promises, Roc's crashes and errors the app didn't handle in the
+browser (`RocCrash`, `RocError`), and hydration mismatches. Everything runs in the app: a
 middleware, two handlers for the app's route files and a plugin's interval
 (`Process.set_interval!`, D-151), so it needs nothing from the platform beyond what any plugin has.
 Errors wait in the server's memory and go to PostHog in batches; a request never waits on PostHog.
@@ -113,7 +114,7 @@ them all.
 | Function | What it does |
 | --- | --- |
 | `plugin : Options -> Plugin.Value(context)` | The plugin: an interval that sends what was kept (and a last send as the server stops, `Process`), the AI's spans among it (`AiEvents`), and a check that logs, once the server has started, where errors go or `off: no POSTHOG_KEY` (`posthog.reporting`). No routes (D-116): the two below are the app's. |
-| `script_route : Server.Request -> Server.Response` | The page's script, for `routes/rocx-errors.js/+server.roc`: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without `.js`. |
+| `script_route : Server.Request -> Server.Response` | The page's script, for `routes/rocx-errors.js/+server.roc`: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises, Roc's crashes and errors the app didn't handle (the engine's `rocx:error`) and hydration mismatches to its own path without `.js`. |
 | `errors_route! : Server.Request, Who => Server.Response` | Where the script sends an error, for `routes/rocx-errors/+server.roc`: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. A `User(id)` the app knows makes their page's errors theirs; for `Nobody`, the error is the person posthog-js names, when the page runs it, and in its session. |
 | `middleware : Watching(context) -> Middleware(context, context)` | Reports every answer with a 5xx status that passes through it, for `user`, a function of the context the middleware before it handed on (`Nobody` when it isn't given). With `pageviews: Bool.True` (off unless asked), it also tracks every page a browser loads or navigates to in place (not a prefetch, a read, or an answer but 200) as a `$pageview`: the route's pattern, the host, where the visitor came from (another site's origin or `$direct`), `navigation` (`load` or `in place`), the browser's user agent; who, or for `Nobody` the day's visitor. Put it after the middleware that knows who is signed in. |
 | `capture! : Who, Str, fields => {}` | Reports an error the app dealt with, for whom (so PostHog counts the people an issue reached), with fields (a record, as `Log.error!` takes them). While answering a request, the report also carries the request's path and method. |
