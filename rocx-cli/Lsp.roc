@@ -1,0 +1,562 @@
+import pf.Child
+import pf.Cmd
+import pf.Events
+import pf.Stderr
+import pf.Stdin
+import pf.Stdout
+import Build
+import Fs
+import Hosts
+import Lowered
+import Text
+import Value
+
+## `rocx lsp`: a language server for .rocx files, on stdin and stdout (the Language Server
+## Protocol). It lowers each open .rocx buffer to the Roc rocx writes from it (`Build.lower!`), as
+## the buffer is edited, and gives that Roc to the Roc compiler's own language server (`roc
+## experimental-lsp`, the compiler rocx runs) as the text of the file rocx writes it to. What that
+## server says comes back pointed at the .rocx: its problems, the type under the pointer, where a
+## name is defined and used, and completion. A buffer that doesn't transpile shows rocx's problem.
+##
+## One loop over `Events.next!`: a message from the editor, a message from Roc's server, or one of
+## them gone. Positions on a line with markup are found by their word (`Lowered`).
+Lsp := [].{
+	Doc : {
+		## As the editor names it, and as a path.
+		uri : Str,
+		path : Str,
+		text : Str,
+		root : Str,
+
+		## The Roc it lowers to, last time it did, and where rocx writes it.
+		lowered : [Some({ out : Str, code : Str }), None],
+
+		## The version Roc's server has of `lowered`, 0 before it has any.
+		version : I64,
+
+		## rocx's problems and the Roc compiler's, each as LSP diagnostics.
+		own : List(Value),
+		roc : List(Value),
+	}
+
+	Kind : [Hover, Definition, References, Highlight, Completion]
+
+	Pending : { ours : I64, theirs : Value, kind : Kind, path : Str }
+
+	run! : List(Str), Str => Try({}, [Exit(I32)])
+	run! = |args, home| {
+		# `--log <file>`: Roc's server's stderr, to read when it fails.
+		log =
+			match args.find_first_index(|a| a == "--log") {
+				Ok(i) => args.get(i + 1) ?? ""
+				Err(_) => ""
+			}
+		roc =
+			match Hosts.roc!(Hosts.root_of!(Fs.cwd!(), home)) {
+				Ok(found) => found
+				Err(Failed(why)) => {
+					_ = Stderr.line!("rocx lsp: ${why}")
+					return Err(Exit(1))
+				}
+			}
+		server =
+			match Cmd.new(roc).arg("experimental-lsp").log(log).talk!() {
+				Ok(child) => child
+				Err(CantStart(why)) => {
+					_ = Stderr.line!("rocx lsp: ${why}")
+					return Err(Exit(1))
+				}
+			}
+		Stdin.listen!()
+		var $docs : List(Doc)
+		var $docs = []
+		var $facts = []
+		var $pending : List(Pending)
+		var $pending = []
+		var $next = 1
+		var $running = Bool.True
+		while $running {
+			match Events.next!(0) {
+				Message(Stdin, text) => {
+					message = Value.parse(text) ?? Null
+					method = message.field("method").str()
+					id = message.field("id")
+					params = message.field("params")
+					match method {
+						"initialize" => {
+							Lsp.reply!(id, Lsp.capabilities)
+							Lsp.ask!(server, $next, "initialize", Object([{ key: "processId", value: Null }, { key: "rootUri", value: Null }, { key: "capabilities", value: Object([]) }]))
+							$next = $next + 1
+							Lsp.tell!(server, "initialized", Object([]))
+						}
+						"shutdown" => Lsp.reply!(id, Null)
+						"exit" => {
+							$running = Bool.False
+						}
+						"textDocument/didOpen" => {
+							document = params.field("textDocument")
+							uri = document.field("uri").str()
+							path = Lsp.path_of(uri)
+							if path.ends_with(".rocx") {
+								match Lsp.app_of!(path) {
+									Some(home_dir) => {
+										doc = { uri, path, text: document.field("text").str(), root: home_dir, lowered: None, version: 0, own: [], roc: [] }
+										$facts = Lsp.with_facts!($facts, home_dir)
+										$docs = $docs.drop_if(|d| d.uri == uri).append(Lsp.lower!(server, $facts, doc))
+									}
+									None => {}
+								}
+							}
+						}
+						"textDocument/didChange" => {
+							uri = params.field("textDocument").field("uri").str()
+							changes = params.field("contentChanges").items()
+							match (changes.last(), $docs.find_first(|d| d.uri == uri)) {
+								(Ok(change), Ok(doc)) => {
+									changed = Lsp.lower!(server, $facts, { ..doc, text: change.field("text").str() })
+									$docs = $docs.map(|d| if (d.uri == uri) changed else d)
+								}
+								_ => {}
+							}
+						}
+						"textDocument/didSave" => {
+							# A save can change what other files see (a context, a view, a route): what the app's
+							# files lower to is worked out again from what is on disk.
+							uri = params.field("textDocument").field("uri").str()
+							match $docs.find_first(|d| d.uri == uri) {
+								Ok(saved) => {
+									$facts = Lsp.with_facts!($facts.drop_if(|f| f.dir == saved.root), saved.root)
+									var $again = []
+									for doc in $docs {
+										$again = $again.append(if (doc.root == saved.root) Lsp.lower!(server, $facts, doc) else doc)
+									}
+									$docs = $again
+								}
+								Err(_) => {}
+							}
+						}
+						"textDocument/didClose" => {
+							uri = params.field("textDocument").field("uri").str()
+							match $docs.find_first(|d| d.uri == uri) {
+								Ok(doc) => {
+									match doc.lowered {
+										Some(lowered) => Lsp.tell!(server, "textDocument/didClose", Object([{ key: "textDocument", value: Object([{ key: "uri", value: Text(Lsp.uri_of(lowered.out)) }]) }]))
+										None => {}
+									}
+									Lsp.publish!(doc.uri, [])
+									$docs = $docs.drop_if(|d| d.uri == uri)
+								}
+								Err(_) => {}
+							}
+						}
+						_ => {
+							kind =
+								match method {
+									"textDocument/hover" => Some(Hover)
+									"textDocument/definition" => Some(Definition)
+									"textDocument/references" => Some(References)
+									"textDocument/documentHighlight" => Some(Highlight)
+									"textDocument/completion" => Some(Completion)
+									_ => None
+								}
+							match (kind, Lsp.forwarded(params, $docs, kind == Some(Completion))) {
+								(Some(k), Some(forward)) => {
+									Lsp.ask!(server, $next, method, forward.params)
+									$pending = $pending.append({ ours: $next, theirs: id, kind: k, path: forward.path })
+									$next = $next + 1
+								}
+								_ =>
+								# A request rocx lsp doesn't serve, or a place it can't find in the Roc: nothing.
+									if !id.is_null() {
+										Lsp.reply!(id, Null)
+									}
+							}
+						}
+					}
+				}
+				Message(Child(_), text) => {
+					message = Value.parse(text) ?? Null
+					method = message.field("method").str()
+					id = message.field("id")
+					if method == "textDocument/publishDiagnostics" {
+						path = Lsp.path_of(message.field("params").field("uri").str())
+						match $docs.find_first(|d| d.lowered |> Lsp.out_is(path)) {
+							Ok(doc) => {
+								mapped = { ..doc, roc: message.field("params").field("diagnostics").items().map(|d| Lsp.diagnostic_back(d, doc)) }
+								$docs = $docs.map(|d| if (d.uri == doc.uri) mapped else d)
+								Lsp.publish!(doc.uri, mapped.own.concat(mapped.roc))
+							}
+							Err(_) => {}
+						}
+					} else if !method.is_empty() {
+						# A request of Roc's server's own (its configuration, say): answered with nothing.
+						if !id.is_null() {
+							_ = Child.say!(server, Value.encode(Object([{ key: "jsonrpc", value: Text("2.0") }, { key: "id", value: id }, { key: "result", value: Null }])))
+						}
+					} else {
+						ours = id.int_or(0)
+						match $pending.find_first(|p| p.ours == ours) {
+							Ok(waiting) => {
+								$pending = $pending.drop_if(|p| p.ours == ours)
+								Lsp.reply!(waiting.theirs, Lsp.result_back!(waiting, message.field("result"), $docs))
+							}
+							Err(_) => {}
+						}
+					}
+				}
+				Ended(Stdin) => {
+					$running = Bool.False
+				}
+				Exited(_, code) => {
+					_ = Stderr.line!("rocx lsp: the Roc compiler's language server ended (exit ${code.to_str()})")
+					return Err(Exit(1))
+				}
+				Ended(Child(_)) | Changed(_) | Signal(_) | Timeout => {}
+			}
+		}
+		Child.terminate!(server)
+		Ok({})
+	}
+
+	## What rocx lsp offers: the whole buffer on each change, and what Roc's server answers.
+	capabilities : Value
+	capabilities = Object([
+		{
+			key: "capabilities",
+			value: Object([
+				{ key: "textDocumentSync", value: Object([{ key: "openClose", value: Boolean(Bool.True) }, { key: "change", value: Number(1) }, { key: "save", value: Boolean(Bool.True) }]) },
+				{ key: "hoverProvider", value: Boolean(Bool.True) },
+				{ key: "definitionProvider", value: Boolean(Bool.True) },
+				{ key: "referencesProvider", value: Boolean(Bool.True) },
+				{ key: "documentHighlightProvider", value: Boolean(Bool.True) },
+				{ key: "completionProvider", value: Object([{ key: "triggerCharacters", value: Value.strs(["."]) }]) },
+			]),
+		},
+		{ key: "serverInfo", value: Object([{ key: "name", value: Text("rocx") }]) },
+	])
+
+	## The app a file is in: the nearest directory above it with routes/ in it.
+	app_of! : Str => [Some(Str), None]
+	app_of! = |path| {
+		var $dir = Fs.dirname(path)
+		var $looking = Bool.True
+		while $looking {
+			if Fs.is_dir!(Fs.join([$dir, "routes"])) {
+				return Some($dir)
+			}
+			up = Fs.dirname($dir)
+			$looking = up != $dir
+			$dir = up
+		}
+		None
+	}
+
+	## `known` with the app's facts in it, found once.
+	with_facts! : List({ dir : Str, facts : Build.Facts }), Str => List({ dir : Str, facts : Build.Facts })
+	with_facts! = |known, dir|
+		if known.any(|f| f.dir == dir) {
+			known
+		} else {
+			match Build.facts!(dir) {
+				Ok(facts) => known.append({ dir, facts })
+				Err(Problem(_)) => known
+			}
+		}
+
+	## The document lowered again, given to Roc's server, and its problems published.
+	lower! : Child, List({ dir : Str, facts : Build.Facts }), Doc => Doc
+	lower! = |server, known, doc| {
+		match known.find_first(|f| f.dir == doc.root) {
+			Err(_) => doc
+			Ok(found) =>
+				match Build.lower!(found.facts, doc.path, doc.text) {
+					Ok(lowered) => {
+						uri = Lsp.uri_of(lowered.out)
+						version = doc.version + 1
+						if doc.version == 0 or doc.lowered |> Lsp.out_is(lowered.out) |> Bool.not {
+							Lsp.tell!(server, "textDocument/didOpen", Object([{ key: "textDocument", value: Object([{ key: "uri", value: Text(uri) }, { key: "languageId", value: Text("roc") }, { key: "version", value: Number(version) }, { key: "text", value: Text(lowered.code) }]) }]))
+						} else {
+							Lsp.tell!(server, "textDocument/didChange", Object([{ key: "textDocument", value: Object([{ key: "uri", value: Text(uri) }, { key: "version", value: Number(version) }]) }, { key: "contentChanges", value: Array([Object([{ key: "text", value: Text(lowered.code) }])]) }]))
+						}
+						changed = { ..doc, lowered: Some(lowered), version, own: [] }
+						Lsp.publish!(doc.uri, changed.roc)
+						changed
+					}
+					Err(Rocx(problem)) => {
+						line = Number((problem.line - 1).to_i64_wrap())
+						column = Number((problem.column - 1).to_i64_wrap())
+						at = Object([{ key: "line", value: line }, { key: "character", value: column }])
+						own = [Object([{ key: "range", value: Object([{ key: "start", value: at }, { key: "end", value: at }]) }, { key: "severity", value: Number(1) }, { key: "source", value: Text("rocx") }, { key: "message", value: Text(problem.reason) }])]
+						changed = { ..doc, own, roc: [] }
+						Lsp.publish!(doc.uri, own)
+						changed
+					}
+					Err(Problem(message)) => {
+						at = Object([{ key: "line", value: Number(0) }, { key: "character", value: Number(0) }])
+						own = [Object([{ key: "range", value: Object([{ key: "start", value: at }, { key: "end", value: at }]) }, { key: "severity", value: Number(1) }, { key: "source", value: Text("rocx") }, { key: "message", value: Text(message) }])]
+						Lsp.publish!(doc.uri, own)
+						{ ..doc, own, roc: [] }
+					}
+					Err(NotInApp) => doc
+				}
+		}
+	}
+
+	out_is : [Some({ out : Str, code : Str }), None], Str -> Bool
+	out_is = |lowered, path|
+		match lowered {
+			Some(l) => l.out == path
+			None => Bool.False
+		}
+
+	## A request's params with its document and position moved into the Roc it lowers to, and the
+	## .rocx's path; `None` when the position isn't on a name there.
+	forwarded : Value, List(Doc), Bool -> [Some({ params : Value, path : Str }), None]
+	forwarded = |params, docs, cursor| {
+		uri = params.field("textDocument").field("uri").str()
+		doc =
+			match docs.find_first(|d| d.uri == uri) {
+				Ok(d) => d
+				Err(_) => return None
+			}
+		lowered =
+			match doc.lowered {
+				Some(l) => l
+				None => return None
+			}
+		position = params.field("position")
+		line = position.field("line").int_or(0).to_u64_wrap()
+		character = position.field("character").int_or(0).to_u64_wrap()
+		rocx_line = Text.lines(doc.text).get(line) ?? ""
+		lowered_line = Text.lines(lowered.code).get(line) ?? ""
+		match (if (cursor) Lowered.cursor_in else Lowered.column_in)(rocx_line, lowered_line, character) {
+			None => None
+			Some(column) => {
+				moved =
+					params.fields()
+						.map(
+							|f|
+								if f.key == "textDocument" {
+									{ key: f.key, value: Object([{ key: "uri", value: Text(Lsp.uri_of(lowered.out)) }]) }
+								} else if f.key == "position" {
+									{ key: f.key, value: Object([{ key: "line", value: Number(line.to_i64_wrap()) }, { key: "character", value: Number(column.to_i64_wrap()) }]) }
+								} else {
+									f
+								},
+						)
+				Some({ params: Object(moved), path: doc.path })
+			}
+		}
+	}
+
+	## Roc's server's answer, pointed back at the .rocx files.
+	result_back! : Pending, Value, List(Doc) => Value
+	result_back! = |waiting, result, docs|
+		match waiting.kind {
+			# The editor finds the word's range itself.
+			Hover if result.is_null() => Null
+			Hover => Object([{ key: "contents", value: result.field("contents") }])
+			Definition =>
+				match result {
+					Array(each) => {
+						var $back = []
+						for location in each {
+							$back = $back.append(Lsp.location_back!(location, docs))
+						}
+						Array($back)
+					}
+					Object(_) => Lsp.location_back!(result, docs)
+					_ => Null
+				}
+			References => {
+				var $back = []
+				for location in result.items() {
+					$back = $back.append(Lsp.location_back!(location, docs))
+				}
+				Array($back)
+			}
+			Highlight =>
+				match docs.find_first(|d| d.path == waiting.path) {
+					Ok(doc) => Array(result.items().map(|h| Lsp.with_range(h, Lsp.range_back(h.field("range"), doc))))
+					Err(_) => Null
+				}
+			Completion => {
+				# Each item's edit is a place in the Roc: what it inserts stays, where is the editor's.
+				items = (if (result.field("items").is_null()) result else result.field("items")).items()
+				plain = items.map(
+					|item| {
+						edit = item.field("textEdit")
+						kept = item.fields().drop_if(|f| f.key == "textEdit" or f.key == "additionalTextEdits" or f.key == "insertText")
+						Object(if (edit.is_null()) kept.concat(item.fields().keep_if(|f| f.key == "insertText")) else kept.append({ key: "insertText", value: edit.field("newText") }))
+					},
+				)
+				Object([{ key: "isIncomplete", value: Boolean(result.field("isIncomplete").bool_or(Bool.False)) }, { key: "items", value: Array(plain) }])
+			}
+		}
+
+	## A location in Roc rocx wrote from a .rocx file, as the place in that file; any other as it is.
+	location_back! : Value, List(Doc) => Value
+	location_back! = |location, docs| {
+		path = Lsp.path_of(location.field("uri").str())
+		match docs.find_first(|d| d.lowered |> Lsp.out_is(path)) {
+			Ok(doc) => Object([{ key: "uri", value: Text(doc.uri) }, { key: "range", value: Lsp.range_back(location.field("range"), doc) }])
+			Err(_) =>
+				match Lsp.source_of!(path) {
+					None if Lsp.shared_copy(path) != path and Fs.exists!(Lsp.shared_copy(path)) => Object([{ key: "uri", value: Text(Lsp.uri_of(Lsp.shared_copy(path))) }, { key: "range", value: location.field("range") }])
+					Some(rocx) => {
+						doc = { uri: Lsp.uri_of(rocx), path: rocx, text: Fs.read_or_empty!(rocx), root: "", lowered: Some({ out: path, code: Fs.read_or_empty!(path) }), version: 0, own: [], roc: [] }
+						Object([{ key: "uri", value: Text(doc.uri) }, { key: "range", value: Lsp.range_back(location.field("range"), doc) }])
+					}
+					None => location
+				}
+		}
+	}
+
+	## A module the server's platform has as a copy of the browser's (`Hosts.shared_modules`, which
+	## git ignores): the browser's, which is the one to edit. Any other path as it is.
+	shared_copy : Str -> Str
+	shared_copy = |path|
+		match path.split_last("/server/platform/") {
+			Ok({ before, after }) if Hosts.shared_modules.contains(after.drop_suffix(".roc")) => "${before}/web/platform/${after}"
+			_ => path
+		}
+
+	## The .rocx file rocx wrote `path` from, when it did.
+	source_of! : Str => [Some(Str), None]
+	source_of! = |path| {
+		if !path.ends_with(".roc") or !Build.is_generated!(path) {
+			return None
+		}
+		last = Text.lines(Text.trim_end(Fs.read_or_empty!(path))).last() ?? ""
+		named = (last.drop_prefix("# rocx: generated from ").split_on(": ").first() ?? "")
+		if (named.ends_with(".rocx")) Some(Fs.resolve(Fs.dirname(path), [named])) else None
+	}
+
+	## A diagnostic of the Roc's, at its place in the .rocx; its message without the lines of Roc it
+	## quotes (the editor shows the .rocx's) and their carets.
+	diagnostic_back : Value, Doc -> Value
+	diagnostic_back = |diagnostic, doc| {
+		code =
+			match doc.lowered {
+				Some(l) => Text.lines(l.code).map(Text.trim).drop_if(|line| line.is_empty())
+				None => []
+			}
+		quoted = |line| {
+			trimmed = Text.trim(line)
+			!trimmed.is_empty() and (code.contains(trimmed) or Text.all_of(trimmed, |c| c == '^' or c == ' '))
+		}
+		message = Str.join_with(Text.lines(diagnostic.field("message").str()).drop_if(quoted), "\n")
+		placed = Lsp.with_range(diagnostic, Lsp.range_back(diagnostic.field("range"), doc))
+		Object(placed.fields().map(|f| if (f.key == "message") { key: f.key, value: Text(Text.trim(message)) } else f))
+	}
+
+	with_range : Value, Value -> Value
+	with_range = |value, range| Object(value.fields().map(|f| if (f.key == "range") { key: f.key, value: range } else f))
+
+	## A range in the Roc as one in the .rocx: the same lines, each end's column by its word.
+	range_back : Value, Doc -> Value
+	range_back = |range, doc| {
+		code =
+			match doc.lowered {
+				Some(l) => l.code
+				None => ""
+			}
+		rocx_lines = Text.lines(doc.text)
+		code_lines = Text.lines(code)
+		back = |at| {
+			line = at.field("line").int_or(0).to_u64_wrap()
+			column = Lowered.column_back(code_lines.get(line) ?? "", rocx_lines.get(line) ?? "", at.field("character").int_or(0).to_u64_wrap())
+			Object([{ key: "line", value: Number(line.to_i64_wrap()) }, { key: "character", value: Number(column.to_i64_wrap()) }])
+		}
+		end_line = range.field("end").field("line").int_or(0)
+		same_line = end_line == range.field("start").field("line").int_or(0)
+		width = range.field("end").field("character").int_or(0) - range.field("start").field("character").int_or(0)
+		start =
+			if same_line and width > 0 {
+				line = end_line.to_u64_wrap()
+				from = range.field("start").field("character").int_or(0).to_u64_wrap()
+				column = Lowered.span_back(code_lines.get(line) ?? "", rocx_lines.get(line) ?? "", from, from + width.to_u64_wrap())
+				Object([{ key: "line", value: Number(end_line) }, { key: "character", value: Number(column.to_i64_wrap()) }])
+			} else {
+				back(range.field("start"))
+			}
+		end =
+			if same_line and width >= 0 {
+				Object([{ key: "line", value: Number(end_line) }, { key: "character", value: Number(start.field("character").int_or(0) + width) }])
+			} else {
+				back(range.field("end"))
+			}
+		Object([{ key: "start", value: start }, { key: "end", value: end }])
+	}
+
+	publish! : Str, List(Value) => {}
+	publish! = |uri, diagnostics| Lsp.send!(Object([{ key: "jsonrpc", value: Text("2.0") }, { key: "method", value: Text("textDocument/publishDiagnostics") }, { key: "params", value: Object([{ key: "uri", value: Text(uri) }, { key: "diagnostics", value: Array(diagnostics) }]) }]))
+
+	reply! : Value, Value => {}
+	reply! = |id, result| Lsp.send!(Object([{ key: "jsonrpc", value: Text("2.0") }, { key: "id", value: id }, { key: "result", value: result }]))
+
+	send! : Value => {}
+	send! = |message| {
+		_ = Stdout.message!(Value.encode(message))
+		{}
+	}
+
+	ask! : Child, I64, Str, Value => {}
+	ask! = |server, id, method, params| {
+		_ = Child.say!(server, Value.encode(Object([{ key: "jsonrpc", value: Text("2.0") }, { key: "id", value: Number(id) }, { key: "method", value: Text(method) }, { key: "params", value: params }])))
+		{}
+	}
+
+	tell! : Child, Str, Value => {}
+	tell! = |server, method, params| {
+		_ = Child.say!(server, Value.encode(Object([{ key: "jsonrpc", value: Text("2.0") }, { key: "method", value: Text(method) }, { key: "params", value: params }])))
+		{}
+	}
+
+	## A `file://` URI's path, its `%XX`s decoded.
+	path_of : Str -> Str
+	path_of = |uri| {
+		bytes = uri.drop_prefix("file://").to_utf8()
+		var $out = []
+		var $i = 0
+		while $i < bytes.len() {
+			c = bytes.get($i) ?? 0
+			if c == '%' and $i + 2 < bytes.len() {
+				$out = $out.append(Lsp.hex_digit(bytes.get($i + 1) ?? 0) * 16 + Lsp.hex_digit(bytes.get($i + 2) ?? 0))
+				$i = $i + 3
+			} else {
+				$out = $out.append(c)
+				$i = $i + 1
+			}
+		}
+		Str.from_utf8_lossy($out)
+	}
+
+	hex_digit : U8 -> U8
+	hex_digit = |c|
+		if c >= '0' and c <= '9' {
+			c - '0'
+		} else if c >= 'a' and c <= 'f' {
+			c - 'a' + 10
+		} else if c >= 'A' and c <= 'F' {
+			c - 'A' + 10
+		} else {
+			0
+		}
+
+	## A path as a `file://` URI: what a URI may not hold as it is, `%XX`.
+	uri_of : Str -> Str
+	uri_of = |path| {
+		hexes = "0123456789ABCDEF".to_utf8()
+		var $out = "file://".to_utf8()
+		for c in path.to_utf8() {
+			plain = Text.is_alnum(c) or c == '/' or c == '-' or c == '_' or c == '.' or c == '~'
+			$out = if (plain) $out.append(c) else $out.concat(['%', hexes.get((c // 16).to_u64()) ?? '0', hexes.get((c % 16).to_u64()) ?? '0'])
+		}
+		Str.from_utf8_lossy($out)
+	}
+}
+
+expect Lsp.path_of("file:///Users/a/Application%20Support/routes/%2Bpage.rocx") == "/Users/a/Application Support/routes/+page.rocx"
+
+expect Lsp.uri_of("/a b/routes/+page.rocx") == "file:///a%20b/routes/%2Bpage.rocx"

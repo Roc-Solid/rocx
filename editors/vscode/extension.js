@@ -7,16 +7,16 @@
 // - `rocx check <app>` on each save of a .rocx or .roc file in an app, unless its `rocx dev` task
 //   is running (which builds on save anyway): the same problems, without a terminal;
 // - formatting a .rocx file, by `rocx fmt` on a copy of the buffer;
-// - types on hover, from the Roc compiler's language server on the Roc rocx writes (types.js).
-//
-// No language server of rocx's own: what the editor shows is what the build says.
+// - a client of `rocx lsp` (lsp.js) for each open .rocx file: problems as you type, the type under
+//   the pointer, where a name is defined and used, and completion. rocx lsp gives the Roc rocx writes
+//   from the buffer to the Roc compiler's language server, and points what it says at the .rocx.
 const vscode = require("vscode");
 const childProcess = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { Reports } = require("./reports");
-const types = require("./types");
+const { Client } = require("./lsp");
 
 const TYPE = "rocx";
 const IGNORED = "**/{node_modules,Generated,build,dist,target,.git}/**";
@@ -28,8 +28,12 @@ const collections = new Map();
 const running = new Set();
 // The check on save going on for each app, by its collection's key: a save stops it and starts again.
 const checks = new Map();
-// A language server for each Roc compiler, by its path; null where rocx names none.
-const servers = new Map();
+// A `rocx lsp` for each workspace folder, by its path, started when a .rocx file in it opens.
+const clients = new Map();
+// The language server's problems, by file.
+let lspProblems = null;
+// Whether the user has been told that their rocx has no `rocx lsp` (an older rocx), once.
+let toldNoLsp = false;
 
 function activate(context) {
 	context.subscriptions.push(
@@ -37,17 +41,75 @@ function activate(context) {
 			provideTasks: () => provideTasks(),
 			resolveTask: (task) => resolveTask(task),
 		}),
-		vscode.workspace.onDidSaveTextDocument((document) => checkOnSave(document)),
+		vscode.workspace.onDidSaveTextDocument((document) => {
+			checkOnSave(document);
+			tell(document, "textDocument/didSave", { textDocument: { uri: document.uri.toString() } });
+		}),
+		vscode.workspace.onDidOpenTextDocument((document) => opened(document)),
+		vscode.workspace.onDidChangeTextDocument((event) =>
+			tell(event.document, "textDocument/didChange", {
+				textDocument: { uri: event.document.uri.toString(), version: event.document.version },
+				contentChanges: [{ text: event.document.getText() }],
+			}),
+		),
+		vscode.workspace.onDidCloseTextDocument((document) => tell(document, "textDocument/didClose", { textDocument: { uri: document.uri.toString() } })),
 		vscode.languages.registerDocumentFormattingEditProvider("rocx", { provideDocumentFormattingEdits: (document) => format(document) }),
-		vscode.languages.registerHoverProvider("rocx", { provideHover: (document, position) => hover(document, position) }),
+		vscode.languages.registerHoverProvider("rocx", {
+			provideHover: async (document, position) => {
+				const result = await ask(document, "textDocument/hover", position);
+				const contents = result?.contents;
+				if (!contents) return null;
+				const text = typeof contents === "string" ? contents : (contents.value ?? "");
+				return text.trim() ? new vscode.Hover(new vscode.MarkdownString(text)) : null;
+			},
+		}),
+		vscode.languages.registerDefinitionProvider("rocx", {
+			provideDefinition: async (document, position) => {
+				const result = await ask(document, "textDocument/definition", position);
+				return result ? [result].flat().map(location) : null;
+			},
+		}),
+		vscode.languages.registerReferenceProvider("rocx", {
+			provideReferences: async (document, position, context) => {
+				const result = await ask(document, "textDocument/references", position, { context: { includeDeclaration: context.includeDeclaration } });
+				return result ? result.map(location) : null;
+			},
+		}),
+		vscode.languages.registerDocumentHighlightProvider("rocx", {
+			provideDocumentHighlights: async (document, position) => {
+				const result = await ask(document, "textDocument/documentHighlight", position);
+				return result ? result.map((h) => new vscode.DocumentHighlight(range(h.range), h.kind ? h.kind - 1 : undefined)) : null;
+			},
+		}),
+		vscode.languages.registerCompletionItemProvider(
+			"rocx",
+			{
+				provideCompletionItems: async (document, position) => {
+					const result = await ask(document, "textDocument/completion", position);
+					const items = Array.isArray(result) ? result : (result?.items ?? []);
+					return items.map((item) => {
+						const made = new vscode.CompletionItem(item.label, item.kind ? item.kind - 1 : undefined);
+						made.detail = item.detail;
+						if (item.documentation) made.documentation = new vscode.MarkdownString(typeof item.documentation === "string" ? item.documentation : item.documentation.value);
+						if (item.insertText) made.insertText = item.insertText;
+						if (item.sortText) made.sortText = item.sortText;
+						if (item.filterText) made.filterText = item.filterText;
+						return made;
+					});
+				},
+			},
+			".",
+		),
 		{
 			dispose: () => {
 				running.forEach((run) => run.stop());
 				collections.forEach((collection) => collection.dispose());
-				servers.forEach((server) => server?.stop());
+				clients.forEach((client) => client.stop());
+				lspProblems?.dispose();
 			},
 		},
 	);
+	for (const document of vscode.workspace.textDocuments ?? []) opened(document);
 }
 
 function deactivate() {}
@@ -125,6 +187,7 @@ function checkOnSave(document) {
 	const key = `${folder.uri.fsPath}\0${label}`;
 	checks.get(key)?.stop();
 	const run = new Run(folder, { type: TYPE, dir, check: true }, label);
+	run.onSave = true;
 	checks.set(key, run);
 	const ended = new Promise((resolve) => run.onDidClose(resolve));
 	ended.then(() => checks.get(key) === run && checks.delete(key));
@@ -162,26 +225,63 @@ async function format(document) {
 	}
 }
 
-// The type of what is under the pointer, as of the last build.
-async function hover(document, position) {
-	const folder = vscode.workspace.getWorkspaceFolder(document.uri) ?? vscode.workspace.workspaceFolders?.[0];
-	if (!folder || !vscode.workspace.isTrusted) return null;
-	const range = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_]*!?/);
-	if (!range) return null;
-	const server = serverFor(folder);
-	if (!server) return null;
-	const said = await types.hover(server, document.uri.fsPath, document.lineAt(position.line).text, position.line, position.character);
-	return said ? new vscode.Hover(new vscode.MarkdownString(said), range) : null;
+// ---- rocx lsp ----
+
+// The folder's `rocx lsp`, started the first time: null in a workspace not trusted, or once it
+// ended (it is started again with the next file opened).
+function clientFor(document) {
+	if (document.languageId !== "rocx" || document.uri.scheme !== "file" || !vscode.workspace.isTrusted) return null;
+	const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+	if (!folder) return null;
+	const key = folder.uri.fsPath;
+	const existing = clients.get(key);
+	if (existing && !existing.dead) return existing;
+	if (!lspProblems) lspProblems = vscode.languages.createDiagnosticCollection("rocx lsp");
+	const client = new Client(rocxPath(folder), key, (method, params) => {
+		if (method === "textDocument/publishDiagnostics") lspProblems.set(vscode.Uri.parse(params.uri), params.diagnostics.map(diagnostic));
+	});
+	client.child.on("exit", () => {
+		if (/no command `lsp`/.test(client.said) && !toldNoLsp) {
+			toldNoLsp = true;
+			vscode.window.showWarningMessage("This rocx has no `rocx lsp` (it is older): the extension shows problems on save only. Set rocx.path to a newer rocx.");
+		}
+	});
+	clients.set(key, client);
+	// What is open in the folder already, as rocx lsp has to be told.
+	for (const other of vscode.workspace.textDocuments ?? []) {
+		if (other !== document && other.languageId === "rocx" && vscode.workspace.getWorkspaceFolder(other.uri)?.uri.fsPath === key) {
+			client.notify("textDocument/didOpen", { textDocument: { uri: other.uri.toString(), languageId: "rocx", version: other.version, text: other.getText() } });
+		}
+	}
+	return client;
 }
 
-// The language server of the compiler the folder's rocx runs, started once (and again if it died).
-function serverFor(folder) {
-	const rocx = rocxPath(folder);
-	if (!servers.has(rocx) || servers.get(rocx)?.dead) {
-		const roc = types.compilerOf(rocx, folder.uri.fsPath);
-		servers.set(rocx, roc ? new types.Server(roc) : null);
-	}
-	return servers.get(rocx);
+function opened(document) {
+	const client = clientFor(document);
+	client?.notify("textDocument/didOpen", { textDocument: { uri: document.uri.toString(), languageId: "rocx", version: document.version, text: document.getText() } });
+}
+
+function tell(document, method, params) {
+	if (document.languageId !== "rocx") return;
+	const client = clients.get(vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath);
+	if (client && !client.dead) client.notify(method, params);
+}
+
+async function ask(document, method, position, more = {}) {
+	const client = clientFor(document);
+	if (!client) return null;
+	await client.ready;
+	return client.request(method, { textDocument: { uri: document.uri.toString() }, position: { line: position.line, character: position.character }, ...more });
+}
+
+const range = (r) => new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
+
+const location = (l) => new vscode.Location(vscode.Uri.parse(l.uri ?? l.targetUri), range(l.range ?? l.targetSelectionRange ?? l.targetRange));
+
+function diagnostic(d) {
+	const made = new vscode.Diagnostic(range(d.range), d.message, d.severity === 2 ? vscode.DiagnosticSeverity.Warning : d.severity === 1 || !d.severity ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Information);
+	made.source = d.source ?? "rocx";
+	return made;
 }
 
 // A task's terminal: runs the command, shows what it prints, and reads it into problems.
@@ -306,8 +406,13 @@ class Run {
 		this.publishing = null;
 		const cwd = this.folder.uri.fsPath;
 		const byFile = new Map();
+		// A check on save leaves a .rocx file open in the editor to rocx lsp, whose problems are the
+		// buffer's, as it is typed.
+		const lsp = clients.get(cwd);
+		const live = this.onSave && lsp && !lsp.dead ? new Set((vscode.workspace.textDocuments ?? []).filter((d) => d.languageId === "rocx").map((d) => d.uri.fsPath)) : new Set();
 		for (const problem of this.reports.list()) {
 			const file = path.resolve(cwd, problem.file);
+			if (live.has(file)) continue;
 			const line = Math.max(0, problem.line - 1);
 			const column = Math.max(0, problem.column - 1);
 			const diagnostic = new vscode.Diagnostic(

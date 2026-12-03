@@ -39,6 +39,7 @@ Help := [].{
 				{ usage: "test [dir]", what: "run its tests" },
 				{ usage: "routes [dir]", what: "list its routes and the middleware around each" },
 				{ usage: "fmt [--check] <path>…", what: "format .roc and .rocx files" },
+				{ usage: "lsp", what: "a language server for .rocx files, for an editor" },
 			],
 		},
 		{
@@ -187,6 +188,15 @@ Help := [].{
 				"Formats the Roc in each `.rocx` file, and each `.roc` file rocx didn't write, under the paths, with `roc fmt`: rocx's compiler (an installed version's, a clone's `.tools/roc-active`, else `$ROC`), else the `roc` on the PATH. Markup and the Roc in its holes stay as written: markup moves only with the code around it, and a `<pre>`'s or `<textarea>`'s text never moves.",
 			],
 			options: [[{ flag: "--check", what: "only say which files aren't formatted; exit 1 if any" }]],
+		},
+		{
+			name: "lsp",
+			usage: ["rocx lsp [--log <file>]"],
+			about: [
+				"A language server for `.rocx` files, on stdin and stdout (the Language Server Protocol), for an editor to start: the VS Code extension in `editors/vscode` does. It lowers each open `.rocx` buffer to the Roc rocx writes from it, as you type, and gives that Roc to the Roc compiler's own language server (`roc experimental-lsp`, rocx's compiler). What that server says comes back at the `.rocx` file's lines and columns: its problems, the type under the pointer, where a name is defined and used, and completion. A buffer that doesn't transpile shows rocx's problem instead.",
+				"On a line with markup, a place is found by its word, the same time on the line: a tag's or an attribute's name, and text between tags, have no type. The app is the nearest folder above the file with `routes/` in it.",
+			],
+			options: [[{ flag: "--log <file>", what: "the Roc compiler's language server's stderr, to read when it fails" }]],
 		},
 		{
 			name: "agents",

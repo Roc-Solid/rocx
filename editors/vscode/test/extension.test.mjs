@@ -104,6 +104,10 @@ const vscode = {
 			hooks.hover = given;
 			return { dispose() {} };
 		},
+		registerDefinitionProvider: () => ({ dispose() {} }),
+		registerReferenceProvider: () => ({ dispose() {} }),
+		registerDocumentHighlightProvider: () => ({ dispose() {} }),
+		registerCompletionItemProvider: () => ({ dispose() {} }),
 	},
 	workspace: {
 		get workspaceFolders() {
@@ -115,6 +119,10 @@ const vscode = {
 			hooks.save = listener;
 			return { dispose() {} };
 		},
+		onDidOpenTextDocument: () => ({ dispose() {} }),
+		onDidChangeTextDocument: () => ({ dispose() {} }),
+		onDidCloseTextDocument: () => ({ dispose() {} }),
+		textDocuments: [],
 		getConfiguration: () => ({ get: (key) => settings[key] }),
 		// The route files under the folder, what the extension's pattern and exclusions find.
 		findFiles: async (pattern, exclude) => {
@@ -365,7 +373,8 @@ if (args[0] === "fmt") {
 };
 
 const documentAt = (file, text = "") => ({
-	uri: { fsPath: file },
+	languageId: file.endsWith(".rocx") ? "rocx" : "other",
+	uri: { fsPath: file, scheme: "file", toString: () => "file://" + file },
 	getText: () => text,
 	lineCount: text.split("\n").length,
 	lineAt: (line) => {

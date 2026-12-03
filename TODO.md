@@ -670,12 +670,14 @@ and what is parked, with why.
   per job; worth it once an app keeps files too big for a request's body.
 - **packages/jobs:** a job's log in the jobs console, parked by the maintainer on 2026-11-23 with its
   two options in its `PROPOSALS.md`.
-- **Editors beyond VS Code**: the VS Code extension checks on save and shows types on hover
-  (editors/vscode/README.md), in JavaScript. A `rocx lsp` would give every editor with a
-  language-server client the same, and then completion and go-to-definition, through the Roc
-  compiler's server on the Roc rocx writes. Hover finds a column by its word on the line; a column
-  map from the transpiler would make it exact, and let a hover show types for the unsaved buffer.
-  Orca has no language-server client.
+- **`rocx lsp` (D-219), what is next**: a column map from the transpiler, so a place on a line with
+  markup is exact instead of found by its word (and columns in UTF-16, as the protocol counts them);
+  forwarding rename, inlay hints, semantic tokens and document symbols, which the Roc compiler's
+  server offers; tag and attribute names in completion; `.roc` files of an app through it too; a
+  page for setting it up in Zed, Neovim and Helix. Orca has no language-server client.
+- **The Roc compiler's language server stops (SIGTRAP, exit 133) when the server platform's host
+  isn't built** (a fresh worktree before `just server-host`): a bug in Roc, not rocx; it wants a
+  repro in test/compiler-bugs and a fix in the fork. `rocx lsp` then says the server ended.
 - **examples/pomodoro's alert while the app is in the background**, left for later by the
   maintainer: a session that ends with the screen off says nothing until the app is opened again.
   A time the system keeps (AlarmManager, or a notification scheduled for the deadline), and a native

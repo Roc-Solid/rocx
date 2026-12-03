@@ -123,10 +123,22 @@ Host := [].{
 	## program starts (another program could take it first, which is rare).
 	free_port! : {} => Try(U16, Str)
 
+	## Starts a program whose stdin and stdout carry messages, each a `Content-Length` header, an
+	## empty line and that many bytes (the Language Server Protocol's base protocol): its id. Its
+	## stderr goes to the `log` file, or nowhere when that is empty. `next!` gives what it says.
+	talk! : Str, List(Str), Str, List(Str), Str => Try(U64, Str)
+
+	## One message, framed so: to a child `talk!` started, or to this program's stdout (0).
+	say! : U64, Str => Try({}, Str)
+
+	## Reads this program's stdin as messages from now on: `next!` gives each, from 0.
+	listen! : {} => {}
+
 	## Waits for the next event, or `timeout_ms` (0: forever): kind 0, the time ran out; 1, files
 	## changed (`paths`, absolute); 2, a child ended (`child`, its exit `code`); 3, a signal came
-	## (`code`: 1 SIGHUP, 2 SIGINT, 15 SIGTERM).
-	next! : U64 => { kind : U8, paths : List(Str), child : U64, code : I32 }
+	## (`code`: 1 SIGHUP, 2 SIGINT, 15 SIGTERM); 4, a message came (`text`, from `child`: 0 for
+	## stdin); 5, the messages from `child` ended.
+	next! : U64 => { kind : U8, paths : List(Str), child : U64, code : I32, text : Str }
 
 	## Opens a WebSocket to `url` (`ws://host:port/path`, plain: a server on this machine): its id.
 	## A thread reads its messages and keeps them until `ws_request!` or `ws_receive!` takes them.

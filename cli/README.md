@@ -12,21 +12,29 @@ browser over a WebSocket, which is what packages/headless does for `rocx render`
 
 | Module | What |
 |---|---|
-| `Stdout`, `Stderr`, `Stdin` | `line!` and `write!`, each a `Try`, so a caller's `?` reads as on other platforms; `Stdin.read_to_end!`, all of stdin; `Stdin.line!`, one line (`EndOfInput` after the last); `is_terminal!` on each, whether someone is typing or reading (not a file or a pipe) |
+| `Stdout`, `Stderr`, `Stdin` | `line!` and `write!`, each a `Try`, so a caller's `?` reads as on other platforms; `Stdin.read_to_end!`, all of stdin; `Stdin.line!`, one line (`EndOfInput` after the last); `Stdin.listen!` and `Stdout.message!`, messages (below); `is_terminal!` on each, whether someone is typing or reading (not a file or a pipe) |
 | `Env` | `cwd!`, `var!`, `exe_path!`, `pid!`, `alive!` (whether a process is running) |
 | `File` | `exists!`, `is_dir!`, `modified!` (nanoseconds), `read!` (text), `read_bytes!` (an image, a wasm module), `write!` (its directory made first), `write_bytes!`, `create_new!` (only if nothing is there: a lock), `rename!`, `real_path!`, `make_dirs!`, `list!` (sorted), `delete!` and `copy!` (a file or a tree), `symlink!(target, link)` (in place of a link or a file there, never a directory) |
-| `Cmd` | a command built up (`arg`, `args`, `cwd`, `env`, `stdin`, `log`), run without a shell: to its end with stdout and stderr apart (`output!`), in one pipe in the order written (`merged!`) or on this program's own output (`status!`); started beside this program (`spawn!`, its output in the `log` file if it has one); or run in its place (`exec!`) |
+| `Cmd` | a command built up (`arg`, `args`, `cwd`, `env`, `stdin`, `log`), run without a shell: to its end with stdout and stderr apart (`output!`), in one pipe in the order written (`merged!`) or on this program's own output (`status!`); started beside this program (`spawn!`, its output in the `log` file if it has one), or beside it and talking (`talk!`, messages below); or run in its place (`exec!`) |
 | `Http` | `get!(url, headers)`: a GET over plain HTTP/1.1 of a server on this machine (`rocx build --static` asks the app's server for its pages, D-073): its status, `Content-Type` and body (a chunked one put together); `free_port!`, a port nothing listens on |
 | `WebSocket` | `connect!(url)` to a server on this machine (plain `ws://`); `request!(socket, object, ms)` sends a JSON object with an `id` the socket numbers (1, 2, 3…) and waits for the message whose top-level `id` answers it (the DevTools protocol's, WebDriver BiDi's and JSON-RPC's way); `receive!(socket, ms)`, the oldest message still waiting (a protocol's events); `send!`, `close!` |
-| `Child` | a command started beside: `terminate!` (SIGTERM), `kill!` (SIGKILL), `id` |
+| `Child` | a command started beside: `terminate!` (SIGTERM), `kill!` (SIGKILL), `say!` (a message, to one `talk!` started), `id` |
 | `Watch` | `dir!(dir, skip)`: watches a tree, but for hidden entries and the directories named in `skip` |
-| `Events` | `next!(ms)`: the next event, `Changed(paths)`, `Exited(child, code)` (128 plus the signal's number when a signal ended it), `Signal(Hangup / Interrupt / Terminate)`, or `Timeout` after `ms` (0 waits for as long as it takes) |
+| `Events` | `next!(ms)`: the next event, `Changed(paths)`, `Exited(child, code)` (128 plus the signal's number when a signal ended it), `Signal(Hangup / Interrupt / Terminate)`, `Message(Stdin / Child(id), text)` and `Ended(Stdin / Child(id))`, or `Timeout` after `ms` (0 waits for as long as it takes) |
 | `Time` | `now_ms!` (a steady clock), `now_ns!` (the system's clock, as file times are), `sleep!` |
 
 **One wait.** The host's threads each put what they see on one queue: a waiter for each child, the
 watcher, and a reader of the signal pipe. `Events.next!` is the only effect that waits on that
 queue, so a program that watches is one plain loop over it, with its state in `var`s
 (`rocx-cli/Dev.roc`). Roc runs on the main thread alone, and only that thread touches Roc's memory.
+
+**Messages.** `rocx lsp` (D-219) talks to an editor on its stdin and stdout and to the Roc
+compiler's language server on that one's, in messages framed as the Language Server Protocol frames
+them: a `Content-Length` header, an empty line, then that many bytes. `Cmd.talk!` starts a child so,
+`Child.say!` and `Stdout.message!` send one, and `Stdin.listen!` starts reading this program's
+stdin. A thread for each stream reads its messages onto the one queue, so they come through
+`Events.next!` in the order they came, among the other events, and the program is one loop. The
+host doesn't read the JSON inside: `Value` (rocx-cli) does.
 
 **A socket keeps what comes.** A thread of each WebSocket's reads its frames (answering pings) and
 keeps each message until it is taken, so a request's answer is found by its `id` wherever it is

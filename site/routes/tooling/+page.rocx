@@ -131,15 +131,16 @@ view! = |_|
 			</p>
 			<ul>
 				<li>
+					starts <code>rocx lsp</code>, a language server for <code>.rocx</code> files: problems as you
+					type, the type under the pointer, go to definition, references and completion, from the Roc
+					compiler's own language server, given the Roc that rocx writes from your buffer;
+				</li>
+				<li>
 					runs <code>rocx check</code> on the app each time you save one of its <code>.rocx</code> or
-					<code>.roc</code> files, and shows the problems at their <code>.rocx</code> lines (setting
+					<code>.roc</code> files, for what the open files don't show (setting
 					<code>rocx.checkOnSave</code>);
 				</li>
 				<li>formats a <code>.rocx</code> file with <code>rocx fmt</code> (<em>Format Document</em>, or on save with <code>editor.formatOnSave</code>);</li>
-				<li>
-					shows the type of a name under the pointer, from the Roc compiler's language server, as of the
-					last save;
-				</li>
 				<li>
 					adds a task type: <em>Terminal → Run Task… → rocx</em> lists <code>dev</code> (runs
 					<code>rocx dev</code> in its own terminal) and <code>check</code> for each app. A task of your
@@ -147,6 +148,11 @@ view! = |_|
 					(<code>{"{ \"type\": \"rocx\", \"command\": \"just check\" }"}</code>).
 				</li>
 			</ul>
+			<p>
+				<strong>Other editors</strong>: any editor with a language server client can start
+				<code>rocx lsp</code> for <code>.rocx</code> files (<code>rocx help lsp</code>), and use the
+				grammar for colours.
+			</p>
 			<p>
 				<strong>Orca</strong>: <code>just orca-plugin</code> installs a plugin that highlights
 				<code>.rocx</code> and <code>.roc</code> files. It runs nothing, so it needs no access. Orca

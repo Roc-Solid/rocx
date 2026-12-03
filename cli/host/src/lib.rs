@@ -27,6 +27,7 @@
 mod abi;
 mod events;
 mod http;
+mod messages;
 mod watch;
 mod websocket;
 
@@ -50,8 +51,8 @@ type TextPayload = abi::HostReadResultPayload;
 type TextTag = abi::HostReadResultTag;
 /// `{ code : I32, out : Str, err : Str }`.
 type Ran = abi::AnonStruct4789a1b2f954e45c;
-/// `{ kind : U8, paths : List(Str), child : U64, code : I32 }`.
-type Next = abi::AnonStruct40c3f27e6ea250c6;
+/// `{ kind : U8, paths : List(Str), child : U64, code : I32, text : Str }`.
+type Next = abi::HostNext;
 /// `{ kind : U8, text : Str }`.
 type Taken = abi::AnonStruct6c247d592941e0f4;
 
@@ -719,7 +720,6 @@ pub extern "C" fn roc_host_spawn(
     vars: RocList<RocStr>,
     log: RocStr,
 ) -> abi::HostSpawnResult {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let (program, args, cwd, vars, log) =
         (taken(program), taken_list(args), taken(cwd), taken_list(vars), taken(log));
     let mut command = command(&program, &args, &cwd, &vars);
@@ -730,37 +730,98 @@ pub extern "C" fn roc_host_spawn(
             Ok((out, err)) => {
                 command.stdout(out).stderr(err);
             }
-            Err(error) => {
-                return abi::HostSpawnResult {
-                    payload: abi::HostSpawnResultPayload {
-                        err: ManuallyDrop::new(roc_str(&format!("{log}: {error}"))),
-                    },
-                    tag: abi::HostSpawnResultTag::Err,
-                };
+            Err(error) => return spawn_failed(format!("{log}: {error}")),
+        }
+    }
+    match command.spawn() {
+        Ok(child) => {
+            let id = next_child();
+            wait_for(id, child);
+            spawned(id)
+        }
+        Err(error) => spawn_failed(error.to_string()),
+    }
+}
+
+fn next_child() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The child on the list, and a thread that waits for it, takes it off and puts its end on the queue.
+fn wait_for(id: u64, mut child: std::process::Child) {
+    children().lock().unwrap().insert(id, child.id());
+    std::thread::spawn(move || {
+        let code = child.wait().map(exit_code).unwrap_or(-1);
+        children().lock().unwrap().remove(&id);
+        events::push(events::Event::Exited { child: id, code });
+    });
+}
+
+fn spawned(id: u64) -> abi::HostSpawnResult {
+    abi::HostSpawnResult {
+        payload: abi::HostSpawnResultPayload { ok: ManuallyDrop::new(id) },
+        tag: abi::HostSpawnResultTag::Ok,
+    }
+}
+
+fn spawn_failed(why: String) -> abi::HostSpawnResult {
+    abi::HostSpawnResult {
+        payload: abi::HostSpawnResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+        tag: abi::HostSpawnResultTag::Err,
+    }
+}
+
+/// A child whose stdin and stdout carry messages (`messages`): what it says comes as events, from
+/// its id; its stderr goes to `log`, or nowhere.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_talk(
+    program: RocStr,
+    args: RocList<RocStr>,
+    cwd: RocStr,
+    vars: RocList<RocStr>,
+    log: RocStr,
+) -> abi::HostSpawnResult {
+    let (program, args, cwd, vars, log) =
+        (taken(program), taken_list(args), taken(cwd), taken_list(vars), taken(log));
+    let mut command = command(&program, &args, &cwd, &vars);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    if log.is_empty() {
+        command.stderr(Stdio::null());
+    } else {
+        match std::fs::File::create(&log) {
+            Ok(file) => {
+                command.stderr(file);
             }
+            Err(error) => return spawn_failed(format!("{log}: {error}")),
         }
     }
     match command.spawn() {
         Ok(mut child) => {
-            let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            children().lock().unwrap().insert(id, child.id());
-            std::thread::spawn(move || {
-                let code = child.wait().map(exit_code).unwrap_or(-1);
-                children().lock().unwrap().remove(&id);
-                events::push(events::Event::Exited { child: id, code });
-            });
-            abi::HostSpawnResult {
-                payload: abi::HostSpawnResultPayload { ok: ManuallyDrop::new(id) },
-                tag: abi::HostSpawnResultTag::Ok,
+            let id = next_child();
+            if let Some(input) = child.stdin.take() {
+                messages::keep_input(id, input);
             }
+            if let Some(output) = child.stdout.take() {
+                messages::read_from(id, output);
+            }
+            wait_for(id, child);
+            spawned(id)
         }
-        Err(error) => abi::HostSpawnResult {
-            payload: abi::HostSpawnResultPayload {
-                err: ManuallyDrop::new(roc_str(&error.to_string())),
-            },
-            tag: abi::HostSpawnResultTag::Err,
-        },
+        Err(error) => spawn_failed(error.to_string()),
     }
+}
+
+/// One message: to this program's stdout (0), or to a talking child.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_say(to: u64, text: RocStr) -> UnitResult {
+    unit_result(messages::say(to, &taken(text)))
+}
+
+/// This program's stdin, read as messages from 0 from now on.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_listen() {
+    messages::listen();
 }
 
 #[unsafe(no_mangle)]
@@ -781,15 +842,22 @@ pub extern "C" fn roc_host_watch(dir: RocStr, skip: RocList<RocStr>) -> UnitResu
 pub extern "C" fn roc_host_next(timeout_ms: u64) -> Next {
     let empty = || RocList::<RocStr>::empty();
     match events::next(timeout_ms) {
-        None => Next { child: 0, paths: empty(), code: 0, kind: 0 },
+        None => Next { child: 0, paths: empty(), code: 0, kind: 0, text: RocStr::empty() },
         Some(events::Event::Changed(paths)) => {
-            Next { child: 0, paths: roc_list(&paths), code: 0, kind: 1 }
+            Next { child: 0, paths: roc_list(&paths), code: 0, kind: 1, text: RocStr::empty() }
         }
         Some(events::Event::Exited { child, code }) => {
-            Next { child, paths: empty(), code, kind: 2 }
+            messages::forget(child);
+            Next { child, paths: empty(), code, kind: 2, text: RocStr::empty() }
         }
         Some(events::Event::Signal(signal)) => {
-            Next { child: 0, paths: empty(), code: signal, kind: 3 }
+            Next { child: 0, paths: empty(), code: signal, kind: 3, text: RocStr::empty() }
+        }
+        Some(events::Event::Message { from, text }) => {
+            Next { child: from, paths: empty(), code: 0, kind: 4, text: roc_str(&text) }
+        }
+        Some(events::Event::Ended { from }) => {
+            Next { child: from, paths: empty(), code: 0, kind: 5, text: RocStr::empty() }
         }
     }
 }

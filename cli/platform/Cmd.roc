@@ -80,6 +80,26 @@ Cmd := { program : Str, arguments : List(Str), dir : Str, vars : List(Str), inpu
 			Err(why) => Err(CantStart("${cmd.program}: ${why}"))
 		}
 
+	## Started beside this program, talking: its stdin and stdout carry messages, each a
+	## `Content-Length` header, an empty line and that many bytes (the Language Server Protocol's base
+	## protocol). `Child.say!` sends one; `Events.next!` gives each it sends (`Message(Child(id), text)`)
+	## and says when it ends (`Exited`). Its stderr goes to the `log` file, or nowhere.
+	##
+	## ```roc
+	## server = Cmd.new("roc").arg("experimental-lsp").talk!()?
+	## server.say!(initialize)?
+	## ```
+	talk! : Cmd => Try(Child, [CantStart(Str)])
+	talk! = |cmd|
+		match Host.talk!(cmd.program, cmd.arguments, cmd.dir, cmd.vars, cmd.log) {
+			Ok(n) => {
+				child : Child
+				child = { id: n }
+				Ok(child)
+			}
+			Err(why) => Err(CantStart("${cmd.program}: ${why}"))
+		}
+
 	## This program replaced by the command (its arguments, directory and environment): children
 	## still running are sent SIGTERM and waited for (up to ten seconds) first. Returns only when it
 	## couldn't be started.

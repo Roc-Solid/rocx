@@ -16,6 +16,7 @@ import Commands
 import Build
 import CheckSql
 import Dev
+import Lsp
 import Agents
 import Site
 import Hosts
@@ -72,6 +73,7 @@ main! = |args| {
 		Ok("build") => build_command!(words.drop_first(1), home)
 		Ok("generate") => build!(words.drop_first(1), home)
 		Ok("dev") => Dev.app!(words.drop_first(1), home)
+		Ok("lsp") => Lsp.run!(words.drop_first(1), home)
 		Ok("site") if !Hosts.is_clone!(home) => clone_only!("rocx site", home)
 		Ok("site") if words.get(1) == Ok("prepare") => site_prepare!(words.drop_first(2), home)
 		Ok("site") if words.get(1) == Ok("dev") => SiteDev.run!(words.drop_first(2), home)

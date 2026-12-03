@@ -138,6 +138,8 @@ Dev := [].{
 					# The children end with this program: the platform sends them SIGTERM as it exits.
 					$running = Bool.False
 				}
+				# rocx dev talks to no one and doesn't listen.
+				Message(_, _) | Ended(_) => {}
 			}
 		}
 		Ok({})

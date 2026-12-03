@@ -50,6 +50,7 @@ rocx changes. Write the app's own notes outside that block.
   database), in its own server. Browser tests use packages/testing from Node; a browser test is
   written once and runs in Chromium and in Gecko (`eachEngine`).
 - `rocx fmt <paths>`: formats `.roc` and `.rocx` files; `--check` only reports.
+- `rocx lsp`: a language server for `.rocx` files, for an editor (VS Code's extension starts it).
 - `rocx routes`: every route with its methods and the middleware around it; `--server` lists only
   the endpoints, `--client` only the pages.
 - `rocx build`: the release in `dist/`; `--image` a container image; `--static` plain files;

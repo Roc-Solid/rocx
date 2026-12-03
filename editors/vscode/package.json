@@ -1,7 +1,7 @@
 {
 	"name": "rocx",
 	"displayName": "Roc Solid (rocx)",
-	"description": "Highlighting for .rocx files (Roc with markup, CSS in <style>), problems at your .rocx lines on each save, formatting, and types on hover.",
+	"description": "Highlighting for .rocx files (Roc with markup, CSS in <style>), rocx lsp (problems as you type, types, definitions, references, completion), rocx check on save, and formatting.",
 	"icon": "icons/icon.png",
 	"version": "0.1.0",
 	"publisher": "roc-solid",
@@ -19,7 +19,7 @@
 	"keywords": ["roc", "rocx", "roc solid", "solid"],
 	"extensionDependencies": ["roclang.roc"],
 	"main": "./extension.js",
-	"files": ["extension.js", "reports.js", "lowered.js", "types.js", "syntaxes/**", "icons/**", "README.md"],
+	"files": ["extension.js", "reports.js", "lsp.js", "syntaxes/**", "icons/**", "README.md"],
 	"activationEvents": ["onTaskType:rocx", "onLanguage:rocx", "workspaceContains:**/*.rocx"],
 	"capabilities": {
 		"untrustedWorkspaces": {

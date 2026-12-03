@@ -1285,36 +1285,38 @@ const _: () = assert!(core::mem::size_of::<AnonStructD1699bdaa9628d69>() == 28, 
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::align_of::<AnonStructD1699bdaa9628d69>() == 4, "AnonStructD1699bdaa9628d69 alignment mismatch");
 
-/// Element type for __AnonStruct_40c3f27e6ea250c6
+/// Element type for __AnonStruct_700a71c2ad591f0b
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct AnonStruct40c3f27e6ea250c6 {
+pub struct AnonStruct700a71c2ad591f0b {
     pub child: u64,
     pub paths: RocList<RocStr>,
+    pub text: RocStr,
     pub code: i32,
     pub kind: u8,
 }
 
-/// Element type for __AnonStruct_40c3f27e6ea250c6
+/// Element type for __AnonStruct_700a71c2ad591f0b
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct AnonStruct40c3f27e6ea250c6 {
+pub struct AnonStruct700a71c2ad591f0b {
     pub child: u64,
     pub paths: RocList<RocStr>,
+    pub text: RocStr,
     pub code: i32,
     pub kind: u8,
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<AnonStruct40c3f27e6ea250c6>() == 40, "AnonStruct40c3f27e6ea250c6 size mismatch");
+const _: () = assert!(core::mem::size_of::<AnonStruct700a71c2ad591f0b>() == 64, "AnonStruct700a71c2ad591f0b size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<AnonStruct40c3f27e6ea250c6>() == 8, "AnonStruct40c3f27e6ea250c6 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<AnonStruct700a71c2ad591f0b>() == 8, "AnonStruct700a71c2ad591f0b alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<AnonStruct40c3f27e6ea250c6>() == 32, "AnonStruct40c3f27e6ea250c6 size mismatch");
+const _: () = assert!(core::mem::size_of::<AnonStruct700a71c2ad591f0b>() == 40, "AnonStruct700a71c2ad591f0b size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<AnonStruct40c3f27e6ea250c6>() == 8, "AnonStruct40c3f27e6ea250c6 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<AnonStruct700a71c2ad591f0b>() == 8, "AnonStruct700a71c2ad591f0b alignment mismatch");
 
 /// Element type for __AnonStruct_6c247d592941e0f4
 #[cfg(target_pointer_width = "32")]
@@ -2458,6 +2460,7 @@ const _: () = assert!(core::mem::offset_of!(HostFreePortResult, tag) == 12, "Hos
 pub struct HostNextRetRecord {
     pub child: u64,
     pub paths: RocList<RocStr>,
+    pub text: RocStr,
     pub code: i32,
     pub kind: u8,
 }
@@ -2470,16 +2473,17 @@ pub struct HostNextRetRecord {
 pub struct HostNextRetRecord {
     pub child: u64,
     pub paths: RocList<RocStr>,
+    pub text: RocStr,
     pub code: i32,
     pub kind: u8,
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<HostNextRetRecord>() == 40, "HostNextRetRecord size mismatch");
+const _: () = assert!(core::mem::size_of::<HostNextRetRecord>() == 64, "HostNextRetRecord size mismatch");
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::align_of::<HostNextRetRecord>() == 8, "HostNextRetRecord alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostNextRetRecord>() == 32, "HostNextRetRecord size mismatch");
+const _: () = assert!(core::mem::size_of::<HostNextRetRecord>() == 40, "HostNextRetRecord size mismatch");
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::align_of::<HostNextRetRecord>() == 8, "HostNextRetRecord alignment mismatch");
 
@@ -2677,7 +2681,7 @@ pub struct HostModifiedArgs {
 }
 
 /// Arguments for Host.next!
-/// Roc signature: U64 => { child : U64, code : I32, kind : U8, paths : List(Str) }
+/// Roc signature: U64 => { child : U64, code : I32, kind : U8, paths : List(Str), text : Str }
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -2736,6 +2740,16 @@ pub struct HostRunArgs {
     pub arg5: u8,
 }
 
+/// Arguments for Host.say!
+/// Roc signature: U64, Str => Try({}, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostSayArgs {
+    pub arg0: u64,
+    pub arg1: RocStr,
+}
+
 /// Arguments for Host.sleep!
 /// Roc signature: U64 => {}
 /// Refcounted fields are owned by the hosted function.
@@ -2766,6 +2780,19 @@ pub struct HostSpawnArgs {
 pub struct HostSymlinkArgs {
     pub arg0: RocStr,
     pub arg1: RocStr,
+}
+
+/// Arguments for Host.talk!
+/// Roc signature: Str, List(Str), Str, List(Str), Str => Try(U64, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostTalkArgs {
+    pub arg0: RocStr,
+    pub arg1: RocList<RocStr>,
+    pub arg2: RocStr,
+    pub arg3: RocList<RocStr>,
+    pub arg4: RocStr,
 }
 
 /// Arguments for Host.watch!
@@ -2866,7 +2893,7 @@ pub type HostHttpRequestOk = AnonStructD1699bdaa9628d69;
 pub type HostMakeDirsResult = HostCopyResult;
 pub type HostMakeDirsResultPayload = HostCopyResultPayload;
 pub type HostMakeDirsResultTag = HostCopyResultTag;
-pub type HostNext = AnonStruct40c3f27e6ea250c6;
+pub type HostNext = AnonStruct700a71c2ad591f0b;
 pub type HostRealPathResult = HostReadResult;
 pub type HostRealPathResultPayload = HostReadResultPayload;
 pub type HostRealPathResultTag = HostReadResultTag;
@@ -2874,12 +2901,18 @@ pub type HostRenameResult = HostCopyResult;
 pub type HostRenameResultPayload = HostCopyResultPayload;
 pub type HostRenameResultTag = HostCopyResultTag;
 pub type HostRunOk = AnonStruct4789a1b2f954e45c;
+pub type HostSayResult = HostCopyResult;
+pub type HostSayResultPayload = HostCopyResultPayload;
+pub type HostSayResultTag = HostCopyResultTag;
 pub type HostStdinLineResult = HostReadResult;
 pub type HostStdinLineResultPayload = HostReadResultPayload;
 pub type HostStdinLineResultTag = HostReadResultTag;
 pub type HostSymlinkResult = HostCopyResult;
 pub type HostSymlinkResultPayload = HostCopyResultPayload;
 pub type HostSymlinkResultTag = HostCopyResultTag;
+pub type HostTalkResult = HostSpawnResult;
+pub type HostTalkResultPayload = HostSpawnResultPayload;
+pub type HostTalkResultTag = HostSpawnResultTag;
 pub type HostWatchResult = HostCopyResult;
 pub type HostWatchResultPayload = HostCopyResultPayload;
 pub type HostWatchResultTag = HostCopyResultTag;
@@ -3379,7 +3412,7 @@ unsafe impl RocRelease<HostFreePortResult> for HostFreePortResultRelease {
     }
 }
 
-impl AnonStruct40c3f27e6ea250c6 {
+impl AnonStruct700a71c2ad591f0b {
     /// Recursively decrement Roc-owned fields.
     ///
     /// # Safety
@@ -3387,6 +3420,7 @@ impl AnonStruct40c3f27e6ea250c6 {
     pub unsafe fn decref(self, roc_host: &RocHost) {
         let value = self;
         unsafe { decref_list_of_str(value.paths, roc_host); }
+        unsafe { value.text.decref(roc_host); }
     }
 
     /// Increment Roc-owned fields.
@@ -3397,13 +3431,14 @@ impl AnonStruct40c3f27e6ea250c6 {
     pub unsafe fn incref(self, amount: isize) {
         let value = self;
         unsafe { value.paths.incref(amount); }
+        unsafe { value.text.incref(amount); }
     }
 }
 
-pub struct AnonStruct40c3f27e6ea250c6Release;
+pub struct AnonStruct700a71c2ad591f0bRelease;
 
-unsafe impl RocRelease<AnonStruct40c3f27e6ea250c6> for AnonStruct40c3f27e6ea250c6Release {
-    unsafe fn release(value: AnonStruct40c3f27e6ea250c6, roc_host: &RocHost) {
+unsafe impl RocRelease<AnonStruct700a71c2ad591f0b> for AnonStruct700a71c2ad591f0bRelease {
+    unsafe fn release(value: AnonStruct700a71c2ad591f0b, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -3617,6 +3652,10 @@ unsafe extern "C" {
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_list(arg0: RocStr) -> HostListResult;
 
+    /// Hosted symbol for Host.listen!
+    /// Roc signature: {} => {}
+    pub fn roc_host_listen();
+
     /// Hosted symbol for Host.make_dirs!
     /// Roc signature: Str => Try({}, Str)
     /// Owned arguments. Release each exactly once before returning, unless it is
@@ -3633,9 +3672,9 @@ unsafe extern "C" {
     pub fn roc_host_modified(arg0: RocStr) -> u64;
 
     /// Hosted symbol for Host.next!
-    /// Roc signature: U64 => { child : U64, code : I32, kind : U8, paths : List(Str) }
+    /// Roc signature: U64 => { child : U64, code : I32, kind : U8, paths : List(Str), text : Str }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_next(arg0: u64) -> AnonStruct40c3f27e6ea250c6;
+    pub fn roc_host_next(arg0: u64) -> AnonStruct700a71c2ad591f0b;
 
     /// Hosted symbol for Host.now_ms!
     /// Roc signature: {} => U64
@@ -3694,6 +3733,14 @@ unsafe extern "C" {
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_run(arg0: RocStr, arg1: RocList<RocStr>, arg2: RocStr, arg3: RocList<RocStr>, arg4: RocStr, arg5: u8) -> HostRunResult;
 
+    /// Hosted symbol for Host.say!
+    /// Roc signature: U64, Str => Try({}, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg1.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_say(arg0: u64, arg1: RocStr) -> HostCopyResult;
+
     /// Hosted symbol for Host.sleep!
     /// Roc signature: U64 => {}
     pub fn roc_host_sleep(arg0: u64);
@@ -3728,6 +3775,18 @@ unsafe extern "C" {
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_symlink(arg0: RocStr, arg1: RocStr) -> HostCopyResult;
+
+    /// Hosted symbol for Host.talk!
+    /// Roc signature: Str, List(Str), Str, List(Str), Str => Try(U64, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { decref_list_of_str(arg1, roc_host); }
+    ///     unsafe { arg2.decref(roc_host); }
+    ///     unsafe { decref_list_of_str(arg3, roc_host); }
+    ///     unsafe { arg4.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_talk(arg0: RocStr, arg1: RocList<RocStr>, arg2: RocStr, arg3: RocList<RocStr>, arg4: RocStr) -> HostSpawnResult;
 
     /// Hosted symbol for Host.watch!
     /// Roc signature: Str, List(Str) => Try({}, Str)

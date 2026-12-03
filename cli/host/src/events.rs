@@ -1,5 +1,5 @@
 //! One queue of what happened while Roc waits: files changed (`watch`), a child ended (lib.rs), a
-//! signal came. `next` waits on it; files changed back to back are given as one event.
+//! signal came, a message came or a stream of them ended (`messages`). `next` waits on it; files changed back to back are given as one event.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -10,6 +10,8 @@ pub enum Event {
     Changed(Vec<String>),
     Exited { child: u64, code: i32 },
     Signal(i32),
+    Message { from: u64, text: String },
+    Ended { from: u64 },
 }
 
 static QUEUE: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());

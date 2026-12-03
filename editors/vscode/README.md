@@ -1,8 +1,9 @@
 # Roc Solid (rocx) for VS Code
 
 For `.rocx` files, the files Roc Solid's pages and components are written in: highlighting and a
-file icon, `rocx check` on each save with its problems at your `.rocx` lines, formatting by
-`rocx fmt`, types on hover, and tasks that run `rocx dev` and `rocx check`.
+file icon; problems as you type, types on hover, go to definition, references and completion, from
+`rocx lsp`; `rocx check` on each save; formatting by `rocx fmt`; and tasks that run `rocx dev` and
+`rocx check`.
 
 ## Highlighting
 
@@ -26,12 +27,16 @@ coloured as markup.
 
 ## Problems
 
-There is no language server of rocx's own. What the editor shows is what the build says.
+**As you type.** The language server (below) shows the problems of each `.rocx` file you have
+open: a markup mistake as rocx says it, else what the Roc compiler says of the Roc rocx writes from
+the buffer, as you type, saved or not.
 
 **On save.** Each time you save a `.rocx` or `.roc` file in an app (the nearest folder above it
 with `routes/` in it), the extension runs `rocx check <app>` and shows what it reports, replacing
-the last check's. The status bar says when a check runs. It doesn't while that app's `dev` task
-runs, because `rocx dev` builds on each save itself. Turn it off with `rocx.checkOnSave`.
+the last check's: every file of the app, and the browser's copy too. The status bar says when a check
+runs. It doesn't while that app's `dev` task runs, because `rocx dev` builds on each save itself.
+A `.rocx` file open in the editor shows the language server's problems instead of the check's. Turn
+it off with `rocx.checkOnSave`.
 
 **Tasks.** **Terminal → Run Task… → rocx** lists two tasks for each app in the workspace (each folder with a
 `routes/` folder holding a `+page.rocx`, `+layout.rocx` or `+server.roc`):
@@ -79,18 +84,25 @@ A command's problems stay after it ends, until it runs again.
 buffer: the Roc is formatted by `roc fmt`, and markup moves only with the code around it. A buffer
 that doesn't parse stays as it is, and the status bar says where.
 
-## Types
+## The language server
 
-Hover over a name in a `.rocx` file to see its type, and its `##` doc when it has one. The
-extension asks the Roc compiler's language server (`roc experimental-lsp`, the compiler
-`rocx --version` names) about the Roc that rocx writes from the file. That Roc has the same lines
-as the `.rocx`; on a line with markup, the extension finds the same word in the same place among
-its repeats. So:
+For each workspace folder with a `.rocx` file open, the extension starts `rocx lsp` (`rocx help
+lsp`). It lowers each open `.rocx` buffer to the Roc rocx writes from it, as you type, and asks the
+Roc compiler's language server about that Roc. What comes back is at your `.rocx` file's lines and
+columns:
 
-- the types are the last build's (a save, with check on save or `rocx dev` running), not the
-  unsaved buffer's;
-- a tag's or an attribute's name, and text between tags, have no type;
-- on a line where the markup turns a name into more or fewer names (rare), there is no hover.
+- the problems (above);
+- the type of a name under the pointer, and its `##` doc;
+- **Go to Definition** and **Find All References**, and the other uses of a name highlighted;
+- completion: the names in scope, and after a dot what the value has (`count!().` lists an
+  `I64`'s methods).
+
+rocx keeps lines when it writes Roc, but not columns on a line with markup, so a place there is
+found by its word, the same time on the line. A tag's or an attribute's name, and text between
+tags, have no type. A definition in the server platform's copy of a shared module is the browser
+platform's file, the one to edit.
+
+A rocx without `rocx lsp` (an older one) says so once, and the editor shows problems on save only.
 
 ## Settings
 

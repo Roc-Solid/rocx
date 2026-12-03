@@ -12,6 +12,12 @@ Events := [].{
 		## This program was sent a signal.
 		Signal([Hangup, Interrupt, Terminate]),
 
+		## A message came (`Stdin.listen!`, `Cmd.talk!`): from stdin, or from a child, by its id.
+		Message([Stdin, Child(U64)], Str),
+
+		## The messages from stdin, or from a child, ended.
+		Ended([Stdin, Child(U64)]),
+
 		## The time given ran out.
 		Timeout,
 	]
@@ -31,6 +37,8 @@ Events := [].{
 						_ => Terminate
 					},
 				)
+			4 => Message(if (got.child == 0) Stdin else Child(got.child), got.text)
+			5 => Ended(if (got.child == 0) Stdin else Child(got.child))
 			_ => Timeout
 		}
 	}

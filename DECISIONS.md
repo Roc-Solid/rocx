@@ -14381,3 +14381,68 @@ and a module.
 (the cookie jar); every converted suite under `rocx test` (`just examples`, and `just test-server`
 for the packages' examples); `just check`, `just test-rocx`, `just test-server`, `just lint-rust`,
 `just glue-check`.
+
+## D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's
+
+**Status.** Current (2026-12-03).
+
+Asked for by the maintainer, as an experiment: an editor that knows `.rocx` files as it knows
+Roc, not only after a save.
+
+**Context.** The VS Code extension showed problems after a build (`rocx dev`, `rocx check` on each
+save), and found a type on hover by asking the Roc compiler's language server (`roc
+experimental-lsp`) about the Roc rocx had written at the last build. That server answers more
+(definitions, references, completion, problems as you type), but only about Roc, and only for a
+buffer it is given. A `.rocx` buffer becomes Roc only through rocx's transpiler, which is Roc in
+rocx-cli, so nothing outside rocx can give that server the buffer as you type it. rocx keeps lines
+when it writes Roc (line N of the Roc is line N of the `.rocx`), but not columns on a line with
+markup.
+
+**Options.**
+
+(a) The extension, in JavaScript, as it was: types after a save; no completion.
+
+(b) `rocx lsp`, a language server of rocx's own that lowers each open buffer and forwards to the
+Roc compiler's server, positions moved there and back.
+
+(c) As (b), with a column map from the transpiler instead of finding a place by its word.
+
+**Choice.** (b), the column map later (TODO.md). One server for every editor with a language
+server client; the extension becomes a client of it. The rules that find a place (`Lowered`) move
+from JavaScript into Roc.
+
+**API.**
+
+- `rocx lsp [--log <file>]`: on stdin and stdout. It offers full-text sync, hover, definition,
+  references, document highlights and completion, and publishes problems: rocx's own when the
+  buffer doesn't transpile, else the Roc compiler's for the Roc it lowers to, at the `.rocx`'s lines
+  and columns, their messages without the lines of Roc they quote. A definition in the server
+  platform's copy of a shared module (`server/platform/Html.roc`) is the browser's
+  (`web/platform/Html.roc`), the one to edit. A save works out the app's contexts, views and routes
+  again (`Build.facts!`).
+- `Build.facts!(dir)` and `Build.lower!(facts, path, source)`: what `build_dir!` knew before it wrote
+  a file, now a function it calls too; and one file's Roc, in memory.
+- `Lowered` (rocx-cli): a column on a line with markup by its word, the same time on the line
+  (counted from the line's end when the Roc names it more often, as `Html.hole(Html.text(x))` does);
+  a tag's or an attribute's name, and text between tags, have none; a cursor just after a word or a
+  dot, for completion; a span by its text (a string literal in a hole).
+- The CLI platform: `Cmd.talk!` starts a child whose stdin and stdout carry messages framed as the
+  Language Server Protocol frames them (a `Content-Length` header); `Child.say!` sends one;
+  `Stdin.listen!` reads this program's stdin so, and `Stdout.message!` writes one; `Events.next!`
+  gives `Message([Stdin, Child(U64)], Str)` and `Ended(…)` with the other events, so `rocx lsp` is one
+  loop, as `rocx dev` is.
+- The VS Code extension starts `rocx lsp` for a workspace folder when a `.rocx` file in it opens. A
+  check on save leaves the problems of a `.rocx` file open in the editor to it.
+
+**Costs.** A place on a line with markup is a guess by the word: a line whose markup turns a name
+into more or fewer of it has none. Columns count bytes, not UTF-16 code units, so a line with
+characters outside ASCII before the place is off. Completion is what the Roc compiler's server
+offers, which knows nothing of markup (no tag or attribute names). The Roc compiler's server stops
+(a trap) when the server platform's host isn't built yet, so `rocx lsp` needs it built (TODO.md).
+
+**Reversible:** yes. A command, a module, and four platform functions.
+
+**Tests.** test/lsp.test.mjs (`rocx lsp` on examples/hello: a type, references, a problem as you
+type at its string, rocx's own, completion after a dot); rocx-cli/Lowered.roc's and Lsp.roc's
+expects; editors/vscode/test/lsp.test.mjs (the client); cli/host's `messages` test; `just check`,
+`just grammar-check`, `just lint-rust`.

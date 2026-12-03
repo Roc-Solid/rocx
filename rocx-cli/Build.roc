@@ -16,6 +16,18 @@ import Retired
 
 Build := [].{
 
+	## What `facts!` finds in an app.
+	Facts : {
+		dir : Str,
+		pkgs : List({ name : Str, own : Str, paths : List(Str), modules : List(Str) }),
+		contexts : List({ key : Str, value : Str }),
+		views : List({ key : Str, value : Str }),
+		table : Routes.Table,
+		trees : List(Routes.Tree),
+		routed : List({ path : Str, entry : Routes.Layout, out : Str, module_path : Str, tree : [Some({ routes : Str, dir : Str, named : Str, own : Str }), None] }),
+		route_files : List(Str),
+	}
+
 	## Where rocx writes the modules for an app's routes.
 	generated : Str
 	generated = "Generated"
@@ -76,59 +88,28 @@ Build := [].{
 		var $stories = []
 		# Whether a component has variants (D-209): only then does Root wrap the page in Variants.root!.
 		var $varied = Bool.False
-		var $contexts = []
 		# D-070's check across files (`held_once`): what components' bodies read once, and match arms'
 		# names given to components, each with its file.
 		var $once = []
 		var $handed = []
-		pkgs = Build.component_packages!(dir)
-		var $views = []
 		output = |path| {
 			last = Fs.basename(path)
 			last == "build" or last == "dist"
 		}
-		package_paths = pkgs.join_map(|pkg| pkg.paths)
-		for path in Fs.files!(dir, ".rocx", output).concat(package_paths) {
-			module_name = Fs.basename(Fs.relative(dir, path).drop_suffix(".rocx"))
-			source = Fs.read_or_empty!(path)
-			for found in Transpile.contexts_defined(source) {
-				if found.shared {
-					$contexts = Build.put($contexts, Transpile.pascal_case(found.name), "${module_name}.${found.name}")
-				}
-			}
-			$views = Build.views_of($views, source)
-		}
-		not_output = |path| {
-			last = Fs.basename(path)
-			last == "build" or last == "dist" or last == Build.generated
-		}
-		for path in Fs.files!(dir, ".roc", not_output) {
-			if !Fs.exists!("${path}x") and !Build.is_generated!(path) {
-				$views = Build.views_of($views, Fs.read_or_empty!(path))
-			}
-		}
-		contexts = $contexts
-		views = $views
-		# Route files (`routes/blog/[slug]/+page.rocx`) are modules rocx writes under Generated/.
-		routes = Fs.join([dir, "routes"])
-		route_files = Routes.find_route_files!(routes)
-		is_route = |path| Routes.is_route_file(Fs.basename(path)) and (Fs.relative(routes, path).split_on("/").first() ?? "") != ".."
-		table =
-			match Routes.route_table(route_files) {
-				Ok(made) => made
-				Err(Problem(message)) => return Ok({ failed: Bool.True, written: $written, said: $said.append("✗ ${here}/${message}") })
-			}
-		# The trees the app's mounts mount (D-167): a package's route files, written under
-		# Generated/<Tree>/ as the app's are under Generated/, their paths under the mount's.
-		trees =
-			match Routes.trees!(dir, table) {
+		facts =
+			match Build.facts!(dir) {
 				Ok(found) => found
 				Err(Problem(message)) => return Ok({ failed: Bool.True, written: $written, said: $said.append("✗ ${here}/${message}") })
 			}
-		routed =
-			Routes.entries(table)
-				.map(|entry| { path: Fs.join([routes].concat(entry.file.split_on("/"))), entry, out: Fs.join([dir, Build.generated, "${entry.module_name}.roc"]), module_path: "${Build.generated}/${entry.module_name}", tree: None })
-				.concat(trees.join_map(|tree| Routes.entries(tree.table).map(|entry| { path: Fs.join([tree.routes].concat(entry.file.split_on("/"))), entry, out: Fs.join([dir, Build.generated, tree.dir, "${entry.module_name}.roc"]), module_path: "${Build.generated}/${tree.dir}/${entry.module_name}", tree: Some({ routes: tree.routes, dir: tree.dir, named: tree.named, own: tree.own }) })))
+		pkgs = facts.pkgs
+		contexts = facts.contexts
+		views = facts.views
+		table = facts.table
+		trees = facts.trees
+		routed = facts.routed
+		route_files = facts.route_files
+		routes = Fs.join([dir, "routes"])
+		is_route = |path| Routes.is_route_file(Fs.basename(path)) and (Fs.relative(routes, path).split_on("/").first() ?? "") != ".."
 		var $route_outputs = []
 		for each in routed {
 			path = each.path
@@ -139,17 +120,7 @@ Build := [].{
 				$said = $said.append("✗ ${Fs.relative(cwd, path)}: ${Fs.relative(cwd, out)} exists and was not written by rocx; rename one of them")
 				$failed = Bool.True
 			} else {
-				read = Fs.read_or_empty!(path)
-				source =
-					match each.tree {
-						None => Build.link_components(read, path, dir, pkgs)
-						# A tree's file imports its package by its folder's name, as the app's header names it,
-						# and its generated modules from beside its routes/ (`../Generated/Api`): the app's.
-						Some(tree) => {
-							renamed = if (tree.own != tree.named) Build.rename_package_imports(read, tree.own, tree.named) else read
-							Build.link_components(Routes.tree_imports(renamed, { path, out, routes: tree.routes, home: dir, dir: tree.dir }), out, dir, pkgs)
-						}
-					}
+				source = Build.linked_route(Fs.read_or_empty!(path), each, dir, pkgs)
 				file = Fs.relative(cwd, path)
 				module_path = each.module_path
 				place = { name: entry.module_name, source: path, generated: out }
@@ -763,6 +734,107 @@ Build := [].{
 	shown = |cwd, path| {
 		rel = Fs.relative(cwd, path)
 		if (rel.is_empty()) "." else rel
+	}
+
+	## What `build_dir!` knows of an app before it writes a file: its packages' components, the
+	## contexts and views its modules define, its route table and the trees it mounts, and each route
+	## file with the module rocx writes from it. `rocx lsp` lowers one file with them (`lower!`).
+	facts! : Str => Try(Facts, [Problem(Str)])
+	facts! = |dir| {
+		pkgs = Build.component_packages!(dir)
+		var $contexts = []
+		var $views = []
+		output = |path| {
+			last = Fs.basename(path)
+			last == "build" or last == "dist"
+		}
+		package_paths = pkgs.join_map(|pkg| pkg.paths)
+		for path in Fs.files!(dir, ".rocx", output).concat(package_paths) {
+			module_name = Fs.basename(Fs.relative(dir, path).drop_suffix(".rocx"))
+			source = Fs.read_or_empty!(path)
+			for found in Transpile.contexts_defined(source) {
+				if found.shared {
+					$contexts = Build.put($contexts, Transpile.pascal_case(found.name), "${module_name}.${found.name}")
+				}
+			}
+			$views = Build.views_of($views, source)
+		}
+		not_output = |path| {
+			last = Fs.basename(path)
+			last == "build" or last == "dist" or last == Build.generated
+		}
+		for path in Fs.files!(dir, ".roc", not_output) {
+			if !Fs.exists!("${path}x") and !Build.is_generated!(path) {
+				$views = Build.views_of($views, Fs.read_or_empty!(path))
+			}
+		}
+		# Route files (`routes/blog/[slug]/+page.rocx`) are modules rocx writes under Generated/.
+		routes = Fs.join([dir, "routes"])
+		route_files = Routes.find_route_files!(routes)
+		table = Routes.route_table(route_files)?
+		# The trees the app's mounts mount (D-167): a package's route files, written under
+		# Generated/<Tree>/ as the app's are under Generated/, their paths under the mount's.
+		trees = Routes.trees!(dir, table)?
+		routed =
+			Routes.entries(table)
+				.map(|entry| { path: Fs.join([routes].concat(entry.file.split_on("/"))), entry, out: Fs.join([dir, Build.generated, "${entry.module_name}.roc"]), module_path: "${Build.generated}/${entry.module_name}", tree: None })
+				.concat(trees.join_map(|tree| Routes.entries(tree.table).map(|entry| { path: Fs.join([tree.routes].concat(entry.file.split_on("/"))), entry, out: Fs.join([dir, Build.generated, tree.dir, "${entry.module_name}.roc"]), module_path: "${Build.generated}/${tree.dir}/${entry.module_name}", tree: Some({ routes: tree.routes, dir: tree.dir, named: tree.named, own: tree.own }) })))
+		Ok({ dir, pkgs, contexts: $contexts, views: $views, table, trees, routed, route_files })
+	}
+
+	## A route file's source as it is transpiled: its components linked in, and a tree's imports
+	## written from its module's place.
+	linked_route = |read, each, dir, pkgs| {
+		path = each.path
+		out = each.out
+		match each.tree {
+			None => Build.link_components(read, path, dir, pkgs)
+			# A tree's file imports its package by its folder's name, as the app's header names it,
+			# and its generated modules from beside its routes/ (`../Generated/Api`): the app's.
+			Some(tree) => {
+				renamed = if (tree.own != tree.named) Build.rename_package_imports(read, tree.own, tree.named) else read
+				Build.link_components(Routes.tree_imports(renamed, { path, out, routes: tree.routes, home: dir, dir: tree.dir }), out, dir, pkgs)
+			}
+		}
+	}
+
+	## The Roc rocx writes from the .rocx file at `path` (absolute) when it holds `source`, and where
+	## it writes it, as the server's copy of a dev build has them: what `rocx lsp` gives the Roc
+	## compiler's language server for a buffer not saved yet. `NotInApp` for a file the app doesn't
+	## build (a package's own, a story's outside a dev build).
+	lower! : Facts, Str, Str => Try({ out : Str, code : Str }, [Rocx({ reason : Str, file : Str, line : U64, column : U64 }), Problem(Str), NotInApp])
+	lower! = |facts, path, source| {
+		dir = facts.dir
+		file = path
+		options = |module_path| { module_path, client: Bool.False, contexts: facts.contexts, views: facts.views, route: Bool.False, dev: Bool.True, release: Bool.False }
+		match facts.routed.find_first(|each| each.path == path) {
+			Ok(each) => {
+				made =
+					match Transpile.transpile_module(Build.linked_route(source, each, dir, facts.pkgs), file, options(each.module_path)) {
+						Ok(m) => m
+						Err(Rocx(problem)) => return Err(Rocx(problem))
+						Err(Crash(message)) => return Err(Problem(message))
+					}
+				place = { name: each.entry.module_name, source: path, generated: each.out }
+				code =
+					match each.tree {
+						None => Routes.route_module(made.code, place)?
+						Some(_) => Routes.tree_route_module(made.code, place)?
+					}
+				Ok({ out: each.out, code })
+			}
+			Err(_) => {
+				relative = Fs.relative(dir, path)
+				if relative.starts_with("..") or relative.starts_with("${Build.generated}/") or relative.starts_with("routes/") {
+					return Err(NotInApp)
+				}
+				match Transpile.transpile_module(Build.link_components(source, path, dir, facts.pkgs), file, options(relative.drop_suffix(".rocx"))) {
+					Ok(made) => Ok({ out: "${path.drop_suffix(".rocx")}.roc", code: made.code })
+					Err(Rocx(problem)) => Err(Rocx(problem))
+					Err(Crash(message)) => Err(Problem(message))
+				}
+			}
+		}
 	}
 
 	## A RocxError as the build reports it: where, why, the line, and a caret under the column.

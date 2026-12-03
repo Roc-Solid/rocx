@@ -15,6 +15,14 @@ Stdout := [].{
 		Ok({})
 	}
 
+	## One message, framed as `Stdin.listen!` reads them (a `Content-Length` header first).
+	message! : Str => Try({}, [StdoutErr(Str)])
+	message! = |text|
+		match Host.say!(0, text) {
+			Ok({}) => Ok({})
+			Err(why) => Err(StdoutErr(why))
+		}
+
 	## Whether stdout is a terminal, not a file or a pipe.
 	is_terminal! : () => Bool
 	is_terminal! = || Host.is_terminal!(1)
