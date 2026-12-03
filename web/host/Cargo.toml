@@ -13,9 +13,9 @@ path = "src/lib.rs"
 crate-type = ["staticlib"]
 
 [dependencies]
-# The engine: web/platform's hosted functions (`hosted`: the symbols an app's Roc calls), the
+# The engine: web/platform's hosted functions (the symbols an app's Roc calls), the
 # reactive engine, the document, navigation, actions, channels. No std: one thread, no OS calls.
-rocx-engine = { path = "../../engine", default-features = false, features = ["hosted", "browser"] }
+rocx-engine = { path = "../../engine", default-features = false, features = ["browser"] }
 # Roc's memory, shared with the engine and the phone's host: the tracking, and Zig's allocator for wasm.
 rocx-memory = { path = "../memory" }
 

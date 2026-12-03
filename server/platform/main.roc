@@ -371,9 +371,7 @@ respond_for_host! = |given, boxed| {
 stream_for_host! : Box(Feed) => {}
 stream_for_host! = |boxed| {
 	{ run! } = Box.unbox(boxed)
-	# Each in a lambda: a hosted function passed on as it is traps in optimized wasm (Roc
-	# nightly-2026-11-18: `--opt=speed`, or `--specialize=yes`).
-	run!({ send!: |data| Host.send!(data), sleep!: |ms| Host.sleep!(ms) })
+	run!({ send!: Host.send!, sleep!: Host.sleep! })
 }
 
 ## A stream the host won't send (the answer wasn't one, or was to a HEAD), handed back here to be

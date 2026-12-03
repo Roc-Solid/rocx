@@ -73,14 +73,7 @@ Wire := [].{
 				{ key: cursor.key, name: called, color, x: cursor.x, y: cursor.y, idle: cursor.idle }
 			},
 		)
-
-	## A `Live` topic named for a room. Unused since rooms are channels: their events go on the
-	## channel's own topic (`Endpoint.publish!`).
-	topic : Str -> Str
-	topic = |room| "presence:${room}"
 }
-
-expect Wire.topic("lobby") == "presence:lobby"
 
 members : List(Room.Here(Wire.Meta({ team : Str })))
 members = [{ key: "ann", meta: { ..Wire.meta("Ann", { team: "red" }), color: "#123456" }, since: 0 }]

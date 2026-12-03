@@ -33,7 +33,6 @@ pub mod dom;
 pub mod engine;
 pub mod forms;
 pub mod fx;
-#[cfg(feature = "hosted")]
 mod hosted;
 pub mod html;
 pub mod json;

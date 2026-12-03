@@ -323,7 +323,14 @@ pub fn abort(why: Abort) -> ! {
 pub fn abort(why: Abort) -> ! {
     // SAFETY: asks the guard (guard.c, or web/host's) only whether a call is guarded.
     if unsafe { rocx_guard_active() } == 0 {
-        crate::die(&format!("rocx native: Roc ended outside a call the host guards: {why:?}"));
+        // Said by hand: `{why:?}` was a browser's only use of Debug's formatting, 8 KB of every wasm.
+        let (kind, why) = match &why {
+            Abort::Wait(Wait::Request(_)) => ("waiting on", "a request's answer"),
+            Abort::Wait(Wait::Memo(_)) => ("waiting on", "a memo's first value"),
+            Abort::Failed(why, _) => ("failed:", why.as_str()),
+            Abort::Crash(why) => ("crashed:", why.as_str()),
+        };
+        crate::die(&format!("rocx native: Roc ended outside a call the host guards, {kind} {why}"));
     }
     ABORT.with(|slot| *slot.borrow_mut() = Some(why));
     // SAFETY: The guard: a call is guarded (just asked), `why` is moved out, so this frame holds

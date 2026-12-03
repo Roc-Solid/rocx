@@ -87,10 +87,6 @@ Term := [].{
 	done_named! : Step, Str => {}
 	done_named! = |step, what| Term.done!({ ..step, what })
 
-	## The step done, with `note` (dim) where its time would go: `  ✓ server host  unchanged`.
-	done_with! : Step, Str => {}
-	done_with! = |step, note| Term.finish!(step, Term.green(step.styled, "✓"), Term.dim(step.styled, note))
-
 	## The step done, said as `text` (`  ✓ built in 0.3 s`) over its `◌` line.
 	done_as! : Step, Str => {}
 	done_as! = |step, text| {

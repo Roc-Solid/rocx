@@ -108,9 +108,13 @@ and what is parked, with why.
 
 ## Next work
 
-- **D-052's record update for a `view!` is dead code since D-217** (rocx-cli/Getters.roc,
-  Transpile.roc): every `view!` has a typed record of props now (an unknown type is refused, D-039),
-  so rocx always writes a spread's fields out. Trim that path and its comments; a pure `view` keeps it.
+- **D-052's record update for a component's `view!` could go** (rocx-cli/Getters.roc,
+  Transpile.roc): a component's `view!` has a typed record of props since D-217 (an unknown type is
+  refused, D-039), so rocx writes a spread's fields out. It isn't dead code yet (checked
+  2026-12-04): a route file's `view!` has no type written (`view! = |props|` in a `+page.rocx`), so
+  its record's fields aren't known (`View.fields` and `all` empty: every field read as a getter,
+  `{...props}` a record update), and a pure `view` and a spread of any other record keep the update
+  too. It goes once rocx knows a route file's props as it knows a component's.
 - **The rest of the apps' JavaScript tests in Roc** (D-218): what still needs Node is a real
   browser (packages/headless's PROPOSALS.md, 4), an event or channel stream read as it comes, and
   things done at the same time. `Test` could gain a stream reader (`Http.fetch_chunks!` to the
@@ -236,8 +240,6 @@ and what is parked, with why.
   that takes arguments, or at the top of a `.map`'s row or a function child). The proposal: wrap
   any `!` call with arguments too, closing the extra `)` through the transpiler's open-bracket
   stack, and mark function children's top level as view bodies are.
-- **The engine's `hosted` feature is on in every host** (the browser's, the phones', the server's
-  since D-158): drop it, its `#[cfg]`s with it (engine/Cargo.toml, `lib.rs`).
 
 ### The server
 
@@ -476,8 +478,6 @@ and what is parked, with why.
   and signing: below). Its games' days are written in UTC: the device's time zone, asked as
   `Browser.languages!` asks its languages (D-164), would put a game started after midnight on its
   own day.
-- **Small cleanups:** packages/presence's `Wire.topic` is unused but for its own expect; packages/mcp's
-  McpHttp calls `Endpoint.send!(api(params), arg)` rather than the method form (D-102).
 - **Db's open ends (D-207):** a Postgres `numeric` column isn't read (postgres.rs `read`; a `Dec` is
   read back with `::float8`), as exact reading needs JSON numbers of any precision in the host. A
   unique constraint's violation is still `DbErr(Str)`: a `Conflict` tag on `Db.run!` was tried and
@@ -532,10 +532,6 @@ and what is parked, with why.
   among them); seven are regressions of PR #13549's polymorphic constants that rocx met on main, and
   one of them (`recursive-constant-generic-member`) was partly the fork's own: its
   nested-lambda-literal-default fix exposed a gap a follow-up closes.
-- **`stream_for_host!` wraps `Host.send!` and `Host.sleep!` in lambdas** (server/platform/main.roc),
-  for a trap that a hosted function passed on as a value met in optimized wasm builds on Roc
-  nightly-2026-11-18. The server is native and the pin isn't that nightly: pass them as they are,
-  and run `just test-server` and `just examples-release`. (It has no repro in `test/compiler-bugs/`.)
 - **Still open in the compiler:**
   - With `--specialize=yes`, a debug compiler stops in Monotype on a constant read into a Model the
     platform passes unboxed (`unboxed-model-constant-specialize`); a release compiler builds it

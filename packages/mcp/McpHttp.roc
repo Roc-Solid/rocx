@@ -94,7 +94,7 @@ McpHttp := [].{
 		describe_body = schemas.body
 		describe_answer = schemas.answer
 		named = contract_of(api)
-		run! = |params, arg, _caller| Endpoint.send!(api(params), arg).map_err(Server.explain)
+		run! = |params, arg, _caller| api(params).send!(arg).map_err(Server.explain)
 		Tool.typed_with_params(about.name, about.description, describe_params(params_of(api), about.tags), describe_body(named, about.tags), run!).answers(answer_schema(describe_answer(named, about.tags))).titled(about.title)
 	}
 

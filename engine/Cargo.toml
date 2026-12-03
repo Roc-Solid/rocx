@@ -9,7 +9,7 @@ description = "One engine for every front end (spike/one-engine/PLAN.md): web/pl
 path = "src/lib.rs"
 
 [features]
-default = ["std", "hosted", "full"]
+default = ["std", "full"]
 # Every feature below: a phone's and the server's engine have them all. A browser's wasm has those
 # its app uses (rocx-cli/Static.roc's `features!` reads the app's code; web/host passes them on), the
 # others left out at build time, each a module of calls that do nothing and say so on the console.
@@ -43,9 +43,6 @@ templates = []
 # renders taken out and put back: `engine::take`/`engine::put`), and logs to stderr before a platform
 # is given. Without it, no_std + alloc: one slot, for one thread (a browser's wasm).
 std = []
-# web/platform's hosted functions (`roc_signal_new`, ...), the symbols an app's Roc calls: every
-# host's (the browser's, the phones', and the server's, whose own are server/host's besides).
-hosted = []
 # The app's Roc in a library of its own, loaded at run time (`roc::set_entries`): the dev client's
 # (`rocx dev --android`). Without it, the app is linked in (`roc_mount`, `roc_run`).
 dynamic = ["std"]

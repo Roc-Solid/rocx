@@ -15,7 +15,7 @@ path = "src/lib.rs"
 # hosted functions (signals, memos, rows, contexts…) as the server's symbols; Roc's memory, guard and
 # calls stay the server's own (`render.rs` hands them over). Its crash guard (guard.c) is the
 # server's too: one copy, compiled by the engine's build.
-rocx-engine = { path = "../../engine", default-features = false, features = ["std", "hosted", "server", "full"] }
+rocx-engine = { path = "../../engine", default-features = false, features = ["std", "server", "full"] }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10.4"
