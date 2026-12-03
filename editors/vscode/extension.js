@@ -35,7 +35,10 @@ let lspProblems = null;
 // Whether the user has been told that their rocx has no `rocx lsp` (an older rocx), once.
 let toldNoLsp = false;
 
+let extensionContext = null;
+
 function activate(context) {
+	extensionContext = context;
 	context.subscriptions.push(
 		vscode.tasks.registerTaskProvider(TYPE, {
 			provideTasks: () => provideTasks(),
@@ -79,6 +82,39 @@ function activate(context) {
 			provideDocumentHighlights: async (document, position) => {
 				const result = await ask(document, "textDocument/documentHighlight", position);
 				return result ? result.map((h) => new vscode.DocumentHighlight(range(h.range), h.kind ? h.kind - 1 : undefined)) : null;
+			},
+		}),
+		vscode.languages.registerRenameProvider("rocx", {
+			prepareRename: async (document, position) => {
+				const result = await ask(document, "textDocument/prepareRename", position);
+				if (!result) throw new Error("rocx lsp can't rename this");
+				return { range: range(result.range ?? result), placeholder: result.placeholder ?? document.getText(range(result.range ?? result)) };
+			},
+			provideRenameEdits: async (document, position, newName) => {
+				const result = await ask(document, "textDocument/rename", position, { newName });
+				if (!result) return null;
+				const edit = new vscode.WorkspaceEdit();
+				for (const [uri, edits] of Object.entries(result.changes ?? {})) {
+					for (const e of edits) edit.replace(vscode.Uri.parse(uri), range(e.range), e.newText);
+				}
+				return edit;
+			},
+		}),
+		vscode.languages.registerInlayHintsProvider("rocx", {
+			provideInlayHints: async (document, visible) => {
+				const client = clientFor(document);
+				if (!client) return [];
+				await client.ready;
+				const result = await client.request("textDocument/inlayHint", {
+					textDocument: { uri: document.uri.toString() },
+					range: { start: { line: visible.start.line, character: 0 }, end: { line: visible.end.line, character: 0 } },
+				});
+				return (result ?? []).map((h) => {
+					const hint = new vscode.InlayHint(new vscode.Position(h.position.line, h.position.character), typeof h.label === "string" ? h.label : h.label.map((part) => part.value).join(""), h.kind);
+					hint.paddingLeft = h.paddingLeft;
+					hint.paddingRight = h.paddingRight;
+					return hint;
+				});
 			},
 		}),
 		vscode.languages.registerCompletionItemProvider(
@@ -247,6 +283,7 @@ function clientFor(document) {
 		}
 	});
 	clients.set(key, client);
+	client.ready.then((result) => semanticTokens(result?.capabilities?.semanticTokensProvider?.legend));
 	// What is open in the folder already, as rocx lsp has to be told.
 	for (const other of vscode.workspace.textDocuments ?? []) {
 		if (other !== document && other.languageId === "rocx" && vscode.workspace.getWorkspaceFolder(other.uri)?.uri.fsPath === key) {
@@ -254,6 +291,28 @@ function clientFor(document) {
 		}
 	}
 	return client;
+}
+
+// Semantic tokens, once: their legend is what rocx lsp says (the Roc compiler's server's).
+let tokensRegistered = false;
+function semanticTokens(legend) {
+	if (tokensRegistered || !legend) return;
+	tokensRegistered = true;
+	extensionContext.subscriptions.push(
+		vscode.languages.registerDocumentSemanticTokensProvider(
+			"rocx",
+			{
+				provideDocumentSemanticTokens: async (document) => {
+					const client = clientFor(document);
+					if (!client) return null;
+					await client.ready;
+					const result = await client.request("textDocument/semanticTokens/full", { textDocument: { uri: document.uri.toString() } });
+					return result ? new vscode.SemanticTokens(new Uint32Array(result.data)) : null;
+				},
+			},
+			new vscode.SemanticTokensLegend(legend.tokenTypes, legend.tokenModifiers),
+		),
+	);
 }
 
 function opened(document) {

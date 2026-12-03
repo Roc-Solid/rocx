@@ -108,6 +108,9 @@ const vscode = {
 		registerReferenceProvider: () => ({ dispose() {} }),
 		registerDocumentHighlightProvider: () => ({ dispose() {} }),
 		registerCompletionItemProvider: () => ({ dispose() {} }),
+		registerRenameProvider: () => ({ dispose() {} }),
+		registerInlayHintsProvider: () => ({ dispose() {} }),
+		registerDocumentSemanticTokensProvider: () => ({ dispose() {} }),
 	},
 	workspace: {
 		get workspaceFolders() {

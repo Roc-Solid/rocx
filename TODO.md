@@ -664,9 +664,9 @@ and what is parked, with why.
   two options in its `PROPOSALS.md`.
 - **`rocx lsp` (D-219), what is next**: a column map from the transpiler, so a place on a line with
   markup is exact instead of found by its word (and columns in UTF-16, as the protocol counts them);
-  forwarding rename, inlay hints, semantic tokens and document symbols, which the Roc compiler's
-  server offers; tag and attribute names in completion; `.roc` files of an app through it too; a
-  page for setting it up in Zed, Neovim and Helix. Orca has no language-server client.
+  forwarding document symbols, folding and code actions, which the Roc compiler's server offers;
+  tag and attribute names in completion; `.roc` files of an app through it too; a page for setting
+  it up in Zed, Neovim and Helix. Orca has no language-server client.
 - **The Roc compiler's language server stops (SIGTRAP, exit 133) when the server platform's host
   isn't built** (a fresh worktree before `just server-host`): a bug in Roc, not rocx; it wants a
   repro in test/compiler-bugs and a fix in the fork. `rocx lsp` then says the server ended.

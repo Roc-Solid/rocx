@@ -39,7 +39,7 @@ Lsp := [].{
 		roc : List(Value),
 	}
 
-	Kind : [Hover, Definition, References, Highlight, Completion]
+	Kind : [Initialize, Hover, Definition, References, Highlight, Completion, PrepareRename, Rename, InlayHint, Tokens]
 
 	Pending : { ours : I64, theirs : Value, kind : Kind, path : Str }
 
@@ -84,8 +84,9 @@ Lsp := [].{
 					params = message.field("params")
 					match method {
 						"initialize" => {
-							Lsp.reply!(id, Lsp.capabilities)
+							# Answered once Roc's server has: its semantic tokens' legend is ours.
 							Lsp.ask!(server, $next, "initialize", Object([{ key: "processId", value: Null }, { key: "rootUri", value: Null }, { key: "capabilities", value: Object([]) }]))
+							$pending = $pending.append({ ours: $next, theirs: id, kind: Initialize, path: "" })
 							$next = $next + 1
 							Lsp.tell!(server, "initialized", Object([]))
 						}
@@ -157,9 +158,18 @@ Lsp := [].{
 									"textDocument/references" => Some(References)
 									"textDocument/documentHighlight" => Some(Highlight)
 									"textDocument/completion" => Some(Completion)
+									"textDocument/prepareRename" => Some(PrepareRename)
+									"textDocument/rename" => Some(Rename)
+									"textDocument/inlayHint" => Some(InlayHint)
+									"textDocument/semanticTokens/full" => Some(Tokens)
 									_ => None
 								}
-							match (kind, Lsp.forwarded(params, $docs, kind == Some(Completion))) {
+							forwarding =
+								match kind {
+									Some(InlayHint) | Some(Tokens) => Lsp.forwarded_document(params, $docs)
+									_ => Lsp.forwarded(params, $docs, kind == Some(Completion))
+								}
+							match (kind, forwarding) {
 								(Some(k), Some(forward)) => {
 									Lsp.ask!(server, $next, method, forward.params)
 									$pending = $pending.append({ ours: $next, theirs: id, kind: k, path: forward.path })
@@ -211,26 +221,35 @@ Lsp := [].{
 					_ = Stderr.line!("rocx lsp: the Roc compiler's language server ended (exit ${code.to_str()})")
 					return Err(Exit(1))
 				}
-				Ended(Child(_)) | Changed(_) | Signal(_) | Timeout => {}
+				# Asked to stop (an editor that closes, Ctrl-C): Roc's server stops with it.
+				Signal(_) => {
+					$running = Bool.False
+				}
+				Ended(Child(_)) | Changed(_) | Timeout => {}
 			}
 		}
 		Child.terminate!(server)
 		Ok({})
 	}
 
-	## What rocx lsp offers: the whole buffer on each change, and what Roc's server answers.
-	capabilities : Value
-	capabilities = Object([
+	## What rocx lsp offers: the whole buffer on each change, and what Roc's server answers, with
+	## its semantic tokens' legend (`legend`, from its answer to `initialize`).
+	capabilities : Value -> Value
+	capabilities = |legend| Object([
 		{
 			key: "capabilities",
-			value: Object([
-				{ key: "textDocumentSync", value: Object([{ key: "openClose", value: Boolean(Bool.True) }, { key: "change", value: Number(1) }, { key: "save", value: Boolean(Bool.True) }]) },
-				{ key: "hoverProvider", value: Boolean(Bool.True) },
-				{ key: "definitionProvider", value: Boolean(Bool.True) },
-				{ key: "referencesProvider", value: Boolean(Bool.True) },
-				{ key: "documentHighlightProvider", value: Boolean(Bool.True) },
-				{ key: "completionProvider", value: Object([{ key: "triggerCharacters", value: Value.strs(["."]) }]) },
-			]),
+			value: Object(
+				[
+					{ key: "textDocumentSync", value: Object([{ key: "openClose", value: Boolean(Bool.True) }, { key: "change", value: Number(1) }, { key: "save", value: Boolean(Bool.True) }]) },
+					{ key: "hoverProvider", value: Boolean(Bool.True) },
+					{ key: "definitionProvider", value: Boolean(Bool.True) },
+					{ key: "referencesProvider", value: Boolean(Bool.True) },
+					{ key: "documentHighlightProvider", value: Boolean(Bool.True) },
+					{ key: "completionProvider", value: Object([{ key: "triggerCharacters", value: Value.strs(["."]) }]) },
+					{ key: "renameProvider", value: Object([{ key: "prepareProvider", value: Boolean(Bool.True) }]) },
+					{ key: "inlayHintProvider", value: Boolean(Bool.True) },
+				].concat(if (legend.is_null()) [] else [{ key: "semanticTokensProvider", value: Object([{ key: "legend", value: legend }, { key: "full", value: Boolean(Bool.True) }]) }]),
+			),
 		},
 		{ key: "serverInfo", value: Object([{ key: "name", value: Text("rocx") }]) },
 	])
@@ -349,10 +368,61 @@ Lsp := [].{
 		}
 	}
 
+	## A request's params with its document moved to the Roc it lowers to, and a range in it (an
+	## inlay hint's) widened to whole lines, which are the same there; `None` before it lowers.
+	forwarded_document : Value, List(Doc) -> [Some({ params : Value, path : Str }), None]
+	forwarded_document = |params, docs| {
+		uri = params.field("textDocument").field("uri").str()
+		doc =
+			match docs.find_first(|d| d.uri == uri) {
+				Ok(d) => d
+				Err(_) => return None
+			}
+		lowered =
+			match doc.lowered {
+				Some(l) => l
+				None => return None
+			}
+		at = |line| Object([{ key: "line", value: Number(line) }, { key: "character", value: Number(0) }])
+		moved =
+			params.fields().map(
+				|f|
+					if f.key == "textDocument" {
+						{ key: f.key, value: Object([{ key: "uri", value: Text(Lsp.uri_of(lowered.out)) }]) }
+					} else if f.key == "range" {
+						{ key: f.key, value: Object([{ key: "start", value: at(f.value.field("start").field("line").int_or(0)) }, { key: "end", value: at(f.value.field("end").field("line").int_or(0) + 1) }]) }
+					} else {
+						f
+					},
+			)
+		Some({ params: Object(moved), path: doc.path })
+	}
+
 	## Roc's server's answer, pointed back at the .rocx files.
 	result_back! : Pending, Value, List(Doc) => Value
 	result_back! = |waiting, result, docs|
 		match waiting.kind {
+			Initialize => Lsp.capabilities(result.field("capabilities").field("semanticTokensProvider").field("legend"))
+			PrepareRename =>
+				match docs.find_first(|d| d.path == waiting.path) {
+					Ok(doc) if !result.is_null() => {
+						range = if (result.field("range").is_null()) result else result.field("range")
+						back = Lsp.range_back(range, doc)
+						if (Lsp.text_at(doc.text, back) == Lsp.text_at(Lsp.code_of(doc), range)) Object([{ key: "range", value: back }, { key: "placeholder", value: Text(Lsp.text_at(doc.text, back)) }]) else Null
+					}
+					_ => Null
+				}
+			Rename => Lsp.edit_back!(result, docs)
+			InlayHint =>
+				match docs.find_first(|d| d.path == waiting.path) {
+					Ok(doc) => Array(result.items().keep_oks(|hint| Lsp.hint_back(hint, doc)))
+					Err(_) => Null
+				}
+			Tokens =>
+				match docs.find_first(|d| d.path == waiting.path) {
+					Ok(doc) => Object([{ key: "data", value: Array(Lsp.tokens_back(result.field("data").items().map(|n| n.int_or(0)), doc).map(|n| Number(n))) }])
+					Err(_) => Null
+				}
 			# The editor finds the word's range itself.
 			Hover if result.is_null() => Null
 			Hover => Object([{ key: "contents", value: result.field("contents") }])
@@ -393,6 +463,132 @@ Lsp := [].{
 				Object([{ key: "isIncomplete", value: Boolean(result.field("isIncomplete").bool_or(Bool.False)) }, { key: "items", value: Array(plain) }])
 			}
 		}
+
+	## The Roc a document lowered to, or "".
+	code_of : Doc -> Str
+	code_of = |doc|
+		match doc.lowered {
+			Some(l) => l.code
+			None => ""
+		}
+
+	## The text a range (on one line) covers.
+	text_at : Str, Value -> Str
+	text_at = |text, range| {
+		line = range.field("start").field("line").int_or(0).to_u64_wrap()
+		start = range.field("start").field("character").int_or(0).to_u64_wrap()
+		end = range.field("end").field("character").int_or(0).to_u64_wrap()
+		if range.field("end").field("line").int_or(0).to_u64_wrap() != line or end < start {
+			return ""
+		}
+		Str.from_utf8_lossy((Text.lines(text).get(line) ?? "").to_utf8().sublist({ start, len: end - start }))
+	}
+
+	## A document's place for a file Roc's server names: an open one's, else one rocx wrote from a
+	## .rocx on disk; `None` for any other file.
+	doc_for! : Str, List(Doc) => [Some(Doc), None]
+	doc_for! = |path, docs|
+		match docs.find_first(|d| d.lowered |> Lsp.out_is(path)) {
+			Ok(doc) => Some(doc)
+			Err(_) =>
+				match Lsp.source_of!(path) {
+					Some(rocx) => Some({ uri: Lsp.uri_of(rocx), path: rocx, text: Fs.read_or_empty!(rocx), root: "", lowered: Some({ out: path, code: Fs.read_or_empty!(path) }), version: 0, own: [], roc: [] })
+					None => None
+				}
+		}
+
+	## A rename's edits, each at its place in a .rocx file. An edit in Roc rocx wrote from one is
+	## kept only where the .rocx has the same text at the place found; one in a module rocx writes
+	## from nothing of the app's own (Api, Root) is left out, as the next build writes it again; one in
+	## the server platform's copy of a shared module is the browser's.
+	edit_back! : Value, List(Doc) => Value
+	edit_back! = |result, docs| {
+		changes = result.field("changes").fields()
+		var $back = []
+		for change in changes {
+			path = Lsp.path_of(change.key)
+			edits = change.value.items()
+			match Lsp.doc_for!(path, docs) {
+				Some(doc) => {
+					code = Lsp.code_of(doc)
+					moved = edits.keep_oks(
+						|edit| {
+							range = Lsp.range_back(edit.field("range"), doc)
+							if (Lsp.text_at(doc.text, range) == Lsp.text_at(code, edit.field("range"))) Ok(Lsp.with_range(edit, range)) else Err(Elsewhere)
+						},
+					)
+					$back = $back.append({ key: doc.uri, value: Array(moved) })
+				}
+				None if Lsp.shared_copy(path) != path => {
+					$back = $back.append({ key: Lsp.uri_of(Lsp.shared_copy(path)), value: Array(edits) })
+				}
+				None if path.ends_with(".roc") and Build.is_generated!(path) => {}
+				None => {
+					$back = $back.append({ key: change.key, value: Array(edits) })
+				}
+			}
+		}
+		Object([{ key: "changes", value: Object($back) }])
+	}
+
+	## An inlay hint (a type after a name) at the end of that name in the .rocx; `Err` where the
+	## .rocx's line doesn't have it.
+	hint_back : Value, Doc -> Try(Value, [Elsewhere])
+	hint_back = |hint, doc| {
+		line = hint.field("position").field("line").int_or(0)
+		column = hint.field("position").field("character").int_or(0).to_u64_wrap()
+		rocx_line = Text.lines(doc.text).get(line.to_u64_wrap()) ?? ""
+		code_line = Text.lines(Lsp.code_of(doc)).get(line.to_u64_wrap()) ?? ""
+		match Lowered.end_back(code_line, rocx_line, column) {
+			Some(at) => Ok(Object(hint.fields().map(|f| if (f.key == "position") { key: f.key, value: Object([{ key: "line", value: Number(line) }, { key: "character", value: Number(at.to_i64_wrap()) }]) } else f)))
+			None => Err(Elsewhere)
+		}
+	}
+
+	## Semantic tokens (each five numbers: the line and start, relative to the token before, its
+	## length, type and modifiers) of the Roc, as the .rocx's: each found at its place there (the same
+	## text), the rest left out.
+	tokens_back : List(I64), Doc -> List(I64)
+	tokens_back = |data, doc| {
+		rocx_lines = Text.lines(doc.text)
+		code_lines = Text.lines(Lsp.code_of(doc))
+		var $line = 0
+		var $start = 0
+		var $placed = []
+		var $i = 0
+		while $i + 5 <= data.len() {
+			delta_line = data.get($i) ?? 0
+			delta_start = data.get($i + 1) ?? 0
+			$start = if (delta_line == 0) $start + delta_start else delta_start
+			$line = $line + delta_line
+			length = (data.get($i + 2) ?? 0).to_u64_wrap()
+			row = $line.to_u64_wrap()
+			match Lowered.token_back(code_lines.get(row) ?? "", rocx_lines.get(row) ?? "", $start.to_u64_wrap(), length) {
+				Some(at) => {
+					$placed = $placed.append({ line: row, start: at, length, kind: data.get($i + 3) ?? 0, modifiers: data.get($i + 4) ?? 0 })
+				}
+				None => {}
+			}
+			$i = $i + 5
+		}
+		sorted = $placed.sort_with(|a, b| if (a.line < b.line or (a.line == b.line and a.start < b.start)) Before else if (a.line == b.line and a.start == b.start) Same else After)
+		var $out = []
+		var $last_line = 0
+		var $last_start = 0
+		var $last_end = 0
+		for token in sorted {
+			fresh = token.line != $last_line
+			if fresh or token.start >= $last_end {
+				delta_line = token.line - $last_line
+				delta_start = if (fresh) token.start else token.start - $last_start
+				$out = $out.concat([delta_line.to_i64_wrap(), delta_start.to_i64_wrap(), token.length.to_i64_wrap(), token.kind, token.modifiers])
+				$last_line = token.line
+				$last_start = token.start
+				$last_end = token.start + token.length
+			}
+		}
+		$out
+	}
 
 	## A location in Roc rocx wrote from a .rocx file, as the place in that file; any other as it is.
 	location_back! : Value, List(Doc) => Value

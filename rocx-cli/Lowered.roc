@@ -105,6 +105,58 @@ Lowered := [].{
 		if (rocx_line == lowered_line) Some(column) else Lowered.column_in(rocx_line, lowered_line, column)
 	}
 
+	## The column on the .rocx line for the end of a name on the written line (where an inlay hint
+	## goes): the same name's end, the same time on its line; or the same column on a line that is
+	## the same.
+	end_back : Str, Str, U64 -> [Some(U64), None]
+	end_back = |lowered_line, rocx_line, column| {
+		if lowered_line == rocx_line {
+			return Some(column)
+		}
+		there = Lowered.words(lowered_line)
+		match there.find_first(|w| w.end == column) {
+			Ok(at) =>
+				match Lowered.same_word(there, at, Lowered.words(rocx_line)) {
+					Some(here) => Some(here.end)
+					None => None
+				}
+			Err(_) => None
+		}
+	}
+
+	## Where a token (`start`, `length` bytes) of the written line is on the .rocx line: the same
+	## column on a line that is the same, else the same text found as `same_word` finds a name (a
+	## name), or the same time on the line (anything else); `None` where the .rocx doesn't have it
+	## (`Html.text`, the quotes rocx adds around text).
+	token_back : Str, Str, U64, U64 -> [Some(U64), None]
+	token_back = |lowered_line, rocx_line, start, length| {
+		if lowered_line == rocx_line {
+			return Some(start)
+		}
+		bytes = lowered_line.to_utf8()
+		piece = bytes.sublist({ start, len: length })
+		there = Lowered.words(lowered_line)
+		match there.find_first(|w| w.start == start and w.end == start + length) {
+			Ok(at) =>
+				match Lowered.same_word(there, at, Lowered.words(rocx_line)) {
+					Some(here) if !Lowered.markup_name(rocx_line, here) => Some(here.start)
+					_ => None
+				}
+			Err(_) => {
+				k = Lowered.occurrences(bytes, piece, start).len()
+				found = Lowered.occurrences(rocx_line.to_utf8(), piece, rocx_line.to_utf8().len())
+				if length > 0 and found.len() == Lowered.occurrences(bytes, piece, bytes.len()).len() {
+					match found.get(k) {
+						Ok(at) => Some(at)
+						Err(_) => None
+					}
+				} else {
+					None
+				}
+			}
+		}
+	}
+
 	## The columns on the .rocx line for a span on the written line (`start` to `end`, on one line):
 	## by the span's text, the same time on each line (a string literal in a hole, `"x"`), else by
 	## the start's word; the width stays.
@@ -276,3 +328,11 @@ expect Lowered.cursor_in("\t\t{count!().}", "\t\tHtml.hole(count!().)", 12) == S
 expect Lowered.cursor_in("\t\t{Html.}", "\t\tHtml.hole(Html.)", 8) == Some(17)
 
 expect Lowered.cursor_in("\t\t{cou}", "\t\tHtml.hole(cou)", 6) == Some(15)
+
+expect Lowered.end_back("\t\tHtml.hole(count!())", "\t\t{count!()}", 18) == Some(9)
+
+expect Lowered.token_back("\t\tHtml.text(\"Hi\"), Html.hole(count!())", "\t\tHi {count!()}", 29, 6) == Some(6)
+
+expect Lowered.token_back("\t\tHtml.text(\"Hi\"), Html.hole(count!())", "\t\tHi {count!()}", 2, 4) == None
+
+expect Lowered.token_back("\t\tHtml.text(\"Hi\"), Html.hole(count!())", "\t\tHi {count!()}", 12, 4) == None

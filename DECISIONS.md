@@ -14414,12 +14414,16 @@ from JavaScript into Roc.
 **API.**
 
 - `rocx lsp [--log <file>]`: on stdin and stdout. It offers full-text sync, hover, definition,
-  references, document highlights and completion, and publishes problems: rocx's own when the
+  references, document highlights, completion, rename (with prepare), inlay hints and semantic
+  tokens (with the Roc compiler's server's legend, so it answers `initialize` once that server has),
+  and publishes problems: rocx's own when the
   buffer doesn't transpile, else the Roc compiler's for the Roc it lowers to, at the `.rocx`'s lines
   and columns, their messages without the lines of Roc they quote. A definition in the server
   platform's copy of a shared module (`server/platform/Html.roc`) is the browser's
   (`web/platform/Html.roc`), the one to edit. A save works out the app's contexts, views and routes
-  again (`Build.facts!`).
+  again (`Build.facts!`). A rename's edit, an inlay hint or a token is kept only where the `.rocx`
+  has the same text at the place found; a rename leaves out modules rocx writes from nothing of
+  the app's own (`Api`, `Root`). A signal ends it, and Roc's server with it.
 - `Build.facts!(dir)` and `Build.lower!(facts, path, source)`: what `build_dir!` knew before it wrote
   a file, now a function it calls too; and one file's Roc, in memory.
 - `Lowered` (rocx-cli): a column on a line with markup by its word, the same time on the line

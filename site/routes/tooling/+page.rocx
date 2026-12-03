@@ -132,7 +132,8 @@ view! = |_|
 			<ul>
 				<li>
 					starts <code>rocx lsp</code>, a language server for <code>.rocx</code> files: problems as you
-					type, the type under the pointer, go to definition, references and completion, from the Roc
+					type, the type under the pointer, go to definition, references, rename, completion and types
+					after names, from the Roc
 					compiler's own language server, given the Roc that rocx writes from your buffer;
 				</li>
 				<li>

@@ -100,6 +100,38 @@ test("rocx lsp: types, references, completion and problems of an unsaved .rocx b
 			assert.equal(named, "count!");
 		}
 
+		// Rename: every use of the name, each where the .rocx has it; a tag's name can't be.
+		const declared = lines().findIndex((l) => l.includes("= create_signal!("));
+		const prepared = await lsp.request("textDocument/prepareRename", { textDocument: { uri }, position: at(declared, "count!") });
+		assert.equal(prepared.placeholder, "count!");
+		const renamed = await lsp.request("textDocument/rename", { textDocument: { uri }, position: at(declared, "count!"), newName: "clicks!" });
+		const edits = renamed.changes[uri];
+		assert.ok(edits.length >= 3, JSON.stringify(renamed));
+		for (const edit of edits) {
+			assert.equal(lines()[edit.range.start.line].slice(edit.range.start.character, edit.range.end.character), "count!");
+			assert.equal(edit.newText, "clicks!");
+		}
+		assert.deepEqual(Object.keys(renamed.changes), [uri], "nothing in a file rocx writes");
+
+		// Inlay hints: a definition's type, after its name.
+		const hints = await lsp.request("textDocument/inlayHint", { textDocument: { uri }, range: { start: { line: 0, character: 0 }, end: { line: lines().length, character: 0 } } });
+		const countHint = hints.find((h) => h.label === ": () => I64");
+		assert.ok(countHint, JSON.stringify(hints));
+		assert.equal(lines()[countHint.position.line].slice(0, countHint.position.character).endsWith("count!"), true);
+
+		// Semantic tokens: each at text the .rocx has; `count!` in the hole among them.
+		const legend = init.capabilities.semanticTokensProvider.legend;
+		const data = (await lsp.request("textDocument/semanticTokens/full", { textDocument: { uri } })).data;
+		const tokens = [];
+		for (let i = 0, line = 0, start = 0; i < data.length; i += 5) {
+			start = data[i] === 0 ? start + data[i + 1] : data[i + 1];
+			line += data[i];
+			tokens.push({ line, text: lines()[line].slice(start, start + data[i + 2]), type: legend.tokenTypes[data[i + 3]] });
+		}
+		assert.ok(tokens.some((t) => t.line === counter && t.text === "count!"), JSON.stringify(tokens.filter((t) => t.line === counter)));
+		// On a line of markup, nothing of what rocx adds there (`Html.text`, `Html.hole`).
+		assert.ok(!tokens.some((t) => t.line === counter && ["Html", "text", "hole", "hole_of"].includes(t.text)), JSON.stringify(tokens.filter((t) => t.line === counter)));
+
 		// An edit not saved: a type mistake in a hole, at the string that is wrong.
 		text = text.replace("count!().to_str()", 'count!() + "x"');
 		lsp.send({ method: "textDocument/didChange", params: { textDocument: { uri, version: 2 }, contentChanges: [{ text }] } });

@@ -95,7 +95,10 @@ columns:
 - the type of a name under the pointer, and its `##` doc;
 - **Go to Definition** and **Find All References**, and the other uses of a name highlighted;
 - completion: the names in scope, and after a dot what the value has (`count!().` lists an
-  `I64`'s methods).
+  `I64`'s methods);
+- **Rename Symbol**: every use of a name, in the `.rocx` and `.roc` files it is in;
+- a definition's type after its name (inlay hints, `: () => I64`);
+- the Roc compiler's colours for names, over the grammar's (semantic highlighting).
 
 rocx keeps lines when it writes Roc, but not columns on a line with markup, so a place there is
 found by its word, the same time on the line. A tag's or an attribute's name, and text between
