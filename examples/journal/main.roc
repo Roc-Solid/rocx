@@ -8,7 +8,7 @@
 ## only how it starts. It keeps nothing in a database: the posts are compiled in, and the reactions
 ## are kept in the server's memory (`Kv`). Naming no database, it still opens SQLite's
 ## `data/app.db` where it starts (D-105), for the platform's own tables.
-app [program] { guard: "../../packages/guard/main.roc", intl: "../../packages/intl/main.roc", markdown: "../../packages/markdown/main.roc", openapi: "../../packages/openapi/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", time: "../../packages/time/main.roc" }
+app [program] { guard: "../../packages/guard/main.roc", intl: "../../packages/intl/main.roc", markdown: "../../packages/markdown/main.roc", openapi: "../../packages/openapi/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", time: "../../packages/time/main.roc", tools: "../../packages/tools/main.roc" }
 
 import Generated/App
 

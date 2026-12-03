@@ -112,11 +112,12 @@ Host := [].{
 	## reported (`next!`), once, however many times the system says so.
 	watch! : Str, List(Str) => Try({}, Str)
 
-	## A GET of `url` (`http://host:port/path`, plain HTTP: a server on this machine), with these
-	## headers (`name: value`) besides `Host`, and `Connection: close`: its status, its
-	## `Content-Type` ("" without one) and its body, whole (a chunked one put together). Waits up to
-	## a minute for each read; an error is why it couldn't ask or read the answer.
-	http_get! : Str, List(Str) => Try({ status : U16, content_type : Str, body : List(U8) }, Str)
+	## A request of `url` with a method (`GET`, `POST`; plain HTTP: a server on this machine), with
+	## these headers (`name: value`) besides `Host`, and `Connection: close`, and a body (none when
+	## empty): its status, its `Content-Type` ("" without one) and its body, whole (a chunked one put
+	## together). Waits up to a minute for each read; an error is why it couldn't ask or read the
+	## answer.
+	http_request! : Str, Str, List(Str), List(U8) => Try({ status : U16, content_type : Str, body : List(U8) }, Str)
 
 	## A TCP port on 127.0.0.1 nothing listens on, as the system picks one: for a server this
 	## program starts (another program could take it first, which is rare).

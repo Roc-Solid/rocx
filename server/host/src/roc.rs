@@ -391,7 +391,9 @@ pub extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
     let _host = preempt::host();
-    crate::logging::error("expect failed", &[("expect", text(bytes, len).into())]);
+    let what = text(bytes, len);
+    crate::logging::error("expect failed", &[("expect", what.clone().into())]);
+    crate::hosted::expect_failed(what);
 }
 
 /// A crash ends the call it happened in: the message is kept for the guard, which this jumps back

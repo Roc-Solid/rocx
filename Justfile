@@ -453,13 +453,15 @@ test-web: server-host
 # `just test`'s third part: the server platform; every package's tests (`package_tests`: its own,
 # as packages/testing's, posthog's and slack's are, and its example's, against an app each builds, as
 # the guard, flags, push, auth, stripe, ai, video and websocket examples' are; packages/headless's
-# drive Chromium from a Roc program); and `rocx new`'s template's (an app made
+# drive Chromium from a Roc program); the package examples' tests in Roc (`rocx test`, D-218: each
+# packages/<name>/example with a test/*.roc); and `rocx new`'s template's (an app made
 # from templates/app/ for each database: DATABASE_URL for their Postgres), its browser's half too
 # (the web platform's host first: `test-web`'s tests build it, but this part may run alone, as CI
 # runs it).
 test-server: server-host web-host
     ROC={{ roc }} node --test 'server/test/*.test.mjs'
     ROC={{ roc }} node --test {{ package_tests }}
+    for dir in {{ package_examples }}; do if ls "$dir"/test/*.roc >/dev/null 2>&1; then {{ rocx }} test "$dir" || exit 1; fi; done
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones' dev client

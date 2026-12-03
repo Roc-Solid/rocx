@@ -145,14 +145,15 @@ just examples-release tasks                    # as deployed: rocx build, then t
 bin/rocx fmt --check examples/tasks            # the formatting
 bin/rocx check examples/tasks                  # type-check the server's and the browser's programs
 bin/rocx check --sql examples/tasks            # every query, against the migrations' tables
-bin/rocx test examples/tasks                   # the expects: rules, forms, pure components
-node --test 'examples/tasks/test/*.test.mjs'   # HTTP and browser tests
+bin/rocx test examples/tasks                   # the expects, then the HTTP tests in test/*.roc
+node --test 'examples/tasks/test/*.test.mjs'   # the browser tests, and the server's log
 ```
 
-The node tests in [`test/tasks.test.mjs`](test/tasks.test.mjs) build the app, make a SQLite file of
-their own in a temporary directory (and remove it after), and start the server on a free port.
-
-Over HTTP, they cover:
+`rocx test` runs the `expect`s (rules, forms, pure components), then starts the app's server with
+`--dev --test` on a SQLite file of its own and runs the tests in
+[`test/TasksOverHttp.roc`](test/TasksOverHttp.roc) inside it (`Test.define`, D-218;
+[`test/Browsing.roc`](test/Browsing.roc) sends forms and JSON as a browser does). Over HTTP, they
+cover:
 
 - the pages, and every form, posted both as a browser without JavaScript posts it and as the
   runtime sends it;
@@ -160,11 +161,13 @@ Over HTTP, they cover:
 - a task sent as JSON, read and refused by the same form as one posted (D-093);
 - who you are: a session whose cookie is a token, not a name (a cookie naming someone is nobody),
   ended when you pick someone else or forget yourself;
-- the middleware's log, and its refusal of another site's post;
 - 404s (an id that isn't a number among them), and the seed run twice.
 
-In a browser, in each engine (Chromium, and Gecko: Zen or Firefox; an engine whose browser isn't
-there is skipped), they cover:
+The node tests in [`test/tasks.test.mjs`](test/tasks.test.mjs) build the app, make a SQLite file of
+their own in a temporary directory (and remove it after), and start the server on a free port. They
+read the middleware's log (and its refusal of another site's post), which a Roc test can't. In a
+browser, in each engine (Chromium, and Gecko: Zen or Firefox; an engine whose browser isn't there is
+skipped), they cover:
 
 - ticking a task, which shows at once and then in the counts down the side;
 - a filter's link, which changes the query alone: the tasks shown follow, and no page is fetched;

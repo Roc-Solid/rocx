@@ -2199,14 +2199,14 @@ const _: () = assert!(core::mem::offset_of!(HostSpawnResult, tag) == 12, "HostSp
 /// Tag discriminant for Try.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostHttpGetResultTag {
+pub enum HostHttpRequestResultTag {
     Err = 0,
     Ok = 1,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union HostHttpGetResultPayload {
+pub union HostHttpRequestResultPayload {
     pub err: core::mem::ManuallyDrop<RocStr>,
     pub ok: core::mem::ManuallyDrop<AnonStructD1699bdaa9628d69>,
 }
@@ -2214,32 +2214,32 @@ pub union HostHttpGetResultPayload {
 #[cfg(target_pointer_width = "32")]
 #[repr(align(4))]
 #[derive(Clone, Copy)]
-pub struct HostHttpGetResultPayloadAlignment;
+pub struct HostHttpRequestResultPayloadAlignment;
 
 /// Tag union: Try
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostHttpGetResult {
-    pub _payload_alignment: [HostHttpGetResultPayloadAlignment; 0],
+pub struct HostHttpRequestResult {
+    pub _payload_alignment: [HostHttpRequestResultPayloadAlignment; 0],
     pub payload: [u8; 28],
-    pub tag: HostHttpGetResultTag,
+    pub tag: HostHttpRequestResultTag,
 }
 
 /// Tag union: Try
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostHttpGetResult {
-    pub payload: HostHttpGetResultPayload,
-    pub tag: HostHttpGetResultTag,
+pub struct HostHttpRequestResult {
+    pub payload: HostHttpRequestResultPayload,
+    pub tag: HostHttpRequestResultTag,
 }
 
-impl HostHttpGetResult {
+impl HostHttpRequestResult {
     /// Borrow the `Err` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpGetResultTag::Err` and the payload must still be initialized.
+    /// `self.tag` must be `HostHttpRequestResultTag::Err` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_err_unchecked(&self) -> &RocStr {
         unsafe { &*(&raw const self.payload).cast::<RocStr>() }
@@ -2248,7 +2248,7 @@ impl HostHttpGetResult {
     /// Borrow the `Err` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpGetResultTag::Err` and the payload must still be initialized.
+    /// `self.tag` must be `HostHttpRequestResultTag::Err` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_err_unchecked(&self) -> &RocStr {
         unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
@@ -2257,7 +2257,7 @@ impl HostHttpGetResult {
     /// Move the `Err` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpGetResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostHttpRequestResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_err_unchecked(&mut self) -> RocStr {
         unsafe { core::ptr::read((&raw const self.payload).cast::<RocStr>()) }
@@ -2266,7 +2266,7 @@ impl HostHttpGetResult {
     /// Move the `Err` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpGetResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostHttpRequestResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_err_unchecked(&mut self) -> RocStr {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
@@ -2275,7 +2275,7 @@ impl HostHttpGetResult {
     /// Borrow the `Ok` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpGetResultTag::Ok` and the payload must still be initialized.
+    /// `self.tag` must be `HostHttpRequestResultTag::Ok` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStructD1699bdaa9628d69 {
         unsafe { &*(&raw const self.payload).cast::<AnonStructD1699bdaa9628d69>() }
@@ -2284,7 +2284,7 @@ impl HostHttpGetResult {
     /// Borrow the `Ok` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpGetResultTag::Ok` and the payload must still be initialized.
+    /// `self.tag` must be `HostHttpRequestResultTag::Ok` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStructD1699bdaa9628d69 {
         unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<AnonStructD1699bdaa9628d69> as *const AnonStructD1699bdaa9628d69) }
@@ -2293,7 +2293,7 @@ impl HostHttpGetResult {
     /// Move the `Ok` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpGetResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostHttpRequestResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStructD1699bdaa9628d69 {
         unsafe { core::ptr::read((&raw const self.payload).cast::<AnonStructD1699bdaa9628d69>()) }
@@ -2302,7 +2302,7 @@ impl HostHttpGetResult {
     /// Move the `Ok` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpGetResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostHttpRequestResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStructD1699bdaa9628d69 {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
@@ -2311,17 +2311,17 @@ impl HostHttpGetResult {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<HostHttpGetResult>() == 64, "HostHttpGetResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostHttpRequestResult>() == 64, "HostHttpRequestResult size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<HostHttpGetResult>() == 8, "HostHttpGetResult alignment mismatch");
+const _: () = assert!(core::mem::align_of::<HostHttpRequestResult>() == 8, "HostHttpRequestResult alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(HostHttpGetResult, tag) == 56, "HostHttpGetResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostHttpRequestResult, tag) == 56, "HostHttpRequestResult tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostHttpGetResult>() == 32, "HostHttpGetResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostHttpRequestResult>() == 32, "HostHttpRequestResult size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<HostHttpGetResult>() == 4, "HostHttpGetResult alignment mismatch");
+const _: () = assert!(core::mem::align_of::<HostHttpRequestResult>() == 4, "HostHttpRequestResult alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(HostHttpGetResult, tag) == 28, "HostHttpGetResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostHttpRequestResult, tag) == 28, "HostHttpRequestResult tag offset mismatch");
 
 /// Tag discriminant for Try.
 #[repr(u8)]
@@ -2609,14 +2609,16 @@ pub struct HostExistsArgs {
     pub arg0: RocStr,
 }
 
-/// Arguments for Host.http_get!
-/// Roc signature: Str, List(Str) => Try({ body : List(U8), content_type : Str, status : U16 }, Str)
+/// Arguments for Host.http_request!
+/// Roc signature: Str, Str, List(Str), List(U8) => Try({ body : List(U8), content_type : Str, status : U16 }, Str)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostHttpGetArgs {
+pub struct HostHttpRequestArgs {
     pub arg0: RocStr,
-    pub arg1: RocList<RocStr>,
+    pub arg1: RocStr,
+    pub arg2: RocList<RocStr>,
+    pub arg3: RocListWith<u8, false>,
 }
 
 /// Arguments for Host.is_dir!
@@ -2860,7 +2862,7 @@ pub struct HostWsSendArgs {
 pub type HostDeleteResult = HostCopyResult;
 pub type HostDeleteResultPayload = HostCopyResultPayload;
 pub type HostDeleteResultTag = HostCopyResultTag;
-pub type HostHttpGetOk = AnonStructD1699bdaa9628d69;
+pub type HostHttpRequestOk = AnonStructD1699bdaa9628d69;
 pub type HostMakeDirsResult = HostCopyResult;
 pub type HostMakeDirsResultPayload = HostCopyResultPayload;
 pub type HostMakeDirsResultTag = HostCopyResultTag;
@@ -3254,7 +3256,7 @@ unsafe impl RocRelease<HostSpawnResult> for HostSpawnResultRelease {
     }
 }
 
-impl HostHttpGetResult {
+impl HostHttpRequestResult {
     /// Recursively decrement Roc-owned payloads.
     ///
     /// # Safety
@@ -3263,11 +3265,11 @@ impl HostHttpGetResult {
         let mut value = self;
         let _ = roc_host;
         match value.tag {
-            HostHttpGetResultTag::Err => {
+            HostHttpRequestResultTag::Err => {
                 let payload = unsafe { value.take_payload_err_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
-            HostHttpGetResultTag::Ok => {
+            HostHttpRequestResultTag::Ok => {
                 let payload = unsafe { value.take_payload_ok_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
@@ -3283,11 +3285,11 @@ impl HostHttpGetResult {
         let value = self;
         let _ = amount;
         match value.tag {
-            HostHttpGetResultTag::Err => {
+            HostHttpRequestResultTag::Err => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
-            HostHttpGetResultTag::Ok => {
+            HostHttpRequestResultTag::Ok => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
@@ -3295,10 +3297,10 @@ impl HostHttpGetResult {
     }
 }
 
-pub struct HostHttpGetResultRelease;
+pub struct HostHttpRequestResultRelease;
 
-unsafe impl RocRelease<HostHttpGetResult> for HostHttpGetResultRelease {
-    unsafe fn release(value: HostHttpGetResult, roc_host: &RocHost) {
+unsafe impl RocRelease<HostHttpRequestResult> for HostHttpRequestResultRelease {
+    unsafe fn release(value: HostHttpRequestResult, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -3581,14 +3583,16 @@ unsafe extern "C" {
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_free_port() -> HostFreePortResult;
 
-    /// Hosted symbol for Host.http_get!
-    /// Roc signature: Str, List(Str) => Try({ body : List(U8), content_type : Str, status : U16 }, Str)
+    /// Hosted symbol for Host.http_request!
+    /// Roc signature: Str, Str, List(Str), List(U8) => Try({ body : List(U8), content_type : Str, status : U16 }, Str)
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
-    ///     unsafe { decref_list_of_str(arg1, roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    ///     unsafe { decref_list_of_str(arg2, roc_host); }
+    ///     unsafe { arg3.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_http_get(arg0: RocStr, arg1: RocList<RocStr>) -> HostHttpGetResult;
+    pub fn roc_host_http_request(arg0: RocStr, arg1: RocStr, arg2: RocList<RocStr>, arg3: RocListWith<u8, false>) -> HostHttpRequestResult;
 
     /// Hosted symbol for Host.is_dir!
     /// Roc signature: Str => Bool

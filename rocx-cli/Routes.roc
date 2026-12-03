@@ -3497,6 +3497,18 @@ Routes := [].{
 		Ok({ indent: head.indent, define: head.define, name: Some(quoted.text), thunk: Bool.False, end: quoted.end })
 	}
 
+	## A test at `start` (D-218): `^([ \t]*)([a-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*Test\.define\(\s*"([^"]+)"`.
+	test_at : List(U8), U64 -> Try({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, end : U64 }, [NoMatch])
+	test_at = |bytes, start| {
+		head = Routes.definition_head(bytes, start)?
+		call = "Test.define(".to_utf8()
+		if !Text.starts_with_at(bytes, call, head.after) {
+			return Err(NoMatch)
+		}
+		quoted = Routes.quoted_at(bytes, Text.skip_space(bytes, head.after + call.len()))?
+		Ok({ indent: head.indent, define: head.define, name: Some(quoted.text), thunk: Bool.False, end: quoted.end })
+	}
+
 	## A kind of actor's name at `start` (D-068: a kind is a type, with `name` and `initial`):
 	## `^([ \t]*)name[ \t]*=[ \t]*\|\{\}\|\s*"([^"]+)"`.
 	actor_at : List(U8), U64 -> Try({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, end : U64 }, [NoMatch])
@@ -3523,11 +3535,16 @@ Routes := [].{
 		Ok({ indent: head.indent, define: head.define, name: None, thunk: thunked, end: at + call.len() })
 	}
 
+	## What an app's modules define that rocx lists in Generated/App: its jobs (`Job.define`), its
+	## kinds of actor and their methods (`Actor.method`), its tests (`Test.define`, D-218).
+	Listed : [Jobs, Actors, Tests]
+
 	## Every definition `at` finds in `source`, as JavaScript's `matchAll` finds them: each at a
-	## line's start, the next after the last one's end; with its line. With `actors`, a kind's name
-	## (`name = || "…"`) or a method (`Actor.method`, `method`); without, a job.
-	matches_in : Str, Bool -> List({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, line : U64, method : Bool })
-	matches_in = |source, actors| {
+	## line's start, the next after the last one's end; with its line. For `Actors`, a kind's name
+	## (`name = || "…"`) or a method (`Actor.method`, `method`); for `Jobs`, a job; for `Tests`, a
+	## test.
+	matches_in : Str, Listed -> List({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, line : U64, method : Bool })
+	matches_in = |source, kind| {
 		bytes = source.to_utf8()
 		var $found = []
 		var $from = 0
@@ -3539,13 +3556,14 @@ Routes := [].{
 				Err(NoMatch),
 				|_, start| {
 					tried =
-						if actors {
-							match Routes.actor_at(bytes, start) {
-								Ok(found) => Ok({ found, method: Bool.False })
-								Err(_) => Routes.method_at(bytes, start).map_ok(|found| { found, method: Bool.True })
-							}
-						} else {
-							Routes.job_at(bytes, start).map_ok(|found| { found, method: Bool.False })
+						match kind {
+							Actors =>
+								match Routes.actor_at(bytes, start) {
+									Ok(found) => Ok({ found, method: Bool.False })
+									Err(_) => Routes.method_at(bytes, start).map_ok(|found| { found, method: Bool.True })
+								}
+							Jobs => Routes.job_at(bytes, start).map_ok(|found| { found, method: Bool.False })
+							Tests => Routes.test_at(bytes, start).map_ok(|found| { found, method: Bool.False })
 						}
 					match tried {
 						Ok(found) => Break(Ok({ found: found.found, method: found.method, start }))
@@ -3569,8 +3587,15 @@ Routes := [].{
 	## The jobs the app under `dir` defines (`Job.define`), and what is wrong.
 	jobs_in! : Str, Table => { jobs : List(Found), problems : List(Str) }
 	jobs_in! = |dir, table| {
-		found = Routes.defined_in!(dir, table, Bool.False)
+		found = Routes.defined_in!(dir, table, Jobs)
 		{ jobs: found.found, problems: found.problems }
+	}
+
+	## The tests the app under `dir` defines (`Test.define`, D-218), and what is wrong.
+	tests_in! : Str, Table => { tests : List(Found), problems : List(Str) }
+	tests_in! = |dir, table| {
+		found = Routes.defined_in!(dir, table, Tests)
+		{ tests: found.found, problems: found.problems }
 	}
 
 	## The methods of the kinds of actor the app under `dir` defines (`Actor.method`: what
@@ -3578,22 +3603,28 @@ Routes := [].{
 	## with one name).
 	actors_in! : Str, Table => { actors : List(Found), problems : List(Str) }
 	actors_in! = |dir, table| {
-		found = Routes.defined_in!(dir, table, Bool.True)
+		found = Routes.defined_in!(dir, table, Actors)
 		{ actors: found.found, problems: found.problems }
 	}
 
-	## What `jobs_in!` and `actors_in!` share.
-	defined_in! : Str, Table, Bool => { found : List(Found), problems : List(Str) }
-	defined_in! = |dir, table, actors| {
+	## What `jobs_in!`, `actors_in!` and `tests_in!` share.
+	defined_in! : Str, Table, Listed => { found : List(Found), problems : List(Str) }
+	defined_in! = |dir, table, kind| {
+		actors = kind == Actors
 		routes = Routes.routed_modules(table).map(|each| { key: "routes/${each.file}", module_name: each.module_name })
-		walked = if (Fs.exists!(dir)) Routes.walk_definitions!(dir, "", routes, actors, { found: [], kinds: [], problems: [] }) else { found: [], kinds: [], problems: [] }
+		walked = if (Fs.exists!(dir)) Routes.walk_definitions!(dir, "", routes, kind, { found: [], kinds: [], problems: [] }) else { found: [], kinds: [], problems: [] }
 		twice = |each|
-			if actors {
-				"there is a kind of actor called \"${each.name}\" already"
-			} else {
-				"there is a job called \"${each.name}\" already"
+			match kind {
+				Actors => "there is a kind of actor called \"${each.name}\" already"
+				Jobs => "there is a job called \"${each.name}\" already"
+				Tests => "there is a test called \"${each.name}\" already"
 			}
-		why = if (actors) "the host finds an actor's kind by its name, and keeps its state under it, so give each its own" else "the workers find a job by its name, so give each its own"
+		why =
+			match kind {
+				Actors => "the host finds an actor's kind by its name, and keeps its state under it, so give each its own"
+				Jobs => "the workers find a job by its name, so give each its own"
+				Tests => "rocx test reports a test by its name, so give each its own"
+			}
 		# Jobs by their names; kinds of actor by theirs (a method's, its kind's own, the server checks).
 		named = (if (actors) walked.kinds else walked.found).fold(
 			{ seen: [], problems: [] },
@@ -3606,8 +3637,9 @@ Routes := [].{
 		{ found: walked.found, problems: walked.problems.concat(named.problems) }
 	}
 
-	walk_definitions! : Str, Str, List({ key : Str, module_name : Str }), Bool, { found : List(Found), kinds : List(Found), problems : List(Str) } => { found : List(Found), kinds : List(Found), problems : List(Str) }
-	walk_definitions! = |at, prefix, routes, actors, so_far| {
+	walk_definitions! : Str, Str, List({ key : Str, module_name : Str }), Listed, { found : List(Found), kinds : List(Found), problems : List(Str) } => { found : List(Found), kinds : List(Found), problems : List(Str) }
+	walk_definitions! = |at, prefix, routes, kind, so_far| {
+		actors = kind == Actors
 		var $state = so_far
 		for entry in Fs.entries!(at) {
 			skipped = (entry.starts_with(".") and entry != Routes.well_known) or entry == "build" or entry == "dist" or entry == "Generated" or entry == "node_modules"
@@ -3615,13 +3647,13 @@ Routes := [].{
 				path = Fs.join([at, entry])
 				file = if (prefix.is_empty()) entry else "${prefix}/${entry}"
 				if Fs.is_dir!(path) {
-					$state = Routes.walk_definitions!(path, file, routes, actors, $state)
+					$state = Routes.walk_definitions!(path, file, routes, kind, $state)
 				} else if entry.ends_with(".roc") or entry.ends_with(".rocx") {
 					source = Fs.read_or_empty!(path)
 					rocx_written = entry.ends_with(".roc") and (Fs.exists!("${path}x") or Routes.last_line(source).starts_with(Routes.marker))
 					if !rocx_written {
 						route = routes.find_first(|each| each.key == file)
-						for each in Routes.matches_in(source, actors) {
+						for each in Routes.matches_in(source, kind) {
 							mod_path =
 								match route {
 									Ok(found) => "${Routes.generated_dir}/${found.module_name}"
@@ -3643,6 +3675,8 @@ Routes := [].{
 								said =
 									if actors and each.method {
 										"the method \"${each.define}\" is defined ${where_it_is}: define it at the top of `${type_name} := [].{ … }`, as `${tab}${each.define} = Actor.method(\"…\", |{ me, context, state, input }| …)`, so Generated/App can name it (`${type_name}.${each.define}`)"
+									} else if kind == Tests {
+										"the test \"${name}\" is defined ${where_it_is}: define it at the top of `${type_name} := [].{ … }`, as `${tab}${each.define} = Test.define(\"…\", || …)`, so Generated/App can name it (`${type_name}.${each.define}`)"
 									} else {
 										"the job \"${name}\" is defined ${where_it_is}: define it at the top of `${type_name} := [].{ … }`, as `${tab}${each.define} = Job.define(…)`, so Generated/App can name it (`${type_name}.${each.define}`)"
 									}
@@ -3719,14 +3753,29 @@ Routes := [].{
 	}
 
 	## `Generated/App.roc`, the server's program.
-	app_module : { jobs : List(Found), actors : List(Found), migrations : List(Str), openapi : Str, jobs_package : Str, middleware : [Some(Str), None], stories : Bool } -> Str
+	## The name Generated/App imports a module of the app's as: its path's folders and name run
+	## together, each capitalized, as an import's alias must be (`test/Notes`: `TestNotes`).
+	module_alias : Str -> Str
+	module_alias = |module_path|
+		Str.join_with(
+			module_path.split_on("/").map(
+				|segment| {
+					bytes = segment.to_utf8()
+					first = bytes.first() ?? 0
+					if (first >= 'a' and first <= 'z') Str.from_utf8_lossy(bytes.drop_first(1).prepend(first - 32)) else segment
+				},
+			),
+			"",
+		)
+
+	app_module : { jobs : List(Found), actors : List(Found), tests : List(Found), migrations : List(Str), openapi : Str, jobs_package : Str, middleware : [Some(Str), None], stories : Bool } -> Str
 	app_module = |input| {
 		# The jobs package, as the app's header names it (packages/jobs): `App.jobs` is for its plugin.
 		jobs_package = input.jobs_package
 		alias = |found|
 			match found.route {
 				Some(route) => route
-				None => found.module_path.replace_each("/", "")
+				None => Routes.module_alias(found.module_path)
 			}
 		import_line = |found|
 			match found.route {
@@ -3736,6 +3785,7 @@ Routes := [].{
 		import_lines =
 			input.jobs
 				.concat(input.actors)
+				.concat(input.tests)
 				.fold(
 					[],
 					|so_far, found|
@@ -3786,6 +3836,7 @@ Routes := [].{
 				)
 				.concat(if (jobs_package.is_empty()) [] else ["import ${jobs_package}.Job"])
 				.concat(if (input.actors.is_empty()) [] else ["import pf.Actor"])
+				.concat(if (input.tests.is_empty()) [] else ["import pf.Test"])
 				.concat(["import Routes"])
 				.concat(import_lines)
 				.concat(embedded.map(|each| "import ${Text.roc_string("../migrations/${each.name}")} as ${each.as_name} : Str"))
@@ -3802,6 +3853,19 @@ Routes := [].{
 							"\t## plugin: `Job.plugin({ jobs: App.jobs, crons: [Cron.every(…)] })`.",
 							"\tjobs : List(Job.Handler(_))",
 							"\tjobs = [${Str.join_with(input.jobs.map(|job| "Job.handler(${alias(job)}.${job.define})"), ", ")}]",
+							"",
+						]
+					},
+				)
+				.concat(
+					if input.tests.is_empty() {
+						[]
+					} else {
+						[
+							"\t## The tests the app's modules define (`Test.define`, which rocx build finds, D-218), in the",
+							"\t## order it found them: `rocx test` runs them, under `--test` (`Test.plugin`).",
+							"\ttests : List(Test.Defined)",
+							"\ttests = [${Str.join_with(input.tests.map(|test| "${alias(test)}.${test.define}"), ", ")}]",
 							"",
 						]
 					},
@@ -3876,7 +3940,7 @@ Routes := [].{
 					"\t\tmigrations: [${Str.join_with(embedded.map(|each| "{ name: ${Text.roc_string(each.name)}, sql: ${each.as_name} }"), ", ")}],",
 					"\t\tactors: [${Str.join_with(input.actors.map(|actor| "Actor.handler(${alias(actor)}.${actor.define}${if (actor.thunk) "()" else ""})"), ", ")}],",
 					"\t\t# The app's own plugin first, adding nothing but its places to open (D-111), then the packages'.",
-					"\t\tplugins: [Plugin.running({ name: \"app\", links: App.links(config.links) })].concat(config.plugins.map(Plugin.running)),",
+					"\t\tplugins: [Plugin.running({ name: \"app\", links: App.links(config.links) })].concat(config.plugins.map(Plugin.running))${if (input.tests.is_empty()) "" else ".append(Plugin.running(Test.plugin(App.tests)))"},",
 					"\t\troutes: Routes.claims,",
 					"\t}",
 					"}",
@@ -4379,7 +4443,7 @@ Routes := [].{
 			"migrationsIn" => Ok(Value.strs(Routes.migrations_in!(Value.str(arg(0)))))
 			"appModule" => {
 				input = arg(0)
-				Ok(Text(Routes.app_module({ jobs: Value.items(Value.field(input, "jobs")).map(Routes.found_from), actors: Value.items(Value.field(input, "actors")).map(Routes.found_from), migrations: Value.items(Value.field(input, "migrations")).map(Value.str), openapi: Value.str_or(Value.field(input, "openapi"), ""), jobs_package: Value.str_or(Value.field(input, "jobsPackage"), ""), middleware: Routes.maybe_text(Value.field(input, "middleware")), stories: Routes.truthy(Value.field(input, "stories")) })))
+				Ok(Text(Routes.app_module({ jobs: Value.items(Value.field(input, "jobs")).map(Routes.found_from), actors: Value.items(Value.field(input, "actors")).map(Routes.found_from), tests: Value.items(Value.field(input, "tests")).map(Routes.found_from), migrations: Value.items(Value.field(input, "migrations")).map(Value.str), openapi: Value.str_or(Value.field(input, "openapi"), ""), jobs_package: Value.str_or(Value.field(input, "jobsPackage"), ""), middleware: Routes.maybe_text(Value.field(input, "middleware")), stories: Routes.truthy(Value.field(input, "stories")) })))
 			}
 			"clientMainModule" => {
 				input = arg(0)
@@ -4420,3 +4484,10 @@ expect Routes.summary("The page at /: rendered by the server.\n\n- A list") == "
 expect Routes.summary("A list,\nand a form.") == "A list, and a form."
 expect Routes.summary("") == ""
 expect Routes.summary("POST /notes: a new note, its title (1 to 200 characters), its body in Markdown, and its tags.") == "A new note, its title (1 to 200 characters), its body in Markdown, and its tags."
+
+expect Routes.module_alias("test/Notes") == "TestNotes"
+expect Routes.module_alias("Ui/Brand") == "UiBrand"
+expect Routes.module_alias("Jobs") == "Jobs"
+expect Routes.matches_in("Notes := [].{\n\tadds = Test.define(\n\t\t\"a note is added\",\n\t\t|| Ok({}),\n\t)\n}\n", Tests).map(|each| { define: each.define, name: each.name, line: each.line, indent: each.indent }) == [{ define: "adds", name: Some("a note is added"), line: 2, indent: "\t" }]
+expect Routes.matches_in("Notes := [].{\n\tadds = Test.define(\"one line\", || Ok({}))\n\tjob = Job.define({ name: \"j\" })\n}\n", Tests).map(|each| each.define) == ["adds"]
+expect Routes.matches_in("helper = |x| Test.define\n", Tests) == []

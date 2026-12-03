@@ -14299,3 +14299,85 @@ open records (`{ path : Str, label : Str, .. }`), as their callers pass more. Th
 
 **Tests.** test/transpile.test.mjs (the refusal, a variant's view, a page's view); the tests'
 sources typed; `just check`, `just test-rocx`.
+
+## D-218 An app's tests that do things are Roc, run in its own server
+
+**Status.** Current (2026-12-03).
+
+Asked for by the maintainer: an app's tests over HTTP in Roc, with Roc's own way of testing
+effects, in place of the JavaScript (`node:test` and packages/testing) that most of them were.
+
+**Context.** A top-level `expect` is pure: `roc test` refuses one that calls an effect ("Keep
+expect conditions pure, and test effectful behavior from a function body instead"). Roc's answer
+for effects is the inline `expect`, inside a function body, which checks each time that code runs;
+its failure is reported by the platform (`roc_expect_failed`), and the program carries on. So a
+test that sends requests or reads the database is effectful code that a platform runs, and the
+platform says what failed. Until now an app's HTTP tests were JavaScript: Node built the app,
+started its server and asked it what a browser would (packages/testing's `client()`), away from the
+app's types and in another language. packages/testing's PROPOSALS.md (§8) sketched the Roc way.
+The built-in Echo platform (a file with no header) can't do it: its only effect is `echo!`.
+
+**Options.**
+
+(a) As it was: JavaScript.
+
+(b) A test program on the CLI platform that starts the built server and asks it over HTTP: in Roc,
+but outside the server, so it can't use the app's typed endpoints, its `Db` or its modules.
+
+(c) Tests in the app's server: `Test.define(name, run!)` at the top of a module's block, found by
+rocx as jobs are, listed in a dev build's `Generated/App` with a plugin that runs them under a new
+`--test` flag, each test one request of its own; checked with inline `expect`s, whose failures the
+host keeps for the call that had them.
+
+**Choice.** (c). A test is the app's own code: `Api.x(p).send!(arg)` is answered in-process, its
+types checked; `Test.fetch!` asks the server itself over HTTP for what only a browser's request
+gets; `Test.visit!` and `Test.send!` do it as a named browser that keeps its cookies. The platform
+gains a flag, one hosted function and a module; the rest is rocx's (`rocx test`) and Roc.
+
+**API.**
+
+```roc
+import pf.Test
+
+Sessions := [].{
+	recorded = Test.define("a session recorded: today's count after it", || {
+		first = Api.post_sessions({}).send!({ minutes: 25 })?
+		expect first == { done: 1, goal: 8 }
+		page = Test.fetch!("/", {})?
+		expect page.status == 200
+		Ok({})
+	})
+}
+```
+
+- `Test.define : Str, (() => Try({}, err)) -> Test.Defined`; `Test.fetch! : Str, Http.Init =>
+  Try(Http.Response, …)`; `Test.visit! : Str, Str, Http.Init => …` (a browser named by the first
+  argument: its cookies kept in `Kv`, its `origin` sent with a change, a redirect followed unless
+  `redirect: Manual`); `Test.send! : Str, Endpoint(c, a, r), a => Try(r, Server.Problem)`;
+  `Test.cookies!`, `Test.keep!` (a response's cookies given to a browser: a session a test starts in the server, `Auth.sign_in!`), `Test.url!`; `Test.plugin`, which `Generated/App` adds (`App.tests`).
+- A test fails on each inline `expect` that is false, on an `Err` it returns (shown with
+  `Str.inspect`), or on a crash, which ends only its own request.
+- The server: `--test` (`Env.test!`; `Plugin.Early`'s `under` takes `Test`), the setting
+  `listening_url`, and `Host.expects_failed!` (the call's failed inline `expect`s, taken; the host's
+  `roc_expect_failed` keeps each for its call, and still logs it).
+- `rocx test [dir]`: the top-level `expect`s first (`roc test`), then, when `Generated/App` lists
+  tests, the server built as `rocx dev` builds it, started with `--dev --test` in `build/rocx-test/` on
+  a new SQLite (or Turso) file there, or `DATABASE_URL` for Postgres, and no `.env`; each test
+  `POST /__rocx/test/<n>` in turn, `✓` or `✗` with what failed. The CLI platform's `Http` gained
+  `post!` for it (its hosted `http_get!` became `http_request!`, with a method and a body).
+- Generated/App imports a module of the app's by its path's segments capitalized
+  (`test/Echo` → `TestEcho`): a lowercase alias didn't parse, for a job in a lowercase folder too.
+
+**Costs.** A failed inline `expect` reaches the host as the bare text "expect failed": the compiler
+passes no location or expression for one inside a function, so a report can't say which failed
+until the fork passes them (TODO.md). Tests share one database and one server, so they are written
+to stand beside one another. What needs a real browser, a stream read as it comes, things done at
+the same time, or the server started differently stays JavaScript (packages/testing).
+
+**Reversible:** yes. The tests are Roc modules; the platform's part is a flag, a hosted function
+and a module.
+
+**Tests.** rocx-cli/Routes.roc's expects (finding a test, the alias); server/platform/Test.roc's
+(the cookie jar); every converted suite under `rocx test` (`just examples`, and `just test-server`
+for the packages' examples); `just check`, `just test-rocx`, `just test-server`, `just lint-rust`,
+`just glue-check`.

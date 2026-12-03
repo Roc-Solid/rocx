@@ -24,7 +24,7 @@ platform ""
 		"roc_host_exec": Host.exec!,
 		"roc_host_exists": Host.exists!,
 		"roc_host_free_port": Host.free_port!,
-		"roc_host_http_get": Host.http_get!,
+		"roc_host_http_request": Host.http_request!,
 		"roc_host_is_dir": Host.is_dir!,
 		"roc_host_is_terminal": Host.is_terminal!,
 		"roc_host_kill": Host.kill!,

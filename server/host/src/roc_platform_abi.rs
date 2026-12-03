@@ -7457,6 +7457,11 @@ unsafe extern "C" {
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_env_var(arg0: RocStr) -> HostActorAskResult;
 
+    /// Hosted symbol for Host.expects_failed!
+    /// Roc signature: {} => Str
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_expects_failed() -> RocStr;
+
     /// Hosted symbol for Host.file_copy!
     /// Roc signature: Str, Str => Try({}, Str)
     /// Owned arguments. Release each exactly once before returning, unless it is

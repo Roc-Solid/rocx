@@ -391,7 +391,9 @@ Build := [].{
 			pages = Routes.has_pages(table) or !paged.is_empty()
 			jobs = Routes.jobs_in!(dir, table)
 			actors = Routes.actors_in!(dir, table)
-			for problem in jobs.problems.concat(actors.problems) {
+			# A dev build's tests (`Test.define`, D-218), which `rocx test` runs: a release has none.
+			tests = if (options.dev) Routes.tests_in!(dir, table) else { tests: [], problems: [] }
+			for problem in jobs.problems.concat(actors.problems).concat(tests.problems) {
 				$said = $said.append("✗ ${here}/${problem}")
 				$failed = Bool.True
 			}
@@ -507,7 +509,7 @@ Build := [].{
 					.concat([{ name: "Paths", content: Routes.paths_module(table, sources) }, { name: "Styles", content: Build.styles_module(css, sheet) }])
 					.concat(api)
 					.concat(root_page)
-					.concat([{ name: Build.app_module_name, content: Routes.app_module({ jobs: jobs.jobs, actors: actors.actors, migrations: Routes.migrations_in!(dir), openapi: Build.openapi_link(Routes.route_list(table, sources).map(|row| row.path)), jobs_package, middleware: Routes.root_middleware(table), stories: !stories_page.is_empty() }) }])
+					.concat([{ name: Build.app_module_name, content: Routes.app_module({ jobs: jobs.jobs, actors: actors.actors, tests: tests.tests, migrations: Routes.migrations_in!(dir), openapi: Build.openapi_link(Routes.route_list(table, sources).map(|row| row.path)), jobs_package, middleware: Routes.root_middleware(table), stories: !stories_page.is_empty() }) }])
 			if pages {
 				match options.client {
 					Some(_) => {

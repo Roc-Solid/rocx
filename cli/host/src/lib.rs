@@ -131,6 +131,15 @@ fn taken_list(value: RocList<RocStr>) -> Vec<String> {
     owned
 }
 
+/// Bytes Roc handed over, copied, and Roc's released.
+fn taken_bytes(bytes: abi::RocListWith<u8, false>) -> Vec<u8> {
+    let copy = bytes.as_slice().to_vec();
+    // SAFETY: Roc's ABI: the hosted function owns this reference to the list, let go of once,
+    // after the copy.
+    unsafe { bytes.decref(&host()) };
+    copy
+}
+
 fn roc_str(value: &str) -> RocStr {
     RocStr::from_str(value, &host())
 }
@@ -543,14 +552,17 @@ pub extern "C" fn roc_host_write_bytes(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_http_get(
+pub extern "C" fn roc_host_http_request(
+    method: RocStr,
     url: RocStr,
     headers: RocList<RocStr>,
-) -> abi::HostHttpGetResult {
-    let (url, headers) = (taken(url), taken_list(headers));
-    match http::get(&url, &headers) {
-        Ok(answer) => abi::HostHttpGetResult {
-            payload: abi::HostHttpGetResultPayload {
+    body: abi::RocListWith<u8, false>,
+) -> abi::HostHttpRequestResult {
+    let (method, url, headers, body) =
+        (taken(method), taken(url), taken_list(headers), taken_bytes(body));
+    match http::request(&method, &url, &headers, &body) {
+        Ok(answer) => abi::HostHttpRequestResult {
+            payload: abi::HostHttpRequestResultPayload {
                 ok: ManuallyDrop::new(abi::AnonStructD1699bdaa9628d69 {
                     // SAFETY: bytes are plain values: a shallow copy owns them outright.
                     body: unsafe { abi::RocListWith::from_slice(&answer.body, &host()) },
@@ -558,11 +570,11 @@ pub extern "C" fn roc_host_http_get(
                     status: answer.status,
                 }),
             },
-            tag: abi::HostHttpGetResultTag::Ok,
+            tag: abi::HostHttpRequestResultTag::Ok,
         },
-        Err(why) => abi::HostHttpGetResult {
-            payload: abi::HostHttpGetResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
-            tag: abi::HostHttpGetResultTag::Err,
+        Err(why) => abi::HostHttpRequestResult {
+            payload: abi::HostHttpRequestResultPayload { err: ManuallyDrop::new(roc_str(&why)) },
+            tag: abi::HostHttpRequestResultTag::Err,
         },
     }
 }

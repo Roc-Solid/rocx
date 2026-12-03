@@ -1,5 +1,6 @@
-//! `Host.http_get!`: a GET over plain HTTP/1.1, for a server on this machine (`rocx build --static`
-//! asks the app's server for its pages, D-073). `std::net` alone: one connection a request
+//! `Host.http_request!`: a request over plain HTTP/1.1, for a server on this machine (`rocx build
+//! --static` asks the app's server for its pages, D-073; `rocx test` runs its tests, D-218).
+//! `std::net` alone: one connection a request
 //! (`Connection: close`), the answer read to its end, a chunked body put together. No TLS, no
 //! redirects followed, no compression asked for (`Accept-Encoding: identity`).
 
@@ -13,8 +14,9 @@ pub struct Answer {
     pub body: Vec<u8>,
 }
 
-/// A GET of `url` (`http://host:port/path?query`), with `headers` (`name: value`) besides `Host`.
-pub fn get(url: &str, headers: &[String]) -> Result<Answer, String> {
+/// A request of `url` (`http://host:port/path?query`) with `method`, with `headers` (`name: value`)
+/// besides `Host`, and `body` (a `Content-Length` with it, when there is one).
+pub fn request(method: &str, url: &str, headers: &[String], body: &[u8]) -> Result<Answer, String> {
     let rest =
         url.strip_prefix("http://").ok_or_else(|| format!("not a plain http:// URL: {url}"))?;
     let (authority, target) = match rest.find('/') {
@@ -31,14 +33,18 @@ pub fn get(url: &str, headers: &[String]) -> Result<Answer, String> {
     stream.set_read_timeout(minute).map_err(|error| error.to_string())?;
     stream.set_write_timeout(minute).map_err(|error| error.to_string())?;
     let mut request = format!(
-        "GET {target} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
+        "{method} {target} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
     );
     for header in headers {
         request.push_str(header.trim());
         request.push_str("\r\n");
     }
+    if !body.is_empty() || method != "GET" {
+        request.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
     request.push_str("\r\n");
     stream.write_all(request.as_bytes()).map_err(|error| error.to_string())?;
+    stream.write_all(body).map_err(|error| error.to_string())?;
     let mut answer = Vec::new();
     stream.read_to_end(&mut answer).map_err(|error| error.to_string())?;
     parse(&answer)
@@ -140,6 +146,32 @@ mod tests {
     fn a_cut_answer_is_an_error() {
         assert!(parse(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nshort").is_err());
         assert!(parse(b"HTTP/1.1 200 OK\r\n").is_err());
-        assert!(get("https://example.com/", &[]).is_err());
+        assert!(request("GET", "https://example.com/", &[], &[]).is_err());
+    }
+
+    #[test]
+    fn a_post_sends_its_body_with_its_length() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut said = Vec::new();
+            let mut buffer = [0u8; 1024];
+            while !said.ends_with(b"\r\n\r\n{}") {
+                let read = stream.read(&mut buffer).unwrap();
+                if read == 0 {
+                    break;
+                }
+                said.extend_from_slice(&buffer[..read]);
+            }
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").unwrap();
+            String::from_utf8(said).unwrap()
+        });
+        let answer =
+            request("POST", &format!("http://{address}/__rocx/test/0"), &[], b"{}").unwrap();
+        assert_eq!(answer.body, b"ok");
+        let said = server.join().unwrap();
+        assert!(said.starts_with("POST /__rocx/test/0 HTTP/1.1\r\n"), "{said}");
+        assert!(said.contains("Content-Length: 2\r\n"), "{said}");
     }
 }

@@ -216,23 +216,26 @@ To run the parts yourself:
 
 ```sh
 bin/rocx check examples/board                      # build it, type-check both programs; problems at their .rocx lines
-bin/rocx test examples/board                       # the expects: ranks, moves, validation
+bin/rocx test examples/board                       # the expects: ranks, moves, validation; then test/Launch.roc
 node --test 'examples/board/test/*.test.mjs'       # a SQLite file each; the browser tests in Chromium and Gecko
 ```
 
 - `Rank.roc` and `Board.roc` have the `expect`s: ranks always between their neighbours and never
   ending in `0`; fifty cards put at a column's top, at its end, or always second, staying in order
   and short; a move applied twice being the same as once; nudges up and down; validation.
-- `test/http.test.mjs` talks to the server as a browser does, with JavaScript and without: joining
+- `test/Launch.roc` (Roc, run in the app's server by `rocx test`, D-218; helpers in
+  `test/Visits.roc`) talks to the server as a browser does, with JavaScript and without: joining
   (and never being sent to another site after; its session's cookie a token, not an id, and
   joining as someone else ending the session before), the seeded board (running the seed again adds
-  nothing), moves and their ranks, ten moves into one gap at once, refused moves, the edit lease
-  (taken, refused to someone else, renewed, released, running out, and a late take after a release
-  taking nothing), the channel (members hear each change, a visitor is refused), presence (the card
-  a page has open is its typed data, kept as its status changes; a status that isn't one of the
-  four, or data past a kibibyte, refused), labels, the checklist, archiving and deleting (a yes or no
-  a JSON boolean, a card's id that isn't a number a 404), the forms without JavaScript (and the
-  refusal the page they come back to shows, in the column the card was for), and the rate limit.
+  nothing), moves and their ranks, refused moves, a late take after a release taking nothing,
+  labels, the checklist, archiving and deleting (a yes or no a JSON boolean, a card's id that isn't
+  a number a 404), the forms without JavaScript (and the refusal the page they come back to shows,
+  in the column the card was for), and the rate limit.
+- `test/http.test.mjs` keeps what needs Node: ten moves into one gap at once, the edit lease
+  (taken, refused to someone else, renewed, released, running out: a short lease set for its
+  server), the channel (members hear each change, a visitor is refused) and presence (the card a
+  page has open is its typed data, kept as its status changes; a status that isn't one of the four,
+  or data past a kibibyte, refused), each read from the stream as it comes.
 - `test/browser.test.mjs` puts two people in two browsers on one board, in a suite for each engine
   (`eachEngine`): Ada in that suite's engine, Bo in the other (Chromium, and Gecko: Zen or Firefox),
   so each one's part runs in both. The suites have a board each and run side by side; an engine

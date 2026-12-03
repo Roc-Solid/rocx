@@ -7,7 +7,7 @@
 ##
 ## The browser's half is the same pages, compiled to WebAssembly from the copy rocx writes under
 ## build/. README.md says how to build, run and test it.
-app [program] { charts: "../../packages/charts/main.roc", device: "../../packages/device/main.roc", forms: "../../packages/forms/main.roc", pf: platform "../../server/platform/main.roc", presence: "../../packages/presence/main.roc" }
+app [program] { charts: "../../packages/charts/main.roc", device: "../../packages/device/main.roc", forms: "../../packages/forms/main.roc", pf: platform "../../server/platform/main.roc", presence: "../../packages/presence/main.roc", testing: "../../packages/testing/main.roc" }
 
 import device.AudioPlayer
 import Generated/App

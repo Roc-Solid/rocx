@@ -260,6 +260,13 @@ async fn run(config: http::Config) -> Result<(), String> {
     if config.debug {
         given.insert("debug".to_string(), "yes".to_string());
     }
+    if config.test {
+        given.insert("test".to_string(), "yes".to_string());
+        logging::warn(
+            "rocx server: --test: the app's tests answer at /__rocx/test; never deploy with it",
+            &[],
+        );
+    }
     kv::set_limit(
         usize::try_from(config.kv_max_mb).unwrap_or(usize::MAX).saturating_mul(1024 * 1024),
     );
@@ -277,6 +284,8 @@ async fn run(config: http::Config) -> Result<(), String> {
         "public_url".to_string(),
         config.public_url.clone().unwrap_or_else(|| http::listening_url(listening)),
     );
+    // Where the server itself is reached from this machine: a test's requests go there (`Test`).
+    given.insert("listening_url".to_string(), http::listening_url(listening));
     // What the app's `init!` is given: the text of `--context-file`.
     given.insert("context".to_string(), config.context.clone());
     settings::set(given);

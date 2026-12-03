@@ -110,6 +110,19 @@ and what is parked, with why.
 - **D-052's record update for a `view!` is dead code since D-217** (rocx-cli/Getters.roc,
   Transpile.roc): every `view!` has a typed record of props now (an unknown type is refused, D-039),
   so rocx always writes a spread's fields out. Trim that path and its comments; a pure `view` keeps it.
+- **A failed inline `expect` says where it is** (D-218): the compiler passes the host only "expect
+  failed" for an `expect` inside a function, so `rocx test` can't say which of a test's failed. A
+  fork change gives the host its module, line and condition; it waits for the maintainer's go to be
+  published and pinned.
+- **The rest of the apps' JavaScript tests in Roc** (D-218): what still needs Node is a real
+  browser (packages/headless's PROPOSALS.md, 4), an event or channel stream read as it comes, and
+  things done at the same time. `Test` could gain a stream reader (`Http.fetch_chunks!` to the
+  server itself) and run requests at once; `rocx new`'s template's tests (templates/test) move too.
+  What the conversions missed, each a test kept in Node or a helper written twice: settings for the
+  test server (`rocx test` gives it no environment: `ADMIN_PASSWORD`, a short lease, `OTEL_*`), the
+  server's log to read, a cookie set by hand (`Test.set_cookie!`), plain-form and flash helpers,
+  and in `Dom` an element's accessible name, a heading's level, a name or text matched in part,
+  and an error tag of its own (its `NotFound(Str)` meets `Db.one!`'s `NotFound` under `?`).
 
 ### Decided by the maintainer on 2026-11-30, to build
 

@@ -566,6 +566,12 @@ just test
   `packages/<name>/example/test/*.test.mjs` git tracks, so a new package's tests run with it. A server
   they start (`startServer`) doesn't inherit `DATABASE_URL`: its database is the one the test gives
   it, so a SQLite app's tests pass with `DATABASE_URL` set as without.
+- An app's tests that do things are Roc (D-218): modules under its `test/` define them
+  (`Test.define`), and `rocx test` runs them in the app's server under `--test`. The examples'
+  (echo, pomodoro, journal, quiz, uptime, board, notes, tasks) run in `just examples`, and the guard
+  and flags packages' examples' in `just test-server`. What needs a real browser, a stream read as
+  it comes, things done at the same time or the server started differently stays in each app's
+  `test/*.test.mjs`.
 - `test/release-notes.test.mjs` holds `rocx release-notes` (a release's notes) to a range pinned at
   both ends (v2026.11.29 to a later commit, `test/release-notes/`; `ROCX_RECORD=1` writes it again
   after a change to the notes' shape), and today's `Retired.roc` to the notes up to HEAD. It needs the

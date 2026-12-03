@@ -210,20 +210,22 @@ http://127.0.0.1:8080/api/me`), and http://127.0.0.1:8080/openapi.html describes
 ## Test it
 
 ```sh
-just examples notes           # build, check, the SQL, the expects and the node tests
+just examples notes           # build, check, the SQL, the expects, the Roc tests and the node tests
 just examples-release notes   # rocx build, then the node tests against a server built --opt=speed
 ```
 
 `just examples` builds the app, checks it (the server's and the browser's programs type-checked),
-checks its SQL (`rocx check --sql`), and runs the `expect`s and the node tests. For a quick type
-check alone, run `../../bin/rocx check` in `examples/notes` (exit 1 on an error, 2 on warnings).
+checks its SQL (`rocx check --sql`), and runs the `expect`s, the Roc tests and the node tests. For a
+quick type check alone, run `../../bin/rocx check` in `examples/notes` (exit 1 on an error, 2 on
+warnings).
 
-To run the parts by hand from the repository's root (each test file builds the app and starts its
-own server on its own SQLite file; the browser test runs in Chromium and in Gecko, and skips an
-engine it can't find):
+To run the parts by hand from the repository's root (`rocx test` runs the expects, then starts the
+app's server with `--dev --test` on a SQLite file of its own and runs the Roc tests in it; each node
+test file builds the app and starts its own server; the browser test runs in Chromium and in Gecko,
+and skips an engine it can't find):
 
 ```sh
-bin/rocx test examples/notes                  # the expects
+bin/rocx test examples/notes                  # the expects, then the tests in test/*.roc
 node --test 'examples/notes/test/*.test.mjs'
 ```
 
@@ -233,10 +235,11 @@ node --test 'examples/notes/test/*.test.mjs'
   `Address.roc`, the editor's word count, `NoteCard` and `Topbar` rendered and read
   with packages/testing's `Dom`, and `Mcp.problems(Agents.server)`. packages/auth has its own, for
   its tokens, cookies and where a sign-in may go after.
-- **`test/http.test.mjs`** (15 tests):
+- **`test/NotesOverHttp.roc`** (15 tests, `Test.define`; `test/Visitor.roc` signs in through the
+  dev mailbox and sends forms, JSON and tokens as a browser or a script does):
   - signed out, pages send you to sign in, and the API and MCP refuse;
-  - signing in through the mailed link (`waitForMail`, `links`), back where you were going, and
-    someone new getting a welcome note; the database keeping only the tokens' hashes;
+  - signing in through the mailed link, back where you were going, and someone new getting a
+    welcome note; the database keeping only the tokens' hashes;
   - a link used again, a made-up one, and one past its time (aged in the database), all sent back
     to the sign-in page;
   - the sign-in page saying why a sign-in didn't work, and a session whose person is gone ended;
@@ -245,15 +248,18 @@ node --test 'examples/notes/test/*.test.mjs'
   - a note through the pages' forms, without JavaScript and with the runtime (written, refused,
     edited, pinned, archived, deleted);
   - search (stemming, phrases, `-without`, `#tags`, highlighting, archived notes);
-  - the JSON API with a token (every operation, ten appends at once, every refusal);
+  - the JSON API with a token (every operation, every refusal);
   - tokens (kept only as a hash, never listed, last use, read-only refused, shown once through a
     plain form's flash, revoked);
   - one person never reaching another's notes through a page, an endpoint, the API or a token;
   - the OpenAPI document, and the limit on sign-in mail.
-- **`test/mcp.test.mjs`** (10 tests): `initialize`; `tools/list` with its hints and schemas;
-  `tools/call` of every tool; refusals going back to the model; no token, a bad one, or a cookie
-  alone refused (401); a read-only token's writes refused with nothing changed; another person's
-  notes out of reach of tools, resources and prompts; resources; prompts; and the limit on calls.
+- **`test/NotesOverMcp.roc`** (10 tests; `test/JsonRpc.roc` talks JSON-RPC to /mcp): `initialize`;
+  `tools/list` with its hints and schemas; `tools/call` of every tool; refusals going back to the
+  model; no token, a bad one, or a cookie alone refused (401); a read-only token's writes refused
+  with nothing changed; another person's notes out of reach of tools, resources and prompts;
+  resources; prompts; and the limit on calls.
+- **`test/http.test.mjs`** (1 test): ten appends to a note at once, each landing, none over
+  another (a Roc test sends one request at a time).
 - **`test/browser.test.mjs`** (4 tests, in each engine: Chromium and Gecko, `eachEngine`): sign in
   with the mailed link; write a note and see its preview render as it is typed, then save it; find it
   by searching, the word highlighted; sign out, the sign-in page loaded whole. Every page hydrates

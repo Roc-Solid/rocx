@@ -157,8 +157,8 @@ To run the parts yourself:
 ```sh
 bin/rocx fmt --check examples/quiz
 bin/rocx check examples/quiz                  # build it, type-check both programs; problems at their .rocx lines
-bin/rocx test examples/quiz                   # the expects: rules, scoring, components
-node --test 'examples/quiz/test/*.test.mjs'   # over HTTP and channels, and in Chromium and Gecko; a SQLite file each
+bin/rocx test examples/quiz                   # the expects: rules, scoring, components; then test/*.roc over HTTP
+node --test 'examples/quiz/test/*.test.mjs'   # over channels, and in Chromium and Gecko; a SQLite file each
 ```
 
 - **`expect`s** (about a hundred): `Game.roc` plays games on a clock it chooses (joining, starting,
@@ -170,8 +170,12 @@ node --test 'examples/quiz/test/*.test.mjs'   # over HTTP and channels, and in C
   question, and plays it as the pages do: a whole game with a host and three players over the
   room's channel, each question's tallies and points checked, and the final scores; a question
   nobody answers, closed by the room's own timer; presence (a phone that goes shows as dropped, and
-  comes back); the join forms' refusals at their fields (sent as JSON too) and a plain post's flash;
-  the editor; seeding run twice; the pages as the server renders them.
+  comes back).
+- **`test/*.roc`** run in the app's own server, which `rocx test` starts on a database of its own:
+  [`test/Pages.roc`](test/Pages.roc) has the join forms' refusals at their fields (sent as JSON
+  too), a plain post's flash, a room's own form and a code with no room (its channel's refusal
+  read from the stream); the editor; and the pages as the server renders them.
+  [`test/Seeding.roc`](test/Seeding.roc) runs the seed again, and checks it added nothing.
 - **`test/browser.test.mjs`**, in each engine (Chromium, and Gecko: Zen or Firefox; one whose
   browser isn't there is skipped), hydrating strictly: joining by code from the front page, the
   lobby, answering the first question with a tap, the reveal; then the host's screen as the host

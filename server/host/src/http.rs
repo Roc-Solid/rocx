@@ -76,6 +76,9 @@ pub struct Config {
     /// (the plugins' files: what a static copy of a site copies), and plugins' early paths under it
     /// (the mailbox as JSON, `/__rocx/mail.json`), for tests.
     pub debug: bool,
+    /// The app's tests (`Test.define`) answer under `/__rocx/test` (`rocx test` asks them), and
+    /// plugins' early paths under `Test` with them. Never in a deploy: the server warns as it starts.
+    pub test: bool,
     /// How often a channel stream (`/rocx/live`) beats: a comment, and its channels' checks again.
     pub live_beat: Duration,
     /// How many threads Roc runs on (`--roc-threads`, `ROCX_ROC_THREADS`; one a core unless they
@@ -105,6 +108,7 @@ pub const USAGE: &str = "usage: <app> [options]
   --public-url https://app.example     where the app is, for links it sends (PUBLIC_URL; else where it listens)
   --dev                                reload pages on restart, show crashes, plugins' dev pages (/__rocx/mail)
   --debug                              GET /__rocx/allocations and /__rocx/plugin-files, and plugins' debug paths
+  --test                               the app's tests at /__rocx/test, for `rocx test` (never in a deploy)
   --live-beat-ms 15000                 how often a channel stream beats, and its checks run again
   --roc-threads N                      the threads Roc runs on (ROCX_ROC_THREADS; one a core)
   --describe-sql FILE                  answer no HTTP: describe each statement FILE lists (a JSON array of SQL) on a scratch
@@ -132,6 +136,7 @@ impl Config {
         let mut public_url = env("PUBLIC_URL");
         let mut dev = false;
         let mut debug = false;
+        let mut test = false;
         let mut live_beat_ms: u64 = 15_000;
         let mut roc_threads = match env("ROCX_ROC_THREADS") {
             Some(given) => {
@@ -179,6 +184,7 @@ impl Config {
                 }
                 "--dev" => dev = true,
                 "--debug" => debug = true,
+                "--test" => test = true,
                 "--live-beat-ms" => live_beat_ms = value()?.parse().ok().filter(|ms| *ms > 0).ok_or("--live-beat-ms needs a number above 0")?,
                 "--roc-threads" => roc_threads = value()?.parse().ok().filter(|count| *count > 0).ok_or("--roc-threads needs a number above 0")?,
                 "--blocking-threads" => return Err("--blocking-threads is gone: a call into Roc holds no thread while it waits (D-027); --roc-threads (ROCX_ROC_THREADS) says how many threads Roc runs on".into()),
@@ -207,6 +213,7 @@ impl Config {
             public_url,
             dev,
             debug,
+            test,
             live_beat,
             roc_threads,
             describe_sql,

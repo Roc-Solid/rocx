@@ -37,6 +37,11 @@ Env := [].{
 	debug! : () => Bool
 	debug! = || !Host.setting!("debug").is_empty()
 
+	## Whether the server was started with `--test`, as `rocx test` starts it (D-218): the app's
+	## tests answer at `/__rocx/test`. Never a deployed server.
+	test! : () => Bool
+	test! = || !Host.setting!("test").is_empty()
+
 	## Where the app is, as the world reaches it, for a link it sends (in an email, to another
 	## server): `--public-url` or `PUBLIC_URL` when the server was started with one
 	## (`https://status.example.com`: the proxy in front of it), without the `/` at its end; else

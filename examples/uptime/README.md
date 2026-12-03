@@ -185,7 +185,7 @@ To run the parts by hand from the repository's root (each test file makes its ow
 temporary directory and removes it after):
 
 ```sh
-bin/rocx test examples/uptime                  # the expects
+bin/rocx test examples/uptime                  # the expects, then test/Monitors.roc in the server
 node --test 'examples/uptime/test/*.test.mjs'
 ```
 
@@ -197,29 +197,30 @@ node --test 'examples/uptime/test/*.test.mjs'
   (`Words.roc`), the alert emails (`Alerts.roc`), what counts as an email address
   (`routes/api/subscribe/+server.roc`), and the pure components (`StatePill`, `UptimeStrip`, `Banner`,
   `IncidentCard`).
-- **`test/http.test.mjs`** (13 tests) starts the server on its own SQLite file, with a fake target
-  (an HTTP server that answers 200 or 500, as a test says) that is also a fake OpenTelemetry
-  collector. It tests:
+- **`test/Monitors.roc`** (9 tests; Roc, run in the app's server by `rocx test`, D-218; helpers in
+  `test/Watching.roc`). A test's monitor asks the app itself (`/health` while up, `/nowhere` while
+  down), and its checks are queued as jobs and waited for. It tests:
   - the status page and its JSON (the banner, the groups, the 90 days, the past incident);
   - the app's own monitors checking `/health` and `/demo/flaky`, and the demo's switch;
   - a monitor's page and JSON, and the 404s (an id that isn't a number among them); a monitor whose
     data can't be read is a 500, even monitor 404;
   - subscribing, as a plain form and as the runtime sends it, a wrong address, and the unsubscribe
     link;
+  - **up, down, up:** two failures give "degraded", and the third opens the incident. The alert
+    mail arrives (the dev mailbox) for the test's subscriber and the seeded one, and the status page
+    and its JSON say "Partial outage". A fourth failure changes nothing. The pass closes the incident
+    with a second mail, and all six checks are stored;
+  - an admin's update, and a "Resolved" update that closes the incident and sends mail (the admin's
+    session started in the server, `Auth.sign_in!`, as `rocx test` sets no `ADMIN_PASSWORD`);
+  - "Check now" and "Pause";
+  - the nightly roll-up, and that running it twice changes nothing.
+- **`test/http.test.mjs`** (5 tests) keeps what needs a server started with settings of its own (an
+  `ADMIN_PASSWORD`, a fake OpenTelemetry collector) or started twice:
   - the admin's sign-in (a wrong password is refused and never sent back: no cookie, no `value`;
     a `then` off the site goes to `/admin`), the session's row in `auth_sessions` (the token's
     hash, 12 hours), the admin's pages, packages/admin and the jobs console, and signing out at
     `/auth/sign-out` (the row gone, the old cookie no good);
-  - **up, down, up:** checks are queued with `enqueue()` and run with `settleJobs()` (on SQLite,
-    these wake the server's job workers through the jobs plugin's `POST /__rocx/jobs/wake`). Two
-    failures give "degraded", and the third opens the incident. The alert mail arrives
-    (`waitForMail`) for the test's subscriber and the seeded one, and the status page and its JSON
-    say "Partial outage". A fourth failure changes nothing. The pass closes the incident with a
-    second mail, and all six checks are stored;
-  - an admin's update, and a "Resolved" update that closes the incident and sends mail;
-  - "Check now" and "Pause";
-  - the nightly roll-up, and that running it twice changes nothing;
-  - the metrics reaching the collector;
+  - the metrics and the spans reaching the collector;
   - the admin's session outliving a restart of the server;
   - the tries at the admin password: after ten, a 429 that says when to try again, the right
     password's too, as the runtime gets it and on the page a plain form goes back to.

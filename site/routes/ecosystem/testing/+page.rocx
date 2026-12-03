@@ -42,8 +42,8 @@ view! = |_|
 			label, as a person using the page does, not by the page's classes.
 		</PageHero>
 		<p>
-			The same queries, with the same rules, work in a Roc <code>expect</code> and from Node's test runner
-			against the running app, its database and a real browser (<a href="#ways">four ways to test</a>).
+			The same queries, with the same rules, work in a Roc <code>expect</code>, in a Roc test that runs in the
+			app's own server, and from Node's test runner against a real browser (<a href="#ways">ways to test</a>).
 		</p>
 
 		<Heading id="first">A first test</Heading>
@@ -78,12 +78,19 @@ view! = |_|
 			<Code title={Sources.testing_answers.file} source={Sources.testing_answers.rocx} />
 		</details>
 
-		<Heading id="ways">Four ways to test</Heading>
+		<Heading id="ways">Ways to test</Heading>
 		<FeatureGrid>
 			<Feature title="Rules and pure components, in Roc">
 				<p>
 					An <code>expect</code> beside the code. <code>Html.to_str</code> renders a pure component, and
 					<code>Dom.parse</code> reads it. Fast, typed, and run by <code>roc test</code>.
+				</p>
+			</Feature>
+			<Feature title="The app, in Roc, in its own server">
+				<p>
+					A test sends the app's endpoints, typed, asks for its pages, signs in as a person, and reads the
+					database, checked with Roc's inline <code>expect</code>s. <code>rocx test</code> runs it in the app's
+					server (<a href="#in-roc">below</a>).
 				</p>
 			</Feature>
 			<Feature title="The app, over HTTP, from Node">
@@ -188,6 +195,40 @@ view! = |_|
 				</tbody>
 			</table>
 		</TableWrap>
+
+		<Heading id="in-roc">The app, in Roc</Heading>
+		<p>
+			A top-level <code>expect</code> is pure. A test that does things (sends a request, reads the database) is
+			a function the app's server runs, defined at the top of a module's block with <code>Test.define</code>,
+			and checked with <code>expect</code>s inside it. rocx finds each one, as it finds jobs, and
+			<code>rocx test</code> runs them in the app's server, built as <code>rocx dev</code> builds it, on a database of its
+			own (D-218).
+		</p>
+		<Code
+			title="test/Sessions.roc"
+			source={"import pf.Test\nimport testing.Dom\nimport ../Generated/Api\n\nSessions := [].{\n\trecorded = Test.define(\"a session recorded: today's count after it\", || {\n\t\tfirst = Api.post_sessions({}).send!({ minutes: 25 })?\n\t\texpect first == { done: 1, goal: 8 }\n\t\tpage = Test.fetch!(\"/\", {})?\n\t\texpect page.status == 200\n\t\texpect Dom.parse(page.text()).contains(Text(\"1 of 8 focus sessions today\"))\n\t\tOk({})\n\t})\n}"}
+			numbers={Bool.False}
+		/>
+		<ul>
+			<li>
+				<code>Api.x(params).send!(arg)</code> is answered in-process, by its route behind its middleware, its types
+				checked. <code>Test.fetch!(path, init)</code> asks the server itself over HTTP, for a page rendered, a file or
+				the headers.
+			</li>
+			<li>
+				<code>Test.visit!(who, path, init)</code> and <code>Test.send!(who, endpoint, arg)</code> do the same as a
+				browser named <code>who</code>, which keeps the cookies it is given: sign in once, then act as that person.
+			</li>
+			<li>
+				An <code>expect</code>'s condition is pure and can't use <code>?</code>: bind what the effect answered first.
+				A test fails on each <code>expect</code> that is false, on an <code>Err</code> it returns, and on a crash,
+				which ends only that test.
+			</li>
+			<li>
+				The tests share the server and its database, in the order rocx found them. What needs a real browser,
+				a stream read as it comes, or the server started another way stays in Node (below).
+			</li>
+		</ul>
 
 		<Heading id="node">From Node</Heading>
 		<p>

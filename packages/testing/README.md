@@ -17,7 +17,20 @@ import testing.Dom
 expect Dom.parse(Html.to_str(Greeting.view({ name: "Ada" }))).contains(Named("button", "Wave"))
 ```
 
-`rocx test` runs an app's `expect`s, each failure at its line in the `.rocx` file.
+`rocx test` runs an app's `expect`s, each failure at its line in the `.rocx` file. A test that
+does things (requests, the database) is Roc too, run in the app's own server: the server
+platform's `Test` (D-218, server/README.md "An app's tests"), with `Dom` for its pages.
+
+```roc
+seen = Test.define("the page names the app", || {
+	page = Test.fetch!("/", {})?
+	expect Dom.parse(page.text()).contains(Named("heading", "Notes"))
+	Ok({})
+})
+```
+
+From Node, this package tests what needs a real browser, a stream read as it comes, or the server
+started another way:
 
 ```js
 const page = await app.client().get("/");

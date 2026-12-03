@@ -46,7 +46,8 @@ rocx changes. Write the app's own notes outside that block.
   new version removed, where the move is mechanical (a renamed import or call, a package that
   moved, the header too, `name?={…}`), prints each file and line it changed, then checks. Make by
   hand what it still names, with the message's new form; never bring a removed API back.
-- `rocx test`: the app's `expect`s. HTTP and browser tests use packages/testing; a browser test is
+- `rocx test`: the app's `expect`s, then its tests that do things (`Test.define`: requests, the
+  database), in its own server. Browser tests use packages/testing from Node; a browser test is
   written once and runs in Chromium and in Gecko (`eachEngine`).
 - `rocx fmt <paths>`: formats `.roc` and `.rocx` files; `--check` only reports.
 - `rocx routes`: every route with its methods and the middleware around it; `--server` lists only
@@ -251,6 +252,22 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   of a layout (a layout that does is made again on every navigation, and a dev build says so).
 - `data-rocx-reload` on a link or a form (or around it) leaves it to the browser: a whole load,
   for a sign-out that must drop every state.
+
+## Tests
+
+- A pure function or a pure component: a top-level `expect` beside it (`Dom.parse(Html.to_str(…))`
+  with packages/testing's `Dom` for markup).
+- What the app does over HTTP: a test in a module under `test/`, `name = Test.define("what it
+  checks", || { …; Ok({}) })` at the top of the module's block (`import pf.Test`). It runs in the
+  app's server under `rocx test`. `Api.x({}).send!(arg)` answers in-process; `Test.fetch!(path,
+  init)` asks the server over HTTP (a page, headers, a file); `Test.visit!(who, path, init)` and
+  `Test.send!(who, Api.x({}), arg)` do it as a browser named `who`, keeping its cookies (sign in
+  once, then act as that person).
+- Inside a test, check with inline `expect`s. Their conditions are pure and can't use `?`: bind
+  first (`page = Test.fetch!("/", {})?`, then `expect page.status == 200`). An `Err` returned fails
+  the test too. The tests share one database, in the order rocx finds them.
+- Keep in Node (packages/testing) only what needs a real browser, a stream read as it comes, or
+  the server started differently.
 
 ## The database
 

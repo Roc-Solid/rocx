@@ -164,7 +164,8 @@ Help := [].{
 			name: "test",
 			usage: ["rocx test [dir]"],
 			about: [
-				"The app built from its sources as `rocx check` builds it, then its `expect`s run by rocx's compiler (`roc test main.roc`), each failure at its `.rocx` line: an app needs no `roc` of its own. Exit 1 if one fails.",
+				"The app built from its sources as `rocx check` builds it, then its `expect`s run by rocx's compiler (`roc test main.roc`), each failure at its `.rocx` line: an app needs no `roc` of its own.",
+				"Then its tests that do things (`Test.define`, D-218), in its server built as `rocx dev` builds it, started with `--dev --test` on a database of its own (a new SQLite file in build/rocx-test/; DATABASE_URL for a Postgres app): each test a request of its own, said as it ends. Exit 1 if one fails.",
 			],
 			options: [],
 		},

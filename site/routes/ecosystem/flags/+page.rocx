@@ -194,8 +194,9 @@ view! = |_|
 			<Heading id="status">Tested</Heading>
 			<p>
 				<code>Flag</code> and <code>Flags</code> are tested by their <code>expect</code>s, and the rest in
-				<code>packages/flags/example/</code>, asked over HTTP by <code>example/test/flags.test.mjs</code>
-				(<code>just test-server</code> runs it). Its admin endpoint answers <code>403</code> to anyone but an
+				<code>packages/flags/example/</code>, asked over HTTP by <code>example/test/Overrides.roc</code>, a Roc test run in
+				the example's server (<code>rocx test</code>), and <code>example/test/flags.test.mjs</code>, which restarts
+				it (<code>just test-server</code> runs both). Its admin endpoint answers <code>403</code> to anyone but an
 				admin. An admin's override turns maintenance mode on (<code>503</code>, but not under
 				<code>/admin</code>) and the feature route on for everyone, and a reset brings the code's rule back.
 				Overrides outlive a restart in its SQLite file, and a reset one stays reset.

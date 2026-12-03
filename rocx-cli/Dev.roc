@@ -15,6 +15,7 @@ import pf.Stdout
 import pf.Time
 import pf.Watch
 import Agents
+import AppTests
 import Build
 import Commands
 import Fs
@@ -399,15 +400,41 @@ Dev := [].{
 	test_app! : List(Str), Str => Try({}, [Exit(I32)])
 	test_app! = |args, rocx| {
 		ready = Dev.from_sources!(args, rocx, "rocx test")?
-		match Commands.checked!(ready.tools.roc, ["test", ready.main]) {
-			Ok(ran) => {
-				text = Text.trim_end(ran.said)
-				if !text.is_empty() {
-					_ = Stdout.line!(text)
+		pure =
+			match Commands.checked!(ready.tools.roc, ["test", ready.main]) {
+				Ok(ran) => {
+					text = Text.trim_end(ran.said)
+					if !text.is_empty() {
+						_ = Stdout.line!(text)
+					}
+					ran.code
 				}
-				if (ran.code == 0) Ok({}) else Err(Exit(ran.code))
+				Err(CantStart(why)) => return Dev.fail!("rocx test: ${why}")
 			}
-			Err(CantStart(why)) => Dev.fail!("rocx test: ${why}")
+		dir = Fs.dirname(ready.main)
+		# The tests that do things (`Test.define`, D-218), in the app's server, after the pure ones.
+		if pure != 0 or !AppTests.listed!(dir) {
+			return if (pure == 0) Ok({}) else Err(Exit(pure))
+		}
+		shown = {
+			way = Fs.relative(Fs.cwd!(), dir)
+			if (way.is_empty()) "." else way
+		}
+		server = Fs.join([dir, "build", "server"])
+		match Dev.programs!({ dir, shown, main: ready.main, client: ready.client, server, tools: ready.tools, phone: Off, opt: "dev" }) {
+			Ok({}) => {}
+			Err(Failed(message)) => return Dev.fail!(message)
+		}
+		app_static = Fs.join([dir, "static"])
+		statics = [Fs.join([ready.client, "static"])].concat(if (File.exists!(app_static)) [app_static] else [])
+		said = Dev.database_said(Fs.read_or_empty!(ready.main))
+		database = if (said.starts_with("Postgres")) Postgres else if (said.starts_with("Turso")) Turso else Sqlite
+		match AppTests.run!({ dir, server, statics, database, flags: [] }) {
+			Ok(counts) => {
+				_ = Stdout.line!("${counts.passed.to_str()} passed, ${counts.failed.to_str()} failed")
+				if (counts.failed == 0) Ok({}) else Err(Exit(1))
+			}
+			Err(Failed(why)) => Dev.fail!("rocx test: ${why}")
 		}
 	}
 
@@ -628,6 +655,14 @@ Dev := [].{
 		if !said.is_empty() {
 			Term.note!(Str.join_with(said, "\n"))
 		}
+		Dev.programs!(a)
+	}
+
+	## The two programs of an app rocx build has written: the server's (and its host, when that
+	## changed) and, for an app of pages, the browser's (and a phone's), each built beside where it
+	## goes and put in its place once both are built.
+	programs! : { dir : Str, shown : Str, main : Str, client : Str, server : Str, tools : Tools, phone : [On(Phone), Off], opt : Str } => Try({}, [Failed(Str)])
+	programs! = |a| {
 		match Hosts.server_host!(a.tools.rocx, a.tools.target) {
 			Ok({}) => {}
 			Err(Failed(message)) => return Err(Failed("${Text.trim_end(message)}\nrocx dev: the server's host didn't build"))

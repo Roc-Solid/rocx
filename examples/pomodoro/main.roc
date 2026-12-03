@@ -4,7 +4,7 @@
 ## server: each focus session done is a row) and its plugins, the browser's halves of the sound a
 ## session's end plays and the buzz (packages/device's audio and vibrate plugins). A phone needs
 ## neither script: its host plays and buzzes itself.
-app [program] { device: "../../packages/device/main.roc", pf: platform "../../server/platform/main.roc" }
+app [program] { device: "../../packages/device/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc" }
 
 import device.AudioPlayer
 import device.Vibrator

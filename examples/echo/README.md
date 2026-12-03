@@ -71,9 +71,9 @@ server for its cores. `just example-apps --bench` runs the benchmark for the doc
 
 ```sh
 just examples echo                          # build, check, run the expects and the tests
-just examples-release echo                  # rocx build, then the tests against a server built --opt=speed
-node --test 'examples/echo/test/*.test.mjs'
+bin/rocx test examples/echo                 # the tests alone, in the app's server
 ```
 
-[`test/echo.test.mjs`](test/echo.test.mjs) checks that each endpoint answers what the benchmark
-sends, that `server-timing` is there, and that a body that isn't an order is refused (400).
+[`test/Echo.roc`](test/Echo.roc) checks that each endpoint answers what the benchmark sends, that
+`server-timing` is there, and that a body that isn't an order is refused (400). Its tests are Roc,
+run in the app's own server (`Test.define`, D-218).

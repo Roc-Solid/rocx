@@ -118,11 +118,11 @@ just examples-release pomodoro   # rocx build, then the node tests against a ser
 bin/rocx fmt --check examples/pomodoro
 bin/rocx check examples/pomodoro   # build it, type-check both programs; problems at their .rocx lines
 bin/rocx check --sql examples/pomodoro   # each statement prepared against the migrations
-bin/rocx test examples/pomodoro    # the expects: lengths, the clock, the shares
-node --test 'examples/pomodoro/test/*.test.mjs'   # over HTTP, and in Chromium and Gecko
+bin/rocx test examples/pomodoro    # the expects: lengths, the clock, the shares; then test/Served.roc
+node --test 'examples/pomodoro/test/*.test.mjs'   # in Chromium and Gecko
 ```
 
-- **`test/http.test.mjs`**: the page rendered on the server (25:00, Focus, Start, today's count); a
+- **`test/Served.roc`** (Roc, run in the app's server by `rocx test`, D-218): the page rendered on the server (25:00, Focus, Start, today's count); a
   session recorded and `GET /api/today` agreeing; sessions of no minutes or longer than a day
   refused; the chime and the plugins' scripts served.
 - **`test/browser.test.mjs`**, in each engine (Chromium, and Gecko: Zen or Firefox; one whose

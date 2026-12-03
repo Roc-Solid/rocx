@@ -1656,6 +1656,53 @@ server with `--images-wait` and `--images-dir <app>/build/images`, and copies th
 name. The image code (the `images` cargo feature) is in a release only when the app's markup writes
 an `enhanced:src`; without it, an `enhanced:src` is its `src`.
 
+## An app's tests: `Test` (D-218)
+
+A test that does things (sends requests, reads the database) is a function the app's server runs,
+checked with Roc's own inline `expect`s. A module of the app's defines it at the top of its block,
+as it defines a job, and rocx build lists every one in a dev build's `Generated/App` (`App.tests`),
+with the plugin that runs them (`Test.plugin`); a release has neither.
+
+```roc
+import pf.Test
+import testing.Dom
+import ../Generated/Api
+
+Sessions := [].{
+	recorded = Test.define("a session recorded: today's count after it", || {
+		first = Api.post_sessions({}).send!({ minutes: 25 })?
+		expect first == { done: 1, goal: 8 }
+		page = Test.fetch!("/", {})?
+		expect page.status == 200
+		expect Dom.parse(page.text()).contains(Text("1 of 8 focus sessions today"))
+		Ok({})
+	})
+}
+```
+
+- **What a test reaches.** `Api.x(p).send!(arg)` is answered in-process, by its route behind its
+  middleware, as a handler's call is (D-103), with the test's request's headers (no cookies).
+  `Test.fetch!(path, init)` asks the server itself over HTTP (`Http.fetch!` at `Test.url!()`, where
+  it listens), for what only a browser's request gets: a page rendered, a static file, the
+  headers. `Test.visit!(who, path, init)` does it as a browser named `who`: it sends the cookies
+  that browser was given (kept in `Kv`, one jar a name), keeps the ones each answer sets, sends the
+  app's `origin` with a change, and follows a redirect as a browser does (`redirect: Manual` says
+  not to). `Test.send!(who, endpoint, arg)` is a typed endpoint sent that way: a signed-in
+  person's call. `Test.keep!(who, response)` gives that browser the cookies a response sets: a
+  session the test starts in the server itself (`Auth.sign_in!`). The test may use any of the
+  server's modules too: `Db`, `Kv`, `Job`, the app's own.
+- **What fails it.** An inline `expect` whose condition is false, each one counted (the host keeps
+  the call's failures: `roc_expect_failed`, `Host.expects_failed!`); an `Err` it returns, shown as
+  `Str.inspect` shows it; a crash, which ends only that test's request (a 500, with why under
+  `--dev`). An inline `expect`'s condition is pure and can't use `?`: bind the effect's result
+  first. Optimized builds leave inline `expect`s out, which is why `rocx test` builds a dev one.
+- **How `rocx test` runs them.** After the app's top-level `expect`s (`roc test`), it builds the
+  server as `rocx dev` does, starts it with `--dev --test` on a free port in `build/rocx-test/` (its log
+  in `build/rocx-test/server.log`), on a new SQLite file there for a SQLite or Turso app, or
+  `DATABASE_URL` for a Postgres one, and no `.env`. It asks `GET /__rocx/test` for the tests, then
+  sends `POST /__rocx/test/<n>` for each in turn, printing `✓` or `✗` with what failed. The tests
+  share that database and the server's memory, in the order rocx found them.
+
 ## The log: `Log`
 
 ```roc
@@ -2128,6 +2175,7 @@ header (with the other platforms' glue).
       --public-url https://app.example    where the app is, for links it sends (PUBLIC_URL; else where it listens)
       --dev                               reload pages on restart, show crashes, plugins' dev pages (/__rocx/mail)
       --debug                             GET /__rocx/allocations and /__rocx/plugin-files, and plugins' debug paths
+      --test                              the app's tests at /__rocx/test, for `rocx test` (never in a deploy)
       --live-beat-ms 15000                how often a channel stream beats, and its checks run again
       --roc-threads N                     the threads Roc runs on (ROCX_ROC_THREADS; one a core)
       --describe-sql FILE                 answer no HTTP: describe each statement FILE lists (a JSON array of SQL) on a scratch
@@ -2140,7 +2188,11 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
 - **`--dev`** also makes `Env.dev!` true, adds `x-rocx-flash` to a flash's 303, and sends
   `cache-control: no-store` on answers that set none.
 - **`--debug`** also adds `x-rocx-flash`. A plugin's early path names the flags it answers under
-  (`--dev`, `--debug` or both: the jobs plugin's `POST /__rocx/jobs/wake` answers under either).
+  (`--dev`, `--debug`, `--test`, or several: the jobs plugin's `POST /__rocx/jobs/wake` answers under
+  either of the first two).
+- **`--test`** (D-218) makes `Env.test!` true and lets the app's tests answer: `GET /__rocx/test`
+  lists them and `POST /__rocx/test/<n>` runs one (`Test`, below). The server warns as it starts
+  with it. `rocx test` passes it, with `--dev`; a deploy never does.
 - **Static files.** `--static` and `--file` serve files for `GET` and `HEAD`, typed by their
   extension (`text/css; charset=utf-8`, `text/javascript`, `application/wasm`, …), with
   `cache-control: no-store` under `--dev`. A file directly under `/rocx/` whose name ends in `-`

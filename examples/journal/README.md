@@ -147,8 +147,8 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 just examples journal                            # build, check, check the SQL, run the expects and the tests
 just examples-release journal                    # as deployed: rocx build, then the node tests against a server built for speed
 bin/rocx check examples/journal                  # type-check both programs
-bin/rocx test examples/journal                   # the expects
-node --test 'examples/journal/test/*.test.mjs'   # HTTP, browser, content
+bin/rocx test examples/journal                   # the expects, then the HTTP tests in test/*.roc
+node --test 'examples/journal/test/*.test.mjs'   # browser, content
 ```
 
 - **The expects** cover the content rules (`Rules.roc`: frontmatter, footnotes, reading time,
@@ -157,13 +157,15 @@ node --test 'examples/journal/test/*.test.mjs'   # HTTP, browser, content
   escaping (`Xml.roc`), and the links between languages (`Links.roc`). They also render the pure
   components through packages/testing's `Dom` (`PostCard`, `Pagination`, and `Prose` with its
   footnotes).
-- **[`test/http.test.mjs`](test/http.test.mjs)** asks the server what a browser and other programs
-  ask. It covers the redirect from `/`, each language's index and pages, dates and plurals, a post's
-  parts, the switcher, tag and writer pages, every kind of 404, both feeds (a HEAD answered, another
-  method a 405) and the sitemap (checked to be well-formed XML), the JSON API, OpenAPI and its page,
-  and search without JavaScript. For
-  reactions, it checks that each is counted once, can be taken back, is refused when wrong (400,
-  403, 404), works as a plain form, and is rate limited (429).
+- **The HTTP tests** (`test/*.roc`, each a `Test.define`) run in the journal's own server, which
+  `rocx test` starts, and ask it what a browser and other programs ask.
+  [`test/Pages.roc`](test/Pages.roc) covers the redirect from `/`, each language's index and
+  pages, dates and plurals, a post's parts, the switcher, tag and writer pages, every kind of 404,
+  and search without JavaScript. [`test/Feeds.roc`](test/Feeds.roc) covers both feeds (a HEAD
+  answered, another method a 405) and the sitemap (checked to be well-formed XML), the JSON API,
+  OpenAPI and its page. [`test/Reacting.roc`](test/Reacting.roc) checks that each reaction is
+  counted once, can be taken back, is refused when wrong (400, 403, 404), works as a plain form,
+  and is rate limited (429).
 - **[`test/browser.test.mjs`](test/browser.test.mjs)** runs in each engine (`eachEngine`: a suite
   in headless Chromium and one in headless Gecko, Zen or Firefox), each with a server of its own,
   and skips an engine whose browser isn't installed. It types into the search, with strict hydration

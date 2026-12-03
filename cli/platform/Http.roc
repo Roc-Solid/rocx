@@ -1,7 +1,8 @@
 import Host
 
-## GETs of a server on this machine, over plain HTTP: what `rocx build --static` asks the app's
-## server for (D-073). No TLS, no redirects followed, no compression asked for.
+## Requests of a server on this machine, over plain HTTP: what `rocx build --static` asks the app's
+## server for (D-073), and `rocx test` (D-218). No TLS, no redirects followed, no compression asked
+## for.
 Http := [].{
 
 	## What a GET answered: its status, its `Content-Type` ("" without one), and its body.
@@ -11,9 +12,18 @@ Http := [].{
 	## `Host`; `CantGet` says why it couldn't ask, or read the answer (nothing listens there yet, say).
 	get! : Str, List(Str) => Try(Answer, [CantGet(Str)])
 	get! = |url, headers|
-		match Host.http_get!(url, headers) {
+		match Host.http_request!("GET", url, headers, []) {
 			Ok(answer) => Ok(answer)
 			Err(why) => Err(CantGet("GET ${url}: ${why}"))
+		}
+
+	## A POST of `body` to `url`, with these headers besides `Host` (its `content-type` among them,
+	## if it has one); `CantPost` says why it couldn't ask, or read the answer.
+	post! : Str, List(Str), List(U8) => Try(Answer, [CantPost(Str)])
+	post! = |url, headers, body|
+		match Host.http_request!("POST", url, headers, body) {
+			Ok(answer) => Ok(answer)
+			Err(why) => Err(CantPost("POST ${url}: ${why}"))
 		}
 
 	## A TCP port on 127.0.0.1 nothing listens on now, as the system picks one: for a server this

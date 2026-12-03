@@ -231,6 +231,9 @@ struct Context {
     turn: Option<Turn>,
     /// Its trace: the spans open in it, and the span of the call it runs inside (D-199).
     spans: crate::trace::Spans,
+    /// The inline `expect`s that failed in it, as Roc reported each, until `Host.expects_failed!`
+    /// takes them (a test's, D-218).
+    expects: Vec<String>,
 }
 
 /// The actor whose turn a call is (`id`), and the actors whose turns wait on its answer
@@ -918,6 +921,21 @@ pub extern "C" fn roc_status(code: u16) {
 pub extern "C" fn roc_host_setting(name: RocStr) -> RocStr {
     let _host = preempt::host();
     roc_str(&settings::get(&taken(name)))
+}
+
+/// An inline `expect` failed in the running call: kept for it (`roc_expect_failed`, which logs it
+/// too).
+pub fn expect_failed(what: String) {
+    CALL.with(|context| context.borrow_mut().expects.push(what));
+}
+
+/// The inline `expect`s that failed in this call so far, taken: a JSON array of what Roc reported
+/// for each (D-218).
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_expects_failed() -> RocStr {
+    let _host = preempt::host();
+    let taken = CALL.with(|context| std::mem::take(&mut context.borrow_mut().expects));
+    roc_str(&serde_json::to_string(&taken).unwrap_or_else(|_| "[]".into()))
 }
 
 #[unsafe(no_mangle)]

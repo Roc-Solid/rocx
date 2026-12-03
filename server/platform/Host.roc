@@ -34,12 +34,17 @@ Host := [].{
 	now_nanos! : {} => U64
 
 	## A setting the server was started with: `database_url` (`--database-url`), `dev` ("yes" with
-	## `--dev`), `debug` ("yes" with `--debug`), `public_url` (`--public-url`, or else where it
-	## listens). Empty when it wasn't given.
+	## `--dev`), `debug` ("yes" with `--debug`), `test` ("yes" with `--test`), `public_url`
+	## (`--public-url`, or else where it listens), `listening_url` (where it listens). Empty when it
+	## wasn't given.
 	setting! : Str => Str
 
 	## Whether the server is stopping: a background loop's cue to end.
 	stopping! : {} => Bool
+
+	## The inline `expect`s that failed in this call so far, taken: a JSON array of what the
+	## compiler reported for each (a test's, `Test`, D-218).
+	expects_failed! : {} => Str
 
 	## Runs `run` every `ms` milliseconds once the server has started, each run a call of its own
 	## (D-151), `ms` after the last one ended, until `clear_interval!` names it or the server stops:

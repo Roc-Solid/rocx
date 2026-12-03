@@ -72,7 +72,7 @@ platform ""
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Time, Title, Trace, Transition, Variants, Wasm]
+	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Test, Time, Title, Trace, Transition, Variants, Wasm]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -143,6 +143,7 @@ platform ""
 		"roc_host_db_script": Host.db_script!,
 		"roc_host_dev_links": Host.dev_links!,
 		"roc_host_env_var": Host.env_var!,
+		"roc_host_expects_failed": Host.expects_failed!,
 		"roc_host_file_copy": Host.file_copy!,
 		"roc_host_file_create_new": Host.file_create_new!,
 		"roc_host_file_delete": Host.file_delete!,
@@ -306,6 +307,7 @@ import Solid
 import Submission
 import Submissions
 import Tcp
+import Test
 import Time
 import Title
 import Trace
@@ -565,7 +567,8 @@ early! = |method, target| {
 	}
 	dev = Env.dev!()
 	debug = Env.debug!()
-	flagged = |under| under.any(|flag| (flag == Dev and dev) or (flag == Debug and debug))
+	test = Env.test!()
+	flagged = |under| under.any(|flag| (flag == Dev and dev) or (flag == Debug and debug) or (flag == Test and test))
 	wanted = |each| each.method == method or each.method == "*" or (each.method == "GET" and method == "HEAD")
 	match program.plugins.join_map(|plugin| plugin.early).find_first(|each| wanted(each) and Plugin.matches(each.path, path) and flagged(each.under)) {
 		Ok(each) => Ok(each)

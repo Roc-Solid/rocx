@@ -1,0 +1,220 @@
+## An app's tests that do things (D-218): each a function that sends requests, reads the database,
+## and checks what came back with Roc's own inline `expect`s, run by `rocx test` in the app's
+## server as it is built for `rocx dev`. A test is defined at the top of a module's block, as a job
+## is, and rocx lists every one the app's modules define (`App.tests`):
+##
+##     Notes := [].{
+##         adds_a_note = Test.define("a note posted is listed", || {
+##             posted = Api.post_notes({}).send!({ body: "milk" })?
+##             expect posted.body == "milk"
+##             page = Test.fetch!("/", {})?
+##             expect page.status == 200
+##             expect page.text().contains("milk")
+##             Ok({})
+##         })
+##     }
+##
+## A top-level `expect` is pure, so `roc test` (and `rocx test` before these) runs it without a
+## server; one inside a test's body runs each time the test does, and a test passes when none of
+## its `expect`s failed and it returned `Ok`. An `Err` fails it, shown as Roc shows a value
+## (`Str.inspect`); a crash fails it too, and the next test runs. An endpoint the test sends
+## (`Api.x(p).send!(arg)`, `read!`) is answered in-process, by its route, behind its middleware, as
+## a handler's call is; `Test.fetch!` asks the server itself over HTTP, for what only a browser's
+## request gets (a page rendered, a static file, headers and cookies).
+##
+## `rocx test [dir]` builds the app as `rocx dev` does, starts its server with `--dev --test` on a
+## database of its own (a new SQLite file, for a SQLite or Turso app; `DATABASE_URL` for a Postgres
+## one), and runs the tests one by one, in the order rocx found them, each a request of its own to
+## `/__rocx/test/<n>`. They share that database, so a later test sees what an earlier one did.
+import Endpoint
+import Host
+import Http
+import Kv
+import Plugin
+import Server
+
+Test := [].{
+
+	## A test: its name, and what it runs (`Test.define`).
+	Defined : { name : Str, run! : () => Try({}, Str) }
+
+	## A test called `name`, which runs `run!` (`|| { …; Ok({}) }`): its inline `expect`s, and its
+	## `Err` if it returns one, are what fails it. Define it at the top of a module's block
+	## (`name = Test.define(…)`), so rocx finds it and lists it in `App.tests`.
+	define : Str, (() => Try({}, err)) -> Defined
+	define = |name, body!| {
+		name,
+		run!: ||
+			match body!() {
+				Ok({}) => Ok({})
+				Err(why) => Err(Str.inspect(why))
+			},
+	}
+
+	## Where the server is reached from this machine (`http://127.0.0.1:4123`): what a page's URL
+	## starts with, as a `referer` or an `origin` says it.
+	url! : () => Str
+	url! = || Host.setting!("listening_url")
+
+	## The app itself at `path` (`/notes?tag=home`), over HTTP, from the server's own address: what a
+	## browser's request gets, as `Http.fetch!` answers it (`init` as there: `{}` is a GET).
+	fetch! : Str, Http.Init => Try(Http.Response, [HttpErr(Str), TimedOut, TooLarge])
+	fetch! = |path, init| Http.fetch!("${Test.url!()}${path}", init)
+
+	## The app at `path` over HTTP as a browser named `who` asks it (`"ada"`; any name): with the
+	## cookies that browser was given so far, which keeps the ones the answer sets (each name its
+	## own: a test's browsers don't share them), and, for a change (POST, PUT, PATCH, DELETE), the
+	## app's own `origin`, as a browser's page sends. A redirect is followed as a browser follows it
+	## (a GET of where it points, its cookies kept on the way), unless `init` says `redirect: Manual`.
+	visit! : Str, Str, Http.Init => Try(Http.Response, [HttpErr(Str), TimedOut, TooLarge])
+	visit! = |who, path, init| {
+		answer = Test.once!(who, path, { ..init, redirect: Manual })?
+		moved = answer.status == 301 or answer.status == 302 or answer.status == 303 or answer.status == 307 or answer.status == 308
+		if moved and init.redirect == Follow {
+			match answer.header("location") {
+				Ok(to) => Test.visit!(who, Test.own_path!(to), {})
+				Err(Missing) => Ok(answer)
+			}
+		} else {
+			Ok(answer)
+		}
+	}
+
+	## One of the app's endpoints (`Api.post_notes({})`), sent with `arg` over HTTP as the browser
+	## named `who` sends it (its cookies, `visit!`'s): its result, or its refusal, as `send!` reads
+	## an answer. What a signed-in person's call needs, which an in-process `send!` (the test's own
+	## request's, with no cookies) doesn't have.
+	send! : Str, Endpoint(context, arg, result), arg => Try(result, Server.Problem)
+		where [arg.Json.Encodable(e), result.Json.Parseable([InvalidJson(Str)])]
+	send! = |who, endpoint, arg| {
+		request = Endpoint.to_request(endpoint, arg)
+		sent = Test.visit!(who, request.url, { method: Server.method_of(request.method), headers: request.headers, body: if (request.body.is_empty()) Empty else Http.plain_text(request.body) })
+		answered =
+			match sent {
+				Ok(answer) => Ok({ status: answer.status, headers: answer.headers, body: answer.text() })
+				Err(HttpErr(why)) => Err(HttpErr(why))
+				Err(TimedOut) => Err(HttpErr("timed out"))
+				Err(TooLarge) => Err(HttpErr("its answer was too large"))
+			}
+		Endpoint.answer(endpoint, answered)
+	}
+
+	## The cookies the browser named `who` has now, each `{ name, value }`.
+	cookies! : Str => List({ name : Str, value : Str })
+	cookies! = |who| {
+		kept : Try(List({ name : Str, value : Str }), _)
+		kept = Kv.get!(Test.jar_key(who))
+		kept ?? []
+	}
+
+	## Gives the browser named `who` the cookies a response sets (its `set-cookie` headers), as if it
+	## had come to that browser: a session a test starts in the server itself (`Auth.sign_in!`'s
+	## answer), say.
+	keep! : Str, Server.Response => {}
+	keep! = |who, response| {
+		set = response.headers.keep_if(|each| each.name.with_ascii_lowercased() == "set-cookie").map(|each| each.value)
+		Kv.set!(Test.jar_key(who), Test.with_set(Test.cookies!(who), set), {})
+	}
+
+	## One request of `visit!`'s, its redirect not followed: the browser's cookies sent, and the
+	## ones the answer sets kept.
+	once! : Str, Str, Http.Init => Try(Http.Response, [HttpErr(Str), TimedOut, TooLarge])
+	once! = |who, path, init| {
+		jar = Test.cookies!(who)
+		cookie = if (jar.is_empty()) [] else [{ name: "cookie", value: Str.join_with(jar.map(|each| "${each.name}=${each.value}"), "; ") }]
+		origin = if (init.method == Get or init.method == Head) [] else [{ name: "origin", value: Host.setting!("listening_url") }]
+		given = |name| init.headers.any(|each| each.name.with_ascii_lowercased() == name)
+		added = cookie.concat(origin).keep_if(|each| !given(each.name))
+		answer = Test.fetch!(path, { ..init, headers: init.headers.concat(added) })?
+		set = answer.headers.keep_if(|each| each.name == "set-cookie").map(|each| each.value)
+		if !set.is_empty() {
+			Kv.set!(Test.jar_key(who), Test.with_set(jar, set), {})
+		}
+		Ok(answer)
+	}
+
+	## A cookie jar after an answer's `set-cookie`s: each named one replaced, and one set to expire
+	## (`Max-Age=0`, or empty) let go of.
+	with_set : List({ name : Str, value : Str }), List(Str) -> List({ name : Str, value : Str })
+	with_set = |jar, set|
+		set.fold(
+			jar,
+			|so_far, line| {
+				parts = line.split_on(";").map(|part| part.trim())
+				pair = parts.first() ?? ""
+				match pair.split_first("=") {
+					Ok({ before, after }) => {
+						name = before.trim()
+						gone = after.is_empty() or parts.drop_first(1).any(|part| part.with_ascii_lowercased() == "max-age=0")
+						kept = so_far.keep_if(|each| each.name != name)
+						if (gone) kept else kept.append({ name, value: after })
+					}
+					Err(_) => so_far
+				}
+			},
+		)
+
+	## Where the browser named `who` keeps its cookies (the server's memory, `Kv`).
+	jar_key : Str -> Str
+	jar_key = |who| "rocx:test:cookies:${who}"
+
+	## A `location` as a path of the app's: one that names the server itself loses its origin.
+	own_path! : Str => Str
+	own_path! = |to| {
+		here = Host.setting!("listening_url")
+		if (to.starts_with(here)) to.drop_prefix(here) else to
+	}
+
+	## The plugin that answers `rocx test` under `--test` (rocx adds it to an app with tests, in a
+	## dev build): `GET /__rocx/test` lists the tests, `POST /__rocx/test/<n>` runs the n-th.
+	plugin : List(Defined) -> Plugin.Value(context)
+	plugin = |tests| {
+		name: "test",
+		early: [
+			{ method: "GET", path: "/__rocx/test", under: [Test], answer!: |_| Test.json(200, Test.listed(tests)) },
+			{ method: "POST", path: "/__rocx/test/[n]", under: [Test], answer!: |request| Test.ran!(tests, request) },
+		],
+	}
+
+	## The tests' names, as JSON: `[{"name":"…"}, …]`.
+	listed : List(Defined) -> Str
+	listed = |tests| Json.to_str(tests.map(|test| { name: test.name }))
+
+	## Runs the test the request's path numbers, from 0: what it came to, as JSON
+	## (`{"name","failed","error"}`: the `expect`s that failed, and its `Err` shown, or "").
+	ran! : List(Defined), Server.Request => Server.Response
+	ran! = |tests, request| {
+		wanted = U64.from_str(request.path.split_on("/").last() ?? "")
+		match wanted {
+			Err(_) => Test.json(400, Json.to_str({ error: "a test's number, from 0: POST /__rocx/test/0" }))
+			Ok(n) =>
+				match tests.get(n) {
+					Err(_) => Test.json(404, Json.to_str({ error: "no test ${n.to_str()}: there are ${tests.len().to_str()}" }))
+					Ok(test) => {
+						# What failed before it (the request's own) isn't the test's.
+						_ = Host.expects_failed!({})
+						ran = (test.run!)()
+						failed : List(Str)
+						failed = Json.parse(Host.expects_failed!({})) ?? []
+						error =
+							match ran {
+								Ok({}) => ""
+								Err(why) => why
+							}
+						Test.json(200, Json.to_str({ name: test.name, failed, error }))
+					}
+				}
+		}
+	}
+
+	## A JSON answer.
+	json : U16, Str -> Server.Response
+	json = |status, body| Server.response({ status, type: "application/json", body: Text(body) })
+}
+
+expect Test.with_set([], ["session=abc; Path=/; HttpOnly"]) == [{ name: "session", value: "abc" }]
+expect Test.with_set([{ name: "session", value: "abc" }, { name: "theme", value: "dark" }], ["session=xyz; Path=/"]) == [{ name: "theme", value: "dark" }, { name: "session", value: "xyz" }]
+expect Test.with_set([{ name: "session", value: "abc" }], ["session=; Max-Age=0"]) == []
+expect Test.with_set([{ name: "session", value: "abc" }], ["session=abc; max-age=0; Path=/"]) == []
+expect Test.with_set([{ name: "a", value: "1" }], ["not a cookie"]) == [{ name: "a", value: "1" }]
+expect Test.listed([]) == "[]"

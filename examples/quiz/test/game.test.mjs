@@ -1,15 +1,15 @@
 // Pinwheel over HTTP, as its pages use it: forms posted, endpoints read, and the room's channel
 // followed and spoken on (`/rocx/live`), on a SQLite file of the test's own. A whole game with a host
 // and three players, checked question by question and at the end; the timers that run a room
-// nobody answers; presence (a player who drops, and comes back); the join forms and the editor's
-// refusals; and seeding that changes nothing the second time.
+// nobody answers; and presence (a player who drops, and comes back). These follow the channel's
+// stream as it comes, with short timers (`QUIZ_QUESTION_MS`), so they stay here; the join forms,
+// the editor's refusals, the pages and the seed are tested in Roc (test/*.roc, `rocx test
+// examples/quiz`).
 //
 //   node --test 'examples/quiz/test/*.test.mjs'
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { dir, follow, openRoom, say, skip, stage, started } from "./app.mjs";
+import { follow, openRoom, say, skip, stage, started } from "./app.mjs";
 
 let run;
 before(async () => {
@@ -170,130 +170,4 @@ test("presence: a player whose phone goes is shown as dropped, and is back when 
 	const back = await follow(eve.client, code, "Eve-tab-2");
 	await screen.next((view) => view.players.every((each) => each.here));
 	for (const each of [screen, back, fay.stream]) each.close();
-});
-
-test("joining: the forms' issues at their fields, a plain post's flash, a room's own form, and no room at all", { skip }, async () => {
-	const { app } = run;
-	const host = app.client();
-	const code = await openRoom(host, "Around the Globe");
-	const gus = await player(app, code, "Gus");
-
-	const someone = app.client();
-	await someone.get("/");
-	// As the runtime sends a form: 422 and the issues, as JSON, at their fields.
-	const issues = async (answer) => JSON.parse(answer.text).map((issue) => [issue.field, issue.message]);
-	assert.deepEqual(await issues(await someone.submit("/api/join", { code: "nope", name: "" })), [
-		["code", "A code is four letters, like BKRT."],
-		["name", "Fill this in"],
-	]);
-	assert.deepEqual(await issues(await someone.submit("/api/join", { code: code.toLowerCase(), name: "gus" })), [["name", "Someone in that room has this name already."]]);
-	assert.deepEqual(await issues(await someone.submit("/api/join", { code: "ZZZZ", name: "Hal" })), [["code", "There's no room with that code."]]);
-	// The form checks its body whatever it comes as (D-093): JSON is read by the same rules, and the
-	// issues come back as JSON, saying so.
-	const scripted = await someone.json("/api/join", { code: "nope", name: "" });
-	assert.equal(scripted.status, 422);
-	assert.equal(scripted.headers.get("content-type"), "application/json");
-	assert.deepEqual(await issues(scripted), [
-		["code", "A code is four letters, like BKRT."],
-		["name", "Fill this in"],
-	]);
-
-	// Without the runtime, the form posts, and comes back to the front page with a flash.
-	const posted = await someone.post("/api/join", { code: "ZZZZ", name: "Hal" });
-	assert.equal(posted.status, 303);
-	assert.equal(new URL(posted.location, app.url).pathname, "/");
-	assert.equal(someone.flash.status, 422);
-	const back = await posted.follow();
-	assert.ok(back.dom.getAllByText("There's no room with that code.").length >= 1, "the page it came back to shows why");
-
-	// A room's own page asks a newcomer only for a name.
-	const page = await someone.get(`/play/${code}`);
-	page.dom.getByRole("heading", { name: `Join room ${code}` });
-	const named = await someone.post(`/api/play/${code}`, { name: "Hal" });
-	assert.equal(named.status, 303);
-	assert.equal(named.location, `/play/${code}`);
-	assert.match((await someone.read(`/api/rooms/${code}`)).who.Player, /^p\d+$/);
-
-	// A code with no room: the pages say so; its channel refuses (404).
-	(await someone.get("/play/ZZZZ")).dom.getByRole("heading", { name: "There's no room ZZZZ" });
-	(await someone.get("/host/ZZZZ")).dom.getByRole("heading", { name: "There's no room ZZZZ" });
-	assert.equal(stage((await someone.read("/api/rooms/ZZZZ")).view), "Vacant");
-	const events = await someone.events(`/rocx/live?tab=x&c=${encodeURIComponent("/api/rooms/ZZZZ")}`);
-	const [hello, refusal] = await events.take(2);
-	assert.equal(hello.event, "hello", "the stream's id first (D-057)");
-	assert.equal(refusal.event, "refused");
-	assert.equal(JSON.parse(refusal.data.split("\n")[1]).status, 404);
-	events.close();
-	gus.stream.close();
-});
-
-test("the editor: what it refuses, field by field; a new set, first on the host's page; a room for it, and what opening one refuses", { skip }, async () => {
-	const { app } = run;
-	const writer = app.client();
-	(await writer.get("/sets/new")).dom.getByLabelText("Questions");
-	const refused = await writer.submit("/api/sets", { title: "", blurb: "", questions: "Which?\n- a\n- b" });
-	assert.equal(refused.status, 422);
-	assert.deepEqual(
-		JSON.parse(refused.text).map((issue) => [issue.field, issue.message]),
-		[
-			["title", "Fill this in"],
-			["questions", "Question 1: mark exactly one choice right, with *."],
-		],
-	);
-
-	const questions = "Which of these is a citrus fruit?\n- Apple\n* Lime\n- Fig\n\nHow many strings has a violin?\n* Four\n- Six";
-	const saved = await writer.post("/api/sets", { title: "Snack Time", blurb: "Fruit and fiddles.", questions });
-	assert.equal(saved.status, 303);
-	assert.match(saved.location, /^\/host\?made=\d+$/);
-	const sets = await writer.read("/api/host");
-	assert.equal(sets[0].title, "Snack Time");
-	assert.equal(sets[0].questions, 2);
-	(await saved.follow()).dom.getByRole("button", { name: "Open a room for Snack Time" });
-
-	const code = await openRoom(writer, "Snack Time");
-	const seat = await writer.read(`/api/rooms/${code}`);
-	assert.equal(seat.who, "Host");
-	assert.equal(seat.view.title, "Snack Time");
-	assert.equal(seat.view.total, 2);
-
-	// A room for a set that isn't a number is refused before the handler runs, naming the field
-	// (D-038); one for a set that isn't there, by the handler.
-	const notANumber = await writer.submit("/api/rooms", { set: "two" });
-	assert.equal(notANumber.status, 400);
-	assert.match(notANumber.text, /\bset\b.*whole number/);
-	const noSet = await writer.submit("/api/rooms", { set: "999999" });
-	assert.equal(noSet.status, 400);
-	assert.equal(noSet.text, "There's no such set.");
-});
-
-test("seeding is idempotent: the seed run again adds nothing", { skip }, async () => {
-	const { db } = run;
-	const count = async () => (await db.sql`select (select count(*) from quiz_sets where slug is not null) as sets, (select count(*) from quiz_questions q join quiz_sets s on s.id = q.set_id where s.slug is not null) as questions`)[0];
-	const before = await count();
-	assert.deepEqual(before, { sets: 3, questions: 18 });
-	// The seed is several statements: node:sqlite's exec runs them all (db.query prepares one).
-	const { DatabaseSync } = await import("node:sqlite");
-	const seeding = new DatabaseSync(db.path, { timeout: 10_000 });
-	seeding.exec(readFileSync(join(dir, "migrations", "0002_seed.sql"), "utf8"));
-	seeding.close();
-	assert.deepEqual(await count(), before);
-});
-
-test("the pages render on the server, each with what it is for", { skip }, async () => {
-	const { app } = run;
-	const visitor = app.client();
-	const home = await visitor.get("/");
-	home.dom.getByRole("heading", { name: "Join a game" });
-	home.dom.getByLabelText("Room code");
-	home.dom.getByRole("link", { name: "Open a room" });
-	const hosting = await visitor.get("/host");
-	assert.equal(hosting.dom.getAllByRole("button", { name: /^Open a room for/ }).length >= 3, true);
-	(await visitor.get("/nowhere")).dom.getByRole("heading", { name: "Nothing here" });
-
-	const host = app.client();
-	const code = await openRoom(host, "Science Snacks");
-	const screen = await host.get(`/host/${code}`);
-	screen.dom.getByRole("heading", { name: "Join on your phone with" });
-	screen.dom.getByRole("button", { name: "Waiting for players…" });
-	assert.equal(screen.dom.getByLabelText(`Room code: ${code.split("").join(" ")}`).text, code);
 });

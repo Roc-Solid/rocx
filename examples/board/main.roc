@@ -7,7 +7,7 @@
 ## The app has no routes for auth's links or providers, so nobody signs in that way: joining
 ## (`/join`) starts the session itself (`Auth.switch!`, ending the session the browser had), for the
 ## person picked or made (a row of the app's own `people`).
-app [program] { auth: "../../packages/auth/main.roc", guard: "../../packages/guard/main.roc", pf: platform "../../server/platform/main.roc", presence: "../../packages/presence/main.roc" }
+app [program] { auth: "../../packages/auth/main.roc", guard: "../../packages/guard/main.roc", pf: platform "../../server/platform/main.roc", presence: "../../packages/presence/main.roc", testing: "../../packages/testing/main.roc" }
 
 import auth.Auth
 import Generated/App

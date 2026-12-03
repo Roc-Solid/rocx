@@ -254,8 +254,8 @@ view! = |_|
 			<Heading id="status">Tested, and limits</Heading>
 			<p>
 				Every module is tested by its <code>expect</code>s, and the middleware in
-				<code>packages/guard/example/</code>, asked over HTTP by <code>example/test/guard.test.mjs</code>
-				(<code>just test-server</code> runs it). Its login limit answers <code>429</code> on the sixth try
+				<code>packages/guard/example/</code>, asked over HTTP by <code>example/test/Limits.roc</code>, a Roc test run in
+				the example's server (<code>rocx test</code>; <code>just test-server</code> runs it). Its login limit answers <code>429</code> on the sixth try
 				with <code>Retry-After</code> and <code>RateLimit-Policy</code>, and a plain form's refusal goes back
 				to its page with a flash. Clients whose <code>X-Forwarded-For</code> isn't an address share one count
 				(<code>unknown</code>), so the sixth of them is refused too. Checked by hand when the package was

@@ -234,67 +234,13 @@ const mail = await app.waitForMail({ to: "ada@example.com" });
 
 ## 8. Requests answered in-process, from Roc, under `rocx test`
 
-**Problem.** Everything above tests from Node, over a socket. A Roc author would rather test an
-endpoint, a page or a server function in Roc, beside it, with the types: build a request, answer
-it, check the status, the JSON, the page by role. `expect` can't: it is pure, and answering is an
-effect (`Routes.respond!`, `Db`, `Job`).
-
-**Options.**
-1. Effectful tests in the compiler (`expect!`, run by `roc test` with the platform's effects):
-   Roc's to decide; `roc test` would also need the host linked.
-2. A test program: `program` gets `tests : List({ name : Str, run! : () => Try({}, Str) })`
-   (default `[]`; `App.program` lists each `test!` the app's modules define, as it lists jobs), and
-   the built server runs them with `--run-tests` instead of listening, under section 2's test mode.
-   A test answers requests in-process, as the host already does for an app's own requests
-   (`Host.fetch!`: a page's endpoint reads while it renders, and a handler's `Endpoint.send!`,
-   behind the endpoint's middleware, D-103). Each test runs in a transaction
-   rolled back after it, its in-process requests on the same connection, so tests share a database
-   and leave nothing in it.
-3. Node only (today): it works, but the test is in another language, away from the code.
-
-**Recommended: 2**, behind `rocx test <dir>`. That command exists and runs an app's `expect`s
-(`roc test`, each failure at its `.rocx` line); it would also build the server half with `--dev`,
-run its `--run-tests` against `DATABASE_URL`, and report those failures the same way. A sketch, in
-a server module of the app's:
-
-```roc
-import pf.Test
-import testing.Dom
-
-Notes := [].{
-
-	adds_a_note = Test.define!(
-		"a note posted from the page is added, and the page shows it",
-		|| {
-			posted = Test.request!(Test.form(Post, "/notes", [{ name: "body", value: "milk" }]))?
-			Test.equal(posted.status, 303)?
-			page = Test.request!(Test.get("/"))?
-			Test.ok(Dom.parse(Test.text(page)).contains(Named("listitem", "milk")))
-		},
-	)
-}
-```
-
-with, in `server/platform/Test.roc`:
-
-```roc
-Test := [].{
-	define! : Str, (() => Try({}, Str)) -> { name : Str, run! : () => Try({}, Str) }
-	request! : Server.Request => Try(Server.Response, Str)   # in-process, as Host.fetch! answers one
-	get : Str -> Server.Request
-	form : Server.Method, Str, List({ name : Str, value : Str }) -> Server.Request
-	json : Server.Method, Str, Str -> Server.Request
-	text : Server.Response -> Str                            # a page rendered as the host renders one
-	equal : a, a -> Try({}, Str) where [a.is_eq, a.Inspect]
-	ok : Bool -> Try({}, Str)
-}
-```
-
-**What depends on it.** Nothing built; Dom.roc is ready for it (`Dom.parse` of an answer's text).
-It needs section 2 for the clock and stubs. For pages, packages/headless's PROPOSALS.md (4) adds a
-test program on the CLI platform that starts the built server and drives Chromium from Roc (D-128).
-
-**Undo.** Remove the field and the flag; `tests` is `[]` in every app.
+**Built (D-218),** as the server platform's `Test` (server/README.md, "An app's tests"): a test is
+`Test.define(name, || …)` at the top of a module's block, checked with inline `expect`s, run by
+`rocx test` in the app's server under `--test`, each test a request of its own. Not as sketched
+here: the tests share one database rather than each rolling back, an `expect` is Roc's own rather
+than `Test.equal`, and pages are asked over HTTP (`Test.fetch!`, `Test.visit!`) rather than
+rendered in-process. Sections 2 to 7 (a clock, randomness, stubs, jobs, the mailbox cleared) would
+now be `Test` functions the test calls, not paths for Node.
 
 ---
 
