@@ -14574,6 +14574,43 @@ host with link-time optimization takes minutes, and would be a second copy of th
 
 **Reversible:** yes: `Hosts.release_profile` emptied.
 
-**Tests.** `just test-rocx`, `just test-server` (test/image.test.mjs: the image's server keeps its
-symbols and has no debug info), `just examples-release` (every example as deployed, on these
-hosts).
+**Tests.** `just test-rocx` (test/image.test.mjs: the image's server keeps its symbols and has no
+debug info; test/install.test.mjs builds a release and runs its server), `just examples-release`
+for hello, tasks, quiz and packages/ai's example (each built as deployed, on these hosts), and
+hello's and checkboxes' release servers run by hand on macOS. The Linux server was built and
+measured on a Mac, not run there: CI's runners build and run it.
+
+## D-223 A static file the browser has already isn't sent again
+
+**Status.** Current (2026-12-04).
+
+**Context.** The server answered a `--static` or `--file` file whole every time. A file named by
+its content, and a page's own files asked for with the run's version, say to keep them a year
+(D-040, D-148), so a browser asks for those once. Every other file (an app's `static/`: its
+pictures, fonts, sounds, a favicon) said nothing a browser could ask again with, no `ETag` and no
+`Last-Modified`, so each page load downloaded each of them again. A plugin's file already had an
+`ETag` and a 304 (D-050), and a stored object too (D-047).
+
+**Options.**
+
+- (a) `cache-control: max-age=…` on them: fewer requests still, but a file changed by a deploy
+  stays old in browsers until the time is up, and its name can't change (the app wrote it).
+- (b) An `ETag`, and `304 Not Modified` to a request that gives it back: the browser asks each
+  time, as now, and is sent the file only when it changed.
+- (c) (b) and `cache-control: no-cache`, as a plugin's file has. A browser does the same either
+  way; a CDN in front would then ask the server about every request, where today it keeps such
+  files by its own rules.
+
+**Choice.** (b). The tag is the file's size and when it was written (to the nanosecond), so the
+server reads no file to answer a 304, and another build's file, or one edited in place, has
+another. What a file says about how long to keep it is unchanged: a year for one named by its
+content or asked for by version, nothing otherwise. Under `--dev` nothing changes (`no-store`, no
+tag).
+
+**Costs.** A deploy that writes the same bytes again gives each file a new tag, so a browser
+downloads it once more. A file's metadata is read on every request for it.
+
+**Reversible:** yes: `file` in server/host/src/http.rs answers every request whole again.
+
+**Tests.** server/host's cargo tests (`names_tag`, `file_tag`); test/e2e.test.mjs: start.js's tag
+given back is a 304 with no body, another's the file, and the stylesheet named by its content too.

@@ -54,6 +54,23 @@ and what is parked, with why.
     script (on load and on each `rocx:navigated`; not from middleware, which prefetches would
     count), anonymous ids joined to the user at sign-in. Open: cookieless by default or a cookie;
     our small script or posthog-js.
+- **The server compresses nothing it sends** (measured 2026-12-04; the examples page says a CDN or a
+  compressing proxy is expected). Behind a proxy that doesn't compress (nginx and Caddy do only
+  when told to) a browser downloads examples/hello's wasm as 510 KB, where gzip makes it 189 and
+  brotli 145, and the docs site's front page as 2.8 MB (wasm 2,648 KB, stylesheet 131, document 39)
+  where gzip makes it 0.9. The options:
+  - (a) `rocx build` writes a `.gz` beside each file that compresses (the system's `gzip`, as
+    `--image`'s layer is made), and a `.br` once rocx's host has a brotli encoder (a crate in
+    cli/host, which has none but libc today); the server answers the copy a request's
+    `Accept-Encoding` takes, with `vary`. Nothing is compressed at run time, and brotli at its
+    best costs only build time. A file edited in place leaves a stale copy, so the server would
+    answer a copy only when it is no older than its file. Recommended.
+  - (b) The host compresses a file the first time it is asked for and keeps the copy in memory,
+    bounded (a deflate crate in server/host): any `--static` directory, nothing to go stale, no
+    build step; gzip only, and the first ask waits for it.
+  - (c) As now, with the deploy docs saying to turn compression on in the proxy.
+  Documents and JSON answers are made per request, so compressing them costs time on each: a
+  question of its own. The phones take gzip already (D-165).
 - **Chat bots (D-153).** Telegram and Discord as packages with packages/chat's methods (Discord's
   slash commands need Ed25519, which packages/crypto doesn't check yet); buttons for an approval
   card; replies in a thread without a mention; more than one message answered at once (the

@@ -10,7 +10,7 @@ use crate::{blobs, channels, client, coroutine, hosted, logging, render};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, StreamBody, combinators::BoxBody};
 use hyper::body::{Frame, Incoming};
-use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderName, HeaderValue};
+use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, HeaderName, HeaderValue, IF_NONE_MATCH};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
@@ -438,7 +438,8 @@ async fn answer(
         if path.starts_with(crate::images::URL_PREFIX) {
             return Ok(image_copy(&path).await);
         }
-        if let Some(response) = file(&config, &path, request.uri().query()).await {
+        let known = request.headers().get(IF_NONE_MATCH).and_then(|value| value.to_str().ok());
+        if let Some(response) = file(&config, &path, request.uri().query(), known).await {
             return Ok(response);
         }
     }
@@ -465,18 +466,60 @@ fn file_at(config: &Config, path: &str) -> Option<PathBuf> {
     }
 }
 
-/// A file for `path` (`file_at`), its `query` the request's: one named by its content is kept a year,
-/// and so is a page's own file asked for with this run's version (`version`, D-148).
-async fn file(config: &Config, path: &str, query: Option<&str>) -> Option<Response<Body>> {
+/// A file for `path` (`file_at`), its `query` the request's and `known` its `If-None-Match`: one
+/// named by its content is kept a year, and so is a page's own file asked for with this run's
+/// version (`version`, D-148). Any other says nothing about how long to keep it, so a browser asks
+/// again when a page needs it, and is answered 304 with no body when its copy is still the file
+/// (`file_tag`, D-223), as for a plugin's file (`files::answer`). Under --dev nothing is kept.
+async fn file(
+    config: &Config,
+    path: &str,
+    query: Option<&str>,
+    known: Option<&str>,
+) -> Option<Response<Body>> {
     let found = file_at(config, path)?;
-    let bytes = tokio::fs::read(&found).await.ok()?;
-    let mut response = full(StatusCode::OK, content_type(&found), bytes);
     if config.dev {
+        let bytes = tokio::fs::read(&found).await.ok()?;
+        let mut response = full(StatusCode::OK, content_type(&found), bytes);
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    } else if named_by_content(path) || versioned(path, query) {
+        return Some(response);
+    }
+    let tag = file_tag(&tokio::fs::metadata(&found).await.ok()?);
+    let mut response = if known.is_some_and(|given| names_tag(given, &tag)) {
+        let mut unchanged = Response::new(Full::new(Bytes::new()).boxed());
+        *unchanged.status_mut() = StatusCode::NOT_MODIFIED;
+        unchanged
+    } else {
+        full(StatusCode::OK, content_type(&found), tokio::fs::read(&found).await.ok()?)
+    };
+    if named_by_content(path) || versioned(path, query) {
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static(IMMUTABLE));
     }
+    if let Ok(tag) = HeaderValue::from_str(&tag) {
+        response.headers_mut().insert(ETAG, tag);
+    }
     Some(response)
+}
+
+/// A file's `ETag`, from its size and when it was last written (to the nanosecond, where the file
+/// system keeps it): another build's file, or one edited in place, has another, without the server
+/// reading the file to say so.
+fn file_tag(meta: &std::fs::Metadata) -> String {
+    let written = meta
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_nanos());
+    format!("\"{:x}-{:x}\"", meta.len(), written)
+}
+
+/// Whether an `If-None-Match` names `etag` (quoted, as the answer's `ETag` has it): `*`, or the
+/// tag among those it lists, weak or not.
+pub fn names_tag(given: &str, etag: &str) -> bool {
+    given.split(',').any(|tag| {
+        let tag = tag.trim();
+        tag == "*" || tag.trim_start_matches("W/") == etag
+    })
 }
 
 /// What a page loads to start (D-148): start.js (the engine's page side and the bootstrap, D-158)
@@ -911,12 +954,7 @@ async fn stored(
         }
         builder
     };
-    let met = conditions.if_none_match.as_deref().is_some_and(|given| {
-        given.split(',').any(|tag| {
-            let tag = tag.trim();
-            tag == "*" || tag.trim_start_matches("W/") == etag
-        })
-    });
+    let met = conditions.if_none_match.as_deref().is_some_and(|given| names_tag(given, &etag));
     if met {
         return answer(StatusCode::NOT_MODIFIED, vec![])
             .body(Full::new(Bytes::new()).boxed())
@@ -1198,7 +1236,7 @@ fn target(uri: &hyper::Uri) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::version_of;
+    use super::{file_tag, names_tag, version_of};
 
     #[test]
     fn a_version_changes_with_a_files_content_and_path() {
@@ -1229,5 +1267,31 @@ mod tests {
             "the bytes moved from one file to the other"
         );
         assert_eq!(of(&[]), None, "no files: no version");
+    }
+
+    #[test]
+    fn if_none_match_names_a_tag_among_those_it_lists() {
+        let tag = "\"1f-17c3a\"";
+        assert!(names_tag(tag, tag));
+        assert!(names_tag("W/\"1f-17c3a\"", tag), "a weak one");
+        assert!(names_tag("\"other\", \"1f-17c3a\"", tag), "one of several");
+        assert!(names_tag("*", tag));
+        assert!(!names_tag("\"1f-17c3b\"", tag), "another file's");
+        assert!(!names_tag("1f-17c3a", tag), "unquoted");
+        assert!(!names_tag("", tag));
+    }
+
+    #[test]
+    fn a_files_tag_changes_when_the_file_is_written_again() {
+        let path = std::env::temp_dir().join(format!("rocx-file-tag-{}", std::process::id()));
+        std::fs::write(&path, b"one").unwrap();
+        let first = file_tag(&std::fs::metadata(&path).unwrap());
+        assert!(first.starts_with("\"3-") && first.ends_with('"'), "{first}");
+        assert_eq!(file_tag(&std::fs::metadata(&path).unwrap()), first, "unchanged: the same tag");
+        std::fs::write(&path, b"three").unwrap();
+        let longer = file_tag(&std::fs::metadata(&path).unwrap());
+        std::fs::remove_file(&path).unwrap();
+        assert!(longer.starts_with("\"5-"), "{longer}");
+        assert_ne!(longer, first);
     }
 }

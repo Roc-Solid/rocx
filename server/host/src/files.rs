@@ -81,12 +81,7 @@ pub fn answer<B>(request: &Request<B>, path: &str, dev: bool) -> Option<Response
         .get_all(IF_NONE_MATCH)
         .iter()
         .filter_map(|value| value.to_str().ok())
-        .any(|given| {
-            given.split(',').any(|tag| {
-                let tag = tag.trim();
-                tag == "*" || tag.trim_start_matches("W/") == file.etag
-            })
-        });
+        .any(|given| crate::http::names_tag(given, &file.etag));
     let (status, body) = if met {
         (StatusCode::NOT_MODIFIED, Bytes::new())
     } else if method == Method::HEAD {

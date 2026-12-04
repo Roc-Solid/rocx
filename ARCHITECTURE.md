@@ -386,6 +386,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-212 Milliseconds since the epoch are an I64 everywhere
 - D-214 A function with no arguments takes `()`
 - D-216 Names and values are `{ name, value }` records everywhere, never pairs
+- D-223 A static file the browser has already isn't sent again
 
 ### Databases
 
@@ -463,7 +464,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-075 The runtime minified in what ships (changed by D-158)
 - D-078 A one-command install, and `rocx new` (changed by D-107)
 - D-099 `rocx build --image`: a container image without a Dockerfile (changed by D-172)
-- D-104 A release's host has the app's database engine alone, and no debug info
+- D-104 A release's host has the app's database engine alone, and no debug info (changed by D-222)
 - D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps (changed by D-172)
 - D-108 rocx's rules for coding agents: a block in the app's AGENTS.md, a guide in each version
 - D-111 A dev server says where to go, a log line easier to read, and the build level a flag (changed by D-113 and D-143)
@@ -483,6 +484,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-218 An app's tests that do things are Roc, run in its own server (changed by D-220)
 - D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's
 - D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is
+- D-222 A release's host is optimized at link time
 
 ### Phones
 

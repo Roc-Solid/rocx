@@ -63,7 +63,9 @@ view! = |_|
 					their extension (<code>cache-control: no-store</code> under <code>--dev</code>). A file directly
 					under <code>/rocx/</code> whose name ends in a dash and 16 hex digits
 					(<code>styles-0123456789abcdef.css</code>, as rocx build names the stylesheet) is cached for a
-					year (<code>cache-control: public, max-age=31536000, immutable</code>).
+					year (<code>cache-control: public, max-age=31536000, immutable</code>). Any other file is asked
+					for again when a page needs it, and answered <code>304 Not Modified</code> with no body while
+					the browser's copy is still the file (its <code>ETag</code>).
 				</li>
 				<li>
 					<strong>Proxies.</strong> Outgoing requests use <code>HTTPS_PROXY</code> or

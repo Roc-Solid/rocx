@@ -309,7 +309,17 @@ describe("an app of components", { skip: appSkip }, () => {
 		const css = await styles.text();
 		assert.equal(css, readFileSync(join(client, "static", "rocx", sheet), "utf8"));
 		assert.match(css, /\.board\.rx-[a-z0-9]+ \{/, "the route file's <style>, scoped");
-		assert.equal((await fetch(`${server.url}/rocx/start.js`)).headers.get("cache-control"), null);
+		const startJs = await fetch(`${server.url}/rocx/start.js`);
+		assert.equal(startJs.headers.get("cache-control"), null);
+		// A file the browser has already isn't sent again (D-223): its ETag given back gets a 304 with
+		// no body; another's, or none, the file.
+		const tag = startJs.headers.get("etag");
+		assert.match(tag, /^"[0-9a-f]+-[0-9a-f]+"$/);
+		const again = await fetch(`${server.url}/rocx/start.js`, { headers: { "if-none-match": tag } });
+		assert.deepEqual([again.status, again.headers.get("etag"), await again.text()], [304, tag, ""]);
+		const other = await fetch(`${server.url}/rocx/start.js`, { headers: { "if-none-match": '"0-0"' } });
+		assert.deepEqual([other.status, (await other.text()).length], [200, (await startJs.text()).length]);
+		assert.equal((await fetch(`${server.url}/rocx/${sheet}`, { headers: { "if-none-match": styles.headers.get("etag") } })).status, 304, "a file named by its content too");
 		// What a page loads to start, asked for with this run's version of the three (D-148): kept a
 		// year; with another version (a page from before a deploy), today's files, not kept.
 		const version = /<script type="module" data-rocx(?: data-build="[0-9a-f]+")? src="\/rocx\/start\.js\?v=([0-9a-f]{16})"><\/script><\/body>/.exec(home.html)?.[1];

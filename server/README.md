@@ -2209,7 +2209,10 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   with (`/rocx/start.js?v=<16 hex digits>`), and start.js asks for the wasm with the same `?v=`. A
   request for one of them with this run's version is answered as a file named by its content is,
   kept a year; without it, or with another (a page from before a deploy), it gets today's file, not
-  kept (D-148). Under `--dev` there is no version. Other files say nothing about caching.
+  kept (D-148). Under `--dev` there is no version. Other files say nothing about how long to keep
+  them, so a browser asks again each time a page needs one. Every file but under `--dev` has an
+  `ETag` (its size and when it was written), and a request that gives it back in `If-None-Match`
+  is answered `304 Not Modified` with no body: the browser's copy is still the file (D-223).
 - **`--max-body`** (D-056): 16 MiB unless it, or `MAX_BODY`, says otherwise: a number of bytes, or
   of KiB, MiB or GiB (`64MiB`). 0 or anything unreadable stops the server. The host reads a body
   whole before Roc runs, so this is the most any request holds in memory. A body past it is a 413,
