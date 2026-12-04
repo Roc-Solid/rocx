@@ -195,8 +195,9 @@ eachEngine("the banner in a browser", { parallel: true }, (engine) => {
 		await (await tab.getByRole("button", { name: "Privacy settings" })).click();
 		await (await tab.findByRole("button", { name: "Only necessary" })).click();
 		await tab.waitFor(async () => {
-			const now = await traces(tab);
-			return !now.cookie && !now.stored && now.counted === "";
+			// The page is loading again about now: asked in between, the browser has no page to ask.
+			const now = await traces(tab).catch(() => null);
+			return now !== null && !now.cookie && !now.stored && now.counted === "";
 		});
 		assert.ok(await tab.findByText("The launch video needs your OK to marketing."));
 		assert.equal(await tab.queryByRole("complementary", { name: "Cookies" }), null);

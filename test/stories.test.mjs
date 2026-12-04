@@ -226,7 +226,8 @@ eachEngine("stories: the catalog in a browser", (engine) => {
 			const seek = (ms) => page.eval(`(() => { const scrub = document.getElementById("scrub"); scrub.value = "${ms}"; scrub.dispatchEvent(new Event("input")); })()`);
 			// Both of Intro's stories side by side: the transport shows, and plays them from the start in step.
 			await page.goto(`${url}#side/Intro.rocx%23Intro`);
-			await page.wait(`!document.getElementById("transport").hidden && document.getElementById("play").getAttribute("aria-label") === "Pause"`);
+			// The transport plays as soon as one video is there: wait for the second frame's too.
+			await page.wait(`!document.getElementById("transport").hidden && document.getElementById("play").getAttribute("aria-label") === "Pause" && document.getElementById("in-step").textContent !== ""`);
 			assert.equal(await page.eval(`document.getElementById("in-step").textContent`), "2 videos in step");
 			// The one laid out at 1920 pixels (fit={Scale}) gets a frame that wide, shrunk to its cell; the
 			// other is its cell's width.
