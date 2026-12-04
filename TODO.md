@@ -546,6 +546,16 @@ and what is parked, with why.
 
 ### The Roc compiler (the fork in `~/roc-fork`)
 
+- **The compiler's cache has no limit** (`src/compile/artifact_store.zig`: a file an identity,
+  never removed but when it is broken): on the maintainer's machine it was 137 GB after eight
+  days, in 40 namespaces, one of 46 GB, and with the fork's worktrees' Zig caches (80 GB) it
+  filled the disk (2026-12-04). `just prune` removes what is two days old, for this repository; an app's
+  author elsewhere has nothing. In the compiler: a size it keeps under, the files read longest ago
+  removed first (a fix for the fork, or an issue upstream, the maintainer's to open). Or rocx
+  pruning it for its apps, a day at most between two runs. And the fork's worktrees could share
+  one Zig cache (`zig build --cache-dir`), which nobody has tried: a new worktree's first build
+  would start from the others' work, not from nothing.
+
 - **A record update can't add a field** (record extension, `{ ..context, user: user }` where
   `context` has no `user`): a middleware that hands on more than it was given copies the context's
   fields by hand (site/Middlewares.roc:29, packages' example middlewares). A compiler feature Roc

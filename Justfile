@@ -65,7 +65,7 @@ default:
 # the pinned Roc nightly and the glue spec for `just glue`; then the Roc fork rocx builds with
 # (`roc_fork_commit`), built (or, without the fork, downloaded prebuilt) and linked as
 # .tools/roc-active; then bin/rocx.
-setup:
+setup: && prune
     #!/usr/bin/env bash
     set -euo pipefail
     case "$(uname -s)-$(uname -m)" in
@@ -634,6 +634,74 @@ check-times *args:
 decisions-index:
     node test/decisions.mjs --write
 
+# Frees the disk of build artifacts nothing has written to for `days` days (two by default; `just
+# prune 0` takes every one). None of it is source, and each is made again by the build that needs
+# it. `just land` and `just setup` end with it, so it happens without anyone thinking of it:
+# - the Roc compiler's cache (~/Library/Caches/roc, or $XDG_CACHE_HOME/roc), which has no limit of
+#   its own: a day of builds adds gigabytes;
+# - Zig's cache and output in the fork's clone and each of its worktrees (ROC_FORK's): each wholly,
+#   when idle, as Zig's cache can't lose a part; and one over 20 GB, when no zig is running;
+# - the fork's compilers in .tools/roc-fork other than the pin's and the one in use, three times
+#   `days` old (six days: `just setup` builds or downloads one again);
+# - cargo's target directories in this repository's worktrees other than the main checkout.
+# It says how much it freed, and how much is free.
+prune days="2":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+    minutes=$(( {{ days }} * 1440 ))
+    say() { echo "just prune: $*" >&2; }
+    free() { df -Pk "$main" | awk 'NR==2 { print $4 }'; }
+    # Whether a directory is there and no file in it was written within the time.
+    idle() { [ -d "$1" ] && [ -z "$(find "$1" -type f -mmin "-$minutes" -print -quit 2>/dev/null)" ]; }
+    before=$(free)
+    for cache in "$HOME/Library/Caches/roc" "${XDG_CACHE_HOME:-$HOME/.cache}/roc"; do
+        if [ -d "$cache/files-v2" ]; then
+            # A file each, by its own age: one a compiler still reads is made again when it is gone.
+            find "$cache/files-v2" -type f -mmin "+$minutes" -delete 2>/dev/null
+            find "$cache/files-v2" -mindepth 1 -type d -empty -delete 2>/dev/null
+        fi
+        # What a build that ended left of its scratch.
+        [ -d "$cache/tmp" ] && find "$cache/tmp" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null
+    done
+    fork="{{ roc_fork }}"
+    if [ -d "$fork/.git" ]; then
+        while read -r tree; do
+            for built in "$tree/.zig-cache" "$tree/zig-out"; do
+                [ -d "$built" ] || continue
+                if idle "$built"; then
+                    rm -rf "$built"
+                elif [ "$(du -sk "$built" | cut -f1)" -gt $((20 * 1024 * 1024)) ] && ! pgrep -x zig >/dev/null; then
+                    say "$built is over 20 GB: removed (the next build there starts from nothing)"
+                    rm -rf "$built"
+                fi
+            done
+        done < <(git -C "$fork" worktree list --porcelain | sed -n 's/^worktree //p')
+    fi
+    if [ -d "$main/.tools/roc-fork" ]; then
+        using=$(readlink "$main/.tools/roc-active" 2>/dev/null | cut -d/ -f2)
+        for compiler in "$main"/.tools/roc-fork/*; do
+            case "$(basename "$compiler")" in
+                *"{{ roc_fork_commit }}"*) continue ;;
+            esac
+            [ -n "$using" ] && case "$(basename "$compiler")" in *"$using"*) continue ;; esac
+            [ -n "$(find "$compiler" -maxdepth 0 -mmin "+$(( minutes * 3 ))" 2>/dev/null)" ] && rm -rf "$compiler"
+        done
+    fi
+    while read -r tree; do
+        [ "$tree" = "$main" ] && continue
+        for target in "$tree"/{server/host,cli/host,web/host,web/memory,engine,native}/target "$tree/web/host/target-render"; do
+            idle "$target" && rm -rf "$target"
+        done
+    done < <(git worktree list --porcelain | sed -n 's/^worktree //p')
+    after=$(free)
+    freed=$(( (after - before) / 1048576 ))
+    [ "$freed" -gt 0 ] && say "freed $freed GB"
+    say "$(( after / 1048576 )) GB free"
+    if [ "$after" -lt $((30 * 1048576)) ]; then
+        say "under 30 GB: \`du -d1 -h ~ | sort -rh | head\` says where the rest is"
+    fi
+
 # Lands a branch on master, AGENTS.md's steps as one: `just land <topic>`, from any worktree. The
 # branch must sit on master's tip (rebase it and run the checks first), and the main checkout must be
 # on master and clean. Master's last finished CI run must have passed; when it failed, the jobs that
@@ -642,7 +710,7 @@ decisions-index:
 # merge, the scan of every unpushed commit (messages included) for private words and the home
 # directory, and the push, only when both counts are zero. The worktree, the branch and the database
 # are still yours to remove.
-land topic why="":
+land topic why="": && prune
     #!/usr/bin/env bash
     set -euo pipefail
     main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')

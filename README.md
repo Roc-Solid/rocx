@@ -204,6 +204,7 @@ them, what the build makes, and which decisions still hold.
 | `just check-times` | How long checking each example and the site takes, as CI measures it |
 | `just sizes` | Each app's browser download (wasm and start.js, raw and compressed) as `just examples` and `just site` built it, as CI reports it |
 | `just land <topic>` | Lands a branch on master: checks that it sits on master's tip and that master's last CI run passed (or takes what the landing does about a red one), fast-forwards, scans the unpushed commits and pushes (AGENTS.md, "Working beside other agents") |
+| `just prune [days]` | Frees the disk of build artifacts nothing wrote to for two days (or `days`): the Roc compiler's cache, Zig's in the fork's worktrees, old fork compilers in `.tools/`, cargo's targets in other worktrees. `just land` and `just setup` end with it |
 | `just next-decision` | The next free DECISIONS.md number, from master, every branch and every worktree (AGENTS.md says when to run it) |
 | `just decisions-index` | Writes ARCHITECTURE.md's "Which decisions hold" from DECISIONS.md's Status lines (`test/decisions.test.mjs`, in `just test-rocx`, fails when it is stale) |
 | `just release-hosts`, `release-compilers`, `release-pack`, `release-test` | A release of rocx, in `release/out/`: what is built per target, the fork's compilers, the archives with `install.sh`, and an install of them tested (the release workflow runs these) |

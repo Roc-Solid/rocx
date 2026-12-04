@@ -90,6 +90,12 @@ main checkout, on port 8080.
   change needs. Some timing tests in the site and server suites flake under load: rerun them before
   you blame your change. Run benchmarks only when the maintainer says the machine is quiet.
 - Clean up what you start: servers, browsers, worktrees and scratch databases.
+- Builds fill the disk fast, and a full disk stops every session's builds. A rocx worktree's cargo
+  targets take about 9 GB, a fork worktree's Zig cache about 20, and the Roc compiler's own cache
+  has no limit (a day of builds adds gigabytes).
+  `just prune` removes the build artifacts nothing has written to for two days and says how much
+  is free; `just land` and `just setup` end with it. Run it before a heavy build when little is
+  free, and remove a fork worktree's `.zig-cache` when its fix is done.
 
 ## The repository is public
 
