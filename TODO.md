@@ -566,10 +566,17 @@ and what is parked, with why.
   not a nightly or the 0.1.0 tag (the fixes go upstream as PRs against main), with a one-commit fix
   main needs to build (`fix-main-frame-call`) and the fork's fixes, each a two-commit branch (a
   failing test, then the fix) with a repro and a plain-words README in `test/compiler-bugs/` (the
-  index is its README.md). Upstream's main still has every bug the pin fixes (its #13568
-  among them); seven are regressions of PR #13549's polymorphic constants that rocx met on main, and
-  one of them (`recursive-constant-generic-member`) was partly the fork's own: its
+  index is its README.md). Seven are regressions of PR #13549's polymorphic constants that rocx
+  met on main, and one of them (`recursive-constant-generic-member`) was partly the fork's own: its
   nested-lambda-literal-default fix exposed a gap a follow-up closes.
+- **The next pin can be smaller** (checked 2026-12-04 against upstream's main at d94aa74, 123
+  commits on; test/compiler-bugs/README.md, "Upstream's main on 2026-12-04"): upstream has fixed
+  four of the bugs its own way (`huge-frame-opt-speed`, `literal-misaligned-arm64mac-dev`,
+  `recursive-constant-literal`, `list-map-reuse-opt-speed`) and builds without the fork's build
+  fix; thirteen still need the fork's fixes. Four more it changed: a recursive group's constants
+  are weak there, so one used at two types is refused where the fork makes it generic. Rebasing
+  the fork's fixes onto that main (`rocx-fixes-11`) says whether rocx's own code leans on it: if
+  it does, either rocx's code changes or those four fixes stay as a difference from upstream.
 - **Still open in the compiler:**
   - With `--specialize=yes`, a debug compiler stops in Monotype on a constant read into a Model the
     platform passes unboxed (`unboxed-model-constant-specialize`); a release compiler builds it

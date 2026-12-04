@@ -63,6 +63,34 @@ only slots passed to a call, which is why its frames are about ten times the pin
 890d6c8), `rocx-fixes-4` (it with the first fixes), `rocx-fixes-5` (on main at bec95b9f4a) and
 `rocx-fixes-6` (that rebased onto f79ae91d2f, never pinned).
 
+### Upstream's main on 2026-12-04
+
+`just compiler-bugs` with nightly-2026-12-04-d94aa74, upstream's main 123 commits after the pin's
+base (the table above is of 3e495cfc8e). None of the fork's commits is there as it was written;
+upstream fixed some its own way.
+
+- **Fixed there too, so the next pin can drop the fork's fix (4):** `huge-frame-opt-speed`,
+  `literal-misaligned-arm64mac-dev` (its #13568), `recursive-constant-literal`, and
+  `list-map-reuse-opt-speed` (its `--opt=speed` build answers right; its `--opt=dev` build still
+  crashes in `boxy_lowering`, another bug's doing). A nightly builds, so main no longer needs the
+  one-commit build fix (`fix-main-frame-call`) either.
+- **Changed there (4):** `constant-forwarded-field-kinds`, `recursive-constant-codec`,
+  `recursive-constant-field-kind` and `recursive-constant-generic-member`. Their small repros
+  pass, and the crash is gone. Their larger ones (`Shapes.roc`, `SelfRec.roc`) are now refused
+  with a type mismatch at their second use of a constant: upstream keeps a recursive group's
+  value members weak (the title of its 4d397bd5ac), so one used at two types is an error, where
+  the fork makes it generic. Whether rocx's own code leans
+  on that isn't known until it is built with upstream's compiler.
+- **Still needs the fork (13):** `captured-type-error`, `constant-in-monomorphic-local`,
+  `effectful-closure-dec-default`, `endpoint-capture-boxy`, `inline-expect-location`,
+  `json-to-str-try-nominal`, `nested-lambda-literal-default`, `nested-site-evidence-scope`,
+  `replayed-use-shared-receiver`, `rigid-others-row`, `two-formats-one-where`,
+  `warm-cache-stale-slice` and `weak-value-constant-instance`: each fails on the nightly as its
+  README says.
+- **Open on both (2):** `rigid-row-rematch` and `unboxed-model-constant-specialize`.
+- **Not compared (2):** `interpreted-function-constant` and `stored-image-32-bit-host` show only
+  with a compiler built as wasm, which the fork alone builds.
+
 Retired on 2026-11-30, as fixed on both upstream's main (nightly-2026-11-27-f79ae91, the pin's base)
 and the pin: `lambda-solve-specialize-wasm` (specializing crashed when a function's closure was
 reached from two binding groups; rocx's fallback to a boxy browser build went with it),
