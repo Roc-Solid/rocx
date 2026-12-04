@@ -227,7 +227,7 @@ Build := [].{
 							$varied = $varied or made.varied
 							file_in_app = Fs.relative(dir, path)
 							$styles = $styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
-							$stories = $stories.concat(made.stories.map(|story| { file: file_in_app, module_path, component: story.component, name: story.name, def: story.def, line: story.line }))
+							$stories = $stories.concat(made.stories.map(|story| { file: file_in_app, module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested }))
 							match options.client {
 								None => {}
 								Some(_) =>
@@ -415,6 +415,12 @@ Build := [].{
 			if $failed {
 				return Ok({ failed: $failed, written: $written, said: $said })
 			}
+			# Each of a dev build's stories is a test (D-224): Generated/App lists them.
+			story_tests =
+				match placed {
+					Some(ids) => ids
+					None => []
+				}
 			title = Fs.basename(dir)
 			endpoints = !table.servers.is_empty()
 			stories_page =
@@ -480,7 +486,7 @@ Build := [].{
 					.concat([{ name: "Paths", content: Routes.paths_module(table, sources) }, { name: "Styles", content: Build.styles_module(css, sheet) }])
 					.concat(api)
 					.concat(root_page)
-					.concat([{ name: Build.app_module_name, content: Routes.app_module({ jobs: jobs.jobs, actors: actors.actors, tests: tests.tests, migrations: Routes.migrations_in!(dir), openapi: Build.openapi_link(Routes.route_list(table, sources).map(|row| row.path)), jobs_package, middleware: Routes.root_middleware(table), stories: !stories_page.is_empty() }) }])
+					.concat([{ name: Build.app_module_name, content: Routes.app_module({ jobs: jobs.jobs, actors: actors.actors, tests: tests.tests, migrations: Routes.migrations_in!(dir), openapi: Build.openapi_link(Routes.route_list(table, sources).map(|row| row.path)), jobs_package, middleware: Routes.root_middleware(table), stories: !stories_page.is_empty(), story_tests: story_tests }) }])
 			if pages {
 				match options.client {
 					Some(_) => {

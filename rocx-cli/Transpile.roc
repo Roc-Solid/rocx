@@ -33,7 +33,7 @@ Transpile := [].{
 	## For D-070's check across files (`Build.held_once`): `once`, the props a component's body reads
 	## once, as it runs (its tag's, the first read of each); `handed`, a match arm's names given to a
 	## component's value props, where the arm stays while its value changes.
-	Module : { code : Str, regions : U64, styles : List({ css : Str, line : U64, component : [Some(Str), None] }), stories : List({ component : Str, name : Str, def : Str, line : U64 }), varied : Bool, warnings : List(RocxError), once : List(Once), handed : List(Handed) }
+	Module : { code : Str, regions : U64, styles : List({ css : Str, line : U64, component : [Some(Str), None] }), stories : List({ component : Str, name : Str, def : Str, line : U64, tested : Bool }), varied : Bool, warnings : List(RocxError), once : List(Once), handed : List(Handed) }
 
 	## A prop a component's body reads once (D-052's read, D-070's check): the component's tag, the
 	## prop, where.
@@ -87,7 +87,7 @@ Transpile := [].{
 		# The `<variant>`s read (D-209), and the one being read.
 		variants : List(Variant),
 		in_variant : [In(Variant), Out],
-		stories : List({ component : Str, name : Str, def : Str, line : U64 }),
+		stories : List({ component : Str, name : Str, def : Str, line : U64, tested : Bool }),
 		preformatted : U64,
 		spans : List({ kind : Str, from : U64, to : U64 }),
 		effects : U64,
@@ -1883,6 +1883,11 @@ Transpile := [].{
 	## `<story name="Tip">…</story>`, beside a component's definitions: a way it looks, for the dev
 	## build's catalog (`/__rocx/stories`), as a definition in its place (`story_tip!`) that renders what
 	## is inside, so every build checks it and only a dev build calls it.
+	##
+	## A story is a test too (D-224): `rocx test` asks the app's server for its page. One that says
+	## what the page must have, `<story name="Tip" test={|page| { expect … }}>`, is a record in its
+	## place, `story_tip = { test: |page| { … }, view!: || … }`: the function as written, on the lines
+	## it was written on, so a failed `expect` names its line.
 	read_story : Cfg, St, [Elsewhere, TopLevel, Owner(Open)] -> Try({ st : St, out : Str }, [Rocx(RocxError), Crash(Str)])
 	read_story = |cfg, st0, owner| {
 		src = cfg.src
@@ -1892,14 +1897,39 @@ Transpile := [].{
 				Owner(open) => open
 				_ => return Err(Transpile.fail(cfg, "a <story> goes in a component's block, beside its definitions: `Card := [].{ … <story name=\"Tip\">…</story> }`", start))
 			}
-		# `/^<story[ \t]+name="([^"\n]*)"[ \t]*>/`
-		spaced = Text.run_end(src, start + 6, Transpile.is_space_or_tab)
+		shape = "a <story> is named, and may say what its page must have: <story name=\"Tip\"> or <story name=\"Tip\" test={|page| { expect … }}>"
+		# `/^<story\s+name="([^"\n]*)"/`, each on the tag's line or a line of its own.
+		blank = |c| c == ' ' or c == '\t' or c == '\n' or c == '\r'
+		spaced = Text.run_end(src, start + 6, blank)
 		value_start = spaced + 6
 		value_end = Text.run_end(src, value_start, |c| c != '"' and c != '\n')
-		tag_end = Text.run_end(src, value_end + 1, Transpile.is_space_or_tab)
-		tagged = spaced > start + 6 and Text.starts_with_at(src, "name=\"".to_utf8(), spaced) and Text.at(src, value_end) == '"' and value_end < src.len() and Text.at(src, tag_end) == '>' and tag_end < src.len()
-		if !tagged {
-			return Err(Transpile.fail(cfg, "a <story> is named, and takes nothing else: <story name=\"Tip\">", start))
+		named = spaced > start + 6 and Text.starts_with_at(src, "name=\"".to_utf8(), spaced) and Text.at(src, value_end) == '"' and value_end < src.len()
+		if !named {
+			return Err(Transpile.fail(cfg, shape, start))
+		}
+		# Then `test={…}`, or nothing; then `>`.
+		after_name = Text.run_end(src, value_end + 1, blank)
+		check =
+			if Text.starts_with_at(src, "test={".to_utf8(), after_name) {
+				open = after_name + 5
+				close = Getters.matching(src, open)
+				if close >= src.len() {
+					return Err(Transpile.fail(cfg, "this { is never closed", open))
+				}
+				if Text.is_blank(Text.cut(src, open + 1, close)) {
+					return Err(Transpile.fail(cfg, "a story's test is a function of its page: test={|page| { expect … }}", open))
+				}
+				Some({ open, close })
+			} else {
+				None
+			}
+		tag_end =
+			match check {
+				Some(found) => Text.run_end(src, found.close + 1, blank)
+				None => after_name
+			}
+		if Text.at(src, tag_end) != '>' or tag_end >= src.len() {
+			return Err(Transpile.fail(cfg, shape, start))
 		}
 		name = Text.trim(Text.cut(src, value_start, value_end))
 		words = Transpile.words_of(name)
@@ -1907,15 +1937,33 @@ Transpile := [].{
 			return Err(Transpile.fail(cfg, "a story's name starts with a letter: \"${name}\"", start))
 		}
 		# A component's story is an effect's name, as its view is, and run where it is rendered (`Root`).
-		def = "story_${words}!"
-		match st0.stories.find_first(|s| s.component == b.name and s.def == def) {
-			Ok(twin) => return Err(Transpile.fail(cfg, "${b.name} has a story \"${twin.name}\" already, which \"${name}\" would be named like (${def})", start))
+		# One with a `test` is a record of the two, and takes no `!`.
+		def =
+			match check {
+				Some(_) => "story_${words}"
+				None => "story_${words}!"
+			}
+		match st0.stories.find_first(|s| s.component == b.name and Transpile.words_of(s.name) == words) {
+			Ok(twin) => return Err(Transpile.fail(cfg, "${b.name} has a story \"${twin.name}\" already, which \"${name}\" would be named like (story_${words})", start))
 			Err(_) => {}
 		}
 		inside = Transpile.read_children(cfg, { ..st0, pos: tag_end + 1 }, "story", start)?
-		told = { component: b.name, name, def, line: Text.line_of(src, start) }
 		# It is given nothing: what it needs, it asks for, as a component does (`Router.location!`).
-		Ok({ st: { ..inside.st, stories: inside.st.stories.append(told) }, out: "${def} = || Html.join([${Transpile.render_items(inside.parts)}])" })
+		view = "|| Html.join([${Transpile.render_items(inside.parts)}])"
+		tested =
+			match check {
+				Some(_) => Bool.True
+				None => Bool.False
+			}
+		told = { component: b.name, name, def, line: Text.line_of(src, start), tested }
+		# The tag's line breaks stay where they were, around the function as written.
+		breaks = |from, to| Str.repeat("\n", Text.cut(src, from, to).to_utf8().count_if(|c| c == '\n'))
+		out =
+			match check {
+				Some(found) => "${def} = {${breaks(start, found.open)} test: ${Text.cut(src, found.open + 1, found.close)},${breaks(found.close, tag_end)} view!: ${view} }"
+				None => "${def} =${breaks(start, tag_end)} ${view}"
+			}
+		Ok({ st: { ..inside.st, stories: inside.st.stories.append(told) }, out })
 	}
 
 	## The classes of the <style>s whose markup the element at `pos` is in.
@@ -4091,7 +4139,7 @@ Transpile := [].{
 								{ key: "code", value: Text(m.code) },
 								{ key: "regions", value: Value.count(m.regions) },
 								{ key: "styles", value: Array(m.styles.map(|s| Object([{ key: "css", value: Text(s.css) }, { key: "line", value: Value.count(s.line) }, { key: "component", value: Value.text_or_null(s.component) }]))) },
-								{ key: "stories", value: Array(m.stories.map(|s| Object([{ key: "component", value: Text(s.component) }, { key: "name", value: Text(s.name) }, { key: "def", value: Text(s.def) }, { key: "line", value: Value.count(s.line) }]))) },
+								{ key: "stories", value: Array(m.stories.map(|s| Object([{ key: "component", value: Text(s.component) }, { key: "name", value: Text(s.name) }, { key: "def", value: Text(s.def) }, { key: "line", value: Value.count(s.line) }, { key: "tested", value: Boolean(s.tested) }]))) },
 								{ key: "varied", value: Boolean(m.varied) },
 								{ key: "warnings", value: Array(m.warnings.map(|w| Object([{ key: "reason", value: Text(w.reason) }, { key: "line", value: Value.count(w.line) }, { key: "column", value: Value.count(w.column) }]))) },
 							]),

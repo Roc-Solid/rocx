@@ -132,6 +132,19 @@ and what is parked, with why.
   its record's fields aren't known (`View.fields` and `all` empty: every field read as a getter,
   `{...props}` a record update), and a pure `view` and a spread of any other record keep the update
   too. It goes once rocx knows a route file's props as it knows a component's.
+- **Stories as tests, next (D-224).** `rocx test` asks the server for each story's page. What it
+  doesn't do yet:
+  - A browser's run of each story (`rocx test --browser`, say): the page hydrates strictly, and
+    nothing reaches `rocx:error` (D-221) or the console. packages/testing's driver does it from
+    Node in Chromium and Gecko; an app outside this repository needs it from Roc
+    (packages/headless, Chromium only so far). A story's `test` over the live page, and clicks in
+    it, wait on packages/headless's PROPOSALS.md, 4.
+  - A story's own part of the page given to its `test`, not the whole document in the app's
+    layout: nothing marks where it starts and ends (D-224's costs).
+  - A failed `expect` in a `.rocx` file names the generated file (`Nav.roc:14:3`): rocx could say
+    the `.rocx` path, as `rocx check` does for errors.
+  - `just test-server` runs `rocx test` only for a package's example that has `test/*.roc`: one
+    with stories alone (packages/video's) isn't run.
 - **The rest of the apps' JavaScript tests in Roc** (D-218): what still needs Node is a real
   browser (packages/headless's PROPOSALS.md, 4), an event or channel stream read as it comes, and
   things done at the same time. `Test` could gain a stream reader (`Http.fetch_chunks!` to the

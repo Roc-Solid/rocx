@@ -6,9 +6,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { build } from "../rocx-cli/rocx.mjs";
 import { rootModule, routesModule, routeTable } from "../rocx-cli/rocx.mjs";
-import { catalogHtml, storyIds } from "../rocx-cli/rocx.mjs";
+import { appModule, catalogHtml, storyIds } from "../rocx-cli/rocx.mjs";
 import { RocxError, transpileModule } from "../rocx-cli/rocx.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
+import { spawnSync } from "node:child_process";
+import { rocxBinary, root as repo } from "./repo.mjs";
 
 const CALLOUT = `import pf.Html
 import pf.Router
@@ -37,13 +39,63 @@ test("stories: each is a definition in its place, its lines kept: an effect's na
 	assert.match(lines[12], /Html\.hole_of\(\|\| Html\.hole\(Router\.location!\(\)\.path\)\)/, "what it needs, it asks for, as a component does");
 	assert.equal(lines[14], "}");
 	assert.deepEqual(stories, [
-		{ component: "Callout", name: "Tip", def: "story_tip!", line: 8 },
-		{ component: "Callout", name: "Where it is", def: "story_where_it_is!", line: 12 },
+		{ component: "Callout", name: "Tip", def: "story_tip!", line: 8, tested: false },
+		{ component: "Callout", name: "Where it is", def: "story_where_it_is!", line: 12, tested: false },
 	]);
 	const source = 'import pf.Html\n\nCounter := [].{\n\tview! : { start : I64 } => Html\n\tview! = |{ start }| <button>{start.to_str()}</button>\n\n\t<story name="At three">\n\t\t<Counter start={3} />\n\t</story>\n}\n';
 	const counter = transpileModule(source, "Counter.rocx", { module: "Counter", views: { Counter: "view!" } });
 	assert.equal(counter.code.split("\n")[7], "\t\tHtml.component(|| Counter.view!({ start: || 3, })),", "an effectful one, put off, given getters (D-039)");
-	assert.deepEqual(counter.stories, [{ component: "Counter", name: "At three", def: "story_at_three!", line: 7 }]);
+	assert.deepEqual(counter.stories, [{ component: "Counter", name: "At three", def: "story_at_three!", line: 7, tested: false }]);
+});
+
+test("stories: one with a test is a record of what checks its page and its view, each on the lines it was written on (D-224)", () => {
+	const source = [
+		"import pf.Html",
+		"",
+		"Nav := [].{",
+		"\tview : { email : Str } -> Html",
+		"\tview = |{ email }| <nav>{email}</nav>",
+		"",
+		'\t<story name="Signed in" test={|page| {',
+		'\t\texpect page.contains("ada@example.com")',
+		'\t\texpect !page.contains("}>")',
+		"\t}}>",
+		'\t\t<Nav email="ada@example.com" />',
+		"\t</story>",
+		"",
+		"\t<story",
+		'\t\tname="Signed out"',
+		'\t\ttest={|page| { expect page.contains("<nav>") }}',
+		"\t>",
+		'\t\t<Nav email="" />',
+		"\t</story>",
+		"",
+		"\t<story",
+		'\t\tname="Plain"',
+		"\t>",
+		'\t\t<Nav email="" />',
+		"\t</story>",
+		"}",
+		"",
+	].join("\n");
+	const { code, stories } = transpileModule(source, "Nav.rocx", { module: "Nav", views: { Nav: "view" } });
+	const lines = code.split("\n");
+	assert.equal(lines[25], "}", "a line for a line: the block closes where it did");
+	// The function as written, where it was written: a failed expect names the story's own line.
+	assert.equal(lines[6], "\tstory_signed_in = { test: |page| {");
+	assert.equal(lines[7], '\t\texpect page.contains("ada@example.com")');
+	assert.equal(lines[8], '\t\texpect !page.contains("}>")', "a string's brackets aren't the tag's");
+	assert.equal(lines[9], "\t}, view!: || Html.join([");
+	assert.match(lines[10], /^\t\tNav\.view\(\{ email: "ada@example\.com", \}\),$/);
+	assert.equal(lines[11], "\t]) }");
+	// A tag over several lines keeps them.
+	assert.deepEqual(lines.slice(13, 17), ["\tstory_signed_out = {", "", ' test: |page| { expect page.contains("<nav>") },', " view!: || Html.join(["]);
+	assert.deepEqual(lines.slice(20, 23), ["\tstory_plain! =", "", " || Html.join(["]);
+	assert.deepEqual(stories, [
+		{ component: "Nav", name: "Signed in", def: "story_signed_in", line: 7, tested: true },
+		{ component: "Nav", name: "Signed out", def: "story_signed_out", line: 14, tested: true },
+		{ component: "Nav", name: "Plain", def: "story_plain!", line: 21, tested: false },
+	]);
 });
 
 test("stories: a story is a component's, named, and only one by each name", () => {
@@ -59,6 +111,12 @@ test("stories: a story is a component's, named, and only one by each name", () =
 	assert.match(refused('import pf.Html\n\n<story name="Tip"><p>x</p></story>\n'), /^3:1: a <story> goes in a component's block/);
 	assert.match(refused("import pf.Html\n\nT := [].{\n\t<story><p>x</p></story>\n}\n"), /^4:2: a <story> is named/);
 	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story name="1st"><p>x</p></story>\n}\n'), /starts with a letter/);
+	// What a story takes: its name, then a test or nothing (D-224).
+	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story name="Tip" class="x"><p>x</p></story>\n}\n'), /^4:2: a <story> is named, and may say what its page must have/);
+	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story test={|page| {}} name="Tip"><p>x</p></story>\n}\n'), /^4:2: a <story> is named/, "its name first");
+	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story name="Tip" test={|page| {><p>x</p></story>\n}\n'), /^4:25: this \{ is never closed/);
+	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story name="Tip" test={|_| {}}><p>x</p></story>\n\t<story name="tip"><p>y</p></story>\n}\n'), /^5:2: T has a story "Tip" already/, "with a test or without, one name");
+	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story name="Tip" test={ }><p>x</p></story>\n}\n'), /^4:25: a story's test is a function of its page/);
 	assert.match(refused('import pf.Html\n\nT := [].{\n\t<story name="Tip"><p>x</p></story>\n\t<story name="tip!"><p>y</p></story>\n}\n'), /^5:2: T has a story "Tip" already/);
 	// Deeper in a definition, `<story>` is an element like any other.
 	const { stories } = transpileModule("import pf.Html\n\nT := [].{\n\tview : {} -> Html\n\tview = |_|\n\t\t<story><p>x</p></story>\n}\n", "T.rocx");
@@ -312,6 +370,19 @@ test("stories: a dev build's Routes answers them: the catalog, and each story, t
 	assert.match(root, /\t\t\tStory\(id\) => "story \$\{id\}"\n/, "a level of its own, in the root layout");
 	assert.match(root, /\t\t\tStory\(id\) => if \(id == "Counter\/at-three"\) Html\.component\(\|\| StoryCounter\.story_at_three!\(\)\) else Root\.failed\(404, "no story at \/__rocx\/stories\/\$\{id\}"\)\n/);
 	assert.doesNotMatch(rootModule(table, { sources }), /__rocx/, "without stories, nothing");
+	// A story with a test is a record (D-224): Root calls its view, and Generated/App lists every
+	// story as a test, one with its own check given it.
+	const told = storyIds([
+		{ file: "Counter.rocx", module: "Counter", component: "Counter", name: "At three", def: "story_at_three!", line: 6, tested: false },
+		{ file: "Counter.rocx", module: "Counter", component: "Counter", name: "At \"nine\"", def: "story_at_nine", line: 10, tested: true },
+	]);
+	assert.match(rootModule(table, { sources, stories: told }), /Html\.component\(\|\| StoryCounter\.story_at_three!\(\)\) else if \(id == "Counter\/at-nine"\) Html\.component\(\|\| \(StoryCounter\.story_at_nine\.view!\)\(\)\) else /);
+	const app = appModule({ stories: true, storyTests: told });
+	assert.match(app, /^import pf\.Test$/m);
+	assert.equal(app.match(/^import \.\.\/Counter as StoryCounter$/gm)?.length, 1, "a module of two stories, imported once");
+	assert.match(app, /^\ttests = \[Test\.story\("Counter's story At three \(Counter\.rocx:6\)", "\/__rocx\/stories\/Counter\/at-three", \|_\| \{\}\), Test\.story\("Counter's story At \\"nine\\" \(Counter\.rocx:10\)", "\/__rocx\/stories\/Counter\/at-nine", StoryCounter\.story_at_nine\.test\)\]$/m);
+	assert.match(app, /\.append\(Plugin\.running\(Test\.plugin\(App\.tests\)\)\),/, "an app whose only tests are its stories has the tests' plugin");
+	assert.doesNotMatch(appModule({}), /Test\./, "no tests, no stories: no plugin");
 });
 
 test("stories: rocx generate --dev writes the catalog, the routes and stories/; without --dev, none of them", () => {
@@ -351,6 +422,62 @@ test("stories: rocx generate --dev writes the catalog, the routes and stories/; 
 		said.length = 0;
 		assert.ok(!build([dir], { log, dev: true }));
 		assert.match(said.join("\n"), /Ui\/Callout\.rocx:8: the story "Tip" is shown as the app's page, and the app has none: give it routes\/ with a \+page\.rocx/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("stories are tests (D-224): rocx test asks its server for each story's page; one that crashes fails, and so does one whose test has a false expect, said at its line", () => {
+	// In the repository (test/e2e/run-*, which git ignores): an app names its platform by a relative path.
+	const dir = mkdtempSync(join(repo, "test", "e2e", "run-story-tests-"));
+	try {
+		const file = (path, content) => {
+			mkdirSync(dirname(join(dir, path)), { recursive: true });
+			writeFileSync(join(dir, path), content);
+		};
+		file("main.roc", 'app [program] { pf: platform "../../../server/platform/main.roc" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n');
+		file("routes/+page.rocx", "import pf.Html\n\nview! = |_| <main>Home</main>\n");
+		file(
+			"components/Badge.rocx",
+			[
+				"import pf.Html",
+				"import pf.Router",
+				"",
+				"Badge := [].{",
+				"\tview : { label : Str } -> Html",
+				'\tview = |{ label }| <span class="badge">{label}</span>',
+				"",
+				'\t<story name="Plain">',
+				'\t\t<Badge label="New" />',
+				"\t</story>",
+				"",
+				'\t<story name="Checked" test={|page| {',
+				'\t\texpect page.contains("New")',
+				'\t\texpect page.contains("Old")',
+				"\t}}>",
+				'\t\t<Badge label="New" />',
+				"\t</story>",
+				"",
+				'\t<story name="Crashes">',
+				"\t\t<Fragile />",
+				"\t</story>",
+				"}",
+				"",
+				"## Crashes as it renders, wherever it is.",
+				"Fragile := [].{",
+				"\tview! : {} => Html",
+				'\tview! = |{}| if (Router.location!().path.is_empty()) <p>nowhere</p> else { crash "no label" }',
+				"}",
+				"",
+			].join("\n"),
+		);
+		const ran = spawnSync(rocxBinary(), ["test", dir], { encoding: "utf8" });
+		const said = ran.stdout + ran.stderr;
+		assert.equal(ran.status, 1, said);
+		assert.match(said, /^  ✓ Badge's story Plain \(components\/Badge\.rocx:8\) /m, said);
+		assert.match(said, /^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      expect failed at Badge\.roc:14:3: page\.contains\("Old"\)\n  ✗ /m, "the false one alone, at its line in the .rocx file");
+		assert.match(said, /^  ✗ Badge's story Crashes \(components\/Badge\.rocx:19\) [^\n]*\n      returned Err: NotShown\(\{ said: "[^"\n]*no label[^"\n]*", status: 500 \}\)$/m, said);
+		assert.match(said, /^1 passed, 2 failed$/m);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

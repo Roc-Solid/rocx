@@ -165,6 +165,50 @@ Test := [].{
 		if (to.starts_with(here)) to.drop_prefix(here) else to
 	}
 
+	## A story as a test (D-224), which rocx writes for each of a dev build's stories: its page,
+	## at `path` (`/__rocx/stories/<id>`), asked of the server itself as a browser first asks for
+	## it. It fails when the answer is a 5xx (a story that crashes or fails as the server renders it:
+	## the answer says why under `--dev`; a story of a page that isn't there is a 404, and passes),
+	## and on each `expect` of `check` that is false: the story's `test`, given the page's HTML, the
+	## story in the app's layout (`<story name="Tip" test={|page| { expect … }}>`).
+	story : Str, Str, (Str -> {}) -> Defined
+	story = |name, path, check|
+		Test.define(
+			name,
+			|| {
+				page = Test.fetch!(path, { headers: [{ name: "accept", value: "text/html" }] })?
+				if page.status >= 500 {
+					return Err(NotShown({ status: page.status, said: Test.said(page.text()) }))
+				}
+				check(page.text())
+				Ok({})
+			},
+		)
+
+	## What a page that failed says, without its markup and no longer than a few lines.
+	said : Str -> Str
+	said = |html| {
+		var $text = []
+		var $in_tag = Bool.False
+		for byte in html.to_utf8() {
+			if byte == '<' {
+				$in_tag = Bool.True
+				$text = $text.append(' ')
+			} else if byte == '>' {
+				$in_tag = Bool.False
+			} else if !$in_tag {
+				$text = $text.append(byte)
+			}
+		}
+		words = Str.from_utf8_lossy($text).split_on(" ").map(|word| word.trim()).keep_if(|word| !word.is_empty())
+		shown = Str.join_with(words, " ")
+		if shown.to_utf8().len() > 400 {
+			Str.from_utf8_lossy(shown.to_utf8().take_first(400)).concat("…")
+		} else {
+			shown
+		}
+	}
+
 	## The plugin that answers `rocx test` under `--test` (rocx adds it to an app with tests, in a
 	## dev build): `GET /__rocx/test` lists the tests, `POST /__rocx/test/<n>` runs the n-th.
 	plugin : List(Defined) -> Plugin.Value(context)

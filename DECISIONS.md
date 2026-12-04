@@ -14614,3 +14614,73 @@ downloads it once more. A file's metadata is read on every request for it.
 
 **Tests.** server/host's cargo tests (`names_tag`, `file_tag`); test/e2e.test.mjs: start.js's tag
 given back is a 304 with no body, another's the file, and the stylesheet named by its content too.
+
+## D-224 A story is a test: its page asked for, and what it says the page has
+
+**Status.** Current (2026-12-04).
+
+Asked for by the maintainer: `expect`s in stories, so a story doubles as a test; the server's
+render first, as it makes for fast tests, and a browser's later.
+
+**Context.** A story (`<story name="Tip">`, a way a component looks) was only for looking at: a
+dev build's catalog. Every build type-checked it, and nothing rendered it but a person opening
+the catalog, so a story that crashed went unseen. A pure component could be checked by a top-level
+`expect` over `Html.to_str`; one with signals, a context or a read couldn't (its holes need the
+engine), and was tested from Node, through its story's page. `rocx test` already starts the app's
+server as a dev build (D-218), where every story is a page.
+
+An `expect` can't sit in a story's markup and see what it makes: the story only builds `Html`,
+which the engine renders later. So a check runs over the page the server answers.
+
+**Options.**
+
+- (a) Every story a test with nothing written: `rocx test` asks for its page, and a crash or a
+  failure fails it.
+- (b) A story carries its checks, as Storybook's `play` does:
+
+  ```roc
+  <story name="Signed in" test={|page| {
+  	expect Dom.parse(page).contains(Named("button", "Sign out"))
+  }}>
+  	<Nav name="Acme" email="ada@example.com" />
+  </story>
+  ```
+
+- (c) Tests apart, naming a story through a handle rocx generates (`Test.story!(Stories.nav_signed_in)`).
+
+**Choice.** (a) and (b). (c) is a second way to write (b), away from the story.
+
+- A dev build's `Generated/App` lists each story after the app's `Test.define`s, as
+  `Test.story(name, path, check)`: the name says the component, the story and where it is
+  (`Nav's story Signed in (components/Nav.rocx:30)`), the path is its page's, and `check` is the
+  story's `test`, or nothing. An app whose only tests are stories gets the tests' plugin too.
+- `Test.story` (server/platform/Test.roc) asks the server for the page as a browser first does
+  (`Test.fetch!`). A 5xx fails it, with what the page said: a crash, or a failure nothing caught.
+  A 404 passes, as a story of a "not found" component sets it. Then `check` is given the page's
+  HTML, and each false `expect` in it fails the test, at its line (D-220).
+- A `<story>` takes its name, then `test={…}` or nothing; the tag may span lines. One with a test
+  is a record in its place, `story_signed_in = { test: |page| { … }, view!: || … }`, the function as
+  written and on the lines it was written on, so a failure's line is the `.rocx` file's. `Root`
+  calls `(Story.story_signed_in.view!)()`. A story without one is `story_tip!`, as before.
+- `test` is a pure function of the page's text, `Str -> {}`: it is compiled into the browser's
+  copy too, where the server's `Http.Response` and `Test` aren't. packages/testing's `Dom` reads it.
+
+**Costs.**
+
+- The page is the whole document, the story inside the app's layout: `page.contains("Sign in")`
+  is true when the layout's own bar has it. A check narrows to what the story shows
+  (`Dom.parse(page).get(Role("main"))`). Nothing marks where the story's part starts and ends: a
+  wrapper element would change how a story looks (its roots would no longer be the layout's
+  children), and a comment of its own would be a new kind of range in the engine.
+- The server's render only: no hydration, no wasm, no click. A browser's run of each story (it
+  hydrates strictly, and nothing reaches `rocx:error`, D-221) is the next step (TODO.md).
+- `rocx test` now starts a server for an app that has stories and no `Test.define`.
+- A failed `expect` names the generated file (`Nav.roc:14:3`), as the compiler says it; the test's
+  name has the `.rocx` path beside it.
+
+**Reversible:** yes. `Generated/App` stops listing stories; `test={…}` on a story is refused again.
+
+**Tests.** test/stories.test.mjs: the transpiler's (a test over several lines, a tag over several
+lines, what a story's tag refuses), `Root`'s and `App`'s, and `rocx test` on an app of three
+stories (one passes, one's `expect` is false at its line, one crashes). The examples' stories
+under `rocx test` (`just examples`).

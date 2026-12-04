@@ -14,12 +14,13 @@ import "catalog.html" as catalog_template : Str
 Stories := [].{
 
 	## A story as rocx build finds it: the file and module it is in, its component, its name, its
-	## definition (`story_tip!`) and the line of its `<story>`.
-	Story : { file : Str, module_path : Str, component : Str, name : Str, def : Str, line : U64 }
+	## definition (`story_tip!`), the line of its `<story>`, and whether it has a `test` (D-224: its
+	## definition is then a record of the two, `story_tip`, with `view!` and `test`).
+	Story : { file : Str, module_path : Str, component : Str, name : Str, def : Str, line : U64, tested : Bool }
 
 	## A story with its id, the rest of its URL under /__rocx/stories, and the name Root imports its
 	## module as (`StoryUiCallout`).
-	Placed : { file : Str, module_path : Str, component : Str, name : Str, def : Str, line : U64, id : Str, alias : Str }
+	Placed : { file : Str, module_path : Str, component : Str, name : Str, def : Str, line : U64, tested : Bool, id : Str, alias : Str }
 
 	## Where the catalog is, and each story under it: a dev build's, beside the host's `/__rocx/mail`.
 	stories_path : Str
@@ -109,7 +110,7 @@ Stories := [].{
 				Ok(other) => return Err(Problem("${story.file}:${story.line.to_str()}: the story \"${story.name}\" would be at ${Stories.stories_path}/${id}, as ${other.file}:${other.line.to_str()}'s is: rename one"))
 				Err(_) => {}
 			}
-			$placed = $placed.append({ file: story.file, module_path: story.module_path, component: story.component, name: story.name, def: story.def, line: story.line, id, alias: Stories.alias_of(story.module_path) })
+			$placed = $placed.append({ file: story.file, module_path: story.module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested, id, alias: Stories.alias_of(story.module_path) })
 		}
 		Ok($placed)
 	}
@@ -186,6 +187,7 @@ Stories := [].{
 		name: Value.str(Value.field(value, "name")),
 		def: Value.str(Value.field(value, "def")),
 		line: Value.int_or(Value.field(value, "line"), 0).to_u64_wrap(),
+		tested: Value.bool_or(Value.field(value, "tested"), Bool.False),
 	}
 
 	## A placed story from the JSON rocx internal is given.
@@ -197,6 +199,7 @@ Stories := [].{
 		name: Value.str(Value.field(value, "name")),
 		def: Value.str(Value.field(value, "def")),
 		line: Value.int_or(Value.field(value, "line"), 0).to_u64_wrap(),
+		tested: Value.bool_or(Value.field(value, "tested"), Bool.False),
 		id: Value.str(Value.field(value, "id")),
 		alias: Value.str(Value.field(value, "alias")),
 	}

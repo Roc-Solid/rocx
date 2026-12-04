@@ -279,7 +279,7 @@ A `.rocx` file is made of components, as in Solid. A component is a type whose `
 component: markup from its props) or `view!` (an **effectful** one: it runs once and may make
 signals, read a context or read an endpoint) is a function from props to `Html`, and
 `<Card title="Hi" />` calls it. A component's `<style>` styles its own markup alone, and its
-`<story>`s show the ways it looks in a dev build's catalog. A package keeps its components in a
+`<story>`s show the ways it looks in a dev build's catalog, and `rocx test` runs each as a test. A package keeps its components in a
 `components/` directory, which rocx copies into each app that names the package. The docs site's
 [components page](https://roc-solid.github.io/components) covers all of this with live demos.
 
@@ -540,7 +540,8 @@ just test
   uses every demo in a browser (the game with real keys), and checks the version its bar says
   against git. It compares every page the server renders
   with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte
-  outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves.
+  outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves. `just test-web`
+  then runs the site's stories as tests (`rocx test site`, D-224).
 - `server/test/server.test.mjs` calls a small app on the server platform over HTTP: crashes and
   memory, streams, pages of components and, with `DATABASE_URL` set (`just db`), Postgres,
   transactions, migrations, jobs, cron, email over SMTP, live rooms, actors across a restart, and a
@@ -567,7 +568,8 @@ just test
   they start (`startServer`) doesn't inherit `DATABASE_URL`: its database is the one the test gives
   it, so a SQLite app's tests pass with `DATABASE_URL` set as without.
 - An app's tests that do things are Roc (D-218): modules under its `test/` define them
-  (`Test.define`), and `rocx test` runs them in the app's server under `--test`. The examples'
+  (`Test.define`), and `rocx test` runs them in the app's server under `--test`, with every
+  component's story after them (D-224: its page asked for, and its `test`'s `expect`s). The examples'
   (echo, pomodoro, journal, quiz, uptime, board, notes, tasks) run in `just examples`, and the guard
   and flags packages' examples' in `just test-server`. What needs a real browser, a stream read as
   it comes, things done at the same time or the server started differently stays in each app's

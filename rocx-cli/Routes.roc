@@ -98,7 +98,7 @@ Routes := [].{
 	Source : { file : Str, defs : Defs }
 
 	## A story with its id, as Stories makes them.
-	Placed : { file : Str, module_path : Str, component : Str, name : Str, def : Str, line : U64, id : Str, alias : Str }
+	Placed : { file : Str, module_path : Str, component : Str, name : Str, def : Str, line : U64, tested : Bool, id : Str, alias : Str }
 
 	## A job or a kind of actor an app's module defines (`jobs_in!`, `actors_in!`).
 	Found : { define : Str, name : Str, module_path : Str, file : Str, line : U64, route : [Some(Str), None], thunk : Bool }
@@ -2968,7 +2968,7 @@ Routes := [].{
 					.concat(["\t\t${chain} else {\n\t\t\tMissing(path)\n\t\t}", "\t}"])
 			}
 		story_made =
-			Str.join_with(stories.map(|story| "if (id == ${Text.json_string(story.id)}) Html.component(|| ${story.alias}.${story.def}()) else "), "")
+			Str.join_with(stories.map(|story| "if (id == ${Text.json_string(story.id)}) Html.component(|| ${if (story.tested) "(${story.alias}.${story.def}.view!)()" else "${story.alias}.${story.def}()"}) else "), "")
 				.concat("Root.failed(404, \"no story at ${Routes.stories_path}/\${id}\")")
 		key_arms =
 			pages
@@ -3768,8 +3768,21 @@ Routes := [].{
 			"",
 		)
 
-	app_module : { jobs : List(Found), actors : List(Found), tests : List(Found), migrations : List(Str), openapi : Str, jobs_package : Str, middleware : [Some(Str), None], stories : Bool } -> Str
+	app_module : { jobs : List(Found), actors : List(Found), tests : List(Found), migrations : List(Str), openapi : Str, jobs_package : Str, middleware : [Some(Str), None], stories : Bool, story_tests : List(Placed) } -> Str
 	app_module = |input| {
+		# A dev build's stories, each a test too (D-224): its module, by the name Root imports it as.
+		story_imports =
+			input.story_tests
+				.fold([], |so_far, story| if (so_far.any(|each| each.alias == story.alias)) so_far else so_far.append({ module_path: story.module_path, alias: story.alias }))
+				.sort_with(|a, b| Text.order(a.alias, b.alias))
+				.map(|each| "import ../${each.module_path} as ${each.alias}")
+		story_tests = input.story_tests.map(
+			|story| {
+				check = if (story.tested) "${story.alias}.${story.def}.test" else "|_| {}"
+				"Test.story(${Text.roc_string("${story.component}'s story ${story.name} (${story.file}:${story.line.to_str()})")}, ${Text.roc_string("${Routes.stories_path}/${story.id}")}, ${check})"
+			},
+		)
+		tested = !input.tests.is_empty() or !story_tests.is_empty()
 		# The jobs package, as the app's header names it (packages/jobs): `App.jobs` is for its plugin.
 		jobs_package = input.jobs_package
 		alias = |found|
@@ -3836,9 +3849,10 @@ Routes := [].{
 				)
 				.concat(if (jobs_package.is_empty()) [] else ["import ${jobs_package}.Job"])
 				.concat(if (input.actors.is_empty()) [] else ["import pf.Actor"])
-				.concat(if (input.tests.is_empty()) [] else ["import pf.Test"])
+				.concat(if (tested) ["import pf.Test"] else [])
 				.concat(["import Routes"])
 				.concat(import_lines)
+				.concat(story_imports)
 				.concat(embedded.map(|each| "import ${Text.roc_string("../migrations/${each.name}")} as ${each.as_name} : Str"))
 				.concat([
 					"",
@@ -3858,16 +3872,18 @@ Routes := [].{
 					},
 				)
 				.concat(
-					if input.tests.is_empty() {
-						[]
-					} else {
+					if tested {
 						[
 							"\t## The tests the app's modules define (`Test.define`, which rocx build finds, D-218), in the",
-							"\t## order it found them: `rocx test` runs them, under `--test` (`Test.plugin`).",
+							"\t## order it found them, then a dev build's stories, each asked for as a page and checked by",
+							"\t## its `test` when it has one (`Test.story`, D-224): `rocx test` runs them, under `--test`",
+							"\t## (`Test.plugin`).",
 							"\ttests : List(Test.Defined)",
-							"\ttests = [${Str.join_with(input.tests.map(|test| "${alias(test)}.${test.define}"), ", ")}]",
+							"\ttests = [${Str.join_with(input.tests.map(|test| "${alias(test)}.${test.define}").concat(story_tests), ", ")}]",
 							"",
 						]
+					} else {
+						[]
 					},
 				)
 				.concat([
@@ -3940,7 +3956,7 @@ Routes := [].{
 					"\t\tmigrations: [${Str.join_with(embedded.map(|each| "{ name: ${Text.roc_string(each.name)}, sql: ${each.as_name} }"), ", ")}],",
 					"\t\tactors: [${Str.join_with(input.actors.map(|actor| "Actor.handler(${alias(actor)}.${actor.define}${if (actor.thunk) "()" else ""})"), ", ")}],",
 					"\t\t# The app's own plugin first, adding nothing but its places to open (D-111), then the packages'.",
-					"\t\tplugins: [Plugin.running({ name: \"app\", links: App.links(config.links) })].concat(config.plugins.map(Plugin.running))${if (input.tests.is_empty()) "" else ".append(Plugin.running(Test.plugin(App.tests)))"},",
+					"\t\tplugins: [Plugin.running({ name: \"app\", links: App.links(config.links) })].concat(config.plugins.map(Plugin.running))${if (tested) ".append(Plugin.running(Test.plugin(App.tests)))" else ""},",
 					"\t\troutes: Routes.claims,",
 					"\t}",
 					"}",
@@ -4216,7 +4232,7 @@ Routes := [].{
 	placed_from : Value -> Placed
 	placed_from = |value| {
 		text = |key| Value.str(Value.field(value, key))
-		{ file: text("file"), module_path: text("module"), component: text("component"), name: text("name"), def: text("def"), line: Routes.count_of(Value.field(value, "line")), id: text("id"), alias: text("alias") }
+		{ file: text("file"), module_path: text("module"), component: text("component"), name: text("name"), def: text("def"), line: Routes.count_of(Value.field(value, "line")), tested: Routes.truthy(Value.field(value, "tested")), id: text("id"), alias: text("alias") }
 	}
 
 	found_from : Value -> Found
@@ -4443,7 +4459,7 @@ Routes := [].{
 			"migrationsIn" => Ok(Value.strs(Routes.migrations_in!(Value.str(arg(0)))))
 			"appModule" => {
 				input = arg(0)
-				Ok(Text(Routes.app_module({ jobs: Value.items(Value.field(input, "jobs")).map(Routes.found_from), actors: Value.items(Value.field(input, "actors")).map(Routes.found_from), tests: Value.items(Value.field(input, "tests")).map(Routes.found_from), migrations: Value.items(Value.field(input, "migrations")).map(Value.str), openapi: Value.str_or(Value.field(input, "openapi"), ""), jobs_package: Value.str_or(Value.field(input, "jobsPackage"), ""), middleware: Routes.maybe_text(Value.field(input, "middleware")), stories: Routes.truthy(Value.field(input, "stories")) })))
+				Ok(Text(Routes.app_module({ jobs: Value.items(Value.field(input, "jobs")).map(Routes.found_from), actors: Value.items(Value.field(input, "actors")).map(Routes.found_from), tests: Value.items(Value.field(input, "tests")).map(Routes.found_from), migrations: Value.items(Value.field(input, "migrations")).map(Value.str), openapi: Value.str_or(Value.field(input, "openapi"), ""), jobs_package: Value.str_or(Value.field(input, "jobsPackage"), ""), middleware: Routes.maybe_text(Value.field(input, "middleware")), stories: Routes.truthy(Value.field(input, "stories")), story_tests: Value.items(Value.field(input, "storyTests")).map(Routes.placed_from) })))
 			}
 			"clientMainModule" => {
 				input = arg(0)

@@ -47,7 +47,7 @@ rocx changes. Write the app's own notes outside that block.
   moved, the header too, `name?={…}`), prints each file and line it changed, then checks. Make by
   hand what it still names, with the message's new form; never bring a removed API back.
 - `rocx test`: the app's `expect`s, then its tests that do things (`Test.define`: requests, the
-  database), in its own server. Browser tests use packages/testing from Node; a browser test is
+  database) and its components' stories, each asked for as a page, in its own server. Browser tests use packages/testing from Node; a browser test is
   written once and runs in Chromium and in Gecko (`eachEngine`).
 - `rocx fmt <paths>`: formats `.roc` and `.rocx` files; `--check` only reports.
 - `rocx lsp`: a language server for `.rocx` files, for an editor (VS Code's extension starts it).
@@ -264,6 +264,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   init)` asks the server over HTTP (a page, headers, a file); `Test.visit!(who, path, init)` and
   `Test.send!(who, Api.x({}), arg)` do it as a browser named `who`, keeping its cookies (sign in
   once, then act as that person).
+- A component's `<story>` is a test: `rocx test` asks the server for each story's page, and one
+  that crashes or fails as it renders fails the run. To check what a story shows, give it a `test`,
+  a function over the page's HTML with `expect`s in it: `<story name="Signed in" test={|page| {
+  expect Dom.parse(page).contains(Named("button", "Sign out")) }}>`. The page is the story in the
+  app's layout. This is the way to test a component with signals, which `Html.to_str` can't render.
 - Inside a test, check with inline `expect`s. Their conditions are pure and can't use `?`: bind
   first (`page = Test.fetch!("/", {})?`, then `expect page.status == 200`). An `Err` returned fails
   the test too. The tests share one database, in the order rocx finds them.

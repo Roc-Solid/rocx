@@ -170,6 +170,22 @@ view! = |_|
 				--dev</code> writes them into the code).
 			</p>
 			<Code title={Sources.ui_callout.file} source={Sources.ui_callout.rocx} />
+			<p>
+				A story is a test too. <code>rocx test</code> starts the app's server and asks it for each
+				story's page: a story that crashes or fails as the server renders it fails the run. A story may
+				say what its page must have, with a <code>test</code>: a function given the page's HTML (the
+				story in the app's layout), checked with <code>expect</code>s. A false one is reported at its
+				line.
+			</p>
+			<Code
+				title="components/Nav.rocx"
+				source={"<story name=\"Signed in\" test={|page| {\n\texpect Dom.parse(page).contains(Named(\"button\", \"Sign out\"))\n}}>\n\t<Nav name=\"Acme\" email=\"ada@example.com\" />\n</story>"}
+			/>
+			<p>
+				The server renders the page and no browser opens it, so these tests are fast, and they don't
+				click anything: what a click does is a <a href={"${Paths.ecosystem_testing}#browser"}>browser
+				test</a>'s to check.
+			</p>
 			<p>The catalog lists every story in a sidebar:</p>
 			<ul>
 				<li>

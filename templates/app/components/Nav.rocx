@@ -3,8 +3,9 @@ import testing.Dom
 
 ## The bar across the top of every page: the app's name, linking home, and who is signed in, with
 ## their account and a way to sign out; or, signed out, a way to sign in. A pure component (`view`,
-## no `!`): markup made from its props and nothing else, so its stories need no server (a dev
-## build's catalog, /__rocx/stories) and a Roc `expect` can render it (below; `rocx test` runs them).
+## no `!`): markup made from its props and nothing else, so a Roc `expect` can render it (below).
+## Its stories are the ways it looks, in a dev build's catalog (/__rocx/stories), and tests too:
+## `rocx test` asks the server for each one's page, and a story's `test` says what that page has.
 Nav := [].{
 	view : { name : Str, email : Str } -> Html
 	view = |{ name, email }|
@@ -26,7 +27,9 @@ Nav := [].{
 		<Nav name="Acme" email="" />
 	</story>
 
-	<story name="Signed in">
+	<story name="Signed in" test={|page| {
+		expect Dom.parse(page).contains(Named("button", "Sign out"))
+	}}>
 		<Nav name="Acme" email="ada@example.com" />
 	</story>
 

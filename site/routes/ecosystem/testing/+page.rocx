@@ -211,6 +211,10 @@ view! = |_|
 		/>
 		<ul>
 			<li>
+				A component's <a href={"${Paths.tooling}#stories"}>stories</a> run after them: each story's page is
+				asked for, and a story's <code>test</code> checks its HTML.
+			</li>
+			<li>
 				<code>Api.x(params).send!(arg)</code> is answered in-process, by its route behind its middleware, its types
 				checked. <code>Test.fetch!(path, init)</code> asks the server itself over HTTP, for a page rendered, a file or
 				the headers.
@@ -392,9 +396,10 @@ view! = |_|
 		</p>
 		<p>
 			<code>Html.to_str</code> can't render a component with signals: its holes need the runtime. Test it
-			through its <a href={"${Paths.tooling}#stories"}>story</a>: <code>{"buildForTests(dir, { dev: true })"}</code>
-			serves each story as a page, at <code>{"storyPath(\"Counter\", \"At ten\")"}</code>, to fetch or open
-			in a tab.
+			through its <a href={"${Paths.tooling}#stories"}>story</a>. <code>rocx test</code> asks the app's
+			server for every story's page, and a story's <code>test</code> checks what the server rendered. To
+			click in it, <code>{"buildForTests(dir, { dev: true })"}</code> serves each story as a page, at
+			<code>{"storyPath(\"Counter\", \"At ten\")"}</code>, to fetch or open in a tab.
 		</p>
 
 		<Heading id="javascript">The JavaScript modules</Heading>

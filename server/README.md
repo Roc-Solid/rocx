@@ -1680,6 +1680,13 @@ Sessions := [].{
 }
 ```
 
+- **Stories are tests too (D-224).** In a dev build `App.tests` also lists every `<story>`, each
+  as `Test.story(name, path, check)`: the story's page (`/__rocx/stories/<id>`, the story in the
+  app's layout) asked of the server as a browser first asks for it. It fails on a 5xx (the story
+  crashed or failed as the server rendered it; a story of a page that isn't there answers 404, and
+  passes) and on each false `expect` of the story's `test`, a function given the page's HTML:
+  `<story name="Signed in" test={|page| { expect page.contains("Sign out") }}>`. An app whose
+  only tests are its stories has the plugin too.
 - **What a test reaches.** `Api.x(p).send!(arg)` is answered in-process, by its route behind its
   middleware, as a handler's call is (D-103), with the test's request's headers (no cookies).
   `Test.fetch!(path, init)` asks the server itself over HTTP (`Http.fetch!` at `Test.url!()`, where

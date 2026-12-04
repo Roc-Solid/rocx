@@ -196,7 +196,9 @@ rocx test
 
 builds the app and runs its Roc `expect`s: `components/Nav.rocx`'s render the bar and look for its
 links and buttons, `Accounts.roc`'s check `ago`. Put an `expect` beside any function or pure
-component. `rocx check` type-checks both halves of the app (the server, and the browser's), and
+component. Then it starts the app's server and asks it for each story's page: a story that crashes
+fails, and so does one whose `test` has a false `expect` (the bar's "Signed in" looks for its Sign
+out button). `rocx check` type-checks both halves of the app (the server, and the browser's), and
 `rocx check --sql` checks the SQL. A CI job can run all three.
 
 Under `rocx dev`, each component's `<story>` (two of the bar's, in `Nav.rocx`) is a page in a

@@ -445,10 +445,13 @@ test-rocx: server-host
 
 # `just test`'s second part: the web platform in Node and in both browser engines, and the site in
 # them, served by the native server. One file at a time: both build the web platform's host. First
-# the hosts' shared memory (web/memory, D-091), on this machine.
+# the hosts' shared memory (web/memory, D-091), on this machine. Last the site's stories, each a
+# test (`rocx test site`, D-224).
 test-web: server-host
     if command -v cargo >/dev/null; then cargo test -q --manifest-path web/memory/Cargo.toml; else RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo .tools/rust/cargo/bin/cargo test -q --manifest-path web/memory/Cargo.toml; fi
     ROC={{ roc }} node --test --test-concurrency=1 'web/test/*.test.mjs' 'site/test/*.test.mjs'
+    {{ rocx }} site prepare
+    {{ rocx }} test site
 
 # `just test`'s third part: the server platform; every package's tests (`package_tests`: its own,
 # as packages/testing's, posthog's and slack's are, and its example's, against an app each builds, as
