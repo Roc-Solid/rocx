@@ -1,0 +1,15 @@
+[package]
+name = "rocx-split"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Cuts an app's browser wasm into a main file and a chunk for each set of pages (D-226): the planner and the splitter, reading and writing wasm with code of its own."
+
+[lib]
+path = "src/lib.rs"
+
+# For trying the crate on a module by hand (`cargo run --release -- --help`); rocx itself calls
+# the library.
+[[bin]]
+name = "rocx-split"
+path = "src/main.rs"
