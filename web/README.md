@@ -1139,7 +1139,11 @@ with it byte for byte. An app's own build has no `render`. On a server, nothing 
   `<!--fallback-->`, `<!--loading-->`, `<!--errored-->` (`<!--errored:failed-->` once it has
   failed), and `<!--app-->` around an app that isn't a whole document.
 
-`renderToString({ path, headers, answers, regions, scripts })` returns `{ html, answers }`. Markup
+A browser's paged root (D-226) has no table to find the page by, so its render is given the number
+the server's document names: `renderToString({ page: Engine.pageOf(html) })`, which writes it on
+the bootstrap again (`data-page`).
+
+`renderToString({ path, headers, answers, regions, scripts, page })` returns `{ html, answers }`. Markup
 with `<html>` at its top is rendered as the server platform answers a page (`server.rs`'s
 `document`):
 
@@ -1147,7 +1151,8 @@ with `<html>` at its top is rendered as the server platform answers a page (`ser
 2. the `<Title>`'s `<title data-rocx>` and the `<Meta>`/`<Link>`/`<Style>` elements in `<head>`
    (below);
 3. just before `</body>`: the flash the page read (if it did), the answers script, the plugins'
-   scripts (`scripts`, by URL) and the bootstrap, with the build's id (`data-build`).
+   scripts (`scripts`, by URL) and the bootstrap, with the build's id (`data-build`) and the page's
+   number where the root said one (`data-page`).
 
 Any other markup is an app's range, `<!--app-->…<!--/app-->`, for `hydrate(container)`.
 `mount(container)` builds an app from nothing (the tests' profile app).
@@ -1303,6 +1308,29 @@ among them; the error page's code; §18's ids, kept for wasm splitting later; an
 of the endpoints that take a POST, for [forms](#forms-and-submissions), D-095). The build's id is also on every page's bootstrap, as
 `data-build`.
 
+**An app with two or more pages has a second root for the browser** (D-226): `Generated/Paged`, in
+the browser's copy alone, which `paged.roc` beside `main.roc` renders and the browser's wasm is
+built from (`rocx dev`, `rocx build`, `rocx check` and the tests' builds pick it:
+`Build.browser_program!`, test/repo.mjs's `browserProgram`). A phone builds `main.roc`, whose root
+is `Generated/Root`. The paged root has no table of the app's pages:
+
+- `Generated/Root` says each page's number as it picks the page (`Router.set_page!`, the server's;
+  the numbers are the route table's order, a dev build's stories one more, then each mounted tree's
+  pages), and the server writes it on the bootstrap: `data-page="17"`. A path no page has gets a
+  document that names none (`Router.no_page`).
+- `Generated/Paged` asks which page the document is (`Router.page!`, tracked as `location!` is) and
+  starts it from a list: a boxed function for each page, which answers the page's levels (each with
+  the key `Generated/Root` gives it) and its `meta` from the path, reading its own params from it.
+  A box erases what it holds, so what a page reaches is reached through its item alone: where a
+  build is cut by page (not built yet).
+- Its `Router.app!` table lists no pages, only `posts`, and, where the app mounts trees (D-167),
+  `trees` (each tree's path) and `tree` (which of them the root is of). The engine takes that as no
+  table: any path of the root's own tree may be a page (`nav::is_page`), which the server's answer
+  settles.
+- The engine keeps the number from the load (start.js hands it the bootstrap's `data-page`) and
+  from each navigation's document (`nav::page_of`, in `commit`, before what reads the location runs
+  again).
+
 As it hydrates the document, the runtime:
 
 - notes where the page is (`committed`). `Router.location!` reads it as a source, so what read it
@@ -1323,6 +1351,12 @@ these hold:
 - no `rel` containing `external`, and no `target` other than `_self`;
 - to this origin, under the base, at a path the route table has a page for (`nav::is_ours`);
 - not just to another hash on this page.
+
+Where the table lists no pages (a paged root's, D-226), any path at the origin under the base
+counts (but another mounted tree's). So a link to a path no page has is asked for as a page, and
+the server's 404 document, which is the app's, is rendered in place; and a link to a file or an
+endpoint is asked for too, then loaded by the browser when what answers isn't the app's document:
+one request more. `download`, `target`, `rel="external"` and `data-rocx-reload` skip that.
 
 `<html data-rocx-navigation="off">` turns it off. `"explicit"` limits it to links with
 `data-rocx-link`. `data-rocx-reload` on a link, a form, a form's button or an element around them
@@ -1392,7 +1426,8 @@ once it is done.
 
 ### Kept levels (phase 2)
 
-`Generated/Root` renders the root layout (the root computation: the document) around the levels
+`Generated/Root` (and `Generated/Paged`, the browser's root in an app with two or more pages, with
+the same keys) renders the root layout (the root computation: the document) around the levels
 below it. Each layout and the page is a **level**: a keyed part (`Html.switched`, the
 `{"t":"show"}` node), keyed by its file and its own params, on a memo of the location. A
 navigation makes anew the levels whose key changed and keeps the rest. The root runs again only

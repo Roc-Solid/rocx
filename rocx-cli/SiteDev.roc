@@ -15,6 +15,7 @@ import pf.Env
 import pf.File
 import pf.Stderr
 import pf.Time
+import Build
 import Dev
 import Fs
 import Hosts
@@ -158,7 +159,7 @@ SiteDev := [].{
 		}
 		Dev.web_host!(tools)?
 		wasm = Fs.join([out, "client", "static", "rocx", "app.wasm"])
-		Dev.roc_build!(tools, ["--target=wasm32", "--opt=dev", "--output=${wasm}.building", Fs.join([out, "client", "main.roc"])], "the browser's build")?
+		Dev.roc_build!(tools, ["--target=wasm32", "--opt=dev", "--output=${wasm}.building", Build.browser_program!(Fs.join([out, "client"]))], "the browser's build")?
 		match Hosts.server_host!(rocx, tools.target) {
 			Ok({}) => {}
 			Err(Failed(message)) => return Err(Failed("${Text.trim_end(message)}\nrocx site: the server's host didn't build"))

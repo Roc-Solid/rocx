@@ -321,7 +321,8 @@ Dev := [].{
 	## in build/client, a dev build's: its stories too), its problems said at their lines (a page and
 	## an endpoint at one path among them, D-172); its hand-written Roc refused where it calls
 	## `Html.source_text`; then the compiler `rocx dev` builds with type-checks the server's program
-	## (main.roc) and, for an app of pages, the browser's (build/client/main.roc), every report pointed
+	## (main.roc) and, for an app of pages, the browser's (build/client/main.roc, or paged.roc for an
+	## app with two or more pages: `Build.browser_program!`, D-226), every report pointed
 	## into the .rocx files. Exit 1 on an error (rocx build's, a call of `Html.source_text`, or the
 	## compiler's), 2 on warnings alone, 0 when all is well.
 	check_app! : List(Str), Str => Try({}, [Exit(I32)])

@@ -5,7 +5,9 @@
 // scripted server that serves them, slowly when told to, or refuses, redirects, crashes. A click on
 // a link to one of the app's pages, a handler's `navigate!`, back and forward render the next page
 // from its document, without a load; each opt-out is the browser's; whatever isn't an app document
-// of this build is loaded. Builds what it needs first (rocx, the host, the two wasms). Needs the
+// of this build is loaded. Run on each of the app's two roots (D-226): the paged root, what a browser
+// gets (no table of the app's pages: its document names the page), and the root with the table, a
+// phone's. Builds what it needs first (rocx, the host, the server half and the two wasms). Needs the
 // toolchain (`just setup`) and the browsers (browser.mjs).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -49,7 +51,21 @@ if (!skip) {
 	// app's pages: each document's bootstrap names its page, as the server half's root said it.
 	const program = browserProgram(join(out, "nav-client"));
 	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav.wasm")}`, ...renderBuildFlags(program, platform), program]);
+	// And the app from the root with the table (nav-client/main.roc, Generated/Root), which a phone
+	// builds and navigates by with the same engine: here in a browser's.
+	const tabled = join(out, "nav-client", "main.roc");
+	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav-tabled.wasm")}`, ...renderBuildFlags(tabled, platform), tabled]);
 }
+
+/** The app's two roots, each a wasm the suite runs on (D-226). `paged`: what a browser gets, the
+ * root with no table of the app's pages, started by the number its document names. `tabled`: the
+ * root with the table, a phone's, which says that number on the server (the server half's is this
+ * one) and must navigate as it did. They differ in one thing, which one test says: what a link to
+ * a path no page has, or to a file, does. */
+const ROOTS = [
+	{ name: "the paged root", wasm: "nav.wasm", paged: true },
+	{ name: "the root with the table", wasm: "nav-tabled.wasm", paged: false },
+];
 
 /** A machine slower than the ones these are measured on says so by ROCX_TIME_SCALE (CI sets 3):
  * the waits here, and the runtime's rest before a hover prefetches (`Engine.REST`, 65 ms, in
@@ -123,14 +139,14 @@ function liveServer() {
  * its note: `away` with a redirect to A (`x-rocx-redirect`), `refuse` with a 409, any other with
  * itself; one to `/nowhere`, a path no endpoint has, with a 303 to A, as a browser's post gets.
  */
-async function navSite({ base = "/" } = {}) {
+async function siteOf({ base = "/", wasm = "nav.wasm" } = {}) {
 	const server = await Engine.load(readFileSync(join(out, "nav-server.wasm")));
 	const dir = mkdtempSync(join(tmpdir(), "rocx-nav-"));
 	const files = join(dir, base, "rocx");
 	mkdirSync(files, { recursive: true });
 	cpSync(join(web, "start.js"), join(files, "start.js"));
 	cpSync(join(web, "engine.js"), join(files, "engine.js"));
-	cpSync(join(out, "nav.wasm"), join(files, "app.wasm"));
+	cpSync(join(out, wasm), join(files, "app.wasm"));
 	// The links stay where they are as the page scrolls, so a click on one doesn't scroll it.
 	writeFileSync(join(dir, base, "nav.css"), "nav { position: fixed; top: 0; right: 0; width: 12em; font-size: 8px } .tall { height: 3000px } .progress.on { height: 2px; background: blue }");
 	const site = { asked: [], posted: [], rules: {}, held: {}, live: liveServer(), base, dir: join(dir, base), regionsRead: false, renders: 0 };
@@ -205,7 +221,9 @@ async function navSite({ base = "/" } = {}) {
 	return site;
 }
 
-eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
+for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip, parallel: true }, (engine) => {
+	/** The app served, its browser's wasm this root's. */
+	const navSite = (options = {}) => siteOf({ ...options, wasm: root.wasm });
 	let browser;
 	before(async () => {
 		browser = await launchEngine(engine);
@@ -345,7 +363,7 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 		}
 	});
 
-	test("what isn't a navigation in place stays the browser's: modifier keys, a target, download, rel=external, another origin, a path no page has, a file, a place on this page, and <html data-rocx-navigation=\"off\">", async () => {
+	test("what isn't a navigation in place stays the browser's: modifier keys, a target, download, rel=external, another origin, a place on this page, and <html data-rocx-navigation=\"off\">; a path no page has and a file too by the table; with no table (D-226), the path is asked for as a page and its 404 rendered in place, and a file asked for so is then the browser's to load", async () => {
 		const site = await navSite();
 		try {
 			const tab = await open(site, "/");
@@ -374,8 +392,8 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 				[".to-download", {}],
 				[".to-external", {}],
 				[".to-elsewhere", {}],
-				[".to-nowhere", {}],
-				[".to-file", {}],
+				// By the table, neither is a page of the app's; with none (D-226), both are asked for (below).
+				...(root.paged ? [] : [[".to-nowhere", {}], [".to-file", {}]]),
 				[".to-below", {}],
 				[".to-top", {}],
 			]) {
@@ -401,11 +419,48 @@ eachEngine("navigation in place", { skip, parallel: true }, (engine) => {
 			await plain.wait("location.hash === ''");
 			assert.equal(await kept(plain), true, "back from it: the browser's too");
 			assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), []);
-			// A path no page has: loaded, the app's 404 page.
+			if (!root.paged) {
+				// A path no page has, by the table: loaded, the app's 404 page.
+				await plain.click(".to-nowhere");
+				await plain.wait("location.pathname === '/nowhere' && window.mark === undefined && window.ready", 5000);
+				assert.equal(await plain.eval("document.querySelector('.error h1').textContent"), "404");
+				assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), ["load /nowhere"]);
+				assert.deepEqual(plain.errors, []);
+				await plain.close();
+				await tab.close();
+				return;
+			}
+			// A path no page has (D-226): the browser's root has no table of the app's pages, so a link at
+			// the app's origin is asked for as a page is. The server's 404 is the app's document, naming no
+			// page: the error page, rendered in place, with one request and no load.
+			site.asked.length = 0;
+			await plain.eval("window.heard = []");
 			await plain.click(".to-nowhere");
-			await plain.wait("location.pathname === '/nowhere' && window.mark === undefined && window.ready", 5000);
+			await plain.wait("location.pathname === '/nowhere' && document.querySelector('.error h1') && window.heard.includes('navigated /nowhere')", 5000);
+			assert.equal(await kept(plain), true, "no load");
 			assert.equal(await plain.eval("document.querySelector('.error h1').textContent"), "404");
-			assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), ["load /nowhere"]);
+			assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), ["navigate /nowhere"]);
+			assert.deepEqual(await plain.eval("window.heard"), ["navigate /nowhere", "navigated /nowhere"]);
+			// The root layout stayed, and where the app is follows; back is in place too, the home page again.
+			assert.equal(await plain.eval("document.querySelector('footer.at').textContent"), "/nowhere");
+			await plain.eval("history.back()");
+			await plain.wait("location.pathname === '/' && document.querySelector('.home h1') && !document.querySelector('.error')");
+			assert.equal(await kept(plain), true, "back from it, in place");
+			// The same path loaded is the same page.
+			const loaded = await browser.page();
+			await loaded.beforeEachDocument(HEARD);
+			await loaded.goto(`${site.url}/nowhere`);
+			await loaded.wait("window.ready", 5000);
+			assert.equal(await loaded.eval("document.querySelector('.error h1').textContent"), "404");
+			assert.equal(await loaded.eval("document.querySelector('script[data-rocx][data-page]')"), null, "a path no page has: its document names no page");
+			assert.deepEqual(loaded.errors, []);
+			await loaded.close();
+			// A file (D-226): asked for as a page, and what answers isn't the app's document, so the browser
+			// loads it: one request more than the load alone.
+			site.asked.length = 0;
+			await plain.click(".to-file");
+			await plain.wait("location.pathname === '/nav.css' && window.mark === undefined", 5000);
+			assert.deepEqual(site.asked.filter(({ url }) => url === "/nav.css").map(({ navigate }) => (navigate ? "navigate" : "load")), ["navigate", "load"]);
 			assert.deepEqual(plain.errors, []);
 			await plain.close();
 			await tab.close();

@@ -327,7 +327,7 @@ test("Root: the page at where it is, as levels (D-040): the root layout, its <Er
 	assert.match(root, /^import pf\.Html\nimport pf\.Router\nimport pf\.Solid\nimport pf\.Server\nimport pf\.Errored\nimport pf\.HttpStatusCode\nimport BlogLayout\nimport BlogNewPage\nimport BlogSlugPage\nimport RootError\nimport RootLayout\nimport RootPage\n\nRoot := \[\]\.\{$/m, "the component route files; no endpoint");
 	assert.match(
 		root,
-		/\tview! : \(\) => Html\n\tview! = \|\| \{\n\t\tRouter\.app!\(\{ build: Root\.build, dev: Bool\.False, routes: Root\.routes \}\)\n\t\troute! = Solid\.create_memo!\(\|\| Root\.route\(Router\.location!\(\)\.path\)\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Root\.meta\(route!\(\)\)\)\n\t\tRouter\.set_page!\(Root\.number\(route!\(\)\)\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Root\.guarded!\(\[Root\.level!\(route!, meta!, 1\)\]\)\] \}\)\)\n\t\}/,
+		/\tview! : \(\) => Html\n\tview! = \|\| \{\n\t\tRouter\.app!\(\{ build: Root\.build, dev: Bool\.False, routes: Root\.routes \}\)\n\t\troute! = Solid\.create_memo!\(\|\| Root\.route\(Router\.location!\(\)\.path\)\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Root\.meta\(route!\(\)\)\)\n\t\tRouter\.set_page!\(Root\.number\(Solid\.untrack!\(route!\)\)\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Root\.guarded!\(\[Root\.level!\(route!, meta!, 1\)\]\)\] \}\)\)\n\t\}/,
 		"the app first, for the runtime; the route a memo of the location, the page's meta one of the route (computed once a navigation, in one place); the page's number said (D-226: the app has more than one page); the root layout given no params and the meta, the levels below it inside its <Errored>",
 	);
 	// The page's number (D-226), in the order of the route table, for the browser's paged root: the
@@ -441,7 +441,7 @@ test("Paged (D-226): the browser's root for an app with two or more pages: no ta
 	assert.deepEqual([...paged.matchAll(/^\t\t# (\S+) \(routes\//gm)].map((match) => match[1]), ["/blog/new", "/", "/blog/[slug]"]);
 	assert.match(paged, /\tpage : At -> Page\n\tpage = \|at\|\n\t\tmatch List\.get\(Paged\.pages, at\.number\) \{\n\t\t\tOk\(found\) => Box\.unbox\(found\)\(at\.path\)\n\t\t\tErr\(_\) => Paged\.missing\(at\.path\)\n\t\t\}\n/, "the page the document names, or the error page");
 	assert.match(paged, /\tmissing : Str -> Page\n\tmissing = \|path\| \{\n\t\t\{\n\t\t\tlevels: \[\n\t\t\t\t\{ key: "404 \$\{path\}", make: Box\.box\(\|_\| Paged\.failed\(404, "nothing at \$\{path\}"\)\) \},\n\t\t\t\],\n\t\t\}\n\t\}\n/, "no page: the error page, keyed as Root keys it");
-	assert.match(paged, /\tlast : Box\(Str -> Page\)\n\tlast = Box\.box\(\n\t\t\|_\| \{\n\t\t\t\{\n\t\t\t\tlevels: \[\n\t\t\t\t\t\{ key: "rocx:pages from 0", make: Box\.box\(\|_\| Html\.empty\(\)\) \},\n\t\t\t\t\],\n\t\t\t\}\n\t\t\},\n\t\)\n/, "what ends the list names it, and the number of its first page");
+	assert.match(paged, /\tlast : Box\(Str -> Page\)\n\tlast = Box\.box\(\n\t\t\|_\| \{\n\t\t\t\{\n\t\t\t\tlevels: \[\n\t\t\t\t\t\{ key: "rocx:pages, and nothing after them", make: Box\.box\(\|_\| Html\.empty\(\)\) \},\n\t\t\t\t\],\n\t\t\t\}\n\t\t\},\n\t\)\n/, "what ends the list names one text, which the splitter finds the list by (split/'s pages::MARKER)");
 	assert.match(paged, /\tkey : At, U64 -> Str\n\tkey = \|at, depth\| \{\n\t\tlevels = Paged\.page\(at\)\.levels\n\t\tmatch List\.get\(levels, depth\) \{\n\t\t\tOk\(level\) => level\.key\n/);
 	assert.match(paged, /\tlevel! : \(\(\) => At\), U64 => Html\n\tlevel! = \|at!, depth\| Html\.switched\(\|\| Ok\(Paged\.key\(at!\(\), depth\)\), \|\| Paged\.made!\(at!, depth\), Html\.empty\(\)\)\n/, "a keyed part, as Root's level is");
 	assert.match(paged, /\tmade! : \(\(\) => At\), U64 => Html\n\tmade! = \|at!, depth\|\n\t\tmatch List\.get\(Paged\.page\(at!\(\)\)\.levels, depth\) \{\n\t\t\tOk\(level\) => Box\.unbox\(level\.make\)\(\{ below: \[Paged\.level!\(at!, depth \+ 1\)\] \}\)\n\t\t\tErr\(_\) => Html\.empty\(\)\n\t\t\}\n/);
@@ -491,7 +491,8 @@ test("Paged (D-226): the browser's root for an app with two or more pages: no ta
 	// table says where the trees are and which it is, for the browser to load another tree's page.
 	const tree = pagedModule(table, { sources, first: 7, mounted: [["admin", "jobs"], ["admin", "db"]], tree: 1 });
 	assert.match(tree, /\t\tmatch \(if \(at\.number < 7\) Err\(OutOfBounds\) else List\.get\(Paged\.pages, at\.number - 7\)\) \{\n/);
-	assert.match(tree, /\{ key: "rocx:pages from 7", make: /);
+	assert.match(tree, /\{ key: "rocx:pages of a mounted tree, from 7", make: /, "another text than the app's own list's, with its first number");
+	assert.doesNotMatch(tree, /rocx:pages, and nothing after them/, "the splitter finds one list by that text: the app's own");
 	assert.deepEqual(told(tree), { posts: ["/api/blog/[slug]"], trees: [["admin", "jobs"], ["admin", "db"]], tree: 1 });
 	assert.deepEqual(told(pagedModule(table, { sources, mounted: [["admin", "jobs"]] })), { posts: ["/api/blog/[slug]"], trees: [["admin", "jobs"]] }, "the app's own root: no tree of its own");
 });
@@ -795,7 +796,7 @@ test("rocx generate --client, for an app of component pages: the browser's main.
 		assert.equal(readFileSync(join(out, "main.roc"), "utf8"), main, "main.roc as it was");
 		const twoRoot = readFileSync(join(out, "Generated", "Root.roc"), "utf8");
 		assert.equal(twoRoot, readFileSync(join(dir, "app", "Generated", "Root.roc"), "utf8"), "Root: the same in both copies");
-		assert.match(twoRoot, /\t\tRouter\.set_page!\(Root\.number\(route!\(\)\)\)\n/);
+		assert.match(twoRoot, /\t\tRouter\.set_page!\(Root\.number\(Solid\.untrack!\(route!\)\)\)\n/);
 		assert.match(twoRoot, /\t\t\tPageOld => 0\n\t\t\tPageRoot => 1\n\t\t\tMissing\(_\) => Router\.no_page\n/);
 		const pagedRoot = readFileSync(join(out, "Generated", "Paged.roc"), "utf8");
 		assert.deepEqual([...pagedRoot.matchAll(/^\t\t# (\S+) \(routes\//gm)].map((match) => match[1]), ["/old", "/"], "its list in the order of Root's numbers");
@@ -1476,17 +1477,17 @@ test("mounts (D-167): a package's tree written under Generated/<Tree>/, the app'
 		// the tree's, whose list starts at its first number, and each table says where the tree is
 		// and which root it is of, so a link from one to the other is the browser's to load.
 		assert.match(rootModule, /\t\t\tPageRoot => 0\n\t\t\tMissing\(_\) => Router\.no_page\n/);
-		assert.match(read("my-app/Generated/AdminHello/Root.roc"), /\t\tRouter\.set_page!\(Root\.number\(route!\(\)\)\)\n[\s\S]*\t\t\tPageOther => 1\n\t\t\tPageRoot => 2\n\t\t\tMissing\(_\) => Router\.no_page\n/);
+		assert.match(read("my-app/Generated/AdminHello/Root.roc"), /\t\tRouter\.set_page!\(Root\.number\(Solid\.untrack!\(route!\)\)\)\n[\s\S]*\t\t\tPageOther => 1\n\t\t\tPageRoot => 2\n\t\t\tMissing\(_\) => Router\.no_page\n/);
 		assert.ok(!existsSync(join(root, "my-app/Generated/Paged.roc")) && !existsSync(join(root, "my-app/Generated/AdminHello/Paged.roc")), "no paged root in the app's own folder");
 		const paged = read("my-app/build/client/Generated/Paged.roc");
 		assert.match(paged, /import AdminHello\/Paged as AdminHelloPaged/);
 		assert.match(paged, /tree! = Solid\.create_memo!\(\|\| Paged\.tree\(Router\.location!\(\)\.path\)\)\n\t\tif \(tree!\(\) == "AdminHello"\) \{\n\t\t\tAdminHelloPaged\.view!\(\)\n\t\t\} else \{\n\t\t\tPaged\.own!\(\)/);
-		assert.match(paged, /\{ key: "rocx:pages from 0", make: /);
+		assert.match(paged, /\{ key: "rocx:pages, and nothing after them", make: /);
 		assert.match(paged, /^\troutes = "\{\\"posts\\":\[\],\\"trees\\":\[\[\\"admin\\",\\"hello\\"\]\]\}"$/m, "the app's own: the tree's path, and no tree of its own");
 		const treePaged = read("my-app/build/client/Generated/AdminHello/Paged.roc");
 		assert.deepEqual([...treePaged.matchAll(/^\t\t# (\S+) \(routes\//gm)].map((match) => match[1]), ["/admin/hello/other", "/admin/hello"]);
 		assert.match(treePaged, /\t\tmatch \(if \(at\.number < 1\) Err\(OutOfBounds\) else List\.get\(Paged\.pages, at\.number - 1\)\) \{\n/);
-		assert.match(treePaged, /\{ key: "rocx:pages from 1", make: /);
+		assert.match(treePaged, /\{ key: "rocx:pages of a mounted tree, from 1", make: /);
 		assert.match(treePaged, /^\troutes = "\{\\"posts\\":\[\],\\"trees\\":\[\[\\"admin\\",\\"hello\\"\]\],\\"tree\\":0\}"$/m);
 		assert.match(read("my-app/build/client/paged.roc"), /^import Generated\/Paged\n/m);
 

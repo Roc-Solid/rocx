@@ -135,7 +135,7 @@ Help := [].{
 			],
 			options: [
 				[
-					{ flag: "--client OUT", what: "the browser's copy of the app too, into `OUT` (one app only): its endpoints without their handlers, `<NoHydration>`s without children, its `main.roc` and `static/rocx/` (start.js, the runtime, the stylesheet)" },
+					{ flag: "--client OUT", what: "the browser's copy of the app too, into `OUT` (one app only): its endpoints without their handlers, `<NoHydration>`s without children, its `main.roc` (and `paged.roc`, the browser's program for an app with two or more pages) and `static/rocx/` (start.js, the runtime, the stylesheet)" },
 					{ flag: "--dev", what: "the copy for `rocx dev`: the components' stories in it, the runtime not minified" },
 				],
 			],

@@ -145,11 +145,19 @@ Routes := [].{
 	paged_name : Str
 	paged_name = "Paged"
 
-	## What the last item of a paged root's list of pages names (D-226), with the number of the
-	## list's first page after it (`rocx:pages from 0`): how what cuts a build by page finds the
-	## list. Longer than the text Roc keeps inside a string's own three words, so it is the app's data.
+	## What the last item of the app's own list of pages names (D-226): how what cuts a build by
+	## page finds the list (split/'s `pages::MARKER`, the same text; the items before it are the
+	## pages, from 0). Longer than the eleven bytes Roc keeps inside a string's own words, so it is
+	## data the linker places.
 	pages_mark : Str
-	pages_mark = "rocx:pages from"
+	pages_mark = "rocx:pages, and nothing after them"
+
+	## What the last item of a mounted tree's list names (D-167, D-226), with the number of the
+	## list's first page after it (`… from 7`). Another text than `pages_mark`, and no part of it:
+	## the splitter looks for exactly one list, the app's own, and until it knows a tree's, the
+	## tree's pages stay in main.
+	tree_pages_mark : Str
+	tree_pages_mark = "rocx:pages of a mounted tree, from"
 
 	## The module rocx writes the app's program in.
 	app_name : Str
@@ -3123,6 +3131,9 @@ Routes := [].{
 		arms = |list| list.map(|arm| "\t\t\t${arm}")
 		# What says the page's number (D-226), in an app with two or more: the server's root says it to
 		# the host (`Router.set_page!`), which writes it on the document for the browser's paged root.
+		# `view!` reads the route for it once (`untrack!`): the root is kept across navigations, and a
+		# read of the memo in its body would have it run again at each (in a browser or on a phone,
+		# where saying the number does nothing).
 		number_arms =
 			pages
 				.map_with_index(|page, i| "${if (page.params.is_empty()) tag_of(page) else "${tag_of(page)}(_)"} => ${(first_number + i).to_str()}")
@@ -3240,6 +3251,12 @@ Routes := [].{
 					.concat(["\t\t\t},", "\t\t),"])
 			}
 		page_got = if (first_number == 0) "List.get(${name}.pages, at.number)" else "(if (at.number < ${first_number.to_str()}) Err(OutOfBounds) else List.get(${name}.pages, at.number - ${first_number.to_str()}))"
+		# The app's own list, or a mounted tree's (D-167), which is told which tree it is of.
+		own_list =
+			match told.tree {
+				Some(_) => Bool.False
+				None => Bool.True
+			}
 		# With a meta, whose type is the app's own, the types are left to the compiler.
 		typed_as = |annotation| if (metas) [] else [annotation]
 		paged_middle =
@@ -3295,13 +3312,23 @@ Routes := [].{
 				.concat([
 					"\t}",
 					"",
-					"\t## The list's last item, which nothing calls. It names `${Routes.pages_mark}` and the number of the",
-					"\t## list's first page: what cuts the build by page finds the list by it, and the items before it",
-					"\t## are the pages.",
 				])
+				.concat(
+					if own_list {
+						[
+							"\t## The list's last item, which nothing calls. It names one text: what cuts the build by page",
+							"\t## finds the list by it, and the items before it are the pages, from 0.",
+						]
+					} else {
+						[
+							"\t## The list's last item, which nothing calls. It names a text, and the number of the list's",
+							"\t## first page: what cuts a build by page can find a mounted tree's list by it (D-167).",
+						]
+					},
+				)
 				.concat(typed_as("\tlast : Box(Str -> Page)"))
 				.concat(["\tlast = Box.box(", "\t\t|_| {"])
-				.concat(page_record("\t\t\t", table.error, [level_of(Text.json_string("${Routes.pages_mark} ${first_number.to_str()}"), "|_| Html.empty()")]))
+				.concat(page_record("\t\t\t", table.error, [level_of(Text.json_string(if (own_list) Routes.pages_mark else "${Routes.tree_pages_mark} ${first_number.to_str()}"), "|_| Html.empty()")]))
 				.concat([
 					"\t\t},",
 					"\t)",
@@ -3425,7 +3452,7 @@ Routes := [].{
 				])
 				.concat(if (paged) ["\t\tat! = Solid.create_memo!(|| { number: Router.page!(), path: Router.location!().path })"] else ["\t\troute! = Solid.create_memo!(|| Root.route(Router.location!().path))"])
 				.concat(if (!metas) [] else if (paged) ["\t\tmeta! = Solid.create_memo!(|| ${name}.page(at!()).meta)"] else ["\t\tmeta! = Solid.create_memo!(|| Root.meta(route!()))"])
-				.concat(if (numbered and !paged) ["\t\tRouter.set_page!(Root.number(route!()))"] else [])
+				.concat(if (numbered and !paged) ["\t\tRouter.set_page!(Root.number(Solid.untrack!(route!)))"] else [])
 				.concat(["\t\t${top}", "\t}", ""])
 				.concat(if (paged) paged_middle else root_middle)
 				.concat([

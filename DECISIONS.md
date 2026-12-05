@@ -14861,8 +14861,9 @@ document looks like.
 **(b).** It reads and writes wasm with code of its own, no crate: the relocations make that small.
 Every index and address in the code is a five-byte field a relocation points at (87,934 of them
 in the 50-page app, none shorter), so moving a function is copying its bytes and writing those
-fields again, with no instruction decoder. And main never calls a moved function directly (0
-calls, against 37,781 from chunks into main): what the roots reach is main by definition.
+fields again, with no instruction decoder. Main called no moved function directly in the builds
+measured (0 calls, against 37,781 from chunks into main), since what the roots reach is main by
+definition; the design doesn't depend on it (a direct call into another file is rewritten, below).
 
 *Binaryen after the split.* The compiler runs it over a whole module; the pieces would need it
 run over each.
@@ -14887,7 +14888,8 @@ run over each.
   app is built as today, from `Generated/Root.roc`, which is what it was to the byte. In an app
   with two or more, the server's own program and the phones' are built as today too, from a
   `Generated/Root.roc` that gains one line and the function it calls: as it picks the page, it says
-  the page's number (`Router.set_page!(Root.number(route!()))`). The browser's copy of such an
+  the page's number (`Router.set_page!(Root.number(Solid.untrack!(route!)))`: the route read once,
+  so the root, which is kept across navigations, doesn't come to depend on it). The browser's copy of such an
   app has a second root beside it, `Generated/Paged.roc`, and a second program, `paged.roc`, which
   the browser's wasm is built from; `main.roc` stays what a phone builds.
 - **The numbers.** The app's own pages in the route table's order, from 0; then a dev build's
@@ -14970,41 +14972,58 @@ run over each.
   (`"trees":[["admin","jobs"]],"tree":0`).
 - **How the splitter finds the pages.** By the list, with no marker in the app. The list's last
   item, `Paged.last`, is a boxed function nothing calls, whose body names one string,
-  `rocx:pages from 0`: the mark, then the number of the list's first page (longer than the eleven
-  bytes Roc keeps inside a string's own words, so it is data the linker places). The splitter
-  finds the string, the function that refers to it, the static callable that points at the
-  function, and the list that ends with it: the items before it are the pages, in order, from
-  that number. An app with mounted trees has a list for each root, found the same way; a splitter
-  that knows only the app's own (`from 0`) leaves a tree's pages in main, which is correct and
-  not yet split. The spike measured this shape for the pages themselves (a list of
-  pointers, each to a static callable, each naming its function's place in the table); the last
-  item is the same shape and is not built yet. (The debug build's line numbers, tried first, give
-  a specialized build's closures no line.)
+  `rocx:pages, and nothing after them` (`pages::MARKER` in `split/`; longer than the eleven bytes
+  Roc keeps inside a string's own words, which never reach the data, so it is data the linker
+  places). The splitter finds the one data object that holds the string, the function that
+  refers to it, the static callable that points at the function, and the list that ends with
+  it: the items before it are the pages, in order, from 0. A mounted tree's list ends the same
+  way with another text, which holds the number of its first page
+  (`rocx:pages of a mounted tree, from 7`): the splitter looks for the app's own list alone, so
+  until it reads a tree's too, a tree's pages stay in main, which is correct and not yet split.
+  The spike measured this shape for the pages themselves (a list of pointers, each to a static
+  callable, each naming its function's place in the table). (The debug build's line numbers,
+  tried first, give a specialized build's closures no line.)
 - **What it is built from.** `roc build --target=wasm32 --opt=size --specialize=yes` with the
   fork's flag that keeps the relocations, on the host with the engine's features the app uses
   (D-087), as today. A specialized build that fails, fails the build, with what the compiler
   said, as it does today: the browser's build has no boxy fallback, and none is added.
 - **The planner.** The roots are the module's exports and every function of the host. An entry is
   a page's item of the list, with its static callable. Main is what the roots reach without
-  passing an entry, and what every page reaches. Every other function and data object goes to
-  the chunk of the exact set of pages that reach it. Then chunks are merged until a page loads
-  main and at most three chunks: the pair whose merging makes pages load the fewest bytes they
-  don't need goes first, and a chunk under 2 KB is always merged. A piece joins main only when at
-  least half the pages reach it. (The spike let any small piece fall into main when that was
-  cheapest; in the made-up app, whose pages share words, that was 38 bytes raw a page of main.)
+  passing an entry, and what every page reaches. Every other function and data object is in the
+  piece of the exact set of pages that reach it. A small piece joins main only when at least
+  half the pages reach it, and that is judged of each piece before any are merged: judged after,
+  small pieces merged together soon have half the pages between them, and main grew 128 bytes
+  raw a page. Then the pieces are merged into chunks until a page loads main and at most three
+  chunks: the pair whose merging makes pages load the fewest bytes they don't need goes first,
+  and a chunk under 2 KB is always merged. The 2 KB is an estimate from sizes (a quarter of its
+  code, a third of its data, as brotli does on the builds measured): the splitter has no
+  compressor. (The spike let any small piece fall into main when that was cheapest; in the
+  made-up app, whose pages share words, that was 38 bytes raw a page of main.)
 - **The splitter.** One table: a moved function keeps the slot it has, since data holds slots as
-  numbers; a function called from another chunk that has no slot gets one appended. Main's element
+  numbers; a function called from another file that has no slot gets one appended. Main's element
   segment lists only main's functions; each chunk writes its own into the table as it is
   instantiated, and its data into memory at the addresses it had (active segments). A chunk
-  imports main's memory, table, globals and the functions it calls, by name; a call from one
-  chunk into another goes through the table. There are no placeholders: a slot whose chunk isn't
-  loaded is empty. Before it writes anything the splitter proves the plan: every relocation in a
-  chunk points into main, the chunk itself, or a chunk that every page loading this one loads too.
-  A plan that fails is a bug in rocx, and the build fails.
+  imports main's memory, table, globals and the functions of main it calls, by name, from one
+  module, `main` (it is instantiated with `{ main: mainInstance.exports }`). A direct call from
+  one file into another (a chunk into a chunk, or main into a chunk, should one ever appear) is
+  rewritten where it is to the callee's slot and a `call_indirect`: the five-byte field holds
+  the constant. There are no placeholders: a slot whose chunk isn't loaded is empty.
+- **The proof.** Before it writes anything the splitter proves the plan, reading every
+  relocation again, and it proves it of the pieces, not of the merged chunks: every root is in
+  main; each page is among the pages of its own entries; every relocation in a function or a
+  data object points at one that the same pages, or more, may use (but main's own way in: what
+  everybody uses may hold a page's entry, which it follows only once that page's chunks are in);
+  and everything is in main, or in a chunk loaded by every page that may use it. So whatever a
+  page reaches from its entries is its to use, and is loaded. (Said of merged chunks, "a
+  relocation in a chunk points into main, the chunk itself, or a chunk that every page loading
+  this one loads too" fails on a correct plan: the docs site has 122 relocations from one chunk
+  into another that some page loading the first never loads, each in a piece that page never
+  runs.) A plan that fails is a bug in rocx, and the build fails.
 - **Files.** `rocx/app.wasm` is main, named and versioned as today (D-148). A chunk is
-  `rocx/chunk-<16 hex digits of its content's hash>.wasm`: the server already keeps a file of
-  that shape a year (`named_by_content`), and D-225's gzip copies are made of it as of any file.
-  `rocx/pages.txt` is the manifest: line N is page N's chunks.
+  `rocx/chunk-<16 hex digits>.wasm`, the digits its bytes' FNV-1a hash of 64 bits, as a
+  stylesheet's are: the server already keeps a file of that shape a year (`named_by_content`),
+  and D-225's gzip copies are made of it as of any file. `rocx/pages.txt` is the manifest: line
+  N is page N's chunks, their names with a space between and no `.wasm` (`chunk-… chunk-…`).
 - **Where in the build.** In `Static.browser!`, after the wasm is linked and before start.js is
   shaken: so `rocx build`, `rocx build --static` and the tests' builds all get it. `rocx dev`
   builds `paged.roc` unsplit with the dev backend: no chunks, no manifest.
@@ -15063,6 +15082,11 @@ run over each.
 - **These numbers had `wasm-opt -Oz` over each file.** Without it (the choice above) the files
   are about a sixth larger raw and, from whole modules, about the same compressed. Neither that nor
   the calls between files were timed beyond a first render (1.05 to 1.1 of an unsplit build's).
+- **The splitter's own files**, with no Binaryen pass (`split/`, on the spike's builds): main is
+  flat for the made-up app, 172.0, 171.1 and 171.3 KB at 10, 50 and 200 pages, and the median
+  first load 184.7, 185.5 and 188.8. The docs site: main 266.1 KB, the median first load 267.8,
+  the heaviest 403.0, in 19 chunks. examples/journal: 245.5, 249.5 and 276.3. Every page of
+  each, rendered from main and its own chunks alone, was the unsplit build's.
 - **A deploy changes most chunks.** A chunk holds addresses and table slots as numbers, so a
   change that moves main's data or adds a function to it changes most chunks' bytes, and their
   names. Only a build of the same sources gives the same files.
@@ -15074,8 +15098,10 @@ run over each.
   should build one boxy when asked is open.
 - **Never measured:** updates and memory (js-framework-benchmark), on a quiet machine; a
   phone's browser; a slow network, where four files instead of one may matter either way.
-- **In every app:** nothing in a one-page app's wasm: the engine's code for the page's number is
-  in the host's `nav` feature (D-087), which an app that doesn't navigate leaves out. start.js
+- **In every app:** nothing in a one-page app's wasm: its root neither says nor asks a page's
+  number, so the linker keeps neither hosted function, and what reads a navigation's document
+  for one is in the host's `nav` feature (D-087), which an app that doesn't navigate leaves out.
+  start.js hands the engine the bootstrap's `data-page` at the load (one more field). start.js
   gains the loader where the app has pages to load: under 1 KB (the spike's, which also waited
   for late chunks, was 0.9 KB).
 - `cli/host` gets its first code beyond the platform's own: the bootstrap builds one more crate.

@@ -17,7 +17,8 @@ right.
      │  rocx generate | dev | check | build        (rocx-cli/*.roc, on the CLI platform, cli/)
      ▼
   each .rocx as a .roc beside it, line for line; Generated/ (Routes, Paths, Api, Handlers,
-  App, Root, Styles); the browser's copy (main.roc, static/rocx/start.js, the stylesheet)
+  App, Root, Styles); the browser's copy (main.roc, static/rocx/start.js, the stylesheet; with
+  two or more pages, paged.roc and Generated/Paged, D-226)
      │                               │                               │
      │ roc build, native             │ roc build, wasm32             │ roc build, an archive
      ▼                               ▼                               ▼
@@ -215,7 +216,10 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 - **`rocx generate`**: the code alone. Each `.rocx` file's `.roc`, `Generated/`, and with
   `--client <out>` the browser's copy: `<out>/main.roc`, `<out>/static/rocx/start.js` and the
   stylesheet `styles-<hash>.css`. In the copy a `<NoHydration>` has no children, the names only it
-  used are gone, and an import of what only the server has is warned of.
+  used are gone, and an import of what only the server has is warned of. An app with two or more
+  pages has a second root there, `Generated/Paged.roc`, and a second program, `<out>/paged.roc`,
+  which the browser's wasm is built from (D-226, proposed: the document names its page, and the
+  browser's root has no table of the pages); `main.roc` is what a phone builds.
 - **`rocx dev`**: on each save, the code, then both programs with Roc's dev backend
   (`build/server`, `build/client/static/rocx/app.wasm`), the server restarted with `--dev`, open
   pages reloaded, and `rocx check --sql`'s checks of the app's SQL. `--android` builds the phone's
