@@ -2,7 +2,9 @@
 
 Each folder is one bug: the smallest program that shows it, a `repro.sh` that runs it (`ROC=…/roc
 ./repro.sh` picks the compiler), and a README that says it in one sentence, then like you're five,
-then what goes wrong, why, and the fix. `just compiler-bugs [tag]` runs every repro with the fork
+then what goes wrong, why, and the fix. One that upstream has no issue or pull request for has an
+`ISSUE.md` too: a short report for the maintainer to open there (its first line the title), with a
+one-file repro where there is one, the compiler it was run with and what that compiler printed. `just compiler-bugs [tag]` runs every repro with the fork
 rocx builds with and with a nightly of upstream's (the newest, or the one named), and says which of
 the fork's fixes upstream has.
 
@@ -90,6 +92,17 @@ upstream fixed some its own way.
 - **Open on both (2):** `rigid-row-rematch` and `unboxed-model-constant-specialize`.
 - **Not compared (2):** `interpreted-function-constant` and `stored-image-32-bit-host` show only
   with a compiler built as wasm, which the fork alone builds.
+
+What upstream has been told (roc-lang/roc, looked up on 2026-12-05): `captured-type-error` is
+its issue 13706, `inline-expect-location` its issue 11840, `weak-value-constant-instance` its
+issue 13688 (another reporter's; `unboxed-model-constant-specialize` is probably its
+`--opt=speed` row), and `json-to-str-try-nominal` its draft pull request 13365. The other ten of
+the fifteen that still fail there have neither, and each has an `ISSUE.md`, run with
+nightly-2026-11-20-3b29392 and nightly-2026-12-04-d94aa74: `constant-in-monomorphic-local` (a
+regression: the earlier nightly passes it), `effectful-closure-dec-default`,
+`endpoint-capture-boxy`, `nested-lambda-literal-default`, `nested-site-evidence-scope`,
+`replayed-use-shared-receiver`, `rigid-others-row`, `rigid-row-rematch`, `two-formats-one-where`
+(its `TwoFormats.roc` is the crash in one file) and `warm-cache-stale-slice`.
 
 Retired on 2026-11-30, as fixed on both upstream's main (nightly-2026-11-27-f79ae91, the pin's base)
 and the pin: `lambda-solve-specialize-wasm` (specializing crashed when a function's closure was

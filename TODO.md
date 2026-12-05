@@ -111,6 +111,9 @@ and what is parked, with why.
   (`fix-main-frame-call`, 0a605344a8), and `rocx-fixes-3`'s nested codec
   derivation (dc48e823c8) and `List.map` output item (159add67a5); the Try codecs, `List.map`'s
   in-place extraction, the inlined call's clone and the binding group's claim are upstream's now.
+  Ten of the bugs have no issue or pull request upstream yet: each has an `ISSUE.md`, a report
+  ready to open there (test/compiler-bugs/README.md says which, and what upstream has been told
+  of the others).
   Nothing is pushed from here. Its compiler is, as a binary (D-069): a release of this repository
   per pin, for CI and `just setup` without the fork, so a pin bump runs `just publish-roc-fork` and
   puts the SHA-256 it prints in the Justfile before it lands.
