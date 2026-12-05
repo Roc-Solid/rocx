@@ -288,6 +288,10 @@
 			["import charts.Format", "import charts.Heatmap"],
 			["<Heatmap data!="]
 		] },
+		{ "name": "charts_use_candles", "file": "site/Demos/CandleDemo.rocx", "picks": [
+			["import charts.CandleChart", "import charts.Candles", "import charts.Format"],
+			["<CandleChart data!="]
+		] },
 		{ "name": "virtual_use", "file": "site/Demos/RowsDemo.rocx", "picks": [
 			["import virtual.Rows", "import virtual.VirtualList"],
 			["<VirtualList count=", "{|row|", "</VirtualList>"]

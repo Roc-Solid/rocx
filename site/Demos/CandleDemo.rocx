@@ -1,0 +1,78 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+import charts.CandleChart
+import charts.Candles
+import charts.Format
+import Random
+
+## Three years of a made-up share's sessions, Acme's: the charts page's `<CandleChart>`, with a
+## purchase, a sale, a dividend and two reports marked on their days. Picking one says what it is
+## under the chart.
+CandleDemo := [].{
+
+	view! : {} => Html
+	view! = |{}| {
+		(picked!, set_picked!) = create_signal!("")
+		<div class="candles">
+			<CandleChart data!={sessions} marks!={marks} picked!={picked!} pick!={set_picked!} label="Acme's share price, by session" format={|price| Format.num(price, 2)} />
+			<p class="said">{tip_of(picked!())}</p>
+		</div>
+	}
+
+	<style>
+		.candles {
+			width: 100%;
+		}
+
+		.said {
+			margin: 0.4rem 0 0;
+			font-size: 0.9rem;
+			color: var(--soft, #666);
+		}
+	</style>
+}
+
+## Weekdays from 2023-12-04 for three years: each session's open where the last closed, its close a
+## step away, its high and low around them.
+sessions : List(Candles.Candle)
+sessions = {
+	var $seed = 11.U64
+	var $price = 42.0
+	var $out = []
+	var $day = 19_695.I64
+	while $day < 19_695 + 1_096 {
+		# 1970-01-01 was a Thursday: (day + 3) % 7 is 0 on a Monday.
+		if (($day + 3) % 7) < 5 {
+			move = Random.below($seed, 201)
+			reach = Random.below(move.seed, 60)
+			traded = Random.below(reach.seed, 40_000)
+			$seed = traded.seed
+			open = $price
+			close = Dec.max(5.0, open * (1.0 + (move.value.to_dec() - 98.0) / 4_000.0))
+			high = Dec.max(open, close) * (1.0 + reach.value.to_dec() / 4_000.0)
+			low = Dec.min(open, close) * (1.0 - reach.value.to_dec() / 4_500.0)
+			volume = 20_000.0 + traded.value.to_dec()
+			$out = $out.append({ day: $day, open: open, high: high, low: low, close: close, volume: volume, value: volume * close })
+			$price = close
+		}
+		$day = $day + 1
+	}
+	$out
+}
+
+## What the picked mark says, or how to pick one.
+tip_of : Str -> Str
+tip_of = |id|
+	match marks.find_first(|mark| mark.id == id) {
+		Ok(mark) => mark.tip
+		Err(_) => "Click a mark on the chart: it says what happened that day."
+	}
+
+marks : List(Candles.Mark)
+marks = [
+	{ id: "buy", day: 20_350, place: Below, glyph: "▲", color: "#12865a", tip: "The chief executive bought 20,000 shares." },
+	{ id: "sell", day: 20_640, place: Above, glyph: "▼", color: "#d23b3b", tip: "A director sold 5,000 shares." },
+	{ id: "dividend", day: 20_660, place: Foot, glyph: "D", color: "#d89b1c", tip: "A dividend of 1.20 a share: the last day to hold the shares for it." },
+	{ id: "results", day: 20_400, place: Rail, glyph: "", color: "#2f6fd6", tip: "The half year's results." },
+	{ id: "results-2", day: 20_590, place: Rail, glyph: "", color: "#2f6fd6", tip: "The third quarter's results." },
+]

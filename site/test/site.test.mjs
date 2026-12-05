@@ -741,6 +741,27 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.deepEqual(page.errors, []);
 	});
 
+	test("charts: the candle chart reads out its last session, goes by week, zooms (its range let go of), and picks a mark", async () => {
+		const page = await open("/ecosystem/charts");
+		const demo = '[data-demo="chart-candles"]';
+		const readout = `document.querySelector('${demo} .readout').textContent`;
+		const lit = (group) => page.eval(`[...document.querySelectorAll('${demo} [aria-label="${group}"] button[aria-pressed="true"]')].map((button) => button.textContent).join()`);
+		assert.match(await page.eval(readout), /^\d+ [A-Z][a-z]{2} \d{4}/, "the last session, read out");
+		assert.equal(await lit("Range"), "1Y", "a year shown, as the menu says");
+		await page.click(`${demo} [aria-label="Interval"] button:nth-child(2)`);
+		await page.wait(`${readout}.includes(" – ")`, 5000).catch(() => assert.fail("by week, a bar is a week"));
+		await page.click(`${demo} [aria-label="Zoom in (↑)"]`);
+		await page.wait(`![...document.querySelectorAll('${demo} [aria-label="Range"] button[aria-pressed="true"]')].length`, 5000).catch(() => assert.fail("zoomed, no range of the menu's is lit"));
+		await page.click(`${demo} [aria-label="Range"] button:last-child`);
+		await page.wait(`[...document.querySelectorAll('${demo} [aria-label="Range"] button[aria-pressed="true"]')].map((button) => button.textContent).join() === "All"`, 5000).catch(() => assert.fail("every session, as the menu says"));
+		const foot = await page.eval(`(() => { const mark = document.querySelector('${demo} .mark.foot'); mark.scrollIntoView({ block: "center" }); const box = mark.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return { tip: mark.title, on: hit === mark, hit: hit?.className ?? "" }; })()`);
+		assert.ok(foot.on, `the dividend's mark is on top where it is drawn (${foot.hit} is)`);
+		await page.click(`${demo} .mark.foot`);
+		await page.wait(`document.querySelector('${demo} .said').textContent.includes("dividend")`, 5000).catch(() => assert.fail("the mark clicked, picked"));
+		assert.ok(await page.eval(`Boolean(document.querySelector('${demo} .mark.foot.picked'))`), "and ringed");
+		assert.deepEqual(page.errors, []);
+	});
+
 	test("charts: each glides to other data and stops, Auto gives it more until pressed, bars, slices and dots come and go, and three looks restyle them", async () => {
 		const page = await open("/ecosystem/charts");
 		const demos = ["chart-bar", "chart-stacked", "chart-line", "chart-area", "chart-sparkline", "chart-donut", "chart-scatter", "chart-heatmap"];

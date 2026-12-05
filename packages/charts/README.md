@@ -1,7 +1,7 @@
 # charts
 
-Bar, stacked bar, line, stacked area, sparkline, donut, scatter and heatmap charts for Roc Solid
-apps, drawn as SVG. The server renders them into the page and the browser hydrates them like any
+Bar, stacked bar, line, stacked area, sparkline, donut, scatter, heatmap and candlestick charts
+for Roc Solid apps, drawn as SVG. The server renders them into the page and the browser hydrates them like any
 other component. When the data changes, a chart glides to it, a frame at a time; once it gets
 there, nothing runs.
 
@@ -35,9 +35,15 @@ import it as it is (`import charts.Format`).
 | `<DonutChart>` | `data! : () => List(DonutChart.Slice)`, `label`, `format`, `total`, `thickness`, `legend` |
 | `<ScatterChart>` | `data! : () => List(ScatterChart.Dot)`, `label`, `format_x`, `format_y` |
 | `<Heatmap>` | `data! : () => List(List(Dec))`, `rows`, `columns`, `label`, `format` |
+| `<CandleChart>` | `data! : () => List(Candles.Candle)`, `marks!`, `picked!`, `pick!`, `label`, `format`, `format_amount`, `format_change`, `note`, `words`, `range`, children |
 
 The arithmetic they draw with, for charts of your own, is `Scale`, `Band`, `Ticks`, `Path`,
-`Format`, `Ease` and `Keys`.
+`Format`, `Ease`, `Keys` and `Candles` (sessions as weeks and months, a range moved and zoomed,
+marks on their days, the candles' paths).
+
+`<CandleChart>` doesn't glide when its data changes, as the others do: it draws thousands of
+sessions as four paths, and a new one just appears. Its controls' words are English unless
+`words` gives others.
 
 ## On a phone
 
@@ -47,3 +53,8 @@ same engine as in the browser and glide the same way. The phone draws each `<svg
 attributes and the stylesheet. What it can't draw yet (gradients, clipping, a CSS `filter` such as
 Neon's glow) is left out. Each frame of a glide sends the whole drawing again, so a glide costs a
 few milliseconds a frame (`native/README.md`).
+
+`<CandleChart>` draws the same way: its candles are four paths, its menu, zoom buttons and marks
+are buttons. Reading a bar by pointing at it and dragging along the days follow the pointer over
+its plot (`on:pointermove.point`), and its width is measured (`on:viewport`); on a phone these are
+untried, and the buttons (‹ › ＋ −) move and zoom it either way.

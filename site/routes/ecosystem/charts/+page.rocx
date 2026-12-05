@@ -7,6 +7,7 @@ import ../../../Demos/ScatterDemo
 import ../../../Demos/StackDemo
 import ../../../Demos/SparkDemo
 import ../../../Demos/HeatDemo
+import ../../../Demos/CandleDemo
 import ../../../Ui/Code
 import ../../../Ui/Heading
 import ../../../Generated/Sources
@@ -20,7 +21,7 @@ import ../../../Ui/Demo
 ## they are styled, the modules the arithmetic is in, and the limits.
 meta = {
 	title: "Charts",
-	description: "Bar, stacked bar, line, stacked area, sparkline, donut, scatter and heatmap charts for Roc Solid apps, drawn as SVG: rendered on the server, hydrated in the browser, gliding to new data a frame at a time, and styled by custom properties.",
+	description: "Bar, stacked bar, line, stacked area, sparkline, donut, scatter, heatmap and candlestick charts for Roc Solid apps, drawn as SVG: rendered on the server, hydrated in the browser, gliding to new data a frame at a time, and styled by custom properties.",
 	toc: [
 		{ id: "install", label: "Installing it" },
 		{ id: "bar", label: "<BarChart>" },
@@ -31,6 +32,7 @@ meta = {
 		{ id: "donut", label: "<DonutChart>" },
 		{ id: "scatter", label: "<ScatterChart>" },
 		{ id: "heatmap", label: "<Heatmap>" },
+		{ id: "candles", label: "<CandleChart>" },
 		{ id: "moving", label: "How they move" },
 		{ id: "styling", label: "Styling, three ways" },
 		{ id: "modules", label: "The arithmetic" },
@@ -45,9 +47,9 @@ view! = |_|
 				kicker={[<>{"The ecosystem · "}</>, <code>packages/charts</code>]}
 				title="Charts that glide to their data, and then stop"
 			>
-				Eight SVG charts for a dashboard, a report or a live tally: bar, stacked bar, line, stacked area,
-				sparkline, donut, scatter and heatmap. The server renders them; the browser hydrates them like any component. When data
-				changes they glide to it, a frame at a time, then nothing runs. Every chart here is live: Randomize
+				Nine SVG charts for a dashboard, a report or a live tally: bar, stacked bar, line, stacked area,
+				sparkline, donut, scatter, heatmap, and candles for prices. The server renders them; the browser hydrates them like any component. When data
+				changes the first eight glide to it, a frame at a time, then nothing runs. Every chart here is live: Randomize
 				gives it new data, Auto (on from the start) does so every 3.3 seconds, and Neon, Blueprint and Paper
 				restyle it with CSS custom properties alone.
 			</PageHero>
@@ -383,6 +385,47 @@ view! = |_|
 				that cell's outline is drawn on top, so no neighbour covers it. A new value changes a cell's strength
 				(a custom property), and a CSS transition fades it to its new colour, so Roc runs no frames: the line
 				under the demo stays at zero.
+			</p>
+
+			<Heading id="candles">{"<CandleChart>"}</Heading>
+			<p>
+				Prices over time as candles, for a share, a currency or a commodity: each session's open, high, low and
+				close, with its volume or its value under them. Drag the chart (or press ← →) to move along the days, zoom
+				with ＋ − (or ↑ ↓), pick a range from the menu or type its days, and switch to weeks or months; pointing at
+				a bar reads its numbers out. Marks put events on their days, and clicking one picks it.
+			</p>
+		</NoHydration>
+		<Demo>
+			<div data-demo="chart-candles"><CandleDemo /></div>
+		</Demo>
+		<NoHydration>
+			<Code title={Sources.charts_use_candles.file} source={Sources.charts_use_candles.rocx} />
+			<TableWrap>
+				<table>
+					<thead><tr><th>Prop</th><th>Is</th></tr></thead>
+					<tbody>
+						<tr><td><code>{"data! : () => List(Candles.Candle)"}</code></td><td>The sessions, oldest first: <code>{"{ day, open, high, low, close, volume, value }"}</code>, <code>day</code> counted from 1970-01-01 (packages/time's <code>Date.to_days_since_epoch</code>), <code>volume</code> what changed hands and <code>value</code> what it was worth.</td></tr>
+						<tr><td><code>{"marks! : () => List(Candles.Mark)"}</code></td><td>Events on their days, none unless given: <code>{"{ id, day, place, glyph, color, tip }"}</code>. <code>place</code> is <code>Above</code> a bar's high, <code>Below</code> its low, a badge along the plot's <code>Foot</code>, or a dot on the <code>Rail</code> under it; a day with no session goes on the next one's bar.</td></tr>
+						<tr><td><code>{"picked! : () => Str"}</code>, <code>{"pick! : Str => {}"}</code></td><td>The mark picked (its <code>id</code>, ringed), and what clicking one calls.</td></tr>
+						<tr><td><code>label : Str</code></td><td>What the chart shows, for screen readers.</td></tr>
+						<tr><td><code>{"format : (Dec -> Str) ?? Format.short"}</code></td><td>A price as text: the axis and the readout.</td></tr>
+						<tr><td><code>{"format_amount : (Dec -> Str) ?? Format.short"}</code></td><td>A volume or a value as text.</td></tr>
+						<tr><td><code>{"format_change : (Dec -> Str) ?? CandleChart.signed"}</code></td><td>A bar's change from the close before, in percent: <code>+2.27%</code> unless given.</td></tr>
+						<tr><td><code>{"note : (Candles.Bar -> Str)"}</code></td><td>A word more about the bar read out (a market value, say), none unless given.</td></tr>
+						<tr><td><code>{"words : CandleChart.Words ?? CandleChart.english"}</code></td><td>The controls' words: the ranges' and intervals' names, the months', the readout's letters. Give your language's.</td></tr>
+						<tr><td><code>{"range : I64 ?? 365"}</code></td><td>How many days it shows at first; 0 for every session.</td></tr>
+						<tr><td><code>{"children : List(Html)"}</code></td><td>More controls, after its own: a switch of what <code>data!</code> gives, say.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				It draws a page of thousands of sessions fast: the candles that rose, those that fell and their wicks are
+				four SVG paths, so a frame of a drag rewrites four attributes, and under three pixels a bar is its wick
+				alone. Unlike the other charts it doesn't glide to new data: a new session just appears. Weeks start on
+				Monday and months on their first day (<code>Candles.bars</code>); <code>Candles</code> has the rest of the
+				arithmetic, for a chart of your own: <code>window</code>, <code>pan</code>, <code>zoom</code>,
+				<code>recent</code>, <code>draw</code>, <code>place</code>, and <code>date</code>, <code>iso</code> and
+				<code>from_iso</code> for its days.
 			</p>
 
 			<Heading id="moving">How they move</Heading>
