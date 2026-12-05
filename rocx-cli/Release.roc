@@ -13,9 +13,12 @@
 ## - `static/`, what it serves as files: the app's `static/`, and the browser's copy's (`rocx/`:
 ##   start.js, the wasm, the stylesheet), which wins where both have a file, as the
 ##   server's first `--static` does under `rocx dev`.
+##   Beside each of them that compresses, a gzip copy (`<name>.gz`, D-225), which the server sends
+##   a browser that takes gzip: nothing is compressed as it is served.
 ##
 ## It is run as `<out>/server --static <out>/static` (with PORT, DATABASE_URL, PUBLIC_URL…). The copy
 ## is made beside `out` and put in its place at the end: a build that fails leaves the one before.
+import pf.Cmd
 import pf.Env
 import pf.File
 import pf.Stderr
@@ -191,12 +194,59 @@ Release := [].{
 				}
 			}
 		}
+		# A gzip copy beside each file that compresses (D-225). Without a gzip to run, the build is
+		# made all the same, and the server sends the files as they are.
+		if !served.is_empty() {
+			zip_step = Term.begin!(styled, "static · gzip copies")
+			match Release.zip!(Fs.join([stage, "static"])) {
+				Ok(zipped) => Term.done_named!(zip_step, "static · gzip · ${Term.size(zipped.from)} → ${Term.size(zipped.to)}")
+				Err(NoGzip(why)) => {
+					Term.failed!(zip_step)
+					Term.warn!(styled, "no gzip copies of the files (${why}): the server sends them as they are")
+				}
+			}
+		}
 		Fs.delete_all!(asked.out)
 		match File.rename!(stage, asked.out) {
 			Ok({}) => {}
 			Err(CantRename(why)) => return Err(Failed(why))
 		}
 		Ok({ server: Fs.join([asked.out, "server"]), static: if (served.is_empty()) "" else Fs.join([asked.out, "static"]), target, engines: linked.engines, ms: Time.now_ms!() - started })
+	}
+
+	## Whether a file compresses, by its name: text, and wasm. A photo, a `woff2` font, a sound and a
+	## video are compressed already.
+	compresses : Str -> Bool
+	compresses = |path| {
+		name = Text.lower(Fs.basename(path))
+		[".wasm", ".js", ".mjs", ".css", ".html", ".svg", ".json", ".txt", ".xml", ".map", ".webmanifest", ".csv", ".ttf", ".otf"].any(|ending| name.ends_with(ending))
+	}
+
+	## A gzip copy (`<name>.gz`) beside each file under `dir` that compresses (`compresses`) and is
+	## smaller for it (D-225), by the system's `gzip` at its best, without the file's name and time
+	## in it (`-n`: the same file zips the same): the bytes of the files that have a copy, and of
+	## their copies.
+	zip! : Str => Try({ from : U64, to : U64 }, [NoGzip(Str)])
+	zip! = |dir| {
+		var $from = 0
+		var $to = 0
+		for file in Static.files_under!(dir).keep_if(Release.compresses) {
+			copy = "${file}.gz"
+			match Cmd.new("gzip").args(["-n", "-9", "-k", "-f", file]).output!() {
+				Ok(ran) if ran.code == 0 => {}
+				Ok(ran) => return Err(NoGzip("gzip failed: ${ran.stderr.trim()}"))
+				Err(CantStart(why)) => return Err(NoGzip("can't run gzip: ${why}"))
+			}
+			size = Release.bytes!(file)
+			zipped = Release.bytes!(copy)
+			if zipped < size {
+				$from = $from + size
+				$to = $to + zipped
+			} else {
+				Fs.delete!(copy)
+			}
+		}
+		Ok({ from: $from, to: $to })
 	}
 
 	## The bytes of a file, or of every file under a directory.
@@ -273,3 +323,10 @@ expect Release.imports_wasm("import pf.Server\nimport pf.Wasm\n")
 expect Release.imports_wasm("\timport pf.Wasm exposing [App]\n")
 expect !Release.imports_wasm("## import pf.Wasm, as a sample says\nimport pf.Server\n")
 expect !Release.imports_wasm("import pf.WasmLike\n")
+expect Release.compresses("/dist/static/rocx/app.wasm")
+expect Release.compresses("/dist/static/rocx/styles-0123456789abcdef.css")
+expect Release.compresses("/dist/static/Logo.SVG")
+expect !Release.compresses("/dist/static/photo.webp")
+expect !Release.compresses("/dist/static/fonts/text.woff2")
+expect !Release.compresses("/dist/static/rocx/app.wasm.gz")
+expect !Release.compresses("/dist/static/js")

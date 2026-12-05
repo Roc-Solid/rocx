@@ -9,8 +9,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { get as httpGet } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "./repo.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
 // D-158: the engine's page side.
@@ -320,6 +322,39 @@ describe("an app of components", { skip: appSkip }, () => {
 		const other = await fetch(`${server.url}/rocx/start.js`, { headers: { "if-none-match": '"0-0"' } });
 		assert.deepEqual([other.status, (await other.text()).length], [200, (await startJs.text()).length]);
 		assert.equal((await fetch(`${server.url}/rocx/${sheet}`, { headers: { "if-none-match": styles.headers.get("etag") } })).status, 304, "a file named by its content too");
+		// A file with a gzip copy beside it, as rocx build writes them (D-225): the copy to a request
+		// that takes gzip, the file to one that doesn't, each with a tag of its own and saying that
+		// the answer depends on what was asked. Read with node:http, which decodes nothing.
+		const raw = (path, headers) =>
+			new Promise((resolve, reject) => {
+				httpGet(`${server.url}${path}`, { headers }, (response) => {
+					const chunks = [];
+					response.on("data", (chunk) => chunks.push(chunk));
+					response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+				}).on("error", reject);
+			});
+		const words = "A file with a copy beside it. ".repeat(40);
+		writeFileSync(join(client, "static", "copied.txt"), words);
+		writeFileSync(join(client, "static", "copied.txt.gz"), gzipSync(words, { level: 9 }));
+		const zipped = await raw("/copied.txt", { "accept-encoding": "gzip, deflate, br" });
+		assert.deepEqual([zipped.status, zipped.headers["content-encoding"], zipped.headers["content-type"], zipped.headers.vary], [200, "gzip", "text/plain; charset=utf-8", "accept-encoding"]);
+		assert.ok(zipped.body.length < words.length / 4, `${zipped.body.length} bytes sent`);
+		assert.equal(gunzipSync(zipped.body).toString(), words);
+		const plain = await raw("/copied.txt", { "accept-encoding": "identity" });
+		assert.deepEqual([plain.status, plain.headers["content-encoding"], plain.headers.vary, plain.body.toString()], [200, undefined, "accept-encoding", words], "a request that takes no gzip: the file");
+		assert.equal((await raw("/copied.txt", { "accept-encoding": "br, gzip;q=0" })).headers["content-encoding"], undefined, "gzip refused");
+		assert.match(zipped.headers.etag, /^"gz-[0-9a-f]+-[0-9a-f]+"$/);
+		assert.match(plain.headers.etag, /^"[0-9a-f]+-[0-9a-f]+"$/);
+		const kept = await raw("/copied.txt", { "accept-encoding": "gzip", "if-none-match": zipped.headers.etag });
+		assert.deepEqual([kept.status, kept.headers.etag, kept.headers.vary, kept.body.length], [304, zipped.headers.etag, "accept-encoding", 0], "the copy the browser has");
+		assert.equal((await raw("/copied.txt", { "accept-encoding": "gzip", "if-none-match": plain.headers.etag })).status, 200, "the file's tag isn't the copy's");
+		assert.equal((await raw("/copied.txt", { "accept-encoding": "identity", "if-none-match": plain.headers.etag })).status, 304);
+		assert.equal(await (await fetch(`${server.url}/copied.txt`)).text(), words, "as a browser reads it");
+		// The file edited in place: the copy is of the file before, and isn't sent.
+		writeFileSync(join(client, "static", "copied.txt"), `${words}Edited.`);
+		const edited = await raw("/copied.txt", { "accept-encoding": "gzip" });
+		assert.deepEqual([edited.status, edited.headers["content-encoding"], edited.headers.vary, edited.body.toString()], [200, undefined, undefined, `${words}Edited.`]);
+		assert.equal(startJs.headers.get("vary"), null, "a file with no copy says nothing of encodings");
 		// What a page loads to start, asked for with this run's version of the three (D-148): kept a
 		// year; with another version (a page from before a deploy), today's files, not kept.
 		const version = /<script type="module" data-rocx(?: data-build="[0-9a-f]+")? src="\/rocx\/start\.js\?v=([0-9a-f]{16})"><\/script><\/body>/.exec(home.html)?.[1];

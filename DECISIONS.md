@@ -14684,3 +14684,79 @@ which the engine renders later. So a check runs over the page the server answers
 lines, what a story's tag refuses), `Root`'s and `App`'s, and `rocx test` on an app of three
 stories (one passes, one's `expect` is false at its line, one crashes). The examples' stories
 under `rocx test` (`just examples`).
+
+## D-225 A release's files have gzip copies, which the server sends
+
+**Status.** Current (2026-12-05).
+
+The maintainer's answer to TODO.md's question (its option (a)): compress the files once, as the
+build is made, and send those.
+
+**Context.** The server sent every file as it is, and the docs said to put a CDN or a compressing
+proxy in front. Behind a proxy that doesn't compress (nginx and Caddy do only when told to), a
+browser downloaded examples/hello's wasm as 510 KB where gzip makes it 189, and the docs site's
+front page as 2.8 MB where gzip makes it 0.9. A page's files are the same for every request, so
+compressing them takes no time at all once it is done at build.
+
+**Options.**
+
+- (a) `rocx build` writes a compressed copy beside each file that compresses, and the server
+  answers the copy to a request whose `Accept-Encoding` takes it.
+- (b) The host compresses a file the first time it is asked for and keeps the copy in memory: any
+  `--static` directory, and no build step, but a deflate crate in the host, memory to bound, and
+  the first request waits.
+- (c) As it was, with the deploy docs saying to turn compression on in the proxy.
+
+For (a), how the server knows a copy is still its file's:
+
+- (i) The copy is no older than the file. A deploy that copies the files one at a time (`cp -r`,
+  `scp -r`) gives each the time it was copied, in the directory's order: a copy that lands first is
+  older than its file and would never be sent, with nothing to say so.
+  And `gzip` gives its output the file's time less exactly than the file has it, so on macOS a
+  copy is a few hundred nanoseconds older than its file straight from the build.
+- (ii) By content: gzip ends with the CRC-32 and the length of what it compressed, so the server
+  reads the file once and compares.
+
+**Choice.** (a), with (ii).
+
+- **`rocx build`** (rocx-cli/Release.roc, `zip!`): after `dist/static` is put together, each file
+  whose name says it compresses (`.wasm`, `.js`, `.mjs`, `.css`, `.html`, `.svg`, `.json`, `.txt`,
+  `.xml`, `.map`, `.webmanifest`, `.csv`, `.ttf`, `.otf`) gets `<name>.gz` beside it, by the
+  system's `gzip -n -9` (as `--image`'s layer is made; `-n` so the same file zips the same), kept
+  only when it is smaller. The step says what it saved (examples/hello's: `static · gzip · 582 KB →
+  210 KB`, its wasm 522 KB to 193 and start.js 61 to 17).
+  Where there is no `gzip` to run, the build warns and is made without copies. `--image` carries
+  them, as it carries `dist/static`. A static copy (`--static`) has none: its host compresses.
+- **The server** (server/host/src/http.rs, `file`, `gzip_copy`): a `--static` or `--file` file
+  with `<name>.gz` beside it is answered with the copy (`content-encoding: gzip`, the file's own
+  content type) when the request's `Accept-Encoding` names gzip, or `*`, with a weight above zero;
+  with the file otherwise. Either answer says `vary: accept-encoding`. The copy has an `ETag` of
+  its own (`"gz-…"`), so a 304 is for the answer the browser has (D-223). What the file says about
+  how long to keep it is unchanged (D-040, D-148).
+- **A copy is checked once.** The first request for a file with a copy reads both and compares
+  the file's CRC-32 and length with the copy's last eight bytes. The answer is kept with the two
+  files' sizes and times, and asked again only when either changes. A copy of a file since edited
+  in place fails the check, and the file is sent as it is.
+- Under `--dev` nothing changes: files are read as they are, and a dev build has no copies.
+
+**Costs.** `dist/static` is about a third larger on disk. The first request for each file with a
+copy reads the file to check it (2.6 MB of wasm takes a few milliseconds). An app whose `static/`
+already holds a `name.gz` beside `name` gets rocx's in the build, in its place. `x.js.gz` is itself
+a file a browser can ask for, as any file in `static/` is. Two files' metadata are read for each
+request, where one was. A file edited in place to the same size within one tick of the file
+system's clock is taken for the file checked, as its `ETag` takes it (D-223).
+
+**Not in it.** Brotli copies (a fifth smaller again: hello's wasm 145 KB against 189): the build
+has no brotli to run on every machine, so it needs an encoder in rocx's own host (cli/host, which
+has no crate but libc). Pages and JSON, which are made for each request, so compressing them costs
+time on each. Plugins' files, which the server holds in memory. Each is in TODO.md.
+
+**Reversible:** yes: without the copies the server sends the files, and `file` without
+`gzip_copy` never looks for one.
+
+**Tests.** server/host's cargo tests (`takes_gzip`, `is_copy_of` and `crc32`, `gzip_copy`: a copy
+older than its file is sent, one of the file before an edit isn't); test/e2e.test.mjs: a file with
+a copy answered as each to a request that takes gzip and one that doesn't, each with its own tag
+and 304, and a copy that isn't the file's left unsent; test/install.test.mjs: `rocx build` writes
+the wasm's and start.js's copies and says what they save, and its server sends the wasm's.
+rocx-cli/Release.roc's `expect`s: which names compress.

@@ -95,9 +95,9 @@ view! = |_|
 				other frameworks: <a href={Paths.examples_js_framework_benchmark}>js-framework-benchmark</a>.
 			</p>
 			<p>
-				The sizes are what a browser downloads compressed. The Roc Solid server sends files as they are, so
-				in production a CDN or a compressing proxy (GitHub Pages, for this site) gets them down to these
-				sizes.
+				The sizes are what a browser downloads compressed with brotli. A release's server sends its files
+				with gzip, from copies <code>rocx build</code> writes (about a third larger than these); a CDN or
+				a proxy that compresses with brotli (GitHub Pages, for this site) gets them down to these sizes.
 			</p>
 		</NoHydration>
 	</>

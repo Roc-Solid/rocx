@@ -226,7 +226,9 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 - **`rocx build`**: the build to deploy. `dist/server`, built `--opt=speed --specialize=no` on a
   host with the database engine the program names alone, and `dist/static`, with the wasm built
   `--opt=size --specialize=yes` (boxy if the compiler fails to specialize it) on the engine's
-  features the app uses, and start.js minified and shaken to match. `--opt` sets both levels.
+  features the app uses, and start.js minified and shaken to match, each file that compresses
+  with a gzip copy beside it, which the server sends a browser that takes gzip (D-225). `--opt`
+  sets both levels.
   `--image` writes a container image (no Dockerfile), `--static` every page as a file (the server
   started only to render them), `--target` another machine.
 - **The hosts**, which rocx builds when their Rust changed (`rocx-cli/Hosts.roc`):
@@ -387,6 +389,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-214 A function with no arguments takes `()`
 - D-216 Names and values are `{ name, value }` records everywhere, never pairs
 - D-223 A static file the browser has already isn't sent again
+- D-225 A release's files have gzip copies, which the server sends
 
 ### Databases
 

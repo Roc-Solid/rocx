@@ -66,6 +66,9 @@ view! = |_|
 					year (<code>cache-control: public, max-age=31536000, immutable</code>). Any other file is asked
 					for again when a page needs it, and answered <code>304 Not Modified</code> with no body while
 					the browser's copy is still the file (its <code>ETag</code>).
+					<code>rocx build</code> writes a gzip copy beside each file that compresses
+					(<code>app.wasm.gz</code>), and the server sends the copy to a browser that takes gzip. Pages
+					and JSON answers are sent as they are.
 				</li>
 				<li>
 					<strong>Proxies.</strong> Outgoing requests use <code>HTTPS_PROXY</code> or

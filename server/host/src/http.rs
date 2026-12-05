@@ -1,5 +1,5 @@
-//! The HTTP server: plugins' files (`files`) and files from disk as they are, everything else
-//! answered by the Roc app. A call into Roc runs on one of Roc's threads, as a coroutine that
+//! The HTTP server: plugins' files (`files`) and files from disk as they are (or as the gzip copy
+//! `rocx build` wrote beside one, D-225), everything else answered by the Roc app. A call into Roc runs on one of Roc's threads, as a coroutine that
 //! pauses while its effects wait (`coroutine`); a page of components is rendered there, in the same call; a stream of events
 //! (`text/event-stream`) is a loop Roc runs in a call of its own, writing to the response as it
 //! goes; a forwarded answer's body is fetched from elsewhere (`client::open`) and sent on as it
@@ -10,17 +10,20 @@ use crate::{blobs, channels, client, coroutine, hosted, logging, render};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, StreamBody, combinators::BoxBody};
 use hyper::body::{Frame, Incoming};
-use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, HeaderName, HeaderValue, IF_NONE_MATCH};
+use hyper::header::{
+    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, HeaderMap, HeaderName,
+    HeaderValue, IF_NONE_MATCH, VARY,
+};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use hyper_util::server::graceful::GracefulShutdown;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
@@ -438,8 +441,8 @@ async fn answer(
         if path.starts_with(crate::images::URL_PREFIX) {
             return Ok(image_copy(&path).await);
         }
-        let known = request.headers().get(IF_NONE_MATCH).and_then(|value| value.to_str().ok());
-        if let Some(response) = file(&config, &path, request.uri().query(), known).await {
+        let query = request.uri().query();
+        if let Some(response) = file(&config, &path, query, request.headers()).await {
             return Ok(response);
         }
     }
@@ -466,16 +469,18 @@ fn file_at(config: &Config, path: &str) -> Option<PathBuf> {
     }
 }
 
-/// A file for `path` (`file_at`), its `query` the request's and `known` its `If-None-Match`: one
-/// named by its content is kept a year, and so is a page's own file asked for with this run's
-/// version (`version`, D-148). Any other says nothing about how long to keep it, so a browser asks
-/// again when a page needs it, and is answered 304 with no body when its copy is still the file
-/// (`file_tag`, D-223), as for a plugin's file (`files::answer`). Under --dev nothing is kept.
+/// A file for `path` (`file_at`), its `query` the request's and `asked` its headers: one named by
+/// its content is kept a year, and so is a page's own file asked for with this run's version
+/// (`version`, D-148). Any other says nothing about how long to keep it, so a browser asks again
+/// when a page needs it, and is answered 304 with no body when its copy is still the file
+/// (`file_tag`, D-223), as for a plugin's file (`files::answer`). A file with a gzip copy beside it
+/// (`gzip_copy`, D-225) is answered with the copy when the request takes gzip, and says either way
+/// that its answer depends on that (`vary`). Under --dev nothing is kept, and no copy is sent.
 async fn file(
     config: &Config,
     path: &str,
     query: Option<&str>,
-    known: Option<&str>,
+    asked: &HeaderMap,
 ) -> Option<Response<Body>> {
     let found = file_at(config, path)?;
     if config.dev {
@@ -484,14 +489,35 @@ async fn file(
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return Some(response);
     }
-    let tag = file_tag(&tokio::fs::metadata(&found).await.ok()?);
+    let meta = tokio::fs::metadata(&found).await.ok()?;
+    let copy = gzip_copy(&found, &meta).await;
+    let varies = copy.is_some();
+    let zipped = copy.filter(|_| {
+        let accepted: Vec<&str> =
+            asked.get_all(ACCEPT_ENCODING).iter().filter_map(|value| value.to_str().ok()).collect();
+        takes_gzip(&accepted.join(","))
+    });
+    // The copy is another answer than the file, so it has a tag of its own.
+    let (sent, tag) = match &zipped {
+        Some((copy, copy_meta)) => (copy, file_tag(copy_meta).replacen('"', "\"gz-", 1)),
+        None => (&found, file_tag(&meta)),
+    };
+    let known = asked.get(IF_NONE_MATCH).and_then(|value| value.to_str().ok());
     let mut response = if known.is_some_and(|given| names_tag(given, &tag)) {
         let mut unchanged = Response::new(Full::new(Bytes::new()).boxed());
         *unchanged.status_mut() = StatusCode::NOT_MODIFIED;
         unchanged
     } else {
-        full(StatusCode::OK, content_type(&found), tokio::fs::read(&found).await.ok()?)
+        let mut whole =
+            full(StatusCode::OK, content_type(&found), tokio::fs::read(sent).await.ok()?);
+        if zipped.is_some() {
+            whole.headers_mut().insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        }
+        whole
     };
+    if varies {
+        response.headers_mut().insert(VARY, HeaderValue::from_static("accept-encoding"));
+    }
     if named_by_content(path) || versioned(path, query) {
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static(IMMUTABLE));
     }
@@ -499,6 +525,106 @@ async fn file(
         response.headers_mut().insert(ETAG, tag);
     }
     Some(response)
+}
+
+/// The gzip copy of the file at `found` that `rocx build` wrote beside it (`<name>.gz`, D-225),
+/// with its details, when it is a copy of the file as it is now (`meta`, its details): one of the
+/// file as it was before an edit in place is never sent. Checked by content (`is_copy_of`), not by
+/// which is newer, since a deploy that copies the files one by one gives each the time it was
+/// copied; and once for the two as they are (`COPIES`), not at each request.
+async fn gzip_copy(found: &Path, meta: &std::fs::Metadata) -> Option<(PathBuf, std::fs::Metadata)> {
+    let mut name = found.as_os_str().to_owned();
+    name.push(".gz");
+    let copy = PathBuf::from(name);
+    let copy_meta = tokio::fs::metadata(&copy).await.ok()?;
+    if !copy_meta.is_file() {
+        return None;
+    }
+    let stamps = (file_tag(meta), file_tag(&copy_meta));
+    let checked = |copies: &HashMap<PathBuf, Checked>| {
+        copies.get(found).filter(|checked| checked.stamps == stamps).map(|checked| checked.same)
+    };
+    let known = checked(&COPIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    let same = match known {
+        Some(same) => same,
+        None => {
+            let same = match (tokio::fs::read(found).await, tokio::fs::read(&copy).await) {
+                (Ok(file), Ok(zipped)) => is_copy_of(&zipped, &file),
+                _ => false,
+            };
+            COPIES
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(found.to_path_buf(), Checked { stamps, same });
+            same
+        }
+    };
+    same.then_some((copy, copy_meta))
+}
+
+/// A file's gzip copy as it was last checked (`gzip_copy`): the tags of the two then (`file_tag`:
+/// their sizes and when they were written), and whether the copy was the file's.
+struct Checked {
+    stamps: (String, String),
+    same: bool,
+}
+
+/// The gzip copies checked so far, by their file's path: one entry for a file with a copy, so at
+/// most as many as the files the server serves.
+static COPIES: LazyLock<Mutex<HashMap<PathBuf, Checked>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Whether `zipped`, a gzip file, says it holds `file`: gzip ends with the CRC-32 and the length
+/// (its low 32 bits) of what it compressed, and they are this file's.
+fn is_copy_of(zipped: &[u8], file: &[u8]) -> bool {
+    let Some((_, end)) = zipped.split_last_chunk::<8>() else { return false };
+    let number = |at: usize| u32::from_le_bytes([end[at], end[at + 1], end[at + 2], end[at + 3]]);
+    zipped.starts_with(&[0x1f, 0x8b]) && number(4) == file.len() as u32 && number(0) == crc32(file)
+}
+
+/// The CRC-32 that gzip ends with (IEEE 802.3's, reflected: zlib's `crc32`).
+fn crc32(bytes: &[u8]) -> u32 {
+    const TABLE: [u32; 256] = {
+        let mut table = [0u32; 256];
+        let mut at = 0;
+        while at < 256 {
+            let mut value = at as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                value = if value & 1 == 1 { 0xedb8_8320 ^ (value >> 1) } else { value >> 1 };
+                bit += 1;
+            }
+            table[at] = value;
+            at += 1;
+        }
+        table
+    };
+    !bytes
+        .iter()
+        .fold(!0u32, |crc, byte| TABLE[((crc ^ *byte as u32) & 0xff) as usize] ^ (crc >> 8))
+}
+
+/// Whether a request's `Accept-Encoding` takes gzip: named there, or covered by its `*` when gzip
+/// isn't named, with a weight that isn't zero (`gzip;q=0` refuses it).
+pub fn takes_gzip(accepted: &str) -> bool {
+    let mut any_other = false;
+    for coding in accepted.split(',') {
+        let mut parts = coding.split(';');
+        let name = parts.next().unwrap_or("").trim();
+        let refused = parts.any(|param| {
+            let param = param.trim();
+            param.strip_prefix("q=").or_else(|| param.strip_prefix("Q=")).is_some_and(|weight| {
+                weight.trim().parse::<f32>().is_ok_and(|weight| weight <= 0.0)
+            })
+        });
+        if name.eq_ignore_ascii_case("gzip") || name.eq_ignore_ascii_case("x-gzip") {
+            return !refused;
+        }
+        if name == "*" {
+            any_other = !refused;
+        }
+    }
+    any_other
 }
 
 /// A file's `ETag`, from its size and when it was last written (to the nanosecond, where the file
@@ -1236,7 +1362,7 @@ fn target(uri: &hyper::Uri) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_tag, names_tag, version_of};
+    use super::{crc32, file_tag, gzip_copy, is_copy_of, names_tag, takes_gzip, version_of};
 
     #[test]
     fn a_version_changes_with_a_files_content_and_path() {
@@ -1293,5 +1419,83 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert!(longer.starts_with("\"5-"), "{longer}");
         assert_ne!(longer, first);
+    }
+
+    #[test]
+    fn accept_encoding_takes_gzip_when_it_names_it_or_any_with_a_weight() {
+        assert!(takes_gzip("gzip, deflate, br, zstd"), "a browser's");
+        assert!(takes_gzip("br;q=1.0, GZIP;q=0.8"), "any case, with a weight");
+        assert!(takes_gzip("x-gzip"));
+        assert!(takes_gzip("*"), "any coding");
+        assert!(takes_gzip("identity;q=0, *;q=0.5"));
+        assert!(!takes_gzip(""), "none named");
+        assert!(!takes_gzip("identity"));
+        assert!(!takes_gzip("br, deflate"));
+        assert!(!takes_gzip("gzip;q=0"), "refused");
+        assert!(!takes_gzip("gzip; q=0.0, *"), "refused by name, whatever * says");
+        assert!(!takes_gzip("*;q=0"));
+    }
+
+    /// `bytes` as a gzip file: one stored block (so at most 65,535 bytes), then gzip's CRC-32 and length.
+    fn gzipped(bytes: &[u8]) -> Vec<u8> {
+        let length = bytes.len() as u16;
+        let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff, 1];
+        out.extend(length.to_le_bytes());
+        out.extend((!length).to_le_bytes());
+        out.extend(bytes);
+        out.extend(crc32(bytes).to_le_bytes());
+        out.extend((bytes.len() as u32).to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn a_gzip_file_is_a_copy_of_the_file_whose_crc_and_length_it_ends_with() {
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926, "the check value of CRC-32");
+        assert_eq!(crc32(b""), 0);
+        assert!(is_copy_of(&gzipped(b"the file"), b"the file"));
+        assert!(is_copy_of(&gzipped(b""), b""), "an empty file's");
+        assert!(!is_copy_of(&gzipped(b"the file"), b"the fine"), "another file of the same length");
+        assert!(!is_copy_of(&gzipped(b"the file"), b"the file, longer"));
+        assert!(!is_copy_of(b"the file", b"the file"), "not gzip");
+        assert!(!is_copy_of(&[0x1f, 0x8b], b""), "too short to end with them");
+    }
+
+    #[test]
+    fn a_gzip_copy_is_sent_only_while_it_is_a_copy_of_its_file_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("rocx-gzip-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("app.wasm");
+        let copy = dir.join("app.wasm.gz");
+        let mut written = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        // Each write at a time of its own, as an edit's is, whatever the file system's clock keeps.
+        let mut write = |path: &std::path::Path, bytes: &[u8]| {
+            std::fs::write(path, bytes).unwrap();
+            written += std::time::Duration::from_secs(60);
+            std::fs::File::options().write(true).open(path).unwrap().set_modified(written).unwrap();
+        };
+        let found = || {
+            let meta = std::fs::metadata(&file).unwrap();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(gzip_copy(&file, &meta))
+                .map(|(path, _)| path)
+        };
+        write(&file, b"the file");
+        assert_eq!(found(), None, "no copy");
+        // The copy is the older of the two: a deploy copied it first.
+        write(&copy, &gzipped(b"the file"));
+        write(&file, b"the file");
+        assert_eq!(found(), Some(copy.clone()), "the file's copy, though written before it");
+        assert_eq!(found(), Some(copy.clone()), "asked again");
+        write(&file, b"the fine");
+        assert_eq!(found(), None, "the file edited since: a copy of the one before");
+        assert_eq!(found(), None, "asked again");
+        write(&copy, &gzipped(b"the fine"));
+        assert_eq!(found(), Some(copy.clone()), "made again");
+        std::fs::remove_file(&copy).unwrap();
+        std::fs::create_dir(&copy).unwrap();
+        assert_eq!(found(), None, "a directory by that name");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

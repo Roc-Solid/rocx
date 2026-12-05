@@ -110,7 +110,7 @@ Help := [].{
 			],
 			options: [
 				[
-					{ flag: "(no mode)", what: "`dist/server` and `dist/static` (the app's `static/` and the browser's files): run `dist/server --static dist/static` behind a proxy that speaks TLS" },
+					{ flag: "(no mode)", what: "`dist/server` and `dist/static` (the app's `static/` and the browser's files, each that compresses with a gzip copy the server sends): run `dist/server --static dist/static` behind a proxy that speaks TLS" },
 					{ flag: "--image", what: "a container image of it, written by rocx (no Dockerfile, no Docker): one layer, `/app/server` and `/app/static`, a user to run as (65532), `/tmp`, and `/app/data` for a volume (a SQLite app's `data/app.db`); it runs in `/app` on PORT 8080, its settings environment variables. `<name>.tar`, after the app's directory: `docker load -i` takes it" },
 					{ flag: "--static", what: "every page as a file, for a host with no server (GitHub Pages, a CDN): `/`, each page whose path has no params and each page they link to, as `<path>/index.html`, each with the answers to its reads; `404.html`, the app's `static/` and `rocx/` beside them. What only a server answers (writes, events, channels, pages behind a directory's middleware) is listed, and left out" },
 				],

@@ -239,6 +239,9 @@ test("rocx build: the server and what it serves, which starts and answers", { sk
 	const dist = join(app, "dist");
 	assert.ok(existsSync(join(dist, "static", "rocx", "app.wasm")), "the wasm is served");
 	assert.ok(existsSync(join(dist, "static", "rocx", "start.js")), "start.js is served");
+	// Each file that compresses has a gzip copy beside it (D-225), and the build says what they save.
+	for (const file of ["app.wasm", "start.js"]) assert.ok(existsSync(join(dist, "static", "rocx", `${file}.gz`)), `${file}'s gzip copy`);
+	assert.match(built.said, /static · gzip · [\d.]+ [KM]?B → [\d.]+ [KM]?B/);
 	// A directory that isn't a build of rocx's is never replaced.
 	mkdirSync(join(app, "kept"));
 	writeFileSync(join(app, "kept", "notes.txt"), "mine");
@@ -264,7 +267,10 @@ test("rocx build: the server and what it serves, which starts and answers", { sk
 		const hello = await fetch(`${url}/hello`);
 		assert.equal(hello.status, 200);
 		assert.match(await hello.text(), /Hello, endpoint/);
-		assert.equal((await fetch(`${url}/rocx/app.wasm`)).status, 200);
+		// The wasm, sent as its gzip copy to a client that takes gzip (fetch does, and reads it back).
+		const wasm = await fetch(`${url}/rocx/app.wasm`);
+		assert.deepEqual([wasm.status, wasm.headers.get("content-encoding"), wasm.headers.get("content-type")], [200, "gzip", "application/wasm"]);
+		assert.ok(Buffer.from(await wasm.arrayBuffer()).equals(readFileSync(join(dist, "static", "rocx", "app.wasm"))), "the wasm's own bytes");
 	} finally {
 		server.kill("SIGTERM");
 	}

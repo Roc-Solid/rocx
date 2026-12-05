@@ -277,7 +277,8 @@ view! = |_|
 				For a release, <code>rocx build</code> compiles the browser's wasm with
 				<code>--opt=size --specialize=yes</code> (and again with <code>--specialize=no</code> if the
 				compiler crashes on it), and the server's program and host into one executable with
-				<code>--opt=speed</code>, with what it serves beside it. Its <code>--target</code> works from
+				<code>--opt=speed</code>, with what it serves beside it, each file that compresses with a gzip
+				copy the server sends. Its <code>--target</code> works from
 				a Mac too (<a href={"${Paths.platform_server}#deploying"}>deploying</a>). The executable takes its
 				port, database and the rest as flags or environment variables
 				(<a href={"${Paths.platform_server}#running"}>running it</a>).
