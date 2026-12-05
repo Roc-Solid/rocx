@@ -675,8 +675,11 @@ call pauses while it waits, as for `Db` and `Tcp`.
 - **Redirects** are followed as `fetch` follows them, at most 20: a relative `location` against
   the URL that answered; a 303 (or a 301 or 302 to a POST) becomes a GET without its body;
   `authorization` and `cookie` are not sent on to another origin.
-- **Headers:** `host` and `content-length` are added unless given. Nothing is decompressed: send
-  `accept-encoding` and you get the body as the server sent it. An answer to a HEAD has no body.
+- **Headers:** `host` and `content-length` are added unless given. Names go in title case, as
+  browsers and curl write them (`user-agent` is sent `User-Agent`): HTTP/1.1 reads them in any
+  case, but some sites' firewalls refuse a request whose names are all lower case. Nothing is
+  decompressed: send `accept-encoding` and you get the body as the server sent it. An answer to a
+  HEAD has no body.
 - **Kept-alive connections** (D-056): a pool of idle connections per place (scheme, host, port,
   and the proxy on the way), at most 32 idle per place, any number open at once. An idle one is
   kept 30 s, or a second less than its server says (`keep-alive: timeout=5`). A connection goes

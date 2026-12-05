@@ -744,7 +744,12 @@ async fn connect(place: &Place, proxy: Option<&Proxy>) -> Result<Sender, String>
             }
         }
     };
-    let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io))
+    // Header names go as browsers and curl write them (`User-Agent`), not in hyper's lower case:
+    // HTTP/1.1 reads them in any case, but some sites' firewalls refuse a request whose names are
+    // all lower case (one seen resets the connection).
+    let (sender, connection) = hyper::client::conn::http1::Builder::new()
+        .title_case_headers(true)
+        .handshake(TokioIo::new(io))
         .await
         .map_err(|error| format!("{}: {}", place.host_port(), described(&error)))?;
     tokio::spawn(async move {
@@ -877,6 +882,49 @@ mod tests {
     }
 
     const OK: &str = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
+
+    /// A stand-in server that answers one request with its head as it came, names' case kept.
+    async fn echoing_head() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut read = Vec::new();
+            let mut chunk = vec![0; 16 * 1024];
+            while !read.windows(4).any(|window| window == b"\r\n\r\n") {
+                match stream.read(&mut chunk).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => read.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let end = read.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+            let head = String::from_utf8_lossy(&read[..end]).to_string();
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{head}",
+                head.len()
+            );
+            let _ = stream.write_all(answer.as_bytes()).await;
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn header_names_go_in_title_case_as_browsers_write_them() {
+        let url = echoing_head().await;
+        let outbound =
+            Outbound::new("GET", &url, "user-agent: Acme\naccept-language: pl", Vec::new())
+                .unwrap()
+                .through("direct")
+                .unwrap();
+        let fetched = fetch(outbound, Some(Duration::from_secs(10)), None, true)
+            .await
+            .ok()
+            .expect("an answer");
+        let head = String::from_utf8(fetched.body).unwrap();
+        assert!(head.contains("\r\nUser-Agent: Acme"), "{head}");
+        assert!(head.contains("\r\nAccept-Language: pl"), "{head}");
+        assert!(head.contains("\r\nHost: 127.0.0.1:"), "{head}");
+    }
 
     async fn get(url: &str, follow: bool) -> Fetched {
         let outbound =
