@@ -82,13 +82,14 @@ impl Graph {
         }
         let functions = module.bodies.len() as u32;
         let atoms = atoms(module)?;
+        // The object a symbol is in. (A symbol of no length is in the object at its address, if
+        // there is one: a reference through it is still a reference to those bytes.)
         let node_of = |place: Place| -> Option<u32> {
             let segment = module.segments.get(place.segment as usize)?;
             let address = segment.address + place.offset;
             let index = atoms.partition_point(|atom| atom.address <= address).checked_sub(1)?;
             let atom = atoms[index];
-            (place.size > 0 && address < atom.address + atom.size)
-                .then_some(functions + index as u32)
+            (address < atom.address + atom.size).then_some(functions + index as u32)
         };
         let address_of = |place: Place| -> Option<u32> {
             module

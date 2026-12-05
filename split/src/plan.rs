@@ -182,20 +182,30 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
 
     // Each node's pages. A page's reach stops at main alone: if it refers to another page's
     // entry, it reaches that too.
-    let mut reached_by = vec![Set::none(count); nodes];
+    let mut reached_by: Vec<Vec<u32>> = vec![Vec::new(); nodes];
+    let mut seen_by = vec![usize::MAX; nodes];
     for (number, page) in pages.iter().enumerate() {
-        let seen = reach(graph, page.entries.iter().copied(), &core);
-        for node in (0..nodes).filter(|node| seen[*node]) {
-            reached_by[node].add(number);
+        let mut todo: Vec<u32> = page.entries.clone();
+        while let Some(node) = todo.pop() {
+            if core[node as usize]
+                || std::mem::replace(&mut seen_by[node as usize], number) == number
+            {
+                continue;
+            }
+            reached_by[node as usize].push(number as u32);
+            todo.extend(&graph.edges[node as usize]);
         }
     }
     let mut sets = vec![Set::every(count)];
-    let mut numbers: BTreeMap<Set, u32> = BTreeMap::from([(sets[0].clone(), EVERY)]);
+    let every: Vec<u32> = (0..count as u32).collect();
+    let mut numbers: BTreeMap<&[u32], u32> = BTreeMap::from([(every.as_slice(), EVERY)]);
     let mut reach_of = vec![EVERY; nodes];
     for node in (0..nodes).filter(|node| !core[*node]) {
-        let set = &reached_by[node];
-        reach_of[node] = *numbers.entry(set.clone()).or_insert_with(|| {
-            sets.push(set.clone());
+        let by = reached_by[node].as_slice();
+        reach_of[node] = *numbers.entry(by).or_insert_with(|| {
+            let mut set = Set::none(count);
+            by.iter().for_each(|page| set.add(*page as usize));
+            sets.push(set);
             sets.len() as u32 - 1
         });
         counts.shared += usize::from(reach_of[node] == EVERY);
@@ -252,30 +262,33 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
         merge(&mut chunks, &a, &b);
     }
     // No page with too many: of its chunks, the pair that costs least to merge, or the wide one
-    // that costs least to put in main.
-    loop {
-        let over = (0..count)
-            .find(|page| chunks.keys().filter(|pages| pages.has(*page)).count() > rules.most);
-        let Some(over) = over else { break };
-        let mine: Vec<(&Set, &Chunk)> =
-            chunks.iter().filter(|(pages, _)| pages.has(over)).collect();
-        let mut best: Option<(usize, Set, Option<Set>)> = None;
-        for (index, a) in mine.iter().enumerate() {
-            if a.1.wide && best.as_ref().is_none_or(|best| into_main(*a) < best.0) {
-                best = Some((into_main(*a), a.0.clone(), None));
+    // that costs least to put in main. (A merge never gives a page more chunks, so one pass over
+    // the pages is enough.)
+    for page in 0..count {
+        loop {
+            let mine: Vec<(&Set, &Chunk)> =
+                chunks.iter().filter(|(pages, _)| pages.has(page)).collect();
+            if mine.len() <= rules.most {
+                break;
             }
-            for b in &mine[index + 1..] {
-                if best.as_ref().is_none_or(|best| cost(*a, *b) < best.0) {
-                    best = Some((cost(*a, *b), a.0.clone(), Some(b.0.clone())));
+            let mut best: Option<(usize, Set, Option<Set>)> = None;
+            for (index, a) in mine.iter().enumerate() {
+                if a.1.wide && best.as_ref().is_none_or(|best| into_main(*a) < best.0) {
+                    best = Some((into_main(*a), a.0.clone(), None));
+                }
+                for b in &mine[index + 1..] {
+                    if best.as_ref().is_none_or(|best| cost(*a, *b) < best.0) {
+                        best = Some((cost(*a, *b), a.0.clone(), Some(b.0.clone())));
+                    }
                 }
             }
-        }
-        match best {
-            Some((_, a, Some(b))) => merge(&mut chunks, &a, &b),
-            Some((_, a, None)) => {
-                counts.joined_main += chunks.remove(&a).map_or(0, |chunk| chunk.pieces.len());
+            match best {
+                Some((_, a, Some(b))) => merge(&mut chunks, &a, &b),
+                Some((_, a, None)) => {
+                    counts.joined_main += chunks.remove(&a).map_or(0, |chunk| chunk.pieces.len());
+                }
+                None => break,
             }
-            None => break,
         }
     }
 

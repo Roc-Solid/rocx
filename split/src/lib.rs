@@ -130,8 +130,14 @@ impl Split {
     pub fn manifest(&self) -> String {
         let mut out = String::new();
         for page in 0..self.pages.len() {
-            let mine = self.chunks.iter().filter(|chunk| chunk.pages.contains(&page));
-            out.push_str(&mine.map(|chunk| chunk.name.as_str()).collect::<Vec<_>>().join(" "));
+            // Two chunks of the same bytes are one file, named once.
+            let mut names: Vec<&str> = Vec::new();
+            for chunk in self.chunks.iter().filter(|chunk| chunk.pages.contains(&page)) {
+                if !names.contains(&chunk.name.as_str()) {
+                    names.push(&chunk.name);
+                }
+            }
+            out.push_str(&names.join(" "));
             out.push('\n');
         }
         out
