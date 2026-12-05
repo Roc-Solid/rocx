@@ -124,10 +124,13 @@ pub struct Counts {
 }
 
 /// A node's weight in the planner's sums: about what its bytes come to compressed (a quarter of
-/// code, a third of data, as brotli does on the builds measured).
+/// code, a third of data, as brotli does on the builds measured). It depends on the node alone,
+/// not on where the linker put it, so two builds of one app plan alike.
 fn weight(module: &Module, graph: &Graph, node: u32) -> usize {
-    let size = graph.size(module, node);
-    if graph.is_function(node) { size / 4 } else { size / 3 }
+    match graph.is_function(node) {
+        true => graph.size(module, node) / 4,
+        false => (graph.atom(node).size - graph.atom(node).padding) as usize / 3,
+    }
 }
 
 /// What `from` reaches, itself included, without passing a node of `stop`.
@@ -147,6 +150,10 @@ struct Chunk {
     weight: usize,
     /// The pieces in it, by their set's number.
     pieces: Vec<u32>,
+    /// Whether each of its pieces is reached by at least half the pages: only such a chunk may
+    /// join main. (Small pieces merged together soon have half the pages between them, and main
+    /// would grow with the app.)
+    wide: bool,
 }
 
 pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Plan {
@@ -202,44 +209,39 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
     }
     let mut chunks: BTreeMap<Set, Chunk> = (1..sets.len())
         .map(|piece| {
-            (sets[piece].clone(), Chunk { weight: weights[piece], pieces: vec![piece as u32] })
+            let wide = sets[piece].len() * 2 >= count;
+            (
+                sets[piece].clone(),
+                Chunk { weight: weights[piece], pieces: vec![piece as u32], wide },
+            )
         })
         .collect();
-    let mut in_main = vec![false; sets.len()];
-    in_main[EVERY as usize] = true;
 
     // What a merge costs: the bytes pages then load that they don't need.
     let cost = |a: (&Set, &Chunk), b: (&Set, &Chunk)| {
         b.0.beyond(a.0) * a.1.weight + a.0.beyond(b.0) * b.1.weight
     };
     let into_main = |a: (&Set, &Chunk)| (count - a.0.len()) * a.1.weight;
-    // A piece joins main only when at least half the pages reach it.
-    let wide = |pages: &Set| pages.len() * 2 >= count;
     let merge = |chunks: &mut BTreeMap<Set, Chunk>, a: &Set, b: &Set| {
         let (Some(first), Some(second)) = (chunks.remove(a), chunks.remove(b)) else { return };
-        let merged = chunks.entry(a.union(b)).or_insert(Chunk { weight: 0, pieces: Vec::new() });
+        let merged =
+            chunks.entry(a.union(b)).or_insert(Chunk { weight: 0, pieces: Vec::new(), wide: true });
         merged.weight += first.weight + second.weight;
+        merged.wide &= first.wide && second.wide;
         merged.pieces.extend(first.pieces.into_iter().chain(second.pieces));
     };
-    let mut join_main = |chunks: &mut BTreeMap<Set, Chunk>, a: &Set| {
-        for piece in chunks.remove(a).map(|chunk| chunk.pieces).unwrap_or_default() {
-            in_main[piece as usize] = true;
-            counts.joined_main += 1;
-        }
-    };
 
-    // No small chunk: the smallest first, into main if it is wide, else into the chunk that
-    // costs least.
+    // No small chunk. A small piece that half the pages reach joins main; then the smallest of
+    // the others, again and again, joins the chunk it costs least to be in.
+    let small_and_wide = |chunk: &Chunk| chunk.weight < rules.smallest && chunk.wide;
+    counts.joined_main = chunks.values().filter(|chunk| small_and_wide(chunk)).count();
+    chunks.retain(|_, chunk| !small_and_wide(chunk));
     loop {
         let small = chunks.iter().filter(|(_, chunk)| chunk.weight < rules.smallest);
         let Some(a) = small.min_by_key(|(_, chunk)| chunk.weight).map(|(pages, _)| pages.clone())
         else {
             break;
         };
-        if wide(&a) {
-            join_main(&mut chunks, &a);
-            continue;
-        }
         let first = (&a, &chunks[&a]);
         let others = chunks.iter().filter(|(pages, _)| **pages != a);
         let Some(b) =
@@ -259,7 +261,7 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
             chunks.iter().filter(|(pages, _)| pages.has(over)).collect();
         let mut best: Option<(usize, Set, Option<Set>)> = None;
         for (index, a) in mine.iter().enumerate() {
-            if wide(a.0) && best.as_ref().is_none_or(|best| into_main(*a) < best.0) {
+            if a.1.wide && best.as_ref().is_none_or(|best| into_main(*a) < best.0) {
                 best = Some((into_main(*a), a.0.clone(), None));
             }
             for b in &mine[index + 1..] {
@@ -270,7 +272,9 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
         }
         match best {
             Some((_, a, Some(b))) => merge(&mut chunks, &a, &b),
-            Some((_, a, None)) => join_main(&mut chunks, &a),
+            Some((_, a, None)) => {
+                counts.joined_main += chunks.remove(&a).map_or(0, |chunk| chunk.pieces.len());
+            }
             None => break,
         }
     }

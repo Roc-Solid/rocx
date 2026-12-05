@@ -534,6 +534,9 @@ pub struct Module<'a> {
     pub data_at: usize,
     /// The functions' names (the name section's), by index.
     pub names: BTreeMap<u32, &'a str>,
+    /// Whether the module has its symbols and relocations (a `linking` section): without them it
+    /// can be read, not split.
+    pub linked: bool,
     pub symbols: Vec<Symbol<'a>>,
     /// The relocations, in the order of their offsets.
     pub code_relocs: Vec<Reloc>,
@@ -642,6 +645,15 @@ fn symbols<'a>(bytes: &'a [u8], range: Range<usize>) -> Result<Vec<Symbol<'a>>, 
     Ok(out)
 }
 
+/// The names of a module's custom sections, in order.
+pub fn custom_sections(bytes: &[u8]) -> Result<Vec<&str>, Error> {
+    Ok(sections(bytes)?
+        .into_iter()
+        .filter(|section| section.id == 0)
+        .map(|section| section.name)
+        .collect())
+}
+
 /// The names of the functions an object defines: the host's, which the planner never moves.
 pub fn defined_functions(object: &[u8]) -> Result<Vec<&str>, Error> {
     let mut out = Vec::new();
@@ -681,6 +693,7 @@ impl<'a> Module<'a> {
             segments: Vec::new(),
             data_at: 0,
             names: BTreeMap::new(),
+            linked: false,
             symbols: Vec::new(),
             code_relocs: Vec::new(),
             data_relocs: Vec::new(),
@@ -688,7 +701,6 @@ impl<'a> Module<'a> {
         let mut function_types = Vec::new();
         let (mut tables, mut memories) = (0, 0);
         let (mut code_section, mut data_section) = (None, None);
-        let mut linked = false;
         for (index, section) in all.iter().enumerate() {
             let mut reader = Reader::new(bytes, section.range.clone());
             match section.id {
@@ -832,7 +844,7 @@ impl<'a> Module<'a> {
                 0 => match section.name {
                     "linking" => {
                         module.symbols = symbols(bytes, section.range.clone())?;
-                        linked = true;
+                        module.linked = true;
                     }
                     "name" => {
                         while !reader.done() {
@@ -870,6 +882,7 @@ impl<'a> Module<'a> {
                     // behind: see `emit`.
                     _ => {}
                 },
+                13 => return Err(Error::Unsupported(Unsupported::Tag)),
                 _ => {
                     return Err(Error::Malformed {
                         at: section.payload,
@@ -877,9 +890,6 @@ impl<'a> Module<'a> {
                     });
                 }
             }
-        }
-        if !linked {
-            return Err(Error::NoRelocations);
         }
         if tables != 1 {
             return Err(Error::Unsupported(Unsupported::Tables));

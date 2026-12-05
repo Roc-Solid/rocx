@@ -21,6 +21,9 @@ pub struct Atom {
     pub address: u32,
     pub size: u32,
     pub segment: u32,
+    /// How many of its last bytes are padding it took: they depend on where the linker put it,
+    /// so the planner doesn't weigh them.
+    pub padding: u32,
 }
 
 /// How a relocation refers to its target.
@@ -74,6 +77,9 @@ const PADDING: u32 = 16;
 impl Graph {
     /// `host`: the names of the host's functions (`wasm::defined_functions` of its object).
     pub fn of(module: &Module, host: &BTreeSet<&str>) -> Result<Graph, Error> {
+        if !module.linked {
+            return Err(Error::NoRelocations);
+        }
         let functions = module.bodies.len() as u32;
         let atoms = atoms(module)?;
         let node_of = |place: Place| -> Option<u32> {
@@ -350,7 +356,7 @@ fn atoms(module: &Module) -> Result<Vec<Atom>, Error> {
             Some(last) if last.segment == segment && address < last.address + last.size => {
                 last.size = last.size.max(address + size - last.address);
             }
-            _ => atoms.push(Atom { address, size, segment }),
+            _ => atoms.push(Atom { address, size, segment, padding: 0 }),
         }
     }
     for index in 1..atoms.len() {
@@ -365,6 +371,7 @@ fn atoms(module: &Module) -> Result<Vec<Atom>, Error> {
         let gap = &module.bytes[start..start + (after.address - end) as usize];
         if gap.iter().all(|byte| *byte == 0) {
             atoms[index - 1].size += gap.len() as u32;
+            atoms[index - 1].padding = gap.len() as u32;
         }
     }
     Ok(atoms)
