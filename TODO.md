@@ -678,16 +678,14 @@ and what is parked, with why.
 
 ## Parked
 
-- **Wasm splitting: parked until after Roc 0.1** (the user, 2026-11-24). A page downloads only its
-  own code: route levels as entries, chunks by the set of pages that reach them, at most four files a
-  page, the browser's build boxy. Re-measured on a1cd824 (`spike/wasm-split/REPORT.md`, the
-  2026-11-24 section): the median page's first load 174 KB brotli against 310 today, but data stays
-  in main (72 KB) until the fork keeps relocations through the final link. To pick up: the fork's
-  `--keep-temp` fix and kept relocations, then rocx's build step, manifest, loader and render check
-  (a decision, its number from `just next-decision`). The spike's code (its scripts, `split2/` and the
-  parked copy, which builds the browser's host from Zig, which D-090 made Rust, and holds
-  runtime.js, which D-158 removed) is in git at 32ebb26: `git show 32ebb26:spike/wasm-split/…`
-  (the report's "The code, in history" says what each part is).
+- **Wasm splitting: being built (D-226, proposed).** A page downloads main and its own chunks:
+  the specialized build, cut by rocx's own splitter, the page named by its document. The spike that
+  measured it is on branch `wasm-split` (`spike/wasm-split/split3/`, its numbers in `results/`).
+  Left for after it, each named in D-226's "Not in it": splitting inside a page (`<Lazy>`),
+  layouts as separate downloads, chunks named in the document's head, the manifest holding each
+  page's starter (the last 4 bytes a page), Binaryen over the pieces. And unmeasured until the
+  maintainer says the machine is quiet: updates and memory in js-framework-benchmark, split
+  against unsplit.
 - **packages/charts:** a line chart's ticks along the bottom fall on round numbers of its `x` (days
   since 1970 in steps of 1, 2, 5, 10 or 20; hours in fives), not each Monday or the first of a
   month. Ticks that know days, hours and months wait for an app that needs them.

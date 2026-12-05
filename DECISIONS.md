@@ -14760,3 +14760,313 @@ a copy answered as each to a request that takes gzip and one that doesn't, each 
 and 304, and a copy that isn't the file's left unsent; test/install.test.mjs: `rocx build` writes
 the wasm's and start.js's copies and says what they save, and its server sends the wasm's.
 rocx-cli/Release.roc's `expect`s: which names compress.
+
+## D-226 An app's browser wasm is split by page
+
+**Status.** Proposed (2026-12-05).
+
+The maintainer asked for this to be built, and set its frame: the box in the generated root, the
+split and rocx's own splitter land together, from one branch; what is split is the specialized
+build, never the boxy one; every app with two or more pages is split, and a one-page app is built
+exactly as today; main holds nothing rocx generates for each page, so an app can be as big as it
+likes; a small example may get very slightly bigger. Agreed with them besides: static data moves
+into the chunks, a page's whole set of chunks loads before any of the page runs, a chunk that can't
+be had means the browser loads the page, and a call into a chunk that isn't loaded is a failure,
+never a wait.
+
+Where a number below was measured, it was measured in a spike on 2026-12-05 (branch `wasm-split`,
+not on master: `spike/wasm-split/split3/results/`), with Binaryen's `wasm-split` and `wasm-opt`
+standing in for the splitter this entry describes. Sizes are brotli at quality 11 unless they say
+raw.
+
+**Context.** An app's browser code is one wasm, and every page downloads all of it. The docs
+site's is 647 KB for each of its 72 pages; a made-up app of light pages (33 KB raw each) is 210 KB
+at 10 pages, 355 at 50 and 859 at 200; the example apps' pages are heavier, about 20 to 30 KB
+each.
+
+Two things stood in the way.
+
+- **A specialized build couldn't be cut.** The platform's `Html` holds its closures as plain
+  functions (`HtmlOf(() => Html)`, `Component(() => Html)`, a handler in an attribute). All markup
+  is one type, so the compiler's set of closures for it is every closure of the app, and the
+  wrappers `Html.serialize!` makes for the host call each of them directly: in the docs site two
+  functions call 234 app functions of 57 modules each, and 97% of the code is reached from the
+  roots without passing a page. A boxy build (`--specialize=no`) can be cut, but renders about
+  1.35 times slower and is larger for a small app (hello 175 KB against 145).
+- **The linked module didn't say what refers to what.** It does now: the compiler's final link
+  is wasm-ld, and wasm-ld can keep every relocation it resolves (`--emit-relocs`). From those the
+  graph is exact: every function and data object the linker kept is reached by them, in every
+  build tried.
+
+**Options.**
+
+*What makes a specialized build cuttable.* The compiler erases every function a `Box` holds, and
+every function those reach by type (its design: a `Box` is a boundary by its type alone).
+
+```roc
+# (a) Build boxy. Nothing in the source changes.
+# (b) One box in the root rocx generates: no platform change, no app change.
+PagePosts => Html.component(Box.unbox(Box.box(|| PostsPage.view!({ params: || {} }))))
+# (c) The box in the platform's Html, for every app, split or not.
+Component(Box(() => Html)),
+```
+
+(b) and (c) measure the same on the docs site: the whole wasm 640 KB (smaller than today's 649),
+65% of the code reached only by some pages (boxy: 58%), first renders 0.8 to 0.9 of today's time
+where boxy takes 1.34 to 1.43 (a rough timing on a busy machine). The box costs a one-page app
+6.5 KB (hello), with nothing to gain. **(b).**
+
+*How the browser knows which page to start.* Today the generated root has a matcher (an `if` for
+each page's path), a key and an arm for each page, and the route table as JSON for the engine: 461
+bytes raw of main for every page of the made-up app.
+
+```roc
+# (a) As today: the table in main.
+route = |path| if (segments == ["posts"]) PagePosts else if …
+# (b) The server, which matched the path already, says which page the document is; the root
+#     starts it from a list. Main keeps a pointer a page (4 bytes raw, measured).
+match List.get(Root.pages, Router.page!()) { Ok(page) => … }
+# (c) As (b) without the list: the splitter writes each starter's address into the manifest,
+#     and the host hands it to Roc as a box. Nothing a page, but the host makes a Roc value.
+```
+
+**(b).** (c) saves the last 4 bytes a page and can come later without changing what an app or a
+document looks like.
+
+*What the splitter reads.*
+
+- (a) The module as the compiler links it, with its relocations kept: a build flag in the fork
+  that passes `--emit-relocs` to the linker it already runs and leaves Binaryen's pass out (which
+  can't carry them).
+- (b) The app's object from a copy of the platform whose wasm32 output is an archive, linked by
+  rocx with `zig wasm-ld --emit-relocs`. No compiler change, and what the spike did. But a release
+  of rocx carries no linker: only the compiler and the host's object.
+- (c) No relocations: the references guessed from constants in code and data. The first spike
+  did this in November; it missed calls and read garbage when data moved.
+
+**(a)**, which needs the pin to move; until then (b) works in a clone.
+
+*Where the splitter lives.*
+
+- (a) Binaryen's `wasm-split`: a tool to ship on every platform, and it leaves in main, for every
+  function it moves, a trampoline, a table entry and a second table's `null`. At 200 pages those
+  are 107 KB of a 303 KB first load; at 500 (boxy) over half of main.
+- (b) A Rust crate of rocx's own, `split/`, linked into rocx's host (`cli/host`) behind one hosted
+  function: planner and splitter together. Nothing more to install or ship; `cli/host` stops being
+  libc alone.
+- (c) The same crate as a second program beside `bin/rocx`: another file in `just setup`, the
+  bootstrap and every release.
+- (d) The planner in Roc (rocx-cli) and the rewriting in Rust: the wasm's reader written twice.
+
+**(b).** It reads and writes wasm with code of its own, no crate: the relocations make that small.
+Every index and address in the code is a five-byte field a relocation points at (87,934 of them
+in the 50-page app, none shorter), so moving a function is copying its bytes and writing those
+fields again, with no instruction decoder. And main never calls a moved function directly (0
+calls, against 37,781 from chunks into main): what the roots reach is main by definition.
+
+*Binaryen after the split.* The compiler runs it over a whole module; the pieces would need it
+run over each.
+
+- (a) None. On whole modules it makes the raw size 14% to 17% smaller and the brotli size no
+  smaller (the docs site built boxy: 662 KB without, 666 with; hello: 147 and 145).
+- (b) The compiler's own, which is linked into `roc`, behind a new command in the fork.
+- (c) `wasm-opt`, shipped.
+
+**(a)** to begin with. What it costs in speed isn't measured (below).
+
+*What `rocx dev` does.*
+
+- (a) The same root as a release (the document names the page), and no split: one wasm.
+- (b) Today's root, with the table.
+
+**(a)**: an app then behaves the same under `rocx dev`, in its tests and when deployed.
+
+**Choice.**
+
+- **Which apps.** An app with two or more pages. A one-page app, the server's own program and the
+  phones' are built as today, from `Generated/Root.roc`, which gains one line: as it picks the
+  page, it says the page's number (`Router.set_page!`). The browser's copy of an app with two or
+  more pages has a second root beside it, `Generated/Paged.roc`, and a second program,
+  `paged.roc`, which the browser's wasm is built from.
+- **The paged root.** It has no `Route`, no matcher, no arms, and gives the engine no table of
+  pages (`routes` keeps the endpoints that take a POST, D-095). It has one list, a boxed function
+  for each page in the route table's order, which answers the page's `meta` and its levels below
+  the root layout (D-040), from the path:
+
+  ```roc
+  Level : { key : Str, made! : Box(List(Html) => Html) }
+  Page : { meta : Meta, levels : List(Level) }
+
+  pages : List(Box(Str -> Page))
+  pages = [
+      # /  (routes/+page.rocx)
+      Box.box(
+          |_| {
+              meta: RootPage.meta,
+              levels: [
+                  { key: "+page.rocx", made!: Box.box(|_| RootPage.view!({ params: || {} })) },
+              ],
+          },
+      ),
+      # /posts/[slug]  (routes/(blog)/+layout.rocx, routes/(blog)/posts/[slug]/+page.rocx)
+      Box.box(
+          |path| {
+              params = Paged.params_posts_slug(path)
+              meta = PostsSlugPage.meta
+              {
+                  meta,
+                  levels: [
+                      {
+                          key: "(blog)/+layout.rocx",
+                          made!: Box.box(
+                              |below|
+                              BlogLayout.view!({ params: || {}, meta: || meta, children: below }),
+                          ),
+                      },
+                      {
+                          key: "(blog)/posts/[slug]/+page.rocx ${params.slug}",
+                          made!: Box.box(|_| PostsSlugPage.view!({ params: || params })),
+                      },
+                  ],
+              }
+          },
+      ),
+      Paged.last,
+  ]
+
+  now! = ||
+      match List.get(Paged.pages, Router.page!()) {
+          Ok(page) => Box.unbox(page)(Router.location!().path)
+          Err(_) => Paged.missing(Router.location!().path)
+      }
+  ```
+
+  A level is a keyed part as today (`Html.switched`): made anew when its key changes, kept while
+  it doesn't, so a layout stays while its pages change under it. **Params** are read by the
+  page's own function, from the path, by the one pattern that is its route's: the code today's
+  matcher has for that route, moved into the page's chunk. **Layouts** need no entry of their
+  own: a layout is reached by exactly the pages under it, so the planner puts it in the chunk of
+  that set of pages, or in main when every page is under it. `Paged.missing` is the error page
+  (`+error.rocx`, 404), for a document that names no page.
+- **How the splitter finds the pages.** By the list, with no marker in the app. The list's last
+  item, `Paged.last`, is a boxed function nothing calls, whose body names one string,
+  `rocx:pages`. The splitter finds the string, the function that refers to it, the static
+  callable that points at the function, and the list that ends with it: the items before it are
+  the pages, in order. The spike measured this shape for the pages themselves (a list of
+  pointers, each to a static callable, each naming its function's place in the table); the last
+  item is the same shape and is not built yet. (The debug build's line numbers, tried first, give
+  a specialized build's closures no line.)
+- **What it is built from.** `roc build --target=wasm32 --opt=size --specialize=yes` with the
+  fork's flag that keeps the relocations, on the host with the engine's features the app uses
+  (D-087), as today. A specialized build that fails, fails the build, with what the compiler
+  said, as it does today: the browser's build has no boxy fallback, and none is added.
+- **The planner.** The roots are the module's exports and every function of the host. An entry is
+  a page's item of the list, with its static callable. Main is what the roots reach without
+  passing an entry, and what every page reaches. Every other function and data object goes to
+  the chunk of the exact set of pages that reach it. Then chunks are merged until a page loads
+  main and at most three chunks: the pair whose merging makes pages load the fewest bytes they
+  don't need goes first, and a chunk under 2 KB is always merged. A piece joins main only when at
+  least half the pages reach it. (The spike let any small piece fall into main when that was
+  cheapest; in the made-up app, whose pages share words, that was 38 bytes raw a page of main.)
+- **The splitter.** One table: a moved function keeps the slot it has, since data holds slots as
+  numbers; a function called from another chunk that has no slot gets one appended. Main's element
+  segment lists only main's functions; each chunk writes its own into the table as it is
+  instantiated, and its data into memory at the addresses it had (active segments). A chunk
+  imports main's memory, table, globals and the functions it calls, by name; a call from one
+  chunk into another goes through the table. There are no placeholders: a slot whose chunk isn't
+  loaded is empty. Before it writes anything the splitter proves the plan: every relocation in a
+  chunk points into main, the chunk itself, or a chunk that every page loading this one loads too.
+  A plan that fails is a bug in rocx, and the build fails.
+- **Files.** `rocx/app.wasm` is main, named and versioned as today (D-148). A chunk is
+  `rocx/chunk-<16 hex digits of its content's hash>.wasm`: the server already keeps a file of
+  that shape a year (`named_by_content`), and D-225's gzip copies are made of it as of any file.
+  `rocx/pages.txt` is the manifest: line N is page N's chunks.
+- **Where in the build.** In `Static.browser!`, after the wasm is linked and before start.js is
+  shaken: so `rocx build`, `rocx build --static` and the tests' builds all get it. `rocx dev`
+  builds `paged.roc` unsplit with the dev backend: no chunks, no manifest.
+- **The server** writes two attributes on the bootstrap's tag, from the number the root said and
+  the manifest it read as it started: `data-page="17" data-chunks="chunk-… chunk-…"`. A document
+  for a path no page has says neither. A static copy's pages are these documents, as files.
+- **The loader.** start.js asks for `app.wasm` and the tag's chunks together, instantiates main,
+  then each chunk over main's exports, then hydrates. A navigation or a prefetch reads the two
+  attributes from the next page's document and has its chunks instantiated before the engine is
+  given the document, so no page is committed before its code and data are there. A chunk that
+  can't be fetched is tried again as a document is (D-040); if it still can't, the browser loads
+  the page, and on a first load the page stays as the server rendered it, with the failure said
+  (`rocx:error`).
+- **A late call** traps, since the slot is empty. The engine reports it as it reports a crash
+  (D-221), and a test's strict page throws. Nothing waits for a chunk.
+- **What changes for a visitor**, in an app with two or more pages:
+  - A path no page has, reached by a link, is rendered in place from the server's 404 document.
+    Today the browser's table says it isn't the app's, and the browser loads it. The page is the
+    same; one request instead of a load.
+  - A link to something at the app's origin that isn't a page (a file, an endpoint) costs one
+    more request: the engine asks for it as a page, sees it isn't the app's document, and the
+    browser then loads it. `download`, `target`, `rel="external"` and `data-rocx-reload` skip
+    that, as today.
+
+  Avoiding either means a matcher in main again (bytes for every page) or guessing from the path
+  (a page's path may end in `.json` too). Neither is done.
+
+**API.** An app writes nothing new, and nothing it wrote changes.
+
+- `Router.page! : () => U64`, the number of the page the document on screen is, tracked as
+  `location!` is; past the list's end where there is none. `Router.set_page! : U64 => {}`, which
+  the generated root calls on the server; in a browser and on a phone it does nothing. Both are
+  for generated code.
+- The engine takes a route table without `pages` as no table of pages: any path of the app's
+  origin may be one, and an answer that isn't the app's document is the browser's to load.
+- The bootstrap tag's `data-page` and `data-chunks`; `rocx/pages.txt`; `rocx/chunk-<hash>.wasm`.
+- A step of `rocx build`: `browser wasm · split · 72 pages, 20 chunks, main 265 KB`.
+
+**Costs.**
+
+- **What gets bigger.** No example's usual page: for the eight with two or more pages the median
+  first load fell 7% to 32% (rack 317 to 294 KB, plate 413 to 288, the docs site 647 to 277).
+  One page did: examples/board's heaviest, 362 to 373 KB. One-page apps don't change. All of an
+  app's files together are 8% to 20% more than the one wasm was (plate 413 to 496 KB), and three
+  times more for the made-up app at 200 pages (859 to 2,592), as each chunk is compressed alone:
+  what a visitor who opens every page pays.
+- **First load against the number of pages**, the made-up app: 186, 188 and 192 KB at 10, 50 and
+  200 pages, where the one wasm is 210, 355 and 859. What still grows is small data that several
+  pages share, which the rule above keeps out of main but not out of a page's own chunks.
+- **These numbers had `wasm-opt -Oz` over each file.** Without it (the choice above) the files
+  are about a sixth larger raw and, from whole modules, about the same compressed. Neither that nor
+  the calls between files were timed beyond a first render (1.05 to 1.1 of an unsplit build's).
+- **A deploy changes most chunks.** A chunk holds addresses and table slots as numbers, so a
+  change that moves main's data or adds a function to it changes most chunks' bytes, and their
+  names. Only a build of the same sources gives the same files.
+- **The compiler at scale.** A specialized build takes about ten times longer for four times the
+  pages: 7 s at 10 pages of the made-up app, 49 s and 7.5 GB at 50, 461 s at 200, and at 500 it
+  didn't fit in 32 GB (boxy: 316 s, about 4 GB). `test/compiler-bugs/PROPOSAL.md` has it for
+  upstream (on branch `roc-proposal` as this is written). Until that changes, an app of several
+  hundred pages can't be built for the browser on such a machine, split or not; whether rocx
+  should build one boxy when asked is open.
+- **Never measured:** updates and memory (js-framework-benchmark), on a quiet machine; a
+  phone's browser; a slow network, where four files instead of one may matter either way.
+- **In every app:** nothing in a one-page app's wasm: the engine's code for the page's number is
+  in the host's `nav` feature (D-087), which an app that doesn't navigate leaves out. start.js
+  gains the loader where the app has pages to load: under 1 KB (the spike's, which also waited
+  for late chunks, was 0.9 KB).
+- `cli/host` gets its first code beyond the platform's own: the bootstrap builds one more crate.
+
+**Not in it.** Splitting inside a page (`<Lazy>`). Layouts as separate downloads. Chunks named in
+the document's `<head>` for the browser to fetch before start.js runs. Option (c) of the page's
+start, the last 4 bytes a page. Binaryen over the pieces. Each is in TODO.md.
+
+**Reversible:** yes. An app built without the split step is today's one wasm from the same paged
+root, as `rocx dev` builds it; and the paged root can go back to `Generated/Root.roc`'s table
+without an app changing a line.
+
+**Tests.** `split/`'s cargo tests, on small modules made for them and on examples/hello's and
+examples/journal's: the plan's proof, each output valid, slots and addresses unchanged, a module
+with nothing to move left whole. The render check, in Node (packages/testing): every page of an
+app rendered from main and its own chunks alone is byte for byte the unsplit build's, for the docs
+site and every example with pages. Browser tests, written once for both engines (`eachEngine`): the
+docs site's suite on the split build, strict; a navigation to a page, to a page with params, to a
+path no page has, to a file, the query alone, back and forward, a prefetch, a layout kept while its
+pages change, `use_before_leave!`; a chunk that can't be fetched, at a first load and at a
+navigation; a late call, forced, reported and not waited for. The conformance suite
+(`just conformance --check`), unchanged for the phones and the server's render. `just examples`
+and `just examples-release` for every example; test/install.test.mjs for a release's `rocx build`
+and its gzip copies; the static copy under a base (`/rocx/`), as files alone.
