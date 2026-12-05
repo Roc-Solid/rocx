@@ -13,13 +13,17 @@ import { get as httpGet } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "./repo.mjs";
+import { browserProgram, buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "./repo.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
 // D-158: the engine's page side.
 import { Engine } from "../web/engine.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rocx = rocxBinary();
+/** A page's number among the app's pages (D-226), as rocx build wrote it in Root (`number`): of
+ * the route whose tag is `tag` (`PageRoot`, `PageBlogSlug`). */
+const numberOf = (root, tag) => Number(new RegExp(`^\\t\\t\\t${tag}(?:\\(_\\))? => (\\d+)$`, "m").exec(root)[1]);
+
 // The compiler `just setup` links (the fork rocx builds with), else $ROC: test/repo.mjs's. Never
 // the `roc` on PATH, which may lack the fork's fixes.
 const roc = (() => {
@@ -264,13 +268,19 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.match(app, /^\tjobs = \[Job\.handler\(Jobs\.welcome\)\]$/m, "the job, found in Jobs.roc: App.jobs, for the jobs plugin");
 		assert.match(app, /\t\tmigrations: \[\{ name: "0001_e2e_notes\.sql", sql: m0001_e2e_notes \}, \{ name: "0002_e2e_note_index\.sql", sql: m0002_e2e_note_index \}\],/, "the migrations, in order");
 		assert.ok(existsSync(join(client, "static", "rocx", "start.js")) && !existsSync(join(client, "static", "rocx", "runtime.js")), "what a page loads, beside where the wasm goes: start.js, the engine's page side in it (D-158)");
-		// The browser's half, from the main.roc rocx wrote; the server's, natively (optimized, as it ships).
+		// The browser's half, from the program rocx wrote for it: paged.roc, the app from its paged root
+		// (D-226: the app has more than one page), beside main.roc, which a phone builds; the server's,
+		// natively (optimized, as it ships).
+		const program = browserProgram(client);
+		assert.equal(program, join(client, "paged.roc"), "the browser's program is the paged root's");
+		assert.ok(existsSync(join(client, "main.roc")) && existsSync(join(client, "Generated", "Root.roc")) && existsSync(join(client, "Generated", "Paged.roc")), "both roots in the browser's copy");
+		assert.ok(!existsSync(join(dir, "Generated", "Paged.roc")) && !existsSync(join(dir, "paged.roc")), "the paged root is the browser's alone");
 		buildWebHost();
-		const wasm = spawnSync(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(client, "static", "rocx", "app.wasm")}`, join(client, "main.roc")], { encoding: "utf8" });
+		const wasm = spawnSync(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(client, "static", "rocx", "app.wasm")}`, program], { encoding: "utf8" });
 		assert.equal(wasm.status, 0, `${wasm.stdout}${wasm.stderr}`);
 		// The same half on the tests' platform (the host with its `render` feature: the engine's server
 		// mode), to render its pages in Node as the server does, below.
-		const rendering = spawnSync(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(dir, "build", "render.wasm")}`, ...renderBuildFlags(join(client, "main.roc")), join(client, "main.roc")], { encoding: "utf8" });
+		const rendering = spawnSync(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(dir, "build", "render.wasm")}`, ...renderBuildFlags(program), program], { encoding: "utf8" });
 		assert.equal(rendering.status, 0, `${rendering.stdout}${rendering.stderr}`);
 		buildHost();
 		buildApp(join(dir, "main.roc"), join(dir, "build", "server"), { opt: "speed" });
@@ -292,8 +302,12 @@ describe("an app of components", { skip: appSkip }, () => {
 		const home = await get("/");
 		assert.equal(home.status, 200);
 		assert.equal(home.app, "e2e", "the app's default middleware ran");
-		assert.match(home.html, /^<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>Home<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><\/head> <body><nav>.*<span class="badge">e2e<\/span><\/nav> <main><!--errored--><!--show--><section class="home"><h1>Home<\/h1> <span class="badge">pure<\/span> <button class="count" type="button">Clicked <!--x-->1<!--\/x--><\/button> <button class="marked lit on" type="button" style="font-weight: 700; --level: 1">Marked<\/button> <!--nohydration--><aside class="note">Prose the browser never hydrates, with a <span class="badge">badge<\/span> in it\.<\/aside><!--\/nohydration--><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/<!--\/x--><\/footer><script type="application\/json" class="rocx-answers">\[\]<\/script><script type="module" data-rocx data-build="([0-9a-f]{8})" src="\/rocx\/start\.js\?v=[0-9a-f]{16}"><\/script><\/body><\/html>$/, "where it is, a hole that follows navigations (D-040); the page a level, a keyed part (<!--show-->) inside the root layout's <Errored>; a computed class beside class:names, a style beside a style:name, one attribute each (D-112); the bootstrap with the build's id");
-		assert.equal(/^<!doctype html>.*data-build="([0-9a-f]{8})"/.exec(home.html)[1], /^\tbuild = "([0-9a-f]{8})"$/m.exec(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"))[1], "the build's id, as rocx build wrote it in Root");
+		assert.match(home.html, /^<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>Home<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><\/head> <body><nav>.*<span class="badge">e2e<\/span><\/nav> <main><!--errored--><!--show--><section class="home"><h1>Home<\/h1> <span class="badge">pure<\/span> <button class="count" type="button">Clicked <!--x-->1<!--\/x--><\/button> <button class="marked lit on" type="button" style="font-weight: 700; --level: 1">Marked<\/button> <!--nohydration--><aside class="note">Prose the browser never hydrates, with a <span class="badge">badge<\/span> in it\.<\/aside><!--\/nohydration--><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/<!--\/x--><\/footer><script type="application\/json" class="rocx-answers">\[\]<\/script><script type="module" data-rocx data-build="([0-9a-f]{8})" data-page="\d+" src="\/rocx\/start\.js\?v=[0-9a-f]{16}"><\/script><\/body><\/html>$/, "where it is, a hole that follows navigations (D-040); the page a level, a keyed part (<!--show-->) inside the root layout's <Errored>; a computed class beside class:names, a style beside a style:name, one attribute each (D-112); the bootstrap with the build's id and the page's number");
+		const generatedRoot = readFileSync(join(dir, "Generated", "Root.roc"), "utf8");
+		assert.equal(/^<!doctype html>.*data-build="([0-9a-f]{8})"/.exec(home.html)[1], /^\tbuild = "([0-9a-f]{8})"$/m.exec(generatedRoot)[1], "the build's id, as rocx build wrote it in Root");
+		// Which of the app's pages the document is (D-226): the number Root says for its route, which
+		// the browser's paged root, with no table of the pages, starts the page by.
+		assert.equal(Engine.pageOf(home.html), numberOf(generatedRoot, "PageRoot"), "the page's number, as Root says it");
 		const post = await get("/posts/hello");
 		assert.match(post.html, /<head><meta charset="utf-8"> <title data-rocx>Post hello<\/title><title>A post<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><meta data-rocx name="description" content="hello"><\/head>.*<main><!--errored--><!--show--><div class="posts" data-slug="hello"><!--show--><article class="post"><!--x--><!--\/x--> <!--x--><!--\/x--> <h1>Post hello<\/h1> <a href="\/posts\/other">/, "its param, in the page (a getter, D-039, given what doesn't change: static, D-052) and its layout (its own, D-040: under [slug]), each a level; the root layout's <Errored> around both; the page's <Title> first in <head>, before the layout's; its <Meta> before </head> (D-054)");
 		// A route file's own components, defined below its page: one with a signal, a pure one.
@@ -357,7 +371,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.equal(startJs.headers.get("vary"), null, "a file with no copy says nothing of encodings");
 		// What a page loads to start, asked for with this run's version of the three (D-148): kept a
 		// year; with another version (a page from before a deploy), today's files, not kept.
-		const version = /<script type="module" data-rocx(?: data-build="[0-9a-f]+")? src="\/rocx\/start\.js\?v=([0-9a-f]{16})"><\/script><\/body>/.exec(home.html)?.[1];
+		const version = /<script type="module" data-rocx(?: data-build="[0-9a-f]+")? data-page="\d+" src="\/rocx\/start\.js\?v=([0-9a-f]{16})"><\/script><\/body>/.exec(home.html)?.[1];
 		assert.ok(version, home.html.slice(-300));
 		for (const page of [post, local]) assert.ok(page.html.includes(`src="/rocx/start.js?v=${version}"`), "one version for every page");
 		for (const file of ["start.js", "app.wasm"]) {
@@ -432,7 +446,9 @@ describe("an app of components", { skip: appSkip }, () => {
 		for (const [path, headers, native, regions] of [["/", [], home, 1], ["/posts/hello", [], post, 0], ["/local", [], local, 0], ["/nope", [], missing, 0], ["/broken", [], broken, 0], ["/things/gone", [], gone, 0], ["/things/down", [], down, 0], ["/members", [["cookie", "member=Ada"]], member, 1], ["/__rocx/stories/Counter/at-ten", [], story, 0]]) {
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(native.html)[1]);
 			assert.equal(Engine.regionsOf(native.html).length, regions, `${path}'s <NoHydration>s`);
-			assert.equal(runtime.renderToString({ path, headers, answers, regions: Engine.regionsOf(native.html), version: Engine.versionOf(native.html) }).html, native.html, path);
+			// The browser's half has no table of the app's pages (D-226): it renders the page the native
+			// document names (`data-page`), and writes the number as the server did.
+			assert.equal(runtime.renderToString({ path, headers, answers, regions: Engine.regionsOf(native.html), version: Engine.versionOf(native.html), page: Engine.pageOf(native.html) }).html, native.html, path);
 			assert.equal(runtime.status, native.status, `${path}'s <HttpStatusCode>`);
 		}
 	});
@@ -592,11 +608,14 @@ test("routes, served natively: each page in its layouts, a param a page's, a pat
 			return { status: response.status, html: await response.text() };
 		};
 		const build = /^\tbuild = "([0-9a-f]{8})"$/m.exec(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"))[1];
-		const scripts = `<script type="application/json" class="rocx-answers">[]</script><script type="module" data-rocx data-build="${build}" src="/rocx/start.js"></script>`;
-		assert.deepEqual(await page("/"), { status: 200, html: `<!doctype html><main><!--errored--><!--show--><h1>Home</h1><!--/show--><!--/errored--></main>${scripts}` });
-		assert.deepEqual(await page("/blog"), { status: 200, html: `<!doctype html><main><!--errored--><!--show--><section class="blog"><!--show--><h2>The blog</h2><!--/show--></section><!--/show--><!--/errored--></main>${scripts}` });
-		assert.deepEqual(await page("/blog/hello"), { status: 200, html: `<!doctype html><main><!--errored--><!--show--><section class="blog"><!--show--><h2>Post hello</h2> <a href="/blog/other">The other one</a><!--/show--></section><!--/show--><!--/errored--></main>${scripts}` }, "its param (a getter, D-039, of what doesn't change: static, D-052), its link from Paths");
-		assert.deepEqual(await page("/blog/hello/again"), { status: 404, html: `<!doctype html><main><!--errored--><!--show--><p>404: nothing at /blog/hello/again</p><!--/show--><!--/errored--></main>${scripts}` }, "the error page's props, getters (D-039) of what doesn't change: static (D-052)");
+		// The bootstrap: the build's id, and which of the app's pages the document is (D-226: the number
+		// Root says for the route, in an app with more than one page); none for a path no page has.
+		const generatedRoot = readFileSync(join(dir, "Generated", "Root.roc"), "utf8");
+		const scriptsOf = (tag) => `<script type="application/json" class="rocx-answers">[]</script><script type="module" data-rocx data-build="${build}"${tag === null ? "" : ` data-page="${numberOf(generatedRoot, tag)}"`} src="/rocx/start.js"></script>`;
+		assert.deepEqual(await page("/"), { status: 200, html: `<!doctype html><main><!--errored--><!--show--><h1>Home</h1><!--/show--><!--/errored--></main>${scriptsOf("PageRoot")}` });
+		assert.deepEqual(await page("/blog"), { status: 200, html: `<!doctype html><main><!--errored--><!--show--><section class="blog"><!--show--><h2>The blog</h2><!--/show--></section><!--/show--><!--/errored--></main>${scriptsOf("PageBlog")}` });
+		assert.deepEqual(await page("/blog/hello"), { status: 200, html: `<!doctype html><main><!--errored--><!--show--><section class="blog"><!--show--><h2>Post hello</h2> <a href="/blog/other">The other one</a><!--/show--></section><!--/show--><!--/errored--></main>${scriptsOf("PageBlogSlug")}` }, "its param (a getter, D-039, of what doesn't change: static, D-052), its link from Paths");
+		assert.deepEqual(await page("/blog/hello/again"), { status: 404, html: `<!doctype html><main><!--errored--><!--show--><p>404: nothing at /blog/hello/again</p><!--/show--><!--/errored--></main>${scriptsOf(null)}` }, "the error page's props, getters (D-039) of what doesn't change: static (D-052)");
 		const gone = await fetch(`${server.url}/gone`, { headers: { accept: "text/html" }, redirect: "manual" });
 		assert.deepEqual([gone.status, gone.headers.get("location")], [303, "/blog"], "<Navigate> as the page renders: a 303 to its href");
 		const known = await fetch(`${server.url}/.well-known/oauth-authorization-server`, { headers: { accept: "text/html" } });

@@ -519,7 +519,7 @@ pub fn page_of(body: &str) -> Option<u32> {
         let tag = &body[at..];
         let tag = &tag[..tag.find('>')?];
         let number = &tag[tag.find(" data-page=\"")? + 12..];
-        number[..number.find('"')?].parse().ok()
+        engine::page_named(number[..number.find('"')?].parse().ok()?)
     })
 }
 
@@ -1869,6 +1869,16 @@ mod tests {
             page(r#"<script type="module" data-rocx data-page="x" src="/rocx/start.js"></script>"#),
             None
         );
+        assert_eq!(
+            page(
+                r#"<script type="module" data-rocx data-page="4294967295" src="/rocx/start.js"></script>"#
+            ),
+            None,
+            "the number that is no page's"
+        );
+        assert_eq!(engine::page_named(engine::NO_PAGE), None);
+        assert_eq!(engine::page_named(7), Some(7));
+        assert_eq!(engine::page_named(u64::MAX), None);
     }
 
     #[test]

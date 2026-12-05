@@ -14,7 +14,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, rocxBinary, renderPlatform, renderBuildFlags } from "../../test/repo.mjs";
+import { roc as findRoc, browserProgram, rocxBinary, renderPlatform, renderBuildFlags } from "../../test/repo.mjs";
 import { HOLD_STILL, eachEngine, launchEngine } from "./browser.mjs";
 import { serve } from "./serve.mjs";
 import { Engine } from "../engine.js";
@@ -45,7 +45,10 @@ if (!skip) {
 	// document as the server does (the engine's server mode, `renderToString`).
 	const platform = renderPlatform();
 	run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${join(out, "nav-server.wasm")}`, ...renderBuildFlags(join(here, "nav", "nav_server.roc"), platform), join(here, "nav", "nav_server.roc")]);
-	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav.wasm")}`, ...renderBuildFlags(join(out, "nav-client", "main.roc"), platform), join(out, "nav-client", "main.roc")]);
+	// The browser's wasm, from its paged root (D-226: nav-client/paged.roc), which has no table of the
+	// app's pages: each document's bootstrap names its page, as the server half's root said it.
+	const program = browserProgram(join(out, "nav-client"));
+	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav.wasm")}`, ...renderBuildFlags(program, platform), program]);
 }
 
 /** A machine slower than the ones these are measured on says so by ROCX_TIME_SCALE (CI sets 3):

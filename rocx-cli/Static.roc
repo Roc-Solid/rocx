@@ -211,7 +211,7 @@ Static := [].{
 		own = Fs.join([tools.rocx, "web", "platform", "main.roc"])
 		# Roc knows a dependency by its real path, whichever way the app reached it (a `.rocx` link).
 		replaced = if (shaken == own) [] else ["--replace-dep", Fs.real!(own), shaken]
-		Static.browser_build!(tools, Fs.join([client, "main.roc"]), Fs.join([client, "static", "rocx", "app.wasm"]), level, replaced)?
+		Static.browser_build!(tools, Build.browser_program!(client), Fs.join([client, "static", "rocx", "app.wasm"]), level, replaced)?
 		Static.shake!(tools.rocx, client, features)
 	}
 

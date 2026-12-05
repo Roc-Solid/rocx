@@ -23,7 +23,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import { buildApp, buildWebHost, roc, rocxBinary } from "../test/repo.mjs";
+import { browserProgram, buildApp, buildWebHost, roc, rocxBinary } from "../test/repo.mjs";
 import { machine } from "./machine.mjs";
 
 export const root = join(import.meta.dirname, "..");
@@ -113,7 +113,7 @@ function browserHalf(name, rocx) {
 	run(rocx, ["generate", `examples/${name}`, "--client", client], { env: { ...process.env, ROC: roc() } });
 	if (!existsSync(join(client, "main.roc"))) return null;
 	const wasm = join(client, "static", "rocx", "app.wasm");
-	run(roc(), ["build", "--target=wasm32", "--opt=size", `--output=${wasm}`, join(client, "main.roc")]);
+	run(roc(), ["build", "--target=wasm32", "--opt=size", `--output=${wasm}`, browserProgram(client)]);
 	return sizes(readFileSync(wasm));
 }
 

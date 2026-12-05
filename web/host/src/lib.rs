@@ -534,7 +534,7 @@ pub extern "C" fn rocx_start(claim: u32) {
         .filter(|text| !text.is_empty())
         .and_then(|text| json::parse(&text))
         .and_then(|value| value.as_str().map(str::to_string));
-    let page = given.next().and_then(|text| text.parse::<u32>().ok());
+    let page = given.next().and_then(|text| text.parse().ok()).and_then(engine::page_named);
     engine::init(Rc::new(Page), origin, path.clone());
     engine::with(|engine| engine.nav.page = page);
     // Hydrating: the effects' applies wait until the page is the engine's (`rocx_hydrated`), and
@@ -666,7 +666,7 @@ pub extern "C" fn rocx_render() -> u32 {
         .unwrap_or_default();
     let scripts = given.next().unwrap_or_default();
     let version = given.next().filter(|version| !version.is_empty());
-    let named = given.next().and_then(|text| text.parse::<u32>().ok());
+    let named = given.next().and_then(|text| text.parse().ok()).and_then(engine::page_named);
     let platform = Rc::new(Rendering { answers, request });
     let mut out = Out::default();
     match rocx_engine::server::render_markup(platform, path, core::ptr::null_mut(), named) {

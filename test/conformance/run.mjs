@@ -48,7 +48,7 @@ import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSy
 import { createInterface } from "node:readline";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, buildWebHost, nativeTarget, renderBuildFlags, renderPlatform } from "../../test/repo.mjs";
+import { roc as findRoc, browserProgram, buildWebHost, nativeTarget, renderBuildFlags, renderPlatform } from "../../test/repo.mjs";
 import { engines, launch, launchGecko, findChrome, findGecko } from "../../web/test/browser.mjs";
 import { PAGES, describe } from "./pages.mjs";
 import { diff, lines, normalize, select } from "./normalize.mjs";
@@ -116,7 +116,9 @@ function build(page, { tree = root, native = false, tag = "" } = {}) {
 	if (page.mode === "document") {
 		const appDir = join(tree, page.app);
 		run(rocx, ["generate", appDir, "--client", join(dir, "client")], { cwd: tree });
-		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.wasm}`, join(dir, "client", "main.roc")], { cwd: tree });
+		// The browser's wasm from its own program (the paged root's, D-226, where the tree writes one);
+		// a phone builds main.roc (`built.client`).
+		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.wasm}`, browserProgram(join(dir, "client"))], { cwd: tree });
 		built.server = serverHalf(join(root, page.app, "nav_server.roc"), join(dir, "server.wasm"));
 		built.client = join(dir, "client", "main.roc");
 	} else {

@@ -36,6 +36,20 @@ Build := [].{
 	root_module_name : Str
 	root_module_name = "Root"
 
+	## The browser's program in the copy of an app with two or more pages (D-226), beside main.roc:
+	## the app from its paged root.
+	browser_program_name : Str
+	browser_program_name = "paged.roc"
+
+	## The program the browser's wasm is built from, in the browser's copy `client`: `paged.roc`
+	## where the app has two or more pages (D-226), else `main.roc` (which is there or not: an app
+	## of endpoints alone has neither).
+	browser_program! : Str => Str
+	browser_program! = |client| {
+		paged = Fs.join([client, Build.browser_program_name])
+		if (Fs.exists!(paged)) paged else Fs.join([client, "main.roc"])
+	}
+
 	## The module rocx writes the app's program in.
 	app_module_name : Str
 	app_module_name = "App"
@@ -299,6 +313,9 @@ Build := [].{
 		}
 		# The browser's app, for an app of component pages (`--client`): written with its copy.
 		var $main = None
+		# The paged roots (D-226) of an app with two or more pages, the browser's alone: the app's own
+		# and each mounted tree's, written with that copy too.
+		var $paged_roots = []
 		# The app's stylesheet as a file in that copy (`static/rocx/styles-<hash>.css`), when it has one,
 		# and each mounted tree's.
 		var $sheets = []
@@ -442,22 +459,24 @@ Build := [].{
 				} else {
 					[]
 				}
-			root_page = if (pages) [
-				{
-					name: Build.root_module_name,
-					content: Routes.root_module(
-						table,
-						sources,
-						(
-							match placed {
-								Some(ids) => ids
-								None => []
-							}
-						),
-						{ build: Build.build_id!(dir, options.rocx), dev: options.dev, variants: $varied, trees: paged.map(|tree| { dir: tree.dir, parts: tree.mount.parts }) },
-					),
-				},
-			] else []
+			# An app with two or more pages (D-226): each root says its pages' numbers (the app's own first,
+			# then a dev build's stories as one, then each mounted tree's), and the browser's copy has a
+			# paged root beside each, which the browser's wasm is built from.
+			own_numbers = table.pages.len() + (if (story_tests.is_empty()) 0 else 1)
+			numbered = table.pages.len() + paged.fold(0, |sum, tree| sum + tree.table.pages.len()) >= 2
+			tree_numbers = paged.fold({ next: own_numbers, firsts: [] }, |so_far, tree| { next: so_far.next + tree.table.pages.len(), firsts: so_far.firsts.append({ dir: tree.dir, first: so_far.next, index: so_far.firsts.len() }) }).firsts
+			mounted = paged.map(|tree| tree.mount.parts)
+			wants_paged =
+				match options.client {
+					Some(_) => numbered
+					None => Bool.False
+				}
+			build_id = Build.build_id!(dir, options.rocx)
+			root_told = { build: build_id, dev: options.dev, variants: $varied, trees: paged.map(|tree| { dir: tree.dir, parts: tree.mount.parts }), first: if (numbered) Some(0) else None, mounted, tree: None }
+			root_page = if (pages) [{ name: Build.root_module_name, content: Routes.root_module(table, sources, story_tests, root_told) }] else []
+			if pages and wants_paged {
+				$paged_roots = $paged_roots.append({ name: Routes.paged_name, content: Routes.paged_module(table, sources, story_tests, root_told) })
+			}
 			# The stylesheet is a file the browser keeps (its name its content's hash) when there is a
 			# browser's copy to put it in, beside start.js; a build without one has it inline.
 			css = Build.stylesheet($styles)
@@ -506,7 +525,19 @@ Build := [].{
 			# Each tree's own modules (D-167), under Generated/<Tree>/: its Routes, its Root (its pages in its
 			# own root layout, built with the app's build id), its Api and Handlers, its Paths, and where it is
 			# mounted with what the app gives it (Mount). The browser's copy has its Api's browser half.
-			build_id = Build.build_id!(dir, options.rocx)
+			tree_told = |tree| {
+				numbers =
+					match tree_numbers.find_first(|each| each.dir == tree.dir) {
+						Ok(found) if numbered => { first: Some(found.first), tree: Some(found.index) }
+						_ => { first: None, tree: None }
+					}
+				{ build: build_id, dev: options.dev, variants: $varied, trees: [], first: numbers.first, mounted, tree: numbers.tree }
+			}
+			if wants_paged {
+				for tree in paged {
+					$paged_roots = $paged_roots.append({ name: "${tree.dir}/${Routes.paged_name}", content: Routes.paged_module(tree.table, tree.sources, [], tree_told(tree)) })
+				}
+			}
 			tree_modules =
 				trees.join_map(
 					|tree| {
@@ -518,7 +549,7 @@ Build := [].{
 								Err(_) => Build.styles_module("", None)
 							}
 						[{ name: in_tree("Routes"), content: Routes.tree_routes_module(tree) }, { name: in_tree("Paths"), content: Routes.paths_module(tree.table, tree.sources) }, { name: in_tree("Mount"), content: Routes.mount_module(tree) }, { name: in_tree("Styles"), content: styled }]
-							.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], { build: build_id, dev: options.dev, variants: $varied, trees: [] }) }] else [])
+							.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], tree_told(tree)) }] else [])
 							.concat(if (served) [{ name: in_tree("Api"), content: Routes.api_module(tree.table, tree.sources, { client: Bool.False, tags: [], title, openapi: "" }) }, { name: in_tree("Handlers"), content: Routes.handlers_module(tree.table, tree.sources) }] else [])
 					},
 				)
@@ -589,7 +620,7 @@ Build := [].{
 		match options.client {
 			Some(client) => {
 				target = Fs.resolve(cwd, [client])
-				Build.write_client!(dir, target, $browser, { main: $main, sheets: $sheets, minify: !options.dev }, options.rocx)?
+				Build.write_client!(dir, target, $browser, { main: $main, paged: $paged_roots, sheets: $sheets, minify: !options.dev }, options.rocx)?
 				# What the browser's copy reaches but can't compile (a module that imports pf.Db): said
 				# where the import that reaches it is, before the browser's build fails far from it.
 				# From what the browser builds: the main.roc rocx wrote, or the copy's apps on the web
@@ -1138,9 +1169,12 @@ Build := [].{
 	## an app on the server platform (the app's own main.roc): it is the server's program, which the
 	## browser's copy can't compile. `main`: for an app of component pages, the browser's app
 	## (main.roc), with the app's directory as the build shows it; an app of endpoints alone has none.
+	## `paged`: for an app with two or more pages (D-226), its paged roots (`Generated/Paged.roc`, and
+	## a mounted tree's `Generated/<Tree>/Paged.roc`), the copy's alone, with the program the
+	## browser's wasm is built from, `paged.roc`; `main.roc` stays what a phone builds.
 	## `sheets`: the app's stylesheet and each mounted tree's (D-167), written as files beside start.js
 	## (`static/rocx/<name>`).
-	write_client! : Str, Str, List({ key : Str, value : Str }), { main : [Some(Str), None], sheets : List({ name : Str, css : Str }), minify : Bool }, Str => Try({}, [Problem(Str)])
+	write_client! : Str, Str, List({ key : Str, value : Str }), { main : [Some(Str), None], paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), minify : Bool }, Str => Try({}, [Problem(Str)])
 	write_client! = |dir, out, client, wrote, rocx| {
 		main = wrote.main
 		sheets = wrote.sheets
@@ -1194,6 +1228,12 @@ Build := [].{
 			Some(shown_dir) => {
 				main_module = Routes.client_main_module({ web: Build.web_platform!(target, rocx), package_lines: Build.header_packages!(dir, target), dir: shown_dir })
 				_ = Build.write!(Fs.join([target, "main.roc"]), main_module)
+				if !wrote.paged.is_empty() {
+					for each in wrote.paged {
+						_ = Build.write!(Fs.join([target, Build.generated, "${each.name}.roc"]), each.content)
+					}
+					_ = Build.write!(Fs.join([target, Build.browser_program_name]), Routes.paged_main_module({ web: Build.web_platform!(target, rocx), package_lines: Build.header_packages!(dir, target), dir: shown_dir }))
+				}
 				# The engine's page side (web/engine.js) and the bootstrap in one file, start.js
 				# (D-158): one request, kept a year by D-148's version as start.js is.
 				bootstrap = Build.start_js(Fs.read_or_empty!(Fs.join([rocx, "web", "engine.js"])), Fs.read_or_empty!(Fs.join([rocx, "web", "start.js"])))

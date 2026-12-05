@@ -153,6 +153,14 @@ export function renderPlatform() {
 	return join(dir, "main.roc");
 }
 
+/** The program the browser's wasm is built from, in the browser's copy of an app (`client`, what
+ * `rocx generate --client` wrote): `paged.roc`, the app from its paged root, where the app has two
+ * or more pages (D-226); else `main.roc`, which a phone builds either way. */
+export function browserProgram(client) {
+	const paged = join(client, "paged.roc");
+	return existsSync(paged) ? paged : join(client, "main.roc");
+}
+
 /** The flags that build `app` (a .roc file) on the tests' platform (`renderPlatform`): the platform
  * its header names replaced. */
 export function renderBuildFlags(app, main = renderPlatform()) {

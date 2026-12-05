@@ -6571,8 +6571,17 @@ pub fn location() -> String {
 pub fn page() -> u64 {
     with(|engine| {
         read_location(engine);
-        engine.nav.page.map_or(u64::from(u32::MAX), u64::from)
+        engine.nav.page.map_or(NO_PAGE, u64::from)
     })
+}
+
+/// The number that is no page's (`Router.no_page`): what `Router.page!` answers where the document
+/// names none, and what a root says where no page is.
+pub const NO_PAGE: u64 = u32::MAX as u64;
+
+/// The page a number names (`Router.set_page!`): none for `NO_PAGE`, or a number no document writes.
+pub fn page_named(number: u64) -> Option<u32> {
+    u32::try_from(number).ok().filter(|&page| u64::from(page) != NO_PAGE)
 }
 
 /// Where the app is, read by the current computation: tracked, or read once (`location`).

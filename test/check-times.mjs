@@ -19,8 +19,8 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform } from "node:os";
-import { join } from "node:path";
-import { roc, rocxBinary } from "./repo.mjs";
+import { join, relative } from "node:path";
+import { browserProgram, roc, rocxBinary } from "./repo.mjs";
 import { exampleNames, root } from "../site/example-apps.mjs";
 
 const RUNS = 3;
@@ -67,7 +67,9 @@ function example(name) {
 	const client = join(dir, "build", "client");
 	const build = median(`rocx generate ${dir}`, rocx, ["generate", dir, "--client", client]);
 	const server = check(`checking ${dir}/main.roc`, join(dir, "main.roc"));
-	const browser = existsSync(join(root, client, "main.roc")) ? check(`checking ${client}/main.roc`, join(client, "main.roc")) : undefined;
+	// The browser's program: its paged root's (D-226) where the app has two or more pages.
+	const program = existsSync(join(root, client, "main.roc")) ? relative(root, browserProgram(join(root, client))) : undefined;
+	const browser = program ? check(`checking ${program}`, program) : undefined;
 	return { build, server, ...(browser === undefined ? {} : { client: browser }) };
 }
 

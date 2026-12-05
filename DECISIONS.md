@@ -14883,50 +14883,49 @@ run over each.
 
 **Choice.**
 
-- **Which apps.** An app with two or more pages. A one-page app, the server's own program and the
-  phones' are built as today, from `Generated/Root.roc`, which gains one line: as it picks the
-  page, it says the page's number (`Router.set_page!`). The browser's copy of an app with two or
-  more pages has a second root beside it, `Generated/Paged.roc`, and a second program,
-  `paged.roc`, which the browser's wasm is built from.
+- **Which apps.** An app with two or more pages, a mounted tree's (D-167) counted. A one-page
+  app is built as today, from `Generated/Root.roc`, which is what it was to the byte. In an app
+  with two or more, the server's own program and the phones' are built as today too, from a
+  `Generated/Root.roc` that gains one line and the function it calls: as it picks the page, it says
+  the page's number (`Router.set_page!(Root.number(route!()))`). The browser's copy of such an
+  app has a second root beside it, `Generated/Paged.roc`, and a second program, `paged.roc`, which
+  the browser's wasm is built from; `main.roc` stays what a phone builds.
+- **The numbers.** The app's own pages in the route table's order, from 0; then a dev build's
+  stories, as one page; then each mounted tree's pages. `Router.no_page` is the number that is no
+  page's: what the root says for a path no page has, so its document names none.
 - **The paged root.** It has no `Route`, no matcher, no arms, and gives the engine no table of
   pages (`routes` keeps the endpoints that take a POST, D-095). It has one list, a boxed function
-  for each page in the route table's order, which answers the page's `meta` and its levels below
-  the root layout (D-040), from the path:
+  for each page in the order of the numbers, which answers the page from its path: its levels
+  below the root layout (D-040), each with its key and what makes it, and its `meta` where a
+  layout takes one.
 
   ```roc
-  Level : { key : Str, made! : Box(List(Html) => Html) }
-  Page : { meta : Meta, levels : List(Level) }
+  At : { number : U64, path : Str }
+  Frame : { below : List(Html) }
+  Level : { key : Str, make : Box(Frame -> Html) }
+  Page : { levels : List(Level) }
 
   pages : List(Box(Str -> Page))
   pages = [
-      # /  (routes/+page.rocx)
+      # / (routes/+page.rocx)
       Box.box(
           |_| {
-              meta: RootPage.meta,
-              levels: [
-                  { key: "+page.rocx", made!: Box.box(|_| RootPage.view!({ params: || {} })) },
-              ],
+              {
+                  levels: [
+                      { key: "routes/+page.rocx", make: Box.box(|_| Html.component(|| RootPage.view!({ params: || {} }))) },
+                  ],
+              }
           },
       ),
-      # /posts/[slug]  (routes/(blog)/+layout.rocx, routes/(blog)/posts/[slug]/+page.rocx)
+      # /posts/[slug] (routes/(blog)/posts/[slug]/+page.rocx)
       Box.box(
           |path| {
-              params = Paged.params_posts_slug(path)
-              meta = PostsSlugPage.meta
+              segments = path.split_on("/").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)
+              params = { slug: segments.get(1) ?? "" }
               {
-                  meta,
                   levels: [
-                      {
-                          key: "(blog)/+layout.rocx",
-                          made!: Box.box(
-                              |below|
-                              BlogLayout.view!({ params: || {}, meta: || meta, children: below }),
-                          ),
-                      },
-                      {
-                          key: "(blog)/posts/[slug]/+page.rocx ${params.slug}",
-                          made!: Box.box(|_| PostsSlugPage.view!({ params: || params })),
-                      },
+                      { key: "routes/(blog)/+layout.rocx", make: Box.box(|frame| Html.component(|| BlogLayout.view!({ params: || {}, meta: || {}, children: frame.below }))) },
+                      { key: "routes/(blog)/posts/[slug]/+page.rocx slug=${Server.encode_segment(params.slug)}", make: Box.box(|_| Html.component(|| PostsSlugPage.view!({ params: || params }))) },
                   ],
               }
           },
@@ -14934,25 +14933,50 @@ run over each.
       Paged.last,
   ]
 
-  now! = ||
-      match List.get(Paged.pages, Router.page!()) {
-          Ok(page) => Box.unbox(page)(Router.location!().path)
-          Err(_) => Paged.missing(Router.location!().path)
+  view! = || {
+      Router.app!({ build: Paged.build, dev: Bool.False, routes: Paged.routes })
+      at! = Solid.create_memo!(|| { number: Router.page!(), path: Router.location!().path })
+      Html.component(|| RootLayout.view!({ params: || {}, meta: || {}, children: [Paged.guarded!([Paged.level!(at!, 0)])] }))
+  }
+
+  page : At -> Page
+  page = |at|
+      match List.get(Paged.pages, at.number) {
+          Ok(found) => Box.unbox(found)(at.path)
+          Err(_) => Paged.missing(at.path)
       }
+
+  level! = |at!, depth| Html.switched(|| Ok(Paged.key(at!(), depth)), || Paged.made!(at!, depth), Html.empty())
   ```
 
-  A level is a keyed part as today (`Html.switched`): made anew when its key changes, kept while
-  it doesn't, so a layout stays while its pages change under it. **Params** are read by the
-  page's own function, from the path, by the one pattern that is its route's: the code today's
-  matcher has for that route, moved into the page's chunk. **Layouts** need no entry of their
-  own: a layout is reached by exactly the pages under it, so the planner puts it in the chunk of
-  that set of pages, or in main when every page is under it. `Paged.missing` is the error page
-  (`+error.rocx`, 404), for a document that names no page.
+  Where the app is (`at!`) is a memo of the page's number and the path, so the query alone
+  changes nothing below it, and nothing reads the location in a body (which would make its level
+  anew at every navigation). A level is a keyed part as today (`Html.switched`), with the keys
+  `Generated/Root.roc` has: made anew when its key changes, kept while it doesn't, so a layout
+  stays while its pages change under it. **Params** are read by the page's own function, from
+  the path, by the one pattern that is its route's; a part that doesn't read as its param's type
+  (D-092) answers the error page, though the server never names such a page. **Layouts** need no
+  entry of their own: a layout is reached by exactly the pages under it, so the planner puts it
+  in the chunk of that set of pages, or in main when every page is under it. A layout that takes
+  the page's **meta** is given a memo of it, the root layout by `view!` and one below it through
+  the frame its level is made in (`frame.meta`), so a layout that is kept sees the next page's.
+  The meta's type is the app's own, so a root with one is written without its types.
+  `Paged.missing` is the error page (`+error.rocx`, 404), for a document that names no page.
+- **Mounted trees.** A tree's root has its own root layout, error page and meta (D-167), so a
+  tree has a paged root and a list of its own, `Generated/<Tree>/Paged.roc`, whose first page's
+  number comes after the app's (`at.number - 7`). The app's paged root hands a tree's paths to
+  it, as its root does. The browser loads a page of another tree, as it does today by the tree's
+  table: a paged root's `routes` says where the trees are and which of them the root is of
+  (`"trees":[["admin","jobs"]],"tree":0`).
 - **How the splitter finds the pages.** By the list, with no marker in the app. The list's last
   item, `Paged.last`, is a boxed function nothing calls, whose body names one string,
-  `rocx:pages`. The splitter finds the string, the function that refers to it, the static
-  callable that points at the function, and the list that ends with it: the items before it are
-  the pages, in order. The spike measured this shape for the pages themselves (a list of
+  `rocx:pages from 0`: the mark, then the number of the list's first page (longer than the eleven
+  bytes Roc keeps inside a string's own words, so it is data the linker places). The splitter
+  finds the string, the function that refers to it, the static callable that points at the
+  function, and the list that ends with it: the items before it are the pages, in order, from
+  that number. An app with mounted trees has a list for each root, found the same way; a splitter
+  that knows only the app's own (`from 0`) leaves a tree's pages in main, which is correct and
+  not yet split. The spike measured this shape for the pages themselves (a list of
   pointers, each to a static callable, each naming its function's place in the table); the last
   item is the same shape and is not built yet. (The debug build's line numbers, tried first, give
   a specialized build's closures no line.)
@@ -15011,11 +15035,17 @@ run over each.
 **API.** An app writes nothing new, and nothing it wrote changes.
 
 - `Router.page! : () => U64`, the number of the page the document on screen is, tracked as
-  `location!` is; past the list's end where there is none. `Router.set_page! : U64 => {}`, which
-  the generated root calls on the server; in a browser and on a phone it does nothing. Both are
-  for generated code.
+  `location!` is; `Router.no_page` where there is none. `Router.set_page! : U64 => {}`, which
+  the generated root calls on the server; in a browser and on a phone it does nothing. All three
+  are for generated code.
 - The engine takes a route table without `pages` as no table of pages: any path of the app's
-  origin may be one, and an answer that isn't the app's document is the browser's to load.
+  origin may be one (of the root's own tree, where the table lists `trees`), and an answer that
+  isn't the app's document is the browser's to load.
+- `rocx check` checks the server's program and the browser's, which is `paged.roc` where the
+  app has one.
+- In the tests: `renderToString({ page })`, `Engine.renderTime(module, { page })` and
+  `Engine.pageOf(html)` (web/engine.js), for a browser's build rendering as the server does, which
+  is given the number the server's document names; `browserProgram(client)` (test/repo.mjs).
 - The bootstrap tag's `data-page` and `data-chunks`; `rocx/pages.txt`; `rocx/chunk-<hash>.wasm`.
 - A step of `rocx build`: `browser wasm · split · 72 pages, 20 chunks, main 265 KB`.
 

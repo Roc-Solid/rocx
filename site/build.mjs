@@ -40,7 +40,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { definitionsOf, findRouteFiles, routeTable } from "../rocx-cli/rocx.mjs";
 import { machine } from "./machine.mjs";
 import { Engine } from "../web/engine.js";
-import { buildApp, buildHost, buildWebHost, rocxBinary, start } from "../test/repo.mjs";
+import { browserProgram, buildApp, buildHost, buildWebHost, rocxBinary, start } from "../test/repo.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const site = join(root, "site");
@@ -241,7 +241,8 @@ const MEASURED = "/";
 /**
  * The page at `path` as the site's server answers it, and what the browser's build needs to render
  * it the same way (decision D): the answers its reads got, what it has inside each
- * `<NoHydration>`, and the plugins' scripts it loads (D-050), by URL.
+ * `<NoHydration>`, the plugins' scripts it loads (D-050), by URL, and which of the app's pages
+ * it is (`page`: the number its bootstrap names, D-226, for the browser's paged root).
  */
 export async function nativePage(url, path, headers = {}) {
 	const answered = await fetch(`${url}${path}`, { headers: { accept: "text/html", ...headers } });
@@ -250,7 +251,7 @@ export async function nativePage(url, path, headers = {}) {
 	const scripts = [...html.matchAll(/<script type="module" data-rocx src="([^"]*)"><\/script>/g)]
 		.map((tag) => tag[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"))
 		.filter((src) => !/^\/rocx\/start\.js(\?|$)/.test(src));
-	return { path, status: answered.status, html, answers: script ? JSON.parse(script[1]) : [], regions: Engine.regionsOf(html), scripts, version: Engine.versionOf(html) };
+	return { path, status: answered.status, html, answers: script ? JSON.parse(script[1]) : [], regions: Engine.regionsOf(html), scripts, version: Engine.versionOf(html), page: Engine.pageOf(html) };
 }
 
 /** Sizes and timings of the browser's wasm, under `prefix`: rendering a page (`page`, as the
@@ -263,7 +264,7 @@ async function measureClient(wasm, prefix, page) {
 	const loading = performance.now();
 	const module = await WebAssembly.compile(wasm);
 	const compiled = performance.now() - loading;
-	const rendered = await Engine.renderTime(module, { path: page.path, answers: page.answers });
+	const rendered = await Engine.renderTime(module, { path: page.path, answers: page.answers, page: page.page });
 	return {
 		[`${prefix}bytes`]: kb(wasm.length),
 		[`${prefix}gzip`]: kb(gzipSync(wasm, { level: 9 }).length),
@@ -312,7 +313,7 @@ async function measure({ compare }) {
 		buildWebHost();
 		for (const [name, opts] of [["size", ["--opt=size"]], ["speed", ["--opt=speed"]]]) {
 			const path = join(out, `app-${name}.wasm`);
-			wasm(join(client, "main.roc"), path, opts);
+			wasm(browserProgram(client), path, opts);
 			Object.assign(facts, await measureClient(readFileSync(path), `${name}_`, page));
 		}
 		facts.compared = facts.built;
@@ -390,7 +391,7 @@ async function buildUnlocked({ log, compare, dev }) {
 	mkdirSync(out, { recursive: true });
 	if (dev) {
 		buildWebHost();
-		wasm(join(client, "main.roc"), appWasm, ["--opt=dev"]);
+		wasm(browserProgram(client), appWasm, ["--opt=dev"]);
 	} else browserHalf();
 	buildHost();
 	// Optimized, with boxy lowering, as every app's server (D-064).

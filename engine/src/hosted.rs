@@ -446,13 +446,14 @@ pub extern "C" fn roc_page() -> u64 {
 }
 
 /// `Router.set_page!` (D-226): the number of the page being rendered, noted for the document's
-/// bootstrap (`data-page`). The server's; in a browser and on a phone, nothing.
+/// bootstrap (`data-page`); the number that is no page's (`Router.no_page`, `engine::NO_PAGE`) notes
+/// none. The server's; in a browser and on a phone, nothing.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_set_page(_number: u64) {
     let _host = roc::entered();
     #[cfg(feature = "render")]
     if serving() {
-        crate::server::notes(|render| render.page = u32::try_from(_number).ok());
+        crate::server::notes(|render| render.page = engine::page_named(_number));
     }
 }
 

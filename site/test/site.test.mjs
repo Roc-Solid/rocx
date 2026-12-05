@@ -14,7 +14,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { appWasm, build, CLIENT_OPT, clientStatic, nativePage, out, pageFile, prerender, roc, root, ROUTES, STATIC_GETS, startServer, underBase } from "../build.mjs";
-import { hasRust, renderBuildFlags } from "../../test/repo.mjs";
+import { browserProgram, hasRust, renderBuildFlags } from "../../test/repo.mjs";
 import { platformReference, referenceBlocks as blocks, undocumented } from "../../rocx-cli/rocx.mjs";
 import { exampleNames, factsFile as exampleFacts } from "../example-apps.mjs";
 // D-158: the engine's page side: renderToString renders in the
@@ -1847,7 +1847,7 @@ describe("the static build for GitHub Pages", { skip }, () => {
 			// byte for byte outside its <NoHydration>s, from the answers and regions it has
 			// (D-158: the build on the tests' platform, `renderWasm`).
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(html)[1]);
-			const rendered = runtime.renderToString({ path: route, answers, regions: Engine.regionsOf(html), scripts: SCRIPTS, version: Engine.versionOf(html) }).html;
+			const rendered = runtime.renderToString({ path: route, answers, regions: Engine.regionsOf(html), scripts: SCRIPTS, version: Engine.versionOf(html), page: Engine.pageOf(html) }).html;
 			assert.equal(outsideRegions(rendered, (part) => underBase(part, "/rocx/")), html, `${route}, as files`);
 		}
 		const styles = await fetch(`${pages.url}/rocx/rocx/${sheet}`);
@@ -1930,7 +1930,7 @@ function outsideRegions(html, change) {
 let rendered;
 function renderWasm() {
 	if (rendered) return rendered;
-	const main = join(out, "client", "main.roc");
+	const main = browserProgram(join(out, "client"));
 	const file = join(dir, "render.wasm");
 	const built = spawnSync(roc(), ["build", "--target=wasm32", ...CLIENT_OPT, `--output=${file}`, ...renderBuildFlags(main), main], { encoding: "utf8" });
 	assert.equal(built.status, 0, `${built.stdout}${built.stderr}`);
@@ -1949,7 +1949,7 @@ test("pages: the server renders each as the browser's build renders it, byte for
 	for (const [path, headers] of [...ROUTES.map((route) => [route, {}]), ["/nowhere", {}], ["/members", member]]) {
 		const page = await nativePage(site.url, path, headers);
 		assert.deepEqual(page.scripts, SCRIPTS, `${path}: the audio plugin's script, before start.js`);
-		const rendered = runtime.renderToString({ path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS, version: page.version });
+		const rendered = runtime.renderToString({ path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS, version: page.version, page: page.page });
 		assert.equal(rendered.html, page.html, path);
 		assert.equal(runtime.status, page.status, `${path}: its status`);
 	}

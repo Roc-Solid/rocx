@@ -140,6 +140,17 @@ Routes := [].{
 	root_name : Str
 	root_name = "Root"
 
+	## The module rocx writes the app's component pages in for a browser, where the app has two or
+	## more (D-226): the browser's copy alone has it.
+	paged_name : Str
+	paged_name = "Paged"
+
+	## What the last item of a paged root's list of pages names (D-226), with the number of the
+	## list's first page after it (`rocx:pages from 0`): how what cuts a build by page finds the
+	## list. Longer than the text Roc keeps inside a string's own three words, so it is the app's data.
+	pages_mark : Str
+	pages_mark = "rocx:pages from"
+
 	## The module rocx writes the app's program in.
 	app_name : Str
 	app_name = "App"
@@ -2821,6 +2832,23 @@ Routes := [].{
 		"{\"pages\":[${Str.join_with(storied.concat(pages), ",")}],\"error\":${error},\"posts\":[${Str.join_with(posts, ",")}]}"
 	}
 
+	## What a paged root tells the browser's runtime of the app (`Router.app!`, D-226): no table of its
+	## pages, so any path may be one, which the server's document settles; the paths of its endpoints
+	## that take a POST (D-095); and, where the app mounts trees (D-167), each tree's path in the
+	## order the root tries them and which of them the root is of (none: the app's own), so a path in
+	## another tree is the browser's to load, as it is by a table of pages.
+	paged_json : Table, List(Source), Told -> Str
+	paged_json = |table, sources, told| {
+		posts = table.servers.keep_if(|server| Routes.defs_of(sources, server.file).methods.contains("post!")).map(|server| Text.json_string(server.path))
+		own =
+			match told.tree {
+				Some(index) => ",\"tree\":${index.to_str()}"
+				None => ""
+			}
+		trees = if (told.mounted.is_empty()) "" else ",\"trees\":[${Str.join_with(told.mounted.map(|parts| "[${Str.join_with(parts.map(Text.json_string), ",")}]"), ",")}]${own}"
+		"{\"posts\":[${Str.join_with(posts, ",")}]${trees}}"
+	}
+
 	## What is wrong with the `meta`s an app's layouts are given (D-040): a layout is kept across
 	## navigations, given the page's `meta` as it changes, so a layout that takes `meta` is given one
 	## type for every page under it. Each of those pages (and, under the root layout, the error page,
@@ -2884,9 +2912,67 @@ Routes := [].{
 	## D-053), made anew when its key changes (its file, or its own params) and kept while it doesn't.
 	## So a navigation keeps the layouts it can, and the query alone changing keeps the page. A layout
 	## is given its own params (its directory's) and the page's `meta`, as a getter that follows it.
-	## `told`: the build's id, and whether it is a dev build, for `Router.app!`.
-	root_module : Table, List(Source), List(Placed), { build : Str, dev : Bool, variants : Bool, trees : List({ dir : Str, parts : List(Str) }) } -> Str
-	root_module = |table, sources, stories, told| {
+	## `told`: the build's id, and whether it is a dev build, for `Router.app!` (`Told`). In an app
+	## with two or more pages (D-226) it says the page's number as it picks the page
+	## (`Router.set_page!`), for the browser's paged root.
+	root_module : Table, List(Source), List(Placed), Told -> Str
+	root_module = |table, sources, stories, told| Routes.root_written(table, sources, stories, told, Bool.False)
+
+	## `Generated/Paged.roc`, the browser's alone, for an app with two or more pages (D-226): the
+	## app's page as `root_module`'s root renders it, level by level, without the table of the app's
+	## pages. The server, which matched the request's path, says which page its document is
+	## (`Router.page!`), and the page is started from a list (`pages`): a boxed function for each
+	## page, in the order of the root's numbers, which answers the page's `meta` and its levels below
+	## the root layout from the path, reading its own params from it. A box erases what it holds, so
+	## a page's code is reached through its item alone, and what cuts the build by page cuts there.
+	## The root layout, the error page and the mounted trees' roots are as the root's.
+	paged_module : Table, List(Source), List(Placed), Told -> Str
+	paged_module = |table, sources, stories, told| Routes.root_written(table, sources, stories, told, Bool.True)
+
+	## What a root is told beside the app's table: the build's id, and whether it is a dev build,
+	## for `Router.app!`; whether a dev build's variants bar is around it (D-209); the mounted trees
+	## whose paths the app's own root hands to their roots (D-167: `trees`). And for an app with two
+	## or more pages (D-226), the number of the root's first page among all the app's (`first`: the
+	## app's own pages come first, then a dev build's stories as one, then each tree's), every
+	## mounted tree's path in the order the root tries them, and which of them this root is of
+	## (`mounted`, `tree`: the paged root's table has them, for the browser to load a page of
+	## another tree).
+	Told : { build : Str, dev : Bool, variants : Bool, trees : List({ dir : Str, parts : List(Str) }), first : [Some(U64), None], mounted : List(List(Str)), tree : [Some(U64), None] }
+
+	## What a root is told, from the tests' options: `first` a number or nothing, `mounted` the
+	## trees' paths, `tree` a number or nothing; no trees of its own to hand paths to.
+	told_from : Value -> Told
+	told_from = |options| {
+		number = |key| {
+			value = Value.field(options, key)
+			if (Value.is_null(value)) None else Some(Value.int_or(value, 0).to_u64_wrap())
+		}
+		{
+			build: Value.str_or(Value.field(options, "build"), "0badc0de"),
+			dev: Value.bool_or(Value.field(options, "dev"), Bool.False),
+			variants: Value.bool_or(Value.field(options, "variants"), Bool.False),
+			trees: [],
+			first: number("first"),
+			mounted: Value.items(Value.field(options, "mounted")).map(|parts| Value.items(parts).map(Value.str)),
+			tree: number("tree"),
+		}
+	}
+
+	## A root as told: `Generated/Root.roc` (`root_module`), or `paged`, `Generated/Paged.roc`
+	## (`paged_module`).
+	root_written : Table, List(Source), List(Placed), Told, Bool -> Str
+	root_written = |table, sources, stories, told, paged| {
+		name = if (paged) Routes.paged_name else Routes.root_name
+		numbered =
+			match told.first {
+				Some(_) => Bool.True
+				None => Bool.False
+			}
+		first_number =
+			match told.first {
+				Some(number) => number
+				None => 0
+			}
 		pages = table.pages
 		# Each page's params with their types (D-092): a part that isn't its param's type is no page.
 		types = Routes.param_types(table, sources)
@@ -2969,7 +3055,7 @@ Routes := [].{
 			}
 		story_made =
 			Str.join_with(stories.map(|story| "if (id == ${Text.json_string(story.id)}) Html.component(|| ${if (story.tested) "(${story.alias}.${story.def}.view!)()" else "${story.alias}.${story.def}()"}) else "), "")
-				.concat("Root.failed(404, \"no story at ${Routes.stories_path}/\${id}\")")
+				.concat("${name}.failed(404, \"no story at ${Routes.stories_path}/\${id}\")")
 		key_arms =
 			pages
 				.map(
@@ -2999,11 +3085,13 @@ Routes := [].{
 				.map(|page| "${if (page.params.is_empty()) tag_of(page) else "${tag_of(page)}(_)"} => ${page_meta(Some(page))}")
 				.concat(if (stories.is_empty()) [] else ["Story(_) => ${page_meta(front)}"])
 				.append("Missing(_) => ${page_meta(table.error)}")
-		inside = "Root.guarded!([Root.level!(route!${meta_param}${depth_arg("1")})])"
+		# The paged root's levels are given where the app is (`at!`), and the meta's memo where a layout takes it.
+		paged_meta = if (metas) ", meta!" else ""
+		inside = if (paged) "${name}.guarded!([${name}.level!(at!${paged_meta}, 0)])" else "Root.guarded!([Root.level!(route!${meta_param}${depth_arg("1")})])"
 		top =
 			match root {
 				Ok(found) => "Html.component(|| ${found.module_name}.view!({ params: || {}, meta: ${meta_of(found.file)}, children: [${inside}] }))"
-				Err(_) => "Root.document([${inside}])"
+				Err(_) => "${name}.document([${inside}])"
 			}
 		story_modules =
 			stories
@@ -3033,77 +3121,39 @@ Routes := [].{
 			}
 		modules = Text.sorted(Text.unique(pages.join_map(|page| page.layouts.map(|each| each.module_name).append(page.module_name)).concat(error_modules).concat(root_modules)))
 		arms = |list| list.map(|arm| "\t\t\t${arm}")
-		lines =
+		# What says the page's number (D-226), in an app with two or more: the server's root says it to
+		# the host (`Router.set_page!`), which writes it on the document for the browser's paged root.
+		number_arms =
+			pages
+				.map_with_index(|page, i| "${if (page.params.is_empty()) tag_of(page) else "${tag_of(page)}(_)"} => ${(first_number + i).to_str()}")
+				.concat(if (stories.is_empty()) [] else ["Story(_) => ${(first_number + pages.len()).to_str()}"])
+				.append("Missing(_) => Router.no_page")
+		number_lines =
+			if numbered and !paged {
+				[
+					"",
+					"\t## The page's number among the app's pages (D-226), in the order the browser's paged root lists",
+					"\t## them (`Generated/Paged.roc`): `view!` says it to the server (`Router.set_page!`), which writes",
+					"\t## it on the page's bootstrap (`data-page`). `Router.no_page` where no page is.",
+					"\tnumber : Route -> U64",
+					"\tnumber = |at|",
+					"\t\tmatch at {",
+				]
+					.concat(arms(number_arms))
+					.concat(["\t\t}"])
+			} else {
+				[]
+			}
+		root_middle =
 			[
-				"## Written by rocx build from the app's routes/: the app's page, for the server, which renders it for",
-				"## a request, and for the browser, which hydrates it and navigates: the page at where it is, in the",
-				"## +layout.rocx files above it, or +error.rocx where no page is, or where a page failed. Edit those",
-				"## files, not this one.",
-				"import pf.Html",
-				"import pf.Router",
-				"import pf.Solid",
+				"\t## Where a path is: a page, with its params${if (stories.is_empty()) "" else "; a dev build's story"}; or no page (`Missing`).",
+				"\tRoute : [${Str.join_with(tags, ", ")}]",
+				"",
+				"\t## The route a path is at, matched as `Routes` matches it, the fixed parts first.",
+				"\troute : Str -> Route",
 			]
-				.concat(if (pages.is_empty() and told.trees.is_empty()) [] else ["import pf.Server"])
-				.concat(if (pages.any(|page| Routes.is_typed(typed_of(page)))) ["import pf.Endpoint"] else [])
-				.concat(["import pf.Errored", "import pf.HttpStatusCode"])
-				.concat(if (told.variants) ["import pf.Variants"] else [])
-				.concat(modules.map(|module_name| "import ${module_name}"))
-				.concat(told.trees.map(|tree| "import ${tree.dir}/${Routes.root_name} as ${tree.dir}${Routes.root_name}"))
-				.concat(story_modules.map(|each| "import ../${each.module_path} as ${each.alias}"))
-				.concat(if (has_root) [] else ["import Styles"])
-				.concat([
-					"",
-					"${Routes.root_name} := [].{",
-					"\t## The page at where it is (`Router.location!`: the request's path on the server; in the browser,",
-					"\t## the page's, without the base), in its layouts: the root layout around the levels below it",
-					"\t## (`level!`), the error page for a failure nothing else catches (a read its endpoint refused with",
-					"\t## a 4xx, that status; else 500), and the error page (404) where no page is. The route is a memo",
-					"\t## of the location, so what reads it follows a navigation, and the root layout is kept. The app first, for the runtime.",
-				])
-				.concat(
-					if told.trees.is_empty() {
-						[]
-					} else {
-						# A mounted tree's pages are in its own root layout, and the browser navigates by its own table
-						# (D-167): which tree the page is in is a memo of the location, the same for every navigation the
-						# page's table has (a link to another tree's page loads its document).
-						chain = Str.join_with(told.trees.map(|tree| "if (tree!() == ${Text.json_string(tree.dir)}) {\n\t\t\t${tree.dir}${Routes.root_name}.view!()\n\t\t} else "), "")
-						[
-							"\tview! : () => Html",
-							"\tview! = || {",
-							"\t\ttree! = Solid.create_memo!(|| ${Routes.root_name}.tree(Router.location!().path))",
-							"\t\t${chain}{\n\t\t\t${Routes.root_name}.own!()\n\t\t}",
-							"\t}",
-							"",
-							"\t## Which mounted tree (D-167) a path is in: its folder under Generated/, or \"\" for the app's own.",
-							"\ttree : Str -> Str",
-							"\ttree = |path| {",
-							"\t\tsegments = path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)",
-							"\t\t${Str.join_with(told.trees.map(|tree| "if (segments.take_first(${tree.parts.len().to_str()}) == [${Str.join_with(tree.parts.map(Text.json_string), ", ")}]) {\n\t\t\t${Text.json_string(tree.dir)}\n\t\t} else "), "")}{\n\t\t\t\"\"\n\t\t}",
-							"\t}",
-							"",
-							"\t## The app's own page, outside its mounted trees.",
-						]
-					},
-				)
-				.concat([
-					"\t${if (told.trees.is_empty()) "view!" else "own!"} : () => Html",
-					"\t${if (told.trees.is_empty()) "view!" else "own!"} = || {",
-					"\t\tRouter.app!({ build: ${Routes.root_name}.build, dev: ${if (told.dev) "Bool.True" else "Bool.False"}, routes: ${Routes.root_name}.routes })",
-					"\t\troute! = Solid.create_memo!(|| Root.route(Router.location!().path))",
-				])
-				.concat(if (metas) ["\t\tmeta! = Solid.create_memo!(|| Root.meta(route!()))"] else [])
-				.concat([
-					"\t\t${top}",
-					"\t}",
-					"",
-					"\t## Where a path is: a page, with its params${if (stories.is_empty()) "" else "; a dev build's story"}; or no page (`Missing`).",
-					"\tRoute : [${Str.join_with(tags, ", ")}]",
-					"",
-					"\t## The route a path is at, matched as `Routes` matches it, the fixed parts first.",
-					"\troute : Str -> Route",
-				])
 				.concat(route_lines)
+				.concat(number_lines)
 				.concat(
 					if metas {
 						[
@@ -3145,9 +3195,240 @@ Routes := [].{
 					"\t\tmatch route!() {",
 				])
 				.concat(arms(made_arms))
+				.concat(["\t\t}", ""])
+		# ---- The paged root's (D-226) ----
+		# A layout's meta, in the frame its level is made in.
+		frame_meta = |file| if (Routes.defs_of(sources, file).takes_meta) "frame.meta" else "|| {}"
+		# A page as its item of the list answers it, its lines at `tabs`: its meta, where a layout takes
+		# one, and its levels below the root layout.
+		page_record = |tabs, meta, levels|
+			["${tabs}{"]
+				.concat(if (metas) ["${tabs}\tmeta: ${page_meta(meta)},"] else [])
+				.concat(["${tabs}\tlevels: ["])
+				.concat(levels.map(|level| "${tabs}\t\t${level},"))
+				.concat(["${tabs}\t],", "${tabs}}"])
+		level_of = |key, make| "{ key: ${key}, make: Box.box(${make}) }"
+		paged_levels = |page|
+			below(page)
+				.map(|layout| level_of(key_of(layout.file, own(page, layout)), "|frame| Html.component(|| ${layout.module_name}.view!({ params: || ${record_of(own(page, layout))}, meta: ${frame_meta(layout.file)}, children: frame.below }))"))
+				.append(level_of(key_of(page.file, typed_of(page)), "|_| Html.component(|| ${page.module_name}.view!({ params: || ${if (page.params.is_empty()) "{}" else "params"} }))"))
+		segments_line = "segments = path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)"
+		# A page's item: a boxed function of the path, which reads the page's params from it (a part
+		# that isn't its param's type is no page, D-092: the server said none, so it never is).
+		paged_entry = |page| {
+			typed = typed_of(page)
+			said = "\t\t# ${page.path} (routes/${page.file})"
+			if page.params.is_empty() {
+				[said, "\t\tBox.box(", "\t\t\t|_| {"]
+					.concat(page_record("\t\t\t\t", Some(page), paged_levels(page)))
+					.concat(["\t\t\t},", "\t\t),"])
+			} else if Routes.is_typed(typed) {
+				made = Str.join_with(page_record("\t\t\t\t\t\t", Some(page), paged_levels(page)), "\n").drop_prefix("\t\t\t\t\t\t")
+				[said, "\t\tBox.box(", "\t\t\t|path| {", "\t\t\t\t${segments_line}", "\t\t\t\t${Routes.params_read(typed, "\t\t\t\t", Bool.True, made, "${name}.missing(path)")}", "\t\t\t},", "\t\t),"]
+			} else {
+				[said, "\t\tBox.box(", "\t\t\t|path| {", "\t\t\t\t${segments_line}", "\t\t\t\tparams = ${Routes.params_of(page.params)}"]
+					.concat(page_record("\t\t\t\t", Some(page), paged_levels(page)))
+					.concat(["\t\t\t},", "\t\t),"])
+			}
+		}
+		story_entry =
+			if stories.is_empty() {
+				[]
+			} else {
+				["\t\t# A dev build's stories (${Routes.stories_path}/<id>)", "\t\tBox.box(", "\t\t\t|path| {", "\t\t\t\tid = path.drop_prefix(${stories_prefix})"]
+					.concat(page_record("\t\t\t\t", front, [level_of("\"story \${id}\"", "|_| ${story_made}")]))
+					.concat(["\t\t\t},", "\t\t),"])
+			}
+		page_got = if (first_number == 0) "List.get(${name}.pages, at.number)" else "(if (at.number < ${first_number.to_str()}) Err(OutOfBounds) else List.get(${name}.pages, at.number - ${first_number.to_str()}))"
+		# With a meta, whose type is the app's own, the types are left to the compiler.
+		typed_as = |annotation| if (metas) [] else [annotation]
+		paged_middle =
+			(
+				if metas {
+					[]
+				} else {
+					[
+						"\t## Where the app is: the number of the page its document names (`Router.page!`), and its path.",
+						"\tAt : { number : U64, path : Str }",
+						"",
+						"\t## What a level is made in: the level below it, a layout's children.",
+						"\tFrame : { below : List(Html) }",
+						"",
+						"\t## A level below the root layout: its key (its file, and its own params), and what makes it.",
+						"\tLevel : { key : Str, make : Box(Frame -> Html) }",
+						"",
+						"\t## A page: its levels below the root layout, the outermost first, the page itself last.",
+						"\tPage : { levels : List(Level) }",
+						"",
+					]
+				}
+			)
 				.concat([
+					"\t## The app's pages, in the order of their numbers (`Root.number`): for each a boxed function, which",
+					"\t## answers the page from its path (its levels, each with its key and what makes it; its `meta`,",
+					"\t## where a layout takes one), reading the page's own params from it. Then `last`.",
+				])
+				.concat(typed_as("\tpages : List(Box(Str -> Page))"))
+				.concat(["\tpages = ["])
+				.concat(pages.join_map(paged_entry))
+				.concat(story_entry)
+				.concat([
+					"\t\t${name}.last,",
+					"\t]",
+					"",
+					"\t## The page where the app is: the one its document names, or the error page (404) where it names",
+					"\t## none.",
+				])
+				.concat(typed_as("\tpage : At -> Page"))
+				.concat([
+					"\tpage = |at|",
+					"\t\tmatch ${page_got} {",
+					"\t\t\tOk(found) => Box.unbox(found)(at.path)",
+					"\t\t\tErr(_) => ${name}.missing(at.path)",
 					"\t\t}",
 					"",
+					"\t## No page: the error page (404), as a page of one level.",
+				])
+				.concat(typed_as("\tmissing : Str -> Page"))
+				.concat(["\tmissing = |path| {"])
+				.concat(page_record("\t\t", table.error, [level_of("\"404 \${path}\"", "|_| ${name}.failed(404, \"nothing at \${path}\")")]))
+				.concat([
+					"\t}",
+					"",
+					"\t## The list's last item, which nothing calls. It names `${Routes.pages_mark}` and the number of the",
+					"\t## list's first page: what cuts the build by page finds the list by it, and the items before it",
+					"\t## are the pages.",
+				])
+				.concat(typed_as("\tlast : Box(Str -> Page)"))
+				.concat(["\tlast = Box.box(", "\t\t|_| {"])
+				.concat(page_record("\t\t\t", table.error, [level_of(Text.json_string("${Routes.pages_mark} ${first_number.to_str()}"), "|_| Html.empty()")]))
+				.concat([
+					"\t\t},",
+					"\t)",
+					"",
+					"\t## The key of the page's level at `depth` below the root layout (0: the one just below it): the",
+					"\t## file of its layout or page, and its own params; past the page's levels, the page's own. The",
+					"\t## level is made anew when it changes.",
+				])
+				.concat(typed_as("\tkey : At, U64 -> Str"))
+				.concat([
+					"\tkey = |at, depth| {",
+					"\t\tlevels = ${name}.page(at).levels",
+					"\t\tmatch List.get(levels, depth) {",
+					"\t\t\tOk(level) => level.key",
+					"\t\t\tErr(_) =>",
+					"\t\t\t\tmatch List.last(levels) {",
+					"\t\t\t\t\tOk(level) => level.key",
+					"\t\t\t\t\tErr(_) => \"\"",
+					"\t\t\t\t}",
+					"\t\t}",
+					"\t}",
+					"",
+					"\t## The level at `depth` below the root layout: a keyed part, made anew when its key changes, kept while it doesn't.",
+				])
+				.concat(typed_as("\tlevel! : (() => At), U64 => Html"))
+				.concat([
+					"\tlevel! = |at!${paged_meta}, depth| Html.switched(|| Ok(${name}.key(at!(), depth)), || ${name}.made!(at!${paged_meta}, depth), Html.empty())",
+					"",
+					"\t## What the level is, made: a layout, given its own params, the page's meta and the next level; or",
+					"\t## the page, given its params.",
+				])
+				.concat(typed_as("\tmade! : (() => At), U64 => Html"))
+				.concat([
+					"\tmade! = |at!${paged_meta}, depth|",
+					"\t\tmatch List.get(${name}.page(at!()).levels, depth) {",
+					"\t\t\tOk(level) => Box.unbox(level.make)({ below: [${name}.level!(at!${paged_meta}, depth + 1)]${if (metas) ", meta: meta!" else ""} })",
+					"\t\t\tErr(_) => Html.empty()",
+					"\t\t}",
+					"",
+				])
+		# The paged root reads the path's parts for a page's params and for its mounted trees.
+		needs_server = if (paged) pages.any(|page| !page.params.is_empty()) or !told.trees.is_empty() else !(pages.is_empty() and told.trees.is_empty())
+		lines =
+			(
+				if paged {
+					[
+						"## Written by rocx build from the app's routes/, for the browser alone (D-226): the app's page as",
+						"## Generated/Root.roc renders it, level by level, without the table of the app's pages. The server,",
+						"## which matched the request's path, says which page its document is (`Router.page!`), and the page",
+						"## is started from a list (`pages`): a boxed function for each page, which answers its levels from",
+						"## the path. What a page reaches is reached through its item alone, so a build can be cut by page.",
+						"## Edit the files in routes/, not this one.",
+					]
+				} else {
+					[
+						"## Written by rocx build from the app's routes/: the app's page, for the server, which renders it for",
+						"## a request, and for the browser, which hydrates it and navigates: the page at where it is, in the",
+						"## +layout.rocx files above it, or +error.rocx where no page is, or where a page failed. Edit those",
+						"## files, not this one.",
+					]
+				}
+			)
+				.concat(["import pf.Html", "import pf.Router", "import pf.Solid"])
+				.concat(if (needs_server) ["import pf.Server"] else [])
+				.concat(if (pages.any(|page| Routes.is_typed(typed_of(page)))) ["import pf.Endpoint"] else [])
+				.concat(["import pf.Errored", "import pf.HttpStatusCode"])
+				.concat(if (told.variants) ["import pf.Variants"] else [])
+				.concat(modules.map(|module_name| "import ${module_name}"))
+				.concat(told.trees.map(|tree| "import ${tree.dir}/${name} as ${tree.dir}${name}"))
+				.concat(story_modules.map(|each| "import ../${each.module_path} as ${each.alias}"))
+				.concat(if (has_root) [] else ["import Styles"])
+				.concat(["", "${name} := [].{"])
+				.concat(
+					if paged {
+						[
+							"\t## The page at where it is, in its layouts: the root layout around the levels below it (`level!`),",
+							"\t## the error page for a failure nothing else catches, and the error page (404) where no page is,",
+							"\t## as Generated/Root.roc's. Where the app is (`at!`) is a memo of the page's number and the path,",
+							"\t## so what reads it follows a navigation, and the root layout is kept. The app first, for the runtime.",
+						]
+					} else {
+						[
+							"\t## The page at where it is (`Router.location!`: the request's path on the server; in the browser,",
+							"\t## the page's, without the base), in its layouts: the root layout around the levels below it",
+							"\t## (`level!`), the error page for a failure nothing else catches (a read its endpoint refused with",
+							"\t## a 4xx, that status; else 500), and the error page (404) where no page is. The route is a memo",
+							"\t## of the location, so what reads it follows a navigation, and the root layout is kept. The app first, for the runtime.",
+						]
+					},
+				)
+				.concat(
+					if told.trees.is_empty() {
+						[]
+					} else {
+						# A mounted tree's pages are in its own root layout, and the browser navigates by its own table
+						# (D-167): which tree the page is in is a memo of the location, the same for every navigation the
+						# page's table has (a link to another tree's page loads its document).
+						chain = Str.join_with(told.trees.map(|tree| "if (tree!() == ${Text.json_string(tree.dir)}) {\n\t\t\t${tree.dir}${name}.view!()\n\t\t} else "), "")
+						[
+							"\tview! : () => Html",
+							"\tview! = || {",
+							"\t\ttree! = Solid.create_memo!(|| ${name}.tree(Router.location!().path))",
+							"\t\t${chain}{\n\t\t\t${name}.own!()\n\t\t}",
+							"\t}",
+							"",
+							"\t## Which mounted tree (D-167) a path is in: its folder under Generated/, or \"\" for the app's own.",
+							"\ttree : Str -> Str",
+							"\ttree = |path| {",
+							"\t\tsegments = path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)",
+							"\t\t${Str.join_with(told.trees.map(|tree| "if (segments.take_first(${tree.parts.len().to_str()}) == [${Str.join_with(tree.parts.map(Text.json_string), ", ")}]) {\n\t\t\t${Text.json_string(tree.dir)}\n\t\t} else "), "")}{\n\t\t\t\"\"\n\t\t}",
+							"\t}",
+							"",
+							"\t## The app's own page, outside its mounted trees.",
+						]
+					},
+				)
+				.concat([
+					"\t${if (told.trees.is_empty()) "view!" else "own!"} : () => Html",
+					"\t${if (told.trees.is_empty()) "view!" else "own!"} = || {",
+					"\t\tRouter.app!({ build: ${name}.build, dev: ${if (told.dev) "Bool.True" else "Bool.False"}, routes: ${name}.routes })",
+				])
+				.concat(if (paged) ["\t\tat! = Solid.create_memo!(|| { number: Router.page!(), path: Router.location!().path })"] else ["\t\troute! = Solid.create_memo!(|| Root.route(Router.location!().path))"])
+				.concat(if (!metas) [] else if (paged) ["\t\tmeta! = Solid.create_memo!(|| ${name}.page(at!()).meta)"] else ["\t\tmeta! = Solid.create_memo!(|| Root.meta(route!()))"])
+				.concat(if (numbered and !paged) ["\t\tRouter.set_page!(Root.number(route!()))"] else [])
+				.concat(["\t\t${top}", "\t}", ""])
+				.concat(if (paged) paged_middle else root_middle)
+				.concat([
 					"\t## What is inside the root layout: when it fails and nothing in it catches that, the error page,",
 					"\t## its status the failure's (`status_of`), and why (`Errored.text`).${if (told.variants) " In a" else ""}",
 				])
@@ -3155,9 +3436,9 @@ Routes := [].{
 				.concat([
 					"\tguarded! : List(Html) => Html",
 					if !told.variants {
-						"\tguarded! = |children| Errored.view!({ fallback: |failure, _retry| ${Routes.root_name}.failed(${Routes.root_name}.status_of(failure), Errored.text(failure)), children: children })"
+						"\tguarded! = |children| Errored.view!({ fallback: |failure, _retry| ${name}.failed(${name}.status_of(failure), Errored.text(failure)), children: children })"
 					} else {
-						"\tguarded! = |children| Variants.root!([Errored.view!({ fallback: |failure, _retry| ${Routes.root_name}.failed(${Routes.root_name}.status_of(failure), Errored.text(failure)), children: children })])"
+						"\tguarded! = |children| Variants.root!([Errored.view!({ fallback: |failure, _retry| ${name}.failed(${name}.status_of(failure), Errored.text(failure)), children: children })])"
 					},
 					"",
 					"\t## The status a failure answers the error page with: a refused read's 4xx (404 for data that",
@@ -3173,10 +3454,26 @@ Routes := [].{
 					"\tbuild : Str",
 					"\tbuild = ${Text.json_string(told.build)}",
 					"",
-					"\t## The app's pages, as the browser navigates by them (`Router.app!`): each page's path and its",
-					"\t## levels' code, from the root layout to the page.",
-					"\troutes : Str",
-					"\troutes = ${Text.roc_string(Routes.routes_json(table, sources, stories))}",
+				])
+				.concat(
+					if paged {
+						[
+							"\t## What the browser's runtime is told of the app (`Router.app!`): no table of its pages (the",
+							"\t## document names the page), the paths of its endpoints that take a POST (D-095), and its mounted",
+							"\t## trees' paths, where it has any (D-167).",
+							"\troutes : Str",
+							"\troutes = ${Text.roc_string(Routes.paged_json(table, sources, told))}",
+						]
+					} else {
+						[
+							"\t## The app's pages, as the browser navigates by them (`Router.app!`): each page's path and its",
+							"\t## levels' code, from the root layout to the page.",
+							"\troutes : Str",
+							"\troutes = ${Text.roc_string(Routes.routes_json(table, sources, stories))}",
+						]
+					},
+				)
+				.concat([
 					"",
 					"\t## The error page for `status` (404: no page is here, or its data isn't; 500: the page failed),",
 					"\t## which the server answers with (`<HttpStatusCode>`), and why.",
@@ -3988,6 +4285,31 @@ Routes := [].{
 			"\n",
 		)
 
+	## The browser's program for an app with two or more pages (D-226), `paged.roc` beside
+	## `main.roc` in the browser's copy: the app's page from its paged root (`Generated/Paged`), which
+	## the browser's wasm is built from. `main.roc`, the same app from `Generated/Root`, stays what a
+	## phone builds.
+	paged_main_module : { web : Str, package_lines : List(Str), dir : Str } -> Str
+	paged_main_module = |input|
+		Str.join_with(
+			[
+				"## The browser's app, written by rocx generate --client from ${input.dir}: the app's page from its paged",
+				"## root (`Generated/Paged`, D-226), which the browser hydrates (web/start.js), on the web platform:",
+				"## what the browser's wasm is built from. Don't edit it.",
+				"app [main!] { ${Str.join_with(input.package_lines.append("pf: platform ${Text.json_string(input.web)}"), ", ")} }",
+				"",
+				"import pf.Html",
+				"import ${Routes.generated_dir}/${Routes.paged_name}",
+				"",
+				"main! : () => Html",
+				"main! = || ${Routes.paged_name}.view!()",
+				"",
+				"${Routes.marker} the routes: rocx generate --client writes it.",
+				"",
+			],
+			"\n",
+		)
+
 	## Every route, as `rocx routes` prints it, by path.
 	route_list : Table, List(Source) -> List(Row)
 	route_list = |table, sources| {
@@ -4444,7 +4766,15 @@ Routes := [].{
 			}
 			"rootModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.root_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), { build: Value.str_or(option("build"), "0badc0de"), dev: Value.bool_or(option("dev"), Bool.False), variants: Value.bool_or(option("variants"), Bool.False), trees: [] })))
+				Ok(Text(Routes.root_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), Routes.told_from(arg(1)))))
+			}
+			"pagedModule" => {
+				table = Routes.table_from(arg(0))?
+				Ok(Text(Routes.paged_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), Routes.told_from(arg(1)))))
+			}
+			"pagedMainModule" => {
+				input = arg(0)
+				Ok(Text(Routes.paged_main_module({ web: Value.str(Value.field(input, "web")), package_lines: Value.items(Value.field(input, "packages")).map(Value.str), dir: Value.str_or(Value.field(input, "dir"), ".") })))
 			}
 			"jobsIn" => {
 				table = Routes.table_from(arg(1))?

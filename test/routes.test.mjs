@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { build } from "../rocx-cli/rocx.mjs";
-import { actorsIn, apiModule, appModule, clientMainModule, contractProblems, definitions, findRouteFiles, handlersModule, idleMiddlewares, jobsIn, matches, metaProblems, middlewareProblems, migrationsIn, pathsModule, rootModule, routeList, routeModule, routesModule, routesTable, routeTable, tagNames, viewProblems } from "../rocx-cli/rocx.mjs";
+import { actorsIn, apiModule, appModule, clientMainModule, contractProblems, definitions, findRouteFiles, handlersModule, idleMiddlewares, jobsIn, matches, metaProblems, middlewareProblems, migrationsIn, pagedMainModule, pagedModule, pathsModule, rootModule, routeList, routeModule, routesModule, routesTable, routeTable, tagNames, viewProblems } from "../rocx-cli/rocx.mjs";
 
 const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "blog/+layout.rocx", "blog/+page.rocx", "blog/[slug]/+page.rocx", "api/blog/[slug]/+server.rocx", "blog/new/+page.rocx", "getting-started/+page.rocx", "feed/+server.roc"];
 
@@ -327,9 +327,12 @@ test("Root: the page at where it is, as levels (D-040): the root layout, its <Er
 	assert.match(root, /^import pf\.Html\nimport pf\.Router\nimport pf\.Solid\nimport pf\.Server\nimport pf\.Errored\nimport pf\.HttpStatusCode\nimport BlogLayout\nimport BlogNewPage\nimport BlogSlugPage\nimport RootError\nimport RootLayout\nimport RootPage\n\nRoot := \[\]\.\{$/m, "the component route files; no endpoint");
 	assert.match(
 		root,
-		/\tview! : \(\) => Html\n\tview! = \|\| \{\n\t\tRouter\.app!\(\{ build: Root\.build, dev: Bool\.False, routes: Root\.routes \}\)\n\t\troute! = Solid\.create_memo!\(\|\| Root\.route\(Router\.location!\(\)\.path\)\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Root\.meta\(route!\(\)\)\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Root\.guarded!\(\[Root\.level!\(route!, meta!, 1\)\]\)\] \}\)\)\n\t\}/,
-		"the app first, for the runtime; the route a memo of the location, the page's meta one of the route (computed once a navigation, in one place); the root layout given no params and the meta, the levels below it inside its <Errored>",
+		/\tview! : \(\) => Html\n\tview! = \|\| \{\n\t\tRouter\.app!\(\{ build: Root\.build, dev: Bool\.False, routes: Root\.routes \}\)\n\t\troute! = Solid\.create_memo!\(\|\| Root\.route\(Router\.location!\(\)\.path\)\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Root\.meta\(route!\(\)\)\)\n\t\tRouter\.set_page!\(Root\.number\(route!\(\)\)\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Root\.guarded!\(\[Root\.level!\(route!, meta!, 1\)\]\)\] \}\)\)\n\t\}/,
+		"the app first, for the runtime; the route a memo of the location, the page's meta one of the route (computed once a navigation, in one place); the page's number said (D-226: the app has more than one page); the root layout given no params and the meta, the levels below it inside its <Errored>",
 	);
+	// The page's number (D-226), in the order of the route table, for the browser's paged root: the
+	// server writes it on the document. No page: the number that is none's.
+	assert.match(root, /\tnumber : Route -> U64\n\tnumber = \|at\|\n\t\tmatch at \{\n\t\t\tPageBlogNew => 0\n\t\t\tPageRoot => 1\n\t\t\tPageBlogSlug\(_\) => 2\n\t\t\tMissing\(_\) => Router\.no_page\n\t\t\}\n/);
 	assert.match(root, /\tRoute : \[PageBlogNew, PageRoot, PageBlogSlug\(\{ slug : Str \}\), Missing\(Str\)\]/, "a tag for each page, its params with it");
 	assert.match(root, /\troute = \|path\| \{\n\t\tsegments = path\.split_on\("\/"\)\.keep_if\(\|segment\| !segment\.is_empty\(\)\)\.map\(Server\.decode_segment\)\n\t\tif \(segments == \["blog", "new"\]\) \{\n\t\t\tPageBlogNew\n/, "matched as Routes matches, the fixed first");
 	assert.match(root, /\} else if \(segments\.len\(\) == 2 and segments\.get\(0\) == Ok\("blog"\)\) \{\n\t\t\tPageBlogSlug\(\{ slug: segments\.get\(1\) \?\? "" \}\)\n\t\t\} else \{\n\t\t\tMissing\(path\)\n\t\t\}/);
@@ -388,6 +391,109 @@ test("Root: the page at where it is, as levels (D-040): the root layout, its <Er
 	const flatRoot = rootModule(flat, { sources: new Map(["+layout.rocx", "+page.rocx", "lists/[id]/+page.rocx"].map((file) => [file, component()])) });
 	assert.match(flatRoot, /\tlevel! = \|route!\| Html\.switched\(\|\| Ok\(Root\.key\(route!\(\)\)\), \|\| Root\.made!\(route!\), Html\.empty\(\)\)/);
 	assert.match(flatRoot, /\t\t\tPageListsId\(params\) => "routes\/lists\/\[id\]\/\+page\.rocx id=\$\{Server\.encode_segment\(params\.id\)\}"\n/);
+	// An app of one page says no number: nothing reads one (it has no paged root), and its Root is
+	// what it was before D-226. A dev build's stories don't make it two.
+	const one = routeTable(["+layout.rocx", "+page.rocx"]);
+	const oneRoot = rootModule(one, { sources: new Map(["+layout.rocx", "+page.rocx"].map((file) => [file, component()])) });
+	assert.doesNotMatch(oneRoot, /set_page!|number|no_page|D-226/);
+	assert.match(oneRoot, /\t\troute! = Solid\.create_memo!\(\|\| Root\.route\(Router\.location!\(\)\.path\)\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(/);
+	// A mounted tree's root (D-167) numbers its pages after the app's own.
+	assert.match(rootModule(flat, { sources: new Map(["+layout.rocx", "+page.rocx", "lists/[id]/+page.rocx"].map((file) => [file, component()])), first: 5 }), /\t\t\tPageRoot => 5\n\t\t\tPageListsId\(_\) => 6\n\t\t\tMissing\(_\) => Router\.no_page\n/);
+});
+
+test("Paged (D-226): the browser's root for an app with two or more pages: no table, no matcher; a boxed function a page, which answers its levels from the path", () => {
+	const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "blog/+layout.rocx", "blog/[slug]/+page.rocx", "blog/new/+page.rocx", "feed/+server.roc", "api/blog/[slug]/+server.roc"];
+	const table = routeTable(files);
+	const methods = { "feed/+server.roc": ["get!"], "api/blog/[slug]/+server.roc": ["post!", "delete!"] };
+	const sourcesOf = ({ takes, metas }) => new Map(files.map((file) => [file, file.endsWith("+server.roc") ? { view: null, meta: false, methods: methods[file], middleware: null, docs: {} } : component({ meta: metas.includes(file), takesMeta: takes.includes(file) })]));
+	const pageFiles = ["+page.rocx", "blog/[slug]/+page.rocx", "blog/new/+page.rocx", "+error.rocx"];
+	// No layout takes the page's meta: every type is written.
+	const sources = sourcesOf({ takes: [], metas: [] });
+	const paged = pagedModule(table, { sources });
+	assert.match(paged, /^import pf\.Html\nimport pf\.Router\nimport pf\.Solid\nimport pf\.Server\nimport pf\.Errored\nimport pf\.HttpStatusCode\nimport BlogLayout\nimport BlogNewPage\nimport BlogSlugPage\nimport RootError\nimport RootLayout\nimport RootPage\n\nPaged := \[\]\.\{$/m, "the modules Root imports");
+	assert.match(
+		paged,
+		/\tview! : \(\) => Html\n\tview! = \|\| \{\n\t\tRouter\.app!\(\{ build: Paged\.build, dev: Bool\.False, routes: Paged\.routes \}\)\n\t\tat! = Solid\.create_memo!\(\|\| \{ number: Router\.page!\(\), path: Router\.location!\(\)\.path \}\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: \[Paged\.guarded!\(\[Paged\.level!\(at!, 0\)\]\)\] \}\)\)\n\t\}/,
+		"where the app is: the number of the page its document names and the path, a memo, so the query alone changes nothing; the root layout around the levels, as Root's",
+	);
+	const code = paged.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
+	assert.doesNotMatch(code, /Route\b|route!|\troute = |segments ==|segments\.len\(\)|set_page!|Root\./, "no Route, no matcher, nothing of Root's");
+	assert.match(paged, /\tAt : \{ number : U64, path : Str \}\n/);
+	assert.match(paged, /\tFrame : \{ below : List\(Html\) \}\n/);
+	assert.match(paged, /\tLevel : \{ key : Str, make : Box\(Frame -> Html\) \}\n/);
+	assert.match(paged, /\tPage : \{ levels : List\(Level\) \}\n/);
+	// The list, in the order of Root's numbers: a page without params takes no path; one with reads
+	// its own from it, by its route's pattern alone; a layout below the root layout is a level
+	// before the page, given the level below it.
+	assert.match(
+		paged,
+		/\tpages : List\(Box\(Str -> Page\)\)\n\tpages = \[\n\t\t# \/blog\/new \(routes\/blog\/new\/\+page\.rocx\)\n\t\tBox\.box\(\n\t\t\t\|_\| \{\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|frame\| Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: frame\.below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/blog\/new\/\+page\.rocx", make: Box\.box\(\|_\| Html\.component\(\|\| BlogNewPage\.view!\(\{ params: \|\| \{\} \}\)\)\) \},\n\t\t\t\t\t\],\n\t\t\t\t\}\n\t\t\t\},\n\t\t\),\n\t\t# \/ \(routes\/\+page\.rocx\)\n/,
+	);
+	assert.match(
+		paged,
+		/\t\t# \/blog\/\[slug\] \(routes\/blog\/\[slug\]\/\+page\.rocx\)\n\t\tBox\.box\(\n\t\t\t\|path\| \{\n\t\t\t\tsegments = path\.split_on\("\/"\)\.keep_if\(\|segment\| !segment\.is_empty\(\)\)\.map\(Server\.decode_segment\)\n\t\t\t\tparams = \{ slug: segments\.get\(1\) \?\? "" \}\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|frame\| Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: frame\.below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/blog\/\[slug\]\/\+page\.rocx slug=\$\{Server\.encode_segment\(params\.slug\)\}", make: Box\.box\(\|_\| Html\.component\(\|\| BlogSlugPage\.view!\(\{ params: \|\| params \}\)\)\) \},\n\t\t\t\t\t\],\n\t\t\t\t\}\n\t\t\t\},\n\t\t\),\n\t\tPaged\.last,\n\t\]\n/,
+		"the keys are Root's, so the blog's layout is kept from one post to another; the list ends with `last`",
+	);
+	// The pages are in the order of Root's numbers.
+	const root = rootModule(table, { sources });
+	const numbers = [...root.matchAll(/^\t\t\tPage(\w+?)(?:\(_\))? => (\d+)$/gm)].map((match) => [match[1], Number(match[2])]);
+	assert.deepEqual(numbers, [["BlogNew", 0], ["Root", 1], ["BlogSlug", 2]]);
+	assert.deepEqual([...paged.matchAll(/^\t\t# (\S+) \(routes\//gm)].map((match) => match[1]), ["/blog/new", "/", "/blog/[slug]"]);
+	assert.match(paged, /\tpage : At -> Page\n\tpage = \|at\|\n\t\tmatch List\.get\(Paged\.pages, at\.number\) \{\n\t\t\tOk\(found\) => Box\.unbox\(found\)\(at\.path\)\n\t\t\tErr\(_\) => Paged\.missing\(at\.path\)\n\t\t\}\n/, "the page the document names, or the error page");
+	assert.match(paged, /\tmissing : Str -> Page\n\tmissing = \|path\| \{\n\t\t\{\n\t\t\tlevels: \[\n\t\t\t\t\{ key: "404 \$\{path\}", make: Box\.box\(\|_\| Paged\.failed\(404, "nothing at \$\{path\}"\)\) \},\n\t\t\t\],\n\t\t\}\n\t\}\n/, "no page: the error page, keyed as Root keys it");
+	assert.match(paged, /\tlast : Box\(Str -> Page\)\n\tlast = Box\.box\(\n\t\t\|_\| \{\n\t\t\t\{\n\t\t\t\tlevels: \[\n\t\t\t\t\t\{ key: "rocx:pages from 0", make: Box\.box\(\|_\| Html\.empty\(\)\) \},\n\t\t\t\t\],\n\t\t\t\}\n\t\t\},\n\t\)\n/, "what ends the list names it, and the number of its first page");
+	assert.match(paged, /\tkey : At, U64 -> Str\n\tkey = \|at, depth\| \{\n\t\tlevels = Paged\.page\(at\)\.levels\n\t\tmatch List\.get\(levels, depth\) \{\n\t\t\tOk\(level\) => level\.key\n/);
+	assert.match(paged, /\tlevel! : \(\(\) => At\), U64 => Html\n\tlevel! = \|at!, depth\| Html\.switched\(\|\| Ok\(Paged\.key\(at!\(\), depth\)\), \|\| Paged\.made!\(at!, depth\), Html\.empty\(\)\)\n/, "a keyed part, as Root's level is");
+	assert.match(paged, /\tmade! : \(\(\) => At\), U64 => Html\n\tmade! = \|at!, depth\|\n\t\tmatch List\.get\(Paged\.page\(at!\(\)\)\.levels, depth\) \{\n\t\t\tOk\(level\) => Box\.unbox\(level\.make\)\(\{ below: \[Paged\.level!\(at!, depth \+ 1\)\] \}\)\n\t\t\tErr\(_\) => Html\.empty\(\)\n\t\t\}\n/);
+	assert.match(paged, /\tguarded! = \|children\| Errored\.view!\(\{ fallback: \|failure, _retry\| Paged\.failed\(Paged\.status_of\(failure\), Errored\.text\(failure\)\), children: children \}\)/);
+	assert.match(paged, /\tfailed = \|status, problem\| Html\.join\(\[Html\.component\(\|\| HttpStatusCode\.view!\(\{ code: status \}\)\), Html\.component\(\|\| RootError\.view!\(\{ status: \|\| status, problem: \|\| problem \}\)\)\]\)/);
+	assert.match(paged, /^\tbuild : Str\n\tbuild = "0badc0de"$/m);
+	// What the runtime is told: no pages (so any path may be one, and the server's document settles
+	// it), and the endpoints that take a POST (D-095).
+	const told = (module) => JSON.parse(JSON.parse(/^\troutes = (".*")$/m.exec(module)[1].replace(/\\\$/g, "$")));
+	assert.deepEqual(told(paged), { posts: ["/api/blog/[slug]"] });
+	// What is the same in both roots is the same text: the imports, and from `guarded!` to the end
+	// but for the table.
+	const tail = (module, name) => module.slice(module.indexOf("\t## What is inside the root layout")).replace(/^\t## (The app's pages, as|What the browser's runtime)[\s\S]*?^\troutes = .*$/m, "").replaceAll(`${name}.`, "X.");
+	assert.equal(tail(paged, "Paged"), tail(root, "Root"));
+
+	// A layout that takes the page's meta: the root layout is given a memo of it, a layout below
+	// the frame's (the same memo), and a page's item answers its meta with its levels. Its type is
+	// the app's own, so none is written.
+	const metaSources = sourcesOf({ takes: ["+layout.rocx", "blog/+layout.rocx"], metas: pageFiles });
+	const withMeta = pagedModule(table, { sources: metaSources });
+	assert.match(withMeta, /\t\tat! = Solid\.create_memo!\(\|\| \{ number: Router\.page!\(\), path: Router\.location!\(\)\.path \}\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Paged\.page\(at!\(\)\)\.meta\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Paged\.guarded!\(\[Paged\.level!\(at!, meta!, 0\)\]\)\] \}\)\)\n/);
+	assert.match(withMeta, /\t\t\t\t\{\n\t\t\t\t\tmeta: BlogSlugPage\.meta,\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|frame\| Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: frame\.meta, children: frame\.below \}\)\)\) \},\n/);
+	assert.match(withMeta, /\tmissing = \|path\| \{\n\t\t\{\n\t\t\tmeta: RootError\.meta,\n\t\t\tlevels: \[/, "no page: the error page's meta, as Root's");
+	assert.match(withMeta, /\tlevel! = \|at!, meta!, depth\| Html\.switched\(\|\| Ok\(Paged\.key\(at!\(\), depth\)\), \|\| Paged\.made!\(at!, meta!, depth\), Html\.empty\(\)\)\n/);
+	assert.match(withMeta, /\t\t\tOk\(level\) => Box\.unbox\(level\.make\)\(\{ below: \[Paged\.level!\(at!, meta!, depth \+ 1\)\], meta: meta! \}\)\n/);
+	assert.doesNotMatch(withMeta, /^\t(At|Frame|Level|Page) : |^\t(pages|page|missing|last|key|level!|made!) : /m, "the meta's type is the app's: the compiler works the types out");
+
+	// A layout under a param is given that param alone, read by the page's item.
+	const langFiles = ["+layout.rocx", "[lang]/+layout.rocx", "[lang]/blog/[slug]/+page.rocx", "+page.rocx"];
+	const lang = pagedModule(routeTable(langFiles), { sources: new Map(langFiles.map((file) => [file, component()])) });
+	assert.match(
+		lang,
+		/\t\t\t\tparams = \{ lang: segments\.get\(0\) \?\? "", slug: segments\.get\(2\) \?\? "" \}\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/\[lang\]\/\+layout\.rocx lang=\$\{Server\.encode_segment\(params\.lang\)\}", make: Box\.box\(\|frame\| Html\.component\(\|\| LangLayout\.view!\(\{ params: \|\| \{ lang: params\.lang \}, meta: \|\| \{\}, children: frame\.below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/\[lang\]\/blog\/\[slug\]\/\+page\.rocx lang=\$\{Server\.encode_segment\(params\.lang\)\} slug=\$\{Server\.encode_segment\(params\.slug\)\}", make: /,
+	);
+
+	// No root layout, no error page: Root's default document and error page; no page with params,
+	// so nothing reads a path's parts.
+	const bareFiles = ["+page.rocx", "blog/+layout.rocx", "blog/+page.rocx"];
+	const bare = pagedModule(routeTable(bareFiles), { sources: new Map(bareFiles.map((file) => [file, component()])) });
+	assert.match(bare, /\t\tPaged\.document\(\[Paged\.guarded!\(\[Paged\.level!\(at!, 0\)\]\)\]\)\n/);
+	assert.match(bare, /\tdocument : List\(Html\) -> Html\n\tdocument = \|children\|\n/);
+	assert.match(bare, /^import Styles$/m);
+	assert.doesNotMatch(bare, /^import pf\.Server$/m);
+	assert.match(bare, /Html\.element\("main", \[\], \[Html\.element\("h1", \[\], \[Html\.text\(status\.to_str\(\)\)\]\), Html\.element\("p", \[\], \[Html\.text\(problem\)\]\)\]\)/);
+
+	// A mounted tree's (D-167): its numbers after the app's own, so its list starts later; its
+	// table says where the trees are and which it is, for the browser to load another tree's page.
+	const tree = pagedModule(table, { sources, first: 7, mounted: [["admin", "jobs"], ["admin", "db"]], tree: 1 });
+	assert.match(tree, /\t\tmatch \(if \(at\.number < 7\) Err\(OutOfBounds\) else List\.get\(Paged\.pages, at\.number - 7\)\) \{\n/);
+	assert.match(tree, /\{ key: "rocx:pages from 7", make: /);
+	assert.deepEqual(told(tree), { posts: ["/api/blog/[slug]"], trees: [["admin", "jobs"], ["admin", "db"]], tree: 1 });
+	assert.deepEqual(told(pagedModule(table, { sources, mounted: [["admin", "jobs"]] })), { posts: ["/api/blog/[slug]"], trees: [["admin", "jobs"]] }, "the app's own root: no tree of its own");
 });
 
 test("Root's meta (D-040): a layout that takes it is given one type for every page under it, which rocx build checks", () => {
@@ -665,6 +771,10 @@ test("rocx generate --client, for an app of component pages: the browser's main.
 		assert.ok(shipped.includes("hydrateDocument(document"), "and the bootstrap after it");
 		assert.ok(!existsSync(join(out, "static", "rocx", "runtime.js")), "no runtime.js");
 		assert.equal(readFileSync(join(out, "Generated", "Root.roc"), "utf8"), readFileSync(join(dir, "app", "Generated", "Root.roc"), "utf8"), "Root: the same in both copies");
+		// One page: no paged root (D-226), and Root says no page's number: the app's wasm is built from
+		// main.roc, as it always was.
+		assert.ok(!existsSync(join(out, "paged.roc")) && !existsSync(join(out, "Generated", "Paged.roc")), "one page: no paged root");
+		assert.doesNotMatch(readFileSync(join(out, "Generated", "Root.roc"), "utf8"), /set_page!|number/);
 		assert.match(readFileSync(join(dir, "app", "Generated", "App.roc"), "utf8"), /^import jobs\.Job$[^]*^\tjobs = \[Job\.handler\(Jobs\.daily\)\]$/m, "App.jobs, for the jobs plugin, as the header names its package");
 		assert.ok(!existsSync(join(dir, "app", "reference.roc")) && !existsSync(join(out, "reference.roc")), "no reference.roc: the browser's copy renders from the answers the server's page recorded");
 		// Built again: what rocx wrote before goes (a page since removed), but the wasm built from it
@@ -674,10 +784,29 @@ test("rocx generate --client, for an app of component pages: the browser's main.
 		put("app/routes/old/+page.rocx", "import pf.Html\n\nview! = |_| <p>Old</p>\n");
 		assert.equal(build([join(dir, "app")], { client: out, cwd: dir, log: (line) => said.push(line) }), true, said.join("\n"));
 		assert.ok(existsSync(join(out, "Generated", "OldPage.roc")), "the page's browser module, written");
+		// Two pages (D-226): the browser's copy has a second root, Generated/Paged.roc, and a second
+		// program, paged.roc, which the browser's wasm is built from; main.roc and Root stay, for a
+		// phone. Root, the same in both copies still, says each page's number; the app's own folder
+		// has no paged root.
+		const paged = readFileSync(join(out, "paged.roc"), "utf8");
+		assert.match(paged, /^import pf\.Html\nimport Generated\/Paged\n\nmain! : \(\) => Html\nmain! = \|\| Paged\.view!\(\)\n/m);
+		assert.equal(paged, pagedMainModule({ web: /pf: platform "([^"]+)"/.exec(main)[1], packages: ['charts: "../../../packages/charts/main.roc"'], dir: "app" }));
+		assert.equal(/^app .*$/m.exec(paged)[0], /^app .*$/m.exec(main)[0], "the header main.roc has");
+		assert.equal(readFileSync(join(out, "main.roc"), "utf8"), main, "main.roc as it was");
+		const twoRoot = readFileSync(join(out, "Generated", "Root.roc"), "utf8");
+		assert.equal(twoRoot, readFileSync(join(dir, "app", "Generated", "Root.roc"), "utf8"), "Root: the same in both copies");
+		assert.match(twoRoot, /\t\tRouter\.set_page!\(Root\.number\(route!\(\)\)\)\n/);
+		assert.match(twoRoot, /\t\t\tPageOld => 0\n\t\t\tPageRoot => 1\n\t\t\tMissing\(_\) => Router\.no_page\n/);
+		const pagedRoot = readFileSync(join(out, "Generated", "Paged.roc"), "utf8");
+		assert.deepEqual([...pagedRoot.matchAll(/^\t\t# (\S+) \(routes\//gm)].map((match) => match[1]), ["/old", "/"], "its list in the order of Root's numbers");
+		assert.match(pagedRoot, /\{ key: "routes\/old\/\+page\.rocx", make: Box\.box\(\|_\| Html\.component\(\|\| OldPage\.view!\(\{ params: \|\| \{\} \}\)\)\) \},/);
+		assert.ok(!existsSync(join(dir, "app", "Generated", "Paged.roc")) && !existsSync(join(dir, "app", "paged.roc")), "the paged root is the browser's copy's alone");
 		rmSync(join(dir, "app", "routes", "old"), { recursive: true });
 		assert.equal(build([join(dir, "app")], { client: out, cwd: dir, log: (line) => said.push(line) }), true, said.join("\n"));
 		assert.equal(readFileSync(wasm, "utf8"), "the wasm built before", "app.wasm, untouched by a rebuild");
 		assert.ok(!existsSync(join(out, "Generated", "OldPage.roc")), "what rocx wrote for a page that is gone, gone");
+		assert.ok(!existsSync(join(out, "paged.roc")) && !existsSync(join(out, "Generated", "Paged.roc")), "one page again: the paged root gone with it");
+		assert.doesNotMatch(readFileSync(join(out, "Generated", "Root.roc"), "utf8"), /set_page!|number/);
 		assert.ok(existsSync(join(out, "static", "rocx", "start.js")) && existsSync(join(out, "main.roc")), "and the rest, written again");
 		// A route file with the html package's Html is refused at its import: every page is a component.
 		put("site/routes/+page.rocx", "import html.Html\n\nview = |_| <p>Home</p>\n");
@@ -1341,6 +1470,25 @@ test("mounts (D-167): a package's tree written under Generated/<Tree>/, the app'
 		assert.match(rootModule, /tree! = Solid\.create_memo!\(\|\| Root\.tree\(Router\.location!\(\)\.path\)\)\n\t\tif \(tree!\(\) == "AdminHello"\) \{\n\t\t\tAdminHelloRoot\.view!\(\)\n\t\t\} else \{\n\t\t\tRoot\.own!\(\)/);
 		assert.doesNotMatch(read("my-app/Generated/AdminHello/Root.roc"), /"path":"\/"/, "the tree's route table has its pages alone");
 		assert.match(read("my-app/Generated/AdminHello/Root.roc"), /\\"path\\":\\"\/admin\/hello\/other\\"/);
+
+		// The page's number (D-226): the app's own page first, then the tree's two, each root saying
+		// its own. The browser's copy has a paged root for each: the app's hands the tree's paths to
+		// the tree's, whose list starts at its first number, and each table says where the tree is
+		// and which root it is of, so a link from one to the other is the browser's to load.
+		assert.match(rootModule, /\t\t\tPageRoot => 0\n\t\t\tMissing\(_\) => Router\.no_page\n/);
+		assert.match(read("my-app/Generated/AdminHello/Root.roc"), /\t\tRouter\.set_page!\(Root\.number\(route!\(\)\)\)\n[\s\S]*\t\t\tPageOther => 1\n\t\t\tPageRoot => 2\n\t\t\tMissing\(_\) => Router\.no_page\n/);
+		assert.ok(!existsSync(join(root, "my-app/Generated/Paged.roc")) && !existsSync(join(root, "my-app/Generated/AdminHello/Paged.roc")), "no paged root in the app's own folder");
+		const paged = read("my-app/build/client/Generated/Paged.roc");
+		assert.match(paged, /import AdminHello\/Paged as AdminHelloPaged/);
+		assert.match(paged, /tree! = Solid\.create_memo!\(\|\| Paged\.tree\(Router\.location!\(\)\.path\)\)\n\t\tif \(tree!\(\) == "AdminHello"\) \{\n\t\t\tAdminHelloPaged\.view!\(\)\n\t\t\} else \{\n\t\t\tPaged\.own!\(\)/);
+		assert.match(paged, /\{ key: "rocx:pages from 0", make: /);
+		assert.match(paged, /^\troutes = "\{\\"posts\\":\[\],\\"trees\\":\[\[\\"admin\\",\\"hello\\"\]\]\}"$/m, "the app's own: the tree's path, and no tree of its own");
+		const treePaged = read("my-app/build/client/Generated/AdminHello/Paged.roc");
+		assert.deepEqual([...treePaged.matchAll(/^\t\t# (\S+) \(routes\//gm)].map((match) => match[1]), ["/admin/hello/other", "/admin/hello"]);
+		assert.match(treePaged, /\t\tmatch \(if \(at\.number < 1\) Err\(OutOfBounds\) else List\.get\(Paged\.pages, at\.number - 1\)\) \{\n/);
+		assert.match(treePaged, /\{ key: "rocx:pages from 1", make: /);
+		assert.match(treePaged, /^\troutes = "\{\\"posts\\":\[\],\\"trees\\":\[\[\\"admin\\",\\"hello\\"\]\],\\"tree\\":0\}"$/m);
+		assert.match(read("my-app/build/client/paged.roc"), /^import Generated\/Paged\n/m);
 
 		// A stylesheet each: neither's :global reaches the other's document.
 		const appCss = read(join("my-app/build/client/static/rocx", readdirSync(join(root, "my-app/build/client/static/rocx")).find((name) => read(`my-app/build/client/static/rocx/${name}`).includes("plum"))));

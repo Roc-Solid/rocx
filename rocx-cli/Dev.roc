@@ -333,7 +333,8 @@ Dev := [].{
 			Term.header!(styled, "rocx check", [Fs.basename(Fs.real!(Fs.resolve(Fs.cwd!(), [args.first() ?? "."])))])
 		}
 		ready = Dev.from_sources!(args, rocx, "rocx check")?
-		client_main = Fs.join([ready.client, "main.roc"])
+		# The browser's program: its paged root's (D-226) where the app has two or more pages.
+		client_main = Build.browser_program!(ready.client)
 		programs = [{ path: ready.main, what: "server program" }].concat(if (File.exists!(client_main)) [{ path: client_main, what: "browser program" }] else [])
 		# Html.source_text in the app's hand-written Roc (D-172, what `rocx lint` refused): an error at
 		# its line.
@@ -676,7 +677,9 @@ Dev := [].{
 		if File.exists!(client_main) {
 			Dev.web_host!(a.tools)?
 			wasm = Fs.join([a.client, "static", "rocx", "app.wasm"])
-			Dev.roc_build!(a.tools, ["--target=wasm32", "--opt=${a.opt}", "--output=${wasm}.building", client_main], "the browser's build")?
+			# The browser's wasm is built from the paged root (D-226) where the app has two or more pages; a
+			# phone's from main.roc, whose root has the table.
+			Dev.roc_build!(a.tools, ["--target=wasm32", "--opt=${a.opt}", "--output=${wasm}.building", Build.browser_program!(a.client)], "the browser's build")?
 			$built = $built.append(wasm)
 			match a.phone {
 				On(phone) => Dev.phone_build!(phone, client_main, a.tools)?

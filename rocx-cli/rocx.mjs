@@ -113,12 +113,17 @@ export const apiModule = (table, { sources, client = false, tags = [], title = "
 export const handlersModule = (table, { sources }) => call("handlersModule", table, { sources: plain(sources) });
 export const contractProblems = (table, sources) => call("contractProblems", table, plain(sources));
 export const pathsModule = (table, { sources = new Map() } = {}) => call("pathsModule", table, { sources: plain(sources) });
-export const rootModule = (table, { sources, stories = [], build = "0badc0de", dev = false, variants = false }) => call("rootModule", table, { sources: plain(sources), stories, build, dev, variants });
+// A root is told its first page's number (`first`) in an app with two or more pages (D-226), as
+// rocx build tells it: 0 for an app's own root, unless given (a mounted tree's comes after).
+const numbered = (table, first) => (first !== undefined ? first : table.pages.length >= 2 ? 0 : null);
+export const rootModule = (table, { sources, stories = [], build = "0badc0de", dev = false, variants = false, first, mounted = [], tree = null }) => call("rootModule", table, { sources: plain(sources), stories, build, dev, variants, first: numbered(table, first), mounted, tree });
+export const pagedModule = (table, { sources, stories = [], build = "0badc0de", dev = false, variants = false, first = 0, mounted = [], tree = null }) => call("pagedModule", table, { sources: plain(sources), stories, build, dev, variants, first, mounted, tree });
 export const jobsIn = (dir, table) => call("jobsIn", dir, table);
 export const actorsIn = (dir, table) => call("actorsIn", dir, table);
 export const migrationsIn = (dir) => call("migrationsIn", dir);
 export const appModule = ({ jobs = [], actors = [], migrations = [], openapi = "", jobsPackage = "", middleware = null, stories = false, storyTests = [] } = {}) => call("appModule", { jobs, actors, migrations, openapi, jobsPackage, middleware, stories, storyTests });
 export const clientMainModule = ({ web, packages = [], dir = "." }) => call("clientMainModule", { web, packages, dir });
+export const pagedMainModule = ({ web, packages = [], dir = "." }) => call("pagedMainModule", { web, packages, dir });
 export const routeList = (table, sources) => call("routeList", table, plain(sources));
 export const routesTable = (dir, only = null) => call("routesTable", dir, only);
 export const matches = (route, path) => call("matches", route, path);
