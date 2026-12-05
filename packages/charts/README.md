@@ -35,7 +35,7 @@ import it as it is (`import charts.Format`).
 | `<DonutChart>` | `data! : () => List(DonutChart.Slice)`, `label`, `format`, `total`, `thickness`, `legend` |
 | `<ScatterChart>` | `data! : () => List(ScatterChart.Dot)`, `label`, `format_x`, `format_y` |
 | `<Heatmap>` | `data! : () => List(List(Dec))`, `rows`, `columns`, `label`, `format` |
-| `<CandleChart>` | `data! : () => List(Candles.Candle)`, `marks!`, `picked!`, `pick!`, `label`, `format`, `format_amount`, `format_change`, `note`, `words`, `range`, children |
+| `<CandleChart>` | `data! : () => List(Candles.Candle)`, `marks!`, `picked!`, `pick!`, `label`, `format`, `format_amount`, `format_change`, `note`, `look`, `words`, `range`, children |
 
 The arithmetic they draw with, for charts of your own, is `Scale`, `Band`, `Ticks`, `Path`,
 `Format`, `Ease`, `Keys` and `Candles` (sessions as weeks and months, a range moved and zoomed,

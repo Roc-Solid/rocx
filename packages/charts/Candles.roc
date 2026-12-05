@@ -127,17 +127,23 @@ Candles := [].{
 	layout : Dec -> Candles.Layout
 	layout = |width| { width: width, left: 56.0, right: width - 84.0, top: 12.0, bottom: 330.0, lower_top: 346.0, lower_bottom: 426.0, height: 450.0 }
 
+	## How the bars are drawn: as candlesticks (their open, high, low and close), or their closes
+	## alone, as a line through them or as steps (each close held across its bar's slot: for what
+	## changes now and then, a count of shares).
+	Look : [Candlesticks, Line, Steps]
+
 	## A tick along the bottom: where a week, a month or a year begins.
 	Period : [Week, Month, Year]
 
-	## The drawing of the bars shown: the candles that rose (`up`, `up_wicks`) and fell, the lower
-	## panel's bars, the price axis's range (`low`, `high`) and ticks, the time axis's ticks, and how
-	## wide a bar's slot is.
+	## The drawing of the bars shown: the candles that rose (`up`, `up_wicks`) and fell, or the line
+	## or the steps through their closes (`line`), the lower panel's bars, the price axis's range
+	## (`low`, `high`) and ticks, the time axis's ticks, and how wide a bar's slot is.
 	Drawing : {
 		up : Str,
 		down : Str,
 		up_wicks : Str,
 		down_wicks : Str,
+		line : Str,
 		lower_up : Str,
 		lower_down : Str,
 		low : Dec,
@@ -148,11 +154,22 @@ Candles := [].{
 		time_ticks : List({ x : Dec, day : I64, period : Candles.Period }),
 	}
 
-	draw : List(Candles.Bar), Candles.Layout, { lower : Candles.Lower, format : Dec -> Str } -> Candles.Drawing
-	draw = |visible, frame, { lower, format }| {
+	draw : List(Candles.Bar), Candles.Layout, { lower : Candles.Lower, format : Dec -> Str, look : Candles.Look } -> Candles.Drawing
+	draw = |visible, frame, { lower, format, look }| {
 		count = visible.len()
 		slot = if (count == 0) 1.0 else (frame.right - frame.left) / count.to_dec()
-		(low, high) = padded(visible.map(|bar| bar.low).min() ?? 0.0, visible.map(|bar| bar.high).max() ?? 0.0)
+		sticks =
+			match look {
+				Candlesticks => Bool.True
+				Line | Steps => Bool.False
+			}
+		# A line or steps span the closes alone; candles, their highs and lows.
+		(low, high) =
+			if sticks {
+				padded(visible.map(|bar| bar.low).min() ?? 0.0, visible.map(|bar| bar.high).max() ?? 0.0)
+			} else {
+				padded(visible.map(|bar| bar.close).min() ?? 0.0, visible.map(|bar| bar.close).max() ?? 0.0)
+			}
 		y = |value| Candles.y_of(frame, (low, high), value)
 		lower_of = |bar|
 			match lower {
@@ -169,6 +186,7 @@ Candles := [].{
 		var $down_wicks = []
 		var $lower_up = []
 		var $lower_down = []
+		var $line = []
 		var $i = 0.U64
 		for bar in visible {
 			cx = frame.left + ($i.to_dec() + 0.5) * slot
@@ -180,18 +198,34 @@ Candles := [].{
 			column_top = frame.lower_bottom - share * (frame.lower_bottom - frame.lower_top)
 			column = "M${Format.coord(cx - body / 2.0)} ${Format.coord(column_top)}h${Format.coord(body)}V${Format.coord(frame.lower_bottom)}h${Format.coord(-body)}Z"
 			if bar.close >= bar.open {
-				$up_wicks = $up_wicks.append(wick)
-				if !thin {
-					$up = $up.append(box)
+				if sticks {
+					$up_wicks = $up_wicks.append(wick)
+					if !thin {
+						$up = $up.append(box)
+					}
 				}
 				$lower_up = $lower_up.append(column)
 			} else {
-				$down_wicks = $down_wicks.append(wick)
-				if !thin {
-					$down = $down.append(box)
+				if sticks {
+					$down_wicks = $down_wicks.append(wick)
+					if !thin {
+						$down = $down.append(box)
+					}
 				}
 				$lower_down = $lower_down.append(column)
 			}
+			at = Format.coord(y(bar.close))
+			$line =
+				match look {
+					Candlesticks => $line
+					Line => $line.append("${if ($i == 0) "M" else "L"}${Format.coord(cx)} ${at}")
+					Steps => {
+						# Across the bar's slot at its close; the first starts there, each next one first
+						# goes up or down to its own.
+						start = if ($i == 0) "M${Format.coord(cx - slot / 2.0)} ${at}" else "V${at}"
+						$line.append("${start}H${Format.coord(cx + slot / 2.0)}")
+					}
+				}
 			$i = $i + 1
 		}
 		{
@@ -199,6 +233,7 @@ Candles := [].{
 			down: Str.join_with($down, ""),
 			up_wicks: Str.join_with($up_wicks, ""),
 			down_wicks: Str.join_with($down_wicks, ""),
+			line: Str.join_with($line, ""),
 			lower_up: Str.join_with($lower_up, ""),
 			lower_down: Str.join_with($lower_down, ""),
 			low: low,
@@ -434,8 +469,16 @@ expect Candles.recent(sample, 2) == (20_793, 20_795)
 expect {
 	bars = Candles.bars(sample, Day)
 	frame = Candles.layout(1000.0)
-	drawing = Candles.draw(bars, frame, { lower: Volume, format: |x| Format.num(x, 1) })
+	drawing = Candles.draw(bars, frame, { lower: Volume, format: |x| Format.num(x, 1), look: Candlesticks })
 	marks = [{ id: "a", day: 20_792, place: Below, glyph: "▲", color: "green", tip: "" }, { id: "b", day: 20_700, place: Rail, glyph: "", color: "grey", tip: "" }]
 	# A Saturday's mark goes on Monday's bar; one before the bars shown is left out.
 	Candles.place(bars, marks, frame, drawing).map(|placed| placed.id) == ["a"] and !drawing.up.is_empty() and !drawing.down.is_empty()
+}
+
+expect {
+	pair = [{ day: 1, open: 5.0, high: 5.0, low: 5.0, close: 5.0, volume: 0.0, value: 0.0 }, { day: 2, open: 5.0, high: 6.0, low: 5.0, close: 6.0, volume: 0.0, value: 0.0 }]
+	frame = { width: 300.0, left: 100.0, right: 300.0, top: 0.0, bottom: 100.0, lower_top: 110.0, lower_bottom: 120.0, height: 130.0 }
+	steps = Candles.draw(Candles.bars(pair, Day), frame, { lower: Volume, format: |x| Format.num(x, 0), look: Steps })
+	# Two bars 100 wide: the first at its close across the first slot, then up to the second's and across it.
+	steps.up == "" and steps.up_wicks == "" and steps.line.starts_with("M100 ") and steps.line.contains("H200V") and steps.line.ends_with("H300")
 }

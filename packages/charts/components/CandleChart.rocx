@@ -16,7 +16,8 @@ import charts.Format
 ##
 ## `label` names it for screen readers; `format` writes a price and `format_amount` a volume or a
 ## value (each `Format.short` unless said), `format_change` a bar's change in percent; `note` adds a
-## word about the bar read out; `words` are
+## word about the bar read out; `look` draws the closes alone, as a line or as steps, instead of
+## candles; `words` are
 ## its controls' words (English unless said); `range` is how many days it shows first (365, or 0 for
 ## everything); its children go at the end of its controls.
 CandleChart := [].{
@@ -82,13 +83,14 @@ CandleChart := [].{
 		format_amount : (Dec -> Str) ?? Format.short,
 		format_change : (Dec -> Str) ?? CandleChart.signed,
 		note : (Candles.Bar -> Str) ?? no_note,
+		look : Candles.Look ?? Candlesticks,
 		words : CandleChart.Words ?? CandleChart.english,
 		range : I64 ?? 365,
 		children : List(Html) ?? [],
 	}
 
 	view! : CandleChart.Props => Html
-	view! = |{ data!, marks!, picked!, pick!, label, format, format_amount, format_change, note, words, range, children }| {
+	view! = |{ data!, marks!, picked!, pick!, label, format, format_amount, format_change, note, look, words, range, children }| {
 		(interval!, set_interval!) = create_signal!(daily)
 		(shown_days!, set_shown_days!) = create_signal!(untrack!(|| Candles.recent(data!(), range)))
 		# The range picked from the menu, by its place: kept while the chart moves along the days (as
@@ -101,7 +103,7 @@ CandleChart := [].{
 		bars! = create_memo!(|| Candles.bars(data!(), interval!()))
 		shown! = create_memo!(|| Candles.shown(bars!(), shown_days!()))
 		frame! = create_memo!(|| Candles.layout(width!()))
-		drawing! = create_memo!(|| Candles.draw(shown!(), frame!(), { lower: lower!(), format: format }))
+		drawing! = create_memo!(|| Candles.draw(shown!(), frame!(), { lower: lower!(), format: format, look: look }))
 		placed! = create_memo!(|| Candles.place(shown!(), marks!(), frame!(), drawing!()))
 		# The bar read out: the one pointed at, else the last shown.
 		read! = create_memo!(
@@ -186,10 +188,16 @@ CandleChart := [].{
 						change = if (bar.before > 0.0) (bar.close - bar.before) / bar.before * 100.0 else 0.0
 						<>
 							<b>{CandleChart.when(words, bar, interval!())}</b>
-							<span>{"${words.open} ${format(bar.open)}"}</span>
-							<span>{"${words.high} ${format(bar.high)}"}</span>
-							<span>{"${words.low} ${format(bar.low)}"}</span>
-							<span>{"${words.close} ${format(bar.close)}"}</span>
+							{if look == Candlesticks {
+								<>
+									<span>{"${words.open} ${format(bar.open)}"}</span>
+									<span>{"${words.high} ${format(bar.high)}"}</span>
+									<span>{"${words.low} ${format(bar.low)}"}</span>
+									<span>{"${words.close} ${format(bar.close)}"}</span>
+								</>
+							} else {
+								<span class="close">{format(bar.close)}</span>
+							}}
 							<span class:rise={change > 0.0} class:fall={change < 0.0}>{format_change(change)}</span>
 							<span>{"${words.volume} ${format_amount(bar.volume)}"}</span>
 							<span>{"${words.value} ${format_amount(bar.value)}"}</span>
@@ -224,6 +232,7 @@ CandleChart := [].{
 					<path class="wick down" d={drawing!().down_wicks} />
 					<path class="body up" d={drawing!().up} />
 					<path class="body down" d={drawing!().down} />
+					<path class="line" d={drawing!().line} />
 					<line class="cross" class:shown={hover!() != nothing} x1={hover_x!()} x2={hover_x!()} y1={Format.coord(frame!().top)} y2={Format.coord(frame!().lower_bottom)} />
 				</svg>
 				<div
@@ -448,6 +457,17 @@ CandleChart := [].{
 
 		.body.down {
 			fill: var(--fall);
+		}
+
+		.line {
+			fill: none;
+			stroke: var(--chart-color, #4f6bed);
+			stroke-width: 1.8;
+			stroke-linejoin: round;
+		}
+
+		.readout .close {
+			font-weight: 600;
 		}
 
 		.lower.up {

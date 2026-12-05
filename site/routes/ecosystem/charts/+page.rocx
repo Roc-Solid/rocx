@@ -411,6 +411,7 @@ view! = |_|
 						<tr><td><code>{"format : (Dec -> Str) ?? Format.short"}</code></td><td>A price as text: the axis and the readout.</td></tr>
 						<tr><td><code>{"format_amount : (Dec -> Str) ?? Format.short"}</code></td><td>A volume or a value as text.</td></tr>
 						<tr><td><code>{"format_change : (Dec -> Str) ?? CandleChart.signed"}</code></td><td>A bar's change from the close before, in percent: <code>+2.27%</code> unless given.</td></tr>
+						<tr><td><code>{"look : Candles.Look ?? Candlesticks"}</code></td><td>Candlesticks, or the closes alone: a <code>Line</code> through them, or <code>Steps</code> (each close held across its bar, for what changes now and then, as a count of shares). The readout then gives the close alone.</td></tr>
 						<tr><td><code>{"note : (Candles.Bar -> Str)"}</code></td><td>A word more about the bar read out (a market value, say), none unless given.</td></tr>
 						<tr><td><code>{"words : CandleChart.Words ?? CandleChart.english"}</code></td><td>The controls' words: the ranges' and intervals' names, the months', the readout's letters. Give your language's.</td></tr>
 						<tr><td><code>{"range : I64 ?? 365"}</code></td><td>How many days it shows at first; 0 for every session.</td></tr>
