@@ -580,9 +580,12 @@ and what is parked, with why.
   made-up app): 7 s at 10 pages, 49 s and 7.5 GB at 50, 461 s at 200, and at 500 it didn't fit in
   32 GB (boxy: 316 s, about 4 GB). Until that changes, an app of several hundred pages can't be
   built for the browser on such a machine, split or not; whether rocx should build one boxy when
-  asked is open. `test/compiler-bugs/PROPOSAL.md` has it for upstream (on branch `roc-proposal` as
-  this is written), with the request for a flag that keeps a link's relocations: with that flag,
-  the linker each release carries (`bin/zig`, a third of its download) could go.
+  asked is open. `test/compiler-bugs/PROPOSAL.md` has it for upstream, the maintainer's to open,
+  with a file and line for every procedure in the debug information and the request for a flag
+  that keeps a link's relocations: with that flag, the linker each release carries (`bin/zig`, a
+  third of its download) could go. Left for the file: a program that shows the growth on no
+  platform of rocx's, each item run with a nightly of upstream's, and a folder with a repro for
+  the bug it lists (`--keep-temp` loses a wasm32 build's directory).
 - **The compiler's cache has no limit** (`src/compile/artifact_store.zig`: a file an identity,
   never removed but when it is broken): on the maintainer's machine it was 137 GB after eight
   days, in 40 namespaces, one of 46 GB, and with the fork's worktrees' Zig caches (80 GB) it

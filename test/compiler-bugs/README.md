@@ -11,6 +11,10 @@ the fork's fixes upstream has.
 rocx builds with a fork of Roc (`~/roc-fork`, private; the compiler binary is published per pin,
 D-069). Each fix there is a branch of two commits: a test that fails, then the fix.
 
+What rocx would like of the compiler that is not a bug (a build that scales, debug information, a
+linker flag) is in [PROPOSAL.md](PROPOSAL.md), each written to be opened upstream; `proposal/` holds
+what measures it.
+
 ## Where each one stands
 
 The compilers: upstream's nightly-2026-11-18-a520eed (the nightly rocx pinned until D-115); the fork

@@ -14782,8 +14782,8 @@ accepted, with the fix that a link to what isn't a page runs nothing until it is
 deploy changes most chunks' names is accepted; and rocx ships a linker with every release, with
 no flag in the fork. A change to the fork is meant to be one upstream takes in the end, and a new
 flag would be a bet on that; a linker in the release needs nothing of upstream, now or later. The
-flag stays as a request to upstream (test/compiler-bugs/PROPOSAL.md, on branch `roc-proposal`
-as this is written): if it is ever taken, the linker in the release can go.
+flag stays as a request to upstream (test/compiler-bugs/PROPOSAL.md): if it is ever taken, the
+linker in the release can go.
 
 Where a number below was measured, it was measured in a spike on 2026-12-05 (branch `wasm-split`,
 not on master: `spike/wasm-split/split3/results/`), with Binaryen's `wasm-split` and `wasm-opt`
@@ -15204,7 +15204,7 @@ run over each.
 - **The compiler at scale.** A specialized build takes about ten times longer for four times the
   pages: 7 s at 10 pages of the made-up app, 49 s and 7.5 GB at 50, 461 s at 200, and at 500 it
   didn't fit in 32 GB (boxy: 316 s, about 4 GB). `test/compiler-bugs/PROPOSAL.md` has it for
-  upstream (on branch `roc-proposal` as this is written). Until that changes, an app of several
+  upstream. Until that changes, an app of several
   hundred pages can't be built for the browser on such a machine, split or not; whether rocx
   should build one boxy when asked is open.
 - **Updates and memory**, measured on 2026-12-06 with js-framework-benchmark's keyed table
