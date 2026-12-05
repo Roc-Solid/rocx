@@ -964,8 +964,13 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 				await tab.eval("[window.levels.shop === document.querySelector('.shop'), document.querySelector('.shop-count').textContent, document.querySelector('.shop-input').value, document.querySelector('.shop-note').textContent]"),
 				[false, "Shop clicks 0", "", "The shop's note, for games"],
 			);
+			// The page's meta, which the shop's layout takes: a layout below the root layout is given a
+			// getter that follows the page, so one that is kept shows the next page's.
+			assert.equal(await tab.eval("document.querySelector('.shop-title').textContent"), "An item in a shop");
+			await tab.eval(MARK);
 			await tab.click(".shop-all");
 			await tab.wait("location.pathname === '/shop/games' && document.querySelector('.front h1')?.textContent === 'All of games'");
+			assert.deepEqual(await tab.eval("[window.levels.shop === document.querySelector('.shop'), document.querySelector('.shop-title').textContent]"), [true, "A shop"], "the layout kept, the meta the next page's");
 			assert.deepEqual(await tab.eval(active), [["shop-all", "page"], ["shop-one", null], ["shop-two", null], ["shop-games", null]], "at the link's own path: page");
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console.filter((entry) => entry.type === "warning" || entry.type === "error"), []);

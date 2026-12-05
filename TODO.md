@@ -685,7 +685,18 @@ and what is parked, with why.
   layouts as separate downloads, chunks named in the document's head, the manifest holding each
   page's starter (the last 4 bytes a page), Binaryen over the pieces. And unmeasured until the
   maintainer says the machine is quiet: updates and memory in js-framework-benchmark, split
-  against unsplit.
+  against unsplit. Built so far: the paged root (`Generated/Paged.roc`, `paged.roc`), one wasm.
+  Found while building it:
+  - A mounted tree (D-167) has a list of pages of its own (its root layout and its meta's type
+    are its own), which the splitter doesn't read yet: a tree's pages stay in main. Its list ends
+    with `rocx:pages of a mounted tree, from N` (rocx-cli/Routes.roc's `tree_pages_mark`).
+  - `rocx check` type-checks the browser's program, which is `paged.roc` in an app with two or
+    more pages; `main.roc` (the root with the table, a phone's) is then checked only as the
+    server's `Generated/Root.roc`, not against the browser's copies of the app's modules.
+    `rocx dev --android` and the phones' builds would say what it misses.
+  - A link from one mounted tree into another, or into the app's own pages, is loaded by the
+    browser, as before. Rendering it in place means making the root anew (another root layout,
+    another stylesheet), which nothing does.
 - **packages/charts:** a line chart's ticks along the bottom fall on round numbers of its `x` (days
   since 1970 in steps of 1, 2, 5, 10 or 20; hours in fives), not each Monday or the first of a
   month. Ticks that know days, hours and months wait for an app that needs them.
