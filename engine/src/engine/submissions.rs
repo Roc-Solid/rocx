@@ -210,10 +210,15 @@ pub fn app(routes: &str) {
         .and_then(Value::into_strings)
         .unwrap_or_default();
     let pages = table.as_ref().map(crate::nav::pages_of).unwrap_or_default();
+    let (trees, tree) = table.as_ref().map(crate::nav::trees_of).unwrap_or_default();
     with(|engine| {
         engine.posts = posts;
-        engine.nav.has_table = table.is_some();
+        // A table that lists no pages (a paged root's, D-226: the document names the page) is no
+        // table of pages: any path of the root's tree may be one.
+        engine.nav.has_table = table.as_ref().is_some_and(|table| table.get("pages").is_some());
         engine.nav.pages = pages;
+        engine.nav.trees = trees;
+        engine.nav.tree = tree;
     });
 }
 

@@ -506,8 +506,9 @@ static FIRST: Global<Cell<bool>> = Global(Cell::new(false));
 
 /// Starts the app, with the scratch's fields: the origin, the path, the answers the document
 /// carries (its `rocx-answers` script's JSON: `[[name, input, answer]]`), its flash (its
-/// `rocx-flash` script's JSON, or nothing). `claim` (1): the document is the server's, and the first
-/// batch's nodes are claimed from it (`rocx_describe`) rather than made.
+/// `rocx-flash` script's JSON, or nothing), which of the app's pages the document is (its
+/// bootstrap's `data-page`, D-226, or nothing). `claim` (1): the document is the server's, and the
+/// first batch's nodes are claimed from it (`rocx_describe`) rather than made.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_start(claim: u32) {
     let mut given = fields().into_iter();
@@ -533,7 +534,9 @@ pub extern "C" fn rocx_start(claim: u32) {
         .filter(|text| !text.is_empty())
         .and_then(|text| json::parse(&text))
         .and_then(|value| value.as_str().map(str::to_string));
+    let page = given.next().and_then(|text| text.parse::<u32>().ok());
     engine::init(Rc::new(Page), origin, path.clone());
+    engine::with(|engine| engine.nav.page = page);
     // Hydrating: the effects' applies wait until the page is the engine's (`rocx_hydrated`), and
     // the first render's text holes are between the `x` comments the server wrote, for the page to
     // claim (`Engine::claiming`).
@@ -637,7 +640,8 @@ fn is_document(markup: &str) -> bool {
 /// Renders a page as the server does (the engine's server mode, `rocx_engine::server`), with the
 /// scratch's fields: its path (and query), the request `request!` gives (`GET <path>`, headers'
 /// lines, an empty line, the body), the answers its reads get (a page's answers script's JSON), the
-/// plugins' scripts (tags, written), D-148's version of the page's files ("" for none). The result's
+/// plugins' scripts (tags, written), D-148's version of the page's files ("" for none), which of
+/// the app's pages it is, for a root that asks (D-226's number, "" for none). The result's
 /// fields (`rocx_result`): what came of it (`page`: a document; `app`: a component app's markup
 /// between `<!--app-->` and `<!--/app-->`; `redirect`: its status and headers; `failed`: why), then
 /// the HTML (or the redirect's headers, or why), the answers the page noted (JSON), the status the
@@ -662,9 +666,10 @@ pub extern "C" fn rocx_render() -> u32 {
         .unwrap_or_default();
     let scripts = given.next().unwrap_or_default();
     let version = given.next().filter(|version| !version.is_empty());
+    let named = given.next().and_then(|text| text.parse::<u32>().ok());
     let platform = Rc::new(Rendering { answers, request });
     let mut out = Out::default();
-    match rocx_engine::server::render_markup(platform, path, core::ptr::null_mut()) {
+    match rocx_engine::server::render_markup(platform, path, core::ptr::null_mut(), named) {
         Err(why) => {
             out.str("failed").str(&why).str("[]").str("").str("");
         }

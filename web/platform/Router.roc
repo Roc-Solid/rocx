@@ -106,6 +106,26 @@ Router := [].{
 	app! : { build : Str, dev : Bool, routes : Str } => {}
 	app! = |told| Host.app!(told.build, told.dev, told.routes)
 
+	## Which of the app's pages the document on screen is, by its number among them (D-226): the
+	## server that rendered the document says it (`set_page!`), on the document's bootstrap
+	## (`data-page`). `no_page`, a number past any list's end, where it said none: no page is there. Read as
+	## `location!` is, so what reads it follows a navigation. For the root rocx generates for a
+	## browser (`Generated/Paged.roc`), which has no table of the app's pages; an app never calls it.
+	page! : () => U64
+	page! = || Host.page!({})
+
+	## The number that is no page's (D-226): what `page!` answers where the document names none, and
+	## what the root says where no page is (`set_page!`), for the document to name none.
+	no_page : U64
+	no_page = 4294967295
+
+	## On the server: says the number of the page being rendered (D-226), which the document's
+	## bootstrap then carries (`data-page`) for `page!` in the browser. `Generated/Root.roc` calls it
+	## as it picks the page, in an app with two or more; an app never does. `no_page` says none. In a
+	## browser and on a phone it does nothing.
+	set_page! : U64 => {}
+	set_page! = |number| Host.set_page!(number)
+
 	## A target (`/blog/rocx?page=2`) as a location.
 	parse : Str -> Location
 	parse = |target| {

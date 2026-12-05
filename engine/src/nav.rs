@@ -130,9 +130,20 @@ pub struct Listener {
 
 #[derive(Default)]
 pub struct Nav {
-    /// The route table's pages (`Router.app!`), and whether it was given.
+    /// Which of the app's pages the document on screen is (`Router.page!`, D-226), as the server
+    /// that rendered it said on its bootstrap (`data-page`): at the load, and at each navigation
+    /// its document commits. `None` where the document names none: no page is there, or the app's
+    /// root has the route table and nothing asks.
+    pub page: Option<u32>,
+    /// The route table's pages (`Router.app!`), and whether it was given: a table that lists no
+    /// pages (a paged root's, D-226: the document names the page) is none.
     pub pages: Vec<Page>,
     pub has_table: bool,
+    /// The mounted trees' paths (D-167), in the order the root tries them, and which of them the
+    /// root on screen is (`None`: the app's own), where the table lists no pages: a path in
+    /// another tree is another root's, which the browser loads.
+    pub trees: Vec<Vec<String>>,
+    pub tree: Option<usize>,
     pub history: Vec<Entry>,
     pub index: usize,
     navigation: Option<Navigation>,
@@ -241,10 +252,36 @@ pub fn pages_of(table: &Value) -> Vec<Page> {
         .unwrap_or_default()
 }
 
-/// Whether the app has a page at `path` (`routeOf`); with no route table, every path is one.
+/// The mounted trees' paths in a route table (`"trees":[["admin","jobs"]]`), and which of them the
+/// table's root is (`"tree":0`; none: the app's own).
+pub fn trees_of(table: &Value) -> (Vec<Vec<String>>, Option<usize>) {
+    let trees = table
+        .get("trees")
+        .and_then(Value::as_array)
+        .map(|trees| trees.iter().filter_map(|tree| tree.clone().into_strings()).collect())
+        .unwrap_or_default();
+    let tree = match table.get("tree") {
+        Some(Value::Number(json::Number::Whole(at))) => usize::try_from(*at).ok(),
+        _ => None,
+    };
+    (trees, tree)
+}
+
+/// Which mounted tree a path's segments are in, as the root picks it: the first whose path they
+/// begin with; `None` for the app's own pages.
+fn tree_of(trees: &[Vec<String>], segments: &[String]) -> Option<usize> {
+    trees.iter().position(|tree| segments.starts_with(tree))
+}
+
+/// Whether the app has a page at `path` (`routeOf`); with no route table, every path is one. A
+/// table that lists no pages (D-226) is no table, but for its mounted trees: a path is the root's
+/// when it is in the root's tree.
 pub fn is_page(nav: &Nav, path: &str) -> bool {
     if !nav.has_table {
-        return true;
+        if nav.trees.is_empty() {
+            return true;
+        }
+        return segments(path).is_some_and(|segments| tree_of(&nav.trees, &segments) == nav.tree);
     }
     let Some(segments) = segments(path) else { return false };
     nav.pages.iter().any(|page| {
@@ -469,7 +506,21 @@ fn app_document(answer: &Answered, build: &str) -> bool {
 /// its file is, which a server that hands a path to another app's files may change (`/rocx/start.js`
 /// is the usual one, under the app's base).
 fn starts_app(body: &str) -> bool {
-    body.contains(r#"<script type="module" data-rocx"#)
+    body.contains(BOOTSTRAP)
+}
+
+/// How a document's bootstrap tag begins (server.rs's `start`).
+const BOOTSTRAP: &str = r#"<script type="module" data-rocx"#;
+
+/// The page a document's bootstrap names (`data-page="17"`, D-226), if it names one. A plugin's
+/// script is a `data-rocx` module too, and names none.
+pub fn page_of(body: &str) -> Option<u32> {
+    body.match_indices(BOOTSTRAP).find_map(|(at, _)| {
+        let tag = &body[at..];
+        let tag = &tag[..tag.find('>')?];
+        let number = &tag[tag.find(" data-page=\"")? + 12..];
+        number[..number.find('"')?].parse().ok()
+    })
 }
 
 /// A time in ms with one decimal (`12.3`), written without core's float formatting, which would
@@ -1138,6 +1189,10 @@ pub fn answered(id: u64, result: Result<Answered, String>) {
 fn commit(document: Option<&str>, to: &str, refresh: bool) {
     let (answers, flash) = document.map(seeds).unwrap_or_default();
     let (flash_before, before) = engine::with(|engine| {
+        // Which page the document is (D-226), before what reads where the app is runs again.
+        if let Some(document) = document {
+            engine.nav.page = page_of(document);
+        }
         let flash_before = core::mem::take(&mut engine.nav.flash);
         engine.nav.answers = answers.into_iter().collect();
         engine.nav.flash = flash.unwrap_or_default();
@@ -1747,6 +1802,73 @@ mod tests {
             assert_eq!(is_page(&nav, path), page, "{path}");
         }
         assert!(is_page(&Nav::default(), "/anything"), "no route table: every path");
+    }
+
+    #[test]
+    fn a_table_without_pages_has_every_path_of_its_tree() {
+        let table =
+            json::parse(r#"{"posts":["/logout"],"trees":[["admin","jobs"],["admin"]]}"#).unwrap();
+        let (trees, tree) = trees_of(&table);
+        assert_eq!(tree, None);
+        let own = Nav { trees: trees.clone(), tree, ..Nav::default() };
+        for (path, page) in [
+            ("/", true),
+            ("/anything/at/all", true),
+            ("/admin", false),
+            ("/admin/jobs", false),
+            ("/admin/jobs/7", false),
+            ("/administrators", true),
+            ("/posts/%zz", false),
+        ] {
+            assert_eq!(is_page(&own, path), page, "{path}");
+        }
+        let table =
+            json::parse(r#"{"posts":[],"trees":[["admin","jobs"],["admin"]],"tree":1}"#).unwrap();
+        let (trees, tree) = trees_of(&table);
+        let second = Nav { trees, tree, ..Nav::default() };
+        for (path, page) in [
+            ("/", false),
+            ("/admin", true),
+            ("/admin/users", true),
+            ("/admin/jobs", false),
+            ("/admin/jobs/7", false),
+        ] {
+            assert_eq!(is_page(&second, path), page, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_document_names_its_page_on_its_bootstrap() {
+        let page =
+            |tag: &str| page_of(&format!("<html><body><p>data-page=\"9\"</p>{tag}</body></html>"));
+        assert_eq!(
+            page(
+                r#"<script type="module" data-rocx data-build="ab12" data-page="17" src="/rocx/start.js?v=3"></script>"#
+            ),
+            Some(17)
+        );
+        assert_eq!(
+            page(r#"<script type="module" data-rocx data-page="0" src="/rocx/start.js"></script>"#),
+            Some(0)
+        );
+        assert_eq!(
+            page(
+                r#"<script type="module" data-rocx src="/plugin.js"></script><script type="module" data-rocx data-build="ab12" data-page="3" src="/rocx/start.js"></script>"#
+            ),
+            Some(3),
+            "after a plugin's script"
+        );
+        assert_eq!(
+            page(
+                r#"<script type="module" data-rocx data-build="ab12" src="/rocx/start.js"></script>"#
+            ),
+            None,
+            "no page is there"
+        );
+        assert_eq!(
+            page(r#"<script type="module" data-rocx data-page="x" src="/rocx/start.js"></script>"#),
+            None
+        );
     }
 
     #[test]

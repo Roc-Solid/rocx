@@ -680,7 +680,8 @@ export class Engine {
 	/** Starts the engine at the page's path: `claim` (hydrating), its first batch's nodes the server's. */
 	start(page, claim) {
 		const url = new URL(location.href);
-		this.put(location.origin, this.unbased(url.pathname) + url.search, ...this.seeds(page));
+		// After the seeds, which of the app's pages the document is, where its bootstrap says (D-226).
+		this.put(location.origin, this.unbased(url.pathname) + url.search, ...this.seeds(page), page.querySelector("script[data-rocx][data-page]")?.dataset.page ?? "");
 		history.scrollRestoration = "manual";
 		// Each entry has a key: where a reload of it was scrolled to, kept by it
 		// in sessionStorage at `pagehide`, is put back once the page is the engine's.
@@ -814,9 +815,11 @@ export class Engine {
 	 * a redirect is thrown. Given `regions` (the browser's copy of an app, whose `<NoHydration>`s are
 	 * empty, filled with the page's markup), or a wasm without it, the engine renders as a browser
 	 * does, headless, and its document is written here (`html`): effects run, and nothing is refused.
-	 * An app that isn't a document is between `<!--app-->` and `<!--/app-->`.
+	 * An app that isn't a document is between `<!--app-->` and `<!--/app-->`. `page`: which of the
+	 * app's pages the path is, by its number, for a root that has no route table and asks (D-226: a
+	 * browser's paged root; `pageOf` a page the server rendered).
 	 */
-	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null } = {}) {
+	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null } = {}) {
 		const engine = new Engine({ base: "/", effects: {} });
 		engine.headless = true;
 		engine.queued = [];
@@ -824,7 +827,7 @@ export class Engine {
 		if (engine.ex.rocx_render) {
 			const tags = scripts.map((url) => `<script type="module" data-rocx src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></script>`).join("");
 			const request = [`GET ${path}`, ...headers.map(([name, value]) => `${name}: ${value}`)].join("\n") + "\n\n";
-			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "");
+			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "", page === null ? "" : String(page));
 			const length = engine.ex.rocx_render();
 			const [outcome, html, recorded, status, refused] = engine.fieldsAt(engine.ex.rocx_result() + 4, length);
 			// What markup may not name (D-079), never written: said (the server logs it).
@@ -839,7 +842,7 @@ export class Engine {
 			this.status = status ? Number(status) : 200;
 			return { html: regions === null ? html : Engine.filled(html, [...regions]), answers: JSON.parse(recorded), status: this.status };
 		}
-		engine.put("http://localhost", path, JSON.stringify(answers ?? []), "");
+		engine.put("http://localhost", path, JSON.stringify(answers ?? []), "", page === null ? "" : String(page));
 		// As the server would: <NoHydration>'s children built (the server's half of an app has them).
 		engine.ex.rocx_start(2);
 		for (let round = 0; round < 50 && engine.queued.length; round++) {
@@ -858,7 +861,7 @@ export class Engine {
 		const html = Engine.html(root.children, kept);
 		if (kept?.length) throw new Error(`rocx: the page has ${kept.length} <NoHydration> more than the app renders`);
 		this.status = 200;
-		return { html: document ? Engine.documentOf(html, answers ?? [], "", engine.title ?? null, scripts, engine.heads ?? [], null, version) : `<!--app-->${html}<!--/app-->`, answers: answers ?? [], status: 200 };
+		return { html: document ? Engine.documentOf(html, answers ?? [], "", engine.title ?? null, scripts, engine.heads ?? [], null, version, page) : `<!--app-->${html}<!--/app-->`, answers: answers ?? [], status: 200 };
 	}
 
 	/** A page the browser's copy of an app rendered (its `<NoHydration>`s empty, as it has none of
@@ -876,8 +879,9 @@ export class Engine {
 
 	/** A whole document as the server answers it: a
 	 * `<Title>`'s title first in `<head>`, the head tags before `</head>`, and before `</body>` the
-	 * answers, the plugins' scripts and start.js (with D-148's version). */
-	static documentOf(markup, answers, flash = "", title = null, scripts = [], heads = [], build = null, version = null) {
+	 * answers, the plugins' scripts and start.js (with D-148's version, and the page's number where
+	 * it has one: D-226). */
+	static documentOf(markup, answers, flash = "", title = null, scripts = [], heads = [], build = null, version = null, page = null) {
 		const end = markup.indexOf("</head>");
 		if (title !== null && end >= 0) {
 			const own = markup.slice(0, end).search(/<title[\s>]/);
@@ -889,7 +893,8 @@ export class Engine {
 		const doctype = /^<!doctype/i.test(markup.trimStart()) ? "" : "<!doctype html>";
 		const tags = scripts.map((url) => `<script type="module" data-rocx src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></script>`).join("");
 		const built = build ? ` data-build="${build.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"` : "";
-		const start = `<script type="module" data-rocx${built} src="/rocx/start.js${version === null ? "" : `?v=${version}`}"></script>`;
+		const numbered = page === null ? "" : ` data-page="${Number(page)}"`;
+		const start = `<script type="module" data-rocx${built}${numbered} src="/rocx/start.js${version === null ? "" : `?v=${version}`}"></script>`;
 		const before = `${flash ? Engine.flashScript(flash) : ""}${Engine.answersScript(answers)}${tags}${start}`;
 		const at = markup.lastIndexOf("</body>");
 		return at < 0 ? `${doctype}${markup}${before}` : `${doctype}${markup.slice(0, at)}${before}${markup.slice(at)}`;
@@ -940,7 +945,14 @@ export class Engine {
 	}
 
 	static versionOf(html) {
-		return /<script type="module" data-rocx(?: data-build="[^"]*")? src="[^"]*rocx\/start\.js\?v=([0-9a-f]{16})"><\/script>/.exec(html)?.[1] ?? null;
+		return /<script type="module" data-rocx(?: data-build="[^"]*")?(?: data-page="\d+")? src="[^"]*rocx\/start\.js\?v=([0-9a-f]{16})"><\/script>/.exec(html)?.[1] ?? null;
+	}
+
+	/** Which of the app's pages a document the server rendered is, by its number (its bootstrap's
+	 * `data-page`, D-226); null where it names none. */
+	static pageOf(html) {
+		const named = /<script type="module" data-rocx(?: data-build="[^"]*")? data-page="(\d+)"/.exec(html)?.[1];
+		return named === undefined ? null : Number(named);
 	}
 
 	/** Renders the app afresh into `container` (the tests' pages: no server render). */
@@ -3311,16 +3323,17 @@ export class Engine {
 	 * How long the engine takes to render the app at `path` as a page starting afresh, in µs, with
 	 * no DOM (Node: its batches read, not applied), the reads answered by `answers` (a page's answers
 	 * script's `[[name, input, answer]]`): each render a fresh instance of `module` (a compiled wasm).
-	 * The median of `times` renders.
+	 * The median of `times` renders. `page`: which of the app's pages the path is, by its number, for
+	 * a root that asks (D-226; `pageOf` a page the server rendered).
 	 */
-	static async renderTime(module, { path = "/", answers = [], times = 50 } = {}) {
+	static async renderTime(module, { path = "/", answers = [], times = 50, page = null } = {}) {
 		const runs = [];
 		for (let i = 0; i < times; i++) {
 			const engine = new Engine({ base: "/", effects: {} });
 			engine.headless = true;
 			const imports = { env: engine.imports() };
 			engine.ex = (await WebAssembly.instantiate(module, imports)).exports;
-			engine.put("http://localhost", path, JSON.stringify(answers), "");
+			engine.put("http://localhost", path, JSON.stringify(answers), "", page === null ? "" : String(page));
 			const started = performance.now();
 			engine.ex.rocx_start(0);
 			runs.push((performance.now() - started) * 1000);

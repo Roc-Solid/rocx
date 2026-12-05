@@ -1661,6 +1661,15 @@ pub struct HostSelectorNewArgs {
     pub arg0: RocErasedCallable,
 }
 
+/// Arguments for Host.set_page!
+/// Roc signature: U64 => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostSetPageArgs {
+    pub arg0: u64,
+}
+
 /// Arguments for Host.signal_get!
 /// Roc signature: U64 => Box({} -> rigid)
 /// Refcounted fields are owned by the hosted function.
@@ -2135,6 +2144,10 @@ unsafe extern "C" {
     /// Roc signature: Bool => {}
     pub fn roc_own_writes(arg0: bool);
 
+    /// Hosted symbol for Host.page!
+    /// Roc signature: {} => U64
+    pub fn roc_page() -> u64;
+
     /// Hosted symbol for Host.problem!
     /// Roc signature: {} => Str
     /// The result is owned by Roc: return exactly one owned reference.
@@ -2231,6 +2244,10 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { decref_erased_callable(arg0, roc_host); }
     pub fn roc_selector_new(arg0: RocErasedCallable) -> u64;
+
+    /// Hosted symbol for Host.set_page!
+    /// Roc signature: U64 => {}
+    pub fn roc_set_page(arg0: u64);
 
     /// Hosted symbol for Host.signal_get!
     /// Roc signature: U64 => Box({} -> rigid)

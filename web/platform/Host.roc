@@ -81,6 +81,16 @@ Host := [].{
 	## each navigation in place, D-040), a source the reading computation tracks.
 	location! : {} => Str
 
+	## Which of the app's pages the document on screen is (`Router.page!`, D-226): its number, as the
+	## server that rendered the document said it on its bootstrap (`data-page`), at the load and at
+	## each navigation in place; a number past any list's end where it said none. Tracked as
+	## `location!` is.
+	page! : {} => U64
+
+	## The server's (`Router.set_page!`): in a browser and on a phone, nothing. Rendering as the
+	## server does (the tests' builds), the number is noted for the document's bootstrap.
+	set_page! : U64 => {}
+
 	## The app, as its root renders (`Generated/Root.roc`, D-040): the build's id, whether rocx built
 	## it with `--dev`, and its route table (JSON rocx build wrote): the runtime keeps them, to know
 	## which links are the app's pages and whether a fetched page is of this build.

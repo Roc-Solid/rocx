@@ -6560,20 +6560,35 @@ fn choosing(engine: &Engine, id: u64) -> bool {
 /// level it is in is made anew when it changes (`nav::read_once`).
 pub fn location() -> String {
     with(|engine| {
-        engine.touch(true);
-        engine.track(Source::Location);
-        if let Some(Current::Comp(id)) = engine.current
-            && let Some(comp) = engine.comps.get(&id)
-            && !choosing(engine, id)
-            && (comp.kind == CompKind::Component
-                || comp.untracked
-                || comp.making.as_ref().is_some_and(|making| making.untracked > 0))
-        {
-            let level = comp.scope.level;
-            crate::nav::read_once(engine, level);
-        }
+        read_location(engine);
         engine.path.clone()
     })
+}
+
+/// `Router.page!` (D-226): which of the app's pages the document on screen is, by its number, or
+/// one no list is as long as where the document named none. Read as where the app is is read
+/// (`location`): what reads it runs again after a navigation.
+pub fn page() -> u64 {
+    with(|engine| {
+        read_location(engine);
+        engine.nav.page.map_or(u64::from(u32::MAX), u64::from)
+    })
+}
+
+/// Where the app is, read by the current computation: tracked, or read once (`location`).
+fn read_location(engine: &mut Engine) {
+    engine.touch(true);
+    engine.track(Source::Location);
+    if let Some(Current::Comp(id)) = engine.current
+        && let Some(comp) = engine.comps.get(&id)
+        && !choosing(engine, id)
+        && (comp.kind == CompKind::Component
+            || comp.untracked
+            || comp.making.as_ref().is_some_and(|making| making.untracked > 0))
+    {
+        let level = comp.scope.level;
+        crate::nav::read_once(engine, level);
+    }
 }
 
 /// `Browser.call!(name, arg)`, once the handler is done: the platform's (a plugin's native half, a

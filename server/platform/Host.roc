@@ -478,6 +478,14 @@ Host := [].{
 	## The request's path, and its query after a `?`, a trailing slash dropped: `Router.location!`.
 	location! : {} => Str
 
+	## The browser's (`Router.page!`, D-226): which of the app's pages the document on screen is. On
+	## the server, a number past any list's end: its root has the route table.
+	page! : {} => U64
+
+	## The number of the page being rendered, among the app's pages (`Router.set_page!`, D-226):
+	## noted for the document's bootstrap (`data-page`), where the browser's paged root reads it.
+	set_page! : U64 => {}
+
 	## The app, as its root renders (`Generated/Root.roc`, D-040): the build's id, which the page's
 	## bootstrap carries (`data-build`), whether rocx built it with `--dev`, and its route table (the
 	## browser's; the server keeps only the build).

@@ -74,6 +74,9 @@ pub struct Render {
     pub redirect: Option<Redirect>,
     /// The build's id, if the page's root told it (`Router.app!`, D-040).
     pub build: Option<String>,
+    /// The page's number among the app's pages, if the root said it (`Router.set_page!`, D-226), or
+    /// the one the render was given (`render_markup`'s `named`).
+    pub page: Option<u32>,
     /// The names markup had that it may not (D-079), each once: none of them was written.
     pub refused: Vec<String>,
     /// Text written as it is: a `<script>`'s or `<style>`'s, as the `.rocx` file had it; the doctype.
@@ -118,7 +121,7 @@ pub fn render(
     page: Callable,
     around: &Around,
 ) -> Result<Done, String> {
-    match render_markup(platform, here, page)? {
+    match render_markup(platform, here, page, None)? {
         Err((redirect, refused)) => Ok(Done { page: Err(redirect), refused }),
         Ok(made) => Ok(Done { page: Ok(document_of(&made, around)), refused: made.refused }),
     }
@@ -135,13 +138,18 @@ pub struct Made {
 /// `render`'s render without the document: the markup and the notes, or the redirect the page
 /// answers with (and the names refused); `Err`, why it stopped. A page that isn't a document (a
 /// browser's wasm rendering a component app, the tests' `renderToString`) is written as it is.
+/// `named`: which of the app's pages the render is of, by its number, for a root that has no route
+/// table and asks (`Router.page!`, D-226: a browser's build rendering as the server does, given the
+/// number the server's document names). A server gives none: its root says the number.
 pub fn render_markup(
     platform: Rc<dyn Platform>,
     here: String,
     page: Callable,
+    named: Option<u32>,
 ) -> Result<Result<Made, (Redirect, Vec<String>)>, String> {
     let mut made = engine::new(platform, String::new(), here.clone());
-    made.server = Some(Box::new(Render { here, ..Render::default() }));
+    made.nav.page = named;
+    made.server = Some(Box::new(Render { here, page: named, ..Render::default() }));
     let before = engine::put(made);
     engine::mount_page(page);
     // What waits for after the walk (nothing, on a server, but a box let go of).
@@ -181,6 +189,7 @@ pub fn document_of(made: &Made, around: &Around) -> String {
         &render.recorded,
         flash.as_deref(),
         render.build.as_deref(),
+        render.page,
         around,
     )
 }
@@ -509,19 +518,22 @@ fn attribute(name: &str, value: Option<&str>, out: &mut String) {
 // ---- The document around the markup ----
 
 /// The script that starts the browser's side of a page: with the build's id (`data-build`, D-040)
-/// before its `src`, which names this run's version of the page's own files (D-148), but under --dev.
-fn start(build: Option<&str>, version: Option<&str>) -> String {
+/// and the page's number where the root said one (`data-page`, D-226) before its `src`, which names
+/// this run's version of the page's own files (D-148), but under --dev.
+fn start(build: Option<&str>, page: Option<u32>, version: Option<&str>) -> String {
     let src = match version {
         Some(version) => format!("/rocx/start.js?v={version}"),
         None => "/rocx/start.js".to_string(),
     };
-    match build {
-        Some(build) => format!(
-            r#"<script type="module" data-rocx data-build="{}" src="{src}"></script>"#,
-            html::escaped(build)
-        ),
-        None => format!(r#"<script type="module" data-rocx src="{src}"></script>"#),
-    }
+    let build = match build {
+        Some(build) => format!(r#" data-build="{}""#, html::escaped(build)),
+        None => String::new(),
+    };
+    let page = match page {
+        Some(page) => format!(r#" data-page="{page}""#),
+        None => String::new(),
+    };
+    format!(r#"<script type="module" data-rocx{build}{page} src="{src}"></script>"#)
 }
 
 /// The markup with a `<Title>`'s title first in its `<head>` (a `<title data-rocx>` before the
@@ -563,6 +575,7 @@ fn document(
     answers: &[[String; 3]],
     flash: Option<&str>,
     build: Option<&str>,
+    page: Option<u32>,
     around: &Around,
 ) -> String {
     let begun =
@@ -573,7 +586,7 @@ fn document(
         flash.map(flash_script).unwrap_or_default(),
         answers_script(answers),
         around.scripts,
-        start(build, around.version)
+        start(build, page, around.version)
     );
     match markup.rfind("</body>") {
         Some(at) => format!("{doctype}{}{scripts}{}", &markup[..at], &markup[at..]),
