@@ -83,8 +83,10 @@ view! = |_|
 			<p>
 				{"Measured on ${ExampleApps.measured.date}, at commit "}<code>{ExampleApps.measured.commit}</code>{", with the compiler "}<code>{ExampleApps.measured.roc}</code>{", on an ${ExampleApps.measured.machine}. "}
 				<code>just example-apps</code> rebuilds each app's browser half (<code>rocx generate --client</code>,
-				then the wasm with <code>--opt=size</code>, as <code>rocx build</code> does) and compresses it as
-				this site measures its own (gzip level 9, brotli quality 11). Then it counts pages, endpoints, the
+				then the wasm with <code>--opt=size</code>, in one file) and compresses it as
+				this site measures its own (gzip level 9, brotli quality 11). <code>rocx build</code> ships an
+				app of several pages <a href={"${Paths.platform_browser}#split"}>cut by page</a>, so a page of
+				one loads less than the number here, which isn't measured page by page yet. Then it counts pages, endpoints, the
 				app's own lines of Roc (no blank lines, nothing rocx writes, no tests), expects
 				and node tests.
 			</p>

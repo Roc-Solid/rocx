@@ -68,8 +68,9 @@ An app is two programs built from one set of files: the server's (native code) a
 
 ### Install
 
-One command puts rocx, the Roc compiler it builds with, and both platforms prebuilt into
-`~/.rocx` (macOS on Apple silicon, Linux on arm64 or x86_64), with no Rust, Zig or Node:
+One command puts rocx, the Roc compiler it builds with, the linker it cuts an app's browser wasm
+with, and both platforms prebuilt into `~/.rocx` (macOS on Apple silicon, Linux on arm64 or
+x86_64), with no Rust, Zig or Node. It is a download of 130 to 150 MB, about 1 GB unpacked:
 
 ```sh
 curl -fsSL https://github.com/Roc-Solid/rocx/releases/latest/download/install.sh | sh
@@ -380,6 +381,9 @@ rocx-engine (`engine/`, D-158), which keeps the graph of signals, memos and comp
 document of its own, so Roc's calls to it never leave the wasm. A small script, `web/engine.js`,
 applies each change to the page, hydrates the server's HTML by claiming its nodes for the engine's,
 passes events in, and does what only a browser can (requests and streams, history, animations).
+`rocx build` cuts the module of an app with two or more pages by page (D-226): `app.wasm` keeps
+the engine and what every page uses, and a page loads beside it only the chunks with its own code
+(`dist/static/rocx/chunk-<hash>.wasm`, at most three), so a first load doesn't grow with the app.
 `web/README.md` explains how.
 
 **A native host for phones** (`native/`, an experiment). `rocx dev --android` runs an app's pages
@@ -497,10 +501,13 @@ just test
 - `test/transpile.test.mjs` covers the syntax, `test/routes.test.mjs` routing, and
   `test/e2e.test.mjs` builds an app with routes and checks where a type error is reported. Other
   files in `test/` cover `rocx check`, `rocx check --sql`, `rocx dev`, `rocx new`, `rocx agents`,
-  versions and the install, `rocx build --static` (a copy served as files and used in a browser) and
+  versions and the install (an installed rocx's build split by page, and refused where the install
+  has no linker), `rocx build --static` (a copy served as files and used in a browser) and
   `--image`, photos' copies (`enhanced:src`), a package's components copied into an app, stories,
-  styles, formatting, content, that no package is copied into an app by hand, and that no refusal
-  of a removed API has outlived its two releases (`test/retired.test.mjs`, D-188).
+  styles, formatting, content, that no package is copied into an app by hand, that no refusal
+  of a removed API has outlived its two releases (`test/retired.test.mjs`, D-188), and that rocx's
+  own link of a browser's wasm agrees with the compiler's (`test/link.test.mjs`, D-226: a
+  compiler pin bump that changes the link fails here).
 - `roc test` runs every Roc module's `expect`s: rocx's own (`rocx-cli/main.roc`), the site's
   (`site/main.roc` imports the platform's modules, the pages and their components, the demos' rules,
   the highlighter) and each package's (`packages/<name>/main.roc`).
@@ -545,8 +552,9 @@ just test
   uses every demo in a browser (the game with real keys), and checks the version its bar says
   against git. It compares every page the server renders
   with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte
-  outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves. `just test-web`
-  then runs the site's stories as tests (`rocx test site`, D-224).
+  outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves, and every page
+  rendered from main and its own chunks alone with the wasm in one file rendering it (the render
+  check, D-226). `just test-web` then runs the site's stories as tests (`rocx test site`, D-224).
 - `server/test/server.test.mjs` calls a small app on the server platform over HTTP: crashes and
   memory, streams, pages of components and, with `DATABASE_URL` set (`just db`), Postgres,
   transactions, migrations, jobs, cron, email over SMTP, live rooms, actors across a restart, and a
@@ -588,7 +596,8 @@ just test
   `rocx check --sql`, `rocx test`), then builds and starts it and signs in as people do, in a
   browser too on SQLite.
 - `release/test-install.sh` (`just release-test`) installs a release from its own archives and
-  takes a first app from `rocx new` to signed in: the release workflow's smoke test.
+  takes a first app from `rocx new` to signed in, its wasm cut by page by the install's own linker
+  (`bin/zig`), with nothing but the install on PATH: the release workflow's smoke test.
 
 Every browser test runs in both engines a person may browse with: Chromium, and Gecko (Firefox,
 Zen). A test is written once, in a suite `eachEngine` makes for each engine (packages/testing's

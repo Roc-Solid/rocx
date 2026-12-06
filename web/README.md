@@ -1307,7 +1307,7 @@ phases (§ numbers below are its sections).
 
 `Generated/Root` calls `Router.app!` first, with the build's id, whether it is a dev build, and the
 route table (JSON: each page's path and its levels' code, root layout first, a dev build's stories
-among them; the error page's code; §18's ids, kept for wasm splitting later; and `posts`, the paths
+among them; the error page's code; §18's ids; and `posts`, the paths
 of the endpoints that take a POST, for [forms](#forms-and-submissions), D-095). The build's id is also on every page's bootstrap, as
 `data-build`.
 
@@ -1324,8 +1324,8 @@ is `Generated/Root`. The paged root has no table of the app's pages:
 - `Generated/Paged` asks which page the document is (`Router.page!`, tracked as `location!` is) and
   starts it from a list: a boxed function for each page, which answers the page's levels (each with
   the key `Generated/Root` gives it) and its `meta` from the path, reading its own params from it.
-  A box erases what it holds, so what a page reaches is reached through its item alone: where a
-  build is cut by page (not built yet).
+  A box erases what it holds, so what a page reaches is reached through its item alone: where
+  the build is cut by page (below).
 - Its `Router.app!` table lists no pages, only `posts`, and, where the app mounts trees (D-167),
   `trees` (each tree's path) and `tree` (which of them the root is of). The engine takes that as no
   table: any path of the root's own tree may be a page (`nav::is_page`), which the server's answer
@@ -1342,7 +1342,10 @@ carries), keeping the relocations its splitter reads:
   `rocx/chunk-<16 hex digits>.wasm`, each the functions and data only some pages reach, named by
   its bytes (so a browser keeps it a year), and `rocx/pages.txt`, the manifest: line N is the
   chunks page N loads, at most three. The splitter is a crate of rocx's own (`split/`), in rocx's
-  host; the build says what it made (`browser wasm · split · 72 pages, 25 chunks, main 967 KB`).
+  host; the build says what it made (`browser wasm · split · 72 pages, 25 chunks, main 947 KB`).
+  A chunk every page would load is main's, and the splitter proves its plan before it writes
+  anything: no page can come to a function or data it hasn't loaded (`split/src/proof.rs`). A
+  one-page app, and an app with nothing to move, stay one file.
 - The server reads the manifest as it starts and writes each page's chunks beside its number:
   `data-page="17" data-chunks="chunk-… chunk-…"`.
 - start.js asks for main and those chunks together; engine.js instantiates each chunk over main's
@@ -1483,7 +1486,8 @@ once the levels are there, with the document's answers.
 ### Prefetch (phase 3)
 
 What a page needs is one cache entry with one age (engine.js's `pageFor`, §18: its document, and
-its levels' code once wasm splitting fills it), so a navigation and a prefetch share it.
+the chunks of the wasm it names, D-226, instantiated before the entry resolves), so a navigation
+and a prefetch share it.
 `prefetch(url)` asks with `x-rocx-navigate: preload` (`nav::document_request`) and a low priority,
 quietly: one that fails, or is of another build, is dropped. A link (by `linkOf`, the click's own
 rules) is prefetched when:
@@ -1854,7 +1858,14 @@ to. It checks that a click renders the next page without a load, the same as a l
 what is left to the browser; prefetch; View Transitions; navigating from code; history;
 `is_routing!`; falling back to a load; `use_before_leave!`; lifecycles; all of it again under a
 base path (`/rocx/`); kept levels and the query in place; and forms to the app's endpoints and what follows them
-(D-095, D-117 to D-122, D-124).
+(D-095, D-117 to D-122, D-124). The suite runs three times, on each of an app's roots (D-226): the
+paged one, the one with the route table, and the paged one with its wasm split by page, served
+with its chunks. The split one adds the loader's tests (a page's chunks asked for with main, a
+navigation's and a prefetch's in before the page is, a chunk refused, a call into a chunk that
+isn't in), and before the browsers the render check runs in Node: every page of the app rendered
+from main and its own chunks alone is, byte for byte, what the wasm in one file renders. Links to
+what isn't a page (an endpoint that counts its calls, a file, an endpoint that redirects away) are
+`test/e2e.test.mjs`'s, at the repo's root, against a real server.
 
 The docs site's own tests (`site/test/`) run the site on the native server and compare each page
 with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte outside
@@ -1874,6 +1885,15 @@ its `<NoHydration>`s. `just test-web` runs all three.
   memory grown by a page isn't given back (a wasm's memory can't shrink): a thousand rows of that
   benchmark take 6.6 MB of it over the page's 1.9, and making and clearing them again and again
   takes no more (D-196).
+- **The wasm split by page** (D-226) is cut at pages and nowhere else: nothing inside a page is
+  loaded later (`<Lazy>`), a layout's code is in main or in its pages' chunks, never a download of
+  its own, and a page's start is its item of the list, not smaller. A chunk is fetched once
+  start.js runs (the document's `<head>` names none), and compressed alone, so every file of an
+  app together is more than its one wasm was (the docs site: 720 KB with brotli against 648).
+  Binaryen isn't run over the pieces. A link the build can see points at an endpoint or a file
+  still asks the server whether it is a page (once a tab, then remembered). `rocx dev` builds one
+  file, so a dev build doesn't show what a page loads. An app of several hundred pages can't be
+  built specialized on a 32 GB machine, split or not (the compiler's memory: TODO.md).
 - **Files a handler is given** are kept by their `blob:` URL, the newest 256, not let go of with
   their owner as runtime.js did.
 - **Navigation in place** (D-040): a query that only server-rendered markup reads (a

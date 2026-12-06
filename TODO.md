@@ -181,6 +181,30 @@ and what is parked, with why.
 
 ### The engine and the browser
 
+- **After the split by page (D-226):** an app's browser wasm is cut at its pages (`split/`, the
+  planner in `plan.rs`). What that leaves, each in D-226's "Not in it":
+  - Splitting inside a page (`<Lazy>`): a heavy part of one page (the playground's editor, a
+    chart) loaded when it shows. The splitter's pieces and proof would serve; the entry, and what
+    the page shows meanwhile, are the new parts.
+  - Layouts as downloads of their own: a layout's code is in main, or in the chunks of the pages
+    under it.
+  - A page's start in the manifest (the last 4 bytes a page): main keeps a pointer a page in its
+    list of pages, which the splitter could write into the manifest instead.
+  - Binaryen over the pieces: the spike's numbers had `wasm-opt -Oz` over each file (about a sixth
+    smaller raw, the same compressed from whole modules); it must keep the slots and addresses.
+  - Chunks named in the document's `<head>`, so a browser asks for them before start.js runs.
+  - A link whose `href` is written out in markup and names no page could be marked as the
+    browser's as rocx generates the app (as `data-rocx-reload` does), sparing it the question
+    (`x-rocx-page: ask`) the first time in a tab. The transpiler would need the app's route table
+    (its mounted trees' and its base among it), which it doesn't have: D-226 says why it isn't done.
+  - A link from one mounted tree (D-167) into another, or into the app's own pages, is loaded by
+    the browser, as before. Rendering it in place means making the root anew (another root
+    layout, another stylesheet), which nothing does.
+  - `rocx dev` builds one file, so only `rocx build` shows what a page loads; whether `rocx dev
+    --opt size` should split too is open.
+  - Unmeasured until the maintainer says the machine is quiet: updates and memory in
+    js-framework-benchmark, split against unsplit; a phone's browser; a slow network, where four
+    files instead of one may matter either way.
 - **The one engine's gaps (D-158; `spike/one-runtime/REPORT.md`, "The gaps"):** what they are is in
   the "Not yet" of `web/README.md` (the browser's download, its speed and memory, the files a
   handler is given) and of `server/README.md` (the server's render). The work on them:
@@ -410,6 +434,10 @@ and what is parked, with why.
 - **`rocx-cli/Value.roc` and `packages/tools/JsonValue.roc` are two JSON values** (numbers as `I64`
   in one, as text in the other), and rocx-cli's header already names `tools`; `string_end` is
   written four times in rocx-cli (`Flow`, `Commands`, `Minify`, `Styles`), `pascal`/`snake` three.
+- **Packing a release where Rust is Nix's** takes two steps by hand: `release/hosts.sh` finds no
+  llvm-strip in that toolchain (`LLVM_STRIP` names one), and `release/notices.sh` no license
+  texts in its sysroot (the pack then fails; `.tools`' rustup toolchain first on PATH has them).
+  Either could look in `.tools/rust` by itself, as `just test-engine` does for cargo.
 - **A compiler pin bump is five steps by hand, three SHA-256s pasted** (`Justfile`'s
   `roc_fork_commit` and its hashes, `setup` and `release-compilers` each with the per-OS case): one
   small data file that `publish-roc-fork` writes and both read, and a `just pin-bump <commit>`
@@ -513,6 +541,10 @@ and what is parked, with why.
 
 ### Phones
 
+- **`main.roc` isn't type-checked as a phone builds it** in an app with two or more pages:
+  `rocx check` checks the browser's program, which is `paged.roc` there (D-226), so the root with
+  the table is checked only as the server's `Generated/Root.roc`, not against the browser's copies
+  of the app's modules. `rocx dev --android` and the phones' builds would say what it misses.
 - **Android's next steps (D-063, D-158; an experiment, the web stays primary).** What the phones do
   now is in `native/README.md`. Next: SVG's gradients and patterns, on both phones
   (drawn as none: the night sky of journal's night-trains cover, its garden cover; an `<img>` of an
@@ -545,6 +577,13 @@ and what is parked, with why.
 
 ### The Roc compiler (the fork in `~/roc-fork`)
 
+- **A specialized build's time and memory grow faster than the app** (measured for D-226 on a
+  made-up app): 7 s at 10 pages, 49 s and 7.5 GB at 50, 461 s at 200, and at 500 it didn't fit in
+  32 GB (boxy: 316 s, about 4 GB). Until that changes, an app of several hundred pages can't be
+  built for the browser on such a machine, split or not; whether rocx should build one boxy when
+  asked is open. `test/compiler-bugs/PROPOSAL.md` has it for upstream (on branch `roc-proposal` as
+  this is written), with the request for a flag that keeps a link's relocations: with that flag,
+  the linker each release carries (`bin/zig`, a third of its download) could go.
 - **The compiler's cache has no limit** (`src/compile/artifact_store.zig`: a file an identity,
   never removed but when it is broken): on the maintainer's machine it was 137 GB after eight
   days, in 40 namespaces, one of 46 GB, and with the fork's worktrees' Zig caches (80 GB) it
@@ -588,6 +627,15 @@ and what is parked, with why.
 
 ### Docs and the site
 
+- **Sizes on the site that predate the split by page (D-226):** `site/example-apps.json` holds
+  each example's wasm in one file, built by hand with `--opt=size` (`site/example-apps.mjs`'s
+  `browserHalf`), where `rocx build` now ships an app of several pages as main and chunks. The
+  script should measure the build rocx makes (main, and a first load at the smallest, the median
+  and the largest), then `just example-apps`; until then the examples' pages say the number is
+  the one file. The docs site's own facts (`client_*`: the front page's first load, main and its
+  chunks) are measured by each `just site`; the published copy has the one wasm's until the next
+  `just deploy-pages`. The numbers typed into `web/README.md`'s "Not yet" (hello's, the docs
+  site's, from D-158 and D-205) are of 2026-12-04 and earlier.
 - **The playground's next steps (D-200):** a build in about 0.1 s rather than 0.8, with
   web/platform's modules checked once and shipped beside the compiler (the compiler's cache already
   files them) and the Builtin module's wasm unit embedded in it (src/build_wasm's table is empty);
@@ -681,29 +729,6 @@ and what is parked, with why.
 
 ## Parked
 
-- **Wasm splitting: being built (D-226, proposed).** A page downloads main and its own chunks:
-  the specialized build, cut by rocx's own splitter, the page named by its document. The spike that
-  measured it is on branch `wasm-split` (`spike/wasm-split/split3/`, its numbers in `results/`).
-  Left for after it, each named in D-226's "Not in it": splitting inside a page (`<Lazy>`),
-  layouts as separate downloads, chunks named in the document's head, the manifest holding each
-  page's starter (the last 4 bytes a page), Binaryen over the pieces. And unmeasured until the
-  maintainer says the machine is quiet: updates and memory in js-framework-benchmark, split
-  against unsplit. Built so far: the paged root (`Generated/Paged.roc`, `paged.roc`), one wasm.
-  Found while building it:
-  - A mounted tree (D-167) has a list of pages of its own (its root layout and its meta's type
-    are its own), which the splitter doesn't read yet: a tree's pages stay in main. Its list ends
-    with `rocx:pages of a mounted tree, from N` (rocx-cli/Routes.roc's `tree_pages_mark`).
-  - `rocx check` type-checks the browser's program, which is `paged.roc` in an app with two or
-    more pages; `main.roc` (the root with the table, a phone's) is then checked only as the
-    server's `Generated/Root.roc`, not against the browser's copies of the app's modules.
-    `rocx dev --android` and the phones' builds would say what it misses.
-  - A link whose `href` is written out in markup and names no page could be marked as the
-    browser's as rocx generates the app (as `data-rocx-reload` does), sparing it the question
-    (`x-rocx-page: ask`) the first time in a tab. The transpiler would need the app's route table
-    (its mounted trees' and its base among it), which it doesn't have: D-226 says why it isn't done.
-  - A link from one mounted tree into another, or into the app's own pages, is loaded by the
-    browser, as before. Rendering it in place means making the root anew (another root layout,
-    another stylesheet), which nothing does.
 - **packages/charts:** a line chart's ticks along the bottom fall on round numbers of its `x` (days
   since 1970 in steps of 1, 2, 5, 10 or 20; hours in fives), not each Monday or the first of a
   month. Ticks that know days, hours and months wait for an app that needs them.

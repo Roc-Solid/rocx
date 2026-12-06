@@ -263,10 +263,12 @@ view! = |_|
 			<p>
 				<code>{"rocx generate --client <out>"}</code> writes it as <code>{"<out>/main.roc"}</code>, beside
 				<code>{"<out>/static/rocx/"}</code> with <code>start.js</code> (the bootstrap and the engine's page
-				code in one file, minified; as written under <code>--dev</code>) and the stylesheet. To build it
-				without <code>rocx dev</code> or <code>rocx build</code>, compile the wasm beside them, as
-				<code>rocx build</code> does, and serve the folder with the server's
-				<code>{"--static <out>/static"}</code>:
+				code in one file, minified; as written under <code>--dev</code>) and the stylesheet. An app with
+				two or more pages gets <code>{"<out>/paged.roc"}</code> too, the program its browser's wasm is
+				built from: its root starts the page the document names from a list, where
+				<code>main.roc</code>'s holds a table of every page. To build it without <code>rocx dev</code>
+				or <code>rocx build</code>, compile the wasm beside them, in one file as <code>rocx dev</code>
+				does, and serve the folder with the server's <code>{"--static <out>/static"}</code>:
 			</p>
 			<Code
 				source={"roc build --target=wasm32 --opt=size --specialize=yes --output=<out>/static/rocx/app.wasm <out>/main.roc"}
@@ -275,8 +277,12 @@ view! = |_|
 			/>
 			<p>
 				For a release, <code>rocx build</code> compiles the browser's wasm with
-				<code>--opt=size --specialize=yes</code> (and again with <code>--specialize=no</code> if the
-				compiler crashes on it), and the server's program and host into one executable with
+				<code>--opt=size --specialize=yes</code> and, where the app has two or more pages, cuts it by
+				page: <code>dist/static/rocx/app.wasm</code>, the chunks beside it and <code>pages.txt</code>,
+				which says which chunks each page loads
+				(<a href={"${Paths.platform_browser}#split"}>a page loads its own code</a>). It links that wasm
+				itself, with the linker a release of rocx carries (<code>bin/zig</code>). The server's program
+				and host become one executable, built with
 				<code>--opt=speed</code>, with what it serves beside it, each file that compresses with a gzip
 				copy the server sends. Its <code>--target</code> works from
 				a Mac too (<a href={"${Paths.platform_server}#deploying"}>deploying</a>). The executable takes its

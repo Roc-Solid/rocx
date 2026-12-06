@@ -2161,7 +2161,10 @@ The repository's JavaScript does the same through `test/repo.mjs` (`buildHost`, 
 An app with routes is built to deploy with `rocx build [dir] [--out dist] [--target …]` (D-107),
 which needs no Node: the browser's copy and its wasm, then the server's host when it changed and
 the app on it, optimized for speed (boxy, as above), into `dist/server`, with what it serves in
-`dist/static`. `--opt speed|size|dev` (D-111) builds both programs at that level instead (the
+`dist/static`. The wasm of an app with two or more pages is cut by page there (D-226):
+`dist/static/rocx/app.wasm` is main, beside it `chunk-<16 hex digits>.wasm` for the code only some
+pages reach, and `pages.txt`, which the server reads as it starts (deploy the folder whole: a
+server started without the manifest names no chunks, and its pages can't run). `--opt speed|size|dev` (D-111) builds both programs at that level instead (the
 server's default is `speed`, the wasm's `size`); `rocx dev` builds both at `dev` unless its `--opt`
 says another. `rocx build --image` (D-099) writes the release as a container image itself, with no
 Dockerfile and no Docker (`<name>.tar`, for `docker load -i`), and `--static` (D-073) every page as
@@ -2220,7 +2223,8 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   extension (`text/css; charset=utf-8`, `text/javascript`, `application/wasm`, …), with
   `cache-control: no-store` under `--dev`. A file directly under `/rocx/` whose name ends in `-`
   and 16 hex digits before its extension is one rocx build named by its content (the app's
-  stylesheet, `/rocx/styles-0123456789abcdef.css`, beside `start.js`). Another content gets another
+  stylesheet, `/rocx/styles-0123456789abcdef.css`, beside `start.js`; a chunk of the wasm,
+  `/rocx/chunk-0123456789abcdef.wasm`, D-226). Another content gets another
   name, so it is answered with `cache-control: public, max-age=31536000, immutable` and the browser
   never asks again (D-040). What a page loads to start, `/rocx/start.js` (the engine's page side
   in it, D-158) and `/rocx/app.wasm`, has fixed names: as it starts, the server hashes the two
@@ -2346,6 +2350,8 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
   iPhone's own format), and no photos of other sites (a list of allowed hosts would let them in).
 - Only files with a gzip copy are sent compressed (D-225): a page, a JSON answer and a plugin's
   file go as they are, and there are no brotli copies. A proxy or CDN in front can compress those.
+- A page's chunks of the wasm (D-226) are named on its bootstrap alone, so a browser asks for them
+  once start.js runs, with `app.wasm`: nothing in the document's `<head>` lets it start sooner.
 - A stack overflow in Roc still ends the process.
 - `Db`: a Postgres `numeric` column isn't read yet (a `Dec` is written to one exactly, and read
   back with `::float8`, the nearest double); exactly, it would need JSON numbers of any precision in

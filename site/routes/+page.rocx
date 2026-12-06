@@ -258,7 +258,7 @@ view! = |_| {
 		</NoHydration>
 		<Stats
 			stats={[
-				{ label: "Wasm for the whole site", value: Facts.get(facts, "client_brotli"), note: "brotli; ${Facts.get(facts, "client_gzip")} gzip, ${Facts.get(facts, "client_bytes")} raw" },
+				{ label: "Wasm this page loads", value: Facts.get(facts, "client_brotli"), note: "brotli; ${Facts.get(facts, "client_gzip")} gzip, ${Facts.get(facts, "client_bytes")} raw; a page loads its own code" },
 				{ label: "JavaScript", value: Facts.get(facts, "runtime_gzip"), note: "gzip; no framework, no dependencies" },
 				{ label: "The front page, rendered", value: "${Facts.get(facts, "client_render_us")} µs", note: "by the browser's wasm, in Node" },
 				{ label: "The server", value: Facts.get(facts, "server_bytes"), note: "one executable, every page in it" },

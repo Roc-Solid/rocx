@@ -9,8 +9,9 @@ Footer := [].{
 		<footer class="footer">
 			<p>
 				This site is written in rocx. Its server, Roc compiled to native code in a Rust host, renders
-				every page; your browser runs the same components as WebAssembly: {Facts.get(facts, "client_bytes")}
-				of wasm with the engine that runs them, {Facts.get(facts, "client_brotli")} with brotli, plus
+				every page; your browser runs the same components as WebAssembly: a page of this site loads
+				about {Facts.get(facts, "client_bytes")} of wasm with the engine that runs them,
+				{Facts.get(facts, "client_brotli")} with brotli, plus
 				{Facts.get(facts, "runtime_gzip")} of JavaScript that puts their changes on the page.
 				<span class="live" data-stat="ready"></span>
 			</p>

@@ -25,6 +25,7 @@ meta = {
 		{ id: "nohydration", label: "What it never hydrates" },
 		{ id: "navigation", label: "Moving between pages" },
 		{ id: "waiting", label: "Waiting, in wasm" },
+		{ id: "split", label: "A page loads its own code" },
 		{ id: "numbers", label: "The numbers" },
 		{ id: "memory", label: "Memory" },
 	],
@@ -188,9 +189,11 @@ view! = |_| {
 			<Trace>
 				<li>
 					<Who kind="js">JavaScript</Who> The page ends with a script holding its endpoint reads'
-					answers, then the bootstrap, <code>/rocx/start.js</code>. It fetches the app's wasm
-					({Facts.fact!("client_brotli")} with brotli for this site, one module for every page, the engine
-					in it) from beside itself, compiles it, and hydrates the document.
+					answers, then the bootstrap, <code>/rocx/start.js</code>. It fetches the app's wasm from beside
+					itself: <code>app.wasm</code>, with the engine and what every page uses, and the chunks the
+					document names, with this page's own code ({Facts.fact!("client_brotli")} with brotli for this
+					site's front page, <a href="#split">all of them together</a>). It compiles them, puts each
+					chunk into <code>app.wasm</code>'s memory and table, and hydrates the document.
 				</li>
 				<li>
 					<Who kind="js">JavaScript</Who> It reads the answers and takes their script out of the page.
@@ -251,7 +254,7 @@ view! = |_| {
 			<p>
 				After hydration, a link to another of the app's pages doesn't reload. The page fetches that page's
 				HTML document, as a reload would, and the engine renders it from the document's answers with the
-				wasm it has (every page is in the one module). Layouts both pages share stay, the address goes into the
+				wasm it has and the chunks that page <a href="#split">adds to it</a>. Layouts both pages share stay, the address goes into the
 				history, and scroll, focus and title change as on a reload.
 				<a href={"${Paths.routing}#navigating"}>Navigating without a reload</a> lists what an app controls.
 			</p>
@@ -267,11 +270,33 @@ view! = |_| {
 				(<a href={"${Paths.components}#waiting"}>waiting and failing</a>).
 			</p>
 
+			<Heading id="split">A page loads its own code</Heading>
+			<p>
+				<code>rocx build</code> cuts the wasm of an app with two or more pages by page.
+				<code>app.wasm</code> keeps the engine and what every page uses. The functions and data only some
+				pages reach go into chunks beside it (<code>{"chunk-<hash>.wasm"}</code>, named by their bytes, so
+				a browser keeps each for a year), and a page loads at most three. The server writes a page's
+				chunks on its document, the bootstrap asks for them with <code>app.wasm</code>, and a navigation
+				in place brings the next page's with its document, before the page is shown. So a first load
+				stays about the same as an app grows. This site has {Facts.fact!("client_pages")} pages in
+				{Facts.fact!("client_chunks")} chunks: <code>app.wasm</code> is
+				{Facts.fact!("client_main_brotli")} with brotli, the front page's load
+				{Facts.fact!("client_brotli")}, and every file together {Facts.fact!("client_all_brotli")}, which
+				only a visitor who opens every page downloads.
+			</p>
+			<p>
+				Before it writes anything, the splitter proves that no page can reach a function or data it
+				hasn't loaded, and the build fails otherwise. An app with one page, <code>rocx dev</code>, and
+				a phone's build keep one file.
+			</p>
+
 			<Heading id="numbers">The numbers</Heading>
 			<p>
 				Measured by <code>site/build.mjs</code> in Node {Facts.fact!("node")}: this site's wasm, built three
 				ways (the other two on {Facts.fact!("compared")}, when <code>node site/build.mjs</code> last compared
-				them). "Rendering" is the wasm rendering the <a href={Paths.root}>front page</a> as a fresh page,
+				them). The first two are the wasm in one file; the third is as this site ships it, cut by page:
+				what the front page loads, <code>app.wasm</code> and its chunks. "Rendering" is the wasm rendering
+				the <a href={Paths.root}>front page</a> as a fresh page,
 				from the server's answers, with no DOM: every component and hole outside its
 				<code>{"<NoHydration>"}</code>s, once, the median of 50.
 			</p>
@@ -286,15 +311,15 @@ view! = |_| {
 				</table>
 			</TableWrap>
 			<p>
-				Specializing Roc's lambda sets makes this site's wasm the smallest download;
-				<code>--opt=speed</code> renders a little faster and is the biggest raw. Compiling this site's wasm
+				Specializing Roc's lambda sets makes this site's wasm the smallest download, and is what lets it
+				be cut by page; <code>--opt=speed</code> renders a little faster and is the biggest raw. Compiling this site's wasm
 				took {Facts.fact!("client_compile_ms")} ms in Node. The page's JavaScript, <code>start.js</code> with
 				<code>engine.js</code> minified as rocx writes it into the browser's copy, is
 				{Facts.fact!("runtime_gzip")} gzipped. A release or a static copy (<code>rocx build</code>,
 				<code>--static</code>) builds an app's wasm with only the engine's parts its code uses (navigating
 				in place, live updates, transitions, drags, pointers, frames, forms, files, templates) and shakes
-				<code>start.js</code> to what that wasm reaches: examples/hello downloads 135.0 KB with brotli,
-				this site's front page 493.5 KB, all of it. The <a href={Paths.showcase}>showcase</a> measures itself as
+				<code>start.js</code> to what that wasm reaches (<a href={Paths.examples}>the examples</a> say
+				what each of theirs weighs). The <a href={Paths.showcase}>showcase</a> measures itself as
 				it runs (frames a second, and what each costs, Roc and patches together);
 				<a href={Paths.examples_js_framework_benchmark}>js-framework-benchmark</a> measures the platform beside
 				Solid, Leptos, Joy, React and hand-written DOM code.

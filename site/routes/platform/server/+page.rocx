@@ -62,7 +62,8 @@ view! = |_|
 					<strong>Static files.</strong> <code>--static</code> and <code>--file</code> serve files typed by
 					their extension (<code>cache-control: no-store</code> under <code>--dev</code>). A file directly
 					under <code>/rocx/</code> whose name ends in a dash and 16 hex digits
-					(<code>styles-0123456789abcdef.css</code>, as rocx build names the stylesheet) is cached for a
+					(<code>styles-0123456789abcdef.css</code>, as rocx build names the stylesheet and each chunk of
+					the browser's wasm) is cached for a
 					year (<code>cache-control: public, max-age=31536000, immutable</code>). Any other file is asked
 					for again when a page needs it, and answered <code>304 Not Modified</code> with no body while
 					the browser's copy is still the file (its <code>ETag</code>).
@@ -146,7 +147,11 @@ view! = |_|
 			<Heading id="deploying">Deploying</Heading>
 			<p>
 				<code>rocx build</code> writes <code>dist/server</code>, migrations inside, and
-				<code>dist/static</code> (<a href={"${Paths.tooling}#commands"}>rocx</a>).
+				<code>dist/static</code> (<a href={"${Paths.tooling}#commands"}>rocx</a>). An app with two or
+				more pages has its browser wasm cut by page in <code>dist/static/rocx/</code>
+				(<code>app.wasm</code>, <code>{"chunk-<hash>.wasm"}</code> files, and <code>pages.txt</code>, which
+				the server reads as it starts: <a href={"${Paths.platform_browser}#split"}>a page loads its own
+				code</a>), so the folder is deployed whole.
 				<code>--target arm64musl</code> (or <code>x64musl</code>) makes a static Linux executable, from
 				macOS too: the prebuilt host carries musl's C library and unwinder. To deploy:
 			</p>

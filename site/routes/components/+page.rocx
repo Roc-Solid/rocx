@@ -1396,6 +1396,7 @@ view! = |_|
 						<li><code>{"<Title>"}</code>, <code>{"<Meta>"}</code>, <code>{"<Link>"}</code>, <code>{"<Style>"}</code></li>
 						<li>Navigating without a load: links, <code>navigate!</code>, back and forward, the query in place, prefetch, <code>use_before_leave!</code></li>
 						<li>Sound files (<code>Audio.play!</code>) and the page's own functions (<code>Browser.call!</code>)</li>
+						<li>A page loads its own code: a release's wasm is cut by page, with nothing to write for it</li>
 					</ul>
 				</div>
 				<div class="roadmap-later">
@@ -1406,7 +1407,7 @@ view! = |_|
 						<li>Finer reads within a row (a changed item reruns all its row's holes)</li>
 						<li>A dev warning for a value read once in a helper function or at a <code>.map</code> row's top</li>
 						<li>Dragging by keyboard (offer another way, as the planner's menus do)</li>
-						<li>Loading only a page's own components (every page loads one wasm with all of them)</li>
+						<li>Loading part of a page later (a <code>{"<Lazy>"}</code>): the wasm is cut between pages, not inside one</li>
 					</ul>
 				</div>
 			</div>

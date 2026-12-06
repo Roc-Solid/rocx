@@ -378,10 +378,14 @@ view! = |_|
 			<p>
 				A click on a link to another of the app's pages doesn't reload, as with Solid Router. The runtime
 				fetches the new page's HTML document as a reload would: from the server, through its middleware,
-				with reads answered and redirects followed (on a static copy, the file the build wrote). The app's
-				wasm already holds every page's code, so it renders the new page from the document's answers and
-				<code>{"<NoHydration>"}</code> parts, and asks for nothing else. Every link works this way, with no
-				change to the app.
+				with reads answered and redirects followed (on a static copy, the file the build wrote). The
+				document names the chunks of the app's wasm that hold the new page's own code
+				(<a href={"${Paths.platform_browser}#split"}>a page loads its own code</a>); the browser fetches
+				the ones it doesn't have, then renders the new page from the document's answers and
+				<code>{"<NoHydration>"}</code> parts. Every link works this way, with no change to the app. A link
+				to something of the app's that isn't a page (an endpoint, a file) is the browser's: the server
+				says it is none before the endpoint runs, so pointing at such a link runs nothing, and a click
+				loads it once.
 			</p>
 			<p>
 				The old page stays until the document is in. Then the address is pushed to the history, the new

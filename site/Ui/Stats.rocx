@@ -11,7 +11,7 @@ Stats := [].{
 	<story name="The build's">
 		<Stats
 			stats={[
-				{ label: "Wasm for the whole site", value: "143.0 KB", note: "brotli; 181.3 KB gzip" },
+				{ label: "Wasm this page loads", value: "143.0 KB", note: "brotli; 181.3 KB gzip" },
 				{ label: "JavaScript", value: "24.1 KB", note: "gzip; no framework" },
 				{ label: "The front page, rendered", value: "250 µs", note: "by the browser's wasm, in Node" },
 				{ label: "The server", value: "17.5 MB", note: "one executable" },

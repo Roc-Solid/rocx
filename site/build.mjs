@@ -279,6 +279,21 @@ async function measureClient(wasm, prefix, page, chunks = []) {
 	};
 }
 
+/** What the wasm is cut into (D-226): how many pages the manifest has and how many chunks there
+ * are, main's size, and every file's together, each compressed alone. Nothing, where the wasm is
+ * one file. */
+function split(main) {
+	const dir = join(clientStatic, "rocx");
+	if (!existsSync(join(dir, "pages.txt"))) return {};
+	const chunks = readdirSync(dir).filter((name) => /^chunk-[0-9a-f]{16}\.wasm$/.test(name)).map((name) => readFileSync(join(dir, name)));
+	return {
+		client_pages: String(readFileSync(join(dir, "pages.txt"), "utf8").split("\n").length - 1),
+		client_chunks: String(chunks.length),
+		client_main_brotli: kb(brotli(main)),
+		client_all_brotli: kb([main, ...chunks].reduce((total, file) => total + brotli(file), 0)),
+	};
+}
+
 /** The build's facts; with `compare`, the client built other ways too, for the internals page. */
 async function measure({ compare }) {
 	const browser = readFileSync(appWasm);
@@ -298,6 +313,7 @@ async function measure({ compare }) {
 		// The front page's first load: main and, where the wasm is split by page, the chunks its
 		// document names.
 		...(await measureClient(browser, "client_", page, (page.chunks ?? "").split(" ").filter(Boolean).map((name) => readFileSync(join(clientStatic, "rocx", `${name}.wasm`))))),
+		...split(browser),
 		runtime_bytes: kb(runtime.length),
 		runtime_gzip: kb(gzipSync(runtime, { level: 9 }).length),
 		server_bytes: kb(statSync(server).size),

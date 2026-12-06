@@ -97,7 +97,9 @@ edit them in `web/platform`. An app's page is one wasm module: the app's Roc lin
 rocx-engine built for wasm32 with no std, its memory `web/memory` (rocx-memory). On the page,
 `web/engine.js` applies the engine's changes to the DOM, hydrates the server's HTML and does what
 only a browser can (requests, streams, timers, history, focus); `web/start.js` loads the wasm.
-rocx's build puts both in one file, `/rocx/start.js`.
+rocx's build puts both in one file, `/rocx/start.js`. Where the app has two or more pages, `rocx
+build` serves that module cut by page (D-226, "The build and what it makes" below): `app.wasm`
+with the engine and what every page uses, and chunks with the code only some pages reach.
 
 **rocx-engine** (`engine/`, D-158). One engine runs an app's components everywhere: in the
 browser, on the phones, and in the server's render. It keeps the signals, memos, effects and
@@ -147,7 +149,7 @@ TCP ─► server/host/src/http.rs, answer()
         ├─ under --dev: /__reload and the dev log
         ├─ a plugin's files and page scripts (D-050)
         ├─ /rocx/live, /rocx/live/send ──────────► channels.rs (one event stream per tab)
-        ├─ GET: /rocx/images/, then --static files (start.js and app.wasm among them)
+        ├─ GET: /rocx/images/, then --static files (start.js, app.wasm and its chunks among them)
         └─ anything else: from_roc() ─► a coroutine on a Roc thread ─► the platform's respond
              server/platform/main.roc, respond_for_host!
                ├─ /__rocx/… a plugin's early paths (under --dev or --debug)
@@ -170,8 +172,12 @@ no effect. A read (`Endpoint.read!`) while it renders is answered in-process: th
 server's `Platform::read`, which calls `respond` again with the page's cookies, so the endpoint's
 middleware runs as for any client. Before `</body>` the HTML gets the flash the page read
 (`<script class="rocx-flash">`), the answers its reads got (`<script class="rocx-answers">`), the
-plugins' scripts, and `<script type="module" data-rocx src="/rocx/start.js?v=…">`. A redirect a
-read meets, or a `<Navigate>`, makes the whole page that redirect.
+plugins' scripts, and `<script type="module" data-rocx src="/rocx/start.js?v=…">`, which names the
+build and, in an app with two or more pages, the page's number and the chunks of the wasm it loads
+(`data-build`, `data-page`, `data-chunks`: D-226). A redirect a read meets, or a `<Navigate>`,
+makes the whole page that redirect. A request that asks whether its path is a page (`x-rocx-page:
+ask`, a browser about to navigate in place) is answered 204 with `x-rocx-page: none` where it is
+none (a file, an endpoint, one of the host's own paths), before anything of it runs.
 
 The call that answers is a trace's span (D-199), `http.request`, opened as it starts (continuing a
 `traceparent` header's trace) and closed once the answer is made, named by the route the generated
@@ -182,7 +188,11 @@ subscribed (`Trace.take!`): `server/host/src/trace.rs`, in the call's context.
 ## A page's life in the browser
 
 1. **Load.** `start.js` fetches `app.wasm` with its own `?v=` (both kept a year by the browser) and
-   calls `Engine.load`, then `hydrateDocument`.
+   calls `Engine.load`, then `hydrateDocument`. Where the wasm is split by page (D-226), the
+   document's bootstrap names the page's number and its chunks (`data-page`, `data-chunks`):
+   start.js fetches them with `app.wasm`, and each is instantiated over main's memory and table
+   before the page hydrates. A chunk that can't be fetched leaves the page as the server rendered
+   it, and says so (`rocx:error`).
 2. **Mount.** engine.js reads the answers and the flash out of the page and calls the wasm's
    `rocx_start`. The engine runs the browser's `main!` (`Root.view!`) and builds its document; each
    read finds its answer in what the server sent, so nothing is asked for again.
@@ -202,6 +212,11 @@ subscribed (`Trace.take!`): `server/host/src/trace.rs`, in the call's context.
    only its answers and flash, not its HTML. The levels (layouts, page) whose file and params stay
    the same are kept, with their state; a change of the query alone is made in place. (A release of
    an app with one page that never navigates is built without this, the engine's `nav` feature.)
+   The browser of an app with two or more pages has no table of them (D-226): its request asks
+   (`x-rocx-page: ask`), and what isn't a page answers 204 with `x-rocx-page: none` before any of
+   it runs, so the browser loads it as a link does. A page's document names its number and its
+   chunks, which are fetched and instantiated before the engine is given the document; one that
+   can't be fetched makes the browser load the page.
 7. **Live.** `listen!` follows an endpoint's events; channels (`subscribe!`, `say!`) share one
    server-sent-events stream a tab, `GET /rocx/live`, and say things with `POST /rocx/live/send`.
    A dropped stream comes back after a wait that doubles.
@@ -218,14 +233,17 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   stylesheet `styles-<hash>.css`. In the copy a `<NoHydration>` has no children, the names only it
   used are gone, and an import of what only the server has is warned of. An app with two or more
   pages has a second root there, `Generated/Paged.roc`, and a second program, `<out>/paged.roc`,
-  which the browser's wasm is built from (D-226, proposed: the document names its page, and the
-  browser's root has no table of the pages); `main.roc` is what a phone builds.
+  which the browser's wasm is built from (D-226: the document names its page, and the browser's
+  root has no table of the pages, only a list with a boxed function for each); `main.roc` is what
+  a phone builds.
 - **The split** (D-226): `rocx build` cuts that wasm by page with a crate of its own (`split/`,
   linked into rocx's host), from a module it links itself with Zig's wasm-ld (a release carries
   the linker, `bin/zig`): `rocx/app.wasm` is main, `rocx/chunk-<hash>.wasm` the code and data only
-  some pages reach, `rocx/pages.txt` which chunks each page loads. The server writes them on each
-  document (`data-chunks`), and start.js has them in before the page runs. `rocx dev` and a
-  one-page app build one file.
+  some pages reach, `rocx/pages.txt` which chunks each page loads (at most three; a chunk every
+  page would load is main's). The splitter proves, before it writes anything, that no page can
+  reach code or data it hasn't loaded. The server reads the manifest as it starts and writes a
+  page's chunks on its document (`data-chunks`), and start.js has them in before the page runs.
+  `rocx dev`, a one-page app and an app with nothing to move build one file.
 - **`rocx dev`**: on each save, the code, then both programs with Roc's dev backend
   (`build/server`, `build/client/static/rocx/app.wasm`), the server restarted with `--dev`, open
   pages reloaded, and `rocx check --sql`'s checks of the app's SQL. `--android` builds the phone's
@@ -235,8 +253,9 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   `rocx build` alone (`just examples-release`).
 - **`rocx build`**: the build to deploy. `dist/server`, built `--opt=speed --specialize=no` on a
   host with the database engine the program names alone, and `dist/static`, with the wasm built
-  `--opt=size --specialize=yes` (boxy if the compiler fails to specialize it) on the engine's
-  features the app uses, and start.js minified and shaken to match, each file that compresses
+  `--opt=size --specialize=yes` on the engine's features the app uses (there is no second try: a
+  build the compiler can't specialize fails, and says so), cut by page where the app has two or
+  more, and start.js minified and shaken to match, each file that compresses
   with a gzip copy beside it, which the server sends a browser that takes gzip (D-225). `--opt`
   sets both levels.
   `--image` writes a container image (no Dockerfile), `--static` every page as a file (the server
@@ -261,6 +280,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 | How the page changes the DOM, hydrates, navigates | `web/engine.js`, `engine/src/nav.rs`, `web/host/src/lib.rs` |
 | The server's HTTP, databases, channels, actors | `server/host/src/`, `server/platform/`; `server/README.md` |
 | A page's HTML on the server | `engine/src/server.rs`, `server/host/src/render.rs` |
+| How the browser's wasm is cut by page, served and loaded (D-226) | `split/src/` (the planner in `plan.rs`, its proof in `proof.rs`), `rocx-cli/Static.roc` (`split!`, `linked!`), `Routes.roc` (the paged root); `server/host/src/http.rs` (`MANIFEST`, the page question); `web/engine.js` (the lines marked `//#split`) |
 | A phone | `native/core/src/`, `native/android/`, `native/ios/`; `native/README.md` |
 | A package | `packages/<name>/`: its README, PROPOSALS.md and docs page |
 | `rocx` commands, builds, hosts | `rocx-cli/main.roc`, `Dev.roc`, `Release.roc`, `Static.roc`, `Hosts.roc`; `cli/` |
