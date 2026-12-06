@@ -103,29 +103,31 @@ Replay := [].{
 				</div>
 			</div>
 			<h2>{intl!().t("moves", [])}</h2>
-			<table class="rounds">
-				<thead>
-					<tr>
-						<th scope="col">{intl!().t("games.round", [])}</th>
-						{...game.players.map_with_index(|name, at| <th key={at} scope="col">{name}</th>)}
-					</tr>
-				</thead>
-				<tbody>
-					{...Played.rounds(intl!(), game, turns!()).map_with_index(|round, at|
-						<tr key={at}>
-							<th scope="row">{(at + 1).to_str()}</th>
-							{...round.map_with_index(|made, each|
-								<td key={each}>
-									{match made {
-										Spelled(word) => <Spelled word={word} />
-										Said(text) => <>{text}</>
-									}}
-								</td>
-							)}
+			<div class="rounds-box">
+				<table class="rounds">
+					<thead>
+						<tr>
+							<th scope="col">{intl!().t("games.round", [])}</th>
+							{...game.players.map_with_index(|name, at| <th key={at} scope="col">{name}</th>)}
 						</tr>
-					)}
-				</tbody>
-			</table>
+					</thead>
+					<tbody>
+						{...Played.rounds(intl!(), game, turns!()).map_with_index(|round, at|
+							<tr key={at}>
+								<th scope="row">{(at + 1).to_str()}</th>
+								{...round.map_with_index(|made, each|
+									<td key={each}>
+										{match made {
+											Spelled(word) => <Spelled word={word} />
+											Said(text) => <>{text}</>
+										}}
+									</td>
+								)}
+							</tr>
+						)}
+					</tbody>
+				</table>
+			</div>
 			<button type="button" class="forget" on:click={|| forget!(game.started)}>{intl!().t("games.forget", [])}</button>
 		</>
 	}
@@ -357,6 +359,12 @@ Played := [].{
 		gap: 0.6rem;
 	}
 
+	/* The moves by round are as wide as their words: where the page is narrower (a phone, four
+	   players), their box scrolls sideways and the page keeps its width. */
+	.rounds-box {
+		overflow-x: auto;
+	}
+
 	.steps {
 		display: flex;
 		gap: 0.4rem;
@@ -420,11 +428,12 @@ Played := [].{
 		white-space: nowrap;
 	}
 
-	/* On a desktop, one game's page puts its board replayed on the left and the rest in a column
-	   beside it: the way back, the day, the sheet, the moves. The board, with its heading and buttons
-	   under it, is as tall as the screen lets it be (100vh less 12rem, 42rem at most; the layout's --wide, made
-	   narrower here, so the header spans the two) and stays in sight while a long game's rounds
-	   scroll. */
+	/* On a desktop, one game's page puts its board replayed on the left and the way back, the day and
+	   the sheet in a column beside it; the moves by round go under the two, across the page, where
+	   every player's column has room (beside the board, three players' words pushed the page wider
+	   than the window). The board, with its heading and buttons under it, is as tall as the screen
+	   lets it be (100vh less 12rem, 42rem at most; the layout's --wide, made narrower here, so the
+	   header spans the two). */
 	@media (min-width: 60rem) {
 		:global(body:has(main.played.wide)) {
 			--wide: min(42rem + 1.5rem + 26rem, calc(100vh - 12rem + 1.5rem + 26rem));
@@ -433,8 +442,8 @@ Played := [].{
 		.played.wide {
 			display: grid;
 			grid-template-columns: minmax(0, 1fr) 26rem;
-			grid-template-rows: auto auto auto auto auto 1fr;
-			grid-template-areas: "replay back" "replay title" "replay sheet" "replay moves" "replay rounds" "replay forget";
+			grid-template-rows: auto auto 1fr auto auto auto;
+			grid-template-areas: "replay back" "replay title" "replay sheet" "moves moves" "rounds rounds" "forget forget";
 			gap: 0.6rem 1.5rem;
 			align-items: start;
 			max-width: var(--wide);
@@ -442,8 +451,6 @@ Played := [].{
 		}
 
 		.replay {
-			position: sticky;
-			top: 0.5rem;
 			grid-area: replay;
 		}
 
@@ -469,7 +476,7 @@ Played := [].{
 			margin: 0.6rem 0 0;
 		}
 
-		.rounds {
+		.rounds-box {
 			grid-area: rounds;
 		}
 

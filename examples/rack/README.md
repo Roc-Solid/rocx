@@ -45,8 +45,10 @@ Rack scores it:
   replayed move by move, and its moves, round by round.
 - **On a desktop** (a window 60rem wide or more), a board's page puts the board on the left, as big
   as the window's height lets it be (42rem at most), and the rest in a column beside it: the move's panel, the
-  scores, the letters not seen and the moves (their box reaching down to the board's foot), or a
-  game played's sheet and rounds. On a phone the page is one column, the board under the panel.
+  scores, the letters not seen and the moves (their box reaching down to the board's foot). A game
+  played has its sheet beside the board and its rounds under the two, across the page, so each
+  player's column has room. On a phone the page is one column, the board under the panel, and a game
+  played's rounds scroll sideways in their own box when they are wider than the screen.
 
 Everything is kept on the device. Rack is the first example with no server: on the web it is a
 static copy any host serves, and on Android and iOS it is an app built with no server address that
@@ -129,7 +131,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `stories/Intros.rocx` | The start screen as the app shows it and a plainer draft, for the dev build's catalog; one will be picked and the file removed. |
 | `stories/Bonuses.rocx` | Three drafts of the bonus squares in the moves, for the dev build's catalog; one will be picked and the file removed. |
 | `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |
-| `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay, the replay beside the rest on a desktop. |
+| `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay, the replay beside the sheet on a desktop, the rounds under the two. |
 | `test/` | `browser.test.mjs` plays a game in a real browser, in each engine (Chromium, and Gecko: Zen or Firefox; one whose browser isn't there is skipped), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
 
 ## What it asked of the platform

@@ -481,7 +481,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
-	test("on a desktop the board is beside the rest: the panel, the scores and the moves in a column on its right, the moves' box down to the board's foot, the header as wide as the two, the board 42rem at most; a game played's replay beside its sheet; at 800 wide, one column", async () => {
+	test("on a desktop the board is beside the rest: the panel, the scores and the moves in a column on its right, the moves' box down to the board's foot, the header as wide as the two, the board 42rem at most; a game played's replay beside its sheet, its rounds under the two and no wider than the page, scrolling in their own box on a phone; at 800 wide, one column", async () => {
 		const tab = await browser.open(`${app.url}/`, { viewport: { width: 1280, height: 800 } });
 		try {
 			const boxes = (selectors) => tab.page.eval(`Object.fromEntries(Object.entries(${JSON.stringify(selectors)}).map(([name, selector]) => { const box = document.querySelector(selector).getBoundingClientRect(); return [name, { left: box.left, right: box.right, top: box.top, bottom: box.bottom }]; }))`);
@@ -517,17 +517,26 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			near(narrow.panel.left, narrow.board.left, "the panel over the board");
 			near(narrow.panel.right, narrow.board.right, "as wide as the board");
 
-			// A game played: its replay on the left, its sheet and rounds beside it.
+			// A game played: its replay on the left, its sheet beside it, its rounds under the two, across
+			// the page, which nothing makes wider than the window.
 			await tab.page.setViewport({ width: 1280, height: 800 });
 			await fromMenu(tab, "End the game");
 			await (await button(tab, "Finish the game")).click();
 			await tab.findByText(/^Move 1 of 1: Ada, KOT/);
 			const played = await boxes({ replay: ".replay", board: ".replay .grid", sheet: ".sheet", rounds: ".rounds", header: ".top" });
 			assert.ok(played.replay.right < played.sheet.left, "the sheet right of the replay");
-			near(played.rounds.left, played.sheet.left, "the rounds under the sheet");
+			assert.ok(played.rounds.top >= played.replay.bottom, "the rounds under the replay");
+			near(played.rounds.left, played.replay.left, "the rounds from the replay's left");
+			near(played.rounds.right, played.sheet.right, "the rounds to the column's right");
+			assert.equal(await tab.page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, "nothing wider than the window");
 			assert.ok(played.replay.bottom <= 800, "the board and its buttons in the window");
 			near(played.header.left + 16, played.replay.left, "the header from the replay's left");
 			near(played.header.right - 16, played.sheet.right, "the header to the column's right");
+
+			// On a phone's width the rounds scroll in their own box: the page stays as wide as the window.
+			await tab.page.setViewport({ width: 320, height: 640 });
+			await tab.waitFor(async () => (await boxes({ sheet: ".sheet", replay: ".replay" })).sheet.bottom <= (await boxes({ sheet: ".sheet", replay: ".replay" })).replay.top);
+			assert.equal(await tab.page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, "nothing wider than a phone's window");
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();
