@@ -1141,7 +1141,10 @@ with it byte for byte. An app's own build has no `render`. On a server, nothing 
 
 A browser's paged root (D-226) has no table to find the page by, so its render is given the number
 the server's document names: `renderToString({ page: Engine.pageOf(html) })`, which writes it on
-the bootstrap again (`data-page`).
+the bootstrap again (`data-page`). Where the wasm is split, its `chunks` too
+(`renderToString({ chunks: Engine.chunksOf(html) })`), and an engine loaded with the chunks' bytes
+(`Engine.load(main, { chunks: { bytes } })`) instantiates exactly those for the render: the render
+check, which compares each page so rendered with the wasm in one file.
 
 `renderToString({ path, headers, answers, regions, scripts, page })` returns `{ html, answers }`. Markup
 with `<html>` at its top is rendered as the server platform answers a page (`server.rs`'s
@@ -1330,6 +1333,27 @@ is `Generated/Root`. The paged root has no table of the app's pages:
 - The engine keeps the number from the load (start.js hands it the bootstrap's `data-page`) and
   from each navigation's document (`nav::page_of`, in `commit`, before what reads the location runs
   again).
+
+**Its wasm is split by page** (D-226), by `rocx build` in a clone of rocx (an installed rocx has no
+linker to keep a build's relocations with yet, and builds it in one file; `rocx dev` always does):
+
+- `rocx/app.wasm` is main: the engine, and what every page reaches. Beside it are chunks,
+  `rocx/chunk-<16 hex digits>.wasm`, each the functions and data only some pages reach, named by
+  its bytes (so a browser keeps it a year), and `rocx/pages.txt`, the manifest: line N is the
+  chunks page N loads, at most three. The splitter is a crate of rocx's own (`split/`), in rocx's
+  host; the build says what it made (`browser wasm · split · 72 pages, 25 chunks, main 967 KB`).
+- The server reads the manifest as it starts and writes each page's chunks beside its number:
+  `data-page="17" data-chunks="chunk-… chunk-…"`.
+- start.js asks for main and those chunks together; engine.js instantiates each chunk over main's
+  exports (`{ main }`: it writes its functions into main's table and its data into main's memory)
+  before the page hydrates (`Engine.load`'s `chunks`, `chunk`). A navigation's document, and one
+  fetched ahead, has its chunks in before the engine is given it (`pageFor`).
+- A chunk that can't be fetched is tried again; then, at a navigation, the browser loads the page,
+  and at a first load the page stays as the server rendered it and the failure is said
+  (`rocx:error`). Nothing waits for a chunk: a call through a place in the table whose chunk isn't
+  in traps, and a trap inside a call into Roc is said as a crash is (`lateCall`).
+- The lines that do this are marked `//#split`, and `rocx build` leaves them out of the start.js
+  of an app whose wasm is one file.
 
 As it hydrates the document, the runtime:
 

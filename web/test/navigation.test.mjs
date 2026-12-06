@@ -243,6 +243,39 @@ async function siteOf({ base = "/", wasm = "nav.wasm", split = null } = {}) {
 	return site;
 }
 
+test("the render check (D-226): every page of the nav app, rendered from main and its own chunks alone, is what the wasm in one file renders, byte for byte; a page loads main and at most three chunks", { skip }, async () => {
+	// The paged root built twice on the tests' platform: in one file (nav.wasm), and cut by page
+	// (nav-split/). Each page is rendered by the cut one from main and the chunks the manifest gives
+	// its number, no other instantiated.
+	const whole = await Engine.load(readFileSync(join(out, "nav.wasm")));
+	const split = await Engine.load(readFileSync(join(out, "nav-split", "app.wasm")), { chunks: { bytes: (name) => readFileSync(join(out, "nav-split", `${name}.wasm`)) } });
+	const rendered = (engine, given) => {
+		try {
+			const made = engine.renderToString(given);
+			return { html: made.html, status: made.status };
+		} catch (error) {
+			// A page that sends the visitor elsewhere as it renders (<Navigate>): its redirect.
+			if (error.status === undefined) throw error;
+			return { redirect: error.status, headers: error.headers };
+		}
+	};
+	const pages = [["PageA", "/a"], ["PageAway", "/away"], ["PageDrafts", "/drafts"], ["PageEditor", "/editor"], ["PageGuarded", "/guarded"], ["PageNotes", "/notes"], ["PageRoot", "/"], ["PageItemsId", "/items/7"], ["PageOnceN", "/once/1"], ["PageShopCat", "/shop/books"], ["PageShopCatItem", "/shop/books/2?color=red"]];
+	assert.equal(MANIFEST.filter((line, at) => at < MANIFEST.length - 1 || line !== "").length, pages.length, "a line of the manifest for each page");
+	for (const [tag, path] of pages) {
+		const page = numberOf(tag);
+		const chunks = MANIFEST[page];
+		assert.ok(chunks.split(" ").filter(Boolean).length <= 3, `${path}: ${chunks}`);
+		const given = { path, answers: ANSWERS, page, chunks };
+		const expected = rendered(whole, given);
+		assert.ok(expected.redirect !== undefined || expected.html.includes(`data-page="${page}" data-chunks="${chunks}"`), `${path}: its bootstrap names the page and its chunks`);
+		assert.deepEqual(rendered(split, given), expected, path);
+	}
+	// A path no page has: the error page, from main alone.
+	const nowhere = { path: "/nowhere", answers: ANSWERS, page: null, chunks: null };
+	assert.deepEqual(rendered(split, nowhere), rendered(whole, nowhere));
+	assert.equal(rendered(split, nowhere).status, 404);
+});
+
 for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip, parallel: true }, (engine) => {
 	/** The app served, its browser's wasm this root's. */
 	const navSite = (options = {}) => siteOf({ ...options, wasm: root.wasm, split: root.split ?? null });

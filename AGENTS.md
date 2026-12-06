@@ -29,6 +29,8 @@ first.
   section.
 - `packages/<name>/`: each package has a `README.md` and a page on the docs site (dbcheck, which no
   app imports, is on the database page), and a `PROPOSALS.md` when it is waiting on something.
+- `split/`: rocx-split, the crate that cuts an app's browser wasm by page (D-226); rocx's host
+  (`cli/host`) is built with it. Its crate's comments explain each module.
 - `engine/`: rocx-engine, the one engine every target runs (D-158). Its crate's comments explain
   each module; `web/README.md` says how the browser uses it, `server/README.md` the server.
 - `native/`: the phones' hosts (Android, and iOS on the simulator), an experiment. Its

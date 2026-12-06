@@ -220,6 +220,11 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   pages has a second root there, `Generated/Paged.roc`, and a second program, `<out>/paged.roc`,
   which the browser's wasm is built from (D-226, proposed: the document names its page, and the
   browser's root has no table of the pages); `main.roc` is what a phone builds.
+- **The split** (D-226): `rocx build`, in a clone of rocx, cuts that wasm by page with a crate
+  of its own (`split/`, linked into rocx's host): `rocx/app.wasm` is main, `rocx/chunk-<hash>.wasm`
+  the code and data only some pages reach, `rocx/pages.txt` which chunks each page loads. The
+  server writes them on each document (`data-chunks`), and start.js has them in before the page
+  runs. An installed rocx, `rocx dev` and a one-page app build one file.
 - **`rocx dev`**: on each save, the code, then both programs with Roc's dev backend
   (`build/server`, `build/client/static/rocx/app.wasm`), the server restarted with `--dev`, open
   pages reloaded, and `rocx check --sql`'s checks of the app's SQL. `--android` builds the phone's

@@ -80,7 +80,20 @@ test("rocx build --static: every page as a file under the base, what a link or a
 		],
 	);
 	const copies = files(copy).filter((file) => file.startsWith("rocx/images/"));
-	assert.deepEqual(files(copy).filter((file) => !copies.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", "rocx/start.js", "tags/roc/index.html"]);
+	// The app's wasm, cut by page (D-226: the app has several): main (rocx/app.wasm), the chunks,
+	// each named by its bytes, and the manifest; each page's bootstrap names its page and the chunks
+	// it loads, which are files of the copy.
+	const chunks = files(copy).filter((file) => /^rocx\/chunk-[0-9a-f]{16}\.wasm$/.test(file));
+	assert.ok(chunks.length > 0, "the wasm is split: a chunk at least");
+	assert.deepEqual(files(copy).filter((file) => !copies.includes(file) && !chunks.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", "rocx/pages.txt", "rocx/start.js", "tags/roc/index.html"]);
+	const manifest = readFileSync(join(copy, "rocx/pages.txt"), "utf8").split("\n").slice(0, -1);
+	for (const page of ["index.html", "about/index.html", "blog/first-post/index.html", "tags/roc/index.html"]) {
+		const tag = /<script type="module" data-rocx[^>]* data-page="(\d+)" data-chunks="([^"]*)" src="\/base\/rocx\/start\.js/.exec(readFileSync(join(copy, page), "utf8"));
+		assert.ok(tag, `${page}: its bootstrap names its page and its chunks`);
+		assert.equal(tag[2], manifest[Number(tag[1])], `${page}: the manifest's line for its number`);
+		for (const name of tag[2].split(" ").filter(Boolean)) assert.ok(chunks.includes(`rocx/${name}.wasm`), `${page}: ${name} is in the copy`);
+	}
+	assert.doesNotMatch(readFileSync(join(copy, "404.html"), "utf8"), /data-page|data-chunks/, "a path no page has names neither");
 	// The about page's photo (enhanced:src, D-125): its copies, made as the page rendered, under the base.
 	assert.deepEqual(copies.map((file) => Number(/-(\d+)\.webp$/.exec(file)[1])).sort((a, b) => a - b), [160, 320, 640, 960, 1000]);
 	const about = readFileSync(join(copy, "about/index.html"), "utf8");

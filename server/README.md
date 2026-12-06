@@ -110,6 +110,10 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
    - for `GET` and `HEAD`, a photo's copy under `/rocx/images/` (D-125), then a `--file` or a file
      in a `--static` directory.
 
+   Among the static files may be `rocx/pages.txt`, the manifest of a wasm split by page (D-226):
+   the server reads it as it starts, and a page's bootstrap then names the chunks the page loads
+   (`data-chunks`, beside `data-page`), by the number the page's root said.
+
    A browser whose root has no table of the app's pages asks whether a path is one before it
    navigates there or fetches it ahead (D-226: a `GET` with `x-rocx-page: ask`). For any of the
    paths above the host answers the question and sends nothing else: 204, `x-rocx-page: none`,

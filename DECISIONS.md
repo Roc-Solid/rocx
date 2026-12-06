@@ -14988,15 +14988,23 @@ run over each.
   refers to it, the static callable that points at the function, and the list that ends with
   it: the items before it are the pages, in order, from 0. A mounted tree's list ends the same
   way with another text, which holds the number of its first page
-  (`rocx:pages of a mounted tree, from 7`): the splitter looks for the app's own list alone, so
-  until it reads a tree's too, a tree's pages stay in main, which is correct and not yet split.
-  The spike measured this shape for the pages themselves (a list of pointers, each to a static
+  (`rocx:pages of a mounted tree, from 7`, `pages::TREE_MARKER`): the trees' pages come after the
+  app's own by those numbers, and a gap or a repeat fails the build. (examples/uptime's two
+  consoles, left in main, made it 1756 KB raw; read, 1014.) The spike measured this shape for the pages themselves (a list of pointers, each to a static
   callable, each naming its function's place in the table). (The debug build's line numbers,
   tried first, give a specialized build's closures no line.)
-- **What it is built from.** `roc build --target=wasm32 --opt=size --specialize=yes` with the
-  fork's flag that keeps the relocations, on the host with the engine's features the app uses
-  (D-087), as today. A specialized build that fails, fails the build, with what the compiler
-  said, as it does today: the browser's build has no boxy fallback, and none is added.
+- **What it is built from.** `roc build --target=wasm32 --opt=size --specialize=yes`, on the host
+  with the engine's features the app uses (D-087), as today, linked with its relocations kept. A
+  specialized build that fails, fails the build, with what the compiler said, as it does today:
+  the browser's build has no boxy fallback, and none is added.
+- **Where the relocations come from** is one function, `Static.linked!` (rocx-cli), with one
+  implementation while the maintainer chooses between a flag in the fork and a linker shipped
+  with every release: in a clone of rocx, the app is built on a copy of the platform whose wasm32
+  output is an archive (the compiler then writes the host's object and the app's, unlinked), and
+  rocx links the two itself, with zig's wasm-ld, `--emit-relocs` and the arguments the compiler
+  gives its own link. That is one specialized build, not two. An installed rocx has no linker:
+  there the app's wasm is built in one file, from the paged root, and the build says so in a
+  line (`browser wasm · not split: …`). Either choice replaces that function alone.
 - **The planner.** The roots are the module's exports and every function of the host. An entry is
   a page's item of the list, with its static callable. Main is what the roots reach without
   passing an entry, and what every page reaches. Every other function and data object is in the
@@ -15035,18 +15043,25 @@ run over each.
   and D-225's gzip copies are made of it as of any file. `rocx/pages.txt` is the manifest: line
   N is page N's chunks, their names with a space between and no `.wasm` (`chunk-… chunk-…`).
 - **Where in the build.** In `Static.browser!`, after the wasm is linked and before start.js is
-  shaken: so `rocx build`, `rocx build --static` and the tests' builds all get it. `rocx dev`
-  builds `paged.roc` unsplit with the dev backend: no chunks, no manifest.
+  shaken: so `rocx build`, `rocx build --static` and the tests' builds all get it. The splitter
+  is in rocx's own host, behind one hosted function (`Wasm.split!`, cli/platform). An app with
+  nothing to move (no chunk comes of it) is built in one file as before, and so is a one-page
+  app, which has no paged root. `rocx dev` builds `paged.roc` unsplit with the dev backend: no
+  chunks, no manifest, and it removes a release build's from beside the wasm it writes.
 - **The server** writes two attributes on the bootstrap's tag, from the number the root said and
-  the manifest it read as it started: `data-page="17" data-chunks="chunk-… chunk-…"`. A document
-  for a path no page has says neither. A static copy's pages are these documents, as files.
+  the manifest it read as it started (`rocx/pages.txt`, among the files it serves):
+  `data-page="17" data-chunks="chunk-… chunk-…"`, the second empty for a page that loads main
+  alone. A document for a path no page has says neither. A static copy's pages are these
+  documents, as files, with the chunks beside them.
 - **The loader.** start.js asks for `app.wasm` and the tag's chunks together, instantiates main,
-  then each chunk over main's exports, then hydrates. A navigation or a prefetch reads the two
-  attributes from the next page's document and has its chunks instantiated before the engine is
-  given the document, so no page is committed before its code and data are there. A chunk that
-  can't be fetched is tried again as a document is (D-040); if it still can't, the browser loads
-  the page, and on a first load the page stays as the server rendered it, with the failure said
-  (`rocx:error`).
+  then each chunk over main's exports, then hydrates. A navigation or a prefetch reads the
+  chunks from the next page's document, on the fetch that asks whether the path is a page, and
+  has them instantiated before the engine is given the document, so no page is committed before
+  its code and data are there. A chunk that can't be fetched is tried once more, and again with
+  each try of its document (D-040's three seconds); if it still can't, the browser loads the
+  page, and on a first load the page stays as the server rendered it, with the failure said
+  (`rocx:error`). The loader's lines are marked in engine.js and start.js (`//#split`), and an
+  app whose wasm is one file ships none of them (`Shake`).
 - **A late call**, into a function whose chunk isn't in, traps: its place in the table is empty.
   The page side takes a trap inside a call into Roc, where the wasm is split, for that: the call
   ends as a crash ends one, the engine says it as it says a crash (D-221), and a test's strict
@@ -15121,7 +15136,15 @@ run over each.
   `Engine.pageOf(html)` (web/engine.js), for a browser's build rendering as the server does, which
   is given the number the server's document names; `browserProgram(client)` (test/repo.mjs).
 - The bootstrap tag's `data-page` and `data-chunks`; `rocx/pages.txt`; `rocx/chunk-<hash>.wasm`.
-- A step of `rocx build`: `browser wasm · split · 72 pages, 20 chunks, main 265 KB`.
+- A line of `rocx build`, in its browser wasm's step: `✓ browser wasm · split · 72 pages, 25
+  chunks, main 967 KB` (main's size as it is written, not compressed: the splitter has no
+  compressor).
+- `Wasm.split!({ linked, host, out })` in the CLI platform (cli/platform), which rocx alone is
+  built on; `rocx internal`'s `split`, for the tests, which cuts any browser program on a
+  platform they name.
+- `Engine.load(wasm, { chunks })`, `renderToString({ chunks })`, `Engine.renderTime(module, {
+  chunks })` and `Engine.chunksOf(html)` (web/engine.js), for the tests and the docs site's
+  measures.
 
 **Costs.**
 

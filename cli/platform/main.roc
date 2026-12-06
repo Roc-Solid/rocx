@@ -3,7 +3,8 @@
 ## GETs of a server on this machine, and WebSockets to one (a browser, driven). Whatever happens
 ## while a program waits (a file changed, a child ended, a signal) is an event, and `Events.next!`
 ## waits for the next one: a program that watches is one plain loop.
-## The host is Rust (../host), on the C library alone.
+## The host is Rust (../host), on the C library alone, with rocx's splitter of a browser's wasm
+## in it (`Wasm.split!`: ../../split, a crate of rocx's own, D-226).
 platform ""
 	requires {
 		main! : List(Str) => Try({}, [Exit(I32), ..])

@@ -394,6 +394,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 |---|---|
 | `rocx-cli/` | rocx itself, in Roc on the CLI platform: the command (`main.roc`), the transpiler (`Transpile.roc`), scoped styles (`Styles.roc`), routing (`Routes.roc`), the build (`Build.roc`) and its warning when the browser's copy reaches server-only code (`ServerOnly.roc`), stories, error remapping (`Remap.roc`), `rocx fmt`, `rocx dev` (`Dev.roc`; `SiteDev.roc` for `just dev`), `rocx check --sql` (`CheckSql.roc`), `rocx check --fix` (`Fix.roc`, making the rewrites `Retired.roc` keeps beside its rules for removed APIs), `rocx build`'s release (`Release.roc`), image (`Image.roc`) and static copy (`Static.roc`), what a page loads made smaller for them (`Minify.roc`, `Shake.roc`), `rocx new` (`New.roc`), `rocx agents` (`Agents.roc`), `rocx render` (`Render.roc`), `rocx lsp` (`Lsp.roc`, with `Lowered.roc`), the help and the steps' look (`Help.roc`, `Term.roc`), versions and `rocx upgrade` (`Versions.roc`), the hosts and compiler it builds with (`Hosts.roc`), a release's notes and the docs site's stamp of its version (`Notes.roc`), and the docs site's generated modules (`Site.roc`, `SiteSources.roc`, `SiteReference.roc`). Built into `bin/rocx`. `rocx-cli/rocx.mjs` lets the JavaScript tests call its functions by name (`rocx internal`) |
 | `cli/` | The command-line platform rocx runs on: its Roc modules (`cli/platform`: output, files, commands, a watched directory tree, signals, a GET of a local server, a WebSocket, and `Events.next!`, the one wait) and its Rust host (`cli/host`); see its README |
+| `split/` | rocx-split (D-226): the crate that cuts an app's browser wasm by page, into main and a chunk for each set of pages, reading and writing wasm with code of its own. `cli/host` is built with it (`Wasm.split!`), and `rocx build` calls it; `cargo run --manifest-path split/Cargo.toml -- --help` tries it on a module by hand |
 | `agents/` | What rocx tells coding agents (D-108): `block.md`, the block `rocx agents` writes into an app's AGENTS.md, and `guide.md`, the guide it points at (`.rocx/agents/guide.md` in an app). Both ship with each version |
 | `server/` | The server platform: native Roc in a Rust host (tokio, hyper, Postgres or SQLite, plugins, channels, actors, `Kv`); see `server/README.md`. Its copies of web/platform's shared modules aren't committed: `just setup`, every recipe and every build write them |
 | `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, linked into each app's wasm), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
@@ -506,14 +507,17 @@ just test
 - `web/test/platform.test.mjs` builds components on the browser platform, renders them in Node as
   the server does (the engine's server mode, in a test build of the same wasm: web/host's `render`
   feature), then hydrates and uses them in a browser: signals, `if`, `match` and `.map` in holes,
-  boundaries, contexts, documents, memory. `web/test/navigation.test.mjs` covers navigation in place.
+  boundaries, contexts, documents, memory. `web/test/navigation.test.mjs` covers navigation in place, on each of an app's roots: the one with the route table, the paged one, and the paged one with its wasm split by page (D-226: the loader, and the render check).
   Before them, `cargo test` runs `web/memory`'s own tests (a run that unwinds freed, a box handed
   over still held).
 - `just test-engine` runs the engine's own Rust tests, with the features the phones' dev client and
   the server build it with (`cargo test --features dynamic` and `--features server` in `engine/`),
   the hosts' (`cargo test` in `server/host` and in `cli/host`: a socket's read given up on losing
   no bytes, plain and over TLS, the proxy a request takes, the log's settings, `Kv`, `.env`'s
-  parser, photos' copies, the scripts' version; the CLI's HTTP client and WebSocket), and the
+  parser, photos' copies, the scripts' version; the CLI's HTTP client and WebSocket), the
+  splitter's (`cargo test` in `split/`, D-226: modules made for the tests, cut and run in Node
+  where there is one: a page from main and its own chunk, calls between files, data moved at its
+  address, the plan's proof, mounted trees' lists), and the
   phones' (`cargo test -p rocx-native --features dynamic` in `native/`: the projection, CSS,
   layout). A host's library defines `main` for Roc, so a test build leaves it out, and links with
   no app, as nothing the tests run calls into one.

@@ -14,7 +14,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { appWasm, build, CLIENT_OPT, clientStatic, nativePage, out, pageFile, prerender, roc, root, ROUTES, STATIC_GETS, startServer, underBase } from "../build.mjs";
-import { browserProgram, hasRust, renderBuildFlags } from "../../test/repo.mjs";
+import { browserProgram, hasRust, renderBuildFlags, renderPlatform, rocxBinary } from "../../test/repo.mjs";
 import { platformReference, referenceBlocks as blocks, undocumented } from "../../rocx-cli/rocx.mjs";
 import { exampleNames, factsFile as exampleFacts } from "../example-apps.mjs";
 // D-158: the engine's page side: renderToString renders in the
@@ -1937,6 +1937,38 @@ function renderWasm() {
 	rendered = readFileSync(file);
 	return rendered;
 }
+
+/** The browser's half cut by page (D-226) on the tests' platform, as `rocx build` cuts the site's
+ * own (`rocx internal`'s `split`), once: main's bytes, a chunk's by its name, and the manifest's
+ * lines. */
+let cut;
+function splitRenderWasm() {
+	if (cut) return cut;
+	const into = join(dir, "split");
+	const made = spawnSync(rocxBinary(), ["internal"], { cwd: root, encoding: "utf8", env: { ...process.env, ROC: roc() }, input: JSON.stringify({ fn: "split", args: [{ program: browserProgram(join(out, "client")), on: renderPlatform(), out: into, scratch: join(dir, "split-scratch"), level: "size" }] }) });
+	assert.equal(made.status === 0 && JSON.parse(made.stdout).ok, "cut", `${made.stdout}${made.stderr}`);
+	cut = { main: readFileSync(join(into, "app.wasm")), bytes: (name) => readFileSync(join(into, `${name}.wasm`)), manifest: readFileSync(join(into, "pages.txt"), "utf8").split("\n").slice(0, -1) };
+	return cut;
+}
+
+test("the render check (D-226): every page, rendered from main and its own chunks alone, is what the wasm in one file renders, byte for byte; a page loads main and at most three chunks", { skip }, async () => {
+	// The same program built twice on the tests' platform: in one file, and cut by page. Each page
+	// is rendered by the cut one from main and the chunks the manifest gives its number, no other
+	// instantiated: what it reaches that isn't there would trap, and what it writes is compared.
+	const whole = await Engine.load(renderWasm());
+	const made = splitRenderWasm();
+	const split = await Engine.load(made.main, { chunks: { bytes: made.bytes } });
+	assert.equal(made.manifest.length, ROUTES.length, "a line of the manifest for each page");
+	const member = { cookie: "member=Ada%20L" };
+	for (const [path, headers] of [...ROUTES.map((route) => [route, {}]), ["/nowhere", {}], ["/members", member]]) {
+		const page = await nativePage(site.url, path, headers);
+		const chunks = page.page === null ? null : made.manifest[page.page];
+		assert.ok(chunks === null || chunks.split(" ").filter(Boolean).length <= 3, `${path}: ${chunks}`);
+		const given = { path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS, version: page.version, page: page.page, chunks };
+		assert.equal(split.renderToString(given).html, whole.renderToString(given).html, path);
+		assert.equal(split.status, whole.status, `${path}: its status`);
+	}
+});
 
 test("pages: the server renders each as the browser's build renders it, byte for byte outside its <NoHydration>s", { skip }, async () => {
 	// The browser's build, rendering as a server would, from the answers the native page recorded,
