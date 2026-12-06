@@ -2597,7 +2597,41 @@ export class Engine {
 		// A place on this page: the browser's.
 		if (url.href.includes("#") && url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) return null;
 		if (url.origin !== location.origin) return null;
+		// A path learned to be no page of the app's (`loadsOf`, D-226): the browser's, with no question.
+		if (this.loadsOf().has(url.pathname)) return null;
 		return anchor;
+	}
+
+	/**
+	 * The paths at this origin that the engine learned are no page of the app's (D-226). With no
+	 * table of the app's pages (a paged root's), the engine asks the server whether a link's path is
+	 * one as it fetches its document (`x-rocx-page: ask`, engine/src/nav.rs's `document_headers`); a
+	 * path that is none (`pageFor`) is noted here, so a link to it is the browser's from then on: not
+	 * asked again when the pointer rests on it again, and followed by the browser alone. Kept for
+	 * the tab (sessionStorage), for this build of the app: another may have a page there.
+	 */
+	loadsOf() {
+		if (this.loads) return this.loads;
+		this.loadsBuild = this.page.querySelector?.("script[data-rocx][data-build]")?.dataset.build ?? "";
+		let kept = [];
+		try {
+			const stored = JSON.parse(sessionStorage.getItem("rocx:loads") ?? "null");
+			if (stored?.build === this.loadsBuild && Array.isArray(stored.paths)) kept = stored.paths;
+		} catch {}
+		this.loads = new Set(kept);
+		return this.loads;
+	}
+
+	/** Notes that `url`'s path is no page of the app's (`loadsOf`): the last 200 are kept. */
+	noteLoad(url) {
+		const loads = this.loadsOf();
+		const path = new URL(this.based(url), location.href).pathname;
+		if (loads.has(path)) return;
+		loads.add(path);
+		while (loads.size > 200) loads.delete(loads.values().next().value);
+		try {
+			sessionStorage.setItem("rocx:loads", JSON.stringify({ build: this.loadsBuild, paths: [...loads] }));
+		} catch {}
 	}
 
 	/** A link's address as the app has it: its path and query under the site's base, unbased. */
@@ -2689,7 +2723,11 @@ export class Engine {
 	 * A page's document: one entry of the cache by its address, with one age.
 	 * One complete at most `FRESH` ms ago is used again (back and forward in a hurry, a click on a
 	 * link prefetched, ask nothing), and one on its way is waited for; the last `CACHE` are kept. A
-	 * failure isn't kept.
+	 * failure isn't kept. What answers may be no page (D-226: with no table of the app's pages, the
+	 * engine asks as it fetches): the server says so with nothing else (`x-rocx-page: none`), and
+	 * where there is no server to ask (a static copy), a file that isn't HTML is none too, its body
+	 * left unread. Either is noted (`noteLoad`), and the engine, given an answer that is no document
+	 * of the app's, has the browser load it.
 	 */
 	pageFor(url, init) {
 		const key = this.documentKey(url);
@@ -2698,7 +2736,12 @@ export class Engine {
 		const entry = { at: null, promise: null };
 		entry.promise = fetch(this.based(url), init).then(
 			async (response) => {
-				const fetched = { response, text: await response.text() };
+				const none = response.headers.get("x-rocx-page") === "none" || (response.ok && !/html/i.test(response.headers.get("content-type") ?? "html"));
+				if (none) {
+					this.noteLoad(url);
+					response.body?.cancel().catch(() => {});
+				}
+				const fetched = { response, text: none ? "" : await response.text() };
 				entry.at = performance.now();
 				return fetched;
 			},

@@ -1,0 +1,16 @@
+import pf.Html
+
+meta = { title: "Links" }
+
+## Links to what isn't a page of the app's (D-226): an endpoint that notes each call, a file, an
+## endpoint that sends the visitor to another site, and a path nothing has. The browser's root has
+## no table of the app's pages, so it asks the server about each before it follows it, and nothing
+## of these runs for the question.
+view! = |_|
+	<section class="links">
+		<h1>Links</h1>
+		<p><a class="to-hit" href="/api/hit">An endpoint</a></p>
+		<p><a class="to-file" href="/plain.txt">A file</a></p>
+		<p><a class="to-away" href="/away">Another site, by an endpoint</a></p>
+		<p><a class="to-nowhere" href="/nowhere-at-all">Nowhere</a></p>
+	</section>

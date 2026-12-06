@@ -249,6 +249,8 @@ describe("an app of components", { skip: appSkip }, () => {
 	let flags;
 	let sheet;
 	const servers = [];
+	/** How many times an endpoint that notes its runs has run (`e2e hit`, `e2e away`), by the server's log. */
+	const calls = (what) => server.said().split(`e2e ${what}`).length - 1;
 	after(async () => {
 		for (const each of servers) await each.stop();
 		if (dir) rmSync(dir, { recursive: true, force: true });
@@ -285,6 +287,8 @@ describe("an app of components", { skip: appSkip }, () => {
 		buildHost();
 		buildApp(join(dir, "main.roc"), join(dir, "build", "server"), { opt: "speed" });
 		writeFileSync(join(dir, "build", "started.txt"), "e2e");
+		// A file the server serves beside the app's own, which a page links to.
+		writeFileSync(join(client, "static", "plain.txt"), "plain text\n");
 		// No database, with DATABASE_URL set or not (`start` doesn't pass it on): the app has tables
 		// (its migrations, the jobs plugin's), so only --debug starts it (D-045's later note), and the
 		// jobs console below says the queue can't be read.
@@ -386,6 +390,34 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.match(missing.html, /<title>Not here<\/title>.*<main><!--errored--><!--show--><section class="error"><h1>404<\/h1> <p class="problem">nothing at \/nope<\/p><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/nope<!--\/x--><\/footer>/);
 		const text = await fetch(`${server.url}/nope`);
 		assert.deepEqual([text.status, text.headers.get("content-type"), await text.text()], [404, "text/plain; charset=utf-8", "nothing at /nope"]);
+		// Whether a path is a page, asked before navigating to it (D-226: `x-rocx-page: ask`, which a
+		// browser sends when its root has no table of the app's pages, for a link it follows or fetches
+		// ahead). What isn't a page says so and nothing else, before it runs: an endpoint (the log notes
+		// each run of /api/hit and /away), one of a mounted tree, a file, a plugin's file. A page answers
+		// as ever, behind its middleware; a path nothing has, with the error page. A POST is no question.
+		const ask = async (path, more = {}) => {
+			const response = await fetch(`${server.url}${path}`, { redirect: "manual", ...more, headers: { accept: "text/html", "x-rocx-navigate": "1", "x-rocx-page": "ask", ...(more.headers ?? {}) } });
+			return { status: response.status, page: response.headers.get("x-rocx-page"), kept: response.headers.get("cache-control"), body: await response.text() };
+		};
+		const none = { status: 204, page: "none", kept: "no-store", body: "" };
+		assert.deepEqual(await ask("/api/hit"), none, "an endpoint");
+		assert.deepEqual(await ask("/away"), none, "one that would send the visitor to another site");
+		assert.deepEqual(await ask("/api/things/7"), none, "one with a param");
+		assert.deepEqual(await ask("/api/members"), none, "one behind a folder's middleware, which isn't run for the question");
+		assert.deepEqual(await ask("/plain.txt"), none, "a static file");
+		assert.deepEqual(await ask(`/rocx/${/href="\/rocx\/(styles-[0-9a-f]{16}\.css)"/.exec(home.html)[1]}`), none, "the app's own files");
+		assert.deepEqual(await ask("/admin/jobs/api", { headers: { cookie: "member=Ada" } }), none, "a mounted tree's endpoint, asked of the tree's router behind the group's middleware");
+		assert.equal((await ask("/admin/jobs/api")).status, 401, "which refuses a stranger first, as it refuses the tree's pages");
+		assert.deepEqual([calls("hit"), calls("away")], [0, 0], "nothing ran for a question");
+		const asked = await ask("/links");
+		assert.deepEqual([asked.status, asked.page, Engine.pageOf(asked.body)], [200, null, numberOf(generatedRoot, "PageLinks")], "a page: its document, as ever");
+		assert.equal((await ask("/members")).status, 401, "a page behind a folder's middleware: the middleware decides, as ever");
+		const nothing = await ask("/nope");
+		assert.deepEqual([nothing.status, nothing.page, /<h1>404<\/h1>/.test(nothing.body), Engine.pageOf(nothing.body)], [404, null, true, null], "a path nothing has: the error page, which names no page");
+		assert.equal((await fetch(`${server.url}/api/hit`, { headers: { "x-rocx-navigate": "1" } })).status, 200, "without the question (a root with the table never asks), the endpoint answers, as ever");
+		assert.equal(await (await fetch(`${server.url}/plain.txt`, { headers: { "x-rocx-navigate": "1" } })).text(), "plain text\n");
+		assert.equal(calls("hit"), 1);
+		assert.equal((await ask("/api/hit", { method: "POST" })).status, 405, "a POST is no question: the endpoint's own answer (it takes none)");
 		const broken = await get("/broken");
 		assert.equal(broken.status, 500);
 		assert.match(broken.html, /<title>Broken<\/title>.*<main><!--errored:failed--><section class="error"><h1>500<\/h1> <p class="problem">nothing above provides Generated\/BrokenPage\.missing[^<]*<\/p><\/section><!--\/errored--><\/main>/, "the error page, inside the layout");
@@ -525,6 +557,94 @@ describe("an app of components", { skip: appSkip }, () => {
 			assert.deepEqual(reloaded.errors, []);
 			assert.deepEqual(await reloaded.eval("[...document.querySelectorAll('body > script[data-rocx]')].map((script) => new URL(script.src).pathname + new URL(script.src).search)"), ["/rocx/start.js", "/__reload.js"], "start.js, and the reload script after it, a file (the answers are read, and gone)");
 			assert.equal((await fetch(`${dev.url}/rocx/${sheet}`)).headers.get("cache-control"), "no-store", "a dev server's files, the stylesheet's too, are asked for again");
+		});
+
+		test("links to what isn't a page (D-226): the browser's root has no table of the app's pages, so it asks, and the server says so before anything runs: an endpoint isn't run by a hover and runs once by a click, and so one that sends the visitor to another site; a file is asked about once and then the browser's; a path nothing has is the error page in place, from one request", async () => {
+			const tab = await strictTab(browser);
+			await tab.goto(`${server.url}/links`);
+			await tab.wait("window.ready", 5000);
+			/** What the tab asked for at `path`, each answer's status. */
+			const requests = (path) => tab.eval(`performance.getEntriesByType("resource").filter((entry) => new URL(entry.name).pathname === ${JSON.stringify(path)}).map((entry) => entry.responseStatus)`);
+			const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+			/** The pointer brought to rest on a link, from elsewhere on the page. */
+			const hover = async (selector) => {
+				const { x, y } = await tab.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+				await tab.moveTo(2, 2);
+				await rest(30);
+				await tab.moveTo(x, y);
+			};
+			const before = { hit: calls("hit"), away: calls("away") };
+			/** What the engine said went wrong in a tab (a panic is said on the console). */
+			const said = (page) => page.console.filter((entry) => entry.type === "error" && entry.text.includes("rocx")).map((entry) => entry.text);
+			await tab.eval("window.mark = 'kept'");
+
+			// An endpoint: the hover asks whether it is a page, and is told it is none, the endpoint not run.
+			await hover(".to-hit");
+			await tab.wait(`performance.getEntriesByType("resource").some((entry) => new URL(entry.name).pathname === "/api/hit")`, 5000);
+			assert.deepEqual(await requests("/api/hit"), [204], "the question, answered with nothing");
+			assert.equal(calls("hit"), before.hit, "a hover runs no endpoint");
+			// Hovered again: known, not asked again.
+			await hover(".to-hit");
+			await rest(400);
+			assert.deepEqual(await requests("/api/hit"), [204], "asked once");
+			assert.equal(await tab.eval("window.mark"), "kept", "the page stayed");
+			assert.deepEqual(said(tab), []);
+			// Followed: the browser loads it, and the endpoint runs once.
+			await tab.click(".to-hit");
+			await tab.wait("location.pathname === '/api/hit' && document.body && document.body.textContent.includes('hit')", 5000);
+			assert.equal(calls("hit"), before.hit + 1, "a click runs it once");
+
+			// Back on the page, in the same tab: what was learned is kept, and nothing is asked.
+			await tab.goto(`${server.url}/links`);
+			await tab.wait("window.ready", 5000);
+			await hover(".to-hit");
+			await rest(400);
+			assert.deepEqual(await requests("/api/hit"), [], "remembered for the tab");
+			assert.equal(calls("hit"), before.hit + 1);
+
+			// A file: asked about once (not sent), then the browser's.
+			await hover(".to-file");
+			await tab.wait(`performance.getEntriesByType("resource").some((entry) => new URL(entry.name).pathname === "/plain.txt")`, 5000);
+			await hover(".to-file");
+			await rest(400);
+			assert.deepEqual(await requests("/plain.txt"), [204]);
+			await tab.click(".to-file");
+			await tab.wait("location.pathname === '/plain.txt' && document.body && document.body.textContent.includes('plain text')", 5000);
+
+			// An endpoint that sends the visitor to another site: the hover doesn't run it (no redirect
+			// followed, nothing asked of the other site), and a click runs it once.
+			await tab.goto(`${server.url}/links`);
+			await tab.wait("window.ready", 5000);
+			await hover(".to-away");
+			await tab.wait(`performance.getEntriesByType("resource").some((entry) => new URL(entry.name).pathname === "/away")`, 5000);
+			assert.deepEqual(await requests("/away"), [204]);
+			assert.equal(calls("away"), before.away, "a hover runs no endpoint");
+			// A click that comes before the answer is known is the engine's to ask about, and then the browser's too.
+			const fresh = await strictTab(browser);
+			await fresh.goto(`${server.url}/links`);
+			await fresh.wait("window.ready", 5000);
+			await fresh.eval("performance.setResourceTimingBufferSize(500); document.querySelector('.to-away').click()");
+			await fresh.wait(`performance.getEntriesByType("resource").some((entry) => new URL(entry.name).pathname === "/away")`, 5000).catch(() => {});
+			for (const end = Date.now() + 5000; Date.now() < end && calls("away") === before.away; ) await rest(50);
+			await rest(300);
+			assert.equal(calls("away"), before.away + 1, "a click runs it once, though the engine asked first");
+			assert.deepEqual(said(fresh), [], "the engine asked, was told, and left it to the browser");
+			await fresh.close();
+
+			// A path nothing has: the error page, in place, from the one request that asked.
+			const lost = await strictTab(browser);
+			await lost.goto(`${server.url}/links`);
+			await lost.wait("window.ready", 5000);
+			await lost.eval("window.mark = 'kept'");
+			await lost.click(".to-nowhere");
+			await lost.wait("location.pathname === '/nowhere-at-all' && document.querySelector('.error h1')?.textContent === '404'", 5000);
+			assert.equal(await lost.eval("window.mark"), "kept", "in place");
+			assert.deepEqual(await lost.eval(`performance.getEntriesByType("resource").filter((entry) => new URL(entry.name).pathname === "/nowhere-at-all").map((entry) => entry.responseStatus)`), [404], "one request");
+			assert.equal(await lost.eval("document.querySelector('footer.at').textContent"), "/nowhere-at-all");
+			assert.deepEqual(lost.errors, []);
+			assert.deepEqual(said(lost), []);
+			await lost.close();
+			await tab.close();
 		});
 	});
 });

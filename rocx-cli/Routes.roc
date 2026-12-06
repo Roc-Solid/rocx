@@ -2218,7 +2218,48 @@ Routes := [].{
 			entry = { file: mount.file, kind: mount.kind, parts: mount.parts, dirs: mount.dirs, module_name: mount.module_name, name: mount.name, path: "/${Str.join_with(mount.parts, "/")}", params: [], layouts: [] }
 			Str.join_with(["if (${Routes.mounted_by(mount)}) {", "\t\t\t${Routes.guarded(table, entry, |request, context| "${Routes.tree_dir(mount)}Routes.respond!(${request}, ${context})")}", "\t\t}"], "\n")
 		}
-		branches = table.mounts.map(mount_branch).concat([asked]).concat(table.paths.keep_if(answers).map(branch)).concat(if (storied) [story_branch] else [])
+		# A browser whose root has no table of the app's pages (D-226) asks whether a path is one before
+		# it navigates there (`Server.asks_page`): an endpoint's path is none, said before the endpoint
+		# or its folders' middleware runs. After a mounted tree's paths, which its own router answers.
+		answering = table.paths.keep_if(answers)
+		has_others =
+			answering.any(
+				|at|
+					match at.page {
+						Some(_) => Bool.False
+						None => Bool.True
+					},
+			)
+		question = if (has_others) [Str.join_with(["if (Server.asks_page(request) and Routes.not_page(request.path)) {", "\t\t\tServer.not_a_page", "\t\t}"], "\n")] else []
+		page_routes =
+			answering.keep_oks(
+				|at|
+					match at.page {
+						Some(_) => Ok(Text.json_string(at.path))
+						None => Err(NoPage)
+					},
+			)
+		not_page_function =
+			if has_others {
+				[
+					"\t## Whether `path` is one of the app's routes and no page: an endpoint's. A browser whose root",
+					"\t## has no table of the app's pages (D-226) asks before it navigates to a path, and is told",
+					"\t## (`Server.not_a_page`) without the endpoint running: hovering a link must never run one.",
+					"\tnot_page : Str -> Bool",
+					"\tnot_page = |path| {",
+					"\t\troute = Routes.pattern(path)",
+					"\t\troute != \"\" and !Routes.page_routes.contains(route)${if (storied) " and !path.starts_with(${Text.json_string("${Routes.stories_path}/")})" else ""}",
+					"\t}",
+					"",
+					"\t## The app's pages, by their routes.",
+					"\tpage_routes : List(Str)",
+					"\tpage_routes = [${Str.join_with(page_routes, ", ")}]",
+					"",
+				]
+			} else {
+				[]
+			}
+		branches = table.mounts.map(mount_branch).concat([asked]).concat(question).concat(answering.map(branch)).concat(if (storied) [story_branch] else [])
 		uses_middleware = !guarding.is_empty()
 		context_name = if (branches.any(|each| Routes.has_word(each, "context"))) "context" else "_context"
 		# An app whose routes are all `respond!` never asks the method: no unused `method` (a warning).
@@ -2281,6 +2322,7 @@ Routes := [].{
 				])
 				.concat(Routes.pattern_body(table, storied))
 				.concat([""])
+				.concat(not_page_function)
 				.concat(Routes.claims_lines(table, sources))
 				.concat([""])
 				.concat(channel_function)

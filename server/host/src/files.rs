@@ -59,6 +59,15 @@ pub fn script_tags() -> String {
         .collect()
 }
 
+/// Whether a plugin has a file at `path`.
+pub fn has(path: &str) -> bool {
+    FILES
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .any(|file| file.url == path)
+}
+
 /// The answer for a request at `path`, if a plugin has a file there.
 pub fn answer<B>(request: &Request<B>, path: &str, dev: bool) -> Option<Response<Body>> {
     let files = FILES.read().unwrap_or_else(|poisoned| poisoned.into_inner());

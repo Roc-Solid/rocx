@@ -249,6 +249,20 @@ Server := [].{
 	wants_html : Request -> Bool
 	wants_html = |asked| (Server.header(asked, "accept") ?? "").contains("text/html")
 
+	## Whether a request asks if its path is one of the app's pages, before it navigates to it
+	## (D-226): a GET with `x-rocx-page: ask`, which a browser sends when its root has no table of
+	## the app's pages, for a link it is about to follow or to fetch ahead. What isn't a page says
+	## so (`not_a_page`) and sends nothing else: an endpoint, which a link's hover must never run. The
+	## router rocx writes answers it for the app's endpoints, and the server for its files; a
+	## `respond!` of an app's own, outside the router, asks this if it answers a GET with an effect.
+	asks_page : Request -> Bool
+	asks_page = |asked| (asked.method == Get or asked.method == Head) and (Server.header(asked, "x-rocx-page") ?? "") == "ask"
+
+	## The answer to `asks_page` where the path is no page: 204, `x-rocx-page: none`, no body, kept
+	## by no cache. The browser then loads the path itself, once.
+	not_a_page : Response
+	not_a_page = Server.response({ status: 204, headers: [{ name: "x-rocx-page", value: "none" }, { name: "cache-control", value: "no-store" }, { name: "vary", value: "x-rocx-page" }] })
+
 	## An answer that sends the browser elsewhere (303, See Other: with GET, whatever sent it).
 	redirect : Str -> Response
 	redirect = |location| Server.response({ status: 303, headers: [{ name: "location", value: location }] })

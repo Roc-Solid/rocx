@@ -570,13 +570,8 @@ pub fn start(path: &str) {
             posted: false,
             started: engine.platform.now(),
         });
-        engine.ask(
-            Asked::Navigation(id),
-            "GET",
-            url.without_hash(),
-            document_headers(),
-            String::new(),
-        );
+        let headers = document_headers(&engine.nav);
+        engine.ask(Asked::Navigation(id), "GET", url.without_hash(), headers, String::new());
     });
 }
 
@@ -661,7 +656,7 @@ pub fn document_request(to: &str) -> Option<(String, Vec<(String, String)>)> {
     if query_alone(&url) {
         return None;
     }
-    Some((url.without_hash(), document_headers()))
+    Some((url.without_hash(), engine::with(|engine| document_headers(&engine.nav))))
 }
 
 /// Whether going to `url` changes the query alone, which is made in place (`in_place`): the same
@@ -676,11 +671,20 @@ fn query_alone(url: &Url) -> bool {
         && engine::failed_boundaries().is_empty()
 }
 
-fn document_headers() -> Vec<(String, String)> {
-    vec![
+/// What a request for a page's document says. With no table of the app's pages (a paged root's,
+/// D-226) the engine can't tell a page's path from an endpoint's or a file's, so it asks
+/// (`x-rocx-page: ask`): the server answers a path that is none without running what is there
+/// (204, `x-rocx-page: none`), and the browser then loads it, once. With a table it never asks:
+/// what isn't a page is never fetched as one.
+fn document_headers(nav: &Nav) -> Vec<(String, String)> {
+    let mut headers = vec![
         ("accept".into(), "text/html,application/xhtml+xml,*/*;q=0.8".into()),
         ("x-rocx-navigate".into(), "1".into()),
-    ]
+    ];
+    if !nav.has_table {
+        headers.push(("x-rocx-page".into(), "ask".into()));
+    }
+    headers
 }
 
 fn mount_first(answer: Option<Answered>, url: &Url) {
@@ -770,13 +774,8 @@ fn background(url: &Url, sheets: bool) {
     }
     let to = target(&url.target());
     engine::with(|engine| {
-        engine.ask(
-            Asked::Document(to),
-            "GET",
-            url.without_hash(),
-            document_headers(),
-            String::new(),
-        );
+        let headers = document_headers(&engine.nav);
+        engine.ask(Asked::Document(to), "GET", url.without_hash(), headers, String::new());
     });
 }
 
@@ -970,7 +969,7 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
             posted: form.is_some(),
             started: engine.platform.now(),
         });
-        let mut headers = document_headers();
+        let mut headers = document_headers(&engine.nav);
         let (method, body) = match form {
             Some(form) => {
                 headers.push(("content-type".into(), form.content_type));
@@ -1834,6 +1833,27 @@ mod tests {
             ("/admin/jobs/7", false),
         ] {
             assert_eq!(is_page(&second, path), page, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_root_with_no_table_asks_whether_a_path_is_a_page() {
+        let asks = |nav: &Nav| {
+            document_headers(nav)
+                .iter()
+                .any(|(name, value)| name == "x-rocx-page" && value == "ask")
+        };
+        assert!(asks(&Nav::default()), "no table: the engine can't tell a page's path");
+        assert!(
+            !asks(&Nav { has_table: true, ..Nav::default() }),
+            "a table: it never fetches another"
+        );
+        for nav in [Nav::default(), Nav { has_table: true, ..Nav::default() }] {
+            assert!(
+                document_headers(&nav)
+                    .iter()
+                    .any(|(name, value)| name == "x-rocx-navigate" && value == "1")
+            );
         }
     }
 

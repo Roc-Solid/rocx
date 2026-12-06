@@ -399,6 +399,11 @@ async fn answer(
     peer: String,
 ) -> Result<Response<Body>, Infallible> {
     let path = rocx_engine::url::decode(request.uri().path(), false);
+    // A browser asking whether the path is one of the app's pages (D-226), for a link it is about
+    // to follow or fetch ahead: what the host itself answers is none, said without sending it.
+    if asks_page(&request) && host_answers(&config, &path) {
+        return Ok(not_a_page());
+    }
     if config.dev && path == "/__reload" {
         // Never sends: a page notices the server went (a rebuild) when this breaks, and reloads
         // when it can connect again.
@@ -447,6 +452,41 @@ async fn answer(
         }
     }
     Ok(from_roc(request, config, peer).await)
+}
+
+/// Whether a request asks if its path is one of the app's pages (`Server.asks_page`, D-226): a
+/// GET or HEAD with `x-rocx-page: ask`, which a browser sends when its root has no table of the
+/// app's pages, before it navigates to a path or fetches it ahead.
+fn asks_page<B>(request: &Request<B>) -> bool {
+    matches!(*request.method(), Method::GET | Method::HEAD)
+        && request.headers().get("x-rocx-page").is_some_and(|value| value.as_bytes() == b"ask")
+}
+
+/// Whether the host itself answers a GET at `path`, before the app: its own paths (the tab's
+/// stream, a dev server's reload, the debug pages), a plugin's file, a resized image, a static
+/// file. None of them is a page.
+fn host_answers(config: &Config, path: &str) -> bool {
+    #[cfg(feature = "images")]
+    if path.starts_with(crate::images::URL_PREFIX) {
+        return true;
+    }
+    (config.dev && matches!(path, "/__reload" | "/__reload.js" | "/__rocx/dev/log"))
+        || (config.debug && matches!(path, "/__rocx/plugin-files" | "/__rocx/allocations"))
+        || matches!(path, "/rocx/live" | "/rocx/live/send")
+        || crate::files::has(path)
+        || file_at(config, path).is_some()
+}
+
+/// The answer to `asks_page` where the path is no page (`Server.not_a_page`): 204,
+/// `x-rocx-page: none`, no body, kept by no cache. The browser then loads the path itself, once.
+fn not_a_page() -> Response<Body> {
+    let mut response = Response::new(Full::new(Bytes::new()).boxed());
+    *response.status_mut() = StatusCode::NO_CONTENT;
+    let headers = response.headers_mut();
+    headers.insert("x-rocx-page", HeaderValue::from_static("none"));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(hyper::header::VARY, HeaderValue::from_static("x-rocx-page"));
+    response
 }
 
 /// The file at `path`: one given by `--file`, or one in a `--static` directory (never outside it).
