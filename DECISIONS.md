@@ -14785,8 +14785,8 @@ flag would be a bet on that; a linker in the release needs nothing of upstream, 
 flag stays as a request to upstream (test/compiler-bugs/PROPOSAL.md): if it is ever taken, the
 linker in the release can go.
 
-Where a number below was measured, it was measured in a spike on 2026-12-05 (branch `wasm-split`,
-not on master: `spike/wasm-split/split3/results/`), with Binaryen's `wasm-split` and `wasm-opt`
+Where a number below was measured, it was measured in a spike on 2026-12-05 (its scripts and
+tables were on a branch that didn't land, and are gone), with Binaryen's `wasm-split` and `wasm-opt`
 standing in for the splitter this entry describes. Sizes are brotli at quality 11 unless they say
 raw.
 
