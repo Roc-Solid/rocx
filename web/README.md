@@ -1353,10 +1353,16 @@ these hold:
 - not just to another hash on this page.
 
 Where the table lists no pages (a paged root's, D-226), any path at the origin under the base
-counts (but another mounted tree's). So a link to a path no page has is asked for as a page, and
-the server's 404 document, which is the app's, is rendered in place; and a link to a file or an
-endpoint is asked for too, then loaded by the browser when what answers isn't the app's document:
-one request more. `download`, `target`, `rel="external"` and `data-rocx-reload` skip that.
+counts (but another mounted tree's), and the engine asks the server whether it is a page as it
+fetches its document: the request says `x-rocx-page: ask` (`nav::document_headers`). What isn't a
+page answers the question and nothing else, before anything of it runs (204, `x-rocx-page: none`:
+the generated router for an endpoint, the server's host for a file), and the engine has the
+browser load it, once. So a link to an endpoint is never run by the pointer resting on it, and
+runs once when it is followed. engine.js keeps the paths it learned are no page for the tab and
+this build (`loadsOf`, in sessionStorage): a link to one is the browser's, not asked about again.
+With no server to ask (a static copy), a file that isn't HTML is none by its headers, its body
+left unread. A path nothing has answers with the app's 404 document, which is rendered in place.
+`download`, `target`, `rel="external"` and `data-rocx-reload` skip the question.
 
 `<html data-rocx-navigation="off">` turns it off. `"explicit"` limits it to links with
 `data-rocx-link`. `data-rocx-reload` on a link, a form, a form's button or an element around them

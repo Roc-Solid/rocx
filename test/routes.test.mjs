@@ -554,6 +554,28 @@ test("Routes.pattern: the route that answers a path, as its directory names it, 
 	assert.match(routesModule(routeTable([]), { sources: new Map() }), /\tpattern = \|_path\| ""\n/, "no routes: none, and no unused variable");
 });
 
+test("Routes answers whether a path is a page (D-226): a browser with no table of the pages asks before it navigates, and an endpoint's path says it is none before the endpoint or its middleware runs", () => {
+	const files = ["+page.rocx", "+error.rocx", "blog/[slug]/+page.rocx", "admin/+middleware.roc", "admin/+page.rocx", "admin/export/+server.roc", "api/items/[id]/+server.roc", "admin/jobs/+mount.roc"];
+	const table = routeTable(files);
+	const sources = new Map(files.map((file) => [file, file.endsWith("+server.roc") ? { view: null, meta: false, methods: ["get!"], middleware: null, docs: {} } : component(file === "admin/+middleware.roc" ? { view: null, middleware: "Guards.admin" } : {})]));
+	const routes = routesModule(table, { sources });
+	// The question, after a mounted tree's paths (its own router answers for them, behind the
+	// folder's middleware) and the host's asks about channels, and before every route of the app's:
+	// so before an endpoint, and before the middleware of the folder it is in.
+	assert.match(
+		routes,
+		/\t\tif \(segments\.take_first\(2\) == \["admin", "jobs"\]\) \{\n\t\t\tMiddleware\.run!\(AdminMiddleware\.middleware, request, context, \|passed, handed\| AdminJobsRoutes\.respond!\(passed, handed\)\)\n\t\t\} else if \(Endpoint\.channel_asked\(request\) != ""\) \{\n\t\t\t[^\n]*\n\t\t\} else if \(Server\.asks_page\(request\) and Routes\.not_page\(request\.path\)\) \{\n\t\t\tServer\.not_a_page\n\t\t\} else if \(segments == \["admin", "export"\]\) \{\n/,
+	);
+	assert.match(routes, /\tnot_page : Str -> Bool\n\tnot_page = \|path\| \{\n\t\troute = Routes\.pattern\(path\)\n\t\troute != "" and !Routes\.page_routes\.contains\(route\)\n\t\}\n/, "a route of the app's that is no page; a path nothing has is not one (the error page answers it)");
+	assert.match(routes, /\tpage_routes : List\(Str\)\n\tpage_routes = \["\/admin", "\/", "\/blog\/\[slug\]"\]\n/, "the pages, by their routes; no endpoint's");
+	// A dev build's stories are pages too.
+	const story = { file: "Counter.rocx", module_path: "Counter", component: "Counter", name: "At ten", def: "story_at_ten", line: 3, tested: false, id: "Counter/at-ten", alias: "StoryCounter" };
+	assert.match(routesModule(table, { sources, stories: [story] }), /\t\troute != "" and !Routes\.page_routes\.contains\(route\) and !path\.starts_with\("\/__rocx\/stories\/"\)\n/);
+	// An app of pages alone has nothing to say it of.
+	const pagesOnly = ["+page.rocx", "about/+page.rocx"];
+	assert.doesNotMatch(routesModule(routeTable(pagesOnly), { sources: new Map(pagesOnly.map((file) => [file, component()])) }), /asks_page|not_page|page_routes/);
+});
+
 test("routes: a +middleware.roc runs around every route file in its directory and below, outermost first; routes/'s is App's; a group adds nothing to the path (D-103)", () => {
 	const files = ["+layout.rocx", "+page.rocx", "+error.rocx", "+middleware.roc", "(members)/+middleware.roc", "(members)/+layout.rocx", "(members)/account/+page.rocx", "(members)/account/edit/+page.rocx", "(members)/api/account/+server.roc", "(members)/admin/+middleware.roc", "(members)/admin/+page.rocx", "open/+page.rocx", "api/open/+server.roc"];
 	const table = routeTable(files);

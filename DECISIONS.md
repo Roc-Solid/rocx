@@ -14774,6 +14774,12 @@ into the chunks, a page's whole set of chunks loads before any of the page runs,
 be had means the browser loads the page, and a call into a chunk that isn't loaded is a failure,
 never a wait.
 
+Their answers since, to what this entry asked of them: the two changes for a visitor below are
+accepted, with the fix that a link to what isn't a page runs nothing until it is followed; that a
+deploy changes most chunks' names is accepted; and what the splitter reads is still their choice
+to make, between the flag in the fork and shipping a linker with every release (Zig is 190 MB
+unpacked, against release archives of 101 to 115 MB), so the build's last step waits for it.
+
 Where a number below was measured, it was measured in a spike on 2026-12-05 (branch `wasm-split`,
 not on master: `spike/wasm-split/split3/results/`), with Binaryen's `wasm-split` and `wasm-opt`
 standing in for the splitter this entry describes. Sizes are brotli at quality 11 unless they say
@@ -15039,17 +15045,49 @@ run over each.
   (`rocx:error`).
 - **A late call** traps, since the slot is empty. The engine reports it as it reports a crash
   (D-221), and a test's strict page throws. Nothing waits for a chunk.
+- **Asking whether a path is a page.** The table kept the engine from ever fetching what isn't a
+  page: a link to an endpoint or a file was the browser's. With no table the engine can't tell,
+  and it must not find out by fetching: it fetches a link ahead when the pointer rests on it, the
+  keyboard focuses it or a finger touches it (D-040), so a hover would run a sign-out link, a
+  one-time link, the start of a provider's sign-in or an export, and a click would run it twice.
+  So it asks, and the server answers the question itself:
+  - A request for a page's document from a root with no table says `x-rocx-page: ask` (a
+    navigation's and a fetch ahead; a GET only, so a form's post is no question). A root with the
+    table never asks: a phone's, a one-page app's.
+  - What isn't a page answers with nothing else, before anything of it runs: 204,
+    `x-rocx-page: none`, no body, `cache-control: no-store`. The router rocx writes says it for
+    the app's endpoints, before the endpoint and before the middleware of the folders it is in
+    (`Server.asks_page`, `Server.not_a_page`; a mounted tree's router for its own, behind the
+    middleware of the folders the mount is in, which still decides first). The server's host
+    says it for what it answers before the app: a plugin's file, a static file, its own paths.
+    The engine then has the browser load the path, once, as the browser always did.
+  - A page answers as ever, behind its middleware (a guard still refuses or redirects). A path
+    nothing has answers with the error page (404), which is the app's document.
+  - The page side remembers a path that is no page, for the tab and for this build
+    (sessionStorage): a link to it is the browser's from then on, not asked about when the
+    pointer rests on it again, and followed by the browser alone.
+  - A static copy has no server to ask. There a file answers as a file: one that isn't HTML is
+    taken as no page from its headers, its body left unread, and remembered the same way, so a
+    link to it is fetched ahead once at worst.
+  - A `respond!` an app writes itself, outside the router (its `program`'s), is given the
+    question as any request: it asks `Server.asks_page(request)` if it answers a GET with an
+    effect.
 - **What changes for a visitor**, in an app with two or more pages:
-  - A path no page has, reached by a link, is rendered in place from the server's 404 document.
-    Today the browser's table says it isn't the app's, and the browser loads it. The page is the
-    same; one request instead of a load.
+  - A path no page has, reached by a link, is rendered in place from the server's 404 document,
+    from one request. Today the browser's table says it isn't the app's, and the browser loads
+    it. The page is the same.
   - A link to something at the app's origin that isn't a page (a file, an endpoint) costs one
-    more request: the engine asks for it as a page, sees it isn't the app's document, and the
-    browser then loads it. `download`, `target`, `rel="external"` and `data-rocx-reload` skip
-    that, as today.
+    small request before the browser loads it, the first time in a tab: the question, which runs
+    nothing. `download`, `target`, `rel="external"` and `data-rocx-reload` skip it, as today.
 
   Avoiding either means a matcher in main again (bytes for every page) or guessing from the path
-  (a page's path may end in `.json` too). Neither is done.
+  (a page's path may end in `.json` too). Neither is done. Marking, as rocx generates an app, the
+  links whose `href` is written out and names no page (as `data-rocx-reload` does) would spare
+  those links the question; it isn't done: the transpiler reads one file with no table of the
+  app's routes (the build makes the table after it, and the editor's and the playground's
+  transpiles have none), every component's output would come to depend on the table (a mounted
+  tree's and a base path among it), and the documents' markup would change for it. An author can
+  write `data-rocx-reload` on such a link today.
 
 **API.** An app writes nothing new, and nothing it wrote changes.
 
@@ -15058,8 +15096,12 @@ run over each.
   the generated root calls on the server; in a browser and on a phone it does nothing. All three
   are for generated code.
 - The engine takes a route table without `pages` as no table of pages: any path of the app's
-  origin may be one (of the root's own tree, where the table lists `trees`), and an answer that
-  isn't the app's document is the browser's to load.
+  origin may be one (of the root's own tree, where the table lists `trees`), which it asks the
+  server as it fetches the document, and an answer that isn't the app's document is the
+  browser's to load.
+- `Server.asks_page : Request -> Bool` and `Server.not_a_page : Response`: the question
+  (`x-rocx-page: ask` on a GET) and its answer where the path is none (204, `x-rocx-page: none`).
+  The generated router and the host use them; an app's own `respond!` may.
 - `rocx check` checks the server's program and the browser's, which is `paged.roc` where the
   app has one.
 - In the tests: `renderToString({ page })`, `Engine.renderTime(module, { page })` and

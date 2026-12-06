@@ -694,6 +694,10 @@ and what is parked, with why.
     more pages; `main.roc` (the root with the table, a phone's) is then checked only as the
     server's `Generated/Root.roc`, not against the browser's copies of the app's modules.
     `rocx dev --android` and the phones' builds would say what it misses.
+  - A link whose `href` is written out in markup and names no page could be marked as the
+    browser's as rocx generates the app (as `data-rocx-reload` does), sparing it the question
+    (`x-rocx-page: ask`) the first time in a tab. The transpiler would need the app's route table
+    (its mounted trees' and its base among it), which it doesn't have: D-226 says why it isn't done.
   - A link from one mounted tree into another, or into the app's own pages, is loaded by the
     browser, as before. Rendering it in place means making the root anew (another root layout,
     another stylesheet), which nothing does.

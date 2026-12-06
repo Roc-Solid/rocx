@@ -455,14 +455,39 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			assert.equal(await loaded.eval("document.querySelector('script[data-rocx][data-page]')"), null, "a path no page has: its document names no page");
 			assert.deepEqual(loaded.errors, []);
 			await loaded.close();
-			// A file (D-226): asked for as a page, and what answers isn't the app's document, so the browser
-			// loads it: one request more than the load alone.
+			// A file where no server answers the question (D-226: this one is a script, as a static copy's
+			// host is files): fetched ahead once as the pointer rests on its link, seen not to be HTML (its
+			// body left unread), and known from then on: not fetched again, and the browser's to follow.
 			site.asked.length = 0;
+			const file = () => site.asked.filter(({ url }) => url === "/nav.css").map(({ navigate }) => navigate ?? "load");
+			const over = async (selector) => {
+				const { x, y } = await plain.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+				await plain.moveTo(2, 300);
+				await sleep(30);
+				await plain.moveTo(x, y);
+			};
+			await over(".to-file");
+			await until(() => file().length === 1, 3000, "the file's link fetched ahead");
+			await over(".to-file");
+			await sleep(300);
+			assert.deepEqual(file(), ["preload"], "asked once, though rested on twice");
+			assert.equal(await plain.eval("sessionStorage.getItem('rocx:loads')"), JSON.stringify({ build: BUILD, paths: ["/nav.css"] }), "kept for the tab, for this build");
 			await plain.click(".to-file");
 			await plain.wait("location.pathname === '/nav.css' && window.mark === undefined", 5000);
-			assert.deepEqual(site.asked.filter(({ url }) => url === "/nav.css").map(({ navigate }) => (navigate ? "navigate" : "load")), ["navigate", "load"]);
+			assert.deepEqual(file(), ["preload", "load"], "followed by the browser alone");
 			assert.deepEqual(plain.errors, []);
 			await plain.close();
+			// Followed before anything is known (no pointer came to rest): the engine asks, sees what it
+			// is, and has the browser load it.
+			const unknown = await browser.page();
+			await unknown.beforeEachDocument(HEARD);
+			await unknown.goto(`${site.url}/`);
+			await unknown.wait("window.ready", 5000);
+			site.asked.length = 0;
+			await unknown.eval("document.querySelector('.to-file').click()");
+			await unknown.wait("location.pathname === '/nav.css'", 5000);
+			assert.deepEqual(file(), ["1", "load"], "asked as a navigation, then loaded");
+			await unknown.close();
 			await tab.close();
 		} finally {
 			await site.close();

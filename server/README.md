@@ -109,6 +109,13 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
    - the channels' `/rocx/live` and `/rocx/live/send` (`channels.rs`);
    - for `GET` and `HEAD`, a photo's copy under `/rocx/images/` (D-125), then a `--file` or a file
      in a `--static` directory.
+
+   A browser whose root has no table of the app's pages asks whether a path is one before it
+   navigates there or fetches it ahead (D-226: a `GET` with `x-rocx-page: ask`). For any of the
+   paths above the host answers the question and sends nothing else: 204, `x-rocx-page: none`,
+   `cache-control: no-store`. The app's router does the same for an endpoint's path, before the
+   endpoint or its folders' middleware runs (`Server.asks_page`, `Server.not_a_page`); a page
+   answers as ever, and a path nothing has with the error page.
 3. Anything else goes to Roc (`http::from_roc`). The host drops the `x-rocx-channel` and
    `x-rocx-tab` headers (only the host may send them), reads the body (up to `--max-body`, else
    413), and runs `roc::respond` as a coroutine on one of Roc's threads.
