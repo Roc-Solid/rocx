@@ -1,10 +1,48 @@
 import pf.Html
 
-## A page every link to it reaches, with a photo whose copies the copy has (enhanced:src, D-125).
+## A page every link to it reaches, with a photo whose copies the copy has (enhanced:src, D-125),
+## and enough words of its own (made-up ones) that they are a chunk of the app's wasm, this page's
+## alone (D-226): a page's own code and data are cut out only once they are a couple of kilobytes.
 view! = |_| {
 	<main>
 		<h1>About</h1>
 		<img enhanced:src="/harbour.jpg" alt="A harbour" />
 		<a href="/">Home</a>
+		<p>Tide winch shoal mooring fender gull buoy hull tally rudder shoal bell. Crate shoal tar berth tar mast hawser berth sounding quay buoy barrel current berth ledger. Shoal mast cabin pilot bell sail tar gull quay deck brass shoal.</p>
+		<p>Harbour breakwater rudder mast rudder cargo pitch tide current net copper. Pitch watch sounding fog lantern dock bell shoal cargo ledger mast berth oak keel copper. Watch slipway anchor buoy pilot watch cabin deck keel quay capstan.</p>
+		<p>Crate anchor winch chart cargo channel cargo hawser dock crate mast. Creel breakwater cabin current net pitch lantern crane brass. Rudder keel sounding sounding winch fog crane net gull ledger berth keel mast current chandler.</p>
+		<p>Shoal anchor tally buoy watch brass current net salt winch tally tide ferry cargo. Ferry lantern harbour mast gull hawser dock swell chandler. Swell brass fog rope chart crate sounding fender ferry pilot winch winch tar.</p>
+		<p>Swell slipway oak dock tide deck mast keel tar deck winch salt. Fender anchor fog breakwater tar quay creel lamp shoal barrel lantern mast. Sail bell ledger buoy tide creel tar fog ledger.</p>
+		<p>Swell chandler breakwater hull harbour crate fog current chart lantern harbour crane. Tally lantern buoy buoy bell signal anchor fog ledger cabin creel pilot lantern brass. Fog fog keel sounding berth capstan sail rudder lantern rudder.</p>
+		<p>Channel hull berth copper mast crate cabin salt shoal. Pilot berth creel keel buoy swell hull dock barrel deck. Rope barrel channel dock chart cargo dock buoy pitch gull creel keel shoal breakwater mooring.</p>
+		<p>Crate sounding chandler salt harbour channel ledger rudder lamp buoy ferry tar signal crate fender. Harbour pitch harbour chandler tide deck copper slipway slipway copper. Barrel mast mast winch channel deck lantern hawser rudder sounding berth hull tally.</p>
+		<p>Capstan anchor pitch tar sail ferry creel channel copper tar current dock gull creel cargo. Pilot anchor creel rudder tally watch tar tar barrel barrel. Signal cabin hawser rudder swell salt chart buoy ferry.</p>
+		<p>Breakwater lantern ferry signal sail breakwater barrel berth crane barrel chart pitch berth sail. Pilot creel salt ledger deck barrel crate gull crate ledger fender net creel hawser. Buoy pilot capstan pitch rudder lamp pilot shoal swell harbour deck tally deck crate lamp.</p>
+		<p>Copper signal ferry net sounding bell pitch brass signal gull. Brass watch net hull ledger keel gull cabin channel buoy tar crane. Deck sounding buoy berth copper mooring deck gull breakwater copper salt salt gull winch.</p>
+		<p>Creel copper copper ferry pitch capstan signal creel sail swell. Dock anchor barrel harbour ferry ferry signal crane buoy berth cargo cabin rudder oak current. Copper hawser creel barrel creel sail hull watch sail.</p>
+		<p>Tar breakwater slipway cargo slipway cargo chandler sail creel pitch ferry hawser. Oak gull buoy rudder bell lantern dock lamp channel shoal chart. Rudder sounding mast deck tar tar capstan winch deck.</p>
+		<p>Buoy channel ledger signal mast salt tally hawser hawser keel net capstan anchor ledger cargo. Mast brass sail brass crane signal crane berth lamp berth winch salt lantern deck. Tally current brass hawser harbour crane harbour oak oak deck crate hull dock gull slipway.</p>
+		<p>Watch harbour rudder chart hull slipway sounding anchor swell deck ledger current pilot rudder. Pilot tally copper copper ledger watch sounding pilot mast quay fender. Current fog gull ferry tide cabin breakwater tar rudder lantern.</p>
+		<p>Creel harbour mooring shoal salt crane mast crane ferry sail gull tally capstan buoy. Hawser current fender chart barrel gull watch capstan tally signal brass salt. Fog mast quay swell winch gull ferry gull tide pilot tide pitch berth buoy.</p>
+		<p>Sail breakwater hull harbour ledger winch deck shoal shoal creel deck capstan quay. Lamp breakwater cabin swell pilot shoal gull chandler cabin cargo. Gull salt net creel tar tally hull ferry bell tar.</p>
+		<p>Hawser pitch tally pilot chart winch oak capstan slipway lamp deck fog. Keel gull keel oak cargo crate deck deck fender salt pilot shoal shoal. Anchor oak pilot mooring berth barrel capstan copper mooring salt bell deck anchor.</p>
+		<p>Tar harbour sounding lantern current oak brass brass oak hull crane crane breakwater. Keel ferry hawser gull copper hull hull net watch winch breakwater signal gull. Chandler dock rope brass tide capstan shoal cabin tide chandler.</p>
+		<p>Buoy hull chart anchor salt mooring lamp channel capstan cargo barrel. Lamp fender gull dock berth crate creel breakwater cargo shoal mooring tally anchor hull. Sail tide keel fog gull deck signal winch bell shoal pitch brass crane slipway mast.</p>
+		<p>Fender ferry channel rope signal crate creel mast berth berth capstan tar sounding. Quay gull fog cabin net creel breakwater bell shoal. Fender copper crane gull rope mooring swell hawser deck hawser sail tar capstan.</p>
+		<p>Crate crane swell sounding shoal swell current lantern crane. Crate lamp capstan barrel lantern creel mooring mast rudder. Winch net rudder fog fender keel barrel cargo anchor channel keel mooring quay swell.</p>
+		<p>Copper gull signal rudder creel rudder slipway fender dock cabin barrel shoal. Hawser brass fog buoy tide buoy pitch channel chandler oak rudder swell crane signal. Oak breakwater watch cabin keel fender rope dock chart quay tally slipway.</p>
+		<p>Keel deck crate pitch brass rope lantern cabin winch. Ferry mast swell harbour salt hawser buoy anchor swell slipway pitch gull sail hull deck. Brass ledger bell shoal lantern creel quay hawser pitch bell quay channel fog.</p>
+		<p>Tide current bell swell mooring lantern cargo harbour chart gull channel tar fog anchor. Berth net ledger pilot berth anchor lamp fender quay ferry hawser watch barrel crate tide. Barrel crane chart anchor cargo crane hull fog berth crate pilot barrel capstan.</p>
+		<p>Buoy tar rudder lamp cargo keel cargo hawser signal rudder brass rope. Shoal fender net keel mooring capstan tar hawser fog anchor. Swell signal tar tally hull breakwater anchor buoy mooring watch pilot anchor.</p>
+		<p>Capstan buoy mooring channel tide tide fender shoal fender. Hull quay chart hull tide swell tally rudder winch lamp mast shoal quay anchor. Watch berth bell brass mooring chart swell sounding mooring rope chart sounding lamp.</p>
+		<p>Signal sounding quay crate cargo capstan deck bell tar chart current current keel. Cabin tar barrel fog tar tally shoal gull salt. Quay cargo channel winch pilot deck lamp dock mooring crane cabin.</p>
+		<p>Dock tide tar watch ledger salt gull lantern rudder current signal quay fog bell gull. Lantern signal quay crate keel channel crane ledger chandler slipway sail lamp crane pilot. Fender hawser cargo ledger fog gull pilot berth swell rudder ledger sail tar creel sail.</p>
+		<p>Cabin keel crate ferry tide rope buoy chart quay dock rudder barrel keel sail. Cabin cargo buoy tally net anchor tide anchor cabin harbour. Tar ledger bell deck barrel fender chandler tar cargo watch slipway.</p>
+		<p>Pitch current harbour bell channel crane cargo oak hawser creel fog signal shoal signal creel. Current berth swell watch mooring signal copper salt anchor. Berth chandler swell mast chart tide lamp fender rope winch keel hawser.</p>
+		<p>Mooring ledger ledger tally pitch hull pitch ferry net watch crate chandler brass. Hawser dock rudder bell chart brass cargo dock slipway berth tar net. Berth sail lamp anchor salt fog buoy deck tally mooring.</p>
+		<p>Lantern cabin winch dock pilot ferry pilot keel capstan. Slipway gull hawser anchor copper rudder net keel keel copper oak mast quay brass. Hull fog creel fog crate net watch hawser mast salt berth anchor.</p>
+		<p>Cabin rudder rope anchor winch fog chandler swell buoy. Breakwater watch salt current rudder chart current anchor crate. Lantern salt oak capstan keel ledger copper crate buoy tally tide.</p>
+		<p>Oak copper harbour tar deck cabin bell fender harbour swell. Buoy lamp chart bell anchor bell anchor rudder deck. Tally fender mooring copper deck capstan slipway lamp fender mast.</p>
+		<p>Lantern barrel fender chandler capstan copper slipway slipway rope brass tally. Sail slipway lantern net fender buoy ledger hull ledger dock sail crane creel quay fender. Pilot tar slipway crane channel rudder signal mooring net harbour slipway lamp chandler pitch.</p>
 	</main>
 }
