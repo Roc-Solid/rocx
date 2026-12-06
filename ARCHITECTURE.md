@@ -316,6 +316,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-205 The engine is built for speed in a browser, the rest of its host for size
 - D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share
 - D-221 A Roc crash in the browser tells the page, so an app's error reporting sees it
+- D-226 An app's browser wasm is split by page
 
 ### Components and signals (Solid 2.0)
 
@@ -350,7 +351,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 
 - D-018 Web platform: form actions (changed by D-030 and D-095)
 - D-030 Actions without a form, every submission, optimistic values
-- D-040 Client-side navigation (changed by D-086, D-095, D-119, D-158 and D-208)
+- D-040 Client-side navigation (changed by D-086, D-095, D-119, D-158, D-208 and D-226)
 - D-054 Solid Router's actions, createOptimistic, @solidjs/meta's head elements, form bodies in OpenAPI (changed by D-171)
 - D-086 Every link says where the page is; `<A>` is gone
 - D-095 A form to an endpoint is always sent with `fetch` (changed by D-118)
@@ -495,7 +496,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-069 CI on GitHub's Linux arm64 runners, with the fork's compiler published as binaries
 - D-073 A static copy of an app: `rocx build --static` (changed by D-172)
 - D-075 The runtime minified in what ships (changed by D-158)
-- D-078 A one-command install, and `rocx new` (changed by D-107)
+- D-078 A one-command install, and `rocx new` (changed by D-107 and D-226)
 - D-099 `rocx build --image`: a container image without a Dockerfile (changed by D-172)
 - D-104 A release's host has the app's database engine alone, and no debug info (changed by D-222)
 - D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps (changed by D-172)

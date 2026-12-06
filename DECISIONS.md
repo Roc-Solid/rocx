@@ -2309,9 +2309,11 @@ guess. **Reversible:** yes: `remote` and `local` without the reader read strings
 ## D-040 Client-side navigation
 
 **Status.** Changed by D-086 (2026-11-26: `<A>` is gone), D-095 (2026-11-26: every form to an
-endpoint is sent with `fetch`), D-119 (2026-11-27: what a navigation keeps follows its document) and
-D-158 (2026-11-29: navigation is rocx-engine's) and D-208 (2026-12-02: `Leave.retry!` takes `Force`
-or `AskAgain`, and `navigate_with!`'s options have defaults).
+endpoint is sent with `fetch`), D-119 (2026-11-27: what a navigation keeps follows its document),
+D-158 (2026-11-29: navigation is rocx-engine's), D-208 (2026-12-02: `Leave.retry!` takes `Force`
+or `AskAgain`, and `navigate_with!`'s options have defaults) and D-226 (2026-12-06: the browser of
+an app with two or more pages has no table of them; the server says whether a path is a page, and
+a page's document names the chunks of the wasm it loads).
 
 Accepted on 2026-11-23, with every recommendation of the design's §17 as the maintainer's answer:
 the page's own document (1a), plain `<a>` (2a), the old page kept until the document is in (3a), a
@@ -5022,7 +5024,8 @@ that checks permissions must use `user`, and one that records who did what `real
 
 ## D-078 A one-command install, and `rocx new`
 
-**Status.** Changed by D-107 (2026-11-26: `rocx build` is the release, into `dist/`).
+**Status.** Changed by D-107 (2026-11-26: `rocx build` is the release, into `dist/`) and D-226
+(2026-12-06: an archive carries a linker too, `bin/zig`, a third more to download).
 
 The first release waits on the maintainer (a LICENSE, the x86_64 compiler's publishing, the tag).
 The maintainer asked for both (2026-11-24, with sign-in, as three things together), and took the
@@ -14763,7 +14766,7 @@ rocx-cli/Release.roc's `expect`s: which names compress.
 
 ## D-226 An app's browser wasm is split by page
 
-**Status.** Proposed (2026-12-05).
+**Status.** Current (2026-12-06).
 
 The maintainer asked for this to be built, and set its frame: the box in the generated root, the
 split and rocx's own splitter land together, from one branch; what is split is the specialized
