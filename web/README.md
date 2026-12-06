@@ -1356,6 +1356,8 @@ carries), keeping the relocations its splitter reads:
   and at a first load the page stays as the server rendered it and the failure is said
   (`rocx:error`). Nothing waits for a chunk: a call through a place in the table whose chunk isn't
   in traps, and a trap inside a call into Roc is said as a crash is (`lateCall`).
+  A fetch the browser itself aborts, as it does when the page is left while its wasm is still on
+  the way, is no failure: the page's script ends there and says nothing.
 - The lines that do this are marked `//#split`, and `rocx build` leaves them out of the start.js
   of an app whose wasm is one file.
 

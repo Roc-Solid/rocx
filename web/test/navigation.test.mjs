@@ -1570,6 +1570,30 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		}
 	});
 
+	test("a page left while its wasm is on the way says nothing: the fetch the browser aborts is no failure", async () => {
+		const site = await navSite();
+		try {
+			// As a browser does when the page is left mid-load (Gecko: an AbortError): the wasm's
+			// fetch is aborted, here by the page's own stand-in, so the page stays to be asked.
+			const leaving = `${HEARD}
+				document.addEventListener("rocx:error", (event) => { window.failed = event.detail; });
+				const fetched = window.fetch;
+				window.fetch = (input, init) => (String(input?.url ?? input).includes("/rocx/app.wasm") ? ((window.aborted = true), Promise.reject(new DOMException("The operation was aborted.", "AbortError"))) : fetched(input, init));`;
+			const tab = await browser.page();
+			await tab.beforeEachDocument(leaving);
+			await tab.goto(`${site.url}/`);
+			await tab.wait("window.aborted", 8000);
+			// Long enough for a failure to have been said, had it been one.
+			await new Promise((resolve) => setTimeout(resolve, 600));
+			assert.equal(await tab.eval("window.failed === undefined && window.ready === undefined"), true, "no failure said, and nothing started");
+			assert.deepEqual(tab.errors, [], "nor an error of the page's");
+			assert.equal(await tab.eval("document.querySelector('footer.at').textContent"), "/", "the page as the server rendered it");
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
 	test("split: a chunk that can't be fetched is tried again; at a navigation the browser then loads the page; at a first load the page stays as the server rendered it, and the failure is said (rocx:error)", { skip: !root.split }, async () => {
 		const site = await navSite();
 		try {

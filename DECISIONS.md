@@ -15080,7 +15080,9 @@ run over each.
   each try of its document (D-040's three seconds); if it still can't, the browser loads the
   page, and on a first load the page stays as the server rendered it, with the failure said
   (`rocx:error`). The loader's lines are marked in engine.js and start.js (`//#split`), and an
-  app whose wasm is one file ships none of them (`Shake`).
+  app whose wasm is one file ships none of them (`Shake`). A fetch the browser itself aborts,
+  the page being left while its wasm is on the way, is no failure, and nothing is said (found
+  after landing: a test in Gecko met it on CI).
 - **A late call**, into a function whose chunk isn't in, traps: its place in the table is empty.
   The page side takes a trap inside a call into Roc, where the wasm is split, for that: the call
   ends as a crash ends one, the engine says it as it says a crash (D-221), and a test's strict

@@ -32,6 +32,10 @@ let runtime;
 try {
 	runtime = await Engine.load(wasm, { base: new URL("..", import.meta.url).pathname, chunks });
 } catch (error) {
+	// The page was left while its wasm was on the way: the browser aborted the fetch (Gecko rejects
+	// it with an AbortError; no fetch here has a signal of its own). Nothing went wrong, and there
+	// is nothing left to start, so this script ends here, saying nothing.
+	if (error?.name === "AbortError") await new Promise(() => {});
 	// The app's wasm, or one of the page's chunks, couldn't be had: the page stays as the server
 	// rendered it, and what went wrong is said (`rocx:error`, as the engine says an error).
 	document.dispatchEvent(new CustomEvent("rocx:error", { detail: { kind: "error", message: `rocx: the app's wasm couldn't be loaded: ${error?.message ?? error}` } }));
