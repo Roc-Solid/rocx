@@ -17,7 +17,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSyn
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { nativeTarget, roc, root, rocxBinary } from "./repo.mjs";
+import { nativeTarget, roc, root, rocxBinary, zig } from "./repo.mjs";
 
 const VERSION = "2026.11.25";
 const OTHER = "2026.11.26";
@@ -35,11 +35,13 @@ let rocx;
 
 /** A release folder of rocx `version` at `dir`, from this clone, as a release lays it out; the big
  * files (the compiler, the server's host) linked, not copied. Read-only, as an install is. */
-function makeRelease(dir, version) {
+function makeRelease(dir, version, { linker = true } = {}) {
 	mkdirSync(join(dir, "bin"), { recursive: true });
 	copyFileSync(rocxBinary(), join(dir, "bin", "rocx"));
 	spawnSync("chmod", ["+x", join(dir, "bin", "rocx")]);
 	symlinkSync(compiler, join(dir, "bin", "roc"));
+	// The linker a release carries (D-226): Zig's binary, which rocx links an app's browser wasm with.
+	if (linker) symlinkSync(zig() === "zig" ? realpathSync(spawnSync("which", ["zig"], { encoding: "utf8" }).stdout.trim()) : zig(), join(dir, "bin", "zig"));
 	const files = spawnSync("git", ["ls-files", "web/start.js", "web/engine.js", "web/platform", "server/platform", "packages", "templates/app"], { cwd: root, encoding: "utf8" }).stdout.split("\n");
 	for (const file of files.filter((file) => file && !/\/(example|test)\/|\.mjs$/.test(file))) {
 		mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -64,7 +66,7 @@ function makeRelease(dir, version) {
 
 /** A small app at `dir` whose `.rocx` links to `to` and whose `.rocx-version` says `version`: a
  * page, an endpoint, a module with an expect, and a package (crypto) through the link. */
-function makeApp(dir, { to, version = VERSION }) {
+function makeApp(dir, { to, version = VERSION, about = false }) {
 	const files = {
 		"main.roc": `app [program] { crypto: "./.rocx/packages/crypto/main.roc", pf: platform "./.rocx/server/platform/main.roc" }
 
@@ -108,6 +110,17 @@ get! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoi
 get! = |_| Ok(Greeting.text("endpoint"))
 `,
 		".rocx-version": `${version}\n`,
+		// Two more pages (`about`), each with prose of its own: an app with several pages has its
+		// browser wasm cut by page (D-226), and what only one page reaches, once it is more than a
+		// couple of kilobytes, is a chunk of that page's.
+		...(about
+			? Object.fromEntries(
+					["about", "terms"].map((name) => [
+						`routes/${name}/+page.rocx`,
+						`import pf.Html\nimport ../../Greeting\n\nview! = |_| <main><h1>${name}</h1><p>{Greeting.hex("${name}")}</p>${Array.from({ length: 60 }, (_, i) => `<p>${name} paragraph ${i}: ${Array.from({ length: 30 }, (_, j) => `${name}${i * 31 + j}`).join(" ")}</p>`).join("")}<a href="/">Home</a></main>\n`,
+					]),
+				)
+			: {}),
 	};
 	for (const [path, content] of Object.entries(files)) {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -231,8 +244,19 @@ test("an app with no main.roc gets one that names the platform through its link"
 	assert.match(readFileSync(join(app, "main.roc"), "utf8"), /pf: platform "\.\/\.rocx\/server\/platform\/main\.roc"/);
 });
 
+test("rocx build with no linker (an older release's layout, no bin/zig): an app with several pages isn't built, and the build says what is missing, before it builds anything", { skip }, () => {
+	const older = "2026.11.24";
+	const unlinked = makeRelease(join(work, `rocx-${older}`), older, { linker: false });
+	const app = makeApp(join(work, "unlinked"), { to: unlinked, version: older, about: true });
+	const built = bare(join(unlinked, "bin", "rocx"), ["build", "."], { cwd: app });
+	assert.equal(built.code, 1, built.said);
+	assert.match(built.said, /the app's browser wasm can't be linked: this rocx has no linker \(.*bin\/zig isn't there\)\. A release of rocx has one beside its compiler, bin\/zig: install this version again/);
+	assert.doesNotMatch(built.said, /server host|browser wasm ·/, "said before anything is built");
+	assert.ok(!existsSync(join(app, "dist")), "nothing built");
+});
+
 test("rocx build: the server and what it serves, which starts and answers", { skip }, async () => {
-	const app = makeApp(join(work, "released"), { to: release });
+	const app = makeApp(join(work, "released"), { to: release, about: true });
 	const built = bare(rocx, ["build", "."], { cwd: app });
 	assert.equal(built.code, 0, built.said);
 	assert.match(built.said, /dist\/server --static dist\/static/);
@@ -242,6 +266,18 @@ test("rocx build: the server and what it serves, which starts and answers", { sk
 	// Each file that compresses has a gzip copy beside it (D-225), and the build says what they save.
 	for (const file of ["app.wasm", "start.js"]) assert.ok(existsSync(join(dist, "static", "rocx", `${file}.gz`)), `${file}'s gzip copy`);
 	assert.match(built.said, /static · gzip · [\d.]+ [KM]?B → [\d.]+ [KM]?B/);
+	// The app has several pages: its browser wasm is cut by page (D-226), linked by the release's own
+	// linker (bin/zig; PATH has no other). Main, the chunks the manifest names, each with its gzip
+	// copy, and a line of the manifest for each page.
+	assert.match(built.said, /browser wasm · split · \d+ pages, \d+ chunks, main \d+ KB/);
+	const manifest = readFileSync(join(dist, "static", "rocx", "pages.txt"), "utf8").split("\n").slice(0, -1);
+	const named = [...new Set(manifest.flatMap((line) => line.split(" ").filter(Boolean)))];
+	assert.ok(manifest.length >= 2 && named.length > 0, `pages.txt: ${manifest.join(" | ")}`);
+	for (const name of named) {
+		assert.match(name, /^chunk-[0-9a-f]{16}$/);
+		assert.ok(existsSync(join(dist, "static", "rocx", `${name}.wasm`)) && existsSync(join(dist, "static", "rocx", `${name}.wasm.gz`)), `${name}.wasm and its gzip copy`);
+	}
+	assert.deepEqual(readdirSync(join(dist, "static", "rocx")).filter((file) => /^chunk-.*\.wasm$/.test(file)).sort(), named.map((name) => `${name}.wasm`).sort(), "no chunk no page loads");
 	// A directory that isn't a build of rocx's is never replaced.
 	mkdirSync(join(app, "kept"));
 	writeFileSync(join(app, "kept", "notes.txt"), "mine");

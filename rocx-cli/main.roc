@@ -419,6 +419,24 @@ call! = |name, args| {
 				Err(Failed(why)) => Err(Failed(Value.problem(why)))
 			}
 	}
+	# A browser's program linked by rocx with its relocations kept (`Static.linked!`, D-226), as the
+	# split reads it: the module's path. For the check that rocx's link and the compiler's own agree
+	# (test/link.test.mjs).
+	if name == "linked" {
+		asked = args.get(0) ?? Null
+		field = |key| Value.str(Value.field(asked, key))
+		rocx = Hosts.home!()
+		tools =
+			match Dev.tools!(rocx) {
+				Ok(found) => found
+				Err(Failed(why)) => return Err(Failed(Value.problem(why)))
+			}
+		return
+			match Static.linked!(tools, { program: field("program"), built_on: field("on"), own: Fs.join([rocx, "web", "platform", "main.roc"]), level: Value.str_or(Value.field(asked, "level"), "size"), out: "", scratch: field("scratch") }) {
+				Ok(made) => Ok(Text(made.linked))
+				Err(Failed(why)) => Err(Failed(Value.problem(why)))
+			}
+	}
 	if name == "build" {
 		arg = |i| args.get(i) ?? Null
 		options = arg(1)

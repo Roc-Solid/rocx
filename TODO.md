@@ -413,7 +413,10 @@ and what is parked, with why.
 - **A compiler pin bump is five steps by hand, three SHA-256s pasted** (`Justfile`'s
   `roc_fork_commit` and its hashes, `setup` and `release-compilers` each with the per-OS case): one
   small data file that `publish-roc-fork` writes and both read, and a `just pin-bump <commit>`
-  that ends with `just examples-release`. `just examples-release` could also run in CI nightly and
+  that ends with `just examples-release`. A sixth step since D-226: rocx links an app's browser
+  wasm itself, with a copy of the compiler's arguments (rocx-cli/Static.roc's `link_args`), so a
+  bump compares them with the new pin's `src/cli/linker.zig` (its wasm32 arm) and runs
+  `node --test test/link.test.mjs`, which fails when the two links differ in what a module shows. `just examples-release` could also run in CI nightly and
   on a push that moves the pin.
 
 ### Packages and examples

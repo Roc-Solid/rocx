@@ -207,7 +207,7 @@ them, what the build makes, and which decisions still hold.
 | `just prune [days]` | Frees the disk of build artifacts nothing wrote to for two days (or `days`): the Roc compiler's cache, Zig's in the fork's worktrees, old fork compilers in `.tools/`, cargo's targets in other worktrees. `just land` and `just setup` end with it |
 | `just next-decision` | The next free DECISIONS.md number, from master, every branch and every worktree (AGENTS.md says when to run it) |
 | `just decisions-index` | Writes ARCHITECTURE.md's "Which decisions hold" from DECISIONS.md's Status lines (`test/decisions.test.mjs`, in `just test-rocx`, fails when it is stale) |
-| `just release-hosts`, `release-compilers`, `release-pack`, `release-test` | A release of rocx, in `release/out/`: what is built per target, the fork's compilers, the archives with `install.sh`, and an install of them tested (the release workflow runs these) |
+| `just release-hosts`, `release-compilers`, `release-linkers`, `release-pack`, `release-test` | A release of rocx, in `release/out/`: what is built per target, the fork's compilers, Zig's binary for each archive (the linker an install cuts an app's wasm with, D-226), the archives with `install.sh`, and an install of them tested (the release workflow runs these) |
 | `just roc-fork-linux [arch]`, `just publish-roc-fork` | Cross-build the fork's compiler for Linux, and publish the compilers built here for `just setup` to download (maintainers, with the fork) |
 | `just rocx-bootstrap` | Builds `bin/rocx` from nothing, without Node (`just setup` runs it when needed) |
 | `just glue` | Regenerates the platforms' glue after a change to a platform's header |
@@ -630,8 +630,10 @@ prints in `roc_fork_sha256_<platform>` and, for the compiler built as wasm (the 
 
 **Releases** (`.github/workflows/release.yml`) run on a tag a maintainer pushes, a date
 (`v2026.11.25`). It builds what each target needs (`just release-hosts`, on Linux and on a Mac),
-packs the archives with the fork's compilers (`just release-compilers`, `just release-pack`; each
-archive has the platforms, the packages, their READMEs and `DECISIONS.md`, which they cite), and
+packs the archives with the fork's compilers and a linker each (`just release-compilers`, `just
+release-linkers`, `just release-pack`; each archive has the platforms, the packages, their READMEs
+and `DECISIONS.md`, which they cite, and `bin/zig`, its target's Zig binary, which an installed
+rocx links an app's browser wasm with to cut it by page, D-226), and
 writes the release's notes (`bin/rocx release-notes --version <v> --from <the tag before> --to
 <the tag>`: what an app may still have that rocx refuses now, with what to write instead, and the
 decisions made since the release before). It installs each archive and takes a first app to signed

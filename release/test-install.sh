@@ -95,6 +95,12 @@ sed 's/^/  | /' "$tmp/install.log"
 installed=$rocx_home/versions/$version
 [ "$(readlink "$rocx_home/current")" = "versions/$version" ] && pass "current points at versions/$version" || fail "current: $(readlink "$rocx_home/current" || echo none)"
 [ -x "$rocx_home/bin/rocx" ] && pass "bin/rocx runs from \$ROCX_HOME/bin" || fail "no \$ROCX_HOME/bin/rocx"
+# The linker (D-226): Zig's binary, which runs with nothing of Zig's beside it.
+if [ -x "$installed/bin/zig" ] && (cd "$tmp" && "$installed/bin/zig" wasm-ld --version 2>/dev/null | grep -q LLD); then
+	pass "bin/zig links: $("$installed/bin/zig" wasm-ld --version)"
+else
+	fail "no bin/zig in the install, or it doesn't run zig wasm-ld"
+fi
 expected=$(cat "$installed/VERSION" 2>/dev/null || echo "")
 case "$expected" in
 	"$version "[0-9a-f]*" rocx-fork-"*) pass "VERSION: $expected" ;;
@@ -218,6 +224,19 @@ if newcomer "$apps" new shop --db sqlite && [ -f "$apps/shop/.rocx-version" ] &&
 	done
 	if newcomer "$shop" build . --target "$target" && [ -x "$shop/dist/server" ]; then
 		pass "rocx build . ($target): dist/"
+		# The app has several pages, so its browser wasm is cut by page (D-226), linked by the
+		# install's own linker (bin/zig): main, a chunk at least, the manifest with a line a page,
+		# and each chunk a line names a file there.
+		split=$shop/dist/static/rocx
+		chunks=$(find "$split" -name 'chunk-*.wasm' | wc -l | tr -d ' ')
+		if grep -q "browser wasm · split · " "$tmp/newcomer.log" && [ -f "$split/app.wasm" ] && [ -f "$split/pages.txt" ] && [ "$chunks" -gt 0 ]; then
+			missing=""
+			for name in $(tr ' ' '\n' < "$split/pages.txt" | sort -u); do [ -f "$split/$name.wasm" ] || missing="$missing $name"; done
+			[ -z "$missing" ] && pass "the new app's wasm is split by page: $(wc -l < "$split/pages.txt" | tr -d ' ') pages, $chunks chunks" || fail "the manifest names chunks that aren't there:$missing"
+		else
+			sed 's/^/  | /' "$tmp/newcomer.log" >&2
+			fail "the new app's wasm isn't split by page (dist/static/rocx: $(ls "$split" 2>/dev/null | tr '\n' ' '))"
+		fi
 		(cd "$shop" && exec ./dist/server --port 0 --static dist/static --dev) 2> "$tmp/shop.log" &
 		app_pid=$!
 		url=""

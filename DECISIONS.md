@@ -14776,9 +14776,11 @@ never a wait.
 
 Their answers since, to what this entry asked of them: the two changes for a visitor below are
 accepted, with the fix that a link to what isn't a page runs nothing until it is followed; that a
-deploy changes most chunks' names is accepted; and what the splitter reads is still their choice
-to make, between the flag in the fork and shipping a linker with every release (Zig is 190 MB
-unpacked, against release archives of 101 to 115 MB), so the build's last step waits for it.
+deploy changes most chunks' names is accepted; and rocx ships a linker with every release, with
+no flag in the fork. A change to the fork is meant to be one upstream takes in the end, and a new
+flag would be a bet on that; a linker in the release needs nothing of upstream, now or later. The
+flag stays as a request to upstream (test/compiler-bugs/PROPOSAL.md, on branch `roc-proposal`
+as this is written): if it is ever taken, the linker in the release can go.
 
 Where a number below was measured, it was measured in a spike on 2026-12-05 (branch `wasm-split`,
 not on master: `spike/wasm-split/split3/results/`), with Binaryen's `wasm-split` and `wasm-opt`
@@ -14843,14 +14845,16 @@ document looks like.
 
 - (a) The module as the compiler links it, with its relocations kept: a build flag in the fork
   that passes `--emit-relocs` to the linker it already runs and leaves Binaryen's pass out (which
-  can't carry them).
+  can't carry them). Nothing more to ship; but a flag of rocx's own in the compiler, which
+  upstream may never take.
 - (b) The app's object from a copy of the platform whose wasm32 output is an archive, linked by
-  rocx with `zig wasm-ld --emit-relocs`. No compiler change, and what the spike did. But a release
-  of rocx carries no linker: only the compiler and the host's object.
+  rocx with `zig wasm-ld --emit-relocs`. No compiler change, and what the spike did. A release of
+  rocx carried no linker, only the compiler and the host's object: it carries one then, Zig's
+  binary (it links with nothing of Zig's `lib/` beside it: 190 MB unpacked, 33 MB with `xz -9`).
 - (c) No relocations: the references guessed from constants in code and data. The first spike
   did this in November; it missed calls and read garbage when data moved.
 
-**(a)**, which needs the pin to move; until then (b) works in a clone.
+**(b)**, the maintainer's choice: a linker in every release, and no flag in the fork.
 
 *Where the splitter lives.*
 
@@ -14998,13 +15002,19 @@ run over each.
   specialized build that fails, fails the build, with what the compiler said, as it does today:
   the browser's build has no boxy fallback, and none is added.
 - **Where the relocations come from** is one function, `Static.linked!` (rocx-cli), with one
-  implementation while the maintainer chooses between a flag in the fork and a linker shipped
-  with every release: in a clone of rocx, the app is built on a copy of the platform whose wasm32
-  output is an archive (the compiler then writes the host's object and the app's, unlinked), and
-  rocx links the two itself, with zig's wasm-ld, `--emit-relocs` and the arguments the compiler
-  gives its own link. That is one specialized build, not two. An installed rocx has no linker:
-  there the app's wasm is built in one file, from the paged root, and the build says so in a
-  line (`browser wasm · not split: …`). Either choice replaces that function alone.
+  implementation everywhere: the app is built on a copy of the platform whose wasm32 output is an
+  archive (the compiler then writes the host's object and the app's, unlinked), made in the
+  build's own folder, and rocx links the two itself, with Zig's wasm-ld and `--emit-relocs`. That
+  is one specialized build, not two. The linker is the Zig rocx finds: a clone's (the system's
+  when it is the pinned version, else `.tools/zig`), an installed version's own, `bin/zig`, beside
+  `bin/roc`. An install with none (an older release's layout) doesn't build an app with two or
+  more pages: it says what is missing, before it builds anything.
+- **The link's arguments are rocx's copy of the compiler's** (`Static.link_args`; the compiler's
+  are in the fork's `src/cli/linker.zig`, its wasm32 arm), but for `--emit-relocs`, and
+  `--strip-debug` where the compiler strips all. A copy can drift when the pin moves, so
+  test/link.test.mjs builds one app both ways and compares what can be compared: the exports,
+  the imports, the memory's and the table's sizes (the functions can't be counted against each
+  other, as the compiler's module has been through Binaryen; rocx's has no fewer).
 - **The planner.** The roots are the module's exports and every function of the host. An entry is
   a page's item of the list, with its static callable. Main is what the roots reach without
   passing an entry, and what every page reaches. Every other function and data object is in the
@@ -15136,6 +15146,8 @@ run over each.
   `Engine.pageOf(html)` (web/engine.js), for a browser's build rendering as the server does, which
   is given the number the server's document names; `browserProgram(client)` (test/repo.mjs).
 - The bootstrap tag's `data-page` and `data-chunks`; `rocx/pages.txt`; `rocx/chunk-<hash>.wasm`.
+- `bin/zig` in a release, and `just release-linkers`, which downloads the three a release carries
+  by the SHA-256s the Justfile pins (`zig_sha256_*`, which `just setup` checks its own against).
 - A line of `rocx build`, in its browser wasm's step: `✓ browser wasm · split · 72 pages, 25
   chunks, main 967 KB` (main's size as it is written, not compressed: the splitter has no
   compressor).
@@ -15183,6 +15195,10 @@ run over each.
   gains the loader where the app has pages to load: under 1 KB (the spike's, which also waited
   for late chunks, was 0.9 KB).
 - `cli/host` gets its first code beyond the platform's own: the bootstrap builds one more crate.
+- **A release is bigger to download.** Each archive carries its target's Zig binary as `bin/zig`:
+  190 MB unpacked beside a compiler of 268 MB, and 33 MB of the archive (`xz -9`), where the
+  archives were 101 to 115 MB: about 30% more (measured for arm64 macOS; the Linux binaries
+  aren't measured yet).
 
 **Not in it.** Splitting inside a page (`<Lazy>`). Layouts as separate downloads. Chunks named in
 the document's `<head>` for the browser to fetch before start.js runs. Option (c) of the page's

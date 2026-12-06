@@ -99,9 +99,8 @@ Hosts := [].{
 	## Justfile's `zig_version`, else the one `just setup` put in .tools.
 	zig! : Str => Str
 	zig! = |rocx| {
-		carried = Fs.join([rocx, "bin", "zig"])
-		if File.exists!(carried) and !Hosts.is_clone!(rocx) {
-			return carried
+		if !Hosts.is_clone!(rocx) {
+			return Fs.join([rocx, "bin", "zig"])
 		}
 		pinned =
 			Text.lines(Fs.read_or_empty!(Fs.join([rocx, "Justfile"])))

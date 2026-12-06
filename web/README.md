@@ -1334,8 +1334,9 @@ is `Generated/Root`. The paged root has no table of the app's pages:
   from each navigation's document (`nav::page_of`, in `commit`, before what reads the location runs
   again).
 
-**Its wasm is split by page** (D-226), by `rocx build` in a clone of rocx (an installed rocx has no
-linker to keep a build's relocations with yet, and builds it in one file; `rocx dev` always does):
+**Its wasm is split by page** (D-226), by `rocx build` (`rocx dev` builds it in one file). rocx
+links the app's wasm itself for that, with Zig's wasm-ld (a clone's Zig, or the `bin/zig` a release
+carries), keeping the relocations its splitter reads:
 
 - `rocx/app.wasm` is main: the engine, and what every page reaches. Beside it are chunks,
   `rocx/chunk-<16 hex digits>.wasm`, each the functions and data only some pages reach, named by
