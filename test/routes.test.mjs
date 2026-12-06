@@ -571,9 +571,12 @@ test("Routes answers whether a path is a page (D-226): a browser with no table o
 	// A dev build's stories are pages too.
 	const story = { file: "Counter.rocx", module_path: "Counter", component: "Counter", name: "At ten", def: "story_at_ten", line: 3, tested: false, id: "Counter/at-ten", alias: "StoryCounter" };
 	assert.match(routesModule(table, { sources, stories: [story] }), /\t\troute != "" and !Routes\.page_routes\.contains\(route\) and !path\.starts_with\("\/__rocx\/stories\/"\)\n/);
-	// An app of pages alone has nothing to say it of.
+	// An app of pages alone has nothing to say it of; and in an app of one page nothing asks (its
+	// browser's root has the table), so its router is what it was.
 	const pagesOnly = ["+page.rocx", "about/+page.rocx"];
 	assert.doesNotMatch(routesModule(routeTable(pagesOnly), { sources: new Map(pagesOnly.map((file) => [file, component()])) }), /asks_page|not_page|page_routes/);
+	const onePage = ["+page.rocx", "api/items/[id]/+server.roc"];
+	assert.doesNotMatch(routesModule(routeTable(onePage), { sources: new Map(onePage.map((file) => [file, file.endsWith("+server.roc") ? { view: null, meta: false, methods: ["get!"], middleware: null, docs: {} } : component()])) }), /asks_page|not_page|page_routes/);
 });
 
 test("routes: a +middleware.roc runs around every route file in its directory and below, outermost first; routes/'s is App's; a group adds nothing to the path (D-103)", () => {

@@ -15056,13 +15056,16 @@ run over each.
     table never asks: a phone's, a one-page app's.
   - What isn't a page answers with nothing else, before anything of it runs: 204,
     `x-rocx-page: none`, no body, `cache-control: no-store`. The router rocx writes says it for
-    the app's endpoints, before the endpoint and before the middleware of the folders it is in
+    the app's endpoints (in an app with two or more pages: a one-page app's router is what it
+    was, as nothing asks it), before the endpoint and before the middleware of the folders it is in
     (`Server.asks_page`, `Server.not_a_page`; a mounted tree's router for its own, behind the
     middleware of the folders the mount is in, which still decides first). The server's host
     says it for what it answers before the app: a plugin's file, a static file, its own paths.
     The engine then has the browser load the path, once, as the browser always did.
   - A page answers as ever, behind its middleware (a guard still refuses or redirects). A path
-    nothing has answers with the error page (404), which is the app's document.
+    nothing has answers with the error page (404), which is the app's document. A read a page
+    makes of an endpoint as it renders, answered in the process with the page's headers, is no
+    question: the header isn't passed on.
   - The page side remembers a path that is no page, for the tab and for this build
     (sessionStorage): a link to it is the browser's from then on, not asked about when the
     pointer rests on it again, and followed by the browser alone.

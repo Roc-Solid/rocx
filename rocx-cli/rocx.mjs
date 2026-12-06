@@ -108,7 +108,9 @@ export const viewProblems = (table, sources) => call("viewProblems", table, plai
 export const metaProblems = (table, sources) => call("metaProblems", table, plain(sources));
 export const middlewareProblems = (table, sources) => call("middlewareProblems", table, plain(sources));
 export const idleMiddlewares = (table) => call("idleMiddlewares", table);
-export const routesModule = (table, { sources, stories = null }) => call("routesModule", table, { sources: plain(sources), stories });
+// `asked`: whether a browser of the app's may ask if a path is a page (D-226), as rocx build says
+// for an app with two or more pages.
+export const routesModule = (table, { sources, stories = null, asked = table.pages.length >= 2 }) => call("routesModule", table, { sources: plain(sources), stories, asked });
 export const apiModule = (table, { sources, client = false, tags = [], title = "app", openapi = "" }) => call("apiModule", table, { sources: plain(sources), client, tags, title, openapi });
 export const handlersModule = (table, { sources }) => call("handlersModule", table, { sources: plain(sources) });
 export const contractProblems = (table, sources) => call("contractProblems", table, plain(sources));

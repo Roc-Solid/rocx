@@ -2015,9 +2015,11 @@ Routes := [].{
 			None => { file: "", kind: "server", parts: [], dirs: [], module_name: "", name: "", path: "", params: [], layouts: [] }
 		}
 
-	## `Generated/Routes.roc`: the answer to a request.
-	routes_module : Table, List(Source), [Some(List(Placed)), None] -> Str
-	routes_module = |table, sources, stories| {
+	## `Generated/Routes.roc`: the answer to a request. `asked`: whether a browser of the app's may
+	## ask if a path is a page (D-226): it does where the app has two or more pages, whose browser's
+	## root has no table of them. Then an endpoint's path answers the question before it runs.
+	routes_module : Table, List(Source), [Some(List(Placed)), None], Bool -> Str
+	routes_module = |table, sources, stories, asked_pages| {
 		pages = Routes.has_pages(table)
 		types = Routes.param_types(table, sources)
 		missing = if (pages) "if (wants_html) {\n\t\t\tRoutes.by_accept(Routes.page(404))\n\t\t} else {\n\t\t\tRoutes.by_accept(Routes.text(404, \"nothing at \${request.path}\"))\n\t\t}" else "Routes.text(404, \"nothing at \${request.path}\")"
@@ -2223,7 +2225,7 @@ Routes := [].{
 		# or its folders' middleware runs. After a mounted tree's paths, which its own router answers.
 		answering = table.paths.keep_if(answers)
 		has_others =
-			answering.any(
+			asked_pages and answering.any(
 				|at|
 					match at.page {
 						Some(_) => Bool.False
@@ -3722,9 +3724,9 @@ Routes := [].{
 	## A tree's `Generated/<Tree>/Routes.roc`: `routes_module`'s for its table, its pages rendered by the
 	## app's `Root` (which renders the tree's, by the path), so the server's render and the browser's
 	## hydration go one way.
-	tree_routes_module : Tree -> Str
-	tree_routes_module = |tree|
-		Routes.routes_module(tree.table, tree.sources, None)
+	tree_routes_module : Tree, Bool -> Str
+	tree_routes_module = |tree, asked_pages|
+		Routes.routes_module(tree.table, tree.sources, None, asked_pages)
 			.replace_first("\nimport ${Routes.root_name}\n", "\nimport ../${Routes.root_name}\n")
 			.replace_first("## Written by rocx build from the app's routes/", "## Written by rocx build from the tree routes/${tree.mount.file} mounts")
 
@@ -4815,7 +4817,7 @@ Routes := [].{
 						Array(list) => Some(list.map(Routes.placed_from))
 						_ => None
 					}
-				Ok(Text(Routes.routes_module(table, Routes.sources_from(option("sources")), stories)))
+				Ok(Text(Routes.routes_module(table, Routes.sources_from(option("sources")), stories, Value.bool_or(option("asked"), Bool.False))))
 			}
 			"apiModule" => {
 				table = Routes.table_from(arg(0))?

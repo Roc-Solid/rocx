@@ -500,7 +500,7 @@ Build := [].{
 					},
 			)
 			modules_written =
-				[{ name: "Routes", content: Routes.routes_module(table, sources, placed) }]
+				[{ name: "Routes", content: Routes.routes_module(table, sources, placed, numbered) }]
 					.concat(stories_page)
 					.concat([{ name: "Paths", content: Routes.paths_module(table, sources) }, { name: "Styles", content: Build.styles_module(css, sheet) }])
 					.concat(api)
@@ -548,7 +548,7 @@ Build := [].{
 								Ok(found) => Build.styles_module(found.css, found.sheet)
 								Err(_) => Build.styles_module("", None)
 							}
-						[{ name: in_tree("Routes"), content: Routes.tree_routes_module(tree) }, { name: in_tree("Paths"), content: Routes.paths_module(tree.table, tree.sources) }, { name: in_tree("Mount"), content: Routes.mount_module(tree) }, { name: in_tree("Styles"), content: styled }]
+						[{ name: in_tree("Routes"), content: Routes.tree_routes_module(tree, numbered) }, { name: in_tree("Paths"), content: Routes.paths_module(tree.table, tree.sources) }, { name: in_tree("Mount"), content: Routes.mount_module(tree) }, { name: in_tree("Styles"), content: styled }]
 							.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], tree_told(tree)) }] else [])
 							.concat(if (served) [{ name: in_tree("Api"), content: Routes.api_module(tree.table, tree.sources, { client: Bool.False, tags: [], title, openapi: "" }) }, { name: in_tree("Handlers"), content: Routes.handlers_module(tree.table, tree.sources) }] else [])
 					},
