@@ -412,6 +412,11 @@ describe("an app of components", { skip: appSkip }, () => {
 		const asked = await ask("/links");
 		assert.deepEqual([asked.status, asked.page, Engine.pageOf(asked.body)], [200, null, numberOf(generatedRoot, "PageLinks")], "a page: its document, as ever");
 		assert.equal((await ask("/members")).status, 401, "a page behind a folder's middleware: the middleware decides, as ever");
+		// A page that reads an endpoint as it renders: the read, answered in-process with the page's
+		// headers, is no question, so the endpoint answers it.
+		const asking = await ask("/members", { headers: { cookie: "member=Ada" } });
+		assert.equal(asking.status, 200);
+		assert.match(asking.body, /<p class="who"><!--x-->Welcome, Ada<!--\/x--><\/p>/, "the page's own read of its endpoint is answered, not told it is no page");
 		const nothing = await ask("/nope");
 		assert.deepEqual([nothing.status, nothing.page, /<h1>404<\/h1>/.test(nothing.body), Engine.pageOf(nothing.body)], [404, null, true, null], "a path nothing has: the error page, which names no page");
 		assert.equal((await fetch(`${server.url}/api/hit`, { headers: { "x-rocx-navigate": "1" } })).status, 200, "without the question (a root with the table never asks), the endpoint answers, as ever");

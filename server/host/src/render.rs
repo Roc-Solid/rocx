@@ -218,10 +218,13 @@ fn in_process(
                 .trim()
                 .to_ascii_lowercase();
             // Its own: what it accepts and sends. The page's conditions and range are the page's,
-            // not its data's (a 304 or a 206 isn't an answer to read).
+            // not its data's (a 304 or a 206 isn't an answer to read), and so is the browser's
+            // question whether the page's path is a page (`x-rocx-page`, D-226): a read of an
+            // endpoint is no question, and would be answered as one (204, nothing).
             !matches!(
                 header.as_str(),
                 "accept"
+                    | "x-rocx-page"
                     | "content-type"
                     | "content-length"
                     | "transfer-encoding"
