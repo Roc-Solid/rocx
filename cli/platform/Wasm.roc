@@ -3,6 +3,7 @@ import Host
 ## An app's browser wasm, cut by page (D-226): the splitter (`split/`, a crate of rocx's own) in
 ## the host.
 Wasm := [].{
+
 	## What a split made: how many pages the module has, how many chunks they load between them,
 	## and the bytes of main and of the chunks together.
 	Made : { pages : U64, chunks : U64, main : U64, moved : U64 }
