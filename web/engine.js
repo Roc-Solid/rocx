@@ -311,15 +311,16 @@ export class Engine {
 	}
 
 	/**
-	 * A call that trapped where the app's wasm is split by page (D-226): into a function of a chunk
-	 * that isn't loaded, whose place in main's table is empty. A page's chunks are all in before the
-	 * page runs, so this is a bug in rocx, or a document that named the wrong chunks. Nothing waits
-	 * for a chunk: the call ends as a crash ends one, which the engine says as it says a crash
-	 * (`rocx:error`, D-221), and a strict page (the tests') throws.
+	 * A call into Roc that trapped where the app's wasm is split by page (D-226): what a call into a
+	 * chunk that isn't loaded comes to, its place in main's table empty and its data's memory still
+	 * zero (an empty table entry, or an address out of bounds). A page's chunks are all in before
+	 * the page runs, so this is a bug in rocx, or a document that named the wrong chunks. Nothing
+	 * waits for a chunk: the call ends as a crash ends one, which the engine says as it says a
+	 * crash (`rocx:error`, D-221), and a strict page (the tests') throws.
 	 */
 	lateCall(error) {
-		if (!this.chunks || !(error instanceof WebAssembly.RuntimeError) || !/null function|indirect call to null|null table entry/i.test(error.message)) return false;
-		const message = `rocx: a call into a part of the app's wasm that isn't loaded (${error.message}): the page's document named no chunk that has it`;
+		if (!this.chunks || !(error instanceof WebAssembly.RuntimeError)) return false;
+		const message = `rocx: the app's wasm trapped (${error.message}). It is split by page, and a call into a part of it that isn't loaded ends so: the page's document named no chunk that has it`;
 		if (this.strict) throw new Error(message);
 		console.error(message);
 		return true;

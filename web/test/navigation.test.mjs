@@ -12,7 +12,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +55,11 @@ if (!skip) {
 	// builds and navigates by with the same engine: here in a browser's.
 	const tabled = join(out, "nav-client", "main.roc");
 	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav-tabled.wasm")}`, ...renderBuildFlags(tabled, platform), tabled]);
+	// And the paged root's wasm cut by page (D-226), as rocx build cuts an app's (`rocx internal`'s
+	// `split`, on the tests' platform): main (app.wasm), the chunks and the manifest, in nav-split/.
+	rmSync(join(out, "nav-split"), { recursive: true, force: true });
+	const cut = spawnSync(rocxBinary(), ["internal"], { cwd: root, encoding: "utf8", env: { ...process.env, ROC: roc }, input: JSON.stringify({ fn: "split", args: [{ program, on: platform, out: join(out, "nav-split"), scratch: join(out, "nav-split-scratch"), level: "size" }] }) });
+	if (cut.status !== 0 || JSON.parse(cut.stdout).ok !== "cut") throw new Error(`the nav app's wasm wasn't cut by page:\n${cut.stdout}${cut.stderr}`);
 }
 
 /** The app's two roots, each a wasm the suite runs on (D-226). `paged`: what a browser gets, the
@@ -65,7 +70,17 @@ if (!skip) {
 const ROOTS = [
 	{ name: "the paged root", wasm: "nav.wasm", paged: true },
 	{ name: "the root with the table", wasm: "nav-tabled.wasm", paged: false },
+	// The paged root again, its wasm cut by page: each document names its page's chunks, as a server
+	// writes them from the manifest, and the page side has them in before the page runs.
+	{ name: "the paged root, its wasm split by page", split: "nav-split", paged: true },
 ];
+
+/** The split's manifest (nav-split/pages.txt): line N the chunks page N loads beside main. */
+const MANIFEST = skip ? [] : readFileSync(join(out, "nav-split", "pages.txt"), "utf8").split("\n");
+
+/** The number of a page of the nav app, by its route's tag in Generated/Root (`PageA`): what its
+ * document's bootstrap says (`data-page`), and its line of the manifest. */
+const numberOf = (tag) => Number(new RegExp(`^\\t\\t\\t${tag}(?:\\(_\\))? => (\\d+)$`, "m").exec(readFileSync(join(here, "nav", "Generated", "Root.roc"), "utf8"))[1]);
 
 /** A machine slower than the ones these are measured on says so by ROCX_TIME_SCALE (CI sets 3):
  * the waits here, and the runtime's rest before a hover prefetches (`Engine.REST`, 65 ms, in
@@ -139,17 +154,19 @@ function liveServer() {
  * its note: `away` with a redirect to A (`x-rocx-redirect`), `refuse` with a 409, any other with
  * itself; one to `/nowhere`, a path no endpoint has, with a 303 to A, as a browser's post gets.
  */
-async function siteOf({ base = "/", wasm = "nav.wasm" } = {}) {
+async function siteOf({ base = "/", wasm = "nav.wasm", split = null } = {}) {
 	const server = await Engine.load(readFileSync(join(out, "nav-server.wasm")));
 	const dir = mkdtempSync(join(tmpdir(), "rocx-nav-"));
 	const files = join(dir, base, "rocx");
 	mkdirSync(files, { recursive: true });
 	cpSync(join(web, "start.js"), join(files, "start.js"));
 	cpSync(join(web, "engine.js"), join(files, "engine.js"));
-	cpSync(join(out, wasm), join(files, "app.wasm"));
+	// One wasm; or main and the chunks beside it, the manifest left out (a server reads it, no page).
+	if (split) for (const name of readdirSync(join(out, split))) if (name.endsWith(".wasm")) cpSync(join(out, split, name), join(files, name));
+	if (!split) cpSync(join(out, wasm), join(files, "app.wasm"));
 	// The links stay where they are as the page scrolls, so a click on one doesn't scroll it.
 	writeFileSync(join(dir, base, "nav.css"), "nav { position: fixed; top: 0; right: 0; width: 12em; font-size: 8px } .tall { height: 3000px } .progress.on { height: 2px; background: blue }");
-	const site = { asked: [], posted: [], rules: {}, held: {}, live: liveServer(), base, dir: join(dir, base), regionsRead: false, renders: 0 };
+	const site = { asked: [], posted: [], rules: {}, files: {}, held: {}, live: liveServer(), base, dir: join(dir, base), regionsRead: false, renders: 0 };
 	// Who is here, as the server says it to a request: the `who` cookie a submission's redirect sets
 	// (D-117), "nobody" without one. A page's document carries it as the layout's answer.
 	const whoOf = (request) => /(?:^|; )who=([^;]*)/.exec(request?.headers?.cookie ?? "")?.[1] ?? "nobody";
@@ -159,6 +176,8 @@ async function siteOf({ base = "/", wasm = "nav.wasm" } = {}) {
 		// The layout's region as one that read the server's data (D-120: `<!--nohydration:read-->`), what
 		// it says changing with each render.
 		if (site.regionsRead) rendered = rendered.replace("<!--nohydration-->", "<!--nohydration:read-->").replace('<p class="note">', `<p class="note">(${++site.renders}) `);
+		// The page's chunks, as a server writes them beside its number from the split's manifest.
+		if (split) rendered = rendered.replace(/ data-page="(\d+)"/, (said, number) => `${said} data-chunks="${MANIFEST[number] ?? ""}"`);
 		return { status: server.status, html: underBase(rendered, base) };
 	};
 	const unbased = (path) => (base === "/" ? path : path === base.slice(0, -1) ? "/" : path.startsWith(base) ? `/${path.slice(base.length)}` : null);
@@ -199,6 +218,9 @@ async function siteOf({ base = "/", wasm = "nav.wasm" } = {}) {
 			const headers = { "content-type": "application/json", ...(note === "away" ? { "x-rocx-redirect": "/a" } : {}) };
 			return { status: 200, headers, body: JSON.stringify(note) };
 		}
+		// A file of the app's answered otherwise (`files[path]`: a chunk refused), else as it is.
+		const instead = site.files[at]?.(request);
+		if (instead) return instead;
 		if (at.startsWith("/rocx/") || at.endsWith(".css")) return null;
 		await site.held[at];
 		const ruled = site.rules[at]?.(request);
@@ -217,13 +239,13 @@ async function siteOf({ base = "/", wasm = "nav.wasm" } = {}) {
 	/** The documents asked for (not files or reads), as a navigation (`x-rocx-navigate: 1`), a
 	 * prefetch (`preload`) or a load. */
 	// D-158: start.js loads engine.js beside it here (rocx build joins them into one file).
-	site.documents = () => site.asked.filter(({ url }) => !/\/rocx\/(start\.js|engine\.js|app\.wasm|live)|\/api\/|\.css$/.test(url)).map(({ url, navigate }) => `${navigate === "preload" ? "preload" : navigate ? "navigate" : "load"} ${url}`);
+	site.documents = () => site.asked.filter(({ url }) => !/\/rocx\/(start\.js|engine\.js|app\.wasm|chunk-[0-9a-f]{16}\.wasm|live)|\/api\/|\.css$/.test(url)).map(({ url, navigate }) => `${navigate === "preload" ? "preload" : navigate ? "navigate" : "load"} ${url}`);
 	return site;
 }
 
 for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip, parallel: true }, (engine) => {
 	/** The app served, its browser's wasm this root's. */
-	const navSite = (options = {}) => siteOf({ ...options, wasm: root.wasm });
+	const navSite = (options = {}) => siteOf({ ...options, wasm: root.wasm, split: root.split ?? null });
 	let browser;
 	before(async () => {
 		browser = await launchEngine(engine);
@@ -299,7 +321,9 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')?.textContent === 'A'");
 			assert.equal(await kept(tab), true, "no load: the window is the same");
 			assert.deepEqual(site.documents(), ["navigate /a"], "its document, fetched once, as a navigation");
-			assert.deepEqual(site.asked.map(({ url }) => url).filter((url) => !url.includes("/rocx/live")), ["/a"], "and nothing else: its read came with it (A's channel aside)");
+			// (Where the wasm is split by page, A's own chunks too, the ones the home page hadn't.)
+			const own = root.split ? MANIFEST[numberOf("PageA")].split(" ").filter((name) => name && !MANIFEST[numberOf("PageRoot")].split(" ").includes(name)).map((name) => `/rocx/${name}.wasm`) : [];
+			assert.deepEqual(site.asked.map(({ url }) => url).filter((url) => !url.includes("/rocx/live")), ["/a", ...own], "and nothing else: its read came with it (A's channel aside)");
 			assert.equal(await tab.eval("history.length - window.entries"), 1, "an entry pushed");
 			await tab.wait("window.heard.includes('navigated /a')");
 			assert.deepEqual(await tab.eval("window.heard"), ["navigate /a", "navigated /a"]);
@@ -1467,6 +1491,119 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			assert.equal(await stops(), false);
 			assert.deepEqual(tab.errors, []);
 			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	// ---- A wasm split by page (D-226): what only the split root does ----
+
+	/** A page whose own chunk the home page doesn't load: its link in the layout, its path, and the
+	 * chunk. (A page all of whose code is the home page's too has none: it tests nothing here.) */
+	const apart = () => {
+		const home = new Set(MANIFEST[numberOf("PageRoot")].split(" "));
+		for (const [tag, link, path, shown] of [["PageA", ".to-a", "/a", ".a h1"], ["PageGuarded", ".to-guarded", "/guarded", ".guarded h1"], ["PageEditor", ".to-editor", "/editor", ".editor"], ["PageItemsId", ".to-item", "/items/7", ".item h1"]]) {
+			const own = MANIFEST[numberOf(tag)].split(" ").filter((name) => name && !home.has(name));
+			if (own.length) return { link, path, shown, chunk: own[0], all: MANIFEST[numberOf(tag)] };
+		}
+		throw new Error(`no page linked from the layout has a chunk of its own: ${MANIFEST.join(" | ")}`);
+	};
+	const chunkRequests = (site, chunk) => site.asked.filter(({ url }) => url.endsWith(`/rocx/${chunk}.wasm`)).length;
+
+	test("split: a page hydrates from main and the chunks its document names, asked for together; a navigation's chunks are in before its page is, a prefetch's ahead, each asked for once", { skip: !root.split }, async () => {
+		const site = await navSite();
+		try {
+			const page = apart();
+			const tab = await open(site, "/");
+			const home = MANIFEST[numberOf("PageRoot")].split(" ").filter(Boolean);
+			assert.equal(await tab.eval("document.querySelector('script[data-rocx][data-chunks]').dataset.chunks"), home.join(" "), "the document names its page's chunks");
+			for (const name of home) assert.equal(chunkRequests(site, name), 1, `${name}: asked for once, with main`);
+			assert.equal(chunkRequests(site, page.chunk), 0, "another page's chunk isn't asked for");
+			// A link the pointer rests on: its document fetched ahead, and its chunks with it.
+			const { x, y } = await tab.eval(`(() => { const r = document.querySelector(${JSON.stringify(page.link)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+			await tab.moveTo(x, y);
+			await until(() => chunkRequests(site, page.chunk) === 1, 3000, "the page's chunk fetched ahead");
+			await tab.click(page.link);
+			await tab.wait(`location.pathname === ${JSON.stringify(page.path)} && document.querySelector(${JSON.stringify(page.shown)})`);
+			assert.equal(await kept(tab), true, "in place");
+			assert.equal(chunkRequests(site, page.chunk), 1, "asked for once: the click found it there");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("split: a chunk that can't be fetched is tried again; at a navigation the browser then loads the page; at a first load the page stays as the server rendered it, and the failure is said (rocx:error)", { skip: !root.split }, async () => {
+		const site = await navSite();
+		try {
+			const page = apart();
+			// Refused while the engine asks (each try of the document tries the chunk, and once more),
+			// and there once the browser loads the page.
+			let refusing = true;
+			site.files[`/rocx/${page.chunk}.wasm`] = () => (refusing ? { status: 503, body: "not now" } : null);
+			site.rules[page.path] = (request) => {
+				if (!request.headers["x-rocx-navigate"]) refusing = false;
+				return null;
+			};
+			const tab = await open(site, "/");
+			await tab.click(page.link);
+			// The document came, its chunk didn't: the browser loads the page, which finds the chunk.
+			await tab.wait(`location.pathname === ${JSON.stringify(page.path)} && window.mark === undefined && window.ready && document.querySelector(${JSON.stringify(page.shown)})`, 15000 * SCALE);
+			assert.ok(chunkRequests(site, page.chunk) >= 3, `tried, tried again, then asked for by the load: ${chunkRequests(site, page.chunk)}`);
+			assert.deepEqual(site.documents().filter((each) => each.startsWith("load")).slice(-1), [`load ${page.path}`], "the browser loaded the page");
+			await tab.close();
+			delete site.rules[page.path];
+			// A first load whose chunk can't be had at all: nothing hydrates, the server's page stays,
+			// and the failure is said.
+			site.files[`/rocx/${page.chunk}.wasm`] = () => ({ status: 503, body: "not at all" });
+			const first = await browser.page();
+			await first.beforeEachDocument(`${HEARD}\ndocument.addEventListener("rocx:error", (event) => { window.failed = event.detail; });`);
+			await first.goto(`${site.url}${page.path}`);
+			await first.wait("window.failed", 8000);
+			assert.equal(await first.eval("window.failed.kind"), "error");
+			assert.match(await first.eval("window.failed.message"), /the app's wasm couldn't be loaded/);
+			assert.equal(await first.eval("window.ready === undefined && document.querySelector('footer.at').textContent"), page.path, "the page as the server rendered it, not hydrated");
+			await first.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("split: a call into a function whose place in the table is empty (its chunk not in) traps: said as a crash is (rocx:error), a strict page throwing, and nothing waits for a chunk or asks for one", { skip: !root.split }, async () => {
+		const site = await navSite();
+		try {
+			const page = apart();
+			// The places in main's table a page's chunks fill, found by going there and back; then
+			// emptied, as they are before the chunks are in. (A document that named too few chunks would
+			// leave them so, and the chunks' data unwritten too, which reads as zeros: that no page runs
+			// before its chunks are in is what the loader and the split's proof are for.)
+			const emptied = async (tab) => {
+				await tab.eval(`(() => { const table = Object.values(window.ready.runtime.ex).find((each) => each instanceof WebAssembly.Table); window.filled = Array.from({ length: table.length }, (_, slot) => table.get(slot) !== null); })()`);
+				await tab.click(page.link);
+				await tab.wait(`location.pathname === ${JSON.stringify(page.path)} && document.querySelector(${JSON.stringify(page.shown)})`);
+				await tab.click(".to-home");
+				await tab.wait("location.pathname === '/' && document.querySelector('.home h1')");
+				return tab.eval(`(() => { const table = Object.values(window.ready.runtime.ex).find((each) => each instanceof WebAssembly.Table); let count = 0; for (let slot = 0; slot < table.length; slot++) if (table.get(slot) !== null && !window.filled[slot]) { table.set(slot, null); count++; } return count; })()`);
+			};
+			const loose = await browser.page();
+			await loose.beforeEachDocument(`${HEARD.replace("window.rocxStrict = true;", "")}\ndocument.addEventListener("rocx:error", (event) => { (window.faults ??= []).push(event.detail); });`);
+			await loose.goto(`${site.url}/`);
+			await loose.wait("window.ready", 5000);
+			assert.ok((await emptied(loose)) > 0, "the page's chunks filled places in the table");
+			const asked = chunkRequests(site, page.chunk);
+			await loose.click(page.link);
+			await loose.wait("(window.faults ?? []).some((fault) => fault.kind === 'crash')", 8000);
+			assert.ok(loose.console.some((entry) => entry.type === "error" && /the app's wasm trapped .*a call into a part of it that isn't loaded ends so/.test(entry.text)), `said on the console: ${JSON.stringify(loose.console.slice(-4))}`);
+			await sleep(300);
+			assert.equal(chunkRequests(site, page.chunk), asked, "no chunk is asked for: nothing waits for one");
+			await loose.close();
+			// A strict page (the tests'): the call throws.
+			const strict = await open(site, "/");
+			await emptied(strict);
+			await strict.click(page.link);
+			await until(async () => strict.errors.some((error) => /the app's wasm trapped .*a call into a part of it that isn't loaded ends so/.test(error)), 8000, "the strict page's error");
+			await strict.close();
 		} finally {
 			await site.close();
 		}

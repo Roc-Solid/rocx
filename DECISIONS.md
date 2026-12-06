@@ -15047,8 +15047,14 @@ run over each.
   can't be fetched is tried again as a document is (D-040); if it still can't, the browser loads
   the page, and on a first load the page stays as the server rendered it, with the failure said
   (`rocx:error`).
-- **A late call** traps, since the slot is empty. The engine reports it as it reports a crash
-  (D-221), and a test's strict page throws. Nothing waits for a chunk.
+- **A late call**, into a function whose chunk isn't in, traps: its place in the table is empty.
+  The page side takes a trap inside a call into Roc, where the wasm is split, for that: the call
+  ends as a crash ends one, the engine says it as it says a crash (D-221), and a test's strict
+  page throws. Nothing waits for a chunk. What a trap can't promise is the chunk's data: memory an
+  unloaded chunk would have written is still zero, and code that reads it before it calls
+  anything may go on with what it found (in a browser, a page whose document named too few chunks
+  rendered an empty level and trapped nowhere). That no page runs before its whole set is in is
+  the loader's doing and the proof's, not something a late call can be relied on to report.
 - **Asking whether a path is a page.** The table kept the engine from ever fetching what isn't a
   page: a link to an endpoint or a file was the browser's. With no table the engine can't tell,
   and it must not find out by fetching: it fetches a link ahead when the pointer rests on it, the
