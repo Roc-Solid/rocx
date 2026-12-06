@@ -95,8 +95,15 @@ Sidebar := [].{
 			overflow-y: auto;
 			padding: var(--space-7) 0;
 			scrollbar-width: thin;
+			/* Its scrollbar on the left, at the window's edge, not between the pages' names and the
+			   page: the box is laid out right to left, and each group left to right again. */
+			direction: rtl;
 			/* Held still while a navigation's page changes beside it (site.css, Page transitions). */
 			view-transition-name: site-sidebar;
+		}
+
+		.group {
+			direction: ltr;
 		}
 
 		ul {
@@ -166,6 +173,8 @@ Sidebar := [].{
 				padding: var(--space-4) 0 0;
 				overflow-x: auto;
 				scrollbar-width: none;
+				/* A row again, from the left. */
+				direction: ltr;
 				/* Above the page, it scrolls away with it, so it changes with it too. */
 				view-transition-name: none;
 			}
