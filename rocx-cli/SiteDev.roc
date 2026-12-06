@@ -160,6 +160,8 @@ SiteDev := [].{
 		Dev.web_host!(tools)?
 		wasm = Fs.join([out, "client", "static", "rocx", "app.wasm"])
 		Dev.roc_build!(tools, ["--target=wasm32", "--opt=dev", "--output=${wasm}.building", Build.browser_program!(Fs.join([out, "client"]))], "the browser's build")?
+		# One file: the chunks and the manifest the site's own build left here (D-226) go.
+		Build.unsplit!(Fs.dirname(wasm))
 		match Hosts.server_host!(rocx, tools.target) {
 			Ok({}) => {}
 			Err(Failed(message)) => return Err(Failed("${Text.trim_end(message)}\nrocx site: the server's host didn't build"))

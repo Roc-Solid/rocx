@@ -98,10 +98,38 @@ pub struct Done {
 }
 
 /// What the document needs of its server: its plugins' scripts (`<script>` tags, written as they
-/// are), and this run's version of the page's own files (D-148), if it has one (not under --dev).
+/// are), this run's version of the page's own files (D-148), if it has one (not under --dev), and
+/// the chunks of the app's wasm its pages load (D-226), if the wasm is split.
 pub struct Around<'a> {
     pub scripts: &'a str,
     pub version: Option<&'a str>,
+    pub chunks: Chunks<'a>,
+}
+
+/// The chunks of the app's wasm a page loads beside main (D-226), for its bootstrap's
+/// `data-chunks`: their names with a space between (`chunk-3f… chunk-9a…`), none of them for a
+/// page that loads main alone.
+#[derive(Clone, Copy)]
+pub enum Chunks<'a> {
+    /// The wasm is one file: no page says any.
+    Whole,
+    /// The split's manifest (`rocx/pages.txt`): line N is page N's, by the number the root said
+    /// (`Router.set_page!`). A document that names no page says none.
+    Manifest(&'a [String]),
+    /// This page's, given with the render (a browser's build rendering as the server does, the
+    /// tests': what the server's document said).
+    Given(&'a str),
+}
+
+impl<'a> Chunks<'a> {
+    /// What the document of page `page` says, if anything.
+    fn of(self, page: Option<u32>) -> Option<&'a str> {
+        match self {
+            Chunks::Whole => None,
+            Chunks::Manifest(lines) => lines.get(page? as usize).map(String::as_str),
+            Chunks::Given(chunks) => page.map(|_| chunks),
+        }
+    }
 }
 
 // ---- A render ----
@@ -517,10 +545,16 @@ fn attribute(name: &str, value: Option<&str>, out: &mut String) {
 
 // ---- The document around the markup ----
 
-/// The script that starts the browser's side of a page: with the build's id (`data-build`, D-040)
-/// and the page's number where the root said one (`data-page`, D-226) before its `src`, which names
-/// this run's version of the page's own files (D-148), but under --dev.
-fn start(build: Option<&str>, page: Option<u32>, version: Option<&str>) -> String {
+/// The script that starts the browser's side of a page: with the build's id (`data-build`, D-040),
+/// the page's number where the root said one (`data-page`, D-226) and, where the app's wasm is
+/// split, the chunks the page loads (`data-chunks`) before its `src`, which names this run's
+/// version of the page's own files (D-148), but under --dev.
+fn start(
+    build: Option<&str>,
+    page: Option<u32>,
+    chunks: Option<&str>,
+    version: Option<&str>,
+) -> String {
     let src = match version {
         Some(version) => format!("/rocx/start.js?v={version}"),
         None => "/rocx/start.js".to_string(),
@@ -533,7 +567,11 @@ fn start(build: Option<&str>, page: Option<u32>, version: Option<&str>) -> Strin
         Some(page) => format!(r#" data-page="{page}""#),
         None => String::new(),
     };
-    format!(r#"<script type="module" data-rocx{build}{page} src="{src}"></script>"#)
+    let chunks = match chunks {
+        Some(chunks) => format!(r#" data-chunks="{}""#, html::escaped(chunks)),
+        None => String::new(),
+    };
+    format!(r#"<script type="module" data-rocx{build}{page}{chunks} src="{src}"></script>"#)
 }
 
 /// The markup with a `<Title>`'s title first in its `<head>` (a `<title data-rocx>` before the
@@ -586,7 +624,7 @@ fn document(
         flash.map(flash_script).unwrap_or_default(),
         answers_script(answers),
         around.scripts,
-        start(build, page, around.version)
+        start(build, page, around.chunks.of(page), around.version)
     );
     match markup.rfind("</body>") {
         Some(at) => format!("{doctype}{}{scripts}{}", &markup[..at], &markup[at..]),
@@ -637,6 +675,33 @@ mod tests {
             answers_script(&[["GET /a".into(), String::new(), "{\"status\":200}".into()]]),
             "<script type=\"application/json\" class=\"rocx-answers\">[[\"GET /a\",\"\",\"{\\\"status\\\":200}\"]]</script>"
         );
+    }
+
+    #[test]
+    fn the_bootstrap_says_the_build_the_page_and_its_chunks() {
+        assert_eq!(
+            start(None, None, None, None),
+            r#"<script type="module" data-rocx src="/rocx/start.js"></script>"#
+        );
+        assert_eq!(
+            start(Some("ab12"), Some(17), Some("chunk-1 chunk-2"), Some("0f")),
+            r#"<script type="module" data-rocx data-build="ab12" data-page="17" data-chunks="chunk-1 chunk-2" src="/rocx/start.js?v=0f"></script>"#
+        );
+        // A page that loads main alone says so: no chunks, which isn't nothing said.
+        assert_eq!(
+            start(None, Some(0), Some(""), None),
+            r#"<script type="module" data-rocx data-page="0" data-chunks="" src="/rocx/start.js"></script>"#
+        );
+        let manifest = ["chunk-a".to_string(), String::new(), "chunk-a chunk-b".to_string()];
+        let split = Chunks::Manifest(&manifest);
+        assert_eq!(split.of(Some(0)), Some("chunk-a"));
+        assert_eq!(split.of(Some(1)), Some(""));
+        assert_eq!(split.of(Some(2)), Some("chunk-a chunk-b"));
+        assert_eq!(split.of(Some(3)), None, "a number the manifest has no line for");
+        assert_eq!(split.of(None), None, "a document that names no page says no chunks");
+        assert_eq!(Chunks::Whole.of(Some(0)), None, "one file");
+        assert_eq!(Chunks::Given("chunk-a").of(Some(4)), Some("chunk-a"));
+        assert_eq!(Chunks::Given("chunk-a").of(None), None);
     }
 
     #[test]

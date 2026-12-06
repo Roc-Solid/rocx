@@ -112,7 +112,11 @@ fn engine_crash(why: String) -> ! {
 pub fn render_page(page: roc::Page) -> Result<Rendered, Crash> {
     let here = hosted::asked().map(|asked| asked.target).unwrap_or_default();
     let scripts = crate::files::script_tags();
-    let around = Around { scripts: &scripts, version: crate::http::version() };
+    let around = Around {
+        scripts: &scripts,
+        version: crate::http::version(),
+        chunks: crate::http::chunks(),
+    };
     let platform: Rc<dyn Platform> = Rc::new(Server);
     let done =
         page.rendering(|| engine_server::render(platform, here, roc::page_box(&page), &around));

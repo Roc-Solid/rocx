@@ -33,7 +33,7 @@
 //   5. facts: what the wasm weighs, how long rendering a page takes in it; for the pages, in
 //      site/build/context.txt, which the server is started with
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
@@ -392,6 +392,9 @@ async function buildUnlocked({ log, compare, dev }) {
 	if (dev) {
 		buildWebHost();
 		wasm(browserProgram(client), appWasm, ["--opt=dev"]);
+		// One file: the chunks and the manifest the site's own build left there (D-226) go, so the
+		// server names no chunks for it.
+		for (const name of readdirSync(dirname(appWasm))) if (name === "pages.txt" || /^chunk-[0-9a-f]{16}\.wasm$/.test(name)) rmSync(join(dirname(appWasm), name));
 	} else browserHalf();
 	buildHost();
 	// Optimized, with boxy lowering, as every app's server (D-064).

@@ -681,6 +681,9 @@ Dev := [].{
 			# The browser's wasm is built from the paged root (D-226) where the app has two or more pages; a
 			# phone's from main.roc, whose root has the table.
 			Dev.roc_build!(a.tools, ["--target=wasm32", "--opt=${a.opt}", "--output=${wasm}.building", Build.browser_program!(a.client)], "the browser's build")?
+			# One file: what a release's build may have left here (its chunks and manifest) goes, so the
+			# server names no chunks for it.
+			Build.unsplit!(Fs.dirname(wasm))
 			$built = $built.append(wasm)
 			match a.phone {
 				On(phone) => Dev.phone_build!(phone, client_main, a.tools)?

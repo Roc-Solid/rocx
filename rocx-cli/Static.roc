@@ -226,7 +226,7 @@ Static := [].{
 		match cut {
 			Cut => {}
 			Whole => {
-				Static.unsplit!(Fs.dirname(wasm))
+				Build.unsplit!(Fs.dirname(wasm))
 				Static.browser_build!(tools, program, wasm, level, replaced)?
 			}
 		}
@@ -362,15 +362,6 @@ Static := [].{
 			Ok(line) => Text.trim(line).drop_prefix("${name}: ").drop_suffix(",")
 			Err(_) => ""
 		}
-
-	## What a split left in `dir` goes (another build's chunks and manifest): the wasm built next is
-	## one file, and the server must not name chunks for it.
-	unsplit! : Str => {}
-	unsplit! = |dir| {
-		for name in Fs.entries!(dir) {
-			if name == "pages.txt" or (name.starts_with("chunk-") and name.ends_with(".wasm")) {
-				Fs.delete!(Fs.join([dir, name]))
-			}
 		}
 		{}
 	}

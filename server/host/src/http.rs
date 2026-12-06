@@ -320,6 +320,7 @@ pub async fn serve(
         logging::listing("rocx server: links", &items);
     }
     set_version(&config);
+    set_manifest(&config);
     let config = Arc::new(config);
     let graceful = GracefulShutdown::new();
     loop {
@@ -705,6 +706,37 @@ static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new()
 /// This run's version (`VERSION`), once `serve` has worked it out.
 pub fn version() -> Option<&'static str> {
     VERSION.get().and_then(|version| version.as_deref())
+}
+
+/// The app's wasm's manifest, where the wasm is split by page (D-226): `rocx/pages.txt` as the
+/// server found it when it started, line N the chunks page N loads beside main. A page's bootstrap
+/// names them (`data-chunks`, by rocx-engine's `server::render`), by the number the page's root
+/// said. None where there is no such file: the wasm is one file.
+static MANIFEST: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
+
+/// Where the manifest is served from.
+const MANIFEST_PATH: &str = "/rocx/pages.txt";
+
+/// The chunks each page loads (`MANIFEST`), once `serve` has read it.
+pub fn chunks() -> rocx_engine::server::Chunks<'static> {
+    match MANIFEST.get().and_then(|manifest| manifest.as_deref()) {
+        Some(lines) => rocx_engine::server::Chunks::Manifest(lines),
+        None => rocx_engine::server::Chunks::Whole,
+    }
+}
+
+/// Reads `MANIFEST` from the files `config` serves; the first call's stays.
+pub fn set_manifest(config: &Config) {
+    let _ = MANIFEST.set(
+        file_at(config, MANIFEST_PATH)
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map(|text| manifest_of(&text)),
+    );
+}
+
+/// A manifest's lines: each page's chunk names, with one space between.
+fn manifest_of(text: &str) -> Vec<String> {
+    text.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect()
 }
 
 /// Works out `VERSION` from the files `config` serves; the first call's stays.

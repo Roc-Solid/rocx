@@ -41,6 +41,15 @@ Build := [].{
 	browser_program_name : Str
 	browser_program_name = "paged.roc"
 
+	## What a split left in `dir` goes (another build's chunks and manifest): the wasm built next is
+	## one file, and the server must not name chunks for it.
+	unsplit! : Str => {}
+	unsplit! = |dir| {
+		for name in Fs.entries!(dir) {
+			if name == "pages.txt" or (name.starts_with("chunk-") and name.ends_with(".wasm")) {
+				Fs.delete!(Fs.join([dir, name]))
+			}
+
 	## The program the browser's wasm is built from, in the browser's copy `client`: `paged.roc`
 	## where the app has two or more pages (D-226), else `main.roc` (which is there or not: an app
 	## of endpoints alone has neither).
