@@ -15207,8 +15207,32 @@ run over each.
   upstream (on branch `roc-proposal` as this is written). Until that changes, an app of several
   hundred pages can't be built for the browser on such a machine, split or not; whether rocx
   should build one boxy when asked is open.
-- **Never measured:** updates and memory (js-framework-benchmark), on a quiet machine; a
-  phone's browser; a slow network, where four files instead of one may matter either way.
+- **Updates and memory**, measured on 2026-12-06 with js-framework-benchmark's keyed table
+  (844e1db; Chrome 158 headless, an Apple M5 on mains, load 3.1 to 1.7; two rounds of 15, pooled).
+  Three builds of the same rows: the entry as it is (one page, one file), the same app with a
+  second page (so the table is behind the box, on the paged root, its own code in a chunk of
+  43 KB beside a main of 676), and the one-page entry built from master.
+
+  | | one page | two pages, split | one page, master |
+  |---|---|---|---|
+  | CPU, geometric mean of the nine operations | 23.6 ms | 23.8 ms | 23.7 ms |
+  | create 1,000 rows | 25.9 | 26.6 | 26.3 |
+  | replace 1,000 | 29.6 | 29.8 | 30.6 |
+  | update every tenth | 16.1 | 17.3 | 16.3 |
+  | swap two rows | 20.8 | 21.5 | 21.0 |
+  | create 10,000 | 276.3 | 278.8 | 272.7 |
+  | clear | 12.1 | 12.2 | 12.1 |
+  | memory when ready / with 1,000 rows | 0.8 / 2.9 MB | 1.0 / 3.0 MB | 0.8 / 2.8 MB |
+  | first paint | 75.0 ms | 83.5 ms | 78.3 ms |
+  | downloaded, compressed | 181.2 KB | 203.1 KB | 180.3 KB |
+
+  The split build is within 1% of the others on the operations, which is less than the two
+  identical one-page builds differ by on some rows: no cost shows. It holds 0.1 to 0.2 MB more,
+  and its first paint is 5 to 8 ms later, about the spread between rounds (69 to 90 ms). Its
+  22 KB more to download is what an app of two pages has and one of one page hasn't (the
+  engine's navigation, the loader), not the split's.
+- **Never measured:** a phone's browser; a slow network, where four files instead of one may
+  matter either way.
 - **In every app:** nothing in a one-page app's wasm: its root neither says nor asks a page's
   number, so the linker keeps neither hosted function, and what reads a navigation's document
   for one is in the host's `nav` feature (D-087), which an app that doesn't navigate leaves out.

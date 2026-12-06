@@ -202,9 +202,8 @@ and what is parked, with why.
     layout, another stylesheet), which nothing does.
   - `rocx dev` builds one file, so only `rocx build` shows what a page loads; whether `rocx dev
     --opt size` should split too is open.
-  - Unmeasured until the maintainer says the machine is quiet: updates and memory in
-    js-framework-benchmark, split against unsplit; a phone's browser; a slow network, where four
-    files instead of one may matter either way.
+  - Unmeasured: a phone's browser; a slow network, where four files instead of one may matter
+    either way. (Updates and memory are measured: D-226's Costs.)
 - **The one engine's gaps (D-158; `spike/one-runtime/REPORT.md`, "The gaps"):** what they are is in
   the "Not yet" of `web/README.md` (the browser's download, its speed and memory, the files a
   handler is given) and of `server/README.md` (the server's render). The work on them:
