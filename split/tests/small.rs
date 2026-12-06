@@ -575,6 +575,43 @@ fn the_pages_are_found_by_the_list_in_its_order() {
     assert_eq!(failed, Error::Pages(Missing::Marker));
 }
 
+#[test]
+fn a_mounted_trees_pages_come_after_the_apps_own_by_their_lists_number() {
+    // The app's two pages, then a tree's two (from 2) and another's one (from 4), the lists made
+    // in another order than their numbers'.
+    let trees = |firsts: [usize; 2]| {
+        let mut fixture = two_pages();
+        let later = fixture.constant("tree page 4", 44);
+        fixture.tree_pages(&[later], firsts[1]);
+        let a = fixture.constant("tree page 2", 42);
+        let b = fixture.constant("tree page 3", 43);
+        fixture.tree_pages(&[a, b], firsts[0]);
+        fixture
+    };
+    let fixture = trees([2, 4]);
+    let (module, host) = fixture.build();
+    let read = Module::read(&module).expect("the module reads");
+    let host_functions = defined_functions(&host).expect("the host reads").into_iter().collect();
+    let graph = Graph::of(&read, &host_functions).expect("the graph");
+    let found = pages::listed(&read, &graph).expect("the pages");
+    let function = |name: &str| {
+        fixture.functions.iter().position(|function| function.name == name).expect(name) as u32
+    };
+    assert_eq!(found.len(), 5);
+    assert_eq!(
+        found.iter().map(|page| page.name.as_str()).collect::<Vec<_>>(),
+        ["0", "1", "2", "3", "4"]
+    );
+    for (number, name) in
+        ["page0", "page1", "tree page 2", "tree page 3", "tree page 4"].iter().enumerate()
+    {
+        assert!(found[number].entries.contains(&function(name)), "page {number} is {name}");
+    }
+    // A list whose number isn't where the lists before it end.
+    let (module, host) = trees([3, 5]).build();
+    assert_eq!(split_error(&module, &host), Error::Pages(Missing::Tree(3)));
+}
+
 fn split_error(module: &[u8], host: &[u8]) -> Error {
     match split(module, host, pages::listed, &exact()) {
         Ok(_) => panic!("it split"),

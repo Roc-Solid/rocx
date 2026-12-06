@@ -12,8 +12,6 @@ Splits a linked wasm module, its relocations kept (wasm-ld --emit-relocs), into 
 (main), <dir>/chunk-<hash>.wasm and <dir>/pages.txt (line N: page N's chunks).
 
   --host <host.wasm>   the host's object: its functions stay in main
-  --pages listed       the pages are found by the generated root's list (the default)
-  --pages marked       the pages are found by `rocx-chunk:<page>` strings (the spike's builds)
   --names              each file keeps its functions' names
   --smallest <bytes>   a chunk estimated to compress to less is merged (2048)
   --most <count>       the most chunks a page loads besides main (3)
@@ -33,7 +31,7 @@ fn args() -> Result<Args, String> {
     let mut module = None;
     let mut host = None;
     let mut out = None;
-    let mut find: pages::Finder = pages::listed;
+    let find: pages::Finder = pages::listed;
     let mut options = Options::default();
     let mut report = false;
     let mut given = std::env::args().skip(1);
@@ -42,13 +40,6 @@ fn args() -> Result<Args, String> {
         match arg.as_str() {
             "--host" => host = Some(PathBuf::from(value()?)),
             "--out" => out = Some(PathBuf::from(value()?)),
-            "--pages" => {
-                find = match value()?.as_str() {
-                    "listed" => pages::listed,
-                    "marked" => pages::marked,
-                    other => return Err(format!("--pages is listed or marked, not {other}")),
-                }
-            }
             "--names" => options.names = true,
             "--smallest" => {
                 options.rules.smallest =

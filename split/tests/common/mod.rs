@@ -242,6 +242,25 @@ impl Fixture {
         self.objects[LIST].parts = items;
     }
 
+    /// A mounted tree's pages (D-167), `starters`, in a list of their own after the app's: a static
+    /// callable for each, and a last item whose marker says the number of the list's first page.
+    pub fn tree_pages(&mut self, starters: &[u32], first: usize) {
+        let text = format!("{}{first}", rocx_split::pages::TREE_MARKER);
+        let marker =
+            self.object(&format!("tree marker {first}"), vec![Datum::Bytes(text.into_bytes())]);
+        let last = self.function(&format!("tree last {first}"), NO_ARGS, vec![Op::Addr(marker, 0)]);
+        let mut items = Vec::new();
+        for (number, starter) in starters.iter().chain([&last]).enumerate() {
+            items.push(Datum::Addr(
+                self.object(
+                    &format!("tree callable {first} {number}"),
+                    vec![Datum::Slot(*starter)],
+                ),
+            ));
+        }
+        self.object(&format!("tree list {first}"), items);
+    }
+
     /// The module, and the host's object (its functions' names in a symbol table).
     pub fn build(&self) -> (Vec<u8>, Vec<u8>) {
         let imported = self.imports.len() as u32;

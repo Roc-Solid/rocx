@@ -6,8 +6,7 @@
 mod common;
 
 use common::{invariants, node, run};
-use rocx_split::pages::Missing;
-use rocx_split::{Error, Options, pages, split};
+use rocx_split::{Options, pages, split};
 use std::path::{Path, PathBuf};
 
 /// The folders under `dir`, a few levels down, that hold an app's two files.
@@ -38,11 +37,7 @@ fn real_apps_split() {
     for app in found {
         let module = std::fs::read(app.join("relocs.wasm")).expect("the module");
         let host = std::fs::read(app.join("host.wasm")).expect("the host's object");
-        // By the generated root's list; by the spike's markers where the build has no list.
-        let find: pages::Finder = match split(&module, &host, pages::listed, &Options::default()) {
-            Err(Error::Pages(Missing::Marker)) => pages::marked,
-            _ => pages::listed,
-        };
+        let find: pages::Finder = pages::listed;
         let named = split(&module, &host, find, &Options { names: true, ..Options::default() });
         let named = named.unwrap_or_else(|error| panic!("{}: {error}", app.display()));
         invariants(&module, &named);

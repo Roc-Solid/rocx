@@ -469,9 +469,9 @@ test-server: server-host web-host
 
 # `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones' dev client
 # builds it (`dynamic`) and as the server renders with it (`server`), the hosts' (server/host and
-# cli/host: a test build leaves out the `main` each defines for Roc, and links with no app), and
-# rocx-native's (native/core: the phones' renderer and services), on this machine. No app, no Roc:
-# cargo alone.
+# cli/host: a test build leaves out the `main` each defines for Roc, and links with no app), the
+# splitter's (split/, D-226: on modules made for its tests), and rocx-native's (native/core: the
+# phones' renderer and services), on this machine. No app, no Roc: cargo alone.
 test-engine:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -480,6 +480,7 @@ test-engine:
     cargo test -q --manifest-path engine/Cargo.toml --features server
     cargo test -q --manifest-path server/host/Cargo.toml
     cargo test -q --manifest-path cli/host/Cargo.toml
+    cargo test -q --manifest-path split/Cargo.toml
     cargo test -q --manifest-path native/Cargo.toml -p rocx-native --features dynamic
 
 # Formats the Rust (rustfmt, by the settings in rustfmt.toml) of every crate: each of the Cargo
@@ -497,7 +498,7 @@ fmt-rust *args:
         cargo fmt --version >/dev/null 2>&1 || rustup component add rustfmt
     fi
     status=0
-    for dir in engine native server/host server/host/patches/iana-time-zone cli/host web/host web/memory server/test/wasm/module; do
+    for dir in engine native server/host server/host/patches/iana-time-zone cli/host split web/host web/memory server/test/wasm/module; do
         cargo fmt --manifest-path "$dir/Cargo.toml" {{ args }} || status=1
     done
     [ "$status" = 0 ] || [ "{{ args }}" != --check ] || echo "just fmt-rust: the Rust above isn't formatted: run \`just fmt-rust\`" >&2
@@ -507,7 +508,8 @@ fmt-rust *args:
 # crate, as each is built, its tests too. rocx-engine with the features
 # each host builds it with: the server's (`server`), the phones' dev client's (`dynamic`) and app's
 # (its defaults), and a browser's on wasm32 (every feature, none, and the tests' `render`); the
-# hosts: server/host with every database engine and with SQLite alone, cli/host, web/host on wasm32
+# hosts: server/host with every database engine and with SQLite alone, cli/host, the splitter
+# (split/), web/host on wasm32
 # with each set of its features, web/memory here and on wasm32; the phones' crates (native/) here,
 # and for Android (with its NDK) and the iOS simulator (on macOS) where rustup has their targets; and
 # server/test's wasm module. Each one a machine can't lint is skipped, and the run says so. Clippy is
@@ -562,6 +564,7 @@ lint-rust:
         "server/host|-|--all-targets"
         "server/host|-|--no-default-features"
         "cli/host|-|--all-targets"
+        "split|-|--all-targets"
         "web/memory|-|--all-targets"
         "web/memory|wasm32-unknown-unknown|"
         "web/host|wasm32-unknown-unknown|"

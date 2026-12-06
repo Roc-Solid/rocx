@@ -1,5 +1,5 @@
-//! Finding the app's pages in its module: for each page, in the route table's order, the nodes
-//! main only follows once the page's chunks are in (its entries).
+//! Finding the app's pages in its module: for each page, in the order of the pages' numbers, the
+//! nodes main only follows once the page's chunks are in (its entries).
 //!
 //! `listed` is the way a build of rocx's is read (D-226): the generated root has one list, a boxed
 //! function for each page, and the list's last item is a boxed function nothing calls whose body
@@ -8,9 +8,9 @@
 //! before it are the pages. A page's entries are its item's static callable and the function the
 //! callable names.
 //!
-//! `marked` reads the builds the spike made (branch `wasm-split`, `split-client.py`), whose pages
-//! each name a string of their own, `rocx-chunk:<page>`. It is here for trying the splitter until
-//! the generated root writes the list, and goes then.
+//! An app that mounts trees (D-167) has a list for each tree's root too, found the same way by
+//! `TREE_MARKER` and the number after it, which is the number of the list's first page: the
+//! tree's pages come after the app's own, in the order of those numbers.
 
 use crate::Error;
 use crate::graph::{Graph, How, Ref};
@@ -21,10 +21,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// wasm32), which the compiler would keep in the code as numbers instead of in the data.
 pub const MARKER: &str = "rocx:pages, and nothing after them";
 
+/// What the last item of a mounted tree's list names, before the number of the list's first
+/// page (`rocx:pages of a mounted tree, from 7`). No part of `MARKER`, nor `MARKER` of it.
+pub const TREE_MARKER: &str = "rocx:pages of a mounted tree, from ";
+
 /// One page of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
-    /// What to call it in a report: its marker's name in a spike's build, its number otherwise.
+    /// What to call it in a report: its number.
     pub name: String,
     /// The nodes that start it.
     pub entries: Vec<u32>,
@@ -45,28 +49,64 @@ pub enum Missing {
     List(usize),
     /// The list's item of this number isn't a static callable: it names no function.
     Item(usize),
+    /// A mounted tree's list says its first page has this number, and the lists before it end
+    /// at another: the numbers have a gap, or two lists say the same.
+    Tree(usize),
 }
 
 /// A way to find the pages.
 pub type Finder = fn(&Module, &Graph) -> Result<Vec<Page>, Error>;
 
-/// The pages of a module built from rocx's paged root, in the list's order.
+/// The pages of a module built from rocx's paged root, in the order of their numbers: the app's
+/// own list, then each mounted tree's.
 pub fn listed(module: &Module, graph: &Graph) -> Result<Vec<Page>, Error> {
     listed_by(module, graph, MARKER)
 }
 
-/// `listed`, by another marker string.
+/// `listed`, the app's own list by another marker string.
 pub fn listed_by(module: &Module, graph: &Graph, marker: &str) -> Result<Vec<Page>, Error> {
     let index = Index::of(graph);
     let holders: Vec<u32> = (graph.functions..graph.nodes() as u32)
         .filter(|node| find(graph.bytes(module, *node), marker.as_bytes()).is_some())
         .collect();
-    let marker = match holders[..] {
+    let own = match holders[..] {
         [] => return Err(Error::Pages(Missing::Marker)),
         [one] => one,
         _ => return Err(Error::Pages(Missing::Markers(holders.len()))),
     };
-    let functions = index.functions_above(graph, &[marker]);
+    let mut pages = list_ending(graph, &index, own, 0)?;
+    // The trees' lists, by the numbers their last items say.
+    let mut trees: Vec<(usize, u32)> = (graph.functions..graph.nodes() as u32)
+        .filter_map(|node| {
+            let bytes = graph.bytes(module, node);
+            let at = find(bytes, TREE_MARKER.as_bytes())? + TREE_MARKER.len();
+            let digits: String = bytes[at..]
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .map(|byte| *byte as char)
+                .collect();
+            Some((digits.parse().ok()?, node))
+        })
+        .collect();
+    trees.sort_unstable();
+    for (first, holder) in trees {
+        if first != pages.len() {
+            return Err(Error::Pages(Missing::Tree(first)));
+        }
+        pages.extend(list_ending(graph, &index, holder, first)?);
+    }
+    Ok(pages)
+}
+
+/// The pages of the list whose last item's function refers to the string in `holder`, numbered
+/// from `first`.
+fn list_ending(
+    graph: &Graph,
+    index: &Index,
+    holder: u32,
+    first: usize,
+) -> Result<Vec<Page>, Error> {
+    let functions = index.functions_above(graph, &[holder]);
     let [last] = functions[..] else {
         return Err(Error::Pages(Missing::Function(functions.len())));
     };
@@ -99,6 +139,7 @@ pub fn listed_by(module: &Module, graph: &Graph, marker: &str) -> Result<Vec<Pag
     found.reverse();
     let mut pages = Vec::new();
     for (number, item) in found.into_iter().enumerate() {
+        let number = first + number;
         let mut entries = vec![item];
         entries.extend(
             index
@@ -112,70 +153,6 @@ pub fn listed_by(module: &Module, graph: &Graph, marker: &str) -> Result<Vec<Pag
         entries.sort_unstable();
         entries.dedup();
         pages.push(Page { name: number.to_string(), entries });
-    }
-    Ok(pages)
-}
-
-/// The pages of a spike's build: each by the function that refers to its `rocx-chunk:<page>`
-/// string, with the static callables that hold that function's slot. In the order of the list that
-/// holds those callables' addresses when there is one (the spike's last phase), else by name.
-pub fn marked(module: &Module, graph: &Graph) -> Result<Vec<Page>, Error> {
-    const PREFIX: &[u8] = b"rocx-chunk:";
-    let index = Index::of(graph);
-    let mut pages: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
-    for node in graph.functions..graph.nodes() as u32 {
-        let bytes = graph.bytes(module, node);
-        let mut from = 0;
-        while let Some(found) = find(&bytes[from..], PREFIX) {
-            let at = from + found;
-            let name: String = bytes[at + PREFIX.len()..]
-                .iter()
-                .take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_')
-                .map(|byte| *byte as char)
-                .collect();
-            from = at + PREFIX.len();
-            // What refers to the string itself, not to a neighbour in the same object.
-            let near: Vec<&Ref> = index
-                .to(graph, node)
-                .filter(|reference| (at as i32 - 16..=at as i32).contains(&reference.within))
-                .collect();
-            let mut functions: Vec<u32> =
-                near.iter().filter_map(|r| r.from).filter(|n| graph.is_function(*n)).collect();
-            let data: Vec<u32> =
-                near.iter().filter_map(|r| r.from).filter(|n| !graph.is_function(*n)).collect();
-            functions.extend(index.functions_above(graph, &data));
-            pages.entry(name).or_default().extend(functions);
-        }
-    }
-    let mut pages: Vec<Page> = pages
-        .into_iter()
-        .map(|(name, functions)| {
-            let mut entries = functions.clone();
-            for function in &functions {
-                entries.extend(index.callables(graph, *function));
-            }
-            Page { name, entries: entries.into_iter().collect() }
-        })
-        .collect();
-    // The list, if there is one: the data object that holds the address of a callable of every
-    // page. Its order is the pages'.
-    let mut places: BTreeMap<u32, Vec<Option<u32>>> = BTreeMap::new();
-    for (number, page) in pages.iter().enumerate() {
-        for entry in page.entries.iter().filter(|entry| !graph.is_function(**entry)) {
-            for reference in index.to(graph, *entry).filter(|r| r.in_data && r.how == How::Address)
-            {
-                if let Some(list) = reference.from {
-                    let at = places.entry(list).or_insert_with(|| vec![None; pages.len()]);
-                    at[number] = Some(at[number].map_or(reference.at, |old| old.min(reference.at)));
-                }
-            }
-        }
-    }
-    let list = places.into_values().find(|at| at.iter().all(|at| at.is_some()));
-    if let Some(list) = list.filter(|_| pages.len() > 1) {
-        let mut order: Vec<usize> = (0..pages.len()).collect();
-        order.sort_by_key(|number| list[*number]);
-        pages = order.into_iter().map(|number| pages[number].clone()).collect();
     }
     Ok(pages)
 }
