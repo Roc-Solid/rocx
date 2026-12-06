@@ -15177,6 +15177,16 @@ run over each.
   first load 184.7, 185.5 and 188.8. The docs site: main 266.1 KB, the median first load 267.8,
   the heaviest 403.0, in 19 chunks. examples/journal: 245.5, 249.5 and 276.3. Every page of
   each, rendered from main and its own chunks alone, was the unsplit build's.
+- **What `rocx build` makes now** (the compiler's `--opt=size`, no Binaryen pass; brotli 11 and
+  gzip 9, each file alone; the one wasm is the same sources from the root with the table, on the
+  same host). The docs site, 72 pages in 25 chunks: main 248.2 KB with brotli, a first load 250.5
+  at the smallest, 261.8 at the median and 398.6 at the largest, where the one wasm is 647.9; with
+  gzip, which the server sends by itself (D-225), 344.9 at the median against 885.3. All 26 files:
+  719.7 KB with brotli. examples/plate, 11 pages in 14 chunks: main 230.8, a first load 255.2,
+  281.4 and 303.6 against 413.8 (gzip: 367.0 at the median against 593.9), all files 475.1.
+  examples/journal, 7 pages in 8 chunks: main 237.6, a first load 242.9, 247.5 and 274.3 against
+  284.6 (gzip: 323.5 against 376.2), all files 313.5. No page of the three loads more than three
+  chunks. examples/hello, one page: one file as before, 145.8.
 - **A deploy changes most chunks.** A chunk holds addresses and table slots as numbers, so a
   change that moves main's data or adds a function to it changes most chunks' bytes, and their
   names. Only a build of the same sources gives the same files.
