@@ -22,7 +22,21 @@ import { Engine } from "./engine.js";
 
 const version = new URL(import.meta.url).search;
 const wasm = fetch(new URL(`app.wasm${version}`, import.meta.url));
-const runtime = await Engine.load(wasm, { base: new URL("..", import.meta.url).pathname });
+let chunks = null;
+// An app whose wasm is split by page (D-226): app.wasm is main, and the server names the chunks //#split
+// this page loads on this script's tag (`data-chunks`). They are beside this file, each named by //#split
+// its bytes; asked for with main, and instantiated over it before the page hydrates. //#split
+const ofPage = document.querySelector("script[data-rocx][data-chunks]")?.dataset.chunks; //#split
+if (ofPage !== undefined) chunks = { names: ofPage.split(" ").filter(Boolean), url: (name) => new URL(`${name}.wasm`, import.meta.url) }; //#split
+let runtime;
+try {
+	runtime = await Engine.load(wasm, { base: new URL("..", import.meta.url).pathname, chunks });
+} catch (error) {
+	// The app's wasm, or one of the page's chunks, couldn't be had: the page stays as the server
+	// rendered it, and what went wrong is said (`rocx:error`, as the engine says an error).
+	document.dispatchEvent(new CustomEvent("rocx:error", { detail: { kind: "error", message: `rocx: the app's wasm couldn't be loaded: ${error?.message ?? error}` } }));
+	throw error;
+}
 const started = performance.now();
 let strict = globalThis.rocxStrict === true;
 try {

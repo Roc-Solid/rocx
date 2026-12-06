@@ -188,6 +188,14 @@ test("rocx generate --client --dev: the engine's page side as it is written, to 
 		assert.ok(readFileSync(join(dir, "dev", "static", "rocx", "start.js"), "utf8").startsWith(readFileSync(join(root, "web", "engine.js"), "utf8")));
 		assert.equal(generate("test/static/app", "--client", join(dir, "shipped")).status, 0);
 		assert.ok(readFileSync(join(dir, "shipped", "static", "rocx", "start.js")).length < readFileSync(join(root, "web", "engine.js")).length * 0.7);
+		// Both are one module, the engine's page side and the bootstrap after it: a name the bootstrap
+		// declares that the engine has too would be no module at all (and no page would hydrate).
+		for (const kind of ["dev", "shipped"]) {
+			const module = join(dir, `${kind}.mjs`);
+			writeFileSync(module, readFileSync(join(dir, kind, "static", "rocx", "start.js")));
+			const checked = spawnSync(process.execPath, ["--check", module], { encoding: "utf8" });
+			assert.equal(checked.status, 0, `${kind}: start.js parses: ${checked.stderr}`);
+		}
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

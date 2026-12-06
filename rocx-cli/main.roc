@@ -399,6 +399,26 @@ call! = |name, args| {
 				Err(Failed(why)) => Err(Failed(Value.problem(why)))
 			}
 	}
+	# A browser's program cut by page (`Static.split!`, D-226) as `browser` cuts an app's, on a
+	# platform the caller names (the tests': the host with its `render` feature) and into a folder it
+	# names: app.wasm (main), the chunks and pages.txt. Its answer says whether it was cut (`"cut"`)
+	# or is to be built whole (`"whole"`: nothing to move, or no linker here).
+	if name == "split" {
+		asked = args.get(0) ?? Null
+		field = |key| Value.str(Value.field(asked, key))
+		rocx = Hosts.home!()
+		tools =
+			match Dev.tools!(rocx) {
+				Ok(found) => found
+				Err(Failed(why)) => return Err(Failed(Value.problem(why)))
+			}
+		return
+			match Static.split!(tools, { program: field("program"), built_on: field("on"), own: Fs.join([rocx, "web", "platform", "main.roc"]), level: Value.str_or(Value.field(asked, "level"), "size"), out: field("out"), scratch: field("scratch") }) {
+				Ok(Cut) => Ok(Text("cut"))
+				Ok(Whole) => Ok(Text("whole"))
+				Err(Failed(why)) => Err(Failed(Value.problem(why)))
+			}
+	}
 	if name == "build" {
 		arg = |i| args.get(i) ?? Null
 		options = arg(1)

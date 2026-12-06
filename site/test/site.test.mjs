@@ -1847,7 +1847,7 @@ describe("the static build for GitHub Pages", { skip }, () => {
 			// byte for byte outside its <NoHydration>s, from the answers and regions it has
 			// (D-158: the build on the tests' platform, `renderWasm`).
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(html)[1]);
-			const rendered = runtime.renderToString({ path: route, answers, regions: Engine.regionsOf(html), scripts: SCRIPTS, version: Engine.versionOf(html), page: Engine.pageOf(html) }).html;
+			const rendered = runtime.renderToString({ path: route, answers, regions: Engine.regionsOf(html), scripts: SCRIPTS, version: Engine.versionOf(html), page: Engine.pageOf(html), chunks: Engine.chunksOf(html) }).html;
 			assert.equal(outsideRegions(rendered, (part) => underBase(part, "/rocx/")), html, `${route}, as files`);
 		}
 		const styles = await fetch(`${pages.url}/rocx/rocx/${sheet}`);
@@ -1949,7 +1949,7 @@ test("pages: the server renders each as the browser's build renders it, byte for
 	for (const [path, headers] of [...ROUTES.map((route) => [route, {}]), ["/nowhere", {}], ["/members", member]]) {
 		const page = await nativePage(site.url, path, headers);
 		assert.deepEqual(page.scripts, SCRIPTS, `${path}: the audio plugin's script, before start.js`);
-		const rendered = runtime.renderToString({ path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS, version: page.version, page: page.page });
+		const rendered = runtime.renderToString({ path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS, version: page.version, page: page.page, chunks: page.chunks });
 		assert.equal(rendered.html, page.html, path);
 		assert.equal(runtime.status, page.status, `${path}: its status`);
 	}

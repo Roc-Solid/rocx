@@ -362,9 +362,6 @@ Static := [].{
 			Ok(line) => Text.trim(line).drop_prefix("${name}: ").drop_suffix(",")
 			Err(_) => ""
 		}
-		}
-		{}
-	}
 
 	## The browser's wasm, at `level` (`size` for a release, D-111: `rocx build --opt` may say
 	## another) with its lambda sets specialized (smaller with brotli), on the platform `replaced`
@@ -375,7 +372,8 @@ Static := [].{
 
 	## start.js with only what the app's wasm reaches (`Shake`, D-087): web/engine.js's members no
 	## import the wasm has and no kept code names, and the lines of the features it doesn't use
-	## (`//#<feature>`), then web/start.js, minified as rocx build writes it.
+	## (`//#<feature>`), then web/start.js, minified as rocx build writes it. The loader of a wasm
+	## split by page (`//#split`, D-226) is kept where this build was split, and left out otherwise.
 	shake! : Str, Str, List(Str) => Try({}, [Failed(Str)])
 	shake! = |rocx, client, features| {
 		dir = Fs.join([client, "static", "rocx"])
@@ -389,15 +387,17 @@ Static := [].{
 				Ok(bytes) => bytes
 				Err(CantRead(why)) => return Err(Failed(why))
 			}
+		# The loader of a wasm split by page (D-226), where this build's is: its manifest is beside it.
+		used = if (File.exists!(Fs.join([dir, "pages.txt"]))) features.append(Shake.split) else features
 		shaken =
-			match Shake.runtime(engine, Shake.wasm_imports(wasm), features) {
+			match Shake.runtime(engine, Shake.wasm_imports(wasm), used) {
 				Ok(text) => text
 				Err(Unshaped(why)) => {
 					Term.note!("  rocx: the engine's page side ships whole, as it can't be read to leave out what the app doesn't use: ${why}")
 					engine
 				}
 			}
-		match File.write!(Fs.join([dir, "start.js"]), Minify.js(Build.start_js(shaken, Fs.read_or_empty!(Fs.join([rocx, "web", "start.js"]))))) {
+		match File.write!(Fs.join([dir, "start.js"]), Minify.js(Build.start_js(shaken, Shake.bootstrap(Fs.read_or_empty!(Fs.join([rocx, "web", "start.js"])), used)))) {
 			Ok({}) => Ok({})
 			Err(CantWrite(why)) => Err(Failed(why))
 		}

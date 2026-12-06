@@ -49,6 +49,9 @@ Build := [].{
 			if name == "pages.txt" or (name.starts_with("chunk-") and name.ends_with(".wasm")) {
 				Fs.delete!(Fs.join([dir, name]))
 			}
+		}
+		{}
+	}
 
 	## The program the browser's wasm is built from, in the browser's copy `client`: `paged.roc`
 	## where the app has two or more pages (D-226), else `main.roc` (which is there or not: an app

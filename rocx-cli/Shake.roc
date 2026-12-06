@@ -28,7 +28,20 @@ Shake := [].{
 	## where the app doesn't use it (`Static.features!` says which it does): the engine's (web/host's
 	## cargo features, the wasm built with the same).
 	features : List(Str)
-	features = ["live", "nav", "motion", "drag", "point", "frames", "forms", "files", "templates"]
+	features = ["live", "nav", "motion", "drag", "point", "frames", "forms", "files", "templates", Shake.split]
+
+	## The mark of the lines that load a wasm split by page (D-226: `… //#split`, in web/engine.js
+	## and in web/start.js): the page's chunks beside main, and a navigation's before its document.
+	## No feature of the host's: an app has them when its build was split (`Static.shake!`).
+	split : Str
+	split = "split"
+
+	## The bootstrap (web/start.js) without the lines of the features not in `used`.
+	bootstrap : Str, List(Str) -> Str
+	bootstrap = |whole, used| {
+		off = Shake.features.keep_if(|feature| !used.contains(feature)).map(|feature| "//#${feature}")
+		Str.join_with(whole.split_on("\n").keep_if(|line| !off.any(|mark| line.ends_with(mark))), "\n")
+	}
 
 	## The engine's page side without what the wasm, importing `imported`, never reaches, nor the
 	## lines of the features not in `used`; or why it can't be read.

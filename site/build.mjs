@@ -242,7 +242,8 @@ const MEASURED = "/";
  * The page at `path` as the site's server answers it, and what the browser's build needs to render
  * it the same way (decision D): the answers its reads got, what it has inside each
  * `<NoHydration>`, the plugins' scripts it loads (D-050), by URL, and which of the app's pages
- * it is (`page`: the number its bootstrap names, D-226, for the browser's paged root).
+ * it is (`page`: the number its bootstrap names, D-226, for the browser's paged root) and the
+ * chunks of the app's wasm it loads (`chunks`, as its bootstrap says them; null: one file).
  */
 export async function nativePage(url, path, headers = {}) {
 	const answered = await fetch(`${url}${path}`, { headers: { accept: "text/html", ...headers } });
@@ -251,24 +252,28 @@ export async function nativePage(url, path, headers = {}) {
 	const scripts = [...html.matchAll(/<script type="module" data-rocx src="([^"]*)"><\/script>/g)]
 		.map((tag) => tag[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"))
 		.filter((src) => !/^\/rocx\/start\.js(\?|$)/.test(src));
-	return { path, status: answered.status, html, answers: script ? JSON.parse(script[1]) : [], regions: Engine.regionsOf(html), scripts, version: Engine.versionOf(html), page: Engine.pageOf(html) };
+	return { path, status: answered.status, html, answers: script ? JSON.parse(script[1]) : [], regions: Engine.regionsOf(html), scripts, version: Engine.versionOf(html), page: Engine.pageOf(html), chunks: Engine.chunksOf(html) };
 }
 
 /** Sizes and timings of the browser's wasm, under `prefix`: rendering a page (`page`, as the
  * server answered it), as the server would, with the answers it recorded, runs every component and
  * every hole outside its `<NoHydration>`s once. */
-async function measureClient(wasm, prefix, page) {
+async function measureClient(wasm, prefix, page, chunks = []) {
 	// D-158: the wasm is rocx-engine linked with the site, which renders no HTML in Node
 	// (runtime.js's renderToString was the parity check; the server's own render is now the
 	// engine's). Timed: the engine's render of the page from its answers, with no DOM.
+	// A wasm split by page (D-226) is main and the chunks the page loads (`chunks`, their bytes):
+	// what the page downloads is all of them, each compressed on its own, as a server sends them.
+	const files = [wasm, ...chunks];
+	const sum = (size) => files.reduce((total, file) => total + size(file), 0);
 	const loading = performance.now();
-	const module = await WebAssembly.compile(wasm);
+	const [module, ...parts] = await Promise.all(files.map((file) => WebAssembly.compile(file)));
 	const compiled = performance.now() - loading;
-	const rendered = await Engine.renderTime(module, { path: page.path, answers: page.answers, page: page.page });
+	const rendered = await Engine.renderTime(module, { path: page.path, answers: page.answers, page: page.page, chunks: parts });
 	return {
-		[`${prefix}bytes`]: kb(wasm.length),
-		[`${prefix}gzip`]: kb(gzipSync(wasm, { level: 9 }).length),
-		[`${prefix}brotli`]: kb(brotli(wasm)),
+		[`${prefix}bytes`]: kb(sum((file) => file.length)),
+		[`${prefix}gzip`]: kb(sum((file) => gzipSync(file, { level: 9 }).length)),
+		[`${prefix}brotli`]: kb(sum((file) => brotli(file))),
 		[`${prefix}compile_ms`]: compiled.toFixed(1),
 		[`${prefix}render_us`]: rendered.toFixed(0),
 	};
@@ -290,7 +295,9 @@ async function measure({ compare }) {
 		await running.stop();
 	}
 	const facts = {
-		...(await measureClient(browser, "client_", page)),
+		// The front page's first load: main and, where the wasm is split by page, the chunks its
+		// document names.
+		...(await measureClient(browser, "client_", page, (page.chunks ?? "").split(" ").filter(Boolean).map((name) => readFileSync(join(clientStatic, "rocx", `${name}.wasm`))))),
 		runtime_bytes: kb(runtime.length),
 		runtime_gzip: kb(gzipSync(runtime, { level: 9 }).length),
 		server_bytes: kb(statSync(server).size),

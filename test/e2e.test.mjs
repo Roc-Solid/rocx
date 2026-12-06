@@ -485,7 +485,7 @@ describe("an app of components", { skip: appSkip }, () => {
 			assert.equal(Engine.regionsOf(native.html).length, regions, `${path}'s <NoHydration>s`);
 			// The browser's half has no table of the app's pages (D-226): it renders the page the native
 			// document names (`data-page`), and writes the number as the server did.
-			assert.equal(runtime.renderToString({ path, headers, answers, regions: Engine.regionsOf(native.html), version: Engine.versionOf(native.html), page: Engine.pageOf(native.html) }).html, native.html, path);
+			assert.equal(runtime.renderToString({ path, headers, answers, regions: Engine.regionsOf(native.html), version: Engine.versionOf(native.html), page: Engine.pageOf(native.html), chunks: Engine.chunksOf(native.html) }).html, native.html, path);
 			assert.equal(runtime.status, native.status, `${path}'s <HttpStatusCode>`);
 		}
 	});

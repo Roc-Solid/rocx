@@ -246,8 +246,11 @@ export class Engine {
 	 * engine's addresses are the app's own, made the site's here. `effects`: page functions for
 	 * `Browser.call!`, beside a plugin's on `window.rocxEffects`.
 	 */
-	static async load(source, { base = "/", effects = {}, asks = {} } = {}) {
+	static async load(source, { base = "/", effects = {}, asks = {}, chunks = null } = {}) {
 		const engine = new Engine({ base, effects, asks });
+		// A wasm split by page (D-226): the chunks this page loads are asked for at once, beside main.
+		let asked = [];
+		if (chunks) asked = engine.chunksAsked(chunks); //#split
 		const response = await source;
 		const imports = { env: engine.imports() };
 		const { instance, module } =
@@ -256,7 +259,75 @@ export class Engine {
 				: await WebAssembly.instantiate(response instanceof Response ? await response.arrayBuffer() : response, imports);
 		engine.ex = instance.exports;
 		engine.module = module;
+		await Promise.all(asked.map((name) => engine.chunk(name))); //#split
 		return engine;
+	}
+
+	/**
+	 * An app whose wasm is split by page (D-226): app.wasm is main, and beside it are chunks, each
+	 * the code and data only some pages reach. A page's document names the ones it loads (its
+	 * bootstrap's `data-chunks`, which the server wrote from the split's manifest). `names`: this
+	 * page's; `url`: a chunk's address by its name (beside start.js; a chunk is named by its bytes,
+	 * so a browser keeps it); or, in Node, `bytes`: a chunk's bytes by its name. Each is compiled as
+	 * it arrives (`chunkModule`) and instantiated over main's exports once main is there (`chunk`):
+	 * it writes its functions into main's table and its data into main's memory, where they were
+	 * before the split. No page runs before its chunks are in: this one hydrates after them, and a
+	 * navigation's document is given to the engine after its own (`pageFor`).
+	 */
+	chunksAsked({ names = [], url = null, bytes = null }) {
+		this.chunkSource = { url, bytes };
+		this.chunks = new Map();
+		this.chunkModules = new Map();
+		for (const name of names) this.chunkModule(name).catch(() => {});
+		return names;
+	}
+
+	/** A chunk's module, compiled: fetched once, and once more if that fails (a fetch that failed, or
+	 * an answer that isn't the file); one that still can't be had isn't kept, so it is asked for
+	 * again when a page next needs it. */
+	chunkModule(name) {
+		let compiling = this.chunkModules.get(name);
+		if (compiling) return compiling;
+		const once = async () => {
+			if (this.chunkSource.bytes) return WebAssembly.compile(this.chunkSource.bytes(name));
+			const response = await fetch(this.chunkSource.url(name));
+			if (!response.ok) throw new Error(`rocx: ${name}.wasm was answered ${response.status}`);
+			return response.headers.get("content-type")?.startsWith("application/wasm") ? WebAssembly.compileStreaming(response) : WebAssembly.compile(await response.arrayBuffer());
+		};
+		compiling = once().catch(() => once());
+		this.chunkModules.set(name, compiling);
+		compiling.catch(() => this.chunkModules.delete(name));
+		return compiling;
+	}
+
+	/** A chunk in, once: its module instantiated over main's exports (`{ main }`). */
+	chunk(name) {
+		let loading = this.chunks.get(name);
+		if (loading) return loading;
+		loading = this.chunkModule(name).then((module) => WebAssembly.instantiate(module, { main: this.ex })).then(() => {});
+		this.chunks.set(name, loading);
+		loading.catch(() => this.chunks.delete(name));
+		return loading;
+	}
+
+	/**
+	 * A call that trapped where the app's wasm is split by page (D-226): into a function of a chunk
+	 * that isn't loaded, whose place in main's table is empty. A page's chunks are all in before the
+	 * page runs, so this is a bug in rocx, or a document that named the wrong chunks. Nothing waits
+	 * for a chunk: the call ends as a crash ends one, which the engine says as it says a crash
+	 * (`rocx:error`, D-221), and a strict page (the tests') throws.
+	 */
+	lateCall(error) {
+		if (!this.chunks || !(error instanceof WebAssembly.RuntimeError) || !/null function|indirect call to null|null table entry/i.test(error.message)) return false;
+		const message = `rocx: a call into a part of the app's wasm that isn't loaded (${error.message}): the page's document named no chunk that has it`;
+		if (this.strict) throw new Error(message);
+		console.error(message);
+		return true;
+	}
+
+	/** The chunks a page's document names (its bootstrap's `data-chunks`). */
+	chunksOf(text) {
+		return (/<script type="module" data-rocx[^>]*\sdata-chunks="([^"]*)"/.exec(text)?.[1] ?? "").split(" ").filter(Boolean);
 	}
 
 	constructor({ base, effects, asks = {} }) {
@@ -461,7 +532,9 @@ export class Engine {
 					this.ex.rocx_call(call, data);
 					return 0;
 				} catch (error) {
-					if (error !== ESCAPE) throw error;
+					let late = false;
+					late = this.lateCall(error); //#split
+					if (error !== ESCAPE && !late) throw error;
 					this.ex.__stack_pointer.value = sp;
 					return 1;
 				}
@@ -817,17 +890,22 @@ export class Engine {
 	 * does, headless, and its document is written here (`html`): effects run, and nothing is refused.
 	 * An app that isn't a document is between `<!--app-->` and `<!--/app-->`. `page`: which of the
 	 * app's pages the path is, by its number, for a root that has no route table and asks (D-226: a
-	 * browser's paged root; `pageOf` a page the server rendered).
+	 * browser's paged root; `pageOf` a page the server rendered). `chunks`: the chunks of a split wasm
+	 * the page loads, as its document says them (`chunksOf` it; null: the wasm is one file): they are
+	 * instantiated over this render's main, and no other, so the page is rendered from what a browser
+	 * would have, and written on the bootstrap again.
 	 */
-	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null } = {}) {
+	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null, chunks = null } = {}) {
 		const engine = new Engine({ base: "/", effects: {} });
 		engine.headless = true;
 		engine.queued = [];
 		engine.ex = new WebAssembly.Instance(this.module, { env: engine.imports() }).exports;
+		// (A wasm that is one file, built for the tests beside a split one, is given the names to write, and has nothing to load.)
+		if (this.chunkSource) for (const name of (chunks ?? "").split(" ").filter(Boolean)) new WebAssembly.Instance(this.chunkNow(name), { main: engine.ex });
 		if (engine.ex.rocx_render) {
 			const tags = scripts.map((url) => `<script type="module" data-rocx src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></script>`).join("");
 			const request = [`GET ${path}`, ...headers.map(([name, value]) => `${name}: ${value}`)].join("\n") + "\n\n";
-			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "", page === null ? "" : String(page));
+			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "", page === null ? "" : String(page), chunks ?? "-");
 			const length = engine.ex.rocx_render();
 			const [outcome, html, recorded, status, refused] = engine.fieldsAt(engine.ex.rocx_result() + 4, length);
 			// What markup may not name (D-079), never written: said (the server logs it).
@@ -862,6 +940,14 @@ export class Engine {
 		if (kept?.length) throw new Error(`rocx: the page has ${kept.length} <NoHydration> more than the app renders`);
 		this.status = 200;
 		return { html: document ? Engine.documentOf(html, answers ?? [], "", engine.title ?? null, scripts, engine.heads ?? [], null, version, page) : `<!--app-->${html}<!--/app-->`, answers: answers ?? [], status: 200 };
+	}
+
+	/** A chunk's module, compiled now (Node, for `renderToString`): from the bytes `load` was given
+	 * a way to (`chunks: { bytes }`), once. */
+	chunkNow(name) {
+		this.chunksNow ??= new Map();
+		if (!this.chunksNow.has(name)) this.chunksNow.set(name, new WebAssembly.Module(this.chunkSource.bytes(name)));
+		return this.chunksNow.get(name);
 	}
 
 	/** A page the browser's copy of an app rendered (its `<NoHydration>`s empty, as it has none of
@@ -945,7 +1031,14 @@ export class Engine {
 	}
 
 	static versionOf(html) {
-		return /<script type="module" data-rocx(?: data-build="[^"]*")?(?: data-page="\d+")? src="[^"]*rocx\/start\.js\?v=([0-9a-f]{16})"><\/script>/.exec(html)?.[1] ?? null;
+		return /<script type="module" data-rocx(?: data-build="[^"]*")?(?: data-page="\d+")?(?: data-chunks="[^"]*")? src="[^"]*rocx\/start\.js\?v=([0-9a-f]{16})"><\/script>/.exec(html)?.[1] ?? null;
+	}
+
+	/** The chunks of the app's wasm a document the server rendered says its page loads (its
+	 * bootstrap's `data-chunks`, D-226), as written; null where it says none: the wasm is one file,
+	 * or the document names no page. */
+	static chunksOf(html) {
+		return /<script type="module" data-rocx[^>]*\sdata-chunks="([^"]*)"/.exec(html)?.[1] ?? null;
 	}
 
 	/** Which of the app's pages a document the server rendered is, by its number (its bootstrap's
@@ -2734,22 +2827,26 @@ export class Engine {
 		const cached = this.pages.get(key);
 		if (cached && (cached.at === null || performance.now() - cached.at <= Engine.FRESH)) return cached.promise;
 		const entry = { at: null, promise: null };
-		entry.promise = fetch(this.based(url), init).then(
-			async (response) => {
+		entry.promise = (async () => {
+			try {
+				const response = await fetch(this.based(url), init);
 				const none = response.headers.get("x-rocx-page") === "none" || (response.ok && !/html/i.test(response.headers.get("content-type") ?? "html"));
 				if (none) {
 					this.noteLoad(url);
 					response.body?.cancel().catch(() => {});
 				}
 				const fetched = { response, text: none ? "" : await response.text() };
+				// The chunks of the app's wasm its document names (D-226), in before the engine is given
+				// it: no page is committed before its code and data are there. One that can't be had
+				// fails the document, which the engine has the browser load then.
+				if (this.chunks) await Promise.all(this.chunksOf(fetched.text).map((name) => this.chunk(name))); //#split
 				entry.at = performance.now();
 				return fetched;
-			},
-			(error) => {
+			} catch (error) {
 				if (this.pages.get(key) === entry) this.pages.delete(key);
 				throw error;
-			},
-		);
+			}
+		})();
 		this.pages.delete(key);
 		this.pages.set(key, entry);
 		while (this.pages.size > Engine.CACHE) this.pages.delete(this.pages.keys().next().value);
@@ -3367,15 +3464,17 @@ export class Engine {
 	 * no DOM (Node: its batches read, not applied), the reads answered by `answers` (a page's answers
 	 * script's `[[name, input, answer]]`): each render a fresh instance of `module` (a compiled wasm).
 	 * The median of `times` renders. `page`: which of the app's pages the path is, by its number, for
-	 * a root that asks (D-226; `pageOf` a page the server rendered).
+	 * a root that asks (D-226; `pageOf` a page the server rendered), and `chunks`, the compiled
+	 * chunks of a split wasm the page loads, instantiated over each instance.
 	 */
-	static async renderTime(module, { path = "/", answers = [], times = 50, page = null } = {}) {
+	static async renderTime(module, { path = "/", answers = [], times = 50, page = null, chunks = [] } = {}) {
 		const runs = [];
 		for (let i = 0; i < times; i++) {
 			const engine = new Engine({ base: "/", effects: {} });
 			engine.headless = true;
 			const imports = { env: engine.imports() };
 			engine.ex = (await WebAssembly.instantiate(module, imports)).exports;
+			for (const chunk of chunks) await WebAssembly.instantiate(chunk, { main: engine.ex });
 			engine.put("http://localhost", path, JSON.stringify(answers), "", page === null ? "" : String(page));
 			const started = performance.now();
 			engine.ex.rocx_start(0);
