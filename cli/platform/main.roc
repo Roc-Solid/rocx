@@ -8,7 +8,7 @@ platform ""
 	requires {
 		main! : List(Str) => Try({}, [Exit(I32), ..])
 	}
-	exposes [Child, Cmd, Env, Events, File, Http, Stderr, Stdin, Stdout, Time, Watch, WebSocket]
+	exposes [Child, Cmd, Env, Events, File, Http, Stderr, Stdin, Stdout, Time, Wasm, Watch, WebSocket]
 	packages {}
 	provides {
 		"roc_main": main_for_host!,
@@ -44,6 +44,7 @@ platform ""
 		"roc_host_say": Host.say!,
 		"roc_host_sleep": Host.sleep!,
 		"roc_host_spawn": Host.spawn!,
+		"roc_host_split": Host.split!,
 		"roc_host_stdin": Host.stdin!,
 		"roc_host_stdin_line": Host.stdin_line!,
 		"roc_host_symlink": Host.symlink!,
@@ -77,6 +78,7 @@ import Stderr
 import Stdin
 import Stdout
 import Time
+import Wasm
 import Watch
 import WebSocket
 

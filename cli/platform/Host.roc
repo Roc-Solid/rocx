@@ -64,6 +64,10 @@ Host := [].{
 	## `False` when something was there already.
 	create_new! : Str, Str => Try(Bool, Str)
 
+	## Cuts a linked browser wasm by page (`Wasm.split!`, D-226): the module's file, the host's
+	## object's, and the directory the files go to. A line of what was made, or why it wasn't.
+	split! : Str, Str, Str => Try(Str, Str)
+
 	## Renames a file or directory (atomically, on one file system).
 	rename! : Str, Str => Try({}, Str)
 

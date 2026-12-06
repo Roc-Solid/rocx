@@ -703,13 +703,15 @@ Hosts := [].{
 		Ok({})
 	}
 
-	## Whether the CLI platform's host for `target` is there and newer than its Rust (with a musl
-	## target's C runtime beside it).
+	## Whether the CLI platform's host for `target` is there and newer than its Rust, the splitter's
+	## too (with a musl target's C runtime beside it).
 	cli_host_fresh! : Str, Str => Bool
 	cli_host_fresh! = |rocx, target| {
 		dir = Fs.join([rocx, "cli", "platform", "targets", target])
 		runtime = !target.ends_with("musl") or File.exists!(Fs.join([dir, "rcrt1.o"]))
-		runtime and Hosts.not_newer!(Fs.join([rocx, "cli", "host"]), File.modified!(Fs.join([dir, "libhost.a"])))
+		built = File.modified!(Fs.join([dir, "libhost.a"]))
+		# The splitter (split/, D-226) is a crate the host is built with.
+		runtime and Hosts.not_newer!(Fs.join([rocx, "cli", "host"]), built) and Hosts.not_newer!(Fs.join([rocx, "split"]), built)
 	}
 
 	## `rocx self-build` (`args`, the words after it), for the repo's Justfile and JavaScript

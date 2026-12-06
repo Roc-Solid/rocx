@@ -13,4 +13,9 @@ name = "rocx-cli-host"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "rocx-split",
 ]
+
+[[package]]
+name = "rocx-split"
+version = "0.1.0"

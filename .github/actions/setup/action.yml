@@ -77,6 +77,7 @@ runs:
         workspaces: |
           server/host -> target
           cli/host -> target
+          split -> target
           web/host -> target
           engine -> target
           native -> target
@@ -100,7 +101,8 @@ runs:
     # bin/rocx and the CLI platform's host it is linked with (cli/platform/targets/), cached: building
     # them is most of `just setup` (cargo, then `roc build --opt=speed rocx-cli/main.roc`, nearly four
     # minutes). The key is what they are built from, by git's hashes of it: the fork's compiler and
-    # Rust's version (the Justfile's pins), rocx-cli/, cli/ (the platform and its host), and the
+    # Rust's version (the Justfile's pins), rocx-cli/, cli/ (the platform and its host), split/ (the
+    # splitter the host is built with), and the
     # packages rocx imports (Hosts.roc's `rocx_fresh!` names the same). `rocx self-build` rebuilds
     # them when a source is newer, by the files' times, and a checkout's files are all as new as the
     # checkout: so what the cache gives back is touched, the host and then rocx, newer than the
@@ -109,7 +111,7 @@ runs:
       id: rocx
       shell: bash
       run: |
-        key=$( { grep -E '^(roc_fork_commit|rust_version) :=' Justfile; git rev-parse HEAD:rocx-cli HEAD:cli HEAD:packages/crypto HEAD:packages/headless HEAD:packages/qr HEAD:packages/time HEAD:packages/tools HEAD:packages/video/clock.js; } | shasum -a 256 | cut -c1-16)
+        key=$( { grep -E '^(roc_fork_commit|rust_version) :=' Justfile; git rev-parse HEAD:rocx-cli HEAD:cli HEAD:split HEAD:packages/crypto HEAD:packages/headless HEAD:packages/qr HEAD:packages/time HEAD:packages/tools HEAD:packages/video/clock.js; } | shasum -a 256 | cut -c1-16)
         echo "key=rocx-${{ runner.os }}-${{ runner.arch }}-$key" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@v6
       id: rocx-cache

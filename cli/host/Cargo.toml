@@ -3,7 +3,7 @@ name = "rocx-cli-host"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The CLI platform's host (cli/platform, D-062): what rocx's own commands need"
+description = "The CLI platform's host (cli/platform, D-062): what rocx's own commands need, and the splitter of an app's browser wasm (split/, D-226)"
 
 [lib]
 # Roc links the app against this (platform/targets/<target>/libhost.a).
@@ -12,6 +12,8 @@ path = "src/lib.rs"
 
 [dependencies]
 libc = "0.2"
+# The splitter (D-226): an app's browser wasm cut by page, behind one hosted function (`Wasm.split!`).
+rocx-split = { path = "../../split" }
 
 [profile.release]
 debug = 1

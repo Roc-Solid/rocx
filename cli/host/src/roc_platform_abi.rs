@@ -2772,6 +2772,17 @@ pub struct HostSpawnArgs {
     pub arg4: RocStr,
 }
 
+/// Arguments for Host.split!
+/// Roc signature: Str, Str, Str => Try(Str, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostSplitArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+    pub arg2: RocStr,
+}
+
 /// Arguments for Host.symlink!
 /// Roc signature: Str, Str => Try({}, Str)
 /// Refcounted fields are owned by the hosted function.
@@ -2904,6 +2915,9 @@ pub type HostRunOk = AnonStruct4789a1b2f954e45c;
 pub type HostSayResult = HostCopyResult;
 pub type HostSayResultPayload = HostCopyResultPayload;
 pub type HostSayResultTag = HostCopyResultTag;
+pub type HostSplitResult = HostReadResult;
+pub type HostSplitResultPayload = HostReadResultPayload;
+pub type HostSplitResultTag = HostReadResultTag;
 pub type HostStdinLineResult = HostReadResult;
 pub type HostStdinLineResultPayload = HostReadResultPayload;
 pub type HostStdinLineResultTag = HostReadResultTag;
@@ -3756,6 +3770,16 @@ unsafe extern "C" {
     ///     unsafe { arg4.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_spawn(arg0: RocStr, arg1: RocList<RocStr>, arg2: RocStr, arg3: RocList<RocStr>, arg4: RocStr) -> HostSpawnResult;
+
+    /// Hosted symbol for Host.split!
+    /// Roc signature: Str, Str, Str => Try(Str, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    ///     unsafe { arg2.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_split(arg0: RocStr, arg1: RocStr, arg2: RocStr) -> HostReadResult;
 
     /// Hosted symbol for Host.stdin!
     /// Roc signature: {} => Str

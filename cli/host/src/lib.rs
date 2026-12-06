@@ -596,6 +596,60 @@ pub extern "C" fn roc_host_free_port() -> abi::HostFreePortResult {
     }
 }
 
+/// `Wasm.split!` (D-226): the linked module at `module` (its relocations kept), cut by page into
+/// `out`: main as `app.wasm`, each chunk as `chunk-<hash>.wasm`, and the manifest `pages.txt`; a
+/// chunk file there that isn't this split's goes. `host` is the host's object the module was linked
+/// with, whose functions stay in main. The answer is a line of what was made (`pages=72 chunks=25
+/// main=989085 moved=1873201`); with nothing to move (`chunks=0`) nothing is written, and the
+/// caller keeps the wasm it has. An error says why the module wasn't split: nothing is written.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_split(module: RocStr, host: RocStr, out: RocStr) -> TextResult {
+    let (module, host, out) = (taken(module), taken(host), taken(out));
+    text_result(split(&module, &host, std::path::Path::new(&out)))
+}
+
+fn split(module: &str, host: &str, out: &std::path::Path) -> Result<String, String> {
+    let read = |path: &str| std::fs::read(path).map_err(|error| format!("{path}: {error}"));
+    let (module, host) = (read(module)?, read(host)?);
+    let made = rocx_split::split(
+        &module,
+        &host,
+        rocx_split::pages::listed,
+        &rocx_split::Options::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let moved: usize = made.chunks.iter().map(|chunk| chunk.bytes.len()).sum();
+    let said = format!(
+        "pages={} chunks={} main={} moved={moved}",
+        made.pages.len(),
+        made.chunks.len(),
+        made.main.len()
+    );
+    if made.chunks.is_empty() {
+        return Ok(said);
+    }
+    let files = made.files();
+    std::fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
+    // Another build's chunks, which no page of this one names.
+    let stale = |name: &str| {
+        name.strip_prefix("chunk-").and_then(|rest| rest.strip_suffix(".wasm")).is_some_and(
+            |hash| hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        ) && !files.iter().any(|(file, _)| file == name)
+    };
+    if let Ok(entries) = std::fs::read_dir(out) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_str().is_some_and(stale) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    for (name, bytes) in &files {
+        let path = out.join(name);
+        std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(said)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_rename(from: RocStr, to: RocStr) -> UnitResult {
     let (from, to) = (taken(from), taken(to));
