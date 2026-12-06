@@ -729,6 +729,43 @@ fn small_chunks_are_merged_and_a_wide_one_joins_main() {
 }
 
 #[test]
+fn a_chunk_every_page_would_load_is_mains() {
+    // Six pages, and three small pieces of two pages each: none is reached by half the pages, so
+    // none joins main by itself, and merged they have every page between them. That chunk would
+    // be a second file on every page's load: its pieces are main's, and each page loads its own
+    // chunk alone.
+    let fixture = sharing(6, &[(&[0, 1], false), (&[2, 3], false), (&[4, 5], false)]);
+    assert_eq!(cut(&fixture, exact()).chunks.len(), 9);
+    let split = cut(&fixture, Options { rules: SOME, names: true });
+    assert_eq!(split.report.plan.joined_main, 0);
+    assert_eq!(split.report.plan.everyones, 3);
+    assert_eq!(loads(&split), [1; 6]);
+    assert!(split.chunks.iter().all(|chunk| chunk.pages.len() < 6));
+    let main = Module::read(&split.main).expect("main reads");
+    for shared in ["shared0", "shared1", "shared2"] {
+        assert!(main.names.values().any(|name| *name == shared), "{shared} is in main");
+    }
+    if node() {
+        let said = run(
+            &split,
+            "everyones",
+            r#"console.log(pages.map((chunks, page) => { const a = main(); chunks.forEach((chunk) => load(a, chunk)); return a.exports.run(page); }).join(" "));"#,
+        );
+        assert_eq!(said, "0 0 1 1 2 2");
+    }
+    // Whatever the rules, no chunk is every page's: here one page's chunks, limited to one, take
+    // in what it shares with each of the others, until the chunk is everybody's.
+    let pairs: Vec<Vec<usize>> = (1..4).map(|other| vec![0, other]).collect();
+    let shared: Vec<(&[usize], bool)> = pairs.iter().map(|pair| (pair.as_slice(), true)).collect();
+    let fixture = sharing(4, &shared);
+    for most in [1, 2, 3] {
+        let split = cut(&fixture, Options { rules: Rules { smallest: 64, most }, names: true });
+        assert!(split.chunks.iter().all(|chunk| chunk.pages.len() < 4), "{most}");
+        assert!(loads(&split).iter().all(|count| *count <= most), "{most}: {:?}", loads(&split));
+    }
+}
+
+#[test]
 fn a_page_loads_no_more_chunks_than_the_rule_says() {
     // Page 0 shares a long piece with each of five others: six chunks, until they are merged.
     let pairs: Vec<Vec<usize>> = (1..6).map(|other| vec![0, other]).collect();

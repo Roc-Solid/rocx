@@ -1976,6 +1976,9 @@ test("the render check (D-226): every page, rendered from main and its own chunk
 	const split = await Engine.load(made.main, { chunks: { bytes: made.bytes } });
 	const numbered = (readFileSync(join(root, "site", "Generated", "Root.roc"), "utf8").match(/^\t\t\tPage\w+(?:\(_\))? => \d+$/gm) ?? []).length;
 	assert.equal(made.manifest.length, numbered, "a line of the manifest for each page the root numbers");
+	// A chunk every page loads would be a second file for nothing: the planner puts it in main.
+	const lines = made.manifest.map((line) => line.split(" ").filter(Boolean));
+	assert.deepEqual(lines[0].filter((chunk) => lines.every((line) => line.includes(chunk))), [], "no chunk is on every page's line");
 	const member = { cookie: "member=Ada%20L" };
 	for (const [path, headers] of [...ROUTES.map((route) => [route, {}]), ["/nowhere", {}], ["/members", member]]) {
 		const page = await nativePage(site.url, path, headers);

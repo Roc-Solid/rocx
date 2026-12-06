@@ -15026,7 +15026,13 @@ run over each.
   and a chunk under 2 KB is always merged. The 2 KB is an estimate from sizes (a quarter of its
   code, a third of its data, as brotli does on the builds measured): the splitter has no
   compressor. (The spike let any small piece fall into main when that was cheapest; in the
-  made-up app, whose pages share words, that was 38 bytes raw a page of main.)
+  made-up app, whose pages share words, that was 38 bytes raw a page of main.) Last, a chunk
+  that every page has come to load is no chunk: its pieces are main's. Merged, small pieces of a
+  few pages each can have every page between them (the cheapest place for a small piece in a
+  small app is often such a chunk, where a page's own chunk would cost another page all of it),
+  and that chunk was a second request on every page's first load, for bytes main holds at the
+  same cost to each: examples/journal, examples/notes and examples/uptime each had one (16 to 54
+  KB raw). Such a chunk is neither small nor one of a page's three while the others are merged.
 - **The splitter.** One table: a moved function keeps the slot it has, since data holds slots as
   numbers; a function called from another file that has no slot gets one appended. Main's element
   segment lists only main's functions; each chunk writes its own into the table as it is
@@ -15184,9 +15190,11 @@ run over each.
   gzip, which the server sends by itself (D-225), 344.9 at the median against 885.3. All 26 files:
   719.7 KB with brotli. examples/plate, 11 pages in 14 chunks: main 230.8, a first load 255.2,
   281.4 and 303.6 against 413.8 (gzip: 367.0 at the median against 593.9), all files 475.1.
-  examples/journal, 7 pages in 8 chunks: main 237.6, a first load 242.9, 247.5 and 274.3 against
-  284.6 (gzip: 323.5 against 376.2), all files 313.5. No page of the three loads more than three
-  chunks. examples/hello, one page: one file as before, 145.8.
+  examples/journal, 7 pages in 8 chunks: main 239.2, a first load 242.7, 243.8 and 270.6 against
+  284.6 (gzip: 319.3 against 376.2), all files 313.3. No page of the three loads more than three
+  chunks, and none a chunk every other page loads. examples/hello, one page: one file as before,
+  145.8. The made-up app, built the same way: main 159.9 KB at 10 pages and at 50, the median
+  first load 171.2 and 172.6, against one wasm of 198.2 and 342.8 (200 pages wasn't built again).
 - **A deploy changes most chunks.** A chunk holds addresses and table slots as numbers, so a
   change that moves main's data or adds a function to it changes most chunks' bytes, and their
   names. Only a build of the same sources gives the same files.

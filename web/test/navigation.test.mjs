@@ -261,6 +261,9 @@ test("the render check (D-226): every page of the nav app, rendered from main an
 	};
 	const pages = [["PageA", "/a"], ["PageAway", "/away"], ["PageDrafts", "/drafts"], ["PageEditor", "/editor"], ["PageGuarded", "/guarded"], ["PageNotes", "/notes"], ["PageRoot", "/"], ["PageItemsId", "/items/7"], ["PageOnceN", "/once/1"], ["PageShopCat", "/shop/books"], ["PageShopCatItem", "/shop/books/2?color=red"]];
 	assert.equal(MANIFEST.filter((line, at) => at < MANIFEST.length - 1 || line !== "").length, pages.length, "a line of the manifest for each page");
+	// A chunk every page loads would be a second file for nothing: the planner puts it in main.
+	const lines = MANIFEST.slice(0, pages.length).map((line) => line.split(" ").filter(Boolean));
+	assert.deepEqual(lines[0].filter((chunk) => lines.every((line) => line.includes(chunk))), [], "no chunk is on every page's line");
 	for (const [tag, path] of pages) {
 		const page = numberOf(tag);
 		const chunks = MANIFEST[page];

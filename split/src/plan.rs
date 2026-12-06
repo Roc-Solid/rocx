@@ -4,7 +4,8 @@
 //! other node belongs to the exact set of pages that reach it, and the nodes of one set are a
 //! piece. To begin with each piece is a chunk; then chunks are merged until none is small and a
 //! page loads at most `Rules::most` of them. A chunk's pages are then all the pages of its pieces:
-//! a page may load a piece it doesn't need, never miss one it does.
+//! a page may load a piece it doesn't need, never miss one it does. A chunk that every page has
+//! come to load is no chunk: its pieces are main's, and no page asks for a file all of them need.
 //!
 //! The same module and the same pages give the same plan: every choice among equals goes by the
 //! chunks' page sets, in order.
@@ -121,6 +122,8 @@ pub struct Counts {
     pub pieces: usize,
     /// The pieces that joined main: each small, and reached by half the pages or more.
     pub joined_main: usize,
+    /// The pieces of a merged chunk every page would load, which are main's instead.
+    pub everyones: usize,
 }
 
 /// A node's weight in the planner's sums: about what its bytes come to compressed (a quarter of
@@ -246,8 +249,12 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
     let small_and_wide = |chunk: &Chunk| chunk.weight < rules.smallest && chunk.wide;
     counts.joined_main = chunks.values().filter(|chunk| small_and_wide(chunk)).count();
     chunks.retain(|_, chunk| !small_and_wide(chunk));
+    // (A chunk that has come to hold every page is main's, below: it is neither small nor one of
+    // a page's count, though a small piece may still join it, at what joining main costs.)
     loop {
-        let small = chunks.iter().filter(|(_, chunk)| chunk.weight < rules.smallest);
+        let small = chunks
+            .iter()
+            .filter(|(pages, chunk)| chunk.weight < rules.smallest && pages.len() < count);
         let Some(a) = small.min_by_key(|(_, chunk)| chunk.weight).map(|(pages, _)| pages.clone())
         else {
             break;
@@ -268,7 +275,7 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
         loop {
             let mine: Vec<(&Set, &Chunk)> =
                 chunks.iter().filter(|(pages, _)| pages.has(page)).collect();
-            if mine.len() <= rules.most {
+            if mine.iter().filter(|(pages, _)| pages.len() < count).count() <= rules.most {
                 break;
             }
             let mut best: Option<(usize, Set, Option<Set>)> = None;
@@ -291,6 +298,16 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
             }
         }
     }
+
+    // No chunk every page loads: merged, small pieces of a few pages each can have every page
+    // between them, and then the chunk is a second file on every page's first load, for bytes
+    // main would hold at the same cost to each. (Main may hold any piece: what a piece refers to
+    // in a chunk is a slot or an address, and the pages that run it load that chunk.)
+    chunks.retain(|pages, chunk| {
+        let everyones = pages.len() == count;
+        counts.everyones += if everyones { chunk.pieces.len() } else { 0 };
+        !everyones
+    });
 
     let mut home_of_piece = vec![Home::Main; sets.len()];
     let mut chunk_pages = Vec::new();
