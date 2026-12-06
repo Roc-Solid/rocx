@@ -189,6 +189,8 @@ Static := [].{
 			_ = Stderr.line!(Str.join_with(generated, "\n"))
 		}
 		tools = Dev.tools!(rocx)?
+		# An app with two or more pages is cut by page (D-226), which takes a linker: said now.
+		Static.linker!(tools, client)?
 		Term.step!(styled, "server host", || Hosts.server_host!(rocx, tools.target))?
 		Term.step!(styled, "server · for rendering", || Static.roc_build!(tools, ["--target=${tools.target}", "--opt=dev", "--output=${Fs.join([into, "server"])}", main], "the server's build"))?
 		client_main = Fs.join([client, "main.roc"])
@@ -206,8 +208,8 @@ Static := [].{
 	## engine's features its code uses alone (`features!`, Hosts.roc's `web_host_for!`), its
 	## start.js with only what that wasm reaches (`shake!`). An app with two or more pages (its
 	## browser's program is the paged root's, D-226) is cut by page (`split!`): app.wasm is then
-	## main, with the chunks and the manifest beside it. A one-page app, one with nothing to move
-	## and a build with no linker to keep the relocations with come out as one file, as before.
+	## main, with the chunks and the manifest beside it. A one-page app, and one with nothing to
+	## move, come out as one file, as before.
 	browser! : Dev.Tools, Str, Str, Str => Try({}, [Failed(Str)])
 	browser! = |tools, home, client, level| {
 		features = Static.features!(home, client)
@@ -241,19 +243,10 @@ Static := [].{
 	## The app's browser wasm cut by page (D-226), into `out`: main as app.wasm, the chunks
 	## (`chunk-<hash>.wasm`) and the manifest (`pages.txt`), and a line of what was made. `Whole`
 	## when it isn't cut, and the caller builds the one wasm: there is nothing to move (every
-	## function is reached by every page, or by none), or this rocx can't have the module with its
-	## relocations (`linked!`), which it says in a line.
+	## function is reached by every page, or by none).
 	split! : Dev.Tools, Cutting => Try([Cut, Whole], [Failed(Str)])
 	split! = |tools, asked| {
-		linked =
-			match Static.linked!(tools, asked) {
-				Ok(found) => found
-				Err(Unavailable(why)) => {
-					Term.note!("  · browser wasm · not split: ${why}")
-					return Ok(Whole)
-				}
-				Err(Failed(why)) => return Err(Failed(why))
-			}
+		linked = Static.linked!(tools, asked)?
 		match Wasm.split!({ linked: linked.linked, host: linked.host, out: asked.out }) {
 			Err(CantSplit(why)) => Err(Failed("the browser's wasm wasn't split: ${why}"))
 			Ok(made) if made.chunks == 0 => Ok(Whole)
@@ -266,85 +259,86 @@ Static := [].{
 
 	## The app's browser wasm as the linker makes it with its relocations kept (wasm-ld's
 	## `--emit-relocs`), which the splitter reads, and the host's object it was linked with. This is
-	## the one place that knows how such a module is had (D-226): today, in a clone of rocx, the
-	## app's object from a copy of the platform whose wasm32 output is an archive (`roc build` then
-	## writes the host's object and the app's, unlinked), linked here by zig's wasm-ld with the
-	## arguments the compiler gives its own. `Unavailable` where there is no linker: an installed
-	## rocx has the compiler and the host's object, and no zig.
-	linked! : Dev.Tools, Cutting => Try({ linked : Str, host : Str }, [Unavailable(Str), Failed(Str)])
+	## the one place that knows how such a module is had (D-226): the app's object from a copy of the
+	## platform whose wasm32 output is an archive (`roc build` then writes the host's object and the
+	## app's, unlinked), linked here by Zig's wasm-ld (`tools.zig`: a clone's, or the one a release
+	## carries, bin/zig). A rocx with no linker (an older release's layout) fails, saying so.
+	linked! : Dev.Tools, Cutting => Try({ linked : Str, host : Str }, [Failed(Str)])
 	linked! = |tools, asked| {
-		if !File.is_dir!(Fs.join([tools.rocx, "web", "host"])) or tools.zig.is_empty() {
-			return Err(Unavailable("this rocx has no linker to keep the build's relocations with (an installed version), so the app's wasm is one file"))
-		}
-		failed = |why| Err(Failed(why))
-		archive =
-			match Static.archive_platform!(asked.built_on) {
-				Ok(made) => made
-				Err(Failed(why)) => return failed(why)
-			}
+		Static.linker!(tools, Fs.dirname(asked.program))?
 		members = Fs.join([asked.scratch, "members"])
 		Fs.delete_all!(asked.scratch)
 		Fs.make_dirs!(members)
+		archive = Static.archive_platform!(asked.built_on, Fs.join([asked.scratch, "platform"]))?
 		library = Fs.join([asked.scratch, "app.a"])
-		match Static.roc_build!(tools, ["--target=wasm32", "--opt=${asked.level}", "--specialize=yes", "--output=${library}", asked.program, "--replace-dep", Fs.real!(asked.own), archive], "the browser's build") {
-			Ok({}) => {}
-			Err(Failed(why)) => return failed(why)
-		}
-		match Hosts.run!(Cmd.new(tools.zig).args(["ar", "x", library]).cwd(members), "zig ar x ${library}") {
-			Ok(_) => {}
-			Err(Failed(why)) => return failed(why)
-		}
+		Static.roc_build!(tools, ["--target=wasm32", "--opt=${asked.level}", "--specialize=yes", "--output=${library}", asked.program, "--replace-dep", Fs.real!(asked.own), archive], "the browser's build")?
+		_ = Hosts.run!(Cmd.new(tools.zig).args(["ar", "x", library]).cwd(members), "zig ar x ${library}")?
 		host = Fs.join([members, "host.wasm"])
 		object =
 			match Fs.entries!(members).find_first(|name| name.ends_with(".o")) {
 				Ok(name) => Fs.join([members, name])
-				Err(_) => return failed("the browser's build wrote no object for the app into ${library}")
+				Err(_) => return Err(Failed("the browser's build wrote no object for the app into ${library}"))
 			}
-		header = Fs.read_or_empty!(archive)
-		exports = Static.header_list(header, "exports").map(|name| "--export=${name}")
-		stack = U64.from_str(Static.header_value(header, "initial_stack_size")) ?? 1048576
-		# As the compiler links a stack-first module (the fork's src/cli/linker.zig): memory may never
-		# reach the addresses a stack pointer that wrapped below 0 lands at.
-		usable = 4294967296 - stack
 		linked = Fs.join([asked.scratch, "linked.wasm"])
-		args =
-			["wasm-ld", "-o", linked, "--strip-debug", "--no-demangle", "--emit-relocs", "--no-entry", "--gc-sections", "--import-undefined", "--stack-first", "--max-memory=${(usable - usable % 65536).to_str()}", "--export=__stack_pointer", "--export=__stack_low", "--export=__stack_high", "-z", "stack-size=${stack.to_str()}"]
-				.concat(exports)
-				.concat(["--whole-archive", host, "--no-whole-archive", object])
-		match Hosts.run!(Cmd.new(tools.zig).args(args), "zig wasm-ld (the browser's wasm, its relocations kept)") {
-			Ok(_) => Ok({ linked, host })
-			Err(Failed(why)) => failed(why)
+		_ = Hosts.run!(Cmd.new(tools.zig).args(Static.link_args(Fs.read_or_empty!(archive), { out: linked, host, object })), "zig wasm-ld (the browser's wasm, its relocations kept)")?
+		Ok({ linked, host })
+	}
+
+	## Whether this rocx can link the browser's wasm of the app whose browser's copy is `client`: an
+	## app with two or more pages (its copy has a paged program, D-226) is cut by page, from a module
+	## rocx links itself, with Zig (`tools.zig`). A rocx with none (an older release's layout: no
+	## bin/zig) says so, before anything is built.
+	linker! : Dev.Tools, Str => Try({}, [Failed(Str)])
+	linker! = |tools, client| {
+		if File.exists!(Fs.join([client, Build.browser_program_name])) and tools.zig != "zig" and !File.exists!(tools.zig) {
+			Err(Failed("the app's browser wasm can't be linked: this rocx has no linker (${tools.zig} isn't there). A release of rocx has one beside its compiler, bin/zig: install this version again (the installer, or `rocx upgrade`); in a clone, `just setup`"))
+		} else {
+			Ok({})
 		}
 	}
 
-	## A copy of the platform at `main` (its main.roc) whose wasm32 output is an archive, beside it
-	## (`<its folder>-archive`): its modules and its host's object, each copied when it changed. Its
-	## main.roc.
-	archive_platform! : Str => Try(Str, [Failed(Str)])
-	archive_platform! = |main| {
+	## The arguments rocx gives `zig wasm-ld` to link an app's browser wasm, its relocations kept
+	## (`linked!`). They are the compiler's own for a wasm32 link, copied: the pinned fork's
+	## `src/cli/linker.zig`, its `.freestanding` arm (no entry, unused sections dropped, undefined
+	## functions imported, the stack first with memory capped below the addresses a wrapped stack
+	## pointer lands at, `stackFirstMaximumMemory`; the stack's bounds and pointer exported,
+	## `wasmStackExports`; the platform header's exports and stack size; the host's object whole,
+	## then the app's), but for two: `--emit-relocs`, and `--strip-debug` where the compiler says
+	## `--strip-all`, which would take the symbols the relocations name. When the pin moves, compare
+	## the two (TODO.md's pin-bump line): test/link.test.mjs fails when a module linked so and the
+	## compiler's own differ in what can be compared. `header`: the platform's main.roc, for its
+	## wasm32 exports and stack size.
+	link_args : Str, { out : Str, host : Str, object : Str } -> List(Str)
+	link_args = |header, files| {
+		stack = U64.from_str(Static.header_value(header, "initial_stack_size")) ?? 1048576
+		usable = 4294967296 - stack
+		["wasm-ld", "-o", files.out, "--strip-debug", "--no-demangle", "--emit-relocs", "--no-entry", "--gc-sections", "--import-undefined", "--stack-first", "--max-memory=${(usable - usable % 65536).to_str()}", "--export=__stack_pointer", "--export=__stack_low", "--export=__stack_high", "-z", "stack-size=${stack.to_str()}"]
+			.concat(Static.header_list(header, "exports").map(|name| "--export=${name}"))
+			.concat(["--whole-archive", files.host, "--no-whole-archive", files.object])
+	}
+
+	## A copy of the platform at `main` (its main.roc) whose wasm32 output is an archive, in `into`
+	## (a build's own folder: an installed rocx's platform can't be written beside): its modules and
+	## its host's object. Its main.roc.
+	archive_platform! : Str, Str => Try(Str, [Failed(Str)])
+	archive_platform! = |main, into| {
 		source = Fs.dirname(main)
-		copy = "${source}-archive"
 		for name in Fs.entries!(source) {
 			if name.ends_with(".roc") and name != "main.roc" {
-				Hosts.copy_if_changed!(Fs.join([source, name]), Fs.join([copy, name]))?
+				Hosts.copy_if_changed!(Fs.join([source, name]), Fs.join([into, name]))?
 			}
 		}
-		Hosts.copy_if_changed!(Fs.join([source, "targets", "wasm32", "host.wasm"]), Fs.join([copy, "targets", "wasm32", "host.wasm"]))?
+		Hosts.copy_if_changed!(Fs.join([source, "targets", "wasm32", "host.wasm"]), Fs.join([into, "targets", "wasm32", "host.wasm"]))?
 		shared = "inputs: [\"host.wasm\", app],\n\t\t\toutput: Shared,"
 		header = Fs.read_or_empty!(main)
 		if !header.contains(shared) {
 			return Err(Failed("${main}: its wasm32 target isn't written as rocx expects (`${shared}`), so no copy of it builds an archive"))
 		}
-		archived = header.replace_first(shared, "inputs: [\"host.wasm\", app],\n\t\t\toutput: Archive,")
-		to = Fs.join([copy, "main.roc"])
-		if Fs.read_or_empty!(to) != archived {
-			Fs.make_dirs!(copy)
-			match File.write!(to, archived) {
-				Ok({}) => {}
-				Err(CantWrite(why)) => return Err(Failed(why))
-			}
+		to = Fs.join([into, "main.roc"])
+		match File.write!(to, header.replace_first(shared, "inputs: [\"host.wasm\", app],\n\t\t\toutput: Archive,")) {
+			Ok({}) => Ok(to)
+			Err(CantWrite(why)) => Err(Failed(why))
 		}
-		Ok(to)
 	}
 
 	## The names in a platform header's list `name: ["a", "b"]`, on one line.

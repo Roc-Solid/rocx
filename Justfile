@@ -10,6 +10,13 @@
 roc_nightly := "nightly-2026-11-26-890d6c8"
 roc_commit := "3e495cfc8e96cae37e47f28f79ccf237dd30c7cb"
 zig_version := "0.17.1"
+# Zig's archives for zig_version, by their SHA-256 (ziglang.org's index.json): `just setup` checks
+# its download against its own, and `just release-linkers` the three a release carries, each
+# archive its target's (D-226: Zig's binary is the linker rocx cuts an app's browser wasm with).
+zig_sha256_aarch64_macos := "75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d"
+zig_sha256_x86_64_macos := "9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7"
+zig_sha256_aarch64_linux := "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795"
+zig_sha256_x86_64_linux := "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
 # Rust: any 1.97 or newer builds the hosts (edition 2024; the server's wasmtime needs 1.97). The
 # system's, on PATH (e.g. from Nix), when it is; else rustup installs rust_version into .tools/rust,
 # with clippy and rustfmt (`just lint-rust`, `just fmt-rust`).
@@ -69,10 +76,10 @@ setup: && prune
     #!/usr/bin/env bash
     set -euo pipefail
     case "$(uname -s)-$(uname -m)" in
-        Darwin-arm64) roc_os=macos_apple_silicon; zig_os=aarch64-macos; rust_os=aarch64-apple-darwin ;;
-        Darwin-x86_64) roc_os=macos_x86_64; zig_os=x86_64-macos; rust_os=x86_64-apple-darwin ;;
-        Linux-x86_64) roc_os=linux_x86_64; zig_os=x86_64-linux; rust_os=x86_64-unknown-linux-gnu ;;
-        Linux-aarch64) roc_os=linux_arm64; zig_os=aarch64-linux; rust_os=aarch64-unknown-linux-gnu ;;
+        Darwin-arm64) roc_os=macos_apple_silicon; zig_os=aarch64-macos; zig_sha={{ zig_sha256_aarch64_macos }}; rust_os=aarch64-apple-darwin ;;
+        Darwin-x86_64) roc_os=macos_x86_64; zig_os=x86_64-macos; zig_sha={{ zig_sha256_x86_64_macos }}; rust_os=x86_64-apple-darwin ;;
+        Linux-x86_64) roc_os=linux_x86_64; zig_os=x86_64-linux; zig_sha={{ zig_sha256_x86_64_linux }}; rust_os=x86_64-unknown-linux-gnu ;;
+        Linux-aarch64) roc_os=linux_arm64; zig_os=aarch64-linux; zig_sha={{ zig_sha256_aarch64_linux }}; rust_os=aarch64-unknown-linux-gnu ;;
         *) echo "No pinned toolchain for $(uname -s) $(uname -m)" >&2; exit 1 ;;
     esac
     if [ "{{ zig }}" = zig ]; then
@@ -80,9 +87,7 @@ setup: && prune
     elif [ ! -x .tools/zig/zig ]; then
         mkdir -p .tools/download .tools/zig
         {{ curl }} -o .tools/download/zig.tar.xz "https://ziglang.org/download/{{ zig_version }}/zig-$zig_os-{{ zig_version }}.tar.xz"
-        {{ curl }} -o .tools/download/zig.json https://ziglang.org/download/index.json
-        expected=$(python3 -I -c "import json, sys; print(json.load(open(sys.argv[1]))['{{ zig_version }}']['$zig_os']['shasum'])" .tools/download/zig.json)
-        echo "$expected  .tools/download/zig.tar.xz" | shasum -a 256 -c -
+        echo "$zig_sha  .tools/download/zig.tar.xz" | shasum -a 256 -c -
         tar -xJf .tools/download/zig.tar.xz -C .tools/zig --strip-components 1
     fi
     if ! ls .tools/roc/roc_nightly-*/roc >/dev/null 2>&1; then
@@ -1030,6 +1035,35 @@ glue-check:
 # (`rustup component add llvm-tools`).
 release-hosts *targets:
     ROC={{ roc }} ROCX={{ rocx }} release/hosts.sh {{ targets }}
+
+# The linkers a release carries (D-226): Zig's binary for each archive's target, which rocx links
+# an app's browser wasm with (`zig wasm-ld`, keeping the relocations its splitter reads). Each
+# downloaded from ziglang.org at zig_version and checked against its pin, the binary alone taken
+# out (it needs nothing of Zig's lib/ to link), into release/out/linkers/<archive>/zig: all three,
+# or those named (macos_arm64, linux_arm64, linux_x86_64).
+release-linkers *archives:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for archive in {{ if archives == "" { "macos_arm64 linux_arm64 linux_x86_64" } else { archives } }}; do
+        case "$archive" in
+            macos_arm64) os=aarch64-macos; sha={{ zig_sha256_aarch64_macos }} ;;
+            linux_arm64) os=aarch64-linux; sha={{ zig_sha256_aarch64_linux }} ;;
+            linux_x86_64) os=x86_64-linux; sha={{ zig_sha256_x86_64_linux }} ;;
+            *) echo "No linker for $archive: macos_arm64, linux_arm64 or linux_x86_64" >&2; exit 2 ;;
+        esac
+        dir="release/out/linkers/$archive"
+        if [ "$(cat "$dir/.sha256" 2>/dev/null)" = "$sha" ] && [ -x "$dir/zig" ]; then echo "$dir: downloaded already"; continue; fi
+        rm -rf "$dir" "$dir.tar.xz"
+        mkdir -p "$dir"
+        {{ curl }} -o "$dir.tar.xz" "https://ziglang.org/download/{{ zig_version }}/zig-$os-{{ zig_version }}.tar.xz"
+        got=$({ sha256sum "$dir.tar.xz" 2>/dev/null || shasum -a 256 "$dir.tar.xz"; } | cut -c1-64)
+        if [ "$got" != "$sha" ]; then echo "zig-$os-{{ zig_version }}.tar.xz: SHA-256 $got, not the pinned $sha" >&2; exit 1; fi
+        tar -xJf "$dir.tar.xz" -C "$dir" --strip-components 1 "zig-$os-{{ zig_version }}/zig"
+        rm "$dir.tar.xz"
+        chmod 755 "$dir/zig"
+        echo "$sha" > "$dir/.sha256"
+        echo "$dir/zig"
+    done
 
 # The fork's compilers a release carries, each downloaded from this repository's release of it
 # (roc-fork-<the commit's first 10>) and checked against its pin, into

@@ -65,6 +65,14 @@ const AWAKE = "document.documentElement.hasAttribute('data-hydrated')";
 // D-158: start.js holds the engine's page side; no runtime.js.
 const loads = (base = "/") => ["site.css", `rocx/${sheet}`, "favicon.svg", "site.js", "rocx/plugins/audio/audio.js", "rocx/start.js", "rocx/app.wasm"].map((file) => `${base}${file}`);
 
+/** The chunks of the site's wasm a page's document names (its bootstrap's `data-chunks`, D-226: the
+ * wasm is split by page), as the files it loads beside main, under `base`. */
+const chunksNamed = async (page, base = "/") => (await page.eval("document.querySelector('script[data-rocx][data-chunks]')?.dataset.chunks ?? ''")).split(" ").filter(Boolean).map((name) => `${base}rocx/${name}.wasm`);
+
+/** Whether a path is a chunk of the site's wasm (under `base`): a page loads its own, and the next
+ * page's as it navigates there in place. */
+const isChunk = (path, base = "/") => new RegExp(`^${base}rocx/chunk-[0-9a-f]{16}\\.wasm$`).test(path);
+
 /** The app's stylesheet in a page's head (under `base`): a file the browser keeps, not inline (D-040). */
 const sheetLink = (base = "/") => `<link rel="stylesheet" href="${base}rocx/${sheet}">`;
 
@@ -276,9 +284,14 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 			assert.deepEqual(page.errors, [], `${route} threw nothing`);
 			const fetched = await asked(page);
 			assert.ok(fetched.includes("/rocx/app.wasm"), `${route}: every page fetches the wasm`);
+			// The wasm is split by page (D-226): main, and the chunks the page's document names, each
+			// once, three at most, and no other page's.
+			const own = await chunksNamed(page);
+			assert.ok(own.length <= 3, `${route}: main and at most three chunks: ${own}`);
+			assert.deepEqual(fetched.filter((path) => isChunk(path)).sort(), [...own].sort(), `${route}: the chunks its document names, each once`);
 			// The flock's birds are an image, and the example apps' pages have screenshots.
 			// The playground loads its element, its frame and what its compiler builds with.
-			assert.deepEqual(fetched.filter((path) => !loads().includes(path) && path !== "/roc-bird.svg" && !path.startsWith("/shots/") && !path.startsWith("/playground-files/")), [], `${route}: and asks for nothing else`);
+			assert.deepEqual(fetched.filter((path) => !loads().includes(path) && !own.includes(path) && path !== "/roc-bird.svg" && !path.startsWith("/shots/") && !path.startsWith("/playground-files/")), [], `${route}: and asks for nothing else`);
 		}
 		const missing = await fetch(`${site.url}/nowhere`, { headers: { accept: "text/html" } });
 		assert.equal(missing.status, 404);
@@ -384,7 +397,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.match(woke, /^hydrated with the page in .* ms/);
 		assert.ok(woke.includes("read GET /api/echo/hello from the page: not asked"), woke);
 		const fetched = await page.eval("performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname).filter((path) => path.endsWith('.wasm'))");
-		assert.deepEqual(fetched, ["/rocx/app.wasm"], "the whole site, from one wasm");
+		assert.deepEqual(fetched.sort(), ["/rocx/app.wasm", ...(await chunksNamed(page))].sort(), "main, and the chunks this page's document names (D-226): no other wasm");
 		await page.click(`${echo} > button:nth-of-type(2)`);
 		await page.wait(`document.querySelector('${echo} output').textContent === 'Echo: hello'`, 3000);
 		assert.deepEqual(await echoCalls(), [], "a click reads an answer the page came with");
@@ -979,7 +992,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.equal(await invalid("name"), "false");
 		assert.equal(await text(page, "[data-demo=forms] .read"), "");
 		assert.equal(await page.eval(`document.querySelector("#field-name").dataset.kept ?? null`), "yes", "the same input");
-		assert.deepEqual((await asked(page)).filter((path) => !loads().includes(path)), [], "and asks for nothing");
+		assert.deepEqual((await asked(page)).filter((path) => !loads().includes(path) && !isChunk(path)), [], "and asks for nothing");
 		assert.deepEqual(page.errors, []);
 	});
 
@@ -1873,7 +1886,10 @@ describe("the static build for GitHub Pages", { skip }, () => {
 				if (route === "/") assert.equal(await page.eval("getComputedStyle(document.querySelector('.counter')).display"), "grid", "and the app's: the counter's <style>");
 				assert.deepEqual(page.console, [], `${route} logged nothing`);
 				assert.deepEqual(page.errors, [], `${route} threw nothing`);
-				assert.deepEqual((await asked(page)).filter((path) => !loads("/rocx/").includes(path) && path !== "/rocx/roc-bird.svg" && !path.startsWith("/rocx/shots/") && !path.startsWith("/rocx/playground-files/")), [], `${route}: asked for nothing else`);
+				// (Its wasm's chunks, which its document names, are files of the copy, under the base.)
+				const own = await chunksNamed(page, "/rocx/");
+				assert.deepEqual((await asked(page)).filter((path) => isChunk(path, "/rocx/")).sort(), [...own].sort(), `${route}: the chunks its document names`);
+				assert.deepEqual((await asked(page)).filter((path) => !loads("/rocx/").includes(path) && !own.includes(path) && path !== "/rocx/roc-bird.svg" && !path.startsWith("/rocx/shots/") && !path.startsWith("/rocx/playground-files/")), [], `${route}: asked for nothing else`);
 			}
 			// The playground, from the copy under /rocx/: its element, frame and compiler beside site.js.
 			if (!noPlaygroundCompiler()) await usePlayground(await open("/rocx/playground", pages.url));
@@ -1958,7 +1974,8 @@ test("the render check (D-226): every page, rendered from main and its own chunk
 	const whole = await Engine.load(renderWasm());
 	const made = splitRenderWasm();
 	const split = await Engine.load(made.main, { chunks: { bytes: made.bytes } });
-	assert.equal(made.manifest.length, ROUTES.length, "a line of the manifest for each page");
+	const numbered = (readFileSync(join(root, "site", "Generated", "Root.roc"), "utf8").match(/^\t\t\tPage\w+(?:\(_\))? => \d+$/gm) ?? []).length;
+	assert.equal(made.manifest.length, numbered, "a line of the manifest for each page the root numbers");
 	const member = { cookie: "member=Ada%20L" };
 	for (const [path, headers] of [...ROUTES.map((route) => [route, {}]), ["/nowhere", {}], ["/members", member]]) {
 		const page = await nativePage(site.url, path, headers);

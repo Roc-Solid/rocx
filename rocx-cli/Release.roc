@@ -124,6 +124,9 @@ Release := [].{
 		if !generated.is_empty() {
 			_ = Stderr.line!(Str.join_with(generated, "\n"))
 		}
+		# An app with two or more pages is cut by page (D-226), which takes a linker: said now, before
+		# anything is built.
+		Static.linker!(tools, client)?
 		# The host has the database engine the app's program names alone (D-104): its own platform
 		# copy, put in the platform's place for this build, when that leaves an engine out.
 		engines = Hosts.engines_of(Fs.read_or_empty!(main))

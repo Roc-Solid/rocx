@@ -8,7 +8,9 @@
 #
 # From what is built here: release/out/hosts/<target>/ (`just release-hosts`), the fork's
 # compilers (release/out/compilers/<os>/bin/roc from `just release-compilers`, else the ones in
-# .tools, checked to be the pinned commit's), and the files git tracks. Nothing is left out
+# .tools, checked to be the pinned commit's), each archive's linker (release/out/linkers/<archive>/zig
+# from `just release-linkers`: Zig's binary, which rocx links an app's browser wasm with, D-226),
+# and the files git tracks. Nothing is left out
 # quietly: an archive asked for whose host or compiler is missing fails the pack.
 #
 # Usage: ROC_FORK_COMMIT=<commit> release/pack.sh [version] [--targets <archive>,...] [--draft]
@@ -89,6 +91,9 @@ compiler() {
 	done
 }
 
+# The linker an archive carries (bin/zig, D-226): its target's Zig, the binary alone.
+linker() { echo "$out/linkers/$1/zig"; }
+
 if [ -z "$targets" ]; then
 	for archive in macos_arm64 linux_arm64 linux_x86_64; do
 		if [ -x "$hosts/$(rocx_target "$archive")/rocx" ] && [ -n "$(compiler "$archive")" ]; then
@@ -115,6 +120,7 @@ for archive in "${archives[@]}"; do
 	case "$archive" in macos_arm64 | linux_arm64 | linux_x86_64) ;; *) fail "no archive $archive: macos_arm64, linux_arm64 or linux_x86_64" ;; esac
 	need "$hosts/$(rocx_target "$archive")/rocx" "just release-hosts $(rocx_target "$archive")"
 	[ -n "$(compiler "$archive")" ] || fail "no fork compiler for $archive ($(roc_os "$archive")): just release-compilers, or just roc-fork-linux"
+	need "$(linker "$archive")" "just release-linkers $archive"
 	for target in $(server_targets "$archive"); do
 		need "$hosts/$target/server/libhost.a" "just release-hosts $target"
 		if [ "$target" != arm64mac ]; then
@@ -179,6 +185,7 @@ for archive in "${archives[@]}"; do
 	cp "$tmp/NOTICES" "$stage/NOTICES"
 	cp "$hosts/$(rocx_target "$archive")/rocx" "$stage/bin/rocx"
 	cp "$(compiler "$archive")" "$stage/bin/roc"
+	cp "$(linker "$archive")" "$stage/bin/zig"
 	while IFS= read -r file; do
 		mkdir -p "$stage/$(dirname "$file")"
 		cp "$file" "$stage/$file"
@@ -202,7 +209,7 @@ for archive in "${archives[@]}"; do
 	for absent in server/host rocx-cli cli; do [ ! -e "$stage/$absent" ] || fail "$absent/ is in the archive"; done
 	[ -f "$stage/packages/dbcheck/main.roc" ] || fail "no packages/dbcheck/main.roc in the archive"
 	chmod -R u+rwX,go+rX,go-w "$stage"
-	chmod 755 "$stage/bin/rocx" "$stage/bin/roc"
+	chmod 755 "$stage/bin/rocx" "$stage/bin/roc" "$stage/bin/zig"
 	# No owner, no macOS metadata (extended attributes, ._ files): a Linux tar would warn of them.
 	if tar --version 2>/dev/null | grep -q 'GNU tar'; then
 		flags=(--owner=0 --group=0 --numeric-owner --sort=name)

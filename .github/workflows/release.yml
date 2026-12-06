@@ -116,6 +116,8 @@ jobs:
           path: release/out/hosts/
           merge-multiple: true
       - run: just release-compilers
+      # Zig's binary for each archive's target (D-226: the linker an install cuts a wasm with).
+      - run: just release-linkers
       - run: just release-pack ${{ needs.version.outputs.version }} --targets macos_arm64,linux_arm64,linux_x86_64
       # The release's notes (D-187): what an app may still have that rocx refuses now, with what to
       # write instead, and the decisions made, since the release before (the tag nearest before this

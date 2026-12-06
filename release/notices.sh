@@ -3,7 +3,8 @@
 # the repository's own LICENSE. The Rust crates in the server's host and the CLI's (each crate
 # linked in for the targets a release has, with its license files; a text met before is named, not
 # repeated), Rust's standard library (its core and alloc in host.wasm too), musl and LLVM's
-# libunwind (the Linux targets' C runtime), Zig (which compiles the hosts' C for Linux), and the Roc
+# libunwind (the Linux targets' C runtime), Zig (which compiles the hosts' C for Linux, and is in
+# each archive as bin/zig, the linker of an app's browser wasm), and the Roc
 # compiler (bin/roc: its LICENSE and legal_details, from the nightly the fork is of).
 #
 # Needs cargo (the crates are fetched for those targets, so the network once), jq, and the
@@ -120,7 +121,10 @@ lib_dir=$( (zig env 2>/dev/null || "${ZIG:-.tools/zig/zig}" env) | sed -n -e 's/
 if [ -n "$lib_dir" ] && [ -f "$lib_dir/libc/musl/COPYRIGHT" ]; then text "musl, COPYRIGHT" "$lib_dir/libc/musl/COPYRIGHT"; else miss "no musl COPYRIGHT (Zig's lib/libc/musl)"; fi
 
 rule "Zig"
-echo "Zig compiles the hosts' C for Linux, and its wasm-ld makes host.wasm from Rust's library for it:"
+echo "Zig compiles the hosts' C for Linux, and its wasm-ld makes host.wasm from Rust's library for it."
+echo "bin/zig is Zig itself, as its release has it for this target, the binary alone: rocx links an"
+echo "app's browser wasm with it (zig wasm-ld, which is LLVM's LLD: Apache-2.0 WITH LLVM-exception,"
+echo "above), keeping the relocations it cuts the wasm by page from (D-226):"
 echo
 zig_license=""
 for candidate in "$lib_dir/../../LICENSE" "$lib_dir/../LICENSE" .tools/zig/LICENSE; do

@@ -94,10 +94,15 @@ Hosts := [].{
 			_ => "x86_64-unknown-linux-musl"
 		}
 
-	## Zig: the system's (`zig` on PATH, e.g. from Nix) when it is the Justfile's `zig_version`, else
-	## the one `just setup` put in .tools.
+	## Zig: an installed version's own (`bin/zig`, the linker a release carries for an app's browser
+	## wasm, D-226); in a clone, the system's (`zig` on PATH, e.g. from Nix) when it is the
+	## Justfile's `zig_version`, else the one `just setup` put in .tools.
 	zig! : Str => Str
 	zig! = |rocx| {
+		carried = Fs.join([rocx, "bin", "zig"])
+		if File.exists!(carried) and !Hosts.is_clone!(rocx) {
+			return carried
+		}
 		pinned =
 			Text.lines(Fs.read_or_empty!(Fs.join([rocx, "Justfile"])))
 				.keep_if(|line| line.starts_with("zig_version := \""))
