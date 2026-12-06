@@ -419,19 +419,18 @@ test("Paged (D-226): the browser's root for an app with two or more pages: no ta
 	const code = paged.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
 	assert.doesNotMatch(code, /Route\b|route!|\troute = |segments ==|segments\.len\(\)|set_page!|Root\./, "no Route, no matcher, nothing of Root's");
 	assert.match(paged, /\tAt : \{ number : U64, path : Str \}\n/);
-	assert.match(paged, /\tFrame : \{ below : List\(Html\) \}\n/);
-	assert.match(paged, /\tLevel : \{ key : Str, make : Box\(Frame -> Html\) \}\n/);
+	assert.match(paged, /\tLevel : \{ key : Str, make : Box\(List\(Html\) -> Html\) \}\n/, "what makes a level is given the level below it");
 	assert.match(paged, /\tPage : \{ levels : List\(Level\) \}\n/);
 	// The list, in the order of Root's numbers: a page without params takes no path; one with reads
 	// its own from it, by its route's pattern alone; a layout below the root layout is a level
 	// before the page, given the level below it.
 	assert.match(
 		paged,
-		/\tpages : List\(Box\(Str -> Page\)\)\n\tpages = \[\n\t\t# \/blog\/new \(routes\/blog\/new\/\+page\.rocx\)\n\t\tBox\.box\(\n\t\t\t\|_\| \{\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|frame\| Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: frame\.below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/blog\/new\/\+page\.rocx", make: Box\.box\(\|_\| Html\.component\(\|\| BlogNewPage\.view!\(\{ params: \|\| \{\} \}\)\)\) \},\n\t\t\t\t\t\],\n\t\t\t\t\}\n\t\t\t\},\n\t\t\),\n\t\t# \/ \(routes\/\+page\.rocx\)\n/,
+		/\tpages : List\(Box\(Str -> Page\)\)\n\tpages = \[\n\t\t# \/blog\/new \(routes\/blog\/new\/\+page\.rocx\)\n\t\tBox\.box\(\n\t\t\t\|_\| \{\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|below\| Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/blog\/new\/\+page\.rocx", make: Box\.box\(\|_\| Html\.component\(\|\| BlogNewPage\.view!\(\{ params: \|\| \{\} \}\)\)\) \},\n\t\t\t\t\t\],\n\t\t\t\t\}\n\t\t\t\},\n\t\t\),\n\t\t# \/ \(routes\/\+page\.rocx\)\n/,
 	);
 	assert.match(
 		paged,
-		/\t\t# \/blog\/\[slug\] \(routes\/blog\/\[slug\]\/\+page\.rocx\)\n\t\tBox\.box\(\n\t\t\t\|path\| \{\n\t\t\t\tsegments = path\.split_on\("\/"\)\.keep_if\(\|segment\| !segment\.is_empty\(\)\)\.map\(Server\.decode_segment\)\n\t\t\t\tparams = \{ slug: segments\.get\(1\) \?\? "" \}\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|frame\| Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: frame\.below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/blog\/\[slug\]\/\+page\.rocx slug=\$\{Server\.encode_segment\(params\.slug\)\}", make: Box\.box\(\|_\| Html\.component\(\|\| BlogSlugPage\.view!\(\{ params: \|\| params \}\)\)\) \},\n\t\t\t\t\t\],\n\t\t\t\t\}\n\t\t\t\},\n\t\t\),\n\t\tPaged\.last,\n\t\]\n/,
+		/\t\t# \/blog\/\[slug\] \(routes\/blog\/\[slug\]\/\+page\.rocx\)\n\t\tBox\.box\(\n\t\t\t\|path\| \{\n\t\t\t\tsegments = path\.split_on\("\/"\)\.keep_if\(\|segment\| !segment\.is_empty\(\)\)\.map\(Server\.decode_segment\)\n\t\t\t\tparams = \{ slug: segments\.get\(1\) \?\? "" \}\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|below\| Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: \|\| \{\}, children: below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/blog\/\[slug\]\/\+page\.rocx slug=\$\{Server\.encode_segment\(params\.slug\)\}", make: Box\.box\(\|_\| Html\.component\(\|\| BlogSlugPage\.view!\(\{ params: \|\| params \}\)\)\) \},\n\t\t\t\t\t\],\n\t\t\t\t\}\n\t\t\t\},\n\t\t\),\n\t\tPaged\.last,\n\t\]\n/,
 		"the keys are Root's, so the blog's layout is kept from one post to another; the list ends with `last`",
 	);
 	// The pages are in the order of Root's numbers.
@@ -444,7 +443,7 @@ test("Paged (D-226): the browser's root for an app with two or more pages: no ta
 	assert.match(paged, /\tlast : Box\(Str -> Page\)\n\tlast = Box\.box\(\n\t\t\|_\| \{\n\t\t\t\{\n\t\t\t\tlevels: \[\n\t\t\t\t\t\{ key: "rocx:pages, and nothing after them", make: Box\.box\(\|_\| Html\.empty\(\)\) \},\n\t\t\t\t\],\n\t\t\t\}\n\t\t\},\n\t\)\n/, "what ends the list names one text, which the splitter finds the list by (split/'s pages::MARKER)");
 	assert.match(paged, /\tkey : At, U64 -> Str\n\tkey = \|at, depth\| \{\n\t\tlevels = Paged\.page\(at\)\.levels\n\t\tmatch List\.get\(levels, depth\) \{\n\t\t\tOk\(level\) => level\.key\n/);
 	assert.match(paged, /\tlevel! : \(\(\) => At\), U64 => Html\n\tlevel! = \|at!, depth\| Html\.switched\(\|\| Ok\(Paged\.key\(at!\(\), depth\)\), \|\| Paged\.made!\(at!, depth\), Html\.empty\(\)\)\n/, "a keyed part, as Root's level is");
-	assert.match(paged, /\tmade! : \(\(\) => At\), U64 => Html\n\tmade! = \|at!, depth\|\n\t\tmatch List\.get\(Paged\.page\(at!\(\)\)\.levels, depth\) \{\n\t\t\tOk\(level\) => Box\.unbox\(level\.make\)\(\{ below: \[Paged\.level!\(at!, depth \+ 1\)\] \}\)\n\t\t\tErr\(_\) => Html\.empty\(\)\n\t\t\}\n/);
+	assert.match(paged, /\tmade! : \(\(\) => At\), U64 => Html\n\tmade! = \|at!, depth\|\n\t\tmatch List\.get\(Paged\.page\(at!\(\)\)\.levels, depth\) \{\n\t\t\tOk\(level\) => Box\.unbox\(level\.make\)\(\[Paged\.level!\(at!, depth \+ 1\)\]\)\n\t\t\tErr\(_\) => Html\.empty\(\)\n\t\t\}\n/);
 	assert.match(paged, /\tguarded! = \|children\| Errored\.view!\(\{ fallback: \|failure, _retry\| Paged\.failed\(Paged\.status_of\(failure\), Errored\.text\(failure\)\), children: children \}\)/);
 	assert.match(paged, /\tfailed = \|status, problem\| Html\.join\(\[Html\.component\(\|\| HttpStatusCode\.view!\(\{ code: status \}\)\), Html\.component\(\|\| RootError\.view!\(\{ status: \|\| status, problem: \|\| problem \}\)\)\]\)/);
 	assert.match(paged, /^\tbuild : Str\n\tbuild = "0badc0de"$/m);
@@ -457,24 +456,32 @@ test("Paged (D-226): the browser's root for an app with two or more pages: no ta
 	const tail = (module, name) => module.slice(module.indexOf("\t## What is inside the root layout")).replace(/^\t## (The app's pages, as|What the browser's runtime)[\s\S]*?^\troutes = .*$/m, "").replaceAll(`${name}.`, "X.");
 	assert.equal(tail(paged, "Paged"), tail(root, "Root"));
 
-	// A layout that takes the page's meta: the root layout is given a memo of it, a layout below
-	// the frame's (the same memo), and a page's item answers its meta with its levels. Its type is
-	// the app's own, so none is written.
+	// A layout that takes the page's meta: the root layout is given a memo of it, and a layout below
+	// it one of its own, made as the layout is (`with_meta!`), so the levels' type names no meta. A
+	// page's item answers its meta with its levels; the meta's type is the app's own, a hole in the
+	// annotations (`_`). The list is annotated all the same: without it the compiler makes no data
+	// of it, and what cuts a build by page finds no list.
 	const metaSources = sourcesOf({ takes: ["+layout.rocx", "blog/+layout.rocx"], metas: pageFiles });
 	const withMeta = pagedModule(table, { sources: metaSources });
-	assert.match(withMeta, /\t\tat! = Solid\.create_memo!\(\|\| \{ number: Router\.page!\(\), path: Router\.location!\(\)\.path \}\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Paged\.page\(at!\(\)\)\.meta\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Paged\.guarded!\(\[Paged\.level!\(at!, meta!, 0\)\]\)\] \}\)\)\n/);
-	assert.match(withMeta, /\t\t\t\t\{\n\t\t\t\t\tmeta: BlogSlugPage\.meta,\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|frame\| Html\.component\(\|\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: frame\.meta, children: frame\.below \}\)\)\) \},\n/);
-	assert.match(withMeta, /\tmissing = \|path\| \{\n\t\t\{\n\t\t\tmeta: RootError\.meta,\n\t\t\tlevels: \[/, "no page: the error page's meta, as Root's");
-	assert.match(withMeta, /\tlevel! = \|at!, meta!, depth\| Html\.switched\(\|\| Ok\(Paged\.key\(at!\(\), depth\)\), \|\| Paged\.made!\(at!, meta!, depth\), Html\.empty\(\)\)\n/);
-	assert.match(withMeta, /\t\t\tOk\(level\) => Box\.unbox\(level\.make\)\(\{ below: \[Paged\.level!\(at!, meta!, depth \+ 1\)\], meta: meta! \}\)\n/);
-	assert.doesNotMatch(withMeta, /^\t(At|Frame|Level|Page) : |^\t(pages|page|missing|last|key|level!|made!) : /m, "the meta's type is the app's: the compiler works the types out");
+	assert.match(withMeta, /\t\tat! = Solid\.create_memo!\(\|\| \{ number: Router\.page!\(\), path: Router\.location!\(\)\.path \}\)\n\t\tmeta! = Solid\.create_memo!\(\|\| Paged\.page\(at!\(\)\)\.meta\)\n\t\tHtml\.component\(\|\| RootLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: \[Paged\.guarded!\(\[Paged\.level!\(at!, 0\)\]\)\] \}\)\)\n/);
+	assert.match(withMeta, /\t\t\t\t\{\n\t\t\t\t\tmeta: BlogSlugPage\.meta,\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/blog\/\+layout\.rocx", make: Box\.box\(\|below\| Html\.component\(\|\| Paged\.with_meta!\(\|meta!\| BlogLayout\.view!\(\{ params: \|\| \{\}, meta: meta!, children: below \}\)\)\)\) \},\n/);
+	assert.match(withMeta, /\twith_meta! = \|layout!\| \{\n\t\tmeta! = Solid\.create_memo!\(\|\| Paged\.page\(\{ number: Router\.page!\(\), path: Router\.location!\(\)\.path \}\)\.meta\)\n\t\tlayout!\(meta!\)\n\t\}\n/);
+	assert.match(withMeta, /\tmissing : Str -> \{ meta : _, levels : List\(Level\) \}\n\tmissing = \|path\| \{\n\t\t\{\n\t\t\tmeta: RootError\.meta,\n\t\t\tlevels: \[/, "no page: the error page's meta, as Root's");
+	assert.match(withMeta, /\tpages : List\(Box\(Str -> \{ meta : _, levels : List\(Level\) \}\)\)\n\tpages = \[\n/);
+	assert.match(withMeta, /\tpage : At -> \{ meta : _, levels : List\(Level\) \}\n/);
+	assert.match(withMeta, /\tlast : Box\(Str -> \{ meta : _, levels : List\(Level\) \}\)\n/);
+	assert.match(withMeta, /\tlevel! : \(\(\) => At\), U64 => Html\n\tlevel! = \|at!, depth\| /, "the levels as without a meta");
+	assert.doesNotMatch(withMeta, /^\tPage : /m);
+	assert.doesNotMatch(paged, /with_meta!/, "no layout below the root layout takes the meta: nothing makes a memo of it");
+	// The root layout alone takes it: no layout below needs a memo.
+	assert.doesNotMatch(pagedModule(table, { sources: sourcesOf({ takes: ["+layout.rocx"], metas: pageFiles }) }), /with_meta!/);
 
 	// A layout under a param is given that param alone, read by the page's item.
 	const langFiles = ["+layout.rocx", "[lang]/+layout.rocx", "[lang]/blog/[slug]/+page.rocx", "+page.rocx"];
 	const lang = pagedModule(routeTable(langFiles), { sources: new Map(langFiles.map((file) => [file, component()])) });
 	assert.match(
 		lang,
-		/\t\t\t\tparams = \{ lang: segments\.get\(0\) \?\? "", slug: segments\.get\(2\) \?\? "" \}\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/\[lang\]\/\+layout\.rocx lang=\$\{Server\.encode_segment\(params\.lang\)\}", make: Box\.box\(\|frame\| Html\.component\(\|\| LangLayout\.view!\(\{ params: \|\| \{ lang: params\.lang \}, meta: \|\| \{\}, children: frame\.below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/\[lang\]\/blog\/\[slug\]\/\+page\.rocx lang=\$\{Server\.encode_segment\(params\.lang\)\} slug=\$\{Server\.encode_segment\(params\.slug\)\}", make: /,
+		/\t\t\t\tparams = \{ lang: segments\.get\(0\) \?\? "", slug: segments\.get\(2\) \?\? "" \}\n\t\t\t\t\{\n\t\t\t\t\tlevels: \[\n\t\t\t\t\t\t\{ key: "routes\/\[lang\]\/\+layout\.rocx lang=\$\{Server\.encode_segment\(params\.lang\)\}", make: Box\.box\(\|below\| Html\.component\(\|\| LangLayout\.view!\(\{ params: \|\| \{ lang: params\.lang \}, meta: \|\| \{\}, children: below \}\)\)\) \},\n\t\t\t\t\t\t\{ key: "routes\/\[lang\]\/blog\/\[slug\]\/\+page\.rocx lang=\$\{Server\.encode_segment\(params\.lang\)\} slug=\$\{Server\.encode_segment\(params\.slug\)\}", make: /,
 	);
 
 	// No root layout, no error page: Root's default document and error page; no page with params,

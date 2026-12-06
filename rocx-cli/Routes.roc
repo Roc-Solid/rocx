@@ -3137,9 +3137,8 @@ Routes := [].{
 				.map(|page| "${if (page.params.is_empty()) tag_of(page) else "${tag_of(page)}(_)"} => ${page_meta(Some(page))}")
 				.concat(if (stories.is_empty()) [] else ["Story(_) => ${page_meta(front)}"])
 				.append("Missing(_) => ${page_meta(table.error)}")
-		# The paged root's levels are given where the app is (`at!`), and the meta's memo where a layout takes it.
-		paged_meta = if (metas) ", meta!" else ""
-		inside = if (paged) "${name}.guarded!([${name}.level!(at!${paged_meta}, 0)])" else "Root.guarded!([Root.level!(route!${meta_param}${depth_arg("1")})])"
+		# The paged root's levels are given where the app is (`at!`).
+		inside = if (paged) "${name}.guarded!([${name}.level!(at!, 0)])" else "Root.guarded!([Root.level!(route!${meta_param}${depth_arg("1")})])"
 		top =
 			match root {
 				Ok(found) => "Html.component(|| ${found.module_name}.view!({ params: || {}, meta: ${meta_of(found.file)}, children: [${inside}] }))"
@@ -3252,8 +3251,15 @@ Routes := [].{
 				.concat(arms(made_arms))
 				.concat(["\t\t}", ""])
 		# ---- The paged root's (D-226) ----
-		# A layout's meta, in the frame its level is made in.
-		frame_meta = |file| if (Routes.defs_of(sources, file).takes_meta) "frame.meta" else "|| {}"
+		# A layout below the root layout that takes the page's meta is given a memo of it, of its own
+		# (`with_meta!`). The levels' type names no meta so: a list whose type had the meta getter's in it
+		# is one the compiler makes twice, once for the keys and once for what makes the levels (each
+		# use gives the getter's type as far as it knows it), and every page's function with it.
+		layout_made = |page, layout| {
+			view = |meta| "${layout.module_name}.view!({ params: || ${record_of(own(page, layout))}, meta: ${meta}, children: below })"
+			if (Routes.defs_of(sources, layout.file).takes_meta) "|below| Html.component(|| ${name}.with_meta!(|meta!| ${view("meta!")}))" else "|below| Html.component(|| ${view("|| {}")})"
+		}
+		nested_meta = pages.any(|page| below(page).any(|layout| Routes.defs_of(sources, layout.file).takes_meta))
 		# A page as its item of the list answers it, its lines at `tabs`: its meta, where a layout takes
 		# one, and its levels below the root layout.
 		page_record = |tabs, meta, levels|
@@ -3265,7 +3271,7 @@ Routes := [].{
 		level_of = |key, make| "{ key: ${key}, make: Box.box(${make}) }"
 		paged_levels = |page|
 			below(page)
-				.map(|layout| level_of(key_of(layout.file, own(page, layout)), "|frame| Html.component(|| ${layout.module_name}.view!({ params: || ${record_of(own(page, layout))}, meta: ${frame_meta(layout.file)}, children: frame.below }))"))
+				.map(|layout| level_of(key_of(layout.file, own(page, layout)), layout_made(page, layout)))
 				.append(level_of(key_of(page.file, typed_of(page)), "|_| Html.component(|| ${page.module_name}.view!({ params: || ${if (page.params.is_empty()) "{}" else "params"} }))"))
 		segments_line = "segments = path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)"
 		# A page's item: a boxed function of the path, which reads the page's params from it (a part
@@ -3301,35 +3307,39 @@ Routes := [].{
 				Some(_) => Bool.False
 				None => Bool.True
 			}
-		# With a meta, whose type is the app's own, the types are left to the compiler.
-		typed_as = |annotation| if (metas) [] else [annotation]
+		# A page's type. With a meta, whose type is the app's own, that part is left to the compiler
+		# (`_`); the list is annotated all the same: one that isn't is no data in the build but made
+		# by code where it is used, and what cuts a build by page finds no list.
+		page_type = if (metas) "{ meta : _, levels : List(Level) }" else "Page"
 		paged_middle =
-			(
-				if metas {
-					[]
-				} else {
-					[
-						"\t## Where the app is: the number of the page its document names (`Router.page!`), and its path.",
-						"\tAt : { number : U64, path : Str }",
-						"",
-						"\t## What a level is made in: the level below it, a layout's children.",
-						"\tFrame : { below : List(Html) }",
-						"",
-						"\t## A level below the root layout: its key (its file, and its own params), and what makes it.",
-						"\tLevel : { key : Str, make : Box(Frame -> Html) }",
-						"",
-						"\t## A page: its levels below the root layout, the outermost first, the page itself last.",
-						"\tPage : { levels : List(Level) }",
-						"",
-					]
-				}
-			)
+			[
+				"\t## Where the app is: the number of the page its document names (`Router.page!`), and its path.",
+				"\tAt : { number : U64, path : Str }",
+				"",
+			]
+				.concat([
+					"\t## A level below the root layout: its key (its file, and its own params), and what makes it,",
+					"\t## given the level below it (a layout's children).",
+					"\tLevel : { key : Str, make : Box(List(Html) -> Html) }",
+					"",
+				])
+				.concat(
+					if metas {
+						[]
+					} else {
+						[
+							"\t## A page: its levels below the root layout, the outermost first, the page itself last.",
+							"\tPage : { levels : List(Level) }",
+							"",
+						]
+					},
+				)
 				.concat([
 					"\t## The app's pages, in the order of their numbers (`Root.number`): for each a boxed function, which",
 					"\t## answers the page from its path (its levels, each with its key and what makes it; its `meta`,",
 					"\t## where a layout takes one), reading the page's own params from it. Then `last`.",
 				])
-				.concat(typed_as("\tpages : List(Box(Str -> Page))"))
+				.concat(["\tpages : List(Box(Str -> ${page_type}))"])
 				.concat(["\tpages = ["])
 				.concat(pages.join_map(paged_entry))
 				.concat(story_entry)
@@ -3340,7 +3350,7 @@ Routes := [].{
 					"\t## The page where the app is: the one its document names, or the error page (404) where it names",
 					"\t## none.",
 				])
-				.concat(typed_as("\tpage : At -> Page"))
+				.concat(["\tpage : At -> ${page_type}"])
 				.concat([
 					"\tpage = |at|",
 					"\t\tmatch ${page_got} {",
@@ -3350,7 +3360,7 @@ Routes := [].{
 					"",
 					"\t## No page: the error page (404), as a page of one level.",
 				])
-				.concat(typed_as("\tmissing : Str -> Page"))
+				.concat(["\tmissing : Str -> ${page_type}"])
 				.concat(["\tmissing = |path| {"])
 				.concat(page_record("\t\t", table.error, [level_of("\"404 \${path}\"", "|_| ${name}.failed(404, \"nothing at \${path}\")")]))
 				.concat([
@@ -3370,7 +3380,7 @@ Routes := [].{
 						]
 					},
 				)
-				.concat(typed_as("\tlast : Box(Str -> Page)"))
+				.concat(["\tlast : Box(Str -> ${page_type})"])
 				.concat(["\tlast = Box.box(", "\t\t|_| {"])
 				.concat(page_record("\t\t\t", table.error, [level_of(Text.json_string(if (own_list) Routes.pages_mark else "${Routes.tree_pages_mark} ${first_number.to_str()}"), "|_| Html.empty()")]))
 				.concat([
@@ -3381,7 +3391,7 @@ Routes := [].{
 					"\t## file of its layout or page, and its own params; past the page's levels, the page's own. The",
 					"\t## level is made anew when it changes.",
 				])
-				.concat(typed_as("\tkey : At, U64 -> Str"))
+				.concat(["\tkey : At, U64 -> Str"])
 				.concat([
 					"\tkey = |at, depth| {",
 					"\t\tlevels = ${name}.page(at).levels",
@@ -3397,22 +3407,37 @@ Routes := [].{
 					"",
 					"\t## The level at `depth` below the root layout: a keyed part, made anew when its key changes, kept while it doesn't.",
 				])
-				.concat(typed_as("\tlevel! : (() => At), U64 => Html"))
 				.concat([
-					"\tlevel! = |at!${paged_meta}, depth| Html.switched(|| Ok(${name}.key(at!(), depth)), || ${name}.made!(at!${paged_meta}, depth), Html.empty())",
+					"\tlevel! : (() => At), U64 => Html",
+					"\tlevel! = |at!, depth| Html.switched(|| Ok(${name}.key(at!(), depth)), || ${name}.made!(at!, depth), Html.empty())",
 					"",
 					"\t## What the level is, made: a layout, given its own params, the page's meta and the next level; or",
 					"\t## the page, given its params.",
 				])
-				.concat(typed_as("\tmade! : (() => At), U64 => Html"))
 				.concat([
-					"\tmade! = |at!${paged_meta}, depth|",
+					"\tmade! : (() => At), U64 => Html",
+					"\tmade! = |at!, depth|",
 					"\t\tmatch List.get(${name}.page(at!()).levels, depth) {",
-					"\t\t\tOk(level) => Box.unbox(level.make)({ below: [${name}.level!(at!${paged_meta}, depth + 1)]${if (metas) ", meta: meta!" else ""} })",
+					"\t\t\tOk(level) => Box.unbox(level.make)([${name}.level!(at!, depth + 1)])",
 					"\t\t\tErr(_) => Html.empty()",
 					"\t\t}",
 					"",
 				])
+				.concat(
+					if nested_meta {
+						[
+							"\t## A layout below the root layout that takes the page's meta, made with a memo of it, its own:",
+							"\t## kept while its pages change, it is given the next page's.",
+							"\twith_meta! = |layout!| {",
+							"\t\tmeta! = Solid.create_memo!(|| ${name}.page({ number: Router.page!(), path: Router.location!().path }).meta)",
+							"\t\tlayout!(meta!)",
+							"\t}",
+							"",
+						]
+					} else {
+						[]
+					},
+				)
 		# The paged root reads the path's parts for a page's params and for its mounted trees.
 		needs_server = if (paged) pages.any(|page| !page.params.is_empty()) or !told.trees.is_empty() else !(pages.is_empty() and told.trees.is_empty())
 		lines =

@@ -14909,8 +14909,7 @@ run over each.
 
   ```roc
   At : { number : U64, path : Str }
-  Frame : { below : List(Html) }
-  Level : { key : Str, make : Box(Frame -> Html) }
+  Level : { key : Str, make : Box(List(Html) -> Html) }
   Page : { levels : List(Level) }
 
   pages : List(Box(Str -> Page))
@@ -14932,7 +14931,7 @@ run over each.
               params = { slug: segments.get(1) ?? "" }
               {
                   levels: [
-                      { key: "routes/(blog)/+layout.rocx", make: Box.box(|frame| Html.component(|| BlogLayout.view!({ params: || {}, meta: || {}, children: frame.below }))) },
+                      { key: "routes/(blog)/+layout.rocx", make: Box.box(|below| Html.component(|| BlogLayout.view!({ params: || {}, meta: || {}, children: below }))) },
                       { key: "routes/(blog)/posts/[slug]/+page.rocx slug=${Server.encode_segment(params.slug)}", make: Box.box(|_| Html.component(|| PostsSlugPage.view!({ params: || params }))) },
                   ],
               }
@@ -14966,9 +14965,14 @@ run over each.
   (D-092) answers the error page, though the server never names such a page. **Layouts** need no
   entry of their own: a layout is reached by exactly the pages under it, so the planner puts it
   in the chunk of that set of pages, or in main when every page is under it. A layout that takes
-  the page's **meta** is given a memo of it, the root layout by `view!` and one below it through
-  the frame its level is made in (`frame.meta`), so a layout that is kept sees the next page's.
-  The meta's type is the app's own, so a root with one is written without its types.
+  the page's **meta** is given a memo of it, so one that is kept sees the next page's: the root
+  layout by `view!`, and a layout below it one of its own, made as the layout is
+  (`Paged.with_meta!`). The levels' type names no meta so. (With the meta's getter handed down
+  through the levels, the list's type had a part each use filled in its own way, and the compiler
+  made the list, and every page's function, twice.) The meta's type is the app's own, so where a
+  page has one the annotations leave a hole for it (`{ meta : _, levels : List(Level) }`). The
+  list is annotated all the same: an unannotated one is no data in the build but made by code
+  where it is used, and the splitter finds no list.
   `Paged.missing` is the error page (`+error.rocx`, 404), for a document that names no page.
 - **Mounted trees.** A tree's root has its own root layout, error page and meta (D-167), so a
   tree has a paged root and a list of its own, `Generated/<Tree>/Paged.roc`, whose first page's
