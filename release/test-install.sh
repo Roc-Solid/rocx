@@ -168,7 +168,7 @@ import pf.Server
 
 program = {
 	init!: |started| Ok(started),
-	respond!: |request, _context| Server.response(200, [{ name: "content-type", value: "text/plain; charset=utf-8" }], "installed: ${request.path}"),
+	respond!: |request, _context| Server.response({ type: "text/plain; charset=utf-8", body: Text("installed: ${request.path}") }),
 	database: Postgres,
 	migrations: [],
 	actors: [],

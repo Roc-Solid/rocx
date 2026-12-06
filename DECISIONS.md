@@ -15213,10 +15213,11 @@ run over each.
   gains the loader where the app has pages to load: under 1 KB (the spike's, which also waited
   for late chunks, was 0.9 KB).
 - `cli/host` gets its first code beyond the platform's own: the bootstrap builds one more crate.
-- **A release is bigger to download.** Each archive carries its target's Zig binary as `bin/zig`:
-  190 MB unpacked beside a compiler of 268 MB, and 33 MB of the archive (`xz -9`), where the
-  archives were 101 to 115 MB: about 30% more (measured for arm64 macOS; the Linux binaries
-  aren't measured yet).
+- **A release is bigger to download.** Each archive carries its target's Zig binary as `bin/zig`,
+  172 to 199 MB unpacked beside a compiler of 268 MB. Packed at this entry's commit, with it and
+  without: macOS arm64 150.7 MB against 115.3, Linux arm64 130.5 against 97.4, Linux x86_64
+  141.0 against 102.4. A third more to download, and about 200 MB more on disk (1,066 MB for a
+  Mac's install, where it was 867).
 
 **Not in it.** Splitting inside a page (`<Lazy>`). Layouts as separate downloads. Chunks named in
 the document's `<head>` for the browser to fetch before start.js runs. Option (c) of the page's
