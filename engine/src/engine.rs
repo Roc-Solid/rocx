@@ -6523,6 +6523,31 @@ pub fn row_get(list: u64, key: String) -> Result<Callable, String> {
     })
 }
 
+/// A `.map`'s keys as its rows take them (`row_keys!`, D-232): each once, the second of two equal
+/// keys `<key>#1`, the third `<key>#2`, and so on, so that equal keys are rows of their own. `None`
+/// when no two are equal, as they mostly aren't: the list Roc gave is then the answer, untouched.
+pub fn row_keys(keys: &[&str]) -> Option<Vec<String>> {
+    let mut seen: HashMap<&str, u64> = HashMap::default();
+    seen.reserve(keys.len());
+    let mut repeated = false;
+    for key in keys {
+        let count = seen.entry(key).or_insert(0);
+        repeated |= *count > 0;
+        *count += 1;
+    }
+    if !repeated {
+        return None;
+    }
+    seen.clear();
+    let made = keys.iter().map(|key| {
+        let count = seen.entry(key).or_insert(0);
+        let made = if *count == 0 { (*key).to_string() } else { format!("{key}#{count}") };
+        *count += 1;
+        made
+    });
+    Some(made.collect())
+}
+
 pub fn context_value(value: Callable) -> u64 {
     keep(value)
 }
@@ -6701,6 +6726,20 @@ pub fn warn(key: &str, message: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_maps_keys_are_each_once_equal_ones_numbered_after_the_first() {
+        assert_eq!(row_keys(&["a", "b", "c"]), None, "none equal: the list as it was");
+        assert_eq!(row_keys(&[]), None);
+        assert_eq!(
+            row_keys(&["a", "b", "a", "a"]),
+            Some(vec!["a".to_string(), "b".to_string(), "a#1".to_string(), "a#2".to_string()])
+        );
+        assert_eq!(
+            row_keys(&["7", "7", "8", "8"]),
+            Some(vec!["7".to_string(), "7#1".to_string(), "8".to_string(), "8#1".to_string()])
+        );
+    }
+
     use super::*;
 
     #[test]

@@ -24,7 +24,7 @@
 //! the browser's elsewhere; `request!`, `status!` and `fetch!` then answer as the server's would
 //! (`Platform::asked`, the render's notes, `server::fetch`).
 
-use crate::abi::{RocErasedCallable as Callable, RocStr};
+use crate::abi::{RocErasedCallable as Callable, RocList, RocStr, RocStrRelease};
 use crate::engine;
 use crate::prelude::*;
 use crate::roc::{self, Abort, given, taken};
@@ -381,6 +381,30 @@ pub extern "C" fn roc_row_get(list: u64, key: RocStr) -> Callable {
     match engine::row_get(list, key) {
         Ok(value) => value,
         Err(why) => fail(why),
+    }
+}
+
+/// `row_keys!` (D-232): a `.map`'s keys, each once (`engine::row_keys`). When no two are equal the
+/// list Roc gave is the answer, its reference handed back; else a new list of new Strs, and the one
+/// given let go of.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_row_keys(keys: RocList<RocStr>) -> RocList<RocStr> {
+    let _host = roc::entered();
+    let made = {
+        let texts: Vec<&str> = keys.as_slice().iter().map(RocStr::as_str).collect();
+        engine::row_keys(&texts)
+    };
+    let Some(made) = made else { return keys };
+    let host = roc::host();
+    let strings: Vec<RocStr> = made.iter().map(|key| given(key)).collect();
+    // SAFETY: each Str `given` made has one reference, which the new list takes over (`from_slice`
+    // copies the Strs, and nothing else lets go of them). The list Roc gave holds this function's
+    // own reference (Roc's ABI), let go of once, with its Strs (`RocStrRelease`), after its texts
+    // were read and copied into `made`.
+    unsafe {
+        let answer = RocList::from_slice(&strings, &host);
+        keys.release_with::<RocStrRelease>(&host);
+        answer
     }
 }
 

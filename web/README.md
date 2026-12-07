@@ -348,9 +348,11 @@ that, a memo read again keeps showing its last value while it waits, and `is_pen
 failure shows the nearest `<Errored>`, whose fallback is given what failed as a value,
 `Errored.Failure` (D-208): `Refused({ method, url, status, why })` for a read the server refused,
 `Failed(why)` for anything else (no answer, a context nothing provides, a crash). The engine carries
-a failure as a string it doesn't read: `Endpoint.read!` fails with a refusal as JSON
-(`Errored.wire`, `{"refused":{…}}`), and the fallback reads it back (`Errored.of`); any other text,
-the engine's own failures among it, is `Failed`. `Errored.text(failure)` says one as text
+a failure as a string it doesn't read: `Endpoint.read!` fails with a refusal as lines
+(`Errored.wire`: `refused`, the method, the status and the URL, then why, D-231), and the fallback
+reads it back (`Errored.of`); any other text, the engine's own failures among it, is `Failed`. Not
+JSON: every page is inside the root's `<Errored>`, so reading JSON there would put a JSON decoder in
+every app's wasm (35 KB in js-framework-benchmark's entry). `Errored.text(failure)` says one as text
 (`GET /api/notes/9: 404: Not found`).
 
 What went wrong that the app didn't handle tells the page as well as the console: a Roc crash (a

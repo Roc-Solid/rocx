@@ -241,6 +241,7 @@ platform ""
 		"roc_revalidate": Host.revalidate!,
 		"roc_row_get": Host.row_get!,
 		"roc_row_index": Host.row_index!,
+		"roc_row_keys": Host.row_keys!,
 		"roc_row_last": Host.row_last!,
 		"roc_row_set": Host.row_set!,
 		"roc_say": Host.say!,

@@ -244,8 +244,7 @@ and what is parked, with why.
   D-197 took a sixth off the script time of making rows and a quarter off a small change to a long
   list (a row kept makes no box, a known site's row isn't checked again, keys aren't copied to be
   looked up). What is left: each hole is a computation of its own; a list read again still runs Roc
-  over every item (its key inspected and put in a `Dict` once, since D-206, to know no two are
-  equal; a box made for `row_last!`'s fallback, which only a hosted function that takes the item
+  over every item (its key inspected, then made unique by the engine, D-232; a box made for `row_last!`'s fallback, which only a hosted function that takes the item
   itself would end, for about a twentieth of a small change). D-201 has rocx write a row's parts
   apart from its markup, so a row made builds no markup once its site is known (another twelfth
   off making rows). Left there: a pure component in a row is one part, built node by node (rocx

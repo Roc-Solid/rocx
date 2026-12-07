@@ -389,6 +389,20 @@ window.runtime.mount(document.getElementById("app"));
 			for (let i = 0; i < 20; i++) await page.click(i % 2 ? ".picks .add" : ".picks .clear");
 			await page.wait("document.querySelectorAll('.picks .keyed li').length === 1 && document.querySelector('.picks .keyed .none') === null");
 			assert.equal(await page.eval("window.runtime.live()"), live, "rows made and dropped leave nothing behind");
+			// A key twice (D-232): the engine numbers the second, so each is a row; lists with a repeat,
+			// made and dropped again and again, leave nothing behind either.
+			await page.click(".picks .twin");
+			await page.wait("document.querySelectorAll('.picks .keyed li').length === 2");
+			assert.deepEqual(await keyed(), ["0: Gleam", "1: Gleam"], "a key twice: a row each");
+			const twinned = await page.eval("window.runtime.live()");
+			for (let i = 0; i < 10; i++) {
+				await page.click(".picks .clear");
+				await page.click(".picks .add");
+				await page.click(".picks .twin");
+			}
+			await page.wait("document.querySelectorAll('.picks .keyed li').length === 2");
+			assert.deepEqual(await keyed(), ["0: Gleam", "1: Gleam"]);
+			assert.equal(await page.eval("window.runtime.live()"), twinned, "repeated keys leave nothing behind");
 			// The host notes what each run allocates, in a log emptied when the outermost run is done, and
 			// gives back the room a big run took. Counted, not timed: the same on every machine.
 			const notes = JSON.parse(await page.eval("JSON.stringify(window.runtime.notes())"));

@@ -42,7 +42,7 @@ export const PAGES = [
 			...buttons("reverse", "add", "shout", "clear", "add"),
 		],
 	},
-	{ name: "picks", app: "web/test/app/picks_app.roc", mode: "mount", steps: buttons("reverse", "add", "shout", "clear", "add", "add") },
+	{ name: "picks", app: "web/test/app/picks_app.roc", mode: "mount", steps: buttons("reverse", "add", "shout", "clear", "add", "add", "twin") },
 	{ name: "nested", app: "web/test/app/nested_app.roc", mode: "mount", steps: buttons("add", "swap", "add") },
 	{ name: "props", app: "web/test/app/props_app.roc", mode: "mount", steps: buttons("set", "rename", "again", "toggle", "fill", "shows", "getter", "say", "toggle", "fill") },
 	{ name: "control", app: "web/test/app/control_app.roc", mode: "mount", steps: buttons("next", "rename", "same", "clear", "mode", "jump", "next", "mode") },
@@ -87,7 +87,7 @@ export const PAGES = [
 	{ name: "pending", app: "web/test/app/pending_app.roc", mode: "mount", steps: buttons("next", "refresh", "upstream-toggle", "next") },
 	// Hydrated: the server's render of the page (engine.js's renderToString), which the browser
 	// hydrates and the engine renders anew from its answers.
-	{ name: "picks-hydrated", app: "web/test/app/picks_app.roc", mode: "hydrate", steps: buttons("reverse", "add", "shout", "clear", "add") },
+	{ name: "picks-hydrated", app: "web/test/app/picks_app.roc", mode: "hydrate", steps: buttons("reverse", "add", "shout", "clear", "add", "twin") },
 	{ name: "nested-hydrated", app: "web/test/app/nested_app.roc", mode: "hydrate", steps: buttons("add", "swap") },
 	{ name: "props-hydrated", app: "web/test/app/props_app.roc", mode: "hydrate", steps: buttons("set", "rename", "toggle", "fill") },
 	{ name: "rows-hydrated", app: "web/test/app/rows_app.roc", mode: "hydrate", steps: buttons("one", "swap", "more") },

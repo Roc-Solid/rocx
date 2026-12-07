@@ -709,14 +709,11 @@ fn emptied(form: Option<NodeId>) {
 }
 
 /// A plain form's refusal, shown where `node` is (`failAround`, D-121): the nearest `<Errored>`
-/// around it shows its fallback, given it as `Errored.Failure`'s `Refused` (the JSON
-/// `Errored.wire` writes, D-208); with none, the log says so, as text.
+/// around it shows its fallback, given it as `Errored.Failure`'s `Refused` (the lines
+/// `Errored.wire` writes, D-231: `refused`, the method, the status, the URL, then why); with none,
+/// the log says so, as text.
 pub(super) fn fail_around(node: Option<NodeId>, url: &str, status: u16, why: &str) {
-    let mut problem = String::from("{\"refused\":{\"method\":\"POST\",\"url\":");
-    json::quote(url, &mut problem);
-    problem.push_str(&format!(",\"status\":{status},\"why\":"));
-    json::quote(why, &mut problem);
-    problem.push_str("}}");
+    let problem = refused("POST", url, status, why);
     let nearest = with(|engine| {
         let node = node?;
         let mut best: Option<(u64, usize)> = None;
@@ -752,6 +749,12 @@ pub(super) fn fail_around(node: Option<NodeId>, url: &str, status: u16, why: &st
             ),
         ),
     }
+}
+
+/// A refusal as `Errored.wire` writes it (D-231), for `Errored.of` to read: `refused`, the method,
+/// the status and the URL a line each, then why, which may go on over more lines.
+fn refused(method: &str, url: &str, status: u16, why: &str) -> String {
+    format!("refused\n{method}\n{status}\n{url}\n{why}")
 }
 
 /// A submission answered with a redirect (`sendSubmission`, D-138): where it goes is where the app

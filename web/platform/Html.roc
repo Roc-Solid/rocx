@@ -612,7 +612,7 @@ Html :: [
 			for item in items {
 				$inspected = $inspected.append(Html.key_text(keyed(item)))
 			}
-			keys = Html.row_keys($inspected)
+			keys = Host.row_keys!($inspected)
 			var $rows = List.with_capacity(items.len())
 			var $index = 0.U64
 			for item in items {
@@ -654,29 +654,6 @@ Html :: [
 			current()
 		}
 		{ key: row_key, row: || make(item!), known }
-	}
-
-	## The keys, each once: the second of two equal keys is another row (`#1`), and so on. How many of
-	## each came before is a `Dict`'s, so a list of ten thousand rows takes ten thousand lookups.
-	row_keys : List(Str) -> List(Str)
-	row_keys = |keys| {
-		# Mostly no two are equal: then they are the keys as they are, known by putting each in a
-		# `Dict` once and counting what it holds.
-		var $once = Dict.with_capacity(keys.len())
-		for one in keys {
-			$once = $once.insert(one, {})
-		}
-		if $once.len() == keys.len() {
-			return keys
-		}
-		var $seen = Dict.empty()
-		var $out = List.with_capacity(keys.len())
-		for one in keys {
-			count = $seen.get(one) ?? 0.U64
-			$seen = $seen.insert(one, count + 1)
-			$out = $out.append(if (count == 0) one else "${one}#${count.to_str()}")
-		}
-		$out
 	}
 
 	## A component, as Solid runs one: where it is rendered, once, its reads not tracked. rocx writes
@@ -1699,5 +1676,3 @@ expect head_key(Void("meta", [Value("property", "og:title"), Value("content", "x
 expect head_key(Void("meta", [Value("name", "theme-color"), Value("media", "(prefers-color-scheme: dark)")])) == "meta name=theme-color media=(prefers-color-scheme: dark)"
 expect head_key(Void("meta", [Flag("charset", Bool.True)])) == "meta charset"
 expect head_key(Void("link", [Value("rel", "canonical")])) == ""
-
-expect Html.row_keys(["a", "b", "a", "a"]) == ["a", "b", "a#1", "a#2"]

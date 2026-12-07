@@ -315,10 +315,11 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-197 A list read again and a row made cost less: what was done twice, or for nothing
 - D-201 A row's parts are written apart from its markup: a row made builds no markup
 - D-205 The engine is built for speed in a browser, the rest of its host for size
-- D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share
+- D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share (changed by D-232)
 - D-221 A Roc crash in the browser tells the page, so an app's error reporting sees it
 - D-226 An app's browser wasm is split by page (changed by D-228)
 - D-228 A page's `<head>` preloads its wasm
+- D-232 A `.map`'s keys are made unique by the engine
 
 ### Components and signals (Solid 2.0)
 
@@ -329,7 +330,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-039 A value prop is a getter (changed by D-169)
 - D-048 Rows by index, what an element shows, and a flush that scales: virtual lists as a package (changed by D-169)
 - D-052 Solid 2.0's primitives: untrack, its dev warning, latest, merge and omit, static holes (changed by D-171)
-- D-053 Solid 2.0's control flow and stores: keyed `<Show>`, `<Switch>`/`<Match>`, `createStore`; pure components stay values (changed by D-070, D-071 and D-171)
+- D-053 Solid 2.0's control flow and stores: keyed `<Show>`, `<Switch>`/`<Match>`, `createStore`; pure components stay values (changed by D-070, D-071, D-171 and D-232)
 - D-055 Drags by touch and a pen, what a drag carries and shows, files dropped, moves that resize, presence's cursor and away
 - D-070 One hole, and a hole's own `if` and `match` as control flow (changed by D-169 and D-180)
 - D-071 A hole's `.map` as a list's rows; `<For>` gone
@@ -345,10 +346,11 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame` (changed by D-208)
 - D-198 Where an element is on the screen: `on:inview` and `on:passing`
 - D-203 A style's value may divide and multiply
-- D-208 The web platform's API, cleaned up: values, not text; one way each
+- D-208 The web platform's API, cleaned up: values, not text; one way each (changed by D-231)
 - D-209 Variants: a component's other designs, compared in place in a dev build
 - D-217 A component's view has its type written above it
 - D-227 A handler is told how far the wheel turned: `on:wheel.turn`
+- D-231 A refusal reaches `<Errored>` as lines, not JSON
 
 ### Navigation and forms
 

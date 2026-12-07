@@ -3367,7 +3367,8 @@ transpiler's `dev` flag off writes no `read_at!`; a spread is new syntax nothing
 ## D-053 Solid 2.0's control flow and stores: keyed `<Show>`, `<Switch>`/`<Match>`, `createStore`; pure components stay values
 
 **Status.** Changed by D-070 (2026-11-24: `<Show>`, `<Switch>` and `<Match>` are a hole's `if` and
-`match`), D-071 (2026-11-24: `<For>` is a hole's `.map`) and D-171 (2026-11-30: stores are gone).
+`match`), D-071 (2026-11-24: `<For>` is a hole's `.map`), D-171 (2026-11-30: stores are gone) and
+D-232 (2026-12-07: the engine makes a `.map`'s keys unique, not a `Dict` in Roc).
 
 Built: keyed `<Show>`, `<Switch>` and `<Match>`; stores (designed in `spike/stores/DESIGN.md`, the
 coordinator's go given with two conditions, both met below); `<For compared>`; and the decision that
@@ -13115,7 +13116,8 @@ examples`.
 
 ## D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share
 
-**Status.** Current (2026-12-02).
+**Status.** Changed by D-232 (2026-12-07: a `.map`'s keys made unique by the engine, `row_keys!`,
+not by `Html.row_keys`'s `Dict`).
 
 **Context.** rocx-memory's allocator for a browser (`web/memory/src/brk.rs`, D-158) gave slots of
 a power of two, each size from 64 KiB pages of its own. Counted in the js-framework-benchmark
@@ -13286,7 +13288,7 @@ examples moved (board, checkboxes, plate, uptime).
 
 ## D-208 The web platform's API, cleaned up: values, not text; one way each
 
-**Status.** Current (2026-12-02).
+**Status.** Changed by D-231 (2026-12-07: `Errored.wire` writes a refusal as lines, not JSON).
 
 Approved by the maintainer from a review of the web platform's API, to be built by the agents; the
 maintainer's yardstick for each change: flexible first, then minimal (one way to do each thing,
@@ -15508,3 +15510,104 @@ order, and the warning for each kind of address. By hand: an example with `PORT=
 
 **Reversible.** Yes.
 
+
+## D-231 A refusal reaches `<Errored>` as lines, not JSON
+
+**Status.** Current (2026-12-07).
+
+The maintainer's pick, from a look at what an app's browser wasm is made of (js-framework-benchmark's
+keyed entry, its Roc procedures named by a compiler built for the look).
+
+**Context.** A failure goes from where it happens to the nearest `<Errored>` through the engine, as
+a string the engine doesn't read (D-208): `Errored.wire` writes a refusal as JSON
+(`{"refused":{"method":…,"url":…,"status":…,"why":…}}`), the engine's own refusal of a plain form
+(`fail_around`, D-121) writes the same, and `Errored.of` reads it back with `Json.parse`. That parse
+puts Roc's JSON decoder in the wasm: the record's decoder and the generic parts under it (objects,
+arrays, strings with escapes, numbers). Every page is inside the root's `<Errored>` (rocx writes
+it), so every app carries it, one with no endpoint, which can never be refused, too: 35 KB of the
+benchmark entry's 571 KB of code.
+
+**Options.**
+
+1. JSON, as it was.
+2. Lines: `refused`, the method, the status and the URL a line each, then why, which may go on over
+   more lines; read back by splitting, the status's digits by hand (`U16.from_str` would bring the
+   builtins' number parser in).
+3. The refusal's parts handed over one by one (a hosted function each for its method, URL, status
+   and why): no text to read back, but four hosted functions for one value.
+
+**Choice.** 2.
+
+```
+refused
+GET
+404
+/api/notes/9
+Not found
+```
+
+`Errored.wire` writes it, and the engine's `refused` (engine/src/engine/submissions.rs) for a plain
+form's refusal; `Errored.of` reads it, and anything that isn't one (a text that only begins as one
+does) is `Failed` with the text, as before. `Errored.Failure`, and what a fallback is given, are
+unchanged: the lines go only between the platform's own two ends.
+
+**Measured** (the keyed entry, `rocx build --static`): its code 571.5 KB → 536.5 without the JSON
+decoder; with D-232, the wasm 586.0 KB → 538.0 (165.9 → 154.2 KB with brotli).
+
+**Why.** What an app downloads should be what it uses, and a JSON decoder for a value only the
+platform writes isn't.
+
+**Costs.** An app that reads endpoints has Roc's JSON decoder for its own types anyway, so it saves
+less (the refusal record's decoder alone). A failure's text that is exactly a refusal's lines is
+read as a refusal.
+
+**Reversible:** yes: `wire`, `of` and the engine's `refused`.
+
+**Tests.** Errored.roc's `expect`s (a refusal written and read back, its why over several lines,
+lines that aren't a refusal, the status's digits); web/test/platform.test.mjs's `<Errored>`
+refusals, a read's and a plain form's (D-121), in Chromium and Gecko; the docs site's suite.
+
+## D-232 A `.map`'s keys are made unique by the engine
+
+**Status.** Current (2026-12-07).
+
+The maintainer's pick, from the same look as D-231's.
+
+**Context.** A `.map` keeps a row per key (D-071), and two equal keys are rows of their own: the
+second is `<key>#1`, the third `<key>#2` (D-053). `Html.row_keys` did it in Roc each time the list
+was read: every key into a `Dict` once, and the list as it was when no two were equal (D-206). That
+puts Roc's `Dict` and its hashing of text in every app with a `.map` (19 KB of the benchmark entry's
+code), and builds a `Dict` of every key on each read of the list, though the engine, which takes
+each key straight after, has hash maps of its own.
+
+**Options.**
+
+1. As it was: a `Dict` in Roc.
+2. A hosted function in the engine: `Host.row_keys! : List(Str) => List(Str)`, the same rule,
+   answering the list it was given, untouched, when no two keys are equal.
+3. No `#1`: equal keys share a row, as Solid's `<For>` would, which makes a list with repeats show
+   fewer rows than it has.
+
+**Choice.** 2. `engine::row_keys` counts the keys in the engine's hash map; `roc_row_keys`
+(engine/src/hosted.rs) hands back the list Roc gave when there is nothing to change, so the usual
+read allocates nothing, and a new list of new Strs when there is. Written once, it is the browser's,
+the phones' and the server's render's (`server/platform/Host.roc` declares it too). `Html.rows!`
+calls it; `Html.row_keys` is gone.
+
+**Measured.** The benchmark entry's code 571.5 KB → 552.5 without the `Dict` (D-231 has both
+together). Speed, the same within the noise (`just measure rows`, master's entry against this
+one's, medians of 15 to 40 clicks, 3 or 4 rounds, the machine busy): creating 1,000 rows 0.98x,
+replacing them 0.99x, 10,000 1.00x, appending 1.01x, updating every tenth 0.94x and 1.01x,
+swapping two 1.14x and 0.95x, removing one 0.99x and 0.96x, clearing 0.96x. A `Dict` of a thousand
+keys a read was not where the time went.
+
+**Why.** The engine already holds every row by its key; counting them there doesn't put a `Dict`
+in every app's download.
+
+**Costs.** One more hosted function. An app whose own code uses `Dict` keeps Roc's `Dict` for it.
+
+**Reversible:** yes: `Html.row_keys` back in `Html.rows!`.
+
+**Tests.** engine/src/engine.rs's `row_keys` test (none equal, the empty list, repeats numbered);
+web/test/platform.test.mjs's `.map` tests (a key repeated renders a row each), in Chromium and
+Gecko; `just conformance --check`; the docs site's suite.

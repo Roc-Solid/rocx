@@ -1609,6 +1609,15 @@ pub struct HostRowIndexArgs {
     pub arg1: RocStr,
 }
 
+/// Arguments for Host.row_keys!
+/// Roc signature: List(Str) => List(Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostRowKeysArgs {
+    pub arg0: RocList<RocStr>,
+}
+
 /// Arguments for Host.row_last!
 /// Roc signature: U64, Str, Box({} -> rigid) => Box({} -> rigid)
 /// Refcounted fields are owned by the hosted function.
@@ -1823,6 +1832,17 @@ pub struct HostUntrackArgs {
 }
 
 // Generated Refcount Helpers
+
+/// Release one owned reference to a `RocList<RocStr>`.
+///
+/// The allocation's final reference is claimed atomically before any element
+/// is read, so concurrent owners cannot skip or duplicate element teardown.
+///
+/// # Safety
+/// `value` must own one live Roc list reference.
+pub unsafe fn decref_list_of_str(value: RocList<RocStr>, roc_host: &RocHost) {
+    unsafe { value.release_with::<RocStrRelease>(roc_host); }
+}
 
 
 // Runtime Symbols
@@ -2205,6 +2225,14 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg1.decref(roc_host); }
     pub fn roc_row_index(arg0: u64, arg1: RocStr) -> u64;
+
+    /// Hosted symbol for Host.row_keys!
+    /// Roc signature: List(Str) => List(Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_list_of_str(arg0, roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_row_keys(arg0: RocList<RocStr>) -> RocList<RocStr>;
 
     /// Hosted symbol for Host.row_last!
     /// Roc signature: U64, Str, Box({} -> rigid) => Box({} -> rigid)

@@ -41,7 +41,7 @@ Host := [].{
 	## caller runs again when that answer changes.
 	is_pending! : Box(() => Str) => Bool
 
-	## Fails the caller, with what failed as `Errored.wire` writes it (a refusal's JSON, or text):
+	## Fails the caller, with what failed as `Errored.wire` writes it (a refusal's lines, or text):
 	## the nearest <Errored> shows it.
 	fail! : Str => {}
 
@@ -64,6 +64,10 @@ Host := [].{
 	row_set! : U64, Str, Box(() -> a), Bool => Bool
 	row_get! : U64, Str => Box(() -> a)
 	row_last! : U64, Str, Box(() -> a) => Box(() -> a)
+
+	## A `.map`'s keys as its rows take them (D-232): each once, the second of two equal keys
+	## `<key>#1`, the third `<key>#2`, and so on; the list as it was when no two are equal.
+	row_keys! : List(Str) => List(Str)
 
 	## A context's value, given by a provider: kept by the runtime, by its id, while what made it is.
 	context_value! : Box(() -> a) => U64

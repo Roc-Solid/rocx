@@ -40,12 +40,19 @@ Picks := [].{
 			set_next!(next!() + 1)
 		}
 		shout! = || set_picks!(picks!().map(loud))
+		# The first pick again: its key twice, a row each (the engine numbers the second, D-232).
+		twin! = ||
+			match picks!().first() {
+				Ok(pick) => set_picks!(picks!().append(pick))
+				Err(_) => {}
+			}
 		<section class="picks">
 			<div class="picks-buttons">
 				<button class="reverse" on:click={reverse!}>Reverse</button>
 				<button class="add" on:click={add!}>Add</button>
 				<button class="shout" on:click={shout!}>Shout</button>
 				<button class="clear" on:click={|| set_picks!([])}>Clear</button>
+				<button class="twin" on:click={twin!}>Twin</button>
 			</div>
 			<div class="picks-lists">
 				{# A row per id: kept while its id is there, moved with it. }

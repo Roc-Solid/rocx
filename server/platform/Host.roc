@@ -464,6 +464,10 @@ Host := [].{
 	row_get! : U64, Str => Box(() -> a)
 	row_last! : U64, Str, Box(() -> a) => Box(() -> a)
 
+	## A `.map`'s keys as its rows take them (D-232): each once, the second of two equal keys
+	## `<key>#1`, the third `<key>#2`, and so on.
+	row_keys! : List(Str) => List(Str)
+
 	## A context's value, given by a provider, by its id.
 	context_value! : Box(() -> a) => U64
 
