@@ -1215,13 +1215,13 @@ attribute! = |tag, attribute|
 		OnKeys(event, handler) => "[\"onk\",${json_str(event)},${keep!(|| handled!(|| handler(keys_of(Host.event_value!({})))))},\"keys\"]"
 		OnNamedKey(event, wanted, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(handler))},${json_str(wanted)}]"
 		OnPrevent(event, handler) => "[\"onp\",${json_str(event)},${keep!(|| handled!(handler))}]"
-		OnViewport(handler) => "[\"view\",\"viewport\",${keep!(|| handled!(|| handler(viewport_of(Host.event_value!({})))))}]"
+		OnViewport(handler) => "[\"view\",\"viewport\",${keep!(|| handled!(|| handler(Host.event_viewport!({}))))}]"
 		OnInView(handler) => "[\"view\",\"inview\",${keep!(|| handled!(|| handler(Host.event_value!({}) == "true")))}]"
-		OnPassing(handler) => "[\"view\",\"passing\",${keep!(|| handled!(|| handler(passing_of(Host.event_value!({})))))}]"
-		OnPoint(event, handler) => "[\"pt\",${json_str(event)},${keep!(|| handled!(|| handler(point_of(Host.event_value!({})))))}]"
-		OnTurn(_, handler) => "[\"pt\",\"turn\",${keep!(|| handled!(|| handler(turn_of(Host.event_value!({})))))}]"
-		OnData(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(drag_items_of(Host.event_value!({})))))},\".data\"]"
-		OnFiles(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(files_of(Host.event_value!({})))))},\".files\"]"
+		OnPassing(handler) => "[\"view\",\"passing\",${keep!(|| handled!(|| handler(Host.event_passing!({}))))}]"
+		OnPoint(event, handler) => "[\"pt\",${json_str(event)},${keep!(|| handled!(|| handler(Host.event_point!({}))))}]"
+		OnTurn(_, handler) => "[\"pt\",\"turn\",${keep!(|| handled!(|| handler(Host.event_turn!({}))))}]"
+		OnData(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(Host.event_drag_items!({}))))},\".data\"]"
+		OnFiles(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(Host.event_files!({}))))},\".files\"]"
 		DragData(items) => "[\"dd\",\"data\",${json_str(items_json(items))}]"
 		DragDataOf(compute) => "[\"ddo\",\"data\",${keep!(|| json_str(items_json(compute())))}]"
 		DragImage(id) => "[\"dd\",\"image\",${json_str(id)}]"
@@ -1414,72 +1414,6 @@ keys_of = |said| {
 		}
 	{ key: Str.from_utf8_lossy(bytes.drop_first(5)), shift: held(0), ctrl: held(1), alt: held(2), meta: held(3), mod: held(4) }
 }
-
-## What shows of an element, from the runtime's `top,left,width,height` (whole pixels); what isn't a
-## number is 0.
-viewport_of : Str -> Html.Viewport
-viewport_of = |said| {
-	parts = said.split_on(",").map(|part| U64.from_str(part) ?? 0)
-	at = |index| parts.get(index) ?? 0
-	{ top: at(0), left: at(1), width: at(2), height: at(3) }
-}
-
-expect viewport_of("120,0,800,600") == { top: 120, left: 0, width: 800, height: 600 }
-expect viewport_of("") == { top: 0, left: 0, width: 0, height: 0 }
-
-## How far an element has gone through the screen, from the runtime's `through,within` in
-## ten-thousandths; what isn't a number is 0, and nothing is past 1.
-passing_of : Str -> Html.Passing
-passing_of = |said| {
-	parts = said.split_on(",").map(|part| U64.min(U64.from_str(part) ?? 0, 10000))
-	share = |index| (parts.get(index) ?? 0).to_dec() / 10000.0
-	{ through: share(0), within: share(1) }
-}
-
-expect passing_of("2500,10000") == { through: 0.25, within: 1.0 } and passing_of("") == { through: 0.0, within: 0.0 } and passing_of("12000,x") == { through: 1.0, within: 0.0 }
-
-## Where the pointer is, from the runtime's `x,y`: thousandths of the element's width and height,
-## whole numbers from 0 to 1000 (Roc reads an integer with far less code than a float).
-point_of : Str -> Html.Point
-point_of = |said| {
-	parts = said.split_on(",").map(|part| U64.min(U64.from_str(part) ?? 0, 1000))
-	share = |index| (parts.get(index) ?? 0).to_dec() / 1000.0
-	{ x: share(0), y: share(1) }
-}
-
-expect point_of("250,1000") == { x: 0.25, y: 1.0 } and point_of("") == { x: 0.0, y: 0.0 } and point_of("5000,7") == { x: 1.0, y: 0.007 }
-
-## A turn of the wheel, from the runtime's `x,y,dx,dy`: the place in thousandths, the turn in whole
-## pixels (either way).
-turn_of : Str -> Html.Turn
-turn_of = |said| {
-	parts = said.split_on(",")
-	share = |index| U64.min(U64.from_str(parts.get(index) ?? "") ?? 0, 1000).to_dec() / 1000.0
-	turned = |index| (I64.from_str(parts.get(index) ?? "") ?? 0).to_dec()
-	{ x: share(0), y: share(1), dx: turned(2), dy: turned(3) }
-}
-
-expect turn_of("250,1000,-3,120") == { x: 0.25, y: 1.0, dx: -3.0, dy: 120.0 } and turn_of("") == { x: 0.0, y: 0.0, dx: 0.0, dy: 0.0 }
-
-## What a drag carries, from the runtime's JSON (`[{"type":…,"value":…}]`); none if it isn't that.
-drag_items_of : Str -> List(Html.DragItem)
-drag_items_of = |said|
-	match Json.parse(said) {
-		Ok(items) => items
-		Err(_) => []
-	}
-
-expect drag_items_of("[{\"type\":\"text/uri-list\",\"value\":\"https://example.com/\"}]") == [{ type: "text/uri-list", value: "https://example.com/" }] and drag_items_of("") == []
-
-## The files dropped, pasted or chosen, from the runtime's JSON (`[{"name":…,"type":…,"size":…,"url":…}]`).
-files_of : Str -> List(Html.File)
-files_of = |said|
-	match Json.parse(said) {
-		Ok(files) => files
-		Err(_) => []
-	}
-
-expect files_of("[{\"name\":\"a.png\",\"type\":\"image/png\",\"size\":3,\"url\":\"blob:x\"}]") == [{ name: "a.png", type: "image/png", size: 3, url: "blob:x" }]
 
 ## Types and values as the runtime reads a drag's data: `[["text/plain","…"],…]`.
 items_json : List(Html.DragItem) -> Str

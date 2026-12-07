@@ -24,7 +24,14 @@
 //! the browser's elsewhere; `request!`, `status!` and `fetch!` then answer as the server's would
 //! (`Platform::asked`, the render's notes, `server::fetch`).
 
-use crate::abi::{RocErasedCallable as Callable, RocList, RocStr, RocStrRelease};
+use crate::abi::{RocDec, RocErasedCallable as Callable, RocList, RocStr, RocStrRelease};
+// The records the typed event functions answer (D-233), by the glue's names for their shapes: a
+// change of shape renames them, and this stops compiling until it is followed.
+use crate::abi::{
+    AnonStruct5ad982a8d886ce7 as DragItem, AnonStruct5f84d6d5d59cb0ba as Point,
+    AnonStruct59a8ce93a5782942 as Passing, AnonStruct94df735d0bdcd4a4 as Turn,
+    AnonStruct17773ecc5f130c92 as FileGiven, AnonStruct59543370d1cc3bb6 as Viewport,
+};
 use crate::engine;
 use crate::prelude::*;
 use crate::roc::{self, Abort, given, taken};
@@ -296,6 +303,93 @@ pub extern "C" fn roc_event_value() -> RocStr {
         return given("");
     }
     given(&engine::event_value())
+}
+
+/// The value of the event a handler runs for, as the typed event functions read it (D-233): none
+/// while a page renders for a server, as `roc_event_value`'s.
+fn event_text() -> String {
+    if serving() { String::new() } else { engine::event_value() }
+}
+
+/// The first `N` integers of the event's value (`engine::event_numbers`).
+fn event_numbers<T: core::str::FromStr + Default + Copy, const N: usize>() -> [T; N] {
+    let numbers = engine::event_numbers::<T>(&event_text(), N);
+    core::array::from_fn(|at| numbers[at])
+}
+
+/// A Dec for a share the runtime writes in `whole`ths.
+fn share(parts: u64, whole: u64) -> RocDec {
+    RocDec { num: engine::event_share(parts, whole) }
+}
+
+/// A list of records for Roc: each Str in them made by `given`, its one reference the list's.
+fn roc_list<T: Copy>(items: &[T]) -> RocList<T> {
+    // SAFETY: a shallow copy of records whose Strs nothing else holds or lets go of (each made by
+    // `given` for this list alone), so the list Roc is given owns each Str's one reference.
+    unsafe { RocList::from_slice(items, &roc::host()) }
+}
+
+/// `event_viewport!` (`on:viewport`): `top,left,width,height`, whole pixels.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_event_viewport() -> Viewport {
+    let _host = roc::entered();
+    let [top, left, width, height] = event_numbers::<u64, 4>();
+    Viewport { height, left, top, width }
+}
+
+/// `event_passing!` (`on:passing`): `through,within`, in ten-thousandths, none past 1.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_event_passing() -> Passing {
+    let _host = roc::entered();
+    let [through, within] = event_numbers::<u64, 2>();
+    Passing { through: share(through, 10_000), within: share(within, 10_000) }
+}
+
+/// `event_point!` (`on:point`): `x,y`, thousandths of the element's width and height.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_event_point() -> Point {
+    let _host = roc::entered();
+    let [x, y] = event_numbers::<u64, 2>();
+    Point { x: share(x, 1_000), y: share(y, 1_000) }
+}
+
+/// `event_turn!` (`on:wheel.turn`): `x,y,dx,dy`, the place in thousandths, the turn in whole
+/// pixels either way.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_event_turn() -> Turn {
+    let _host = roc::entered();
+    let [x, y] = event_numbers::<u64, 2>();
+    let [_, _, dx, dy] = event_numbers::<i64, 4>();
+    let pixels = |n: i64| RocDec { num: i128::from(n) * 1_000_000_000_000_000_000 };
+    Turn { dx: pixels(dx), dy: pixels(dy), x: share(x, 1_000), y: share(y, 1_000) }
+}
+
+/// `event_drag_items!` (`.data`): what a drag carries, from the runtime's JSON.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_event_drag_items() -> RocList<DragItem> {
+    let _host = roc::entered();
+    let items: Vec<DragItem> = engine::event_records(&event_text(), &["type", "value"], &[])
+        .iter()
+        .map(|(texts, _)| DragItem { r#type: given(&texts[0]), value: given(&texts[1]) })
+        .collect();
+    roc_list(&items)
+}
+
+/// `event_files!` (`.files`): the files dropped, pasted or chosen, from the runtime's JSON.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_event_files() -> RocList<FileGiven> {
+    let _host = roc::entered();
+    let files: Vec<FileGiven> =
+        engine::event_records(&event_text(), &["name", "type", "url"], &["size"])
+            .iter()
+            .map(|(texts, whole)| FileGiven {
+                size: whole[0],
+                name: given(&texts[0]),
+                r#type: given(&texts[1]),
+                url: given(&texts[2]),
+            })
+            .collect();
+    roc_list(&files)
 }
 
 #[unsafe(no_mangle)]

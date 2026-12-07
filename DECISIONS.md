@@ -12592,7 +12592,8 @@ test-server`, `just check`, `just lint-rust`.
 
 ## D-198 Where an element is on the screen: `on:inview` and `on:passing`
 
-**Status.** Current (2026-12-02).
+**Status.** Changed by D-233 (2026-12-08: the engine reads `on:passing`'s and `on:viewport`'s
+values into their records, not Html.roc).
 
 Asked by the maintainer, after a landing page copied into Roc Solid needed its own JavaScript for
 two effects: sections that fade in as they come into view, and a tall section whose content turns
@@ -15277,7 +15278,8 @@ and its gzip copies; the static copy under a base (`/rocx/`), as files alone.
 
 ## D-227 A handler is told how far the wheel turned: `on:wheel.turn`
 
-**Status.** Current (2026-12-07).
+**Status.** Changed by D-233 (2026-12-08: the engine reads `on:wheel.turn`'s value into its
+record, not Html.roc's `turn_of`).
 
 Asked for by the maintainer through `<CandleChart>`: its date fields and zoom buttons go, and the
 wheel zooms the chart instead.
@@ -15614,6 +15616,70 @@ in every app's download.
 web/test/platform.test.mjs's `.map` tests (a key repeated renders a row each), in Chromium and
 Gecko; `just conformance --check`; the docs site's suite.
 
+
+## D-233 The engine reads an event's value into its record
+
+**Status.** Current (2026-12-08).
+
+Found looking for where a two-page app's wasm parses numbers (D-231's look, at a two-page copy of
+js-framework-benchmark's keyed entry).
+
+**Context.** `on:viewport`, `on:passing`, `.point`, `on:wheel.turn`, `.data` and `.files` give a
+handler a record (`Html.Viewport`, `Passing`, `Point`, `Turn`, `List(DragItem)`, `List(File)`).
+The front end says the event's value as text (numbers between commas; JSON for a drag's data and
+files), and Html.roc read it: `U64.from_str` and `I64.from_str` for the numbers, `Json.parse` for
+the rest. In an app of one page the compiler leaves out the readers of the events no page uses. In
+an app of several, its pages are boxed for the split (D-226), the compiler can't see which events a
+page uses, and every reader is in the wasm: the builtins' number parser and Roc's JSON decoder, in
+an app that never parses a number or reads JSON itself.
+
+**Options.**
+
+1. As it was: Html.roc reads the text.
+2. The numbers read by hand in Roc (as `Errored.status_of` does, D-231), and the drag's data and
+   files written by the front ends as lines: the JSON decoder and the number parser go, but every
+   front end (engine.js, both phones' shells) writes a new format.
+3. The engine reads the text it already has into the record, a hosted function a kind:
+   `Host.event_viewport!`, `event_passing!`, `event_point!`, `event_turn!`, `event_drag_items!`,
+   `event_files!`. The front ends say what they said; Rust parses it, with the engine's own JSON
+   reader.
+
+**Choice.** 3. Each answers what Html.roc's reader did for the same text, 0 for what isn't a
+number and nothing for what isn't the JSON's shape, and 0s or nothing outside an event and while a
+page renders for a server. The records are the glue's shapes (`hosted.rs` names them), so a change
+of a record's fields fails to compile until the engine follows.
+
+**Measured** (`just measure download`, master against this, each app's wasm with brotli, every
+file together):
+
+| App | Before | After |
+|---|---|---|
+| the keyed entry, two pages (no endpoints) | 177.9 KB | 169.4 KB |
+| the keyed entry, one page | 154.2 KB | 154.2 KB |
+| examples/hello | 152.9 KB | 152.9 KB |
+| examples/tasks | 348.0 KB | 346.9 KB |
+| examples/board | 398.0 KB | 396.1 KB |
+| examples/journal | 325.9 KB | 323.9 KB |
+| the docs site | 799.0 KB | 795.3 KB |
+
+An app that reads endpoints parses JSON and numbers for its own data, so it keeps both and saves
+the readers alone; an app of several pages with no endpoints saves both. What every page loads
+first, `app.wasm`, goes down more where the readers were in it: journal's 237.8 → 231.0 KB, the
+site's 241.6 → 238.5.
+
+**Why.** What an app downloads should be what it uses; a value the engine already holds can reach
+Roc as the value.
+
+**Costs.** Six hosted functions where there was one, each written once (engine/src/hosted.rs) and
+declared on both platforms. A front end that says a value otherwise than the engine reads it (a
+new phone shell) gets 0s, as Roc's readers gave.
+
+**Reversible:** yes: Html.roc's readers back in `attribute!`.
+
+**Tests.** engine/src/engine.rs's test of the readers (numbers, shares, records, what isn't a
+number or the JSON's shape: what Html.roc's `expect`s checked); web/test/platform.test.mjs's
+`on:viewport`, `on:passing`, `.point`, drags (`.data`, `.files`) in Chromium and Gecko;
+`just conformance --check`; the docs site's suite (its charts' wheel); `just test-server`.
 
 ## D-234 `rocx dev` offers another port when its own is taken
 

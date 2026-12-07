@@ -320,6 +320,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-226 An app's browser wasm is split by page (changed by D-228)
 - D-228 A page's `<head>` preloads its wasm
 - D-232 A `.map`'s keys are made unique by the engine
+- D-233 The engine reads an event's value into its record
 
 ### Components and signals (Solid 2.0)
 
@@ -344,12 +345,12 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-180 An attribute's kind comes from its value's type: a `Bool` makes a boolean attribute, and `name?=` is refused
 - D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
 - D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame` (changed by D-208)
-- D-198 Where an element is on the screen: `on:inview` and `on:passing`
+- D-198 Where an element is on the screen: `on:inview` and `on:passing` (changed by D-233)
 - D-203 A style's value may divide and multiply
 - D-208 The web platform's API, cleaned up: values, not text; one way each (changed by D-231)
 - D-209 Variants: a component's other designs, compared in place in a dev build
 - D-217 A component's view has its type written above it
-- D-227 A handler is told how far the wheel turned: `on:wheel.turn`
+- D-227 A handler is told how far the wheel turned: `on:wheel.turn` (changed by D-233)
 - D-231 A refusal reaches `<Errored>` as lines, not JSON
 
 ### Navigation and forms

@@ -1738,6 +1738,13 @@ A mouse keeps the browser's own drag, which carries data and files to other wind
   keeps (an action posting that URL sends it as the file: D-054): the newest 256, not let go of
   with the element's owner as runtime.js did ([Not yet](#not-yet)).
 
+The values of `on:viewport`, `on:passing`, `.point`, `on:wheel.turn`, `.data` and `.files` reach
+a handler as records the engine reads from what the front end said (numbers between commas, JSON):
+`Host.event_viewport!`, `event_passing!`, `event_point!`, `event_turn!`, `event_drag_items!` and
+`event_files!` (D-233). No app's Roc parses them, which matters in an app of several pages: its
+pages are boxed for the split (D-226), so the compiler can't tell which events a page uses, and
+every one's handler is in the wasm.
+
 ### Transitions
 
 `transition`, `transition:in` and `transition:out` take a `Transition` (`Transition.roc`).

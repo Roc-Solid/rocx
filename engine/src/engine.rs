@@ -6427,6 +6427,44 @@ pub fn event_value() -> String {
     with(|engine| engine.handler().map(|handler| handler.event.clone()).unwrap_or_default())
 }
 
+/// The integers an event's value is written as (`x,y,…`, D-233): the first `count`, each that
+/// isn't one (or isn't there) 0, as `U64.from_str(part) ?? 0` read them in Roc.
+pub fn event_numbers<T: core::str::FromStr + Default>(value: &str, count: usize) -> Vec<T> {
+    let mut parts = value.split(',');
+    (0..count)
+        .map(|_| parts.next().and_then(|part| part.parse().ok()).unwrap_or_default())
+        .collect()
+}
+
+/// A share of a whole the runtime writes in `whole`ths (a thousand, ten thousand), as a `Dec`'s
+/// 10^18ths: past the whole is the whole.
+pub fn event_share(parts: u64, whole: u64) -> i128 {
+    i128::from(parts.min(whole)) * (1_000_000_000_000_000_000 / i128::from(whole))
+}
+
+/// What a drag carries or the files given (`.data`, `.files`, D-233): the runtime's JSON, an
+/// array of objects, each with these string fields (and `size`, a whole number, for a file).
+/// Empty when it isn't that, as Roc's `Json.parse` into the list was.
+pub fn event_records(
+    value: &str,
+    fields: &[&str],
+    numbers: &[&str],
+) -> Vec<(Vec<String>, Vec<u64>)> {
+    let Some(json::Value::Array(items)) = json::parse(value) else { return Vec::new() };
+    let mut out = Vec::with_capacity(items.len());
+    for item in &items {
+        let texts: Option<Vec<String>> =
+            fields.iter().map(|field| item.get(field)?.as_str().map(str::to_string)).collect();
+        let whole: Option<Vec<u64>> =
+            numbers.iter().map(|field| item.get(field)?.as_u64()).collect();
+        match (texts, whole) {
+            (Some(texts), Some(whole)) => out.push((texts, whole)),
+            _ => return Vec::new(),
+        }
+    }
+    out
+}
+
 pub fn boundary() -> u64 {
     with(|engine| match engine.current {
         Some(Current::Comp(id)) => {
@@ -6726,6 +6764,50 @@ pub fn warn(key: &str, message: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_events_value_is_read_as_the_runtime_writes_it() {
+        assert_eq!(event_numbers::<u64>("120,0,800,600", 4), vec![120, 0, 800, 600]);
+        assert_eq!(
+            event_numbers::<u64>("120,x", 4),
+            vec![120, 0, 0, 0],
+            "what isn't a number, or isn't there, is 0"
+        );
+        assert_eq!(event_numbers::<u64>("", 2), vec![0, 0]);
+        assert_eq!(event_numbers::<i64>("250,1000,-3,120", 4), vec![250, 1000, -3, 120]);
+        assert_eq!(
+            event_share(250, 1000),
+            250_000_000_000_000_000,
+            "a quarter, in a Dec's 10^18ths"
+        );
+        assert_eq!(
+            event_share(1500, 1000),
+            1_000_000_000_000_000_000,
+            "past the whole is the whole"
+        );
+        assert_eq!(event_share(5000, 10000), 500_000_000_000_000_000);
+        assert_eq!(
+            event_records(
+                r#"[{"type":"text/uri-list","value":"https://example.com/"}]"#,
+                &["type", "value"],
+                &[]
+            ),
+            vec![(vec!["text/uri-list".to_string(), "https://example.com/".to_string()], vec![])]
+        );
+        assert_eq!(
+            event_records(
+                r#"[{"name":"a.png","type":"image/png","size":3,"url":"blob:x"}]"#,
+                &["name", "type", "url"],
+                &["size"]
+            ),
+            vec![(
+                vec!["a.png".to_string(), "image/png".to_string(), "blob:x".to_string()],
+                vec![3]
+            )]
+        );
+        assert_eq!(event_records("", &["type"], &[]), vec![], "not JSON");
+        assert_eq!(event_records(r#"[{"type":1}]"#, &["type"], &[]), vec![], "not the shape");
+    }
+
     #[test]
     fn a_maps_keys_are_each_once_equal_ones_numbered_after_the_first() {
         assert_eq!(row_keys(&["a", "b", "c"]), None, "none equal: the list as it was");

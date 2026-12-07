@@ -838,7 +838,8 @@ phone does each as the browser does; what a front end must do for one is a `Plat
 (`engine/src/platform.rs`), on a phone rocx-native's with its shell's help. The reactive engine's:
 `keep!`, `signal_new!`, `signal_get!`, `signal_set!`, `memo_new!`, `memo_done!`, `memo_get!`,
 `selector_new!` and `selector_is!` (`create_selector!`, D-083), `refresh!`, `is_pending!`, `fail!`,
-`event_value!`, `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`, `row_get!`,
+`event_value!` (and the typed `event_viewport!`, `event_passing!`, `event_point!`, `event_turn!`,
+`event_drag_items!`, `event_files!`, D-233), `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`, `row_get!`,
 `template!` (a `.map`'s rows made as copies of a template, D-084), `context_value!`,
 `context_find!`, `context_get!`, `timeout!`, `interval!`, `clear_timer!`, `frames!` (`on_frame!`,
 D-183), `now_millis!`, `now_nanos!`, `effect_new!`, `effect_options!`, `cleanup!`, `untrack!`,

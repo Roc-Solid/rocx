@@ -48,6 +48,18 @@ Host := [].{
 	## The value of the event a handler runs for (`on:input`).
 	event_value! : {} => Str
 
+	## The event a handler runs for, as a value the engine reads from what the runtime said
+	## (D-233), so that no app's Roc parses numbers or JSON for it: what shows of an element
+	## (`on:viewport`), how far it has gone through the screen (`on:passing`), where the pointer is
+	## (`on:point`), a turn of the wheel (`on:wheel.turn`), what a drag carries (`.data`) and the
+	## files dropped, pasted or chosen (`.files`). Outside an event, each is 0s or empty.
+	event_viewport! : {} => { top : U64, left : U64, width : U64, height : U64 }
+	event_passing! : {} => { through : Dec, within : Dec }
+	event_point! : {} => { x : Dec, y : Dec }
+	event_turn! : {} => { x : Dec, y : Dec, dx : Dec, dy : Dec }
+	event_drag_items! : {} => List({ type : Str, value : Str })
+	event_files! : {} => List({ name : Str, type : Str, size : U64, url : Str })
+
 	## In an <Errored> fallback: the boundary, and what failed, as `fail!` was given it
 	## (`Errored.of` reads it).
 	boundary! : {} => U64
