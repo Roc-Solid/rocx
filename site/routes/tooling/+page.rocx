@@ -283,8 +283,8 @@ view! = |_|
 				(<a href={"${Paths.platform_browser}#split"}>a page loads its own code</a>). It links that wasm
 				itself, with the linker a release of rocx carries (<code>bin/zig</code>). The server's program
 				and host become one executable, built with
-				<code>--opt=speed</code>, with what it serves beside it, each file that compresses with a gzip
-				copy the server sends. Its <code>--target</code> works from
+				<code>--opt=speed</code>, with what it serves beside it, each file that compresses with a brotli
+				and a gzip copy the server sends. Its <code>--target</code> works from
 				a Mac too (<a href={"${Paths.platform_server}#deploying"}>deploying</a>). The executable takes its
 				port, database and the rest as flags or environment variables
 				(<a href={"${Paths.platform_server}#running"}>running it</a>).

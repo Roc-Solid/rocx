@@ -16,6 +16,7 @@ platform ""
 	}
 	hosted {
 		"roc_host_alive": Host.alive!,
+		"roc_host_brotli": Host.brotli!,
 		"roc_host_copy": Host.copy!,
 		"roc_host_create_new": Host.create_new!,
 		"roc_host_cwd": Host.cwd!,

@@ -276,8 +276,9 @@ view! = |_| {
 				<code>app.wasm</code> keeps the engine and what every page uses. The functions and data only some
 				pages reach go into chunks beside it (<code>{"chunk-<hash>.wasm"}</code>, named by their bytes, so
 				a browser keeps each for a year), and a page loads at most three. The server writes a page's
-				chunks on its document, the bootstrap asks for them with <code>app.wasm</code>, and a navigation
-				in place brings the next page's with its document, before the page is shown. So a first load
+				chunks on its document, where its <code>{"<head>"}</code> asks for them with <code>app.wasm</code>
+				as the document arrives (a preload, after the page's stylesheets), and a navigation in place
+				brings the next page's with its document, before the page is shown. So a first load
 				stays about the same as an app grows. This site has {Facts.fact!("client_pages")} pages in
 				{Facts.fact!("client_chunks")} chunks: <code>app.wasm</code> is
 				{Facts.fact!("client_main_brotli")} with brotli, the front page's load

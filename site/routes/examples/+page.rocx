@@ -98,8 +98,8 @@ view! = |_|
 			</p>
 			<p>
 				The sizes are what a browser downloads compressed with brotli. A release's server sends its files
-				with gzip, from copies <code>rocx build</code> writes (about a third larger than these); a CDN or
-				a proxy that compresses with brotli (GitHub Pages, for this site) gets them down to these sizes.
+				so, from copies <code>rocx build</code> writes, to a browser that takes brotli (every one does over
+				HTTPS), and with gzip to one that doesn't (about a third larger).
 			</p>
 		</NoHydration>
 	</>

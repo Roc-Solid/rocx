@@ -14690,7 +14690,8 @@ under `rocx test` (`just examples`).
 
 ## D-225 A release's files have gzip copies, which the server sends
 
-**Status.** Current (2026-12-05).
+**Status.** Changed by D-229 (2026-12-07: a brotli copy beside each gzip one, sent first to a
+browser that takes brotli).
 
 The maintainer's answer to TODO.md's question (its option (a)): compress the files once, as the
 build is made, and send those.
@@ -14766,7 +14767,8 @@ rocx-cli/Release.roc's `expect`s: which names compress.
 
 ## D-226 An app's browser wasm is split by page
 
-**Status.** Current (2026-12-06).
+**Status.** Changed by D-228 (2026-12-07: a page's `<head>` preloads the chunks it loads, with
+`app.wasm`).
 
 The maintainer asked for this to be built, and set its frame: the box in the generated root, the
 split and rocx's own splitter land together, from one branch; what is split is the specialized
@@ -15334,3 +15336,132 @@ the page may scroll too (a modifier key held, say).
 written as, and that another event refuses it); site/test/site.test.mjs's candle chart, in both
 engines: a notch of the wheel over the plot zooms, the menu says the days shown, and the page
 stays where it is. packages/charts/Candles.roc's `expect`s for `rules` and `quarters`.
+
+## D-228 A page's `<head>` preloads its wasm
+
+**Status.** Current (2026-12-07).
+
+The maintainer's pick, after js-framework-benchmark's run of 2026-12-07 (ready to use cold 853 ms)
+and a list of what would bring a cold start down: the preload, with D-229's brotli copies.
+
+**Context.** A page's wasm was asked for by start.js, which the browser asks for as it reads the
+document and runs once the document is read and its stylesheets are in: the document, then
+start.js, then `app.wasm` and the page's chunks (D-226), one after the other. Over a network that
+is a round trip and start.js's download more before the wasm, the largest file a page loads, even
+starts. D-087 tried preload hints for runtime.js and the wasm and dropped them: on the benchmark's
+server, which compresses each file at brotli's slowest as it sends it, the stylesheet waited behind
+them, and the first paint went from about 45 ms to 275.
+
+**Options.**
+
+1. As it was: the wasm asked for by start.js.
+2. A `<link rel="preload" as="fetch" crossorigin>` for `app.wasm` and each of the page's chunks, at
+   the end of `<head>` (after the page's stylesheets), at the browser's default priority for a
+   fetch (high).
+3. The same at a low priority (`fetchpriority="low"`): the browser asks for the stylesheets and
+   scripts the page needs to paint first.
+4. start.js inlined into the document, so its fetch starts as the document is read: every page
+   bigger by start.js (15 KB with brotli), which the browser could otherwise keep a year.
+
+**Choice.** 3. The server's render writes, before `</head>`:
+
+```html
+<link data-rocx="preload" rel="preload" href="/rocx/app.wasm?v=…" as="fetch" crossorigin fetchpriority="low">
+<link data-rocx="preload" rel="preload" href="/rocx/chunk-….wasm" as="fetch" crossorigin fetchpriority="low">
+```
+
+`app.wasm` with the run's version (D-148), as start.js asks for it; each chunk by its name alone,
+as the engine asks for it. start.js's `fetch` and the engine's are the same requests (a same-origin
+`fetch` is `as="fetch"` with `crossorigin`), so the browser hands them the preloaded answers.
+`data-rocx="preload"` makes them the host's: hydrating passes over them as it does every
+`data-rocx` element, and the engine's `showHead` (the `<Meta>`, `<Link>` and `<Style>` a page
+renders) leaves them be. A document with no `<head>` gets none. A static copy (`--static`) has them
+too, under its base. A navigation in place doesn't add the next page's: its document brings its
+chunks as before.
+
+**Measured** (js-framework-benchmark's keyed entry, the same build with and without the preloads,
+cold loads in headless Chromium, the medians; the machine busy, load 13 to 26, so the differences
+are what counts). From rocx's own server, its files with brotli copies, nothing compressed as it is
+sent, over a network Chromium emulates (7 loads each):
+
+| | first paint, without → with | ready to use, without → with |
+|---|---|---|
+| slow 4G (150 ms, 1.6 Mbit/s) | 572 → 640 ms | 1561 → 1333 ms |
+| fast 4G (40 ms, 9 Mbit/s) | 164 → 172 ms | 357 → 278 ms |
+| localhost | 16 → 20 ms | 26 → 25 ms |
+
+The page answers a click 15 to 22% sooner, and paints 5 to 12% later: the wasm comes down beside
+the stylesheet and takes some of the network from it. `fetchpriority="low"` and the default
+priority measured the same. The wasm asked for by a script just after the stylesheet's `<link>`
+(which runs once the stylesheet is in) painted as early as without, and was ready no sooner: the
+time saved is the wasm coming beside the stylesheet. On the benchmark's own server, which
+compresses each file at brotli's slowest as it sends it, one at a time, the first paint goes from
+85 ms to 467 (the stylesheet waits while the wasm is compressed), and ready to use from 918 ms to
+892: the docs' page says so beside its run.
+
+**Why.** The wasm is what a page waits for to answer a click, and the browser can ask for it as
+soon as it reads the document: over a network, a fifth of the wait. The maintainer took that over
+the later first paint, and over the benchmark's, which comes from its server alone. Low priority
+asks the browser to put the stylesheets first where it can (HTTP/2's priorities, or a busy
+browser's own queue).
+
+**Costs.** The first paint is later over a network (above), and much later on a server that
+compresses each file as it sends it, as js-framework-benchmark's does. Every page's document is
+about 130 bytes longer, and 90 more for each chunk the page loads. A page left before start.js runs
+has asked for its wasm anyway.
+
+**Reversible:** yes: `preloads` in engine/src/server.rs, and its line in `document`.
+
+**Tests.** engine/src/server.rs's cargo tests (`preloads`, and a document with and without a
+`<head>`); web/test/platform.test.mjs, in both engines: the server's document as expected, and a
+page whose `app.wasm` is fetched once, by the link, with nothing on the console; the docs site's
+suite (every page hydrated strictly, navigation in place); `just conformance --check`.
+
+## D-229 A release's files have brotli copies too
+
+**Status.** Current (2026-12-07).
+
+The maintainer's pick, with D-228: D-225 left brotli out for want of an encoder on every machine.
+
+**Context.** `rocx build` writes a gzip copy beside each file that compresses, by the system's
+`gzip`, and the server sends it to a browser that takes gzip (D-225). Brotli makes a wasm about a
+fifth smaller again (examples/hello's: 149 KB against gzip's 194, of 524), and every browser takes
+it over HTTPS. A Mac has no `brotli` to run, and neither has a slim Linux image, so the build
+needs an encoder of its own.
+
+**Options.**
+
+1. Brotli copies by the system's `brotli` where there is one, none otherwise: a build that differs
+   by machine.
+2. An encoder in rocx's own host (cli/host): the `brotli` crate (the C library's port to Rust,
+   BSD-3-Clause and MIT), behind a hosted function.
+3. The server compresses with brotli as it sends (a crate in server/host): no step at build, but
+   brotli at its best costs about a second a megabyte, on every first request.
+
+**Choice.** 2. `File.brotli!(from, to)` (cli/platform, `roc_host_brotli`) writes `to` as `from`
+compressed at quality 11 with a window of 4 MB, beside it first and renamed into place. After the
+gzip copies, `rocx build` writes `<name>.br` beside each file that compresses (`compresses`, as for
+gzip), kept only where it is smaller, and says what they save
+(`static · brotli · 586 KB → 164 KB`). The server answers a request that takes brotli with the
+brotli copy (`content-encoding: br`), else one that takes gzip with the gzip copy, `vary:
+accept-encoding` either way, each copy with an `ETag` of its own (`"br-…"`, `"gz-…"`). A brotli
+file doesn't say what it holds, as gzip's CRC-32 and length do, so the server decompresses it once
+(`brotli-decompressor`, no further than a byte past its file's length) to check it is the file's,
+and remembers that for the two as they are (`COPIES`, now by path and coding).
+
+**Why.** What a page downloads first is mostly its wasm, and a fifth less of it is a fifth less to
+wait for on a slow network, at no cost when the page is asked for.
+
+**Costs.** rocx's host builds one more crate (the encoder; the decompressor in the server's). A
+release takes longer to build: brotli at its best runs at about a megabyte a second (hello's files,
+0.5 s). `dist/static` holds a third copy of each file that compresses. A browser over plain HTTP
+to another host than `localhost` doesn't ask for brotli (Chromium and Firefox ask for it over
+HTTPS and from `localhost`), and nor does Node's `fetch` over HTTP: they get the gzip copy.
+
+**Reversible:** yes: without the `.br` files the server sends the gzip ones, as before.
+
+**Tests.** server/host's cargo tests (`takes` for each coding, a brotli file checked against its
+file, a brotli copy sent only while it is its file's); test/e2e.test.mjs: a file with both copies
+answered as each to requests that take each, their tags, a 304 for each, neither sent once the file
+is edited; test/install.test.mjs: `rocx build` writes both copies of the wasm, start.js and each
+chunk, says what they save, and its server sends brotli to a client that takes it.

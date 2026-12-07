@@ -402,6 +402,28 @@ pub extern "C" fn roc_host_copy(from: RocStr, to: RocStr) -> UnitResult {
     )
 }
 
+/// `File.brotli!` (D-229): `to` written as the file at `from` compressed by brotli at its best
+/// (quality 11, a window of 2^22 bytes, as the `brotli` tool's default), beside it first and then
+/// renamed into place, so a reader never sees half a copy.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_brotli(from: RocStr, to: RocStr) -> UnitResult {
+    let (from, to) = (taken(from), taken(to));
+    unit_result(brotli(std::path::Path::new(&from), std::path::Path::new(&to)))
+}
+
+fn brotli(from: &std::path::Path, to: &std::path::Path) -> Result<(), String> {
+    let bytes = std::fs::read(from).map_err(|error| format!("{}: {error}", from.display()))?;
+    let mut out = Vec::with_capacity(bytes.len() / 3);
+    let params = brotli::enc::BrotliEncoderParams { quality: 11, lgwin: 22, ..Default::default() };
+    brotli::BrotliCompress(&mut &bytes[..], &mut out, &params)
+        .map_err(|error| error.to_string())?;
+    let mut beside = to.as_os_str().to_owned();
+    beside.push(".part");
+    let beside = std::path::PathBuf::from(beside);
+    std::fs::write(&beside, &out).map_err(|error| format!("{}: {error}", beside.display()))?;
+    std::fs::rename(&beside, to).map_err(|error| format!("{}: {error}", to.display()))
+}
+
 /// `link` made a symbolic link to `target`: beside it first, then renamed over what is there (a
 /// link or a file; a rename onto a directory fails, so one is never replaced).
 #[unsafe(no_mangle)]

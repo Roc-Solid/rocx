@@ -1153,7 +1153,13 @@ with `<html>` at its top is rendered as the server platform answers a page (`ser
 1. `<!doctype html>` first, unless the markup has one;
 2. the `<Title>`'s `<title data-rocx>` and the `<Meta>`/`<Link>`/`<Style>` elements in `<head>`
    (below);
-3. just before `</body>`: the flash the page read (if it did), the answers script, the plugins'
+3. at the end of `<head>`, after the page's stylesheets, a `<link data-rocx="preload" rel="preload"
+   as="fetch" crossorigin fetchpriority="low">` for `app.wasm` (with the run's version) and one for
+   each chunk the page loads (D-228): the browser asks for the wasm as the document arrives, not
+   once start.js has come and run, and start.js's fetches are handed those answers. Low priority, so
+   the stylesheets come first and the first paint doesn't wait behind the wasm. The engine's
+   `showHead` passes over them, and hydrating does, as it does every `data-rocx` element;
+4. just before `</body>`: the flash the page read (if it did), the answers script, the plugins'
    scripts (`scripts`, by URL) and the bootstrap, with the build's id (`data-build`) and the page's
    number where the root said one (`data-page`).
 
@@ -1903,9 +1909,8 @@ its `<NoHydration>`s. `just test-web` runs all three.
   takes no more (D-196).
 - **The wasm split by page** (D-226) is cut at pages and nowhere else: nothing inside a page is
   loaded later (`<Lazy>`), a layout's code is in main or in its pages' chunks, never a download of
-  its own, and a page's start is its item of the list, not smaller. A chunk is fetched once
-  start.js runs (the document's `<head>` names none), and compressed alone, so every file of an
-  app together is more than its one wasm was (the docs site: 720 KB with brotli against 648).
+  its own, and a page's start is its item of the list, not smaller. A chunk is compressed alone,
+  so every file of an app together is more than its one wasm was (the docs site: 720 KB with brotli against 648).
   Binaryen isn't run over the pieces. A link the build can see points at an endpoint or a file
   still asks the server whether it is a page (once a tab, then remembered). `rocx dev` builds one
   file, so a dev build doesn't show what a page loads. An app of several hundred pages can't be

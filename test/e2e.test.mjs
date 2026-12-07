@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { get as httpGet } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { browserProgram, buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "./repo.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
 // D-158: the engine's page side.
@@ -306,14 +306,14 @@ describe("an app of components", { skip: appSkip }, () => {
 		const home = await get("/");
 		assert.equal(home.status, 200);
 		assert.equal(home.app, "e2e", "the app's default middleware ran");
-		assert.match(home.html, /^<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>Home<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><\/head> <body><nav>.*<span class="badge">e2e<\/span><\/nav> <main><!--errored--><!--show--><section class="home"><h1>Home<\/h1> <span class="badge">pure<\/span> <button class="count" type="button">Clicked <!--x-->1<!--\/x--><\/button> <button class="marked lit on" type="button" style="font-weight: 700; --level: 1">Marked<\/button> <!--nohydration--><aside class="note">Prose the browser never hydrates, with a <span class="badge">badge<\/span> in it\.<\/aside><!--\/nohydration--><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/<!--\/x--><\/footer><script type="application\/json" class="rocx-answers">\[\]<\/script><script type="module" data-rocx data-build="([0-9a-f]{8})" data-page="\d+" src="\/rocx\/start\.js\?v=[0-9a-f]{16}"><\/script><\/body><\/html>$/, "where it is, a hole that follows navigations (D-040); the page a level, a keyed part (<!--show-->) inside the root layout's <Errored>; a computed class beside class:names, a style beside a style:name, one attribute each (D-112); the bootstrap with the build's id and the page's number");
+		assert.match(home.html, /^<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>Home<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><link data-rocx="preload" rel="preload" href="\/rocx\/app\.wasm\?v=[0-9a-f]{16}" as="fetch" crossorigin fetchpriority="low"><\/head> <body><nav>.*<span class="badge">e2e<\/span><\/nav> <main><!--errored--><!--show--><section class="home"><h1>Home<\/h1> <span class="badge">pure<\/span> <button class="count" type="button">Clicked <!--x-->1<!--\/x--><\/button> <button class="marked lit on" type="button" style="font-weight: 700; --level: 1">Marked<\/button> <!--nohydration--><aside class="note">Prose the browser never hydrates, with a <span class="badge">badge<\/span> in it\.<\/aside><!--\/nohydration--><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/<!--\/x--><\/footer><script type="application\/json" class="rocx-answers">\[\]<\/script><script type="module" data-rocx data-build="([0-9a-f]{8})" data-page="\d+" src="\/rocx\/start\.js\?v=[0-9a-f]{16}"><\/script><\/body><\/html>$/, "where it is, a hole that follows navigations (D-040); the page a level, a keyed part (<!--show-->) inside the root layout's <Errored>; a computed class beside class:names, a style beside a style:name, one attribute each (D-112); the wasm preloaded after the stylesheet (D-228); the bootstrap with the build's id and the page's number");
 		const generatedRoot = readFileSync(join(dir, "Generated", "Root.roc"), "utf8");
 		assert.equal(/^<!doctype html>.*data-build="([0-9a-f]{8})"/.exec(home.html)[1], /^\tbuild = "([0-9a-f]{8})"$/m.exec(generatedRoot)[1], "the build's id, as rocx build wrote it in Root");
 		// Which of the app's pages the document is (D-226): the number Root says for its route, which
 		// the browser's paged root, with no table of the pages, starts the page by.
 		assert.equal(Engine.pageOf(home.html), numberOf(generatedRoot, "PageRoot"), "the page's number, as Root says it");
 		const post = await get("/posts/hello");
-		assert.match(post.html, /<head><meta charset="utf-8"> <title data-rocx>Post hello<\/title><title>A post<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><meta data-rocx name="description" content="hello"><\/head>.*<main><!--errored--><!--show--><div class="posts" data-slug="hello"><!--show--><article class="post"><!--x--><!--\/x--> <!--x--><!--\/x--> <h1>Post hello<\/h1> <a href="\/posts\/other">/, "its param, in the page (a getter, D-039, given what doesn't change: static, D-052) and its layout (its own, D-040: under [slug]), each a level; the root layout's <Errored> around both; the page's <Title> first in <head>, before the layout's; its <Meta> before </head> (D-054)");
+		assert.match(post.html, /<head><meta charset="utf-8"> <title data-rocx>Post hello<\/title><title>A post<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><meta data-rocx name="description" content="hello">(?:<link data-rocx="preload" rel="preload" href="\/rocx\/[^"]+" as="fetch" crossorigin fetchpriority="low">)+<\/head>.*<main><!--errored--><!--show--><div class="posts" data-slug="hello"><!--show--><article class="post"><!--x--><!--\/x--> <!--x--><!--\/x--> <h1>Post hello<\/h1> <a href="\/posts\/other">/, "its param, in the page (a getter, D-039, given what doesn't change: static, D-052) and its layout (its own, D-040: under [slug]), each a level; the root layout's <Errored> around both; the page's <Title> first in <head>, before the layout's; its <Meta> before </head> (D-054), then the wasm's preloads (D-228)");
 		// A route file's own components, defined below its page: one with a signal, a pure one.
 		const local = await get("/local");
 		assert.equal(local.status, 200);
@@ -368,9 +368,20 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.equal((await raw("/copied.txt", { "accept-encoding": "gzip", "if-none-match": plain.headers.etag })).status, 200, "the file's tag isn't the copy's");
 		assert.equal((await raw("/copied.txt", { "accept-encoding": "identity", "if-none-match": plain.headers.etag })).status, 304);
 		assert.equal(await (await fetch(`${server.url}/copied.txt`)).text(), words, "as a browser reads it");
-		// The file edited in place: the copy is of the file before, and isn't sent.
+		// A brotli copy beside them too (D-229): sent before gzip's to a request that takes both, with
+		// a tag of its own; gzip's to one that takes gzip alone, or refuses brotli.
+		writeFileSync(join(client, "static", "copied.txt.br"), brotliCompressSync(words));
+		const brotli = await raw("/copied.txt", { "accept-encoding": "gzip, deflate, br, zstd" });
+		assert.deepEqual([brotli.status, brotli.headers["content-encoding"], brotli.headers["content-type"], brotli.headers.vary], [200, "br", "text/plain; charset=utf-8", "accept-encoding"]);
+		assert.equal(brotliDecompressSync(brotli.body).toString(), words);
+		assert.match(brotli.headers.etag, /^"br-[0-9a-f]+-[0-9a-f]+"$/);
+		assert.equal((await raw("/copied.txt", { "accept-encoding": "gzip, deflate" })).headers["content-encoding"], "gzip", "an older client's, or plain HTTP's");
+		assert.equal((await raw("/copied.txt", { "accept-encoding": "br;q=0, gzip" })).headers["content-encoding"], "gzip", "brotli refused");
+		assert.equal((await raw("/copied.txt", { "accept-encoding": "br", "if-none-match": brotli.headers.etag })).status, 304, "the brotli copy the browser has");
+		assert.equal((await raw("/copied.txt", { "accept-encoding": "br", "if-none-match": zipped.headers.etag })).status, 200, "gzip's tag isn't brotli's");
+		// The file edited in place: the copies are of the file before, and neither is sent.
 		writeFileSync(join(client, "static", "copied.txt"), `${words}Edited.`);
-		const edited = await raw("/copied.txt", { "accept-encoding": "gzip" });
+		const edited = await raw("/copied.txt", { "accept-encoding": "gzip, br" });
 		assert.deepEqual([edited.status, edited.headers["content-encoding"], edited.headers.vary, edited.body.toString()], [200, undefined, undefined, `${words}Edited.`]);
 		assert.equal(startJs.headers.get("vary"), null, "a file with no copy says nothing of encodings");
 		// What a page loads to start, asked for with this run's version of the three (D-148): kept a

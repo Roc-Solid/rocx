@@ -2239,12 +2239,14 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   them, so a browser asks again each time a page needs one. Every file but under `--dev` has an
   `ETag` (its size and when it was written), and a request that gives it back in `If-None-Match`
   is answered `304 Not Modified` with no body: the browser's copy is still the file (D-223).
-  A file with a gzip copy beside it (`app.wasm.gz` beside `app.wasm`: `rocx build` writes one for
-  each file of `dist/static` that compresses) is answered with the copy, `content-encoding: gzip`,
-  when the request's `Accept-Encoding` takes gzip, and with `vary: accept-encoding` either way;
-  the copy has an `ETag` of its own. The server compresses nothing itself, and sends a copy only
-  after checking, once, that it is a copy of the file as it is now (the CRC-32 and length gzip ends
-  with): one left from before an edit in place is passed over. Not under `--dev` (D-225).
+  A file with copies beside it (`app.wasm.br` and `app.wasm.gz` beside `app.wasm`: `rocx build`
+  writes both for each file of `dist/static` that compresses) is answered with the brotli copy,
+  `content-encoding: br`, when the request's `Accept-Encoding` takes brotli (browsers do over
+  HTTPS), else with the gzip copy, `content-encoding: gzip`, when it takes gzip, and with
+  `vary: accept-encoding` either way; each copy has an `ETag` of its own. The server compresses
+  nothing itself, and sends a copy only after checking, once, that it is a copy of the file as it
+  is now (the CRC-32 and length gzip ends with; brotli's decompressed): one left from before an
+  edit in place is passed over. Not under `--dev` (D-225, D-229).
 - **`--max-body`** (D-056): 16 MiB unless it, or `MAX_BODY`, says otherwise: a number of bytes, or
   of KiB, MiB or GiB (`64MiB`). 0 or anything unreadable stops the server. The host reads a body
   whole before Roc runs, so this is the most any request holds in memory. A body past it is a 413,
@@ -2351,10 +2353,8 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
 - `enhanced:src` (D-125) copies a photo's pixels as if they were sRGB: one in another colour space
   (a phone's Display P3, with its ICC profile) comes out slightly paler. No AVIF, no HEIC (an
   iPhone's own format), and no photos of other sites (a list of allowed hosts would let them in).
-- Only files with a gzip copy are sent compressed (D-225): a page, a JSON answer and a plugin's
-  file go as they are, and there are no brotli copies. A proxy or CDN in front can compress those.
-- A page's chunks of the wasm (D-226) are named on its bootstrap alone, so a browser asks for them
-  once start.js runs, with `app.wasm`: nothing in the document's `<head>` lets it start sooner.
+- Only files with copies are sent compressed (D-225, D-229): a page, a JSON answer and a plugin's
+  file go as they are. A proxy or CDN in front can compress those.
 - A stack overflow in Roc still ends the process.
 - `Db`: a Postgres `numeric` column isn't read yet (a `Dec` is written to one exactly, and read
   back with `::float8`, the nearest double); exactly, it would need JSON numbers of any precision in

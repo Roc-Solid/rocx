@@ -263,19 +263,24 @@ test("rocx build: the server and what it serves, which starts and answers", { sk
 	const dist = join(app, "dist");
 	assert.ok(existsSync(join(dist, "static", "rocx", "app.wasm")), "the wasm is served");
 	assert.ok(existsSync(join(dist, "static", "rocx", "start.js")), "start.js is served");
-	// Each file that compresses has a gzip copy beside it (D-225), and the build says what they save.
-	for (const file of ["app.wasm", "start.js"]) assert.ok(existsSync(join(dist, "static", "rocx", `${file}.gz`)), `${file}'s gzip copy`);
+	// Each file that compresses has a gzip copy (D-225) and a brotli copy (D-229) beside it, and the
+	// build says what they save.
+	for (const file of ["app.wasm", "start.js"]) {
+		assert.ok(existsSync(join(dist, "static", "rocx", `${file}.gz`)), `${file}'s gzip copy`);
+		assert.ok(existsSync(join(dist, "static", "rocx", `${file}.br`)), `${file}'s brotli copy`);
+	}
 	assert.match(built.said, /static · gzip · [\d.]+ [KM]?B → [\d.]+ [KM]?B/);
+	assert.match(built.said, /static · brotli · [\d.]+ [KM]?B → [\d.]+ [KM]?B/);
 	// The app has several pages: its browser wasm is cut by page (D-226), linked by the release's own
 	// linker (bin/zig; PATH has no other). Main, the chunks the manifest names, each with its gzip
-	// copy, and a line of the manifest for each page.
+	// copies, and a line of the manifest for each page.
 	assert.match(built.said, /browser wasm · split · \d+ pages, \d+ chunks, main \d+ KB/);
 	const manifest = readFileSync(join(dist, "static", "rocx", "pages.txt"), "utf8").split("\n").slice(0, -1);
 	const named = [...new Set(manifest.flatMap((line) => line.split(" ").filter(Boolean)))];
 	assert.ok(manifest.length >= 2 && named.length > 0, `pages.txt: ${manifest.join(" | ")}`);
 	for (const name of named) {
 		assert.match(name, /^chunk-[0-9a-f]{16}$/);
-		assert.ok(existsSync(join(dist, "static", "rocx", `${name}.wasm`)) && existsSync(join(dist, "static", "rocx", `${name}.wasm.gz`)), `${name}.wasm and its gzip copy`);
+		assert.ok(existsSync(join(dist, "static", "rocx", `${name}.wasm`)) && existsSync(join(dist, "static", "rocx", `${name}.wasm.gz`)) && existsSync(join(dist, "static", "rocx", `${name}.wasm.br`)), `${name}.wasm and its copies`);
 	}
 	assert.deepEqual(readdirSync(join(dist, "static", "rocx")).filter((file) => /^chunk-.*\.wasm$/.test(file)).sort(), named.map((name) => `${name}.wasm`).sort(), "no chunk no page loads");
 	// A directory that isn't a build of rocx's is never replaced.
@@ -307,6 +312,10 @@ test("rocx build: the server and what it serves, which starts and answers", { sk
 		const wasm = await fetch(`${url}/rocx/app.wasm`);
 		assert.deepEqual([wasm.status, wasm.headers.get("content-encoding"), wasm.headers.get("content-type")], [200, "gzip", "application/wasm"]);
 		assert.ok(Buffer.from(await wasm.arrayBuffer()).equals(readFileSync(join(dist, "static", "rocx", "app.wasm"))), "the wasm's own bytes");
+		// Its brotli copy to a client that takes brotli (a browser over HTTPS), which reads it back.
+		const brotli = await fetch(`${url}/rocx/app.wasm`, { headers: { "accept-encoding": "br, gzip" } });
+		assert.deepEqual([brotli.status, brotli.headers.get("content-encoding")], [200, "br"]);
+		assert.ok(Buffer.from(await brotli.arrayBuffer()).equals(readFileSync(join(dist, "static", "rocx", "app.wasm"))), "the wasm's own bytes, from brotli's");
 	} finally {
 		server.kill("SIGTERM");
 	}

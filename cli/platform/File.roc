@@ -85,6 +85,15 @@ File := [].{
 			Err(why) => Err(CantCopy("${from} → ${to}: ${why}"))
 		}
 
+	## Writes `to` as the file at `from` compressed by brotli at its best (quality 11): a copy a
+	## server can send a browser that takes brotli in place of the file.
+	brotli! : Str, Str => Try({}, [CantCompress(Str)])
+	brotli! = |from, to|
+		match Host.brotli!(from, to) {
+			Ok({}) => Ok({})
+			Err(why) => Err(CantCompress("${from} → ${to}: ${why}"))
+		}
+
 	## Makes `link` a symbolic link to `target` (absolute, or from the link's directory), in place of
 	## a link or a file already there, never a directory (a link that points elsewhere, or at nothing,
 	## is mended this way): there is always something at `link` while it does.

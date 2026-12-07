@@ -16,6 +16,8 @@ path = "src/lib.rs"
 # calls stay the server's own (`render.rs` hands them over). Its crash guard (guard.c) is the
 # server's too: one copy, compiled by the engine's build.
 rocx-engine = { path = "../../engine", default-features = false, features = ["std", "server", "full"] }
+# A brotli copy of a file (`<name>.br`, D-229) is checked to be its file's by decompressing it once.
+brotli-decompressor = { version = "6.4", default-features = false, features = ["std"] }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10.4"
@@ -68,3 +70,7 @@ debug = 1
 # lookup, which turso_core's `localtime` reaches, reads /etc/localtime instead (patches/, D-046).
 [patch.crates-io]
 iana-time-zone = { path = "patches/iana-time-zone" }
+
+[dev-dependencies]
+# Brotli copies made as `rocx build` makes them, for the server's tests of them (D-229).
+brotli = { version = "9.1", default-features = false, features = ["std"] }

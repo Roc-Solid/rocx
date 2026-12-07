@@ -2159,11 +2159,12 @@ export class Engine {
 	}
 
 	/** The head's host elements as the `<Meta>`s, `<Link>`s and `<Style>`s say:
-	 * one equal to what is there kept, one that differs replaced, one more added, one fewer gone. */
+	 * one equal to what is there kept, one that differs replaced, one more added, one fewer gone.
+	 * The server's preloads of the wasm (`data-rocx="preload"`, D-228) aren't the page's: left be. */
 	showHead(wanted) {
 		const doc = this.page;
 		if (!doc?.head) return;
-		const have = [...doc.head.children].filter((node) => node.hasAttribute("data-rocx") && node.localName !== "title" && node.localName !== "script");
+		const have = [...doc.head.children].filter((node) => node.hasAttribute("data-rocx") && node.localName !== "title" && node.localName !== "script" && node.getAttribute("data-rocx") !== "preload");
 		const template = doc.createElement("template");
 		wanted.forEach(([, markup], at) => {
 			template.innerHTML = markup;

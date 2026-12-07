@@ -54,11 +54,8 @@ and what is parked, with why.
     script (on load and on each `rocx:navigated`; not from middleware, which prefetches would
     count), anonymous ids joined to the user at sign-in. Open: cookieless by default or a cookie;
     our small script or posthog-js.
-- **What the server still sends uncompressed (D-225).** A release's files have gzip copies now.
-  Left, each a choice:
-  - Brotli copies (hello's wasm 145 KB against gzip's 189): the build can't count on a `brotli` to
-    run, so rocx's own host would get an encoder (a crate in cli/host, which has none but libc
-    today), and the server would prefer `<name>.br` where the request takes it.
+- **What the server still sends uncompressed (D-225).** A release's files have brotli and gzip
+  copies now (D-229). Left, each a choice:
   - Pages and JSON answers, made per request, so compressing them costs time on each (the docs
     site's front page document is 39 KB): a deflate crate in server/host, a size below which it
     isn't worth it, and never a stream of events.
@@ -191,7 +188,6 @@ and what is parked, with why.
     list of pages, which the splitter could write into the manifest instead.
   - Binaryen over the pieces: the spike's numbers had `wasm-opt -Oz` over each file (about a sixth
     smaller raw, the same compressed from whole modules); it must keep the slots and addresses.
-  - Chunks named in the document's `<head>`, so a browser asks for them before start.js runs.
   - A link whose `href` is written out in markup and names no page could be marked as the
     browser's as rocx generates the app (as `data-rocx-reload` does), sparing it the question
     (`x-rocx-page: ask`) the first time in a tab. The transpiler would need the app's route table
@@ -242,7 +238,9 @@ and what is parked, with why.
   KB with brotli (67.7), the engine in the wasm (above); ready to use cold 853 ms (262; the last,
   React 230), about 0.7 s of it the benchmark's server compressing the 600 KB wasm at brotli's
   slowest as it sends it; and the first paint, 78 ms (30, the first then; now after vanillajs's 43
-  and Solid's 56): why the server-rendered page paints later isn't known yet.
+  and Solid's 56): why the server-rendered page paints later isn't known yet. Since D-228 the
+  page preloads its wasm, which on the benchmark's server holds the stylesheet up (first paint 85
+  → 467 ms, measured beside the run): the next run shows it.
   D-197 took a sixth off the script time of making rows and a quarter off a small change to a long
   list (a row kept makes no box, a known site's row isn't checked again, keys aren't copied to be
   looked up). What is left: each hole is a computation of its own; a list read again still runs Roc

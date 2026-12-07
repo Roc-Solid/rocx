@@ -198,7 +198,7 @@ async function answer(method, path, body) {
 
 /** What the document looks like rendered for `/inner/page?x=1`: as the server platform answers it. */
 const DOCUMENT_PAGE =
-	'<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>A document</title> <style>.count { color: red }</style> <script>window.ran = (window.ran ?? 0) + 1</script></head> <body class="page"><h1>A document</h1> <p class="at"><!--x-->/inner/page<!--/x--> ? <!--x-->x=1<!--/x--></p> <button class="count">Clicked <!--x-->0<!--/x--> times</button> <!--loading--><output class="said"><!--x-->Said: hello<!--/x--></output><!--/loading--> <button class="again">Again</button> <svg class="dot" viewBox="0 0 10 10"><defs><linearGradient id="dot-ink"><stop offset="0" stop-color="red"></stop></linearGradient></defs><circle cx="5" cy="5" r="4" fill="url(#dot-ink)"></circle></svg> ' +
+	'<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>A document</title> <style>.count { color: red }</style> <script>window.ran = (window.ran ?? 0) + 1</script><link data-rocx="preload" rel="preload" href="/rocx/app.wasm" as="fetch" crossorigin fetchpriority="low"></head> <body class="page"><h1>A document</h1> <p class="at"><!--x-->/inner/page<!--/x--> ? <!--x-->x=1<!--/x--></p> <button class="count">Clicked <!--x-->0<!--/x--> times</button> <!--loading--><output class="said"><!--x-->Said: hello<!--/x--></output><!--/loading--> <button class="again">Again</button> <svg class="dot" viewBox="0 0 10 10"><defs><linearGradient id="dot-ink"><stop offset="0" stop-color="red"></stop></linearGradient></defs><circle cx="5" cy="5" r="4" fill="url(#dot-ink)"></circle></svg> ' +
 	// The region read an endpoint as the server rendered it ("Said: quiet"): its mark says so (D-120), as
 	// the server writes it (D-158: the engine's server mode; runtime.js's renderer left it
 	// out, signals.rs wrote it).
@@ -208,7 +208,7 @@ const DOCUMENT_PAGE =
 test("a document: renderToString renders it whole, as the server platform answers a page", { skip }, async () => {
 	const server = await Engine.load(readFileSync(join(out, "document-server.wasm")));
 	const { html, answers } = server.renderToString({ path: "/inner/page?x=1", answers: RENDERED });
-	assert.equal(html, DOCUMENT_PAGE, "the doctype, <html>, holes' comments, and the answers and start.js before </body>; no <!--app-->; the <NoHydration> static, in its markers, with none inside");
+	assert.equal(html, DOCUMENT_PAGE, "the doctype, <html>, holes' comments, the wasm preloaded at the end of <head> (D-228), and the answers and start.js before </body>; no <!--app-->; the <NoHydration> static, in its markers, with none inside");
 	assert.deepEqual(answers, [RENDERED[0]], "what the <NoHydration> read isn't recorded: the browser never reads it");
 	const start = '<script type="module" data-rocx src="/rocx/start.js"></script>';
 	assert.equal(Engine.documentOf("<html><body><p>hi</p></body></html>", []), `<!doctype html><html><body><p>hi</p><script type="application/json" class="rocx-answers">[]</script>${start}</body></html>`, "a doctype when the markup has none");
@@ -2521,6 +2521,17 @@ window.mounted = true;
 				}
 				// D-158: start.js imports engine.js here (rocx build makes them one file).
 				assert.ok(asked.includes("/rocx/start.js") && asked.includes("/rocx/engine.js") && asked.includes("/rocx/app.wasm"), asked.join(", "));
+				// The wasm asked for as the document came, by the <head>'s preload (D-228), and start.js's
+				// fetch handed that answer: one request, made by the link.
+				const preloaded = await browser.page();
+				await preloaded.goto(`${site.url}/inner/page?x=1`);
+				await preloaded.wait("window.ready", 3000);
+				assert.deepEqual(
+					await preloaded.eval("performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname === '/rocx/app.wasm').map((entry) => entry.initiatorType)"),
+					["link"],
+					"app.wasm fetched once, by the preload",
+				);
+				assert.deepEqual(preloaded.console, [], "no preload left unused");
 				// The same script, not marked as the host's: the app doesn't render it, but an element straight in
 				// <body> may be an extension's (D-112), so it is passed over and stays; strictly, it is a mismatch.
 				const other = await browser.page();
@@ -2704,7 +2715,7 @@ window.mounted = true;
 	test("titles: the last <Title> rendered that is still there is the title, put first in <head> by the server, kept by the browser from hydration on, strictly; with none, the layout's own", async () => {
 		await withDocument({ app: "titles", pages: { "/": (render) => documentPage(render, "/") } }, async ({ site, server }) => {
 			const { html } = server.renderToString({ path: "/" });
-			assert.match(html, /<head><meta charset="utf-8"> <title data-rocx>Inner 1<\/title><title>The layout&#39;s<\/title><\/head>/, "the last one rendered, first in <head>, the layout's after it");
+			assert.match(html, /<head><meta charset="utf-8"> <title data-rocx>Inner 1<\/title><title>The layout&#39;s<\/title><link data-rocx="preload" [^>]*><\/head>/, "the last one rendered, first in <head>, the layout's after it (then the wasm's preload, D-228)");
 			assert.match(html, /<!--show--><!--x--><!--\/x--><!--\/show-->.*<p class="inner"><!--x--><!--\/x-->inner<\/p>/s, "where each is, a hole that renders nothing");
 			const before = server.live();
 			for (let i = 0; i < 10; i++) server.renderToString({ path: "/" });
@@ -2965,7 +2976,7 @@ window.mounted = true;
 		};
 		await withDocument({ app: "actions", api, pages: { "/": (render) => documentPage(render, "/") } }, async ({ site, server: rendering, asked }) => {
 			const { html } = rendering.renderToString({ path: "/", answers: RENDERED });
-			const heads = '<meta data-rocx property="og:type" content="website"><meta data-rocx name="description" content="First"><link data-rocx rel="canonical" href="/actions"><style data-rocx>.count { color: rgb(1, 2, 3) }</style></head>';
+			const heads = '<meta data-rocx property="og:type" content="website"><meta data-rocx name="description" content="First"><link data-rocx rel="canonical" href="/actions"><style data-rocx>.count { color: rgb(1, 2, 3) }</style><link data-rocx="preload" rel="preload" href="/rocx/app.wasm" as="fetch" crossorigin fetchpriority="low"></head>';
 			assert.ok(html.includes(heads), `before </head>, in the order they ran, the page's description in the place of the layout's: ${html.slice(0, 600)}`);
 			assert.match(html, /<p class="count"><!--x-->0<!--\/x--><\/p>/);
 			const before = rendering.live();
@@ -2976,7 +2987,10 @@ window.mounted = true;
 			await tab.wait("window.ready", 3000);
 			assert.deepEqual(tab.console, [], "hydrated strictly, the head elements as the server rendered them");
 			assert.deepEqual(tab.errors, []);
-			const head = () => tab.eval("[...document.head.querySelectorAll('[data-rocx]:not(title)')].map((node) => node.outerHTML).join('')");
+			const head = () => tab.eval("[...document.head.querySelectorAll('[data-rocx]:not(title):not([data-rocx=preload])')].map((node) => node.outerHTML).join('')");
+			const preload = '<link data-rocx="preload" rel="preload" href="/rocx/app.wasm" as="fetch" crossorigin="" fetchpriority="low">';
+			const preloads = () => tab.eval("[...document.head.querySelectorAll('[data-rocx=preload]')].map((node) => node.outerHTML).join('')");
+			assert.equal(await preloads(), preload, "the server's preload of the wasm (D-228), passed over");
 			assert.equal(await head(), '<meta data-rocx="" property="og:type" content="website"><meta data-rocx="" name="description" content="First"><link data-rocx="" rel="canonical" href="/actions"><style data-rocx="">.count { color: rgb(1, 2, 3) }</style>');
 			assert.equal(await tab.eval("getComputedStyle(document.querySelector('.count')).color"), "rgb(1, 2, 3)");
 			assert.equal(await tab.eval("window.ready.runtime.stats.patches"), 0, "hydrating patched nothing");
@@ -2989,6 +3003,7 @@ window.mounted = true;
 			await tab.click(".less");
 			await tab.wait("document.head.querySelector('style[data-rocx]') !== null");
 			assert.equal(await head(), '<meta data-rocx="" property="og:type" content="website"><meta data-rocx="" name="description" content="Second"><link data-rocx="" rel="canonical" href="/actions"><style data-rocx="">.count { color: rgb(1, 2, 3) }</style>');
+			assert.equal(await preloads(), preload, "the head's own elements changed, added and gone around it: the preload left be");
 
 			// Revalidation: the reads a result's answer names (`x-rocx-revalidate`), none, or all.
 			const reads = (from) => asked.slice(from).filter((url) => url.startsWith("/api/tally/"));

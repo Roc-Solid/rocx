@@ -574,6 +574,35 @@ fn start(
     format!(r#"<script type="module" data-rocx{build}{page}{chunks} src="{src}"></script>"#)
 }
 
+/// The page's wasm asked for as soon as the document arrives (D-228), instead of once start.js has
+/// come and run: main (`app.wasm`, with this run's version, as start.js asks for it) and the chunks
+/// the page loads (D-226), each a `<link rel="preload">` at the end of `<head>`, after the page's
+/// stylesheets. Low priority, so the browser asks for the stylesheets first and the first paint
+/// doesn't wait behind the wasm. start.js's fetches are the same requests (`as="fetch"` and
+/// `crossorigin`: a same-origin `fetch`), so the browser hands them what it fetched. Marked
+/// `data-rocx="preload"`: the host's, so hydrating passes over them, and the head's own `<Link>`s
+/// (the engine's `showHead`) leave them be.
+fn preloads(chunks: Option<&str>, version: Option<&str>) -> String {
+    let version = version.map(|version| format!("?v={version}")).unwrap_or_default();
+    let mut files = vec![format!("app.wasm{version}")];
+    files.extend(
+        chunks
+            .unwrap_or_default()
+            .split(' ')
+            .filter(|name| !name.is_empty())
+            .map(|name| format!("{name}.wasm")),
+    );
+    files
+        .iter()
+        .map(|file| {
+            format!(
+                r#"<link data-rocx="preload" rel="preload" href="/rocx/{}" as="fetch" crossorigin fetchpriority="low">"#,
+                html::escaped(file)
+            )
+        })
+        .collect()
+}
+
 /// The markup with a `<Title>`'s title first in its `<head>` (a `<title data-rocx>` before the
 /// `<head>`'s first `<title>`, or before `</head>`); as it was with no title, or no `<head>`.
 fn titled(markup: &str, title: Option<&str>) -> String {
@@ -619,13 +648,21 @@ fn document(
     let begun =
         markup.trim_start().get(..9).is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"));
     let doctype = if begun { "" } else { "<!doctype html>" };
+    let chunks = around.chunks.of(page);
     let scripts = format!(
         "{}{}{}{}",
         flash.map(flash_script).unwrap_or_default(),
         answers_script(answers),
         around.scripts,
-        start(build, page, around.chunks.of(page), around.version)
+        start(build, page, chunks, around.version)
     );
+    let preloaded = match markup.find("</head>") {
+        Some(end) => {
+            format!("{}{}{}", &markup[..end], preloads(chunks, around.version), &markup[end..])
+        }
+        None => markup.to_string(),
+    };
+    let markup = preloaded.as_str();
     match markup.rfind("</body>") {
         Some(at) => format!("{doctype}{}{scripts}{}", &markup[..at], &markup[at..]),
         None => format!("{doctype}{markup}{scripts}"),
@@ -702,6 +739,49 @@ mod tests {
         assert_eq!(Chunks::Whole.of(Some(0)), None, "one file");
         assert_eq!(Chunks::Given("chunk-a").of(Some(4)), Some("chunk-a"));
         assert_eq!(Chunks::Given("chunk-a").of(None), None);
+    }
+
+    #[test]
+    fn the_head_preloads_the_wasm_the_page_loads() {
+        let link = |file: &str| {
+            format!(
+                r#"<link data-rocx="preload" rel="preload" href="/rocx/{file}" as="fetch" crossorigin fetchpriority="low">"#
+            )
+        };
+        assert_eq!(
+            preloads(None, None),
+            link("app.wasm"),
+            "main, as start.js asks for it under --dev"
+        );
+        assert_eq!(
+            preloads(Some(""), Some("0f")),
+            link("app.wasm?v=0f"),
+            "main alone, with the run's version"
+        );
+        assert_eq!(
+            preloads(Some("chunk-a chunk-b"), Some("0f")),
+            format!("{}{}{}", link("app.wasm?v=0f"), link("chunk-a.wasm"), link("chunk-b.wasm")),
+            "and each chunk the page loads, by its name alone, as the engine asks for it"
+        );
+        let around = Around { scripts: "", version: Some("0f"), chunks: Chunks::Given("chunk-a") };
+        let written = document(
+            r#"<html><head><link rel="stylesheet" href="/app.css"></head><body><p>hi</p></body></html>"#,
+            &[],
+            None,
+            None,
+            Some(2),
+            &around,
+        );
+        assert!(
+            written.starts_with(&format!(
+                r#"<!doctype html><html><head><link rel="stylesheet" href="/app.css">{}{}</head><body><p>hi</p>"#,
+                link("app.wasm?v=0f"),
+                link("chunk-a.wasm")
+            )),
+            "after the stylesheets, at the head's end: {written}"
+        );
+        let headless = document("<p>hi</p>", &[], None, None, None, &around);
+        assert!(!headless.contains("preload"), "a document with no <head> has none: {headless}");
     }
 
     #[test]

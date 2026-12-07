@@ -86,6 +86,10 @@ Host := [].{
 	## Copies a file, or a directory and everything in it, to `to` (made, with what it is in).
 	copy! : Str, Str => Try({}, Str)
 
+	## Writes `to` as the file at `from` compressed by brotli at its best (quality 11, its largest
+	## window): `rocx build`'s brotli copies (D-229).
+	brotli! : Str, Str => Try({}, Str)
+
 	## Makes `link` a symbolic link to `target` (as given: absolute, or from the link's directory),
 	## in place of a link or a file there (never a directory): made beside it and renamed into
 	## place, so there is always something at `link`.

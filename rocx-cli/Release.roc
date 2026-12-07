@@ -13,8 +13,9 @@
 ## - `static/`, what it serves as files: the app's `static/`, and the browser's copy's (`rocx/`:
 ##   start.js, the wasm, the stylesheet), which wins where both have a file, as the
 ##   server's first `--static` does under `rocx dev`.
-##   Beside each of them that compresses, a gzip copy (`<name>.gz`, D-225), which the server sends
-##   a browser that takes gzip: nothing is compressed as it is served.
+##   Beside each of them that compresses, a brotli copy (`<name>.br`, D-229) and a gzip copy
+##   (`<name>.gz`, D-225): the server sends a browser the brotli one when it takes brotli, else the
+##   gzip one when it takes gzip. Nothing is compressed as it is served.
 ##
 ## It is run as `<out>/server --static <out>/static` (with PORT, DATABASE_URL, PUBLIC_URL…). The copy
 ## is made beside `out` and put in its place at the end: a build that fails leaves the one before.
@@ -209,6 +210,18 @@ Release := [].{
 				}
 			}
 		}
+		# A brotli copy beside each file that compresses (D-229), by rocx's own encoder: about a fifth
+		# smaller than gzip's, for a browser that takes brotli (every one does over HTTPS).
+		if !served.is_empty() {
+			brotli_step = Term.begin!(styled, "static · brotli copies")
+			match Release.brotli!(Fs.join([stage, "static"])) {
+				Ok(made) => Term.done_named!(brotli_step, "static · brotli · ${Term.size(made.from)} → ${Term.size(made.to)}")
+				Err(CantCompress(why)) => {
+					Term.failed!(brotli_step)
+					Term.warn!(styled, "no brotli copies of the files (${why}): the server sends the gzip ones")
+				}
+			}
+		}
 		Fs.delete_all!(asked.out)
 		match File.rename!(stage, asked.out) {
 			Ok({}) => {}
@@ -245,6 +258,28 @@ Release := [].{
 			if zipped < size {
 				$from = $from + size
 				$to = $to + zipped
+			} else {
+				Fs.delete!(copy)
+			}
+		}
+		Ok({ from: $from, to: $to })
+	}
+
+	## A brotli copy (`<name>.br`) beside each file under `dir` that compresses (`compresses`) and is
+	## smaller for it (D-229), by rocx's own encoder at brotli's best (`File.brotli!`): the bytes of
+	## the files that have a copy, and of their copies.
+	brotli! : Str => Try({ from : U64, to : U64 }, [CantCompress(Str)])
+	brotli! = |dir| {
+		var $from = 0
+		var $to = 0
+		for file in Static.files_under!(dir).keep_if(Release.compresses) {
+			copy = "${file}.br"
+			File.brotli!(file, copy)?
+			size = Release.bytes!(file)
+			made = Release.bytes!(copy)
+			if made < size {
+				$from = $from + size
+				$to = $to + made
 			} else {
 				Fs.delete!(copy)
 			}

@@ -50,6 +50,10 @@ view! = |_|
 			The page is server-rendered HTML (here, files written by <code>rocx build --static</code>), so it
 			paints before its wasm loads. It paints after vanillajs's and Solid's (78 ms, against 43 and 56);
 			it painted first, at 30 ms, on <code>runtime.js</code>, and why it is later now isn't known yet.
+			Since this run a page's <code>{"<head>"}</code> asks for its wasm as the document arrives (D-228),
+			which over a real network makes it ready a fifth sooner and paints a little later; on this
+			benchmark's server, which compresses each file as it sends it, the stylesheet then waits behind
+			the wasm, and the first paint measured beside this run went from 85 ms to 467.
 			Ready to use is the last of them: the page answers a click only once <code>start.js</code> and the
 			wasm have arrived and hydrated it. The benchmark's server compresses each file as it sends it, at
 			brotli's slowest, which costs by the raw byte, and the wasm is 600 KB raw: compressing it takes

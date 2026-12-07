@@ -256,7 +256,8 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   `--opt=size --specialize=yes` on the engine's features the app uses (there is no second try: a
   build the compiler can't specialize fails, and says so), cut by page where the app has two or
   more, and start.js minified and shaken to match, each file that compresses
-  with a gzip copy beside it, which the server sends a browser that takes gzip (D-225). `--opt`
+  with a brotli copy and a gzip copy beside it, which the server sends a browser that takes brotli,
+  or else gzip (D-225, D-229). `--opt`
   sets both levels.
   `--image` writes a container image (no Dockerfile), `--static` every page as a file (the server
   started only to render them), `--target` another machine.
@@ -316,7 +317,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-205 The engine is built for speed in a browser, the rest of its host for size
 - D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share
 - D-221 A Roc crash in the browser tells the page, so an app's error reporting sees it
-- D-226 An app's browser wasm is split by page
+- D-226 An app's browser wasm is split by page (changed by D-228)
+- D-228 A page's `<head>` preloads its wasm
 
 ### Components and signals (Solid 2.0)
 
@@ -346,6 +348,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-208 The web platform's API, cleaned up: values, not text; one way each
 - D-209 Variants: a component's other designs, compared in place in a dev build
 - D-217 A component's view has its type written above it
+- D-227 A handler is told how far the wheel turned: `on:wheel.turn`
 
 ### Navigation and forms
 
@@ -420,7 +423,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-214 A function with no arguments takes `()`
 - D-216 Names and values are `{ name, value }` records everywhere, never pairs
 - D-223 A static file the browser has already isn't sent again
-- D-225 A release's files have gzip copies, which the server sends
+- D-225 A release's files have gzip copies, which the server sends (changed by D-229)
+- D-229 A release's files have brotli copies too
 
 ### Databases
 

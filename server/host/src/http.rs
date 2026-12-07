@@ -514,9 +514,10 @@ fn file_at(config: &Config, path: &str) -> Option<PathBuf> {
 /// its content is kept a year, and so is a page's own file asked for with this run's version
 /// (`version`, D-148). Any other says nothing about how long to keep it, so a browser asks again
 /// when a page needs it, and is answered 304 with no body when its copy is still the file
-/// (`file_tag`, D-223), as for a plugin's file (`files::answer`). A file with a gzip copy beside it
-/// (`gzip_copy`, D-225) is answered with the copy when the request takes gzip, and says either way
-/// that its answer depends on that (`vary`). Under --dev nothing is kept, and no copy is sent.
+/// (`file_tag`, D-223), as for a plugin's file (`files::answer`). A file with a copy beside it in a
+/// coding (`copy_of`: brotli's, D-229, or gzip's, D-225) is answered with the best copy the request
+/// takes (brotli's before gzip's), and says either way that its answer depends on that (`vary`).
+/// Under --dev nothing is kept, and no copy is sent.
 async fn file(
     config: &Config,
     path: &str,
@@ -531,16 +532,23 @@ async fn file(
         return Some(response);
     }
     let meta = tokio::fs::metadata(&found).await.ok()?;
-    let copy = gzip_copy(&found, &meta).await;
-    let varies = copy.is_some();
-    let zipped = copy.filter(|_| {
-        let accepted: Vec<&str> =
-            asked.get_all(ACCEPT_ENCODING).iter().filter_map(|value| value.to_str().ok()).collect();
-        takes_gzip(&accepted.join(","))
-    });
-    // The copy is another answer than the file, so it has a tag of its own.
+    let accepted: Vec<&str> =
+        asked.get_all(ACCEPT_ENCODING).iter().filter_map(|value| value.to_str().ok()).collect();
+    let accepted = accepted.join(",");
+    let mut varies = false;
+    let mut zipped = None;
+    for coding in Coding::BEST_FIRST {
+        let Some(copy) = copy_of(&found, &meta, coding).await else { continue };
+        varies = true;
+        if zipped.is_none() && takes(&accepted, coding) {
+            zipped = Some((coding, copy));
+        }
+    }
+    // A copy is another answer than the file, so it has a tag of its own.
     let (sent, tag) = match &zipped {
-        Some((copy, copy_meta)) => (copy, file_tag(copy_meta).replacen('"', "\"gz-", 1)),
+        Some((coding, (copy, copy_meta))) => {
+            (copy, file_tag(copy_meta).replacen('"', &format!("\"{}-", coding.short()), 1))
+        }
         None => (&found, file_tag(&meta)),
     };
     let known = asked.get(IF_NONE_MATCH).and_then(|value| value.to_str().ok());
@@ -551,8 +559,10 @@ async fn file(
     } else {
         let mut whole =
             full(StatusCode::OK, content_type(&found), tokio::fs::read(sent).await.ok()?);
-        if zipped.is_some() {
-            whole.headers_mut().insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        if let Some((coding, _)) = zipped {
+            whole
+                .headers_mut()
+                .insert(CONTENT_ENCODING, HeaderValue::from_static(coding.names()[0]));
         }
         whole
     };
@@ -568,56 +578,108 @@ async fn file(
     Some(response)
 }
 
-/// The gzip copy of the file at `found` that `rocx build` wrote beside it (`<name>.gz`, D-225),
-/// with its details, when it is a copy of the file as it is now (`meta`, its details): one of the
-/// file as it was before an edit in place is never sent. Checked by content (`is_copy_of`), not by
-/// which is newer, since a deploy that copies the files one by one gives each the time it was
-/// copied; and once for the two as they are (`COPIES`), not at each request.
-async fn gzip_copy(found: &Path, meta: &std::fs::Metadata) -> Option<(PathBuf, std::fs::Metadata)> {
+/// A coding `rocx build` writes a copy of a file in, beside it: brotli's (`<name>.br`, D-229), a
+/// fifth smaller, and gzip's (`<name>.gz`, D-225), which every browser takes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Coding {
+    Brotli,
+    Gzip,
+}
+
+impl Coding {
+    /// The order a request that takes both is answered in: the smaller first.
+    const BEST_FIRST: [Coding; 2] = [Coding::Brotli, Coding::Gzip];
+
+    /// Its names in `Accept-Encoding`, the first its `Content-Encoding`.
+    fn names(self) -> &'static [&'static str] {
+        match self {
+            Coding::Brotli => &["br"],
+            Coding::Gzip => &["gzip", "x-gzip"],
+        }
+    }
+
+    /// What the copy's name ends with after its file's, and its `ETag` begins with.
+    fn short(self) -> &'static str {
+        match self {
+            Coding::Brotli => "br",
+            Coding::Gzip => "gz",
+        }
+    }
+}
+
+/// The copy in `coding` of the file at `found` that `rocx build` wrote beside it (`<name>.br`,
+/// `<name>.gz`), with its details, when it is a copy of the file as it is now (`meta`, its
+/// details): one of the file as it was before an edit in place is never sent. Checked by content
+/// (`is_copy_of`), not by which is newer, since a deploy that copies the files one by one gives
+/// each the time it was copied; and once for the two as they are (`COPIES`), not at each request.
+async fn copy_of(
+    found: &Path,
+    meta: &std::fs::Metadata,
+    coding: Coding,
+) -> Option<(PathBuf, std::fs::Metadata)> {
     let mut name = found.as_os_str().to_owned();
-    name.push(".gz");
+    name.push(".");
+    name.push(coding.short());
     let copy = PathBuf::from(name);
     let copy_meta = tokio::fs::metadata(&copy).await.ok()?;
     if !copy_meta.is_file() {
         return None;
     }
     let stamps = (file_tag(meta), file_tag(&copy_meta));
-    let checked = |copies: &HashMap<PathBuf, Checked>| {
-        copies.get(found).filter(|checked| checked.stamps == stamps).map(|checked| checked.same)
+    let key = (found.to_path_buf(), coding);
+    let checked = |copies: &HashMap<(PathBuf, Coding), Checked>| {
+        copies.get(&key).filter(|checked| checked.stamps == stamps).map(|checked| checked.same)
     };
     let known = checked(&COPIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
     let same = match known {
         Some(same) => same,
         None => {
             let same = match (tokio::fs::read(found).await, tokio::fs::read(&copy).await) {
-                (Ok(file), Ok(zipped)) => is_copy_of(&zipped, &file),
+                (Ok(file), Ok(zipped)) => is_copy_of(coding, &zipped, &file),
                 _ => false,
             };
             COPIES
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(found.to_path_buf(), Checked { stamps, same });
+                .insert(key, Checked { stamps, same });
             same
         }
     };
     same.then_some((copy, copy_meta))
 }
 
-/// A file's gzip copy as it was last checked (`gzip_copy`): the tags of the two then (`file_tag`:
-/// their sizes and when they were written), and whether the copy was the file's.
+/// A file's copy as it was last checked (`copy_of`): the tags of the two then (`file_tag`: their
+/// sizes and when they were written), and whether the copy was the file's.
 struct Checked {
     stamps: (String, String),
     same: bool,
 }
 
-/// The gzip copies checked so far, by their file's path: one entry for a file with a copy, so at
-/// most as many as the files the server serves.
-static COPIES: LazyLock<Mutex<HashMap<PathBuf, Checked>>> =
+/// The copies checked so far, by their file's path and coding: an entry for each copy a file has,
+/// so at most twice as many as the files the server serves.
+static COPIES: LazyLock<Mutex<HashMap<(PathBuf, Coding), Checked>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Whether `zipped`, a gzip file, says it holds `file`: gzip ends with the CRC-32 and the length
-/// (its low 32 bits) of what it compressed, and they are this file's.
-fn is_copy_of(zipped: &[u8], file: &[u8]) -> bool {
+/// Whether `zipped`, a copy in `coding`, holds `file`. A gzip file says so by its end: the CRC-32
+/// and the length (its low 32 bits) of what it compressed. Brotli's says nothing of the kind, so it
+/// is decompressed (once for the two as they are: `COPIES`), no further than a byte past the file's
+/// length.
+fn is_copy_of(coding: Coding, zipped: &[u8], file: &[u8]) -> bool {
+    match coding {
+        Coding::Gzip => is_gzip_of(zipped, file),
+        Coding::Brotli => {
+            use std::io::Read;
+            let mut out = Vec::with_capacity(file.len() + 1);
+            let read = brotli_decompressor::Decompressor::new(zipped, 4096)
+                .take(file.len() as u64 + 1)
+                .read_to_end(&mut out);
+            read.is_ok() && out == file
+        }
+    }
+}
+
+/// Whether `zipped`, a gzip file, ends with the CRC-32 and the length of `file`.
+fn is_gzip_of(zipped: &[u8], file: &[u8]) -> bool {
     let Some((_, end)) = zipped.split_last_chunk::<8>() else { return false };
     let number = |at: usize| u32::from_le_bytes([end[at], end[at + 1], end[at + 2], end[at + 3]]);
     zipped.starts_with(&[0x1f, 0x8b]) && number(4) == file.len() as u32 && number(0) == crc32(file)
@@ -645,12 +707,12 @@ fn crc32(bytes: &[u8]) -> u32 {
         .fold(!0u32, |crc, byte| TABLE[((crc ^ *byte as u32) & 0xff) as usize] ^ (crc >> 8))
 }
 
-/// Whether a request's `Accept-Encoding` takes gzip: named there, or covered by its `*` when gzip
+/// Whether a request's `Accept-Encoding` takes `coding`: named there, or covered by its `*` when it
 /// isn't named, with a weight that isn't zero (`gzip;q=0` refuses it).
-pub fn takes_gzip(accepted: &str) -> bool {
+fn takes(accepted: &str, coding: Coding) -> bool {
     let mut any_other = false;
-    for coding in accepted.split(',') {
-        let mut parts = coding.split(';');
+    for each in accepted.split(',') {
+        let mut parts = each.split(';');
         let name = parts.next().unwrap_or("").trim();
         let refused = parts.any(|param| {
             let param = param.trim();
@@ -658,7 +720,7 @@ pub fn takes_gzip(accepted: &str) -> bool {
                 weight.trim().parse::<f32>().is_ok_and(|weight| weight <= 0.0)
             })
         });
-        if name.eq_ignore_ascii_case("gzip") || name.eq_ignore_ascii_case("x-gzip") {
+        if coding.names().iter().any(|known| name.eq_ignore_ascii_case(known)) {
             return !refused;
         }
         if name == "*" {
@@ -1434,7 +1496,7 @@ fn target(uri: &hyper::Uri) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{crc32, file_tag, gzip_copy, is_copy_of, names_tag, takes_gzip, version_of};
+    use super::{Coding, copy_of, crc32, file_tag, is_copy_of, names_tag, takes, version_of};
 
     #[test]
     fn a_version_changes_with_a_files_content_and_path() {
@@ -1494,18 +1556,26 @@ mod tests {
     }
 
     #[test]
-    fn accept_encoding_takes_gzip_when_it_names_it_or_any_with_a_weight() {
-        assert!(takes_gzip("gzip, deflate, br, zstd"), "a browser's");
-        assert!(takes_gzip("br;q=1.0, GZIP;q=0.8"), "any case, with a weight");
-        assert!(takes_gzip("x-gzip"));
-        assert!(takes_gzip("*"), "any coding");
-        assert!(takes_gzip("identity;q=0, *;q=0.5"));
-        assert!(!takes_gzip(""), "none named");
-        assert!(!takes_gzip("identity"));
-        assert!(!takes_gzip("br, deflate"));
-        assert!(!takes_gzip("gzip;q=0"), "refused");
-        assert!(!takes_gzip("gzip; q=0.0, *"), "refused by name, whatever * says");
-        assert!(!takes_gzip("*;q=0"));
+    fn accept_encoding_takes_a_coding_when_it_names_it_or_any_with_a_weight() {
+        let gzip = |accepted| takes(accepted, Coding::Gzip);
+        assert!(gzip("gzip, deflate, br, zstd"), "a browser's");
+        assert!(gzip("br;q=1.0, GZIP;q=0.8"), "any case, with a weight");
+        assert!(gzip("x-gzip"));
+        assert!(gzip("*"), "any coding");
+        assert!(gzip("identity;q=0, *;q=0.5"));
+        assert!(!gzip(""), "none named");
+        assert!(!gzip("identity"));
+        assert!(!gzip("br, deflate"));
+        assert!(!gzip("gzip;q=0"), "refused");
+        assert!(!gzip("gzip; q=0.0, *"), "refused by name, whatever * says");
+        assert!(!gzip("*;q=0"));
+        let brotli = |accepted| takes(accepted, Coding::Brotli);
+        assert!(brotli("gzip, deflate, br, zstd"), "a browser's");
+        assert!(brotli("BR;q=0.5"));
+        assert!(brotli("gzip;q=0, *"), "any coding");
+        assert!(!brotli("gzip, deflate"), "an older client's");
+        assert!(!brotli("br;q=0, gzip"), "refused");
+        assert!(!brotli("x-br"), "a name of gzip's kind only");
     }
 
     /// `bytes` as a gzip file: one stored block (so at most 65,535 bytes), then gzip's CRC-32 and length.
@@ -1524,12 +1594,35 @@ mod tests {
     fn a_gzip_file_is_a_copy_of_the_file_whose_crc_and_length_it_ends_with() {
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926, "the check value of CRC-32");
         assert_eq!(crc32(b""), 0);
-        assert!(is_copy_of(&gzipped(b"the file"), b"the file"));
-        assert!(is_copy_of(&gzipped(b""), b""), "an empty file's");
-        assert!(!is_copy_of(&gzipped(b"the file"), b"the fine"), "another file of the same length");
-        assert!(!is_copy_of(&gzipped(b"the file"), b"the file, longer"));
-        assert!(!is_copy_of(b"the file", b"the file"), "not gzip");
-        assert!(!is_copy_of(&[0x1f, 0x8b], b""), "too short to end with them");
+        let copy = |zipped: &[u8], file: &[u8]| is_copy_of(Coding::Gzip, zipped, file);
+        assert!(copy(&gzipped(b"the file"), b"the file"));
+        assert!(copy(&gzipped(b""), b""), "an empty file's");
+        assert!(!copy(&gzipped(b"the file"), b"the fine"), "another file of the same length");
+        assert!(!copy(&gzipped(b"the file"), b"the file, longer"));
+        assert!(!copy(b"the file", b"the file"), "not gzip");
+        assert!(!copy(&[0x1f, 0x8b], b""), "too short to end with them");
+    }
+
+    /// `bytes` as brotli compresses them, at its best (as `rocx build` does).
+    fn brotlied(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let params = brotli::enc::BrotliEncoderParams { quality: 11, ..Default::default() };
+        brotli::BrotliCompress(&mut &bytes[..], &mut out, &params).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_brotli_file_is_a_copy_of_the_file_it_decompresses_to() {
+        let copy = |zipped: &[u8], file: &[u8]| is_copy_of(Coding::Brotli, zipped, file);
+        let long = b"the file ".repeat(2_000);
+        assert!(copy(&brotlied(b"the file"), b"the file"));
+        assert!(copy(&brotlied(&long), &long), "one longer than a read");
+        assert!(copy(&brotlied(b""), b""), "an empty file's");
+        assert!(!copy(&brotlied(b"the file"), b"the fine"), "another file of the same length");
+        assert!(!copy(&brotlied(b"the file, longer"), b"the file"), "one that goes on");
+        assert!(!copy(&brotlied(b"the file"), b"the file, longer"), "one that stops short");
+        assert!(!copy(&gzipped(b"the file"), b"the file"), "not brotli");
+        assert!(!copy(b"", b""), "nothing at all");
     }
 
     #[test]
@@ -1550,7 +1643,7 @@ mod tests {
             tokio::runtime::Builder::new_current_thread()
                 .build()
                 .unwrap()
-                .block_on(gzip_copy(&file, &meta))
+                .block_on(copy_of(&file, &meta, Coding::Gzip))
                 .map(|(path, _)| path)
         };
         write(&file, b"the file");
@@ -1568,6 +1661,21 @@ mod tests {
         std::fs::remove_file(&copy).unwrap();
         std::fs::create_dir(&copy).unwrap();
         assert_eq!(found(), None, "a directory by that name");
+        // Brotli's copy beside it, checked as gzip's is, by itself.
+        let brotli = dir.join("app.wasm.br");
+        let found_brotli = || {
+            let meta = std::fs::metadata(&file).unwrap();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(copy_of(&file, &meta, Coding::Brotli))
+                .map(|(path, _)| path)
+        };
+        assert_eq!(found_brotli(), None, "no brotli copy");
+        write(&brotli, &brotlied(b"the fine"));
+        assert_eq!(found_brotli(), Some(brotli.clone()), "the file's");
+        write(&file, b"the file");
+        assert_eq!(found_brotli(), None, "the file edited since");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

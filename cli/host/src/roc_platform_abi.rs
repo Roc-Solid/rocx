@@ -1602,14 +1602,14 @@ const _: () = assert!(core::mem::offset_of!(HostReadBytesResult, tag) == 12, "Ho
 /// Tag discriminant for Try.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostCopyResultTag {
+pub enum HostBrotliResultTag {
     Err = 0,
     Ok = 1,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union HostCopyResultPayload {
+pub union HostBrotliResultPayload {
     pub err: core::mem::ManuallyDrop<RocStr>,
     pub ok: [u8; 0],
 }
@@ -1617,32 +1617,32 @@ pub union HostCopyResultPayload {
 #[cfg(target_pointer_width = "32")]
 #[repr(align(4))]
 #[derive(Clone, Copy)]
-pub struct HostCopyResultPayloadAlignment;
+pub struct HostBrotliResultPayloadAlignment;
 
 /// Tag union: Try
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostCopyResult {
-    pub _payload_alignment: [HostCopyResultPayloadAlignment; 0],
+pub struct HostBrotliResult {
+    pub _payload_alignment: [HostBrotliResultPayloadAlignment; 0],
     pub payload: [u8; 12],
-    pub tag: HostCopyResultTag,
+    pub tag: HostBrotliResultTag,
 }
 
 /// Tag union: Try
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostCopyResult {
-    pub payload: HostCopyResultPayload,
-    pub tag: HostCopyResultTag,
+pub struct HostBrotliResult {
+    pub payload: HostBrotliResultPayload,
+    pub tag: HostBrotliResultTag,
 }
 
-impl HostCopyResult {
+impl HostBrotliResult {
     /// Borrow the `Err` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostCopyResultTag::Err` and the payload must still be initialized.
+    /// `self.tag` must be `HostBrotliResultTag::Err` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_err_unchecked(&self) -> &RocStr {
         unsafe { &*(&raw const self.payload).cast::<RocStr>() }
@@ -1651,7 +1651,7 @@ impl HostCopyResult {
     /// Borrow the `Err` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostCopyResultTag::Err` and the payload must still be initialized.
+    /// `self.tag` must be `HostBrotliResultTag::Err` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_err_unchecked(&self) -> &RocStr {
         unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
@@ -1660,7 +1660,7 @@ impl HostCopyResult {
     /// Move the `Err` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostCopyResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostBrotliResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_err_unchecked(&mut self) -> RocStr {
         unsafe { core::ptr::read((&raw const self.payload).cast::<RocStr>()) }
@@ -1669,7 +1669,7 @@ impl HostCopyResult {
     /// Move the `Err` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostCopyResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostBrotliResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_err_unchecked(&mut self) -> RocStr {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
@@ -1678,17 +1678,17 @@ impl HostCopyResult {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<HostCopyResult>() == 32, "HostCopyResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostBrotliResult>() == 32, "HostBrotliResult size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<HostCopyResult>() == 8, "HostCopyResult alignment mismatch");
+const _: () = assert!(core::mem::align_of::<HostBrotliResult>() == 8, "HostBrotliResult alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(HostCopyResult, tag) == 24, "HostCopyResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostBrotliResult, tag) == 24, "HostBrotliResult tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostCopyResult>() == 16, "HostCopyResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostBrotliResult>() == 16, "HostBrotliResult size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<HostCopyResult>() == 4, "HostCopyResult alignment mismatch");
+const _: () = assert!(core::mem::align_of::<HostBrotliResult>() == 4, "HostBrotliResult alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(HostCopyResult, tag) == 12, "HostCopyResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostBrotliResult, tag) == 12, "HostBrotliResult tag offset mismatch");
 
 /// Tag discriminant for Try.
 #[repr(u8)]
@@ -2554,6 +2554,16 @@ pub struct HostAliveArgs {
     pub arg0: u32,
 }
 
+/// Arguments for Host.brotli!
+/// Roc signature: Str, Str => Try({}, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostBrotliArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+}
+
 /// Arguments for Host.copy!
 /// Roc signature: Str, Str => Try({}, Str)
 /// Refcounted fields are owned by the hosted function.
@@ -2897,53 +2907,56 @@ pub struct HostWsSendArgs {
 
 // Platform Type Aliases
 
-pub type HostDeleteResult = HostCopyResult;
-pub type HostDeleteResultPayload = HostCopyResultPayload;
-pub type HostDeleteResultTag = HostCopyResultTag;
+pub type HostCopyResult = HostBrotliResult;
+pub type HostCopyResultPayload = HostBrotliResultPayload;
+pub type HostCopyResultTag = HostBrotliResultTag;
+pub type HostDeleteResult = HostBrotliResult;
+pub type HostDeleteResultPayload = HostBrotliResultPayload;
+pub type HostDeleteResultTag = HostBrotliResultTag;
 pub type HostHttpRequestOk = AnonStructD1699bdaa9628d69;
-pub type HostMakeDirsResult = HostCopyResult;
-pub type HostMakeDirsResultPayload = HostCopyResultPayload;
-pub type HostMakeDirsResultTag = HostCopyResultTag;
+pub type HostMakeDirsResult = HostBrotliResult;
+pub type HostMakeDirsResultPayload = HostBrotliResultPayload;
+pub type HostMakeDirsResultTag = HostBrotliResultTag;
 pub type HostNext = AnonStruct700a71c2ad591f0b;
 pub type HostRealPathResult = HostReadResult;
 pub type HostRealPathResultPayload = HostReadResultPayload;
 pub type HostRealPathResultTag = HostReadResultTag;
-pub type HostRenameResult = HostCopyResult;
-pub type HostRenameResultPayload = HostCopyResultPayload;
-pub type HostRenameResultTag = HostCopyResultTag;
+pub type HostRenameResult = HostBrotliResult;
+pub type HostRenameResultPayload = HostBrotliResultPayload;
+pub type HostRenameResultTag = HostBrotliResultTag;
 pub type HostRunOk = AnonStruct4789a1b2f954e45c;
-pub type HostSayResult = HostCopyResult;
-pub type HostSayResultPayload = HostCopyResultPayload;
-pub type HostSayResultTag = HostCopyResultTag;
+pub type HostSayResult = HostBrotliResult;
+pub type HostSayResultPayload = HostBrotliResultPayload;
+pub type HostSayResultTag = HostBrotliResultTag;
 pub type HostSplitResult = HostReadResult;
 pub type HostSplitResultPayload = HostReadResultPayload;
 pub type HostSplitResultTag = HostReadResultTag;
 pub type HostStdinLineResult = HostReadResult;
 pub type HostStdinLineResultPayload = HostReadResultPayload;
 pub type HostStdinLineResultTag = HostReadResultTag;
-pub type HostSymlinkResult = HostCopyResult;
-pub type HostSymlinkResultPayload = HostCopyResultPayload;
-pub type HostSymlinkResultTag = HostCopyResultTag;
+pub type HostSymlinkResult = HostBrotliResult;
+pub type HostSymlinkResultPayload = HostBrotliResultPayload;
+pub type HostSymlinkResultTag = HostBrotliResultTag;
 pub type HostTalkResult = HostSpawnResult;
 pub type HostTalkResultPayload = HostSpawnResultPayload;
 pub type HostTalkResultTag = HostSpawnResultTag;
-pub type HostWatchResult = HostCopyResult;
-pub type HostWatchResultPayload = HostCopyResultPayload;
-pub type HostWatchResultTag = HostCopyResultTag;
-pub type HostWriteBytesResult = HostCopyResult;
-pub type HostWriteBytesResultPayload = HostCopyResultPayload;
-pub type HostWriteBytesResultTag = HostCopyResultTag;
-pub type HostWriteFileResult = HostCopyResult;
-pub type HostWriteFileResultPayload = HostCopyResultPayload;
-pub type HostWriteFileResultTag = HostCopyResultTag;
+pub type HostWatchResult = HostBrotliResult;
+pub type HostWatchResultPayload = HostBrotliResultPayload;
+pub type HostWatchResultTag = HostBrotliResultTag;
+pub type HostWriteBytesResult = HostBrotliResult;
+pub type HostWriteBytesResultPayload = HostBrotliResultPayload;
+pub type HostWriteBytesResultTag = HostBrotliResultTag;
+pub type HostWriteFileResult = HostBrotliResult;
+pub type HostWriteFileResultPayload = HostBrotliResultPayload;
+pub type HostWriteFileResultTag = HostBrotliResultTag;
 pub type HostWsConnectResult = HostSpawnResult;
 pub type HostWsConnectResultPayload = HostSpawnResultPayload;
 pub type HostWsConnectResultTag = HostSpawnResultTag;
 pub type HostWsReceive = AnonStruct6c247d592941e0f4;
 pub type HostWsRequest = AnonStruct6c247d592941e0f4;
-pub type HostWsSendResult = HostCopyResult;
-pub type HostWsSendResultPayload = HostCopyResultPayload;
-pub type HostWsSendResultTag = HostCopyResultTag;
+pub type HostWsSendResult = HostBrotliResult;
+pub type HostWsSendResultPayload = HostBrotliResultPayload;
+pub type HostWsSendResultTag = HostBrotliResultTag;
 
 // Generated Refcount Helpers
 
@@ -3045,7 +3058,7 @@ unsafe impl RocRelease<HostReadBytesResult> for HostReadBytesResultRelease {
     }
 }
 
-impl HostCopyResult {
+impl HostBrotliResult {
     /// Recursively decrement Roc-owned payloads.
     ///
     /// # Safety
@@ -3054,11 +3067,11 @@ impl HostCopyResult {
         let mut value = self;
         let _ = roc_host;
         match value.tag {
-            HostCopyResultTag::Err => {
+            HostBrotliResultTag::Err => {
                 let payload = unsafe { value.take_payload_err_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
-            HostCopyResultTag::Ok => {},
+            HostBrotliResultTag::Ok => {},
         }
     }
 
@@ -3071,19 +3084,19 @@ impl HostCopyResult {
         let value = self;
         let _ = amount;
         match value.tag {
-            HostCopyResultTag::Err => {
+            HostBrotliResultTag::Err => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
-            HostCopyResultTag::Ok => {},
+            HostBrotliResultTag::Ok => {},
         }
     }
 }
 
-pub struct HostCopyResultRelease;
+pub struct HostBrotliResultRelease;
 
-unsafe impl RocRelease<HostCopyResult> for HostCopyResultRelease {
-    unsafe fn release(value: HostCopyResult, roc_host: &RocHost) {
+unsafe impl RocRelease<HostBrotliResult> for HostBrotliResultRelease {
+    unsafe fn release(value: HostBrotliResult, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -3565,6 +3578,15 @@ unsafe extern "C" {
     /// Roc signature: U32 => Bool
     pub fn roc_host_alive(arg0: u32) -> bool;
 
+    /// Hosted symbol for Host.brotli!
+    /// Roc signature: Str, Str => Try({}, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_brotli(arg0: RocStr, arg1: RocStr) -> HostBrotliResult;
+
     /// Hosted symbol for Host.copy!
     /// Roc signature: Str, Str => Try({}, Str)
     /// Owned arguments. Release each exactly once before returning, unless it is
@@ -3572,7 +3594,7 @@ unsafe extern "C" {
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_copy(arg0: RocStr, arg1: RocStr) -> HostCopyResult;
+    pub fn roc_host_copy(arg0: RocStr, arg1: RocStr) -> HostBrotliResult;
 
     /// Hosted symbol for Host.create_new!
     /// Roc signature: Str, Str => Try(Bool, Str)
@@ -3594,7 +3616,7 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_delete(arg0: RocStr) -> HostCopyResult;
+    pub fn roc_host_delete(arg0: RocStr) -> HostBrotliResult;
 
     /// Hosted symbol for Host.env_var!
     /// Roc signature: Str => Str
@@ -3676,7 +3698,7 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_make_dirs(arg0: RocStr) -> HostCopyResult;
+    pub fn roc_host_make_dirs(arg0: RocStr) -> HostBrotliResult;
 
     /// Hosted symbol for Host.modified!
     /// Roc signature: Str => U64
@@ -3733,7 +3755,7 @@ unsafe extern "C" {
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_rename(arg0: RocStr, arg1: RocStr) -> HostCopyResult;
+    pub fn roc_host_rename(arg0: RocStr, arg1: RocStr) -> HostBrotliResult;
 
     /// Hosted symbol for Host.run!
     /// Roc signature: Str, List(Str), Str, List(Str), Str, U8 => Try({ code : I32, err : Str, out : Str }, Str)
@@ -3753,7 +3775,7 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_say(arg0: u64, arg1: RocStr) -> HostCopyResult;
+    pub fn roc_host_say(arg0: u64, arg1: RocStr) -> HostBrotliResult;
 
     /// Hosted symbol for Host.sleep!
     /// Roc signature: U64 => {}
@@ -3798,7 +3820,7 @@ unsafe extern "C" {
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_symlink(arg0: RocStr, arg1: RocStr) -> HostCopyResult;
+    pub fn roc_host_symlink(arg0: RocStr, arg1: RocStr) -> HostBrotliResult;
 
     /// Hosted symbol for Host.talk!
     /// Roc signature: Str, List(Str), Str, List(Str), Str => Try(U64, Str)
@@ -3819,7 +3841,7 @@ unsafe extern "C" {
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { decref_list_of_str(arg1, roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_watch(arg0: RocStr, arg1: RocList<RocStr>) -> HostCopyResult;
+    pub fn roc_host_watch(arg0: RocStr, arg1: RocList<RocStr>) -> HostBrotliResult;
 
     /// Hosted symbol for Host.write!
     /// Roc signature: U8, Str => {}
@@ -3835,7 +3857,7 @@ unsafe extern "C" {
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_write_bytes(arg0: RocStr, arg1: RocListWith<u8, false>) -> HostCopyResult;
+    pub fn roc_host_write_bytes(arg0: RocStr, arg1: RocListWith<u8, false>) -> HostBrotliResult;
 
     /// Hosted symbol for Host.write_file!
     /// Roc signature: Str, Str => Try({}, Str)
@@ -3844,7 +3866,7 @@ unsafe extern "C" {
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_write_file(arg0: RocStr, arg1: RocStr) -> HostCopyResult;
+    pub fn roc_host_write_file(arg0: RocStr, arg1: RocStr) -> HostBrotliResult;
 
     /// Hosted symbol for Host.ws_close!
     /// Roc signature: U64 => {}
@@ -3877,7 +3899,7 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_ws_send(arg0: u64, arg1: RocStr) -> HostCopyResult;
+    pub fn roc_host_ws_send(arg0: u64, arg1: RocStr) -> HostBrotliResult;
 
 }
 
