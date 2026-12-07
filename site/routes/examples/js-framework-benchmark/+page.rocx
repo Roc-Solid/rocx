@@ -40,32 +40,33 @@ view! = |_|
 
 		<Heading id="reading">What they say</Heading>
 		<p>
-			The run shown is of the browser's old runtime, <code>runtime.js</code>. Since D-158 the browser runs
-			on rocx-engine, the Rust engine the server and the phones run, inside the wasm. Measured beside
-			<code>runtime.js</code> in a shorter run of the same runner: CPU 0.92× <code>runtime.js</code>'s,
-			clearing rows 0.84×, replacing them 0.89×, updating every tenth row 1.28× (a few slow samples
-			among fast ones); memory after five lists made and cleared 1.0 MB against 1.9. The runner's full
-			run, beside the other frameworks, waits for a quiet machine.
+			The run shown is the first beside the other frameworks on rocx-engine (D-158), the Rust engine the
+			server and the phones run, here inside the page's wasm. Against the run before it, on the browser's
+			old runtime (<code>runtime.js</code>), CPU time went from 1.68× the fastest to 1.46× (React:
+			1.71×) and memory with 1,000 rows from 4.5 MB to 2.8. What the page downloads went the other way:
+			67.7 KB to 181, and with it the first paint and the time until the page is ready to use.
 		</p>
 		<p>
-			The first paint is the best of them: the page is server-rendered HTML (here, files written by
-			<code>rocx build --static</code>), shown before its wasm loads. Ready to use is the reverse: the
-			page answers a click only once the runtime and the wasm have arrived and hydrated it. On the
-			benchmark's server, which compresses each file slowly as it sends it, that is the last of them.
-			The download is most of that: the runtime ships only what the page uses (D-087), 128 KB of its 180
-			in the run shown, but with the wasm it is still more than Joy's, Leptos's or React's, and many
-			times Solid's, which is JavaScript alone.
+			The page is server-rendered HTML (here, files written by <code>rocx build --static</code>), so it
+			paints before its wasm loads. It paints after vanillajs's and Solid's (78 ms, against 43 and 56);
+			it painted first, at 30 ms, on <code>runtime.js</code>, and why it is later now isn't known yet.
+			Ready to use is the last of them: the page answers a click only once <code>start.js</code> and the
+			wasm have arrived and hydrated it. The benchmark's server compresses each file as it sends it, at
+			brotli's slowest, which costs by the raw byte, and the wasm is 600 KB raw: compressing it takes
+			about 0.7 s on this machine, most of the 853 ms. More than half of that wasm is the engine's core,
+			the same in every app. With it the download is more than Joy's, Leptos's or React's, and many times
+			Solid's, which is JavaScript alone.
 		</p>
 		<p>
 			Updating existing rows is close to the others: a row's holes rerun only when its data changed
 			(compared with <code>==</code>), selecting one runs the two rows it leaves and comes to
 			(<code>create_selector!</code>, D-083), and a swap moves the two rows that moved. Making rows is
-			slower: about twice vanillajs, for 1,000 rows and for 10,000. A row is a template (D-084): its
-			markup comes once, and each row is a copy with its parts put in, so Roc builds no markup beyond its
-			holes. But each hole is its own computation, run by a call into the wasm (with the engine, a call
-			from Rust into Roc inside it), noting what it read for the next change; vanillajs writes the text
-			and is done. Memory follows: a computation for the row
-			and each hole, each with what it read. The repository's <code>TODO.md</code> lists what is left.
+			further behind: 1,000 rows take 27.8 ms, against vanillajs's 19.1, and 10,000 take 284
+			against 204. A row is a template (D-084): its markup comes once, and each row is a copy with its
+			parts put in, so Roc builds no markup beyond its holes. But each hole is its own computation, which
+			the engine runs by calling into Roc, noting what it read for the next change; vanillajs writes the
+			text and is done. Memory follows: a computation for the row and each hole, each with what it read.
+			The repository's <code>TODO.md</code> lists what is left.
 		</p>
 		<p>How CPU time got here, against the fastest:</p>
 		<ul>
@@ -81,12 +82,20 @@ view! = |_|
 				and delegated handlers (more memory).
 			</li>
 			<li>
-				<strong>1.68×</strong> (React: 1.70×) in the run shown (2026-11-26, at 505b0e7), after the
+				<strong>1.68×</strong> (React: 1.70×) on 2026-11-26 (at 505b0e7), after the
 				browser's host became Rust (D-090, its memory shared with the phone's, D-091), a list whose rows
 				all go is emptied at once, and each computation keeps less. Creating 1,000 rows: 39.3 → 36.1 ms;
 				10,000: 448 → 381; replacing 1,000: 43.3 → 40.5; appending: 46.6 → 42.1; selecting one: 7.7 →
 				6.2; clearing: 19.8 → 15.0; run memory: 4.8 → 4.5 MB; first paint: 37 → 30 ms; ready to use: 288
 				→ 262 ms. The download grew from 66.2 to 67.7 KB with the runtime features that landed meanwhile.
+			</li>
+			<li>
+				<strong>1.46×</strong> (React: 1.71×) in the run shown (2026-12-07, at 2629d88), on rocx-engine
+				(D-158), with the row work since (D-197: a row kept makes no box; D-201: a row's parts written apart
+				from its markup). Creating 1,000 rows: 36.1 → 27.8 ms; 10,000: 381 → 284; replacing 1,000: 40.5 →
+				30.9; appending: 42.1 → 33.0; clearing: 15.0 → 12.6; selecting one: 6.2 → 7.8; updating every
+				tenth row: 20.6 → 22.4; run memory: 4.5 → 2.8 MB. The download grew from 67.7 to 181 KB, the first
+				paint from 30 to 78 ms and ready to use from 262 to 853 ms.
 			</li>
 		</ul>
 

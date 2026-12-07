@@ -91,11 +91,10 @@ and what is parked, with why.
   changes from the app, Connect, embedded Checkout) wait for an app that needs them.
 - **The other packages' `PROPOSALS.md`** (admin, forms, intl, mcp, otel, push, testing) have more
   ideas and questions waiting.
-- **The live docs site** (roc-solid.github.io) was last deployed on 2026-11-29, from eebfddd (the
-  first release's): what lands after it isn't live until the next `just deploy-pages`, which waits
-  for the maintainer's go. That includes the bar's version and the Changes page (D-187), which
-  README.md links to. Its js-framework-benchmark and echo numbers are from before D-158: they
-  are measured again on a quiet machine, on the maintainer's word.
+- **The live docs site** (roc-solid.github.io) was last deployed on 2026-12-07, from the commit
+  that landed js-framework-benchmark's run of that day: what lands after it isn't live until the
+  next `just deploy-pages`, which waits for the maintainer's go. Its echo numbers are from before
+  D-158: they are measured again on a quiet machine, on the maintainer's word.
 - **The VS Code extension on the Marketplace**: needs a Marketplace account (the user's call); until
   then `just vscode-extension` installs it from a clone.
 - **Fixes prepared on the fork wait for the user to open them as PRs**: each two-commit branch of
@@ -237,13 +236,13 @@ and what is parked, with why.
     maintainer kept it so (focusing a container makes Android's ScrollView follow it); an
     accessibility focus is the other way.
 - **js-framework-benchmark: what is still slower** (D-074; `just js-bench`, `benchmarks/jsframework/`).
-  `site/js-framework-benchmark.json` is the runner's run of 2026-11-26 at 505b0e7, on runtime.js:
-  CPU 1.68× the fastest (React 1.70×), ready to use 262 ms (the last; Leptos 230). Since D-158 the
-  browser runs on rocx-engine: measured beside runtime.js after the clearing fix (two rounds of 10,
-  2026-11-29), CPU 0.92× runtime.js's, clearing rows 0.84×, replacing 0.89×, updating every tenth
-  row 1.28× (above), memory after five create-and-clear cycles 1.0 MB against 1.9 (before it:
-  1.10×, 1.8×, 1.13×, 3.1 MB; `spike/one-runtime/REPORT.md`). The runner's full run,
-  beside the other frameworks, on the user's go on a quiet machine, then the site's page from it.
+  `site/js-framework-benchmark.json` is the runner's run of 2026-12-07 at 2629d88, on rocx-engine:
+  CPU 1.46× the fastest (React 1.71×; 1.68× on runtime.js at 505b0e7, 2026-11-26), run memory 2.8 MB
+  (4.5), creating 1,000 rows 27.8 ms (vanillajs 19.1). Worse than on runtime.js: the download, 181
+  KB with brotli (67.7), the engine in the wasm (above); ready to use cold 853 ms (262; the last,
+  React 230), about 0.7 s of it the benchmark's server compressing the 600 KB wasm at brotli's
+  slowest as it sends it; and the first paint, 78 ms (30, the first then; now after vanillajs's 43
+  and Solid's 56): why the server-rendered page paints later isn't known yet.
   D-197 took a sixth off the script time of making rows and a quarter off a small change to a long
   list (a row kept makes no box, a known site's row isn't checked again, keys aren't copied to be
   looked up). What is left: each hole is a computation of its own; a list read again still runs Roc
@@ -655,8 +654,7 @@ and what is parked, with why.
   decision, isn't in the notes. `Retired.refusals` (D-188) names each refusal's file and its text,
   so the notes could read every refusal through it, at the commits that have it.
 - **The docs' measured numbers from before D-158:** `site/example-apps.json` (each example's wasm
-  and "the JavaScript beside it", runtime.js's) wants `just example-apps` again after the size work,
-  and `site/js-framework-benchmark.json` the runner's run (above).
+  and "the JavaScript beside it", runtime.js's) wants `just example-apps` again after the size work.
 
 ### Tests and CI
 

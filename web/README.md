@@ -1882,8 +1882,11 @@ its `<NoHydration>`s. `just test-web` runs all three.
   is 144.9 KB with brotli (509.7 KB raw): 3.7 KB less than the day before, as the engine no longer
   formats anything with `Debug` in a browser. A pass of Binaryen's `wasm-opt` over a release's wasm
   (`-Oz`, `-O3`; hello's and the docs site's) takes 0.3% off, so `rocx build` runs none.
-  js-framework-benchmark after the clearing fix: CPU 0.92x runtime.js,
-  updating every tenth row 1.28x by its mean (3 samples in 10 much slower than the rest). Wasm
+  js-framework-benchmark's run of 2026-12-07, beside the other frameworks: CPU 1.46x the fastest
+  (1.68x on runtime.js), but the page's download 181 KB with brotli (67.7 on runtime.js), ready to
+  use cold 853 ms (262), most of it the benchmark's server compressing the 600 KB wasm as it sends
+  it, and the first paint 78 ms (30; why it is later isn't known yet). Updating every tenth row is
+  22.4 ms by its mean, 15 by each round's median (a few samples much slower than the rest). Wasm
   memory grown by a page isn't given back (a wasm's memory can't shrink): a thousand rows of that
   benchmark take 6.6 MB of it over the page's 1.9, and making and clearing them again and again
   takes no more (D-196).

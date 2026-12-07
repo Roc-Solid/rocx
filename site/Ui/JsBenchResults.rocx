@@ -33,7 +33,7 @@ JsBenchResults := [].{
 				{JsBenchResults.scorecard(entries)}
 				<p class="note">
 					<strong>First paint and ready to use.</strong>
-					{" The runner times the first paint alone. Roc Solid's page is HTML the server rendered, so the browser paints it at once, the best of them; its buttons answer once the runtime and the wasm have come and hydrated the page, the last of them here. The benchmark's server compresses each file as it sends it (brotli, at its slowest), one at a time, which costs by the raw byte, and Roc Solid's page has the most of them: from a server that sends files compressed beforehand, as a deployment does, the wait is much shorter. Ready to use is measured here, beside the runner: a cold load, five times, until the buttons answer."}
+					{" The runner times the first paint alone. Roc Solid's page is HTML the server rendered, so the browser paints it before its script and wasm come; its buttons answer only once they have come and hydrated the page, the last of them here. The benchmark's server compresses each file as it sends it (brotli, at its slowest), one at a time, which costs by the raw byte, and Roc Solid's page has the most of them: from a server that sends files compressed beforehand, as a deployment does, the wait is much shorter. Ready to use is measured here, beside the runner: a cold load, five times, until the buttons answer."}
 				</p>
 				<Heading id="versus">Roc Solid against each</Heading>
 				<p>Each other entry against Roc Solid's of the same kind (keyed or not), in words.</p>

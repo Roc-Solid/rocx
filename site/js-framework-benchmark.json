@@ -1,12 +1,12 @@
 {
- "measured": "2026-11-26",
- "commit": "505b0e7",
+ "measured": "2026-12-07",
+ "commit": "2629d88",
  "chrome": "158.0.8127.88",
  "benchmark": "krausest/js-framework-benchmark 0f4e789",
  "headless": true,
  "rounds": 2,
  "count": 15,
- "minutes": 71.1,
+ "minutes": 75.1,
  "machine": {
   "model": "MacBook Pro (Mac17,2)",
   "cpu": "Apple M5",
@@ -17,7 +17,7 @@
   "arch": "arm64",
   "power": "mains"
  },
- "load": "10.4 → 5.8",
+ "load": "20.9 → 4.8",
  "power": "mains",
  "failures": [],
  "unplugged": [],
@@ -25,12 +25,12 @@
   {
    "entry": "keyed/roc-solid",
    "name": "Roc Solid (keyed)",
-   "version": "roc-solid-v505b0e7-keyed"
+   "version": "roc-solid-v2629d88-keyed"
   },
   {
    "entry": "non-keyed/roc-solid",
    "name": "Roc Solid (non-keyed)",
-   "version": "roc-solid-v505b0e7-non-keyed"
+   "version": "roc-solid-v2629d88-non-keyed"
   },
   {
    "entry": "keyed/vanillajs",
@@ -133,475 +133,475 @@
  "results": {
   "keyed/roc-solid": {
    "01_run1k": {
-    "mean": 36.14,
-    "median": 35.95,
-    "min": 35.3,
-    "max": 38.3,
-    "stddev": 0.71,
+    "mean": 27.75,
+    "median": 27.65,
+    "min": 26.9,
+    "max": 29.9,
+    "stddev": 0.6,
     "n": 30,
     "rounds": [
-     35.9,
-     36
+     27.7,
+     27.6
     ]
    },
    "02_replace1k": {
-    "mean": 40.45,
-    "median": 40.45,
-    "min": 39.6,
-    "max": 41.7,
-    "stddev": 0.48,
+    "mean": 30.91,
+    "median": 30.5,
+    "min": 29.2,
+    "max": 35.8,
+    "stddev": 1.59,
     "n": 30,
     "rounds": [
-     40.5,
-     40.4
+     31.1,
+     29.8
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 20.64,
-    "median": 19.55,
-    "min": 17.7,
-    "max": 49.3,
-    "stddev": 5.41,
+    "mean": 22.37,
+    "median": 15.8,
+    "min": 13.4,
+    "max": 46.6,
+    "stddev": 12.5,
     "n": 30,
     "rounds": [
-     20,
-     19.3
+     15.9,
+     15.2
     ]
    },
    "04_select1k": {
-    "mean": 6.17,
-    "median": 4.2,
-    "min": 2.9,
-    "max": 15.2,
-    "stddev": 3.7,
+    "mean": 7.77,
+    "median": 6.45,
+    "min": 3.1,
+    "max": 19.7,
+    "stddev": 4.19,
     "n": 50,
     "rounds": [
-     4.2,
-     4
+     6.8,
+     4.7
     ]
    },
    "05_swap1k": {
-    "mean": 22.78,
-    "median": 20.7,
-    "min": 18.3,
-    "max": 51.9,
-    "stddev": 7.59,
+    "mean": 19.64,
+    "median": 18,
+    "min": 15.5,
+    "max": 48.9,
+    "stddev": 7.9,
     "n": 30,
     "rounds": [
-     21,
-     19.8
+     18.6,
+     16.1
     ]
    },
    "06_remove-one-1k": {
-    "mean": 14.19,
-    "median": 12.65,
-    "min": 11.6,
-    "max": 21.8,
-    "stddev": 3.03,
+    "mean": 13.23,
+    "median": 12.05,
+    "min": 10.8,
+    "max": 19.5,
+    "stddev": 2.54,
     "n": 30,
     "rounds": [
-     12.6,
-     12.8
+     12,
+     12.3
     ]
    },
    "07_create10k": {
-    "mean": 381.29,
-    "median": 374.7,
-    "min": 365.5,
-    "max": 410.5,
-    "stddev": 12.8,
+    "mean": 283.7,
+    "median": 283.05,
+    "min": 275.5,
+    "max": 301.6,
+    "stddev": 6.8,
     "n": 30,
     "rounds": [
-     380.4,
-     374.6
+     288.8,
+     277.3
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 42.12,
-    "median": 42,
-    "min": 40.9,
-    "max": 44.6,
-    "stddev": 0.79,
+    "mean": 32.95,
+    "median": 32.4,
+    "min": 31.3,
+    "max": 38.6,
+    "stddev": 1.8,
     "n": 30,
     "rounds": [
-     42.3,
-     41.6
+     33.2,
+     31.7
     ]
    },
    "09_clear1k_x8": {
-    "mean": 14.96,
-    "median": 14.7,
-    "min": 13.6,
-    "max": 18.5,
-    "stddev": 1.02,
+    "mean": 12.58,
+    "median": 12.1,
+    "min": 10.9,
+    "max": 18.1,
+    "stddev": 1.58,
     "n": 30,
     "rounds": [
-     15,
-     14.4
+     12.8,
+     11.6
     ]
    },
    "21_ready-memory": {
-    "mean": 1.08,
-    "median": 1.08,
-    "min": 1.05,
-    "max": 1.1,
-    "stddev": 0.02,
+    "mean": 0.88,
+    "median": 0.88,
+    "min": 0.83,
+    "max": 0.92,
+    "stddev": 0.05,
     "n": 2,
     "rounds": [
-     1.1,
-     1.05
+     0.92,
+     0.83
     ]
    },
    "22_run-memory": {
-    "mean": 4.48,
-    "median": 4.48,
-    "min": 4.47,
-    "max": 4.49,
-    "stddev": 0.01,
-    "n": 2,
-    "rounds": [
-     4.49,
-     4.47
-    ]
-   },
-   "25_run-clear-memory": {
-    "mean": 1.73,
-    "median": 1.73,
-    "min": 1.71,
-    "max": 1.76,
+    "mean": 2.83,
+    "median": 2.83,
+    "min": 2.8,
+    "max": 2.86,
     "stddev": 0.03,
     "n": 2,
     "rounds": [
-     1.76,
-     1.71
+     2.8,
+     2.86
+    ]
+   },
+   "25_run-clear-memory": {
+    "mean": 1.06,
+    "median": 1.06,
+    "min": 1.05,
+    "max": 1.06,
+    "stddev": 0,
+    "n": 2,
+    "rounds": [
+     1.05,
+     1.06
     ]
    },
    "41_size-uncompressed": {
-    "mean": 260,
-    "median": 260,
-    "min": 260,
-    "max": 260,
+    "mean": 647.9,
+    "median": 647.9,
+    "min": 647.9,
+    "max": 647.9,
     "stddev": 0,
     "n": 2,
     "rounds": [
-     260,
-     260
+     647.9,
+     647.9
     ]
    },
    "42_size-compressed": {
-    "mean": 67.7,
-    "median": 67.7,
-    "min": 67.7,
-    "max": 67.7,
+    "mean": 181,
+    "median": 181,
+    "min": 181,
+    "max": 181,
     "stddev": 0,
     "n": 2,
     "rounds": [
-     67.7,
-     67.7
+     181,
+     181
     ]
    },
    "43_first-paint": {
-    "mean": 30.35,
-    "median": 30.35,
-    "min": 28.7,
-    "max": 32,
-    "stddev": 1.65,
+    "mean": 77.55,
+    "median": 77.55,
+    "min": 77.2,
+    "max": 77.9,
+    "stddev": 0.35,
     "n": 2,
     "rounds": [
-     28.7,
-     32
+     77.2,
+     77.9
     ]
    }
   },
   "non-keyed/roc-solid": {
    "01_run1k": {
-    "mean": 36.48,
-    "median": 36.35,
-    "min": 35.6,
-    "max": 38.8,
-    "stddev": 0.77,
+    "mean": 27.68,
+    "median": 27.2,
+    "min": 26.5,
+    "max": 31.5,
+    "stddev": 1.18,
     "n": 30,
     "rounds": [
-     36.4,
-     36.3
+     27.8,
+     27.1
     ]
    },
    "02_replace1k": {
-    "mean": 15.64,
-    "median": 15.1,
-    "min": 13.7,
-    "max": 19.2,
-    "stddev": 1.55,
+    "mean": 14.83,
+    "median": 12.4,
+    "min": 10.8,
+    "max": 24.2,
+    "stddev": 4.29,
     "n": 30,
     "rounds": [
-     15.6,
-     15
+     12.4,
+     12.4
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 20.92,
-    "median": 18.65,
-    "min": 17.2,
-    "max": 50.1,
-    "stddev": 7.74,
+    "mean": 21.98,
+    "median": 15.5,
+    "min": 13.7,
+    "max": 47.3,
+    "stddev": 12.78,
     "n": 30,
     "rounds": [
-     18.9,
-     18.4
+     15.6,
+     14.9
     ]
    },
    "04_select1k": {
-    "mean": 6.1,
-    "median": 4.4,
-    "min": 2.7,
-    "max": 17.9,
-    "stddev": 4,
+    "mean": 7.99,
+    "median": 6.8,
+    "min": 3.1,
+    "max": 18,
+    "stddev": 4.38,
     "n": 50,
     "rounds": [
-     4.4,
-     4.1
+     7.9,
+     4.5
     ]
    },
    "05_swap1k": {
-    "mean": 21.13,
-    "median": 13.8,
-    "min": 11.2,
-    "max": 47,
-    "stddev": 13.44,
+    "mean": 21.55,
+    "median": 11,
+    "min": 8.7,
+    "max": 44.5,
+    "stddev": 15.11,
     "n": 30,
     "rounds": [
-     13.8,
-     13.8
+     11.1,
+     9.7
     ]
    },
    "06_remove-one-1k": {
-    "mean": 25.48,
-    "median": 25.35,
-    "min": 23.8,
-    "max": 27.9,
-    "stddev": 1.02,
+    "mean": 22.11,
+    "median": 22,
+    "min": 20.6,
+    "max": 25.3,
+    "stddev": 1.16,
     "n": 30,
     "rounds": [
-     25.4,
-     25.3
+     22.7,
+     21.1
     ]
    },
    "07_create10k": {
-    "mean": 397.63,
-    "median": 396.6,
-    "min": 377.9,
-    "max": 428.8,
-    "stddev": 12.91,
+    "mean": 285.64,
+    "median": 282.75,
+    "min": 273.3,
+    "max": 329.4,
+    "stddev": 12.13,
     "n": 30,
     "rounds": [
-     393.9,
-     398.5
+     291.1,
+     275.3
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 42.26,
-    "median": 42.15,
-    "min": 40.9,
-    "max": 45.1,
-    "stddev": 0.98,
+    "mean": 32.15,
+    "median": 32.15,
+    "min": 31,
+    "max": 33.9,
+    "stddev": 0.72,
     "n": 30,
     "rounds": [
-     41.6,
-     42.4
+     32.5,
+     31.6
     ]
    },
    "09_clear1k_x8": {
-    "mean": 14.94,
-    "median": 14.7,
-    "min": 13.3,
-    "max": 16.7,
-    "stddev": 0.87,
+    "mean": 12.99,
+    "median": 12.1,
+    "min": 11.1,
+    "max": 17,
+    "stddev": 1.92,
     "n": 30,
     "rounds": [
-     15.3,
-     14.6
+     12.2,
+     11.9
     ]
    },
    "21_ready-memory": {
-    "mean": 1.02,
-    "median": 1.02,
-    "min": 1,
-    "max": 1.04,
-    "stddev": 0.02,
+    "mean": 0.83,
+    "median": 0.83,
+    "min": 0.83,
+    "max": 0.83,
+    "stddev": 0,
     "n": 2,
     "rounds": [
-     1.04,
-     1
+     0.83,
+     0.83
     ]
    },
    "22_run-memory": {
-    "mean": 4.46,
-    "median": 4.46,
-    "min": 4.45,
-    "max": 4.47,
-    "stddev": 0.01,
+    "mean": 2.86,
+    "median": 2.86,
+    "min": 2.85,
+    "max": 2.86,
+    "stddev": 0,
     "n": 2,
     "rounds": [
-     4.45,
-     4.47
+     2.85,
+     2.86
     ]
    },
    "25_run-clear-memory": {
-    "mean": 1.76,
-    "median": 1.76,
-    "min": 1.75,
-    "max": 1.76,
+    "mean": 1.05,
+    "median": 1.05,
+    "min": 1.05,
+    "max": 1.05,
     "stddev": 0,
     "n": 2,
     "rounds": [
-     1.75,
-     1.76
+     1.05,
+     1.05
     ]
    },
    "41_size-uncompressed": {
-    "mean": 244.2,
-    "median": 244.2,
-    "min": 244.2,
-    "max": 244.2,
+    "mean": 627.6,
+    "median": 627.6,
+    "min": 627.6,
+    "max": 627.6,
     "stddev": 0,
     "n": 2,
     "rounds": [
-     244.2,
-     244.2
+     627.6,
+     627.6
     ]
    },
    "42_size-compressed": {
-    "mean": 63.3,
-    "median": 63.3,
-    "min": 63.3,
-    "max": 63.3,
+    "mean": 175.7,
+    "median": 175.7,
+    "min": 175.7,
+    "max": 175.7,
     "stddev": 0,
     "n": 2,
     "rounds": [
-     63.3,
-     63.3
+     175.7,
+     175.7
     ]
    },
    "43_first-paint": {
-    "mean": 41.15,
-    "median": 41.15,
-    "min": 31.4,
-    "max": 50.9,
-    "stddev": 9.75,
+    "mean": 73.75,
+    "median": 73.75,
+    "min": 70.7,
+    "max": 76.8,
+    "stddev": 3.05,
     "n": 2,
     "rounds": [
-     31.4,
-     50.9
+     76.8,
+     70.7
     ]
    }
   },
   "keyed/vanillajs": {
    "01_run1k": {
-    "mean": 18.47,
-    "median": 18.65,
-    "min": 17.2,
-    "max": 19.4,
-    "stddev": 0.63,
+    "mean": 19.06,
+    "median": 19,
+    "min": 18.4,
+    "max": 20.4,
+    "stddev": 0.5,
     "n": 30,
     "rounds": [
-     18.8,
-     18.4
+     19.2,
+     18.9
     ]
    },
    "02_replace1k": {
-    "mean": 19.64,
-    "median": 19.5,
-    "min": 18.6,
-    "max": 22.8,
-    "stddev": 0.73,
+    "mean": 19.83,
+    "median": 19.7,
+    "min": 18.8,
+    "max": 22.1,
+    "stddev": 0.61,
     "n": 30,
     "rounds": [
-     19.5,
+     19.9,
      19.5
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 13.2,
-    "median": 11.35,
-    "min": 9.4,
-    "max": 23.8,
-    "stddev": 4.22,
+    "mean": 15.89,
+    "median": 13.15,
+    "min": 10,
+    "max": 27.5,
+    "stddev": 6,
     "n": 30,
     "rounds": [
-     11.2,
-     11.7
+     13.5,
+     11.5
     ]
    },
    "04_select1k": {
-    "mean": 7.08,
-    "median": 3.9,
-    "min": 2.3,
-    "max": 19.4,
-    "stddev": 5.17,
+    "mean": 6.57,
+    "median": 3.95,
+    "min": 2.4,
+    "max": 17.8,
+    "stddev": 4.36,
     "n": 50,
     "rounds": [
-     3.1,
+     3.7,
      5.5
     ]
    },
    "05_swap1k": {
-    "mean": 16.07,
-    "median": 12.3,
-    "min": 10.8,
-    "max": 27,
-    "stddev": 5.77,
+    "mean": 15.39,
+    "median": 14.5,
+    "min": 11.1,
+    "max": 27.9,
+    "stddev": 4.42,
     "n": 30,
     "rounds": [
-     11.6,
-     21.5
+     14.5,
+     12.1
     ]
    },
    "06_remove-one-1k": {
-    "mean": 11.53,
-    "median": 10.15,
-    "min": 9.3,
-    "max": 23.1,
-    "stddev": 3.42,
+    "mean": 12.28,
+    "median": 10.7,
+    "min": 9.5,
+    "max": 23.5,
+    "stddev": 3.41,
     "n": 30,
     "rounds": [
-     10.2,
-     10.1
+     11.2,
+     10
     ]
    },
    "07_create10k": {
-    "mean": 199.74,
-    "median": 199.8,
-    "min": 188.6,
-    "max": 209.6,
-    "stddev": 4.37,
+    "mean": 204.16,
+    "median": 203.75,
+    "min": 192.9,
+    "max": 222.9,
+    "stddev": 6.49,
     "n": 30,
     "rounds": [
-     197.5,
-     201.4
+     205,
+     200.8
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 22.22,
-    "median": 20.95,
-    "min": 20.2,
-    "max": 30.9,
-    "stddev": 3.35,
+    "mean": 20.99,
+    "median": 20.9,
+    "min": 20,
+    "max": 22.2,
+    "stddev": 0.69,
     "n": 30,
     "rounds": [
-     20.8,
-     21
+     21.7,
+     20.4
     ]
    },
    "09_clear1k_x8": {
-    "mean": 10.28,
-    "median": 9.35,
-    "min": 7.1,
-    "max": 15.6,
-    "stddev": 2.71,
+    "mean": 9.78,
+    "median": 8.9,
+    "min": 7.4,
+    "max": 17,
+    "stddev": 2.37,
     "n": 30,
     "rounds": [
-     10.9,
-     9
+     8.9,
+     9.3
     ]
    },
    "21_ready-memory": {
@@ -612,32 +612,32 @@
     "stddev": 0,
     "n": 2,
     "rounds": [
-     0.58,
-     0.57
+     0.57,
+     0.58
     ]
    },
    "22_run-memory": {
     "mean": 1.85,
     "median": 1.85,
     "min": 1.83,
-    "max": 1.87,
-    "stddev": 0.02,
+    "max": 1.86,
+    "stddev": 0.01,
     "n": 2,
     "rounds": [
-     1.83,
-     1.87
+     1.86,
+     1.83
     ]
    },
    "25_run-clear-memory": {
-    "mean": 0.59,
-    "median": 0.59,
-    "min": 0.53,
-    "max": 0.65,
-    "stddev": 0.06,
+    "mean": 0.63,
+    "median": 0.63,
+    "min": 0.62,
+    "max": 0.64,
+    "stddev": 0.01,
     "n": 2,
     "rounds": [
-     0.65,
-     0.53
+     0.64,
+     0.62
     ]
    },
    "41_size-uncompressed": {
@@ -665,125 +665,125 @@
     ]
    },
    "43_first-paint": {
-    "mean": 40.65,
-    "median": 40.65,
-    "min": 34,
-    "max": 47.3,
-    "stddev": 6.65,
+    "mean": 43.4,
+    "median": 43.4,
+    "min": 32.5,
+    "max": 54.3,
+    "stddev": 10.9,
     "n": 2,
     "rounds": [
-     47.3,
-     34
+     32.5,
+     54.3
     ]
    }
   },
   "non-keyed/vanillajs": {
    "01_run1k": {
-    "mean": 18.78,
-    "median": 18.7,
-    "min": 17.8,
-    "max": 20.9,
-    "stddev": 0.71,
+    "mean": 19.48,
+    "median": 19.35,
+    "min": 18.6,
+    "max": 20.7,
+    "stddev": 0.49,
     "n": 30,
     "rounds": [
-     19.1,
-     18.3
+     19.4,
+     19.2
     ]
    },
    "02_replace1k": {
-    "mean": 14.8,
-    "median": 15.25,
-    "min": 8.7,
-    "max": 21.4,
-    "stddev": 3.48,
+    "mean": 13.44,
+    "median": 12.6,
+    "min": 9.1,
+    "max": 20.5,
+    "stddev": 4,
     "n": 30,
     "rounds": [
-     15.4,
-     15.1
+     10.3,
+     16.1
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 15.89,
-    "median": 12.25,
-    "min": 9.9,
-    "max": 26.8,
-    "stddev": 5.58,
+    "mean": 15.4,
+    "median": 13.9,
+    "min": 11.3,
+    "max": 27,
+    "stddev": 4.52,
     "n": 30,
     "rounds": [
-     14.9,
-     12.1
+     14.6,
+     12.2
     ]
    },
    "04_select1k": {
-    "mean": 7.95,
-    "median": 8.3,
-    "min": 2,
-    "max": 17,
-    "stddev": 4.77,
+    "mean": 5.92,
+    "median": 3.55,
+    "min": 1.7,
+    "max": 18.8,
+    "stddev": 4.17,
     "n": 50,
     "rounds": [
-     7.8,
-     8.9
+     3.4,
+     6.5
     ]
    },
    "05_swap1k": {
-    "mean": 14.34,
-    "median": 10.05,
-    "min": 8,
-    "max": 24.6,
-    "stddev": 6.14,
+    "mean": 13.78,
+    "median": 11.4,
+    "min": 8.9,
+    "max": 23,
+    "stddev": 4.66,
     "n": 30,
     "rounds": [
-     19.8,
-     8.9
+     11.4,
+     13.3
     ]
    },
    "06_remove-one-1k": {
-    "mean": 17.81,
-    "median": 17.7,
-    "min": 16.4,
-    "max": 20.2,
-    "stddev": 0.92,
+    "mean": 18.78,
+    "median": 19.2,
+    "min": 16.7,
+    "max": 21.4,
+    "stddev": 1.34,
     "n": 30,
     "rounds": [
-     18,
-     17.2
+     19.9,
+     17.4
     ]
    },
    "07_create10k": {
-    "mean": 203.85,
-    "median": 203.25,
-    "min": 198.5,
-    "max": 210.3,
-    "stddev": 2.92,
+    "mean": 210.8,
+    "median": 208.2,
+    "min": 200.6,
+    "max": 238.2,
+    "stddev": 9.2,
     "n": 30,
     "rounds": [
-     203.8,
-     202.7
+     216.8,
+     203.4
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 21.79,
-    "median": 21.1,
-    "min": 20.5,
-    "max": 31.6,
-    "stddev": 2.55,
+    "mean": 22.06,
+    "median": 21.5,
+    "min": 20.3,
+    "max": 33.2,
+    "stddev": 2.51,
     "n": 30,
     "rounds": [
-     21,
-     21.1
+     21.7,
+     20.6
     ]
    },
    "09_clear1k_x8": {
-    "mean": 10.22,
-    "median": 9.5,
-    "min": 7.8,
-    "max": 14.8,
-    "stddev": 2.25,
+    "mean": 10.29,
+    "median": 9,
+    "min": 5.6,
+    "max": 19.8,
+    "stddev": 3.72,
     "n": 30,
     "rounds": [
-     9.5,
-     9.6
+     9,
+     8.8
     ]
    },
    "21_ready-memory": {
@@ -799,27 +799,27 @@
     ]
    },
    "22_run-memory": {
-    "mean": 1.8,
-    "median": 1.8,
-    "min": 1.79,
-    "max": 1.8,
+    "mean": 1.83,
+    "median": 1.83,
+    "min": 1.83,
+    "max": 1.83,
     "stddev": 0,
     "n": 2,
     "rounds": [
-     1.8,
-     1.79
+     1.83,
+     1.83
     ]
    },
    "25_run-clear-memory": {
-    "mean": 0.64,
-    "median": 0.64,
-    "min": 0.63,
+    "mean": 0.63,
+    "median": 0.63,
+    "min": 0.61,
     "max": 0.65,
-    "stddev": 0.01,
+    "stddev": 0.02,
     "n": 2,
     "rounds": [
-     0.65,
-     0.63
+     0.61,
+     0.65
     ]
    },
    "41_size-uncompressed": {
@@ -847,125 +847,125 @@
     ]
    },
    "43_first-paint": {
-    "mean": 44.85,
-    "median": 44.85,
-    "min": 43.2,
-    "max": 46.5,
-    "stddev": 1.65,
+    "mean": 52.5,
+    "median": 52.5,
+    "min": 45,
+    "max": 60,
+    "stddev": 7.5,
     "n": 2,
     "rounds": [
-     43.2,
-     46.5
+     60,
+     45
     ]
    }
   },
   "keyed/solid": {
    "01_run1k": {
-    "mean": 19.55,
-    "median": 19.5,
-    "min": 18.6,
-    "max": 20.5,
-    "stddev": 0.39,
+    "mean": 20.82,
+    "median": 20,
+    "min": 19,
+    "max": 26.9,
+    "stddev": 1.83,
     "n": 30,
     "rounds": [
-     19.5,
-     19.6
+     20.5,
+     19.9
     ]
    },
    "02_replace1k": {
-    "mean": 21.72,
-    "median": 21.4,
+    "mean": 21.57,
+    "median": 21.65,
     "min": 20.9,
-    "max": 31.4,
-    "stddev": 1.82,
+    "max": 22.3,
+    "stddev": 0.42,
     "n": 30,
     "rounds": [
-     21.3,
-     21.5
+     21.8,
+     21.2
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 17.25,
+    "mean": 16.94,
     "median": 14.6,
-    "min": 10.7,
-    "max": 27.6,
-    "stddev": 5.8,
+    "min": 11.2,
+    "max": 28,
+    "stddev": 5.12,
     "n": 30,
     "rounds": [
-     14.3,
-     14.9
+     14.5,
+     14.7
     ]
    },
    "04_select1k": {
-    "mean": 7.26,
-    "median": 4.45,
-    "min": 2.5,
-    "max": 16.9,
-    "stddev": 4.67,
+    "mean": 6.24,
+    "median": 4.8,
+    "min": 2.7,
+    "max": 15.1,
+    "stddev": 2.95,
     "n": 50,
     "rounds": [
-     6.5,
-     4.3
+     4.7,
+     6.3
     ]
    },
    "05_swap1k": {
-    "mean": 15.73,
-    "median": 13.45,
-    "min": 11.5,
-    "max": 26.7,
-    "stddev": 4.84,
+    "mean": 16.23,
+    "median": 15,
+    "min": 11.8,
+    "max": 30.4,
+    "stddev": 4.34,
     "n": 30,
     "rounds": [
-     14,
-     13.3
+     15.8,
+     13.4
     ]
    },
    "06_remove-one-1k": {
-    "mean": 13.9,
-    "median": 12.85,
+    "mean": 13.81,
+    "median": 12.55,
     "min": 9.4,
-    "max": 22.9,
-    "stddev": 3.95,
+    "max": 23.2,
+    "stddev": 4.19,
     "n": 30,
     "rounds": [
-     15.9,
-     12.4
+     13.1,
+     10.3
     ]
    },
    "07_create10k": {
-    "mean": 214.31,
-    "median": 212.65,
-    "min": 206.6,
-    "max": 226.1,
-    "stddev": 5.42,
+    "mean": 219.19,
+    "median": 218.55,
+    "min": 207.7,
+    "max": 233.6,
+    "stddev": 5.91,
     "n": 30,
     "rounds": [
-     211.7,
-     213.3
+     220.8,
+     218.1
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 21.93,
-    "median": 21.75,
-    "min": 21,
-    "max": 25.6,
-    "stddev": 0.78,
+    "mean": 23.31,
+    "median": 22.8,
+    "min": 21.3,
+    "max": 32.9,
+    "stddev": 3,
     "n": 30,
     "rounds": [
-     21.7,
-     21.8
+     22.9,
+     21.7
     ]
    },
    "09_clear1k_x8": {
-    "mean": 10.73,
-    "median": 9.9,
-    "min": 9,
-    "max": 18,
-    "stddev": 2.19,
+    "mean": 11.14,
+    "median": 10.6,
+    "min": 8.7,
+    "max": 17,
+    "stddev": 1.82,
     "n": 30,
     "rounds": [
-     10.3,
-     9.8
+     10.6,
+     11.4
     ]
    },
    "21_ready-memory": {
@@ -981,27 +981,27 @@
     ]
    },
    "22_run-memory": {
-    "mean": 2.66,
-    "median": 2.66,
-    "min": 2.65,
+    "mean": 2.65,
+    "median": 2.65,
+    "min": 2.64,
     "max": 2.67,
-    "stddev": 0.01,
+    "stddev": 0.02,
     "n": 2,
     "rounds": [
-     2.67,
-     2.65
+     2.64,
+     2.67
     ]
    },
    "25_run-clear-memory": {
     "mean": 0.75,
     "median": 0.75,
-    "min": 0.75,
+    "min": 0.74,
     "max": 0.75,
     "stddev": 0,
     "n": 2,
     "rounds": [
      0.75,
-     0.75
+     0.74
     ]
    },
    "41_size-uncompressed": {
@@ -1029,137 +1029,137 @@
     ]
    },
    "43_first-paint": {
-    "mean": 46.7,
-    "median": 46.7,
-    "min": 46.2,
-    "max": 47.2,
-    "stddev": 0.5,
+    "mean": 56.4,
+    "median": 56.4,
+    "min": 56.2,
+    "max": 56.6,
+    "stddev": 0.2,
     "n": 2,
     "rounds": [
-     46.2,
-     47.2
+     56.6,
+     56.2
     ]
    }
   },
   "keyed/leptos": {
    "01_run1k": {
-    "mean": 22.41,
-    "median": 22.15,
-    "min": 21.5,
-    "max": 29.3,
-    "stddev": 1.33,
+    "mean": 23.31,
+    "median": 23,
+    "min": 22.2,
+    "max": 26.7,
+    "stddev": 1.05,
     "n": 30,
     "rounds": [
-     22.1,
-     22.2
+     23.6,
+     23
     ]
    },
    "02_replace1k": {
-    "mean": 25.68,
-    "median": 25.6,
-    "min": 24.8,
-    "max": 27,
-    "stddev": 0.54,
+    "mean": 27.33,
+    "median": 27.1,
+    "min": 25.9,
+    "max": 30.1,
+    "stddev": 1.03,
     "n": 30,
     "rounds": [
-     25.4,
-     25.7
+     28,
+     26.5
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 14.91,
-    "median": 12.05,
-    "min": 10.7,
-    "max": 25.8,
-    "stddev": 5.37,
+    "mean": 16.54,
+    "median": 15.05,
+    "min": 11.1,
+    "max": 28.2,
+    "stddev": 5.22,
     "n": 30,
     "rounds": [
-     13.2,
-     11.4
+     15.3,
+     13.2
     ]
    },
    "04_select1k": {
-    "mean": 8.04,
-    "median": 6.45,
-    "min": 2.5,
-    "max": 17.8,
-    "stddev": 4.81,
+    "mean": 6.95,
+    "median": 4.7,
+    "min": 2.6,
+    "max": 17.5,
+    "stddev": 4.3,
     "n": 50,
     "rounds": [
-     6.1,
-     8.3
+     4.6,
+     4.9
     ]
    },
    "05_swap1k": {
-    "mean": 17.96,
-    "median": 14.8,
-    "min": 11.3,
-    "max": 28.4,
-    "stddev": 5.98,
+    "mean": 16.03,
+    "median": 14.9,
+    "min": 10.9,
+    "max": 30.9,
+    "stddev": 4.3,
     "n": 30,
     "rounds": [
-     15.9,
-     13.6
+     15.5,
+     12.8
     ]
    },
    "06_remove-one-1k": {
-    "mean": 12.86,
-    "median": 10.65,
-    "min": 9.4,
-    "max": 23.1,
-    "stddev": 4.5,
+    "mean": 13.32,
+    "median": 12.1,
+    "min": 9.8,
+    "max": 19.6,
+    "stddev": 3.23,
     "n": 30,
     "rounds": [
-     10.9,
-     10.5
+     13.4,
+     10.4
     ]
    },
    "07_create10k": {
-    "mean": 249.18,
-    "median": 250.2,
-    "min": 236.7,
-    "max": 263.8,
-    "stddev": 6.56,
+    "mean": 254.07,
+    "median": 253.05,
+    "min": 240.6,
+    "max": 267.1,
+    "stddev": 7.2,
     "n": 30,
     "rounds": [
-     251.8,
-     248.7
+     260.8,
+     250.2
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 25.12,
-    "median": 25.05,
-    "min": 24.1,
-    "max": 26.8,
-    "stddev": 0.69,
+    "mean": 25.69,
+    "median": 25.75,
+    "min": 24.2,
+    "max": 28.4,
+    "stddev": 1.1,
     "n": 30,
     "rounds": [
-     25.1,
-     24.9
+     26.7,
+     24.7
     ]
    },
    "09_clear1k_x8": {
-    "mean": 14.49,
-    "median": 14.3,
-    "min": 12.3,
-    "max": 18.8,
-    "stddev": 1.74,
+    "mean": 14.57,
+    "median": 14.5,
+    "min": 12.8,
+    "max": 16,
+    "stddev": 0.88,
     "n": 30,
     "rounds": [
-     14.5,
-     13.3
+     15.3,
+     13.9
     ]
    },
    "21_ready-memory": {
-    "mean": 0.63,
-    "median": 0.63,
-    "min": 0.62,
-    "max": 0.63,
-    "stddev": 0.01,
+    "mean": 0.59,
+    "median": 0.59,
+    "min": 0.56,
+    "max": 0.62,
+    "stddev": 0.03,
     "n": 2,
     "rounds": [
      0.62,
-     0.63
+     0.56
     ]
    },
    "22_run-memory": {
@@ -1175,15 +1175,15 @@
     ]
    },
    "25_run-clear-memory": {
-    "mean": 1.02,
-    "median": 1.02,
-    "min": 0.97,
-    "max": 1.08,
-    "stddev": 0.05,
+    "mean": 0.98,
+    "median": 0.98,
+    "min": 0.96,
+    "max": 1,
+    "stddev": 0.02,
     "n": 2,
     "rounds": [
-     0.97,
-     1.08
+     0.96,
+     1
     ]
    },
    "41_size-uncompressed": {
@@ -1211,161 +1211,161 @@
     ]
    },
    "43_first-paint": {
-    "mean": 215.25,
-    "median": 215.25,
-    "min": 211.6,
-    "max": 218.9,
-    "stddev": 3.65,
+    "mean": 239.9,
+    "median": 239.9,
+    "min": 239.3,
+    "max": 240.5,
+    "stddev": 0.6,
     "n": 2,
     "rounds": [
-     211.6,
-     218.9
+     239.3,
+     240.5
     ]
    }
   },
   "keyed/joy": {
    "01_run1k": {
-    "mean": 23.47,
-    "median": 23.3,
-    "min": 22.4,
-    "max": 25.9,
-    "stddev": 0.72,
+    "mean": 24.5,
+    "median": 24.4,
+    "min": 23.5,
+    "max": 27,
+    "stddev": 0.79,
     "n": 30,
     "rounds": [
-     23.4,
-     23.2
+     24.6,
+     24.2
     ]
    },
    "02_replace1k": {
-    "mean": 25.07,
-    "median": 24.9,
-    "min": 24.5,
-    "max": 26.9,
-    "stddev": 0.58,
+    "mean": 26.46,
+    "median": 26.25,
+    "min": 25.1,
+    "max": 33.8,
+    "stddev": 1.56,
     "n": 30,
     "rounds": [
-     25,
-     24.9
+     26.8,
+     25.6
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 17,
-    "median": 14.55,
-    "min": 12.4,
-    "max": 28.6,
-    "stddev": 5.19,
+    "mean": 16.42,
+    "median": 15.4,
+    "min": 13.7,
+    "max": 28.2,
+    "stddev": 3.62,
     "n": 30,
     "rounds": [
-     14.5,
+     15.6,
      14.6
     ]
    },
    "04_select1k": {
-    "mean": 7.21,
-    "median": 5.85,
-    "min": 3.1,
-    "max": 14.7,
-    "stddev": 3.6,
+    "mean": 7.44,
+    "median": 4.85,
+    "min": 3.4,
+    "max": 18.8,
+    "stddev": 4.18,
     "n": 50,
     "rounds": [
-     7.2,
-     4.5
+     5.7,
+     4.6
     ]
    },
    "05_swap1k": {
-    "mean": 17.41,
-    "median": 15.45,
-    "min": 13,
-    "max": 29.2,
-    "stddev": 5.04,
+    "mean": 19.22,
+    "median": 16.65,
+    "min": 13.2,
+    "max": 31.6,
+    "stddev": 5.82,
     "n": 30,
     "rounds": [
-     16.5,
-     14.1
+     16.7,
+     15.9
     ]
    },
    "06_remove-one-1k": {
-    "mean": 14.74,
-    "median": 11.85,
-    "min": 10,
-    "max": 22.6,
-    "stddev": 4.83,
+    "mean": 13.74,
+    "median": 11.45,
+    "min": 10.3,
+    "max": 22.1,
+    "stddev": 4.12,
     "n": 30,
     "rounds": [
-     10.7,
-     20.1
+     15.7,
+     10.6
     ]
    },
    "07_create10k": {
-    "mean": 260,
-    "median": 260.55,
-    "min": 247.9,
-    "max": 270.6,
-    "stddev": 5.06,
+    "mean": 270.41,
+    "median": 269.8,
+    "min": 258.8,
+    "max": 295.1,
+    "stddev": 7.66,
     "n": 30,
     "rounds": [
-     260.6,
-     259
+     274.7,
+     264.5
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 26.18,
-    "median": 26.15,
-    "min": 25.4,
-    "max": 27.9,
-    "stddev": 0.5,
+    "mean": 27.42,
+    "median": 27.3,
+    "min": 25.6,
+    "max": 30.8,
+    "stddev": 1.26,
     "n": 30,
     "rounds": [
-     26.2,
-     26.1
+     28.1,
+     26.3
     ]
    },
    "09_clear1k_x8": {
-    "mean": 10.42,
-    "median": 9.35,
-    "min": 8.2,
-    "max": 17.3,
-    "stddev": 2.47,
+    "mean": 10.67,
+    "median": 10.15,
+    "min": 8.5,
+    "max": 16.9,
+    "stddev": 1.75,
     "n": 30,
     "rounds": [
-     9.3,
-     9.4
+     10.8,
+     9.9
     ]
    },
    "21_ready-memory": {
-    "mean": 0.72,
-    "median": 0.72,
-    "min": 0.72,
+    "mean": 0.71,
+    "median": 0.71,
+    "min": 0.71,
     "max": 0.72,
     "stddev": 0,
     "n": 2,
     "rounds": [
-     0.72,
+     0.71,
      0.72
     ]
    },
    "22_run-memory": {
-    "mean": 2.35,
-    "median": 2.35,
-    "min": 2.35,
-    "max": 2.36,
-    "stddev": 0,
-    "n": 2,
-    "rounds": [
-     2.35,
-     2.36
-    ]
-   },
-   "25_run-clear-memory": {
-    "mean": 0.89,
-    "median": 0.89,
-    "min": 0.87,
-    "max": 0.91,
+    "mean": 2.33,
+    "median": 2.33,
+    "min": 2.31,
+    "max": 2.35,
     "stddev": 0.02,
     "n": 2,
     "rounds": [
-     0.87,
-     0.91
+     2.31,
+     2.35
+    ]
+   },
+   "25_run-clear-memory": {
+    "mean": 0.88,
+    "median": 0.88,
+    "min": 0.85,
+    "max": 0.91,
+    "stddev": 0.03,
+    "n": 2,
+    "rounds": [
+     0.91,
+     0.85
     ]
    },
    "41_size-uncompressed": {
@@ -1393,161 +1393,161 @@
     ]
    },
    "43_first-paint": {
-    "mean": 162.15,
-    "median": 162.15,
-    "min": 160.7,
-    "max": 163.6,
-    "stddev": 1.45,
+    "mean": 166.45,
+    "median": 166.45,
+    "min": 162.2,
+    "max": 170.7,
+    "stddev": 4.25,
     "n": 2,
     "rounds": [
-     160.7,
-     163.6
+     170.7,
+     162.2
     ]
    }
   },
   "non-keyed/joy": {
    "01_run1k": {
-    "mean": 23.38,
-    "median": 23.3,
-    "min": 22.5,
-    "max": 24.4,
-    "stddev": 0.38,
+    "mean": 24.3,
+    "median": 23.9,
+    "min": 23.1,
+    "max": 27.3,
+    "stddev": 1.07,
     "n": 30,
     "rounds": [
-     23.4,
-     23.3
+     24.2,
+     23.7
     ]
    },
    "02_replace1k": {
-    "mean": 12.63,
-    "median": 12,
-    "min": 10.2,
-    "max": 19.9,
-    "stddev": 2.4,
+    "mean": 12.36,
+    "median": 11.4,
+    "min": 10.6,
+    "max": 19.7,
+    "stddev": 2.21,
     "n": 30,
     "rounds": [
-     12.8,
-     11.9
+     11.3,
+     12
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 16.17,
-    "median": 14.25,
-    "min": 12,
-    "max": 27.2,
-    "stddev": 4.83,
+    "mean": 17.15,
+    "median": 15.15,
+    "min": 12.6,
+    "max": 30,
+    "stddev": 5.09,
     "n": 30,
     "rounds": [
-     13.9,
-     14.5
+     15.5,
+     14.6
     ]
    },
    "04_select1k": {
-    "mean": 6.98,
-    "median": 4.35,
-    "min": 3.3,
-    "max": 17.6,
-    "stddev": 4.71,
+    "mean": 7.42,
+    "median": 6,
+    "min": 3.2,
+    "max": 19.1,
+    "stddev": 3.95,
     "n": 50,
     "rounds": [
-     4.6,
-     4.3
+     6.2,
+     5.9
     ]
    },
    "05_swap1k": {
-    "mean": 15.59,
-    "median": 16.75,
-    "min": 8.2,
-    "max": 23.9,
-    "stddev": 6.1,
+    "mean": 15.98,
+    "median": 13.4,
+    "min": 8.6,
+    "max": 25.4,
+    "stddev": 5.77,
     "n": 30,
     "rounds": [
-     20.3,
-     10.3
+     13.3,
+     20.3
     ]
    },
    "06_remove-one-1k": {
-    "mean": 18.07,
-    "median": 17.7,
-    "min": 16.7,
-    "max": 20.9,
-    "stddev": 1.03,
+    "mean": 19.19,
+    "median": 19.4,
+    "min": 17.2,
+    "max": 22.8,
+    "stddev": 1.36,
     "n": 30,
     "rounds": [
-     17.6,
-     17.9
+     20,
+     17.8
     ]
    },
    "07_create10k": {
-    "mean": 262.66,
-    "median": 260.95,
-    "min": 250.1,
-    "max": 295.2,
-    "stddev": 8.99,
+    "mean": 264.18,
+    "median": 264.65,
+    "min": 254.8,
+    "max": 273.9,
+    "stddev": 5.07,
     "n": 30,
     "rounds": [
-     259.1,
-     263.3
+     265.5,
+     261.9
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 26.21,
-    "median": 26.15,
-    "min": 25.6,
-    "max": 27.3,
-    "stddev": 0.48,
+    "mean": 26.83,
+    "median": 26.7,
+    "min": 25.7,
+    "max": 30.6,
+    "stddev": 0.93,
     "n": 30,
     "rounds": [
-     26.1,
+     27.1,
      26.2
     ]
    },
    "09_clear1k_x8": {
-    "mean": 10.53,
-    "median": 9.85,
-    "min": 7.9,
-    "max": 18.3,
-    "stddev": 2.52,
+    "mean": 10.71,
+    "median": 10.35,
+    "min": 8.7,
+    "max": 16.1,
+    "stddev": 1.71,
     "n": 30,
     "rounds": [
-     9.6,
-     9.9
+     10.9,
+     9.5
     ]
    },
    "21_ready-memory": {
-    "mean": 0.71,
-    "median": 0.71,
+    "mean": 0.72,
+    "median": 0.72,
     "min": 0.71,
     "max": 0.72,
-    "stddev": 0.01,
-    "n": 2,
-    "rounds": [
-     0.71,
-     0.72
-    ]
-   },
-   "22_run-memory": {
-    "mean": 2.36,
-    "median": 2.36,
-    "min": 2.36,
-    "max": 2.36,
     "stddev": 0,
     "n": 2,
     "rounds": [
-     2.36,
-     2.36
+     0.72,
+     0.71
     ]
    },
-   "25_run-clear-memory": {
-    "mean": 0.89,
-    "median": 0.89,
-    "min": 0.88,
-    "max": 0.9,
+   "22_run-memory": {
+    "mean": 2.35,
+    "median": 2.35,
+    "min": 2.34,
+    "max": 2.36,
     "stddev": 0.01,
     "n": 2,
     "rounds": [
-     0.9,
-     0.88
+     2.36,
+     2.34
+    ]
+   },
+   "25_run-clear-memory": {
+    "mean": 0.88,
+    "median": 0.88,
+    "min": 0.85,
+    "max": 0.91,
+    "stddev": 0.03,
+    "n": 2,
+    "rounds": [
+     0.85,
+     0.91
     ]
    },
    "41_size-uncompressed": {
@@ -1575,160 +1575,160 @@
     ]
    },
    "43_first-paint": {
-    "mean": 164.15,
-    "median": 164.15,
-    "min": 163.6,
-    "max": 164.7,
-    "stddev": 0.55,
+    "mean": 177.45,
+    "median": 177.45,
+    "min": 176.5,
+    "max": 178.4,
+    "stddev": 0.95,
     "n": 2,
     "rounds": [
-     164.7,
-     163.6
+     178.4,
+     176.5
     ]
    }
   },
   "keyed/react-hooks": {
    "01_run1k": {
-    "mean": 22.37,
-    "median": 22.35,
-    "min": 21.6,
-    "max": 23.3,
-    "stddev": 0.48,
+    "mean": 23.5,
+    "median": 23.4,
+    "min": 22.5,
+    "max": 25.1,
+    "stddev": 0.71,
     "n": 30,
     "rounds": [
-     22.6,
-     22.2
+     23.8,
+     23
     ]
    },
    "02_replace1k": {
-    "mean": 27.31,
-    "median": 26.8,
-    "min": 25.8,
-    "max": 39.3,
-    "stddev": 2.32,
+    "mean": 27.87,
+    "median": 27.95,
+    "min": 26,
+    "max": 30.7,
+    "stddev": 1.19,
     "n": 30,
     "rounds": [
-     26.6,
-     26.8
+     28.5,
+     27
     ]
    },
    "03_update10th1k_x16": {
-    "mean": 16.52,
-    "median": 15.5,
-    "min": 13.5,
-    "max": 28.1,
-    "stddev": 3.65,
+    "mean": 18.27,
+    "median": 17.15,
+    "min": 15.5,
+    "max": 29.4,
+    "stddev": 3.72,
     "n": 30,
     "rounds": [
-     15.4,
-     15.6
+     17.8,
+     16.2
     ]
    },
    "04_select1k": {
-    "mean": 9.09,
-    "median": 8.25,
-    "min": 5,
-    "max": 16.3,
-    "stddev": 3.28,
+    "mean": 7.82,
+    "median": 6.6,
+    "min": 4.6,
+    "max": 17.4,
+    "stddev": 3.16,
     "n": 50,
     "rounds": [
-     8,
-     9.2
+     6.8,
+     6.4
     ]
    },
    "05_swap1k": {
-    "mean": 88.77,
-    "median": 88.75,
-    "min": 83.1,
-    "max": 101.2,
-    "stddev": 3.36,
+    "mean": 90.47,
+    "median": 90.7,
+    "min": 81.9,
+    "max": 99.3,
+    "stddev": 4.95,
     "n": 30,
     "rounds": [
-     90.6,
-     86.7
+     94.4,
+     86.1
     ]
    },
    "06_remove-one-1k": {
-    "mean": 15.57,
-    "median": 15.2,
-    "min": 11.5,
-    "max": 22.5,
-    "stddev": 2.9,
+    "mean": 14.78,
+    "median": 14.5,
+    "min": 11.2,
+    "max": 19.5,
+    "stddev": 2.6,
     "n": 30,
     "rounds": [
-     15.3,
-     15.1
+     16,
+     13.6
     ]
    },
    "07_create10k": {
-    "mean": 329.95,
-    "median": 321.35,
-    "min": 310.2,
-    "max": 397.4,
-    "stddev": 24.69,
+    "mean": 330.51,
+    "median": 326.9,
+    "min": 313.5,
+    "max": 371.1,
+    "stddev": 12.69,
     "n": 30,
     "rounds": [
-     317.1,
-     323.6
+     332.7,
+     324
     ]
    },
    "08_create1k-after1k_x2": {
-    "mean": 25.62,
-    "median": 25.55,
-    "min": 24.6,
-    "max": 27.6,
-    "stddev": 0.65,
+    "mean": 26.73,
+    "median": 26.25,
+    "min": 24.8,
+    "max": 31.3,
+    "stddev": 1.67,
     "n": 30,
     "rounds": [
-     25.6,
-     25.3
+     27.4,
+     25.4
     ]
    },
    "09_clear1k_x8": {
-    "mean": 15.61,
-    "median": 15.5,
-    "min": 14.1,
-    "max": 17.9,
-    "stddev": 0.85,
+    "mean": 16.99,
+    "median": 17.05,
+    "min": 13.7,
+    "max": 22.9,
+    "stddev": 1.72,
     "n": 30,
     "rounds": [
-     15.5,
-     15.7
+     17.6,
+     16
     ]
    },
    "21_ready-memory": {
-    "mean": 1.1,
-    "median": 1.1,
+    "mean": 1.13,
+    "median": 1.13,
     "min": 1.1,
-    "max": 1.1,
-    "stddev": 0,
+    "max": 1.15,
+    "stddev": 0.03,
     "n": 2,
     "rounds": [
-     1.1,
+     1.15,
      1.1
     ]
    },
    "22_run-memory": {
-    "mean": 4.4,
-    "median": 4.4,
-    "min": 4.38,
-    "max": 4.42,
-    "stddev": 0.02,
+    "mean": 4.3,
+    "median": 4.3,
+    "min": 4.29,
+    "max": 4.3,
+    "stddev": 0,
     "n": 2,
     "rounds": [
-     4.38,
-     4.42
+     4.29,
+     4.3
     ]
    },
    "25_run-clear-memory": {
-    "mean": 1.93,
-    "median": 1.93,
-    "min": 1.9,
+    "mean": 1.96,
+    "median": 1.96,
+    "min": 1.96,
     "max": 1.96,
-    "stddev": 0.03,
+    "stddev": 0,
     "n": 2,
     "rounds": [
-     1.9,
+     1.96,
      1.96
     ]
    },
@@ -1757,100 +1757,100 @@
     ]
    },
    "43_first-paint": {
-    "mean": 196.45,
-    "median": 196.45,
-    "min": 195.2,
-    "max": 197.7,
-    "stddev": 1.25,
+    "mean": 212,
+    "median": 212,
+    "min": 205.8,
+    "max": 218.2,
+    "stddev": 6.2,
     "n": 2,
     "rounds": [
-     195.2,
-     197.7
+     205.8,
+     218.2
     ]
    }
   }
  },
  "summary": {
   "keyed/roc-solid": {
-   "cpu_geomean_ms": 28.99,
-   "slowdown": 1.68,
-   "ready_memory_mb": 1.08,
-   "run_memory_mb": 4.48,
-   "compressed_kb": 67.7,
-   "uncompressed_kb": 260,
-   "first_paint_ms": 30.35
+   "cpu_geomean_ms": 25.5,
+   "slowdown": 1.46,
+   "ready_memory_mb": 0.88,
+   "run_memory_mb": 2.83,
+   "compressed_kb": 181,
+   "uncompressed_kb": 647.9,
+   "first_paint_ms": 77.55
   },
   "non-keyed/roc-solid": {
-   "cpu_geomean_ms": 27.78,
-   "slowdown": 1.61,
-   "ready_memory_mb": 1.02,
-   "run_memory_mb": 4.46,
-   "compressed_kb": 63.3,
-   "uncompressed_kb": 244.2,
-   "first_paint_ms": 41.15
+   "cpu_geomean_ms": 25.2,
+   "slowdown": 1.44,
+   "ready_memory_mb": 0.83,
+   "run_memory_mb": 2.86,
+   "compressed_kb": 175.7,
+   "uncompressed_kb": 627.6,
+   "first_paint_ms": 73.75
   },
   "keyed/vanillajs": {
-   "cpu_geomean_ms": 18.75,
+   "cpu_geomean_ms": 18.93,
    "slowdown": 1.08,
    "ready_memory_mb": 0.57,
    "run_memory_mb": 1.85,
    "compressed_kb": 2.5,
    "uncompressed_kb": 11.3,
-   "first_paint_ms": 40.65
+   "first_paint_ms": 43.4
   },
   "non-keyed/vanillajs": {
-   "cpu_geomean_ms": 19.5,
-   "slowdown": 1.13,
+   "cpu_geomean_ms": 18.82,
+   "slowdown": 1.08,
    "ready_memory_mb": 0.57,
-   "run_memory_mb": 1.8,
+   "run_memory_mb": 1.83,
    "compressed_kb": 2.4,
    "uncompressed_kb": 12,
-   "first_paint_ms": 44.85
+   "first_paint_ms": 52.5
   },
   "keyed/solid": {
-   "cpu_geomean_ms": 20.3,
+   "cpu_geomean_ms": 20.38,
    "slowdown": 1.17,
    "ready_memory_mb": 0.6,
-   "run_memory_mb": 2.66,
+   "run_memory_mb": 2.65,
    "compressed_kb": 4.5,
    "uncompressed_kb": 11.5,
-   "first_paint_ms": 46.7
+   "first_paint_ms": 56.4
   },
   "keyed/leptos": {
-   "cpu_geomean_ms": 22.44,
-   "slowdown": 1.3,
-   "ready_memory_mb": 0.63,
+   "cpu_geomean_ms": 22.52,
+   "slowdown": 1.29,
+   "ready_memory_mb": 0.59,
    "run_memory_mb": 2.62,
    "compressed_kb": 48.8,
    "uncompressed_kb": 189.6,
-   "first_paint_ms": 215.25
+   "first_paint_ms": 239.9
   },
   "keyed/joy": {
-   "cpu_geomean_ms": 22.21,
-   "slowdown": 1.28,
+   "cpu_geomean_ms": 22.78,
+   "slowdown": 1.3,
+   "ready_memory_mb": 0.71,
+   "run_memory_mb": 2.33,
+   "compressed_kb": 47.4,
+   "uncompressed_kb": 148.1,
+   "first_paint_ms": 166.45
+  },
+  "non-keyed/joy": {
+   "cpu_geomean_ms": 21.27,
+   "slowdown": 1.22,
    "ready_memory_mb": 0.72,
    "run_memory_mb": 2.35,
    "compressed_kb": 47.4,
-   "uncompressed_kb": 148.1,
-   "first_paint_ms": 162.15
-  },
-  "non-keyed/joy": {
-   "cpu_geomean_ms": 20.64,
-   "slowdown": 1.19,
-   "ready_memory_mb": 0.71,
-   "run_memory_mb": 2.36,
-   "compressed_kb": 47.4,
    "uncompressed_kb": 147.9,
-   "first_paint_ms": 164.15
+   "first_paint_ms": 177.45
   },
   "keyed/react-hooks": {
-   "cpu_geomean_ms": 29.46,
-   "slowdown": 1.7,
-   "ready_memory_mb": 1.1,
-   "run_memory_mb": 4.4,
+   "cpu_geomean_ms": 29.84,
+   "slowdown": 1.71,
+   "ready_memory_mb": 1.13,
+   "run_memory_mb": 4.3,
    "compressed_kb": 51.4,
    "uncompressed_kb": 190.3,
-   "first_paint_ms": 196.45
+   "first_paint_ms": 212
   }
  },
  "categories": [
@@ -1860,26 +1860,26 @@
    "unit": "ms",
    "what": "a cold load until the buttons answer",
    "values": {
-    "keyed/roc-solid": 261.99,
-    "non-keyed/roc-solid": 248.68,
-    "keyed/vanillajs": 21.55,
-    "non-keyed/vanillajs": 19.53,
-    "keyed/solid": 44.33,
-    "keyed/leptos": 229.52,
-    "keyed/joy": 175.45,
-    "non-keyed/joy": 177.85,
-    "keyed/react-hooks": 210.56
+    "keyed/roc-solid": 853.03,
+    "non-keyed/roc-solid": 826.98,
+    "keyed/vanillajs": 23.58,
+    "non-keyed/vanillajs": 20.2,
+    "keyed/solid": 43.63,
+    "keyed/leptos": 244.01,
+    "keyed/joy": 188.58,
+    "non-keyed/joy": 195.09,
+    "keyed/react-hooks": 230.51
    },
    "ratios": {
-    "keyed/roc-solid": 13.41,
-    "non-keyed/roc-solid": 12.73,
-    "keyed/vanillajs": 1.1,
+    "keyed/roc-solid": 42.23,
+    "non-keyed/roc-solid": 40.94,
+    "keyed/vanillajs": 1.17,
     "non-keyed/vanillajs": 1,
-    "keyed/solid": 2.27,
-    "keyed/leptos": 11.75,
-    "keyed/joy": 8.98,
-    "non-keyed/joy": 9.11,
-    "keyed/react-hooks": 10.78
+    "keyed/solid": 2.16,
+    "keyed/leptos": 12.08,
+    "keyed/joy": 9.34,
+    "non-keyed/joy": 9.66,
+    "keyed/react-hooks": 11.41
    }
   },
   {
@@ -1888,26 +1888,26 @@
    "unit": "ms",
    "what": "a cold load until the browser first paints",
    "values": {
-    "keyed/roc-solid": 30.35,
-    "non-keyed/roc-solid": 41.15,
-    "keyed/vanillajs": 40.65,
-    "non-keyed/vanillajs": 44.85,
-    "keyed/solid": 46.7,
-    "keyed/leptos": 215.25,
-    "keyed/joy": 162.15,
-    "non-keyed/joy": 164.15,
-    "keyed/react-hooks": 196.45
+    "keyed/roc-solid": 77.55,
+    "non-keyed/roc-solid": 73.75,
+    "keyed/vanillajs": 43.4,
+    "non-keyed/vanillajs": 52.5,
+    "keyed/solid": 56.4,
+    "keyed/leptos": 239.9,
+    "keyed/joy": 166.45,
+    "non-keyed/joy": 177.45,
+    "keyed/react-hooks": 212
    },
    "ratios": {
-    "keyed/roc-solid": 1,
-    "non-keyed/roc-solid": 1.36,
-    "keyed/vanillajs": 1.34,
-    "non-keyed/vanillajs": 1.48,
-    "keyed/solid": 1.54,
-    "keyed/leptos": 7.09,
-    "keyed/joy": 5.34,
-    "non-keyed/joy": 5.41,
-    "keyed/react-hooks": 6.47
+    "keyed/roc-solid": 1.79,
+    "non-keyed/roc-solid": 1.7,
+    "keyed/vanillajs": 1,
+    "non-keyed/vanillajs": 1.21,
+    "keyed/solid": 1.3,
+    "keyed/leptos": 5.53,
+    "keyed/joy": 3.84,
+    "non-keyed/joy": 4.09,
+    "keyed/react-hooks": 4.88
    }
   },
   {
@@ -1916,26 +1916,26 @@
    "unit": "ms",
    "what": "create, replace, create 10,000, append",
    "values": {
-    "keyed/roc-solid": 69.61,
-    "non-keyed/roc-solid": 55.64,
-    "keyed/vanillajs": 35.62,
-    "non-keyed/vanillajs": 33.33,
-    "keyed/solid": 37.59,
-    "keyed/leptos": 43.57,
-    "keyed/joy": 44.74,
-    "non-keyed/joy": 37.76,
-    "keyed/react-hooks": 47.67
+    "keyed/roc-solid": 53.21,
+    "non-keyed/roc-solid": 44.06,
+    "keyed/vanillajs": 35.67,
+    "non-keyed/vanillajs": 33.22,
+    "keyed/solid": 38.92,
+    "keyed/leptos": 45.16,
+    "keyed/joy": 46.82,
+    "non-keyed/joy": 38.2,
+    "keyed/react-hooks": 49.05
    },
    "ratios": {
-    "keyed/roc-solid": 2.09,
-    "non-keyed/roc-solid": 1.67,
+    "keyed/roc-solid": 1.6,
+    "non-keyed/roc-solid": 1.33,
     "keyed/vanillajs": 1.07,
     "non-keyed/vanillajs": 1,
-    "keyed/solid": 1.13,
-    "keyed/leptos": 1.31,
-    "keyed/joy": 1.34,
-    "non-keyed/joy": 1.13,
-    "keyed/react-hooks": 1.43
+    "keyed/solid": 1.17,
+    "keyed/leptos": 1.36,
+    "keyed/joy": 1.41,
+    "non-keyed/joy": 1.15,
+    "keyed/react-hooks": 1.48
    }
   },
   {
@@ -1944,26 +1944,26 @@
    "unit": "ms",
    "what": "update, select, swap, remove, clear",
    "values": {
-    "keyed/roc-solid": 14.38,
-    "non-keyed/roc-solid": 15.93,
-    "keyed/vanillajs": 11.22,
-    "non-keyed/vanillajs": 12.69,
-    "keyed/solid": 12.41,
-    "keyed/leptos": 13.2,
-    "keyed/joy": 12.68,
-    "non-keyed/joy": 12.73,
-    "keyed/react-hooks": 20.05
+    "keyed/roc-solid": 14.15,
+    "non-keyed/roc-solid": 16.12,
+    "keyed/vanillajs": 11.4,
+    "non-keyed/vanillajs": 11.94,
+    "keyed/solid": 12.14,
+    "keyed/leptos": 12.9,
+    "keyed/joy": 12.8,
+    "non-keyed/joy": 13.31,
+    "keyed/react-hooks": 20.06
    },
    "ratios": {
-    "keyed/roc-solid": 1.28,
-    "non-keyed/roc-solid": 1.42,
+    "keyed/roc-solid": 1.24,
+    "non-keyed/roc-solid": 1.41,
     "keyed/vanillajs": 1,
-    "non-keyed/vanillajs": 1.13,
-    "keyed/solid": 1.11,
-    "keyed/leptos": 1.18,
-    "keyed/joy": 1.13,
-    "non-keyed/joy": 1.13,
-    "keyed/react-hooks": 1.79
+    "non-keyed/vanillajs": 1.05,
+    "keyed/solid": 1.06,
+    "keyed/leptos": 1.13,
+    "keyed/joy": 1.12,
+    "non-keyed/joy": 1.17,
+    "keyed/react-hooks": 1.76
    }
   },
   {
@@ -1972,26 +1972,26 @@
    "unit": "MB",
    "what": "ready, with 1,000 rows, after creating and clearing",
    "values": {
-    "keyed/roc-solid": 2.03,
-    "non-keyed/roc-solid": 2,
-    "keyed/vanillajs": 0.85,
+    "keyed/roc-solid": 1.38,
+    "non-keyed/roc-solid": 1.36,
+    "keyed/vanillajs": 0.87,
     "non-keyed/vanillajs": 0.87,
     "keyed/solid": 1.06,
-    "keyed/leptos": 1.19,
-    "keyed/joy": 1.15,
+    "keyed/leptos": 1.15,
+    "keyed/joy": 1.13,
     "non-keyed/joy": 1.14,
-    "keyed/react-hooks": 2.11
+    "keyed/react-hooks": 2.12
    },
    "ratios": {
-    "keyed/roc-solid": 2.38,
-    "non-keyed/roc-solid": 2.34,
+    "keyed/roc-solid": 1.59,
+    "non-keyed/roc-solid": 1.56,
     "keyed/vanillajs": 1,
-    "non-keyed/vanillajs": 1.02,
-    "keyed/solid": 1.24,
-    "keyed/leptos": 1.39,
-    "keyed/joy": 1.34,
-    "non-keyed/joy": 1.34,
-    "keyed/react-hooks": 2.47
+    "non-keyed/vanillajs": 1,
+    "keyed/solid": 1.22,
+    "keyed/leptos": 1.32,
+    "keyed/joy": 1.3,
+    "non-keyed/joy": 1.31,
+    "keyed/react-hooks": 2.44
    }
   },
   {
@@ -2000,8 +2000,8 @@
    "unit": "KB",
    "what": "everything the page loads, compressed",
    "values": {
-    "keyed/roc-solid": 67.7,
-    "non-keyed/roc-solid": 63.3,
+    "keyed/roc-solid": 181,
+    "non-keyed/roc-solid": 175.7,
     "keyed/vanillajs": 2.5,
     "non-keyed/vanillajs": 2.4,
     "keyed/solid": 4.5,
@@ -2011,8 +2011,8 @@
     "keyed/react-hooks": 51.4
    },
    "ratios": {
-    "keyed/roc-solid": 28.21,
-    "non-keyed/roc-solid": 26.38,
+    "keyed/roc-solid": 75.42,
+    "non-keyed/roc-solid": 73.21,
     "keyed/vanillajs": 1.04,
     "non-keyed/vanillajs": 1,
     "keyed/solid": 1.88,
@@ -2027,164 +2027,164 @@
   "results": {
    "keyed/roc-solid": {
     "01_run1k": {
-     "mean": 3614,
-     "stddev": 71
+     "mean": 2775,
+     "stddev": 60
     },
     "02_replace1k": {
-     "mean": 4045,
-     "stddev": 48
+     "mean": 3091,
+     "stddev": 159
     },
     "03_update10th1k_x16": {
-     "mean": 2064,
-     "stddev": 541
+     "mean": 2237,
+     "stddev": 1250
     },
     "04_select1k": {
-     "mean": 617,
-     "stddev": 370
+     "mean": 777,
+     "stddev": 419
     },
     "05_swap1k": {
-     "mean": 2278,
-     "stddev": 759
+     "mean": 1964,
+     "stddev": 790
     },
     "06_remove-one-1k": {
-     "mean": 1419,
-     "stddev": 303
+     "mean": 1323,
+     "stddev": 254
     },
     "07_create10k": {
-     "mean": 38129,
-     "stddev": 1280
+     "mean": 28370,
+     "stddev": 680
     },
     "08_create1k-after1k_x2": {
-     "mean": 4212,
-     "stddev": 79
+     "mean": 3295,
+     "stddev": 180
     },
     "09_clear1k_x8": {
-     "mean": 1496,
-     "stddev": 102
+     "mean": 1258,
+     "stddev": 158
     },
     "21_ready-memory": {
-     "mean": 108,
-     "stddev": 2
+     "mean": 88,
+     "stddev": 5
     },
     "22_run-memory": {
-     "mean": 448,
-     "stddev": 1
-    },
-    "25_run-clear-memory": {
-     "mean": 173,
+     "mean": 283,
      "stddev": 3
     },
+    "25_run-clear-memory": {
+     "mean": 106,
+     "stddev": 0
+    },
     "41_size-uncompressed": {
-     "mean": 26000,
+     "mean": 64790,
      "stddev": 0
     },
     "42_size-compressed": {
-     "mean": 6770,
+     "mean": 18100,
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 3035,
-     "stddev": 165
+     "mean": 7755,
+     "stddev": 35
     }
    },
    "non-keyed/roc-solid": {
     "01_run1k": {
-     "mean": 3648,
-     "stddev": 77
+     "mean": 2768,
+     "stddev": 118
     },
     "02_replace1k": {
-     "mean": 1564,
-     "stddev": 155
+     "mean": 1483,
+     "stddev": 429
     },
     "03_update10th1k_x16": {
-     "mean": 2092,
-     "stddev": 774
+     "mean": 2198,
+     "stddev": 1278
     },
     "04_select1k": {
-     "mean": 610,
-     "stddev": 400
+     "mean": 799,
+     "stddev": 438
     },
     "05_swap1k": {
-     "mean": 2113,
-     "stddev": 1344
+     "mean": 2155,
+     "stddev": 1511
     },
     "06_remove-one-1k": {
-     "mean": 2548,
-     "stddev": 102
+     "mean": 2211,
+     "stddev": 116
     },
     "07_create10k": {
-     "mean": 39763,
-     "stddev": 1291
+     "mean": 28564,
+     "stddev": 1213
     },
     "08_create1k-after1k_x2": {
-     "mean": 4226,
-     "stddev": 98
+     "mean": 3215,
+     "stddev": 72
     },
     "09_clear1k_x8": {
-     "mean": 1494,
-     "stddev": 87
+     "mean": 1299,
+     "stddev": 192
     },
     "21_ready-memory": {
-     "mean": 102,
-     "stddev": 2
+     "mean": 83,
+     "stddev": 0
     },
     "22_run-memory": {
-     "mean": 446,
-     "stddev": 1
+     "mean": 286,
+     "stddev": 0
     },
     "25_run-clear-memory": {
-     "mean": 176,
+     "mean": 105,
      "stddev": 0
     },
     "41_size-uncompressed": {
-     "mean": 24420,
+     "mean": 62760,
      "stddev": 0
     },
     "42_size-compressed": {
-     "mean": 6330,
+     "mean": 17570,
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 4115,
-     "stddev": 975
+     "mean": 7375,
+     "stddev": 305
     }
    },
    "keyed/vanillajs": {
     "01_run1k": {
-     "mean": 1847,
-     "stddev": 63
+     "mean": 1906,
+     "stddev": 50
     },
     "02_replace1k": {
-     "mean": 1964,
-     "stddev": 73
+     "mean": 1983,
+     "stddev": 61
     },
     "03_update10th1k_x16": {
-     "mean": 1320,
-     "stddev": 422
+     "mean": 1589,
+     "stddev": 600
     },
     "04_select1k": {
-     "mean": 708,
-     "stddev": 517
+     "mean": 657,
+     "stddev": 436
     },
     "05_swap1k": {
-     "mean": 1607,
-     "stddev": 577
+     "mean": 1539,
+     "stddev": 442
     },
     "06_remove-one-1k": {
-     "mean": 1153,
-     "stddev": 342
+     "mean": 1228,
+     "stddev": 341
     },
     "07_create10k": {
-     "mean": 19974,
-     "stddev": 437
+     "mean": 20416,
+     "stddev": 649
     },
     "08_create1k-after1k_x2": {
-     "mean": 2222,
-     "stddev": 335
+     "mean": 2099,
+     "stddev": 69
     },
     "09_clear1k_x8": {
-     "mean": 1028,
-     "stddev": 271
+     "mean": 978,
+     "stddev": 237
     },
     "21_ready-memory": {
      "mean": 57,
@@ -2192,11 +2192,11 @@
     },
     "22_run-memory": {
      "mean": 185,
-     "stddev": 2
+     "stddev": 1
     },
     "25_run-clear-memory": {
-     "mean": 59,
-     "stddev": 6
+     "mean": 63,
+     "stddev": 1
     },
     "41_size-uncompressed": {
      "mean": 1130,
@@ -2207,58 +2207,58 @@
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 4065,
-     "stddev": 665
+     "mean": 4340,
+     "stddev": 1090
     }
    },
    "non-keyed/vanillajs": {
     "01_run1k": {
-     "mean": 1878,
-     "stddev": 71
+     "mean": 1948,
+     "stddev": 49
     },
     "02_replace1k": {
-     "mean": 1480,
-     "stddev": 348
+     "mean": 1344,
+     "stddev": 400
     },
     "03_update10th1k_x16": {
-     "mean": 1589,
-     "stddev": 558
+     "mean": 1540,
+     "stddev": 452
     },
     "04_select1k": {
-     "mean": 795,
-     "stddev": 477
+     "mean": 592,
+     "stddev": 417
     },
     "05_swap1k": {
-     "mean": 1434,
-     "stddev": 614
+     "mean": 1378,
+     "stddev": 466
     },
     "06_remove-one-1k": {
-     "mean": 1781,
-     "stddev": 92
+     "mean": 1878,
+     "stddev": 134
     },
     "07_create10k": {
-     "mean": 20385,
-     "stddev": 292
+     "mean": 21080,
+     "stddev": 920
     },
     "08_create1k-after1k_x2": {
-     "mean": 2179,
-     "stddev": 255
+     "mean": 2206,
+     "stddev": 251
     },
     "09_clear1k_x8": {
-     "mean": 1022,
-     "stddev": 225
+     "mean": 1029,
+     "stddev": 372
     },
     "21_ready-memory": {
      "mean": 57,
      "stddev": 0
     },
     "22_run-memory": {
-     "mean": 180,
+     "mean": 183,
      "stddev": 0
     },
     "25_run-clear-memory": {
-     "mean": 64,
-     "stddev": 1
+     "mean": 63,
+     "stddev": 2
     },
     "41_size-uncompressed": {
      "mean": 1200,
@@ -2269,54 +2269,54 @@
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 4485,
-     "stddev": 165
+     "mean": 5250,
+     "stddev": 750
     }
    },
    "keyed/solid": {
     "01_run1k": {
-     "mean": 1955,
-     "stddev": 39
+     "mean": 2082,
+     "stddev": 183
     },
     "02_replace1k": {
-     "mean": 2172,
-     "stddev": 182
+     "mean": 2157,
+     "stddev": 42
     },
     "03_update10th1k_x16": {
-     "mean": 1725,
-     "stddev": 580
+     "mean": 1694,
+     "stddev": 512
     },
     "04_select1k": {
-     "mean": 726,
-     "stddev": 467
+     "mean": 624,
+     "stddev": 295
     },
     "05_swap1k": {
-     "mean": 1573,
-     "stddev": 484
+     "mean": 1623,
+     "stddev": 434
     },
     "06_remove-one-1k": {
-     "mean": 1390,
-     "stddev": 395
+     "mean": 1381,
+     "stddev": 419
     },
     "07_create10k": {
-     "mean": 21431,
-     "stddev": 542
+     "mean": 21919,
+     "stddev": 591
     },
     "08_create1k-after1k_x2": {
-     "mean": 2193,
-     "stddev": 78
+     "mean": 2331,
+     "stddev": 300
     },
     "09_clear1k_x8": {
-     "mean": 1073,
-     "stddev": 219
+     "mean": 1114,
+     "stddev": 182
     },
     "21_ready-memory": {
      "mean": 60,
      "stddev": 0
     },
     "22_run-memory": {
-     "mean": 266,
-     "stddev": 1
+     "mean": 265,
+     "stddev": 2
     },
     "25_run-clear-memory": {
      "mean": 75,
@@ -2331,58 +2331,58 @@
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 4670,
-     "stddev": 50
+     "mean": 5640,
+     "stddev": 20
     }
    },
    "keyed/leptos": {
     "01_run1k": {
-     "mean": 2241,
-     "stddev": 133
+     "mean": 2331,
+     "stddev": 105
     },
     "02_replace1k": {
-     "mean": 2568,
-     "stddev": 54
+     "mean": 2733,
+     "stddev": 103
     },
     "03_update10th1k_x16": {
-     "mean": 1491,
-     "stddev": 537
+     "mean": 1654,
+     "stddev": 522
     },
     "04_select1k": {
-     "mean": 804,
-     "stddev": 481
+     "mean": 695,
+     "stddev": 430
     },
     "05_swap1k": {
-     "mean": 1796,
-     "stddev": 598
+     "mean": 1603,
+     "stddev": 430
     },
     "06_remove-one-1k": {
-     "mean": 1286,
-     "stddev": 450
+     "mean": 1332,
+     "stddev": 323
     },
     "07_create10k": {
-     "mean": 24918,
-     "stddev": 656
+     "mean": 25407,
+     "stddev": 720
     },
     "08_create1k-after1k_x2": {
-     "mean": 2512,
-     "stddev": 69
+     "mean": 2569,
+     "stddev": 110
     },
     "09_clear1k_x8": {
-     "mean": 1449,
-     "stddev": 174
+     "mean": 1457,
+     "stddev": 88
     },
     "21_ready-memory": {
-     "mean": 63,
-     "stddev": 1
+     "mean": 59,
+     "stddev": 3
     },
     "22_run-memory": {
      "mean": 262,
      "stddev": 1
     },
     "25_run-clear-memory": {
-     "mean": 102,
-     "stddev": 5
+     "mean": 98,
+     "stddev": 2
     },
     "41_size-uncompressed": {
      "mean": 18960,
@@ -2393,58 +2393,58 @@
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 21525,
-     "stddev": 365
+     "mean": 23990,
+     "stddev": 60
     }
    },
    "keyed/joy": {
     "01_run1k": {
-     "mean": 2347,
-     "stddev": 72
+     "mean": 2450,
+     "stddev": 79
     },
     "02_replace1k": {
-     "mean": 2507,
-     "stddev": 58
+     "mean": 2646,
+     "stddev": 156
     },
     "03_update10th1k_x16": {
-     "mean": 1700,
-     "stddev": 519
+     "mean": 1642,
+     "stddev": 362
     },
     "04_select1k": {
-     "mean": 721,
-     "stddev": 360
+     "mean": 744,
+     "stddev": 418
     },
     "05_swap1k": {
-     "mean": 1741,
-     "stddev": 504
+     "mean": 1922,
+     "stddev": 582
     },
     "06_remove-one-1k": {
-     "mean": 1474,
-     "stddev": 483
+     "mean": 1374,
+     "stddev": 412
     },
     "07_create10k": {
-     "mean": 26000,
-     "stddev": 506
+     "mean": 27041,
+     "stddev": 766
     },
     "08_create1k-after1k_x2": {
-     "mean": 2618,
-     "stddev": 50
+     "mean": 2742,
+     "stddev": 126
     },
     "09_clear1k_x8": {
-     "mean": 1042,
-     "stddev": 247
+     "mean": 1067,
+     "stddev": 175
     },
     "21_ready-memory": {
-     "mean": 72,
+     "mean": 71,
      "stddev": 0
     },
     "22_run-memory": {
-     "mean": 235,
-     "stddev": 0
+     "mean": 233,
+     "stddev": 2
     },
     "25_run-clear-memory": {
-     "mean": 89,
-     "stddev": 2
+     "mean": 88,
+     "stddev": 3
     },
     "41_size-uncompressed": {
      "mean": 14810,
@@ -2455,58 +2455,58 @@
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 16215,
-     "stddev": 145
+     "mean": 16645,
+     "stddev": 425
     }
    },
    "non-keyed/joy": {
     "01_run1k": {
-     "mean": 2338,
-     "stddev": 38
+     "mean": 2430,
+     "stddev": 107
     },
     "02_replace1k": {
-     "mean": 1263,
-     "stddev": 240
+     "mean": 1236,
+     "stddev": 221
     },
     "03_update10th1k_x16": {
-     "mean": 1617,
-     "stddev": 483
+     "mean": 1715,
+     "stddev": 509
     },
     "04_select1k": {
-     "mean": 698,
-     "stddev": 471
+     "mean": 742,
+     "stddev": 395
     },
     "05_swap1k": {
-     "mean": 1559,
-     "stddev": 610
+     "mean": 1598,
+     "stddev": 577
     },
     "06_remove-one-1k": {
-     "mean": 1807,
-     "stddev": 103
+     "mean": 1919,
+     "stddev": 136
     },
     "07_create10k": {
-     "mean": 26266,
-     "stddev": 899
+     "mean": 26418,
+     "stddev": 507
     },
     "08_create1k-after1k_x2": {
-     "mean": 2621,
-     "stddev": 48
+     "mean": 2683,
+     "stddev": 93
     },
     "09_clear1k_x8": {
-     "mean": 1053,
-     "stddev": 252
+     "mean": 1071,
+     "stddev": 171
     },
     "21_ready-memory": {
-     "mean": 71,
-     "stddev": 1
-    },
-    "22_run-memory": {
-     "mean": 236,
+     "mean": 72,
      "stddev": 0
     },
-    "25_run-clear-memory": {
-     "mean": 89,
+    "22_run-memory": {
+     "mean": 235,
      "stddev": 1
+    },
+    "25_run-clear-memory": {
+     "mean": 88,
+     "stddev": 3
     },
     "41_size-uncompressed": {
      "mean": 14790,
@@ -2517,58 +2517,58 @@
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 16415,
-     "stddev": 55
+     "mean": 17745,
+     "stddev": 95
     }
    },
    "keyed/react-hooks": {
     "01_run1k": {
-     "mean": 2237,
-     "stddev": 48
+     "mean": 2350,
+     "stddev": 71
     },
     "02_replace1k": {
-     "mean": 2731,
-     "stddev": 232
+     "mean": 2787,
+     "stddev": 119
     },
     "03_update10th1k_x16": {
-     "mean": 1652,
-     "stddev": 365
+     "mean": 1827,
+     "stddev": 372
     },
     "04_select1k": {
-     "mean": 909,
-     "stddev": 328
+     "mean": 782,
+     "stddev": 316
     },
     "05_swap1k": {
-     "mean": 8877,
-     "stddev": 336
+     "mean": 9047,
+     "stddev": 495
     },
     "06_remove-one-1k": {
-     "mean": 1557,
-     "stddev": 290
+     "mean": 1478,
+     "stddev": 260
     },
     "07_create10k": {
-     "mean": 32995,
-     "stddev": 2469
+     "mean": 33051,
+     "stddev": 1269
     },
     "08_create1k-after1k_x2": {
-     "mean": 2562,
-     "stddev": 65
+     "mean": 2673,
+     "stddev": 167
     },
     "09_clear1k_x8": {
-     "mean": 1561,
-     "stddev": 85
+     "mean": 1699,
+     "stddev": 172
     },
     "21_ready-memory": {
-     "mean": 110,
-     "stddev": 0
+     "mean": 113,
+     "stddev": 3
     },
     "22_run-memory": {
-     "mean": 440,
-     "stddev": 2
+     "mean": 430,
+     "stddev": 0
     },
     "25_run-clear-memory": {
-     "mean": 193,
-     "stddev": 3
+     "mean": 196,
+     "stddev": 0
     },
     "41_size-uncompressed": {
      "mean": 19030,
@@ -2579,225 +2579,225 @@
      "stddev": 0
     },
     "43_first-paint": {
-     "mean": 19645,
-     "stddev": 125
+     "mean": 21200,
+     "stddev": 620
     }
    }
   },
   "summary": {
    "keyed/roc-solid": {
-    "cpu_geomean_ms": 2899,
-    "slowdown": 168,
-    "ready_memory_mb": 108,
-    "run_memory_mb": 448,
-    "compressed_kb": 6770,
-    "uncompressed_kb": 26000,
-    "first_paint_ms": 3035
+    "cpu_geomean_ms": 2550,
+    "slowdown": 146,
+    "ready_memory_mb": 88,
+    "run_memory_mb": 283,
+    "compressed_kb": 18100,
+    "uncompressed_kb": 64790,
+    "first_paint_ms": 7755
    },
    "non-keyed/roc-solid": {
-    "cpu_geomean_ms": 2778,
-    "slowdown": 161,
-    "ready_memory_mb": 102,
-    "run_memory_mb": 446,
-    "compressed_kb": 6330,
-    "uncompressed_kb": 24420,
-    "first_paint_ms": 4115
+    "cpu_geomean_ms": 2520,
+    "slowdown": 144,
+    "ready_memory_mb": 83,
+    "run_memory_mb": 286,
+    "compressed_kb": 17570,
+    "uncompressed_kb": 62760,
+    "first_paint_ms": 7375
    },
    "keyed/vanillajs": {
-    "cpu_geomean_ms": 1875,
+    "cpu_geomean_ms": 1893,
     "slowdown": 108,
     "ready_memory_mb": 57,
     "run_memory_mb": 185,
     "compressed_kb": 250,
     "uncompressed_kb": 1130,
-    "first_paint_ms": 4065
+    "first_paint_ms": 4340
    },
    "non-keyed/vanillajs": {
-    "cpu_geomean_ms": 1950,
-    "slowdown": 113,
+    "cpu_geomean_ms": 1882,
+    "slowdown": 108,
     "ready_memory_mb": 57,
-    "run_memory_mb": 180,
+    "run_memory_mb": 183,
     "compressed_kb": 240,
     "uncompressed_kb": 1200,
-    "first_paint_ms": 4485
+    "first_paint_ms": 5250
    },
    "keyed/solid": {
-    "cpu_geomean_ms": 2030,
+    "cpu_geomean_ms": 2038,
     "slowdown": 117,
     "ready_memory_mb": 60,
-    "run_memory_mb": 266,
+    "run_memory_mb": 265,
     "compressed_kb": 450,
     "uncompressed_kb": 1150,
-    "first_paint_ms": 4670
+    "first_paint_ms": 5640
    },
    "keyed/leptos": {
-    "cpu_geomean_ms": 2244,
-    "slowdown": 130,
-    "ready_memory_mb": 63,
+    "cpu_geomean_ms": 2252,
+    "slowdown": 129,
+    "ready_memory_mb": 59,
     "run_memory_mb": 262,
     "compressed_kb": 4880,
     "uncompressed_kb": 18960,
-    "first_paint_ms": 21525
+    "first_paint_ms": 23990
    },
    "keyed/joy": {
-    "cpu_geomean_ms": 2221,
-    "slowdown": 128,
+    "cpu_geomean_ms": 2278,
+    "slowdown": 130,
+    "ready_memory_mb": 71,
+    "run_memory_mb": 233,
+    "compressed_kb": 4740,
+    "uncompressed_kb": 14810,
+    "first_paint_ms": 16645
+   },
+   "non-keyed/joy": {
+    "cpu_geomean_ms": 2127,
+    "slowdown": 122,
     "ready_memory_mb": 72,
     "run_memory_mb": 235,
     "compressed_kb": 4740,
-    "uncompressed_kb": 14810,
-    "first_paint_ms": 16215
-   },
-   "non-keyed/joy": {
-    "cpu_geomean_ms": 2064,
-    "slowdown": 119,
-    "ready_memory_mb": 71,
-    "run_memory_mb": 236,
-    "compressed_kb": 4740,
     "uncompressed_kb": 14790,
-    "first_paint_ms": 16415
+    "first_paint_ms": 17745
    },
    "keyed/react-hooks": {
-    "cpu_geomean_ms": 2946,
-    "slowdown": 170,
-    "ready_memory_mb": 110,
-    "run_memory_mb": 440,
+    "cpu_geomean_ms": 2984,
+    "slowdown": 171,
+    "ready_memory_mb": 113,
+    "run_memory_mb": 430,
     "compressed_kb": 5140,
     "uncompressed_kb": 19030,
-    "first_paint_ms": 19645
+    "first_paint_ms": 21200
    }
   },
   "categories": [
    {
     "id": "ready",
     "values": [
-     26199,
-     24868,
-     2155,
-     1953,
-     4433,
-     22952,
-     17545,
-     17785,
-     21056
+     85303,
+     82698,
+     2358,
+     2020,
+     4363,
+     24401,
+     18858,
+     19509,
+     23051
     ],
     "ratios": [
-     1341,
-     1273,
-     110,
+     4223,
+     4094,
+     117,
      100,
-     227,
-     1175,
-     898,
-     911,
-     1078
+     216,
+     1208,
+     934,
+     966,
+     1141
     ]
    },
    {
     "id": "paint",
     "values": [
-     3035,
-     4115,
-     4065,
-     4485,
-     4670,
-     21525,
-     16215,
-     16415,
-     19645
+     7755,
+     7375,
+     4340,
+     5250,
+     5640,
+     23990,
+     16645,
+     17745,
+     21200
     ],
     "ratios": [
+     179,
+     170,
      100,
-     136,
-     134,
-     148,
-     154,
-     709,
-     534,
-     541,
-     647
+     121,
+     130,
+     553,
+     384,
+     409,
+     488
     ]
    },
    {
     "id": "making",
     "values": [
-     6961,
-     5564,
-     3562,
-     3333,
-     3759,
-     4357,
-     4474,
-     3776,
-     4767
+     5321,
+     4406,
+     3567,
+     3322,
+     3892,
+     4516,
+     4682,
+     3820,
+     4905
     ],
     "ratios": [
-     209,
-     167,
+     160,
+     133,
      107,
      100,
-     113,
-     131,
-     134,
-     113,
-     143
+     117,
+     136,
+     141,
+     115,
+     148
     ]
    },
    {
     "id": "updating",
     "values": [
-     1438,
-     1593,
-     1122,
-     1269,
-     1241,
-     1320,
-     1268,
-     1273,
-     2005
+     1415,
+     1612,
+     1140,
+     1194,
+     1214,
+     1290,
+     1280,
+     1331,
+     2006
     ],
     "ratios": [
-     128,
-     142,
+     124,
+     141,
      100,
+     105,
+     106,
      113,
-     111,
-     118,
-     113,
-     113,
-     179
+     112,
+     117,
+     176
     ]
    },
    {
     "id": "memory",
     "values": [
-     203,
-     200,
-     85,
+     138,
+     136,
+     87,
      87,
      106,
-     119,
      115,
+     113,
      114,
-     211
+     212
     ],
     "ratios": [
-     238,
-     234,
+     159,
+     156,
      100,
-     102,
-     124,
-     139,
-     134,
-     134,
-     247
+     100,
+     122,
+     132,
+     130,
+     131,
+     244
     ]
    },
    {
     "id": "download",
     "values": [
-     6770,
-     6330,
+     18100,
+     17570,
      250,
      240,
      450,
@@ -2807,8 +2807,8 @@
      5140
     ],
     "ratios": [
-     2821,
-     2638,
+     7542,
+     7321,
      104,
      100,
      188,
