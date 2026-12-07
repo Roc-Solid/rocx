@@ -145,8 +145,10 @@ const stampIn = (html, base = "/") => new RegExp(`<a class="version[ "][^>]*href
  * `rocx:navigated` is dispatched (before site.js hears it): `<html>`, without the host's elements
  * (`[data-rocx]`: the bootstrap, the plugins' scripts, the runtime's title and announcer), the
  * answers and the flash a document carries, the comments of a text hole's server markup (`<!--x-->`,
- * which the browser doesn't make) and site.js's `data-hydrated`; and its title. `snapshotOf` takes
- * the same of a document the server sent, parsed.
+ * which the browser doesn't make), the engine's own empty comments (`<!---->`: the range of a part
+ * whose case reads nothing that changes, D-052 and D-070, which the server writes without one) and
+ * site.js's `data-hydrated`; and its title. `snapshotOf` takes the same of a document the server
+ * sent, parsed.
  */
 const NAVIGATED = `
 	window.rocxStrict = true;
@@ -157,7 +159,7 @@ const NAVIGATED = `
 		copy.removeAttribute("data-hydrated");
 		const walker = doc.createTreeWalker(copy, NodeFilter.SHOW_COMMENT);
 		const comments = [];
-		for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.data === "x" || node.data === "/x") comments.push(node);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.data === "x" || node.data === "/x" || node.data === "") comments.push(node);
 		for (const node of comments) node.remove();
 		copy.normalize();
 		return { title: doc.title, html: copy.outerHTML };
