@@ -1346,7 +1346,11 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		if (place.release !== null && place.after > 0) {
 			assert.equal(await text(tab, "main h1"), `What changed since rocx ${place.release}`);
 			assert.equal(await tab.eval("document.querySelectorAll('main a[href*=\"/DECISIONS.md?plain=1#L\"]').length"), place.decisions, "each decision made since, linked to its line");
-			assert.ok((await tab.eval("[...document.querySelectorAll('main ul.changes li')].map((li) => li.textContent)")).some((said) => /\(D-\d+/.test(said)), "what to write instead, as rocx says it");
+			// What an app may still have that rocx refuses now, each as rocx says it (its message cites
+			// the decision); none right after a release, when nothing has gone since. A decision's own
+			// line begins with its number.
+			const gone = (await tab.eval("[...document.querySelectorAll('main ul.changes li')].map((li) => li.textContent.trim())")).filter((said) => !/^D-\d+\b/.test(said));
+			assert.deepEqual(gone.filter((said) => !/\(D-\d+/.test(said)), [], "what to write instead, as rocx says it");
 		}
 		await tab.setViewport({ width: 600, height: 900 });
 		assert.equal((await stamp()).shown, false);
