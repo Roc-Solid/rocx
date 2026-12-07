@@ -425,6 +425,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-223 A static file the browser has already isn't sent again
 - D-225 A release's files have gzip copies, which the server sends (changed by D-229)
 - D-229 A release's files have brotli copies too
+- D-230 `rocx dev` listens on the port its `.env` says
 
 ### Databases
 

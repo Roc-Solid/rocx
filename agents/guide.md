@@ -35,7 +35,9 @@ rocx changes. Write the app's own notes outside that block.
 ## Commands
 
 - `rocx dev`: serves the app at http://localhost:8080 under `--dev`, rebuilt and reloaded as you
-  save, its SQL checked after each start. It passes the folder's `.env` to the server.
+  save, its SQL checked after each start. It passes the folder's `.env` to the server, and
+  listens on its `PORT` (`--port` wins); it warns when the `.env`'s `ORIGIN` or `PUBLIC_URL` is
+  this machine at another port.
   `--android` sends each build to the Android dev client too, on a phone or an emulator over
   adb (`--lan`: a phone on the same Wi-Fi); an experiment, it needs the Android SDK and NDK.
 - `rocx check`: rocx's own checks (among them, no `Html.source_text` in hand-written Roc), then the

@@ -997,7 +997,7 @@ environment, so a key kept there (`ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`, `SMT
 the environment already has keeps its value: the file is the default, the environment says
 otherwise. An empty one doesn't, when the file has a value (D-202): some tools start programs with
 a secret's name set and nothing in it. `rocx dev` names the `.env` in the folder it runs in, when there is one, for its server
-and its SQL check. Without the flag no file is read, a `.env` beside the server neither: a server
+and its SQL check, and listens on the `PORT` it sets (D-230). Without the flag no file is read, a `.env` beside the server neither: a server
 started by a test, by CI or in production has the environment it was given and nothing else, with
 nothing for a harness to turn off. A flag, and no variable, names the file, as a variable would
 reach every server started under it. The lines are dotenv's: `NAME=value`, `export

@@ -186,8 +186,10 @@ Dev := [].{
 	## with routes/ in it, built with its root (`Hosts.root_of!`: its `.rocx`, else the home of this
 	## rocx, `rocx`): rocx build, the server's host
 	## when it changed, the server and the browser's wasm (when the app has pages), all from Roc's
-	## dev backend; served at http://localhost:8080 under --dev, with what follows `--` (and the
-	## environment: DATABASE_URL, PORT). An app without a main.roc gets one, the smallest program,
+	## dev backend; served under --dev, with what follows `--` and the `.env` here (D-098), at
+	## http://localhost:8080, or the port `--port` names, or PORT (the environment's, else the env
+	## file's: D-230). When the settings put the app's own address (ORIGIN, PUBLIC_URL) on this
+	## machine at another port, it says so as it starts. An app without a main.roc gets one, the smallest program,
 	## which is the author's to change after. After each start the app's SQL is checked, as
 	## `rocx check --sql` checks it (D-058), and what that finds is said. With `--android`, each
 	## build is the phone's too, for the dev client (`phone!`, D-063's dev mode); with `--lan`, the
@@ -207,7 +209,7 @@ Dev := [].{
 				$own = $own.append(arg)
 			}
 		}
-		var $port = Env.var!("PORT") ?? "8080"
+		var $port_flag = None
 		var $dirs = []
 		var $android = Bool.False
 		var $lan = Bool.False
@@ -218,7 +220,7 @@ Dev := [].{
 		while $i < $own.len() {
 			arg = $own.get($i) ?? ""
 			if arg == "--port" and $i + 1 < $own.len() {
-				$port = $own.get($i + 1) ?? ""
+				$port_flag = Some($own.get($i + 1) ?? "")
 				$i = $i + 2
 			} else if arg == "--opt" and $i + 1 < $own.len() {
 				$opt = $own.get($i + 1) ?? ""
@@ -241,7 +243,26 @@ Dev := [].{
 				$i = $i + 1
 			}
 		}
-		if $dirs.len() > 1 or $port.is_empty() or !$port.to_utf8().all(|byte| byte >= '0' and byte <= '9') or !["dev", "size", "speed"].contains($opt) {
+		# The `.env` here, if there is one, for the server and the check's (D-098): the server reads
+		# none it isn't given. The port comes from the same settings, so the app's address in them
+		# (ORIGIN, PUBLIC_URL) and the port it is served on agree (D-230).
+		server_flags = $passed.concat(Hosts.env_file!($passed))
+		settings =
+			match Hosts.env_file_named(server_flags) {
+				Some(file) => Hosts.env_settings(Fs.read_or_empty!(file))
+				None => []
+			}
+		setting! = |name| Hosts.setting(Env.var!(name) ?? "", settings, name)
+		port = Hosts.dev_port($port_flag, setting!("PORT"))
+		var $mismatches = []
+		for name in ["ORIGIN", "PUBLIC_URL"] {
+			said = Hosts.port_mismatch(name, setting!(name), port)
+			if !said.is_empty() {
+				$mismatches = $mismatches.append(said)
+			}
+		}
+		mismatches = $mismatches
+		if $dirs.len() > 1 or port.is_empty() or !port.to_utf8().all(|byte| byte >= '0' and byte <= '9') or !["dev", "size", "speed"].contains($opt) {
 			return Dev.fail!(usage)
 		}
 		given = $dirs.first() ?? "."
@@ -284,21 +305,21 @@ Dev := [].{
 			}
 		statics = ["--static", Fs.join([client, "static"])].concat(if (File.exists!(app_static)) ["--static", app_static] else []).concat(phone_static)
 		match phone {
-			On(found) => Dev.phone_connect!(found, $port, $lan)
+			On(found) => Dev.phone_connect!(found, port, $lan)
 			Off => {}
 		}
 		lan_host = if ($lan) ["--host", "0.0.0.0"] else []
-		# The `.env` here, if there is one, for the server and the check's (D-098): the server reads
-		# none it isn't given.
-		server_flags = $passed.concat(Hosts.env_file!($passed))
 		Dev.run!({
 			label: "rocx dev",
 			header!: || {
 				styled = Term.styled!()
 				if styled {
-					Dev.banner!(styled, Fs.basename(dir), $port, $lan, Fs.read_or_empty!(main))
+					Dev.banner!(styled, Fs.basename(dir), port, $lan, Fs.read_or_empty!(main))
 				} else {
 					_ = Stderr.line!("rocx dev: building")
+				}
+				for said in mismatches {
+					_ = Stderr.line!("rocx dev: ${said}")
 				}
 			},
 			base: dir,
@@ -306,7 +327,7 @@ Dev := [].{
 			skip: ["build", "dist", "Generated", "node_modules", "static"],
 			edited!: |path| Dev.app_edit!(path),
 			build!: || Dev.build_app!({ dir, shown, main, client, server, tools, phone, opt: $opt }),
-			serve: Cmd.new(server).args(["--port", $port, "--dev"].concat(lan_host).concat(statics).concat(server_flags)),
+			serve: Cmd.new(server).args(["--port", port, "--dev"].concat(lan_host).concat(statics).concat(server_flags)),
 			started!: ||
 				match phone {
 					On(found) => Dev.phone_publish!(found)

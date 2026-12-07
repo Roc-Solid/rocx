@@ -84,11 +84,11 @@ Help := [].{
 			usage: ["rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--android [--lan]] [-- server options…]"],
 			about: [
 				"The app in `dir` (here by default: a directory with `routes/`) built and served in development mode at http://localhost:8080. Each save builds it again, restarts the server and reloads open pages; a failing build's errors show at their `.rocx` lines while the last good build keeps running. An app without a `main.roc` gets the smallest one. After each start the app's SQL is checked (`rocx check --sql`).",
-				"Development mode adds the stories (`/__rocx/stories`), plugins' development pages (the email package's mailbox) and crashes' messages in 500 answers. At a terminal it opens with the app's address and database, and the places to open under it. A `.env` in the directory it runs in goes to the server and its SQL check (`--env-file .env`); the environment wins, but for an empty variable.",
+				"Development mode adds the stories (`/__rocx/stories`), plugins' development pages (the email package's mailbox) and crashes' messages in 500 answers. At a terminal it opens with the app's address and database, and the places to open under it. A `.env` in the directory it runs in goes to the server and its SQL check (`--env-file .env`); the environment wins, but for an empty variable. Its `PORT` is where it listens too, and when its `ORIGIN` or `PUBLIC_URL` puts the app on this machine at another port, it says so as it starts (D-230).",
 			],
 			options: [
 				[
-					{ flag: "--port N", what: "where it listens (else `PORT`, else 8080)" },
+					{ flag: "--port N", what: "where it listens (else `PORT`, the environment's or the `.env`'s, else 8080)" },
 					{ flag: "--opt L", what: "how hard the compiler works on both programs: dev (seconds, the default), or size or speed, as a release builds them, to try what ships" },
 					{ flag: "--android", what: "each build for Android's dev client too, on an emulator or a phone over USB, which reloads on each save (it needs the Android SDK and NDK; examples/pomodoro runs this way)" },
 					{ flag: "--lan", what: "the server on this network too, and a QR code for a phone on its Wi-Fi" },

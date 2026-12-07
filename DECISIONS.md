@@ -15465,3 +15465,46 @@ file, a brotli copy sent only while it is its file's); test/e2e.test.mjs: a file
 answered as each to requests that take each, their tags, a 304 for each, neither sent once the file
 is edited; test/install.test.mjs: `rocx build` writes both copies of the wasm, start.js and each
 chunk, says what they save, and its server sends brotli to a client that takes it.
+
+## D-230 `rocx dev` listens on the port its `.env` says
+
+**Status.** Current (2026-12-07).
+
+The maintainer asked for it in rocx itself, after an app's development server came up on 8080
+while its `.env` put the app at another port.
+
+**Context.** D-098: `rocx dev` hands the server the folder's `.env` (`--env-file .env`), and the
+server reads its settings from it. But `rocx dev` picked the port it serves on by itself:
+`--port`, else `PORT` from the shell, else 8080, never the `.env`'s `PORT`. An app whose `.env`
+says `PORT=5173` and `ORIGIN=http://localhost:5173` (a port its OAuth callbacks are registered
+for, say) was served on 8080 while it believed it was at 5173: its redirects and sign-ins went to
+a port where nothing listened. One file was the server's settings and not the port's.
+
+**Options.**
+1. As it was; the author passes `--port` to match.
+2. `rocx dev` takes `PORT` from the same settings it hands the server: `--port`, else the
+   environment's `PORT` (an empty one doesn't count, as D-202 has it), else the env file's, else
+   8080.
+3. 2, and a warning as it starts when the app's own address in those settings (`ORIGIN`,
+   `PUBLIC_URL`) is this machine at a port other than the one it serves on.
+
+**Choice.** 3. The port and the server's settings come from one place, and the mismatch that is
+left (an address written for another port, `--port` given against it) is said, not found by
+following a redirect.
+
+**API.** No new flag. `rocx dev`'s port: `--port N`, else `PORT` as the server reads it (the
+environment's when not empty, else the file `--env-file` names: the `.env` here, or one given
+after `--`), else 8080. As it starts, after its banner, a line for each of `ORIGIN` and
+`PUBLIC_URL` that is `http(s)://localhost`, `127.0.0.1`, `[::1]` or `0.0.0.0` at another port
+("ORIGIN is http://localhost:5173, but rocx dev serves on port 8080: … Serve there (rocx dev
+--port 5173, or PORT=5173 in the env file), or change ORIGIN."); another host (a tunnel's) is
+left alone. `Hosts.env_settings` reads the file as `dotenv.rs` does, a quoted value running over
+lines passed over (`rocx dev` reads none such).
+
+**Tested.** rocx-cli's expects: the file named, the settings read (comments, `export`, quotes,
+escapes, a value over lines), the environment's value over the file's unless empty, the port's
+order, and the warning for each kind of address. By hand: an example with `PORT=8765` and
+`ORIGIN=http://localhost:5173` in its `.env` served on 8765 and said so.
+
+**Reversible.** Yes.
+

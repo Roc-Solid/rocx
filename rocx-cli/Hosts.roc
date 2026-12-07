@@ -38,6 +38,123 @@ Hosts := [].{
 	env_file : List(Str), Bool -> List(Str)
 	env_file = |flags, here| if (here and !flags.any(|flag| flag == "--env-file" or flag.starts_with("--env-file="))) ["--env-file", ".env"] else []
 
+	## The file the server's flags name with `--env-file` (`--env-file=` too), if they name one: the
+	## one `env_file!` adds, or the author's own.
+	env_file_named : List(Str) -> [None, Some(Str)]
+	env_file_named = |flags| {
+		var $named = None
+		var $i = 0
+		while $i < flags.len() {
+			flag = flags.get($i) ?? ""
+			if flag == "--env-file" {
+				$named = match flags.get($i + 1) {
+					Ok(path) => Some(path)
+					Err(_) => None
+				}
+				$i = flags.len()
+			} else if flag.starts_with("--env-file=") {
+				$named = Some(flag.drop_prefix("--env-file="))
+				$i = flags.len()
+			} else {
+				$i = $i + 1
+			}
+		}
+		$named
+	}
+
+	## The settings of an env file's text, each name and value, in order, read as the server reads
+	## the file (`dotenv.rs`): `NAME=value` and `export NAME=value`, blank lines and `# comments`
+	## passed over; an unquoted value trimmed, a ` #` and what follows it a comment; a single-quoted
+	## one as it is; a double-quoted one with `\n`, `\r`, `\t`, `\"` and `\\` its escapes. A quoted
+	## value that runs over lines is passed over, lines and all: `rocx dev` reads its own few
+	## settings here (the port, and where the app says it is), none of which does.
+	env_settings : Str -> List({ name : Str, value : Str })
+	env_settings = |text| {
+		var $open = None
+		var $out = []
+		for raw in Text.lines(text) {
+			line = Text.trim(raw)
+			match $open {
+				Some(quote) => {
+					if closed(line, quote) != None {
+						$open = None
+					}
+				}
+				None =>
+					if !(line.is_empty() or line.starts_with("#")) {
+						body = if (line.starts_with("export ")) Text.trim(line.drop_prefix("export ")) else line
+						parts = body.split_on("=")
+						name = Text.trim(parts.first() ?? "")
+						rest = Text.trim(Str.join_with(parts.drop_first(1), "="))
+						if parts.len() > 1 and !name.is_empty() {
+							if rest.starts_with("\"") or rest.starts_with("'") {
+								quote = if (rest.starts_with("\"")) "\"" else "'"
+								match closed(rest.drop_prefix(quote), quote) {
+									Some(value) => {
+										$out = $out.append({ name, value })
+									}
+									None => {
+										$open = Some(quote)
+									}
+								}
+							} else {
+								$out = $out.append({ name, value: Text.trim(rest.split_on(" #").first() ?? "") })
+							}
+						}
+					}
+			}
+		}
+		$out
+	}
+
+	## A setting's value: the environment's (`environment`, "" when unset), unless it is empty, then
+	## the file's last (`settings`), as the server takes them (D-202); "" when neither has one.
+	setting : Str, List({ name : Str, value : Str }), Str -> Str
+	setting = |environment, settings, name|
+		if !environment.is_empty() {
+			environment
+		} else {
+			match settings.find_last(|one| one.name == name) {
+				Ok(found) => found.value
+				Err(_) => ""
+			}
+		}
+
+	## The port `rocx dev` serves on: `--port`'s, else PORT as the server would read it (the
+	## environment's, else the env file's it is given), else 8080. One file for the port and the
+	## server's settings, so the app's own address (ORIGIN, PUBLIC_URL) and the port agree.
+	dev_port : [None, Some(Str)], Str -> Str
+	dev_port = |flag, port|
+		match flag {
+			Some(given) => given
+			None => if (port.is_empty()) "8080" else port
+		}
+
+	## What `rocx dev` says when a setting giving the app's own address (`name`: ORIGIN,
+	## PUBLIC_URL) is this machine at another port than the one it serves on: the app's links,
+	## redirects and sign-ins would lead where nothing listens. "" when it agrees, is unset, or is
+	## another host (a tunnel's, say).
+	port_mismatch : Str, Str, Str -> Str
+	port_mismatch = |name, value, port| {
+		scheme = if (value.starts_with("https://")) "https" else if (value.starts_with("http://")) "http" else ""
+		authority = value.drop_prefix("${scheme}://").split_on("/").first() ?? ""
+		(host, given) =
+			if authority.starts_with("[") {
+				inside = authority.split_on("]")
+				(Str.concat(inside.first() ?? "", "]"), (inside.get(1) ?? "").drop_prefix(":"))
+			} else {
+				halves = authority.split_on(":")
+				(halves.first() ?? "", halves.get(1) ?? "")
+			}
+		local = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].contains(host)
+		at = if (!given.is_empty()) given else if (scheme == "https") "443" else "80"
+		if scheme.is_empty() or !local or at == port {
+			""
+		} else {
+			"${name} is ${value}, but rocx dev serves on port ${port}: the app's links and sign-ins lead to port ${at}. Serve there (rocx dev --port ${at}, or PORT=${at} in the env file), or change ${name}."
+		}
+	}
+
 	## The root an app at `dir` is built with: its `.rocx` (a link to an installed version, or to a
 	## clone), when it has one; else `rocx`, the home of the rocx running (so an app inside the repo,
 	## whose headers reach the platform by `../`, needs none). Not resolved: its paths go through the
@@ -934,6 +1051,31 @@ expect Hosts.env_file([], Bool.True) == ["--env-file", ".env"]
 expect Hosts.env_file(["--debug"], Bool.False) == []
 expect Hosts.env_file(["--env-file", "staging.env"], Bool.True) == []
 expect Hosts.env_file(["--env-file=staging.env"], Bool.True) == []
+expect Hosts.env_file_named(["--debug", "--env-file", ".env"]) == Some(".env")
+expect Hosts.env_file_named(["--env-file=staging.env"]) == Some("staging.env")
+expect Hosts.env_file_named(["--debug"]) == None
+# An env file read as the server reads it: comments, export, quotes; a value running over lines
+# passed over, lines and all.
+expect {
+	text = "# dev\nPORT=5173\nexport ORIGIN = http://localhost:5173 # the app\nKEY='a=b'\nCERT=\"line\nPORT=1\"\nPUBLIC_URL=\"http://x\\\"y\"\nnot a setting\n"
+	Hosts.env_settings(text) == [{ name: "PORT", value: "5173" }, { name: "ORIGIN", value: "http://localhost:5173" }, { name: "KEY", value: "a=b" }, { name: "PUBLIC_URL", value: "http://x\"y" }]
+}
+# The environment's value wins, unless it is empty; the file's last one otherwise.
+expect Hosts.setting("9000", [{ name: "PORT", value: "5173" }], "PORT") == "9000"
+expect Hosts.setting("", [{ name: "PORT", value: "1" }, { name: "PORT", value: "5173" }], "PORT") == "5173"
+expect Hosts.setting("", [], "PORT") == ""
+# --port, else PORT (the environment's or the file's), else 8080.
+expect Hosts.dev_port(Some("3000"), "5173") == "3000"
+expect Hosts.dev_port(None, "5173") == "5173"
+expect Hosts.dev_port(None, "") == "8080"
+# Said when the app's address is this machine at another port; not for a tunnel's, nor when it agrees.
+expect Hosts.port_mismatch("ORIGIN", "http://localhost:5173", "8080").starts_with("ORIGIN is http://localhost:5173, but rocx dev serves on port 8080: the app's links and sign-ins lead to port 5173.")
+expect Hosts.port_mismatch("ORIGIN", "http://localhost:8080/", "8080") == ""
+expect Hosts.port_mismatch("PUBLIC_URL", "http://127.0.0.1:8080", "8080") == ""
+expect Hosts.port_mismatch("PUBLIC_URL", "https://abc.ngrok.app", "8080") == ""
+expect Hosts.port_mismatch("ORIGIN", "", "8080") == ""
+expect Hosts.port_mismatch("ORIGIN", "http://localhost", "8080").contains("lead to port 80.")
+expect Hosts.port_mismatch("ORIGIN", "http://[::1]:3000", "8080").contains("lead to port 3000.")
 expect Hosts.engines_of("app [program] { pf: platform \"x\" }\n\nprogram = App.program({\n\tinit!: |_| Ok({}),\n\tdatabase: Sqlite(\"data/app.db\"),\n})\n") == []
 expect Hosts.engines_of("program = App.program({\n\tdatabase: Turso(\"data/app.db\"),\n})\n") == ["turso"]
 expect Hosts.engines_of("program = App.program({\n\tdatabase: Postgres,\n})\n") == ["postgres"]
@@ -948,3 +1090,32 @@ expect Hosts.full_host(["postgres", "turso", "wasm"])
 expect !Hosts.full_host(["postgres", "turso"])
 expect !Hosts.full_host(["postgres", "turso", "images"])
 expect !Hosts.full_host(["wasm"])
+
+## The value in `text` (what follows an opening `quote`) up to its closing quote, unescaped in
+## double quotes; `None` when the line doesn't close it.
+closed : Str, Str -> [None, Some(Str)]
+closed = |text, quote| {
+	if quote == "'" {
+		parts = text.split_on("'")
+		if (parts.len() > 1) Some(parts.first() ?? "") else None
+	} else {
+		bytes = text.to_utf8()
+		var $value = []
+		var $i = 0
+		var $found = None
+		while $i < bytes.len() and $found == None {
+			byte = bytes.get($i) ?? 0
+			if byte == '\\' and $i + 1 < bytes.len() {
+				next = bytes.get($i + 1) ?? 0
+				$value = $value.append(if (next == 'n') '\n' else if (next == 'r') '\r' else if (next == 't') '\t' else next)
+				$i = $i + 2
+			} else if byte == '"' {
+				$found = Some(Str.from_utf8_lossy($value))
+			} else {
+				$value = $value.append(byte)
+				$i = $i + 1
+			}
+		}
+		$found
+	}
+}
