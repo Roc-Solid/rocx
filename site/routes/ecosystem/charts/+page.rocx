@@ -391,8 +391,8 @@ view! = |_|
 			<p>
 				Prices over time as candles, for a share, a currency or a commodity: each session's open, high, low and
 				close, with its volume or its value under them. Drag the chart (or press ← →) to move along the days, zoom
-				with ＋ − (or ↑ ↓), pick a range from the menu or type its days, and switch to weeks or months; pointing at
-				a bar reads its numbers out. Marks put events on their days, and clicking one picks it.
+				with the wheel where the pointer is (or ↑ ↓), pick a range from the menu, and press D to go by weeks, then
+				months; pointing at a bar reads its numbers out. Marks put events on their days, and clicking one picks it.
 			</p>
 		</NoHydration>
 		<Demo>
@@ -407,6 +407,7 @@ view! = |_|
 						<tr><td><code>{"data! : () => List(Candles.Candle)"}</code></td><td>The sessions, oldest first: <code>{"{ day, open, high, low, close, volume, value }"}</code>, <code>day</code> counted from 1970-01-01 (packages/time's <code>Date.to_days_since_epoch</code>), <code>volume</code> what changed hands and <code>value</code> what it was worth.</td></tr>
 						<tr><td><code>{"marks! : () => List(Candles.Mark)"}</code></td><td>Events on their days, none unless given: <code>{"{ id, day, place, glyph, color, tip }"}</code>. <code>place</code> is <code>Above</code> a bar's high, <code>Below</code> its low, a badge along the plot's <code>Foot</code>, or a dot on the <code>Rail</code> under it; a day with no session goes on the next one's bar.</td></tr>
 						<tr><td><code>{"picked! : () => Str"}</code>, <code>{"pick! : Str => {}"}</code></td><td>The mark picked (its <code>id</code>, ringed), and what clicking one calls.</td></tr>
+						<tr><td><code>{"rules! : () => List(Candles.Rule)"}</code></td><td>Dashed lines down the chart where their days begin, none unless given: <code>{"{ day, label }"}</code>, <code>label</code> a word at the line's top (left out when the lines stand too close to read it). <code>Candles.quarters(from, to)</code> gives each quarter's first day, its year and which of the year's it is.</td></tr>
 						<tr><td><code>label : Str</code></td><td>What the chart shows, for screen readers.</td></tr>
 						<tr><td><code>{"format : (Dec -> Str) ?? Format.short"}</code></td><td>A price as text: the axis and the readout.</td></tr>
 						<tr><td><code>{"format_amount : (Dec -> Str) ?? Format.short"}</code></td><td>A volume or a value as text.</td></tr>
@@ -425,7 +426,7 @@ view! = |_|
 				alone. Unlike the other charts it doesn't glide to new data: a new session just appears. Weeks start on
 				Monday and months on their first day (<code>Candles.bars</code>); <code>Candles</code> has the rest of the
 				arithmetic, for a chart of your own: <code>window</code>, <code>pan</code>, <code>zoom</code>,
-				<code>recent</code>, <code>draw</code>, <code>place</code>, and <code>date</code>, <code>iso</code> and
+				<code>recent</code>, <code>draw</code>, <code>place</code>, <code>rules</code> and <code>quarters</code>, and <code>date</code>, <code>iso</code> and
 				<code>from_iso</code> for its days.
 			</p>
 

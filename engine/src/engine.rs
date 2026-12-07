@@ -65,7 +65,7 @@ pub const MOTION: bool = cfg!(feature = "motion");
 pub const DRAG: bool = cfg!(feature = "drag");
 
 /// Whether a handler is told where the pointer is over its element (the `point` feature:
-/// `on:<event>.point`, D-055).
+/// `on:<event>.point`, D-055), or how far the wheel turned over it (`on:wheel.turn`, D-227).
 pub const POINT: bool = cfg!(feature = "point");
 
 /// Whether `on_frame!`'s handlers run each frame of the display (the `frames` feature, D-142,
@@ -4550,7 +4550,8 @@ fn fill_unordered(
             }
             // `on:pointermove.point`: its handler given where the pointer is
             // over the element, `x,y` in thousandths; a browser measures it and fires `pt:<event>` on
-            // the element alone (the batch's points). A phone has no pointer to say it.
+            // the element alone (the batch's points). `on:wheel.turn` (D-227) is one of these, named
+            // `turn`: the wheel's turn after the place. A phone has no pointer to say either.
             "pt" if !POINT => {
                 with(|engine| left_out(engine, "point", "pointer handlers (on:<event>.point)"))
             }

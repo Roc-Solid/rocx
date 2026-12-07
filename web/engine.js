@@ -1604,6 +1604,7 @@ export class Engine {
 	pointAt(id, name) {
 		const element = this.nodes[id];
 		if (!element || element.nodeType !== 1) return;
+		if (name === "turn") return this.turnAt(id, element);
 		let last = null;
 		let asked = 0;
 		const say = () => {
@@ -1624,6 +1625,40 @@ export class Engine {
 				else asked ||= requestAnimationFrame(say);
 			},
 			{ passive: true },
+		);
+	}
+
+	/** `on:wheel.turn` (D-227): the element's handler (`pt:turn`, on it alone) given how far the
+	 * wheel turned over it since the last frame and where the pointer is, `x,y,dx,dy`: the place in
+	 * thousandths of its box, the turn in whole CSS pixels (a line is 16, a page the element's
+	 * height). The handler has the wheel, so the page doesn't scroll under it. */
+	turnAt(id, element) {
+		let at = null;
+		let dx = 0;
+		let dy = 0;
+		let asked = 0;
+		const say = () => {
+			asked = 0;
+			if (!at || !element.isConnected || this.ids.get(element) !== id) return;
+			const rect = element.getBoundingClientRect();
+			const share = (place, start, size) => (size > 0 ? Math.round(Math.min(Math.max((place - start) / size, 0), 1) * 1000) : 0);
+			const turned = [Math.trunc(dx), Math.trunc(dy)];
+			// What is left of a pixel waits for the next turn: a slow swipe still adds up.
+			dx -= turned[0];
+			dy -= turned[1];
+			if (turned[0] || turned[1]) this.send(id, "pt:turn", `${share(at.x, rect.left, rect.width)},${share(at.y, rect.top, rect.height)},${turned[0]},${turned[1]}`, false);
+		};
+		element.addEventListener(
+			"wheel",
+			(event) => {
+				event.preventDefault();
+				const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight || 800 : 1;
+				dx += event.deltaX * unit;
+				dy += event.deltaY * unit;
+				at = { x: event.clientX, y: event.clientY };
+				asked ||= requestAnimationFrame(say);
+			},
+			{ passive: false },
 		);
 	}
 

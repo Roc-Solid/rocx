@@ -539,6 +539,9 @@ and what is parked, with why.
 
 ### Phones
 
+- **A pinch by touch** (D-227): `on:wheel.turn` is the wheel's alone, so `<CandleChart>` zooms on a
+  phone and a touch screen only by its menu's ranges. Two pointers held and moved apart would be
+  the same `Html.Turn`.
 - **`main.roc` isn't type-checked as a phone builds it** in an app with two or more pages:
   `rocx check` checks the browser's program, which is `paged.roc` there (D-226), so the root with
   the table is checked only as the server's `Generated/Root.roc`, not against the browser's copies

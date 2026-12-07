@@ -254,6 +254,7 @@ view! = |_|
 						<tr><td><code>{"on:keydown.Mod+K={|| …}"}</code></td><td>Runs for that key with exactly those modifier keys held: <code>Shift</code>, <code>Ctrl</code>, <code>Alt</code>, <code>Meta</code>, and <code>Mod</code>, which is ⌘ on macOS and Ctrl elsewhere.</td></tr>
 						<tr><td><code>{"on:click.prevent={|| …}"}</code></td><td>Stops the browser's default first, such as following a link the page takes over.</td></tr>
 						<tr><td><code>{"on:pointermove.point={|p| …}"}</code></td><td>Given where the pointer is over the element, as shares of its width and height.</td></tr>
+						<tr><td><code>{"on:wheel.turn={|turn| …}"}</code></td><td>Given how far the wheel turned over the element, and where the pointer is; the page doesn't scroll under it.</td></tr>
 						<tr><td><code>{"on:drop.data={|items| …}"}</code>, <code>.files</code></td><td>Given what a drop or a paste carries, or its files; <code>on:change.files</code> on a file input gives the files chosen.</td></tr>
 						<tr><td><code>{"on:viewport={|view| …}"}</code></td><td>Runs when the element shows, and each time it scrolls or changes size, given what of it shows.</td></tr>
 						<tr><td><code>{"on:inview={|shown| …}"}</code></td><td>Given whether any of the element is on the screen, then again each time that changes.</td></tr>

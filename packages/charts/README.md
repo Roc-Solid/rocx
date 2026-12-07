@@ -35,11 +35,12 @@ import it as it is (`import charts.Format`).
 | `<DonutChart>` | `data! : () => List(DonutChart.Slice)`, `label`, `format`, `total`, `thickness`, `legend` |
 | `<ScatterChart>` | `data! : () => List(ScatterChart.Dot)`, `label`, `format_x`, `format_y` |
 | `<Heatmap>` | `data! : () => List(List(Dec))`, `rows`, `columns`, `label`, `format` |
-| `<CandleChart>` | `data! : () => List(Candles.Candle)`, `marks!`, `picked!`, `pick!`, `label`, `format`, `format_amount`, `format_change`, `note`, `look`, `words`, `range`, children |
+| `<CandleChart>` | `data! : () => List(Candles.Candle)`, `marks!`, `picked!`, `pick!`, `rules!`, `label`, `format`, `format_amount`, `format_change`, `note`, `look`, `words`, `range`, children |
 
 The arithmetic they draw with, for charts of your own, is `Scale`, `Band`, `Ticks`, `Path`,
 `Format`, `Ease`, `Keys` and `Candles` (sessions as weeks and months, a range moved and zoomed,
-marks on their days, the candles' paths).
+marks on their days, rules where quarters
+begin, the candles' paths).
 
 `<CandleChart>` doesn't glide when its data changes, as the others do: it draws thousands of
 sessions as four paths, and a new one just appears. Its controls' words are English unless
@@ -54,7 +55,8 @@ attributes and the stylesheet. What it can't draw yet (gradients, clipping, a CS
 Neon's glow) is left out. Each frame of a glide sends the whole drawing again, so a glide costs a
 few milliseconds a frame (`native/README.md`).
 
-`<CandleChart>` draws the same way: its candles are four paths, its menu, zoom buttons and marks
-are buttons. Reading a bar by pointing at it and dragging along the days follow the pointer over
-its plot (`on:pointermove.point`), and its width is measured (`on:viewport`); on a phone these are
-untried, and the buttons (‹ › ＋ −) move and zoom it either way.
+`<CandleChart>` draws the same way: its candles are four paths, its range is a menu, and its
+interval's button and marks are buttons. Reading a bar by pointing at it and dragging along the days
+follow the pointer over its plot (`on:pointermove.point`), and its width is measured
+(`on:viewport`); on a phone these are untried. It zooms by the wheel (`on:wheel.turn`) and the
+arrow keys, which a phone has neither of: there the menu's ranges are the zoom, for now.

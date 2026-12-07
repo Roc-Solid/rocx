@@ -178,7 +178,7 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	assert.match(refused(`x = <b on:click />`), /on:click needs \{a handler\}/);
 	assert.match(refused(`x = <b on:click??={a} />`), /takes \{a handler\}/);
 	assert.match(refused(`x = <b on:Click={a} />`), /write on:event=\{a handler\}/);
-	assert.match(refused(`x = <b on:input.blob={a} />`), /takes .value, .checked, .keys, .point, .visible, .data or .files, a key's name \(.Enter, .ArrowUp, .w\) after any modifier keys \(.Shift\+Enter, .Mod\+K\), or .prevent, not .blob/);
+	assert.match(refused(`x = <b on:input.blob={a} />`), /takes .value, .checked, .keys, .point, .turn, .visible, .data or .files, a key's name \(.Enter, .ArrowUp, .w\) after any modifier keys \(.Shift\+Enter, .Mod\+K\), or .prevent, not .blob/);
 	// Key combinations: the modifier keys held, each once, then the key; `.keys` gives them all.
 	assert.equal(component(`x = <input on:keydown.Shift+Enter={send!} on:keydown.Mod+K={open!} on:keydown.Ctrl+Alt+Delete={reset!} on:keyup.Mod+Space={go!} />`), `x = Html.void("input", [Html.on_named_key("keydown", "Shift+Enter", send!), Html.on_named_key("keydown", "Mod+K", open!), Html.on_named_key("keydown", "Ctrl+Alt+Delete", reset!), Html.on_named_key("keyup", "Mod+ ", go!),])`);
 	assert.equal(component(`x = <input on:keydown.keys={pressed!} />`), `x = Html.void("input", [Html.on_keys("keydown", pressed!),])`);
@@ -228,6 +228,9 @@ test("on: a component's handlers are effects, given what the event says", () => 
 	// D-055: where the pointer is, whether the page shows, what a drop carries and its files; what a
 	// drag of an element carries and shows.
 	assert.equal(component(`x = <div on:pointermove.point={moved!} on:drop.data={took!} on:drop.files={kept!} />`), `x = Html.element("div", [Html.on_point("pointermove", moved!), Html.on_data("drop", took!), Html.on_files("drop", kept!),], [])`);
+	// D-227: how far the wheel turned over an element, and where.
+	assert.equal(component(`x = <div on:wheel.turn={turned!} />`), `x = Html.element("div", [Html.on_turn("wheel", turned!),], [])`);
+	assert.match(refused(`x = <div on:scroll.turn={turned!} />`), /\.turn goes with on:wheel/);
 	assert.equal(component(`x = <input type="file" on:change.files={chose!} />`), `x = Html.void("input", [Html.attr_literal("type", "file"), Html.on_files("change", chose!),])`);
 	assert.equal(component(`x = <Document on:visibilitychange.visible={shown!} on:paste.files={pasted!} />`), `x = Html.on_document([Html.on_visible("visibilitychange", shown!), Html.on_files("paste", pasted!),])`);
 	assert.equal(component(`x = <li draggable="true" drag:data={[{ type: "text/plain", value: title }]} drag:image="ghost" />`), `x = Html.element("li", [Html.attr_literal("draggable", "true"), Html.drag_data([{ type: "text/plain", value: title }]), Html.drag_image("ghost"),], [])`);

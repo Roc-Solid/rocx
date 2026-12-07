@@ -641,6 +641,7 @@ view! = |_|
 						<tr><td><code>{"on:inview={|shown| …}"}</code></td><td>Whether any of the element is on the screen (a <code>Bool</code>), once it is on the page, then each time that changes. A fade-in starts by it.</td></tr>
 						<tr><td><code>{"on:passing={|passing| …}"}</code></td><td>How far the element has gone through the screen (<code>Html.Passing</code>: <code>through</code>, from its top coming in at the bottom to its bottom going out at the top; <code>within</code>, while it covers the screen), from 0 to 1, as anything scrolls, at most once a frame. A scroll-told section reads it.</td></tr>
 						<tr><td><code>{"on:pointermove.point={|point| …}"}</code></td><td>Where the pointer is over the element, as fractions of its width and height from 0 to 1 (<code>Html.Point</code>), at most once a frame. Live cursors send this.</td></tr>
+						<tr><td><code>{"on:wheel.turn={|turn| …}"}</code></td><td>How far the wheel turned over the element since the last frame (<code>Html.Turn</code>: <code>dx</code> and <code>dy</code> in CSS pixels, and the pointer's place as <code>x</code> and <code>y</code>, fractions of the element), at most once a frame. The handler has the wheel, so the page doesn't scroll while the pointer is over the element: for what a turn zooms or moves, a chart or a map.</td></tr>
 						<tr><td><code>on:drop.files</code>, <code>on:paste.files</code>, <code>on:change.files</code></td><td>The files dropped, pasted or picked (<a href="#drag">drag and drop</a>).</td></tr>
 					</tbody>
 				</table>

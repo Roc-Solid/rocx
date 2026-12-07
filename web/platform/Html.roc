@@ -52,6 +52,7 @@ Html :: [
 		OnInView(Bool => {}),
 		OnPassing(Html.Passing => {}),
 		OnPoint(Str, Html.Point => {}),
+		OnTurn(Str, Html.Turn => {}),
 		OnData(Str, List(Html.DragItem) => {}),
 		OnFiles(Str, List(Html.File) => {}),
 		DragData(List(Html.DragItem)),
@@ -98,6 +99,12 @@ Html :: [
 	## width and height, from 0 (its left, its top) to 1 (its right, its bottom), to thousandths, so the
 	## same place on a narrow screen and a wide one is the same point. Live cursors send it.
 	Point : { x : Dec, y : Dec }
+
+	## A turn of the wheel over an element (`on:wheel.turn={|turn| …}`): how far it turned since the
+	## last frame, in CSS pixels (`dx` to the right, `dy` down: a mouse's notch is about 100, a
+	## trackpad's swipe many small ones, a pinch `dy` too), and where the pointer is, as an
+	## `Html.Point`'s shares of the element's box (`x`, `y`). A chart zooms and moves by it.
+	Turn : { x : Dec, y : Dec, dx : Dec, dy : Dec }
 
 	## A piece of what a drag carries, by its type (`on:drop.data={|items| …}`): `text/plain`,
 	## `text/uri-list`, `text/html`, or an app's own (`application/x-acme-card+json`), as another page
@@ -478,6 +485,14 @@ Html :: [
 	## animation frame, with the latest place: a pointer that moves 240 times a second runs it 60 times.
 	on_point : Str, (Html.Point => {}) -> Attr
 	on_point = |event, handler| OnPoint(event, handler)
+
+	## A handler given each turn of the wheel over the element (`on:wheel.turn={|turn| …}`, an
+	## `Html.Turn`: how far, and where the pointer is), at most once an animation frame, with the
+	## frame's turns added up. The handler has the wheel: the page doesn't scroll while the pointer
+	## is over the element, so give it to what a turn should move or zoom (a chart, a map), not to a
+	## page's section. A phone has no wheel: nothing runs there.
+	on_turn : Str, (Html.Turn => {}) -> Attr
+	on_turn = |event, handler| OnTurn(event, handler)
 
 	## A handler given whether the page shows (`<Document on:visibilitychange.visible={|shown| …} />`):
 	## false when its tab is hidden (another tab, the window minimised, the screen locked), true when it
@@ -1227,6 +1242,7 @@ attribute! = |tag, attribute|
 		OnInView(handler) => "[\"view\",\"inview\",${keep!(|| handled!(|| handler(Host.event_value!({}) == "true")))}]"
 		OnPassing(handler) => "[\"view\",\"passing\",${keep!(|| handled!(|| handler(passing_of(Host.event_value!({})))))}]"
 		OnPoint(event, handler) => "[\"pt\",${json_str(event)},${keep!(|| handled!(|| handler(point_of(Host.event_value!({})))))}]"
+		OnTurn(_, handler) => "[\"pt\",\"turn\",${keep!(|| handled!(|| handler(turn_of(Host.event_value!({})))))}]"
 		OnData(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(drag_items_of(Host.event_value!({})))))},\".data\"]"
 		OnFiles(event, handler) => "[\"on\",${json_str(event)},${keep!(|| handled!(|| handler(files_of(Host.event_value!({})))))},\".files\"]"
 		DragData(items) => "[\"dd\",\"data\",${json_str(items_json(items))}]"
@@ -1455,6 +1471,18 @@ point_of = |said| {
 }
 
 expect point_of("250,1000") == { x: 0.25, y: 1.0 } and point_of("") == { x: 0.0, y: 0.0 } and point_of("5000,7") == { x: 1.0, y: 0.007 }
+
+## A turn of the wheel, from the runtime's `x,y,dx,dy`: the place in thousandths, the turn in whole
+## pixels (either way).
+turn_of : Str -> Html.Turn
+turn_of = |said| {
+	parts = said.split_on(",")
+	share = |index| U64.min(U64.from_str(parts.get(index) ?? "") ?? 0, 1000).to_dec() / 1000.0
+	turned = |index| (I64.from_str(parts.get(index) ?? "") ?? 0).to_dec()
+	{ x: share(0), y: share(1), dx: turned(2), dy: turned(3) }
+}
+
+expect turn_of("250,1000,-3,120") == { x: 0.25, y: 1.0, dx: -3.0, dy: 120.0 } and turn_of("") == { x: 0.0, y: 0.0, dx: 0.0, dy: 0.0 }
 
 ## What a drag carries, from the runtime's JSON (`[{"type":…,"value":…}]`); none if it isn't that.
 drag_items_of : Str -> List(Html.DragItem)

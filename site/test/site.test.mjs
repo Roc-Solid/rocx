@@ -741,19 +741,26 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	test("charts: the candle chart reads out its last session, goes by week, zooms (its range let go of), and picks a mark", async () => {
+	test("charts: the candle chart reads out its last session, goes by week, zooms by the wheel (its range let go of, its days said), and picks a mark", async () => {
 		const page = await open("/ecosystem/charts");
 		const demo = '[data-demo="chart-candles"]';
 		const readout = `document.querySelector('${demo} .readout').textContent`;
-		const lit = (group) => page.eval(`[...document.querySelectorAll('${demo} [aria-label="${group}"] button[aria-pressed="true"]')].map((button) => button.textContent).join()`);
+		const range = `(() => { const menu = document.querySelector('${demo} select[aria-label="Range"]'); return menu.options[menu.selectedIndex].textContent; })()`;
 		assert.match(await page.eval(readout), /^\d+ [A-Z][a-z]{2} \d{4}/, "the last session, read out");
-		assert.equal(await lit("Range"), "1Y", "a year shown, as the menu says");
-		await page.click(`${demo} [aria-label="Interval"] button:nth-child(2)`);
+		assert.equal(await page.eval(range), "1Y", "a year shown, as the menu says");
+		await page.click(`${demo} .interval`);
 		await page.wait(`${readout}.includes(" – ")`, 5000).catch(() => assert.fail("by week, a bar is a week"));
-		await page.click(`${demo} [aria-label="Zoom in (↑)"]`);
-		await page.wait(`![...document.querySelectorAll('${demo} [aria-label="Range"] button[aria-pressed="true"]')].length`, 5000).catch(() => assert.fail("zoomed, no range of the menu's is lit"));
-		await page.click(`${demo} [aria-label="Range"] button:last-child`);
-		await page.wait(`[...document.querySelectorAll('${demo} [aria-label="Range"] button[aria-pressed="true"]')].map((button) => button.textContent).join() === "All"`, 5000).catch(() => assert.fail("every session, as the menu says"));
+		assert.equal(await page.eval(`document.querySelector('${demo} .interval').textContent`), "W");
+		// A notch of the wheel over the plot zooms in (D-227): the page stays where it is, and the menu
+		// says the days shown.
+		await page.eval(`document.querySelector('${demo} .hit').scrollIntoView({ block: "center" })`);
+		const scrolled = await page.eval("scrollY");
+		const kept = await page.eval(`(() => { const hit = document.querySelector('${demo} .hit'); const box = hit.getBoundingClientRect(); return !hit.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, bubbles: true, cancelable: true })); })()`);
+		assert.ok(kept, "the chart has the wheel: the page doesn't scroll");
+		await page.wait(`/\\d{4} – \\d+ [A-Z][a-z]{2} \\d{4}/.test(${range})`, 5000).catch(() => assert.fail("zoomed, the menu says the days shown"));
+		assert.equal(await page.eval("scrollY"), scrolled);
+		await page.eval(`(() => { const menu = document.querySelector('${demo} select[aria-label="Range"]'); menu.value = String(menu.options.length - 2); menu.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+		await page.wait(`${range} === "All"`, 5000).catch(() => assert.fail("every session, as the menu says"));
 		const foot = await page.eval(`(() => { const mark = document.querySelector('${demo} .mark.foot'); mark.scrollIntoView({ block: "center" }); const box = mark.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return { tip: mark.title, on: hit === mark, hit: hit?.className ?? "" }; })()`);
 		assert.ok(foot.on, `the dividend's mark is on top where it is drawn (${foot.hit} is)`);
 		await page.click(`${demo} .mark.foot`);

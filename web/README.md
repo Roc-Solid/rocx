@@ -136,7 +136,7 @@ Both are made with only what the app uses (D-087's way, on the engine since D-15
 - **The engine's features.** Nine parts of the engine are cargo features (`engine/Cargo.toml`, passed
   on by `web/host/Cargo.toml`): `nav` (navigating in place), `live` (`listen!` and channels),
   `motion` (transitions and glides), `drag` (a drag's data and image), `point`
-  (`on:<event>.point`), `frames` (`on_frame!`), `forms` (a form's submit sent by the engine), `files`
+  (`on:<event>.point`, `on:wheel.turn`), `frames` (`on_frame!`), `forms` (a form's submit sent by the engine), `files`
   (file inputs, `fileOf`, multipart) and `templates` (a list's rows as copies of a template).
   `Static.features!` reads the browser's copy of the app's code and its packages' folders for the
   words each is written with (`Html.transition`, `subscribe!`, a `"form"`, more than one page…), and
@@ -211,7 +211,7 @@ Attributes are arrays, their kind first:
 | `on` | `Html.on`, `on_value`, `on_checked` (and `on_visible`, written as one), `on_named_key` (a fourth item: the key, `"Shift+Enter"`), `on_data` (`".data"`), `on_files` (`".files"`) |
 | `onk` | `Html.on_keys` (a fourth item, `"keys"`) |
 | `onp` | `Html.on_prevent`: `on:click.prevent` |
-| `view`, `pt` | `Html.on_viewport`, `Html.on_point` |
+| `view`, `pt` | `Html.on_viewport`, `Html.on_point`, `Html.on_turn` (as the event `turn`) |
 | `dd`, `ddo` | `Html.drag_data`, `Html.drag_image`, and their computed forms |
 | `k`, `ko` | `Html.key`, `Html.key_of` |
 | `tr`, `tro` | `Html.transition`, `Html.transition_of` |
@@ -1591,6 +1591,17 @@ builds or patches) get the base, as the static export gives the server's.
   `y`, 0 to 1, to thousandths). A move (`pointermove`, `mousemove`, `touchmove`) runs it at most
   once an animation frame, with the latest place. On `<Document>` and `<Window>`, shares of the
   viewport.
+- `on:wheel.turn` (`Html.on_turn`, D-227) gives an `Html.Turn`: how far the wheel turned over the
+  element since the last frame, in CSS pixels (`dx` to the right, `dy` down; a mouse's notch is
+  about 100, a trackpad's swipe many small ones, a pinch `dy`), and where the pointer is (`x`, `y`,
+  shares of the element's box as a point's). At most once an animation frame, the frame's turns
+  added up. The handler has the wheel: the page doesn't scroll while the pointer is over the
+  element, so it belongs on what a turn moves or zooms (a chart, a map). A phone has no wheel, and
+  nothing runs there.
+
+  ```roc
+  <div class="plot" on:wheel.turn={|turn| if turn.dy < 0.0 zoom_in!(turn.x) else zoom_out!(turn.x)}>…</div>
+  ```
 - `on:visibilitychange.visible` (`Html.on_visible`) gives whether the page shows
   (`document.visibilityState` isn't `hidden`).
 

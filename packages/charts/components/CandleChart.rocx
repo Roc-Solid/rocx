@@ -5,10 +5,13 @@ import charts.Format
 
 ## Prices over time as candles: each session (or each week's, or each month's) open, high, low and
 ## close, green where it rose and red where it fell, with its volume or its value under them. A menu
-## picks how much is shown (a month to everything) and two fields the days themselves; dragging the
-## chart (or ← →) moves along the days, ＋ − (or ↑ ↓) zoom, and pointing at a bar reads its numbers
-## out. Marks put events on their days (`marks!`): over a bar, under it, or along the plot's foot;
-## clicking one picks it (`pick!`), and the one `picked!` says is ringed.
+## picks how much is shown (a month to everything), and says which days are once the chart has been
+## zoomed; a button goes from days to weeks to months and back. Dragging the chart (or ← →, or the
+## wheel turned sideways) moves along the days, the wheel (or ↑ ↓) zooms where the pointer is, and
+## pointing at a bar reads its numbers out. Marks put events on their days (`marks!`): over a bar, under it, or along the plot's foot;
+## clicking one picks it (`pick!`), and the one `picked!` says is ringed. Rules (`rules!`) are dashed
+## lines down the chart where their days begin, each with a word at its top: `Candles.quarters`
+## gives the quarters' first days.
 ##
 ## A page of thousands of sessions draws fast: the candles are four paths, so a frame of a drag
 ## rewrites four attributes. The chart doesn't glide when its data changes, as the others do: a new
@@ -31,13 +34,6 @@ CandleChart := [].{
 		range : Str,
 		interval : Str,
 		lower : Str,
-		from : Str,
-		to : Str,
-		zoom : Str,
-		zoom_in : Str,
-		zoom_out : Str,
-		earlier : Str,
-		later : Str,
 		open : Str,
 		high : Str,
 		low : Str,
@@ -56,20 +52,13 @@ CandleChart := [].{
 		range: "Range",
 		interval: "Interval",
 		lower: "Under the chart",
-		from: "From",
-		to: "To",
-		zoom: "Zoom",
-		zoom_in: "Zoom in (↑)",
-		zoom_out: "Zoom out (↓)",
-		earlier: "Earlier (←)",
-		later: "Later (→)",
 		open: "O",
 		high: "H",
 		low: "L",
 		close: "C",
 		volume: "Volume",
 		value: "Value",
-		keys: "Chart: ← → move, ↑ ↓ zoom",
+		keys: "Chart: ← → move, ↑ ↓ or the wheel zoom",
 		empty: "No sessions",
 	}
 
@@ -78,6 +67,7 @@ CandleChart := [].{
 		marks! : (() => List(Candles.Mark)) ?? no_marks!,
 		picked! : (() => Str) ?? none_picked!,
 		pick! : (Str => {}) ?? ignore!,
+		rules! : (() => List(Candles.Rule)) ?? no_rules!,
 		label : Str,
 		format : (Dec -> Str) ?? Format.short,
 		format_amount : (Dec -> Str) ?? Format.short,
@@ -90,7 +80,7 @@ CandleChart := [].{
 	}
 
 	view! : CandleChart.Props => Html
-	view! = |{ data!, marks!, picked!, pick!, label, format, format_amount, format_change, note, look, words, range, children }| {
+	view! = |{ data!, marks!, picked!, pick!, rules!, label, format, format_amount, format_change, note, look, words, range, children }| {
 		(interval!, set_interval!) = create_signal!(daily)
 		(shown_days!, set_shown_days!) = create_signal!(untrack!(|| Candles.recent(data!(), range)))
 		# The range picked from the menu, by its place: kept while the chart moves along the days (as
@@ -100,11 +90,14 @@ CandleChart := [].{
 		(width!, set_width!) = create_signal!(960.0)
 		(hover!, set_hover!) = create_signal!(nothing)
 		(drag!, set_drag!) = create_signal!(no_drag)
+		# What a sideways turn of the wheel has left over, short of a bar's width.
+		(carried!, set_carried!) = create_signal!(0.0)
 		bars! = create_memo!(|| Candles.bars(data!(), interval!()))
 		shown! = create_memo!(|| Candles.shown(bars!(), shown_days!()))
 		frame! = create_memo!(|| Candles.layout(width!()))
 		drawing! = create_memo!(|| Candles.draw(shown!(), frame!(), { lower: lower!(), format: format, look: look }))
 		placed! = create_memo!(|| Candles.place(shown!(), marks!(), frame!(), drawing!()))
+		ruled! = create_memo!(|| Candles.rules(shown!(), rules!(), frame!(), drawing!().slot))
 		# The bar read out: the one pointed at, else the last shown.
 		read! = create_memo!(
 			|| {
@@ -129,10 +122,11 @@ CandleChart := [].{
 			set_preset!(Ok(at))
 			set_shown_days!(Candles.recent(data!(), days))
 		}
-		typed! = |days| {
-			set_preset!(Err(None))
-			set_shown_days!(days)
-		}
+		chosen! = |text|
+			match U64.from_str(text) {
+				Ok(at) => choose!(at, Candles.ranges.get(at) ?? 0)
+				Err(_) => {}
+			}
 		moved! = |point| {
 			count = shown!().len()
 			set_hover!(Ok(Candles.index_at(point.x, count)))
@@ -157,29 +151,38 @@ CandleChart := [].{
 			set_preset!(Err(None))
 			set_shown_days!(Candles.zoom(bars!(), shown_days!(), factor, around))
 		}
+		# The wheel: up and down zoom where the pointer is (a bar at least each time, so a slow swipe
+		# zooms too), sideways moves along the days.
+		turned! = |turn| {
+			count = shown!().len()
+			set_hover!(Ok(Candles.index_at(turn.x, count)))
+			if Dec.abs(turn.dx) > Dec.abs(turn.dy) {
+				slot = Dec.max(1.0, drawing!().slot)
+				along = untrack!(carried!) + turn.dx
+				by = if (along < 0.0) -((-along / slot).floor().to_i64_wrap()) else (along / slot).floor().to_i64_wrap()
+				set_carried!(along - by.to_dec() * slot)
+				if by != 0 {
+					set_shown_days!(Candles.pan(bars!(), shown_days!(), by))
+				}
+			} else if turn.dy != 0.0 {
+				across = I64.max(1, count.to_i64_wrap())
+				scaled = (across.to_dec() * (1.0 + Dec.max(-0.5, Dec.min(1.0, turn.dy / 400.0)))).round().to_i64_wrap()
+				wanted = if (scaled == across) across + (if (turn.dy > 0.0) 1 else -1) else scaled
+				set_preset!(Err(None))
+				set_shown_days!(Candles.zoom(bars!(), shown_days!(), wanted.to_dec() / across.to_dec(), turn.x))
+			}
+		}
 		<figure class="candle-chart" on:viewport={|seen| if seen.width > 0 set_width!(seen.width.to_dec()) else {}}>
 			<div class="controls">
-				<div class="group" role="group" aria-label={words.range}>
-					{...List.map2(words.ranges, Candles.ranges, |name, days| (name, days)).map_with_index(|(name, days), at|
-						<button key={name} type="button" class:on={preset!() == Ok(at)} aria-pressed={if (preset!() == Ok(at)) "true" else "false"} on:click={|| choose!(at, days)}>{name}</button>
+				<select aria-label={words.range} on:change.value={chosen!}>
+					{if preset!() == Err(None) {
+						<option value="" selected={Bool.True}>{"${CandleChart.day_text(words, shown_days!().0)} – ${CandleChart.day_text(words, shown_days!().1)}"}</option>
+					}}
+					{...words.ranges.map_with_index(|name, at|
+						<option key={name} value={at.to_str()} selected={preset!() == Ok(at)}>{name}</option>
 					)}
-				</div>
-				<span class="dates">
-					<input type="date" aria-label={words.from} value={Candles.iso(shown_days!().0)} on:change.value={|text| match Candles.from_iso(text) { Ok(chosen) => typed!((chosen, shown_days!().1)), Err(_) => {} }} />
-					<span aria-hidden="true">–</span>
-					<input type="date" aria-label={words.to} value={Candles.iso(shown_days!().1)} on:change.value={|text| match Candles.from_iso(text) { Ok(chosen) => typed!((shown_days!().0, chosen)), Err(_) => {} }} />
-				</span>
-				<div class="group" role="group" aria-label={words.zoom}>
-					<button type="button" title={words.zoom_in} aria-label={words.zoom_in} on:click={|| zoom!(0.5)}>＋</button>
-					<button type="button" title={words.zoom_out} aria-label={words.zoom_out} on:click={|| zoom!(2.0)}>−</button>
-					<button type="button" title={words.earlier} aria-label={words.earlier} on:click={|| pan!(-1)}>‹</button>
-					<button type="button" title={words.later} aria-label={words.later} on:click={|| pan!(1)}>›</button>
-				</div>
-				<div class="group" role="group" aria-label={words.interval}>
-					{...List.map2(words.intervals, intervals, |name, each| (name, each)).map(|(name, each)|
-						<button key={name} type="button" class:on={interval!() == each} aria-pressed={if (interval!() == each) "true" else "false"} on:click={|| set_interval!(each)}>{name}</button>
-					)}
-				</div>
+				</select>
+				<button type="button" class="interval" title={words.interval} aria-label={"${words.interval}: ${interval_name(words, interval!())}"} on:click={|| set_interval!(next_interval(interval!()))}>{interval_name(words, interval!())}</button>
 				{...children}
 			</div>
 			<p class="readout" aria-live="polite">
@@ -226,6 +229,12 @@ CandleChart := [].{
 						)}
 						<text class="lower-max" x={Format.coord(frame!().left - 8.0)} y={Format.coord(frame!().lower_top + 4.0)} dy="0.32em">{format_amount(drawing!().lower_max)}</text>
 					</g>
+					<path class="rule" aria-hidden="true" d={ruled!().path} />
+					<g class="rule-words" aria-hidden="true">
+						{...ruled!().labels.map(|rule|
+							<text key={rule.day} x={Format.coord(rule.x + 4.0)} y={Format.coord(frame!().top + 8.0)}>{rule.label}</text>
+						)}
+					</g>
 					<path class="lower up" d={drawing!().lower_up} />
 					<path class="lower down" d={drawing!().lower_down} />
 					<path class="wick up" d={drawing!().up_wicks} />
@@ -244,6 +253,7 @@ CandleChart := [].{
 					style:height={share(frame!().lower_bottom - frame!().top, frame!().height)}
 					on:pointermove.point={moved!}
 					on:pointerdown.point={|point| set_drag!(Ok({ x: point.x, range: shown_days!() }))}
+					on:wheel.turn={turned!}
 					on:pointerup={|| set_drag!(no_drag)}
 					on:pointerleave={|| {
 						set_drag!(no_drag)
@@ -311,6 +321,10 @@ CandleChart := [].{
 		<CandleChart data!={|| story_candles} label="A made-up share's price" marks!={|| story_marks} />
 	</story>
 
+	<story name="Quarters ruled">
+		<CandleChart data!={|| story_candles} label="A made-up share's price" rules!={|| story_rules} />
+	</story>
+
 	<story name="Everything, by week">
 		<CandleChart data!={|| story_candles} label="A made-up share's price" range={0} />
 	</story>
@@ -367,21 +381,24 @@ CandleChart := [].{
 			font-weight: 600;
 		}
 
-		.dates {
-			display: inline-flex;
-			gap: 0.3rem;
-			align-items: center;
-			font-size: 0.82rem;
-		}
-
-		.dates input {
+		.controls select, .interval {
 			font: inherit;
 			font-size: 0.82rem;
-			padding: 0.2rem 0.35rem;
+			padding: 0.28rem 0.5rem;
 			border: 1px solid var(--grid);
-			border-radius: 6px;
+			border-radius: 7px;
 			background: transparent;
 			color: inherit;
+			cursor: pointer;
+		}
+
+		.interval {
+			min-width: 2.2em;
+			font-weight: 600;
+		}
+
+		.interval:hover {
+			background: color-mix(in srgb, currentColor 6%, transparent);
 		}
 
 		.readout {
@@ -436,6 +453,17 @@ CandleChart := [].{
 
 		.grid .lower-max {
 			text-anchor: end;
+		}
+
+		.rule {
+			fill: none;
+			stroke: var(--chart-rule, color-mix(in srgb, currentColor 42%, transparent));
+			stroke-dasharray: 2 4;
+		}
+
+		.rule-words text {
+			fill: var(--muted);
+			font-size: 10px;
 		}
 
 		.wick {
@@ -552,8 +580,23 @@ CandleChart := [].{
 daily : Candles.Interval
 daily = Day
 
-intervals : List(Candles.Interval)
-intervals = [Day, Week, Month]
+## The interval after one, around: days, weeks, months, days.
+next_interval : Candles.Interval -> Candles.Interval
+next_interval = |interval|
+	match interval {
+		Day => Week
+		Week => Month
+		Month => Day
+	}
+
+## An interval's name among the words: `intervals` names a day, a week and a month.
+interval_name : CandleChart.Words, Candles.Interval -> Str
+interval_name = |words, interval|
+	match interval {
+		Day => words.intervals.get(0) ?? "D"
+		Week => words.intervals.get(1) ?? "W"
+		Month => words.intervals.get(2) ?? "M"
+	}
 
 volume : Candles.Lower
 volume = Volume
@@ -569,6 +612,9 @@ no_drag = Err(None)
 
 no_marks! : () => List(Candles.Mark)
 no_marks! = || []
+
+no_rules! : () => List(Candles.Rule)
+no_rules! = || []
 
 none_picked! : () => Str
 none_picked! = || ""
@@ -631,3 +677,7 @@ story_marks = [
 	{ id: "dividend", day: 20_560, place: Foot, glyph: "D", color: "#d89b1c", tip: "A dividend" },
 	{ id: "report", day: 20_520, place: Rail, glyph: "", color: "#2f6fd6", tip: "A report" },
 ]
+
+## The quarters of the stories' two years, each named "Q1" to "Q4".
+story_rules : List(Candles.Rule)
+story_rules = Candles.quarters(20_090, 20_590).map(|each| { day: each.day, label: "Q${each.quarter.to_str()}" })

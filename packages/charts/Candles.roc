@@ -3,7 +3,8 @@ import Ticks
 
 ## The arithmetic of a candlestick chart (`<CandleChart>`): sessions put together into weeks or
 ## months (`bars`), the bars a range of days shows (`window`), a range moved (`pan`) and zoomed
-## (`zoom`), marks placed on their bars (`place`), and the drawing: the candles' bodies and wicks
+## (`zoom`), marks placed on their bars (`place`), rules down the chart where a day begins (`rules`;
+## `quarters` gives each quarter's first day), and the drawing: the candles' bodies and wicks
 ## as four SVG paths, so a frame of a drag rewrites four attributes rather than thousands of
 ## elements, the volume or value under them, and the axes' ticks. Days are counted from
 ## 1970-01-01 (`day`), as packages/time's `Date.to_days_since_epoch` counts them; `date` turns one
@@ -360,6 +361,76 @@ Candles := [].{
 		$out
 	}
 
+	## A rule: a line down the chart where a day begins (a quarter's first, say), with a word at its
+	## top ("Q1", or "" for none).
+	Rule : { day : I64, label : Str }
+
+	## The rules on the bars shown: their lines as one SVG path, each at the left edge of the bar its
+	## day falls in (a day with no session, of the next bar), and their words where they go. One rule
+	## a bar: of two on the same one, the first. Words are left out when the rules stand too close to
+	## read them; rules on days before the bars shown, or after them, are left out whole.
+	rules : List(Candles.Bar), List(Candles.Rule), Candles.Layout, Dec -> { path : Str, labels : List({ x : Dec, day : I64, label : Str }) }
+	rules = |visible, given, frame, slot| {
+		var $path = []
+		var $labels = []
+		var $at = 0.U64
+		var $last = Err(None)
+		var $crowded = Bool.False
+		for rule in given.sort_with(|a, b| I64.order_relative_to(a.day, b.day)) {
+			var $looking = Bool.True
+			while $looking {
+				match visible.get($at) {
+					Ok(bar) if bar.last < rule.day => {
+						$at = $at + 1
+					}
+					_ => {
+						$looking = Bool.False
+					}
+				}
+			}
+			match visible.get($at) {
+				Ok(bar) if (bar.day <= rule.day or $at > 0) and $last != Ok($at) => {
+					x = frame.left + $at.to_dec() * slot
+					match $last {
+						Ok(before) if ($at - before).to_dec() * slot < 44.0 => {
+							$crowded = Bool.True
+						}
+						_ => {}
+					}
+					$last = Ok($at)
+					$path = $path.append("M${Format.coord(x)} ${Format.coord(frame.top)}V${Format.coord(frame.lower_bottom)}")
+					if !rule.label.is_empty() {
+						$labels = $labels.append({ x: x, day: rule.day, label: rule.label })
+					}
+				}
+				_ => {}
+			}
+		}
+		{ path: Str.join_with($path, ""), labels: if ($crowded) [] else $labels }
+	}
+
+	## The quarters that begin from `from` to `to` (both in): each one's first day, its year, and
+	## which of the year's it is (1 to 4). For `rules`: a chart's quarters marked.
+	quarters : I64, I64 -> List({ day : I64, year : I64, quarter : I64 })
+	quarters = |from, to| {
+		start = Candles.date(from)
+		var $out = []
+		var $count = start.year * 4 + (start.month - 1) // 3
+		var $going = Bool.True
+		while $going {
+			year = $count // 4
+			quarter = $count % 4 + 1
+			day = civil(year, quarter * 3 - 2, 1)
+			if day > to {
+				$going = Bool.False
+			} else if day >= from {
+				$out = $out.append({ day: day, year: year, quarter: quarter })
+			}
+			$count = $count + 1
+		}
+		$out
+	}
+
 	## A day as ISO 8601 writes it, as `<input type="date">` takes it: "2026-12-04".
 	iso : I64 -> Str
 	iso = |days| {
@@ -373,15 +444,7 @@ Candles := [].{
 		match text.split_on("-") {
 			[y, m, d] =>
 				match (I64.from_str(y), I64.from_str(m), I64.from_str(d)) {
-					(Ok(year), Ok(month), Ok(day)) if month >= 1 and month <= 12 and day >= 1 and day <= 31 => {
-						# Howard Hinnant's days_from_civil, the other way from `date`.
-						shifted = if (month <= 2) year - 1 else year
-						era = (if (shifted >= 0) shifted else shifted - 399) // 400
-						of_era = shifted - era * 400
-						of_year = (153 * (if (month > 2) month - 3 else month + 9) + 2) // 5 + day - 1
-						of_cycle = of_era * 365 + of_era // 4 - of_era // 100 + of_year
-						Ok(era * 146_097 + of_cycle - 719_468)
-					}
+					(Ok(year), Ok(month), Ok(day)) if month >= 1 and month <= 12 and day >= 1 and day <= 31 => Ok(civil(year, month, day))
 					_ => Err(BadDay)
 				}
 			_ => Err(BadDay)
@@ -400,6 +463,18 @@ Candles := [].{
 		month = if (from_march < 10) from_march + 3 else from_march - 9
 		{ year: year_of_era + era * 400 + (if (month <= 2) 1 else 0), month: month, day: of_year - (153 * from_march + 2) // 5 + 1 }
 	}
+}
+
+## The day a year, a month (1 to 12) and a day of it name, the other way from `Candles.date`: Howard
+## Hinnant's days_from_civil.
+civil : I64, I64, I64 -> I64
+civil = |year, month, day| {
+	shifted = if (month <= 2) year - 1 else year
+	era = (if (shifted >= 0) shifted else shifted - 399) // 400
+	of_era = shifted - era * 400
+	of_year = (153 * (if (month > 2) month - 3 else month + 9) + 2) // 5 + day - 1
+	of_cycle = of_era * 365 + of_era // 4 - of_era // 100 + of_year
+	era * 146_097 + of_cycle - 719_468
 }
 
 ## Two digits, with a zero before one.
@@ -481,4 +556,28 @@ expect {
 	steps = Candles.draw(Candles.bars(pair, Day), frame, { lower: Volume, format: |x| Format.num(x, 0), look: Steps })
 	# Two bars 100 wide: the first at its close across the first slot, then up to the second's and across it.
 	steps.up == "" and steps.up_wicks == "" and steps.line.starts_with("M100 ") and steps.line.contains("H200V") and steps.line.ends_with("H300")
+}
+
+# 2026-10-01 is day 20_727: the one quarter that begins in the last months of 2026.
+expect Candles.quarters(20_700, 20_800) == [{ day: 20_727, year: 2026, quarter: 4 }]
+expect Candles.quarters(20_727, 20_727).len() == 1
+expect Candles.quarters(20_728, 20_800) == []
+expect Candles.quarters(20_454, 20_800).map(|each| each.quarter) == [1, 2, 3, 4]
+
+expect {
+	bars = Candles.bars(sample, Day)
+	frame = Candles.layout(1000.0)
+	slot = (frame.right - frame.left) / 4.0
+	# A Sunday's rule stands at the left of Monday's bar, the third; one before the bars is left out,
+	# and so is a second on the same bar.
+	made = Candles.rules(bars, [{ day: 20_793, label: "Q" }, { day: 20_792, label: "P" }, { day: 20_700, label: "old" }], frame, slot)
+	made.path == "M${Format.coord(frame.left + 2.0 * slot)} ${Format.coord(frame.top)}V${Format.coord(frame.lower_bottom)}" and made.labels.map(|each| each.label) == ["P"]
+}
+
+expect {
+	bars = Candles.bars(sample, Day)
+	frame = Candles.layout(200.0)
+	# Rules a few pixels apart keep their lines and lose their words.
+	made = Candles.rules(bars, [{ day: 20_790, label: "a" }, { day: 20_791, label: "b" }], frame, 15.0)
+	made.labels == [] and made.path.contains("V") and !made.path.is_empty()
 }

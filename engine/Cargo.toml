@@ -26,7 +26,8 @@ nav = []
 motion = []
 # A drag's data and image (`drag:data`, `drag:image`, D-055, engine.rs's `DRAG`).
 drag = []
-# A handler told where the pointer is over its element (`on:<event>.point`, D-055).
+# A handler told where the pointer is over its element (`on:<event>.point`, D-055), or how far the
+# wheel turned over it (`on:wheel.turn`, D-227).
 point = []
 # `on_frame!`'s handlers, each frame of the display (D-142, D-183).
 frames = []

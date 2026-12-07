@@ -15268,3 +15268,69 @@ navigation; a late call, forced, reported and not waited for. The conformance su
 (`just conformance --check`), unchanged for the phones and the server's render. `just examples`
 and `just examples-release` for every example; test/install.test.mjs for a release's `rocx build`
 and its gzip copies; the static copy under a base (`/rocx/`), as files alone.
+
+## D-227 A handler is told how far the wheel turned: `on:wheel.turn`
+
+**Status.** Current (2026-12-07).
+
+Asked for by the maintainer through `<CandleChart>`: its date fields and zoom buttons go, and the
+wheel zooms the chart instead.
+
+**Context.** A handler could run on `wheel` (`on:wheel={…}`), but learned nothing of the turn, and
+the page scrolled under it all the same: every listener the engine adds is the document's, and
+passive where the browser makes it so. A chart or a map that zooms by the wheel needs how far it
+turned, where the pointer is (to zoom there), and the page held still. packages/charts has no
+script of its own, and a script for this one event would be a second way to hear events.
+
+**Options.**
+
+```roc
+# (a) A modifier of its own, as `.point` is: the turn and the place together.
+<div on:wheel.turn={|turn| zoom!(turn.dy, turn.x)}>…</div>
+# Html.Turn : { x : Dec, y : Dec, dx : Dec, dy : Dec }
+
+# (b) `.point` on `wheel`, with the turn added to Html.Point.
+<div on:wheel.point={|point| zoom!(point.dy, point.x)}>…</div>
+
+# (c) A script in the package (`static/`), which listens and calls back through a custom event.
+```
+
+(b) gives every pointer handler two fields that are zero for all but one event, and can't say
+that this one event stops the page's scroll while the others don't. (c) is a script for what
+every app with a chart or a map needs.
+
+**Choice.** (a).
+
+- **`on:wheel.turn={|turn| …}`** (`Html.on_turn`, `Html.Turn`): `dx` and `dy` are how far the
+  wheel turned since the last frame, in CSS pixels (right and down positive; lines count 16 each,
+  pages the element's height; a pinch on a trackpad is the browser's `wheel` with `dy`). `x` and
+  `y` are the pointer's place as `Html.Point`'s shares of the element's box. At most once an
+  animation frame, the frame's turns added up; what is left of a pixel waits for the next.
+- **The handler has the wheel.** The listener is on the element, not passive, and prevents the
+  default: the page doesn't scroll while the pointer is over the element. That is what a chart or
+  a map wants, and why `.turn` isn't for a page's section.
+- `.turn` goes with `on:wheel` alone; the transpiler refuses it on another event.
+- **In the engine** it is one of the pointer handlers (`["pt","turn",runner]`, the `point`
+  feature, which `Html.on_turn` in an app's code now turns on too): the engine lists the element
+  among the batch's points, and web/engine.js's `turnAt` listens and fires `pt:turn` on it. The
+  engine's Rust is unchanged but for comments.
+- **`<CandleChart>`** uses it: the wheel up and down zooms where the pointer is, sideways moves
+  along the days. Its controls are a menu of ranges (which says the days shown once the chart has
+  been zoomed) and one button that goes from days to weeks to months; the date fields and the
+  ＋ − ‹ › buttons are gone, with their words in `CandleChart.Words`. `rules!` puts dashed lines
+  where days begin (`Candles.Rule`), and `Candles.quarters` gives the quarters' first days.
+
+**Costs.** A page can't be scrolled by the wheel while the pointer is over such an element; a
+tall chart on a short screen is scrolled from beside it. Keyboard and touch scrolling are
+untouched.
+
+**Not in it.** A phone: it has no wheel, and nothing runs there (as `.point`). A pinch by touch
+(two pointers), which would be the phone's and a touch screen's zoom: TODO.md. Choosing whether
+the page may scroll too (a modifier key held, say).
+
+**Reversible:** yes: the modifier and `turnAt` come out, and a chart goes back to buttons.
+
+**Tests.** `Html.roc`'s `expect` (`turn_of`); test/transpile.test.mjs (what `on:wheel.turn` is
+written as, and that another event refuses it); site/test/site.test.mjs's candle chart, in both
+engines: a notch of the wheel over the plot zooms, the menu says the days shown, and the page
+stays where it is. packages/charts/Candles.roc's `expect`s for `rules` and `quarters`.

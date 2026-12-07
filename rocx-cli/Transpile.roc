@@ -162,7 +162,7 @@ Transpile := [].{
 
 	## A component's handlers: `on:event={handler!}` runs an effect; `on:event.value={…}` and the others
 	## give it what the event says (`.keys`: the key and the modifier keys held; `.point`: where the
-	## pointer is over the element; `.visible`: whether the page shows; `.data` and `.files`: what a
+	## pointer is over the element; `.turn`: how far the wheel turned over it; `.visible`: whether the page shows; `.data` and `.files`: what a
 	## drop or a paste carries, and a file input's files); `on:event.prevent={…}` takes over what the
 	## browser would do.
 	handler_fn : Str -> [Some(Str), None]
@@ -179,6 +179,8 @@ Transpile := [].{
 			Some("on_prevent")
 		} else if takes == "point" {
 			Some("on_point")
+		} else if takes == "turn" {
+			Some("on_turn")
 		} else if takes == "visible" {
 			Some("on_visible")
 		} else if takes == "data" {
@@ -2483,7 +2485,7 @@ Transpile := [].{
 	is_handler_part : Part -> Bool
 	is_handler_part = |part|
 		match part {
-			Item(code) => ["Html.on(", "Html.on_value(", "Html.on_checked(", "Html.on_key(", "Html.on_keys(", "Html.on_named_key(", "Html.on_prevent(", "Html.on_point(", "Html.on_visible(", "Html.on_data(", "Html.on_files("].any(|prefix| code.starts_with(prefix))
+			Item(code) => ["Html.on(", "Html.on_value(", "Html.on_checked(", "Html.on_key(", "Html.on_keys(", "Html.on_named_key(", "Html.on_prevent(", "Html.on_point(", "Html.on_turn(", "Html.on_visible(", "Html.on_data(", "Html.on_files("].any(|prefix| code.starts_with(prefix))
 			Line(_) => Bool.True
 			Fn(_) => Bool.False
 		}
@@ -3027,6 +3029,8 @@ Transpile := [].{
 					Err(Transpile.fail(cfg, "${attr}: write on:${event}.keys={|keys| …}, which gets the key (keys.key) and the modifier keys held", name_start))
 				} else if takes == "visible" and event != "visibilitychange" {
 					Err(Transpile.fail(cfg, "${attr}: .visible goes with on:visibilitychange (on <Document>), which says whether the page shows", name_start))
+				} else if takes == "turn" and event != "wheel" {
+					Err(Transpile.fail(cfg, "${attr}: .turn goes with on:wheel, which says how far the wheel turned over the element", name_start))
 				} else if (takes == "data" or takes == "files") and event != "drop" and event != "paste" and !(takes == "files" and (event == "change" or event == "input")) {
 					Err(Transpile.fail(cfg, "${attr}: .${takes} goes with on:drop or on:paste${if (takes == "files") ", or a file input's on:change" else ""}, which carry it", name_start))
 				} else if Transpile.handler_fn(takes) != None {
@@ -3041,7 +3045,7 @@ Transpile := [].{
 					modifiers = ["Shift", "Ctrl", "Alt", "Meta", "Mod"]
 					unknown = held.keep_if(|name| !modifiers.contains(name))
 					if !named_key {
-						Err(Transpile.fail(cfg, "${attr}: a handler takes .value, .checked, .keys, .point, .visible, .data or .files, a key's name (.Enter, .ArrowUp, .w) after any modifier keys (.Shift+Enter, .Mod+K), or .prevent, not .${takes}", name_start))
+						Err(Transpile.fail(cfg, "${attr}: a handler takes .value, .checked, .keys, .point, .turn, .visible, .data or .files, a key's name (.Enter, .ArrowUp, .w) after any modifier keys (.Shift+Enter, .Mod+K), or .prevent, not .${takes}", name_start))
 					} else if event != "keydown" and event != "keyup" {
 						Err(Transpile.fail(cfg, "${attr}: a key's name goes with on:keydown or on:keyup", name_start))
 					} else if !unknown.is_empty() {
