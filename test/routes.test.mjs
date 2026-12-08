@@ -740,7 +740,7 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 		writeFileSync(join(dir, path), text);
 	};
 	try {
-		put("Carts.roc", 'import pf.Actor\n\nCarts := [].{\n\tname = || "cart"\n\tinitial = |_| { items: [] }\n\n\tMethod(input, reply) : Actor.Method(Carts, {}, Str, { items : List(Str) }, input, reply)\n\n\tadd : Carts.Method(Str, U64)\n\tadd = Actor.method("add", |{ state, input, .. }| { state: { items: state.items.append(input) }, reply: state.items.len() })\n\n\tmirror = || Actor.method("mirror", |{ state, .. }| { state, reply: state.items })\n\n\tsize = Actor.urgent("size", |{ state, .. }| { state, reply: state.items.len() })\n}\n');
+		put("Carts.roc", 'import pf.Actor\n\nCarts := [].{\n\tname = || "cart"\n\tState : { items : List(Str) }\n\n\tinitial : Str -> State\n\tinitial = |_| { items: [] }\n\n\tMethod(input, reply) : Actor.Method(Carts, {}, input, reply)\n\n\tadd : Carts.Method(Str, U64)\n\tadd = Actor.method("add", |{ state, input, .. }| { state: { items: state.items.append(input) }, reply: state.items.len() })\n\n\tmirror = || Actor.method("mirror", |{ state, .. }| { state, reply: state.items })\n\n\tsize = Actor.urgent("size", |{ state, .. }| { state, reply: state.items.len() })\n}\n');
 		put("routes/rooms/+server.roc", 'import pf.Actor\n\ncount = Actor.method("count", |{ state, .. }| { state, reply: state })\n\nget! = |_| Ok(1)\n');
 		put("Generated/Copy.roc", 'Copy := [].{\n\tname = || "cart"\n\tx = Actor.method("add", |{ state, .. }| { state, reply: 0 })\n}\n');
 		put("Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define({ name: "daily" }, |_context, {}| Ok({}))\n}\n');
@@ -750,9 +750,9 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 		assert.deepEqual(
 			actors.map(({ define, thunk, module, file, line }) => [define, thunk, module, file, line]),
 			[
-				["add", false, "Carts", "Carts.roc", 10],
-				["mirror", true, "Carts", "Carts.roc", 12],
-				["size", false, "Carts", "Carts.roc", 14],
+				["add", false, "Carts", "Carts.roc", 13],
+				["mirror", true, "Carts", "Carts.roc", 15],
+				["size", false, "Carts", "Carts.roc", 17],
 				["count", false, "Generated/RoomsServer", "routes/rooms/+server.roc", 3],
 			],
 			"the methods (an urgent one too), not the kinds",

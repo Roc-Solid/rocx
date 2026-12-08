@@ -2,6 +2,7 @@ import pf.Actor
 import pf.Db
 import pf.Kv
 import Sales
+import SqliteVsTurso
 
 ## Eight actors, `w1` to `w8`, whose turns run at once: the concurrent workloads' writers and
 ## readers. An actor takes one turn at a time, but different actors run beside each other, each turn
@@ -13,15 +14,16 @@ import Sales
 Workers := [].{
 
 	name = || "bench-worker"
+	initial : Str -> {}
 	initial = |_key| {}
 
 	## Whether it is ready: its first turn reads its state, so it is asked this before the clock
 	## starts, and again after, to wait for the work it was given.
-	ready : Actor.Method(Workers, _, Str, {}, {}, {})
+	ready : SqliteVsTurso.Method(Workers, {}, {})
 	ready = Actor.method("ready", |{ state, .. }| { state, reply: {} })
 
 	## Does `input`, and leaves how that went in `Kv`.
-	work : Actor.Method(Workers, _, Str, {}, Workers.Task, {})
+	work : SqliteVsTurso.Method(Workers, Workers.Task, {})
 	work = Actor.method(
 		"work",
 		|{ me, state, input, .. }| {

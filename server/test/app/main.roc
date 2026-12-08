@@ -1959,22 +1959,34 @@ slow_job = Job.define(
 
 # ---- Actors ----
 
+## The app's own types: what its `init!` makes, and the type of its actors' methods with that
+## filled in, which each kind's methods are annotated with.
+TestApp := [].{
+	## What `init!` makes: the text the server was started with (`--context-file`).
+	Context : Str
+
+	## A method of one of the app's kinds (D-237): the kind, the method's input and its reply.
+	Method(kind, input, reply) : Actor.Method(kind, TestApp.Context, input, reply)
+}
+
 ## A count, one per key, that outlives requests and restarts: a kind (a type with `name` and
 ## `initial`) and its methods.
 Counter := [].{
+	## What each counter keeps.
+	State : { count : I64 }
+
 	name = || "counter"
+
+	## A new counter. Its type says what a key is (text) and what an actor keeps (`State`).
+	initial : Str -> State
 	initial = |_key| { count: 0 }
 
-	## The type of its methods: the kind, the app's context (`--context-file`'s text), the key, the
-	## count; then each one's input and reply.
-	Method(input, reply) : Actor.Method(Counter, Str, Str, { count : I64 }, input, reply)
-
 	## Crashes: the state stays as it was.
-	boom : Counter.Method({}, I64)
+	boom : TestApp.Method(Counter, {}, I64)
 	boom = Actor.method("boom", |{ state, .. }| if (state.count >= 0) crash "an actor that crashed" else { state, reply: 0 })
 
 	## A turn taking `input` milliseconds (Postgres sleeps).
-	nap : Counter.Method(I64, I64)
+	nap : TestApp.Method(Counter, I64, I64)
 	nap = Actor.method(
 		"nap",
 		|{ state, input, .. }| {
@@ -1986,20 +1998,20 @@ Counter := [].{
 	)
 
 	## Adds `input` to the count: the count after.
-	add : Counter.Method(I64, I64)
+	add : TestApp.Method(Counter, I64, I64)
 	add = Actor.method("add", |{ state, input, .. }| { state: { count: state.count + input }, reply: state.count + input })
 
 	## The count.
-	get : Counter.Method({}, I64)
+	get : TestApp.Method(Counter, {}, I64)
 	get = Actor.method("get", |{ state, .. }| { state, reply: state.count })
 
 	## The count, ahead of the calls waiting before it (`Actor.urgent`), after the turn that has begun.
-	peek : Counter.Method({}, I64)
+	peek : TestApp.Method(Counter, {}, I64)
 	peek = Actor.urgent("peek", |{ state, .. }| { state, reply: state.count })
 
 	## Tells itself `input` times to add one: tells it doesn't wait on, however full its mailbox, since
 	## the room would come only once this turn had ended.
-	spread : Counter.Method(U64, I64)
+	spread : TestApp.Method(Counter, U64, I64)
 	spread = Actor.method(
 		"spread",
 		|{ me, state, input, .. }| {
@@ -2013,19 +2025,20 @@ Counter := [].{
 
 ## The counter's `add` as a caller built against an older version of it would see it: the same kind
 ## and method, an input it doesn't take. Not in `program.actors`: the counter's `add` gets the call.
-stale_add : Counter.Method(Str, I64)
+stale_add : TestApp.Method(Counter, Str, I64)
 stale_add = Actor.method("add", |{ state, .. }| { state, reply: state.count })
 
 ## A method the counter doesn't have (a caller built against a newer version of it).
-counter_reset : Counter.Method({}, I64)
+counter_reset : TestApp.Method(Counter, {}, I64)
 counter_reset = Actor.method("reset", |{ .. }| { state: { count: 0 }, reply: 0 })
 
 ## A kind the app doesn't list: the host refuses a call to it.
 Ghost := [].{
 	name = || "ghost"
+	initial : Str -> {}
 	initial = |_key| {}
 
-	add : Actor.Method(Ghost, Str, Str, {}, I64, I64)
+	add : TestApp.Method(Ghost, I64, I64)
 	add = Actor.method("add", |{ state, .. }| { state, reply: 0 })
 }
 
@@ -2033,26 +2046,26 @@ Ghost := [].{
 ## bouncer, which asks it back (`cycle`, which the bouncer can't).
 Mirror := [].{
 	name = || "mirror"
+	initial : Str -> {}
 	initial = |_key| {}
 
-	Method(input, reply) : Actor.Method(Mirror, Str, Str, {}, input, reply)
-
-	relay : Mirror.Method(Str, I64)
+	relay : TestApp.Method(Mirror, Str, I64)
 	relay = Actor.method("relay", |{ state, input, .. }| { state, reply: asked(Counter.get.ask!(input, {})) })
 
-	itself : Mirror.Method(Str, I64)
+	itself : TestApp.Method(Mirror, Str, I64)
 	itself = Actor.method("itself", |{ state, input, .. }| { state, reply: asked(Mirror.relay.ask!(input, input)) })
 
-	cycle : Mirror.Method(Str, I64)
+	cycle : TestApp.Method(Mirror, Str, I64)
 	cycle = Actor.method("cycle", |{ state, input, .. }| { state, reply: asked(Bouncer.back.ask!(input, input)) })
 }
 
 ## Asks the mirror of the same key: asked by it, that waits forever, so it is refused.
 Bouncer := [].{
 	name = || "bouncer"
+	initial : Str -> {}
 	initial = |_key| {}
 
-	back : Actor.Method(Bouncer, Str, Str, {}, Str, I64)
+	back : TestApp.Method(Bouncer, Str, I64)
 	back = Actor.method("back", |{ state, input, .. }| { state, reply: asked(Mirror.relay.ask!(input, input)) })
 }
 
@@ -2067,16 +2080,17 @@ asked = |answer|
 ## Counts its own ticks: `start` sets a timer for itself, and each tick sets the next
 ## (`me.after!`) until `stop` cancels the one waiting (`Actor.cancel!`).
 Ticker := [].{
+	State : { ticks : I64, timer : U64, on : Bool }
+
 	name = || "ticker"
+	initial : Str -> State
 	initial = |_key| { ticks: 0, timer: 0, on: Bool.False }
 
-	Method(input, reply) : Actor.Method(Ticker, Str, Str, { ticks : I64, timer : U64, on : Bool }, input, reply)
-
-	start : Ticker.Method(U64, I64)
+	start : TestApp.Method(Ticker, U64, I64)
 	start = Actor.method("start", |{ me, state, input, .. }| { state: { ticks: state.ticks, timer: me.after!(input, Ticker.tick(), input), on: Bool.True }, reply: state.ticks })
 
 	## A tick sets the next: a method that names itself, so a function of no arguments.
-	tick : () -> Ticker.Method(U64, I64)
+	tick : () -> TestApp.Method(Ticker, U64, I64)
 	tick = ||
 		Actor.method(
 			"tick",
@@ -2088,7 +2102,7 @@ Ticker := [].{
 				},
 		)
 
-	stop : Ticker.Method({}, I64)
+	stop : TestApp.Method(Ticker, {}, I64)
 	stop = Actor.method(
 		"stop",
 		|{ state, .. }| {
@@ -2097,7 +2111,7 @@ Ticker := [].{
 		},
 	)
 
-	ticks : Ticker.Method({}, I64)
+	ticks : TestApp.Method(Ticker, {}, I64)
 	ticks = Actor.method("ticks", |{ state, .. }| { state, reply: state.ticks })
 }
 

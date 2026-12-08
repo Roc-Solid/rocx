@@ -4,7 +4,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216), each found at its line with what to write instead. `rocx build` (and
+## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216, D-237), each found at its line with what to write instead. `rocx build` (and
 ## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
 ## package doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
@@ -632,6 +632,7 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["client_id!: |{}|", "client_secret!: |{}|", "app_secret!: |{}|", "cookie_domain!: |{}|", "key!: |{}|", "smtp_url!: |{}|", "headers!: |{}|", "keys!: |{}|", "bot_token!: |{}|", "app_token!: |{}|", "signing_secret!: |{}|", "secret_key!: |{}|", "webhook_secret!: |{}|"]), said: "a function an option takes with no arguments is written || now (D-214): client_id!: || Env.var!(\"ACME_ID\") ?? \"\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: names.old_transaction and anywhere(["Db.transaction!("]), said: "Db.transaction! takes a function of no arguments now (D-214): Db.transaction!(|| { … })", rewrite: Some(Transaction) },
 		{ since: "2026.12.02", found: !old_api.is_empty(), said: "${renamed} now (D-215): an endpoint's name in Api leaves out a leading api/", rewrite: Some(ApiNames) },
+		{ since: "2026.12.08", found: old_actor_method(look), said: "Actor.Method takes the kind, the app's context, the input and the reply now (D-237): the key and the state are the kind's own, from its initial's type. Write initial : Str -> State in the kind, Method(kind, input, reply) : Actor.Method(kind, Acme.Context, input, reply) once in a module named after the app, and add : Acme.Method(Carts, Str, U64) where it was Actor.Method(Carts, {}, Str, Carts.State, Str, U64)", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["name = |{}| \""]), said: "an actor kind's name takes () now (D-214): name = || \"room\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["Auth.provider_route!(", "Auth.callback_route!(", "Auth.link_route!(", "Auth.dev_route!(", "Auth.app_route!("]), said: "the sign-in steps that let someone in are methods of the app's Auth.Steps now (D-211), made once with its providers and admit!: in Accounts, steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! }); a route file calls Accounts.steps.callback_route!(request, params.provider), Accounts.steps.provider_route!(request, params.provider), Accounts.steps.link_route!(request), Accounts.steps.dev_route!(request) or Accounts.steps.app_route!(request, params.step)", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
@@ -646,6 +647,28 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.11.30", found: given("PostHog.plugin(", ["key:"]), said: "PostHog.plugin's key is key! now (D-177): the plugin reads POSTHOG_KEY, or calls key!: || … once as the server starts", rewrite: None },
 		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: || … (app_token!, signing_secret!) once as the server starts", rewrite: None },
 	]
+}
+
+## Whether `look` has an actor method's type as it was before D-237: `Actor.Method(` with six
+## arguments (the kind, the context, the key, the state, the input and the reply), where it takes
+## four now.
+old_actor_method : [Line({ code : Str, paths : Str, inside : List({ call : Str, text : Str }) }), Loosely({ text : Str, openers : List(Retired.Opener) })] -> Bool
+old_actor_method = |look| {
+	text =
+		match look {
+			Line(line) => line.code
+			Loosely(loose) => loose.text
+		}
+	code = text.to_utf8()
+	names_at(code, "Actor.Method(").any(
+		|at| {
+			open = at + 12
+			match close_of(code, open) {
+				Some(close) => items_of(code, open, close).len() == 6
+				None => Bool.False
+			}
+		},
+	)
 }
 
 ## What `rocx check` says of `Catalog.new(` given pairs (D-216).
@@ -2501,6 +2524,8 @@ expect Retired.problems("import pf.Log\n\nLog.line!(\"hi\")\n", roc).map(|found|
 expect Retired.problems("import Log\n\nLog.line!(\"hi\")\n", roc).is_empty()
 expect Retired.problems("import pf.Db\n\nlite = Db.backend!({}) == Sqlite\n", roc).map(|found| found.line) == [3]
 expect Retired.problems("import pf.Kv\n\nx = Kv.swap!(key, was, now, {})\n", roc).map(|found| found.line) == [3]
+# An actor method's type with the key and the state in it (before D-237), and as it is written now.
+expect Retired.problems("import pf.Actor\n\nCarts := [].{\n\tMethod(input, reply) : Actor.Method(Carts, {}, Str, { items : List(Str) }, input, reply)\n\tclear : Actor.Method(Carts, {}, {}, {})\n}\n", roc).map(|found| found.line) == [4]
 expect Retired.problems("import jobs.Job\n\nJobs := [].{\n\ta = Job.define(\"a\", |_, {}| Ok({}))\n\tb = Job.define({ name: \"b\" }, |_, {}| Ok({}))\n\tc = Job.define_with(\"c\", { attempts: 1 }, |_, {}| Ok({}))\n}\n", roc).map(|found| found.line) == [4, 6]
 expect Retired.problems("import jobs.Job\n\nx = Job.cancel!(\"k\")\ny = Job.cancel!(Key(k))\nz = Job.move!(Id(1), Now)\nw = Job.move!(key, Now)\n", roc).map(|found| found.line) == [3, 6]
 expect Retired.problems("import jobs.Job\n\nx = Job.cancel_id!(1)\ny = Job.run_now!(2)\nz = Cron.run_now!(\"n\")\n", roc).map(|found| found.line) == [3, 4, 5]

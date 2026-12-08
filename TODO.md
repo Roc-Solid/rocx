@@ -601,6 +601,10 @@ and what is parked, with why.
 
 ### The Roc compiler (the fork in `~/roc-fork`)
 
+- **Two callers of one where-constrained builder crash the type checker**
+  (`test/compiler-bugs/where-helper-two-callers`, a bug in Roc, upstream's nightly too): `Actor`'s
+  `urgent` calls `method` and takes its turn, where it would build the turn as `method` does. Fix it
+  in the fork, write its `ISSUE.md`, then let `urgent` build its own (`server/platform/Actor.roc`).
 - **A specialized build's time and memory grow faster than the app** (measured for D-226 on a
   made-up app): 7 s at 10 pages, 49 s and 7.5 GB at 50, 461 s at 200, and at 500 it didn't fit in
   32 GB (boxy: 316 s, about 4 GB). Until that changes, an app of several hundred pages can't be

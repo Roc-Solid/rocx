@@ -65,13 +65,24 @@ plugins = [
 	},
 ]
 
+## The app's own types: what its `init!` makes (the text it was started with), and the type of its
+## actors' methods with that filled in.
+SqliteApp := [].{
+	Context : Str
+
+	Method(kind, input, reply) : Actor.Method(kind, SqliteApp.Context, input, reply)
+}
+
 ## A count, one per key: a kind (D-068, a type with `name` and `initial`) and its one method.
 Counter := [].{
+	State : { count : I64 }
+
 	name = || "counter"
+	initial : Str -> State
 	initial = |_key| { count: 0 }
 
 	## Adds `input` to the count: the count after.
-	add : Actor.Method(Counter, Str, Str, { count : I64 }, I64, I64)
+	add : SqliteApp.Method(Counter, I64, I64)
 	add = Actor.method("add", |{ state, input, .. }| { state: { count: state.count + input }, reply: state.count + input })
 }
 

@@ -4431,7 +4431,8 @@ database naming each by its `to_str`.
 
 ## D-068 A kind of actor is a type; a method is called on the method
 
-**Status.** Current (2026-11-24).
+**Status.** Changed by D-237 (2026-12-08: `Actor.Method` has no key or state; the kind's `initial`
+says them).
 
 **Context.** A kind was a value made by `Actor.define` or `Actor.define_keyed`, and its methods
 named it (`Actor.method(Rooms.room, "join", …)`): a module was a namespace holding the kind and its
@@ -15806,6 +15807,62 @@ item's page never shows. It fails on the engine before the change.
 
 **Reversible.** Yes.
 
+
+## D-237 An actor method's type is its kind, the context, its input and its reply
+
+**Status.** Current (2026-12-08).
+
+**Context.** Since D-067 a method's type had six parameters, `Actor.Method(kind, context, key,
+state, input, reply)`. A kind named it once (`Method(input, reply) : Actor.Method(Counter, Str,
+Str, { count : I64 }, input, reply)`), but that line read badly: two `Str`s side by side, one the
+app's context and one the key, and nothing said which. The key and the state were said twice, too:
+the kind's `initial : key -> state` already ties them to the kind. Roc has no associated types and
+no type parameters that take a record apart (`Actor.Method(Carts, { state : s, … })` doesn't
+parse), so the method's type can't name "the kind's state" itself.
+
+**Options.**
+1. Keep the six, and write the kinds with named aliases (`State`, `Key`) so the line reads.
+2. Drop the key and the state from `Actor.Method`: `Actor.method` reads them from the kind, through
+   `where [kind.Kind(key, state)]`, and keeps the turn with its types erased, on JSON, as the host
+   runs it already.
+3. Drop the context too.
+
+**Decision.** 2, and the kinds in this repository write `State` and annotate `initial` (`initial :
+Str -> State`), so the key and the state are said once, where the kind starts. The app names its
+context once, in a module named after it, with the methods' type that fills it in, and every method
+is annotated with that (the user's choice):
+
+```roc
+# Acme.roc
+Acme := [].{
+    Context : {}
+    Method(kind, input, reply) : Actor.Method(kind, Acme.Context, input, reply)
+}
+
+# Carts.roc
+add : Acme.Method(Carts, Str, U64)
+```
+
+- `Actor.Method(kind, context, input, reply) := { name, run! }`, its `run!` the turn on JSON
+  (`context, key's text, state, input => Try({ state, reply }, Str)`), made by `Actor.method` from
+  the typed turn. `ask!`, `tell!`, `tell_after!` and `me.after!` find the key's type from the kind
+  (`where [kind.Kind(key, state), key.Keyed]`), so a key of another type is still a type error, and
+  so is a turn that returns another state.
+- `Actor.Turn` and `Actor.Me` keep their parameters: an app doesn't write them.
+- The context stays: it is the app's (what its `init!` makes), not the kind's. The platform can't
+  name it (a platform module can't see the app's `AppContext`), and an alias can't hold `_`, so a
+  kind's own alias would have to say it in every kind. The app's module says it once instead. It
+  isn't called `App` (rocx writes `Generated/App`), and its type isn't a module called `Context`
+  (the platform has one). A package keeps the context a parameter (`Otel.Method(_, …)`), as
+  before; so does the server's context test, which checks that form.
+- The old six-parameter form fails `rocx check` (`Retired.roc`), with the new form in its message.
+  No rewrite: `initial` may need an annotation, which needs judgment.
+
+- Option 1 leaves the key and the state said twice. Option 3 would take from actors what `init!`
+  makes (D-065), which no app's actor reads yet but jobs and plugins have.
+- **Tested:** `just test-server` (the test apps' kinds: a counter, timers, actors asking each other,
+  a key of the app's own type, a number key), Retired's `expect`s (the old form found, the new one
+  not), `just examples quiz sqlite-vs-turso`.
 
 ## D-238 Navigation: entries for a hash, a hash's element that comes later, and loops
 

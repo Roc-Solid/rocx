@@ -1423,20 +1423,31 @@ An actor is state that outlives a request, changed one turn at a time. Use one w
 must update the same thing in order (a cart, a quota, a game room) without locks.
 
 ```roc
+# Acme.roc: the app's own types, named after it.
+Acme := [].{
+    # What the app's init! makes.
+    Context : {}
+
+    # A method of one of the app's kinds: the kind, its input and its reply.
+    Method(kind, input, reply) : Actor.Method(kind, Acme.Context, input, reply)
+}
+```
+
+```roc
+# Carts.roc
 Carts := [].{
     State : { items : List(Str) }
 
-    # The kind (D-068): its name (its actors' state is kept under it) and a new cart.
+    # The kind (D-068): its name (its actors' state is kept under it) and a new cart. The type of
+    # initial says what a key is (Str) and what a cart keeps (State).
     name = || "cart"
+    initial : Str -> State
     initial = |_member| { items: [] }
 
-    # Its methods' type, once: the kind, the app's context (its init!'s), the key, the state.
-    Method(input, reply) : Actor.Method(Carts, {}, Str, Carts.State, input, reply)
-
-    add : Carts.Method(Str, U64)
+    add : Acme.Method(Carts, Str, U64)
     add = Actor.method("add", |{ state, input, .. }| { state: { items: state.items.append(input) }, reply: state.items.len() + 1 })
 
-    clear : Carts.Method({}, {})
+    clear : Acme.Method(Carts, {}, {})
     clear = Actor.method("clear", |{ .. }| { state: { items: [] }, reply: {} })
 }
 
@@ -1451,12 +1462,18 @@ Actor.cancel!(timer)
 A kind of actor is a type of the app's (D-068) with `name` (unique in the app) and `initial` (the
 state of a new actor, from its key). `Actor.Kind` is a where alias: nothing declares it, and any
 type with those two is a kind. Its methods are values (D-066), each `Actor.method(name, run!)` and
-annotated with its kind's `Method`, which says whose method it is. You call a method on the
+annotated with the app's `Method` and the kind, which says whose method it is. You call a method on the
 method: `ask!` (wait for the reply), `tell!` (don't), `tell_after!` (later).
 
-A kind names its methods' type once, as `Carts.Method` above, with the app's context second. A
-package doesn't know the app's context, so its alias keeps it as a parameter
-(`Method(context, input, reply)`), written `_` where it is used (`Otel.Method(_, …)`).
+A method's type is `Actor.Method(kind, context, input, reply)`. The key and the state aren't in
+it (D-237): they are the kind's, read from the type of its `initial`, so annotate `initial`
+(`initial : Str -> State`). The context is the app's, what its `init!` makes (`{}` when it makes
+nothing), and the platform can't name it. So the app names it once, in a module of its own named
+after the app (`Acme.roc` above), with the methods' type that fills it in, and every method is
+annotated with that: `Acme.Method(Carts, Str, U64)`. Not `App` (rocx writes `Generated/App`) or
+`Context` (the platform's module of contexts for components). A package doesn't know the app's
+context, so its alias keeps it as a parameter (`Method(context, input, reply)`), written `_` where
+it is used (`Otel.Method(_, …)`).
 
 ### Keys (D-067)
 
@@ -1507,7 +1524,7 @@ limit, which its actor takes from first:
 
 ```roc
 ## How many items, at once, though a thousand adds wait before it.
-size : Carts.Method({}, U64)
+size : Acme.Method(Carts, {}, U64)
 size = Actor.urgent("size", |{ state, .. }| { state, reply: state.items.len() })
 ```
 

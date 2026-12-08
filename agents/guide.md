@@ -353,6 +353,14 @@ A kind of job is `Job.define({ name: "welcome" }, |_context, input| …)`, with 
 `timeout_ms` (0, none) in the record when they differ. A job's state is a tag (`Job.State`:
 `Queued`, `Running`, `Done`, `Failed`, `Canceled`), and `Job.cancel!` and `Job.move!` take the jobs
 by `Id(id)` or `Key(key)`.
+
+An actor's kind is a type with `name = || "cart"` and an annotated `initial : Str -> State` (its
+type says the key and the state). The app names its context and its methods' type once, in a module
+named after it (`Acme.roc`: `Context : {}` and `Method(kind, input, reply) : Actor.Method(kind,
+Acme.Context, input, reply)`), and each method is `add : Acme.Method(Carts, Str, U64)`, `add =
+Actor.method("add", |{ state, input, .. }| { state: …, reply: … })`, called as
+`Carts.add.ask!(key, input)` or `.tell!(key, input)`.
+
 What a user may do is the app's own pure function of what the request knows
 (`Policy.can(context, Edit(post))`, and `Policy.need(context, Edit(post))?` in a route), never a
 stored list: the docs site's Auth page, "What a user may do"

@@ -408,7 +408,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-065 The app's context: made once by `init!`, kept by the host, given to everything that runs the app's code
 - D-066 Actors' methods: each call its own input and reply (changed by D-067 and D-068)
 - D-067 Actors' keys: a kind's own type (changed by D-068)
-- D-068 A kind of actor is a type; a method is called on the method
+- D-068 A kind of actor is a type; a method is called on the method (changed by D-237)
 - D-079 Safe by default: a page's middleware, email with no SMTP server, names in hand-built markup (changed by D-103 and D-172)
 - D-080 P-256 and AES-128-GCM in the server's host, so Web Push sends
 - D-098 The server reads a settings file only when `--env-file` names it (changed by D-202)
@@ -431,6 +431,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-225 A release's files have gzip copies, which the server sends (changed by D-229)
 - D-229 A release's files have brotli copies too
 - D-230 `rocx dev` listens on the port its `.env` says
+- D-237 An actor method's type is its kind, the context, its input and its reply
 - D-239 An actor's mailbox is bounded, and urgent methods have one of their own
 
 ### Databases

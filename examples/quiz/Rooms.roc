@@ -6,6 +6,7 @@ import pf.Time
 import presence.Room
 import presence.Wire
 import Codes
+import Pinwheel
 import Game
 import Generated/Api
 
@@ -31,11 +32,10 @@ import Generated/Api
 ## `+server.roc` import it.
 Rooms := [].{
 	name = || "room"
-	initial = |_code| { game: Game.vacant, presence: Room.empty(Rooms.presence).save(), timer: 0 }
 
-	## The type of the room's methods: the app's context (its `init!` makes `{}`), the room's code,
-	## its state, and each method's input and reply.
-	Method(input, reply) : Actor.Method(Rooms, {}, Str, Rooms.State, input, reply)
+	## A vacant room: its key is its code.
+	initial : Str -> Rooms.State
+	initial = |_code| { game: Game.vacant, presence: Room.empty(Rooms.presence).save(), timer: 0 }
 
 	## What the actor keeps: the game, who is here (presence's room, saved as JSON), and the timer
 	## its phase's deadline is set on. A tab has one stream, and its hooks come in order (a stream
@@ -46,7 +46,7 @@ Rooms := [].{
 	Opening : { title : Str, questions : List(Game.Question), timing : Game.Timing, host : Str }
 
 	## Opens the room for a game, if it is vacant; `Taken` if it isn't (`Entry` tries another code).
-	open : Rooms.Method(Rooms.Opening, [Opened, Taken])
+	open : Pinwheel.Method(Rooms, Rooms.Opening, [Opened, Taken])
 	open = Actor.method(
 		"open",
 		|turn|
@@ -65,7 +65,7 @@ Rooms := [].{
 	)
 
 	## A visitor joins as a player: their player id, or why they couldn't.
-	join : Rooms.Method({ visitor : Str, name : Str }, [Joined(Str), Unjoined(Game.Unjoined)])
+	join : Pinwheel.Method(Rooms, { visitor : Str, name : Str }, [Joined(Str), Unjoined(Game.Unjoined)])
 	join = Actor.method(
 		"join",
 		|turn|
@@ -80,16 +80,16 @@ Rooms := [].{
 	)
 
 	## How a visitor sees the room (`look!`).
-	seat : Rooms.Method(Str, Game.Seat)
+	seat : Pinwheel.Method(Rooms, Str, Game.Seat)
 	seat = Actor.method("seat", |turn| Rooms.turned!(turn, |state, now| (state, Game.seat(state.game, turn.input, now))))
 
 	## What a page said (`heard`): `Refused` with why, if its visitor may not say it.
-	said : Rooms.Method({ visitor : Str, said : Game.Said }, [Heard, Refused(Str)])
+	said : Pinwheel.Method(Rooms, { visitor : Str, said : Game.Said }, [Heard, Refused(Str)])
 	said = Actor.method("said", |turn| Rooms.turned!(turn, |state, now| Rooms.heard(state, turn.input.visitor, turn.input.said, now)))
 
 	## A tab subscribed to the room's channel: in presence's room, a player's; and how its visitor
 	## sees the room.
-	opened : Rooms.Method({ visitor : Str, tab : Str }, Game.Seat)
+	opened : Pinwheel.Method(Rooms, { visitor : Str, tab : Str }, Game.Seat)
 	opened = Actor.method(
 		"opened",
 		|turn|
@@ -104,7 +104,7 @@ Rooms := [].{
 	)
 
 	## A tab's channel beat: it is still here.
-	beat : Rooms.Method({ visitor : Str, tab : Str }, {})
+	beat : Pinwheel.Method(Rooms, { visitor : Str, tab : Str }, {})
 	beat = Actor.method(
 		"beat",
 		|turn|
@@ -126,7 +126,7 @@ Rooms := [].{
 	)
 
 	## A tab's subscription ended: a player whose last tab it was drops, once the grace is up.
-	closed : Rooms.Method({ visitor : Str, tab : Str }, {})
+	closed : Pinwheel.Method(Rooms, { visitor : Str, tab : Str }, {})
 	closed = Actor.method(
 		"closed",
 		|turn|
@@ -149,16 +149,16 @@ Rooms := [].{
 
 	## The sweep a tab's leaving sets for when its grace is up: every turn sweeps first (`turned!`),
 	## so this one has nothing more to do.
-	sweep : Rooms.Method({}, {})
+	sweep : Pinwheel.Method(Rooms, {}, {})
 	sweep = Actor.method("sweep", |turn| Rooms.turned!(turn, |state, _now| (state, {})))
 
 	## The question `input`'s time is up (its phase's timer, `timed!`). A function of no arguments: the
 	## timer it sets names it.
-	close : () -> Rooms.Method(U64, {})
+	close : () -> Pinwheel.Method(Rooms, U64, {})
 	close = || Actor.method("close", |turn| Rooms.turned!(turn, |state, now| ({ ..state, game: Game.close(state.game, turn.input, now) }, {})))
 
 	## The answer to question `input` has been shown long enough (its phase's timer, `timed!`).
-	advance : () -> Rooms.Method(U64, {})
+	advance : () -> Pinwheel.Method(Rooms, U64, {})
 	advance = || Actor.method("advance", |turn| Rooms.turned!(turn, |state, now| ({ ..state, game: Game.advance(state.game, turn.input, now) }, {})))
 
 	## Presence's settings: a tab unheard for two minutes is gone (the channel beats every 15 s),

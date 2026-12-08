@@ -149,9 +149,10 @@ noting = Job.define(
 ## which answers with what its turn was given.
 Echo := [].{
 	name = || "echo"
+	initial : Str -> {}
 	initial = |_key| {}
 
-	said : Actor.Method(Echo, _, Str, {}, {}, Str)
+	said : Actor.Method(Echo, _, {}, Str)
 	said = Actor.method("said", |{ me, context, state, .. }| { state, reply: "the actor ${me.key()} saw ${context.started}" })
 }
 
@@ -206,9 +207,10 @@ Slot := [Morning, Evening(U64)].{
 ## parameter, as a package's would.
 Visits := [].{
 	name = || "visits"
-	initial = |_slot| 0.U64
+	initial : Slot -> U64
+	initial = |_slot| 0
 
-	Method(context, input, reply) : Actor.Method(Visits, context, Slot, U64, input, reply)
+	Method(context, input, reply) : Actor.Method(Visits, context, input, reply)
 
 	## Counts a visit: the slot as the turn has it (typed: matched, not parsed), and the count.
 	visit : Visits.Method(_, {}, Str)
@@ -252,9 +254,10 @@ Tally := U64.{
 ## A tally keyed by a number, which starts at ten times its key (`initial` is given the key).
 Tallies := [].{
 	name = || "tally"
+	initial : Tally -> U64
 	initial = |Tally.(n)| n * 10
 
-	bump : Actor.Method(Tallies, _, Tally, U64, {}, U64)
+	bump : Actor.Method(Tallies, _, {}, U64)
 	bump = Actor.method("bump", |{ state, .. }| { state: state + 1, reply: state + 1 })
 }
 

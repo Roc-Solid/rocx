@@ -65,11 +65,14 @@ view! = |_|
 			</ul>
 			<p>
 				<strong>How the types fit together.</strong> A kind is a type of your app's with <code>name</code>
-				and <code>initial</code> (checked through <code>Actor.Kind</code>). It names its methods' type once,
-				<code>{"Method(input, reply) : Actor.Method(Counter, Str, Str, { count : I64 }, input, reply)"}</code>:
-				the kind, the app's context, the key and the state. Each method is then a value,
-				<code>{"Actor.method(name, run!)"}</code>, annotated with that type
-				(<code>{"Counter.Method(I64, I64)"}</code>), which makes it that kind's.
+				and <code>initial</code> (checked through <code>Actor.Kind</code>). The type of <code>initial</code>
+				says what a key is and what an actor keeps (<code>{"initial : Str -> State"}</code>). A method's type
+				also needs the app's context (what <code>init!</code> makes, <code>{"{}"}</code> when it makes
+				nothing), which the platform can't name. So your app names it once, in a module named after the
+				app, with a type for its methods that fills it in:
+				<code>{"Method(kind, input, reply) : Actor.Method(kind, TestApp.Context, input, reply)"}</code>.
+				Each method is then a value, <code>{"Actor.method(name, run!)"}</code>, annotated with that type
+				and its kind (<code>{"TestApp.Method(Counter, I64, I64)"}</code>), which makes it that kind's.
 			</p>
 			<p>
 				<strong>Keys.</strong> A key is any type with <code>to_str</code>, which names its actor (in the
