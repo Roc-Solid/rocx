@@ -1,0 +1,631 @@
+import pf.Html
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_frame!, untrack!]
+import charts.Ease
+import charts.Format
+import charts.Keys
+import charts.Path
+import charts.Scale
+import charts.Ticks
+
+## A few lines over one axis across and one scale up, to compare them (visits each day to three
+## sites, sales each month by region): a line for each of `data!`'s `lines`, none stacked on another.
+## Across, the points are to scale by their `x` (`xs`), as `<LineChart>`'s are; up, the axis runs
+## from zero around every line's values, widened to round numbers (below zero too, when a value is).
+## A line may have fewer values than there are `xs`: it is drawn from the first point up to its last
+## value, and stops there (one site counted for 12 days, another for 30). Values past the last `x`
+## are left out. A legend over the chart says each line's label and its value: at the point nearest
+## the pointer, whose `x` shows on the axis along the bottom, and while none is, where the line ends.
+## A line that stopped before the point pointed at says nothing there, and has no dot on it. When
+## the data changes, the lines glide to it a frame at a time, as `<LineChart>`'s does; once they are
+## there, nothing runs.
+##
+## A line is in the colour the data gives it (`color`: any CSS colour, `"#c0392b"` or
+## `"var(--brand)"`), or, given none, the chart's for its place (`--chart-1` for the first, to
+## `--chart-5`), as a stacked area chart's bands are. `label` names the chart for screen readers,
+## `format` writes a value and `format_x` an `x` (each `Format.short` unless said), `smooth` curves
+## the lines (monotone, as `<LineChart>`'s), and `legend` (on unless said) can leave the legend out,
+## for a page that names the lines elsewhere: then what it would say of the point pointed at shows
+## in a box beside the point's line, with the point's `x`.
+MultiLineChart := [].{
+
+	## A line: what it is, its value at each of the points from the first (left to right), as many
+	## as it has, and its colour, the chart's own when left out.
+	Line := { label : Str, values : List(Dec), color : Str ?? "" }.{
+		is_eq : _
+	}
+
+	## The points across (`xs`) and each line over them.
+	Data : { xs : List(Dec), lines : List(MultiLineChart.Line) }
+
+	## A line as drawn: its key (its label, numbered when another line before it has the same one),
+	## its label, its values (no more than there are points), and its colour (`""` for the chart's
+	## own).
+	Trace : { key : Str, label : Str, values : List(Dec), color : Str }
+
+	## What is drawn: the points, the lines, and the axes' ends, on their way to the data's.
+	Drawn : { xs : List(Dec), traces : List(MultiLineChart.Trace), across : (Dec, Dec), up : (Dec, Dec) }
+
+	## A line where it is drawn, in the SVG's units: a place for each of its values.
+	Placed : { key : Str, points : List((Dec, Dec)) }
+
+	## What a line says in the legend: its value, or `""` where it has none.
+	Said : { key : Str, value : Str }
+
+	Props := { data! : () => MultiLineChart.Data, label : Str, format : (Dec -> Str) ?? Format.short, format_x : (Dec -> Str) ?? Format.short, smooth : Bool ?? Bool.False, legend : Bool ?? Bool.True }
+
+	view! : Props => Html
+	view! = |{ data!, label, format, format_x, smooth, legend }| {
+		goal! = create_memo!(|| MultiLineChart.place(data!()))
+		(drawn!, set_drawn!) = create_signal!(untrack!(goal!))
+		(hover!, set_hover!) = create_signal!(Err(None))
+		x! = create_memo!(|| Scale.linear(drawn!().across, (left, right)))
+		y! = create_memo!(|| Scale.linear(drawn!().up, (bottom, top)))
+		placed! = create_memo!(|| MultiLineChart.places(drawn!()))
+		keys! = create_memo!(|| goal!().traces.map(|trace| trace.key))
+		trace_of! = |key| goal!().traces.find_first(|trace| trace.key == key) ?? { key, label: key, values: [], color: "" }
+		slot_of! = |key| ((goal!().traces.find_first_index(|trace| trace.key == key) ?? 0) % colors).to_str()
+		points_of! = |key| (placed!().find_first(|line| line.key == key) ?? { key, points: [] }).points
+		# The strip of the plot nearer each point than the others, which the pointer finds it by:
+		# where the data puts the points, so lines gliding to new values don't move them.
+		strips! = create_memo!(|| MultiLineChart.strips(goal!()))
+		said! = create_memo!(|| MultiLineChart.said(goal!(), hover!(), format))
+		said_of! = |key| (said!().find_first(|entry| entry.key == key) ?? { key, value: "" }).value
+		# The point pointed at, while one is.
+		spot! = || {
+			match hover!() {
+				Ok(i) =>
+					match drawn!().xs.get(i) {
+						Ok(at) => Ok((i, x!().at(at)))
+						Err(_) => Err(None)
+					}
+				Err(_) => Err(None)
+			}
+		}
+		spotted! = || {
+			match spot!() {
+				Ok(_) => Bool.True
+				Err(_) => Bool.False
+			}
+		}
+		spot_x! = || {
+			match spot!() {
+				Ok((_, px)) => px
+				Err(_) => left
+			}
+		}
+		# Where a line is at the point pointed at: none when it stopped before it.
+		spot_at! = |key| {
+			match spot!() {
+				Ok((i, _)) => points_of!(key).get(i)
+				Err(_) => Err(OutOfBounds)
+			}
+		}
+		spot_y! = |key| {
+			match spot_at!(key) {
+				Ok((_, py)) => py
+				Err(_) => bottom
+			}
+		}
+		spot_none! = |key| {
+			match spot_at!(key) {
+				Ok(_) => Bool.False
+				Err(_) => Bool.True
+			}
+		}
+		spot_text! = |write|
+			match hover!() {
+				Ok(i) =>
+					match goal!().xs.get(i) {
+						Ok(at) => write(at)
+						Err(_) => ""
+					}
+				Err(_) => ""
+			}
+		# Frames only while something moves: once the lines and the axes are where the data says, none.
+		moving! = create_memo!(|| drawn!() != goal!())
+		create_effect!(
+			moving!,
+			|on| if on {
+				on_frame!(|ms| set_drawn!(MultiLineChart.glide(drawn!(), goal!(), ms)))
+			},
+		)
+		<figure class="multi-line-chart">
+			<ul class="legend" class:off={!legend}>
+				{...keys!().map(|key|
+					<li key={key} data-slot={slot_of!(key)} style:--line={trace_of!(key).color}>
+						<span class="swatch"></span>
+						<span class="name">{trace_of!(key).label}</span>
+						<strong class="amount">{said_of!(key)}</strong>
+					</li>
+				)}
+			</ul>
+			<div class="plot">
+				<svg viewBox="0 0 640 320" role="img" aria-label={label}>
+					<g class="ticks" class:spotting={spotted!()} aria-hidden="true">
+						{...MultiLineChart.ticks(goal!().up).map(|tick|
+							<g key={Format.num(tick, 9)} class:out={MultiLineChart.outside(drawn!().up, tick)}>
+								<line x1={Format.coord(left)} x2={Format.coord(right)} y1={Format.coord(y!().at(tick))} y2={Format.coord(y!().at(tick))} />
+								<text class="up" x={Format.coord(left - 8.0)} y={Format.coord(y!().at(tick))} dy="0.32em">{format(tick)}</text>
+							</g>
+						)}
+						{...MultiLineChart.ticks(goal!().across).map(|tick|
+							<g key={Format.num(tick, 9)} class:out={MultiLineChart.outside(drawn!().across, tick)}>
+								<text class="across" x={Format.coord(x!().at(tick))} y={Format.coord(bottom + 20.0)}>{format_x(tick)}</text>
+							</g>
+						)}
+					</g>
+					{...keys!().map(|key|
+						<path key={key} class="line" data-slot={slot_of!(key)} style:--line={trace_of!(key).color} d={MultiLineChart.curve(points_of!(key), smooth)} />
+					)}
+					<g class="spot" class:shown={spotted!()} aria-hidden="true">
+						<line x1={Format.coord(spot_x!())} x2={Format.coord(spot_x!())} y1={Format.coord(top)} y2={Format.coord(bottom)} />
+						{...keys!().map(|key|
+							<circle key={key} class="dot" class:none={spot_none!(key)} data-slot={slot_of!(key)} style:--line={trace_of!(key).color} cx={Format.coord(spot_x!())} cy={Format.coord(spot_y!(key))} r="4" />
+						)}
+						<text x={Format.coord(spot_x!())} y={Format.coord(bottom + 20.0)}>{spot_text!(format_x)}</text>
+					</g>
+				</svg>
+				{# A strip of the plot for each point, which the pointer finds it by, from top to bottom. }
+				<div class="strips" on:pointerleave={|| set_hover!(Err(None))}>
+					{...strips!().map_with_index(|(from, to), i|
+						<span key={i} style:left={share(from - left)} style:width={share(to - from)} on:pointerenter={|| set_hover!(Ok(i))}></span>
+					)}
+				</div>
+				{# Without the legend, what it would say of the point pointed at, beside it, while one is (`spotted!()` first: a condition opening with a fixed value is taken as fixed, see D-175). }
+				{if spotted!() and !legend {
+					<div class="tip" class:flip={MultiLineChart.flips(spot_x!())} style:left={MultiLineChart.tip_left(spot_x!())} aria-hidden="true">
+						<div class="when">{spot_text!(format_x)}</div>
+						<ul>
+							{...keys!().map(|key|
+								<li key={key} class:none={spot_none!(key)} data-slot={slot_of!(key)} style:--line={trace_of!(key).color}>
+									<span class="swatch"></span>
+									<span class="name">{trace_of!(key).label}</span>
+									<strong class="amount">{said_of!(key)}</strong>
+								</li>
+							)}
+						</ul>
+					</div>
+				}}
+			</div>
+		</figure>
+	}
+
+	## Where the data puts the lines: each keyed by its label, with its values up to the last point,
+	## the axis along the bottom from the least `x` to the greatest, and the one up the side from
+	## zero around every line's values, widened to round numbers.
+	place : MultiLineChart.Data -> MultiLineChart.Drawn
+	place = |data| {
+		count = data.xs.len()
+		traces = List.map2(
+			Keys.unique(data.lines.map(|line| line.label)),
+			data.lines,
+			|key, line| { key, label: line.label, color: line.color, values: line.values.take_first(count) },
+		)
+		{
+			xs: data.xs,
+			traces,
+			across: Scale.extent(data.xs),
+			up: MultiLineChart.domain(traces.join_map(|trace| trace.values)),
+		}
+	}
+
+	## The axis up the side's ends: from zero, or the least value when it is below zero, to the
+	## greatest, or zero when every value is below it, widened to round numbers. Nothing but zeros,
+	## or nothing at all, is zero to one.
+	domain : List(Dec) -> (Dec, Dec)
+	domain = |values| {
+		(least, greatest) = Scale.extent(values)
+		(low, high) = (Dec.min(least, 0.0), Dec.max(greatest, 0.0))
+		if (low == high) (0.0, 1.0) else Ticks.nice(low, high, tick_count)
+	}
+
+	## Each line's places as `drawn` puts them: one for each of its values, so a line that stopped
+	## early has fewer.
+	places : MultiLineChart.Drawn -> List(MultiLineChart.Placed)
+	places = |drawn| {
+		across = Scale.linear(drawn.across, (left, right))
+		up = Scale.linear(drawn.up, (bottom, top))
+		drawn.traces.map(|trace| { key: trace.key, points: List.map2(drawn.xs, trace.values, |x, y| (across.at(x), up.at(y))) })
+	}
+
+	## A line through `points`: straight segments, or with `smooth` monotone curves. Nothing to draw
+	## is `""`.
+	curve : List((Dec, Dec)), Bool -> Str
+	curve = |points, smooth| if (smooth) Path.smooth(points) else Path.line(points)
+
+	## What each line says in the legend: its value at the point pointed at (`hover`), or while none
+	## is, its last value, where it ends. A line with no value at the point (it stopped before it)
+	## says `""`.
+	said : MultiLineChart.Drawn, Try(U64, [None]), (Dec -> Str) -> List(MultiLineChart.Said)
+	said = |goal, hover, format|
+		goal.traces.map(
+			|trace| {
+				value =
+					match hover {
+						Ok(i) => trace.values.get(i)
+						Err(_) => trace.values.last()
+					}
+				{
+					key: trace.key,
+					value: match value {
+						Ok(here) => format(here)
+						Err(_) => ""
+					},
+				}
+			},
+		)
+
+	## The stretch of the plot nearer each of `goal`'s points than the others, in the SVG's units.
+	strips : MultiLineChart.Drawn -> List((Dec, Dec))
+	strips = |goal| {
+		across = Scale.linear(goal.across, (left, right))
+		Scale.strips(goal.xs.map(|x| across.at(x)), (left, right))
+	}
+
+	## A frame's way from what is drawn toward the data: each value toward its own, and the axes'
+	## ends toward theirs. With more points or fewer, other lines, or a line with more values or
+	## fewer, the lines are the data's at once.
+	glide : MultiLineChart.Drawn, MultiLineChart.Drawn, F64 -> MultiLineChart.Drawn
+	glide = |drawn, goal, ms| {
+		(a0, a1) = drawn.across
+		(ga0, ga1) = goal.across
+		(u0, u1) = drawn.up
+		(gu0, gu1) = goal.up
+		# Within a five-hundredth of an axis is there: under a pixel.
+		near_x = (ga1 - ga0) / 500.0
+		near_y = (gu1 - gu0) / 500.0
+		shape = |each| each.traces.map(|trace| (trace.key, trace.values.len()))
+		same = drawn.xs.len() == goal.xs.len() and shape(drawn) == shape(goal)
+		if same {
+			{
+				xs: List.map2(drawn.xs, goal.xs, |from, to| Ease.toward(from, to, ms, near_x)),
+				traces: List.map2(drawn.traces, goal.traces, |from, to| { ..to, values: List.map2(from.values, to.values, |was, now| Ease.toward(was, now, ms, near_y)) }),
+				across: (Ease.toward(a0, ga0, ms, near_x), Ease.toward(a1, ga1, ms, near_x)),
+				up: (Ease.toward(u0, gu0, ms, near_y), Ease.toward(u1, gu1, ms, near_y)),
+			}
+		} else {
+			goal
+		}
+	}
+
+	## Where a point at `x` (in the SVG's units) is across the whole chart, as a share of its width:
+	## where the tooltip without a legend stands.
+	tip_left : Dec -> Str
+	tip_left = |x| "${Format.num(x * 100.0 / width, 3)}%"
+
+	## Whether the tooltip goes on the point's left: past the plot's middle, so it stays in the chart.
+	flips : Dec -> Bool
+	flips = |x| x > (left + right) / 2.0
+
+	## An axis's ticks.
+	ticks : (Dec, Dec) -> List(Dec)
+	ticks = |(from, to)| Ticks.between(from, to, tick_count)
+
+	## Whether a tick is off its axis as drawn: one the axis is gliding toward, faded until it is on.
+	outside : (Dec, Dec), Dec -> Bool
+	outside = |(from, to), tick| tick < Dec.min(from, to) or tick > Dec.max(from, to)
+
+	<story name="With its legend">
+		<MultiLineChart data!={|| story_data} label="Visits each day to three sites" />
+	</story>
+
+	# Point at the chart: the day's values show in a box by the line, the site that stopped counting
+	# left out past its last day.
+	<story name="Without a legend">
+		<MultiLineChart data!={|| story_data} label="Visits each day to three sites" smooth={Bool.True} legend={Bool.False} />
+	</story>
+
+	<style>
+		.multi-line-chart {
+			margin: 0;
+		}
+
+		.legend {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.25rem 1.1rem;
+			margin: 0 0 0.6rem;
+			padding: 0;
+			list-style: none;
+			font-size: 0.875em;
+		}
+
+		/* Left out (`legend={Bool.False}`): the page names the lines itself. */
+		.legend.off {
+			display: none;
+		}
+
+		.legend li {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.4rem;
+		}
+
+		.swatch {
+			width: 0.75rem;
+			height: 0.75rem;
+			border-radius: 3px;
+			background: var(--line);
+		}
+
+		.name {
+			color: var(--chart-muted, color-mix(in srgb, currentColor 60%, transparent));
+		}
+
+		.amount {
+			font-weight: 650;
+			font-variant-numeric: tabular-nums;
+		}
+
+		svg {
+			display: block;
+			width: 100%;
+			height: auto;
+			overflow: visible;
+			font: 12px/1 var(--chart-font, inherit);
+		}
+
+		.ticks line {
+			stroke: var(--chart-grid, color-mix(in srgb, currentColor 12%, transparent));
+			stroke-dasharray: var(--chart-grid-dash, none);
+		}
+
+		.ticks g {
+			transition: opacity 0.2s;
+		}
+
+		.ticks .out {
+			opacity: 0;
+		}
+
+		.ticks text {
+			fill: var(--chart-muted, color-mix(in srgb, currentColor 60%, transparent));
+			font-variant-numeric: tabular-nums;
+		}
+
+		.ticks .up {
+			text-anchor: end;
+		}
+
+		.ticks .across {
+			text-anchor: middle;
+			transition: opacity 0.15s;
+		}
+
+		/* The point's own `x` takes the axis's place while one is pointed at. */
+		.ticks.spotting .across {
+			opacity: 0;
+		}
+
+		/* A line's colour for its place, unless the data gives it one (`--line`, set on it). */
+		[data-slot="0"] {
+			--line: var(--chart-1, #2a78d6);
+		}
+
+		[data-slot="1"] {
+			--line: var(--chart-2, #eb6834);
+		}
+
+		[data-slot="2"] {
+			--line: var(--chart-3, #1baf7a);
+		}
+
+		[data-slot="3"] {
+			--line: var(--chart-4, #eda100);
+		}
+
+		[data-slot="4"] {
+			--line: var(--chart-5, #e87ba4);
+		}
+
+		.line {
+			fill: none;
+			stroke: var(--line);
+			stroke-width: var(--chart-line-width, 2.5);
+			filter: var(--chart-glow, none);
+			stroke-linejoin: round;
+			stroke-linecap: round;
+		}
+
+		.spot {
+			opacity: 0;
+			transition: opacity 0.15s;
+			pointer-events: none;
+		}
+
+		.spot.shown {
+			opacity: 1;
+		}
+
+		.spot line {
+			stroke: var(--chart-axis, color-mix(in srgb, currentColor 45%, transparent));
+			stroke-dasharray: 3 3;
+		}
+
+		.spot .dot {
+			fill: var(--line);
+			stroke: var(--chart-surface, white);
+			stroke-width: 2;
+		}
+
+		/* A line that stopped before the point pointed at has no dot there. */
+		.spot .dot.none {
+			display: none;
+		}
+
+		.spot text {
+			text-anchor: middle;
+			font-weight: 600;
+			fill: currentColor;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.plot {
+			position: relative;
+		}
+
+		/* Without a legend: the point's values in a box by the line, on its right, or past the
+		   middle on its left, over the plot's top and never in the pointer's way. */
+		.tip {
+			position: absolute;
+			top: 7.5%;
+			z-index: 1;
+			padding: 0.5rem 0.65rem;
+			border-radius: 8px;
+			background: var(--chart-surface, white);
+			box-shadow: 0 0 0 1px var(--chart-grid, color-mix(in srgb, currentColor 12%, transparent)), 0 6px 18px color-mix(in srgb, currentColor 14%, transparent);
+			font-size: 0.8125em;
+			white-space: nowrap;
+			transform: translateX(12px);
+			pointer-events: none;
+		}
+
+		.tip.flip {
+			transform: translateX(calc(-100% - 12px));
+		}
+
+		.tip .when {
+			margin-bottom: 0.35rem;
+			font-weight: 600;
+		}
+
+		.tip ul {
+			display: grid;
+			grid-template-columns: auto auto auto;
+			gap: 0.2rem 0.5rem;
+			margin: 0;
+			padding: 0;
+			list-style: none;
+		}
+
+		.tip li {
+			display: grid;
+			grid-column: 1 / -1;
+			grid-template-columns: subgrid;
+			align-items: center;
+		}
+
+		/* A line that stopped before the point says nothing of it. */
+		.tip li.none {
+			display: none;
+		}
+
+		.tip .amount {
+			text-align: right;
+		}
+
+		/* Over the plot (48 to 620 of the SVG's 640 across, 24 to 288 of its 320 down); each strip
+		   placed across by Roc, in shares of the plot's width. */
+		.strips {
+			position: absolute;
+			top: 7.5%;
+			bottom: 10%;
+			left: 7.5%;
+			right: 3.125%;
+		}
+
+		.strips span {
+			position: absolute;
+			top: 0;
+			bottom: 0;
+		}
+	</style>
+}
+
+## The plot's edges in the SVG's units (640 by 320), as `<LineChart>`'s: room on the left for the
+## values' ticks, below for the ones across, and on the right for the last one's label.
+left : Dec
+left = 48.0
+
+right : Dec
+right = 620.0
+
+top : Dec
+top = 24.0
+
+bottom : Dec
+bottom = 288.0
+
+## The stories' data: visits each day to three sites over a fortnight, one of them counted for
+## nine days only.
+story_data : MultiLineChart.Data
+story_data = {
+	xs: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0],
+	lines: [
+		{ label: "Shop", values: [120.0, 132.0, 128.0, 141.0, 150.0, 172.0, 168.0, 155.0, 149.0, 160.0, 171.0, 190.0, 186.0, 179.0] },
+		{ label: "Blog", values: [80.0, 76.0, 90.0, 88.0, 95.0, 70.0, 64.0, 99.0, 104.0, 101.0, 97.0, 85.0, 78.0, 110.0] },
+		{ label: "Docs", values: [30.0, 45.0, 52.0, 61.0, 58.0, 40.0, 38.0, 66.0, 72.0] },
+	],
+}
+
+## The whole SVG's width, in its units.
+width : Dec
+width = 640.0
+
+tick_count : U64
+tick_count = 5
+
+## How many colours the lines have for their places (`--chart-1` to `--chart-5`).
+colors : U64
+colors = 5
+
+## A length across, in the SVG's units, as a share of the plot's width: `"50%"` for 286.
+share : Dec -> Str
+share = |x| "${Format.num(x * 100.0 / (right - left), 3)}%"
+
+# Two lines on one scale, from zero around both: neither sits on the other.
+expect {
+	drawn = MultiLineChart.place({ xs: [0.0, 1.0, 2.0], lines: [{ label: "North", values: [10.0, 20.0, 40.0] }, { label: "South", values: [30.0, 60.0, 80.0] }] })
+	ys = MultiLineChart.places(drawn).map(|line| line.points.map(|(_, y)| y))
+	drawn.up == (0.0, 80.0) and ys == [[bottom - 33.0, bottom - 66.0, bottom - 132.0], [bottom - 99.0, bottom - 198.0, bottom - 264.0]]
+}
+
+# A line with fewer values than points stops at its last; values past the last point are left out.
+expect {
+	drawn = MultiLineChart.place({ xs: [0.0, 1.0, 2.0, 3.0], lines: [{ label: "Long", values: [1.0, 2.0, 3.0, 4.0, 5.0] }, { label: "Short", values: [4.0, 3.0] }] })
+	lengths = MultiLineChart.places(drawn).map(|line| line.points.len())
+	xs = MultiLineChart.places(drawn).map(|line| line.points.map(|(x, _)| x))
+	lengths == [4, 2] and xs.get(1) == Ok([left, left + (right - left) / 3.0]) and drawn.up == (0.0, 4.0)
+}
+
+# The axis runs from zero, or below it to the least value; nothing at all is zero to one.
+expect MultiLineChart.domain([3.0, 97.0]) == (0.0, 100.0)
+expect MultiLineChart.domain([-12.0, 40.0]) == (-20.0, 40.0)
+expect MultiLineChart.domain([-3.0, -9.0]) == (-10.0, 0.0)
+expect MultiLineChart.domain([]) == (0.0, 1.0) and MultiLineChart.domain([0.0, 0.0]) == (0.0, 1.0)
+
+# A line keeps the colour the data gives it; two with one label are two lines.
+expect {
+	drawn = MultiLineChart.place({ xs: [0.0], lines: [{ label: "Roc", values: [1.0], color: "#7d59dc" }, { label: "Roc", values: [2.0] }] })
+	drawn.traces.map(|trace| (trace.key, trace.color)) == [("Roc", "#7d59dc"), ("Roc#1", "")]
+}
+
+# Each line says its value at the point pointed at, or where it ends; past its end, nothing.
+expect {
+	drawn = MultiLineChart.place({ xs: [0.0, 1.0, 2.0], lines: [{ label: "A", values: [10.0, 20.0, 30.0] }, { label: "B", values: [5.0, 7.0] }] })
+	said = |hover| MultiLineChart.said(drawn, hover, |value| Format.num(value, 0)).map(|entry| entry.value)
+	said(Err(None)) == ["30", "7"] and said(Ok(1)) == ["20", "7"] and said(Ok(2)) == ["30", ""]
+}
+
+# A line with no values is drawn as nothing, and says nothing.
+expect {
+	drawn = MultiLineChart.place({ xs: [0.0, 1.0], lines: [{ label: "Empty", values: [] }] })
+	placed = MultiLineChart.places(drawn).map(|line| MultiLineChart.curve(line.points, Bool.False))
+	placed == [""] and MultiLineChart.said(drawn, Err(None), Format.short) == [{ key: "Empty", value: "" }]
+}
+
+# Gliding keeps the lines while they are the same ones, as long; a line grown longer is the data's
+# at once.
+expect {
+	from = MultiLineChart.place({ xs: [0.0, 1.0], lines: [{ label: "A", values: [0.0, 100.0] }] })
+	to = MultiLineChart.place({ xs: [0.0, 1.0], lines: [{ label: "A", values: [0.0, 50.0] }] })
+	shorter = MultiLineChart.place({ xs: [0.0, 1.0], lines: [{ label: "A", values: [0.0] }] })
+	halfway = MultiLineChart.glide(from, to, 16.0)
+	moved = (halfway.traces.first() ?? { key: "", label: "", values: [], color: "" }).values
+	moved.get(1) == Ok(90.0) and MultiLineChart.glide(shorter, from, 16.0) == from
+}
+
+# Without a legend, the tooltip stands at the point, as a share of the chart's width, and goes on
+# its left past the plot's middle.
+expect MultiLineChart.tip_left(320.0) == "50%" and MultiLineChart.tip_left(48.0) == "7.5%"
+expect !MultiLineChart.flips(left) and !MultiLineChart.flips(334.0) and MultiLineChart.flips(335.0) and MultiLineChart.flips(right)

@@ -493,6 +493,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-210 Packages: who asks is a union, one function each, and errors as tags
 - D-211 Jobs and auth packages tidied: states and answers are tags, one shape per verb, steps made once
 - D-213 packages/consent: asking before an app tracks, kept in a cookie or on the account
+- D-235 A multi-line chart in packages/charts: lines compared on one scale, each as long as its data
 
 ### rocx, the build, the tests and these docs
 

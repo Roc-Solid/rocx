@@ -15649,3 +15649,47 @@ at the old port is then said as D-230 has it.
 on `[::1]:8793` alone counted as taken.
 
 **Reversible.** Yes.
+
+## D-235 A multi-line chart in packages/charts: lines compared on one scale, each as long as its data
+
+**Status.** Current (2026-12-08).
+
+**Context.** An app comparing a few things over one axis (visits each day to three sites, a
+region's sales each month against the others', a group's average by days since it began) had
+`<LineChart>`, one line, and `<StackedAreaChart>` (D-136). Stacked, each band sits on the ones
+under it, so its height is its part of a whole, not its value: wrong for a comparison. Side by
+side, each `<LineChart>` scales its own axis to its own values, so the eye compares shapes, not
+sizes. And what is compared is often not as long as the others: a site counted for 12 days, the
+others for 30.
+
+**Options.**
+1. Leave it to apps: the arithmetic is the package's already, as D-136's option 1.
+2. A `stacked : Bool` prop on `<StackedAreaChart>`, off drawing its bands as lines.
+3. A component of its own, `<MultiLineChart>`, with the stacked area's data shape.
+
+**Decision.** 3. `MultiLineChart.Data : { xs : List(Dec), lines : List(Line) }`,
+`Line := { label : Str, values : List(Dec), color : Str ?? "" }`: the stacked area's shape, so an
+app learns one. A line's values go from the first point on, as many as it has: a line with fewer
+values than `xs` is drawn up to its last and stops there; values past the last point are left out.
+No line sits on another; the axis up runs from zero around every line's values (below zero too, to
+the least, when one is), widened to round numbers; along the bottom as the line chart's. A line
+keeps its label's key (`Keys.unique`), and is in its `color` (its `--line`) or the chart's for its
+place (`--chart-1` to `--chart-5`). A legend over the chart (`legend`, on unless said, as D-175's)
+says each line's label and value: at the point nearest the pointer (found by `Scale.strips`), with a
+dot on each line there, or while none is pointed at, where each line ends. A line that stopped
+before the point pointed at says nothing there and has no dot. With the legend off, a box by the
+point's line says its `x` and each line's value there, as the stacked area's does. Props otherwise
+as the line chart's: `label`, `format`, `format_x`, `smooth`. New values glide the lines a frame
+at a time; more points or fewer, other lines, or a line with more values or fewer are the data's at
+once. No `resting`: a line's last value is where it ends, and the lines' values don't add up to a
+period's as a stacked area's bands do.
+
+- Option 2 would give one component two meanings, a stacked area's shares and legend beside a
+  comparison's, and its `resting={Sum}` would mean nothing for lines.
+- **Tested:** `expect`s (two lines on one scale from zero; a short line stopping at its last value,
+  values past the last point left out; the axis from zero, below it, and for nothing; a line's
+  colour from the data, two with one label two lines; what each line says pointed at, past its end
+  and resting; a line with no values; gliding the same lines, a longer line at once; the tooltip's
+  place), a story with its legend and one without; the site's chart test (the demo's three lines
+  from the server, the newest shop's stopping at day 12, another month moving them, pointed at its
+  last day the newest says nothing and has no dot, no frames once there).

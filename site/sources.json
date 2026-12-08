@@ -280,6 +280,10 @@
 			["import charts.Format", "import charts.StackedAreaChart"],
 			["{<StackedAreaChart data!="]
 		] },
+		{ "name": "charts_use_lines", "file": "site/Demos/MultiLineDemo.rocx", "picks": [
+			["import charts.Format", "import charts.MultiLineChart"],
+			["{<MultiLineChart data!="]
+		] },
 		{ "name": "charts_use_sparkline", "file": "site/Demos/SparkDemo.rocx", "picks": [
 			["import charts.Format", "import charts.Sparkline"],
 			["<Sparkline data!="]
@@ -339,6 +343,7 @@
 		{ "name": "demo_scatter", "file": "site/Demos/ScatterDemo.rocx" },
 		{ "name": "demo_stacked", "file": "site/Demos/StackDemo.rocx" },
 		{ "name": "demo_area", "file": "site/Demos/AreaDemo.rocx" },
+		{ "name": "demo_lines", "file": "site/Demos/MultiLineDemo.rocx" },
 		{ "name": "demo_sparkline", "file": "site/Demos/SparkDemo.rocx" },
 		{ "name": "demo_heatmap", "file": "site/Demos/HeatDemo.rocx" },
 		{ "name": "ui_heading", "file": "site/Ui/Heading.rocx" },
@@ -348,6 +353,7 @@
 		{ "name": "chart_scatter", "file": "packages/charts/components/ScatterChart.rocx" },
 		{ "name": "chart_stacked", "file": "packages/charts/components/StackedBarChart.rocx" },
 		{ "name": "chart_area", "file": "packages/charts/components/StackedAreaChart.rocx" },
+		{ "name": "chart_lines", "file": "packages/charts/components/MultiLineChart.rocx" },
 		{ "name": "chart_sparkline", "file": "packages/charts/components/Sparkline.rocx" },
 		{ "name": "chart_heatmap", "file": "packages/charts/components/Heatmap.rocx" },
 		{ "name": "admin_header", "file": "site/main.roc", "header": ["admin", "pf"] },

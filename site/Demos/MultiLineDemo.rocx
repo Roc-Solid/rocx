@@ -1,0 +1,46 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+import charts.Format
+import charts.MultiLineChart
+import Random
+import Shuffle
+
+## Three shops' orders each day since each opened: the charts page's `<MultiLineChart>`, a line a
+## shop on one scale, by days since its opening. The newest opened 12 days ago, so its line stops at
+## day 12 while the others go on to day 30. Another month glides each line to its new values.
+MultiLineDemo := [].{
+	Month : { seed : U64, orders : MultiLineChart.Data }
+
+	view! : {} => Html
+	view! = |{}| {
+		(month!, set_month!) = create_signal!(MultiLineDemo.month(5))
+		(look!, set_look!) = create_signal!(Shuffle.first)
+		<Shuffle roll!={|| set_month!(MultiLineDemo.month(month!().seed))} look!={look!} set_look!={set_look!}>
+			{<MultiLineChart data!={month!().orders} label="Three shops' orders each day since each opened" format={|orders| Format.num(orders, 0)} format_x={|day| "Day ${Format.num(day, 0)}"} smooth={look!() != Blueprint} />}
+		</Shuffle>
+	}
+
+	## A month's orders: each shop's grow from its first day toward its usual, each day 70% to 130%
+	## of that.
+	month : U64 -> MultiLineDemo.Month
+	month = |seed| {
+		var $seed = seed
+		var $lines = []
+		for shop in shops {
+			var $values = []
+			for day in List.from_iter(I64.until(0, shop.days + 1)) {
+				roll = Random.below($seed, 61)
+				$seed = roll.seed
+				grown = shop.usual * (day.to_dec() + 5.0) / (day.to_dec() + 10.0)
+				$values = $values.append(Dec.round(grown * (70.0 + roll.value.to_dec()) / 100.0))
+			}
+			$lines = $lines.append({ label: shop.label, values: $values })
+		}
+		{ seed: $seed, orders: { xs: List.from_iter(I64.until(0, 31)).map(|day| day.to_dec()), lines: $lines } }
+	}
+}
+
+## The shops, how many orders a usual day brings once one has settled, and how many days it has
+## been open.
+shops : List({ label : Str, usual : Dec, days : I64 })
+shops = [{ label: "High Street", usual: 60.0, days: 30 }, { label: "Station", usual: 40.0, days: 30 }, { label: "Riverside", usual: 50.0, days: 12 }]

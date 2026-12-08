@@ -2,6 +2,7 @@ import pf.Html
 import ../../../Demos/BarDemo
 import ../../../Demos/LineDemo
 import ../../../Demos/AreaDemo
+import ../../../Demos/MultiLineDemo
 import ../../../Demos/DonutDemo
 import ../../../Demos/ScatterDemo
 import ../../../Demos/StackDemo
@@ -21,13 +22,14 @@ import ../../../Ui/Demo
 ## they are styled, the modules the arithmetic is in, and the limits.
 meta = {
 	title: "Charts",
-	description: "Bar, stacked bar, line, stacked area, sparkline, donut, scatter, heatmap and candlestick charts for Roc Solid apps, drawn as SVG: rendered on the server, hydrated in the browser, gliding to new data a frame at a time, and styled by custom properties.",
+	description: "Bar, stacked bar, line, stacked area, multi-line, sparkline, donut, scatter, heatmap and candlestick charts for Roc Solid apps, drawn as SVG: rendered on the server, hydrated in the browser, gliding to new data a frame at a time, and styled by custom properties.",
 	toc: [
 		{ id: "install", label: "Installing it" },
 		{ id: "bar", label: "<BarChart>" },
 		{ id: "stacked", label: "<StackedBarChart>" },
 		{ id: "line", label: "<LineChart>" },
 		{ id: "area", label: "<StackedAreaChart>" },
+		{ id: "lines", label: "<MultiLineChart>" },
 		{ id: "sparkline", label: "<Sparkline>" },
 		{ id: "donut", label: "<DonutChart>" },
 		{ id: "scatter", label: "<ScatterChart>" },
@@ -47,9 +49,9 @@ view! = |_|
 				kicker={[<>{"The ecosystem · "}</>, <code>packages/charts</code>]}
 				title="Charts that glide to their data, and then stop"
 			>
-				Nine SVG charts for a dashboard, a report or a live tally: bar, stacked bar, line, stacked area,
-				sparkline, donut, scatter, heatmap, and candles for prices. The server renders them; the browser hydrates them like any component. When data
-				changes the first eight glide to it, a frame at a time, then nothing runs. Every chart here is live: Randomize
+				Ten SVG charts for a dashboard, a report or a live tally: bar, stacked bar, line, stacked area,
+				multi-line, sparkline, donut, scatter, heatmap, and candles for prices. The server renders them; the browser hydrates them like any component. When data
+				changes the first nine glide to it, a frame at a time, then nothing runs. Every chart here is live: Randomize
 				gives it new data, Auto (on from the start) does so every 3.3 seconds, and Neon, Blueprint and Paper
 				restyle it with CSS custom properties alone.
 			</PageHero>
@@ -84,8 +86,8 @@ view! = |_|
 				<li>
 					<code>format</code>, which writes a value as text for ticks and readouts:
 					<code>Format.short</code>
-					(<code>1.3k</code>) unless you give your own. <code>{"<LineChart>"}</code> and
-					<code>{"<StackedAreaChart>"}</code> also have <code>format_x</code>;
+					(<code>1.3k</code>) unless you give your own. <code>{"<LineChart>"}</code>,
+					<code>{"<StackedAreaChart>"}</code> and <code>{"<MultiLineChart>"}</code> also have <code>format_x</code>;
 					<code>{"<ScatterChart>"}</code> has <code>format_x</code> and <code>format_y</code> instead;
 					<code>{"<Sparkline>"}</code> writes no values.
 				</li>
@@ -250,6 +252,47 @@ view! = |_|
 				point you point at, whose whole shows over the plot and whose
 				<code>x</code> on the axis, or, while you point at none, as <code>resting</code> says. To a screen
 				reader the chart is one image, beside the legend's words.
+			</p>
+
+			<Heading id="lines">{"<MultiLineChart>"}</Heading>
+		</NoHydration>
+		<Demo game meter="chart-lines" idle="Roc is idle: the lines are where the data says.">
+			<div data-demo="chart-lines"><MultiLineDemo /></div>
+		</Demo>
+		<NoHydration>
+			<Code title={Sources.charts_use_lines.file} source={Sources.charts_use_lines.rocx} />
+			<TableWrap>
+				<table>
+					<thead><tr><th>Prop</th><th>Is</th></tr></thead>
+					<tbody>
+						<tr>
+							<td><code>{"data! : () => MultiLineChart.Data"}</code>, <code>{"Data : { xs : List(Dec), lines : List(MultiLineChart.Line) }"}</code>, <code>{"Line := { label : Str, values : List(Dec), color : Str ?? \"\" }"}</code></td>
+							<td>
+								The points across (<code>xs</code>, to scale, as a line chart's <code>x</code>) and a
+								line for each thing compared, a value at each point from the first, none stacked on
+								another. A line may have fewer values than there are points: it is drawn up to its
+								last value and stops there, as the demo's newest shop does at day 12 (values past
+								the last point are left out). New values glide the lines to them; with more points or
+								fewer, other lines, or a line with more values or fewer, the chart jumps. A line is in
+								its <code>color</code> (any CSS colour), it and its line in the legend; left out, it
+								is the chart's colour for its place (<code>--chart-1</code> for the first).
+							</td>
+						</tr>
+						<tr><td><code>label : Str</code></td><td>What the chart shows, for screen readers.</td></tr>
+						<tr><td><code>{"format : (Dec -> Str) ?? Format.short"}</code></td><td>A value as text: on the ticks up the side, and each line's in the legend.</td></tr>
+						<tr><td><code>{"format_x : (Dec -> Str) ?? Format.short"}</code></td><td>An <code>x</code> as text: on the ticks along the bottom, and the point's under the pointer.</td></tr>
+						<tr><td><code>{"smooth : Bool ?? Bool.False"}</code></td><td>Monotone curves through the points, as the line chart's.</td></tr>
+						<tr><td><code>{"legend : Bool ?? Bool.True"}</code></td><td>Whether the legend is drawn over the chart. Without it (<code>Bool.False</code>), the point under the pointer gets a box beside its line instead, saying its <code>x</code> and each line's label and value there, as the stacked area chart's does.</td></tr>
+					</tbody>
+				</table>
+			</TableWrap>
+			<p>
+				The side axis runs from zero around every line's values (below zero too, when one is), widened to
+				round numbers, so the lines are on one scale, as side-by-side line charts, each with its own, aren't;
+				the bottom one as the line chart's. The legend says each line's label and its value: at the point you
+				point at, whose <code>x</code> shows on the axis and where each line has a dot, or, while you point at
+				none, where each line ends. A line that stopped before the point says nothing there and has no dot.
+				To a screen reader the chart is one image, beside the legend's words.
 			</p>
 
 			<Heading id="sparkline">{"<Sparkline>"}</Heading>
@@ -453,12 +496,13 @@ view! = |_|
 			</p>
 			<details>
 				<summary>The buttons and the looks, and the demos' data: <code>{Sources.demo_shuffle.file}</code>
-				and the eight demos</summary>
+				and the nine demos</summary>
 				<Code title={Sources.demo_shuffle.file} source={Sources.demo_shuffle.rocx} />
 				<Code title={Sources.demo_bars.file} source={Sources.demo_bars.rocx} />
 				<Code title={Sources.demo_stacked.file} source={Sources.demo_stacked.rocx} />
 				<Code title={Sources.demo_line.file} source={Sources.demo_line.rocx} />
 				<Code title={Sources.demo_area.file} source={Sources.demo_area.rocx} />
+				<Code title={Sources.demo_lines.file} source={Sources.demo_lines.rocx} />
 				<Code title={Sources.demo_sparkline.file} source={Sources.demo_sparkline.rocx} />
 				<Code title={Sources.demo_donut.file} source={Sources.demo_donut.rocx} />
 				<Code title={Sources.demo_scatter.file} source={Sources.demo_scatter.rocx} />
@@ -479,7 +523,7 @@ view! = |_|
 					<thead><tr><th>Property</th><th>Sets</th></tr></thead>
 					<tbody>
 						<tr><td><code>--chart-color</code>, <code>--chart-active</code></td><td>The colour of bars, lines and dots; the colour of a mark pointed at or focused, of the line chart's point and of the sparkline's last dot. A bar's own <code>color</code> comes first.</td></tr>
-						<tr><td><code>--chart-1</code> to <code>--chart-5</code></td><td>The colours of a donut's slices, a stacked bar chart's series and a stacked area chart's bands. A colour stays with its slice or series; a band takes its place's. A slice's or a band's own <code>color</code> comes first.</td></tr>
+						<tr><td><code>--chart-1</code> to <code>--chart-5</code></td><td>The colours of a donut's slices, a stacked bar chart's series, a stacked area chart's bands and a multi-line chart's lines. A colour stays with its slice or series; a band or a line takes its place's. A slice's, a band's or a line's own <code>color</code> comes first.</td></tr>
 						<tr><td><code>--chart-heat-low</code>, <code>--chart-heat-high</code></td><td>A heatmap's colours at zero and at the greatest value.</td></tr>
 						<tr><td><code>--chart-fill</code>, <code>--chart-stroke</code>, <code>--chart-stroke-width</code>, <code>--chart-outline</code></td><td>The marks' fill opacity (a stacked area chart's bands 0.3 unless set) and outline. With <code>--chart-outline: 1</code>, a slice or a part is outlined in its own colour instead of the surface's.</td></tr>
 						<tr><td><code>--chart-radius</code>, <code>--chart-dot</code>, <code>--chart-line-width</code>, <code>--chart-area</code></td><td>Bars' rounded corners, dots' radius, lines' width, and the shading under a line (0 for none).</td></tr>
@@ -519,12 +563,12 @@ view! = |_|
 				</li>
 				<li>
 					Stacked bars have five colours, so a sixth series shares one, and so do a donut's sixth slice and
-					a stacked area chart's sixth band unless the data gives them their colours: fold the smallest
+					a stacked area chart's sixth band and a multi-line chart's sixth line unless the data gives them their colours: fold the smallest
 					into "Other". When new data
 					reorders a donut's slices, they jump rather than glide.
 				</li>
 				<li>
-					Tab can't reach a heatmap's cells or a line chart's, stacked area chart's or sparkline's points; to a screen reader,
+					Tab can't reach a heatmap's cells or a line chart's, stacked area chart's, multi-line chart's or sparkline's points; to a screen reader,
 					each is one image, named by its label.
 				</li>
 				<li>
@@ -559,6 +603,10 @@ view! = |_|
 			<details>
 				<summary>The stacked area chart: <code>{Sources.chart_area.file}</code></summary>
 				<Code title={Sources.chart_area.file} source={Sources.chart_area.rocx} />
+			</details>
+			<details>
+				<summary>The multi-line chart: <code>{Sources.chart_lines.file}</code></summary>
+				<Code title={Sources.chart_lines.file} source={Sources.chart_lines.rocx} />
 			</details>
 			<details>
 				<summary>The sparkline: <code>{Sources.chart_sparkline.file}</code></summary>

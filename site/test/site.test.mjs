@@ -773,7 +773,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 
 	test("charts: each glides to other data and stops, Auto gives it more until pressed, bars, slices and dots come and go, and three looks restyle them", async () => {
 		const page = await open("/ecosystem/charts");
-		const demos = ["chart-bar", "chart-stacked", "chart-line", "chart-area", "chart-sparkline", "chart-donut", "chart-scatter", "chart-heatmap"];
+		const demos = ["chart-bar", "chart-stacked", "chart-line", "chart-area", "chart-lines", "chart-sparkline", "chart-donut", "chart-scatter", "chart-heatmap"];
 		const all = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})]`;
 		/** Still: the runtime wants no frames (each glide over, however long its frames took), then
 		 * none comes for 300 ms. */
@@ -914,6 +914,31 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.equal(fortnight.length, 3, "a band a source");
 		await roll("chart-area");
 		assert.notDeepEqual(await bands(), fortnight, "the bands moved");
+
+		// Multi-line: a line for each shop, the newest stopping at its twelfth day; another month glides
+		// them to it. Pointed past its end, it says nothing and has no dot.
+		const lines = () => page.eval(`${all("[data-demo=chart-lines] path.line")}.map((line) => line.getAttribute("d"))`);
+		assert.deepEqual(await page.eval(`${all("[data-demo=chart-lines] .legend .name")}.map((name) => name.textContent)`), ["High Street", "Station", "Riverside"]);
+		const month = await lines();
+		assert.equal(month.length, 3, "a line a shop");
+		assert.deepEqual(
+			month.map((d) => d.match(/[MLC]/g)?.length ?? 0),
+			[31, 31, 13],
+			"the newest shop's line stops at its last day",
+		);
+		await roll("chart-lines");
+		assert.notDeepEqual(await lines(), month, "the lines moved");
+		await page.eval(`document.querySelector("[data-demo=chart-lines] svg").scrollIntoView({ block: "center" })`);
+		const lastDay = await page.eval(`(() => { const box = [...document.querySelectorAll("[data-demo=chart-lines] .strips span")].at(-1).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+		await page.moveTo(lastDay.x, lastDay.y);
+		await page.wait(`document.querySelector("[data-demo=chart-lines] .spot").classList.contains("shown")`, 3000).catch(() => assert.fail("the last day, pointed at"));
+		assert.deepEqual(
+			await page.eval(`${all("[data-demo=chart-lines] .legend .amount")}.map((amount) => amount.textContent !== "")`),
+			[true, true, false],
+			"the newest shop says nothing of day 30",
+		);
+		assert.deepEqual(await page.eval(`${all("[data-demo=chart-lines] .spot .dot")}.map((dot) => dot.classList.contains("none"))`), [false, false, true], "nor has a dot there");
+		await page.moveTo(1, 1);
 
 		// Sparklines glide to another day.
 		const sparks = () => page.eval(`${all("[data-demo=chart-sparkline] .sparkline .line")}.map((line) => line.getAttribute("d"))`);

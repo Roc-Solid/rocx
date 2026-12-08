@@ -1,6 +1,6 @@
 # charts
 
-Bar, stacked bar, line, stacked area, sparkline, donut, scatter, heatmap and candlestick charts
+Bar, stacked bar, line, stacked area, multi-line, sparkline, donut, scatter, heatmap and candlestick charts
 for Roc Solid apps, drawn as SVG. The server renders them into the page and the browser hydrates them like any
 other component. When the data changes, a chart glides to it, a frame at a time; once it gets
 there, nothing runs.
@@ -31,6 +31,7 @@ import it as it is (`import charts.Format`).
 | `<StackedBarChart>` | `data! : () => List(StackedBarChart.Column)`, `series`, `label`, `format`, `padding` |
 | `<LineChart>` | `data! : () => List(LineChart.Point)`, `label`, `format`, `format_x`, `smooth` |
 | `<StackedAreaChart>` | `data! : () => StackedAreaChart.Data`, `label`, `format`, `format_x`, `smooth`, `resting`, `legend` |
+| `<MultiLineChart>` | `data! : () => MultiLineChart.Data`, `label`, `format`, `format_x`, `smooth`, `legend` |
 | `<Sparkline>` | `data! : () => List(Dec)`, `label! : () => Str` |
 | `<DonutChart>` | `data! : () => List(DonutChart.Slice)`, `label`, `format`, `total`, `thickness`, `legend` |
 | `<ScatterChart>` | `data! : () => List(ScatterChart.Dot)`, `label`, `format_x`, `format_y` |
