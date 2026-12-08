@@ -94,7 +94,7 @@ async fn described(
     settings::set(given);
     let (_stop, stopping) = tokio::sync::watch::channel(false);
     hosted::set_stop(stopping);
-    actors::start(None);
+    actors::start(None, config.actor_mailbox);
     // The platform's part of the start alone (`roc::init`: the migrations), not the app's `init!`:
     // a check of its SQL needs the tables, not its context.
     let started = coroutine::run(|| hosted::call(None, roc::init))
@@ -337,7 +337,7 @@ async fn run(config: http::Config) -> Result<(), String> {
     // Actors: their router, before the platform's start tells it the app's kinds. Kept in the
     // database, an actor idle for long enough is let go; without one, its task is all it has.
     let idle = (config.actor_idle_ms > 0).then(|| Duration::from_millis(config.actor_idle_ms));
-    actors::start(idle);
+    actors::start(idle, config.actor_mailbox);
     // The start, in Roc, three calls one after another: the platform's (a migration that fails
     // stops the server here), the app's context (its `init!`), and the rest, given it (the actors'
     // timers, the plugins' starts: a bad schedule stops it here).

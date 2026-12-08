@@ -871,8 +871,8 @@ channel since, its hooks the package's, its room in `Kv`.
 ## D-021 Actors: registered kinds, mailboxes, typed tells and timers, no locks
 
 **Status.** Changed by D-057 (2026-11-23: with a database, timers outlive a restart), D-066
-(2026-11-24: a kind's methods), D-067 (2026-11-24: a key type) and D-068 (2026-11-24: a kind is a
-type).
+(2026-11-24: a kind's methods), D-067 (2026-11-24: a key type), D-068 (2026-11-24: a kind is a
+type) and D-239 (2026-12-09: a bounded mailbox, and urgent methods with one of their own).
 
 **Context.** An actor was a named lock (`Host.lock!`, a `tokio::sync::Mutex` per key) around a read
 of its state, its `receive!` run in the asker's call (`Host.isolated_call!`, a box the asker made),
@@ -15852,3 +15852,78 @@ nothing and keeps the page, forward twice is the item; a navigation to `/a#later
 stop after 20, the console says so, and a link then goes; a link to `/a/` on `/a` asks nothing.
 
 **Reversible.** Yes.
+
+## D-239 An actor's mailbox is bounded, and urgent methods have one of their own
+
+**Status.** Current (2026-12-09).
+
+The maintainer asked whether an actor's messages could have priorities, and wanted a limit on a
+mailbox too, with a sender waiting for room rather than the mailbox growing.
+
+**Context.** Since D-021 each awake actor has one unbounded mailbox (`tokio::sync::mpsc`): a flood
+of tells to one actor grows it in memory without end, and its senders never feel it, against the
+rule that stores are bounded. Every call waits its turn behind every call before it, so a cancel, a
+stop or a look at the state waits behind a queue of work it is meant to get ahead of.
+
+**Options.**
+
+For priority:
+
+1. A method's: `Actor.urgent(name, run!)` beside `Actor.method`, its calls in a lane of their own.
+   A timer takes its method's lane, so its row needs nothing new. As Akka's priority mailboxes, a
+   message's priority is its kind's.
+2. A call's: `Carts.clear.tell!(key, {}, { urgent: Bool.True })`. Each of `ask!`, `tell!`,
+   `tell_after!` and `me.after!` would take it, and one method could be urgent at one call and not
+   at the next.
+3. Levels (a number) rather than two lanes.
+
+For a full mailbox:
+
+1. A tell waits for room (backpressure); an ask waits anyway.
+2. A tell fails at once: `tell!` would return a `Try`, a change at every call site.
+3. The oldest call is dropped.
+
+**Choice.** Option 1 for priority, with two lanes rather than levels, and option 1 for a full
+mailbox. A method's lane is one fact about the method, written once where it is defined, and no
+caller has to know it. No case for a third level has come up. A tell that waits slows a flood at
+its source, which is what a bounded mailbox is for, and changes no signature.
+
+**API.**
+
+```roc
+size : Carts.Method({}, U64)
+size = Actor.urgent("size", |{ state, .. }| { state, reply: state.items.len() })
+
+Actor.Lane : [Normal, Urgent]          # Actor.Method and Actor.Handler carry it
+```
+
+- `<app> --actor-mailbox 1000`: how many calls each of an actor's two mailboxes holds that its
+  actor hasn't taken.
+- In the host (`actors.rs`), an awake actor has two mailboxes, and its task takes from the urgent
+  one first (`select!`, `biased`). The router knows each kind's urgent methods from the start
+  (`Host.actor_methods!`, which replaces `actor_kinds!`: a line a method, its kind, name and lane),
+  and reads a call's method from the call (`name\ninput`).
+- The router counts each lane's calls its actor hasn't taken (`Took`, from the actor's task). Past
+  the limit, a call waits in the router, in order, and goes in as its actor takes one. A tell's
+  sender waits with it (`tell`'s room), 30 s at most, after which its call is dropped and logged
+  as an error. An ask's wait is part of its own 30 s. A timer, and an actor's tell to itself or to
+  one up its chain of asks, wait without anyone waiting on them, since their room would come only
+  once the sender's own turn had ended.
+- Order still holds within each lane. An urgent call goes ahead of the calls waiting, never of a
+  turn that has begun. While urgent calls wait, the others do.
+- `rocx build` finds `Actor.urgent` as it finds `Actor.method`.
+
+**Why.** The limit makes the mailbox a bounded store, as every other store is (D-021 left it
+unbounded), and the sender is the one that can slow down. Urgent methods give a short way past a
+full queue without breaking order among the calls of one lane. Both are small: about a hundred
+lines in the router, no new channel type and no lock.
+
+**Tested.** server/test/server.test.mjs: an urgent call waits for the turn that has begun, then
+goes ahead of five tells waiting, while a normal ask after the tells sees all five. With
+`--actor-mailbox 2`, during a turn of 800 ms two tells fit at once, the third waits until the
+turn ends, the urgent lane still has room, and none is lost; an actor's ten tells to itself in one
+turn don't wait on it, and all ten are handled. test/routes.test.mjs: `rocx build` lists an urgent
+method. Not tested: the 30 s after which a tell is dropped.
+
+**Reversible.** Yes: `Actor.urgent` back to `Actor.method` at each definition, and the limit as
+high as wanted.

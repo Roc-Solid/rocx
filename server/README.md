@@ -57,7 +57,7 @@ The Rust host (`host/src/`):
 | `tcp.rs` | `Tcp`: sockets that belong to one call. |
 | `live.rs` | `Live`: topics and rooms in memory. |
 | `channels.rs` | Channels: the tab's stream `GET /rocx/live` and `POST /rocx/live/send` (D-020, D-057). |
-| `actors.rs` | Actors: the router task, one mailbox per awake actor, timers. |
+| `actors.rs` | Actors: the router task, two bounded mailboxes per awake actor (urgent and the rest), timers. |
 | `timers.rs` | `Process`: intervals and stop hooks set at the start, run as calls of their own (D-151). |
 | `wasm.rs` | `Wasm`: other apps' server halves, wasm modules run by wasmtime (the `wasm` feature), each on a data directory of its own (below). |
 | `kv.rs` | `Kv`: values by key in memory. |
@@ -1477,7 +1477,7 @@ Quota.reserve.ask!("youtube", { units: 1, limit })            # a literal, read 
 An actor is a kind and a key. Nobody makes or ends one: a call to any key finds it as its last turn
 left it, or new (`initial(key)`). A turn of a method is given `{ me, context, state, input }` and
 answers `{ state, reply }`. An actor takes one turn at a time, whichever method each is, in the
-order the messages came.
+order the messages came (an urgent method's go first: below).
 
 In the host (`host/src/actors.rs`), one task, the router, owns the table of awake actors and the
 timers, and passes every ask, tell and timer to its actor's mailbox. Each awake actor is a task of
@@ -1486,12 +1486,37 @@ locked: the router's table is its alone, and the tasks talk over unbounded `toki
 channels and `oneshot`s. So an actor takes what one sender sends it in the order it was sent, and
 a hundred asks at once each see the state the one before left.
 
+### Full mailboxes and urgent methods (D-239)
+
+A mailbox holds 1000 calls its actor hasn't taken (`--actor-mailbox`). Past that, a call waits in
+the router, behind the ones before it, and goes in as its actor takes one:
+
+- A `tell!` waits with it (backpressure): it returns once its call is in the mailbox. One that finds
+  no room in 30 s is dropped, logged as an error (`rocx actor: a message dropped: its actor's mailbox
+  stayed full for 30 s`).
+- An `ask!` waits anyway; the wait is part of its 30 s.
+- A timer, and an actor's tell to itself or to one up its chain of asks, wait without holding up
+  their sender, since the room would come only once the sender's own turn had ended.
+
+A method made with `Actor.urgent` in place of `Actor.method` has a mailbox of its own, with the same
+limit, which its actor takes from first:
+
+```roc
+## How many items, at once, though a thousand adds wait before it.
+size : Carts.Method({}, U64)
+size = Actor.urgent("size", |{ state, .. }| { state, reply: state.items.len() })
+```
+
+Its calls go ahead of the others waiting, in the order they came among themselves, and never stop
+a turn that has begun. While urgent calls wait, the others do, so keep urgent methods few and quick:
+a cancel, a stop, a look at the state behind a queue of work.
+
 A method is given the actor itself (`me`): its key (`me.key()`), and its own timers
 (`me.after!(ms, method, input)`, for a method of its own kind; another kind's doesn't compile). A
 timer that repeats is one that sets the next.
 
-`rocx build` lists the methods an app's modules define (`Actor.method`, at the top of a module's
-block) in `program.actors`, and checks that each kind's name (`name = || "…"`) is its own. Two
+`rocx build` lists the methods an app's modules define (`Actor.method` or `Actor.urgent`, at the top
+of a module's block) in `program.actors`, and checks that each kind's name (`name = || "…"`) is its own. Two
 methods of one kind with one name stop the server at start, and the host refuses a call to a kind
 the app doesn't have.
 
@@ -2196,6 +2221,7 @@ header (with the other platforms' glue).
       --env-file FILE                     settings for the environment, read as it starts (none without it: a .env here isn't read unless named); the environment wins, but for an empty variable
       --database-url URL                  the database (DATABASE_URL): postgres://…, or sqlite:<path> (turso:<path>) for a SQLite (Turso) app's file elsewhere
       --actor-idle-ms 900000              an actor idle this long is let go (0: never; kept in the database)
+      --actor-mailbox 1000                the messages an actor's mailbox holds (each of its two lanes): past it, a tell waits for room
       --kv-max-mb 64                      the key-value store's limit (KV_MAX_MB): the least recently used goes past it
       --images-dir data/images            where enhanced:src's copies of photos are kept (D-125)
       --images-max-mb 1024                the most they take: the least recently used go past it (and any unused for 30 days)

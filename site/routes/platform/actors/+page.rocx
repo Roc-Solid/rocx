@@ -12,6 +12,7 @@ meta = {
 	toc: [
 		{ id: "kinds", label: "Kinds and methods" },
 		{ id: "asking", label: "Asking and telling" },
+		{ id: "mailboxes", label: "Full mailboxes and urgent methods" },
 		{ id: "timers", label: "Timers" },
 		{ id: "limits", label: "Not yet" },
 	],
@@ -79,8 +80,8 @@ view! = |_|
 				doesn't compile.
 			</p>
 			<p>
-				<code>rocx build</code> finds the methods your modules define (<code>Actor.method</code>, at the top
-				of a module's block) and lists them in the program, so the server can run an actor when nobody
+				<code>rocx build</code> finds the methods your modules define (<code>Actor.method</code> or
+				<code>Actor.urgent</code>, at the top of a module's block) and lists them in the program, so the server can run an actor when nobody
 				waits on it: for a tell or a timer. It also checks that each kind's name
 				(<code>{"name = || \"…\""}</code>) is unique. Two methods of one kind with the same name stop the
 				server at start.
@@ -99,6 +100,22 @@ view! = |_|
 				itself, or any actor whose turn waits on its answer. An ask unanswered after 30 seconds is given
 				up, and its message dropped if its turn hasn't come.
 			</p>
+
+			<Heading id="mailboxes">Full mailboxes and urgent methods</Heading>
+			<p>
+				A mailbox holds 1000 calls (<code>--actor-mailbox</code>). When it is full, a
+				<code>tell!</code> waits until the actor has taken one, so a flood of calls slows its senders
+				instead of filling memory. One that finds no room in 30 seconds is dropped and logged. An
+				<code>ask!</code> waits too, within its 30 seconds. A timer, and an actor's tell to itself, never
+				hold up their sender.
+			</p>
+			<p>
+				A method made with <code>Actor.urgent</code> instead of <code>Actor.method</code> has a mailbox of
+				its own, which the actor takes from first. Its calls go ahead of the others waiting, but never
+				stop a turn that has begun. While urgent calls wait, the others do, so keep urgent methods few and
+				quick: a cancel, a stop, a look at the state behind a queue of work.
+			</p>
+			<Code title={"${Sources.platform_urgent.file}, in part"} source={Sources.platform_urgent.rocx} numbers={Bool.False} />
 
 			<Heading id="timers">Timers</Heading>
 			<p>

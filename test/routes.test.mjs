@@ -740,7 +740,7 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 		writeFileSync(join(dir, path), text);
 	};
 	try {
-		put("Carts.roc", 'import pf.Actor\n\nCarts := [].{\n\tname = || "cart"\n\tinitial = |_| { items: [] }\n\n\tMethod(input, reply) : Actor.Method(Carts, {}, Str, { items : List(Str) }, input, reply)\n\n\tadd : Carts.Method(Str, U64)\n\tadd = Actor.method("add", |{ state, input, .. }| { state: { items: state.items.append(input) }, reply: state.items.len() })\n\n\tmirror = || Actor.method("mirror", |{ state, .. }| { state, reply: state.items })\n}\n');
+		put("Carts.roc", 'import pf.Actor\n\nCarts := [].{\n\tname = || "cart"\n\tinitial = |_| { items: [] }\n\n\tMethod(input, reply) : Actor.Method(Carts, {}, Str, { items : List(Str) }, input, reply)\n\n\tadd : Carts.Method(Str, U64)\n\tadd = Actor.method("add", |{ state, input, .. }| { state: { items: state.items.append(input) }, reply: state.items.len() })\n\n\tmirror = || Actor.method("mirror", |{ state, .. }| { state, reply: state.items })\n\n\tsize = Actor.urgent("size", |{ state, .. }| { state, reply: state.items.len() })\n}\n');
 		put("routes/rooms/+server.roc", 'import pf.Actor\n\ncount = Actor.method("count", |{ state, .. }| { state, reply: state })\n\nget! = |_| Ok(1)\n');
 		put("Generated/Copy.roc", 'Copy := [].{\n\tname = || "cart"\n\tx = Actor.method("add", |{ state, .. }| { state, reply: 0 })\n}\n');
 		put("Jobs.roc", 'import jobs.Job\n\nJobs := [].{\n\tdaily = Job.define({ name: "daily" }, |_context, {}| Ok({}))\n}\n');
@@ -752,15 +752,16 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 			[
 				["add", false, "Carts", "Carts.roc", 10],
 				["mirror", true, "Carts", "Carts.roc", 12],
+				["size", false, "Carts", "Carts.roc", 14],
 				["count", false, "Generated/RoomsServer", "routes/rooms/+server.roc", 3],
 			],
-			"the methods, not the kinds",
+			"the methods (an urgent one too), not the kinds",
 		);
 		const { jobs } = jobsIn(dir, table);
 		const app = appModule({ jobs, actors, jobsPackage: "jobs" });
 		assert.match(app, /^import jobs\.Job\nimport pf\.Actor\nimport Routes\nimport \.\.\/Carts as Carts\nimport \.\.\/Jobs as Jobs\nimport RoomsServer\n/m, "each module once, jobs' and actors' alike");
 		assert.match(app, /^\tjobs = \[Job\.handler\(Jobs\.daily\)\]$/m);
-		assert.match(app, /\t\tmigrations: \[\],\n\t\tactors: \[Actor\.handler\(Carts\.add\), Actor\.handler\(Carts\.mirror\(\)\), Actor\.handler\(RoomsServer\.count\)\],\n/);
+		assert.match(app, /\t\tmigrations: \[\],\n\t\tactors: \[Actor\.handler\(Carts\.add\), Actor\.handler\(Carts\.mirror\(\)\), Actor\.handler\(Carts\.size\), Actor\.handler\(RoomsServer\.count\)\],\n/);
 		// A method outside its module's block, or two kinds with one name: refused. A kind is a type,
 		// which may be anywhere.
 		put("Loose.roc", 'import pf.Actor\n\nLoose := [].{\n\tname = || "loose"\n\tinitial = |_| 0\n}\n\nstray = Actor.method("stray", |{ state, .. }| { state, reply: {} })\n');

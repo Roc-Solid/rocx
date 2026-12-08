@@ -49,6 +49,17 @@ import Host
 ## the host, and its turns, whichever method each is, run one after another, each in a call of its
 ## own. Inputs, replies and state go to the host as JSON: an input a method doesn't take, or a crash
 ## in it, is logged as an error and told to its asker, and the actor goes on, its state as it was.
+##
+## A mailbox holds 1000 calls (`--actor-mailbox`). Past that, a tell waits until its actor has taken
+## one (backpressure), and is dropped, with an error on the log, if no room comes in 30 s; an ask
+## waits as part of its 30 s. An urgent method's calls (`Actor.urgent`) have a mailbox of their own,
+## which the actor takes from first:
+##
+## ```roc
+## # How many items, at once, though a thousand adds wait before it.
+## size : Carts.Method({}, U64)
+## size = Actor.urgent("size", |{ state, .. }| { state, reply: state.items.len() })
+## ```
 Actor := [].{
 
 	## What a kind of actor is: a type of the app's with `name`, unique in the app (its actors' state
@@ -91,7 +102,7 @@ Actor := [].{
 	## type once (`Method(input, reply) : Actor.Method(Carts, {}, Str, Carts.State, input, reply)`,
 	## the app's context second); a package, which doesn't know the app's context, keeps it a
 	## parameter of its own (`Otel.Method(_, …)`). Its annotation says whose method it is.
-	Method(kind, context, key, state, input, reply) := { name : Str, run! : Actor.Turn(kind, context, key, state, input) => { state : state, reply : reply } }.{
+	Method(kind, context, key, state, input, reply) := { name : Str, lane : Actor.Lane, run! : Actor.Turn(kind, context, key, state, input) => { state : state, reply : reply } }.{
 
 		## Its name.
 		name_of : Actor.Method(kind, context, key, state, input, reply) -> Str
@@ -148,12 +159,24 @@ Actor := [].{
 	## A method as the platform runs it, its types erased (`handler`): its kind's name, its own, and
 	## its turn on JSON: the actor's key, its state ("" when it is new) and the input, to its next
 	## state and the reply.
-	Handler(context) : { kind : Str, method : Str, run! : context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }
+	Handler(context) : { kind : Str, method : Str, lane : Actor.Lane, run! : context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }
+
+	## Which of its actor's two mailboxes a method's calls wait in: `Urgent`'s (`Actor.urgent`), which
+	## the actor takes from first, or `Normal`'s (`Actor.method`). Each keeps its calls in the order
+	## they came; an urgent call goes ahead of the others waiting, never of a turn that has begun.
+	Lane : [Normal, Urgent]
 
 	## A method called `name` (unique in its kind: the server won't start with two), whose turn
 	## `run!` takes. Its annotation says whose it is (`Carts.Method(Str, U64)`).
 	method : Str, (Actor.Turn(kind, context, key, state, input) => { state : state, reply : reply }) -> Actor.Method(kind, context, key, state, input, reply)
-	method = |name, run!| Actor.Method.({ name, run! })
+	method = |name, run!| Actor.Method.({ name, lane: Normal, run! })
+
+	## A method as `method` makes one, whose calls go ahead of the other methods' waiting in its
+	## actor's mailbox (a cancel, a stop, a look at the state behind a queue of work): they have a
+	## mailbox of their own, which its actor takes from first. It doesn't stop a turn that has begun.
+	## Keep urgent methods few and quick: while urgent calls wait, the others do.
+	urgent : Str, (Actor.Turn(kind, context, key, state, input) => { state : state, reply : reply }) -> Actor.Method(kind, context, key, state, input, reply)
+	urgent = |name, run!| Actor.Method.({ name, lane: Urgent, run! })
 
 	## Stops a timer whose call hasn't been taken: one that is waiting, or one that has fired but
 	## whose turn hasn't come (its call is dropped). One that has been taken, or never was, is
@@ -166,7 +189,8 @@ Actor := [].{
 		where [kind.Kind(key, state), key.Keyed, state.Json.Encodable([]), state.Json.Parseable([InvalidJson(Str)]), input.Json.Parseable([InvalidJson(Str)]), reply.Json.Encodable([])]
 	handler = |called| {
 		Kind : kind
-		{ kind: Kind.name(), method: called.name_of(), run!: |context, named, kept, sent| turn!(called, context, named, kept, sent) }
+		Actor.Method.({ lane, .. }) = called
+		{ kind: Kind.name(), method: called.name_of(), lane, run!: |context, named, kept, sent| turn!(called, context, named, kept, sent) }
 	}
 
 	## A call as the host carries it (`actor_for_host!` splits it): the method's name, a newline,
@@ -181,7 +205,7 @@ Actor := [].{
 ## state and the reply (JSON); or why not, and it stays as it was.
 turn! : Actor.Method(kind, context, key, state, input, reply), context, Str, Str, Str => Try({ state : Str, reply : Str }, Str)
 	where [kind.Kind(key, state), key.Keyed, state.Json.Encodable([]), state.Json.Parseable([InvalidJson(Str)]), input.Json.Parseable([InvalidJson(Str)]), reply.Json.Encodable([])]
-turn! = |Actor.Method.({ name, run! }), context, named, kept, sent| {
+turn! = |Actor.Method.({ name, run!, .. }), context, named, kept, sent| {
 	Kind : kind
 	Key : key
 	kind_name = Kind.name()

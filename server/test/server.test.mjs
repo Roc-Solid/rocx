@@ -3978,6 +3978,48 @@ test("actors: a timer cancelled after it fired, while its actor was busy, is dro
 	assert.equal(await text(`/actors/timers?run=${key}`), "0", "and its row went with the cancel");
 });
 
+test("actors: an urgent method's call (Actor.urgent) goes ahead of the calls waiting before it, never of the turn that has begun", { skip: skipDb }, async () => {
+	const key = `${run}urgent`;
+	const napping = text(`/actors/nap?run=${key}&ms=600`, { method: "POST" });
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	for (let i = 0; i < 5; i++) assert.equal(await post(`/actors/tell?run=${key}&by=1`), "told");
+	const counted = text(`/actors/count/${key}`);
+	assert.equal(await post(`/actors/peek?run=${key}`), "0", "after the nap, before the five tells waiting");
+	assert.equal(await napping, "0");
+	assert.equal(await counted, "5", "the others, in the order they came");
+});
+
+test("actors: a full mailbox (--actor-mailbox) makes a tell wait for room, and loses none; an urgent call has a mailbox of its own; an actor's tells to itself don't wait", { skip: skipDb }, async () => {
+	const small = await start([...dbFlags(), "--actor-mailbox", "2"], app, mailEnv());
+	try {
+		const key = `${run}full`;
+		const ask = (path) => small.text(path, { method: "POST" });
+		const napping = ask(`/actors/nap?run=${key}&ms=800`);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		// The nap's turn has begun: its mailbox holds two, and the third tell waits for room.
+		const began = Date.now();
+		assert.equal(await ask(`/actors/tell?run=${key}&by=1`), "told");
+		assert.equal(await ask(`/actors/tell?run=${key}&by=2`), "told");
+		assert.ok(Date.now() - began < 400, `two tells fit at once (${Date.now() - began} ms)`);
+		const third = ask(`/actors/tell?run=${key}&by=4`).then((told) => [told, Date.now() - began]);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.equal(await ask(`/actors/peek?run=${key}`), "0", "the urgent mailbox has room: after the nap, before the tells");
+		const [told, waited] = await third;
+		assert.equal(told, "told");
+		assert.ok(waited >= 500, `the third tell waited for the nap to end (${waited} ms)`);
+		assert.equal(await napping, "0");
+		assert.equal(await small.text(`/actors/count/${key}`), "7", "none lost");
+		// Ten tells to itself in one turn: each in its mailbox or behind it, none waiting on the turn.
+		const spread = `${run}spread`;
+		const asked = Date.now();
+		assert.equal(await ask(`/actors/spread?run=${spread}&n=10`), "0");
+		assert.ok(Date.now() - asked < 5000, `its turn didn't wait on itself (${Date.now() - asked} ms)`);
+		assert.equal(await small.text(`/actors/count/${spread}`), "10", "and none was lost");
+	} finally {
+		assert.equal(await small.stop(), 0);
+	}
+});
+
 test("actors: one idle for --actor-idle-ms is let go, and the next message wakes it as Postgres has it; one awake keeps the state it has", { skip: skipDb }, async () => {
 	const idle = await start([...dbFlags(), "--actor-idle-ms", "200"], app, mailEnv());
 	try {

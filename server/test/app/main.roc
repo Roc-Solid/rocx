@@ -74,7 +74,7 @@ program = {
 	# The app's schema, in the executable: applied once each, in order, when the server starts.
 	migrations: [{ name: "0001_tables.sql", sql: tables }, { name: "0002_note_index.sql", sql: note_index }, { name: "0003_admin.sql", sql: admin_tables }, { name: "0004_nested.sql", sql: nested_tables }],
 	# The actors' methods (`rocx build` lists them for an app it builds).
-	actors: [Actor.handler(Counter.add), Actor.handler(Counter.get), Actor.handler(Counter.boom), Actor.handler(Counter.nap), Actor.handler(Mirror.relay), Actor.handler(Mirror.itself), Actor.handler(Mirror.cycle), Actor.handler(Bouncer.back), Actor.handler(Ticker.start), Actor.handler(Ticker.tick()), Actor.handler(Ticker.stop), Actor.handler(Ticker.ticks)],
+	actors: [Actor.handler(Counter.add), Actor.handler(Counter.get), Actor.handler(Counter.boom), Actor.handler(Counter.nap), Actor.handler(Counter.peek), Actor.handler(Counter.spread), Actor.handler(Mirror.relay), Actor.handler(Mirror.itself), Actor.handler(Mirror.cycle), Actor.handler(Bouncer.back), Actor.handler(Ticker.start), Actor.handler(Ticker.tick()), Actor.handler(Ticker.stop), Actor.handler(Ticker.ticks)],
 	# The log's format: `ROCX_LOG` if it's set, or else pretty on a terminal and JSON elsewhere.
 	# The plugins (`plugins`): the platform runs what they add (no routes, D-116).
 	plugins: plugins.map(Plugin.running),
@@ -1058,6 +1058,10 @@ route! = |request, context| {
 		}
 		# The counter's turn taking `ms` milliseconds (Postgres sleeps): what is sent meanwhile waits.
 		(Post, "/actors/nap") => answered_actor(Counter.nap.ask!(run, I64.from_str(param(request.query, "ms")) ?? 100))
+		# The count, ahead of the calls waiting before it (an urgent method's).
+		(Post, "/actors/peek") => answered_actor(Counter.peek.ask!(run, {}))
+		# The counter telling itself `n` times to add one, in one turn.
+		(Post, "/actors/spread") => answered_actor(Counter.spread.ask!(run, U64.from_str(param(request.query, "n")) ?? 5))
 		# The timers kept for the counter called `run` (D-057).
 		(Get, "/actors/timers") => {
 			kept : Try(List({ timers : I64 }), [DbErr(Str), BadRow(Str)])
@@ -1988,6 +1992,23 @@ Counter := [].{
 	## The count.
 	get : Counter.Method({}, I64)
 	get = Actor.method("get", |{ state, .. }| { state, reply: state.count })
+
+	## The count, ahead of the calls waiting before it (`Actor.urgent`), after the turn that has begun.
+	peek : Counter.Method({}, I64)
+	peek = Actor.urgent("peek", |{ state, .. }| { state, reply: state.count })
+
+	## Tells itself `input` times to add one: tells it doesn't wait on, however full its mailbox, since
+	## the room would come only once this turn had ended.
+	spread : Counter.Method(U64, I64)
+	spread = Actor.method(
+		"spread",
+		|{ me, state, input, .. }| {
+			for one in List.repeat(1.I64, input) {
+				Counter.add.tell!(me.key(), one)
+			}
+			{ state, reply: state.count }
+		},
+	)
 }
 
 ## The counter's `add` as a caller built against an older version of it would see it: the same kind

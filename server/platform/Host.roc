@@ -69,9 +69,10 @@ Host := [].{
 	## freed if it crashes or is cut off.
 	isolated! : Str, Str, U64 => { status : U8, out : Str }
 
-	## The app's kinds of actor (`program.actors`), a name a line, given as the platform starts: a
-	## message to any other kind is refused.
-	actor_kinds! : Str => {}
+	## The app's actors' methods (`program.actors`), given as the platform starts: a line each, its
+	## kind, its name and its lane (`normal` or `urgent`: `Actor.Lane`), between tabs. A message to a
+	## kind none of them is of is refused; an urgent method's go to its actor's urgent mailbox.
+	actor_methods! : Str => {}
 
 	## A plugin's file (`Plugin.File`), given as the platform starts: the host answers `GET` and
 	## `HEAD` at `url` (`/rocx/plugins/push/push.js`, `/push-sw.js`) with `body`, as it is, its

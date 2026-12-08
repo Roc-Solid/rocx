@@ -4512,12 +4512,12 @@ pub struct HostActorCancelArgs {
     pub arg0: u64,
 }
 
-/// Arguments for Host.actor_kinds!
+/// Arguments for Host.actor_methods!
 /// Roc signature: Str => {}
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostActorKindsArgs {
+pub struct HostActorMethodsArgs {
     pub arg0: RocStr,
 }
 
@@ -7783,12 +7783,12 @@ unsafe extern "C" {
     /// Roc signature: U64 => {}
     pub fn roc_host_actor_cancel(arg0: u64);
 
-    /// Hosted symbol for Host.actor_kinds!
+    /// Hosted symbol for Host.actor_methods!
     /// Roc signature: Str => {}
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
-    pub fn roc_host_actor_kinds(arg0: RocStr);
+    pub fn roc_host_actor_methods(arg0: RocStr);
 
     /// Hosted symbol for Host.actor_tell!
     /// Roc signature: Str, Str, Str => {}

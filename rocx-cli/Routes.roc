@@ -3915,26 +3915,25 @@ Routes := [].{
 	}
 
 	## A method of a kind of actor at `start`: `^([ \t]*)([a-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(\|\{\}\|\s*)?
-	## Actor\.method\(` (its name, the kind's own, is checked by the server as it starts).
+	## Actor\.(method|urgent)\(` (its name, the kind's own, is checked by the server as it starts).
 	method_at : List(U8), U64 -> Try({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, end : U64 }, [NoMatch])
 	method_at = |bytes, start| {
 		head = Routes.definition_head(bytes, start)?
-		call = "Actor.method(".to_utf8()
 		thunked = Text.starts_with_at(bytes, "||".to_utf8(), head.after)
 		at = if (thunked) Text.skip_space(bytes, head.after + 2) else head.after
-		if !Text.starts_with_at(bytes, call, at) {
-			return Err(NoMatch)
+		match ["Actor.method(".to_utf8(), "Actor.urgent(".to_utf8()].find_first(|call| Text.starts_with_at(bytes, call, at)) {
+			Ok(call) => Ok({ indent: head.indent, define: head.define, name: None, thunk: thunked, end: at + call.len() })
+			Err(_) => Err(NoMatch)
 		}
-		Ok({ indent: head.indent, define: head.define, name: None, thunk: thunked, end: at + call.len() })
 	}
 
 	## What an app's modules define that rocx lists in Generated/App: its jobs (`Job.define`), its
-	## kinds of actor and their methods (`Actor.method`), its tests (`Test.define`, D-218).
+	## kinds of actor and their methods (`Actor.method`, `Actor.urgent`), its tests (`Test.define`, D-218).
 	Listed : [Jobs, Actors, Tests]
 
 	## Every definition `at` finds in `source`, as JavaScript's `matchAll` finds them: each at a
 	## line's start, the next after the last one's end; with its line. For `Actors`, a kind's name
-	## (`name = || "…"`) or a method (`Actor.method`, `method`); for `Jobs`, a job; for `Tests`, a
+	## (`name = || "…"`) or a method (`Actor.method`, `Actor.urgent`, `method`); for `Jobs`, a job; for `Tests`, a
 	## test.
 	matches_in : Str, Listed -> List({ indent : Str, define : Str, name : [Some(Str), None], thunk : Bool, line : U64, method : Bool })
 	matches_in = |source, kind| {
@@ -3991,7 +3990,7 @@ Routes := [].{
 		{ tests: found.found, problems: found.problems }
 	}
 
-	## The methods of the kinds of actor the app under `dir` defines (`Actor.method`: what
+	## The methods of the kinds of actor the app under `dir` defines (`Actor.method`, `Actor.urgent`: what
 	## `program.actors` lists), and what is wrong with them and with its kinds' names (two kinds
 	## with one name).
 	actors_in! : Str, Table => { actors : List(Found), problems : List(Str) }

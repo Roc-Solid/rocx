@@ -396,7 +396,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-007 Cookie options (changed by D-123)
 - D-015 Structured log lines (changed by D-056 and D-170)
 - D-020 Channels: typed live updates over one stream per tab (changed by D-057)
-- D-021 Actors: registered kinds, mailboxes, typed tells and timers, no locks (changed by D-057, D-066, D-067 and D-068)
+- D-021 Actors: registered kinds, mailboxes, typed tells and timers, no locks (changed by D-057, D-066, D-067, D-068 and D-239)
 - D-022 Nulls are the reader's to say; sockets are their call's
 - D-024 Http as fetch (changed by D-170)
 - D-026 A finer clock, and the route that answers a request
@@ -431,6 +431,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-225 A release's files have gzip copies, which the server sends (changed by D-229)
 - D-229 A release's files have brotli copies too
 - D-230 `rocx dev` listens on the port its `.env` says
+- D-239 An actor's mailbox is bounded, and urgent methods have one of their own
 
 ### Databases
 

@@ -1107,6 +1107,11 @@
 			"text(200, \"told\")",
 			"}"
 		] },
+		{ "name": "platform_urgent", "file": "server/test/app/main.roc", "pick": [
+			"## The count, ahead of the calls waiting before it (`Actor.urgent`), after the turn that has begun.",
+			"peek : Counter.Method({}, I64)",
+			"peek = Actor.urgent(\"peek\", |{ state, .. }| { state, reply: state.count })"
+		] },
 		{ "name": "platform_ticker", "file": "server/test/app/main.roc", "pick": [
 			"## Counts its own ticks: `start` sets a timer for itself, and each tick sets the next",
 			"## (`me.after!`) until `stop` cancels the one waiting (`Actor.cancel!`).",

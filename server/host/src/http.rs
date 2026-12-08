@@ -55,6 +55,8 @@ pub struct Config {
     pub database_url: Option<String>,
     /// How long an actor waits with nothing to do before it is let go (0: never), with a database.
     pub actor_idle_ms: u64,
+    /// How many messages each of an actor's two mailboxes holds before a tell waits for room.
+    pub actor_mailbox: usize,
     /// The most the key-value store (`Kv`) keeps, in MiB, before the least recently used goes.
     pub kv_max_mb: u64,
     /// Where `enhanced:src`'s copies are kept (`--images-dir`, `data/images`), and the most they
@@ -103,6 +105,7 @@ pub const USAGE: &str = "usage: <app> [options]
   --env-file FILE                      settings for the environment, read as it starts (none without it: a .env here isn't read unless named); the environment wins, but for an empty variable
   --database-url URL                   the database (DATABASE_URL): postgres://…, or sqlite:<path> (turso:<path>) for a SQLite (Turso) app's file elsewhere
   --actor-idle-ms 900000               an actor idle this long is let go (0: never; kept in the database)
+  --actor-mailbox 1000                 the messages an actor's mailbox holds (each of its two lanes): past it, a tell waits for room
   --kv-max-mb 64                       the key-value store's limit (KV_MAX_MB): the least recently used goes past it
   --images-dir data/images             where enhanced:src's copies of photos are kept (D-125)
   --images-max-mb 1024                 the most they take: the least recently used go past it (and any unused for 30 days)
@@ -129,6 +132,7 @@ impl Config {
         let mut context = String::new();
         let mut database_url = env("DATABASE_URL");
         let mut actor_idle_ms = 15 * 60 * 1000;
+        let mut actor_mailbox = 1000;
         let mut kv_max_mb = env("KV_MAX_MB").and_then(|text| text.parse().ok()).unwrap_or(64);
         let (mut images_dir, mut images_max_mb, mut images_wait) =
             (None::<PathBuf>, None::<u64>, false);
@@ -174,6 +178,7 @@ impl Config {
                 "--migrations" => return Err("--migrations is gone: an app embeds its migrations (`program.migrations`, `import \"migrations/0001_notes.sql\" as notes : Str`)".into()),
                 "--job-workers" | "--job-retry-ms" => return Err(format!("{arg} is gone: jobs are a plugin (packages/jobs, D-034), whose options say how many workers run and how long a failed job waits: Job.plugin({{ jobs, workers, retry_ms }})")),
                 "--actor-idle-ms" => actor_idle_ms = value()?.parse().map_err(|_| "--actor-idle-ms needs a number".to_string())?,
+                "--actor-mailbox" => actor_mailbox = value()?.parse().ok().filter(|limit| *limit > 0).ok_or("--actor-mailbox needs a number above 0")?,
                 "--smtp-url" | "--mail-from" => return Err(format!("{arg} is gone: email is a plugin (packages/email, D-035), which reads SMTP_URL and MAIL_FROM from the environment (or its options say)")),
                 "--kv-max-mb" => kv_max_mb = value()?.parse().map_err(|_| "--kv-max-mb needs a number".to_string())?,
                 "--images-dir" => images_dir = Some(PathBuf::from(value()?)),
@@ -208,6 +213,7 @@ impl Config {
             context,
             database_url,
             actor_idle_ms,
+            actor_mailbox,
             kv_max_mb,
             images_dir,
             images_max_mb,

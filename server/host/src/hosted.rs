@@ -972,8 +972,21 @@ fn isolated_answer(
 
 // ---- Actors ----
 
-/// How long an ask waits for its answer.
-const ASK_PATIENCE: Duration = Duration::from_secs(30);
+/// How long an ask waits for its answer, and a tell for room in its actor's full mailbox.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// The actors whose turns wait on the running call: the actor whose turn it is, last, and the ones
+/// up its chain of asks before it. None outside a turn.
+fn turns_waiting() -> Vec<actors::Id> {
+    CALL.with(|context| {
+        context.borrow().turn.as_ref().map(|turn| {
+            let mut waiting = turn.waiting.clone();
+            waiting.push(turn.id.clone());
+            waiting
+        })
+    })
+    .unwrap_or_default()
+}
 
 /// Runs an actor's turn: `message` (JSON) to the actor `id`, its state as its last turn left it
 /// (`kept`: none until a turn has read it, from Postgres), in a call of its own (`actor_for_host!`),
@@ -997,12 +1010,26 @@ pub fn actor_turn(
     }
 }
 
-/// The kinds of actor the app has (`program.actors`), a name a line, as the platform starts.
+/// The app's actors' methods (`program.actors`), as the platform starts: a line each, its kind, its
+/// name and its lane (`normal` or `urgent`), between tabs.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_actor_kinds(names: RocStr) {
+pub extern "C" fn roc_host_actor_methods(lines: RocStr) {
     let _host = preempt::host();
-    let names = taken(names);
-    actors::kinds(names.lines().filter(|name| !name.is_empty()).map(str::to_string));
+    let lines = taken(lines);
+    let mut methods = Vec::new();
+    for line in lines.lines().filter(|line| !line.is_empty()) {
+        let mut parts = line.split('\t');
+        match (parts.next(), parts.next(), parts.next().and_then(actors::Lane::named)) {
+            (Some(kind), Some(method), Some(lane)) => {
+                methods.push((kind.to_string(), method.to_string(), lane))
+            }
+            _ => crate::logging::error(
+                "rocx actor: a method the platform named in a way the host doesn't read",
+                &[("line", line.into())],
+            ),
+        }
+    }
+    actors::methods(methods);
 }
 
 /// A plugin's file (`Plugin.File`), as the platform starts: served at `url` before anything else
@@ -1036,14 +1063,7 @@ pub extern "C" fn roc_host_actor_ask(kind: RocStr, key: RocStr, message: RocStr)
     let answered = {
         let to = actors::Id { kind: taken(kind), key: taken(key) };
         let message = taken(message);
-        let waiting = CALL.with(|context| {
-            context.borrow().turn.as_ref().map(|turn| {
-                let mut waiting = turn.waiting.clone();
-                waiting.push(turn.id.clone());
-                waiting
-            })
-        });
-        let waiting = waiting.unwrap_or_default();
+        let waiting = turns_waiting();
         if waiting.last() == Some(&to) {
             Ok(Err(format!("{} asked itself: it would wait for its own answer forever", to.who())))
         } else if let (true, Some(asker)) = (waiting.contains(&to), waiting.last()) {
@@ -1056,7 +1076,7 @@ pub extern "C" fn roc_host_actor_ask(kind: RocStr, key: RocStr, message: RocStr)
             match actors::ask(to.clone(), message, waiting) {
                 Err(why) => Ok(Err(why)),
                 Ok(answer) => within(async move {
-                    match tokio::time::timeout(ASK_PATIENCE, answer).await {
+                    match tokio::time::timeout(PATIENCE, answer).await {
                         Ok(Ok(reply)) => reply,
                         Ok(Err(_)) => {
                             Err(format!("{} didn't answer: the server is stopping", to.who()))
@@ -1073,11 +1093,30 @@ pub extern "C" fn roc_host_actor_ask(kind: RocStr, key: RocStr, message: RocStr)
     text_or_error(in_time(answered))
 }
 
-/// Sends the actor of kind `kind` called `key` a message (JSON), answered by no one.
+/// Sends the actor of kind `kind` called `key` a message (JSON), answered by no one: once there is
+/// room for it in its actor's mailbox (`--actor-mailbox`). One that finds none in 30 s (or by the
+/// call's deadline) is dropped, and logged. An actor's tell to itself, or to one up its chain of
+/// asks, doesn't wait: the room would come only once its own turn had ended.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_actor_tell(kind: RocStr, key: RocStr, message: RocStr) {
     let _host = preempt::host();
-    actors::tell(actors::Id { kind: taken(kind), key: taken(key) }, taken(message));
+    let to = actors::Id { kind: taken(kind), key: taken(key) };
+    let wait = !turns_waiting().contains(&to);
+    let Some(room) = actors::tell(to.clone(), taken(message), wait) else { return };
+    // Let in, or dropped by the router (its kind is none of the app's: logged there; the server
+    // stopping): either way, done waiting.
+    let waited = within(async move {
+        match tokio::time::timeout(PATIENCE, room).await {
+            Ok(_) => Ok(()),
+            Err(_) => Err(String::new()),
+        }
+    });
+    if in_time(waited).is_err() {
+        crate::logging::error(
+            "rocx actor: a message dropped: its actor's mailbox stayed full for 30 s",
+            &[("actor", to.kind.into()), ("key", to.key.into())],
+        );
+    }
 }
 
 /// Sends the actor of kind `kind` called `key` a message (JSON) in `ms` milliseconds, as the timer

@@ -67,7 +67,7 @@ platform ""
 			respond! : Server.Request, app_context => Server.Response,
 			database : [Postgres, Sqlite(Str), Turso(Str)],
 			migrations : List({ name : Str, sql : Str }),
-			actors : List({ kind : Str, method : Str, run! : app_context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }),
+			actors : List({ kind : Str, method : Str, lane : [Normal, Urgent], run! : app_context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }),
 			plugins : List(Plugin.Running(app_context)),
 			routes : List({ method : Str, path : Str, file : Str }),
 		}
@@ -120,7 +120,7 @@ platform ""
 		"roc_host_actor_after": Host.actor_after!,
 		"roc_host_actor_ask": Host.actor_ask!,
 		"roc_host_actor_cancel": Host.actor_cancel!,
-		"roc_host_actor_kinds": Host.actor_kinds!,
+		"roc_host_actor_methods": Host.actor_methods!,
 		"roc_host_actor_tell": Host.actor_tell!,
 		"roc_host_aes_gcm_open": Host.aes_gcm_open!,
 		"roc_host_aes_gcm_seal": Host.aes_gcm_seal!,
@@ -407,7 +407,7 @@ init_for_host! = |{}| {
 		return Err(Str.join_with(problems, "\n"))
 	}
 	plugins = plugins_in_order()
-	Host.actor_kinds!(Str.join_with(kinds_of(program.actors), "\n"))
+	Host.actor_methods!(Str.join_with(program.actors.map(method_line), "\n"))
 	# The plugins' files, which the host serves before the app, and their scripts, which every page
 	# loads.
 	for plugin in plugins {
@@ -669,12 +669,20 @@ actor_for_host! = |kind, key, loaded, kept, call, boxed| {
 	}
 }
 
-## The kinds of actor the app's methods are of, each once.
-kinds_of : List({ kind : Str, method : Str, run! : app_context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }) -> List(Str)
-kinds_of = |actors| actors.fold([], |kinds, actor| if (kinds.contains(actor.kind)) kinds else kinds.append(actor.kind))
+## A method of one of the app's kinds of actor, as the host reads it (`Host.actor_methods!`): its
+## kind, its name and its lane, between tabs.
+method_line : { kind : Str, method : Str, lane : [Normal, Urgent], run! : app_context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) } -> Str
+method_line = |actor| {
+	lane =
+		match actor.lane {
+			Normal => "normal"
+			Urgent => "urgent"
+		}
+	"${actor.kind}\t${actor.method}\t${lane}"
+}
 
 ## Two methods of one kind with one name: the host would only ever run the first.
-methods_twice : List({ kind : Str, method : Str, run! : app_context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }) -> List(Str)
+methods_twice : List({ kind : Str, method : Str, lane : [Normal, Urgent], run! : app_context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }) -> List(Str)
 methods_twice = |actors|
 	actors
 		.map_with_index(|actor, index| { actor, index })
