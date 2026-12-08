@@ -10,7 +10,9 @@ import pf.Cmd
 import pf.Env
 import pf.Events
 import pf.File
+import pf.Http
 import pf.Stderr
+import pf.Stdin
 import pf.Stdout
 import pf.Time
 import pf.Watch
@@ -188,7 +190,8 @@ Dev := [].{
 	## when it changed, the server and the browser's wasm (when the app has pages), all from Roc's
 	## dev backend; served under --dev, with what follows `--` and the `.env` here (D-098), at
 	## http://localhost:8080, or the port `--port` names, or PORT (the environment's, else the env
-	## file's: D-230). When the settings put the app's own address (ORIGIN, PUBLIC_URL) on this
+	## file's: D-230). When another server has that port, at a terminal it offers the next free one,
+	## and off one it stops and names it (`port_to_serve!`, D-234). When the settings put the app's own address (ORIGIN, PUBLIC_URL) on this
 	## machine at another port, it says so as it starts. An app without a main.roc gets one, the smallest program,
 	## which is the author's to change after. After each start the app's SQL is checked, as
 	## `rocx check --sql` checks it (D-058), and what that finds is said. With `--android`, each
@@ -253,7 +256,12 @@ Dev := [].{
 				None => []
 			}
 		setting! = |name| Hosts.setting(Env.var!(name) ?? "", settings, name)
-		port = Hosts.dev_port($port_flag, setting!("PORT"))
+		asked = Hosts.dev_port($port_flag, setting!("PORT"))
+		if $dirs.len() > 1 or (U16.from_str(asked) ?? 0) == 0 or !["dev", "size", "speed"].contains($opt) {
+			return Dev.fail!(usage)
+		}
+		# A port another server has: at a terminal, the next free one if the author says so (D-234).
+		port = Dev.port_to_serve!(asked)?
 		var $mismatches = []
 		for name in ["ORIGIN", "PUBLIC_URL"] {
 			said = Hosts.port_mismatch(name, setting!(name), port)
@@ -262,9 +270,6 @@ Dev := [].{
 			}
 		}
 		mismatches = $mismatches
-		if $dirs.len() > 1 or port.is_empty() or !port.to_utf8().all(|byte| byte >= '0' and byte <= '9') or !["dev", "size", "speed"].contains($opt) {
-			return Dev.fail!(usage)
-		}
 		given = $dirs.first() ?? "."
 		dir = match File.real_path!(given) {
 			Ok(real) => real
@@ -517,6 +522,43 @@ Dev := [].{
 	fail! = |message| {
 		_ = Stderr.line!(message)
 		Err(Exit(2))
+	}
+
+	## The port `rocx dev` serves on (D-234): `asked`, when no server on this machine has it (a number
+	## from 1 to 65535: the caller checked). When one has, the next free port above it: at a
+	## terminal, asked about first (Enter, or y, takes it); off one, named in the error, since a
+	## script or an agent waits on the port it gave.
+	port_to_serve! : Str => Try(Str, [Exit(I32)])
+	port_to_serve! = |asked| {
+		number = U16.from_str(asked) ?? 0
+		if !Http.port_taken!(number) {
+			return Ok(asked)
+		}
+		var $next = number
+		var $tries = 0
+		var $free = None
+		while $free == None and $tries < 100 and $next < 65535 {
+			$next = $next + 1
+			$tries = $tries + 1
+			if !Http.port_taken!($next) {
+				$free = Some($next.to_str())
+			}
+		}
+		free = match $free {
+			Some(found) => found
+			None => return Dev.fail!("rocx dev: port ${asked} is taken, and so are the ports after it: serve on another (rocx dev --port N)")
+		}
+		if !Stdin.is_terminal!() {
+			return Dev.fail!("rocx dev: port ${asked} is taken (another server listens there): stop it, or serve on another (rocx dev --port ${free} is free)")
+		}
+		styled = Term.styled!()
+		_ = Stderr.write!("  ${Term.yellow(styled, "!")} Port ${asked} is taken. Serve on ${Term.bold(styled, free)} instead? ${Term.dim(styled, "(Y/n)")} ")
+		answer = Text.trim(Stdin.line!() ?? "n")
+		if ["", "y", "Y", "yes", "Yes", "YES"].contains(answer) {
+			Ok(free)
+		} else {
+			Dev.fail!("rocx dev: port ${asked} is taken: stop what serves there, or serve on another (rocx dev --port N)")
+		}
 	}
 
 	## The smallest program, for an app that has none: what every request's middleware starts from

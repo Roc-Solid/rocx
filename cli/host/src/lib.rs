@@ -618,6 +618,19 @@ pub extern "C" fn roc_host_free_port() -> abi::HostFreePortResult {
     }
 }
 
+/// Whether a server on this machine has `port`: one answers a connection on either loopback (a
+/// server on [::1] alone, as some bind `localhost`, is where a browser's `localhost` goes first), or
+/// 127.0.0.1 can't be bound (std sets SO_REUSEADDR, so a port only in TIME_WAIT counts as free).
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_port_taken(port: u16) -> bool {
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+    let wait = std::time::Duration::from_millis(300);
+    let answers = |address: SocketAddr| TcpStream::connect_timeout(&address, wait).is_ok();
+    answers((Ipv4Addr::LOCALHOST, port).into())
+        || answers((Ipv6Addr::LOCALHOST, port).into())
+        || TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_err()
+}
+
 /// `Wasm.split!` (D-226): the linked module at `module` (its relocations kept), cut by page into
 /// `out`: main as `app.wasm`, each chunk as `chunk-<hash>.wasm`, and the manifest `pages.txt`; a
 /// chunk file there that isn't this split's goes. `host` is the host's object the module was linked

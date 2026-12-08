@@ -15611,3 +15611,41 @@ in every app's download.
 **Tests.** engine/src/engine.rs's `row_keys` test (none equal, the empty list, repeats numbered);
 web/test/platform.test.mjs's `.map` tests (a key repeated renders a row each), in Chromium and
 Gecko; `just conformance --check`; the docs site's suite.
+
+
+## D-234 `rocx dev` offers another port when its own is taken
+
+**Status.** Current (2026-12-08).
+
+The maintainer asked for it, as Storybook does it.
+
+**Context.** `rocx dev` serves on `--port`, else `PORT`, else 8080 (D-230). When another server
+already had that port, `rocx dev` built the app anyway and started its server, which failed to
+bind; the author read the server's error, stopped, and ran it again with `--port`. Worse, a server
+on `[::1]` alone (one that binds `localhost`) didn't stop ours from binding 127.0.0.1, and the
+browser's `localhost` reached the other one first.
+
+**Options.**
+1. As it was.
+2. Take the next free port without asking (Vite).
+3. Ask at a terminal whether to serve on the next free port (Storybook); off a terminal, stop and
+   name a free port.
+
+**Choice.** 3. The port often matters: D-230 takes it from the `.env`, where `ORIGIN` and OAuth
+callbacks name it, so moving it is the author's call, and a script or an agent that waits on the
+port it gave must not find the app elsewhere. At a terminal the answer is one key.
+
+**API.** No new flag. Before it builds, `rocx dev` checks the port (the CLI platform's
+`Http.port_taken!`: a connection to it on 127.0.0.1 or `[::1]` is answered, or 127.0.0.1 can't be
+bound). When it is taken, it looks for the next free port among the hundred above. At a terminal
+it asks `! Port 8080 is taken. Serve on 8081 instead? (Y/n)`: Enter or `y` serves there, anything
+else stops (`rocx dev: port 8080 is taken: stop what serves there, or serve on another (rocx dev
+--port N)`). Off a terminal it stops with `rocx dev: port 8080 is taken (another server listens
+there): stop it, or serve on another (rocx dev --port 8081 is free)`. An `ORIGIN` or `PUBLIC_URL`
+at the old port is then said as D-230 has it.
+
+**Tested.** By hand: a server on 127.0.0.1:8791, `rocx dev --port 8791` off a terminal (stopped,
+8792 named), at one (through `script`) answered `n` (stopped) and Enter (served on 8792); a server
+on `[::1]:8793` alone counted as taken.
+
+**Reversible.** Yes.

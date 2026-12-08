@@ -216,8 +216,8 @@ view! = |_|
 
 			<Heading id="build">Building and running</Heading>
 			<p>
-				<code>rocx dev</code> builds both programs, serves the app on port 8080 in development mode, and
-				rebuilds and restarts it on each save (<a href={Paths.tooling}>tooling</a>). A SQLite app needs
+				<code>rocx dev</code> builds both programs, serves the app on port 8080 in development mode (when another
+				server has that port, it asks whether to use the next free one), and rebuilds and restarts it on each save (<a href={Paths.tooling}>tooling</a>). A SQLite app needs
 				nothing else. A Postgres app needs a database URL: in this repository, <code>just db</code> starts
 				one in Docker and prints it.
 			</p>

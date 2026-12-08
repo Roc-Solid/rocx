@@ -34,4 +34,10 @@ Http := [].{
 			Ok(port) => Ok(port)
 			Err(why) => Err(NoPort(why))
 		}
+
+	## Whether a server on this machine already has TCP `port`: something answers a connection to
+	## it on 127.0.0.1 or [::1] (where a browser's `localhost` goes), or it can't be bound on
+	## 127.0.0.1. What `rocx dev` asks before it serves there.
+	port_taken! : U16 => Bool
+	port_taken! = |port| Host.port_taken!(port)
 }

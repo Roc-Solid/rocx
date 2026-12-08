@@ -131,6 +131,11 @@ Host := [].{
 	## program starts (another program could take it first, which is rare).
 	free_port! : {} => Try(U16, Str)
 
+	## Whether a server on this machine already has TCP `port`: something answers a connection to
+	## it on 127.0.0.1 or [::1] (where a browser's `localhost` goes), or it can't be bound on
+	## 127.0.0.1.
+	port_taken! : U16 => Bool
+
 	## Starts a program whose stdin and stdout carry messages, each a `Content-Length` header, an
 	## empty line and that many bytes (the Language Server Protocol's base protocol): its id. Its
 	## stderr goes to the `log` file, or nowhere when that is empty. `next!` gives what it says.

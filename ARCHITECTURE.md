@@ -527,6 +527,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is
 - D-222 A release's host is optimized at link time
 - D-224 A story is a test: its page asked for, and what it says the page has
+- D-234 `rocx dev` offers another port when its own is taken
 
 ### Phones
 

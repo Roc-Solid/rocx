@@ -2699,6 +2699,15 @@ pub struct HostNextArgs {
     pub arg0: u64,
 }
 
+/// Arguments for Host.port_taken!
+/// Roc signature: U16 => Bool
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostPortTakenArgs {
+    pub arg0: u16,
+}
+
 /// Arguments for Host.read!
 /// Roc signature: Str => Try(Str, Str)
 /// Refcounted fields are owned by the hosted function.
@@ -3723,6 +3732,10 @@ unsafe extern "C" {
     /// Hosted symbol for Host.pid!
     /// Roc signature: {} => U32
     pub fn roc_host_pid() -> u32;
+
+    /// Hosted symbol for Host.port_taken!
+    /// Roc signature: U16 => Bool
+    pub fn roc_host_port_taken(arg0: u16) -> bool;
 
     /// Hosted symbol for Host.read!
     /// Roc signature: Str => Try(Str, Str)
