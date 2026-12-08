@@ -2313,8 +2313,9 @@ endpoint is sent with `fetch`), D-119 (2026-11-27: what a navigation keeps follo
 D-158 (2026-11-29: navigation is rocx-engine's), D-208 (2026-12-02: `Leave.retry!` takes `Force`
 or `AskAgain`, and `navigate_with!`'s options have defaults) and D-226 (2026-12-06: the browser of
 an app with two or more pages has no table of them; the server says whether a path is a page, and
-a page's document names the chunks of the wasm it loads) and D-236 (2026-12-08: a link to the
-page on screen does nothing).
+a page's document names the chunks of the wasm it loads), D-236 (2026-12-08: a link to the
+page on screen does nothing) and D-238 (2026-12-09: the browser's entries for a hash are in the
+app's history; a late hash's element is waited for; a loop of the app's own navigations stops).
 
 Accepted on 2026-11-23, with every recommendation of the design's §17 as the maintainer's answer:
 the page's own document (1a), plain `<a>` (2a), the old page kept until the document is in (3a), a
@@ -15789,7 +15790,9 @@ and it is the least work. `Router.revalidate!` is there to read the server's dat
 
 **API.** No new API. In `nav::go`, a navigation that isn't a form's post, a submission's
 redirect, back or forward, a guard's document (`document`) or a submission's answer (`refresh`),
-to a URL without a hash whose path and query are the page on screen's, does nothing; the click is
+to a URL without a hash whose path and query are the page on screen's (compared as
+`Router.location!` has them, so `/a/` is `/a`: at first they weren't, and a link to `/a/` on `/a`
+still made the page anew), does nothing; the click is
 still the engine's, so the browser doesn't load the page either. One to where a navigation on its
 way is going leaves that one going, as Solid compares with where it is headed. One to the page on
 screen while another is on its way lets that one go (its answer ignored, `is_routing!` false): the
@@ -15800,5 +15803,52 @@ to `/a` does nothing too, since the engine's location has no hash.
 the paged root: on `/a`, its plain, `replace` and `noscroll` links ask nothing and keep the page,
 its scroll and the history; a link to `/a` while `/items/7` is on its way lets that one go, and the
 item's page never shows. It fails on the engine before the change.
+
+**Reversible.** Yes.
+
+
+## D-238 Navigation: entries for a hash, a hash's element that comes later, and loops
+
+**Status.** Current (2026-12-09).
+
+The maintainer's picks, from a comparison of navigation in place with SvelteKit, Solid Router,
+React Router and the browsers.
+
+**Context.** Three gaps in D-040's navigation in place:
+- The browser makes its own history entry for a hash on the page (a link to `#x`), with no state.
+  engine.js's `popped` passed over a `popstate` without the engine's index, so on `/a` → `#x` →
+  `/b`, back showed `/b`'s page at `/a#x`.
+- A navigation to `/b#x` scrolled to `#x` once, as the page was made. An element a read brings later
+  was never scrolled to; a browser keeps looking for a fragment's element while a page loads.
+- Navigations the app starts on its own (`<Navigate>`, `navigate!` in an effect, a read's redirect)
+  had no limit: two pages sending each to the other went on for ever. A browser stops a server's
+  redirects after twenty; the server's own are its (`fetch`'s limit, then a load).
+
+**Options.**
+1. Hash entries: (a) as it was; (b) engine.js has the engine index each one on `hashchange`
+   (`nav::hashed`) and writes the index into it, back and forward between two entries of the page
+   on screen only moving the scroll, and an entry still without an index showing the page at its
+   address (`nav::unknown_entry`).
+2. A late element: (a) as it was, as SvelteKit; (b) wait for it (a `MutationObserver`), until the
+   visitor scrolls or acts, the hash changes, another navigation scrolls, or ten seconds.
+3. Loops: (a) none, as Solid Router; (b) a count of the app's own navigations in a row, each
+   started within a second of the page before arriving, stopped past twenty and said on the
+   console; a link, a form, back or forward starts it again. A time alone (twenty a second) would
+   stop a fast but real sequence; a count alone would stop a kiosk's slideshow.
+
+**Choice.** 1b, 2b, 3b. 1 is a bug: the wrong page at an address. 2 and 3 are what a browser does
+for a page it loads, done for a page navigated to in place.
+
+**API.** No new API. The wasm exports `rocx_hashed` and `rocx_unknown_entry`
+(web/platform/main.roc's list). engine.js keeps where the page was scrolled at each click, so the
+entry a hash link leaves keeps its scroll for back. The limit is `nav::HOPS` (20) within
+`nav::HOP_MS` (1000 ms) of each arrival; the console says `rocx: 20 navigations in a row, each
+started by the app within a second of the page before arriving: /a not gone to. A redirect loop?`.
+
+**Tested.** web/test/navigation.test.mjs, in Chromium and Gecko, for the root with the table and
+the paged root: `/` → `#below` → `/items/7`, back shows `/` at `#below` in place, back again fetches
+nothing and keeps the page, forward twice is the item; a navigation to `/a#later` scrolls to
+`#later` when it is added after the page arrived; 24 navigations started from the page's script
+stop after 20, the console says so, and a link then goes; a link to `/a/` on `/a` asks nothing.
 
 **Reversible.** Yes.

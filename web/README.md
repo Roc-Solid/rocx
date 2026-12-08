@@ -1409,12 +1409,18 @@ for what is inside). A GET form to one of the app's pages is a navigation to its
 fields as the query, by a link's rules.
 
 A link, a GET form or `navigate!` to the page on screen (the same path and query, no hash) does
-nothing (D-236, as Solid Router drops a write of where it is headed): nothing fetched, nothing made
+nothing (D-236, as Solid Router drops a write of where it is headed; `/a/` is `/a`): nothing fetched, nothing made
 anew, the scroll and the history as they were. The click is still the engine's, so the browser
 doesn't reload either. One to the page a navigation on its way goes to leaves that one going; one
 to the page on screen while another is on its way lets that one go. A form's post and a
 submission's redirect to the page on screen still go (D-119). For the server's data again, call
 `Router.revalidate!`.
+
+The app may start navigations on its own (`<Navigate>`, `navigate!` in an effect, a read's
+redirect), but twenty in a row, each within a second of the page before arriving, is taken for a
+loop (D-238: two pages sending each to the other), as a browser stops a server's redirects after
+twenty: the next isn't gone to, and the console says so. A link, a form, back or forward starts
+the count again.
 
 ### Links say where the page is (D-086)
 
@@ -1466,7 +1472,9 @@ writes) and a submission's redirect (unless the visitor navigated since it was s
    document's (engine.js's `refreshRegions`). One that differs gets the document's content (a
    script inert), so a kept level's region follows the page and a new level's (made empty) is
    filled. The finished submissions of endpoints no component on the page asks for are forgotten.
-7. **Settle.** The scroll (the top, the hash's element, or the entry's kept scroll); the focus (an
+7. **Settle.** The scroll (the top, the hash's element, or the entry's kept scroll; a hash whose
+   element isn't there yet is scrolled to as it comes, as a browser keeps looking while a page
+   loads, until the visitor scrolls or acts, or ten seconds: engine.js's `waitForHash`, D-238); the focus (an
    `autofocus` element, the hash's target, or the start of `<body>`, given a `tabindex` it later
    gives back); a live region of the host's announces the title; `rocx:navigated` is dispatched
    (`{ url, ms }`; `rocx:navigate` was dispatched as it started); then the effects run.
@@ -1540,12 +1548,16 @@ filter's, a range's) is never fetched ahead: it is navigated in place, with no d
   `leave.retry!(Force)` (Solid's `retry(true)`) and asked again for `leave.retry!(AskAgain)`.
 
 **Back and forward.** Each history entry's state is `{ rocx: { key, index } }`, the index one more
-for each entry pushed (and for the browser's own entry for a hash). So `nav::popped` knows how far
+for each entry pushed. The browser makes its own entry for a hash on the page (a link to `#x`), with
+no state: on its `hashchange` engine.js has the engine add it to its history too (`nav::hashed`,
+D-238) and writes its index into it. Back or forward between two entries of the page on screen
+fetches nothing and makes nothing anew: the scroll goes where that entry was. So `nav::popped` knows how far
 it went (`delta`). The address has changed already, so a leave stopped there has the browser go back
 the other way (`history.go(-delta)`; the `popstate` that makes, `restoring`, is passed over), as
 Solid Router does; the page never changed. Its retry goes `history.go(delta)` again with the
 listeners passed over (`forcing`) while the page is on the entry it was left from, and otherwise
-navigates to its URL. An entry the engine didn't index isn't asked about.
+navigates to its URL. An entry the engine didn't index isn't asked about: the page at its address is
+shown, in place, unless it is the page on screen (`nav::unknown_entry`).
 
 **A load** (leaving the site, a reload, closing the tab) can't be held. So each listener is asked
 about a leave to nowhere (`nav::would_stop`): run as a handler, its event's id 0 and `to` `""`,

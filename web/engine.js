@@ -1546,13 +1546,43 @@ export class Engine {
 	/** Where a navigation leaves the page scrolled: a new entry at the top, or at its hash's element;
 	 * back or forward, where the entry was. */
 	scrolled([x, y]) {
-		let target = null;
+		this.hashWait?.();
+		let id = null;
 		if (x === 0 && y === 0 && location.hash.length > 1)
 			try {
-				target = this.page.getElementById(decodeURIComponent(location.hash.slice(1)));
+				id = decodeURIComponent(location.hash.slice(1));
 			} catch {}
+		const target = id === null ? null : this.page.getElementById(id);
 		if (target) target.scrollIntoView();
-		else scrollTo(x, y);
+		else {
+			scrollTo(x, y);
+			if (id !== null) this.waitForHash(id);
+		}
+	}
+
+	/** A hash whose element isn't on the page yet (a read brings it later): scrolled to as it comes,
+	 * as a browser keeps looking for it while a page loads (D-238). Not once the visitor scrolls or
+	 * acts, the address's hash changes, another navigation scrolls, or after ten seconds. */
+	waitForHash(id) {
+		const hash = location.hash;
+		const stops = ["wheel", "touchstart", "keydown", "pointerdown"];
+		const observer = new MutationObserver(() => {
+			if (location.hash !== hash) return done();
+			const target = this.page.getElementById(id);
+			if (!target) return;
+			done();
+			target.scrollIntoView();
+		});
+		const timer = setTimeout(() => done(), 10000);
+		const done = () => {
+			observer.disconnect();
+			clearTimeout(timer);
+			for (const type of stops) removeEventListener(type, done, true);
+			if (this.hashWait === done) this.hashWait = null;
+		};
+		observer.observe(this.page, { childList: true, subtree: true });
+		for (const type of stops) addEventListener(type, done, { capture: true, passive: true });
+		this.hashWait = done;
 	}
 
 	/** `on_frame!`'s handlers (D-183): a frame asked for while the batch says some are left. */
@@ -2217,6 +2247,7 @@ export class Engine {
 		on(doc, "click", (event) => this.clicked(event)); //#nav
 		on(doc, "submit", (event) => this.submitted(event)); //#forms
 		on(window, "popstate", (event) => this.popped(event)); //#nav
+		on(window, "hashchange", () => this.hashed()); //#nav
 		on(doc, "pointerover", (event) => this.hovered(event)); //#nav
 		// A link the keyboard focuses: fetched ahead at once, not after a rest.
 		on(doc, "focusin", (event) => this.focusedLink(event)); //#nav
@@ -2694,6 +2725,8 @@ export class Engine {
 	/** A link's click the page left alone: one of the app's pages
 	 * navigated to in place, by the engine. */
 	clicked(event) {
+		// Where the page was as the click came, before a link to a hash on it moves it (`hashed`).
+		this.clickedAt = [scrollX, scrollY, performance.now()];
 		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 		const anchor = this.anchorOf(event.target);
 		if (!anchor) return;
@@ -2796,7 +2829,13 @@ export class Engine {
 	 * the browser go back the other way. A hash's change alone is the browser's. */
 	popped(event) {
 		const index = event.state?.rocx?.index;
-		if (typeof index !== "number") return;
+		if (typeof index !== "number") {
+			// An entry the engine has no index for: the browser's for a hash on this page as it is
+			// made (`hashed` indexes it next), or one made before that; the page at its address.
+			this.put(this.unbased(location.pathname + location.search + location.hash));
+			this.ex.rocx_unknown_entry();
+			return;
+		}
 		if (this.restoring) {
 			this.restoring = false;
 			return;
@@ -2807,6 +2846,19 @@ export class Engine {
 			this.restoring = true;
 			history.go(from - index);
 		}
+	}
+
+	/** The browser made an entry for a place on this page (a link to `#x`, `location.hash`), which
+	 * carries no index: the engine's history gets it too, and the entry its index, so back and
+	 * forward through it know where they are. Back or forward to an entry with one is `popped`'s. */
+	hashed() {
+		if (typeof history.state?.rocx?.index === "number") return;
+		const [x, y, at] = this.clickedAt ?? [0, 0, -Infinity];
+		const from = performance.now() - at < 1000 ? [x, y] : [0, 0];
+		this.put(location.hash.slice(1));
+		const index = this.ex.rocx_hashed(Math.round(from[0]), Math.round(from[1]));
+		history.replaceState({ ...(history.state ?? {}), rocx: { index, key: entryKey() } }, "");
+		this.historyIndex = index;
 	}
 
 	/** A link the pointer rests on (or focus, or a touch): its page's document fetched ahead

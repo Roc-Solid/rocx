@@ -1008,6 +1008,31 @@ pub extern "C" fn rocx_navigate(replace: u32, scroll: u32) {
     pump();
 }
 
+/// The browser made an entry for a place on this page (the scratch: its hash, without `#`), the
+/// page scrolled to `x`, `y` as it left the entry before: the app's history gets it too
+/// (`nav::hashed`). The entry's index, for the browser's entry to carry.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_hashed(x: i32, y: i32) -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let hash = fields().into_iter().next().unwrap_or_default();
+    nav::hashed(&hash, (x as f32, y as f32)) as u32
+}
+
+/// The browser's back or forward to an entry the app has no index for (the scratch: its address):
+/// the page there, in place (`nav::unknown_entry`). 1 when the engine took it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_unknown_entry() -> u32 {
+    if !engine::started() {
+        return 0;
+    }
+    let href = fields().into_iter().next().unwrap_or_default();
+    let taken = nav::unknown_entry(&href);
+    pump();
+    taken as u32
+}
+
 /// The browser's back or forward, to the app's history entry `index`: 1 when it is navigated to
 /// (or is where the app is); 0 when its leave listeners stopped it (the page goes back where it was).
 #[unsafe(no_mangle)]

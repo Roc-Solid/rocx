@@ -357,7 +357,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 
 - D-018 Web platform: form actions (changed by D-030 and D-095)
 - D-030 Actions without a form, every submission, optimistic values
-- D-040 Client-side navigation (changed by D-086, D-095, D-119, D-158, D-208, D-226 and D-236)
+- D-040 Client-side navigation (changed by D-086, D-095, D-119, D-158, D-208, D-226, D-236 and D-238)
 - D-054 Solid Router's actions, createOptimistic, @solidjs/meta's head elements, form bodies in OpenAPI (changed by D-171)
 - D-086 Every link says where the page is; `<A>` is gone
 - D-095 A form to an endpoint is always sent with `fetch` (changed by D-118)
@@ -369,6 +369,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-122 A form that succeeded starts empty again
 - D-124 `data-rocx-reload` leaves a link or a form to the browser
 - D-236 A link to the page on screen does nothing
+- D-238 Navigation: entries for a hash, a hash's element that comes later, and loops
 
 ### Routes, endpoints and middleware
 

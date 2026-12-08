@@ -741,6 +741,102 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		}
 	});
 
+	test("a link to the page on screen with a trailing slash (/a/ on /a) does nothing too (D-236)", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/a");
+			await tab.eval("window.section = document.querySelector('.a'); window.entries = history.length; window.heard.length = 0");
+			site.asked.length = 0;
+			await tab.eval("const link = document.createElement('a'); link.href = '/a/'; link.className = 'slashed'; document.body.append(link); link.click()");
+			await sleep(200);
+			assert.deepEqual(site.documents(), [], "nothing asked");
+			assert.deepEqual(await tab.eval("[location.pathname, window.section === document.querySelector('.a'), history.length - window.entries, window.heard]"), ["/a", true, 0, []]);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("an entry the browser makes for a hash on the page is in the app's history (D-238): back from another page onto it shows its page at its hash, and back on the same page fetches nothing and keeps the page", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.eval("window.section = document.querySelector('.home')");
+			await tab.click(".to-below");
+			await tab.wait("location.hash === '#below'");
+			await tab.wait("typeof history.state?.rocx?.index === 'number'");
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'");
+			site.asked.length = 0;
+			await tab.eval("window.ready.runtime.constructor.FRESH = 0");
+			await tab.eval("history.back()");
+			await tab.wait("location.hash === '#below' && document.querySelector('.home h1') && !document.querySelector('.item')", 5000);
+			assert.equal(await kept(tab), true, "in place");
+			await tab.eval("window.section = document.querySelector('.home')");
+			site.asked.length = 0;
+			await tab.eval("history.back()");
+			await tab.wait("location.pathname === '/' && location.hash === ''");
+			await sleep(200);
+			assert.deepEqual(site.documents(), [], "the same page: nothing asked");
+			assert.equal(await tab.eval("window.section === document.querySelector('.home')"), true, "the page kept");
+			await tab.eval("history.forward()");
+			await tab.wait("location.hash === '#below'");
+			await tab.eval("history.forward()");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'", 5000);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("a navigation to a hash whose element isn't on the page yet scrolls to it as it comes (D-238)", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			await tab.eval("const link = document.createElement('a'); link.href = '/a#later'; document.body.append(link); link.click()");
+			await tab.wait("document.querySelector('.a h1') && location.hash === '#later'");
+			assert.equal(await tab.eval("window.scrollY"), 0, "no element: at the top");
+			await tab.eval("const later = document.createElement('p'); later.id = 'later'; later.textContent = 'Later'; document.querySelector('.a').append(later)");
+			await tab.wait("(() => { const box = document.getElementById('later').getBoundingClientRect(); return window.scrollY > 0 && box.top >= 0 && box.bottom <= innerHeight; })()", 2000);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("navigations the app starts on its own, each soon after the page before arrived, stop at the 20th in a row (D-238), said; a link starts the count again", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/");
+			const arrived = await tab.eval(`(async () => {
+				let count = 0;
+				for (let i = 0; i < 24; i++) {
+					const to = i % 2 ? "/" : "/a";
+					const went = new Promise((resolve) => {
+						const done = () => { document.removeEventListener("rocx:navigated", done); resolve(true); };
+						document.addEventListener("rocx:navigated", done);
+						setTimeout(() => { document.removeEventListener("rocx:navigated", done); resolve(false); }, 1500);
+					});
+					window.ready.runtime.navigate(to);
+					if (!(await went)) break;
+					count++;
+				}
+				return count;
+			})()`);
+			assert.equal(arrived, 20, "the 21st stopped");
+			assert.ok(tab.console.some(({ type, text }) => type === "error" && text.includes("20 navigations in a row")), `said: ${JSON.stringify(tab.console)}`);
+			await tab.click(".to-item");
+			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'", 5000);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
 	test("a middleware's redirect lands on its page, with its address; one to another site, and whatever isn't an app document of this build (a text 401, a crash, a refused fetch, another build), the browser loads", async () => {
 		const site = await navSite();
 		try {
@@ -823,7 +919,9 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			const tab = await open(site, "/");
 			// Chrome ignores more than 200 changes of the history in 10 s: the entries stay as they are.
 			await tab.eval("history.pushState = history.replaceState = () => {}");
-			const round = (n) => tab.eval(`(async () => { const runtime = window.ready.runtime; for (let i = 0; i < ${n}; i++) await runtime.navigate(i % 2 ? "/" : "/items/7"); return [runtime.live(), window.heard.filter((each) => each.startsWith("navigated")).length]; })()`);
+			// By links, as a visitor goes: 200 navigations the app started on its own, one right after
+			// another, would be a loop (D-238).
+			const round = (n) => tab.eval(`(async () => { const runtime = window.ready.runtime; for (let i = 0; i < ${n}; i++) { const went = new Promise((resolve) => document.addEventListener("rocx:navigated", resolve, { once: true })); document.querySelector(i % 2 ? ".to-home" : ".to-item").click(); await went; } return [runtime.live(), window.heard.filter((each) => each.startsWith("navigated")).length]; })()`);
 			await round(2);
 			const [before, was] = await round(2);
 			const [after, now] = await round(200);

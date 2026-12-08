@@ -182,6 +182,10 @@ pub struct Nav {
     leave_asked: Option<u64>,
     /// Where the screen goes once this flush's views are applied (`Platform::scroll_to`).
     pub scroll_to: Option<(f32, f32)>,
+    /// Navigations the app started on its own in a row, each soon after the page before arrived
+    /// (`hop`), and when the last page arrived: a loop is stopped at `HOPS` (D-238).
+    hops: u32,
+    arrived_at: f64,
     /// The `aria-current` the host set on each link it marks (`mark_links`), and where the page was
     /// when it last marked them.
     pub marked: HashMap<usize, Option<String>>,
@@ -201,6 +205,12 @@ impl Nav {
 
 /// How many leaves are kept for a `Leave.retry!`.
 const LEAVES: usize = 16;
+
+/// The navigations the app may start on its own in a row, each within `HOP_MS` of the page before
+/// arriving, before the next is taken for a loop and stopped (D-238): a browser follows 20
+/// redirects.
+const HOPS: u32 = 20;
+const HOP_MS: f64 = 1000.0;
 
 // ---- Where the app is ----
 
@@ -609,6 +619,7 @@ pub fn link(href: &str, replace: bool, noscroll: bool) -> bool {
     if !IN_PLACE || !is_ours(href) {
         return false;
     }
+    asked_by_visitor();
     navigate(href, Options { replace, scroll: !noscroll, ..Options::default() });
     true
 }
@@ -626,6 +637,17 @@ pub fn popped(index: usize) -> bool {
     if !IN_PLACE {
         return false;
     }
+    // Another place on the page on screen (an entry for a hash, `hashed`): nothing to fetch and
+    // nothing made anew; the screen where that entry was (at its hash's element, if it was never
+    // scrolled), and this one's scroll kept for coming back.
+    if engine::with(|engine| entry.target == engine.path) {
+        keep_scroll();
+        engine::with(|engine| {
+            engine.nav.index = index;
+            engine.nav.scroll_to = Some(entry.scroll);
+        });
+        return true;
+    }
     let to = match &entry.hash {
         Some(hash) => format!("{}#{hash}", entry.target),
         None => entry.target.clone(),
@@ -641,6 +663,41 @@ pub fn popped(index: usize) -> bool {
         None,
         None,
     );
+    true
+}
+
+/// The browser made an entry for a place on this page (a link to `#x`, `location.hash`): the
+/// app's history gets it too, after the one it is on (those after it forgotten), so back and
+/// forward through it know where they are. `from` is how far the page was scrolled as it left the
+/// entry before. The new entry's index, for the browser's entry to carry.
+pub fn hashed(hash: &str, from: (f32, f32)) -> usize {
+    engine::with(|engine| {
+        let target = engine.path.clone();
+        let nav = &mut engine.nav;
+        if let Some(entry) = nav.history.get_mut(nav.index) {
+            entry.scroll = from;
+        }
+        nav.history.truncate(nav.index + 1);
+        let hash = (!hash.is_empty()).then(|| hash.to_string());
+        nav.history.push(Entry { target, hash, scroll: (0.0, 0.0) });
+        nav.index = nav.history.len() - 1;
+        nav.index
+    })
+}
+
+/// Back or forward to a browser's entry the app has no index for (one made before `hashed` heard
+/// of it): the page at its address, in this entry, unless it is the page on screen (a hash on it,
+/// the browser's). Whether the engine took it.
+pub fn unknown_entry(href: &str) -> bool {
+    if !IN_PLACE {
+        return false;
+    }
+    let Some(url) = here().join(href) else { return false };
+    if target(&url.target()) == engine::with(|engine| engine.path.clone()) {
+        return true;
+    }
+    asked_by_visitor();
+    navigate(href, Options { replace: true, scroll: true, ..Options::default() });
     true
 }
 
@@ -860,17 +917,20 @@ pub fn navigate(to: &str, options: Options) {
 /// A form the runtime doesn't send (one posting to a path no endpoint of the app's has, as the
 /// browser posts it itself): its answer, followed, is the page the app goes to.
 pub fn post(to: &str, form: Form) {
+    asked_by_visitor();
     go(to, Options { scroll: true, ..Options::default() }, Some(form), None);
 }
 
 /// Back from a browser tab (D-144): the ticket's form posted to the server's exchange, and its
 /// answer, followed, the page the app goes to.
 pub fn returned(to: &str, form: Form) {
+    asked_by_visitor();
     go(to, Options { scroll: true, returning: true, ..Options::default() }, Some(form), None);
 }
 
 /// A submission's redirect (`sendSubmission`): the page it goes to, then `after`.
 pub fn follow(to: &str, after: After) {
+    asked_by_visitor();
     go(to, Options { scroll: true, refresh: true, ..Options::default() }, None, Some(after));
 }
 
@@ -917,11 +977,15 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
         && !options.document
         && url.hash.is_none()
     {
+        // Compared as `Router.location!` has them: `/a/` is `/a`.
+        let to = target(&url.target());
         let (on_screen, on_its_way) = engine::with(|engine| {
-            let on_its_way = engine.nav.navigation.as_ref().map(|navigation| navigation.url.href());
-            (url.without_hash() == base.without_hash(), on_its_way)
+            let on_its_way = engine.nav.navigation.as_ref().map(|navigation| {
+                (target(&navigation.url.target()), navigation.url.hash.is_none())
+            });
+            (to == engine.path, on_its_way)
         });
-        if on_its_way.as_deref() == Some(url.href().as_str()) {
+        if on_its_way == Some((to.clone(), true)) {
             return;
         }
         if on_screen {
@@ -935,13 +999,30 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
             return;
         }
     }
+    // A loop (D-238): the app going on its own, again and again, each time soon after the page
+    // before arrived (`<Navigate>` or an effect's `navigate!` on two pages sending each to the
+    // other, a read's redirect back): stopped, and said, where a browser stops a server's.
+    if options.pop.is_none() && !hop() {
+        log(
+            Level::Error,
+            &format!(
+                "rocx: {HOPS} navigations in a row, each started by the app within a second of the page before arriving: {} not gone to. A redirect loop? (<Navigate>, navigate! in an effect, a read's redirect)",
+                url.target()
+            ),
+        );
+        finish_after(after);
+        return;
+    }
     let mut options = options;
     if !options.force && !options.asked && !may_leave(&url, options.replace, options.scroll, 0) {
         finish_after(after);
         return;
     }
     // The page it is on, again: its entry replaced (a form's post pushes one, as a browser's does).
-    if options.pop.is_none() && form.is_none() && url.without_hash() == base.without_hash() {
+    if options.pop.is_none()
+        && form.is_none()
+        && target(&url.target()) == engine::with(|engine| engine.path.clone())
+    {
         options.replace = true;
     }
     if form.is_none() && in_place(&url, &options) {
@@ -1052,8 +1133,10 @@ fn in_place(url: &Url, options: &Options) -> bool {
 /// new one after it (those after it forgotten).
 fn enter(url: &Url, options: &Options) {
     let href = url.target_with_hash();
+    let now = engine::platform().now();
     let change = engine::with(|engine| {
         let nav = &mut engine.nav;
+        nav.arrived_at = now;
         let entry =
             Entry { target: target(&url.target()), hash: url.hash.clone(), scroll: (0.0, 0.0) };
         match options.pop {
@@ -1397,6 +1480,23 @@ fn scrolled(options: &Options) {
     });
 }
 
+/// One more navigation the app started on its own (D-238): the count goes on when it starts within
+/// `HOP_MS` of the page before arriving, and starts again otherwise. False past `HOPS`: a loop.
+fn hop() -> bool {
+    let now = engine::platform().now();
+    engine::with(|engine| {
+        let nav = &mut engine.nav;
+        nav.hops = if now - nav.arrived_at < HOP_MS { nav.hops + 1 } else { 1 };
+        nav.hops <= HOPS
+    })
+}
+
+/// A navigation the visitor asked for (a link, a form, back from a browser tab): no loop, the count
+/// starts again.
+fn asked_by_visitor() {
+    engine::with(|engine| engine.nav.hops = 0);
+}
+
 // ---- Routing ----
 
 fn set_routing(on: bool) {
@@ -1624,6 +1724,7 @@ pub fn tapped_link(
         }
         return;
     }
+    asked_by_visitor();
     navigate(href, Options { replace, scroll: !noscroll, ..Options::default() });
 }
 
