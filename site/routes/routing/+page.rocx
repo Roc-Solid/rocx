@@ -393,7 +393,8 @@ view! = |_|
 				to the top or to the link's <code>#hash</code>, focus goes where a reload would put it (an
 				<code>autofocus</code> element, or the page's start), and a screen reader hears the new title. Back
 				and forward render their entry's page the same way and restore its scroll. A document fetched in the
-				last ten seconds is reused.
+				last ten seconds is reused. A link to the page you are on does nothing, as in Solid Router: no
+				fetch, no scroll, no history entry (<code>{"Router.revalidate!"}</code> reads the server's data again).
 			</p>
 			<TableWrap>
 				<table>

@@ -710,6 +710,37 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		}
 	});
 
+	test("a link to the page on screen does nothing (D-236, as Solid Router): no document asked, the page kept, its scroll and the history as they were; clicked while another page is on its way, that one is let go and the app stays", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/a");
+			await tab.eval("window.section = document.querySelector('.a'); window.entries = history.length; window.scrollTo(0, 400)");
+			await tab.eval("window.heard.length = 0");
+			site.asked.length = 0;
+			// Clicked from script: a pointer's click would scroll the link into view first.
+			for (const link of [".to-a", ".to-a-replace", ".to-a-noscroll"]) await tab.eval(`document.querySelector('${link}').click()`);
+			await sleep(200);
+			assert.deepEqual(site.documents(), [], "nothing asked");
+			assert.deepEqual(await tab.eval("[location.pathname, window.section === document.querySelector('.a'), window.scrollY, history.length - window.entries, window.heard]"), ["/a", true, 400, 0, []], "the page, its scroll and the history as they were; no navigation");
+			assert.equal(await kept(tab), true, "no load");
+			// Another page on its way, then this one's link: that one let go, never shown.
+			let release;
+			site.held["/items/7"] = new Promise((resolve) => (release = resolve));
+			await tab.eval("window.ready.runtime.constructor.FRESH = 0");
+			await tab.eval("document.querySelector('.to-item').click()");
+			await tab.wait("document.querySelector('.progress').classList.contains('on')");
+			await tab.eval("document.querySelector('.to-a').click()");
+			await tab.wait("!document.querySelector('.progress').classList.contains('on')");
+			release();
+			await sleep(150);
+			assert.deepEqual(await tab.eval("[location.pathname, window.section === document.querySelector('.a'), Boolean(document.querySelector('.item'))]"), ["/a", true, false], "stayed: the item's page never shows");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
 	test("a middleware's redirect lands on its page, with its address; one to another site, and whatever isn't an app document of this build (a text 401, a crash, a refused fetch, another build), the browser loads", async () => {
 		const site = await navSite();
 		try {

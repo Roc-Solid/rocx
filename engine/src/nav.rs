@@ -904,6 +904,37 @@ fn go(to: &str, options: Options, form: Option<Form>, after: Option<After>) {
         finish_after(after);
         return;
     }
+    // Where it is headed already (D-236, as Solid Router drops a write of the location it is headed
+    // to): a link or `Router.navigate!` to the page on screen does nothing (no document, nothing
+    // made anew, no scroll, no history entry), and one to the page a navigation on its way goes to
+    // leaves that one going. The page on screen while another is on its way: that one is let go,
+    // and the app stays. A form's post, a submission's redirect, back and a guard's document still go.
+    if form.is_none()
+        && after.is_none()
+        && options.pop.is_none()
+        && !options.refresh
+        && !options.returning
+        && !options.document
+        && url.hash.is_none()
+    {
+        let (on_screen, on_its_way) = engine::with(|engine| {
+            let on_its_way = engine.nav.navigation.as_ref().map(|navigation| navigation.url.href());
+            (url.without_hash() == base.without_hash(), on_its_way)
+        });
+        if on_its_way.as_deref() == Some(url.href().as_str()) {
+            return;
+        }
+        if on_screen {
+            if on_its_way.is_some() {
+                let overtaken = engine::with(|engine| {
+                    engine.nav.navigation.take().and_then(|navigation| navigation.after)
+                });
+                finish_after(overtaken);
+                set_routing(false);
+            }
+            return;
+        }
+    }
     let mut options = options;
     if !options.force && !options.asked && !may_leave(&url, options.replace, options.scroll, 0) {
         finish_after(after);
@@ -1225,7 +1256,8 @@ fn commit(document: Option<&str>, to: &str, refresh: bool) {
 }
 
 /// Whether the root runs again, the whole app made anew (`remakeRoot`): when the root read the
-/// location once, or the page on screen is navigated to again. Otherwise the levels that read it
+/// location once, or the page on screen is navigated to again (a guard's document: a link to it does
+/// nothing, D-236). Otherwise the levels that read it
 /// once are made anew, and a boundary that showed its fallback is tried again once they are there.
 fn remake_root(to: &str) -> bool {
     let (previous, root_once, refreshing) = engine::with(|engine| {

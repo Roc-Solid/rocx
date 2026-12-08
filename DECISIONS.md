@@ -2313,7 +2313,8 @@ endpoint is sent with `fetch`), D-119 (2026-11-27: what a navigation keeps follo
 D-158 (2026-11-29: navigation is rocx-engine's), D-208 (2026-12-02: `Leave.retry!` takes `Force`
 or `AskAgain`, and `navigate_with!`'s options have defaults) and D-226 (2026-12-06: the browser of
 an app with two or more pages has no table of them; the server says whether a path is a page, and
-a page's document names the chunks of the wasm it loads).
+a page's document names the chunks of the wasm it loads) and D-236 (2026-12-08: a link to the
+page on screen does nothing).
 
 Accepted on 2026-11-23, with every recommendation of the design's §17 as the maintainer's answer:
 the page's own document (1a), plain `<a>` (2a), the old page kept until the document is in (3a), a
@@ -7216,7 +7217,8 @@ plain post.
 
 ## D-119 What a navigation keeps follows its document; a form's answer keeps the page it comes back to
 
-**Status.** Current (2026-11-27).
+**Status.** Changed by D-236 (2026-12-08: a link to the page it is on does nothing, where it made
+the page anew).
 
 From the private app's tests on D-117 and D-118 (130 of 134 then; 134 of 134 now).
 
@@ -7239,7 +7241,7 @@ and SvelteKit had the same point: a kept level's answers in the document were th
 - **An answer that brings back the page it is on keeps it** (D-118's flash back, a handler's
   redirect to its own page): the root and the page aren't made anew, the scroll and the focus stay,
   nothing is announced; its reads and the flash follow the document. A link to the page it is on
-  still makes it anew, as a load would (D-040).
+  still makes it anew, as a load would (D-040; since D-236 it does nothing).
 
 **Why.** The document is the server's word on every level of the page, fetched anyway: reading the
 kept levels from it is free and current. SvelteKit keeps a page's state across `use:enhance`'s
@@ -15693,3 +15695,44 @@ period's as a stacked area's bands do.
   place), a story with its legend and one without; the site's chart test (the demo's three lines
   from the server, the newest shop's stopping at day 12, another month moving them, pointed at its
   last day the newest says nothing and has no dot, no frames once there).
+
+
+## D-236 A link to the page on screen does nothing
+
+**Status.** Current (2026-12-08).
+
+The maintainer's pick, after clicking the docs sidebar's link to the page they were reading.
+
+**Context.** D-040 had a link to the page on screen act as a load would: its entry replaced, its
+document fetched again, the root and the page made anew (their signals and fields lost), the scroll
+at the top. D-119 kept that for links when a form's answer started keeping the page. Clicking the
+current page's entry in a sidebar flashed and reset the page for nothing. Routers differ here.
+Solid Router (`resolveLocationWrite` in `src/routing.ts`) drops a write of the location it is
+already headed to, with the same state: nothing happens. SvelteKit (`refreshAll` when the URL
+didn't change) and React Router ("Same URL - mimic a hard reload") replace the entry and run every
+loader again. A browser loads the page again, in the same entry.
+
+**Options.**
+1. As it was: a load's behaviour, in place.
+2. The page kept and its entry replaced, its reads asked again quietly, the scroll left alone
+   (D-119's keeping, for a link).
+3. Nothing, as Solid Router: no document, nothing made anew, no scroll, no history entry.
+
+**Choice.** 3. Solid is the north star, it is what a visitor expects of a link to where they are,
+and it is the least work. `Router.revalidate!` is there to read the server's data again.
+
+**API.** No new API. In `nav::go`, a navigation that isn't a form's post, a submission's
+redirect, back or forward, a guard's document (`document`) or a submission's answer (`refresh`),
+to a URL without a hash whose path and query are the page on screen's, does nothing; the click is
+still the engine's, so the browser doesn't load the page either. One to where a navigation on its
+way is going leaves that one going, as Solid compares with where it is headed. One to the page on
+screen while another is on its way lets that one go (its answer ignored, `is_routing!` false): the
+app stays. A link with a hash on the page stays the browser's, as before. On the page `/a#x`, a link
+to `/a` does nothing too, since the engine's location has no hash.
+
+**Tested.** web/test/navigation.test.mjs, in Chromium and Gecko, for the root with the table and
+the paged root: on `/a`, its plain, `replace` and `noscroll` links ask nothing and keep the page,
+its scroll and the history; a link to `/a` while `/items/7` is on its way lets that one go, and the
+item's page never shows. It fails on the engine before the change.
+
+**Reversible.** Yes.

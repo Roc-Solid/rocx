@@ -1408,6 +1408,14 @@ leaves that one to the browser (D-124, SvelteKit's `data-sveltekit-reload`; `"of
 for what is inside). A GET form to one of the app's pages is a navigation to its URL with its
 fields as the query, by a link's rules.
 
+A link, a GET form or `navigate!` to the page on screen (the same path and query, no hash) does
+nothing (D-236, as Solid Router drops a write of where it is headed): nothing fetched, nothing made
+anew, the scroll and the history as they were. The click is still the engine's, so the browser
+doesn't reload either. One to the page a navigation on its way goes to leaves that one going; one
+to the page on screen while another is on its way lets that one go. A form's post and a
+submission's redirect to the page on screen still go (D-119). For the server's data again, call
+`Router.revalidate!`.
+
 ### Links say where the page is (D-086)
 
 There is no `<A>`: every `<a>` whose `href` is one of the app's own paths (`/…`, not `//…`), and
@@ -1475,8 +1483,8 @@ the same keys) renders the root layout (the root computation: the document) arou
 below it. Each layout and the page is a **level**: a keyed part (`Html.switched`, the
 `{"t":"show"}` node), keyed by its file and its own params, on a memo of the location. A
 navigation makes anew the levels whose key changed and keeps the rest. The root runs again only
-when the root layout read the location once, or the same page is navigated to again
-(`remake_root`), but not when a submission's answer brings the page it is on back (D-119): that page
+when the root layout read the location once, or the same page is navigated to again by a
+guard's document (`remake_root`; a link to it does nothing, D-236), but not when a submission's answer brings the page it is on back (D-119): that page
 is kept, where it is, its focus too.
 
 What a navigation keeps follows the server's data, asking no one (`refresh_kept`, D-119): the
