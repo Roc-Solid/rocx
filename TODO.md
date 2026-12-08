@@ -203,9 +203,20 @@ and what is parked, with why.
   the "Not yet" of `web/README.md` (the browser's download, its speed and memory, the files a
   handler is given) and of `server/README.md` (the server's render). The work on them:
   - The browser's download: what is left is the engine's core, the same in every app (about 330 KB
-    raw of hello's wasm): smaller only by writing it otherwise (maps per value type, less inlining
-    in `run` and `build`), each a speed question; an installed rocx's hosts are above, under
-    "Decided by the maintainer on 2026-11-30, to build", which also says opt-level z is not taken.
+    raw of hello's wasm): smaller only by writing it otherwise, each a speed question; an
+    installed rocx's hosts are above, under "Decided by the maintainer on 2026-11-30, to build",
+    which also says opt-level z is not taken. Measured on js-framework-benchmark's keyed entry and
+    not taken (the maintainer, 2026-12-08), so not to be tried again without a new reason:
+    - One map for every value type: the engine's 21 maps keyed by an id put on one table of
+      id → slot and a `Vec` of values each took 21 KB off the raw wasm but 1 to 4 KB with brotli
+      (a table's copies for each type are nearly the same bytes, which brotli finds), left speed
+      as it was, and took 0.3 MB more memory with 1,000 rows (0.7 after five lists made and
+      cleared: each id held twice).
+    - `Html.attribute!` with only the kinds an app uses: every kind's case is in every app's
+      wasm, but leaving out all the benchmark doesn't use took 2.9 KB off with brotli at most,
+      and getting there means each attribute carrying its own writer, which the templates read.
+    - Less inlining in `run` and `build_in` (64 and 31 KB with `opt-level = 3`, D-205): by hand,
+      a function at a time, each to be measured for speed.
   - The browser's speed and memory: on js-framework-benchmark (2026-11-29), 3 of 10 samples of
     updating every tenth row take about 42 ms where the rest take 15 (runtime.js 17): find what
     lands in those (the idle sweep, a GC, memory growing) under the runner's 16x slowdown. Swapping
