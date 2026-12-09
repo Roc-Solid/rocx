@@ -75,11 +75,14 @@ SiteDev := [].{
 			base: rocx,
 			watch: $watch,
 			skip: ["build", "dist", "Generated", "target", "targets", "node_modules"],
-			edited!: |path| SiteDev.edited!(rocx, path),
+			edited!: |path| if (SiteDev.edited!(rocx, path)) Build else Nothing,
 			build!: || SiteDev.build!(tools, args),
 			serve: Cmd.new(Fs.join([out, "server"])).args(["--port", $port, "--static", Fs.join([site, "static"]), "--static", client_static, "--context-file", Fs.join([out, "context.txt"])].concat(database).append("--dev")),
+			told: "http://127.0.0.1:${$port}",
 			started!: || {},
 			check: Nothing,
+			settings: "",
+			settings_changed!: || {},
 		})
 	}
 

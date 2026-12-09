@@ -102,8 +102,12 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
 1. tokio accepts the connection and hyper serves it over HTTP/1.1 (`http::serve`). The socket gets
    a 20 s deadline for unacknowledged writes, so a vanished client is noticed (Channels, below).
 2. The host answers some paths itself, without Roc (`http::answer`, in this order):
-   - under `--dev`: the reload stream `/__reload`, its script `/__reload.js`, and
-     `POST /__rocx/dev/log` (a phone's dev client's log, D-063);
+   - under `--dev`: the reload stream `/__reload`, its script `/__reload.js`, `POST
+     /__rocx/dev/log` (a phone's dev client's log, D-063), and `POST /__rocx/dev/failed` and
+     `/__rocx/dev/reload`, rocx dev's word for the pages (`dev.rs`, D-240: a failed build's
+     reports, shown over each page, or a reload; taken only from this machine and without a
+     browser's `Origin`). Under `--dev` a crash answers a request for a page with a page that
+     reloads once the fix is built;
    - a plugin's file (`files.rs`, D-050), before the app's middleware can refuse it;
    - under `--debug`: `GET /__rocx/plugin-files` and `GET /__rocx/allocations`;
    - the channels' `/rocx/live` and `/rocx/live/send` (`channels.rs`);

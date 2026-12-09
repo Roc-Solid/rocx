@@ -4212,6 +4212,11 @@ test("pages of components: one that crashes, as it is made or as it renders, or 
 		const crashed = await dev.get("/page-crash");
 		assert.equal(crashed.status, 500);
 		assert.equal(await crashed.text(), "Roc crashed: a page that crashed");
+		// A browser's page: the crash as a page, which reloads once the fix is built (D-240).
+		const shown = await dev.get("/page-crash", { headers: { accept: "text/html,*/*" } });
+		assert.equal(shown.status, 500);
+		assert.equal(shown.headers.get("content-type"), "text/html; charset=utf-8");
+		assert.equal(await shown.text(), '<!doctype html><html><head><meta charset="utf-8"><title>Roc crashed</title></head><body><h1>Roc crashed</h1><pre>Roc crashed: a page that crashed</pre><script src="/__reload.js" data-rocx></script></body></html>');
 		const page = await dev.text("/page-gone");
 		assert.ok(page.endsWith(`${scripts("[]")}<script src="/__reload.js" data-rocx></script></body></html>`), page);
 	} finally {
@@ -4242,7 +4247,51 @@ test("pages of components: under --dev the reload script is a file of the site's
 		assert.equal(reload.status, 200);
 		assert.equal(reload.headers.get("content-type"), "text/javascript");
 		assert.equal(reload.headers.get("cache-control"), "no-store");
-		assert.equal(await reload.text(), 'if(window.top===window){let gone=false;const at=new EventSource("/__reload");at.onerror=()=>{gone=true};at.onopen=()=>{if(gone)location.reload()}}', "a frame leaves reloading to the page around it; the page holds one stream");
+		const script = await reload.text();
+		assert.match(script, /^if \(window\.top === window\) \{/m, "a frame leaves reloading to the page around it");
+		assert.equal(script.match(/new EventSource\("\/__reload"\)/g)?.length, 1, "the page holds one stream");
+		for (const event of ["reload", "failed"]) assert.match(script, new RegExp(`addEventListener\\("${event}"`), `it hears ${event}`);
+	} finally {
+		await dev.stop();
+	}
+});
+
+test("under --dev, what rocx dev says reaches every page's stream (D-240): a failed build's reports, kept for a page that connects later, and a reload; only rocx dev may say it (this machine, no browser's Origin)", { skip }, async () => {
+	const dev = await start(["--dev"]);
+	/** The stream's text, read until it has `wanted` or a second went by. */
+	const heard = async (wanted) => {
+		const stop = new AbortController();
+		const answer = await dev.get("/__reload", { signal: stop.signal });
+		assert.equal(answer.headers.get("content-type"), "text/event-stream");
+		const reader = answer.body.getReader();
+		const decoder = new TextDecoder();
+		let text = "";
+		const timer = setTimeout(() => stop.abort(), 1000);
+		try {
+			while (!text.includes(wanted)) {
+				const { value, done } = await reader.read();
+				if (done) break;
+				text += decoder.decode(value);
+			}
+		} catch {
+			// Aborted: what came is the answer.
+		} finally {
+			clearTimeout(timer);
+			stop.abort();
+		}
+		return text;
+	};
+	try {
+		assert.equal((await get("/__rocx/dev/reload", { method: "POST" })).status, 404, "not without --dev");
+		assert.equal((await dev.get("/__rocx/dev/failed", { method: "POST", headers: { origin: "https://elsewhere.example" }, body: "x" })).status, 403, "a browser's POST (it has an Origin): refused");
+		assert.equal((await dev.get("/__rocx/dev/failed")).status, 403, "a GET: refused");
+		assert.equal(await heard("event:"), "", "nothing to say yet");
+		const listening = heard("event: reload");
+		await new Promise((done) => setTimeout(done, 100));
+		assert.equal((await dev.get("/__rocx/dev/reload", { method: "POST" })).status, 204);
+		assert.equal(await listening, "event: reload\ndata: \n\n");
+		assert.equal((await dev.get("/__rocx/dev/failed", { method: "POST", body: "routes/+page.rocx:8:8\n\u001b[31merror\u001b[0m" })).status, 204);
+		assert.equal(await heard("error"), "event: failed\ndata: routes/+page.rocx:8:8\ndata: \u001b[31merror\u001b[0m\n\n", "kept: a page that connects after hears it first");
 	} finally {
 		await dev.stop();
 	}

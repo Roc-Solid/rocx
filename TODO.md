@@ -385,6 +385,21 @@ and what is parked, with why.
   `rocx build` alone. rocx could also check the release build's program.
 - **`rocx check` and a running `rocx dev` share the app's `build/`**: a check during a dev rebuild
   once reported 111 errors that weren't there.
+- **rocx's pid-file locks race** (rocx-cli/Hosts.roc's lock on a host's build and on
+  bin/.rocx-building, Site.roc's on the site's build): each is a file made with `create_new!` and a
+  pid, taken over when the pid is dead or the file old. Two waiters that both see a dead holder
+  can each delete it, and the second deletion removes the lock the first one just made; a reused
+  pid holds a dead lock for ten minutes. `File.lock!` (D-240, `flock`) has neither problem, but
+  waits for nothing: a blocking form (`LOCK_EX` without `LOCK_NB`, said while waiting) would
+  replace all three.
+- **`rocx dev`'s watcher skips a directory named in its skip list at any depth** (cli/host/src/
+  watch.rs, `skipped` and `walk`): an app's `routes/build/` or `routes/dist/` isn't watched. Only the
+  app's own top-level folders should be skipped, but the site's plan and a mounted package's tree
+  (its `example/build`) rely on the name matching anywhere: a skip entry for the top level alone
+  (`/build`, say) beside the names that match anywhere.
+- **`rocx dev`'s error overlay is lost when the server restarts without a build** (the `.env`
+  saved while the last build failed, D-240): the overlay comes back with the next build that fails,
+  or goes with one that succeeds. rocx dev could tell the restarted server the reports again.
 - **`rocx check --fix` and D-216's lists it can't move** (rocx-cli/Retired.roc, `pair_findings`): a
   list built elsewhere and given by name, an app's own helper over pairs (`Query.given([(…)])`),
   and `pair.0`/`pair.1` on what `Search.pairs` or `Server.form_fields` answers stay the compiler's

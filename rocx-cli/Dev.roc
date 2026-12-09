@@ -11,6 +11,7 @@ import pf.Env
 import pf.Events
 import pf.File
 import pf.Http
+import pf.Lock
 import pf.Stderr
 import pf.Stdin
 import pf.Stdout
@@ -32,22 +33,28 @@ Dev := [].{
 
 	## What a dev loop builds, serves and watches. `label` starts what it says (`rocx dev`);
 	## `base` is where the paths it names are from; `watch` the directories (real paths) it watches,
-	## but for hidden entries and directories named in `skip`; `edited!` says whether a path that
-	## changed (absolute) is an edit. `build!` builds everything; `serve` is the server and its
-	## arguments; `started!` runs once it is started again (a phone's build is announced then);
-	## `check` the command run beside it after each start (the app's SQL check), if any; `header!`
-	## what it says first.
+	## but for hidden entries and directories named in `skip`; `edited!` says what a path that
+	## changed (absolute) asks for: a build, the open pages loaded again (a file the server serves as
+	## it is), or nothing. `build!` builds everything; `serve` is the server and its arguments, under
+	## --dev, at `told` (`http://127.0.0.1:<port>`): told a failed build's reports and to reload the
+	## pages (`tell!`, D-240); `started!` runs once it is started again (a phone's build is announced
+	## then); `check` the command run beside it after each start (the app's SQL check), if any;
+	## `header!` what it says first. `settings` is the env file the server reads ("" none): saved,
+	## the server is started again with it, and `settings_changed!` says what that can't change.
 	Plan : {
 		label : Str,
 		header! : () => {},
 		base : Str,
 		watch : List(Str),
 		skip : List(Str),
-		edited! : Str => Bool,
+		edited! : Str => [Build, Reload, Nothing],
 		build! : () => Try({}, [Failed(Str)]),
 		serve : Cmd,
+		told : Str,
 		started! : () => {},
 		check : [Run(Cmd), Nothing],
+		settings : Str,
+		settings_changed! : () => {},
 	}
 
 	## Builds, serves and watches until a signal. The first build can take a while (a platform's host,
@@ -64,6 +71,8 @@ Dev := [].{
 				$checking = Dev.check!(plan, Idle)
 			}
 			Err(Failed(message)) => {
+				# No server yet, so no page to show it on: one left open from before reloads once a
+				# build serves (its stream connects again).
 				_ = Stderr.line!(message)
 			}
 		}
@@ -80,13 +89,46 @@ Dev := [].{
 		var $stopping = Bool.False
 		# The first file changed since the last build, waiting for 100 ms without another change.
 		var $pending = ""
+		# The first file served as it is that changed (static/), for the pages to load again.
+		var $reload = ""
+		# The env file as it was last read: polled, since it is hidden and may be outside what is
+		# watched (the folder rocx dev runs in).
+		var $settings_stamp = if (plan.settings.is_empty()) 0 else File.modified!(plan.settings)
 		var $running = Bool.True
 		while $running {
-			match Events.next!(if ($pending.is_empty()) 0 else 100) {
+			wait = if (!$pending.is_empty() or !$reload.is_empty()) 100 else if (plan.settings.is_empty()) 0 else 500
+			match Events.next!(wait) {
 				Changed(paths) => {
 					for path in paths {
-						if $pending.is_empty() and (plan.edited!)(path) {
-							$pending = Fs.relative(plan.base, path)
+						match (plan.edited!)(path) {
+							Build if $pending.is_empty() => {
+								$pending = Fs.relative(plan.base, path)
+							}
+							Reload if $reload.is_empty() => {
+								$reload = Fs.relative(plan.base, path)
+							}
+							_ => {}
+						}
+					}
+				}
+				Timeout if $pending.is_empty() and !$reload.is_empty() => {
+					# A build restarts the server, which reloads the pages anyway.
+					_ = Stderr.line!(if (styled) "  ${Term.cyan(styled, "↻")} ${$reload} ${Term.dim(styled, "(pages reloaded)")}" else "${plan.label}: ${$reload} changed; pages reloaded")
+					$reload = ""
+					Dev.tell!(plan, "reload", "")
+				}
+				Timeout if $pending.is_empty() => {
+					stamp = if (plan.settings.is_empty()) 0 else File.modified!(plan.settings)
+					if stamp != $settings_stamp {
+						$settings_stamp = stamp
+						_ = Stderr.line!(if (styled) "  ${Term.cyan(styled, "↻")} ${Fs.relative(plan.base, plan.settings)} ${Term.dim(styled, "(the server started again with it)")}" else "${plan.label}: ${plan.settings} changed; the server started again with it")
+						(plan.settings_changed!)()
+						match $server {
+							Up(child) => {
+								Child.terminate!(child)
+								$stopping = Bool.True
+							}
+							Down => {}
 						}
 					}
 				}
@@ -94,6 +136,7 @@ Dev := [].{
 					# Plain, the line an editor reads as a build's start (editors/vscode/reports.js).
 					_ = Stderr.line!(if (styled) "  ${Term.cyan(styled, "↻")} ${$pending}" else "${plan.label}: ${$pending} changed")
 					$pending = ""
+					$reload = ""
 					match (plan.build!)() {
 						Ok({}) =>
 							match $server {
@@ -108,6 +151,11 @@ Dev := [].{
 							}
 						Err(Failed(message)) => {
 							_ = Stderr.line!(message)
+							# Over every open page, until a build serves (D-240).
+							match $server {
+								Up(_) => Dev.tell!(plan, "failed", message)
+								Down => {}
+							}
 						}
 					}
 				}
@@ -147,6 +195,17 @@ Dev := [].{
 		Ok({})
 	}
 
+	## The server told something for its pages (`failed`, with the reports; `reload`), as rocx dev
+	## alone may (dev.rs: from this machine, not from a browser). A server that doesn't answer is
+	## passed over: what it would show is said here anyway.
+	tell! : Plan, Str, Str => {}
+	tell! = |plan, what, text| {
+		if !plan.told.is_empty() {
+			_ = Http.post!("${plan.told}/__rocx/dev/${what}", ["content-type: text/plain; charset=utf-8"], text.to_utf8())
+		}
+		{}
+	}
+
 	start! : Plan => [Up(Child), Down]
 	start! = |plan|
 		match plan.serve.spawn!() {
@@ -184,7 +243,7 @@ Dev := [].{
 
 	# ---- An app ----
 
-	## `rocx dev [dir] [--port 8080] [--android [--lan]] [-- server options…]`: the app in `dir` (or here), a directory
+	## `rocx dev [dir] [--port 8080] [--lan] [--android] [-- server options…]`: the app in `dir` (or here), a directory
 	## with routes/ in it, built with its root (`Hosts.root_of!`: its `.rocx`, else the home of this
 	## rocx, `rocx`): rocx build, the server's host
 	## when it changed, the server and the browser's wasm (when the app has pages), all from Roc's
@@ -194,12 +253,15 @@ Dev := [].{
 	## and off one it stops and names it (`port_to_serve!`, D-234). When the settings put the app's own address (ORIGIN, PUBLIC_URL) on this
 	## machine at another port, it says so as it starts. An app without a main.roc gets one, the smallest program,
 	## which is the author's to change after. After each start the app's SQL is checked, as
-	## `rocx check --sql` checks it (D-058), and what that finds is said. With `--android`, each
-	## build is the phone's too, for the dev client (`phone!`, D-063's dev mode); with `--lan`, the
-	## server is on this network too, for phones on its Wi-Fi (a QR code shows the way).
+	## `rocx check --sql` checks it (D-058), and what that finds is said. A build that fails shows its
+	## reports over every open page too; a file under `static/` changed reloads them; the env file
+	## saved starts the server again with it; one rocx dev an app (its lock, `lock!`). D-240. With
+	## `--lan` the server is on this network too, at the address the banner says; with `--android`,
+	## each build is the phone's too, for the dev client (`phone!`, D-063's dev mode), and with
+	## `--lan` beside it a phone on the Wi-Fi gets it (a QR code shows the way).
 	app! : List(Str), Str => Try({}, [Exit(I32)])
 	app! = |args, rocx| {
-		usage = "usage: rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--android [--lan]] [-- server options…]"
+		usage = "usage: rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--lan] [--android] [-- server options…]"
 		var $own = []
 		var $passed = []
 		var $after = Bool.False
@@ -235,8 +297,8 @@ Dev := [].{
 				$android = Bool.True
 				$i = $i + 1
 			} else if arg == "--lan" {
-				# The server on this network, for phones on its Wi-Fi: the dev mode's alone.
-				$android = Bool.True
+				# The server on this network too: for a phone's browser on its Wi-Fi, and with
+				# --android for the dev client on one (D-240).
 				$lan = Bool.True
 				$i = $i + 1
 			} else if arg.starts_with("-") {
@@ -255,21 +317,16 @@ Dev := [].{
 				Some(file) => Hosts.env_settings(Fs.read_or_empty!(file))
 				None => []
 			}
+		settings_file =
+			match Hosts.env_file_named(server_flags) {
+				Some(file) => file
+				None => ""
+			}
 		setting! = |name| Hosts.setting(Env.var!(name) ?? "", settings, name)
 		asked = Hosts.dev_port($port_flag, setting!("PORT"))
 		if $dirs.len() > 1 or (U16.from_str(asked) ?? 0) == 0 or !["dev", "size", "speed"].contains($opt) {
 			return Dev.fail!(usage)
 		}
-		# A port another server has: at a terminal, the next free one if the author says so (D-234).
-		port = Dev.port_to_serve!(asked)?
-		var $mismatches = []
-		for name in ["ORIGIN", "PUBLIC_URL"] {
-			said = Hosts.port_mismatch(name, setting!(name), port)
-			if !said.is_empty() {
-				$mismatches = $mismatches.append(said)
-			}
-		}
-		mismatches = $mismatches
 		given = $dirs.first() ?? "."
 		dir = match File.real_path!(given) {
 			Ok(real) => real
@@ -282,6 +339,29 @@ Dev := [].{
 		if !File.is_dir!(Fs.join([dir, "routes"])) {
 			return Dev.fail!("rocx dev: ${shown} has no routes/: make routes/+page.rocx (the page at /) or routes/hello/+server.roc (an endpoint at /hello)")
 		}
+		# One rocx dev an app (D-240): a second would build into the same build/ and serve the same
+		# database. Taken before the port is, so a second is refused before it is offered another.
+		lock = Dev.lock!(dir, shown)?
+		# A port another server has: at a terminal, the next free one if the author says so (D-234).
+		port = Dev.port_to_serve!(asked, if ($lan) Everywhere else Loopback)?
+		match lock {
+			Some(held) => {
+				_ = held.note!("process ${Env.pid!().to_str()}, at http://localhost:${port}")
+				{}
+			}
+			None => {}
+		}
+		mismatches_of = |read!| {
+			var $said = []
+			for name in ["ORIGIN", "PUBLIC_URL"] {
+				said = Hosts.port_mismatch(name, read!(name), port)
+				if !said.is_empty() {
+					$said = $said.append(said)
+				}
+			}
+			$said
+		}
+		mismatches = mismatches_of(setting!)
 		root = Hosts.root_of!(dir, rocx)
 		main = Fs.join([dir, "main.roc"])
 		if !File.exists!(main) {
@@ -318,10 +398,14 @@ Dev := [].{
 			label: "rocx dev",
 			header!: || {
 				styled = Term.styled!()
+				network = if ($lan) Dev.lan_address!() else ""
 				if styled {
-					Dev.banner!(styled, Fs.basename(dir), port, $lan, Fs.read_or_empty!(main))
+					Dev.banner!(styled, Fs.basename(dir), port, if ($lan) Lan(network) else Here, Fs.read_or_empty!(main))
 				} else {
 					_ = Stderr.line!("rocx dev: building")
+					if $lan {
+						_ = Stderr.line!(if (network.is_empty()) "rocx dev: on this network too (no address found: set ROCX_LAN_IP)" else "rocx dev: on this network at http://${network}:${port}")
+					}
 				}
 				for said in mismatches {
 					_ = Stderr.line!("rocx dev: ${said}")
@@ -329,10 +413,30 @@ Dev := [].{
 			},
 			base: dir,
 			watch: [dir].concat(Dev.tree_packages!(dir)),
-			skip: ["build", "dist", "Generated", "node_modules", "static"],
-			edited!: |path| Dev.app_edit!(path),
+			skip: ["build", "dist", "Generated", "node_modules"],
+			edited!: |path|
+				if path.starts_with("${app_static}/") {
+					Reload
+				} else if Dev.app_edit!(path) {
+					Build
+				} else {
+					Nothing
+				},
 			build!: || Dev.build_app!({ dir, shown, main, client, server, tools, phone, opt: $opt }),
 			serve: Cmd.new(server).args(["--port", port, "--dev"].concat(lan_host).concat(statics).concat(server_flags)),
+			told: "http://127.0.0.1:${port}",
+			settings: settings_file,
+			settings_changed!: || {
+				now = Hosts.env_settings(Fs.read_or_empty!(settings_file))
+				read! = |name| Hosts.setting(Env.var!(name) ?? "", now, name)
+				wanted = Hosts.dev_port($port_flag, read!("PORT"))
+				if wanted != asked {
+					_ = Stderr.line!("rocx dev: the env file's PORT is ${wanted} now; rocx dev serves on ${port} until it starts again")
+				}
+				for said in mismatches_of(read!) {
+					_ = Stderr.line!("rocx dev: ${said}")
+				}
+			},
 			started!: ||
 				match phone {
 					On(found) => Dev.phone_publish!(found)
@@ -524,14 +628,36 @@ Dev := [].{
 		Err(Exit(2))
 	}
 
+	## The app's lock (D-240): `build/.rocx-dev.lock`, held by this rocx dev until it ends, however it
+	## ends (`File.lock!`: the system lets go of it then, so none is ever left behind). Held by
+	## another rocx dev: an error that names it, as it wrote itself there. A file system without such
+	## locks: said, and no lock (`None`).
+	lock! : Str, Str => Try([Some(Lock), None], [Exit(I32)])
+	lock! = |dir, shown| {
+		path = Fs.join([dir, "build", ".rocx-dev.lock"])
+		Fs.make_dirs!(Fs.dirname(path))
+		match File.lock!(path) {
+			Ok(held) => Ok(Some(held))
+			Err(Held(said)) => {
+				who = Text.trim(said)
+				Dev.fail!("rocx dev: another rocx dev serves ${shown} (${if (who.is_empty()) "it is starting" else who}): stop it first, or use that one")
+			}
+			Err(CantLock(why)) => {
+				_ = Stderr.line!("rocx dev: can't lock the app (${why}), so another rocx dev here wouldn't be stopped")
+				Ok(None)
+			}
+		}
+	}
+
 	## The port `rocx dev` serves on (D-234): `asked`, when no server on this machine has it (a number
 	## from 1 to 65535: the caller checked). When one has, the next free port above it: at a
 	## terminal, asked about first (Enter, or y, takes it); off one, named in the error, since a
-	## script or an agent waits on the port it gave.
-	port_to_serve! : Str => Try(Str, [Exit(I32)])
-	port_to_serve! = |asked| {
+	## script or an agent waits on the port it gave. `on` is where the server listens: on this machine
+	## alone, or on every interface (`--lan`).
+	port_to_serve! : Str, [Loopback, Everywhere] => Try(Str, [Exit(I32)])
+	port_to_serve! = |asked, on| {
 		number = U16.from_str(asked) ?? 0
-		if !Http.port_taken!(number) {
+		if !Http.port_taken!(number, on) {
 			return Ok(asked)
 		}
 		var $next = number
@@ -540,7 +666,7 @@ Dev := [].{
 		while $free == None and $tries < 100 and $next < 65535 {
 			$next = $next + 1
 			$tries = $tries + 1
-			if !Http.port_taken!($next) {
+			if !Http.port_taken!($next, on) {
 				$free = Some($next.to_str())
 			}
 		}
@@ -671,11 +797,20 @@ Dev := [].{
 		}
 	}
 
-	## What `rocx dev` says first: the app, where it is served, and its database.
-	banner! : Bool, Str, Str, Bool, Str => {}
-	banner! = |styled, name, port, lan, main_text| {
+	## What `rocx dev` says first: the app, where it is served (on this network too, with `--lan`: at
+	## this machine's address there, "" when none was found), and its database.
+	banner! : Bool, Str, Str, [Here, Lan(Str)], Str => {}
+	banner! = |styled, name, port, reach, main_text| {
 		Term.header!(styled, "rocx dev", [name])
-		_ = Stderr.line!("  ${Term.cyan(styled, "➜")}  ${Term.bold(styled, "http://localhost:${port}")}${if (lan) Term.dim(styled, "  (and on this network)") else ""}")
+		match reach {
+			Here => {
+				_ = Stderr.line!("  ${Term.cyan(styled, "➜")}  ${Term.bold(styled, "http://localhost:${port}")}")
+			}
+			Lan(address) => {
+				_ = Stderr.line!("  ${Term.cyan(styled, "➜")}  Local:    ${Term.bold(styled, "http://localhost:${port}")}")
+				_ = Stderr.line!(if (address.is_empty()) "  ${Term.cyan(styled, "➜")}  Network:  ${Term.dim(styled, "no address found (Wi-Fi off?); set ROCX_LAN_IP")}" else "  ${Term.cyan(styled, "➜")}  Network:  ${Term.bold(styled, "http://${address}:${port}")}")
+			}
+		}
 		database = Dev.database_said(main_text)
 		if !database.is_empty() {
 			_ = Stderr.line!("     ${Term.dim(styled, database)}")

@@ -347,6 +347,8 @@ pub async fn serve(
         }
     }
     drop(listener);
+    // Under --dev, the pages' reload streams end now, or the stop would wait for them (`dev`).
+    crate::dev::stopping();
     tokio::select! {
         _ = graceful.shutdown() => {}
         _ = tokio::time::sleep(grace) => logging::warn("rocx server: stopped with requests still being answered", &[]),
@@ -360,7 +362,10 @@ pub async fn serve(
 // the page around it, which reloads it too: each held stream is one of the six connections a
 // browser makes to a host, and a seventh frame's would wait for one forever.
 const RELOAD: &str = r#"<script src="/__reload.js" data-rocx></script>"#;
-const RELOAD_JS: &str = r#"if(window.top===window){let gone=false;const at=new EventSource("/__reload");at.onerror=()=>{gone=true};at.onopen=()=>{if(gone)location.reload()}}"#;
+// It also shows a failed build's reports over the page (`failed`: an overlay of its own, in a shadow
+// root, styled by a constructed sheet, which a page's CSP doesn't stop; closed by its button, a click
+// beside it or Esc), and reloads when rocx dev says so (`reload`: the app's `static/` changed). D-240.
+const RELOAD_JS: &str = include_str!("reload.js");
 
 fn full(status: StatusCode, content_type: &str, body: impl Into<Bytes>) -> Response<Body> {
     let mut response = Response::new(Full::new(body.into()).boxed());
@@ -412,14 +417,15 @@ async fn answer(
         return Ok(not_a_page());
     }
     if config.dev && path == "/__reload" {
-        // Never sends: a page notices the server went (a rebuild) when this breaks, and reloads
-        // when it can connect again.
-        let mut response = Response::new(
-            StreamBody::new(futures_util::stream::pending::<Result<Frame<Bytes>, Infallible>>())
-                .boxed(),
-        );
-        response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
-        return Ok(response);
+        // A page notices the server went (a rebuild) when this breaks, and reloads when it can
+        // connect again; meanwhile it hears what rocx dev says (a failed build, `static/` changed).
+        return Ok(crate::dev::stream());
+    }
+    if config.dev
+        && let Some(what) =
+            path.strip_prefix("/__rocx/dev/").filter(|what| matches!(*what, "failed" | "reload"))
+    {
+        return Ok(crate::dev::told(request, what, &peer).await);
     }
     if config.dev && path == "/__rocx/dev/log" && request.method() == hyper::Method::POST {
         return Ok(phone_log(request, &config).await);
@@ -959,6 +965,11 @@ async fn read_body(mut body: Incoming, max: usize) -> Result<Bytes, Refused> {
 async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String) -> Response<Body> {
     let method = request.method().clone();
     let target = target(request.uri());
+    // Under --dev a crash answers a browser's page with a page (`dev::crash_page`), which reloads.
+    let wants_html = request
+        .headers()
+        .get(hyper::header::ACCEPT)
+        .is_some_and(|accept| accept.to_str().is_ok_and(|accept| accept.contains("text/html")));
     // `x-rocx-channel` and `x-rocx-tab` are the host's own, on its requests about a channel
     // (`channels`): never passed on from anyone else.
     let headers: String = request
@@ -1053,6 +1064,10 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
                     ("error", crash.0.as_str().into()),
                 ],
             );
+            if config.dev && wants_html && method == Method::GET {
+                let page = crate::dev::crash_page(&format!("Roc crashed: {}", crash.0), RELOAD);
+                return full(StatusCode::INTERNAL_SERVER_ERROR, "text/html; charset=utf-8", page);
+            }
             let shown = if config.dev {
                 format!("Roc crashed: {}", crash.0)
             } else {

@@ -1,4 +1,5 @@
 import Host
+import Lock
 
 File := [].{
 	exists! : Str => Bool
@@ -102,6 +103,19 @@ File := [].{
 		match Host.symlink!(target, link) {
 			Ok({}) => Ok({})
 			Err(why) => Err(CantLink("${link} → ${target}: ${why}"))
+		}
+
+	## An exclusive lock on the file at `path` (made when missing; never deleted, so the lock is never
+	## on a file another process made in its place), held for as long as this program runs: the
+	## system lets go of it when the program ends, however it ends (a crash, `kill -9`), so nothing
+	## is left to clean up. It is the file's open descriptor's (`flock`), which no child inherits.
+	## `Held` with what the holder wrote there (`Lock.note!`; "" before it has); `CantLock` when the
+	## file can't be made or the file system has no such locks.
+	lock! : Str => Try(Lock, [Held(Str), CantLock(Str)])
+	lock! = |path|
+		match Host.lock!(path) {
+			Ok(id) => Ok(Lock.from_id(id))
+			Err({ held, said }) => if (held) Err(Held(said)) else Err(CantLock("${path}: ${said}"))
 		}
 
 	## Makes the file with this text, only if nothing is there yet, in one step no other process can

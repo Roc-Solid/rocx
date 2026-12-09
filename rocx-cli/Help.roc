@@ -81,9 +81,9 @@ Help := [].{
 		},
 		{
 			name: "dev",
-			usage: ["rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--android [--lan]] [-- server options…]"],
+			usage: ["rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--lan] [--android] [-- server options…]"],
 			about: [
-				"The app in `dir` (here by default: a directory with `routes/`) built and served in development mode at http://localhost:8080. Each save builds it again, restarts the server and reloads open pages; a failing build's errors show at their `.rocx` lines while the last good build keeps running. An app without a `main.roc` gets the smallest one. After each start the app's SQL is checked (`rocx check --sql`).",
+				"The app in `dir` (here by default: a directory with `routes/`) built and served in development mode at http://localhost:8080. Each save builds it again, restarts the server and reloads open pages; a failing build's errors show at their `.rocx` lines, in the terminal and over each open page, while the last good build keeps running. A change under `static/` reloads the pages with no build, and saving the `.env` starts the server again with it. One `rocx dev` serves an app at a time: a second in the same folder is refused, naming the first (D-240). An app without a `main.roc` gets the smallest one. After each start the app's SQL is checked (`rocx check --sql`).",
 				"Development mode adds the stories (`/__rocx/stories`), plugins' development pages (the email package's mailbox) and crashes' messages in 500 answers. At a terminal it opens with the app's address and database, and the places to open under it. A `.env` in the directory it runs in goes to the server and its SQL check (`--env-file .env`); the environment wins, but for an empty variable. Its `PORT` is where it listens too, and when its `ORIGIN` or `PUBLIC_URL` puts the app on this machine at another port, it says so as it starts (D-230). When another server has the port, it asks at a terminal whether to serve on the next free one; off a terminal it stops and names that port (D-234).",
 			],
 			options: [
@@ -91,7 +91,7 @@ Help := [].{
 					{ flag: "--port N", what: "where it listens (else `PORT`, the environment's or the `.env`'s, else 8080)" },
 					{ flag: "--opt L", what: "how hard the compiler works on both programs: dev (seconds, the default), or size or speed, as a release builds them, to try what ships" },
 					{ flag: "--android", what: "each build for Android's dev client too, on an emulator or a phone over USB, which reloads on each save (it needs the Android SDK and NDK; examples/pomodoro runs this way)" },
-					{ flag: "--lan", what: "the server on this network too, and a QR code for a phone on its Wi-Fi" },
+					{ flag: "--lan", what: "the server on this network too, at the address it prints (a phone's browser on the Wi-Fi); with --android, a QR code for the dev client on a phone there" },
 					{ flag: "-- …", what: "what follows goes to the app's server (`--database-url postgres://…`, `--debug`…)" },
 				],
 			],

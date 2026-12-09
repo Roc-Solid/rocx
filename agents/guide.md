@@ -39,8 +39,12 @@ rocx changes. Write the app's own notes outside that block.
   listens on its `PORT` (`--port` wins); it warns when the `.env`'s `ORIGIN` or `PUBLIC_URL` is
   this machine at another port. When another server has the port, it asks at a terminal whether
   to use the next free one; off a terminal it stops and names a free port to pass as `--port`.
-  `--android` sends each build to the Android dev client too, on a phone or an emulator over
-  adb (`--lan`: a phone on the same Wi-Fi); an experiment, it needs the Android SDK and NDK.
+  A failed build shows its errors over the open pages too; a change under `static/` reloads them;
+  saving the `.env` restarts the server. One `rocx dev` per app: a second in the same folder exits
+  at once, naming the first, so use the one already running. `--lan` serves this network too, and
+  prints its address. `--android` sends each build to the Android dev client too, on a phone or
+  an emulator over adb (with `--lan`: a phone on the same Wi-Fi); an experiment, it needs the
+  Android SDK and NDK.
 - `rocx check`: rocx's own checks (among them, no `Html.source_text` in hand-written Roc), then the
   compiler on the server's program and the browser's; each problem is reported at its `.rocx`
   line. Exit 1 on an error, 2 on warnings alone. Run it before saying a change is done. `rocx check --sql` checks the SQL against the app's engine

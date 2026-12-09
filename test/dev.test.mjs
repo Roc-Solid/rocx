@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -55,6 +55,8 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 	cpSync(join(root, "examples", "hello"), dir, { recursive: true, filter: (path) => !/\/(Generated|build)$/.test(path) });
 	rmSync(join(dir, "main.roc"));
 	writeFileSync(join(dir, ".env"), "ROCX_DEV_SETTING=from .env\n");
+	mkdirSync(join(dir, "static"));
+	writeFileSync(join(dir, "static", "note.txt"), "one\n");
 	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
 	// In a process group of its own, as a terminal runs it, so Ctrl-C (SIGINT to the group) reaches
@@ -76,6 +78,7 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 		}
 	};
 	const browsers = [];
+	const tabs = [];
 	try {
 		await until(async () => (await page()).includes("<h1>"), 10 * 60, `the first build:\n${said}`);
 
@@ -94,6 +97,11 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 		assert.equal(await (await fetch(`${url}/hello`)).json(), "Hello from the server");
 		assert.doesNotMatch(said, /rocx check --sql/, "an app with no SQL: its check (D-058) says nothing");
 
+		// One rocx dev an app (D-240): a second is refused at once, naming the first, before any port.
+		const second = spawnSync(rocxBinary(), ["dev", dir, "--port", String(await freePort())], { cwd: dir, env, encoding: "utf8", timeout: 30_000 });
+		assert.equal(second.status, 2, second.stderr);
+		assert.match(second.stderr, new RegExp(`another rocx dev serves .*\\(process ${dev.pid}, at http://localhost:${port}\\)`));
+
 		// The browser's half, in each engine there is (one that isn't is said on the console; in CI, an
 		// error): the button counts, once the page is hydrated (`rocx:ready`; a click before then lands
 		// on the server's markup alone, as it did on CI's first, colder run).
@@ -109,7 +117,18 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 			await tab.wait("document.querySelector('button').textContent === 'Clicked 1 times'").catch((error) => {
 				throw new Error(`in ${engineName(engine)}: ${error.message}`);
 			});
+			tabs.push({ engine, tab });
 		}
+		/** In each engine's tab, until `check` holds there. */
+		const inEachTab = async (check, what) => {
+			for (const { engine, tab } of tabs) {
+				await tab.wait(check, 60_000).catch(async (error) => {
+					const state = await tab.eval("JSON.stringify([location.href, document.querySelector('h1')?.textContent, Boolean(document.querySelector('rocx-dev-overlay')), performance.getEntriesByType('navigation')[0]?.type, window.__before ?? null])").catch((failed) => `unreadable: ${failed.message}`);
+					throw new Error(`in ${engineName(engine)}, ${what}: ${error.message}; the tab: ${state}\nrocx dev said:\n${said.slice(-2500)}`);
+				});
+			}
+		};
+		const overlay = "(document.querySelector('rocx-dev-overlay')?.shadowRoot.querySelector('pre')?.textContent ?? '')";
 
 		// A save: built again, the server restarted with it.
 		const page_file = join(dir, "routes", "+page.rocx");
@@ -124,10 +143,33 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 		assert.match(said, /routes\/\+page\.rocx:8:8/, "the report points into the .rocx file");
 		assert.equal(builds(), before);
 		assert.match(await page(), /<h1>Hello again<\/h1>/);
+		// Over each open page, the reports at their .rocx line, without the terminal's colours (D-240).
+		await inEachTab(`${overlay}.includes('routes/+page.rocx:8:8') && !${overlay}.includes('\\u001b')`, "the failed build's overlay");
+		await inEachTab("document.querySelector('h1').textContent === 'Hello again'", "the last build's page under it");
+		await tabs[0].tab.press("Escape");
+		await tabs[0].tab.wait("!document.querySelector('rocx-dev-overlay')");
 
 		// Fixed: served again.
 		writeFileSync(page_file, hello);
 		await until(async () => (await page()).includes("<h1>Hello, Roc Solid</h1>"), 60, `the build after the fix:\n${said}`);
+		await inEachTab("document.querySelector('h1')?.textContent === 'Hello, Roc Solid' && !document.querySelector('rocx-dev-overlay')", "reloaded with the fix, no overlay");
+
+		// A file under static/: the pages load again, with no build (D-240).
+		for (const { tab } of tabs) await tab.eval("window.__before = true");
+		const builtBefore = builds();
+		writeFileSync(join(dir, "static", "note.txt"), "two\n");
+		await inEachTab("!window.__before", "reloaded for static/");
+		await until(() => /static\/note\.txt changed; pages reloaded/.test(said), 10, `static/'s change said:\n${said}`);
+		assert.equal(builds(), builtBefore, "no build for a static file");
+		assert.equal(await (await fetch(`${url}/note.txt`)).text(), "two\n");
+
+		// The .env saved: the server started again with it, no build (D-240).
+		const reads = () => said.match(/rocx server: settings read/g)?.length ?? 0;
+		const readBefore = reads();
+		writeFileSync(join(dir, ".env"), "ROCX_DEV_SETTING=from .env, again\n");
+		await until(() => reads() > readBefore, 30, `the server started again with the .env:\n${said}`);
+		assert.match(said, /\.env changed; the server started again with it/);
+		assert.equal(builds(), builtBefore, "no build for the .env");
 
 		// A warning alone (a name nothing uses): built and served, the warning said at its .rocx line.
 		writeFileSync(page_file, hello.replace("<h1>Hello, Roc Solid</h1>", "<h1>Hello, warned</h1>").replace("\t(count!, set_count!)", "\tunused = 1\n\t(count!, set_count!)"));

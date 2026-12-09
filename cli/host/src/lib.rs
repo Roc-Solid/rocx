@@ -620,15 +620,84 @@ pub extern "C" fn roc_host_free_port() -> abi::HostFreePortResult {
 
 /// Whether a server on this machine has `port`: one answers a connection on either loopback (a
 /// server on [::1] alone, as some bind `localhost`, is where a browser's `localhost` goes first), or
-/// 127.0.0.1 can't be bound (std sets SO_REUSEADDR, so a port only in TIME_WAIT counts as free).
+/// 127.0.0.1 can't be bound, nor, when `everywhere` (a server for this network), 0.0.0.0 (std sets
+/// SO_REUSEADDR, so a port only in TIME_WAIT counts as free).
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_port_taken(port: u16) -> bool {
+pub extern "C" fn roc_host_port_taken(port: u16, everywhere: bool) -> bool {
     use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
     let wait = std::time::Duration::from_millis(300);
     let answers = |address: SocketAddr| TcpStream::connect_timeout(&address, wait).is_ok();
     answers((Ipv4Addr::LOCALHOST, port).into())
         || answers((Ipv6Addr::LOCALHOST, port).into())
         || TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_err()
+        || (everywhere && TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).is_err())
+}
+
+/// The files this program holds locked (`File.lock!`), open until it ends: the lock is the open
+/// descriptor's, so the system lets go of it when the program ends, however it ends. Never closed
+/// before, so a lock is never let go of early; never deleted, so no other process can lock a new
+/// file at the same path while this one holds the old one.
+static LOCKED: Mutex<Vec<std::fs::File>> = Mutex::new(Vec::new());
+
+/// `File.lock!`: an exclusive `flock` on the file at `path` (made when missing), taken without
+/// waiting. std opens it with O_CLOEXEC, so no child the program starts holds it after its exec:
+/// the lock ends with this program, not with a server it left running. Its number (one more than
+/// its place in `LOCKED`); else `held` with the file's text, or why it can't be locked.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_lock(path: RocStr) -> abi::HostLockResult {
+    use std::os::fd::AsRawFd;
+    let path = taken(path);
+    let failed = |held: bool, said: String| abi::HostLockResult {
+        payload: abi::HostLockResultPayload {
+            err: ManuallyDrop::new(abi::AnonStructFf9c1be4de8d45d4 { said: roc_str(&said), held }),
+        },
+        tag: abi::HostLockResultTag::Err,
+    };
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(error) => return failed(false, error.to_string()),
+    };
+    // SAFETY: C: `flock` on a descriptor `file` owns and keeps open for this call; it reads or
+    // writes no memory of ours.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            // Held: what the holder wrote, which may be half written or not yet there.
+            let mut said = String::new();
+            let _ = (&file).read_to_string(&mut said);
+            return failed(true, said);
+        }
+        return failed(false, error.to_string());
+    }
+    let mut locked = LOCKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    locked.push(file);
+    abi::HostLockResult {
+        payload: abi::HostLockResultPayload { ok: ManuallyDrop::new(locked.len() as u64) },
+        tag: abi::HostLockResultTag::Ok,
+    }
+}
+
+/// `Lock.note!`: the text of the file locked as `id`, replaced through its locked descriptor.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_lock_note(id: u64, text: RocStr) -> UnitResult {
+    use std::io::{Seek, SeekFrom};
+    let text = taken(text);
+    let locked = LOCKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(mut file) = id.checked_sub(1).and_then(|at| locked.get(at as usize)) else {
+        return unit_result(Err(format!("no lock {id}")));
+    };
+    unit_result(
+        file.set_len(0)
+            .and_then(|()| file.seek(SeekFrom::Start(0)))
+            .and_then(|_| file.write_all(text.as_bytes()))
+            .map_err(|error| error.to_string()),
+    )
 }
 
 /// `Wasm.split!` (D-226): the linked module at `module` (its relocations kept), cut by page into

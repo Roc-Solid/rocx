@@ -15927,3 +15927,69 @@ method. Not tested: the 30 s after which a tell is dropped.
 
 **Reversible.** Yes: `Actor.urgent` back to `Actor.method` at each definition, and the limit as
 high as wanted.
+
+
+## D-240 `rocx dev` shows a failed build over the page, reloads for `static/` and the `.env`, `--lan` alone, one per app
+
+**Status.** Current (2026-12-09).
+
+The maintainer's picks, from a comparison of `rocx dev` with Vite's and Next.js's development
+servers.
+
+**Context.** A save that broke the build was said in the terminal alone: the open pages kept the
+last good build, which looked like nothing had changed. A page that crashed under `--dev` got a
+plain-text 500 without the reload script, so it stayed on the crash after the fix. The watcher
+skipped `static/` and hidden files, so a stylesheet under `static/` or the `.env` saved did nothing
+until another save. `--lan` turned on `--android` (and its NDK), so a phone's browser on the Wi-Fi
+needed the Android tools, and no network address was printed. And nothing stopped a second
+`rocx dev` in the same folder (D-234 offers it another port): both built into one `build/` and
+served one database.
+
+**Options.**
+1. The overlay: the server reads rocx dev's output (a file it watches), or rocx dev tells the
+   running server (a POST), which tells the pages on the stream each already holds (`/__reload`).
+2. The lock: a pid file made with `create_new` (as rocx's own build locks are), or a `flock` held
+   on an open descriptor.
+
+**Choice.** A POST, and `flock`. The pages' stream is there already, and rocx dev already has
+`Http.post!`. A `flock` belongs to the descriptor: the system lets go of it when the program ends,
+however it ends (`kill -9` too), so there is no stale lock to judge and nothing to clean up, and
+taking it is one atomic step, with no window where two processes both see it free.
+
+**API.**
+- A build that fails: rocx dev posts its reports to `/__rocx/dev/failed` on its server; every
+  open page shows them over itself (an overlay in a shadow root, styled by a constructed sheet,
+  which a page's CSP doesn't stop; closed by its button, Esc or a click beside it), and a page that
+  connects later gets them first. The next good build restarts the server and the pages reload
+  without it. The very first build failing leaves no server: there is no page to show it on.
+- A file under the app's `static/` changed: `/__rocx/dev/reload`, and the pages reload, with no
+  build. CSS isn't swapped in place.
+- The env file `rocx dev` gives the server (the `.env` here, or `--env-file`) saved: the server
+  starts again with it, no build. A new `PORT` there is said, and applies when rocx dev starts
+  again; `ORIGIN` and `PUBLIC_URL` are checked again (D-230).
+- The server takes those two POSTs only from this machine and without an `Origin` header, which a
+  browser puts on every POST: another machine on the network (`--lan`) or a page in a browser can't
+  put words over the app.
+- Under `--dev`, a crash answering a GET that accepts HTML is an HTML page with the crash and the
+  reload script. Other requests, and every server without `--dev`, answer as before.
+- `--lan` alone: the server listens on every interface, the banner says `Local:` and `Network:`
+  (this machine's address, as the phone's code had it), and the port check (D-234) checks 0.0.0.0
+  too. `--android --lan` is what `--lan` was.
+- A page's reload stream ends as its server stops (before, it held the stop for its whole grace,
+  10 s a restart), and the page then asks the server every 300 ms and reloads once one answers,
+  rather than leaving it to `EventSource`'s own reconnecting, which takes 5 s in Firefox and there
+  sometimes never came back after a restart.
+- One `rocx dev` an app: it locks `build/.rocx-dev.lock` (`File.lock!`, new on the CLI platform,
+  with `Lock.note!`) before it looks at the port, and writes its pid and address there. A second is
+  refused at once: `rocx dev: another rocx dev serves . (process 123, at http://localhost:8080):
+  stop it first, or use that one`. A file system without such locks: said, and it goes on.
+
+**Tested.** server/test/server.test.mjs: the dev channel (who may post, the events, the reports
+kept for a later page) and the crash page. test/dev.test.mjs, in Chromium and Gecko: the second
+`rocx dev` refused naming the first, the overlay over each open page at the `.rocx` line without
+the terminal's colours, Esc closing it, the pages reloaded without it after the fix, a `static/`
+change reloading the pages with no build, the `.env` saved restarting the server with no build.
+By hand: `kill -9` of a `rocx dev`, then a new one takes the lock at once; `--lan`'s banner, the
+app reached at this machine's address, and a POST from that address refused.
+
+**Reversible.** Yes.

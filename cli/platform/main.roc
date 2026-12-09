@@ -9,7 +9,7 @@ platform ""
 	requires {
 		main! : List(Str) => Try({}, [Exit(I32), ..])
 	}
-	exposes [Child, Cmd, Env, Events, File, Http, Stderr, Stdin, Stdout, Time, Wasm, Watch, WebSocket]
+	exposes [Child, Cmd, Env, Events, File, Http, Lock, Stderr, Stdin, Stdout, Time, Wasm, Watch, WebSocket]
 	packages {}
 	provides {
 		"roc_main": main_for_host!,
@@ -32,6 +32,8 @@ platform ""
 		"roc_host_kill": Host.kill!,
 		"roc_host_list": Host.list!,
 		"roc_host_listen": Host.listen!,
+		"roc_host_lock": Host.lock!,
+		"roc_host_lock_note": Host.lock_note!,
 		"roc_host_make_dirs": Host.make_dirs!,
 		"roc_host_modified": Host.modified!,
 		"roc_host_next": Host.next!,
@@ -77,6 +79,7 @@ import Events
 import File
 import Host
 import Http
+import Lock
 import Stderr
 import Stdin
 import Stdout

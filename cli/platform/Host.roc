@@ -64,6 +64,16 @@ Host := [].{
 	## `False` when something was there already.
 	create_new! : Str, Str => Try(Bool, Str)
 
+	## An exclusive lock on the file at `path` (made when missing, never deleted), held until this
+	## program ends, however it ends: the system lets go of it then (`flock`, on a descriptor no child
+	## inherits). Its number, for `lock_note!`; else whether another process holds it (`held`, and
+	## what it wrote there) or why it can't be locked.
+	lock! : Str => Try(U64, { held : Bool, said : Str })
+
+	## The text of a file this program locked (`lock!`), replaced: written through the locked
+	## descriptor, for whoever finds it held.
+	lock_note! : U64, Str => Try({}, Str)
+
 	## Cuts a linked browser wasm by page (`Wasm.split!`, D-226): the module's file, the host's
 	## object's, and the directory the files go to. A line of what was made, or why it wasn't.
 	split! : Str, Str, Str => Try(Str, Str)
@@ -133,8 +143,8 @@ Host := [].{
 
 	## Whether a server on this machine already has TCP `port`: something answers a connection to
 	## it on 127.0.0.1 or [::1] (where a browser's `localhost` goes), or it can't be bound on
-	## 127.0.0.1.
-	port_taken! : U16 => Bool
+	## 127.0.0.1, nor, when `everywhere`, on 0.0.0.0.
+	port_taken! : U16, Bool => Bool
 
 	## Starts a program whose stdin and stdout carry messages, each a `Content-Length` header, an
 	## empty line and that many bytes (the Language Server Protocol's base protocol): its id. Its

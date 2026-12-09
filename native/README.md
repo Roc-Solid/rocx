@@ -227,7 +227,7 @@ array; under `--dev` only), which logs them as its own with `from=phone`, so the
 dev runs, at their level (`dbg` at Debug). Lines the server can't take yet (it restarts between
 builds) wait for the next try, the last 2,000 at most.
 
-**Phones on Wi-Fi: `--lan`.** The server listens on this network (`--host 0.0.0.0`: the app, its
+**Phones on Wi-Fi: `--android --lan`.** The server listens on this network (`--host 0.0.0.0`: the app, its
 dev pages and endpoints are open to it while rocx dev runs), and rocx dev prints a QR code (the ecosystem's
 `packages/qr`, plain Roc, which pages use too) for its page,
 `http://<this computer>:<port>/rocx/android/connect.html`. The page opens the dev client at that

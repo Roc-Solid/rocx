@@ -37,6 +37,7 @@ mod client;
 mod commands;
 mod coroutine;
 mod db;
+mod dev;
 mod disk;
 mod dotenv;
 mod files;

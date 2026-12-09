@@ -36,8 +36,9 @@ Http := [].{
 		}
 
 	## Whether a server on this machine already has TCP `port`: something answers a connection to
-	## it on 127.0.0.1 or [::1] (where a browser's `localhost` goes), or it can't be bound on
-	## 127.0.0.1. What `rocx dev` asks before it serves there.
-	port_taken! : U16 => Bool
-	port_taken! = |port| Host.port_taken!(port)
+	## it on 127.0.0.1 or [::1] (where a browser's `localhost` goes), or it can't be bound where a
+	## server would listen: 127.0.0.1 (`Loopback`), or every interface too (`Everywhere`, 0.0.0.0).
+	## What `rocx dev` asks before it serves there.
+	port_taken! : U16, [Loopback, Everywhere] => Bool
+	port_taken! = |port, on| Host.port_taken!(port, on == Everywhere)
 }
