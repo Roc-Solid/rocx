@@ -81,16 +81,23 @@ Help := [].{
 		},
 		{
 			name: "dev",
-			usage: ["rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--lan] [--android] [-- server options…]"],
+			usage: [
+				"rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--lan] [--android]",
+				"               [--https | --tls-cert F --tls-key K] [-- server options…]",
+			],
 			about: [
 				"The app in `dir` (here by default: a directory with `routes/`) built and served in development mode at http://localhost:8080. Each save builds it again, restarts the server and reloads open pages; a failing build's errors show at their `.rocx` lines, in the terminal and over each open page, while the last good build keeps running. A change under `static/` reloads the pages with no build, and saving the `.env` starts the server again with it. One `rocx dev` serves an app at a time: a second in the same folder is refused, naming the first (D-240). An app without a `main.roc` gets the smallest one. After each start the app's SQL is checked (`rocx check --sql`).",
 				"Development mode adds the stories (`/__rocx/stories`), plugins' development pages (the email package's mailbox) and crashes' messages in 500 answers. At a terminal it opens with the app's address and database, and the places to open under it. A `.env` in the directory it runs in goes to the server and its SQL check (`--env-file .env`); the environment wins, but for an empty variable. Its `PORT` is where it listens too, and when its `ORIGIN` or `PUBLIC_URL` puts the app on this machine at another port, it says so as it starts (D-230). When another server has the port, it asks at a terminal whether to serve on the next free one; off a terminal it stops and names that port (D-234).",
+				"`--https` serves it over HTTPS (D-241), with a certificate for this machine (and its network address, with `--lan`) that mkcert makes as it starts. Install mkcert and run `mkcert -install` once: it makes a local certificate authority and has this machine's browsers trust it (Firefox's too when NSS is installed: `brew install mkcert nss`). A phone trusts it once the authority's `rootCA.pem` (in `mkcert -CAROOT`) is installed on it. Plain `http://` to the same port sends a browser to `https://`. `--tls-cert` and `--tls-key` serve with a certificate of your own instead.",
 			],
 			options: [
 				[
 					{ flag: "--port N", what: "where it listens (else `PORT`, the environment's or the `.env`'s, else 8080)" },
 					{ flag: "--opt L", what: "how hard the compiler works on both programs: dev (seconds, the default), or size or speed, as a release builds them, to try what ships" },
 					{ flag: "--android", what: "each build for Android's dev client too, on an emulator or a phone over USB, which reloads on each save (it needs the Android SDK and NDK; examples/pomodoro runs this way)" },
+					{ flag: "--https", what: "over HTTPS, with mkcert's certificate for this machine (and the network address, with --lan); not with --android yet" },
+					{ flag: "--tls-cert F", what: "over HTTPS with your own certificate chain (a PEM file) and --tls-key" },
+					{ flag: "--tls-key K", what: "that certificate's key, a PEM file" },
 					{ flag: "--lan", what: "the server on this network too, at the address it prints (a phone's browser on the Wi-Fi); with --android, a QR code for the dev client on a phone there" },
 					{ flag: "-- …", what: "what follows goes to the app's server (`--database-url postgres://…`, `--debug`…)" },
 				],

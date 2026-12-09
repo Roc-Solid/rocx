@@ -283,7 +283,10 @@ async fn run(config: http::Config) -> Result<(), String> {
     let listening = listener.local_addr().map_err(|error| error.to_string())?;
     given.insert(
         "public_url".to_string(),
-        config.public_url.clone().unwrap_or_else(|| http::listening_url(listening)),
+        config
+            .public_url
+            .clone()
+            .unwrap_or_else(|| http::shown_url(listening, config.tls.is_some())),
     );
     // Where the server itself is reached from this machine: a test's requests go there (`Test`).
     given.insert("listening_url".to_string(), http::listening_url(listening));

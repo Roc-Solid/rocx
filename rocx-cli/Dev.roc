@@ -243,7 +243,7 @@ Dev := [].{
 
 	# ---- An app ----
 
-	## `rocx dev [dir] [--port 8080] [--lan] [--android] [-- server options…]`: the app in `dir` (or here), a directory
+	## `rocx dev [dir] [--port 8080] [--lan] [--https] [--android] [-- server options…]`: the app in `dir` (or here), a directory
 	## with routes/ in it, built with its root (`Hosts.root_of!`: its `.rocx`, else the home of this
 	## rocx, `rocx`): rocx build, the server's host
 	## when it changed, the server and the browser's wasm (when the app has pages), all from Roc's
@@ -258,10 +258,12 @@ Dev := [].{
 	## saved starts the server again with it; one rocx dev an app (its lock, `lock!`). D-240. With
 	## `--lan` the server is on this network too, at the address the banner says; with `--android`,
 	## each build is the phone's too, for the dev client (`phone!`, D-063's dev mode), and with
-	## `--lan` beside it a phone on the Wi-Fi gets it (a QR code shows the way).
+	## `--lan` beside it a phone on the Wi-Fi gets it (a QR code shows the way). With `--https` it is
+	## served over HTTPS, with a certificate mkcert makes as it starts (`https!`), or the one
+	## `--tls-cert` and `--tls-key` name (D-241).
 	app! : List(Str), Str => Try({}, [Exit(I32)])
 	app! = |args, rocx| {
-		usage = "usage: rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--lan] [--android] [-- server options…]"
+		usage = "usage: rocx dev [dir] [--port 8080] [--opt dev|size|speed] [--lan] [--https | --tls-cert FILE --tls-key FILE] [--android] [-- server options…]"
 		var $own = []
 		var $passed = []
 		var $after = Bool.False
@@ -278,6 +280,9 @@ Dev := [].{
 		var $dirs = []
 		var $android = Bool.False
 		var $lan = Bool.False
+		var $https = Bool.False
+		var $tls_cert = ""
+		var $tls_key = ""
 		# How hard the compiler works on both programs (D-111): `dev` (the default) builds in seconds;
 		# `size` and `speed` as a release builds them, to try what ships.
 		var $opt = "dev"
@@ -301,6 +306,15 @@ Dev := [].{
 				# --android for the dev client on one (D-240).
 				$lan = Bool.True
 				$i = $i + 1
+			} else if arg == "--https" {
+				$https = Bool.True
+				$i = $i + 1
+			} else if arg == "--tls-cert" and $i + 1 < $own.len() {
+				$tls_cert = $own.get($i + 1) ?? ""
+				$i = $i + 2
+			} else if arg == "--tls-key" and $i + 1 < $own.len() {
+				$tls_key = $own.get($i + 1) ?? ""
+				$i = $i + 2
 			} else if arg.starts_with("-") {
 				return Dev.fail!(usage)
 			} else {
@@ -324,9 +338,15 @@ Dev := [].{
 			}
 		setting! = |name| Hosts.setting(Env.var!(name) ?? "", settings, name)
 		asked = Hosts.dev_port($port_flag, setting!("PORT"))
-		if $dirs.len() > 1 or (U16.from_str(asked) ?? 0) == 0 or !["dev", "size", "speed"].contains($opt) {
+		if $dirs.len() > 1 or (U16.from_str(asked) ?? 0) == 0 or !["dev", "size", "speed"].contains($opt) or $tls_cert.is_empty() != $tls_key.is_empty() {
 			return Dev.fail!(usage)
 		}
+		# HTTPS (D-241): with mkcert's certificate (`--https`), or one of the author's.
+		secure = $https or !$tls_cert.is_empty()
+		if secure and $android {
+			return Dev.fail!("rocx dev: --https and --android don't go together yet: the Android dev client speaks plain HTTP")
+		}
+		scheme = if (secure) "https" else "http"
 		given = $dirs.first() ?? "."
 		dir = match File.real_path!(given) {
 			Ok(real) => real
@@ -346,7 +366,7 @@ Dev := [].{
 		port = Dev.port_to_serve!(asked, if ($lan) Everywhere else Loopback)?
 		match lock {
 			Some(held) => {
-				_ = held.note!("process ${Env.pid!().to_str()}, at http://localhost:${port}")
+				_ = held.note!("process ${Env.pid!().to_str()}, at ${scheme}://localhost:${port}")
 				{}
 			}
 			None => {}
@@ -354,9 +374,10 @@ Dev := [].{
 		mismatches_of = |read!| {
 			var $said = []
 			for name in ["ORIGIN", "PUBLIC_URL"] {
-				said = Hosts.port_mismatch(name, read!(name), port)
-				if !said.is_empty() {
-					$said = $said.append(said)
+				for said in [Hosts.port_mismatch(name, read!(name), port), Hosts.scheme_mismatch(name, read!(name), scheme)] {
+					if !said.is_empty() {
+						$said = $said.append(said)
+					}
 				}
 			}
 			$said
@@ -394,17 +415,31 @@ Dev := [].{
 			Off => {}
 		}
 		lan_host = if ($lan) ["--host", "0.0.0.0"] else []
+		# The certificate's names: this machine's, and its address on the network with --lan.
+		tls_flags =
+			if !$tls_cert.is_empty() {
+				["--tls-cert", $tls_cert, "--tls-key", $tls_key]
+			} else if $https {
+				network = if ($lan) Dev.lan_address!() else ""
+				names = ["localhost", "127.0.0.1", "::1"].concat(if (network.is_empty()) [] else [network])
+				match Dev.https!(dir, names) {
+					Ok(made) => ["--tls-cert", made.cert, "--tls-key", made.key]
+					Err(Failed(message)) => return Dev.fail!(message)
+				}
+			} else {
+				[]
+			}
 		Dev.run!({
 			label: "rocx dev",
 			header!: || {
 				styled = Term.styled!()
 				network = if ($lan) Dev.lan_address!() else ""
 				if styled {
-					Dev.banner!(styled, Fs.basename(dir), port, if ($lan) Lan(network) else Here, Fs.read_or_empty!(main))
+					Dev.banner!(styled, Fs.basename(dir), "${scheme}://", port, if ($lan) Lan(network) else Here, Fs.read_or_empty!(main))
 				} else {
 					_ = Stderr.line!("rocx dev: building")
 					if $lan {
-						_ = Stderr.line!(if (network.is_empty()) "rocx dev: on this network too (no address found: set ROCX_LAN_IP)" else "rocx dev: on this network at http://${network}:${port}")
+						_ = Stderr.line!(if (network.is_empty()) "rocx dev: on this network too (no address found: set ROCX_LAN_IP)" else "rocx dev: on this network at ${scheme}://${network}:${port}")
 					}
 				}
 				for said in mismatches {
@@ -423,7 +458,7 @@ Dev := [].{
 					Nothing
 				},
 			build!: || Dev.build_app!({ dir, shown, main, client, server, tools, phone, opt: $opt }),
-			serve: Cmd.new(server).args(["--port", port, "--dev"].concat(lan_host).concat(statics).concat(server_flags)),
+			serve: Cmd.new(server).args(["--port", port, "--dev"].concat(lan_host).concat(tls_flags).concat(statics).concat(server_flags)),
 			told: "http://127.0.0.1:${port}",
 			settings: settings_file,
 			settings_changed!: || {
@@ -797,18 +832,19 @@ Dev := [].{
 		}
 	}
 
-	## What `rocx dev` says first: the app, where it is served (on this network too, with `--lan`: at
-	## this machine's address there, "" when none was found), and its database.
-	banner! : Bool, Str, Str, [Here, Lan(Str)], Str => {}
-	banner! = |styled, name, port, reach, main_text| {
+	## What `rocx dev` says first: the app, where it is served (`scheme`: `http://`, or `https://`; on
+	## this network too, with `--lan`: at this machine's address there, "" when none was found), and
+	## its database.
+	banner! : Bool, Str, Str, Str, [Here, Lan(Str)], Str => {}
+	banner! = |styled, name, scheme, port, reach, main_text| {
 		Term.header!(styled, "rocx dev", [name])
 		match reach {
 			Here => {
-				_ = Stderr.line!("  ${Term.cyan(styled, "➜")}  ${Term.bold(styled, "http://localhost:${port}")}")
+				_ = Stderr.line!("  ${Term.cyan(styled, "➜")}  ${Term.bold(styled, "${scheme}localhost:${port}")}")
 			}
 			Lan(address) => {
-				_ = Stderr.line!("  ${Term.cyan(styled, "➜")}  Local:    ${Term.bold(styled, "http://localhost:${port}")}")
-				_ = Stderr.line!(if (address.is_empty()) "  ${Term.cyan(styled, "➜")}  Network:  ${Term.dim(styled, "no address found (Wi-Fi off?); set ROCX_LAN_IP")}" else "  ${Term.cyan(styled, "➜")}  Network:  ${Term.bold(styled, "http://${address}:${port}")}")
+				_ = Stderr.line!("  ${Term.cyan(styled, "➜")}  Local:    ${Term.bold(styled, "${scheme}localhost:${port}")}")
+				_ = Stderr.line!(if (address.is_empty()) "  ${Term.cyan(styled, "➜")}  Network:  ${Term.dim(styled, "no address found (Wi-Fi off?); set ROCX_LAN_IP")}" else "  ${Term.cyan(styled, "➜")}  Network:  ${Term.bold(styled, "${scheme}${address}:${port}")}")
 			}
 		}
 		database = Dev.database_said(main_text)
@@ -1178,6 +1214,32 @@ Dev := [].{
 
 	## This computer's address on its network: $ROCX_LAN_IP, else the Wi-Fi's or Ethernet's (macOS's
 	## `ipconfig getifaddr`, Linux's `hostname -I`); "" with none.
+	## `rocx dev --https` (D-241): a certificate for `names` from mkcert, made again at each start (a
+	## new address on the network is in the next), into the app's build/https/. mkcert signs it with
+	## its local certificate authority, which `mkcert -install` has this machine's browsers trust
+	## (Firefox's too when NSS's certutil is installed); a phone trusts it once that authority's
+	## rootCA.pem is installed on it.
+	https! : Str, List(Str) => Try({ cert : Str, key : Str }, [Failed(Str)])
+	https! = |dir, names| {
+		ca_root =
+			match Cmd.new("mkcert").args(["-CAROOT"]).output!() {
+				Ok(ran) if ran.code == 0 => Text.trim(ran.stdout)
+				_ => return Err(Failed("rocx dev: --https makes its certificate with mkcert, which isn't installed. Install it (brew install mkcert nss, or https://github.com/FiloSottile/mkcert), run mkcert -install once, and start again. Or serve with a certificate of your own: rocx dev --tls-cert FILE --tls-key FILE"))
+			}
+		if !File.exists!(Fs.join([ca_root, "rootCA.pem"])) {
+			return Err(Failed("rocx dev: --https needs mkcert's local certificate authority: run mkcert -install once (it makes one and has this machine's browsers trust it), then start again"))
+		}
+		out = Fs.join([dir, "build", "https"])
+		Fs.make_dirs!(out)
+		cert = Fs.join([out, "cert.pem"])
+		key = Fs.join([out, "key.pem"])
+		match Cmd.new("mkcert").args(["-ecdsa", "-cert-file", cert, "-key-file", key].concat(names)).merged!() {
+			Ok(ran) if ran.code == 0 => Ok({ cert: cert, key: key })
+			Ok(ran) => Err(Failed("rocx dev: mkcert couldn't make the certificate:\n${Text.trim(ran.output)}"))
+			Err(CantStart(why)) => Err(Failed("rocx dev: mkcert couldn't start: ${why}"))
+		}
+	}
+
 	lan_address! : () => Str
 	lan_address! = || {
 		match Env.var!("ROCX_LAN_IP") {

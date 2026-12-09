@@ -400,6 +400,9 @@ and what is parked, with why.
 - **`rocx dev`'s error overlay is lost when the server restarts without a build** (the `.env`
   saved while the last build failed, D-240): the overlay comes back with the next build that fails,
   or goes with one that succeeds. rocx dev could tell the restarted server the reports again.
+- **`rocx dev --https` with `--android`** (D-241; rocx-cli/Dev.roc refuses the pair): the dev
+  client speaks plain HTTP to the server, which sends another machine's plain requests to https://.
+  The client would need the server's certificate, or its authority (mkcert's `rootCA.pem`), to trust.
 - **`rocx check --fix` and D-216's lists it can't move** (rocx-cli/Retired.roc, `pair_findings`): a
   list built elsewhere and given by name, an app's own helper over pairs (`Query.given([(…)])`),
   and `pair.0`/`pair.1` on what `Search.pairs` or `Server.form_fields` answers stay the compiler's

@@ -9,7 +9,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { get as httpsGet } from "node:https";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -185,4 +186,129 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 	}
 	// Its server went with it: the port is free again.
 	await until(async () => (await page()) === "", 10, "the server to stop");
+});
+
+/** A GET over HTTPS that trusts `ca` (a PEM): its status, headers and body. */
+const secureGet = (url, ca) =>
+	new Promise((resolve) => {
+		const asked = httpsGet(url, { ca }, (response) => {
+			let body = "";
+			response.on("data", (chunk) => (body += chunk));
+			response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body }));
+		});
+		asked.setTimeout(10_000, () => asked.destroy(new Error("no answer in 10 s")));
+		asked.on("error", (error) => resolve({ status: 0, headers: {}, body: error.message }));
+	});
+
+const hasOpenssl = spawnSync("openssl", ["version"]).status === 0;
+
+// `rocx dev --https` (D-241), with a stand-in for mkcert (which this machine and CI's needn't have,
+// and whose `-install` changes the machine's trust): a script that answers `-CAROOT` and makes the
+// certificate with openssl, signed by an authority made for the test. The pages over HTTPS in each
+// engine (taking that authority's certificate as a browser that ran `mkcert -install` would), a
+// browser's plain http:// sent there, this machine's own plain requests still answered (rocx dev's
+// word to the pages: the reload for static/), and what it says without mkcert or its authority.
+test("rocx dev --https: mkcert's certificate, the pages over HTTPS, http:// sent there, rocx dev's word still heard", { skip: skip || (!hasOpenssl && "no openssl"), timeout: 15 * 60 * 1000 }, async () => {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "rocx-dev-https-")));
+	const tools = realpathSync(mkdtempSync(join(tmpdir(), "rocx-dev-mkcert-")));
+	cpSync(join(root, "examples", "hello"), dir, { recursive: true, filter: (path) => !/\/(Generated|build)$/.test(path) });
+	rmSync(join(dir, "main.roc"));
+	mkdirSync(join(dir, "static"));
+	writeFileSync(join(dir, "static", "note.txt"), "one\n");
+	const port = await freePort();
+	writeFileSync(join(dir, ".env"), `ORIGIN=http://localhost:${port}\n`);
+	const caRoot = join(tools, "ca");
+	mkdirSync(caRoot);
+	mkdirSync(join(tools, "bin"));
+	const made = spawnSync("openssl", ["req", "-x509", "-sha256", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=rocx test authority", "-keyout", join(caRoot, "rootCA-key.pem"), "-out", join(caRoot, "rootCA.pem")]);
+	assert.equal(made.status, 0, String(made.stderr));
+	const ca = readFileSync(join(caRoot, "rootCA.pem"));
+	writeFileSync(
+		join(tools, "bin", "mkcert"),
+		`#!/bin/sh
+set -e
+if [ "$1" = "-CAROOT" ]; then echo "$CAROOT"; exit 0; fi
+[ "$1" = "-ecdsa" ] && [ "$2" = "-cert-file" ] && [ "$4" = "-key-file" ] || { echo "unexpected: $*" >&2; exit 1; }
+cert=$3; key=$5; shift 5
+san=""
+for name in "$@"; do case "$name" in *[!0-9.:a-f]*) san="$san,DNS:$name" ;; *) san="$san,IP:$name" ;; esac; done
+# RSA, not mkcert's ECDSA: macOS's LibreSSL writes a curve's parameters out, which TLS refuses.
+openssl genrsa -out "$key.rsa" 2048 2>/dev/null
+openssl pkcs8 -topk8 -nocrypt -in "$key.rsa" -out "$key"
+rm "$key.rsa"
+openssl req -new -key "$key" -subj "/CN=rocx dev" -out "$cert.csr"
+printf "subjectAltName=%s\\nextendedKeyUsage=serverAuth\\n" "\${san#,}" > "$cert.ext"
+openssl x509 -req -sha256 -in "$cert.csr" -CA "$CAROOT/rootCA.pem" -CAkey "$CAROOT/rootCA-key.pem" -CAcreateserial -days 1 -extfile "$cert.ext" -out "$cert" 2>/dev/null
+rm "$cert.csr" "$cert.ext"
+`,
+		{ mode: 0o755 },
+	);
+	const { DATABASE_URL: _postgres, ...env } = process.env;
+	const withMkcert = { ...env, PATH: `${join(tools, "bin")}:${env.PATH}`, CAROOT: caRoot };
+	const url = `https://localhost:${port}`;
+	const dev = spawn(rocxBinary(), ["dev", dir, "--port", String(port), "--https"], { cwd: dir, env: withMkcert, stdio: ["ignore", "pipe", "pipe"], detached: true });
+	let said = "";
+	dev.stdout.on("data", (chunk) => (said += chunk));
+	dev.stderr.on("data", (chunk) => (said += chunk));
+	const browsers = [];
+	try {
+		let last = "";
+		await until(async () => (last = (await secureGet(url, ca)).body).includes("<h1>"), 10 * 60, "the first build").catch((error) => {
+			throw new Error(`${error.message}; the last answer: ${last}\nrocx dev said:\n${said}`);
+		});
+		// The certificate is for this machine's names, signed by mkcert's authority: both trusted.
+		assert.match((await secureGet(`https://127.0.0.1:${port}/hello`, ca)).body, /Hello from the server/);
+		await until(() => /rocx server: https:\/\/127\.0\.0\.1:\d+ \(Roc, native\)/.test(said), 10, `the server's address:\n${said}`);
+		assert.match(said, new RegExp(`ORIGIN is http://localhost:${port}, but rocx dev serves https://`), "the env file's ORIGIN, the other scheme");
+
+		// Plain HTTP on the same port: a browser (it asks for HTTPS) is sent to https://, and this
+		// machine's own requests are answered.
+		const plain = await fetch(`http://localhost:${port}/x?y=1`, { headers: { "upgrade-insecure-requests": "1" }, redirect: "manual" });
+		assert.equal(plain.status, 307);
+		assert.equal(plain.headers.get("location"), `https://localhost:${port}/x?y=1`);
+		assert.match(await (await fetch(`http://127.0.0.1:${port}/hello`)).text(), /Hello from the server/);
+
+		// In each engine: http:// typed, the page over https://, a secure context, hydrated; then a
+		// file under static/ reloads it (rocx dev's word, said over plain HTTP from this machine).
+		for (const engine of engines().filter((each) => findEngine(each))) {
+			const browser = await launchEngine(engine, { acceptInsecureCerts: true });
+			browsers.push(browser);
+			const tab = await browser.page();
+			const inTab = (check, what) =>
+				tab.wait(check, 60_000).catch(async (error) => {
+					const state = await tab.eval("JSON.stringify([location.href, document.querySelector('h1')?.textContent])").catch((failed) => `unreadable: ${failed.message}`);
+					throw new Error(`in ${engineName(engine)}, ${what}: ${error.message}; the tab: ${state}\nrocx dev said:\n${said.slice(-2500)}`);
+				});
+			await tab.beforeEachDocument(`document.addEventListener("rocx:ready", () => { window.__rocxReady = true; });`);
+			await tab.goto(`http://localhost:${port}/`);
+			await inTab(`location.href === ${JSON.stringify(`${url}/`)} && window.isSecureContext && window.__rocxReady`, "the page over HTTPS");
+			await tab.click("button");
+			await inTab("document.querySelector('button').textContent === 'Clicked 1 times'", "the button");
+			await tab.eval("window.__before = true");
+			writeFileSync(join(dir, "static", "note.txt"), `${engine}\n`);
+			await inTab("!window.__before && document.querySelector('h1')", "reloaded for static/");
+		}
+
+		// Without mkcert, or without its authority: said, with what to do, before anything is built.
+		const other = realpathSync(mkdtempSync(join(tmpdir(), "rocx-dev-https-")));
+		try {
+			mkdirSync(join(other, "routes"));
+			writeFileSync(join(other, "routes", "+page.rocx"), readFileSync(join(dir, "routes", "+page.rocx")));
+			const without = spawnSync(rocxBinary(), ["dev", other, "--port", String(await freePort()), "--https"], { cwd: other, env: { ...env, PATH: env.PATH.split(":").filter((each) => !existsSync(join(each, "mkcert"))).join(":") }, encoding: "utf8", timeout: 60_000 });
+			assert.equal(without.status, 2, without.stderr);
+			assert.match(without.stderr, /--https makes its certificate with mkcert, which isn't installed/);
+			const noAuthority = spawnSync(rocxBinary(), ["dev", other, "--port", String(await freePort()), "--https"], { cwd: other, env: { ...withMkcert, CAROOT: join(tools, "empty") }, encoding: "utf8", timeout: 60_000 });
+			assert.equal(noAuthority.status, 2, noAuthority.stderr);
+			assert.match(noAuthority.stderr, /run mkcert -install once/);
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
+	} finally {
+		for (const browser of browsers) await browser.close();
+		const gone = new Promise((done) => (dev.exitCode !== null ? done() : dev.once("exit", done)));
+		process.kill(-dev.pid, "SIGINT");
+		await gone;
+		rmSync(dir, { recursive: true, force: true });
+		rmSync(tools, { recursive: true, force: true });
+	}
 });

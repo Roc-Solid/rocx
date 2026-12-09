@@ -535,6 +535,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-224 A story is a test: its page asked for, and what it says the page has
 - D-234 `rocx dev` offers another port when its own is taken
 - D-240 `rocx dev` shows a failed build over the page, reloads for `static/` and the `.env`, `--lan` alone, one per app
+- D-241 HTTPS: `rocx dev --https` with mkcert, and the server's `--tls-cert`
 
 ### Phones
 

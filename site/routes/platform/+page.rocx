@@ -219,7 +219,9 @@ view! = |_|
 				<code>rocx dev</code> builds both programs, serves the app on port 8080 in development mode (when another
 				server has that port, it asks whether to use the next free one), and rebuilds and restarts it on each save (<a href={Paths.tooling}>tooling</a>).
 				A build that fails shows its errors over the open pages; a change under <code>static/</code> reloads
-				them. <code>--lan</code> serves your network too, for a phone's browser. A SQLite app needs
+				them. <code>--lan</code> serves your network too, for a phone's browser, and <code>--https</code> serves
+				over HTTPS with a certificate from <a href="https://github.com/FiloSottile/mkcert">mkcert</a> (run
+				<code>mkcert -install</code> once). A SQLite app needs
 				nothing else. A Postgres app needs a database URL: in this repository, <code>just db</code> starts
 				one in Docker and prints it.
 			</p>

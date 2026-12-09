@@ -155,6 +155,22 @@ Hosts := [].{
 		}
 	}
 
+	## What `rocx dev` says when a setting giving the app's own address on this machine (`name`: ORIGIN,
+	## PUBLIC_URL) names the other scheme than the one it serves (`http`, `https`: D-241), "" when they
+	## agree: the browser's `Origin` won't be the app's, so its forms are refused as another site's.
+	scheme_mismatch : Str, Str, Str -> Str
+	scheme_mismatch = |name, value, scheme| {
+		given = if (value.starts_with("https://")) "https" else if (value.starts_with("http://")) "http" else ""
+		authority = value.drop_prefix("${given}://").split_on("/").first() ?? ""
+		host = if (authority.starts_with("[")) Str.concat(authority.split_on("]").first() ?? "", "]") else authority.split_on(":").first() ?? ""
+		local = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].contains(host)
+		if given.is_empty() or !local or given == scheme {
+			""
+		} else {
+			"${name} is ${value}, but rocx dev serves ${scheme}://: a browser's forms come from the other address and are refused. Change ${name} to ${scheme}://${authority}."
+		}
+	}
+
 	## The root an app at `dir` is built with: its `.rocx` (a link to an installed version, or to a
 	## clone), when it has one; else `rocx`, the home of the rocx running (so an app inside the repo,
 	## whose headers reach the platform by `../`, needs none). Not resolved: its paths go through the
@@ -1076,6 +1092,11 @@ expect Hosts.port_mismatch("PUBLIC_URL", "https://abc.ngrok.app", "8080") == ""
 expect Hosts.port_mismatch("ORIGIN", "", "8080") == ""
 expect Hosts.port_mismatch("ORIGIN", "http://localhost", "8080").contains("lead to port 80.")
 expect Hosts.port_mismatch("ORIGIN", "http://[::1]:3000", "8080").contains("lead to port 3000.")
+expect Hosts.scheme_mismatch("ORIGIN", "http://localhost:5173", "https").starts_with("ORIGIN is http://localhost:5173, but rocx dev serves https://")
+expect Hosts.scheme_mismatch("ORIGIN", "https://localhost:5173", "https") == ""
+expect Hosts.scheme_mismatch("PUBLIC_URL", "http://app.example", "https") == ""
+expect Hosts.scheme_mismatch("ORIGIN", "https://[::1]:3000/", "http").ends_with("Change ORIGIN to http://[::1]:3000.")
+expect Hosts.scheme_mismatch("ORIGIN", "", "https") == ""
 expect Hosts.engines_of("app [program] { pf: platform \"x\" }\n\nprogram = App.program({\n\tinit!: |_| Ok({}),\n\tdatabase: Sqlite(\"data/app.db\"),\n})\n") == []
 expect Hosts.engines_of("program = App.program({\n\tdatabase: Turso(\"data/app.db\"),\n})\n") == ["turso"]
 expect Hosts.engines_of("program = App.program({\n\tdatabase: Postgres,\n})\n") == ["postgres"]

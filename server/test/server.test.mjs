@@ -2602,6 +2602,13 @@ test("env: the app's public URL: where it listens (the port the system gave --po
 	await assert.rejects(start(["--public-url", "status.example.com"]), /needs an http:\/\/ or https:\/\/ URL/, "a URL, or the server doesn't start");
 });
 
+// HTTPS (D-241): the certificate and its key go together, and files it can't read stop the server.
+// Served over TLS: test/dev.test.mjs (`rocx dev --https`), and http.rs's `plain_http_beside_tls`.
+test("--tls-cert and --tls-key: both, and readable, or the server doesn't start", { skip }, async () => {
+	await assert.rejects(start(["--tls-cert", "cert.pem"]), /--tls-cert and --tls-key go together/);
+	await assert.rejects(start(["--tls-cert", "/nowhere/cert.pem", "--tls-key", "/nowhere/key.pem"]), /--tls-cert \/nowhere\/cert\.pem/);
+});
+
 test("env: a variable read from a job", { skip: skipDb }, async () => {
 	const job = `${run}env`;
 	assert.equal(await post(`/jobs/env?run=${job}&name=ROCX_TEST_SETTING`), "queued");

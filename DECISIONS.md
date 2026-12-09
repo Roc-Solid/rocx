@@ -16057,3 +16057,64 @@ By hand: `kill -9` of a `rocx dev`, then a new one takes the lock at once; `--la
 app reached at this machine's address, and a POST from that address refused.
 
 **Reversible.** Yes.
+
+## D-241 HTTPS: `rocx dev --https` with mkcert, and the server's `--tls-cert`
+
+**Status.** Current (2026-12-09).
+
+The maintainer's pick of four options for HTTPS in development.
+
+**Context.** The server spoke plain HTTP only, behind a proxy for TLS. On `http://localhost` a
+browser already treats a page as secure, but a phone's browser on the Wi-Fi (`rocx dev --lan`)
+doesn't: no camera, microphone, service worker or clipboard there, and no `Secure` cookies. Vite
+(`@vitejs/plugin-basic-ssl`, or a certificate of your own), Next.js (`--experimental-https`, with
+mkcert) and SvelteKit (through Vite) each give HTTPS in development some way.
+
+**Options.**
+1. Only the author's own certificate: `--tls-cert`, `--tls-key`.
+2. rocx makes a self-signed certificate: no install, but every browser warns, and a phone's warns
+   on each visit.
+3. `rocx dev --https` has mkcert make a certificate signed by its local authority, which
+   `mkcert -install` has this machine's browsers trust; without mkcert it says how to get it. Plus
+   option 1.
+4. rocx is its own authority and installs it: what mkcert does, written again, and a change to
+   the machine's trust that rocx would own.
+
+**Choice.** 3. mkcert does the part that needs care (the authority, every browser's trust store)
+and is one install; rocx only asks it for a certificate. Option 1 comes with it, and is what a
+deploy without a proxy uses.
+
+**API.**
+- The server: `--tls-cert FILE --tls-key FILE`, PEM files, read as it starts (rustls, with ring,
+  as its own connections use, HTTP/1.1 by ALPN). Either without the other, or a file it can't read,
+  stops it. Without `--public-url` the public URL is `https://127.0.0.1:<port>`, so cookies are
+  `Secure` (D-123), and its first line says `https://`.
+- One port for both: a connection's first byte says which it speaks (a TLS handshake's is 0x16).
+  Plain HTTP is answered for this machine's own requests, which have no certificate to trust:
+  rocx dev's word to the pages (D-240), enhanced:src's reads of the app's routes, a test's. A
+  browser sends `Upgrade-Insecure-Requests: 1` on every page it opens, and is sent to the same
+  address under `https://` with a 307; so is anything from another machine. A 307, not a 308, so a
+  browser doesn't keep it for a later run without TLS.
+- `rocx dev --https`: `mkcert -ecdsa` makes a certificate for `localhost`, `127.0.0.1`, `::1` and,
+  with `--lan`, this machine's network address, at each start (an address that changed is in the
+  next), into the app's `build/https/`. Without mkcert: `rocx dev: --https makes its certificate
+  with mkcert, which isn't installed. Install it (brew install mkcert nss, …), run mkcert -install
+  once, and start again. Or serve with a certificate of your own: …`. With mkcert but no authority
+  yet (`rootCA.pem` not in `mkcert -CAROOT`): it says to run `mkcert -install` once. rocx never
+  runs `-install` itself: it changes the machine's trust, and asks for a password.
+- `rocx dev --tls-cert F --tls-key K`: the author's own certificate, passed to the server.
+- The banner and the lock's note say `https://`. An `ORIGIN` or `PUBLIC_URL` on this machine with
+  the other scheme is said as it starts, as a port that differs is (D-230): a browser's forms come
+  from the other origin then.
+- Not with `--android`: its dev client speaks plain HTTP to the server, and rocx dev refuses the
+  pair (TODO.md).
+
+**Tested.** test/dev.test.mjs, in Chromium and Gecko: `rocx dev --https` with a stand-in for mkcert
+(a script that signs with openssl, under an authority made for the test, which the browsers take
+as if `mkcert -install` had run): the page over `https://` hydrated, a secure context; `http://`
+typed in the browser landing on `https://`; this machine's plain requests answered; a `static/`
+change reloading the pages (rocx dev's POST, over plain HTTP); the `.env`'s `http://` `ORIGIN`
+said; and what it says without mkcert and without its authority. rocx-cli/Hosts.roc's expects:
+`scheme_mismatch`. Not tested: the real mkcert (not installed here), and a phone on the Wi-Fi.
+
+**Reversible.** Yes.

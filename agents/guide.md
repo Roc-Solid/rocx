@@ -42,7 +42,10 @@ rocx changes. Write the app's own notes outside that block.
   A failed build shows its errors over the open pages too; a change under `static/` reloads them;
   saving the `.env` restarts the server. One `rocx dev` per app: a second in the same folder exits
   at once, naming the first, so use the one already running. `--lan` serves this network too, and
-  prints its address. `--android` sends each build to the Android dev client too, on a phone or
+  prints its address. `--https` serves over HTTPS with a certificate mkcert makes (it needs mkcert,
+  and `mkcert -install` run once; `--tls-cert F --tls-key K` take your own); a browser's `http://`
+  to that port is sent to `https://`, and an `ORIGIN` in the `.env` should say `https://` then.
+  `--android` sends each build to the Android dev client too, on a phone or
   an emulator over adb (with `--lan`: a phone on the same Wi-Fi); an experiment, it needs the
   Android SDK and NDK.
 - `rocx check`: rocx's own checks (among them, no `Html.source_text` in hand-written Roc), then the

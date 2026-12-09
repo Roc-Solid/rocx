@@ -57,7 +57,7 @@ function missing(browser, get) {
 
 /** The engines, by the names tests and `ROCX_ENGINES` give them: how each is found and started. */
 const ENGINES = {
-	chromium: { name: "Chromium", find: () => findChrome(), launch: () => launch(findChrome()) },
+	chromium: { name: "Chromium", find: () => findChrome(), launch: (options) => launch(findChrome(), options) },
 	gecko: { name: "Gecko", find: () => findGecko(), launch: (options) => launchGecko(findGecko(), options) },
 };
 
@@ -84,7 +84,10 @@ export function findEngine(engine) {
 	return ENGINES[engine].find();
 }
 
-/** The browser of `engine`, started: `launch`, or `launchGecko` with its `options` (`prefs`). */
+/**
+ * The browser of `engine`, started: `launch`, or `launchGecko` with its `options` (`prefs`). Either
+ * takes `acceptInsecureCerts`: a certificate no authority it knows signed is taken (a test's HTTPS).
+ */
 export function launchEngine(engine, options = {}) {
 	if (!ENGINES[engine]) throw new Error(`no browser engine ${JSON.stringify(engine)}: "chromium" or "gecko"`);
 	return ENGINES[engine].launch(options);
@@ -132,10 +135,11 @@ export function findChrome() {
  * and scrollbars that take no room (a Mac with a mouse, and the runners, show classic ones, 15 px
  * wide, which a box's width then loses). On Linux, without Chromium's sandbox, as Playwright runs
  * it: Ubuntu 24.04 keeps the namespaces it needs from users, and a container's root may not have it. */
-export async function launch(binary = findChrome()) {
+export async function launch(binary = findChrome(), { acceptInsecureCerts = false } = {}) {
 	const profile = mkdtempSync(join(tmpdir(), "rocx-chrome-"));
 	const linux = process.platform === "linux" ? ["--no-sandbox"] : [];
-	const child = spawn(binary, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--force-prefers-no-reduced-motion", "--hide-scrollbars", ...linux, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+	const insecure = acceptInsecureCerts ? ["--ignore-certificate-errors"] : [];
+	const child = spawn(binary, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--force-prefers-no-reduced-motion", "--hide-scrollbars", ...linux, ...insecure, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 	const endpoint = await new Promise((resolve, reject) => {
 		let seen = "";
 		child.stderr.on("data", (chunk) => {
@@ -584,7 +588,7 @@ const GECKO_PREFS = { "ui.prefersReducedMotion": 0, "ui.useOverlayScrollbars": 1
  * neither way.) A beforeunload prompt stays open until
  * `answerDialog`, as Chromium's does under the DevTools protocol; other prompts are dismissed.
  */
-export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
+export async function launchGecko(binary = findGecko(), { prefs = {}, acceptInsecureCerts = false } = {}) {
 	const profile = mkdtempSync(join(tmpdir(), "rocx-gecko-"));
 	const lines = Object.entries({ ...GECKO_PREFS, ...prefs }).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});\n`);
 	writeFileSync(join(profile, "user.js"), lines.join(""));
@@ -632,7 +636,7 @@ export async function launchGecko(binary = findGecko(), { prefs = {} } = {}) {
 			waiting.set(id, { resolve, reject });
 			socket.send(JSON.stringify({ id, method, params }));
 		});
-	await send("session.new", { capabilities: { alwaysMatch: { unhandledPromptBehavior: { beforeUnload: "ignore", default: "dismiss" } } } });
+	await send("session.new", { capabilities: { alwaysMatch: { acceptInsecureCerts, unhandledPromptBehavior: { beforeUnload: "ignore", default: "dismiss" } } } });
 	await send("session.subscribe", { events: ["log.entryAdded", "browsingContext.userPromptOpened"] });
 	let first = (await send("browsingContext.getTree", { maxDepth: 0 })).contexts[0]?.context;
 	/** The browser's own window, where a script may read and change preferences (system access). */

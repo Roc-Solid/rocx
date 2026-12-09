@@ -96,6 +96,9 @@ pub struct Config {
     /// `--sql-database URL` (`ROCX_SQL_DATABASE`): a database the check may migrate, named for it,
     /// in place of the scratch one it makes.
     pub sql_database: Option<String>,
+    /// `--tls-cert FILE --tls-key FILE` (D-241): the server speaks HTTPS, and on the same port plain
+    /// HTTP for this machine's own requests (`plain_answered`).
+    pub tls: Option<tokio_rustls::TlsAcceptor>,
 }
 
 pub const USAGE: &str = "usage: <app> [options]
@@ -112,6 +115,8 @@ pub const USAGE: &str = "usage: <app> [options]
   --images-wait                        a page waits for its photos' copies (a static build's server)
   --max-body 16MiB                     the most a request's body may be (MAX_BODY): bytes, or KiB, MiB, GiB; 413 beyond
   --public-url https://app.example     where the app is, for links it sends (PUBLIC_URL; else where it listens)
+  --tls-cert FILE --tls-key FILE       HTTPS, with this certificate (its chain) and key, PEM files; plain HTTP on the
+                                       same port is answered only for this machine, and a browser's sent to https://
   --dev                                reload pages on restart, show crashes, plugins' dev pages (/__rocx/mail)
   --debug                              GET /__rocx/allocations and /__rocx/plugin-files, and plugins' debug paths
   --test                               the app's tests at /__rocx/test, for `rocx test` (never in a deploy)
@@ -155,6 +160,7 @@ impl Config {
         };
         let mut describe_sql = None;
         let mut sql_database = env("ROCX_SQL_DATABASE");
+        let (mut tls_cert, mut tls_key) = (None::<PathBuf>, None::<PathBuf>);
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -198,6 +204,8 @@ impl Config {
                 "--blocking-threads" => return Err("--blocking-threads is gone: a call into Roc holds no thread while it waits (D-027); --roc-threads (ROCX_ROC_THREADS) says how many threads Roc runs on".into()),
                 "--describe-sql" => describe_sql = Some(PathBuf::from(value()?)),
                 "--sql-database" => sql_database = Some(value()?),
+                "--tls-cert" => tls_cert = Some(PathBuf::from(value()?)),
+                "--tls-key" => tls_key = Some(PathBuf::from(value()?)),
                 "--help" | "-h" => return Err(USAGE.into()),
                 other => return Err(format!("unknown argument {other} (--help lists them)")),
             }
@@ -206,6 +214,13 @@ impl Config {
             format!("{host}:{port}").parse().map_err(|error| format!("{host}:{port}: {error}"))?;
         let live_beat = Duration::from_millis(live_beat_ms);
         let public_url = public_url.map(|url| public(&url)).transpose()?;
+        let tls = match (tls_cert, tls_key) {
+            (Some(cert), Some(key)) => {
+                Some(tokio_rustls::TlsAcceptor::from(crate::tls::server_config(&cert, &key)?))
+            }
+            (None, None) => None,
+            _ => return Err("--tls-cert and --tls-key go together".into()),
+        };
         Ok(Config {
             address,
             statics,
@@ -227,6 +242,7 @@ impl Config {
             roc_threads,
             describe_sql,
             sql_database,
+            tls,
         })
     }
 }
@@ -282,6 +298,14 @@ pub fn listening_url(address: SocketAddr) -> String {
     format!("http://{}", SocketAddr::new(ip, address.port()))
 }
 
+/// Where people open the app: `listening_url`, as `https://` when the server speaks TLS (D-241).
+/// The server's own requests (enhanced:src's, a test's) stay on `listening_url`'s plain HTTP, which
+/// it answers from this machine (`plain_answered`), with no certificate to trust.
+pub fn shown_url(address: SocketAddr, tls: bool) -> String {
+    let url = listening_url(address);
+    if tls { url.replacen("http://", "https://", 1) } else { url }
+}
+
 /// The address the server listens on, taken before anything else starts: a port in use stops the
 /// server there, with nothing running yet to stop.
 pub async fn bind(config: &Config) -> Result<TcpListener, String> {
@@ -304,12 +328,18 @@ pub async fn serve(
             &[("file", file.into()), ("set", set.into()), ("kept", kept.into())],
         );
     }
-    logging::info(&format!("rocx server: http://{} (Roc, native)", listener.local_addr()?), &[]);
+    let shown = shown_url(listener.local_addr()?, config.tls.is_some());
+    let at = if config.tls.is_some() {
+        shown.clone()
+    } else {
+        format!("http://{}", listener.local_addr()?)
+    };
+    logging::info(&format!("rocx server: {at} (Roc, native)"), &[]);
     // Under --dev, the places to open, under the address (D-111): the platform gathered them from
     // the plugins as it started. A path is the server's; a whole URL, as it is.
     let links = logging::links();
     if !links.is_empty() {
-        let base = listening_url(listener.local_addr()?);
+        let base = shown.clone();
         let items: Vec<(String, String)> = links
             .into_iter()
             .map(|(label, at)| {
@@ -336,11 +366,33 @@ pub async fn serve(
                 unacknowledged_deadline(&stream);
                 let config = config.clone();
                 let peer = peer_of(address);
-                let service = service_fn(move |request| answer(request, config.clone(), peer.clone()));
-                let connection = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
-                let watched = graceful.watch(connection);
+                let watcher = graceful.watcher();
+                let Some(acceptor) = config.tls.clone() else {
+                    let service = service_fn(move |request| answer(request, config.clone(), peer.clone(), Secure::Yes));
+                    let connection = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
+                    tokio::spawn(watcher.watch(connection));
+                    continue;
+                };
+                // With TLS (D-241), what the client says first tells which it speaks: a TLS
+                // handshake starts with 0x16, and an HTTP request with a method's letter.
                 tokio::spawn(async move {
-                    let _ = watched.await;
+                    let mut first = [0u8; 1];
+                    let peeked = tokio::time::timeout(HANDSHAKE, stream.peek(&mut first)).await;
+                    if !matches!(peeked, Ok(Ok(1))) {
+                        return;
+                    }
+                    if first[0] != 0x16 {
+                        let service = service_fn(move |request| answer(request, config.clone(), peer.clone(), Secure::No));
+                        let connection = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
+                        let _ = watcher.watch(connection).await;
+                        return;
+                    }
+                    let Ok(Ok(secured)) = tokio::time::timeout(HANDSHAKE, acceptor.accept(stream)).await else {
+                        return;
+                    };
+                    let service = service_fn(move |request| answer(request, config.clone(), peer.clone(), Secure::Yes));
+                    let connection = http1::Builder::new().serve_connection(TokioIo::new(secured), service);
+                    let _ = watcher.watch(connection).await;
                 });
             }
             _ = stop.changed() => break,
@@ -405,11 +457,62 @@ fn peer_of(address: SocketAddr) -> String {
     address.ip().to_canonical().to_string()
 }
 
+/// Whether a connection came over TLS, or the server has none (`Yes`), or is plain HTTP to a server
+/// with TLS (`No`: `plain_answered`).
+#[derive(Clone, Copy)]
+enum Secure {
+    Yes,
+    No,
+}
+
+/// How long a connection to a server with TLS has to say its first byte, and then to finish its
+/// handshake.
+const HANDSHAKE: Duration = Duration::from_secs(10);
+
+/// Plain HTTP to a server with TLS (D-241) is answered only for this machine's own requests:
+/// rocx dev's word to its pages (`dev`), enhanced:src's reads of the app's routes, a test's. A browser
+/// says it would rather have HTTPS (`Upgrade-Insecure-Requests: 1`, on every page it opens), and
+/// anyone else on the network gets HTTPS whatever it says: both are sent to the same address under
+/// `https://`. A temporary redirect, so a browser doesn't keep it for when the server has no TLS.
+fn plain_answered<B>(request: &Request<B>, peer: &str) -> Option<Response<Body>> {
+    let local = peer.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    let upgrade = request
+        .headers()
+        .get("upgrade-insecure-requests")
+        .is_some_and(|value| value.as_bytes().trim_ascii() == b"1");
+    if local && !upgrade {
+        return None;
+    }
+    // Where to send it: the address it asked for. Without one it can be sent to (no `Host`), refused
+    // all the same, never answered in plain.
+    let path = request.uri().path_and_query().map(|path| path.as_str()).unwrap_or("/");
+    let location = request
+        .headers()
+        .get(hyper::header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .and_then(|host| HeaderValue::from_str(&format!("https://{host}{path}")).ok());
+    let Some(location) = location else {
+        return Some(full(StatusCode::BAD_REQUEST, "text/plain", "this server speaks HTTPS"));
+    };
+    let mut response =
+        full(StatusCode::TEMPORARY_REDIRECT, "text/plain", "this server speaks HTTPS");
+    response.headers_mut().insert(hyper::header::LOCATION, location);
+    response.headers_mut().insert(VARY, HeaderValue::from_static("upgrade-insecure-requests"));
+    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Some(response)
+}
+
 async fn answer(
     request: Request<Incoming>,
     config: Arc<Config>,
     peer: String,
+    secure: Secure,
 ) -> Result<Response<Body>, Infallible> {
+    if let Secure::No = secure
+        && let Some(redirect) = plain_answered(&request, &peer)
+    {
+        return Ok(redirect);
+    }
     let path = rocx_engine::url::decode(request.uri().path(), false);
     // A browser asking whether the path is one of the app's pages (D-226), for a link it is about
     // to follow or fetch ahead: what the host itself answers is none, said without sending it.
@@ -1517,7 +1620,42 @@ fn target(uri: &hyper::Uri) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Coding, copy_of, crc32, file_tag, is_copy_of, names_tag, takes, version_of};
+    use super::{
+        Coding, copy_of, crc32, file_tag, is_copy_of, names_tag, plain_answered, takes, version_of,
+    };
+
+    /// Plain HTTP to a server with TLS (D-241): this machine's own requests answered; a browser's,
+    /// and anyone else's, sent to https:// at the address asked for; one with no address refused.
+    #[test]
+    fn plain_http_beside_tls() {
+        let asked = |host: Option<&str>, upgrade: bool| {
+            let mut request = hyper::Request::builder().uri("/a/b?c=1");
+            if let Some(host) = host {
+                request = request.header("host", host);
+            }
+            if upgrade {
+                request = request.header("upgrade-insecure-requests", "1");
+            }
+            request.body(()).unwrap()
+        };
+        let location = |answer: Option<hyper::Response<super::Body>>| {
+            let answer = answer.expect("not answered in plain");
+            assert_eq!(answer.status(), 307);
+            answer.headers()["location"].to_str().unwrap().to_string()
+        };
+        assert!(plain_answered(&asked(Some("127.0.0.1:5173"), false), "127.0.0.1").is_none());
+        assert!(plain_answered(&asked(Some("[::1]:5173"), false), "::1").is_none());
+        assert_eq!(
+            location(plain_answered(&asked(Some("localhost:5173"), true), "127.0.0.1")),
+            "https://localhost:5173/a/b?c=1"
+        );
+        assert_eq!(
+            location(plain_answered(&asked(Some("192.168.1.20:5173"), false), "192.168.1.30")),
+            "https://192.168.1.20:5173/a/b?c=1"
+        );
+        let hostless = plain_answered(&asked(None, false), "192.168.1.30").expect("refused");
+        assert_eq!(hostless.status(), 400);
+    }
 
     #[test]
     fn a_version_changes_with_a_files_content_and_path() {

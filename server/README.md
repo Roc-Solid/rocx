@@ -2249,6 +2249,8 @@ header (with the other platforms' glue).
       --images-wait                       a page waits for its photos' copies (a static build's server)
       --max-body 16MiB                    the most a request's body may be (MAX_BODY): bytes, or KiB, MiB, GiB; 413 beyond
       --public-url https://app.example    where the app is, for links it sends (PUBLIC_URL; else where it listens)
+      --tls-cert FILE --tls-key FILE      HTTPS, with this certificate (its chain) and key, PEM files; plain HTTP on the
+                                          same port is answered only for this machine, and a browser's sent to https://
       --dev                               reload pages on restart, show crashes, plugins' dev pages (/__rocx/mail)
       --debug                             GET /__rocx/allocations and /__rocx/plugin-files, and plugins' debug paths
       --test                              the app's tests at /__rocx/test, for `rocx test` (never in a deploy)
@@ -2306,8 +2308,19 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
 - **The public URL** (`Env.public_url!`) is `--public-url` or `PUBLIC_URL` (an `http://` or
   `https://` URL, its trailing `/` dropped; anything else stops the server), for an app behind a
   proxy. Without either, it is where the server listens (`http://127.0.0.1:8080`, or the port the
-  system gave `--port 0`; an all-interfaces address becomes loopback). It is never taken from a
+  system gave `--port 0`; an all-interfaces address becomes loopback; `https://` with `--tls-cert`). It is never taken from a
   request's `Host`, which whoever asks controls.
+- **HTTPS** (D-241): `--tls-cert` and `--tls-key` name PEM files, the certificate's chain and its
+  key (as mkcert, certbot or openssl write them), read once as the server starts; either without the
+  other, or a file it can't read, stops it. The server then speaks HTTPS (HTTP/1.1, as it always
+  does), and plain HTTP on the same port too, told apart by the first byte a client sends. Plain
+  HTTP is answered only for this machine's own requests, which come without
+  `Upgrade-Insecure-Requests` (`rocx dev`'s word to the pages, enhanced:src's reads of the app's
+  routes, a test's). A browser asks for HTTPS with that header on every page it opens, and is sent
+  to the same address under `https://` with a 307, as is anything from another machine; a 307, so no
+  browser keeps it for a later run without TLS. Without `--public-url`, the public URL is then
+  `https://127.0.0.1:<port>`, so cookies are `Secure`. `rocx dev --https` passes these flags, with
+  a certificate mkcert made. A deploy behind a proxy that holds the certificate needs neither.
 - **Exit codes:** 2 for a flag the host can't read (or `--help`) and for an `--env-file` it can't
   read (a line that isn't a setting, a file that isn't there), 1 for a server that can't start
   (a port in use, a migration that fails, a plugin problem, no database while the app or a plugin
@@ -2420,7 +2433,7 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
   is 0.
 - A release's server links the whole engine, navigation and channels included, which it never runs:
   832 KB more than before D-158 (examples/hello's release server: 9.46 MB against 8.61).
-- The server speaks HTTP/1.1 only, with no TLS: put it behind a proxy.
+- The server speaks HTTP/1.1 only, HTTPS's too (`--tls-cert`, D-241): no HTTP/2.
 - `x64musl` hosts are built for a release, whose smoke test runs one in Alpine on x86_64, and
   `x64mac` is configured; neither has run here, D-057's x86_64 interrupt paths included.
 - `roc test` on a module with no `expect` (`Migrations.roc`) never ends.
