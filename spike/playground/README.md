@@ -76,9 +76,12 @@ Neither bug shows on the hosts rocx runs today (64-bit, with a native code gener
 ## Found on the way
 
 - An `<input>` whose `value` is fixed (`Html.attr("value", …)`, read once) and which has
-  `on:input.value`: typing leaves the field at the fixed value, and the handler's signal doesn't
+  `on:input.value`: typing left the field at the fixed value, and the handler's signal didn't
   change, in both engines. With `value` as a hole (`Html.attr_of`, what `value={x!()}` gives) it
-  works. TODO.md has a line to check whether that's the engine.
+  worked. The fixed value wasn't the cause: the value was read in `main!`'s body, and the engine
+  ran the app's root again when what it read there changed, making the signal anew. The root now
+  runs once, as Solid's `render` runs its code (web/README.md, "Components run where they are
+  rendered").
 - The test driver's `browser.open("http://127.0.0.1:18431/")` left the tab on `about:blank`; the
   same page at `/index.html` opened. Not looked into.
 

@@ -82,6 +82,7 @@ if (!skip) {
 		["alone", join(here, "app", "alone_app.roc"), "dev"],
 		["raw", join(here, "app", "raw_app.roc"), "dev"],
 		["names", join(here, "app", "names_app.roc"), "dev"],
+		["fields", join(here, "app", "fields_app.roc"), "dev"],
 		["document-server", join(here, "app", "document_app.roc"), "dev"],
 		["document", join(out, "app-client", "document_app.roc"), "size"],
 		["wrapped-server", join(here, "app", "wrapped_app.roc"), "dev"],
@@ -2414,6 +2415,51 @@ window.mounted = true;
 				await tab.click(".say");
 				await tab.wait("document.querySelector('.kept').dataset.said === 'window.said = 1'");
 				assert.deepEqual(await tab.eval("[window.clicked ?? null, window.said ?? null, document.querySelector('.kept').getAttribute('onload'), document.querySelectorAll('script').length]"), [null, null, null, 1], `${path}: no handler, no script of data; the computed one refused stays out as its signal changes`);
+			}
+		} finally {
+			await site.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("fields given their value once: typing changes a static value's field and its handler is given what was typed, as Solid's; the root reads once in its body, as Solid's render, so typing doesn't make it again; hydrated and mounted", async () => {
+		const wasm = readFileSync(join(out, "fields.wasm"));
+		const { html } = (await Engine.load(wasm)).renderToString({ path: "/" });
+		assert.match(html, /<input class="fixed" value="fixed">/);
+		assert.match(html, /<input class="first" value="first">/);
+		const dir = mkdtempSync(join(tmpdir(), "rocx-fields-"));
+		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
+		writeFileSync(join(dir, "fields.wasm"), wasm);
+		const page = (how) => `<!doctype html><html><body><div id="app">${how === "hydrate" ? html : ""}</div><script type="module">
+import { Engine } from "/engine.js";
+window.runtime = await Engine.load(fetch("/fields.wasm"));
+window.runtime.${how}(document.getElementById("app"));
+window.ready = true;
+</script></body></html>`;
+		const site = await serve(dir, (path) => (path === "/" ? page("hydrate") : path === "/mount" ? page("mount") : null));
+		try {
+			for (const path of ["/", "/mount"]) {
+				const tab = await browser.page();
+				await tab.goto(`${site.url}${path}`);
+				await tab.wait("window.ready === true", 3000);
+				await tab.eval("window.main = document.querySelector('main')");
+				// Typed at the end of what the field shows.
+				const typeAtEnd = async (selector, text) => {
+					await tab.eval(`(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.focus(); field.setSelectionRange(field.value.length, field.value.length); })()`);
+					await tab.insertText(text);
+				};
+				await typeAtEnd(".fixed", "!");
+				await tab.wait("document.querySelector('.fixed-said').textContent === 'fixed!'", 3000);
+				await typeAtEnd(".first", "?");
+				// The handler's text, or a root made again (the fields back at their first value).
+				await tab.wait("document.querySelector('.first-said').textContent === 'first?' || window.main !== document.querySelector('main')", 3000);
+				const fields = await tab.eval("[...document.querySelectorAll('input')].map((field) => [field.className, field.value])");
+				assert.deepEqual(fields, [["fixed", "fixed!"], ["first", "first?"]], `${path}: each field shows what was typed`);
+				assert.equal(await tab.eval("document.querySelector('.first-said').textContent"), "first?", `${path}: the handler was given it`);
+				assert.equal(await tab.eval("document.querySelector('.fixed-said').textContent"), "fixed!", `${path}: the other field's signal kept`);
+				assert.equal(await tab.eval("window.main === document.querySelector('main')"), true, `${path}: the root wasn't made again`);
+				assert.deepEqual(tab.errors, []);
+				assert.deepEqual(tab.console, [], `${path}: no mismatch`);
 			}
 		} finally {
 			await site.close();

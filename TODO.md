@@ -29,10 +29,6 @@ and what is parked, with why.
   keeps the server's empty field. The playground puts its text in as content
   (`<textarea>{text}</textarea>`, site/Ui/PlaygroundView.rocx). The transpiler could refuse
   `value=` on a textarea and say to write the text inside, or the render write it as content.
-- **To check: an `<input>` with a fixed `value` and `on:input.value`** (spike/playground/README.md,
-  "Found on the way"): typing leaves the field at the fixed value and the handler's signal
-  unchanged, in Chromium and Gecko; with `value` as a hole it works. The engine's, or what a fixed
-  value means?
 
 ## Waiting on the maintainer's decision
 

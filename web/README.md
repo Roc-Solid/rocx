@@ -550,7 +550,8 @@ Keys compare as text: a key is inspected once per read.
 
 ### A read made once, said in a dev build (D-052)
 
-A component's body runs once, so a read there doesn't follow what it read. This is Solid 2.0's
+A component's body runs once (and so does the root's), so a read there doesn't follow what it
+read. This is Solid 2.0's
 `STRICT_READ_UNTRACKED` dev warning:
 
 - A dev build (`rocx dev`, or `rocx generate --dev`) writes each accessor a component's body calls
@@ -574,7 +575,10 @@ to a component that reads it once in its body. `rocx check` counts that warning 
 
 rocx writes `<Picks />` as `Html.component(|| Picks.view!({}))`. The engine runs that box as it
 builds that place, once, its reads untracked, so the component sees the contexts provided above
-it. A signal belongs to the run that made it, and goes with it: when an `if`'s branch switches,
+it. The app's root (`main!`, or the page a server renders) runs once too, as Solid's `render` runs
+its code: a read in its body, a component's where `main!` calls a view itself (the playground's
+`main! = || App.view!({})`), never makes the app again with its signals anew. One of the location
+there makes the app anew on a navigation (D-040's `remake_root`). A signal belongs to the run that made it, and goes with it: when an `if`'s branch switches,
 or a row goes.
 
 Two rules follow, and the engine enforces both:

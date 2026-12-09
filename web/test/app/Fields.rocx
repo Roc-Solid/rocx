@@ -1,0 +1,22 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+
+## Fields given their value once, for the tests (`fields_app.roc`, whose root is this component's
+## body, as the playground's app is): rendered as the server would, then hydrated or mounted in the
+## browser. As Solid sets a static `value` once, typing changes the field and its handler is given
+## what was typed; and the body reads `typed!` once, as Solid's `render` runs its root once, so
+## typing doesn't make the root again (its signals anew, the fields back at their first value).
+Fields := [].{
+	view! : {} => Html
+	view! = |{}| {
+		(fixed!, set_fixed!) = create_signal!("none")
+		(typed!, set_typed!) = create_signal!("first")
+		first = typed!()
+		<main>
+			<input class="fixed" value="fixed" on:input.value={set_fixed!} />
+			<p class="fixed-said">{fixed!()}</p>
+			<input class="first" value={first} on:input.value={set_typed!} />
+			<p class="first-said">{typed!()}</p>
+		</main>
+	}
+}

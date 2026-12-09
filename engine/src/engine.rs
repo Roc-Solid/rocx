@@ -240,6 +240,9 @@ struct Comp {
     /// What the run going on makes, while it runs: boxed, as it is there only then.
     making: Option<Box<Made>>,
     disposed: bool,
+    /// Its run depends on nothing it reads: a function child's, and the root's, which runs once, as
+    /// Solid's `render` runs its code (a read in its body, a component's when `main!` calls a view,
+    /// doesn't make the app again).
     untracked: bool,
     recheck: bool,
     // A memo's.
@@ -347,7 +350,7 @@ impl Comp {
             made: Made::default(),
             making: None,
             disposed: false,
-            untracked: false,
+            untracked: kind == CompKind::Root,
             recheck: false,
             state: MemoState::Pending,
             value: core::ptr::null_mut(),
@@ -1304,7 +1307,7 @@ impl Engine {
             }
             making.sources.push(source);
         }
-        let component = matches!(self.current, Some(Current::Comp(id)) if self.comps.get(&id).is_some_and(|comp| comp.kind == CompKind::Component));
+        let component = matches!(self.current, Some(Current::Comp(id)) if self.comps.get(&id).is_some_and(|comp| matches!(comp.kind, CompKind::Component | CompKind::Root)));
         if component && !self.place.is_empty() && !self.serving() {
             let place = self.place.clone();
             self.warn_once(
