@@ -1491,9 +1491,10 @@ fn hop() -> bool {
     })
 }
 
-/// A navigation the visitor asked for (a link, a form, back from a browser tab): no loop, the count
-/// starts again.
-fn asked_by_visitor() {
+/// A navigation the visitor asked for (a link, a form, back from a browser tab), the visitor pressing
+/// a pointer or a key (a handler's `navigate!` after it is theirs), or a page's script navigating
+/// (`runtime.navigate`, the script's own to bound): no loop, the count starts again (D-238).
+pub fn asked_by_visitor() {
     engine::with(|engine| engine.nav.hops = 0);
 }
 

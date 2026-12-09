@@ -1417,10 +1417,12 @@ submission's redirect to the page on screen still go (D-119). For the server's d
 `Router.revalidate!`.
 
 The app may start navigations on its own (`<Navigate>`, `navigate!` in an effect, a read's
-redirect), but twenty in a row, each within a second of the page before arriving, is taken for a
+redirect, a handler's `navigate!` with no pointer or key of the visitor's before it), but twenty in
+a row, each within a second of the page before arriving, is taken for a
 loop (D-238: two pages sending each to the other), as a browser stops a server's redirects after
-twenty: the next isn't gone to, and the console says so. A link, a form, back or forward starts
-the count again.
+twenty: the next isn't gone to, and the console says so. A link, a form, back or forward, the
+visitor pressing a pointer or a key, or a page's script navigating (`runtime.navigate`, its own to
+bound) starts the count again.
 
 ### Links say where the page is (D-086)
 

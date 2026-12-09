@@ -2248,6 +2248,10 @@ export class Engine {
 		on(doc, "submit", (event) => this.submitted(event)); //#forms
 		on(window, "popstate", (event) => this.popped(event)); //#nav
 		on(window, "hashchange", () => this.hashed()); //#nav
+		// The visitor acting: what the app navigates to after it is theirs, not a loop's (D-238).
+		const acted = (event) => event.isTrusted && this.ex.rocx_visitor(); //#nav
+		on(doc, "pointerdown", acted, { capture: true, passive: true }); //#nav
+		on(doc, "keydown", acted, { capture: true, passive: true }); //#nav
 		on(doc, "pointerover", (event) => this.hovered(event)); //#nav
 		// A link the keyboard focuses: fetched ahead at once, not after a rest.
 		on(doc, "focusin", (event) => this.focusedLink(event)); //#nav

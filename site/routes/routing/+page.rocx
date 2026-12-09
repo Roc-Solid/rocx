@@ -396,7 +396,8 @@ view! = |_|
 				last ten seconds is reused. A link to the page you are on does nothing, as in Solid Router: no
 				fetch, no scroll, no history entry (<code>{"Router.revalidate!"}</code> reads the server's data again).
 				A hash whose element comes later (from a read) is scrolled to as it comes, and twenty navigations in a row that the
-				app starts on its own, each right after the last page arrived, are taken for a redirect loop and stopped.
+				app's code starts on its own, each right after the last page arrived and none after the visitor did anything, are
+				taken for a redirect loop and stopped.
 			</p>
 			<TableWrap>
 				<table>

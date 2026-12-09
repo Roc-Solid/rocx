@@ -1001,11 +1001,22 @@ pub extern "C" fn rocx_navigate(replace: u32, scroll: u32) {
         return;
     }
     let to = fields().into_iter().next().unwrap_or_default();
+    // A page's script navigating: its own loop to bound, not the app's (D-238).
+    nav::asked_by_visitor();
     nav::navigate(
         &to,
         nav::Options { replace: replace != 0, scroll: scroll != 0, ..nav::Options::default() },
     );
     pump();
+}
+
+/// The visitor pressed a pointer or a key (a trusted `pointerdown` or `keydown`): a navigation the
+/// app starts after it is theirs, not a loop's (`nav::asked_by_visitor`, D-238).
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_visitor() {
+    if engine::started() {
+        nav::asked_by_visitor();
+    }
 }
 
 /// The browser made an entry for a place on this page (the scratch: its hash, without `#`), the

@@ -15836,10 +15836,16 @@ React Router and the browsers.
    console; a link, a form, back or forward starts it again. A time alone (twenty a second) would
    stop a fast but real sequence; a count alone would stop a kiosk's slideshow.
 
+   As first landed, the visitor's own clicks on a button whose handler navigates counted too, and
+   so did a page's script navigating (`runtime.navigate`): the site's test, which walks every page
+   that way, stopped at the twenty-first. So the count is the app's code alone: a trusted
+   `pointerdown` or `keydown` (the visitor acting) starts it again, as a link does, and a page's
+   script navigating is its own loop to bound.
+
 **Choice.** 1b, 2b, 3b. 1 is a bug: the wrong page at an address. 2 and 3 are what a browser does
 for a page it loads, done for a page navigated to in place.
 
-**API.** No new API. The wasm exports `rocx_hashed` and `rocx_unknown_entry`
+**API.** No new API. The wasm exports `rocx_hashed`, `rocx_unknown_entry` and `rocx_visitor`
 (web/platform/main.roc's list). engine.js keeps where the page was scrolled at each click, so the
 entry a hash link leaves keeps its scroll for back. The limit is `nav::HOPS` (20) within
 `nav::HOP_MS` (1000 ms) of each arrival; the console says `rocx: 20 navigations in a row, each
@@ -15848,8 +15854,9 @@ started by the app within a second of the page before arriving: /a not gone to. 
 **Tested.** web/test/navigation.test.mjs, in Chromium and Gecko, for the root with the table and
 the paged root: `/` → `#below` → `/items/7`, back shows `/` at `#below` in place, back again fetches
 nothing and keeps the page, forward twice is the item; a navigation to `/a#later` scrolls to
-`#later` when it is added after the page arrived; 24 navigations started from the page's script
-stop after 20, the console says so, and a link then goes; a link to `/a/` on `/a` asks nothing.
+`#later` when it is added after the page arrived; 24 of the app's own `navigate!` (its handlers,
+clicked from script, so no visitor's pointer) stop after 20 and the console says so, while 24 from
+the page's script (`runtime.navigate`) all go; a link to `/a/` on `/a` asks nothing.
 
 **Reversible.** Yes.
 

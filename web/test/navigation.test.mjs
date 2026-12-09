@@ -714,6 +714,9 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		const site = await navSite();
 		try {
 			const tab = await open(site, "/a");
+			// Once page A has heard its channel's first word, which adds a line above the fold (a scroll
+			// anchoring browser would move the scroll for it).
+			await tab.wait("document.querySelector('.a .heard')?.textContent === 'resync'");
 			await tab.eval("window.section = document.querySelector('.a'); window.entries = history.length; window.scrollTo(0, 400)");
 			await tab.eval("window.heard.length = 0");
 			site.asked.length = 0;
@@ -807,20 +810,20 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		}
 	});
 
-	test("navigations the app starts on its own, each soon after the page before arrived, stop at the 20th in a row (D-238), said; a link starts the count again", async () => {
+	test("navigations the app's code starts on its own, each soon after the page before arrived, stop at the 20th in a row (D-238), said; a page's script navigating, the visitor's pointer and a link start the count again", async () => {
 		const site = await navSite();
 		try {
 			const tab = await open(site, "/");
 			const arrived = await tab.eval(`(async () => {
 				let count = 0;
 				for (let i = 0; i < 24; i++) {
-					const to = i % 2 ? "/" : "/a";
 					const went = new Promise((resolve) => {
 						const done = () => { document.removeEventListener("rocx:navigated", done); resolve(true); };
 						document.addEventListener("rocx:navigated", done);
 						setTimeout(() => { document.removeEventListener("rocx:navigated", done); resolve(false); }, 1500);
 					});
-					window.ready.runtime.navigate(to);
+					// The app's own navigate! (its handlers', clicked from script: no visitor's pointer).
+					(document.querySelector(".go") ?? document.querySelector(".home-replacing")).click();
 					if (!(await went)) break;
 					count++;
 				}
@@ -828,6 +831,18 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			})()`);
 			assert.equal(arrived, 20, "the 21st stopped");
 			assert.ok(tab.console.some(({ type, text }) => type === "error" && text.includes("20 navigations in a row")), `said: ${JSON.stringify(tab.console)}`);
+			// A page's script navigating is its own: never counted, however many.
+			const scripted = await tab.eval(`(async () => {
+				let count = 0;
+				for (let i = 0; i < 24; i++) {
+					const went = new Promise((resolve) => document.addEventListener("rocx:navigated", () => resolve(true), { once: true }));
+					window.ready.runtime.navigate(i % 2 ? "/" : "/items/7");
+					await went;
+					count++;
+				}
+				return count;
+			})()`);
+			assert.equal(scripted, 24);
 			await tab.click(".to-item");
 			await tab.wait("document.querySelector('.item h1')?.textContent === 'Item 7'", 5000);
 			assert.deepEqual(tab.errors, []);
