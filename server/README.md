@@ -581,15 +581,20 @@ Postgres with an advisory lock, on SQLite with its write lock.
 4. Then it checks rows with the compiler. For each `Db.all!`, `Db.one!` or `Db.maybe!` whose row
    type rocx can read (a binding's annotation, `rows : List(T)` for `all!`, `row : T` or `Try(T,
    …)` for `one!`, `row : [Found(T), Missing]` or a `Try` of it for `maybe!`, or the result type
-   of the function the call is the body of), rocx writes a check app beside a copy of the app's sources (`build/sql/check`), with a
-   `DbCheck.Rows(T, Tags)` for each, and runs `roc check`. `packages/dbcheck` reads `T`'s shape
-   and refuses a field the statement doesn't return, a type the column's values can't decode
+   of the function the call is the body of, on its line or the next), rocx writes a check app
+   beside a copy of the app's sources (`build/sql/check`), with a `DbCheck.Rows(T, Tags)` for
+   each, and runs `roc check`. A type the call's module declares is named through the module
+   (`Store.Row`), and an alias the module keeps to itself (`Row : …` outside `Store := [].{ … }`,
+   which the check app can't name) is written out in its place. `packages/dbcheck` reads `T`'s
+   shape and refuses a field the statement doesn't return, a type the column's values can't decode
    into, or a plain field over a column that may be null. rocx reports each at the call.
 
 A check app that doesn't compile for another reason fails the check (exit 1), saying what the
 compiler said, since its rows weren't all checked. So does a server that can't describe the
-statements. rocx counts what it couldn't check: SQL interpolated (`${…}`), SQL in a variable, and
-`Db.unchecked(sql)`, which marks a statement on a table the app makes at runtime.
+statements. rocx counts what it couldn't check, and `--verbose` lists each with why: SQL
+interpolated (`${…}`), SQL in a variable, `Db.unchecked(sql)` (which marks a statement on a table
+the app makes at runtime), and rows whose type no annotation gives or the check app can't name (an
+alias a module keeps to itself with a parameter, a nominal one, a type of a route file's own).
 `--engine turso` checks a SQLite app on Turso (`sqlite` the other way). `rocx dev` runs the check
 after each build, and `just examples` runs it on every example. `test/check-sql.test.mjs` tests it
 on this platform's Postgres test app.
@@ -2503,9 +2508,9 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
 
 - `rocx check --sql` (D-058) checks only SQL written as a string literal at the call: SQL put
   together (`${…}`) or passed in a variable isn't checked, nor a row whose type rocx can't read from
-  an annotation. A column from the outer side of a `left join` is taken as its table's `not null`
-  says, and SQLite doesn't type an expression, so neither is checked for nulls (sqlx reads the
-  statement's plan for these).
+  an annotation (each counted, and listed by `--verbose`). A column from the outer side of a `left
+  join` is taken as its table's `not null` says, and SQLite doesn't type an expression, so neither
+  is checked for nulls (sqlx reads the statement's plan for these).
 - Actors' timers survive a restart, but are all set again at start, each a task in memory: an app
   with millions of far-off timers would want them read a window at a time.
 - `Http`: HTTP/1.1 only (no HTTP/2), no SOCKS proxy, and a request's own body is sent whole (an

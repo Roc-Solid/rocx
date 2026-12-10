@@ -24,7 +24,8 @@ for dbcheck's part in it. The design is D-058 in `DECISIONS.md`.
    sources. For each `Db.all!`, `Db.one!` or `Db.maybe!` whose row type rocx can read from its
    annotation (`rows : List(T)`; `row : T` or `Try(T, …)` for `one!`; `row : [Found(T), Missing]`
    or a `Try` of it for `maybe!`), or from the result of the function whose whole body the call
-   is, that app has a constant like this:
+   is, that app has a constant like this (an alias the call's module keeps to itself, which the
+   check app can't name, written out in its place):
 
    ```roc
    ## examples/plate/Store.roc:122:11
@@ -80,7 +81,8 @@ reader of its own. The engine names the columns, so it needs no SQL parser eithe
 The other gaps are rocx's (the database page's
 [Not yet](https://roc-solid.github.io/platform/database#limits), and `server/README.md`): SQL built
 by interpolation (`${…}`), SQL passed in a variable, and a row type rocx can't read from the
-annotation. `rocx check --sql` counts what it couldn't check.
+annotation or name in the check app. `rocx check --sql` counts what it couldn't check, and
+`--verbose` lists each with why.
 
 ## Modules
 

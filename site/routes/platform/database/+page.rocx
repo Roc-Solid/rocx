@@ -298,18 +298,22 @@ view! = |_|
 				<li>
 					<strong>The rows.</strong> For a <code>Db.all!</code>, <code>Db.one!</code> or
 					<code>Db.maybe!</code> whose rows are annotated (<code>rows : List(T)</code>, <code>row : T</code>,
-					<code>{"row : [Found(T), Missing]"}</code>, or the result of the function the call is in), it
-					compares the record with the statement's columns: a field the statement doesn't return, a type the
-					column's values can't decode into, and a plain field over a column that may be null (no
+					<code>{"row : [Found(T), Missing]"}</code>, or the result of the function whose body the call is),
+					it compares the record with the statement's columns: a field the statement doesn't return, a type
+					the column's values can't decode into, and a plain field over a column that may be null (no
 					<code>not null</code>), which <code>Db.Nullable</code> should read. rocx reads the type
 					with the compiler's parser, in a small app beside a copy of yours (<code>packages/dbcheck</code>),
-					so aliases, nominal types and packages' types read as the compiler has them.
+					so aliases, nominal types and packages' types read as the compiler has them. An alias a module
+					keeps to itself (<code>{"Row : { … }"}</code> outside its type, which the small app can't name)
+					is written out in its place.
 				</li>
 				<li>
 					<strong>What it can't check:</strong> SQL built from strings
-					(<code>{"\"select \${columns} from notes\""}</code>) or passed in a variable, which
-					<code>--verbose</code> counts and lists; and statements on a table the app creates at run time,
-					not in a migration, which you mark with <code>Db.unchecked(sql)</code>.
+					(<code>{"\"select \${columns} from notes\""}</code>) or passed in a variable; rows whose type
+					no annotation gives (rows that go on into <code>.map</code>, say), or whose type it can't name (an
+					alias a module keeps to itself with a parameter); and statements on a table the app creates at
+					run time, not in a migration, which you mark with <code>Db.unchecked(sql)</code>. It counts each,
+					and <code>--verbose</code> lists them with why.
 				</li>
 				<li>
 					<strong>Where to run it:</strong> by hand, in CI, and in <code>just examples</code> for each
@@ -396,9 +400,9 @@ view! = |_|
 			<ul>
 				<li>
 					<strong>The check's blind spots</strong>, besides SQL it can't read (above): a row whose type
-					isn't annotated where rocx can read it, a column from the outer side of a
-					<code>left join</code> (taken as its table says), and, on SQLite, an expression's type and
-					nullability. Those still show when the query runs (<code>BadRow</code>).
+					isn't annotated where rocx can read it (counted, and listed by <code>--verbose</code>), a column
+					from the outer side of a <code>left join</code> (taken as its table says), and, on SQLite, an
+					expression's type and nullability. Those still show when the query runs (<code>BadRow</code>).
 				</li>
 				<li>
 					<strong>Parameters</strong> are five kinds (null, text, integer, boolean, decimal) and arrays of

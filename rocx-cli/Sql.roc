@@ -3,7 +3,8 @@
 ## (`scan`), the app's server describes those statements on a scratch database built from its
 ## migrations (`--describe-sql`, which rocx-cli/CheckSql.roc runs), and rocx reports what the engine
 ## refused and parameters that don't match what the call gives (`report`). What it can't check (SQL
-## interpolated, in a variable, or marked `Db.unchecked`) is counted, and listed with `--verbose`.
+## interpolated, in a variable, or marked `Db.unchecked`), and rows whose type it can't read or name
+## (`Unread`), are counted, and listed with `--verbose`.
 import Value
 import Text
 import Fs
@@ -16,10 +17,20 @@ Sql := [].{
 
 	## A call as the scan finds it: where it is (its file as given, its line and column from 1), its
 	## function (`Call`), its SQL (a literal's text, unescaped; or why there is none to check), how
-	## many parameters it gives, when they are a list literal, and the type of its rows when its
-	## annotation can be read (`row_type`: `""` when not), with whether that names a type of the
-	## call's own module, `Store.Row` for `Row` (`qualified`).
-	Found : { file : Str, line : U64, column : U64, call : Call, sql : [Literal(Str), Interpolated, Variable, Unchecked], given : [Count(U64), Unknown], row : Str, qualified : Bool }
+	## many parameters it gives, when they are a list literal, and the type of its rows (`RowType`).
+	Found : { file : Str, line : U64, column : U64, call : Call, sql : [Literal(Str), Interpolated, Variable, Unchecked], given : [Count(U64), Unknown], row : RowType }
+
+	## The type of a call's rows as the scan reads it (`row_type`): `Typed`, its text as the check app
+	## writes it, and whether that names a type of the call's own module, `Store.Row` for `Row`
+	## (`qualified`); `Untyped`, and why, for rows the check can't have the type of; `NoRows` for
+	## `Db.run!`, which answers a count, and for a call whose SQL isn't checked.
+	RowType : [Typed({ text : Str, qualified : Bool }), Untyped(Unread), NoRows]
+
+	## Why a call's rows can't be checked: no annotation rocx reads gives their type
+	## (`NotAnnotated`); it names a type the module keeps to itself that rocx can't write out in its
+	## place, one with parameters or a nominal one (`Private`, its name); or a type of the call's own
+	## file, which the check app can't import (`NotImportable`: a route's `+server.roc`, a `.rocx`).
+	Unread : [NotAnnotated, Private(Str), NotImportable]
 
 	## Which of `Db`'s functions a call is: `Db.all!`, `Db.one!`, `Db.maybe!` (D-242) or `Db.run!`.
 	## The first three read rows, each of a type its annotation names its own way (`row_type`).
@@ -128,7 +139,7 @@ Sql := [].{
 		start = Text.skip_space(bytes, open + 1)
 		line = Text.line_of(bytes, at)
 		column = Text.column(bytes, at)
-		place = |sql, given| { file, line, column, call, sql, given, row: "", qualified: Bool.False }
+		place = |sql, given| { file, line, column, call, sql, given, row: NoRows }
 		if Text.starts_with_at(bytes, "Db.unchecked(".to_utf8(), start) {
 			return place(Unchecked, Unknown)
 		}
@@ -150,10 +161,7 @@ Sql := [].{
 			place(Interpolated, given)
 		} else {
 			match Sql.item_of(call) {
-				Ok(item) => {
-					typed = Sql.row_type(file, bytes, at, open, item)
-					{ ..place(Literal(quoted.text), given), row: typed.row, qualified: typed.qualified }
-				}
+				Ok(item) => { ..place(Literal(quoted.text), given), row: Sql.row_type(file, bytes, at, open, item) }
 				Err(NoRows) => place(Literal(quoted.text), given)
 			}
 		}
@@ -175,22 +183,30 @@ Sql := [].{
 	## List(T)` before `rows = Db.all!(…)`, `list_item`; `row : T` before `row = Db.one!(…)?`,
 	## `one_item`; `row : [Found(T), Missing]` before `row = Db.maybe!(…)?`, `maybe_item`; or a
 	## `Try` of each, without the `?`), or of the result of the function whose whole body the call is
-	## (`name! = |…| Db.all!(…)`, or the last expression of its `{ … }`). A name the module declares
-	## (`Row` in `Store := [].{ Row : … }`) is qualified with the module's (`Store.Row`). `""` when
-	## there is none to read, or it names a type the module keeps to itself.
-	row_type : Str, List(U8), U64, U64, (Str -> Str) -> { row : Str, qualified : Bool }
+	## (`name! = |…| Db.all!(…)`, on that line or the next, or the last expression of its `{ … }`).
+	## A name the module declares (`Row` in `Store := [].{ Row : … }`) is qualified with the module's
+	## (`Store.Row`), and a plain alias it keeps to itself (`Row : …` outside it) written out
+	## (`written_out`). `Untyped`, and why, when there is no annotation to read, or it names a type
+	## the check app can't.
+	row_type : Str, List(U8), U64, U64, (Str -> Str) -> RowType
 	row_type = |file, bytes, at, open, item| {
-		none = { row: "", qualified: Bool.False }
 		line_start = Text.line_start(bytes, at)
 		prefix = Text.trim(Text.cut(bytes, line_start, at))
 		indent = Sql.indent_of(bytes, line_start)
 		annotated =
 			if prefix.is_empty() {
-				# The last expression of a block: the block is a function's body when the line it
-				# opens on is `name = |…| {`.
+				# A function's result: the last expression of its block (`name = |…| {`), or its whole
+				# body on the lines after `name = |…|`.
 				match Sql.enclosing_def(bytes, line_start, indent) {
-					Ok(def) if Sql.ends_block(bytes, open) => item(Sql.result_of(Sql.annotation(bytes, def.start, def.indent, def.name)))
-					_ => ""
+					Ok(def) => {
+						ends =
+							match def.body {
+								Block => Sql.ends_block(bytes, open)
+								Expression => Sql.ends_expression(bytes, open)
+							}
+						if (ends) item(Sql.result_of(Sql.annotation(bytes, def.start, def.indent, def.name))) else ""
+					}
+					Err(None) => ""
 				}
 			} else if prefix.ends_with("=") and !prefix.contains("|") {
 				name = Text.trim(prefix.drop_suffix("="))
@@ -202,19 +218,48 @@ Sql := [].{
 				""
 			}
 		if annotated.is_empty() {
-			return none
+			return Untyped(NotAnnotated)
 		}
 		owner = Fs.basename(file).drop_suffix(".roc").drop_suffix(".rocx")
-		local = Sql.declared(bytes)
+		match Sql.written_out(annotated, owner, Sql.declared(bytes), 8) {
+			Err(Private(name)) => Untyped(Private(name))
+			Ok(written) => {
+				# The module may name its own types qualified already (`Store.Person` in Store.roc).
+				itself = written.qualified or Sql.words(written.text).any(|word| word == Other(owner))
+				if itself and !(file.ends_with(".roc") and Text.all_of(owner, |c| Text.is_word(c))) {
+					Untyped(NotImportable)
+				} else {
+					Typed({ text: written.text, qualified: itself })
+				}
+			}
+		}
+	}
+
+	## A type's text (`typed`, in the module `owner`, which declares `local`) as the check app can name
+	## it: each name the module declares in its nominal type qualified (`Store.Row` for `Row`), each
+	## plain alias it keeps to itself (`Row : …` outside it) written out, and what that names in turn
+	## (`depth` aliases deep at most); with whether it named any of the module's own (`qualified`).
+	## `Private`, and its name, for a type the module keeps to itself that isn't a plain alias.
+	written_out : Str, Str, Declared, U64 -> Try({ text : Str, qualified : Bool }, [Private(Str)])
+	written_out = |typed, owner, local, depth| {
 		var $out = []
 		var $qualified = Bool.False
-		for word in Sql.words(annotated) {
+		for word in Sql.words(typed) {
 			match word {
 				Name(name) if local.inside.contains(name) => {
 					$out = $out.append("${owner}.${name}")
 					$qualified = Bool.True
 				}
-				Name(name) if local.outside.contains(name) => return none
+				Name(name) if local.outside.contains(name) => {
+					match local.aliases.find_first(|alias| alias.name == name) {
+						Ok(alias) if depth > 0 => {
+							inner = Sql.written_out(alias.text, owner, local, depth - 1)?
+							$out = $out.append(inner.text)
+							$qualified = $qualified or inner.qualified
+						}
+						_ => return Err(Private(name))
+					}
+				}
 				Name(name) => {
 					$out = $out.append(name)
 				}
@@ -223,13 +268,7 @@ Sql := [].{
 				}
 			}
 		}
-		row = Str.join_with($out, "")
-		# The module may name its own types qualified already (`Store.Person` in Store.roc).
-		itself = $qualified or Sql.words(row).any(|word| word == Other(owner))
-		if itself and !(file.ends_with(".roc") and Text.all_of(owner, |c| Text.is_word(c))) {
-			return none
-		}
-		{ row, qualified: itself }
+		Ok({ text: Str.join_with($out, ""), qualified: $qualified })
 	}
 
 	## How many spaces and tabs start the line at `start`.
@@ -279,39 +318,55 @@ Sql := [].{
 		}
 	}
 
-	## The text from `start` to the end of its line, or further while its brackets stay open.
+	## The text from `start` to the end of its line, or further while its brackets stay open: on one
+	## line, as the check app writes it, its comments left out and each run of space one space.
 	balanced : List(U8), U64 -> Str
 	balanced = |bytes, start| {
 		var $depth = 0
+		var $out = []
 		var $i = start
 		while $i < bytes.len() {
 			c = Text.at(bytes, $i)
-			if c == '(' or c == '[' or c == '{' {
-				$depth = $depth + 1
-			} else if c == ')' or c == ']' or c == '}' {
-				$depth = $depth - 1
-			} else if c == '\n' and $depth <= 0 {
-				return Text.trim(Text.cut(bytes, start, $i))
+			if c == '\n' and $depth <= 0 {
+				return Text.trim(Str.from_utf8_lossy($out))
+			} else if c == '#' {
+				$i = Text.line_end(bytes, $i)
+			} else {
+				if c == '(' or c == '[' or c == '{' {
+					$depth = $depth + 1
+				} else if c == ')' or c == ']' or c == '}' {
+					$depth = $depth - 1
+				}
+				spaced = c == ' ' or c == '\t' or c == '\n' or c == '\r'
+				if !spaced {
+					$out = $out.append(c)
+				} else if $out.last() != Ok(' ') {
+					$out = $out.append(' ')
+				}
+				$i = $i + 1
 			}
-			$i = $i + 1
 		}
-		Text.trim(Text.cut(bytes, start, $i)).replace_each("\n", " ")
+		Text.trim(Str.from_utf8_lossy($out))
 	}
 
-	## The definition a block opens on, looking up from its line at `start` (indented `indent`): the
-	## first line above it indented less, when that is `name = |…| {`.
-	enclosing_def : List(U8), U64, U64 -> Try({ start : U64, indent : U64, name : Str }, [None])
+	## The definition the line at `start` (indented `indent`) is in, looking up: the first line above
+	## it indented less, when that is `name = |…| {` (the line is in its block, `Block`) or `name =
+	## |…|` (the line starts its body, one expression on the lines after, `Expression`).
+	enclosing_def : List(U8), U64, U64 -> Try({ start : U64, indent : U64, name : Str, body : [Block, Expression] }, [None])
 	enclosing_def = |bytes, start, indent| {
 		var $at = Sql.previous_line(bytes, start)
 		while Bool.True {
 			line = $at?
 			if !Sql.is_blank_line(bytes, line) and Sql.indent_of(bytes, line) < indent {
 				text = Text.trim(Text.cut(bytes, line, Text.line_end(bytes, line)))
-				if text.contains("= |") and text.ends_with("{") {
-					name = Text.trim((text.split_first("=") ?? { before: "", after: "" }).before)
-					if Text.all_of(name, |c| Text.is_word(c) or c == '!') {
-						return Ok({ start: line, indent: Sql.indent_of(bytes, line), name })
-					}
+				split = text.split_first("=") ?? { before: "", after: "" }
+				name = Text.trim(split.before)
+				# Only the lambda's own `|…|` after the `=`: not one passed to a call (`= |x| f(|y|`).
+				header = Text.trim(split.after)
+				bare = header.starts_with("|") and header.to_utf8().keep_if(|c| c == '|').len() == 2
+				body = if (text.ends_with("{")) Ok(Block) else if (bare and text.ends_with("|")) Ok(Expression) else Err(None)
+				if text.contains("= |") and body.is_ok() and Text.all_of(name, |c| Text.is_word(c) or c == '!') {
+					return Ok({ start: line, indent: Sql.indent_of(bytes, line), name, body: body ?? Block })
 				}
 				return Err(None)
 			}
@@ -485,12 +540,20 @@ Sql := [].{
 		$parts.append(Text.trim(Text.rest(bytes, $start))).keep_if(|part| !part.is_empty())
 	}
 
+	## The type names a module declares (`declared`): inside its nominal type's `.{ … }`, which others
+	## name `Module.Row`; at its top level, which only it can name; and of those, each plain alias (no
+	## parameters, not nominal) with what it stands for, on one line.
+	Declared : { inside : List(Str), outside : List(Str), aliases : List({ name : Str, text : Str }) }
+
 	## The type names a module declares: inside its nominal type's `.{ … }` (indented once: `Row :`,
-	## `Kind :=`), which others name `Module.Row`; and at its top level, which only it can name.
-	declared : List(U8) -> { inside : List(Str), outside : List(Str) }
+	## `Kind :=`), and at its top level, with what each plain alias there stands for (`Row : { … }`,
+	## over as many lines as its brackets take).
+	declared : List(U8) -> Declared
 	declared = |bytes| {
 		var $inside = []
 		var $outside = []
+		var $aliases = []
+		var $start = 0
 		for line in Str.from_utf8_lossy(bytes).split_on("\n") {
 			once = line.starts_with("\t") and !line.starts_with("\t\t")
 			text = Text.trim(line)
@@ -501,9 +564,18 @@ Sql := [].{
 				$inside = $inside.append(name)
 			} else if type_like and !line.starts_with("\t") and !line.starts_with(" ") {
 				$outside = $outside.append(name)
+				if after.starts_with(":") and !after.starts_with(":=") and !after.starts_with("::") {
+					# What follows the name's `:`, read from the file as an annotation is.
+					colon = Text.index_of_byte(bytes, ':', $start) ?? $start
+					stands_for = Sql.balanced(bytes, colon + 1)
+					if !stands_for.is_empty() {
+						$aliases = $aliases.append({ name, text: stands_for })
+					}
+				}
 			}
+			$start = $start + line.count_utf8_bytes() + 1
 		}
-		{ inside: $inside, outside: $outside }
+		{ inside: $inside, outside: $outside, aliases: $aliases }
 	}
 
 	## A type's text as words: each capitalized name not after a `.` (`Row`, `Db`), and what is
@@ -713,6 +785,13 @@ Sql := [].{
 					for skipped in checked_rows.skipped.keep_if(|row| row.at == at) {
 						$unchecked = $unchecked.append("${at}: rows not checked: ${skipped.said}")
 					}
+					# Rows the scan has no type for, of a statement the engine took: said, never passed over.
+					match each.row {
+						Untyped(why) if Value.is_null(Value.field(answer, "error")) => {
+							$unchecked = $unchecked.append("${at}: rows not checked: ${Sql.unread_said(why, each)}")
+						}
+						_ => {}
+					}
 				}
 				Interpolated => {
 					$unchecked = $unchecked.append("${at}: not checked: its SQL is interpolated")
@@ -746,6 +825,27 @@ Sql := [].{
 		{ problems: $problems, lines: broken.concat(listed).append(summary), ok: wrong == 0 and failed.is_empty() }
 	}
 
+	## Why a call's rows weren't checked (`Unread`), as `--verbose` says it.
+	unread_said : Unread, Found -> Str
+	unread_said = |why, found| {
+		file = Fs.basename(found.file)
+		match why {
+			NotAnnotated => "no annotation gives their type (a binding's, ${Sql.annotated_as(found.call)}, or the result of the function whose body the call is)"
+			Private(name) => "their type names ${name}, which ${file} keeps to itself and rocx can't write out in its place (a type with parameters, or a nominal one)"
+			NotImportable => "their type is one of ${file}'s own, and the check app can't import ${file}"
+		}
+	}
+
+	## The annotation of a binding the scan reads a call's rows from, as `unread_said` shows it.
+	annotated_as : Call -> Str
+	annotated_as = |call|
+		match call {
+			All => "`rows : List(T)`"
+			One => "`row : T`"
+			Maybe => "`row : [Found(T), Missing]`"
+			Run => "none: `Db.run!` reads no rows"
+		}
+
 	## What the check app said of the rows (`rows`): how many it checked, those it refused and why,
 	## those it couldn't check and why (each at its call), and what stopped it compiling (`failed`),
 	## which leaves its rows unchecked.
@@ -760,7 +860,7 @@ Sql := [].{
 	## app's directory, worked out from where both really are, since from two paths named from the
 	## working directory it can't be when the app's starts with more `..` than rocx's), the imports
 	## of the modules each call is in, the names a tag union is tried with (`Tags`), and for each
-	## `Db.all!` whose row type the scan read and whose statement the engine described
+	## call whose rows the scan typed (`Typed`) and whose statement the engine described
 	## (`described`), a constant `DbCheck.Rows(T, Tags)` whose string is the description, which the
 	## compiler checks (`packages/dbcheck`). `entries`: the line of each constant's string, and its
 	## call.
@@ -791,22 +891,25 @@ Sql := [].{
 				Literal(_) => {
 					answer = answers.get($index) ?? Null
 					$index = $index + 1
-					if !each.row.is_empty() and Value.is_null(Value.field(answer, "error")) {
-						relative = Fs.relative(dir, each.file)
-						if !$read.contains((relative, each.qualified)) {
-							$read = $read.append((relative, each.qualified))
-							for line in Sql.imports_of(relative, Fs.read_or_empty!(each.file), each.qualified) {
-								named = Sql.import_name(line)
-								if !$imports.contains(line) and !$named.contains(named) {
-									$imports = $imports.append(line)
-									$named = $named.append(named)
+					match each.row {
+						Typed(typed) if Value.is_null(Value.field(answer, "error")) => {
+							relative = Fs.relative(dir, each.file)
+							if !$read.contains((relative, typed.qualified)) {
+								$read = $read.append((relative, typed.qualified))
+								for line in Sql.imports_of(relative, Fs.read_or_empty!(each.file), typed.qualified) {
+									named = Sql.import_name(line)
+									if !$imports.contains(line) and !$named.contains(named) {
+										$imports = $imports.append(line)
+										$named = $named.append(named)
+									}
 								}
 							}
+							at = "${each.file}:${each.line.to_str()}:${each.column.to_str()}"
+							n = $entries.len() + 1
+							$lines = $lines.concat(["", "## ${at}", "q${n.to_str()} : DbCheck.Rows(${typed.text}, Tags)", "q${n.to_str()} = ${Text.roc_string(Sql.description(at, engine, answer))}"])
+							$entries = $entries.append({ line: $lines.len(), at })
 						}
-						at = "${each.file}:${each.line.to_str()}:${each.column.to_str()}"
-						n = $entries.len() + 1
-						$lines = $lines.concat(["", "## ${at}", "q${n.to_str()} : DbCheck.Rows(${each.row}, Tags)", "q${n.to_str()} = ${Text.roc_string(Sql.description(at, engine, answer))}"])
-						$entries = $entries.append({ line: $lines.len(), at })
+						_ => {}
 					}
 				}
 				_ => {}
@@ -1101,14 +1204,14 @@ Sql := [].{
 
 expect {
 	found = Sql.scan_text("Store.roc", "rows = Db.all!(\"select id from notes where author = $1\", [Int(author)])?")
-	found == [{ file: "Store.roc", line: 1, column: 8, call: All, sql: Literal("select id from notes where author = $1"), given: Count(1), row: "", qualified: Bool.False }]
+	found == [{ file: "Store.roc", line: 1, column: 8, call: All, sql: Literal("select id from notes where author = $1"), given: Count(1), row: Untyped(NotAnnotated) }]
 }
 
 # A literal's escapes; a list over lines with a trailing comma, a comma inside a string, a call inside.
 expect {
 	text = "\t_ = Db.run!(\n\t\t\"update t set a = $1 where b = \\\"x\\\" and c = $2\",\n\t\t[\n\t\t\tText(\"a, b\"),\n\t\t\tdec(grams),\n\t\t],\n\t)?\n"
 	found = Sql.scan_text("S.roc", text)
-	found == [{ file: "S.roc", line: 1, column: 6, call: Run, sql: Literal("update t set a = $1 where b = \"x\" and c = $2"), given: Count(2), row: "", qualified: Bool.False }]
+	found == [{ file: "S.roc", line: 1, column: 6, call: Run, sql: Literal("update t set a = $1 where b = \"x\" and c = $2"), given: Count(2), row: NoRows }]
 }
 
 # Interpolated, in a variable, Db.unchecked, a comment, a string, another module's Db.
@@ -1141,7 +1244,8 @@ expect {
 			== []
 }
 
-# A report: the engine's refusal at its call, a parameter count off, what wasn't checked summed up.
+# A report: the engine's refusal at its call, a parameter count off, what wasn't checked summed up
+# (SQL in a variable, and rows no annotation gives the type of).
 expect {
 	found = Sql.scan_text("S.roc", "a = Db.all!(\"select kcals from foods\", [])\nb = Db.run!(\"delete from t where id = $1\", [Int(1), Int(2)])\nc = Db.all!(sql, [])\nd = Db.all!(\"select 1 as one\", [])\n")
 	described = Object([
@@ -1162,15 +1266,15 @@ expect {
 				Problem.error(Path("S.roc"), Spot({ line: 2, column: 5 }), "parameter $2 is given, and the statement doesn't use it"),
 			],
 			lines: [
-				"rocx check --sql: 3 statements checked on SQLite: 2 problems, 1 call not checked (--verbose lists them)",
+				"rocx check --sql: 3 statements checked on SQLite: 2 problems, 2 calls not checked (--verbose lists them)",
 			],
 			ok: Bool.False,
 		}
 }
 
 # Row types: a binding's annotation (a List, a Try of one), a function's result when the call is its
-# body (one line, or a block's last expression), a module's own type qualified; none for a call
-# whose rows something else takes, or a type the module keeps to itself.
+# body (one line, or a block's last expression), a module's own type qualified, an alias it keeps to
+# itself written out; none for a call whose rows something else takes, nor for `Db.run!`.
 expect {
 	text =
 		\\Store := [].{
@@ -1206,15 +1310,15 @@ expect {
 		\\
 		\\Secret : { one : I64 }
 	found = Sql.scan_text("app/Store.roc", text)
-	found.map(|each| (each.row, each.qualified))
+	found.map(|each| each.row)
 		== [
-			("{ id : I64, note : Db.Nullable(Str) }", Bool.False),
-			("Plate.Entry", Bool.False),
-			("", Bool.False),
-			("Store.Row", Bool.True),
-			("", Bool.False),
-			("{ kind : Store.Kind }", Bool.True),
-			("", Bool.False),
+			Typed({ text: "{ id : I64, note : Db.Nullable(Str) }", qualified: Bool.False }),
+			Typed({ text: "Plate.Entry", qualified: Bool.False }),
+			Untyped(NotAnnotated),
+			Typed({ text: "Store.Row", qualified: Bool.True }),
+			NoRows,
+			Typed({ text: "{ kind : Store.Kind }", qualified: Bool.True }),
+			Typed({ text: "{ one : I64 }", qualified: Bool.False }),
 		]
 }
 
@@ -1239,12 +1343,12 @@ expect {
 		\\	first! = || Db.one!("select id from things order by id limit 1", [])
 		\\}
 	found = Sql.scan_text("app/Store.roc", text)
-	found.map(|each| (each.call, each.row, each.qualified))
+	found.map(|each| (each.call, each.row))
 		== [
-			(One, "{ id : I64, note : Db.Nullable(Str) }", Bool.False),
-			(One, "Plate.Entry", Bool.False),
-			(One, "", Bool.False),
-			(One, "Store.Row", Bool.True),
+			(One, Typed({ text: "{ id : I64, note : Db.Nullable(Str) }", qualified: Bool.False })),
+			(One, Typed({ text: "Plate.Entry", qualified: Bool.False })),
+			(One, Untyped(NotAnnotated)),
+			(One, Typed({ text: "Store.Row", qualified: Bool.True })),
 		]
 }
 
@@ -1272,14 +1376,172 @@ expect {
 		\\	found! = |id| Db.maybe!("select id from things where id = $1", [Int(id)])
 		\\}
 	found = Sql.scan_text("app/Store.roc", text)
-	found.map(|each| (each.call, each.row, each.qualified))
+	found.map(|each| (each.call, each.row))
 		== [
-			(Maybe, "{ id : I64, note : Db.Nullable(Str) }", Bool.False),
-			(Maybe, "Plate.Entry", Bool.False),
-			(Maybe, "", Bool.False),
-			(Maybe, "", Bool.False),
-			(Maybe, "Store.Row", Bool.True),
+			(Maybe, Typed({ text: "{ id : I64, note : Db.Nullable(Str) }", qualified: Bool.False })),
+			(Maybe, Typed({ text: "Plate.Entry", qualified: Bool.False })),
+			(Maybe, Untyped(NotAnnotated)),
+			(Maybe, Untyped(NotAnnotated)),
+			(Maybe, Typed({ text: "Store.Row", qualified: Bool.True })),
 		]
+}
+
+# A function's whole body on the lines after `name = |…|`, as a long one is written: its result is
+# the type of the rows, for each of `Db.all!`, `Db.one!` (`.map_err` after it) and `Db.maybe!`; none
+# for a call in something else there (a match's arm, a lambda passed to a call).
+expect {
+	text =
+		\\Store := [].{
+		\\	Row : { id : I64 }
+		\\
+		\\	listed! : () => Try(List(Row), [DbErr(Str), BadRow(Str)])
+		\\	listed! = ||
+		\\		Db.all!(
+		\\			"select id from things",
+		\\			[],
+		\\		)
+		\\
+		\\	first! : () => Try(Row, [NotFound, DbErr(Str), BadRow(Str)])
+		\\	first! = ||
+		\\		Db.one!("select id from things limit 1", [])
+		\\			.map_err(|problem| problem)
+		\\
+		\\	found! : I64 => Try([Found({ id : I64 }), Missing], [DbErr(Str), BadRow(Str)])
+		\\	found! = |id|
+		\\		Db.maybe!("select id from things where id = $1", [Int(id)])
+		\\
+		\\	person! : Str => Try(Row, [NotFound, DbErr(Str), BadRow(Str)])
+		\\	person! = |user|
+		\\		match I64.from_str(user) {
+		\\			Ok(id) => Db.one!("select id from things where id = $1", [Int(id)])
+		\\			Err(_) => Err(NotFound)
+		\\		}
+		\\
+		\\	passed! : () => Try(Row, [NotFound, DbErr(Str), BadRow(Str)])
+		\\	passed! = || retried(|_|
+		\\		Db.one!("select id from things limit 1", []))
+		\\}
+	Sql.scan_text("app/Store.roc", text).map(|each| (each.call, each.row))
+		== [
+			(All, Typed({ text: "Store.Row", qualified: Bool.True })),
+			(One, Typed({ text: "Store.Row", qualified: Bool.True })),
+			(Maybe, Typed({ text: "{ id : I64 }", qualified: Bool.False })),
+			(One, Untyped(NotAnnotated)),
+			(One, Untyped(NotAnnotated)),
+		]
+}
+
+# An alias the module keeps to itself (`Kept`, outside `Store`), written out for the check app, which
+# can't name it: by a function's result and by a binding, for each of `Db.maybe!`, `Db.one!` and
+# `Db.all!`; over lines, its comments left out; naming one of the module's own types (qualified) or
+# another alias it keeps (written out too). Its own types the same either way (`Row`, `Store.Row`).
+# One with a parameter, or a nominal one, can't be written out: not checked, and said so.
+expect {
+	text =
+		\\import pf.Db
+		\\
+		\\Store := [].{
+		\\	Row : { id : I64, body : Str }
+		\\	Kind : [Small, Large]
+		\\
+		\\	m_result! : Str => Try([Found(Kept), Missing], [DbErr(Str), BadRow(Str)])
+		\\	m_result! = |n| Db.maybe!("select id, body from notes where body = $1", [Text(n)])
+		\\
+		\\	m_bound! = |n| {
+		\\		row : [Found(Kept), Missing]
+		\\		row = Db.maybe!("select id, body from notes where body = $1", [Text(n)])?
+		\\		Ok(row)
+		\\	}
+		\\
+		\\	o_result! : () => Try(Kept, [NotFound, DbErr(Str), BadRow(Str)])
+		\\	o_result! = || Db.one!("select id, body from notes limit 1", [])
+		\\
+		\\	o_bound! = || {
+		\\		row : Store.Row
+		\\		row = Db.one!("select id, body from notes limit 1", [])?
+		\\		Ok(row)
+		\\	}
+		\\
+		\\	a_result! : () => Try(List(Kinded), [DbErr(Str), BadRow(Str)])
+		\\	a_result! = || Db.all!("select id, kind from notes", [])
+		\\
+		\\	a_bound! = || {
+		\\		rows : List(Kept)
+		\\		rows = Db.all!("select id, body from notes", [])?
+		\\		Ok(rows)
+		\\	}
+		\\
+		\\	paired! : () => Try(List(Pair(I64)), [DbErr(Str), BadRow(Str)])
+		\\	paired! = || Db.all!("select id, body from notes", [])
+		\\
+		\\	sealed! : () => Try(List(Sealed), [DbErr(Str), BadRow(Str)])
+		\\	sealed! = || Db.all!("select id from notes", [])
+		\\}
+		\\
+		\\Kept : {
+		\\	id : I64, # the note's
+		\\	body : Str,
+		\\}
+		\\
+		\\Kinded : { id : I64, kind : Kind, kept : List(Kept) }
+		\\
+		\\Pair(a) : { id : a, body : Str }
+		\\
+		\\Sealed := { id : I64 }
+	kept = "{ id : I64, body : Str, }"
+	Sql.scan_text("app/Store.roc", text).map(|each| (each.call, each.row))
+		== [
+			(Maybe, Typed({ text: kept, qualified: Bool.False })),
+			(Maybe, Typed({ text: kept, qualified: Bool.False })),
+			(One, Typed({ text: kept, qualified: Bool.False })),
+			(One, Typed({ text: "Store.Row", qualified: Bool.True })),
+			(All, Typed({ text: "{ id : I64, kind : Store.Kind, kept : List(${kept}) }", qualified: Bool.True })),
+			(All, Typed({ text: kept, qualified: Bool.False })),
+			(All, Untyped(Private("Pair"))),
+			(All, Untyped(Private("Sealed"))),
+		]
+}
+
+# A route file: an alias it keeps to itself written out; a type of its own the check app can't
+# name it by (a route can't be imported) said so.
+expect {
+	text =
+		\\import pf.Db
+		\\
+		\\Thing : { id : I64, body : Str }
+		\\
+		\\get! = |_| {
+		\\	Local : { id : I64 }
+		\\	row : [Found(Thing), Missing]
+		\\	row = Db.maybe!("select id, body from things limit 1", [])?
+		\\	rows : List(Local)
+		\\	rows = Db.all!("select id from things", [])?
+		\\	Ok({})
+		\\}
+	Sql.scan_text("app/routes/things/+server.roc", text).map(|each| each.row)
+		== [Typed({ text: "{ id : I64, body : Str }", qualified: Bool.False }), Untyped(NotImportable)]
+}
+
+# An annotation over lines comes out on one: its comments left out, each run of space one space.
+expect Sql.balanced("{\n\tid : I64, # an id\n\tbody :   Str,\n}\nnext : Str".to_utf8(), 0) == "{ id : I64, body : Str, }"
+expect Sql.balanced(" List({ id : I64 }) # rows\nrows = x".to_utf8(), 0) == "List({ id : I64 })"
+
+# Rows the scan has no type for are said with `--verbose`, and counted, each with why; none for a
+# statement the engine refused, whose refusal is said.
+expect {
+	text = "a = Db.all!(\"select id from notes\", [])?.len()\nb : List(Pair(I64))\nb = Db.all!(\"select id from notes\", [])?\nc = Db.maybe!(\"select x from nowhere\", [])?\n\nPair(a) : { id : a }\n"
+	found = Sql.scan_text("S.roc", text)
+	took = Object([{ key: "params", value: Array([]) }, { key: "columns", value: Array([]) }])
+	described = Object([{ key: "engine", value: Text("sqlite") }, { key: "statements", value: Array([took, took, Object([{ key: "error", value: Text("no such table: nowhere") }])]) }])
+	said = Sql.report(found, Sql.described_of(described), Sql.no_rows, Bool.True)
+	said.lines
+		== [
+			"S.roc:1:5: rows not checked: no annotation gives their type (a binding's, `rows : List(T)`, or the result of the function whose body the call is)",
+			"S.roc:3:5: rows not checked: their type names Pair, which S.roc keeps to itself and rocx can't write out in its place (a type with parameters, or a nominal one)",
+			"rocx check --sql: 3 statements checked on SQLite: 1 problem, 2 calls not checked (--verbose lists them)",
+		]
+		and Sql.report(found, Sql.described_of(described), Sql.no_rows, Bool.False).lines
+			== ["rocx check --sql: 3 statements checked on SQLite: 1 problem, 2 calls not checked (--verbose lists them)"]
 }
 
 # A module that names its own type qualified already needs itself imported all the same.
@@ -1359,5 +1621,5 @@ expect {
 
 expect {
 	text = "Store := [].{\n\tPerson : { id : Str }\n\n\tperson! = || {\n\t\tfound : Try(List(Store.Person), [DbErr(Str)])\n\t\tfound = Db.all!(\"select id from people\", [])\n\t\tfound\n\t}\n}\n"
-	Sql.scan_text("app/Store.roc", text).map(|each| (each.row, each.qualified)) == [("Store.Person", Bool.True)]
+	Sql.scan_text("app/Store.roc", text).map(|each| each.row) == [Typed({ text: "Store.Person", qualified: Bool.True })]
 }

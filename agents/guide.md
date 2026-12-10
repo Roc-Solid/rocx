@@ -328,7 +328,10 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - Write SQL for the engine `main.roc` names (SQLite by default): nothing is translated.
 - Tables come from `migrations/*.sql`, each run once in order. Add a migration; never edit one
   that has run anywhere.
-- `rocx check --sql` prepares every statement on a scratch database built from the migrations.
+- `rocx check --sql` prepares every statement on a scratch database built from the migrations,
+  and checks each row against its columns when an annotation gives its type: the binding's
+  (`rows : List(Note)`) or the result of the function the call is the body of. `--verbose` lists
+  the rows it couldn't check.
 
 ## Settings and secrets
 
