@@ -495,11 +495,13 @@ Sql := [].{
 
 	## Whether the expression the call whose `(` is at `open` starts gives its rows as they are: what
 	## follows it, on its line or the lines after, is only `?` and `.map_err(…)`, which leave its
-	## `Ok` alone.
+	## `Ok` alone. A `.` goes on with it even on the next line (`.map_ok(…)`), and a `(` or `[` only
+	## right after it: one after a space or on the next line starts what comes next (`(a, b) = …`).
 	ends_expression : List(U8), U64 -> Bool
 	ends_expression = |bytes, open| {
 		var $i = Sql.call_end(bytes, open)
 		while Bool.True {
+			before = $i
 			$i = Text.skip_space(bytes, $i)
 			if Text.at(bytes, $i) == '?' {
 				$i = $i + 1
@@ -508,7 +510,8 @@ Sql := [].{
 			} else if Text.at(bytes, $i) == '#' {
 				$i = Text.line_end(bytes, $i)
 			} else {
-				return !(Text.at(bytes, $i) == '.' or Text.at(bytes, $i) == '(' or Text.at(bytes, $i) == '[')
+				next = Text.at(bytes, $i)
+				return !(next == '.' or ((next == '(' or next == '[') and $i == before))
 			}
 		}
 	}
@@ -1367,6 +1370,16 @@ expect {
 	found = Sql.scan_text("Store.roc", "rows = Db.all!(\"select id from notes where author = $1\", [Int(author)])?")
 	found == [{ file: "Store.roc", line: 1, column: 8, call: All, sql: Literal("select id from notes where author = $1"), given: Count(1), row: Untyped(NotAnnotated) }]
 }
+
+# A binding's whole value though the next line starts with `(` (a tuple bound): that is what comes
+# next, not a call of what the query gave. One right after it (`Db.all!(…)(x)`) goes on with it.
+expect {
+	text = "\tkept : [Found({ a : I64 }), Missing]\n\tkept = Db.maybe!(\n\t\t\"select a from t\",\n\t\t[],\n\t)?\n\t(x, y) =\n\t\tmatch kept {\n"
+	found = Sql.scan_text("S.roc", text)
+	found.map(|each| each.row) == [Typed({ text: "{ a : I64 }", qualified: Bool.False })]
+}
+expect Sql.ends_expression("Db.all!(\"select 1\", [])(x)".to_utf8(), 7) == Bool.False
+expect Sql.ends_expression("Db.all!(\"select 1\", [])?\n\t[a, b] = c".to_utf8(), 7)
 
 # A literal's escapes; a list over lines with a trailing comma, a comma inside a string, a call inside.
 expect {
