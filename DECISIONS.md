@@ -16874,6 +16874,10 @@ the ones rocx knows. The names read as what they are in a compiler's report or a
 - Root's tags for pages don't change (`PageBlogSlug`), nor do Api's, Paths' and Handlers' names. A
   route file that imports another's module (the site's `routes/api/calls/+server.roc`, to bind a
   handler itself) imports `Generated/Route_ApiShoutServer`.
+- `rocx check` says an import of a route's module by its old name (`import
+  ../Generated/ApiShoutServer`), where the compiler would say only that no such module is found,
+  and `rocx check --fix` writes the new name, in the import and in the module's uses where it is
+  imported as itself (rocx-cli/Retired.roc, since 2026.12.10).
 - A scoped `<style>`'s class is a hash of its module's path, so a route file's changes once.
 
 **Tested.** test/e2e.test.mjs's "a route's module never takes the name of a module the app

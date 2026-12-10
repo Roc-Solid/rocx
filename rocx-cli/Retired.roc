@@ -4,9 +4,10 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216, D-237, D-251), each found at its line with what to write instead. `rocx build` (and
-## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
-## package doesn't expose, a field the program doesn't have) don't say what replaced them.
+## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216, D-237, D-246, D-251), each
+## found at its line with what to write instead. `rocx build` (and so `rocx check`) says these
+## before the compiler does, whose errors (a module the platform or a package doesn't expose, a
+## field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
 ## (text, tags, attributes' values, stylesheets, stories; a hole's and an attribute's `{…}` are
 ## code), is blanked first (`code_lines`), so prose or a sample that names a removed API isn't one.
@@ -133,9 +134,13 @@ Retired := [].{
 	##
 	## `ApiNames`: each old Api name (`Api.get_api_tasks_id`) becomes its name now (`Api.get_tasks_id`).
 	##
+	## `RouteModules`: each import of a route's module by its old name (`Generated/ApiShoutServer`)
+	## names it as it is now (`Generated/Route_ApiShoutServer`, D-246), and so do its uses
+	## (`ApiShoutServer.post!`) where it is imported as itself.
+	##
 	## `Tags`: a string a package takes as a tag now becomes the tag (`tag_findings`): `<Icon
 	## name="retry" />` → `<Icon name={Retry} />`, `mode: "payment"` → `mode: Payment`.
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, Pairs, DragPairs, Tags]
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, RouteModules, Pairs, DragPairs, Tags]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -585,6 +590,12 @@ checks_in = |look, shorthands, names| {
 			Loosely(loose) => names.api.keep_if(|each| loose.text.contains("Api.${each.old}"))
 		}
 	renamed = if (old_api.is_empty()) "Api.<method>_api_<path> is Api.<method>_<path>" else Str.join_with(old_api.map(|each| "Api.${each.old} is Api.${each.new}"), ", ")
+	# Where an import of a route's module by its old name (D-246) is looked for.
+	route_text =
+		match look {
+			Line(line) => line.code
+			Loosely(loose) => loose.text
+		}
 	# A list of pairs given where a list of records is taken now (D-216): read from the whole module
 	# (`pair_findings`, which says each at its line), so a line finds none; loosely, a call or field
 	# that takes one, and a pair.
@@ -668,6 +679,7 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["client_id!: |{}|", "client_secret!: |{}|", "app_secret!: |{}|", "cookie_domain!: |{}|", "key!: |{}|", "smtp_url!: |{}|", "headers!: |{}|", "keys!: |{}|", "bot_token!: |{}|", "app_token!: |{}|", "signing_secret!: |{}|", "secret_key!: |{}|", "webhook_secret!: |{}|"]), said: "a function an option takes with no arguments is written || now (D-214): client_id!: || Env.var!(\"ACME_ID\") ?? \"\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: names.old_transaction and anywhere(["Db.transaction!("]), said: "Db.transaction! takes a function of no arguments now (D-214): Db.transaction!(|| { … })", rewrite: Some(Transaction) },
 		{ since: "2026.12.02", found: !old_api.is_empty(), said: "${renamed} now (D-215): an endpoint's name in Api leaves out a leading api/", rewrite: Some(ApiNames) },
+		{ since: "2026.12.10", found: !old_route_imports(route_text).is_empty(), said: "a module rocx writes from a route file is named Route_ and its old name now (D-246), so it never takes the name of a module its file imports: import ../Generated/Route_ApiShoutServer and call Route_ApiShoutServer.post!, where it was ApiShoutServer", rewrite: Some(RouteModules) },
 		{ since: "2026.12.08", found: old_actor_method(look), said: "Actor.Method takes the kind, the app's context, the input and the reply now (D-237): the key and the state are the kind's own, from its initial's type. Write initial : Str -> State in the kind, Method(kind, input, reply) : Actor.Method(kind, Acme.Context, input, reply) once in a module named after the app, and add : Acme.Method(Carts, Str, U64) where it was Actor.Method(Carts, {}, Str, Carts.State, Str, U64)", rewrite: None },
 		{ since: "2026.12.02", found: anywhere(["name = |{}| \""]), said: "an actor kind's name takes () now (D-214): name = || \"room\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["Auth.provider_route!(", "Auth.callback_route!(", "Auth.link_route!(", "Auth.dev_route!(", "Auth.app_route!("]), said: "the sign-in steps that let someone in are methods of the app's Auth.Steps now (D-211), made once with its providers and admit!: in Accounts, steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! }); a route file calls Accounts.steps.callback_route!(request, params.provider), Accounts.steps.provider_route!(request, params.provider), Accounts.steps.link_route!(request), Accounts.steps.dev_route!(request) or Accounts.steps.app_route!(request, params.step)", rewrite: None },
@@ -684,6 +696,53 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.11.30", found: given("Slack.plugin(", ["bot_token:", "app_token:", "signing_secret:"]), said: "Slack.plugin's credentials are functions now (D-177): the plugin reads SLACK_BOT_TOKEN, SLACK_APP_TOKEN and SLACK_SIGNING_SECRET, or calls bot_token!: || … (app_token!, signing_secret!) once as the server starts", rewrite: None },
 	]
 }
+
+## The route modules `text` imports by the names they had before D-246, each as its import names
+## it (`path`, from `Generated/` on), its name (`ApiShoutServer`), and whether it is imported under
+## another (`as …`): `import ../../Generated/ApiShoutServer`, where a module rocx writes from a
+## route file is `Route_ApiShoutServer` now. A module of `Generated/` (or of a mounted tree's folder
+## in it) named after more than a route file's kind (`…Page`, `…Server`, `…Layout`, `…Error`,
+## `…Middleware`, `…Mount`) is one of those: rocx writes nothing else there with such a name (a
+## tree's `Mount` is its own).
+old_route_imports : Str -> List({ path : Str, name : Str, aliased : Bool })
+old_route_imports = |text|
+	Text.lines(text).join_map(
+		|line| {
+			words = line.split_on(" ").keep_if(|word| !word.is_empty())
+			match words {
+				["import", target, .. as rest] => {
+					parts = target.split_on("/")
+					match parts.find_first_index(|part| part == "Generated") {
+						Ok(at) => {
+							name = parts.last() ?? ""
+							kinds = ["Page", "Server", "Layout", "Error", "Middleware", "Mount"]
+							routed = kinds.any(|kind| name.ends_with(kind) and name != kind)
+							if routed and !name.starts_with("Route_") and at + 1 < parts.len() {
+								[{ path: Str.join_with(parts.drop_first(at), "/"), name, aliased: rest.first() == Ok("as") }]
+							} else {
+								[]
+							}
+						}
+						Err(_) => []
+					}
+				}
+				_ => []
+			}
+		},
+	)
+
+## D-246's rewrite: each import of a route's module by its old name names the module as it is now,
+## and so do its uses (`ApiShoutServer.post!`, at a name's start) where it is imported as itself.
+route_module_edits : Module -> List(Edit)
+route_module_edits = |mod|
+	old_route_imports(Str.from_utf8_lossy(mod.code)).join_map(
+		|each| {
+			said = "${each.name} → Route_${each.name} (D-246)"
+			path = phrased(mod, { old: each.path, new: "${each.path.drop_suffix(each.name)}Route_${each.name}", said })
+			uses = if (each.aliased) [] else phrased(mod, { old: "${each.name}.", new: "Route_${each.name}.", said })
+			path.concat(uses)
+		},
+	)
 
 ## Whether `look` has an actor method's type as it was before D-237: `Actor.Method(` with six
 ## arguments (the kind, the context, the key, the state, the input and the reply), where it takes
@@ -1782,7 +1841,7 @@ fixed_rules = |source, reading, plan| {
 	api_wanted = if (mod.names.api.is_empty()) [] else [ApiNames]
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, Pairs, Tags] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, RouteModules, Pairs, Tags] {
 		# D-216's messages name the lists found, so Pairs is tried wherever something is found.
 		if wanted.contains(rewrite) or api_wanted.contains(rewrite) or rewrite == Pairs {
 			made = rewritten(rewrite, mod)
@@ -1856,6 +1915,7 @@ rewritten = |rewrite, mod| {
 		Transaction => { edits: transactions(mod), needs: [] }
 		Phrases => { edits: phrases.join_map(|phrase| phrased(mod, phrase)), needs: [] }
 		ApiNames => { edits: mod.names.api.join_map(|each| phrased(mod, { old: "Api.${each.old}", new: "Api.${each.new}", said: "Api.${each.old} → Api.${each.new} (D-215)" })), needs: [] }
+		RouteModules => { edits: route_module_edits(mod), needs: [] }
 		Pairs => { edits: pairs_rewritten(mod), needs: [] }
 		Tags => { edits: tag_findings(mod.code, mod.raw, markup_of(Str.from_utf8_lossy(mod.raw), mod.reading.rocx), mod.names).join_map(|found| found.edits), needs: [] }
 	}
@@ -3138,6 +3198,14 @@ expect Retired.problems("a = Api.get_api_space({}).read!()\nb = Api.post_api_con
 expect Retired.fixed("a = Api.get_api_space({}).read!()\n", { ..roc, api: [{ old: "get_api_space", new: "get_space" }] }, aims_all).text == "a = Api.get_space({}).read!()\n"
 expect Retired.fixed("a = Api.get_api_tasks_id({ id }).read!()\nb = Api.post_api_tasks({}).send!(x)\nc = Api.get_api_tasks_id_tags({ id })\n", an_api, aims_all).text == "a = Api.get_tasks_id({ id }).read!()\nb = Api.post_tasks({}).send!(x)\nc = Api.get_api_tasks_id_tags({ id })\n"
 expect Retired.fixed("<a href={Endpoint.url_of(Api.post_api_tasks({}))}>Add</a>\n", { ..an_api, rocx: Bool.True }, aims_all).text == "<a href={Endpoint.url_of(Api.post_tasks({}))}>Add</a>\n"
+
+# D-246: a route's module is Route_ and its old name; an import of one by its old name is said, at
+# its line, and --fix names it as it is now, and its uses where it is imported as itself. Api, a
+# mounted tree's Mount and a module already Route_'s are left.
+old_routes = "import pf.Endpoint\nimport ../../../Generated/Api\nimport ../../../Generated/ApiShoutServer\nimport ../Generated/AdminHello/RootPage as Home\nimport ../../Generated/Mount\nimport ../Generated/Route_RootLayout\n\nshout = Endpoint.bind(Api.post_shout({}), |r, c, b| ApiShoutServer.post!({ request: r, params: {}, context: c, body: b }))\nmine = MyApiShoutServer.post!\nsaid = \"ApiShoutServer.post!\"\nhome = Home.view!\n"
+expect Retired.problems(old_routes, roc).map(|found| found.line) == [3, 4]
+expect Retired.fixed(old_routes, roc, aims_all).text == "import pf.Endpoint\nimport ../../../Generated/Api\nimport ../../../Generated/Route_ApiShoutServer\nimport ../Generated/AdminHello/Route_RootPage as Home\nimport ../../Generated/Mount\nimport ../Generated/Route_RootLayout\n\nshout = Endpoint.bind(Api.post_shout({}), |r, c, b| Route_ApiShoutServer.post!({ request: r, params: {}, context: c, body: b }))\nmine = MyApiShoutServer.post!\nsaid = \"ApiShoutServer.post!\"\nhome = Home.view!\n"
+expect Retired.problems("import ../Generated/Route_ApiShoutServer\nimport ../Generated/Paths\nimport ../Generated/Mount\n", roc).is_empty()
 
 # A list of pairs where a list of records is taken (D-216): each call and field, said and rewritten.
 expect Retired.problems("x = search.set!([(\"days\", \"30\")])\n", roc).map(|found| found.line) == [1]
