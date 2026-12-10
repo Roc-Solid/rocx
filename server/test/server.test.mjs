@@ -774,7 +774,7 @@ test("bytes: a body is the bytes as they came (16 MiB of them at most), read as 
 	assert.equal(await until(async () => (await live()) === baseline), true, `the bodies, each way, were let go of: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
 });
 
-test("compression (D-245): a page or a JSON answer of 1 KiB or more goes in the coding the request takes best, saying it depends on that (Vary), its ETag weak; a smaller one, another type, one in a coding of its own and a HEAD go as they are", { skip }, async () => {
+test("compression (D-245): a page or a JSON answer of 1 KiB or more goes in the coding the request takes best, saying it depends on that (Vary), with a tag of its own the app reads back as its own; a HEAD and a 304 say what its 200 would; a smaller one, another type, one in a coding of its own, one the app leaves as it is and one another site asks for go as they are", { skip }, async () => {
 	const page = "/compress?size=4000";
 	const plain = await raw(page, { "accept-encoding": "identity" });
 	assert.equal(plain.status, 200);
@@ -807,20 +807,48 @@ test("compression (D-245): a page or a JSON answer of 1 KiB or more goes in the 
 	assert.deepEqual([at.headers["content-encoding"], at.headers.vary], ["br", "accept-encoding"], "1 KiB");
 	const under = await raw("/compress?size=1023&type=text/plain", { "accept-encoding": "br" });
 	assert.deepEqual([under.headers["content-encoding"], under.headers.vary, under.body.length], [undefined, undefined, 1023], "a byte less");
-	// The app's ETag describes the bytes it made: the compressed ones' is weak.
-	const tagged = await raw("/compress?size=4000&etag=%22v1%22", { "accept-encoding": "br" });
-	assert.deepEqual([tagged.headers["content-encoding"], tagged.headers.etag], ["br", 'W/"v1"']);
-	assert.equal((await raw("/compress?size=4000&etag=%22v1%22", { "accept-encoding": "identity" })).headers.etag, '"v1"', "as it is: the app's own");
+	// The app's ETag tags the bytes it made: the compressed ones get a tag of their own, the
+	// coding's name after the app's, which the app reads back as its own in a request's
+	// If-None-Match and If-Match (`x-if-none-match` and `x-if-match` are what it read).
+	const tagged = "/compress?size=4000&etag=%22v1%22";
+	const brTagged = await raw(tagged, { "accept-encoding": "br" });
+	assert.deepEqual([brTagged.headers["content-encoding"], brTagged.headers.etag], ["br", '"v1-br"']);
+	assert.equal((await raw(tagged, { "accept-encoding": "gzip" })).headers.etag, '"v1-gz"');
+	assert.equal((await raw(tagged, { "accept-encoding": "identity" })).headers.etag, '"v1"', "as it is: the app's own");
+	// The copy held is still good: a 304 with its tag, and Vary, as its 200 had (RFC 9110, 15.4.5).
+	const held = await raw(tagged, { "accept-encoding": "br", "if-none-match": '"v1-br"' });
+	assert.deepEqual([held.status, held.headers.etag, held.headers.vary, held.headers["x-if-none-match"], held.body.length], [304, '"v1-br"', "accept-encoding", '"v1"', 0]);
+	const heldPlain = await raw(tagged, { "accept-encoding": "identity", "if-none-match": '"v1"' });
+	assert.deepEqual([heldPlain.status, heldPlain.headers.etag, heldPlain.headers.vary], [304, '"v1"', undefined], "the copy as it is: the app's 304");
+	const stale = await raw(tagged, { "accept-encoding": "br", "if-none-match": 'W/"v0-gz", "v2"' });
+	assert.deepEqual([stale.status, stale.headers["content-encoding"], stale.headers.etag, stale.headers["x-if-none-match"]], [200, "br", '"v1-br"', 'W/"v0", "v2"'], "another version's");
+	// If-Match compares strongly: the copy's tag names the app's.
+	const matched = await raw(tagged, { "accept-encoding": "br", "if-match": '"v1-br"' });
+	assert.deepEqual([matched.status, matched.headers["x-if-match"]], [200, '"v1"']);
+	const missed = await raw(tagged, { "accept-encoding": "br", "if-match": '"v0-br"' });
+	assert.deepEqual([missed.status, missed.headers["x-if-match"]], [412, '"v0"']);
+	// A HEAD says what its GET would: its coding, Vary and tag, with no body.
+	const head = await raw(tagged, { "accept-encoding": "br" }, { method: "HEAD" });
+	assert.deepEqual([head.status, head.headers["content-encoding"], head.headers.vary, head.headers.etag, head.body.length], [200, "br", "accept-encoding", '"v1-br"', 0]);
+	const smallHead = await raw("/compress?size=1023&type=text/plain&etag=%22v1%22", { "accept-encoding": "br" }, { method: "HEAD" });
+	assert.deepEqual([smallHead.headers["content-encoding"], smallHead.headers.vary, smallHead.headers.etag], [undefined, undefined, '"v1"'], "a small body's GET goes as it is");
 	// Never compressed.
 	for (const [path, why] of [
 		["/compress?size=4000&type=image/png", "a type that doesn't compress"],
 		["/compress?size=4000&type=text/plain&coding=aes128gcm", "in a coding of its own"],
+		["/compress?size=4000&type=text/plain&cache=private,%20no-transform", "the app's word to leave it as it is (Cache-Control: no-transform)"],
 	]) {
 		const answer = await raw(path, { "accept-encoding": "br, gzip" });
 		assert.deepEqual([answer.headers["content-encoding"] ?? "", answer.headers.vary, answer.body.length], [path.includes("coding=") ? "aes128gcm" : "", undefined, 4000], why);
 	}
-	const head = await raw(page, { "accept-encoding": "br" }, { method: "HEAD" });
-	assert.deepEqual([head.status, head.headers["content-encoding"], head.headers.vary, head.body.length], [200, undefined, undefined, 0], "a HEAD: no body, nothing to compress");
+	// Another site's request (BREACH: a page with a secret, reflecting what the request says, would
+	// give the secret away by its compressed length): as it is, saying it could have been otherwise.
+	// The site's own, and one a person typed in or opened from a bookmark, compressed.
+	const crossSite = await raw(page, { "accept-encoding": "br, gzip", "sec-fetch-site": "cross-site" });
+	assert.deepEqual([crossSite.headers["content-encoding"], crossSite.headers.vary, crossSite.body.toString()], [undefined, "accept-encoding", html]);
+	for (const site of ["same-origin", "same-site", "none"]) {
+		assert.equal((await raw(page, { "accept-encoding": "br", "sec-fetch-site": site })).headers["content-encoding"], "br", site);
+	}
 	// A stream of events goes as each is made, never compressed: its first event (2 KB) comes while
 	// the stream is still open (the second follows 300 ms later).
 	const stream = await new Promise((resolve, reject) => {
@@ -4303,6 +4331,8 @@ test("pages of components: HEAD isn't rendered: the answer's status and headers,
 	assert.equal(head.headers.get("content-type"), "text/html; charset=utf-8");
 	assert.equal(head.headers.get("x-page"), "yes");
 	assert.equal(await head.text(), "");
+	// Compressed as a page of 1 KiB or more is (D-245): it isn't rendered, so its length isn't known.
+	assert.deepEqual([head.headers.get("content-encoding"), head.headers.get("vary")], ["gzip", "accept-encoding"], "fetch takes gzip");
 	const crashing = await get("/page-crash", { method: "HEAD" });
 	assert.equal(crashing.status, 200, "a page that would crash, not rendered");
 	assert.equal((await get("/page-crash")).status, 500, "the same page, rendered");

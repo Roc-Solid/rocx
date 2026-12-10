@@ -76,10 +76,14 @@ view! = |_|
 					<strong>Compression.</strong> A page or a JSON answer of 1 KiB or more is compressed as it is
 					sent, brotli for a browser that takes it and gzip for one that takes only gzip, with
 					<code>vary: accept-encoding</code>: the front page of this site, 40 KB of HTML, goes as 7 KB,
-					in about 0.2 ms. Smaller answers, images, a stream of events and a HEAD go as they are. An
-					<code>ETag</code> your answer sets is made weak (<code>W/"v1"</code>) when its body is
-					compressed, so compare one that comes back in <code>If-None-Match</code> without its
-					<code>W/</code>. A plugin's files are compressed once, as the server starts.
+					in about 0.2 ms. Smaller answers, images and a stream of events go as they are. So does
+					every answer to a request another site sent (<code>sec-fetch-site: cross-site</code>), since
+					a page with a secret that repeats what the request says would give the secret away by its
+					length (BREACH). To send an answer as it is, give it
+					<code>cache-control: no-transform</code>. A compressed body gets an <code>ETag</code> of its
+					own (<code>"v1-br"</code> for your <code>"v1"</code>), and your app reads its own tag back
+					in <code>If-None-Match</code> and <code>If-Match</code>, so compare tags as you made them. A
+					plugin's files are compressed once, as the server starts.
 				</li>
 				<li>
 					<strong>Proxies.</strong> Outgoing requests use <code>HTTPS_PROXY</code> or

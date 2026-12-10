@@ -2312,22 +2312,37 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   (D-225, D-229).
 - **Compression** (D-245). A page or a JSON answer of 1 KiB or more is compressed as it is sent,
   for a request that takes it: brotli at quality 5 (the docs site's 39.6 KB front page in about
-  0.2 ms, to 7.1 KB), else gzip at level 6 (7.5 KB), on tokio's blocking pool. Below 1 KiB an answer
-  and its headers fit in one TCP segment either way. It says `vary: accept-encoding` whether it went
-  compressed or not, and an `ETag` the app gave it is made weak (`"v1"` to `W/"v1"`), since the
-  bytes are no longer the ones it tagged: compare tags weakly (`W/` aside), as `If-None-Match`
-  does. Any text type compresses (`text/*` but `text/event-stream`), JSON, JavaScript, XML (and
-  every `+json` and `+xml` type), SVG, wasm, TTF and OTF; a body of another type, or none, goes as
-  it is. So do an answer with a `Content-Encoding` of its own, a part (206, `Content-Range`) or one
-  that says it takes ranges (`Accept-Ranges`), a 204 or 304, a HEAD (it has no body), a stream of
-  events, a forwarded answer and a stored object. A plugin's file is compressed once, as the
-  server starts (Plugins, "Files and scripts"). Under `--dev` all of it is as in a deploy: a page
-  gets the reload script, then is compressed.
+  0.2 ms, to 7.1 KB), else gzip at level 6 (7.5 KB); up to 16 KiB on the thread that answers, above
+  on tokio's blocking pool. Below 1 KiB an answer and its headers fit in one TCP segment either way.
+  It says `vary: accept-encoding` whether it went compressed or not. Any text type compresses
+  (`text/*` but `text/event-stream`), JSON, JavaScript, XML (and every `+json` and `+xml` type),
+  SVG, wasm, TTF and OTF; a body of another type, or none, goes as it is. So do an answer with a
+  `Content-Encoding` of its own, a part (206, `Content-Range`) or one that says it takes ranges
+  (`Accept-Ranges`), a 204 or 304, a stream of events, a forwarded answer and a stored object. A
+  plugin's file is compressed once, as the server starts (Plugins, "Files and scripts"). Under
+  `--dev` all of it is as in a deploy: a page gets the reload script, then is compressed.
   `Accept-Encoding` is read as RFC 9110 has it: the coding it weighs highest above zero (its own
   `q`, else `*`'s), brotli between equals; the body as it is when the request weighs `identity`
   (or `*`) higher, or takes neither coding (`gzip;q=0, br;q=0`). Browsers take brotli over HTTPS
   and from `localhost`; Node's `fetch` over HTTP, a browser over plain HTTP to another host and
   the phones' dev client take gzip.
+  - **Secrets (BREACH).** A page that has a secret (a token, an address) and repeats what the
+    request says (a search) gives the secret away by its compressed length, to a site that sends
+    the browser guesses and watches how long the answers are. So a request another site sent
+    (`sec-fetch-site: cross-site`, which every browser in use sends) is answered as it is; the
+    site's own requests, and a page a person types in or opens from a bookmark, compressed. Not
+    covered: a browser too old to say, guesses from another subdomain of the site (`same-site`),
+    and a page's script that sends on, in its own request, what a link from another site put in
+    the address. To send any answer as it is, give it `cache-control: no-transform` (with
+    whatever else it says: `private, no-transform`), or make the secret new on each answer. A link
+    from another site opens its first page uncompressed.
+  - **ETags.** The compressed bytes get a tag of their own, the app's with the coding's name after
+    it (`"v1"` as `"v1-br"` or `"v1-gz"`, `W/"v1"` as `W/"v1-br"`), and the app never sees it: in
+    a request's `If-None-Match` and `If-Match` the server writes the app's tag back (`"v1-br"` as
+    `"v1"`), so the app compares the tags it made, weakly or strongly, and its 304 goes with the
+    tag and `Vary` of the copy the browser holds. A HEAD gets the headers its GET would (a page,
+    which a HEAD doesn't render, as one of 1 KiB or more). An app's own tag that ends in `-br` or
+    `-gz` reads without it: make tags of a hash or a version number.
 - **`--max-body`** (D-056): 16 MiB unless it, or `MAX_BODY`, says otherwise: a number of bytes, or
   of KiB, MiB or GiB (`64MiB`). 0 or anything unreadable stops the server. The host reads a body
   whole before Roc runs, so this is the most any request holds in memory. A body past it is a 413,

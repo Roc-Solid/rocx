@@ -301,19 +301,37 @@ route! = |request, context| {
 		(Post, "/bytes/sha") => text(200, "${request.body.len().to_str()} ${Sha256.hex(request.body)}")
 		(_, "/bytes/counting") => Server.response({ type: "application/octet-stream", body: Bytes(counting(number(request.query, "size"))) })
 		# ---- Compression (D-245): `size` bytes of text of `type` (a page's, unless it says), with an
-		# ETag (`etag`) or a coding of its own (`coding`) when asked; and a stream of large events ----
+		# ETag (`etag`), a coding of its own (`coding`) or a Cache-Control (`cache`) when asked; 304
+		# when the request holds the tag, 412 when its If-Match names another, and the tags it named
+		# as the app read them (`x-if-none-match`, `x-if-match`); and a stream of large events ----
 		(_, "/compress") => {
 			type = param(request.query, "type")
 			etag = param(request.query, "etag")
 			coding = param(request.query, "coding")
+			cache = param(request.query, "cache")
 			size = number(request.query, "size")
-			Server.response(
-				{
-					type: if (type.is_empty()) "text/html; charset=utf-8" else type,
-					headers: (if (etag.is_empty()) [] else [{ name: "etag", value: etag }]).concat(if (coding.is_empty()) [] else [{ name: "content-encoding", value: coding }]),
-					body: Text(if (type.is_empty()) "<!doctype html><html><body><p>${prose(size)}</p></body></html>" else prose(size)),
-				},
-			)
+			named = |tags| !etag.is_empty() and tags.split_on(",").any(|each| each.trim() == etag or each.trim() == "W/${etag}")
+			held = Server.header(request, "if-none-match") ?? ""
+			read = [("if-none-match", held), ("if-match", Server.header(request, "if-match") ?? "")]
+				.keep_if(|(_, said)| !said.is_empty())
+				.map(|(name, said)| { name: "x-${name}", value: said })
+			tagged = if (etag.is_empty()) [] else [{ name: "etag", value: etag }]
+			own = (if (coding.is_empty()) [] else [{ name: "content-encoding", value: coding }]).concat(if (cache.is_empty()) [] else [{ name: "cache-control", value: cache }])
+			match Server.header(request, "if-match") {
+				Ok(asked) if !named(asked) => Server.response({ status: 412, headers: read })
+				_ =>
+					if named(held) {
+						Server.response({ status: 304, headers: tagged.concat(read) })
+					} else {
+						Server.response(
+							{
+								type: if (type.is_empty()) "text/html; charset=utf-8" else type,
+								headers: tagged.concat(own).concat(read),
+								body: Text(if (type.is_empty()) "<!doctype html><html><body><p>${prose(size)}</p></body></html>" else prose(size)),
+							},
+						)
+					}
+			}
 		}
 		(Get, "/compress/events") =>
 			Server.events(

@@ -1016,20 +1016,24 @@ async fn read_body(mut body: Incoming, max: usize) -> Result<Bytes, Refused> {
 async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String) -> Response<Body> {
     let method = request.method().clone();
     let target = target(request.uri());
-    let accepted = compression::accepted(request.headers());
+    // What the request says of how the answer may be sent (`compression::answered`), read before
+    // its body is.
+    let client = compression::Client::of(request.headers(), request.uri().path());
     // Under --dev a crash answers a browser's page with a page (`dev::crash_page`), which reloads.
     let wants_html = request
         .headers()
         .get(hyper::header::ACCEPT)
         .is_some_and(|accept| accept.to_str().is_ok_and(|accept| accept.contains("text/html")));
     // `x-rocx-channel` and `x-rocx-tab` are the host's own, on its requests about a channel
-    // (`channels`): never passed on from anyone else.
+    // (`channels`): never passed on from anyone else. The tags of answers the host sent compressed
+    // are the app's own again (`compression::untagged`).
     let headers: String = request
         .headers()
         .iter()
         .filter(|(name, _)| !matches!(name.as_str(), "x-rocx-channel" | "x-rocx-tab"))
         .map(|(name, value)| {
-            format!("{}: {}\n", name.as_str(), String::from_utf8_lossy(value.as_bytes()))
+            let value = compression::untagged(name, &String::from_utf8_lossy(value.as_bytes()));
+            format!("{}: {value}\n", name.as_str())
         })
         .collect();
     // Read up to the limit, and refused as it passes it (`read_body`).
@@ -1075,9 +1079,11 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
             }
             // A page of components: rendered for GET (and any other method), with the status it
             // set (`<HttpStatusCode>`); not for HEAD, which gets the answer's status and headers.
+            let mut unrendered = false;
             if let Some(page) = answer.page.take() {
                 if answering.method == "HEAD" {
                     roc::drop_page(page);
+                    unrendered = true;
                 } else {
                     match render::render_page(page)? {
                         render::Rendered::Page(body) => {
@@ -1099,14 +1105,14 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
                 }
             }
             hosted::trace_answered(answer.status);
-            Ok::<_, roc::Crash>(answer)
+            Ok::<_, roc::Crash>((answer, unrendered))
         })
     })
     .await;
     let took = started.elapsed();
 
-    let answer = match answered {
-        Ok(Ok(answer)) => answer,
+    let (answer, unrendered) = match answered {
+        Ok(Ok(answered)) => answered,
         Ok(Err(crash)) => {
             logging::error(
                 "rocx server: Roc crashed",
@@ -1194,10 +1200,15 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
     let server_timing =
         format!("roc;desc=\"answered by Roc, natively\";dur={:.2}", took.as_secs_f64() * 1000.0);
     builder = builder.header("server-timing", server_timing);
-    // A HEAD has no body to send, nor to compress: its answer is the GET's status and headers as
-    // Roc gave them.
+    // A HEAD has no body to send, nor to compress: its answer is the GET's status and headers, as
+    // the GET's would be sent (of its body's length, or a page's, which isn't rendered).
     if method == Method::HEAD {
-        return builder.body(Full::new(Bytes::new()).boxed()).unwrap();
+        let length =
+            (!unrendered).then(|| answer.bytes.as_ref().map_or(answer.body.len(), Vec::len));
+        let head = builder.body(Bytes::new()).unwrap();
+        return compression::answered(head, &client, compression::Sending::Head(length))
+            .await
+            .map(|body| Full::new(body).boxed());
     }
     let body = match answer.bytes {
         Some(bytes) => Bytes::from(bytes),
@@ -1209,7 +1220,9 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
         None => Bytes::from(answer.body),
     };
     let whole = builder.body(body).unwrap();
-    compression::answered(whole, &accepted).await.map(|body| Full::new(body).boxed())
+    compression::answered(whole, &client, compression::Sending::Whole)
+        .await
+        .map(|body| Full::new(body).boxed())
 }
 
 /// What a request asks of a stored object's answer: a range, and whether it has a copy already.

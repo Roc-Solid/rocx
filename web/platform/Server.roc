@@ -159,7 +159,12 @@ Server := [].{
 	## - `headers`: the rest, each `{ name, value }`: `[]`;
 	## - `body`: `Text` (HTML, JSON, why it refused) or `Bytes` (an image, a file): `Text("")`. The
 	##   server compresses one of 1 KiB or more whose type compresses (text, JSON, JavaScript, SVG…)
-	##   for a client that takes brotli or gzip, and makes an `etag` in `headers` weak then (D-245).
+	##   for a client that takes brotli or gzip (D-245), but not for a request another site sent
+	##   (`sec-fetch-site: cross-site`): a page with a secret that repeats what the request says
+	##   would give the secret away by its length (BREACH). A `cache-control` with `no-transform` in
+	##   `headers` sends the body as it is. An `etag` in `headers` goes with the coding's name after
+	##   it (`"v1-br"`), and comes back in a request's `if-none-match` and `if-match` as the app made
+	##   it (`"v1"`).
 	ResponseInit := {
 		status : U16 ?? 200,
 		type : Str ?? "",

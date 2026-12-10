@@ -24,9 +24,9 @@ bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10.4"
 corosensei = { version = "0.3", default-features = false, features = ["unwind"] }
+deadpool-postgres = { version = "0.14", optional = true }
 # Gzip, for a client that takes no brotli (D-245): on miniz_oxide, in Rust, as `png` has it already.
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
-deadpool-postgres = { version = "0.14", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "client", "http1"] }

@@ -9,6 +9,7 @@
 
 use crate::compression::{self, Coding, Effort};
 use crate::http::Body;
+use crate::logging;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::header::{
@@ -46,15 +47,27 @@ fn tag_of(prefix: &str, bytes: &[u8]) -> String {
 }
 
 /// `body`'s copies in each coding, where it compresses and the copy is smaller (as `rocx build`
-/// keeps a release file's), at the encoders' best: they are made once and sent many times.
-fn copies(content_type: &str, body: &[u8]) -> Vec<Copy> {
+/// keeps a release file's), at the encoders' best: they are made once and sent many times. One the
+/// encoder fails to make is warned of (the file at `url` goes without it).
+fn copies(url: &str, content_type: &str, body: &[u8]) -> Vec<Copy> {
     if !compression::compressible(content_type) {
         return Vec::new();
     }
     Coding::BEST_FIRST
         .into_iter()
         .filter_map(|coding| {
-            let compressed = compression::compress(coding, body, Effort::Best)?;
+            let compressed = compression::compress(coding, body, Effort::Best)
+                .inspect_err(|error| {
+                    logging::warn(
+                        "rocx server: a plugin's file couldn't be compressed, and is sent as it is",
+                        &[
+                            ("path", url.into()),
+                            ("coding", coding.names()[0].into()),
+                            ("error", error.to_string().into()),
+                        ],
+                    )
+                })
+                .ok()?;
             (compressed.len() < body.len()).then(|| Copy {
                 coding,
                 etag: tag_of(&format!("{}-", coding.short()), &compressed),
@@ -71,7 +84,7 @@ static SCRIPTS: LazyLock<RwLock<Vec<String>>> = LazyLock::new(|| RwLock::new(Vec
 /// with its copies (`copies`), made now.
 pub fn add(url: String, content_type: String, body: Vec<u8>) {
     let etag = tag_of("", &body);
-    let copies = copies(&content_type, &body);
+    let copies = copies(&url, &content_type, &body);
     let mut files = FILES.write().unwrap_or_else(|poisoned| poisoned.into_inner());
     files.retain(|file| file.url != url);
     files.push(File { url, content_type, body: Bytes::from(body), etag, copies });

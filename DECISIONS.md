@@ -16363,44 +16363,90 @@ A 1.2 MB JSON export takes 2.8 ms at brotli 5 (to 12.7 KB) and 3.4 ms at gzip 6 
 *The smallest body compressed:* none (nginx's 20 bytes), 1 KiB (Express's `compression`, about
 Akamai's 860 bytes), or more.
 
-*Where an answer's ETag goes:* weak (`"v1"` to `W/"v1"`, as nginx does), or one of its own for
-each coding (`"v1-br"`, as Apache's mod_deflate does).
+*What a request from another site gets.* A page that has a secret (a token, an address) and
+repeats what the request says (a search) gives the secret away by its compressed length, to someone
+who can send the browser such requests from their own site and see how long the answers are on the
+wire (BREACH, 2013): a guess that matches the secret compresses smaller.
+1. Compressed, as any: the app masks its secrets (a new token each time) or opts out.
+2. As it is, when the browser says another site sent it (`Sec-Fetch-Site: cross-site`): such a
+   site can't send the guesses.
+3. As 2, but a person's click from another site (a top-level navigation the user made,
+   `Sec-Fetch-User: ?1`) compressed: one guess for each click.
+4. Compressed with padding of random length (Django's "Heal the BREACH"), which takes many more
+   guesses but leaves the attack open.
 
-**Choice.** 3, brotli 5 and gzip 6, 1 KiB, and a weak tag.
+*How an app says to leave an answer as it is.* `Cache-Control: no-transform`, which says that no
+one between the app and the client may change the body (RFC 9111, 5.2.2.6); `Content-Encoding:
+identity`, which RFC 9110 (8.4.1) says no answer sends; or a field of `Server.ResponseInit`.
+
+*Where an answer's ETag goes:* weak (`"v1"` to `W/"v1"`, as nginx does), which `If-Match` never
+meets (it compares strongly, RFC 9110 13.1.1), and the 304 for it isn't its 200's; or a tag of each
+coding's own (`"v1-br"`, as Apache's `mod_deflate` does), read back as the app's in the request
+that names it.
+
+*Where it is compressed:* on the thread that answers the request, or on tokio's blocking pool.
+Measured as the levels were (load 8 to 18), brotli 5 on the front page's text: 30 µs for 1 KiB,
+55 µs for 4 KiB, about 100 µs for 16 KiB and 300 µs for 64 KiB on the thread; handing a body to
+the pool and back added 10 to 40 µs up to 16 KiB, and a third or more of the time below 4 KiB.
+
+**Choice.** 3, brotli 5 and gzip 6, 1 KiB; a request from another site answered as it is (2);
+`Cache-Control: no-transform` to leave an answer as it is; a tag of each coding's own; and bodies
+up to 16 KiB compressed on the thread that answers, larger ones on the pool.
 
 - **Levels.** Brotli 5 is 7 to 8% smaller than 4 on the page and JSON, for 0.05 ms more; 6 is
-  about as small, later. Brotli's window is the body's size rounded up to a power of two, at least 2^17 and at
-  most 2^22 (4 MB): the default window costs its memory to set up for every answer, and below 2^17
-  quality 5 takes another matcher (brotli's H40 to H42), two to ten times as slow. Gzip 6 (zlib's
-  default) takes about as long as brotli 5 on the page, is 4% smaller than gzip 3, and as small as
-  9, sooner.
-  `miniz_oxide`: the host has it already (`png`'s), and gzip is what the few clients without brotli
-  get.
+  about as small, later. Brotli's window is the body's size rounded up to a power of two, at least
+  2^17 and at most 2^22 (4 MB): the default window costs its memory to set up for every answer,
+  and below 2^17 quality 5 takes another matcher (brotli's H40 to H42), two to ten times as slow.
+  Gzip 6 (zlib's default) takes about as long as brotli 5 on the page, is 4% smaller than gzip 3,
+  and as small as 9, sooner. `miniz_oxide`: the host has it already (`png`'s), and gzip is what
+  the few clients without brotli get.
 - **1 KiB** (`compression::SMALLEST`): below it an answer and its headers (about 300 bytes) fit in
   one TCP segment, compressed or not, so compressing saves bytes but no wait; a 622-byte answer
   saves 370 bytes for 21 µs.
-- **A weak tag.** The tag and its 304 are the app's (the host compares none for an answer of
-  Roc's); the compressed bytes mean what the app's did, which a weak tag says. It comes back in
-  `If-None-Match` as `W/"v1"`, which `If-None-Match` compares weakly (RFC 9110, 13.1.2), so an app
-  that compares that way answers 304 as before. A tag of each coding's own is one the app never
-  made, and its 304 would never meet it. Files and plugins' files, whose tags and 304s are the
-  host's, have a tag for each copy (`"br-…"`, `"gz-…"`).
+- **Another site's request as it is.** The default is secure, and the app needs to know nothing:
+  every browser in use says where a request comes from (Chrome 76, Firefox 90, Safari 16.4), and a
+  site's own requests carry no one else's guesses. 3 compresses more landing pages, but is a rule
+  for an attacker to study; 4 only slows the attack; 1 leaves every app to know BREACH.
+- **`no-transform`** is the header for exactly this, and any cache or proxy between honours it
+  too; `identity` isn't a coding an answer may name, and a field would be API for one switch.
+- **A tag of each coding's own.** The compressed bytes are other bytes, so they get another strong
+  tag (RFC 9110, 8.8.3), and the app never sees it: the host writes the app's tag back in a
+  request's `If-None-Match` and `If-Match` (`"v1-br"` as `"v1"`), so the app compares the tags it
+  made, by either comparison, and a write guarded by `If-Match` works on a compressed page's tag.
+  Its 304 gets the tag of the copy the request holds, and `Vary`, as the 200 had (RFC 9110,
+  15.4.5); a HEAD gets the headers its GET would. Files and plugins' files, whose tags and 304s
+  are the host's, have a tag for each copy (`"br-…"`, `"gz-…"`).
+- **16 KiB on the thread** (`compression::INLINE`): up to there compressing takes about 100 µs, as
+  long as tokio's guide says a task should run between two awaits, and the pool's handoff would be
+  a large share of it; above, a large answer would hold a thread every socket shares.
 
 **API.** No new API: `server/host/src/compression.rs`.
 - **What is compressed as it is sent** (`answered`): an answer of Roc's (`Text` or `Bytes`: a page,
   JSON, an endpoint's own answer) with a body of 1 KiB or more of a type that compresses: `text/*`
   but `text/event-stream`, JSON, JavaScript, XML, every `+json` and `+xml` type, SVG, wasm, TTF and
   OTF (what `rocx build` writes copies of, by type). Not: a body in a coding of its own
-  (`Content-Encoding`), a part (206, `Content-Range`) or one that says it takes ranges
-  (`Accept-Ranges` but `none`: a range of the compressed body is none of the app's), 1xx, 204 or
-  304, a HEAD (its page isn't rendered: no body to measure), a stream of events (`Server.events`,
-  `/rocx/live`, `--dev`'s `/__reload`), a forwarded answer or a stored object (sent as they come).
-  It runs on tokio's blocking pool: a large answer would otherwise hold a thread every socket
-  shares. Where it went compressed it has `content-encoding`, no `content-length` the app gave
-  (the body's own is sent) and its `etag` weak; where it is no smaller it goes as it is.
+  (`Content-Encoding`), one whose `Cache-Control` says `no-transform`, a part (206,
+  `Content-Range`) or one that says it takes ranges (`Accept-Ranges` but `none`: a range of the
+  compressed body is none of the app's), 1xx, 204 or 304, a stream of events (`Server.events`,
+  `/rocx/live`, `--dev`'s `/__reload`), a forwarded answer or a stored object (sent as they come),
+  nor any answer to a request with `Sec-Fetch-Site: cross-site`. Up to 16 KiB on the thread that
+  answers, above on tokio's blocking pool. Where it went compressed it has `content-encoding`, no
+  `content-length` the app gave (the body's own is sent) and its `etag` of its own (`"v1"` as
+  `"v1-br"`, `W/"v1"` as `W/"v1-gz"`); where it is no smaller it goes as it is. An encoder that
+  fails is logged as a warning, with the path, and the answer goes as it is.
+- **What the app reads**: a request's `If-None-Match` and `If-Match` with each tag of a coding's
+  own the app's again (`compression::untagged`).
+- **A HEAD** gets the headers its GET would (`Sending::Head`), with no body: `Vary`,
+  `content-encoding` and the tag, by the length of the body Roc made; a page, which a HEAD doesn't
+  render, as one of 1 KiB or more.
+- **A 304 of the app's** to a request that names a copy of a coding's own: the tag of the copy the
+  request takes best of those it holds, and `Vary`; any other 304 as the app made it.
 - **`Vary: Accept-Encoding`** on every answer that could have gone compressed, whether it did or
-  not (that header chose it), beside the app's own `Vary` unless it lists it or `*`; not on one
-  that couldn't (too small, its type, a HEAD), whose bytes don't depend on it.
+  not (that header chose it), another site's request's too, beside the app's own `Vary` unless it
+  lists it or `*`; not on one that couldn't (too small, its type, `no-transform`), whose bytes
+  don't depend on it. Not `Sec-Fetch-Site`: a shared cache may give the compressed copy to another
+  site's request, but holds no one's secrets (a private answer isn't stored there), and a browser
+  keeps its cache apart for each site a page is on.
 - **`Accept-Encoding`** (`chosen`, RFC 9110 12.5.3): the coding it weighs highest above zero (its
   own `q`, else `*`'s), brotli between equals; the body as it is when the request weighs
   `identity` (or `*`) higher than that coding, or takes neither (even with `identity;q=0`: a 406
@@ -16408,36 +16454,53 @@ each coding (`"v1-br"`, as Apache's mod_deflate does).
   release file's copies are chosen the same way now: `br;q=0.5, gzip` gets gzip, where it got
   brotli (D-229).
 - **Plugins' files** (`files::add`): compressed as the platform hands them over, as `rocx build`
-  compresses a release's (brotli 11 with a 4 MB window, gzip 9), each copy kept where smaller. The
-  request gets the copy it takes best, with an `ETag` of the copy's bytes after its coding's name
-  (`"br-…"`) and `Vary`; a HEAD, the length and coding its GET would get. packages/push's script
-  (6.6 KB, the largest a package has) takes 4.3 ms at brotli 11, and every package's files together
-  about 15 KB.
+  compresses a release's (brotli 11 with a 4 MB window, gzip 9), each copy kept where smaller (one
+  the encoder fails is a warning, with the file's path). The request gets the copy it takes best,
+  with an `ETag` of the copy's bytes after its coding's name (`"br-…"`) and `Vary`; a HEAD, the
+  length and coding its GET would get. packages/push's script (6.6 KB, the largest a package has)
+  takes 4.3 ms at brotli 11, and every package's files together about 15 KB. Another site's
+  request gets them compressed too: they hold no secrets.
 - **Under `--dev`** as in a deploy: a page gets the reload script, then is compressed. Static files
   under `--dev` still have no copies (D-225).
 
 **Why.** What a visitor waits for first is the document: the docs site's front page now fits a new
-connection's first flight. JSON goes as a sixth to a twentieth of its size. And nobody has to set up a
-proxy to compress.
+connection's first flight. JSON goes as a sixth to a twentieth of its size. And nobody has to set
+up a proxy to compress, nor learn BREACH to do it safely.
 
 **Costs.** Two crates in the server's host (`brotli`, which replaces the `brotli-decompressor` it
 had, and `flate2`; `miniz_oxide` was in it already for `png`). About 0.2 ms of a core for each
 40 KB page, 0.07 ms for a 12 KB JSON answer. A plugin's copies in memory beside it, and brotli 11
-at about 1.5 MB a second on each start (a plugin with a large file would start slower). An app's
-strong `ETag` sent weak when the body is compressed. `Vary` on more answers, which a shared cache
-keys by.
+at about 1.5 MB a second on each start (a plugin with a large file would start slower). `Vary` on
+more answers, which a shared cache keys by.
+- **BREACH, what is covered:** requests another site makes a browser send, which is how the attack
+  sends its guesses. **Not covered:** a browser too old to send `Sec-Fetch-Site`; guesses sent from
+  another subdomain of the site (`same-site`); and a page's script that sends on, in a request of
+  its own, what a link from another site put in the page's address. An app whose answer puts a
+  secret beside what a request says sends it with `Cache-Control: no-transform`, or makes the
+  secret new each time.
+- A link from another site (a search engine, an email) opens its first page uncompressed: the docs
+  site's front page is 39.6 KB rather than 7 KB on that one request; the pages after it are the
+  site's own requests.
+- An app's own tag that ends in `-br` or `-gz` reads without it when a request names it: a 304 is
+  missed, and an `If-Match` with it fails. Tags made of a hash or a version number never end so.
+- A HEAD of a page under 1 KiB says a coding its GET doesn't use (the page isn't rendered for a
+  HEAD, so its length isn't known).
 
 **Reversible:** yes: without `compression::answered` answers go as they are, and without
 `files::copies` plugins' files do.
 
 **Tests.** server/host's cargo tests (`compression`: `Accept-Encoding` with weights, `identity` and
 `*`; which types compress; `Vary` beside the app's; each coding at each effort decoding back; an
-answer compressed, or left as it is for each reason above); server/test/server.test.mjs: a page in
-each coding by the request's weights, none taken, no `Accept-Encoding`; JSON as `fetch` reads it;
-the line at 1024 bytes; `Vary`; the weak tag; a type and a coding of its own left alone; HEAD; a
-stream of 2 KB events sent as each is made, uncompressed; a plugin's file as it is and as each copy,
-each with its tag, 304 and HEAD; under `--dev` a page compressed with its reload script in it, and
-`/__reload` not.
+answer compressed, on the thread and on the pool, or left as it is for each reason above, another
+site's request and `no-transform` among them; the tags of each coding made and read back; a HEAD's
+headers; a 304's tag); server/test/server.test.mjs: a page in each coding by the request's weights,
+none taken, no `Accept-Encoding`; JSON as `fetch` reads it; the line at 1024 bytes; `Vary`; each
+coding's tag, a 304 for the copy held and for the copy as it is, `If-Match` met and missed by a
+copy's tag, as the app read them; a HEAD with the GET's coding, `Vary` and tag; a type, a coding of
+its own and `no-transform` left alone; another site's request as it is, the site's own compressed;
+a page's HEAD; a stream of 2 KB events sent as each is made, uncompressed; a plugin's file as it is
+and as each copy, each with its tag, 304 and HEAD; under `--dev` a page compressed with its reload
+script in it, and `/__reload` not.
 
 ## D-247 packages/intl's `Language.device_store!`: an app with no server settles on its language
 
