@@ -337,7 +337,7 @@ for (const database of databases) {
 				assert.equal(answer.status, 200, `${event.type}: ${answer.text}`);
 			}
 			const end = subscription.items.data[0].current_period_end * 1000;
-			assert.deepEqual(await account(client), { email: "eve@example.com", plan: "Pro", status: "active", until: new Date(end).toISOString().slice(0, 10), ending: false, customer: true, orders: [] });
+			assert.deepEqual(await account(client), { email: "eve@example.com", plan: "Pro", status: "active", ended: false, until: new Date(end).toISOString().slice(0, 10), ending: false, customer: true, orders: [] });
 			assert.deepEqual(await client.read("/api/pro"), { email: "eve@example.com" });
 			assert.equal((await client.get("/pro")).status, 200);
 			const [row] = await db.query(`select status, user_id, items, version from stripe_subscriptions where id = '${subscription.id}'`);
@@ -386,7 +386,8 @@ for (const database of databases) {
 			// Deleted: it has ended, the pro pages are closed, and a late update can't open them again.
 			const ended = stripe.update(subscription.id, { status: "canceled", canceled_at: t + 30, ended_at: t + 30 });
 			assert.equal((await deliver(stripe.event("customer.subscription.deleted", ended, { created: t + 30 }))).status, 200);
-			assert.equal((await account(client)).status, "canceled");
+			const over = await account(client);
+			assert.deepEqual([over.status, over.ended], ["canceled", true], "said as Stripe writes it, and ended");
 			assert.equal((await client.get("/pro")).location, "/?subscribe=1");
 			assert.equal((await deliver(stripe.event("customer.subscription.updated", resumed, { created: t + 40 }))).status, 200);
 			assert.equal((await account(client)).status, "canceled", "an ended subscription stays ended");

@@ -28,7 +28,7 @@ view! = |_| {
 	# The card and the invoices, as `GET /api/billing` says (asked of Stripe).
 	paid! = create_memo!(|| Api.get_billing({}).read!())
 	# A subscription that hasn't ended, which may be cancelled or kept.
-	live! = create_memo!(|| !me!().plan.is_empty() and me!().status != "canceled" and me!().status != "incomplete_expired")
+	live! = create_memo!(|| !me!().plan.is_empty() and !me!().ended)
 	keep = Api.post_billing_keep({})
 	keeping = use_submission!(keep)
 	cancel = Api.post_billing_cancel({})

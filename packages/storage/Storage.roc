@@ -282,12 +282,14 @@ answered! = |named, request| {
 	plain = |status, text| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(text) })
 	match Storage.from_url(Env.var!(named) ?? "") {
 		Ok(Kept(kept)) => {
+			# The method the link was made for, as signed (text), and read once as a method.
 			method = param(request.query, "method")
+			linked = Server.method_of(method)
 			key = param(request.query, "key")
 			expires = I64.from_str(param(request.query, "expires")) ?? 0
 			asked = if (request.method == Head) Get else request.method
 			expected = signed(secret!(kept), method, key, expires)
-			if key.is_empty() or method != Server.method_name(asked) or !Hmac.equal(expected.to_utf8(), param(request.query, "signature").to_utf8()) {
+			if key.is_empty() or linked != asked or !Hmac.equal(expected.to_utf8(), param(request.query, "signature").to_utf8()) {
 				plain(403, "This link isn't one the app made for this.")
 			} else if expires < Time.now_millis!() // 1000 {
 				plain(403, "This link has expired.")

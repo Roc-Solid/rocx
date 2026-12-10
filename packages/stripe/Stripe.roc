@@ -120,8 +120,8 @@ Stripe := [].{
 		id : Str,
 		user : Str,
 		customer : Str,
-		mode : [Payment, Subscription, Setup],
-		status : [Open, Complete, Expired],
+		mode : [Payment, Subscription, Setup, Other(Str)],
+		status : [Open, Complete, Expired, Other(Str)],
 		paid : Bool,
 		amount_total : I64,
 		currency : Str,
@@ -501,7 +501,7 @@ Stripe := [].{
 	paying = |given|
 		match given {
 			Active | Trialing | PastDue => Bool.True
-			_ => Bool.False
+			Incomplete | IncompleteExpired | Canceled | Unpaid | Paused | Other(_) => Bool.False
 		}
 
 	## Whether a subscription with this status has ended for good: canceled, or never paid.
@@ -509,7 +509,7 @@ Stripe := [].{
 	ended = |given|
 		match given {
 			Canceled | IncompleteExpired => Bool.True
-			_ => Bool.False
+			Incomplete | Trialing | Active | PastDue | Unpaid | Paused | Other(_) => Bool.False
 		}
 }
 
@@ -750,14 +750,16 @@ session_of! = |read| {
 		user: read.user,
 		customer: read.customer,
 		mode: match read.mode {
+			"payment" => Payment
 			"subscription" => Subscription
 			"setup" => Setup
-			_ => Payment
+			other => Other(other)
 		},
 		status: match read.status {
+			"open" => Open
 			"complete" => Complete
 			"expired" => Expired
-			_ => Open
+			other => Other(other)
 		},
 		paid: read.payment_status == "paid" or read.payment_status == "no_payment_required",
 		amount_total: read.amount_total,
