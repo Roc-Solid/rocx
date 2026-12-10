@@ -1,15 +1,19 @@
 //! Plugins' files (`Plugin.File`, D-050): handed to the host once, as the platform starts
-//! (`roc_host_plugin_file`), and served as they are, before anything else answers the request, the
-//! app's middleware among it, never through Roc. `GET` and `HEAD`, with the file's content type
-//! and an ETag of its bytes (304 when the request's `If-None-Match` has it); any other method, 405.
-//! And their scripts (`roc_host_page_scripts`), which every page the host renders loads
-//! (rocx-engine's `server::render`).
+//! (`roc_host_plugin_file`), and served before anything else answers the request, the app's
+//! middleware among it, never through Roc. `GET` and `HEAD`, with the file's content type and an
+//! ETag of its bytes (304 when the request's `If-None-Match` has it); any other method, 405. One
+//! that compresses is compressed as it is handed over, in brotli and gzip at their best, as
+//! `rocx build` compresses a release's files, and the copy the request takes best is sent, with a
+//! tag of its own (D-245). And their scripts (`roc_host_page_scripts`), which every page the host
+//! renders loads (rocx-engine's `server::render`).
 
+use crate::compression::{self, Coding, Effort};
 use crate::http::Body;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::header::{
-    ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, HeaderValue, IF_NONE_MATCH,
+    ALLOW, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, ETAG, HeaderValue,
+    IF_NONE_MATCH,
 };
 use hyper::{Method, Request, Response, StatusCode};
 use std::sync::{LazyLock, RwLock};
@@ -20,23 +24,57 @@ struct File {
     url: String,
     content_type: String,
     body: Bytes,
-    /// Its bytes' SHA-256, quoted, as `ETag` has it.
+    /// Its bytes' SHA-256, quoted, as `ETag` has it (`tag_of`).
     etag: String,
+    /// It compressed, in each coding where that is smaller, best first.
+    copies: Vec<Copy>,
+}
+
+/// A file compressed in a coding: its bytes, and their tag (`tag_of`, after the coding's name, as
+/// a release file's copy has: `"br-…"`).
+struct Copy {
+    coding: Coding,
+    body: Bytes,
+    etag: String,
+}
+
+/// An ETag of `bytes`: their SHA-256's first 16 bytes in hex, quoted, after `prefix`.
+fn tag_of(prefix: &str, bytes: &[u8]) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
+    let hex: String = digest.as_ref().iter().take(16).map(|byte| format!("{byte:02x}")).collect();
+    format!("\"{prefix}{hex}\"")
+}
+
+/// `body`'s copies in each coding, where it compresses and the copy is smaller (as `rocx build`
+/// keeps a release file's), at the encoders' best: they are made once and sent many times.
+fn copies(content_type: &str, body: &[u8]) -> Vec<Copy> {
+    if !compression::compressible(content_type) {
+        return Vec::new();
+    }
+    Coding::BEST_FIRST
+        .into_iter()
+        .filter_map(|coding| {
+            let compressed = compression::compress(coding, body, Effort::Best)?;
+            (compressed.len() < body.len()).then(|| Copy {
+                coding,
+                etag: tag_of(&format!("{}-", coding.short()), &compressed),
+                body: Bytes::from(compressed),
+            })
+        })
+        .collect()
 }
 
 static FILES: LazyLock<RwLock<Vec<File>>> = LazyLock::new(|| RwLock::new(Vec::new()));
 static SCRIPTS: LazyLock<RwLock<Vec<String>>> = LazyLock::new(|| RwLock::new(Vec::new()));
 
-/// Keeps a file to serve at `url` (one there already is replaced: the platform hands each once).
+/// Keeps a file to serve at `url` (one there already is replaced: the platform hands each once),
+/// with its copies (`copies`), made now.
 pub fn add(url: String, content_type: String, body: Vec<u8>) {
-    let digest = ring::digest::digest(&ring::digest::SHA256, &body);
-    let etag = format!(
-        "\"{}\"",
-        digest.as_ref().iter().take(16).map(|byte| format!("{byte:02x}")).collect::<String>()
-    );
+    let etag = tag_of("", &body);
+    let copies = copies(&content_type, &body);
     let mut files = FILES.write().unwrap_or_else(|poisoned| poisoned.into_inner());
     files.retain(|file| file.url != url);
-    files.push(File { url, content_type, body: Bytes::from(body), etag });
+    files.push(File { url, content_type, body: Bytes::from(body), etag, copies });
 }
 
 /// The scripts every page loads, by URL, in the plugins' order.
@@ -68,7 +106,9 @@ pub fn has(path: &str) -> bool {
         .any(|file| file.url == path)
 }
 
-/// The answer for a request at `path`, if a plugin has a file there.
+/// The answer for a request at `path`, if a plugin has a file there: the file, or the copy the
+/// request takes best (`compression::chosen`), saying that the answer depends on that (`Vary`)
+/// when the file has copies. A HEAD is answered the GET's headers, its length and coding.
 pub fn answer<B>(request: &Request<B>, path: &str, dev: bool) -> Option<Response<Body>> {
     let files = FILES.read().unwrap_or_else(|poisoned| poisoned.into_inner());
     let file = files.iter().find(|file| file.url == path)?;
@@ -83,33 +123,46 @@ pub fn answer<B>(request: &Request<B>, path: &str, dev: bool) -> Option<Response
             .insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
         return Some(refused);
     }
-    let etag = HeaderValue::from_str(&file.etag).ok()?;
+    let offered: Vec<Coding> = file.copies.iter().map(|copy| copy.coding).collect();
+    let copy = compression::chosen(&compression::accepted(request.headers()), &offered)
+        .and_then(|chosen| file.copies.iter().find(|copy| copy.coding == chosen));
+    let (sent, tag) = match copy {
+        Some(copy) => (&copy.body, &copy.etag),
+        None => (&file.body, &file.etag),
+    };
+    let etag = HeaderValue::from_str(tag).ok()?;
     let cache = HeaderValue::from_static(if dev { "no-store" } else { "no-cache" });
     let met = request
         .headers()
         .get_all(IF_NONE_MATCH)
         .iter()
         .filter_map(|value| value.to_str().ok())
-        .any(|given| crate::http::names_tag(given, &file.etag));
+        .any(|given| crate::http::names_tag(given, tag));
     let (status, body) = if met {
         (StatusCode::NOT_MODIFIED, Bytes::new())
     } else if method == Method::HEAD {
         (StatusCode::OK, Bytes::new())
     } else {
-        (StatusCode::OK, file.body.clone())
+        (StatusCode::OK, sent.clone())
     };
     let mut response = Response::new(Full::new(body).boxed());
     *response.status_mut() = status;
     let headers = response.headers_mut();
     headers.insert(ETAG, etag);
     headers.insert(CACHE_CONTROL, cache);
+    if !offered.is_empty() {
+        compression::vary(headers);
+    }
     if !met {
         headers.insert(
             CONTENT_TYPE,
             HeaderValue::from_str(&file.content_type)
                 .unwrap_or(HeaderValue::from_static("application/octet-stream")),
         );
-        headers.insert(CONTENT_LENGTH, HeaderValue::from(file.body.len()));
+        headers.insert(CONTENT_LENGTH, HeaderValue::from(sent.len()));
+        if let Some(copy) = copy {
+            headers.insert(CONTENT_ENCODING, copy.coding.header());
+        }
     }
     Some(response)
 }

@@ -157,8 +157,9 @@ Server := [].{
 	## - `type`: its `content-type` (`application/json`, `image/png`), sent before `headers`; `""`
 	##   sends none;
 	## - `headers`: the rest, each `{ name, value }`: `[]`;
-	## - `body`: `Text` (HTML, JSON, why it refused) or `Bytes`, sent as they are (an image, a file):
-	##   `Text("")`.
+	## - `body`: `Text` (HTML, JSON, why it refused) or `Bytes` (an image, a file): `Text("")`. The
+	##   server compresses one of 1 KiB or more whose type compresses (text, JSON, JavaScript, SVG…)
+	##   for a client that takes brotli or gzip, and makes an `etag` in `headers` weak then (D-245).
 	ResponseInit := {
 		status : U16 ?? 200,
 		type : Str ?? "",

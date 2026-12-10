@@ -70,13 +70,15 @@ Plugin := [].{
 	## its middleware never meet it. Without the flag the path is the app's, as any other.
 	Early : { method : Str, path : Str, under : List([Dev, Debug, Test]), answer! : Server.Request => Server.Response }
 
-	## A file the plugin serves as it is (a script, a service worker, an icon), its bytes embedded
+	## A file the plugin serves (a script, a service worker, an icon), its bytes embedded
 	## when the app is built (`import "static/sw.js" as sw : List(U8)`): at
 	## `/rocx/plugins/<plugin>/<path>`, or at `/<path>` when it is `at: Root`, for a file the web
 	## fixes the place of (a service worker, whose scope is where it is; `.well-known/…`). The host
 	## answers it before the app and its middleware, so an app's guard never blocks it: `GET` and
 	## `HEAD`, with `content_type` and an ETag of its bytes (304 when the browser has them); any
-	## other method, 405. `path` is relative (`push-sw.js`, `icons/bell.svg`).
+	## other method, 405. One whose type compresses is compressed once, as the server starts, and
+	## sent in brotli or gzip to a browser that takes it (D-245). `path` is relative (`push-sw.js`,
+	## `icons/bell.svg`).
 	File : { path : Str, at : [Plugin, Root], content_type : Str, body : List(U8) }
 
 	## A table: its SQL, applied once, recorded as `<plugin>/<name>`. `on` says which database it is

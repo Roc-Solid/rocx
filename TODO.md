@@ -60,13 +60,6 @@ and what is parked, with why.
     script (on load and on each `rocx:navigated`; not from middleware, which prefetches would
     count), anonymous ids joined to the user at sign-in. Open: cookieless by default or a cookie;
     our small script or posthog-js.
-- **What the server still sends uncompressed (D-225).** A release's files have brotli and gzip
-  copies now (D-229). Left, each a choice:
-  - Pages and JSON answers, made per request, so compressing them costs time on each (the docs
-    site's front page document is 39 KB): a deflate crate in server/host, a size below which it
-    isn't worth it, and never a stream of events.
-  - Plugins' files (`Plugin.File`, a package's page script), which the server holds in memory:
-    compressed once as it starts, by the same crate.
 - **Chat bots (D-153).** Telegram and Discord as packages with packages/chat's methods (Discord's
   slash commands need Ed25519, which packages/crypto doesn't check yet); buttons for an approval
   card; replies in a thread without a mention; more than one message answered at once (the

@@ -75,9 +75,10 @@ Host := [].{
 	actor_methods! : Str => {}
 
 	## A plugin's file (`Plugin.File`), given as the platform starts: the host answers `GET` and
-	## `HEAD` at `url` (`/rocx/plugins/push/push.js`, `/push-sw.js`) with `body`, as it is, its
-	## `content_type` and an ETag of its bytes, before the app (and its middleware) sees the request;
-	## any other method, 405.
+	## `HEAD` at `url` (`/rocx/plugins/push/push.js`, `/push-sw.js`) with `body`, or its brotli or
+	## gzip copy (made now, where its type compresses, D-245) for a request that takes it, its
+	## `content_type` and an ETag of what it sends, before the app (and its middleware) sees the
+	## request; any other method, 405.
 	plugin_file! : Str, Str, List(U8) => {}
 
 	## The plugins' scripts, a URL a line (`/rocx/plugins/audio/audio.js`), given as the platform

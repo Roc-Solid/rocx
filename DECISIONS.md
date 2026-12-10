@@ -14700,7 +14700,8 @@ under `rocx test` (`just examples`).
 ## D-225 A release's files have gzip copies, which the server sends
 
 **Status.** Changed by D-229 (2026-12-07: a brotli copy beside each gzip one, sent first to a
-browser that takes brotli).
+browser that takes brotli) and D-245 (2026-12-10: pages, JSON answers and plugins' files are
+compressed too, and a copy is chosen by the request's weights).
 
 The maintainer's answer to TODO.md's question (its option (a)): compress the files once, as the
 build is made, and send those.
@@ -15429,7 +15430,8 @@ suite (every page hydrated strictly, navigation in place); `just conformance --c
 
 ## D-229 A release's files have brotli copies too
 
-**Status.** Current (2026-12-07).
+**Status.** Changed by D-245 (2026-12-10: the copy the request weighs highest is sent, brotli's
+between equals).
 
 The maintainer's pick, with D-228: D-225 left brotli out for want of an encoder on every machine.
 
@@ -16308,6 +16310,134 @@ user's refused with the example's words, no session and no row; one and a new id
 verified address refused as `NoAddress`; the three refusals on the log as warnings, each with its
 subject, user and address. (Before it, as its code reads, the second signed in, and the example's
 `required_with` ended its session at the next request; the test wasn't run against that code.)
+
+## D-245 Pages, JSON answers and plugins' files are sent compressed
+
+**Status.** Current (2026-12-10).
+
+The maintainer approved both parts of TODO.md's item that D-225 left: what is made for each
+request, compressed as it is sent, and plugins' files, compressed once as the server starts.
+
+**Context.** A release's files have brotli and gzip copies (D-225, D-229), but nothing else was
+compressed. The docs site's front page is 39.6 KB of HTML: a new connection sends about 14 KB (ten
+segments) before it waits for the client, so the page took two round trips where compressed (7 KB)
+it fits in the first. A JSON list of a hundred records is 29.7 KB, 1.2 KB compressed. The deploy
+docs said a proxy in front could compress, which nginx and Caddy do only when told to. Plugins'
+files (`Plugin.File`: packages/push's script and service worker, consent's script) are in the
+server's memory, not in `dist/static`, so they had no copies.
+
+**Options.**
+
+*The codings.*
+1. Brotli alone, by the crate rocx's build already compresses with (`brotli`, D-229): every browser
+   asks for it over HTTPS and from `localhost`.
+2. Gzip alone (`flate2`): every client takes it, and brotli's edge is lost where most requests
+   come from.
+3. Both, the one the request takes best, as for a release's copies: brotli for browsers; gzip for
+   the rest (Node's `fetch` over HTTP, the phones' dev client, a script, a browser over plain HTTP
+   to another host than `localhost`).
+4. zstd as well: Chromium and Firefox take it, but its encoder for Rust is C's libzstd (`zstd`),
+   where the host's other codecs are Rust.
+
+*The encoders' levels*, measured on 2026-12-10 on an M-series Mac with other builds running (load
+8 to 22, so the times are high; an earlier, quieter run had the same order), each a median of 15
+batches of 30 ms, by a small program on `brotli` 9.1 and `flate2` 1.1 (`miniz_oxide`):
+
+| | front page, 39,583 B | openapi.json, 11,690 B | 100 notes (JSON), 29,659 B | 2 notes, 622 B |
+|---|---|---|---|---|
+| brotli 4, window fitted | 7,780 B, 0.17 ms | 2,110 B, 0.05 ms | 1,348 B, 0.05 ms | 279 B, 15 µs |
+| brotli 5, window 4 MB (default) | 7,122 B, 0.25 ms | 1,958 B, 0.12 ms | 1,246 B, 0.14 ms | 252 B, 21 µs |
+| brotli 5, window fitted to 2^16 | 7,055 B, 0.53 ms | 1,967 B, 0.29 ms | 1,236 B, 0.33 ms | 254 B, 222 µs |
+| **brotli 5, window fitted, at least 2^17** | **7,123 B, 0.22 ms** | **1,959 B, 0.07 ms** | **1,247 B, 0.09 ms** | **252 B, 21 µs** |
+| brotli 6, the same window | 7,040 B, 0.24 ms | 1,951 B, 0.08 ms | 1,233 B, 0.10 ms | 252 B, 26 µs |
+| brotli 11 (`rocx build`'s) | 6,308 B, 24 ms | 1,757 B, 7.1 ms | 1,109 B, 39 ms | 238 B, 0.67 ms |
+| gzip 1 | 10,450 B, 0.05 ms | 2,620 B, 0.02 ms | 1,957 B, 0.01 ms | 310 B, 8 µs |
+| gzip 3 | 7,826 B, 0.09 ms | 2,116 B, 0.03 ms | 1,666 B, 0.04 ms | 305 B, 9 µs |
+| **gzip 6** | **7,528 B, 0.16 ms** | **2,073 B, 0.04 ms** | **1,628 B, 0.05 ms** | **304 B, 10 µs** |
+| gzip 9 | 7,491 B, 0.25 ms | 2,073 B, 0.04 ms | 1,628 B, 0.05 ms | 304 B, 9 µs |
+
+A 1.2 MB JSON export takes 2.8 ms at brotli 5 (to 12.7 KB) and 3.4 ms at gzip 6 (39.7 KB).
+`flate2` on `zlib-rs`, its other Rust backend, did gzip 6 about a quarter faster (0.12 ms against
+0.17 for the front page, in the quieter run), and gzip 1 worse (11,035 B).
+
+*The smallest body compressed:* none (nginx's 20 bytes), 1 KiB (Express's `compression`, about
+Akamai's 860 bytes), or more.
+
+*Where an answer's ETag goes:* weak (`"v1"` to `W/"v1"`, as nginx does), or one of its own for
+each coding (`"v1-br"`, as Apache's mod_deflate does).
+
+**Choice.** 3, brotli 5 and gzip 6, 1 KiB, and a weak tag.
+
+- **Levels.** Brotli 5 is 7 to 8% smaller than 4 on the page and JSON, for 0.05 ms more; 6 is
+  about as small, later. Brotli's window is the body's size rounded up to a power of two, at least 2^17 and at
+  most 2^22 (4 MB): the default window costs its memory to set up for every answer, and below 2^17
+  quality 5 takes another matcher (brotli's H40 to H42), two to ten times as slow. Gzip 6 (zlib's
+  default) takes about as long as brotli 5 on the page, is 4% smaller than gzip 3, and as small as
+  9, sooner.
+  `miniz_oxide`: the host has it already (`png`'s), and gzip is what the few clients without brotli
+  get.
+- **1 KiB** (`compression::SMALLEST`): below it an answer and its headers (about 300 bytes) fit in
+  one TCP segment, compressed or not, so compressing saves bytes but no wait; a 622-byte answer
+  saves 370 bytes for 21 µs.
+- **A weak tag.** The tag and its 304 are the app's (the host compares none for an answer of
+  Roc's); the compressed bytes mean what the app's did, which a weak tag says. It comes back in
+  `If-None-Match` as `W/"v1"`, which `If-None-Match` compares weakly (RFC 9110, 13.1.2), so an app
+  that compares that way answers 304 as before. A tag of each coding's own is one the app never
+  made, and its 304 would never meet it. Files and plugins' files, whose tags and 304s are the
+  host's, have a tag for each copy (`"br-…"`, `"gz-…"`).
+
+**API.** No new API: `server/host/src/compression.rs`.
+- **What is compressed as it is sent** (`answered`): an answer of Roc's (`Text` or `Bytes`: a page,
+  JSON, an endpoint's own answer) with a body of 1 KiB or more of a type that compresses: `text/*`
+  but `text/event-stream`, JSON, JavaScript, XML, every `+json` and `+xml` type, SVG, wasm, TTF and
+  OTF (what `rocx build` writes copies of, by type). Not: a body in a coding of its own
+  (`Content-Encoding`), a part (206, `Content-Range`) or one that says it takes ranges
+  (`Accept-Ranges` but `none`: a range of the compressed body is none of the app's), 1xx, 204 or
+  304, a HEAD (its page isn't rendered: no body to measure), a stream of events (`Server.events`,
+  `/rocx/live`, `--dev`'s `/__reload`), a forwarded answer or a stored object (sent as they come).
+  It runs on tokio's blocking pool: a large answer would otherwise hold a thread every socket
+  shares. Where it went compressed it has `content-encoding`, no `content-length` the app gave
+  (the body's own is sent) and its `etag` weak; where it is no smaller it goes as it is.
+- **`Vary: Accept-Encoding`** on every answer that could have gone compressed, whether it did or
+  not (that header chose it), beside the app's own `Vary` unless it lists it or `*`; not on one
+  that couldn't (too small, its type, a HEAD), whose bytes don't depend on it.
+- **`Accept-Encoding`** (`chosen`, RFC 9110 12.5.3): the coding it weighs highest above zero (its
+  own `q`, else `*`'s), brotli between equals; the body as it is when the request weighs
+  `identity` (or `*`) higher than that coding, or takes neither (even with `identity;q=0`: a 406
+  helps no one). A weight that can't be read, or isn't between 0 and 1, refuses its coding. A
+  release file's copies are chosen the same way now: `br;q=0.5, gzip` gets gzip, where it got
+  brotli (D-229).
+- **Plugins' files** (`files::add`): compressed as the platform hands them over, as `rocx build`
+  compresses a release's (brotli 11 with a 4 MB window, gzip 9), each copy kept where smaller. The
+  request gets the copy it takes best, with an `ETag` of the copy's bytes after its coding's name
+  (`"br-…"`) and `Vary`; a HEAD, the length and coding its GET would get. packages/push's script
+  (6.6 KB, the largest a package has) takes 4.3 ms at brotli 11, and every package's files together
+  about 15 KB.
+- **Under `--dev`** as in a deploy: a page gets the reload script, then is compressed. Static files
+  under `--dev` still have no copies (D-225).
+
+**Why.** What a visitor waits for first is the document: the docs site's front page now fits a new
+connection's first flight. JSON goes as a sixth to a twentieth of its size. And nobody has to set up a
+proxy to compress.
+
+**Costs.** Two crates in the server's host (`brotli`, which replaces the `brotli-decompressor` it
+had, and `flate2`; `miniz_oxide` was in it already for `png`). About 0.2 ms of a core for each
+40 KB page, 0.07 ms for a 12 KB JSON answer. A plugin's copies in memory beside it, and brotli 11
+at about 1.5 MB a second on each start (a plugin with a large file would start slower). An app's
+strong `ETag` sent weak when the body is compressed. `Vary` on more answers, which a shared cache
+keys by.
+
+**Reversible:** yes: without `compression::answered` answers go as they are, and without
+`files::copies` plugins' files do.
+
+**Tests.** server/host's cargo tests (`compression`: `Accept-Encoding` with weights, `identity` and
+`*`; which types compress; `Vary` beside the app's; each coding at each effort decoding back; an
+answer compressed, or left as it is for each reason above); server/test/server.test.mjs: a page in
+each coding by the request's weights, none taken, no `Accept-Encoding`; JSON as `fetch` reads it;
+the line at 1024 bytes; `Vary`; the weak tag; a type and a coding of its own left alone; HEAD; a
+stream of 2 KB events sent as each is made, uncompressed; a plugin's file as it is and as each copy,
+each with its tag, 304 and HEAD; under `--dev` a page compressed with its reload script in it, and
+`/__reload` not.
 
 ## D-247 packages/intl's `Language.device_store!`: an app with no server settles on its language
 

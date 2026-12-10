@@ -16,12 +16,16 @@ path = "src/lib.rs"
 # calls stay the server's own (`render.rs` hands them over). Its crash guard (guard.c) is the
 # server's too: one copy, compiled by the engine's build.
 rocx-engine = { path = "../../engine", default-features = false, features = ["std", "server", "full"] }
-# A brotli copy of a file (`<name>.br`, D-229) is checked to be its file's by decompressing it once.
-brotli-decompressor = { version = "6.4", default-features = false, features = ["std"] }
+# Brotli (the C library's port to Rust, as rocx build's copies are made with): pages, JSON and plugins'
+# files compressed as they are sent (D-245), and a release file's brotli copy (`<name>.br`, D-229)
+# checked to be its file's by decompressing it once.
+brotli = { version = "9.1", default-features = false, features = ["std"] }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10.4"
 corosensei = { version = "0.3", default-features = false, features = ["unwind"] }
+# Gzip, for a client that takes no brotli (D-245): on miniz_oxide, in Rust, as `png` has it already.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 deadpool-postgres = { version = "0.14", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
@@ -70,7 +74,3 @@ debug = 1
 # lookup, which turso_core's `localtime` reaches, reads /etc/localtime instead (patches/, D-046).
 [patch.crates-io]
 iana-time-zone = { path = "patches/iana-time-zone" }
-
-[dev-dependencies]
-# Brotli copies made as `rocx build` makes them, for the server's tests of them (D-229).
-brotli = { version = "9.1", default-features = false, features = ["std"] }

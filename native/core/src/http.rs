@@ -19,7 +19,7 @@
 //!   certificate fails the request, saying why, and is logged. `http://` stays as it was (the dev
 //!   server on the Mac, the emulator's `10.0.2.2`, `adb reverse`'s `localhost`).
 //! - **gzip** (D-165): every request but a stream's says `accept-encoding: gzip`, and an answer a
-//!   server compressed (a proxy's or a CDN's: the rocx server compresses nothing) is unpacked, its
+//!   server compressed (the rocx server's page or JSON, D-245, or a proxy's) is unpacked, its
 //!   `content-encoding` and `content-length` gone with it, as `fetch` gives a body. A stream asks for
 //!   none, so its events come as they are written.
 

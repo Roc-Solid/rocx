@@ -766,8 +766,9 @@ ending `+json`) or a form. For an upload of any other type (or none), the handle
 reads `request.body` itself. A body of another type sent to a handler that wants an arg is a 415.
 
 `Server.request!()`, the request a page or endpoint is answering, comes from the host as text,
-so its body is `text_of`'s. A `Bytes` answer is sent as it is; `Server.body_text` reads one as
-text. Bytes are held whole in memory, so send a very large answer as a `Forward` instead.
+so its body is `text_of`'s. A `Bytes` answer is sent as it is (compressed on the way when its type
+compresses, D-245, which the client undoes); `Server.body_text` reads one as text. Bytes are held
+whole in memory, so send a very large answer as a `Forward` instead.
 
 ## Bodies from elsewhere: `Server.forward`
 
@@ -1954,7 +1955,7 @@ adds no routes (D-116, below).
 | Field | What it is |
 | --- | --- |
 | `early` | Paths under `/__rocx/`, answered before the app, only under `--dev` or `--debug` (as each says). |
-| `files` | Served as they are, before anything else, the app's middleware included (D-050, below). |
+| `files` | Served before anything else, the app's middleware included (D-050, below); compressed once where their type compresses (D-245). |
 | `scripts` | Paths of the plugin's own files that every rendered page loads. |
 | `migrations` | Applied after the platform's and before the app's, recorded as `<plugin>/<name>`; each says which database it is for (`on`). |
 | `calls` | Named functions run in a call of their own (`Plugin.isolated!("acme.render", input, limit_ms)`), so a crash ends only that call. |
@@ -2043,7 +2044,11 @@ where it is; `/.well-known/…`).
 The start hands each file to the host once (`Host.plugin_file!`). The host serves it before
 anything else, without calling into Roc: `GET` and `HEAD`, with its type, an ETag of its bytes (304
 when `If-None-Match` has it), and `cache-control: no-cache` (`no-store` under `--dev`); any other
-method is a 405. So an app's guard never blocks it.
+method is a 405. So an app's guard never blocks it. A file of a type that compresses (D-245) is
+compressed as it is handed over, as `rocx build` compresses a release's files: brotli at quality
+11 and gzip at level 9, each copy kept where it is smaller. A request gets the copy it takes best,
+with `content-encoding`, an ETag of the copy's bytes (`"br-…"`, `"gz-…"`) and `vary:
+accept-encoding`; a HEAD, the length and coding its GET would get.
 
 Every page the host renders has a `<script type="module" data-rocx src="…">` for each script, after
 the answers and before `start.js`, so a script has registered its effects
@@ -2298,13 +2303,31 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   `ETag` (its size and when it was written), and a request that gives it back in `If-None-Match`
   is answered `304 Not Modified` with no body: the browser's copy is still the file (D-223).
   A file with copies beside it (`app.wasm.br` and `app.wasm.gz` beside `app.wasm`: `rocx build`
-  writes both for each file of `dist/static` that compresses) is answered with the brotli copy,
-  `content-encoding: br`, when the request's `Accept-Encoding` takes brotli (browsers do over
-  HTTPS), else with the gzip copy, `content-encoding: gzip`, when it takes gzip, and with
-  `vary: accept-encoding` either way; each copy has an `ETag` of its own. The server compresses
-  nothing itself, and sends a copy only after checking, once, that it is a copy of the file as it
-  is now (the CRC-32 and length gzip ends with; brotli's decompressed): one left from before an
-  edit in place is passed over. Not under `--dev` (D-225, D-229).
+  writes both for each file of `dist/static` that compresses) is answered with the copy the
+  request's `Accept-Encoding` takes best (below), `content-encoding: br` or `gzip`, or with the file
+  when it takes neither, and with `vary: accept-encoding` either way; each copy has an `ETag` of its
+  own. A file is never compressed as it is sent: a copy is sent only after checking, once, that it
+  is a copy of the file as it is now (the CRC-32 and length gzip ends with; brotli's
+  decompressed), and one left from before an edit in place is passed over. Not under `--dev`
+  (D-225, D-229).
+- **Compression** (D-245). A page or a JSON answer of 1 KiB or more is compressed as it is sent,
+  for a request that takes it: brotli at quality 5 (the docs site's 39.6 KB front page in about
+  0.2 ms, to 7.1 KB), else gzip at level 6 (7.5 KB), on tokio's blocking pool. Below 1 KiB an answer
+  and its headers fit in one TCP segment either way. It says `vary: accept-encoding` whether it went
+  compressed or not, and an `ETag` the app gave it is made weak (`"v1"` to `W/"v1"`), since the
+  bytes are no longer the ones it tagged: compare tags weakly (`W/` aside), as `If-None-Match`
+  does. Any text type compresses (`text/*` but `text/event-stream`), JSON, JavaScript, XML (and
+  every `+json` and `+xml` type), SVG, wasm, TTF and OTF; a body of another type, or none, goes as
+  it is. So do an answer with a `Content-Encoding` of its own, a part (206, `Content-Range`) or one
+  that says it takes ranges (`Accept-Ranges`), a 204 or 304, a HEAD (it has no body), a stream of
+  events, a forwarded answer and a stored object. A plugin's file is compressed once, as the
+  server starts (Plugins, "Files and scripts"). Under `--dev` all of it is as in a deploy: a page
+  gets the reload script, then is compressed.
+  `Accept-Encoding` is read as RFC 9110 has it: the coding it weighs highest above zero (its own
+  `q`, else `*`'s), brotli between equals; the body as it is when the request weighs `identity`
+  (or `*`) higher, or takes neither coding (`gzip;q=0, br;q=0`). Browsers take brotli over HTTPS
+  and from `localhost`; Node's `fetch` over HTTP, a browser over plain HTTP to another host and
+  the phones' dev client take gzip.
 - **`--max-body`** (D-056): 16 MiB unless it, or `MAX_BODY`, says otherwise: a number of bytes, or
   of KiB, MiB or GiB (`64MiB`). 0 or anything unreadable stops the server. The host reads a body
   whole before Roc runs, so this is the most any request holds in memory. A body past it is a 413,
@@ -2422,8 +2445,8 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
 - `enhanced:src` (D-125) copies a photo's pixels as if they were sRGB: one in another colour space
   (a phone's Display P3, with its ICC profile) comes out slightly paler. No AVIF, no HEIC (an
   iPhone's own format), and no photos of other sites (a list of allowed hosts would let them in).
-- Only files with copies are sent compressed (D-225, D-229): a page, a JSON answer and a plugin's
-  file go as they are. A proxy or CDN in front can compress those.
+- Compression (D-245) is brotli's and gzip's, not zstd's (its encoder for Rust is C's libzstd). A
+  stream of events, a forwarded answer and a stored object go as they are.
 - A stack overflow in Roc still ends the process.
 - `Db`: a Postgres `numeric` column isn't read yet (a `Dec` is written to one exactly, and read
   back with `::float8`, the nearest double); exactly, it would need JSON numbers of any precision in

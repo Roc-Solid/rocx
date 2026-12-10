@@ -1,18 +1,21 @@
-//! The HTTP server: plugins' files (`files`) and files from disk as they are (or as the gzip copy
-//! `rocx build` wrote beside one, D-225), everything else answered by the Roc app. A call into Roc runs on one of Roc's threads, as a coroutine that
-//! pauses while its effects wait (`coroutine`); a page of components is rendered there, in the same call; a stream of events
-//! (`text/event-stream`) is a loop Roc runs in a call of its own, writing to the response as it
-//! goes; a forwarded answer's body is fetched from elsewhere (`client::open`) and sent on as it
-//! comes, never through Roc.
+//! The HTTP server: plugins' files (`files`), files from disk (as they are, or as the brotli or
+//! gzip copy `rocx build` wrote beside one: D-225, D-229), everything else answered by the Roc app.
+//! A call into Roc runs on one of Roc's threads, as a coroutine that pauses while its effects wait
+//! (`coroutine`); a page of components is rendered there, in the same call. A page or a JSON
+//! answer is sent compressed when it is worth it (`compression::answered`, D-245); a stream of
+//! events (`text/event-stream`) is a loop Roc runs in a call of its own, writing to the response
+//! as it goes, never compressed; a forwarded answer's body is fetched from elsewhere
+//! (`client::open`) and sent on as it comes, never through Roc.
 
+use crate::compression::{self, Coding};
 use crate::roc::{self, Feed};
 use crate::{blobs, channels, client, coroutine, hosted, logging, render};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, StreamBody, combinators::BoxBody};
 use hyper::body::{Frame, Incoming};
 use hyper::header::{
-    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, HeaderMap, HeaderName,
-    HeaderValue, IF_NONE_MATCH, VARY,
+    CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, HeaderMap, HeaderName, HeaderValue,
+    IF_NONE_MATCH, VARY,
 };
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -630,9 +633,10 @@ fn file_at(config: &Config, path: &str) -> Option<PathBuf> {
 /// (`version`, D-148). Any other says nothing about how long to keep it, so a browser asks again
 /// when a page needs it, and is answered 304 with no body when its copy is still the file
 /// (`file_tag`, D-223), as for a plugin's file (`files::answer`). A file with a copy beside it in a
-/// coding (`copy_of`: brotli's, D-229, or gzip's, D-225) is answered with the best copy the request
-/// takes (brotli's before gzip's), and says either way that its answer depends on that (`vary`).
-/// Under --dev nothing is kept, and no copy is sent.
+/// coding (`copy_of`: brotli's, D-229, or gzip's, D-225) is answered with the copy the request takes
+/// best (`compression::chosen`: by its weights, brotli's before gzip's between equals), and says
+/// either way that its answer depends on that (`vary`). Under --dev nothing is kept, and no copy is
+/// sent.
 async fn file(
     config: &Config,
     path: &str,
@@ -647,18 +651,16 @@ async fn file(
         return Some(response);
     }
     let meta = tokio::fs::metadata(&found).await.ok()?;
-    let accepted: Vec<&str> =
-        asked.get_all(ACCEPT_ENCODING).iter().filter_map(|value| value.to_str().ok()).collect();
-    let accepted = accepted.join(",");
-    let mut varies = false;
-    let mut zipped = None;
+    let mut copies = Vec::new();
     for coding in Coding::BEST_FIRST {
-        let Some(copy) = copy_of(&found, &meta, coding).await else { continue };
-        varies = true;
-        if zipped.is_none() && takes(&accepted, coding) {
-            zipped = Some((coding, copy));
+        if let Some(copy) = copy_of(&found, &meta, coding).await {
+            copies.push((coding, copy));
         }
     }
+    let varies = !copies.is_empty();
+    let offered: Vec<Coding> = copies.iter().map(|(coding, _)| *coding).collect();
+    let zipped = compression::chosen(&compression::accepted(asked), &offered)
+        .and_then(|chosen| copies.into_iter().find(|(coding, _)| *coding == chosen));
     // A copy is another answer than the file, so it has a tag of its own.
     let (sent, tag) = match &zipped {
         Some((coding, (copy, copy_meta))) => {
@@ -675,14 +677,12 @@ async fn file(
         let mut whole =
             full(StatusCode::OK, content_type(&found), tokio::fs::read(sent).await.ok()?);
         if let Some((coding, _)) = zipped {
-            whole
-                .headers_mut()
-                .insert(CONTENT_ENCODING, HeaderValue::from_static(coding.names()[0]));
+            whole.headers_mut().insert(CONTENT_ENCODING, coding.header());
         }
         whole
     };
     if varies {
-        response.headers_mut().insert(VARY, HeaderValue::from_static("accept-encoding"));
+        compression::vary(response.headers_mut());
     }
     if named_by_content(path) || versioned(path, query) {
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static(IMMUTABLE));
@@ -691,35 +691,6 @@ async fn file(
         response.headers_mut().insert(ETAG, tag);
     }
     Some(response)
-}
-
-/// A coding `rocx build` writes a copy of a file in, beside it: brotli's (`<name>.br`, D-229), a
-/// fifth smaller, and gzip's (`<name>.gz`, D-225), which every browser takes.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Coding {
-    Brotli,
-    Gzip,
-}
-
-impl Coding {
-    /// The order a request that takes both is answered in: the smaller first.
-    const BEST_FIRST: [Coding; 2] = [Coding::Brotli, Coding::Gzip];
-
-    /// Its names in `Accept-Encoding`, the first its `Content-Encoding`.
-    fn names(self) -> &'static [&'static str] {
-        match self {
-            Coding::Brotli => &["br"],
-            Coding::Gzip => &["gzip", "x-gzip"],
-        }
-    }
-
-    /// What the copy's name ends with after its file's, and its `ETag` begins with.
-    fn short(self) -> &'static str {
-        match self {
-            Coding::Brotli => "br",
-            Coding::Gzip => "gz",
-        }
-    }
 }
 
 /// The copy in `coding` of the file at `found` that `rocx build` wrote beside it (`<name>.br`,
@@ -785,7 +756,7 @@ fn is_copy_of(coding: Coding, zipped: &[u8], file: &[u8]) -> bool {
         Coding::Brotli => {
             use std::io::Read;
             let mut out = Vec::with_capacity(file.len() + 1);
-            let read = brotli_decompressor::Decompressor::new(zipped, 4096)
+            let read = brotli::Decompressor::new(zipped, 4096)
                 .take(file.len() as u64 + 1)
                 .read_to_end(&mut out);
             read.is_ok() && out == file
@@ -820,29 +791,6 @@ fn crc32(bytes: &[u8]) -> u32 {
     !bytes
         .iter()
         .fold(!0u32, |crc, byte| TABLE[((crc ^ *byte as u32) & 0xff) as usize] ^ (crc >> 8))
-}
-
-/// Whether a request's `Accept-Encoding` takes `coding`: named there, or covered by its `*` when it
-/// isn't named, with a weight that isn't zero (`gzip;q=0` refuses it).
-fn takes(accepted: &str, coding: Coding) -> bool {
-    let mut any_other = false;
-    for each in accepted.split(',') {
-        let mut parts = each.split(';');
-        let name = parts.next().unwrap_or("").trim();
-        let refused = parts.any(|param| {
-            let param = param.trim();
-            param.strip_prefix("q=").or_else(|| param.strip_prefix("Q=")).is_some_and(|weight| {
-                weight.trim().parse::<f32>().is_ok_and(|weight| weight <= 0.0)
-            })
-        });
-        if coding.names().iter().any(|known| name.eq_ignore_ascii_case(known)) {
-            return !refused;
-        }
-        if name == "*" {
-            any_other = !refused;
-        }
-    }
-    any_other
 }
 
 /// A file's `ETag`, from its size and when it was last written (to the nanosecond, where the file
@@ -1068,6 +1016,7 @@ async fn read_body(mut body: Incoming, max: usize) -> Result<Bytes, Refused> {
 async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String) -> Response<Body> {
     let method = request.method().clone();
     let target = target(request.uri());
+    let accepted = compression::accepted(request.headers());
     // Under --dev a crash answers a browser's page with a page (`dev::crash_page`), which reloads.
     let wants_html = request
         .headers()
@@ -1245,19 +1194,22 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
     let server_timing =
         format!("roc;desc=\"answered by Roc, natively\";dur={:.2}", took.as_secs_f64() * 1000.0);
     builder = builder.header("server-timing", server_timing);
-    if let Some(bytes) = answer.bytes {
-        let body = if method == Method::HEAD { Bytes::new() } else { Bytes::from(bytes) };
-        return builder.body(Full::new(body).boxed()).unwrap();
+    // A HEAD has no body to send, nor to compress: its answer is the GET's status and headers as
+    // Roc gave them.
+    if method == Method::HEAD {
+        return builder.body(Full::new(Bytes::new()).boxed()).unwrap();
     }
-    let mut body = answer.body;
-    if config.dev && is_html {
-        body = match body.rfind("</body>") {
-            Some(at) => format!("{}{RELOAD}{}", &body[..at], &body[at..]),
-            None => body,
-        };
-    }
-    let body = if method == Method::HEAD { Bytes::new() } else { Bytes::from(body) };
-    builder.body(Full::new(body).boxed()).unwrap()
+    let body = match answer.bytes {
+        Some(bytes) => Bytes::from(bytes),
+        // Under --dev a page loads the reload script, put in before the page is compressed.
+        None if config.dev && is_html => Bytes::from(match answer.body.rfind("</body>") {
+            Some(at) => format!("{}{RELOAD}{}", &answer.body[..at], &answer.body[at..]),
+            None => answer.body,
+        }),
+        None => Bytes::from(answer.body),
+    };
+    let whole = builder.body(body).unwrap();
+    compression::answered(whole, &accepted).await.map(|body| Full::new(body).boxed())
 }
 
 /// What a request asks of a stored object's answer: a range, and whether it has a copy already.
@@ -1621,7 +1573,7 @@ fn target(uri: &hyper::Uri) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Coding, copy_of, crc32, file_tag, is_copy_of, names_tag, plain_answered, takes, version_of,
+        Coding, copy_of, crc32, file_tag, is_copy_of, names_tag, plain_answered, version_of,
     };
 
     /// Plain HTTP to a server with TLS (D-241): this machine's own requests answered; a browser's,
@@ -1714,29 +1666,6 @@ mod tests {
         assert_ne!(longer, first);
     }
 
-    #[test]
-    fn accept_encoding_takes_a_coding_when_it_names_it_or_any_with_a_weight() {
-        let gzip = |accepted| takes(accepted, Coding::Gzip);
-        assert!(gzip("gzip, deflate, br, zstd"), "a browser's");
-        assert!(gzip("br;q=1.0, GZIP;q=0.8"), "any case, with a weight");
-        assert!(gzip("x-gzip"));
-        assert!(gzip("*"), "any coding");
-        assert!(gzip("identity;q=0, *;q=0.5"));
-        assert!(!gzip(""), "none named");
-        assert!(!gzip("identity"));
-        assert!(!gzip("br, deflate"));
-        assert!(!gzip("gzip;q=0"), "refused");
-        assert!(!gzip("gzip; q=0.0, *"), "refused by name, whatever * says");
-        assert!(!gzip("*;q=0"));
-        let brotli = |accepted| takes(accepted, Coding::Brotli);
-        assert!(brotli("gzip, deflate, br, zstd"), "a browser's");
-        assert!(brotli("BR;q=0.5"));
-        assert!(brotli("gzip;q=0, *"), "any coding");
-        assert!(!brotli("gzip, deflate"), "an older client's");
-        assert!(!brotli("br;q=0, gzip"), "refused");
-        assert!(!brotli("x-br"), "a name of gzip's kind only");
-    }
-
     /// `bytes` as a gzip file: one stored block (so at most 65,535 bytes), then gzip's CRC-32 and length.
     fn gzipped(bytes: &[u8]) -> Vec<u8> {
         let length = bytes.len() as u16;
@@ -1764,10 +1693,8 @@ mod tests {
 
     /// `bytes` as brotli compresses them, at its best (as `rocx build` does).
     fn brotlied(bytes: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        let params = brotli::enc::BrotliEncoderParams { quality: 11, ..Default::default() };
-        brotli::BrotliCompress(&mut &bytes[..], &mut out, &params).unwrap();
-        out
+        crate::compression::compress(Coding::Brotli, bytes, crate::compression::Effort::Best)
+            .unwrap()
     }
 
     #[test]

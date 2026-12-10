@@ -163,6 +163,7 @@ TCP ─► server/host/src/http.rs, answer()
                          │  its events, or an answer of its own (D-106)
                          └─ a page (a browser's GET): Page(Root.view!)
         ◄── a Page answer, rendered in the same call: render.rs ─► the engine's server mode ─► HTML
+        ◄── a page or JSON of 1 KiB or more, brotli or gzip as the request takes: compression.rs
 ```
 
 The router answers a method the path doesn't have with a 405 (unless its `+server.roc` has a
@@ -175,9 +176,12 @@ middleware runs as for any client. Before `</body>` the HTML gets the flash the 
 plugins' scripts, and `<script type="module" data-rocx src="/rocx/start.js?v=…">`, which names the
 build and, in an app with two or more pages, the page's number and the chunks of the wasm it loads
 (`data-build`, `data-page`, `data-chunks`: D-226). A redirect a read meets, or a `<Navigate>`,
-makes the whole page that redirect. A request that asks whether its path is a page (`x-rocx-page:
-ask`, a browser about to navigate in place) is answered 204 with `x-rocx-page: none` where it is
-none (a file, an endpoint, one of the host's own paths), before anything of it runs.
+makes the whole page that redirect. A page or a JSON answer of 1 KiB or more is then compressed
+for a client that takes it (D-245), as plugins' files are once as the server starts and a
+release's files by `rocx build` (D-225, D-229); a stream never is. A request that asks whether its
+path is a page (`x-rocx-page: ask`, a browser about to navigate in place) is answered 204 with
+`x-rocx-page: none` where it is none (a file, an endpoint, one of the host's own paths), before
+anything of it runs.
 
 The call that answers is a trace's span (D-199), `http.request`, opened as it starts (continuing a
 `traceparent` header's trace) and closed once the answer is made, named by the route the generated
@@ -428,11 +432,12 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-214 A function with no arguments takes `()`
 - D-216 Names and values are `{ name, value }` records everywhere, never pairs
 - D-223 A static file the browser has already isn't sent again
-- D-225 A release's files have gzip copies, which the server sends (changed by D-229)
-- D-229 A release's files have brotli copies too
+- D-225 A release's files have gzip copies, which the server sends (changed by D-229 and D-245)
+- D-229 A release's files have brotli copies too (changed by D-245)
 - D-230 `rocx dev` listens on the port its `.env` says
 - D-237 An actor method's type is its kind, the context, its input and its reply
 - D-239 An actor's mailbox is bounded, and urgent methods have one of their own
+- D-245 Pages, JSON answers and plugins' files are sent compressed
 
 ### Databases
 

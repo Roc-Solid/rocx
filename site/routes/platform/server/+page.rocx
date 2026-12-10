@@ -70,7 +70,16 @@ view! = |_|
 					<code>rocx build</code> writes a brotli and a gzip copy beside each file that compresses
 					(<code>app.wasm.br</code>, <code>app.wasm.gz</code>), and the server sends the brotli copy to a
 					browser that takes brotli (every one does over HTTPS), the gzip copy to one that takes only
-					gzip. Pages and JSON answers are sent as they are.
+					gzip.
+				</li>
+				<li>
+					<strong>Compression.</strong> A page or a JSON answer of 1 KiB or more is compressed as it is
+					sent, brotli for a browser that takes it and gzip for one that takes only gzip, with
+					<code>vary: accept-encoding</code>: the front page of this site, 40 KB of HTML, goes as 7 KB,
+					in about 0.2 ms. Smaller answers, images, a stream of events and a HEAD go as they are. An
+					<code>ETag</code> your answer sets is made weak (<code>W/"v1"</code>) when its body is
+					compressed, so compare one that comes back in <code>If-None-Match</code> without its
+					<code>W/</code>. A plugin's files are compressed once, as the server starts.
 				</li>
 				<li>
 					<strong>Proxies.</strong> Outgoing requests use <code>HTTPS_PROXY</code> or
@@ -454,8 +463,9 @@ view! = |_|
 					SQLite compiled in, turso_core (Turso's engine; a release has Postgres's and Turso's only if its
 					program names them), image, fast_image_resize and libwebp (photos' copies, in a release whose
 					markup writes an <code>enhanced:src</code>), chrono-tz (time zones), rustls with ring (TLS, random
-					numbers, AES-GCM and P-256), and Roc's glue for the types the platform's header names
-					(<code>just glue</code> writes <code>server/host/src/roc_platform_abi.rs</code>).
+					numbers, AES-GCM and P-256), brotli and flate2 (compression), and Roc's glue for the types the
+					platform's header names (<code>just glue</code> writes
+					<code>server/host/src/roc_platform_abi.rs</code>).
 				</p>
 			</Callout>
 		</NoHydration>

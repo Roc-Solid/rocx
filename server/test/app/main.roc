@@ -300,6 +300,32 @@ route! = |request, context| {
 		(Post, "/bytes/echo") => Server.response({ type: "application/octet-stream", body: Bytes(request.body) })
 		(Post, "/bytes/sha") => text(200, "${request.body.len().to_str()} ${Sha256.hex(request.body)}")
 		(_, "/bytes/counting") => Server.response({ type: "application/octet-stream", body: Bytes(counting(number(request.query, "size"))) })
+		# ---- Compression (D-245): `size` bytes of text of `type` (a page's, unless it says), with an
+		# ETag (`etag`) or a coding of its own (`coding`) when asked; and a stream of large events ----
+		(_, "/compress") => {
+			type = param(request.query, "type")
+			etag = param(request.query, "etag")
+			coding = param(request.query, "coding")
+			size = number(request.query, "size")
+			Server.response(
+				{
+					type: if (type.is_empty()) "text/html; charset=utf-8" else type,
+					headers: (if (etag.is_empty()) [] else [{ name: "etag", value: etag }]).concat(if (coding.is_empty()) [] else [{ name: "content-encoding", value: coding }]),
+					body: Text(if (type.is_empty()) "<!doctype html><html><body><p>${prose(size)}</p></body></html>" else prose(size)),
+				},
+			)
+		}
+		(Get, "/compress/events") =>
+			Server.events(
+				Events.stream(
+					|{ send!, sleep! }| {
+						send!(prose(2000))?
+						sleep!(300)
+						send!(prose(2000))?
+						Ok({})
+					},
+				),
+			)
 		# ---- An endpoint's body: read as JSON or a form, or left as it came for its handler ----
 		(_, "/endpoint/upload") => Endpoint.respond!(upload_endpoint, request, {})
 		(_, "/endpoint/shout") => Endpoint.respond!(shout_endpoint, request, {})
@@ -1763,6 +1789,17 @@ counting = |size| {
 		$at = $at + 1
 	}
 	$out
+}
+
+## `size` bytes of text: a sentence, again and again.
+prose : U64 -> Str
+prose = |size| {
+	sentence = "Roc Solid sends a page compressed to a browser that takes it. ".to_utf8()
+	var $text = []
+	while $text.len() < size {
+		$text = $text.concat(sentence)
+	}
+	Str.from_utf8_lossy($text.sublist({ start: 0, len: size }))
 }
 
 ## `size` bytes, each `fill` (from the query).

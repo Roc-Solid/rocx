@@ -15,7 +15,8 @@
 ##   server's first `--static` does under `rocx dev`.
 ##   Beside each of them that compresses, a brotli copy (`<name>.br`, D-229) and a gzip copy
 ##   (`<name>.gz`, D-225): the server sends a browser the brotli one when it takes brotli, else the
-##   gzip one when it takes gzip. Nothing is compressed as it is served.
+##   gzip one when it takes gzip. None of them is compressed as it is served (a page and a JSON
+##   answer are: D-245).
 ##
 ## It is run as `<out>/server --static <out>/static` (with PORT, DATABASE_URL, PUBLIC_URL…). The copy
 ## is made beside `out` and put in its place at the end: a build that fails leaves the one before.

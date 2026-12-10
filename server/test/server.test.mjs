@@ -39,6 +39,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { connect as tcpConnect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { buildApp, buildHost, hasRust, roc, root } from "../../test/repo.mjs";
 import { testDatabase } from "../../packages/testing/postgres.mjs";
 import { adminWorks } from "./admin-checks.mjs";
@@ -197,6 +198,20 @@ async function logsEvent(fields, of = server) {
 async function logs(pattern, of = server) {
 	await until(() => pattern.test(of.logged()));
 	assert.match(of.logged(), pattern);
+}
+
+/** An answer as it came over the wire (node:http decodes nothing, and asks for no coding unless
+ * `headers` say): its status, headers (names lower case) and the bytes of its body. */
+function raw(path, headers = {}, { method = "GET", of = server } = {}) {
+	return new Promise((resolve, reject) => {
+		const asked = httpRequest(`${of.url}${path}`, { method, headers }, (response) => {
+			const chunks = [];
+			response.on("data", (chunk) => chunks.push(chunk));
+			response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+		});
+		asked.on("error", reject);
+		asked.end();
+	});
 }
 
 /** A stream's events as they come: `next()` resolves to the next `data:` (null once it ends). */
@@ -757,6 +772,72 @@ test("bytes: a body is the bytes as they came (16 MiB of them at most), read as 
 	assert.equal((await head.arrayBuffer()).byteLength, 0);
 
 	assert.equal(await until(async () => (await live()) === baseline), true, `the bodies, each way, were let go of: ${await live()} allocations, ${baseline} once started; ${heldSince()}`);
+});
+
+test("compression (D-245): a page or a JSON answer of 1 KiB or more goes in the coding the request takes best, saying it depends on that (Vary), its ETag weak; a smaller one, another type, one in a coding of its own and a HEAD go as they are", { skip }, async () => {
+	const page = "/compress?size=4000";
+	const plain = await raw(page, { "accept-encoding": "identity" });
+	assert.equal(plain.status, 200);
+	const html = plain.body.toString();
+	assert.match(html, /^<!doctype html><html><body><p>Roc Solid sends a page compressed/);
+	assert.deepEqual([plain.headers["content-encoding"], plain.headers.vary], [undefined, "accept-encoding"], "taken as it is, saying it could have been otherwise");
+	// A browser's, over HTTPS or from localhost: brotli, a fifth of it or less.
+	const brotli = await raw(page, { "accept-encoding": "gzip, deflate, br, zstd" });
+	assert.deepEqual([brotli.status, brotli.headers["content-encoding"], brotli.headers["content-type"], brotli.headers.vary], [200, "br", "text/html; charset=utf-8", "accept-encoding"]);
+	assert.equal(brotliDecompressSync(brotli.body).toString(), html);
+	assert.equal(Number(brotli.headers["content-length"]), brotli.body.length, "the compressed body's length");
+	assert.ok(brotli.body.length * 5 < html.length, `${brotli.body.length} bytes of ${html.length}`);
+	// One that takes gzip alone (Node's fetch over HTTP, a phone's dev client), or weighs it higher.
+	const gzip = await raw(page, { "accept-encoding": "gzip, deflate" });
+	assert.equal(gzip.headers["content-encoding"], "gzip");
+	assert.equal(gunzipSync(gzip.body).toString(), html);
+	const coding = async (accepted) => (await raw(page, accepted === undefined ? {} : { "accept-encoding": accepted })).headers["content-encoding"];
+	assert.equal(await coding("br;q=0.5, gzip"), "gzip", "the higher weight");
+	assert.equal(await coding("br;q=0, *"), "gzip", "brotli refused, any other taken");
+	assert.equal(await coding("*"), "br");
+	assert.equal(await coding("identity;q=1, br;q=0.5"), undefined, "the body as it is, weighed higher");
+	assert.equal(await coding("gzip;q=0, br;q=0"), undefined, "both refused");
+	assert.equal(await coding(undefined), undefined, "no Accept-Encoding: as it is");
+	// JSON, as fetch reads it (it decodes what it took).
+	const json = await get("/compress?size=3000&type=application/json");
+	assert.deepEqual([json.headers.get("content-encoding"), json.headers.get("vary")], ["gzip", "accept-encoding"]);
+	assert.equal((await json.text()).length, 3000);
+	// 1 KiB or more; below, as it is, and saying nothing of Accept-Encoding.
+	const at = await raw("/compress?size=1024&type=text/plain", { "accept-encoding": "br" });
+	assert.deepEqual([at.headers["content-encoding"], at.headers.vary], ["br", "accept-encoding"], "1 KiB");
+	const under = await raw("/compress?size=1023&type=text/plain", { "accept-encoding": "br" });
+	assert.deepEqual([under.headers["content-encoding"], under.headers.vary, under.body.length], [undefined, undefined, 1023], "a byte less");
+	// The app's ETag describes the bytes it made: the compressed ones' is weak.
+	const tagged = await raw("/compress?size=4000&etag=%22v1%22", { "accept-encoding": "br" });
+	assert.deepEqual([tagged.headers["content-encoding"], tagged.headers.etag], ["br", 'W/"v1"']);
+	assert.equal((await raw("/compress?size=4000&etag=%22v1%22", { "accept-encoding": "identity" })).headers.etag, '"v1"', "as it is: the app's own");
+	// Never compressed.
+	for (const [path, why] of [
+		["/compress?size=4000&type=image/png", "a type that doesn't compress"],
+		["/compress?size=4000&type=text/plain&coding=aes128gcm", "in a coding of its own"],
+	]) {
+		const answer = await raw(path, { "accept-encoding": "br, gzip" });
+		assert.deepEqual([answer.headers["content-encoding"] ?? "", answer.headers.vary, answer.body.length], [path.includes("coding=") ? "aes128gcm" : "", undefined, 4000], why);
+	}
+	const head = await raw(page, { "accept-encoding": "br" }, { method: "HEAD" });
+	assert.deepEqual([head.status, head.headers["content-encoding"], head.headers.vary, head.body.length], [200, undefined, undefined, 0], "a HEAD: no body, nothing to compress");
+	// A stream of events goes as each is made, never compressed: its first event (2 KB) comes while
+	// the stream is still open (the second follows 300 ms later).
+	const stream = await new Promise((resolve, reject) => {
+		const asked = httpRequest(`${server.url}/compress/events`, { headers: { "accept-encoding": "br, gzip" } }, (response) => {
+			const chunks = [];
+			let openAtFirst;
+			response.on("data", (chunk) => {
+				openAtFirst ??= !response.complete;
+				chunks.push(chunk);
+			});
+			response.on("end", () => resolve({ headers: response.headers, openAtFirst, text: Buffer.concat(chunks).toString() }));
+		});
+		asked.on("error", reject);
+		asked.end();
+	});
+	assert.deepEqual([stream.headers["content-type"], stream.headers["content-encoding"], stream.headers.vary, stream.openAtFirst], ["text/event-stream", undefined, undefined, true]);
+	assert.match(stream.text, /^data: Roc Solid sends a page compressed[^\n]*\n\ndata: Roc Solid[^\n]*\n\nevent: end\ndata: \n\n$/);
 });
 
 test("endpoints: a body is read when it says it is JSON or a form; an upload of any other type is the handler's to read, as it came", { skip }, async () => {
@@ -1923,24 +2004,42 @@ test("plugins: a plugin's handlers answer on the app's routes (D-116: a plugin h
 	await logsEvent({ level: "info", msg: "the fixture looked", check: "fixture.look" });
 });
 
-test("plugins: a plugin's files, served as they are: GET with its type and an ETag of its bytes, 304 when the browser has them, HEAD, 405 for any other method; one at the root", { skip }, async () => {
+test("plugins: a plugin's files: GET with its type and an ETag of its bytes, 304 when the browser has them, HEAD, 405 for any other method; one at the root; each compressed once, the copy the request takes sent (D-245)", { skip }, async () => {
 	const script = readFileSync(join(root, "server", "test", "fixture", "static", "fixture.js"), "utf8");
-	const got = await server.get("/rocx/plugins/fixture/fixture.js");
+	const tagOf = (bytes, prefix = "") => `"${prefix}${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}"`;
+	const plain = { "accept-encoding": "identity" };
+	const got = await server.get("/rocx/plugins/fixture/fixture.js", { headers: plain });
 	assert.equal(got.status, 200);
 	assert.equal(got.headers.get("content-type"), "text/javascript");
 	assert.equal(got.headers.get("cache-control"), "no-cache", "the browser asks again, with its ETag");
+	assert.deepEqual([got.headers.get("content-encoding"), got.headers.get("vary")], [null, "accept-encoding"], "as it is, to a request that takes no coding");
 	const etag = got.headers.get("etag");
-	assert.equal(etag, `"${createHash("sha256").update(script).digest("hex").slice(0, 32)}"`, "an ETag of its bytes");
+	assert.equal(etag, tagOf(script), "an ETag of its bytes");
 	assert.equal(await got.text(), script);
-	const again = await server.get("/rocx/plugins/fixture/fixture.js", { headers: { "if-none-match": etag } });
+	const again = await server.get("/rocx/plugins/fixture/fixture.js", { headers: { ...plain, "if-none-match": etag } });
 	assert.equal(again.status, 304, "the browser has it");
-	assert.equal(again.headers.get("etag"), etag);
+	assert.deepEqual([again.headers.get("etag"), again.headers.get("vary")], [etag, "accept-encoding"]);
 	assert.equal(await again.text(), "");
-	assert.equal((await server.get("/rocx/plugins/fixture/fixture.js", { headers: { "if-none-match": '"other"' } })).status, 200, "another ETag: the file");
-	const head = await server.get("/rocx/plugins/fixture/fixture.js", { method: "HEAD" });
+	assert.equal((await server.get("/rocx/plugins/fixture/fixture.js", { headers: { ...plain, "if-none-match": '"other"' } })).status, 200, "another ETag: the file");
+	const head = await server.get("/rocx/plugins/fixture/fixture.js", { method: "HEAD", headers: plain });
 	assert.equal(head.status, 200);
 	assert.equal(head.headers.get("content-length"), String(Buffer.byteLength(script)), "HEAD: its length, no body");
 	assert.equal(await head.text(), "");
+	// Compressed as the server started, brotli and gzip at their best (as rocx build's copies): the
+	// copy the request takes best, with an ETag of its own bytes, 304 for it, and HEAD saying what
+	// the GET would.
+	const brotli = await raw("/rocx/plugins/fixture/fixture.js", { "accept-encoding": "gzip, deflate, br, zstd" });
+	assert.deepEqual([brotli.status, brotli.headers["content-encoding"], brotli.headers["content-type"], brotli.headers.vary], [200, "br", "text/javascript", "accept-encoding"]);
+	assert.equal(brotliDecompressSync(brotli.body).toString(), script);
+	assert.ok(brotli.body.length < Buffer.byteLength(script), `${brotli.body.length} bytes`);
+	assert.equal(brotli.headers.etag, tagOf(brotli.body, "br-"), "its own bytes' tag");
+	const gzip = await raw("/rocx/plugins/fixture/fixture.js", { "accept-encoding": "gzip, deflate" });
+	assert.deepEqual([gzip.headers["content-encoding"], gzip.headers.etag], ["gzip", tagOf(gzip.body, "gz-")]);
+	assert.equal(gunzipSync(gzip.body).toString(), script);
+	assert.equal((await raw("/rocx/plugins/fixture/fixture.js", { "accept-encoding": "br", "if-none-match": brotli.headers.etag })).status, 304, "the brotli copy the browser has");
+	assert.equal((await raw("/rocx/plugins/fixture/fixture.js", { "accept-encoding": "br", "if-none-match": etag })).status, 200, "the file's tag isn't the copy's");
+	const brotliHead = await raw("/rocx/plugins/fixture/fixture.js", { "accept-encoding": "br" }, { method: "HEAD" });
+	assert.deepEqual([brotliHead.headers["content-encoding"], brotliHead.headers["content-length"], brotliHead.body.length], ["br", String(brotli.body.length), 0]);
 	const posted = await server.get("/rocx/plugins/fixture/fixture.js", { method: "POST", body: "x" });
 	assert.equal(posted.status, 405);
 	assert.equal(posted.headers.get("allow"), "GET, HEAD");
@@ -4256,6 +4355,15 @@ test("pages of components: under --dev the reload script is a file of the site's
 			],
 			"no inline script runs: a plugin's script, start.js and the reload script come from the site (the answers are JSON, which a CSP doesn't block)",
 		);
+		// A page is compressed as in a deploy, the reload script put in first (D-245); the stream the
+		// page holds never is.
+		const zipped = await raw("/compress?size=4000", { "accept-encoding": "br" }, { of: dev });
+		assert.equal(zipped.headers["content-encoding"], "br");
+		assert.match(brotliDecompressSync(zipped.body).toString(), /<\/p><script src="\/__reload\.js" data-rocx><\/script><\/body><\/html>$/);
+		const held = new AbortController();
+		const stream = await dev.get("/__reload", { signal: held.signal, headers: { "accept-encoding": "br, gzip" } });
+		assert.deepEqual([stream.headers.get("content-type"), stream.headers.get("content-encoding")], ["text/event-stream", null]);
+		held.abort();
 		const reload = await dev.get("/__reload.js");
 		assert.equal(reload.status, 200);
 		assert.equal(reload.headers.get("content-type"), "text/javascript");

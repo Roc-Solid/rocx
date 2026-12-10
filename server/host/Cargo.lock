@@ -2282,13 +2282,13 @@ name = "rocx-server-host"
 version = "0.1.0"
 dependencies = [
  "brotli",
- "brotli-decompressor",
  "bytes",
  "chrono",
  "chrono-tz",
  "corosensei",
  "deadpool-postgres",
  "fast_image_resize",
+ "flate2",
  "futures-util",
  "http-body-util",
  "hyper",
