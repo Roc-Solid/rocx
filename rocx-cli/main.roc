@@ -243,7 +243,8 @@ site_prepare! = |flags, home| {
 ## (`Hosts.root_of!`, `Hosts.roc!`: an installed version's, a clone's, $ROC), else the `roc` on PATH.
 fmt! = |args, home| {
 	check = args.contains("--check")
-	roc = Hosts.roc!(Hosts.root_of!(Fs.cwd!(), home)) ?? "roc"
+	cwd = Fs.cwd!()
+	roc = Hosts.roc!(Hosts.root_of!(cwd, home)) ?? "roc"
 	skip = |path| {
 		last = Fs.basename(path)
 		last == "build" or last == "dist" or last == "Generated"
@@ -270,7 +271,7 @@ fmt! = |args, home| {
 					Ok(text) if text == source => {}
 					Ok(text) =>
 						if check {
-							Stderr.line!("✗ ${path}: not formatted (rocx fmt formats it)")?
+							Stderr.line!(Problem.said!(Problem.error(Path(path), Whole, "not formatted (rocx fmt formats it)"), cwd))?
 							$failed = Bool.True
 						} else {
 							_ = Fs.write!(path, text)
@@ -281,7 +282,7 @@ fmt! = |args, home| {
 						return Err(Exit(2))
 					}
 					Err(Rocx(problem)) => {
-						Stderr.line!("✗ ${problem.file}:${problem.line.to_str()}:${problem.column.to_str()}: ${problem.reason}")?
+						Stderr.line!(Problem.said!(Problem.error(Path(problem.file), Spot({ line: problem.line, column: problem.column }), problem.reason), cwd))?
 						$failed = Bool.True
 					}
 					Err(FormatError(message)) => {

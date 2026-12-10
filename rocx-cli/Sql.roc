@@ -673,10 +673,10 @@ Sql := [].{
 					$checked = $checked + 1
 					spot = Spot({ line: each.line, column: each.column })
 					for problem in Sql.problems(answer, each.given, engine) {
-						$problems = $problems.append(Problem.error(each.file, spot, problem))
+						$problems = $problems.append(Problem.error(Path(each.file), spot, problem))
 					}
 					for refused in checked_rows.refused.keep_if(|row| row.at == at) {
-						$problems = $problems.append(Problem.error(each.file, spot, refused.said))
+						$problems = $problems.append(Problem.error(Path(each.file), spot, refused.said))
 					}
 					for skipped in checked_rows.skipped.keep_if(|row| row.at == at) {
 						$unchecked = $unchecked.append("${at}: rows not checked: ${skipped.said}")
@@ -1126,8 +1126,8 @@ expect {
 	Sql.report(found, described, Sql.no_rows, Bool.False)
 		== {
 			problems: [
-				Problem.error("S.roc", Spot({ line: 1, column: 5 }), "SQLite refuses it: no such column: kcals"),
-				Problem.error("S.roc", Spot({ line: 2, column: 5 }), "parameter $2 is given, and the statement doesn't use it"),
+				Problem.error(Path("S.roc"), Spot({ line: 1, column: 5 }), "SQLite refuses it: no such column: kcals"),
+				Problem.error(Path("S.roc"), Spot({ line: 2, column: 5 }), "parameter $2 is given, and the statement doesn't use it"),
 			],
 			lines: [
 				"rocx check --sql: 3 statements checked on SQLite: 2 problems, 1 call not checked (--verbose lists them)",

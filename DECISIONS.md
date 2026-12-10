@@ -14404,8 +14404,9 @@ for the packages' examples); `just check`, `just test-rocx`, `just test-server`,
 
 ## D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's
 
-**Status.** Changed by D-255 (2026-12-10: every problem of rocx's own at its place, and one that
-keeps the app's files from lowering at its own file).
+**Status.** Changed by D-255 (2026-12-10: the transpiler's warnings at their places beside its
+refusal, and what keeps the app's files from lowering named at each open .rocx file, until a save
+of any of the app's files fixes it).
 
 Asked for by the maintainer, as an experiment: an editor that knows `.rocx` files as it knows
 Roc, not only after a save.
@@ -17465,11 +17466,11 @@ and nothing said why. And `rocx dev` read the build's "N files written" back out
 #     function writes them.
 Problem := {
 	severity : [Error, Warning],
-	file : Str,
+	file : [InApp(Str), Path(Str)],
 	at : [Spot({ line : U64, column : U64 }), Line(U64), Whole],
 	reason : Str,
 }
-Problem.error("routes/notes/+server.roc", Line(4), "get! has no type annotation, …")
+Problem.error(InApp("routes/notes/+server.roc"), Line(4), "get! has no type annotation, …")
 
 # (b) The transpiler's record everywhere, 0 for a line or column not known.
 { file : Str, line : U64, column : U64, reason : Str }
@@ -17488,11 +17489,13 @@ write where it writes one, the contract's cycles, OpenAPI's name, stories with n
 content with no Markdown, a removed API's refusal, the browser's copy reaching what only the
 server has, a value read once), the content collections', the stories', `Html.source_text` in
 hand-written Roc, and the SQL check's, at each call. A check that reads no files names a file
-relative to the app's directory (`routes/blog/+page.rocx`); the build resolves it under the app
-(`Problem.under`).
+from the app's directory (`InApp("routes/blog/+page.rocx")`), and the build places it under the app
+(`Problem.under`) before saying it; any other is a `Path`, absolute or from the working directory
+(the SQL check's). A column counts UTF-16 units, as an editor does.
 
-`Problem.said!(problem, cwd)` is the one place one becomes text, its file relative to the working
-directory:
+`Problem.text(problem, line)` is the one place one becomes text, its file as the problem names it
+(as `rocx internal` gives it to the tests). `Problem.said!(problem, cwd)` names an absolute path
+from the working directory (`Problem.relative_to`) and reads the line a column is on:
 
 ```
 ✗ routes/+page.rocx:3:24: <p> is closed by </main>
@@ -17507,14 +17510,29 @@ The caret follows the quoted line's own indent, so a tab draws as wide above it 
 problem about two files is said at the one to change, naming the other: a page and an endpoint at
 one path at the endpoint (`it and routes/lists/[id]/+page.rocx are an endpoint and a page at one
 path …: move the endpoint to routes/api/lists/[id]/+server.roc`), two endpoints with one `Api`
-name at the second. A build answers `{ problems, notes, written }`, and `rocx dev` reads whether
-it warned, and how many files it wrote, from that.
+name at the second. A mounted tree's problem is at the tree's file, naming the app's mount file;
+a tree with pages and no root layout of its own is said at the mount file, since an editor shows
+no problem at a folder. A build answers `{ problems, notes, written }`, and `rocx dev` reads
+whether it warned, and how many files it wrote, from that.
 
-`rocx lsp` gives each problem to the editor at its place: at its column, over its line, or at the
-file's start; an error, or a warning. One that keeps an app's files from lowering at all (a route
-file refused, a module named `Route_…`) is published at its own file, and the page open stays
-clean. The extension's reader of `rocx check` and `rocx dev` takes a marked line at any path, a
-folder's too.
+Three things a build does changed with it, on purpose. `rocx generate a b` builds `b` after `a`
+fails, and says the problems of both (it stopped at `a`), and fails. A transpiler crash in a
+component or a package's file is a problem at that file, said with the others, and the build fails
+at its end (it stopped at once, with `Error:` and no file). And a build says all its problems
+first, then its notes (how many files it wrote), so the last lines of a long list are never notes.
+
+`rocx lsp` shows, at an open .rocx file, what rocx finds as it lowers that file: the transpiler's
+refusal or its warnings, at their places (at a column, over a line, or at the file's start; an
+error, or a warning). What keeps the app's files from lowering at all (a route file refused, a page
+and an endpoint at one path, a module named `Route_…`) is shown at each open .rocx file: at its
+place when it is in that file, else at the file's top, naming the file it is in and saying that
+the open one is lowered once it is fixed. That file's own problem comes from the editor's check on
+save (`rocx check`), so it is shown once. rocx lsp keeps an app's facts only once its files lower,
+and works them out again at each save in the app, a `.roc` file's too (the extension tells it of
+those), so the note goes with the save that fixes the problem. It doesn't make the checks `rocx
+check` makes across the app's files: the routes' checks, the contract's, the removed APIs', what
+only the server has, and a value read once. The check on save shows those (TODO.md). The
+extension's reader of `rocx check` and `rocx dev` takes a marked line at any path, a folder's too.
 
 Left as they are: the Roc compiler's reports, which `Remap` points into the `.rocx` files in the
 compiler's own form, and the docs site's tooling (`rocx site prepare` and the site's list of
@@ -17526,17 +17544,23 @@ place it knows as data, where no sentence can drop it. Said at the file to chang
 shows where the fix is, in the editor too, which shows a problem at one file.
 
 **API.** No change to an app's code. What rocx prints: every problem of its own marked and placed
-as above; `rocx routes` says a refusal without `Error:` before it; `rocx check --sql` marks each
-problem and quotes its call's line. In rocx-cli: `Problem.roc`; `Build.build!` and
+as above; `rocx routes` says a refusal without `Error:` before it; `rocx check --sql` and `rocx fmt
+--check` mark each problem and quote its line. In rocx-cli: `Problem.roc`; `Build.build!` and
 `Build.build_dir!` answer `Built`, read with `Build.ok`, `Build.said!` and
-`Build.written_note`; `Lsp.problem_diagnostic`.
+`Build.written_note`; `Build.lower!` answers the transpiler's warnings too;
+`Lsp.problem_diagnostic` and `Lsp.unlowered`. The VS Code extension tells `rocx lsp` of the saves
+of an app's `.roc` files.
 
 **Tested.** test/check-app.test.mjs: `rocx check` on an app with each kind, its whole output: a
 problem at a column, at a line, at a whole file, at a folder, and a warning (exit 2).
-test/lsp.test.mjs: a markup mistake at its line and column; a refused route file at that file,
-the page open clean. editors/vscode/test/reports.test.mjs: a folder's problem. test/routes.test.mjs,
-test/check-sql.test.mjs and test/e2e.test.mjs with the new wording; `Problem.roc`'s and
-`Sql.roc`'s expects. The build's output for every example and the site, in each of its three
+test/lsp.test.mjs: a markup mistake at its line and column, one after letters of two and four
+bytes too; a page and an endpoint at one path named at the page open and at no other file, gone
+when the fix is saved. editors/vscode/test/extension.test.mjs: a save of an app's `.roc` file
+told to `rocx lsp`, and no other file's. editors/vscode/test/reports.test.mjs: a folder's problem.
+test/routes.test.mjs: a mounted tree's problems, at the tree's file naming the app's mount file,
+and at the mount file. test/format.test.mjs: `rocx fmt --check`'s problem at a column.
+test/check-sql.test.mjs and test/e2e.test.mjs with the new wording; `Problem.roc`'s, `Routes.roc`'s
+and `Sql.roc`'s expects. The build's output for every example and the site, in each of its three
 modes, is byte for byte what it was.
 
 **Reversible.** Yes: the text is one function's. Editors read the form, so a change to it changes

@@ -108,7 +108,7 @@ Stories := [].{
 		for story in stories {
 			id = Stories.id_of(story)
 			match $placed.find_first(|other| other.id == id) {
-				Ok(other) => return Err(Problem(Problem.error(story.file, Line(story.line), "the story \"${story.name}\" would be at ${Stories.stories_path}/${id}, as ${other.file}:${other.line.to_str()}'s is: rename one")))
+				Ok(other) => return Err(Problem(Problem.error(InApp(story.file), Line(story.line), "the story \"${story.name}\" would be at ${Stories.stories_path}/${id}, as ${other.file}:${other.line.to_str()}'s is: rename one")))
 				Err(_) => {}
 			}
 			$placed = $placed.append({ file: story.file, module_path: story.module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested, id, alias: Stories.alias_of(story.module_path) })
@@ -230,7 +230,7 @@ Stories := [].{
 				given = Value.items(arg(0))
 				match Stories.story_ids(given.map(Stories.story_of)) {
 					Ok(placed) => Ok(Array(List.map2(given, placed, Stories.placed_value)))
-					Err(Problem(problem)) => Err(Failed(Value.problem(Problem.text(problem, "/", ""))))
+					Err(Problem(problem)) => Err(Failed(Value.problem(Problem.text(problem, ""))))
 				}
 			}
 			"catalogHtml" => Ok(Text(Stories.catalog_html(Value.items(arg(0)).map(Stories.listed_of), title, root, render)))

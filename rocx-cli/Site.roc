@@ -87,7 +87,7 @@ Site := [].{
 		# (D-172): `just check` type-checks the site after this step.
 		raw = Commands.source_texts!(Fs.join([root, "site"]))
 		if !raw.is_empty() {
-			return Err(Problem(Str.join_with(raw.map(|found| Problem.text(found, root, "")), "\n")))
+			return Err(Problem(Str.join_with(raw.map(|found| Problem.text(Problem.relative_to(found, root), "")), "\n")))
 		}
 		Hosts.sync_shared!(root)
 		# The sources the pages show, which quote what rocx build wrote, so they come after it; and

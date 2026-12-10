@@ -31,7 +31,7 @@ Content := [].{
 			folder = Fs.join([root, entry])
 			if !entry.starts_with(".") and Fs.is_dir!(folder) {
 				if entry.starts_with("[") or !Routes.is_path_part(entry) {
-					return Err(Problem(Problem.error("content/${entry}", Whole, "a collection's folder is named in lower case (`posts`, `blog-posts`): its module is named after it")))
+					return Err(Problem(Problem.error(InApp("content/${entry}"), Whole, "a collection's folder is named in lower case (`posts`, `blog-posts`): its module is named after it")))
 				}
 				files = Fs.files!(folder, ".md", |_| Bool.False).map(|path| Fs.relative(folder, path))
 				var $types = []
@@ -45,7 +45,7 @@ Content := [].{
 					match types {
 						[] => None
 						[one] => Some(one.drop_suffix(".roc"))
-						_ => return Err(Problem(Problem.error("content/${entry}", Whole, "one .roc file beside the Markdown, the type of its frontmatter, not ${Str.join_with(types, ", ")}")))
+						_ => return Err(Problem(Problem.error(InApp("content/${entry}"), Whole, "one .roc file beside the Markdown, the type of its frontmatter, not ${Str.join_with(types, ", ")}")))
 					}
 				$found = $found.append({ name: entry, mod: Routes.pascal(entry), files, frontmatter: kind })
 			}

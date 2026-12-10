@@ -761,6 +761,12 @@ and what is parked, with why.
   forwarding document symbols, folding and code actions, which the Roc compiler's server offers;
   tag and attribute names in completion; `.roc` files of an app through it too; a page for setting
   it up in Zed, Neovim and Helix. Orca has no language-server client.
+- **`rocx lsp` makes none of the checks `rocx check` makes across an app's files** (D-255): the
+  routes' (`Build.route_checks`: params, bodies, middleware, meta, views, jobs, actors, tests), the
+  contract's cycles and server-only types, the removed APIs' (`Retired`), what the browser's copy
+  reaches that only the server has (`ServerOnly`), and a value read once (`Build.held_once`). The
+  editor's check on save shows them. As you type, they would need the app's other buffers, not
+  only its files on disk, and a run that stays quick on each change.
 - **The Roc compiler's language server stops (SIGTRAP, exit 133) when the server platform's host
   isn't built** (a fresh worktree before `just server-host`): a bug in Roc, not rocx; it wants a
   repro in test/compiler-bugs and a fix in the fork. `rocx lsp` then says the server ended.

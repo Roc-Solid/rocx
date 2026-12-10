@@ -517,7 +517,7 @@ SiteSources := [].{
 	## A problem rocx finds in the routes of the app in `home` (a path under the repository's
 	## `root`), as rocx says it.
 	route_problem : Str, Str, Problem -> [Problem(Str)]
-	route_problem = |root, home, problem| Problem(Problem.text(Problem.under(problem, Fs.join([root, home])), root, ""))
+	route_problem = |root, home, problem| Problem(Problem.text(Problem.under(problem, Fs.join([root, home])).relative_to(root), ""))
 
 	## `"tree"`: the route files in `dir`, each with the path it is or what it does.
 	route_tree! : Str, Str, Str => Try(Source, [Problem(Str)])

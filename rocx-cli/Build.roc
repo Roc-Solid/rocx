@@ -514,7 +514,7 @@ Build := [].{
 							Some(_) => Bool.True
 							None => Bool.False
 						}
-					unheard = if (defined.hooks.is_empty()) [] else [Problem.error(file, Whole, "${hooks} ${are}, and it defines no channel: define channel!, its check")]
+					unheard = if (defined.hooks.is_empty()) [] else [Problem.error(Path(file), Whole, "${hooks} ${are}, and it defines no channel: define channel!, its check")]
 					silent = if (defined.methods.is_empty() and !defined.respond and !has_channel and defined.hooks.is_empty()) [Build.answers_nothing(file)] else []
 					unheard.concat(silent)
 				},
@@ -536,12 +536,12 @@ Build := [].{
 			)
 		unpackaged_jobs =
 			match found.jobs.jobs.first() {
-				Ok(first) if found.jobs_package.is_empty() => [Problem.error(Fs.join([dir, first.file]), Line(first.line), "the app defines jobs, and its header names no jobs package: add jobs: \"…/packages/jobs/main.roc\" to it, and Job.plugin({ jobs: App.jobs }) to the app's plugins")]
+				Ok(first) if found.jobs_package.is_empty() => [Problem.error(Path(Fs.join([dir, first.file])), Line(first.line), "the app defines jobs, and its header names no jobs package: add jobs: \"…/packages/jobs/main.roc\" to it, and Job.plugin({ jobs: App.jobs }) to the app's plugins")]
 				_ => []
 			}
 		unpackaged_openapi =
 			match found.openapi {
-				Some(user) if found.openapi_package.is_empty() => [Problem.error(user.path, Line(user.line), "it names Api.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: \"…/packages/openapi/main.roc\" to it, and import openapi.OpenApi where the document is served")]
+				Some(user) if found.openapi_package.is_empty() => [Problem.error(Path(user.path), Line(user.line), "it names Api.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: \"…/packages/openapi/main.roc\" to it, and import openapi.OpenApi where the document is served")]
 				_ => []
 			}
 		found.cycles
@@ -571,7 +571,7 @@ Build := [].{
 		match Stories.story_ids(stories) {
 			Err(Problem(problem)) => { problems: [Problem.under(problem, dir)], placed: None }
 			Ok(ids) => {
-				homeless = if (pages) [] else ids.map(|story| Problem.error(Fs.join([dir, story.file]), Line(story.line), "the story \"${story.name}\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx"))
+				homeless = if (pages) [] else ids.map(|story| Problem.error(Path(Fs.join([dir, story.file])), Line(story.line), "the story \"${story.name}\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx"))
 				{ problems: homeless, placed: Some(ids) }
 			}
 		}
@@ -709,7 +709,7 @@ Build := [].{
 						Some(_) => Bool.True
 						None => Bool.False
 					}
-				text = if (typed and markdown.is_empty()) Err(Problem.error(Fs.join([dir, "content", found.name]), Whole, "its frontmatter has a type, and the app's header names no markdown package: add markdown: \"…/packages/markdown/main.roc\" to it")) else Ok(Content.module_text(found, markdown))
+				text = if (typed and markdown.is_empty()) Err(Problem.error(Path(Fs.join([dir, "content", found.name])), Whole, "its frontmatter has a type, and the app's header names no markdown package: add markdown: \"…/packages/markdown/main.roc\" to it")) else Ok(Content.module_text(found, markdown))
 				{ out: Fs.join([dir, Build.generated, "Content", "${found.mod}.roc"]), what: "${Build.generated}/Content/${found.mod}", text }
 			},
 		)
@@ -813,7 +813,7 @@ Build := [].{
 		Problem.unique(
 			uses
 				.keep_if(|each| each.target == named)
-				.map(|each| Problem.error(Fs.join([dir, "routes"].concat(each.file.split_on("/"))), Line(each.at), "${each.method}'s type ${each.type} ${reaches(each.alias)}, which only the server has. The browser's copy of Generated/Api, the app's contract (D-037), imports the modules a route's types name, so the browser's build can't compile it: move the type into a module that doesn't import ${server_module}, and name it from there")),
+				.map(|each| Problem.error(Path(Fs.join([dir, "routes"].concat(each.file.split_on("/")))), Line(each.at), "${each.method}'s type ${each.type} ${reaches(each.alias)}, which only the server has. The browser's copy of Generated/Api, the app's contract (D-037), imports the modules a route's types name, so the browser's build can't compile it: move the type into a module that doesn't import ${server_module}, and name it from there")),
 		)
 	}
 
@@ -869,7 +869,7 @@ Build := [].{
 						way = Str.join_with($chain.append("Generated/Api").map(|written| "imports ${written}"), ", which ")
 						for each in uses.keep_if(|use| use.target == target) {
 							named = Build.qualified_in(each.type, each.alias)
-							$problems = $problems.append(Problem.error(at.file, Line(at.line), "${module_file} ${way}, and Generated/Api imports ${module_file} for routes/${each.file}'s ${each.method}, whose type ${each.type} names ${named}: a cycle, which Roc refuses. Move ${named} into a module of its own that doesn't import Generated/Api, and name it from there"))
+							$problems = $problems.append(Problem.error(Path(at.file), Line(at.line), "${module_file} ${way}, and Generated/Api imports ${module_file} for routes/${each.file}'s ${each.method}, whose type ${each.type} names ${named}: a cycle, which Roc refuses. Move ${named} into a module of its own that doesn't import Generated/Api, and name it from there"))
 						}
 					}
 				}
@@ -952,11 +952,11 @@ Build := [].{
 		}
 		listed = Build.listed_modules!(dir)
 		match $taken.concat(listed.keep_if(|path| Fs.basename_without(path, ".roc").starts_with(Routes.route_prefix))).first() {
-			Ok(path) => return Err(Problem(Problem.error(path, Whole, "a module's name can't start with ${Routes.route_prefix}, which rocx gives the modules it writes from route files (D-246): rename it")))
+			Ok(path) => return Err(Problem(Problem.error(Path(path), Whole, "a module's name can't start with ${Routes.route_prefix}, which rocx gives the modules it writes from route files (D-246): rename it")))
 			Err(_) => {}
 		}
 		match $lazy.concat(listed.keep_if(|path| Fs.basename_without(path, ".roc") == "Lazy")).first() {
-			Ok(path) => return Err(Problem(Problem.error(path, Whole, "a module can't be named Lazy, which is rocx's <Lazy> tag, a part whose code loads when it first shows (D-254): rename it")))
+			Ok(path) => return Err(Problem(Problem.error(Path(path), Whole, "a module can't be named Lazy, which is rocx's <Lazy> tag, a part whose code loads when it first shows (D-254): rename it")))
 			Err(_) => {}
 		}
 		# Route files (`routes/blog/[slug]/+page.rocx`) are modules rocx writes under Generated/.
@@ -997,11 +997,11 @@ Build := [].{
 		}
 	}
 
-	## The Roc rocx writes from the .rocx file at `path` (absolute) when it holds `source`, and where
-	## it writes it, as the server's copy of a dev build has them: what `rocx lsp` gives the Roc
-	## compiler's language server for a buffer not saved yet. `NotInApp` for a file the app doesn't
-	## build (a package's own, a story's outside a dev build).
-	lower! : Facts, Str, Str => Try({ out : Str, code : Str }, [Problem(Problem), NotInApp])
+	## The Roc rocx writes from the .rocx file at `path` (absolute) when it holds `source`, where it
+	## writes it, as the server's copy of a dev build has them, and the transpiler's warnings: what
+	## `rocx lsp` gives the Roc compiler's language server for a buffer not saved yet. `NotInApp` for
+	## a file the app doesn't build (a package's own, a story's outside a dev build).
+	lower! : Facts, Str, Str => Try({ out : Str, code : Str, warnings : List(Problem) }, [Problem(Problem), NotInApp])
 	lower! = |facts, path, source| {
 		dir = facts.dir
 		file = path
@@ -1019,7 +1019,7 @@ Build := [].{
 						None => Routes.route_module(made.code, place)?
 						Some(_) => Routes.tree_route_module(made.code, place)?
 					}
-				Ok({ out: each.out, code })
+				Ok({ out: each.out, code, warnings: made.warnings.map(|warning| Build.warned(path, warning)) })
 			}
 			Err(_) => {
 				relative = Fs.relative(dir, path)
@@ -1027,7 +1027,7 @@ Build := [].{
 					return Err(NotInApp)
 				}
 				match Transpile.transpile_module(Build.link_components(source, path, dir, facts.pkgs), file, options(relative.drop_suffix(".rocx"))) {
-					Ok(made) => Ok({ out: "${path.drop_suffix(".rocx")}.roc", code: made.code })
+					Ok(made) => Ok({ out: "${path.drop_suffix(".rocx")}.roc", code: made.code, warnings: made.warnings.map(|warning| Build.warned(path, warning)) })
 					Err(refusal) => Err(Problem(Build.refused(path, refusal)))
 				}
 			}
@@ -1039,25 +1039,25 @@ Build := [].{
 	refused : Str, [Rocx(Transpile.RocxError), Crash(Str)] -> Problem
 	refused = |path, refusal|
 		match refusal {
-			Rocx(problem) => Problem.error(path, Spot({ line: problem.line, column: problem.column }), problem.reason)
-			Crash(message) => Problem.error(path, Whole, message)
+			Rocx(problem) => Problem.error(Path(path), Spot({ line: problem.line, column: problem.column }), problem.reason)
+			Crash(message) => Problem.error(Path(path), Whole, message)
 		}
 
 	## A warning the transpiler gave for the file at `path`, at its line and column.
 	warned : Str, Transpile.RocxError -> Problem
-	warned = |path, warning| Problem.warning(path, Spot({ line: warning.line, column: warning.column }), warning.reason)
+	warned = |path, warning| Problem.warning(Path(path), Spot({ line: warning.line, column: warning.column }), warning.reason)
 
 	## A .rocx file whose .roc beside it (`out`) is one rocx didn't write, so it can't write its own.
 	foreign_beside : Str, Str, Str -> Problem
-	foreign_beside = |path, out, cwd| Problem.error(path, Whole, "${Fs.relative(cwd, out)} exists and was not written by rocx; rename one of them")
+	foreign_beside = |path, out, cwd| Problem.error(Path(path), Whole, "${Fs.relative(cwd, out)} exists and was not written by rocx; rename one of them")
 
 	## A file where rocx writes `what` (a module of Generated/) that rocx didn't write.
 	foreign : Str, Str -> Problem
-	foreign = |out, what| Problem.error(out, Whole, "rocx writes ${what} here, and didn't write this file: rename it")
+	foreign = |out, what| Problem.error(Path(out), Whole, "rocx writes ${what} here, and didn't write this file: rename it")
 
 	## A +server file (`file`) that answers nothing.
 	answers_nothing : Str -> Problem
-	answers_nothing = |file| Problem.error(file, Whole, "a +server answers methods: define one of ${Str.join_with(Routes.method_names, ", ")}, or respond!, or a channel (channel!)")
+	answers_nothing = |file| Problem.error(Path(file), Whole, "a +server answers methods: define one of ${Str.join_with(Routes.method_names, ", ")}, or respond!, or a channel (channel!)")
 
 	## What the route files' checks find across them (Routes), each at its file under `routes/`.
 	route_problems : Routes.Table, List(Routes.Source) -> List(Problem)
@@ -1074,7 +1074,7 @@ Build := [].{
 				tag = h.tag.split_on(".").last() ?? h.tag
 				read = once.find_first(|o| o.component == tag and o.prop == h.prop)?
 				reason = "${h.name} changes while the part showing it stays (a match arm's value, or a .map row's item), and ${tag} reads ${h.prop} once, as it runs (${read.file}:${read.line.to_str()}:${read.column.to_str()}), so it won't show the new one: read ${h.prop} where ${tag} uses it (untrack!(|| …) if one read is meant), or, for a part made anew for each value, a row keyed by it: {...[${h.name}].map(|one| <${tag} key={one} …/>)}"
-				Ok(Problem.warning(h.path, Spot({ line: h.line, column: h.column }), reason))
+				Ok(Problem.warning(Path(h.path), Spot({ line: h.line, column: h.column }), reason))
 			},
 		)
 
@@ -1531,7 +1531,7 @@ Build := [].{
 			code = Fs.read_or_empty!(path)
 			if !(Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker) {
 				for problem in Retired.problems(code, { rocx: path.ends_with(".rocx"), shorthands, api }) {
-					$found = $found.append(Problem.error(path, Line(problem.line), problem.said))
+					$found = $found.append(Problem.error(Path(path), Line(problem.line), problem.said))
 				}
 			}
 		}
@@ -1861,7 +1861,7 @@ expect {
 	made = Build.lowered(units, how)
 	made.modules.map(|each| each.out) == ["/app/Card.roc"]
 		and made.browser.map(|each| each.key) == ["/app/Card.rocx"]
-		and made.problems.map(|problem| (problem.file, problem.at)) == [("/app/Taken.rocx", Whole), ("/app/Bad.rocx", Spot({ line: 1, column: 16 }))]
+		and made.problems.map(|problem| (problem.file, problem.at)) == [(Path("/app/Taken.rocx"), Whole), (Path("/app/Bad.rocx"), Spot({ line: 1, column: 16 }))]
 }
 
 # The route checks, in the order they are said: the contract's cycles first, a +server that answers
@@ -1871,8 +1871,8 @@ expect {
 		Err(_) => Bool.False
 		Ok(table) => {
 			sources = [{ file: "+page.rocx", defs: Routes.definitions("view! = |_| Html.text(\"Hi\")\n") }, { file: "api/+server.roc", defs: Routes.definitions("x = 1\n") }]
-			cycle = Problem.error("/app/A.roc", Line(1), "a cycle")
-			gone = Problem.error("/app/B.roc", Line(2), "gone")
+			cycle = Problem.error(Path("/app/A.roc"), Line(1), "a cycle")
+			gone = Problem.error(Path("/app/B.roc"), Line(2), "gone")
 			found = { sources, contract: [], cycles: [cycle], jobs: { jobs: [], problems: [] }, actors: { actors: [], problems: [] }, tests: { tests: [], problems: [] }, jobs_package: "", retired: [gone], openapi: None, openapi_package: "" }
 			Build.route_checks("/app", table, [], found) == [cycle, Build.answers_nothing("/app/routes/api/+server.roc"), gone]
 		}
@@ -1883,7 +1883,7 @@ expect {
 expect {
 	story = { file: "Card.rocx", module_path: "Card", component: "Card", name: "Plain", def: "plain", line: 3, tested: Bool.False }
 	Build.placed_stories("/app", [story], Bool.False, Bool.False) == { problems: [], placed: None }
-		and Build.placed_stories("/app", [story], Bool.False, Bool.True).problems == [Problem.error("/app/Card.rocx", Line(3), "the story \"Plain\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx")]
+		and Build.placed_stories("/app", [story], Bool.False, Bool.True).problems == [Problem.error(Path("/app/Card.rocx"), Line(3), "the story \"Plain\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx")]
 		and Build.placed_stories("/app", [story], Bool.True, Bool.True).problems == []
 }
 
@@ -1914,7 +1914,7 @@ expect {
 			|each|
 				match each.text {
 					Ok(_) => (each.out, "")
-					Err(problem) => (problem.file, problem.reason)
+					Err(problem) => (problem.place(), problem.reason)
 				},
 		)
 	made("markdown") == [("/app/Generated/Content/Posts.roc", "")]

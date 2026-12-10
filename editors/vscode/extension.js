@@ -46,7 +46,7 @@ function activate(context) {
 		}),
 		vscode.workspace.onDidSaveTextDocument((document) => {
 			checkOnSave(document);
-			tell(document, "textDocument/didSave", { textDocument: { uri: document.uri.toString() } });
+			saved(document);
 		}),
 		vscode.workspace.onDidOpenTextDocument((document) => opened(document)),
 		vscode.workspace.onDidChangeTextDocument((event) =>
@@ -324,6 +324,16 @@ function tell(document, method, params) {
 	if (document.languageId !== "rocx") return;
 	const client = clients.get(vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath);
 	if (client && !client.dead) client.notify(method, params);
+}
+
+// A save, told to the folder's rocx lsp: a .rocx file's, and an app's .roc file's (a route's, a
+// module's), which can change what the app's .rocx files lower with, or what keeps them from it.
+function saved(document) {
+	const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+	const roc = document.uri.fsPath.endsWith(".roc") && folder && appOf(folder, document.uri.fsPath) !== null;
+	if (document.languageId !== "rocx" && !roc) return;
+	const client = clients.get(folder?.uri.fsPath);
+	if (client && !client.dead) client.notify("textDocument/didSave", { textDocument: { uri: document.uri.toString() } });
 }
 
 async function ask(document, method, position, more = {}) {

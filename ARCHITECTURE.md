@@ -40,8 +40,9 @@ its own, `cli/` (files, commands, a watched tree, a local GET, a WebSocket; its 
 is `rocx dev` and `rocx check` (`CheckSql.roc` its `--sql`, `Fix.roc` its `--fix`, which makes
 `Retired.roc`'s rewrites); `Problem.roc` is what each of rocx's checks finds in an app's files (the
 file, where in it when known, and why) and the one place it is written out as text, which `rocx
-check`, `rocx dev` and an editor's task read alike, and `Lsp.roc` (`rocx lsp`) gives an editor at
-its place (D-255); `Release.roc`, `Static.roc` and
+check`, `rocx dev` and an editor's task read alike; `Lsp.roc` (`rocx lsp`) shows an open .rocx
+file's at its place, and what keeps the app's files from lowering named at the file's top (D-255);
+`Release.roc`, `Static.roc` and
 `Image.roc` are `rocx build`'s three outputs; `Hosts.roc` builds the hosts and finds the compiler;
 `Notes.roc` makes a release's notes from what changed since the release before (`rocx
 release-notes`, which the release workflow runs), and the docs site's stamp of the version it

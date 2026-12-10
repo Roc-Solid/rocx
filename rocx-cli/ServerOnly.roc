@@ -457,7 +457,7 @@ ServerOnly := [].{
 				"imports ${Str.join_with(steps.map(|step| step.written), ", which imports ")}, which imports ${reached.server_module}"
 			}
 		source = Fs.join([app_dir, ServerOnly.source_of!(target, place.file)])
-		Problem.warning(source, Line(place.line), "the browser's copy ${file_imports}, which only the server has, so the browser's build can't compile it. Use it in an endpoint (+server.roc) or a directory's middleware (+middleware.roc), which the browser's copy leaves out.")
+		Problem.warning(Path(source), Line(place.line), "the browser's copy ${file_imports}, which only the server has, so the browser's build can't compile it. Use it in an endpoint (+server.roc) or a directory's middleware (+middleware.roc), which the browser's copy leaves out.")
 	}
 }
 

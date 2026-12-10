@@ -43,8 +43,8 @@ class Collection {
 }
 
 const settings = { path: "", checkOnSave: true };
-// The extension's other hooks: on save, formatting, hover; and the status bar's messages.
-const hooks = { save: null, format: null, hover: null };
+// The extension's other hooks: on open, on save, formatting, hover; and the status bar's messages.
+const hooks = { open: null, save: null, format: null, hover: null };
 const statuses = [];
 const collections = [];
 let provider = null;
@@ -122,7 +122,10 @@ const vscode = {
 			hooks.save = listener;
 			return { dispose() {} };
 		},
-		onDidOpenTextDocument: () => ({ dispose() {} }),
+		onDidOpenTextDocument: (listener) => {
+			hooks.open = listener;
+			return { dispose() {} };
+		},
 		onDidChangeTextDocument: () => ({ dispose() {} }),
 		onDidCloseTextDocument: () => ({ dispose() {} }),
 		textDocuments: [],
@@ -352,7 +355,9 @@ test("no rocx to run: said in the terminal, with what to do", async () => {
 });
 
 // A fake rocx that writes what it was asked into a file, and for `fmt` formats its file (tabs for
-// four spaces) or, given `broken`, says where it doesn't parse.
+// four spaces) or, given `broken`, says where it doesn't parse. As `rocx lsp`, it writes each
+// message's method and file there too, and ends after the first save it is told of (or after half a
+// minute, told none).
 const fakeRocx = (dir) => {
 	const fake = path.join(dir, "fake-rocx.mjs");
 	fs.writeFileSync(
@@ -361,7 +366,21 @@ const fakeRocx = (dir) => {
 import fs from "node:fs";
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(path.join(dir, "asked.txt"))}, args.join(" ") + "\\n");
-if (args[0] === "fmt") {
+if (args[0] === "lsp") {
+	setTimeout(() => process.exit(1), 30000);
+	let buffer = Buffer.alloc(0);
+	process.stdin.on("data", (data) => {
+		buffer = Buffer.concat([buffer, data]);
+		for (let end; (end = buffer.indexOf("\\r\\n\\r\\n")) >= 0; ) {
+			const size = Number(/Content-Length: (\\d+)/.exec(buffer.subarray(0, end).toString())[1]);
+			if (buffer.length < end + 4 + size) return;
+			const message = JSON.parse(buffer.subarray(end + 4, end + 4 + size).toString());
+			buffer = buffer.subarray(end + 4 + size);
+			fs.appendFileSync(${JSON.stringify(path.join(dir, "asked.txt"))}, message.method + " " + (message.params?.textDocument?.uri ?? "") + "\\n");
+			if (message.method === "textDocument/didSave") process.exit(0);
+		}
+	});
+} else if (args[0] === "fmt") {
 	const text = fs.readFileSync(args[1], "utf8");
 	if (text.includes("broken")) { process.stderr.write("✗ " + args[1] + ":1:1: expected_expr\\n"); process.exit(1); }
 	fs.writeFileSync(args[1], text.replaceAll("    ", "\\t"));
@@ -411,6 +430,36 @@ test("a save checks the app the file is in, with the check task's problems", asy
 	settings.checkOnSave = true;
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	assert.equal(asked(), "check app\n");
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
+});
+
+test("a save of an app's .roc file is told to rocx lsp, as a .rocx file's is: a route's can change what the .rocx files lower with", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	settings.path = fakeRocx(dir);
+	settings.checkOnSave = false;
+	workspace = folderAt(dir);
+	const page = path.join(dir, "app", "routes", "lists", "+page.rocx");
+	const server = path.join(dir, "app", "routes", "api", "lists", "+server.roc");
+	touch(page);
+	touch(server);
+	const asked = () => (fs.existsSync(path.join(dir, "asked.txt")) ? fs.readFileSync(path.join(dir, "asked.txt"), "utf8") : "");
+
+	hooks.open(documentAt(page, "x"));
+	// A .roc file in no app, one rocx wrote, and one that isn't Roc: not told.
+	hooks.save(documentAt(path.join(dir, "packages", "x", "Thing.roc")));
+	hooks.save(documentAt(path.join(dir, "app", "Generated", "Route_ListsPage.roc")));
+	hooks.save(documentAt(path.join(dir, "app", "static", "app.css")));
+	hooks.save(documentAt(server));
+	await until("the save, told", () => asked().includes("textDocument/didSave"));
+	assert.deepEqual(
+		asked()
+			.trim()
+			.split("\n")
+			.filter((line) => !/^(initialize|initialized) /.test(line)),
+		["lsp", `textDocument/didOpen file://${page}`, `textDocument/didSave file://${server}`],
+	);
+	settings.checkOnSave = true;
 	settings.path = "";
 	fs.rmSync(dir, { recursive: true });
 });

@@ -1549,6 +1549,20 @@ test("mounts (D-167): a package's tree written under Generated/<Tree>/, the app'
 		const unsaid = [];
 		assert.equal(build([join(root, "my-app")], { cwd: root, log: (line) => unsaid.push(line) }), false);
 		assert.match(unsaid.join("\n"), /routes\/admin\/hello\/\+mount\.roc: mount = 1: a mount says which package's tree it mounts/);
+
+		// A problem in the tree is at the tree's file, and names the app's own mount file as it is.
+		file("my-app/routes/admin/hello/+mount.roc", 'import hello.Hello\n\nmount = Hello.mount({ greeting: "Hi" })\n');
+		file("packages/hello/Hello/routes/+middleware.roc", "middleware = Guards.admin\n");
+		const guarded = [];
+		assert.equal(build([join(root, "my-app")], { cwd: root, log: (line) => guarded.push(line) }), false);
+		assert.match(guarded.join("\n"), /^✗ packages\/hello\/Hello\/routes\/\+middleware\.roc: a tree's own folder has no middleware: the app's folders guard the mount \(a \+middleware\.roc beside routes\/admin\/hello\/\+mount\.roc\), and a folder inside the tree may have its own \(the tree routes\/admin\/hello\/\+mount\.roc mounts\)$/m);
+		rmSync(join(root, "packages/hello/Hello/routes/+middleware.roc"));
+
+		// A tree with pages and no root layout: said at the mount, a file (an editor shows no folder).
+		rmSync(join(root, "packages/hello/Hello/routes/+layout.rocx"));
+		const unlaid = [];
+		assert.equal(build([join(root, "my-app")], { cwd: root, log: (line) => unlaid.push(line) }), false);
+		assert.match(unlaid.join("\n"), /^✗ my-app\/routes\/admin\/hello\/\+mount\.roc: mounts hello\.Hello, whose tree \(\.\.\/packages\/hello\/Hello\/routes\/\) has pages and no root layout: a tree with pages has its own, \+layout\.rocx, the whole document \(the app's layouts don't reach into it\)$/m);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

@@ -28,8 +28,12 @@ coloured as markup.
 ## Problems
 
 **As you type.** The language server (below) shows the problems of each `.rocx` file you have
-open: a markup mistake as rocx says it, else what the Roc compiler says of the Roc rocx writes from
-the buffer, as you type, saved or not.
+open: a markup mistake as rocx says it, and rocx's warnings, else what the Roc compiler says of the
+Roc rocx writes from the buffer, as you type, saved or not. When another of the app's files keeps
+rocx from lowering it (two route files at one path, say), the file's first line names that file
+and what is wrong there, until you save the fix: the extension tells the language server of each
+save in the app, a `.roc` file's too. The checks across the app's files (its routes, its
+contract) are the check's on save, below.
 
 **On save.** Each time you save a `.rocx` or `.roc` file in an app (the nearest folder above it
 with `routes/` in it), the extension runs `rocx check <app>` and shows what it reports, replacing

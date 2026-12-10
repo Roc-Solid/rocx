@@ -142,7 +142,7 @@ Commands := [].{
 
 	## A call of `Html.source_text` at `path`'s `line`, as a problem there.
 	source_text_problem : Str, U64 -> Problem
-	source_text_problem = |path, line| Problem.error(path, Line(line), "Html.source_text puts text in a page as markup; only rocx may write it")
+	source_text_problem = |path, line| Problem.error(Path(path), Line(line), "Html.source_text puts text in a page as markup; only rocx may write it")
 
 	## Where the hand-written .roc files under the app's `dir` call `Html.source_text`, which puts
 	## text in a page as markup and only rocx may write (a call, not a mention: comments, `\\` lines
@@ -167,7 +167,7 @@ Commands := [].{
 	}
 }
 
-expect Problem.text(Commands.source_text_problem("/app/Sneaky.roc", 1), "/", "") == "✗ app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"
+expect Problem.text(Commands.source_text_problem("/app/Sneaky.roc", 1), "") == "✗ /app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"
 expect Commands.calls_source_text(Commands.code_of("x = Html.source_text(\"<script>\")"))
 expect !Commands.calls_source_text(Commands.code_of("x = \"calls Html.source_text(…)\" # Html.source_text"))
 expect !Commands.calls_source_text(Commands.code_of("\t\\\\ Html.source_text"))

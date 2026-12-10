@@ -168,38 +168,55 @@ test("rocx lsp: types, references, completion and problems of an unsaved .rocx b
 	}
 });
 
-test("rocx lsp: what keeps an app's files from lowering (a route file rocx refuses) is said at that file, not at the page open (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
+test("rocx lsp: what keeps an app's files from lowering (a page and an endpoint at one path) is named at the page open, once, and goes when a save fixes it (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
 	buildHost();
 	const app = realpathSync(mkdtempSync(join(tmpdir(), "rocx-lsp-")));
 	const platform = relative(app, join(root, "server", "platform", "main.roc"));
-	const files = {
-		"main.roc": `app [program] { pf: platform "${platform}" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n`,
-		"routes/+page.rocx": "import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n",
-		"routes/(admin)/+middleware.rocx": "middleware = 1\n",
-	};
-	for (const [path, content] of Object.entries(files)) {
+	const write = (path, content) => {
 		mkdirSync(dirname(join(app, path)), { recursive: true });
 		writeFileSync(join(app, path), content);
-	}
-	const page = pathToFileURL(join(app, "routes", "+page.rocx")).href;
-	const refused = join(app, "routes", "(admin)", "+middleware.rocx");
+	};
+	write("main.roc", `app [program] { pf: platform "${platform}" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n`);
+	write("routes/+page.rocx", "import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n");
+	let text = "import pf.Html\n\nview! = |_| <main><p>Zażółć 🎉</p></main>\n";
+	write("routes/lists/+page.rocx", text);
+	const endpoint = "import pf.Server\nimport pf.Endpoint\n\n## GET: the lists.\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok(\"[]\")\n";
+	write("routes/lists/+server.roc", endpoint);
+	const page = pathToFileURL(join(app, "routes", "lists", "+page.rocx")).href;
 	const lsp = server(app);
 	try {
 		await lsp.request("initialize", { processId: null, rootUri: null, capabilities: {} });
 		lsp.send({ method: "initialized", params: {} });
-		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: page, languageId: "rocx", version: 1, text: files["routes/+page.rocx"] } } });
-		// By its path: rocx lsp writes `(` and `+` escaped, as a URI may.
-		const at = (path) => [...lsp.problems].find(([uri]) => fileURLToPath(uri) === path)?.[1];
-		await until(() => at(refused), 30, "the problem at the route file");
-		assert.deepEqual(lsp.problems.get(page), [], "nothing at the page open");
-		assert.deepEqual(at(refused), [
+		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: page, languageId: "rocx", version: 1, text } } });
+		const own = () => (lsp.problems.get(page) ?? []).filter((p) => p.source === "rocx");
+		await until(() => own().length > 0, 30, "the problem, named at the page");
+		// At the page's top, naming the endpoint: the editor's check on save says it at +server.roc.
+		assert.deepEqual(lsp.problems.get(page), [
 			{
 				range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
 				severity: 1,
 				source: "rocx",
-				message: "a directory's middleware is plain Roc: call it +middleware.roc",
+				message:
+					"routes/lists/+server.roc: it and routes/lists/+page.rocx are an endpoint and a page at one path (/lists): a path is one or the other, and a page's endpoints go under api/: move the endpoint to routes/api/lists/+server.roc (rocx lowers this file once that is fixed)",
 			},
 		]);
+
+		// Fixed as it says, and saved: the editor tells rocx lsp of a .roc file's save too.
+		rmSync(join(app, "routes", "lists", "+server.roc"));
+		write("routes/api/lists/+server.roc", endpoint);
+		lsp.send({ method: "textDocument/didSave", params: { textDocument: { uri: pathToFileURL(join(app, "routes", "api", "lists", "+server.roc")).href } } });
+		await until(() => own().length === 0, 30, "the problem to go");
+
+		// A markup mistake after letters UTF-8 writes in two bytes or four: its column in UTF-16 units,
+		// as an editor counts them.
+		text = text.replace("</p>", "</butto>");
+		lsp.send({ method: "textDocument/didChange", params: { textDocument: { uri: page, version: 2 }, contentChanges: [{ text }] } });
+		await until(() => own().length > 0, 30, "rocx's problem");
+		const line = text.split("\n")[2];
+		assert.deepEqual(own()[0].range.start, { line: 2, character: line.indexOf("</butto>") });
+
+		// Said at the page alone: nothing at the route files, which the check on save has.
+		assert.deepEqual([...lsp.problems.keys()], [page]);
 		await lsp.request("shutdown", null);
 		lsp.send({ method: "exit" });
 		assert.equal(await lsp.ended, 0, lsp.said());

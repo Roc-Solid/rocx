@@ -18,8 +18,12 @@ import Value
 ## experimental-lsp`, the compiler rocx runs) as the text of the file rocx writes it to. What that
 ## server says comes back pointed at the .rocx: its problems, the type under the pointer, where a
 ## name is defined and used, and completion. A buffer that doesn't transpile shows rocx's problem
-## at its place (`problem_diagnostic`); so does an app whose files rocx can't lower at all (its
-## routes, a module's name: `Build.facts!`), at the file the problem is in.
+## at its place (`problem_diagnostic`), and the transpiler's warnings at theirs. In an app whose
+## files rocx can't lower at all (its routes, a module's name: `Build.facts!`), each open .rocx
+## file shows what keeps it from lowering: at its place when it is in that file, and named at the
+## file's top when it is in another, which the editor's check on save (`rocx check`) shows at its
+## own place. What `rocx check` finds across the app's files (its route checks, the contract's, an
+## API that is gone, what only the server has) is the check's to say: rocx lsp doesn't run them.
 ##
 ## One loop over `Events.next!`: a message from the editor, a message from Roc's server, or one of
 ## them gone. Positions on a line with markup are found by their word (`Lowered`).
@@ -46,9 +50,10 @@ Lsp := [].{
 
 	Pending : { ours : I64, theirs : Value, kind : Kind, path : Str }
 
-	## What rocx knows of an app (`Build.facts!`), by its directory: what its files lower with, or the
-	## problem that keeps them from lowering.
-	Known : { dir : Str, facts : Try(Build.Facts, [Problem(Problem)]) }
+	## What rocx knows of an app whose files lower (`Build.facts!`), by its directory: what they
+	## lower with. An app whose files don't isn't kept: what keeps them from lowering is found again
+	## at the next save.
+	Known : { dir : Str, facts : Build.Facts }
 
 	run! : List(Str), Str => Try({}, [Exit(I32)])
 	run! = |args, home| {
@@ -110,8 +115,9 @@ Lsp := [].{
 								match Lsp.app_of!(path) {
 									Some(home_dir) => {
 										doc = { uri, path, text: document.field("text").str(), root: home_dir, lowered: None, version: 0, own: [], roc: [] }
-										$facts = Lsp.with_facts!($facts, home_dir)
-										$docs = $docs.drop_if(|d| d.uri == uri).append(Lsp.lower!(server, $facts, doc))
+										found = Lsp.facts!($facts, home_dir)
+										$facts = found.known
+										$docs = $docs.drop_if(|d| d.uri == uri).append(Lsp.lower!(server, found.facts, doc))
 									}
 									None => {}
 								}
@@ -122,32 +128,34 @@ Lsp := [].{
 							changes = params.field("contentChanges").items()
 							match (changes.last(), $docs.find_first(|d| d.uri == uri)) {
 								(Ok(change), Ok(doc)) => {
-									changed = Lsp.lower!(server, $facts, { ..doc, text: change.field("text").str() })
+									edited = { ..doc, text: change.field("text").str() }
+									# What keeps an app's files from lowering is on disk: the buffer waits for a save.
+									changed =
+										match $facts.find_first(|f| f.dir == doc.root) {
+											Ok(known) => Lsp.lower!(server, Ok(known.facts), edited)
+											Err(_) => edited
+										}
 									$docs = $docs.map(|d| if (d.uri == uri) changed else d)
 								}
 								_ => {}
 							}
 						}
 						"textDocument/didSave" => {
-							# A save can change what other files see (a context, a view, a route): what the app's
-							# files lower to is worked out again from what is on disk.
-							uri = params.field("textDocument").field("uri").str()
-							match $docs.find_first(|d| d.uri == uri) {
-								Ok(saved) => {
-									# What kept the app from lowering, said at its file, goes; the files lowered again say what
-									# is left.
-									match $facts.find_first(|f| f.dir == saved.root) {
-										Ok({ facts: Err(Problem(problem)), .. }) => Lsp.publish!(Lsp.uri_of(problem.file), [])
-										_ => {}
-									}
-									$facts = Lsp.with_facts!($facts.drop_if(|f| f.dir == saved.root), saved.root)
+							# A save can change what other files see (a context, a view, a route, a module's name):
+							# what the app's files lower with is worked out again from what is on disk, and its open
+							# files lowered again. The editor says when one of the app's .roc files is saved too.
+							path = Lsp.path_of(params.field("textDocument").field("uri").str())
+							match Lsp.app_of!(path) {
+								Some(root) if $docs.any(|d| d.root == root) => {
+									found = Lsp.facts!($facts.drop_if(|f| f.dir == root), root)
+									$facts = found.known
 									var $again = []
 									for doc in $docs {
-										$again = $again.append(if (doc.root == saved.root) Lsp.lower!(server, $facts, doc) else doc)
+										$again = $again.append(if (doc.root == root) Lsp.lower!(server, found.facts, doc) else doc)
 									}
 									$docs = $again
 								}
-								Err(_) => {}
+								_ => {}
 							}
 						}
 						"textDocument/didClose" => {
@@ -284,25 +292,31 @@ Lsp := [].{
 		None
 	}
 
-	## `known` with the app's facts in it, found once.
-	with_facts! : List(Known), Str => List(Known)
-	with_facts! = |known, dir| if (known.any(|f| f.dir == dir)) known else known.append({ dir, facts: Build.facts!(dir) })
-
-	## The document lowered again, given to Roc's server, and its problems published.
-	lower! : Child, List(Known), Doc => Doc
-	lower! = |server, known, doc| {
-		match known.find_first(|f| f.dir == doc.root) {
-			Err(_) => doc
-			# What keeps the app's files from lowering: said at its file, this one or another.
-			Ok({ facts: Err(Problem(problem)), .. }) => {
-				own = if (problem.file == doc.path) [Lsp.problem_diagnostic(problem)] else []
-				Lsp.publish!(doc.uri, own)
-				if problem.file != doc.path {
-					Lsp.publish!(Lsp.uri_of(problem.file), [Lsp.problem_diagnostic(problem)])
+	## The facts of the app in `dir`, from `known` or found (and kept, when its files lower), with
+	## what is known then.
+	facts! : List(Known), Str => { known : List(Known), facts : Try(Build.Facts, [Problem(Problem)]) }
+	facts! = |known, dir|
+		match known.find_first(|f| f.dir == dir) {
+			Ok(kept) => { known, facts: Ok(kept.facts) }
+			Err(_) =>
+				match Build.facts!(dir) {
+					Ok(found) => { known: known.append({ dir, facts: found }), facts: Ok(found) }
+					Err(Problem(problem)) => { known, facts: Err(Problem(problem)) }
 				}
+		}
+
+	## The document lowered again with its app's facts, given to Roc's server, and its problems
+	## published.
+	lower! : Child, Try(Build.Facts, [Problem(Problem)]), Doc => Doc
+	lower! = |server, found, doc| {
+		match found {
+			# What keeps the app's files from lowering: at its place in this file, or named at its top.
+			Err(Problem(problem)) => {
+				own = [Lsp.unlowered(problem, doc)]
+				Lsp.publish!(doc.uri, own)
 				{ ..doc, own, roc: [] }
 			}
-			Ok({ facts: Ok(facts), .. }) =>
+			Ok(facts) =>
 				match Build.lower!(facts, doc.path, doc.text) {
 					Ok(lowered) => {
 						uri = Lsp.uri_of(lowered.out)
@@ -312,8 +326,8 @@ Lsp := [].{
 						} else {
 							Lsp.tell!(server, "textDocument/didChange", Object([{ key: "textDocument", value: Object([{ key: "uri", value: Text(uri) }, { key: "version", value: Number(version) }]) }, { key: "contentChanges", value: Array([Object([{ key: "text", value: Text(lowered.code) }])]) }]))
 						}
-						changed = { ..doc, lowered: Some(lowered), version, own: [] }
-						Lsp.publish!(doc.uri, changed.roc)
+						changed = { ..doc, lowered: Some({ out: lowered.out, code: lowered.code }), version, own: lowered.warnings.map(Lsp.problem_diagnostic) }
+						Lsp.publish!(doc.uri, changed.own.concat(changed.roc))
 						changed
 					}
 					# In the buffer itself: what `Build.lower!` refuses is in the file it lowers.
@@ -326,6 +340,18 @@ Lsp := [].{
 				}
 		}
 	}
+
+	## What keeps the app's files from lowering, as the open document `doc` shows it: at its place
+	## when it is in this file; when it is in another, at this file's top, naming that file (from the
+	## app) as rocx says it.
+	unlowered : Problem, Doc -> Value
+	unlowered = |problem, doc|
+		if problem.file == Path(doc.path) {
+			Lsp.problem_diagnostic(problem)
+		} else {
+			elsewhere = Problem.relative_to(problem, doc.root)
+			Lsp.problem_diagnostic(Problem.error(Path(doc.path), Whole, "${elsewhere.place()}: ${problem.reason} (rocx lowers this file once that is fixed)"))
+		}
 
 	## A problem rocx found, as the editor shows it: at its line and column, over its line, or at the
 	## file's start; an error, or a warning.

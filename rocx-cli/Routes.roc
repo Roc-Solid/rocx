@@ -294,7 +294,7 @@ Routes := [].{
 					!under.is_empty() and !routed.any(|file| file.starts_with(under))
 				},
 			)
-			.map(|each| Problem.warning("routes/${each.file}", Whole, "guards nothing: no page, endpoint or channel is in its directory or below it, so nothing runs it (a group emptied by a move?). Delete it, or put the route files it is for under it"))
+			.map(|each| Problem.warning(InApp("routes/${each.file}"), Whole, "guards nothing: no page, endpoint or channel is in its directory or below it, so nothing runs it (a group emptied by a move?). Delete it, or put the route files it is for under it"))
 	}
 
 	## What is wrong with where the app names middleware (D-103), a problem each: a `+middleware.roc`
@@ -311,7 +311,7 @@ Routes := [].{
 		unnamed =
 			table.middlewares
 				.keep_if(|each| !Routes.guards(sources, each.file))
-				.map(|each| Problem.error("routes/${each.file}", Whole, "defines no middleware: a directory's +middleware.roc says what runs around the pages, endpoints and channels in it and below it (`middleware = Middlewares.signed_in`)"))
+				.map(|each| Problem.error(InApp("routes/${each.file}"), Whole, "defines no middleware: a directory's +middleware.roc says what runs around the pages, endpoints and channels in it and below it (`middleware = Middlewares.signed_in`)"))
 		named =
 			table.pages
 				.map(|entry| entry.file)
@@ -323,7 +323,7 @@ Routes := [].{
 					|file| {
 						dir = file.split_on("/").drop_last(1)
 						at = if (dir.is_empty()) "routes/+middleware.roc" else "routes/${Str.join_with(dir, "/")}/+middleware.roc"
-						Problem.error("routes/${file}", Whole, "names its own middleware, which a directory's +middleware.roc names now (D-103): move the line to ${at}, which runs around every route file in that directory and below it. A group, a directory in brackets (`(members)`), adds nothing to the path")
+						Problem.error(InApp("routes/${file}"), Whole, "names its own middleware, which a directory's +middleware.roc names now (D-103): move the line to ${at}, which runs around every route file in that directory and below it. A group, a directory in brackets (`(members)`), adds nothing to the path")
 					},
 				)
 		unnamed.concat(named)
@@ -542,21 +542,21 @@ Routes := [].{
 			parts = dirs.drop_if(Routes.is_group)
 			kind_found = Routes.route_kind(pieces.last() ?? "")
 			if kind_found == Err(NotRoute) {
-				return Err(Problem(Problem.error("routes/${path}", Whole, "not a route file: a route file is +page.rocx, +layout.rocx, +error.rocx, +server.roc, +middleware.roc or +mount.roc")))
+				return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "not a route file: a route file is +page.rocx, +layout.rocx, +error.rocx, +server.roc, +middleware.roc or +mount.roc")))
 			}
 			kind = kind_found ?? ""
 			if kind == "middleware" and path.ends_with(".rocx") {
-				return Err(Problem(Problem.error("routes/${path}", Whole, "a directory's middleware is plain Roc: call it +middleware.roc")))
+				return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "a directory's middleware is plain Roc: call it +middleware.roc")))
 			}
 			if kind == "mount" and path.ends_with(".rocx") {
-				return Err(Problem(Problem.error("routes/${path}", Whole, "a mount is plain Roc: call it +mount.roc")))
+				return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "a mount is plain Roc: call it +mount.roc")))
 			}
 			match paths.find_first(|other| other != path and Routes.as_rocx(other) == path) {
-				Ok(other) => return Err(Problem(Problem.error("routes/${path}", Whole, "routes/${other} is the same route: keep one")))
+				Ok(other) => return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "routes/${other} is the same route: keep one")))
 				Err(_) => {}
 			}
 			match dirs.find_first(|part| !(Routes.is_path_part(part) or part == Routes.well_known or Routes.is_group(part))) {
-				Ok(part) => return Err(Problem(Problem.error("routes/${path}", Whole, "a directory is a path's part in lower case (`blog`, `getting-started`, `feed.xml`), a param (`[slug]`) or a group, which adds nothing to the path (`(members)`): not `${part}`")))
+				Ok(part) => return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "a directory is a path's part in lower case (`blog`, `getting-started`, `feed.xml`), a param (`[slug]`) or a group, which adds nothing to the path (`(members)`): not `${part}`")))
 				Err(_) => {}
 			}
 			# A module is named after its file's directories, groups too, after `Route_` (D-246); Paths'
@@ -573,7 +573,7 @@ Routes := [].{
 		var $seen = []
 		for entry in made {
 			match $seen.find_first(|other| other.module_name == entry.module_name) {
-				Ok(other) => return Err(Problem(Problem.error("routes/${entry.file}", Whole, "it and routes/${other.file} would both be ${entry.module_name}: rename one of their directories")))
+				Ok(other) => return Err(Problem(Problem.error(InApp("routes/${entry.file}"), Whole, "it and routes/${other.file} would both be ${entry.module_name}: rename one of their directories")))
 				Err(_) => {
 					$seen = $seen.append(entry)
 				}
@@ -581,7 +581,7 @@ Routes := [].{
 		}
 		errors = made.keep_if(|entry| entry.kind == "error")
 		match errors.find_first(|entry| !entry.dirs.is_empty()) {
-			Ok(misplaced) => return Err(Problem(Problem.error("routes/${misplaced.file}", Whole, "an error page is the app's, in routes/ itself, for now")))
+			Ok(misplaced) => return Err(Problem(Problem.error(InApp("routes/${misplaced.file}"), Whole, "an error page is the app's, in routes/ itself, for now")))
 			Err(_) => {}
 		}
 		layouts = made.keep_if(|entry| entry.kind == "layout")
@@ -591,19 +591,19 @@ Routes := [].{
 		# path has no params, and it isn't the app's own root.
 		for mount in mounts {
 			if mount.parts.is_empty() {
-				return Err(Problem(Problem.error("routes/${mount.file}", Whole, "a tree is mounted at a path of its own (`routes/admin/jobs/+mount.roc`), not at the app's root")))
+				return Err(Problem(Problem.error(InApp("routes/${mount.file}"), Whole, "a tree is mounted at a path of its own (`routes/admin/jobs/+mount.roc`), not at the app's root")))
 			}
 			match mount.parts.find_first(|part| part.starts_with("[")) {
-				Ok(param) => return Err(Problem(Problem.error("routes/${mount.file}", Whole, "a tree is mounted at a fixed path, for now: not under a param (`${param}`)")))
+				Ok(param) => return Err(Problem(Problem.error(InApp("routes/${mount.file}"), Whole, "a tree is mounted at a fixed path, for now: not under a param (`${param}`)")))
 				Err(_) => {}
 			}
 			under = mount.file.drop_suffix("+mount.roc")
 			match made.find_first(|other| other.file != mount.file and other.file.starts_with(under) and other.file != "${under}+middleware.roc") {
-				Ok(other) => return Err(Problem(Problem.error("routes/${other.file}", Whole, "routes/${mount.file} mounts a tree here, which answers every path under ${"/${Str.join_with(mount.parts, "/")}"}: move it out of the tree's folder")))
+				Ok(other) => return Err(Problem(Problem.error(InApp("routes/${other.file}"), Whole, "routes/${mount.file} mounts a tree here, which answers every path under ${"/${Str.join_with(mount.parts, "/")}"}: move it out of the tree's folder")))
 				Err(_) => {}
 			}
 			match mounts.find_first(|other| other.file != mount.file and Routes.within(other.parts, mount.parts)) {
-				Ok(other) => return Err(Problem(Problem.error("routes/${mount.file}", Whole, "routes/${other.file} mounts a tree above it, which answers every path under it: keep one")))
+				Ok(other) => return Err(Problem(Problem.error(InApp("routes/${mount.file}"), Whole, "routes/${other.file} mounts a tree above it, which answers every path under it: keep one")))
 				Err(_) => {}
 			}
 		}
@@ -618,7 +618,7 @@ Routes := [].{
 			var $at = []
 			for entry in kind_of {
 				match $at.find_first(|other| other.path == entry.path) {
-					Ok(other) => return Err(Problem(Problem.error("routes/${entry.file}", Whole, "it and routes/${other.file} both answer ${entry.path}: a group, a directory in brackets, adds nothing to the path, so keep one")))
+					Ok(other) => return Err(Problem(Problem.error(InApp("routes/${entry.file}"), Whole, "it and routes/${other.file} both answer ${entry.path}: a group, a directory in brackets, adds nothing to the path, so keep one")))
 					Err(_) => {
 						$at = $at.append(entry)
 					}
@@ -628,7 +628,7 @@ Routes := [].{
 		var $names = []
 		for page in unsorted_pages {
 			match $names.find_first(|other| other.name == page.name) {
-				Ok(other) => return Err(Problem(Problem.error("routes/${page.file}", Whole, "it and routes/${other.file} would both be Paths.${page.name}: rename one of their directories")))
+				Ok(other) => return Err(Problem(Problem.error(InApp("routes/${page.file}"), Whole, "it and routes/${other.file} would both be Paths.${page.name}: rename one of their directories")))
 				Err(_) => {
 					$names = $names.append(page)
 				}
@@ -643,7 +643,7 @@ Routes := [].{
 			match servers.find_first(|server| server.path == page.path) {
 				Ok(server) => {
 					moved = Str.join_with(["api"].concat(server.dirs.drop_if(Routes.is_group)).map(|each| "${each}/"), "")
-					return Err(Problem(Problem.error("routes/${server.file}", Whole, "it and routes/${page.file} are an endpoint and a page at one path (${page.path}): a path is one or the other, and a page's endpoints go under api/: move the endpoint to routes/${moved}+server.roc")))
+					return Err(Problem(Problem.error(InApp("routes/${server.file}"), Whole, "it and routes/${page.file} are an endpoint and a page at one path (${page.path}): a path is one or the other, and a page's endpoints go under api/: move the endpoint to routes/${moved}+server.roc")))
 				}
 				Err(_) => {}
 			}
@@ -1363,7 +1363,7 @@ Routes := [].{
 		# No blank line after the imports (or none at all): the module's line goes at the start of the
 		# first definition's, so line N is still line N. A file of imports alone has nothing to open.
 		if !$has_blank and $i >= $lines.len() {
-			return Err(Problem(Problem.error(source, Whole, "a route file defines its view, meta or methods after its imports")))
+			return Err(Problem(Problem.error(Path(source), Whole, "a route file defines its view, meta or methods after its imports")))
 		}
 		inline = !$has_blank
 		blank = if (inline) $i else $blank
@@ -1395,7 +1395,7 @@ Routes := [].{
 					match $owned.find_first(|at| at > first_now and at < k_now) {
 						Ok(between) => {
 							named = Routes.first_word(line_at(between))
-							return Err(Problem(Problem.error(source, Line(k_now + 1), "put the file's own components (${named}) before its definitions or after them, not between: the page's module is the lines between them")))
+							return Err(Problem(Problem.error(Path(source), Line(k_now + 1), "put the file's own components (${named}) before its definitions or after them, not between: the page's module is the lines between them")))
 						}
 						Err(_) => {}
 					}
@@ -1459,7 +1459,7 @@ Routes := [].{
 			return Ok("${Routes.without_trailing_newlines(Str.join_with(done, "\n"))}\n}\n\n${ending}")
 		}
 		if !$has_first {
-			return Err(Problem(Problem.error(source, Whole, "a route file defines its view, meta or methods, beside its own components")))
+			return Err(Problem(Problem.error(Path(source), Whole, "a route file defines its view, meta or methods, beside its own components")))
 		}
 		comment_start = |at| {
 			var $at = at
@@ -1828,14 +1828,14 @@ Routes := [].{
 	param_problems = |table, sources| {
 		uses = Routes.param_uses(table, sources)
 		unread = uses.keep_if(|each| !Routes.param_type_ok(each.type)).map(
-			|each| Problem.error("routes/${each.file}", Line(each.line), "${each.method} gives the param ${each.name} the type ${each.type}: a path's param is Str, a number (U64, I64, Dec…), Bool, or a union of tags written out ([Low, High]), which every module rocx writes can name (D-092)"),
+			|each| Problem.error(InApp("routes/${each.file}"), Line(each.line), "${each.method} gives the param ${each.name} the type ${each.type}: a path's param is Str, a number (U64, I64, Dec…), Bool, or a union of tags written out ([Low, High]), which every module rocx writes can name (D-092)"),
 		)
 		var $problems = unread
 		var $seen = []
 		for each in uses {
 			match $seen.find_first(|before| before.dir == each.dir and before.name == each.name and Routes.squeezed(before.type) != Routes.squeezed(each.type)) {
 				Ok(before) => {
-					problem = Problem.error("routes/${each.file}", Line(each.line), "${each.method} gives the param ${each.name} the type ${each.type}, and routes/${before.file}'s ${before.method} gives it ${before.type}: a path's param has one type wherever it is read (D-092)")
+					problem = Problem.error(InApp("routes/${each.file}"), Line(each.line), "${each.method} gives the param ${each.name} the type ${each.type}, and routes/${before.file}'s ${before.method} gives it ${before.type}: a path's param has one type wherever it is read (D-092)")
 					if !$problems.contains(problem) {
 						$problems = $problems.append(problem)
 					}
@@ -1948,7 +1948,7 @@ Routes := [].{
 				|entry| {
 					takes = if (entry.kind == "page") "view! = |{ params }| …" else if (entry.kind == "layout") "view! = |{ meta, children, params }| …" else "view! = |{ status, problem }| …"
 					what = if (entry.kind == "error") "an error page" else "a ${entry.kind}"
-					Problem.error("routes/${entry.file}", Whole, "${what} is a component, which defines view!: `${takes}`")
+					Problem.error(InApp("routes/${entry.file}"), Whole, "${what} is a component, which defines view!: `${takes}`")
 				},
 			)
 	}
@@ -2669,9 +2669,9 @@ Routes := [].{
 				Ok(before) => {
 					problem =
 						if before.alias == each.alias {
-							Problem.error("routes/${each.file}", Line(each.at), "its ${each.method} names ${each.alias} (${each.target}, as Generated/ has it), and routes/${before.file}'s ${before.method} names another ${each.alias} (${before.target}): Generated/Api imports the modules both name, so give one of them another name (import … as …)")
+							Problem.error(InApp("routes/${each.file}"), Line(each.at), "its ${each.method} names ${each.alias} (${each.target}, as Generated/ has it), and routes/${before.file}'s ${before.method} names another ${each.alias} (${before.target}): Generated/Api imports the modules both name, so give one of them another name (import … as …)")
 						} else {
-							Problem.error("routes/${each.file}", Line(each.at), "its ${each.method} names ${each.target} as ${each.alias}, and routes/${before.file}'s ${before.method} names it as ${before.alias}: Generated/Api imports the module once, so give it one name in both")
+							Problem.error(InApp("routes/${each.file}"), Line(each.at), "its ${each.method} names ${each.target} as ${each.alias}, and routes/${before.file}'s ${before.method} names it as ${before.alias}: Generated/Api imports the module once, so give it one name in both")
 						}
 					if !$problems.contains(problem) {
 						$problems = $problems.append(problem)
@@ -2701,7 +2701,7 @@ Routes := [].{
 						match Routes.handler_in(sources, server.file, method) {
 							None => []
 							Some(handler) => {
-								at = |reason| [Problem.error("routes/${server.file}", Line(handler.line), reason)]
+								at = |reason| [Problem.error(InApp("routes/${server.file}"), Line(handler.line), reason)]
 								match handler.types {
 									Unannotated => at("${method} has no type annotation, and rocx build copies its types into Generated/Api, the app's contract (D-037): annotate it, as ${wanted}")
 									Unreadable(why) => at("rocx build can't read ${method}'s types for Generated/Api: ${why}")
@@ -2732,7 +2732,7 @@ Routes := [].{
 				match $seen.find_first(|before| before.name == name) {
 					Ok(before) => {
 						why = if ((before.parts.first() ?? "") == "api" or (server.parts.first() ?? "") == "api") ", as an endpoint's name in Api leaves out a leading api/ (D-215)" else ""
-						$problems = $problems.append(Problem.error("routes/${server.file}", Whole, "it and routes/${before.file} would both be Api.${name}${why}: move one of them, or rename one of their directories"))
+						$problems = $problems.append(Problem.error(InApp("routes/${server.file}"), Whole, "it and routes/${before.file} would both be Api.${name}${why}: move one of them, or rename one of their directories"))
 					}
 					Err(_) => {
 						$seen = $seen.append({ name, file: server.file, parts: server.parts })
@@ -2752,7 +2752,7 @@ Routes := [].{
 				defs = Routes.defs_of(sources, server.file)
 				defs.bodies.join_map(
 					|body| {
-						at = |reason| [Problem.error("routes/${server.file}", Line(body.line), reason)]
+						at = |reason| [Problem.error(InApp("routes/${server.file}"), Line(body.line), reason)]
 						name = "${body.method.drop_suffix("!")}_body"
 						verb = Routes.verb_of(body.method)
 						if !Routes.takes_body(verb) or body.method == "events!" {
@@ -2934,10 +2934,10 @@ Routes := [].{
 				missing =
 					under
 						.keep_if(|entry| !Routes.defs_of(sources, entry.file).meta)
-						.map(|entry| Problem.error("routes/${entry.file}", Whole, "defines no meta: ${one_type}, so define one as the others do"))
+						.map(|entry| Problem.error(InApp("routes/${entry.file}"), Whole, "defines no meta: ${one_type}, so define one as the others do"))
 				no_error =
 					match table.error {
-						None if rooted => [Problem.error("routes/${layout.file}", Whole, "a path no page has is given no meta: ${one_type}, so add routes/+error.rocx with a meta")]
+						None if rooted => [Problem.error(InApp("routes/${layout.file}"), Whole, "a path no page has is given no meta: ${one_type}, so add routes/+error.rocx with a meta")]
 						_ => []
 					}
 				shaped = under.join_map(
@@ -2963,7 +2963,7 @@ Routes := [].{
 						Ok(first) =>
 							shaped
 								.keep_if(|each| each.fields != first.fields)
-								.map(|each| Problem.error("routes/${each.file}", Whole, "its meta's fields ({ ${Str.join_with(each.fields, ", ")} }) aren't those of routes/${first.file}'s ({ ${Str.join_with(first.fields, ", ")} }): ${one_type}"))
+								.map(|each| Problem.error(InApp("routes/${each.file}"), Whole, "its meta's fields ({ ${Str.join_with(each.fields, ", ")} }) aren't those of routes/${first.file}'s ({ ${Str.join_with(first.fields, ", ")} }): ${one_type}"))
 						Err(_) => []
 					}
 				missing.concat(no_error).concat(differing)
@@ -3699,34 +3699,37 @@ Routes := [].{
 			named =
 				match Routes.mounted_module(Fs.read_or_empty!(Fs.join([dir, "routes"].concat(mount.file.split_on("/"))))) {
 					Ok(found) => found
-					Err(Unmounted(why)) => return Err(Problem(Problem.error(file, Whole, why)))
+					Err(Unmounted(why)) => return Err(Problem(Problem.error(InApp(file), Whole, why)))
 				}
 			package_main = Routes.package_path!(dir, named.from)
 			if package_main.is_empty() {
-				return Err(Problem(Problem.error(file, Whole, "mounts ${named.from}.${named.name}, and the app's header names no package ${named.from} by its path")))
+				return Err(Problem(Problem.error(InApp(file), Whole, "mounts ${named.from}.${named.name}, and the app's header names no package ${named.from} by its path")))
 			}
 			routes = Fs.join([Fs.dirname(package_main), named.name, "routes"])
 			shown = Fs.relative(dir, routes)
 			if !Fs.is_dir!(routes) {
-				return Err(Problem(Problem.error(file, Whole, "mounts ${named.from}.${named.name}, whose tree (${shown}/) isn't there")))
+				return Err(Problem(Problem.error(InApp(file), Whole, "mounts ${named.from}.${named.name}, whose tree (${shown}/) isn't there")))
 			}
-			# A problem in the tree is at its file there, the other files it names in the tree too.
-			in_tree = |problem| Problem.under(problem, Fs.dirname(routes)).reworded(|reason| "${reason.replace_each("routes/", "${shown}/")} (the tree ${file} mounts)")
+			# A problem in the tree is at its file there, and says which mount it is the tree of. The
+			# tree's table names its files as `routes/…`: those are named from the app instead.
+			mounted = " (the tree ${file} mounts)"
+			in_tree = |name| Path(Fs.join([routes].concat(name.split_on("/"))))
 			own =
 				match Routes.route_table(Routes.find_route_files!(routes)) {
 					Ok(made) => made
-					Err(Problem(why)) => return Err(Problem(in_tree(why)))
+					Err(Problem(why)) => return Err(Problem(Problem.under(why, Fs.dirname(routes)).reworded(|reason| "${reason.replace_each("routes/", "${shown}/")}${mounted}")))
 				}
 			match own.mounts.first() {
-				Ok(inner) => return Err(Problem(in_tree(Problem.error("routes/${inner.file}", Whole, "a tree mounts no tree of its own, for now"))))
+				Ok(inner) => return Err(Problem(Problem.error(in_tree(inner.file), Whole, "a tree mounts no tree of its own, for now${mounted}")))
 				Err(_) => {}
 			}
 			match own.middlewares.find_first(|each| each.dirs.is_empty()) {
-				Ok(_) => return Err(Problem(in_tree(Problem.error("routes/+middleware.roc", Whole, "a tree's own folder has no middleware: the app's folders guard the mount (a +middleware.roc beside ${file}), and a folder inside the tree may have its own"))))
+				Ok(_) => return Err(Problem(Problem.error(in_tree("+middleware.roc"), Whole, "a tree's own folder has no middleware: the app's folders guard the mount (a +middleware.roc beside ${file}), and a folder inside the tree may have its own${mounted}")))
 				Err(_) => {}
 			}
+			# Said at the mount: the tree's folder is no file to show it at.
 			if !own.pages.is_empty() and !own.layouts.any(|layout| layout.dirs.is_empty()) {
-				return Err(Problem(in_tree(Problem.error("routes", Whole, "a tree with pages has its own root layout, +layout.rocx, the whole document (the app's layouts don't reach into it)"))))
+				return Err(Problem(Problem.error(InApp(file), Whole, "mounts ${named.from}.${named.name}, whose tree (${shown}/) has pages and no root layout: a tree with pages has its own, +layout.rocx, the whole document (the app's layouts don't reach into it)")))
 			}
 			var $sources = []
 			for each in Routes.routed_files(own) {
@@ -4037,7 +4040,7 @@ Routes := [].{
 			{ seen: [], problems: [] },
 			|so_far, each|
 				match so_far.seen.find_first(|other| other.name == each.name) {
-					Ok(other) => { ..so_far, problems: so_far.problems.append(Problem.error(each.file, Line(each.line), "${twice(each)} (${other.file}:${other.line.to_str()}): ${why}")) }
+					Ok(other) => { ..so_far, problems: so_far.problems.append(Problem.error(InApp(each.file), Line(each.line), "${twice(each)} (${other.file}:${other.line.to_str()}): ${why}")) }
 					Err(_) => { ..so_far, seen: so_far.seen.append(each) }
 				},
 		)
@@ -4087,7 +4090,7 @@ Routes := [].{
 									} else {
 										"the job \"${name}\" is defined ${where_it_is}: define it at the top of `${type_name} := [].{ … }`, as `${tab}${each.define} = Job.define(…)`, so Generated/App can name it (`${type_name}.${each.define}`)"
 									}
-								$state = { ..$state, problems: $state.problems.append(Problem.error(file, Line(each.line), said)) }
+								$state = { ..$state, problems: $state.problems.append(Problem.error(InApp(file), Line(each.line), said)) }
 							} else {
 								route_mod =
 									match route {
@@ -4587,13 +4590,13 @@ Routes := [].{
 
 	# ---- rocx internal ----
 
-	## A problem as `rocx internal`'s caller is told it: as rocx says it (`Problem.text`), a file
-	## under `routes/` as it is (an absolute one, from the root).
+	## A problem as `rocx internal`'s caller is told it: as rocx says it (`Problem.text`), its file
+	## as the problem names it (`routes/…`, or an absolute path).
 	failed : Problem -> [Failed(Value), Unknown(Str)]
 	failed = |problem| Failed(Value.problem(Routes.problem_text(problem)))
 
 	problem_text : Problem -> Str
-	problem_text = |problem| Problem.text(problem, "/", "")
+	problem_text = |problem| Problem.text(problem, "")
 
 	## A table, from the JSON `route_table` answered (rebuilt from its route files' paths).
 	table_from : Value -> Try(Table, [Failed(Value), Unknown(Str)])
@@ -4952,3 +4955,7 @@ expect Routes.module_alias("Jobs") == "Jobs"
 expect Routes.matches_in("Notes := [].{\n\tadds = Test.define(\n\t\t\"a note is added\",\n\t\t|| Ok({}),\n\t)\n}\n", Tests).map(|each| { define: each.define, name: each.name, line: each.line, indent: each.indent }) == [{ define: "adds", name: Some("a note is added"), line: 2, indent: "\t" }]
 expect Routes.matches_in("Notes := [].{\n\tadds = Test.define(\"one line\", || Ok({}))\n\tjob = Job.define({ name: \"j\" })\n}\n", Tests).map(|each| each.define) == ["adds"]
 expect Routes.matches_in("helper = |x| Test.define\n", Tests) == []
+
+# `rocx internal`'s problems name a file as the problem does: an absolute one keeps its `/`.
+expect Routes.problem_text(Problem.error(Path("/app/routes/+page.rocx"), Whole, "x")) == "✗ /app/routes/+page.rocx: x"
+expect Routes.problem_text(Problem.error(InApp("routes/+page.rocx"), Line(2), "x")) == "✗ routes/+page.rocx:2: x"

@@ -178,6 +178,12 @@ test("rocx fmt formats an app's .rocx and hand-written .roc files, leaves rocx's
 		assert.equal(readFileSync(join(dir, "Gen.roc"), "utf8"), generated);
 		assert.equal(readFileSync(join(dir, "Generated", "Routes.roc"), "utf8"), "x =    1\n");
 		assert.equal(rocx("--check", dir).status, 0);
+
+		// A file the transpiler refuses: said as rocx says a problem, its line under it with a caret.
+		writeFileSync(join(dir, "Bad.rocx"), "Bad := [].{\n\tview = |_| <br>x</br>\n}\n");
+		const refused = spawnSync(rocxBinary(), ["fmt", "--check", "Bad.rocx"], { cwd: dir, encoding: "utf8", env: { ...process.env, ROC: roc } });
+		assert.equal(refused.status, 1);
+		assert.match(refused.stderr, /^✗ Bad\.rocx:2:\d+: [^\n]+\n {4}\tview = \|_\| <br>x<\/br>\n {4}\t *\^$/m);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
