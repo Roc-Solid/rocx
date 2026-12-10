@@ -567,12 +567,16 @@ class Run {
 		// typed: the compiler's reports (rocx lsp lowers the server's copy; a report only the browser's
 		// copy has is left out too), and rocx's own problems it has (the same message). The rest, what
 		// rocx check finds across the app's files (its routes, a removed API, what only the server
-		// has), the check shows there too, and all it says at a file rocx lsp doesn't lower (a
-		// package's component, one rocx wrote).
+		// has), the check shows there too, and all it says at a file rocx lsp doesn't lower as an
+		// app's (a package's component, a tree's file an app mounts, one rocx wrote).
 		const lsp = clients.get(cwd);
 		const documents = this.onSave ? (vscode.workspace.textDocuments ?? []).filter((d) => vscode.workspace.getWorkspaceFolder(d.uri)?.uri.fsPath === cwd) : [];
 		const unsaved = new Set(documents.filter((d) => d.isDirty).map((d) => d.uri.fsPath));
-		const live = lsp && !lsp.dead ? new Set(documents.filter((d) => d.languageId === "rocx" && appOf(this.folder, d.uri.fsPath) !== null).map((d) => d.uri.fsPath)) : new Set();
+		const ofApp = (file) => {
+			const app = appOf(this.folder, file);
+			return app !== null && !isTree(this.folder, app);
+		};
+		const live = lsp && !lsp.dead ? new Set(documents.filter((d) => d.languageId === "rocx" && ofApp(d.uri.fsPath)).map((d) => d.uri.fsPath)) : new Set();
 		const shownByLsp = (file, message) => (lspProblems?.get(vscode.Uri.file(file)) ?? []).some((d) => d.message === message);
 		for (const problem of this.reports.list()) {
 			const file = path.resolve(cwd, problem.file);

@@ -44,15 +44,15 @@ editor, or delete anything there, the extension runs `rocx check <app>` on the a
 nearest folder above it with `routes/` in it). For a file in no app, or in a package's tree that
 apps mount, it checks each app with a `.rocx` or `.roc` file open instead (or the workspace folder,
 when it is an app). It shows what the check reports, replacing the last check's: every file of the
-app, and the browser's copy too. The status bar says when a check runs. It doesn't while that
-app's `dev` task runs, because `rocx dev` builds on each save itself. The check reads the files on
-disk, so at a file open with edits you haven't saved it shows nothing, until you save that file.
-At an app's `.rocx` file open in the editor, it leaves out the compiler's problems, which the
-language server shows as you type (one only the browser's copy has is shown by neither, for now),
-and rocx's that the language server has there too; it shows the rest: a route's problem, an API
-that is gone. At a package's component it shows all it finds. What keeps the app's files from
-lowering is listed once at the file it is in, and once more at each `.rocx` file open. Turn the
-check off with `rocx.checkOnSave`.
+app, and the browser's copy too. The status bar says when a check runs. It doesn't while that app's
+`dev` task runs, because `rocx dev` builds on each save itself. The check reads the files on disk,
+so at a file open with edits you haven't saved it shows nothing, until you save that file. At an
+app's `.rocx` file open in the editor, it leaves out the compiler's problems, which the language
+server shows as you type (one only the browser's copy has is shown by neither, for now), and rocx's
+that the language server has there too; it shows the rest: a route's problem, an API that is gone.
+At a package's component, or a file of a tree an app mounts, it shows all it finds. What keeps the
+app's files from lowering is listed once at the file it is in, and once more at each `.rocx` file
+open. Turn the check off with `rocx.checkOnSave`.
 
 **Tasks.** **Terminal → Run Task… → rocx** lists two tasks for each app in the workspace (each folder with a
 `routes/` folder holding a `+page.rocx`, `+layout.rocx` or `+server.roc`):

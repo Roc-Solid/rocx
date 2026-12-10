@@ -637,22 +637,28 @@ test("a change in a package (a tree an app mounts, a component) checks the apps 
 	fs.rmSync(dir, { recursive: true });
 });
 
-test("a check on save keeps its problems at an open .rocx file in no app (a package's component), which rocx lsp doesn't lower", async () => {
+test("a check on save keeps its problems at an open .rocx file of no app (a package's component, a tree an app mounts), which rocx lsp doesn't lower as an app's", async () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
 	const said = [
 		"── ✗ type mismatch ────────────── packages/charts/components/Chart.rocx:3:4",
 		"",
 		"The first argument being passed to this function has the wrong type.",
 		"✗ packages/charts/components/Chart.rocx:2:5: <br> has no children or closing tag",
+		"── ✗ type mismatch ────────────── packages/admin/Jobs/routes/+page.rocx:4:2",
+		"",
+		"The first argument being passed to this function has the wrong type.",
 		"",
 	].join("\n");
 	settings.path = fakeRocx(dir, { said });
 	workspace = folderAt(dir);
 	const page = path.join(dir, "app", "routes", "+page.rocx");
 	const chart = path.join(dir, "packages", "charts", "components", "Chart.rocx");
+	const tree = path.join(dir, "packages", "admin", "Jobs", "routes", "+page.rocx");
 	touch(page);
 	touch(chart);
-	const opened = [documentAt(page, "x"), documentAt(chart, "x")];
+	touch(tree);
+	touch(path.join(dir, "packages", "admin", "main.roc"), "package [Jobs] {}\n");
+	const opened = [documentAt(page, "x"), documentAt(chart, "x"), documentAt(tree, "x")];
 	for (const document of opened) {
 		vscode.workspace.textDocuments.push(document);
 		hooks.open(document);
@@ -667,6 +673,13 @@ test("a check on save keeps its problems at an open .rocx file in no app (a pack
 			.get(chart)
 			.map((d) => d.message.split("\n")[0]),
 		["type mismatch", "<br> has no children or closing tag"],
+	);
+	assert.deepEqual(
+		checked()
+			.get(tree)
+			?.map((d) => d.message.split("\n")[0]),
+		["type mismatch"],
+		"a tree's page is lowered as part of the app that mounts it, not as one of its own",
 	);
 	for (const document of opened) vscode.workspace.textDocuments.splice(vscode.workspace.textDocuments.indexOf(document), 1);
 	hooks.close(opened[0]);

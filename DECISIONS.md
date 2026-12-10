@@ -17546,7 +17546,8 @@ save shows those. At an app's .rocx file open in the editor it leaves out the co
 which rocx lsp has from the buffer (one only the browser's copy has is left out too, and shown by
 neither: TODO.md), and rocx's problems that rocx lsp has there in the same words. At a file open
 with edits not saved it leaves out all it says, as it read the file on disk; the file's save checks
-again. Everywhere else, a package's component open in the editor too, it shows all it says. The
+again. Everywhere else, a package's component or a mounted tree's file open in the editor too
+(rocx lsp doesn't lower either as an app's), it shows all it says. The
 extension's reader of `rocx check` and `rocx dev` takes a marked line at any path, a folder's too,
 and says whose each problem is.
 
@@ -17586,7 +17587,7 @@ too, and not one rocx wrote or a file that isn't Roc; a save of `.env` or a `Jus
 nothing; files made, deleted and moved told, and their app checked, a route folder with a dot in
 its name too; a change in a package's tree or component checks the apps with a page open; a
 check's problems at an app's open `.rocx` file kept but for what rocx lsp shows there, at a
-package's component all kept, and at a file with edits not saved none.
+package's component and a mounted tree's page all kept, and at a file with edits not saved none.
 editors/vscode/test/reports.test.mjs: a folder's problem, and whose each problem is.
 test/routes.test.mjs: a mounted tree's problems, at the tree's file naming the app's mount file,
 and at the mount file. test/format.test.mjs: `rocx fmt --check`'s problem at a column.
