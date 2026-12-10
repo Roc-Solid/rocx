@@ -508,6 +508,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-235 A multi-line chart in packages/charts: lines compared on one scale, each as long as its data
 - D-243 A sign-in `Auth.user_for!` can keep no user for is refused
 - D-247 packages/intl's `Language.device_store!`: an app with no server settles on its language
+- D-251 Packages take a closed set as a tag, not as text
 
 ### rocx, the build, the tests and these docs
 

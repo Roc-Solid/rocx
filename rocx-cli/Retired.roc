@@ -4,7 +4,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216, D-237), each found at its line with what to write instead. `rocx build` (and
+## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216, D-237, D-251), each found at its line with what to write instead. `rocx build` (and
 ## so `rocx check`) says these before the compiler does, whose errors (a module the platform or a
 ## package doesn't expose, a field the program doesn't have) don't say what replaced them.
 ## Only code is read: what a string, a character or a comment holds, and in a .rocx file its markup
@@ -77,8 +77,20 @@ Retired := [].{
 		looked_for = known.concat(bound_openers(lines, known))
 		# Lists of pairs (D-216) are read from the whole module, each said at its call's line.
 		bytes = source.to_utf8()
-		code = if (pairs_maybe(source, names) or source.contains("Catalog.new(")) Text.blank_code(bytes, markup_of(source, reading.rocx)) else []
-		catalogs = catalog_findings(code).map(|at| { line: Text.line_of(bytes, at), said: catalog_said })
+		tagging = tags_loosely(source, names).any(|each| each.found)
+		spans = if (pairs_maybe(source, names) or source.contains("Catalog.new(") or tagging) markup_of(source, reading.rocx) else []
+		code = if (pairs_maybe(source, names) or source.contains("Catalog.new(") or tagging) Text.blank_code(bytes, spans) else []
+		# Strings taken as tags now (D-251): read from the whole module, each said once a line.
+		var $tagged = []
+		if tagging {
+			for found in tag_findings(code, bytes, spans, names) {
+				said = { line: Text.line_of(bytes, found.at), said: found.said }
+				if !$tagged.contains(said) {
+					$tagged = $tagged.append(said)
+				}
+			}
+		}
+		catalogs = catalog_findings(code).map(|at| { line: Text.line_of(bytes, at), said: catalog_said }).concat($tagged)
 		paired =
 			if pairs_maybe(source, names) {
 				catalogs.concat(pair_findings(code, bytes, names).map(|found| { line: Text.line_of(bytes, found.at), said: found.said }))
@@ -105,7 +117,7 @@ Retired := [].{
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), json_value : List(Str), yaml : List(Str), dom : List(Str), slack : List(Str), intl : List(Str), security : List(Str), tool : List(Str), issue_summary : List(Str), own_with_fields : Bool, old_transaction : Bool }
+	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), json_value : List(Str), yaml : List(Str), dom : List(Str), slack : List(Str), intl : List(Str), security : List(Str), tool : List(Str), issue_summary : List(Str), look : List(Str), tables_view : List(Str), admin_icon : List(Str), admin_empty : List(Str), admin_notice : List(Str), admin_nav_link : List(Str), stripe_rules : List(Str), mcp : List(Str), own_with_fields : Bool, old_transaction : Bool }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -120,7 +132,10 @@ Retired := [].{
 	## starts with `.`, a method's call) becomes its `new`.
 	##
 	## `ApiNames`: each old Api name (`Api.get_api_tasks_id`) becomes its name now (`Api.get_tasks_id`).
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, Pairs, DragPairs]
+	##
+	## `Tags`: a string a package takes as a tag now becomes the tag (`tag_findings`): `<Icon
+	## name="retry" />` → `<Icon name={Retry} />`, `mode: "payment"` → `mode: Payment`.
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, Pairs, DragPairs, Tags]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -320,6 +335,14 @@ names_in = |lines, shorthands, own_with_fields| {
 		security: imported_as(lines, guard, "Security"),
 		tool: imported_as(lines, called_in(shorthands, "tools"), "Tool"),
 		issue_summary: imported_as(lines, called_in(shorthands, "forms"), "IssueSummary"),
+		look: imported_as(lines, called_in(shorthands, "admin"), "Look"),
+		tables_view: imported_as(lines, called_in(shorthands, "admin"), "TablesView"),
+		admin_icon: imported_as(lines, called_in(shorthands, "admin"), "Icon"),
+		admin_empty: imported_as(lines, called_in(shorthands, "admin"), "Empty"),
+		admin_notice: imported_as(lines, called_in(shorthands, "admin"), "Notice"),
+		admin_nav_link: imported_as(lines, called_in(shorthands, "admin"), "NavLink"),
+		stripe_rules: imported_as(lines, called_in(shorthands, "stripe"), "StripeRules"),
+		mcp: imported_as(lines, called_in(shorthands, "mcp"), "Mcp"),
 		own_with_fields,
 		old_transaction: old_transaction(Str.join_with(lines, "\n").to_utf8()),
 	}
@@ -578,7 +601,20 @@ checks_in = |look, shorthands, names| {
 			Loosely(loose) => loose.text.contains("Catalog.new(") and (loose.text.contains("(\"") or loose.text.contains("(\n"))
 		}
 	pairs_said = "a list of names and values is a list of records now (D-216), never of pairs: [{ name: \"days\", value: \"30\" }] where it was [(\"days\", \"30\")]; rocx check names each list it finds, with what to write"
+	# A string a package takes as a tag now (D-251): read from the whole module
+	# (`tag_findings`, which says each at its line), so a line finds none.
+	tag_found = |said|
+		match look {
+			Line(_) => Bool.False
+			Loosely(loose) => tags_loosely(loose.text, names).any(|each| each.said == said and each.found)
+		}
 	[
+		{ since: "2026.12.10", found: tag_found(icons_said), said: icons_said, rewrite: Some(Tags) },
+		{ since: "2026.12.10", found: tag_found(tone_said), said: tone_said, rewrite: Some(Tags) },
+		{ since: "2026.12.10", found: tag_found(nav_said), said: nav_said, rewrite: Some(Tags) },
+		{ since: "2026.12.10", found: tag_found(done_said), said: done_said, rewrite: Some(Tags) },
+		{ since: "2026.12.10", found: tag_found(mode_said), said: mode_said, rewrite: Some(Tags) },
+		{ since: "2026.12.10", found: tag_found(method_said), said: method_said, rewrite: Some(Tags) },
 		{ since: "2026.12.02", found: tupled, said: pairs_said, rewrite: Some(Pairs) },
 		{ since: "2026.12.02", found: catalog_pairs, said: catalog_said, rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store, rewrite: None },
@@ -686,6 +722,328 @@ catalog_findings = |code|
 				None => Bool.False
 			},
 	)
+
+## What `rocx check` says of a string a package takes as a tag now (D-251), each where
+## `tag_findings` finds one: packages/admin's icons, a notice's tone, a sidebar link's icon and what
+## a form just did; `StripeRules.checkout_form`'s mode; an MCP request's method.
+icons_said : Str
+icons_said = "packages/admin's icons are tags now (D-251), Look.Icon, not names: <Icon name={Retry} />, <Empty icon={Check} … />, <Notice icon={Alert} … />, Look.icon(Mail), Look.empty(Check, …) and Look.button_with(class, Retry, …) where each was a name (\"retry\"); the tags are Refresh, Overview, Clock, Close, Alert, Check, Back, Leave, Next, Mail, Play, Retry, Stop, Layers, Table, Plus, Trash, Search and Filter, and a button has one"
+
+tone_said : Str
+tone_said = "packages/admin's Notice takes its tone as a tag now (D-251): tone={Good} or tone={Bad} where it was tone=\"good\" or tone=\"bad\""
+
+nav_said : Str
+nav_said = "packages/admin's NavLink and Look.nav_link take their icon as a tag now (D-251): icon={Icon(Table)} where it was icon=\"table\" (Look.nav_link's record: icon: Icon(Table)), and Dot, a dot of the link's tone, where it was \"\""
+
+done_said : Str
+done_said = "TablesView.listed and TablesView.row are told what a form just did as a tag now (D-251), done: Created, Saved, Unchanged, Deleted or Nothing, where they were told notice: \"created\", \"saved\", \"unchanged\", \"deleted\" or \"\"; TablesView.done_of(text) reads one from the address, and TablesView.notice(Saved) says it"
+
+mode_said : Str
+mode_said = "StripeRules.checkout_form takes the mode as a tag now (D-251), as Stripe.checkout! does: mode: Payment or mode: Subscription where it was mode: \"payment\" or \"subscription\" (StripeRules.mode_name(mode) writes it as Stripe names it)"
+
+method_said : Str
+method_said = "an MCP request's method is a tag now (D-251), an Mcp.Method, with Server.Method's tags: Mcp.receive(server, { method: Post, headers, body }) and Mcp.handle!(server, { method: Post, … }, ctx) where it was method: \"POST\"; a route gives the request's own, request.method"
+
+## Each rule of `tag_findings` with whether `text` (a module's, in code or not) has its words: a
+## call or a component the module imports from where it changed, and a string where a tag goes.
+tags_loosely : Str, Retired.Names -> List({ said : Str, found : Bool })
+tags_loosely = |text, names| {
+	holds = |words| words.any(|word| text.contains(word))
+	tags = |components| components.map(|name| "<${name}")
+	calls = |modules, members| modules.join_map(|named| members.map(|member| "${named}.${member}("))
+	icons = names.admin_icon.concat(names.admin_empty).concat(names.admin_notice)
+	[
+		{ said: icons_said, found: (holds(tags(icons)) and holds(["name=\"", "icon=\""])) or holds(calls(names.look, ["icon", "empty", "button_with"])) },
+		{ said: tone_said, found: holds(tags(names.admin_notice)) and holds(["tone=\""]) },
+		{ said: nav_said, found: (holds(tags(names.admin_nav_link)) and holds(["icon=\""])) or holds(calls(names.look, ["nav_link"])) },
+		{ said: done_said, found: holds(calls(names.tables_view, ["listed", "row", "notice"])) },
+		{ said: mode_said, found: holds(calls(names.stripe_rules, ["checkout_form"])) and holds(["mode: \""]) },
+		{ said: method_said, found: holds(calls(names.mcp, ["receive", "handle!"])) and holds(["method: \""]) },
+	]
+}
+
+## A string a package takes as a tag now: where it is (`at`), what `rocx check` says (one of the
+## rules' messages), and the edit `rocx check --fix` makes where the tag is certain.
+Tagged : { at : U64, said : Str, edits : List(Edit) }
+
+## The strings a package takes as tags now in a module (`code`, its strings and markup blanked;
+## `raw` as written; `spans` its markup, `markup_of`'s), each as a component's attribute or in a
+## call of a module it imports from where it changed:
+## - admin's `<Icon name>`, `<Empty icon>` and `<Notice icon>`, `Look.icon`, `Look.empty` and
+##   `Look.button_with`'s icon: `"retry"` → `Retry`;
+## - `<Notice tone>`: `"bad"` → `Bad`;
+## - `<NavLink icon>` and `Look.nav_link`'s `icon`: `"table"` → `Icon(Table)`, `""` → `Dot`;
+## - `TablesView.listed` and `row`'s `notice: "saved"` → `done: Saved` (any other value `v`, `done:
+##   TablesView.done_of(v)`, which reads it as the old `notice` did), and `TablesView.notice("saved")`
+##   → `TablesView.notice(Saved)`;
+## - `StripeRules.checkout_form`'s `mode: "payment"` → `mode: Payment`;
+## - `Mcp.receive` and `Mcp.handle!`'s `method: "POST"` → `method: Post` (`Other("PROPFIND")` for
+##   a method of no tag).
+## Only a string written in place is found, as a value of the old type: a name given whole may be a
+## tag already. One that names no tag (`"spinner"`, `""` for a button's icon) is said, not moved.
+tag_findings : List(U8), List(U8), List({ kind : Str, from : U64, to : U64 }), Retired.Names -> List(Tagged)
+tag_findings = |code, raw, spans, names| {
+	icon = |text| tag_named(icon_tags, text)
+	nav = |text|
+		if text.is_empty() {
+			Some("Dot")
+		} else {
+			match icon(text) {
+				Some(tag) => Some("Icon(${tag})")
+				None => None
+			}
+		}
+	tone = |text| tag_named([{ old: "good", new: "Good" }, { old: "bad", new: "Bad" }], text)
+	mode = |text| tag_named([{ old: "payment", new: "Payment" }, { old: "subscription", new: "Subscription" }], text)
+	method = |text|
+		match tag_named(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map(|verb| { old: verb, new: capitalized(verb.with_ascii_lowercased()) }), text) {
+			Some(tag) => Some(tag)
+			None => if (text.is_empty()) None else Some("Other(${Text.json_string(text)})")
+		}
+	done = |text| tag_named([{ old: "created", new: "Created" }, { old: "saved", new: "Saved" }, { old: "unchanged", new: "Unchanged" }, { old: "deleted", new: "Deleted" }, { old: "", new: "Nothing" }], text)
+	# A component's attribute given a string (`name="retry"`), in markup.
+	marked = |components, attribute, said, tag|
+		components.join_map(
+			|component|
+				tags_named(raw, spans, component).join_map(
+					|end|
+						attributes_at(raw, spans, end).keep_if(|each| each.name == attribute).join_map(
+							|each|
+								match each.value {
+									Quoted(inside) => {
+										text = Text.cut(raw, inside.from, inside.to)
+										edits =
+											match tag(text) {
+												Some(written) => [{ from: inside.from - 1, to: inside.to + 1, text: "{${written}}", said: "${attribute}=\"${text}\" → ${attribute}={${written}}" }]
+												None => []
+											}
+										[{ at: each.at, said, edits }]
+									}
+									Other => []
+								},
+						),
+				),
+		)
+	# Each call of a module's member: its arguments.
+	called = |modules, member|
+		modules.join_map(
+			|named|
+				names_at(code, "${named}.${member}(").join_map(
+					|at|
+						match call_at(code, at + "${named}.${member}".to_utf8().len()) {
+							Some({ args, .. }) => [{ at, args }]
+							None => []
+						},
+				),
+		)
+	# A string written in place at `span` (a whole argument, or a field's value), said with `said` and
+	# moved to `tag`'s; nothing when `span` is anything else.
+	literal = |span, at, said, tag|
+		match literal_at(code, raw, span) {
+			Some(text) => {
+				edits =
+					match tag(text) {
+						Some(written) => [{ from: span.from, to: span.to, text: written, said: "\"${text}\" → ${written}" }]
+						None => []
+					}
+				[{ at, said, edits }]
+			}
+			None => []
+		}
+	# The value of a record's field given in place, as `literal` reads one.
+	fielded = |calls, index, field, said, tag|
+		calls.join_map(
+			|call|
+				match call.args.get(index) {
+					Ok(arg) =>
+						match field_value(code, arg, field) {
+							Some(value) => literal(value.value, value.from, said, tag)
+							None => []
+						}
+					Err(_) => []
+				},
+		)
+	argued = |calls, index, said, tag|
+		calls.join_map(
+			|call|
+				match call.args.get(index) {
+					Ok(arg) => literal(arg, call.at, said, tag)
+					Err(_) => []
+				},
+		)
+	# TablesView's `notice:`, which is `done:` now, whatever it is given.
+	tables_view = names.tables_view.first() ?? "TablesView"
+	noticed =
+		called(names.tables_view, "listed").concat(called(names.tables_view, "row")).join_map(
+			|call|
+				match call.args.first() {
+					Ok(arg) =>
+						match field_value(code, arg, "notice:") {
+							Some(value) => {
+								given = Text.cut(raw, value.value.from, value.value.to)
+								read = literal_at(code, raw, value.value)
+								written =
+									match read {
+										Some(text) => done(text)
+										None => Some("${tables_view}.done_of(${given})")
+									}
+								edits =
+									match written {
+										Some(tag) => [{ from: value.from, to: value.value.to, text: "done: ${tag}", said: "notice: ${given} → done: ${tag}" }]
+										None => []
+									}
+								[{ at: value.from, said: done_said, edits }]
+							}
+							None => []
+						}
+					Err(_) => []
+				},
+		)
+	marked(names.admin_icon, "name", icons_said, icon)
+		.concat(marked(names.admin_empty, "icon", icons_said, icon))
+		.concat(marked(names.admin_notice, "icon", icons_said, icon))
+		.concat(marked(names.admin_notice, "tone", tone_said, tone))
+		.concat(marked(names.admin_nav_link, "icon", nav_said, nav))
+		.concat(argued(called(names.look, "icon"), 0, icons_said, icon))
+		.concat(argued(called(names.look, "empty"), 0, icons_said, icon))
+		.concat(argued(called(names.look, "button_with"), 1, icons_said, icon))
+		.concat(fielded(called(names.look, "nav_link"), 0, "icon:", nav_said, nav))
+		.concat(noticed)
+		.concat(argued(called(names.tables_view, "notice"), 0, done_said, done))
+		.concat(fielded(called(names.stripe_rules, "checkout_form"), 0, "mode:", mode_said, mode))
+		.concat(fielded(called(names.mcp, "receive"), 1, "method:", method_said, method))
+		.concat(fielded(called(names.mcp, "handle!"), 1, "method:", method_said, method))
+}
+
+## The icons packages/admin's `Look.Icon` names, each as its name was before it was a tag.
+icon_tags : List({ old : Str, new : Str })
+icon_tags = ["refresh", "overview", "clock", "close", "alert", "check", "back", "leave", "next", "mail", "play", "retry", "stop", "layers", "table", "plus", "trash", "search", "filter"].map(|name| { old: name, new: capitalized(name) })
+
+## The tag `table` gives `text`, if any.
+tag_named : List({ old : Str, new : Str }), Str -> [Some(Str), None]
+tag_named = |table, text|
+	match table.find_first(|each| each.old == text) {
+		Ok(each) => Some(each.new)
+		Err(_) => None
+	}
+
+## `name` with its first letter a capital (`retry` → `Retry`).
+capitalized : Str -> Str
+capitalized = |name| {
+	bytes = name.to_utf8()
+	first = Text.at(bytes, 0)
+	if (first >= 'a' and first <= 'z') Str.from_utf8_lossy([first - 32].concat(bytes.drop_first(1))) else name
+}
+
+## The text of the string at `span` of `code` (its strings blanked, quotes kept; `raw` as written),
+## when `span` is one string and nothing else: one line, no escape, no `${…}`.
+literal_at : List(U8), List(U8), { from : U64, to : U64 } -> [Some(Str), None]
+literal_at = |code, raw, span|
+	if span.to < span.from + 2 or Text.at(code, span.from) != '"' or Text.at(raw, span.from) != '"' or Text.at(code, span.to - 1) != '"' {
+		None
+	} else {
+		text = Text.cut(raw, span.from + 1, span.to - 1)
+		if (text.contains("\"") or text.contains("\\") or text.contains("\n") or text.contains("\${")) None else Some(text)
+	}
+
+## The field `field` (`icon:`) of the record `arg` is, when it is a record written in place: where
+## the field starts, and its value.
+field_value : List(U8), { from : U64, to : U64 }, Str -> [Some({ from : U64, value : { from : U64, to : U64 } }), None]
+field_value = |code, arg, field|
+	if Text.at(code, arg.from) != '{' or Text.at(code, arg.to - 1) != '}' {
+		None
+	} else {
+		wanted = field.to_utf8()
+		match items_of(code, arg.from, arg.to - 1).find_first(|item| Text.starts_with_at(code, wanted, item.from)) {
+			Ok(item) => Some({ from: item.from, value: trimmed(code, { from: item.from + wanted.len(), to: item.to }) })
+			Err(_) => None
+		}
+	}
+
+## Whether the byte at `at` of a .rocx module is its markup's own (`spans`, `markup_of`'s), not a
+## hole's or an attribute's code, nor Roc around the markup.
+in_markup : List({ kind : Str, from : U64, to : U64 }), U64 -> Bool
+in_markup = |spans, at| {
+	var $inner = { kind: "", from: 0, to: 0 }
+	for span in spans {
+		if span.from <= at and at < span.to and (span.from > $inner.from or $inner.kind.is_empty() or (span.from == $inner.from and span.to < $inner.to)) {
+			$inner = span
+		}
+	}
+	$inner.kind == "markup"
+}
+
+## Where each tag of the component `name` (`<Icon`) opens in a .rocx module's markup: where its name
+## ends.
+tags_named : List(U8), List({ kind : Str, from : U64, to : U64 }), Str -> List(U64)
+tags_named = |raw, spans, name| {
+	wanted = "<${name}".to_utf8()
+	var $found = []
+	var $from = 0
+	while $from < raw.len() {
+		match Text.index_of(raw, wanted, $from) {
+			Ok(at) => {
+				after = Text.at(raw, at + wanted.len())
+				if (after == ' ' or after == '\t' or after == '\n' or after == '\r' or after == '/' or after == '>') and in_markup(spans, at) {
+					$found = $found.append(at + wanted.len())
+				}
+				$from = at + 1
+			}
+			Err(_) => {
+				$from = raw.len()
+			}
+		}
+	}
+	$found
+}
+
+## The attributes of the tag whose name ends at `from` in a .rocx module (`raw`; `spans`, its code
+## in markup), up to the tag's end: each one's name, where it starts, and its value when that is a
+## string (`Quoted`, inside its quotes).
+attributes_at : List(U8), List({ kind : Str, from : U64, to : U64 }), U64 -> List({ name : Str, at : U64, value : [Quoted({ from : U64, to : U64 }), Other] })
+attributes_at = |raw, spans, from| {
+	blank = |b| b == ' ' or b == '\t' or b == '\n' or b == '\r'
+	var $found = []
+	var $i = from
+	while $i < raw.len() {
+		b = Text.at(raw, $i)
+		if blank(b) {
+			$i = $i + 1
+		} else if b == '>' or b == '/' {
+			return $found
+		} else if b == '{' {
+			$i = past_braces(raw, spans, $i)
+		} else {
+			end = Text.run_end(raw, $i, |c| !(blank(c) or c == '=' or c == '>' or c == '/' or c == '{' or c == '"'))
+			name = Text.cut(raw, $i, end)
+			if Text.at(raw, end) == '=' and Text.at(raw, end + 1) == '"' {
+				close = Text.index_of(raw, ['"'], end + 2) ?? raw.len()
+				$found = $found.append({ name, at: $i, value: Quoted({ from: end + 2, to: close }) })
+				$i = close + 1
+			} else if Text.at(raw, end) == '=' and Text.at(raw, end + 1) == '{' {
+				$found = $found.append({ name, at: $i, value: Other })
+				$i = past_braces(raw, spans, end + 1)
+			} else {
+				$found = $found.append({ name, at: $i, value: Other })
+				$i = if (end == $i) $i + 1 else end
+			}
+		}
+	}
+	$found
+}
+
+## Where an attribute's or a hole's `{…}` whose `{` is at `at` ends, past its `}`: its code's span
+## (`spans`), or the brackets' count when the transpiler gave none.
+past_braces : List(U8), List({ kind : Str, from : U64, to : U64 }), U64 -> U64
+past_braces = |raw, spans, at|
+	match spans.find_first(|span| span.kind == "code" and span.from == at + 1) {
+		Ok(span) => span.to + 1
+		Err(_) =>
+			match close_of(raw, at) {
+				Some(close) => close + 1
+				None => raw.len()
+			}
+	}
 
 ## Whether `text` may give a list of pairs where a list of records is taken now (D-216): it has a
 ## pair and a call or field that takes one (`pair_findings` says which, if any).
@@ -1422,7 +1780,7 @@ fixed_rules = |source, reading, plan| {
 	api_wanted = if (mod.names.api.is_empty()) [] else [ApiNames]
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, Pairs] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, Pairs, Tags] {
 		# D-216's messages name the lists found, so Pairs is tried wherever something is found.
 		if wanted.contains(rewrite) or api_wanted.contains(rewrite) or rewrite == Pairs {
 			made = rewritten(rewrite, mod)
@@ -1497,6 +1855,7 @@ rewritten = |rewrite, mod| {
 		Phrases => { edits: phrases.join_map(|phrase| phrased(mod, phrase)), needs: [] }
 		ApiNames => { edits: mod.names.api.join_map(|each| phrased(mod, { old: "Api.${each.old}", new: "Api.${each.new}", said: "Api.${each.old} → Api.${each.new} (D-215)" })), needs: [] }
 		Pairs => { edits: pairs_rewritten(mod), needs: [] }
+		Tags => { edits: tag_findings(mod.code, mod.raw, markup_of(Str.from_utf8_lossy(mod.raw), mod.reading.rocx), mod.names).join_map(|found| found.edits), needs: [] }
 	}
 }
 
@@ -2823,6 +3182,48 @@ expect fix("t = Trace.span!(\n\t\"a\",\n\t[\n\t\t(\n\t\t\t\"x\",\n\t\t\tmatch y 
 # IssueSummary's labels, in a .rocx file that imports it.
 expect Retired.fixed("import forms.IssueSummary\n\nview! = |_| <IssueSummary live={live} title=\"Fix\" labels={[(\"email\", \"Email\")]} />\n", { ..roc, rocx: Bool.True }, aims_all).text == "import forms.IssueSummary\n\nview! = |_| <IssueSummary live={live} title=\"Fix\" labels={[{ name: \"email\", value: \"Email\" }]} />\n"
 expect Retired.fixed("import forms.IssueSummary\n\nview! = |_| <div><IssueSummary live={live} labels={[(\"email\", \"Email\")]} />\n<form action={live.url()}></form></div>\n", { ..roc, rocx: Bool.True }, aims_all).text == "import forms.IssueSummary\n\nview! = |_| <div><IssueSummary live={live} labels={[{ name: \"email\", value: \"Email\" }]} />\n<form action={live.url()}></form></div>\n"
+
+# Strings packages take as tags now (D-251), each where the module imports what changed.
+in_rocx : Retired.Reading
+in_rocx = { ..roc, rocx: Bool.True }
+
+tagged : Str -> Str
+tagged = |source| Retired.fixed(source, in_rocx, aims_all).text
+
+said_at : Str, Retired.Reading -> List((U64, Str))
+said_at = |source, reading| Retired.problems(source, reading).map(|found| (found.line, found.said))
+
+# admin's components in markup: an icon's name, a notice's tone, a sidebar link's icon (a dot for "").
+expect said_at("import admin.Icon\n\nview! = |_| <Icon name=\"retry\" />\n", in_rocx) == [(3, icons_said)]
+expect tagged("import admin.Icon\n\nview! = |_| <Icon name=\"retry\" />\n") == "import admin.Icon\n\nview! = |_| <Icon name={Retry} />\n"
+expect tagged("import admin.Icon as Mark\n\nview! = |_| <span class={c}><Mark\n\tname=\"filter\"\n/></span>\n") == "import admin.Icon as Mark\n\nview! = |_| <span class={c}><Mark\n\tname={Filter}\n/></span>\n"
+expect tagged("import admin.Empty\n\nview! = |_| <Empty icon=\"check\" title=\"No failed jobs\" line={if (a > b) \"x\" else \"y\"} />\n") == "import admin.Empty\n\nview! = |_| <Empty icon={Check} title=\"No failed jobs\" line={if (a > b) \"x\" else \"y\"} />\n"
+expect said_at("import admin.Notice\n\nview! = |_| <Notice tone=\"bad\" icon=\"alert\" title=\"Not saved\" text={why} />\n", in_rocx) == [(3, icons_said), (3, tone_said)]
+expect tagged("import admin.Notice\n\nview! = |_| <Notice tone=\"bad\" icon=\"alert\" title=\"Not saved\" text={why} />\n") == "import admin.Notice\n\nview! = |_| <Notice tone={Bad} icon={Alert} title=\"Not saved\" text={why} />\n"
+expect tagged("import admin.NavLink\n\nview! = |_| <nav><NavLink href=\"/\" icon=\"table\" tone=\"accent\" count=\"\" on={on}>Tables</NavLink><NavLink href=\"/f\" icon=\"\" tone=\"bad\" count=\"2\" on={on}>Failed</NavLink></nav>\n") == "import admin.NavLink\n\nview! = |_| <nav><NavLink href=\"/\" icon={Icon(Table)} tone=\"accent\" count=\"\" on={on}>Tables</NavLink><NavLink href=\"/f\" icon={Dot} tone=\"bad\" count=\"2\" on={on}>Failed</NavLink></nav>\n"
+# A name no icon has is said, and left as it is.
+expect said_at("import admin.Icon\n\nview! = |_| <Icon name=\"spinner\" />\n", in_rocx) == [(3, icons_said)]
+expect tagged("import admin.Icon\n\nview! = |_| <Icon name=\"spinner\" />\n") == "import admin.Icon\n\nview! = |_| <Icon name=\"spinner\" />\n"
+# The new form, a sample in a comment, a tag's text, and an Icon of the app's own are nothing.
+expect said_at("import admin.Icon\n\n## <Icon name=\"retry\" />\nview! = |_| <Icon name={Retry} />\n", in_rocx) == []
+expect said_at("import admin.Icon\n\nview! = |_| <p>Write &lt;Icon name=\"retry\" /&gt;: <Icon name={Retry} /></p>\n", in_rocx) == []
+expect said_at("import Icon\n\nview! = |_| <Icon name=\"retry\" />\n", in_rocx) == []
+# Look's calls.
+expect said_at("import admin.Look\n\nx = Look.icon(\"mail\")\ny = Look.empty(\"check\", \"No jobs\", \"\")\nz = Look.button_with(\"act\", \"retry\", \"/r\", [], \"Retry\")\n", roc) == [(3, icons_said), (4, icons_said), (5, icons_said)]
+expect Retired.fixed("import admin.Look\n\nx = Look.icon(\"mail\")\ny = Look.empty(\"check\", \"No jobs\", \"\")\nz = Look.button_with(\"act\", \"retry\", \"/r\", [], \"Retry\")\n", roc, aims_all).text == "import admin.Look\n\nx = Look.icon(Mail)\ny = Look.empty(Check, \"No jobs\", \"\")\nz = Look.button_with(\"act\", Retry, \"/r\", [], \"Retry\")\n"
+expect Retired.fixed("import admin.Look\n\nz = Look.button_with(\"act\", \"\", \"/r\", [], \"Go\")\n", roc, aims_all).text == "import admin.Look\n\nz = Look.button_with(\"act\", \"\", \"/r\", [], \"Go\")\n"
+expect Retired.fixed("import admin.Look\n\nx = Look.nav_link({ href: \"/\", icon: \"table\", tone: \"accent\", label: \"Tables\", count: \"\", on: Bool.True })\ny = Look.nav_link({\n\thref: \"/f\",\n\ticon: \"\",\n\ttone: \"bad\",\n\tlabel: \"Failed\",\n\tcount: n,\n\ton: Bool.False,\n})\n", roc, aims_all).text == "import admin.Look\n\nx = Look.nav_link({ href: \"/\", icon: Icon(Table), tone: \"accent\", label: \"Tables\", count: \"\", on: Bool.True })\ny = Look.nav_link({\n\thref: \"/f\",\n\ticon: Dot,\n\ttone: \"bad\",\n\tlabel: \"Failed\",\n\tcount: n,\n\ton: Bool.False,\n})\n"
+expect said_at("import admin.Look\n\nx = Look.icon(Mail)\ny = Look.icon(symbol)\n", roc) == []
+expect said_at("x = Look.icon(\"mail\")\n", roc) == []
+# TablesView's notice is done: a string written in place moves to its tag, anything else is read.
+expect Retired.fixed("import admin.TablesView\n\nx = TablesView.listed({ mount: m, rows: rows, notice: \"saved\" })\ny = TablesView.row({ mount: m, notice: \"\" })\nz = TablesView.row({ mount: m, notice: Form.get(asked, \"done\") })\nw = TablesView.notice(\"deleted\")\n", roc, aims_all).text == "import admin.TablesView\n\nx = TablesView.listed({ mount: m, rows: rows, done: Saved })\ny = TablesView.row({ mount: m, done: Nothing })\nz = TablesView.row({ mount: m, done: TablesView.done_of(Form.get(asked, \"done\")) })\nw = TablesView.notice(Deleted)\n"
+expect said_at("import admin.TablesView\n\nx = TablesView.listed({ mount: m, done: Saved })\n", roc) == []
+# StripeRules.checkout_form's mode, and an MCP request's method.
+expect Retired.fixed("import stripe.StripeRules\n\nform = StripeRules.checkout_form({ mode: \"subscription\", customer: c })\n", roc, aims_all).text == "import stripe.StripeRules\n\nform = StripeRules.checkout_form({ mode: Subscription, customer: c })\n"
+expect said_at("import stripe.StripeRules\n\nform = StripeRules.checkout_form({ mode: asked.mode, customer: c })\n", roc) == []
+expect said_at("import mcp.Mcp\n\nexpect Mcp.receive(server, { method: \"POST\", headers: [], body: \"\" }) == x\n", roc) == [(3, method_said)]
+expect Retired.fixed("import mcp.Mcp\n\nexpect Mcp.receive(server, { method: \"POST\", headers: [], body: \"\" }) == x\nanswer = Mcp.handle!(server, { method: \"PROPFIND\", headers: h, body: b }, {})\n", roc, aims_all).text == "import mcp.Mcp\n\nexpect Mcp.receive(server, { method: Post, headers: [], body: \"\" }) == x\nanswer = Mcp.handle!(server, { method: Other(\"PROPFIND\"), headers: h, body: b }, {})\n"
+expect said_at("import mcp.Mcp\n\nanswer = Mcp.handle!(server, { method: request.method, headers: h, body: b }, {})\n", roc) == []
 # A list untrack! answers, given to LiveForm.filled!.
 expect fix("live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [(\"title\", task!().title)]))\n") == "live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [{ name: \"title\", value: task!().title }]))\n"
 # Catalog.new with its pairs on the lines below it.

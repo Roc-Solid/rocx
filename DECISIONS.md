@@ -16669,3 +16669,79 @@ Db.Problem : [NotFound, DbErr(Str), BadRow(Str)]
 **Reversible.** Yes: an app may still name its own union.
 
 **Tested.** `just examples-check` of each example moved, `just examples` of each, `just check`.
+
+## D-251 Packages take a closed set as a tag, not as text
+
+**Status.** Current (2026-12-10).
+
+**Context.** AGENTS.md's rule, match on unions and not on strings, swept over the packages and the
+examples (TODO.md's item). packages/admin matched a column's database type (`"int8"`,
+`"timestamptz"`), a field's editor, a filter's kind, its nineteen icons (twice: `Look.icon` and the
+`Icon` component) and what a form just did (`notice: "saved"`) as text. packages/dbcheck did the
+same with its column and field types. packages/mcp's `Mcp.Incoming` took the method as text that
+`McpHttp` made from a `Server.Method`. posthog's error source, a Slack Socket Mode envelope's type,
+`StripeRules.checkout_form`'s mode and forms' JSON Schema type were text too. A typo or a case added
+later fell into a match's `_` without a word.
+
+**Options.**
+
+1. Leave the text as it is.
+2. A union where the text arrives, read once: `Other(Str)` where the set is another's and open (a
+   database's type names, an HTTP method), and the text written back only where it leaves (an
+   attribute, a form to Stripe, an event's property).
+3. A nominal type in each package, with an `is_eq` of its own.
+
+**Choice.** 2.
+
+**API.**
+
+```roc
+Catalog.Base : [Bool, Int2, Int4, Int8, Oid, Numeric, Float4, Float8, Date, Timestamp, Timestamptz,
+    Time, Json, Jsonb, Uuid, Bytea, Text, Varchar, Bpchar, Citext, Other(Str)]    # Column.base
+Catalog.base_of : Str -> Base                  # read once from the catalog's name
+Widget.length_limit : Catalog.Column -> U64
+TablesView.Done : [Created, Saved, Unchanged, Deleted, Nothing]
+TablesView.listed : { …, done : Done } -> Listed     # row too; it was notice : Str
+TablesView.done_of : Str -> Done                     # ?done=saved; done_text writes it
+Look.Icon : [Refresh, Overview, Clock, Close, Alert, Check, Back, Leave, Next, Mail, Play, Retry,
+    Stop, Layers, Table, Plus, Trash, Search, Filter]
+Look.icon : Icon -> Str                              # Look.empty and Look.button_with take one
+Look.nav_link : { …, icon : [Icon(Icon), Dot] } -> Str
+
+Mcp.Method : [Get, Head, Post, Put, Patch, Delete, Options, Other(Str)]   # Server.Method's tags
+Mcp.Incoming : { method : Method, headers : List({ name : Str, value : Str }), body : Str }
+Event.Source : [Server, Browser, Job]                # packages/posthog; Event.source_name
+StripeRules.checkout_form : { mode : [Payment, Subscription], … } -> List({ name : Str, value : Str })
+StripeRules.mode_name : [Payment, Subscription] -> Str
+```
+
+```rocx
+<Icon name={Retry} />
+<Empty icon={Check} title="No failed jobs" line="…" />
+<Notice tone={Bad} icon={Alert} title="Not saved" text={why} />
+<NavLink href={Paths.root} icon={Icon(Overview)} tone="accent" count="" on={on}>Overview</NavLink>
+```
+
+- A Slack envelope's kind is `[EventsApi, Other(Str)]`; dbcheck's types are `Probe.Kind` and
+  `DbCheck.Reads`, a column's `not_null` `[Yes, No, Unknown]` and the engine a tag. No app imports
+  dbcheck.
+- The tables admin's endpoints send a field's kind as the tag's name (`"Select"`), as the jobs
+  console sends a job's state; its own pages read the same type.
+- `rocx check` says each string an app still gives where one of these takes a tag, in a module that
+  imports what changed, and `rocx check --fix` writes the tag where the string names one
+  (`rocx-cli/Retired.roc`, `tag_findings`): `name="retry"` → `name={Retry}`, `icon=""` →
+  `icon={Dot}`, `notice: "saved"` → `done: Saved`, `mode: "payment"` → `mode: Payment`,
+  `method: "POST"` → `method: Post`.
+
+**Why.** Every match names every case, so a type, an icon or a state added later is a compile error
+where it must be handled, and a typo in an app's markup is one at its line, not an empty icon.
+
+**Costs.** `Look.button_with` always draws its icon: a button with none isn't one of Look's now. A
+name no icon has (`"spinner"`) was drawn as nothing; it is a compile error now. The tables admin's
+JSON says `"Select"` where it said `"select"`.
+
+**Reversible.** Yes, a package at a time.
+
+**Tested.** `roc test` of packages/admin, email, dbcheck, mcp, posthog, slack, stripe and forms;
+rocx-cli's tests of the rules (`roc test rocx-cli/main.roc`); `just check`; `just examples` of the
+examples moved; server/test's admin checks on SQLite, Turso and Postgres.
