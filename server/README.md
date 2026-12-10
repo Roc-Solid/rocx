@@ -596,12 +596,18 @@ statements. The summary counts what it couldn't check, and `--verbose` lists eac
 
 - Calls not checked are SQL rocx couldn't read: interpolated (`${…}`), in a variable, or
   `Db.unchecked(sql)` (which marks a statement on a table the app makes at runtime).
-- Rows not read are counted beside the rows checked, `(the rows of 12 against their records, 2 not
-  read)`. Their statement is checked, but not their type: the call isn't a binding's whole value
-  or a function's body (`Ok(Db.all!(…)?)`, a helper around it, `.map_ok(…)` after it, a match's
-  arm), its binding or function has no annotation, or the check app can't name the type (an alias
-  a module keeps to itself that takes parameters, a nominal one, a type of a route file's own).
-  `rocx dev`'s ✓ line says how many.
+- Rows not read are counted beside the rows checked. Their statement is checked, but not their
+  type: the call isn't a binding's whole value or a function's body (`Ok(Db.all!(…)?)`, a helper
+  around it, `.map_ok(…)` after it, a match's arm), its binding or function has no annotation, or
+  the check app can't name the type (an alias a module keeps to itself that takes parameters, a
+  nominal one, a type of a route file's own). `rocx dev`'s ✓ line says how many.
+
+The summary points at `--verbose` once, after the last of those counts:
+
+```
+rocx check --sql: 34 statements checked on SQLite (the rows of 21 against their records, 2 not read; --verbose lists them): no problems
+rocx check --sql: 18 statements checked on SQLite (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them, and the rows not read)
+```
 
 `--engine turso` checks a SQLite app on Turso (`sqlite` the other way). `rocx dev` runs the check
 after each build, and `just examples` runs it on every example. `test/check-sql.test.mjs` tests it

@@ -320,10 +320,10 @@ expect CheckSql.engine_refused("postgres").starts_with("rocx check --sql --engin
 # problems, or SQL it couldn't check, or outside a terminal, is said as it is.
 expect {
 	said = |line, ok| { problems: [], lines: [line], ok }
-	clean = "rocx check --sql: 34 statements checked on SQLite (the rows of 21 against their records, 2 not read): no problems"
+	clean = "rocx check --sql: 34 statements checked on SQLite (the rows of 21 against their records, 2 not read; --verbose lists them): no problems"
 	gaps = "rocx check --sql: 21 statements checked on SQLite (the rows of 15 against their records): no problems, 15 calls not checked (--verbose lists them)"
 	CheckSql.printed(said(clean, Bool.True), Bool.True, Bool.True)
-		== ["  ${Term.green(Bool.True, "✓")} SQL: 34 statements checked on SQLite (the rows of 21 against their records, 2 not read)"]
+		== ["  ${Term.green(Bool.True, "✓")} SQL: 34 statements checked on SQLite (the rows of 21 against their records, 2 not read; --verbose lists them)"]
 		and CheckSql.printed(said(clean, Bool.True), Bool.False, Bool.True) == [clean]
 		and CheckSql.printed(said(gaps, Bool.True), Bool.True, Bool.True) == [gaps]
 }

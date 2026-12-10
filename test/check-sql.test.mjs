@@ -64,7 +64,7 @@ test("rocx check --sql: each statement the engine refuses, each call whose param
 		"test/sql-check/Aliases.roc:52:15: rows not read: their type names Pair, which Aliases.roc keeps to itself and which takes parameters: rocx writes out only a plain alias",
 		"test/sql-check/Store.roc:41:14: not checked: Db.unchecked",
 		"test/sql-check/Store.roc:76:22: not checked: its SQL is interpolated",
-		"rocx check --sql: 18 statements checked on SQLite (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them)",
+		"rocx check --sql: 18 statements checked on SQLite (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them, and the rows not read)",
 	]);
 });
 
@@ -73,7 +73,7 @@ test("rocx check --sql --engine turso: a SQLite app's statements on Turso, which
 	assert.equal(status, 1, out);
 	const lines = out.trimEnd().split("\n");
 	assert.match(lines.find((line) => line.includes("bodyy")), /^✗ test\/sql-check\/Store\.roc:33:13: Turso refuses it: .*bodyy/);
-	assert.equal(lines.at(-1), "rocx check --sql: 18 statements checked on Turso (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them)");
+	assert.equal(lines.at(-1), "rocx check --sql: 18 statements checked on Turso (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them, and the rows not read)");
 });
 
 /** Where rocx reports each call in `file` (from the repo) whose text starts with `call`:
@@ -115,7 +115,7 @@ test("rocx dev's check (rocx check --sql --server --quiet): the server it built,
 	const built = join(root, "test", "sql-check", "build", "sql", "server");
 	const checked = run([join("test", "sql-check"), "--server", built, "--quiet"]);
 	assert.equal(checked.status, 1, checked.stderr);
-	assert.equal(checked.stdout.trimEnd().split("\n").at(-1), "rocx check --sql: 18 statements checked on SQLite (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them)");
+	assert.equal(checked.stdout.trimEnd().split("\n").at(-1), "rocx check --sql: 18 statements checked on SQLite (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them, and the rows not read)");
 	assert.doesNotMatch(checked.stdout + checked.stderr, /building/);
 	const quiet = run([join("examples", "hello"), "--quiet"]);
 	assert.equal(quiet.status, 0, quiet.stderr);

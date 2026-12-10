@@ -928,16 +928,34 @@ Sql := [].{
 		}
 		wrong = $problems.len()
 		said = if (wrong == 0) "no problems" else Sql.counted(wrong, "problem", "problems")
-		left = if ($unchecked == 0) "" else ", ${Sql.counted($unchecked, "call", "calls")} not checked (--verbose lists them)"
+		failed = checked_rows.failed
+		# Rows not read are counted in the parenthesis, unless the check app didn't compile, which
+		# the parenthesis says instead.
+		unread_rows = if (failed.is_empty()) $unread else 0
+		# `--verbose` is pointed at once, after the last count of what wasn't checked: the calls', and
+		# the rows not read named there too, or else the rows'.
+		left =
+			if $unchecked == 0 {
+				""
+			} else {
+				and_rows = if (unread_rows == 0) "" else ", and the rows not read"
+				", ${Sql.counted($unchecked, "call", "calls")} not checked (--verbose lists them${and_rows})"
+			}
 		# `rows` says each call it couldn't name the rows of once.
 		skipped = checked_rows.skipped.len()
 		read = if (checked_rows.checked > skipped) checked_rows.checked - skipped else 0
-		not_read = if ($unread == 0) "" else ", ${$unread.to_str()} not read"
-		failed = checked_rows.failed
+		not_read =
+			if unread_rows == 0 {
+				""
+			} else if $unchecked == 0 {
+				", ${unread_rows.to_str()} not read; --verbose lists them"
+			} else {
+				", ${unread_rows.to_str()} not read"
+			}
 		against =
 			if !failed.is_empty() {
 				" (not every row checked: the check app didn't compile)"
-			} else if read == 0 and $unread == 0 {
+			} else if read == 0 and unread_rows == 0 {
 				""
 			} else {
 				" (the rows of ${read.to_str()} against their records${not_read})"
@@ -1409,7 +1427,7 @@ expect {
 				Problem.error(Path("S.roc"), Spot({ line: 2, column: 5 }), "parameter $2 is given, and the statement doesn't use it"),
 			],
 			lines: [
-				"rocx check --sql: 3 statements checked on SQLite (the rows of 0 against their records, 1 not read): 2 problems, 1 call not checked (--verbose lists them)",
+				"rocx check --sql: 3 statements checked on SQLite (the rows of 0 against their records, 1 not read): 2 problems, 1 call not checked (--verbose lists them, and the rows not read)",
 			],
 			ok: Bool.False,
 		}
@@ -1815,7 +1833,7 @@ expect {
 	refused = Object([{ key: "error", value: Text("no such table: nowhere") }])
 	described = Sql.described_of(Object([{ key: "engine", value: Text("sqlite") }, { key: "statements", value: Array([took, took, refused, took, took, took]) }]))
 	checked_rows = { checked: 2, refused: [], skipped: [{ at: "S.roc:6:5", said: "the check couldn't name their type (unknown type)" }], failed: [] }
-	summary = "rocx check --sql: 6 statements checked on SQLite (the rows of 1 against their records, 4 not read): 1 problem, 1 call not checked (--verbose lists them)"
+	summary = "rocx check --sql: 6 statements checked on SQLite (the rows of 1 against their records, 4 not read): 1 problem, 1 call not checked (--verbose lists them, and the rows not read)"
 	Sql.report(found, described, checked_rows, Bool.True).lines
 		== [
 			"S.roc:1:5: rows not read: the call isn't a binding's whole value (`rows : List(T)`) nor a function's body, and the check doesn't follow its rows' type through the code around it (`Ok(…)` or a helper around it, `.map_ok(…)` after it, a match's arm)",
@@ -1826,6 +1844,28 @@ expect {
 			summary,
 		]
 		and Sql.report(found, described, checked_rows, Bool.False).lines == [summary]
+}
+
+# `--verbose` is pointed at once, after the last count of what wasn't checked: rows not read alone
+# in the parenthesis; SQL not checked alone after it; both, after the calls, naming the rows. A
+# check app that didn't compile says so in the parenthesis instead of the rows not read.
+expect {
+	text =
+		\\a = Db.all!("select id from notes", [])?.len()
+		\\b = Db.all!(sql, [])
+	found = Sql.scan_text("S.roc", text)
+	took = Object([{ key: "params", value: Array([]) }, { key: "columns", value: Array([]) }])
+	described = |statements| Sql.described_of(Object([{ key: "engine", value: Text("sqlite") }, { key: "statements", value: Array(statements) }]))
+	clean = { checked: 0, refused: [], skipped: [], failed: [] }
+	Sql.report(found.keep_if(|each| each.line == 1), described([took]), clean, Bool.False).lines
+		== ["rocx check --sql: 1 statement checked on SQLite (the rows of 0 against their records, 1 not read; --verbose lists them): no problems"]
+		and Sql.report(found.keep_if(|each| each.line == 2), described([]), clean, Bool.False).lines == ["rocx check --sql: no statements to check, 1 call not checked (--verbose lists them)"]
+		and Sql.report(found, described([took]), clean, Bool.False).lines == ["rocx check --sql: 1 statement checked on SQLite (the rows of 0 against their records, 1 not read): no problems, 1 call not checked (--verbose lists them, and the rows not read)"]
+		and Sql.report(found, described([took]), { checked: 0, refused: [], skipped: [], failed: ["x"] }, Bool.False).lines
+			== [
+				"rocx check --sql: the check app didn't compile, so not every row was checked: x",
+				"rocx check --sql: 1 statement checked on SQLite (not every row checked: the check app didn't compile): no problems, 1 call not checked (--verbose lists them)",
+			]
 }
 
 # More rows said not read than the check app had (none) leave none read, not a wrapped count.

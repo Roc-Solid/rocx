@@ -316,8 +316,8 @@ view! = |_|
 					it can't read (a call inside an expression, such as <code>{"Ok(Db.all!(…)?)"}</code> or one that
 					goes on into <code>.map_ok</code>, or one with no annotation) or can't name (an alias a module keeps
 					to itself with a parameter): the summary counts these beside the rows it checked,
-					<code>(the rows of 12 against their records, 2 not read)</code>. <code>--verbose</code> lists each
-					with why.
+					<code>(the rows of 12 against their records, 2 not read; --verbose lists them)</code>.
+					<code>--verbose</code> lists each with why, and the summary says so once, after the last count.
 				</li>
 				<li>
 					<strong>Where to run it:</strong> by hand, in CI, and in <code>just examples</code> for each
