@@ -2764,10 +2764,9 @@ Transpile := [].{
 	}
 
 	## Attributes up to `>` or `/>`: an element's (`Attr`s, each as its family's rules say: `family_of`,
-	## `unhydrated`, `refusal`, `attribute`), or a component's props and record spreads. A component
-	## that takes getters (D-039) is given each value prop as one (`label: || word!()`); with `framed`,
-	## a component's value props are read as a computation's code is (a getter's, or a pure component's
-	## call in a hole of its own).
+	## `unhydrated`, `refusal`, `attribute`), or a component's props (`read_component_prop`) and
+	## record spreads (`read_spread`). With `framed`, a component's value props are read as a
+	## computation's code is (a getter's, or a pure component's call in a hole of its own).
 	read_attributes : Cfg, St, Str, Bool, Bool, Bool, U64 -> Try({ st : St, attrs : List(Part), self_closing : Bool, reads_props : Bool }, [Rocx(RocxError), Crash(Str)])
 	read_attributes = |cfg, st0, tag, component, getters, framed, at_pos| {
 		src = cfg.src
@@ -2833,63 +2832,10 @@ Transpile := [].{
 					return Err(oops("${name}?= is gone: write ${name}={…}, which is there while a Bool is true and left out while it is false, as in Solid (D-180)"))
 				}
 				if component {
-					if name.contains("+") {
-						return Err(oops(Transpile.combination_refused(name)))
-					}
-					if !Transpile.is_prop_name(name) {
-						return Err(oops("a component's props are Roc field names: ${name}"))
-					}
-					# `??=` leaves an element's attribute out while its string is empty; a prop is passed as it is.
-					if optional {
-						return Err(oops(if (name == "key") "key is never left out: write key={…}" else "${name} is a prop of <${tag}>, passed as it is: write ${name}={…} (??= leaves an element's attribute out while its string is empty)"))
-					}
-					# `key` on a component is a `.map` row's key (D-071), when the component is the row's root:
-					# rocx's, never a prop (on a list that doesn't change, it says nothing). On a component that
-					# is no row's root, it is refused (`transpile_module`, D-169).
-					if name == "key" {
-						if form != Braced {
-							return Err(oops("key on a component takes {…}: the key of the .map row it is the root of (D-071)"))
-						}
-						# Passed over: the row's key is read where its rows are (`read_rows`).
-						$st = { ..$st, pos: Getters.matching(src, eq + 1) + 1, keyed: $st.keyed.append({ tag, at: at_pos, key_at: name_start }) }
-					} else {
-						# Where a prop read in its value goes (D-039): a getter's code is a computation (and so is a
-						# pure component's call, `framed`); a platform's component's value is what is around it. A
-						# lambda given as an effect's prop (`pick!={|id| …}`) is an effect's.
-						effect = name.ends_with("!")
-						read = Transpile.read_value(cfg, $st, { name, name_start, eq, form, effect, framed: effect or framed })?
-						$st = read.st
-						value =
-							match read.given {
-								Alone => Transpile.static_prop(getters, name, "Bool.True")
-								Quoted(text) => Transpile.static_prop(getters, name, Text.roc_string(text))
-								Braced(b) => {
-									if b.computed and !effect and !Text.trim_start(b.code).starts_with("|") and !Transpile.is_accessor_name(Text.trim(b.code)) {
-										$reads_props = Bool.True
-									}
-									# A match arm's name given to a component's value prop, or as its accessor prop
-									# (`found!={found}`): D-070's check across files.
-									if !cfg.arms.is_empty() {
-										handed =
-											if effect {
-												if (cfg.arms.contains(b.written.drop_suffix("!"))) [b.written.drop_suffix("!")] else []
-											} else if getters and Getters.is_value(name) {
-												Flow.used_in(b.written, cfg.arms)
-											} else {
-												[]
-											}
-										for arm_name in handed {
-											$st = { ..$st, handed: $st.handed.append({ tag, prop: name, name: arm_name, at: name_start }) }
-										}
-									}
-									# An accessor named through a prop (`left!={clock.left!}`, `clock` a getter now: D-039) is
-									# called by an accessor of its own, so it follows the prop.
-									through_prop = effect and Transpile.is_accessor_name(b.written) and Text.trim(b.code) != b.written
-									if (getters and Getters.is_value(name)) "|| ${b.code}" else if (through_prop) "|| (${Text.trim(b.code)})()" else Transpile.accessor_prop(name, b.code)
-								}
-							}
-						$attrs = $attrs.append(Prop({ name, value }))
-					}
+					prop = Transpile.read_component_prop(cfg, $st, { tag, at: at_pos, getters, framed, name, name_start, eq, optional, form })?
+					$st = prop.st
+					$attrs = $attrs.concat(prop.attrs)
+					$reads_props = $reads_props or prop.reads_props
 				} else {
 					match Transpile.name_refused(name) {
 						Some(reason) => return Err(oops(reason))
@@ -2944,6 +2890,74 @@ Transpile := [].{
 			}
 		}
 		Ok({ st: $st, attrs: $attrs, self_closing: Bool.False, reads_props: $reads_props })
+	}
+
+	## A component's prop, `name` at `name_start` (its `=` at `eq`): `Prop`, its value as the component
+	## takes it (a getter's, D-039, when it takes getters), and whether that reads the props of the
+	## view it is in. A component's `key` is a `.map` row's (D-071), when the component is the row's
+	## root: rocx's, never a prop (on a list that doesn't change, it says nothing), passed over here
+	## and read where its rows are (`read_rows`); on a component that is no row's root, it is refused
+	## (`transpile_module`, D-169).
+	read_component_prop : Cfg, St, { tag : Str, at : U64, getters : Bool, framed : Bool, name : Str, name_start : U64, eq : U64, optional : Bool, form : Form } -> Try({ st : St, attrs : List(Part), reads_props : Bool }, [Rocx(RocxError), Crash(Str)])
+	read_component_prop = |cfg, st, at| {
+		src = cfg.src
+		name = at.name
+		tag = at.tag
+		getters = at.getters
+		oops = |reason| Transpile.fail(cfg, reason, at.name_start)
+		if name.contains("+") {
+			return Err(oops(Transpile.combination_refused(name)))
+		}
+		if !Transpile.is_prop_name(name) {
+			return Err(oops("a component's props are Roc field names: ${name}"))
+		}
+		# `??=` leaves an element's attribute out while its string is empty; a prop is passed as it is.
+		if at.optional {
+			return Err(oops(if (name == "key") "key is never left out: write key={…}" else "${name} is a prop of <${tag}>, passed as it is: write ${name}={…} (??= leaves an element's attribute out while its string is empty)"))
+		}
+		if name == "key" {
+			if at.form != Braced {
+				return Err(oops("key on a component takes {…}: the key of the .map row it is the root of (D-071)"))
+			}
+			return Ok({ st: { ..st, pos: Getters.matching(src, at.eq + 1) + 1, keyed: st.keyed.append({ tag, at: at.at, key_at: at.name_start }) }, attrs: [], reads_props: Bool.False })
+		}
+		# Where a prop read in its value goes (D-039): a getter's code is a computation (and so is a
+		# pure component's call, `framed`); a platform's component's value is what is around it. A
+		# lambda given as an effect's prop (`pick!={|id| …}`) is an effect's.
+		effect = name.ends_with("!")
+		read = Transpile.read_value(cfg, st, { name, name_start: at.name_start, eq: at.eq, form: at.form, effect, framed: effect or at.framed })?
+		var $st = read.st
+		var $reads_props = Bool.False
+		value =
+			match read.given {
+				Alone => Transpile.static_prop(getters, name, "Bool.True")
+				Quoted(text) => Transpile.static_prop(getters, name, Text.roc_string(text))
+				Braced(b) => {
+					if b.computed and !effect and !Text.trim_start(b.code).starts_with("|") and !Transpile.is_accessor_name(Text.trim(b.code)) {
+						$reads_props = Bool.True
+					}
+					# A match arm's name given to a component's value prop, or as its accessor prop
+					# (`found!={found}`): D-070's check across files.
+					if !cfg.arms.is_empty() {
+						handed =
+							if effect {
+								if (cfg.arms.contains(b.written.drop_suffix("!"))) [b.written.drop_suffix("!")] else []
+							} else if getters and Getters.is_value(name) {
+								Flow.used_in(b.written, cfg.arms)
+							} else {
+								[]
+							}
+						for arm_name in handed {
+							$st = { ..$st, handed: $st.handed.append({ tag, prop: name, name: arm_name, at: at.name_start }) }
+						}
+					}
+					# An accessor named through a prop (`left!={clock.left!}`, `clock` a getter now: D-039) is
+					# called by an accessor of its own, so it follows the prop.
+					through_prop = effect and Transpile.is_accessor_name(b.written) and Text.trim(b.code) != b.written
+					if (getters and Getters.is_value(name)) "|| ${b.code}" else if (through_prop) "|| (${Text.trim(b.code)})()" else Transpile.accessor_prop(name, b.code)
+				}
+			}
+		Ok({ st: $st, attrs: [Prop({ name, value })], reads_props: $reads_props })
 	}
 
 	## What follows an attribute's name and its `??=` (`eq` is where its `=` is, if it has one).
@@ -3101,68 +3115,33 @@ Transpile := [].{
 	}
 
 	## The second half of the families' table: what an element's attribute of each family is, from its
-	## value, or why it is refused. A family written a way `refusal` refuses never comes here; if one
-	## did, it would be refused as `refusal` says.
+	## value (in braces, in quotes, or none), or why it is refused. A family written a way `refusal`
+	## refuses never comes here, as its value is read only after `refusal`.
 	attribute : Family, Written, Given -> Try(List(Attr), Str)
 	attribute = |family, w, given| {
 		name = w.name
-		gone =
-			match Transpile.refusal(family, w) {
-				Some(reason) => Err(reason)
-				None => Err("${name} can't be written so")
-			}
-		match family {
-			Handler(h) =>
-				match given {
-					Braced(b) => Ok([Handler({ event: h.event, takes: h.takes, key: h.key, code: b.code })])
-					Alone | Quoted(_) => gone
-				}
-			Drag =>
-				match given {
-					Braced(b) => Ok([if (name == "drag:data") DragData({ code: b.code, computed: b.computed }) else DragImage({ code: b.code, computed: b.computed })])
-					Quoted(text) => Ok([DragImage({ code: Text.roc_string(text), computed: Bool.False })])
-					Alone => gone
-				}
-			# `Html.enhanced` is an attribute of its own beside the `src`: a part of a row's (D-201), as a
-			# skeleton holds it as a slot.
-			Enhanced =>
-				match given {
-					Braced(b) => Ok([if (b.computed) Computed({ name: "src", code: b.code }) else Static({ name: "src", code: b.code }), Enhanced])
-					Quoted(text) => Ok([Literal({ name: "src", value: Text.roc_string(text) }), Enhanced])
-					Alone => gone
-				}
-			Transition =>
-				match given {
-					Braced(b) => Ok([Transition({ way: Transpile.transition_way(name), code: b.code, computed: b.computed })])
-					Alone | Quoted(_) => gone
-				}
-			Key =>
-				match given {
+		# What `refusal` refuses before the value is read, so never comes: a value in quotes, or none,
+		# given to a family that takes neither.
+		unwritten = Err("${name} can't be written so")
+		match given {
+			Braced(b) =>
+				match family {
+					Handler(h) => Ok([Handler({ event: h.event, takes: h.takes, key: h.key, code: b.code })])
+					Drag => Ok([if (name == "drag:data") DragData({ code: b.code, computed: b.computed }) else DragImage({ code: b.code, computed: b.computed })])
+					# `Html.enhanced` is an attribute of its own beside the `src`: a part of a row's (D-201), as a
+					# skeleton holds it as a slot.
+					Enhanced => Ok([if (b.computed) Computed({ name: "src", code: b.code }) else Static({ name: "src", code: b.code }), Enhanced])
+					Transition => Ok([Transition({ way: Transpile.transition_way(name), code: b.code, computed: b.computed })])
 					# The row's own key, on its root, is read once, as the row is made (D-071).
-					Braced(b) => Ok([Key({ code: b.code, computed: b.computed and !w.row_key })])
-					Quoted(text) => Ok([Key({ code: Text.roc_string(text), computed: Bool.False })])
-					Alone => gone
-				}
-			Class =>
-				match given {
-					Braced(b) => Ok([Class({ name: name.drop_prefix("class:"), code: b.code, computed: b.computed })])
-					Alone | Quoted(_) => gone
-				}
-			Style =>
-				match given {
-					Braced(b) =>
+					Key => Ok([Key({ code: b.code, computed: b.computed and !w.row_key })])
+					Class => Ok([Class({ name: name.drop_prefix("class:"), code: b.code, computed: b.computed })])
+					Style =>
 						if Transpile.is_style_property(name) {
 							Ok([Style({ name: name.drop_prefix("style:"), code: b.code, computed: b.computed })])
 						} else {
 							Err(Transpile.style_name_refused(name))
 						}
-					Alone | Quoted(_) => gone
-				}
-			Plain =>
-				match given {
-					Alone => Ok([Static({ name, code: "Bool.True" })])
-					Quoted(text) => Ok([Literal({ name, value: Text.roc_string(text) })])
-					Braced(b) =>
+					Plain =>
 						if w.optional {
 							Ok([Optional({ name, code: b.code, computed: b.computed })])
 						} else if name == "style" {
@@ -3172,6 +3151,19 @@ Transpile := [].{
 						} else {
 							Ok([Static({ name, code: b.code })])
 						}
+				}
+			Quoted(text) =>
+				match family {
+					Drag => Ok([DragImage({ code: Text.roc_string(text), computed: Bool.False })])
+					Enhanced => Ok([Literal({ name: "src", value: Text.roc_string(text) }), Enhanced])
+					Key => Ok([Key({ code: Text.roc_string(text), computed: Bool.False })])
+					Plain => Ok([Literal({ name, value: Text.roc_string(text) })])
+					Handler(_) | Transition | Class | Style => unwritten
+				}
+			Alone =>
+				match family {
+					Plain => Ok([Static({ name, code: "Bool.True" })])
+					Handler(_) | Drag | Enhanced | Transition | Key | Class | Style => unwritten
 				}
 		}
 	}
