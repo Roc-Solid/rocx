@@ -355,6 +355,10 @@ and what is parked, with why.
   ten minutes take it over. Node could write its pid in it as rocx does.
 - **`rocx internal` ignores SIGTERM:** the CLI host turns the signal into an event that `internal!`
   never reads, so only `kill -9` stops a stuck call.
+- **A browser test waits forever on a browser that stops answering:** web/test/browser.mjs's `send`
+  (and Gecko's) has no deadline, so when headless Zen's parent process spun (2026-12-10, examples/
+  uptime's tables admin test in `just examples-release`) the test waited 15 minutes until it was
+  killed; a rerun passed in 3 s. A call could fail after a minute, saying which.
 - **spawnSync's `input` can stop part-way on macOS** (Node 24, an input past the socket's 8 KiB; it
   hung test/format.test.mjs, and `rocx-cli/rocx.mjs`'s `call` gives rocx its input as a file since
   D-172): benchmarks/measure/common.mjs still pipes a tar archive to `tar` that way.
