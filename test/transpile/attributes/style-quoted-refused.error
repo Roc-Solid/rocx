@@ -1,0 +1,1 @@
+attributes/style-quoted-refused.rocx:2:8: style:color needs {a value}; a static one belongs in style="…"

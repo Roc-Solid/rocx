@@ -1,0 +1,1 @@
+components/optional-quoted-refused.rocx:3:10: label??= needs {a Str}; a static value is always there

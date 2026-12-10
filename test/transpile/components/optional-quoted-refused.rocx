@@ -1,0 +1,3 @@
+# A prop written ??= with a string is always there: it takes {a Str}.
+import Row
+x = <Row label??="Save" />

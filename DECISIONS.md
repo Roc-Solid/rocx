@@ -16662,10 +16662,24 @@ and runs `rocx new` and `rocx generate`.
 - `just grammar-check` reads the corpus too, all but the refused cases (their markup is left open
   on purpose) and two cases the grammar reads as the transpiler doesn't (TODO.md).
 
-**Tested.** `just corpus`: 222 cases (139 refused) and the two apps as recorded, twice over, the
+**Then, typed parts.** With the corpus beside it, the transpiler's parts are types where they were
+Roc text that later code read back (`starts_with("Html.attr_literal(")`, `starts_with("value: ")`):
+`Part` is a line, an element's `Attr`, a component's `Prop` or `Spread`, a `Child` (with what it is
+to a row's template: the skeleton's, kept, or either), a function child or a row's marked part, and
+`render_items` writes them in one place. `read_attributes`' if-chain became a table of attribute
+families (`Family`): `family_of` says which a name is, `unhydrated` what a `<NoHydration>` refuses,
+`refusal` what each refuses as it is written, before its value is read, and `attribute` what it makes
+of its value; components' props are read beside it. The corpus didn't change but for one case, on
+purpose: a row's `<input>` was written whole when a class named `type` or `value`, or code that
+mentions one, read as that attribute (rows/value-at-risk).
+
+**Tested.** `just corpus`: 231 cases (147 refused) and the two apps as recorded, twice over, the
 apps from fresh copies each time. Every test/transpile.test.mjs input checked as a case, by a log
 of its `rocx internal` calls against the corpus's: what isn't one is a rename, a module name in an
-id, or the remap tests' own. Each `.error` read for being refused for the reason its case names.
+id, or the remap tests' own. Each `.error` read for being refused for the reason its case names. The
+typed parts: every case and both apps as recorded before them but rows/value-at-risk, seven
+refusals on the paths they moved added first and recorded by the transpiler before them; their
+expects (rendering, a row's marks, `value_at_risk`, the table).
 
 **Reversible.** Yes.
 

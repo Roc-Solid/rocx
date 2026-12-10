@@ -1,0 +1,2 @@
+# drag:image names the element a drag shows, by its id, so it takes one.
+x = <li drag:image>a</li>

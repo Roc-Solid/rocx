@@ -1,0 +1,2 @@
+# A style property by name takes its value from data; a static one goes in style="…".
+x = <p style:color="red">a</p>

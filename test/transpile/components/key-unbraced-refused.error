@@ -1,0 +1,1 @@
+components/key-unbraced-refused.rocx:3:34: key on a component takes {…}: the key of the .map row it is the root of (D-071)

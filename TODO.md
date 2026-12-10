@@ -402,11 +402,12 @@ and what is parked, with why.
   leaves out the corpus cases that show them (`test/transpile/code/markup-starts.rocx`,
   `text/raw.rocx`); drop those with the fix.
 
-- **The transpiler's parts are Roc text** (audit, 2026-11-30): `Part : [Line(Str), Item(Str),
-  Fn(Str)]`, which later code reads back (`field.starts_with("value: ")`). Typed parts
-  (`Attr { name, value }`, `Prop`, `Spread`), rendered to text in one place, with the corpus
-  (`test/transpile/`) unchanged. `read_attributes` (300 lines, every attribute family in one
-  if-chain) becomes a table of families with it.
+- **Two of the transpiler's values are still text** (after D-248's typed parts): `handler_name`
+  gives a handler's event and what it takes (`.value`, `.keys`, …) as `Str`, which `handler_fn`,
+  `render_attr`, `is_handler_part` and the handlers' refusals compare with literals (a union, read
+  once where the name is read, would be checked by the compiler); and a `.map` row's parts reach
+  `row_template` as marked bytes in the code (D-201), as a row's code passes through `read_code`
+  as text.
 - **Seven scanners read Roc source, each skipping strings, comments and brackets its own way**
   (audit): `Transpile.read_code`, `Flow`, `Getters`, `Sql.balanced`, `Routes.quoted_at` and
   `names_in` (by line, by where `=` and `|` sit), `Header`, `ServerOnly`, and `Retired`'s

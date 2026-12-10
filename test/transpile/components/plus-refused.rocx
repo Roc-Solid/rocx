@@ -1,0 +1,3 @@
+# A + joins the keys of a handler's combination: a component's prop is a Roc field name.
+import Row
+x = <Row on+off={1} />

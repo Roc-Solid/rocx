@@ -1,0 +1,1 @@
+attributes/drag-image-alone-refused.rocx:2:9: drag:image needs an element's id: write drag:image="ghost" or drag:image={id}

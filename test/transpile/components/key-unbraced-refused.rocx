@@ -1,0 +1,3 @@
+# A component's key is its .map row's, read where the rows are: it takes {…}, never a string (D-071).
+import Row
+x = <ul>{...rows!().map(|r| <Row key="a" />)}</ul>
