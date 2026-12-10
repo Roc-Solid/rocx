@@ -1046,7 +1046,7 @@ window.hydrated = true;
 		}
 	});
 
-	test("a .map's rows (D-071), compared as D-053's <For compared> was: a list read again tells only the rows whose item isn't == the one they had, so one changed item of a thousand runs one row's holes; with every item changed, every row's; a selector (create_selector!) runs only the rows a pick leaves and comes to", async () => {
+	test("a .map's rows (D-071), compared as D-053's <For compared> was: a list read again tells only the rows whose item isn't == the one they had, so one changed item of twenty runs one row's holes; with every item changed, every row's; a selector (create_selector!) runs only the rows a pick leaves and comes to", async () => {
 		const { tab, site } = await hydrated("rows");
 		try {
 			assert.deepEqual(tab.console, [], "hydrated strictly");
@@ -1059,23 +1059,23 @@ window.hydrated = true;
 			const all = await median("button.all");
 			assert.equal(one.runs, 4, "the list, and the changed row's three holes");
 			assert.equal(one.patched.length, 1);
-			assert.equal(all.runs, 3001, "every item changed: the list, and every row's three holes");
-			assert.equal(all.patched.length, 1000);
+			assert.equal(all.runs, 61, "every item changed: the list, and every row's three holes");
+			assert.equal(all.patched.length, 20);
 			assert.ok(one.allocations < all.allocations, `fewer allocations for one: ${one.allocations} against ${all.allocations}`);
 			for (const step of [one, all]) assert.equal(step.live, 0);
-			console.log(`.map of 1,000, a dev build (median of 5): one changed ${one.ms.toFixed(1)} ms, all changed ${all.ms.toFixed(1)} ms`);
-			// Two rows swapped in a thousand: those two move, and no row between them (the longest run
+			console.log(`.map of 20, a dev build (median of 5): one changed ${one.ms.toFixed(1)} ms, all changed ${all.ms.toFixed(1)} ms`);
+			// Two rows swapped in twenty: those two move, and no row between them (the longest run
 			// already in order stays, as Solid's reconcile keeps it). Counted, not timed.
 			const titles = () => tab.eval("[...document.querySelectorAll('.rows li')].map((li) => li.textContent)");
 			const before = await titles();
 			const swap = await tab.eval("window.step('button.swap')");
-			assert.deepEqual(swap.rows, ["moved 2", "moved 999"], "two rows moved");
+			assert.deepEqual(swap.rows, ["moved 19", "moved 2"], "two rows moved");
 			assert.equal(swap.runs, 1, "the list alone: the rows' items are the same, only their places changed");
 			const after = await titles();
-			assert.deepEqual([after[1], after[998]], [before[998], before[1]]);
-			assert.deepEqual(after.filter((_, i) => i !== 1 && i !== 998), before.filter((_, i) => i !== 1 && i !== 998), "the others where they were");
+			assert.deepEqual([after[1], after[18]], [before[18], before[1]]);
+			assert.deepEqual(after.filter((_, i) => i !== 1 && i !== 18), before.filter((_, i) => i !== 1 && i !== 18), "the others where they were");
 			const back = await tab.eval("window.step('button.swap')");
-			assert.deepEqual(back.rows, ["moved 2", "moved 999"]);
+			assert.deepEqual(back.rows, ["moved 19", "moved 2"]);
 			assert.deepEqual(await titles(), before);
 			assert.equal(back.live, 0);
 			// A pick: the selector runs, and the class hole of the row it comes to; the next pick, that of
@@ -1094,17 +1094,17 @@ window.hydrated = true;
 			// skeleton, and each is a copy of it with its parts put in. The same as `element` makes them:
 			// the site refused, two more are made that way, and are the same but for their text.
 			const more = await tab.eval("window.step('button.more')");
-			assert.deepEqual(more.rows, ["made 1001", "made 1002"]);
+			assert.deepEqual(more.rows, ["made 21", "made 22"]);
 			assert.equal(await tab.eval("window.runtime.templates.filter(Boolean).length"), 1, "one skeleton, the row's");
 			await tab.eval("window.runtime.refuseTemplates()");
 			const plain = await tab.eval("window.step('button.more')");
-			assert.deepEqual(plain.rows, ["made 1003", "made 1004"]);
+			assert.deepEqual(plain.rows, ["made 23", "made 24"]);
 			const last = () => tab.eval("[...document.querySelectorAll('.rows li')].slice(-4).map((li) => li.outerHTML)");
 			const [a, b, c, d] = await last();
-			assert.deepEqual([a.replace("1001", "1003"), b.replace("1002", "1004")], [c, d], "a template's rows are what element makes");
+			assert.deepEqual([a.replace("21", "23"), b.replace("22", "24")], [c, d], "a template's rows are what element makes");
 			// Their holes are live: every row done.
 			const done = await tab.eval("window.step('button.all')");
-			assert.equal(done.runs, 3013, "the list, and every row's three holes, the four new ones' too");
+			assert.equal(done.runs, 73, "the list, and every row's three holes, the four new ones' too");
 			assert.deepEqual((await last()).map((html) => html.includes('class="done"')), [true, true, true, true]);
 			assert.deepEqual(tab.errors, []);
 		} finally {

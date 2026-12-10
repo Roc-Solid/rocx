@@ -734,10 +734,10 @@ and what is parked, with why.
   topics (HTTP client, jobs and cron, mail, storage, channels, plugins) into files with one
   `harness.mjs`, each with its own server, so `node --test` runs them side by side and a failure
   names its topic.
-- **88% of the conformance reference is one list of 1,000 rows, written out at each of 7 steps**
-  (`rows.txt`, `parts.txt`, `rows-hydrated.txt`: 66,000 of 75,000 lines), so recording those pages
-  again gives a diff nobody reads. `web/test/app/Rows.rocx` with about 20 rows, recorded again;
-  platform.test.mjs's row numbers move with it.
+- **Two thirds of the conformance reference is `parts.txt`** (21,800 of 32,700 lines): web/test/app's
+  `Parts.rocx` grid of 400 memos, written out at each of 13 steps, so recording that page again
+  gives a diff nobody reads. The 400 are platform.test.mjs's (four hundred memos of one signal,
+  counted and timed): the grid's size a prop, small for the conformance page, would do.
 - **Master's CI runs don't all finish**: a newer push takes the place of the run waiting behind the
   one in progress (`ci.yml`'s concurrency group is the branch), so about a third of master's
   commits have no run of their own, and its comment says otherwise. Left so, to keep the runners'
