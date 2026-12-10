@@ -403,7 +403,7 @@ test("a save checks the app the file is in, with the check task's problems", asy
 
 	// A file in no app, one rocx wrote, and one that isn't Roc: nothing runs.
 	hooks.save(documentAt(path.join(dir, "packages", "x", "Thing.roc")));
-	hooks.save(documentAt(path.join(dir, "app", "Generated", "RootPage.roc")));
+	hooks.save(documentAt(path.join(dir, "app", "Generated", "Route_RootPage.roc")));
 	hooks.save(documentAt(path.join(dir, "app", "static", "app.css")));
 	// Turned off.
 	settings.checkOnSave = false;

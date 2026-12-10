@@ -798,8 +798,15 @@ Build := [].{
 			last == "build" or last == "dist"
 		}
 		package_paths = pkgs.join_map(|pkg| pkg.paths)
+		# A module an app can import whose name starts with `Route_`, which only the modules rocx
+		# writes from route files may (D-246): the app's, its packages' components and the modules
+		# its packages list.
+		var $taken = []
 		for path in Fs.files!(dir, ".rocx", output).concat(package_paths) {
 			module_name = Fs.basename(Fs.relative(dir, path).drop_suffix(".rocx"))
+			if module_name.starts_with(Routes.route_prefix) {
+				$taken = $taken.append(path)
+			}
 			source = Fs.read_or_empty!(path)
 			for found in Transpile.contexts_defined(source) {
 				if found.shared {
@@ -815,7 +822,14 @@ Build := [].{
 		for path in Fs.files!(dir, ".roc", not_output) {
 			if !Fs.exists!("${path}x") and !Build.is_generated!(path) {
 				$views = Build.views_of($views, Fs.read_or_empty!(path))
+				if Fs.basename_without(path, ".roc").starts_with(Routes.route_prefix) {
+					$taken = $taken.append(path)
+				}
 			}
+		}
+		match $taken.concat(Build.listed_modules!(dir).keep_if(|path| Fs.basename_without(path, ".roc").starts_with(Routes.route_prefix))).first() {
+			Ok(path) => return Err(Problem("${Fs.relative(dir, path)}: a module's name can't start with ${Routes.route_prefix}, which rocx gives the modules it writes from route files (D-246): rename it"))
+			Err(_) => {}
 		}
 		# Route files (`routes/blog/[slug]/+page.rocx`) are modules rocx writes under Generated/.
 		routes = Fs.join([dir, "routes"])
@@ -1424,6 +1438,26 @@ Build := [].{
 			}
 		}
 		""
+	}
+
+	## The modules the packages the app's headers name by a path list (`package [Consent,
+	## ConsentServer]`), each its file's path. (A package named by a URL isn't read.)
+	listed_modules! : Str => List(Str)
+	listed_modules! = |dir| {
+		var $found = []
+		for entry in Fs.entries!(dir) {
+			if entry.ends_with(".roc") and !Fs.is_dir!(Fs.join([dir, entry])) {
+				header = Build.app_header(Fs.read_or_empty!(Fs.join([dir, entry])), Bool.False) ?? ""
+				for each in Build.named_paths(header, Bool.False) {
+					if !each.path.contains("://") {
+						main = Fs.resolve(dir, [each.path])
+						listed = (ServerOnly.package_header(Fs.read_or_empty!(main)) ?? { listed: [], deps: "" }).listed
+						$found = $found.concat(listed.map(|name| Fs.join([Fs.dirname(main), "${name}.roc"])))
+					}
+				}
+			}
+		}
+		Text.unique($found)
 	}
 
 	## The name the app's headers give the package whose main.roc lists `wanted` (`jobs`, for the

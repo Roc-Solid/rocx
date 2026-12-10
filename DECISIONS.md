@@ -16825,3 +16825,49 @@ engine through native/mac too). Html.roc's expect of `Html.to_str`; rocx-native'
 `value_of` and of a textarea's view.
 
 **Reversible.** Yes.
+
+## D-246 A route's module's name starts with `Route_`
+
+**Status.** Current (2026-12-10).
+
+**Context.** Roc names a module after its file, and `+page` isn't a name, so rocx writes each route
+file as a module named after its folders and its kind: `routes/blog/[slug]/+page.rocx` was
+`BlogSlugPage`, `routes/consent/+server.roc` was `ConsentServer`. A route file that imports a module
+of that name, a package's (`import consent.ConsentServer`) or the app's own, failed to build with
+"the type ConsentServer is being redeclared". packages/consent's README told apps to put its route
+somewhere else. Any package with a module named like a route (`…Server`, `…Page`) had the same trap.
+
+**Options.**
+1. A prefix no other module may use, and rocx refuses one that does:
+   ```
+   routes/consent/+server.roc  →  Generated/Route_ConsentServer.roc, Route_ConsentServer := [].{ … }
+   ```
+2. Keep the names, and refuse a route file that imports a module of its own module's name, saying
+   to move the route. The app still can't have the path it wants.
+3. A folder for the routes' modules (`Generated/routes/ConsentServer.roc`). Roc names a module after
+   its file alone, so the names still collide.
+
+**Choice.** 1. Roc's names are PascalCase, and no module in this repository has an underscore, so
+`Route_` costs nobody a name, and refusing it makes the guarantee hold for every package, not just
+the ones rocx knows. The names read as what they are in a compiler's report or a stack trace
+(`Generated/Route_BlogSlugPage.missing`).
+
+**API.**
+- A route file's module is `Route_` and its folders' words and its kind: `Route_RootPage`,
+  `Route_ApiShoutServer`, `Route_MembersMiddleware`, `Route_AdminJobsMount`; a mounted tree's are
+  named alike, under `Generated/<Tree>/`. `Routes.route_prefix` says it once.
+- `rocx generate` (so `rocx check`, `dev` and `build`) refuses a module of the app's, a component
+  of a package's, or a module a package its headers name by a path lists, whose name starts with
+  `Route_`: `Route_Notes.roc: a module's name can't start with Route_, …: rename it`. A package
+  named by a URL isn't read.
+- Root's tags for pages don't change (`PageBlogSlug`), nor do Api's, Paths' and Handlers' names. A
+  route file that imports another's module (the site's `routes/api/calls/+server.roc`, to bind a
+  handler itself) imports `Generated/Route_ApiShoutServer`.
+- A scoped `<style>`'s class is a hash of its module's path, so a route file's changes once.
+
+**Tested.** test/e2e.test.mjs's "a route's module never takes the name of a module the app
+imports": routes/feed/+server.roc importing a package's `FeedServer` and routes/news/+server.roc
+the app's `NewsServer` build and check; a module of the app's and one a package lists named
+`Route_…` are refused. test/routes.test.mjs's tables and generated modules, with the new names.
+
+**Reversible.** Yes, but apps that import a route's module by name change with it.

@@ -153,9 +153,9 @@ test("routes: each route file a module, its page in Root, a path for every page,
 	try {
 		const built = run("generate", dir);
 		assert.equal(built.status, 0, built.stderr);
-		assert.match(readFileSync(join(dir, "Generated", "BlogSlugPage.roc"), "utf8").split("\n")[2], /^BlogSlugPage := \[\]\.\{$/, "the module's line, on the route file's blank line");
-		assert.match(readFileSync(join(dir, "Generated", "BlogSlugPage.roc"), "utf8"), /^import Paths$/m, "its imports, from where rocx wrote it");
-		assert.match(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"), /Html\.component\(\|\| BlogSlugPage\.view!\(\{ params: \|\| params \}\)\)/, "Root renders the page, given its params (a getter, D-039)");
+		assert.match(readFileSync(join(dir, "Generated", "Route_BlogSlugPage.roc"), "utf8").split("\n")[2], /^Route_BlogSlugPage := \[\]\.\{$/, "the module's line, on the route file's blank line");
+		assert.match(readFileSync(join(dir, "Generated", "Route_BlogSlugPage.roc"), "utf8"), /^import Paths$/m, "its imports, from where rocx wrote it");
+		assert.match(readFileSync(join(dir, "Generated", "Root.roc"), "utf8"), /Html\.component\(\|\| Route_BlogSlugPage\.view!\(\{ params: \|\| params \}\)\)/, "Root renders the page, given its params (a getter, D-039)");
 		const checked = run("check", "--", roc, "test", join(dir, "main.roc"));
 		assert.equal(checked.status, 0, checked.stdout);
 		assert.match(checked.stdout, /All \(\d+\) tests passed/);
@@ -183,7 +183,7 @@ test("routes: a route file with no blank line before its definitions builds, its
 	try {
 		const built = run("generate", dir);
 		assert.equal(built.status, 0, built.stderr);
-		assert.equal(readFileSync(join(dir, "Generated", "BlogSlugPage.roc"), "utf8").split("\n")[3], "BlogSlugPage := [].{ view! = |{ params: params! }|");
+		assert.equal(readFileSync(join(dir, "Generated", "Route_BlogSlugPage.roc"), "utf8").split("\n")[3], "Route_BlogSlugPage := [].{ view! = |{ params: params! }|");
 		const tested = run("check", "--", roc, "test", join(dir, "main.roc"));
 		assert.equal(tested.status, 0, tested.stdout);
 	} finally {
@@ -206,12 +206,46 @@ test("routes: a route file with no blank line before its definitions builds, its
 		writeFileSync(join(endpoint, "routes", "feed", "+server.roc"), "import pf.Server\nimport pf.Endpoint\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok(nobody)\n");
 		const built = run("generate", endpoint);
 		assert.equal(built.status, 0, built.stderr);
-		assert.equal(readFileSync(join(endpoint, "Generated", "FeedServer.roc"), "utf8").split("\n")[2], "FeedServer := [].{ get! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)");
+		assert.equal(readFileSync(join(endpoint, "Generated", "Route_FeedServer.roc"), "utf8").split("\n")[2], "Route_FeedServer := [].{ get! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)");
 		const checked = run("check", "--", roc, "check", join(endpoint, "main.roc"));
 		assert.notEqual(checked.status, 0);
 		assert.match(checked.stdout, /routes\/feed\/\+server\.roc:4:15\n\nNothing is named nobody in this scope\.\n\nget! = \|_\| Ok\(nobody\)\n {14}\^{6}/, `the endpoint's line and column, quoted:\n${checked.stdout}`);
 	} finally {
 		rmSync(endpoint, { recursive: true, force: true });
+	}
+});
+
+test("routes: a route's module never takes the name of a module the app imports", { skip: !hasRoc && "no Roc (run `just setup`, or set ROC)" }, () => {
+	// routes/feed/+server.roc imports a package's FeedServer, and routes/news/+server.roc the app's
+	// own NewsServer: each the name its route's module once had.
+	const dir = routesCopy();
+	try {
+		const main = join(dir, "main.roc");
+		writeFileSync(main, readFileSync(main, "utf8").replace('pf: platform "../../../server/platform/main.roc" }', 'pf: platform "../../../server/platform/main.roc", feeds: "feeds/main.roc" }'));
+		mkdirSync(join(dir, "feeds"));
+		writeFileSync(join(dir, "feeds", "main.roc"), "package [FeedServer] {}\n");
+		writeFileSync(join(dir, "feeds", "FeedServer.roc"), 'FeedServer := [].{\n\ttitle : Str\n\ttitle = "Feed"\n}\n');
+		writeFileSync(join(dir, "NewsServer.roc"), 'NewsServer := [].{\n\ttitle : Str\n\ttitle = "News"\n}\n');
+		mkdirSync(join(dir, "routes", "feed"));
+		writeFileSync(join(dir, "routes", "feed", "+server.roc"), "import pf.Server\nimport pf.Endpoint\nimport feeds.FeedServer\n\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok(FeedServer.title)\n");
+		mkdirSync(join(dir, "routes", "news"));
+		writeFileSync(join(dir, "routes", "news", "+server.roc"), "import pf.Server\nimport pf.Endpoint\nimport ../../NewsServer\n\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok(NewsServer.title)\n");
+		const built = run("generate", dir);
+		assert.equal(built.status, 0, built.stderr);
+		const checked = run("check", "--", roc, "check", main);
+		assert.equal(checked.status, 0, checked.stdout);
+		// A module of the app's, or one a package lists, named as rocx names routes' modules is refused.
+		writeFileSync(join(dir, "Route_Notes.roc"), "Route_Notes := [].{}\n");
+		const own = run("generate", dir);
+		assert.equal(own.status, 1);
+		assert.match(own.stderr, /Route_Notes\.roc: a module's name can't start with Route_, which rocx gives the modules it writes from route files \(D-246\): rename it/);
+		rmSync(join(dir, "Route_Notes.roc"));
+		writeFileSync(join(dir, "feeds", "main.roc"), "package [FeedServer, Route_Feed] {}\n");
+		const listed = run("generate", dir);
+		assert.equal(listed.status, 1);
+		assert.match(listed.stderr, /feeds\/Route_Feed\.roc: a module's name can't start with Route_/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
 
@@ -443,7 +477,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.equal((await ask("/api/hit", { method: "POST" })).status, 405, "a POST is no question: the endpoint's own answer (it takes none)");
 		const broken = await get("/broken");
 		assert.equal(broken.status, 500);
-		assert.match(broken.html, /<title>Broken<\/title>.*<main><!--errored:failed--><section class="error"><h1>500<\/h1> <p class="problem">nothing above provides Generated\/BrokenPage\.missing[^<]*<\/p><\/section><!--\/errored--><\/main>/, "the error page, inside the layout");
+		assert.match(broken.html, /<title>Broken<\/title>.*<main><!--errored:failed--><section class="error"><h1>500<\/h1> <p class="problem">nothing above provides Generated\/Route_BrokenPage\.missing[^<]*<\/p><\/section><!--\/errored--><\/main>/, "the error page, inside the layout");
 		// A page whose read its endpoint refuses (`Endpoint.read!`): a 404 is the page's 404, the error
 		// page with why; a 5xx is a 500, as any failure is.
 		const thing = await get("/things/1");
@@ -490,7 +524,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		// A <NoHydration>'s children, and the import only they used, are the server's alone.
 		const wasmBytes = readFileSync(join(client, "static", "rocx", "app.wasm"));
 		assert.equal(wasmBytes.includes("Prose the browser never hydrates"), false, "not in the browser's wasm");
-		assert.doesNotMatch(readFileSync(join(client, "Generated", "RootPage.roc"), "utf8"), /^import \.\.\/Ui\/Note$/m, "nor imported by its copy of the page");
+		assert.doesNotMatch(readFileSync(join(client, "Generated", "Route_RootPage.roc"), "utf8"), /^import \.\.\/Ui\/Note$/m, "nor imported by its copy of the page");
 
 		// The same pages, rendered by the browser's half in Node, from the answers the native page
 		// recorded (nothing is answered that the page didn't record): byte for byte outside each

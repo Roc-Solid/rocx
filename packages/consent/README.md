@@ -77,9 +77,6 @@ This is a reading of the EU's rules, not legal advice.
    post! = |{ request, context, body, .. }| Ok(ConsentServer.choose_route!(Privacy.consent, request, context.user, body))
    ```
 
-   Don't put it at `routes/consent/`: rocx names that route's module `ConsentServer`, the package's
-   module's name (TODO.md).
-
 5. The store, the banner and the scripts in the root layout:
 
    ```roc

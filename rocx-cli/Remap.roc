@@ -193,7 +193,7 @@ Remap := [].{
 	}
 
 	## The generated file's lines and its source's: the .rocx beside it, or, for a route's module
-	## (Generated/ShowcasePage.roc), the route file its last line names (a `+page.rocx`, or a
+	## (Generated/Route_ShowcasePage.roc), the route file its last line names (a `+page.rocx`, or a
 	## `+server.roc`, whose module's line may share a line with its first definition). None for a file
 	## rocx didn't write.
 	entry! : Str, Str => [Some(Entry), None]

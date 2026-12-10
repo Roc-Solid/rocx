@@ -14,16 +14,18 @@
 ## is read and checked with (`post_body = Signup.form`, D-093), and its handlers' annotations may
 ## give its path's params types (`params : { id : I64 }`, D-092). A directory may have dots after its
 ## first character, for a file's name (`routes/sitemap.xml/+server.roc` answers `/sitemap.xml`; its
-## names are `SitemapXmlServer` and `sitemap_xml`). One may start with an underscore, for a path
-## another service names (`routes/_verify/+server.roc` answers `/_verify`); its names drop it
-## (`VerifyServer`, `verify`), as a Roc name starting with one is a name left unused. Directories
-## that start with a dot are skipped, but for `.well-known`
+## names are `Route_SitemapXmlServer` and `sitemap_xml`). One may start with an underscore, for a
+## path another service names (`routes/_verify/+server.roc` answers `/_verify`); its names drop it
+## (`Route_VerifyServer`, `verify`), as a Roc name starting with one is a name left unused.
+## Directories that start with a dot are skipped, but for `.well-known`
 ## (`routes/.well-known/openid-configuration/+server.roc`).
 ##
 ## A route file is bare: imports, then its definitions (`meta`, `view`). Roc names a module after
 ## its file, and `+page` isn't a name, so rocx writes each as a module of its own under `Generated/`
-## (`ShowcasePage.roc`), putting the module's line on the blank line between them (or at the start
-## of the first definition's line), so line N there is still line N of the route file. Then `Generated/Routes.roc` matches a request's path to its
+## (`Route_ShowcasePage.roc`), putting the module's line on the blank line between them (or at the
+## start of the first definition's line), so line N there is still line N of the route file. Its
+## name starts with `Route_`, which no other module may (D-246), so it never takes the name of a
+## module the route file imports. Then `Generated/Routes.roc` matches a request's path to its
 ## page, `Generated/Paths.roc` has a path for every page, `Generated/Api.roc` is the app's contract
 ## (each endpoint and channel, a function of its params, its method, URL and types copied from its
 ## handler's annotation, and their OpenAPI document, `Api.openapi`, when the app's code names it),
@@ -135,6 +137,13 @@ Routes := [].{
 	## Where rocx writes the modules for an app's routes.
 	generated_dir : Str
 	generated_dir = "Generated"
+
+	## What the name of each module rocx writes from a route file starts with (`Route_BlogSlugPage`,
+	## D-246). No module of the app's or of a package's may start with it, so a route's module never
+	## takes the name of one its route file imports (`consent.ConsentServer`, in
+	## `routes/consent/+server.roc`).
+	route_prefix : Str
+	route_prefix = "Route_"
 
 	## The module rocx writes the app's component pages in.
 	root_name : Str
@@ -547,14 +556,15 @@ Routes := [].{
 				Ok(part) => return Err(Problem("routes/${path}: a directory is a path's part in lower case (`blog`, `getting-started`, `feed.xml`), a param (`[slug]`) or a group, which adds nothing to the path (`(members)`): not `${part}`"))
 				Err(_) => {}
 			}
-			# A module is named after its file's directories, groups too; Paths' name, after its path.
+			# A module is named after its file's directories, groups too, after `Route_` (D-246); Paths'
+			# name, after its path.
 			words = dirs.map(Routes.word_of)
 			stem = if (words.is_empty()) "Root" else Str.join_with(words.map(Routes.pascal), "")
 			# An endpoint's name in Api leaves out a leading api/ (D-215): routes/api/tasks/[id] is
 			# Api.get_tasks_id. Only the first part, and only with more after it.
 			path_words = Routes.named_parts(kind, parts).map(Routes.word_of)
 			named = if (path_words.is_empty()) "root" else Str.join_with(path_words, "_").replace_each("-", "_").replace_each(".", "_")
-			$made = $made.append({ file: path, kind, parts, dirs, module_name: "${stem}${Routes.pascal(kind)}", name: if (Routes.keywords.contains(named)) "${named}_" else named })
+			$made = $made.append({ file: path, kind, parts, dirs, module_name: "${Routes.route_prefix}${stem}${Routes.pascal(kind)}", name: if (Routes.keywords.contains(named)) "${named}_" else named })
 		}
 		made = $made
 		var $seen = []
@@ -3047,7 +3057,7 @@ Routes := [].{
 		deep = deepest > 1
 		depth_arg = |depth| if (deep) ", ${depth}" else ""
 		depth_param = if (deep) ", depth" else ""
-		tag_of = |page| "Page${page.module_name.drop_suffix("Page")}"
+		tag_of = |page| "Page${page.module_name.drop_prefix(Routes.route_prefix).drop_suffix("Page")}"
 		pattern_of = |page| if (page.params.is_empty()) tag_of(page) else "${tag_of(page)}(params)"
 		metas = table.layouts.any(|layout| Routes.defs_of(sources, layout.file).takes_meta)
 		# The page's meta, computed once a navigation, in a memo (`meta!`), which each layout that takes

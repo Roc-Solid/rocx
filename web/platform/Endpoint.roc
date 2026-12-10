@@ -78,8 +78,8 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 
 	## On the server: the contract `endpoint` (Api's: its method, its URL, its types) with the
 	## handler that answers it, as `Generated/Handlers.roc` pairs each route's
-	## (`Endpoint.bind(Api.get_board(params), |request, context, {}| BoardServer.get!({ request, params,
-	## context }))`), so the compiler checks that they agree. The router answers with it (`respond!`,
+	## (`Endpoint.bind(Api.get_board(params), |request, context, {}| Route_BoardServer.get!({ request,
+	## params, context }))`), so the compiler checks that they agree. The router answers with it (`respond!`,
 	## `stream!`, `channel!`). It keeps the contract's reader of a form.
 	bind : Endpoint(context, arg, result), (Server.Request, context, arg => Try(result, Refusal)) -> Endpoint(context, arg, result)
 	bind = |endpoint, handler| { method: endpoint.method, url: endpoint.url, run: handler, form: endpoint.form }

@@ -486,7 +486,7 @@ view! = |_|
 				<table>
 					<thead><tr><th>Module</th><th>What it holds</th></tr></thead>
 					<tbody>
-						<tr><td><code>ShowcasePage.roc</code>, <code>ApiShoutServer.roc</code>, <code>MembersMiddleware.roc</code>…</td><td>each route file and <code>+middleware.roc</code>, as a module named after where it is, a group's name kept (<code>routes/(members)/+middleware.roc</code> is <code>MembersMiddleware</code>)</td></tr>
+						<tr><td><code>Route_ShowcasePage.roc</code>, <code>Route_ApiShoutServer.roc</code>, <code>Route_MembersMiddleware.roc</code>…</td><td>each route file and <code>+middleware.roc</code>, as a module named after where it is, a group's name kept (<code>routes/(members)/+middleware.roc</code> is <code>Route_MembersMiddleware</code>)</td></tr>
 						<tr><td><code>Paths.roc</code></td><td>a path for every page (<a href="#params">typed links</a>)</td></tr>
 						<tr><td><code>Api.roc</code></td><td>the app's contract: a function for each endpoint and channel, with its method, URL and types</td></tr>
 						<tr><td><code>Handlers.roc</code></td><td>the server's only: each endpoint bound to its handler</td></tr>
@@ -500,7 +500,10 @@ view! = |_|
 			<p>
 				Roc names a module after its file, and <code>+page</code> isn't a valid name, so each route file
 				becomes a module named after its path (<code>routes/showcase/+page.rocx</code> is
-				<code>ShowcasePage</code>). rocx keeps the lines where they were: the module's first line goes on
+				<code>Route_ShowcasePage</code>). Only these modules' names start with <code>Route_</code>: rocx
+				refuses a module of the app's or a package's that does, so a route's module never takes the name
+				of one its file imports (<code>routes/consent/+server.roc</code> may import
+				<code>consent.ConsentServer</code>). rocx keeps the lines where they were: the module's first line goes on
 				the blank line after the imports (or, with none, at the start of the first definition's line). Line
 				<var>N</var> of the module is line <var>N</var> of the route file, so the compiler's reports point
 				at your lines:

@@ -1152,7 +1152,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.match(html, /2026-11-21 · 1 min · birds, garden · draft/, "a draft's date, reading time and tags");
 		// Rendered on the server alone: the browser's copy of the page has none of it (it is all in
 		// <NoHydration>), and the page hydrates strictly around what the server rendered.
-		assert.doesNotMatch(readFileSync(join(out, "client", "Generated", "EcosystemMarkdownPage.roc"), "utf8"), /Markdown(Demo|Toc|Hooks|Safety|Posts)/);
+		assert.doesNotMatch(readFileSync(join(out, "client", "Generated", "Route_EcosystemMarkdownPage.roc"), "utf8"), /Markdown(Demo|Toc|Hooks|Safety|Posts)/);
 		const page = await open("/ecosystem/markdown");
 		assert.equal(await page.eval("document.querySelectorAll('.markdown').length"), 5);
 		assert.deepEqual(page.errors, []);

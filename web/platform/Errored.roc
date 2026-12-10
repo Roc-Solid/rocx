@@ -94,7 +94,7 @@ expect {
 	failure = Refused({ method: Get, url: "/api/notes/9", status: 404, why: "Not found: \"9\"" })
 	Errored.of(Errored.wire(failure)) == failure and Errored.text(failure) == "GET /api/notes/9: 404: Not found: \"9\""
 }
-expect Errored.of("nothing above provides Generated/BrokenPage.missing") == Failed("nothing above provides Generated/BrokenPage.missing")
+expect Errored.of("nothing above provides Generated/Route_BrokenPage.missing") == Failed("nothing above provides Generated/Route_BrokenPage.missing")
 expect Errored.of("refused\nGET\nfour\n/x\nwhy") == Failed("refused\nGET\nfour\n/x\nwhy")
 expect Errored.of("refused\nGET\n404") == Failed("refused\nGET\n404")
 expect {

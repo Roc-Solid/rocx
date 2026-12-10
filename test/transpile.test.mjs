@@ -869,9 +869,9 @@ test("a channel's route file (channel! and its hooks, plain Roc) is left as it i
 		"",
 	].join("\n");
 	const file = "routes/org/[org]/news/+server.roc";
-	const server = transpileModule(source, file, { module: "Generated/OrgOrgNewsServer" }).code;
+	const server = transpileModule(source, file, { module: "Generated/Route_OrgOrgNewsServer" }).code;
 	assert.match(server, /^channel! = \|\{ params, context, \.\. \}\| if context\.org == params\.org Ok\(Channel\.allow\(context\.name\)\) else Err\(Forbidden\)$/m, "the check, as written");
-	const browser = transpileModule(source, file, { module: "Generated/OrgOrgNewsServer", client: true, route: true }).code;
+	const browser = transpileModule(source, file, { module: "Generated/Route_OrgOrgNewsServer", client: true, route: true }).code;
 	assert.match(browser, /^channel! = /m, "the check, as written: nothing in the browser calls it");
 	assert.match(browser, /^on_open! = \|\{ who, \.\. \}\| \[\{ title: "welcome, \$\{who\}" \}\]$/m, "the hooks, as written: nothing in the browser calls them");
 });

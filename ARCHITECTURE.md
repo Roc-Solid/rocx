@@ -392,6 +392,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-116 A plugin adds no routes: a package offers handlers, and every URL is a route file (changed by D-211)
 - D-163 A failure on the server's side is a refusal of its own: `Failed(why)`, logged, a plain 500 (changed by D-208)
 - D-215 An endpoint's name in Api leaves out a leading `api/`
+- D-246 A route's module's name starts with `Route_`
 
 ### The server
 

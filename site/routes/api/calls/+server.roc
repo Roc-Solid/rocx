@@ -1,8 +1,8 @@
 import pf.Server
 import pf.Endpoint
 import ../../../Generated/Api
-import ../../../Generated/ApiShoutServer
-import ../../../Generated/ApiShoutWordServer
+import ../../../Generated/Route_ApiShoutServer
+import ../../../Generated/Route_ApiShoutWordServer
 
 ## GET /api/calls, for JSON: what the shout endpoints answered, asked as anything over HTTP would
 ## ask them (`Endpoint.respond!`), and as the app's own code asks them (`Endpoint.send!`, which the
@@ -28,6 +28,6 @@ get! = |{ context, .. }| {
 
 ## The shout endpoints, each Api's contract bound to its handler, as `Generated/Handlers` binds
 ## them (`Endpoint.bind`): this file can't import Handlers, which imports it.
-shout = Endpoint.bind(Api.post_shout({}), |request, context, body| ApiShoutServer.post!({ request, params: {}, context, body }))
+shout = Endpoint.bind(Api.post_shout({}), |request, context, body| Route_ApiShoutServer.post!({ request, params: {}, context, body }))
 
-shout_word = |word| Endpoint.bind(Api.get_shout_word({ word: word }), |request, context, {}| ApiShoutWordServer.get!({ request, params: { word }, context }))
+shout_word = |word| Endpoint.bind(Api.get_shout_word({ word: word }), |request, context, {}| Route_ApiShoutWordServer.get!({ request, params: { word }, context }))

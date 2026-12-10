@@ -20,10 +20,6 @@ and what is parked, with why.
   shows. With the server and in the static copy alike, on master too. Likely the page split's
   (D-226): what the next page's code needs isn't loaded when an error page was the first shown. To
   see it: `rocx dev examples/rack`, open `/nowhere`, click "To the game".
-- **A route's module can take a package module's name** (found building packages/consent, D-213):
-  `routes/consent/+server.roc` becomes a module named `ConsentServer`, and an app that imports
-  `consent.ConsentServer` there gets "the type ConsentServer is being redeclared". A bug in rocx's
-  route naming, not in Roc. packages/consent's README says to put its route elsewhere for now.
 - **A `<pre>` or `<listing>` whose text starts with a newline doesn't hydrate**: the HTML parser
   drops a newline just after their start tag, as after `<textarea>`'s, so the server's text is one
   newline short of the engine's. The server (`engine/src/server.rs`'s `write`) and `Html.to_str`

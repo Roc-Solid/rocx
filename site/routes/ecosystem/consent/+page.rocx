@@ -69,9 +69,7 @@ view! = |_|
 			<Code title={Sources.consent_main.file} source={Sources.consent_main.rocx} />
 			<p>
 				A route takes the answers, behind the middleware that knows who is signed in (<code>User(id)</code>,
-				or <code>Nobody</code>: the union packages/guard, posthog, push and flags take too). Put it anywhere
-				but <code>routes/consent/</code>, whose module rocx would name <code>ConsentServer</code>, as the
-				package's is.
+				or <code>Nobody</code>: the union packages/guard, posthog, push and flags take too).
 			</p>
 			<Code title={Sources.consent_route.file} source={Sources.consent_route.rocx} />
 

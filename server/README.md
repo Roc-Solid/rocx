@@ -273,7 +273,7 @@ get_b_board : { board : Str } -> Endpoint(context, {}, Board.Data)
 get_b_board = |params| Endpoint.remote("GET", "/api/b/${Server.encode_segment(params.board)}")
 
 # Generated/Handlers.roc, the server's alone: what Routes answers with
-get_b_board = |params| Endpoint.bind(Api.get_b_board(params), |request, context, {}| MembersApiBBoardServer.get!({ request, params, context }))
+get_b_board = |params| Endpoint.bind(Api.get_b_board(params), |request, context, {}| Route_MembersApiBBoardServer.get!({ request, params, context }))
 
 # a page reads it; any module's handler (an MCP server's tools too) sends it, in-process, through
 # the route and its middleware (D-102)
@@ -333,7 +333,8 @@ host answers it in-process (`roc_fetch`, then `in_process`), through the app's `
 endpoint's middleware runs, with the request's headers (cookies, `authorization`), the method, the
 body and its `content-type` (D-103). A route file that answers with another route's handler
 directly binds it itself, as `site/routes/api/calls/+server.roc` does:
-`Endpoint.bind(Api.x(params), |r, c, b| XServer.post!(…))`.
+`Endpoint.bind(Api.x(params), |r, c, b| Route_XServer.post!(…))`, importing the route's module
+(`Generated/Route_XServer`: every route's module's name starts with `Route_`, D-246).
 
 **An answer of its own (D-106).** A handler's `Ok` is sent as JSON, unless its annotation's answer
 is `Server.Response`: then `Ok(response)` is sent as it is, a text, a file, a redirect that sets a
