@@ -202,7 +202,7 @@ test("properties that aren't a record go, and the log says why", async () => {
 	assert.equal((await app.client().get("/bare")).status, 200);
 	const [bare] = await named(fake, "bare visit");
 	assert.equal(bare.properties.shop, undefined);
-	assert.ok(app.logs().some((line) => line.msg?.startsWith("posthog: an event's properties aren't a record")), JSON.stringify(app.logs().slice(-5)));
+	await until(() => app.logs().some((line) => line.msg?.startsWith("posthog: an event's properties aren't a record")), { ms: 5000, what: "why on the log" });
 });
 
 test("a page view: the route's pattern, how the page was reached, and who; no prefetch, no read", async () => {

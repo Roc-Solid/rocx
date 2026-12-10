@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { browserProgram, buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "./repo.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
+import { until } from "../packages/testing/index.mjs";
 // D-158: the engine's page side.
 import { Engine } from "../web/engine.js";
 
@@ -251,6 +252,12 @@ describe("an app of components", { skip: appSkip }, () => {
 	const servers = [];
 	/** How many times an endpoint that notes its runs has run (`e2e hit`, `e2e away`), by the server's log. */
 	const calls = (what) => server.said().split(`e2e ${what}`).length - 1;
+	/** `calls(what)` once it is at least `count`: the log line comes down a pipe from a thread of its
+	 * own, so it may arrive a moment after the answer of the run it notes. */
+	const callsReach = async (what, count) => {
+		await until(() => calls(what) >= count, { what: `${count} of "e2e ${what}" on the log` });
+		return calls(what);
+	};
 	after(async () => {
 		for (const each of servers) await each.stop();
 		if (dir) rmSync(dir, { recursive: true, force: true });
@@ -432,7 +439,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.deepEqual([nothing.status, nothing.page, /<h1>404<\/h1>/.test(nothing.body), Engine.pageOf(nothing.body)], [404, null, true, null], "a path nothing has: the error page, which names no page");
 		assert.equal((await fetch(`${server.url}/api/hit`, { headers: { "x-rocx-navigate": "1" } })).status, 200, "without the question (a root with the table never asks), the endpoint answers, as ever");
 		assert.equal(await (await fetch(`${server.url}/plain.txt`, { headers: { "x-rocx-navigate": "1" } })).text(), "plain text\n");
-		assert.equal(calls("hit"), 1);
+		assert.equal(await callsReach("hit", 1), 1);
 		assert.equal((await ask("/api/hit", { method: "POST" })).status, 405, "a POST is no question: the endpoint's own answer (it takes none)");
 		const broken = await get("/broken");
 		assert.equal(broken.status, 500);
@@ -608,7 +615,7 @@ describe("an app of components", { skip: appSkip }, () => {
 			// Followed: the browser loads it, and the endpoint runs once.
 			await tab.click(".to-hit");
 			await tab.wait("location.pathname === '/api/hit' && document.body && document.body.textContent.includes('hit')", 5000);
-			assert.equal(calls("hit"), before.hit + 1, "a click runs it once");
+			assert.equal(await callsReach("hit", before.hit + 1), before.hit + 1, "a click runs it once");
 
 			// Back on the page, in the same tab: what was learned is kept, and nothing is asked.
 			await tab.goto(`${server.url}/links`);
@@ -641,7 +648,7 @@ describe("an app of components", { skip: appSkip }, () => {
 			await fresh.wait("window.ready", 5000);
 			await fresh.eval("performance.setResourceTimingBufferSize(500); document.querySelector('.to-away').click()");
 			await fresh.wait(`performance.getEntriesByType("resource").some((entry) => new URL(entry.name).pathname === "/away")`, 5000).catch(() => {});
-			for (const end = Date.now() + 5000; Date.now() < end && calls("away") === before.away; ) await rest(50);
+			await callsReach("away", before.away + 1);
 			await rest(300);
 			assert.equal(calls("away"), before.away + 1, "a click runs it once, though the engine asked first");
 			assert.deepEqual(said(fresh), [], "the engine asked, was told, and left it to the browser");
