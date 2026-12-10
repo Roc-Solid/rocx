@@ -1,0 +1,10 @@
+# Two parts in one file: each its own name, by where it starts.
+import pf.Html
+import Ui/Chart
+import Ui/Table
+
+view! = |{}|
+	<section>
+		<Lazy><Chart /></Lazy>
+		<Lazy><Table /></Lazy>
+	</section>

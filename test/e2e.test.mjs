@@ -251,6 +251,18 @@ test("routes: a route's module never takes the name of a module the app imports"
 		const listed = run("generate", dir);
 		assert.equal(listed.status, 1);
 		assert.match(listed.stderr, /feeds\/Route_Feed\.roc: a module's name can't start with Route_/);
+		writeFileSync(join(dir, "feeds", "main.roc"), "package [FeedServer] {}\n");
+		// A module named Lazy, whose tag <Lazy> would be rocx's (D-254), is refused too: a component and a module.
+		mkdirSync(join(dir, "Ui"));
+		writeFileSync(join(dir, "Ui", "Lazy.rocx"), "import pf.Html\n\nLazy := [].{\n\tview! = |{}| <p>Later</p>\n}\n");
+		const lazy = run("generate", dir);
+		assert.equal(lazy.status, 1);
+		assert.match(lazy.stderr, /Ui\/Lazy\.rocx: a module can't be named Lazy, which is rocx's <Lazy> tag, a part whose code loads when it first shows \(D-254\): rename it/);
+		rmSync(join(dir, "Ui"), { recursive: true });
+		writeFileSync(join(dir, "Lazy.roc"), "Lazy := [].{}\n");
+		const module = run("generate", dir);
+		assert.equal(module.status, 1);
+		assert.match(module.stderr, /Lazy\.roc: a module can't be named Lazy/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

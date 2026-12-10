@@ -1,0 +1,16 @@
+# <Lazy> (D-254): what is inside is boxed (Html.lazy), as it is written anywhere else, under a name
+# made of the file's path and where the part starts; the box's function names the part, by which a
+# split build finds its code. The browser's copy is the server's: the same name, the same children.
+import pf.Html
+import Ui/Editor
+
+Page := [].{
+	view! : {} => Html
+	view! = |{}|
+		<main>
+			<Lazy>
+				<Editor />
+				<p>{count!().to_str()}</p>
+			</Lazy>
+		</main>
+}

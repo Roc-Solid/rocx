@@ -1161,16 +1161,16 @@ with it byte for byte. An app's own build has no `render`. On a server, nothing 
   failed), and `<!--app-->` around an app that isn't a whole document.
 
 A browser's paged root (D-226) has no table to find the page by, so its render is given the number
-the server's document names: `renderToString({ page: Engine.pageOf(html) })`, which writes it on
-the bootstrap again (`data-page`). Where the wasm is split, its `chunks` too
+the server's document names: `renderToString({ page: Engine.pageOf(html) })`, which writes it on the
+bootstrap again (`data-page`). Where the wasm is split, its `chunks` too
 (`renderToString({ chunks: Engine.chunksOf(html) })`), and an engine loaded with the chunks' bytes
 (`Engine.load(main, { chunks: { bytes } })`) instantiates exactly those for the render: the render
 check, which compares each page so rendered with the wasm in one file. Given a page's line of the
-manifest instead, it instantiates the chunks of the `<Lazy>` parts the page may show too (D-254). A server's half (a root with
-the table, which says the page's number itself) is given the split's manifest instead
-(`renderToString({ manifest })`, its lines), and names the chunks of the page its root said, as the
-server does from `rocx/pages.txt`: web/test/navigation.test.mjs serves its split build's documents
-so.
+manifest instead, it instantiates the chunks of the `<Lazy>` parts the page may show too (D-254). A
+server's half (a root with the table, which says the page's number itself) is given the split's
+manifest instead (`renderToString({ manifest })`, its lines), and names the chunks of the page its
+root said, as the server does from `rocx/pages.txt`: web/test/navigation.test.mjs serves its split
+build's documents so.
 
 `renderToString({ path, headers, answers, regions, scripts, version, page, chunks, manifest })`
 returns `{ html, answers, status }` (`chunks` or `manifest`, not both). Markup with `<html>` at its
@@ -1383,12 +1383,12 @@ links the app's wasm itself for that, with Zig's wasm-ld (a clone's Zig, or the 
 carries), keeping the relocations its splitter reads:
 
 - `rocx/app.wasm` is main: the engine, and what every page reaches. Beside it are chunks,
-  `rocx/chunk-<16 hex digits>.wasm`, each the functions and data only some pages reach, named by
-  its bytes (so a browser keeps it a year), and `rocx/pages.txt`, the manifest: line N is the
-  chunks page N loads, at most three, then the `<Lazy>` parts it may show
+  `rocx/chunk-<16 hex digits>.wasm`, each the functions and data only some pages reach, named by its
+  bytes (so a browser keeps it a year), and `rocx/pages.txt`, the manifest: line N is the chunks
+  page N loads, at most three, then the `<Lazy>` parts it may show
   ([below](#lazy-a-part-whose-code-loads-when-it-shows-d-254)). The splitter is a crate of rocx's
-  own (`split/`), in rocx's host; the build says what it made (`browser wasm · split · 72 pages, 25
-  chunks, main 947 KB`).
+  own (`split/`), in rocx's host; the build says what it made
+  (`browser wasm · split · 72 pages, 25 chunks, main 947 KB`).
   A chunk every page would load is main's, and the splitter proves its plan before it writes
   anything: no page can come to a function or data it hasn't loaded (`split/src/proof.rs`). A
   one-page app, and an app with nothing to move, stay one file.
@@ -1441,9 +1441,9 @@ is used, as Roc has no dynamic import:
   `name` is the part's name in the app (eight hex digits, a hash of its module and place), and the
   box is what the compiler erases (as a page's item is), so the part's code is reached through it
   alone. `mark` is `rocx:lazy part <name>`, a string nothing reads, by which the splitter finds the
-  box's function (`split/src/pages.rs`'s `parts`). `Html.lazy` is an `if`'s part whose case asks
-  for the part's code (`Host.part!`, `engine::lazy_part`): made once its code is in, waiting until
-  then as a read waits.
+  box's function (`split/src/pages.rs`'s `parts`). `Html.lazy` is an `if`'s part whose case asks for
+  the part's code (`Host.part!`, `engine::lazy_part`): made once its code is in, waiting until then
+  as a read waits.
 - **What shows meanwhile** is the nearest `<Loading>`'s fallback, and a chunk that can't be had
   (tried twice, as a page's) fails the part into the nearest `<Errored>` (`Failed`, naming the
   part), whose retry asks for the chunks again. A `<Loading>` shows its fallback only as it first
@@ -1483,6 +1483,10 @@ is used, as Roc has no dynamic import:
   `<Errored>`, as nothing of the page runs. So at a navigation in place: the chunks of a part the
   next page's document rendered are that document's, and one that can't be had has the browser load
   the page. A part that shows later fails into its `<Errored>`.
+- **What it refuses.** `<Lazy>` takes no attributes (what shows meanwhile is a `<Loading>`'s), holds
+  something (not `<Lazy />`, nor whitespace and comments alone), takes no function child, and isn't
+  inside a `<NoHydration>`, whose code the browser never has. A module named `Lazy` is refused as
+  rocx reads the app, as its tag would be rocx's.
 
 ### Which clicks navigate in place
 
@@ -2048,19 +2052,20 @@ its `<NoHydration>`s. `just test-web` runs all three.
   memory grown by a page isn't given back (a wasm's memory can't shrink): a thousand rows of that
   benchmark take 6.6 MB of it over the page's 1.9, and making and clearing them again and again
   takes no more (D-196).
-- **The wasm split by page** (D-226) is cut at pages and at `<Lazy>` parts (D-254): a layout's
-  code is in main or in its pages' chunks, never a download of its own, and a page's start is its
-  item of the list, not smaller. A `<Lazy>` part loads when it first renders, never ahead (Solid's
+- **The wasm split by page** (D-226) is cut at pages and at `<Lazy>` parts (D-254): a layout's code
+  is in main or in its pages' chunks, never a download of its own, and a page's start is its item of
+  the list, not smaller. A `<Lazy>` part loads when it first renders, never ahead (Solid's
   `preload()`), and one the server rendered loads with the page, before it hydrates: the page
   doesn't hydrate without it (selective hydration, TODO.md). An app with a part has 4 KB more in
   main (1 with brotli), and a part of a few kilobytes saves little: the merges are greedy, so giving
   one page its parts can move other pages' small pieces (D-254's "Measured": in web/test/nav the
-  parts page's first load grew; in test/static's app, /about's shrank by 10 KB). A chunk is compressed alone,
-  so every file of an app together is more than its one wasm was (the docs site: 720 KB with brotli against 648).
-  Binaryen isn't run over the pieces. A link the build can see points at an endpoint or a file
-  still asks the server whether it is a page (once a tab, then remembered). `rocx dev` builds one
-  file, so a dev build doesn't show what a page loads. An app of several hundred pages can't be
-  built specialized on a 32 GB machine, split or not (the compiler's memory: TODO.md).
+  parts page's first load grew; in test/static's app, /about's shrank by 10 KB). A chunk is
+  compressed alone, so every file of an app together is more than its one wasm was (the docs site:
+  720 KB with brotli against 648). Binaryen isn't run over the pieces. A link the build can see
+  points at an endpoint or a file still asks the server whether it is a page (once a tab, then
+  remembered). `rocx dev` builds one file, so a dev build doesn't show what a page loads. An app of
+  several hundred pages can't be built specialized on a 32 GB machine, split or not (the compiler's
+  memory: TODO.md).
 - **Files a handler is given** are kept by their `blob:` URL, the newest 256, not let go of with
   their owner as runtime.js did.
 - **Navigation in place** (D-040): a query that only server-rendered markup reads (a

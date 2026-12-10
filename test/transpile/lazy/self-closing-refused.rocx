@@ -1,0 +1,4 @@
+# It holds the part whose code loads when it first shows.
+import pf.Html
+
+view! = |{}| <Lazy />

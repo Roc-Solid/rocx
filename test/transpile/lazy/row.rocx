@@ -1,0 +1,9 @@
+# In a .map row (D-201), a part is one of the row's kept parts, as an if's is: the row's skeleton
+# holds the <li>, and the part's place in it.
+import pf.Html
+import Ui/Detail
+
+view! = |{}|
+	<ul>
+		{...items!().map(|item| <li key={item.id}><Lazy><Detail id={item.id} /></Lazy></li>)}
+	</ul>

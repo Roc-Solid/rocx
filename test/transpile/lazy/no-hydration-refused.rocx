@@ -1,0 +1,9 @@
+# The browser never runs what is inside <NoHydration>, so a part there would never load.
+import pf.Html
+
+view! = |{}|
+	<main>
+		<NoHydration>
+			<Lazy><p>Hi</p></Lazy>
+		</NoHydration>
+	</main>

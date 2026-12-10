@@ -1,0 +1,4 @@
+# <Lazy> takes no attributes: what shows while its code loads is a <Loading>'s fallback.
+import pf.Html
+
+view! = |{}| <Lazy fallback={<p>Loading</p>}><p>Hi</p></Lazy>

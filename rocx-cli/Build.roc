@@ -800,12 +800,17 @@ Build := [].{
 		package_paths = pkgs.join_map(|pkg| pkg.paths)
 		# A module an app can import whose name starts with `Route_`, which only the modules rocx
 		# writes from route files may (D-246): the app's, its packages' components and the modules
-		# its packages list.
+		# its packages list. And one named `Lazy`, which rocx's `<Lazy>` would take the place of where
+		# it is written as a tag (D-254).
 		var $taken = []
+		var $lazy = []
 		for path in Fs.files!(dir, ".rocx", output).concat(package_paths) {
 			module_name = Fs.basename(Fs.relative(dir, path).drop_suffix(".rocx"))
 			if module_name.starts_with(Routes.route_prefix) {
 				$taken = $taken.append(path)
+			}
+			if module_name == "Lazy" {
+				$lazy = $lazy.append(path)
 			}
 			source = Fs.read_or_empty!(path)
 			for found in Transpile.contexts_defined(source) {
@@ -825,10 +830,18 @@ Build := [].{
 				if Fs.basename_without(path, ".roc").starts_with(Routes.route_prefix) {
 					$taken = $taken.append(path)
 				}
+				if Fs.basename_without(path, ".roc") == "Lazy" {
+					$lazy = $lazy.append(path)
+				}
 			}
 		}
-		match $taken.concat(Build.listed_modules!(dir).keep_if(|path| Fs.basename_without(path, ".roc").starts_with(Routes.route_prefix))).first() {
+		listed = Build.listed_modules!(dir)
+		match $taken.concat(listed.keep_if(|path| Fs.basename_without(path, ".roc").starts_with(Routes.route_prefix))).first() {
 			Ok(path) => return Err(Problem("${Fs.relative(dir, path)}: a module's name can't start with ${Routes.route_prefix}, which rocx gives the modules it writes from route files (D-246): rename it"))
+			Err(_) => {}
+		}
+		match $lazy.concat(listed.keep_if(|path| Fs.basename_without(path, ".roc") == "Lazy")).first() {
+			Ok(path) => return Err(Problem("${Fs.relative(dir, path)}: a module can't be named Lazy, which is rocx's <Lazy> tag, a part whose code loads when it first shows (D-254): rename it"))
 			Err(_) => {}
 		}
 		# Route files (`routes/blog/[slug]/+page.rocx`) are modules rocx writes under Generated/.

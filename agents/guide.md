@@ -396,12 +396,12 @@ stored list: the docs site's Auth page, "What a user may do"
 
 ## Deploying
 
-`rocx build` makes `dist/server` and `dist/static`; run `dist/server --static dist/static` behind
-a TLS proxy, with the environment the app needs. An app with two or more pages has its browser
-wasm cut by page (and by `<Lazy>` part) in `dist/static/rocx/`: `app.wasm`, `chunk-<hash>.wasm`
-files and `pages.txt`, which the server reads as it starts: deploy the folder whole. `rocx build
---image` writes a container image (`<name>.tar`, for `docker load -i`): it runs on PORT 8080 as a non-root user, with `/app/data`
-for a volume (a SQLite database lives there).
+`rocx build` makes `dist/server` and `dist/static`; run `dist/server --static dist/static` behind a
+TLS proxy, with the environment the app needs. An app with two or more pages has its browser wasm
+cut by page (and by `<Lazy>` part) in `dist/static/rocx/`: `app.wasm`, `chunk-<hash>.wasm` files and
+`pages.txt`, which the server reads as it starts: deploy the folder whole. `rocx build --image`
+writes a container image (`<name>.tar`, for `docker load -i`): it runs on PORT 8080 as a non-root
+user, with `/app/data` for a volume (a SQLite database lives there).
 
 ## On a phone
 
@@ -427,6 +427,7 @@ would flash by in the default waits for the store's `settled!()`
 - Editing `Generated/`, a component's generated `.roc`, or `.rocx/`: rocx overwrites them.
 - A module or component named `Route_…`: rocx names the modules it writes from route files so
   (`routes/blog/+page.rocx` is `Generated/Route_BlogPage`), and refuses any other.
+- A module or component named `Lazy`: `<Lazy>` is rocx's tag, so rocx refuses it.
 - A page and an endpoint in one folder; middleware named in a route file.
 - A list that changes without `key`s, or keyed by position when items move.
 - Remounting a view on each new answer (`key={data}`) instead of passing an accessor.

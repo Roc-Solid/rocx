@@ -17334,8 +17334,11 @@ dynamic import, which Roc doesn't have.
   <id>", children: […] }))`. The box is what the compiler erases (D-226), so the part's code is
   reached through its slot alone. `id` is the part's name in the app, eight hex digits (the FNV-1a
   hash of its module and its place there). `mark` is a string nothing reads: it is how the splitter
-  finds the box's function. The transpiler refuses `<Lazy>` with attributes, and inside a
-  `<NoHydration>` (only the server renders it, so it has no code in the browser to load).
+  finds the box's function. The transpiler refuses `<Lazy>` with attributes, one that holds
+  nothing (`<Lazy />`, `<Lazy></Lazy>`, only whitespace and comments), and one inside a
+  `<NoHydration>` (only the server renders it, so it has no code in the browser to load). A
+  module can't be named `Lazy`: rocx refuses it as it reads the app (`Build.facts!`), as D-246
+  refuses `Route_` names, since the tag would be rocx's and the module's component never shown.
 - **The splitter** finds each part by its mark (`split/src/pages.rs`, `parts`): the one function
   that refers to the mark's string, which nothing calls and the roots don't hold, reached only
   through callables that hold just its slot. Those are the part's entries. A mark not of that
@@ -17434,5 +17437,6 @@ shows its `<Loading>`'s fallback and then works, and, split, a chunk that can't 
 the `<Errored>`, whose retry loads it, and a navigation in place reads the next page's parts; a
 part of the root layout on a 404 loaded first, opened on a click and open as it renders; and a part
 no document named failing into its `<Errored>`. The render check renders each page with its parts'
-chunks, and a 404 with every part. test/static's copy loads the logbook's chunk
-on a click, and test/transpile's tests check what `<Lazy>` is written as and what it refuses.
+chunks, and a 404 with every part. test/static's copy loads the logbook's chunk on a click. The
+corpus (test/transpile/lazy) records what `<Lazy>` is written as, alone, two in a file and in a
+`.map` row, and each refusal; test/e2e's routes test refuses a module named `Lazy`.

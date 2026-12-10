@@ -2694,13 +2694,18 @@ Transpile := [].{
 		if attrs.any(|a| !Transpile.is_line(a)) {
 			return Err(Transpile.fail(cfg, "<Lazy> takes no attributes: write <Lazy>…</Lazy>, inside a <Loading> to show something while its code loads", start))
 		}
+		holds = "<Lazy> holds the part whose code loads when it first shows: write <Lazy><Editor /></Lazy>"
 		if self_closing {
-			return Err(Transpile.fail(cfg, "<Lazy> holds the part whose code loads when it first shows: write <Lazy><Editor /></Lazy>", start))
+			return Err(Transpile.fail(cfg, holds, start))
 		}
 		if st0.in_region > 0 {
 			return Err(Transpile.fail(cfg, "<Lazy> is inside <NoHydration>, which the browser never runs, so its code would never load: drop the <Lazy>", start))
 		}
 		inside = Transpile.read_children(cfg, st0, "Lazy", start)?
+		# `<Lazy></Lazy>`, or only whitespace and comments: no part, as `<Lazy />` is none.
+		if inside.parts.all(Transpile.is_line) {
+			return Err(Transpile.fail(cfg, holds, start))
+		}
 		if inside.parts.any(Transpile.is_fn) {
 			return Err(Transpile.fail(cfg, "a function child is a component's: <Lazy> can't take one", start))
 		}

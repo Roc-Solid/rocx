@@ -1,0 +1,7 @@
+# Nor one of whitespace and comments alone.
+import pf.Html
+
+view! = |{}|
+	<Lazy>
+		{# the editor, later }
+	</Lazy>

@@ -1,0 +1,4 @@
+# Nor is an empty one a part.
+import pf.Html
+
+view! = |{}| <Lazy></Lazy>
