@@ -122,16 +122,16 @@ McpHttp := [].{
 
 ## An endpoint of a handler's types, for `OpenApi` to write their schemas: never run.
 witness_of : (arg, McpHttp.Caller(c) => Try(result, Str)) -> Endpoint(c, arg, result)
-witness_of = |_| Endpoint.local_json("POST", "/", |_, _, _| crash "McpHttp: a witness of a tool's types, never run")
+witness_of = |_| Endpoint.local_json(Post, "/", |_, _, _| crash "McpHttp: a witness of a tool's types, never run")
 
 ## An endpoint of the types an endpoint's function names, for `OpenApi` to write their schemas:
 ## never run.
 contract_of : (params -> Endpoint(c, arg, result)) -> Endpoint(c, arg, result)
-contract_of = |_| Endpoint.local_json("POST", "/", |_, _, _| crash "McpHttp: a witness of an endpoint's types, never run")
+contract_of = |_| Endpoint.local_json(Post, "/", |_, _, _| crash "McpHttp: a witness of an endpoint's types, never run")
 
 ## An endpoint sent an endpoint's params, for `OpenApi` to write their schema: never run.
 params_of : (params -> Endpoint(c, arg, result)) -> Endpoint(c, params, {})
-params_of = |_| Endpoint.local_json("POST", "/", |_, _, _| crash "McpHttp: a witness of an endpoint's params, never run")
+params_of = |_| Endpoint.local_json(Post, "/", |_, _, _| crash "McpHttp: a witness of an endpoint's params, never run")
 
 ## The schema in what `OpenApi.answer` writes (`"application/json":{"schema":…}`).
 answer_schema : Str -> Str
@@ -148,7 +148,7 @@ logged! = |ran|
 ## A tool from an endpoint with params: one object of arguments, its schema the params' and the
 ## body's.
 appended : { id : Str } -> Endpoint({}, { text : Str }, Str)
-appended = |params| Endpoint.local("POST", "/notes/${params.id}/append", |_, {}, { text }| Ok("${params.id}: ${text}"))
+appended = |params| Endpoint.local(Post, "/notes/${params.id}/append", |_, {}, { text }| Ok("${params.id}: ${text}"))
 
 expect
 	Tool.to_json(McpHttp.endpoint(appended, { name: "append", description: "Adds to a note" }, McpHttp.openapi())).get("inputSchema").map_ok(JsonValue.to_str)
@@ -156,7 +156,7 @@ expect
 
 ## A body that names a field as the path does: `Mcp.problems` says so.
 retitled : { id : Str } -> Endpoint({}, { id : Str, title : Str }, Str)
-retitled = |params| Endpoint.local("PUT", "/notes/${params.id}/title", |_, {}, { title, .. }| Ok(title))
+retitled = |params| Endpoint.local(Put, "/notes/${params.id}/title", |_, {}, { title, .. }| Ok(title))
 
 expect {
 	server : Mcp.Server(McpHttp.Caller({}))

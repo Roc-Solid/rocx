@@ -80,6 +80,12 @@ view! = |_|
 				</li>
 			</ul>
 			<p>
+				The check can tell why it runs: <code>Endpoint.channel_asked(request)</code> is <code>Open</code>,
+				<code>Check</code> (a beat), <code>Receive</code> (a page said something) or <code>Close</code>,
+				and <code>None</code> for any other request. A quiz room marks a player as still there at each beat
+				with <code>{"if Endpoint.channel_asked(request) == Check { … }"}</code>.
+			</p>
+			<p>
 				The server publishes with
 				<code>Api.channel_org_org_news({"{ org: \"acme\" }"}).publish!(news)</code>, from a request, a job
 				or an actor. Only subscribers with the same params hear it, in publish order. A page's first data

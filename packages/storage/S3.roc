@@ -207,14 +207,23 @@ S3 := [].{
 		{ status: 200, headers: given.keep_if(|each| !each.value.is_empty()), body: Forward(upstream) }
 	}
 
+	## A signed link's method as the request it is for names it (`GET`), written where the link is
+	## signed: in S3's presigned URL, and in a `file:` or `memory:` bucket's link and its signature.
+	link_method : [Get, Put] -> Str
+	link_method = |method|
+		match method {
+			Get => "GET"
+			Put => "PUT"
+		}
+
 	## A URL anyone may use, until `expires_s` seconds from now, to make the request `method`
-	## (`GET`, `PUT`, …) of the object `key`, with no keys of their own: a presigned URL (query
+	## (`Get` or `Put`) of the object `key`, with no keys of their own: a presigned URL (query
 	## authentication). Only the host is signed, so a presigned PUT may send any content type.
 	## `BadExpiry` unless `expires_s` is 1 to 604,800 (a week: S3's limit). Nothing is asked of S3.
-	signed_url! : Bucket, Str, { method : Str, expires_s : U64 } => Try(Str, [BadExpiry, StorageErr(Str)])
+	signed_url! : Bucket, Str, { method : [Get, Put], expires_s : U64 } => Try(Str, [BadExpiry, StorageErr(Str)])
 	signed_url! = |bucket, key, opts| {
 		located(key)?
-		presigned = SigV4.presign(bucket.config.credentials, Time.now_millis!(), { method: opts.method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], expires_s: opts.expires_s })
+		presigned = SigV4.presign(bucket.config.credentials, Time.now_millis!(), { method: S3.link_method(opts.method), origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], expires_s: opts.expires_s })
 		match presigned {
 			Ok(url) => Ok(url)
 			Err(BadExpiry) => Err(BadExpiry)

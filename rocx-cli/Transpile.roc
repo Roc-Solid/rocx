@@ -42,6 +42,11 @@ Transpile := [].{
 	## prop, where.
 	Once : { component : Str, prop : Str, line : U64, column : U64 }
 
+	## A part of a .rocx file, as byte offsets (`markup_spans`, `code_spans`): its markup, a
+	## stylesheet, a story, a `<variant>` block, or the code in markup (a hole's or an attribute's
+	## `{…}`, inside its braces).
+	Span : { kind : [Markup, Style, Story, Variant, Code], from : U64, to : U64 }
+
 	## A match arm's name (`data`) given to a component's value prop (`<PostsView data={data} />`).
 	Handed : { tag : Str, prop : Str, name : Str, line : U64, column : U64 }
 
@@ -92,7 +97,7 @@ Transpile := [].{
 		in_variant : [In(Variant), Out],
 		stories : List({ component : Str, name : Str, def : Str, line : U64, tested : Bool }),
 		preformatted : U64,
-		spans : List({ kind : Str, from : U64, to : U64 }),
+		spans : List(Span),
 		effects : U64,
 		regions : U64,
 		in_region : U64,
@@ -1661,12 +1666,12 @@ Transpile := [].{
 						Out => pos
 					}
 				$st = Transpile.variant_closed($st, pos)
-				$st = { ..$st, pos: pos + 10, spans: $st.spans.append({ kind: "variant", from: began, to: pos + 10 }) }
+				$st = { ..$st, pos: pos + 10, spans: $st.spans.append({ kind: Variant, from: began, to: pos + 10 }) }
 				$last = ")"
 			} else if c == '<' and !inside_braces and Transpile.variant_style_here(cfg, $st, $depth, $parens, $blocks) != Elsewhere {
 				sheet = Transpile.read_stylesheet(cfg, $st, Transpile.variant_style_here(cfg, $st, $depth, $parens, $blocks))?
 				$out = Transpile.trim_spaces_end($out).concat(sheet.out)
-				$st = { ..sheet.st, spans: sheet.st.spans.append({ kind: "style", from: pos, to: sheet.st.pos }) }
+				$st = { ..sheet.st, spans: sheet.st.spans.append({ kind: Style, from: pos, to: sheet.st.pos }) }
 			} else if Transpile.is_ident_start(c) and Transpile.view_renamed(cfg, $st, pos, $depth, $blocks) != Kept {
 				# The view of a component with variants (D-209): its own is `variant_default!`, a variant's
 				# `variant_<name>!`; the component's `view!` is Html.variants!, on its first variant's line.
@@ -1683,17 +1688,17 @@ Transpile := [].{
 				owner = Transpile.directive_here(cfg, $st, "story", $depth, $parens, $blocks)
 				story = Transpile.read_story(cfg, $st, owner)?
 				$out = $out.concat(story.out)
-				$st = { ..story.st, spans: story.st.spans.append({ kind: "story", from: pos, to: story.st.pos }) }
+				$st = { ..story.st, spans: story.st.spans.append({ kind: Story, from: pos, to: story.st.pos }) }
 				$last = ")"
 			} else if c == '<' and !inside_braces and Transpile.directive_here(cfg, $st, "style", $depth, $parens, $blocks) != Elsewhere {
 				owner = Transpile.directive_here(cfg, $st, "style", $depth, $parens, $blocks)
 				sheet = Transpile.read_stylesheet(cfg, $st, owner)?
 				$out = Transpile.trim_spaces_end($out).concat(sheet.out)
-				$st = { ..sheet.st, spans: sheet.st.spans.append({ kind: "style", from: pos, to: sheet.st.pos }) }
+				$st = { ..sheet.st, spans: sheet.st.spans.append({ kind: Style, from: pos, to: sheet.st.pos }) }
 			} else if c == '<' and Transpile.markup_starts(src, pos, $last) {
 				markup = Transpile.read_markup(cfg, $st)?
 				$out = $out.concat(markup.out)
-				$st = { ..markup.st, spans: markup.st.spans.append({ kind: "markup", from: pos, to: markup.st.pos }) }
+				$st = { ..markup.st, spans: markup.st.spans.append({ kind: Markup, from: pos, to: markup.st.pos }) }
 				$last = ")"
 			} else if Transpile.is_ident_start(c) or Text.is_digit(c) {
 				end = Text.run_end(src, pos, Transpile.is_ident_part)
@@ -4363,8 +4368,9 @@ Transpile := [].{
 	}
 
 	## Where a .rocx file's markup is, for rocx fmt: each markup expression its Roc has, those in holes too
-	## (`kind: "markup"`), each stylesheet (`"style"`) and each story (`"story"`), as byte offsets.
-	markup_spans : Str, Str, Options -> Try(List({ kind : Str, from : U64, to : U64 }), [Rocx(RocxError), Crash(Str)])
+	## (`Markup`), each stylesheet (`Style`), each story (`Story`) and each variant (`Variant`), as byte
+	## offsets.
+	markup_spans : Str, Str, Options -> Try(List(Span), [Rocx(RocxError), Crash(Str)])
 	markup_spans = |source, file, opts| {
 		cfg = Transpile.new_cfg(source, file, opts, [], [])?
 		read = Transpile.read_code({ ..cfg, tags_checked: Bool.False }, Transpile.fresh, Bool.False)?
@@ -4372,13 +4378,13 @@ Transpile := [].{
 	}
 
 	## Where a .rocx file's code is, for Retired: its markup, stylesheets and stories (`markup_spans`),
-	## and in them each hole's and attribute's code, inside its braces (`kind: "code"`), which is Roc
+	## and in them each hole's and attribute's code, inside its braces (`Code`), which is Roc
 	## again and may hold markup of its own.
-	code_spans : Str, Str -> Try(List({ kind : Str, from : U64, to : U64 }), [Rocx(RocxError), Crash(Str)])
+	code_spans : Str, Str -> Try(List(Span), [Rocx(RocxError), Crash(Str)])
 	code_spans = |source, file| {
 		cfg = Transpile.new_cfg(source, file, { module_path: "", client: Bool.False, contexts: [], views: [], route: Bool.False, dev: Bool.False, release: Bool.False }, [], [])?
 		read = Transpile.read_code({ ..cfg, tags_checked: Bool.False }, Transpile.fresh, Bool.False)?
-		Ok(read.st.spans.concat(read.st.holes.map(|hole| { kind: "code", from: hole.from, to: hole.to })))
+		Ok(read.st.spans.concat(read.st.holes.map(|hole| { kind: Code, from: hole.from, to: hole.to })))
 	}
 
 	## The options rocx internal is given (`{ module?, client?, contexts?, views?, route? }`).

@@ -37,7 +37,7 @@ import Errored
 ## packages/forms), from a form's fields or a JSON object alike, and refused with their issues
 ## (422, as JSON) when it doesn't pass them. Generated/Api makes it so for a method whose route
 ## file names its body's rules (`post_body = Signup.form`).
-Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Request, context, arg => Try(result, Endpoint.Refusal), form : [Typed(List({ name : Str, value : Str }) -> Try(arg, Str)), Checked({ read : List({ name : Str, value : Str }) -> Try(arg, Str), write : arg -> Try(List({ name : Str, value : Str }), Str), schema : Str }), Untyped] }.{
+Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : Server.Request, context, arg => Try(result, Endpoint.Refusal), form : [Typed(List({ name : Str, value : Str }) -> Try(arg, Str)), Checked({ read : List({ name : Str, value : Str }) -> Try(arg, Str), write : arg -> Try(List({ name : Str, value : Str }), Str), schema : Str }), Untyped] }.{
 
 	## What a handler may answer instead of its result: a status, and why (as text); a status, and a
 	## body of JSON (`Json`: what packages/forms' `Issues.refusal` answers, a 422 of a form's issues),
@@ -53,17 +53,34 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	##     get! = |{ params, .. }| Ok(Store.note!(params.id)?)
 	Refusal : [BadRequest(Str), Unauthorized, Forbidden, NotFound, Conflict(Str), Status(U16, Str), Json(U16, Str), Failed(Str), DbErr(Str), BadRow(Str), Answer(Server.Response)]
 
+	## An endpoint's method: the HTTP method a route's handler answers (`get!` and `events!` are
+	## `Get`), or `Channel`, a route's `channel!`, which is subscribed to, said to and published on,
+	## never sent as a request.
+	Method : [Get, Post, Put, Patch, Delete, Channel]
+
+	## A method as text, for a line of the log or a message: `GET`, … `DELETE`, `CHANNEL`.
+	method_name : Endpoint.Method -> Str
+	method_name = |method|
+		match method {
+			Get => "GET"
+			Post => "POST"
+			Put => "PUT"
+			Patch => "PATCH"
+			Delete => "DELETE"
+			Channel => "CHANNEL"
+		}
+
 	## An endpoint of the app's own, with its handler, outside the routes: its method, its URL and
 	## what it does (a test's, or a witness of its types). Its reader of a form (`FormBody`) is
 	## made here, where its arg's type is known.
-	local : Str, Str, (Server.Request, context, arg => Try(result, Refusal)) -> Endpoint(context, arg, result) where [arg.FormBody.Readable]
+	local : Endpoint.Method, Str, (Server.Request, context, arg => Try(result, Refusal)) -> Endpoint(context, arg, result) where [arg.FormBody.Readable]
 	local = |method, url, handler| { method: method, url: url, run: handler, form: Typed(|fields| FormBody.parse(fields)) }
 
 	## As `local`, for a function generic in its arg that knows it as JSON alone
 	## (`where [arg.Json.Parseable(…)]`, which can't be asked for with `FormBody`'s: see
 	## test/compiler-bugs/two-formats-one-where): a witness of types, say. A form posted
 	## to it is read as a record of strings.
-	local_json : Str, Str, (Server.Request, context, arg => Try(result, Refusal)) -> Endpoint(context, arg, result)
+	local_json : Endpoint.Method, Str, (Server.Request, context, arg => Try(result, Refusal)) -> Endpoint(context, arg, result)
 	local_json = |method, url, handler| { method: method, url: url, run: handler, form: Untyped }
 
 	## A contract: its method and URL, and nothing it does; its types are the annotation's of what
@@ -73,7 +90,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## D-038) is made here, where Api's annotation gives the arg its type, in both copies: the
 	## server's router reads a form posted to it with it (`bind` keeps it), and the browser what a
 	## form sent (`Router.use_submission!`).
-	remote : Str, Str -> Endpoint(context, arg, result) where [arg.FormBody.Readable]
+	remote : Endpoint.Method, Str -> Endpoint(context, arg, result) where [arg.FormBody.Readable]
 	remote = |method, url| { method: method, url: url, run: |_, _, _| crash "a contract (Generated/Api) has no handler: the router answers with Generated/Handlers' endpoint of the same name. Send it (Endpoint.send!)", form: Typed(|fields| FormBody.parse(fields)) }
 
 	## On the server: the contract `endpoint` (Api's: its method, its URL, its types) with the
@@ -99,7 +116,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## (`application/x-www-form-urlencoded`), read on the server by the one path a form takes. An arg
 	## `rules.write` refuses goes as JSON, and the log says why (`to_request!`).
 	## Anything with those three methods is rules: packages/forms' `Form(a)`
-	## (`Endpoint.checked(Endpoint.remote("POST", "/signup"), Signup.form)`), which the platform
+	## (`Endpoint.checked(Endpoint.remote(Post, "/signup"), Signup.form)`), which the platform
 	## doesn't know. Generated/Api makes a method's contract so when its route file names its body's
 	## rules (`post_body = Signup.form`), in both copies, so a submission in the browser reads what
 	## was typed by them too (`Submission.input!`: nothing while it doesn't pass).
@@ -117,7 +134,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 				Err(issues) =>
 					match Json.to_str_try(issues) {
 						Ok(json) => Err(json)
-						Err(_) => crash "${endpoint.method} ${endpoint.url}'s issues ${Server.unwritable}"
+						Err(_) => crash "${Endpoint.method_name(endpoint.method)} ${endpoint.url}'s issues ${Server.unwritable}"
 					}
 			}
 		write = |arg| rules.write(arg).map_err(|why| Str.inspect(why))
@@ -141,7 +158,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		match endpoint.form {
 			Typed(reader) => reader
 			Checked(rules) => rules.read
-			Untyped => |_| Err("${endpoint.method} ${endpoint.url} reads JSON alone (Endpoint.local_json)")
+			Untyped => |_| Err("${Endpoint.method_name(endpoint.method)} ${endpoint.url} reads JSON alone (Endpoint.local_json)")
 		}
 
 	## A GET endpoint's answer, as a plain value, for a component or a computation
@@ -174,8 +191,8 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 				failure : Errored.Failure
 				failure =
 					match problem {
-						Refused(status, said) => Refused({ method: Server.method_of(endpoint.method), url: endpoint.url, status: status, why: said })
-						_ => Failed("${endpoint.method} ${endpoint.url}: ${Server.explain(problem)}")
+						Refused(status, said) => Refused({ method: http_method(endpoint.method), url: endpoint.url, status: status, why: said })
+						_ => Failed("${Endpoint.method_name(endpoint.method)} ${endpoint.url}: ${Server.explain(problem)}")
 					}
 				Host.fail!(Errored.wire(failure))
 				crash "unreachable: fail! doesn't return"
@@ -218,7 +235,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	send! : Endpoint(context, arg, result), arg => Try(result, Server.Problem)
 		where [arg.Json.Encodable(e), result.Json.Parseable([InvalidJson(Str)])]
 	send! = |endpoint, arg|
-		if endpoint.method == "GET" {
+		if endpoint.method == Get {
 			asked!(endpoint)
 		} else {
 			answered = fetch!(Endpoint.to_request!(endpoint, arg))
@@ -328,35 +345,39 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	channel! : Endpoint(context, {}, Channel(who, message, said)), Server.Request, context, { opened! : who, Str => List(message), received! : who, Str, Str => Try({}, Refusal), closes : Bool } => Server.Response
 		where [who.Json.Encodable(e), message.Json.Encodable(f)]
 	channel! = |endpoint, request, context, hooks| {
-		asked = Server.header(request, "x-rocx-channel") ?? ""
 		tab = Server.header(request, "x-rocx-tab") ?? ""
 		handler = endpoint.run
 		match handler(request, context, {}) {
 			Ok(channel) => {
 				who = Channel.who_of(channel)
-				if asked == "open" {
-					opened! = hooks.opened!
-					# Each part encoded on its own: a record holding `who` isn't, while `who` is a type
-					# variable (the fork's compiler, 3f66e242ea).
-					match (Json.to_str_try(who), messages_json(opened!(who, tab))) {
-						(Ok(who_json), Ok(opened)) => json_answer("{\"url\":${Json.to_str(topic_of(endpoint.url))},\"who\":${who_json},\"opened\":${opened},\"closes\":${if (hooks.closes) "true" else "false"}}")
-						_ => text(500, "${endpoint.url}: who the subscriber is, or a message, ${Server.unwritable}")
-					}
-				} else if asked == "receive" {
-					received! = hooks.received!
-					match received!(who, tab, Server.text_of(request)) {
-						Ok({}) => Server.response({ status: 204 })
-						Err(Answer(own)) => own
-						Err(refusal) => {
-							told!(request, refusal)
-							refusal_answer(refusal)
+				match Endpoint.channel_asked(request) {
+					Open => {
+						opened! = hooks.opened!
+						# Each part encoded on its own: a record holding `who` isn't, while `who` is a type
+						# variable (the fork's compiler, 3f66e242ea).
+						match (Json.to_str_try(who), messages_json(opened!(who, tab))) {
+							(Ok(who_json), Ok(opened)) => json_answer("{\"url\":${Json.to_str(topic_of(endpoint.url))},\"who\":${who_json},\"opened\":${opened},\"closes\":${if (hooks.closes) "true" else "false"}}")
+							_ => text(500, "${endpoint.url}: who the subscriber is, or a message, ${Server.unwritable}")
 						}
 					}
-				} else {
-					match Json.to_str_try(who) {
-						Ok(who_json) => json_answer("{\"who\":${who_json}}")
-						Err(_) => text(500, "${endpoint.url}: who the subscriber is ${Server.unwritable}")
+					Receive => {
+						received! = hooks.received!
+						match received!(who, tab, Server.text_of(request)) {
+							Ok({}) => Server.response({ status: 204 })
+							Err(Answer(own)) => own
+							Err(refusal) => {
+								told!(request, refusal)
+								refusal_answer(refusal)
+							}
+						}
 					}
+					# The generated routes hand an end (`Close`) to `closed!`, and a request nobody asked
+					# about (`None`) to its route, so only a check comes here besides.
+					Check | Close | None =>
+						match Json.to_str_try(who) {
+							Ok(who_json) => json_answer("{\"who\":${who_json}}")
+							Err(_) => text(500, "${endpoint.url}: who the subscriber is ${Server.unwritable}")
+						}
 				}
 			}
 			Err(Answer(own)) => own
@@ -393,11 +414,26 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		}
 	}
 
-	## What the host asks of a channel's route about a subscription (`x-rocx-channel`: `open`,
-	## `check`, `receive` or `close`), or "": a request from anyone else, whose headers the host never
-	## passes on with that name.
-	channel_asked : Server.Request -> Str
-	channel_asked = |request| Server.header(request, "x-rocx-channel") ?? ""
+	## What the host asks of a channel's route about a subscription (its `x-rocx-channel` header):
+	## to `Open` one (who it lets in, and what it is sent first), to `Check` one at a beat (who it is
+	## now), what a page said (`Receive`), or that one ended (`Close`). `None` is a request from
+	## anyone else: the host never passes on a header of that name from outside, nor asks anything
+	## else, and one it doesn't know would be `None` too.
+	##
+	## ```roc
+	## if Endpoint.channel_asked(request) == Check {
+	## 	Rooms.beat.tell!(params.code, context.visitor)
+	## }
+	## ```
+	channel_asked : Server.Request -> [Open, Check, Receive, Close, None]
+	channel_asked = |request|
+		match Server.header(request, "x-rocx-channel") {
+			Ok("open") => Open
+			Ok("check") => Check
+			Ok("receive") => Receive
+			Ok("close") => Close
+			Ok(_) | Err(_) => None
+		}
 
 	## Its URL, with the query `with_query` gave it: where a form posts to it (its `action`), what its
 	## submissions are kept by, and a revalidate key (`Router.revalidate!`).
@@ -411,12 +447,12 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## none of whose options stands for it) goes as JSON, which the server reads by the same rules
 	## too, and the field and why are said once for the endpoint (`ErrorLog.unwritten!`: on the
 	## browser's console, a warning on the server's log).
-	to_request! : Endpoint(context, arg, result), arg => { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }
+	to_request! : Endpoint(context, arg, result), arg => { method : Server.Method, url : Str, headers : List({ name : Str, value : Str }), body : Str }
 		where [arg.Json.Encodable(e)]
 	to_request! = |endpoint, arg| {
 		made = request_of(endpoint, arg)
 		match made.sent {
-			AsJson(why) => ErrorLog.unwritten!({ method: endpoint.method, url: endpoint.url }, why)
+			AsJson(why) => ErrorLog.unwritten!({ method: Endpoint.method_name(endpoint.method), url: endpoint.url }, why)
 			AsMeant => {}
 		}
 		made.request
@@ -596,7 +632,7 @@ answered! = |endpoint, request, context, ok| {
 					match ok(result) {
 						Json(json) => reply!(200, json_type, json)
 						Own(own) => own
-						Unwritable => reply!(500, text_type, "${endpoint.method} ${request.path}'s answer: ${Server.unwritable}")
+						Unwritable => reply!(500, text_type, "${Endpoint.method_name(endpoint.method)} ${request.path}'s answer: ${Server.unwritable}")
 					}
 				Err(Answer(own)) => own
 				Err(refusal) => {
@@ -609,8 +645,8 @@ answered! = |endpoint, request, context, ok| {
 		Err(Unchecked(issues)) => reply!(422, json_type, issues)
 		Err(Unreadable(why)) =>
 			match read {
-				Unread(type) => text(415, "${endpoint.method} ${request.path} reads JSON (application/json) or a form, not ${if (type.is_empty()) "a body with no content-type" else type}")
-				_ => reply!(400, text_type, "${endpoint.method} ${request.path} can't read its body: ${why}")
+				Unread(type) => text(415, "${Endpoint.method_name(endpoint.method)} ${request.path} reads JSON (application/json) or a form, not ${if (type.is_empty()) "a body with no content-type" else type}")
+				_ => reply!(400, text_type, "${Endpoint.method_name(endpoint.method)} ${request.path} can't read its body: ${why}")
 			}
 	}
 }
@@ -652,11 +688,11 @@ arg_of = |endpoint, read|
 asked! : Endpoint(context, arg, result) => Try(result, Server.Problem)
 	where [result.Json.Parseable([InvalidJson(Str)])]
 asked! = |endpoint|
-	if endpoint.method == "GET" {
-		answered = fetch!({ method: "GET", url: endpoint.url, headers: [{ name: "accept", value: "application/json" }], body: "" })
+	if endpoint.method == Get {
+		answered = fetch!({ method: Get, url: endpoint.url, headers: [{ name: "accept", value: "application/json" }], body: "" })
 		Endpoint.answer(endpoint, Ok({ status: answered.status, headers: [], body: answered.body }))
 	} else {
-		Host.fail!("${endpoint.method} ${endpoint.url} isn't read: send it with Endpoint.send!, from a handler")
+		Host.fail!("${Endpoint.method_name(endpoint.method)} ${endpoint.url} isn't read: send it with Endpoint.send!, from a handler")
 		crash "unreachable: fail! doesn't return"
 	}
 
@@ -667,15 +703,15 @@ asked! = |endpoint|
 ## request is a handler's, which fails there; outside a render, a request of the code answering one
 ## (a handler's `send!`) to one of the app's own paths is answered in-process, by its route, behind
 ## its middleware (D-103).
-fetch! : { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str } => { status : U16, body : Str }
+fetch! : { method : Server.Method, url : Str, headers : List({ name : Str, value : Str }), body : Str } => { status : U16, body : Str }
 fetch! = |request| {
 	lines = Str.join_with(request.headers.map(|header| "${header.name}: ${header.value}"), "\n")
 	answered : Try({ status : U16, body : Str }, [InvalidJson(Str)])
-	answered = Json.parse(Host.fetch!(request.method, request.url, lines, request.body))
+	answered = Json.parse(Host.fetch!(Server.method_name(request.method), request.url, lines, request.body))
 	match answered {
 		Ok(answer) => answer
 		Err(InvalidJson(why)) => {
-			Host.fail!("${request.method} ${request.url}: ${why}")
+			Host.fail!("${Server.method_name(request.method)} ${request.url}: ${why}")
 			crash "unreachable: fail! doesn't return"
 		}
 	}
@@ -903,8 +939,26 @@ media_type = |given| {
 	bare.trim().with_ascii_lowercased()
 }
 
-has_body : Str -> Bool
-has_body = |method| method == "POST" or method == "PUT" or method == "PATCH"
+## Whether a method's request has a body (its arg).
+has_body : Endpoint.Method -> Bool
+has_body = |method|
+	match method {
+		Post | Put | Patch => Bool.True
+		Get | Delete | Channel => Bool.False
+	}
+
+## A method as a request's (`to_request!`'s). A channel is never sent as a request (it is subscribed
+## to, said to and published on, and its type has no `send!`'s answer); were one, it would say so.
+http_method : Endpoint.Method -> Server.Method
+http_method = |method|
+	match method {
+		Get => Get
+		Post => Post
+		Put => Put
+		Patch => Patch
+		Delete => Delete
+		Channel => Other("CHANNEL")
+	}
 
 text : U16, Str -> Server.Response
 text = |status, body| Server.response({ status: status, type: text_type, body: Text(body) })
@@ -914,7 +968,7 @@ text_type = "text/plain; charset=utf-8"
 
 ## `to_request!`'s request, and how its arg went: `AsJson(why)` when a checked endpoint's rules
 ## didn't write it as their form's fields, so it went as JSON.
-request_of : Endpoint(context, arg, result), arg -> { request : { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }, sent : [AsMeant, AsJson(Str)] }
+request_of : Endpoint(context, arg, result), arg -> { request : { method : Server.Method, url : Str, headers : List({ name : Str, value : Str }), body : Str }, sent : [AsMeant, AsJson(Str)] }
 	where [arg.Json.Encodable(e)]
 request_of = |endpoint, arg|
 	if has_body(endpoint.method) {
@@ -922,26 +976,26 @@ request_of = |endpoint, arg|
 			Checked(rules) => {
 				written = rules.write
 				match written(arg) {
-					Ok(fields) => { request: { method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: form_type }, { name: "accept", value: json_type }], body: Search.text(fields) }, sent: AsMeant }
+					Ok(fields) => { request: { method: http_method(endpoint.method), url: endpoint.url, headers: [{ name: "content-type", value: form_type }, { name: "accept", value: json_type }], body: Search.text(fields) }, sent: AsMeant }
 					Err(why) => { request: json_request(endpoint, arg), sent: AsJson(why) }
 				}
 			}
 			_ => { request: json_request(endpoint, arg), sent: AsMeant }
 		}
 	} else {
-		{ request: { method: endpoint.method, url: endpoint.url, headers: [{ name: "accept", value: json_type }], body: "" }, sent: AsMeant }
+		{ request: { method: http_method(endpoint.method), url: endpoint.url, headers: [{ name: "accept", value: json_type }], body: "" }, sent: AsMeant }
 	}
 
 ## The request with `arg` as JSON in its body.
-json_request : Endpoint(context, arg, result), arg -> { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }
+json_request : Endpoint(context, arg, result), arg -> { method : Server.Method, url : Str, headers : List({ name : Str, value : Str }), body : Str }
 	where [arg.Json.Encodable(e)]
 json_request = |endpoint, arg| {
 	body =
 		match Json.to_str_try(arg) {
 			Ok(json) => json
-			Err(_) => crash "${endpoint.method} ${endpoint.url}: its body ${Server.unwritable}"
+			Err(_) => crash "${Endpoint.method_name(endpoint.method)} ${endpoint.url}: its body ${Server.unwritable}"
 		}
-	{ method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: json_type }], body }
+	{ method: http_method(endpoint.method), url: endpoint.url, headers: [{ name: "content-type", value: json_type }], body }
 }
 
 json_type : Str
@@ -983,15 +1037,15 @@ refusal_answer = |refusal|
 	}
 
 shout : Endpoint({}, Str, Str)
-shout = Endpoint.local("POST", "/shout", |_, _, said| if (said.is_empty()) Err(BadRequest("say something")) else Ok(said.with_ascii_uppercased()))
+shout = Endpoint.local(Post, "/shout", |_, _, said| if (said.is_empty()) Err(BadRequest("say something")) else Ok(said.with_ascii_uppercased()))
 
-expect request_of(shout, "hi") == { request: { method: "POST", url: "/shout", headers: [{ name: "content-type", value: "application/json" }], body: "\"hi\"" }, sent: AsMeant }
+expect request_of(shout, "hi") == { request: { method: Post, url: "/shout", headers: [{ name: "content-type", value: "application/json" }], body: "\"hi\"" }, sent: AsMeant }
 expect Endpoint.answer(shout, Ok({ status: 200, headers: [], body: "\"HI\"" })) == Ok("HI")
 expect Endpoint.answer(shout, Ok({ status: 201, headers: [], body: "\"HI\"" })) == Ok("HI")
 expect Endpoint.answer(shout, Ok({ status: 400, headers: [], body: "say something" })) == Err(Refused(400, "say something"))
 expect Endpoint.answer(shout, Ok({ status: 204, headers: [], body: "" })) == Err(BadAnswer("its 204 had no body"))
-expect Endpoint.answer(Endpoint.local("POST", "/done", |_, _, {}| Ok({})), Ok({ status: 204, headers: [], body: "" })) == Ok({})
-expect Endpoint.answer(Endpoint.local("POST", "/done", |_, _, {}| Ok({})), Ok({ status: 200, headers: [], body: "{}" })) == Ok({})
+expect Endpoint.answer(Endpoint.local(Post, "/done", |_, _, {}| Ok({})), Ok({ status: 204, headers: [], body: "" })) == Ok({})
+expect Endpoint.answer(Endpoint.local(Post, "/done", |_, _, {}| Ok({})), Ok({ status: 200, headers: [], body: "{}" })) == Ok({})
 expect Endpoint.refused(NotFound) == (404, "Not found")
 expect {
 	read : Try({ id : I64, kind : [Low, High] }, Str)
@@ -1003,7 +1057,7 @@ expect {
 	read = Endpoint.read_params([{ name: "id", value: "seven" }])
 	read.is_err()
 }
-expect Endpoint.url_of(Endpoint.bind(Endpoint.remote("POST", "/shout"), |_, _, said| Ok(Str.concat(said, "!")))) == "/shout"
+expect Endpoint.url_of(Endpoint.bind(Endpoint.remote(Post, "/shout"), |_, _, said| Ok(Str.concat(said, "!")))) == "/shout"
 expect Endpoint.url_of(Endpoint.with_query(shout, [{ name: "weeks", value: "1" }])) == "/shout?weeks=1"
 expect Endpoint.url_of(Endpoint.with_query(Endpoint.with_query(shout, [{ name: "weeks", value: "1" }]), [{ name: "weeks", value: "2" }])) == "/shout?weeks=2"
 expect Endpoint.url_of(Endpoint.with_query(shout, [])) == "/shout"
@@ -1032,7 +1086,7 @@ expect input_of(Server.from_http("POST", "/photos", "content-type: multipart/for
 
 ## An endpoint made as a function generic in its arg as JSON makes one (`local_json`): no reader.
 ordering : Endpoint({}, { item : Str, count : Str }, Str)
-ordering = Endpoint.local_json("POST", "/order", |_, _, order| Ok("${order.count} ${order.item}"))
+ordering = Endpoint.local_json(Post, "/order", |_, _, order| Ok("${order.count} ${order.item}"))
 
 expect arg_of(ordering, input_of(Server.from_http("POST", "/order", "content-type: application/x-www-form-urlencoded", "item=tea&count=2".to_utf8()))) == Ok({ item: "tea", count: "2" })
 expect arg_of(ordering, input_of(Server.from_http("POST", "/order?item=tea", "content-type: application/x-www-form-urlencoded", "count=2".to_utf8()))) == Ok({ item: "tea", count: "2" })
@@ -1072,17 +1126,17 @@ adult : Adult
 adult = { min: 18 }
 
 signing : Endpoint({}, { name : Str, age : U64 }, Str)
-signing = Endpoint.checked(Endpoint.local("POST", "/sign", |_, _, said| Ok(said.name)), adult)
+signing = Endpoint.checked(Endpoint.local(Post, "/sign", |_, _, said| Ok(said.name)), adult)
 
 expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age", value: "36" }]) == Ok({ name: "Ada", age: 36 })
 expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age", value: "12" }]) == Err("[{\"field\":\"age\",\"message\":\"Enter 18 or more\"}]")
 expect Endpoint.checked_schema(signing) == Ok("{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\",\"minimum\":18}}}")
 expect Endpoint.checked_schema(shout) == Err(Unchecked)
 # A checked endpoint's arg goes as its form's fields (D-249), which its rules read back.
-expect request_of(signing, { name: "Ada L", age: 36 }) == { request: { method: "POST", url: "/sign", headers: [{ name: "content-type", value: "application/x-www-form-urlencoded" }, { name: "accept", value: "application/json" }], body: "name=Ada%20L&age=36" }, sent: AsMeant }
+expect request_of(signing, { name: "Ada L", age: 36 }) == { request: { method: Post, url: "/sign", headers: [{ name: "content-type", value: "application/x-www-form-urlencoded" }, { name: "accept", value: "application/json" }], body: "name=Ada%20L&age=36" }, sent: AsMeant }
 expect Endpoint.form_of(signing)(Server.form_fields(request_of(signing, { name: "Ada L", age: 36 }).request.body)) == Ok({ name: "Ada L", age: 36 })
 # An arg its rules don't write goes as JSON, said with why, and the server reads it by the same rules.
-expect request_of(signing, { name: "", age: 36 }) == { request: { method: "POST", url: "/sign", headers: [{ name: "content-type", value: "application/json" }], body: "{\"age\":36,\"name\":\"\"}" }, sent: AsJson("Unwritable") }
+expect request_of(signing, { name: "", age: 36 }) == { request: { method: Post, url: "/sign", headers: [{ name: "content-type", value: "application/json" }], body: "{\"age\":36,\"name\":\"\"}" }, sent: AsJson("Unwritable") }
 expect arg_of(signing, Read(request_of(signing, { name: "", age: 36 }).request.body)) == Ok({ name: "", age: 36 })
 expect arg_of(signing, Read(request_of(signing, { name: "", age: 12 }).request.body)) == Err(Unchecked("[{\"field\":\"age\",\"message\":\"Enter 18 or more\"}]"))
 expect Endpoint.url_of(Endpoint.with_query(signing, [{ name: "x", value: "1" }])) == "/sign?x=1"

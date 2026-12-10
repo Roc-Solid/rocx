@@ -313,15 +313,6 @@ and what is parked, with why.
 
 ### The CLI and tooling
 
-- **rocx-cli matches strings for closed sets** (AGENTS.md, "Match on unions, not on strings"):
-  `Sql.roc`'s engine (`"sqlite"`, `"turso"`, `"postgres"`, 611) and `Hosts.roc`'s build target
-  (`"arm64mac"`, `"x64mac"`, `"arm64musl"`, 91) travel as text after the command line has read
-  them; each becomes a union where the flag is read. So does what it writes into an app: an
-  endpoint's method is text (`Endpoint.remote("GET", url)`, `"CHANNEL"` for a channel's), which
-  Generated/Api writes and Endpoint.roc compares (`== "GET"`, `has_body`), and the route table
-  it hands the server (`Routes.claims`) names a method as text the platform never reads. The
-  `rocx internal` dispatch tables (Routes.roc 4217, Transpile.roc 3610, Site.roc, Styles.roc,
-  Stories.roc) and the transpiler's reading of `.rocx` text are boundaries, and right as they are.
 - **D-070's leftovers.** `{...x}` is still a list's own hole: a `List` encodes through a
   container protocol (`encode_list`) that a hole's format could join, which would make it `{x}` too.
   A hole's error for a value it can't show names `encode`; `rocx check` could add a hint there, as
@@ -455,16 +446,10 @@ and what is parked, with why.
   behind `<ConsentScript>`, with an option of posthog's that starts and stops posthog-js and
   identifies the person; Google's Consent Mode signals; and a line in `rocx new`'s template's
   README that server-side analytics needs no banner.
-- **Closed sets still handed around as text** (AGENTS.md, "Match on unions, not on strings"; the
-  2026-12-10 sweep of packages and examples, D-251, left them). Two are the platform's:
-  `Endpoint.channel_asked` answers `open`, `check`, `receive`, `close` or "" as a `Str`
-  (examples/quiz's room route compares it with `"check"`), and packages/posthog reads the
-  `x-rocx-navigate` header's `1` and `preload` itself (PostHog.roc 352, 370). Each could be a union
-  where the platform reads the header: `[Open, Check, Receive, Close, None]`, and a request's
-  navigation as `[Load, InPlace, Preload]`. One is packages/storage's: `Storage.LinkOpts.method` is
-  text (`"GET"` or `"PUT"`, Storage.roc 46), signed as written. It could be `[Get, Put]` (or a
-  `Server.Method`), written as text only where the link is signed, which changes what an app
-  writes (`method: Put`) and wants a `rocx check` rule.
+- **packages/storage's requests to S3 name their method as text** (AGENTS.md, "Match on unions,
+  not on strings"; D-259 left it): `S3.roc`'s `Exchange` holds `method: "PUT"`, which `method_of`
+  matches into an `Http.Method` for `Http.fetch!` and writes into the request SigV4 signs. It could
+  hold an `Http.Method`, written as text only where SigV4 signs it. Nothing an app writes changes.
 - **What D-249 left:** a form with a `.map` or `.try_map` isn't written back (`Err(OneWay)`), so
   a typed call to its endpoint goes as JSON and the log says why: a codec as zod's (`z.codec`), a
   field's way back given beside its way in, would write it. A renamed field inside a record of the record (a form of its

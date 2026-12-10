@@ -159,7 +159,7 @@ Format := [].{
 	}
 
 	## The markup a file's Roc holds, outermost only: markup in a hole is its markup's.
-	outermost : List({ kind : Str, from : U64, to : U64 }) -> List({ kind : Str, from : U64, to : U64 })
+	outermost : List(Transpile.Span) -> List(Transpile.Span)
 	outermost = |spans|
 		spans.sort_with(|a, b| if (a.from < b.from) Before else if (a.from > b.from) After else Same).fold(
 			[],
@@ -197,7 +197,11 @@ Format := [].{
 				text = Text.cut(bytes, span.from, span.to)
 				line_begins = Text.line_start(bytes, span.from)
 				own_line = Text.is_blank(Text.cut(bytes, line_begins, span.from))
-				kind = if (span.kind == "style" or span.kind == "story" or span.kind == "variant") Sheet else if (own_line and text.contains("\n")) Lines else Inline
+				kind =
+					match span.kind {
+						Style | Story | Variant => Sheet
+						Markup | Code => if (own_line and text.contains("\n")) Lines else Inline
+					}
 				{ from: span.from, to: span.to, text, kind, name: "${prefix}${i.to_str()}", indent: Text.indent(Text.cut(bytes, line_begins, bytes.len())) }
 			},
 		)

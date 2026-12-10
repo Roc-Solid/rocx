@@ -27,7 +27,7 @@ Routes := [].{
 		segments = request.path.split_on("/").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)
 		method = if (request.method == Head) Get else request.method
 		wants_html = (Server.header(request, "accept") ?? "").contains("text/html")
-		if (Endpoint.channel_asked(request) != "") {
+		if (Endpoint.channel_asked(request) != None) {
 			Routes.text(404, "no channel at ${request.path}")
 		} else if (Server.asks_page(request) and Routes.not_page(request.path)) {
 			Server.not_a_page
@@ -222,31 +222,30 @@ Routes := [].{
 	page_routes : List(Str)
 	page_routes = ["/sign-in/code", "/sign-in/link", "/account", "/sign-in", "/"]
 
-	## The app's routes, each a method and a path (`*`: any), and the file it is in: what the server
-	## checks plugins' files at the root against when it starts (`program.routes`).
-	claims : List({ method : Str, path : Str, file : Str })
+	## The app's paths, each with the file that answers it: what the server checks plugins' files
+	## at the root against when it starts (`program.routes`).
+	claims : List({ path : Str, file : Str })
 	claims = [
-		{ method: "GET", path: "/", file: "routes/+page.rocx" },
-		{ method: "GET", path: "/account", file: "routes/(signed-in)/account/+page.rocx" },
-		{ method: "GET", path: "/api/account", file: "routes/(signed-in)/api/account/+server.roc" },
-		{ method: "POST", path: "/api/account", file: "routes/(signed-in)/api/account/+server.roc" },
-		{ method: "POST", path: "/api/account/two-factor", file: "routes/(signed-in)/api/account/two-factor/+server.roc" },
-		{ method: "POST", path: "/api/account/two-factor/confirm", file: "routes/(signed-in)/api/account/two-factor/confirm/+server.roc" },
-		{ method: "POST", path: "/api/account/two-factor/off", file: "routes/(signed-in)/api/account/two-factor/off/+server.roc" },
-		{ method: "GET", path: "/api/me", file: "routes/api/me/+server.roc" },
-		{ method: "GET", path: "/api/sign-in", file: "routes/api/sign-in/+server.roc" },
-		{ method: "GET", path: "/api/sign-in/code", file: "routes/api/sign-in/code/+server.roc" },
-		{ method: "GET", path: "/api/sign-in/link", file: "routes/api/sign-in/link/+server.roc" },
-		{ method: "POST", path: "/api/sign-in/mail", file: "routes/api/sign-in/mail/+server.roc" },
-		{ method: "*", path: "/auth/[provider]", file: "routes/auth/[provider]/+server.roc" },
-		{ method: "*", path: "/auth/[provider]/callback", file: "routes/auth/[provider]/callback/+server.roc" },
-		{ method: "*", path: "/auth/code", file: "routes/auth/code/+server.roc" },
-		{ method: "*", path: "/auth/dev", file: "routes/auth/dev/+server.roc" },
-		{ method: "*", path: "/auth/link", file: "routes/auth/link/+server.roc" },
-		{ method: "*", path: "/auth/sign-out", file: "routes/auth/sign-out/+server.roc" },
-		{ method: "GET", path: "/sign-in", file: "routes/sign-in/+page.rocx" },
-		{ method: "GET", path: "/sign-in/code", file: "routes/sign-in/code/+page.rocx" },
-		{ method: "GET", path: "/sign-in/link", file: "routes/sign-in/link/+page.rocx" },
+		{ path: "/", file: "routes/+page.rocx" },
+		{ path: "/account", file: "routes/(signed-in)/account/+page.rocx" },
+		{ path: "/api/account", file: "routes/(signed-in)/api/account/+server.roc" },
+		{ path: "/api/account/two-factor", file: "routes/(signed-in)/api/account/two-factor/+server.roc" },
+		{ path: "/api/account/two-factor/confirm", file: "routes/(signed-in)/api/account/two-factor/confirm/+server.roc" },
+		{ path: "/api/account/two-factor/off", file: "routes/(signed-in)/api/account/two-factor/off/+server.roc" },
+		{ path: "/api/me", file: "routes/api/me/+server.roc" },
+		{ path: "/api/sign-in", file: "routes/api/sign-in/+server.roc" },
+		{ path: "/api/sign-in/code", file: "routes/api/sign-in/code/+server.roc" },
+		{ path: "/api/sign-in/link", file: "routes/api/sign-in/link/+server.roc" },
+		{ path: "/api/sign-in/mail", file: "routes/api/sign-in/mail/+server.roc" },
+		{ path: "/auth/[provider]", file: "routes/auth/[provider]/+server.roc" },
+		{ path: "/auth/[provider]/callback", file: "routes/auth/[provider]/callback/+server.roc" },
+		{ path: "/auth/code", file: "routes/auth/code/+server.roc" },
+		{ path: "/auth/dev", file: "routes/auth/dev/+server.roc" },
+		{ path: "/auth/link", file: "routes/auth/link/+server.roc" },
+		{ path: "/auth/sign-out", file: "routes/auth/sign-out/+server.roc" },
+		{ path: "/sign-in", file: "routes/sign-in/+page.rocx" },
+		{ path: "/sign-in/code", file: "routes/sign-in/code/+page.rocx" },
+		{ path: "/sign-in/link", file: "routes/sign-in/link/+page.rocx" },
 	]
 
 	## A channel's subscription has ended, as the host tells it (`x-rocx-channel: close`): its route's

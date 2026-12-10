@@ -460,6 +460,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-239 An actor's mailbox is bounded, and urgent methods have one of their own
 - D-245 Pages, JSON answers and plugins' files are sent compressed
 - D-256 The platforms hold a closed set as a union, not as text
+- D-259 rocx and the code it writes hold a closed set as a union, not as text
 
 ### Databases
 

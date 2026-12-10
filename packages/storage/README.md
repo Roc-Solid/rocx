@@ -62,7 +62,7 @@ Everything is in the `Storage` module. A key is a file's name in the bucket, `/`
 | `upload_part!(bucket, key, upload, number, bytes)` | the part's ETag; `number` is 1 to 10,000, and sending a number again replaces that part | `NotFound`, `S3Err`, `StorageErr` |
 | `finish_upload!(bucket, key, upload, [{ number, etag }, …])` | `{}`; the parts listed, in any order, joined by number; a part not listed is dropped | `NotFound`, `S3Err`, `StorageErr` |
 | `abort_upload!(bucket, key, upload)` | `{}`; the upload and its parts gone; one that isn't there is `Ok` | `S3Err`, `StorageErr` |
-| `signed_url!(bucket, key, { method, expires_s, at })` | a URL for that one request (`GET` or `PUT`), valid for 1 s to a week; on a directory or memory bucket, to the app's route at `at` (`/_storage` unless given) | `BadExpiry`, `StorageErr` |
+| `signed_url!(bucket, key, { method, expires_s, at })` | a URL for that one request (`method: Get` or `Put`), valid for 1 s to a week; on a directory or memory bucket, to the app's route at `at` (`/_storage` unless given) | `BadExpiry`, `StorageErr` |
 | `serve!(bucket, key, request, { content_type, cache_control })` | a `Server.Response` ([Serving one](https://roc-solid.github.io/ecosystem/storage#serve)) | none: a 404 for a missing file |
 | `check!(bucket)` | `{}` if the bucket answers | `S3Err`, `StorageErr` |
 | `said(refusal)` | an `S3Err`'s refusal as a line: `403 SignatureDoesNotMatch: …` | |

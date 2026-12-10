@@ -17,24 +17,24 @@ Actions := [].{
 
 	## GET /api/tally/count: the count, as the tests' server keeps it.
 	count : {} -> Endpoint({}, {}, U64)
-	count = |{}| Endpoint.remote("GET", "/api/tally/count")
+	count = |{}| Endpoint.remote(Get, "/api/tally/count")
 
 	## GET /api/tally/other: another number, read beside it.
 	other : {} -> Endpoint({}, {}, U64)
-	other = |{}| Endpoint.remote("GET", "/api/tally/other")
+	other = |{}| Endpoint.remote(Get, "/api/tally/other")
 
 	## POST /api/add: adds `by` to the count; its `note` says how the tests' server answers.
 	add : {} -> Endpoint({}, Add, U64)
-	add = |{}| Endpoint.remote("POST", "/api/add")
+	add = |{}| Endpoint.remote(Post, "/api/add")
 
 	## POST /api/upload: a title and a photo, answered with what the server got.
 	upload : {} -> Endpoint({}, Upload, Str)
-	upload = |{}| Endpoint.remote("POST", "/api/upload")
+	upload = |{}| Endpoint.remote(Post, "/api/upload")
 
 	## POST /api/upload/checked: the same, its arg read by `Uploads` (D-093), so sent as a form's
 	## fields (D-249).
 	checked_upload : {} -> Endpoint({}, Upload, Str)
-	checked_upload = |{}| Endpoint.checked(Endpoint.remote("POST", "/api/upload/checked"), Uploads.Rules)
+	checked_upload = |{}| Endpoint.checked(Endpoint.remote(Post, "/api/upload/checked"), Uploads.Rules)
 
 	## Each add, as the page lists it: its input's `by` and note, and whether it is on its way,
 	## refused or done.

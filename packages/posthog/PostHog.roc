@@ -114,9 +114,9 @@ PostHog := [].{
 	## the middleware that knows who is signed in.
 	##
 	## With `pageviews: Bool.True`, it also tracks every page a browser is answered with, as a
-	## `$pageview`: one it loads, and one a navigation in place fetches (`x-rocx-navigate: 1`), but
-	## not a prefetch (`preload`), a read or anything not a page. Its path is the route's pattern
-	## (`/posts/[id]`): no ids, no query. Someone `Nobody` knows is a visitor, known for the day by a
+	## `$pageview`: one it loads, and one a navigation in place fetches (`Server.navigation`:
+	## `InPlace`), but not a prefetch (`Preload`), a read or anything not a page. Its path is the
+	## route's pattern (`/posts/[id]`): no ids, no query. Someone `Nobody` knows is a visitor, known for the day by a
 	## hash of their address and browser with a secret that changes daily, kept in the server's
 	## memory; neither the address nor the hash's parts are sent.
 	##
@@ -349,7 +349,7 @@ tracked! = |given|
 ## A page a browser loads or navigates to: a GET answered 200 with a page, not a prefetch.
 is_page_view : Server.Request, Server.Response -> Bool
 is_page_view = |request, answer|
-	if request.method != Get or answer.status != 200 or (Server.header(request, "x-rocx-navigate") ?? "") == "preload" {
+	if request.method != Get or answer.status != 200 or Server.navigation(request) == Preload {
 		Bool.False
 	} else {
 		match answer.body {
@@ -367,7 +367,7 @@ viewed! = |request, who| {
 	scheme = Server.header(request, "x-forwarded-proto") ?? "http"
 	page = if (request.route.is_empty()) request.path else request.route
 	agent = cut(Server.header(request, "user-agent") ?? "", 500)
-	in_place = (Server.header(request, "x-rocx-navigate") ?? "") == "1"
+	in_place = Server.navigation(request) == InPlace
 	came_from = referrer(Server.header(request, "referer") ?? "", host)
 	properties =
 		[

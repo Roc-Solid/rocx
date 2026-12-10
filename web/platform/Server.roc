@@ -558,6 +558,21 @@ Server := [].{
 		}
 	}
 
+	## How a browser asked for a page: `InPlace`, a navigation in place fetching its document (the
+	## router's `x-rocx-navigate: 1`); `Preload`, a prefetch of one (`x-rocx-navigate: preload`); or
+	## `Load`, a load of it, or any other request (an unknown value too, since anyone may send it).
+	##
+	## ```roc
+	## counted = Server.navigation(request) != Preload
+	## ```
+	navigation : Request -> [Load, InPlace, Preload]
+	navigation = |asked|
+		match Server.header(asked, "x-rocx-navigate") {
+			Ok("1") => InPlace
+			Ok("preload") => Preload
+			Ok(_) | Err(_) => Load
+		}
+
 	## The value of the cookie `wanted`, `%XX` decoded, if the request has it.
 	cookie : Request, Str -> Try(Str, [Missing])
 	cookie = |asked, wanted|
@@ -955,3 +970,8 @@ expect {
 }
 expect Server.multipart(Server.from_http("POST", "/photos", "content-type: application/x-www-form-urlencoded", "a=1".to_utf8())) == Err(NotMultipart)
 expect boundary_of("Multipart/Form-Data; boundary=\"a b\"") == Ok("a b")
+
+expect Server.navigation(Server.from_host("/posts", "x-rocx-navigate: 1")) == InPlace
+expect Server.navigation(Server.from_host("/posts", "X-Rocx-Navigate: preload")) == Preload
+expect Server.navigation(Server.from_host("/posts", "x-rocx-navigate: 2")) == Load
+expect Server.navigation(Server.from_host("/posts", "")) == Load

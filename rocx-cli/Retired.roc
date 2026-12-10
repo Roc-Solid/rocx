@@ -118,7 +118,7 @@ Retired := [].{
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), json_value : List(Str), yaml : List(Str), dom : List(Str), slack : List(Str), intl : List(Str), security : List(Str), tool : List(Str), issue_summary : List(Str), look : List(Str), tables_view : List(Str), admin_icon : List(Str), admin_empty : List(Str), admin_notice : List(Str), admin_nav_link : List(Str), stripe_rules : List(Str), mcp : List(Str), server : List(Str), plugin : List(Str), own_with_fields : Bool, own_to_request : Bool, old_transaction : Bool, rules_without_write : List(Str) }
+	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), json_value : List(Str), yaml : List(Str), dom : List(Str), slack : List(Str), intl : List(Str), security : List(Str), tool : List(Str), issue_summary : List(Str), look : List(Str), tables_view : List(Str), admin_icon : List(Str), admin_empty : List(Str), admin_notice : List(Str), admin_nav_link : List(Str), stripe_rules : List(Str), mcp : List(Str), server : List(Str), plugin : List(Str), storage : List(Str), own_with_fields : Bool, own_to_request : Bool, old_transaction : Bool, rules_without_write : List(Str) }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -370,6 +370,7 @@ names_in = |lines, shorthands, own_with_fields| {
 		mcp: imported_as(lines, called_in(shorthands, "mcp"), "Mcp"),
 		server: imported_as(lines, pf, "Server"),
 		plugin: imported_as(lines, pf, "Plugin"),
+		storage: imported_as(lines, called_in(shorthands, "storage"), "Storage"),
 		own_with_fields,
 		own_to_request: defines(lines, "to_request"),
 		old_transaction: old_transaction(Str.join_with(lines, "\n").to_utf8()),
@@ -400,7 +401,7 @@ code_lines = |source, rocx| Text.lines(Str.from_utf8_lossy(Text.blank_code(sourc
 
 ## Where a module's markup is and the code in it (`Transpile.code_spans`): none for Roc, or for a
 ## .rocx file the transpiler can't read.
-markup_of : Str, Bool -> List({ kind : Str, from : U64, to : U64 })
+markup_of : Str, Bool -> List(Transpile.Span)
 markup_of = |source, rocx|
 	if rocx {
 		Transpile.code_spans(source, "module.rocx") ?? []
@@ -669,6 +670,9 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.10", found: tag_found(method_said), said: method_said, rewrite: Some(Tags) },
 		{ since: "2026.12.10", found: tag_found(early_said), said: early_said, rewrite: Some(Tags) },
 		{ since: "2026.12.10", found: tag_found(forward_said), said: forward_said, rewrite: Some(Tags) },
+		{ since: "2026.12.10", found: tag_found(endpoint_said), said: endpoint_said, rewrite: Some(Tags) },
+		{ since: "2026.12.10", found: tag_found(asked_said), said: asked_said, rewrite: Some(Tags) },
+		{ since: "2026.12.10", found: tag_found(link_said), said: link_said, rewrite: Some(Tags) },
 		{ since: "2026.12.02", found: tupled, said: pairs_said, rewrite: Some(Pairs) },
 		{ since: "2026.12.02", found: catalog_pairs, said: catalog_said, rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("pf", ["Store"]).append("Solid.create_store!")) or given(solid, ["create_store!"]), said: store, rewrite: None },
@@ -853,6 +857,15 @@ method_said = "an MCP request's method is a tag now (D-251), an Mcp.Method, with
 early_said : Str
 early_said = "a plugin's early path names its method as a tag now (D-256), a Server.Method: { method: Get, path: \"/__rocx/…\", under: [Dev], answer!: … } where it was method: \"GET\" (a Get answers HEAD too); \"*\", any method, is gone: give the path once for each method it answers"
 
+endpoint_said : Str
+endpoint_said = "an endpoint's method is a tag now (D-259), an Endpoint.Method: Endpoint.local(Post, \"/x\", handler), Endpoint.local_json(Get, …) and Endpoint.remote(Get, url) where it was \"POST\" or \"GET\" (Get, Post, Put, Patch, Delete, and Channel for a channel's, where it was \"CHANNEL\")"
+
+asked_said : Str
+asked_said = "Endpoint.channel_asked answers a tag now (D-259): Open, Check, Receive or Close, and None for a request nobody asked about, where it answered \"open\", \"check\", \"receive\", \"close\" or \"\": if Endpoint.channel_asked(request) == Check { … }"
+
+link_said : Str
+link_said = "a signed link's method is a tag now (D-259): Storage.signed_url!(bucket, key, { method: Put, expires_s: 600 }) where it was method: \"PUT\" (Get or Put)"
+
 forward_said : Str
 forward_said = "an upstream names its method as a tag now (D-256), a Server.Method: Server.forward({ method: Get, url, headers }, …) and a body's Forward({ method: Get, url, headers }) where it was method: \"GET\"; Server.method_of(text) reads one from text"
 
@@ -873,6 +886,9 @@ tags_loosely = |text, names| {
 		{ said: method_said, found: holds(calls(names.mcp, ["receive", "handle!"])) and holds(["method: \""]) },
 		{ said: early_said, found: !names.plugin.is_empty() and holds(["method: \""]) and holds(["under:"]) },
 		{ said: forward_said, found: (holds(calls(names.server, ["forward"])) or (!names.server.is_empty() and holds(["Forward("]))) and holds(["method: \""]) },
+		{ said: endpoint_said, found: holds(calls(names.endpoint, ["local", "local_json", "remote"])) },
+		{ said: asked_said, found: holds(calls(names.endpoint, ["channel_asked"])) and holds(["= \""]) },
+		{ said: link_said, found: holds(calls(names.storage, ["signed_url!"])) and holds(["method: \""]) },
 	]
 }
 
@@ -898,9 +914,13 @@ Tagged : { at : U64, said : Str, edits : List(Edit) }
 ## - an upstream's `method: "GET"` → `method: Get`, `Server.forward`'s or a body's `Forward`'s (in a
 ##   module that imports pf.Server), in the record it is given, or the one bound at a line's start
 ##   to the name it is given whole (`upstream = { … }`).
+## - `Endpoint.local`, `local_json` and `remote`'s method: `"POST"` → `Post`, `"CHANNEL"` → `Channel`;
+## - `Endpoint.channel_asked(request)` compared with a string: `== "check"` → `== Check`, `!= ""` →
+##   `!= None`;
+## - `Storage.signed_url!`'s `method: "PUT"` → `method: Put`.
 ## Only a string written in place is found, as a value of the old type: a name given whole may be a
 ## tag already. One that names no tag (`"spinner"`, `""` for a button's icon) is said, not moved.
-tag_findings : List(U8), List(U8), List({ kind : Str, from : U64, to : U64 }), Retired.Names -> List(Tagged)
+tag_findings : List(U8), List(U8), List(Transpile.Span), Retired.Names -> List(Tagged)
 tag_findings = |code, raw, spans, names| {
 	icon = |text| tag_named(icon_tags, text)
 	nav = |text|
@@ -919,6 +939,12 @@ tag_findings = |code, raw, spans, names| {
 			Some(tag) => Some(tag)
 			None => if (text.is_empty()) None else Some("Other(${Text.json_string(text)})")
 		}
+	# An endpoint's method (`Endpoint.Method`, D-259): an HTTP method's or a channel's.
+	endpoint_method = |text| tag_named(["GET", "POST", "PUT", "PATCH", "DELETE", "CHANNEL"].map(|verb| { old: verb, new: capitalized(verb.with_ascii_lowercased()) }), text)
+	# What the host asks of a channel's route (D-259), and `None` for a request nobody asked about.
+	asked = |text| tag_named(["open", "check", "receive", "close"].map(|name| { old: name, new: capitalized(name) }).append({ old: "", new: "None" }), text)
+	# A signed link's method (D-259), which `signed_url!` read in any case.
+	link = |text| tag_named(["GET", "PUT"].join_map(|verb| [{ old: verb, new: capitalized(verb.with_ascii_lowercased()) }, { old: verb.with_ascii_lowercased(), new: capitalized(verb.with_ascii_lowercased()) }]), text)
 	done = |text| tag_named([{ old: "created", new: "Created" }, { old: "saved", new: "Saved" }, { old: "unchanged", new: "Unchanged" }, { old: "deleted", new: "Deleted" }, { old: "", new: "Nothing" }], text)
 	# A component's attribute given a string (`name="retry"`), in markup.
 	marked = |components, attribute, said, tag|
@@ -989,6 +1015,28 @@ tag_findings = |code, raw, spans, names| {
 					Ok(arg) => literal(arg, call.at, said, tag)
 					Err(_) => []
 				},
+		)
+	# `Endpoint.channel_asked(request)` compared with a string written in place (`== "check"`).
+	asked_compared =
+		names.endpoint.join_map(
+			|named|
+				names_at(code, "${named}.channel_asked(").join_map(
+					|at|
+						match call_at(code, at + "${named}.channel_asked".to_utf8().len()) {
+							Some({ close, .. }) => {
+								operator = Text.skip_space(code, close + 1)
+								compares = (Text.at(code, operator) == '=' or Text.at(code, operator) == '!') and Text.at(code, operator + 1) == '='
+								quote = Text.skip_space(code, operator + 2)
+								if compares and Text.at(code, quote) == '"' {
+									end = Text.run_end(code, quote + 1, |b| b != '"')
+									literal({ from: quote, to: end + 1 }, at, asked_said, asked)
+								} else {
+									[]
+								}
+							}
+							None => []
+						},
+				),
 		)
 	# TablesView's `notice:`, which is `done:` now, whatever it is given.
 	tables_view = names.tables_view.first() ?? "TablesView"
@@ -1107,6 +1155,11 @@ tag_findings = |code, raw, spans, names| {
 		.concat(fielded(called(names.mcp, "handle!"), 1, "method:", method_said, method))
 		.concat(if (names.plugin.is_empty()) [] else early_methods)
 		.concat(forwarded)
+		.concat(argued(called(names.endpoint, "local"), 0, endpoint_said, endpoint_method))
+		.concat(argued(called(names.endpoint, "local_json"), 0, endpoint_said, endpoint_method))
+		.concat(argued(called(names.endpoint, "remote"), 0, endpoint_said, endpoint_method))
+		.concat(asked_compared)
+		.concat(fielded(called(names.storage, "signed_url!"), 2, "method:", link_said, link))
 }
 
 ## The icons packages/admin's `Look.Icon` names, each as its name was before it was a tag.
@@ -1156,20 +1209,30 @@ field_value = |code, arg, field|
 
 ## Whether the byte at `at` of a .rocx module is its markup's own (`spans`, `markup_of`'s), not a
 ## hole's or an attribute's code, nor Roc around the markup.
-in_markup : List({ kind : Str, from : U64, to : U64 }), U64 -> Bool
+in_markup : List(Transpile.Span), U64 -> Bool
 in_markup = |spans, at| {
-	var $inner = { kind: "", from: 0, to: 0 }
+	var $inner = None
 	for span in spans {
-		if span.from <= at and at < span.to and (span.from > $inner.from or $inner.kind.is_empty() or (span.from == $inner.from and span.to < $inner.to)) {
-			$inner = span
+		if span.from <= at and at < span.to {
+			inner =
+				match $inner {
+					Some(found) => span.from > found.from or (span.from == found.from and span.to < found.to)
+					None => Bool.True
+				}
+			if inner {
+				$inner = Some(span)
+			}
 		}
 	}
-	$inner.kind == "markup"
+	match $inner {
+		Some(found) => found.kind == Markup
+		None => Bool.False
+	}
 }
 
 ## Where each tag of the component `name` (`<Icon`) opens in a .rocx module's markup: where its name
 ## ends.
-tags_named : List(U8), List({ kind : Str, from : U64, to : U64 }), Str -> List(U64)
+tags_named : List(U8), List(Transpile.Span), Str -> List(U64)
 tags_named = |raw, spans, name| {
 	wanted = "<${name}".to_utf8()
 	var $found = []
@@ -1194,7 +1257,7 @@ tags_named = |raw, spans, name| {
 ## The attributes of the tag whose name ends at `from` in a .rocx module (`raw`; `spans`, its code
 ## in markup), up to the tag's end: each one's name, where it starts, and its value when that is a
 ## string (`Quoted`, inside its quotes).
-attributes_at : List(U8), List({ kind : Str, from : U64, to : U64 }), U64 -> List({ name : Str, at : U64, value : [Quoted({ from : U64, to : U64 }), Other] })
+attributes_at : List(U8), List(Transpile.Span), U64 -> List({ name : Str, at : U64, value : [Quoted({ from : U64, to : U64 }), Other] })
 attributes_at = |raw, spans, from| {
 	blank = |b| b == ' ' or b == '\t' or b == '\n' or b == '\r'
 	var $found = []
@@ -1228,9 +1291,9 @@ attributes_at = |raw, spans, from| {
 
 ## Where an attribute's or a hole's `{…}` whose `{` is at `at` ends, past its `}`: its code's span
 ## (`spans`), or the brackets' count when the transpiler gave none.
-past_braces : List(U8), List({ kind : Str, from : U64, to : U64 }), U64 -> U64
+past_braces : List(U8), List(Transpile.Span), U64 -> U64
 past_braces = |raw, spans, at|
-	match spans.find_first(|span| span.kind == "code" and span.from == at + 1) {
+	match spans.find_first(|span| span.kind == Code and span.from == at + 1) {
 		Ok(span) => span.to + 1
 		Err(_) =>
 			match close_of(raw, at) {
@@ -3486,6 +3549,25 @@ expect said_at("import pf.Server\n\nanswer = Server.response({ body: Forward({ m
 expect said_at("import Other\n\nanswer = { body: Forward({ method: \"GET\", url: u }) }\n", roc).is_empty()
 expect said_at("import pf.Server\n\nanswer = Server.response({ body: Forward({ method: Get, url: u, headers: [] }) })\n", roc).is_empty()
 expect said_at("import mcp.Mcp\n\nanswer = Mcp.handle!(server, { method: request.method, headers: h, body: b }, {})\n", roc) == []
+# An endpoint's method (D-259): Endpoint.local's, local_json's and remote's first argument.
+expect
+	Retired.fixed("import pf.Endpoint\n\nshout = Endpoint.local(\"POST\", \"/shout\", handler)\nnews = Endpoint.local(\n\t\"CHANNEL\",\n\t\"/news\",\n\thandler,\n)\nread = Endpoint.remote(\"GET\", \"/api/x\")\nodd = Endpoint.local_json(\"OPTIONS\", \"/y\", h)\n", roc, aims_all).text
+		== "import pf.Endpoint\n\nshout = Endpoint.local(Post, \"/shout\", handler)\nnews = Endpoint.local(\n\tChannel,\n\t\"/news\",\n\thandler,\n)\nread = Endpoint.remote(Get, \"/api/x\")\nodd = Endpoint.local_json(\"OPTIONS\", \"/y\", h)\n"
+expect said_at("import pf.Endpoint\n\nodd = Endpoint.local_json(\"OPTIONS\", \"/y\", h)\n", roc) == [(3, endpoint_said)]
+expect said_at("import pf.Endpoint\n\nshout = Endpoint.local(Post, \"/shout\", handler)\nread = Endpoint.remote(method, url)\n", roc).is_empty()
+expect said_at("import Endpoint\n\nshout = Endpoint.local(\"POST\", \"/shout\", handler)\n", roc).is_empty()
+# What the host asks of a channel's route (D-259), compared with a string written in place.
+expect
+	Retired.fixed("import pf.Endpoint\n\nx = if Endpoint.channel_asked(request) == \"check\" { beat!() } else {}\ny = Endpoint.channel_asked(request) != \"\"\nz = Endpoint.channel_asked(request)==\"close\"\n", roc, aims_all).text
+		== "import pf.Endpoint\n\nx = if Endpoint.channel_asked(request) == Check { beat!() } else {}\ny = Endpoint.channel_asked(request) != None\nz = Endpoint.channel_asked(request)==Close\n"
+expect said_at("import pf.Endpoint\n\nx = Endpoint.channel_asked(request) == \"beat\"\n", roc) == [(3, asked_said)]
+expect said_at("import pf.Endpoint\n\nx = Endpoint.channel_asked(request) == Check\ny = when(Endpoint.channel_asked(request), \"close\")\n", roc).is_empty()
+# A signed link's method (D-259), in Storage.signed_url!'s record.
+expect
+	Retired.fixed("import storage.Storage\n\nup = Storage.signed_url!(bucket, key, { method: \"PUT\", expires_s: 600 })\ndown = Storage.signed_url!(bucket, key, { method: \"get\", expires_s: 60, at: \"/files\" })\n", roc, aims_all).text
+		== "import storage.Storage\n\nup = Storage.signed_url!(bucket, key, { method: Put, expires_s: 600 })\ndown = Storage.signed_url!(bucket, key, { method: Get, expires_s: 60, at: \"/files\" })\n"
+expect said_at("import storage.Storage\n\nx = Storage.signed_url!(bucket, key, { method: \"DELETE\", expires_s: 60 })\n", roc) == [(3, link_said)]
+expect said_at("import storage.Storage\n\nx = Storage.signed_url!(bucket, key, { method: Put, expires_s: 60 })\ny = { method: \"PUT\" }\n", roc).is_empty()
 # A list untrack! answers, given to LiveForm.filled!.
 expect fix("live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [(\"title\", task!().title)]))\n") == "live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [{ name: \"title\", value: task!().title }]))\n"
 # Catalog.new with its pairs on the lines below it.

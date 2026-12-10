@@ -37,7 +37,7 @@
 			"segments = ",
 			"method = ",
 			"wants_html = ",
-			"if (Endpoint.channel_asked(request) != \"\")",
+			"if (Endpoint.channel_asked(request) != None)",
 			"Routes.channel!(segments, request, context)",
 			"} else if (segments == [\"api\", \"facts\"])",
 			"params = {}",

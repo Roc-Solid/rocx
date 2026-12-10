@@ -40,10 +40,10 @@ Storage := [].{
 	## An object's size in bytes, its content type, and its ETag (without its quotes).
 	Info : { size : U64, content_type : Str, etag : Str }
 
-	## A signed URL's request: its `method` (`GET` or `PUT`), how long it is good for (`expires_s`,
+	## A signed URL's request: its `method` (`Get` or `Put`), how long it is good for (`expires_s`,
 	## 1 to 604,800: a week), and, for a `file:` or `memory:` bucket, the path of the app's route
 	## that answers it (`at`: `/_storage` unless the route file is elsewhere). S3 answers its own.
-	LinkOpts := { method : Str, expires_s : U64, at : Str ?? "/_storage" }
+	LinkOpts := { method : [Get, Put], expires_s : U64, at : Str ?? "/_storage" }
 
 	## The bucket the URL `url` names (above). `StorageErr` says what is wrong with it (an empty one
 	## too: no storage). Nothing is asked of it yet: `check!` asks.
@@ -223,16 +223,16 @@ Storage := [].{
 				}
 		}
 
-	## A URL anyone may use, until `expires_s` seconds from now, to make the request `method` (`GET`
-	## or `PUT`) of the object `key`. On S3 it is S3's (presigned: only the host is signed, so a PUT
+	## A URL anyone may use, until `expires_s` seconds from now, to make the request `method` (`Get`
+	## or `Put`) of the object `key`. On S3 it is S3's (presigned: only the host is signed, so a PUT
 	## may send any content type). On `file:` and `memory:` it is the app's, at its public URL and
 	## the path `at` (`/_storage` unless said: the app's route file there answers it, with
 	## `signed_route!`): its key, its expiry and an HMAC-SHA256 of them with the bucket's secret. A
 	## PUT there is a request's body, 16 MiB at most unless the server's `--max-body` says more.
 	## `BadExpiry` unless `expires_s` is 1 to 604,800 (a week).
 	##
-	##     Storage.signed_url!(bucket, "avatars/7", { method: "PUT", expires_s: 600 })
-	##     Storage.signed_url!(bucket, "avatars/7", { method: "GET", expires_s: 600, at: "/files/signed" })
+	##     Storage.signed_url!(bucket, "avatars/7", { method: Put, expires_s: 600 })
+	##     Storage.signed_url!(bucket, "avatars/7", { method: Get, expires_s: 600, at: "/files/signed" })
 	signed_url! : Bucket, Str, LinkOpts => Try(Str, [BadExpiry, StorageErr(Str)])
 	signed_url! = |bucket, key, opts|
 		match bucket {
@@ -243,7 +243,7 @@ Storage := [].{
 				} else {
 					located(key)?
 					expires = Time.now_millis!() // 1000 + opts.expires_s.to_i64_wrap()
-					method = opts.method.with_ascii_uppercased()
+					method = S3.link_method(opts.method)
 					signature = signed(secret!(kept), method, key, expires)
 					Ok("${Env.public_url!()}${opts.at}?method=${method}&key=${escaped(key)}&expires=${expires.to_str()}&signature=${signature}")
 				}

@@ -1499,7 +1499,7 @@ test("endpoint reads: what the demos read as the pages render is an endpoint's G
 
 test("the browser's app is built from a copy of the site in which an endpoint is its method and URL", { skip }, () => {
 	const api = readFileSync(join(out, "client", "Generated", "Api.roc"), "utf8");
-	assert.match(api, /^\tget_echo_message = \|params\| Endpoint\.remote\("GET", "\/api\/echo\/\$\{Server\.encode_segment\(params\.message\)\}"\)$/m);
+	assert.match(api, /^\tget_echo_message = \|params\| Endpoint\.remote\(Get, "\/api\/echo\/\$\{Server\.encode_segment\(params\.message\)\}"\)$/m);
 	assert.doesNotMatch(api, /^import (Api|Calls|Members)\w*Server$/m, "what the handlers do is gone");
 	assert.doesNotMatch(readFileSync(join(dir, "rocx", "app.wasm")).toString("latin1"), /Echo: \$/, "and isn't in the wasm");
 });

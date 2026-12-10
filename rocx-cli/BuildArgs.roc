@@ -9,6 +9,7 @@
 ##   <file.tar>` and `<dir> --static <out>` are `--out`'s; `--client`, `--dev` and several
 ##   directories are `rocx generate`'s.
 import Fs
+import Hosts
 import Image
 import Release
 import Static
@@ -38,7 +39,7 @@ BuildArgs := [].{
 		}
 		var $dirs = []
 		var $out = ""
-		var $target = ""
+		var $target = None
 		var $opt = ""
 		var $tag = ""
 		var $base = "/"
@@ -67,13 +68,16 @@ BuildArgs := [].{
 					if static {
 						return not_here
 					}
-					if image and value != "arm64musl" and value != "x64musl" {
+					found = Hosts.target_of(value)
+					if image and !(found.map_ok(Hosts.is_musl) ?? Bool.False) {
 						return Err(Usage("rocx build --image --target: arm64musl or x64musl (a container is Linux), not ${value}"))
 					}
-					if !Release.known_targets.contains(value) {
-						return Err(Usage("rocx build --target: one of ${Str.join_with(Release.known_targets, ", ")}, not ${value}"))
+					match found {
+						Ok(target) => {
+							$target = Some(target)
+						}
+						Err(Unknown) => return Err(Usage("rocx build --target: one of ${Str.join_with(Hosts.all_targets.map(Hosts.target_name), ", ")}, not ${value}"))
 					}
-					$target = value
 				} else if word == "--opt" {
 					if static {
 						return not_here
@@ -142,11 +146,11 @@ BuildArgs := [].{
 		}
 }
 
-expect BuildArgs.read([], "/w") == Ok(Release({ dir: "/w", out: "/w/dist", target: "", opt: "" }))
-expect BuildArgs.read(["app", "--target", "arm64musl", "--opt", "dev"], "/w") == Ok(Release({ dir: "/w/app", out: "/w/app/dist", target: "arm64musl", opt: "dev" }))
-expect BuildArgs.read(["--out", "out"], "/w") == Ok(Release({ dir: "/w", out: "/w/out", target: "", opt: "" }))
-expect BuildArgs.read(["--image"], "/w/Acme Notes") == Ok(Image({ dir: "/w/Acme Notes", file: "/w/Acme Notes/acmenotes.tar", tag: "acmenotes:latest", target: "", opt: "" }))
-expect BuildArgs.read(["app", "--image", "--out", "build/app.tar", "--tag", "ghcr.io/x/app", "--target", "x64musl"], "/w") == Ok(Image({ dir: "/w/app", file: "/w/build/app.tar", tag: "ghcr.io/x/app:latest", target: "x64musl", opt: "" }))
+expect BuildArgs.read([], "/w") == Ok(Release({ dir: "/w", out: "/w/dist", target: None, opt: "" }))
+expect BuildArgs.read(["app", "--target", "arm64musl", "--opt", "dev"], "/w") == Ok(Release({ dir: "/w/app", out: "/w/app/dist", target: Some(Arm64Musl), opt: "dev" }))
+expect BuildArgs.read(["--out", "out"], "/w") == Ok(Release({ dir: "/w", out: "/w/out", target: None, opt: "" }))
+expect BuildArgs.read(["--image"], "/w/Acme Notes") == Ok(Image({ dir: "/w/Acme Notes", file: "/w/Acme Notes/acmenotes.tar", tag: "acmenotes:latest", target: None, opt: "" }))
+expect BuildArgs.read(["app", "--image", "--out", "build/app.tar", "--tag", "ghcr.io/x/app", "--target", "x64musl"], "/w") == Ok(Image({ dir: "/w/app", file: "/w/build/app.tar", tag: "ghcr.io/x/app:latest", target: Some(X64Musl), opt: "" }))
 expect BuildArgs.read(["--static", "site", "--out", "site/dist", "--base", "/docs/", "--route", "/a.json", "--built", "b", "--", "--context-file", "c.txt"], "/w") == Ok(Static({ dir: "/w/site", out: "/w/site/dist", base: "/docs/", routes: ["/a.json"], built: Some("/w/b"), flags: ["--context-file", "c.txt"] }))
 expect BuildArgs.read(["app", "--static"], "/w") == Ok(Static({ dir: "/w/app", out: "/w/app/dist", base: "/", routes: [], built: None, flags: [] }))
 expect {

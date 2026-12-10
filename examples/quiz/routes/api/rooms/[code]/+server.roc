@@ -21,7 +21,7 @@ channel! = |{ request, params, context }|
 	match Rooms.look!(params.code, context.visitor).view.stage {
 		Vacant => Err(NotFound)
 		_ => {
-			if Endpoint.channel_asked(request) == "check" {
+			if Endpoint.channel_asked(request) == Check {
 				Rooms.beat.tell!(params.code, { visitor: context.visitor, tab: Server.header(request, "x-rocx-tab") ?? "" })
 			}
 			Ok(Channel.allow(context.visitor))

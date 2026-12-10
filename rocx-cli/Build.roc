@@ -348,7 +348,7 @@ Build := [].{
 			}
 		# A directory's middleware is the server's alone: nothing the browser builds reaches it, so it
 		# isn't transpiled again for the browser's copy (which has the server's). Nor is a mount.
-		browser_too = how.client and each.entry.kind != "middleware" and each.entry.kind != "mount"
+		browser_too = how.client and each.entry.kind != Middleware and each.entry.kind != Mount
 		copies =
 			match copy_of(Bool.False) {
 				Err(problem) => Err(problem)
@@ -835,7 +835,7 @@ Build := [].{
 		Problem.unique(
 			uses
 				.keep_if(|each| each.target == named)
-				.map(|each| Problem.error(Path(Fs.join([dir, "routes"].concat(each.file.split_on("/")))), Line(each.at), "${each.method}'s type ${each.type} ${reaches(each.alias)}, which only the server has. The browser's copy of Generated/Api, the app's contract (D-037), imports the modules a route's types name, so the browser's build can't compile it: move the type into a module that doesn't import ${server_module}, and name it from there")),
+				.map(|each| Problem.error(Path(Fs.join([dir, "routes"].concat(each.file.split_on("/")))), Line(each.at), "${Routes.handled_name(each.method)}'s type ${each.type} ${reaches(each.alias)}, which only the server has. The browser's copy of Generated/Api, the app's contract (D-037), imports the modules a route's types name, so the browser's build can't compile it: move the type into a module that doesn't import ${server_module}, and name it from there")),
 		)
 	}
 
@@ -891,7 +891,7 @@ Build := [].{
 						way = Str.join_with($chain.append("Generated/Api").map(|written| "imports ${written}"), ", which ")
 						for each in uses.keep_if(|use| use.target == target) {
 							named = Build.qualified_in(each.type, each.alias)
-							$problems = $problems.append(Problem.error(Path(at.file), Line(at.line), "${module_file} ${way}, and Generated/Api imports ${module_file} for routes/${each.file}'s ${each.method}, whose type ${each.type} names ${named}: a cycle, which Roc refuses. Move ${named} into a module of its own that doesn't import Generated/Api, and name it from there"))
+							$problems = $problems.append(Problem.error(Path(at.file), Line(at.line), "${module_file} ${way}, and Generated/Api imports ${module_file} for routes/${each.file}'s ${Routes.handled_name(each.method)}, whose type ${each.type} names ${named}: a cycle, which Roc refuses. Move ${named} into a module of its own that doesn't import Generated/Api, and name it from there"))
 						}
 					}
 				}
@@ -1087,7 +1087,7 @@ Build := [].{
 
 	## A +server file (`file`) that answers nothing.
 	answers_nothing : Str -> Problem
-	answers_nothing = |file| Problem.error(Path(file), Whole, "a +server answers methods: define one of ${Str.join_with(Routes.method_names, ", ")}, or respond!, or a channel (channel!)")
+	answers_nothing = |file| Problem.error(Path(file), Whole, "a +server answers methods: define one of ${Str.join_with(Routes.answerable.map(Routes.handled_name), ", ")}, or respond!, or a channel (channel!)")
 
 	## What the route files' checks find across them (Routes), each at its file under `routes/`.
 	route_problems : Routes.Table, List(Routes.Source) -> List(Problem)
@@ -1902,7 +1902,7 @@ expect {
 # component is copied under Generated/<package>/, the server's alone, pointed at the package's file.
 expect {
 	how = { cwd: "/app", dir: "/app", pkgs: [], contexts: [], views: [], client: Bool.True, dev: Bool.False, release: Bool.False }
-	page = { path: "/app/routes/+page.rocx", entry: { file: "+page.rocx", kind: "page", parts: [], dirs: [], module_name: "Route_RootPage", name: "root" }, out: "/app/Generated/Route_RootPage.roc", module_path: "Generated/Route_RootPage", tree: None }
+	page = { path: "/app/routes/+page.rocx", entry: { file: "+page.rocx", kind: Page, parts: [], dirs: [], module_name: "Route_RootPage", name: "root" }, out: "/app/Generated/Route_RootPage.roc", module_path: "Generated/Route_RootPage", tree: None }
 	units = [
 		{ path: page.path, out: page.out, kind: Route(page), read: Read("import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n") },
 		{ path: "/ui/Badge.rocx", out: "/app/Generated/ui/Badge.roc", kind: Package({ name: "ui", own: "ui" }), read: Read("x = 1\n") },

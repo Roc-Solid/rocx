@@ -59,7 +59,7 @@ App := [].{
 			Trace.set!([{ name: "http.route", value: Text(request.route) }])
 			# The end of a channel's subscription, as the host tells it: its route's `on_close!`, outside
 			# the middleware (a subscriber refused at a beat ends too).
-			if (Endpoint.channel_asked(request) == "close") {
+			if (Endpoint.channel_asked(request) == Close) {
 				Routes.closed!(request)
 			} else {
 				# The app's routes, behind its middleware (routes/+middleware.roc, D-103): every URL is one (D-116).

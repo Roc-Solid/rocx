@@ -249,7 +249,7 @@ Samples := [].{
 	## A link the browser uploads a file with itself, for an hour: to S3, which the app's server never
 	## sees; or to the app, the storage plugin's (`file:`, `memory:`).
 	upload_link! : Str => Try(Str, [BadExpiry, StorageErr(Str)])
-	upload_link! = |key| Storage.signed_url!(Samples.files!()?, key, { method: "PUT", expires_s: 3600 })
+	upload_link! = |key| Storage.signed_url!(Samples.files!()?, key, { method: Put, expires_s: 3600 })
 
 	## A video in parts, as a browser sends a large file: started, each part sent (5 MiB or more,
 	## but the last, for S3), then finished, the parts put together.

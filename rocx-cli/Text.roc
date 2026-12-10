@@ -239,7 +239,7 @@ Text := [].{
 	## `markup` (spans of a .rocx file's markup, `Transpile.code_spans`'s, whose `code` spans inside are
 	## code) a space, with quotes and newlines kept, so a byte's offset, column and line are as in
 	## `bytes`. A string's `${…}` is code.
-	blank_code : List(U8), List({ kind : Str, from : U64, to : U64 }) -> List(U8)
+	blank_code : List(U8), List({ kind : [Markup, Style, Story, Variant, Code], from : U64, to : U64 }) -> List(U8)
 	blank_code = |bytes, markup| {
 		n = bytes.len()
 		# Outer before inner.
@@ -270,7 +270,7 @@ Text := [].{
 			$within = $within.drop_if(|span| span.to <= here)
 			in_markup =
 				match $within.last() {
-					Ok(span) => span.kind != "code"
+					Ok(span) => span.kind != Code
 					Err(_) => Bool.False
 				}
 			state = $in.last() ?? Code(0)

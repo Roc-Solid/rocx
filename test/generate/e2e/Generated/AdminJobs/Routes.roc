@@ -18,7 +18,7 @@ Routes := [].{
 		method = if (request.method == Head) Get else request.method
 		wants_html = (Server.header(request, "accept") ?? "").contains("text/html")
 		wants_events = (Server.header(request, "accept") ?? "").contains("text/event-stream")
-		if (Endpoint.channel_asked(request) != "") {
+		if (Endpoint.channel_asked(request) != None) {
 			Routes.text(404, "no channel at ${request.path}")
 		} else if (Server.asks_page(request) and Routes.not_page(request.path)) {
 			Server.not_a_page
@@ -100,15 +100,13 @@ Routes := [].{
 	page_routes : List(Str)
 	page_routes = ["/admin/jobs"]
 
-	## The app's routes, each a method and a path (`*`: any), and the file it is in: what the server
-	## checks plugins' files at the root against when it starts (`program.routes`).
-	claims : List({ method : Str, path : Str, file : Str })
+	## The app's paths, each with the file that answers it: what the server checks plugins' files
+	## at the root against when it starts (`program.routes`).
+	claims : List({ path : Str, file : Str })
 	claims = [
-		{ method: "GET", path: "/admin/jobs", file: "routes/+page.rocx" },
-		{ method: "GET", path: "/admin/jobs/api", file: "routes/api/+server.roc" },
-		{ method: "POST", path: "/admin/jobs/api", file: "routes/api/+server.roc" },
-		{ method: "GET", path: "/admin/jobs/api", file: "routes/api/+server.roc" },
-		{ method: "GET", path: "/admin/jobs/api/jobs/[id]", file: "routes/api/jobs/[id]/+server.roc" },
+		{ path: "/admin/jobs", file: "routes/+page.rocx" },
+		{ path: "/admin/jobs/api", file: "routes/api/+server.roc" },
+		{ path: "/admin/jobs/api/jobs/[id]", file: "routes/api/jobs/[id]/+server.roc" },
 	]
 
 	## A channel's subscription has ended, as the host tells it (`x-rocx-channel: close`): its route's

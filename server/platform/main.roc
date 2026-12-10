@@ -69,7 +69,7 @@ platform ""
 			migrations : List({ name : Str, sql : Str }),
 			actors : List({ kind : Str, method : Str, lane : [Normal, Urgent], run! : app_context, Str, Str, Str => Try({ state : Str, reply : Str }, Str) }),
 			plugins : List(Plugin.Running(app_context)),
-			routes : List({ method : Str, path : Str, file : Str }),
+			routes : List({ path : Str, file : Str }),
 		}
 	}
 	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Test, Time, Title, Trace, Transition, Variants, Wasm]

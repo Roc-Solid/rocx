@@ -275,7 +275,7 @@ get! : { request : Server.Request, params : { board : Str }, context : Middlewar
 
 # Generated/Api.roc, the contract: the same in the browser's copy; any module may import it
 get_b_board : { board : Str } -> Endpoint(context, {}, Board.Data)
-get_b_board = |params| Endpoint.remote("GET", "/api/b/${Server.encode_segment(params.board)}")
+get_b_board = |params| Endpoint.remote(Get, "/api/b/${Server.encode_segment(params.board)}")
 
 # Generated/Handlers.roc, the server's alone: what Routes answers with
 get_b_board = |params| Endpoint.bind(Api.get_b_board(params), |request, context, {}| Route_MembersApiBBoardServer.get!({ request, params, context }))
@@ -290,7 +290,10 @@ sent = Api.get_b_board({ board: "launch" }).send!({})      # Try(Board.Data, Ser
 annotation gives (its params, its body, its answer; a channel's `Channel(who, message, said)`;
 what `events!` streams). Its context type is left open. It imports the modules those types name,
 and no route file. So a store module, a job, an actor or another route can import it and call
-`Api.channel_b_board({ board }).publish!(news)` with full types.
+`Api.channel_b_board({ board }).publish!(news)` with full types. Its method is an `Endpoint.Method`: `Get`,
+`Post`, `Put`, `Patch` or `Delete`, and `Channel` for a channel's (an `events!` is a `Get`). An
+endpoint of the app's own outside the routes (a test's) is made the same way:
+`Endpoint.local(Post, "/shout", |request, context, said| Ok(said))`.
 
 Each endpoint is named by its method and its path's parts, a leading `api/` left out (D-215):
 `get_b_board` for `get!` in `routes/(members)/api/b/[board]/`, `post_tasks_toggle` for `post!` in
@@ -328,7 +331,7 @@ Params : { id : I64 }
 
 # Generated/Api.roc
 get_monitors_id : { id : I64 } -> Endpoint(context, {}, Report.Detail)
-get_monitors_id = |params| Endpoint.remote("GET", "/api/monitors/${Server.encode_param(params.id)}")
+get_monitors_id = |params| Endpoint.remote(Get, "/api/monitors/${Server.encode_param(params.id)}")
 ```
 
 **`Generated/Handlers`** binds each contract to its handler with `Endpoint.bind`, so the compiler
@@ -887,7 +890,7 @@ post! : { request : Server.Request, params : {}, context : c, body : Signup.Acco
 post! = |{ body, .. }| Ok({ welcome: "Welcome, ${body.name}" })
 ```
 
-`Generated/Api` makes the contract `Endpoint.checked(Endpoint.remote("POST", "/signup"),
+`Generated/Api` makes the contract `Endpoint.checked(Endpoint.remote(Post, "/signup"),
 Signup.form)` (in both copies, importing `Signup`, so the platform never depends on packages/forms),
 and then:
 
@@ -1424,7 +1427,9 @@ runs only briefly, one call at a time, for a check or a hook.
   an id of its own), and waits up to 10 s for its `on_close!`s before running its own checks. So a
   tab's hooks come in order: an old subscription's end before a new one's start.
 - **Headers.** The host drops `x-rocx-channel` and `x-rocx-tab` from every request it is sent, so
-  only the host can ask these questions.
+  only the host can ask these questions. A route reads which one it is asked with
+  `Endpoint.channel_asked(request)`: `Open`, `Check` (a beat), `Receive`, `Close`, or `None` for any
+  other request (`if Endpoint.channel_asked(request) == Check { … }`).
 - **Middleware.** `/rocx/live` never reaches the app's middleware, so an auth middleware has nothing
   to let through. Each channel's check runs behind its own directories' middleware instead.
 - **Limits.** A stream carries at most 64 channels; a post at most 256 items and 1 MiB.

@@ -205,26 +205,66 @@ Hosts := [].{
 		}
 	}
 
-	## Roc's name for this machine's target: `arm64mac`, `x64mac`, `arm64musl`, `x64musl`.
-	native_target! : () => Str
+	## One of Roc's targets a server or rocx is built for: a Mac's, or Linux's (musl, a static
+	## executable).
+	Target : [Arm64Mac, X64Mac, Arm64Musl, X64Musl]
+
+	## The targets, in the order a message lists them.
+	all_targets : List(Target)
+	all_targets = [Arm64Mac, X64Mac, Arm64Musl, X64Musl]
+
+	## A target as Roc names it (`arm64mac`): `roc build --target`'s, a platform's `targets/<name>/`.
+	target_name : Target -> Str
+	target_name = |target|
+		match target {
+			Arm64Mac => "arm64mac"
+			X64Mac => "x64mac"
+			Arm64Musl => "arm64musl"
+			X64Musl => "x64musl"
+		}
+
+	## A target from the command line (`--target arm64musl`), or `Unknown`.
+	target_of : Str -> Try(Target, [Unknown])
+	target_of = |named|
+		match Hosts.all_targets.find_first(|target| Hosts.target_name(target) == named) {
+			Ok(target) => Ok(target)
+			Err(_) => Err(Unknown)
+		}
+
+	## Whether a target is Linux's, whose executables are static (musl), with a C runtime beside the
+	## host.
+	is_musl : Target -> Bool
+	is_musl = |target|
+		match target {
+			Arm64Musl | X64Musl => Bool.True
+			Arm64Mac | X64Mac => Bool.False
+		}
+
+	## This machine's target.
+	native_target! : () => Target
 	native_target! = || {
 		said =
 			match Cmd.new("uname").args(["-sm"]).output!() {
 				Ok(ran) => ran.stdout
 				Err(_) => ""
 			}
-		arch = if (said.contains("arm64") or said.contains("aarch64")) "arm64" else "x64"
-		if (said.starts_with("Darwin")) "${arch}mac" else "${arch}musl"
+		arm = said.contains("arm64") or said.contains("aarch64")
+		match (said.starts_with("Darwin"), arm) {
+			(Bool.True, Bool.True) => Arm64Mac
+			(Bool.True, Bool.False) => X64Mac
+			(Bool.False, Bool.True) => Arm64Musl
+			(Bool.False, Bool.False) => X64Musl
+		}
 	}
 
 	## Rust's name for one of Roc's targets.
-	rust_target : Str -> Str
+	rust_target : Target -> Str
 	rust_target = |target|
 		match target {
-			"arm64mac" => "aarch64-apple-darwin"
-			"x64mac" => "x86_64-apple-darwin"
-			"arm64musl" => "aarch64-unknown-linux-musl"
-			_ => "x86_64-unknown-linux-musl"
+			Arm64Mac => "aarch64-apple-darwin"
+			X64Mac => "x86_64-apple-darwin"
+			Arm64Musl => "aarch64-unknown-linux-musl"
+			X64Musl => "x86_64-unknown-linux-musl"
 		}
 
 	## Zig: an installed version's own (`bin/zig`, the linker a release carries for an app's browser
@@ -351,21 +391,21 @@ Hosts := [].{
 	##
 	## An installed version has no host's Rust (`server/host`), only the libraries built for it: those
 	## are linked as they are, and a target it has none for is an error.
-	server_host! : Str, Str => Try({}, [Failed(Str)])
+	server_host! : Str, Target => Try({}, [Failed(Str)])
 	server_host! = |rocx, target| {
 		host_dir = Fs.join([rocx, "server", "host"])
 		if !File.is_dir!(host_dir) {
-			library = Fs.join([rocx, "server", "platform", "targets", target, "libhost.a"])
+			library = Fs.join([rocx, "server", "platform", "targets", Hosts.target_name(target), "libhost.a"])
 			if File.exists!(library) {
 				return Ok({})
 			}
 			built = Fs.entries!(Fs.join([rocx, "server", "platform", "targets"]))
-			return Err(Failed("no server host for ${target} in ${rocx}: this version of rocx has ${if (built.is_empty()) "none" else Str.join_with(built, ", ")}"))
+			return Err(Failed("no server host for ${Hosts.target_name(target)} in ${rocx}: this version of rocx has ${if (built.is_empty()) "none" else Str.join_with(built, ", ")}"))
 		}
 		Hosts.sync_shared!(rocx)
 		triple = Hosts.rust_target(target)
-		musl = target.ends_with("musl")
-		dir = Fs.join([rocx, "server", "platform", "targets", target])
+		musl = Hosts.is_musl(target)
+		dir = Fs.join([rocx, "server", "platform", "targets", Hosts.target_name(target)])
 		# Nothing under server/host, or the engine it renders with (engine/, D-158), newer
 		# than the library Roc links: cargo would do nothing, and takes a tenth of a second to say so,
 		# on every build.
@@ -421,10 +461,10 @@ Hosts := [].{
 	## `cargo build --release --target <target's triple>` in a host's crate (`host_dir`: server/host,
 	## cli/host), with `args` after it; for a musl target, its C compiled by Zig and Rust's target
 	## added first.
-	cargo_host! : Str, Str, Str, List(Str) => Try({}, [Failed(Str)])
+	cargo_host! : Str, Str, Target, List(Str) => Try({}, [Failed(Str)])
 	cargo_host! = |rocx, host_dir, target, args| {
 		triple = Hosts.rust_target(target)
-		musl = target.ends_with("musl")
+		musl = Hosts.is_musl(target)
 		var $cargo = Hosts.rust_env!(Cmd.new("cargo").args(["build", "--release", "--target", triple].concat(args)).cwd(host_dir), rocx, musl)
 		if musl {
 			zig = Hosts.zig_tools!(rocx, triple)?
@@ -505,22 +545,76 @@ Hosts := [].{
 	release_profile : List(Str)
 	release_profile = ["--config", "profile.release.lto=\"fat\"", "--config", "profile.release.codegen-units=1"]
 
-	## The database engines a server's host can have besides SQLite, which every host has: server/host's
-	## cargo features (D-104). `rocx dev`'s host, the tests' and an installed version's have both.
-	all_engines : List(Str)
-	all_engines = ["postgres", "turso"]
+	## What a server's host can have beyond what every host has, server/host's cargo features: the
+	## database engines besides SQLite (D-104), what makes photos' copies (`Images`, D-125) and what
+	## runs other apps' server halves (`Wasm`, D-184).
+	Feature : [Postgres, Turso, Images, Wasm]
 
-	## Whether a release whose host needs `features` (engines, `images`, `wasm`) links the full host,
-	## which has them all: when it needs every engine and wasm; `images` comes with it either way.
-	full_host : List(Str) -> Bool
-	full_host = |features| Hosts.all_engines.all(|engine| features.contains(engine)) and features.contains("wasm")
+	## A feature as cargo names it (`postgres`), and a host's variant's directory.
+	feature_name : Feature -> Str
+	feature_name = |feature|
+		match feature {
+			Postgres => "postgres"
+			Turso => "turso"
+			Images => "images"
+			Wasm => "wasm"
+		}
+
+	## A feature from the command line (`--engines postgres,turso`), or `Unknown`.
+	feature_of : Str -> Try(Feature, [Unknown])
+	feature_of = |named|
+		match [Postgres, Turso, Images, Wasm].find_first(|feature| Hosts.feature_name(feature) == named) {
+			Ok(feature) => Ok(feature)
+			Err(_) => Err(Unknown)
+		}
+
+	## The features `--engines` names (`postgres,turso`; `sqlite`, none), or the first it doesn't know.
+	features_of : Str -> Try(List(Feature), [Unknown(Str)])
+	features_of = |given| {
+		if given == "sqlite" {
+			return Ok([])
+		}
+		var $found = []
+		for named in given.split_on(",") {
+			match Hosts.feature_of(named) {
+				Ok(feature) => {
+					$found = $found.append(feature)
+				}
+				Err(Unknown) => return Err(Unknown(named))
+			}
+		}
+		Ok($found)
+	}
+
+	## Whether a feature is a database engine (`Postgres`, `Turso`).
+	is_engine : Feature -> Bool
+	is_engine = |feature|
+		match feature {
+			Postgres | Turso => Bool.True
+			Images | Wasm => Bool.False
+		}
+
+	## The database engines a server's host can have besides SQLite, which every host has (D-104).
+	## `rocx dev`'s host, the tests' and an installed version's have both.
+	all_engines : List(Feature)
+	all_engines = [Postgres, Turso]
+
+	## The name of a host with `features` alone (`postgres-wasm`; `sqlite`, none): its target
+	## directory's, and its directory in an installed version's bundle.
+	variant_of : List(Feature) -> Str
+	variant_of = |features| if (features.is_empty()) "sqlite" else Str.join_with(features.map(Hosts.feature_name), "-")
+
+	## Whether a release whose host needs `features` links the full host, which has them all: when it
+	## needs every engine and wasm; `Images` comes with it either way.
+	full_host : List(Feature) -> Bool
+	full_host = |features| Hosts.all_engines.all(|engine| features.contains(engine)) and features.contains(Wasm)
 
 	## The engines a release of the app whose main.roc is `text` needs (D-104): none for
 	## `database: Sqlite(…)` or an `App.program({ … })` that names none (its default, D-105; SQLite is
 	## in every host), Turso's for `database: Turso(…)`, Postgres's for `database: Postgres`; all of
 	## them when the program names its database some other way (a value, a call), names two, or is
 	## given its record from elsewhere (`App.program(config)`). Comment lines don't count.
-	engines_of : Str -> List(Str)
+	engines_of : Str -> List(Feature)
 	engines_of = |text| {
 		var $named = []
 		for line in Text.lines(text) {
@@ -536,9 +630,9 @@ Hosts := [].{
 						if value.starts_with("Sqlite(") {
 							[]
 						} else if value.starts_with("Turso(") {
-							["turso"]
+							[Turso]
 						} else if value == "Postgres" or value == "Postgres," or value.starts_with("Postgres ") or value.starts_with("Postgres,") {
-							["postgres"]
+							[Postgres]
 						} else {
 							Hosts.all_engines
 						}
@@ -563,12 +657,12 @@ Hosts := [].{
 	## server/platform/engines/<variant>/<target>/), for `roc build --replace-dep` to put in the
 	## platform's place. The platform's own targets/ stay as they are, so a `rocx dev` or a test
 	## linking against them meanwhile is unaffected. `stage` is `stage_for`'s.
-	release_platform! : Str, Str, List(Str), Str => Try({ main : Str, engines : List(Str) }, [Failed(Str)])
+	release_platform! : Str, Target, List(Feature), Str => Try({ main : Str, engines : List(Feature) }, [Failed(Str)])
 	release_platform! = |rocx, target, engines, stage| {
 		modules = Fs.join([rocx, "server", "platform"])
 		host_dir = Fs.join([rocx, "server", "host"])
 		full = { main: Fs.join([modules, "main.roc"]), engines: Hosts.all_engines }
-		# `engines` may name `images` (D-125: an app that writes enhanced:src) and `wasm` (D-184: an app
+		# `engines` may name `Images` (D-125: an app that writes enhanced:src) and `Wasm` (D-184: an app
 		# that imports Wasm), which the full host has; one that names every engine but not wasm gets a
 		# host of its own, without wasmtime.
 		if Hosts.full_host(engines) {
@@ -576,26 +670,26 @@ Hosts := [].{
 			return Ok(full)
 		}
 		triple = Hosts.rust_target(target)
-		variant = if (engines.is_empty()) "sqlite" else Str.join_with(engines, "-")
-		inputs = Fs.join([stage, "targets", target])
+		variant = Hosts.variant_of(engines)
+		inputs = Fs.join([stage, "targets", Hosts.target_name(target)])
 		if !File.is_dir!(host_dir) {
 			# An installed version: the host its bundle carries for these engines (release/pack.sh, a
 			# Linux target's SQLite alone or with Postgres), else its full one (a Turso app's: Turso's
 			# alone is barely smaller).
-			prebuilt = Fs.join([modules, "engines", variant, target, "libhost.a"])
+			prebuilt = Fs.join([modules, "engines", variant, Hosts.target_name(target), "libhost.a"])
 			if !File.exists!(prebuilt) {
 				Hosts.server_host!(rocx, target)?
 				return Ok(full)
 			}
 			Hosts.staged!(modules, stage, inputs, prebuilt)?
 			for file in ["rcrt1.o", "libunwind.a", "libc.a"] {
-				Hosts.copy_if_changed!(Fs.join([modules, "targets", target, file]), Fs.join([inputs, file]))?
+				Hosts.copy_if_changed!(Fs.join([modules, "targets", Hosts.target_name(target), file]), Fs.join([inputs, file]))?
 			}
 			return Ok({ main: Fs.join([stage, "main.roc"]), engines })
 		}
 		Hosts.sync_shared!(rocx)
 		Hosts.staged!(modules, stage, inputs, Hosts.engines_host!(rocx, target, engines)?)?
-		if target.ends_with("musl") {
+		if Hosts.is_musl(target) {
 			Hosts.musl_runtime!(rocx, triple, inputs)?
 		}
 		Ok({ main: Fs.join([stage, "main.roc"]), engines })
@@ -608,12 +702,11 @@ Hosts := [].{
 	## SQLite's and Postgres's for each Linux target (release/hosts.sh). Only releases link it, so it
 	## is built with link-time optimization (`release_profile`), which `rocx dev`'s host and the
 	## tests' (`server_host!`) go without.
-	engines_host! : Str, Str, List(Str) => Try(Str, [Failed(Str)])
+	engines_host! : Str, Target, List(Feature) => Try(Str, [Failed(Str)])
 	engines_host! = |rocx, target, engines| {
 		host_dir = Fs.join([rocx, "server", "host"])
-		variant = if (engines.is_empty()) "sqlite" else Str.join_with(engines, "-")
-		target_dir = Fs.join([host_dir, "target", "engines-${variant}"])
-		features = if (engines.is_empty()) [] else ["--features", Str.join_with(engines, ",")]
+		target_dir = Fs.join([host_dir, "target", "engines-${Hosts.variant_of(engines)}"])
+		features = if (engines.is_empty()) [] else ["--features", Str.join_with(engines.map(Hosts.feature_name), ",")]
 		Hosts.cargo_host!(rocx, host_dir, target, ["--no-default-features", "--target-dir", target_dir].concat(Hosts.release_profile).concat(features))?
 		Ok(Fs.join([target_dir, Hosts.rust_target(target), "release", "librocx_server_host.a"]))
 	}
@@ -639,10 +732,10 @@ Hosts := [].{
 	## temporary directory (`tmp`, $TMPDIR's), outside the app, whose files rocx's checks and editors
 	## read, and outside rocx, which an installed version keeps read-only; one for each app and
 	## target, deleted once the server is linked.
-	stage_for : Str, Str, Str -> Str
+	stage_for : Str, Str, Target -> Str
 	stage_for = |tmp, dir, target| {
 		key = Text.cut(Crypto.SHA256.hash(dir.to_utf8()).to_hex().to_utf8(), 0, 12)
-		Fs.join([tmp, "rocx-release-platforms", "${Fs.basename(dir)}-${key}-${target}"])
+		Fs.join([tmp, "rocx-release-platforms", "${Fs.basename(dir)}-${key}-${Hosts.target_name(target)}"])
 	}
 
 	## Takes the debug info out of `server`, a release's executable for a musl target, with LLVM's
@@ -651,9 +744,9 @@ Hosts := [].{
 	## none (it stays in the objects it was linked from), and an installed version's hosts are
 	## stripped already (release/hosts.sh). Its llvm-strip is rustup's (`llvm-tools`, added when
 	## missing), else $LLVM_STRIP or one on PATH; with none, what to say instead.
-	strip_debug! : Str, Str, Str => Try(List(Str), [Failed(Str)])
+	strip_debug! : Str, Target, Str => Try(List(Str), [Failed(Str)])
 	strip_debug! = |rocx, target, server| {
-		if !target.ends_with("musl") or !File.is_dir!(Fs.join([rocx, "server", "host"])) {
+		if !Hosts.is_musl(target) or !File.is_dir!(Fs.join([rocx, "server", "host"])) {
 			return Ok([])
 		}
 		strip = match Hosts.llvm_strip!(rocx) {
@@ -811,13 +904,13 @@ Hosts := [].{
 	## The CLI platform's host (cli/host), which rocx itself is built on, built and put where Roc links
 	## it when its Rust is newer than the library; a musl target's C runtime beside it, as the
 	## server's has (a release's rocx for Linux, release/hosts.sh).
-	cli_host! : Str, Str => Try({}, [Failed(Str)])
+	cli_host! : Str, Target => Try({}, [Failed(Str)])
 	cli_host! = |rocx, target| {
 		if Hosts.cli_host_fresh!(rocx, target) {
 			return Ok({})
 		}
 		host_dir = Fs.join([rocx, "cli", "host"])
-		dir = Fs.join([rocx, "cli", "platform", "targets", target])
+		dir = Fs.join([rocx, "cli", "platform", "targets", Hosts.target_name(target)])
 		library = Fs.join([dir, "libhost.a"])
 		triple = Hosts.rust_target(target)
 		Hosts.cargo_host!(rocx, host_dir, target, [])?
@@ -834,7 +927,7 @@ Hosts := [].{
 			Ok({}) => {}
 			Err(CantRename(why)) => return Err(Failed(why))
 		}
-		if target.ends_with("musl") {
+		if Hosts.is_musl(target) {
 			Hosts.musl_runtime!(rocx, triple, dir)?
 		}
 		Ok({})
@@ -842,10 +935,10 @@ Hosts := [].{
 
 	## Whether the CLI platform's host for `target` is there and newer than its Rust, the splitter's
 	## too (with a musl target's C runtime beside it).
-	cli_host_fresh! : Str, Str => Bool
+	cli_host_fresh! : Str, Target => Bool
 	cli_host_fresh! = |rocx, target| {
-		dir = Fs.join([rocx, "cli", "platform", "targets", target])
-		runtime = !target.ends_with("musl") or File.exists!(Fs.join([dir, "rcrt1.o"]))
+		dir = Fs.join([rocx, "cli", "platform", "targets", Hosts.target_name(target)])
+		runtime = !Hosts.is_musl(target) or File.exists!(Fs.join([dir, "rcrt1.o"]))
 		built = File.modified!(Fs.join([dir, "libhost.a"]))
 		# The splitter (split/, D-226) is a crate the host is built with.
 		runtime and Hosts.not_newer!(Fs.join([rocx, "cli", "host"]), built) and Hosts.not_newer!(Fs.join([rocx, "split"]), built)
@@ -883,12 +976,23 @@ Hosts := [].{
 				Err(_) => ""
 			}
 		native = Hosts.native_target!()
-		target = if (given("--target").is_empty()) native else given("--target")
+		target =
+			match given("--target") {
+				"" => native
+				named =>
+					match Hosts.target_of(named) {
+						Ok(found) => found
+						Err(Unknown) => {
+							_ = Stderr.line!("rocx self-build --target: one of ${Str.join_with(Hosts.all_targets.map(Hosts.target_name), ", ")}, not ${named}")
+							return Err(Exit(2))
+						}
+					}
+			}
 		output = given("--output")
 		built =
 			match given("--host") {
 				"" if !output.is_empty() => Hosts.rocx_for!(rocx, target, Fs.resolve(Fs.cwd!(), [output]))
-				"" if target != native => Err(Failed("rocx self-build --target ${target}: and --output, where rocx for it goes"))
+				"" if target != native => Err(Failed("rocx self-build --target ${Hosts.target_name(target)}: and --output, where rocx for it goes"))
 				"" =>
 					match Hosts.rocx_binary!(rocx, native) {
 						Ok(_) => {
@@ -898,10 +1002,13 @@ Hosts := [].{
 						Err(failed) => Err(failed)
 					}
 				"server" if !given("--engines").is_empty() =>
-					Hosts.engines_host!(rocx, target, if (given("--engines") == "sqlite") [] else given("--engines").split_on(","))
+					match Hosts.features_of(given("--engines")) {
+						Ok(features) => Hosts.engines_host!(rocx, target, features)
+						Err(Unknown(named)) => Err(Failed("rocx self-build --engines: sqlite, or a list of postgres, turso, images and wasm, not ${named}"))
+					}
 				"server" =>
 					match Hosts.server_host!(rocx, target) {
-						Ok({}) => Ok(Fs.join([rocx, "server", "platform", "targets", target, "libhost.a"]))
+						Ok({}) => Ok(Fs.join([rocx, "server", "platform", "targets", Hosts.target_name(target), "libhost.a"]))
 						Err(failed) => Err(failed)
 					}
 				"web" if args.contains("--render") => Hosts.render_host!(rocx, Hosts.zig!(rocx))
@@ -912,7 +1019,7 @@ Hosts := [].{
 					}
 				"cli" =>
 					match Hosts.cli_host!(rocx, target) {
-						Ok({}) => Ok(Fs.join([rocx, "cli", "platform", "targets", target, "libhost.a"]))
+						Ok({}) => Ok(Fs.join([rocx, "cli", "platform", "targets", Hosts.target_name(target), "libhost.a"]))
 						Err(failed) => Err(failed)
 					}
 				other => Err(Failed("rocx self-build --host ${other}: server, web or cli"))
@@ -931,7 +1038,7 @@ Hosts := [].{
 
 	## rocx for `target` (a release's: release/hosts.sh, for each target it carries), on the CLI
 	## platform's host for it, into `out`: its path.
-	rocx_for! : Str, Str, Str => Try(Str, [Failed(Str)])
+	rocx_for! : Str, Target, Str => Try(Str, [Failed(Str)])
 	rocx_for! = |rocx, target, out| {
 		Hosts.cli_host!(rocx, target)?
 		Hosts.build_rocx!(rocx, target, out)?
@@ -945,7 +1052,7 @@ Hosts := [].{
 	## built holding it, or each would run cargo and copy its library while another's cargo was
 	## writing it: whether it was built. It says on stderr that it builds (a minute or so) or waits,
 	## since `just dev` and every recipe wait on it before anything else.
-	rocx_binary! : Str, Str => Try(Bool, [Failed(Str)])
+	rocx_binary! : Str, Target => Try(Bool, [Failed(Str)])
 	rocx_binary! = |rocx, target| {
 		out = Fs.join([rocx, "bin", "rocx"])
 		if Hosts.rocx_fresh!(rocx, target) {
@@ -997,7 +1104,7 @@ Hosts := [].{
 
 	## Holding bin/.rocx-building: the CLI platform's host, then rocx, unless another process built
 	## it meanwhile.
-	build_locked! : Str, Str, Str => Try(Bool, [Failed(Str)])
+	build_locked! : Str, Target, Str => Try(Bool, [Failed(Str)])
 	build_locked! = |rocx, target, out| {
 		Hosts.cli_host!(rocx, target)?
 		if Hosts.rocx_fresh!(rocx, target) {
@@ -1009,13 +1116,13 @@ Hosts := [].{
 
 	## rocx (rocx-cli/main.roc) for `target`, optimized, into `out`: through a file beside it, renamed
 	## into place, so a rocx running from `out` meanwhile goes on. Its CLI host must be built.
-	build_rocx! : Str, Str, Str => Try({}, [Failed(Str)])
+	build_rocx! : Str, Target, Str => Try({}, [Failed(Str)])
 	build_rocx! = |rocx, target, out| {
 		roc = Hosts.roc!(rocx)?
 		building = "${out}.building-${Env.pid!().to_str()}"
 		Fs.make_dirs!(Fs.dirname(out))
 		ran =
-			match Cmd.new(roc).args(["build", "--opt=speed", "--target=${target}", "--output=${building}", Fs.join([rocx, "rocx-cli", "main.roc"])]).output!() {
+			match Cmd.new(roc).args(["build", "--opt=speed", "--target=${Hosts.target_name(target)}", "--output=${building}", Fs.join([rocx, "rocx-cli", "main.roc"])]).output!() {
 				Ok(done) => done
 				Err(CantStart(why)) => return Err(Failed("building rocx (rocx-cli/main.roc) failed: ${why}"))
 			}
@@ -1033,7 +1140,7 @@ Hosts := [].{
 	}
 
 	## Whether bin/rocx is newer than everything it is built from.
-	rocx_fresh! : Str, Str => Bool
+	rocx_fresh! : Str, Target => Bool
 	rocx_fresh! = |rocx, target| {
 		built = File.modified!(Fs.join([rocx, "bin", "rocx"]))
 		sources = Fs.entries!(Fs.join([rocx, "rocx-cli"])).keep_if(|name| !name.ends_with(".mjs")).map(|name| Fs.join([rocx, "rocx-cli", name]))
@@ -1046,7 +1153,7 @@ Hosts := [].{
 		for folder in ["crypto", "headless", "qr", "time", "tools"] {
 			$packaged = $packaged.concat(Fs.entries!(Fs.join([rocx, "packages", folder])).keep_if(|name| name.ends_with(".roc")).map(|name| Fs.join([rocx, "packages", folder, name])))
 		}
-		library = Fs.join([rocx, "cli", "platform", "targets", target, "libhost.a"])
+		library = Fs.join([rocx, "cli", "platform", "targets", Hosts.target_name(target), "libhost.a"])
 		built > 0
 			and Hosts.cli_host_fresh!(rocx, target)
 			and Hosts.all_older!(sources.concat(modules).concat($packaged).append(library), built)
@@ -1098,19 +1205,22 @@ expect Hosts.scheme_mismatch("PUBLIC_URL", "http://app.example", "https") == ""
 expect Hosts.scheme_mismatch("ORIGIN", "https://[::1]:3000/", "http").ends_with("Change ORIGIN to http://[::1]:3000.")
 expect Hosts.scheme_mismatch("ORIGIN", "", "https") == ""
 expect Hosts.engines_of("app [program] { pf: platform \"x\" }\n\nprogram = App.program({\n\tinit!: |_| Ok({}),\n\tdatabase: Sqlite(\"data/app.db\"),\n})\n") == []
-expect Hosts.engines_of("program = App.program({\n\tdatabase: Turso(\"data/app.db\"),\n})\n") == ["turso"]
-expect Hosts.engines_of("program = App.program({\n\tdatabase: Postgres,\n})\n") == ["postgres"]
-expect Hosts.engines_of("program = App.program({ init!: |_| Ok({}), database: Postgres })\n") == ["postgres"]
+expect Hosts.engines_of("program = App.program({\n\tdatabase: Turso(\"data/app.db\"),\n})\n") == [Turso]
+expect Hosts.engines_of("program = App.program({\n\tdatabase: Postgres,\n})\n") == [Postgres]
+expect Hosts.engines_of("program = App.program({ init!: |_| Ok({}), database: Postgres })\n") == [Postgres]
+expect Hosts.features_of("sqlite") == Ok([]) and Hosts.features_of("postgres,wasm") == Ok([Postgres, Wasm]) and Hosts.features_of("postgres,mysql") == Err(Unknown("mysql"))
+expect Hosts.variant_of([]) == "sqlite" and Hosts.variant_of([Postgres, Turso]) == "postgres-turso"
+expect Hosts.all_targets.all(|target| Hosts.target_of(Hosts.target_name(target)) == Ok(target)) and Hosts.target_of("windows") == Err(Unknown)
 expect Hosts.engines_of("## App.program also takes `plugins`, `openapi`, `database` and `cross_site`.\nprogram = App.program({ init!: |_| Ok({}) })\n") == []
 expect Hosts.engines_of("# database: Turso(\"x\") on a comment's line\nprogram = App.program({ database: Sqlite(\"a.db\") })\n") == []
 expect Hosts.engines_of("program = App.program({ database: chosen, sql_database: Turso(\"x\") })\n") == Hosts.all_engines
 expect Hosts.engines_of("a = { database: Sqlite(\"a\") }\nb = { database: Turso(\"b\") }\n") == Hosts.all_engines
 expect Hosts.engines_of("import Config\n\nprogram = App.program(Config.app)\n") == Hosts.all_engines
-expect Hosts.full_host(["postgres", "turso", "images", "wasm"])
-expect Hosts.full_host(["postgres", "turso", "wasm"])
-expect !Hosts.full_host(["postgres", "turso"])
-expect !Hosts.full_host(["postgres", "turso", "images"])
-expect !Hosts.full_host(["wasm"])
+expect Hosts.full_host([Postgres, Turso, Images, Wasm])
+expect Hosts.full_host([Postgres, Turso, Wasm])
+expect !Hosts.full_host([Postgres, Turso])
+expect !Hosts.full_host([Postgres, Turso, Images])
+expect !Hosts.full_host([Wasm])
 
 ## The value in `text` (what follows an opening `quote`) up to its closing quote, unescaped in
 ## double quotes; `None` when the line doesn't close it.

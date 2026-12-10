@@ -193,7 +193,7 @@ Static := [].{
 		# An app with two or more pages is cut by page (D-226), which takes a linker: said now.
 		Static.linker!(tools, client)?
 		Term.step!(styled, "server host", || Hosts.server_host!(rocx, tools.target))?
-		Term.step!(styled, "server · for rendering", || Static.roc_build!(tools, ["--target=${tools.target}", "--opt=dev", "--output=${Fs.join([into, "server"])}", main], "the server's build"))?
+		Term.step!(styled, "server · for rendering", || Static.roc_build!(tools, ["--target=${Hosts.target_name(tools.target)}", "--opt=dev", "--output=${Fs.join([into, "server"])}", main], "the server's build"))?
 		client_main = Fs.join([client, "main.roc"])
 		if !File.exists!(client_main) {
 			return Err(Failed("rocx build wrote no browser's copy (${client_main}): the app has no pages"))
@@ -879,7 +879,7 @@ Static := [].{
 	## and each page with params none of whose paths was reached.
 	notes : List(Routes.Row), Routes.Table, List(Str), List(Str) -> List(Str)
 	notes = |rows, table, guarded, written| {
-		served = rows.keep_if(|row| row.method != "GET" and row.path != "(anything else)").map(|row| "${row.method} ${row.path}")
+		served = rows.keep_if(|row| row.method != Method(Get) and row.path != "(anything else)").map(|row| "${Routes.row_method(row.method)} ${row.path}")
 		server_note = if (served.is_empty()) [] else ["not in the copy, as only a server answers them: ${Str.join_with(served, ", ")}"]
 		unreached = table.pages.keep_if(|page| !page.params.is_empty() and !guarded.contains(page.path) and !written.any(|path| Routes.matches(page.path, path))).map(
 			|page| "no page of ${page.path} was written: link to one from a page, or name it (--route ${Static.example_path(page.path)})",

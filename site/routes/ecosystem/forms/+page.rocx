@@ -109,7 +109,7 @@ view! = |_|
 				<code>422</code> with the issues as JSON (<code>application/json</code>). An unticked box, which a
 				browser doesn't send at all, is the form's to judge. <code>Generated/Api</code> makes the endpoint so
 				in both copies
-				(<code>{"Endpoint.checked(Endpoint.remote(\"POST\", \"/api/signup\"), Signup.form)"}</code>), so a
+				(<code>{"Endpoint.checked(Endpoint.remote(Post, \"/api/signup\"), Signup.form)"}</code>), so a
 				page's submission is read with the form too, and <code>/openapi.json</code> documents the body with
 				the form's schema. The form's record is the endpoint's arg, its JSON read like any other's;
 				a day (<a href={Paths.ecosystem_time}>packages/time</a>'s <code>Date</code>) is its text. A page's

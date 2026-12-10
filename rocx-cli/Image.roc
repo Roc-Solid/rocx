@@ -19,6 +19,7 @@ import pf.File
 import pf.Stderr
 import pf.Time
 import Fs
+import Hosts
 import Release
 import Static
 import Term
@@ -32,8 +33,9 @@ Image := [].{
 	usage = "usage: rocx build [dir] --image [--out <name>.tar] [--tag name:tag] [--target arm64musl|x64musl] [--opt speed|size|dev]"
 
 	## What `rocx build … --image` was asked (`BuildArgs.read`): the app's directory, the file, the
-	## image's name and tag, the target (`""`: this machine's Linux) and the level. Paths are absolute.
-	Asked : { dir : Str, file : Str, tag : Str, target : Str, opt : Str }
+	## image's name and tag, the target (`None`: this machine's Linux) and the level. Paths are
+	## absolute.
+	Asked : { dir : Str, file : Str, tag : Str, target : [Some(Hosts.Target), None], opt : Str }
 
 	## `rocx build [dir] --image …`, as `BuildArgs.read` read it, with the home of this rocx: exit 1
 	## when the build fails.
@@ -41,10 +43,14 @@ Image := [].{
 	run! = |asked, rocx| {
 		cwd = Fs.cwd!()
 		styled = Term.styled!()
-		target = if (asked.target.is_empty()) Image.linux_of(Image.machine!()) else asked.target
+		target =
+			match asked.target {
+				Some(given) => given
+				None => Image.linux_of(Image.machine!())
+			}
 		shown = Static.shown(cwd, asked.file)
 		Term.header!(styled, "rocx build --image", ["${Fs.basename(Fs.real!(asked.dir))} → ${shown}", asked.tag, "linux/${Image.arch_of(target)}"])
-		match Image.made!({ ..asked, target: target }, cwd, rocx) {
+		match Image.made!(asked, target, cwd, rocx) {
 			Ok(made) => {
 				_ = Stderr.line!("")
 				_ = Stderr.line!("  ${shown}  ${Image.megabytes(made.sent)} to send ${Term.dim(styled, "· ${Image.megabytes(made.unpacked)} unpacked")}")
@@ -67,21 +73,20 @@ Image := [].{
 		}
 	}
 
-	## The release built into the app's `build/image/release`, then the image from it (`asked`'s
-	## target named): how many bytes its layer is to send (gzipped) and unpacked.
-	made! : Asked, Str, Str => Try({ sent : U64, unpacked : U64 }, [Failed(Str)])
-	made! = |asked, cwd, rocx| {
-		target = asked.target
+	## The release built into the app's `build/image/release` for `target`, then the image from it:
+	## how many bytes its layer is to send (gzipped) and unpacked.
+	made! : Asked, Hosts.Target, Str, Str => Try({ sent : U64, unpacked : U64 }, [Failed(Str)])
+	made! = |asked, target, cwd, rocx| {
 		work = Fs.join([asked.dir, "build", "image"])
 		release = Fs.join([work, "release"])
-		_ = Release.made!({ dir: asked.dir, out: release, target, opt: asked.opt }, cwd, rocx)?
-		Term.step!(Term.styled!(), "image · one layer, gzipped", || Image.written!(asked, work, release))
+		_ = Release.made!({ dir: asked.dir, out: release, target: Some(target), opt: asked.opt }, cwd, rocx)?
+		Term.step!(Term.styled!(), "image · one layer, gzipped", || Image.written!(asked, target, work, release))
 	}
 
-	## The image of the release in `release`, written to `asked.file` (its layer made in `work`).
-	written! : Asked, Str, Str => Try({ sent : U64, unpacked : U64 }, [Failed(Str)])
-	written! = |asked, work, release| {
-		target = asked.target
+	## The image of the release in `release` for `target`, written to `asked.file` (its layer made
+	## in `work`).
+	written! : Asked, Hosts.Target, Str, Str => Try({ sent : U64, unpacked : U64 }, [Failed(Str)])
+	written! = |asked, target, work, release| {
 		static = Fs.join([release, "static"])
 		serves = File.is_dir!(static)
 		files = if (serves) Fs.files!(static, "", |_| Bool.False) else []
@@ -313,13 +318,17 @@ Image := [].{
 			_ => ""
 		}
 
-	## The Linux target for a processor: x64musl for x86_64, else arm64musl.
-	linux_of : Str -> Str
-	linux_of = |machine| if (machine == "x86_64" or machine == "amd64") "x64musl" else "arm64musl"
+	## The Linux target for a processor, as `uname -m` names it: x64musl for x86_64, else arm64musl.
+	linux_of : Str -> Hosts.Target
+	linux_of = |machine| if (machine == "x86_64" or machine == "amd64") X64Musl else Arm64Musl
 
 	## A target's architecture, as an image's configuration names it.
-	arch_of : Str -> Str
-	arch_of = |target| if (target == "x64musl") "amd64" else "arm64"
+	arch_of : Hosts.Target -> Str
+	arch_of = |target|
+		match target {
+			X64Musl | X64Mac => "amd64"
+			Arm64Musl | Arm64Mac => "arm64"
+		}
 
 	## The directories `files` (paths, `/` between their parts) are in, each once, parents first,
 	## each ending in `/`.

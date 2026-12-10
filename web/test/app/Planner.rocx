@@ -19,20 +19,20 @@ Planner := [].{
 
 	## GET /api/board: the cards, as the server has them.
 	board : {} -> Endpoint({}, {}, List(Card))
-	board = |{}| Endpoint.remote("GET", "/api/board")
+	board = |{}| Endpoint.remote(Get, "/api/board")
 
 	## POST /api/move: a card to another day. The tests' server answers it when told to, and
 	## refuses a day that is full.
 	move : {} -> Endpoint({}, Move, Str)
-	move = |{}| Endpoint.remote("POST", "/api/move")
+	move = |{}| Endpoint.remote(Post, "/api/move")
 
 	## POST /api/add: a card added (Epsilon, on Monday). The tests' server answers it when told to.
 	add : {} -> Endpoint({}, Card, Str)
-	add = |{}| Endpoint.remote("POST", "/api/add")
+	add = |{}| Endpoint.remote(Post, "/api/add")
 
 	## POST /api/remove: a card removed. The tests' server answers it when told to.
 	remove : {} -> Endpoint({}, { card : Str }, Str)
-	remove = |{}| Endpoint.remote("POST", "/api/remove")
+	remove = |{}| Endpoint.remote(Post, "/api/remove")
 
 	## The card the page adds.
 	epsilon : Card

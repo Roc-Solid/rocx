@@ -10,7 +10,7 @@ Plugins := [].{
 
 	## Every problem with `plugins` and the app's own routes (`routes`), a line each: what stops the
 	## server at start. Whether the environment and the database meet their needs is `unmet!`'s.
-	problems : List(Plugin.Running(context)), List({ method : Str, path : Str, file : Str }) -> List(Str)
+	problems : List(Plugin.Running(context)), List({ path : Str, file : Str }) -> List(Str)
 	problems = |plugins, routes| {
 		names = plugins.map(|plugin| plugin.name)
 		var $found = []
@@ -224,7 +224,7 @@ clashes = |plugins| {
 ## Two files at one URL (two plugins' at the root, or one plugin's twice), and a file at the root
 ## where one of the app's routes is: a line each. A route with a `[param]` that a file's
 ## path would fit isn't one: the file is answered first, and the route answers the rest.
-file_clashes : List(Plugin.Running(context)), List({ method : Str, path : Str, file : Str }) -> List(Str)
+file_clashes : List(Plugin.Running(context)), List({ path : Str, file : Str }) -> List(Str)
 file_clashes = |plugins, routes| {
 	files = plugins.join_map(|plugin| plugin.files.map(|file| { url: Plugin.url(plugin.name, file), plugin: plugin.name }))
 	others = routes.map(|route| { path: route.path, owner: route.file })
@@ -310,7 +310,7 @@ expect
 expect
 	Plugins.problems([{ ..none, name: "a", early: [{ method: Get, path: "/__rocx/x", under: [Dev], answer!: |_| Server.response({}) }] }, { ..none, name: "b", early: [{ method: Post, path: "/__rocx/x", under: [Dev], answer!: |_| Server.response({}) }] }], [])
 		== []
-expect Plugins.problems([], [{ method: "GET", path: "/m", file: "routes/m/+page.rocx" }, { method: "GET", path: "/m", file: "routes/m/+server.roc" }]) == []
+expect Plugins.problems([], [{ path: "/m", file: "routes/m/+page.rocx" }, { path: "/m", file: "routes/m/+server.roc" }]) == []
 expect Plugins.problems([{ ..none, name: "auth", needs: [Plugin("email")] }], []) == ["auth needs the email plugin, which isn't in plugins"]
 expect
 	Plugins.problems([{ ..none, name: "auth", needs: [Plugin("email")] }, { ..none, name: "email", needs: [Plugin("auth")] }], [])
@@ -319,7 +319,7 @@ expect Plugins.problems([{ ..none, name: "push", loops: [{ name: "deliver", run!
 expect Plugins.problems([{ ..none, name: "a" }, { ..none, name: "a" }], []) == ["two plugins are called a"]
 expect is_file_path("push-sw.js") and is_file_path("icons/bell.svg") and !is_file_path("/sw.js") and !is_file_path("../x") and !is_file_path("a//b") and !is_file_path("")
 expect
-	Plugins.problems([{ ..none, name: "push", files: [{ path: "x", at: Root, content_type: "text/plain", body: [] }] }], [{ method: "POST", path: "/x", file: "routes/x/+server.roc" }])
+	Plugins.problems([{ ..none, name: "push", files: [{ path: "x", at: Root, content_type: "text/plain", body: [] }] }], [{ path: "/x", file: "routes/x/+server.roc" }])
 		== ["/x: routes/x/+server.roc, and the push plugin's file"]
 expect
 	Plugins.problems([{ ..none, name: "a", files: [{ path: "sw.js", at: Root, content_type: "text/javascript", body: [] }] }, { ..none, name: "b", files: [{ path: "sw.js", at: Root, content_type: "text/javascript", body: [] }, { path: "sw.js", at: Plugin, content_type: "text/javascript", body: [] }] }], [])

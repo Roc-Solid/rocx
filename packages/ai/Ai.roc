@@ -908,11 +908,11 @@ added = |a, b| { input: a.input + b.input, output: a.output + b.output, cache_re
 
 ## An endpoint of the answer's type, for `OpenApi` to write its schema: never run.
 witness_for : Ai.Schema(a, {}) -> Endpoint({}, a, {})
-witness_for = |_| Endpoint.local_json("POST", "/", |_, _, _| crash "Ai: a witness of an answer's type, never run")
+witness_for = |_| Endpoint.local_json(Post, "/", |_, _, _| crash "Ai: a witness of an answer's type, never run")
 
 ## An endpoint of a tool's types, for `OpenApi` to write its arguments' schema: never run.
 tool_witness : (arg, ctx => Try(result, Str)) -> Endpoint({}, arg, result)
-tool_witness = |_| Endpoint.local_json("POST", "/", |_, _, _| crash "Ai: a witness of a tool's types, never run")
+tool_witness = |_| Endpoint.local_json(Post, "/", |_, _, _| crash "Ai: a witness of a tool's types, never run")
 
 ## The answer read into its type.
 decode_for : Ai.Schema(a, {}), JsonValue -> Try(a, Ai.Problem([])) where [a.Json.Parseable([InvalidJson(Str)])]

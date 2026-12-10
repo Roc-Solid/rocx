@@ -36,5 +36,5 @@ FormsSignup := [].{
 	## The endpoint, checked by `form`, as Generated/Api makes a route's from its `post_body`, with
 	## `post!` as its handler.
 	signup : Endpoint({}, FormsSignup.Account, { welcome : Str })
-	signup = Endpoint.checked(Endpoint.local("POST", "/signup", |request, context, body| FormsSignup.post!({ request, params: {}, context, body })), FormsSignup.form)
+	signup = Endpoint.checked(Endpoint.local(Post, "/signup", |request, context, body| FormsSignup.post!({ request, params: {}, context, body })), FormsSignup.form)
 }

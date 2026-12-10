@@ -23,7 +23,7 @@ Routes := [].{
 		wants_html = (Server.header(request, "accept") ?? "").contains("text/html")
 		if (segments.take_first(2) == ["admin", "jobs"]) {
 			Middleware.run!(Route_StaffMiddleware.middleware, request, context, |passed, handed| AdminJobsRoutes.respond!(passed, handed))
-		} else if (Endpoint.channel_asked(request) != "") {
+		} else if (Endpoint.channel_asked(request) != None) {
 			Routes.text(404, "no channel at ${request.path}")
 		} else if (Server.asks_page(request) and Routes.not_page(request.path)) {
 			Server.not_a_page
@@ -159,21 +159,21 @@ Routes := [].{
 	page_routes : List(Str)
 	page_routes = ["/broken", "/links", "/local", "/members", "/", "/posts/[slug]", "/things/[id]"]
 
-	## The app's routes, each a method and a path (`*`: any), and the file it is in: what the server
-	## checks plugins' files at the root against when it starts (`program.routes`).
-	claims : List({ method : Str, path : Str, file : Str })
+	## The app's paths, each with the file that answers it: what the server checks plugins' files
+	## at the root against when it starts (`program.routes`).
+	claims : List({ path : Str, file : Str })
 	claims = [
-		{ method: "GET", path: "/", file: "routes/+page.rocx" },
-		{ method: "GET", path: "/api/hit", file: "routes/api/hit/+server.roc" },
-		{ method: "GET", path: "/api/members", file: "routes/(members)/api/members/+server.roc" },
-		{ method: "GET", path: "/api/things/[id]", file: "routes/api/things/[id]/+server.roc" },
-		{ method: "GET", path: "/away", file: "routes/away/+server.roc" },
-		{ method: "GET", path: "/broken", file: "routes/broken/+page.rocx" },
-		{ method: "GET", path: "/links", file: "routes/links/+page.rocx" },
-		{ method: "GET", path: "/local", file: "routes/local/+page.rocx" },
-		{ method: "GET", path: "/members", file: "routes/(members)/members/+page.rocx" },
-		{ method: "GET", path: "/posts/[slug]", file: "routes/posts/[slug]/+page.rocx" },
-		{ method: "GET", path: "/things/[id]", file: "routes/things/[id]/+page.rocx" },
+		{ path: "/", file: "routes/+page.rocx" },
+		{ path: "/api/hit", file: "routes/api/hit/+server.roc" },
+		{ path: "/api/members", file: "routes/(members)/api/members/+server.roc" },
+		{ path: "/api/things/[id]", file: "routes/api/things/[id]/+server.roc" },
+		{ path: "/away", file: "routes/away/+server.roc" },
+		{ path: "/broken", file: "routes/broken/+page.rocx" },
+		{ path: "/links", file: "routes/links/+page.rocx" },
+		{ path: "/local", file: "routes/local/+page.rocx" },
+		{ path: "/members", file: "routes/(members)/members/+page.rocx" },
+		{ path: "/posts/[slug]", file: "routes/posts/[slug]/+page.rocx" },
+		{ path: "/things/[id]", file: "routes/things/[id]/+page.rocx" },
 	].concat(AdminJobsRoutes.claims)
 
 	## A channel's subscription has ended, as the host tells it (`x-rocx-channel: close`): its route's

@@ -199,10 +199,10 @@ Router := [].{
 			input =
 				match Json.to_str_try(arg) {
 					Ok(json) => json
-					Err(_) => crash "${request.method} ${request.url}: its arg ${Server.unwritable}"
+					Err(_) => crash "${Server.method_name(request.method)} ${request.url}: its arg ${Server.unwritable}"
 				}
 			sent_as = request.headers.find_first(|header| header.name == "content-type").map_ok(|header| header.value) ?? ""
-			Host.submit!(request.method, request.url, sent_as, request.body, input)
+			Host.submit!(Server.method_name(request.method), request.url, sent_as, request.body, input)
 		}
 	}
 

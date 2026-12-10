@@ -641,14 +641,38 @@ Sql := [].{
 				},
 		)
 
-	## An engine as people write it.
-	engine_name : Str -> Str
+	## The engine the server checked the statements on, as its answer to `--describe-sql` names it
+	## (`engine_of`): one rocx doesn't know is `Other`, as it is named.
+	Engine : [Sqlite, Turso, Postgres, Other(Str)]
+
+	## An engine, from the server's answer (`"sqlite"`).
+	engine_of : Str -> Engine
+	engine_of = |named|
+		match named {
+			"sqlite" => Sqlite
+			"turso" => Turso
+			"postgres" => Postgres
+			other => Other(other)
+		}
+
+	## An engine as people write it (`SQLite`).
+	engine_name : Engine -> Str
 	engine_name = |engine|
 		match engine {
-			"sqlite" => "SQLite"
-			"turso" => "Turso"
-			"postgres" => "Postgres"
-			other => other
+			Sqlite => "SQLite"
+			Turso => "Turso"
+			Postgres => "Postgres"
+			Other(named) => named
+		}
+
+	## An engine as a description names it for `DbCheck.description` (`sqlite`), which reads it.
+	engine_word : Engine -> Str
+	engine_word = |engine|
+		match engine {
+			Sqlite => "sqlite"
+			Turso => "turso"
+			Postgres => "postgres"
+			Other(named) => named
 		}
 
 	## What is wrong with each literal statement, given what the engine said of each (`described`,
@@ -658,7 +682,7 @@ Sql := [].{
 	## `ok` when there is no problem, and the check app compiled.
 	report : List(Found), Value, Rows, Bool -> { problems : List(Problem), lines : List(Str), ok : Bool }
 	report = |found, described, checked_rows, verbose| {
-		engine = Sql.engine_name(Value.str(Value.field(described, "engine")))
+		engine = Sql.engine_name(Sql.engine_of(Value.str(Value.field(described, "engine"))))
 		answers = Value.items(Value.field(described, "statements"))
 		var $problems = []
 		var $unchecked = []
@@ -746,7 +770,7 @@ Sql := [].{
 		# `../../packages/…` can't be moved by two relative ones.
 		here = Fs.cwd!()
 		header = Build.move_header("app [program] { ${deps}, dbcheck: ${Text.roc_string(shown)} }", Fs.resolve(here, [main_path]), Fs.resolve(here, [check_path]))
-		engine = Value.str(Value.field(described, "engine"))
+		engine = Sql.engine_of(Value.str(Value.field(described, "engine")))
 		answers = Value.items(Value.field(described, "statements"))
 		var $index = 0
 		var $imports = ["import pf.Server", "import dbcheck.DbCheck"]
@@ -832,7 +856,7 @@ Sql := [].{
 
 	## A statement's description as `DbCheck.description` reads it: where its call is and the
 	## engine, then a line a column (its name, kind, type, origin, `yes`/`no`/`` not null).
-	description : Str, Str, Value -> Str
+	description : Str, Engine, Value -> Str
 	description = |at, engine, answer| {
 		columns = Value.items(Value.field(answer, "columns")).map(
 			|column| {
@@ -847,7 +871,7 @@ Sql := [].{
 				Str.join_with([text("name"), text("kind"), text("type"), origin, not_null], "\t")
 			},
 		)
-		Str.join_with(["${at}\t${engine}"].concat(columns), "\n")
+		Str.join_with(["${at}\t${Sql.engine_word(engine)}"].concat(columns), "\n")
 	}
 
 	## The imports the check app takes from the module at `relative` (from the app's directory),

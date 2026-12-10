@@ -10,19 +10,19 @@ import pf.Events
 Api := [].{
 	## GET /admin/jobs/api, from routes/api/+server.roc
 	get_api : {} -> Endpoint(context, {}, JobsView.View)
-	get_api = |_params| Endpoint.remote("GET", "/admin/jobs/api")
+	get_api = |_params| Endpoint.remote(Get, "/admin/jobs/api")
 
 	## POST /admin/jobs/api, from routes/api/+server.roc
 	post_api : {} -> Endpoint(context, JobsView.Action, Str)
-	post_api = |_params| Endpoint.remote("POST", "/admin/jobs/api")
+	post_api = |_params| Endpoint.remote(Post, "/admin/jobs/api")
 
 	## GET /admin/jobs/api, its events (`Endpoint.listen!`), from routes/api/+server.roc
 	events_api : {} -> Endpoint(context, {}, Events(Str))
-	events_api = |_params| Endpoint.remote("GET", "/admin/jobs/api")
+	events_api = |_params| Endpoint.remote(Get, "/admin/jobs/api")
 
 	## GET /admin/jobs/api/jobs/[id], from routes/api/jobs/[id]/+server.roc
 	get_jobs_id : { id : I64 } -> Endpoint(context, {}, JobsView.Detail)
-	get_jobs_id = |params| Endpoint.remote("GET", "/admin/jobs/api/jobs/${Server.encode_param(params.id)}")
+	get_jobs_id = |params| Endpoint.remote(Get, "/admin/jobs/api/jobs/${Server.encode_param(params.id)}")
 
 }
 

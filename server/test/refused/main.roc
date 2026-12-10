@@ -14,7 +14,7 @@ program = {
 	actors: [],
 	plugins: plugins.map(Plugin.running),
 	# As `rocx build` writes `Routes.claims`: the app's own page at /x.
-	routes: [{ method: "GET", path: "/x", file: "routes/x/+page.rocx" }],
+	routes: [{ path: "/x", file: "routes/x/+page.rocx" }],
 }
 
 ## Each breaks a rule, or two.

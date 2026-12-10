@@ -47,13 +47,9 @@ Release := [].{
 	level : Str, Str -> Str
 	level = |asked, own| if (asked.is_empty()) own else asked
 
-	## The targets a server can be built for (Roc's names).
-	known_targets : List(Str)
-	known_targets = ["arm64mac", "x64mac", "arm64musl", "x64musl"]
-
 	## What `rocx build` was asked (`BuildArgs.read`): the app's directory, where the build goes, the
-	## target (`""`: this machine's) and the level (`""`: each program's own). Paths are absolute.
-	Asked : { dir : Str, out : Str, target : Str, opt : Str }
+	## target (`None`: this machine's) and the level (`""`: each program's own). Paths are absolute.
+	Asked : { dir : Str, out : Str, target : [Some(Hosts.Target), None], opt : Str }
 
 	## `rocx build [dir] …`, as `BuildArgs.read` read it, with the home of this rocx (`rocx`; the
 	## app's root, `Hosts.root_of!`, builds it): exit 1 when the build fails.
@@ -61,8 +57,12 @@ Release := [].{
 	run! = |asked, rocx| {
 		cwd = Fs.cwd!()
 		styled = Term.styled!()
-		target = if (asked.target.is_empty()) Hosts.native_target!() else asked.target
-		Term.header!(styled, "rocx build", ["${Fs.basename(Fs.real!(asked.dir))} → ${Static.shown(cwd, asked.out)}/", target])
+		target =
+			match asked.target {
+				Some(given) => given
+				None => Hosts.native_target!()
+			}
+		Term.header!(styled, "rocx build", ["${Fs.basename(Fs.real!(asked.dir))} → ${Static.shown(cwd, asked.out)}/", Hosts.target_name(target)])
 		match Release.made!(asked, cwd, rocx) {
 			Ok(made) => {
 				server = Static.shown(cwd, made.server)
@@ -82,7 +82,7 @@ Release := [].{
 
 	## What a release made: the server and the directory it serves (when it serves files), where
 	## they are, for whom (`target`) and with which engines (D-104), and how long it took.
-	Made : { server : Str, static : Str, target : Str, engines : List(Str), ms : U64 }
+	Made : { server : Str, static : Str, target : Hosts.Target, engines : List(Hosts.Feature), ms : U64 }
 
 	## The build made, each step said as it goes (`Term`): the app's modules, the server's host, the
 	## server, the browser's wasm.
@@ -104,7 +104,11 @@ Release := [].{
 		started = Time.now_ms!()
 		root = Hosts.root_of!(dir, rocx)
 		tools = Dev.tools!(root)?
-		target = if (asked.target.is_empty()) tools.target else asked.target
+		target =
+			match asked.target {
+				Some(given) => given
+				None => tools.target
+			}
 		main = Fs.join([dir, "main.roc"])
 		if !File.exists!(main) {
 			Dev.write_main!(dir, main, root)
@@ -136,7 +140,7 @@ Release := [].{
 		photos = Release.enhances!(dir)
 		# And what runs other apps' server halves, when the app's code imports Wasm.
 		wasm = Release.runs_wasm!(dir)
-		features = engines.concat(if (photos) ["images"] else []).concat(if (wasm) ["wasm"] else [])
+		features = engines.concat(if (photos) [Images] else []).concat(if (wasm) [Wasm] else [])
 		own = Fs.join([root, "server", "platform", "main.roc"])
 		# The step is named for the engines linked, which an installed version's bundle may not have
 		# alone (its full host, then).
@@ -150,7 +154,7 @@ Release := [].{
 					return Err(failed)
 				}
 			}
-		Term.done_named!(host_step, "server host · ${Release.engines_said(linked.engines.keep_if(|engine| engine != "images" and engine != "wasm"))}${if (photos) " · photos' copies" else ""}${if (wasm) " · wasm" else ""}")
+		Term.done_named!(host_step, "server host · ${Release.engines_said(linked.engines.keep_if(Hosts.is_engine))}${if (photos) " · photos' copies" else ""}${if (wasm) " · wasm" else ""}")
 		# Roc knows a dependency by its real path, whichever way the app reached it (a `.rocx` link).
 		replaced = if (linked.main == own) [] else ["--replace-dep", Fs.real!(own), linked.main]
 		server = Fs.join([work, "server"])
@@ -159,7 +163,7 @@ Release := [].{
 			styled,
 			"server · --opt=${Release.level(asked.opt, "speed")}",
 			|| {
-				built = Static.roc_build!(tools, ["--target=${target}", "--opt=${Release.level(asked.opt, "speed")}", "--specialize=${specialize}", "--output=${server}", main].concat(replaced), "the server's build")
+				built = Static.roc_build!(tools, ["--target=${Hosts.target_name(target)}", "--opt=${Release.level(asked.opt, "speed")}", "--specialize=${specialize}", "--output=${server}", main].concat(replaced), "the server's build")
 				# The platform's copy is linked in now: gone, so an app built once (a test's) leaves none.
 				if linked.main != own {
 					Fs.delete_all!(Fs.dirname(linked.main))
@@ -305,7 +309,6 @@ Release := [].{
 		}
 	}
 
-	## The database engines a release's host has (D-104), as its message says them.
 	## Whether the app's markup writes an `enhanced:src` (D-125), so its release's host makes photos'
 	## copies: its .rocx files (a package's components among them, in Generated/), not its build's,
 	## its data's or a hidden directory's.
@@ -351,9 +354,19 @@ Release := [].{
 		},
 	)
 
-	engines_said : List(Str) -> Str
+	## The database engines a release's host has (D-104), as its message says them (`SQLite and
+	## Postgres`).
+	engines_said : List(Hosts.Feature) -> Str
 	engines_said = |engines| {
-		names = engines.map(|engine| if (engine == "turso") "Turso" else if (engine == "postgres") "Postgres" else engine)
+		names = engines.map(
+			|engine|
+				match engine {
+					Turso => "Turso"
+					Postgres => "Postgres"
+					Images => "photos' copies"
+					Wasm => "wasm"
+				},
+		)
 		if (engines == Hosts.all_engines) "every database engine" else Str.join_with(["SQLite"].concat(names), " and ")
 	}
 }

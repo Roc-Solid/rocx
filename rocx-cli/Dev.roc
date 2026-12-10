@@ -927,7 +927,7 @@ Dev := [].{
 			Ok({}) => {}
 			Err(Failed(message)) => return Err(Failed("${Text.trim_end(message)}\nrocx dev: the server's host didn't build"))
 		}
-		Dev.roc_build!(a.tools, ["--target=${a.tools.target}", "--opt=${a.opt}", "--output=${a.server}.building", a.main], "the server's build")?
+		Dev.roc_build!(a.tools, ["--target=${Hosts.target_name(a.tools.target)}", "--opt=${a.opt}", "--output=${a.server}.building", a.main], "the server's build")?
 		var $built = [a.server]
 		# An app of pages has a browser's half (rocx build wrote its main.roc); one of endpoints alone hasn't.
 		client_main = Fs.join([a.client, "main.roc"])
@@ -1340,7 +1340,7 @@ Dev := [].{
 	## rocx's clone), Roc (the fork rocx builds with), Zig, and this machine's target (Hosts). In a
 	## clone, the server platform's copies of web/platform's modules are brought up to date first
 	## (`Hosts.sync_shared!`): every app command checks or builds against them.
-	Tools : { rocx : Str, roc : Str, zig : Str, target : Str }
+	Tools : { rocx : Str, roc : Str, zig : Str, target : Hosts.Target }
 
 	tools! : Str => Try(Tools, [Failed(Str)])
 	tools! = |rocx| {

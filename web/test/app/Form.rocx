@@ -12,11 +12,11 @@ Form := [].{
 
 	## The endpoint the form posts to: `{ name }`, answering a welcome (the test's server answers it).
 	join : Endpoint({}, { name : Str }, Str)
-	join = Endpoint.remote("POST", "/join")
+	join = Endpoint.remote(Post, "/join")
 
 	## The endpoint the second form posts to: a note, answered with it.
 	note : Endpoint({}, { note : Str }, Str)
-	note = Endpoint.remote("POST", "/note")
+	note = Endpoint.remote(Post, "/note")
 
 	view! : {} => Html
 	view! = |{}| {

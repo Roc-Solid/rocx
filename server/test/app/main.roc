@@ -202,30 +202,27 @@ respond! : Server.Request, Str => Server.Response
 respond! = |request, context| {
 	# The host's asks about a channel's subscriptions (`/rocx/live`), as `App.program` and
 	# `Generated/Routes` answer them: a subscription's end outside any middleware, the rest behind it.
-	asked = Endpoint.channel_asked(request)
-	if asked == "close" {
-		channel_closed!(request)
-	} else if asked != "" {
-		channel!(request)
-	} else {
+	match Endpoint.channel_asked(request) {
+		Close => channel_closed!(request)
+		Open | Check | Receive => channel!(request)
 		# A page view lets a plain form's flash go, as `App.program` does. Every URL is the app's (D-116).
-		Server.clear_flash(request, route!(request, context))
+		None => Server.clear_flash(request, route!(request, context))
 	}
 }
 
 ## The jobs console's endpoints (packages/admin's `Jobs`, D-167), with the config a mount would
 ## give it (a link back to the app).
 console_view : Endpoint(c, {}, JobsView.View)
-console_view = Endpoint.local("GET", "/admin/jobs/api", |asked, _, {}| Jobs.view!({ back: { label: "Acme Tests", href: "/" } }, asked.query))
+console_view = Endpoint.local(Get, "/admin/jobs/api", |asked, _, {}| Jobs.view!({ back: { label: "Acme Tests", href: "/" } }, asked.query))
 
 console_act : Endpoint(c, JobsView.Action, Str)
-console_act = Endpoint.local("POST", "/admin/jobs/api", |_, _, body| Jobs.act!(body))
+console_act = Endpoint.local(Post, "/admin/jobs/api", |_, _, body| Jobs.act!(body))
 
 console_job : Endpoint(c, {}, JobsView.Detail)
-console_job = Endpoint.local("GET", "/admin/jobs/api/job", |asked, _, {}| Jobs.detail!(I64.from_str(param(asked.query, "id")) ?? 0))
+console_job = Endpoint.local(Get, "/admin/jobs/api/job", |asked, _, {}| Jobs.detail!(I64.from_str(param(asked.query, "id")) ?? 0))
 
 console_changes : Endpoint(c, {}, Events(Str))
-console_changes = Endpoint.local("GET", "/admin/jobs/api", |_, _, {}| Jobs.changes!())
+console_changes = Endpoint.local(Get, "/admin/jobs/api", |_, _, {}| Jobs.changes!())
 
 text : U16, Str -> Server.Response
 text = |status, body| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(body) })
@@ -1525,13 +1522,13 @@ tables_answer! = |request, context| {
 	at = "/admin/db"
 	parts = request.path.drop_prefix("${at}/api").split_on("/").keep_if(|part| !part.is_empty())
 	match (request.method, parts) {
-		(Get, []) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
-		(Get, [table]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
-		(Get, [table, "new"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
-		(Post, [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
-		(Get, [table, "row"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
-		(Post, [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
-		(Post, [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Get, []) => Endpoint.respond!(Endpoint.local(Get, request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
+		(Get, [table]) => Endpoint.respond!(Endpoint.local(Get, request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
+		(Get, [table, "new"]) => Endpoint.respond!(Endpoint.local(Get, request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
+		(Post, [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local(Post, request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Get, [table, "row"]) => Endpoint.respond!(Endpoint.local(Get, request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
+		(Post, [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local(Post, request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Post, [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local(Post, request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
 		_ => Server.refused(404, "nothing at ${request.path}")
 	}
 }
@@ -1748,12 +1745,15 @@ in_bucket! = |bucket, request|
 			answered_storage(Storage.finish_upload!(bucket, param(request.query, "key"), param(request.query, "upload"), parts), |{}| "finished")
 		}
 		(Post, "/storage/abort") => answered_storage(Storage.abort_upload!(bucket, param(request.query, "key"), param(request.query, "upload")), |{}| "aborted")
-		(Get, "/storage/signed") =>
-			match Storage.signed_url!(bucket, param(request.query, "key"), if (param(request.query, "at").is_empty()) { method: param(request.query, "method"), expires_s: number(request.query, "expires") } else { method: param(request.query, "method"), expires_s: number(request.query, "expires"), at: param(request.query, "at") }) {
+		(Get, "/storage/signed") => {
+			# The method the test asks for, read once (`GET` or `PUT`).
+			linked = if (param(request.query, "method") == "PUT") Put else Get
+			match Storage.signed_url!(bucket, param(request.query, "key"), if (param(request.query, "at").is_empty()) { method: linked, expires_s: number(request.query, "expires") } else { method: linked, expires_s: number(request.query, "expires"), at: param(request.query, "at") }) {
 				Ok(url) => text(200, url)
 				Err(BadExpiry) => text(400, "BadExpiry")
 				Err(StorageErr(why)) => text(503, "StorageErr ${why}")
 			}
+		}
 		# Whether the bucket answers: S3, with these keys, for this bucket; a directory, written to (what
 		# an app's health check asks).
 		(Get, "/storage/check") =>
@@ -1776,15 +1776,15 @@ number = |query, name| U64.from_str(param(query, name)) ?? 0
 ## An upload, a `PUT` of bytes of any type: its body isn't read as JSON (its arg is `{}`), and the
 ## handler reads the bytes as they came.
 upload_endpoint : Endpoint({}, {}, { size : U64, sha : Str })
-upload_endpoint = Endpoint.local("PUT", "/endpoint/upload", |request, {}, {}| Ok({ size: request.body.len(), sha: Sha256.hex(request.body) }))
+upload_endpoint = Endpoint.local(Put, "/endpoint/upload", |request, {}, {}| Ok({ size: request.body.len(), sha: Sha256.hex(request.body) }))
 
 ## An endpoint that reads JSON (or a form): the word, shouted.
 shout_endpoint : Endpoint({}, { word : Str }, Str)
-shout_endpoint = Endpoint.local("POST", "/endpoint/shout", |_, {}, { word }| Ok(word.with_ascii_uppercased()))
+shout_endpoint = Endpoint.local(Post, "/endpoint/shout", |_, {}, { word }| Ok(word.with_ascii_uppercased()))
 
 ## An endpoint whose database failed: why goes on the log, the client gets a plain 500.
 failed_endpoint : Endpoint({}, { word : Str }, Str)
-failed_endpoint = Endpoint.local("POST", "/endpoint/failed", |_, {}, { word }| Err(Failed("no such table: shelves (${word})")))
+failed_endpoint = Endpoint.local(Post, "/endpoint/failed", |_, {}, { word }| Err(Failed("no such table: shelves (${word})")))
 
 ## An order, typed (D-038): a plain form, the runtime's form, an action and a script's JSON all post
 ## the same record, the form's fields read by its types.
@@ -1792,14 +1792,14 @@ Order : { item : Str, count : U64, price : Dec, gift : Bool, toppings : List(Str
 
 ## POST /endpoint/order: the order, as the handler was given it.
 order_endpoint : Endpoint({}, Order, Str)
-order_endpoint = Endpoint.local("POST", "/endpoint/order", |_, {}, order| Ok(said_of(order)))
+order_endpoint = Endpoint.local(Post, "/endpoint/order", |_, {}, order| Ok(said_of(order)))
 
 ## POST /endpoint/photo: a form with a file (multipart, D-054): its title, the file's name as its
 ## field reads it, and the file as `Server.file` gives it, kept in a bucket in memory
 ## (`Storage.put_upload!`) and read back; it says its submission reads `/photos` again.
 photo_endpoint : Endpoint({}, { title : Str, photo : Str }, { title : Str, photo : Str, type : Str, size : U64, sha : Str, files : U64 })
 photo_endpoint = Endpoint.local(
-	"POST",
+	Post,
 	"/endpoint/photo",
 	|request, {}, given| {
 		Router.revalidate!(["/photos"])
@@ -1821,7 +1821,7 @@ photo_endpoint = Endpoint.local(
 ## POST /endpoint/order-json: the same, made as a function generic in its arg makes one
 ## (`local_json`): a form's fields are read as strings.
 order_json_endpoint : Endpoint({}, { item : Str, count : Str }, Str)
-order_json_endpoint = Endpoint.local_json("POST", "/endpoint/order-json", |_, {}, order| Ok("${order.count} ${order.item}"))
+order_json_endpoint = Endpoint.local_json(Post, "/endpoint/order-json", |_, {}, order| Ok("${order.count} ${order.item}"))
 
 said_of : Order -> Str
 said_of = |order| {
@@ -2226,7 +2226,7 @@ probing! = || Html.element("html", [], [Html.element("body", [], [Html.component
 
 ## GET /probe/shout/:word: the word, shouted. The probe reads it while the server renders it.
 shout_at : Str -> Endpoint({}, {}, Str)
-shout_at = |word| Endpoint.local("GET", "/probe/shout/${Server.encode_segment(word)}", |request, {}, {}| Ok(Server.decode_segment(request.path.drop_prefix("/probe/shout/")).with_ascii_uppercased()))
+shout_at = |word| Endpoint.local(Get, "/probe/shout/${Server.encode_segment(word)}", |request, {}, {}| Ok(Server.decode_segment(request.path.drop_prefix("/probe/shout/")).with_ascii_uppercased()))
 
 shout! : Str => Str
 shout! = |word| shout_at(word).read!()
@@ -2234,7 +2234,7 @@ shout! = |word| shout_at(word).read!()
 ## GET /probe/member, behind a middleware of its own (`members_only`), as a route file's endpoint
 ## is behind the file's: who the member is, from what the middleware handed on, and the request.
 member_probe : Endpoint({ started : Str, member : Str }, {}, Str)
-member_probe = Endpoint.local("GET", "/probe/member", |request, handed, {}| Ok("member ${handed.member}, ${Server.method_name(request.method)} ${request.path}"))
+member_probe = Endpoint.local(Get, "/probe/member", |request, handed, {}| Ok("member ${handed.member}, ${Server.method_name(request.method)} ${request.path}"))
 
 member! : () => Str
 member! = || member_probe.read!()
@@ -2244,7 +2244,7 @@ member! = || member_probe.read!()
 ## cookies (D-103). What it answered, or why not.
 relay_endpoint : Endpoint({}, {}, Str)
 relay_endpoint = Endpoint.local(
-	"POST",
+	Post,
 	"/probe/relay",
 	|_request, {}, {}|
 		match Endpoint.send!(member_probe, {}) {
@@ -2281,7 +2281,7 @@ member_of = Middleware.make(
 org_news : Str -> Endpoint(Member, {}, Channel(Str, News, Said))
 org_news = |org|
 	Endpoint.local(
-		"CHANNEL",
+		Channel,
 		"/news/${Server.encode_segment(org)}",
 		|_request, member, {}|
 			if member.org != org {
@@ -2295,7 +2295,7 @@ org_news = |org|
 
 ## The clock, at /clock: anyone, no hooks.
 clock : Endpoint(Str, {}, Channel({}, I64, []))
-clock = Endpoint.local("CHANNEL", "/clock", |_request, _context, {}| Ok(Channel.allow({})))
+clock = Endpoint.local(Channel, "/clock", |_request, _context, {}| Ok(Channel.allow({})))
 
 ## The host's asks about a subscription: each channel's check behind its middleware, then its hooks.
 ## An org's news sends a subscriber a welcome first (`on_open!`, which logs who, from which tab), and
@@ -2367,7 +2367,7 @@ channel_closed! = |request| {
 ## GET /probe/signed_in: who is signed in, behind a gate that sends anyone else to sign in (303),
 ## forgetting their stale session: what a layout's read meets for a signed-out visitor.
 signed_in_probe : Endpoint({ started : Str, member : Str }, {}, Str)
-signed_in_probe = Endpoint.local("GET", "/probe/signed_in", |_, handed, {}| Ok("signed in as ${handed.member}"))
+signed_in_probe = Endpoint.local(Get, "/probe/signed_in", |_, handed, {}| Ok("signed in as ${handed.member}"))
 
 signed_in! : () => Str
 signed_in! = || signed_in_probe.read!()
@@ -2385,11 +2385,11 @@ gate = Middleware.make(
 ## POST /probe/measure: takes and answers `F64`s, which JSON writes as numbers: a number it can't
 ## (an infinity, dividing by zero) is a 500 that says so.
 measure_endpoint : Endpoint({}, { seconds : F64, parts : F64 }, { seconds : F64, each : F64 })
-measure_endpoint = Endpoint.local("POST", "/probe/measure", |_, {}, { seconds, parts }| Ok({ seconds, each: seconds / parts }))
+measure_endpoint = Endpoint.local(Post, "/probe/measure", |_, {}, { seconds, parts }| Ok({ seconds, each: seconds / parts }))
 
 ## POST /probe/length: answers a `Try`, as JSON `{"Ok":…}` or `{"Err":…}`.
 length_endpoint : Endpoint({}, Str, Try(U64, [Empty]))
-length_endpoint = Endpoint.local("POST", "/probe/length", |_, {}, word| Ok(if (word.is_empty()) Err(Empty) else Ok(word.count_utf8_bytes())))
+length_endpoint = Endpoint.local(Post, "/probe/length", |_, {}, word| Ok(if (word.is_empty()) Err(Empty) else Ok(word.count_utf8_bytes())))
 
 ## A badge: a nominal type whose JSON encoder and parser are derived, as an app's own types are.
 Badge := { name : Str }.{
@@ -2405,7 +2405,7 @@ Holder : { name : Str, badge : Badge, since : F64 }
 ## crashes the compiler for such a value unless its error type is named
 ## (test/compiler-bugs/json-to-str-try-nominal).
 award_endpoint : Endpoint({ started : Str, holder : Holder }, { badge : Badge, points : F64 }, { badge : Badge, points : F64, holder : Holder })
-award_endpoint = Endpoint.local("POST", "/probe/award", |_, handed, { badge, points }| Ok({ badge, points: points * 2, holder: handed.holder }))
+award_endpoint = Endpoint.local(Post, "/probe/award", |_, handed, { badge, points }| Ok({ badge, points: points * 2, holder: handed.holder }))
 
 ## Hands on a holder with a badge.
 badged : Middleware({ started : Str }, { started : Str, holder : Holder })
@@ -2522,7 +2522,7 @@ gated! = ||
 ## asks (`if-none-match`), it answers 304, which a page's read would fail on.
 reads_endpoint : Endpoint({}, {}, { weeks : Str, member : Str, probe : Str })
 reads_endpoint = Endpoint.local(
-	"GET",
+	Get,
 	"/reads",
 	|request, {}, {}|
 		if Server.header(request, "if-none-match").is_ok() {
@@ -2534,16 +2534,16 @@ reads_endpoint = Endpoint.local(
 
 ## GET /reads/member, behind the gate: who is signed in (a signed-out visitor is sent to /login).
 member_endpoint : Endpoint({ started : Str, member : Str }, {}, Str)
-member_endpoint = Endpoint.local("GET", "/reads/member", |_, handed, {}| Ok("member ${handed.member}"))
+member_endpoint = Endpoint.local(Get, "/reads/member", |_, handed, {}| Ok("member ${handed.member}"))
 
 ## GET /reads/missing: a refusal, 404.
 missing_endpoint : Endpoint({}, {}, Str)
-missing_endpoint = Endpoint.local("GET", "/reads/missing", |_, {}, {}| Err(NotFound))
+missing_endpoint = Endpoint.local(Get, "/reads/missing", |_, {}, {}| Err(NotFound))
 
 ## GET /reads/flash: the flash a plain form's post left in the page's cookie, as the handler reads it.
 flash_endpoint : Endpoint({}, {}, Str)
 flash_endpoint = Endpoint.local(
-	"GET",
+	Get,
 	"/reads/flash",
 	|_, {}, {}|
 		match Server.flash!() {
@@ -2609,7 +2609,7 @@ peer_page! : () => Html
 peer_page! = || Html.element("html", [], [Html.element("body", [], [Html.element("p", [Html.attr("class", "peer")], [Html.text_of(|| peer_endpoint.read!())])])])
 
 peer_endpoint : Endpoint({}, {}, Str)
-peer_endpoint = Endpoint.remote("GET", "/peer-json")
+peer_endpoint = Endpoint.remote(Get, "/peer-json")
 
 ## A page whose layout reads an endpoint behind the gate, with an <Errored> around it: for a
 ## signed-out visitor, the gate's redirect is the page's answer (D-019).
@@ -2741,7 +2741,7 @@ effects! = || {
 ## POST /flash/join, from the joining page's form (`name=Ada`): a welcome, or a refusal.
 join_endpoint : Endpoint({}, { name : Str }, Str)
 join_endpoint = Endpoint.local(
-	"POST",
+	Post,
 	"/flash/join",
 	|_, {}, { name }|
 		if name.trim().is_empty() {
@@ -2755,7 +2755,7 @@ join_endpoint = Endpoint.local(
 
 ## POST /flash/away: an answer of its own, a redirect that sets a cookie.
 away_endpoint : Endpoint({}, {}, Str)
-away_endpoint = Endpoint.local("POST", "/flash/away", |_, {}, {}| Err(Answer(Server.with_cookie(Server.redirect("/members"), "member", "Ada"))))
+away_endpoint = Endpoint.local(Post, "/flash/away", |_, {}, {}| Err(Answer(Server.with_cookie(Server.redirect("/members"), "member", "Ada"))))
 
 ## A sign-in page: the joining form with a password, each field filled in again from the submission
 ## (`field!`), as a careless page would: the password never is (`Html` leaves its `value` out), and
@@ -2889,7 +2889,7 @@ waiting! = || {
 ## Refuses (409) after waiting `ms`, saying which request it was (`id`).
 refusing_endpoint : Endpoint({}, {}, Str)
 refusing_endpoint = Endpoint.local(
-	"GET",
+	Get,
 	"/wait/refuse",
 	|request, {}, {}| {
 		_ = Live.next!(number(request.query, "ms"))

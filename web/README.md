@@ -1578,7 +1578,8 @@ writes) and a submission's redirect (unless the visitor navigated since it was s
    location is committed, and what read it runs again in one flush. A read whose URL changed asks
    its endpoint, showing its last value meanwhile. The scroll goes as told; the focus stays.
 3. **Fetch.** `is_routing!` turns true. engine.js's `pageFor(url)` fetches the document
-   (`accept: text/html`, `x-rocx-navigate: 1`; one wasm holds every page's code). The last 8 pages
+   (`accept: text/html`, `x-rocx-navigate: 1`, which the server reads as `Server.navigation`'s
+   `InPlace`; one wasm holds every page's code). The last 8 pages
    are cached, and one fetched under 10 s ago is used again (`Engine.CACHE`, `Engine.FRESH`). A submission's result, or its redirect, empties the cache. A newer
    navigation aborts this one's fetch if it was its own and for another page.
 4. **Check.** A redirect's address is where the navigation ends (one that only adds a trailing
@@ -1643,7 +1644,8 @@ once the levels are there, with the document's answers.
 What a page needs is one cache entry with one age (engine.js's `pageFor`, §18: its document, and
 the chunks of the wasm it names, D-226, instantiated before the entry resolves), so a navigation
 and a prefetch share it.
-`prefetch(url)` asks with `x-rocx-navigate: preload` (`nav::document_request`) and a low priority,
+`prefetch(url)` asks with `x-rocx-navigate: preload` (`nav::document_request`; `Preload` to
+`Server.navigation`, so a middleware that counts views can leave it out) and a low priority,
 quietly: one that fails, or is of another build, is dropped. A link (by `linkOf`, the click's own
 rules) is prefetched when:
 

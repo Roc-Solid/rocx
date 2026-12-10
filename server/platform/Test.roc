@@ -90,7 +90,7 @@ Test := [].{
 		where [arg.Json.Encodable(e), result.Json.Parseable([InvalidJson(Str)])]
 	send! = |who, endpoint, arg| {
 		request = Endpoint.to_request!(endpoint, arg)
-		sent = Test.visit!(who, request.url, { method: Server.method_of(request.method), headers: request.headers, body: if (request.body.is_empty()) Empty else Http.plain_text(request.body) })
+		sent = Test.visit!(who, request.url, { method: request.method, headers: request.headers, body: if (request.body.is_empty()) Empty else Http.plain_text(request.body) })
 		answered =
 			match sent {
 				Ok(answer) => Ok({ status: answer.status, headers: answer.headers, body: answer.text() })

@@ -170,7 +170,7 @@ SiteDev := [].{
 			Err(Failed(message)) => return Err(Failed("${Text.trim_end(message)}\nrocx site: the server's host didn't build"))
 		}
 		server = Fs.join([out, "server"])
-		Dev.roc_build!(tools, ["--target=${tools.target}", "--opt=dev", "--output=${server}.building", Fs.join([site, "main.roc"])], "the server's build")?
+		Dev.roc_build!(tools, ["--target=${Hosts.target_name(tools.target)}", "--opt=dev", "--output=${server}.building", Fs.join([site, "main.roc"])], "the server's build")?
 		for file in [wasm, server] {
 			match File.rename!("${file}.building", file) {
 				Ok({}) => {}

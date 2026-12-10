@@ -639,13 +639,13 @@ tables_answer! = |request, context| {
 	at = "/admin/db"
 	parts = request.path.drop_prefix("${at}/api").split_on("/").keep_if(|part| !part.is_empty())
 	match (request.method, parts) {
-		(Get, []) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
-		(Get, [table]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
-		(Get, [table, "new"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
-		(Post, [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
-		(Get, [table, "row"]) => Endpoint.respond!(Endpoint.local("GET", request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
-		(Post, [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
-		(Post, [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local("POST", request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Get, []) => Endpoint.respond!(Endpoint.local(Get, request.path, |_, handed, {}| Tables.frame!(db_admin, handed, at)), request, context)
+		(Get, [table]) => Endpoint.respond!(Endpoint.local(Get, request.path, |asked, handed, {}| Tables.listed!(db_admin, handed, at, table, asked.query)), request, context)
+		(Get, [table, "new"]) => Endpoint.respond!(Endpoint.local(Get, request.path, |_, handed, {}| Tables.blank!(db_admin, handed, at, table)), request, context)
+		(Post, [table, "new"]) => Endpoint.respond_as_is!(Endpoint.local(Post, request.path, |asked, handed, {}| Tables.create!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Get, [table, "row"]) => Endpoint.respond!(Endpoint.local(Get, request.path, |asked, handed, {}| Tables.row!(db_admin, handed, at, table, asked.query)), request, context)
+		(Post, [table, "row"]) => Endpoint.respond_as_is!(Endpoint.local(Post, request.path, |asked, handed, {}| Tables.update!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
+		(Post, [table, "delete"]) => Endpoint.respond_as_is!(Endpoint.local(Post, request.path, |asked, handed, {}| Tables.delete!(db_admin, handed, at, table, Server.text_of(asked))), request, context)
 		_ => Server.refused(404, "nothing at ${request.path}")
 	}
 }
@@ -661,7 +661,7 @@ db_admin = {
 
 ## The jobs console's data for a query, as its tree's endpoint answers it (D-167).
 console_view : Endpoint(c, {}, JobsView.View)
-console_view = Endpoint.local("GET", "/admin/jobs/api", |asked, _, {}| Jobs.view!({ back: { label: "Tests", href: "/" } }, asked.query))
+console_view = Endpoint.local(Get, "/admin/jobs/api", |asked, _, {}| Jobs.view!({ back: { label: "Tests", href: "/" } }, asked.query))
 
 text : U16, Str -> Server.Response
 text = |status, body| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(body) })

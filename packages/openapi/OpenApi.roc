@@ -498,20 +498,20 @@ Schema := [Default].{
 }
 
 shout : Endpoint({}, { word : Str }, { shouted : Str, length : U64 })
-shout = Endpoint.local("POST", "/shout", |_, _, said| Ok({ shouted: said.word.with_ascii_uppercased(), length: said.word.count_utf8_bytes() }))
+shout = Endpoint.local(Post, "/shout", |_, _, said| Ok({ shouted: said.word.with_ascii_uppercased(), length: said.word.count_utf8_bytes() }))
 
 expect OpenApi.body(shout, []) == "{\"type\":\"object\",\"properties\":{\"word\":{\"type\":\"string\"}},\"required\":[\"word\"]}"
 expect OpenApi.answer(shout, []) == "\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"length\":{\"type\":\"integer\",\"minimum\":0},\"shouted\":{\"type\":\"string\"}},\"required\":[\"length\",\"shouted\"]}}"
 
 ## Lists, nested records, tuples, dicts, numbers.
 shelf : Endpoint({}, { books : List({ title : Str, pages : U16 }), at : (F64, F64), counts : Dict(Str, I64) }, {})
-shelf = Endpoint.local("PUT", "/shelf", |_, _, _| Ok({}))
+shelf = Endpoint.local(Put, "/shelf", |_, _, _| Ok({}))
 
 expect OpenApi.body(shelf, []) == "{\"type\":\"object\",\"properties\":{\"at\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"number\",\"format\":\"double\"},{\"type\":\"number\",\"format\":\"double\"}],\"minItems\":2,\"maxItems\":2},\"books\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"pages\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":65535},\"title\":{\"type\":\"string\"}},\"required\":[\"pages\",\"title\"]}},\"counts\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"integer\",\"format\":\"int64\"}}},\"required\":[\"at\",\"books\",\"counts\"]}"
 
 ## A tag union: each name rocx found in the code tried; the union's kept, the rest not.
 paint : Endpoint({}, { colour : [Red, Green, Rgb(U8, U8, U8), Named(Str)] }, [Painted, Refused(Str)])
-paint = Endpoint.local("POST", "/paint", |_, _, _| Ok(Painted))
+paint = Endpoint.local(Post, "/paint", |_, _, _| Ok(Painted))
 
 expect OpenApi.body(paint, ["Blue", "Green", "Named", "Red", "Rgb", "Ok"]) == "{\"type\":\"object\",\"properties\":{\"colour\":{\"oneOf\":[{\"type\":\"string\",\"enum\":[\"Green\",\"Red\"]},{\"type\":\"object\",\"properties\":{\"Named\":{\"type\":\"string\"}},\"required\":[\"Named\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"Rgb\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},{\"type\":\"integer\",\"minimum\":0,\"maximum\":255}],\"minItems\":3,\"maxItems\":3}},\"required\":[\"Rgb\"],\"additionalProperties\":false}]}},\"required\":[\"colour\"]}"
 expect OpenApi.answer(paint, ["Painted", "Refused"]) == "\"application/json\":{\"schema\":{\"oneOf\":[{\"type\":\"string\",\"enum\":[\"Painted\"]},{\"type\":\"object\",\"properties\":{\"Refused\":{\"type\":\"string\"}},\"required\":[\"Refused\"],\"additionalProperties\":false}]}}"
@@ -536,7 +536,7 @@ Person := { name : Str, friends : List(Person) }.{
 }
 
 grow : Endpoint({}, { tree : Tree, person : Person }, {})
-grow = Endpoint.local("POST", "/grow", |_, _, _| Ok({}))
+grow = Endpoint.local(Post, "/grow", |_, _, _| Ok({}))
 
 expect {
 	got = OpenApi.body(grow, ["Leaf", "Node"])
@@ -547,13 +547,13 @@ expect {
 
 ## An endpoint's events: each one's data JSON, then `end`.
 ticks : Endpoint({}, {}, Events({ at : U64 }))
-ticks = Endpoint.local("GET", "/ticks", |_, _, _| Ok(Events.none()))
+ticks = Endpoint.local(Get, "/ticks", |_, _, _| Ok(Events.none()))
 
 expect OpenApi.events(ticks, []) == "\"text/event-stream\":{\"itemSchema\":{\"oneOf\":[{\"type\":\"object\",\"required\":[\"data\"],\"properties\":{\"data\":{\"type\":\"string\",\"contentMediaType\":\"application/json\",\"contentSchema\":{\"type\":\"object\",\"properties\":{\"at\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"at\"]}}}},{\"type\":\"object\",\"required\":[\"event\"],\"properties\":{\"event\":{\"const\":\"end\"}}}]}}"
 
 ## What a form may send, beside JSON: the same record, a yes-or-no and a list not required.
 signup : Endpoint({}, { name : Str, age : U8, plan : [Free, Paid], news : Bool, tags : List(Str) }, {})
-signup = Endpoint.local("POST", "/signup", |_, _, _| Ok({}))
+signup = Endpoint.local(Post, "/signup", |_, _, _| Ok({}))
 
 expect {
 	form = "{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"name\":{\"type\":\"string\"},\"news\":{\"type\":\"boolean\"},\"plan\":{\"type\":\"string\",\"enum\":[\"Free\",\"Paid\"]},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"age\",\"name\",\"plan\"]}"
@@ -568,7 +568,7 @@ expect OpenApi.sent(shout, []).contains("\"application/x-www-form-urlencoded\":{
 
 ## A path's params of their types (D-092): each field of the params' record, with its schema.
 counting : { to : U64, kind : [Odd, Even], name : Str } -> Endpoint({}, {}, {})
-counting = |_| Endpoint.local("GET", "/count", |_, _, _| Ok({}))
+counting = |_| Endpoint.local(Get, "/count", |_, _, _| Ok({}))
 
 expect {
 	got = OpenApi.typed_path("/count/{to}/{kind}/{name}", counting, ["Even", "Odd"], [])

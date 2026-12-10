@@ -56,7 +56,7 @@ CheckSql := [].{
 			}
 		}
 		cwd = Fs.cwd!()
-		var $engine = ""
+		var $engine = Own
 		var $verbose = Bool.False
 		# rocx dev's: the server it built (none built here), and nothing said when there is nothing to check.
 		var $built = ""
@@ -66,8 +66,11 @@ CheckSql := [].{
 		while $i < $own.len() {
 			arg = $own.get($i) ?? ""
 			next = $own.get($i + 1) ?? ""
-			if arg == "--engine" and (next == "sqlite" or next == "turso") {
-				$engine = next
+			if arg == "--engine" and next == "sqlite" {
+				$engine = Sqlite
+				$i = $i + 2
+			} else if arg == "--engine" and next == "turso" {
+				$engine = Turso
 				$i = $i + 2
 			} else if arg == "--verbose" {
 				$verbose = Bool.True
@@ -125,7 +128,8 @@ CheckSql := [].{
 		}
 	}
 
-	Options : { engine : Str, verbose : Bool, built : Str, quiet : Bool, flags : List(Str), cwd : Str, rocx : Str }
+	## `engine`: the app's own (`Own`), or the one `--engine` names.
+	Options : { engine : [Own, Sqlite, Turso], verbose : Bool, built : Str, quiet : Bool, flags : List(Str), cwd : Str, rocx : Str }
 
 	## What the check found (`Sql.report`): a problem at each call that is wrong, then rocx's lines.
 	Said : { problems : List(Problem), lines : List(Str), ok : Bool }
@@ -170,7 +174,7 @@ CheckSql := [].{
 		Hosts.server_host!(options.rocx, target)?
 		Fs.make_dirs!(Fs.dirname(output))
 		roc = Hosts.roc!(options.rocx)?
-		match Commands.checked!(roc, ["build", "--target=${target}", "--opt=dev", "--output=${output}", Fs.join([dir_path, "main.roc"])]) {
+		match Commands.checked!(roc, ["build", "--target=${Hosts.target_name(target)}", "--opt=dev", "--output=${output}", Fs.join([dir_path, "main.roc"])]) {
 			Ok(ran) if ran.code == 0 => Ok({})
 			Ok(ran) => Err(Failed("${Text.trim_end(ran.said)}\nthe server's build failed"))
 			Err(CantStart(why)) => Err(Failed("✗ rocx check: ${why}\nthe server's build failed"))
@@ -190,7 +194,12 @@ CheckSql := [].{
 		list = Fs.join([dir, "statements.json"])
 		_ = Fs.write!(list, Value.encode(Value.strs(statements)))
 		# The URL's scheme picks the engine; the check makes its own file, wherever this one says.
-		engine_flags = if (options.engine.is_empty()) [] else ["--database-url", "${options.engine}:check.db"]
+		engine_flags =
+			match options.engine {
+				Own => []
+				Sqlite => ["--database-url", "sqlite:check.db"]
+				Turso => ["--database-url", "turso:check.db"]
+			}
 		ran =
 			match Cmd.new(server).args(["--describe-sql", list].concat(engine_flags).concat(options.flags)).cwd(options.cwd).env("ROCX_LOG", "json").output!() {
 				Ok(done) => done

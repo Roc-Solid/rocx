@@ -45,17 +45,16 @@ Routes := [].{
 	Param : { name : Str, at : U64 }
 
 	## An import Api makes for a route's type (`contract_imports`).
-	ContractImport : { target : Str, alias : Str, renamed : Bool, exposed : List(Str), file : Str, method : Str, at : U64, type : Str }
+	ContractImport : { target : Str, alias : Str, renamed : Bool, exposed : List(Str), file : Str, method : Handled, at : U64, type : Str }
 
-	## A route file, from its path under `routes/`: its kind (`page`, `layout`, `error`, `server`,
-	## `middleware`), its path's parts (`parts`: its directories but the groups, `(members)`), its
+	## A route file, from its path under `routes/`: its kind (`Kind`), its path's parts (`parts`: its directories but the groups, `(members)`), its
 	## directories (`dirs`: the groups too), its module (`Route_BlogSlugPage`, from its directories,
 	## D-246) and its name (`blog_slug`, from its path's parts, for Paths).
-	Layout : { file : Str, kind : Str, parts : List(Str), dirs : List(Str), module_name : Str, name : Str }
+	Layout : { file : Str, kind : Kind, parts : List(Str), dirs : List(Str), module_name : Str, name : Str }
 
 	## A page's, an endpoint's or the error page's route file, with its path (`/blog/[slug]`), its
 	## params and the layouts above it, outermost first. (The error page has no path or params.)
-	Entry : { file : Str, kind : Str, parts : List(Str), dirs : List(Str), module_name : Str, name : Str, path : Str, params : List(Param), layouts : List(Layout) }
+	Entry : { file : Str, kind : Kind, parts : List(Str), dirs : List(Str), module_name : Str, name : Str, path : Str, params : List(Param), layouts : List(Layout) }
 
 	## A path something answers: its page or its endpoints, never both (D-172).
 	At : { path : Str, parts : List(Str), params : List(Param), name : Str, page : [Some(Entry), None], server : [Some(Entry), None] }
@@ -75,7 +74,7 @@ Routes := [].{
 	## `bodies`: the rules a method's body is read with, as its `<method>_body` names them
 	## (`post_body = TaskForm.adding`, D-093), each with the line it is on. `docs`: what each
 	## method's comment says (its OpenAPI description, and its first sentence its summary).
-	Defs : { view : [Some(Str), None], meta : Bool, methods : List(Str), middleware : [Some(Str), None], docs : List({ key : Str, value : Str }), respond : Bool, channel : [Some(List(Str)), None], hooks : List(Str), handlers : List(Handler), imported : List(Str), meta_fields : [Some(List(Str)), None], takes_meta : Bool, bodies : List(Body), params : [Some(ParamsAlias), None] }
+	Defs : { view : [Some(Str), None], meta : Bool, methods : List(Handled), middleware : [Some(Str), None], docs : List({ key : Handled, value : Str }), respond : Bool, channel : [Some(List(Str)), None], hooks : List(Str), handlers : List(Handler), imported : List(Str), meta_fields : [Some(List(Str)), None], takes_meta : Bool, bodies : List(Body), params : [Some(ParamsAlias), None] }
 
 	## A page's own `Params : { id : I64 }` (D-101): the types of its path's params, as written, and its
 	## line (from 1). A page whose endpoints are elsewhere (under `api/`, D-100) says them so.
@@ -83,7 +82,7 @@ Routes := [].{
 
 	## A method's body's rules (D-093): the method (`post!`), what its route file's `post_body`
 	## says, as written (`TaskForm.adding`), and its line (from 1).
-	Body : { method : Str, rules : Str, line : U64 }
+	Body : { method : Handled, rules : Str, line : U64 }
 
 	## A method's or a channel's types, from its annotation (`get! : { request : Server.Request,
 	## params : {}, context : c } => Try(Str, Endpoint.Refusal)`): what it is sent (`body`'s type; `""`
@@ -91,7 +90,7 @@ Routes := [].{
 	## type, `{ id : I64 }`; `""` when its record has none). `line`: its definition's (from 1). Without
 	## an annotation, or one rocx can't read (`Unreadable`, why), it has none; one that names a type
 	## the route file defines (`Defined`, those types) has none Api can name.
-	Handler : { method : Str, line : U64, types : [Typed({ body : Str, answer : Str, params : Str }), Unreadable(Str), Unannotated, Defined(List(Str))] }
+	Handler : { method : Handled, line : U64, types : [Typed({ body : Str, answer : Str, params : Str }), Unreadable(Str), Unannotated, Defined(List(Str))] }
 
 	## A path's param with its type (D-092): its name, which of the path's parts it is, and its type
 	## as Roc writes it (`Str`, `I64`, `[Low, High]`).
@@ -106,10 +105,11 @@ Routes := [].{
 	## A job or a kind of actor an app's module defines (`jobs_in!`, `actors_in!`).
 	Found : { define : Str, name : Str, module_path : Str, file : Str, line : U64, route : [Some(Str), None], thunk : Bool }
 
-	## A line of `rocx routes`: `middleware`, what runs around it, outermost first (`routes/` +
-	## `(members)`'s), as each `+middleware.roc` says it, or `None`; `side`, a page's (`Client`: the
-	## error page too) or an endpoint's (`Server`).
-	Row : { method : Str, path : Str, file : Str, middleware : [Some(Str), None], side : [Server, Client] }
+	## A line of `rocx routes`: `method`, what it answers (a page's is `Method(Get)`; `Any`, a
+	## `respond!`'s or the error page's, whatever else comes); `middleware`, what runs around it,
+	## outermost first (`routes/` + `(members)`'s), as each `+middleware.roc` says it, or `None`;
+	## `side`, a page's (`Client`: the error page too) or an endpoint's (`Server`).
+	Row : { method : [Method(Handled), Any], path : Str, file : Str, middleware : [Some(Str), None], side : [Server, Client] }
 
 	## The last lines of every generated file start with this.
 	marker : Str
@@ -119,13 +119,54 @@ Routes := [].{
 	stories_path : Str
 	stories_path = "/__rocx/stories"
 
-	## The methods a `+server.rocx` may answer, as it names them.
-	method_names : List(Str)
-	method_names = ["get!", "post!", "put!", "patch!", "delete!", "events!"]
+	## A route file's kind, from its name (`route_kind`): `+page.rocx`, `+layout.rocx`, `+error.rocx`,
+	## `+server.roc`, a directory's `+middleware.roc` (D-103) or a `+mount.roc` (D-167).
+	Kind : [Page, Layout, Error, Server, Middleware, Mount]
 
-	## A channel, which a `+server.roc` defines beside its methods.
-	channel_name : Str
-	channel_name = "channel!"
+	## What a `+server.roc` defines to answer: a method's handler (`get!`, `post!`, `put!`, `patch!`,
+	## `delete!`; `events!`, a GET answered with a stream of events), or its channel (`channel!`,
+	## D-020), which it defines beside them.
+	Handled : [Get, Post, Put, Patch, Delete, Events, Channel]
+
+	## The methods a `+server.roc` may answer, its channel aside.
+	answerable : List(Handled)
+	answerable = [Get, Post, Put, Patch, Delete, Events]
+
+	## A route file's kind as its name has it (`page`): in a message, a module's name
+	## (`Route_BlogSlugPage`) and `rocx internal`'s JSON.
+	kind_name : Kind -> Str
+	kind_name = |kind|
+		match kind {
+			Page => "page"
+			Layout => "layout"
+			Error => "error"
+			Server => "server"
+			Middleware => "middleware"
+			Mount => "mount"
+		}
+
+	## A method's or a channel's definition in a route file, by name (`get!`): what the code rocx
+	## writes calls, and what a message names.
+	handled_name : Handled -> Str
+	handled_name = |handled|
+		match handled {
+			Get => "get!"
+			Post => "post!"
+			Put => "put!"
+			Patch => "patch!"
+			Delete => "delete!"
+			Events => "events!"
+			Channel => "channel!"
+		}
+
+	## A method or a channel by its name (`get!`), from `rocx internal`'s JSON; `Unknown` for a name
+	## that is neither.
+	handled_of : Str -> Try(Handled, [Unknown])
+	handled_of = |name|
+		match Routes.answerable.append(Channel).find_first(|handled| Routes.handled_name(handled) == name) {
+			Ok(handled) => Ok(handled)
+			Err(_) => Err(Unknown)
+		}
 
 	## A channel's hooks, each optional.
 	channel_hooks : List(Str)
@@ -182,9 +223,9 @@ Routes := [].{
 	## A route file's kind, from its name (`+page.rocx`: `page`). A directory's middleware and a
 	## mount (`+mount.roc`, D-167) are plain Roc; a `+middleware.rocx` or `+mount.rocx` is found too,
 	## for `route_table` to refuse.
-	route_kind : Str -> Try(Str, [NotRoute])
+	route_kind : Str -> Try(Kind, [NotRoute])
 	route_kind = |entry_name| {
-		found = ["page", "layout", "error", "server", "middleware", "mount"].find_first(|kind| entry_name == "+${kind}.rocx" or entry_name == "+${kind}.roc")
+		found = [Page, Layout, Error, Server, Middleware, Mount].find_first(|kind| entry_name == "+${Routes.kind_name(kind)}.rocx" or entry_name == "+${Routes.kind_name(kind)}.roc")
 		match found {
 			Ok(kind) => Ok(kind)
 			Err(_) => Err(NotRoute)
@@ -199,16 +240,56 @@ Routes := [].{
 			Err(_) => Bool.False
 		}
 
-	## The HTTP method a handler answers (`events!` answers a GET).
-	verb_of : Str -> Str
-	verb_of = |method| if (method == "events!") "GET" else Text.upper(method.replace_first("!", ""))
+	## The HTTP method a handler answers, as a request names it (`events!` answers a `GET`), or a
+	## channel's `CHANNEL`: what a message says, and OpenAPI's operation (in lower case).
+	verb_of : Handled -> Str
+	verb_of = |handled|
+		match handled {
+			Get | Events => "GET"
+			Post => "POST"
+			Put => "PUT"
+			Patch => "PATCH"
+			Delete => "DELETE"
+			Channel => "CHANNEL"
+		}
 
-	## A verb (`DELETE`) as `Server.Method` names it (`Delete`), in the code rocx writes.
-	verb_tag : Str -> Str
-	verb_tag = |verb| {
-		bytes = Text.lower(verb).to_utf8()
-		Str.from_utf8_lossy(bytes.take_first(1).map(|byte| if (byte >= 'a' and byte <= 'z') byte - 32 else byte).concat(bytes.drop_first(1)))
-	}
+	## Its method as the code rocx writes names it: `Server.Method`'s tag (`Delete`; `events!`'s is
+	## `Get`), and `Endpoint.Method`'s (a channel's `Channel` too).
+	method_tag : Handled -> Str
+	method_tag = |handled|
+		match handled {
+			Get | Events => "Get"
+			Post => "Post"
+			Put => "Put"
+			Patch => "Patch"
+			Delete => "Delete"
+			Channel => "Channel"
+		}
+
+	## Whether it answers a GET (`get!`, `events!`).
+	answers_get : Handled -> Bool
+	answers_get = |handled|
+		match handled {
+			Get | Events => Bool.True
+			Post | Put | Patch | Delete | Channel => Bool.False
+		}
+
+	## Whether its requests have a body (the handler's `body`): `post!`'s, `put!`'s and `patch!`'s.
+	takes_body : Handled -> Bool
+	takes_body = |handled|
+		match handled {
+			Post | Put | Patch => Bool.True
+			Get | Events | Delete | Channel => Bool.False
+		}
+
+	## A row's method as `rocx routes` prints it: `GET`, … `DELETE`, `EVENTS`, `CHANNEL`, or `*`.
+	row_method : [Method(Handled), Any] -> Str
+	row_method = |method|
+		match method {
+			Method(Events) => "EVENTS"
+			Method(handled) => Routes.verb_of(handled)
+			Any => "*"
+		}
 
 	## Whether some text is there and not empty (JavaScript's truthiness of a string or null).
 	filled : [Some(Str), None] -> Bool
@@ -426,9 +507,9 @@ Routes := [].{
 	## The parts of a route's path its names are made of: an endpoint's without a leading `api/`,
 	## when more follows it (D-215), so routes/api/tasks/[id]/+server.roc is Api.get_tasks_id;
 	## routes/api/+server.roc, and routes/x/api/y/, keep theirs.
-	named_parts : Str, List(Str) -> List(Str)
+	named_parts : Kind, List(Str) -> List(Str)
 	named_parts = |kind, parts|
-		if kind == "server" and parts.len() > 1 and (parts.first() ?? "") == "api" {
+		if kind == Server and parts.len() > 1 and (parts.first() ?? "") == "api" {
 			parts.drop_first(1)
 		} else {
 			parts
@@ -544,11 +625,11 @@ Routes := [].{
 			if kind_found == Err(NotRoute) {
 				return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "not a route file: a route file is +page.rocx, +layout.rocx, +error.rocx, +server.roc, +middleware.roc or +mount.roc")))
 			}
-			kind = kind_found ?? ""
-			if kind == "middleware" and path.ends_with(".rocx") {
+			kind = kind_found ?? Page
+			if kind == Middleware and path.ends_with(".rocx") {
 				return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "a directory's middleware is plain Roc: call it +middleware.roc")))
 			}
-			if kind == "mount" and path.ends_with(".rocx") {
+			if kind == Mount and path.ends_with(".rocx") {
 				return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "a mount is plain Roc: call it +mount.roc")))
 			}
 			match paths.find_first(|other| other != path and Routes.as_rocx(other) == path) {
@@ -567,7 +648,7 @@ Routes := [].{
 			# Api.get_tasks_id. Only the first part, and only with more after it.
 			path_words = Routes.named_parts(kind, parts).map(Routes.word_of)
 			named = if (path_words.is_empty()) "root" else Str.join_with(path_words, "_").replace_each("-", "_").replace_each(".", "_")
-			$made = $made.append({ file: path, kind, parts, dirs, module_name: "${Routes.route_prefix}${stem}${Routes.pascal(kind)}", name: if (Routes.keywords.contains(named)) "${named}_" else named })
+			$made = $made.append({ file: path, kind, parts, dirs, module_name: "${Routes.route_prefix}${stem}${Routes.pascal(Routes.kind_name(kind))}", name: if (Routes.keywords.contains(named)) "${named}_" else named })
 		}
 		made = $made
 		var $seen = []
@@ -579,14 +660,14 @@ Routes := [].{
 				}
 			}
 		}
-		errors = made.keep_if(|entry| entry.kind == "error")
+		errors = made.keep_if(|entry| entry.kind == Error)
 		match errors.find_first(|entry| !entry.dirs.is_empty()) {
 			Ok(misplaced) => return Err(Problem(Problem.error(InApp("routes/${misplaced.file}"), Whole, "an error page is the app's, in routes/ itself, for now")))
 			Err(_) => {}
 		}
-		layouts = made.keep_if(|entry| entry.kind == "layout")
-		middlewares = made.keep_if(|entry| entry.kind == "middleware")
-		mounts = made.keep_if(|entry| entry.kind == "mount")
+		layouts = made.keep_if(|entry| entry.kind == Layout)
+		middlewares = made.keep_if(|entry| entry.kind == Middleware)
+		mounts = made.keep_if(|entry| entry.kind == Mount)
 		# A mount's folder is the tree's (D-167): nothing else of the app's is in it or below it, its
 		# path has no params, and it isn't the app's own root.
 		for mount in mounts {
@@ -611,8 +692,8 @@ Routes := [].{
 			params = entry.parts.map_with_index(|part, i| { part, i }).keep_if(|each| each.part.starts_with("[")).map(|each| { name: each.part.drop_prefix("[").drop_suffix("]"), at: each.i })
 			{ file: entry.file, kind: entry.kind, parts: entry.parts, dirs: entry.dirs, module_name: entry.module_name, name: entry.name, path: "/${Str.join_with(entry.parts, "/")}", params, layouts: Routes.above(layouts, entry.dirs) }
 		}
-		unsorted_pages = made.keep_if(|entry| entry.kind == "page").map(routed)
-		unsorted_servers = made.keep_if(|entry| entry.kind == "server").map(routed)
+		unsorted_pages = made.keep_if(|entry| entry.kind == Page).map(routed)
+		unsorted_servers = made.keep_if(|entry| entry.kind == Server).map(routed)
 		# Two pages, or two +server files, at one path (in two groups): one answers it.
 		for kind_of in [unsorted_pages, unsorted_servers] {
 			var $at = []
@@ -648,7 +729,7 @@ Routes := [].{
 				Err(_) => {}
 			}
 		}
-		answered = pages.concat(servers).map(|entry| { path: entry.path, parts: entry.parts, params: entry.params, name: entry.name, page: if (entry.kind == "page") Some(entry) else None, server: if (entry.kind == "page") None else Some(entry) })
+		answered = pages.concat(servers).map(|entry| { path: entry.path, parts: entry.parts, params: entry.params, name: entry.name, page: if (entry.kind == Page) Some(entry) else None, server: if (entry.kind == Page) None else Some(entry) })
 		error =
 			match errors.first() {
 				Ok(entry) => Some({ file: entry.file, kind: entry.kind, parts: entry.parts, dirs: entry.dirs, module_name: entry.module_name, name: entry.name, path: "", params: [], layouts: Routes.above(layouts, []) })
@@ -779,7 +860,7 @@ Routes := [].{
 	definitions = |source| {
 		bytes = source.to_utf8()
 		defined = |name| Routes.defines(bytes, name)
-		methods = Routes.method_names.keep_if(defined)
+		methods = Routes.answerable.keep_if(|method| defined(Routes.handled_name(method)))
 		lines = source.split_on("\n")
 		# The file's first comment: a lone method's, when it has none of its own.
 		first_comment =
@@ -797,7 +878,7 @@ Routes := [].{
 			[],
 			|so_far, method| {
 				above_it =
-					match lines.find_first_index(|line| Routes.line_defines(line, method)) {
+					match lines.find_first_index(|line| Routes.line_defines(line, Routes.handled_name(method))) {
 						Ok(at) => Routes.comment_above(lines, at)
 						Err(_) => ""
 					}
@@ -806,8 +887,8 @@ Routes := [].{
 			},
 		)
 		hooks = Routes.channel_hooks.keep_if(defined)
-		channel = defined(Routes.channel_name)
-		typed = methods.concat(if (channel) [Routes.channel_name] else [])
+		channel = defined(Routes.handled_name(Channel))
+		typed = methods.concat(if (channel) [Channel] else [])
 		{
 			view: if (defined("view!")) Some("view!") else if (defined("view")) Some("view") else None,
 			meta: defined("meta"),
@@ -821,7 +902,7 @@ Routes := [].{
 			imported: lines.map(Text.trim).keep_if(|line| line.starts_with("import ")),
 			meta_fields: Routes.meta_fields(bytes),
 			takes_meta: Routes.takes_meta(lines),
-			bodies: Routes.method_names.keep_oks(|method| Routes.body_of(lines, method)),
+			bodies: Routes.answerable.keep_oks(|method| Routes.body_of(lines, method)),
 			params: Routes.params_alias(lines),
 		}
 	}
@@ -850,9 +931,9 @@ Routes := [].{
 	## What a route file's `<method>_body` says (`post_body = TaskForm.adding`, D-093): the rules
 	## its method's body is read with, as written (what follows `=`, on its line or the indented
 	## lines after it), and its line.
-	body_of : List(Str), Str -> Try(Body, [NoBody])
+	body_of : List(Str), Handled -> Try(Body, [NoBody])
 	body_of = |lines, method| {
-		name = "${method.drop_suffix("!")}_body"
+		name = "${Routes.handled_name(method).drop_suffix("!")}_body"
 		match lines.find_first_index(|line| Routes.line_defines(line, name) and !Routes.annotates(line, name)) {
 			Ok(at) => {
 				first = Text.trim(Text.trim((lines.get(at) ?? "").drop_prefix(name)).drop_prefix("="))
@@ -869,7 +950,7 @@ Routes := [].{
 	}
 
 	## The rules a route file names for a method's body (D-093), as written, if it names any.
-	rules_of : List(Source), Str, Str -> [Some(Str), None]
+	rules_of : List(Source), Str, Handled -> [Some(Str), None]
 	rules_of = |sources, file, method|
 		match Routes.defs_of(sources, file).bodies.find_first(|body| body.method == method) {
 			Ok(found) => Some(found.rules)
@@ -989,13 +1070,14 @@ Routes := [].{
 
 	## A method's types, from its annotation in a route file's `lines`: `method : …`, at the start of
 	## a line, and the lines after it that are indented.
-	handler_of : List(Str), Str -> Handler
+	handler_of : List(Str), Handled -> Handler
 	handler_of = |lines, method| {
-		defined_at = lines.find_first_index(|line| Routes.line_defines(line, method) and !Routes.annotates(line, method)) ?? 0
-		match lines.find_first_index(|line| Routes.annotates(line, method)) {
+		handler_name = Routes.handled_name(method)
+		defined_at = lines.find_first_index(|line| Routes.line_defines(line, handler_name) and !Routes.annotates(line, handler_name)) ?? 0
+		match lines.find_first_index(|line| Routes.annotates(line, handler_name)) {
 			Err(_) => { method, line: defined_at + 1, types: Unannotated }
 			Ok(at) => {
-				first = Text.trim((lines.get(at) ?? "").drop_prefix(method)).drop_prefix(":")
+				first = Text.trim((lines.get(at) ?? "").drop_prefix(handler_name)).drop_prefix(":")
 				# The lines after it while a bracket is open (`} => Try(…)` closes a record at the start
 				# of its line), or while they are indented.
 				var $taken = [first]
@@ -1678,8 +1760,8 @@ Routes := [].{
 
 	## An endpoint's name in Api: its method and its path's, a leading api/ left out (`post_blog`,
 	## `get_blog_slug` for routes/api/blog/[slug]/, D-215).
-	api_name : Str, Str -> Str
-	api_name = |method, name| "${method.replace_first("!", "")}_${name}"
+	api_name : Handled, Str -> Str
+	api_name = |method, name| "${Routes.handled_name(method).drop_suffix("!")}_${name}"
 
 	## The Api names an app's endpoints had before D-215, which kept a leading api/ in them
 	## (`get_api_tasks_id`), each with its name now (`get_tasks_id`): for `rocx check`'s message
@@ -1688,7 +1770,7 @@ Routes := [].{
 	renamed_api = |table, sources| {
 		now = table.servers.join_map(|server| Routes.contracted(sources, server).map(|method| Routes.api_name(method, server.name)))
 		table.servers
-			.keep_if(|server| Routes.named_parts("server", server.parts) != server.parts)
+			.keep_if(|server| Routes.named_parts(Server, server.parts) != server.parts)
 			.join_map(
 				|server| {
 					# A keyword's name has an underscore after it (`if_`); `api_if` needs none.
@@ -1761,7 +1843,7 @@ Routes := [].{
 
 	## Where each handler's annotation gives a path param a type (`params : { id : I64 }`): the
 	## directory the param is its part of (`monitors/[id]`), its name, its type, and the route file,
-	## method and line that say so.
+	## method (`get!`, or a page's `Params`) and line that say so.
 	param_uses : Table, List(Source) -> List({ dir : Str, name : Str, type : Str, file : Str, method : Str, line : U64 })
 	param_uses = |table, sources| {
 		# A page's own `Params : { … }` (D-101), for a page whose endpoints are elsewhere.
@@ -1793,7 +1875,7 @@ Routes := [].{
 										server.params.keep_oks(
 											|param|
 												match given.find_first(|field| field.name == param.name) {
-													Ok(field) => Ok({ dir: Str.join_with(server.parts.take_first(param.at + 1), "/"), name: param.name, type: field.type, file: server.file, method, line: handler.line })
+													Ok(field) => Ok({ dir: Str.join_with(server.parts.take_first(param.at + 1), "/"), name: param.name, type: field.type, file: server.file, method: Routes.handled_name(method), line: handler.line })
 													Err(_) => Err(NotGiven)
 												},
 										)
@@ -1946,8 +2028,8 @@ Routes := [].{
 			.keep_if(|entry| Routes.defs_of(sources, entry.file).view != Some("view!"))
 			.map(
 				|entry| {
-					takes = if (entry.kind == "page") "view! = |{ params }| …" else if (entry.kind == "layout") "view! = |{ meta, children, params }| …" else "view! = |{ status, problem }| …"
-					what = if (entry.kind == "error") "an error page" else "a ${entry.kind}"
+					takes = if (entry.kind == Page) "view! = |{ params }| …" else if (entry.kind == Layout) "view! = |{ meta, children, params }| …" else "view! = |{ status, problem }| …"
+					what = if (entry.kind == Error) "an error page" else "a ${Routes.kind_name(entry.kind)}"
 					Problem.error(InApp("routes/${entry.file}"), Whole, "${what} is a component, which defines view!: `${takes}`")
 				},
 			)
@@ -2025,7 +2107,7 @@ Routes := [].{
 	server_of = |at|
 		match at.server {
 			Some(entry) => entry
-			None => { file: "", kind: "server", parts: [], dirs: [], module_name: "", name: "", path: "", params: [], layouts: [] }
+			None => { file: "", kind: Server, parts: [], dirs: [], module_name: "", name: "", path: "", params: [], layouts: [] }
 		}
 
 	## `Generated/Routes.roc`: the answer to a request. `asked`: whether a browser of the app's may
@@ -2040,7 +2122,7 @@ Routes := [].{
 		endpoint = |at, method| {
 			server = Routes.server_of(at)
 			# Events are streamed; an answer of the handler's own is sent as it is (D-106); the rest is JSON.
-			answering = if (method == "events!") "stream!" else if (Routes.answers_as_is(sources, server, method)) "respond_as_is!" else "respond!"
+			answering = if (method == Events) "stream!" else if (Routes.answers_as_is(sources, server, method)) "respond_as_is!" else "respond!"
 			Routes.guarded(table, server, |request, context| "Endpoint.${answering}(Handlers.${Routes.api_name(method, at.name)}(params), ${request}, ${context})")
 		}
 		branch = |at| {
@@ -2067,18 +2149,18 @@ Routes := [].{
 				match at.page {
 					Some(page) => [{ accepts: "", then: page_answer(page) }]
 					None =>
-						(if (methods.contains("events!")) [{ accepts: "wants_events", then: endpoint(at, "events!") }] else [])
-							.concat(if (methods.contains("get!")) [{ accepts: "", then: endpoint(at, "get!") }] else [])
+						(if (methods.contains(Events)) [{ accepts: "wants_events", then: endpoint(at, Events) }] else [])
+							.concat(if (methods.contains(Get)) [{ accepts: "", then: endpoint(at, Get) }] else [])
 				}
-			allowed = if (at.page == None) Text.unique(methods.map(Routes.verb_of)) else ["GET"]
+			allowed = if (at.page == None) Text.unique(methods.map(Routes.method_tag)) else ["Get"]
 			get_arms = gets.map_with_index(|get, i| { test: if (!get.accepts.is_empty() and (i + 1 < gets.len() or respond)) "method == Get and ${get.accepts}" else "method == Get", then: get.then })
-			other_arms = methods.keep_if(|method| Routes.verb_of(method) != "GET").map(|method| { test: "method == ${Routes.verb_tag(Routes.verb_of(method))}", then: endpoint(at, method) })
+			other_arms = methods.drop_if(Routes.answers_get).map(|method| { test: "method == ${Routes.method_tag(method)}", then: endpoint(at, method) })
 			server = Routes.server_of(at)
 			last_arm =
 				if respond {
 					Routes.guarded(table, server, |request, context| "${server.module_name}.respond!({ request: ${request}, params: params, context: ${context} })")
 				} else {
-					"Endpoint.not_allowed(request, [${Str.join_with(allowed.map(Routes.verb_tag), ", ")}])"
+					"Endpoint.not_allowed(request, [${Str.join_with(allowed, ", ")}])"
 				}
 			arms = get_arms.concat(other_arms).append({ test: "", then: last_arm })
 			dispatch = Str.join_with(
@@ -2122,7 +2204,7 @@ Routes := [].{
 		no_channel = "Routes.text(404, \"no channel at \${request.path}\")"
 		channel_arm = |at| {
 			server = Routes.server_of(at)
-			channel = "Api.${Routes.api_name(Routes.channel_name, at.name)}(params)"
+			channel = "Api.${Routes.api_name(Channel, at.name)}(params)"
 			opened = if (hooked(at, "on_open!")) "|who, tab| ${server.module_name}.on_open!({ params: params, who: who, tab: tab, channel: ${channel} })" else "|_who, _tab| []"
 			received =
 				if hooked(at, "receive!") {
@@ -2131,7 +2213,7 @@ Routes := [].{
 					"|_who, _tab, _said| Err(Status(404, ${Text.roc_string("${at.path} takes nothing pages say: its route has no receive!")}))"
 				}
 			closes = if (hooked(at, "on_close!")) "Bool.True" else "Bool.False"
-			answer = |request, context| "Endpoint.channel!(Handlers.${Routes.api_name(Routes.channel_name, at.name)}(params), ${request}, ${context}, { opened!: ${opened}, received!: ${received}, closes: ${closes} })"
+			answer = |request, context| "Endpoint.channel!(Handlers.${Routes.api_name(Channel, at.name)}(params), ${request}, ${context}, { opened!: ${opened}, received!: ${received}, closes: ${closes} })"
 			typed = Routes.typed_params(types, at.parts, at.params)
 			if Routes.is_typed(typed) {
 				Str.join_with(["if (${Routes.matched_by(at.parts, at.params)}) {", "\t\t\t${Routes.params_read(typed, "\t\t\t", Bool.True, Routes.guarded(table, server, answer), no_channel)}", "\t\t}"], "\n")
@@ -2155,7 +2237,7 @@ Routes := [].{
 		closing = channels.keep_if(|at| hooked(at, "on_close!"))
 		closed_arm = |at| {
 			server = Routes.server_of(at)
-			channel = "Api.${Routes.api_name(Routes.channel_name, at.name)}(params)"
+			channel = "Api.${Routes.api_name(Channel, at.name)}(params)"
 			closes_with = "Endpoint.closed!(${channel}, request, |who, tab, why| ${server.module_name}.on_close!({ params: params, who: who, tab: tab, why: why, channel: ${channel} }))"
 			typed = Routes.typed_params(types, at.parts, at.params)
 			if Routes.is_typed(typed) {
@@ -2214,7 +2296,7 @@ Routes := [].{
 			} else {
 				[]
 			}
-		asked = Str.join_with(["if (Endpoint.channel_asked(request) != \"\") {", "\t\t\t${if (channels.is_empty()) no_channel else "Routes.channel!(segments, request, context)"}", "\t\t}"], "\n")
+		asked = Str.join_with(["if (Endpoint.channel_asked(request) != None) {", "\t\t\t${if (channels.is_empty()) no_channel else "Routes.channel!(segments, request, context)"}", "\t\t}"], "\n")
 		answers = |at|
 			match at.page {
 				Some(_) => Bool.True
@@ -2390,25 +2472,23 @@ Routes := [].{
 				params = if (at.params.is_empty()) "{}" else "{ ${Str.join_with(typed.map(|param| "${param.name}: ${Routes.param_sample(param.type)}"), ", ")} }"
 				call = |method| "Api.${Routes.api_name(method, server.name)}(${params})"
 				# How a method's answer is described: events, an answer of its own (D-106), or JSON.
-				answer_of = |method| if (method == "events!") "events" else if (Routes.answers_as_is(sources, server, method)) "as_is" else "answer"
-				gets = methods.keep_if(|method| Routes.verb_of(method) == "GET")
+				answer_of = |method| if (method == Events) "events" else if (Routes.answers_as_is(sources, server, method)) "as_is" else "answer"
+				gets = methods.keep_if(Routes.answers_get)
 				get_operation =
 					if gets.is_empty() {
 						[]
 					} else {
 						[operation("get", Str.join_with(gets.map(doc_of).keep_if(|doc| !doc.is_empty()), "\n\n"), "\"\"", gets.map(|method| "OpenApi.${answer_of(method)}(${call(method)}, tags)"))]
 					}
-				others = methods.keep_if(|method| Routes.verb_of(method) != "GET").map(
+				others = methods.drop_if(Routes.answers_get).map(
 					|method| {
-						verb = Routes.verb_of(method)
-						takes = verb == "POST" or verb == "PUT" or verb == "PATCH"
-						operation(Text.lower(verb), doc_of(method), if (takes) "OpenApi.sent(${call(method)}, tags)" else "\"\"", ["OpenApi.${answer_of(method)}(${call(method)}, tags)"])
+						operation(Text.lower(Routes.verb_of(method)), doc_of(method), if (Routes.takes_body(method)) "OpenApi.sent(${call(method)}, tags)" else "\"\"", ["OpenApi.${answer_of(method)}(${call(method)}, tags)"])
 					},
 				)
 				opened =
 					if Routes.is_typed(typed) {
 						# Its params' schemas from their types: Api's function of them (D-092).
-						"OpenApi.typed_path(${Text.roc_string(Routes.open_api_path(at.parts))}, Api.${Routes.api_name(methods.first() ?? "get!", server.name)}, tags, ["
+						"OpenApi.typed_path(${Text.roc_string(Routes.open_api_path(at.parts))}, Api.${Routes.api_name(methods.first() ?? Get, server.name)}, tags, ["
 					} else {
 						"OpenApi.path(${Text.roc_string(Routes.open_api_path(at.parts))}, [${Str.join_with(at.params.map(|param| Text.roc_string(param.name)), ", ")}], ["
 					}
@@ -2441,29 +2521,21 @@ Routes := [].{
 	}
 
 	## The handler a route file's `method` has, if it has one (a source made by hand may not).
-	handler_in : List(Source), Str, Str -> [Some(Handler), None]
+	handler_in : List(Source), Str, Handled -> [Some(Handler), None]
 	handler_in = |sources, file, method|
 		match Routes.defs_of(sources, file).handlers.find_first(|handler| handler.method == method) {
 			Ok(handler) => Some(handler)
 			Err(_) => None
 		}
 
-	## The method's verb in Api: its HTTP method's, or `CHANNEL`.
-	contract_verb : Str -> Str
-	contract_verb = |method| if (method == Routes.channel_name) "CHANNEL" else Routes.verb_of(method)
-
-	## Whether a verb's requests have a body (the handler's `body`).
-	takes_body : Str -> Bool
-	takes_body = |verb| verb == "POST" or verb == "PUT" or verb == "PATCH"
-
 	## What an endpoint is sent and what it answers, as Api's types: its handler's `body` (`{}` for a
 	## method without one) and its answer. None for a handler rocx can't read the types of.
-	contract_types : List(Source), Entry, Str -> [Some({ arg : Str, answer : Str }), None]
+	contract_types : List(Source), Entry, Handled -> [Some({ arg : Str, answer : Str }), None]
 	contract_types = |sources, server, method|
 		match Routes.handler_in(sources, server.file, method) {
 			Some(handler) =>
 				match handler.types {
-					Typed(types) => Some({ arg: if (Routes.takes_body(Routes.contract_verb(method)) and !types.body.is_empty()) types.body else "{}", answer: types.answer })
+					Typed(types) => Some({ arg: if (Routes.takes_body(method) and !types.body.is_empty()) types.body else "{}", answer: types.answer })
 					_ => None
 				}
 			None => None
@@ -2472,7 +2544,7 @@ Routes := [].{
 	## Whether a method answers with a response of its own (D-106): its handler's answer is
 	## `Server.Response` (`=> Try(Server.Response, Endpoint.Refusal)`), which is sent as it is
 	## (`Endpoint.respond_as_is!`), not encoded as JSON.
-	answers_as_is : List(Source), Entry, Str -> Bool
+	answers_as_is : List(Source), Entry, Handled -> Bool
 	answers_as_is = |sources, server, method|
 		match Routes.contract_types(sources, server, method) {
 			Some(given) => given.answer == "Server.Response"
@@ -2486,17 +2558,15 @@ Routes := [].{
 	## An endpoint's or a channel's lines in Api: its comment, its type (from its handler's: its
 	## params to an endpoint of any context, the handler's body and its answer) and its contract,
 	## its method and URL. The browser's copy is the same.
-	contract_lines : List(Source), List({ dir : Str, name : Str, type : Str }), Entry, Str -> List(Str)
+	contract_lines : List(Source), List({ dir : Str, name : Str, type : Str }), Entry, Handled -> List(Str)
 	contract_lines = |sources, types, server, method| {
-		verb = Routes.contract_verb(method)
+		verb = Routes.verb_of(method)
 		name = Routes.api_name(method, server.name)
 		comment =
-			if method == Routes.channel_name {
-				"The channel at ${server.path}, from routes/${server.file} (`Endpoint.subscribe!`, `Endpoint.publish!`)"
-			} else if method == "events!" {
-				"${verb} ${server.path}, its events (`Endpoint.listen!`), from routes/${server.file}"
-			} else {
-				"${verb} ${server.path}, from routes/${server.file}"
+			match method {
+				Channel => "The channel at ${server.path}, from routes/${server.file} (`Endpoint.subscribe!`, `Endpoint.publish!`)"
+				Events => "${verb} ${server.path}, its events (`Endpoint.listen!`), from routes/${server.file}"
+				Get | Post | Put | Patch | Delete => "${verb} ${server.path}, from routes/${server.file}"
 			}
 		typed = Routes.typed_params(types, server.parts, server.params)
 		annotation =
@@ -2506,19 +2576,19 @@ Routes := [].{
 			}
 		takes_params = if (server.params.is_empty()) "_params" else "params"
 		url = if (Routes.is_typed(typed)) Routes.typed_url_of(server.parts, typed) else Routes.url_of(server.parts)
-		remote = "Endpoint.remote(${Text.json_string(verb)}, ${url})"
+		remote = "Endpoint.remote(${Routes.method_tag(method)}, ${url})"
 		# A body its route file names rules for is checked by them (D-093), in both copies.
 		made =
 			match Routes.rules_of(sources, server.file, method) {
-				Some(rules) if Routes.takes_body(verb) and Routes.qualified(rules) => "Endpoint.checked(${remote}, ${rules})"
+				Some(rules) if Routes.takes_body(method) and Routes.qualified(rules) => "Endpoint.checked(${remote}, ${rules})"
 				_ => remote
 			}
 		["\t## ${comment}"].concat(annotation).concat(["\t${name} = |${takes_params}| ${made}", ""])
 	}
 
 	## A route file's methods with endpoints in Api, then its channel (`channel!`), if it has one.
-	contracted : List(Source), Entry -> List(Str)
-	contracted = |sources, server| Routes.defs_of(sources, server.file).methods.concat(if (Routes.has_channel(sources, server.file)) [Routes.channel_name] else [])
+	contracted : List(Source), Entry -> List(Handled)
+	contracted = |sources, server| Routes.defs_of(sources, server.file).methods.concat(if (Routes.has_channel(sources, server.file)) [Channel] else [])
 
 	## An import line's parts: what it names (`../../Board`, `pf.Channel`), the name the file calls it
 	## by (its last part, or what follows `as`), and what it exposes (`exposing [Card, Column]`).
@@ -2650,7 +2720,7 @@ Routes := [].{
 		lines = named_modules.map(
 			|target| {
 				all = uses.keep_if(|each| each.target == target)
-				first = all.first() ?? { target, alias: "", renamed: Bool.False, exposed: [], file: "", method: "", at: 0, type: "" }
+				first = all.first() ?? { target, alias: "", renamed: Bool.False, exposed: [], file: "", method: Get, at: 0, type: "" }
 				Routes.import_written(target, if (first.renamed) Some(first.alias) else None, Text.unique(all.join_map(|each| each.exposed)))
 			},
 		)
@@ -2669,9 +2739,9 @@ Routes := [].{
 				Ok(before) => {
 					problem =
 						if before.alias == each.alias {
-							Problem.error(InApp("routes/${each.file}"), Line(each.at), "its ${each.method} names ${each.alias} (${each.target}, as Generated/ has it), and routes/${before.file}'s ${before.method} names another ${each.alias} (${before.target}): Generated/Api imports the modules both name, so give one of them another name (import … as …)")
+							Problem.error(InApp("routes/${each.file}"), Line(each.at), "its ${Routes.handled_name(each.method)} names ${each.alias} (${each.target}, as Generated/ has it), and routes/${before.file}'s ${Routes.handled_name(before.method)} names another ${each.alias} (${before.target}): Generated/Api imports the modules both name, so give one of them another name (import … as …)")
 						} else {
-							Problem.error(InApp("routes/${each.file}"), Line(each.at), "its ${each.method} names ${each.target} as ${each.alias}, and routes/${before.file}'s ${before.method} names it as ${before.alias}: Generated/Api imports the module once, so give it one name in both")
+							Problem.error(InApp("routes/${each.file}"), Line(each.at), "its ${Routes.handled_name(each.method)} names ${each.target} as ${each.alias}, and routes/${before.file}'s ${Routes.handled_name(before.method)} names it as ${before.alias}: Generated/Api imports the module once, so give it one name in both")
 						}
 					if !$problems.contains(problem) {
 						$problems = $problems.append(problem)
@@ -2694,22 +2764,28 @@ Routes := [].{
 			|server|
 				Routes.contracted(sources, server).join_map(
 					|method| {
-						verb = Routes.contract_verb(method)
-						takes = Routes.takes_body(verb)
-						answer = if (method == Routes.channel_name) "Channel(who, message, said)" else if (method == "events!") "Events(…)" else "…"
-						wanted = "${method} : { request : Server.Request, params : ${Routes.params_type(server.params)}, context : c${if (takes) ", body : …" else ""} } => Try(${answer}, Endpoint.Refusal)"
+						verb = Routes.verb_of(method)
+						takes = Routes.takes_body(method)
+						handler_name = Routes.handled_name(method)
+						answer =
+							match method {
+								Channel => "Channel(who, message, said)"
+								Events => "Events(…)"
+								Get | Post | Put | Patch | Delete => "…"
+							}
+						wanted = "${handler_name} : { request : Server.Request, params : ${Routes.params_type(server.params)}, context : c${if (takes) ", body : …" else ""} } => Try(${answer}, Endpoint.Refusal)"
 						match Routes.handler_in(sources, server.file, method) {
 							None => []
 							Some(handler) => {
 								at = |reason| [Problem.error(InApp("routes/${server.file}"), Line(handler.line), reason)]
 								match handler.types {
-									Unannotated => at("${method} has no type annotation, and rocx build copies its types into Generated/Api, the app's contract (D-037): annotate it, as ${wanted}")
-									Unreadable(why) => at("rocx build can't read ${method}'s types for Generated/Api: ${why}")
+									Unannotated => at("${handler_name} has no type annotation, and rocx build copies its types into Generated/Api, the app's contract (D-037): annotate it, as ${wanted}")
+									Unreadable(why) => at("rocx build can't read ${handler_name}'s types for Generated/Api: ${why}")
 									Defined(named) => {
 										these = Str.join_with(named, ", ")
-										at("${method}'s type names ${these}, which this route file defines, and Generated/Api, the app's contract (D-037), imports no route file: move ${these} into a module of its own (${named.first() ?? these}.roc beside routes/) and import it here")
+										at("${handler_name}'s type names ${these}, which this route file defines, and Generated/Api, the app's contract (D-037), imports no route file: move ${these} into a module of its own (${named.first() ?? these}.roc beside routes/) and import it here")
 									}
-									Typed(types) => if (takes and types.body.is_empty()) at("${method} is sent a body (${verb}): its annotation's record needs body : … ({} for none), as ${wanted}") else []
+									Typed(types) => if (takes and types.body.is_empty()) at("${handler_name} is sent a body (${verb}): its annotation's record needs body : … ({} for none), as ${wanted}") else []
 								}
 							}
 						}
@@ -2753,12 +2829,12 @@ Routes := [].{
 				defs.bodies.join_map(
 					|body| {
 						at = |reason| [Problem.error(InApp("routes/${server.file}"), Line(body.line), reason)]
-						name = "${body.method.drop_suffix("!")}_body"
-						verb = Routes.verb_of(body.method)
-						if !Routes.takes_body(verb) or body.method == "events!" {
-							at("${name} names rules for a body, and ${verb} is sent none: only post!, put! and patch! are (D-093)")
+						method = Routes.handled_name(body.method)
+						name = "${method.drop_suffix("!")}_body"
+						if !Routes.takes_body(body.method) {
+							at("${name} names rules for a body, and ${Routes.verb_of(body.method)} is sent none: only post!, put! and patch! are (D-093)")
 						} else if !defs.methods.contains(body.method) {
-							at("${name} names the rules ${body.method}'s body is read with, and the file has no ${body.method}")
+							at("${name} names the rules ${method}'s body is read with, and the file has no ${method}")
 						} else if !Routes.qualified(body.rules) {
 							at("${name} names its rules as a value of another module's (`${name} = Signup.form`), which Generated/Api copies and imports (it imports no route file): move the rules into a module of the app's, and name them so (D-093)")
 						} else {
@@ -2782,7 +2858,7 @@ Routes := [].{
 		documented = !client and !options.openapi.is_empty()
 		types = Routes.param_types(table, sources)
 		endpoints = table.servers.join_map(|server| Routes.defs_of(sources, server.file).methods.join_map(|method| Routes.contract_lines(sources, types, server, method)))
-		channels = table.servers.keep_if(|server| Routes.has_channel(sources, server.file)).join_map(|server| Routes.contract_lines(sources, types, server, Routes.channel_name))
+		channels = table.servers.keep_if(|server| Routes.has_channel(sources, server.file)).join_map(|server| Routes.contract_lines(sources, types, server, Channel))
 		opened = if (documented) ["import ${options.openapi}.OpenApi"] else []
 		known = ["import pf.Endpoint", "import pf.Server"].concat(opened)
 		typed = Routes.contract_import_lines(Routes.contract_imports(table, sources)).keep_if(|line| !known.contains(line))
@@ -2812,15 +2888,20 @@ Routes := [].{
 	handlers_module : Table, List(Source) -> Str
 	handlers_module = |table, sources| {
 		bound = |server, method| {
-			verb = Routes.contract_verb(method)
-			takes = Routes.takes_body(verb)
+			verb = Routes.verb_of(method)
+			takes = Routes.takes_body(method)
 			name = Routes.api_name(method, server.name)
-			handler = "|request, context, ${if (takes) "body" else "{}"}| ${server.module_name}.${method}({ request: request, params: params, context: context${if (takes) ", body: body" else ""} })"
-			what = if (method == Routes.channel_name) "The channel at ${server.path}" else if (method == "events!") "${verb} ${server.path}, its events" else "${verb} ${server.path}"
+			handler = "|request, context, ${if (takes) "body" else "{}"}| ${server.module_name}.${Routes.handled_name(method)}({ request: request, params: params, context: context${if (takes) ", body: body" else ""} })"
+			what =
+				match method {
+					Channel => "The channel at ${server.path}"
+					Events => "${verb} ${server.path}, its events"
+					Get | Post | Put | Patch | Delete => "${verb} ${server.path}"
+				}
 			["\t## ${what}, from routes/${server.file}", "\t${name} = |params| Endpoint.bind(Api.${name}(params), ${handler})", ""]
 		}
 		bound_endpoints = table.servers.join_map(|server| Routes.defs_of(sources, server.file).methods.join_map(|method| bound(server, method)))
-		channels = table.servers.keep_if(|server| Routes.has_channel(sources, server.file)).join_map(|server| bound(server, Routes.channel_name))
+		channels = table.servers.keep_if(|server| Routes.has_channel(sources, server.file)).join_map(|server| bound(server, Channel))
 		modules = Text.sorted(Text.unique(table.servers.keep_if(|server| !Routes.contracted(sources, server).is_empty()).map(|server| server.module_name)))
 		lines =
 			[
@@ -2893,7 +2974,7 @@ Routes := [].{
 				Some(entry) => Text.json_string(entry.module_name)
 				None => "null"
 			}
-		posts = table.servers.keep_if(|server| Routes.defs_of(sources, server.file).methods.contains("post!")).map(|server| Text.json_string(server.path))
+		posts = table.servers.keep_if(|server| Routes.defs_of(sources, server.file).methods.contains(Post)).map(|server| Text.json_string(server.path))
 		"{\"pages\":[${Str.join_with(storied.concat(pages), ",")}],\"error\":${error},\"posts\":[${Str.join_with(posts, ",")}]}"
 	}
 
@@ -2904,7 +2985,7 @@ Routes := [].{
 	## another tree is the browser's to load, as it is by a table of pages.
 	paged_json : Table, List(Source), Told -> Str
 	paged_json = |table, sources, told| {
-		posts = table.servers.keep_if(|server| Routes.defs_of(sources, server.file).methods.contains("post!")).map(|server| Text.json_string(server.path))
+		posts = table.servers.keep_if(|server| Routes.defs_of(sources, server.file).methods.contains(Post)).map(|server| Text.json_string(server.path))
 		own =
 			match told.tree {
 				Some(index) => ",\"tree\":${index.to_str()}"
@@ -4146,18 +4227,17 @@ Routes := [].{
 		Str.from_utf8_lossy($out)
 	}
 
-	## `Routes.claims`'s lines: each of the app's routes, its method (`*` for `respond!`; GET for a
-	## stream of events) and its path, and its file, which the server compares plugins' files at the
-	## root with when it starts.
+	## `Routes.claims`'s lines: each of the app's paths and the file that answers it, which the server
+	## compares plugins' files at the root with when it starts.
 	claims_lines : Table, List(Source) -> List(Str)
 	claims_lines = |table, sources| {
 		rows = Routes.route_list(table, sources).keep_if(|row| row.path.starts_with("/"))
-		listed = rows.map(|row| "\t\t{ method: ${Text.roc_string(if (row.method == "EVENTS") "GET" else row.method)}, path: ${Text.roc_string(row.path)}, file: ${Text.roc_string(row.file)} },")
+		listed = Text.unique(rows.map(|row| "\t\t{ path: ${Text.roc_string(row.path)}, file: ${Text.roc_string(row.file)} },"))
 		trees = Str.join_with(table.mounts.map(|mount| ".concat(${Routes.tree_dir(mount)}Routes.claims)"), "")
 		[
-			"\t## The app's routes, each a method and a path (`*`: any), and the file it is in: what the server",
-			"\t## checks plugins' files at the root against when it starts (`program.routes`).",
-			"\tclaims : List({ method : Str, path : Str, file : Str })",
+			"\t## The app's paths, each with the file that answers it: what the server checks plugins' files",
+			"\t## at the root against when it starts (`program.routes`).",
+			"\tclaims : List({ path : Str, file : Str })",
 		]
 			# A mounted tree's routes are its Routes' (D-167).
 			.concat(if (listed.is_empty()) ["\tclaims = []${trees}"] else ["\tclaims = ["].concat(listed).append("\t]${trees}"))
@@ -4342,7 +4422,7 @@ Routes := [].{
 					"\t\t\tTrace.set!([{ name: \"http.route\", value: Text(request.route) }])",
 					"\t\t\t# The end of a channel's subscription, as the host tells it: its route's `on_close!`, outside",
 					"\t\t\t# the middleware (a subscriber refused at a beat ends too).",
-					"\t\t\tif (Endpoint.channel_asked(request) == \"close\") {",
+					"\t\t\tif (Endpoint.channel_asked(request) == Close) {",
 					"\t\t\t\tRoutes.closed!(request)",
 					"\t\t\t} else {",
 				])
@@ -4431,7 +4511,7 @@ Routes := [].{
 			|at| {
 				page_rows =
 					match at.page {
-						Some(page) => [{ method: "GET", path: at.path, file: "routes/${page.file}", middleware: Routes.chain_said(table, sources, page.dirs), side: Client }]
+						Some(page) => [{ method: Method(Get), path: at.path, file: "routes/${page.file}", middleware: Routes.chain_said(table, sources, page.dirs), side: Client }]
 						None => []
 					}
 				server_rows =
@@ -4441,11 +4521,11 @@ Routes := [].{
 							file = "routes/${server.file}"
 							middleware = Routes.chain_said(table, sources, server.dirs)
 							row = |method| { method, path: at.path, file, middleware, side: Server }
-							methods = defs.methods.map(|method| row(if (method == "events!") "EVENTS" else Routes.verb_of(method)))
-							responds = if (defs.respond) [row("*")] else []
+							methods = defs.methods.map(|method| row(Method(method)))
+							responds = if (defs.respond) [row(Any)] else []
 							channels =
 								match defs.channel {
-									Some(_) => [row("CHANNEL")]
+									Some(_) => [row(Method(Channel))]
 									None => []
 								}
 							methods.concat(responds).concat(channels)
@@ -4456,7 +4536,7 @@ Routes := [].{
 			},
 		)
 		match table.error {
-			Some(error) => rows.append({ method: "*", path: "(anything else)", file: "routes/${error.file}", middleware: Routes.chain_said(table, sources, []), side: Client })
+			Some(error) => rows.append({ method: Any, path: "(anything else)", file: "routes/${error.file}", middleware: Routes.chain_said(table, sources, []), side: Client })
 			None => rows
 		}
 	}
@@ -4574,7 +4654,7 @@ Routes := [].{
 				},
 		)
 		# No file: a route's path says it (a group's middleware is in its chain).
-		rows = kept.map(|row| [row.method, row.path, if (row.middleware == None) "-" else Routes.or_empty(row.middleware)])
+		rows = kept.map(|row| [Routes.row_method(row.method), row.path, if (row.middleware == None) "-" else Routes.or_empty(row.middleware)])
 		header = ["METHOD", "PATH", "MIDDLEWARE (outermost first)"]
 		widths = header.map_with_index(|title, i| rows.fold(Text.length(title), |widest, row| if (Text.length(row.get(i) ?? "") > widest) Text.length(row.get(i) ?? "") else widest))
 		lines = [header].concat(rows).map(|row| Text.trim_end(Str.join_with(row.map_with_index(|cell, i| if (i + 1 == row.len()) cell else Text.pad_end(cell, widths.get(i) ?? 0)), "  ")))
@@ -4631,13 +4711,13 @@ Routes := [].{
 		{
 			view: Routes.maybe_text(Value.field(value, "view")),
 			meta: Routes.truthy(Value.field(value, "meta")),
-			methods: Value.items(Value.field(value, "methods")).map(Value.str),
+			methods: Value.items(Value.field(value, "methods")).keep_oks(|each| Routes.handled_of(Value.str(each))),
 			middleware: Routes.maybe_text(Value.field(value, "middleware")),
-			docs: Value.fields(Value.field(value, "docs")).map(|each| { key: each.key, value: Value.str(each.value) }),
+			docs: Value.fields(Value.field(value, "docs")).keep_oks(|each| Routes.handled_of(each.key).map_ok(|method| { key: method, value: Value.str(each.value) })),
 			respond: Routes.truthy(Value.field(value, "respond")),
 			channel: if (Routes.truthy(channel)) Some(Value.items(Value.field(channel, "hooks")).map(Value.str)) else None,
 			hooks: Value.items(Value.field(value, "hooks")).map(Value.str),
-			handlers: Value.fields(Value.field(value, "handlers")).map(
+			handlers: Value.fields(Value.field(value, "handlers")).keep_oks(
 				|each| {
 					given = each.value
 					types =
@@ -4650,13 +4730,13 @@ Routes := [].{
 						} else {
 							Typed({ body: Value.str_or(Value.field(given, "body"), ""), answer: Value.str_or(Value.field(given, "answer"), "{}"), params: Value.str_or(Value.field(given, "params"), "") })
 						}
-					{ method: each.key, line: Routes.count_of(Value.field(given, "line")), types }
+					Routes.handled_of(each.key).map_ok(|method| { method, line: Routes.count_of(Value.field(given, "line")), types })
 				},
 			),
 			imported: Value.items(Value.field(value, "imports")).map(Value.str),
 			meta_fields: if (Routes.truthy(Value.field(value, "metaFields"))) Some(Value.items(Value.field(value, "metaFields")).map(Value.str)) else None,
 			takes_meta: Routes.truthy(Value.field(value, "takesMeta")),
-			bodies: Value.fields(Value.field(value, "bodies")).map(|each| { method: each.key, rules: Value.str(Value.field(each.value, "rules")), line: Routes.count_of(Value.field(each.value, "line")) }),
+			bodies: Value.fields(Value.field(value, "bodies")).keep_oks(|each| Routes.handled_of(each.key).map_ok(|method| { method, rules: Value.str(Value.field(each.value, "rules")), line: Routes.count_of(Value.field(each.value, "line")) })),
 			params: match Value.field(value, "params") {
 				Object(_) as given => Some({ text: Value.str(Value.field(given, "text")), line: Routes.count_of(Value.field(given, "line")) })
 				_ => None
@@ -4687,13 +4767,13 @@ Routes := [].{
 
 	layout_value : Layout -> Value
 	layout_value = |layout|
-		Object([{ key: "file", value: Text(layout.file) }, { key: "kind", value: Text(layout.kind) }, { key: "parts", value: Value.strs(layout.parts) }, { key: "dirs", value: Value.strs(layout.dirs) }, { key: "module", value: Text(layout.module_name) }, { key: "name", value: Text(layout.name) }])
+		Object([{ key: "file", value: Text(layout.file) }, { key: "kind", value: Text(Routes.kind_name(layout.kind)) }, { key: "parts", value: Value.strs(layout.parts) }, { key: "dirs", value: Value.strs(layout.dirs) }, { key: "module", value: Text(layout.module_name) }, { key: "name", value: Text(layout.name) }])
 
 	entry_value : Entry -> Value
 	entry_value = |entry|
 		Object([
 			{ key: "file", value: Text(entry.file) },
-			{ key: "kind", value: Text(entry.kind) },
+			{ key: "kind", value: Text(Routes.kind_name(entry.kind)) },
 			{ key: "parts", value: Value.strs(entry.parts) },
 			{ key: "dirs", value: Value.strs(entry.dirs) },
 			{ key: "module", value: Text(entry.module_name) },
@@ -4707,7 +4787,7 @@ Routes := [].{
 	error_value = |entry|
 		Object([
 			{ key: "file", value: Text(entry.file) },
-			{ key: "kind", value: Text(entry.kind) },
+			{ key: "kind", value: Text(Routes.kind_name(entry.kind)) },
 			{ key: "parts", value: Value.strs(entry.parts) },
 			{ key: "dirs", value: Value.strs(entry.dirs) },
 			{ key: "module", value: Text(entry.module_name) },
@@ -4765,15 +4845,15 @@ Routes := [].{
 					Unannotated => [{ key: "unannotated", value: Boolean(Bool.True) }]
 					Defined(named) => [{ key: "defined", value: Value.strs(named) }]
 				}
-			{ key: handler.method, value: Object([{ key: "line", value: Value.count(handler.line) }].concat(types)) }
+			{ key: Routes.handled_name(handler.method), value: Object([{ key: "line", value: Value.count(handler.line) }].concat(types)) }
 		}
 		Object(
 			[
 				{ key: "view", value: Value.text_or_null(defs.view) },
 				{ key: "meta", value: Boolean(defs.meta) },
-				{ key: "methods", value: Value.strs(defs.methods) },
+				{ key: "methods", value: Value.strs(defs.methods.map(Routes.handled_name)) },
 				{ key: "middleware", value: Value.text_or_null(defs.middleware) },
-				{ key: "docs", value: Object(defs.docs.map(|doc| { key: doc.key, value: Text(doc.value) })) },
+				{ key: "docs", value: Object(defs.docs.map(|doc| { key: Routes.handled_name(doc.key), value: Text(doc.value) })) },
 			]
 				.concat(respond)
 				.concat(channel)
@@ -4786,7 +4866,7 @@ Routes := [].{
 					},
 				)
 				.concat(if (defs.takes_meta) [{ key: "takesMeta", value: Boolean(Bool.True) }] else [])
-				.concat(if (defs.bodies.is_empty()) [] else [{ key: "bodies", value: Object(defs.bodies.map(|body| { key: body.method, value: Object([{ key: "rules", value: Text(body.rules) }, { key: "line", value: Value.count(body.line) }]) })) }])
+				.concat(if (defs.bodies.is_empty()) [] else [{ key: "bodies", value: Object(defs.bodies.map(|body| { key: Routes.handled_name(body.method), value: Object([{ key: "rules", value: Text(body.rules) }, { key: "line", value: Value.count(body.line) }]) })) }])
 				.concat(
 					match defs.params {
 						Some(alias) => [{ key: "params", value: Object([{ key: "text", value: Text(alias.text) }, { key: "line", value: Value.count(alias.line) }]) }]
@@ -4818,7 +4898,7 @@ Routes := [].{
 			Server => "server"
 			Client => "client"
 		}
-		Object([{ key: "method", value: Text(row.method) }, { key: "path", value: Text(row.path) }, { key: "file", value: Text(row.file) }, { key: "middleware", value: Value.text_or_null(row.middleware) }, { key: "side", value: Text(side) }])
+		Object([{ key: "method", value: Text(Routes.row_method(row.method)) }, { key: "path", value: Text(row.path) }, { key: "file", value: Text(row.file) }, { key: "middleware", value: Value.text_or_null(row.middleware) }, { key: "side", value: Text(side) }])
 	}
 
 	## `rocx internal`'s calls of this module's functions (rocx-cli/rocx.mjs names them), by name.
@@ -4939,7 +5019,11 @@ Routes := [].{
 expect Routes.params_alias(["import pf.Html", "", "Params : { id : I64 }", "", "view! = |_| x"]) == Some({ text: "{ id : I64 }", line: 3 })
 expect Routes.params_alias(["Params : {", "\tid : I64,", "}"]) == Some({ text: "{ id : I64, }", line: 1 })
 expect Routes.params_alias(["view! = |_| x"]) == None
-expect Routes.verb_tag("DELETE") == "Delete" and Routes.verb_tag("GET") == "Get"
+expect Routes.method_tag(Delete) == "Delete" and Routes.method_tag(Events) == "Get" and Routes.method_tag(Channel) == "Channel"
+expect Routes.verb_of(Events) == "GET" and Routes.row_method(Method(Events)) == "EVENTS" and Routes.row_method(Any) == "*"
+expect Routes.answerable.append(Channel).all(|handled| Routes.handled_of(Routes.handled_name(handled)) == Ok(handled))
+expect Routes.handled_of("view!") == Err(Unknown)
+expect [Page, Layout, Error, Server, Middleware, Mount].all(|kind| Routes.route_kind("+${Routes.kind_name(kind)}.roc") == Ok(kind))
 expect Routes.definitions("import pf.Html\n\nParams : { id : I64 }\n\nview! = |_| x\n").params == Some({ text: "{ id : I64 }", line: 3 })
 expect Routes.summary("GET /hello: a greeting, as JSON.") == "A greeting, as JSON."
 expect Routes.summary("POST /b/<board>/cards (`column`: a key): a new card.\nIt goes last.") == "A new card."

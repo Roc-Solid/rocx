@@ -8,19 +8,19 @@ import pf.Server
 Api := [].{
 	## GET /api/hit, from routes/api/hit/+server.roc
 	get_hit : {} -> Endpoint(context, {}, Str)
-	get_hit = |_params| Endpoint.remote("GET", "/api/hit")
+	get_hit = |_params| Endpoint.remote(Get, "/api/hit")
 
 	## GET /api/members, from routes/(members)/api/members/+server.roc
 	get_members : {} -> Endpoint(context, {}, Str)
-	get_members = |_params| Endpoint.remote("GET", "/api/members")
+	get_members = |_params| Endpoint.remote(Get, "/api/members")
 
 	## GET /away, from routes/away/+server.roc
 	get_away : {} -> Endpoint(context, {}, Server.Response)
-	get_away = |_params| Endpoint.remote("GET", "/away")
+	get_away = |_params| Endpoint.remote(Get, "/away")
 
 	## GET /api/things/[id], from routes/api/things/[id]/+server.roc
 	get_things_id : { id : Str } -> Endpoint(context, {}, Str)
-	get_things_id = |params| Endpoint.remote("GET", "/api/things/${Server.encode_segment(params.id)}")
+	get_things_id = |params| Endpoint.remote(Get, "/api/things/${Server.encode_segment(params.id)}")
 
 }
 
