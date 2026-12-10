@@ -116,7 +116,7 @@ json! = ||
 ## app" (to `to_app`, `Look.back_to_app`'s).
 mail_side : U64, Bool, Str -> Str
 mail_side = |count, on, to_app| {
-	inbox = Look.nav_link({ href: "/__rocx/mail", icon: Icon(Mail), tone: "accent", label: "Inbox", count: count.to_str(), on })
+	inbox = Look.nav_link({ href: "/__rocx/mail", icon: Icon(Mail), tone: Accent, label: "Inbox", count: count.to_str(), on })
 	Look.side({ brand: Mailbox, name: "Mailbox", note: "Mail kept, not sent", home: "/__rocx/mail", nav: inbox, to_app, foot: "Under --dev, with no SMTP_URL, the server keeps each email here instead of sending it." })
 }
 

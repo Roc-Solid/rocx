@@ -3,18 +3,19 @@ import admin.Look
 import Icon
 
 ## What a form did (`Saved.`), or why it wasn't done, over a page of an admin console (D-167): its
-## tone (`Good`, or `Bad` for a problem), its icon (a `Look.Icon`), a title ("" for none) and its
-## text. A screen reader says it (`role`: `status`, or `alert` for a problem).
+## tone (a `Look.Tone`: `Good`, or `Bad` for a problem), its icon (a `Look.Icon`), a title ("" for
+## none) and its text. A screen reader says it (`role`: `status`, or `alert` for a problem).
 ##
 ##     <Notice tone={Bad} icon={Alert} title="Not saved" text={why} />
 Notice := [].{
-	view : { tone : [Good, Bad], icon : Look.Icon, title : Str, text : Str } -> Html
+	view : { tone : Look.Tone, icon : Look.Icon, title : Str, text : Str } -> Html
 	view = |{ tone, icon, title, text }| {
-		(class, role, said) =
+		(role, said) =
 			match tone {
-				Good => ("callout tone-good", "status", "notice")
-				Bad => ("callout tone-bad", "alert", "problem")
+				Bad => ("alert", "problem")
+				Good | Warn | Active | Neutral | Accent => ("status", "notice")
 			}
+		class = "callout ${Look.tone_class(tone)}"
 		<section class="panel">
 			<div class={class} role={role}>
 				<Icon name={icon} />

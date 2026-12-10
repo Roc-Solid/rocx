@@ -16687,11 +16687,12 @@ of each, `just check`, `just test-server`, and server/test's suite on Postgres.
 **Context.** AGENTS.md's rule, match on unions and not on strings, swept over the packages and the
 examples (TODO.md's item). packages/admin matched a column's database type (`"int8"`,
 `"timestamptz"`), a field's editor, a filter's kind, its nineteen icons (twice: `Look.icon` and the
-`Icon` component) and what a form just did (`notice: "saved"`) as text. packages/dbcheck did the
-same with its column and field types. packages/mcp's `Mcp.Incoming` took the method as text that
-`McpHttp` made from a `Server.Method`. posthog's error source, a Slack Socket Mode envelope's type,
-`StripeRules.checkout_form`'s mode and forms' JSON Schema type were text too. A typo or a case added
-later fell into a match's `_` without a word.
+`Icon` component), the colour a thing is drawn in (`tone: "bad"`) and what a form just did
+(`notice: "saved"`) as text. packages/dbcheck did the same with its column and field types.
+packages/mcp's `Mcp.Incoming` took the method as text that `McpHttp` made from a `Server.Method`.
+posthog's error source, a Slack Socket Mode envelope's type, `StripeRules.checkout_form`'s mode and
+forms' JSON Schema type were text too. A typo or a case added later fell into a match's `_` without
+a word.
 
 **Options.**
 
@@ -16716,7 +16717,10 @@ TablesView.done_of : Str -> Done                     # ?done=saved; done_text wr
 Look.Icon : [Refresh, Overview, Clock, Close, Alert, Check, Back, Leave, Next, Mail, Play, Retry,
     Stop, Layers, Table, Plus, Trash, Search, Filter]
 Look.icon : Icon -> Str                              # Look.empty and Look.button_with take one
-Look.nav_link : { …, icon : [Icon(Icon), Dot] } -> Str
+Look.Tone : [Good, Warn, Bad, Active, Neutral, Accent]   # NavLink's, Notice's and nav_link's tone
+Look.tone_class : Tone -> Str                        # tone-good
+Look.nav_link : { …, icon : [Icon(Icon), Dot], tone : Tone } -> Str
+JobsView.tone : JobsView.State -> Look.Tone
 
 Mcp.Method : [Get, Head, Post, Put, Patch, Delete, Options, Other(Str)]   # Server.Method's tags
 Mcp.Incoming : { method : Method, headers : List({ name : Str, value : Str }), body : Str }
@@ -16729,7 +16733,7 @@ StripeRules.mode_name : [Payment, Subscription] -> Str
 <Icon name={Retry} />
 <Empty icon={Check} title="No failed jobs" line="…" />
 <Notice tone={Bad} icon={Alert} title="Not saved" text={why} />
-<NavLink href={Paths.root} icon={Icon(Overview)} tone="accent" count="" on={on}>Overview</NavLink>
+<NavLink href={Paths.root} icon={Icon(Overview)} tone={Accent} count="" on={on}>Overview</NavLink>
 ```
 
 - A Slack envelope's kind is `[EventsApi, Other(Str)]`; dbcheck's types are `Probe.Kind` and
@@ -16737,18 +16741,22 @@ StripeRules.mode_name : [Payment, Subscription] -> Str
   dbcheck.
 - The tables admin's endpoints send a field's kind as the tag's name (`"Select"`), as the jobs
   console sends a job's state; its own pages read the same type.
+- A Stripe Checkout Session's `mode` and `status` gain `Other(Str)`, as `Stripe.Status` has, and
+  packages/storage reads a signed link's method into a `Server.Method` once.
 - `rocx check` says each string an app still gives where one of these takes a tag, in a module that
   imports what changed, and `rocx check --fix` writes the tag where the string names one
   (`rocx-cli/Retired.roc`, `tag_findings`): `name="retry"` → `name={Retry}`, `icon=""` →
-  `icon={Dot}`, `notice: "saved"` → `done: Saved`, `mode: "payment"` → `mode: Payment`,
-  `method: "POST"` → `method: Post`.
+  `icon={Dot}`, `tone="accent"` → `tone={Accent}`, `notice: "saved"` → `done: Saved`,
+  `mode: "payment"` → `mode: Payment`, `method: "POST"` → `method: Post`.
 
 **Why.** Every match names every case, so a type, an icon or a state added later is a compile error
 where it must be handled, and a typo in an app's markup is one at its line, not an empty icon.
 
 **Costs.** `Look.button_with` always draws its icon: a button with none isn't one of Look's now. A
 name no icon has (`"spinner"`) was drawn as nothing; it is a compile error now. The tables admin's
-JSON says `"Select"` where it said `"select"`.
+JSON says `"Select"` where it said `"select"`. A tone admin's CSS has no class for (`"info"`) drew
+nothing; it is a compile error now. A Checkout Session of a mode Stripe adds later was read as a
+payment; it is `Other` now, so the stripe example's `session.mode == Payment` no longer takes it.
 
 **Reversible.** Yes, a package at a time.
 

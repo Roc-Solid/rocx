@@ -1,5 +1,6 @@
 import crypto.Percent
 import time.Date
+import Look
 
 ## The jobs console's data, as its endpoints send it and its pages show it (packages/admin's jobs
 ## tree, `Jobs/routes/`, D-167), and the words and numbers its pages say: on no platform, so the
@@ -121,15 +122,15 @@ JobsView := [].{
 	count_of : List(Count), Str, [Any, Only(State)] -> U64
 	count_of = |counts, kind, state| counts.keep_if(|each| (kind.is_empty() or each.kind == kind) and (state == Any or state == Only(each.state))).fold(0, |sum, each| sum + each.count)
 
-	## The colour a state is drawn in (a `tone-` class).
-	tone : State -> Str
+	## The colour a state is drawn in (`Look.tone_class` writes its class).
+	tone : State -> Look.Tone
 	tone = |state|
 		match state {
-			Queued => "warn"
-			Running => "active"
-			Failed => "bad"
-			Done => "good"
-			Canceled => "neutral"
+			Queued => Warn
+			Running => Active
+			Failed => Bad
+			Done => Good
+			Canceled => Neutral
 		}
 
 	## Each kind's name: the app's, then any other the queue has jobs of.
@@ -210,12 +211,12 @@ JobsView := [].{
 		}
 
 	## A job's times, in order: queued, due, its last attempt, finished; each with its tone and label.
-	timeline : Row, I64 -> List({ tone : Str, label : Str, at : I64 })
+	timeline : Row, I64 -> List({ tone : Look.Tone, label : Str, at : I64 })
 	timeline = |row, now| {
-		queued = [{ tone: "neutral", label: "Queued", at: row.created_at }]
-		due_past = if (row.run_at <= now and row.run_at - row.created_at > 1000) [{ tone: "neutral", label: "Due", at: row.run_at }] else []
-		began = if (row.locked_at == 0) [] else [{ tone: "active", label: if (row.state == Running) "Started" else if (row.attempts > 1) "Last attempt began" else "Started", at: row.locked_at }]
-		due_later = if (row.run_at > now) [{ tone: "warn", label: if (row.attempts > 0) "Tried again" else "Runs", at: row.run_at }] else []
+		queued = [{ tone: Neutral, label: "Queued", at: row.created_at }]
+		due_past = if (row.run_at <= now and row.run_at - row.created_at > 1000) [{ tone: Neutral, label: "Due", at: row.run_at }] else []
+		began = if (row.locked_at == 0) [] else [{ tone: Active, label: if (row.state == Running) "Started" else if (row.attempts > 1) "Last attempt began" else "Started", at: row.locked_at }]
+		due_later = if (row.run_at > now) [{ tone: Warn, label: if (row.attempts > 0) "Tried again" else "Runs", at: row.run_at }] else []
 		finished = if (row.finished_at == 0) [] else [{ tone: JobsView.tone(row.state), label: JobsView.state_label(row.state), at: row.finished_at }]
 		queued.concat(due_past).concat(began).concat(due_later).concat(finished)
 	}

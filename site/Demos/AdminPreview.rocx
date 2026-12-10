@@ -145,8 +145,8 @@ book_rows =
 ## sandboxed frame opens no window).
 framed : Str, Html -> Str
 framed = |title, page| {
-	tables = frame.items.map(|item| Look.nav_link({ href: item.href, icon: Icon(Table), tone: "neutral", label: Look.escape(item.label), count: "", on: item.name == "books" }))
-	nav = "${Look.nav_link({ href: frame.home, icon: Icon(Overview), tone: "accent", label: "All tables", count: "", on: Bool.False })}${Look.nav_label("Tables")}${Str.join_with(tables, "")}"
+	tables = frame.items.map(|item| Look.nav_link({ href: item.href, icon: Icon(Table), tone: Neutral, label: Look.escape(item.label), count: "", on: item.name == "books" }))
+	nav = "${Look.nav_link({ href: frame.home, icon: Icon(Overview), tone: Accent, label: "All tables", count: "", on: Bool.False })}${Look.nav_label("Tables")}${Str.join_with(tables, "")}"
 	side = Look.side({ brand: Tables, name: frame.title, note: frame.note, home: frame.home, nav, to_app: "/", foot: "Changes are written to the database as each form is sent." })
 	"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\"><base target=\"_blank\"><title>${Look.escape(title)} · ${Look.escape(frame.title)}</title><style>${Console.css}</style></head><body class=\"rocx-admin\"><div class=\"shell\">${side}<main>${Html.to_str(page)}</main></div></body></html>"
 }

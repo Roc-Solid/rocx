@@ -82,9 +82,10 @@ widget, a filter and a cast each match every type. What a form just did is a `Ta
 (`?done=saved`, `done_of`). A field's editor (`Field.kind`: `Text`, `Area`, `Select`, …) and a
 filter's kind (`Text`, `Range`, `Select`) are tags the components match, and its endpoints send each
 as the tag's name (`"Select"`). The consoles' icons are
-`Look.Icon`s, drawn by `Look.icon` as HTML and by the `Icon` component as markup:
-`<Icon name={Retry} />`, `<Empty icon={Check} … />`, `<Notice tone={Bad} icon={Alert} … />`,
-`<NavLink icon={Icon(Table)} …>` (`icon={Dot}` for a dot of its tone).
+`Look.Icon`s, drawn by `Look.icon` as HTML and by the `Icon` component as markup, and their colours
+`Look.Tone`s (`Good`, `Warn`, `Bad`, `Active`, `Neutral`, `Accent`; `Look.tone_class` writes one's
+class): `<Icon name={Retry} />`, `<Empty icon={Check} … />`, `<Notice tone={Bad} icon={Alert} … />`,
+`<NavLink icon={Icon(Table)} tone={Neutral} …>` (`icon={Dot}` for a dot of its tone).
 
 ## On a phone
 

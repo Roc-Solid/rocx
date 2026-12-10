@@ -117,17 +117,33 @@ Look := [].{
 	brand_inks : Str -> Str
 	brand_inks = |cut| ".mark-wing{fill:#2ee8ff}.mark-bird{fill:#a99bff}.mark-beak{fill:#ff4fd0}.mark-shade{fill:#7c38f5}.mark-belt{fill:#55c7bb}.mark-parcel{fill:#a6ebe2}.mark-tape{fill:#2f8f84}.mark-hole{fill:${cut}}.mark-letter{fill:#ff8a65}.mark-flap{fill:none;stroke:#d65a36;stroke-width:1.5}.mark-top{fill:#6ca6e8}.mark-leg{fill:#3f78c4}.mark-page{fill:#ffd447}.mark-page-shade{fill:#e8a317}.mark polygon,.mark .mark-belt{stroke:${cut};stroke-width:1.5;stroke-linejoin:round}"
 
+	## A colour the consoles draw something in: a state's (`Good` done, `Warn` waiting, `Bad`
+	## failed, `Active` running, `Neutral`) or the accent's. `tone_class` writes its class.
+	Tone : [Good, Warn, Bad, Active, Neutral, Accent]
+
+	## A tone's class (`tone-good`), which sets the colour the consoles' styles draw it in.
+	tone_class : Tone -> Str
+	tone_class = |tone|
+		match tone {
+			Good => "tone-good"
+			Warn => "tone-warn"
+			Bad => "tone-bad"
+			Active => "tone-active"
+			Neutral => "tone-neutral"
+			Accent => "tone-accent"
+		}
+
 	## A link in the sidebar: where it goes, its icon (`Icon(name)`, or `Dot` for a dot of `tone`),
-	## its label (HTML), a count ("" for none), and whether it is the page shown.
-	nav_link : { href : Str, icon : [Icon(Icon), Dot], tone : Str, label : Str, count : Str, on : Bool } -> Str
+	## its label (HTML), a count ("" for none, in `tone`), and whether it is the page shown.
+	nav_link : { href : Str, icon : [Icon(Icon), Dot], tone : Tone, label : Str, count : Str, on : Bool } -> Str
 	nav_link = |item| {
 		current = if (item.on) " aria-current=\"page\"" else ""
 		mark =
 			match item.icon {
 				Icon(name) => Look.icon(name)
-				Dot => "<i class=\"dot tone-${item.tone}\"></i>"
+				Dot => "<i class=\"dot ${Look.tone_class(item.tone)}\"></i>"
 			}
-		number = if (item.count.is_empty()) "" else "<span class=\"count tone-${item.tone}\">${item.count}</span>"
+		number = if (item.count.is_empty()) "" else "<span class=\"count ${Look.tone_class(item.tone)}\">${item.count}</span>"
 		"<a href=\"${escape(item.href)}\"${current}>${mark}<span class=\"label\">${item.label}</span>${number}</a>"
 	}
 
@@ -545,7 +561,7 @@ expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "refere
 # From nowhere, or another site: the front page, what was remembered forgotten.
 expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "cookie", value: "rocx_back=/posts" }], "/admin/jobs") == { href: "/", headers: [{ name: "set-cookie", value: "rocx_back=; Path=/admin/jobs; HttpOnly; SameSite=Lax; Max-Age=0" }] }
 expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "referer", value: "https://example.com.evil.example/posts" }], "/admin/jobs") == { href: "/", headers: [] }
-expect Look.nav_link({ href: "/db?table=a&b", icon: Dot, tone: "good", label: "A", count: "", on: Bool.True }) == "<a href=\"/db?table=a&amp;b\" aria-current=\"page\"><i class=\"dot tone-good\"></i><span class=\"label\">A</span></a>"
+expect Look.nav_link({ href: "/db?table=a&b", icon: Dot, tone: Good, label: "A", count: "", on: Bool.True }) == "<a href=\"/db?table=a&amp;b\" aria-current=\"page\"><i class=\"dot tone-good\"></i><span class=\"label\">A</span></a>"
 expect Look.icon(Plus).ends_with("aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg>")
 
 ## The shapes of a mark's parts (`<rect class="mark-bird" x="29" …/>`, each closed in itself): each

@@ -6,18 +6,18 @@ import Icon
 ## `Look.Icon`, or `Dot` for a dot of `tone`), its label (the children), how many it has ("" for
 ## none, in `tone`), and whether it is the page shown (`on`: `aria-current="page"`).
 ##
-##     <NavLink href={Paths.root} icon={Icon(Overview)} tone="accent" count="" on={Bool.True}>Overview</NavLink>
+##     <NavLink href={Paths.root} icon={Icon(Overview)} tone={Accent} count="" on={Bool.True}>Overview</NavLink>
 NavLink := [].{
-	view! : { href : Str, icon : [Icon(Look.Icon), Dot], tone : Str, count : Str, on : Bool, children : List(Html) } => Html
+	view! : { href : Str, icon : [Icon(Look.Icon), Dot], tone : Look.Tone, count : Str, on : Bool, children : List(Html) } => Html
 	view! = |{ href, icon, tone, count, on, children }|
 		<a href={href} aria-current??={if (on) "page" else ""}>
 			{match icon {
 				Icon(name) => <Icon name={name} />
-				Dot => <i class={"dot tone-${tone}"}></i>
+				Dot => <i class={"dot ${Look.tone_class(tone)}"}></i>
 			}}
 			<span class="label">{...children}</span>
 			{if !count.is_empty() {
-				<span class={"count tone-${tone}"}>{count}</span>
+				<span class={"count ${Look.tone_class(tone)}"}>{count}</span>
 			}}
 		</a>
 }

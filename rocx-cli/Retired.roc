@@ -724,13 +724,13 @@ catalog_findings = |code|
 	)
 
 ## What `rocx check` says of a string a package takes as a tag now (D-251), each where
-## `tag_findings` finds one: packages/admin's icons, a notice's tone, a sidebar link's icon and what
-## a form just did; `StripeRules.checkout_form`'s mode; an MCP request's method.
+## `tag_findings` finds one: packages/admin's icons, its tones, a sidebar link's icon and what a
+## form just did; `StripeRules.checkout_form`'s mode; an MCP request's method.
 icons_said : Str
 icons_said = "packages/admin's icons are tags now (D-251), Look.Icon, not names: <Icon name={Retry} />, <Empty icon={Check} … />, <Notice icon={Alert} … />, Look.icon(Mail), Look.empty(Check, …) and Look.button_with(class, Retry, …) where each was a name (\"retry\"); the tags are Refresh, Overview, Clock, Close, Alert, Check, Back, Leave, Next, Mail, Play, Retry, Stop, Layers, Table, Plus, Trash, Search and Filter, and a button has one"
 
 tone_said : Str
-tone_said = "packages/admin's Notice takes its tone as a tag now (D-251): tone={Good} or tone={Bad} where it was tone=\"good\" or tone=\"bad\""
+tone_said = "packages/admin's tones are tags now (D-251), Look.Tone: <Notice tone={Bad} … />, <NavLink tone={Accent} …> and Look.nav_link's tone: Accent where each was a name (\"bad\", \"accent\"); the tags are Good, Warn, Bad, Active, Neutral and Accent"
 
 nav_said : Str
 nav_said = "packages/admin's NavLink and Look.nav_link take their icon as a tag now (D-251): icon={Icon(Table)} where it was icon=\"table\" (Look.nav_link's record: icon: Icon(Table)), and Dot, a dot of the link's tone, where it was \"\""
@@ -754,7 +754,7 @@ tags_loosely = |text, names| {
 	icons = names.admin_icon.concat(names.admin_empty).concat(names.admin_notice)
 	[
 		{ said: icons_said, found: (holds(tags(icons)) and holds(["name=\"", "icon=\""])) or holds(calls(names.look, ["icon", "empty", "button_with"])) },
-		{ said: tone_said, found: holds(tags(names.admin_notice)) and holds(["tone=\""]) },
+		{ said: tone_said, found: (holds(tags(names.admin_notice.concat(names.admin_nav_link))) and holds(["tone=\""])) or (holds(calls(names.look, ["nav_link"])) and holds(["tone: \""])) },
 		{ said: nav_said, found: (holds(tags(names.admin_nav_link)) and holds(["icon=\""])) or holds(calls(names.look, ["nav_link"])) },
 		{ said: done_said, found: holds(calls(names.tables_view, ["listed", "row", "notice"])) },
 		{ said: mode_said, found: holds(calls(names.stripe_rules, ["checkout_form"])) and holds(["mode: \""]) },
@@ -771,7 +771,7 @@ Tagged : { at : U64, said : Str, edits : List(Edit) }
 ## call of a module it imports from where it changed:
 ## - admin's `<Icon name>`, `<Empty icon>` and `<Notice icon>`, `Look.icon`, `Look.empty` and
 ##   `Look.button_with`'s icon: `"retry"` → `Retry`;
-## - `<Notice tone>`: `"bad"` → `Bad`;
+## - `<Notice tone>`, `<NavLink tone>` and `Look.nav_link`'s `tone`: `"bad"` → `Bad` (`Look.Tone`);
 ## - `<NavLink icon>` and `Look.nav_link`'s `icon`: `"table"` → `Icon(Table)`, `""` → `Dot`;
 ## - `TablesView.listed` and `row`'s `notice: "saved"` → `done: Saved` (any other value `v`, `done:
 ##   TablesView.done_of(v)`, which reads it as the old `notice` did), and `TablesView.notice("saved")`
@@ -793,7 +793,7 @@ tag_findings = |code, raw, spans, names| {
 				None => None
 			}
 		}
-	tone = |text| tag_named([{ old: "good", new: "Good" }, { old: "bad", new: "Bad" }], text)
+	tone = |text| tag_named(["good", "warn", "bad", "active", "neutral", "accent"].map(|name| { old: name, new: capitalized(name) }), text)
 	mode = |text| tag_named([{ old: "payment", new: "Payment" }, { old: "subscription", new: "Subscription" }], text)
 	method = |text|
 		match tag_named(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map(|verb| { old: verb, new: capitalized(verb.with_ascii_lowercased()) }), text) {
@@ -904,10 +904,12 @@ tag_findings = |code, raw, spans, names| {
 		.concat(marked(names.admin_notice, "icon", icons_said, icon))
 		.concat(marked(names.admin_notice, "tone", tone_said, tone))
 		.concat(marked(names.admin_nav_link, "icon", nav_said, nav))
+		.concat(marked(names.admin_nav_link, "tone", tone_said, tone))
 		.concat(argued(called(names.look, "icon"), 0, icons_said, icon))
 		.concat(argued(called(names.look, "empty"), 0, icons_said, icon))
 		.concat(argued(called(names.look, "button_with"), 1, icons_said, icon))
 		.concat(fielded(called(names.look, "nav_link"), 0, "icon:", nav_said, nav))
+		.concat(fielded(called(names.look, "nav_link"), 0, "tone:", tone_said, tone))
 		.concat(noticed)
 		.concat(argued(called(names.tables_view, "notice"), 0, done_said, done))
 		.concat(fielded(called(names.stripe_rules, "checkout_form"), 0, "mode:", mode_said, mode))
@@ -3200,7 +3202,9 @@ expect tagged("import admin.Icon as Mark\n\nview! = |_| <span class={c}><Mark\n\
 expect tagged("import admin.Empty\n\nview! = |_| <Empty icon=\"check\" title=\"No failed jobs\" line={if (a > b) \"x\" else \"y\"} />\n") == "import admin.Empty\n\nview! = |_| <Empty icon={Check} title=\"No failed jobs\" line={if (a > b) \"x\" else \"y\"} />\n"
 expect said_at("import admin.Notice\n\nview! = |_| <Notice tone=\"bad\" icon=\"alert\" title=\"Not saved\" text={why} />\n", in_rocx) == [(3, icons_said), (3, tone_said)]
 expect tagged("import admin.Notice\n\nview! = |_| <Notice tone=\"bad\" icon=\"alert\" title=\"Not saved\" text={why} />\n") == "import admin.Notice\n\nview! = |_| <Notice tone={Bad} icon={Alert} title=\"Not saved\" text={why} />\n"
-expect tagged("import admin.NavLink\n\nview! = |_| <nav><NavLink href=\"/\" icon=\"table\" tone=\"accent\" count=\"\" on={on}>Tables</NavLink><NavLink href=\"/f\" icon=\"\" tone=\"bad\" count=\"2\" on={on}>Failed</NavLink></nav>\n") == "import admin.NavLink\n\nview! = |_| <nav><NavLink href=\"/\" icon={Icon(Table)} tone=\"accent\" count=\"\" on={on}>Tables</NavLink><NavLink href=\"/f\" icon={Dot} tone=\"bad\" count=\"2\" on={on}>Failed</NavLink></nav>\n"
+expect tagged("import admin.NavLink\n\nview! = |_| <nav><NavLink href=\"/\" icon=\"table\" tone=\"accent\" count=\"\" on={on}>Tables</NavLink><NavLink href=\"/f\" icon=\"\" tone=\"bad\" count=\"2\" on={on}>Failed</NavLink></nav>\n") == "import admin.NavLink\n\nview! = |_| <nav><NavLink href=\"/\" icon={Icon(Table)} tone={Accent} count=\"\" on={on}>Tables</NavLink><NavLink href=\"/f\" icon={Dot} tone={Bad} count=\"2\" on={on}>Failed</NavLink></nav>\n"
+expect said_at("import admin.NavLink\n\nview! = |_| <NavLink href=\"/\" icon=\"table\" tone=\"neutral\" count=\"\" on={on}>Tables</NavLink>\n", in_rocx) == [(3, nav_said), (3, tone_said)]
+expect said_at("import admin.NavLink\n\nview! = |_| <NavLink href=\"/\" icon={Icon(Table)} tone={Neutral} count=\"\" on={on}>Tables</NavLink>\n", in_rocx) == []
 # A name no icon has is said, and left as it is.
 expect said_at("import admin.Icon\n\nview! = |_| <Icon name=\"spinner\" />\n", in_rocx) == [(3, icons_said)]
 expect tagged("import admin.Icon\n\nview! = |_| <Icon name=\"spinner\" />\n") == "import admin.Icon\n\nview! = |_| <Icon name=\"spinner\" />\n"
@@ -3212,7 +3216,7 @@ expect said_at("import Icon\n\nview! = |_| <Icon name=\"retry\" />\n", in_rocx) 
 expect said_at("import admin.Look\n\nx = Look.icon(\"mail\")\ny = Look.empty(\"check\", \"No jobs\", \"\")\nz = Look.button_with(\"act\", \"retry\", \"/r\", [], \"Retry\")\n", roc) == [(3, icons_said), (4, icons_said), (5, icons_said)]
 expect Retired.fixed("import admin.Look\n\nx = Look.icon(\"mail\")\ny = Look.empty(\"check\", \"No jobs\", \"\")\nz = Look.button_with(\"act\", \"retry\", \"/r\", [], \"Retry\")\n", roc, aims_all).text == "import admin.Look\n\nx = Look.icon(Mail)\ny = Look.empty(Check, \"No jobs\", \"\")\nz = Look.button_with(\"act\", Retry, \"/r\", [], \"Retry\")\n"
 expect Retired.fixed("import admin.Look\n\nz = Look.button_with(\"act\", \"\", \"/r\", [], \"Go\")\n", roc, aims_all).text == "import admin.Look\n\nz = Look.button_with(\"act\", \"\", \"/r\", [], \"Go\")\n"
-expect Retired.fixed("import admin.Look\n\nx = Look.nav_link({ href: \"/\", icon: \"table\", tone: \"accent\", label: \"Tables\", count: \"\", on: Bool.True })\ny = Look.nav_link({\n\thref: \"/f\",\n\ticon: \"\",\n\ttone: \"bad\",\n\tlabel: \"Failed\",\n\tcount: n,\n\ton: Bool.False,\n})\n", roc, aims_all).text == "import admin.Look\n\nx = Look.nav_link({ href: \"/\", icon: Icon(Table), tone: \"accent\", label: \"Tables\", count: \"\", on: Bool.True })\ny = Look.nav_link({\n\thref: \"/f\",\n\ticon: Dot,\n\ttone: \"bad\",\n\tlabel: \"Failed\",\n\tcount: n,\n\ton: Bool.False,\n})\n"
+expect Retired.fixed("import admin.Look\n\nx = Look.nav_link({ href: \"/\", icon: \"table\", tone: \"accent\", label: \"Tables\", count: \"\", on: Bool.True })\ny = Look.nav_link({\n\thref: \"/f\",\n\ticon: \"\",\n\ttone: \"bad\",\n\tlabel: \"Failed\",\n\tcount: n,\n\ton: Bool.False,\n})\n", roc, aims_all).text == "import admin.Look\n\nx = Look.nav_link({ href: \"/\", icon: Icon(Table), tone: Accent, label: \"Tables\", count: \"\", on: Bool.True })\ny = Look.nav_link({\n\thref: \"/f\",\n\ticon: Dot,\n\ttone: Bad,\n\tlabel: \"Failed\",\n\tcount: n,\n\ton: Bool.False,\n})\n"
 expect said_at("import admin.Look\n\nx = Look.icon(Mail)\ny = Look.icon(symbol)\n", roc) == []
 expect said_at("x = Look.icon(\"mail\")\n", roc) == []
 # TablesView's notice is done: a string written in place moves to its tag, anything else is read.

@@ -99,16 +99,16 @@ view! = |_| {
 			{if !data!().back.href.is_empty() {
 				<a class="back" href={data!().back.href}><Icon name={Back} /><span class="label">{data!().back.label}</span></a>
 			}}
-			<NavLink href={Paths.root} icon={Icon(Overview)} tone="accent" count="" on={state!() == Any and kind!().is_empty()}>Overview</NavLink>
+			<NavLink href={Paths.root} icon={Icon(Overview)} tone={Accent} count="" on={state!() == Any and kind!().is_empty()}>Overview</NavLink>
 			<p class="nav-label">States</p>
 			{...JobsView.states.map(|each|
-				<NavLink key={JobsView.state_name(each)} href={link([{ name: "state", value: JobsView.state_name(each) }])} icon={Dot} tone={if (each == Failed and count!("", Only(each)) == 0) "neutral" else JobsView.tone(each)} count={count!("", Only(each)).to_str()} on={kind!().is_empty() and state!() == Only(each)}>{JobsView.state_label(each)}</NavLink>
+				<NavLink key={JobsView.state_name(each)} href={link([{ name: "state", value: JobsView.state_name(each) }])} icon={Dot} tone={if (each == Failed and count!("", Only(each)) == 0) Neutral else JobsView.tone(each)} count={count!("", Only(each)).to_str()} on={kind!().is_empty() and state!() == Only(each)}>{JobsView.state_label(each)}</NavLink>
 			)}
 			{if !JobsView.kind_names(data!().kinds, data!().counts).is_empty() {
 				<p class="nav-label">Kinds</p>
 			}}
 			{...JobsView.kind_names(data!().kinds, data!().counts).map(|name|
-				<NavLink key={name} href={link([{ name: "kind", value: name }])} icon={Icon(Layers)} tone="neutral" count={count!(name, Any).to_str()} on={kind!() == name}><code>{name}</code></NavLink>
+				<NavLink key={name} href={link([{ name: "kind", value: name }])} icon={Icon(Layers)} tone={Neutral} count={count!(name, Any).to_str()} on={kind!() == name}><code>{name}</code></NavLink>
 			)}
 		</Side>
 		<main>
@@ -142,7 +142,7 @@ view! = |_| {
 			}}
 			<nav class="metrics" aria-label="States">
 				{...[Any].concat(JobsView.states.map(|each| Only(each))).map(|wanted|
-					<a key={JobsView.asked_name(wanted)} class={"metric${match wanted { Any => "" Only(shown) => " tone-${JobsView.tone(shown)}" }}${if (count!(kind!(), wanted) == 0) " zero" else ""}"} href={link([{ name: "state", value: JobsView.asked_name(wanted) }, { name: "kind", value: kind!() }])} aria-current??={if (wanted == state!()) "page" else ""}>
+					<a key={JobsView.asked_name(wanted)} class={"metric${match wanted { Any => "" Only(shown) => " ${Look.tone_class(JobsView.tone(shown))}" }}${if (count!(kind!(), wanted) == 0) " zero" else ""}"} href={link([{ name: "state", value: JobsView.asked_name(wanted) }, { name: "kind", value: kind!() }])} aria-current??={if (wanted == state!()) "page" else ""}>
 						<span class="metric-label">
 							{if wanted != Any {
 								<i class="dot"></i>
@@ -379,7 +379,7 @@ Kinds := [].{
 									<td class="spread">
 										<div class="dist" title={"${JobsView.count_of(counts, name, Any).to_str()} jobs"}>
 											{...JobsView.states.keep_if(|state| JobsView.count_of(counts, name, Only(state)) > 0).map(|state|
-												<i key={JobsView.state_name(state)} class={"tone-${JobsView.tone(state)}"} style:flex-grow={JobsView.count_of(counts, name, Only(state)).to_str()}></i>
+												<i key={JobsView.state_name(state)} class={Look.tone_class(JobsView.tone(state))} style:flex-grow={JobsView.count_of(counts, name, Only(state)).to_str()}></i>
 											)}
 										</div>
 									</td>
@@ -387,7 +387,7 @@ Kinds := [].{
 										if JobsView.count_of(counts, name, Only(state)) == 0 {
 											<td key={JobsView.state_name(state)} class="n count zero">0</td>
 										} else {
-											<td key={JobsView.state_name(state)} class={"n count tone-${JobsView.tone(state)}"}><a href={link([{ name: "state", value: JobsView.state_name(state) }, { name: "kind", value: name }])}>{JobsView.count_of(counts, name, Only(state)).to_str()}</a></td>
+											<td key={JobsView.state_name(state)} class={"n count ${Look.tone_class(JobsView.tone(state))}"}><a href={link([{ name: "state", value: JobsView.state_name(state) }, { name: "kind", value: name }])}>{JobsView.count_of(counts, name, Only(state)).to_str()}</a></td>
 										}
 									)}
 								</tr>
@@ -447,15 +447,15 @@ Drawer := [].{
 					<>
 						<div class="drawer-status"><span class={"state state-${JobsView.state_name(row!().state)}"}>{JobsView.state_name(row!().state)}</span><span>{JobsView.timing(row!(), now!())}</span><span>{"tried ${row!().attempts.to_str()} of ${row!().max_attempts.to_str()}"}</span></div>
 						{match row!().state {
-							Failed => <Callout tone="bad" icon={Retry} title="Retry this job" line="It is queued again now, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
-							Canceled => <Callout tone="neutral" icon={Retry} title="Queue it again" line="A canceled job runs if it is retried, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+							Failed => <Callout tone={Bad} icon={Retry} title="Retry this job" line="It is queued again now, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+							Canceled => <Callout tone={Neutral} icon={Retry} title="Queue it again" line="A canceled job runs if it is retried, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
 							Queued =>
 								if row!().run_at > now!() {
-									<Callout tone="warn" icon={Clock} title="Waiting until it is due" line={"It runs ${JobsView.relative(row!().run_at, now!())}. Run it now, or cancel it."}><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+									<Callout tone={Warn} icon={Clock} title="Waiting until it is due" line={"It runs ${JobsView.relative(row!().run_at, now!())}. Run it now, or cancel it."}><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
 								} else {
-									<Callout tone="warn" icon={Clock} title="Waiting for a worker" line="It is due: the next free worker takes it. It can still be canceled."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+									<Callout tone={Warn} icon={Clock} title="Waiting for a worker" line="It is due: the next free worker takes it. It can still be canceled."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
 								}
-							Running => <Callout tone="active" icon={Play} title="Running" line="A running job isn't stopped from here: it ends when it is done, fails, or reaches its time limit."></Callout>
+							Running => <Callout tone={Active} icon={Play} title="Running" line="A running job isn't stopped from here: it ends when it is done, fails, or reaches its time limit."></Callout>
 							Done => <></>
 						}}
 						{if !row!().last_error.is_empty() {
@@ -478,7 +478,7 @@ Drawer := [].{
 							<h3>Timeline</h3>
 							<ol class="timeline">
 								{...JobsView.timeline(row!(), now!()).map(|step|
-									<li key={step.label} class={"tone-${step.tone}"}><i class="dot"></i><div><strong>{step.label}</strong><span><Moment at={step.at} now!={now!} />{" · ${JobsView.moment(step.at)}"}</span></div></li>
+									<li key={step.label} class={Look.tone_class(step.tone)}><i class="dot"></i><div><strong>{step.label}</strong><span><Moment at={step.at} now!={now!} />{" · ${JobsView.moment(step.at)}"}</span></div></li>
 								)}
 							</ol>
 						</section>
@@ -492,11 +492,11 @@ Drawer := [].{
 ## What may be done to the job in the drawer, said: its tone, icon, title and line, and its forms
 ## (the children).
 Callout := [].{
-	Props := { tone : Str, icon : Look.Icon, title : Str, line : Str, children : List(Html) ?? [] }
+	Props := { tone : Look.Tone, icon : Look.Icon, title : Str, line : Str, children : List(Html) ?? [] }
 
 	view! : Callout.Props => Html
 	view! = |{ tone, icon, title, line, children }|
-		<div class={"callout tone-${tone}"}>
+		<div class={"callout ${Look.tone_class(tone)}"}>
 			<Icon name={icon} />
 			<div><strong>{title}</strong><span>{line}</span></div>
 			<div class="acts">{...children}</div>

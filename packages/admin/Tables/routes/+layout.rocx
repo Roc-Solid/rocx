@@ -62,12 +62,12 @@ view! = |{ children, .. }| {
 						}}
 						{if !frame!().items.is_empty() {
 							<>
-								<NavLink href={Paths.root} icon={Icon(Overview)} tone="accent" count="" on={on!().is_empty()}>All tables</NavLink>
+								<NavLink href={Paths.root} icon={Icon(Overview)} tone={Accent} count="" on={on!().is_empty()}>All tables</NavLink>
 								<p class="nav-label">Tables</p>
 							</>
 						}}
 						{...frame!().items.map(|item|
-							<NavLink key={item.name} href={item.href} icon={Icon(Table)} tone="neutral" count="" on={on!() == item.name}>{item.label}</NavLink>
+							<NavLink key={item.name} href={item.href} icon={Icon(Table)} tone={Neutral} count="" on={on!() == item.name}>{item.label}</NavLink>
 						)}
 					</Side>
 					<main>
