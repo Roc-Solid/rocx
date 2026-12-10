@@ -87,7 +87,7 @@ Listing := [].{
 			|each|
 				match listed.find_first(|column| column.name == each.column) {
 					Ok(column) => {
-						utc = |value| if (column.base == "timestamptz") "${value}+00" else value
+						utc = |value| if (column.base == Timestamptz) "${value}+00" else value
 						match each.is {
 							Equal(value) => Ok(Equals(column, utc(value)))
 							Null => Ok(IsNull(column))
@@ -137,17 +137,17 @@ Listing := [].{
 			if (column.labels.contains(value)) Ok(value) else Err(Expected("one of its values"))
 		} else {
 			match column.base {
-				"int2" => whole(value, -32768, 32767)
-				"int4" => whole(value, -2147483648, 2147483647)
-				"int8" => whole(value, -9223372036854775807, 9223372036854775807)
-				"oid" => whole(value, 0, 4294967295)
-				"numeric" | "float4" | "float8" => if (decimal(value)) Ok(value) else Err(Expected("a number"))
-				"date" => if (day(value)) Ok(value) else Err(Expected("a date: YYYY-MM-DD"))
-				"timestamp" | "timestamptz" => moment(value)
-				"time" => if (clock(value)) Ok(value) else Err(Expected("a time: HH:MM"))
-				"bool" => if (value == "true" or value == "false") Ok(value) else Err(Expected("true or false"))
-				"uuid" => if (uuid(value)) Ok(value) else Err(Expected("a UUID"))
-				_ => Ok(value)
+				Int2 => whole(value, -32768, 32767)
+				Int4 => whole(value, -2147483648, 2147483647)
+				Int8 => whole(value, -9223372036854775807, 9223372036854775807)
+				Oid => whole(value, 0, 4294967295)
+				Numeric | Float4 | Float8 => if (decimal(value)) Ok(value) else Err(Expected("a number"))
+				Date => if (day(value)) Ok(value) else Err(Expected("a date: YYYY-MM-DD"))
+				Timestamp | Timestamptz => moment(value)
+				Time => if (clock(value)) Ok(value) else Err(Expected("a time: HH:MM"))
+				Bool => if (value == "true" or value == "false") Ok(value) else Err(Expected("true or false"))
+				Uuid => if (uuid(value)) Ok(value) else Err(Expected("a UUID"))
+				Json | Jsonb | Bytea | Text | Varchar | Bpchar | Citext | Other(_) => Ok(value)
 			}
 		}
 
@@ -363,8 +363,8 @@ is_digit = |byte| byte >= '0' and byte <= '9'
 is_hex : U8 -> Bool
 is_hex = |byte| is_digit(byte) or (byte >= 'a' and byte <= 'f') or (byte >= 'A' and byte <= 'F')
 
-column_of : Str, Str -> Catalog.Column
-column_of = |name, base| { name, type: base, base, category: "", nullable: Bool.True, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
+column_of : Str, Catalog.Base -> Catalog.Column
+column_of = |name, base| { name, type: "", base, category: "", nullable: Bool.True, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
 
 books : Catalog.Table
 books = {
@@ -372,20 +372,20 @@ books = {
 	comment: "",
 	estimate: 0,
 	columns: [
-		{ ..column_of("id", "int8"), nullable: Bool.False },
-		{ ..column_of("title", "text"), nullable: Bool.False },
-		{ ..column_of("state", "text"), choices: ["draft", "published"] },
-		column_of("secret", "text"),
-		column_of("price", "numeric"),
-		column_of("pages", "int2"),
-		column_of("published_at", "timestamptz"),
-		column_of("born", "date"),
-		column_of("opens", "time"),
-		column_of("in_print", "bool"),
-		{ ..column_of("mood", "mood"), labels: ["happy", "sad"] },
-		{ ..column_of("author_id", "int8"), refers: To({ table: "authors", column: "id" }) },
-		column_of("isbn", "uuid"),
-		column_of("note", "text"),
+		{ ..column_of("id", Int8), nullable: Bool.False },
+		{ ..column_of("title", Text), nullable: Bool.False },
+		{ ..column_of("state", Text), choices: ["draft", "published"] },
+		column_of("secret", Text),
+		column_of("price", Numeric),
+		column_of("pages", Int2),
+		column_of("published_at", Timestamptz),
+		column_of("born", Date),
+		column_of("opens", Time),
+		column_of("in_print", Bool),
+		{ ..column_of("mood", Other("mood")), labels: ["happy", "sad"] },
+		{ ..column_of("author_id", Int8), refers: To({ table: "authors", column: "id" }) },
+		column_of("isbn", Uuid),
+		column_of("note", Text),
 	],
 	key: ["id"],
 }
@@ -397,7 +397,7 @@ no_filters : Listing.State
 no_filters = { search: "", filters: [], invalid: [], sort: [], page: 1 }
 
 column_named : Str -> Catalog.Column
-column_named = |name| Catalog.column(books, name) ?? column_of(name, "text")
+column_named = |name| Catalog.column(books, name) ?? column_of(name, Text)
 
 # The query's search, sort and page; a filter on a hidden column, or one the list doesn't show, is ignored.
 expect {
@@ -471,8 +471,8 @@ expect {
 }
 expect Listing.kind(Admin.pair(books, { name: "books", widgets: [{ name: "title", value: Choice(["a", "b"]) }, { name: "price", value: Text }] }), column_named("title")) == OneOf(["a", "b"])
 expect Listing.kind(Admin.pair(books, { name: "books", widgets: [{ name: "price", value: Text }] }), column_named("price")) == Range(Decimal)
-expect Listing.kind(shown_books, { ..column_of("length", "int4"), generated: Bool.True }) == Range(Integer)
-expect Listing.kind(shown_books, column_of("details", "jsonb")) == Contains
+expect Listing.kind(shown_books, { ..column_of("length", Int4), generated: Bool.True }) == Range(Integer)
+expect Listing.kind(shown_books, column_of("details", Jsonb)) == Contains
 # Back to a query: each kind's field; ignored values aren't kept.
 expect {
 	state = {

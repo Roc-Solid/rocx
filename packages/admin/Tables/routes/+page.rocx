@@ -17,7 +17,7 @@ view! = |_| {
 		<header class="top"><div class="top-title"><p class="eyebrow">Overview</p><h1>{frame!().title}</h1></div></header>
 		<Panel eyebrow={if (frame!().note.ends_with("SQLite")) "Rows are SQLite's counts" else "Rows are Postgres's estimates"} title="Tables" aside={<span>{if (frame!().items.len() == 1) "1 table" else "${frame!().items.len().to_str()} tables"}</span>}>
 			{if frame!().items.is_empty() {
-				<Empty icon="table" title="No tables to show" line="The app lists them (tables), or shows every one (include: All)." />
+				<Empty icon={Table} title="No tables to show" line="The app lists them (tables), or shows every one (include: All)." />
 			} else {
 				<div class="table-wrap">
 					<table class="tables">
@@ -30,7 +30,7 @@ view! = |_| {
 									<td class="about">{item.comment}</td>
 									<td class="actions">
 										{if !item.add.is_empty() {
-											<a class="btn" href={item.add}><Icon name="plus" />Add</a>
+											<a class="btn" href={item.add}><Icon name={Plus} />Add</a>
 										}}
 									</td>
 								</tr>

@@ -50,17 +50,17 @@ Sql := [].{
 		match dialect {
 			Postgres =>
 				match column.base {
-					"timestamptz" => "to_char(${expression} at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')"
-					"timestamp" => "to_char(${expression}, 'YYYY-MM-DD\"T\"HH24:MI:SS')"
-					"date" => "to_char(${expression}, 'YYYY-MM-DD')"
-					"bytea" => "'(' || octet_length(${expression})::text || ' bytes)'"
-					_ => "${expression}::text"
+					Timestamptz => "to_char(${expression} at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')"
+					Timestamp => "to_char(${expression}, 'YYYY-MM-DD\"T\"HH24:MI:SS')"
+					Date => "to_char(${expression}, 'YYYY-MM-DD')"
+					Bytea => "'(' || octet_length(${expression})::text || ' bytes)'"
+					Bool | Int2 | Int4 | Int8 | Oid | Numeric | Float4 | Float8 | Time | Json | Jsonb | Uuid | Text | Varchar | Bpchar | Citext | Other(_) => "${expression}::text"
 				}
 			Sqlite =>
 				match column.base {
-					"bool" => "case when ${expression} is null then null when ${expression} then 'true' else 'false' end"
-					"bytea" => "'(' || length(${expression}) || ' bytes)'"
-					_ => "cast(${expression} as text)"
+					Bool => "case when ${expression} is null then null when ${expression} then 'true' else 'false' end"
+					Bytea => "'(' || length(${expression}) || ' bytes)'"
+					Int2 | Int4 | Int8 | Oid | Numeric | Float4 | Float8 | Date | Timestamp | Timestamptz | Time | Json | Jsonb | Uuid | Text | Varchar | Bpchar | Citext | Other(_) => "cast(${expression} as text)"
 				}
 		}
 
@@ -193,8 +193,8 @@ none = |dialect|
 written : [Postgres, Sqlite], Catalog.Column, Sql.Param -> Sql.Param
 written = |dialect, column, param|
 	match (dialect, param) {
-		(Sqlite, Text("true")) if column.base == "bool" => Int(1)
-		(Sqlite, Text("false")) if column.base == "bool" => Int(0)
+		(Sqlite, Text("true")) if column.base == Bool => Int(1)
+		(Sqlite, Text("false")) if column.base == Bool => Int(0)
 		_ => param
 	}
 
@@ -214,7 +214,7 @@ where_clause = |dialect, conditions, first| {
 		match condition {
 			Equals(column, value) => {
 				# JSON has no equality (json), or one Postgres reads the value for (jsonb): its text.
-				json = column.base == "json" or column.base == "jsonb"
+				json = column.base == Json or column.base == Jsonb
 				compared = if (json and dialect == Postgres) "${Sql.ident(column.name)}::text" else Sql.ident(column.name)
 				$parts = $parts.append("${compared} = ${at}")
 				$params = $params.append(written(dialect, column, Text(value)))
@@ -250,13 +250,10 @@ where_clause = |dialect, conditions, first| {
 	{ sql: if ($parts.is_empty()) "" else " where ${Str.join_with($parts, " and ")}", params: $params }
 }
 
-is_text : Catalog.Column -> Bool
-is_text = |column| ["text", "varchar", "bpchar", "citext"].contains(column.base)
-
 ## A column as `ilike` (or `like`) reads it: a text as it is, anything else as its text.
 as_text : [Postgres, Sqlite], Catalog.Column -> Str
 as_text = |dialect, column|
-	if is_text(column) {
+	if Catalog.is_text(column.base) {
 		Sql.ident(column.name)
 	} else {
 		match dialect {
@@ -274,26 +271,26 @@ cast = |dialect, column|
 		""
 	} else {
 		match column.base {
-			"int2" => "::int2"
-			"int4" => "::int4"
-			"int8" => "::int8"
-			"oid" => "::oid"
-			"numeric" => "::numeric"
-			"float4" => "::float4"
-			"float8" => "::float8"
-			"date" => "::date"
-			"timestamp" => "::timestamp"
-			"timestamptz" => "::timestamptz"
-			"time" => "::time"
-			_ => ""
+			Int2 => "::int2"
+			Int4 => "::int4"
+			Int8 => "::int8"
+			Oid => "::oid"
+			Numeric => "::numeric"
+			Float4 => "::float4"
+			Float8 => "::float8"
+			Date => "::date"
+			Timestamp => "::timestamp"
+			Timestamptz => "::timestamptz"
+			Time => "::time"
+			Bool | Json | Jsonb | Uuid | Bytea | Text | Varchar | Bpchar | Citext | Other(_) => ""
 		}
 	}
 
-test_column : Str, Str -> Catalog.Column
-test_column = |name, base| { name, type: base, base, category: "S", nullable: Bool.True, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
+test_column : Str, Catalog.Base -> Catalog.Column
+test_column = |name, base| { name, type: "", base, category: "S", nullable: Bool.True, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
 
 test_table : Catalog.Table
-test_table = { name: "books", comment: "", estimate: 0, columns: [test_column("id", "int8"), test_column("title", "text")], key: ["id"] }
+test_table = { name: "books", comment: "", estimate: 0, columns: [test_column("id", Int8), test_column("title", Text)], key: ["id"] }
 
 public : Sql.On
 public = { schema: "public", dialect: Postgres }
@@ -306,18 +303,18 @@ expect Sql.ident("say \"hi\"") == "\"say \"\"hi\"\"\""
 expect Sql.ident("a\u(0)b") == "\"ab\""
 expect Sql.qualified("public", "order") == "\"public\".\"order\""
 expect Sql.contains("50%_off\\") == "%50\\%\\_off\\\\%"
-expect Sql.text_of(Postgres, test_column("at", "timestamptz"), "\"at\"") == "to_char(\"at\" at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')"
+expect Sql.text_of(Postgres, test_column("at", Timestamptz), "\"at\"") == "to_char(\"at\" at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')"
 expect Sql.cells(Postgres, [], 0) == "'[]'::text as \"cells\", '[]'::text as \"nulls\""
-expect Sql.cells(Postgres, [test_column("id", "int8"), test_column("on", "date")], 80) == "array_to_json(array[left(coalesce(\"id\"::text, ''), 80), left(coalesce(to_char(\"on\", 'YYYY-MM-DD'), ''), 80)])::text as \"cells\", array_to_json(array[\"id\" is null, \"on\" is null])::text as \"nulls\""
+expect Sql.cells(Postgres, [test_column("id", Int8), test_column("on", Date)], 80) == "array_to_json(array[left(coalesce(\"id\"::text, ''), 80), left(coalesce(to_char(\"on\", 'YYYY-MM-DD'), ''), 80)])::text as \"cells\", array_to_json(array[\"id\" is null, \"on\" is null])::text as \"nulls\""
 expect {
 	statement = Sql.rows(
 		public,
 		test_table,
 		{
-			columns: [test_column("id", "int8")],
-			whole: [test_column("id", "int8")],
-			conditions: [Search([test_column("title", "text"), test_column("id", "int8")], "a_b"), Equals(test_column("state", "text"), "x"), IsNull(test_column("note", "text"))],
-			order: [{ column: test_column("title", "text"), descending: Bool.True }, { column: test_column("id", "int8"), descending: Bool.False }],
+			columns: [test_column("id", Int8)],
+			whole: [test_column("id", Int8)],
+			conditions: [Search([test_column("title", Text), test_column("id", Int8)], "a_b"), Equals(test_column("state", Text), "x"), IsNull(test_column("note", Text))],
+			order: [{ column: test_column("title", Text), descending: Bool.True }, { column: test_column("id", Int8), descending: Bool.False }],
 			limit: 50,
 			offset: 100,
 			longest: 81,
@@ -331,32 +328,32 @@ expect {
 	statement.sql == "select array_to_json(array[count(*)::text])::text as \"cells\", '[]'::text as \"nulls\" from \"public\".\"books\"" and statement.params == []
 }
 expect {
-	statement = Sql.insert(public, test_table, [(test_column("title", "text"), Text("Dune")), (test_column("note", "text"), Null)], [test_column("id", "int8")])
+	statement = Sql.insert(public, test_table, [(test_column("title", Text), Text("Dune")), (test_column("note", Text), Null)], [test_column("id", Int8)])
 	statement.sql == "insert into \"public\".\"books\" (\"title\", \"note\") values ($1, $2) returning array_to_json(array[coalesce(\"id\"::text, '')])::text as \"cells\", array_to_json(array[\"id\" is null])::text as \"nulls\"" and statement.params == [Text("Dune"), Null]
 }
 expect Sql.insert({ schema: "s", dialect: Postgres }, test_table, [], []).sql == "insert into \"s\".\"books\" default values returning '[]'::text as \"cells\", '[]'::text as \"nulls\""
 expect {
-	statement = Sql.update(public, test_table, [(test_column("title", "text"), Text("Dune"))], [(test_column("id", "int8"), "7"), (test_column("lang", "text"), "en")])
+	statement = Sql.update(public, test_table, [(test_column("title", Text), Text("Dune"))], [(test_column("id", Int8), "7"), (test_column("lang", Text), "en")])
 	statement.sql == "update \"public\".\"books\" set \"title\" = $1 where \"id\" = $2 and \"lang\" = $3" and statement.params == [Text("Dune"), Text("7"), Text("en")]
 }
-expect Sql.delete(public, test_table, [(test_column("id", "int8"), "7")]) == { sql: "delete from \"public\".\"books\" where \"id\" = $1", params: [Text("7")] }
-expect Sql.one(public, test_table, [test_column("id", "int8")], [(test_column("id", "int8"), "7")]).params == [Text("7")]
+expect Sql.delete(public, test_table, [(test_column("id", Int8), "7")]) == { sql: "delete from \"public\".\"books\" where \"id\" = $1", params: [Text("7")] }
+expect Sql.one(public, test_table, [test_column("id", Int8)], [(test_column("id", Int8), "7")]).params == [Text("7")]
 # A filter's conditions: a text it contains (its `%`, `_` and `\` as themselves), a range's ends cast to the column's type.
 expect {
 	statement = Sql.count(
 		public,
 		test_table,
 		[
-			Contains(test_column("title", "text"), "50%_off\\"),
-			Contains(test_column("isbn", "uuid"), "0e5f"),
-			AtLeast(test_column("price", "numeric"), "1.5"),
-			AtMost(test_column("price", "numeric"), "20"),
-			AtLeast(test_column("published_at", "timestamptz"), "2026-11-01T09:30+00"),
-			AtMost(test_column("born", "date"), "2026-02-28"),
-			AtLeast(test_column("pages", "int2"), "100"),
-			AtMost(test_column("odd", "inet"), "x"),
-			Equals(test_column("details", "jsonb"), "{}"),
-			NotNull(test_column("mood", "mood")),
+			Contains(test_column("title", Text), "50%_off\\"),
+			Contains(test_column("isbn", Uuid), "0e5f"),
+			AtLeast(test_column("price", Numeric), "1.5"),
+			AtMost(test_column("price", Numeric), "20"),
+			AtLeast(test_column("published_at", Timestamptz), "2026-11-01T09:30+00"),
+			AtMost(test_column("born", Date), "2026-02-28"),
+			AtLeast(test_column("pages", Int2), "100"),
+			AtMost(test_column("odd", Other("inet")), "x"),
+			Equals(test_column("details", Jsonb), "{}"),
+			NotNull(test_column("mood", Other("mood"))),
 		],
 	)
 	statement.sql
@@ -364,22 +361,22 @@ expect {
 		and statement.params == [Text("%50\\%\\_off\\\\%"), Text("%0e5f%"), Text("1.5"), Text("20"), Text("2026-11-01T09:30+00"), Text("2026-02-28"), Text("100"), Text("x"), Text("{}")]
 }
 # A column's name, quoted, in a range too.
-expect Sql.count({ schema: "s", dialect: Postgres }, test_table, [AtLeast(test_column("a\"b", "int4"), "1")]).sql == "select array_to_json(array[count(*)::text])::text as \"cells\", '[]'::text as \"nulls\" from \"s\".\"books\" where \"a\"\"b\" >= $1::int4"
-expect Sql.titles(public, test_table, test_column("id", "int8"), test_column("title", "text"), 201).sql == "select array_to_json(array[\"id\"::text, coalesce(\"title\"::text, \"id\"::text)])::text as \"cells\", '[]'::text as \"nulls\" from \"public\".\"books\" order by coalesce(\"title\"::text, \"id\"::text), \"id\" limit $1"
+expect Sql.count({ schema: "s", dialect: Postgres }, test_table, [AtLeast(test_column("a\"b", Int4), "1")]).sql == "select array_to_json(array[count(*)::text])::text as \"cells\", '[]'::text as \"nulls\" from \"s\".\"books\" where \"a\"\"b\" >= $1::int4"
+expect Sql.titles(public, test_table, test_column("id", Int8), test_column("title", Text), 201).sql == "select array_to_json(array[\"id\"::text, coalesce(\"title\"::text, \"id\"::text)])::text as \"cells\", '[]'::text as \"nulls\" from \"public\".\"books\" order by coalesce(\"title\"::text, \"id\"::text), \"id\" limit $1"
 
 # On SQLite: the same statements, as SQLite writes them.
 expect Sql.cells(Sqlite, [], 0) == "'[]' as \"cells\", '[]' as \"nulls\""
-expect Sql.text_of(Sqlite, test_column("done", "bool"), "\"done\"") == "case when \"done\" is null then null when \"done\" then 'true' else 'false' end"
-expect Sql.text_of(Sqlite, test_column("raw", "bytea"), "\"raw\"") == "'(' || length(\"raw\") || ' bytes)'"
+expect Sql.text_of(Sqlite, test_column("done", Bool), "\"done\"") == "case when \"done\" is null then null when \"done\" then 'true' else 'false' end"
+expect Sql.text_of(Sqlite, test_column("raw", Bytea), "\"raw\"") == "'(' || length(\"raw\") || ' bytes)'"
 expect {
 	statement = Sql.rows(
 		lite,
 		test_table,
 		{
-			columns: [test_column("id", "int8")],
-			whole: [test_column("id", "int8")],
-			conditions: [Search([test_column("title", "text"), test_column("id", "int8")], "a_b"), Equals(test_column("done", "bool"), "true"), AtLeast(test_column("price", "float8"), "1.5")],
-			order: [{ column: test_column("title", "text"), descending: Bool.True }],
+			columns: [test_column("id", Int8)],
+			whole: [test_column("id", Int8)],
+			conditions: [Search([test_column("title", Text), test_column("id", Int8)], "a_b"), Equals(test_column("done", Bool), "true"), AtLeast(test_column("price", Float8), "1.5")],
+			order: [{ column: test_column("title", Text), descending: Bool.True }],
 			limit: 50,
 			offset: 0,
 			longest: 81,
@@ -390,6 +387,6 @@ expect {
 }
 expect Sql.count(lite, test_table, []).sql == "select json_array(cast(count(*) as text)) as \"cells\", '[]' as \"nulls\" from \"main\".\"books\""
 # A boolean is written as 1 or 0 on SQLite, as the text Postgres reads on Postgres.
-expect Sql.insert(lite, test_table, [(test_column("done", "bool"), Text("false")), (test_column("title", "text"), Text("true"))], []).params == [Int(0), Text("true")]
-expect Sql.update(public, test_table, [(test_column("done", "bool"), Text("true"))], [(test_column("id", "int8"), "7")]).params == [Text("true"), Text("7")]
-expect Sql.titles(lite, test_table, test_column("id", "int8"), test_column("title", "text"), 201).sql == "select json_array(cast(\"id\" as text), coalesce(cast(\"title\" as text), cast(\"id\" as text))) as \"cells\", '[]' as \"nulls\" from \"main\".\"books\" order by coalesce(cast(\"title\" as text), cast(\"id\" as text)), \"id\" limit $1"
+expect Sql.insert(lite, test_table, [(test_column("done", Bool), Text("false")), (test_column("title", Text), Text("true"))], []).params == [Int(0), Text("true")]
+expect Sql.update(public, test_table, [(test_column("done", Bool), Text("true"))], [(test_column("id", Int8), "7")]).params == [Text("true"), Text("7")]
+expect Sql.titles(lite, test_table, test_column("id", Int8), test_column("title", Text), 201).sql == "select json_array(cast(\"id\" as text), coalesce(cast(\"title\" as text), cast(\"id\" as text))) as \"cells\", '[]' as \"nulls\" from \"main\".\"books\" order by coalesce(cast(\"title\" as text), cast(\"id\" as text)), \"id\" limit $1"

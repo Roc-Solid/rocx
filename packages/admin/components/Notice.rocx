@@ -1,23 +1,30 @@
 import pf.Html
+import admin.Look
 import Icon
 
 ## What a form did (`Saved.`), or why it wasn't done, over a page of an admin console (D-167): its
-## tone (`good`, `bad`), its icon, a title ("" for none) and its text. A screen reader says it
-## (`role`: `status`, or `alert` for a problem).
+## tone (`Good`, or `Bad` for a problem), its icon (a `Look.Icon`), a title ("" for none) and its
+## text. A screen reader says it (`role`: `status`, or `alert` for a problem).
 ##
-##     <Notice tone="bad" icon="alert" title="Not saved" text={why} />
+##     <Notice tone={Bad} icon={Alert} title="Not saved" text={why} />
 Notice := [].{
-	view : { tone : Str, icon : Str, title : Str, text : Str } -> Html
-	view = |{ tone, icon, title, text }|
+	view : { tone : [Good, Bad], icon : Look.Icon, title : Str, text : Str } -> Html
+	view = |{ tone, icon, title, text }| {
+		(class, role, said) =
+			match tone {
+				Good => ("callout tone-good", "status", "notice")
+				Bad => ("callout tone-bad", "alert", "problem")
+			}
 		<section class="panel">
-			<div class={"callout tone-${tone}"} role={if (tone == "bad") "alert" else "status"}>
+			<div class={class} role={role}>
 				<Icon name={icon} />
 				<div>
 					{if !title.is_empty() {
 						<strong>{title}</strong>
 					}}
-					<p class={if (tone == "bad") "problem" else "notice"}>{text}</p>
+					<p class={said}>{text}</p>
 				</div>
 			</div>
 		</section>
+	}
 }

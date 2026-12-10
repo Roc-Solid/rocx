@@ -14,9 +14,9 @@ view! = |{ status, problem }|
 			</div>
 		</header>
 		<section class="panel">
-			<div class="callout tone-bad"><Icon name="alert" /><div><p class="problem">{if (status == 403) "This isn't open to you." else problem}</p></div></div>
+			<div class="callout tone-bad"><Icon name={Alert} /><div><p class="problem">{if (status == 403) "This isn't open to you." else problem}</p></div></div>
 			{if status != 403 {
-				<div class="panel-foot"><a class="btn" href={Paths.root}><Icon name="back" />All tables</a></div>
+				<div class="panel-foot"><a class="btn" href={Paths.root}><Icon name={Back} />All tables</a></div>
 			}}
 		</section>
 	</>

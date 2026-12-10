@@ -15,9 +15,9 @@ ListFilter := [].{
 			</select>
 			<>
 				{match filter.kind {
-					"range" => <div class="range"><span>from</span>{input(filter.from)}<span>to</span>{input(filter.to)}</div>
-					"select" => select(filter.select)
-					_ => input(filter.text)
+					Range => <div class="range"><span>from</span>{input(filter.from)}<span>to</span>{input(filter.to)}</div>
+					Select => select(filter.select)
+					Text => input(filter.text)
 				}}
 				{if !filter.nulls.field.is_empty() {
 					select(filter.nulls)

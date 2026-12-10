@@ -65,7 +65,7 @@ Tables := [].{
 			{ columns: Admin.listed(shown), whole: Admin.key(shown), conditions, order: Listing.order(shown, state), limit: paged.size, offset: Paging.offset(paged), longest: 81 },
 		)
 		found = rows!(statement).map_err(|why| BadRequest("Its rows can't be read: ${why}"))?
-		Ok(TablesView.listed({ mount: at, tables: opened.tables, access: opened.access, shown, state, page: paged, rows: found, notice: Form.get(asked, "done") }))
+		Ok(TablesView.listed({ mount: at, tables: opened.tables, access: opened.access, shown, state, page: paged, rows: found, done: TablesView.done_of(Form.get(asked, "done")) }))
 	}
 
 	## A row's page, as the query names it (`k.id=7`), with the choices of its foreign keys.
@@ -77,7 +77,7 @@ Tables := [].{
 		key = keyed(shown, asked)?
 		values = current!(opened.on, shown, key)?
 		options = choices!(opened, shown, Editing)
-		Ok(TablesView.row({ mount: at, tables: opened.tables, access: opened.access, shown, key: named(key), values, options, notice: Form.get(asked, "done") }))
+		Ok(TablesView.row({ mount: at, tables: opened.tables, access: opened.access, shown, key: named(key), values, options, done: TablesView.done_of(Form.get(asked, "done")) }))
 	}
 
 	## A new row's form: each column's default where that is a constant.
@@ -89,7 +89,7 @@ Tables := [].{
 			return Err(Forbidden)
 		}
 		values = Admin.visible(shown).map(|column| { name: column.name, value: Widget.initial(column), null: Bool.False })
-		Ok(TablesView.row({ mount: at, tables: opened.tables, access: opened.access, shown, key: [], values, options: choices!(opened, shown, Creating), notice: "" }))
+		Ok(TablesView.row({ mount: at, tables: opened.tables, access: opened.access, shown, key: [], values, options: choices!(opened, shown, Creating), done: Nothing }))
 	}
 
 	## The question before deleting the row the query names.
@@ -127,10 +127,10 @@ Tables := [].{
 		found = rows!(Sql.insert(opened.on, shown.table, values, key)).map_err(|why| Status(422, why))?
 		row = found.first() ?? { cells: [], nulls: [] }
 		if key.is_empty() {
-			Ok(Server.redirect(TablesView.list_link(at, name, [{ name: "done", value: "created" }])))
+			Ok(Server.redirect(TablesView.list_link(at, name, [{ name: "done", value: TablesView.done_text(Created) }])))
 		} else {
 			created = key.map_with_index(|column, i| { name: column.name, value: Catalog.cell(row, i) })
-			Ok(Server.redirect("${TablesView.row_link(at, name, created)}&done=created"))
+			Ok(Server.redirect("${TablesView.row_link(at, name, created)}&done=${TablesView.done_text(Created)}"))
 		}
 	}
 
@@ -164,12 +164,12 @@ Tables := [].{
 		)
 		back = TablesView.row_link(at, name, named(key))
 		if changed.is_empty() {
-			Ok(Server.redirect("${back}&done=unchanged"))
+			Ok(Server.redirect("${back}&done=${TablesView.done_text(Unchanged)}"))
 		} else {
 			statement = Sql.update(opened.on, shown.table, changed, key)
 			match Db.run!(statement.sql, statement.params) {
 				Ok(0) => Err(Status(404, "${Admin.label(shown)} has no row whose ${TablesView.described(shown, named(key))}: it may have been deleted."))
-				Ok(_) => Ok(Server.redirect("${back}&done=saved"))
+				Ok(_) => Ok(Server.redirect("${back}&done=${TablesView.done_text(Saved)}"))
 				Err(DbErr(why)) => Err(Status(422, why))
 			}
 		}
@@ -189,7 +189,7 @@ Tables := [].{
 		statement = Sql.delete(opened.on, shown.table, key)
 		match Db.run!(statement.sql, statement.params) {
 			Ok(0) => Err(Status(404, "${Admin.label(shown)} has no row whose ${TablesView.described(shown, named(key))}: it may have been deleted already."))
-			Ok(_) => Ok(Server.redirect(TablesView.list_link(at, name, [{ name: "done", value: "deleted" }])))
+			Ok(_) => Ok(Server.redirect(TablesView.list_link(at, name, [{ name: "done", value: TablesView.done_text(Deleted) }])))
 			Err(DbErr(why)) => Err(Conflict(why))
 		}
 	}

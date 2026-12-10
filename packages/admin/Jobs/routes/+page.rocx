@@ -9,6 +9,7 @@ import pf.HttpStatusCode
 import admin.Empty
 import admin.Icon
 import admin.JobsView
+import admin.Look
 import admin.Moment
 import admin.NavLink
 import admin.Panel
@@ -96,18 +97,18 @@ view! = |_| {
 		<Title>{title!()}</Title>
 		<Side brand={Jobs} name="Jobs" note={data!().note} home={Paths.root} to_app="/" foot={"Times are UTC. Done jobs are kept for ${JobsView.span(data!().keeps.done_ms.to_i64_wrap())}, failed and canceled ones for ${JobsView.span(data!().keeps.failed_ms.to_i64_wrap())}."}>
 			{if !data!().back.href.is_empty() {
-				<a class="back" href={data!().back.href}><Icon name="back" /><span class="label">{data!().back.label}</span></a>
+				<a class="back" href={data!().back.href}><Icon name={Back} /><span class="label">{data!().back.label}</span></a>
 			}}
-			<NavLink href={Paths.root} icon="overview" tone="accent" count="" on={state!() == Any and kind!().is_empty()}>Overview</NavLink>
+			<NavLink href={Paths.root} icon={Icon(Overview)} tone="accent" count="" on={state!() == Any and kind!().is_empty()}>Overview</NavLink>
 			<p class="nav-label">States</p>
 			{...JobsView.states.map(|each|
-				<NavLink key={JobsView.state_name(each)} href={link([{ name: "state", value: JobsView.state_name(each) }])} icon="" tone={if (each == Failed and count!("", Only(each)) == 0) "neutral" else JobsView.tone(each)} count={count!("", Only(each)).to_str()} on={kind!().is_empty() and state!() == Only(each)}>{JobsView.state_label(each)}</NavLink>
+				<NavLink key={JobsView.state_name(each)} href={link([{ name: "state", value: JobsView.state_name(each) }])} icon={Dot} tone={if (each == Failed and count!("", Only(each)) == 0) "neutral" else JobsView.tone(each)} count={count!("", Only(each)).to_str()} on={kind!().is_empty() and state!() == Only(each)}>{JobsView.state_label(each)}</NavLink>
 			)}
 			{if !JobsView.kind_names(data!().kinds, data!().counts).is_empty() {
 				<p class="nav-label">Kinds</p>
 			}}
 			{...JobsView.kind_names(data!().kinds, data!().counts).map(|name|
-				<NavLink key={name} href={link([{ name: "kind", value: name }])} icon="layers" tone="neutral" count={count!(name, Any).to_str()} on={kind!() == name}><code>{name}</code></NavLink>
+				<NavLink key={name} href={link([{ name: "kind", value: name }])} icon={Icon(Layers)} tone="neutral" count={count!(name, Any).to_str()} on={kind!() == name}><code>{name}</code></NavLink>
 			)}
 		</Side>
 		<main>
@@ -130,13 +131,13 @@ view! = |_| {
 					{if live!() != Waiting {
 						<span class="live" class:on={live!() == On} role="status"><i></i><span class="live-on">Live</span><span class="live-off">Reconnecting</span></span>
 					}}
-					<a class="icon-btn" href={here!()} title="Refresh" aria-label="Refresh"><Icon name="refresh" /></a>
+					<a class="icon-btn" href={here!()} title="Refresh" aria-label="Refresh"><Icon name={Refresh} /></a>
 				</div>
 			</header>
 			{match acted.error!() {
-				Ok(Refused(_, why)) => <div class="callout tone-bad notice" role="alert"><Icon name="alert" /><div><strong>That couldn't be done</strong><p class="problem">{why}</p></div></div>
-				Ok(HttpErr(why)) => <div class="callout tone-bad notice" role="alert"><Icon name="alert" /><div><strong>That couldn't be sent</strong><p class="problem">{why}</p></div></div>
-				Ok(BadAnswer(why)) => <div class="callout tone-bad notice" role="alert"><Icon name="alert" /><div><strong>That couldn't be read</strong><p class="problem">{why}</p></div></div>
+				Ok(Refused(_, why)) => <div class="callout tone-bad notice" role="alert"><Icon name={Alert} /><div><strong>That couldn't be done</strong><p class="problem">{why}</p></div></div>
+				Ok(HttpErr(why)) => <div class="callout tone-bad notice" role="alert"><Icon name={Alert} /><div><strong>That couldn't be sent</strong><p class="problem">{why}</p></div></div>
+				Ok(BadAnswer(why)) => <div class="callout tone-bad notice" role="alert"><Icon name={Alert} /><div><strong>That couldn't be read</strong><p class="problem">{why}</p></div></div>
 				Err(_) => <></>
 			}}
 			<nav class="metrics" aria-label="States">
@@ -177,7 +178,7 @@ view! = |_| {
 												<input type="hidden" name="action" value="run_schedule" />
 												<input type="hidden" name="id" value="" />
 												<input type="hidden" name="name" value={each.name} />
-												<button><Icon name="play" />Run now</button>
+												<button><Icon name={Play} />Run now</button>
 											</form>
 										</div>
 										<div>
@@ -202,20 +203,20 @@ view! = |_| {
 				aside={
 					<>
 						{match state!() {
-							Only(shown) => <span class="chip"><span class={"state state-${JobsView.state_name(shown)}"}>{JobsView.state_name(shown)}</span><a href={link([{ name: "kind", value: kind!() }])} aria-label="Any state" title="Any state"><Icon name="close" /></a></span>
+							Only(shown) => <span class="chip"><span class={"state state-${JobsView.state_name(shown)}"}>{JobsView.state_name(shown)}</span><a href={link([{ name: "kind", value: kind!() }])} aria-label="Any state" title="Any state"><Icon name={Close} /></a></span>
 							Any => <></>
 						}}
 						{if !kind!().is_empty() {
-							<span class="chip"><code>{kind!()}</code><a href={link([{ name: "state", value: state_name!() }])} aria-label="Every kind" title="Every kind"><Icon name="close" /></a></span>
+							<span class="chip"><code>{kind!()}</code><a href={link([{ name: "state", value: state_name!() }])} aria-label="Every kind" title="Every kind"><Icon name={Close} /></a></span>
 						}}
 					</>
 				}
 			>
 				{if data!().jobs.is_empty() {
 					if state!() == Only(Failed) {
-						<Empty icon="check" title="No failed jobs" line="Nothing here has failed for good." />
+						<Empty icon={Check} title="No failed jobs" line="Nothing here has failed for good." />
 					} else {
-						<Empty icon="layers" title="No jobs here" line="Jobs show here as they are queued." />
+						<Empty icon={Layers} title="No jobs here" line="Jobs show here as they are queued." />
 					}
 				} else {
 					<div class="table-wrap">
@@ -251,10 +252,10 @@ view! = |_| {
 						</span>
 						<span class="pages">
 							{if before!() != 0 {
-								<a class="btn" href={link([{ name: "state", value: state_name!() }, { name: "kind", value: kind!() }])}><Icon name="back" />Newest</a>
+								<a class="btn" href={link([{ name: "state", value: state_name!() }, { name: "kind", value: kind!() }])}><Icon name={Back} />Newest</a>
 							}}
 							{match data!().jobs.last() {
-								Ok(last) if data!().jobs.len().to_u64() == data!().per_page => <a class="btn" href={link([{ name: "state", value: state_name!() }, { name: "kind", value: kind!() }, { name: "before", value: last.id.to_str() }])}>Older<Icon name="next" /></a>
+								Ok(last) if data!().jobs.len().to_u64() == data!().per_page => <a class="btn" href={link([{ name: "state", value: state_name!() }, { name: "kind", value: kind!() }, { name: "before", value: last.id.to_str() }])}>Older<Icon name={Next} /></a>
 								_ => <></>
 							}}
 						</span>
@@ -285,7 +286,7 @@ Hour := [].{
 			{if !hour.problem.is_empty() {
 				<p class="problem">{hour.problem}</p>
 			} else if all!() == 0 {
-				<Empty icon="clock" title="Nothing finished in the last hour" line="Jobs show here as the workers finish them." />
+				<Empty icon={Clock} title="Nothing finished in the last hour" line="Jobs show here as the workers finish them." />
 			} else {
 				<div class="chart">
 					<div class="legend">
@@ -323,17 +324,17 @@ Hour := [].{
 Failures := [].{
 	view! : { failures : { problem : Str, rows : List(JobsView.Row) }, count : U64, all : Str, link : I64 -> Str, now! : () => I64 } => Html
 	view! = |{ failures, count, all, link, now! }|
-		<Panel eyebrow="Latest" title="Failures" class="failures" aside={if (count == 0) <></> else <a class="btn" href={all}>{"All ${count.to_str()}"}<Icon name="next" /></a>}>
+		<Panel eyebrow="Latest" title="Failures" class="failures" aside={if (count == 0) <></> else <a class="btn" href={all}>{"All ${count.to_str()}"}<Icon name={Next} /></a>}>
 			{if !failures.problem.is_empty() {
 				<p class="problem">{failures.problem}</p>
 			} else if failures.rows.is_empty() {
-				<Empty icon="check" title="No failed jobs" line="Each job that fails for good shows here, with why." />
+				<Empty icon={Check} title="No failed jobs" line="Each job that fails for good shows here, with why." />
 			} else {
 				<ul class="list">
 					{...failures.rows.map(|row|
 						<li key={row.id}>
 							<a class="failure" href={link(row.id)}>
-								<span class="badge"><Icon name="alert" /></span>
+								<span class="badge"><Icon name={Alert} /></span>
 								<div>
 									<strong>{row.kind}</strong>
 									<span>
@@ -410,11 +411,11 @@ Actions := [].{
 				<input type="hidden" name="action" value={action} />
 				<input type="hidden" name="id" value={row.id.to_str()} />
 				<input type="hidden" name="name" value="" />
-				<button>{if (icon.is_empty() or in_list) <></> else <Icon name={icon} />}{label}</button>
+				<button>{if (in_list) <></> else <Icon name={icon} />}{label}</button>
 			</form>
 			<>{match row.state {
-				Failed | Canceled => form(if (in_list) "" else "act-primary", "retry", "retry", "Retry")
-				Queued => <>{if row.run_at > now!() { form(if (in_list) "" else "act-primary", "play", "run_now", "Run now") }}{form("act-danger", "stop", "cancel", "Cancel")}</>
+				Failed | Canceled => form(if (in_list) "" else "act-primary", Retry, "retry", "Retry")
+				Queued => <>{if row.run_at > now!() { form(if (in_list) "" else "act-primary", Play, "run_now", "Run now") }}{form("act-danger", Stop, "cancel", "Cancel")}</>
 				Running | Done => <></>
 			}}</>
 	}
@@ -435,26 +436,26 @@ Drawer := [].{
 						<p class="eyebrow">{"Job #${row!().id.to_str()}"}</p>
 						<h2 id="job-title">{if (detail.found) <code>{row!().kind}</code> else <>{"No job #${row!().id.to_str()}"}</>}</h2>
 					</div>
-					<a class="icon-btn" href={close} aria-label="Close" title="Close (Esc)"><Icon name="close" /></a>
+					<a class="icon-btn" href={close} aria-label="Close" title="Close (Esc)"><Icon name={Close} /></a>
 				</header>
 				{if !detail.found {
 					<>
 						<HttpStatusCode code={404} />
-						<Empty icon="layers" title={"No job #${row!().id.to_str()}"} line={"It may have been swept: a done job goes ${JobsView.span(detail.keeps.done_ms.to_i64_wrap())} after it finished, a failed or canceled one ${JobsView.span(detail.keeps.failed_ms.to_i64_wrap())} after."} />
+						<Empty icon={Layers} title={"No job #${row!().id.to_str()}"} line={"It may have been swept: a done job goes ${JobsView.span(detail.keeps.done_ms.to_i64_wrap())} after it finished, a failed or canceled one ${JobsView.span(detail.keeps.failed_ms.to_i64_wrap())} after."} />
 					</>
 				} else {
 					<>
 						<div class="drawer-status"><span class={"state state-${JobsView.state_name(row!().state)}"}>{JobsView.state_name(row!().state)}</span><span>{JobsView.timing(row!(), now!())}</span><span>{"tried ${row!().attempts.to_str()} of ${row!().max_attempts.to_str()}"}</span></div>
 						{match row!().state {
-							Failed => <Callout tone="bad" icon="retry" title="Retry this job" line="It is queued again now, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
-							Canceled => <Callout tone="neutral" icon="retry" title="Queue it again" line="A canceled job runs if it is retried, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+							Failed => <Callout tone="bad" icon={Retry} title="Retry this job" line="It is queued again now, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+							Canceled => <Callout tone="neutral" icon={Retry} title="Queue it again" line="A canceled job runs if it is retried, its attempts counted from the start."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
 							Queued =>
 								if row!().run_at > now!() {
-									<Callout tone="warn" icon="clock" title="Waiting until it is due" line={"It runs ${JobsView.relative(row!().run_at, now!())}. Run it now, or cancel it."}><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+									<Callout tone="warn" icon={Clock} title="Waiting until it is due" line={"It runs ${JobsView.relative(row!().run_at, now!())}. Run it now, or cancel it."}><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
 								} else {
-									<Callout tone="warn" icon="clock" title="Waiting for a worker" line="It is due: the next free worker takes it. It can still be canceled."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
+									<Callout tone="warn" icon={Clock} title="Waiting for a worker" line="It is due: the next free worker takes it. It can still be canceled."><Actions act={act} row={row!()} now!={now!} in_list={Bool.False} /></Callout>
 								}
-							Running => <Callout tone="active" icon="play" title="Running" line="A running job isn't stopped from here: it ends when it is done, fails, or reaches its time limit."></Callout>
+							Running => <Callout tone="active" icon={Play} title="Running" line="A running job isn't stopped from here: it ends when it is done, fails, or reaches its time limit."></Callout>
 							Done => <></>
 						}}
 						{if !row!().last_error.is_empty() {
@@ -491,7 +492,7 @@ Drawer := [].{
 ## What may be done to the job in the drawer, said: its tone, icon, title and line, and its forms
 ## (the children).
 Callout := [].{
-	Props := { tone : Str, icon : Str, title : Str, line : Str, children : List(Html) ?? [] }
+	Props := { tone : Str, icon : Look.Icon, title : Str, line : Str, children : List(Html) ?? [] }
 
 	view! : Callout.Props => Html
 	view! = |{ tone, icon, title, line, children }|

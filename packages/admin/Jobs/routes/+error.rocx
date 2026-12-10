@@ -16,14 +16,14 @@ view! = |{ status, problem }|
 			</header>
 			<section class="panel">
 				{if status == 404 {
-					<Empty icon="layers" title="Nothing is here" line={problem} />
+					<Empty icon={Layers} title="Nothing is here" line={problem} />
 				} else {
 					<div class="callout tone-bad">
-						<Icon name="alert" />
+						<Icon name={Alert} />
 						<div><strong>{"It failed (${status.to_str()})"}</strong><p class="problem">{problem}</p></div>
 					</div>
 				}}
-				<div class="panel-foot"><a class="btn" href={Paths.root}><Icon name="back" />The jobs</a></div>
+				<div class="panel-foot"><a class="btn" href={Paths.root}><Icon name={Back} />The jobs</a></div>
 			</section>
 		</main>
 	</div>

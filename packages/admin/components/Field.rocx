@@ -21,24 +21,24 @@ Field := [].{
 		} else {
 			input =
 				match field.kind {
-					"area" => <textarea id={field.id} name={field.name} rows={field.rows.to_str()}>{value}</textarea>
-					"code" => <textarea id={field.id} name={field.name} class="code" spellcheck="false" rows={field.rows.to_str()}>{value}</textarea>
-					"uuid" => <input type="text" id={field.id} name={field.name} value={value} maxlength="36" spellcheck="false" required={field.required} />
-					"integer" => <input type="number" step="1" id={field.id} name={field.name} value={value} required={field.required} />
-					"decimal" => <input type="text" inputmode="decimal" id={field.id} name={field.name} value={value} required={field.required} />
-					"checkbox" => <><input type="hidden" name={field.name} value="false" /><input type="checkbox" id={field.id} name={field.name} value="true" checked={value == "true"} /></>
-					"select" =>
+					Area => <textarea id={field.id} name={field.name} rows={field.rows.to_str()}>{value}</textarea>
+					Code => <textarea id={field.id} name={field.name} class="code" spellcheck="false" rows={field.rows.to_str()}>{value}</textarea>
+					Uuid => <input type="text" id={field.id} name={field.name} value={value} maxlength="36" spellcheck="false" required={field.required} />
+					Integer => <input type="number" step="1" id={field.id} name={field.name} value={value} required={field.required} />
+					Decimal => <input type="text" inputmode="decimal" id={field.id} name={field.name} value={value} required={field.required} />
+					Checkbox => <><input type="hidden" name={field.name} value="false" /><input type="checkbox" id={field.id} name={field.name} value="true" checked={value == "true"} /></>
+					Select =>
 						<select id={field.id} name={field.name} required={field.required}>
 							{if !field.empty.is_empty() {
 								<option value="" selected={value.is_empty()}>{field.empty}</option>
 							}}
 							{...field.options.map(|(key, title)| <option key={key} value={key} selected={key == value and !value.is_empty()}>{title}</option>)}
 						</select>
-					"day" => <input type="date" id={field.id} name={field.name} value={value} required={field.required} />
-					"moment" => <input type="datetime-local" step="1" id={field.id} name={field.name} value={value} required={field.required} />
-					"moment_utc" => <><input type="datetime-local" step="1" id={field.id} name={field.name} value={value} required={field.required} /> <span class="muted">UTC</span></>
-					"time" => <input type="time" step="1" id={field.id} name={field.name} value={value} required={field.required} />
-					_ => <input type="text" id={field.id} name={field.name} value={value} maxlength??={if (field.longest == 0) "" else field.longest.to_str()} required={field.required} />
+					Day => <input type="date" id={field.id} name={field.name} value={value} required={field.required} />
+					Moment => <input type="datetime-local" step="1" id={field.id} name={field.name} value={value} required={field.required} />
+					MomentUtc => <><input type="datetime-local" step="1" id={field.id} name={field.name} value={value} required={field.required} /> <span class="muted">UTC</span></>
+					Time => <input type="time" step="1" id={field.id} name={field.name} value={value} required={field.required} />
+					Text => <input type="text" id={field.id} name={field.name} value={value} maxlength??={if (field.longest == 0) "" else field.longest.to_str()} required={field.required} />
 				}
 			<>
 				<label for={field.id}>{field.label}</label>

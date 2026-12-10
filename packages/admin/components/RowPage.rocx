@@ -28,15 +28,15 @@ RowPage := [].{
 				</div>
 				<div class="top-actions">
 					{if !row.delete.is_empty() {
-						<a class="btn danger" href={row.delete}><Icon name="trash" />Delete</a>
+						<a class="btn danger" href={row.delete}><Icon name={Trash} />Delete</a>
 					}}
 				</div>
 			</header>
 			{if !row.notice.is_empty() {
-				<Notice tone="good" icon="check" title="" text={row.notice} />
+				<Notice tone={Good} icon={Check} title="" text={row.notice} />
 			}}
 			{if !problem.why.is_empty() {
-				<Notice tone="bad" icon="alert" title={problem.title} text={problem.why} />
+				<Notice tone={Bad} icon={Alert} title={problem.title} text={problem.why} />
 			}}
 			{if row.writes {
 				<form class="edit panel" method="post" action={action}>
@@ -45,7 +45,7 @@ RowPage := [].{
 						{...row.fields.map(|field| <div class="field"><Field field={field} value={value(field)} /></div>)}
 					</div>
 					<div class="panel-foot buttons">
-						<a class="btn" href={row.list}><Icon name="back" />Back to the list</a>
+						<a class="btn" href={row.list}><Icon name={Back} />Back to the list</a>
 						<span class="act act-primary"><button disabled={pending}>{if (row.creating) "Add" else "Save"}</button></span>
 					</div>
 				</form>
@@ -54,7 +54,7 @@ RowPage := [].{
 					<div class="fields">
 						{...row.fields.map(|field| <div class="field"><Field field={field} value={field.value} /></div>)}
 					</div>
-					<div class="panel-foot buttons"><a class="btn" href={row.list}><Icon name="back" />Back to the list</a></div>
+					<div class="panel-foot buttons"><a class="btn" href={row.list}><Icon name={Back} />Back to the list</a></div>
 				</section>
 			}}
 		</>

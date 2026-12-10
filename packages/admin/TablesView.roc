@@ -39,10 +39,10 @@ TablesView := [].{
 	## chosen, whether the list ignored it, its label and its class.
 	Select : { field : Str, options : List((Str, Str)), selected : Str, invalid : Bool, label : Str, class : Str }
 
-	## A column's filter, under its heading: an input of a text it contains or is (`text`), a
-	## range's two (`range`: `from`, `to`), or a select of its values (`select`); and a select of
-	## empty or not (`nulls`), and notes of values it ignored.
-	Filter : { kind : Str, text : Input, from : Input, to : Input, select : Select, nulls : Select, notes : List(Str) }
+	## A column's filter, under its heading: an input of a text it contains or is (`Text`: `text`), a
+	## range's two (`Range`: `from`, `to`), or a select of its values (`Select`: `select`); and a
+	## select of empty or not (`nulls`), and notes of values it ignored.
+	Filter : { kind : [Text, Range, Select], text : Input, from : Input, to : Input, select : Select, nulls : Select, notes : List(Str) }
 
 	## A column's heading in a list: its label, the link that sorts by it, the arrow of the sort it
 	## is (`▲`, `▼`, ""), and its filter.
@@ -53,7 +53,7 @@ TablesView := [].{
 	## fields it keeps, and the link that clears it); its filters' form (`filters`: the fields it
 	## keeps, and the link that clears them, "" for none); each column's heading; the rows, each its
 	## page ("" when the table has no key) and its cells; what an empty list says; its pages; and
-	## what a form just did (`notice`).
+	## what a form just did (`notice`, `TablesView.notice`).
 	Listed : {
 		table : Str,
 		label : Str,
@@ -71,12 +71,17 @@ TablesView := [].{
 
 	## A field of a row's form: its form name (`v.<column>`) and element id, its label, what the
 	## column is (`about`: its comment) and its type (`type`), whether it is written here (else only
-	## shown, as `cell`), how it is edited (`kind`: `text`, `area`, `code`, `uuid`, `integer`,
-	## `decimal`, `checkbox`, `select`, `day`, `moment`, `moment_utc`, `time`), its value and whether
-	## it is null, whether it must be filled, its longest (0 for any), a select's options and what its
-	## empty option says ("" for none), a text area's rows, and the row a foreign key refers to now
-	## (`open`, "" for none).
-	Field : { name : Str, id : Str, label : Str, about : Str, type : Str, writable : Bool, kind : Str, value : Str, null : Bool, required : Bool, longest : U64, options : List((Str, Str)), empty : Str, rows : U64, open : Str, cell : Cell }
+	## shown, as `cell`), how it is edited (`kind`: an input of text, a text `Area`, one of `Code`, a
+	## UUID's, a number's (`Integer`, `Decimal`), a `Checkbox`, a `Select`, a date's (`Day`), a
+	## moment's (`Moment`, `MomentUtc`), a time's), its value and whether it is null, whether it must
+	## be filled, its longest (0 for any), a select's options and what its empty option says ("" for
+	## none), a text area's rows, and the row a foreign key refers to now (`open`, "" for none).
+	Field : { name : Str, id : Str, label : Str, about : Str, type : Str, writable : Bool, kind : [Text, Area, Code, Uuid, Integer, Decimal, Checkbox, Select, Day, Moment, MomentUtc, Time], value : Str, null : Bool, required : Bool, longest : U64, options : List((Str, Str)), empty : Str, rows : U64, open : Str, cell : Cell }
+
+	## What a form just did, which the page it went on to says: a row added, saved, sent with
+	## nothing changed, or deleted; `Nothing` on a page no form went to. A link says it as `done=`
+	## (`TablesView.done_text`), which the page reads back (`TablesView.done_of`).
+	Done : [Created, Saved, Unchanged, Deleted, Nothing]
 
 	## A row's page: its table and label, what it is called (`heading`), whether it is a new row,
 	## the list's page, its key (the form's `k.` fields; [] for a new row), whether its form writes
@@ -102,7 +107,7 @@ TablesView := [].{
 	}
 
 	## A table's list: its rows, a page of them, as the query (`state`) asks.
-	listed : { mount : Str, tables : List(Admin.Shown), access : Admin.Access, shown : Admin.Shown, state : Listing.State, page : Paging.Page, rows : List(Catalog.Row), notice : Str } -> Listed
+	listed : { mount : Str, tables : List(Admin.Shown), access : Admin.Access, shown : Admin.Shown, state : Listing.State, page : Paging.Page, rows : List(Catalog.Row), done : Done } -> Listed
 	listed = |given| {
 		mount = given.mount
 		shown = given.shown
@@ -163,14 +168,14 @@ TablesView := [].{
 			rows,
 			empty: if (state.search.is_empty() and !filtering) "No rows." else "No rows like that.",
 			pages: { total: given.page.total, first: range.first, last: range.last, links },
-			notice: TablesView.notice(given.notice),
+			notice: TablesView.notice(given.done),
 		}
 	}
 
 	## A row's page: its form (`key` [] for a new row), its `values` (each column's text and whether
 	## it is null), a reference's `options`, and what a form just did. Someone who may only look sees
 	## the values.
-	row : { mount : Str, tables : List(Admin.Shown), access : Admin.Access, shown : Admin.Shown, key : List({ name : Str, value : Str }), values : List({ name : Str, value : Str, null : Bool }), options : List({ column : Str, options : List((Str, Str)) }), notice : Str } -> Row
+	row : { mount : Str, tables : List(Admin.Shown), access : Admin.Access, shown : Admin.Shown, key : List({ name : Str, value : Str }), values : List({ name : Str, value : Str, null : Bool }), options : List({ column : Str, options : List((Str, Str)) }), done : Done } -> Row
 	row = |given| {
 		mount = given.mount
 		shown = given.shown
@@ -209,7 +214,7 @@ TablesView := [].{
 			writes: given.access == Edit and fields.any(|field| field.writable),
 			delete: if (!creating and given.access == Edit and shown.options.delete) TablesView.delete_link(mount, name, given.key) else "",
 			fields,
-			notice: TablesView.notice(given.notice),
+			notice: TablesView.notice(given.done),
 		}
 	}
 
@@ -259,15 +264,38 @@ TablesView := [].{
 		titled ?? "#${Str.join_with(key.map(|each| each.value), ", ")}"
 	}
 
-	## What `done` (after a form, on the page it went to) says.
-	notice : Str -> Str
+	## What a page says a form did ("" for `Nothing`).
+	notice : Done -> Str
 	notice = |done|
 		match done {
-			"created" => "Added."
-			"saved" => "Saved."
-			"unchanged" => "Nothing changed."
-			"deleted" => "Deleted."
-			_ => ""
+			Created => "Added."
+			Saved => "Saved."
+			Unchanged => "Nothing changed."
+			Deleted => "Deleted."
+			Nothing => ""
+		}
+
+	## What a link's `done=` says of what a form did.
+	done_text : Done -> Str
+	done_text = |done|
+		match done {
+			Created => "created"
+			Saved => "saved"
+			Unchanged => "unchanged"
+			Deleted => "deleted"
+			Nothing => ""
+		}
+
+	## What a form did, as a link's `done=` says it (`TablesView.done_text`); `Nothing` for anything
+	## else.
+	done_of : Str -> Done
+	done_of = |text|
+		match text {
+			"created" => Created
+			"saved" => Saved
+			"unchanged" => Unchanged
+			"deleted" => Deleted
+			_ => Nothing
 		}
 
 	## `id is 7`, `book id is 1 and tag is new`: a row's key, said.
@@ -353,7 +381,7 @@ field_of = |given| {
 		about,
 		type,
 		writable: given.writable,
-		kind: "text",
+		kind: Text,
 		value,
 		null: given.current.null,
 		required: !may_be_empty,
@@ -367,35 +395,23 @@ field_of = |given| {
 	# The value it has, if no choice is it (a choice taken away since).
 	choices = |listed| if (given.current.null or listed.any(|(key, _)| key == value)) listed else listed.prepend((value, value))
 	match given.kind {
-		Text => if (value.contains("\n") or value.count_utf8_bytes() > 160) { ..base, kind: "area", required: Bool.False } else { ..base, required: Bool.False, longest: max_length(column) }
-		LongText => { ..base, kind: "area", required: Bool.False }
-		Json => { ..base, kind: "code", required: Bool.False }
-		Uuid => { ..base, kind: "uuid", longest: 36 }
-		Integer => { ..base, kind: "integer" }
-		Decimal => { ..base, kind: "decimal" }
-		Checkbox => { ..base, kind: "checkbox", required: Bool.False }
-		MaybeBool => { ..base, kind: "select", options: choices([("true", "yes"), ("false", "no")]), empty }
-		Day => { ..base, kind: "day" }
-		Moment => { ..base, kind: "moment" }
-		MomentUtc => { ..base, kind: "moment_utc" }
-		TimeOfDay => { ..base, kind: "time" }
-		Choice(values) => { ..base, kind: "select", options: choices(values.map(|each| (each, each))), empty }
-		Reference(_) => if (given.options.is_empty()) base else { ..base, kind: "select", options: choices(given.options), empty }
+		Text => if (value.contains("\n") or value.count_utf8_bytes() > 160) { ..base, kind: Area, required: Bool.False } else { ..base, required: Bool.False, longest: Widget.length_limit(column) }
+		LongText => { ..base, kind: Area, required: Bool.False }
+		Json => { ..base, kind: Code, required: Bool.False }
+		Uuid => { ..base, kind: Uuid, longest: 36 }
+		Integer => { ..base, kind: Integer }
+		Decimal => { ..base, kind: Decimal }
+		Checkbox => { ..base, kind: Checkbox, required: Bool.False }
+		MaybeBool => { ..base, kind: Select, options: choices([("true", "yes"), ("false", "no")]), empty }
+		Day => { ..base, kind: Day }
+		Moment => { ..base, kind: Moment }
+		MomentUtc => { ..base, kind: MomentUtc }
+		TimeOfDay => { ..base, kind: Time }
+		Choice(values) => { ..base, kind: Select, options: choices(values.map(|each| (each, each))), empty }
+		Reference(_) => if (given.options.is_empty()) base else { ..base, kind: Select, options: choices(given.options), empty }
 		ReadOnly => { ..base, writable: Bool.False }
 	}
 }
-
-## A `character varying(80)`'s or a `character(80)`'s longest; 0 for any other.
-max_length : Catalog.Column -> U64
-max_length = |column|
-	if column.base == "varchar" or column.base == "bpchar" {
-		match column.type.split_first("(") {
-			Ok({ after, .. }) => U64.from_str(after.drop_suffix(")")) ?? 0
-			Err(_) => 0
-		}
-	} else {
-		0
-	}
 
 ## A column's filter, under its heading, from its type (`Listing.kind`): an input of a text it
 ## contains, a range's two (from, to), a select of a boolean's or a choice's values, or an input of
@@ -425,15 +441,15 @@ filter_of = |shown, state, column| {
 	empties = [("null", "empty"), ("set", "not empty")]
 	nullable = if (column.nullable) select("is.${name}", "nulls", empties, nulls, "${label}: empty or not") else no_select
 	notes = state.invalid.keep_if(|each| each.column == name).map(|each| "Ignored: not ${each.expected}").fold([], |seen, note| if (seen.contains(note)) seen else seen.append(note))
-	plain = { kind: "text", text: no_input, from: no_input, to: no_input, select: no_select, nulls: nullable, notes }
+	plain = { kind: Text, text: no_input, from: no_input, to: no_input, select: no_select, nulls: nullable, notes }
 	# A select of values, with empty and not empty among them (`is.`) for a column that may be null;
 	# unless a value is called null or set, which then has a select of its own.
 	choose = |values| {
 		together = column.nullable and !values.any(|(value, _)| value == "null" or value == "set")
 		if together {
-			{ ..plain, kind: "select", select: select("is.${name}", "", values.concat(empties), equal ?? nulls, label), nulls: no_select }
+			{ ..plain, kind: Select, select: select("is.${name}", "", values.concat(empties), equal ?? nulls, label), nulls: no_select }
 		} else {
-			{ ..plain, kind: "select", select: select("f.${name}", "", values, equal ?? "", label) }
+			{ ..plain, kind: Select, select: select("f.${name}", "", values, equal ?? "", label) }
 		}
 	}
 	match Listing.kind(shown, column) {
@@ -454,7 +470,7 @@ filter_of = |shown, state, column| {
 					Time => ("time", "1")
 				}
 			# An equal's value (`f.price=…`, from a link) is a range of one.
-			{ ..plain, kind: "range", from: input("from.${name}", type, step, filter_value(state, name, AtLeast) ?? (equal ?? ""), "${label} from", ""), to: input("to.${name}", type, step, filter_value(state, name, AtMost) ?? (equal ?? ""), "${label} to", "") }
+			{ ..plain, kind: Range, from: input("from.${name}", type, step, filter_value(state, name, AtLeast) ?? (equal ?? ""), "${label} from", ""), to: input("to.${name}", type, step, filter_value(state, name, AtMost) ?? (equal ?? ""), "${label} to", "") }
 		}
 		YesNo => choose([("true", "yes"), ("false", "no")])
 		OneOf(values) => choose(values.map(|value| (value, value)))

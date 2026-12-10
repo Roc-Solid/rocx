@@ -51,23 +51,23 @@ view! = |{ children, .. }| {
 						<main>
 							{Html.component(|| HttpStatusCode.view!({ code: status_of(failure) }))}
 							<header class="top"><div class="top-title"><p class="eyebrow">Tables</p><h1>{if (status_of(failure) == 403) "Not for you" else "The tables can't be shown"}</h1></div></header>
-							<section class="panel"><div class="callout tone-bad"><Icon name="alert" /><div><p class="problem">{if (status_of(failure) == 403) "This admin isn't open to you." else Errored.text(failure)}</p></div></div></section>
+							<section class="panel"><div class="callout tone-bad"><Icon name={Alert} /><div><p class="problem">{if (status_of(failure) == 403) "This admin isn't open to you." else Errored.text(failure)}</p></div></div></section>
 						</main>
 					</div>
 				}>
 				<div class="shell">
 					<Side brand={Tables} name={frame!().title} note={frame!().note} home={Paths.root} to_app="/" foot={if (frame!().edit) "Changes are written to the database as each form is sent." else "Read only: you may look here, not change anything."}>
 						{if !frame!().back.href.is_empty() {
-							<a class="back" href={frame!().back.href}><Icon name="back" /><span class="label">{frame!().back.label}</span></a>
+							<a class="back" href={frame!().back.href}><Icon name={Back} /><span class="label">{frame!().back.label}</span></a>
 						}}
 						{if !frame!().items.is_empty() {
 							<>
-								<NavLink href={Paths.root} icon="overview" tone="accent" count="" on={on!().is_empty()}>All tables</NavLink>
+								<NavLink href={Paths.root} icon={Icon(Overview)} tone="accent" count="" on={on!().is_empty()}>All tables</NavLink>
 								<p class="nav-label">Tables</p>
 							</>
 						}}
 						{...frame!().items.map(|item|
-							<NavLink key={item.name} href={item.href} icon="table" tone="neutral" count="" on={on!() == item.name}>{item.label}</NavLink>
+							<NavLink key={item.name} href={item.href} icon={Icon(Table)} tone="neutral" count="" on={on!() == item.name}>{item.label}</NavLink>
 						)}
 					</Side>
 					<main>
@@ -79,7 +79,7 @@ view! = |{ children, .. }| {
 								<header class="top"><div class="top-title"><p class="eyebrow">{frame!().title}</p><h1>The admin's options</h1></div></header>
 								<section class="panel">
 									<div class="callout tone-bad">
-										<Icon name="alert" />
+										<Icon name={Alert} />
 										<div>
 											<p class="problem">They name what the schema doesn't have, so the admin shows nothing until they are mended:</p>
 											<ul class="problem">{...frame!().problems.map(|problem| <li key={problem}>{problem}</li>)}</ul>

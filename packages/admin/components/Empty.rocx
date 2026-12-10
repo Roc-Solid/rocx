@@ -1,12 +1,13 @@
 import pf.Html
+import admin.Look
 import Icon
 
 ## What an admin console's panel says when it has nothing to show (D-167): an icon, a title and a
-## line.
+## line. The icon is a `Look.Icon`.
 ##
-##     <Empty icon="check" title="No failed jobs" line="Each job that fails for good shows here, with why." />
+##     <Empty icon={Check} title="No failed jobs" line="Each job that fails for good shows here, with why." />
 Empty := [].{
-	view : { icon : Str, title : Str, line : Str } -> Html
+	view : { icon : Look.Icon, title : Str, line : Str } -> Html
 	view = |{ icon, title, line }|
 		<div class="empty">
 			<Icon name={icon} />

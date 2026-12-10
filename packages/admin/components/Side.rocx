@@ -20,7 +20,7 @@ Side := [].{
 			{if !to_app.is_empty() or !foot.is_empty() {
 				<div class="side-end">
 					{if !to_app.is_empty() {
-						<a class="to-app" href={to_app}><Icon name="leave" /><span class="label">Back to the app</span></a>
+						<a class="to-app" href={to_app}><Icon name={Leave} /><span class="label">Back to the app</span></a>
 					}}
 					{if !foot.is_empty() {
 						<p class="side-foot">{foot}</p>

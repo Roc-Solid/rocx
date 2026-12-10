@@ -75,6 +75,17 @@ job's state is packages/jobs' tag (`Queued`, `Running`, `Done`, `Failed`, `Cance
 from the address (`?state=failed`, `asked`), and a form's action once (`act_of`: an unknown one is a
 400). Its endpoints send a state as the tag's name (`"Failed"`).
 
+The tables admin's data holds tags the same way. A column's type is a `Catalog.Base` (`Int8`,
+`Timestamptz`, `Varchar`, … or `Other("inet")`), read once from the catalog's name (`base_of`), so a
+widget, a filter and a cast each match every type. What a form just did is a `TablesView.Done`
+(`Created`, `Saved`, `Unchanged`, `Deleted`, or `Nothing`), read once from the address
+(`?done=saved`, `done_of`). A field's editor (`Field.kind`: `Text`, `Area`, `Select`, …) and a
+filter's kind (`Text`, `Range`, `Select`) are tags the components match, and its endpoints send each
+as the tag's name (`"Select"`). The consoles' icons are
+`Look.Icon`s, drawn by `Look.icon` as HTML and by the `Icon` component as markup:
+`<Icon name={Retry} />`, `<Empty icon={Check} … />`, `<Notice tone={Bad} icon={Alert} … />`,
+`<NavLink icon={Icon(Table)} …>` (`icon={Dot}` for a dot of its tone).
+
 ## On a phone
 
 Nothing of it runs on the phone. Both consoles are the server's pages, in documents of their own,

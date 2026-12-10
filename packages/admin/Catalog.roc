@@ -30,10 +30,51 @@ Catalog := [].{
 		{ cells, nulls }
 	}
 
+	## A type by its name (`typname`), as the admin reads it: each it shows, edits, filters or casts
+	## its own way, by Postgres's names (`int8`, `timestamptz`, `bpchar` for a `character(n)`;
+	## SQLite's declared types read as these, `sqlite_type`), and `Other(name)` for any other
+	## (`inet`, an enum's own type). `Catalog.base_of` reads one from its name.
+	Base : [Bool, Int2, Int4, Int8, Oid, Numeric, Float4, Float8, Date, Timestamp, Timestamptz, Time, Json, Jsonb, Uuid, Bytea, Text, Varchar, Bpchar, Citext, Other(Str)]
+
+	## A type's `Base`, from its name as the catalog writes it.
+	base_of : Str -> Base
+	base_of = |name|
+		match name {
+			"bool" => Bool
+			"int2" => Int2
+			"int4" => Int4
+			"int8" => Int8
+			"oid" => Oid
+			"numeric" => Numeric
+			"float4" => Float4
+			"float8" => Float8
+			"date" => Date
+			"timestamp" => Timestamp
+			"timestamptz" => Timestamptz
+			"time" => Time
+			"json" => Json
+			"jsonb" => Jsonb
+			"uuid" => Uuid
+			"bytea" => Bytea
+			"text" => Text
+			"varchar" => Varchar
+			"bpchar" => Bpchar
+			"citext" => Citext
+			_ => Other(name)
+		}
+
+	## Whether a type is text: a `like` reads it as it is, and a list's search looks in it.
+	is_text : Base -> Bool
+	is_text = |base|
+		match base {
+			Text | Varchar | Bpchar | Citext => Bool.True
+			_ => Bool.False
+		}
+
 	## A column of a table.
 	##
 	## - `type`: as Postgres writes it (`character varying(80)`, `timestamp with time zone`);
-	##   `base`: its type's name, a domain's base type's (`varchar`, `timestamptz`, `int8`);
+	##   `base`: its type, a domain's base type's (`Varchar`, `Timestamptz`, `Int8`: `Catalog.Base`);
 	##   `category`: Postgres's letter for the type's kind (`N` a number, `S` text, `B` a boolean,
 	##   `D` a date or a time, `E` an enum, `A` an array, `U` json, uuid and others).
 	## - `defaulted`: it has a default (or is an identity), so an insert may leave it out;
@@ -44,7 +85,7 @@ Catalog := [].{
 	Column : {
 		name : Str,
 		type : Str,
-		base : Str,
+		base : Base,
 		category : Str,
 		nullable : Bool,
 		defaulted : Bool,
@@ -313,7 +354,7 @@ Catalog := [].{
 						{
 							name: called,
 							type: Catalog.cell(row, 2),
-							base: Catalog.cell(row, 3),
+							base: Catalog.base_of(Catalog.cell(row, 3)),
 							category: Catalog.cell(row, 4),
 							nullable: Catalog.cell(row, 5) == "true",
 							defaulted: Catalog.cell(row, 6) == "true",
@@ -566,11 +607,11 @@ expect {
 		},
 	)
 	books = Catalog.table(tables, "books") ?? { name: "", comment: "", estimate: 0, columns: [], key: [] }
-	author_id = Catalog.column(books, "author_id") ?? { name: "", type: "", base: "", category: "", nullable: Bool.False, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
+	author_id = Catalog.column(books, "author_id") ?? { name: "", type: "", base: Text, category: "", nullable: Bool.False, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
 	state = Catalog.column(books, "state") ?? author_id
 	mood = Catalog.column(books, "mood") ?? author_id
 	authors = Catalog.table(tables, "authors") ?? books
-	tables.len() == 2 and books.key == ["id"] and books.estimate == 12 and books.comment == "What we sell" and authors.estimate == -1 and author_id.refers == To({ table: "authors", column: "id" }) and author_id.nullable and author_id.comment == "Who wrote it" and state.choices == ["draft", "sold"] and state.defaulted and state.default == "'draft'::text" and author_id.default == "" and mood.labels == ["happy", "sad"] and books.columns.len() == 4 and Catalog.column(books, "nope").is_err()
+	tables.len() == 2 and books.key == ["id"] and books.estimate == 12 and books.comment == "What we sell" and authors.estimate == -1 and author_id.refers == To({ table: "authors", column: "id" }) and author_id.nullable and author_id.comment == "Who wrote it" and state.choices == ["draft", "sold"] and state.defaulted and state.default == "'draft'::text" and author_id.default == "" and mood.labels == ["happy", "sad"] and mood.base == Other("mood") and books.columns.len() == 4 and Catalog.column(books, "nope").is_err()
 }
 
 expect Catalog.sqlite_type("INTEGER") == { base: "int8", category: "N" }
@@ -581,6 +622,7 @@ expect Catalog.sqlite_type("json") == { base: "json", category: "U" }
 expect Catalog.sqlite_type("timestamptz") == { base: "timestamp", category: "D" }
 expect Catalog.sqlite_type("") == { base: "text", category: "S" }
 expect Catalog.sqlite_type("numeric(8, 2)") == { base: "numeric", category: "N" }
+expect Catalog.base_of("timestamptz") == Timestamptz and Catalog.base_of("inet") == Other("inet")
 expect Catalog.checks_in("create table t (\n\tid integer primary key,\n\tstate text not null default 'draft' CHECK (state IN ('draft', 'it''s')),\n\tprice real check (price > 0),\n\tsize integer check (size in (1, 2)),\n\t\"kind\" text,\n\tcheck(\"kind\" in ('a,b'))\n)") == [{ name: "state", value: ["draft", "it's"] }, { name: "kind", value: ["a,b"] }]
 expect Catalog.checks_in("create table t (x text) -- unchecked") == []
 expect Catalog.parsed({ cells: "[\"1\",\"a\"]", nulls: "[false,true]" }) == { cells: ["1", "a"], nulls: [Bool.False, Bool.True] }
@@ -608,9 +650,9 @@ expect {
 		},
 	)
 	books = Catalog.table(tables, "books") ?? { name: "", comment: "", estimate: 0, columns: [], key: [] }
-	author_id = Catalog.column(books, "author_id") ?? { name: "", type: "", base: "", category: "", nullable: Bool.False, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
+	author_id = Catalog.column(books, "author_id") ?? { name: "", type: "", base: Text, category: "", nullable: Bool.False, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
 	state = Catalog.column(books, "state") ?? author_id
 	done = Catalog.column(books, "done") ?? author_id
 	id = Catalog.column(books, "id") ?? author_id
-	tables.len() == 2 and books.key == ["id"] and author_id.refers == To({ table: "authors", column: "id" }) and author_id.base == "int8" and state.choices == ["draft", "sold"] and done.base == "bool" and done.category == "B" and id.defaulted and !id.nullable
+	tables.len() == 2 and books.key == ["id"] and author_id.refers == To({ table: "authors", column: "id" }) and author_id.base == Int8 and state.choices == ["draft", "sold"] and done.base == Bool and done.category == "B" and id.defaulted and !id.nullable
 }

@@ -46,14 +46,14 @@ AdminHtml := [].{
 				events: "",
 				now: 0,
 				side: "",
-				body: "${Look.header({ eyebrow: "Not done", title: "That couldn't be done", actions: "" })}<section class=\"panel\"><div class=\"callout tone-bad\">${Look.icon("alert")}<div><p class=\"problem\">${Look.escape(why)}</p></div></div><div class=\"panel-foot\"><a class=\"btn\" href=\"${Look.escape(back)}\">${Look.icon("back")}Back</a></div></section>",
+				body: "${Look.header({ eyebrow: "Not done", title: "That couldn't be done", actions: "" })}<section class=\"panel\"><div class=\"callout tone-bad\">${Look.icon(Alert)}<div><p class=\"problem\">${Look.escape(why)}</p></div></div><div class=\"panel-foot\"><a class=\"btn\" href=\"${Look.escape(back)}\">${Look.icon(Back)}Back</a></div></section>",
 			},
 		)
 
 	## What the header's right side says of a live page: when it was drawn (counted on by the
 	## script), whether its stream is open, and a button that refreshes it (`refresh`, its URL).
 	live : I64, Str -> Str
-	live = |now, refresh| "<span class=\"stamp\">Updated ${AdminHtml.relative(now, now)}</span><span class=\"live\" role=\"status\"><i></i><span class=\"live-on\">Live</span><span class=\"live-off\">Reconnecting</span></span><a class=\"icon-btn\" href=\"${Look.escape(refresh)}\" title=\"Refresh\" aria-label=\"Refresh\">${Look.icon("refresh")}</a>"
+	live = |now, refresh| "<span class=\"stamp\">Updated ${AdminHtml.relative(now, now)}</span><span class=\"live\" role=\"status\"><i></i><span class=\"live-on\">Live</span><span class=\"live-off\">Reconnecting</span></span><a class=\"icon-btn\" href=\"${Look.escape(refresh)}\" title=\"Refresh\" aria-label=\"Refresh\">${Look.icon(Refresh)}</a>"
 
 	## A stream of events that says `changed` (at most once a second) when something is said on
 	## one of `topics`, or Postgres notifies `channel` ("" for none); and `quiet` every 15 s

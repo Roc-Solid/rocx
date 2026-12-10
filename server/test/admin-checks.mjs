@@ -25,10 +25,10 @@ export async function adminWorks(url) {
 	const field = (row, name) => row.fields.find((each) => each.name === `v.${name}`);
 	const blank = await read("/admin_books/new");
 	assert.equal(blank.creating, true);
-	assert.deepEqual([field(blank, "state").kind, field(blank, "state").options.map(([value]) => value)], ["select", ["draft", "sold"]], "the check's values, a choice");
+	assert.deepEqual([field(blank, "state").kind, field(blank, "state").options.map(([value]) => value)], ["Select", ["draft", "sold"]], "the check's values, a choice (a field's kind is a tag)");
 	const ada = field(blank, "author_id").options.find(([, title]) => title === "Ada");
 	assert.ok(ada, "the authors, a choice by name");
-	assert.equal(field(blank, "done").kind, "checkbox", "the boolean, a checkbox");
+	assert.equal(field(blank, "done").kind, "Checkbox", "the boolean, a checkbox");
 
 	const post = (path, fields) => fetch(`${api}${path}`, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields) });
 	const created = await post("/admin_books/new", { "v.title": "Dune", "v.author_id": ada[0], "v.state": "sold", "v.done": "true", "v.price": "9.5", "v.meta": '{"tags":["sf"]}' });

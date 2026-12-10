@@ -194,7 +194,7 @@ Admin := [].{
 	title = |shown| {
 		readable_columns = Admin.visible(shown)
 		named = readable_columns.find_first(|column| column.name == shown.options.title)
-		text = readable_columns.find_first(|column| ["text", "varchar", "citext", "bpchar"].contains(column.base) and !shown.table.key.contains(column.name))
+		text = readable_columns.find_first(|column| Catalog.is_text(column.base) and !shown.table.key.contains(column.name))
 		match (named, text, Admin.key(shown).first()) {
 			(Ok(column), _, _) => Ok(column)
 			(_, Ok(column), _) => Ok(column)
@@ -242,17 +242,17 @@ readable = |name| {
 }
 
 test_column : Catalog.Column
-test_column = { name: "", type: "", base: "", category: "", nullable: Bool.False, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
+test_column = { name: "", type: "", base: Text, category: "", nullable: Bool.False, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
 
-column_of : Str, Str -> Catalog.Column
-column_of = |name, base| { ..test_column, name, type: base, base }
+column_of : Str, Catalog.Base -> Catalog.Column
+column_of = |name, base| { ..test_column, name, base }
 
 books : Catalog.Table
 books = {
 	name: "books",
 	comment: "",
 	estimate: 10,
-	columns: [column_of("id", "int8"), column_of("title", "text"), column_of("secret", "text"), column_of("state", "text"), { ..column_of("len", "int4"), generated: Bool.True }],
+	columns: [column_of("id", Int8), column_of("title", Text), column_of("secret", Text), column_of("state", Text), { ..column_of("len", Int4), generated: Bool.True }],
 	key: ["id"],
 }
 
@@ -299,18 +299,18 @@ expect {
 }
 expect {
 	shown = Admin.pair(books, { name: "books", read_only: ["state"], widgets: [{ name: "title", value: LongText }] })
-	title = column_of("title", "text")
+	title = column_of("title", Text)
 	Admin.writable(shown, Edit, title, Editing)
 		and !Admin.writable(shown, ReadOnly, title, Editing)
-		and !Admin.writable(shown, Edit, column_of("state", "text"), Editing)
-		and !Admin.writable(shown, Edit, column_of("id", "int8"), Editing)
-		and Admin.writable(shown, Edit, column_of("id", "int8"), Creating)
-		and !Admin.writable(shown, Edit, { ..column_of("len", "int4"), generated: Bool.True }, Creating)
+		and !Admin.writable(shown, Edit, column_of("state", Text), Editing)
+		and !Admin.writable(shown, Edit, column_of("id", Int8), Editing)
+		and Admin.writable(shown, Edit, column_of("id", Int8), Creating)
+		and !Admin.writable(shown, Edit, { ..column_of("len", Int4), generated: Bool.True }, Creating)
 		and Admin.widget(shown, title) == LongText
 }
 expect Admin.title(Admin.pair(books, { name: "books" })).map_ok(|c| c.name) == Ok("title")
 expect Admin.title(Admin.pair(books, { name: "books", title: "state" })).map_ok(|c| c.name) == Ok("state")
-expect Admin.title(Admin.pair({ ..books, columns: [column_of("id", "int8")] }, { name: "books" })).map_ok(|c| c.name) == Ok("id")
-expect Admin.ordering(Admin.pair(books, { name: "books" })) == [{ column: column_of("id", "int8"), descending: Bool.True }]
-expect Admin.ordering(Admin.pair({ ..books, key: [] }, { name: "books", hidden: ["id"] })) == [{ column: column_of("title", "text"), descending: Bool.False }]
-expect Admin.ordering(Admin.pair(books, { name: "books", ordering: ["-state", "nope", "title"] })) == [{ column: column_of("state", "text"), descending: Bool.True }, { column: column_of("title", "text"), descending: Bool.False }]
+expect Admin.title(Admin.pair({ ..books, columns: [column_of("id", Int8)] }, { name: "books" })).map_ok(|c| c.name) == Ok("id")
+expect Admin.ordering(Admin.pair(books, { name: "books" })) == [{ column: column_of("id", Int8), descending: Bool.True }]
+expect Admin.ordering(Admin.pair({ ..books, key: [] }, { name: "books", hidden: ["id"] })) == [{ column: column_of("title", Text), descending: Bool.False }]
+expect Admin.ordering(Admin.pair(books, { name: "books", ordering: ["-state", "nope", "title"] })) == [{ column: column_of("state", Text), descending: Bool.True }, { column: column_of("title", Text), descending: Bool.False }]

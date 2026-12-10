@@ -116,7 +116,7 @@ json! = ||
 ## app" (to `to_app`, `Look.back_to_app`'s).
 mail_side : U64, Bool, Str -> Str
 mail_side = |count, on, to_app| {
-	inbox = Look.nav_link({ href: "/__rocx/mail", icon: "mail", tone: "accent", label: "Inbox", count: count.to_str(), on })
+	inbox = Look.nav_link({ href: "/__rocx/mail", icon: Icon(Mail), tone: "accent", label: "Inbox", count: count.to_str(), on })
 	Look.side({ brand: Mailbox, name: "Mailbox", note: "Mail kept, not sent", home: "/__rocx/mail", nav: inbox, to_app, foot: "Under --dev, with no SMTP_URL, the server keeps each email here instead of sending it." })
 }
 
@@ -136,15 +136,15 @@ listed! = |to_app| {
 			kept = "in the server's memory (the last 100, until it stops)"
 			table =
 				if rows.is_empty() {
-					Look.empty("mail", "No mail yet", "Email the app sends shows here as it is sent.")
+					Look.empty(Mail, "No mail yet", "Email the app sends shows here as it is sent.")
 				} else {
 					"<div class=\"table-wrap\"><table class=\"mail\"><thead><tr><th>When</th><th>From</th><th>To</th><th>Subject</th></tr></thead><tbody>${Str.join_with(rows, "")}</tbody></table></div>"
 				}
-			clear = if (rows.is_empty()) "" else Look.button_with("act-danger", "stop", "/__rocx/mail/clear", [], "Clear")
+			clear = if (rows.is_empty()) "" else Look.button_with("act-danger", Stop, "/__rocx/mail/clear", [], "Clear")
 			body = Str.join_with(
 				[
 					Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: "${clear}${AdminHtml.live(now, "/__rocx/mail")}" }),
-					Look.panel({ eyebrow: "Newest first", title: "Inbox", aside: "<span>${rows.len().to_str()} kept</span>", body: "<div class=\"callout tone-accent\">${Look.icon("mail")}<div><span>Email the server kept rather than sent (it has no <code>SMTP_URL</code>), ${kept}.</span></div></div>${table}", class: "" }),
+					Look.panel({ eyebrow: "Newest first", title: "Inbox", aside: "<span>${rows.len().to_str()} kept</span>", body: "<div class=\"callout tone-accent\">${Look.icon(Mail)}<div><span>Email the server kept rather than sent (it has no <code>SMTP_URL</code>), ${kept}.</span></div></div>${table}", class: "" }),
 				],
 				"",
 			)
@@ -175,12 +175,12 @@ addressed = |message| {
 one! : I64, Str => Server.Response
 one! = |id, to_app| {
 	now = Time.now_millis!()
-	back = "<a class=\"btn\" href=\"/__rocx/mail\">${Look.icon("back")}Mailbox</a>"
+	back = "<a class=\"btn\" href=\"/__rocx/mail\">${Look.icon(Back)}Mailbox</a>"
 	match all!() {
 		Err(why) => AdminHtml.page(500, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(0, Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "Mailbox", actions: back })}<section class=\"panel\"><p class=\"problem\">${Look.escape(why)}</p></section>" })
 		Ok(messages) =>
 			match messages.find_first(|each| each.id == id) {
-				Err(_) => AdminHtml.page(404, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(messages.len(), Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "No message #${id.to_str()}", actions: back })}<section class=\"panel\">${Look.empty("mail", "No message #${id.to_str()}", "It may have been cleared, or kept more than a week ago.")}</section>" })
+				Err(_) => AdminHtml.page(404, { brand: Mailbox, title: "Mailbox", events: "", now, side: mail_side(messages.len(), Bool.False, to_app), body: "${Look.header({ eyebrow: "Dev mailbox", title: "No message #${id.to_str()}", actions: back })}<section class=\"panel\">${Look.empty(Mail, "No message #${id.to_str()}", "It may have been cleared, or kept more than a week ago.")}</section>" })
 				Ok(message) => {
 					subject = if (message.subject.is_empty()) "(no subject)" else message.subject
 					headers = Str.join_with(message.headers.map(|header| "<dt>${Look.escape(header.name)}</dt><dd>${Look.escape(header.value)}</dd>"), "")

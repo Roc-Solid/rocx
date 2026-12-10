@@ -35,7 +35,7 @@ Look := [].{
 	## for none).
 	side : { brand : Brand, name : Str, note : Str, home : Str, nav : Str, to_app : Str, foot : Str } -> Str
 	side = |{ brand, name, note, home, nav, to_app, foot }| {
-		home_link = if (to_app.is_empty()) "" else "<a class=\"to-app\" href=\"${escape(to_app)}\">${Look.icon("leave")}<span class=\"label\">Back to the app</span></a>"
+		home_link = if (to_app.is_empty()) "" else "<a class=\"to-app\" href=\"${escape(to_app)}\">${Look.icon(Leave)}<span class=\"label\">Back to the app</span></a>"
 		line = if (foot.is_empty()) "" else "<p class=\"side-foot\">${foot}</p>"
 		end = if (home_link.is_empty() and line.is_empty()) "" else "<div class=\"side-end\">${home_link}${line}</div>"
 		"<aside class=\"side\"><a class=\"brand\" href=\"${escape(home)}\">${brand_mark(brand)}<span><strong>${escape(name)}</strong><small>${escape(note)}</small></span></a><nav class=\"side-nav\" aria-label=\"${escape(name)}\">${nav}</nav>${end}</aside>"
@@ -117,12 +117,16 @@ Look := [].{
 	brand_inks : Str -> Str
 	brand_inks = |cut| ".mark-wing{fill:#2ee8ff}.mark-bird{fill:#a99bff}.mark-beak{fill:#ff4fd0}.mark-shade{fill:#7c38f5}.mark-belt{fill:#55c7bb}.mark-parcel{fill:#a6ebe2}.mark-tape{fill:#2f8f84}.mark-hole{fill:${cut}}.mark-letter{fill:#ff8a65}.mark-flap{fill:none;stroke:#d65a36;stroke-width:1.5}.mark-top{fill:#6ca6e8}.mark-leg{fill:#3f78c4}.mark-page{fill:#ffd447}.mark-page-shade{fill:#e8a317}.mark polygon,.mark .mark-belt{stroke:${cut};stroke-width:1.5;stroke-linejoin:round}"
 
-	## A link in the sidebar: where it goes, its icon (`Look.icon`'s name, or "" for a dot of
-	## `tone`), its label (HTML), a count ("" for none), and whether it is the page shown.
-	nav_link : { href : Str, icon : Str, tone : Str, label : Str, count : Str, on : Bool } -> Str
+	## A link in the sidebar: where it goes, its icon (`Icon(name)`, or `Dot` for a dot of `tone`),
+	## its label (HTML), a count ("" for none), and whether it is the page shown.
+	nav_link : { href : Str, icon : [Icon(Icon), Dot], tone : Str, label : Str, count : Str, on : Bool } -> Str
 	nav_link = |item| {
 		current = if (item.on) " aria-current=\"page\"" else ""
-		mark = if (item.icon.is_empty()) "<i class=\"dot tone-${item.tone}\"></i>" else Look.icon(item.icon)
+		mark =
+			match item.icon {
+				Icon(name) => Look.icon(name)
+				Dot => "<i class=\"dot tone-${item.tone}\"></i>"
+			}
 		number = if (item.count.is_empty()) "" else "<span class=\"count tone-${item.tone}\">${item.count}</span>"
 		"<a href=\"${escape(item.href)}\"${current}>${mark}<span class=\"label\">${item.label}</span>${number}</a>"
 	}
@@ -146,47 +150,49 @@ Look := [].{
 	}
 
 	## What a panel says when it has nothing to show: an icon, a title and a line.
-	empty : Str, Str, Str -> Str
+	empty : Icon, Str, Str -> Str
 	empty = |symbol, title, line| "<div class=\"empty\">${Look.icon(symbol)}<strong>${escape(title)}</strong><span>${line}</span></div>"
 
-	## An icon, drawn with lines, as tall as the text: `AdminHtml`'s (`refresh`, `overview`,
-	## `clock`, `close`, `alert`, `check`, `back`, `next`, `mail`, `play`, `retry`, `stop`,
-	## `layers`), and the admin's own (`table`, `plus`, `trash`, `search`, `filter`).
-	icon : Str -> Str
+	## An icon of the consoles', drawn with lines: the jobs console's and the dev mailbox's
+	## (`Refresh` … `Layers`), and the tables admin's (`Table` … `Filter`). `Look.icon` draws one as
+	## HTML, and the `<Icon>` component as markup.
+	Icon : [Refresh, Overview, Clock, Close, Alert, Check, Back, Leave, Next, Mail, Play, Retry, Stop, Layers, Table, Plus, Trash, Search, Filter]
+
+	## An icon (`Look.Icon`), as tall as the text, as HTML.
+	icon : Icon -> Str
 	icon = |name| {
 		paths =
 			match name {
-				"refresh" => "<path d=\"M20 11a8 8 0 1 0-2.3 5.7\"/><path d=\"M20 4v7h-7\"/>"
-				"overview" => "<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\"/>"
-				"clock" => "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5V12l3 2\"/>"
-				"close" => "<path d=\"M6 6l12 12M18 6 6 18\"/>"
-				"alert" => "<path d=\"M12 3.5 2.8 19.5h18.4L12 3.5Z\"/><path d=\"M12 10v4.2M12 17h.01\"/>"
-				"check" => "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m8.5 12.2 2.4 2.4 4.6-5\"/>"
-				"back" => "<path d=\"m14.5 6-6 6 6 6\"/>"
-				"leave" => "<path d=\"m11 18-6-6 6-6\"/><path d=\"M19 12H5\"/>"
-				"next" => "<path d=\"m9.5 6 6 6-6 6\"/>"
-				"mail" => "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3.5 7 8.5 6 8.5-6\"/>"
-				"play" => "<path d=\"M8 5.5v13l10-6.5-10-6.5Z\"/>"
-				"retry" => "<path d=\"M4 12a8 8 0 1 0 2.3-5.7\"/><path d=\"M4 4v5h5\"/>"
-				"stop" => "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m9 9 6 6M15 9l-6 6\"/>"
-				"layers" => "<path d=\"m12 3.5 8.5 4.5-8.5 4.5L3.5 8 12 3.5Z\"/><path d=\"m3.5 12 8.5 4.5 8.5-4.5\"/><path d=\"m3.5 16 8.5 4.5 8.5-4.5\"/>"
-				# The admin's own.
-				"table" => "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"2\"/><path d=\"M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10\"/>"
-				"plus" => "<path d=\"M12 5v14M5 12h14\"/>"
-				"trash" => "<path d=\"M4.5 7h15\"/><path d=\"M9.5 7V4.5h5V7\"/><path d=\"m6.5 7 .9 12.5h9.2L17.5 7\"/>"
-				"search" => "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4 4\"/>"
-				"filter" => "<path d=\"M4 5.5h16l-6.2 7.3v5.4l-3.6 1.8v-7.2L4 5.5Z\"/>"
-				_ => ""
+				Refresh => "<path d=\"M20 11a8 8 0 1 0-2.3 5.7\"/><path d=\"M20 4v7h-7\"/>"
+				Overview => "<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\"/>"
+				Clock => "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5V12l3 2\"/>"
+				Close => "<path d=\"M6 6l12 12M18 6 6 18\"/>"
+				Alert => "<path d=\"M12 3.5 2.8 19.5h18.4L12 3.5Z\"/><path d=\"M12 10v4.2M12 17h.01\"/>"
+				Check => "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m8.5 12.2 2.4 2.4 4.6-5\"/>"
+				Back => "<path d=\"m14.5 6-6 6 6 6\"/>"
+				Leave => "<path d=\"m11 18-6-6 6-6\"/><path d=\"M19 12H5\"/>"
+				Next => "<path d=\"m9.5 6 6 6-6 6\"/>"
+				Mail => "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3.5 7 8.5 6 8.5-6\"/>"
+				Play => "<path d=\"M8 5.5v13l10-6.5-10-6.5Z\"/>"
+				Retry => "<path d=\"M4 12a8 8 0 1 0 2.3-5.7\"/><path d=\"M4 4v5h5\"/>"
+				Stop => "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m9 9 6 6M15 9l-6 6\"/>"
+				Layers => "<path d=\"m12 3.5 8.5 4.5-8.5 4.5L3.5 8 12 3.5Z\"/><path d=\"m3.5 12 8.5 4.5 8.5-4.5\"/><path d=\"m3.5 16 8.5 4.5 8.5-4.5\"/>"
+				# The tables admin's.
+				Table => "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"2\"/><path d=\"M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10\"/>"
+				Plus => "<path d=\"M12 5v14M5 12h14\"/>"
+				Trash => "<path d=\"M4.5 7h15\"/><path d=\"M9.5 7V4.5h5V7\"/><path d=\"m6.5 7 .9 12.5h9.2L17.5 7\"/>"
+				Search => "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4 4\"/>"
+				Filter => "<path d=\"M4 5.5h16l-6.2 7.3v5.4l-3.6 1.8v-7.2L4 5.5Z\"/>"
 			}
 		"<svg class=\"icon\" viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">${paths}</svg>"
 	}
 
 	## A form that posts `fields` (hidden) to `action`, as a button saying `label`, with a class on
-	## its form (`act-primary`, `act-danger`; "" for none) and an icon before its label ("" for none).
-	button_with : Str, Str, Str, List({ name : Str, value : Str }), Str -> Str
+	## its form (`act-primary`, `act-danger`; "" for none) and an icon before its label.
+	button_with : Str, Icon, Str, List({ name : Str, value : Str }), Str -> Str
 	button_with = |class, symbol, action, fields, label| {
 		hidden = fields.map(|{ name: name, value: value }| "<input type=\"hidden\" name=\"${escape(name)}\" value=\"${escape(value)}\">")
-		drawn = if (symbol.is_empty()) "" else Look.icon(symbol)
+		drawn = Look.icon(symbol)
 		classes = if (class.is_empty()) "act" else "act ${class}"
 		"<form class=\"${classes}\" method=\"post\" action=\"${escape(action)}\">${Str.join_with(hidden, "")}<button>${drawn}${escape(label)}</button></form>"
 	}
@@ -539,8 +545,8 @@ expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "refere
 # From nowhere, or another site: the front page, what was remembered forgotten.
 expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "cookie", value: "rocx_back=/posts" }], "/admin/jobs") == { href: "/", headers: [{ name: "set-cookie", value: "rocx_back=; Path=/admin/jobs; HttpOnly; SameSite=Lax; Max-Age=0" }] }
 expect Look.back_to_app([{ name: "host", value: "example.com" }, { name: "referer", value: "https://example.com.evil.example/posts" }], "/admin/jobs") == { href: "/", headers: [] }
-expect Look.nav_link({ href: "/db?table=a&b", icon: "", tone: "good", label: "A", count: "", on: Bool.True }) == "<a href=\"/db?table=a&amp;b\" aria-current=\"page\"><i class=\"dot tone-good\"></i><span class=\"label\">A</span></a>"
-expect Look.icon("plus").contains("<path d=\"M12 5v14M5 12h14\"/>") and Look.icon("nothing").contains("aria-hidden=\"true\"></svg>")
+expect Look.nav_link({ href: "/db?table=a&b", icon: Dot, tone: "good", label: "A", count: "", on: Bool.True }) == "<a href=\"/db?table=a&amp;b\" aria-current=\"page\"><i class=\"dot tone-good\"></i><span class=\"label\">A</span></a>"
+expect Look.icon(Plus).ends_with("aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg>")
 
 ## The shapes of a mark's parts (`<rect class="mark-bird" x="29" …/>`, each closed in itself): each
 ## tag, and its attributes as written, in order.

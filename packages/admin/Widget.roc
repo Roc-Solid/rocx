@@ -24,7 +24,7 @@ Widget := [].{
 	## A column's widget, from its type.
 	of : Catalog.Column -> Kind
 	of = |column|
-		if column.generated or column.base == "bytea" {
+		if column.generated or column.base == Bytea {
 			ReadOnly
 		} else {
 			match column.refers {
@@ -36,16 +36,16 @@ Widget := [].{
 						Choice(column.choices)
 					} else {
 						match column.base {
-							"bool" => if (column.nullable) MaybeBool else Checkbox
-							"int2" | "int4" | "int8" | "oid" => Integer
-							"numeric" | "float4" | "float8" => Decimal
-							"date" => Day
-							"timestamp" => Moment
-							"timestamptz" => MomentUtc
-							"time" => TimeOfDay
-							"json" | "jsonb" => Json
-							"uuid" => Uuid
-							_ => Text
+							Bool => if (column.nullable) MaybeBool else Checkbox
+							Int2 | Int4 | Int8 | Oid => Integer
+							Numeric | Float4 | Float8 => Decimal
+							Date => Day
+							Timestamp => Moment
+							Timestamptz => MomentUtc
+							Time => TimeOfDay
+							Json | Jsonb => Json
+							Uuid => Uuid
+							Text | Varchar | Bpchar | Citext | Bytea | Other(_) => Text
 						}
 					}
 			}
@@ -163,6 +163,18 @@ Widget := [].{
 			_ => Look.escape(Widget.cut(value.replace_each("\r\n", " ").replace_each("\n", " "), longest))
 		}
 
+	## A `character varying(80)`'s or a `character(80)`'s longest; 0 for any other.
+	length_limit : Catalog.Column -> U64
+	length_limit = |column|
+		match column.base {
+			Varchar | Bpchar =>
+				match column.type.split_first("(") {
+					Ok({ after, .. }) => U64.from_str(after.drop_suffix(")")) ?? 0
+					Err(_) => 0
+				}
+			_ => 0
+		}
+
 	## At most `longest` characters of a text (0: all of it), and `…` if it had more.
 	cut : Str, U64 -> Str
 	cut = |text, longest| {
@@ -191,17 +203,9 @@ Widget := [].{
 ## ` maxlength="80"` for a `character varying(80)` or a `character(80)`.
 max_length : Catalog.Column -> Str
 max_length = |column|
-	if column.base == "varchar" or column.base == "bpchar" {
-		match column.type.split_first("(") {
-			Ok({ after, .. }) =>
-				match U64.from_str(after.drop_suffix(")")) {
-					Ok(n) => " maxlength=\"${n.to_str()}\""
-					Err(_) => ""
-				}
-			Err(_) => ""
-		}
-	} else {
-		""
+	match Widget.length_limit(column) {
+		0 => ""
+		n => " maxlength=\"${n.to_str()}\""
 	}
 
 ## `14:05` as `14:05:00`, and a moment likewise; anything else as it is.
@@ -236,50 +240,50 @@ quoted = |bytes| {
 	Str.from_utf8_lossy($out)
 }
 
-column_of : Str, Str -> Catalog.Column
-column_of = |name, base| { name, type: base, base, category: "", nullable: Bool.False, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
+column_of : Str, Catalog.Base -> Catalog.Column
+column_of = |name, base| { name, type: "", base, category: "", nullable: Bool.False, defaulted: Bool.False, generated: Bool.False, comment: "", default: "", labels: [], choices: [], refers: Nothing }
 
-expect Widget.of(column_of("n", "int8")) == Integer
-expect Widget.of({ ..column_of("n", "bool"), nullable: Bool.True }) == MaybeBool
-expect Widget.of(column_of("n", "bool")) == Checkbox
-expect Widget.of(column_of("at", "timestamptz")) == MomentUtc
-expect Widget.of({ ..column_of("state", "text"), choices: ["a", "b"] }) == Choice(["a", "b"])
-expect Widget.of({ ..column_of("mood", "mood"), labels: ["happy"] }) == Choice(["happy"])
-expect Widget.of({ ..column_of("author_id", "int8"), refers: To({ table: "authors", column: "id" }) }) == Reference({ table: "authors", column: "id" })
-expect Widget.of({ ..column_of("len", "int4"), generated: Bool.True }) == ReadOnly
-expect Widget.of(column_of("data", "bytea")) == ReadOnly
-expect Widget.of(column_of("data", "jsonb")) == Json
-expect Widget.of(column_of("ip", "inet")) == Text
+expect Widget.of(column_of("n", Int8)) == Integer
+expect Widget.of({ ..column_of("n", Bool), nullable: Bool.True }) == MaybeBool
+expect Widget.of(column_of("n", Bool)) == Checkbox
+expect Widget.of(column_of("at", Timestamptz)) == MomentUtc
+expect Widget.of({ ..column_of("state", Text), choices: ["a", "b"] }) == Choice(["a", "b"])
+expect Widget.of({ ..column_of("mood", Other("mood")), labels: ["happy"] }) == Choice(["happy"])
+expect Widget.of({ ..column_of("author_id", Int8), refers: To({ table: "authors", column: "id" }) }) == Reference({ table: "authors", column: "id" })
+expect Widget.of({ ..column_of("len", Int4), generated: Bool.True }) == ReadOnly
+expect Widget.of(column_of("data", Bytea)) == ReadOnly
+expect Widget.of(column_of("data", Jsonb)) == Json
+expect Widget.of(column_of("ip", Other("inet"))) == Text
 
 expect {
-	field = { name: "v.email", id: "f3", column: { ..column_of("email", "varchar"), type: "character varying(120)" }, kind: Text, value: "a\"b", null: Bool.False, creating: Bool.False, options: [] }
+	field = { name: "v.email", id: "f3", column: { ..column_of("email", Varchar), type: "character varying(120)" }, kind: Text, value: "a\"b", null: Bool.False, creating: Bool.False, options: [] }
 	Widget.input(field) == "<input type=\"text\" id=\"f3\" name=\"v.email\" value=\"a&quot;b\" maxlength=\"120\">"
 }
 expect {
-	field = { name: "v.on", id: "f1", column: column_of("on", "bool"), kind: Checkbox, value: "true", null: Bool.False, creating: Bool.False, options: [] }
+	field = { name: "v.on", id: "f1", column: column_of("on", Bool), kind: Checkbox, value: "true", null: Bool.False, creating: Bool.False, options: [] }
 	Widget.input(field) == "<input type=\"hidden\" name=\"v.on\" value=\"false\"><input type=\"checkbox\" id=\"f1\" name=\"v.on\" value=\"true\" checked>"
 }
 expect {
-	field = { name: "v.state", id: "f2", column: { ..column_of("state", "text"), nullable: Bool.True }, kind: Choice(["a", "b"]), value: "gone", null: Bool.False, creating: Bool.False, options: [] }
+	field = { name: "v.state", id: "f2", column: { ..column_of("state", Text), nullable: Bool.True }, kind: Choice(["a", "b"]), value: "gone", null: Bool.False, creating: Bool.False, options: [] }
 	Widget.input(field) == "<select id=\"f2\" name=\"v.state\"><option value=\"\">—</option><option value=\"gone\" selected>gone</option><option value=\"a\">a</option><option value=\"b\">b</option></select>"
 }
 expect {
-	field = { name: "v.author_id", id: "f4", column: column_of("author_id", "int8"), kind: Reference({ table: "authors", column: "id" }), value: "2", null: Bool.False, creating: Bool.False, options: [("1", "Ada"), ("2", "Grace")] }
+	field = { name: "v.author_id", id: "f4", column: column_of("author_id", Int8), kind: Reference({ table: "authors", column: "id" }), value: "2", null: Bool.False, creating: Bool.False, options: [("1", "Ada"), ("2", "Grace")] }
 	Widget.input(field) == "<select id=\"f4\" name=\"v.author_id\" required><option value=\"1\">Ada</option><option value=\"2\" selected>Grace</option></select>"
 }
 expect {
-	field = { name: "v.n", id: "f5", column: { ..column_of("n", "int4"), defaulted: Bool.True }, kind: Integer, value: "", null: Bool.True, creating: Bool.True, options: [] }
+	field = { name: "v.n", id: "f5", column: { ..column_of("n", Int4), defaulted: Bool.True }, kind: Integer, value: "", null: Bool.True, creating: Bool.True, options: [] }
 	Widget.input(field) == "<input type=\"number\" step=\"1\" id=\"f5\" name=\"v.n\" value=\"\">"
 }
-expect Widget.input({ name: "v.b", id: "f6", column: column_of("b", "text"), kind: Text, value: "one\ntwo", null: Bool.False, creating: Bool.False, options: [] }) == "<textarea id=\"f6\" name=\"v.b\" rows=\"3\">one\ntwo</textarea>"
-expect Widget.input({ name: "v.len", id: "f7", column: column_of("len", "int4"), kind: ReadOnly, value: "", null: Bool.True, creating: Bool.False, options: [] }) == "<span class=\"value null\">null</span>"
+expect Widget.input({ name: "v.b", id: "f6", column: column_of("b", Text), kind: Text, value: "one\ntwo", null: Bool.False, creating: Bool.False, options: [] }) == "<textarea id=\"f6\" name=\"v.b\" rows=\"3\">one\ntwo</textarea>"
+expect Widget.input({ name: "v.len", id: "f7", column: column_of("len", Int4), kind: ReadOnly, value: "", null: Bool.True, creating: Bool.False, options: [] }) == "<span class=\"value null\">null</span>"
 
-expect Widget.param(Integer, { ..column_of("n", "int4"), defaulted: Bool.True }, "", Creating) == Default
-expect Widget.param(Integer, { ..column_of("n", "int4"), defaulted: Bool.True }, "", Editing) == Value(Null)
-expect Widget.param(Text, { ..column_of("t", "text"), nullable: Bool.True }, "", Editing) == Value(Null)
-expect Widget.param(Text, column_of("t", "text"), "", Editing) == Value(Text(""))
-expect Widget.param(MomentUtc, column_of("at", "timestamptz"), "2026-11-21T14:05", Editing) == Value(Text("2026-11-21T14:05+00"))
-expect Widget.param(Checkbox, column_of("on", "bool"), "false", Creating) == Value(Text("false"))
+expect Widget.param(Integer, { ..column_of("n", Int4), defaulted: Bool.True }, "", Creating) == Default
+expect Widget.param(Integer, { ..column_of("n", Int4), defaulted: Bool.True }, "", Editing) == Value(Null)
+expect Widget.param(Text, { ..column_of("t", Text), nullable: Bool.True }, "", Editing) == Value(Null)
+expect Widget.param(Text, column_of("t", Text), "", Editing) == Value(Text(""))
+expect Widget.param(MomentUtc, column_of("at", Timestamptz), "2026-11-21T14:05", Editing) == Value(Text("2026-11-21T14:05+00"))
+expect Widget.param(Checkbox, column_of("on", Bool), "false", Creating) == Value(Text("false"))
 
 expect Widget.same(MomentUtc, { value: "2026-11-21T14:05:00", null: Bool.False }, "2026-11-21T14:05")
 expect !Widget.same(MomentUtc, { value: "2026-11-21T14:05:01", null: Bool.False }, "2026-11-21T14:05")
@@ -287,13 +291,13 @@ expect Widget.same(Text, { value: "", null: Bool.True }, "")
 expect !Widget.same(Text, { value: "", null: Bool.True }, "x")
 expect Widget.same(TimeOfDay, { value: "09:30:00", null: Bool.False }, "09:30")
 
-expect Widget.initial({ ..column_of("on", "bool"), default: "true" }) == "true"
-expect Widget.initial({ ..column_of("s", "text"), default: "'it''s'::text" }) == "it's"
-expect Widget.initial({ ..column_of("p", "numeric"), default: "(0)::numeric" }) == "0"
-expect Widget.initial({ ..column_of("p", "int4"), default: "'-3'::integer" }) == "-3"
-expect Widget.initial({ ..column_of("at", "timestamptz"), default: "now()" }) == ""
-expect Widget.initial({ ..column_of("id", "int8"), default: "nextval('books_id_seq'::regclass)" }) == ""
-expect Widget.initial({ ..column_of("d", "jsonb"), default: "'{}'::jsonb" }) == "{}"
+expect Widget.initial({ ..column_of("on", Bool), default: "true" }) == "true"
+expect Widget.initial({ ..column_of("s", Text), default: "'it''s'::text" }) == "it's"
+expect Widget.initial({ ..column_of("p", Numeric), default: "(0)::numeric" }) == "0"
+expect Widget.initial({ ..column_of("p", Int4), default: "'-3'::integer" }) == "-3"
+expect Widget.initial({ ..column_of("at", Timestamptz), default: "now()" }) == ""
+expect Widget.initial({ ..column_of("id", Int8), default: "nextval('books_id_seq'::regclass)" }) == ""
+expect Widget.initial({ ..column_of("d", Jsonb), default: "'{}'::jsonb" }) == "{}"
 
 expect Widget.shown(MaybeBool, "true", 0) == "yes"
 expect Widget.shown(MomentUtc, "2026-11-21T14:05:03", 0) == "2026-11-21 14:05:03 <span class=\"muted\">UTC</span>"
