@@ -467,13 +467,16 @@ and what is parked, with why.
   behind `<ConsentScript>`, with an option of posthog's that starts and stops posthog-js and
   identifies the person; Google's Consent Mode signals; and a line in `rocx new`'s template's
   README that server-side analytics needs no banner.
-- **Two closed sets the platform hands packages and examples as text** (AGENTS.md, "Match on
-  unions, not on strings"; the 2026-12-10 sweep of packages and examples left them, as they are
-  the platform's): `Endpoint.channel_asked` answers `open`, `check`, `receive`, `close` or "" as a
-  `Str` (examples/quiz's room route compares it with `"check"`), and packages/posthog reads the
+- **Closed sets still handed around as text** (AGENTS.md, "Match on unions, not on strings"; the
+  2026-12-10 sweep of packages and examples, D-251, left them). Two are the platform's:
+  `Endpoint.channel_asked` answers `open`, `check`, `receive`, `close` or "" as a `Str`
+  (examples/quiz's room route compares it with `"check"`), and packages/posthog reads the
   `x-rocx-navigate` header's `1` and `preload` itself (PostHog.roc 352, 370). Each could be a union
   where the platform reads the header: `[Open, Check, Receive, Close, None]`, and a request's
-  navigation as `[Load, InPlace, Preload]`.
+  navigation as `[Load, InPlace, Preload]`. One is packages/storage's: `Storage.LinkOpts.method` is
+  text (`"GET"` or `"PUT"`, Storage.roc 46), signed as written. It could be `[Get, Put]` (or a
+  `Server.Method`), written as text only where the link is signed, which changes what an app
+  writes (`method: Put`) and wants a `rocx check` rule.
 - **packages/auth's other refusals beside the database's** (D-211): `user_for!`'s `NoAddress` and
   `AddressTaken` (D-243), `user_with_address!`'s `NotAnAddress` and `impersonate!`'s `SignedOut`
   are still errors in one union with `DbErr`, where the two-factor functions and `link!` answer
