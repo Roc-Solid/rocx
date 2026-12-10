@@ -760,10 +760,10 @@ is set again (`Host.row_set!`) with whether it is `==` the item the row had (`Ho
 Only a row whose item changed is told. `row_set!` answers whether the list has that row already: a
 row kept is then its key alone in what the list's run answers (`"7"`), and only a new one comes
 with the box that makes it (`{"k":"7","r":…}`), so a long list read again makes no box for the rows
-it keeps (D-197). So one changed item in a thousand runs that row's holes
-alone: the tests count 3 runs (the list and the row's two holes) against 2,001 when every item
-changes. Items must compare, as a store's parts do: a list of records holding functions or markup
-can't be rows.
+it keeps (D-197). So one changed item runs that row's holes alone: of web/test's twenty rows, each
+with three holes, the tests count 4 runs (the list and the row's three holes) against 61 when every
+item changes. Items must compare, as a store's parts do: a list of records holding functions or
+markup can't be rows.
 
 `settle_for` keeps a row whose key is still there, and moves its nodes if its place changed. A new
 key gets a row made by a computation of its own, run once and untracked (Solid's `mapArray` and

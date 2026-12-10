@@ -1050,20 +1050,22 @@ window.hydrated = true;
 		const { tab, site } = await hydrated("rows");
 		try {
 			assert.deepEqual(tab.console, [], "hydrated strictly");
-			const median = async (selector) => {
-				const steps = [];
-				for (let i = 0; i < 5; i++) steps.push(await tab.eval(`window.step(${JSON.stringify(selector)})`));
-				return { ...steps[4], ms: steps.map((step) => step.ms).sort((a, b) => a - b)[2] };
+			// The fifth of five clicks: what it ran and allocated, not how long it took (twenty rows
+			// take no time worth reading; js-framework-benchmark times rows: `just js-bench`,
+			// `just measure`).
+			const fifth = async (selector) => {
+				let step;
+				for (let i = 0; i < 5; i++) step = await tab.eval(`window.step(${JSON.stringify(selector)})`);
+				return step;
 			};
-			const one = await median("button.one");
-			const all = await median("button.all");
+			const one = await fifth("button.one");
+			const all = await fifth("button.all");
 			assert.equal(one.runs, 4, "the list, and the changed row's three holes");
 			assert.equal(one.patched.length, 1);
 			assert.equal(all.runs, 61, "every item changed: the list, and every row's three holes");
 			assert.equal(all.patched.length, 20);
 			assert.ok(one.allocations < all.allocations, `fewer allocations for one: ${one.allocations} against ${all.allocations}`);
 			for (const step of [one, all]) assert.equal(step.live, 0);
-			console.log(`.map of 20, a dev build (median of 5): one changed ${one.ms.toFixed(1)} ms, all changed ${all.ms.toFixed(1)} ms`);
 			// Two rows swapped in twenty: those two move, and no row between them (the longest run
 			// already in order stays, as Solid's reconcile keeps it). Counted, not timed.
 			const titles = () => tab.eval("[...document.querySelectorAll('.rows li')].map((li) => li.textContent)");
