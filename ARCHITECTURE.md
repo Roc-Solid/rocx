@@ -177,11 +177,11 @@ plugins' scripts, and `<script type="module" data-rocx src="/rocx/start.js?v=…
 build and, in an app with two or more pages, the page's number and the chunks of the wasm it loads
 (`data-build`, `data-page`, `data-chunks`: D-226). A redirect a read meets, or a `<Navigate>`,
 makes the whole page that redirect. A page or a JSON answer of 1 KiB or more is then compressed
-for a client that takes it, unless another site sent the request (D-245), as plugins' files are
-once as the server starts and a release's files by `rocx build` (D-225, D-229); a stream never is. A request that asks whether its
-path is a page (`x-rocx-page: ask`, a browser about to navigate in place) is answered 204 with
-`x-rocx-page: none` where it is none (a file, an endpoint, one of the host's own paths), before
-anything of it runs.
+for a client that takes it, unless another site sent the request and no one clicked (D-245), as
+plugins' files are once as the server starts and a release's files by `rocx build` (D-225,
+D-229); a stream never is. A request that asks whether its path is a page (`x-rocx-page: ask`, a
+browser about to navigate in place) is answered 204 with `x-rocx-page: none` where it is none (a
+file, an endpoint, one of the host's own paths), before anything of it runs.
 
 The call that answers is a trace's span (D-199), `http.request`, opened as it starts (continuing a
 `traceparent` header's trace) and closed once the answer is made, named by the route the generated

@@ -7,17 +7,18 @@
 //! - a plugin's files, compressed once as the server starts, at the encoders' best (`files`);
 //! - an answer Roc made (a page, JSON), as it is sent, fast (`answered`): text of 1 KiB or more,
 //!   never a stream, a range, a body that is already in a coding, one the app said to leave as it
-//!   is (`Cache-Control: no-transform`), nor one for a request another site sent (`Client`).
+//!   is (`Cache-Control: no-transform`), nor one for a request another site sent, but for a
+//!   person's click that opened a page (`guessable`).
 //!
 //! An answer of Roc's sent compressed has a tag of its own: the app's with the coding's name after
-//! it (`"v1"` as `"v1-br"`), which the app reads back as its own in the request's `If-None-Match`
-//! and `If-Match` (`untagged`), so it compares tags as it made them.
+//! it (`"v1"` as `"v1-br"`), and the app reads its own beside it in the request's `If-None-Match`
+//! and `If-Match` (`Client::untagged`), so it compares tags as it made them.
 
 use crate::logging;
 use bytes::Bytes;
 use hyper::header::{
     ACCEPT_ENCODING, ACCEPT_RANGES, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE,
-    CONTENT_TYPE, ETAG, HeaderMap, HeaderName, HeaderValue, IF_NONE_MATCH, VARY,
+    CONTENT_TYPE, ETAG, HeaderMap, HeaderName, HeaderValue, IF_MATCH, IF_NONE_MATCH, VARY,
 };
 use hyper::{Response, StatusCode};
 use std::io::Write;
@@ -224,13 +225,12 @@ const INLINE: usize = 16 * 1024;
 pub struct Client {
     /// Its `Accept-Encoding`, its lines as one (`accepted`).
     accepted: String,
-    /// Whether another site sent it (`Sec-Fetch-Site: cross-site`), so that its answer goes as it
-    /// is: a page that has a secret and reflects what the request says (a search) would give the
-    /// secret away by its compressed length, to someone who can send it such requests and see how
-    /// long the answers are (BREACH). A site's own requests carry no one else's guesses.
-    cross_site: bool,
-    /// The copies in a coding it holds, by the tags of them it names in `If-None-Match` (`tagged`):
-    /// each the quoted part of the app's tag (`v1` of `"v1-br"`), and the copy's coding.
+    /// Whether another site may have put a guess in it (`guessable`), so that its answer goes as it
+    /// is.
+    guessable: bool,
+    /// The copies in a coding it holds and still takes (`takes`), by the tags of them it names in
+    /// `If-None-Match` (`tagged`): each the quoted part of the app's tag (`v1` of `"v1-br"`), and
+    /// the copy's coding.
     held: Vec<(String, Coding)>,
     /// Its path, for a warning.
     path: String,
@@ -239,24 +239,80 @@ pub struct Client {
 impl Client {
     /// What the request at `path` with `headers` says.
     pub fn of(headers: &HeaderMap, path: &str) -> Client {
-        let cross_site = headers
-            .get("sec-fetch-site")
-            .is_some_and(|site| site.as_bytes().eq_ignore_ascii_case(b"cross-site"));
-        let held = headers
+        let mut client = Client {
+            accepted: accepted(headers),
+            guessable: guessable(headers),
+            held: Vec::new(),
+            path: path.to_string(),
+        };
+        client.held = headers
             .get_all(IF_NONE_MATCH)
             .iter()
             .filter_map(|value| value.to_str().ok())
             .flat_map(|value| quoted(value).map(|(_, opaque)| opaque))
-            .filter_map(|opaque| coded(opaque).map(|(own, coding)| (own.to_string(), coding)))
+            .filter_map(coded)
+            .filter(|(_, coding)| client.takes(*coding))
+            .map(|(own, coding)| (own.to_string(), coding))
             .collect();
-        Client { accepted: accepted(headers), cross_site, held, path: path.to_string() }
+        client
+    }
+
+    /// Whether it takes a body in `coding` (`chosen`, were it the only one): a copy it holds in a
+    /// coding it no longer takes is of no use to it.
+    fn takes(&self, coding: Coding) -> bool {
+        chosen(&self.accepted, &[coding]).is_some()
+    }
+
+    /// Its `If-None-Match` or `If-Match` as the app reads it: after the tags it names, the app's
+    /// own of each the host made for an answer sent compressed (`tagged`): `"v1-br"` as
+    /// `"v1-br", "v1"`, `W/"v1-gz"` as `W/"v1-gz", W/"v1"`. Either header is met by any tag it
+    /// lists, so the app compares the tags it made, by either comparison, and a tag of its own that
+    /// ends so is met as it was. In `If-None-Match`, only of a coding the request still takes: a
+    /// copy it can't use isn't still good, and the app sends it a 200. Any other header as it is.
+    pub fn untagged(&self, name: &HeaderName, value: &str) -> String {
+        let every_coding = if name == IF_MATCH {
+            true
+        } else if name == IF_NONE_MATCH {
+            false
+        } else {
+            return value.to_string();
+        };
+        let mut untagged = value.to_string();
+        for (at, opaque) in quoted(value) {
+            let Some((own, coding)) = coded(opaque) else { continue };
+            if every_coding || self.takes(coding) {
+                let weak = if value[..at - 1].ends_with("W/") { "W/" } else { "" };
+                untagged.push_str(&format!(", {weak}\"{own}\""));
+            }
+        }
+        untagged
     }
 
     /// The coding its answer is compressed in, if any (`chosen`); none for a request another site
-    /// sent.
+    /// may have put a guess in (`guessable`).
     fn coding(&self) -> Option<Coding> {
-        if self.cross_site { None } else { chosen(&self.accepted, &Coding::BEST_FIRST) }
+        if self.guessable { None } else { chosen(&self.accepted, &Coding::BEST_FIRST) }
     }
+}
+
+/// Whether another site may have made the browser send a request with a guess in it (BREACH). A
+/// page that has a secret (a token, an address) and repeats what the request says (a search) gives
+/// the secret away by its compressed length, to a site that makes the browser send it guesses and
+/// watches how long the answers are on the wire: a guess that matches compresses smaller, and the
+/// secret takes hundreds or thousands of them. So a request another site sent
+/// (`Sec-Fetch-Site: cross-site`) is answered as it is, but for a person's click that opened a
+/// page (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`, `Sec-Fetch-User: ?1`): a
+/// visitor's first page from a search engine or an email. A browser says `?1` only in the few
+/// seconds after a person's click, so another site gets a few guesses for each click (D-245). A
+/// site's own requests carry no one else's guesses.
+fn guessable(headers: &HeaderMap) -> bool {
+    let says = |name: &str, value: &[u8]| {
+        headers.get(name).is_some_and(|said| said.as_bytes().eq_ignore_ascii_case(value))
+    };
+    let clicked = says("sec-fetch-mode", b"navigate")
+        && says("sec-fetch-dest", b"document")
+        && says("sec-fetch-user", b"?1");
+    says("sec-fetch-site", b"cross-site") && !clicked
 }
 
 /// The quoted parts of a list of tags (`If-None-Match`, `If-Match`: `"v1", W/"v2"`), each with
@@ -301,25 +357,6 @@ fn tagged(tag: &HeaderValue, coding: Coding) -> HeaderValue {
         .unwrap_or_else(|| tag.clone())
 }
 
-/// A request's `If-None-Match` or `If-Match` as the app reads it: each tag the host made for an
-/// answer sent compressed (`tagged`) the app's own again (`"v1-br"` as `"v1"`), so the app compares
-/// the tags it made, by either comparison; the rest as it is.
-pub fn untagged(name: &HeaderName, value: &str) -> String {
-    if name != IF_NONE_MATCH && name != hyper::header::IF_MATCH {
-        return value.to_string();
-    }
-    let mut untagged = String::with_capacity(value.len());
-    let mut from = 0;
-    for (at, opaque) in quoted(value) {
-        if let Some((own, _)) = coded(opaque) {
-            untagged.push_str(&value[from..at + own.len()]);
-            from = at + opaque.len();
-        }
-    }
-    untagged.push_str(&value[from..]);
-    untagged
-}
-
 /// Whether an answer's `Cache-Control` says `no-transform`: the app's word that its body goes as
 /// it is (RFC 9111, 5.2.2.6), compressed by no one.
 fn no_transform(headers: &HeaderMap) -> bool {
@@ -341,28 +378,34 @@ pub enum Sending {
     Head(Option<usize>),
 }
 
-/// Whether an answer of Roc's, its body this long (`None`: a page, as 1 KiB or more), is worth
-/// compressing as it is sent: a body of `SMALLEST` bytes or more of a type that compresses
-/// (`compressible`), that isn't in a coding already (`Content-Encoding`), isn't one the app said
-/// to leave as it is (`no_transform`), isn't a part (206, `Content-Range`), isn't one whose parts
-/// may be asked for (`Accept-Ranges`: a part of the compressed body is no part of the app's), and
-/// has a status that carries a body.
-fn worth_compressing(answer: &Response<Bytes>, length: Option<usize>) -> bool {
-    let headers = answer.headers();
-    let status = answer.status();
+/// Whether an answer's headers leave its body free to be compressed: it isn't in a coding already
+/// (`Content-Encoding`), isn't one the app said to leave as it is (`no_transform`), isn't a part
+/// (`Content-Range`), and isn't one whose parts may be asked for (`Accept-Ranges`: a part of the
+/// compressed body is no part of the app's).
+fn may_compress(headers: &HeaderMap) -> bool {
     let takes_ranges = headers
         .get(ACCEPT_RANGES)
         .is_some_and(|value| !value.as_bytes().trim_ascii().eq_ignore_ascii_case(b"none"));
+    !headers.contains_key(CONTENT_ENCODING)
+        && !no_transform(headers)
+        && !headers.contains_key(CONTENT_RANGE)
+        && !takes_ranges
+}
+
+/// Whether an answer of Roc's, its body this long (`None`: a page, as 1 KiB or more), is worth
+/// compressing as it is sent: a body of `SMALLEST` bytes or more of a type that compresses
+/// (`compressible`), whose headers leave it free to be (`may_compress`), with a status that
+/// carries a body (not 206: a part).
+fn worth_compressing(answer: &Response<Bytes>, length: Option<usize>) -> bool {
+    let headers = answer.headers();
+    let status = answer.status();
     !status.is_informational()
         && !matches!(
             status,
             StatusCode::NO_CONTENT | StatusCode::PARTIAL_CONTENT | StatusCode::NOT_MODIFIED
         )
         && length.is_none_or(|length| length >= SMALLEST)
-        && !headers.contains_key(CONTENT_ENCODING)
-        && !no_transform(headers)
-        && !headers.contains_key(CONTENT_RANGE)
-        && !takes_ranges
+        && may_compress(headers)
         && headers.get(CONTENT_TYPE).and_then(|value| value.to_str().ok()).is_some_and(compressible)
 }
 
@@ -375,17 +418,15 @@ fn worth_compressing(answer: &Response<Bytes>, length: Option<usize>) -> bool {
 /// app gave (the body's own is sent), and with a tag of its own (`tagged`). The answer to a HEAD
 /// has the headers the GET's would have, its body taken to compress smaller, unread.
 ///
-/// A 304 to a request that holds copies in a coding (`Client::held`), when the app's tag is one of
-/// theirs, has the tag of the copy the request takes best, which it says is still good, and says
-/// that it depends on `Accept-Encoding`, as the 200 did (RFC 9110, 15.4.5). Any other answer is
-/// sent as it is.
+/// A 304 says `Vary` as its 200 would, and the tag of the copy it says is still good
+/// (`not_modified`). Any other answer is sent as it is.
 pub async fn answered(
     mut answer: Response<Bytes>,
     client: &Client,
     sending: Sending,
 ) -> Response<Bytes> {
     if answer.status() == StatusCode::NOT_MODIFIED {
-        still_good(&mut answer, client);
+        not_modified(&mut answer, client);
         return answer;
     }
     let length = match sending {
@@ -433,10 +474,19 @@ pub async fn answered(
     answer
 }
 
-/// A 304 of the app's (`answered`): when its tag is the app's own of copies the client holds in a
-/// coding, that of the copy the request takes best (`chosen`, of those), and `Vary`.
-fn still_good(answer: &mut Response<Bytes>, client: &Client) {
+/// A 304 of the app's (`answered`), with what its 200 would have said (RFC 9110, 15.4.5). It says
+/// `Vary` unless its headers say that its body couldn't have gone compressed (`may_compress`, or a
+/// type that doesn't compress): it has no body to measure, and a `Vary` its 200 didn't need (one
+/// under 1 KiB) only narrows the requests a cache gives the answer to. And when its tag is the
+/// app's own of copies the client holds in a coding it takes (`Client::held`), it has the tag of
+/// the copy the request takes best (`chosen`, of those), which it says is still good.
+fn not_modified(answer: &mut Response<Bytes>, client: &Client) {
     let headers = answer.headers_mut();
+    let typed = headers.get(CONTENT_TYPE).and_then(|value| value.to_str().ok());
+    if !may_compress(headers) || typed.is_some_and(|typed| !compressible(typed)) {
+        return;
+    }
+    vary(headers);
     let Some(tag) = headers.get(ETAG) else { return };
     let Some(own) = tag.to_str().ok().and_then(opaque) else { return };
     let copies: Vec<Coding> = Coding::BEST_FIRST
@@ -446,14 +496,13 @@ fn still_good(answer: &mut Response<Bytes>, client: &Client) {
     let Some(coding) = chosen(&client.accepted, &copies) else { return };
     let retagged = tagged(tag, coding);
     headers.insert(ETAG, retagged);
-    vary(headers);
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         Client, Coding, Effort, INLINE, SMALLEST, Sending, answered, chosen, compress,
-        compressible, tagged, untagged, vary,
+        compressible, tagged, vary,
     };
     use bytes::Bytes;
     use hyper::header::{HeaderMap, HeaderName, HeaderValue, IF_MATCH, IF_NONE_MATCH};
@@ -636,12 +685,26 @@ mod tests {
         let large = "<p>Roc Solid</p>".repeat(INLINE / 16 * 4);
         let pooled = sent(answer(200, &html, &large), "br");
         assert_eq!(decompressed(Coding::Brotli, pooled.body()), large.as_bytes());
-        // Taken by none, or asked by another site: as it is, saying it could have been otherwise.
+        // Taken by none, or asked by another site but by a person's click that opened a page: as
+        // it is, saying it could have been otherwise.
+        let clicked = [
+            ("accept-encoding", "br, gzip"),
+            ("sec-fetch-site", "cross-site"),
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-dest", "document"),
+            ("sec-fetch-user", "?1"),
+        ];
         for (asked, why) in [
             (&[("accept-encoding", "identity")][..], "taken by none"),
+            (&clicked[..2], "another site's fetch"),
+            (&clicked[..4], "another site's navigation without a click (a script's)"),
             (
-                &[("accept-encoding", "br, gzip"), ("sec-fetch-site", "cross-site")],
-                "another site's",
+                &[clicked[0], clicked[1], clicked[2], ("sec-fetch-dest", "iframe"), clicked[4]],
+                "a frame another site opened",
+            ),
+            (
+                &[clicked[0], clicked[1], ("sec-fetch-mode", "no-cors"), clicked[3], clicked[4]],
+                "not a navigation",
             ),
         ] {
             let plain = sent_as(answer(200, &html, &page), asked, Sending::Whole);
@@ -656,6 +719,8 @@ mod tests {
             );
             assert_eq!(plain.body(), page.as_bytes());
         }
+        let opened = sent_as(answer(200, &html, &page), &clicked, Sending::Whole);
+        assert_eq!(opened.headers()["content-encoding"], "br", "a click on another site's link");
         for site in ["same-origin", "same-site", "none"] {
             let own = sent_as(
                 answer(200, &html, &page),
@@ -750,67 +815,97 @@ mod tests {
     }
 
     #[test]
-    fn a_304_has_the_tag_of_the_copy_it_says_is_still_good() {
-        let not_modified = || answer(304, &[("etag", "\"v1\"")], "");
-        let tag_and_vary = |asked: &[(&str, &str)]| {
-            let sent = sent_as(not_modified(), asked, Sending::Whole);
+    fn a_304_says_what_its_200_would() {
+        let tag_and_vary = |headers: &[(&str, &str)], asked: &[(&str, &str)]| {
+            let sent = sent_as(answer(304, headers, ""), asked, Sending::Whole);
             (
                 sent.headers()["etag"].to_str().unwrap().to_string(),
                 sent.headers().get("vary").map(|vary| vary.to_str().unwrap().to_string()),
             )
         };
-        let varies = Some("accept-encoding".to_string());
+        let v1 = [("etag", "\"v1\"")];
+        let varies = |tag: &str| (tag.to_string(), Some("accept-encoding".to_string()));
         assert_eq!(
-            tag_and_vary(&[("accept-encoding", "br"), ("if-none-match", "\"v1-br\"")]),
-            ("\"v1-br\"".into(), varies.clone()),
+            tag_and_vary(&v1, &[("accept-encoding", "br"), ("if-none-match", "\"v1-br\"")]),
+            varies("\"v1-br\""),
             "the brotli copy it holds"
         );
         assert_eq!(
-            tag_and_vary(&[("accept-encoding", "gzip, br"), ("if-none-match", "W/\"v1-gz\"")]),
-            ("\"v1-gz\"".into(), varies.clone()),
+            tag_and_vary(&v1, &[("accept-encoding", "gzip, br"), ("if-none-match", "W/\"v1-gz\"")]),
+            varies("\"v1-gz\""),
             "the gzip copy, weak or not"
         );
         assert_eq!(
-            tag_and_vary(&[
-                ("accept-encoding", "gzip, br;q=0.5"),
-                ("if-none-match", "\"v1-br\", \"v1-gz\""),
-            ]),
-            ("\"v1-gz\"".into(), varies.clone()),
+            tag_and_vary(
+                &v1,
+                &[("accept-encoding", "gzip, br;q=0.5"), ("if-none-match", "\"v1-br\", \"v1-gz\"")]
+            ),
+            varies("\"v1-gz\""),
             "of both, the one it takes best"
         );
+        // Vary as its 200 had, whose body could have gone compressed, the copy held as it is, or
+        // under 1 KiB (a Vary that only narrows which requests a cache gives it to).
+        for (asked, why) in [
+            (&[("accept-encoding", "br"), ("if-none-match", "\"v1\"")][..], "a copy as it is"),
+            (&[("accept-encoding", "br"), ("if-none-match", "\"v0-br\"")], "another tag's"),
+            (&[("accept-encoding", "identity"), ("if-none-match", "\"v1\"")], "taking none"),
+        ] {
+            assert_eq!(tag_and_vary(&v1, asked), varies("\"v1\""), "{why}");
+        }
         assert_eq!(
-            tag_and_vary(&[("accept-encoding", "br"), ("if-none-match", "\"v1\"")]),
-            ("\"v1\"".into(), None),
-            "a copy as it is: as the app said"
+            tag_and_vary(
+                &[("etag", "\"v1\""), ("content-type", "application/json")],
+                &[("accept-encoding", "br"), ("if-none-match", "\"v1-br\"")]
+            ),
+            varies("\"v1-br\""),
+            "of a type that compresses"
         );
-        assert_eq!(
-            tag_and_vary(&[("accept-encoding", "identity"), ("if-none-match", "\"v1-br\"")]),
-            ("\"v1\"".into(), None),
-            "a copy in a coding it no longer takes"
-        );
-        assert_eq!(
-            tag_and_vary(&[("accept-encoding", "br"), ("if-none-match", "\"v0-br\"")]),
-            ("\"v1\"".into(), None),
-            "another tag's"
-        );
+        // A 304 whose 200 couldn't have gone compressed: as the app made it.
+        for (headers, why) in [
+            (&[("etag", "\"v1\""), ("content-type", "image/png")][..], "a type that doesn't"),
+            (&[("etag", "\"v1\""), ("cache-control", "no-transform")], "no-transform"),
+            (&[("etag", "\"v1\""), ("content-encoding", "gzip")], "a coding of its own"),
+        ] {
+            assert_eq!(
+                tag_and_vary(headers, &[("accept-encoding", "br"), ("if-none-match", "\"v1-br\"")]),
+                ("\"v1\"".to_string(), None),
+                "{why}"
+            );
+        }
     }
 
     #[test]
-    fn the_hosts_tags_are_the_apps_again_in_a_request() {
-        let read = |value: &str| untagged(&IF_NONE_MATCH, value);
-        assert_eq!(read("\"v1-br\""), "\"v1\"");
-        assert_eq!(read("W/\"v1-gz\", \"v2\", \"v3-br\""), "W/\"v1\", \"v2\", \"v3\"");
-        assert_eq!(read("\"a,b-br\""), "\"a,b\"", "a comma in a tag");
-        assert_eq!(read("\"-br\""), "\"\"");
-        assert_eq!(read("*"), "*");
-        assert_eq!(read("\"v1-brr\", \"v1br\", \"v1-zstd\""), "\"v1-brr\", \"v1br\", \"v1-zstd\"");
-        assert_eq!(read("\"v1-br"), "\"v1-br", "unclosed: as it is");
-        assert_eq!(untagged(&IF_MATCH, "\"v1-gz\""), "\"v1\"", "If-Match too");
+    fn the_app_reads_its_own_tags_beside_the_hosts_in_a_request() {
+        let both = client(&[("accept-encoding", "gzip, br")]);
+        let read = |value: &str| both.untagged(&IF_NONE_MATCH, value);
+        assert_eq!(read("\"v1-br\""), "\"v1-br\", \"v1\"");
         assert_eq!(
-            untagged(&HeaderName::from_static("x-tag"), "\"v1-br\""),
+            read("W/\"v1-gz\", \"v2\", \"v3-br\""),
+            "W/\"v1-gz\", \"v2\", \"v3-br\", W/\"v1\", \"v3\""
+        );
+        assert_eq!(read("\"a,b-br\""), "\"a,b-br\", \"a,b\"", "a comma in a tag");
+        assert_eq!(read("\"-br\""), "\"-br\", \"\"");
+        assert_eq!(read("*"), "*");
+        for as_it_is in ["\"v1-brr\", \"v1br\", \"v1-zstd\"", "\"v1-br", ""] {
+            assert_eq!(read(as_it_is), as_it_is, "no tag of the host's");
+        }
+        // A copy in a coding the request no longer takes isn't still good: as it is, for a 200.
+        let plain = client(&[("accept-encoding", "identity")]);
+        assert_eq!(plain.untagged(&IF_NONE_MATCH, "\"v1-br\""), "\"v1-br\"");
+        let gzip_only = client(&[("accept-encoding", "gzip")]);
+        assert_eq!(
+            gzip_only.untagged(&IF_NONE_MATCH, "\"v1-br\", \"v1-gz\""),
+            "\"v1-br\", \"v1-gz\", \"v1\""
+        );
+        // If-Match is of the version, whatever the request takes.
+        assert_eq!(plain.untagged(&IF_MATCH, "\"v1-gz\""), "\"v1-gz\", \"v1\"");
+        assert_eq!(
+            both.untagged(&HeaderName::from_static("x-tag"), "\"v1-br\""),
             "\"v1-br\"",
             "only those"
         );
+        // What the host tags goes back to what the app made, and the app's own tag ending so is
+        // still there.
         let tag = |value: &'static str, coding| {
             tagged(&HeaderValue::from_static(value), coding).to_str().unwrap().to_string()
         };
@@ -822,7 +917,8 @@ mod tests {
         }
         for (made, coding) in [("\"v1\"", Coding::Brotli), ("W/\"v2-br\"", Coding::Gzip)] {
             let sent = tag(made, coding);
-            assert_eq!(read(&sent), made, "{made} goes back to what the app made");
+            assert!(read(&sent).split(", ").any(|tag| tag == made), "{made} among {sent}'s");
         }
+        assert_eq!(read("\"x-br\""), "\"x-br\", \"x\"", "the app's own x-br, kept");
     }
 }

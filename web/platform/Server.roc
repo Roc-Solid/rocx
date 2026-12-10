@@ -160,11 +160,13 @@ Server := [].{
 	## - `body`: `Text` (HTML, JSON, why it refused) or `Bytes` (an image, a file): `Text("")`. The
 	##   server compresses one of 1 KiB or more whose type compresses (text, JSON, JavaScript, SVG…)
 	##   for a client that takes brotli or gzip (D-245), but not for a request another site sent
-	##   (`sec-fetch-site: cross-site`): a page with a secret that repeats what the request says
-	##   would give the secret away by its length (BREACH). A `cache-control` with `no-transform` in
+	##   (`sec-fetch-site: cross-site`), unless a person's click opened the page: a page with a
+	##   secret that repeats what the request says would give the secret away by its length to a
+	##   site sending guesses (BREACH). A `cache-control` with `no-transform` in
 	##   `headers` sends the body as it is. An `etag` in `headers` goes with the coding's name after
-	##   it (`"v1-br"`), and comes back in a request's `if-none-match` and `if-match` as the app made
-	##   it (`"v1"`).
+	##   it (`"v1-br"`), and a request's `if-none-match` and `if-match` have the app's own after it
+	##   (`"v1-br", "v1"`), so the app compares the tags it made; only one that tags two versions
+	##   `"x"` and `"x-br"` meets a request for one with the other.
 	ResponseInit := {
 		status : U16 ?? 200,
 		type : Str ?? "",

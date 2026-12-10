@@ -16370,8 +16370,9 @@ wire (BREACH, 2013): a guess that matches the secret compresses smaller.
 1. Compressed, as any: the app masks its secrets (a new token each time) or opts out.
 2. As it is, when the browser says another site sent it (`Sec-Fetch-Site: cross-site`): such a
    site can't send the guesses.
-3. As 2, but a person's click from another site (a top-level navigation the user made,
-   `Sec-Fetch-User: ?1`) compressed: one guess for each click.
+3. As 2, but a person's click on another site's link that opens the page compressed (a top-level
+   navigation a person made: `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`,
+   `Sec-Fetch-User: ?1`): a few guesses for each click.
 4. Compressed with padding of random length (Django's "Heal the BREACH"), which takes many more
    guesses but leaves the attack open.
 
@@ -16381,15 +16382,20 @@ identity`, which RFC 9110 (8.4.1) says no answer sends; or a field of `Server.Re
 
 *Where an answer's ETag goes:* weak (`"v1"` to `W/"v1"`, as nginx does), which `If-Match` never
 meets (it compares strongly, RFC 9110 13.1.1), and the 304 for it isn't its 200's; or a tag of each
-coding's own (`"v1-br"`, as Apache's `mod_deflate` does), read back as the app's in the request
-that names it.
+coding's own (`"v1-br"`, as Apache's `mod_deflate` does), with the app's tag in the request that
+names it: in its place (`"v1-br"` read as `"v1"`), which turns an app's own tag that ends so (a
+hash in base64url does, one in about 130,000, and an Apache's `mod_brotli` behind
+`Server.forward` adds `-br`) into another, so it never gets a 304 and every `If-Match` with it
+fails; or beside it (`"v1-br", "v1"`), since either header is met by any tag it lists.
 
 *Where it is compressed:* on the thread that answers the request, or on tokio's blocking pool.
 Measured as the levels were (load 8 to 18), brotli 5 on the front page's text: 30 µs for 1 KiB,
 55 µs for 4 KiB, about 100 µs for 16 KiB and 300 µs for 64 KiB on the thread; handing a body to
 the pool and back added 10 to 40 µs up to 16 KiB, and a third or more of the time below 4 KiB.
 
-**Choice.** 3, brotli 5 and gzip 6, 1 KiB; a request from another site answered as it is (2);
+**Choice.** 3, brotli 5 and gzip 6, 1 KiB; a request from another site answered as it is, but a
+person's click that opens the page (3, which the maintainer chose on review; the entry chose 2 at
+first);
 `Cache-Control: no-transform` to leave an answer as it is; a tag of each coding's own; and bodies
 up to 16 KiB compressed on the thread that answers, larger ones on the pool.
 
@@ -16403,19 +16409,27 @@ up to 16 KiB compressed on the thread that answers, larger ones on the pool.
 - **1 KiB** (`compression::SMALLEST`): below it an answer and its headers (about 300 bytes) fit in
   one TCP segment, compressed or not, so compressing saves bytes but no wait; a 622-byte answer
   saves 370 bytes for 21 µs.
-- **Another site's request as it is.** The default is secure, and the app needs to know nothing:
-  every browser in use says where a request comes from (Chrome 76, Firefox 90, Safari 16.4), and a
-  site's own requests carry no one else's guesses. 3 compresses more landing pages, but is a rule
-  for an attacker to study; 4 only slows the attack; 1 leaves every app to know BREACH.
+- **Another site's request as it is, but a click.** BREACH needs hundreds or thousands of
+  requests whose guesses the other site chooses. A browser says `Sec-Fetch-User: ?1` only on a
+  navigation made in the few seconds after a person's click (Chrome counts 5), so a site gets a
+  few guesses for each click, not a stream of them; and a visitor's first page, from a search
+  engine or an email, is the request most worth compressing (the docs site's front page, 39.6 KB
+  rather than 7 KB). Every browser in use says where a request comes from and why (Chrome 76,
+  Firefox 90, Safari 16.4), a frame and a fetch are never compressed for another site, and a
+  site's own requests carry no one else's guesses. 2 sent every first page from a link
+  uncompressed; 4 only slows the attack; 1 leaves every app to know BREACH.
 - **`no-transform`** is the header for exactly this, and any cache or proxy between honours it
   too; `identity` isn't a coding an answer may name, and a field would be API for one switch.
-- **A tag of each coding's own.** The compressed bytes are other bytes, so they get another strong
-  tag (RFC 9110, 8.8.3), and the app never sees it: the host writes the app's tag back in a
-  request's `If-None-Match` and `If-Match` (`"v1-br"` as `"v1"`), so the app compares the tags it
-  made, by either comparison, and a write guarded by `If-Match` works on a compressed page's tag.
-  Its 304 gets the tag of the copy the request holds, and `Vary`, as the 200 had (RFC 9110,
-  15.4.5); a HEAD gets the headers its GET would. Files and plugins' files, whose tags and 304s
-  are the host's, have a tag for each copy (`"br-…"`, `"gz-…"`).
+- **A tag of each coding's own, the app's beside it.** The compressed bytes are other bytes, so
+  they get another strong tag (RFC 9110, 8.8.3), and the app needn't know it: the host adds the
+  app's tag after each of them in a request's `If-None-Match` and `If-Match` (`"v1-br"` as
+  `"v1-br", "v1"`), so the app compares the tags it made, by either comparison, a write guarded
+  by `If-Match` works on a compressed page's tag, and an app's own tag that ends in `-br` is met as
+  it was. In `If-None-Match` only for a coding the request still takes: a copy it can't use isn't
+  still good, so the app sends a 200, not a 304 with a tag the client never stored (RFC 9111,
+  4.3.4). A 304 gets the tag of the copy the request holds, and `Vary`, as the 200 had (RFC
+  9110, 15.4.5); a HEAD gets the headers its GET would. Files and plugins' files, whose tags and
+  304s are the host's, have a tag for each copy (`"br-…"`, `"gz-…"`).
 - **16 KiB on the thread** (`compression::INLINE`): up to there compressing takes about 100 µs, as
   long as tokio's guide says a task should run between two awaits, and the pool's handoff would be
   a large share of it; above, a large answer would hold a thread every socket shares.
@@ -16429,18 +16443,24 @@ up to 16 KiB compressed on the thread that answers, larger ones on the pool.
   `Content-Range`) or one that says it takes ranges (`Accept-Ranges` but `none`: a range of the
   compressed body is none of the app's), 1xx, 204 or 304, a stream of events (`Server.events`,
   `/rocx/live`, `--dev`'s `/__reload`), a forwarded answer or a stored object (sent as they come),
-  nor any answer to a request with `Sec-Fetch-Site: cross-site`. Up to 16 KiB on the thread that
+  nor any answer to a request with `Sec-Fetch-Site: cross-site` but a person's click that opens
+  the page (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`, `Sec-Fetch-User: ?1`;
+  `compression::guessable`). Up to 16 KiB on the thread that
   answers, above on tokio's blocking pool. Where it went compressed it has `content-encoding`, no
   `content-length` the app gave (the body's own is sent) and its `etag` of its own (`"v1"` as
   `"v1-br"`, `W/"v1"` as `W/"v1-gz"`); where it is no smaller it goes as it is. An encoder that
   fails is logged as a warning, with the path, and the answer goes as it is.
-- **What the app reads**: a request's `If-None-Match` and `If-Match` with each tag of a coding's
-  own the app's again (`compression::untagged`).
+- **What the app reads** (`Client::untagged`): a request's `If-None-Match` and `If-Match` with the
+  app's tag after each that ends in a coding's name (`"v1-br"` as `"v1-br", "v1"`, `W/"v1-gz"` as
+  `W/"v1-gz", W/"v1"`); in `If-None-Match`, only of a coding the request takes.
 - **A HEAD** gets the headers its GET would (`Sending::Head`), with no body: `Vary`,
   `content-encoding` and the tag, by the length of the body Roc made; a page, which a HEAD doesn't
   render, as one of 1 KiB or more.
-- **A 304 of the app's** to a request that names a copy of a coding's own: the tag of the copy the
-  request takes best of those it holds, and `Vary`; any other 304 as the app made it.
+- **A 304 of the app's** says `Vary` unless its headers say its 200 couldn't have gone compressed
+  (`no-transform`, a coding of its own, a type that doesn't compress): it has no body to measure,
+  and a `Vary` a 200 under 1 KiB didn't need only narrows the requests a cache gives the answer
+  to. To a request that names a copy in a coding it takes, whose tag is the app's, it has the tag
+  of the copy the request takes best of those it holds.
 - **`Vary: Accept-Encoding`** on every answer that could have gone compressed, whether it did or
   not (that header chose it), another site's request's too, beside the app's own `Vary` unless it
   lists it or `*`; not on one that couldn't (too small, its type, `no-transform`), whose bytes
@@ -16472,17 +16492,17 @@ had, and `flate2`; `miniz_oxide` was in it already for `png`). About 0.2 ms of a
 40 KB page, 0.07 ms for a 12 KB JSON answer. A plugin's copies in memory beside it, and brotli 11
 at about 1.5 MB a second on each start (a plugin with a large file would start slower). `Vary` on
 more answers, which a shared cache keys by.
-- **BREACH, what is covered:** requests another site makes a browser send, which is how the attack
-  sends its guesses. **Not covered:** a browser too old to send `Sec-Fetch-Site`; guesses sent from
-  another subdomain of the site (`same-site`); and a page's script that sends on, in a request of
-  its own, what a link from another site put in the page's address. An app whose answer puts a
-  secret beside what a request says sends it with `Cache-Control: no-transform`, or makes the
-  secret new each time.
-- A link from another site (a search engine, an email) opens its first page uncompressed: the docs
-  site's front page is 39.6 KB rather than 7 KB on that one request; the pages after it are the
-  site's own requests.
-- An app's own tag that ends in `-br` or `-gz` reads without it when a request names it: a 304 is
-  missed, and an `If-Match` with it fails. Tags made of a hash or a version number never end so.
+- **BREACH, what is covered:** requests another site makes a browser send without a person's
+  click, which is how the attack sends its guesses. **Not covered:** a browser too old to send
+  `Sec-Fetch-Site`; the navigations another site's page makes in the seconds after a click (one
+  click lets it open the page in a window it opened before, again and again, each with
+  `Sec-Fetch-User`); guesses sent from another subdomain of the site (`same-site`); and a page's
+  script that sends on, in a request of its own, what a link from another site put in the page's
+  address. An app whose answer puts a secret beside what a request says sends it with
+  `Cache-Control: no-transform`, or makes the secret new each time.
+- An app that tags two versions `"x"` and `"x-br"` (or `"x-gz"`) meets a request for one with the
+  other: `If-Match: "x-br"` is met by `"x"` too. Close to never.
+- A 304 says `Vary` where its 200, under 1 KiB, didn't.
 - A HEAD of a page under 1 KiB says a coding its GET doesn't use (the page isn't rendered for a
   HEAD, so its length isn't known).
 
@@ -16492,13 +16512,18 @@ more answers, which a shared cache keys by.
 **Tests.** server/host's cargo tests (`compression`: `Accept-Encoding` with weights, `identity` and
 `*`; which types compress; `Vary` beside the app's; each coding at each effort decoding back; an
 answer compressed, on the thread and on the pool, or left as it is for each reason above, another
-site's request and `no-transform` among them; the tags of each coding made and read back; a HEAD's
-headers; a 304's tag); server/test/server.test.mjs: a page in each coding by the request's weights,
-none taken, no `Accept-Encoding`; JSON as `fetch` reads it; the line at 1024 bytes; `Vary`; each
-coding's tag, a 304 for the copy held and for the copy as it is, `If-Match` met and missed by a
-copy's tag, as the app read them; a HEAD with the GET's coding, `Vary` and tag; a type, a coding of
-its own and `no-transform` left alone; another site's request as it is, the site's own compressed;
-a page's HEAD; a stream of 2 KB events sent as each is made, uncompressed; a plugin's file as it is
+site's fetch, a navigation without a click, a frame and `no-transform` among them, a click on
+another site's link compressed; the tags of each coding made, and the app's read beside them, in
+`If-None-Match` only for a coding taken; a HEAD's headers; a 304's tag and `Vary`, and none where
+its 200 couldn't have gone compressed); server/test/server.test.mjs: a page in each coding by the
+request's weights, none taken, no `Accept-Encoding`; JSON as `fetch` reads it; the line at 1024
+bytes; `Vary`; each coding's tag, a 304 for the copy held and for the copy as it is (each with
+`Vary`), a 200 for a copy in a coding no longer taken, `If-Match` met and missed by a copy's tag,
+as the app read them; an app's own tag ending in `-br` met as it was, by a 304 and `If-Match`; a
+HEAD with the GET's coding, `Vary` and tag; a type, a coding of its own and `no-transform` left
+alone; another site's fetch, a navigation no one clicked, a frame and a request that isn't a
+navigation as they are, a click on another site's link compressed, the site's own compressed; a
+page's HEAD; a stream of 2 KB events sent as each is made, uncompressed; a plugin's file as it is
 and as each copy, each with its tag, 304 and HEAD; under `--dev` a page compressed with its reload
 script in it, and `/__reload` not.
 

@@ -2328,21 +2328,30 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   the phones' dev client take gzip.
   - **Secrets (BREACH).** A page that has a secret (a token, an address) and repeats what the
     request says (a search) gives the secret away by its compressed length, to a site that sends
-    the browser guesses and watches how long the answers are. So a request another site sent
-    (`sec-fetch-site: cross-site`, which every browser in use sends) is answered as it is; the
-    site's own requests, and a page a person types in or opens from a bookmark, compressed. Not
-    covered: a browser too old to say, guesses from another subdomain of the site (`same-site`),
-    and a page's script that sends on, in its own request, what a link from another site put in
-    the address. To send any answer as it is, give it `cache-control: no-transform` (with
-    whatever else it says: `private, no-transform`), or make the secret new on each answer. A link
-    from another site opens its first page uncompressed.
+    the browser guesses (hundreds or thousands) and watches how long the answers are. So a request
+    another site sent (`sec-fetch-site: cross-site`, which every browser in use sends) is answered
+    as it is, but a person's click on its link that opens the page (`sec-fetch-mode: navigate`,
+    `sec-fetch-dest: document`, `sec-fetch-user: ?1`): a visitor's first page from a search engine
+    or an email is compressed, and a site gets a few guesses for each click. The site's own
+    requests, and a page a person types in or opens from a bookmark, are compressed. Not covered:
+    a browser too old to say; the navigations another site's page makes in the seconds after a
+    click (it may open the page again and again in a window it opened before); guesses from
+    another subdomain of the site (`same-site`); and a page's script that sends on, in its own
+    request, what a link from another site put in the address. To send any answer as it is, give
+    it `cache-control: no-transform` (with whatever else it says: `private, no-transform`), or
+    make the secret new on each answer.
   - **ETags.** The compressed bytes get a tag of their own, the app's with the coding's name after
-    it (`"v1"` as `"v1-br"` or `"v1-gz"`, `W/"v1"` as `W/"v1-br"`), and the app never sees it: in
-    a request's `If-None-Match` and `If-Match` the server writes the app's tag back (`"v1-br"` as
-    `"v1"`), so the app compares the tags it made, weakly or strongly, and its 304 goes with the
-    tag and `Vary` of the copy the browser holds. A HEAD gets the headers its GET would (a page,
-    which a HEAD doesn't render, as one of 1 KiB or more). An app's own tag that ends in `-br` or
-    `-gz` reads without it: make tags of a hash or a version number.
+    it (`"v1"` as `"v1-br"` or `"v1-gz"`, `W/"v1"` as `W/"v1-br"`), and the app needn't know it:
+    in a request's `If-None-Match` and `If-Match` the server adds the app's tag after each such tag
+    (`"v1-br"` as `"v1-br", "v1"`). Either header is met by any tag it lists, so the app compares
+    the tags it made, weakly or strongly, and its own tag that ends in `-br` is met as it was. In
+    `If-None-Match` the server adds it only for a coding the request still takes, so a browser that
+    holds a copy it can no longer use gets a 200. A 304 goes with the tag of the copy the browser
+    holds, and with `vary: accept-encoding` unless its headers say its 200 couldn't have been
+    compressed (`no-transform`, a coding of its own, a type that doesn't compress). A HEAD gets the
+    headers its GET would (a page, which a HEAD doesn't render, as one of 1 KiB or more). The one
+    limit: an app that tags two versions `"x"` and `"x-br"` (or `"x-gz"`) meets a request for one
+    with the other.
 - **`--max-body`** (D-056): 16 MiB unless it, or `MAX_BODY`, says otherwise: a number of bytes, or
   of KiB, MiB or GiB (`64MiB`). 0 or anything unreadable stops the server. The host reads a body
   whole before Roc runs, so this is the most any request holds in memory. A body past it is a 413,

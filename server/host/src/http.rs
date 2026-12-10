@@ -1026,13 +1026,13 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
         .is_some_and(|accept| accept.to_str().is_ok_and(|accept| accept.contains("text/html")));
     // `x-rocx-channel` and `x-rocx-tab` are the host's own, on its requests about a channel
     // (`channels`): never passed on from anyone else. The tags of answers the host sent compressed
-    // are the app's own again (`compression::untagged`).
+    // have the app's own beside them (`compression::Client::untagged`).
     let headers: String = request
         .headers()
         .iter()
         .filter(|(name, _)| !matches!(name.as_str(), "x-rocx-channel" | "x-rocx-tab"))
         .map(|(name, value)| {
-            let value = compression::untagged(name, &String::from_utf8_lossy(value.as_bytes()));
+            let value = client.untagged(name, &String::from_utf8_lossy(value.as_bytes()));
             format!("{}: {value}\n", name.as_str())
         })
         .collect();
