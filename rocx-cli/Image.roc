@@ -23,7 +23,6 @@ import Hosts
 import Release
 import Static
 import Term
-import Text
 import Value
 import time.Moment
 
@@ -37,6 +36,10 @@ Image := [].{
 	## absolute.
 	Asked : { dir : Str, file : Str, tag : Str, target : [Some(Hosts.Target), None], opt : Str }
 
+	## What an image is made from: what was asked, its target resolved (this machine's Linux, when
+	## it named none).
+	Resolved : { dir : Str, file : Str, tag : Str, target : Hosts.Target, opt : Str }
+
 	## `rocx build [dir] --image …`, as `BuildArgs.read` read it, with the home of this rocx: exit 1
 	## when the build fails.
 	run! : Asked, Str => Try({}, [Exit(I32)])
@@ -46,11 +49,19 @@ Image := [].{
 		target =
 			match asked.target {
 				Some(given) => given
-				None => Image.linux_of(Image.machine!())
+				None =>
+					match Hosts.native_target!() {
+						Ok(native) => Hosts.linux_of(native)
+						Err(Failed(message)) => {
+							_ = Stderr.line!("rocx build --image: ${message}")
+							return Err(Exit(1))
+						}
+					}
 			}
+		resolved = { dir: asked.dir, file: asked.file, tag: asked.tag, target: target, opt: asked.opt }
 		shown = Static.shown(cwd, asked.file)
 		Term.header!(styled, "rocx build --image", ["${Fs.basename(Fs.real!(asked.dir))} → ${shown}", asked.tag, "linux/${Image.arch_of(target)}"])
-		match Image.made!(asked, target, cwd, rocx) {
+		match Image.made!(resolved, cwd, rocx) {
 			Ok(made) => {
 				_ = Stderr.line!("")
 				_ = Stderr.line!("  ${shown}  ${Image.megabytes(made.sent)} to send ${Term.dim(styled, "· ${Image.megabytes(made.unpacked)} unpacked")}")
@@ -73,20 +84,20 @@ Image := [].{
 		}
 	}
 
-	## The release built into the app's `build/image/release` for `target`, then the image from it:
-	## how many bytes its layer is to send (gzipped) and unpacked.
-	made! : Asked, Hosts.Target, Str, Str => Try({ sent : U64, unpacked : U64 }, [Failed(Str)])
-	made! = |asked, target, cwd, rocx| {
-		work = Fs.join([asked.dir, "build", "image"])
+	## The release built into the app's `build/image/release` for its target, then the image from
+	## it: how many bytes its layer is to send (gzipped) and unpacked.
+	made! : Resolved, Str, Str => Try({ sent : U64, unpacked : U64 }, [Failed(Str)])
+	made! = |image, cwd, rocx| {
+		work = Fs.join([image.dir, "build", "image"])
 		release = Fs.join([work, "release"])
-		_ = Release.made!({ dir: asked.dir, out: release, target: Some(target), opt: asked.opt }, cwd, rocx)?
-		Term.step!(Term.styled!(), "image · one layer, gzipped", || Image.written!(asked, target, work, release))
+		_ = Release.made!({ dir: image.dir, out: release, target: Some(image.target), opt: image.opt }, cwd, rocx)?
+		Term.step!(Term.styled!(), "image · one layer, gzipped", || Image.written!(image, work, release))
 	}
 
-	## The image of the release in `release` for `target`, written to `asked.file` (its layer made
+	## The image of the release in `release` for its target, written to `image.file` (its layer made
 	## in `work`).
-	written! : Asked, Hosts.Target, Str, Str => Try({ sent : U64, unpacked : U64 }, [Failed(Str)])
-	written! = |asked, target, work, release| {
+	written! : Resolved, Str, Str => Try({ sent : U64, unpacked : U64 }, [Failed(Str)])
+	written! = |image, work, release| {
 		static = Fs.join([release, "static"])
 		serves = File.is_dir!(static)
 		files = if (serves) Fs.files!(static, "", |_| Bool.False) else []
@@ -123,18 +134,18 @@ Image := [].{
 		}
 		layer = Image.blob_of(zipped)
 		entrypoint = ["/app/server", "--host", "0.0.0.0"].concat(if (serves) ["--static", "/app/static"] else [])
-		config = Image.blob_of(Value.encode(Image.config_of({ arch: Image.arch_of(target), diff_id, entrypoint, created: Moment.to_iso_str(Time.now_ms!().to_i64_wrap()) })).to_utf8())
+		config = Image.blob_of(Value.encode(Image.config_of({ arch: Image.arch_of(image.target), diff_id, entrypoint, created: Moment.to_iso_str(Time.now_ms!().to_i64_wrap()) })).to_utf8())
 		manifest = Image.blob_of(Value.encode(Image.manifest_of(config, layer)).to_utf8())
 		archive = Image.tarred([
 			File({ path: "oci-layout", mode: Image.file_mode, bytes: "{\"imageLayoutVersion\":\"1.0.0\"}".to_utf8() }),
-			File({ path: "index.json", mode: Image.file_mode, bytes: Value.encode(Image.index_of(manifest, asked.tag)).to_utf8() }),
-			File({ path: "manifest.json", mode: Image.file_mode, bytes: Value.encode(Image.docker_list(config, layer, asked.tag)).to_utf8() }),
+			File({ path: "index.json", mode: Image.file_mode, bytes: Value.encode(Image.index_of(manifest, image.tag)).to_utf8() }),
+			File({ path: "manifest.json", mode: Image.file_mode, bytes: Value.encode(Image.docker_list(config, layer, image.tag)).to_utf8() }),
 			File({ path: "blobs/sha256/${config.hex}", mode: Image.file_mode, bytes: config.bytes }),
 			File({ path: "blobs/sha256/${manifest.hex}", mode: Image.file_mode, bytes: manifest.bytes }),
 			File({ path: "blobs/sha256/${layer.hex}", mode: Image.file_mode, bytes: layer.bytes }),
 		])?
-		Fs.make_dirs!(Fs.dirname(asked.file))
-		Image.write!(asked.file, archive)?
+		Fs.make_dirs!(Fs.dirname(image.file))
+		Image.write!(image.file, archive)?
 		Fs.delete!("${layer_file}.gz")
 		Ok({ sent: zipped.len(), unpacked: layer_tar.len() })
 	}
@@ -309,18 +320,6 @@ Image := [].{
 		named = Str.from_utf8_lossy(kept)
 		if (named.is_empty()) "app" else named
 	}
-
-	## This machine's processor, as `uname -m` says it.
-	machine! : () => Str
-	machine! = ||
-		match Cmd.new("uname").args(["-m"]).output!() {
-			Ok(ran) if ran.code == 0 => Text.trim(ran.stdout)
-			_ => ""
-		}
-
-	## The Linux target for a processor, as `uname -m` names it: x64musl for x86_64, else arm64musl.
-	linux_of : Str -> Hosts.Target
-	linux_of = |machine| if (machine == "x86_64" or machine == "amd64") X64Musl else Arm64Musl
 
 	## A target's architecture, as an image's configuration names it.
 	arch_of : Hosts.Target -> Str

@@ -240,22 +240,48 @@ Hosts := [].{
 			Arm64Mac | X64Mac => Bool.False
 		}
 
-	## This machine's target.
-	native_target! : () => Target
+	## The target `uname -sm` says this machine is (`Darwin arm64`, `Linux x86_64`): a Mac or Linux,
+	## arm64 or x86_64 (a Linux with glibc too: a musl executable is static). Any other system or
+	## processor, or no answer, is `Unsupported`, with what it said.
+	target_of_uname : Str -> Try(Target, [Unsupported(Str)])
+	target_of_uname = |said| {
+		trimmed = said.trim()
+		pair =
+			match trimmed.split_first(" ") {
+				Ok(parts) => (parts.before, parts.after.trim())
+				Err(_) => (trimmed, "")
+			}
+		match pair {
+			("Darwin", "arm64") => Ok(Arm64Mac)
+			("Darwin", "x86_64") => Ok(X64Mac)
+			("Linux", "aarch64") | ("Linux", "arm64") => Ok(Arm64Musl)
+			("Linux", "x86_64") => Ok(X64Musl)
+			_ => Err(Unsupported(trimmed))
+		}
+	}
+
+	## This machine's target (`target_of_uname`), or why rocx can't build here.
+	native_target! : () => Try(Target, [Failed(Str)])
 	native_target! = || {
 		said =
 			match Cmd.new("uname").args(["-sm"]).output!() {
 				Ok(ran) => ran.stdout
 				Err(_) => ""
 			}
-		arm = said.contains("arm64") or said.contains("aarch64")
-		match (said.starts_with("Darwin"), arm) {
-			(Bool.True, Bool.True) => Arm64Mac
-			(Bool.True, Bool.False) => X64Mac
-			(Bool.False, Bool.True) => Arm64Musl
-			(Bool.False, Bool.False) => X64Musl
+		match Hosts.target_of_uname(said) {
+			Ok(target) => Ok(target)
+			Err(Unsupported(machine)) => Err(Failed("rocx builds on a Mac or on Linux, arm64 or x86_64; this machine is ${if (machine.is_empty()) "one uname -sm says nothing of" else machine}"))
 		}
 	}
+
+	## The Linux target for a machine's processor: where an image's server runs (a Mac's arm64 is
+	## Linux's too).
+	linux_of : Target -> Target
+	linux_of = |target|
+		match target {
+			Arm64Mac | Arm64Musl => Arm64Musl
+			X64Mac | X64Musl => X64Musl
+		}
 
 	## Rust's name for one of Roc's targets.
 	rust_target : Target -> Str
@@ -563,10 +589,25 @@ Hosts := [].{
 	## A feature from the command line (`--engines postgres,turso`), or `Unknown`.
 	feature_of : Str -> Try(Feature, [Unknown])
 	feature_of = |named|
-		match [Postgres, Turso, Images, Wasm].find_first(|feature| Hosts.feature_name(feature) == named) {
+		match Hosts.all_features.find_first(|feature| Hosts.feature_name(feature) == named) {
 			Ok(feature) => Ok(feature)
 			Err(_) => Err(Unknown)
 		}
+
+	## Every feature a host can be built with.
+	all_features : List(Feature)
+	all_features = [Postgres, Turso, Images, Wasm]
+
+	## What `self-build --engines` says of a word it doesn't take (`named`): `sqlite` stands alone.
+	engines_refused : Str -> Str
+	engines_refused = |named| {
+		listed = Str.join_with(Hosts.all_features.map(Hosts.feature_name), ", ")
+		if named == "sqlite" {
+			"rocx self-build --engines: sqlite stands alone (every host has it), or a list of some of ${listed}"
+		} else {
+			"rocx self-build --engines: sqlite, or a list of some of ${listed}; not ${named}"
+		}
+	}
 
 	## The features `--engines` names (`postgres,turso`; `sqlite`, none), or the first it doesn't know.
 	features_of : Str -> Try(List(Feature), [Unknown(Str)])
@@ -585,14 +626,6 @@ Hosts := [].{
 		}
 		Ok($found)
 	}
-
-	## Whether a feature is a database engine (`Postgres`, `Turso`).
-	is_engine : Feature -> Bool
-	is_engine = |feature|
-		match feature {
-			Postgres | Turso => Bool.True
-			Images | Wasm => Bool.False
-		}
 
 	## The database engines a server's host can have besides SQLite, which every host has (D-104).
 	## `rocx dev`'s host, the tests' and an installed version's have both.
@@ -975,7 +1008,14 @@ Hosts := [].{
 				Ok(at) => args.get(at + 1) ?? ""
 				Err(_) => ""
 			}
-		native = Hosts.native_target!()
+		native =
+			match Hosts.native_target!() {
+				Ok(found) => found
+				Err(Failed(message)) => {
+					_ = Stderr.line!(message)
+					return Err(Exit(1))
+				}
+			}
 		target =
 			match given("--target") {
 				"" => native
@@ -984,6 +1024,18 @@ Hosts := [].{
 						Ok(found) => found
 						Err(Unknown) => {
 							_ = Stderr.line!("rocx self-build --target: one of ${Str.join_with(Hosts.all_targets.map(Hosts.target_name), ", ")}, not ${named}")
+							return Err(Exit(2))
+						}
+					}
+			}
+		engines =
+			match given("--engines") {
+				"" => None
+				named =>
+					match Hosts.features_of(named) {
+						Ok(features) => Some(features)
+						Err(Unknown(word)) => {
+							_ = Stderr.line!(Hosts.engines_refused(word))
 							return Err(Exit(2))
 						}
 					}
@@ -1001,15 +1053,14 @@ Hosts := [].{
 						}
 						Err(failed) => Err(failed)
 					}
-				"server" if !given("--engines").is_empty() =>
-					match Hosts.features_of(given("--engines")) {
-						Ok(features) => Hosts.engines_host!(rocx, target, features)
-						Err(Unknown(named)) => Err(Failed("rocx self-build --engines: sqlite, or a list of postgres, turso, images and wasm, not ${named}"))
-					}
 				"server" =>
-					match Hosts.server_host!(rocx, target) {
-						Ok({}) => Ok(Fs.join([rocx, "server", "platform", "targets", Hosts.target_name(target), "libhost.a"]))
-						Err(failed) => Err(failed)
+					match engines {
+						Some(features) => Hosts.engines_host!(rocx, target, features)
+						None =>
+							match Hosts.server_host!(rocx, target) {
+								Ok({}) => Ok(Fs.join([rocx, "server", "platform", "targets", Hosts.target_name(target), "libhost.a"]))
+								Err(failed) => Err(failed)
+							}
 					}
 				"web" if args.contains("--render") => Hosts.render_host!(rocx, Hosts.zig!(rocx))
 				"web" =>
@@ -1209,8 +1260,21 @@ expect Hosts.engines_of("program = App.program({\n\tdatabase: Turso(\"data/app.d
 expect Hosts.engines_of("program = App.program({\n\tdatabase: Postgres,\n})\n") == [Postgres]
 expect Hosts.engines_of("program = App.program({ init!: |_| Ok({}), database: Postgres })\n") == [Postgres]
 expect Hosts.features_of("sqlite") == Ok([]) and Hosts.features_of("postgres,wasm") == Ok([Postgres, Wasm]) and Hosts.features_of("postgres,mysql") == Err(Unknown("mysql"))
+expect Hosts.all_features.all(|feature| Hosts.feature_of(Hosts.feature_name(feature)) == Ok(feature))
+expect Hosts.features_of("sqlite,postgres") == Err(Unknown("sqlite")) and Hosts.engines_refused("sqlite") == "rocx self-build --engines: sqlite stands alone (every host has it), or a list of some of postgres, turso, images, wasm"
+expect Hosts.engines_refused("mysql") == "rocx self-build --engines: sqlite, or a list of some of postgres, turso, images, wasm; not mysql"
 expect Hosts.variant_of([]) == "sqlite" and Hosts.variant_of([Postgres, Turso]) == "postgres-turso"
 expect Hosts.all_targets.all(|target| Hosts.target_of(Hosts.target_name(target)) == Ok(target)) and Hosts.target_of("windows") == Err(Unknown)
+# What `uname -sm` says: a Mac or Linux, arm64 or x86_64; anything else, or nothing, unsupported.
+expect Hosts.target_of_uname("Darwin arm64\n") == Ok(Arm64Mac)
+expect Hosts.target_of_uname("Darwin x86_64\n") == Ok(X64Mac)
+expect Hosts.target_of_uname("Linux aarch64\n") == Ok(Arm64Musl) and Hosts.target_of_uname("Linux arm64") == Ok(Arm64Musl)
+expect Hosts.target_of_uname("Linux x86_64\n") == Ok(X64Musl)
+expect Hosts.target_of_uname("Linux riscv64\n") == Err(Unsupported("Linux riscv64"))
+expect Hosts.target_of_uname("FreeBSD amd64\n") == Err(Unsupported("FreeBSD amd64"))
+expect Hosts.target_of_uname("MINGW64_NT-10.0 x86_64\n") == Err(Unsupported("MINGW64_NT-10.0 x86_64"))
+expect Hosts.target_of_uname("") == Err(Unsupported(""))
+expect Hosts.all_targets.map(Hosts.linux_of) == [Arm64Musl, X64Musl, Arm64Musl, X64Musl]
 expect Hosts.engines_of("## App.program also takes `plugins`, `openapi`, `database` and `cross_site`.\nprogram = App.program({ init!: |_| Ok({}) })\n") == []
 expect Hosts.engines_of("# database: Turso(\"x\") on a comment's line\nprogram = App.program({ database: Sqlite(\"a.db\") })\n") == []
 expect Hosts.engines_of("program = App.program({ database: chosen, sql_database: Turso(\"x\") })\n") == Hosts.all_engines

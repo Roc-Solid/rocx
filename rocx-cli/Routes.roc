@@ -109,7 +109,24 @@ Routes := [].{
 	## `respond!`'s or the error page's, whatever else comes); `middleware`, what runs around it,
 	## outermost first (`routes/` + `(members)`'s), as each `+middleware.roc` says it, or `None`;
 	## `side`, a page's (`Client`: the error page too) or an endpoint's (`Server`).
-	Row : { method : [Method(Handled), Any], path : Str, file : Str, middleware : [Some(Str), None], side : [Server, Client] }
+	Row : { method : [Method(Handled), Any], path : [Path(Str), Else(List(Str))], file : Str, middleware : [Some(Str), None], side : [Server, Client] }
+
+	## A row's path as `rocx routes` writes it: the path, or what answers anything else (`Else`: the
+	## error page, a mounted tree's under its folders).
+	row_path : [Path(Str), Else(List(Str))] -> Str
+	row_path = |path|
+		match path {
+			Path(text) => text
+			Else(parts) => if (parts.is_empty()) "(anything else)" else "(anything else under /${Str.join_with(parts, "/")})"
+		}
+
+	## A row's path, when it is one (not what answers anything else).
+	row_path_of : [Path(Str), Else(List(Str))] -> [Some(Str), None]
+	row_path_of = |path|
+		match path {
+			Path(text) => Some(text)
+			Else(_) => None
+		}
 
 	## The last lines of every generated file start with this.
 	marker : Str
@@ -621,11 +638,11 @@ Routes := [].{
 			dirs = pieces.drop_last(1)
 			# A group (`(members)`) adds nothing to the path (D-103).
 			parts = dirs.drop_if(Routes.is_group)
-			kind_found = Routes.route_kind(pieces.last() ?? "")
-			if kind_found == Err(NotRoute) {
-				return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "not a route file: a route file is +page.rocx, +layout.rocx, +error.rocx, +server.roc, +middleware.roc or +mount.roc")))
-			}
-			kind = kind_found ?? Page
+			kind =
+				match Routes.route_kind(pieces.last() ?? "") {
+					Ok(found) => found
+					Err(NotRoute) => return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "not a route file: a route file is +page.rocx, +layout.rocx, +error.rocx, +server.roc, +middleware.roc or +mount.roc")))
+				}
 			if kind == Middleware and path.ends_with(".rocx") {
 				return Err(Problem(Problem.error(InApp("routes/${path}"), Whole, "a directory's middleware is plain Roc: call it +middleware.roc")))
 			}
@@ -4231,8 +4248,15 @@ Routes := [].{
 	## compares plugins' files at the root with when it starts.
 	claims_lines : Table, List(Source) -> List(Str)
 	claims_lines = |table, sources| {
-		rows = Routes.route_list(table, sources).keep_if(|row| row.path.starts_with("/"))
-		listed = Text.unique(rows.map(|row| "\t\t{ path: ${Text.roc_string(row.path)}, file: ${Text.roc_string(row.file)} },"))
+		listed = Text.unique(
+			Routes.route_list(table, sources).join_map(
+				|row|
+					match Routes.row_path_of(row.path) {
+						Some(path) => ["\t\t{ path: ${Text.roc_string(path)}, file: ${Text.roc_string(row.file)} },"]
+						None => []
+					},
+			),
+		)
 		trees = Str.join_with(table.mounts.map(|mount| ".concat(${Routes.tree_dir(mount)}Routes.claims)"), "")
 		[
 			"\t## The app's paths, each with the file that answers it: what the server checks plugins' files",
@@ -4511,7 +4535,7 @@ Routes := [].{
 			|at| {
 				page_rows =
 					match at.page {
-						Some(page) => [{ method: Method(Get), path: at.path, file: "routes/${page.file}", middleware: Routes.chain_said(table, sources, page.dirs), side: Client }]
+						Some(page) => [{ method: Method(Get), path: Path(at.path), file: "routes/${page.file}", middleware: Routes.chain_said(table, sources, page.dirs), side: Client }]
 						None => []
 					}
 				server_rows =
@@ -4520,7 +4544,7 @@ Routes := [].{
 							defs = Routes.defs_of(sources, server.file)
 							file = "routes/${server.file}"
 							middleware = Routes.chain_said(table, sources, server.dirs)
-							row = |method| { method, path: at.path, file, middleware, side: Server }
+							row = |method| { method, path: Path(at.path), file, middleware, side: Server }
 							methods = defs.methods.map(|method| row(Method(method)))
 							responds = if (defs.respond) [row(Any)] else []
 							channels =
@@ -4536,7 +4560,7 @@ Routes := [].{
 			},
 		)
 		match table.error {
-			Some(error) => rows.append({ method: Any, path: "(anything else)", file: "routes/${error.file}", middleware: Routes.chain_said(table, sources, []), side: Client })
+			Some(error) => rows.append({ method: Any, path: Else([]), file: "routes/${error.file}", middleware: Routes.chain_said(table, sources, []), side: Client })
 			None => rows
 		}
 	}
@@ -4554,7 +4578,11 @@ Routes := [].{
 						(Some(outer), None) => Some(outer)
 						(None, inner) => inner
 					}
-				path = if (row.path == "(anything else)") "(anything else under /${Str.join_with(tree.mount.parts, "/")})" else row.path
+				path =
+					match row.path {
+						Path(_) => row.path
+						Else(_) => Else(tree.mount.parts)
+					}
 				{ ..row, path, file: row.file.replace_first("routes/", "${shown}/"), middleware }
 			},
 		)
@@ -4603,7 +4631,7 @@ Routes := [].{
 	unrouted : Str -> Str
 	unrouted = |sentence| {
 		bytes = sentence.to_utf8()
-		verbs = ["GET", "POST", "PUT", "PATCH", "DELETE", "EVENTS", "CHANNEL"]
+		verbs = Routes.answerable.append(Channel).map(|handled| Routes.row_method(Method(handled)))
 		routed = verbs.any(|verb| sentence.starts_with("${verb} /"))
 		if !routed {
 			return sentence
@@ -4644,7 +4672,8 @@ Routes := [].{
 		sources = $sources
 		every = Routes.route_list(table, sources).concat(trees.join_map(|tree| Routes.tree_rows(table, sources, tree, Fs.relative(dir, tree.routes))))
 		# The paths in order, then what answers anything else (the app's error page, and each tree's).
-		listed = every.keep_if(|row| row.path.starts_with("/")).sort_with(|a, b| Text.order(a.path, b.path)).concat(every.drop_if(|row| row.path.starts_with("/")))
+		pathed = |row| Routes.row_path_of(row.path) != None
+		listed = every.keep_if(pathed).sort_with(|a, b| Text.order(Routes.row_path(a.path), Routes.row_path(b.path))).concat(every.drop_if(pathed))
 		kept = listed.keep_if(
 			|row|
 				match (shown, row.side) {
@@ -4654,7 +4683,7 @@ Routes := [].{
 				},
 		)
 		# No file: a route's path says it (a group's middleware is in its chain).
-		rows = kept.map(|row| [Routes.row_method(row.method), row.path, if (row.middleware == None) "-" else Routes.or_empty(row.middleware)])
+		rows = kept.map(|row| [Routes.row_method(row.method), Routes.row_path(row.path), if (row.middleware == None) "-" else Routes.or_empty(row.middleware)])
 		header = ["METHOD", "PATH", "MIDDLEWARE (outermost first)"]
 		widths = header.map_with_index(|title, i| rows.fold(Text.length(title), |widest, row| if (Text.length(row.get(i) ?? "") > widest) Text.length(row.get(i) ?? "") else widest))
 		lines = [header].concat(rows).map(|row| Text.trim_end(Str.join_with(row.map_with_index(|cell, i| if (i + 1 == row.len()) cell else Text.pad_end(cell, widths.get(i) ?? 0)), "  ")))
@@ -4705,47 +4734,81 @@ Routes := [].{
 			_ => Bool.True
 		}
 
-	defs_from : Value -> Defs
+	## A method's or a channel's name in `rocx internal`'s JSON (`get!`), refused when rocx doesn't
+	## know it.
+	handled_from : Str -> Try(Handled, [Failed(Value), Unknown(Str)])
+	handled_from = |name|
+		match Routes.handled_of(name) {
+			Ok(handled) => Ok(handled)
+			Err(Unknown) => Err(Failed(Value.problem("rocx internal: a method rocx doesn't know: ${name}")))
+		}
+
+	## A route file's definitions, from the JSON `defs_value` wrote: refused when it names a method
+	## rocx doesn't know, or a channel among its methods (a channel is `channel`).
+	defs_from : Value -> Try(Defs, [Failed(Value), Unknown(Str)])
 	defs_from = |value| {
 		channel = Value.field(value, "channel")
-		{
+		var $methods = []
+		for each in Value.items(Value.field(value, "methods")) {
+			method = Routes.handled_from(Value.str(each))?
+			if method == Channel {
+				return Err(Failed(Value.problem("rocx internal: a route's methods don't hold channel!: its channel is `channel`")))
+			}
+			$methods = $methods.append(method)
+		}
+		var $docs = []
+		for each in Value.fields(Value.field(value, "docs")) {
+			$docs = $docs.append({ key: Routes.handled_from(each.key)?, value: Value.str(each.value) })
+		}
+		var $handlers = []
+		for each in Value.fields(Value.field(value, "handlers")) {
+			given = each.value
+			types =
+				if Routes.truthy(Value.field(given, "unannotated")) {
+					Unannotated
+				} else if Routes.truthy(Value.field(given, "defined")) {
+					Defined(Value.items(Value.field(given, "defined")).map(Value.str))
+				} else if Routes.truthy(Value.field(given, "unreadable")) {
+					Unreadable(Value.str(Value.field(given, "unreadable")))
+				} else {
+					Typed({ body: Value.str_or(Value.field(given, "body"), ""), answer: Value.str_or(Value.field(given, "answer"), "{}"), params: Value.str_or(Value.field(given, "params"), "") })
+				}
+			$handlers = $handlers.append({ method: Routes.handled_from(each.key)?, line: Routes.count_of(Value.field(given, "line")), types })
+		}
+		var $bodies = []
+		for each in Value.fields(Value.field(value, "bodies")) {
+			$bodies = $bodies.append({ method: Routes.handled_from(each.key)?, rules: Value.str(Value.field(each.value, "rules")), line: Routes.count_of(Value.field(each.value, "line")) })
+		}
+		Ok({
 			view: Routes.maybe_text(Value.field(value, "view")),
 			meta: Routes.truthy(Value.field(value, "meta")),
-			methods: Value.items(Value.field(value, "methods")).keep_oks(|each| Routes.handled_of(Value.str(each))),
+			methods: $methods,
 			middleware: Routes.maybe_text(Value.field(value, "middleware")),
-			docs: Value.fields(Value.field(value, "docs")).keep_oks(|each| Routes.handled_of(each.key).map_ok(|method| { key: method, value: Value.str(each.value) })),
+			docs: $docs,
 			respond: Routes.truthy(Value.field(value, "respond")),
 			channel: if (Routes.truthy(channel)) Some(Value.items(Value.field(channel, "hooks")).map(Value.str)) else None,
 			hooks: Value.items(Value.field(value, "hooks")).map(Value.str),
-			handlers: Value.fields(Value.field(value, "handlers")).keep_oks(
-				|each| {
-					given = each.value
-					types =
-						if Routes.truthy(Value.field(given, "unannotated")) {
-							Unannotated
-						} else if Routes.truthy(Value.field(given, "defined")) {
-							Defined(Value.items(Value.field(given, "defined")).map(Value.str))
-						} else if Routes.truthy(Value.field(given, "unreadable")) {
-							Unreadable(Value.str(Value.field(given, "unreadable")))
-						} else {
-							Typed({ body: Value.str_or(Value.field(given, "body"), ""), answer: Value.str_or(Value.field(given, "answer"), "{}"), params: Value.str_or(Value.field(given, "params"), "") })
-						}
-					Routes.handled_of(each.key).map_ok(|method| { method, line: Routes.count_of(Value.field(given, "line")), types })
-				},
-			),
+			handlers: $handlers,
 			imported: Value.items(Value.field(value, "imports")).map(Value.str),
 			meta_fields: if (Routes.truthy(Value.field(value, "metaFields"))) Some(Value.items(Value.field(value, "metaFields")).map(Value.str)) else None,
 			takes_meta: Routes.truthy(Value.field(value, "takesMeta")),
-			bodies: Value.fields(Value.field(value, "bodies")).keep_oks(|each| Routes.handled_of(each.key).map_ok(|method| { method, rules: Value.str(Value.field(each.value, "rules")), line: Routes.count_of(Value.field(each.value, "line")) })),
+			bodies: $bodies,
 			params: match Value.field(value, "params") {
 				Object(_) as given => Some({ text: Value.str(Value.field(given, "text")), line: Routes.count_of(Value.field(given, "line")) })
 				_ => None
 			},
-		}
+		})
 	}
 
-	sources_from : Value -> List(Source)
-	sources_from = |value| Value.fields(value).map(|each| { file: each.key, defs: Routes.defs_from(each.value) })
+	## The route files' definitions, by file, from the JSON (`defs_from`'s each).
+	sources_from : Value -> Try(List(Source), [Failed(Value), Unknown(Str)])
+	sources_from = |value| {
+		var $sources = []
+		for each in Value.fields(value) {
+			$sources = $sources.append({ file: each.key, defs: Routes.defs_from(each.value)? })
+		}
+		Ok($sources)
+	}
 
 	count_of : Value -> U64
 	count_of = |value| Value.int_or(value, 0).to_u64_wrap()
@@ -4898,7 +4961,7 @@ Routes := [].{
 			Server => "server"
 			Client => "client"
 		}
-		Object([{ key: "method", value: Text(Routes.row_method(row.method)) }, { key: "path", value: Text(row.path) }, { key: "file", value: Text(row.file) }, { key: "middleware", value: Value.text_or_null(row.middleware) }, { key: "side", value: Text(side) }])
+		Object([{ key: "method", value: Text(Routes.row_method(row.method)) }, { key: "path", value: Text(Routes.row_path(row.path)) }, { key: "file", value: Text(row.file) }, { key: "middleware", value: Value.text_or_null(row.middleware) }, { key: "side", value: Text(side) }])
 	}
 
 	## `rocx internal`'s calls of this module's functions (rocx-cli/rocx.mjs names them), by name.
@@ -4924,15 +4987,15 @@ Routes := [].{
 			}
 			"viewProblems" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Value.strs(Routes.view_problems(table, Routes.sources_from(arg(1))).map(Routes.problem_text)))
+				Ok(Value.strs(Routes.view_problems(table, Routes.sources_from(arg(1))?).map(Routes.problem_text)))
 			}
 			"metaProblems" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Value.strs(Routes.meta_problems(table, Routes.sources_from(arg(1))).map(Routes.problem_text)))
+				Ok(Value.strs(Routes.meta_problems(table, Routes.sources_from(arg(1))?).map(Routes.problem_text)))
 			}
 			"middlewareProblems" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Value.strs(Routes.middleware_problems(table, Routes.sources_from(arg(1))).map(Routes.problem_text)))
+				Ok(Value.strs(Routes.middleware_problems(table, Routes.sources_from(arg(1))?).map(Routes.problem_text)))
 			}
 			"idleMiddlewares" => {
 				table = Routes.table_from(arg(0))?
@@ -4945,31 +5008,31 @@ Routes := [].{
 						Array(list) => Some(list.map(Routes.placed_from))
 						_ => None
 					}
-				Ok(Text(Routes.routes_module(table, Routes.sources_from(option("sources")), stories, Value.bool_or(option("asked"), Bool.False))))
+				Ok(Text(Routes.routes_module(table, Routes.sources_from(option("sources"))?, stories, Value.bool_or(option("asked"), Bool.False))))
 			}
 			"apiModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.api_module(table, Routes.sources_from(option("sources")), { client: Value.bool_or(option("client"), Bool.False), tags: Value.items(option("tags")).map(Value.str), title: Value.str_or(option("title"), "app"), openapi: Value.str_or(option("openapi"), "") })))
+				Ok(Text(Routes.api_module(table, Routes.sources_from(option("sources"))?, { client: Value.bool_or(option("client"), Bool.False), tags: Value.items(option("tags")).map(Value.str), title: Value.str_or(option("title"), "app"), openapi: Value.str_or(option("openapi"), "") })))
 			}
 			"handlersModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.handlers_module(table, Routes.sources_from(option("sources")))))
+				Ok(Text(Routes.handlers_module(table, Routes.sources_from(option("sources"))?)))
 			}
 			"contractProblems" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Value.strs(Routes.contract_problems(table, Routes.sources_from(arg(1))).map(Routes.problem_text)))
+				Ok(Value.strs(Routes.contract_problems(table, Routes.sources_from(arg(1))?).map(Routes.problem_text)))
 			}
 			"pathsModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.paths_module(table, Routes.sources_from(option("sources")))))
+				Ok(Text(Routes.paths_module(table, Routes.sources_from(option("sources"))?)))
 			}
 			"rootModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.root_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), Routes.told_from(arg(1)))))
+				Ok(Text(Routes.root_module(table, Routes.sources_from(option("sources"))?, Value.items(option("stories")).map(Routes.placed_from), Routes.told_from(arg(1)))))
 			}
 			"pagedModule" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Text(Routes.paged_module(table, Routes.sources_from(option("sources")), Value.items(option("stories")).map(Routes.placed_from), Routes.told_from(arg(1)))))
+				Ok(Text(Routes.paged_module(table, Routes.sources_from(option("sources"))?, Value.items(option("stories")).map(Routes.placed_from), Routes.told_from(arg(1)))))
 			}
 			"pagedMainModule" => {
 				input = arg(0)
@@ -4996,7 +5059,7 @@ Routes := [].{
 			}
 			"routeList" => {
 				table = Routes.table_from(arg(0))?
-				Ok(Array(Routes.route_list(table, Routes.sources_from(arg(1))).map(Routes.row_value)))
+				Ok(Array(Routes.route_list(table, Routes.sources_from(arg(1))?).map(Routes.row_value)))
 			}
 			"routesTable" => {
 				shown =
@@ -5023,6 +5086,28 @@ expect Routes.method_tag(Delete) == "Delete" and Routes.method_tag(Events) == "G
 expect Routes.verb_of(Events) == "GET" and Routes.row_method(Method(Events)) == "EVENTS" and Routes.row_method(Any) == "*"
 expect Routes.answerable.append(Channel).all(|handled| Routes.handled_of(Routes.handled_name(handled)) == Ok(handled))
 expect Routes.handled_of("view!") == Err(Unknown)
+# `rocx internal`'s definitions: a method's name it doesn't know, or a channel among the methods, is
+# refused, not dropped.
+expect
+	match Routes.defs_from(Object([{ key: "methods", value: Value.strs(["get!", "post!"]) }, { key: "docs", value: Object([{ key: "get!", value: Text("Lists them.") }]) }])) {
+		Ok(defs) => defs.methods == [Get, Post] and defs.docs == [{ key: Get, value: "Lists them." }]
+		Err(_) => Bool.False
+	}
+expect
+	match Routes.defs_from(Object([{ key: "methods", value: Value.strs(["get!", "gett!"]) }])) {
+		Err(Failed(problem)) => Value.encode(problem).contains("a method rocx doesn't know: gett!")
+		_ => Bool.False
+	}
+expect
+	match Routes.defs_from(Object([{ key: "methods", value: Value.strs(["channel!"]) }])) {
+		Err(Failed(problem)) => Value.encode(problem).contains("don't hold channel!")
+		_ => Bool.False
+	}
+expect
+	match Routes.sources_from(Object([{ key: "x/+server.roc", value: Object([{ key: "bodies", value: Object([{ key: "head!", value: Object([]) }]) }]) }])) {
+		Err(Failed(problem)) => Value.encode(problem).contains("head!")
+		_ => Bool.False
+	}
 expect [Page, Layout, Error, Server, Middleware, Mount].all(|kind| Routes.route_kind("+${Routes.kind_name(kind)}.roc") == Ok(kind))
 expect Routes.definitions("import pf.Html\n\nParams : { id : I64 }\n\nview! = |_| x\n").params == Some({ text: "{ id : I64 }", line: 3 })
 expect Routes.summary("GET /hello: a greeting, as JSON.") == "A greeting, as JSON."

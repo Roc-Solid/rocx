@@ -680,7 +680,7 @@ Build := [].{
 				.concat([{ name: "Paths", content: Routes.paths_module(table, sources) }, { name: "Styles", content: Build.styles_module(css, sheet) }])
 				.concat(api)
 				.concat(root_page)
-				.concat([{ name: Build.app_module_name, content: Routes.app_module({ jobs: made.found.jobs.jobs, actors: made.found.actors.actors, tests: made.found.tests.tests, migrations: made.inputs.migrations, openapi: Build.openapi_link(Routes.route_list(table, sources).map(|row| row.path)), jobs_package: made.found.jobs_package, middleware: Routes.root_middleware(table), stories: !stories_page.is_empty(), story_tests: story_tests }) }])
+				.concat([{ name: Build.app_module_name, content: Routes.app_module({ jobs: made.found.jobs.jobs, actors: made.found.actors.actors, tests: made.found.tests.tests, migrations: made.inputs.migrations, openapi: Build.openapi_link(Routes.route_list(table, sources).map(|row| Routes.row_path(row.path))), jobs_package: made.found.jobs_package, middleware: Routes.root_middleware(table), stories: !stories_page.is_empty(), story_tests: story_tests }) }])
 		api_browser = if (endpoints and made.client) [{ key: Fs.join([dir, Build.generated, "Api.rocx"]), value: Routes.api_module(table, sources, { client: Bool.True, tags: [], title: "app", openapi: "" }) }] else []
 		# Each tree's own modules (D-167), under Generated/<Tree>/: its Routes, its Root (its pages in its
 		# own root layout, built with the app's build id), its Api and Handlers, its Paths, and where it is

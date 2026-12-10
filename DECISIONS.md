@@ -2069,7 +2069,8 @@ that nests would break.
 
 ## D-037 Generated/Api is the app's contract; the router owns the handlers
 
-**Status.** Current (2026-11-22).
+**Status.** Changed by D-259 (2026-12-10: an endpoint's method is an `Endpoint.Method` tag,
+`Endpoint.remote(Get, url)`).
 
 **Context.** `Generated/Api.roc` was what an endpoint *is* and what *runs* it at once: each entry
 was `Endpoint.local(method, url, handler)`, so Api imported every route's `+server.roc` module.
@@ -17605,7 +17606,8 @@ modes, is byte for byte what it was.
 
 ## D-256 The platforms hold a closed set as a union, not as text
 
-**Status.** Current (2026-12-10).
+**Status.** Changed by D-259 (2026-12-10: `Endpoint.channel_asked` reads `x-rocx-channel` once
+into a union).
 
 **Context.** AGENTS.md's rule, match on unions and not on strings, swept over the platforms and
 their hosts, as D-251 did over the packages. A plugin's early path named its method as text
@@ -17999,13 +18001,16 @@ packages. An endpoint's method was text: Generated/Api wrote `Endpoint.remote("G
 into a `Server.Method` for a refusal, and wrote it into messages. `Routes.claims`, the route table
 rocx hands the server, named a method as text the platform never read. `Endpoint.channel_asked`
 answered `"open"`, `"check"`, `"receive"`, `"close"` or `""`, which the generated routes and
-examples/quiz compared. packages/posthog read the `x-rocx-navigate` header's `"1"` and `"preload"`
-itself. `Storage.LinkOpts.method` was text, upper-cased and signed. In rocx-cli, `rocx check
---sql`'s engine (the server's answer, and `--engine`) and the build's target (`uname`, and
-`--target`) travelled as text and were matched later; so were a host's cargo features
-(`"postgres"`, `"turso"`, `"images"`, `"wasm"`), a route file's kind (`"page"`, `"server"`, …), a
-`+server.roc`'s handlers by name (`"get!"`, `"events!"`, `"channel!"`), `rocx routes`' rows
-(`"GET"`, `"EVENTS"`, `"*"`) and the transpiler's spans of a `.rocx` file (`"markup"`, `"code"`, …).
+examples/quiz compared, and the host wrote its side of that set as string literals. packages/posthog
+read the `x-rocx-navigate` header's `"1"` and `"preload"` itself. `Storage.LinkOpts.method` was
+text, upper-cased and signed. In rocx-cli, `rocx check --sql`'s engine (the server's answer, and
+`--engine`) and the build's target (`uname`, and `--target`) travelled as text and were matched
+later, and `uname` was read twice with opposite guesses for a machine neither knew (an x86_64 one
+for `rocx build`, an arm64 one for `--image`); so were a host's cargo features (`"postgres"`,
+`"turso"`, `"images"`, `"wasm"`), a route file's kind (`"page"`, `"server"`, …), a `+server.roc`'s
+handlers by name (`"get!"`, `"events!"`, `"channel!"`), `rocx routes`' rows (`"GET"`, `"EVENTS"`,
+`"*"`, and the error page's `"(anything else)"`) and the transpiler's spans of a `.rocx` file
+(`"markup"`, `"code"`, …).
 
 **Options.**
 
@@ -18015,60 +18020,108 @@ itself. `Storage.LinkOpts.method` was text, upper-cased and signed. In rocx-cli,
    shout = Endpoint.local(Post, "/shout", handler)
    news = Endpoint.local(Channel, "/news", check)
    ```
-   (b) a `Server.Method`, and a channel's endpoint made apart (`Endpoint.local_channel(url, …)`):
-   a second constructor for every kind, and `Other("CHANNEL")` where a method is asked for anyway;
+   (b) a `Server.Method`, and a channel's endpoint made apart: a second constructor for every kind,
+   and `Other("CHANNEL")` where a method is asked for anyway:
+   ```roc
+   shout = Endpoint.local(Post, "/shout", handler)
+   news = Endpoint.local_channel("/news", check)
+   ```
    (c) a `Server.Method` with `Other("CHANNEL")` for a channel: text again, inside a tag.
-2. What the host asks of a channel's route: (a) `[Open, Check, Receive, Close, None]`, `None` for
-   any other request; (b) `Try([Open, Check, Receive, Close], [NotAsked])`.
-3. A request's navigation: (a) `Server.navigation(request) : [Load, InPlace, Preload]`, read from
-   the header where it is asked; (b) a field of `Server.Request`, read for every request.
-4. `Routes.claims`' method: (a) gone, as nothing reads it; (b) a `Server.Method`.
-5. A signed link's method: (a) `[Get, Put]`, the two a link is for; (b) a `Server.Method`, which
-   would take `Delete` and refuse it at run time.
+   ```roc
+   news = Endpoint.local(Other("CHANNEL"), "/news", check)
+   ```
+2. What the host asks of a channel's route:
+   ```roc
+   # (a) one union, None for any other request
+   channel_asked : Server.Request -> [Open, Check, Receive, Close, None]
+   # (b) the four, and a request that isn't the host's apart
+   channel_asked : Server.Request -> Try([Open, Check, Receive, Close], [NotAsked])
+   # (c) as (a), the fifth named NotAsked, which a `match` can't read as `[Some, None]`'s None
+   channel_asked : Server.Request -> [Open, Check, Receive, Close, NotAsked]
+   ```
+3. Why a page is asked for, named as Solid Router names a route's preload `intent` (`"initial" |
+   "native" | "navigate" | "preload"`, solid-router's `src/types.ts`), as AGENTS.md asks:
+   ```roc
+   # (a) a function, reading the header where it is asked
+   counted = Server.intent(request) != Preload
+   # (b) a field of every request, read as the host hands it over
+   counted = request.intent != Preload
+   ```
+4. `Routes.claims`' method:
+   ```roc
+   # (a) gone: nothing reads it
+   claims : List({ path : Str, file : Str })
+   # (b) a Server.Method
+   claims : List({ method : Server.Method, path : Str, file : Str })
+   ```
+5. A signed link's method:
+   ```roc
+   # (a) the two a link is for
+   Storage.signed_url!(bucket, key, { method: Put, expires_s: 600 })   # method : [Get, Put]
+   # (b) a Server.Method, which a file: or memory: bucket would refuse for Delete at run time
+   Storage.signed_url!(bucket, key, { method: Delete, expires_s: 600 })
+   ```
 
-**Choice.** 1a, 2a, 3a, 4a, 5a.
+**Choice.** 1a, 2a, 3a, 4a, 5a. 2a's `None` against 2c's `NotAsked` is the maintainer's to choose;
+the code says `None`.
 
 **API.**
 
 ```roc
 Endpoint.Method : [Get, Post, Put, Patch, Delete, Channel]
-Endpoint.method_name : Endpoint.Method -> Str          # GET … DELETE, CHANNEL: a message's
 Endpoint.local, local_json : Endpoint.Method, Str, (…) -> Endpoint(context, arg, result)
 Endpoint.remote : Endpoint.Method, Str -> Endpoint(context, arg, result)
 Endpoint.to_request! : … => { method : Server.Method, url : Str, headers : …, body : Str }
 Endpoint.channel_asked : Server.Request -> [Open, Check, Receive, Close, None]
-Server.navigation : Server.Request -> [Load, InPlace, Preload]
+Server.intent : Server.Request -> [Initial, Navigate, Preload]
 Storage.LinkOpts := { method : [Get, Put], expires_s : U64, at : Str ?? "/_storage" }
 program.routes : List({ path : Str, file : Str })       # Routes.claims, a path once
 ```
 
 - Generated/Api writes `Endpoint.remote(Get, url)`, `Channel` for a channel's (an `events!` is a
   `Get`); Generated/Routes asks `Endpoint.channel_asked(request) != None` and Generated/App
-  `== Close`. The generated modules' public names are as they were.
+  `== Close`. The generated modules' public names are as they were. An endpoint's method is
+  written as text only in a message (Endpoint.roc's own `method_text`, through
+  `Server.method_name`).
 - `to_request!`'s request has a `Server.Method` (a channel's would be `Other("CHANNEL")`, but a
   channel is subscribed to, never sent), which `Test.send!` hands on and the browser's fetch and
   submission write as text where they leave for the host.
-- `Server.navigation` reads `x-rocx-navigate`: `1` is `InPlace`, `preload` `Preload`, anything else
-  (none, or a value nobody sends) `Load`. packages/posthog counts a page view by it.
+- `Server.intent` reads `x-rocx-navigate`: `1` is `Navigate`, `preload` `Preload`, anything else
+  (none, or a value nobody sends) `Initial`. Solid's `native` (back and forward) has no case: the
+  router's request for a page says `1` whichever way it navigates, so the header can't tell it.
+  packages/posthog counts a page view by it.
 - `channel_asked` reads the host's `x-rocx-channel` once; a value the host doesn't send is `None`
-  (the host drops the header from every request it is sent, so only it asks).
+  (the host drops the header from every request it is sent, so only it asks). A channel's check
+  sees `Open`, `Check` and `Receive`: the generated routes hand `Close` to the route's `on_close!`.
+  The host's side is one enum (server/host's `channels::Asks`), each case with its header's value
+  and its method, so the two sides are the same four words.
 - A signed link's method is written as text (`GET`, `PUT`) only where the link is signed: S3's
   presigned URL, and a `file:` or `memory:` bucket's link and its signature.
 - In rocx-cli each set becomes a union where its text arrives: `Sql.Engine` (`[Sqlite, Turso,
-  Postgres, Other(Str)]`, from the server's answer to `--describe-sql`; `--engine` is `[Own,
-  Sqlite, Turso]`), `Hosts.Target` (from `--target` and `uname`), `Hosts.Feature` (`[Postgres,
-  Turso, Images, Wasm]`, from the app's `database:` and `self-build --engines`), `Routes.Kind`
-  (from a route file's name), `Routes.Handled` (`[Get, Post, Put, Patch, Delete, Events,
-  Channel]`, from a route file's definitions), a row's method (`[Method(Handled), Any]`) and
-  `Transpile.Span`'s kind (`[Markup, Style, Story, Variant, Code]`). Each is written as text where it
-  leaves: a cargo feature, a target's directory and `roc --target`, a definition's name in the code
-  rocx writes, `rocx routes`' column, and `rocx internal`'s JSON.
+  Postgres, Other(Str)]`, read once with the rest of the server's answer to `--describe-sql`, a
+  `Sql.Described`; `--engine` is `[Own, Sqlite, Turso]`, and another word is refused with what it
+  takes), `Hosts.Target` (from `--target`, and from `uname -sm` by `Hosts.target_of_uname`, whose
+  `Unsupported(said)` stops a command on another system or processor with what it is, where it
+  built for x86_64 before; `--image`'s Linux target is `Hosts.linux_of` of it), `Hosts.Feature`
+  (`[Postgres, Turso, Images, Wasm]`, `Hosts.all_features`, from the app's `database:` and
+  `self-build --engines`, which refuses another word with exit 2, as `--target` does),
+  `Routes.Kind` (from a route file's name; `rocx site`'s route tree says each kind, a mount's
+  too), `Routes.Handled` (`[Get, Post, Put, Patch, Delete, Events, Channel]`, from a route file's
+  definitions; `rocx internal` refuses a name it doesn't know, and a channel among a route's
+  methods, rather than drop it), a row's method (`[Method(Handled), Any]`) and path (`[Path(Str),
+  Else(List(Str))]`: the error page's, under a mounted tree's folders when it is the tree's) and
+  `Transpile.Span`'s kind (`[Markup, Style, Story, Variant, Code]`). Each is written as text where
+  it leaves: a cargo feature, a target's directory and `roc --target`, a definition's name in the
+  code rocx writes, `rocx routes`' columns, and `rocx internal`'s JSON.
 - `rocx check` says each string an app still gives where a tag goes now, and `rocx check --fix`
   writes the tag (`rocx-cli/Retired.roc`, `tag_findings`): `Endpoint.local`'s, `local_json`'s
-  and `remote`'s method (`"POST"` → `Post`, `"CHANNEL"` → `Channel`; `"OPTIONS"`, no endpoint's,
-  said and not moved), `Endpoint.channel_asked(request)` compared with a string written in place
-  (`== "check"` → `== Check`, `!= ""` → `!= None`), and `Storage.signed_url!`'s `method: "PUT"`
-  (`Put`; a lower-case one too, as it was read).
+  and `remote`'s method (`"POST"` → `Post`, `"CHANNEL"` → `Channel`; `"HEAD"` or `"OPTIONS"`, no
+  endpoint's, said and not moved), `Endpoint.channel_asked(request)` compared with a string
+  written in place (`== "check"` → `== Check`, `!= ""` → `!= None`), and `Storage.signed_url!`'s
+  `method: "PUT"` (`Put`; a lower-case one too, as it was read). Its answer bound to a name and
+  compared or matched with `"open"`, `"check"`, `"receive"` or `"close"` (`asked == "close"`, a
+  `"close" =>` arm), in a module that calls it, is said, not moved: the name may hold something
+  else.
 
 What stays text in rocx-cli, each a boundary read once where it arrives: the `rocx internal`
 dispatch tables (Routes, Transpile, Site, Styles, Stories, Format, Remap, Retired), `rocx lsp`'s
@@ -18084,19 +18137,29 @@ is; nothing matches it.
 is a compile error where it must be handled, and a typo in a string is no longer a silent fall into
 `else`. An app writes a method as it reads one (`request.method == Post`, D-208), and an endpoint's
 is the same tags. A channel stays an endpoint like the others (one constructor, one `url_of`), so
-its method is a tag beside theirs rather than a second constructor.
+its method is a tag beside theirs rather than a second constructor. A request's intent is Solid
+Router's word for it, and a function: one package reads it, so it isn't worth a field on every
+request.
 
 **Costs.** An app that made an endpoint by hand (`Endpoint.local("POST", …)`), compared
 `channel_asked` with a string, or gave a signed link `method: "PUT"` gets a compile error, and
-`rocx check`'s message with its fix. A middleware that read `x-rocx-navigate` itself still works;
-`Server.navigation` is the one way now. The server's start-up check of plugins' files against the
-app's routes no longer knows a route's method, which it never used.
+`rocx check`'s message with its fix. One that read `to_request!`'s method as text gets a type
+error, with no rule: it is a `Server.Method` now (`Server.method_name` writes it). A middleware
+that read `x-rocx-navigate` itself still works; `Server.intent` is the platform's way. A signed
+link can't be made for a method other than GET or PUT, which S3 would have signed while the method
+was text (TODO.md has it, if a DELETE link is wanted). The server's start-up check of plugins'
+files against the app's routes no longer knows a route's method, which it never used. rocx on a
+machine `uname -sm` doesn't name as a Mac or a Linux, arm64 or x86_64, refuses to build where it
+guessed x86_64 before, and `self-build --engines` with a word it doesn't take exits 2, not 1.
 
 **Reversible.** Yes, each part on its own.
 
-**Tested.** The platform's expects (`roc test site/main.roc`, `just test-rocx`): `Server.navigation`,
+**Tested.** The platform's expects (`roc test site/main.roc`, `just test-rocx`): `Server.intent`,
 the endpoint's requests with tags; rocx-cli's (`roc test rocx-cli/main.roc`): the new rules and
-their fixes, `Hosts`' targets and features, `Routes`' handled names and kinds, `BuildArgs`'
-targets; the generated modules as recorded (`just corpus --check`) and test/routes.test.mjs;
-server/test's channel, storage and plugin tests (`just test-server`); the web platform's pages
-(`just test-web`); examples/quiz; `just examples-release`; `just check`.
+their fixes (a `.rocx` module's too, and the bound and unspaced forms), `Hosts`' targets, `uname`'s
+answers and features, `Routes`' handled names and kinds and `rocx internal`'s refusals,
+`BuildArgs`' targets, `CheckSql`'s `--engine`, `Release.engines_said`; test/check-sql.test.mjs's
+`--engine postgres`; the generated modules as recorded (`just corpus --check`) and
+test/routes.test.mjs; server/test's channel, storage and plugin tests (`just test-server`); the
+server host's cargo tests and `just lint-rust`; the web platform's pages (`just test-web`,
+`just conformance --check`); examples/quiz; `just examples-release`; `just check`.

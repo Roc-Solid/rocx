@@ -450,6 +450,10 @@ and what is parked, with why.
   not on strings"; D-259 left it): `S3.roc`'s `Exchange` holds `method: "PUT"`, which `method_of`
   matches into an `Http.Method` for `Http.fetch!` and writes into the request SigV4 signs. It could
   hold an `Http.Method`, written as text only where SigV4 signs it. Nothing an app writes changes.
+- **packages/storage: a signed link for another method, if one is wanted** (D-259): a signed
+  link's method is `[Get, Put]` now, so an S3 link that deletes (or one for HEAD), which
+  `S3.signed_url!` signed while it took text, can't be made. A `Delete` case would need the
+  `file:` and `memory:` buckets' links to answer it too.
 - **What D-249 left:** a form with a `.map` or `.try_map` isn't written back (`Err(OneWay)`), so
   a typed call to its endpoint goes as JSON and the log says why: a codec as zod's (`z.codec`), a
   field's way back given beside its way in, would write it. A renamed field inside a record of the record (a form of its

@@ -1038,7 +1038,7 @@ Dev := [].{
 	phone_build! : Phone, Str, Tools => Try({}, [Failed(Str)])
 	phone_build! = |phone, client_main, tools| {
 		archive = Fs.join([phone.work, "app.a"])
-		Dev.roc_build!(tools, ["--target=arm64musl", "--opt=dev", "--output=${archive}", client_main], "the phone's build")?
+		Dev.roc_build!(tools, ["--target=${Hosts.target_name(Arm64Musl)}", "--opt=dev", "--output=${archive}", client_main], "the phone's build")?
 		stub = Fs.join([phone.work, "stub", "libhost.so"])
 		if !File.exists!(stub) {
 			source = Fs.join([phone.work, "stub", "stub.c"])
@@ -1345,7 +1345,7 @@ Dev := [].{
 	tools! : Str => Try(Tools, [Failed(Str)])
 	tools! = |rocx| {
 		Hosts.sync_shared!(rocx)
-		Ok({ rocx, roc: Hosts.roc!(rocx)?, zig: Hosts.zig!(rocx), target: Hosts.native_target!() })
+		Ok({ rocx, roc: Hosts.roc!(rocx)?, zig: Hosts.zig!(rocx), target: Hosts.native_target!()? })
 	}
 
 	## `roc build`, its reports pointed into the .rocx files (as `rocx check` does). Roc exits 1 on an

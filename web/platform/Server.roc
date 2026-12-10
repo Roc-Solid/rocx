@@ -558,19 +558,21 @@ Server := [].{
 		}
 	}
 
-	## How a browser asked for a page: `InPlace`, a navigation in place fetching its document (the
-	## router's `x-rocx-navigate: 1`); `Preload`, a prefetch of one (`x-rocx-navigate: preload`); or
-	## `Load`, a load of it, or any other request (an unknown value too, since anyone may send it).
+	## Why a page is asked for, as Solid Router's preload `intent` names it: `Navigate`, a navigation in
+	## place fetching its document (the router's `x-rocx-navigate: 1`, back and forward included);
+	## `Preload`, a prefetch of one (`x-rocx-navigate: preload`); or `Initial`, a load of it, or any
+	## other request (an unknown value too, since anyone may send it). Solid's `native` (back and
+	## forward) has no case of its own: the router's request for it says `1` as any navigation's does.
 	##
 	## ```roc
-	## counted = Server.navigation(request) != Preload
+	## counted = Server.intent(request) != Preload
 	## ```
-	navigation : Request -> [Load, InPlace, Preload]
-	navigation = |asked|
+	intent : Request -> [Initial, Navigate, Preload]
+	intent = |asked|
 		match Server.header(asked, "x-rocx-navigate") {
-			Ok("1") => InPlace
+			Ok("1") => Navigate
 			Ok("preload") => Preload
-			Ok(_) | Err(_) => Load
+			Ok(_) | Err(_) => Initial
 		}
 
 	## The value of the cookie `wanted`, `%XX` decoded, if the request has it.
@@ -971,7 +973,7 @@ expect {
 expect Server.multipart(Server.from_http("POST", "/photos", "content-type: application/x-www-form-urlencoded", "a=1".to_utf8())) == Err(NotMultipart)
 expect boundary_of("Multipart/Form-Data; boundary=\"a b\"") == Ok("a b")
 
-expect Server.navigation(Server.from_host("/posts", "x-rocx-navigate: 1")) == InPlace
-expect Server.navigation(Server.from_host("/posts", "X-Rocx-Navigate: preload")) == Preload
-expect Server.navigation(Server.from_host("/posts", "x-rocx-navigate: 2")) == Load
-expect Server.navigation(Server.from_host("/posts", "")) == Load
+expect Server.intent(Server.from_host("/posts", "x-rocx-navigate: 1")) == Navigate
+expect Server.intent(Server.from_host("/posts", "X-Rocx-Navigate: preload")) == Preload
+expect Server.intent(Server.from_host("/posts", "x-rocx-navigate: 2")) == Initial
+expect Server.intent(Server.from_host("/posts", "")) == Initial

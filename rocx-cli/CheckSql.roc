@@ -34,6 +34,19 @@ CheckSql := [].{
 	usage : Str
 	usage = "usage: rocx check --sql [dir] [--engine sqlite|turso] [--verbose] [-- server options…]"
 
+	## The engine `--engine` names (`sqlite`, `turso`): the check's own file of it, whatever the app's.
+	engine_of : Str -> Try([Own, Sqlite, Turso], [Unknown])
+	engine_of = |given|
+		match given {
+			"sqlite" => Ok(Sqlite)
+			"turso" => Ok(Turso)
+			_ => Err(Unknown)
+		}
+
+	## What `--engine` says of a word it doesn't take (`given`; none when it was last).
+	engine_refused : Str -> Str
+	engine_refused = |given| "rocx check --sql --engine: sqlite or turso (SQLite asked about a Turso app, or Turso about a SQLite app)${if (given.is_empty()) "" else ", not ${given}"}; without it, the app's own database is asked"
+
 	## The directories of an app the check app's copy leaves out: output, data, tests.
 	left_out : List(Str)
 	left_out = ["build", "dist", "data", "test", "node_modules", ".git"]
@@ -66,11 +79,16 @@ CheckSql := [].{
 		while $i < $own.len() {
 			arg = $own.get($i) ?? ""
 			next = $own.get($i + 1) ?? ""
-			if arg == "--engine" and next == "sqlite" {
-				$engine = Sqlite
-				$i = $i + 2
-			} else if arg == "--engine" and next == "turso" {
-				$engine = Turso
+			if arg == "--engine" {
+				match CheckSql.engine_of(next) {
+					Ok(engine) => {
+						$engine = engine
+					}
+					Err(Unknown) => {
+						_ = Stderr.line!(CheckSql.engine_refused(next))
+						return Err(Exit(2))
+					}
+				}
 				$i = $i + 2
 			} else if arg == "--verbose" {
 				$verbose = Bool.True
@@ -170,7 +188,7 @@ CheckSql := [].{
 			Ok(built) => return Err(Failed("${Text.trim_end(Str.join_with(Build.said!(built, options.cwd), "\n"))}\nrocx build failed"))
 			Err(Failed(message)) => return Err(Failed("Error: ${message}\nrocx build failed"))
 		}
-		target = Hosts.native_target!()
+		target = Hosts.native_target!()?
 		Hosts.server_host!(options.rocx, target)?
 		Fs.make_dirs!(Fs.dirname(output))
 		roc = Hosts.roc!(options.rocx)?
@@ -187,7 +205,7 @@ CheckSql := [].{
 	check! : Str, Str, List(Sql.Found), List(Str), Options => Try(Said, [Failed(Str)])
 	check! = |dir_path, server, found, statements, options| {
 		if statements.is_empty() {
-			return Ok(Sql.report(found, Object([{ key: "statements", value: Array([]) }]), Sql.no_rows, options.verbose))
+			return Ok(Sql.report(found, { engine: Other(""), statements: [] }, Sql.no_rows, options.verbose))
 		}
 		dir = Fs.join([dir_path, "build", "sql"])
 		Fs.make_dirs!(dir)
@@ -214,8 +232,9 @@ CheckSql := [].{
 				Err(BadJson(why)) => return Err(Failed("the app's server's description isn't JSON: ${why}"))
 			}
 		_ = Fs.write!(Fs.join([dir, "described.json"]), CheckSql.pretty(described, 0))
-		rows = CheckSql.check_rows!(dir_path, found, described, options)?
-		Ok(Sql.report(found, described, rows, options.verbose))
+		read = Sql.described_of(described)
+		rows = CheckSql.check_rows!(dir_path, found, read, options)?
+		Ok(Sql.report(found, read, rows, options.verbose))
 	}
 
 	## The rows of `found` (the scan of the app at `app`) checked against `described` (what the
@@ -223,7 +242,7 @@ CheckSql := [].{
 	## a copy of the app's sources, and `roc check` compiles it, each `DbCheck.Rows` checked as it
 	## does; rocx reads what it said. A check app that doesn't compile fails the check (`Sql.rows`'s
 	## `failed`): its rows weren't checked.
-	check_rows! : Str, List(Sql.Found), Value, Options => Try(Sql.Rows, [Failed(Str)])
+	check_rows! : Str, List(Sql.Found), Sql.Described, Options => Try(Sql.Rows, [Failed(Str)])
 	check_rows! = |dir_path, found, described, options| {
 		made = Sql.check_app!(CheckSql.shown(options.cwd, dir_path), found, described, Fs.relative(dir_path, Fs.join([options.rocx, "packages", "dbcheck", "main.roc"])))
 		if made.entries.is_empty() {
@@ -286,3 +305,7 @@ CheckSql := [].{
 expect CheckSql.errors_of("{\"level\":\"info\",\"msg\":\"x\"}\n\nnot json\n{\"level\":\"error\",\"msg\":\"starting failed\",\"error\":\"no table\"}\n{\"level\":\"error\",\"msg\":\"bare\"}\n") == ["not json", "starting failed: no table", "bare"]
 
 expect CheckSql.pretty(Object([{ key: "a", value: Array([Number(1), Object([])]) }, { key: "b", value: Array([]) }]), 0) == "{\n \"a\": [\n  1,\n  {}\n ],\n \"b\": []\n}"
+
+expect CheckSql.engine_of("sqlite") == Ok(Sqlite) and CheckSql.engine_of("turso") == Ok(Turso)
+expect CheckSql.engine_of("postgres") == Err(Unknown) and CheckSql.engine_of("") == Err(Unknown)
+expect CheckSql.engine_refused("postgres").starts_with("rocx check --sql --engine: sqlite or turso (") and CheckSql.engine_refused("postgres").contains(", not postgres; ")

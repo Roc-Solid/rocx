@@ -563,12 +563,16 @@ SiteSources := [].{
 				},
 		)
 		width = sorted.fold(0, |widest, file| if (Text.length(file) > widest) Text.length(file) else widest) + 2
+		# What a file no path names does, by its kind (a page's or an endpoint's is its path, above).
 		role = |file|
-			match file.split_on("/").last() ?? "" {
-				"+layout.rocx" => "around every page"
-				"+error.rocx" => "where no page is"
-				"+middleware.roc" => if (file == "+middleware.roc") "around every request" else "around every route in it and below it"
-				_ => "undefined"
+			match Routes.route_kind(file.split_on("/").last() ?? "") {
+				Ok(Layout) => if (file == "+layout.rocx") "around every page" else "around every page in it and below it"
+				Ok(Error) => "where no page is"
+				Ok(Middleware) => if (file == "+middleware.roc") "around every request" else "around every route in it and below it"
+				Ok(Mount) => "a package's routes, mounted here"
+				Ok(Page) => "a page"
+				Ok(Server) => "endpoints"
+				Err(NotRoute) => "not a route file"
 			}
 		lines = sorted.map(
 			|file| {

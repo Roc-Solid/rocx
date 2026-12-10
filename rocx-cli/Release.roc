@@ -60,7 +60,14 @@ Release := [].{
 		target =
 			match asked.target {
 				Some(given) => given
-				None => Hosts.native_target!()
+				None =>
+					match Hosts.native_target!() {
+						Ok(found) => found
+						Err(Failed(message)) => {
+							_ = Stderr.line!("rocx build: ${message}")
+							return Err(Exit(1))
+						}
+					}
 			}
 		Term.header!(styled, "rocx build", ["${Fs.basename(Fs.real!(asked.dir))} → ${Static.shown(cwd, asked.out)}/", Hosts.target_name(target)])
 		match Release.made!(asked, cwd, rocx) {
@@ -154,7 +161,7 @@ Release := [].{
 					return Err(failed)
 				}
 			}
-		Term.done_named!(host_step, "server host · ${Release.engines_said(linked.engines.keep_if(Hosts.is_engine))}${if (photos) " · photos' copies" else ""}${if (wasm) " · wasm" else ""}")
+		Term.done_named!(host_step, "server host · ${Release.engines_said(linked.engines)}${if (photos) " · photos' copies" else ""}${if (wasm) " · wasm" else ""}")
 		# Roc knows a dependency by its real path, whichever way the app reached it (a `.rocx` link).
 		replaced = if (linked.main == own) [] else ["--replace-dep", Fs.real!(own), linked.main]
 		server = Fs.join([work, "server"])
@@ -354,24 +361,25 @@ Release := [].{
 		},
 	)
 
-	## The database engines a release's host has (D-104), as its message says them (`SQLite and
-	## Postgres`).
+	## The database engines among a release's host's features (D-104), as its message says them
+	## (`SQLite and Postgres`); its other features (photos' copies, wasm) it says apart.
 	engines_said : List(Hosts.Feature) -> Str
-	engines_said = |engines| {
-		names = engines.map(
-			|engine|
-				match engine {
-					Turso => "Turso"
-					Postgres => "Postgres"
-					Images => "photos' copies"
-					Wasm => "wasm"
+	engines_said = |features| {
+		names = features.join_map(
+			|feature|
+				match feature {
+					Turso => ["Turso"]
+					Postgres => ["Postgres"]
+					Images | Wasm => []
 				},
 		)
-		if (engines == Hosts.all_engines) "every database engine" else Str.join_with(["SQLite"].concat(names), " and ")
+		if (Hosts.all_engines.all(|engine| features.contains(engine))) "every database engine" else Str.join_with(["SQLite"].concat(names), " and ")
 	}
 }
 
 expect Release.imports_wasm("import pf.Server\nimport pf.Wasm\n")
+expect Release.engines_said([]) == "SQLite" and Release.engines_said([Postgres, Images, Wasm]) == "SQLite and Postgres"
+expect Release.engines_said([Turso, Postgres, Wasm]) == "every database engine" and Release.engines_said([Images]) == "SQLite"
 expect Release.imports_wasm("\timport pf.Wasm exposing [App]\n")
 expect !Release.imports_wasm("## import pf.Wasm, as a sample says\nimport pf.Server\n")
 expect !Release.imports_wasm("import pf.WasmLike\n")

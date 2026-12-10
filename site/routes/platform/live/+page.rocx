@@ -80,10 +80,11 @@ view! = |_|
 				</li>
 			</ul>
 			<p>
-				The check can tell why it runs: <code>Endpoint.channel_asked(request)</code> is <code>Open</code>,
-				<code>Check</code> (a beat), <code>Receive</code> (a page said something) or <code>Close</code>,
-				and <code>None</code> for any other request. A quiz room marks a player as still there at each beat
-				with <code>{"if Endpoint.channel_asked(request) == Check { … }"}</code>.
+				The check can tell why it runs: <code>Endpoint.channel_asked(request)</code> is <code>Open</code>
+				(the stream opened), <code>Check</code> (a beat) or <code>Receive</code> (a page said something).
+				An end doesn't run the check (<code>on_close!</code> hears it), and <code>None</code> is any request
+				that isn't the host's. A quiz room marks a player as still there at each beat with
+				<code>{"if Endpoint.channel_asked(request) == Check { … }"}</code>.
 			</p>
 			<p>
 				The server publishes with

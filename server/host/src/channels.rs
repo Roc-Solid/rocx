@@ -131,13 +131,47 @@ impl Answered {
     }
 }
 
-/// Asks the app about the channel at `url` (`op`: `open`, `check`, `receive`, `close`), in this
-/// call into Roc (`in_roc`), as a request of its own. A crash is a 500.
-fn ask(asking: &Asking, op: &str, method: &str, url: &str, body: String) -> (Answered, String) {
+/// What the host asks a channel's route, in its `x-rocx-channel` header: the set
+/// `Endpoint.channel_asked` reads (web/platform/Endpoint.roc), one value each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asks {
+    /// A subscription opens: who it lets in, and what it is sent first.
+    Open,
+    /// A beat: who the subscriber is now.
+    Check,
+    /// A page said something on the channel (the body).
+    Receive,
+    /// A subscription ended (the body: who it was, and why).
+    Close,
+}
+
+impl Asks {
+    /// Its `x-rocx-channel` value, as `Endpoint.channel_asked` reads it.
+    fn header(self) -> &'static str {
+        match self {
+            Asks::Open => "open",
+            Asks::Check => "check",
+            Asks::Receive => "receive",
+            Asks::Close => "close",
+        }
+    }
+
+    /// The method it is asked with: one with a body (what was said, who ended) is a POST.
+    fn method(self) -> &'static str {
+        match self {
+            Asks::Open | Asks::Check => "GET",
+            Asks::Receive | Asks::Close => "POST",
+        }
+    }
+}
+
+/// Asks the app about the channel at `url` (`asks`), in this call into Roc (`in_roc`), as a
+/// request of its own. A crash is a 500.
+fn ask(asking: &Asking, asks: Asks, url: &str, body: String) -> (Answered, String) {
     let mut headers = asking.headers.clone();
     for line in [
         "accept: application/json".to_string(),
-        format!("x-rocx-channel: {op}"),
+        format!("x-rocx-channel: {}", asks.header()),
         format!("x-rocx-tab: {}", asking.tab),
     ] {
         if !headers.is_empty() {
@@ -149,7 +183,7 @@ fn ask(asking: &Asking, op: &str, method: &str, url: &str, body: String) -> (Ans
         headers.push_str("\ncontent-type: application/json");
     }
     let asked = hosted::Asked::new(
-        method,
+        asks.method(),
         url.to_string(),
         headers,
         Bytes::from(body),
@@ -176,7 +210,7 @@ fn ask(asking: &Asking, op: &str, method: &str, url: &str, body: String) -> (Ans
                 "rocx server: Roc crashed",
                 &[
                     ("channel", url.into()),
-                    ("asked", op.into()),
+                    ("asked", asks.header().into()),
                     ("error", crash.0.as_str().into()),
                 ],
             );
@@ -540,9 +574,9 @@ fn asked(asking: &Arc<Asking>, ops: Vec<Op>) -> coroutine::Running<Vec<(Op, Answ
         ops.into_iter()
             .map(|op| {
                 let (answered, headers) = match &op {
-                    Op::Open { url, .. } => ask(&asking, "open", "GET", url, String::new()),
-                    Op::Check { url, .. } => ask(&asking, "check", "GET", url, String::new()),
-                    Op::Close { url, who, why } => ask(&asking, "close", "POST", url, serde_json::json!({ "who": serde_json::from_str::<Value>(who).unwrap_or(Value::Null), "why": why }).to_string()),
+                    Op::Open { url, .. } => ask(&asking, Asks::Open, url, String::new()),
+                    Op::Check { url, .. } => ask(&asking, Asks::Check, url, String::new()),
+                    Op::Close { url, who, why } => ask(&asking, Asks::Close, url, serde_json::json!({ "who": serde_json::from_str::<Value>(who).unwrap_or(Value::Null), "why": why }).to_string()),
                 };
                 let answered = if answered.status == 200 || answered.status == 204 { answered } else { Answered { text: answered.why(&headers), ..answered } };
                 (op, answered)
@@ -1118,9 +1152,7 @@ pub async fn send(request: Request<Incoming>, config: Arc<Config>, peer: String)
     if !said.is_empty() {
         let answers = in_roc(move || {
             said.into_iter()
-                .map(|(index, url, message)| {
-                    (index, ask(&asking, "receive", "POST", &url, message))
-                })
+                .map(|(index, url, message)| (index, ask(&asking, Asks::Receive, &url, message)))
                 .collect::<Vec<_>>()
         })
         .await

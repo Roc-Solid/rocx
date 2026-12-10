@@ -645,6 +645,14 @@ Sql := [].{
 	## (`engine_of`): one rocx doesn't know is `Other`, as it is named.
 	Engine : [Sqlite, Turso, Postgres, Other(Str)]
 
+	## What the server said of the app's statements, its answer to `--describe-sql` read once
+	## (`described_of`): the engine it checked them on, and what it said of each, in their order.
+	Described : { engine : Engine, statements : List(Value) }
+
+	## The server's answer to `--describe-sql` (`{ engine, statements }`), read.
+	described_of : Value -> Described
+	described_of = |value| { engine: Sql.engine_of(Value.str(Value.field(value, "engine"))), statements: Value.items(Value.field(value, "statements")) }
+
 	## An engine, from the server's answer (`"sqlite"`).
 	engine_of : Str -> Engine
 	engine_of = |named|
@@ -680,10 +688,10 @@ Sql := [].{
 	## `statements`): a problem at each call (D-255), then lines that say what stopped the check app
 	## (`checked_rows`) and, last, sum up (with `verbose`, the calls not checked listed before it).
 	## `ok` when there is no problem, and the check app compiled.
-	report : List(Found), Value, Rows, Bool -> { problems : List(Problem), lines : List(Str), ok : Bool }
+	report : List(Found), Described, Rows, Bool -> { problems : List(Problem), lines : List(Str), ok : Bool }
 	report = |found, described, checked_rows, verbose| {
-		engine = Sql.engine_name(Sql.engine_of(Value.str(Value.field(described, "engine"))))
-		answers = Value.items(Value.field(described, "statements"))
+		engine = Sql.engine_name(described.engine)
+		answers = described.statements
 		var $problems = []
 		var $unchecked = []
 		var $index = 0
@@ -756,7 +764,7 @@ Sql := [].{
 	## (`described`), a constant `DbCheck.Rows(T, Tags)` whose string is the description, which the
 	## compiler checks (`packages/dbcheck`). `entries`: the line of each constant's string, and its
 	## call.
-	check_app! : Str, List(Found), Value, Str => { text : Str, entries : List({ line : U64, at : Str }) }
+	check_app! : Str, List(Found), Described, Str => { text : Str, entries : List({ line : U64, at : Str }) }
 	check_app! = |dir, found, described, dbcheck| {
 		main_path = Fs.join([dir, "main.roc"])
 		check_path = Fs.join([dir, "build", "sql", "check", "main.roc"])
@@ -770,8 +778,8 @@ Sql := [].{
 		# `../../packages/…` can't be moved by two relative ones.
 		here = Fs.cwd!()
 		header = Build.move_header("app [program] { ${deps}, dbcheck: ${Text.roc_string(shown)} }", Fs.resolve(here, [main_path]), Fs.resolve(here, [check_path]))
-		engine = Sql.engine_of(Value.str(Value.field(described, "engine")))
-		answers = Value.items(Value.field(described, "statements"))
+		engine = described.engine
+		answers = described.statements
 		var $index = 0
 		var $imports = ["import pf.Server", "import dbcheck.DbCheck"]
 		var $named = ["Server", "DbCheck"]
@@ -1147,7 +1155,7 @@ expect {
 			]),
 		},
 	])
-	Sql.report(found, described, Sql.no_rows, Bool.False)
+	Sql.report(found, Sql.described_of(described), Sql.no_rows, Bool.False)
 		== {
 			problems: [
 				Problem.error(Path("S.roc"), Spot({ line: 1, column: 5 }), "SQLite refuses it: no such column: kcals"),
@@ -1338,7 +1346,7 @@ expect Sql.rows("── ● unused variable ─── main.roc:3:2\n\nVariable x
 expect {
 	found = Sql.scan_text("S.roc", "rows : List({ id : I64 })\nrows = Db.all!(\"select 1 as id\", [])?\n")
 	described = Object([{ key: "engine", value: Text("sqlite") }, { key: "statements", value: Array([Object([{ key: "params", value: Array([]) }, { key: "columns", value: Array([]) }])]) }])
-	Sql.report(found, described, { checked: 1, refused: [], skipped: [], failed: ["type mismatch at c/main.roc:9:3\n  Why."] }, Bool.False)
+	Sql.report(found, Sql.described_of(described), { checked: 1, refused: [], skipped: [], failed: ["type mismatch at c/main.roc:9:3\n  Why."] }, Bool.False)
 		== {
 			problems: [],
 			lines: [

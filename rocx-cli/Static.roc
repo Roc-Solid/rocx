@@ -411,7 +411,7 @@ Static := [].{
 	## nothing, never left out for something.
 	features! : Str, Str => List(Str)
 	features! = |home, client| {
-		pages = Static.files_under!(Fs.join([home, "routes"])).keep_if(|path| Fs.basename(path) == "+page.rocx").len()
+		pages = Static.files_under!(Fs.join([home, "routes"])).keep_if(|path| Routes.route_kind(Fs.basename(path)) == Ok(Page)).len()
 		main = Fs.join([client, "main.roc"])
 		package_dirs =
 			match Build.app_header(Fs.read_or_empty!(main), Bool.False) {
@@ -879,7 +879,7 @@ Static := [].{
 	## and each page with params none of whose paths was reached.
 	notes : List(Routes.Row), Routes.Table, List(Str), List(Str) -> List(Str)
 	notes = |rows, table, guarded, written| {
-		served = rows.keep_if(|row| row.method != Method(Get) and row.path != "(anything else)").map(|row| "${Routes.row_method(row.method)} ${row.path}")
+		served = rows.keep_if(|row| row.method != Method(Get) and Routes.row_path_of(row.path) != None).map(|row| "${Routes.row_method(row.method)} ${Routes.row_path(row.path)}")
 		server_note = if (served.is_empty()) [] else ["not in the copy, as only a server answers them: ${Str.join_with(served, ", ")}"]
 		unreached = table.pages.keep_if(|page| !page.params.is_empty() and !guarded.contains(page.path) and !written.any(|path| Routes.matches(page.path, path))).map(
 			|page| "no page of ${page.path} was written: link to one from a page, or name it (--route ${Static.example_path(page.path)})",

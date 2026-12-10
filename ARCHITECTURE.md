@@ -399,7 +399,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 
 - D-013 Routing edges: raw bodies, `respond!`, `.well-known`
 - D-023 Endpoints are how an app talks to its server; server functions are gone (changed by D-100, D-102 and D-171)
-- D-037 Generated/Api is the app's contract; the router owns the handlers
+- D-037 Generated/Api is the app's contract; the router owns the handlers (changed by D-259)
 - D-038 A form's body is read by its endpoint's types
 - D-092 A path's params have the types their handlers give them (changed by D-101)
 - D-093 A body read and checked by the app's rules (changed by D-249)
@@ -459,7 +459,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-237 An actor method's type is its kind, the context, its input and its reply
 - D-239 An actor's mailbox is bounded, and urgent methods have one of their own
 - D-245 Pages, JSON answers and plugins' files are sent compressed
-- D-256 The platforms hold a closed set as a union, not as text
+- D-256 The platforms hold a closed set as a union, not as text (changed by D-259)
 - D-259 rocx and the code it writes hold a closed set as a union, not as text
 
 ### Databases

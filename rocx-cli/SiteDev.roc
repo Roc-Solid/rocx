@@ -42,7 +42,11 @@ SiteDev := [].{
 			}
 			$i = $i + 2
 		}
-		target = Hosts.native_target!()
+		target =
+			match Hosts.native_target!() {
+				Ok(found) => found
+				Err(Failed(message)) => return Dev.fail!(message)
+			}
 		# rocx older than its Roc: built, and run in this one's place.
 		match Hosts.rocx_binary!(rocx, target) {
 			Ok(Bool.True) => return SiteDev.again!(rocx, args)

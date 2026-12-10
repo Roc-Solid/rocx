@@ -58,18 +58,6 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 	## never sent as a request.
 	Method : [Get, Post, Put, Patch, Delete, Channel]
 
-	## A method as text, for a line of the log or a message: `GET`, … `DELETE`, `CHANNEL`.
-	method_name : Endpoint.Method -> Str
-	method_name = |method|
-		match method {
-			Get => "GET"
-			Post => "POST"
-			Put => "PUT"
-			Patch => "PATCH"
-			Delete => "DELETE"
-			Channel => "CHANNEL"
-		}
-
 	## An endpoint of the app's own, with its handler, outside the routes: its method, its URL and
 	## what it does (a test's, or a witness of its types). Its reader of a form (`FormBody`) is
 	## made here, where its arg's type is known.
@@ -134,7 +122,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 				Err(issues) =>
 					match Json.to_str_try(issues) {
 						Ok(json) => Err(json)
-						Err(_) => crash "${Endpoint.method_name(endpoint.method)} ${endpoint.url}'s issues ${Server.unwritable}"
+						Err(_) => crash "${method_text(endpoint.method)} ${endpoint.url}'s issues ${Server.unwritable}"
 					}
 			}
 		write = |arg| rules.write(arg).map_err(|why| Str.inspect(why))
@@ -158,7 +146,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 		match endpoint.form {
 			Typed(reader) => reader
 			Checked(rules) => rules.read
-			Untyped => |_| Err("${Endpoint.method_name(endpoint.method)} ${endpoint.url} reads JSON alone (Endpoint.local_json)")
+			Untyped => |_| Err("${method_text(endpoint.method)} ${endpoint.url} reads JSON alone (Endpoint.local_json)")
 		}
 
 	## A GET endpoint's answer, as a plain value, for a component or a computation
@@ -192,7 +180,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 				failure =
 					match problem {
 						Refused(status, said) => Refused({ method: http_method(endpoint.method), url: endpoint.url, status: status, why: said })
-						_ => Failed("${Endpoint.method_name(endpoint.method)} ${endpoint.url}: ${Server.explain(problem)}")
+						_ => Failed("${method_text(endpoint.method)} ${endpoint.url}: ${Server.explain(problem)}")
 					}
 				Host.fail!(Errored.wire(failure))
 				crash "unreachable: fail! doesn't return"
@@ -418,7 +406,8 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 	## to `Open` one (who it lets in, and what it is sent first), to `Check` one at a beat (who it is
 	## now), what a page said (`Receive`), or that one ended (`Close`). `None` is a request from
 	## anyone else: the host never passes on a header of that name from outside, nor asks anything
-	## else, and one it doesn't know would be `None` too.
+	## else, and one it doesn't know would be `None` too. A channel's check sees `Open`, `Check` and
+	## `Receive`: the generated routes hand an end to the route's `on_close!`, not to its check.
 	##
 	## ```roc
 	## if Endpoint.channel_asked(request) == Check {
@@ -452,7 +441,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 	to_request! = |endpoint, arg| {
 		made = request_of(endpoint, arg)
 		match made.sent {
-			AsJson(why) => ErrorLog.unwritten!({ method: Endpoint.method_name(endpoint.method), url: endpoint.url }, why)
+			AsJson(why) => ErrorLog.unwritten!({ method: method_text(endpoint.method), url: endpoint.url }, why)
 			AsMeant => {}
 		}
 		made.request
@@ -632,7 +621,7 @@ answered! = |endpoint, request, context, ok| {
 					match ok(result) {
 						Json(json) => reply!(200, json_type, json)
 						Own(own) => own
-						Unwritable => reply!(500, text_type, "${Endpoint.method_name(endpoint.method)} ${request.path}'s answer: ${Server.unwritable}")
+						Unwritable => reply!(500, text_type, "${method_text(endpoint.method)} ${request.path}'s answer: ${Server.unwritable}")
 					}
 				Err(Answer(own)) => own
 				Err(refusal) => {
@@ -645,8 +634,8 @@ answered! = |endpoint, request, context, ok| {
 		Err(Unchecked(issues)) => reply!(422, json_type, issues)
 		Err(Unreadable(why)) =>
 			match read {
-				Unread(type) => text(415, "${Endpoint.method_name(endpoint.method)} ${request.path} reads JSON (application/json) or a form, not ${if (type.is_empty()) "a body with no content-type" else type}")
-				_ => reply!(400, text_type, "${Endpoint.method_name(endpoint.method)} ${request.path} can't read its body: ${why}")
+				Unread(type) => text(415, "${method_text(endpoint.method)} ${request.path} reads JSON (application/json) or a form, not ${if (type.is_empty()) "a body with no content-type" else type}")
+				_ => reply!(400, text_type, "${method_text(endpoint.method)} ${request.path} can't read its body: ${why}")
 			}
 	}
 }
@@ -692,7 +681,7 @@ asked! = |endpoint|
 		answered = fetch!({ method: Get, url: endpoint.url, headers: [{ name: "accept", value: "application/json" }], body: "" })
 		Endpoint.answer(endpoint, Ok({ status: answered.status, headers: [], body: answered.body }))
 	} else {
-		Host.fail!("${Endpoint.method_name(endpoint.method)} ${endpoint.url} isn't read: send it with Endpoint.send!, from a handler")
+		Host.fail!("${method_text(endpoint.method)} ${endpoint.url} isn't read: send it with Endpoint.send!, from a handler")
 		crash "unreachable: fail! doesn't return"
 	}
 
@@ -947,6 +936,10 @@ has_body = |method|
 		Get | Delete | Channel => Bool.False
 	}
 
+## A method as text, for a line of the log or a message: `GET`, … `DELETE`, `CHANNEL`.
+method_text : Endpoint.Method -> Str
+method_text = |method| Server.method_name(http_method(method))
+
 ## A method as a request's (`to_request!`'s). A channel is never sent as a request (it is subscribed
 ## to, said to and published on, and its type has no `send!`'s answer); were one, it would say so.
 http_method : Endpoint.Method -> Server.Method
@@ -993,7 +986,7 @@ json_request = |endpoint, arg| {
 	body =
 		match Json.to_str_try(arg) {
 			Ok(json) => json
-			Err(_) => crash "${Endpoint.method_name(endpoint.method)} ${endpoint.url}: its body ${Server.unwritable}"
+			Err(_) => crash "${method_text(endpoint.method)} ${endpoint.url}: its body ${Server.unwritable}"
 		}
 	{ method: http_method(endpoint.method), url: endpoint.url, headers: [{ name: "content-type", value: json_type }], body }
 }

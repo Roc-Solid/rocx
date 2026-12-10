@@ -441,7 +441,8 @@ view! = |_|
 				<li>
 					<strong>The server decides, as on a reload.</strong> The document is a page's GET with
 					<code>x-rocx-navigate: 1</code>, so middleware that counts views can tell it from a reload
-					(<code>Server.navigation(request)</code> is <code>InPlace</code>). Guards
+					(<code>Server.intent(request)</code> is <code>Navigate</code>, as Solid Router's preload
+					<code>intent</code> names it). Guards
 					refuse or redirect as usual, and a redirect lands at its address. The browser reloads instead when
 					the target isn't one of the app's pages (a plugin's page, a file, a path no page has), when the
 					answer isn't a document of this build (a text 401, a crash, a new deploy's page), or when the fetch
@@ -451,7 +452,7 @@ view! = |_|
 					<strong>A link is fetched before it is clicked.</strong> Hovering, focusing or touching a link
 					prefetches its document (<code>x-rocx-navigate: preload</code>), so the click asks nothing. A
 					prefetch renders a page that may never be seen: middleware that counts views should skip those
-					(<code>Server.navigation(request) == Preload</code>), and
+					(<code>Server.intent(request) == Preload</code>), and
 					an app with costly pages can turn prefetching off.
 				</li>
 				<li>

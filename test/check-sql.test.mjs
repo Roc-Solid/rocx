@@ -115,6 +115,13 @@ test("rocx dev's check (rocx check --sql --server --quiet): the server it built,
 	assert.equal(quiet.stdout + quiet.stderr, "");
 });
 
+test("rocx check --sql --engine takes sqlite or turso, and says so of another word: nothing built", { skip }, () => {
+	const ran = spawnSync(rocxBinary(), ["check", "--sql", join("examples", "hello"), "--engine", "postgres"], { cwd: root, env: { ...process.env, ROC: roc() }, encoding: "utf8" });
+	assert.equal(ran.status, 2, ran.stderr);
+	assert.match(ran.stderr, /^rocx check --sql --engine: sqlite or turso \(.*\), not postgres; without it, the app's own database is asked\n$/);
+	assert.equal(ran.stdout, "");
+});
+
 /** A SQLite app outside the repo (one the working directory doesn't hold), its Store module's
  * `definitions` (lines) after a row of its own type read right, checked with test/sql-check's server (the first
  * test built it), as rocx dev checks with the server it built: its directory as the check names it,

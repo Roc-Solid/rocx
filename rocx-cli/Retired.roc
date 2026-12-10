@@ -858,7 +858,7 @@ early_said : Str
 early_said = "a plugin's early path names its method as a tag now (D-256), a Server.Method: { method: Get, path: \"/__rocx/…\", under: [Dev], answer!: … } where it was method: \"GET\" (a Get answers HEAD too); \"*\", any method, is gone: give the path once for each method it answers"
 
 endpoint_said : Str
-endpoint_said = "an endpoint's method is a tag now (D-259), an Endpoint.Method: Endpoint.local(Post, \"/x\", handler), Endpoint.local_json(Get, …) and Endpoint.remote(Get, url) where it was \"POST\" or \"GET\" (Get, Post, Put, Patch, Delete, and Channel for a channel's, where it was \"CHANNEL\")"
+endpoint_said = "an endpoint's method is a tag now (D-259), an Endpoint.Method: Endpoint.local(Post, \"/x\", handler), Endpoint.local_json(Get, …) and Endpoint.remote(Get, url) where it was \"POST\" or \"GET\" (Get, Post, Put, Patch, Delete, and Channel for a channel's, where it was \"CHANNEL\"); no endpoint's method is HEAD or OPTIONS: a Get answers HEAD"
 
 asked_said : Str
 asked_said = "Endpoint.channel_asked answers a tag now (D-259): Open, Check, Receive or Close, and None for a request nobody asked about, where it answered \"open\", \"check\", \"receive\", \"close\" or \"\": if Endpoint.channel_asked(request) == Check { … }"
@@ -887,7 +887,7 @@ tags_loosely = |text, names| {
 		{ said: early_said, found: !names.plugin.is_empty() and holds(["method: \""]) and holds(["under:"]) },
 		{ said: forward_said, found: (holds(calls(names.server, ["forward"])) or (!names.server.is_empty() and holds(["Forward("]))) and holds(["method: \""]) },
 		{ said: endpoint_said, found: holds(calls(names.endpoint, ["local", "local_json", "remote"])) },
-		{ said: asked_said, found: holds(calls(names.endpoint, ["channel_asked"])) and holds(["= \""]) },
+		{ said: asked_said, found: holds(calls(names.endpoint, ["channel_asked"])) and holds(["= \"", "=\"", "\"open\"", "\"check\"", "\"receive\"", "\"close\""]) },
 		{ said: link_said, found: holds(calls(names.storage, ["signed_url!"])) and holds(["method: \""]) },
 	]
 }
@@ -916,7 +916,8 @@ Tagged : { at : U64, said : Str, edits : List(Edit) }
 ##   to the name it is given whole (`upstream = { … }`).
 ## - `Endpoint.local`, `local_json` and `remote`'s method: `"POST"` → `Post`, `"CHANNEL"` → `Channel`;
 ## - `Endpoint.channel_asked(request)` compared with a string: `== "check"` → `== Check`, `!= ""` →
-##   `!= None`;
+##   `!= None`; in a module that calls it, `"open"`, `"check"`, `"receive"` or `"close"` compared or
+##   matched elsewhere (its answer bound to a name: `asked == "close"`) is said, not moved;
 ## - `Storage.signed_url!`'s `method: "PUT"` → `method: Put`.
 ## Only a string written in place is found, as a value of the old type: a name given whole may be a
 ## tag already. One that names no tag (`"spinner"`, `""` for a button's icon) is said, not moved.
@@ -1016,28 +1017,52 @@ tag_findings = |code, raw, spans, names| {
 					Err(_) => []
 				},
 		)
-	# `Endpoint.channel_asked(request)` compared with a string written in place (`== "check"`).
-	asked_compared =
-		names.endpoint.join_map(
-			|named|
-				names_at(code, "${named}.channel_asked(").join_map(
-					|at|
-						match call_at(code, at + "${named}.channel_asked".to_utf8().len()) {
-							Some({ close, .. }) => {
-								operator = Text.skip_space(code, close + 1)
-								compares = (Text.at(code, operator) == '=' or Text.at(code, operator) == '!') and Text.at(code, operator + 1) == '='
-								quote = Text.skip_space(code, operator + 2)
-								if compares and Text.at(code, quote) == '"' {
-									end = Text.run_end(code, quote + 1, |b| b != '"')
-									literal({ from: quote, to: end + 1 }, at, asked_said, asked)
-								} else {
-									[]
-								}
-							}
-							None => []
-						},
-				),
+	# `Endpoint.channel_asked(request)` compared with a string written in place (`== "check"`): the
+	# call, and where the string starts.
+	asked_calls = names.endpoint.join_map(|named| names_at(code, "${named}.channel_asked(").map(|at| { at, after: at + "${named}.channel_asked".to_utf8().len() }))
+	asked_strings =
+		asked_calls.join_map(
+			|call|
+				match call_at(code, call.after) {
+					Some({ close, .. }) => {
+						operator = Text.skip_space(code, close + 1)
+						compares = (Text.at(code, operator) == '=' or Text.at(code, operator) == '!') and Text.at(code, operator + 1) == '='
+						quote = Text.skip_space(code, operator + 2)
+						if (compares and Text.at(code, quote) == '"') [{ at: call.at, quote }] else []
+					}
+					None => []
+				},
 		)
+	asked_compared =
+		asked_strings.join_map(
+			|found| {
+				end = Text.run_end(code, found.quote + 1, |b| b != '"')
+				literal({ from: found.quote, to: end + 1 }, found.at, asked_said, asked)
+			},
+		)
+	# A word `channel_asked` answered (`"close"`) compared or matched elsewhere in a module that calls
+	# it, as the answer bound to a name was (`asked == "close"`, `"open" | "check" =>`): said, not
+	# moved, as the name may hold something else. One compared with the call itself is found above.
+	asked_words =
+		if asked_calls.is_empty() {
+			[]
+		} else {
+			["open", "check", "receive", "close"].join_map(
+				|word|
+					names_at(raw, "\"${word}\"").join_map(
+						|from| {
+							to = from + word.to_utf8().len() + 2
+							before = Text.skip_space_back(code, from)
+							after = Text.skip_space(code, to)
+							next = Text.at(code, after + 1)
+							compared = if (before < 2) Bool.False else Text.at(code, before - 1) == '=' and (Text.at(code, before - 2) == '=' or Text.at(code, before - 2) == '!')
+							compares = ((Text.at(code, after) == '=' or Text.at(code, after) == '!') and next == '=') or (Text.at(code, after) == '=' and next == '>') or Text.at(code, after) == '|'
+							in_code = literal_at(code, raw, { from, to }) != None
+							if (in_code and (compared or compares) and !asked_strings.any(|found| found.quote == from)) [{ at: from, said: asked_said, edits: [] }] else []
+						},
+					),
+			)
+		}
 	# TablesView's `notice:`, which is `done:` now, whatever it is given.
 	tables_view = names.tables_view.first() ?? "TablesView"
 	noticed =
@@ -1159,6 +1184,7 @@ tag_findings = |code, raw, spans, names| {
 		.concat(argued(called(names.endpoint, "local_json"), 0, endpoint_said, endpoint_method))
 		.concat(argued(called(names.endpoint, "remote"), 0, endpoint_said, endpoint_method))
 		.concat(asked_compared)
+		.concat(asked_words)
 		.concat(fielded(called(names.storage, "signed_url!"), 2, "method:", link_said, link))
 }
 
@@ -3562,6 +3588,20 @@ expect
 		== "import pf.Endpoint\n\nx = if Endpoint.channel_asked(request) == Check { beat!() } else {}\ny = Endpoint.channel_asked(request) != None\nz = Endpoint.channel_asked(request)==Close\n"
 expect said_at("import pf.Endpoint\n\nx = Endpoint.channel_asked(request) == \"beat\"\n", roc) == [(3, asked_said)]
 expect said_at("import pf.Endpoint\n\nx = Endpoint.channel_asked(request) == Check\ny = when(Endpoint.channel_asked(request), \"close\")\n", roc).is_empty()
+# Its answer bound to a name and compared, or matched, with a string: said where the string is, not
+# moved. A string given elsewhere, or in a module that doesn't call it, is nothing.
+expect said_at("import pf.Endpoint\n\nrespond! = |request| {\n\tasked = Endpoint.channel_asked(request)\n\tif asked == \"close\" {\n\t\ta\n\t} else if asked != \"\" {\n\t\tb\n\t} else {\n\t\tc\n\t}\n}\n", roc) == [(5, asked_said)]
+expect said_at("import pf.Endpoint\n\nx = match Endpoint.channel_asked(request) {\n\t\"open\" | \"check\" => a\n\t\"close\" => b\n\t_ => c\n}\n", roc) == [(4, asked_said), (5, asked_said)]
+expect tagged("import pf.Endpoint\n\nx = match Endpoint.channel_asked(request) {\n\t\"close\" => b\n\t_ => c\n}\n") == "import pf.Endpoint\n\nx = match Endpoint.channel_asked(request) {\n\t\"close\" => b\n\t_ => c\n}\n"
+expect said_at("import pf.Endpoint\n\nx = Endpoint.channel_asked(request)\nlabel = Html.text(\"close\")\n# if asked == \"close\"\n", roc).is_empty()
+expect said_at("import pf.Server\n\nx = if (state == \"close\") a else b\n", roc).is_empty()
+# Unspaced, alone: the loose look finds it too.
+expect said_at("import pf.Endpoint\n\nx = Endpoint.channel_asked(request)==\"close\"\n", roc) == [(3, asked_said)]
+expect Retired.fixed("import pf.Endpoint\n\nx = Endpoint.channel_asked(request)==\"close\"\n", roc, aims_all).text == "import pf.Endpoint\n\nx = Endpoint.channel_asked(request)==Close\n"
+# The three in a .rocx module: in its code and its holes, not in its markup.
+expect
+	tagged("import pf.Endpoint\nimport storage.Storage\n\nshout = Endpoint.local(\"POST\", \"/shout\", handler)\nlink! = |b, k| Storage.signed_url!(b, k, { method: \"PUT\", expires_s: 60 })\n\nview! = |r| <p title=\"close\">{if (Endpoint.channel_asked(r) == \"check\") \"beat\" else \"close\"}</p>\n")
+		== "import pf.Endpoint\nimport storage.Storage\n\nshout = Endpoint.local(Post, \"/shout\", handler)\nlink! = |b, k| Storage.signed_url!(b, k, { method: Put, expires_s: 60 })\n\nview! = |r| <p title=\"close\">{if (Endpoint.channel_asked(r) == Check) \"beat\" else \"close\"}</p>\n"
 # A signed link's method (D-259), in Storage.signed_url!'s record.
 expect
 	Retired.fixed("import storage.Storage\n\nup = Storage.signed_url!(bucket, key, { method: \"PUT\", expires_s: 600 })\ndown = Storage.signed_url!(bucket, key, { method: \"get\", expires_s: 60, at: \"/files\" })\n", roc, aims_all).text

@@ -1427,9 +1427,10 @@ runs only briefly, one call at a time, for a check or a hook.
   an id of its own), and waits up to 10 s for its `on_close!`s before running its own checks. So a
   tab's hooks come in order: an old subscription's end before a new one's start.
 - **Headers.** The host drops `x-rocx-channel` and `x-rocx-tab` from every request it is sent, so
-  only the host can ask these questions. A route reads which one it is asked with
-  `Endpoint.channel_asked(request)`: `Open`, `Check` (a beat), `Receive`, `Close`, or `None` for any
-  other request (`if Endpoint.channel_asked(request) == Check { … }`).
+  only the host can ask these questions. A channel's check reads which one it is asked with
+  `Endpoint.channel_asked(request)`: `Open` (the stream opened), `Check` (a beat) or `Receive` (a
+  page said something), as in `if Endpoint.channel_asked(request) == Check { … }`. An end doesn't
+  run the check (`on_close!` hears it), and `None` is any request that isn't the host's.
 - **Middleware.** `/rocx/live` never reaches the app's middleware, so an auth middleware has nothing
   to let through. Each channel's check runs behind its own directories' middleware instead.
 - **Limits.** A stream carries at most 64 channels; a post at most 256 items and 1 MiB.
