@@ -356,7 +356,7 @@ respond_for_host! = |given, boxed| {
 	context = Box.unbox(boxed)
 	request = { ..Server.from_http(given.method, given.target, given.headers, given.body), peer: given.peer }
 	answered =
-		match early!(given.method, given.target) {
+		match early!(request.method, given.target) {
 			Ok(early) => (early.answer!)({ ..request, route: early.path })
 			Err(NotEarly) => (program.respond!)(request, context)
 		}
@@ -563,8 +563,9 @@ opened! = |url|
 		Err(why) => Err("the database: ${why}")
 	}
 
-## The early path `target` is (a path and its query), when the server has a flag it is under.
-early! : Str, Str => Try(Plugin.Early, [NotEarly])
+## The early path `target` is (a path and its query) for `method`, when the server has a flag it
+## is under: a `Get` answers HEAD too.
+early! : Server.Method, Str => Try(Plugin.Early, [NotEarly])
 early! = |method, target| {
 	path =
 		match target.split_first("?") {
@@ -578,7 +579,7 @@ early! = |method, target| {
 	debug = Env.debug!()
 	test = Env.test!()
 	flagged = |under| under.any(|flag| (flag == Dev and dev) or (flag == Debug and debug) or (flag == Test and test))
-	wanted = |each| each.method == method or each.method == "*" or (each.method == "GET" and method == "HEAD")
+	wanted = |each| each.method == method or (each.method == Get and method == Head)
 	match program.plugins.join_map(|plugin| plugin.early).find_first(|each| wanted(each) and Plugin.matches(each.path, path) and flagged(each.under)) {
 		Ok(each) => Ok(each)
 		Err(_) => Err(NotEarly)

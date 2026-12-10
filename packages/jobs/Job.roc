@@ -114,7 +114,7 @@ Job := [].{
 		{
 			name: "jobs",
 			migrations: [{ name: "0001_jobs", sql: jobs_table, on: Postgres }, { name: "0001_jobs", sql: lite_jobs_table, on: Sqlite }, { name: "0002_trace", sql: trace_column, on: Postgres }, { name: "0002_trace", sql: lite_trace_column, on: Sqlite }],
-			early: [{ method: "POST", path: "/__rocx/jobs/wake", under: [Dev, Debug], answer!: woken! }],
+			early: [{ method: Post, path: "/__rocx/jobs/wake", under: [Dev, Debug], answer!: woken! }],
 			calls: [{ name: "jobs.run", run!: |context, input| ran!(handlers, context, input) }],
 			loops: workers.concat(ticker).append(sweeper),
 			starts: [|_context| started!(kinds, crons, keeps, kept.sweep_ms)],

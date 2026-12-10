@@ -788,7 +788,8 @@ pub extern "C" fn rocx_pending() -> u32 {
     let mut out = Out::default();
     out.str(if navigating { "1" } else { "0" });
     for (url, list) in states {
-        out.str(&url).str(&list.join(","));
+        let names: Vec<&str> = list.iter().map(|state| state.name()).collect();
+        out.str(&url).str(&names.join(","));
     }
     set_result(&out.0)
 }

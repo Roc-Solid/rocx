@@ -32,7 +32,16 @@ pub enum Flavor {
 }
 
 impl Flavor {
-    /// As Roc reads it (`Db.engine!`).
+    /// As `Db.engine!` reads it (`roc_host_db_flavor`), 0 being none: 1 Postgres, 2 SQLite, 3 Turso.
+    pub fn code(self) -> u8 {
+        match self {
+            Flavor::Postgres => 1,
+            Flavor::Sqlite => 2,
+            Flavor::Turso => 3,
+        }
+    }
+
+    /// As a check of the app's SQL says it to `rocx check` (`--describe-sql`'s `engine`).
     pub fn name(self) -> &'static str {
         match self {
             Flavor::Postgres => "postgres",

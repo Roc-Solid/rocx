@@ -284,13 +284,6 @@ and what is parked, with why.
   a request to another server and a command as spans of the call's trace, off unless asked (their
   volume), and `traceparent` sent with outgoing requests to the app's own services; then sampling
   (a ratio, or errors kept), so a busy app sends less.
-- **The platform matches strings it should hold as unions** (AGENTS.md, "Match on unions, not
-  on strings"): a plugin's early route (`Plugin`'s `early`, server/platform/Plugins.roc and
-  main.roc's `wanted`) names its method as text (`"GET"`, `"*"`), where a request's is a
-  `Server.Method` since D-208. `Host.db_flavor!` answers a `Str` that Db.roc (210) and
-  Plugins.roc (84, 88, 326) each match: one flavor decoded once. `Tcp.read_within!`
-  (server/platform/Tcp.roc 77) turns the host's `Err("timeout")` into `TimedOut` by its words,
-  what D-207 ended for `Http` and `Blobs`; packages/websocket leans on it.
 - **A unique constraint's conflict as a 409** (D-208, D-250): `Db.Problem` has no case for it, so
   a store answers it as `DbErr`, a 500: the `Conflict` tag D-207 tried and left out.
 - **The server's other limits** are in `server/README.md`, "Not yet": actors' timers set again at
@@ -325,9 +318,12 @@ and what is parked, with why.
 - **rocx-cli matches strings for closed sets** (AGENTS.md, "Match on unions, not on strings"):
   `Sql.roc`'s engine (`"sqlite"`, `"turso"`, `"postgres"`, 611) and `Hosts.roc`'s build target
   (`"arm64mac"`, `"x64mac"`, `"arm64musl"`, 91) travel as text after the command line has read
-  them; each becomes a union where the flag is read. The `rocx internal` dispatch tables
-  (Routes.roc 4217, Transpile.roc 3610, Site.roc, Styles.roc, Stories.roc) and the transpiler's
-  reading of `.rocx` text are boundaries, and right as they are.
+  them; each becomes a union where the flag is read. So does what it writes into an app: an
+  endpoint's method is text (`Endpoint.remote("GET", url)`, `"CHANNEL"` for a channel's), which
+  Generated/Api writes and Endpoint.roc compares (`== "GET"`, `has_body`), and the route table
+  it hands the server (`Routes.claims`) names a method as text the platform never reads. The
+  `rocx internal` dispatch tables (Routes.roc 4217, Transpile.roc 3610, Site.roc, Styles.roc,
+  Stories.roc) and the transpiler's reading of `.rocx` text are boundaries, and right as they are.
 - **D-070's leftovers.** `{...x}` is still a list's own hole: a `List` encodes through a
   container protocol (`encode_list`) that a hole's format could join, which would make it `{x}` too.
   A hole's error for a value it can't show names `encode`; `rocx check` could add a hint there, as

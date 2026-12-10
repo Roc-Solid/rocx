@@ -21,8 +21,11 @@ AesGcm := [].{
 	open! = |key, sealed|
 		match Host.aes_gcm_open!(key, sealed) {
 			Ok(plaintext) => Ok(plaintext)
-			Err("bad key") => Err(BadKey)
-			Err(_) => Err(Forged)
+			Err(failed) =>
+				match failed.code {
+					1 => Err(BadKey)
+					_ => Err(Forged)
+				}
 		}
 
 	## `plaintext`, sealed under `key` with the caller's 12-byte `nonce`, for a protocol that derives
@@ -34,7 +37,10 @@ AesGcm := [].{
 	seal_with_nonce! = |key, nonce, plaintext|
 		match Host.aes_gcm_seal_with_nonce!(key, nonce, plaintext) {
 			Ok(sealed) => Ok(sealed)
-			Err("bad nonce") => Err(BadNonce)
-			Err(_) => Err(BadKey)
+			Err(failed) =>
+				match failed.code {
+					3 => Err(BadNonce)
+					_ => Err(BadKey)
+				}
 		}
 }

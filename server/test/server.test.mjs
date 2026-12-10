@@ -2221,7 +2221,7 @@ test("plugins: what stops the server at start, every problem a line: two plugins
 
 // ---- TCP ----
 
-test("tcp: a connection to another server, a line and exactly so many bytes each way; one left open is closed when its call ends", { skip }, async () => {
+test("tcp: a connection to another server, a line and exactly so many bytes each way; one that ends first is said as its own tag; one left open is closed when its call ends", { skip }, async () => {
 	const closed = [];
 	const tcpServer = createServer((socket) => {
 		socket.setEncoding("utf8");
@@ -2230,6 +2230,7 @@ test("tcp: a connection to another server, a line and exactly so many bytes each
 			buffered += chunk;
 			const end = buffered.indexOf("\n");
 			if (end >= 0 && buffered.startsWith("left open")) return;
+			if (end >= 0 && buffered.startsWith("short")) return socket.end("ab");
 			if (end >= 0) socket.write(`${buffered.slice(0, end).toUpperCase()}\nend`);
 		});
 		socket.on("close", () => closed.push(buffered));
@@ -2238,6 +2239,7 @@ test("tcp: a connection to another server, a line and exactly so many bytes each
 	const port = tcpServer.address().port;
 	try {
 		assert.equal(await post(`/tcp?port=${port}`, "hello, server"), "HELLO, SERVER end");
+		assert.equal(await post(`/tcp-ended?port=${port}`), "EndOfInput, UnexpectedEndOfInput", "a line, and so many bytes, the connection ended before");
 		assert.equal(await post(`/tcp-left-open?port=${port}`), "written");
 		assert.equal(await until(() => closed.some((said) => said.startsWith("left open"))), true, "closed when the request's call ended");
 		const refused = await get("/tcp?port=9", { method: "POST", body: "x" });

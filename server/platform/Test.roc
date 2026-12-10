@@ -215,8 +215,8 @@ Test := [].{
 	plugin = |tests| {
 		name: "test",
 		early: [
-			{ method: "GET", path: "/__rocx/test", under: [Test], answer!: |_| Test.json(200, Test.listed(tests)) },
-			{ method: "POST", path: "/__rocx/test/[n]", under: [Test], answer!: |request| Test.ran!(tests, request) },
+			{ method: Get, path: "/__rocx/test", under: [Test], answer!: |_| Test.json(200, Test.listed(tests)) },
+			{ method: Post, path: "/__rocx/test/[n]", under: [Test], answer!: |request| Test.ran!(tests, request) },
 		],
 	}
 

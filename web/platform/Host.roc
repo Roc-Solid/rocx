@@ -229,8 +229,8 @@ Host := [].{
 	action! : Str => {}
 
 	## The latest submission the runtime sent to this URL (tracked), as JSON
-	## (`{"state":"pending"|"done"|"cleared","input":…,"status":…,"body":…}`), or "" with none: always
-	## "" on the server.
+	## (`{"state":"Pending"|"Done"|"Cleared","input":…,"status":…,"body":…}`, its state the tag's
+	## name: `Submitted.State`), or "" with none: always "" on the server.
 	submission! : Str => Str
 
 	## Forgets the latest submission to this URL (in a handler, applied when it is done).

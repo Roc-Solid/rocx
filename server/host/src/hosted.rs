@@ -43,8 +43,8 @@ use crate::abi::{
     HostHttpOpenResultPayload, HostHttpOpenResultTag, HostHttpSendResult,
     HostHttpSendResultPayload, HostHttpSendResultTag, HostStoreGetResult as TextResult,
     HostStoreGetResultPayload as TextPayload, HostStoreGetResultTag as TextTag,
-    HostTcpReadExactlyResult as BytesResult, HostTcpReadExactlyResultPayload as BytesPayload,
-    HostTcpReadExactlyResultTag as BytesTag, HostWasmRespondResult, HostWasmRespondResultPayload,
+    HostTcpReadUpToResult as BytesResult, HostTcpReadUpToResultPayload as BytesPayload,
+    HostTcpReadUpToResultTag as BytesTag, HostWasmRespondResult, HostWasmRespondResultPayload,
     HostWasmRespondResultTag, HostZoneOffsetResult, HostZoneOffsetResultPayload,
     HostZoneOffsetResultTag, RocList, RocListWith, RocStr,
 };
@@ -515,8 +515,9 @@ fn number_or_error(result: Result<u64, String>) -> HostDbExecuteResult {
 }
 
 /// A failure a `Host` function says the kind of (D-207): a `code` its platform module turns into a
-/// tag once (`Http`'s `TimedOut` and `TooLarge`, `Blobs`' `NotFound`), and
-/// `why`. Code 0 is any other kind, which `why` says.
+/// tag once (`Http`'s `TimedOut` and `TooLarge`, `Blobs`' `NotFound`, `Tcp`'s `EndOfInput` and
+/// `TimedOut`, `AesGcm`'s `BadKey`, `Forged` and `BadNonce`), and `why`. Code 0 is any other kind,
+/// which `why` says.
 struct Coded {
     code: u8,
     why: String,
@@ -539,14 +540,36 @@ const TIMED_OUT: u8 = 1;
 const TOO_LARGE: u8 = 2;
 /// `Blobs`' code for nothing at a key.
 const NOT_FOUND: u8 = 1;
+/// `Tcp`'s codes: the connection ended before what was asked for came; nothing came in the time a
+/// read was told.
+const ENDED: u8 = 1;
+const QUIET: u8 = 2;
+/// `AesGcm`'s codes: a key of the wrong size; sealed bytes changed, or not sealed under the key; a
+/// nonce of the wrong size.
+const BAD_KEY: u8 = 1;
+const FORGED: u8 = 2;
+const BAD_NONCE: u8 = 3;
 
-/// A blob's failure, coded: nothing at its key (`blobs::NOT_FOUND`, which the host's own `blobs`
-/// gives), or anything else.
-fn blob_failure(why: String) -> Coded {
-    if why == blobs::NOT_FOUND { Coded { code: NOT_FOUND, why } } else { why.into() }
+/// A blob's failure, coded: nothing at its key, or anything else.
+fn blob_failure(failure: blobs::Failure) -> Coded {
+    match failure {
+        blobs::Failure::NotFound => Coded { code: NOT_FOUND, why: "NotFound".into() },
+        blobs::Failure::Failed(why) => why.into(),
+    }
 }
 
-fn blob_bytes(result: Result<Vec<u8>, Coded>) -> HostBlobGetResult {
+/// Why a read of a connection gave nothing, coded for `Tcp.roc`.
+fn unread(failure: tcp::Unread) -> Coded {
+    match failure {
+        tcp::Unread::Ended => Coded { code: ENDED, why: "the connection ended".into() },
+        tcp::Unread::Quiet => Coded { code: QUIET, why: "nothing came in time".into() },
+        tcp::Unread::Failed(why) => why.into(),
+    }
+}
+
+/// Bytes, or why there are none, coded: what `blob_get!`, `http_read!`, `Tcp`'s reads and
+/// `AesGcm`'s functions answer.
+fn coded_bytes(result: Result<Vec<u8>, Coded>) -> HostBlobGetResult {
     match result {
         Ok(bytes) => HostBlobGetResult {
             payload: HostBlobGetResultPayload {
@@ -1268,20 +1291,21 @@ pub extern "C" fn roc_host_env_var(name: RocStr) -> TextResult {
 // ---- The database (Postgres, SQLite or Turso) ----
 
 /// Opens the app's database at `url` (`postgres://…`, `sqlite:<path>`, `turso:<path>`), which the
-/// platform's start works out from the program and `--database-url`: its flavor ("postgres",
-/// "sqlite", "turso").
+/// platform's start works out from the program and `--database-url`. Which it is, `roc_host_db_flavor`
+/// says from then on.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_db_open(url: RocStr) -> TextResult {
+pub extern "C" fn roc_host_db_open(url: RocStr) -> HostDbScriptResult {
     let _host = preempt::host();
     let url = taken(url);
-    text_or_error(wait(async { db::open(&url).await.map(|flavor| flavor.name().to_string()) }))
+    done(wait(async { db::open(&url).await.map(|_| ()) }))
 }
 
-/// The database the server opened: "postgres", "sqlite", "turso", or "" for none.
+/// The database the server opened, as a code `Db.engine!` makes a tag (`db::Flavor::code`), 0 for
+/// none.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_db_flavor() -> RocStr {
+pub extern "C" fn roc_host_db_flavor() -> u8 {
     let _host = preempt::host();
-    roc_str(db::flavor().map(db::Flavor::name).unwrap_or(""))
+    db::flavor().map_or(0, db::Flavor::code)
 }
 
 /// Tells the listeners of `channel` (the topic `db:<channel>`) `payload`, when the call's transaction
@@ -1681,11 +1705,12 @@ pub extern "C" fn roc_host_tcp_write(id: u64, bytes: RocListWith<u8, false>) -> 
     done(in_time(waited))
 }
 
+/// Exactly `count` bytes; coded `ENDED` if the connection ends first.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_tcp_read_exactly(id: u64, count: u64) -> BytesResult {
+pub extern "C" fn roc_host_tcp_read_exactly(id: u64, count: u64) -> HostBlobGetResult {
     let _host = preempt::host();
     let waited = socket_in_time(guarded(|| tcp::read_exactly(id, count as usize, deadline())));
-    bytes_or_error(in_time(waited))
+    coded_bytes(in_time(waited).map_err(unread))
 }
 
 #[unsafe(no_mangle)]
@@ -1695,20 +1720,21 @@ pub extern "C" fn roc_host_tcp_read_up_to(id: u64, count: u64) -> BytesResult {
     bytes_or_error(in_time(waited))
 }
 
+/// Up to and including the next `byte`; coded `ENDED` if the connection ends first.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_tcp_read_until(id: u64, byte: u8) -> BytesResult {
+pub extern "C" fn roc_host_tcp_read_until(id: u64, byte: u8) -> HostBlobGetResult {
     let _host = preempt::host();
     let waited = socket_in_time(guarded(|| tcp::read_until(id, byte, deadline())));
-    bytes_or_error(in_time(waited))
+    coded_bytes(in_time(waited).map_err(unread))
 }
 
-/// `Err("timeout")` when nothing came within `ms`: the connection stays as it was. Past the call's
+/// Coded `QUIET` when nothing came within `ms`: the connection stays as it was. Past the call's
 /// deadline it is cut off, as the other reads are.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_tcp_read_within(id: u64, count: u64, ms: u64) -> BytesResult {
+pub extern "C" fn roc_host_tcp_read_within(id: u64, count: u64, ms: u64) -> HostBlobGetResult {
     let _host = preempt::host();
     let waited = socket_in_time(guarded(|| tcp::read_within(id, count as usize, ms, deadline())));
-    bytes_or_error(in_time(waited))
+    coded_bytes(in_time(waited).map_err(unread))
 }
 
 #[unsafe(no_mangle)]
@@ -1960,7 +1986,7 @@ pub extern "C" fn roc_host_http_read(id: u64) -> HostBlobGetResult {
         });
         socket_in_time(read)
     };
-    blob_bytes(in_time(waited))
+    coded_bytes(in_time(waited))
 }
 
 /// Lets go of an answer's body this call keeps, read or not: its connection is closed, unless what
@@ -1976,38 +2002,65 @@ pub extern "C" fn roc_host_http_close(id: u64) {
 
 // ---- AES-GCM ----
 
-/// `plaintext` sealed under `key` (32 bytes): a fresh random nonce, the ciphertext, the tag.
+/// `plaintext` sealed under `key` (32 bytes): a fresh random nonce, the ciphertext, the tag; coded
+/// `BAD_KEY`.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_aes_gcm_seal(
     key: RocListWith<u8, false>,
     plaintext: RocListWith<u8, false>,
-) -> BytesResult {
+) -> HostBlobGetResult {
     let _host = preempt::host();
     let (key, plaintext) = (taken_bytes(key), taken_bytes(plaintext));
-    bytes_or_error(guarded(|| seal(&key, &plaintext)))
+    coded_bytes(guarded(|| seal(&key, &plaintext)).map_err(Coded::from))
 }
 
-/// What `roc_host_aes_gcm_seal` sealed under `key`; "bad key", or "forged".
+/// What `roc_host_aes_gcm_seal` sealed under `key`; coded `BAD_KEY` or `FORGED`.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_aes_gcm_open(
     key: RocListWith<u8, false>,
     sealed: RocListWith<u8, false>,
-) -> BytesResult {
+) -> HostBlobGetResult {
     let _host = preempt::host();
     let (key, sealed) = (taken_bytes(key), taken_bytes(sealed));
-    bytes_or_error(guarded(|| open(&key, &sealed)))
+    coded_bytes(guarded(|| open(&key, &sealed)).map_err(Coded::from))
+}
+
+/// Why AES-GCM gave nothing: a key of the wrong size; sealed bytes changed, or not sealed under the
+/// key; a nonce of the wrong size; or anything else, as said.
+enum AesFailure {
+    BadKey,
+    Forged,
+    BadNonce,
+    Failed(String),
+}
+
+impl From<String> for AesFailure {
+    fn from(why: String) -> Self {
+        AesFailure::Failed(why)
+    }
+}
+
+impl From<AesFailure> for Coded {
+    fn from(failure: AesFailure) -> Self {
+        match failure {
+            AesFailure::BadKey => Coded { code: BAD_KEY, why: "bad key".into() },
+            AesFailure::Forged => Coded { code: FORGED, why: "forged".into() },
+            AesFailure::BadNonce => Coded { code: BAD_NONCE, why: "bad nonce".into() },
+            AesFailure::Failed(why) => why.into(),
+        }
+    }
 }
 
 const NONCE: usize = 12;
 const TAG: usize = 16;
 
-fn aes_key(key: &[u8]) -> Result<ring::aead::LessSafeKey, String> {
+fn aes_key(key: &[u8]) -> Result<ring::aead::LessSafeKey, AesFailure> {
     let key = ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, key)
-        .map_err(|_| "bad key".to_string())?;
+        .map_err(|_| AesFailure::BadKey)?;
     Ok(ring::aead::LessSafeKey::new(key))
 }
 
-fn seal(key: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
+fn seal(key: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, AesFailure> {
     let key = aes_key(key)?;
     let nonce: [u8; NONCE] = random(NONCE)?.try_into().map_err(|_| "no nonce".to_string())?;
     let mut sealed = Vec::with_capacity(NONCE + plaintext.len() + TAG);
@@ -2024,46 +2077,46 @@ fn seal(key: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
     Ok(sealed)
 }
 
-fn open(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, String> {
+fn open(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, AesFailure> {
     let key = aes_key(key)?;
     if sealed.len() < NONCE + TAG {
-        return Err("forged".into());
+        return Err(AesFailure::Forged);
     }
     let (nonce, rest) = sealed.split_at(NONCE);
     let nonce =
-        ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| "forged".to_string())?;
+        ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| AesFailure::Forged)?;
     let mut buffer = rest.to_vec();
     let plaintext = key
         .open_in_place(nonce, ring::aead::Aad::empty(), &mut buffer)
-        .map_err(|_| "forged".to_string())?;
+        .map_err(|_| AesFailure::Forged)?;
     Ok(plaintext.to_vec())
 }
 
 /// `plaintext` sealed under `key` with the caller's 12-byte `nonce` (RFC 8188's, Web Push's):
-/// AES-128 under a 16-byte key, AES-256 under a 32-byte one; the ciphertext, then the tag. "bad
-/// key", or "bad nonce".
+/// AES-128 under a 16-byte key, AES-256 under a 32-byte one; the ciphertext, then the tag. Coded
+/// `BAD_KEY` or `BAD_NONCE`.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_aes_gcm_seal_with_nonce(
     key: RocListWith<u8, false>,
     nonce: RocListWith<u8, false>,
     plaintext: RocListWith<u8, false>,
-) -> BytesResult {
+) -> HostBlobGetResult {
     let _host = preempt::host();
     let (key, nonce, plaintext) = (taken_bytes(key), taken_bytes(nonce), taken_bytes(plaintext));
-    bytes_or_error(guarded(|| seal_with_nonce(&key, &nonce, &plaintext)))
+    coded_bytes(guarded(|| seal_with_nonce(&key, &nonce, &plaintext)).map_err(Coded::from))
 }
 
-fn seal_with_nonce(key: &[u8], nonce: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
+fn seal_with_nonce(key: &[u8], nonce: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, AesFailure> {
     let algorithm = match key.len() {
         16 => &ring::aead::AES_128_GCM,
         32 => &ring::aead::AES_256_GCM,
-        _ => return Err("bad key".into()),
+        _ => return Err(AesFailure::BadKey),
     };
     let key = ring::aead::LessSafeKey::new(
-        ring::aead::UnboundKey::new(algorithm, key).map_err(|_| "bad key".to_string())?,
+        ring::aead::UnboundKey::new(algorithm, key).map_err(|_| AesFailure::BadKey)?,
     );
     let nonce =
-        ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| "bad nonce".to_string())?;
+        ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| AesFailure::BadNonce)?;
     let mut sealed = plaintext.to_vec();
     key.seal_in_place_append_tag(nonce, ring::aead::Aad::empty(), &mut sealed)
         .map_err(|_| "too long to seal".to_string())?;
@@ -2194,12 +2247,14 @@ pub extern "C" fn roc_host_zone_offset(zone: RocStr, at_ms: i64) -> HostZoneOffs
 // ---- Objects kept by key (packages/storage's file: and memory: buckets, D-047) ----
 
 /// Runs `work` (files: it blocks) on a thread for blocking work, the call paused meanwhile.
-fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    wait(async move {
-        tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err("the host panicked".into()))
-    })
+fn blocking<T: Send + 'static, E: From<String> + Send + 'static>(
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
+    // `wait` fails only with why (a panic, no runtime): what `work` answers comes back inside it.
+    wait(async move { Ok(tokio::task::spawn_blocking(work).await) }).map_or_else(
+        |why| Err(E::from(why)),
+        |joined| joined.unwrap_or_else(|_| Err(E::from("the host panicked".to_string()))),
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -2221,7 +2276,7 @@ pub extern "C" fn roc_host_blob_put(
 pub extern "C" fn roc_host_blob_get(root: RocStr, key: RocStr) -> HostBlobGetResult {
     let _host = preempt::host();
     let (root, key) = (taken(root), taken(key));
-    blob_bytes(blocking(move || blobs::get(&blobs::root(&root)?, &key)).map_err(blob_failure))
+    coded_bytes(blocking(move || blobs::get(&blobs::root(&root)?, &key)).map_err(blob_failure))
 }
 
 #[unsafe(no_mangle)]
@@ -2400,21 +2455,21 @@ pub extern "C" fn roc_host_cmd_run(
 pub extern "C" fn roc_host_file_exists(path: RocStr) -> bool {
     let _host = preempt::host();
     let path = taken(path);
-    blocking(move || Ok(crate::disk::exists(&path))).unwrap_or(false)
+    blocking(move || Ok::<_, String>(crate::disk::exists(&path))).unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_file_is_dir(path: RocStr) -> bool {
     let _host = preempt::host();
     let path = taken(path);
-    blocking(move || Ok(crate::disk::is_dir(&path))).unwrap_or(false)
+    blocking(move || Ok::<_, String>(crate::disk::is_dir(&path))).unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_file_modified(path: RocStr) -> u64 {
     let _host = preempt::host();
     let path = taken(path);
-    blocking(move || Ok(crate::disk::modified(&path))).unwrap_or(0)
+    blocking(move || Ok::<_, String>(crate::disk::modified(&path))).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]

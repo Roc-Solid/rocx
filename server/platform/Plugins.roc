@@ -1,6 +1,5 @@
 import Db
 import Env
-import Host
 import Log
 import Plugin
 import Server
@@ -58,7 +57,7 @@ Plugins := [].{
 				}
 			}
 		}
-		$found.concat(clashes(plugins, routes)).concat(file_clashes(plugins, routes)).concat(circles(plugins))
+		$found.concat(clashes(plugins)).concat(file_clashes(plugins, routes)).concat(circles(plugins))
 	}
 
 	## The needs of `plugins` the server doesn't meet: an environment variable unset (or empty), a
@@ -81,12 +80,18 @@ Plugins := [].{
 							$found = $found.append("${plugin.name}: it needs a database: say `database: Sqlite(path)` in the app's program, or start the server with --database-url (or DATABASE_URL)")
 						}
 					Postgres =>
-						if Host.db_flavor!({}) != "postgres" {
-							$found = $found.append("${plugin.name}: it needs Postgres, and the app's database is ${described(Host.db_flavor!({}))}")
+						match Db.engine!() {
+							Postgres => {}
+							other => {
+								$found = $found.append("${plugin.name}: it needs Postgres, and the app's database is ${described(other)}")
+							}
 						}
 					Sqlite =>
-						if Host.db_flavor!({}) != "sqlite" and Host.db_flavor!({}) != "turso" {
-							$found = $found.append("${plugin.name}: it needs SQLite, and the app's database is ${described(Host.db_flavor!({}))}")
+						match Db.engine!() {
+							Sqlite | Turso => {}
+							other => {
+								$found = $found.append("${plugin.name}: it needs SQLite, and the app's database is ${described(other)}")
+							}
 						}
 					Plugin(_) => {}
 				}
@@ -126,20 +131,19 @@ Plugins := [].{
 		$placed.concat($left)
 	}
 
-	## What the log says `plugin` adds, counted: "1 migration, 5 loops, 1 start", or "nothing".
-	added : Plugin.Running(context) -> Str
+	## What the log says `plugin` adds, counted: "1 migration", "5 loops", "1 start"; none for a
+	## plugin that adds nothing but links.
+	added : Plugin.Running(context) -> List(Str)
 	added = |plugin| {
 		counted = |count, one, many| if (count == 0) [] else ["${count.to_str()} ${if (count == 1) one else many}"]
-		parts =
-			counted(plugin.early.len(), "early route", "early routes")
-				.concat(counted(plugin.files.len(), "file", "files"))
-				.concat(counted(plugin.scripts.len(), "script", "scripts"))
-				.concat(counted(plugin.migrations.len(), "migration", "migrations"))
-				.concat(counted(plugin.calls.len(), "call", "calls"))
-				.concat(counted(plugin.loops.len(), "loop", "loops"))
-				.concat(counted(plugin.starts.len(), "start", "starts"))
-				.concat(counted(plugin.checks.len(), "check", "checks"))
-		if (parts.is_empty()) "nothing" else Str.join_with(parts, ", ")
+		counted(plugin.early.len(), "early route", "early routes")
+			.concat(counted(plugin.files.len(), "file", "files"))
+			.concat(counted(plugin.scripts.len(), "script", "scripts"))
+			.concat(counted(plugin.migrations.len(), "migration", "migrations"))
+			.concat(counted(plugin.calls.len(), "call", "calls"))
+			.concat(counted(plugin.loops.len(), "loop", "loops"))
+			.concat(counted(plugin.starts.len(), "start", "starts"))
+			.concat(counted(plugin.checks.len(), "check", "checks"))
 	}
 
 	## Logs the plugins started, in their order, one line at info (`rocx plugins: jobs, email`, D-111),
@@ -148,10 +152,10 @@ Plugins := [].{
 	## is in neither.
 	log! : List(Plugin.Running(context)), Bool => {}
 	log! = |plugins, detailed| {
-		named = plugins.keep_if(|plugin| Plugins.added(plugin) != "nothing")
+		named = plugins.keep_if(|plugin| !Plugins.added(plugin).is_empty())
 		if detailed {
 			for plugin in named {
-				Log.debug!("rocx plugins: added", { plugin: plugin.name, adds: Plugins.added(plugin) })
+				Log.debug!("rocx plugins: added", { plugin: plugin.name, adds: Str.join_with(Plugins.added(plugin), ", ") })
 			}
 		}
 		names = named.map(|plugin| plugin.name)
@@ -185,19 +189,19 @@ needed = |plugin|
 shape : Str -> Str
 shape = |path| Str.join_with(path.split_on("/").map(|segment| if (segment.starts_with("[") and segment.ends_with("]")) "[]" else segment), "/")
 
-## Whether routes for methods `a` and `b` answer some request alike: the same method, or `*`; GET
-## and HEAD are one.
-same_method : Str, Str -> Bool
+## Whether routes for methods `a` and `b` answer some request alike: the same method, GET and HEAD
+## being one.
+same_method : Server.Method, Server.Method -> Bool
 same_method = |a, b| {
-	plain = |method| if (method == "HEAD") "GET" else method
-	a == "*" or b == "*" or plain(a) == plain(b)
+	plain = |method| if (method == Head) Get else method
+	plain(a) == plain(b)
 }
 
 ## Two plugins' early paths on one method and path; a line each. A
 ## plugin has no routes (D-116), and the app's are rocx build's to check.
-clashes : List(Plugin.Running(context)), List({ method : Str, path : Str, file : Str }) -> List(Str)
-clashes = |plugins, _routes| {
-	claimed = plugins.join_map(|plugin| plugin.early.map(|early| { method: early.method, path: early.path, owner: "the ${plugin.name} plugin (early)", early: Bool.True, by_app: Bool.False }))
+clashes : List(Plugin.Running(context)) -> List(Str)
+clashes = |plugins| {
+	claimed = plugins.join_map(|plugin| plugin.early.map(|early| { method: early.method, path: early.path, owner: "the ${plugin.name} plugin (early)" }))
 	var $found = []
 	var $i = 0
 	while $i < claimed.len() {
@@ -205,9 +209,8 @@ clashes = |plugins, _routes| {
 		while $j < claimed.len() {
 			match (claimed.get($i), claimed.get($j)) {
 				(Ok(a), Ok(b)) =>
-					if a.early == b.early and !(a.by_app and b.by_app) and a.owner != b.owner and same_method(a.method, b.method) and shape(a.path) == shape(b.path) {
-						method = if (a.method == "*") b.method else a.method
-						$found = $found.append("${method} ${a.path}: ${a.owner}, and ${b.owner}")
+					if a.owner != b.owner and same_method(a.method, b.method) and shape(a.path) == shape(b.path) {
+						$found = $found.append("${Server.method_name(a.method)} ${a.path}: ${a.owner}, and ${b.owner}")
 					}
 				_ => {}
 			}
@@ -300,10 +303,13 @@ none = { name: "", early: [], files: [], scripts: [], migrations: [], calls: [],
 
 expect is_name("push") and is_name("open-api2") and !is_name("Push") and !is_name("")
 expect shape("/push/[id]/x") == "/push/[]/x"
-expect same_method("*", "POST") and same_method("GET", "HEAD") and !same_method("GET", "POST")
+expect same_method(Get, Head) and same_method(Head, Get) and same_method(Post, Post) and !same_method(Get, Post)
 expect
-	Plugins.problems([{ ..none, name: "a", early: [{ method: "*", path: "/__rocx/x/[id]", under: [Dev], answer!: |_| Server.response({}) }] }, { ..none, name: "b", early: [{ method: "POST", path: "/__rocx/x/[key]", under: [Dev], answer!: |_| Server.response({}) }] }], [])
+	Plugins.problems([{ ..none, name: "a", early: [{ method: Post, path: "/__rocx/x/[id]", under: [Dev], answer!: |_| Server.response({}) }] }, { ..none, name: "b", early: [{ method: Post, path: "/__rocx/x/[key]", under: [Dev], answer!: |_| Server.response({}) }] }], [])
 		== ["POST /__rocx/x/[id]: the a plugin (early), and the b plugin (early)"]
+expect
+	Plugins.problems([{ ..none, name: "a", early: [{ method: Get, path: "/__rocx/x", under: [Dev], answer!: |_| Server.response({}) }] }, { ..none, name: "b", early: [{ method: Post, path: "/__rocx/x", under: [Dev], answer!: |_| Server.response({}) }] }], [])
+		== []
 expect Plugins.problems([], [{ method: "GET", path: "/m", file: "routes/m/+page.rocx" }, { method: "GET", path: "/m", file: "routes/m/+server.roc" }]) == []
 expect Plugins.problems([{ ..none, name: "auth", needs: [Plugin("email")] }], []) == ["auth needs the email plugin, which isn't in plugins"]
 expect
@@ -320,15 +326,15 @@ expect
 		== ["/sw.js: the a plugin's file, and the b plugin's file"]
 expect Plugins.problems([{ ..none, name: "a", scripts: ["a.js"] }], []) == ["a: the script a.js is none of its files"]
 expect Plugins.ordered([{ ..none, name: "auth", needs: [Plugin("email")] }, { ..none, name: "email" }]).map(|plugin| plugin.name) == ["email", "auth"]
-expect Plugins.added({ ..none, name: "jobs", migrations: [{ name: "0001", sql: "" }], loops: [{ name: "jobs.a", run!: |_| {} }, { name: "jobs.b", run!: |_| {} }] }) == "1 migration, 2 loops"
-expect Plugins.added({ ..none, name: "quiet" }) == "nothing"
+expect Plugins.added({ ..none, name: "jobs", migrations: [{ name: "0001", sql: "" }], loops: [{ name: "jobs.a", run!: |_| {} }, { name: "jobs.b", run!: |_| {} }] }) == ["1 migration", "2 loops"]
+expect Plugins.added({ ..none, name: "quiet" }).is_empty()
 
-## The database the server opened (`Host.db_flavor!`), for a message.
-described : Str -> Str
-described = |flavor|
-	match flavor {
-		"postgres" => "Postgres"
-		"sqlite" => "SQLite"
-		"turso" => "Turso"
-		_ => "none"
+## The database the server opened (`Db.engine!`), for a message.
+described : [Postgres, Sqlite, Turso, None] -> Str
+described = |engine|
+	match engine {
+		Postgres => "Postgres"
+		Sqlite => "SQLite"
+		Turso => "Turso"
+		None => "none"
 	}

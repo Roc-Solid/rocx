@@ -2072,7 +2072,7 @@ pub enum HostAesGcmOpenResultTag {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub union HostAesGcmOpenResultPayload {
-    pub err: core::mem::ManuallyDrop<RocStr>,
+    pub err: core::mem::ManuallyDrop<AnonStructB2c3eaec370f1fcd>,
     pub ok: core::mem::ManuallyDrop<RocListWith<u8, false>>,
 }
 
@@ -2087,7 +2087,7 @@ pub struct HostAesGcmOpenResultPayloadAlignment;
 #[derive(Clone, Copy)]
 pub struct HostAesGcmOpenResult {
     pub _payload_alignment: [HostAesGcmOpenResultPayloadAlignment; 0],
-    pub payload: [u8; 12],
+    pub payload: [u8; 16],
     pub tag: HostAesGcmOpenResultTag,
 }
 
@@ -2106,8 +2106,8 @@ impl HostAesGcmOpenResult {
     /// # Safety
     /// `self.tag` must be `HostAesGcmOpenResultTag::Err` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &RocStr {
-        unsafe { &*(&raw const self.payload).cast::<RocStr>() }
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AnonStructB2c3eaec370f1fcd {
+        unsafe { &*(&raw const self.payload).cast::<AnonStructB2c3eaec370f1fcd>() }
     }
 
     /// Borrow the `Err` payload without creating another owner.
@@ -2115,8 +2115,8 @@ impl HostAesGcmOpenResult {
     /// # Safety
     /// `self.tag` must be `HostAesGcmOpenResultTag::Err` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &RocStr {
-        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AnonStructB2c3eaec370f1fcd {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<AnonStructB2c3eaec370f1fcd> as *const AnonStructB2c3eaec370f1fcd) }
     }
 
     /// Move the `Err` payload out of one owned tag-union shell.
@@ -2124,8 +2124,8 @@ impl HostAesGcmOpenResult {
     /// # Safety
     /// `self.tag` must be `HostAesGcmOpenResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> RocStr {
-        unsafe { core::ptr::read((&raw const self.payload).cast::<RocStr>()) }
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> AnonStructB2c3eaec370f1fcd {
+        unsafe { core::ptr::read((&raw const self.payload).cast::<AnonStructB2c3eaec370f1fcd>()) }
     }
 
     /// Move the `Err` payload out of one owned tag-union shell.
@@ -2133,7 +2133,7 @@ impl HostAesGcmOpenResult {
     /// # Safety
     /// `self.tag` must be `HostAesGcmOpenResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> RocStr {
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> AnonStructB2c3eaec370f1fcd {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
     }
 
@@ -2176,17 +2176,144 @@ impl HostAesGcmOpenResult {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<HostAesGcmOpenResult>() == 32, "HostAesGcmOpenResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostAesGcmOpenResult>() == 40, "HostAesGcmOpenResult size mismatch");
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::align_of::<HostAesGcmOpenResult>() == 8, "HostAesGcmOpenResult alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(HostAesGcmOpenResult, tag) == 24, "HostAesGcmOpenResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostAesGcmOpenResult, tag) == 32, "HostAesGcmOpenResult tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostAesGcmOpenResult>() == 16, "HostAesGcmOpenResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostAesGcmOpenResult>() == 20, "HostAesGcmOpenResult size mismatch");
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::align_of::<HostAesGcmOpenResult>() == 4, "HostAesGcmOpenResult alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(HostAesGcmOpenResult, tag) == 12, "HostAesGcmOpenResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostAesGcmOpenResult, tag) == 16, "HostAesGcmOpenResult tag offset mismatch");
+
+/// Tag discriminant for Try.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostFileReadBytesResultTag {
+    Err = 0,
+    Ok = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union HostFileReadBytesResultPayload {
+    pub err: core::mem::ManuallyDrop<RocStr>,
+    pub ok: core::mem::ManuallyDrop<RocListWith<u8, false>>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(4))]
+#[derive(Clone, Copy)]
+pub struct HostFileReadBytesResultPayloadAlignment;
+
+/// Tag union: Try
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostFileReadBytesResult {
+    pub _payload_alignment: [HostFileReadBytesResultPayloadAlignment; 0],
+    pub payload: [u8; 12],
+    pub tag: HostFileReadBytesResultTag,
+}
+
+/// Tag union: Try
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostFileReadBytesResult {
+    pub payload: HostFileReadBytesResultPayload,
+    pub tag: HostFileReadBytesResultTag,
+}
+
+impl HostFileReadBytesResult {
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostFileReadBytesResultTag::Err` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &RocStr {
+        unsafe { &*(&raw const self.payload).cast::<RocStr>() }
+    }
+
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostFileReadBytesResultTag::Err` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &RocStr {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostFileReadBytesResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> RocStr {
+        unsafe { core::ptr::read((&raw const self.payload).cast::<RocStr>()) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostFileReadBytesResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> RocStr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostFileReadBytesResultTag::Ok` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &RocListWith<u8, false> {
+        unsafe { &*(&raw const self.payload).cast::<RocListWith<u8, false>>() }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostFileReadBytesResultTag::Ok` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &RocListWith<u8, false> {
+        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<RocListWith<u8, false>> as *const RocListWith<u8, false>) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostFileReadBytesResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> RocListWith<u8, false> {
+        unsafe { core::ptr::read((&raw const self.payload).cast::<RocListWith<u8, false>>()) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostFileReadBytesResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> RocListWith<u8, false> {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<HostFileReadBytesResult>() == 32, "HostFileReadBytesResult size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<HostFileReadBytesResult>() == 8, "HostFileReadBytesResult alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(HostFileReadBytesResult, tag) == 24, "HostFileReadBytesResult tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<HostFileReadBytesResult>() == 16, "HostFileReadBytesResult size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<HostFileReadBytesResult>() == 4, "HostFileReadBytesResult alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(HostFileReadBytesResult, tag) == 12, "HostFileReadBytesResult tag offset mismatch");
 
 /// Tag discriminant for Try.
 #[repr(u8)]
@@ -3040,133 +3167,6 @@ const _: () = assert!(core::mem::size_of::<HostHttpOpenResult>() == 20, "HostHtt
 const _: () = assert!(core::mem::align_of::<HostHttpOpenResult>() == 4, "HostHttpOpenResult alignment mismatch");
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::offset_of!(HostHttpOpenResult, tag) == 16, "HostHttpOpenResult tag offset mismatch");
-
-/// Tag discriminant for Try.
-#[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostBlobGetResultTag {
-    Err = 0,
-    Ok = 1,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub union HostBlobGetResultPayload {
-    pub err: core::mem::ManuallyDrop<AnonStructB2c3eaec370f1fcd>,
-    pub ok: core::mem::ManuallyDrop<RocListWith<u8, false>>,
-}
-
-#[cfg(target_pointer_width = "32")]
-#[repr(align(4))]
-#[derive(Clone, Copy)]
-pub struct HostBlobGetResultPayloadAlignment;
-
-/// Tag union: Try
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HostBlobGetResult {
-    pub _payload_alignment: [HostBlobGetResultPayloadAlignment; 0],
-    pub payload: [u8; 16],
-    pub tag: HostBlobGetResultTag,
-}
-
-/// Tag union: Try
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HostBlobGetResult {
-    pub payload: HostBlobGetResultPayload,
-    pub tag: HostBlobGetResultTag,
-}
-
-impl HostBlobGetResult {
-    /// Borrow the `Err` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostBlobGetResultTag::Err` and the payload must still be initialized.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AnonStructB2c3eaec370f1fcd {
-        unsafe { &*(&raw const self.payload).cast::<AnonStructB2c3eaec370f1fcd>() }
-    }
-
-    /// Borrow the `Err` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostBlobGetResultTag::Err` and the payload must still be initialized.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AnonStructB2c3eaec370f1fcd {
-        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<AnonStructB2c3eaec370f1fcd> as *const AnonStructB2c3eaec370f1fcd) }
-    }
-
-    /// Move the `Err` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostBlobGetResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> AnonStructB2c3eaec370f1fcd {
-        unsafe { core::ptr::read((&raw const self.payload).cast::<AnonStructB2c3eaec370f1fcd>()) }
-    }
-
-    /// Move the `Err` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostBlobGetResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> AnonStructB2c3eaec370f1fcd {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
-    }
-
-    /// Borrow the `Ok` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostBlobGetResultTag::Ok` and the payload must still be initialized.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &RocListWith<u8, false> {
-        unsafe { &*(&raw const self.payload).cast::<RocListWith<u8, false>>() }
-    }
-
-    /// Borrow the `Ok` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostBlobGetResultTag::Ok` and the payload must still be initialized.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &RocListWith<u8, false> {
-        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<RocListWith<u8, false>> as *const RocListWith<u8, false>) }
-    }
-
-    /// Move the `Ok` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostBlobGetResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_ok_unchecked(&mut self) -> RocListWith<u8, false> {
-        unsafe { core::ptr::read((&raw const self.payload).cast::<RocListWith<u8, false>>()) }
-    }
-
-    /// Move the `Ok` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostBlobGetResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_ok_unchecked(&mut self) -> RocListWith<u8, false> {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
-    }
-
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<HostBlobGetResult>() == 40, "HostBlobGetResult size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<HostBlobGetResult>() == 8, "HostBlobGetResult alignment mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(HostBlobGetResult, tag) == 32, "HostBlobGetResult tag offset mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostBlobGetResult>() == 20, "HostBlobGetResult size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<HostBlobGetResult>() == 4, "HostBlobGetResult alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(HostBlobGetResult, tag) == 16, "HostBlobGetResult tag offset mismatch");
 
 /// Tag discriminant for Try.
 #[repr(u8)]
@@ -4533,7 +4533,7 @@ pub struct HostActorTellArgs {
 }
 
 /// Arguments for Host.aes_gcm_open!
-/// Roc signature: List(U8), List(U8) => Try(List(U8), Str)
+/// Roc signature: List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -4543,7 +4543,7 @@ pub struct HostAesGcmOpenArgs {
 }
 
 /// Arguments for Host.aes_gcm_seal!
-/// Roc signature: List(U8), List(U8) => Try(List(U8), Str)
+/// Roc signature: List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -4553,7 +4553,7 @@ pub struct HostAesGcmSealArgs {
 }
 
 /// Arguments for Host.aes_gcm_seal_with_nonce!
-/// Roc signature: List(U8), List(U8), List(U8) => Try(List(U8), Str)
+/// Roc signature: List(U8), List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -4712,7 +4712,7 @@ pub struct HostDbNotifyArgs {
 }
 
 /// Arguments for Host.db_open!
-/// Roc signature: Str => Try(Str, Str)
+/// Roc signature: Str => Try({}, Str)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -5235,7 +5235,7 @@ pub struct HostTcpConnectArgs {
 }
 
 /// Arguments for Host.tcp_read_exactly!
-/// Roc signature: U64, U64 => Try(List(U8), Str)
+/// Roc signature: U64, U64 => Try(List(U8), { code : U8, why : Str })
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -5245,7 +5245,7 @@ pub struct HostTcpReadExactlyArgs {
 }
 
 /// Arguments for Host.tcp_read_until!
-/// Roc signature: U64, U8 => Try(List(U8), Str)
+/// Roc signature: U64, U8 => Try(List(U8), { code : U8, why : Str })
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -5265,7 +5265,7 @@ pub struct HostTcpReadUpToArgs {
 }
 
 /// Arguments for Host.tcp_read_within!
-/// Roc signature: U64, U64, U64 => Try(List(U8), Str)
+/// Roc signature: U64, U64, U64 => Try(List(U8), { code : U8, why : Str })
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -5845,16 +5845,22 @@ pub type HostEventPassing = AnonStruct59a8ce93a5782942;
 pub type HostEventPoint = AnonStruct5f84d6d5d59cb0ba;
 pub type HostEventTurn = AnonStruct94df735d0bdcd4a4;
 pub type HostEventViewport = AnonStruct59543370d1cc3bb6;
+pub type HostAesGcmOpenErr = AnonStructB2c3eaec370f1fcd;
 pub type HostAesGcmSealResult = HostAesGcmOpenResult;
 pub type HostAesGcmSealResultPayload = HostAesGcmOpenResultPayload;
 pub type HostAesGcmSealResultTag = HostAesGcmOpenResultTag;
+pub type HostAesGcmSealErr = AnonStructB2c3eaec370f1fcd;
 pub type HostAesGcmSealWithNonceResult = HostAesGcmOpenResult;
 pub type HostAesGcmSealWithNonceResultPayload = HostAesGcmOpenResultPayload;
 pub type HostAesGcmSealWithNonceResultTag = HostAesGcmOpenResultTag;
+pub type HostAesGcmSealWithNonceErr = AnonStructB2c3eaec370f1fcd;
 pub type HostBlobComposeErr = AnonStructB2c3eaec370f1fcd;
 pub type HostBlobDeleteResult = HostBlobCheckResult;
 pub type HostBlobDeleteResultPayload = HostBlobCheckResultPayload;
 pub type HostBlobDeleteResultTag = HostBlobCheckResultTag;
+pub type HostBlobGetResult = HostAesGcmOpenResult;
+pub type HostBlobGetResultPayload = HostAesGcmOpenResultPayload;
+pub type HostBlobGetResultTag = HostAesGcmOpenResultTag;
 pub type HostBlobGetErr = AnonStructB2c3eaec370f1fcd;
 pub type HostBlobHeadErr = AnonStructB2c3eaec370f1fcd;
 pub type HostBlobHeadOk = AnonStructF4ca8ee1c443b810;
@@ -5876,9 +5882,9 @@ pub type HostDbListenResultTag = HostBlobCheckResultTag;
 pub type HostDbNotifyResult = HostBlobCheckResult;
 pub type HostDbNotifyResultPayload = HostBlobCheckResultPayload;
 pub type HostDbNotifyResultTag = HostBlobCheckResultTag;
-pub type HostDbOpenResult = HostActorAskResult;
-pub type HostDbOpenResultPayload = HostActorAskResultPayload;
-pub type HostDbOpenResultTag = HostActorAskResultTag;
+pub type HostDbOpenResult = HostBlobCheckResult;
+pub type HostDbOpenResultPayload = HostBlobCheckResultPayload;
+pub type HostDbOpenResultTag = HostBlobCheckResultTag;
 pub type HostDbQueryResult = HostActorAskResult;
 pub type HostDbQueryResultPayload = HostActorAskResultPayload;
 pub type HostDbQueryResultTag = HostActorAskResultTag;
@@ -5903,9 +5909,6 @@ pub type HostFileMakeDirsResultTag = HostBlobCheckResultTag;
 pub type HostFileReadResult = HostActorAskResult;
 pub type HostFileReadResultPayload = HostActorAskResultPayload;
 pub type HostFileReadResultTag = HostActorAskResultTag;
-pub type HostFileReadBytesResult = HostAesGcmOpenResult;
-pub type HostFileReadBytesResultPayload = HostAesGcmOpenResultPayload;
-pub type HostFileReadBytesResultTag = HostAesGcmOpenResultTag;
 pub type HostFileRealPathResult = HostActorAskResult;
 pub type HostFileRealPathResultPayload = HostActorAskResultPayload;
 pub type HostFileRealPathResultTag = HostActorAskResultTag;
@@ -5922,9 +5925,9 @@ pub type HostFileWriteFileResult = HostBlobCheckResult;
 pub type HostFileWriteFileResultPayload = HostBlobCheckResultPayload;
 pub type HostFileWriteFileResultTag = HostBlobCheckResultTag;
 pub type HostHttpOpenErr = AnonStructB2c3eaec370f1fcd;
-pub type HostHttpReadResult = HostBlobGetResult;
-pub type HostHttpReadResultPayload = HostBlobGetResultPayload;
-pub type HostHttpReadResultTag = HostBlobGetResultTag;
+pub type HostHttpReadResult = HostAesGcmOpenResult;
+pub type HostHttpReadResultPayload = HostAesGcmOpenResultPayload;
+pub type HostHttpReadResultTag = HostAesGcmOpenResultTag;
 pub type HostHttpReadErr = AnonStructB2c3eaec370f1fcd;
 pub type HostHttpSendErr = AnonStructB2c3eaec370f1fcd;
 pub type HostHttpSendOk = AnonStruct3ed536693d8b85f3;
@@ -5939,12 +5942,12 @@ pub type HostKvTakeResult = HostActorAskResult;
 pub type HostKvTakeResultPayload = HostActorAskResultPayload;
 pub type HostKvTakeResultTag = HostActorAskResultTag;
 pub type HostLiveNext = AnonStructFa59a42fc999ca94;
-pub type HostP256EcdhResult = HostAesGcmOpenResult;
-pub type HostP256EcdhResultPayload = HostAesGcmOpenResultPayload;
-pub type HostP256EcdhResultTag = HostAesGcmOpenResultTag;
-pub type HostP256SignResult = HostAesGcmOpenResult;
-pub type HostP256SignResultPayload = HostAesGcmOpenResultPayload;
-pub type HostP256SignResultTag = HostAesGcmOpenResultTag;
+pub type HostP256EcdhResult = HostFileReadBytesResult;
+pub type HostP256EcdhResultPayload = HostFileReadBytesResultPayload;
+pub type HostP256EcdhResultTag = HostFileReadBytesResultTag;
+pub type HostP256SignResult = HostFileReadBytesResult;
+pub type HostP256SignResultPayload = HostFileReadBytesResultPayload;
+pub type HostP256SignResultTag = HostFileReadBytesResultTag;
 pub type HostStoreGetResult = HostActorAskResult;
 pub type HostStoreGetResultPayload = HostActorAskResultPayload;
 pub type HostStoreGetResultTag = HostActorAskResultTag;
@@ -5954,15 +5957,18 @@ pub type HostTcpConnectResultTag = HostDbExecuteResultTag;
 pub type HostTcpReadExactlyResult = HostAesGcmOpenResult;
 pub type HostTcpReadExactlyResultPayload = HostAesGcmOpenResultPayload;
 pub type HostTcpReadExactlyResultTag = HostAesGcmOpenResultTag;
+pub type HostTcpReadExactlyErr = AnonStructB2c3eaec370f1fcd;
 pub type HostTcpReadUntilResult = HostAesGcmOpenResult;
 pub type HostTcpReadUntilResultPayload = HostAesGcmOpenResultPayload;
 pub type HostTcpReadUntilResultTag = HostAesGcmOpenResultTag;
-pub type HostTcpReadUpToResult = HostAesGcmOpenResult;
-pub type HostTcpReadUpToResultPayload = HostAesGcmOpenResultPayload;
-pub type HostTcpReadUpToResultTag = HostAesGcmOpenResultTag;
+pub type HostTcpReadUntilErr = AnonStructB2c3eaec370f1fcd;
+pub type HostTcpReadUpToResult = HostFileReadBytesResult;
+pub type HostTcpReadUpToResultPayload = HostFileReadBytesResultPayload;
+pub type HostTcpReadUpToResultTag = HostFileReadBytesResultTag;
 pub type HostTcpReadWithinResult = HostAesGcmOpenResult;
 pub type HostTcpReadWithinResultPayload = HostAesGcmOpenResultPayload;
 pub type HostTcpReadWithinResultTag = HostAesGcmOpenResultTag;
+pub type HostTcpReadWithinErr = AnonStructB2c3eaec370f1fcd;
 pub type HostTcpStartTlsResult = HostBlobCheckResult;
 pub type HostTcpStartTlsResultPayload = HostBlobCheckResultPayload;
 pub type HostTcpStartTlsResultTag = HostBlobCheckResultTag;
@@ -6160,6 +6166,84 @@ unsafe impl RocRelease<HostAesGcmOpenResult> for HostAesGcmOpenResultRelease {
     }
 }
 
+impl AnonStructB2c3eaec370f1fcd {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        unsafe { value.why.decref(roc_host); }
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        unsafe { value.why.incref(amount); }
+    }
+}
+
+pub struct AnonStructB2c3eaec370f1fcdRelease;
+
+unsafe impl RocRelease<AnonStructB2c3eaec370f1fcd> for AnonStructB2c3eaec370f1fcdRelease {
+    unsafe fn release(value: AnonStructB2c3eaec370f1fcd, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl HostFileReadBytesResult {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            HostFileReadBytesResultTag::Err => {
+                let payload = unsafe { value.take_payload_err_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            HostFileReadBytesResultTag::Ok => {
+                let payload = unsafe { value.take_payload_ok_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            HostFileReadBytesResultTag::Err => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            HostFileReadBytesResultTag::Ok => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct HostFileReadBytesResultRelease;
+
+unsafe impl RocRelease<HostFileReadBytesResult> for HostFileReadBytesResultRelease {
+    unsafe fn release(value: HostFileReadBytesResult, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
 impl HostHttpSendResult {
     /// Recursively decrement Roc-owned payloads.
     ///
@@ -6205,35 +6289,6 @@ pub struct HostHttpSendResultRelease;
 
 unsafe impl RocRelease<HostHttpSendResult> for HostHttpSendResultRelease {
     unsafe fn release(value: HostHttpSendResult, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl AnonStructB2c3eaec370f1fcd {
-    /// Recursively decrement Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted field.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
-        unsafe { value.why.decref(roc_host); }
-    }
-
-    /// Increment Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        unsafe { value.why.incref(amount); }
-    }
-}
-
-pub struct AnonStructB2c3eaec370f1fcdRelease;
-
-unsafe impl RocRelease<AnonStructB2c3eaec370f1fcd> for AnonStructB2c3eaec370f1fcdRelease {
-    unsafe fn release(value: AnonStructB2c3eaec370f1fcd, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -6607,55 +6662,6 @@ pub struct HostHttpOpenResultRelease;
 
 unsafe impl RocRelease<HostHttpOpenResult> for HostHttpOpenResultRelease {
     unsafe fn release(value: HostHttpOpenResult, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl HostBlobGetResult {
-    /// Recursively decrement Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted payload.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let mut value = self;
-        let _ = roc_host;
-        match value.tag {
-            HostBlobGetResultTag::Err => {
-                let payload = unsafe { value.take_payload_err_unchecked() };
-                unsafe { payload.decref(roc_host); }
-            },
-            HostBlobGetResultTag::Ok => {
-                let payload = unsafe { value.take_payload_ok_unchecked() };
-                unsafe { payload.decref(roc_host); }
-            },
-        }
-    }
-
-    /// Increment Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        let _ = amount;
-        match value.tag {
-            HostBlobGetResultTag::Err => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
-                unsafe { payload.incref(amount); }
-            },
-            HostBlobGetResultTag::Ok => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
-                unsafe { payload.incref(amount); }
-            },
-        }
-    }
-}
-
-pub struct HostBlobGetResultRelease;
-
-unsafe impl RocRelease<HostBlobGetResult> for HostBlobGetResultRelease {
-    unsafe fn release(value: HostBlobGetResult, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -7820,7 +7826,7 @@ unsafe extern "C" {
     pub fn roc_host_actor_tell(arg0: RocStr, arg1: RocStr, arg2: RocStr);
 
     /// Hosted symbol for Host.aes_gcm_open!
-    /// Roc signature: List(U8), List(U8) => Try(List(U8), Str)
+    /// Roc signature: List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
@@ -7829,7 +7835,7 @@ unsafe extern "C" {
     pub fn roc_host_aes_gcm_open(arg0: RocListWith<u8, false>, arg1: RocListWith<u8, false>) -> HostAesGcmOpenResult;
 
     /// Hosted symbol for Host.aes_gcm_seal!
-    /// Roc signature: List(U8), List(U8) => Try(List(U8), Str)
+    /// Roc signature: List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
@@ -7838,7 +7844,7 @@ unsafe extern "C" {
     pub fn roc_host_aes_gcm_seal(arg0: RocListWith<u8, false>, arg1: RocListWith<u8, false>) -> HostAesGcmOpenResult;
 
     /// Hosted symbol for Host.aes_gcm_seal_with_nonce!
-    /// Roc signature: List(U8), List(U8), List(U8) => Try(List(U8), Str)
+    /// Roc signature: List(U8), List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
@@ -7882,7 +7888,7 @@ unsafe extern "C" {
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_blob_get(arg0: RocStr, arg1: RocStr) -> HostBlobGetResult;
+    pub fn roc_host_blob_get(arg0: RocStr, arg1: RocStr) -> HostAesGcmOpenResult;
 
     /// Hosted symbol for Host.blob_head!
     /// Roc signature: Str, Str => Try({ content_type : Str, etag : Str, size : U64 }, { code : U8, why : Str })
@@ -7970,9 +7976,8 @@ unsafe extern "C" {
     pub fn roc_host_db_execute(arg0: RocStr, arg1: RocStr) -> HostDbExecuteResult;
 
     /// Hosted symbol for Host.db_flavor!
-    /// Roc signature: {} => Str
-    /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_db_flavor() -> RocStr;
+    /// Roc signature: {} => U8
+    pub fn roc_host_db_flavor() -> u8;
 
     /// Hosted symbol for Host.db_listen!
     /// Roc signature: Str => Try({}, Str)
@@ -7992,12 +7997,12 @@ unsafe extern "C" {
     pub fn roc_host_db_notify(arg0: RocStr, arg1: RocStr) -> HostBlobCheckResult;
 
     /// Hosted symbol for Host.db_open!
-    /// Roc signature: Str => Try(Str, Str)
+    /// Roc signature: Str => Try({}, Str)
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_db_open(arg0: RocStr) -> HostActorAskResult;
+    pub fn roc_host_db_open(arg0: RocStr) -> HostBlobCheckResult;
 
     /// Hosted symbol for Host.db_query!
     /// Roc signature: Str, Str => Try(Str, Str)
@@ -8117,7 +8122,7 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_file_read_bytes(arg0: RocStr) -> HostAesGcmOpenResult;
+    pub fn roc_host_file_read_bytes(arg0: RocStr) -> HostFileReadBytesResult;
 
     /// Hosted symbol for Host.file_real_path!
     /// Roc signature: Str => Try(Str, Str)
@@ -8182,7 +8187,7 @@ unsafe extern "C" {
     /// Hosted symbol for Host.http_read!
     /// Roc signature: U64 => Try(List(U8), { code : U8, why : Str })
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_http_read(arg0: u64) -> HostBlobGetResult;
+    pub fn roc_host_http_read(arg0: u64) -> HostAesGcmOpenResult;
 
     /// Hosted symbol for Host.http_send!
     /// Roc signature: Str, Str, Str, List(U8), U64, U64, Bool, Str => Try({ body : List(U8), headers : Str, status : U16 }, { code : U8, why : Str })
@@ -8332,7 +8337,7 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_p256_ecdh(arg0: RocListWith<u8, false>) -> HostAesGcmOpenResult;
+    pub fn roc_host_p256_ecdh(arg0: RocListWith<u8, false>) -> HostFileReadBytesResult;
 
     /// Hosted symbol for Host.p256_generate!
     /// Roc signature: {} => List(U8)
@@ -8347,7 +8352,7 @@ unsafe extern "C" {
     ///     unsafe { arg1.decref(roc_host); }
     ///     unsafe { arg2.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_p256_sign(arg0: RocListWith<u8, false>, arg1: RocListWith<u8, false>, arg2: RocListWith<u8, false>) -> HostAesGcmOpenResult;
+    pub fn roc_host_p256_sign(arg0: RocListWith<u8, false>, arg1: RocListWith<u8, false>, arg2: RocListWith<u8, false>) -> HostFileReadBytesResult;
 
     /// Hosted symbol for Host.page_scripts!
     /// Roc signature: Str => {}
@@ -8433,22 +8438,22 @@ unsafe extern "C" {
     pub fn roc_host_tcp_connect(arg0: RocStr, arg1: u16, arg2: bool) -> HostDbExecuteResult;
 
     /// Hosted symbol for Host.tcp_read_exactly!
-    /// Roc signature: U64, U64 => Try(List(U8), Str)
+    /// Roc signature: U64, U64 => Try(List(U8), { code : U8, why : Str })
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_tcp_read_exactly(arg0: u64, arg1: u64) -> HostAesGcmOpenResult;
 
     /// Hosted symbol for Host.tcp_read_until!
-    /// Roc signature: U64, U8 => Try(List(U8), Str)
+    /// Roc signature: U64, U8 => Try(List(U8), { code : U8, why : Str })
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_tcp_read_until(arg0: u64, arg1: u8) -> HostAesGcmOpenResult;
 
     /// Hosted symbol for Host.tcp_read_up_to!
     /// Roc signature: U64, U64 => Try(List(U8), Str)
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_tcp_read_up_to(arg0: u64, arg1: u64) -> HostAesGcmOpenResult;
+    pub fn roc_host_tcp_read_up_to(arg0: u64, arg1: u64) -> HostFileReadBytesResult;
 
     /// Hosted symbol for Host.tcp_read_within!
-    /// Roc signature: U64, U64, U64 => Try(List(U8), Str)
+    /// Roc signature: U64, U64, U64 => Try(List(U8), { code : U8, why : Str })
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_tcp_read_within(arg0: u64, arg1: u64, arg2: u64) -> HostAesGcmOpenResult;
 

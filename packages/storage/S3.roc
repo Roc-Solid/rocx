@@ -195,13 +195,13 @@ S3 := [].{
 	## sent); 304; 404 for an object that isn't there. With it come the object's length, range, ETag
 	## and last modified time, and `content_type` (S3's, if empty) and `cache_control` (none, if
 	## empty). A HEAD asks S3 for the headers alone. An empty key is a 404: no object has one.
-	serve! : Bucket, Str, { method : Server.Method, headers : List(Pair), ..request }, { content_type : Str, cache_control : Str } => { status : U16, headers : List(Pair), body : [Forward({ method : Str, url : Str, headers : List(Pair) }), Text(Str), ..others] }
+	serve! : Bucket, Str, { method : Server.Method, headers : List(Pair), ..request }, { content_type : Str, cache_control : Str } => { status : U16, headers : List(Pair), body : [Forward({ method : Server.Method, url : Str, headers : List(Pair) }), Text(Str), ..others] }
 	serve! = |bucket, key, request, opts| {
 		if key.is_empty() {
 			return { status: 404, headers: [{ name: "content-type", value: "text/plain; charset=utf-8" }], body: Text("Not found.") }
 		}
-		method = if (request.method == Head) "HEAD" else "GET"
-		signed = SigV4.sign(bucket.config.credentials, Time.now_millis!(), { method, origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], headers: [], payload: Signed([]) })
+		method = if (request.method == Head) Head else Get
+		signed = SigV4.sign(bucket.config.credentials, Time.now_millis!(), { method: Server.method_name(method), origin: bucket.config.origin, path: path_of(bucket.config, key), query: [], headers: [], payload: Signed([]) })
 		given = [{ name: "content-type", value: opts.content_type }, { name: "cache-control", value: opts.cache_control }]
 		upstream = { method, url: signed.url, headers: signed.headers.concat(passed_on(request.headers)) }
 		{ status: 200, headers: given.keep_if(|each| !each.value.is_empty()), body: Forward(upstream) }

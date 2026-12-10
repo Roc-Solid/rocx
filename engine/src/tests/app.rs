@@ -732,7 +732,7 @@ pub fn submission_clear(url: &str) {
 }
 
 /// `use_submissions!`'s list (`Host.submissions!`), read where it is tracked: each submission as
-/// its input and state (`{"n":1}:done`), space-separated.
+/// its input and state (`{"n":1}:Done`), space-separated.
 pub fn submissions(url: &str) -> String {
     let listed = json::parse(&roc::taken(hosted::roc_submissions(roc::given(url))));
     let list =

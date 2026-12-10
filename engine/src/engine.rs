@@ -682,9 +682,29 @@ struct Timer {
     owner: Option<u64>,
 }
 
+/// Where a submission is: on its way, answered, or forgotten (`Submission.clear!`, the latest
+/// alone). Roc reads it as the tag of the same name (`Submitted.State`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SubmissionState {
+    Pending,
+    Done,
+    Cleared,
+}
+
+impl SubmissionState {
+    /// As Roc's `Json` writes the tag (`Pending`), which `Submitted.Entry`'s `state` reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            SubmissionState::Pending => "Pending",
+            SubmissionState::Done => "Done",
+            SubmissionState::Cleared => "Cleared",
+        }
+    }
+}
+
 struct Submission {
     id: u64,
-    state: &'static str,
+    state: SubmissionState,
     input: String,
     json: bool,
     status: u16,
@@ -1223,7 +1243,7 @@ impl Engine {
     }
 
     /// Each endpoint's submissions' states, by its URL (for the tests).
-    pub fn submission_states(&self) -> Vec<(String, Vec<&'static str>)> {
+    pub fn submission_states(&self) -> Vec<(String, Vec<SubmissionState>)> {
         self.submissions
             .iter()
             .map(|(url, source)| {

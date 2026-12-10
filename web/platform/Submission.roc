@@ -166,12 +166,10 @@ latest! = |submission| {
 			match Submitted.entry(live) {
 				Ok(found) => {
 					sent = if (found.json) Json(found.input) else Form(found.input)
-					if found.state == "pending" {
-						Pending(sent)
-					} else if found.state == "done" {
-						Done(sent, found.status, found.body)
-					} else {
-						Idle
+					match found.state {
+						Pending => Pending(sent)
+						Done => Done(sent, found.status, found.body)
+						Cleared => Idle
 					}
 				}
 				Err(_) => Idle
@@ -188,7 +186,7 @@ was_emptied! = |url|
 		Flashed(flash) => Submitted.succeeded(flash.status)
 		Live(live) =>
 			match Submitted.entry(live) {
-				Ok(found) => found.state == "done" and found.emptied
+				Ok(found) => found.state == Done and found.emptied
 				Err(_) => Bool.False
 			}
 		Neither => Bool.False

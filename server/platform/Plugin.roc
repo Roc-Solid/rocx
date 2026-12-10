@@ -65,10 +65,11 @@ Plugin := [].{
 		links : List(Link) ?? [],
 	}
 
-	## A path the platform answers before the app, only when the server was started with one of
-	## the flags in `under` (`--dev`, `--debug`, `--test`): under `/__rocx/`, so the app's paths and
-	## its middleware never meet it. Without the flag the path is the app's, as any other.
-	Early : { method : Str, path : Str, under : List([Dev, Debug, Test]), answer! : Server.Request => Server.Response }
+	## A path the platform answers before the app, for one method (a `Get` answers HEAD too), only
+	## when the server was started with one of the flags in `under` (`--dev`, `--debug`, `--test`):
+	## under `/__rocx/`, so the app's paths and its middleware never meet it. Without the flag the
+	## path is the app's, as any other.
+	Early : { method : Server.Method, path : Str, under : List([Dev, Debug, Test]), answer! : Server.Request => Server.Response }
 
 	## A file the plugin serves (a script, a service worker, an icon), its bytes embedded
 	## when the app is built (`import "static/sw.js" as sw : List(U8)`): at

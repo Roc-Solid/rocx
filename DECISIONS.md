@@ -1737,8 +1737,9 @@ rocx by the JavaScript's names (`rocx-cli/rocx.mjs`).
 
 ## D-033 Plugins: what a package adds to an app
 
-**Status.** Changed by D-050 (2026-11-23: a plugin carries files and scripts) and D-116 (2026-11-27:
-a plugin adds no routes).
+**Status.** Changed by D-050 (2026-11-23: a plugin carries files and scripts), D-116 (2026-11-27:
+a plugin adds no routes) and D-256 (2026-12-10: an early path's method is a `Server.Method`, and
+`*` is gone).
 
 **Context.** A package could give an app pure Roc, and components, which `rocx build` copies into
 both halves. Anything that needed the server platform (a route, a table, a job, a background loop,
@@ -17440,3 +17441,109 @@ no document named failing into its `<Errored>`. The render check renders each pa
 chunks, and a 404 with every part. test/static's copy loads the logbook's chunk on a click. The
 corpus (test/transpile/lazy) records what `<Lazy>` is written as, alone, two in a file and in a
 `.map` row, and each refusal; test/e2e's routes test refuses a module named `Lazy`.
+
+## D-256 The platforms hold a closed set as a union, not as text
+
+**Status.** Current (2026-12-10).
+
+**Context.** AGENTS.md's rule, match on unions and not on strings, swept over the platforms and
+their hosts, as D-251 did over the packages. A plugin's early path named its method as text
+(`"GET"`, or `"*"` for any), where a request's method has been a `Server.Method` since D-208, so
+main.roc compared `each.method == "GET"` with the request's text, and Plugins.roc's clash check
+compared the same strings. `Host.db_flavor!` answered `"postgres"`, `"sqlite"`, `"turso"` or `""`,
+which `Db.engine!` matched once and Plugins.roc matched again, three times, beside a `described`
+that matched it a fourth. `Tcp.read_exactly!`, `read_until!` and `read_within!` turned the host's
+`Err("eof")` and `Err("timeout")` into tags by their words, and `AesGcm.open!` and
+`seal_with_nonce!` did the same with `"bad key"` and `"bad nonce"`: what D-207 ended for `Http`
+and `Blobs`. `Server.Upstream`'s method (`Server.forward`) was text, beside every other method of
+the platform's. In the engine a submission's state was a `&'static str` (`"pending"`, `"done"`,
+`"cleared"`), compared in Rust, written into the JSON `Host.submission!` answers, and compared
+again in Submission.roc and Submissions.roc. Plugins.roc's `added` answered `"nothing"`, which its
+caller compared, and the host's own `blobs` said "nothing at this key" as the text `"NotFound"`,
+which `hosted.rs` and the server's answer for a kept object compared.
+
+**Options.**
+
+1. An early path's method:
+   (a) a `Server.Method`, `"*"` gone (no plugin used it):
+   ```roc
+   early: [{ method: Get, path: "/__rocx/mail", under: [Dev, Debug], answer!: Mailbox.respond! }]
+   ```
+   (b) `method : [Any, Only(Server.Method)]`, keeping "any":
+   ```roc
+   early: [{ method: Only(Get), path: "/__rocx/mail", under: [Dev, Debug], answer!: Mailbox.respond! }]
+   ```
+   (c) `methods : List(Server.Method)`, `[]` for any.
+2. The database's flavor: (a) a code the host answers (`U8`) that `Db.engine!` makes a tag once,
+   as D-207 coded failures and `live_next!` its status, and Plugins.roc matches `Db.engine!()`;
+   (b) a tag union the host returns (`{} => [None, Postgres, Sqlite, Turso]`), which no hosted
+   function does yet.
+3. The host's failures (Tcp, AesGcm): D-207's `{ code : U8, why : Str }`, or the words.
+4. A submission's state: (a) an enum in the engine, written as the tag's name (`"Pending"`), which
+   Roc's `Json` reads straight into `Submitted.State : [Pending, Done, Cleared]`; (b) the same
+   enum, written as it was (`"pending"`), and a decoder in Submitted.roc.
+
+**Choice.** 1a, 2a, 3 coded, 4a, and `Server.Upstream`'s method a `Server.Method`.
+
+**API.**
+
+```roc
+Plugin.Early : { method : Server.Method, path : Str, under : List([Dev, Debug, Test]), answer! : Server.Request => Server.Response }
+Server.Upstream : { method : Server.Method, url : Str, headers : List({ name : Str, value : Str }) }
+
+Host.db_flavor! : {} => U8                     # 1 Postgres, 2 SQLite, 3 Turso, 0 none: Db.engine!'s
+Host.db_open! : Str => Try({}, Str)            # its flavor is db_flavor!'s
+Host.tcp_read_exactly!, tcp_read_until! : … => Try(List(U8), { code : U8, why : Str })    # 1 ended
+Host.tcp_read_within! : … => Try(List(U8), { code : U8, why : Str })                     # 2 quiet
+Host.aes_gcm_seal!, aes_gcm_open!, aes_gcm_seal_with_nonce! : … => Try(List(U8), { code : U8, why : Str })
+    # 1 bad key, 2 forged, 3 bad nonce
+
+Submitted.State : [Pending, Done, Cleared]     # the platform's own; Submission and Submissions read it
+```
+
+- An early path for `Get` answers HEAD too, as before; two plugins' early paths clash on the same
+  method and path, `Get` and `Head` being one.
+- In the host, a read's failure is `tcp::Unread` (`Ended`, `Quiet`, `Failed`), AES-GCM's is
+  `AesFailure` (`BadKey`, `Forged`, `BadNonce`, `Failed`) and a kept object's lookup's is
+  `blobs::Failure` (`NotFound`, `Failed`), each coded once in `hosted.rs` (the server's answer for
+  a kept object matches `NotFound` for its 404); a page's HEAD is told from hyper's `Method`, not
+  from the text it hands Roc. `db::Flavor::name` stays for
+  the one place that writes it out, a check of the app's SQL (`--describe-sql`'s `engine`).
+- In the engine, `SubmissionState` is the enum; the tests' view of the submissions
+  (`rocx_pending`, engine.js's `runtime.submissions`) says its names too.
+- `Plugins.added` answers the counted parts (`["1 migration", "2 loops"]`), none for a plugin that
+  adds only links.
+- `rocx check` says each string an app still gives for an early path's method (in a module that
+  imports pf.Plugin, a record with `under:` and `answer!:`) and for `Server.forward`'s upstream's
+  (in the record it is given, or the one bound to the name it is given), and `rocx check --fix`
+  writes the tag (`rocx-cli/Retired.roc`, `tag_findings`); `"*"` is said, not moved.
+
+What stays text, each a boundary where text arrives or leaves, read once there: `Server.method_of`
+(a request's method from the host); the HTTP method the hosts write on the wire (cli/host's
+`Content-Length`, the server's forwarded request, the engine's outbox, which sends a fetch's method
+as the browser takes it); the host's `x-rocx-channel` header that `Endpoint.channel!` reads; the
+names of the platform's own isolated calls (`rocx:actor-timer-set`), keys of the host's by-name
+call table, which plugins' calls share; Trace.roc's reading of the host's attribute kinds;
+`Lane::named` and `Outbound::through` in the host (a Roc union written as text and read back into
+an enum once); the engine's reading of the page's JSON (a node's or an attribute's kind, a motion's
+way, a stream's event names, a comment's label), which it walks as it renders; HTML's own names (a
+tag, an attribute, an event, a content type); and the command line's flags.
+
+**Why.** Every match names every case: a flavor, a failure or a state added later is a compile error
+where it must be handled, and a host's message reworded can't turn a timeout into a broken
+connection. The early path's method is the request's type, so main.roc compares tags with tags.
+Nothing used `"*"`, and one record per method says what a path answers. The host's code is D-207's
+shape, so the four modules that read one read it alike.
+
+**Costs.** A plugin or an app that wrote `method: "GET"` in an early path or an upstream gets a
+compile error (and `rocx check`'s message, with its fix); an early path for any method is now one
+per method. A test that read the engine's submission states reads `Pending` where it read
+`pending`.
+
+**Reversible.** Yes, each part on its own.
+
+**Tested.** The server platform's expects, which `roc test site/main.roc` runs (`just test-rocx`):
+Plugins.roc's clash check on tags (`Get` and `Head` one), `Submitted`'s state read as a tag (a
+lowercase one refused); rocx-cli's tests of the new rules (`roc test rocx-cli/main.roc`);
+rocx-engine's actions tests (`just test-engine`); server/test's plugin, Tcp, AesGcm, forward and
+storage tests (`just test-server`); the navigation tests (`just test-web`); `just check`.

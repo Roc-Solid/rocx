@@ -29,15 +29,15 @@ fn a_clear_forgets_the_submission_its_handler_saw_not_the_one_it_sent() {
     });
     page.click("button.first");
     page.answer(ADD, 200, "1");
-    assert_eq!(page.text("p"), "{\"n\":1}:done");
+    assert_eq!(page.text("p"), "{\"n\":1}:Done");
     page.click("button.again");
     assert_eq!(
         page.text("p"),
-        "{\"n\":2}:pending",
+        "{\"n\":2}:Pending",
         "the one its handler saw gone, the one it sent kept"
     );
     page.answer(ADD, 200, "2");
-    assert_eq!(page.text("p"), "{\"n\":2}:done");
+    assert_eq!(page.text("p"), "{\"n\":2}:Done");
 }
 
 #[test]

@@ -39,7 +39,7 @@ Submissions(arg, result) :: { url : Str, form : List({ name : Str, value : Str }
 		where [arg.Json.Parseable([InvalidJson(Str)]), result.Json.Parseable([InvalidJson(Str)])]
 	all! = |submissions|
 		match listed!(Submissions.url_of(submissions)) {
-			Listed(entries) => entries.map(|entry| sent_of(entry.id, entry.state == "pending", Submission.parse_input(submissions.form, entry.input, entry.json), entry.status, entry.body))
+			Listed(entries) => entries.map(|entry| sent_of(entry.id, entry.state == Pending, Submission.parse_input(submissions.form, entry.input, entry.json), entry.status, entry.body))
 			Flashed(flash) => [sent_of(0, Bool.False, Submission.parse_input(submissions.form, Submission.form_body(flash.fields), Bool.False), flash.status, flash.body)]
 			Unlisted => []
 		}
@@ -48,7 +48,7 @@ Submissions(arg, result) :: { url : Str, form : List({ name : Str, value : Str }
 	pending! : Submissions(arg, result) => Bool
 	pending! = |submissions|
 		match listed!(Submissions.url_of(submissions)) {
-			Listed(entries) => entries.any(|entry| entry.state == "pending")
+			Listed(entries) => entries.any(|entry| entry.state == Pending)
 			_ => Bool.False
 		}
 
@@ -60,7 +60,7 @@ Submissions(arg, result) :: { url : Str, form : List({ name : Str, value : Str }
 	pending_inputs! : Submissions(arg, result) => List(arg) where [arg.Json.Parseable([InvalidJson(Str)])]
 	pending_inputs! = |submissions|
 		match listed!(Submissions.url_of(submissions)) {
-			Listed(entries) => entries.keep_if(|entry| entry.state == "pending").keep_oks(|entry| Submission.parse_input(submissions.form, entry.input, entry.json))
+			Listed(entries) => entries.keep_if(|entry| entry.state == Pending).keep_oks(|entry| Submission.parse_input(submissions.form, entry.input, entry.json))
 			_ => []
 		}
 

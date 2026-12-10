@@ -358,7 +358,7 @@ route! = |request, context| {
 			method = param(request.query, "method")
 			# The request's range and cache questions, passed on (`bare=1`: none, whatever it sent).
 			passed = if (param(request.query, "bare") == "1") [] else Server.passed_on(request)
-			upstream = { method: if (method.is_empty()) "GET" else method, url: param(request.query, "url"), headers: [{ name: "x-rocx", value: "yes" }].concat(passed) }
+			upstream = { method: if (method.is_empty()) Get else Server.method_of(method), url: param(request.query, "url"), headers: [{ name: "x-rocx", value: "yes" }].concat(passed) }
 			Server.forward(upstream, [{ name: "content-type", value: "video/mp4" }, { name: "cache-control", value: "private, max-age=60" }, { name: "set-cookie", value: "seen=1" }])
 		}
 		(Get, "/crash") => crash "on purpose"
@@ -1190,6 +1190,7 @@ route! = |request, context| {
 				Ok(said) => text(200, said)
 				Err(why) => text(500, why)
 			}
+		(Post, "/tcp-ended") => text(200, tcp_ended!(U16.from_str(param(request.query, "port")) ?? 0))
 		(Post, "/tcp-within") =>
 			match tcp_within!(U16.from_str(param(request.query, "port")) ?? 0) {
 				Ok(said) => text(200, said)
@@ -1565,6 +1566,41 @@ tcp_round! = |port, said|
 			}
 		}
 	}
+
+## `Tcp.read_until!` and `Tcp.read_exactly!` against the test's server, which answers `short` with
+## two bytes and closes: each says the connection ended first, as its own tag.
+tcp_ended! : U16 => Str
+tcp_ended! = |port| {
+	line =
+		match Tcp.connect!("127.0.0.1", port) {
+			Err(TcpErr(why)) => "failed: ${why}"
+			Ok(tcp) => {
+				_ = tcp.write_utf8!("short\n")
+				read = tcp.read_until!('\n')
+				tcp.close!()
+				match read {
+					Ok(bytes) => "read ${Str.from_utf8_lossy(bytes)}"
+					Err(EndOfInput) => "EndOfInput"
+					Err(TcpErr(why)) => "failed: ${why}"
+				}
+			}
+		}
+	exactly =
+		match Tcp.connect!("127.0.0.1", port) {
+			Err(TcpErr(why)) => "failed: ${why}"
+			Ok(tcp) => {
+				_ = tcp.write_utf8!("short\n")
+				read = tcp.read_exactly!(3)
+				tcp.close!()
+				match read {
+					Ok(bytes) => "read ${Str.from_utf8_lossy(bytes)}"
+					Err(UnexpectedEndOfInput) => "UnexpectedEndOfInput"
+					Err(TcpErr(why)) => "failed: ${why}"
+				}
+			}
+		}
+	"${line}, ${exactly}"
+}
 
 ## `Tcp.read_within!` against the test's server, which says nothing until it is sent `go`, then
 ## `late` 300 ms after, then the bytes 0 to 199 a few milliseconds apart, then closes: a read with

@@ -226,7 +226,7 @@ Db := [].{
 	## Whether the server has a database: a plugin that works without one (the job workers) does
 	## nothing instead.
 	connected! : () => Bool
-	connected! = || !Host.db_flavor!({}).is_empty()
+	connected! = || Db.engine!() != None
 
 	## The engine the server runs its statements on (D-046): Postgres, SQLite, Turso (SQLite's SQL on
 	## Turso's engine), or none. A package with SQL for both runs its flavor's, and a feature one
@@ -242,9 +242,9 @@ Db := [].{
 	engine! : () => [Postgres, Sqlite, Turso, None]
 	engine! = ||
 		match Host.db_flavor!({}) {
-			"postgres" => Postgres
-			"sqlite" => Sqlite
-			"turso" => Turso
+			1 => Postgres
+			2 => Sqlite
+			3 => Turso
 			_ => None
 		}
 

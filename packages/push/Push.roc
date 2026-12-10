@@ -94,7 +94,7 @@ Push := [].{
 		found_keys! = setup.keys!
 		{
 			name: "push",
-			early: [{ method: "GET", path: "/__rocx/push/keys", under: [Dev], answer!: |_| new_keys!() }],
+			early: [{ method: Get, path: "/__rocx/push/keys", under: [Dev], answer!: |_| new_keys!() }],
 			files: [
 				{ path: "push-sw.js", at: Root, content_type: "text/javascript", body: worker },
 				{ path: "push.js", at: Plugin, content_type: "text/javascript", body: script },

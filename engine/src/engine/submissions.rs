@@ -58,7 +58,7 @@ fn submission_json(entry: &Submission, listed: bool) -> String {
     out.push_str(",\"input\":");
     json::quote(&entry.input, &mut out);
     out.push_str(&format!(",\"json\":{},\"state\":", entry.json));
-    json::quote(entry.state, &mut out);
+    json::quote(entry.state.name(), &mut out);
     out.push_str(&format!(",\"status\":{}}}", entry.status));
     out
 }
@@ -91,7 +91,7 @@ pub fn submission(url: String, all: bool) -> String {
             return submission_json(
                 &Submission {
                     id: 0,
-                    state: "cleared",
+                    state: SubmissionState::Cleared,
                     input: String::new(),
                     json: false,
                     status: 0,
@@ -552,7 +552,7 @@ fn send_submission(
         let source = engine.submissions.entry(key.to_string()).or_default();
         source.list.push(Submission {
             id: entry,
-            state: "pending",
+            state: SubmissionState::Pending,
             input: input.to_string(),
             json,
             status: 0,
@@ -583,10 +583,10 @@ pub(super) fn retry_submission(key: &str, id: u64) {
             source.list.iter_mut().find(|entry| entry.id == id)
         };
         let Some(entry) = entry else { return };
-        if entry.state == "pending" {
+        if entry.state == SubmissionState::Pending {
             return;
         }
-        entry.state = "pending";
+        entry.state = SubmissionState::Pending;
         entry.status = 0;
         entry.body.clear();
         entry.emptied = false;
@@ -625,7 +625,7 @@ fn submission_ended(key: &str, id: u64, status: u16, body: String, emptied: bool
     let ended = with(|engine| {
         let source = engine.submissions.get_mut(key)?;
         let entry = source.list.iter_mut().find(|entry| entry.id == id)?;
-        entry.state = "done";
+        entry.state = SubmissionState::Done;
         entry.status = status;
         entry.body = body;
         entry.emptied = emptied;
@@ -996,7 +996,7 @@ mod tests {
     fn clear_forgets_the_latest_its_handler_saw() {
         let entry = |id| Submission {
             id,
-            state: "done",
+            state: SubmissionState::Done,
             input: String::new(),
             json: false,
             status: 200,

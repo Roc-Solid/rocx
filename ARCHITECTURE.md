@@ -454,6 +454,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-237 An actor method's type is its kind, the context, its input and its reply
 - D-239 An actor's mailbox is bounded, and urgent methods have one of their own
 - D-245 Pages, JSON answers and plugins' files are sent compressed
+- D-256 The platforms hold a closed set as a union, not as text
 
 ### Databases
 
@@ -471,7 +472,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 ### Plugins
 
 - D-025 S3 and the crypto written in Roc are packages (changed by D-047)
-- D-033 Plugins: what a package adds to an app (changed by D-050 and D-116)
+- D-033 Plugins: what a package adds to an app (changed by D-050, D-116 and D-256)
 - D-050 A plugin's files and scripts
 - D-051 Push and audio are plugins (changed by D-116, D-177 and D-210)
 - D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own

@@ -45,8 +45,11 @@ Tcp :: [Connection(U64)].{
 	read_exactly! = |tcp, count|
 		match Host.tcp_read_exactly!(id_of(tcp), count) {
 			Ok(bytes) => Ok(bytes)
-			Err("eof") => Err(UnexpectedEndOfInput)
-			Err(why) => Err(TcpErr(why))
+			Err(failed) =>
+				match failed.code {
+					1 => Err(UnexpectedEndOfInput)
+					_ => Err(TcpErr(failed.why))
+				}
 		}
 
 	## What has come, `count` bytes at most, waiting for some: none once the other end has closed.
@@ -62,8 +65,11 @@ Tcp :: [Connection(U64)].{
 	read_until! = |tcp, byte|
 		match Host.tcp_read_until!(id_of(tcp), byte) {
 			Ok(bytes) => Ok(bytes)
-			Err("eof") => Err(EndOfInput)
-			Err(why) => Err(TcpErr(why))
+			Err(failed) =>
+				match failed.code {
+					1 => Err(EndOfInput)
+					_ => Err(TcpErr(failed.why))
+				}
 		}
 
 	## Up to `max` bytes, as soon as any arrive, waiting `ms` milliseconds at most: `TimedOut`
@@ -74,8 +80,11 @@ Tcp :: [Connection(U64)].{
 	read_within! = |tcp, max, ms|
 		match Host.tcp_read_within!(id_of(tcp), max, ms) {
 			Ok(bytes) => Ok(bytes)
-			Err("timeout") => Err(TimedOut)
-			Err(why) => Err(TcpErr(why))
+			Err(failed) =>
+				match failed.code {
+					2 => Err(TimedOut)
+					_ => Err(TcpErr(failed.why))
+				}
 		}
 
 	## Closes the connection. Using it after is a `TcpErr`.

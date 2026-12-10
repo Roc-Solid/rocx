@@ -659,7 +659,7 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			assert.equal(await tab.eval("window.layout === document.querySelector('nav')"), true, "the layout kept, not made anew");
 			assert.equal(site.asked.filter(({ url }) => url === "/api/say/who").length, 0, "from the document: not asked");
 			// And the submission is done (no result: a redirect), not pending for ever.
-			await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
+			await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'Pending'))");
 			await tab.click(".to-home");
 			await tab.wait("document.querySelector('.home h1')");
 			let release;
@@ -1460,7 +1460,7 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			await tab.eval("document.querySelector('.keep input').value = 'still typed'");
 			await tab.click(".keep button");
 			await until(() => site.posted.length === 2);
-			await tab.wait("window.ready.runtime.navigation === null && [...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
+			await tab.wait("window.ready.runtime.navigation === null && [...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'Pending'))");
 			assert.equal(await tab.eval("document.querySelector('.keep input').value"), "still typed");
 			// The server fails: its 500 shown where the form is, as the browser would show it.
 			await tab.click(".crash button");
@@ -1507,7 +1507,7 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			await type("keeping", "still typed");
 			await tab.click(".keeping button");
 			await until(() => site.posted.length === 2);
-			await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'pending'))");
+			await tab.wait("[...window.ready.runtime.submissions.values()].every((source) => source.list.every((entry) => entry.state !== 'Pending'))");
 			await sleep(50);
 			assert.deepEqual([await state("keeping"), await value("keeping")], ["as typed", "still typed"]);
 			assert.deepEqual([await state("emptying"), await value("emptying")], ["emptied", ""]);

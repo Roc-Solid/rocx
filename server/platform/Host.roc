@@ -143,16 +143,18 @@ Host := [].{
 	random_bytes! : U64 => List(U8)
 
 	## AES-256-GCM under a 32-byte key (`AesGcm`): the nonce (fresh, random), the ciphertext and the
-	## tag; or "bad key".
-	aes_gcm_seal! : List(U8), List(U8) => Try(List(U8), Str)
+	## tag. An `Err`'s `code` (D-207) is 1 for a key of the wrong size; 0 for anything else, which
+	## `why` says.
+	aes_gcm_seal! : List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
 
-	## What `aes_gcm_seal!` sealed; "bad key", or "forged" when it wasn't sealed under this key or
-	## was changed.
-	aes_gcm_open! : List(U8), List(U8) => Try(List(U8), Str)
+	## What `aes_gcm_seal!` sealed; `Err` code 1 for a bad key, 2 when it wasn't sealed under this
+	## key or was changed.
+	aes_gcm_open! : List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
 
 	## AES-GCM with the caller's 12-byte nonce (`AesGcm.seal_with_nonce!`): AES-128 under a 16-byte
-	## key, AES-256 under a 32-byte one; the ciphertext, then the tag; or "bad key", "bad nonce".
-	aes_gcm_seal_with_nonce! : List(U8), List(U8), List(U8) => Try(List(U8), Str)
+	## key, AES-256 under a 32-byte one; the ciphertext, then the tag; `Err` code 1 for a bad key, 3
+	## for a bad nonce.
+	aes_gcm_seal_with_nonce! : List(U8), List(U8), List(U8) => Try(List(U8), { code : U8, why : Str })
 
 	## ECDH on P-256 with a key pair made for this call alone (`P256.ecdh!`): its public key (65
 	## bytes, uncompressed), then the 32-byte secret it shares with the peer's; or "bad key" when
@@ -261,13 +263,13 @@ Host := [].{
 	## the rest of it has come already). The host lets go of what a call keeps when the call ends.
 	http_close! : U64 => {}
 
-	## Opens the app's database at a URL (`postgres://…`, `sqlite:<path>` or `turso:<path>`): its
-	## flavor, "postgres", "sqlite" or "turso". The platform's start calls it once, before anything
-	## reads.
-	db_open! : Str => Try(Str, Str)
+	## Opens the app's database at a URL (`postgres://…`, `sqlite:<path>` or `turso:<path>`). The
+	## platform's start calls it once, before anything reads.
+	db_open! : Str => Try({}, Str)
 
-	## The database the server opened: "postgres", "sqlite", "turso", or "" for none.
-	db_flavor! : {} => Str
+	## The database the server opened, as a code `Db.engine!` makes a tag: 1 Postgres, 2 SQLite, 3
+	## Turso, 0 for none.
+	db_flavor! : {} => U8
 
 	## The rows a statement reads, as a JSON array of objects (a column's name, its value), for
 	## the parameters in `params`, a JSON array of text, integers, booleans, nulls and decimals
@@ -392,19 +394,20 @@ Host := [].{
 	## The spans finished since the subscriber last took them: `{"spans":[…],"dropped":n}`.
 	trace_take! : Str => Str
 
-	## Exactly so many bytes; `Err("eof")` if the connection ends first.
-	tcp_read_exactly! : U64, U64 => Try(List(U8), Str)
+	## Exactly so many bytes. An `Err`'s `code` (D-207) is 1 when the connection ends first; 0 for
+	## anything else, which `why` says.
+	tcp_read_exactly! : U64, U64 => Try(List(U8), { code : U8, why : Str })
 
 	## What has come, up to so many bytes, waiting for some; none once the connection has ended.
 	tcp_read_up_to! : U64, U64 => Try(List(U8), Str)
 
-	## Up to and including the next `byte`; `Err("eof")` if the connection ends first.
-	tcp_read_until! : U64, U8 => Try(List(U8), Str)
+	## Up to and including the next `byte`; `Err` as `tcp_read_exactly!`'s.
+	tcp_read_until! : U64, U8 => Try(List(U8), { code : U8, why : Str })
 
 	## What has come, up to so many bytes, as soon as any comes, waiting so many milliseconds at
-	## most: `Err("timeout")` when none came in that time (the connection still open, nothing lost);
+	## most: `Err` code 2 when none came in that time (the connection still open, nothing lost);
 	## none once the connection has ended.
-	tcp_read_within! : U64, U64, U64 => Try(List(U8), Str)
+	tcp_read_within! : U64, U64, U64 => Try(List(U8), { code : U8, why : Str })
 
 	tcp_close! : U64 => {}
 

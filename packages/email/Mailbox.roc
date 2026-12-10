@@ -38,10 +38,10 @@ Mailbox := [].{
 	## (the JSON under `--debug` too), clearing it under `--dev`.
 	early : List(Plugin.Early)
 	early = [
-		{ method: "GET", path: "/__rocx/mail", under: [Dev, Debug], answer!: |request| Mailbox.respond!(request) },
-		{ method: "GET", path: "/__rocx/mail.json", under: [Dev, Debug], answer!: |request| Mailbox.respond!(request) },
-		{ method: "GET", path: "/__rocx/mail/[id]", under: [Dev], answer!: |request| Mailbox.respond!(request) },
-		{ method: "POST", path: "/__rocx/mail/clear", under: [Dev], answer!: |request| Mailbox.respond!(request) },
+		{ method: Get, path: "/__rocx/mail", under: [Dev, Debug], answer!: |request| Mailbox.respond!(request) },
+		{ method: Get, path: "/__rocx/mail.json", under: [Dev, Debug], answer!: |request| Mailbox.respond!(request) },
+		{ method: Get, path: "/__rocx/mail/[id]", under: [Dev], answer!: |request| Mailbox.respond!(request) },
+		{ method: Post, path: "/__rocx/mail/clear", under: [Dev], answer!: |request| Mailbox.respond!(request) },
 	]
 
 	respond! : Server.Request => Server.Response

@@ -1058,6 +1058,7 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
 
     let started = Instant::now();
     let asked = target.clone();
+    let head = method == Method::HEAD;
     let answering = hosted::Asked::new(
         method.as_str(),
         target,
@@ -1082,7 +1083,7 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
             // set (`<HttpStatusCode>`); not for HEAD, which gets the answer's status and headers.
             let mut unrendered = false;
             if let Some(page) = answer.page.take() {
-                if answering.method == "HEAD" {
+                if head {
                     roc::drop_page(page);
                     unrendered = true;
                 } else {
@@ -1245,16 +1246,13 @@ async fn stored(
     asked: &str,
     conditions: Conditions,
 ) -> Response<Body> {
-    let found = tokio::task::spawn_blocking(move || {
-        blobs::root(&root).and_then(|root| blobs::find(&root, &key))
-    })
-    .await;
+    let found = tokio::task::spawn_blocking(move || blobs::find(&blobs::root(&root)?, &key)).await;
     let found = match found {
         Ok(Ok(found)) => found,
-        Ok(Err(why)) if why == blobs::NOT_FOUND => {
+        Ok(Err(blobs::Failure::NotFound)) => {
             return full(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", "Not Found");
         }
-        Ok(Err(why)) => {
+        Ok(Err(blobs::Failure::Failed(why))) => {
             logging::error(
                 "rocx server: a stored object couldn't be read",
                 &[("target", asked.into()), ("error", why.as_str().into())],

@@ -47,7 +47,7 @@ POST /__rocx/mail/clear                (under --debug and --test too)           
 
 ```roc
 # packages/testing: its plugin, for an app's tests
-plugin = || { name: "testing", early: [{ method: "POST", path: "/__rocx/test/clock", under: [Test], answer!: clock! }, …] }
+plugin = || { name: "testing", early: [{ method: Post, path: "/__rocx/test/clock", under: [Test], answer!: clock! }, …] }
 ```
 
 In the package, `startServer(executable, { test: true })` passes `--test`, and the server it

@@ -25,14 +25,14 @@ plugins = [
 	{
 		name: "clash",
 		loops: [{ name: "beat", run!: |_context| {} }],
-		early: [{ method: "GET", path: "/mail", under: [Dev], answer!: |_| answer }],
+		early: [{ method: Get, path: "/mail", under: [Dev], answer!: |_| answer }],
 		files: [file("x", Root), file("/abs.js", Plugin)],
 	},
 	# Two plugins' early paths at one path (a param's name doesn't matter); a variable that isn't set;
 	# two files at one place at the root; a script that is none of the plugin's files; a file at the
 	# root, in the platform's place.
-	{ name: "one", early: [{ method: "*", path: "/__rocx/y/[id]", under: [Dev], answer!: |_| answer }], needs: [Env("REFUSED_UNSET")], files: [file("sw.js", Root)], scripts: ["missing.js"] },
-	{ name: "two", early: [{ method: "POST", path: "/__rocx/y/[key]", under: [Dev], answer!: |_| answer }], files: [file("sw.js", Root), file("rocx/start.js", Root)] },
+	{ name: "one", early: [{ method: Post, path: "/__rocx/y/[id]", under: [Dev], answer!: |_| answer }], needs: [Env("REFUSED_UNSET")], files: [file("sw.js", Root)], scripts: ["missing.js"] },
+	{ name: "two", early: [{ method: Post, path: "/__rocx/y/[key]", under: [Dev], answer!: |_| answer }], files: [file("sw.js", Root), file("rocx/start.js", Root)] },
 	# A plugin that isn't in the list.
 	{ name: "auth", needs: [Plugin("email")] },
 	# Needs that go round in a circle.

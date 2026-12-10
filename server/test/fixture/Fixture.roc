@@ -18,7 +18,7 @@ Fixture := [].{
 	plugin = || {
 		{
 			name: "fixture",
-			early: [{ method: "GET", path: "/__rocx/fixture", under: [Dev], answer!: |request| text("early ${request.route}") }],
+			early: [{ method: Get, path: "/__rocx/fixture", under: [Dev], answer!: |request| text("early ${request.route}") }],
 			files: Fixture.files_of("fixture"),
 			scripts: ["fixture.js"],
 			migrations: [{ name: "0001_notes", sql: notes }],

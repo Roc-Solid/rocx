@@ -21,9 +21,19 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// What a lookup finds no object for: the hosted functions answer it as this text, which `Blobs`
-/// reads as `NotFound`.
-pub const NOT_FOUND: &str = "NotFound";
+/// Why a lookup gave no object: none at its key (which the hosted functions answer as a code that
+/// `Blobs` reads as `NotFound`), or anything else, said.
+#[derive(Debug)]
+pub enum Failure {
+    NotFound,
+    Failed(String),
+}
+
+impl From<String> for Failure {
+    fn from(why: String) -> Self {
+        Failure::Failed(why)
+    }
+}
 
 /// The directory a file root keeps its objects' details and its writes in progress in.
 const OWN: &str = ".storage";
@@ -186,18 +196,18 @@ pub fn put(root: &Root, key: &str, bytes: Vec<u8>, content_type: &str) -> Result
     }
 }
 
-/// The object at `key`: where its bytes are, and its details. `NOT_FOUND` when there is none.
-pub fn find(root: &Root, key: &str) -> Result<Found, String> {
+/// The object at `key`: where its bytes are, and its details. `NotFound` when there is none.
+pub fn find(root: &Root, key: &str) -> Result<Found, Failure> {
     match root {
         Root::Dir(dir) => {
             let path = path_of(dir, key)?;
             let metadata = match fs::metadata(&path) {
                 Ok(metadata) if metadata.is_file() => metadata,
-                Ok(_) => return Err(NOT_FOUND.into()),
+                Ok(_) => return Err(Failure::NotFound),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    return Err(NOT_FOUND.into());
+                    return Err(Failure::NotFound);
                 }
-                Err(error) => return Err(failed("can't read", &path, error)),
+                Err(error) => return Err(failed("can't read", &path, error).into()),
             };
             let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
             let meta: Option<Value> = fs::read_to_string(meta_path(dir, key))
@@ -229,7 +239,7 @@ pub fn find(root: &Root, key: &str) -> Result<Found, String> {
                 .unwrap()
                 .get(name)
                 .and_then(|objects| objects.get(key).cloned())
-                .ok_or_else(|| NOT_FOUND.to_string())?;
+                .ok_or(Failure::NotFound)?;
             let info = Info {
                 size: kept.bytes.len() as u64,
                 content_type: kept.content_type.clone(),
@@ -242,14 +252,14 @@ pub fn find(root: &Root, key: &str) -> Result<Found, String> {
 }
 
 /// The object at `key`'s details.
-pub fn head(root: &Root, key: &str) -> Result<Info, String> {
+pub fn head(root: &Root, key: &str) -> Result<Info, Failure> {
     match find(root, key)? {
         Found::File(_, info) | Found::Memory(_, info) => Ok(info),
     }
 }
 
 /// `length` bytes of the object at `key` from `offset` (fewer at its end), and its size.
-pub fn range(root: &Root, key: &str, offset: u64, length: u64) -> Result<(Vec<u8>, u64), String> {
+pub fn range(root: &Root, key: &str, offset: u64, length: u64) -> Result<(Vec<u8>, u64), Failure> {
     match find(root, key)? {
         Found::File(path, info) => {
             let start = offset.min(info.size);
@@ -273,9 +283,11 @@ pub fn range(root: &Root, key: &str, offset: u64, length: u64) -> Result<(Vec<u8
 }
 
 /// The object at `key`, whole.
-pub fn get(root: &Root, key: &str) -> Result<Vec<u8>, String> {
+pub fn get(root: &Root, key: &str) -> Result<Vec<u8>, Failure> {
     match find(root, key)? {
-        Found::File(path, _) => fs::read(&path).map_err(|error| failed("can't read", &path, error)),
+        Found::File(path, _) => {
+            fs::read(&path).map_err(|error| failed("can't read", &path, error).into())
+        }
         Found::Memory(bytes, _) => Ok(bytes.to_vec()),
     }
 }
@@ -319,8 +331,13 @@ fn emptied(top: &Path, path: &Path) {
 
 /// The objects at `parts`, joined in order, kept at `key` (a multipart upload's end); the parts
 /// stay (the caller deletes them). Its ETag is as S3 makes a multipart object's: the MD5 of its
-/// parts' MD5s, and how many there are (`…-3`). `NOT_FOUND` when one isn't there.
-pub fn compose(root: &Root, parts: &[String], key: &str, content_type: &str) -> Result<(), String> {
+/// parts' MD5s, and how many there are (`…-3`). `NotFound` when one isn't there.
+pub fn compose(
+    root: &Root,
+    parts: &[String],
+    key: &str,
+    content_type: &str,
+) -> Result<(), Failure> {
     let mut digests = Vec::new();
     for part in parts {
         let info = head(root, part)?;
@@ -335,17 +352,17 @@ pub fn compose(root: &Root, parts: &[String], key: &str, content_type: &str) -> 
         Root::Dir(dir) => {
             let target = path_of(dir, key)?;
             let (path, mut file) = temporary(dir)?;
-            let written: Result<(), String> = (|| {
+            let written: Result<(), Failure> = (|| {
                 for part in parts {
                     let Found::File(from, _) = find(root, part)? else {
-                        return Err(NOT_FOUND.into());
+                        return Err(Failure::NotFound);
                     };
                     let mut reader = fs::File::open(&from)
                         .map_err(|error| failed("can't read", &from, error))?;
                     std::io::copy(&mut reader, &mut file)
                         .map_err(|error| failed("can't write", &path, error))?;
                 }
-                file.sync_data().map_err(|error| failed("can't write", &path, error))
+                file.sync_data().map_err(|error| failed("can't write", &path, error).into())
             })();
             drop(file);
             if let Err(why) = written {
@@ -353,7 +370,7 @@ pub fn compose(root: &Root, parts: &[String], key: &str, content_type: &str) -> 
                 return Err(why);
             }
             write_meta(dir, key, content_type, &etag)?;
-            placed(&path, &target)
+            Ok(placed(&path, &target)?)
         }
         Root::Memory(name) => {
             checked(key)?;

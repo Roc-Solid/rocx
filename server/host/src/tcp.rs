@@ -88,6 +88,21 @@ enum Unfilled {
     Failed(String),
 }
 
+/// Why a read gave nothing, each its own tag in `Tcp.roc` (D-207, by the code `hosted` gives it):
+/// the connection ended before what was asked for came (`read_exactly`, `read_until`); nothing came
+/// in the time `read_within` was told, the connection as it was; or it failed, as said.
+pub enum Unread {
+    Ended,
+    Quiet,
+    Failed(String),
+}
+
+impl From<String> for Unread {
+    fn from(why: String) -> Self {
+        Unread::Failed(why)
+    }
+}
+
 impl Connection {
     /// Reads more into the buffer: false once the other end has closed.
     async fn fill(&mut self, deadline: Option<Instant>) -> Result<bool, String> {
@@ -141,17 +156,18 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 
 /// Does `act` with the connection `id`, which this call opened: taken out of the table while it
 /// waits, and put back after.
-fn with<T>(
+fn with<T, E: From<String>>(
     id: u64,
-    act: impl AsyncFnOnce(&mut Connection) -> Result<T, String>,
-) -> Result<T, String> {
+    act: impl AsyncFnOnce(&mut Connection) -> Result<T, E>,
+) -> Result<T, E> {
     let Some(mut connection) = CONNECTIONS.with(|connections| connections.borrow_mut().remove(&id))
     else {
-        return Err("the connection is closed".to_string());
+        return Err(E::from("the connection is closed".to_string()));
     };
-    let done = wait(act(&mut connection));
+    // `wait` fails only with why (a panic, no runtime): what `act` answers comes back inside it.
+    let done = wait(async { Ok(act(&mut connection).await) });
     CONNECTIONS.with(|connections| connections.borrow_mut().insert(id, connection));
-    done
+    done.unwrap_or_else(|why| Err(E::from(why)))
 }
 
 async fn tls_over(
@@ -232,12 +248,12 @@ pub fn write(id: u64, bytes: &[u8], deadline: Option<Instant>) -> Result<(), Str
     with(id, async |connection| in_time(deadline, connection.stream.write_all(bytes)).await)
 }
 
-/// Exactly `count` bytes; `Err("eof")` if the connection ends first.
-pub fn read_exactly(id: u64, count: usize, deadline: Option<Instant>) -> Result<Vec<u8>, String> {
+/// Exactly `count` bytes; `Ended` if the connection ends first.
+pub fn read_exactly(id: u64, count: usize, deadline: Option<Instant>) -> Result<Vec<u8>, Unread> {
     with(id, async |connection| {
         while connection.buffered.len() < count {
             if !connection.fill(deadline).await? {
-                return Err("eof".into());
+                return Err(Unread::Ended);
             }
         }
         Ok(connection.buffered.drain(..count).collect())
@@ -256,22 +272,22 @@ pub fn read_up_to(id: u64, count: usize, deadline: Option<Instant>) -> Result<Ve
 }
 
 /// What there is, up to `count` bytes, as soon as there is some, waiting `ms` milliseconds at most
-/// (and no longer than `deadline`): `Err("timeout")` when nothing came in that time, the connection
-/// as it was (`fill_within`); nothing once the connection has ended. Unlike the other reads, a
-/// quiet connection isn't an error here: a loop that must send something every so often (a
-/// heartbeat) waits with this, and reads on after.
+/// (and no longer than `deadline`): `Quiet` when nothing came in that time, the connection as it
+/// was (`fill_within`); nothing once the connection has ended. Unlike the other reads, a quiet
+/// connection isn't an error here: a loop that must send something every so often (a heartbeat)
+/// waits with this, and reads on after.
 pub fn read_within(
     id: u64,
     count: usize,
     ms: u64,
     deadline: Option<Instant>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Unread> {
     with(id, async |connection| {
         if connection.buffered.is_empty() {
             match connection.fill_within(Duration::from_millis(ms), deadline).await {
                 Ok(_) => {}
-                Err(Unfilled::Quiet) => return Err("timeout".into()),
-                Err(Unfilled::Failed(why)) => return Err(why),
+                Err(Unfilled::Quiet) => return Err(Unread::Quiet),
+                Err(Unfilled::Failed(why)) => return Err(Unread::Failed(why)),
             }
         }
         let take = count.min(connection.buffered.len());
@@ -279,8 +295,8 @@ pub fn read_within(
     })
 }
 
-/// Up to and including the next `byte`; `Err("eof")` if the connection ends first.
-pub fn read_until(id: u64, byte: u8, deadline: Option<Instant>) -> Result<Vec<u8>, String> {
+/// Up to and including the next `byte`; `Ended` if the connection ends first.
+pub fn read_until(id: u64, byte: u8, deadline: Option<Instant>) -> Result<Vec<u8>, Unread> {
     with(id, async |connection| {
         let mut searched = 0;
         loop {
@@ -290,7 +306,7 @@ pub fn read_until(id: u64, byte: u8, deadline: Option<Instant>) -> Result<Vec<u8
             }
             searched = connection.buffered.len();
             if !connection.fill(deadline).await? {
-                return Err("eof".into());
+                return Err(Unread::Ended);
             }
         }
     })

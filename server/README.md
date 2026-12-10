@@ -783,7 +783,7 @@ whole in memory, so send a very large answer as a `Forward` instead.
 ## Bodies from elsewhere: `Server.forward`
 
 ```roc
-upstream = { method: "GET", url: "https://cdn.example/videos/41.mp4", headers: Server.passed_on(request) }
+upstream = { method: Get, url: "https://cdn.example/videos/41.mp4", headers: Server.passed_on(request) }
 Server.forward(upstream, [{ name: "content-type", value: "video/mp4" }, { name: "cache-control", value: "private" }])
 ```
 
@@ -1049,9 +1049,11 @@ for the call. `write_bytes!`, `read_exactly!`, `read_up_to!` and `read_until!` u
 pauses while each waits: 10 s at most to connect, 60 s for each read or write. The host uses
 tokio's sockets, and tokio-rustls for TLS, checked against `webpki-roots`.
 
-`Tcp.read_within!(tcp, max, ms)` (D-152) waits as long as it is told: up to `max` bytes as soon as
-any come, or `TimedOut` after `ms` milliseconds with none, the connection still open and nothing
-lost. A loop that must send something every so often while it waits (a WebSocket's heartbeat:
+`read_exactly!` answers `UnexpectedEndOfInput`, and `read_until!` `EndOfInput`, when the
+connection ends before what they wait for comes. `Tcp.read_within!(tcp, max, ms)` (D-152) waits as
+long as it is told: up to `max` bytes as soon as any come, or `TimedOut` after `ms` milliseconds
+with none, the connection still open and nothing lost. Each of these tags is a code the host
+answers beside why (`{ code, why }`, D-207, D-256), never its words. A loop that must send something every so often while it waits (a WebSocket's heartbeat:
 packages/websocket) reads with it, and can tell a quiet connection from a broken one. A read given
 up on takes no bytes: tokio's `TcpStream` read and tokio-rustls's are both cancel-safe (the host's
 own tests check both, and `server/test` the plain one through Roc). A job's time limit still ends
@@ -1077,7 +1079,7 @@ record = AesGcm.seal_with_nonce!(key, nonce, plaintext)?           # ciphertext 
 
 `AesGcm` is the host's (`ring`'s AES-256-GCM): a 32-byte key (`BadKey` otherwise) and a fresh random
 12-byte nonce for each seal. Its output is Web Crypto's with the nonce in front, so each can open
-the other's. Make the key with `Random.bytes!`, or derive it from the app's secret with HKDF.
+the other's. `BadKey`, `Forged` and `BadNonce` are codes the host answers, made tags once (D-256). Make the key with `Random.bytes!`, or derive it from the app's secret with HKDF.
 
 `P256` is the elliptic curve P-256, also `ring`'s, as much as Web Push needs (packages/push, D-080):
 ES256 signatures by a key pair (the private key's 32-byte scalar, the public key's 65-byte
@@ -2035,8 +2037,8 @@ each (`Plugins.roc`):
 
 - a name used twice, or not made of lowercase letters, digits and `-`;
 - a call, loop or check not named `<plugin>.<name>`;
-- an early path outside `/__rocx/`, or two plugins' early paths at one method and path (a plugin
-  has no routes, D-116, and the app's are `rocx build`'s to check);
+- an early path outside `/__rocx/`, or two plugins' early paths at one method and path, `Get` and
+  `Head` being one (a plugin has no routes, D-116, and the app's are `rocx build`'s to check);
 - an unset variable, no database (or the other kind), a plugin not in the list, or needs in a
   circle;
 - a file whose path isn't relative, a root file under `rocx/` or `__rocx/`, two files at one place,
@@ -2294,9 +2296,10 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
 
 - **`--dev`** also makes `Env.dev!` true, adds `x-rocx-flash` to a flash's 303, and sends
   `cache-control: no-store` on answers that set none.
-- **`--debug`** also adds `x-rocx-flash`. A plugin's early path names the flags it answers under
-  (`--dev`, `--debug`, `--test`, or several: the jobs plugin's `POST /__rocx/jobs/wake` answers under
-  either of the first two).
+- **`--debug`** also adds `x-rocx-flash`. A plugin's early path names its method (a
+  `Server.Method`: `Get` answers HEAD too, D-256) and the flags it answers under (`--dev`,
+  `--debug`, `--test`, or several: the jobs plugin's `POST /__rocx/jobs/wake` answers under either
+  of the first two).
 - **`--test`** (D-218) makes `Env.test!` true and lets the app's tests answer: `GET /__rocx/test`
   lists them and `POST /__rocx/test/<n>` runs one (`Test`, below). The server warns as it starts
   with it. `rocx test` passes it, with `--dev`; a deploy never does.

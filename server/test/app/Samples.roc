@@ -297,7 +297,7 @@ Samples := [].{
 	## A file from another server (a CDN), sent on as it comes, its range and cache questions with it.
 	from_cdn : Server.Request, Str -> Server.Response
 	from_cdn = |request, url| {
-		upstream = { method: "GET", url, headers: Server.passed_on(request) }
+		upstream = { method: Get, url, headers: Server.passed_on(request) }
 		Server.forward(upstream, [{ name: "cache-control", value: "public, max-age=86400" }])
 	}
 

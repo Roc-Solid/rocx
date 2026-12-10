@@ -49,9 +49,9 @@ Server := [].{
 	Body : [Text(Str), Bytes(List(U8)), Page(() => Html), Events(Events(Str)), Forward(Upstream), Stored({ root : Str, key : Str, asked : List({ name : Str, value : Str }) })]
 
 	## Where a forwarded answer's body comes from (`Server.forward`): the request the server makes
-	## for it, its method, URL and headers (keys and all: packages/storage's `Storage.serve!` signs one
-	## for an S3 bucket).
-	Upstream : { method : Str, url : Str, headers : List({ name : Str, value : Str }) }
+	## for it, its method (`Get`, `Head`), URL and headers (keys and all: packages/storage's
+	## `Storage.serve!` signs one for an S3 bucket).
+	Upstream : { method : Method, url : Str, headers : List({ name : Str, value : Str }) }
 
 	## What asking an endpoint can come to instead of its answer: none (`HttpErr`, from the
 	## network), an answer that isn't one (`Refused`, with its status and text: 404 for a path the
@@ -142,7 +142,7 @@ Server := [].{
 					{ status: answered.status, headers, kind: 2, text: "", bytes: [], upstream: none, page: || Html.empty(), feed: |io| sent!(stream, io) }
 				}
 			Forward(from) => {
-				upstream = { method: from.method, url: from.url, headers: lines(from.headers) }
+				upstream = { method: Server.method_name(from.method), url: from.url, headers: lines(from.headers) }
 				{ status: answered.status, headers, kind: 4, text: "", bytes: [], upstream, page: || Html.empty(), feed: |_| {} }
 			}
 			# A stored object rides in the upstream's fields: its root, its key, and what the request asks of it.
@@ -912,9 +912,9 @@ expect Server.for_host(Server.refused(404, "gone")).text == "gone"
 expect Server.for_host(Server.response({ type: "image/png", body: Bytes([0x89, 0x50, 0x00, 0xFF]) })).kind == 3
 expect Server.for_host(Server.response({ type: "image/png", body: Bytes([0x89, 0x50, 0x00, 0xFF]) })).bytes == [0x89, 0x50, 0x00, 0xFF]
 expect Server.for_host(Server.response({ type: "image/png", body: Bytes([0x89, 0x50, 0x00, 0xFF]) })).headers == "content-type: image/png"
-expect Server.for_host(Server.forward({ method: "GET", url: "http://s3/b/k", headers: [{ name: "x-amz-date", value: "20261121T000000Z" }, { name: "authorization", value: "AWS4 …" }] }, [{ name: "cache-control", value: "private" }])).kind == 4
-expect Server.for_host(Server.forward({ method: "GET", url: "http://s3/b/k", headers: [{ name: "x-amz-date", value: "20261121T000000Z" }, { name: "authorization", value: "AWS4 …" }] }, [{ name: "cache-control", value: "private" }])).upstream == { method: "GET", url: "http://s3/b/k", headers: "x-amz-date: 20261121T000000Z\nauthorization: AWS4 …" }
-expect Server.for_host(Server.forward({ method: "GET", url: "http://s3/b/k", headers: [] }, [{ name: "cache-control", value: "private" }])).headers == "cache-control: private"
+expect Server.for_host(Server.forward({ method: Get, url: "http://s3/b/k", headers: [{ name: "x-amz-date", value: "20261121T000000Z" }, { name: "authorization", value: "AWS4 …" }] }, [{ name: "cache-control", value: "private" }])).kind == 4
+expect Server.for_host(Server.forward({ method: Get, url: "http://s3/b/k", headers: [{ name: "x-amz-date", value: "20261121T000000Z" }, { name: "authorization", value: "AWS4 …" }] }, [{ name: "cache-control", value: "private" }])).upstream == { method: "GET", url: "http://s3/b/k", headers: "x-amz-date: 20261121T000000Z\nauthorization: AWS4 …" }
+expect Server.for_host(Server.forward({ method: Get, url: "http://s3/b/k", headers: [] }, [{ name: "cache-control", value: "private" }])).headers == "cache-control: private"
 expect Server.for_host(Server.redirect("/")).upstream == { method: "", url: "", headers: "" }
 expect Server.passed_on(Server.from_host("/v", "Range: bytes=0-9\ncookie: a=1\nif-none-match: \"v1\"")) == [{ name: "range", value: "bytes=0-9" }, { name: "if-none-match", value: "\"v1\"" }]
 expect Server.passed_on(Server.from_host("/v", "cookie: a=1")) == []
