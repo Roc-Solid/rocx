@@ -1,0 +1,7 @@
+# A component's value props are getters (D-039): read where the component reads them. An accessor
+# (a prop named with !) and an effect are given as they are; a lambda, a string and a flag as
+# getters; children as markup. A component in a hole is the component's: the hole reads nothing.
+import Shows
+in_hole = <p>{<Shows label={word!()} />}</p>
+outside = <Shows label={word!()} size={2} />
+every_kind = <Shows label!={word!()} save!={save!} pick={|it| pick!(it)} size="2" on>Hi</Shows>

@@ -1,0 +1,7 @@
+# The block's Props: getters, a default as one; an effect and children as they are.
+Card := [].{
+	Props := { title : Str, max : U64 ?? 5, pick! : Str => {}, children : List(Html) }
+
+	view! : Props => Html
+	view! = |{ title, max, pick!, children }| <div class={title}>{max.to_str()}{...children}</div>
+}

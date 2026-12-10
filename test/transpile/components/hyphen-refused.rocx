@@ -1,0 +1,3 @@
+# A component's name is a Roc name.
+import Pill
+x = <Pill-Big />

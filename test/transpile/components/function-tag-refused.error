@@ -1,0 +1,1 @@
+components/function-tag-refused.rocx:3:5: <Stats> isn't a component here: a component is a type with a view! in its block (Stats := [].{ view! = |props| … }), in this file or imported (import Stats, or import pf.Stats for the platform's); a function is called in a hole: {stats({ … })} (D-169)

@@ -1,0 +1,2 @@
+# prop: is the attribute itself.
+x = <input prop:value={v} />

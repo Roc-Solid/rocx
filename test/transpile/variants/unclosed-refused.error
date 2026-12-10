@@ -1,0 +1,1 @@
+variants/unclosed-refused.rocx:8:2: <variant name="Loud"> is never closed: end it with </variant>

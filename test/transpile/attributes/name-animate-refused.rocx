@@ -1,0 +1,2 @@
+# animate: is transition:move.
+x = <li animate:flip={t} />

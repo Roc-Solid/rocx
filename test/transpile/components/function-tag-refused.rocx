@@ -1,0 +1,3 @@
+# A function written as a tag: the hole that calls it is said.
+stats! = |{ n }| <p>{n}</p>
+x = <Stats n={count!()} />

@@ -100,9 +100,10 @@ jobs:
           path: sizes.json
           retention-days: 90
 
-  # `just test` in two jobs side by side: its first two parts (the transpiler, the expects, the web
-  # platform and the site in browsers), each a step that runs even when the one before failed, and
-  # its third (the server platform and the packages' apps, on a Postgres).
+  # `just test` in two jobs side by side: its first two parts (the transpiler, its corpus and what
+  # rocx generate writes as recorded, the expects, the web platform and the site in browsers), each a
+  # step that runs even when the one before failed, and its third (the server platform and the
+  # packages' apps, on a Postgres).
   test:
     name: just test-rocx, test-web
     runs-on: ubuntu-24.04-arm

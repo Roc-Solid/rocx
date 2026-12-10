@@ -1,0 +1,1 @@
+no-hydration/transition-refused.rocx:7:7: transition:in is inside <NoHydration>, which the browser never hydrates, so nothing there comes or goes: put <p> outside <NoHydration>

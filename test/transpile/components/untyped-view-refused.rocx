@@ -1,0 +1,5 @@
+# A view without a type is refused at its line, saying what to write (D-217).
+T := [].{
+	title = "x"
+	view = |{ title }| <h1>{title}</h1>
+}

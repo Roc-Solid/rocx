@@ -1,0 +1,5 @@
+# A match arm's names are getters, read through them where the arm reads them; the getter is the
+# arm's pattern again, binding that name alone. A guard is the case's too, with the names it reads;
+# a catch-all arm.
+tabs = <div>{match tab!() { Home => <p>home</p>, Other(name) => <p>{name}</p> }}</div>
+guarded = <div>{match pair!() { (a, _) if a > 1 => <p>{a}</p>, _ => <></> }}</div>

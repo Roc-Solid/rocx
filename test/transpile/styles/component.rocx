@@ -1,0 +1,17 @@
+# A component's <style>, in its block, is lifted out (its line left blank) and scoped: each element in
+# its block gets its class, joined to its own class, in a computed one too. A <style> in its markup is
+# raw text, as written.
+import pf.Html
+
+Card := [].{
+	view! : {} => Html
+	view! = |{}| <p class="a">{n!()}<style>i {}</style></p>
+
+	<style>.a { color: red }</style>
+}
+
+Computed := [].{
+	view! : {} => Html
+	view! = |{}| <p class={c!()}></p>
+	<style>p {}</style>
+}

@@ -1,0 +1,9 @@
+# A hole's .map (D-071): a list that changes is its rows, by the root's key, its names getters (the
+# row's item read now); by position with .map_with_index and key={i}. Each row a template (D-201):
+# its parts apart from its markup. A list that doesn't change is made once, as before.
+import Row
+keyed = <ul>{...posts!().map(|post| <li key={post.id}>{post.title}</li>)}</ul>
+get = <ul>{...items.get!().map(|i| <li key={i}>{i}</li>)}</ul>
+by_position = <ul>{...names!().map_with_index(|name, i| <li key={i}>{i.to_str()} {name}</li>)}</ul>
+component = <ul>{...xs!().map(|x| <Row key={x.id} label={x.name} />)}</ul>
+static = <ul>{...names.map(|name| <li>{name}</li>)}</ul>

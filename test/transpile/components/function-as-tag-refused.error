@@ -1,0 +1,1 @@
+components/function-as-tag-refused.rocx:3:5: <LocalThing> isn't a component here: a component is a type with a view! in its block (LocalThing := [].{ view! = |props| … }), in this file or imported (import LocalThing, or import pf.LocalThing for the platform's); a function is called in a hole: {local_thing({ … })} (D-169)

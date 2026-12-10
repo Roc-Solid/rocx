@@ -1,0 +1,9 @@
+# Every kind of attribute, static: one that reads nothing that changes is set once. Text and numbers
+# are the same call, picked by type.
+static = <input value={v} title??={t} disabled={off} class:on={on} style:--w={w} class={c} />
+picked = <img alt={a} width={w} />
+style_property = <p style:color={c} />
+custom_property = <p style:--size={s} />
+optional = <a rel??={r} />
+literal = <a href="/a" title='single'>x</a>
+flag = <input required />

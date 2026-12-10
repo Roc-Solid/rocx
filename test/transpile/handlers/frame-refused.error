@@ -1,0 +1,1 @@
+handlers/frame-refused.rocx:2:10: on:frame is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or create_effect!(moving!, |on| if on { on_frame!(|ms| …) }) while moving!() is true (import pf.Solid exposing [create_effect!, on_frame!])

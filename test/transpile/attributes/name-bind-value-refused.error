@@ -1,0 +1,1 @@
+attributes/name-bind-value-refused.rocx:2:12: bind:value: rocx binds nothing both ways: give the value and take its changes, value={draft!()} on:input.value={set_draft!}

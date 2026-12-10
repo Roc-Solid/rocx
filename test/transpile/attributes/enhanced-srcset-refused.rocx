@@ -1,0 +1,2 @@
+# enhanced:src alone.
+x = <img enhanced:srcset="/a.jpg" />

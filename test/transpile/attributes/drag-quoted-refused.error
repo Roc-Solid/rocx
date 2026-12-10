@@ -1,0 +1,1 @@
+attributes/drag-quoted-refused.rocx:2:9: drag:data needs {a list of { type, value }}: write drag:data={[{ type: "text/plain", value: title }]}

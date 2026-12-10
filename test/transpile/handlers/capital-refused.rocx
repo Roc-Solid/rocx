@@ -1,0 +1,2 @@
+# An event's name is lower case.
+x = <b on:Click={a} />

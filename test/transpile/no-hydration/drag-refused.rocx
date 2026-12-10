@@ -1,0 +1,9 @@
+# No drag of it starts.
+import pf.Html
+
+view! = |{}|
+	<main>
+		<NoHydration>
+			<li drag:image="ghost">x</li>
+		</NoHydration>
+	</main>

@@ -1,0 +1,3 @@
+# Still the removed form beside a mention in a string or a comment.
+x! = server!(|_, m| m)
+said = "server! = 1" # server! = 2

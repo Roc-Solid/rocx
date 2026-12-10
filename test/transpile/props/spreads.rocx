@@ -1,0 +1,24 @@
+# A record spread on a component passes its fields on as they are (D-052): the fields rocx knows
+# written out, getters as they are; an attribute after one replaces it (Solid's merge: the last of a
+# name wins), and a spread after an attribute replaces that, as in JSX; with a pattern's ..rest,
+# Solid's omit. A field of the rest is read through its getter, as a whole record's is.
+import Base
+Button := [].{
+	view! : { kind : Str, label : Str, size : U64, on_press! : () => {} } => Html
+	view! = |{ kind, ..rest }| <Base {...rest} size={3} class={kind} />
+}
+
+Before := [].{
+	view! : { label : Str } => Html
+	view! = |props| <Base label="x" {...props} />
+}
+
+Alone := [].{
+	view! : { kind : Str, label : Str } => Html
+	view! = |{ kind, ..rest }| <Base {...rest} />
+}
+
+Read := [].{
+	view! : { kind : Str, label : Str } => Html
+	view! = |{ kind, ..rest }| <p>{rest.label} {kind}</p>
+}

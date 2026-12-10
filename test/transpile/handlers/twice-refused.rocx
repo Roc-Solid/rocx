@@ -1,0 +1,2 @@
+# Each modifier key once.
+x = <input on:keydown.Shift+Shift+K={a} />

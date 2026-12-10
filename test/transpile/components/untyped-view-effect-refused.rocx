@@ -1,0 +1,4 @@
+# A view!'s type says => (D-217).
+T := [].{
+	view! = |{}| <p />
+}

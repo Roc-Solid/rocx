@@ -1,0 +1,2 @@
+# Key names are as the browser has them: Enter.
+x = <div on:keydown.enter={go!} />

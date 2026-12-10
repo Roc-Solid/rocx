@@ -1,0 +1,4 @@
+# An element must be closed by its own tag, said at the closing one.
+x = <ul>
+  <li>a</li>
+</ol>

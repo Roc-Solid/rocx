@@ -4146,6 +4146,8 @@ Transpile := [].{
 								{ key: "stories", value: Array(m.stories.map(|s| Object([{ key: "component", value: Text(s.component) }, { key: "name", value: Text(s.name) }, { key: "def", value: Text(s.def) }, { key: "line", value: Value.count(s.line) }, { key: "tested", value: Boolean(s.tested) }]))) },
 								{ key: "varied", value: Boolean(m.varied) },
 								{ key: "warnings", value: Array(m.warnings.map(|w| Object([{ key: "reason", value: Text(w.reason) }, { key: "line", value: Value.count(w.line) }, { key: "column", value: Value.count(w.column) }]))) },
+								{ key: "once", value: Array(m.once.map(|o| Object([{ key: "component", value: Text(o.component) }, { key: "prop", value: Text(o.prop) }, { key: "line", value: Value.count(o.line) }, { key: "column", value: Value.count(o.column) }]))) },
+								{ key: "handed", value: Array(m.handed.map(|h| Object([{ key: "tag", value: Text(h.tag) }, { key: "prop", value: Text(h.prop) }, { key: "name", value: Text(h.name) }, { key: "line", value: Value.count(h.line) }, { key: "column", value: Value.count(h.column) }]))) },
 							]),
 						)
 					Err(problem) => Err(Failed(Transpile.problem_value(problem)))
@@ -4164,3 +4166,16 @@ expect Transpile.removed_server_call("x! = server!(|_, m| m)\nsaid = \"server! =
 expect !Transpile.removed_server_call("server! = |n| n\n\nx = server!(1)\n".to_utf8(), 21)
 expect !Transpile.removed_server_call("start! = |server!| server!(1)\n".to_utf8(), 19)
 expect !Transpile.removed_server_call("x = Remote.server!(1)\n".to_utf8(), 11)
+
+# The views a file defines, by their types' names: pure (`view`) or put off (`view!`); a type with
+# no view has none. A type nested above the view leaves it the outer block's; each type its own.
+expect Transpile.views_defined("Heading := [].{\n\tview : { id : Str } -> Html\n\tview = |_| x\n}\n\nCounter := [].{\n\tview! = |_| x\n\tview_with = 1\n}\n\nOther := [].{\n\tx = 1\n}\n") == [{ key: "Heading", value: "view" }, { key: "Counter", value: "view!" }]
+expect Transpile.views_defined("Icon := [].{\n\tName := [Check, Cross].{\n\t\tis_eq : Name, Name -> Bool\n\t\tis_eq = |a, b| a == b\n\t}\n\n\tview! : { name : Name } => Html\n\tview! = |_| x\n}\n") == [{ key: "Icon", value: "view!" }]
+expect Transpile.views_defined("Card := [].{\n\tPart := [Head].{\n\t\tview = |_| y\n\t}\n\n\tview = |_| x\n}\n") == [{ key: "Part", value: "view" }, { key: "Card", value: "view" }]
+
+# A provider's tag is its context's name as Solid spells a component (`picks_context` →
+# `PicksContext`); a tag that names no component may mean the function of its name in snake case.
+expect Transpile.pascal_case("picks_context") == "PicksContext"
+expect Transpile.pascal_case("theme2_x") == "Theme2X"
+expect Transpile.snake_case("StatusPill") == "status_pill"
+expect Transpile.snake_case("LocalThing") == "local_thing"

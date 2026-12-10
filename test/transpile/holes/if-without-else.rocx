@@ -1,0 +1,9 @@
+# A hole's if with no else (D-070): nothing shows otherwise, an empty fragment rocx adds; each branch a
+# hole, so text or markup; static when the condition reads nothing that changes; lines stay lines.
+open = <div>{if open!() { <p>Open</p> }}</div>
+static = <div>{if (ready) <i />}</div>
+text = <p>{if busy!() { "Saving…" }}</p>
+else_if = <div>{if (a!()) <i /> else if (b!()) <u />}</div>
+lines = <div>{if open!() {
+	<p>Open</p>
+}}</div>

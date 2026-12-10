@@ -1,0 +1,2 @@
+# Mod is Ctrl or ⌘ already.
+x = <input on:keydown.Mod+Ctrl+K={a} />

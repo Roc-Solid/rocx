@@ -1,0 +1,5 @@
+# An or-pattern binds its names in each alternative: each is one getter, read by the arm.
+x = <div>{match said!() {
+	Ok(A(why)) | Ok(B(why)) => <p>{why}</p>
+	Err(_) => <></>
+}}</div>

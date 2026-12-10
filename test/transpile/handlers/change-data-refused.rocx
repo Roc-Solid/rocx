@@ -1,0 +1,2 @@
+# .data with a drop or a paste.
+x = <div on:change.data={a!} />

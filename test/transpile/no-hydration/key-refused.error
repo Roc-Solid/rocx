@@ -1,0 +1,1 @@
+no-hydration/key-refused.rocx:7:8: key is inside <NoHydration>, which the browser never hydrates: nothing keeps <li> by it there; drop it, or put <li> outside <NoHydration>

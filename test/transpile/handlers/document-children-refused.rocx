@@ -1,0 +1,2 @@
+# <Document> renders nothing, so it has no children.
+x = <Document on:click={a}><p>x</p></Document>

@@ -1,0 +1,8 @@
+# A hole that calls nothing named with ! reads nothing that changes: static, written once (no
+# computation, nothing for the runtime to run again). One that does is a computation; a hole is
+# computed if anything in it is. A component in a hole is an effect, and so is a provider.
+import Card
+text = <p>Hi {name} {count!().to_str()}</p>
+lists = <div>{header}{...rows}</div>
+computed = <div>{if (big) <b>{n}</b> else <i>{m!()}</i>}</div>
+component = <div>{if (big) <Card /> else <></>}</div>

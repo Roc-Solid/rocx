@@ -1,0 +1,12 @@
+# Elements, attributes, text and holes: each element an Html.element (a void one Html.void), each
+# attribute an Html call, a hole Html.shown, a list hole Html.join.
+link = <a href={target} title="Hi">{caption}</a>
+flags = <div class:on={a} hidden={b} required></div>
+holes = <p>{pill} {...rows}</p>
+void = <br />
+empty = <div />
+doctype = <!doctype html>
+fragment = <><b>a</b></>
+document = <><!doctype html><html><body>{n!()}</body></html></>
+# The empty fragment: nothing, as Html.empty() is.
+nothing = <></>

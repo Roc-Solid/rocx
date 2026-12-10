@@ -1,0 +1,2 @@
+# rocx binds nothing both ways.
+x = <input bind:value={v} />

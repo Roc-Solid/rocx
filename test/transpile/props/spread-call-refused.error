@@ -1,0 +1,1 @@
+props/spread-call-refused.rocx:3:11: spread a record by its name: {...rest} (a view's |{ kind, ..rest }|, or |props|)

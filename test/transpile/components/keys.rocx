@@ -1,0 +1,5 @@
+# A component's key is its .map row's (D-071), never a prop; a component's prop may be called on.
+import Pill
+import Row
+on = <Pill on={a} />
+static_rows = <ul>{...rows.map(|r| <Row key={r.id} />)}</ul>

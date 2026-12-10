@@ -1,0 +1,20 @@
+# Output lines are input lines: line N of what rocx writes is line N of the .rocx file, so the
+# compiler's lines point into it.
+view = |posts|
+	<ul
+		class="list"
+	>
+		{...posts.map(|post|
+			<li>
+				{post.title}
+				more text
+			</li>
+		)}
+		<!-- a comment
+		     over two lines -->
+		{# and a Roc-side one
+		   over two lines }
+		<script>
+			if (a < b) { go() }
+		</script>
+	</ul>

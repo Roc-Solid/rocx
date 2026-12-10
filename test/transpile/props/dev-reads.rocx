@@ -1,0 +1,20 @@
+# A dev build says where a component's body calls an accessor (Html.read_at!), for the browser's
+# warning of a read made once (D-052): a prop read in the body, an accessor called with nothing, in a
+# record (punned too), a pure helper's read where the helper is made; not inside untrack!'s lambda, a
+# field's accessor, nor markup's holes and handlers.
+Chart := [].{
+	view! : { goal : U64, label : Str } => Html
+	view! = |{ goal, label }| {
+		(drawn!, set_drawn!) = create_signal!(goal)
+		first = drawn!()
+		x = { id: label, goal }
+		fmt = |x| "${x} ${label}"
+		kept = untrack!(|| goal)
+		n = store.count!()
+		<p on:click={|| set_drawn!(goal)}>{label} {drawn!().to_str()}</p>
+	}
+}
+
+# Outside a component: as written.
+x! = || count!()
+y = count!()

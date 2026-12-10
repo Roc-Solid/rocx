@@ -1,0 +1,4 @@
+# It holds what the server alone renders.
+import pf.Html
+
+view! = |{}| <NoHydration />

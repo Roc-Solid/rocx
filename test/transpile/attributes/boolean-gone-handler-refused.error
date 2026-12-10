@@ -1,0 +1,1 @@
+attributes/boolean-gone-handler-refused.rocx:2:8: on:click?= is gone: write on:click={…}, which is there while a Bool is true and left out while it is false, as in Solid (D-180)

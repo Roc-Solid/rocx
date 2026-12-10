@@ -1,0 +1,2 @@
+# Pairs, as drag:data took before D-216.
+x = <li drag:data={[("text/plain", title)]} />

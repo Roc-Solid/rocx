@@ -1,0 +1,5 @@
+# A component's call is put off: it runs where it is rendered, so it sees the contexts above that
+# place, as in Solid. A platform's component (import pf.Loading) is markup, made now.
+import pf.Loading
+import Tally
+x = <Loading fallback={<p />}><Tally /></Loading>

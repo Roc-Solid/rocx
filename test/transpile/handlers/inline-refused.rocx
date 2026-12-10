@@ -1,0 +1,2 @@
+# Inline event handlers aren't allowed: in a component, on:click={…}.
+x = <a onclick="go()">x</a>

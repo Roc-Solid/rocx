@@ -1,0 +1,3 @@
+# A component's props are Roc field names: an HTML attribute's name isn't one.
+import Pill
+x = <Pill data-x="1" />

@@ -86,6 +86,9 @@ export function scopeCss(css, scope, fail = (reason) => { throw new Error(reason
 // ---- rocx check, rocx fmt (Remap.roc, Format.roc) ----
 
 export const remap = (output) => call("remap", output);
+/** What a module (`source`, read as a .rocx file when `rocx`) still uses that is gone (Retired.roc):
+ * each `{ line, said }`. */
+export const retiredProblems = (source, rocx = true) => call("retiredProblems", source, rocx);
 export const formatRocx = (source, file = "input.rocx", { roc = "roc" } = {}) => call("formatRocx", source, file, { roc });
 export const rocFmt = (code, { roc = "roc", file = "<stdin>" } = {}) => call("rocFmt", code, { roc, file });
 

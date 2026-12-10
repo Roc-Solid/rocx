@@ -1,0 +1,2 @@
+# A handler is Roc, never script.
+x = <b on:click="go()" />

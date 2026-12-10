@@ -1,0 +1,10 @@
+# transition, transition:in, transition:out and transition:move are a Transition the element plays,
+# computed if it reads anything; transition:move with the key that makes it the same element in
+# another list. A component's prop of that name is its own.
+import Card
+both = <li transition={Transition.fade} transition:in={Transition.fly({ x: 0.0, y: 8.0 })} transition:out={Transition.fade.ms(100)}>Hi</li>
+computed = <rect transition:out={Transition.grow(if (bar!().value < 0.0) Top else Bottom)} />
+moved = <li key={card.id} transition:move={Transition.glide}>Hi</li>
+moved_key = <li key={card!().id} transition:move={Transition.glide}>Hi</li>
+moved_computed = <li transition:move={if (fast!()) Transition.glide.ms(100) else Transition.glide}>Hi</li>
+prop = <Card transition={t} />

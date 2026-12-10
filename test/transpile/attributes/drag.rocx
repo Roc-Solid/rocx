@@ -1,0 +1,4 @@
+# What a drag of an element carries (drag:data, { type, value } records) and shows (drag:image, an
+# element's id), static or computed (D-055, D-216).
+static = <li draggable="true" drag:data={[{ type: "text/plain", value: title }]} drag:image="ghost" />
+computed = <li drag:data={[{ type: "text/plain", value: card!().title }]} drag:image={"ghost-${card!().id}"} />

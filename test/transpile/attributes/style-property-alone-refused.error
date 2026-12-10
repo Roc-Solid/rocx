@@ -1,0 +1,1 @@
+attributes/style-property-alone-refused.rocx:2:8: style:--x needs {a value}: write style:--x={…}

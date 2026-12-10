@@ -1,0 +1,11 @@
+# A release build refuses a component with variants.
+import pf.Html
+
+Notice := [].{
+	view! : {} => Html
+	view! = |{}| <p>Plain</p>
+
+	<variant name="Loud">
+		view! = |{}| <h2>Loud</h2>
+	</variant>
+}

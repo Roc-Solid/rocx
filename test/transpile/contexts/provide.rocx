@@ -1,0 +1,5 @@
+# Its provider is its own tag, as in Solid 2.0: here, or in a module that imports it (contexts).
+import pf.Context
+import Tally
+	picks_context = create_context()
+own = <PicksContext value={store!()}><Tally /></PicksContext>

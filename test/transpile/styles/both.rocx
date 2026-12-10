@@ -1,0 +1,21 @@
+# An element in a styled component of a styled file gets both classes; several components, each with
+# its own <style>.
+import pf.Html
+
+Card := [].{
+	view! : {} => Html
+	view! = |{}| <p>card</p>
+
+	<style>p { margin: 0 }</style>
+}
+
+Pill := [].{
+	view! : {} => Html
+	view! = |{}| <span>pill</span>
+
+	<style>span { padding: 0 }</style>
+}
+
+view! = |{}| <div><Card /><Pill /></div>
+
+<style>div { display: flex }</style>

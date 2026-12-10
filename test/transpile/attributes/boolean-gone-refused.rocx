@@ -1,0 +1,2 @@
+# name?={bool} is gone (D-180): name={…} is a boolean attribute when its value is a Bool.
+x = <input checked?={done} />

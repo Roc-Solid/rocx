@@ -1,0 +1,2 @@
+# Only rocx's names: an object's own methods are unknown too.
+x = <b on:input.constructor={a} />

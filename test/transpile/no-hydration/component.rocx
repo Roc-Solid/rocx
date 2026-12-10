@@ -1,0 +1,5 @@
+# A component inside it is allowed, and renders once; outside it, handlers are a component's as ever.
+import pf.Html
+import Counter
+
+view! = |{}| <div><NoHydration><Counter /></NoHydration><button on:click={go!}>Go</button></div>

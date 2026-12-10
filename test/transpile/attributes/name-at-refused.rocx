@@ -1,0 +1,2 @@
+# An attribute's name a page can't have, or a namespace rocx doesn't know, is refused, never lost (D-169): @click is a handler.
+x = <button @click={go!}>Go</button>

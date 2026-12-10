@@ -1,0 +1,2 @@
+# A < in text starts a tag.
+x = <p>a < b</p>

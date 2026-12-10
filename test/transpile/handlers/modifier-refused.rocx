@@ -1,0 +1,2 @@
+# What a handler is given: one rocx knows.
+x = <b on:input.blob={a} />

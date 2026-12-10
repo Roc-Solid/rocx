@@ -1,0 +1,1 @@
+handlers/optional-refused.rocx:2:8: on:click takes {a handler}: write on:click={…}

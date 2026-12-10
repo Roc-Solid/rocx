@@ -1,0 +1,3 @@
+# Inside a row's root, a component's key is no row's.
+import Row
+x = <ul>{...rows.map(|r| <li><Row key={r.id} /></li>)}</ul>

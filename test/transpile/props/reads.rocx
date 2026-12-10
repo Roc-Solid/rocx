@@ -1,0 +1,13 @@
+# The same component in any other build: its reads as written, through their getters.
+Chart := [].{
+	view! : { goal : U64, label : Str } => Html
+	view! = |{ goal, label }| {
+		(drawn!, set_drawn!) = create_signal!(goal)
+		first = drawn!()
+		x = { id: label, goal }
+		fmt = |x| "${x} ${label}"
+		kept = untrack!(|| goal)
+		n = store.count!()
+		<p on:click={|| set_drawn!(goal)}>{label} {drawn!().to_str()}</p>
+	}
+}

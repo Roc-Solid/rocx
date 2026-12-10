@@ -1,0 +1,2 @@
+# Inline handlers aren't allowed.
+x = <Document onclick="go()" />

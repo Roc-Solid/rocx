@@ -1,0 +1,3 @@
+# create_context(…) defines a context: written as a definition.
+import pf.Context
+x = foo(create_context())

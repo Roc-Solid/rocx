@@ -1,0 +1,5 @@
+# A <pre> and a <textarea> keep their whitespace as written.
+pre = <pre>  a
+  <b>b</b>  </pre>
+textarea = <textarea>  a  b
+  c</textarea>

@@ -1,0 +1,2 @@
+# An HTML tag is written in lower case: one that only SVG names with capitals is refused.
+x = <linearGRADIENT />

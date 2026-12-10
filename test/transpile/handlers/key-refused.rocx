@@ -1,0 +1,2 @@
+# The key alone is .keys's key (D-169).
+x = <input on:keydown.key={pressed!} />

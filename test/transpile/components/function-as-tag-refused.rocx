@@ -1,0 +1,3 @@
+# A function is called in a hole, never written as a tag: one way to write a component (D-169).
+local_thing! = |{ children }| <p>{...children}</p>
+x = <LocalThing>hi</LocalThing>

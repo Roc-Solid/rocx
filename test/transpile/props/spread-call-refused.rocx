@@ -1,0 +1,3 @@
+# A record is spread by its name.
+import Base
+x = <Base {...make(1)} />

@@ -1,0 +1,2 @@
+# .files goes with a drop, a paste or a file input.
+x = <div on:click.files={a!} />

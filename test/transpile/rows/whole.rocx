@@ -1,0 +1,11 @@
+# Written whole (Html.template): a row whose root is a component, one that holds a <style> or a
+# <script>, and one with an <input> whose value the runtime may leave out (a password's: its type a
+# password, or not written in the file). One with a text input's value, or an input with no value, is
+# written apart.
+import Row
+component = <ul>{...xs!().map(|x| <Row key={x.id} label={x.name} />)}</ul>
+style = <ul>{...xs!().map(|x| <li key={x.id}><style>{"b{}"}</style></li>)}</ul>
+password = <ul>{...xs!().map(|x| <li key={x.id}><input type="password" value={x.secret} /></li>)}</ul>
+unknown_type = <ul>{...xs!().map(|x| <li key={x.id}><input type={x.kind} value={x.v} /></li>)}</ul>
+text = <ul>{...xs!().map(|x| <li key={x.id}><input type="text" value={x.v} /></li>)}</ul>
+no_value = <ul>{...xs!().map(|x| <li key={x.id}><input on:input.value={|v| set!(v)} /></li>)}</ul>

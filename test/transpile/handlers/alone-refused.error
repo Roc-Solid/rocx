@@ -1,0 +1,1 @@
+handlers/alone-refused.rocx:2:8: on:click needs {a handler}: write on:click={…}

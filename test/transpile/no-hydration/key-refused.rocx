@@ -1,0 +1,9 @@
+# Nothing keeps an element by its key there.
+import pf.Html
+
+view! = |{}|
+	<main>
+		<NoHydration>
+			<li key={id}>x</li>
+		</NoHydration>
+	</main>

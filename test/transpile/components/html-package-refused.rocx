@@ -1,0 +1,4 @@
+# There is no other Html: the html package, which rendered static pages, is gone.
+import html.Html
+
+view! = |_| <p>Hi</p>

@@ -1,0 +1,8 @@
+# Nor by a lambda's parameter.
+Day := [].{
+	view! : { day : U64 } => Html
+	view! = |{ day }| {
+		xs.map(|day| day)
+		day
+	}
+}

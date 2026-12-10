@@ -1,0 +1,3 @@
+# An element's key: static, or computed when it reads what changes.
+static = <li key={item.id}>{item.text}</li>
+quoted = <li key="one">a</li>

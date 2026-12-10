@@ -1,0 +1,1 @@
+attributes/name-use-refused.rocx:2:10: use:tooltip: rocx has no directives: what it would do goes in a handler (on:event={…}), or in the page's own script, which a handler calls (Browser.call!)

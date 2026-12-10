@@ -1,0 +1,2 @@
+# A function child is a component's: an element takes none.
+x = <ul>{|a| a}</ul>

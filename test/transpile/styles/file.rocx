@@ -1,0 +1,17 @@
+# A page's <style>, at the file's top level, styles the file's markup; not what goes in <head>; a
+# component's class is a prop, a component's tag gets none.
+import pf.Html
+import Badge
+
+view! = |{}|
+	<main>
+		<h1 class="title">Hi</h1>
+		<Meta name="description" content="x" />
+		<Badge />
+		<input class:on={on} />
+	</main>
+
+<style>
+	h1 { color: red }
+	.title:hover { color: blue }
+</style>

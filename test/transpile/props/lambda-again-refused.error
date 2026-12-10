@@ -1,0 +1,1 @@
+props/lambda-again-refused.rocx:5:10: day is a prop of this component, which rocx reads through its getter: give this parameter another name

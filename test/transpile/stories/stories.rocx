@@ -1,0 +1,18 @@
+# Stories (D-224): each is a definition in its place, its lines kept, an effect's name, given
+# nothing, run where it is rendered; one with a test is a record of what checks its page and its view.
+import pf.Html
+
+Counter := [].{
+	view! : { start : U64 } => Html
+	view! = |{ start }| <p>{start.to_str()}</p>
+
+	<story name="Zero">
+		<Counter start={0} />
+	</story>
+
+	<story name="Ten, over lines">
+		<Counter
+			start={10}
+		/>
+	</story>
+}

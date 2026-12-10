@@ -1,0 +1,2 @@
+# A namespace rocx doesn't know would be a plain attribute doing nothing.
+x = <p data:x="1" />

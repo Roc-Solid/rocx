@@ -1,0 +1,3 @@
+# <For> is gone (D-071): a hole's .map is what it was.
+import pf.For
+x = <For each!={xs!()} keyed={|a| a}>{|a!, _| <li />}</For>

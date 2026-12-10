@@ -1,0 +1,12 @@
+# A variant's view! has its component's type (D-209); a route's view!, in no type's block, has the
+# route's props.
+Varied := [].{
+	view! : {} => Html
+	view! = |_|
+		<p>Plain</p>
+
+	<variant name="Loud">
+		view! = |_|
+			<h2>Loud</h2>
+	</variant>
+}

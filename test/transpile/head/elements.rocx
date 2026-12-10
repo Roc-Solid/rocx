@@ -1,0 +1,5 @@
+# <Meta>, <Link> and <Style> (D-054): elements in the document's <head>, written as a <meta>'s, a
+# <link>'s and a <style>'s are; <Style>'s CSS static, as written.
+meta = <Meta name="description" content={summary!()} />
+link = <Link rel="canonical" href="/posts" />
+style = <Style>p { color: red }</Style>

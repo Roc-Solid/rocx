@@ -1,0 +1,10 @@
+# A component's value props are getters inside it (D-039): its type, its pattern, and each read where
+# it is written. A read in its body is made once, as it runs; one in a hole or an attribute is a
+# computation's; a handler's when it runs; what the body read is static.
+Shows := [].{
+	view! : { label : Str, n : U64 } => Html
+	view! = |{ label, n }| {
+		first = label
+		<p title={label} on:click={|| say!(label)}>{label} {first} {n.to_str()}</p>
+	}
+}

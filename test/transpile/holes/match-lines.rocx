@@ -1,0 +1,7 @@
+# As many lines: the arm's pattern on its line, indented as written, binding only what its guard
+# reads; the arm's markup on its line.
+x = <div>{match user!() {
+	Ok({ name, age: years }) if years > 17 =>
+		<p>{name}</p>
+	Err(_) => <></>
+}}</div>

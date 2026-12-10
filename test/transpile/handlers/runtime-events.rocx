@@ -1,0 +1,4 @@
+# The runtime's own events: on:viewport (what of the element shows), on:inview (whether any of it is
+# on the screen) and on:passing (how far it has gone through it, D-198).
+viewport = <div on:viewport={seen!}></div>
+in_view = <div on:inview={seen!} on:passing={|p| went!(p)}></div>

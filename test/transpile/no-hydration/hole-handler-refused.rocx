@@ -1,0 +1,9 @@
+# Markup in a hole inside it too.
+import pf.Html
+
+view! = |{}|
+	<main>
+		<NoHydration>
+			<p>{if (open!()) <button on:click={go!}>Go</button> else <></>}</p>
+		</NoHydration>
+	</main>

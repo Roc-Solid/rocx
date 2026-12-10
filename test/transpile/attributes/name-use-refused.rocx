@@ -1,0 +1,2 @@
+# rocx has no directives.
+x = <div use:tooltip={t} />

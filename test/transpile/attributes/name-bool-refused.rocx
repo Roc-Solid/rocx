@@ -1,0 +1,2 @@
+# bool: too.
+x = <input bool:hidden={v} />

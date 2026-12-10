@@ -1,0 +1,1 @@
+attributes/name-data-refused.rocx:2:8: data:x: rocx knows no data: namespace, so this would be a plain attribute doing nothing: write on:, class:, style:, transition:, drag: or enhanced:, or a name with no colon (SVG's xlink:, xml: and xmlns: are written as they are)

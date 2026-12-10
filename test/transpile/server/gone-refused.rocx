@@ -1,0 +1,4 @@
+# server! is gone (D-023): refused at its line, saying what to write instead.
+import pf.Server
+
+echo! = server!(|_, m| m)

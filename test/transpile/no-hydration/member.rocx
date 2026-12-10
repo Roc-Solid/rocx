@@ -1,0 +1,9 @@
+# A member of a block is left as it is: another module may read it.
+import pf.Html
+
+Card := [].{
+	title = "Hi"
+
+	view! : {} => Html
+	view! = |{}| <main><NoHydration><p>{title}</p></NoHydration></main>
+}

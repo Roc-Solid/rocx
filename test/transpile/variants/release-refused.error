@@ -1,0 +1,1 @@
+variants/release-refused.rocx:8:2: Notice has variants ("Loud" here): a release build has one version of each component, so keep one first: its view! and <style> in place of Notice's own, the <variant> blocks gone (D-209)

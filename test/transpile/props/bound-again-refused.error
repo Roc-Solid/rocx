@@ -1,0 +1,1 @@
+props/bound-again-refused.rocx:5:3: day is a prop of this component, which rocx reads through its getter: give this another name

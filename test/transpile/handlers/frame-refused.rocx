@@ -1,0 +1,2 @@
+# on:frame is gone (D-183): frames are a hook in the component's body.
+x = <div on:frame={tick!} />

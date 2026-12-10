@@ -1,0 +1,1 @@
+attributes/transition-name-refused.rocx:2:9: transition:fade: write transition={…} (both ways), transition:in={…}, transition:out={…} or transition:move={…}

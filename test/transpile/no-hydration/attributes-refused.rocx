@@ -1,0 +1,4 @@
+# <NoHydration> takes no attributes.
+import pf.Html
+
+view! = |{}| <NoHydration class="x"><p /></NoHydration>

@@ -1,0 +1,4 @@
+# A context is named after its module and definition, with a default or none.
+import pf.Context
+	picks_context = create_context()
+	theme = create_context("light")

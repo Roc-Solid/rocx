@@ -1,0 +1,2 @@
+# A tag in capitals alone is an HTML tag written loudly, not a component.
+x = <DIV>x</DIV>

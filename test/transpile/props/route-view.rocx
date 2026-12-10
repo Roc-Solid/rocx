@@ -1,0 +1,4 @@
+# A route's view!, in no type's block, has the route's props: it needs no type.
+import pf.Html
+
+view! = |{ params }| <p>{params.lang}</p>

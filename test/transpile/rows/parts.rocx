@@ -1,0 +1,12 @@
+# A row's parts are written apart from its markup (D-201), each on the line it is written on (indented
+# as its line of the row is: one in the first column would read as a definition of the module's),
+# the markup they go in on the row's last. An attribute not written in the file is a part, with its
+# element's tag; one written in it isn't. A child that isn't an element or text written in the file is
+# a part too.
+x = <ul>{...xs!().map(|x|
+	<li key={x.id} class="row"
+		title={x.title}>
+		<b>{x.name}</b> and
+		<input type="checkbox" checked={x.done} on:change={|| toggle!(x.id)} />
+		{if x.done { <i>done</i> } else { <i>open</i> }}
+	</li>)}</ul>

@@ -1,0 +1,15 @@
+# A story is a component's, named, and only one by each name.
+import pf.Html
+
+Counter := [].{
+	view! : {} => Html
+	view! = |{}| <p>0</p>
+
+	<story name="Zero">
+		<Counter />
+	</story>
+
+	<story name="zero">
+		<Counter />
+	</story>
+}

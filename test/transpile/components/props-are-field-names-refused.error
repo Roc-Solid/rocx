@@ -1,0 +1,1 @@
+components/props-are-field-names-refused.rocx:3:11: a component's props are Roc field names: data-x

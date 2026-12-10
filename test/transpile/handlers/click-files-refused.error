@@ -1,0 +1,1 @@
+handlers/click-files-refused.rocx:2:10: on:click.files: .files goes with on:drop or on:paste, or a file input's on:change, which carry it

@@ -1,0 +1,2 @@
+# And so is its srcset.
+x = <img enhanced:src="/a.jpg" srcset="/b.jpg 2x" />

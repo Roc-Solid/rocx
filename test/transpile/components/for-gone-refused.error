@@ -1,0 +1,1 @@
+components/for-gone-refused.rocx:3:5: <For> is gone (D-071): write a hole's .map, a row per key, kept as the list changes: {...todos!().map(|todo| <li key={todo.id}>{todo.title}</li>)}; for a row per position, .map_with_index(|name, i| <li key={i}>{name}</li>)

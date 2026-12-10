@@ -1,0 +1,4 @@
+# A view_with! (D-053's) is view! now: a function child is the children it is given (D-169).
+Rows := [].{
+	view_with! = |{ children }| children(0)
+}

@@ -6,8 +6,8 @@
 // read again as the server starts, a changed file's old copies aren't its, and a static build's
 // server (--images-wait) has them on its first page; and in a browser, in each engine, another
 // photo in an enhanced:src drops what the server wrote for the last. How copies are made, kept and swept is
-// server/host/src/images.rs's unit tests'; what rocx writes for enhanced:src is
-// test/transpile.test.mjs's.
+// server/host/src/images.rs's unit tests'; what rocx writes for enhanced:src is the transpiler's
+// corpus's (test/transpile/attributes/enhanced*).
 //
 // Needs the toolchain (`just setup`: Roc, Rust for the server's host, Zig for the browser's), and
 // the browsers (Chromium, and Gecko: Zen or Firefox) for the last test.

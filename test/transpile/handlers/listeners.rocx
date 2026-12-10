@@ -1,0 +1,4 @@
+# <Document> and <Window>: handlers on the whole document or window, written as an element's.
+document = <Document on:keydown.Mod+K={open!} on:keydown.Escape={close!} on:click.prevent={away!} />
+window = <Window on:resize={fit!} on:keydown.keys={pressed!} />
+visible = <Document on:visibilitychange.visible={shown!} on:paste.files={pasted!} />

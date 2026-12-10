@@ -1,0 +1,2 @@
+# Only rocx's names: an object's own methods (which `name in ENTITIES` answered once) are unknown too.
+x = <p>&constructor;</p>

@@ -1,0 +1,17 @@
+# A component is a type with a view! in its block, imported or this file's: a package's is markup,
+# made where it is written; any other runs where it is rendered (Html.component), its value props
+# getters (D-039). Modules imported by path count too.
+import ui.StatusPill
+import Button as Btn
+import Ui/Card
+import ../Ui/Pill as P
+
+packaged = <StatusPill status={s} />
+renamed = <Btn label="Go" primary />
+own = <Local>hi</Local>
+by_path = <Card><P /></Card>
+
+Local := [].{
+	view! : { children : List(Html) } => Html
+	view! = |{ children }| <p>{...children}</p>
+}

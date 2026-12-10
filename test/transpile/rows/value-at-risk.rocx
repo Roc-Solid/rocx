@@ -1,0 +1,8 @@
+# Whether a row's <input> may lose its value as it is made (Html.unfilled leaves a password's out),
+# so that the row is written whole: it has an attribute named value, and one named type that isn't
+# written in the file as other than a password. A class named value or type is no attribute so
+# named, and neither is code that mentions one.
+class_named = <ul>{...xs!().map(|x| <li key={x.id}><input type="text" class:type={x.on} value={x.v} /></li>)}</ul>
+code_says = <ul>{...xs!().map(|x| <li key={x.id}><input type="text" title={said("type", x.v)} value={x.v} /></li>)}</ul>
+no_value = <ul>{...xs!().map(|x| <li key={x.id}><input class:value={x.on} type={x.kind} /></li>)}</ul>
+optional = <ul>{...xs!().map(|x| <li key={x.id}><input type={x.kind} value??={x.v} /></li>)}</ul>

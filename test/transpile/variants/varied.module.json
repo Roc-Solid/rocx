@@ -1,0 +1,15 @@
+{
+	"varied": true,
+	"styles": [
+		{
+			"css": ".plain.rx-dx6t4h { color: gray }",
+			"line": 11,
+			"component": "Notice"
+		},
+		{
+			"css": ".loud.rx-2psv6d { color: red }",
+			"line": 17,
+			"component": "Notice.Loud"
+		}
+	]
+}

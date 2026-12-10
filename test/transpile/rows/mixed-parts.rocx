@@ -1,0 +1,6 @@
+# A component put off, rows of their own and a hole are known not to be elements (kept_at); a pure
+# component's call may be one, and is one part whatever it is (slot_at). A row's rows are a part of
+# it, with parts of their own.
+import Row
+import Heading
+x = <ul>{...xs!().map(|x| <li key={x.id}><Row label={x.name} /><Heading text="a" />{...x.kids!().map(|k| <b key={k}>{k}</b>)}</li>)}</ul>

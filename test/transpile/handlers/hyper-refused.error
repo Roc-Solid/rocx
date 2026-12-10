@@ -1,0 +1,1 @@
+handlers/hyper-refused.rocx:2:12: on:keydown.Hyper+K: Hyper isn't a modifier key: the keys held are Shift, Ctrl, Alt, Meta and Mod (⌘ on macOS, Ctrl elsewhere), before the key

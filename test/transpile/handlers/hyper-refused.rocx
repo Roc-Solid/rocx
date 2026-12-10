@@ -1,0 +1,2 @@
+# Hyper is no modifier key.
+x = <input on:keydown.Hyper+K={a} />

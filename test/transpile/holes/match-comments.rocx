@@ -1,0 +1,10 @@
+# Comments before an arm (the first, and one after another) are passed over: the match is still its
+# arms, kept while their case holds. The comments' lines are kept as lines, not taken into an arm's
+# code, where they hid what closes it.
+x = <div>{match found!() {
+	# The post, kept while it is there.
+	Found(data) => <p>{data}</p>
+	## None.
+	# Gone.
+	Missing => <></>
+}}</div>

@@ -1,0 +1,1 @@
+handlers/click-visible-refused.rocx:2:10: on:click.visible: .visible goes with on:visibilitychange (on <Document>), which says whether the page shows

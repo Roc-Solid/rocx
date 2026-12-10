@@ -1,0 +1,16 @@
+{
+	"once": [
+		{
+			"component": "Day",
+			"prop": "me",
+			"line": 11,
+			"column": 9
+		},
+		{
+			"component": "Day",
+			"prop": "day",
+			"line": 16,
+			"column": 18
+		}
+	]
+}

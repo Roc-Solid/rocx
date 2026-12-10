@@ -294,10 +294,19 @@ Retired := [].{
 	]
 
 	## For test/retired.test.mjs (`rocx internal`): `retired`, every entry of this rule, each with what
-	## it is, where it is said, the day it was added, and for a refusal raised elsewhere, its text.
+	## it is, where it is said, the day it was added, and for a refusal raised elsewhere, its text. For
+	## test/corpus.mjs: `retiredProblems`, what a module (`source`, read as a .rocx file when `rocx`)
+	## still uses that is gone, as `problems` says it of an app whose header calls each package by its
+	## folder.
 	rpc : Str, List(Value) -> Try(Value, [Failed(Value), Unknown(Str)])
-	rpc = |name, _args|
+	rpc = |name, args|
 		match name {
+			"retiredProblems" => {
+				source = Value.str(args.get(0) ?? Null)
+				rocx = Value.bool_or(args.get(1) ?? Null, Bool.False)
+				found = Retired.problems(source, { rocx, shorthands: [], api: [] })
+				Ok(Array(found.map(|problem| Object([{ key: "line", value: Value.count(problem.line) }, { key: "said", value: Text(problem.said) }]))))
+			}
 			"retired" => {
 				of_rules = Retired.rules.map(|rule| Object([{ key: "what", value: Text(rule.said) }, { key: "where", value: Text("Retired.roc") }, { key: "since", value: Text(rule.since) }, { key: "rewrite", value: Boolean(rule.rewrite != None) }]))
 				of_refusals = Retired.refusals.map(|each| Object([{ key: "what", value: Text(each.what) }, { key: "where", value: Text(each.file) }, { key: "refused", value: Text(each.refused) }, { key: "since", value: Text(each.since) }, { key: "rewrite", value: Boolean(each.rewrite != None) }]))

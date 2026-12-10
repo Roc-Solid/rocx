@@ -1,0 +1,2 @@
+# A component written without its import: the platform's too (import pf.Title).
+x = <Title>Home</Title>

@@ -1,0 +1,6 @@
+# A platform's component takes its props as they are written.
+import pf.Loading
+Button := [].{
+	view! : { kind : Str, label : Str } => Html
+	view! = |{ kind, ..rest }| <Loading {...rest} />
+}

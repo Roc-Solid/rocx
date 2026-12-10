@@ -1,0 +1,8 @@
+# A hole's if and match (D-070): one that reads what changes is the part its branch makes
+# (Html.branched), each branch a hole of its own; the case names the branch; else if, and blocks.
+# Text in every branch is a text hole, patched; a condition that reads nothing that changes is
+# static.
+big = <div>{if (count!() > 3) <b>big</b> else <></>}</div>
+blocks = <div>{if open!() and big { <i /> } else if loading!() { <u /> } else { <></> }}</div>
+text = <p>{if (n!() > 1) "items" else "item"}</p>
+static = <div>{if (ready) <i /> else <u />}</div>

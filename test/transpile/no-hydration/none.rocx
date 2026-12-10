@@ -1,0 +1,4 @@
+# A file without one: the browser's copy is the server's.
+import pf.Html
+
+view! = |{}| <p>Hi</p>

@@ -1,0 +1,19 @@
+{
+	"styles": [
+		{
+			"css": "p.rx-wdky11 { margin: 0 }",
+			"line": 9,
+			"component": "Card"
+		},
+		{
+			"css": "span.rx-qpqyi0 { padding: 0 }",
+			"line": 16,
+			"component": "Pill"
+		},
+		{
+			"css": "div.rx-3qon5b { display: flex }",
+			"line": 21,
+			"component": null
+		}
+	]
+}

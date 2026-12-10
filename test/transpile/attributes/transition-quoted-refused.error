@@ -1,0 +1,1 @@
+attributes/transition-quoted-refused.rocx:2:9: transition needs {a Transition}: write transition={Transition.fade}

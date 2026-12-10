@@ -1,0 +1,3 @@
+# server! is an app's own where the module names it (D-023): taken from a record.
+{ server! } = Remote.tools
+x = server!("acme")

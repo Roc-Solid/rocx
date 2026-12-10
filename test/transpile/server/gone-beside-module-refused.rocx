@@ -1,0 +1,5 @@
+# And beside another module's.
+import Remote
+
+x! = server!(|_, m| m)
+y = Remote.server!

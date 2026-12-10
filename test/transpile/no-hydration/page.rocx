@@ -1,0 +1,21 @@
+# <NoHydration>: what is inside renders on the server only, as it is anywhere else, in
+# Html.no_hydration; the browser's copy has a placeholder, its children gone, every line kept, nor an
+# import only they used (its line left empty); the rest is as on the server.
+import pf.Html
+import Ui/Code
+import Ui/Counter
+
+Page := [].{
+	view! : {} => Html
+	view! = |{}|
+		<main>
+			<NoHydration>
+				<p>Prose, <Code code="x" />, {count!().to_str()}</p>
+				<Counter />
+				<ul>
+					<li>A child over lines</li>
+				</ul>
+			</NoHydration>
+			<Counter />
+		</main>
+}

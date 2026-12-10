@@ -1,0 +1,1 @@
+attributes/boolean-gone-refused.rocx:2:12: checked?= is gone: write checked={…}, which is there while a Bool is true and left out while it is false, as in Solid (D-180)

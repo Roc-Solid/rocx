@@ -1,0 +1,2 @@
+# on:inview gets a Bool.
+x = <div on:inview.value={seen!} />

@@ -1,0 +1,38 @@
+# HTML's whitespace rule, as Svelte has it, but for a space on the tag's line: runs collapsed; a space
+# on the tag's line stays; a line break next to a link or a value is a space, as in HTML; whitespace
+# with a line break before the closing tag goes, spaces before the break too, and after the
+# opening tag; a comment's whitespace is the run's; a line break alone is nothing.
+import Button
+published = <p>Published {at}</p>
+around = <p>a <b>b</b> c</p>
+lines = <p>
+		one
+		two
+	</p>
+spaced = <p>  spaced   out  </p>
+before_closing = <span>You are </span>
+after_opening = <b> x</b>
+alone = <span> </span>
+break_alone = <span>
+</span>
+trailing = <p> one 
+</p>
+leading = <p>	 
+	one </p>
+commented = <p>Hi <!-- a comment -->
+</p>
+after_element = <p><b>a</b> </p>
+links = <p>
+	the <a href="/t">terms</a> and
+	<a href="/p">policy</a> of
+	{name}
+</p>
+items = <ul>
+	<li>a</li>
+	<li>b</li>
+</ul>
+nbsp = <p>a&nbsp;
+</p>
+component = <Button>
+	Save
+</Button>

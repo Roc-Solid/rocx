@@ -1,0 +1,14 @@
+# A pure component (`view`, no !) is called where it is written, as a function: rocx build says
+# which other modules' views are pure (views). Given a value read from what changes, its call is a
+# hole of its own (Html.html_of). A view! is put off, given getters; one not known to be pure is
+# view!; a platform's is the platform's.
+import Ui/Heading
+import Counter
+import Badge
+import pf.Loading
+pure = <Heading id="a">Hi</Heading>
+effect = <Counter start={1} />
+read = <Heading id={id!()}>Hi</Heading>
+unknown = <Badge />
+static_rows = <ul>{...items.map(|item| <li><Heading id={item}>{item}</Heading></li>)}</ul>
+platform = <Loading fallback={<p />}><p /></Loading>

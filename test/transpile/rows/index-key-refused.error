@@ -1,0 +1,1 @@
+rows/index-key-refused.rocx:2:45: a key made from the index is a row per position: write key={i} alone

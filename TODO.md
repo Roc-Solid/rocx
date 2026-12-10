@@ -396,19 +396,17 @@ and what is parked, with why.
   extension's). That grammar parsed 524 of this repository's 563 .roc files cleanly (2026-11-24);
   what it doesn't know yet: `where [a.Json.Encodable(e)]`, where aliases (`a.Readable : where
   […]`), `??` defaults in a record type, `"\$"`, negative numbers in a tuple, `{ run! } = …`.
+- **The rocx grammar (`editors/grammars`) reads two forms as the transpiler doesn't**: a `<` with
+  a space after a lone `?` (`tried = f? <b`, the guess its `markup` comment owns to) opens markup,
+  and a self-closing `<script src="/a.js" />` opens a script that never closes. `just grammar-check`
+  leaves out the corpus cases that show them (`test/transpile/code/markup-starts.rocx`,
+  `text/raw.rocx`); drop those with the fix.
 
-- **The transpiler has no tests of its own and no typed output** (audit, 2026-11-30):
-  `rocx-cli/Transpile.roc` (3,600 lines) has no `expect`; its 372 assertions are
-  `test/transpile.test.mjs`'s, each a `bin/rocx internal` call, so a change needs all of rocx built
-  first. Its parts are Roc text (`Part : [Line(Str), Item(Str), Fn(Str)]`) that later code reads
-  back (`field.starts_with("value: ")`). First a corpus, `test/transpile/<case>.rocx` with the
-  `.roc` or the error beside it, recorded and checked as conformance is; then typed parts
-  (`Attr { name, value }`, `Prop`, `Spread`). `read_attributes` (300 lines, every attribute family
-  in one if-chain) becomes a table of families with it.
-- **What `rocx generate` writes isn't recorded** (audit): `Routes.roc` builds `Generated/` by
-  string interpolation (`root_module` 318 lines, `routes_module` 291) and `test/routes.test.mjs`
-  mostly matches substrings. Record `Generated/*.roc` for `test/e2e/app` and `templates/app` and
-  check it, as `just conformance --record/--check` does for pages.
+- **The transpiler's parts are Roc text** (audit, 2026-11-30): `Part : [Line(Str), Item(Str),
+  Fn(Str)]`, which later code reads back (`field.starts_with("value: ")`). Typed parts
+  (`Attr { name, value }`, `Prop`, `Spread`), rendered to text in one place, with the corpus
+  (`test/transpile/`) unchanged. `read_attributes` (300 lines, every attribute family in one
+  if-chain) becomes a table of families with it.
 - **Seven scanners read Roc source, each skipping strings, comments and brackets its own way**
   (audit): `Transpile.read_code`, `Flow`, `Getters`, `Sql.balanced`, `Routes.quoted_at` and
   `names_in` (by line, by where `=` and `|` sit), `Header`, `ServerOnly`, and `Retired`'s

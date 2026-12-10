@@ -1,0 +1,7 @@
+# A local definition: `_lang = …`; what it reads (`params`) is still used, so it stays.
+import pf.Html
+
+view! = |{ params }| {
+	lang = params.lang
+	<main><NoHydration><p>{lang}</p></NoHydration></main>
+}

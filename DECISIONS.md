@@ -16616,6 +16616,59 @@ iOS simulator, which answer the same two questions (D-164, D-159).
 **Reversible.** Yes: drop `device_store!`, `settled!` and `wanted_on_device`; an app builds its
 store as Rack did.
 
+## D-248 The transpiler's corpus, and what `rocx generate` writes, recorded
+
+**Status.** Current (2026-12-10).
+
+**Context.** The transpiler (`rocx-cli/Transpile.roc`) had no tests of its own. Its 414 assertions
+were test/transpile.test.mjs's, most of them a piece of what one input gives, matched as a
+substring, each through `rocx internal`. A change showed only where an assertion happened to look,
+so a refactor (its parts as types, TODO.md) had nothing to stand on. What `rocx generate` writes
+(`Generated/`, from `Routes.roc`) was tested the same way, by substrings in test/routes.test.mjs.
+
+**Options.**
+1. More assertions in test/transpile.test.mjs.
+2. `expect`s in Transpile.roc, input and output each a Roc string.
+3. A corpus: a `.rocx` file for each case, with what rocx writes for it recorded beside it and
+   checked, as `just conformance` records pages (D-158); and what `rocx generate` writes for two
+   apps, the same way.
+
+**Choice.** 3, with `expect`s for the pure helpers that read better as one (`views_defined`,
+`pascal_case`, `snake_case`). A recorded file shows all of a change, and the diff of the record is
+its review. Markup and Roc inside Roc strings (option 2) would be hard to read and to write. The
+runner is Node, as test/conformance's is: it calls rocx as the tests did, through `rocx internal`,
+and runs `rocx new` and `rocx generate`.
+
+**API.**
+- `test/transpile/<folder>/<case>.rocx`, each starting with a comment that says what it shows; a
+  case rocx refuses is named `…-refused.rocx`. Its module path is its path without `.rocx`
+  (`holes/if`). Beside it: `<case>.roc` (the server's copy) or `<case>.error`
+  (`file:line:column: reason`); `<case>.client.roc`, the browser's copy, where it differs;
+  `<case>.module.json`, what else the transpiler says of the file (its `<NoHydration>`s, styles,
+  stories, warnings, props read once, arms' names handed to props), where it says anything; and
+  `<case>.retired`, what Retired.roc's rules say of it, where they say anything. A case's options
+  (`dev`, `release`, `views`, `contexts`) are its `<case>.options.json`, written by hand.
+- Every case's copies also keep what holds of every file rocx writes: no more lines than the case
+  (line N is line N), and no part's mark (D-201) left in them.
+- `test/generate/e2e/` and `test/generate/template/`: `Generated/` as `rocx generate` writes it for
+  test/e2e/app and for templates/app (as `rocx new --db sqlite` makes it), and `client/Generated/`
+  where the browser's copy differs. The packages' component copies (`Generated/<package>/`) are left
+  out, as a package's change isn't the app's, and the build's id (D-040) is recorded as `"<build>"`.
+- `test/corpus.mjs`: `--check` (the default) prints each difference and fails on one; `--record`
+  writes what rocx writes now, `--record holes/ e2e` those alone. `just corpus [args]` runs it, and
+  `just test-rocx` checks it, so CI does.
+- test/transpile.test.mjs's input-and-output assertions are cases now. Its four tests of `rocx
+  check`'s hints stay, as test/remap.test.mjs.
+- `just grammar-check` reads the corpus too, all but the refused cases (their markup is left open
+  on purpose) and two cases the grammar reads as the transpiler doesn't (TODO.md).
+
+**Tested.** `just corpus`: 222 cases (139 refused) and the two apps as recorded, twice over, the
+apps from fresh copies each time. Every test/transpile.test.mjs input checked as a case, by a log
+of its `rocx internal` calls against the corpus's: what isn't one is a rename, a module name in an
+id, or the remap tests' own. Each `.error` read for being refused for the reason its case names.
+
+**Reversible.** Yes.
+
 ## D-250 A store's queries fail with one `Db.Problem`
 
 **Status.** Current (2026-12-10).

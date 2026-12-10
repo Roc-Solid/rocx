@@ -1,0 +1,3 @@
+# The platform's <Show>, imported before D-070, is gone too.
+import pf.Show
+x = <div><Show when!={a!()}><p>hi</p></Show></div>

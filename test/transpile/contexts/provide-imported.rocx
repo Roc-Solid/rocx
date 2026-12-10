@@ -1,0 +1,4 @@
+# Another module's context, by its provider's tag (rocx build says which: contexts).
+import pf.Context
+import Picks
+x = <PicksContext value={s}><p>Hi</p></PicksContext>

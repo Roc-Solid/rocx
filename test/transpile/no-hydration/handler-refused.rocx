@@ -1,0 +1,9 @@
+# A handler inside it would never run.
+import pf.Html
+
+view! = |{}|
+	<main>
+		<NoHydration>
+			<button on:click={go!}>Go</button>
+		</NoHydration>
+	</main>

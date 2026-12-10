@@ -1,0 +1,2 @@
+# on:viewport gets what shows, and nothing else.
+x = <div on:viewport.value={seen!} />

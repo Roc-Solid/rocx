@@ -1,0 +1,1 @@
+components/unimported-refused.rocx:2:5: <Title> isn't a component here: a component is a type with a view! in its block (Title := [].{ view! = |props| … }), in this file or imported (import Title, or import pf.Title for the platform's); a function is called in a hole: {title({ … })} (D-169)

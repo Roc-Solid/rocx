@@ -1,0 +1,1 @@
+handlers/no-key-refused.rocx:2:12: on:keydown.Shift+: a handler takes .value, .checked, .keys, .point, .turn, .visible, .data or .files, a key's name (.Enter, .ArrowUp, .w) after any modifier keys (.Shift+Enter, .Mod+K), or .prevent, not .Shift+

@@ -1,0 +1,2 @@
+# Nor a checkbox's checked.
+x = <input bind:checked={v} />

@@ -1,0 +1,1 @@
+attributes/transition-alone-refused.rocx:2:9: transition:out needs {a Transition}: write transition:out={Transition.fade}

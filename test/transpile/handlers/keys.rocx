@@ -1,0 +1,6 @@
+# A key's name (capitalised, or one letter or digit; .Space for the space bar) runs the handler for
+# that key, with no modifier key held; the modifier keys held go before it, each once (Shift, Ctrl,
+# Alt, Meta, and Mod: ⌘ on macOS, Ctrl elsewhere).
+named = <div tabindex="0" on:keydown.ArrowUp={up!} on:keydown.w={up!} />
+space = <p on:keydown.Space={go!}></p>
+combinations = <input on:keydown.Shift+Enter={send!} on:keydown.Mod+K={open!} on:keydown.Ctrl+Alt+Delete={reset!} on:keyup.Mod+Space={go!} />

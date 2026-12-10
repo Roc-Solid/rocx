@@ -1,0 +1,9 @@
+# A component's children are its view!'s `children`: markup, or a function child as it is. A
+# platform's component (import pf.Loading) is markup, made where it is written.
+import pf.Loading
+import pf.Repeat
+markup = <Loading fallback={<p>Wait</p>}><p>Some</p></Loading>
+function_child = <Repeat count!={n!()}>{|index| <i>{index.to_str()}</i>}</Repeat>
+over_lines = <Repeat count!={n!()}>
+	Save
+</Repeat>

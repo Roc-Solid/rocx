@@ -1,0 +1,1 @@
+rows/unkeyed-refused.rocx:2:27: a list that changes is a row per key, kept as the list changes, and Roc's values have no identity: give the row's root its key, as in <li key={a.id}> (where the row is an if, each branch's), or, for a row per position, write .map_with_index(|a, i| …) and key={i}

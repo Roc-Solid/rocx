@@ -1,0 +1,2 @@
+# It takes handlers only.
+x = <Document class="a" on:click={a} />

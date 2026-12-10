@@ -1,0 +1,1 @@
+handlers/string-refused.rocx:2:8: on:click needs {a handler}, not a string: a handler is Roc, never script

@@ -281,8 +281,8 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 
 | To change | Start at |
 |---|---|
-| The `.rocx` syntax | `rocx-cli/Transpile.roc` (and `Flow.roc`, `Getters.roc`, `Styles.roc`); `test/` |
-| What routes become | `rocx-cli/Routes.roc`, `Build.roc`; the docs site's routing page |
+| The `.rocx` syntax | `rocx-cli/Transpile.roc` (and `Flow.roc`, `Getters.roc`, `Styles.roc`); its corpus, `test/transpile/` (`just corpus`) |
+| What routes become | `rocx-cli/Routes.roc`, `Build.roc`; the docs site's routing page; what they write for two apps, `test/generate/` |
 | A component API (signals, stores, the router) | `web/platform/*.roc`, then `engine/src/engine.rs` and `hosted.rs` |
 | How the page changes the DOM, hydrates, navigates | `web/engine.js`, `engine/src/nav.rs`, `web/host/src/lib.rs` |
 | The server's HTTP, databases, channels, actors | `server/host/src/`, `server/platform/`; `server/README.md` |
@@ -552,6 +552,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-234 `rocx dev` offers another port when its own is taken
 - D-240 `rocx dev` shows a failed build over the page, reloads for `static/` and the `.env`, `--lan` alone, one per app
 - D-241 HTTPS: `rocx dev --https` with mkcert, and the server's `--tls-cert`
+- D-248 The transpiler's corpus, and what `rocx generate` writes, recorded
 
 ### Phones
 

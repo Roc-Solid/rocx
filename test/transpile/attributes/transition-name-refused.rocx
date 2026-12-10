@@ -1,0 +1,2 @@
+# transition:fade is no way a transition plays.
+x = <li transition:fade={Transition.fade}></li>

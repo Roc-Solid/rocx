@@ -1,0 +1,4 @@
+# Entities, by these names and numbers; a value's text in a hole is text, and so is an attribute's.
+named = <p>Tom &amp; Jerry &middot; &#x2014; &#39;</p>
+held = <p>{"<"} and {"{"}</p>
+quoted = <p title="a &quot;b&quot;" />

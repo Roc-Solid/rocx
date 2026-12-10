@@ -1,0 +1,2 @@
+# in: is transition:in.
+x = <p in:fade={t} />

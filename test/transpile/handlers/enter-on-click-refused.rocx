@@ -1,0 +1,2 @@
+# Alone too.
+x = <div on:click.Enter={go!} />

@@ -1,0 +1,6 @@
+# A function of the file's is called in a hole, not written as a tag (D-169); its props are values,
+# as written: a hole that reads what changes is made anew when it does.
+stats! = |{ n }| <p>{n}</p>
+called = <p>{stats!({ n: count!() })}</p>
+card = |{ title }| <h2>{title}</h2>
+pure = <p>{card({ title: "T" })}</p>

@@ -1,0 +1,5 @@
+# What the browser's copy still uses is left as it is.
+import pf.Html
+
+view! = |{ name }|
+	<main><p>{name}</p><NoHydration><p>{name}</p></NoHydration></main>

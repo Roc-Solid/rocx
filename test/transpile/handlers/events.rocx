@@ -1,0 +1,14 @@
+# on:event={handler} runs an effect; on:event.value={…} and the others give it what the event says:
+# .value, .checked, .keys (the key and the modifier keys held), .point (where the pointer is), .turn
+# (how far the wheel turned), .visible (whether the page shows), .data and .files (what a drop or a
+# paste carries, a file input's files); .prevent takes over what the browser would do.
+click = <button on:click={save!}>Save</button>
+checked = <input type="checkbox" on:change.checked={set_done!} />
+keys = <input on:keydown.keys={pressed!} />
+drag = <li draggable="true" on:dragstart={start!} on:dragend={stop!}>a</li>
+drop = <ul on:dragenter={over!} on:dragleave={out!} on:drop={|| put!(day)} on:drop.value={dropped!} />
+prevent = <a href="/next" on:click.prevent={go!}>Next</a>
+point = <div on:pointermove.point={moved!} on:drop.data={took!} on:drop.files={kept!} />
+turn = <div on:wheel.turn={turned!} />
+files = <input type="file" on:change.files={chose!} />
+static = <button on:click={go} key={id}>Go</button>

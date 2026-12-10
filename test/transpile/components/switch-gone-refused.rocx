@@ -1,0 +1,2 @@
+# <Switch> is gone (D-070): writing one says what to write instead.
+x = <div><Switch when!={a!()}><p>hi</p></Switch></div>

@@ -1,0 +1,1 @@
+components/untyped-view-effect-refused.rocx:3:2: T's view! has no type: write its props above it, as in `view! : { title : Str } => Html` (`{}` when it takes none, D-217)

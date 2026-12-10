@@ -1,0 +1,1 @@
+props/spreads-two-refused.rocx:5:28: <Base> is given two records whose fields rocx doesn't know, which Roc can't merge: spread one, and give the other's fields as attributes

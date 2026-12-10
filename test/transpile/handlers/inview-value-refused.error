@@ -1,0 +1,1 @@
+handlers/inview-value-refused.rocx:2:10: on:inview.value: write on:inview={|shown| …}, which gets whether any of the element is on the screen (a Bool)

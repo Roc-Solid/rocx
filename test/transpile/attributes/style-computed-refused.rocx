@@ -1,0 +1,2 @@
+# style takes a static value: classes change with data, not styles.
+x = <p style={s}>x</p>

@@ -1,0 +1,8 @@
+# Nor by a for loop.
+Day := [].{
+	view! : { day : U64 } => Html
+	view! = |{ day }| {
+		for day in days {}
+		day
+	}
+}

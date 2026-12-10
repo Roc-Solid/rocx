@@ -1,0 +1,1 @@
+elements/capitalised-refused.rocx:2:5: <Div> isn't a component here: a component is a type with a view! in its block (Div := [].{ view! = |props| … }), in this file or imported (import Div, or import pf.Div for the platform's); a function is called in a hole: {div({ … })} (D-169)

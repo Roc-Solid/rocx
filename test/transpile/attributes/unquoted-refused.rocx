@@ -1,0 +1,2 @@
+# An attribute's value is quoted or in braces.
+x = <a title=hi>x</a>

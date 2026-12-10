@@ -1,0 +1,8 @@
+# Two fields, one still used: only the other.
+import pf.Html
+
+view! = |{ status, problem }|
+	<main>
+		<h1>{status.to_str()}</h1>
+		<NoHydration><p>{problem}</p></NoHydration>
+	</main>

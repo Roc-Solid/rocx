@@ -1,0 +1,10 @@
+# <script> and <style> keep their text as written, its lines kept as lines; ${…} in it is text.
+style = <style>a { color: red }</style>
+script = <script>
+	let s = `${1}`
+</script>
+inside = <div><style>p > a { color: red }</style><script>if (a < b) go()</script></div>
+lines = <div><script>
+	let s = `${n}`
+</script></div>
+empty_script = <script src="/a.js" />

@@ -1,0 +1,3 @@
+# Another module's, only if this one imports it.
+import pf.Context
+x = <PicksContext value={s}><p>Hi</p></PicksContext>

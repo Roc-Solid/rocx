@@ -1,0 +1,6 @@
+# This file's own pure component.
+Card := [].{
+	view : { title : Str } -> Html
+	view = |{ title }| <h2>{title}</h2>
+}
+x = <Card title="T" />

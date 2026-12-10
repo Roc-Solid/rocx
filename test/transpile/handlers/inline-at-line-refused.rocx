@@ -1,0 +1,3 @@
+# At its line and column.
+x =
+	<a onclick="go()">x</a>

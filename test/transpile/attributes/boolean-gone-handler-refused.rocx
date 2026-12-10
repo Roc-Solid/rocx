@@ -1,0 +1,2 @@
+# And on a handler.
+x = <b on:click?={a} />

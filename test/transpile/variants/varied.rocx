@@ -1,0 +1,24 @@
+# Variants (D-209): each view! is a definition of its own, and the component's view! picks one through
+# Html.variants!, its lines kept; the component's <style> is the default's alone, and each
+# variant's its own.
+import pf.Html
+
+Notice := [].{
+	view! : { text : Str } => Html
+	view! = |{ text }|
+		<p class="plain">{text}</p>
+
+	<style>.plain { color: gray }</style>
+
+	<variant name="Loud">
+		view! = |{ text }|
+			<h2 class="loud">{text}</h2>
+
+		<style>.loud { color: red }</style>
+	</variant>
+
+	<variant name="Behind glass">
+		view! = |{ text }|
+			<p>{text}</p>
+	</variant>
+}

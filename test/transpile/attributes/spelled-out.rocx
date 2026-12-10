@@ -1,0 +1,3 @@
+# An attribute that takes its state spelled out (aria-*, draggable, spellcheck, contenteditable,
+# translate) takes no Bool (D-180): its value goes through Html.token.
+x = <button aria-pressed={p} aria-expanded={open!()} draggable={d} aria-label="Bold" />

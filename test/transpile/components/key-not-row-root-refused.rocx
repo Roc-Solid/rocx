@@ -1,0 +1,4 @@
+# A component's key is the key of the .map row it is the root of (D-071): anywhere else nothing keeps
+# it by its key (D-169).
+import Row
+x = <div><Row key={k} /></div>

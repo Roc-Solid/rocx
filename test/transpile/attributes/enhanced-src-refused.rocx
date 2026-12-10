@@ -1,0 +1,2 @@
+# Its src is the server's.
+x = <img enhanced:src="/a.jpg" src="/b.jpg" />

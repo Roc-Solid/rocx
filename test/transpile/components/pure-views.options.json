@@ -1,0 +1,7 @@
+{
+	"views": {
+		"Heading": "view",
+		"Counter": "view!",
+		"Loading": "view"
+	}
+}

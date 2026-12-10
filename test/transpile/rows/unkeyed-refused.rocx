@@ -1,0 +1,2 @@
+# Roc's values have no identity: a row says its key.
+x = <ul>{...xs!().map(|a| <li>{a}</li>)}</ul>

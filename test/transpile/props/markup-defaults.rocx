@@ -1,0 +1,7 @@
+# Markup in a default, as anywhere.
+Gate := [].{
+	Props := { open : Bool, fallback : Html ?? <></>, note : Html ?? <em>{"none"}</em>, n : U64 ?? 1 }
+
+	view! : Props => Html
+	view! = |{ open, fallback, note, n }| <p>{if (open) note else fallback}</p>
+}

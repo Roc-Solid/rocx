@@ -1,0 +1,1 @@
+handlers/window-viewport-refused.rocx:2:5: <Window> takes handlers only (on:keydown.Mod+K={…}, on:click={…}): it renders nothing

@@ -1,0 +1,1 @@
+handlers/document-inline-refused.rocx:2:15: inline event handlers (onclick) aren't allowed: in a component, write on:click={…}

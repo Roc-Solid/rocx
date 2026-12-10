@@ -423,7 +423,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `editors/` | The `.rocx` grammar, the VS Code extension and the Orca plugin |
 | `engine/` | rocx-engine, the one engine every target runs (D-158): web/platform's hosted functions, signals, memos, effects, the document, navigation, actions, channels, and the server's render (its server mode, which writes the HTML). Rust with no std, one thread; what it can't do itself it asks of each target's `Platform` |
 | `native/` | The phones' hosts, an experiment (`README.md`: how they work and run; `DESIGN.md`; the screen they were built on, `phone-hello`): rocx-native (`core`: the renderer and services under rocx-engine: CSS, layout, motion, SVG, HTTP), Android's shell (`android`, `android-dev`), iOS's (`ios`, Rust and objc2, on the simulator), and a Mac runner (`mac`) that renders without drawing, for tests |
-| `test/`, `web/test/`, `site/test/`, `server/test/` | Tests: the transpiler, routing and `rocx` commands; the browser platform; the docs site in a browser; the server platform |
+| `test/`, `web/test/`, `site/test/`, `server/test/` | Tests: the transpiler (its corpus, `test/transpile/`), what `rocx generate` writes (`test/generate/`), routing and `rocx` commands; the browser platform; the docs site in a browser; the server platform |
 | `spike/` | Experiments' write-ups and designs (a `README.md`, `DESIGN.md` or `REPORT.md` each); the code an experiment had is in git's history, at the commit its write-up names |
 | `ARCHITECTURE.md`, `DECISIONS.md`, `TODO.md` | How the pieces fit now, why things are as they are (D-001 onward), and work still to do |
 
@@ -498,8 +498,19 @@ app); and the playground (`/playground`), one page. `site/main.roc` is its progr
 just test
 ```
 
-- `test/transpile.test.mjs` covers the syntax, `test/routes.test.mjs` routing, and
-  `test/e2e.test.mjs` builds an app with routes and checks where a type error is reported. Other
+- `test/transpile/` is the transpiler's corpus: each case a `.rocx` file covering a part of the
+  syntax (holes, `if`, `match` and `.map` in holes, every family of attribute, handlers, components
+  and their props, `<style>`, variants, stories, `<NoHydration>`, and each refusal), with what rocx
+  writes for it beside it: its `.roc` or its `.error` (file, line, column and reason), the
+  browser's copy where it differs (`.client.roc`), what else the transpiler says of it
+  (`.module.json`) and what rocx check says it uses that is gone (`.retired`). A case's options
+  (a dev or a release build, other modules' views and contexts) are its `.options.json`.
+  `test/generate/` is what `rocx generate` writes in `Generated/` for `test/e2e/app` and for
+  `templates/app`. `test/corpus.mjs` (`just corpus`) checks both against what this tree's rocx
+  writes, as `just conformance` does pages; `just corpus --record` records them again for a change
+  to what rocx writes, and the diff is reviewed as the change. `test/routes.test.mjs` covers
+  routing, and `test/e2e.test.mjs` builds an app with routes and checks where a type error is
+  reported. Other
   files in `test/` cover `rocx check`, `rocx check --sql`, `rocx dev`, `rocx new`, `rocx agents`,
   versions and the install (an installed rocx's build split by page, and refused where the install
   has no linker), `rocx build --static` (a copy served as files and used in a browser) and

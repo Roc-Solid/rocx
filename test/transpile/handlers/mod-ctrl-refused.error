@@ -1,0 +1,1 @@
+handlers/mod-ctrl-refused.rocx:2:12: on:keydown.Mod+Ctrl+K: Mod is ⌘ on macOS and Ctrl elsewhere, so it goes with Shift and Alt, not Ctrl or Meta

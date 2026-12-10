@@ -1,0 +1,5 @@
+# A plain parameter: `_props`.
+import pf.Html
+
+view! = |props|
+	<main><NoHydration><p>{props.text}</p></NoHydration></main>

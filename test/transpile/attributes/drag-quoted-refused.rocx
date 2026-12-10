@@ -1,0 +1,2 @@
+# drag:data is a list of { type, value }.
+x = <li drag:data="text" />

@@ -1,0 +1,10 @@
+{
+	"once": [
+		{
+			"component": "Shows",
+			"prop": "label",
+			"line": 7,
+			"column": 11
+		}
+	]
+}

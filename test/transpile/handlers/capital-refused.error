@@ -1,0 +1,1 @@
+handlers/capital-refused.rocx:2:8: on:Click: write on:event={a handler}, e.g. on:click={save!}

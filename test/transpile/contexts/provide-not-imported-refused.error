@@ -1,0 +1,1 @@
+contexts/provide-not-imported-refused.rocx:3:5: <PicksContext> isn't a component here: a component is a type with a view! in its block (PicksContext := [].{ view! = |props| … }), in this file or imported (import PicksContext, or import pf.PicksContext for the platform's); a function is called in a hole: {picks_context({ … })} (D-169)

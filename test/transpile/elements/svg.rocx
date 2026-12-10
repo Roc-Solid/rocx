@@ -1,0 +1,4 @@
+# SVG's elements named with capitals are written as SVG names them; SVG's and XML's namespaces are
+# written as they are.
+gradient = <svg><defs><linearGradient id="g"><stop offset="0" /></linearGradient><clipPath id="c"><rect /></clipPath></defs></svg>
+spaces = <svg xmlns:xlink="http://www.w3.org/1999/xlink" xml:lang="en"><use xlink:href="#a" /></svg>

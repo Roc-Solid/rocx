@@ -1,0 +1,9 @@
+# A module of the file's own by a name rocx gives a tag of its own (<Document>, <Meta>, <Show>) is a
+# component: its value props getters (D-039).
+import Document
+import Meta
+import Show
+
+document = <Document title="t" />
+meta = <Meta title="t" />
+show = <Show when={a} />

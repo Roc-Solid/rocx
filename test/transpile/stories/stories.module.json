@@ -1,0 +1,18 @@
+{
+	"stories": [
+		{
+			"component": "Counter",
+			"name": "Zero",
+			"def": "story_zero!",
+			"line": 9,
+			"tested": false
+		},
+		{
+			"component": "Counter",
+			"name": "Ten, over lines",
+			"def": "story_ten_over_lines!",
+			"line": 13,
+			"tested": false
+		}
+	]
+}

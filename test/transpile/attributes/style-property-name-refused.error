@@ -1,0 +1,1 @@
+attributes/style-property-name-refused.rocx:2:8: style:col0r: a style property's name is letters and dashes (style:color={…}), or a custom property's (style:--size={…})

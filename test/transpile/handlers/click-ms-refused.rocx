@@ -1,0 +1,2 @@
+# On any event.
+x = <div on:click.ms={tick!} />

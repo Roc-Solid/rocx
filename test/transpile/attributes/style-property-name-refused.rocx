@@ -1,0 +1,2 @@
+# A style property's name is letters and dashes, or a custom property's.
+x = <p style:col0r={b}></p>

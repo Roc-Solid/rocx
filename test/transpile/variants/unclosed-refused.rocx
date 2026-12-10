@@ -1,0 +1,10 @@
+# A <variant> is closed.
+import pf.Html
+
+Notice := [].{
+	view! : {} => Html
+	view! = |{}| <p>Plain</p>
+
+	<variant name="Loud">
+		view! = |{}| <h2>Loud</h2>
+}

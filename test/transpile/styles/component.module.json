@@ -1,0 +1,14 @@
+{
+	"styles": [
+		{
+			"css": ".a.rx-i1il2t { color: red }",
+			"line": 10,
+			"component": "Card"
+		},
+		{
+			"css": "p.rx-brqubc {}",
+			"line": 16,
+			"component": "Computed"
+		}
+	]
+}

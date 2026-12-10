@@ -1,0 +1,2 @@
+# The window has no viewport event.
+x = <Window on:viewport={seen!} />

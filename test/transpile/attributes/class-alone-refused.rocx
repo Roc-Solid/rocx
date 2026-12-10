@@ -1,0 +1,2 @@
+# class:name needs a Bool: not a literal attribute.
+x = <a class:card-link>x</a>

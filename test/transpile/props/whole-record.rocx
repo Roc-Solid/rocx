@@ -1,0 +1,9 @@
+# A view given its props whole: an accessor field as it is; a value field through its getter (in
+# parentheses: `props.label()` would call a method).
+Chart := [].{
+	view! : { label : Str, data! : () => List(U64) } => Html
+	view! = |props| {
+		data! = props.data!
+		<p>{props.label}</p>
+	}
+}

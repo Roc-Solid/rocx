@@ -1,0 +1,2 @@
+# on:passing gets how far.
+x = <div on:passing.point={seen!} />

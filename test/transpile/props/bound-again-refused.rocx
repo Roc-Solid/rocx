@@ -1,0 +1,8 @@
+# A prop's name can't be bound again in its view (D-039).
+Day := [].{
+	view! : { day : U64 } => Html
+	view! = |{ day }| {
+		day = 1
+		day
+	}
+}

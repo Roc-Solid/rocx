@@ -1,0 +1,3 @@
+# A number past Unicode's last code point, at its line.
+x =
+	<p>&#x110000;</p>

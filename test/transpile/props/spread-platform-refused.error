@@ -1,0 +1,1 @@
+props/spread-platform-refused.rocx:5:38: <Loading> takes its props as they are written: {...rest} passes a component's getters on, to a component written in rocx (view!)

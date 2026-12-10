@@ -1,0 +1,2 @@
+# What can't start an attribute.
+x = <a class={c}x</a>

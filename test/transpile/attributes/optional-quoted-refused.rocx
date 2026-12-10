@@ -1,0 +1,2 @@
+# name??={…} is left out when its Str is empty: a static value is always there.
+x = <a rel??="x" />

@@ -1,0 +1,8 @@
+# HTML's comments and rocx's {# … } are nothing, over lines too: their lines stay lines.
+x = <p>
+	<!-- a comment
+	     over two lines -->
+	{# and a Roc-side one
+	   over two lines }
+	text
+</p>

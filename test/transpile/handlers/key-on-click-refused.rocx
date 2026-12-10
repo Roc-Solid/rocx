@@ -1,0 +1,2 @@
+# A key's name goes with on:keydown or on:keyup.
+x = <input on:click.Shift+Enter={a} />

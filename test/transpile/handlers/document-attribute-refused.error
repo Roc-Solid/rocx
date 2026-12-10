@@ -1,0 +1,1 @@
+handlers/document-attribute-refused.rocx:2:5: <Document> takes handlers only (on:keydown.Mod+K={…}, on:click={…}): it renders nothing

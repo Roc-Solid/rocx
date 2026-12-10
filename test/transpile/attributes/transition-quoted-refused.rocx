@@ -1,0 +1,2 @@
+# A transition is a Transition, in braces.
+x = <li transition="fade"></li>

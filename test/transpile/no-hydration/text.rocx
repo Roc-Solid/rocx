@@ -1,0 +1,8 @@
+# A word in a string's text or a comment is no name: left as it is, though the server's copy has it
+# twice.
+import pf.Html
+
+view! = |{}| {
+	item = { label: "Comments, entities, raw ${"text"}", sign: '"' } # entities, too
+	<main><p>{item.label}</p><NoHydration><p>{"entities, "}</p></NoHydration></main>
+}

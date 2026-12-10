@@ -1,0 +1,22 @@
+{
+	"once": [
+		{
+			"component": "Chart",
+			"prop": "goal",
+			"line": 8,
+			"column": 41
+		},
+		{
+			"component": "Chart",
+			"prop": "drawn!",
+			"line": 9,
+			"column": 11
+		},
+		{
+			"component": "Chart",
+			"prop": "label",
+			"line": 10,
+			"column": 13
+		}
+	]
+}

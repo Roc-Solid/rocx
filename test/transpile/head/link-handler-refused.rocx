@@ -1,0 +1,2 @@
+# <Link> takes no handlers.
+x = <Link rel="x" on:load={a} />

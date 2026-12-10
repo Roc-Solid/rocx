@@ -1,0 +1,1 @@
+components/html-package-renamed-refused.rocx:3:8: import ui.Html: markup is components, written with the platform's Html, which the server renders and the browser hydrates: import pf.Html

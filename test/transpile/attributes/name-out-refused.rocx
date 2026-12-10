@@ -1,0 +1,2 @@
+# out: is transition:out.
+x = <p out:fade={t} />

@@ -1,0 +1,1 @@
+attributes/draggable-alone-refused.rocx:2:10: draggable takes its state spelled out, never on its own: write draggable="true" (D-180)

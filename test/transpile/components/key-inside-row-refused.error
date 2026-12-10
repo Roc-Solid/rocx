@@ -1,0 +1,1 @@
+components/key-inside-row-refused.rocx:3:35: key on <Row> is the key of the .map row it is the root of (D-071), and this <Row> is no row's root, so nothing keeps it by its key: drop it; or, to make it anew when a value changes, write {...[value].map(|value| <Row key={value.id} … />)}

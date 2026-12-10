@@ -1,0 +1,1 @@
+attributes/spelled-out-alone-refused.rocx:2:13: aria-pressed takes its state spelled out, never on its own: write aria-pressed="true" (D-180)

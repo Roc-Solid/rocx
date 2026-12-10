@@ -1,0 +1,1 @@
+elements/mixed-case-refused.rocx:2:5: write HTML tags in lower case: <div>, and SVG's as SVG names them (<linearGradient>, <clipPath>)

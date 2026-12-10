@@ -1,0 +1,2 @@
+# A combination ends with its key.
+x = <input on:keydown.Shift+={a} />

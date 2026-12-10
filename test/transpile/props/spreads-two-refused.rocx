@@ -1,0 +1,6 @@
+# Two records whose fields rocx doesn't know: Roc has no record made of two.
+import Base
+Button := [].{
+	view : { kind : Str, label : Str } -> Html
+	view = |{ kind, ..rest }| <Base {...rest} {...kind} />
+}

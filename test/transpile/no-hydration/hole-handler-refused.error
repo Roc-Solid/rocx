@@ -1,0 +1,1 @@
+no-hydration/hole-handler-refused.rocx:7:29: on:click is inside <NoHydration>, which the browser never hydrates, so this handler would never run: put <button> outside <NoHydration>

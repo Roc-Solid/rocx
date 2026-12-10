@@ -1,0 +1,2 @@
+# A key made from the index is a row per position: key={i} alone.
+x = <ul>{...xs!().map_with_index(|a, i| <li key={a.id + i}>{a}</li>)}</ul>

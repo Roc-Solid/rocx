@@ -1,0 +1,1 @@
+attributes/name-bind-checked-refused.rocx:2:12: bind:checked: rocx binds nothing both ways: give the value and take its changes, checked={on!()} on:change.checked={set_on!}

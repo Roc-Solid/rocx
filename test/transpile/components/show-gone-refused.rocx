@@ -1,0 +1,2 @@
+# <Show> is gone (D-070): writing one says what to write instead.
+x = <div><Show when!={a!()}><p>hi</p></Show></div>

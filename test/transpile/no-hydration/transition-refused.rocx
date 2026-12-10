@@ -1,0 +1,9 @@
+# Nothing there comes or goes.
+import pf.Html
+
+view! = |{}|
+	<main>
+		<NoHydration>
+			<p transition:in={Transition.fade}>x</p>
+		</NoHydration>
+	</main>

@@ -1,0 +1,1 @@
+handlers/passing-point-refused.rocx:2:10: on:passing.point: write on:passing={|passing| …}, which gets how far the element has gone through the screen (an Html.Passing)

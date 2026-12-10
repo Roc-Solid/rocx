@@ -1,0 +1,2 @@
+# .turn goes with on:wheel.
+x = <div on:scroll.turn={turned!} />

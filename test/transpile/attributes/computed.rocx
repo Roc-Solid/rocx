@@ -1,0 +1,14 @@
+# An attribute that calls something named with ! is a computation (Html.…_of), set again when what it
+# reads changes; a ! in a string's interpolation, a lambda or a field counts; one in a string, a
+# character or a comment, `!=` and `!cond` don't.
+computed = <input value={v!()} title??={t!()} disabled={off!()} class:on={on!()} class={c!()} />
+mixed = <p title="Hi" class:on={a.get!()}>Hi {name.get!()}</p>
+custom = <p style:--a={b!()}></p>
+optional = <p title??={t!()}></p>
+style = <p style:color={b!()} style:-webkit-line-clamp={n}></p>
+interpolated = <p title={"${n!()} left"}>{"${n!()} left"}</p>
+lambda = <p>{xs.map(|x| f!(x))}</p>
+field = <p>{props.title!()}</p>
+not_calls = <p title={"Go!"}>{if (a != b) "yes!" else "no"}{if (!done) '!' else '.'}</p>
+handler_and_value = <button on:click={|| n.set!(1)} disabled={busy.get!()}>Go</button>
+input = <input on:input.value={|v| draft.set!(v)} value={draft.get!()} />

@@ -1,0 +1,4 @@
+# A provider gives its context a value.
+import pf.Context
+	picks_context = create_context()
+x = <PicksContext><p /></PicksContext>

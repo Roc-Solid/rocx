@@ -1,0 +1,2 @@
+# drag:data or drag:image.
+x = <li drag:ghost={a} />

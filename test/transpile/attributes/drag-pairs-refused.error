@@ -1,0 +1,1 @@
+attributes/drag-pairs-refused.rocx:2:9: drag:data takes { type, value } records now, as on:drop.data gives them (D-216): write drag:data={[{ type: "text/plain", value: title }]}

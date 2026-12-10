@@ -1,0 +1,8 @@
+# enhanced:src (D-125): an <img>'s photo, its src and the server's mark (Html.enhanced), lazy unless it
+# says how it loads; async unless it says how it decodes. A plain src is left as it is.
+literal = <img enhanced:src="/images/harbour.jpg" alt="The harbour" />
+value = <img enhanced:src={post.cover} alt="" width="120" />
+computed = <img enhanced:src={photo!()} alt="" />
+priority = <img enhanced:src="/a.jpg" alt="" fetchpriority="high" decoding="sync" />
+eager = <img enhanced:src="/a.jpg" alt="" loading="eager" />
+plain = <img src="/a.jpg" alt="" />
