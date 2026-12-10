@@ -166,9 +166,6 @@ and what is parked, with why.
 - **The examples' and tests' wasm specialized** (`--specialize=yes`, D-064), as the site's, a
   release's and `buildForTests`' are: `just example-apps`, test/e2e, web/test, README's build line;
   then `just example-apps` measured again.
-- **packages/intl's `Language.device_store!`** for an app with no server (its PROPOSALS.md, 7;
-  D-164): renders in the default, then settles on the language kept or the device's, keeping only
-  a pick; examples/rack drops its own store for it.
 
 ### The engine and the browser
 
@@ -553,6 +550,10 @@ and what is parked, with why.
   and signing: below). Its games' days are written in UTC: the device's time zone, asked as
   `Browser.languages!` asks its languages (D-164), would put a game started after midnight on its
   own day.
+- **packages/intl's `Language.device_store!` settles once** (D-247): a device's language changed
+  while the app is open (a browser's `languagechange` event, a phone's system setting) is followed
+  only at the app's next start. Following it at once needs the change as an event on every target,
+  `Browser.languages!` asked again when it comes.
 - **Db's open ends (D-207):** a Postgres `numeric` column isn't read (postgres.rs `read`; a `Dec` is
   read back with `::float8`), as exact reading needs JSON numbers of any precision in the host. A
   unique constraint's violation is still `DbErr(Str)`: a `Conflict` tag on `Db.run!` was tried and

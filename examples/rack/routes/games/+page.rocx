@@ -14,7 +14,9 @@ import ../../components/Spelled
 ## The games played, kept on the device: each with its day, its winner and every player's score, the
 ## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet (what
 ## was left on each rack, and who went out), its board replayed move by move, and its moves, round
-## by round. Every word is the page's language's (packages/intl's context), its days too.
+## by round. Every word is the page's language's (packages/intl's context), its days too. Until the
+## games are read (`Local.loaded!`), an empty placeholder, as the start's: what is rendered before
+## the language settles has no words, so none flashes by in English on a device in Polish.
 meta = { title: "Games played · Rack" }
 
 view! = |_| {
@@ -28,7 +30,7 @@ view! = |_| {
 	<main class="played" class:wide={Played.wide(screen!())}>
 		<Title>{intl!().t("title.games", [])}</Title>
 		{match screen!() {
-			Reading => <p class="hint" aria-busy="true">{intl!().t("reading", [])}</p>
+			Reading => <p class="hint" aria-busy="true"></p>
 			Nothing =>
 				<>
 					<h1>{intl!().t("games.title", [])}</h1>

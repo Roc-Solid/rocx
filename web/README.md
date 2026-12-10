@@ -1691,7 +1691,8 @@ borrow, as the clock is read).
   a phone by rocx-native, never by a page's script. `rocx:languages` is `Browser.languages!` (D-164):
   the person's languages, most wanted first, as BCP 47 tags (`navigator.languages`; a phone's
   system's), for an app with no server to pick its language by, as a server reads
-  `Accept-Language`. None in the server's render; ask in `on_settled!`. examples/rack does.
+  `Accept-Language`. None in the server's render; ask in `on_settled!`, as packages/intl's
+  `Language.device_store!` does (D-247).
 
 ### Drag and drop (D-029)
 

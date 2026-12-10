@@ -3,7 +3,7 @@
 ## (`EN_us` is `en-US`). `Locale.best` picks, from the locales an app supports, the one closest to
 ## what a reader wants: `pl-PL` takes `pl`, `en-US` takes `en-GB` over another language, and with
 ## nothing close, the app's default. `Locale.wanted` reads what a request wants, from a cookie and
-## its `Accept-Language`.
+## its `Accept-Language`; `Locale.wanted_on_device` what a device wants, for an app with no server.
 Locale := { language : Str, script : Str, region : Str }.{
 
 	## The locale a tag names, or why it can't be one. Variants and extensions (`de-DE-1996`,
@@ -150,6 +150,20 @@ Locale := { language : Str, script : Str, region : Str }.{
 			}
 		chosen.concat(Locale.accept_language(header("accept-language")))
 	}
+
+	## What a device wants, the most wanted first, as `wanted` is a request's for an app with no
+	## server: the tag kept on the device (a person's own pick: packages/device's `Local.read!`
+	## answers it), then the device's languages (`Browser.languages!`). Nothing kept (any `Err`) and
+	## what isn't a tag are left out.
+	wanted_on_device : Try(Str, err), List(Str) -> List(Locale)
+	wanted_on_device = |kept, languages| {
+		picked =
+			match kept {
+				Ok(text) => [text]
+				Err(_) => []
+			}
+		picked.concat(languages).keep_oks(|text| Locale.parse(text))
+	}
 }
 
 before_any : Str, List(Str) -> Str
@@ -256,3 +270,14 @@ expect {
 }
 
 expect tags(Locale.wanted({ headers: [] }, "")) == []
+
+expect tags(Locale.wanted_on_device(Ok("pl"), ["de-DE", "en"])) == ["pl", "de-DE", "en"]
+expect tags(Locale.wanted_on_device(Err(Missing), ["pl-PL", "nonsense!", "en"])) == ["pl-PL", "en"]
+expect tags(Locale.wanted_on_device(Ok("nonsense!"), [])) == []
+
+# A pick kept on the device wins over its languages; with none, the closest of the device's; a
+# kept language the app no longer supports gives way to the device's.
+expect Locale.best(Locale.wanted_on_device(Ok("pl"), ["en-US"]), app_locales, Locale.of("en")).tag() == "pl"
+expect Locale.best(Locale.wanted_on_device(Err(Missing), ["pl-PL", "en"]), app_locales, Locale.of("en")).tag() == "pl"
+expect Locale.best(Locale.wanted_on_device(Err(Unanswered), ["ja-JP"]), app_locales, Locale.of("en")).tag() == "en"
+expect Locale.best(Locale.wanted_on_device(Ok("ja"), ["de-AT"]), app_locales, Locale.of("en")).tag() == "de"

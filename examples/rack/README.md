@@ -58,8 +58,8 @@ of its own.
 
 Read it to learn how to keep data on the device (packages/device), how a page shows a placeholder
 until what the device keeps is read, how an app with no server speaks its person's language
-(packages/intl, `Browser.languages!`), how a grid of 225 buttons is made usable by keyboard and
-screen reader, and how one app is a static web copy and two phone apps.
+(packages/intl's `Language.device_store!`, on `Browser.languages!`), how a grid of 225 buttons is
+made usable by keyboard and screen reader, and how one app is a static web copy and two phone apps.
 
 ## Using it without a mouse, or by ear
 
@@ -119,9 +119,9 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | File | What it is |
 |---|---|
 | `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, a past move changed (`edit`, with `retyped` to lay its word again), the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
-| `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), the language a page starts in, a new game's tiles, a problem in words. |
+| `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), a new game's tiles, a problem in words. |
 | `main.roc` | The program: no database, one plugin, `LocalStore.plugin()`, the browser's half of packages/device. |
-| `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (a store of its own, given as intl's `Language` context: English as rendered, then the one picked before or the device's), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |
+| `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (intl's `Language.device_store!`, given as its context: English as rendered, then the one picked before or the device's; the places and the picker shown once it has settled), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |
 | `routes/+page.rocx` | The start: two signals kept on the device (`Local.signal!`: the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then the game's board, or the start screen. |
 | `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
 | `components/Intro.rocx` | The start screen: a new game, the games played, the last game's result (the name is the header's). |
@@ -132,7 +132,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `stories/Bonuses.rocx` | Three drafts of the bonus squares in the moves, for the dev build's catalog; one will be picked and the file removed. |
 | `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |
 | `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay, the replay beside the sheet on a desktop, the rounds under the two. |
-| `test/` | `browser.test.mjs` plays a game in a real browser, in each engine (Chromium, and Gecko: Zen or Firefox; one whose browser isn't there is skipped), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
+| `test/` | `browser.test.mjs` plays a game in a real browser, in each engine (Chromium, and Gecko: Zen or Firefox; one whose browser isn't there is skipped), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's, with no English word shown before the language settles); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
 
 ## What it asked of the platform
 
@@ -144,9 +144,9 @@ screenshots in `screens/` were taken so: the docs' example page shows them
   more taps (fixed in D-160).
 - **Screen readers on phones:** an element's `aria-label` names its view for TalkBack and VoiceOver
   (D-161).
-- **The device's language:** `Browser.languages!` (D-164), as a server reads `Accept-Language`.
-  Rack builds intl's `Language` store itself, since `Language.store!` keeps every switch
-  (packages/intl/PROPOSALS.md, 7).
+- **The device's language:** `Browser.languages!` (D-164), as a server reads `Accept-Language`;
+  then packages/intl's `Language.device_store!` (D-247), which settles on the language picked
+  before or the device's, keeping only a pick, where Rack had built its store itself.
 - **The rule for middleware**, written once in the routing docs: it runs on the requests that reach
   the server, so data is guarded in its endpoints.
 

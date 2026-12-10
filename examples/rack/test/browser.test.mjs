@@ -5,11 +5,11 @@
 // replayed move by move with the games played; the players remembered. A past move changed (a word
 // mistyped), refused where a later move wouldn't fit. The first round's order,
 // picked on the board; the board by keyboard: the arrow keys move along it, Enter starts a word
-// there. And Polish: the device's language (`Browser.languages!`, D-164) when none was picked, else
-// the one picked, kept on the device; the tiles and the plurals its own. Each other test starts in
-// English, whatever the browser's language (`fresh`). Nothing is asked of the server but
-// the page: the data is in localStorage, the browser's own, so the engines share the server and run
-// side by side. An engine whose browser isn't there is skipped.
+// there. And Polish: the device's language (`Browser.languages!`, D-164) when none was picked, with
+// no English word shown before it settles, else the one picked, kept on the device; the tiles and
+// the plurals its own. Each other test starts in English, whatever the browser's language (`fresh`).
+// Nothing is asked of the server but the page: the data is in localStorage, the browser's own, so
+// the engines share the server and run side by side. An engine whose browser isn't there is skipped.
 //
 //   node --test 'examples/rack/test/*.test.mjs'
 import { after, before, test } from "node:test";
@@ -332,15 +332,40 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
-	test("the device's language (Browser.languages!): Polish on a device in Polish, English on one in neither; kept only once it is picked", async () => {
-		// navigator.languages as a device in Polish has it, before the page's scripts run.
-		const device = (languages) => `Object.defineProperty(Navigator.prototype, "languages", { get: () => ${JSON.stringify(languages)}, configurable: true });`;
+	test("the device's language (Browser.languages!): Polish on a device in Polish, with no English word shown on the way; English on one in neither; kept only once it is picked", async () => {
+		// navigator.languages as a device in Polish has it, before the page's scripts run; and every
+		// text the page's body shows, from the HTML's first node on (`shown`), but what scripts, styles
+		// and the picker's options hold (each language's own name). The tab's title is the head's: the
+		// static copy's is the default's, for a link's preview, until the page settles.
+		const device = (languages) => `Object.defineProperty(Navigator.prototype, "languages", { get: () => ${JSON.stringify(languages)}, configurable: true });
+			window.shown = [];
+			const words = (node) => {
+				const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node.nodeType === Node.ELEMENT_NODE ? node : null;
+				return element?.closest("body") && !element.closest("script, style, select") ? node.textContent.trim() : "";
+			};
+			new MutationObserver((records) => {
+				for (const record of records) {
+					for (const node of record.type === "characterData" ? [record.target] : record.addedNodes) {
+						const said = words(node);
+						if (said) window.shown.push(said);
+					}
+				}
+			}).observe(document, { childList: true, subtree: true, characterData: true });`;
+		const english = /\bGames?\b|New game|None yet|Everything stays/;
 		const polish = await browser.open(`${app.url}/`, { script: device(["pl-PL", "en-US"]) });
 		try {
 			await polish.page.eval("localStorage.clear()");
+			// The start and the games played: rendered in English with no words (the static copy's HTML
+			// is), then in Polish once drawn, the header's places and picker with it.
 			await polish.goto(`${app.url}/`);
 			await polish.findByText("Nowa gra");
+			await polish.findByRole("link", { name: "Rozegrane gry" });
 			assert.equal(await polish.page.eval("document.documentElement.lang"), "pl");
+			assert.doesNotMatch((await polish.page.eval("window.shown")).join(" | "), english, "no English word on the way");
+			await polish.goto(`${app.url}/games`);
+			await polish.findByText("Jeszcze żadnej: gra pojawi się tu, gdy się skończy.");
+			assert.doesNotMatch((await polish.page.eval("window.shown")).join(" | "), english, "no English word on the way");
+			await polish.goto(`${app.url}/`);
 			await toNewGame(polish, /^Nowa gra/);
 			assert.equal((await polish.findByRole("button", { name: "Polski" })).attr("aria-pressed"), "true");
 			assert.equal(await polish.page.eval(`localStorage.getItem("rack.language")`), null, "the device's language isn't kept: it follows the device");

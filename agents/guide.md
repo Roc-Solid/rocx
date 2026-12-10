@@ -397,9 +397,10 @@ endpoints, since a page's own middleware runs only on the requests that reach th
 it in markup or a memo, not in a component's body (a body's read makes the phone wait for the page's
 document). What the
 person keeps on the device (settings, a draft, a game) is packages/device's `Local.signal!`, read once
-the page is drawn (`Local.loaded!`): in a browser too, with no server. An app with no server picks
-its language from `Browser.languages!` (the device's, most wanted first), asked in `on_settled!`
-as anything of the device's is; packages/intl's page shows how
+the page is drawn (`Local.loaded!`): in a browser too, with no server. An app with no server makes
+its language's store with packages/intl's `Language.device_store!`: the default as rendered, then
+the language picked before (kept with `Local`), else the device's (`Browser.languages!`); what
+would flash by in the default waits for the store's `settled!()`
 (https://roc-solid.github.io/ecosystem/intl#no-server).
 
 ## Mistakes to avoid

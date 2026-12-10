@@ -10106,7 +10106,7 @@ answer `Status(500, …)` again.
 
 ## D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own
 
-**Status.** Current (2026-11-29).
+**Status.** Changed by D-247 (2026-12-10: Rack's store is packages/intl's `Language.device_store!`).
 
 **Context.** examples/rack went Polish and English (packages/intl), at the maintainer's word. A
 server picks a reader's language from `Accept-Language` (intl's `Locale.best`) and renders the page
@@ -16308,3 +16308,81 @@ user's refused with the example's words, no session and no row; one and a new id
 verified address refused as `NoAddress`; the three refusals on the log as warnings, each with its
 subject, user and address. (Before it, as its code reads, the second signed in, and the example's
 `required_with` ended its session at the next request; the test wasn't run against that code.)
+
+## D-247 packages/intl's `Language.device_store!`: an app with no server settles on its language
+
+**Status.** Current (2026-12-10).
+
+The maintainer's choice of 2026-11-30 (packages/intl's proposal 7, option a), built.
+
+**Context.** D-164 gave an app with no server the device's languages (`Browser.languages!`). intl's
+`Language.store!` takes the language a server chose and calls `remember!` on every switch. An app
+with no server renders in the default, then switches, once the page is drawn, to the language
+picked before, else the device's; that switch mustn't be kept, or the app stops following the
+device, whose language can change. So examples/rack built its store by hand (fifteen lines in its
+layout, and a signal of its own to hold its picker back until the language was known), as every
+app with no server would have.
+
+**Options.** Who settles the language:
+
+```roc
+# a. A store that settles itself: the default as rendered, then the kept tag or the device's.
+store = Language.device_store!({ supported, catalog, kept!: || Local.read!("app.language"), keep!: |tag| Local.write!("app.language", tag) })
+
+# b. A switch that isn't a pick, and the app settles it.
+store = Language.store!({ supported, catalog, tag: "en", remember!: |tag| Local.write!("app.language", tag) })
+on_settled!(|| store.follow!(I18n.start(Local.read!("app.language"), Browser.languages!())))
+```
+
+And where the app learns it has settled:
+
+```roc
+# i. In the context's Store, for every store (store!'s has settled from the start).
+Store : { intl! : () => Intl, choose! : Str => {}, supported : List(Locales.Data), settled! : () => Bool }
+
+# ii. Beside the store, from device_store! alone.
+{ store, settled! } = Language.device_store!({ … })
+```
+
+**Decision.** a and i. With a, an app writes one line, and picking from the device's languages is
+the package's business, as picking from `Accept-Language` is. With i, any component under the
+context, not only the layout that made the store, can hold back what would flash by in the
+default, and the context keeps one type whichever way the store was made.
+
+- `Language.device_store! : { supported, catalog, kept! : () => Try(Str, err), keep! : Str => done } => Store`.
+  It is in the default (the first supported) as the page renders, so a browser hydrates what was
+  rendered. Once the page is drawn (`on_settled!`) it is in
+  `Intl.choose(supported, Locale.wanted_on_device(kept!(), Browser.languages!()))` and has
+  settled. `choose!(tag)` switches it and calls `keep!(tag)`, whose answer it doesn't read (a value
+  the device wouldn't keep leaves the page in the language picked, as `Local.signal!`'s `set!`
+  does). `kept!` and `keep!` are functions so intl depends on no other package; packages/device's
+  `Local.read!` and `Local.write!` fit them as they are.
+- `Store` gains `settled! : () => Bool`; `store!`'s is always true. `<Language>` reads the context
+  with `..`. A store built by hand needs the field: Rack's was the only one, and is gone.
+- `Locale.wanted_on_device : Try(Str, err), List(Str) -> List(Locale)`: the tag kept, then the
+  device's languages, as `Locale.wanted` is a request's cookie, then its `Accept-Language`. What
+  isn't a tag is left out. `Intl.choose` takes the closest supported one, so a kept language the app
+  no longer supports gives way to the device's.
+- examples/rack: its layout's store is one line, and its places and picker wait for `settled!()`;
+  `I18n.start` and its expects went (intl's `Locale` expects hold them). Its games played's
+  placeholder said "Reading what this device keeps…" in English before the language settled: it is
+  empty now, as the start's and the new game's are.
+
+**What a person sees.** In a browser on a device in Polish, the HTML first (the static copy's,
+rendered in English): Rack's tiles alone, with no word, since the places and the picker wait and
+the pages' placeholders are empty; once the wasm has hydrated, the places, the picker and the page
+together, in Polish. The tab's title is the HTML's until then ("New game · Rack" on `/new`), kept
+in English for a link's preview. On a phone the first page drawn is already in Polish: the phone
+runs `on_settled!` as it mounts the page, before its shell draws anything.
+
+**Tested.** packages/intl: `Locale`'s expects (the kept tag first, what isn't a tag left out, a kept
+language no longer supported giving way to the device's). examples/rack's browser test, in
+Chromium and Gecko: on a device in Polish, every text the page's body shows, from the HTML's first
+node (a `MutationObserver` set before the page is read), has no English word, on the start and on
+the games played (the old placeholder fails it); English on a device in German; the device's
+language not kept; a pick kept through a reload. The Mac runner by hand (`ROCX_LANGUAGES`): Polish
+and English at the first draw, and a pick kept (`local.set`). Not run: Android's emulator and the
+iOS simulator, which answer the same two questions (D-164, D-159).
+
+**Reversible.** Yes: drop `device_store!`, `settled!` and `wanted_on_device`; an app builds its
+store as Rack did.

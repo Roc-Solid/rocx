@@ -310,7 +310,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
 - D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render
 - D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device (changed by D-177)
-- D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own
+- D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own (changed by D-247)
 - D-196 The engine's memory: what a page has the most of fits the allocator's slots
 - D-197 A list read again and a row made cost less: what was done twice, or for nothing
 - D-201 A row's parts are written apart from its markup: a row made builds no markup
@@ -501,6 +501,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-213 packages/consent: asking before an app tracks, kept in a cookie or on the account
 - D-235 A multi-line chart in packages/charts: lines compared on one scale, each as long as its data
 - D-243 A sign-in `Auth.user_for!` can keep no user for is refused
+- D-247 packages/intl's `Language.device_store!`: an app with no server settles on its language
 
 ### rocx, the build, the tests and these docs
 

@@ -1,5 +1,4 @@
 import intl.Intl
-import intl.Locale
 import intl.Locales
 import intl.Catalog
 import Rack
@@ -7,24 +6,13 @@ import Rack
 ## Rack's two languages, and its words in each (packages/intl): English and Polish. The page starts
 ## in English (the static copy's HTML is rendered in it), then, once it is drawn, in the language
 ## the person picked before (kept on the device), else the device's own (`Browser.languages!`), the
-## closer of the two Rack has. Plurals are Polish's three (`1 punkt`, `2 punkty`, `5 punktów`).
+## closer of the two Rack has: intl's `Language.device_store!`, in the layout. Plurals are Polish's
+## three (`1 punkt`, `2 punkty`, `5 punktów`).
 I18n := [].{
 
 	## The languages Rack is written in, the default first. Only these are compiled in.
 	supported : List(Locales.Data)
 	supported = [Locales.en, Locales.pl]
-
-	## The language a page starts in: the one picked before, if it is one of Rack's, else the closest
-	## of the device's (`pl-PL` takes Polish), else English.
-	start : Try(Str, [Missing, Unanswered, BadAnswer(Str)]), List(Str) -> Str
-	start = |kept, device| {
-		picked =
-			match kept {
-				Ok(tag) => tag
-				Err(_) => ""
-			}
-		if (I18n.supported.any(|each| each.tag == picked)) picked else Intl.choose(I18n.supported, device.keep_oks(|tag| Locale.parse(tag))).tag()
-	}
 
 	## The tiles a new game starts with: the language's own, where Rack has its set.
 	tiles : Intl -> Rack.Language
@@ -108,7 +96,6 @@ english = [
 	{ name: "new.tiles.hint", value: "Each letter's points, and how many tiles it has." },
 	{ name: "new.busy", value: "A game is in progress. Finish it, or throw it away from its menu (⋯), before starting another." },
 	{ name: "new.busy.back", value: "Back to the game" },
-	{ name: "reading", value: "Reading what this device keeps…" },
 	{ name: "new.title", value: "New game" },
 	{ name: "new.tiles", value: "The tiles" },
 	{ name: "new.hint.first", value: "Add the players." },
@@ -249,7 +236,6 @@ polish = [
 	{ name: "new.tiles.hint", value: "Punkty każdej litery i liczba jej płytek." },
 	{ name: "new.busy", value: "Trwa gra. Zakończ ją albo porzuć w jej menu (⋯), zanim zaczniesz następną." },
 	{ name: "new.busy.back", value: "Wróć do gry" },
-	{ name: "reading", value: "Wczytuję to, co zapisano na urządzeniu…" },
 	{ name: "new.title", value: "Nowa gra" },
 	{ name: "new.tiles", value: "Płytki" },
 	{ name: "new.hint.first", value: "Dodaj graczy." },
@@ -376,11 +362,6 @@ expect Intl.for_tag(I18n.supported, "pl").with_catalog(I18n.catalog).t("grid.til
 expect Intl.for_tag(I18n.supported, "pl").with_catalog(I18n.catalog).t("grid.tile", [{ name: "letter", value: Text("Ź") }, { name: "points", value: Int(9) }]) == "Ź, 9 punktów"
 expect Intl.for_tag(I18n.supported, "pl").with_catalog(I18n.catalog).t("grid.tile", [{ name: "letter", value: Text("A") }, { name: "points", value: Int(1) }]) == "A, 1 punkt"
 expect Intl.for_tag(I18n.supported, "en").with_catalog(I18n.catalog).t("grid.tile", [{ name: "letter", value: Text("A") }, { name: "points", value: Int(1) }]) == "A, 1 point"
-
-expect I18n.start(Ok("pl"), ["en-US"]) == "pl"
-expect I18n.start(Err(Missing), ["pl-PL", "en"]) == "pl"
-expect I18n.start(Err(Missing), ["de-DE"]) == "en"
-expect I18n.start(Ok("xx"), ["en-GB"]) == "en"
 
 # How many games, in each language's plural.
 expect {

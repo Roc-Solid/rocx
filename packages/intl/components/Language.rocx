@@ -1,8 +1,10 @@
 import pf.Html
-import pf.Solid exposing [create_signal_with!, use_context!]
+import pf.Browser
+import pf.Solid exposing [create_signal!, create_signal_with!, on_settled!, use_context!]
 import pf.Context
 import intl.Intl
 import intl.Catalog
+import intl.Locale
 import intl.Locales
 
 ## The reader's language, for every component under it, as a Solid context: an `Intl` that changes
@@ -20,13 +22,17 @@ import intl.Locales
 ##     { intl!, .. } = use_context!(Language.language_context)
 ##     <p>{intl!().t("cart.items", [{ name: "count", value: Int(count!()) }])}</p>
 ##
-## `tag` is the locale the server chose for the request (a GET endpoint's answer, read as the page
-## renders, so the browser hydrates in the same one). `remember!` is called with each tag the
-## reader picks, to keep it (in a cookie).
+## `store!` is for an app with a server: `tag` is the locale the server chose for the request (a GET
+## endpoint's answer, read as the page renders, so the browser hydrates in the same one), and
+## `remember!` is called with each tag the reader picks, to keep it (in a cookie). An app with no
+## server makes its store with `device_store!`, which settles on the device's language itself.
 Language := [].{
 
-	## What the context holds: the reader's `Intl`, a way to choose another, and the choices.
-	Store : { intl! : () => Intl, choose! : Str => {}, supported : List(Locales.Data) }
+	## What the context holds: the reader's `Intl`, a way to choose another, the choices, and whether
+	## the store has settled on the language it shows (`device_store!`'s settles once the page is
+	## drawn; `store!`'s has from the start). A part that would flash by in the default language
+	## waits for `settled!()`.
+	Store : { intl! : () => Intl, choose! : Str => {}, supported : List(Locales.Data), settled! : () => Bool }
 
 	language_context : Context(Store)
 	language_context = create_context()
@@ -39,7 +45,36 @@ Language := [].{
 			set_intl!(Intl.for_tag(supported, wanted).with_catalog(catalog))
 			remember!(wanted)
 		}
-		{ intl!: intl!, choose!: choose!, supported: supported }
+		{ intl!: intl!, choose!: choose!, supported: supported, settled!: || Bool.True }
+	}
+
+	## A store for an app with no server (a static copy, a phone app built `--no-server`), whose HTML
+	## is rendered once, with no request to read a language from. It is in the default (the first
+	## supported) as the page renders, so a browser hydrates what was rendered. Once the page is drawn
+	## (`on_settled!`) it settles: on the language `kept!` answers (a pick kept on the device), else
+	## the closest of the device's own (`Browser.languages!`), else the default
+	## (`Locale.wanted_on_device`). `choose!` switches it and calls `keep!` with the tag, so only a
+	## pick is kept: an app nobody picked a language in follows the device's, which can change.
+	## `kept!` and `keep!` are where the app keeps it (packages/device's `Local`):
+	##
+	##     store = Language.device_store!({ supported, catalog, kept!: || Local.read!("app.language"), keep!: |tag| Local.write!("app.language", tag) })
+	device_store! : { supported : List(Locales.Data), catalog : Catalog, kept! : () => Try(Str, err), keep! : Str => done } => Store
+	device_store! = |{ supported, catalog, kept!, keep! }| {
+		words = |wanted| Intl.choose(supported, wanted).with_catalog(catalog)
+		(intl!, set_intl!) = create_signal_with!(words([]), { equals: Never })
+		(settled!, set_settled!) = create_signal!(Bool.False)
+		on_settled!(
+			|| {
+				set_intl!(words(Locale.wanted_on_device(kept!(), Browser.languages!())))
+				set_settled!(Bool.True)
+			},
+		)
+		choose! = |wanted| {
+			set_intl!(Intl.for_tag(supported, wanted).with_catalog(catalog))
+			_ = keep!(wanted)
+			{}
+		}
+		{ intl!: intl!, choose!: choose!, supported: supported, settled!: settled! }
 	}
 
 	## A picker of the supported locales, each named in its own language ("English", "polski",
@@ -47,7 +82,7 @@ Language := [].{
 	## screen readers.
 	view! : { label : Str } => Html
 	view! = |{ label }| {
-		{ intl!, choose!, supported } = use_context!(language_context)
+		{ intl!, choose!, supported, .. } = use_context!(language_context)
 		<select class="language" aria-label={label} on:input.value={choose!}>
 			{...supported.map(|data|
 				<option key={data.tag} value={data.tag} lang={data.tag} selected={data.tag == intl!().tag()}>{data.name}</option>

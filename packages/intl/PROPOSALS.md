@@ -4,7 +4,8 @@ What the package would like from outside `packages/intl/`, one section each: the
 options, the change recommended (sketched), what in the package depends on it, and how to undo it.
 Nothing here is built for intl; the package compiles and its tests pass without any of it. What
 proposal 1 asked of the platform has landed in another form (D-033, D-103, D-116), and proposal 2
-isn't needed: see each. One day type for forms and intl is packages/time's `Date` (D-176).
+isn't needed: see each. One day type for forms and intl is packages/time's `Date` (D-176). The store
+for an app with no server, once proposal 7, is built: `Language.device_store!` (D-247).
 
 ## 1. The server's side, shipped by the package
 
@@ -174,36 +175,6 @@ for today's issues. Two things would make the words better:
 - **`NotOneOf`'s options and `NoMatch`'s pattern** come as one joined text (`"a, b, c"`) and a
   regular expression. Neither is shown in the words: a list should be joined the locale's way
   (`a, b i c`), which needs list formatting (not in intl yet), and a pattern isn't for readers.
-
-## 7. A store for an app with no server
-
-**Decided (the maintainer, 2026-11-30):** `Language.device_store!`, as recommended below; to build
-(TODO.md, "Decided by the maintainer on 2026-11-30").
-
-**Problem.** `Language.store!` takes the language the server chose (`tag`) and calls `remember!` on
-every `choose!`. An app with no server renders in the default, then switches once the page is drawn
-to the language picked before, else the device's (`Browser.languages!`, D-164). That switch mustn't
-be remembered, or the app stops following the device. examples/rack builds its store by hand (its
-layout, fifteen lines), as the docs site's Intl page shows
-([With no server](https://roc-solid.github.io/ecosystem/intl#no-server)).
-
-**Options.**
-
-```roc
-# a. A store that settles itself: in the default as rendered, then kept!'s tag or the device's.
-store = Language.device_store!({ supported, catalog, kept!: || Local.read!("app.language"), keep!: |tag| Local.write!("app.language", tag) })
-
-# b. The store gets a switch that isn't a pick, and the app settles it.
-store = Language.store!({ supported, catalog, tag: "en", remember!: |tag| Local.write!("app.language", tag) })
-on_settled!(|| store.follow!(I18n.start(Local.read!("app.language"), Browser.languages!())))
-```
-
-**Recommended.** a: an app with no server writes one line, and the device's language is the
-package's business (`Intl.choose` over `Browser.languages!`). It needs `kept!` and `keep!` as
-functions, so intl doesn't depend on packages/device. Its store also says whether it has settled, so
-an app can hold its picker back until it shows the right language (Rack does).
-
-**Depends on it:** examples/rack's layout. **Undo:** drop `device_store!`; apps build their store.
 
 ## Open questions
 

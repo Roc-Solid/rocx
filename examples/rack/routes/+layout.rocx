@@ -1,9 +1,6 @@
 import pf.Html
-import pf.Browser
 import pf.Context
-import pf.Solid exposing [create_signal!, create_signal_with!, on_settled!]
 import pf.Router
-import intl.Intl
 import intl.Language
 import device.Local
 import ../I18n
@@ -11,35 +8,25 @@ import ../Generated/Paths
 import ../Generated/Styles
 
 ## The document around every page: Rack's name as a row of tiles, its two places, the game and the
-## games played, and its language (packages/intl), given to every page as `Language`'s context. The
-## static copy is rendered in English; once the page is drawn, it is in the language picked before
-## (kept on the device), else the device's own (`Browser.languages!`), the closer of Rack's two. A
-## pick in the header switches the page in place and is kept. The places and the picker show once
-## the language is known, so no English word flashes by on the way. The styles are a `<link>` to
-## their file; a phone draws the pages itself, with no document (D-160), and styles them by the
-## stylesheet compiled into the app (D-156).
+## games played, and its language (packages/intl's `Language.device_store!`), given to every page as
+## `Language`'s context. The static copy is rendered in English; once the page is drawn, it is in the
+## language picked before (kept on the device), else the device's own (`Browser.languages!`), the
+## closer of Rack's two. A pick in the header switches the page in place and is kept. The places and
+## the picker show once the language has settled, so no English word flashes by on the way. The
+## styles are a `<link>` to their file; a phone draws the pages itself, with no document (D-160),
+## and styles them by the stylesheet compiled into the app (D-156).
 ## The tab's icon is Rack's R tile with its point, an SVG written into the page (a `data:` URL), so it
 ## shows under any base (the static copy's /rack/) with nothing to fetch.
 view! = |{ meta, children, .. }| {
 	path! = || Router.location!().path
-	(intl!, set_intl!) = create_signal_with!(Shell.words("en"), { equals: Never })
-	(ready!, set_ready!) = create_signal!(Bool.False)
-	# The store intl's components read (`<Language>`, `use_context!`): a pick is kept on the device.
-	choose! = |tag| {
-		set_intl!(Shell.words(tag))
-		_ = Local.write!("rack.language", tag)
-		{}
-	}
-	store = { intl!: intl!, choose!: choose!, supported: I18n.supported }
-	# Once drawn: the language picked before, else the device's (not kept: it follows the device).
-	on_settled!(
-		|| {
-			kept : Try(Str, [Missing, Unanswered, BadAnswer(Str)])
-			kept = Local.read!("rack.language")
-			set_intl!(Shell.words(I18n.start(kept, Browser.languages!())))
-			set_ready!(Bool.True)
-		},
-	)
+	# English as rendered; once drawn, the language picked before, else the device's. A pick is kept.
+	store = Language.device_store!({
+		supported: I18n.supported,
+		catalog: I18n.catalog,
+		kept!: || Local.read!("rack.language"),
+		keep!: |tag| Local.write!("rack.language", tag),
+	})
+	{ intl!, settled!, .. } = store
 	<>
 		<!doctype html>
 		<html lang={intl!().tag()}>
@@ -58,7 +45,7 @@ view! = |{ meta, children, .. }| {
 						<a class="brand" href={Paths.root} aria-label="Rack">
 							{...Shell.tiles.map(|(letter, points)| <span class="tile" aria-hidden="true">{letter}<sub>{points}</sub></span>)}
 						</a>
-						{if ready!() {
+						{if settled!() {
 							<div class="right">
 								<nav class="places" aria-label="Rack">
 									<a href={Paths.root} aria-current??={if (path!() == Paths.root or path!() == Paths.new) "page" else ""}>{intl!().t("nav.game", [])}</a>
@@ -81,10 +68,6 @@ Shell := [].{
 	## R, A, C and K as tiles, each with its points in English's set.
 	tiles : List((Str, Str))
 	tiles = [("R", "1"), ("A", "1"), ("C", "3"), ("K", "5")]
-
-	## Rack's words in a language (its closest supported one).
-	words : Str -> Intl
-	words = |tag| Intl.for_tag(I18n.supported, tag).with_catalog(I18n.catalog)
 }
 
 <style>
