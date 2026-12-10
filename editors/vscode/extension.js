@@ -4,12 +4,14 @@
 // - the `rocx` task type: `rocx dev <app>` and `rocx check <app>` for each app in the workspace (a
 //   directory with routes/ in it), or any command line (`just dev`), run in a terminal of its own
 //   whose output is read (reports.js) into problems at their .rocx lines, again on each build;
-// - `rocx check <app>` on each save of a .rocx or .roc file in an app, unless its `rocx dev` task
-//   is running (which builds on save anyway): the same problems, without a terminal;
+// - `rocx check <app>` on each save of a .rocx or .roc file in an app, and each one made, deleted or
+//   moved in the editor, unless its `rocx dev` task is running (which builds on save anyway): the
+//   same problems, without a terminal;
 // - formatting a .rocx file, by `rocx fmt` on a copy of the buffer;
 // - a client of `rocx lsp` (lsp.js) for each open .rocx file: problems as you type, the type under
 //   the pointer, where a name is defined and used, and completion. rocx lsp gives the Roc rocx writes
-//   from the buffer to the Roc compiler's language server, and points what it says at the .rocx.
+//   from the buffer to the Roc compiler's language server, and points what it says at the .rocx. It
+//   is told of the same saves and files made, deleted or moved, which can unblock an app's files.
 const vscode = require("vscode");
 const childProcess = require("child_process");
 const fs = require("fs");
@@ -45,9 +47,19 @@ function activate(context) {
 			resolveTask: (task) => resolveTask(task),
 		}),
 		vscode.workspace.onDidSaveTextDocument((document) => {
-			checkOnSave(document);
+			checkOnSave(document.uri);
 			saved(document);
 		}),
+		vscode.workspace.onDidCreateFiles((event) => filesChanged(event.files.map((uri) => ({ uri, type: CREATED })))),
+		vscode.workspace.onDidDeleteFiles((event) => filesChanged(event.files.map((uri) => ({ uri, type: DELETED })))),
+		vscode.workspace.onDidRenameFiles((event) =>
+			filesChanged(
+				event.files.flatMap(({ oldUri, newUri }) => [
+					{ uri: oldUri, type: DELETED },
+					{ uri: newUri, type: CREATED },
+				]),
+			),
+		),
 		vscode.workspace.onDidOpenTextDocument((document) => opened(document)),
 		vscode.workspace.onDidChangeTextDocument((event) =>
 			tell(event.document, "textDocument/didChange", {
@@ -208,10 +220,19 @@ function appOf(folder, file) {
 	}
 }
 
-function checkOnSave(document) {
-	const file = document.uri.fsPath;
-	if (!/\.rocx?$/.test(file) || !vscode.workspace.isTrusted) return;
-	const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+// A .roc or .rocx file, or a folder (moved or deleted with what is in it), in the workspace folder
+// and not under what rocx writes: what rocx lsp and the check are told of when it changes.
+function watched(folder, file) {
+	const relative = path.relative(folder.uri.fsPath, file);
+	if (relative.startsWith("..") || /(^|[\\/])(Generated|build|dist|node_modules)[\\/]/.test(relative)) return false;
+	return /\.rocx?$/.test(file) || path.extname(file) === "";
+}
+
+// `rocx check <app>` for a change at `uri` (a file saved, made, deleted or moved) in an app.
+function checkOnSave(uri) {
+	const file = uri.fsPath;
+	if (!(/\.rocx?$/.test(file) || path.extname(file) === "") || !vscode.workspace.isTrusted) return;
+	const folder = vscode.workspace.getWorkspaceFolder(uri);
 	if (!folder || vscode.workspace.getConfiguration("rocx", folder.uri).get("checkOnSave") === false) return;
 	const dir = appOf(folder, file);
 	if (dir === null) return;
@@ -326,14 +347,42 @@ function tell(document, method, params) {
 	if (client && !client.dead) client.notify(method, params);
 }
 
-// A save, told to the folder's rocx lsp: a .rocx file's, and an app's .roc file's (a route's, a
-// module's), which can change what the app's .rocx files lower with, or what keeps them from it.
+// A save, told to the folder's rocx lsp: a .rocx file's, and a .roc file's (a route's, a module's, a
+// package's), which can change what an app's .rocx files lower with, or what keeps them from it.
 function saved(document) {
 	const folder = vscode.workspace.getWorkspaceFolder(document.uri);
-	const roc = document.uri.fsPath.endsWith(".roc") && folder && appOf(folder, document.uri.fsPath) !== null;
+	const roc = folder && document.uri.fsPath.endsWith(".roc") && watched(folder, document.uri.fsPath);
 	if (document.languageId !== "rocx" && !roc) return;
 	const client = clients.get(folder?.uri.fsPath);
 	if (client && !client.dead) client.notify("textDocument/didSave", { textDocument: { uri: document.uri.toString() } });
+}
+
+// The Language Server Protocol's kinds of change to a file.
+const CREATED = 1;
+const DELETED = 3;
+
+// Files made, deleted or renamed in the editor (a route file moved where a problem says): told to
+// the folder's rocx lsp as files changed on disk, and the app each is in checked, as on a save.
+function filesChanged(changes) {
+	const byFolder = new Map();
+	for (const change of changes) {
+		const folder = vscode.workspace.getWorkspaceFolder(change.uri);
+		if (!folder || !watched(folder, change.uri.fsPath)) continue;
+		if (!byFolder.has(folder.uri.fsPath)) byFolder.set(folder.uri.fsPath, []);
+		byFolder.get(folder.uri.fsPath).push(change);
+	}
+	for (const [key, list] of byFolder) {
+		const client = clients.get(key);
+		if (client && !client.dead) client.notify("workspace/didChangeWatchedFiles", { changes: list.map(({ uri, type }) => ({ uri: uri.toString(), type })) });
+	}
+	// Each app once, a rename's two paths in one app checked together.
+	const apps = new Map();
+	for (const { uri } of changes) {
+		const folder = vscode.workspace.getWorkspaceFolder(uri);
+		const dir = folder ? appOf(folder, uri.fsPath) : null;
+		if (dir !== null && watched(folder, uri.fsPath)) apps.set(`${folder.uri.fsPath}\0${dir}`, uri);
+	}
+	for (const uri of apps.values()) checkOnSave(uri);
 }
 
 async function ask(document, method, position, more = {}) {
@@ -475,13 +524,16 @@ class Run {
 		this.publishing = null;
 		const cwd = this.folder.uri.fsPath;
 		const byFile = new Map();
-		// A check on save leaves a .rocx file open in the editor to rocx lsp, whose problems are the
-		// buffer's, as it is typed.
+		// At a .rocx file open in the editor, a check on save leaves to rocx lsp what it shows there,
+		// from the buffer as it is typed: the compiler's reports, and rocx's own problems it has (the
+		// same message). The rest, what rocx check finds across the app's files (its routes, a removed
+		// API, what only the server has), the check shows there too.
 		const lsp = clients.get(cwd);
 		const live = this.onSave && lsp && !lsp.dead ? new Set((vscode.workspace.textDocuments ?? []).filter((d) => d.languageId === "rocx").map((d) => d.uri.fsPath)) : new Set();
+		const shownByLsp = (file, message) => (lspProblems?.get(vscode.Uri.file(file)) ?? []).some((d) => d.message === message);
 		for (const problem of this.reports.list()) {
 			const file = path.resolve(cwd, problem.file);
-			if (live.has(file)) continue;
+			if (live.has(file) && (problem.from === "roc" || shownByLsp(file, problem.message))) continue;
 			const line = Math.max(0, problem.line - 1);
 			const column = Math.max(0, problem.column - 1);
 			const diagnostic = new vscode.Diagnostic(

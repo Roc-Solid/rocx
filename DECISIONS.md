@@ -14404,9 +14404,11 @@ for the packages' examples); `just check`, `just test-rocx`, `just test-server`,
 
 ## D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's
 
-**Status.** Changed by D-255 (2026-12-10: the transpiler's warnings at their places beside its
-refusal, and what keeps the app's files from lowering named at each open .rocx file, until a save
-of any of the app's files fixes it).
+**Status.** Changed by D-255 (2026-12-10: the transpiler's warnings at their places beside the
+compiler's problems; what keeps the app's files from lowering named at each open .rocx file of the
+app, until the fix reaches rocx lsp, by a save or a file made, deleted or moved in the editor, in
+the app or in a package; and a check on save leaves out at an open .rocx file only what rocx lsp
+shows there).
 
 Asked for by the maintainer, as an experiment: an editor that knows `.rocx` files as it knows
 Roc, not only after a save.
@@ -17522,17 +17524,24 @@ at its end (it stopped at once, with `Error:` and no file). And a build says all
 first, then its notes (how many files it wrote), so the last lines of a long list are never notes.
 
 `rocx lsp` shows, at an open .rocx file, what rocx finds as it lowers that file: the transpiler's
-refusal or its warnings, at their places (at a column, over a line, or at the file's start; an
-error, or a warning). What keeps the app's files from lowering at all (a route file refused, a page
-and an endpoint at one path, a module named `Route_…`) is shown at each open .rocx file: at its
-place when it is in that file, else at the file's top, naming the file it is in and saying that
-the open one is lowered once it is fixed. That file's own problem comes from the editor's check on
-save (`rocx check`), so it is shown once. rocx lsp keeps an app's facts only once its files lower,
-and works them out again at each save in the app, a `.roc` file's too (the extension tells it of
-those), so the note goes with the save that fixes the problem. It doesn't make the checks `rocx
-check` makes across the app's files: the routes' checks, the contract's, the removed APIs', what
-only the server has, and a value read once. The check on save shows those (TODO.md). The
-extension's reader of `rocx check` and `rocx dev` takes a marked line at any path, a folder's too.
+refusal, or its warnings beside the compiler's problems, at their places (at a column, over a line,
+or at the file's start; an error, or a warning). What keeps the app's files from lowering at all (a
+route file refused, a page and an endpoint at one path, a module named `Route_…`) is shown at each
+open .rocx file of the app instead, with nothing of the compiler's (what it says then is of the Roc
+lowered before): at its place when it is in that file, else at the file's top, naming the file it
+is in and saying that the open one is lowered once it is fixed. The editor's check on save (`rocx
+check`) shows it at the file it is in too, so with three of the app's pages open the Problems panel
+lists it four times. rocx lsp keeps an app's facts only while its files lower and one of them is
+open. It works them out again at each change on disk the editor tells it of: a save, a `.roc`
+file's too, or a file made, deleted or moved (a route file moved where the problem says). It does
+so for the app the file is in, and for every app with a file open that doesn't lower yet, as the
+fix may be in a package's file, in no app. Each open file of the app is then lowered again, and so
+are the others when a file of an app not known yet opens. It doesn't make the checks `rocx check`
+makes across the app's files: the routes' checks, the contract's, the removed APIs', what only the
+server has, and a value read once. The check on save shows those, at an open .rocx file too,
+where it leaves out only what rocx lsp shows: the compiler's reports, and the problems rocx lsp
+has at that file in the same words (TODO.md). The extension's reader of `rocx check` and `rocx
+dev` takes a marked line at any path, a folder's too, and says whose each problem is.
 
 Left as they are: the Roc compiler's reports, which `Remap` points into the `.rocx` files in the
 compiler's own form, and the docs site's tooling (`rocx site prepare` and the site's list of
@@ -17548,15 +17557,21 @@ as above; `rocx routes` says a refusal without `Error:` before it; `rocx check -
 --check` mark each problem and quote its line. In rocx-cli: `Problem.roc`; `Build.build!` and
 `Build.build_dir!` answer `Built`, read with `Build.ok`, `Build.said!` and
 `Build.written_note`; `Build.lower!` answers the transpiler's warnings too;
-`Lsp.problem_diagnostic` and `Lsp.unlowered`. The VS Code extension tells `rocx lsp` of the saves
-of an app's `.roc` files.
+`Lsp.problem_diagnostic`, `Lsp.unlowered` and `Lsp.changed!`. The VS Code extension tells `rocx
+lsp` of the saves of `.roc` files, a package's too, and of the `.roc` and `.rocx` files and folders
+made, deleted and moved in the editor (`workspace/didChangeWatchedFiles`), and checks the app of
+each of those as it does on a save.
 
 **Tested.** test/check-app.test.mjs: `rocx check` on an app with each kind, its whole output: a
 problem at a column, at a line, at a whole file, at a folder, and a warning (exit 2).
 test/lsp.test.mjs: a markup mistake at its line and column, one after letters of two and four
-bytes too; a page and an endpoint at one path named at the page open and at no other file, gone
-when the fix is saved. editors/vscode/test/extension.test.mjs: a save of an app's `.roc` file
-told to `rocx lsp`, and no other file's. editors/vscode/test/reports.test.mjs: a folder's problem.
+bytes too; a page and an endpoint at one path named at each page open and at no other file, gone
+when the fix reaches rocx lsp (a file moved with no save, a save, a page opened after), and named
+again after the app's pages closed and a clash was saved; a fix saved in a package whose tree the
+app mounts. editors/vscode/test/extension.test.mjs: a save of a `.roc` file told to `rocx lsp`, a
+package's too, and not one rocx wrote or a file that isn't Roc; files made, deleted and moved told,
+and their app checked; a check's problems at an open `.rocx` file kept but for what rocx lsp shows
+there. editors/vscode/test/reports.test.mjs: a folder's problem, and whose each problem is.
 test/routes.test.mjs: a mounted tree's problems, at the tree's file naming the app's mount file,
 and at the mount file. test/format.test.mjs: `rocx fmt --check`'s problem at a column.
 test/check-sql.test.mjs and test/e2e.test.mjs with the new wording; `Problem.roc`'s, `Routes.roc`'s

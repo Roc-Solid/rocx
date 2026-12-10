@@ -19,6 +19,7 @@ test("the compiler's reports, remapped: severity, place, the carets' width, the 
 	const { problems } = read(checked);
 	assert.equal(problems.length, 2);
 	assert.deepEqual(problems[0], {
+		from: "roc",
 		severity: "warning",
 		file: "routes/+page.rocx",
 		line: 7,
@@ -58,6 +59,7 @@ test("rocx's own problems: with a column, with a line alone, with neither; at a 
 			["error", "content/Posts", 1, 1, 1, "a collection's folder is named in lower case (`posts`, `blog-posts`): its module is named after it"],
 		],
 	);
+	assert.deepEqual(new Set(problems.map((problem) => problem.from)), new Set(["rocx"]));
 });
 
 test("a build's start drops the problems before it, and its end says so", () => {

@@ -9,7 +9,8 @@
 //   ⚠ Ui/Card.rocx:12: the browser's copy imports …                        rocx's own, no column
 //   ✗ content/Posts: a collection's folder is named in lower case …        rocx's own, a folder
 //
-// A report's text is what follows its first line, up to the next report or a line of rocx's own;
+// Each problem says whose it is (`from`): the compiler's ("roc") or rocx's own ("rocx"). A report's
+// text is what follows its first line, up to the next report or a line of rocx's own;
 // the quoted source line and its carets are left out (the editor shows the code), and the carets'
 // width is the problem's. A line `rocx dev: … changed` starts a build: the problems before it are
 // dropped (`started` in what `push` returns), and a `rocx dev: built …` or `… failed` line ends it
@@ -61,6 +62,7 @@ class Reports {
 		if ((match = REPORT.exec(line))) {
 			const changed = this.finish();
 			this.current = {
+				from: "roc",
 				severity: severityOf(match[1]),
 				title: match[2],
 				file: match[3],
@@ -76,6 +78,7 @@ class Reports {
 		if ((match = OWN.exec(line))) {
 			const changed = this.finish();
 			this.current = {
+				from: "rocx",
 				severity: severityOf(match[1]),
 				title: match[5],
 				file: match[2],
@@ -123,6 +126,7 @@ class Reports {
 			.replace(/\n{3,}/g, "\n\n")
 			.trimEnd();
 		const problem = {
+			from: report.from,
 			severity: report.severity,
 			file: report.file,
 			line: report.line,

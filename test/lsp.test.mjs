@@ -168,7 +168,7 @@ test("rocx lsp: types, references, completion and problems of an unsaved .rocx b
 	}
 });
 
-test("rocx lsp: what keeps an app's files from lowering (a page and an endpoint at one path) is named at the page open, once, and goes when a save fixes it (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
+test("rocx lsp: what keeps an app's files from lowering (a page and an endpoint at one path) is named at each page open, and goes when the fix reaches it: a save, a file moved, or a page opened after (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
 	buildHost();
 	const app = realpathSync(mkdtempSync(join(tmpdir(), "rocx-lsp-")));
 	const platform = relative(app, join(root, "server", "platform", "main.roc"));
@@ -176,19 +176,31 @@ test("rocx lsp: what keeps an app's files from lowering (a page and an endpoint 
 		mkdirSync(dirname(join(app, path)), { recursive: true });
 		writeFileSync(join(app, path), content);
 	};
+	const uriOf = (path) => pathToFileURL(join(app, path)).href;
 	write("main.roc", `app [program] { pf: platform "${platform}" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n`);
-	write("routes/+page.rocx", "import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n");
+	const home = "import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n";
+	write("routes/+page.rocx", home);
 	let text = "import pf.Html\n\nview! = |_| <main><p>Zażółć 🎉</p></main>\n";
 	write("routes/lists/+page.rocx", text);
 	const endpoint = "import pf.Server\nimport pf.Endpoint\n\n## GET: the lists.\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok(\"[]\")\n";
-	write("routes/lists/+server.roc", endpoint);
-	const page = pathToFileURL(join(app, "routes", "lists", "+page.rocx")).href;
+	const clashing = "routes/lists/+server.roc";
+	const moved = "routes/api/lists/+server.roc";
+	write(clashing, endpoint);
+	// The endpoint moved on disk, as the explorer moves it: told as rocx lsp is told of files changed
+	// (`tell`), or not at all.
+	const move = (from, to, tell) => {
+		rmSync(join(app, from), { recursive: true, force: true });
+		write(to, endpoint);
+		if (tell) lsp.send({ method: "workspace/didChangeWatchedFiles", params: { changes: [{ uri: uriOf(from), type: 3 }, { uri: uriOf(to), type: 1 }] } });
+	};
+	const page = uriOf("routes/lists/+page.rocx");
+	const other = uriOf("routes/+page.rocx");
 	const lsp = server(app);
 	try {
 		await lsp.request("initialize", { processId: null, rootUri: null, capabilities: {} });
 		lsp.send({ method: "initialized", params: {} });
 		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: page, languageId: "rocx", version: 1, text } } });
-		const own = () => (lsp.problems.get(page) ?? []).filter((p) => p.source === "rocx");
+		const own = (uri = page) => (lsp.problems.get(uri) ?? []).filter((p) => p.source === "rocx");
 		await until(() => own().length > 0, 30, "the problem, named at the page");
 		// At the page's top, naming the endpoint: the editor's check on save says it at +server.roc.
 		assert.deepEqual(lsp.problems.get(page), [
@@ -201,27 +213,86 @@ test("rocx lsp: what keeps an app's files from lowering (a page and an endpoint 
 			},
 		]);
 
-		// Fixed as it says, and saved: the editor tells rocx lsp of a .roc file's save too.
-		rmSync(join(app, "routes", "lists", "+server.roc"));
-		write("routes/api/lists/+server.roc", endpoint);
-		lsp.send({ method: "textDocument/didSave", params: { textDocument: { uri: pathToFileURL(join(app, "routes", "api", "lists", "+server.roc")).href } } });
-		await until(() => own().length === 0, 30, "the problem to go");
+		// Fixed as it says, by moving the file: no save.
+		move(clashing, moved, true);
+		await until(() => own().length === 0, 30, "the problem to go, the file moved");
+
+		// Back, and saved: the editor tells rocx lsp of a .roc file's save too.
+		move(moved, clashing, false);
+		lsp.send({ method: "textDocument/didSave", params: { textDocument: { uri: uriOf(clashing) } } });
+		await until(() => own().length > 0, 30, "the problem back, saved");
+
+		// Fixed where the editor doesn't see (a checkout, a shell): the next page opened finds out, and
+		// the page open before it is lowered again too.
+		move(clashing, moved, false);
+		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: other, languageId: "rocx", version: 1, text: home } } });
+		await until(() => own().length === 0, 30, "the problem to go from the page open before");
+		assert.deepEqual(own(other), []);
+
+		// A save while no page of the app is open isn't missed: the page opened after says it.
+		lsp.send({ method: "textDocument/didClose", params: { textDocument: { uri: page } } });
+		lsp.send({ method: "textDocument/didClose", params: { textDocument: { uri: other } } });
+		move(moved, clashing, false);
+		lsp.send({ method: "textDocument/didSave", params: { textDocument: { uri: uriOf(clashing) } } });
+		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: page, languageId: "rocx", version: 2, text } } });
+		await until(() => own().length > 0, 30, "the problem, saved while nothing was open");
+		move(clashing, moved, true);
+		await until(() => own().length === 0, 30, "the problem to go again");
 
 		// A markup mistake after letters UTF-8 writes in two bytes or four: its column in UTF-16 units,
 		// as an editor counts them.
 		text = text.replace("</p>", "</butto>");
-		lsp.send({ method: "textDocument/didChange", params: { textDocument: { uri: page, version: 2 }, contentChanges: [{ text }] } });
+		lsp.send({ method: "textDocument/didChange", params: { textDocument: { uri: page, version: 3 }, contentChanges: [{ text }] } });
 		await until(() => own().length > 0, 30, "rocx's problem");
 		const line = text.split("\n")[2];
 		assert.deepEqual(own()[0].range.start, { line: 2, character: line.indexOf("</butto>") });
 
-		// Said at the page alone: nothing at the route files, which the check on save has.
-		assert.deepEqual([...lsp.problems.keys()], [page]);
+		// Said at the pages alone: nothing at the route files, which the check on save has.
+		assert.deepEqual([...lsp.problems.keys()].sort(), [page, other].sort());
 		await lsp.request("shutdown", null);
 		lsp.send({ method: "exit" });
 		assert.equal(await lsp.ended, 0, lsp.said());
 	} finally {
 		lsp.child.kill();
 		rmSync(app, { recursive: true, force: true });
+	}
+});
+
+test("rocx lsp: a fix saved in a package the app mounts a tree of unblocks the app's pages open (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
+	buildHost();
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "rocx-lsp-")));
+	const write = (path, content) => {
+		mkdirSync(dirname(join(base, path)), { recursive: true });
+		writeFileSync(join(base, path), content);
+	};
+	const platformFrom = (dir) => relative(join(base, dir), join(root, "server", "platform", "main.roc"));
+	write("packages/hello/main.roc", `package [Hello] { pf: platform "${platformFrom("packages/hello")}" }\n`);
+	write("packages/hello/Hello.roc", "Hello := [].{\n\tmount = |config| config\n}\n");
+	write("packages/hello/Hello/routes/+page.rocx", "import pf.Html\n\nview! = |_| <p>The tree</p>\n");
+	write("my-app/main.roc", `app [program] { hello: "../packages/hello/main.roc", pf: platform "${platformFrom("my-app")}" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n`);
+	const text = "import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n";
+	write("my-app/routes/+page.rocx", text);
+	write("my-app/routes/admin/hello/+mount.roc", 'import hello.Hello\n\nmount = Hello.mount({ greeting: "Hi" })\n');
+	const page = pathToFileURL(join(base, "my-app", "routes", "+page.rocx")).href;
+	const lsp = server(join(base, "my-app"));
+	try {
+		await lsp.request("initialize", { processId: null, rootUri: null, capabilities: {} });
+		lsp.send({ method: "initialized", params: {} });
+		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: page, languageId: "rocx", version: 1, text } } });
+		const own = () => (lsp.problems.get(page) ?? []).filter((p) => p.source === "rocx");
+		await until(() => own().length > 0, 30, "the tree's problem, named at the page");
+		assert.match(own()[0].message, /^routes\/admin\/hello\/\+mount\.roc: mounts hello\.Hello, whose tree \(\.\.\/packages\/hello\/Hello\/routes\/\) has pages and no root layout/);
+
+		// The tree's root layout, written and saved in the package: a file in no app of the editor's.
+		const layout = join(base, "packages", "hello", "Hello", "routes", "+layout.rocx");
+		write("packages/hello/Hello/routes/+layout.rocx", "import pf.Html\n\nview! = |{ children, .. }|\n\t<html><body>{...children}</body></html>\n");
+		lsp.send({ method: "textDocument/didSave", params: { textDocument: { uri: pathToFileURL(layout).href } } });
+		await until(() => own().length === 0, 30, "the page unblocked");
+		await lsp.request("shutdown", null);
+		lsp.send({ method: "exit" });
+		assert.equal(await lsp.ended, 0, lsp.said());
+	} finally {
+		lsp.child.kill();
+		rmSync(base, { recursive: true, force: true });
 	}
 });

@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { devFailed } from "./fixtures.mjs";
 
 const require = createRequire(import.meta.url);
@@ -37,14 +38,18 @@ class Collection {
 	set(uri, diagnostics) {
 		this.files.set(uri.fsPath, diagnostics);
 	}
+	get(uri) {
+		return this.files.get(uri.fsPath);
+	}
 	dispose() {
 		this.files.clear();
 	}
 }
 
 const settings = { path: "", checkOnSave: true };
-// The extension's other hooks: on open, on save, formatting, hover; and the status bar's messages.
-const hooks = { open: null, save: null, format: null, hover: null };
+// The extension's other hooks: on open, save and close; files made, deleted and renamed (in the
+// editor's explorer); formatting, hover; and the status bar's messages.
+const hooks = { open: null, save: null, close: null, create: null, delete: null, rename: null, format: null, hover: null };
 const statuses = [];
 const collections = [];
 let provider = null;
@@ -70,7 +75,7 @@ const vscode = {
 			return { dispose() {} };
 		},
 	},
-	Uri: { file: (fsPath) => ({ fsPath }) },
+	Uri: { file: (fsPath) => ({ fsPath }), parse: (uri) => ({ fsPath: fileURLToPath(uri) }) },
 	RelativePattern: class {
 		constructor(base, pattern) {
 			Object.assign(this, { base, pattern });
@@ -127,7 +132,22 @@ const vscode = {
 			return { dispose() {} };
 		},
 		onDidChangeTextDocument: () => ({ dispose() {} }),
-		onDidCloseTextDocument: () => ({ dispose() {} }),
+		onDidCloseTextDocument: (listener) => {
+			hooks.close = listener;
+			return { dispose() {} };
+		},
+		onDidCreateFiles: (listener) => {
+			hooks.create = listener;
+			return { dispose() {} };
+		},
+		onDidDeleteFiles: (listener) => {
+			hooks.delete = listener;
+			return { dispose() {} };
+		},
+		onDidRenameFiles: (listener) => {
+			hooks.rename = listener;
+			return { dispose() {} };
+		},
 		textDocuments: [],
 		getConfiguration: () => ({ get: (key) => settings[key] }),
 		// The route files under the folder, what the extension's pattern and exclusions find.
@@ -356,9 +376,10 @@ test("no rocx to run: said in the terminal, with what to do", async () => {
 
 // A fake rocx that writes what it was asked into a file, and for `fmt` formats its file (tabs for
 // four spaces) or, given `broken`, says where it doesn't parse. As `rocx lsp`, it writes each
-// message's method and file there too, and ends after the first save it is told of (or after half a
-// minute, told none).
-const fakeRocx = (dir) => {
+// message's method and file (or files, for a change on disk) there too, says `lsp.problem` at each
+// file opened when one is given, and ends when a file is closed (or after half a minute). Anything
+// else prints `said`, as rocx check or rocx dev would, and fails.
+const fakeRocx = (dir, { said = devFailed, problem = null } = {}) => {
 	const fake = path.join(dir, "fake-rocx.mjs");
 	fs.writeFileSync(
 		fake,
@@ -376,8 +397,14 @@ if (args[0] === "lsp") {
 			if (buffer.length < end + 4 + size) return;
 			const message = JSON.parse(buffer.subarray(end + 4, end + 4 + size).toString());
 			buffer = buffer.subarray(end + 4 + size);
-			fs.appendFileSync(${JSON.stringify(path.join(dir, "asked.txt"))}, message.method + " " + (message.params?.textDocument?.uri ?? "") + "\\n");
-			if (message.method === "textDocument/didSave") process.exit(0);
+			const files = message.params?.textDocument?.uri ?? (message.params?.changes ?? []).map((change) => change.type + ":" + change.uri).join(" ");
+			fs.appendFileSync(${JSON.stringify(path.join(dir, "asked.txt"))}, message.method + " " + files + "\\n");
+			const problem = ${JSON.stringify(problem)};
+			if (message.method === "textDocument/didOpen" && problem) {
+				const body = JSON.stringify({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { uri: message.params.textDocument.uri, diagnostics: [{ range: { start: { line: 1, character: 4 }, end: { line: 1, character: 4 } }, severity: 1, source: "rocx", message: problem }] } });
+				process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
+			}
+			if (message.method === "textDocument/didClose") process.exit(0);
 		}
 	});
 } else if (args[0] === "fmt") {
@@ -385,7 +412,7 @@ if (args[0] === "lsp") {
 	if (text.includes("broken")) { process.stderr.write("✗ " + args[1] + ":1:1: expected_expr\\n"); process.exit(1); }
 	fs.writeFileSync(args[1], text.replaceAll("    ", "\\t"));
 } else {
-	process.stdout.write(${JSON.stringify(devFailed)});
+	process.stdout.write(${JSON.stringify(said)});
 	process.exit(1);
 }
 `,
@@ -434,7 +461,7 @@ test("a save checks the app the file is in, with the check task's problems", asy
 	fs.rmSync(dir, { recursive: true });
 });
 
-test("a save of an app's .roc file is told to rocx lsp, as a .rocx file's is: a route's can change what the .rocx files lower with", async () => {
+test("a save of a .roc file is told to rocx lsp, as a .rocx file's is: a route's, or a package's, can change what an app's .rocx files lower with", async () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
 	settings.path = fakeRocx(dir);
 	settings.checkOnSave = false;
@@ -446,20 +473,96 @@ test("a save of an app's .roc file is told to rocx lsp, as a .rocx file's is: a 
 	const asked = () => (fs.existsSync(path.join(dir, "asked.txt")) ? fs.readFileSync(path.join(dir, "asked.txt"), "utf8") : "");
 
 	hooks.open(documentAt(page, "x"));
-	// A .roc file in no app, one rocx wrote, and one that isn't Roc: not told.
-	hooks.save(documentAt(path.join(dir, "packages", "x", "Thing.roc")));
+	// One rocx wrote, and one that isn't Roc: not told.
 	hooks.save(documentAt(path.join(dir, "app", "Generated", "Route_ListsPage.roc")));
 	hooks.save(documentAt(path.join(dir, "app", "static", "app.css")));
+	const thing = path.join(dir, "packages", "x", "Thing.roc");
+	hooks.save(documentAt(thing));
 	hooks.save(documentAt(server));
-	await until("the save, told", () => asked().includes("textDocument/didSave"));
+	await until("the saves, told", () => asked().split("textDocument/didSave").length === 3);
+	await new Promise((resolve) => setTimeout(resolve, 200));
 	assert.deepEqual(
 		asked()
 			.trim()
 			.split("\n")
 			.filter((line) => !/^(initialize|initialized) /.test(line)),
-		["lsp", `textDocument/didOpen file://${page}`, `textDocument/didSave file://${server}`],
+		["lsp", `textDocument/didOpen file://${page}`, `textDocument/didSave file://${thing}`, `textDocument/didSave file://${server}`],
 	);
+	hooks.close(documentAt(page, "x"));
 	settings.checkOnSave = true;
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
+});
+
+const uriAt = (fsPath) => ({ fsPath, scheme: "file", toString: () => "file://" + fsPath });
+
+test("a file made, deleted or renamed in the explorer is told to rocx lsp, and checks the app, as a save does: a route file moved fixes a clash", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	settings.path = fakeRocx(dir);
+	workspace = folderAt(dir);
+	const page = path.join(dir, "app", "routes", "lists", "+page.rocx");
+	const before = path.join(dir, "app", "routes", "lists", "+server.roc");
+	const after = path.join(dir, "app", "routes", "api", "lists", "+server.roc");
+	touch(page);
+	touch(after);
+	const asked = () => (fs.existsSync(path.join(dir, "asked.txt")) ? fs.readFileSync(path.join(dir, "asked.txt"), "utf8") : "");
+
+	hooks.open(documentAt(page, "x"));
+	// What rocx writes, and a file that isn't Roc: not told.
+	hooks.create({ files: [uriAt(path.join(dir, "app", "Generated", "Route_ListsPage.roc")), uriAt(path.join(dir, "app", "static", "app.css"))] });
+	// A package's file: told (what keeps an app from lowering may be in it), and no app to check.
+	const thing = path.join(dir, "packages", "x", "Thing.roc");
+	hooks.delete({ files: [uriAt(thing)] });
+	hooks.rename({ files: [{ oldUri: uriAt(before), newUri: uriAt(after) }] });
+	await until("the rename, told and checked", () => asked().split("workspace/didChangeWatchedFiles").length === 3 && asked().includes("check app"));
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	assert.deepEqual(
+		asked()
+			.trim()
+			.split("\n")
+			.filter((line) => !/^(initialize|initialized) /.test(line))
+			.sort(),
+		["check app", "lsp", `textDocument/didOpen file://${page}`, `workspace/didChangeWatchedFiles 3:file://${thing}`, `workspace/didChangeWatchedFiles 3:file://${before} 1:file://${after}`].sort(),
+	);
+	hooks.close(documentAt(page, "x"));
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
+});
+
+test("a check on save leaves at a .rocx file open what rocx lsp shows there (the compiler's, and rocx's it has), and shows the rest", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	const said = [
+		"── ✗ type mismatch ────────────── app/routes/+page.rocx:3:4",
+		"",
+		"The first argument being passed to this function has the wrong type.",
+		"✗ app/routes/+page.rocx:2:5: <br> has no children or closing tag",
+		"✗ app/routes/+page.rocx:3: Html.old is gone: write Html.new",
+		"✗ app/routes/+layout.rocx: a layout is a component: define view!",
+		"",
+	].join("\n");
+	settings.path = fakeRocx(dir, { said, problem: "<br> has no children or closing tag" });
+	workspace = folderAt(dir);
+	const page = path.join(dir, "app", "routes", "+page.rocx");
+	touch(page);
+	touch(path.join(dir, "app", "routes", "+layout.rocx"));
+	const open = documentAt(page, "x");
+	vscode.workspace.textDocuments.push(open);
+	hooks.open(open);
+	const lspSaid = () => collections.find((collection) => collection.name === "rocx lsp")?.files.get(page);
+	await until("rocx lsp's problem", () => lspSaid()?.length === 1);
+
+	hooks.save(open);
+	const checked = () => collections.findLast((collection) => collection.name === "rocx: check app")?.files;
+	await until("the check's problems", () => checked()?.get(path.join(dir, "app", "routes", "+layout.rocx"))?.length === 1);
+	assert.deepEqual(
+		checked()
+			.get(page)
+			?.map((d) => d.message),
+		["Html.old is gone: write Html.new"],
+		"a removed API's line is the check's to show; the type mismatch and the <br> are rocx lsp's",
+	);
+	vscode.workspace.textDocuments.splice(vscode.workspace.textDocuments.indexOf(open), 1);
+	hooks.close(open);
 	settings.path = "";
 	fs.rmSync(dir, { recursive: true });
 });
