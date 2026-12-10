@@ -14781,7 +14781,7 @@ rocx-cli/Release.roc's `expect`s: which names compress.
 ## D-226 An app's browser wasm is split by page
 
 **Status.** Changed by D-228 (2026-12-07: a page's `<head>` preloads the chunks it loads, with
-`app.wasm`).
+`app.wasm`) and D-253 (2026-12-10: a document that names no page says `data-chunks=""`).
 
 The maintainer asked for this to be built, and set its frame: the box in the generated root, the
 split and rocx's own splitter land together, from one branch; what is split is the specialized
@@ -16924,3 +16924,70 @@ fails without its half of the change. web/test/platform.test.mjs's "fields given
 whose root is a component's body, hydrated and mounted in Chromium and Gecko.
 
 **Reversible.** Yes.
+
+## D-253 A split app's every document says its wasm is split, a path no page has with no chunks
+
+**Status.** Current (2026-12-10).
+
+Found on examples/rack: at a path nothing answers, its error page's link to the start crashed the
+app's wasm (`RuntimeError: null function` in Chromium, `indirect call to null` in Gecko), and the
+start never showed, from the server and in the static copy alike.
+
+**Context.** D-226 had the server write a page's chunks on its bootstrap (`data-chunks`), and a
+document for a path no page has write neither `data-page` nor `data-chunks`. But the attribute is
+also how the page side knows the wasm is split at all: start.js gives the engine a loader only when
+the tag has it (`script[data-rocx][data-chunks]`), and only an engine with a loader has a
+navigation's chunks in before its page (`pageFor`). Loaded at a path no page has, the engine took
+the wasm for one file, so the next page's document came, its chunks weren't asked for, and the
+first call into one of them found its place in main's table empty. The error page itself is main's
+(a root reaches it without passing a page), so it rendered and hydrated; only the way out failed.
+The same held for a mounted tree's error page (D-167), whose pages are chunks too. The tests
+didn't see it: web/test/navigation.test.mjs wrote `data-chunks` beside `data-page` itself, as a
+copy of the server's rule, and no test left an error page that was loaded first.
+
+**Options.**
+
+```html
+<!-- (a) Every document of a split app says data-chunks: a page's chunks, none for main alone.
+         A path no page has loads main alone. -->
+<script type="module" data-rocx data-build="ab12" data-chunks="" src="/rocx/start.js?v=0f"></script>
+<!-- (b) As before; start.js takes the wasm for split wherever its //#split lines are, the
+         attribute only naming chunks. -->
+<script type="module" data-rocx data-build="ab12" src="/rocx/start.js?v=0f"></script>
+<!-- (c) As before; main says it is split (an export the splitter adds), and the engine makes
+         itself a loader once main is in. -->
+<script type="module" data-rocx data-build="ab12" src="/rocx/start.js?v=0f"></script>
+```
+
+(b) moves the knowledge into the build's shaking of start.js, which `rocx dev` (one wasm, the
+lines kept) and the tests' unshaken start.js don't share, so a wasm in one file would get a loader
+and its traps would be reported as late calls. (c) is the splitter's work, and a second way of
+saying what the attribute already says on every other page.
+
+**Choice.** (a). `data-chunks` is on every document of an app whose wasm is split: a page's chunks,
+`""` for a page that loads main alone, and `""` for a document that names no page, whose page is
+the error page, main's. `data-page` stays a page's alone. A number the manifest has no line for
+(a manifest from another build) says `""` too: the wasm is still split, and a call into what isn't
+loaded is said as a late call (D-226).
+
+**API.** No change to an app. The server's bootstrap as above (`server::Chunks::of`, in
+rocx-engine, which the server's host and the browser's render share); `Engine.chunksOf(html)` is
+`""` for such a document, `null` only for a wasm in one file. For the tests,
+`renderToString({ manifest })` (web/engine.js, the web host's render feature): a server's half
+rendering where the wasm is split, given the split's manifest, names the chunks of the page its
+root said as the server does, so the navigation tests no longer copy the server's rule.
+
+**Tested.** rocx-engine's `the_bootstrap_says_the_build_the_page_and_its_chunks` (`just
+test-engine`). web/test/navigation.test.mjs, in Chromium and Gecko, on the paged root, the root
+with the table and the split paged root: loaded at a path no page has, the error page's document
+names no page and, split, says `data-chunks=""`; a link to a page with a chunk of its own renders
+it in place, its chunk asked for once; back to the error page and forward again in place; and a
+page under a layout of its own whose read is refused as it renders (`<Errored>`) shows the error
+page, and a link out of it works the same. It fails on the split root before the change (the
+link's page never shows). examples/rack's tests: `/nowhere`'s "To the game", from the server and
+in the static copy, in place. test/static.test.mjs: the copy's 404.html says `data-chunks=""`.
+Checked by hand on examples/uptime, in both engines: a tree's error page (`/admin/db/…`, D-168)
+to the tree's root in place, back and forward; the app's error page into a tree, which the browser
+loads, as D-226 has it.
+
+**Reversible.** Yes: one arm of `Chunks::of`.

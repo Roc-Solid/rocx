@@ -1149,7 +1149,11 @@ the server's document names: `renderToString({ page: Engine.pageOf(html) })`, wh
 the bootstrap again (`data-page`). Where the wasm is split, its `chunks` too
 (`renderToString({ chunks: Engine.chunksOf(html) })`), and an engine loaded with the chunks' bytes
 (`Engine.load(main, { chunks: { bytes } })`) instantiates exactly those for the render: the render
-check, which compares each page so rendered with the wasm in one file.
+check, which compares each page so rendered with the wasm in one file. A server's half (a root with
+the table, which says the page's number itself) is given the split's manifest instead
+(`renderToString({ manifest })`, its lines), and names the chunks of the page its root said, as the
+server does from `rocx/pages.txt`: web/test/navigation.test.mjs serves its split build's documents
+so.
 
 `renderToString({ path, headers, answers, regions, scripts, page })` returns `{ html, answers }`. Markup
 with `<html>` at its top is rendered as the server platform answers a page (`server.rs`'s
@@ -1370,7 +1374,10 @@ carries), keeping the relocations its splitter reads:
   anything: no page can come to a function or data it hasn't loaded (`split/src/proof.rs`). A
   one-page app, and an app with nothing to move, stay one file.
 - The server reads the manifest as it starts and writes each page's chunks beside its number:
-  `data-page="17" data-chunks="chunk-… chunk-…"`.
+  `data-page="17" data-chunks="chunk-… chunk-…"`. Every document of the app says `data-chunks`,
+  which is how start.js knows the wasm is split: `""` for a page that loads main alone, and for a
+  path no page has, whose error page is main's (D-253), so a link out of it has its page's chunks
+  in too.
 - start.js asks for main and those chunks together; engine.js instantiates each chunk over main's
   exports (`{ main }`: it writes its functions into main's table and its data into main's memory)
   before the page hydrates (`Engine.load`'s `chunks`, `chunk`). A navigation's document, and one
@@ -1923,7 +1930,8 @@ build's wasm), and a scripted server serves them, slowly, redirected, refused or
 to. It checks that a click renders the next page without a load, the same as a load renders it;
 what is left to the browser; prefetch; View Transitions; navigating from code; history;
 `is_routing!`; falling back to a load; `use_before_leave!`; lifecycles; all of it again under a
-base path (`/rocx/`); kept levels and the query in place; and forms to the app's endpoints and what follows them
+base path (`/rocx/`); kept levels and the query in place; the ways out of an error page loaded
+first, a 404's and a failed page's (D-253); and forms to the app's endpoints and what follows them
 (D-095, D-117 to D-122, D-124). The suite runs three times, on each of an app's roots (D-226): the
 paged one, the one with the route table, and the paged one with its wasm split by page, served
 with its chunks. The split one adds the loader's tests (a page's chunks asked for with main, a

@@ -5,10 +5,11 @@
 // replayed move by move with the games played; the players remembered. A past move changed (a word
 // mistyped), refused where a later move wouldn't fit. The first round's order,
 // picked on the board; the board by keyboard: the arrow keys move along it, Enter starts a word
-// there. And Polish: the device's language (`Browser.languages!`, D-164) when none was picked, with
-// no word shown before it settles, else the one picked, kept on the device; the tiles and
-// the plurals its own. Each other test starts in English, whatever the browser's language (`fresh`).
-// Nothing is asked of the server but the page: the data is in localStorage, the browser's own, so
+// there. A path nothing answers, whose way back to the game goes there in place. And Polish: the
+// device's language (`Browser.languages!`, D-164) when none was picked, with no word shown before
+// it settles, else the one picked, kept on the device; the tiles and the plurals its own. Each
+// other test starts in English, whatever the browser's language (`fresh`). Nothing is asked of the
+// server but the page: the data is in localStorage, the browser's own, so
 // the engines share the server and run side by side. An engine whose browser isn't there is skipped.
 //
 //   node --test 'examples/rack/test/*.test.mjs'
@@ -633,6 +634,23 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			assert.equal(await tab.queryByRole("textbox", { name: "A new player's name" }), null);
 			await (await tab.findByRole("link", { name: "Back to the game" })).click();
 			await tab.findByText("Ada's move");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test("a path nothing answers: the error page, whose way back to the game goes to the start in place, the start's part of the wasm loaded on the way (D-253)", async () => {
+		const tab = await browser.open(`${app.url}/`);
+		try {
+			await fresh(tab);
+			await tab.goto(`${app.url}/nowhere`);
+			await tab.findByText("Nothing here");
+			await tab.page.eval("window.mark = 'kept'");
+			await (await tab.findByRole("link", { name: "To the game" })).click();
+			await tab.findByRole("link", { name: /^New game/ });
+			assert.equal(await tab.page.eval("location.pathname"), "/");
+			assert.equal(await tab.page.eval("window.mark"), "kept", "in place: the page wasn't loaded");
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();

@@ -641,8 +641,10 @@ fn is_document(markup: &str) -> bool {
 /// scratch's fields: its path (and query), the request `request!` gives (`GET <path>`, headers'
 /// lines, an empty line, the body), the answers its reads get (a page's answers script's JSON), the
 /// plugins' scripts (tags, written), D-148's version of the page's files ("" for none), which of
-/// the app's pages it is, for a root that asks (D-226's number, "" for none), and the chunks the
-/// page loads as its document says them ("-" where it says none: the wasm is one file). The result's
+/// the app's pages it is, for a root that asks (D-226's number, "" for none), the chunks the page
+/// loads as its document says them ("-" where it says none: the wasm is one file), and the split's
+/// manifest, its lines with a newline between ("-" for none: a server's half, which writes the
+/// chunks of the page its root said, as the server does from `rocx/pages.txt`). The result's
 /// fields (`rocx_result`): what came of it (`page`: a document; `app`: a component app's markup
 /// between `<!--app-->` and `<!--/app-->`; `redirect`: its status and headers; `failed`: why), then
 /// the HTML (or the redirect's headers, or why), the answers the page noted (JSON), the status the
@@ -669,8 +671,12 @@ pub extern "C" fn rocx_render() -> u32 {
     let version = given.next().filter(|version| !version.is_empty());
     let named = given.next().and_then(|text| text.parse().ok()).and_then(engine::page_named);
     // The chunks the server's document said this page loads (D-226), "-" for a wasm that is one
-    // file: written on the bootstrap again.
+    // file: written on the bootstrap again. Or the manifest, for a server's half.
     let chunks = given.next().filter(|chunks| chunks != "-");
+    let manifest: Option<Vec<String>> = given
+        .next()
+        .filter(|manifest| manifest != "-")
+        .map(|manifest| manifest.split('\n').map(String::from).collect());
     let platform = Rc::new(Rendering { answers, request });
     let mut out = Out::default();
     match rocx_engine::server::render_markup(platform, path, core::ptr::null_mut(), named) {
@@ -705,9 +711,10 @@ pub extern "C" fn rocx_render() -> u32 {
                 let around = rocx_engine::server::Around {
                     scripts: &scripts,
                     version: version.as_deref(),
-                    chunks: match &chunks {
-                        Some(chunks) => rocx_engine::server::Chunks::Given(chunks),
-                        None => rocx_engine::server::Chunks::Whole,
+                    chunks: match (&chunks, &manifest) {
+                        (Some(chunks), _) => rocx_engine::server::Chunks::Given(chunks),
+                        (None, Some(lines)) => rocx_engine::server::Chunks::Manifest(lines),
+                        (None, None) => rocx_engine::server::Chunks::Whole,
                     },
                 };
                 ("page", rocx_engine::server::document_of(&made, &around))

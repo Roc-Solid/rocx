@@ -24,8 +24,9 @@ const version = new URL(import.meta.url).search;
 const wasm = fetch(new URL(`app.wasm${version}`, import.meta.url));
 let chunks = null;
 // An app whose wasm is split by page (D-226): app.wasm is main, and the server names the chunks //#split
-// this page loads on this script's tag (`data-chunks`). They are beside this file, each named by //#split
-// its bytes; asked for with main, and instantiated over it before the page hydrates. //#split
+// this page loads on this script's tag (`data-chunks`), on every page of such an app: none for one //#split
+// that loads main alone, as a path no page has does (D-253). They are beside this file, each named //#split
+// by its bytes; asked for with main, and instantiated over it before the page hydrates. //#split
 const ofPage = document.querySelector("script[data-rocx][data-chunks]")?.dataset.chunks; //#split
 if (ofPage !== undefined) chunks = { names: ofPage.split(" ").filter(Boolean), url: (name) => new URL(`${name}.wasm`, import.meta.url) }; //#split
 let runtime;

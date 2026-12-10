@@ -899,9 +899,11 @@ export class Engine {
 	 * browser's paged root; `pageOf` a page the server rendered). `chunks`: the chunks of a split wasm
 	 * the page loads, as its document says them (`chunksOf` it; null: the wasm is one file): they are
 	 * instantiated over this render's main, and no other, so the page is rendered from what a browser
-	 * would have, and written on the bootstrap again.
+	 * would have, and written on the bootstrap again. `manifest`: a server's half (a root with the
+	 * table) rendering as the server does where the wasm is split, the split's manifest (its lines,
+	 * `rocx/pages.txt`): the bootstrap names the chunks of the page the root said, as the server's.
 	 */
-	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null, chunks = null } = {}) {
+	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null, chunks = null, manifest = null } = {}) {
 		const engine = new Engine({ base: "/", effects: {} });
 		engine.headless = true;
 		engine.queued = [];
@@ -911,7 +913,7 @@ export class Engine {
 		if (engine.ex.rocx_render) {
 			const tags = scripts.map((url) => `<script type="module" data-rocx src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></script>`).join("");
 			const request = [`GET ${path}`, ...headers.map(([name, value]) => `${name}: ${value}`)].join("\n") + "\n\n";
-			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "", page === null ? "" : String(page), chunks ?? "-");
+			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "", page === null ? "" : String(page), chunks ?? "-", manifest === null ? "-" : manifest.join("\n"));
 			const length = engine.ex.rocx_render();
 			const [outcome, html, recorded, status, refused] = engine.fieldsAt(engine.ex.rocx_result() + 4, length);
 			// What markup may not name (D-079), never written: said (the server logs it).
@@ -1045,8 +1047,8 @@ export class Engine {
 	}
 
 	/** The chunks of the app's wasm a document the server rendered says its page loads (its
-	 * bootstrap's `data-chunks`, D-226), as written; null where it says none: the wasm is one file,
-	 * or the document names no page. */
+	 * bootstrap's `data-chunks`, D-226), as written ("" for main alone, as for a path no page has,
+	 * D-253); null where it says none: the wasm is one file. */
 	static chunksOf(html) {
 		return /<script type="module" data-rocx[^>]*\sdata-chunks="([^"]*)"/.exec(html)?.[1] ?? null;
 	}

@@ -195,7 +195,8 @@ subscribed (`Trace.take!`): `server/host/src/trace.rs`, in the call's context.
    calls `Engine.load`, then `hydrateDocument`. Where the wasm is split by page (D-226), the
    document's bootstrap names the page's number and its chunks (`data-page`, `data-chunks`):
    start.js fetches them with `app.wasm`, and each is instantiated over main's memory and table
-   before the page hydrates. A chunk that can't be fetched leaves the page as the server rendered
+   before the page hydrates. Every document of such an app has `data-chunks`, empty for a path no
+   page has (D-253): it is how start.js knows to give the engine a loader for the next pages. A chunk that can't be fetched leaves the page as the server rendered
    it, and says so (`rocx:error`).
 2. **Mount.** engine.js reads the answers and the flash out of the page and calls the wasm's
    `rocx_start`. The engine runs the browser's `main!` (`Root.view!`) and builds its document; each
@@ -321,10 +322,11 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-205 The engine is built for speed in a browser, the rest of its host for size
 - D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share (changed by D-232)
 - D-221 A Roc crash in the browser tells the page, so an app's error reporting sees it
-- D-226 An app's browser wasm is split by page (changed by D-228)
+- D-226 An app's browser wasm is split by page (changed by D-228 and D-253)
 - D-228 A page's `<head>` preloads its wasm
 - D-232 A `.map`'s keys are made unique by the engine
 - D-233 The engine reads an event's value into its record
+- D-253 A split app's every document says its wasm is split, a path no page has with no chunks
 
 ### Components and signals (Solid 2.0)
 

@@ -93,7 +93,11 @@ test("rocx build --static: every page as a file under the base, what a link or a
 		assert.equal(tag[2], manifest[Number(tag[1])], `${page}: the manifest's line for its number`);
 		for (const name of tag[2].split(" ").filter(Boolean)) assert.ok(chunks.includes(`rocx/${name}.wasm`), `${page}: ${name} is in the copy`);
 	}
-	assert.doesNotMatch(readFileSync(join(copy, "404.html"), "utf8"), /data-page|data-chunks/, "a path no page has names neither");
+	// A path no page has: its document names no page, and says the wasm is split, its page (the error
+	// page, main's) loading no chunk (D-253), so the page side loads the next page's as it navigates.
+	const lost = /<script type="module" data-rocx[^>]*src="\/base\/rocx\/start\.js/.exec(readFileSync(join(copy, "404.html"), "utf8"))?.[0] ?? "";
+	assert.doesNotMatch(lost, /data-page/, "404.html names no page");
+	assert.match(lost, / data-chunks="" /, "404.html says the wasm is split, with no chunks");
 	// The about page's photo (enhanced:src, D-125): its copies, made as the page rendered, under the base.
 	assert.deepEqual(copies.map((file) => Number(/-(\d+)\.webp$/.exec(file)[1])).sort((a, b) => a - b), [160, 320, 640, 960, 1000]);
 	const about = readFileSync(join(copy, "about/index.html"), "utf8");

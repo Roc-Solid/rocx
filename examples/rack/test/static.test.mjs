@@ -2,7 +2,8 @@
 // (/rack/) that any static host serves, with no server at all. The copy has every page and nothing
 // only a server answers; served as plain files, it hydrates strictly, plays a game kept in
 // localStorage through a reload, and goes to the games played in place (the page's file, from the
-// copy); a path it hasn't gets its 404.html, which hydrates and settles there too. In each browser
+// copy); a path it hasn't gets its 404.html, which hydrates and settles there too, and whose way
+// back to the game goes to the start in place. In each browser
 // engine (Chromium, and Gecko: Zen or Firefox), side by side: the copy is files, and the game is in
 // each browser's own localStorage. An engine whose browser isn't there is skipped.
 //
@@ -83,11 +84,19 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
-	test("a path the copy hasn't: its 404.html hydrates there, and its words show once the language has settled", async () => {
+	test("a path the copy hasn't: its 404.html hydrates there, its words show once the language has settled, and its way back to the game goes to the start in place (D-253)", async () => {
 		const tab = await browser.open(`${site.url}/rack/nowhere`);
 		try {
+			// No game kept (the test before left one): the start is its screen, not a board.
+			await tab.page.eval("localStorage.clear()");
 			await tab.findByText("Nothing here");
-			assert.equal((await tab.findByRole("link", { name: "To the game" })).attr("href"), "/rack/");
+			const back = await tab.findByRole("link", { name: "To the game" });
+			assert.equal(back.attr("href"), "/rack/");
+			await tab.page.eval("window.mark = 'kept'");
+			await back.click();
+			await tab.findByRole("link", { name: /^New game/ });
+			assert.equal(await tab.page.eval("location.pathname"), "/rack/");
+			assert.equal(await tab.page.eval("window.mark"), "kept", "in place: the start's file, from the copy");
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();

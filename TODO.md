@@ -14,12 +14,6 @@ and what is parked, with why.
 
 ## Bugs
 
-- **Navigating in place from an error page crashes the wasm** (found on examples/rack, 2026-12-10):
-  a path nothing answers shows `+error.rocx`; a click on its link to `/` then fails with
-  `RuntimeError: null function` in Chromium (`indirect call to null` in Gecko), and the start never
-  shows. With the server and in the static copy alike, on master too. Likely the page split's
-  (D-226): what the next page's code needs isn't loaded when an error page was the first shown. To
-  see it: `rocx dev examples/rack`, open `/nowhere`, click "To the game".
 - **A `<pre>` or `<listing>` whose text starts with a newline doesn't hydrate**: the HTML parser
   drops a newline just after their start tag, as after `<textarea>`'s, so the server's text is one
   newline short of the engine's. The server (`engine/src/server.rs`'s `write`) and `Html.to_str`

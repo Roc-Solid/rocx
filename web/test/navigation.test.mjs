@@ -102,8 +102,12 @@ async function until(check, ms = 3000 * SCALE, what = String(check)) {
 const said = (word) => ({ status: 200, body: JSON.stringify(`Said: ${word}`) });
 
 /** The answers the server's reads got as it rendered the pages: `renderToString` answers each GET
- * from them, and records those a page asked for in its document. */
-const ANSWERS = ["who", "home", "a", "notes", ...Array.from({ length: 10 }, (_, n) => String(n)), "books", "games", "color-none", "color-red", "color-blue"].map((word) => [`GET /api/say/${word}`, "", JSON.stringify(said(word))]);
+ * from them, and records those a page asked for in its document. A shop that is shut (`broken`) is
+ * refused, so its page fails as it renders, the error page in its place (<Errored>). */
+const ANSWERS = [
+	...["who", "home", "a", "notes", ...Array.from({ length: 10 }, (_, n) => String(n)), "books", "games", "color-none", "color-red", "color-blue"].map((word) => [`GET /api/say/${word}`, "", JSON.stringify(said(word))]),
+	["GET /api/say/broken", "", JSON.stringify({ status: 503, body: "the shop is shut" })],
+];
 
 /** A page's markup with its URLs under `base`, as the static build writes it (site/build.mjs's `underBase`). */
 const underBase = (html, base) => (base === "/" ? html : html.replace(/(\s(?:href|src|action)=")\/(?!\/)/g, `$1${base}`));
@@ -172,12 +176,12 @@ async function siteOf({ base = "/", wasm = "nav.wasm", split = null } = {}) {
 	const whoOf = (request) => /(?:^|; )who=([^;]*)/.exec(request?.headers?.cookie ?? "")?.[1] ?? "nobody";
 	site.render = (target, request = null) => {
 		const answers = ANSWERS.map((each) => (each[0] === "GET /api/say/who" ? [each[0], each[1], JSON.stringify(said(`who is ${whoOf(request)}`))] : each));
-		let rendered = server.renderToString({ path: target, answers }).html;
+		// Where the wasm is split, its chunks named on the bootstrap from the split's manifest, as the
+		// server writes them: by the number the root said, and none where it said none (D-253).
+		let rendered = server.renderToString({ path: target, answers, manifest: split ? MANIFEST : null }).html;
 		// The layout's region as one that read the server's data (D-120: `<!--nohydration:read-->`), what
 		// it says changing with each render.
 		if (site.regionsRead) rendered = rendered.replace("<!--nohydration-->", "<!--nohydration:read-->").replace('<p class="note">', `<p class="note">(${++site.renders}) `);
-		// The page's chunks, as a server writes them beside its number from the split's manifest.
-		if (split) rendered = rendered.replace(/ data-page="(\d+)"/, (said, number) => `${said} data-chunks="${MANIFEST[number] ?? ""}"`);
 		return { status: server.status, html: underBase(rendered, base) };
 	};
 	const unbased = (path) => (base === "/" ? path : path === base.slice(0, -1) ? "/" : path.startsWith(base) ? `/${path.slice(base.length)}` : null);
@@ -1689,6 +1693,52 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		throw new Error(`no page linked from the layout has a chunk of its own: ${MANIFEST.join(" | ")}`);
 	};
 	const chunkRequests = (site, chunk) => site.asked.filter(({ url }) => url.endsWith(`/rocx/${chunk}.wasm`)).length;
+
+	test("out of the error page (D-253): loaded at a path no page has, its document names no page, and where the wasm is split says so, with no chunks; a link to a page then renders it in place, its chunks in first; back to the error page and forward again in place; and the same out of a page that failed as it rendered (<Errored>), under a layout of its own", async () => {
+		const site = await navSite();
+		try {
+			const bootstrap = (tab, what) => tab.eval(`document.querySelector("script[data-rocx][src*='rocx/start.js']").dataset.${what} ?? null`);
+			// A page linked from the root layout that has a chunk of its own, where the wasm is split: the
+			// error page, which is main's, loaded none of it.
+			const page = root.split ? apart() : { link: ".to-a", path: "/a", shown: ".a h1" };
+			const tab = await open(site, "/nowhere");
+			assert.equal(await tab.eval("document.querySelector('.error h1').textContent"), "404");
+			assert.equal(await bootstrap(tab, "page"), null, "a path no page has: its document names no page");
+			assert.equal(await bootstrap(tab, "chunks"), root.split ? "" : null, root.split ? "the wasm is split: main alone" : "one file");
+			site.asked.length = 0;
+			await tab.click(page.link);
+			await tab.wait(`location.pathname === ${JSON.stringify(page.path)} && document.querySelector(${JSON.stringify(page.shown)}) && !document.querySelector('.error')`, 5000);
+			assert.equal(await kept(tab), true, "in place");
+			assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), [`navigate ${page.path}`]);
+			if (root.split) assert.equal(chunkRequests(site, page.chunk), 1, "its chunk, asked for once");
+			// Back to the error page and forward again: in place where the root has no table (a path no
+			// page has is the browser's to load by the table).
+			if (root.paged) {
+				await tab.eval("history.back()");
+				await tab.wait("location.pathname === '/nowhere' && document.querySelector('.error h1')?.textContent === '404'");
+				await tab.eval("history.forward()");
+				await tab.wait(`location.pathname === ${JSON.stringify(page.path)} && document.querySelector(${JSON.stringify(page.shown)}) && !document.querySelector('.error')`);
+				assert.equal(await kept(tab), true, "back and forward, in place");
+			}
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+			// A page under a layout of its own whose read is refused as it renders: the error page in its
+			// place, from that page's document, which names the page and its chunks.
+			const failed = await open(site, "/shop/broken");
+			assert.equal(await failed.eval("document.querySelector('.error h1').textContent"), "500");
+			assert.equal(await failed.eval("document.querySelector('.error .problem').textContent"), "GET /api/say/broken: 503: the shop is shut");
+			assert.equal(await failed.eval("document.querySelector('.shop')"), null, "the error page in the layout's place");
+			assert.equal(await bootstrap(failed, "page"), String(numberOf("PageShopCat")));
+			assert.equal(await bootstrap(failed, "chunks"), root.split ? MANIFEST[numberOf("PageShopCat")] : null);
+			await failed.click(page.link);
+			await failed.wait(`location.pathname === ${JSON.stringify(page.path)} && document.querySelector(${JSON.stringify(page.shown)}) && !document.querySelector('.error')`, 5000);
+			assert.equal(await kept(failed), true, "in place");
+			assert.deepEqual(failed.errors, []);
+			await failed.close();
+		} finally {
+			await site.close();
+		}
+	});
 
 	test("split: a page hydrates from main and the chunks its document names, asked for together; a navigation's chunks are in before its page is, a prefetch's ahead, each asked for once", { skip: !root.split }, async () => {
 		const site = await navSite();

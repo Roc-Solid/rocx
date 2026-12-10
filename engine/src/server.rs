@@ -108,13 +108,15 @@ pub struct Around<'a> {
 
 /// The chunks of the app's wasm a page loads beside main (D-226), for its bootstrap's
 /// `data-chunks`: their names with a space between (`chunk-3f… chunk-9a…`), none of them for a
-/// page that loads main alone.
+/// page that loads main alone. Where the wasm is split, every document says it (D-253), as the
+/// attribute is how the page side knows it has chunks to load as it navigates.
 #[derive(Clone, Copy)]
 pub enum Chunks<'a> {
     /// The wasm is one file: no page says any.
     Whole,
     /// The split's manifest (`rocx/pages.txt`): line N is page N's, by the number the root said
-    /// (`Router.set_page!`). A document that names no page says none.
+    /// (`Router.set_page!`). A document that names no page (a path no page has: the error page,
+    /// which is main's) loads main alone.
     Manifest(&'a [String]),
     /// This page's, given with the render (a browser's build rendering as the server does, the
     /// tests': what the server's document said).
@@ -126,8 +128,10 @@ impl<'a> Chunks<'a> {
     fn of(self, page: Option<u32>) -> Option<&'a str> {
         match self {
             Chunks::Whole => None,
-            Chunks::Manifest(lines) => lines.get(page? as usize).map(String::as_str),
-            Chunks::Given(chunks) => page.map(|_| chunks),
+            Chunks::Manifest(lines) => {
+                Some(page.and_then(|page| lines.get(page as usize)).map_or("", String::as_str))
+            }
+            Chunks::Given(chunks) => Some(chunks),
         }
     }
 }
@@ -766,11 +770,14 @@ mod tests {
         assert_eq!(split.of(Some(0)), Some("chunk-a"));
         assert_eq!(split.of(Some(1)), Some(""));
         assert_eq!(split.of(Some(2)), Some("chunk-a chunk-b"));
-        assert_eq!(split.of(Some(3)), None, "a number the manifest has no line for");
-        assert_eq!(split.of(None), None, "a document that names no page says no chunks");
+        assert_eq!(split.of(Some(3)), Some(""), "a number the manifest has no line for");
+        // A document that names no page (a path no page has: the error page, which is main's) still
+        // says the wasm is split, so the page side loads the next page's chunks as it navigates.
+        assert_eq!(split.of(None), Some(""), "a document that names no page loads main alone");
         assert_eq!(Chunks::Whole.of(Some(0)), None, "one file");
+        assert_eq!(Chunks::Whole.of(None), None, "one file");
         assert_eq!(Chunks::Given("chunk-a").of(Some(4)), Some("chunk-a"));
-        assert_eq!(Chunks::Given("chunk-a").of(None), None);
+        assert_eq!(Chunks::Given("").of(None), Some(""), "as the server's document said");
     }
 
     #[test]
