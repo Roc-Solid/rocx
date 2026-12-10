@@ -300,6 +300,7 @@ Retired := [].{
 		{ what: "class:name??={…}, which set an attribute named class:name (D-248)", file: "Transpile.roc", refused: "takes {a Bool}: write \${name}={…}, which has the class while it is true", since: "2026.12.10", rewrite: None },
 		{ what: "style:name??={…}, which set an attribute named style:name (D-248)", file: "Transpile.roc", refused: "is left out while its value is empty already: write \${name}={…}", since: "2026.12.10", rewrite: None },
 		{ what: "key??={…}, which was key={…} (D-248)", file: "Transpile.roc", refused: "key is never left out: write key={…}", since: "2026.12.10", rewrite: Some(KeyOptional) },
+		{ what: "style??={…}, which set a whole style from data (D-248)", file: "Transpile.roc", refused: "style takes a static value, with ??= too", since: "2026.12.10", rewrite: None },
 		{ what: "a component's prop given as name??={…}, which was name={…} (D-248)", file: "Transpile.roc", refused: "is a prop of <\${tag}>, passed as it is: write \${name}={…}", since: "2026.12.10", rewrite: Some(PropOptional) },
 	]
 

@@ -16677,8 +16677,9 @@ or `value`, or code that mentions one, read as that attribute (rows/value-at-ris
 **Then, what a review found.** `??=` leaves an element's attribute out while its string is empty,
 but rocx took it anywhere, a bug older than this work that the corpus had recorded as meant:
 `class:on??={a}` wrote an attribute named `class:on`, `style:color??={c}` one named `style:color`,
-and `key??={k}` and a component's `label??={x}` dropped the `??`. The table refuses each now, as it
-refused `??=` on a handler, and says what to write. Each is an entry of Retired.roc's `refusals`
+`style??={s}` set a whole style from data, which `style={…}` is refused for, and `key??={k}` and a
+component's `label??={x}` dropped the `??`. The table refuses each now, as it refused `??=` on a
+handler, and says what to write. Each is an entry of Retired.roc's `refusals`
 (since 2026.12.10), so an app still writing one is told at its line, and `rocx check --fix` makes
 `key??={…}` and a prop's `??={…}` the `={…}` they were (a class's and a style's right value isn't
 certain, so those stay a message). A match arm's and a `.map` row's names are the

@@ -1,0 +1,2 @@
+# A whole style is static, with ??= too: data changes classes, or one property (style:color={…}).
+x = <p style??={s}>a</p>

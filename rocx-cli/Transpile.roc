@@ -3117,6 +3117,9 @@ Transpile := [].{
 			Plain =>
 				if Transpile.caseless_at(name.to_utf8(), "on", 0) {
 					Some("inline event handlers (${name}) aren't allowed: in a component, write on:${Text.lower(Text.cut(name.to_utf8(), 2, name.to_utf8().len()))}={…}")
+				} else if w.optional and name == "style" {
+					# A whole style from data, as `style={…}` would be (`attribute` refuses that).
+					Some("style takes a static value, with ??= too: change classes, not styles, with data")
 				} else if w.optional and w.form == Quoted {
 					Some("${name}??= needs {a Str}; a static value is always there")
 				} else if w.form == Alone and Transpile.spelled_out(name) {
