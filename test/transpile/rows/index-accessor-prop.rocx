@@ -1,0 +1,4 @@
+# A keyed row's index given to a component as an accessor, written with its `!` (`at!={i!}`): the
+# row binds it, a getter, as it does a name read without one.
+import Item
+x = <ul>{...todos!().map_with_index(|todo, i| <Item key={todo.id} at!={i!} />)}</ul>

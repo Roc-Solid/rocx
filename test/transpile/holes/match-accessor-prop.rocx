@@ -1,0 +1,4 @@
+# A match arm's name given to a component as an accessor, written with its `!` (`found!={found!}`):
+# the arm binds it, a getter, as it does a name read without one.
+import Card
+x = <div>{match card!() { Ok(found) => <Card found!={found!} />, Err(_) => <></> }}</div>

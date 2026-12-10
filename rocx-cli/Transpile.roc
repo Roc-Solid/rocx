@@ -111,6 +111,10 @@ Transpile := [].{
 		rows : List(U64),
 		# The code in markup: each hole's and each attribute's `{…}`, inside its braces (`code_spans`).
 		holes : List({ from : U64, to : U64 }),
+		# The props read through their getters (D-039), by key, as rocx writes each read (`read_prop`),
+		# and a match arm's or a row's getters named with their `!` (`found!`), as written: which of a
+		# match arm's or a `.map` row's names its code reads.
+		read : List(Str),
 	}
 
 	## A closure being read, for a prop's reads (D-039). An effectful one (a hole's, an attribute's, a
@@ -830,7 +834,7 @@ Transpile := [].{
 
 	## A transpiler at the start of the file.
 	fresh : St
-	fresh = { pos: 0, styles: [], variants: [], in_variant: Out, stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [], holes: [] }
+	fresh = { pos: 0, styles: [], variants: [], in_variant: Out, stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [], holes: [], read: [] }
 
 	## A `.map` row's attributes, each one not written in the file marked as a part of its `tag`'s
 	## (D-201): between bytes no file has (`row_template` reads them, `unmarked` takes them out), `A`
@@ -1293,11 +1297,11 @@ Transpile := [].{
 				match st.frames.get(at) {
 					Ok(root) => {
 						names = if (root.names.contains(key)) root.names else root.names.append(key)
-						{ st: { ..st, frames: st.frames.set(at, { ..root, names }) ?? st.frames }, text: Transpile.lent_name(key, root.level) }
+						{ st: { ..st, frames: st.frames.set(at, { ..root, names }) ?? st.frames, read: st.read.append(key) }, text: Transpile.lent_name(key, root.level) }
 					}
 					Err(_) => { st, text: key }
 				}
-			None => { st: { ..st, effects: st.effects + 1 }, text: Transpile.getter_call(key) }
+			None => { st: { ..st, effects: st.effects + 1, read: st.read.append(key) }, text: Transpile.getter_call(key) }
 		}
 
 	## The name a pure root binds a prop's value to: `label`, `props_label`; `label_2` in a root inside
@@ -1739,6 +1743,12 @@ Transpile := [].{
 							}
 							if word.ends_with("!") {
 								$st = { ..$st, effects: $st.effects + 1 }
+							}
+							# A match arm's or a row's getter named with its `!` (`found!={found!}`), as written:
+							# a read of its name, which the arm or the row binds (`read_arms`, `read_rows`).
+							named = word.drop_suffix("!")
+							if word.ends_with("!") and (pos == 0 or Text.at(src, pos - 1) != '.') and cfg.arms.contains(named) {
+								$st = { ..$st, read: $st.read.append(named) }
 							}
 							called = word.ends_with("!") and Text.at(src, end) == '(' and Text.at(src, end + 1) == ')' and (pos == 0 or Text.at(src, pos - 1) != '.')
 							if called {
@@ -3763,8 +3773,10 @@ Transpile := [].{
 					Err(_) => { from: arm.body.from, to: arm.body.to, props: names, record: None, fields: [], all: [], component: "" }
 				}
 			body = Transpile.read_branch({ ..cfg, getters: cfg.getters.append(view), arms: cfg.arms.concat(names) }, $st, arm.body, spans)?
+			# The arm's names its code reads, through their getters or by name (`found!`).
+			read_here = body.st.read.drop_first($st.read.len())
 			$st = body.st
-			used = names.keep_if(|name| body.out.contains("${name}!"))
+			used = names.keep_if(|name| read_here.contains(name))
 			irrefutable = Text.trim(Flow.keeping(pattern_text, [])) == "_" and guard == ""
 			getters = used.map(
 				|name| {
@@ -3848,15 +3860,12 @@ Transpile := [].{
 		marking = !Text.slice(src, found.body.from, found.body.to).any(|b| b >= 1 and b <= 4)
 		marked = Transpile.read_piece({ ..cfg, getters: cfg.getters.append(view), arms: cfg.arms.concat(names), row_key: At(key.name_at), row_parts: marking }, keyed.st, found.body)?
 		body = { ..marked, out: Transpile.unmarked(marked.out) }
-		# A name the row doesn't read (`_`, `_item`, or one never read: its getter not called) is `_`.
-		param = |name| if (name == "" or name.starts_with("_") or !Transpile.calls(body.out, "${name}!")) "_" else "${name}!"
+		# A name the row doesn't read (`_`, `_item`, or one never read: its getter not called, nor named
+		# with its `!`) is `_`. A row per position's index is a value, and its key (`key={i}`): read.
+		read_here = marked.st.read.drop_first(keyed.st.read.len())
+		param = |name| if (name == "" or name.starts_with("_") or !read_here.contains(name)) "_" else "${name}!"
 		item_param = param(found.item)
-		index_param =
-			if by_position {
-				if (index_name.starts_with("_") or !Transpile.calls(body.out, index_name)) "_" else index_name
-			} else {
-				param(index_name)
-			}
+		index_param = if (by_position) index_name else param(index_name)
 		head =
 			if by_position {
 				"Html.rows_at!(|| ${list.out}, |${item_param}, ${index_param}|"
@@ -3904,32 +3913,6 @@ Transpile := [].{
 			}
 		}
 		$count
-	}
-
-	## Whether `code` calls `name` (`todo!`) or reads it (`i`), in a string's interpolation too: the name,
-	## not part of another (`my_todo!`, `index`) nor a field (`.todo!`).
-	calls : Str, Str -> Bool
-	calls = |code, name| {
-		bytes = code.to_utf8()
-		word = name.to_utf8()
-		var $at = 0
-		var $found = Bool.False
-		while !$found and $at < bytes.len() {
-			match Text.index_of(bytes, word, $at) {
-				Ok(i) => {
-					before = if (i == 0) ' ' else Text.at(bytes, i - 1)
-					after = Text.at(bytes, i + word.len())
-					if !(Text.is_alnum(before) or before == '_' or before == '.') and !(i + word.len() < bytes.len() and (Text.is_alnum(after) or after == '_')) {
-						$found = Bool.True
-					}
-					$at = i + 1
-				}
-				Err(_) => {
-					$at = bytes.len()
-				}
-			}
-		}
-		$found
 	}
 
 	## A <script> or <style> body: static, as written, its lines kept as lines.

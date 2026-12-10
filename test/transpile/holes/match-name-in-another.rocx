@@ -1,0 +1,3 @@
+# A match arm's name its code doesn't read isn't bound, though a name it does read ends as it does
+# (`data!` ends in `a!`).
+x = <div>{match found!() { Ok(a) => <p>{data!()}</p>, Err(_) => <></> }}</div>
