@@ -1,4 +1,7 @@
-// packages/auth (D-072), through its example app: signing in by a mailed link (used once, gone when
+// packages/auth (D-072), through its example app: signing in by a password (D-261: set, changed
+// given the current one, ending the other sessions, too short refused, a wrong one, an unknown
+// address and no password one answer, a bcrypt hash brought along made Argon2id, two-factor after
+// it), by a mailed link (used once, gone when
 // used, refused by `admit!`, never sending the browser to another site), at an OpenID Connect
 // provider and at a GitHub-like one (both stood in for by a server of the test's own, which checks
 // PKCE's verifier, the client's secret and the redirect URI, and makes the ID token), what a state
@@ -101,6 +104,22 @@ post! = |{ body, .. }|
 	match Auth.user_with_address!(body.email) {
 		Ok(user) => Ok({ user: user })
 		Err(NotAnAddress) => Err(Status(400, "not an address"))
+		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
+	}
+`;
+
+/** The route the passwords test adds: a hash brought from another system kept as it is (`Auth.password_hash!`), as an app importing its users would. */
+const passwordHashRoute = `import pf.Server
+import pf.Endpoint
+import auth.Auth
+
+## POST /test/password-hash: \`hash\` kept as user \`user\`'s password as it is. Written by
+## packages/auth's tests into the app they build; the example has none.
+post! : { request : Server.Request, params : {}, context : {}, body : { user : Str, hash : Str } } => Try({}, Endpoint.Refusal)
+post! = |{ body, .. }|
+	match Auth.password_hash!(body.user, body.hash) {
+		Ok({}) => Ok({})
+		Err(NotFound) => Err(NotFound)
 		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 	}
 `;
@@ -228,6 +247,8 @@ function app(database, fake, folder = database) {
 	writeFileSync(join(dir, "routes", "test", "forget-user", "+server.roc"), forgetUserRoute);
 	mkdirSync(join(dir, "routes", "test", "user-with-address"), { recursive: true });
 	writeFileSync(join(dir, "routes", "test", "user-with-address", "+server.roc"), addressRoute);
+	mkdirSync(join(dir, "routes", "test", "password-hash"), { recursive: true });
+	writeFileSync(join(dir, "routes", "test", "password-hash", "+server.roc"), passwordHashRoute);
 	return dir;
 }
 
@@ -569,6 +590,75 @@ for (const database of databases) {
 			const stale = server.client();
 			stale.cookies.set("session", kept);
 			assert.equal((await stale.read("/me")).signed_in, false);
+		});
+
+		test("passwords (D-261): one set, then signed in by; a change ends the other sessions and needs the current one; too short refused", async () => {
+			const client = await signedIn("pat@example.com");
+			const other = await signedIn("pat@example.com");
+			const me = await client.read("/me");
+			assert.deepEqual(await client.read("/password"), { has_password: false });
+			assert.equal((await client.json("/password", { current: "", password: "zażółć" })).status, 400, "under eight characters");
+			const set = await client.json("/password", { current: "", password: "zażółć gęślą" });
+			assert.equal(set.status, 303, set.text);
+			assert.equal((await client.read("/me")).signed_in, true, "this browser signed in anew");
+			assert.equal((await other.read("/me")).signed_in, false, "every other session ended");
+			assert.deepEqual(await client.read("/password"), { has_password: true });
+			const [{ hash }] = await db.query(`select hash from auth_passwords where user_id = '${me.user}'`);
+			assert.match(hash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/, "kept as Argon2id, never as it was typed");
+			assert.equal((await client.json("/password", { current: "not it at all", password: "another one" })).status, 400, "a change needs the current one");
+
+			const fresh = server.client();
+			const signed = await fresh.post("/auth/password", { email: " Pat@Example.com ", password: "zażółć gęślą", then: "/private" });
+			assert.equal(signed.status, 303, signed.text);
+			assert.equal(signed.location, "/private");
+			assert.equal((await fresh.read("/me")).user, me.user);
+
+			const changed = await fresh.json("/password", { current: "zażółć gęślą", password: "correct horse battery" });
+			assert.equal(changed.status, 303, changed.text);
+			assert.equal((await client.read("/me")).signed_in, false, "the change ended the first browser's session");
+			const again = await server.client().post("/auth/password", { email: "pat@example.com", password: "zażółć gęślą", then: "/" });
+			assert.match(again.location, /^\/sign-in\?error=password&/, "the old password no longer");
+		});
+
+		test("passwords: a wrong one, an unknown address, an address with none and no address are one answer, none signed in", async () => {
+			await signedIn("nopass@example.com");
+			const client = await signedIn("lee@example.com");
+			assert.equal((await client.json("/password", { current: "", password: "lee's own password" })).status, 303);
+			for (const email of ["lee@example.com", "nobody@example.com", "nopass@example.com", "not an address"]) {
+				const browser = server.client();
+				const tried = await browser.post("/auth/password", { email, password: "a wrong password", then: "/private" });
+				assert.equal(tried.status, 303, tried.text);
+				assert.equal(tried.location, `/sign-in?error=password&email=${encodeURIComponent(email)}&then=%2Fprivate`, email);
+				assert.equal((await browser.read("/me")).signed_in, false, email);
+			}
+			assert.equal((await server.client().get("/auth/password")).status, 405, "POST only");
+		});
+
+		test("passwords: a bcrypt hash brought from another system signs in, and is Argon2id after", async () => {
+			const client = await signedIn("moved@example.com");
+			const { user } = await client.read("/me");
+			// OpenBSD's own vector: "abc" at cost 6.
+			const imported = await client.json("/test/password-hash", { user, hash: "$2b$06$If6bvum7DFjUnE9p2uDeDu0YHzrHM6tf.iqN8.yx.jNN1ILEf7h0i" });
+			assert.equal(imported.status, 200, imported.text);
+			assert.equal((await server.client().post("/auth/password", { email: "moved@example.com", password: "abd", then: "/" })).location, "/sign-in?error=password&email=moved%40example.com");
+			const browser = server.client();
+			const signed = await browser.post("/auth/password", { email: "moved@example.com", password: "abc", then: "/private" });
+			assert.equal(signed.location, "/private", signed.text);
+			assert.equal((await browser.read("/me")).user, user);
+			const [{ hash }] = await db.query(`select hash from auth_passwords where user_id = '${user}'`);
+			assert.match(hash, /^\$argon2id\$/, "made anew as Argon2id");
+			assert.equal((await server.client().post("/auth/password", { email: "moved@example.com", password: "abc", then: "/" })).location, "/", "and it still signs in");
+			assert.equal((await client.json("/test/password-hash", { user: "no-such-user", hash: "x" })).status, 404);
+		});
+
+		test("passwords: two-factor sign-in asks for a code after a right password", async () => {
+			const client = await signedIn("twofa-pw@example.com");
+			assert.equal((await client.json("/password", { current: "", password: "two factors please" })).status, 303);
+			await enrolled(client);
+			const browser = server.client();
+			const signed = await browser.post("/auth/password", { email: "twofa-pw@example.com", password: "two factors please", then: "/private" });
+			assert.equal(signed.location, "/sign-in/code?then=%2Fprivate");
+			assert.equal((await browser.read("/me")).signed_in, false, "not signed in until the code");
 		});
 
 		test("a user's sessions: listed, one ended from another, then every one", async () => {

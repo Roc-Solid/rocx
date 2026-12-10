@@ -18229,3 +18229,61 @@ three bcrypt prefixes are `Rehash`; no hash at all is `Wrong` and takes at least
 as a real check); server/test's password test: Node's own `argon2Sync` computes the same tag over
 the hash's salt, Node's cheaper Argon2id is `Rehash`, OpenBSD's bcrypt vector under each prefix,
 unreadable hashes as slow as a real check, and 24 checks at once.
+
+## D-261 packages/auth keeps users' passwords
+
+**Status.** Current (2026-12-10).
+
+**Context.** packages/auth signed people in by a mailed link or at a provider (D-072); an app that
+wanted passwords checked one of its own and called `sign_in!` (PROPOSALS §1 waited on a slow hash).
+D-260 gave the server `Password`. An app moving its users from another system brings their bcrypt
+hashes (cost 12, `$2b$`, is common), and they should keep signing in with the passwords they have.
+
+**Options.**
+
+1. The package keeps them, a table of its own, and a sign-in step like the link's.
+2. Each app keeps its own hashes and calls `Password` and `sign_in!` itself: what apps did before,
+   with the timing and enumeration care in every app.
+
+**Choice.** 1, with the user's choice of the whole set and an eight-character minimum:
+
+```roc
+# routes/auth/password/+server.roc: POST email, password, then
+respond! = |{ request, .. }| Accounts.steps.password_route!(request)
+
+Auth.password! : Str, Str => Try([Changed, TooShort], [NotFound, DbErr(Str), BadRow(Str), ..])
+Auth.password_right! : Str, Str => Try(Bool, [DbErr(Str), BadRow(Str), ..])
+Auth.has_password! : Str => Try(Bool, [DbErr(Str), BadRow(Str), ..])
+Auth.password_hash! : Str, Str => Try({}, [NotFound, DbErr(Str), BadRow(Str), ..])
+```
+
+- `auth/0009_passwords`: `auth_passwords (user_id, hash, changed_at)`, one row a user at most;
+  `forget!` deletes it.
+- `password_route!` finds the user by address and checks their hash. A right password goes to
+  `admit!` as the identity `password` (its subject the user's id), then a session, or the code
+  page with two-factor sign-in on; under an older hash (`Rehash`: bcrypt, other Argon2 settings) it
+  is kept anew first. A wrong one, an address with no password, an unknown address and text that
+  isn't one are one answer, `?error=password`, each after one `Password.check!` (against `""` when
+  there is nothing to check), so neither the answer nor its time tells which addresses have
+  accounts.
+- `password!` refuses under eight characters (NIST SP 800-63B's minimum, characters not bytes, no
+  composition rules: an app adds its own before calling it) as an answer, `TooShort`, as the
+  package answers what a person's input decides. It ends every session of the user's (a changed
+  password locks out whoever knew the old one); the route that changed it answers with `switch!`.
+- `password_hash!` keeps a hash as it is, for an import; nothing reads it until a sign-in.
+- Rate limits stay the app's (packages/guard in the route's folder), as for links.
+
+**Why.** One place gets the slow parts right (the hash, the equal answers, the rehash, sessions
+ended on a change), and a password is one more way in beside links and providers, through the same
+`admit!`.
+
+**Costs.** One table, four functions and a step. A reset by mail isn't built (PROPOSALS §1): an
+app can make one from `link!` and `password!` meanwhile.
+
+**Reversible.** Yes; an app that keeps its own still can.
+
+**Tested.** packages/auth's example, on SQLite and Postgres: a password set (never kept as typed),
+signed in by, changed given the current one and ending the other sessions, too short refused; a
+wrong one, an unknown address, an address with none and no address answered alike; a bcrypt hash
+imported, signed in by and made Argon2id; two-factor sign-in after a password; 405 for a GET.
+`Rules.long_enough`'s expects.

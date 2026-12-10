@@ -6,6 +6,7 @@ import pf.Http
 import pf.Kv
 import pf.Log
 import pf.Middleware
+import pf.Password
 import pf.Plugin
 import pf.Process
 import pf.Random
@@ -25,6 +26,7 @@ import "migrations/0005_roles.sql" as roles_table : Str
 import "migrations/0006_users.sql" as users_table : Str
 import "migrations/0007_handoffs.sql" as handoffs_table : Str
 import "migrations/0008_seen.sql" as seen_table : Str
+import "migrations/0009_passwords.sql" as passwords_table : Str
 
 ## Sign-in for Roc Solid apps (D-072): by a link mailed to an address, or at a provider (Google,
 ## GitHub, any OpenID Connect one); the app's users (`user_for!`, D-134); sessions kept as their
@@ -52,6 +54,8 @@ import "migrations/0008_seen.sql" as seen_table : Str
 ## respond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)
 ## # routes/auth/link/+server.roc: GET|POST <at>/link?token=…, a mailed link, used once
 ## respond! = |{ request, .. }| Accounts.steps.link_route!(request)
+## # routes/auth/password/+server.roc: POST, an address and its password (D-261)
+## respond! = |{ request, .. }| Accounts.steps.password_route!(request)
 ## # routes/auth/dev/+server.roc: POST, any address, under --dev only (404 otherwise)
 ## respond! = |{ request, .. }| Accounts.steps.dev_route!(request)
 ## # routes/auth/app/[step]/+server.roc: a phone app's sign-in, through a browser tab (D-144) or
@@ -205,7 +209,7 @@ Auth := [].{
 	## milliseconds since 1970, 0 for never.
 	User : { id : Str, email : Str, created_ms : I64, last_signed_in_ms : I64, last_seen_ms : I64 }
 
-	## The auth plugin: its tables (`auth/0001_auth` to `auth/0008_seen`, the same on SQLite and
+	## The auth plugin: its tables (`auth/0001_auth` to `auth/0009_passwords`, the same on SQLite and
 	## Postgres), its settings, kept at start for its handlers and middleware, and an interval that
 	## writes when users were last seen (every `seen_ms`, and once more as the server stops: D-147,
 	## `Process`). No
@@ -220,7 +224,7 @@ Auth := [].{
 		providers = options.providers
 		{
 			name: "auth",
-			migrations: [{ name: "0001_auth", sql: table }, { name: "0002_impersonation", sql: impersonation }, { name: "0003_two_factor", sql: two_factor_tables }, { name: "0004_two_factor_misses", sql: two_factor_misses }, { name: "0005_roles", sql: roles_table }, { name: "0006_users", sql: users_table }, { name: "0007_handoffs", sql: handoffs_table }, { name: "0008_seen", sql: seen_table }],
+			migrations: [{ name: "0001_auth", sql: table }, { name: "0002_impersonation", sql: impersonation }, { name: "0003_two_factor", sql: two_factor_tables }, { name: "0004_two_factor_misses", sql: two_factor_misses }, { name: "0005_roles", sql: roles_table }, { name: "0006_users", sql: users_table }, { name: "0007_handoffs", sql: handoffs_table }, { name: "0008_seen", sql: seen_table }, { name: "0009_passwords", sql: passwords_table }],
 			starts: [
 				|_context| {
 					# The phone apps (D-144): the options' and the environment's.
@@ -276,12 +280,12 @@ Auth := [].{
 	## ```
 	##
 	## `admit!` says who gets in, by a provider (`callback_route!`, `app_route!`'s `id-token`), by a
-	## link (`link_route!`) and by the dev sign-in (`dev_route!`): given who is signing in, the app's
+	## link (`link_route!`), by a password (`password_route!`) and by the dev sign-in (`dev_route!`): given who is signing in, the app's
 	## id for its user, or why not (shown on the sign-in page). It runs inside the transaction that
 	## starts the session: what it writes (a new user's row, a request to join a waiting list, a job
 	## it queues) commits with the session, or with its refusal, and a database error rolls all of it
 	## back. Keep anything slow (a fetch) out of it. An app that signs people in its own way (a
-	## password it checks, a name picked) calls `sign_in!` instead, and has no steps.
+	## name picked) calls `sign_in!` instead, and has no steps.
 	Steps := { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) }.{
 
 		## A provider's first step, `GET <at>/<provider>?then=…` (`routes/auth/[provider]/+server.roc`,
@@ -321,6 +325,18 @@ Auth := [].{
 		## the app's page, which posts its token here. 405 for a method but GET and POST.
 		link_route! : Steps, Server.Request => Server.Response
 		link_route! = |own, request| taking!(request, [Get, Post], || linked!(settings!(), own.admit!, request))
+
+		## A password, `POST <at>/password` (`routes/auth/password/+server.roc`), from the app's
+		## sign-in form (`email`, `password`, `then`): the user with that address, if their password is
+		## right, given to `admit!` as the identity `password` (its subject their id), then signed in
+		## (or asked for their second factor), on to `then`. A right password under an older hash
+		## (bcrypt brought from another system, or Argon2 with other settings) has its hash made anew
+		## first. Anything else (no such address, no password kept, a wrong one) is the sign-in page,
+		## `?error=password`, after as long as a right one takes, so the answer doesn't tell which
+		## addresses have accounts. Limit how often it is tried (packages/guard's `rate_limit` in the
+		## route's folder). 405 for a method but POST.
+		password_route! : Steps, Server.Request => Server.Response
+		password_route! = |own, request| taking!(request, [Post], || passworded!(settings!(), own.admit!, request))
 
 		## The dev sign-in, `POST <at>/dev` (`routes/auth/dev/+server.roc`): under `--dev`, any address
 		## posted (`email`, `then`), as if a provider had checked it, given to `admit!` and signed in, as
@@ -793,6 +809,76 @@ Auth := [].{
 		Log.info!("auth: user forgotten", { user: id })
 		Ok({})
 	}
+
+	## Sets or changes user `user`'s password (D-261): kept as `Password.hash!` makes it (Argon2id),
+	## and every session of theirs ended, with every sign-in waiting for their code, as after
+	## `sign_out_everywhere!` (a changed password locks out whoever knew the old one): `Changed`. To
+	## keep the browser that changed it signed in, answer with `switch!`. `TooShort` under eight
+	## characters (`ż` is one; no rules about which), and nothing changed. `NotFound` for no such
+	## user. On the log, without it.
+	password! : Str, Str => Try([Changed, TooShort], [NotFound, DbErr(Str), BadRow(Str), ..others])
+	password! = |user, given|
+		if !Rules.long_enough(given) {
+			Ok(TooShort)
+		} else {
+			match AuthStore.user!(user)? {
+				Missing => Err(NotFound)
+				Found(_) => {
+					hash = Password.hash!(given)
+					ended = Db.transaction!(
+						|| {
+							_ = AuthStore.keep_password!({ user: user, hash: hash, now: Time.now_millis!() })?
+							AuthStore.end_all!(user)
+						},
+					)?
+					Log.info!("auth: password changed", { user: user, sessions_ended: ended })
+					Ok(Changed)
+				}
+			}
+		}
+
+	## Whether `given` is user `user`'s password: for asking for it again before something that
+	## needs them (changing it, their address, deleting their account). `Bool.False` when they have
+	## none. A right one under an older hash has its hash made anew. As slow for a user with no
+	## password as for one with.
+	password_right! : Str, Str => Try(Bool, [DbErr(Str), BadRow(Str), ..others])
+	password_right! = |user, given| {
+		stored =
+			match AuthStore.password_of!(user)? {
+				Found(row) => row.hash
+				Missing => ""
+			}
+		match Password.check!(given, stored) {
+			Right => Ok(Bool.True)
+			Rehash => {
+				_ = AuthStore.keep_password!({ user: user, hash: Password.hash!(given), now: Time.now_millis!() })?
+				Ok(Bool.True)
+			}
+			Wrong => Ok(Bool.False)
+		}
+	}
+
+	## Whether user `user` has a password kept: a settings page asks for the current one only then.
+	has_password! : Str => Try(Bool, [DbErr(Str), BadRow(Str), ..others])
+	has_password! = |user|
+		match AuthStore.password_of!(user)? {
+			Found(_) => Ok(Bool.True)
+			Missing => Ok(Bool.False)
+		}
+
+	## Keeps `hash` as user `user`'s password as it is, for users brought from another system with
+	## their hashes: bcrypt (`$2a$`, `$2b$`, `$2y$`) or Argon2 in a PHC string. Their first right
+	## sign-in makes it Argon2id (`password_route!`, `password_right!`). Nothing checks `hash` here: one
+	## that can't be read signs no one in. `NotFound` for no such user.
+	password_hash! : Str, Str => Try({}, [NotFound, DbErr(Str), BadRow(Str), ..others])
+	password_hash! = |user, hash|
+		match AuthStore.user!(user)? {
+			Missing => Err(NotFound)
+			Found(_) => {
+				_ = AuthStore.keep_password!({ user: user, hash: hash, now: Time.now_millis!() })?
+				Ok({})
+			}
+		}
 
 	## The providers the app's sign-in page can offer, for its buttons: those whose client id is
 	## set, each with its label and where its button goes (add `?then=` to come back somewhere).
@@ -1330,6 +1416,43 @@ linked! = |settings, admit!, request| {
 		}
 	} else {
 		Server.redirect(Rules.failed(settings.sign_in, { code: "link", reason: "", email: "", then: "" }))
+	}
+}
+
+## `<at>/password`: an address and its password from the app's sign-in form (`email`, `password`,
+## `then`), signing in its user. A wrong one, an address with no password and an unknown address are
+## one answer, after one check each (`Password.check!` against `""` takes as long as a real one).
+passworded! : Auth.Settings, (Auth.Identity => Try(Str, Str)), Server.Request => Server.Response
+passworded! = |settings, admit!, request| {
+	body = Server.text_of(request)
+	then = Rules.query(body, "then")
+	given = Rules.query(body, "password")
+	typed = Rules.query(body, "email")
+	found =
+		match Rules.address(typed) {
+			Ok(email) => AuthStore.password_by_email!(email).map_ok(|row| (email, row))
+			Err(NotAnAddress) => Ok((typed, Missing))
+		}
+	wrong = || Server.redirect(Rules.failed(settings.sign_in, { code: "password", reason: "", email: typed, then: then }))
+	match found {
+		Ok((email, Found(row))) =>
+			match Password.check!(given, row.hash) {
+				Right => signed_in!(settings, admit!, { provider: "password", subject: row.user_id, email: email, name: "" }, then)
+				Rehash => {
+					match AuthStore.keep_password!({ user: row.user_id, hash: Password.hash!(given), now: Time.now_millis!() }) {
+						Ok(_) => {}
+						Err(DbErr(why)) => Log.error!("auth: a password's new hash couldn't be kept", { user: row.user_id, error: why })
+					}
+					signed_in!(settings, admit!, { provider: "password", subject: row.user_id, email: email, name: "" }, then)
+				}
+				Wrong => wrong()
+			}
+		Ok((_, Missing)) => {
+			_ = Password.check!(given, "")
+			wrong()
+		}
+		Err(DbErr(why)) => unavailable!(settings, why)
+		Err(BadRow(why)) => unavailable!(settings, why)
 	}
 }
 

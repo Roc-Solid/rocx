@@ -7,8 +7,8 @@ import pf.Router exposing [use_submission!]
 import auth.SignInError
 import ../../Generated/Api
 
-## Signing in: an address, and a link mailed to it; or a provider's button; or, under `--dev`, any
-## address at once. Plain forms and links, so it works before the page's JavaScript has loaded.
+## Signing in: an address and its password; or an address, and a link mailed to it; or a
+## provider's button; or, under `--dev`, any address at once. Plain forms and links, so it works before the page's JavaScript has loaded.
 meta = { title: "Sign in" }
 
 view! = |_| {
@@ -23,6 +23,14 @@ view! = |_| {
 		{if !problem.is_empty() {
 			<p role="alert">{problem}</p>
 		}}
+		<form method="post" action="/auth/password">
+			<input type="hidden" name="then" value={then} />
+			<label for="password-email">Email address</label>
+			<input id="password-email" name="email" type="email" required autocomplete="username" />
+			<label for="password">Password</label>
+			<input id="password" name="password" type="password" required autocomplete="current-password" />
+			<button type="submit">Sign in</button>
+		</form>
 		{match sending.result!() {
 			Ok(sent) => <p role="status">We sent a sign-in link to <strong>{sent.sent}</strong>.</p>
 			Err(_) =>

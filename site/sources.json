@@ -629,6 +629,7 @@
 		{ "name": "auth_example_middlewares", "file": "packages/auth/example/Middlewares.roc" },
 		{ "name": "auth_example_policy", "file": "packages/auth/example/Policy.roc" },
 		{ "name": "auth_example_signed_in", "file": "packages/auth/example/routes/(signed-in)/+middleware.roc" },
+		{ "name": "auth_example_password", "file": "packages/auth/example/routes/(signed-in)/password/+server.roc" },
 		{ "name": "auth_example_sign_in", "file": "packages/auth/example/routes/api/sign-in/+server.roc" },
 		{ "name": "auth_example_link", "file": "packages/auth/example/routes/api/sign-in/link/+server.roc" },
 		{ "name": "auth_example_link_page", "file": "packages/auth/example/routes/sign-in/link/+page.rocx" },

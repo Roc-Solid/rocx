@@ -14,7 +14,8 @@ Accounts := [].{
 	providers = [Auth.google, Auth.github]
 
 	## The sign-in steps that let someone in (packages/auth's `Steps`), for routes/auth/'s files: by a
-	## link, at a provider and back, the dev sign-in and a phone app's, each asking `admit!`.
+	## password, by a link, at a provider and back, the dev sign-in and a phone app's, each asking
+	## `admit!`.
 	steps : Auth.Steps
 	steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })
 

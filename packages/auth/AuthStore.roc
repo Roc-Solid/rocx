@@ -140,7 +140,7 @@ AuthStore := [].{
 
 	## Forgets user `id` (the app is deleting them): their sessions, and an admin's acting as them;
 	## mailed links on their way to their addresses; their identities, authenticator, recovery
-	## codes, sign-ins waiting for a code, phone apps' tickets and grants of roles; and their row. Rows of others that
+	## codes, sign-ins waiting for a code, phone apps' tickets, grants of roles and password; and their row. Rows of others that
 	## name them (who granted a role) stay, naming no one now. Run it in a transaction, so it goes
 	## all at once (`Auth.forget!` does).
 	forget_user! : Str => Try({}, [DbErr(Str), ..others])
@@ -154,9 +154,22 @@ AuthStore := [].{
 		_ = Db.run!("delete from auth_recovery_codes where user_id = $1", [Text(id)])?
 		_ = Db.run!("delete from auth_two_factor where user_id = $1", [Text(id)])?
 		_ = Db.run!("delete from auth_roles where user_id = $1", [Text(id)])?
+		_ = Db.run!("delete from auth_passwords where user_id = $1", [Text(id)])?
 		_ = Db.run!("delete from auth_users where id = $1", [Text(id)])?
 		Ok({})
 	}
+
+	## The password hash kept for user `id`, if any.
+	password_of! : Str => Try([Found({ hash : Str }), Missing], [DbErr(Str), BadRow(Str), ..others])
+	password_of! = |id| Db.maybe!("select hash from auth_passwords where user_id = $1", [Text(id)])
+
+	## The user with address `email` and the password hash kept for them, if both are.
+	password_by_email! : Str => Try([Found({ user_id : Str, hash : Str }), Missing], [DbErr(Str), BadRow(Str), ..others])
+	password_by_email! = |email| Db.maybe!("select p.user_id, p.hash from auth_passwords p join auth_users u on u.id = p.user_id where u.email = $1", [Text(email)])
+
+	## Keeps `hash` as user `user`'s password, in place of one kept before.
+	keep_password! : { user : Str, hash : Str, now : I64 } => Try(U64, [DbErr(Str), ..others])
+	keep_password! = |kept| Db.run!("insert into auth_passwords (user_id, hash, changed_at) values ($1, $2, $3) on conflict (user_id) do update set hash = excluded.hash, changed_at = excluded.changed_at", [Text(kept.user), Text(kept.hash), Int(kept.now)])
 
 	## The user an identity (`provider`, `subject`) signed in as before, if it has.
 	known! : Str, Str => Try([Known(Str), New], [DbErr(Str), BadRow(Str), ..others])

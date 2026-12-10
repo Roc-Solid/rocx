@@ -128,6 +128,12 @@ view! = |_|
 				user, and their primary verified address).
 			</p>
 			<p>
+				<strong>By a password.</strong> Your sign-in form posts <code>email</code>, <code>password</code> and
+				<code>then</code> to <code>/auth/password</code>. The user with that address signs in if the password
+				is the one kept for them (<a href="#passwords">passwords</a>); anything else goes back to your sign-in
+				page with <code>?error=password</code>.
+			</p>
+			<p>
 				<strong>Under <code>--dev</code>.</strong> <code>POST /auth/dev</code> with any <code>email</code> signs
 				it in at once, with no mail. Without <code>--dev</code> the route answers 404, as if there were no
 				such route; <code>{"Auth.dev_sign_in!()"}</code> tells your sign-in page whether it is open. It is
@@ -135,7 +141,7 @@ view! = |_|
 			</p>
 			<p>
 				<strong>Your own way.</strong> <code>{"Auth.sign_in!(answer, user)"}</code> starts a session for a user
-				you chose yourself (a password you checked, a person picked from a list) and sets its cookie. An app
+				you chose yourself (a person picked from a list, say) and sets its cookie. An app
 				may sign people in this way alone, with no link or provider routes.
 			</p>
 			<p>
@@ -143,6 +149,32 @@ view! = |_|
 				recorded as the user's, a session starts, and the browser goes on, with the session cookie, to
 				where it was going (<code>then</code>). That is always a path on your site, or <code>home</code>: a
 				link or a provider can't send anyone to another site.
+			</p>
+
+			<Heading id="passwords">Passwords</Heading>
+			<p>
+				A user may have a password, kept as a hash the server's host makes
+				(<a href={"${Paths.platform_crypto}#passwords"}>the platform's <code>Password</code></a>: Argon2id
+				with OWASP's settings). <code>{"Auth.password!(user, password)"}</code> sets it or changes it:
+				<code>Changed</code>, or <code>TooShort</code> under eight characters (no rules about which). It ends
+				every session of theirs, since a changed password should lock out whoever knew the old one; answer
+				with <code>{"Auth.switch!(request, answer, user)"}</code> to keep the browser that changed it signed
+				in.
+			</p>
+			<Code title={Sources.auth_example_password.file} source={Sources.auth_example_password.rocx} />
+			<p>
+				<code>{"Auth.password_right!(user, password)"}</code> asks for it again before something that needs the
+				person themselves (changing it, their address); <code>{"Auth.has_password!(user)"}</code> says whether
+				there is one to ask for. Signing in by it is <code>{"steps.password_route!"}</code>
+				(<a href="#routes">the routes</a>), through <code>admit!</code> as the identity
+				<code>password</code>, and with two-factor sign-in on, the code page after it.
+			</p>
+			<p>
+				<strong>Users from another system.</strong> <code>{"Auth.password_hash!(user, hash)"}</code> keeps a
+				hash as it was: bcrypt (<code>$2a$</code>, <code>$2b$</code>, <code>$2y$</code>, as Devise, Laravel,
+				Django's bcrypt hasher and ASP.NET's BCrypt.Net keep them) or Argon2. A user signs in with the password
+				they had, and that sign-in keeps it anew as Argon2id, so the old hashes go as people come back. Make the
+				user first (<code>{"Auth.user_with_address!(email)"}</code>), then keep their hash.
 			</p>
 
 			<Heading id="admit">Who gets in</Heading>
@@ -668,6 +700,7 @@ view! = |_|
 				<table>
 					<thead><tr><th><code>error</code></th><th>Means</th></tr></thead>
 					<tbody>
+						<tr><td><code>password</code></td><td>that address and password don't go together: no such address, no password kept for it, or a wrong one (one answer for all three); <code>{"&email="}</code> is the address typed</td></tr>
 						<tr><td><code>link</code></td><td>the link has been used, has expired, or isn't one (an expired one still says where it was going)</td></tr>
 						<tr><td><code>refused</code></td><td><code>admit!</code> said no; <code>{"&reason="}</code> is what it said, <code>{"&email="}</code> the address it turned away</td></tr>
 						<tr><td><code>provider</code></td><td>the provider refused, couldn't be reached, or isn't set up, or a phone's ID token didn't pass; <code>{"&reason="}</code> says which</td></tr>
@@ -718,8 +751,8 @@ view! = |_|
 				<code>at</code> is where your route files are: the plugin makes its links (a mailed link's URL) and a
 				provider's redirect URI with it. It doesn't move the routes; the files' folder does. Keep
 				<code>providers</code> in a module the provider routes import too (<code>Accounts.providers</code>), so
-				both see one list. An app that checks a password of its own, or lets people pick who they are, has no
-				route for a link, a provider or the dev sign-in, so nobody signs in that way: it starts sessions with
+				both see one list. An app that lets people pick who they are has no route for a password, a link, a
+				provider or the dev sign-in, so nobody signs in that way: it starts sessions with
 				<code>Auth.sign_in!</code> and uses the rest (the middleware, signing out, the sessions' table).
 			</p>
 
@@ -733,7 +766,7 @@ view! = |_|
 			</p>
 			<Code
 				title="the handlers"
-				source={"Auth.Steps := { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) }\nAuth.steps : { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) } -> Auth.Steps\n\nsteps.provider_route! : Server.Request, Str => Server.Response\nsteps.callback_route! : Server.Request, Str => Server.Response\nsteps.link_route! : Server.Request => Server.Response\nsteps.dev_route! : Server.Request => Server.Response\nsteps.app_route! : Server.Request, Str => Server.Response\n\nAuth.code_route! : Server.Request => Server.Response\nAuth.sign_out_route! : Server.Request => Server.Response"}
+				source={"Auth.Steps := { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) }\nAuth.steps : { providers : List(Auth.Provider), admit! : Auth.Identity => Try(Str, Str) } -> Auth.Steps\n\nsteps.provider_route! : Server.Request, Str => Server.Response\nsteps.callback_route! : Server.Request, Str => Server.Response\nsteps.link_route! : Server.Request => Server.Response\nsteps.password_route! : Server.Request => Server.Response\nsteps.dev_route! : Server.Request => Server.Response\nsteps.app_route! : Server.Request, Str => Server.Response\n\nAuth.code_route! : Server.Request => Server.Response\nAuth.sign_out_route! : Server.Request => Server.Response"}
 				numbers={Bool.False}
 			/>
 			<TableWrap>
@@ -741,6 +774,7 @@ view! = |_|
 					<thead><tr><th>Route file and its call</th><th>Answers</th></tr></thead>
 					<tbody>
 						<tr><td><code>routes/auth/link/+server.roc</code>: <code>{"Accounts.steps.link_route!(request)"}</code></td><td><code>{"GET /auth/link?token=…"}</code>, <code>POST /auth/link</code> (<code>token</code>): uses a mailed link: signed in, on to where it was going</td></tr>
+						<tr><td><code>routes/auth/password/+server.roc</code>: <code>{"Accounts.steps.password_route!(request)"}</code></td><td><code>POST /auth/password</code> (<code>email</code>, <code>password</code>, <code>then</code>): that address's user signed in, on to <code>then</code>; else <code>?error=password</code>, as slowly for an unknown address as for a known one</td></tr>
 						<tr><td><code>routes/auth/[provider]/+server.roc</code>: <code>{"Accounts.steps.provider_route!(request, params.provider)"}</code></td><td><code>{"GET /auth/<provider>?then=…"}</code>: off to the provider (404 for a name the list hasn't)</td></tr>
 						<tr><td><code>routes/auth/[provider]/callback/+server.roc</code>: <code>{"Accounts.steps.callback_route!(request, params.provider)"}</code></td><td><code>{"GET /auth/<provider>/callback"}</code>: back from it: signed in, on to <code>then</code></td></tr>
 						<tr><td><code>routes/auth/sign-out/+server.roc</code>: <code>{"Auth.sign_out_route!(request)"}</code></td><td><code>POST /auth/sign-out</code> (<code>then</code>): the session ended, its cookie gone, on to <code>then</code> (else <code>home</code>)</td></tr>
@@ -764,7 +798,7 @@ view! = |_|
 					<thead><tr><th>Function</th><th>Does</th></tr></thead>
 					<tbody>
 						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>the plugin: its tables, its settings, and the interval that writes who was seen (<code>Process</code>; no routes)</td></tr>
-						<tr><td><code>{"steps : { providers, admit! } -> Steps"}</code></td><td>your sign-in steps, made once; its methods <code>provider_route!</code>, <code>callback_route!</code>, <code>link_route!</code>, <code>dev_route!</code> and <code>app_route!</code> are for your route files (<a href="#routes">the routes</a>)</td></tr>
+						<tr><td><code>{"steps : { providers, admit! } -> Steps"}</code></td><td>your sign-in steps, made once; its methods <code>provider_route!</code>, <code>callback_route!</code>, <code>link_route!</code>, <code>password_route!</code>, <code>dev_route!</code> and <code>app_route!</code> are for your route files (<a href="#routes">the routes</a>)</td></tr>
 						<tr><td><code>code_route!</code>, <code>sign_out_route!</code></td><td>the steps that need nothing of yours, for your route files</td></tr>
 						<tr><td><code>{"back_to_app : () -> Middleware(context, context)"}</code></td><td>a phone app's browser tab sent back to it, for the root folder's middleware (<a href="#phone">phone apps</a>)</td></tr>
 						<tr><td><code>{"link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..])"}</code></td><td>a sign-in link for an address, going on to <code>then</code>: the URL to mail</td></tr>
@@ -785,6 +819,9 @@ view! = |_|
 						<tr><td><code>{"user_for! : Identity => Try(Str, [NoAddress, AddressTaken, DbErr(Str), BadRow(Str), ..])"}</code></td><td>for <code>admit!</code>: the id of the identity's user, made if there is none, or a sign-in refused (<a href="#users">users</a>)</td></tr>
 						<tr><td><code>{"user! : Str => Try(User, [NotFound, ..])"}</code>, <code>{"user_by_email! : Str => Try(User, [NotFound, ..])"}</code></td><td>a user, by id or by address</td></tr>
 						<tr><td><code>{"user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..])"}</code></td><td>the user with an address, made if there is none: someone named before they sign in</td></tr>
+						<tr><td><code>{"password! : Str, Str => Try([Changed, TooShort], [NotFound, DbErr(Str), BadRow(Str), ..])"}</code></td><td>a user's password set or changed, every session of theirs ended (<a href="#passwords">passwords</a>)</td></tr>
+						<tr><td><code>{"password_right! : Str, Str => Try(Bool, …)"}</code>, <code>{"has_password! : Str => Try(Bool, …)"}</code></td><td>whether a password is a user's (asked again before a change); whether they have one</td></tr>
+						<tr><td><code>{"password_hash! : Str, Str => Try({}, [NotFound, DbErr(Str), BadRow(Str), ..])"}</code></td><td>a hash from another system kept as it is (bcrypt, Argon2), made Argon2id at its first sign-in</td></tr>
 						<tr><td><code>{"forget! : Str => Try({}, [DbErr(Str), ..])"}</code></td><td>everything the package keeps for a user, deleted</td></tr>
 						<tr><td><code>{"providers! : () => List({ name, label, path })"}</code></td><td>the providers set up, for the sign-in page's buttons</td></tr>
 						<tr><td><code>{"dev_sign_in! : () => Bool"}</code></td><td>whether <code>POST /auth/dev</code> is open (<code>--dev</code>)</td></tr>
@@ -840,8 +877,8 @@ view! = |_|
 			<p>
 				The plugin's migrations (<code>auth/0001_auth</code>, <code>auth/0002_impersonation</code>,
 				<code>auth/0003_two_factor</code>, <code>auth/0004_two_factor_misses</code>,
-				<code>auth/0005_roles</code>, <code>auth/0006_users</code>, <code>auth/0007_handoffs</code> and
-				<code>auth/0008_seen</code>) make its tables, the same on SQLite and Postgres. Times are
+				<code>auth/0005_roles</code>, <code>auth/0006_users</code>, <code>auth/0007_handoffs</code>,
+				<code>auth/0008_seen</code> and <code>auth/0009_passwords</code>) make its tables, the same on SQLite and Postgres. Times are
 				milliseconds, given by the package. Everything else about a person is yours, in your tables, by
 				their id.
 			</p>
@@ -857,6 +894,7 @@ view! = |_|
 						<tr><td><code>auth_waiting</code></td><td>sign-ins waiting for a code: <code>id</code> (the token's hash), <code>user_id</code>, <code>return_to</code>, <code>attempts</code>, <code>expires_at</code></td></tr>
 						<tr><td><code>auth_roles</code></td><td>every grant, past ones too: <code>id</code>, <code>user_id</code>, <code>role</code> and <code>via</code> (your tags, as JSON), <code>granted_by</code>, <code>granted_at</code>, <code>ends_at</code> (null: for good), <code>note</code>, <code>closed_at</code> (null on the one open grant for a user, role and reason: a unique index), <code>revoked_by</code> (null unless revoked)</td></tr>
 						<tr><td><code>auth_users</code></td><td><a href="#users">your users</a>: <code>id</code> (a version 7 UUID, or an id the app had before), <code>email</code> (lower-cased, unique), <code>created_at</code>, <code>last_signed_in_at</code> and <code>last_seen_at</code> (null: never; when <code>0008_seen</code> was applied, each user's newest session said both)</td></tr>
+						<tr><td><code>auth_passwords</code></td><td><a href="#passwords">passwords</a>: <code>user_id</code> (one each at most), <code>hash</code> (a PHC string, or a hash brought from another system), <code>changed_at</code></td></tr>
 						<tr><td><code>auth_handoffs</code></td><td><a href="#phone">phone apps'</a> tickets: <code>id</code> (the ticket's hash), <code>kind</code> (<code>transfer</code> or <code>return</code>), <code>user_id</code> (null: no one), <code>challenge</code> (PKCE's), <code>return_to</code>, <code>expires_at</code></td></tr>
 					</tbody>
 				</table>
@@ -910,20 +948,25 @@ view! = |_|
 					get past the count. Whoever holds a user's first factor can keep them waiting that way; they
 					couldn't sign in as them anyway.
 				</li>
+				<li>
+					A password is kept only as its hash (Argon2id, 19 MiB and two passes, a new salt each time), never
+					logged. A sign-in for an address nobody has, or whose user has no password, checks against nothing
+					for as long as a real check takes, and answers as a wrong password does, so neither the answer nor
+					its time says which addresses have accounts.
+				</li>
 			</ul>
 			<Note>
 				Rate limits are yours: put a <a href={Paths.ecosystem_guard}>rate limit</a> on your sign-in endpoint,
 				per address and per client (<code>Guard.rate_limit</code>, in its directory's
-				<code>+middleware.roc</code>), so nobody can mail an address a hundred links. The app
+				<code>+middleware.roc</code>), so nobody can mail an address a hundred links or guess a password a thousand times. The app
 				<code>rocx new</code> makes has them: 5 a minute from each client, 5 an hour to each address.
 			</Note>
 
 			<Heading id="status">Status</Heading>
 			<p>
-				Everything above is built and tested. Passwords come next: they need a slow hash (Argon2) that the
-				server's host will compute. Passkeys come later: they need the host to verify a P-256 signature,
-				which it can make but not yet check. Finding a provider's endpoints from its issuer (OpenID Connect's
-				discovery) isn't built either. All three are in the package's <code>PROPOSALS.md</code>.
+				Everything above is built and tested. Passkeys come later: they need the host to verify a P-256
+				signature, which it can make but not yet check. Finding a provider's endpoints from its issuer
+				(OpenID Connect's discovery) isn't built either. Both are in the package's <code>PROPOSALS.md</code>.
 			</p>
 		</NoHydration>
 	</>

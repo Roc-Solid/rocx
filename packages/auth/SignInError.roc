@@ -7,6 +7,8 @@ SignInError := [].{
 
 	## The sentence for a sign-in page's query (`error=refused&reason=…`); "" when there is none:
 	## - `link`: the link has been used or has expired;
+	## - `password`: that address and password don't go together (no such address, no password, or
+	##   a wrong one: one answer for all three);
 	## - `refused`: what `admit!` said (its `reason`);
 	## - `provider`: the provider refused, couldn't be reached, or isn't set up (its `reason`);
 	## - `state`: back from a provider too late, or in another browser;
@@ -25,6 +27,7 @@ SignInError := [].{
 		match SignInError.field(query, "error") {
 			"" => ""
 			"link" => "That sign-in link has been used or has expired. Ask for another."
+			"password" => "That email address and password don't match."
 			"refused" => if (reason.is_empty()) "You can't sign in here." else reason
 			"provider" => if (reason.is_empty()) "Signing in there didn't work." else "Signing in there didn't work: ${reason}"
 			"state" => "That sign-in took too long, or came from another browser. Try again."
@@ -50,6 +53,7 @@ SignInError := [].{
 expect SignInError.message("error=refused&reason=Not%20on%20the%20list&email=a%40b.c") == "Not on the list"
 expect SignInError.message("error=link&then=%2Fnotes") == "That sign-in link has been used or has expired. Ask for another."
 expect SignInError.message("error=provider&reason=access_denied") == "Signing in there didn't work: access_denied"
+expect SignInError.message("error=password&email=a%40b.c") == "That email address and password don't match."
 expect SignInError.message("error=unavailable") == "Signing in didn't work just now. Try again in a minute."
 expect SignInError.message("then=%2F") == ""
 expect SignInError.message("error=code&then=%2Fnotes").starts_with("That code didn't work.")

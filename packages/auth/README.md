@@ -1,7 +1,7 @@
 # auth
 
-Sign-in for Roc Solid apps, as a plugin (D-072): by a link mailed to an address, or at a provider
-(Google, GitHub, any OpenID Connect one), and for those who turn it on, a code from an authenticator
+Sign-in for Roc Solid apps, as a plugin (D-072): by a password (D-261), by a link mailed to an
+address, or at a provider (Google, GitHub, any OpenID Connect one), and for those who turn it on, a code from an authenticator
 app after that (two-factor sign-in, D-081). The package keeps the app's users (D-134), an id and an
 address each, and what each holds, and why (`Roles`, D-127). Sessions are kept in the app's
 database (Postgres, SQLite or Turso), as their token's hash, and middleware hands the signed-in
@@ -10,7 +10,7 @@ routes of its own: its steps are handlers the app's route files call (D-116), an
 `admit!`, given once to its `Auth.Steps`, says who gets in.
 
 The docs site's [Auth page](https://roc-solid.github.io/ecosystem/auth) is the reference: the
-example app file by file, how signing in goes, users, sessions and the middleware, impersonation,
+example app file by file, how signing in goes, passwords, users, sessions and the middleware, impersonation,
 roles and what a user may do, two-factor sign-in, providers, phone apps, what a failed sign-in
 says, the plugin's options, the routes, the API, the tables and safety.
 
@@ -63,13 +63,21 @@ Write the files for the steps the app uses:
 - `routes/auth/[provider]/+server.roc`: `respond! = |{ request, params, .. }| Accounts.steps.provider_route!(request, params.provider)`
 - `routes/auth/[provider]/callback/+server.roc`: `respond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)`
 - `routes/auth/link/+server.roc`: `respond! = |{ request, .. }| Accounts.steps.link_route!(request)`
+- `routes/auth/password/+server.roc`: `respond! = |{ request, .. }| Accounts.steps.password_route!(request)`
 - `routes/auth/dev/+server.roc`: `respond! = |{ request, .. }| Accounts.steps.dev_route!(request)`
 - `routes/auth/app/[step]/+server.roc`: `respond! = |{ request, params, .. }| Accounts.steps.app_route!(request, params.step)`
 - `routes/auth/code/+server.roc`: `respond! = |{ request, .. }| Auth.code_route!(request)`
 - `routes/auth/sign-out/+server.roc`: `respond! = |{ request, .. }| Auth.sign_out_route!(request)`
 
-An app that signs people in its own way (a password, as examples/plate) has no `Steps`: it calls
-`sign_in!`, and only `Auth.sign_out_route!` for signing out.
+An app that signs people in its own way (a person picked, or examples/plate's one password for the
+whole diary) has no `Steps`: it calls `sign_in!`, and only `Auth.sign_out_route!` for signing out.
+
+Passwords are kept as Argon2id by the server's host (the platform's `Password`, D-260).
+`Auth.password!(user, password)` sets or changes one (`Changed`, or `TooShort` under eight
+characters) and ends the user's sessions; `password_route!` signs in by one, through `admit!`, as
+slowly for an unknown address as for a known one. Users brought from another system keep their
+bcrypt hashes (`password_hash!`), each made Argon2id at its first sign-in. Put a rate limit on
+`routes/auth/password/` (packages/guard).
 
 The routes that need a signed-in user are in a folder (a group, `(members)/`, adds nothing to their
 paths) whose `+middleware.roc` is `middleware = Middlewares.signed_in`, with
@@ -81,7 +89,7 @@ For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app()`.
 | Function | Does |
 | --- | --- |
 | `plugin : Options -> Plugin.Value(context)` | the plugin: its tables, its settings, and the interval that writes who was seen (`Process`; no routes, D-116) |
-| `steps : { providers, admit! } -> Steps` | the app's sign-in steps, whose methods `provider_route!`, `callback_route!`, `link_route!`, `dev_route!` and `app_route!` its route files call ([The routes](https://roc-solid.github.io/ecosystem/auth#routes)) |
+| `steps : { providers, admit! } -> Steps` | the app's sign-in steps, whose methods `provider_route!`, `callback_route!`, `link_route!`, `password_route!`, `dev_route!` and `app_route!` its route files call ([The routes](https://roc-solid.github.io/ecosystem/auth#routes)) |
 | `code_route!`, `sign_out_route!` | the steps that need nothing of the app's, for its route files |
 | `back_to_app : () -> Middleware(context, context)` | a phone app's browser tab sent back to it, for the root folder's middleware ([Phone apps](https://roc-solid.github.io/ecosystem/auth#phone)) |
 | `link! : Str, Str => Try([Link(Str), NotAnAddress], [DbErr(Str), ..])` | a sign-in link for an address, going on to `then`: `Link(url)`, the URL to mail |
@@ -102,6 +110,9 @@ For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app()`.
 | `user_for! : Identity => Try(Str, [NoAddress, AddressTaken, DbErr(Str), BadRow(Str), ..])` | for `admit!`: the id of the identity's user, made if there is none; `NoAddress` or `AddressTaken` when it can keep no user for the sign-in, which `admit!` refuses (the log says why) ([Users](https://roc-solid.github.io/ecosystem/auth#users)) |
 | `user! : Str => Try(User, [NotFound, ..])`, `user_by_email! : Str => Try(User, [NotFound, ..])` | a user, by id or by address |
 | `user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..])` | the user with an address, made if there is none: someone named before they sign in |
+| `password! : Str, Str => Try([Changed, TooShort], [NotFound, DbErr(Str), BadRow(Str), ..])` | a user's password set or changed (Argon2id), every session of theirs ended |
+| `password_right! : Str, Str => Try(Bool, …)`, `has_password! : Str => Try(Bool, …)` | whether a password is a user's (asked again before a change), whether they have one |
+| `password_hash! : Str, Str => Try({}, [NotFound, DbErr(Str), BadRow(Str), ..])` | a hash from another system kept as it is (bcrypt, Argon2), made Argon2id at its first sign-in |
 | `forget! : Str => Try({}, [DbErr(Str), ..])` | everything the package keeps for a user, deleted |
 | `providers! : () => List({ name, label, path })` | the providers set up, for the sign-in page's buttons |
 | `dev_sign_in! : () => Bool` | whether `POST /auth/dev` is open (`--dev`) |

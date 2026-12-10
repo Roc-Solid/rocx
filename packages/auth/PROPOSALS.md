@@ -1,18 +1,15 @@
 # packages/auth: what comes next
 
 What isn't built, each with what it needs. The user chose the order (2026-11-24): links and
-providers first, passwords next, passkeys later. Two-factor sign-in with an authenticator app came
-in between (D-081, 2026-11-25).
+providers first, passwords next (built, D-261), passkeys later. Two-factor sign-in with an
+authenticator app came in between (D-081, 2026-11-25).
 
 ## 1. Passwords
 
-Not built in the package yet. The primitive is the server platform's `Password` (D-260):
-`hash!(password)` makes an Argon2id hash (OWASP's settings, a PHC string), and `check!(password,
-hash)` answers `Right`, `Rehash` (right, under bcrypt or older Argon2 settings: store a new hash) or
-`Wrong`, as slowly for `""` (an address nobody has) as for a real hash. With it, the package adds
-`Auth.password!` (set or change one, signing out everywhere else) and a `POST /auth/password` that
-checks an address and a password, a refusal the same whether the address is known or not, a hash
-kept anew on `Rehash`, and the guard's rate limit named on the docs site's Auth page ("Safety").
+Built (D-261, on the platform's `Password`, D-260): `password!`, `password_right!`,
+`has_password!`, `password_hash!` and `password_route!`. Left: a reset by mail (a link that lets
+its holder set a new password, which `link!` and `password!` could make in an app's own route
+today), and telling a user by mail that their password changed.
 
 ## 2. Passkeys (WebAuthn)
 

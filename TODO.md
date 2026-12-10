@@ -73,9 +73,8 @@ and what is parked, with why.
 - **packages/flags:** a question in its `PROPOSALS.md`: which variable names the environment.
 - **packages/auth:** two-factor sign-in's next steps (D-081), in its `PROPOSALS.md` §5: a user's
   wrong codes counted across sign-ins (today five a sign-in, and a provider's sign-in can start
-  again uncounted), trusting a browser for a while, a session that says it passed a code. Passwords
-  (§1: `Auth.password!` and the sign-in, on the platform's `Password`, D-260) and passkeys (§2) wait
-  there too.
+  again uncounted), trusting a browser for a while, a session that says it passed a code. A password
+  reset by mail (§1) and passkeys (§2) wait there too.
 - **packages/presence:** the questions at the end of its `PROPOSALS.md` (a room by the page's path,
   the timeout).
 - **packages/stripe (D-082):** the question at the end of its `PROPOSALS.md` (`rocx new` offering

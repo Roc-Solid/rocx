@@ -391,7 +391,10 @@ Accounts.admit! })` in `Accounts`, and each file under `routes/auth/` calls one 
 (`Accounts.steps.callback_route!(request, params.provider)`), or `Auth.code_route!` and
 `Auth.sign_out_route!`. What a person's input decides is a call's answer, a tag to match: `match
 Auth.two_factor_confirm!(user, code)? { Confirmed(codes) => … WrongCode => … }`; its error is the
-database's, which a handler `?`s.
+database's, which a handler `?`s. Passwords are the package's too (`routes/auth/password/` calls
+`Accounts.steps.password_route!`; `Auth.password!(user, password)` sets one, `Changed` or
+`TooShort`): never hash or compare a password yourself, and never keep one anywhere but through
+`Auth.password!` (users brought along keep their bcrypt hash: `Auth.password_hash!`).
 
 An app whose people connect AI apps or tools to it issues their tokens with packages/oauth
 (`OAuth.plugin({ resource: "/mcp" })`): its route files call `OAuth.metadata_route!`,

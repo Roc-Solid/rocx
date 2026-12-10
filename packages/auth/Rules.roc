@@ -401,6 +401,15 @@ Rules := [].{
 	## `provider`, `&reason=`), whose address it was when it is known (`&email=`: `admit!` turned it
 	## away), and where they were going (`&then=`); or the code page, after a wrong code
 	## (`?error=code`).
+	## Whether a password is long enough to keep: at least `password_min` characters (NIST SP
+	## 800-63B's minimum; no rules about which characters). Characters, not bytes: `ż` is one.
+	long_enough : Str -> Bool
+	long_enough = |password| password.to_utf8().count_if(|byte| byte.bitwise_and(0xC0) != 0x80) >= Rules.password_min
+
+	## The fewest characters a password may have.
+	password_min : U64
+	password_min = 8
+
 	failed : Str, { code : Str, reason : Str, email : Str, then : Str } -> Str
 	failed = |sign_in, why| {
 		given = [{ name: "error", value: why.code }, { name: "reason", value: why.reason }, { name: "email", value: why.email }].keep_if(|param| !param.value.is_empty())
@@ -576,3 +585,9 @@ expect Rules.github("{\"login\":\"ada\"}", "[]").is_err()
 expect Rules.tokens("{\"access_token\":\"a\",\"id_token\":\"i\",\"token_type\":\"bearer\"}") == Ok({ access: "a", id: "i" })
 expect Rules.tokens("{\"access_token\":\"a\"}") == Ok({ access: "a", id: "" })
 expect Rules.tokens("{\"error\":\"bad_verification_code\"}") == Err("the provider refused the code: bad_verification_code")
+
+expect Rules.long_enough("12345678")
+expect !Rules.long_enough("1234567")
+expect !Rules.long_enough("")
+expect !Rules.long_enough("zażółć")
+expect Rules.long_enough("zażółćgę")
