@@ -24,11 +24,10 @@ and what is parked, with why.
   `routes/consent/+server.roc` becomes a module named `ConsentServer`, and an app that imports
   `consent.ConsentServer` there gets "the type ConsentServer is being redeclared". A bug in rocx's
   route naming, not in Roc. packages/consent's README says to put its route elsewhere for now.
-- **`<textarea value={x}>` renders empty from the server**: the server writes `value` as an
-  attribute, which a textarea's HTML ignores (its text is its content, RCDATA), and hydrating
-  keeps the server's empty field. The playground puts its text in as content
-  (`<textarea>{text}</textarea>`, site/Ui/PlaygroundView.rocx). The transpiler could refuse
-  `value=` on a textarea and say to write the text inside, or the render write it as content.
+- **A `<pre>` or `<listing>` whose text starts with a newline doesn't hydrate**: the HTML parser
+  drops a newline just after their start tag, as after `<textarea>`'s, so the server's text is one
+  newline short of the engine's. The server (`engine/src/server.rs`'s `write`) and `Html.to_str`
+  could write one more, as they do for a textarea (D-244).
 
 ## Waiting on the maintainer's decision
 

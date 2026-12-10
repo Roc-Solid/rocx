@@ -1625,6 +1625,8 @@ While rendering:
   leaves it as it is. A handler inside one is refused (500), since it would never run.
 - Inside `<title>` and `<textarea>` (RCDATA, which the HTML parser reads as text), holes are
   written without their comments, which would show. The browser binds them to the element's text.
+  A `<textarea>`'s `value` is written as its text (the parser reads no `value` attribute on one),
+  escaped, with a newline more where it starts with one (D-244).
 - `<HttpStatusCode code={404} />` sets the answer's status (`Host.status!`). `<Navigate href>`
   makes the answer a 303 to `href`.
 - A name markup can't have is never written (D-079): a tag that isn't an ASCII letter then

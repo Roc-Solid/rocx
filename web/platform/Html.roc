@@ -1280,11 +1280,11 @@ static_str = |node, quiet|
 		Void(tag, _) if !written(tag, []) => ""
 		Element(tag, attrs, children) => {
 			open = "<${tag}${static_attributes(tag, unfilled(tag, attrs))}>"
-			if (void_elements.contains(tag)) open else "${open}${static_nodes(children, quiet)}</${tag}>"
+			if (void_elements.contains(tag)) open else "${open}${static_content(tag, attrs, children, quiet)}</${tag}>"
 		}
 		Void(tag, attrs) => {
 			open = "<${tag}${static_attributes(tag, unfilled(tag, attrs))}>"
-			if (void_elements.contains(tag)) open else "${open}</${tag}>"
+			if (void_elements.contains(tag)) open else "${open}${static_content(tag, attrs, [], quiet)}</${tag}>"
 		}
 		Text(content) => escape(content)
 		Raw(content) => content
@@ -1306,6 +1306,41 @@ static_str = |node, quiet|
 marked : Str, Str, Bool -> Str
 marked = |label, inner, quiet| if (quiet) inner else "<!--${label}-->${inner}<!--/${label}-->"
 
+## An element's content, as `Html.to_str` renders it: its children; a `<textarea>`'s value
+## (`value={…}`, which is its text in markup: the parser reads no `value` attribute on one), else
+## its children, a newline first where it starts with one (the parser drops the newline just after
+## `<textarea>`), as the server's renderer writes it.
+static_content : Str, List(Html.Attr), List(Html), Bool -> Str
+static_content = |tag, attrs, children, quiet|
+	if tag == "textarea" {
+		text =
+			match textarea_value(attrs) {
+				Ok(value) => escape(value)
+				Err(NoValue) => static_nodes(children, quiet)
+			}
+		if (text.starts_with("\n")) "\n${text}" else text
+	} else {
+		static_nodes(children, quiet)
+	}
+
+## A `<textarea>`'s `value` written in its attributes, the last one, as a static one's.
+textarea_value : List(Html.Attr) -> Try(Str, [NoValue])
+textarea_value = |attrs| {
+	given = attrs.keep_oks(
+		|attribute|
+			match attribute {
+				Value("value", value) => Ok(value)
+				Literal("value", value) => Ok(value)
+				Optional("value", value) if !value.is_empty() => Ok(value)
+				_ => Err(NoValue)
+			},
+	)
+	match given.last() {
+		Ok(value) => Ok(value)
+		Err(_) => Err(NoValue)
+	}
+}
+
 ## Static parts, as `Html.to_str` renders them.
 static_nodes : List(Html), Bool -> Str
 static_nodes = |parts, quiet| parts.fold("", |out, part| out.concat(static_str(part, quiet)))
@@ -1324,6 +1359,10 @@ static_attributes = |tag, attrs| {
 				Optional(name, _) if !plain_name(name, Bool.True) => state
 				Flag(name, _) if !plain_name(name, Bool.True) => state
 				Literal(name, _) if !plain_name(name, Bool.True) => state
+				# A <textarea>'s value is its content (`static_content`).
+				Value("value", _) if tag == "textarea" => state
+				Literal("value", _) if tag == "textarea" => state
+				Optional("value", _) if tag == "textarea" => state
 				Value("class", value) => { ..state, classes: state.classes.append(value) }
 				Literal("class", value) => { ..state, classes: state.classes.append(value) }
 				Value("style", value) => { ..state, styles: state.styles.append(value) }
@@ -1396,6 +1435,7 @@ plain_name = |name, attribute| {
 
 expect plain_name("custom-element", Bool.False) and plain_name("linearGradient", Bool.False) and !plain_name("img src=x", Bool.False) and !plain_name("a_b", Bool.False) and !plain_name("", Bool.False)
 expect plain_name("data-id", Bool.True) and plain_name("xml:lang", Bool.True) and plain_name("viewBox", Bool.True) and !plain_name("onclick", Bool.True) and !plain_name("ONLOAD", Bool.True) and !plain_name("a\"b", Bool.True) and !plain_name("x y", Bool.True) and !plain_name("_x", Bool.True)
+expect Html.to_str(Html.element("form", [], [Html.element("textarea", [Html.attr_literal("name", "note"), Html.attr("value", "\nA <note> & more")], [Html.text("left out")]), Html.element("textarea", [], [Html.text("written")])])) == "<form><textarea name=\"note\">\n\nA &lt;note&gt; &amp; more</textarea><textarea>written</textarea></form>"
 expect Html.to_str(Html.element("p", [Html.attr("onclick", "go()"), Html.attr("x onmouseover", "y"), Html.attr("onfocus", Bool.True), Html.attr("data-ok", "1")], [Html.element("img src=x", [], []), Html.element("script", [], [Html.text("go()")]), Html.element("script", [], [Html.source_text("go()")])])) == "<p data-ok=\"1\"><script>go()</script></p>"
 
 ## Text as HTML: `<`, `>`, `&` and quotes as entities.

@@ -86,7 +86,7 @@ pub fn options_of(dom: &Dom, select: NodeId) -> Vec<NodeId> {
 
 /// What a field holds now, as a form sends it: what was typed or chosen (`values`), else its
 /// markup's: a `<select>`'s last `selected` option, else its first that isn't disabled; a
-/// `<textarea>`'s text; an `<input>`'s `value`.
+/// `<textarea>`'s `value`, else its text; an `<input>`'s `value`.
 pub fn value_of(dom: &Dom, values: &Values<NodeId, String>, node: NodeId) -> String {
     if let Some(now) = values.get(&node) {
         return now.clone();
@@ -101,7 +101,9 @@ pub fn value_of(dom: &Dom, values: &Values<NodeId, String>, node: NodeId) -> Str
                 .or_else(|| options.iter().find(|&&option| dom.attr(option, "disabled").is_none()));
             chosen.map(|&option| option_value(dom, option)).unwrap_or_default()
         }
-        Some("textarea") => text_of(dom, node),
+        Some("textarea") => {
+            dom.attr(node, "value").map(str::to_string).unwrap_or_else(|| text_of(dom, node))
+        }
         _ => dom.attr(node, "value").unwrap_or("").to_string(),
     }
 }

@@ -38,7 +38,8 @@ const hosts = (node) => node.nodeType === 1 && node.hasAttribute("data-rocx");
 const blank = (text) => /^[\t\n\f\r ]*$/.test(text);
 const isRegionStart = (data) => data === "nohydration" || data === "nohydration:read";
 /** Elements whose content is text alone (RCDATA): the engine's nodes in them (its own empty comments
- * among them) are kept in a shadow, and the element given their text (`rcdataOf`, `syncText`). */
+ * among them) are kept in a shadow, and the element given their text (`rcdataOf`, `syncText`), or
+ * a `<textarea>` its `value` (`rcdataText`). */
 const RCDATA = new Set(["title", "textarea"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const RANGES = new Set(["app", "html", "list", "loading", "errored", "x", "show", "for", "row", "fallback", "nohydration"]);
@@ -1132,7 +1133,7 @@ export class Engine {
 		return shadow;
 	}
 
-	/** Each RCDATA element given its shadow's text, where it differs; one the engine let go of forgotten. */
+	/** Each RCDATA element given its text (`rcdataText`), where it differs; one the engine let go of forgotten. */
 	syncText() {
 		for (const [element, shadow] of this.shadows) {
 			const id = this.ids.get(element);
@@ -1140,9 +1141,17 @@ export class Engine {
 				this.shadows.delete(element);
 				continue;
 			}
-			const text = shadow.textContent;
+			const text = this.rcdataText(element, shadow);
 			if (element.textContent !== text) element.textContent = text;
 		}
+	}
+
+	/** What an RCDATA element's text is, its engine's nodes in `shadow`: theirs; a `<textarea>` given
+	 * a `value` (its property, which `attribute` sets), that value, as the server writes it
+	 * (server.rs's `textarea_text`), so what it shows before anyone types, and after a form's reset, is
+	 * the app's. */
+	rcdataText(element, shadow) {
+		return element.localName === "textarea" && element.hasAttribute("value") ? element.getAttribute("value") : shadow.textContent;
 	}
 
 	bind(id, node) {
@@ -1159,7 +1168,7 @@ export class Engine {
 			const inner = svg || v.tag === "svg";
 			const into = RCDATA.has(v.tag) && !svg ? this.rcdataOf(node) : node;
 			for (const child of v.children) into.appendChild(this.build(child, inner && v.tag !== "foreignObject"));
-			if (into !== node) node.textContent = into.textContent;
+			if (into !== node) node.textContent = this.rcdataText(node, into);
 		} else if (v.kind === 2) node = document.createTextNode(v.data);
 		else if (v.kind === 3) node = document.createComment(v.data);
 		else {
@@ -1276,17 +1285,20 @@ export class Engine {
 		for (const [name, value] of v.attrs) {
 			if (element.getAttribute(name) !== this.written(name, value)) {
 				this.setAttribute(element, name, value);
-				this.stats.patches++;
+				// A <textarea>'s value the server wrote as its text, compared below.
+				if (!(tag === "textarea" && name === "value")) this.stats.patches++;
 			}
 		}
 		if (tag === "title" || tag === "textarea") {
 			// RCDATA: the server's text kept, the engine's nodes (its own comments among them, which the
-			// server never writes) in its shadow, compared by their text.
+			// server never writes) in its shadow, compared by their text (a <textarea>'s value's, where
+			// it has one). Its field shows the server's text, or what was typed before it hydrated.
 			const server = element.textContent;
 			const shadow = document.createDocumentFragment();
 			for (const child of v.children) shadow.appendChild(this.build(child, false));
 			this.shadows.set(element, shadow);
-			if (shadow.textContent !== server) throw new Mismatch(`<${tag}> says ${JSON.stringify(server)}, not ${JSON.stringify(shadow.textContent)}`);
+			const text = this.rcdataText(element, shadow);
+			if (text !== server) throw new Mismatch(`<${tag}> says ${JSON.stringify(server)}, not ${JSON.stringify(text)}`);
 			return;
 		}
 		if (tag === "head" && this.remaking) return this.keepHead(v, element);

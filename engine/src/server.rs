@@ -427,7 +427,8 @@ const VOID: &[&str] = &[
 
 /// A node of the document as HTML, appended to `out`: an element with its attributes as the server
 /// writes them (`attributes`), text escaped (raw text as it is), a comment with its label (the
-/// engine's own, `""`, left out), a fragment's children.
+/// engine's own, `""`, left out), a fragment's children. A `<textarea>`'s content is its text
+/// (`textarea_text`).
 pub fn write(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
     match &dom.nodes[node].kind {
         Kind::Element { tag, .. } => {
@@ -438,8 +439,12 @@ pub fn write(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
             if VOID.contains(&&**tag) {
                 return;
             }
-            for child in dom.children(node) {
-                write(dom, render, child, out);
+            if &**tag == "textarea" {
+                out.push_str(&textarea_text(dom, render, node));
+            } else {
+                for child in dom.children(node) {
+                    write(dom, render, child, out);
+                }
             }
             out.push_str("</");
             out.push_str(tag);
@@ -466,6 +471,32 @@ pub fn write(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
     }
 }
 
+/// A `<textarea>`'s content as markup: its `value` (`<textarea value={…}>`, Solid's property, which
+/// the parser reads from its text alone: a `value` attribute on one says nothing), escaped, else
+/// its children; a newline first where it starts with one, as the parser drops the newline just
+/// after `<textarea>`.
+fn textarea_text(dom: &Dom, render: &Render, node: NodeId) -> String {
+    let mut text = String::new();
+    match dom.attr(node, "value") {
+        Some(value) => html::escape(value, &mut text),
+        None => {
+            for child in dom.children(node) {
+                write(dom, render, child, &mut text);
+            }
+        }
+    }
+    if text.starts_with('\n') {
+        text.insert(0, '\n');
+    }
+    text
+}
+
+/// Whether an element's attribute is written in its start tag: all but a `<textarea>`'s `value`,
+/// which is its content (`textarea_text`).
+fn in_start_tag(dom: &Dom, node: NodeId, name: &str) -> bool {
+    name != "value" || dom.tag(node) != Some("textarea")
+}
+
 /// An element's attributes, each ` name="value"` (a flag bare): its class
 /// first (its parts in the markup's order, a space between), then the markup's attributes in its
 /// order, then its style (its parts in the markup's order, `; ` between: a written or computed
@@ -476,7 +507,7 @@ fn attributes(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
     let styles = dom.styles(node);
     match dom.order(node) {
         None => {
-            for (name, value) in attrs {
+            for (name, value) in attrs.iter().filter(|(name, _)| in_start_tag(dom, node, name)) {
                 attribute(name, Some(value), out);
             }
         }
@@ -494,7 +525,7 @@ fn attributes(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
                 out.push('"');
             }
             for (name, flag) in &order.attrs {
-                if &**name == "class" || &**name == "style" {
+                if &**name == "class" || &**name == "style" || !in_start_tag(dom, node, name) {
                     continue;
                 }
                 if let Some((_, value)) = attrs.iter().find(|(each, _)| each == name) {

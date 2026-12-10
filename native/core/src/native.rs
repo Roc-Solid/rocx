@@ -1101,8 +1101,8 @@ impl<'a> Projection<'a> {
             }
             "textarea" => {
                 view.kind = "textarea";
-                let value =
-                    self.values.get(&node).cloned().unwrap_or_else(|| self.text_content(node));
+                // What was typed, else its `value`, else its text: what a form sends.
+                let value = controls::value_of(self.dom, self.values, node);
                 view.props.insert("value".into(), value);
                 view.props.insert("placeholder".into(), attr("placeholder").unwrap_or_default());
                 self.field_props(node, &mut view);
@@ -4821,6 +4821,26 @@ mod tests {
             *svgs.iter().find(|(_, view)| view.props.get("svg") != Some(&file.drawing)).unwrap();
         let [_, _, w, h] = frame_of(mark_id).unwrap();
         assert_eq!([w, h], [36.0, 36.0], "its width and height attributes");
+    }
+
+    #[test]
+    fn a_textarea_shows_its_value_else_its_text() {
+        use Make::*;
+        let views = screen(
+            "",
+            vec![
+                El("textarea", &[("value", "given")], vec![]),
+                El("textarea", &[], vec![Text("written")]),
+            ],
+        );
+        let mut ids: Vec<&u64> = views.keys().collect();
+        ids.sort();
+        let shown: Vec<&str> = ids
+            .iter()
+            .filter(|id| views[id].kind == "textarea")
+            .filter_map(|id| views[id].props.get("value").map(String::as_str))
+            .collect();
+        assert_eq!(shown, ["given", "written"]);
     }
 
     #[test]

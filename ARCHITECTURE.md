@@ -356,6 +356,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-217 A component's view has its type written above it
 - D-227 A handler is told how far the wheel turned: `on:wheel.turn` (changed by D-233)
 - D-231 A refusal reaches `<Errored>` as lines, not JSON
+- D-244 A `<textarea>`'s `value` is its field's value, written as its text
 
 ### Navigation and forms
 

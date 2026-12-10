@@ -6,9 +6,10 @@
 // attributes as a set (sorted by name; a class's names as a set, a style's declarations by
 // property, an empty class or style the same as none, a flag's value ""), text (adjacent texts
 // joined, empty ones dropped), what a field holds now (`:value` for an input or a textarea, from
-// what was typed or else its attribute; `:checked` for a checkbox or a radio), and the comments
-// that mark ranges (their labels; `""`, the engine's own, never). `comments: false` leaves the
-// comments out too, to tell a difference in the elements from one in the markers alone.
+// what was typed or else its attribute, a textarea's text where it has none; `:checked` for a
+// checkbox or a radio), and the comments that mark ranges (their labels; `""`, the engine's own,
+// never). `comments: false` leaves the comments out too, to tell a difference in the elements from
+// one in the markers alone.
 //
 // Never compared: a text hole's `x` comments (the server writes them, and so does the engine's
 // document, but a browser rendering on its own never makes them: a page it hydrated has them, one
@@ -53,7 +54,7 @@ function attributesOf(node) {
 		out.set(":value", node.live === undefined ? (out.get("value") ?? "") : String(node.live));
 	} else if (tag === "textarea") {
 		const text = (node.kids ?? []).map((kid) => kid.text ?? "").join("");
-		out.set(":value", node.live === undefined ? text : String(node.live));
+		out.set(":value", node.live === undefined ? (out.get("value") ?? text) : String(node.live));
 	}
 	// What the page's code focused last (runtime.js's rocx:focus, the engine's Platform::focus), not
 	// what a click focuses on its way.

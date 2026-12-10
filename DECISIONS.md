@@ -16763,3 +16763,65 @@ payment; it is `Other` now, so the stripe example's `session.mode == Payment` no
 **Tested.** `roc test` of packages/admin, email, dbcheck, mcp, posthog, slack, stripe and forms;
 rocx-cli's tests of the rules (`roc test rocx-cli/main.roc`); `just check`; `just examples` of the
 examples moved; server/test's admin checks on SQLite, Turso and Postgres.
+
+## D-244 A `<textarea>`'s `value` is its field's value, written as its text
+
+**Status.** Current (2026-12-10).
+
+**Context.** `<textarea value={draft!()}>` rendered empty from the server: the server wrote `value`
+as an attribute, which the HTML parser reads on an `<input>` but not on a `<textarea>`, whose value
+is its text (RCDATA). Hydrating then kept the empty field, and so did a phone, whose view of a
+textarea showed what was typed or its text. A browser that mounted the page showed it, since
+engine.js sets an attribute named `value` as the field's property too. The playground wrote its
+text inside the tag instead (`<textarea>{text}</textarea>`). Solid 2.0's client sets `value` as
+the property of an `<input>` or a `<textarea>`, and again as it changes; its server (dom-expressions'
+`ssrAttribute`) writes `value` as an attribute on either, so a textarea it renders is empty until
+it hydrates.
+
+**Options.**
+1. The transpiler refuses `value` on a `<textarea>`, and says to write the text inside:
+   ```
+   <textarea on:input.value={set_draft!}>{draft!()}</textarea>
+   ```
+   Text inside is HTML's default value, which typing leaves: once someone typed, the app setting
+   the draft (emptied after a send) no longer shows.
+2. A textarea's `value` becomes its text where the element is made (`Html.element`, and the
+   transpiler for a row's parts), so every writer sees text; engine.js keeps the property in step
+   with that text. Text inside and `value` become one thing, unlike Solid's and HTML's.
+3. `value` stays the field's property, as Solid's client has it and as an `<input>`'s is, and what
+   writes markup writes it as the text, which is how HTML says a textarea's value:
+   ```
+   <textarea value={draft!()} on:input.value={set_draft!}></textarea>
+   ```
+   the server's `<textarea>A draft</textarea>`.
+
+**Choice.** 3. It is Solid's API, and the same for both fields: `value` is what the field shows,
+set again as the app's value changes, typed in or not. Only markup needs to know a textarea says its
+value in its text, so only what writes markup and what reads it back changes. It diverges from
+Solid's server, which leaves such a textarea empty until it hydrates.
+
+**API.** None new: `value={…}` on a `<textarea>`, static or computed.
+- The server (`engine/src/server.rs`'s `textarea_text`) and `Html.to_str` write a textarea's
+  `value` as its content, escaped, and not as an attribute; its children, where it has no
+  `value`. A newline more where the text starts with one, as the parser drops the newline just
+  after `<textarea>`.
+- engine.js sets the property, as for an `<input>`, and keeps the `value` attribute as the engine's
+  document has it; a textarea's text follows its value (`rcdataText`: after each batch, as a
+  page is made again, and as it hydrates, where the server's text is checked against the value), so
+  a form's reset goes back to it. Hydrating doesn't set the property: what was typed before it
+  hydrated stays, as an `<input>`'s does.
+- What a form sends and a phone shows (`forms.rs`'s `value_of`, rocx-native's textarea view):
+  what was typed, else its `value`, else its text.
+- Text written inside a `<textarea>` stays HTML's default value. With a `value` too, the value is
+  what shows and what the server writes.
+- A row that holds a `<textarea>` is built node by node, never copied from a template (Html.roc's
+  `templatable`), as before.
+
+**Tested.** web/test/platform.test.mjs's "fields given their value", in Chromium and Gecko: the
+server's HTML (escaped, the newline), what the server's markup shows before the app runs, then
+hydrated and mounted: a static and a computed value, in a row too, typed in, then emptied and set
+by the app. The conformance pages `fields` and `fields-hydrated`, on every target (the phone's
+engine through native/mac too). Html.roc's expect of `Html.to_str`; rocx-native's tests of
+`value_of` and of a textarea's view.
+
+**Reversible.** Yes.

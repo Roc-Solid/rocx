@@ -1218,6 +1218,15 @@ too. So the server writes their holes without comments. Hydrating keeps the engi
 element (its own empty comments among them) in a fragment of their own, gives the element their
 text alone (again after each batch), and checks the server's text against it.
 
+**A `<textarea>`'s `value`** (`<textarea value={draft!()}>`, D-244) is its field's value, as an
+`<input>`'s is and as Solid sets it: engine.js sets the property as the app's value changes,
+typed in or not. The parser reads a textarea's value from its text alone, so the server writes the
+value as its content (`server.rs`'s `textarea_text`), escaped, with a newline more where it starts
+with one (the parser drops the first); `Html.to_str` writes it the same way. Its text in the page
+follows the value (`rcdataText`), so hydrating checks the server's text against the value, and a
+form's reset goes back to it. Text written inside a `<textarea>` is HTML's default value, what the
+field starts with, which typing leaves; with a `value` too, the value is what shows.
+
 ### `<NoHydration>`
 
 `<NoHydration>` (Solid's name; `Html.no_hydration`) is markup only the server renders: prose,

@@ -2422,27 +2422,45 @@ window.mounted = true;
 		}
 	});
 
-	test("fields given their value once: typing changes a static value's field and its handler is given what was typed, as Solid's; the root reads once in its body, as Solid's render, so typing doesn't make it again; hydrated and mounted", async () => {
+	test("fields given their value: typing changes a static value's field and its handler is given what was typed, as Solid's; the root reads once in its body, as Solid's render, so typing doesn't make it again; a <textarea>'s value, static or computed, in a row too, is its text in the server's markup, and its field's value as it is hydrated or mounted, typed in, then set by the app", async () => {
 		const wasm = readFileSync(join(out, "fields.wasm"));
 		const { html } = (await Engine.load(wasm)).renderToString({ path: "/" });
 		assert.match(html, /<input class="fixed" value="fixed">/);
 		assert.match(html, /<input class="first" value="first">/);
+		// A <textarea>'s value is its text (the parser reads no `value` attribute on one), escaped, a
+		// newline more where it starts with one (the parser drops the first).
+		assert.match(html, /<textarea class="note">A &lt;note&gt; &amp; more<\/textarea>/);
+		assert.match(html, /<textarea class="draft">\n\nA &lt;draft&gt; &amp; more<\/textarea>/);
+		assert.match(html, /<textarea class="row-note">In a row<\/textarea><textarea class="row-draft">one<\/textarea>/);
 		const dir = mkdtempSync(join(tmpdir(), "rocx-fields-"));
 		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "fields.wasm"), wasm);
-		const page = (how) => `<!doctype html><html><body><div id="app">${how === "hydrate" ? html : ""}</div><script type="module">
+		const script = (how) => `<script type="module">
 import { Engine } from "/engine.js";
 window.runtime = await Engine.load(fetch("/fields.wasm"));
-window.runtime.${how}(document.getElementById("app"));
+window.runtime.${how}(document.getElementById("app"), { strict: true });
 window.ready = true;
-</script></body></html>`;
-		const site = await serve(dir, (path) => (path === "/" ? page("hydrate") : path === "/mount" ? page("mount") : null));
+</script>`;
+		const pages = {
+			"/": `<!doctype html><html><body><div id="app">${html}</div>${script("hydrate")}</body></html>`,
+			"/mount": `<!doctype html><html><body><div id="app"></div>${script("mount")}</body></html>`,
+			// The server's markup alone, as a browser shows it before the app runs.
+			"/static": `<!doctype html><html><body><div id="app">${html}</div><script>window.ready = true;</script></body></html>`,
+		};
+		const site = await serve(dir, (path) => pages[path] ?? null);
+		const areas = ".note, .draft, .row-note, .row-draft";
 		try {
+			const bare = await browser.page();
+			await bare.goto(`${site.url}/static`);
+			await bare.wait("window.ready === true", 3000);
+			assert.deepEqual(await bare.eval(`[...document.querySelectorAll(${JSON.stringify(areas)})].map((area) => area.value)`), ["A <note> & more", "\nA <draft> & more", "In a row", "one"], "the server's markup shows each textarea's value");
 			for (const path of ["/", "/mount"]) {
 				const tab = await browser.page();
 				await tab.goto(`${site.url}${path}`);
 				await tab.wait("window.ready === true", 3000);
 				await tab.eval("window.main = document.querySelector('main')");
+				const shown = () => tab.eval(`[...document.querySelectorAll(${JSON.stringify(areas)})].map((area) => area.value)`);
+				assert.deepEqual(await shown(), ["A <note> & more", "\nA <draft> & more", "In a row", "one"], `${path}: each textarea shows its value`);
 				// Typed at the end of what the field shows.
 				const typeAtEnd = async (selector, text) => {
 					await tab.eval(`(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.focus(); field.setSelectionRange(field.value.length, field.value.length); })()`);
@@ -2458,6 +2476,14 @@ window.ready = true;
 				assert.equal(await tab.eval("document.querySelector('.first-said').textContent"), "first?", `${path}: the handler was given it`);
 				assert.equal(await tab.eval("document.querySelector('.fixed-said').textContent"), "fixed!", `${path}: the other field's signal kept`);
 				assert.equal(await tab.eval("window.main === document.querySelector('main')"), true, `${path}: the root wasn't made again`);
+				// A textarea typed in follows what the app sets after.
+				await typeAtEnd(".draft", "!");
+				await tab.wait("document.querySelector('.draft-said').textContent.endsWith('more!')", 3000);
+				await tab.click("button.clear");
+				await tab.wait("document.querySelector('.draft').value === ''", 3000);
+				await tab.click("button.write");
+				await tab.wait("document.querySelector('.draft').value === 'Written'", 3000);
+				assert.deepEqual(await shown(), ["A <note> & more", "Written", "In a row", "one"], `${path}: the app's value, after typing`);
 				assert.deepEqual(tab.errors, []);
 				assert.deepEqual(tab.console, [], `${path}: no mismatch`);
 			}

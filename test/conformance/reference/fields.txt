@@ -1,0 +1,165 @@
+# Recorded from web-engine at 91279d6ce9 and changes
+## load
+<main>
+  <input :value="fixed" class="fixed" value="fixed">
+  " "
+  <p class="fixed-said">
+    "none"
+  " "
+  <input :value="first" class="first" value="first">
+  " "
+  <p class="first-said">
+    "first"
+  " "
+  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  " "
+  <textarea :value="\nA <draft> & more" class="draft" value="\nA <draft> & more">
+  " "
+  <p class="draft-said">
+    "\nA <draft> & more"
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="write">
+    "Write"
+  " "
+  <ul>
+    <!--for-->
+    <!--row-->
+    <li>
+      <textarea :value="In a row" class="row-note" value="In a row">
+      <textarea :value="one" class="row-draft" value="one">
+    <!--/row-->
+    <!--/for-->
+## type "typed" into input.first
+<main>
+  <input :value="fixed" class="fixed" value="fixed">
+  " "
+  <p class="fixed-said">
+    "none"
+  " "
+  <input :value="typed" class="first" value="first">
+  " "
+  <p class="first-said">
+    "typed"
+  " "
+  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  " "
+  <textarea :value="\nA <draft> & more" class="draft" value="\nA <draft> & more">
+  " "
+  <p class="draft-said">
+    "\nA <draft> & more"
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="write">
+    "Write"
+  " "
+  <ul>
+    <!--for-->
+    <!--row-->
+    <li>
+      <textarea :value="In a row" class="row-note" value="In a row">
+      <textarea :value="one" class="row-draft" value="one">
+    <!--/row-->
+    <!--/for-->
+## type "a new draft" into textarea.draft
+<main>
+  <input :value="fixed" class="fixed" value="fixed">
+  " "
+  <p class="fixed-said">
+    "none"
+  " "
+  <input :value="typed" class="first" value="first">
+  " "
+  <p class="first-said">
+    "typed"
+  " "
+  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  " "
+  <textarea :value="a new draft" class="draft" value="\nA <draft> & more">
+  " "
+  <p class="draft-said">
+    "a new draft"
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="write">
+    "Write"
+  " "
+  <ul>
+    <!--for-->
+    <!--row-->
+    <li>
+      <textarea :value="In a row" class="row-note" value="In a row">
+      <textarea :value="one" class="row-draft" value="one">
+    <!--/row-->
+    <!--/for-->
+## click button.clear
+<main>
+  <input :value="fixed" class="fixed" value="fixed">
+  " "
+  <p class="fixed-said">
+    "none"
+  " "
+  <input :value="typed" class="first" value="first">
+  " "
+  <p class="first-said">
+    "typed"
+  " "
+  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  " "
+  <textarea :value="" class="draft" value>
+  " "
+  <p class="draft-said">
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="write">
+    "Write"
+  " "
+  <ul>
+    <!--for-->
+    <!--row-->
+    <li>
+      <textarea :value="In a row" class="row-note" value="In a row">
+      <textarea :value="one" class="row-draft" value="one">
+    <!--/row-->
+    <!--/for-->
+## click button.write
+<main>
+  <input :value="fixed" class="fixed" value="fixed">
+  " "
+  <p class="fixed-said">
+    "none"
+  " "
+  <input :value="typed" class="first" value="first">
+  " "
+  <p class="first-said">
+    "typed"
+  " "
+  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  " "
+  <textarea :value="Written" class="draft" value="Written">
+  " "
+  <p class="draft-said">
+    "Written"
+  " "
+  <button class="clear">
+    "Clear"
+  " "
+  <button class="write">
+    "Write"
+  " "
+  <ul>
+    <!--for-->
+    <!--row-->
+    <li>
+      <textarea :value="In a row" class="row-note" value="In a row">
+      <textarea :value="one" class="row-draft" value="one">
+    <!--/row-->
+    <!--/for-->

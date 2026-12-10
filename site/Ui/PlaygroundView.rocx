@@ -15,7 +15,7 @@ PlaygroundView := [].{
 		<section class="playground" aria-label="Playground">
 			<div class="source">
 				<label for="playground-source">App.rocx</label>
-				<textarea id="playground-source" spellcheck="false" autocapitalize="off" wrap="off" on:input.value={set_source!}>{Playground.sample}</textarea>
+				<textarea id="playground-source" spellcheck="false" autocapitalize="off" wrap="off" value={source!()} on:input.value={set_source!}></textarea>
 				{
 					match made!() {
 						Ok(_) => <></>

@@ -637,9 +637,10 @@ custom elements is the app's own Kotlin, its "phone halves".
 - **Forms** are sent as `requestSubmit` sends them: not while a field keeps them back (`required` and
   empty, a radio group with none chosen, an `email` field that isn't an address; `novalidate`,
   `formnovalidate`), that field focused with its message beside it (`setError`). A field's value is
-  what was typed or chosen, else its markup's (a select's chosen option, a textarea's text). A form
-  with files (`enctype="multipart/form-data"`) is sent as `multipart/form-data`, each file read on
-  the request's thread; so is an action whose arg names a picked file (D-054's `fileOf`).
+  what was typed or chosen, else its markup's (a select's chosen option, a textarea's `value`, else
+  its text), which its view shows too. A form with files (`enctype="multipart/form-data"`) is sent
+  as `multipart/form-data`, each file read on the request's thread; so is an action whose arg names
+  a picked file (D-054's `fileOf`).
 - **Files** (`Picker.kt`): a file input opens the system's photo picker when it takes only images or
   videos (Android 13's `ACTION_PICK_IMAGES`, no permission asked), else its documents
   (`ACTION_OPEN_DOCUMENT`), filtered by `accept`, several with `multiple`. Each file picked is copied

@@ -391,6 +391,8 @@ mod tests {
         let words = dom.text("kept words");
         dom.append(area, words);
         assert_eq!(value_of(&dom, &values, area), "kept words");
+        let given = add(&mut dom, root, "textarea", &[("value", "given words")]);
+        assert_eq!(value_of(&dom, &values, given), "given words", "its value, not its text");
     }
 
     #[test]

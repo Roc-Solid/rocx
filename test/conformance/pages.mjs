@@ -85,6 +85,9 @@ export const PAGES = [
 	},
 	{ name: "shortcuts", app: "web/test/app/shortcuts_app.roc", mode: "mount", steps: buttons("open", "focus", "nowhere", "listen", "open") },
 	{ name: "pending", app: "web/test/app/pending_app.roc", mode: "mount", steps: buttons("next", "refresh", "upstream-toggle", "next") },
+	// Fields given their value: the root reads once (typing doesn't make it again), and a textarea's
+	// value is what it shows, typed in, then set by the app.
+	{ name: "fields", app: "web/test/app/fields_app.roc", mode: "mount", steps: [{ type: "input.first", text: "typed" }, { type: "textarea.draft", text: "a new draft" }, ...buttons("clear", "write")] },
 	// Hydrated: the server's render of the page (engine.js's renderToString), which the browser
 	// hydrates and the engine renders anew from its answers.
 	{ name: "picks-hydrated", app: "web/test/app/picks_app.roc", mode: "hydrate", steps: buttons("reverse", "add", "shout", "clear", "add", "twin") },
@@ -92,6 +95,7 @@ export const PAGES = [
 	{ name: "props-hydrated", app: "web/test/app/props_app.roc", mode: "hydrate", steps: buttons("set", "rename", "toggle", "fill") },
 	{ name: "rows-hydrated", app: "web/test/app/rows_app.roc", mode: "hydrate", steps: buttons("one", "swap", "more") },
 	{ name: "control-hydrated", app: "web/test/app/control_app.roc", mode: "hydrate", steps: buttons("next", "clear", "mode") },
+	{ name: "fields-hydrated", app: "web/test/app/fields_app.roc", mode: "hydrate", steps: [{ type: "textarea.draft", text: "a new draft" }, ...buttons("clear", "write")] },
 	{
 		name: "nav",
 		app: "web/test/nav",
