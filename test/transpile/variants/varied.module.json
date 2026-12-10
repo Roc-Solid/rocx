@@ -1,5 +1,4 @@
 {
-	"varied": true,
 	"styles": [
 		{
 			"css": ".plain.rx-dx6t4h { color: gray }",
@@ -11,5 +10,6 @@
 			"line": 17,
 			"component": "Notice.Loud"
 		}
-	]
+	],
+	"varied": true
 }

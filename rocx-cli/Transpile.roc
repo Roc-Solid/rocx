@@ -33,6 +33,9 @@ Transpile := [].{
 	## For D-070's check across files (`Build.held_once`): `once`, the props a component's body reads
 	## once, as it runs (its tag's, the first read of each); `handed`, a match arm's names given to a
 	## component's value props, where the arm stays while its value changes.
+	##
+	## `rpc`'s `transpileModule` gives every field, and test/corpus.mjs records each one that says
+	## something, so a field added here goes in `transpileModule` too, and the corpus records it.
 	Module : { code : Str, regions : U64, styles : List({ css : Str, line : U64, component : [Some(Str), None] }), stories : List({ component : Str, name : Str, def : Str, line : U64, tested : Bool }), varied : Bool, warnings : List(RocxError), once : List(Once), handed : List(Handed) }
 
 	## A prop a component's body reads once (D-052's read, D-070's check): the component's tag, the

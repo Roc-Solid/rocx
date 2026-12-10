@@ -116,12 +116,12 @@ function broken(which, source, code) {
 	return problems;
 }
 
-/** What the transpiler says of a file besides its code, where it says anything: the JSON recorded. */
+/** What the transpiler says of a file besides its code (each field of `Transpile.Module` but `code`,
+ * in the order `rocx internal` gives them) where it says anything: the JSON recorded. Every field is
+ * taken, so a fact added to the module is recorded, and shows up in the corpus, with no change here. */
 function factsOf(made) {
-	const facts = {};
-	if (made.regions > 0) facts.regions = made.regions;
-	if (made.varied) facts.varied = true;
-	for (const key of ["styles", "stories", "warnings", "once", "handed"]) if (made[key].length > 0) facts[key] = made[key];
+	const telling = (value) => value !== 0 && value !== false && value !== null && value !== "" && !(Array.isArray(value) && value.length === 0);
+	const facts = Object.fromEntries(Object.entries(made).filter(([key, value]) => key !== "code" && telling(value)));
 	return Object.keys(facts).length > 0 ? `${JSON.stringify(facts, null, "\t")}\n` : null;
 }
 
