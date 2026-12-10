@@ -13,7 +13,11 @@ import time.Date
 ##
 ## A text check other than `Required` passes an empty value, as a browser's `minlength` and
 ## `pattern` do: `Value.text([Email])` takes `""` or an email address.
-Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
+##
+## Each kind writes a value back, too (`write`): the text a browser posts for it, which reading
+## gives back as it (`parse(write(x)) == Ok(x)`), so `Form.write` can send a typed value as a form's
+## fields.
+Value(a) := { read : Str -> Read(a), written : Str -> Try(Str, Value.Unwritten), facts : List(Fact) }.{
 
 	## Text's checks, in order. `Trim`, `Lowercase` and `CollapseSpaces` change the text for those
 	## after them (and for what is read); the rest check it.
@@ -41,6 +45,12 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 
 	## A day's checks: no earlier, no later than a day (`"2026-01-01"`).
 	DateCheck : [Min(Str), Max(Str)]
+
+	## Why a value isn't written as text (`write`): it was made into another by a function that has
+	## no way back (`OneWay`: `map`, `try_map`, as zod's `.transform()` doesn't encode); none of a
+	## choice's options stands for it (`NotAnOption`); or what was given isn't of its kind
+	## (`NotItsType`: a record's field of the same name holding another type, for `Form.write`).
+	Unwritten : [OneWay, NotAnOption, NotItsType]
 
 	## What a browser's constraint attributes say of a value: the input's `type`, and `required`,
 	## `minlength`, `maxlength`, `pattern`, `min`, `max` and `step`, each `""` when it has none, so
@@ -96,6 +106,11 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 					{ value: Ok($value), codes: $codes }
 				}
 			},
+			written: |json|
+				match Json.parse(json) {
+					Ok(typed) => Ok(typed)
+					Err(InvalidJson(_)) => Err(NotItsType)
+				},
 			facts: [Text].concat(facts),
 		}
 	}
@@ -137,6 +152,11 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 					}
 				}
 			},
+			written: |json|
+				match Json.parse(json) {
+					Ok(n) => Ok(I64.to_str(n))
+					Err(InvalidJson(_)) => Err(NotItsType)
+				},
 			facts: [Integer].concat(
 				checks.map(
 					|rule|
@@ -186,6 +206,11 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 					}
 				}
 			},
+			written: |json|
+				match Json.parse(json) {
+					Ok(x) => Ok(Dec.to_str(x))
+					Err(InvalidJson(_)) => Err(NotItsType)
+				},
 			facts: [Decimal].concat(
 				checks.map(
 					|rule|
@@ -210,6 +235,11 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 				ticked = !raw.is_empty()
 				{ value: Ok(ticked), codes: if (required and !ticked) [Unchecked] else [] }
 			},
+			written: |json|
+				match Json.parse(json) {
+					Ok(ticked) => Ok(if (ticked) "on" else "")
+					Err(InvalidJson(_)) => Err(NotItsType)
+				},
 			facts: if (required) [Checkbox, Required] else [Checkbox],
 		}
 	}
@@ -217,8 +247,9 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 	## One of some choices, by the value a `<select>`'s option or a radio button sends, read as
 	## what it stands for: `Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }])` reads `"pro"` as `Pro`.
 	## Empty (a select's "Choose…" option, or no radio button picked) is `Required`; any other
-	## value, `NotOneOf` the options.
-	choice : List({ name : Str, value : a }) -> Value(a)
+	## value, `NotOneOf` the options. Written back as the `name` of the option that stands for it,
+	## found by what the values are as JSON (so a choice's values are ones JSON writes: tags are).
+	choice : List({ name : Str, value : a }) -> Value(a) where [a.Json.Encodable(e)]
 	choice = |options| {
 		keys = options.map(|option| option.name)
 		{
@@ -230,6 +261,11 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 						Ok(chosen) => { value: Ok(chosen.value), codes: [] }
 						Err(_) => { value: Err(Unread), codes: [NotOneOf(keys)] }
 					}
+				},
+			written: |json|
+				match options.find_first(|option| written_as(option.value, json)) {
+					Ok(chosen) => Ok(chosen.name)
+					Err(_) => Err(NotAnOption)
 				},
 			facts: [Choice, OneOf(keys)],
 		}
@@ -267,6 +303,11 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 					}
 				}
 			},
+			written: |json|
+				match Json.parse(json) {
+					Ok(day) => Ok(Date.to_iso_str(day))
+					Err(InvalidJson(_)) => Err(NotItsType)
+				},
 			facts: [Day].concat(
 				checks.map(
 					|rule|
@@ -293,11 +334,13 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 					Err(Unread) => got
 				}
 			},
+			written: value.written,
 			facts: value.facts,
 		}
 	}
 
-	## The value read, made into another: `Value.text([Trim, Required]).map(Username)`.
+	## The value read, made into another: `Value.text([Trim, Required]).map(Username)`. It has no
+	## way back, so it isn't written (`write` answers `Err(OneWay)`).
 	map : Value(a), (a -> b) -> Value(b)
 	map = |value, change| {
 		inner = value.read
@@ -306,11 +349,13 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 				got = inner(raw)
 				{ value: got.value.map_ok(change), codes: got.codes }
 			},
+			written: |_| Err(OneWay),
 			facts: value.facts,
 		}
 	}
 
-	## The value read, made into another, or what is wrong: parse, don't validate.
+	## The value read, made into another, or what is wrong: parse, don't validate. As `map`'s, it
+	## isn't written (`Err(OneWay)`).
 	##
 	##     Value.text([Trim]).try_map(|typed| Isbn.from_str(typed) ?? Err(Custom("isbn", "Enter an ISBN")))
 	try_map : Value(a), (a -> Try(b, Issues.Code)) -> Value(b)
@@ -332,6 +377,7 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 					Err(Unread) => { value: Err(Unread), codes: got.codes }
 				}
 			},
+			written: |_| Err(OneWay),
 			facts: value.facts,
 		}
 	}
@@ -353,6 +399,31 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 	## wrong (a value can be read and still be wrong: too short).
 	reader : Value(a) -> (Str -> { value : Try(a, [Unread]), codes : List(Issues.Code) })
 	reader = |value| value.read
+
+	## The text a browser posts for `x`, which `parse` reads back as it: the inverse of reading. A
+	## text as it is, a whole number or a decimal in digits (`2.5`), a box ticked as `"on"` and one
+	## not as `""` (what an unticked box reads as), a choice as its option's `name`, a day as
+	## `2026-11-21`.
+	##
+	##     Value.dec([Min(0.5)]).write(2.5) == Ok("2.5")
+	##     Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }]).write(Pro) == Ok("pro")
+	##
+	## For a value `parse` gave, `parse(write(x)) == Ok(x)`; one it didn't give (an untrimmed text
+	## for a `Trim`, a number past a `Max`) is written as it is, and reading it says so. A value made
+	## into another (`map`, `try_map`) has no way back: `Err(OneWay)`.
+	write : Value(a), a -> Try(Str, Value.Unwritten) where [a.Json.Encodable(e)]
+	write = |value, x|
+		match Json.to_str_try(x) {
+			Ok(json) => {
+				written = value.written
+				written(json)
+			}
+			Err(_) => Err(NotItsType)
+		}
+
+	## The value's writing, for `Form`: the text posted for a value given as its JSON.
+	writer : Value(a) -> (Str -> Try(Str, Value.Unwritten))
+	writer = |value| value.written
 
 	## Whether a value must be given: a `Required` text or box, a number, a choice, a day.
 	is_required : Value(a) -> Bool
@@ -481,6 +552,14 @@ text_step = |rule|
 		Url => Test(|typed| url.matches(typed), NotUrl)
 		OneOf(options) => Test(|typed| options.contains(typed), NotOneOf(options))
 		Secret => Change(|typed| typed)
+	}
+
+## Whether `x` is written as `json`, JSON writing them alike.
+written_as : a, Str -> Bool where [a.Json.Encodable(e)]
+written_as = |x, json|
+	match Json.to_str_try(x) {
+		Ok(own) => own == json
+		Err(_) => Bool.False
 	}
 
 is_min : Fact -> Bool
@@ -642,3 +721,52 @@ expect Value.text([Secret]).parse("hunter2") == Ok("hunter2")
 expect Value.int([]).is_required()
 expect !Value.text([]).is_required()
 expect Value.text([Required]).is_required()
+
+# Written back: for every kind, what `parse` gave reads back as itself (parse(write(x)) == Ok(x)),
+# over many values each, and edges.
+round_trips : Value(a), List(a) -> Bool where [a.Json.Encodable(e), a.is_eq : a, a -> Bool]
+round_trips = |value, samples|
+	samples.all(
+		|x|
+			match value.write(x) {
+				Ok(text) => value.parse(text) == Ok(x)
+				Err(_) => Bool.False
+			},
+	)
+
+## 401 numbers from about `-n` to `n`, in even steps of `n // 200`: `spread(7919)` steps by 39, so
+## they aren't all round.
+spread : I64 -> List(I64)
+spread = |n| List.repeat(0, 401).map_with_index(|_, index| (index.to_i64_wrap() - 200) * (n // 200))
+
+expect round_trips(Value.text([]), ["", "Ada", " as typed ", "élé ✓", "a&b=c+d%20", "line\nbreak\ttab", "\"quoted\" \\ back", "😀"])
+expect round_trips(Value.text([Trim, Lowercase, Required, Email]), ["ada@example.com", "a.b+c@sub-domain.example.org"])
+expect round_trips(Value.text([Trim, CollapseSpaces, Required, MaxLength(120)]), ["Book the van", "a b c"])
+expect round_trips(Value.text([Matches("\\d{2}-\\d{3}")]), ["12-345", ""])
+expect round_trips(Value.text([Secret]), ["hunter2"])
+expect round_trips(Value.int([]), spread(9_223_372_036_854_775_807).concat([0, 1, -1, 9_223_372_036_854_775_807, -9_223_372_036_854_775_808]))
+expect round_trips(Value.int([Min(18), Max(130), Step(2)]), [18, 20, 64, 130])
+expect round_trips(Value.dec([]), spread(7919).map(|n| n.to_dec() / 128.0).concat([0.0, 2.5, -0.75, 3.0, 0.000000000000000001, -12345678901234.567890123456789012, 170141183460469231731.687303715884105727]))
+expect round_trips(Value.dec([Min(0.5), Max(10.0), Step(0.25)]), [0.5, 0.75, 10.0])
+expect round_trips(Value.checkbox([]), [Bool.True, Bool.False])
+expect round_trips(Value.checkbox([Required]), [Bool.True])
+expect round_trips(Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }, { name: "team-of-5", value: Team(5) }]), [Free, Pro, Team(5)])
+expect round_trips(Value.date([]), ["0001-01-01", "1999-12-31", "2026-02-28", "2028-02-29", "9999-12-31"].keep_oks(Date.from_iso_str))
+expect round_trips(Value.date([Min("2026-01-01"), Max("2026-12-31")]), ["2026-01-01", "2026-12-31"].keep_oks(Date.from_iso_str))
+expect round_trips(Value.text([Trim]).check(|typed| typed != "admin", Custom("reserved", "That name is taken")), ["ada", ""])
+
+# What is written, as a browser would post it.
+expect Value.dec([]).write(2.5) == Ok("2.5")
+expect Value.int([]).write(-12) == Ok("-12")
+expect Value.checkbox([]).write(Bool.False) == Ok("")
+expect Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }]).write(Pro) == Ok("pro")
+expect Value.date([]).write(Date.from_iso_str("2026-11-21") ?? crash "a day") == Ok("2026-11-21")
+expect Value.text([Trim]).write(" as given ") == Ok(" as given ")
+# No way back, and no option for it.
+expect Value.int([]).map(|n| n * 2).write(42) == Err(OneWay)
+expect Value.text([Trim, Required]).try_map(|typed| if (typed.starts_with("#")) Ok(typed.drop_prefix("#")) else Err(Custom("tag", "Start with #"))).write("roc") == Err(OneWay)
+expect {
+	plan : Value([Free, Pro, Gold])
+	plan = Value.choice([{ name: "free", value: Free }, { name: "pro", value: Pro }])
+	plan.write(Gold) == Err(NotAnOption)
+}

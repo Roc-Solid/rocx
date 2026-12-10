@@ -133,17 +133,6 @@ and what is parked, with why.
 
 ### Decided by the maintainer on 2026-11-30, to build
 
-- **A checked endpoint's typed arg written as its form's fields by the browser** (D-093): its
-  `Form` writes a value back (an inverse per `Value`), so `send!(arg)` and `use_action!` of a typed
-  arg reach the server as a form post's fields and are checked by the one path (examples/plate's
-  amount, its test "a checked body sent as JSON"). Then examples/tasks' add form can be a guess in
-  its list's optimistic store too (D-181): its `on:submit` checks it with its `LiveForm`, guesses
-  the task with a key made in the browser, sends it with `use_action!` and starts the form afresh
-  (an action's form isn't emptied, D-122); the endpoint keeps the key (a column of its own), so
-  the server's row takes the guessed row's place instead of fading in anew. Until then it shows
-  from `pending_inputs!`, as a row still saving.
-- **A form bound to `use_action!` alone is sent by the engine** (D-118): registered as
-  `use_submission!`'s are, no page load, as the decision says.
 - **An installed rocx builds the engine's crates when cargo is there** (D-158): the app's features
   only, as a build from a clone; with no cargo, the whole engine as now. opt-level z for the engine
   is not taken (speed first).
@@ -461,6 +450,12 @@ and what is parked, with why.
   text (`"GET"` or `"PUT"`, Storage.roc 46), signed as written. It could be `[Get, Put]` (or a
   `Server.Method`), written as text only where the link is signed, which changes what an app
   writes (`method: Put`) and wants a `rocx check` rule.
+- **What D-249 left:** a form with a `.map` or `.try_map` isn't written back (`Err(OneWay)`), so
+  a typed call to its endpoint crashes: a codec as zod's (`z.codec`), a field's way back given
+  beside its way in, would write it. A renamed field inside a record of the record (a form of its
+  own) is said only when the form requires it. `Submission.retry!()` with no id finds the latest
+  when its handler is done, as `clear!` did before D-249: one the handler sent before it is the one
+  sent again.
 - **packages/auth's other refusals beside the database's** (D-211): `user_for!`'s `NoAddress` and
   `AddressTaken` (D-243), `user_with_address!`'s `NotAnAddress` and `impersonate!`'s `SignedOut`
   are still errors in one union with `DbErr`, where the two-factor functions and `link!` answer

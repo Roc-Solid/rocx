@@ -27,6 +27,23 @@ import forms.Issues
 ## form's inputs (D-122), and the live form starts afresh with them (`Submission.emptied!`), so an
 ## add form is ready for the next; a form that says `data-rocx-keep` (an edit form that stays on
 ## its page) keeps what was typed, in its inputs and here alike.
+##
+## A form whose `on:submit` handler sends it as an action (`use_action!`, its record written as the
+## form's fields: D-249) is made with `of!` too, so that without JavaScript it posts and comes back
+## as any form does. The handler checks it here, sends the record and starts it afresh:
+##
+##     add! = use_action!(Api.post_lists_id({ id: list }))
+##     submit! = ||
+##         match TaskForm.adding.parse(live.fields!()) {
+##             Ok(task) => {
+##                 add!(task)
+##                 live.reset!()
+##             }
+##             Err(_) => live.show_all!()
+##         }
+##
+## What is pending, refused or accepted here is only what its form sent (`Submission.from_form!`):
+## the action is the handler's, and what the endpoint says of it the page's to show.
 LiveForm := {
 	url : Str,
 	check : List({ name : Str, value : Str }) -> List(Issues.Issue),
@@ -67,14 +84,22 @@ LiveForm := {
 		(edited!, set_edited!) = create_signal!([])
 		# Whether the runtime has sent it since it was made, or last started afresh.
 		(sending!, set_sending!) = create_signal!(Bool.False)
+		# Only what its form sent: an action a handler sends to the endpoint (`use_action!`) is the
+		# handler's, sent once it has checked the form here and started it afresh, and what the
+		# endpoint says of it the page's to show.
+		own! = || submission.from_form!()
 		refused! = create_memo!(
 			||
-				match submission.error!() {
-					Ok(problem) => Issues.from_problem(problem)
-					Err(NoError) => []
+				if own!() {
+					match submission.error!() {
+						Ok(problem) => Issues.from_problem(problem)
+						Err(NoError) => []
+					}
+				} else {
+					[]
 				},
 		)
-		waiting! = || submission.pending!()
+		waiting! = || submission.pending!() and own!()
 		# Emptied by the runtime once the endpoint accepted it (D-122): afresh, as its inputs are, the
 		# answer kept (`accepted!`). One that keeps what was typed (`data-rocx-keep`) keeps it here too.
 		create_effect!(
@@ -115,15 +140,18 @@ LiveForm := {
 			set_edited: set_edited!,
 			refused: refused!,
 			pending: waiting!,
-			accepted: || sending!() and !submission.pending!() and submission.error!().is_err(),
+			accepted: || sending!() and own!() and !submission.pending!() and submission.error!().is_err(),
 			reset: || {
 				set_typed!(start.typed)
 				set_left!([])
 				set_sent!(Bool.False)
 				set_edited!([])
 				set_sending!(Bool.False)
-				# The endpoint's answer, and a plain post's flash, forgotten.
-				submission.clear!()
+				# The endpoint's answer to its form, and a plain post's flash, forgotten; an action's is
+				# the page's.
+				if own!() {
+					submission.clear!()
+				}
 			},
 		}
 	}

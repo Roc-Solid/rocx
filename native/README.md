@@ -843,7 +843,8 @@ phone does each as the browser does; what a front end must do for one is a `Plat
 `event_drag_items!`, `event_files!`, D-233), `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`, `row_get!`,
 `template!` (a `.map`'s rows made as copies of a template, D-084), `context_value!`,
 `context_find!`, `context_get!`, `timeout!`, `interval!`, `clear_timer!`, `frames!` (`on_frame!`,
-D-183), `now_millis!`, `now_nanos!`, `effect_new!`, `effect_options!`, `cleanup!`, `untrack!`,
+D-183), `now_millis!`, `now_nanos!`, `random_u64!` (`Random`, the shell's chance, D-249),
+`effect_new!`, `effect_options!`, `cleanup!`, `untrack!`,
 `read_at!`, `title!` (on Android, the activity's title); what values are compared with
 (`memo_last!`, a memo's last, D-109; `row_last!`, a `.map` row's, D-071; `signal_latest!`, a
 setter's, D-145; and the `same` that `memo_done!` and `row_set!` take), and `own_writes!` (what

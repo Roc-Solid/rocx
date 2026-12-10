@@ -726,6 +726,12 @@ view! = |_|
 					server's.
 				</li>
 				<li>
+					<strong>Chance.</strong> <code>{"Random.bytes!(16)"}</code> and <code>{"Random.seed_u64!()"}</code>
+					(<code>import pf.Random</code>, as on the server) read the browser's cryptographic source
+					(<code>crypto.getRandomValues</code>), in the same places as the clock: a key for a row the page
+					adds before the server has it, as packages/crypto's <code>{"Uuid.v4(Random.bytes!(16))"}</code>.
+				</li>
+				<li>
 					<strong>Sounds.</strong> <code>{"Audio.play!(\"/sounds/eat.wav\")"}</code> plays any sound file the
 					browser can, with nothing prepared (<code>Audio.play_with!</code> sets volume and rate). It comes
 					from <a href={Paths.ecosystem_device}>packages/device</a>'s audio plugin; the
@@ -988,8 +994,10 @@ view! = |_|
 			<p>
 				<code>use_action!(endpoint)</code> (Solid Router's <code>useAction</code>) gives a function a handler
 				calls with the endpoint's arg, without a form or waiting: each call is a submission, sent as JSON when
-				the handler ends. A form posting to the same endpoint sends fields, read into the same type (a number
-				from its text, an unticked box as false). <code>use_submissions!(endpoint)</code>
+				the handler ends; to an endpoint checked by a form (packages/forms), as the form's fields, written
+				back by that form (D-249). A form posting to the same endpoint sends fields, read into the same type
+				(a number from its text, an unticked box as false), and the runtime sends it too, as it does a form
+				<code>use_submission!</code> reads (D-118). <code>use_submissions!(endpoint)</code>
 				(<code>useSubmissions</code>) lists every submission: whether on its way, what it sent, its result or
 				refusal.
 			</p>
@@ -1046,8 +1054,9 @@ view! = |_|
 				What is on its way can also be shown as such, from what the submissions sent:
 				<code>{"moves.pending_inputs!()"}</code> lists the inputs still on their way (a row dimmed as
 				"Saving…", a count of what is waiting). It is the way for a form the runtime sends itself, which
-				has no handler to write a guess in. Submissions are kept by the endpoint's URL, so what varies goes
-				in the body, not the path.
+				has no handler to write a guess in; a form whose <code>on:submit</code> sends it as an action writes
+				one (examples/tasks' add form, with a key the browser gives the new row, so the server's row is the
+				same one). Submissions are kept by the endpoint's URL, so what varies goes in the body, not the path.
 			</p>
 			<ul>
 				<li>

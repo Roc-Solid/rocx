@@ -1,5 +1,7 @@
 import pf.Server
 import pf.Endpoint
+import pf.Random
+import crypto.Uuid
 import forms.Issues
 import ../../../../Middlewares
 import ../../../../Store
@@ -19,14 +21,15 @@ get! = |{ params, context, .. }| {
 }
 
 ## What POST /api/lists/:id is sent: a new task, read and checked by `TaskForm.adding` (D-093), from
-## the form or as JSON. The page reads what the form sent with it too, to show the task in the
-## list while it is on its way (`use_submissions!`).
+## the form or as JSON. The page's action sends it as the form's fields too, written by the same
+## form (D-249), with the key the page guessed the task by.
 post_body = TaskForm.adding
 
 ## POST /api/lists/:id: a new task, last on the list, from the form under it
 ## (`components/AddTask.rocx`); its id. `body` is the form's record, checked: a title, and maybe a
-## day and a person. A form that doesn't pass is refused with each field's issues (422) before this
-## runs.
+## day, a person and a key. A form that doesn't pass is refused with each field's issues (422) before
+## this runs. The key is the page's, which showed the task before it was in (`Tasks.added`); a plain
+## form posts none, so one is made here, as the page makes its own: a random UUID.
 post! : { request : Server.Request, params : { id : I64 }, context : Middlewares.Context, body : TaskForm.Adding } => Try(I64, Endpoint.Refusal)
 post! = |{ params, body, .. }| {
 	# Who it is for is checked here, against the team in the database: a form can't know.
@@ -36,7 +39,8 @@ post! = |{ params, body, .. }| {
 			Err(Missing) => Bool.True
 		}
 	if known {
-		Ok(Store.add!(params.id, body)?)
+		key = body.key ?? Uuid.v4(Random.bytes!(16))
+		Ok(Store.add!(params.id, { key: key, title: body.title, due: body.due, assignee: body.assignee })?)
 	} else {
 		Err(Issues.refusal([{ field: "assignee", code: Custom("unknown", "Choose someone on the team"), message: "Choose someone on the team" }]))
 	}

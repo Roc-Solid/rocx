@@ -172,28 +172,37 @@ Router := [].{
 	## Sends `endpoint` from a handler, without a form, and without the handler waiting for its
 	## answer (Solid Router's `useAction(action)`): each call is a submission of its own, which
 	## `use_submissions!` lists, sent once the handler is done (so a handler that waits for the server
-	## and runs again sends it once). Its arg goes as JSON (`Endpoint.send!`'s request). A result
-	## (200) has the page's reads read again before the submission is done; a refusal is its error
-	## (the `error` of its record in `Submissions.all!`, or `Submission.error!` of the latest).
+	## and runs again sends it once). Its arg goes as `Endpoint.send!`'s request has it: JSON, or a
+	## checked endpoint's as its form's fields (D-249). A result (200) has the page's reads read again
+	## before the submission is done; a refusal is its error (the `error` of its record in
+	## `Submissions.all!`, or `Submission.error!` of the latest).
 	##
 	##     move! = use_action!(Api.post_planner_move({}))
 	##     <li on:drop={|| move!({ card: dragged!(), day })}>…</li>
 	##
-	## Called from anywhere but a handler, its function fails; on the server, no handler runs.
+	## Called in a component, it binds the endpoint's forms to it as `use_submission!` does (D-118,
+	## Solid Router's `<form action={action}>`): while the component is there, a `method="post"`
+	## form whose `action` is the endpoint's URL is sent by the runtime as the endpoint's submission,
+	## never as a load, and without the runtime it posts as a plain form. Called from anywhere but a
+	## handler, its function fails; on the server, no handler runs.
 	##
 	## A top-level field of its arg holding the URL of a file the page has (one `on:drop.files`,
 	## `on:paste.files` or `on:change.files` gave, `Html.File`'s `url`), or a list of them, sends the
 	## file: the action goes as a form with files (`multipart/form-data`), its other fields as a
 	## form's, and the endpoint reads the field as the file's name, its bytes with `Server.file`.
 	use_action! : Endpoint(context, arg, result) => (arg => {}) where [arg.Json.Encodable(e)]
-	use_action! = |endpoint| |arg| {
-		request = Endpoint.to_request(endpoint, arg)
-		input =
-			match Json.to_str_try(arg) {
-				Ok(json) => json
-				Err(_) => crash "${request.method} ${request.url}: its arg ${Server.unwritable}"
-			}
-		Host.submit!(request.method, request.url, request.body, input)
+	use_action! = |endpoint| {
+		Host.action!(Endpoint.url_of(endpoint))
+		|arg| {
+			request = Endpoint.to_request(endpoint, arg)
+			input =
+				match Json.to_str_try(arg) {
+					Ok(json) => json
+					Err(_) => crash "${request.method} ${request.url}: its arg ${Server.unwritable}"
+				}
+			sent_as = request.headers.find_first(|header| header.name == "content-type").map_ok(|header| header.value) ?? ""
+			Host.submit!(request.method, request.url, sent_as, request.body, input)
+		}
 	}
 
 	## Which of the page's reads a submission's result reads again (Solid Router's `revalidate`

@@ -477,6 +477,12 @@ server's, and hydration would refuse it. A date that decides what a page shows c
 server, and so does a deadline (a countdown counts to it by this clock). There is no
 `Time.sleep!` here: `set_timeout!` waits.
 
+`Random.seed_u64!()` and `Random.bytes!(count)` (D-249) are the server's names for chance, here 64
+bits at a time from `crypto.getRandomValues` (the engine's `Platform::random`, which the tab's id
+reads too; a phone's is its shell's). The same rule holds: read it in a handler, never while
+rendering. A key for a row the page shows before the server has it is
+`Uuid.v4(Random.bytes!(16))` (packages/crypto).
+
 ### Frames (D-183)
 
 `on_frame!(|ms| …)` runs its handler every animation frame, as a click's runs, given the
@@ -875,7 +881,7 @@ base off the page's path. So the browser sees `/rocx/syntax` as the server sees 
 
 The route table rocx writes (`Router.app!`, D-040) lists the paths of the app's endpoints that take
 a POST (`posts`: each `+server.roc` with a `post!`, `/lists/[id]` matching any one segment).
-`use_submission!(endpoint)` and `use_submissions!` (not `use_action!`) register the endpoint's URL
+`use_submission!(endpoint)`, `use_submissions!` and `use_action!` (D-249) register the endpoint's URL
 with the engine too, by its path without the site's base, while their component is there.
 engine.js listens for `submit` on the page, after the page's own listeners, and asks the engine
 (`rocx_submit`, `submitted` in `engine/src/engine/submissions.rs`), which sends a form with `fetch`
@@ -951,10 +957,15 @@ as the server refuses it (422, the issues as JSON).
 
 `use_action!(endpoint)` gives a function a handler calls with the endpoint's arg (`Host.submit!`).
 The call is queued with the handler's writes, so a handler that waits and runs again sends it once.
-It is sent as `Endpoint.send!` sends it (JSON, with `x-rocx-submission: 1`), as a new submission in
-the endpoint's list. Nothing waits for it. A refusal, or no answer, of an action whose endpoint no
-`use_submission!` or `use_submissions!` reads shows nothing on the page, so the console says so
-(`unread`), in every build.
+It is sent as `Endpoint.send!` sends it (`Endpoint.to_request`: JSON, or, to an endpoint checked by
+a form, the form's fields as the form writes the arg back, D-249; with `x-rocx-submission: 1`), as a
+new submission in the endpoint's list, its input the arg as JSON. Nothing waits for it. A refusal,
+or no answer, of a submission nothing on the page reads (no `use_submission!` or
+`use_submissions!`, nor anything else reading the endpoint's submissions) shows nothing on the page,
+so the console says so (`unread`), in every build. `Submission.from_form!` says whether the latest
+submission is a form's (one the engine sent, or a plain post's flash) or an action's: packages/forms'
+`LiveForm` follows only its form's. `clear!` forgets the submission that was the latest when its
+handler called it, so one the handler sends after it stays.
 
 `use_submissions!(endpoint)` reads that list: `all!` (records with `id`, `pending`, `input`,
 `result`, `error`), `pending!`, `pending_inputs!` (what those still on their way sent, parsed as the

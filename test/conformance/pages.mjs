@@ -66,7 +66,7 @@ export const PAGES = [
 		name: "timers",
 		app: "web/test/app/timers_app.roc",
 		mode: "mount",
-		mask: [".ticks", ".counted", ".stamp", ".nanos"],
+		mask: [".ticks", ".counted", ".stamp", ".nanos", ".chance"],
 		steps: [...buttons("toggle", "three"), { wait: 300 }, ...buttons("ring"), { wait: 200 }, ...buttons("ring", "call-off"), { wait: 200 }, ...buttons("start", "stop", "note", "clock", "toggle")],
 	},
 	{

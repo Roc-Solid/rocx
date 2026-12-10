@@ -1,7 +1,8 @@
 import Host
 
 ## Random numbers from the operating system (for a salt, a token, an id). Shaped as basic-cli's,
-## so packages written for it (roc-pg's `random_u64!`) take these as they are.
+## so packages written for it (roc-pg's `random_u64!`) take these as they are. The browser's
+## `Random` has the same names (D-249), so a component's handler reads them on both.
 Random := [].{
 
 	## A random U64. Always `Ok`: the `Try` is basic-cli's shape.

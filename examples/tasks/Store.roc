@@ -10,12 +10,13 @@ Store := [].{
 
 	## What a task's row reads into. `due` and `assignee` may be null in the database, so they are
 	## `Db.Nullable`: `Null`, or `Some(value)`.
-	Row : { id : I64, title : Str, notes : Str, due : Db.Nullable(Str), assignee : Db.Nullable(Str), done : Bool }
+	Row : { id : I64, key : Str, title : Str, notes : Str, due : Db.Nullable(Str), assignee : Db.Nullable(Str), done : Bool }
 
 	## A task as the endpoints send it: a null is `""` there, as a form posts it.
 	task_of : Row -> Tasks.Task
 	task_of = |row| {
 		id: row.id,
+		key: row.key,
 		title: row.title,
 		notes: row.notes,
 		due: or_empty(row.due),
@@ -66,28 +67,29 @@ Store := [].{
 	tasks! : I64 => Try(List(Tasks.Task), [DbErr(Str), BadRow(Str)])
 	tasks! = |list| {
 		rows : List(Row)
-		rows = Db.all!("select id, title, notes, due, assignee, done from tasks where list_id = $1 order by position, id", [Int(list)])?
+		rows = Db.all!("select id, key, title, notes, due, assignee, done from tasks where list_id = $1 order by position, id", [Int(list)])?
 		Ok(rows.map(Store.task_of))
 	}
 
 	## The task `id`, and the list it is on.
 	task! : I64 => Try({ task : Tasks.Task, list : { id : I64, name : Str } }, Db.Problem)
 	task! = |id| {
-		row : { id : I64, title : Str, notes : Str, due : Db.Nullable(Str), assignee : Db.Nullable(Str), done : Bool, list_id : I64, list_name : Str }
+		row : { id : I64, key : Str, title : Str, notes : Str, due : Db.Nullable(Str), assignee : Db.Nullable(Str), done : Bool, list_id : I64, list_name : Str }
 		row = Db.one!(
-			"select t.id, t.title, t.notes, t.due, t.assignee, t.done, l.id as list_id, l.name as list_name from tasks t join lists l on l.id = t.list_id where t.id = $1",
+			"select t.id, t.key, t.title, t.notes, t.due, t.assignee, t.done, l.id as list_id, l.name as list_name from tasks t join lists l on l.id = t.list_id where t.id = $1",
 			[Int(id)],
 		)?
-		Ok({ task: Store.task_of({ id: row.id, title: row.title, notes: row.notes, due: row.due, assignee: row.assignee, done: row.done }), list: { id: row.list_id, name: row.list_name } })
+		Ok({ task: Store.task_of({ id: row.id, key: row.key, title: row.title, notes: row.notes, due: row.due, assignee: row.assignee, done: row.done }), list: { id: row.list_id, name: row.list_name } })
 	}
 
-	## A new task, last on its list: its id.
-	add! : I64, { title : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]) } => Try(I64, Db.Problem)
-	add! = |list, { title, due, assignee }| {
+	## A new task, last on its list, named `key` there: its id. A list that has a task by that key
+	## already (an add sent again) keeps it as it is, and answers its id: an add sent twice adds once.
+	add! : I64, { key : Str, title : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]) } => Try(I64, Db.Problem)
+	add! = |list, { key, title, due, assignee }| {
 		row : { id : I64 }
 		row = Db.one!(
-			"insert into tasks (list_id, title, due, assignee, position) values ($1, $2, $3, $4, (select coalesce(max(position) + 1, 0) from tasks where list_id = $1)) returning id",
-			[Int(list), Text(title), nullable(due.map_ok(Date.to_iso_str)), nullable(assignee)],
+			"insert into tasks (list_id, key, title, due, assignee, position) values ($1, $2, $3, $4, $5, (select coalesce(max(position) + 1, 0) from tasks where list_id = $1)) on conflict (list_id, key) do update set key = excluded.key returning id",
+			[Int(list), Text(key), Text(title), nullable(due.map_ok(Date.to_iso_str)), nullable(assignee)],
 		)?
 		Ok(row.id)
 	}

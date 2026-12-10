@@ -1523,7 +1523,7 @@ window.mounted = true;
 		}
 	});
 
-	test("timers: the server starts none; in the browser they run as handlers, stop with their clear!, and go with what started them; a handler reads the clock", async () => {
+	test("timers: the server starts none; in the browser they run as handlers, stop with their clear!, and go with what started them; a handler reads the clock and chance (D-249)", async () => {
 		const wasm = readFileSync(join(out, "timers.wasm"));
 		const server = await Engine.load(wasm);
 		const { html } = server.renderToString({ path: "/" });
@@ -1639,6 +1639,14 @@ window.hydrated = true;
 			assert.ok(stamp >= before && stamp <= after, `Time.now_millis! is Date.now(): ${before} <= ${stamp} <= ${after}`);
 			const nanos = BigInt(await tab.eval("document.querySelector('.nanos').textContent"));
 			assert.ok(nanos > 0n && (nanos / 1000000n - BigInt(stamp)) ** 2n < 1000n ** 2n, `Time.now_nanos! is in nanoseconds, by the same clock: ${nanos}`);
+			// Chance, read in the same handler: twelve bytes (a word and a half), another twelve each time.
+			const chance = async () => (await tab.eval("document.querySelector('.chance').textContent")).split(",").map(Number);
+			const first = await chance();
+			assert.equal(first.length, 12, `Random.bytes!(12): ${first}`);
+			assert.ok(first.every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 256), `each a byte: ${first}`);
+			await tab.click(".clock");
+			await tab.wait(`document.querySelector('.chance').textContent !== ${JSON.stringify(first.join(","))}`);
+			assert.equal((await chance()).length, 12);
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			await site.close();
@@ -2953,10 +2961,17 @@ window.ready = true;
 
 	// ---- Form actions ----
 
-	test("forms: after a plain post, the flash is the submission: what was typed and the refusal, rendered on the server and hydrated as they are; with the runtime, the form is sent with fetch, pending until its refusal or its result, the page kept; a redirect of the endpoint's own is followed", async () => {
+	test("forms: after a plain post, the flash is the submission: what was typed and the refusal, rendered on the server and hydrated as they are; with the runtime, the form is sent with fetch, pending until its refusal or its result, the page kept; a form bound by use_action! alone is the runtime's too, never a load, emptied once it succeeds, its refusal said on the console as nothing reads it (D-118, D-249); a redirect of the endpoint's own is followed", async () => {
 		const posted = [];
+		const noted = [];
 		let release = null;
 		const api = async (method, path, body, url, request) => {
+			if (path === "/note") {
+				noted.push({ body, type: request.headers["content-type"], submission: request.headers["x-rocx-submission"] ?? null });
+				const note = request.headers["content-type"] === "application/json" ? JSON.parse(body).note : new URLSearchParams(body).get("note");
+				if (note === "refuse") return { status: 409, body: "no more notes" };
+				return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(note) };
+			}
 			if (path !== "/join") return null;
 			posted.push({ method, body, headers: request.headers });
 			const name = new URLSearchParams(body).get("name") ?? "";
@@ -3021,6 +3036,26 @@ window.ready = true;
 			assert.equal(await textOf(tab, ".typed"), "nothing typed");
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console, []);
+			// A form bound to its endpoint by use_action! alone (D-118, D-249): the runtime sends it as
+			// the endpoint's submission, though nothing reads it and the app has no route table (which
+			// would leave it to the browser, a load), and empties it once it succeeds (D-122).
+			assert.match(await (await fetch(`${site.url}/`)).text(), /<form class="note" method="post" action="\/note">/, "without the runtime, a plain form");
+			await tab.type(".note input", "first");
+			await tab.click(".note button[type=submit]");
+			await until(() => noted.length === 1);
+			assert.deepEqual(noted[0], { body: "note=first", type: "application/x-www-form-urlencoded", submission: "1" });
+			await tab.wait("document.querySelector('.note input').value === ''", 3000);
+			assert.equal(await tab.eval("window.stayed"), true, "no page was loaded");
+			// Its action, from a handler, sends its arg as JSON.
+			await tab.click(".jot");
+			await until(() => noted.length === 2);
+			assert.deepEqual(noted[1], { body: '{"note":"jotted"}', type: "application/json", submission: "1" });
+			// Refused, with nothing on the page to show it: the console says so.
+			await tab.type(".note input", "refuse");
+			await tab.click(".note button[type=submit]");
+			await until(() => tab.console.some((line) => line.text.includes("a submission to /note was refused (409: no more notes), and nothing on the page reads it")));
+			assert.equal(await tab.eval("window.stayed"), true);
+			assert.deepEqual(tab.errors, []);
 			// A redirect of the endpoint's own (as `Endpoint.respond!` gives the runtime one) is followed.
 			await tab.eval("document.querySelector('input').value = ''");
 			await tab.type("input", "Go");

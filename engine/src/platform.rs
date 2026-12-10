@@ -134,7 +134,8 @@ pub trait Platform {
     /// A clock that only goes forward, in ms (`performance.now()`): how long something took, a
     /// stream's time up. Under the borrow.
     fn now(&self) -> f64;
-    /// 64 bits of chance (a tab's id). Under the borrow.
+    /// 64 bits of chance (a tab's id, the browser's `Random`): a browser's from its cryptographic
+    /// source. Under the borrow.
     fn random(&self) -> u64;
 
     // ---- What is said ----

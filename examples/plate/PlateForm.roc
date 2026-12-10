@@ -6,11 +6,13 @@ import Plate
 ## The app's forms, each written once with packages/forms. The endpoint a form posts to names the
 ## one its body is read with (`post_body = PlateForm.amount`, D-093): what was posted, a form or
 ## JSON alike, is read with it into a typed record, or refused (422) with each field's issues; the
-## pages check what is typed with the very same rules as it is typed (`LiveForm`).
+## pages check what is typed with the very same rules as it is typed (`LiveForm`). Each record names
+## its fields as its form's fields, so the form writes one back too (`write`): a typed `send!` or
+## action posts it as the form would (D-249).
 PlateForm := [].{
 
 	## An amount logged, as `amount` reads it.
-	Amount : { count : Dec, unit : Str, meal : Plate.Meal, day : Date }
+	Amount : { amount : Dec, unit : Str, meal : Plate.Meal, day : Date }
 
 	## A food of your own, as `food` reads it.
 	Food : { name : Str, brand : Str, per : Dec, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec, fiber : Try(Dec, [Missing]), sugars : Try(Dec, [Missing]), sat_fat : Try(Dec, [Missing]), sodium : Try(Dec, [Missing]), serving : Str, serving_grams : Try(Dec, [Missing]), barcode : Str }
@@ -33,7 +35,7 @@ PlateForm := [].{
 	## (its place among the food's portions, or `g` for grams). The food's page posts it.
 	amount : Form(PlateForm.Amount)
 	amount = {
-		count: Form.dec("amount", [Min(0.01), Max(10000.0)]),
+		amount: Form.dec("amount", [Min(0.01), Max(10000.0)]),
 		unit: Form.text("unit", [Trim, Required, MaxLength(4)]),
 		meal: PlateForm.meal("meal"),
 		day: Form.date("day", [Min("2000-01-01"), Max("2100-12-31")]),
@@ -113,7 +115,15 @@ PlateForm := [].{
 	password = Form.text("password", [Required, Secret, MaxLength(200)])
 }
 
-expect PlateForm.amount.parse_body("amount=1.5&unit=0&meal=lunch&day=2026-11-22").map_ok(|it| (it.count, it.unit, it.meal, Date.to_iso_str(it.day))) == Ok((1.5, "0", Lunch, "2026-11-22"))
+expect PlateForm.amount.parse_body("amount=1.5&unit=0&meal=lunch&day=2026-11-22").map_ok(|it| (it.amount, it.unit, it.meal, Date.to_iso_str(it.day))) == Ok((1.5, "0", Lunch, "2026-11-22"))
+# A typed amount, written back as the food's page posts it (D-249): what a typed `send!` sends, its
+# meal as the option's name, which the endpoint reads back as the amount.
+expect {
+	day = Date.from_iso_str("2026-11-22") ?? crash "a day"
+	logged = { amount: 1.5, unit: "g", meal: Lunch, day: day }
+	written = PlateForm.amount.write(logged)
+	written == Ok([{ name: "amount", value: "1.5" }, { name: "unit", value: "g" }, { name: "meal", value: "lunch" }, { name: "day", value: "2026-11-22" }]) and written.map_ok(|fields| PlateForm.amount.parse(fields).is_ok()) == Ok(Bool.True)
+}
 expect PlateForm.amount.parse_body("amount=0&unit=g&meal=lunch&day=2026-11-22").map_err(|issues| issues.map(|issue| issue.field)) == Err(["amount"])
 expect PlateForm.amount.parse_body("amount=2&unit=g&meal=brunch&day=2026-13-01").map_err(|issues| issues.map(|issue| issue.field)) == Err(["meal", "day"])
 

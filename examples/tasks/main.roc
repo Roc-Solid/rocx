@@ -11,7 +11,7 @@
 ## `tasks_session`. With no routes for links or providers, nobody signs in that way: `/api/me`
 ## starts the session itself (`Auth.switch!`), for the person picked. The team is the app's own
 ## `people` table, not the package's users.
-app [program] { auth: "../../packages/auth/main.roc", forms: "../../packages/forms/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", time: "../../packages/time/main.roc" }
+app [program] { auth: "../../packages/auth/main.roc", crypto: "../../packages/crypto/main.roc", forms: "../../packages/forms/main.roc", pf: platform "../../server/platform/main.roc", testing: "../../packages/testing/main.roc", time: "../../packages/time/main.roc" }
 
 import auth.Auth
 import Generated/App

@@ -5,6 +5,7 @@
 import pf.Db
 import pf.Test
 import auth.Rules
+import crypto.Uuid
 import testing.Dom
 import ../Generated/Api
 import Browsing
@@ -121,6 +122,10 @@ TasksOverHttp := [].{
 			row : { title : Str, due : Db.Nullable(Str), assignee : Db.Nullable(Str), done : Bool, position : I64 }
 			row = Browsing.one!("select title, due, assignee, done, position from tasks where list_id = $1", [Int(id)])?
 			expect row == { title: "Buy milk", due: Some("2030-01-15"), assignee: Some("mila"), done: Bool.False, position: 0 }
+			# A plain form sends no key: the server makes one, a random UUID, as the page does.
+			keyed : { key : Str }
+			keyed = Browsing.one!("select key from tasks where list_id = $1", [Int(id)])?
+			expect Uuid.is_uuid(keyed.key)
 			# Left empty, the optional fields are null in the database.
 			bread_id = Browsing.add_task!("adding", id, "Bread", [])?
 			bread : { due : Db.Nullable(Str), assignee : Db.Nullable(Str), position : I64 }
@@ -191,6 +196,33 @@ TasksOverHttp := [].{
 			unnamed_issues : List({ field : Str, message : Str })
 			unnamed_issues = unnamed.json()?
 			expect unnamed_issues.map(|issue| (issue.field, issue.message)) == [("name", "Fill this in")]
+			Ok({})
+		},
+	)
+
+	as_the_page_adds = Test.define(
+		"a task the page adds is sent as its form's fields, written by its form (D-249), with the key the page showed it by: kept, and an add sent twice adds once",
+		|| {
+			id = Browsing.new_list!("guessing", "Guessed")?
+			_ = Browsing.page!("guessing", "/lists/${id.to_str()}")?
+			key = "0b7c1e7a-3f4d-4a52-9d1e-6f0a2b3c4d5e"
+			towels = { title: "  Fold   the  towels ", due: Err(Missing), assignee: Ok("jun"), key: Ok(key) }
+			first = Test.send!("guessing", Api.post_lists_id({ id: id }), towels)?
+			again = Test.send!("guessing", Api.post_lists_id({ id: id }), towels)?
+			expect again == first
+			rows : List({ id : I64, key : Str, title : Str, assignee : Db.Nullable(Str) })
+			rows = Db.all!("select id, key, title, assignee from tasks where list_id = $1", [Int(id)])?
+			expect rows == [{ id: first, key: key, title: "Fold the towels", assignee: Some("jun") }]
+			# The list answers it with that key: the row the page guessed is the server's.
+			sheet = Test.send!("guessing", Api.get_lists_id({ id: id }), {})?
+			expect sheet.tasks.map(|task| task.key) == [key]
+			# Refused by the same form, its fields named as the form's.
+			refused = Test.send!("guessing", Api.post_lists_id({ id: id }), { title: " ", due: Err(Missing), assignee: Err(Missing), key: Ok("another") })
+			expect
+				match refused {
+					Err(Refused(422, why)) => why.contains("Fill this in")
+					_ => Bool.False
+				}
 			Ok({})
 		},
 	)
@@ -399,7 +431,7 @@ TasksOverHttp := [].{
 			expect after == before
 			migrations : List({ name : Str })
 			migrations = Db.all!("select name from rocx_migrations where name like '0%' order by name", [])?
-			expect migrations == [{ name: "0001_tables.sql" }, { name: "0002_seed.sql" }]
+			expect migrations == [{ name: "0001_tables.sql" }, { name: "0002_seed.sql" }, { name: "0003_task_keys.sql" }]
 			Ok({})
 		},
 	)

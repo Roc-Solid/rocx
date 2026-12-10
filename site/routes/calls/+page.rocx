@@ -338,7 +338,8 @@ view! = |_|
 				</li>
 				<li>
 					<strong>A form nothing on the page reads</strong> (no component reads its endpoint's
-					submissions) is answered as a plain form, still without a load: back to its page with the flash, or
+					submissions, nor sends it with <code>use_action!</code>) is answered as a plain form, still
+					without a load: back to its page with the flash, or
 					to the endpoint's redirect. Coming back to the page it is on keeps the page, its signals and its
 					scroll. If the answer is a failure (a 500, a middleware's refusal), the nearest
 					<code>{"<Errored>"}</code> around the form shows it.
@@ -370,7 +371,9 @@ view! = |_|
 				<li>
 					<strong>Without a form.</strong> <code>use_action!(endpoint)</code> (Solid Router's
 					<code>useAction</code>) is a function an event handler calls with the endpoint's arg. Each call is a
-					submission, sent as JSON once the handler is done; the handler doesn't wait for the answer.
+					submission, sent as JSON once the handler is done (to an endpoint whose body a form checks, as that
+					form's fields, written back by the form: D-249); the handler doesn't wait for the answer. A form
+					posting to the endpoint is the runtime's too.
 				</li>
 				<li>
 					<strong>Every submission, and optimistic values.</strong> <code>use_submissions!(endpoint)</code>

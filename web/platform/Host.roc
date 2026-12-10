@@ -186,6 +186,10 @@ Host := [].{
 	## (`performance.timeOrigin + performance.now()`).
 	now_nanos! : {} => U64
 
+	## 64 random bits (`Random`): the browser's cryptographic source's (`crypto.getRandomValues`),
+	## a phone's shell's on a phone.
+	random_u64! : {} => U64
+
 	## In a handler, in the browser: the page's own function by that name, given the argument (JSON),
 	## called once the handler is done and the page patched. Anywhere else, it fails.
 	browser_call! : Str, Str => {}
@@ -209,8 +213,8 @@ Host := [].{
 	## in the request's cookie, noted for the page.
 	flash! : Str => Str
 
-	## A form posting to this URL is sent by the runtime (`use_submission!`), while what is running
-	## now is there. On the server, nothing.
+	## A form posting to this URL is sent by the runtime (`use_submission!`, `use_action!`), while
+	## what is running now is there. On the server, nothing.
 	action! : Str => {}
 
 	## The latest submission the runtime sent to this URL (tracked), as JSON
@@ -226,10 +230,11 @@ Host := [].{
 	## none, and none forgotten: always "" on the server.
 	submissions! : Str => Str
 
-	## In a handler: a submission without a form (its method, URL, body, and its input: what it sent,
-	## as JSON), sent once the handler is done; a result has the page's reads read again before the
-	## submission is done. Anywhere else, it fails; on the server, nothing.
-	submit! : Str, Str, Str, Str => {}
+	## In a handler: a submission without a form (its method, URL, its body's `content-type`, the
+	## body, and its input: what it sent, as JSON), sent once the handler is done; a result has the
+	## page's reads read again before the submission is done. Anywhere else, it fails; on the server,
+	## nothing.
+	submit! : Str, Str, Str, Str, Str => {}
 
 	## Forgets one submission to this URL, by its id (in a handler, applied when it is done).
 	submission_drop! : Str, U64 => {}

@@ -26,10 +26,12 @@ impl Engine {
     }
 }
 
-/// A submission refused, or with no answer, that no component asks for (D-095): nothing on the page
-/// shows it, so the log says so, as the browser's console does.
+/// A submission refused, or with no answer, that nothing on the page reads (D-095): no computation
+/// reads its endpoint's submissions (`use_submission!`'s, `use_submissions!`'s), so nothing shows it,
+/// and the log says so, as the browser's console does. An endpoint bound by `use_action!` alone
+/// (D-249) sends its forms as the runtime's, and still has nothing to show their refusals.
 pub(super) fn unread(key: &str, status: u16, why: &str) {
-    if with(|engine| engine.actions.contains_key(key)) {
+    if with(|engine| !engine.observers_of(&Source::Submission(key.to_string())).is_empty()) {
         return;
     }
     let what = if status == 0 {
@@ -61,8 +63,9 @@ fn submission_json(entry: &Submission, listed: bool) -> String {
     out
 }
 
-/// `use_action!`: the endpoint's submissions are read while what called it is there; called where
-/// nothing is (no component, no effect), for good.
+/// `use_submission!`, `use_submissions!` and `use_action!` (D-118, D-249): a form posting to the
+/// endpoint is sent as the runtime's while what called it is there; called where nothing is (no
+/// component, no effect), for good.
 pub fn action(url: String) {
     with(|engine| {
         engine.touch(false);
@@ -107,8 +110,36 @@ pub fn submission(url: String, all: bool) -> String {
     })
 }
 
+/// `Submission.clear!` (Solid's `clear`), from a handler: the latest submission as the handler sees
+/// it goes once it is done, so one it sends after (`use_action!`) stays (D-249).
 pub fn submission_clear(url: String) {
-    later(Write::Cleared(url));
+    let seen =
+        with(|engine| engine.submissions.get(&url).map(Submissions::seen).unwrap_or_default());
+    later(Write::Cleared(url, seen));
+}
+
+/// What a handler saw of an endpoint's submissions when it called `clear!`: the latest (none when
+/// it was cleared already), and the newest there was.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Seen {
+    latest: Option<u64>,
+    newest: Option<u64>,
+}
+
+impl Submissions {
+    fn seen(&self) -> Seen {
+        let newest = self.list.last().map(|entry| entry.id);
+        Seen { latest: if self.cleared { None } else { newest }, newest }
+    }
+
+    /// `clear!`, once its handler is done: the latest it saw gone, and none the latest until one
+    /// sent after it, which stays the latest (ids only grow).
+    pub(super) fn clear(&mut self, seen: Seen) {
+        if let Some(latest) = seen.latest {
+            self.list.retain(|entry| entry.id != latest);
+        }
+        self.cleared = !self.list.iter().any(|entry| Some(entry.id) > seen.newest);
+    }
 }
 
 pub fn submission_drop(url: String, id: u64) {
@@ -116,10 +147,16 @@ pub fn submission_drop(url: String, id: u64) {
 }
 
 /// An action (`use_action!`), from a handler: sent once it is done.
-pub fn submit(method: String, url: String, body: String, input: String) -> Result<(), String> {
+pub fn submit(
+    method: String,
+    url: String,
+    content_type: String,
+    body: String,
+    input: String,
+) -> Result<(), String> {
     with(|engine| match engine.handler() {
         Some(handler) => {
-            handler.writes.push(Write::Submit { method, url, body, input });
+            handler.writes.push(Write::Submit { method, url, content_type, body, input });
             Ok(())
         }
         None => Err(format!(
@@ -128,9 +165,13 @@ pub fn submit(method: String, url: String, body: String, input: String) -> Resul
     })
 }
 
-pub(super) fn send_action(method: &str, url: &str, body: &str, input: &str) {
+/// An action's request: its body as `content_type` says (`Endpoint.to_request`'s: JSON, or a
+/// checked endpoint's form fields, D-249), none for a GET or a HEAD.
+pub(super) fn send_action(method: &str, url: &str, content_type: &str, body: &str, input: &str) {
     // An arg naming a picked file (D-054's `fileOf`, D-139): sent as a form with files.
-    if let Some((content_type, form)) = files_form(body) {
+    if let Some((content_type, form)) =
+        files_form(body).filter(|_| content_type == "application/json")
+    {
         send_submission(
             url,
             None,
@@ -144,10 +185,10 @@ pub(super) fn send_action(method: &str, url: &str, body: &str, input: &str) {
         );
         return;
     }
-    let headers = if method == "GET" || method == "HEAD" {
+    let headers = if method == "GET" || method == "HEAD" || content_type.is_empty() {
         Vec::new()
     } else {
-        vec![("content-type".to_string(), "application/json".to_string())]
+        vec![("content-type".to_string(), content_type.to_string())]
     };
     send_submission(url, None, method, headers, body, input, true, false, None);
 }
@@ -921,6 +962,46 @@ pub(super) fn revalidated(id: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_forgets_the_latest_its_handler_saw() {
+        let entry = |id| Submission {
+            id,
+            state: "done",
+            input: String::new(),
+            json: false,
+            status: 200,
+            body: String::new(),
+            sent: Sent::default(),
+            transition: None,
+            plain: false,
+            form: None,
+            emptied: false,
+            navigations: 0,
+        };
+        let ids =
+            |source: &Submissions| source.list.iter().map(|entry| entry.id).collect::<Vec<_>>();
+        let mut source = Submissions { list: vec![entry(1), entry(2)], cleared: false };
+        // A handler clears, then sends an action, whose submission is in before the clear is
+        // applied: the one it saw goes, and the action's is the latest.
+        let seen = source.seen();
+        source.list.push(entry(3));
+        source.clear(seen);
+        assert_eq!((ids(&source), source.cleared), (vec![1, 3], false));
+        // Nothing sent after: none is the latest, as before.
+        let seen = source.seen();
+        source.clear(seen);
+        assert_eq!((ids(&source), source.cleared), (vec![1], true));
+        // Cleared again: what is left stays.
+        let seen = source.seen();
+        source.clear(seen);
+        assert_eq!((ids(&source), source.cleared), (vec![1], true));
+        // With none at all: none still, and the flash forgotten (`cleared`).
+        let mut none = Submissions::default();
+        let seen = none.seen();
+        none.clear(seen);
+        assert!(none.list.is_empty() && none.cleared);
+    }
 
     #[test]
     fn a_form_is_an_endpoints_by_its_path() {

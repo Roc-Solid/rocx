@@ -160,7 +160,7 @@ test("an amount the form refuses comes back with why, and nothing is logged", { 
 	assert.deepEqual(await db.sql`select id from entries where day = ${day}`, []);
 });
 
-test("a checked body sent as JSON is read as the form's fields (D-093): their names and the choices' texts, not the record's own JSON", { skip }, async () => {
+test("a checked body sent as JSON is read as the form's fields (D-093): their names and the choices' texts, not the record's own JSON; the form's fields as a typed send! writes them are what a form posts (D-249)", { skip }, async () => {
 	const person = app.client();
 	const banana = await found(person, "bananas raw");
 	const day = shifted(await today(person), -41);
@@ -168,11 +168,16 @@ test("a checked body sent as JSON is read as the form's fields (D-093): their na
 	const fields = await person.json(`/api/foods/${banana.id}`, { amount: 1.5, unit: "g", meal: "lunch", day });
 	assert.equal(fields.status, 303, fields.text);
 	assert.deepEqual(await db.sql`select meal, grams from entries where day = ${day}`, [{ meal: "lunch", grams: 1.5 }]);
-	// The arg's own JSON (`PlateForm.Amount`: `count`, and the tag `Lunch`), as a typed send! would
-	// write it, isn't the form's: refused, each field said (TODO.md: a checked endpoint sent its arg).
-	const typed = await person.json(`/api/foods/${banana.id}`, { count: 1.5, unit: "g", meal: "Lunch", day });
+	// The arg's own JSON (`PlateForm.Amount` as Json writes it: the meal's tag, `Lunch`), from a
+	// script, isn't the form's: refused at the meal.
+	const typed = await person.json(`/api/foods/${banana.id}`, { amount: 2, unit: "g", meal: "Lunch", day });
 	assert.equal(typed.status, 422);
-	assert.deepEqual(JSON.parse(typed.text).map((issue) => issue.field).sort(), ["amount", "meal"]);
+	assert.deepEqual(JSON.parse(typed.text).map((issue) => issue.field), ["meal"]);
+	// A typed send! of the arg writes it as the form's fields (`PlateForm.amount.write`, whose
+	// expects in PlateForm.roc say what it writes), sent as a form is, and read by the same rules.
+	const written = await person.submit(`/api/foods/${banana.id}`, { amount: "2.0", unit: "g", meal: "lunch", day });
+	assert.equal(written.status, 200, written.text);
+	assert.deepEqual(await db.sql`select meal, grams from entries where day = ${day} order by id`, [{ meal: "lunch", grams: 1.5 }, { meal: "lunch", grams: 2 }]);
 });
 
 test("a day: its meals and totals, the days either side, and an entry taken off", { skip }, async () => {

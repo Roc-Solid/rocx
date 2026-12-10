@@ -1,4 +1,4 @@
-# Recorded from runtime (web/runtime.js in Chromium) at c3ac2a0, master's last commit before D-158
+# Recorded from web-engine at ceb61b5b6f and changes
 ## load
 <html lang="en">
   <head>
@@ -25,6 +25,15 @@
     " "
     <button class="clear">
       "Clear"
+    " "
+    <form action="/note" class="note" method="post">
+      <input :value="" name="note">
+      " "
+      <button type="submit">
+        "Note"
+      " "
+      <button class="jot" type="button">
+        "Jot"
 ## type "Ada" into form.join input
 <html lang="en">
   <head>
@@ -51,6 +60,15 @@
     " "
     <button class="clear">
       "Clear"
+    " "
+    <form action="/note" class="note" method="post">
+      <input :value="" name="note">
+      " "
+      <button type="submit">
+        "Note"
+      " "
+      <button class="jot" type="button">
+        "Jot"
 ## click form.join button[type=submit]
 <html lang="en">
   <head>
@@ -79,6 +97,15 @@
     " "
     <button class="clear">
       "Clear"
+    " "
+    <form action="/note" class="note" method="post">
+      <input :value="" name="note">
+      " "
+      <button type="submit">
+        "Note"
+      " "
+      <button class="jot" type="button">
+        "Jot"
 ## wait 300 ms
 <html lang="en">
   <head>
@@ -107,6 +134,15 @@
     " "
     <button class="clear">
       "Clear"
+    " "
+    <form action="/note" class="note" method="post">
+      <input :value="" name="note">
+      " "
+      <button type="submit">
+        "Note"
+      " "
+      <button class="jot" type="button">
+        "Jot"
 ## type "Al" into form.join input
 <html lang="en">
   <head>
@@ -135,6 +171,15 @@
     " "
     <button class="clear">
       "Clear"
+    " "
+    <form action="/note" class="note" method="post">
+      <input :value="" name="note">
+      " "
+      <button type="submit">
+        "Note"
+      " "
+      <button class="jot" type="button">
+        "Jot"
 ## click form.join button[type=submit]
 <html lang="en">
   <head>
@@ -163,6 +208,15 @@
     " "
     <button class="clear">
       "Clear"
+    " "
+    <form action="/note" class="note" method="post">
+      <input :value="" name="note">
+      " "
+      <button type="submit">
+        "Note"
+      " "
+      <button class="jot" type="button">
+        "Jot"
 ## wait 300 ms
 <html lang="en">
   <head>
@@ -191,6 +245,15 @@
     " "
     <button class="clear">
       "Clear"
+    " "
+    <form action="/note" class="note" method="post">
+      <input :value="" name="note">
+      " "
+      <button type="submit">
+        "Note"
+      " "
+      <button class="jot" type="button">
+        "Jot"
 ## click button.clear
 <html lang="en">
   <head>
@@ -217,3 +280,12 @@
     " "
     <button class="clear">
       "Clear"
+    " "
+    <form action="/note" class="note" method="post">
+      <input :value="" name="note">
+      " "
+      <button type="submit">
+        "Note"
+      " "
+      <button class="jot" type="button">
+        "Jot"

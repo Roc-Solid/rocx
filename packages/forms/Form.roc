@@ -2,6 +2,7 @@ import Value
 import Issues
 import time.Date
 import crypto.Percent
+import tools.JsonValue
 
 ## A form's schema, written once in Roc and run on both sides: a browser checks what is typed as
 ## it is typed, and an endpoint reads what was posted with the very same rules, into a typed
@@ -17,7 +18,11 @@ import crypto.Percent
 ##     }.Form
 ##
 ##     signup.parse(posted) # Ok({ name: "Ada", … }), or Err(issues), each at its field
-Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
+##
+## It writes a record back as its fields, too (`write`): what a browser would post for it, which
+## reading gives back as the record. So a checked endpoint's typed arg (`send!`, `use_action!`) goes
+## to the server as a form's fields, read there as any form is.
+Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.Unwritten), fields : List(Field), at : Str }.{
 
 	## What a browser posts: each field's name and value, in order, a name once for each value
 	## (a list's, a group of checkboxes'), as `Server.form_fields` reads a form's body.
@@ -25,6 +30,14 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 
 	## A list's checks: at least, at most so many items.
 	ListCheck : [MinItems(U64), MaxItems(U64)]
+
+	## Why a value isn't written as a form's fields (`write`), each at its field's name: the record
+	## has no field of the name (`NoValueFor`: name each record field as the form's field it holds),
+	## or has one no field of the form's has (`NotAField`); a value made into another, with no way
+	## back (`OneWay`: `map`, `try_map`); a choice none of whose options stands for the value
+	## (`NotAnOption`); a field holding another type than the form's field of its name reads
+	## (`NotItsType`).
+	Unwritten : [NoValueFor(Str), NotAField(Str), OneWay(Str), NotAnOption(Str), NotItsType(Str)]
 
 	## Two forms as one, for Roc's record builder: `{ a: …, b: … }.Form`. Both are read, and the
 	## issues of each are kept.
@@ -43,25 +56,33 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 					}
 				{ value, issues: one.issues.concat(two.issues) }
 			},
+			written: |writing| record_written(first.written, second.written, writing),
 			fields: first.fields.concat(second.fields),
 			at: "",
 		}
 	}
 
-	## A form of no fields that reads as `value`: a constant in a record builder.
+	## A form of no fields that reads as `value`: a constant in a record builder. Written, it posts
+	## nothing: reading gives the constant again.
 	always : a -> Form(a)
-	always = |value| { read: |_| { value: Ok(value), issues: [] }, fields: [], at: "" }
+	always = |value| { read: |_| { value: Ok(value), issues: [] }, written: |_| Ok({ fields: [], claimed: [], constants: 1 }), fields: [], at: "" }
 
 	## The field posted as `name`, read as `value` says: its first value, or `""` when there is
 	## none (an empty text box sends `""`; an unticked box, nothing).
 	field : Str, Value(a) -> Form(a)
 	field = |name, value| {
 		read_value = value.reader()
+		write_value = value.writer()
 		{
 			read: |posted| {
 				got = read_value(first_of(posted, name))
 				{ value: got.value, issues: got.codes.map(|code| Issues.at_field(name, code)) }
 			},
+			written: |writing|
+				match given(writing, name) {
+					Ok(found) => text_written(write_value, name, found.value).map_ok(|said| field_written(name, found.member, [said]))
+					Err(Absent) => Err(NoValueFor(name))
+				},
 			fields: [{ name, attributes: value.attributes(), schema: value.schema(), required: value.is_required(), many: Bool.False }],
 			at: name,
 		}
@@ -72,6 +93,7 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 	optional : Str, Value(a) -> Form(Try(a, [Missing]))
 	optional = |name, value| {
 		read_value = value.reader()
+		write_value = value.writer()
 		{
 			read: |posted| {
 				raw = first_of(posted, name)
@@ -82,6 +104,13 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 					{ value: got.value.map_ok(|read| Ok(read)), issues: got.codes.map(|code| Issues.at_field(name, code)) }
 				}
 			},
+			# `Err(Missing)` is a field JSON leaves out, and posts nothing, as an empty field reads.
+			written: |writing|
+				match given(writing, name) {
+					Ok({ value: Null, member }) => Ok(field_written(name, member, []))
+					Err(Absent) => Ok(field_written(name, name, []))
+					Ok(found) => text_written(write_value, name, found.value).map_ok(|said| field_written(name, found.member, [said]))
+				},
 			fields: [{ name, attributes: { ..value.attributes(), required: Bool.False }, schema: value.schema(), required: Bool.False, many: Bool.False }],
 			at: name,
 		}
@@ -93,6 +122,7 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 	list : Str, Value(a), List(Form.ListCheck) -> Form(List(a))
 	list = |name, value, checks| {
 		read_value = value.reader()
+		write_value = value.writer()
 		least = checks.fold(
 			0,
 			|found, rule| match rule {
@@ -132,6 +162,18 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 				)
 				{ value: if ($readable) Ok($items) else Err(Unread), issues: $issues.concat(counted) }
 			},
+			written: |writing|
+				match given(writing, name) {
+					Ok({ value: Array(items), member }) => {
+						var $texts = []
+						for item in items {
+							$texts = $texts.append(text_written(write_value, name, item)?)
+						}
+						Ok(field_written(name, member, $texts))
+					}
+					Ok(_) => Err(NotItsType(name))
+					Err(Absent) => Err(NoValueFor(name))
+				},
 			fields: [
 				{
 					name,
@@ -162,7 +204,7 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 	checkbox = |name, checks| Form.field(name, Value.checkbox(checks))
 
 	## `Form.field(name, Value.choice(options))`: one of the options.
-	choice : Str, List({ name : Str, value : a }) -> Form(a)
+	choice : Str, List({ name : Str, value : a }) -> Form(a) where [a.Json.Encodable(e)]
 	choice = |name, options| Form.field(name, Value.choice(options))
 
 	## `Form.field(name, Value.date(checks))`: a day.
@@ -189,26 +231,31 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 					Err(Unread) => got
 				}
 			},
+			written: form.written,
 			fields: form.fields,
 			at: form.at,
 		}
 	}
 
-	## What was read, made into another.
+	## What was read, made into another. It has no way back, so it isn't written (`write` answers
+	## `Err(OneWay(…))`).
 	map : Form(a), (a -> b) -> Form(b)
 	map = |form, change| {
 		read_form = form.read
+		at = form.at
 		{
 			read: |posted| {
 				got = read_form(posted)
 				{ value: got.value.map_ok(change), issues: got.issues }
 			},
+			written: |_| Err(OneWay(at)),
 			fields: form.fields,
 			at: form.at,
 		}
 	}
 
-	## What was read, made into another, or an issue at the form's own field.
+	## What was read, made into another, or an issue at the form's own field. As `map`'s, it isn't
+	## written.
 	try_map : Form(a), (a -> Try(b, Issues.Code)) -> Form(b)
 	try_map = |form, change| {
 		read_form = form.read
@@ -229,6 +276,7 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 					Err(Unread) => { value: Err(Unread), issues: got.issues }
 				}
 			},
+			written: |_| Err(OneWay(at)),
 			fields: form.fields,
 			at,
 		}
@@ -244,6 +292,7 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 				got = read_form(posted)
 				{ ..got, issues: got.issues.map(|issue| { ..issue, message: said }) }
 			},
+			written: form.written,
 			fields: form.fields,
 			at: form.at,
 		}
@@ -264,6 +313,29 @@ Form(a) := { read : Posted -> Parsed(a), fields : List(Field), at : Str }.{
 	## `application/x-www-form-urlencoded`): `form.parse_body(Server.text_of(request))`.
 	parse_body : Form(a), Str -> Try(a, List(Issues.Issue))
 	parse_body = |form, body| Form.parse(form, Form.decode(body))
+
+	## `value` as a browser would post it: each field's value, as its `Value` writes it
+	## (`Value.write`), under the field's name, which `parse` reads back as `value`.
+	##
+	##     signup.write({ name: "Ada", email: "ada@example.com", age: 36, plan: Pro, terms: Bool.True })
+	##     # Ok([{ name: "name", value: "Ada" }, …, { name: "plan", value: "pro" }, { name: "terms", value: "on" }])
+	##
+	## A record's fields are found by name: each field of the form takes the record's field of its
+	## own name, so a record written back names its fields as the form's fields. A form of its own
+	## inside the record (a sign-up's passwords, under `passwords`) finds its fields in the record
+	## there, and posts them beside the others, as it reads them. A missing optional and a constant
+	## (`always`) post nothing; a list, each item under its name. What has no way back (`map`,
+	## `try_map`), or a name the two don't share, isn't written, and `Unwritten` says which field. A
+	## checked endpoint's arg (D-093) is sent so: its typed `send!(arg)`, or `use_action!`'s, reaches
+	## the server as this form's fields (D-249).
+	write : Form(a), a -> Try(Form.Posted, Form.Unwritten) where [a.Json.Encodable(e)]
+	write = |form, value| {
+		written = form.written
+		match JsonValue.encode(value) {
+			Ok(json) => written(Whole(json)).map_ok(|done| done.fields)
+			Err(Unwritable) => Err(NotItsType(form.at))
+		}
+	}
 
 	## What is wrong with what was posted: none when it reads.
 	issues : Form(a), Form.Posted -> List(Issues.Issue)
@@ -327,6 +399,85 @@ Field : { name : Str, attributes : Value.Attributes, schema : Str, required : Bo
 
 ## What reading a form comes to: its value, unless a field couldn't be read, and its issues.
 Parsed(a) : { value : Try(a, [Unread]), issues : List(Issues.Issue) }
+
+## What a form writes from: its whole value (`Whole`, a form of one field, or the record of a form
+## put together), or the fields of the record a part of it is in (`Members`), as JSON.
+Writing : [Whole(JsonValue), Members(List({ name : Str, value : JsonValue }))]
+
+## What writing a form, or a part of one, comes to: the fields it posts, the names of the record's
+## fields it took, and how many of the record's fields are constants (`always`), which post nothing.
+Written : { fields : List({ name : Str, value : Str }), claimed : List(Str), constants : U64 }
+
+## The JSON a field `name` writes from, and the record's field it is in: the whole value; or the
+## record's field of that name, or, with none, the field of that name in a record inside it (a form
+## of its own in the record, as a sign-up's passwords), which posts its fields beside the others.
+given : Writing, Str -> Try({ value : JsonValue, member : Str }, [Absent])
+given = |writing, name|
+	match writing {
+		Whole(json) => Ok({ value: json, member: name })
+		Members(members) => member_named(members, name)
+	}
+
+## The member `name`, or one of that name inside a member that is a record, at any depth: its
+## value, and the member it is in.
+member_named : List({ name : Str, value : JsonValue }), Str -> Try({ value : JsonValue, member : Str }, [Absent])
+member_named = |members, name|
+	match members.find_first(|member| member.name == name) {
+		Ok(found) => Ok({ value: found.value, member: name })
+		Err(_) =>
+			members.fold(
+				Err(Absent),
+				|so_far, member|
+					match (so_far, member.value) {
+						(Ok(found), _) => Ok(found)
+						(Err(Absent), Object(inner)) => member_named(inner, name).map_ok(|found| { value: found.value, member: member.name })
+						_ => Err(Absent)
+					},
+			)
+	}
+
+## A field's value, as its `Value` writes it, or why not, at the field's name.
+text_written : (Str -> Try(Str, Value.Unwritten)), Str, JsonValue -> Try(Str, Form.Unwritten)
+text_written = |write_value, name, json|
+	match write_value(JsonValue.to_str(json)) {
+		Ok(said) => Ok(said)
+		Err(OneWay) => Err(OneWay(name))
+		Err(NotAnOption) => Err(NotAnOption(name))
+		Err(NotItsType) => Err(NotItsType(name))
+	}
+
+## A field `name` written, from the record's field `member`: each text a value of it.
+field_written : Str, Str, List(Str) -> Written
+field_written = |name, member, texts| { fields: texts.map(|said| { name, value: said }), claimed: [member], constants: 0 }
+
+## Two parts of a record's form written, each from the record's fields; the record's own (`Whole`)
+## checked for a field neither took, beyond its constants: a name the form doesn't have.
+record_written : (Writing -> Try(Written, Form.Unwritten)), (Writing -> Try(Written, Form.Unwritten)), Writing -> Try(Written, Form.Unwritten)
+record_written = |first, second, writing| {
+	members =
+		match writing {
+			Whole(Object(fields)) => fields
+			Whole(_) => return Err(NotItsType(""))
+			Members(fields) => fields
+		}
+	one = first(Members(members))?
+	two = second(Members(members))?
+	done = { fields: one.fields.concat(two.fields), claimed: one.claimed.concat(two.claimed), constants: one.constants + two.constants }
+	match writing {
+		Whole(_) => {
+			untaken = members.drop_if(|member| done.claimed.contains(member.name))
+			if untaken.len() > done.constants {
+				match untaken.first() {
+					Ok(stray) => Err(NotAField(stray.name))
+					Err(_) => Ok(done)
+				}
+			} else {
+				Ok(done)
+			}
+		}
+		Members(_) => Ok(done)
+	}
+}
 
 ## The first value posted as `name`, or `""`.
 first_of : List({ name : Str, value : Str }), Str -> Str
@@ -441,3 +592,62 @@ expect Form.decode("name=Ada+L&plan=a%26b&empty=&bare&x=%E2%9C%93") == [{ name: 
 expect Form.decode("") == []
 expect Form.decode("pct=100%25&odd=%zz") == [{ name: "pct", value: "100%" }, { name: "odd", value: "%zz" }]
 expect Form.decode("sign=%+f") == [{ name: "sign", value: "% f" }]
+
+# Written back: a record as a browser would post it, its fields in the form's order, which reading
+# gives back as the record.
+written_back : Form(a), a -> Bool where [a.Json.Encodable(e), a.is_eq : a, a -> Bool]
+written_back = |form, value|
+	match form.write(value) {
+		Ok(posted) => form.parse(posted) == Ok(value)
+		Err(_) => Bool.False
+	}
+
+ada : { name : Str, email : Str, age : I64, plan : [Free, Pro], terms : Bool }
+ada = { name: "Ada", email: "ada@example.com", age: 36, plan: Pro, terms: Bool.True }
+
+expect signup.write(ada) == Ok([{ name: "name", value: "Ada" }, { name: "email", value: "ada@example.com" }, { name: "age", value: "36" }, { name: "plan", value: "pro" }, { name: "terms", value: "on" }])
+expect written_back(signup, ada)
+expect written_back(profile, { age: Err(Missing), site: "", topics: [Roc], tags: [] })
+expect written_back(profile, { age: Ok(40), site: "https://roc-lang.org", topics: [Roc, Zig], tags: ["a", "b"] })
+expect profile.write({ age: Err(Missing), site: "", topics: [Roc], tags: [] }) == Ok([{ name: "site", value: "" }, { name: "topics", value: "roc" }])
+expect written_back(passwords, { password: "longenough", confirm: "longenough" })
+expect {
+	start = Date.from_iso_str("2026-11-21") ?? crash "a day"
+	end = Date.from_iso_str("2026-11-28") ?? crash "a day"
+	written_back(trip, { start: start, end: end })
+}
+expect written_back(username, "ada")
+expect Form.text("name", [Trim]).write("Ada") == Ok([{ name: "name", value: "Ada" }])
+# A constant posts nothing: reading gives it again.
+expect written_back({ kind: Form.always(Note), title: Form.text("title", []) }.Form, { kind: Note, title: "Hello" })
+expect ({ kind: Form.always(Note), title: Form.text("title", []) }.Form).write({ kind: Note, title: "Hello" }) == Ok([{ name: "title", value: "Hello" }])
+# A form of its own inside the record (its passwords) posts its fields beside the others, as the
+# form reads them.
+expect account.write({ email: "a@b.c", passwords: { password: "longenough", confirm: "longenough" } }) == Ok([{ name: "email", value: "a@b.c" }, { name: "password", value: "longenough" }, { name: "confirm", value: "longenough" }])
+expect written_back(account, { email: "a@b.c", passwords: { password: "longenough", confirm: "longenough" } })
+# What isn't written, and which field says so: a name the record and the form don't share, either
+# way, at the top or inside; no way back; no option.
+expect ({ count: Form.dec("amount", []), unit: Form.text("unit", []) }.Form).write({ count: 1.5, unit: "g" }) == Err(NoValueFor("amount"))
+expect {
+	later : Form({ due_on : Try(Date, [Missing]), title : Str })
+	later = { due_on: Form.optional("due", Value.date([])), title: Form.text("title", []) }.Form
+	day = Date.from_iso_str("2026-12-01") ?? crash "a day"
+	later.write({ due_on: Ok(day), title: "x" }) == Err(NotAField("due_on")) and later.write({ due_on: Err(Missing), title: "x" }) == Ok([{ name: "title", value: "x" }])
+}
+expect {
+	renamed : Form({ email : Str, passwords : { password : Str, again : Str } })
+	renamed = { email: Form.text("email", []), passwords: { password: Form.text("password", []), again: Form.text("confirm", []) }.Form }.Form
+	renamed.write({ email: "a@b.c", passwords: { password: "x", again: "x" } }) == Err(NoValueFor("confirm"))
+}
+expect Form.int("n", []).map(|n| n + 1).write(2) == Err(OneWay("n"))
+expect Joined.form.write({ code: "BKRT" }) == Err(OneWay("code"))
+expect {
+	plan : Form([Free, Pro, Gold])
+	plan = Form.choice("plan", [{ name: "free", value: Free }, { name: "pro", value: Pro }])
+	plan.write(Gold) == Err(NotAnOption("plan"))
+}
+
+Joined := [].{
+	form : Form({ code : Str })
+	form = Form.field("code", Value.text([Trim]).try_map(|typed| if (typed.count_utf8_bytes() == 4) Ok(typed) else Err(Custom("code", "Four letters")))).map(|code| { code: code })
+}

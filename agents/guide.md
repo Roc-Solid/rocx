@@ -122,7 +122,10 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   sometimes a response of its own (a result with a cookie) keeps its type and answers those with
   `Err(Answer(response))`.
 - `body` is read from JSON or from a form's fields by its type; `post_body = …` in the route file
-  names rules that check it (packages/forms), refused with the issues before the handler runs.
+  names rules that check it (packages/forms), refused with the issues before the handler runs. A
+  typed call to such an endpoint (`send!`, `use_action!`) sends the record as the form's fields,
+  written back by the form, so name each record field as the form field it holds; a form with a
+  `.map` or `.try_map` has no way back, and the call fails saying which field.
 - The `##` comment above a handler is its OpenAPI description, and its first sentence its summary:
   start it with what the endpoint does, `## POST /notes: a new note.`
 - `respond!` answers every method by hand (an MCP server, a proxy): reach for it only when the
@@ -220,8 +223,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 
 - A form posts to an endpoint: `<form method="post" action={Endpoint.url_of(Api.post_x({}))}>`.
   It works before the runtime loads and without JavaScript: the server sends the browser back to
-  the page with a flash. With the runtime, a form a component reads (`use_submission!`) goes by
-  `fetch` for that component; one nothing reads is answered as a plain form, in place. Either way
+  the page with a flash. With the runtime, a form a component reads (`use_submission!`, or
+  `use_action!` of its endpoint) goes by `fetch` for that component; one nothing reads is answered as
+  a plain form, in place. Either way
   the page's reads are read again, and an endpoint's own redirect is followed.
 - `use_submission!(endpoint)` gives the latest submission: `input!()` (what was sent, as the
   endpoint reads it), `field!(name)` (a field as typed), `result!()`, `error!()` (a refusal),
@@ -238,7 +242,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   undone on its own when its submission is refused. Write what a row becomes, not a step, and add a
   row only if it isn't there. A plain form shows its change the same way: its `on:submit` (or its
   button's `on:click.prevent`) writes the guess and sends it with `use_action!`; without
-  JavaScript it posts.
+  JavaScript it posts. A new row gets a key in the handler (`Uuid.v4(Random.bytes!(16))`,
+  packages/crypto), sent with it and kept by the endpoint, and the list's rows are keyed by it, so
+  the server's row is the guessed one. A form with a `LiveForm` stays `LiveForm.of!(form, endpoint)`;
+  its handler parses `live.fields!()`, sends, then `live.reset!()` (or `live.show_all!()` when it
+  doesn't parse).
 
   ```roc
   (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
@@ -248,9 +256,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
       send_move!(move)
   }
   ```
-- To show what is on its way as such (a new row dimmed while the server makes its id, a count of
-  what is waiting), or for a form the runtime sends itself, which has no handler to guess in, read
-  `use_submissions!(endpoint)`: `pending_inputs!()` is what those still on their way sent.
+- To show what is on its way as such (a count of what is waiting), or for a form the runtime sends
+  itself, which has no handler to guess in, read `use_submissions!(endpoint)`: `pending_inputs!()`
+  is what those still on their way sent.
 
 ## Navigation
 

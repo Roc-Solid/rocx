@@ -85,7 +85,10 @@ for what the browser already knew, and the page waits for it.
 
 (Today an app can leave `novalidate` off: the browser then holds a submit back itself for what the
 inputs' attributes say, in its own bubbles and its own words. Checks across fields and the app's
-own go to the endpoint either way.)
+own go to the endpoint either way. Or, since D-249, its `on:submit` can check the form and send it
+as an action (`use_action!`, its record written as the form's fields), holding back what doesn't
+pass, as examples/tasks' add form does; without the runtime it posts. This proposal is for a form
+the runtime sends.)
 
 **Options.**
 

@@ -350,7 +350,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-169 One way to write each thing in markup: a component is a type, and what did nothing is refused (changed by D-180)
 - D-171 The client platform, trimmed: stores, `latest!`, `with_fields` and `Call` gone; `with_query` takes pairs; optimistic writes entangle (changed by D-181)
 - D-180 An attribute's kind comes from its value's type: a `Bool` makes a boolean attribute, and `name?=` is refused
-- D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
+- D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`) (changed by D-249)
 - D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame` (changed by D-208)
 - D-198 Where an element is on the screen: `on:inview` and `on:passing` (changed by D-233)
 - D-203 A style's value may divide and multiply
@@ -371,7 +371,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-086 Every link says where the page is; `<A>` is gone
 - D-095 A form to an endpoint is always sent with `fetch` (changed by D-118)
 - D-117 A submission's redirect reads again what the navigation keeps (changed by D-119)
-- D-118 A form nothing on the page reads is answered as a plain form, in place (changed by D-119)
+- D-118 A form nothing on the page reads is answered as a plain form, in place (changed by D-119 and D-249)
 - D-119 What a navigation keeps follows its document; a form's answer keeps the page it comes back to (changed by D-236)
 - D-120 A `<NoHydration>` that read the server's data follows a form's result
 - D-121 A form nothing reads that fails shows it where the form is
@@ -379,6 +379,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-124 `data-rocx-reload` leaves a link or a form to the browser
 - D-236 A link to the page on screen does nothing
 - D-238 Navigation: entries for a hash, a hash's element that comes later, and loops
+- D-249 A checked endpoint's typed arg goes as its form's fields; `use_action!` binds a form; a new task is a guess
 
 ### Routes, endpoints and middleware
 
@@ -387,7 +388,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-037 Generated/Api is the app's contract; the router owns the handlers
 - D-038 A form's body is read by its endpoint's types
 - D-092 A path's params have the types their handlers give them (changed by D-101)
-- D-093 A body read and checked by the app's rules
+- D-093 A body read and checked by the app's rules (changed by D-249)
 - D-100 A path is a page or an endpoint: a page's endpoints under `api/` (changed by D-172)
 - D-101 A page says its params' types: `Params : { id : I64 }`
 - D-102 An endpoint is read and sent by its own methods: `read!` and `send!` (changed by D-171)

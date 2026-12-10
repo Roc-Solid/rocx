@@ -37,6 +37,18 @@ Submission(arg, result) :: { url : Str, form : List({ name : Str, value : Str })
 			_ => Bool.False
 		}
 
+	## Whether a form sent it: one the runtime sent, or a plain post (its flash); not an action's
+	## arg, which a handler sent (`use_action!`, D-249). A page's record of a form's fields
+	## (packages/forms' `LiveForm`) follows only its form's submissions: one a handler sends after
+	## checking it there and starting it afresh isn't its form sent again.
+	from_form! : Submission(arg, result) => Bool
+	from_form! = |submission|
+		match sent_of(latest!(submission)) {
+			Ok(Form(_)) => Bool.True
+			Ok(Json(_)) => Bool.False
+			Err(NoInput) => Bool.False
+		}
+
 	## What was sent, as the endpoint reads it (its arg: a form's fields, as a record, or an
 	## action's arg). `Err(NoInput)` with no submission, or fields it doesn't read.
 	input! : Submission(arg, result) => Try(arg, [NoInput]) where [arg.Json.Parseable([InvalidJson(Str)])]

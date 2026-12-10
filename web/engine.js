@@ -580,7 +580,7 @@ export class Engine {
 			js_now: () => performance.now(),
 			js_epoch: () => Date.now(),
 			js_epoch_precise: () => performance.timeOrigin + performance.now(),
-			js_random: () => Math.random(),
+			js_random: () => crypto.getRandomValues(new BigUint64Array(1))[0],
 			js_call: (ptr, len) => {
 				const [name, arg] = this.fieldsAt(ptr, len);
 				const effect = name.startsWith("rocx:") ? this.builtins[name] : (this.effects[name] ?? globalThis.rocxEffects?.[name]);

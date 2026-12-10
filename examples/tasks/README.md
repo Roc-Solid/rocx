@@ -71,7 +71,8 @@ The server makes `data/tasks.db` where it starts; in the image that is `/app/dat
    the top (`?show=open`, `done`, `mine`) each show a count. Tick a task, move it up or down, delete
    it, or drag it onto another: the list changes at once and saves in the background. It dims a
    little while the server's copy is read again. Under the list, a form adds a task. It is checked
-   as you type, so an empty title is refused under the field.
+   as you type, so an empty title is refused under the field; a task added shows at once, saving,
+   and the form is ready for the next.
 4. **`/tasks/1`**, a task. Every field is in one form, with a button that deletes the task. Saving
    takes you back to the list. A refusal comes back with what you typed, and why, under each field.
    If you leave with changes not saved, the page asks first.
@@ -107,7 +108,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/t
 | A plugin: packages/auth keeps sessions in the app's database, its cookie `tasks_session`. With none of its sign-in routes (D-116), nobody signs in by a link or a provider; the app starts sessions itself. The team is the app's own `people` table: a session's user is a person's id, and the package's `auth_users` (D-134) stays empty | [`main.roc`](main.roc) (`Auth.plugin`), [`migrations/0001_tables.sql`](migrations/0001_tables.sql) |
 | A session started and ended by an endpoint: `Auth.switch!` ends the one you had and starts one for the person picked, `Auth.sign_out!` forgets you | [`routes/api/me/+server.roc`](routes/api/me/+server.roc) |
 | A handler's own answer as its `Ok` (`Try(Server.Response, Endpoint.Refusal)`, D-106): a redirect, which the runtime follows too | [`routes/api/me/+server.roc`](routes/api/me/+server.roc), [`routes/api/+server.roc`](routes/api/+server.roc), [`routes/api/tasks/[id]/+server.roc`](routes/api/tasks/[id]/+server.roc) |
-| SQLite in the server's process, with migrations and a seed that is safe to run twice | [`main.roc`](main.roc), [`migrations/0001_tables.sql`](migrations/0001_tables.sql), [`migrations/0002_seed.sql`](migrations/0002_seed.sql) |
+| SQLite in the server's process, with migrations and a seed that is safe to run twice | [`main.roc`](main.roc), [`migrations/0001_tables.sql`](migrations/0001_tables.sql), [`migrations/0002_seed.sql`](migrations/0002_seed.sql), [`migrations/0003_task_keys.sql`](migrations/0003_task_keys.sql) |
 | Queries: `Db.all!` into typed rows, `Db.one!` for the one row a query reads, `Db.maybe!` for a row that may not be there, `Db.run!`, a transaction, and `Db.Nullable` for optional columns | [`Store.roc`](Store.roc) (`Row`, `task_of`, `task!`, `remove!`, `move!`) |
 | A database that failed: a handler `?`s the store's errors (`Db.Problem`, D-250) as they are (`DbErr`, `BadRow`; `NotFound` is a 404, D-208), whose why the platform logs with the request, while the client gets a plain 500, since the database's text can name the app's tables and values | [`Store.roc`](Store.roc), [`routes/api/`](routes/api/) |
 | One endpoint for a plain form and the runtime, answering each in its way: `Endpoint.posted_by` tells them apart (a redirect for a form; for the runtime, which sends every form to an endpoint, JSON and what to read again, `Router.revalidate!`). The task's page reads the answer and goes to the list | [`routes/api/tasks/delete/+server.roc`](routes/api/tasks/delete/+server.roc), [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) |
@@ -118,10 +119,11 @@ Each row names a feature and the file to read for it. Paths are from `examples/t
 |---|---|
 | Rules written once and run on both sides (filters, toggles, moves, places, due badges), with expects | [`Tasks.roc`](Tasks.roc) |
 | Forms with packages/forms: one schema for the page and the endpoint, issues shown in place with what was typed | [`TaskForm.roc`](TaskForm.roc), [`components/AddTask.rocx`](components/AddTask.rocx) (`LiveForm`, `<TextField>`), [`routes/api/lists/[id]/+server.roc`](routes/api/lists/[id]/+server.roc) (`post_body = TaskForm.adding`: the body read and checked by the form, D-093) |
-| An edit form that starts filled in, with the task as it was first read (`untrack!`), and an add form that starts afresh by itself once the endpoint accepts it: the runtime empties its inputs, and its `LiveForm` starts afresh with them (D-122) | [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) (`LiveForm.filled!`), [`components/AddTask.rocx`](components/AddTask.rocx) |
+| An edit form that starts filled in, with the task as it was first read (`untrack!`), and an add form whose `on:submit` checks it with its `LiveForm`, sends it as an action and starts it afresh at once (`reset!`) | [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) (`LiveForm.filled!`), [`components/AddTask.rocx`](components/AddTask.rocx) |
+| A typed action to a checked endpoint sent as its form's fields: the page's new task (`TaskForm.Adding`) is written back by the form the endpoint reads it with (`Form.write`, D-249), so the server checks it by the one path a form takes | [`TaskForm.roc`](TaskForm.roc), [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) (`send_add!`) |
 | Working without JavaScript: every control is a plain `<form>` that posts, then a 303 back | [`components/AddTask.rocx`](components/AddTask.rocx), [`components/TaskRow.rocx`](components/TaskRow.rocx) |
 | A form's fields read into the endpoint's body type. `Tasks.Toggle` is `{ id : I64, done : Bool }`, whether a row's form posts it or an action sends it as JSON | [`Tasks.roc`](Tasks.roc), [`routes/api/tasks/toggle/+server.roc`](routes/api/tasks/toggle/+server.roc) |
-| Optimistic changes. The list's tasks are an optimistic store (`create_optimistic_store!`, D-181): a tick, a move (by its buttons or a drop) and a delete each write a guess of their own in the handler that sends them as an action (`use_action!`), so it shows at once, goes at once if refused while the others on their way stay, and gives way to the server's list once that has been read again. A new task is sent by its form (its `LiveForm` checks it and starts afresh once it is in), so it shows from what that form sent (`use_submissions!`'s `pending_inputs!`), as a row still saving | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) (`Board`), [`components/TaskRow.rocx`](components/TaskRow.rocx) |
+| Optimistic changes. The list's tasks are an optimistic store (`create_optimistic_store!`, D-181): an add, a tick, a move (by its buttons or a drop) and a delete each write a guess of their own in the handler that sends them as an action (`use_action!`), so it shows at once, goes at once if refused while the others on their way stay, and gives way to the server's list once that has been read again. A new task has a key the browser gives it (a random UUID: `Random.bytes!` and packages/crypto's `Uuid`), which the server keeps (its own column, `migrations/0003_task_keys.sql`), so its row, keyed by it, is the server's once that is in, not another fading in; an add sent twice adds once | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) (`Board`), [`components/AddTask.rocx`](components/AddTask.rocx), [`components/TaskRow.rocx`](components/TaskRow.rocx), [`Store.roc`](Store.roc) (`add!`) |
 | Pending states: `is_pending!` dims the list while it is read again, and "Saving…" shows while changes are on their way | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) |
 | A refused change, undone, with why and a Dismiss button that reads the list again (`refresh!`) | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx) (`refused!`, `dismiss!`) |
 | Asking before you leave a form with changes not saved (`use_before_leave!`) | [`routes/tasks/[id]/+page.rocx`](routes/tasks/[id]/+page.rocx) (`Editor`) |
@@ -132,7 +134,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/t
 |---|---|
 | Pure components (`view`). `DueBadge` and `Avatar` are rendered in expects; `FilterTabs` takes an accessor prop (`counts!`) and reads it in its holes | [`components/DueBadge.rocx`](components/DueBadge.rocx), [`components/Avatar.rocx`](components/Avatar.rocx), [`components/FilterTabs.rocx`](components/FilterTabs.rocx) |
 | Effectful components (`view!`), which run once and may make signals | [`components/TaskRow.rocx`](components/TaskRow.rocx), [`components/AddTask.rocx`](components/AddTask.rocx), and the pages' `Board`, `Editor` and `Field` |
-| A list's rows, kept by their `key`: `{...shown!().map(\|task\| <TaskRow key={task.id} … />)}`. Each row is made once and kept, with its state, as the list changes; a moved row glides to its new place (`transition:move`), and a new one fades in (`transition:in`) | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx), [`components/TaskRow.rocx`](components/TaskRow.rocx) |
+| A list's rows, kept by their `key`: `{...shown!().map(\|task\| <TaskRow key={task.key} … />)}`. Each row is made once and kept, with its state, as the list changes; a moved row glides to its new place (`transition:move`), and a new one fades in (`transition:in`) | [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx), [`components/TaskRow.rocx`](components/TaskRow.rocx) |
 | `if` and `match` in holes | [`components/TaskRow.rocx`](components/TaskRow.rocx), [`routes/lists/[id]/+page.rocx`](routes/lists/[id]/+page.rocx), [`routes/me/+page.rocx`](routes/me/+page.rocx) |
 | Stories of a pure component, shown at `/__rocx/stories` in a dev build | [`components/DueBadge.rocx`](components/DueBadge.rocx) (four) |
 | Scoped `<style>`s, design tokens on `:root` (light and dark), and a narrow layout | every component; the tokens in [`routes/+layout.rocx`](routes/+layout.rocx) |
@@ -159,6 +161,8 @@ cover:
   runtime sends it;
 - the endpoints as JSON, and what lands in the database (nulls included);
 - a task sent as JSON, read and refused by the same form as one posted (D-093);
+- a task sent as the page's action sends it, its fields written by the form (D-249), its key kept,
+  and an add sent twice added once;
 - who you are: a session whose cookie is a token, not a name (a cookie naming someone is nobody),
   ended when you pick someone else or forget yourself;
 - 404s (an id that isn't a number among them), and the seed run twice.
@@ -171,8 +175,9 @@ skipped), they cover:
 
 - ticking a task, which shows at once and then in the counts down the side;
 - a filter's link, which changes the query alone: the tasks shown follow, and no page is fetched;
-- adding a task (refused when empty, then added and the form emptied), moving it up, and deleting
-  another, each without a page load, and each in the database after;
+- adding a task (not sent when empty; then shown at once while its answer is held back, sent as
+  the form's fields with its key, and the same row once the server's is in, the form afresh),
+  moving it up, and deleting another, each without a page load, and each in the database after;
 - a change the server refuses (a task deleted elsewhere, then ticked): undone, explained, and
   dismissed, which reads the list again;
 - a task's page that starts filled in, checks what is typed, and saves;

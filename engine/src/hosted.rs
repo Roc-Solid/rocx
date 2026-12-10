@@ -728,6 +728,13 @@ pub extern "C" fn roc_now_nanos() -> u64 {
     engine::platform().epoch_nanos()
 }
 
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_random_u64() -> u64 {
+    let _host = roc::entered();
+    engine::platform().random()
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_browser_call(name: RocStr, arg: RocStr) {
     let _host = roc::entered();
@@ -866,12 +873,19 @@ pub extern "C" fn roc_submission_drop(url: RocStr, id: u64) {
 
 /// An action (`Router.use_action!`) is sent from a handler, and no handler runs on the server.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_submit(method: RocStr, url: RocStr, body: RocStr, input: RocStr) {
+pub extern "C" fn roc_submit(
+    method: RocStr,
+    url: RocStr,
+    content_type: RocStr,
+    body: RocStr,
+    input: RocStr,
+) {
     let _host = roc::entered();
     if serving() {
-        return drop((taken(method), taken(url), taken(body), taken(input)));
+        return drop((taken(method), taken(url), taken(content_type), taken(body), taken(input)));
     }
-    let sent = engine::submit(taken(method), taken(url), taken(body), taken(input));
+    let sent =
+        engine::submit(taken(method), taken(url), taken(content_type), taken(body), taken(input));
     if let Err(why) = sent {
         fail(why)
     }

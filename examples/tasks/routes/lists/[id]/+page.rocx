@@ -4,6 +4,7 @@ import pf.Router exposing [use_action!, use_search_params!, use_submissions!]
 import pf.Endpoint
 import pf.Server
 import pf.Title
+import forms.Issues
 import ../../../Tasks
 import ../../../Generated/Api
 import ../../../Generated/Paths
@@ -40,13 +41,14 @@ Board := [].{
 	view! : { list : I64, sheet! : () => Tasks.Sheet, stale! : () => Bool, reload! : () => {}, filter! : () => Tasks.Filter } => Html
 	view! = |{ list, sheet!, stale!, reload!, filter! }| {
 		# Every change this page sends, each to its endpoint, and each typed by its endpoint's
-		# contract (Generated/Api): what it sends, what it answers. A row's forms post to these
-		# without JavaScript; with it, a row's handlers send them as actions, and the page reads
-		# their submissions here (on their way, refused).
+		# contract (Generated/Api): what it sends, what it answers. A row's forms, and the add form,
+		# post to these without JavaScript; with it, their handlers send them as actions, and the
+		# page reads their submissions here (on their way, refused).
 		adds = use_submissions!(Api.post_lists_id({ id: list }))
 		toggles = use_submissions!(Api.post_tasks_toggle({}))
 		moves = use_submissions!(Api.post_tasks_move({}))
 		removes = use_submissions!(Api.post_tasks_delete({}))
+		send_add! = use_action!(Api.post_lists_id({ id: list }))
 		send_toggle! = use_action!(Api.post_tasks_toggle({}))
 		send_move! = use_action!(Api.post_tasks_move({}))
 		send_remove! = use_action!(Api.post_tasks_delete({}))
@@ -54,12 +56,18 @@ Board := [].{
 		(dragging!, set_dragging!) = create_signal!(0.I64)
 		(over!, set_over!) = create_signal!(0.I64)
 
-		# The server's tasks, each toggle, move and delete on its way a guess of its own over them
+		# The server's tasks, each add, toggle, move and delete on its way a guess of its own over them
 		# (D-181), written in the handler that sends it: it shows at once, and gives way to the
 		# server's list once that has been read again; one refused goes at once, the others staying.
-		# Each says where things end up (`Tasks.Toggle`), so applied again to a list read after the
-		# server has it, it changes nothing.
-		(guessed!, set_tasks!) = create_optimistic_store!(|| sheet!().tasks)
+		# Each says where things end up (`Tasks.Toggle`; a new task by the key the browser gave it),
+		# so applied again to a list read after the server has it, it changes nothing. A task added
+		# is a row keyed by that key (`TaskRow`), so the server's, once read, is the very row guessed,
+		# not one fading in anew.
+		(tasks!, set_tasks!) = create_optimistic_store!(|| sheet!().tasks)
+		add! = |adding| {
+			set_tasks!(|tasks| Tasks.added(tasks, adding))
+			send_add!(adding)
+		}
 		toggle! = |toggle| {
 			set_tasks!(|tasks| Tasks.toggled(tasks, toggle))
 			send_toggle!(toggle)
@@ -72,11 +80,6 @@ Board := [].{
 			set_tasks!(|tasks| Tasks.removed(tasks, gone))
 			send_remove!(gone)
 		}
-		# What the page shows: those, and the new tasks on their way at the end, shown as such
-		# ("Saving…", not yet a link). An add isn't a guess: its form is sent by the runtime, as
-		# its `LiveForm` checks it and starts afresh once it is in (D-122), so the page reads what
-		# that form sent (`pending_inputs!`), and the task has no id until the server gives it one.
-		tasks! = create_memo!(|| Tasks.added(guessed!(), adds.pending_inputs!()))
 		shown! = create_memo!(|| Tasks.visible(tasks!(), filter!(), sheet!().me))
 		counts! = || {
 			all = tasks!()
@@ -92,6 +95,7 @@ Board := [].{
 		refused! = || {
 			whys =
 				[
+					adds.all!().keep_oks(|sent| sent.error),
 					toggles.all!().keep_oks(|sent| sent.error),
 					moves.all!().keep_oks(|sent| sent.error),
 					removes.all!().keep_oks(|sent| sent.error),
@@ -102,6 +106,11 @@ Board := [].{
 		# Dismissed: the refusals forgotten, and the list read again, since what was refused may
 		# have changed meanwhile (a task deleted in another tab is gone from this one too).
 		dismiss! = || {
+			for sent in adds.all!() {
+				if sent.error.is_ok() {
+					adds.clear!(sent.id)
+				}
+			}
 			for sent in toggles.all!() {
 				if sent.error.is_ok() {
 					toggles.clear!(sent.id)
@@ -154,18 +163,19 @@ Board := [].{
 				Err(_) => <></>
 			}}
 			<ul class="tasks" class:stale={stale!()} aria-label="Tasks">
-				{...shown!().map(|task| <TaskRow key={task.id} task!={task} board={board} />)}
+				{...shown!().map(|task| <TaskRow key={task.key} task!={task} board={board} />)}
 				{if (shown!().is_empty()) <li class="empty">{Board.empty(filter!(), sheet!().me)}</li>}
 			</ul>
-			<AddTask list={list} people={sheet!().people} me={sheet!().me} />
+			<AddTask list={list} people={sheet!().people} me={sheet!().me} add!={add!} />
 		</section>
 	}
 
-	## Why a change was refused, as the page says it.
+	## Why a change was refused, as the page says it: a form's issues (a new task's) by their words.
 	why : Server.Problem -> Str
 	why = |problem|
 		match problem {
 			Refused(404, _) => "that task isn't there any more."
+			Refused(422, _) => Str.join_with(Issues.from_problem(problem).map(|issue| issue.message), ". ")
 			Refused(_, said) => said
 			_ => Server.explain(problem)
 		}

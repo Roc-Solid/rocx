@@ -4,7 +4,9 @@ Write a form's rules once, in Roc, and run them on both sides (zod's idea, for R
 checks what is typed as it is typed. The endpoint the form posts to reads the posted body with the
 same rules, into a typed record, or refuses it with the same issues, field by field. The rules go
 past what a type can say: lengths, patterns, email addresses, ranges and steps, choices, days,
-lists, and checks across fields. What comes out is a Roc record.
+lists, and checks across fields. What comes out is a Roc record, and a record goes back in as the
+fields a form would post for it (`write`), so a page's typed action to the endpoint is checked by
+the same path.
 
 The docs site's [Forms page](https://roc-solid.github.io/ecosystem/forms) is the reference: a live
 demo, one schema read at the endpoint and checked in the page, every check, issue and function, the
@@ -28,8 +30,8 @@ Then import what you need: `import forms.Form` (and `Value`, `Issues`, `Regex`) 
 
 | Module | What it does |
 |---|---|
-| `Form` | a form: fields by name (`Form.text`, `int`, `dec`, `checkbox`, `choice`, `date`, `field`, `optional`, `list`, `always`), put together with Roc's record builder; `.check`, `.check_at` (across fields), `.map`, `.try_map`, `.message`; `.parse(posted)`, `.parse_body(body)`, `.issues(posted)`; `.attributes(name)` and `.json_schema()`; `.names()`, `.is_list(name)`, `.secrets()`; `Form.decode(body)` |
-| `Value` | one value, read and checked: `Value.text(checks)`, `int`, `dec`, `checkbox`, `choice`, `date`; `.check`, `.map`, `.try_map`, `.parse(raw)`; `.attributes()`, `.schema()`, `.is_required()` |
+| `Form` | a form: fields by name (`Form.text`, `int`, `dec`, `checkbox`, `choice`, `date`, `field`, `optional`, `list`, `always`), put together with Roc's record builder; `.check`, `.check_at` (across fields), `.map`, `.try_map`, `.message`; `.parse(posted)`, `.parse_body(body)`, `.issues(posted)`; `.write(record)` (its fields again, D-249; `Form.Unwritten` says why not); `.attributes(name)` and `.json_schema()`; `.names()`, `.is_list(name)`, `.secrets()`; `Form.decode(body)` |
+| `Value` | one value, read and checked: `Value.text(checks)`, `int`, `dec`, `checkbox`, `choice`, `date`; `.check`, `.map`, `.try_map`, `.parse(raw)`; `.write(value)` (its text again; `Value.Unwritten`); `.attributes()`, `.schema()`, `.is_required()` |
 | `Issues` | what is wrong: `Issues.Issue` (`field`, `code`, `message`), `Issues.Code`; `at_field`; `status` (422); `english`, `key` and `params` (for translations); `at`, `under`, `messages`; `to_json`, `from_json`, `refusal`, `from_problem` |
 | `Regex` | regular expressions in plain Roc, in linear time: `compile`, `must`, `source`, `matches`, `found_in`, `find`, `find_all` |
 | `LiveForm`, `<TextField>`, `<CheckboxField>`, `<IssueSummary>` | the components (`components/`, copied into the app): a form's state in a component (`LiveForm.of!`, `filled!`, `local!`, `local_filled!`), and the fields and the summary that show it |

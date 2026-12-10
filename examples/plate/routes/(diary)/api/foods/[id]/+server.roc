@@ -27,7 +27,7 @@ post_body = PlateForm.amount
 post! : { request : Server.Request, params : { id : I64 }, context : {}, body : PlateForm.Amount } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ params, body, .. }| {
 	day = Date.to_iso_str(body.day)
-	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.count, unit: body.unit })?
+	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.amount, unit: body.unit })?
 	today = Store.today!()?
 	Ok(Server.redirect(Links.diary(day, today)))
 }

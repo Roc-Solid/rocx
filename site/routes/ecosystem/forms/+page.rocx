@@ -111,8 +111,19 @@ view! = |_|
 				in both copies
 				(<code>{"Endpoint.checked(Endpoint.remote(\"POST\", \"/api/signup\"), Signup.form)"}</code>), so a
 				page's submission is read with the form too, and <code>/openapi.json</code> documents the body with
-				the form's schema. The form's record is the endpoint's arg, read and written as JSON like any other;
-				a day (<a href={Paths.ecosystem_time}>packages/time</a>'s <code>Date</code>) is its text. A handler
+				the form's schema. The form's record is the endpoint's arg, its JSON read like any other's;
+				a day (<a href={Paths.ecosystem_time}>packages/time</a>'s <code>Date</code>) is its text. A page's
+				call sends it as the form's fields instead (<code>signup.send!(account)</code>, or an action),
+				written back by the form (<code>form.write(account)</code>, D-249), so the endpoint reads it by the
+				one path a posted form takes. Each of the record's fields is named as the form field it holds, and
+				a form of its own inside the record (the passwords) posts its fields beside the others. Ada's
+				account, as this site is built:
+			</p>
+			<Code source={written_account} plain numbers={Bool.False} />
+			<p>
+				A form with a <code>.map</code> or <code>.try_map</code> has no way back, and a record field the
+				form doesn't name has nowhere to go: the call fails at once, saying which field
+				(<code>Form.Unwritten</code>). A handler
 				refuses what only it can check (a name already taken) with the same shape:
 				<code>{"Err(Issues.refusal([Issues.at_field(\"name\", Custom(\"taken\", \"That name is taken\"))]))"}</code>.
 				This site's handler:
@@ -190,10 +201,23 @@ view! = |_|
 				add form is ready for the next, and <code>accepted!()</code> stays true for a "Saved" to show. An edit
 				form that stays on its page after a save says <code>data-rocx-keep</code> on its
 				<code>{"<form>"}</code>, to keep what was saved, in its inputs and in the live form alike. An edit form
-				whose endpoint redirects needs neither. <a href={Paths.examples_tasks}>examples/tasks</a> has both
-				kinds: <code>TaskForm.roc</code> is the schema, <code>components/AddTask.rocx</code> the add form,
-				and <code>routes/api/lists/[id]/+server.roc</code> the endpoint; its task page's edit form goes back
-				to the list.
+				whose endpoint redirects needs neither. Its task page's edit form, in
+				<a href={Paths.examples_tasks}>examples/tasks</a>, goes back to the list.
+			</p>
+			<p>
+				A form can be sent by its own <code>on:submit</code> handler instead, as an action, to show what it
+				adds before the server has it (a guess in an <a href={"${Paths.components}#actions"}>optimistic
+				store</a>, D-181). Make it with <code>of!</code> all the same, so that it posts without the runtime;
+				the handler checks it, sends the record (written as the form's fields, D-249) and starts afresh:
+			</p>
+			<Code title="components/AddTask.rocx, in part" source={handler_sent} numbers={Bool.False} />
+			<p>
+				What the live form shows as on its way, refused or accepted is only what its form sent
+				(<code>Submission.from_form!</code>): the action is the handler's, and what the endpoint says of it
+				the page's to show. examples/tasks' add form is one: <code>TaskForm.roc</code> is the schema,
+				<code>components/AddTask.rocx</code> the form, the list's page the guess, and
+				<code>routes/api/lists/[id]/+server.roc</code> the endpoint, which keeps the key the browser gave
+				the task, so the row it shows is the server's once that is in.
 			</p>
 			<p>
 				A <code>Secret</code> field is never written back into a page. When a plain post is refused, the
@@ -247,6 +271,9 @@ view! = |_|
 			<p>
 				A value also says what a browser's constraint attributes are for it (<code>.attributes()</code>),
 				its JSON Schema (<code>.schema()</code>), and whether it must be given (<code>.is_required()</code>).
+				It writes one back as the text a field would hold (<code>.write(x)</code>: <code>1.5</code>,
+				<code>on</code>, <code>2026-12-01</code>, a choice's name), which it reads as the same value again;
+				one made with <code>.map</code> or <code>.try_map</code> isn't (<code>Err(OneWay)</code>).
 				A bad pattern, or a bad day in a date's <code>Min</code> or <code>Max</code>, crashes where the value
 				is made. Roc computes top-level values at compile time, so a typo in a top-level form's pattern stops
 				the build instead of reaching a user.
@@ -269,6 +296,7 @@ view! = |_|
 						<tr><td><code>.message(text)</code></td><td>its issues, with this message instead (the code stays)</td></tr>
 						<tr><td><code>.parse(fields)</code>, <code>.parse_body(body)</code></td><td>the record, or every issue: from fields (<code>{"List({ name : Str, value : Str })"}</code>, as <code>Server.form_fields</code> reads them), or from a URL-encoded body</td></tr>
 						<tr><td><code>.issues(fields)</code></td><td>what is wrong, <code>[]</code> if nothing</td></tr>
+						<tr><td><code>.write(record)</code></td><td>the fields a browser would post for the record, which <code>.parse</code> reads back as it; or why not, at a field (<code>Form.Unwritten</code>: <code>NoValueFor</code>, <code>NotAField</code>, <code>OneWay</code>, <code>NotAnOption</code>, <code>NotItsType</code>). A page's typed call to a checked endpoint sends this (D-249)</td></tr>
 						<tr><td><code>.attributes(name)</code></td><td>what a browser's constraint attributes say of a field: <code>{"{ type, required, minlength, maxlength, pattern, min, max, step }"}</code>, each text one <code>""</code> when there is none, for <code>??=</code></td></tr>
 						<tr><td><code>.json_schema()</code></td><td>the form as a JSON Schema object: each field's type and checks (<code>minLength</code>, <code>pattern</code>, <code>format</code>, <code>minimum</code>, <code>enum</code>…), and the fields it requires</td></tr>
 						<tr><td><code>.names()</code>, <code>.is_list(name)</code>, <code>.secrets()</code></td><td>its fields' names; whether one takes several values; the <code>Secret</code> ones</td></tr>
@@ -400,7 +428,7 @@ view! = |_|
 					<tbody>
 						<tr><td><code>LiveForm.of!(form, endpoint)</code></td><td>a live form that posts to <code>endpoint</code>, empty</td></tr>
 						<tr><td><code>LiveForm.filled!(form, endpoint, values)</code></td><td>the same, starting with <code>values</code> typed in, field by field: an edit form's record as it is now, <code>{"[{ name: \"title\", value: task.title }, …]"}</code>. A ticked box is <code>{"{ name: \"done\", value: \"on\" }"}</code>; leave out one that isn't</td></tr>
-						<tr><td><code>LiveForm.local!(form)</code>, <code>local_filled!(form, values)</code></td><td>a live form that posts nowhere, for an <code>on:submit</code> handler that shows every issue (<code>show_all!</code>) and reads the form (<code>form.parse(live.fields!())</code>), then sends it itself (<code>Api.x(params).send!(arg)</code>) or keeps it in the browser</td></tr>
+						<tr><td><code>LiveForm.local!(form)</code>, <code>local_filled!(form, values)</code></td><td>a live form that posts nowhere, for an <code>on:submit</code> handler that shows every issue (<code>show_all!</code>) and reads the form (<code>form.parse(live.fields!())</code>), then keeps it in the browser. One that sends it as an action is <code>of!</code>'s, so it posts without the runtime too</td></tr>
 						<tr><td><code>live.reset!()</code></td><td>from a handler: starts afresh where it is. What it started with is typed in again, no field is left, nothing is sent, and the endpoint's answer is forgotten, so no issue shows. The inputs stay, and so does focus</td></tr>
 						<tr><td><code>live.accepted!()</code></td><td>whether the endpoint accepted what the runtime last sent (answered with its result, not a refusal), until <code>reset!</code>: a "Saved" to show. The live form starts afresh as the runtime empties the form then</td></tr>
 						<tr><td><code>live.url()</code></td><td>the endpoint's URL, for the form's <code>action</code> (<code>""</code> for a local form)</td></tr>
@@ -487,6 +515,14 @@ bad_post = "name=&email=ada%40&age=12&password=short&confirm=shirt"
 good_post : Str
 good_post = "name=Ada&email=Ada%40Example.com&age=36&password=correct+horse&confirm=correct+horse&terms=on"
 
+## Ada's account as a page's call sends it: its fields, written by the form.
+written_account : Str
+written_account =
+	match FormsSignup.form.write({ name: "Ada", email: "ada@example.com", age: 36, passwords: { password: "correct horse", confirm: "correct horse" }, terms: Bool.True }) {
+		Ok(fields) => Str.join_with(fields.map(|field| "${field.name}=${field.value}"), "\n")
+		Err(why) => Str.inspect(why)
+	}
+
 ## The same, as JSON.
 good_json : Str
 good_json = "{\"name\":\"Ada\",\"email\":\"ada@example.com\",\"age\":36,\"password\":\"correct horse\",\"confirm\":\"correct horse\",\"terms\":true}"
@@ -506,6 +542,10 @@ regex_calls = "zip = Regex.must(\"\\\\d{2}-\\\\d{3}\")\nzip.matches(\"12-345\") 
 ## What an app's page says for the form, in part: a live form that posts to the endpoint.
 signup_page : Str
 signup_page = "live = LiveForm.of!(Signup.form, Api.post_signup({}))\n<form method=\"post\" action={live.url()} novalidate>\n\t<TextField live={live} name=\"name\" label=\"Name\" autocomplete=\"name\" />\n\t…\n\t<label for=\"field-plan\">Plan</label>\n\t<select id=\"field-plan\" name=\"plan\" on:change.value={|picked| live.input!(\"plan\", picked)}>\n\t\t<option value=\"\">Choose…</option>\n\t\t<option value=\"free\" selected={live.value!(\"plan\") == \"free\"}>Free</option>\n\t\t<option value=\"pro\" selected={live.value!(\"plan\") == \"pro\"}>Pro</option>\n\t</select>\n\t<button type=\"submit\" disabled={live.pending!()}>Sign up</button>\n</form>"
+
+## A form its handler sends as an action: examples/tasks' add form, in part.
+handler_sent : Str
+handler_sent = "live = LiveForm.filled!(TaskForm.adding, Api.post_lists_id({ id: list }), [{ name: \"assignee\", value: me }])\nsubmit! = ||\n\tmatch TaskForm.adding.parse(live.fields!()) {\n\t\tOk(task) => {\n\t\t\tadd!({ ..task, key: Ok(Uuid.v4(Random.bytes!(16))) }) # the list's guess, and its use_action!\n\t\t\tlive.reset!()\n\t\t}\n\t\tErr(_) => live.show_all!()\n\t}\n<form class=\"add\" method=\"post\" action={live.url()} novalidate on:submit={submit!}>"
 
 ## The endpoint's answer to a body (a form's, or JSON's when it starts with `{`), as the server
 ## answers it (`Endpoint.respond!`): its status, its type when it is JSON, and what it sends.

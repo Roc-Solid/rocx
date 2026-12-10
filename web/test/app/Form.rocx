@@ -1,20 +1,27 @@
 import pf.Html
 import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!, use_submission!]
 
 ## A form posting to an endpoint, for the tests (`form_app.roc`), a whole document: what was typed,
 ## whether it is on its way, and the endpoint's result or refusal, as its submission says
-## (`use_submission!`): from the flash after a plain post, or from the runtime's fetch.
+## (`use_submission!`): from the flash after a plain post, or from the runtime's fetch. And a form
+## bound to its endpoint by `use_action!` alone (D-118, D-249), which nothing on the page reads: the
+## app has no route table, so it would be the browser's to post if nothing bound it.
 Form := [].{
 
 	## The endpoint the form posts to: `{ name }`, answering a welcome (the test's server answers it).
 	join : Endpoint({}, { name : Str }, Str)
 	join = Endpoint.remote("POST", "/join")
 
+	## The endpoint the second form posts to: a note, answered with it.
+	note : Endpoint({}, { note : Str }, Str)
+	note = Endpoint.remote("POST", "/note")
+
 	view! : {} => Html
 	view! = |{}| {
 		submission = use_submission!(Form.join)
+		jot! = use_action!(Form.note)
 		typed! = ||
 			match submission.input!() {
 				Ok(fields) => "typed ${fields.name}"
@@ -36,6 +43,11 @@ Form := [].{
 					{match submission.result!() { Ok(welcome) => <p class="welcome">{welcome}</p>, Err(_) => <></> }}
 					{match submission.error!() { Ok(problem) => <p class="problem">{Server.explain(problem)}</p>, Err(_) => <></> }}
 					<button class="clear" on:click={|| submission.clear!()}>Clear</button>
+					<form class="note" method="post" action={Endpoint.url_of(Form.note)}>
+						<input name="note" />
+						<button type="submit">Note</button>
+						<button type="button" class="jot" on:click={|| jot!({ note: "jotted" })}>Jot</button>
+					</form>
 				</body>
 			</html>
 		</>

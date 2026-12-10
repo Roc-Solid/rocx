@@ -1,4 +1,6 @@
 import pf.Html
+import pf.Random
+import crypto.Uuid
 import forms.LiveForm
 import forms.TextField
 import ../Tasks
@@ -10,16 +12,24 @@ import ../Generated/Api
 ## `TaskForm.adding` this checks it with as it is typed (`LiveForm`, from packages/forms): a title
 ## left empty is refused there too, with the same words, shown under the field with what was typed.
 ## Without JavaScript it is a plain form: the browser posts it, and the endpoint sends it back to
-## the list (303), with the refusal and what was typed if there was one. With it, once a task is
-## added the runtime empties the form and the live form starts afresh with it (D-122), where it
-## is: the title field keeps focus for the next.
+## the list (303), with the refusal and what was typed if there was one. With it, its `on:submit`
+## sends it: checked here (every issue shows if it doesn't pass, and nothing is sent), the task is
+## given a key (a random UUID) and handed to the list's `add!`, which shows it at once, a guess, and
+## sends it as an action; and the form starts afresh where it is, the title field keeping focus for
+## the next. Someone to do it is you, until you pick someone else.
 AddTask := [].{
-	view! : { list : I64, people : List(Tasks.Person), me : Str } => Html
-	view! = |{ list, people, me }| {
-		live = LiveForm.of!(TaskForm.adding, Api.post_lists_id({ id: list }))
-		# Whom a new task goes to unless you pick someone else: you, once the app knows who you are.
-		assignee! = || if (live.sent!()) live.value!("assignee") else me
-		<form class="add" method="post" action={live.url()} novalidate>
+	view! : { list : I64, people : List(Tasks.Person), me : Str, add! : TaskForm.Adding => {} } => Html
+	view! = |{ list, people, me, add! }| {
+		live = LiveForm.filled!(TaskForm.adding, Api.post_lists_id({ id: list }), [{ name: "assignee", value: me }])
+		submit! = ||
+			match TaskForm.adding.parse(live.fields!()) {
+				Ok(task) => {
+					add!({ ..task, key: Ok(Uuid.v4(Random.bytes!(16))) })
+					live.reset!()
+				}
+				Err(_) => live.show_all!()
+			}
+		<form class="add" method="post" action={live.url()} novalidate on:submit={submit!}>
 			<div class="title">
 				<TextField live={live} name="title" label="New task" autocomplete="off" />
 			</div>
@@ -30,10 +40,10 @@ AddTask := [].{
 				<label for="field-assignee">For</label>
 				<select id="field-assignee" name="assignee" on:change.value={|picked| live.input!("assignee", picked)}>
 					<option value="">Nobody yet</option>
-					{...people.map(|person| <option key={person.id} value={person.id} selected={assignee!() == person.id}>{person.name}</option>)}
+					{...people.map(|person| <option key={person.id} value={person.id} selected={live.value!("assignee") == person.id}>{person.name}</option>)}
 				</select>
 			</div>
-			<button type="submit" disabled={live.pending!()}>{if (live.pending!()) "Adding…" else "Add"}</button>
+			<button type="submit">Add</button>
 		</form>
 	}
 
@@ -81,11 +91,6 @@ AddTask := [].{
 
 		button:hover {
 			background: var(--accent-strong);
-		}
-
-		button:disabled {
-			opacity: 0.6;
-			cursor: progress;
 		}
 
 		@media (max-width: 40rem) {

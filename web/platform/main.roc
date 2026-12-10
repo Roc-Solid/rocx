@@ -15,13 +15,13 @@
 ## and HTTP's (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`), and what they
 ## share without exposing it (`Submitted`).
 ## Roc compiles only what a program reaches, so what only the server uses (`Middleware`) costs the
-## browser's wasm nothing. `Time` is the
-## browser's own, under the server's names: the clock, for handlers, effects and timers.
+## browser's wasm nothing. `Time` and `Random` are the browser's own, under the server's names:
+## the clock and chance, for handlers, effects and timers.
 platform ""
 	requires {
 		main! : () => Html
 	}
-	exposes [Browser, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Repeat, Router, Search, Server, Solid, Submission, Submissions, Time, Title, Transition, Variants]
+	exposes [Browser, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Time, Title, Transition, Variants]
 	packages {}
 	provides { "roc_mount": mount_for_host!, "roc_run": run_for_host! }
 	hosted {
@@ -73,6 +73,7 @@ platform ""
 		"roc_own_writes": Host.own_writes!,
 		"roc_page": Host.page!,
 		"roc_problem": Host.problem!,
+		"roc_random_u64": Host.random_u64!,
 		"roc_read_at": Host.read_at!,
 		"roc_refresh": Host.refresh!,
 		"roc_request": Host.request!,
@@ -147,6 +148,7 @@ import Transition
 import Submission
 import Submissions
 import Time
+import Random
 import Title
 import Search
 import Leave

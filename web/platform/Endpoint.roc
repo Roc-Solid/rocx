@@ -37,7 +37,7 @@ import Errored
 ## packages/forms), from a form's fields or a JSON object alike, and refused with their issues
 ## (422, as JSON) when it doesn't pass them. Generated/Api makes it so for a method whose route
 ## file names its body's rules (`post_body = Signup.form`).
-Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Request, context, arg => Try(result, Endpoint.Refusal), form : [Typed(List({ name : Str, value : Str }) -> Try(arg, Str)), Checked({ read : List({ name : Str, value : Str }) -> Try(arg, Str), schema : Str }), Untyped] }.{
+Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Request, context, arg => Try(result, Endpoint.Refusal), form : [Typed(List({ name : Str, value : Str }) -> Try(arg, Str)), Checked({ read : List({ name : Str, value : Str }) -> Try(arg, Str), write : arg -> Try(List({ name : Str, value : Str }), Str), schema : Str }), Untyped] }.{
 
 	## What a handler may answer instead of its result: a status, and why (as text); a status, and a
 	## body of JSON (`Json`: what packages/forms' `Issues.refusal` answers, a 422 of a form's issues),
@@ -94,7 +94,10 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## (as fields: text, numbers and yes-or-no as written, a list's items each a value), are given to
 	## `rules.parse`, which answers the arg or its issues; the issues are its
 	## refusal, 422, as JSON (`application/json`). Its body's schema in /openapi.json is
-	## `rules.json_schema()`. Anything with those two methods is rules: packages/forms' `Form(a)`
+	## `rules.json_schema()`. Its typed arg is sent as the form's fields (D-249): `rules.write` gives
+	## them, so `send!(arg)` and an action (`use_action!`) post them as a form does
+	## (`application/x-www-form-urlencoded`), read on the server by the one path a form takes.
+	## Anything with those three methods is rules: packages/forms' `Form(a)`
 	## (`Endpoint.checked(Endpoint.remote("POST", "/signup"), Signup.form)`), which the platform
 	## doesn't know. Generated/Api makes a method's contract so when its route file names its body's
 	## rules (`post_body = Signup.form`), in both copies, so a submission in the browser reads what
@@ -102,6 +105,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	checked : Endpoint(context, arg, result), rules -> Endpoint(context, arg, result)
 		where [
 			rules.parse : rules, List({ name : Str, value : Str }) -> Try(arg, issues),
+			rules.write : rules, arg -> Try(List({ name : Str, value : Str }), unwritten),
 			rules.json_schema : rules -> Str,
 			issues.Json.Encodable(e),
 		]
@@ -115,7 +119,8 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 						Err(_) => crash "${endpoint.method} ${endpoint.url}'s issues ${Server.unwritable}"
 					}
 			}
-		{ ..endpoint, form: Checked({ read: read, schema: rules.json_schema() }) }
+		write = |arg| rules.write(arg).map_err(|why| Str.inspect(why))
+		{ ..endpoint, form: Checked({ read: read, write: write, schema: rules.json_schema() }) }
 	}
 
 	## Its body's JSON Schema, when it is checked (`checked`): what its rules say it takes.
@@ -399,19 +404,33 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	url_of = |endpoint| endpoint.url
 
 	## The request the browser sends for it: `arg` as JSON in its body (with POST, PUT and PATCH;
-	## the others have none).
+	## the others have none); a checked endpoint's arg (`checked`) as its form's fields, as a form
+	## posts them (D-249), read on the server by the same rules.
 	to_request : Endpoint(context, arg, result), arg -> { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }
 		where [arg.Json.Encodable(e)]
 	to_request = |endpoint, arg|
 		if has_body(endpoint.method) {
-			body =
-				match Json.to_str_try(arg) {
-					Ok(json) => json
-					Err(_) => crash "${endpoint.method} ${endpoint.url}: its body ${Server.unwritable}"
+			match endpoint.form {
+				Checked(rules) => {
+					written = rules.write
+					body =
+						match written(arg) {
+							Ok(fields) => Search.text(fields)
+							Err(why) => crash "${endpoint.method} ${endpoint.url}: its arg isn't written as its form's fields (${why}): name each field of the record as the form's field it holds"
+						}
+					{ method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: form_type }, { name: "accept", value: json_type }], body }
 				}
-			{ method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: "application/json" }], body }
+				_ => {
+					body =
+						match Json.to_str_try(arg) {
+							Ok(json) => json
+							Err(_) => crash "${endpoint.method} ${endpoint.url}: its body ${Server.unwritable}"
+						}
+					{ method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: json_type }], body }
+				}
+			}
 		} else {
-			{ method: endpoint.method, url: endpoint.url, headers: [{ name: "accept", value: "application/json" }], body: "" }
+			{ method: endpoint.method, url: endpoint.url, headers: [{ name: "accept", value: json_type }], body: "" }
 		}
 
 	## Its answer, from the response to that request: its result from a success's body (any 2xx),
@@ -907,6 +926,9 @@ text_type = "text/plain; charset=utf-8"
 json_type : Str
 json_type = "application/json"
 
+form_type : Str
+form_type = "application/x-www-form-urlencoded"
+
 ## A refusal that failed on the server's side (`Failed`, a database's `DbErr` and `BadRow`): why
 ## goes on the server's log, with the request it answers (`ErrorLog`). Any other is the client's to
 ## read, and nothing is logged.
@@ -1019,6 +1041,10 @@ Adult := { min : U64 }.{
 
 	json_schema : Adult -> Str
 	json_schema = |rules| "{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\",\"minimum\":${rules.min.to_str()}}}}"
+
+	## The record as the form's fields: what `parse` reads back.
+	write : Adult, { name : Str, age : U64 } -> Try(List({ name : Str, value : Str }), [Unwritable])
+	write = |_, said| if (said.name.is_empty()) Err(Unwritable) else Ok([{ name: "name", value: said.name }, { name: "age", value: said.age.to_str() }])
 }
 
 adult : Adult
@@ -1031,6 +1057,9 @@ expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age",
 expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age", value: "12" }]) == Err("[{\"field\":\"age\",\"message\":\"Enter 18 or more\"}]")
 expect Endpoint.checked_schema(signing) == Ok("{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\",\"minimum\":18}}}")
 expect Endpoint.checked_schema(shout) == Err(Unchecked)
+# A checked endpoint's arg goes as its form's fields (D-249), which its rules read back.
+expect Endpoint.to_request(signing, { name: "Ada L", age: 36 }) == { method: "POST", url: "/sign", headers: [{ name: "content-type", value: "application/x-www-form-urlencoded" }, { name: "accept", value: "application/json" }], body: "name=Ada%20L&age=36" }
+expect Endpoint.form_of(signing)(Server.form_fields(Endpoint.to_request(signing, { name: "Ada L", age: 36 }).body)) == Ok({ name: "Ada L", age: 36 })
 expect Endpoint.url_of(Endpoint.with_query(signing, [{ name: "x", value: "1" }])) == "/sign?x=1"
 expect Endpoint.refused(Json(422, "[]")) == (422, "[]")
 expect Endpoint.refused(Failed("no such table: notes")) == (500, "Internal server error")

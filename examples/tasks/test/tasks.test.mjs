@@ -39,6 +39,31 @@ async function newList(person, name) {
 	return id;
 }
 
+/**
+ * Notes each add the list's form sends (`POST /api/lists/:id`): its body's type and the body. While
+ * `window.__holdAdds` is set, holds them back, as a slow network might, until `window.__letAddsGo()`
+ * sends them (it answers how many).
+ */
+const HOLD_ADDS = `(() => {
+	const send = window.fetch;
+	window.__sent = [];
+	window.__held = [];
+	window.fetch = async (input, init) => {
+		const url = typeof input === "string" ? input : input.url;
+		if ((init?.method ?? input.method) === "POST" && /\\/api\\/lists\\/\\d+$/.test(url)) {
+			window.__sent.push({ type: new Headers(init?.headers).get("content-type"), body: String(init?.body) });
+			if (window.__holdAdds) await new Promise((go) => window.__held.push(go));
+		}
+		return send(input, init);
+	};
+	window.__letAddsGo = () => {
+		window.__holdAdds = false;
+		const held = window.__held.splice(0);
+		for (const go of held) go();
+		return held.length;
+	};
+})();`;
+
 /** A task added to the list `id` with its form, without JavaScript: its id, from the database. */
 async function addTask(person, id, fields) {
 	await person.get(`/lists/${id}`);
@@ -72,8 +97,8 @@ eachEngine("in a browser", { skip }, (engine) => {
 	});
 
 	/** A tab on the list `id`, hydrated strictly: a page that isn't what the browser's half renders throws. */
-	function openList(id, query = "") {
-		return browser.open(`${app.url}/lists/${id}${query}`);
+	function openList(id, query = "", options = {}) {
+		return browser.open(`${app.url}/lists/${id}${query}`, options);
 	}
 
 	/**
@@ -126,27 +151,39 @@ eachEngine("in a browser", { skip }, (engine) => {
 		const person = app.client();
 		const id = await newList(person, `Browser errands (${engine})`);
 		await addTask(person, id, { title: "Post the letter" });
-		const tab = await openList(id);
-		// An empty title is refused by the endpoint, and the issue shows under the field. It shows as
-		// soon as the form is sent (the browser's own check, once every issue shows), while the button
-		// says "Adding…", disabled, until the endpoint's refusal is in; Enter pressed before that would
-		// send nothing (a form whose submit button is disabled isn't sent by Enter), so the next step
-		// waits for the button to say "Add" again.
+		const tab = await openList(id, "", { script: HOLD_ADDS });
+		// An empty title isn't sent: the form's handler checks it with its LiveForm first, and every
+		// issue shows.
 		await (await tab.getByRole("button", { name: "Add" })).click();
 		await tab.findByText("Fill this in");
-		await tab.findByRole("button", { name: "Add" });
+		assert.equal(await tab.page.eval("window.__sent.length"), 0, "nothing sent");
 		await (await tab.getByLabelText("New task")).fill("Return the books");
-		// Sent with Enter from the title field: the task is added, and the form starts afresh where it
-		// is (the runtime empties it, and the LiveForm starts afresh with it: D-122), the field empty, no
-		// issue shown, and focus still in it for the next.
+		// Sent with Enter from the title field, its answer held back: the task shows at once, a guess
+		// in the list's optimistic store, still saving (its title not yet a link), and the form starts
+		// afresh where it is, the field empty, no issue shown, and focus still in it for the next.
+		await tab.page.eval("window.__holdAdds = true");
 		await (await tab.getByLabelText("New task")).press("Enter");
-		await tab.findByRole("link", { name: "Return the books" });
+		await until(async () => await tab.page.eval(`[...document.querySelectorAll("li.task.saving")].some((li) => li.textContent.includes("Return the books"))`), { what: "the task guessed, still saving" });
+		assert.ok(!(await tab.dom()).queryByRole("link", { name: "Return the books" }), "a guess, not yet the server's");
 		await until(async () => (await (await tab.getByLabelText("New task")).value()) === "", { what: "the title field emptied" });
-		await until(async () => !(await tab.dom()).queryByText("Fill this in"), { what: "the issue gone" });
+		assert.ok(!(await tab.dom()).queryByText("Fill this in"), "no issue shown");
 		assert.equal((await tab.getByLabelText("New task")).attr("aria-invalid"), "false");
 		assert.equal(await tab.page.eval("document.activeElement?.id ?? null"), "field-title", "the title field keeps focus");
+		// The guessed row, marked to tell it from one made anew.
+		assert.equal(await tab.page.eval(`(() => { const row = [...document.querySelectorAll("li.task")].find((li) => li.textContent.includes("Return the books")); if (row) row.__guessed = true; return !!row; })()`), true);
+		// It went as the form's fields, written by the form the endpoint reads them with (D-249), with
+		// the key the page gave the task: a UUID.
+		const [sent] = await tab.page.eval("window.__sent");
+		assert.equal(sent.type, "application/x-www-form-urlencoded");
+		const key = /^title=Return%20the%20books&key=([0-9a-f-]{36})$/.exec(sent.body)?.[1];
+		assert.ok(key, `the title and a key, not ${sent.body}`);
+		// Once in, the server's row is the guessed one: the same element, now a link, not one fading in.
+		assert.equal(await tab.page.eval("window.__letAddsGo()"), 1);
+		await tab.findByRole("link", { name: "Return the books" });
+		assert.equal(await tab.page.eval(`[...document.querySelectorAll("li.task")].find((li) => li.textContent.includes("Return the books"))?.__guessed ?? false`), true, "the guessed row is the server's");
+		assert.equal((await db.sql`select key from tasks where list_id = ${Number(id)} and title = 'Return the books'`)[0]?.key, key);
 		// What the live form says is typed is what the field shows: left empty now, it says so at once,
-		// with nothing sent (it would see the sent title if it had kept it).
+		// with nothing sent.
 		await tab.page.eval("document.activeElement.blur()");
 		await tab.findByText("Fill this in");
 		assert.equal((await tab.getByLabelText("New task")).attr("aria-invalid"), "true");

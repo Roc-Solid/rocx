@@ -5872,7 +5872,8 @@ part that doesn't read, as for any path nothing answers.
 
 ## D-093 A body read and checked by the app's rules
 
-**Status.** Current (2026-11-26).
+**Status.** Changed by D-249 (2026-12-10: a page's typed arg is sent as the form's fields, written
+back by the form).
 
 **Context.** An endpoint that validated with packages/forms declared `body : {}` (or a record of
 strings, for the page's pending rows), so the platform left the body alone, and re-read the raw
@@ -7175,7 +7176,9 @@ narrows with `Router.revalidate!`.
 
 ## D-118 A form nothing on the page reads is answered as a plain form, in place
 
-**Status.** Changed by D-119 (2026-11-27: an answer that brings back the page it is on keeps it).
+**Status.** Changed by D-119 (2026-11-27: an answer that brings back the page it is on keeps it)
+and D-249 (2026-12-10: `use_action!` registers its endpoint, so a form it alone binds is the
+engine's).
 
 The maintainer's call: things should work on the plain path, as in Solid and SvelteKit.
 
@@ -11425,7 +11428,8 @@ reported as having no `encode`, and markup as having no `fixed`, not as "expecte
 
 ## D-181 An optimistic store: each write a guess of its own (`create_optimistic_store!`)
 
-**Status.** Current (2026-11-30).
+**Status.** Changed by D-249 (2026-12-10: examples/tasks' add form is a guess too, its row keyed
+by a key the browser gives it).
 
 The maintainer's pick among D-171's ways for the examples' optimistic values: (c), Solid 2.0's
 `createOptimisticStore`, built first, then the examples moved onto it. This entry is the store: the
@@ -17010,6 +17014,111 @@ there is one read, and what should follow it reads where it is used.
 in, its handler given the text; a dev build's read in the root's body is warned of once. Each
 fails without its half of the change. web/test/platform.test.mjs's "fields given their value",
 whose root is a component's body, hydrated and mounted in Chromium and Gecko.
+
+## D-249 A checked endpoint's typed arg goes as its form's fields; `use_action!` binds a form; a new task is a guess
+
+**Status.** Current (2026-12-10).
+
+Three of the maintainer's calls of 2026-11-30 (TODO.md), built together, as each leans on the one
+before: a page's typed call to an endpoint checked by a form is sent as that form's fields; a form
+whose endpoint only `use_action!` reads is the engine's; and examples/tasks' add form is a guess in
+its list's optimistic store. It changes D-093, D-118 and D-181.
+
+**Context.**
+- A checked endpoint (D-093) reads a form's fields, or a JSON object of fields, by its form. A
+  page's typed call (`send!(arg)`, `use_action!`) sent the arg as JSON in its record's own shape,
+  so where the record and the form's fields differ, the server refused what the page sent with
+  types: examples/plate's amount (`count` in the record, `amount` in the form) failed so (its test
+  "a checked body sent as JSON"), and a record holding a form of its own (a sign-up's passwords) was
+  a 400.
+- Zod 4 writes a value back through its schema (`z.encode`), and refuses where a transform has no
+  way back; a codec (`z.codec`) gives both ways.
+- D-118 sent a form the engine's when a component read its endpoint's submissions, but `use_action!`
+  registered nothing: a form whose endpoint only an action read went as a plain post, in place.
+  Solid Router enhances a form bound to an action, and `useAction` is the same action called from
+  code.
+- examples/tasks' add form was sent by the runtime, so the list showed it from what that form sent
+  (`pending_inputs!`), with an id of its own, -1; once the server's list was in, its row, keyed by
+  the database's id, was another, and faded in anew.
+
+**Options.**
+1. *How a typed arg reaches a checked endpoint.*
+   ```roc
+   # (a) JSON, as before: the record's names must be the form's, and a .map can't be read back
+   # (b) the form writes the record back, by the record's JSON names, each Value its text
+   Form.write : Form(a), a -> Try(Form.Posted, Form.Unwritten) where [a.Json.Encodable(e)]
+   # (c) codecs, as zod's: a field's way back given beside its way in
+   Value.codec(Value.text([]), |text| Ok(Isbn.from(text)), Isbn.to_str)
+   ```
+2. *What happens when a record can't be written* (a `.map`, a name the form doesn't have): a crash
+   in `Endpoint.to_request` that names the field, or JSON sent anyway for the server to refuse.
+3. *A form's live state when its handler sends an action.* `LiveForm` took any pending submission
+   of its endpoint as its form sent, so a handler that started it afresh and sent the task saw the
+   empty form marked sent, its `Required` showing. (a) `Submission.from_form!`, and `LiveForm`
+   follows only its form's submissions; (b) a `LiveForm.action!` of its own; (c) leave it.
+4. *The key made in the browser.* (a) `Time.now_nanos!()` as text, which two browsers can share
+   within the clock's grain; (b) `Random`, the server's module, in the browser too, from
+   `crypto.getRandomValues`, and packages/crypto's `Uuid.v4`; (c) keys handed out by the server
+   ahead, a round trip each.
+
+**Choice.** 1 (b): Roc's record builder keeps no names, so a record's JSON names are the only ones a
+form can match, and the names are what an app writes already; codecs (c) are more API for what (b)
+can't do (TODO.md). 2: the crash, since a record that can't be written is a mismatch of names or
+types, the same on every call, found the first time and said at the field; JSON sent anyway would
+come back as a 422 or 400 that says less. 3 (a), the smallest change, and what a page needs to know
+of a submission anyway. 4 (b): a key is chance, and the browser had none; the engine's
+`Platform::random` was there on every target.
+
+**API.**
+- `Value.write(value, x)`: the text a field posts for `x`, which reading gives back
+  (`parse(write(x)) == Ok(x)` for a value `parse` gave): text as it is, a number as Roc writes it
+  (`1.5`), a box `on` or `""`, a day `2026-12-01`, a choice its option's name. `Value.Unwritten`:
+  `OneWay` (`map`, `try_map`), `NotAnOption`, `NotItsType`. `Value.writer` for a form's fields.
+- `Form.write(form, record)`: the fields a browser would post, in the form's order. Each field
+  takes the record's field of its name; one not there takes it from a record inside (a form of its
+  own, its fields posted beside the others). A missing optional and a constant post nothing; a list
+  each item. `Form.Unwritten`, at a field's name: `NoValueFor`, `NotAField` (a record field no
+  field takes), `OneWay`, `NotAnOption`, `NotItsType`. packages/forms depends on packages/tools
+  (`JsonValue`).
+- `Endpoint.checked(remote, rules)` needs `rules.write`. `Endpoint.to_request` writes a checked
+  endpoint's arg as `application/x-www-form-urlencoded`, crashing with
+  `POST /x: its arg isn't written as its form's fields (NoValueFor("amount")): name each field of
+  the record as the form's field it holds`. Others are JSON, as before. `Test.send!` sends so too.
+- `Router.use_action!(endpoint)` registers the endpoint with the engine (`Host.action!`), as
+  `use_submission!` does, so a form posting to it is the engine's (D-118). Its submissions' input is
+  the arg's JSON. `Host.submit!` takes the body's content type.
+- The engine's "nothing on the page reads it" warning (`unread`) looks at who reads the endpoint's
+  submissions, not at registrations, so a form or an action bound only by `use_action!` still says
+  so when refused.
+- `Submission.from_form!`: whether the latest submission is a form's (the engine sent it, or a plain
+  post's flash) or an action's. `LiveForm` is pending, refused, accepted and cleared by its form's
+  only. `Submission.clear!` forgets the latest as its handler saw it, so an action the handler sends
+  after it stays.
+- `pf.Random` in the browser: `Random.seed_u64!()` and `Random.bytes!(count)`, the server's names
+  and types, from `crypto.getRandomValues` (web/host's `random` now gives 64 bits of it, which the
+  tab's id reads too); on a phone, its shell's. Read in handlers, as the clock is.
+- examples/tasks: `TaskForm.adding` has an optional `key`; `migrations/0003_task_keys.sql` adds the
+  column (the tasks before it keyed `task-<id>`, one key per list); `Store.add!` inserts
+  `on conflict (list_id, key)` and answers the row's id, so an add sent twice adds once; a plain
+  post's key is the server's `Uuid.v4(Random.bytes!(16))`. `AddTask`'s `on:submit` parses its
+  `LiveForm`'s fields (every issue showing when they don't pass), gives the task the browser's
+  UUID, hands it to the list's `add!` (a guess, `Tasks.added`, then `use_action!`) and starts the
+  form afresh. Rows are keyed by `task.key`. A refused add is said above the list, as a refused
+  move is. examples/plate's `Amount` names its field `amount`.
+
+**Tested.** packages/forms' expects: each `Value` kind written and read back (texts with every
+check list, numbers across their range in steps and at their ends, boxes, choices with payloads,
+days from 0001-01-01 to 9999-12-31), each `Unwritten`, and forms written back (signup, profile,
+passwords, a trip, a constant, a nested form, a renamed field either way). web/platform's expects:
+a checked endpoint's request is its form's fields, read back. web/test/platform.test.mjs, in
+Chromium and Gecko: a form bound by `use_action!` alone sent by the engine, emptied once it succeeds,
+its refusal said on the console; the action's JSON and the form's fields as sent. Engine:
+`clear_forgets_the_latest_its_handler_saw`. examples/plate: the amount written by its form, and a
+typed send of it accepted. examples/tasks: Roc expects (`added` keyed and applied twice), the HTTP
+test of a typed add (form fields, its key kept, sent twice added once, refused by the same form),
+and the browser test in both engines: an empty title not sent; the task shown at once while its
+answer is held back, sent as the form's fields with a UUID key, the form afresh with focus kept,
+and the server's row the very element guessed.
 
 **Reversible.** Yes.
 

@@ -13,4 +13,4 @@
 ## The components (`<TextField>`, `<CheckboxField>`, `<IssueSummary>`, and `LiveForm`, a form's
 ## state in a component) are in `components/`: rocx copies them into each app that names this
 ## package. See README.md.
-package [Form, Issues, Regex, Value] { crypto: "../crypto/main.roc", time: "../time/main.roc" }
+package [Form, Issues, Regex, Value] { crypto: "../crypto/main.roc", time: "../time/main.roc", tools: "../tools/main.roc" }

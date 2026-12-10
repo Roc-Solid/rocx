@@ -4,15 +4,16 @@ import TaskForm
 ## The app's rules: what a task is, which tasks a filter shows, and what each change the page
 ## sends (a toggle, a move, a delete, an add) does to a list. Plain Roc on no platform, so the
 ## server and the browser run the same functions: the page shows a change at once, before the
-## server has it (`toggled`, `moved` and `removed`, each a guess in an optimistic store; `added`),
+## server has it (`toggled`, `moved`, `removed` and `added`, each a guess in an optimistic store),
 ## and the server makes the very same change (`Store`).
 Tasks := [].{
 
 	## A task, as the endpoints send it. Its `id` is the database's, a number, as its page's path
-	## takes it (`/tasks/12`). `due` is a day (`2026-11-24`) and `assignee` a person's id; each is
-	## `""` when there is none, as a form posts it. (In the database they are null, and `Store` reads
-	## them as `Db.Nullable(Str)`.)
-	Task : { id : I64, title : Str, notes : Str, due : Str, assignee : Str, done : Bool }
+	## takes it (`/tasks/12`). Its `key` names its row on its list's page: the browser gives it to a
+	## task it adds (`added`), so the server's row, once read, is the one the page guessed. `due` is a
+	## day (`2026-11-24`) and `assignee` a person's id; each is `""` when there is none, as a form
+	## posts it. (In the database they are null, and `Store` reads them as `Db.Nullable(Str)`.)
+	Task : { id : I64, key : Str, title : Str, notes : Str, due : Str, assignee : Str, done : Bool }
 
 	## Someone on the team.
 	Person : { id : Str, name : Str }
@@ -108,12 +109,20 @@ Tasks := [].{
 			Err(_) => tasks
 		}
 
-	## Tasks being added, at the end, as they will be once the server has them: the adds on their
-	## way, as their form sent them (`use_submissions!`'s `pending_inputs!`, read by
-	## `TaskForm.adding`, which its endpoint's body is checked by, D-093). Until then each has an id
-	## of its own, -1, -2…, which no task in the database has (`Tasks.is_saving`).
-	added : List(Task), List(TaskForm.Adding) -> List(Task)
-	added = |tasks, adding| tasks.concat(adding.map_with_index(|new, index| { id: -1 - index.to_i64_wrap(), title: new.title, notes: "", due: new.due.map_ok(Date.to_iso_str) ?? "", assignee: new.assignee ?? "", done: Bool.False }))
+	## A task being added, at the end, as it will be once the server has it: a guess, its key the
+	## one the browser gave it (D-181). Until then its id is one no task in the database has, below
+	## 0 (`Tasks.is_saving`). A list that has the key already (the server's, read again) is left as
+	## it is, so a guess applied again changes nothing; so is an add with no key, which no row could
+	## be told apart by.
+	added : List(Task), TaskForm.Adding -> List(Task)
+	added = |tasks, new|
+		match new.key {
+			Ok(key) if !tasks.any(|task| task.key == key) => {
+				lowest = tasks.fold(0, |least, task| I64.min(least, task.id))
+				tasks.append({ id: lowest - 1, key, title: new.title, notes: "", due: new.due.map_ok(Date.to_iso_str) ?? "", assignee: new.assignee ?? "", done: Bool.False })
+			}
+			_ => tasks
+		}
 
 	## Whether a task is on its way to the server, not in it yet.
 	is_saving : Task -> Bool
@@ -204,7 +213,7 @@ weekday = |date| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].get(Date.week
 # The expects: `roc test main.roc` runs them.
 
 task : I64, Bool, Str -> Tasks.Task
-task = |id, done, assignee| { id, title: "Task ${id.to_str()}", notes: "", due: "", assignee, done }
+task = |id, done, assignee| { id, key: "task-${id.to_str()}", title: "Task ${id.to_str()}", notes: "", due: "", assignee, done }
 
 sample : List(Tasks.Task)
 sample = [task(1, Bool.False, "avery"), task(2, Bool.True, "jun"), task(3, Bool.False, ""), task(4, Bool.False, "jun")]
@@ -242,8 +251,17 @@ expect Tasks.place_above(sample, sample, 1) == Err(Top)
 expect ids(Tasks.moved(sample, { id: 1, to: (Tasks.place_below(sample, Tasks.visible(sample, Open, ""), 1) ?? 0) })) == "2,3,1,4"
 expect Tasks.place_below(sample, sample, 4) == Err(Bottom)
 
-expect ids(Tasks.added(Tasks.removed(Tasks.moved(sample, { id: 3, to: 0 }), { id: 2 }), [{ title: "Milk", due: Err(Missing), assignee: Err(Missing) }])) == "3,1,4,-1"
-expect Tasks.added(sample, [{ title: "Milk", due: Err(Missing), assignee: Ok("jun") }]).last().map_ok(|each| (each.title, each.due, each.assignee)) == Ok(("Milk", "", "jun"))
+expect ids(Tasks.added(Tasks.removed(Tasks.moved(sample, { id: 3, to: 0 }), { id: 2 }), { title: "Milk", due: Err(Missing), assignee: Err(Missing), key: Ok("milk") })) == "3,1,4,-1"
+expect Tasks.added(sample, { title: "Milk", due: Err(Missing), assignee: Ok("jun"), key: Ok("milk") }).last().map_ok(|each| (each.key, each.title, each.due, each.assignee)) == Ok(("milk", "Milk", "", "jun"))
+# Two on their way have ids of their own; a guess applied again, or to the server's list once it has
+# the task, changes nothing.
+expect {
+	milk = { title: "Milk", due: Err(Missing), assignee: Err(Missing), key: Ok("milk") }
+	bread = { title: "Bread", due: Err(Missing), assignee: Err(Missing), key: Ok("bread") }
+	ids(Tasks.added(Tasks.added(Tasks.added(sample, milk), bread), milk)) == "1,2,3,4,-1,-2"
+}
+expect ids(Tasks.added(sample, { title: "Task 3", due: Err(Missing), assignee: Err(Missing), key: Ok("task-3") })) == "1,2,3,4"
+expect ids(Tasks.added(sample, { title: "Milk", due: Err(Missing), assignee: Err(Missing), key: Err(Missing) })) == "1,2,3,4"
 
 expect Tasks.due("2026-11-20", "2026-11-22") == Ok({ label: "Overdue · Nov 20", tone: Overdue })
 expect Tasks.due("2026-11-22", "2026-11-22") == Ok({ label: "Today", tone: Today })

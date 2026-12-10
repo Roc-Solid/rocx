@@ -456,11 +456,14 @@ enum Write {
     Refresh(u64),
     Retry(u64),
     Effect(String, String),
-    Cleared(String),
+    /// `Submission.clear!`: the endpoint's key, and its submissions as the handler saw them.
+    Cleared(String, submissions::Seen),
     Dropped(String, u64),
     Submit {
         method: String,
         url: String,
+        /// The body's `content-type`: JSON, or a checked endpoint's form fields (D-249).
+        content_type: String,
         body: String,
         input: String,
     },
@@ -2676,10 +2679,8 @@ fn apply(writes: Vec<Write>) {
             Write::Refresh(memo) => refresh(memo),
             Write::Retry(boundary) => errored_retry(boundary),
             Write::Effect(name, arg) => with(|engine| engine.calling.push((name, arg))),
-            Write::Cleared(key) => with(|engine| {
-                let source = engine.submissions.entry(key.clone()).or_default();
-                source.list.pop();
-                source.cleared = true;
+            Write::Cleared(key, seen) => with(|engine| {
+                engine.submissions.entry(key.clone()).or_default().clear(seen);
                 engine.submissions_changed(&key);
             }),
             Write::Dropped(key, id) => with(|engine| {
@@ -2687,7 +2688,9 @@ fn apply(writes: Vec<Write>) {
                 source.list.retain(|entry| entry.id != id);
                 engine.submissions_changed(&key);
             }),
-            Write::Submit { method, url, body, input } => send_action(&method, &url, &body, &input),
+            Write::Submit { method, url, content_type, body, input } => {
+                send_action(&method, &url, &content_type, &body, &input)
+            }
         }
     }
 }

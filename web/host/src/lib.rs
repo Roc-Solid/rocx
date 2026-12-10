@@ -99,11 +99,12 @@ unsafe extern "C" {
     fn js_clear_timer(id: f64);
     /// `rocx_fired(id)` once the page is idle after its next paint (`Platform::idle`).
     fn js_idle(id: f64);
-    /// `performance.now()`; `Date.now()`; `performance.timeOrigin + performance.now()`; `Math.random()`.
+    /// `performance.now()`; `Date.now()`; `performance.timeOrigin + performance.now()`; 64 bits of
+    /// `crypto.getRandomValues`.
     fn js_now() -> f64;
     fn js_epoch() -> f64;
     fn js_epoch_precise() -> f64;
-    fn js_random() -> f64;
+    fn js_random() -> u64;
     /// `Browser.call!`'s page function (its name and argument): whether there was one.
     fn js_call(ptr: *const u8, len: usize) -> u32;
     /// `Browser.ask!`'s page function (its name and argument), asked at once (D-159): its answer,
@@ -330,7 +331,7 @@ impl Platform for Page {
     }
     fn random(&self) -> u64 {
         // SAFETY: The page: a number, from nothing.
-        (unsafe { js_random() } * 9_007_199_254_740_991.0) as u64
+        unsafe { js_random() }
     }
     fn log(&self, level: Level, text: &str) {
         log(level, text);
@@ -588,7 +589,7 @@ impl Platform for Rendering {
     }
     fn random(&self) -> u64 {
         // SAFETY: The page: a number, from nothing.
-        (unsafe { js_random() } * 9_007_199_254_740_991.0) as u64
+        unsafe { js_random() }
     }
     fn log(&self, level: Level, text: &str) {
         log(level, text)
