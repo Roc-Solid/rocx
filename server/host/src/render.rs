@@ -23,9 +23,10 @@ use crate::roc::{self, Crash};
 use bytes::Bytes;
 use rocx_engine::platform::Read;
 use rocx_engine::roc::{Abort, Hooks};
-use rocx_engine::server::{self as engine_server, Around};
+use rocx_engine::server::{self as engine_server, Around, Chunks};
 use rocx_engine::{Level, Platform, Request};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use rocx_engine::server::Redirect;
 
@@ -129,6 +130,11 @@ pub fn render_page(page: roc::Page) -> Result<Rendered, Crash> {
             &[("path", path.into()), ("names", done.refused.join(", ").into())],
         );
     }
+    if let Ok(done) = &done
+        && let Some(number) = done.number
+    {
+        say_unlisted(number);
+    }
     roc::drop_page(page);
     match done {
         Err(why) => Err(Crash(why)),
@@ -136,6 +142,22 @@ pub fn render_page(page: roc::Page) -> Result<Rendered, Crash> {
             Ok(document) => Rendered::Page(document),
             Err(redirect) => Rendered::Redirect(redirect),
         }),
+    }
+}
+
+/// A page whose number the wasm's manifest has no line for (D-226, D-253), said once on the
+/// server's log: its bootstrap names no chunks (`data-chunks=""`), so its browser has none of the
+/// page's own code, and a call into it traps. Only a server and static files of different builds
+/// come to it (a manifest of another app, or of the same app before pages were added).
+fn say_unlisted(number: u32) {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    let Chunks::Manifest(lines) = crate::http::chunks() else { return };
+    if number as usize >= lines.len() && !SAID.swap(true, Ordering::Relaxed) {
+        let path = hosted::asked().map(|asked| asked.target).unwrap_or_default();
+        crate::logging::warn(
+            "rocx server: the wasm's manifest (rocx/pages.txt) has no line for this page's number, so its document names none of its chunks: the server and its static files are from different builds",
+            &[("path", path.into()), ("page", number.into()), ("lines", lines.len().into())],
+        );
     }
 }
 

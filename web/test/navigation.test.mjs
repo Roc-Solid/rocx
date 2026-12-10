@@ -1740,6 +1740,30 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		}
 	});
 
+	test("split: a document that names chunks, where the page loaded first named none (its bootstrap without data-chunks, as a server before D-253 wrote a 404's), has the browser load it, said once on the console and not tried again: no call into what isn't there", { skip: !root.split }, async () => {
+		const site = await navSite();
+		try {
+			const page = apart();
+			// The 404's document as it was written before D-253: no data-chunks, so no loader.
+			site.rules["/nowhere"] = (request) => {
+				const lost = site.render("/nowhere", request);
+				return { status: lost.status, headers: { "content-type": "text/html; charset=utf-8" }, body: lost.html.replace(' data-chunks=""', "") };
+			};
+			const tab = await open(site, "/nowhere");
+			assert.equal(await tab.eval("document.querySelector('script[data-rocx][data-chunks]')"), null, "no data-chunks");
+			site.asked.length = 0;
+			await tab.click(page.link);
+			await tab.wait(`location.pathname === ${JSON.stringify(page.path)} && window.mark === undefined && window.ready && document.querySelector(${JSON.stringify(page.shown)})`, 8000 * SCALE);
+			assert.deepEqual(site.documents().filter((each) => !each.startsWith("preload")), [`navigate ${page.path}`, `load ${page.path}`], "asked for once in place, then loaded");
+			const said = tab.console.filter((entry) => entry.type === "error" && /names chunks of the app's wasm .* but the page loaded first named none .*: the browser loads the page instead/.test(entry.text));
+			assert.equal(said.length, 1, `said once: ${JSON.stringify(tab.console.slice(-4))}`);
+			assert.deepEqual(tab.errors, [], "no trap");
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
 	test("split: a page hydrates from main and the chunks its document names, asked for together; a navigation's chunks are in before its page is, a prefetch's ahead, each asked for once", { skip: !root.split }, async () => {
 		const site = await navSite();
 		try {

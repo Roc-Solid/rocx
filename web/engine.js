@@ -902,8 +902,10 @@ export class Engine {
 	 * would have, and written on the bootstrap again. `manifest`: a server's half (a root with the
 	 * table) rendering as the server does where the wasm is split, the split's manifest (its lines,
 	 * `rocx/pages.txt`): the bootstrap names the chunks of the page the root said, as the server's.
+	 * One or the other: given both, it throws.
 	 */
 	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null, chunks = null, manifest = null } = {}) {
+		if (chunks !== null && manifest !== null) throw new Error("rocx: renderToString takes a page's chunks (a browser's build, as its document names them) or the split's manifest (a server's half), not both");
 		const engine = new Engine({ base: "/", effects: {} });
 		engine.headless = true;
 		engine.queued = [];
@@ -2960,8 +2962,13 @@ export class Engine {
 				const fetched = { response, text: none ? "" : await response.text() };
 				// The chunks of the app's wasm its document names (D-226), in before the engine is given
 				// it: no page is committed before its code and data are there. One that can't be had
-				// fails the document, which the engine has the browser load then.
-				if (this.chunks) await Promise.all(this.chunksOf(fetched.text).map((name) => this.chunk(name))); //#split
+				// fails the document, which the engine has the browser load then. So does a document
+				// that names chunks where the page loaded named none (its bootstrap had no
+				// `data-chunks`, D-253): this engine has no loader, and the page would call into what
+				// isn't there. A mistake of the server's, which trying again won't change (`lasting`).
+				const named = this.chunksOf(fetched.text); //#split
+				if (named.length && !this.chunks) throw Object.assign(new Error(`rocx: the document of ${this.based(url)} names chunks of the app's wasm (${named.join(" ")}), but the page loaded first named none (its bootstrap had no data-chunks), so nothing here loads them: the browser loads the page instead`), { lasting: true }); //#split
+				if (named.length) await Promise.all(named.map((name) => this.chunk(name))); //#split
 				entry.at = performance.now();
 				return fetched;
 			} catch (error) {
@@ -3047,7 +3054,9 @@ export class Engine {
 					if (init.headers["x-rocx-submission"] !== undefined && response.ok && !response.redirected && !response.headers.has("x-rocx-redirect")) this.refreshRegionsFromServer();
 				},
 				(error) => {
-					if (again && tries < Engine.RETRY.length) return new Promise((resolve) => setTimeout(resolve, Engine.RETRY[tries])).then(() => attempt(tries + 1));
+					// One that trying again won't change is said, and not tried again (`pageFor`'s).
+					if (error?.lasting) console.error(error.message); //#split
+					if (again && !error?.lasting && tries < Engine.RETRY.length) return new Promise((resolve) => setTimeout(resolve, Engine.RETRY[tries])).then(() => attempt(tries + 1));
 					this.put(String(error?.message ?? error));
 					this.ex.rocx_failed(id);
 				},

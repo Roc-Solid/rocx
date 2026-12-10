@@ -1155,9 +1155,9 @@ the table, which says the page's number itself) is given the split's manifest in
 server does from `rocx/pages.txt`: web/test/navigation.test.mjs serves its split build's documents
 so.
 
-`renderToString({ path, headers, answers, regions, scripts, page })` returns `{ html, answers }`. Markup
-with `<html>` at its top is rendered as the server platform answers a page (`server.rs`'s
-`document`):
+`renderToString({ path, headers, answers, regions, scripts, version, page, chunks, manifest })`
+returns `{ html, answers, status }` (`chunks` or `manifest`, not both). Markup with `<html>` at its
+top is rendered as the server platform answers a page (`server.rs`'s `document`):
 
 1. `<!doctype html>` first, unless the markup has one;
 2. the `<Title>`'s `<title data-rocx>` and the `<Meta>`/`<Link>`/`<Style>` elements in `<head>`
@@ -1388,6 +1388,9 @@ carries), keeping the relocations its splitter reads:
   in traps, and a trap inside a call into Roc is said as a crash is (`lateCall`).
   A fetch the browser itself aborts, as it does when the page is left while its wasm is still on
   the way, is no failure: the page's script ends there and says nothing.
+- A navigation's document that names chunks, where the page loaded first named none (so the engine
+  has no loader), isn't rendered: the browser loads it, and why is said on the console, once
+  (D-253). A server whose manifest has no line for a page's number says so once on its log.
 - The lines that do this are marked `//#split`, and `rocx build` leaves them out of the start.js
   of an app whose wasm is one file.
 

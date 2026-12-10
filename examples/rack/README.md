@@ -133,7 +133,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |
 | `routes/+error.rocx` | What a path nothing answers shows (404), and a failure nothing caught (500): two blank tiles, and its words once the language has settled. |
 | `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay, the replay beside the sheet on a desktop, the rounds under the two. |
-| `test/` | `browser.test.mjs` plays a game in a real browser, in each engine (Chromium, and Gecko: Zen or Firefox; one whose browser isn't there is skipped), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's, with no word shown before the language settles, on every page and a path nothing answers); `static.test.mjs` builds the static copy, serves it as plain files and plays there. |
+| `test/` | `browser.test.mjs` plays a game in a real browser, in each engine (Chromium, and Gecko: Zen or Firefox; one whose browser isn't there is skipped), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's, with no word shown before the language settles, on every page and a path nothing answers); `static.test.mjs` builds the static copy, serves it as plain files and plays there; `server.test.mjs` gives the server static files of another build, whose manifest has no line for a page (D-253). |
 
 ## What it asked of the platform
 

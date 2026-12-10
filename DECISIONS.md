@@ -16968,14 +16968,27 @@ saying what the attribute already says on every other page.
 `""` for a page that loads main alone, and `""` for a document that names no page, whose page is
 the error page, main's. `data-page` stays a page's alone. A number the manifest has no line for
 (a manifest from another build) says `""` too: the wasm is still split, and a call into what isn't
-loaded is said as a late call (D-226).
+loaded is said as a late call (D-226); the server says so once on its log, as only a server and
+static files of different builds come to it.
+
+Should a document that names chunks reach an engine that has no loader all the same (a server
+written before this, or another mistake of the same kind), the page side doesn't render it: it
+says why on the console, once, and has the browser load the page, as it does a document whose
+chunks can't be had. It isn't tried again: that wouldn't change it.
+
+**Why.** The attribute already meant "the wasm is split" to start.js; the server now writes it
+wherever that is true, so the page side has one sign to read, in every document, and the error
+page needs nothing of its own. It costs a document no bytes it didn't have on any other page, and
+neither `rocx dev` nor a wasm in one file changes. The load as a fallback is what the page side
+already does when a page's code can't be had, and it can't trap.
 
 **API.** No change to an app. The server's bootstrap as above (`server::Chunks::of`, in
 rocx-engine, which the server's host and the browser's render share); `Engine.chunksOf(html)` is
 `""` for such a document, `null` only for a wasm in one file. For the tests,
 `renderToString({ manifest })` (web/engine.js, the web host's render feature): a server's half
 rendering where the wasm is split, given the split's manifest, names the chunks of the page its
-root said as the server does, so the navigation tests no longer copy the server's rule.
+root said as the server does, so the navigation tests no longer copy the server's rule; given
+both `chunks` and `manifest`, it throws.
 
 **Tested.** rocx-engine's `the_bootstrap_says_the_build_the_page_and_its_chunks` (`just
 test-engine`). web/test/navigation.test.mjs, in Chromium and Gecko, on the paged root, the root
@@ -16984,7 +16997,9 @@ names no page and, split, says `data-chunks=""`; a link to a page with a chunk o
 it in place, its chunk asked for once; back to the error page and forward again in place; and a
 page under a layout of its own whose read is refused as it renders (`<Errored>`) shows the error
 page, and a link out of it works the same. It fails on the split root before the change (the
-link's page never shows). examples/rack's tests: `/nowhere`'s "To the game", from the server and
+link's page never shows). On the split root too, a 404 served without `data-chunks` (as before
+this) and a link out of it: the browser loads the page, said once on the console, asked for once
+in place, no trap. examples/rack's tests: `/nowhere`'s "To the game", from the server and
 in the static copy, in place. test/static.test.mjs: the copy's 404.html says `data-chunks=""`.
 Checked by hand on examples/uptime, in both engines: a tree's error page (`/admin/db/…`, D-168)
 to the tree's root in place, back and forward; the app's error page into a tree, which the browser

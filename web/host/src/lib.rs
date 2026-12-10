@@ -711,6 +711,7 @@ pub extern "C" fn rocx_render() -> u32 {
                 let around = rocx_engine::server::Around {
                     scripts: &scripts,
                     version: version.as_deref(),
+                    // One or the other: engine.js's `renderToString` refuses both.
                     chunks: match (&chunks, &manifest) {
                         (Some(chunks), _) => rocx_engine::server::Chunks::Given(chunks),
                         (None, Some(lines)) => rocx_engine::server::Chunks::Manifest(lines),

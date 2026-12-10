@@ -196,8 +196,9 @@ subscribed (`Trace.take!`): `server/host/src/trace.rs`, in the call's context.
    document's bootstrap names the page's number and its chunks (`data-page`, `data-chunks`):
    start.js fetches them with `app.wasm`, and each is instantiated over main's memory and table
    before the page hydrates. Every document of such an app has `data-chunks`, empty for a path no
-   page has (D-253): it is how start.js knows to give the engine a loader for the next pages. A chunk that can't be fetched leaves the page as the server rendered
-   it, and says so (`rocx:error`).
+   page has (D-253): it is how start.js knows to give the engine a loader for the next pages. A
+   chunk that can't be fetched leaves the page as the server rendered it, and says so
+   (`rocx:error`).
 2. **Mount.** engine.js reads the answers and the flash out of the page and calls the wasm's
    `rocx_start`. The engine runs the browser's `main!` (`Root.view!`) and builds its document; each
    read finds its answer in what the server sent, so nothing is asked for again.

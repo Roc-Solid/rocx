@@ -90,11 +90,13 @@ pub struct Render {
     pub status: Option<u16>,
 }
 
-/// A page rendered: its document, or the redirect it answers with; and the names it had that it
-/// may not (D-079), for the server's log.
+/// A page rendered: its document, or the redirect it answers with; the names it had that it may
+/// not (D-079), for the server's log; and its number, where its root said one (D-226), which the
+/// server looks for in the split's manifest.
 pub struct Done {
     pub page: Result<String, Redirect>,
     pub refused: Vec<String>,
+    pub number: Option<u32>,
 }
 
 /// What the document needs of its server: its plugins' scripts (`<script>` tags, written as they
@@ -154,8 +156,12 @@ pub fn render(
     around: &Around,
 ) -> Result<Done, String> {
     match render_markup(platform, here, page, None)? {
-        Err((redirect, refused)) => Ok(Done { page: Err(redirect), refused }),
-        Ok(made) => Ok(Done { page: Ok(document_of(&made, around)), refused: made.refused }),
+        Err((redirect, refused)) => Ok(Done { page: Err(redirect), refused, number: None }),
+        Ok(made) => Ok(Done {
+            page: Ok(document_of(&made, around)),
+            number: made.notes.page,
+            refused: made.refused,
+        }),
     }
 }
 
