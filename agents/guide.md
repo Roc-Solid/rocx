@@ -410,6 +410,8 @@ would flash by in the default waits for the store's `settled!()`
 ## Mistakes to avoid
 
 - Editing `Generated/`, a component's generated `.roc`, or `.rocx/`: rocx overwrites them.
+- A module or component named `Route_…`: rocx names the modules it writes from route files so
+  (`routes/blog/+page.rocx` is `Generated/Route_BlogPage`), and refuses any other.
 - A page and an endpoint in one folder; middleware named in a route file.
 - A list that changes without `key`s, or keyed by position when items move.
 - Remounting a view on each new answer (`key={data}`) instead of passing an accessor.

@@ -240,6 +240,13 @@ test("routes: a route's module never takes the name of a module the app imports"
 		assert.equal(own.status, 1);
 		assert.match(own.stderr, /Route_Notes\.roc: a module's name can't start with Route_, which rocx gives the modules it writes from route files \(D-246\): rename it/);
 		rmSync(join(dir, "Route_Notes.roc"));
+		// A component, in a folder of the app's: a module as its .roc is.
+		mkdirSync(join(dir, "Ui"));
+		writeFileSync(join(dir, "Ui", "Route_Card.rocx"), "import pf.Html\n\nRoute_Card := [].{\n\tview! = |{}| <p>Card</p>\n}\n");
+		const component = run("generate", dir);
+		assert.equal(component.status, 1);
+		assert.match(component.stderr, /Ui\/Route_Card\.rocx: a module's name can't start with Route_/);
+		rmSync(join(dir, "Ui"), { recursive: true });
 		writeFileSync(join(dir, "feeds", "main.roc"), "package [FeedServer, Route_Feed] {}\n");
 		const listed = run("generate", dir);
 		assert.equal(listed.status, 1);

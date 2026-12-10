@@ -48,8 +48,8 @@ Routes := [].{
 
 	## A route file, from its path under `routes/`: its kind (`page`, `layout`, `error`, `server`,
 	## `middleware`), its path's parts (`parts`: its directories but the groups, `(members)`), its
-	## directories (`dirs`: the groups too), its module (`BlogSlugPage`, from its directories) and its
-	## name (`blog_slug`, from its path's parts, for Paths).
+	## directories (`dirs`: the groups too), its module (`Route_BlogSlugPage`, from its directories,
+	## D-246) and its name (`blog_slug`, from its path's parts, for Paths).
 	Layout : { file : Str, kind : Str, parts : List(Str), dirs : List(Str), module_name : Str, name : Str }
 
 	## A page's, an endpoint's or the error page's route file, with its path (`/blog/[slug]`), its
