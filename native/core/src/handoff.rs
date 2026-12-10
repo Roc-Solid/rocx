@@ -415,16 +415,10 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// 32 bytes from the system's random source.
+/// 32 bytes from the system's random source (`system_random`).
 fn random_bytes() -> [u8; 32] {
-    use std::io::Read;
     let mut bytes = [0u8; 32];
-    if std::fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(&mut bytes)).is_err()
-    {
-        // Never on Android or the Mac; a verifier nobody can guess all the same.
-        let seed = format!("{:?}{}", std::thread::current().id(), now_ms());
-        bytes = sha256(seed.as_bytes());
-    }
+    crate::system_random(&mut bytes);
     bytes
 }
 

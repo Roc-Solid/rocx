@@ -17035,8 +17035,16 @@ its list's optimistic store. It changes D-093, D-118 and D-181.
   way back; a codec (`z.codec`) gives both ways.
 - D-118 sent a form the engine's when a component read its endpoint's submissions, but `use_action!`
   registered nothing: a form whose endpoint only an action read went as a plain post, in place.
-  Solid Router enhances a form bound to an action, and `useAction` is the same action called from
-  code.
+  Solid Router 0.x enhances a form bound to an action, and `useAction` is the same action called
+  from code.
+- Solid Router 2.0 (2.0.0 of 2026-11-17, on Solid 2; its README's migration guide calls it 1.0)
+  moved the other way: `action` is `formAction` (Solid 2's own `action` is the primitive), `useAction`
+  is deprecated with no replacement (code calls the server function, or a core `action`, directly),
+  and `useSubmission` is gone: what is on its way is Solid's optimistic primitives' (`createOptimistic`,
+  `createOptimisticStore`), fed by the action's `.onSubmit(...)` hook, and `useSubmissions` lists
+  settled submissions only. rocx's actions (D-117 to D-124, and this entry's `use_action!` binding a
+  form) keep 0.x's shape: a divergence, which this entry doesn't settle (TODO.md, "Waiting on the
+  maintainer's decision").
 - examples/tasks' add form was sent by the runtime, so the list showed it from what that form sent
   (`pending_inputs!`), with an id of its own, -1; once the server's list was in, its row, keyed by
   the database's id, was another, and faded in anew.
@@ -17050,8 +17058,15 @@ its list's optimistic store. It changes D-093, D-118 and D-181.
    # (c) codecs, as zod's: a field's way back given beside its way in
    Value.codec(Value.text([]), |text| Ok(Isbn.from(text)), Isbn.to_str)
    ```
-2. *What happens when a record can't be written* (a `.map`, a name the form doesn't have): a crash
-   in `Endpoint.to_request` that names the field, or JSON sent anyway for the server to refuse.
+2. *What happens when a record can't be written* (a `.map`, a name the form doesn't have, a choice
+   none of whose options stands for the value): (a) a crash in `Endpoint.to_request` that names the
+   field; (b) JSON sent anyway, as before D-249, which the server reads by the same rules, and the
+   field and why said on the log.
+   ```roc
+   # (a) POST /x: its arg isn't written as its form's fields (OneWay("code")): … (a crash)
+   # (b) JSON, and on the console once (the server's log, from its own call):
+   #     rocx: POST /x's arg went as JSON, as its rules don't write it as their form's fields: OneWay("code") (D-249)
+   ```
 3. *A form's live state when its handler sends an action.* `LiveForm` took any pending submission
    of its endpoint as its form sent, so a handler that started it afresh and sent the task saw the
    empty form marked sent, its `Required` showing. (a) `Submission.from_form!`, and `LiveForm`
@@ -17063,10 +17078,13 @@ its list's optimistic store. It changes D-093, D-118 and D-181.
 
 **Choice.** 1 (b): Roc's record builder keeps no names, so a record's JSON names are the only ones a
 form can match, and the names are what an app writes already; codecs (c) are more API for what (b)
-can't do (TODO.md). 2: the crash, since a record that can't be written is a mismatch of names or
-types, the same on every call, found the first time and said at the field; JSON sent anyway would
-come back as a 422 or 400 that says less. 3 (a), the smallest change, and what a page needs to know
-of a submission anyway. 4 (b): a key is chance, and the browser had none; the engine's
+can't do (TODO.md). 2 (b), the JSON path kept as the fallback: the crash was built first, and
+dropped in review. Code that type-checks reached it: a `Form.choice` over `[Free, Pro, Gold]`
+without a `Gold` option crashed on `Gold` alone, and a `.map` to a record of the form's own names
+(examples/quiz's `Joining.named`, the package's `Joined.form`), which the server read from JSON
+before D-249, crashed with `OneWay`. JSON reaches the same rules on the server, which answer what
+they always did; the log names the field, so the mismatch is still found. 3 (a), the smallest
+change, and what a page needs to know of a submission anyway. 4 (b): a key is chance, and the browser had none; the engine's
 `Platform::random` was there on every target.
 
 **API.**
@@ -17078,12 +17096,17 @@ of a submission anyway. 4 (b): a key is chance, and the browser had none; the en
   takes the record's field of its name; one not there takes it from a record inside (a form of its
   own, its fields posted beside the others). A missing optional and a constant post nothing; a list
   each item. `Form.Unwritten`, at a field's name: `NoValueFor`, `NotAField` (a record field no
-  field takes), `OneWay`, `NotAnOption`, `NotItsType`. packages/forms depends on packages/tools
-  (`JsonValue`).
-- `Endpoint.checked(remote, rules)` needs `rules.write`. `Endpoint.to_request` writes a checked
-  endpoint's arg as `application/x-www-form-urlencoded`, crashing with
-  `POST /x: its arg isn't written as its form's fields (NoValueFor("amount")): name each field of
-  the record as the form's field it holds`. Others are JSON, as before. `Test.send!` sends so too.
+  field takes and no constant holds: a constant holds the record's field whose JSON is its value's),
+  `OneWay`, `NotAnOption`, `NotItsType` (a record form's whole value that isn't a record, at its
+  fields' names). packages/forms depends on packages/tools (`JsonValue`).
+- `Endpoint.checked(remote, rules)` needs `rules.write`. `Endpoint.to_request!` (was
+  `to_request`, pure) writes a checked endpoint's arg as `application/x-www-form-urlencoded`. An arg
+  its rules don't write goes as JSON, as every other endpoint's does, and `ErrorLog.unwritten!` says
+  the endpoint, the field and why: in the browser and on a phone once for each endpoint at warn, by
+  the engine's warnings (`Host.warn!`, the engine's `warn_once`); on the server, from its own call
+  (`send!`, `Test.send!`), an error on its log. `Test.send!` sends so too.
+- A checked endpoint's fields sent by an action, one of which holds a picked file's URL, go as
+  `multipart/form-data` with the file, as an action's JSON does (the engine's `files_of_fields`).
 - `Router.use_action!(endpoint)` registers the endpoint with the engine (`Host.action!`), as
   `use_submission!` does, so a form posting to it is the engine's (D-118). Its submissions' input is
   the arg's JSON. `Host.submit!` takes the body's content type.
@@ -17096,24 +17119,47 @@ of a submission anyway. 4 (b): a key is chance, and the browser had none; the en
   after it stays.
 - `pf.Random` in the browser: `Random.seed_u64!()` and `Random.bytes!(count)`, the server's names
   and types, from `crypto.getRandomValues` (web/host's `random` now gives 64 bits of it, which the
-  tab's id reads too); on a phone, its shell's. Read in handlers, as the clock is.
+  tab's id reads too); on a phone, rocx-native's (`Phone::random`), from `/dev/urandom`, as its
+  sign-in's verifier is. Read in handlers, as the clock is.
 - examples/tasks: `TaskForm.adding` has an optional `key`; `migrations/0003_task_keys.sql` adds the
   column (the tasks before it keyed `task-<id>`, one key per list); `Store.add!` inserts
   `on conflict (list_id, key)` and answers the row's id, so an add sent twice adds once; a plain
-  post's key is the server's `Uuid.v4(Random.bytes!(16))`. `AddTask`'s `on:submit` parses its
+  post's key is the server's `Uuid.v4(Random.bytes!(16))`. A key must be a UUID (`Uuid.is_uuid`,
+  else a 422 at `key`): the tasks before the migration are keyed `task-<id>`, which a client could
+  send to be answered another task's id, its own add dropped. `AddTask`'s `on:submit` parses its
   `LiveForm`'s fields (every issue showing when they don't pass), gives the task the browser's
   UUID, hands it to the list's `add!` (a guess, `Tasks.added`, then `use_action!`) and starts the
   form afresh. Rows are keyed by `task.key`. A refused add is said above the list, as a refused
   move is. examples/plate's `Amount` names its field `amount`.
 
+**Costs.** Type changes, each of a type an app doesn't spell out but in a function of its own
+over any value: `Value.choice`, `Form.choice` and `Form.always` need `a.Json.Encodable` (a choice's
+or a constant's values written as JSON, D-249's way back), so a choice of a nominal type's values
+(`:=`, which has no JSON encoding) no longer compiles: its options' values are tags. Rules of an
+app's own for `Endpoint.checked` need `write`: `rocx check` says so where a module has `parse` and
+`json_schema` without it (rocx-cli/Retired.roc, since 2026.12.10). `Endpoint.to_request` is
+`to_request!`, which `rocx check` says too.
+
+**Changed while building.** After review: the crash in `to_request` became the JSON fallback (2,
+above); an action's form fields holding a file's URL went as text, the file dropped, and go as a
+form with files now; a constant's field could be named as the stray one (`NotAField`), and a record
+form's whole value that isn't a record was `NotItsType("")`; a phone's `random` was std's hasher of
+the clock, and reads `/dev/urandom` now; examples/tasks took any key, so an old task's `task-<id>`
+answered that task's id and dropped the add.
+
 **Tested.** packages/forms' expects: each `Value` kind written and read back (texts with every
 check list, numbers across their range in steps and at their ends, boxes, choices with payloads,
 days from 0001-01-01 to 9999-12-31), each `Unwritten`, and forms written back (signup, profile,
 passwords, a trip, a constant, a nested form, a renamed field either way). web/platform's expects:
-a checked endpoint's request is its form's fields, read back. web/test/platform.test.mjs, in
-Chromium and Gecko: a form bound by `use_action!` alone sent by the engine, emptied once it succeeds,
-its refusal said on the console; the action's JSON and the form's fields as sent. Engine:
-`clear_forgets_the_latest_its_handler_saw`. examples/plate: the amount written by its form, and a
+a checked endpoint's request is its form's fields, read back; one its rules don't write goes as
+JSON, said, and read back by the same rules. web/test/platform.test.mjs, in Chromium and Gecko: a
+form bound by `use_action!` alone sent by the engine, emptied once it succeeds, its refusal said on
+the console; the action's JSON and the form's fields as sent; an action to a checked endpoint with a
+file's URL in a field, sent with the file, and one its rules don't write, sent as JSON with the
+file and said once on the console. Engine: `clear_forgets_the_latest_its_handler_saw`, and in its
+harness (engine/src/tests/actions.rs) a clear after an action, a checked endpoint's fields with a
+file, and fields with none. packages/forms: a constant beside a stray field, and two fields made
+into a number. rocx-cli: the two rules' expects. examples/tasks: a key that isn't a UUID refused. examples/plate: the amount written by its form, and a
 typed send of it accepted. examples/tasks: Roc expects (`added` keyed and applied twice), the HTTP
 test of a typed add (form fields, its key kept, sent twice added once, refused by the same form),
 and the browser test in both engines: an empty title not sent; the task shown at once while its

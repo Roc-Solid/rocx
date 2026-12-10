@@ -695,6 +695,46 @@ impl Retry {
     }
 }
 
+// ---- Router actions ----
+
+/// `Router.use_action!` called in a component (`Host.action!`): `url`'s forms bound to it.
+pub fn action(url: &str) {
+    hosted::roc_action(roc::given(url));
+}
+
+/// `use_action!`'s function called, a handler's (`Host.submit!`): a POST of `body` to `url`, sent
+/// as `content_type` says, the arg's JSON `input`.
+pub fn submit(url: &str, content_type: &str, body: &str, input: &str) {
+    hosted::roc_submit(
+        roc::given("POST"),
+        roc::given(url),
+        roc::given(content_type),
+        roc::given(body),
+        roc::given(input),
+    );
+}
+
+/// `Submission.clear!`, a handler's (`Host.submission_clear!`).
+pub fn submission_clear(url: &str) {
+    hosted::roc_submission_clear(roc::given(url));
+}
+
+/// `use_submissions!`'s list (`Host.submissions!`), read where it is tracked: each submission as
+/// its input and state (`{"n":1}:done`), space-separated.
+pub fn submissions(url: &str) -> String {
+    let listed = json::parse(&roc::taken(hosted::roc_submissions(roc::given(url))));
+    let list =
+        listed.as_ref().and_then(|listed| listed.get("list")).and_then(json::Value::as_array);
+    let field = |entry: &json::Value, name| {
+        entry.get(name).and_then(json::Value::as_str).unwrap_or_default().to_string()
+    };
+    let each = list
+        .into_iter()
+        .flatten()
+        .map(|entry| format!("{}:{}", field(entry, "input"), field(entry, "state")));
+    each.collect::<Vec<_>>().join(" ")
+}
+
 // ---- Rows ----
 
 /// A row's item, read where the row is now (`item!` in `Html.row!`: `Host.row_get!`).

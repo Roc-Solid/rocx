@@ -41,6 +41,7 @@
 mod app;
 mod page;
 
+mod actions;
 mod asked;
 mod basics;
 mod boundaries;

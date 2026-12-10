@@ -3078,7 +3078,7 @@ window.ready = true;
 
 	// ---- Solid Router's actions, createOptimistic and @solidjs/meta's head elements (D-054) ----
 
-	test("actions (D-054): <Meta>, <Link> and <Style> in <head>, rendered by the server, kept by hydration strictly, following their holes, a later <Meta> in an earlier's place, gone with their part; a result reads again only the reads its answer names, or none, a handler's revalidate! its own; a 204 taken as a result is, every read read again; a form's fields given ahead of time in its URL's query; retry!; an optimistic value shown at once, held until its action is done, then the server's with no frame of the old, back at once when refused or with nothing sent, two update!s of it in one handler composing, two handlers' writes to it one guess until both are done; a form with a file and an action given a file's URL go as multipart", async () => {
+	test("actions (D-054): <Meta>, <Link> and <Style> in <head>, rendered by the server, kept by hydration strictly, following their holes, a later <Meta> in an earlier's place, gone with their part; a result reads again only the reads its answer names, or none, a handler's revalidate! its own; a 204 taken as a result is, every read read again; a form's fields given ahead of time in its URL's query; retry!; an optimistic value shown at once, held until its action is done, then the server's with no frame of the old, back at once when refused or with nothing sent, two update!s of it in one handler composing, two handlers' writes to it one guess until both are done; a form with a file and an action given a file's URL go as multipart, to a checked endpoint too (its form's fields, D-249), and an arg its rules don't write as JSON, said once on the console", async () => {
 		server.tallies = { count: 0, other: 0 };
 		const posted = [];
 		const uploads = [];
@@ -3101,8 +3101,8 @@ window.ready = true;
 				if (fields.note === "nothing") headers["x-rocx-revalidate"] = "[]";
 				return { status: 200, headers, body: JSON.stringify(server.tallies.count) };
 			}
-			if (path === "/api/upload") {
-				uploads.push({ type: request.headers["content-type"] ?? "", body });
+			if (path === "/api/upload" || path === "/api/upload/checked") {
+				uploads.push({ path, type: request.headers["content-type"] ?? "", body });
 				const name = /filename="([^"]*)"/.exec(body)?.[1] ?? "";
 				return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(`${name} (${body.includes("PNG!") ? "its bytes" : "no bytes"})`) };
 			}
@@ -3236,8 +3236,30 @@ window.ready = true;
 			await tab.wait("document.querySelector('.uploaded').textContent === 'drop.png (its bytes)'", 3000);
 			assert.match(uploads.at(-1).type, /^multipart\/form-data; boundary=/);
 			assert.match(uploads.at(-1).body, /name="title"\r\n\r\nDropped\r\n/);
-			assert.deepEqual(tab.errors, []);
+			// To a checked endpoint, whose arg goes as its form's fields (D-249): the file's URL as the file.
+			await tab.click(".send-checked-file");
+			await tab.wait("document.querySelector('.checked-uploaded').textContent === 'drop.png (its bytes)'", 3000);
+			assert.equal(uploads.at(-1).path, "/api/upload/checked");
+			assert.match(uploads.at(-1).type, /^multipart\/form-data; boundary=/);
+			assert.match(uploads.at(-1).body, /name="title"\r\n\r\nChecked\r\n/);
+			assert.match(uploads.at(-1).body, /name="photo"; filename="drop\.png"\r\ncontent-type: image\/png\r\n\r\nPNG!\r\n/);
 			assert.deepEqual(tab.console, []);
+			// One its rules don't write goes as JSON (its file with it, as an action's JSON does), which the
+			// server reads by the same rules; the console says why, once for the endpoint.
+			const unwritten = "rocx: POST /api/upload/checked's arg went as JSON, as its rules don't write it as their form's fields: Unwritten (D-249)";
+			for (const time of [1, 2]) {
+				const before = uploads.length;
+				await tab.click(".send-unwritten-file");
+				await until(() => uploads.length === before + 1);
+				assert.equal(uploads.at(-1).path, "/api/upload/checked");
+				assert.match(uploads.at(-1).type, /^multipart\/form-data; boundary=/, `sent ${time}`);
+				assert.match(uploads.at(-1).body, /name="title"\r\n\r\n\r\n/);
+				assert.match(uploads.at(-1).body, /filename="drop\.png"\r\ncontent-type: image\/png\r\n\r\nPNG!\r\n/);
+			}
+			await until(() => tab.console.length > 0);
+			await sleep(100);
+			assert.deepEqual(tab.console, [{ type: "warning", text: unwritten }]);
+			assert.deepEqual(tab.errors, []);
 		});
 	});
 

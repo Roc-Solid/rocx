@@ -217,12 +217,23 @@ TasksOverHttp := [].{
 			sheet = Test.send!("guessing", Api.get_lists_id({ id: id }), {})?
 			expect sheet.tasks.map(|task| task.key) == [key]
 			# Refused by the same form, its fields named as the form's.
-			refused = Test.send!("guessing", Api.post_lists_id({ id: id }), { title: " ", due: Err(Missing), assignee: Err(Missing), key: Ok("another") })
+			refused = Test.send!("guessing", Api.post_lists_id({ id: id }), { title: " ", due: Err(Missing), assignee: Err(Missing), key: Ok("a1c2e3f4-0000-4000-8000-000000000001") })
 			expect
 				match refused {
 					Err(Refused(422, why)) => why.contains("Fill this in")
 					_ => Bool.False
 				}
+			# A key that isn't a UUID, as an old task's (`task-<id>`), is refused: it could be another
+			# task's, which the add would answer in its place.
+			taken = Test.send!("guessing", Api.post_lists_id({ id: id }), { ..towels, title: "Iron the shirts", key: Ok("task-${first.to_str()}") })
+			expect
+				match taken {
+					Err(Refused(422, why)) => why.contains("Name a new task by a UUID")
+					_ => Bool.False
+				}
+			left : List({ id : I64 })
+			left = Db.all!("select id from tasks where list_id = $1", [Int(id)])?
+			expect left.len() == 1
 			Ok({})
 		},
 	)

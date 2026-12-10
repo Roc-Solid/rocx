@@ -118,7 +118,7 @@ Retired := [].{
 
 	## What a module calls the modules a removed member was in (each name it imports one as), and
 	## whether it defines a `with_fields` of its own.
-	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), json_value : List(Str), yaml : List(Str), dom : List(Str), slack : List(Str), intl : List(Str), security : List(Str), tool : List(Str), issue_summary : List(Str), look : List(Str), tables_view : List(Str), admin_icon : List(Str), admin_empty : List(Str), admin_notice : List(Str), admin_nav_link : List(Str), stripe_rules : List(Str), mcp : List(Str), own_with_fields : Bool, old_transaction : Bool }
+	Names : { api : List({ old : Str, new : Str }), http : List(Str), search : List(Str), log : List(Str), endpoint : List(Str), errored : List(Str), guard : List(Str), flag_store : List(Str), posthog : List(Str), push : List(Str), notification : List(Str), push_options : List(Str), feature_flags : List(Str), trace : List(Str), email : List(Str), stripe : List(Str), auth : List(Str), admin : List(Str), json_value : List(Str), yaml : List(Str), dom : List(Str), slack : List(Str), intl : List(Str), security : List(Str), tool : List(Str), issue_summary : List(Str), look : List(Str), tables_view : List(Str), admin_icon : List(Str), admin_empty : List(Str), admin_notice : List(Str), admin_nav_link : List(Str), stripe_rules : List(Str), mcp : List(Str), own_with_fields : Bool, old_transaction : Bool, rules_without_write : Bool }
 
 	## Every rule, with the day it was added (`since`): what `rocx check` says where it finds one, and
 	## the rewrite `rocx check --fix` makes for it, if it has one.
@@ -370,6 +370,7 @@ names_in = |lines, shorthands, own_with_fields| {
 		mcp: imported_as(lines, called_in(shorthands, "mcp"), "Mcp"),
 		own_with_fields,
 		old_transaction: old_transaction(Str.join_with(lines, "\n").to_utf8()),
+		rules_without_write: defines(lines, "parse") and defines(lines, "json_schema") and !defines(lines, "write"),
 	}
 }
 
@@ -698,6 +699,8 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["Time.now_millis!({})", "Time.now_nanos!({})", "Router.location!({})", "Router.is_routing!({})", "Router.use_search_params!({})", "use_search_params!({})", "Search.query!({})", "Search.path!({})", "Server.flash!({})", "Server.request!({})", "Browser.languages!({})", "Html.empty({})", "Html.doctype({})", "Events.none({})", "Middleware.same_origin({})", "Db.connected!({})", "Db.engine!({})", "Env.dev!({})", "Env.debug!({})", "Env.public_url!({})", "P256.generate!({})", "Plugin.stopping!({})", "Trace.current!({})", "Auth.back_to_app({})", "Auth.providers!({})", "Auth.dev_sign_in!({})", "Chrome.find!({})", "Cron.schedules!({})", "Job.kinds!({})", "Job.keeps!({})", "Job.counts!({})", "AudioPlayer.plugin({})", "LocalStore.plugin({})", "Vibrator.plugin({})", "Local.loaded!({})", "FeatureFlags.plugin({})", "FeatureFlags.env!({})", "FeatureFlags.overrides!({})", "FeatureFlags.settings!({})", "McpHttp.openapi({})", "Otel.middleware({})", "Mirror.empty({})", "Push.keys!({})", "Push.public_key!({})", "Slack.client!({})"]), said: "a function with no arguments takes () now (D-214), and is called with nothing: Time.now_millis!(), Env.dev!(), Db.engine!(), Html.empty(), Router.location!(), AudioPlayer.plugin(); one that takes a record of options (Email.plugin({}), Otel.plugin({})), an endpoint's params (Api.get_x({})) or a component's props still takes it", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["client_id!: |{}|", "client_secret!: |{}|", "app_secret!: |{}|", "cookie_domain!: |{}|", "key!: |{}|", "smtp_url!: |{}|", "headers!: |{}|", "keys!: |{}|", "bot_token!: |{}|", "app_token!: |{}|", "signing_secret!: |{}|", "secret_key!: |{}|", "webhook_secret!: |{}|"]), said: "a function an option takes with no arguments is written || now (D-214): client_id!: || Env.var!(\"ACME_ID\") ?? \"\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: names.old_transaction and anywhere(["Db.transaction!("]), said: "Db.transaction! takes a function of no arguments now (D-214): Db.transaction!(|| { … })", rewrite: Some(Transaction) },
+		{ since: "2026.12.10", found: names.rules_without_write and anywhere(["json_schema :"]), said: "rules a checked endpoint reads its arg by (Endpoint.checked, a route's post_body) have a write method too now (D-249), the arg as the fields parse reads back, so a typed send!(arg) and use_action! post it as a form: write : Rules, Arg -> Try(List({ name : Str, value : Str }), why); packages/forms' Form has one", rewrite: None },
+		{ since: "2026.12.10", found: anywhere(of(names.endpoint, "to_request(")), said: "Endpoint.to_request is Endpoint.to_request! now (D-249), called where effects are: a checked endpoint's arg its rules don't write goes as JSON, and the log says why", rewrite: None },
 		{ since: "2026.12.02", found: !old_api.is_empty(), said: "${renamed} now (D-215): an endpoint's name in Api leaves out a leading api/", rewrite: Some(ApiNames) },
 		{ since: "2026.12.10", found: !old_route_imports(route_text).is_empty(), said: "a module rocx writes from a route file is named Route_ and its old name now (D-246), so it never takes the name of a module its file imports: import ../Generated/Route_ApiShoutServer and call Route_ApiShoutServer.post!, where it was ApiShoutServer", rewrite: Some(RouteModules) },
 		{ since: "2026.12.08", found: old_actor_method(look), said: "Actor.Method takes the kind, the app's context, the input and the reply now (D-237): the key and the state are the kind's own, from its initial's type. Write initial : Str -> State in the kind, Method(kind, input, reply) : Actor.Method(kind, Acme.Context, input, reply) once in a module named after the app, and add : Acme.Method(Carts, Str, U64) where it was Actor.Method(Carts, {}, Str, Carts.State, Str, U64)", rewrite: None },
@@ -2963,6 +2966,11 @@ roc : Retired.Reading
 roc = { rocx: Bool.False, shorthands: [], api: [] }
 
 expect Retired.problems("import pf.OpenApi\n\nx = 1\n", roc).map(|found| found.line) == [1]
+# Rules for Endpoint.checked without write (D-249), said where their json_schema is; with write, none.
+expect Retired.problems("Rules := [Rules].{\n\tparse : Rules, List({ name : Str, value : Str }) -> Try(A, B)\n\tparse = |_, _| crash \"\"\n\tjson_schema : Rules -> Str\n\tjson_schema = |_| \"{}\"\n}\n", roc).map(|found| found.line) == [4]
+expect Retired.problems("Rules := [Rules].{\n\tparse : Rules, List({ name : Str, value : Str }) -> Try(A, B)\n\twrite : Rules, A -> Try(List({ name : Str, value : Str }), C)\n\tjson_schema : Rules -> Str\n}\n", roc).is_empty()
+expect Retired.problems("import pf.Endpoint\n\nsent = Endpoint.to_request(endpoint, arg)\n", roc).map(|found| found.line) == [3]
+expect Retired.problems("import pf.Endpoint\n\nsent = Endpoint.to_request!(endpoint, arg)\n", roc).is_empty()
 expect Retired.problems("## Was pf.OpenApi: import pf.OpenApi\n", roc).is_empty()
 expect Retired.problems("program = {\n\tlogs: { format: Auto },\n}\n", roc).map(|found| found.line) == [2]
 expect Retired.problems("import pf.Log\n\nLog.line!(\"hi\")\n", roc).map(|found| found.line) == [3]

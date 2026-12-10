@@ -3,11 +3,12 @@ import pf.Endpoint
 import pf.Server
 import pf.Solid exposing [create_optimistic!, create_signal!, update!]
 import pf.Router exposing [use_submission!, use_submissions!, use_action!, revalidate!]
+import Uploads
 
 ## D-054, for the tests (`actions_app.roc`), a whole document: `<Meta>`, `<Link>` and `<Style>` in
 ## its `<head>`; a count shown ahead of the server (`create_optimistic!`), and another read; a form
 ## whose `by` is given ahead of time, in its URL's query (`with_query`); a form with a file; an action given a
-## file's URL; a submission tried again (`retry!`); the reads a result, or a handler, reads again
+## file's URL, and one to a checked endpoint, whose fields go with the file (D-249); a submission tried again (`retry!`); the reads a result, or a handler, reads again
 ## (`revalidate!`); two updates of the optimistic count in one handler, composing (D-094); and an
 ## add answered with nothing (a 204), which is no refusal.
 Actions := [].{
@@ -30,6 +31,11 @@ Actions := [].{
 	upload : {} -> Endpoint({}, Upload, Str)
 	upload = |{}| Endpoint.remote("POST", "/api/upload")
 
+	## POST /api/upload/checked: the same, its arg read by `Uploads` (D-093), so sent as a form's
+	## fields (D-249).
+	checked_upload : {} -> Endpoint({}, Upload, Str)
+	checked_upload = |{}| Endpoint.checked(Endpoint.remote("POST", "/api/upload/checked"), Uploads.Rules)
+
 	## Each add, as the page lists it: its input's `by` and note, and whether it is on its way,
 	## refused or done.
 	listed : List({ id : U64, pending : Bool, input : Try(Add, [NoInput]), result : Try(U64, [NoResult]), error : Try(Server.Problem, [NoError]) }) -> Str
@@ -49,6 +55,8 @@ Actions := [].{
 		add! = use_action!(Actions.add({}))
 		uploads = use_submission!(Actions.upload({}))
 		upload! = use_action!(Actions.upload({}))
+		checked_uploads = use_submission!(Actions.checked_upload({}))
+		checked_upload! = use_action!(Actions.checked_upload({}))
 		counted = Actions.count({})
 		others = Actions.other({})
 		(shown!, set_shown!) = create_optimistic!(|| counted.read!())
@@ -77,6 +85,12 @@ Actions := [].{
 					<p class="adds">{Actions.listed(adds.all!())}</p>
 					<p class="uploaded">{
 						match uploads.result!() {
+							Ok(said) => said
+							Err(NoResult) => "none"
+						}
+					}</p>
+					<p class="checked-uploaded">{
+						match checked_uploads.result!() {
 							Ok(said) => said
 							Err(NoResult) => "none"
 						}
@@ -114,6 +128,8 @@ Actions := [].{
 					</form>
 					<input class="file-url" on:input.value={set_file!} />
 					<button class="send-file" on:click={|| upload!({ title: "Dropped", photo: file!() })}>Send the file</button>
+					<button class="send-checked-file" on:click={|| checked_upload!({ title: "Checked", photo: file!() })}>Send the file, checked</button>
+					<button class="send-unwritten-file" on:click={|| checked_upload!({ title: "", photo: file!() })}>Send the file, checked, untitled</button>
 				</body>
 			</html>
 		</>

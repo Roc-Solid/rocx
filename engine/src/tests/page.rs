@@ -10,6 +10,7 @@
 use super::app::{self, Html};
 use crate::dom::{Kind, NodeId};
 use crate::engine;
+use crate::forms::Picked;
 use crate::platform::{Answered, Fault, Level, Platform, Request};
 use crate::prelude::*;
 use core::cell::{Cell, RefCell};
@@ -58,6 +59,8 @@ pub struct Recorder {
     logs: RefCell<Vec<(Level, String)>>,
     faults: RefCell<Vec<Fault>>,
     calls: RefCell<Vec<(String, String)>>,
+    /// The files a file input, a drop or a paste gave the page (`Platform::file`), by URL.
+    files: RefCell<Vec<(String, Picked)>>,
     /// What a server's render reads (`Platform::read`): each URL's status and body.
     reads: Vec<(String, u16, String)>,
 }
@@ -99,6 +102,10 @@ impl Platform for Recorder {
     fn call(&self, name: &str, arg: &str) -> bool {
         self.calls.borrow_mut().push((name.to_string(), arg.to_string()));
         true
+    }
+    fn file(&self, url: &str) -> Option<Picked> {
+        let files = self.files.borrow();
+        files.iter().find(|(each, _)| each == url).map(|(_, picked)| picked.clone())
     }
     fn read(&self, url: &str) -> Result<crate::platform::Read, String> {
         let found = self.reads.iter().find(|(each, _, _)| each == url);
@@ -453,6 +460,19 @@ impl Page {
     /// The URLs of the requests sent and not yet answered.
     pub fn requests(&self) -> Vec<String> {
         self.platform.requests.borrow().iter().map(|request| request.url.clone()).collect()
+    }
+
+    /// The request for `url` sent and not yet answered: its method, headers and body.
+    pub fn sent(&self, url: &str) -> Request {
+        let requests = self.platform.requests.borrow();
+        let found = requests.iter().find(|request| request.url == url).cloned();
+        found.unwrap_or_else(|| panic!("no request for {url}: {:?}", self.requests()))
+    }
+
+    /// A file given to the page (a file input's, a drop's), as `url`: a handler may name it in
+    /// what it sends.
+    pub fn give_file(&self, url: &str, picked: Picked) {
+        self.platform.files.borrow_mut().push((url.to_string(), picked));
     }
 
     /// The request for `url` answered (`engine::answered`), with `status` and `body`.

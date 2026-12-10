@@ -189,12 +189,13 @@ Router := [].{
 	## A top-level field of its arg holding the URL of a file the page has (one `on:drop.files`,
 	## `on:paste.files` or `on:change.files` gave, `Html.File`'s `url`), or a list of them, sends the
 	## file: the action goes as a form with files (`multipart/form-data`), its other fields as a
-	## form's, and the endpoint reads the field as the file's name, its bytes with `Server.file`.
+	## form's, and the endpoint reads the field as the file's name, its bytes with `Server.file`. So
+	## does a checked endpoint's form field holding one (D-249).
 	use_action! : Endpoint(context, arg, result) => (arg => {}) where [arg.Json.Encodable(e)]
 	use_action! = |endpoint| {
 		Host.action!(Endpoint.url_of(endpoint))
 		|arg| {
-			request = Endpoint.to_request(endpoint, arg)
+			request = Endpoint.to_request!(endpoint, arg)
 			input =
 				match Json.to_str_try(arg) {
 					Ok(json) => json

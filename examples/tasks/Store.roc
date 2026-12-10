@@ -84,6 +84,7 @@ Store := [].{
 
 	## A new task, last on its list, named `key` there: its id. A list that has a task by that key
 	## already (an add sent again) keeps it as it is, and answers its id: an add sent twice adds once.
+	## A key is a random UUID (`TaskForm.adding` refuses any other), so no other add has it.
 	add! : I64, { key : Str, title : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]) } => Try(I64, Db.Problem)
 	add! = |list, { key, title, due, assignee }| {
 		row : { id : I64 }

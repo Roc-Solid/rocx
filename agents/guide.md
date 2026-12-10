@@ -124,8 +124,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - `body` is read from JSON or from a form's fields by its type; `post_body = …` in the route file
   names rules that check it (packages/forms), refused with the issues before the handler runs. A
   typed call to such an endpoint (`send!`, `use_action!`) sends the record as the form's fields,
-  written back by the form, so name each record field as the form field it holds; a form with a
-  `.map` or `.try_map` has no way back, and the call fails saying which field.
+  written back by the form, so name each record field as the form field it holds. A form with a
+  `.map` or `.try_map` has no way back: its call goes as JSON, which the same rules read, and the
+  console (or the server's log) says which field. A choice's and a constant's values are written as
+  JSON (`Form.choice`, `Form.always` need `Json.Encodable`): make them tags, not a nominal type
+  (`:=`). Rules of the app's own for `Endpoint.checked` have `parse`, `write` and `json_schema`.
 - The `##` comment above a handler is its OpenAPI description, and its first sentence its summary:
   start it with what the endpoint does, `## POST /notes: a new note.`
 - `respond!` answers every method by hand (an MCP server, a proxy): reach for it only when the

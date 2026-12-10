@@ -169,9 +169,12 @@ pub fn submit(
 /// checked endpoint's form fields, D-249), none for a GET or a HEAD.
 pub(super) fn send_action(method: &str, url: &str, content_type: &str, body: &str, input: &str) {
     // An arg naming a picked file (D-054's `fileOf`, D-139): sent as a form with files.
-    if let Some((content_type, form)) =
-        files_form(body).filter(|_| content_type == "application/json")
-    {
+    let with_files = match content_type {
+        "application/json" => files_form(body),
+        "application/x-www-form-urlencoded" => files_of_fields(body),
+        _ => None,
+    };
+    if let Some((content_type, form)) = with_files {
         send_submission(
             url,
             None,
@@ -237,6 +240,32 @@ fn files_form(json: &str) -> Option<(String, String)> {
                 parts.push((name.to_string(), Part::Text(text)));
             }
         }
+    }
+    Some(forms::multipart(&parts, &forms::boundary(platform.epoch_nanos())))
+}
+
+/// A checked endpoint's arg, written as its form's fields (D-249), as a form with files, if a field
+/// holds the URL of a file the page has: that field a part with the file, the others as they are,
+/// in their order.
+fn files_of_fields(body: &str) -> Option<(String, String)> {
+    if !FILES {
+        return None;
+    }
+    let platform = platform();
+    let parts: Vec<(String, Part)> = body
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            let (name, value) = (crate::url::decode(name, true), crate::url::decode(value, true));
+            match platform.file(&value) {
+                Some(found) => (name, Part::File(found)),
+                None => (name, Part::Text(value)),
+            }
+        })
+        .collect();
+    if !parts.iter().any(|(_, part)| matches!(part, Part::File(_))) {
+        return None;
     }
     Some(forms::multipart(&parts, &forms::boundary(platform.epoch_nanos())))
 }

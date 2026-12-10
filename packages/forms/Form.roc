@@ -56,16 +56,24 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 					}
 				{ value, issues: one.issues.concat(two.issues) }
 			},
-			written: |writing| record_written(first.written, second.written, writing),
+			written: |writing| record_written(first.written, second.written, first.fields.concat(second.fields), writing),
 			fields: first.fields.concat(second.fields),
 			at: "",
 		}
 	}
 
 	## A form of no fields that reads as `value`: a constant in a record builder. Written, it posts
-	## nothing: reading gives the constant again.
-	always : a -> Form(a)
-	always = |value| { read: |_| { value: Ok(value), issues: [] }, written: |_| Ok({ fields: [], claimed: [], constants: 1 }), fields: [], at: "" }
+	## nothing: reading gives the constant again. The record's field holding it is the one of its
+	## value (as JSON), never taken for a field the form hasn't.
+	always : a -> Form(a) where [a.Json.Encodable(e)]
+	always = |value| {
+		held =
+			match JsonValue.encode(value) {
+				Ok(json) => [json]
+				Err(Unwritable) => []
+			}
+		{ read: |_| { value: Ok(value), issues: [] }, written: |_| Ok({ fields: [], claimed: [], constants: held }), fields: [], at: "" }
+	}
 
 	## The field posted as `name`, read as `value` says: its first value, or `""` when there is
 	## none (an empty text box sends `""`; an unticked box, nothing).
@@ -405,8 +413,9 @@ Parsed(a) : { value : Try(a, [Unread]), issues : List(Issues.Issue) }
 Writing : [Whole(JsonValue), Members(List({ name : Str, value : JsonValue }))]
 
 ## What writing a form, or a part of one, comes to: the fields it posts, the names of the record's
-## fields it took, and how many of the record's fields are constants (`always`), which post nothing.
-Written : { fields : List({ name : Str, value : Str }), claimed : List(Str), constants : U64 }
+## fields it took, and the values of its constants (`always`), which post nothing: each holds a
+## field of the record whose value is its own.
+Written : { fields : List({ name : Str, value : Str }), claimed : List(Str), constants : List(JsonValue) }
 
 ## The JSON a field `name` writes from, and the record's field it is in: the whole value; or the
 ## record's field of that name, or, with none, the field of that name in a record inside it (a form
@@ -448,36 +457,42 @@ text_written = |write_value, name, json|
 
 ## A field `name` written, from the record's field `member`: each text a value of it.
 field_written : Str, Str, List(Str) -> Written
-field_written = |name, member, texts| { fields: texts.map(|said| { name, value: said }), claimed: [member], constants: 0 }
+field_written = |name, member, texts| { fields: texts.map(|said| { name, value: said }), claimed: [member], constants: [] }
 
 ## Two parts of a record's form written, each from the record's fields; the record's own (`Whole`)
-## checked for a field neither took, beyond its constants: a name the form doesn't have.
-record_written : (Writing -> Try(Written, Form.Unwritten)), (Writing -> Try(Written, Form.Unwritten)), Writing -> Try(Written, Form.Unwritten)
-record_written = |first, second, writing| {
+## checked for a field neither took nor a constant holds: a name the form doesn't have. A whole
+## value that isn't a record isn't its type, said at the names of the form's fields (`fields`).
+record_written : (Writing -> Try(Written, Form.Unwritten)), (Writing -> Try(Written, Form.Unwritten)), List(Field), Writing -> Try(Written, Form.Unwritten)
+record_written = |first, second, fields, writing| {
 	members =
 		match writing {
-			Whole(Object(fields)) => fields
-			Whole(_) => return Err(NotItsType(""))
-			Members(fields) => fields
+			Whole(Object(found)) => found
+			Whole(_) => return Err(NotItsType(Str.join_with(fields.map(|field| field.name), ", ")))
+			Members(found) => found
 		}
 	one = first(Members(members))?
 	two = second(Members(members))?
-	done = { fields: one.fields.concat(two.fields), claimed: one.claimed.concat(two.claimed), constants: one.constants + two.constants }
+	done = { fields: one.fields.concat(two.fields), claimed: one.claimed.concat(two.claimed), constants: one.constants.concat(two.constants) }
 	match writing {
 		Whole(_) => {
 			untaken = members.drop_if(|member| done.claimed.contains(member.name))
-			if untaken.len() > done.constants {
-				match untaken.first() {
-					Ok(stray) => Err(NotAField(stray.name))
-					Err(_) => Ok(done)
-				}
-			} else {
-				Ok(done)
+			strays = done.constants.fold(untaken, |left, constant| without_first(left, |member| member.value == constant))
+			match strays.first() {
+				Ok(stray) => Err(NotAField(stray.name))
+				Err(_) => Ok(done)
 			}
 		}
 		Members(_) => Ok(done)
 	}
 }
+
+## The list without its first item that `is`.
+without_first : List(a), (a -> Bool) -> List(a)
+without_first = |items, is|
+	match items.find_first_index(is) {
+		Ok(at) => items.drop_at(at)
+		Err(_) => items
+	}
 
 ## The first value posted as `name`, or `""`.
 first_of : List({ name : Str, value : Str }), Str -> Str
@@ -634,6 +649,15 @@ expect {
 	day = Date.from_iso_str("2026-12-01") ?? crash "a day"
 	later.write({ due_on: Ok(day), title: "x" }) == Err(NotAField("due_on")) and later.write({ due_on: Err(Missing), title: "x" }) == Ok([{ name: "title", value: "x" }])
 }
+# A constant's field is never the one said: the record's field it doesn't take is.
+expect {
+	later : Form({ category : [Note], when : Try(Date, [Missing]), title : Str })
+	later = { category: Form.always(Note), when: Form.optional("due", Value.date([])), title: Form.text("title", []) }.Form
+	day = Date.from_iso_str("2026-12-01") ?? crash "a day"
+	later.write({ category: Note, when: Ok(day), title: "x" }) == Err(NotAField("when")) and later.write({ category: Note, when: Err(Missing), title: "x" }) == Ok([{ name: "title", value: "x" }])
+}
+# Two fields made into one value that isn't a record: not its type, at their names.
+expect Form.map2(Form.int("a", []), Form.int("b", []), |a, b| a + b).write(3) == Err(NotItsType("a, b"))
 expect {
 	renamed : Form({ email : Str, passwords : { password : Str, again : Str } })
 	renamed = { email: Form.text("email", []), passwords: { password: Form.text("password", []), again: Form.text("confirm", []) }.Form }.Form

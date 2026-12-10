@@ -96,7 +96,8 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## refusal, 422, as JSON (`application/json`). Its body's schema in /openapi.json is
 	## `rules.json_schema()`. Its typed arg is sent as the form's fields (D-249): `rules.write` gives
 	## them, so `send!(arg)` and an action (`use_action!`) post them as a form does
-	## (`application/x-www-form-urlencoded`), read on the server by the one path a form takes.
+	## (`application/x-www-form-urlencoded`), read on the server by the one path a form takes. An arg
+	## `rules.write` refuses goes as JSON, and the log says why (`to_request!`).
 	## Anything with those three methods is rules: packages/forms' `Form(a)`
 	## (`Endpoint.checked(Endpoint.remote("POST", "/signup"), Signup.form)`), which the platform
 	## doesn't know. Generated/Api makes a method's contract so when its route file names its body's
@@ -220,7 +221,7 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 		if endpoint.method == "GET" {
 			asked!(endpoint)
 		} else {
-			answered = fetch!(Endpoint.to_request(endpoint, arg))
+			answered = fetch!(Endpoint.to_request!(endpoint, arg))
 			Endpoint.answer(endpoint, Ok({ status: answered.status, headers: [], body: answered.body }))
 		}
 
@@ -403,35 +404,23 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	url_of : Endpoint(context, arg, result) -> Str
 	url_of = |endpoint| endpoint.url
 
-	## The request the browser sends for it: `arg` as JSON in its body (with POST, PUT and PATCH;
-	## the others have none); a checked endpoint's arg (`checked`) as its form's fields, as a form
-	## posts them (D-249), read on the server by the same rules.
-	to_request : Endpoint(context, arg, result), arg -> { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }
+	## The request that sends it (`send!`, an action's, `Test.send!`): `arg` as JSON in its body
+	## (with POST, PUT and PATCH; the others have none); a checked endpoint's arg (`checked`) as its
+	## form's fields, as a form posts them (D-249), read on the server by the same rules. An arg its
+	## rules don't write (a field made into another with no way back, packages/forms' `map`; a choice
+	## none of whose options stands for it) goes as JSON, which the server reads by the same rules
+	## too, and the field and why are said on the log (`ErrorLog.unwritten!`: the browser's console,
+	## once; the server's log).
+	to_request! : Endpoint(context, arg, result), arg => { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }
 		where [arg.Json.Encodable(e)]
-	to_request = |endpoint, arg|
-		if has_body(endpoint.method) {
-			match endpoint.form {
-				Checked(rules) => {
-					written = rules.write
-					body =
-						match written(arg) {
-							Ok(fields) => Search.text(fields)
-							Err(why) => crash "${endpoint.method} ${endpoint.url}: its arg isn't written as its form's fields (${why}): name each field of the record as the form's field it holds"
-						}
-					{ method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: form_type }, { name: "accept", value: json_type }], body }
-				}
-				_ => {
-					body =
-						match Json.to_str_try(arg) {
-							Ok(json) => json
-							Err(_) => crash "${endpoint.method} ${endpoint.url}: its body ${Server.unwritable}"
-						}
-					{ method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: json_type }], body }
-				}
-			}
-		} else {
-			{ method: endpoint.method, url: endpoint.url, headers: [{ name: "accept", value: json_type }], body: "" }
+	to_request! = |endpoint, arg| {
+		made = request_of(endpoint, arg)
+		match made.sent {
+			AsJson(why) => ErrorLog.unwritten!({ method: endpoint.method, url: endpoint.url }, why)
+			AsMeant => {}
 		}
+		made.request
+	}
 
 	## Its answer, from the response to that request: its result from a success's body (any 2xx),
 	## else its refusal. A success with no body (a 204) is read as `{}`: `Ok({})` for an endpoint
@@ -923,6 +912,38 @@ text = |status, body| Server.response({ status: status, type: text_type, body: T
 text_type : Str
 text_type = "text/plain; charset=utf-8"
 
+## `to_request!`'s request, and how its arg went: `AsJson(why)` when a checked endpoint's rules
+## didn't write it as their form's fields, so it went as JSON.
+request_of : Endpoint(context, arg, result), arg -> { request : { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }, sent : [AsMeant, AsJson(Str)] }
+	where [arg.Json.Encodable(e)]
+request_of = |endpoint, arg|
+	if has_body(endpoint.method) {
+		match endpoint.form {
+			Checked(rules) => {
+				written = rules.write
+				match written(arg) {
+					Ok(fields) => { request: { method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: form_type }, { name: "accept", value: json_type }], body: Search.text(fields) }, sent: AsMeant }
+					Err(why) => { request: json_request(endpoint, arg), sent: AsJson(why) }
+				}
+			}
+			_ => { request: json_request(endpoint, arg), sent: AsMeant }
+		}
+	} else {
+		{ request: { method: endpoint.method, url: endpoint.url, headers: [{ name: "accept", value: json_type }], body: "" }, sent: AsMeant }
+	}
+
+## The request with `arg` as JSON in its body.
+json_request : Endpoint(context, arg, result), arg -> { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }
+	where [arg.Json.Encodable(e)]
+json_request = |endpoint, arg| {
+	body =
+		match Json.to_str_try(arg) {
+			Ok(json) => json
+			Err(_) => crash "${endpoint.method} ${endpoint.url}: its body ${Server.unwritable}"
+		}
+	{ method: endpoint.method, url: endpoint.url, headers: [{ name: "content-type", value: json_type }], body }
+}
+
 json_type : Str
 json_type = "application/json"
 
@@ -964,7 +985,7 @@ refusal_answer = |refusal|
 shout : Endpoint({}, Str, Str)
 shout = Endpoint.local("POST", "/shout", |_, _, said| if (said.is_empty()) Err(BadRequest("say something")) else Ok(said.with_ascii_uppercased()))
 
-expect Endpoint.to_request(shout, "hi") == { method: "POST", url: "/shout", headers: [{ name: "content-type", value: "application/json" }], body: "\"hi\"" }
+expect request_of(shout, "hi") == { request: { method: "POST", url: "/shout", headers: [{ name: "content-type", value: "application/json" }], body: "\"hi\"" }, sent: AsMeant }
 expect Endpoint.answer(shout, Ok({ status: 200, headers: [], body: "\"HI\"" })) == Ok("HI")
 expect Endpoint.answer(shout, Ok({ status: 201, headers: [], body: "\"HI\"" })) == Ok("HI")
 expect Endpoint.answer(shout, Ok({ status: 400, headers: [], body: "say something" })) == Err(Refused(400, "say something"))
@@ -1058,8 +1079,12 @@ expect Endpoint.form_of(signing)([{ name: "name", value: "Ada" }, { name: "age",
 expect Endpoint.checked_schema(signing) == Ok("{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\",\"minimum\":18}}}")
 expect Endpoint.checked_schema(shout) == Err(Unchecked)
 # A checked endpoint's arg goes as its form's fields (D-249), which its rules read back.
-expect Endpoint.to_request(signing, { name: "Ada L", age: 36 }) == { method: "POST", url: "/sign", headers: [{ name: "content-type", value: "application/x-www-form-urlencoded" }, { name: "accept", value: "application/json" }], body: "name=Ada%20L&age=36" }
-expect Endpoint.form_of(signing)(Server.form_fields(Endpoint.to_request(signing, { name: "Ada L", age: 36 }).body)) == Ok({ name: "Ada L", age: 36 })
+expect request_of(signing, { name: "Ada L", age: 36 }) == { request: { method: "POST", url: "/sign", headers: [{ name: "content-type", value: "application/x-www-form-urlencoded" }, { name: "accept", value: "application/json" }], body: "name=Ada%20L&age=36" }, sent: AsMeant }
+expect Endpoint.form_of(signing)(Server.form_fields(request_of(signing, { name: "Ada L", age: 36 }).request.body)) == Ok({ name: "Ada L", age: 36 })
+# An arg its rules don't write goes as JSON, said with why, and the server reads it by the same rules.
+expect request_of(signing, { name: "", age: 36 }) == { request: { method: "POST", url: "/sign", headers: [{ name: "content-type", value: "application/json" }], body: "{\"age\":36,\"name\":\"\"}" }, sent: AsJson("Unwritable") }
+expect arg_of(signing, Read(request_of(signing, { name: "", age: 36 }).request.body)) == Ok({ name: "", age: 36 })
+expect arg_of(signing, Read(request_of(signing, { name: "", age: 12 }).request.body)) == Err(Unchecked("[{\"field\":\"age\",\"message\":\"Enter 18 or more\"}]"))
 expect Endpoint.url_of(Endpoint.with_query(signing, [{ name: "x", value: "1" }])) == "/sign?x=1"
 expect Endpoint.refused(Json(422, "[]")) == (422, "[]")
 expect Endpoint.refused(Failed("no such table: notes")) == (500, "Internal server error")

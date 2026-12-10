@@ -105,6 +105,7 @@ platform ""
 		"roc_timeout": Host.timeout!,
 		"roc_title": Host.title!,
 		"roc_untrack": Host.untrack!,
+		"roc_warn": Host.warn!,
 	}
 	targets: {
 		inputs_dir: "targets/",

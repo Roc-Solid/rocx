@@ -735,6 +735,15 @@ pub extern "C" fn roc_random_u64() -> u64 {
     engine::platform().random()
 }
 
+/// `ErrorLog.unwritten!`, a mistake in the app's code that the platform works around: said once for
+/// each key, at warn. The server says its own on its log, by its platform's Roc.
+#[cfg(not(feature = "server"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_warn(key: RocStr, message: RocStr) {
+    let _host = roc::entered();
+    engine::warn(&taken(key), &taken(message))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_browser_call(name: RocStr, arg: RocStr) {
     let _host = roc::entered();

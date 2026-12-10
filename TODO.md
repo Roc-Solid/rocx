@@ -33,6 +33,14 @@ and what is parked, with why.
   its choice (`color`, D-130).
 - **The phones' design:** open questions 3 and 9 in `native/DESIGN.md` §15 (form
   controls; where the conformance suite runs).
+- **Roc Solid's actions against Solid Router 2.0's** (D-117 to D-124, D-249): Solid Router 2.0
+  (2026-11-17, on Solid 2; its README's migration guide calls it 1.0) renamed `action` to
+  `formAction`, deprecated `useAction` with no replacement (code calls the server function or a
+  core `action` directly), and dropped `useSubmission`: what is on its way is Solid's optimistic
+  primitives' (`createOptimisticStore`), fed by the action's `.onSubmit(...)`, and `useSubmissions`
+  lists settled submissions. rocx keeps 0.x's shape (`use_action!`, which binds a form since D-249,
+  and `use_submission!` with `pending!`); D-249's context says what moved. Whether, and how, rocx
+  follows (its README's "Form actions" and its migration guide's "Data APIs (Solid 2)").
 - **Packages apps reach for, discussed 2026-11-27** (no UI components for now, the user's call):
   - **packages/teams:** teams, memberships with roles, invitations (auth's `then` already has room
     for an invite's page), team-owned API keys. Open: the team from the URL or the session; fixed
@@ -451,8 +459,8 @@ and what is parked, with why.
   `Server.Method`), written as text only where the link is signed, which changes what an app
   writes (`method: Put`) and wants a `rocx check` rule.
 - **What D-249 left:** a form with a `.map` or `.try_map` isn't written back (`Err(OneWay)`), so
-  a typed call to its endpoint crashes: a codec as zod's (`z.codec`), a field's way back given
-  beside its way in, would write it. A renamed field inside a record of the record (a form of its
+  a typed call to its endpoint goes as JSON and the log says why: a codec as zod's (`z.codec`), a
+  field's way back given beside its way in, would write it. A renamed field inside a record of the record (a form of its
   own) is said only when the form requires it. `Submission.retry!()` with no id finds the latest
   when its handler is done, as `clear!` did before D-249: one the handler sent before it is the one
   sent again.

@@ -186,9 +186,13 @@ Host := [].{
 	## (`performance.timeOrigin + performance.now()`).
 	now_nanos! : {} => U64
 
-	## 64 random bits (`Random`): the browser's cryptographic source's (`crypto.getRandomValues`),
-	## a phone's shell's on a phone.
+	## 64 random bits (`Random`): the browser's cryptographic source's (`crypto.getRandomValues`);
+	## on a phone, rocx-native's, the system's (`/dev/urandom`).
 	random_u64! : {} => U64
+
+	## A mistake in the app's code that the platform works around (`ErrorLog.unwritten!`), said once
+	## for each key at warn: on the console, on a phone's log.
+	warn! : Str, Str => {}
 
 	## In a handler, in the browser: the page's own function by that name, given the argument (JSON),
 	## called once the handler is done and the page patched. Anywhere else, it fails.

@@ -1,3 +1,4 @@
+import crypto.Uuid
 import forms.Form
 import forms.Value
 import time.Date
@@ -9,8 +10,8 @@ import time.Date
 TaskForm := [].{
 
 	## A new task, as `adding` reads it: a title, and maybe a day it is due and someone to do it.
-	## `key` is the name the browser gives a task it shows before the server has it (`Tasks.added`);
-	## a plain form posts none, and the server makes one.
+	## `key` is the name the browser gives a task it shows before the server has it (`Tasks.added`):
+	## a random UUID, so no other task's; a plain form posts none, and the server makes one.
 	Adding : { title : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]), key : Try(Str, [Missing]) }
 
 	## A task as `editing` reads it.
@@ -28,7 +29,7 @@ TaskForm := [].{
 		title: TaskForm.title,
 		due: Form.optional("due", Value.date([])),
 		assignee: Form.optional("assignee", Value.text([Trim])),
-		key: Form.optional("key", Value.text([Trim, MaxLength(64)])),
+		key: Form.optional("key", Value.text([Trim]).check(Uuid.is_uuid, Custom("uuid", "Name a new task by a UUID"))),
 	}.Form
 
 	## A task as its page edits it: everything about it.
@@ -55,9 +56,11 @@ expect {
 	TaskForm.adding.write(van) == Ok([{ name: "title", value: "Book the van" }, { name: "due", value: "2026-12-01" }, { name: "key", value: "9f1c2b7e-1d2a-4c3b-8e4f-5a6b7c8d9e0f" }])
 }
 expect {
-	van = { title: "Book the van", due: Err(Missing), assignee: Ok("jun"), key: Ok("k1") }
+	van = { title: "Book the van", due: Err(Missing), assignee: Ok("jun"), key: Ok("0b7c1e7a-3f4d-4a52-9d1e-6f0a2b3c4d5e") }
 	TaskForm.adding.write(van).map_ok(|fields| TaskForm.adding.parse(fields)) == Ok(Ok(van))
 }
+# A key that isn't a UUID (an old task's `task-7`) is refused: it could be another task's.
+expect TaskForm.adding.parse_body("title=Book+the+van&key=task-7").map_err(|issues| issues.map(|issue| issue.field)) == Err(["key"])
 expect TaskForm.editing.parse_body("title=Pick+a+date&notes=&due=&assignee=mila&done=on").map_ok(|task| task.done) == Ok(Bool.True)
 expect TaskForm.editing.parse_body("title=Pick+a+date&notes=&due=&assignee=mila").map_ok(|task| task.done) == Ok(Bool.False)
 expect TaskForm.new_list.parse_body("name=Team++offsite") == Ok("Team offsite")

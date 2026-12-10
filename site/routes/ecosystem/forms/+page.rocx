@@ -255,7 +255,7 @@ view! = |_|
 						<tr><td><code>Value.int(checks)</code></td><td><code>I64</code>: <code>42</code>, <code>-3</code>, <code>+7</code>, with white space around it allowed</td><td><code>Min(n)</code>, <code>Max(n)</code>, <code>Step(n)</code> (counted from the <code>Min</code>, or from 0, as a browser's <code>step</code> is)</td></tr>
 						<tr><td><code>Value.dec(checks)</code></td><td><code>Dec</code>: <code>2.5</code>, <code>.5</code>, <code>-0.75</code>; a <code>.</code> before the decimals, no exponent</td><td><code>Min(x)</code>, <code>Max(x)</code>, <code>Step(x)</code></td></tr>
 						<tr><td><code>Value.checkbox(checks)</code></td><td><code>Bool</code>: sent or not</td><td><code>[Required]</code>: it must be ticked</td></tr>
-						<tr><td><code>Value.choice(options)</code></td><td>what the chosen option stands for: <code>{"[{ name: \"pro\", value: Pro }, …]"}</code> reads <code>"pro"</code> as <code>Pro</code></td><td>one of them</td></tr>
+						<tr><td><code>Value.choice(options)</code></td><td>what the chosen option stands for: <code>{"[{ name: \"pro\", value: Pro }, …]"}</code> reads <code>"pro"</code> as <code>Pro</code>; the values are tags, written back by their JSON</td><td>one of them</td></tr>
 						<tr><td><code>Value.date(checks)</code></td><td>a <code>Date</code> (<a href={Paths.ecosystem_time}>packages/time</a>'s): <code>2026-11-21</code></td><td><code>Min("2026-01-01")</code>, <code>Max(…)</code></td></tr>
 					</tbody>
 				</table>
@@ -289,14 +289,14 @@ view! = |_|
 						<tr><td><code>Form.optional(name, value)</code></td><td><code>Err(Missing)</code> when left empty (or only white space), otherwise read: a <code>Try(a, [Missing])</code></td></tr>
 						<tr><td><code>Form.list(name, value, [MinItems(n), MaxItems(n)])</code></td><td>every value posted as <code>name</code> (boxes that share a name, a <code>{"<select multiple>"}</code>), empty ones left out. An item's issues are at <code>name[i]</code>, the list's own at <code>name</code></td></tr>
 						<tr><td><code>{"{ a: …, b: … }.Form"}</code></td><td>the record builder: every field read, all their issues kept</td></tr>
-						<tr><td><code>Form.always(value)</code></td><td>a form with no fields that reads as <code>value</code>: a constant in a record builder</td></tr>
+						<tr><td><code>Form.always(value)</code></td><td>a form with no fields that reads as <code>value</code>: a constant in a record builder, which posts nothing written back</td></tr>
 						<tr><td><code>.check(ok, code)</code></td><td>adds <code>code</code> unless <code>ok(value)</code>, at the form's own field (a field's name; <code>""</code> for a whole form, an issue to show above it)</td></tr>
 						<tr><td><code>.check_at(field, ok, code)</code></td><td>the same, with the issue at <code>field</code>: a check across fields. It runs once every field can be read, even if some have issues</td></tr>
 						<tr><td><code>.map(f)</code>, <code>.try_map(f)</code></td><td>what was read, made into another value (<code>try_map</code>: or into an issue)</td></tr>
 						<tr><td><code>.message(text)</code></td><td>its issues, with this message instead (the code stays)</td></tr>
 						<tr><td><code>.parse(fields)</code>, <code>.parse_body(body)</code></td><td>the record, or every issue: from fields (<code>{"List({ name : Str, value : Str })"}</code>, as <code>Server.form_fields</code> reads them), or from a URL-encoded body</td></tr>
 						<tr><td><code>.issues(fields)</code></td><td>what is wrong, <code>[]</code> if nothing</td></tr>
-						<tr><td><code>.write(record)</code></td><td>the fields a browser would post for the record, which <code>.parse</code> reads back as it; or why not, at a field (<code>Form.Unwritten</code>: <code>NoValueFor</code>, <code>NotAField</code>, <code>OneWay</code>, <code>NotAnOption</code>, <code>NotItsType</code>). A page's typed call to a checked endpoint sends this (D-249)</td></tr>
+						<tr><td><code>.write(record)</code></td><td>the fields a browser would post for the record, which <code>.parse</code> reads back as it; or why not, at a field (<code>Form.Unwritten</code>: <code>NoValueFor</code>, <code>NotAField</code>, <code>OneWay</code>, <code>NotAnOption</code>, <code>NotItsType</code>). A page's typed call to a checked endpoint sends this (D-249); what isn't written goes as JSON, which the same rules read, and the console says why</td></tr>
 						<tr><td><code>.attributes(name)</code></td><td>what a browser's constraint attributes say of a field: <code>{"{ type, required, minlength, maxlength, pattern, min, max, step }"}</code>, each text one <code>""</code> when there is none, for <code>??=</code></td></tr>
 						<tr><td><code>.json_schema()</code></td><td>the form as a JSON Schema object: each field's type and checks (<code>minLength</code>, <code>pattern</code>, <code>format</code>, <code>minimum</code>, <code>enum</code>…), and the fields it requires</td></tr>
 						<tr><td><code>.names()</code>, <code>.is_list(name)</code>, <code>.secrets()</code></td><td>its fields' names; whether one takes several values; the <code>Secret</code> ones</td></tr>

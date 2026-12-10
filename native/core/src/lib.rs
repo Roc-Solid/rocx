@@ -303,6 +303,27 @@ fn now_millis() -> u64 {
 /// does by itself.
 pub struct Phone;
 
+/// `bytes` from the system's random source, `/dev/urandom` (Android's, iOS's, the Mac's): what
+/// `Random` gives an app for keys and tokens (`Platform::random`), and a sign-in's verifier
+/// (`handoff`). A phone always has one; without it, an error said and std's hasher of the clock,
+/// which nothing should keep.
+pub(crate) fn system_random(bytes: &mut [u8]) {
+    use std::hash::{BuildHasher, Hasher};
+    use std::io::Read;
+    let read = std::fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(bytes));
+    if let Err(why) = read {
+        log(
+            Level::Error,
+            &format!("rocx native: the system's random source (/dev/urandom) wasn't read: {why}"),
+        );
+        for chunk in bytes.chunks_mut(8) {
+            let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+            hasher.write_u64(rocx_engine::Platform::epoch_nanos(&Phone));
+            chunk.copy_from_slice(&hasher.finish().to_le_bytes()[..chunk.len()]);
+        }
+    }
+}
+
 /// When the process started, for the engine's clock that only goes forward (`Platform::now`).
 fn process_start() -> std::time::Instant {
     static START: OnceLock<std::time::Instant> = OnceLock::new();
@@ -328,10 +349,9 @@ impl rocx_engine::Platform for Phone {
         process_start().elapsed().as_secs_f64() * 1000.0
     }
     fn random(&self) -> u64 {
-        use std::hash::{BuildHasher, Hasher};
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u64(self.epoch_nanos());
-        hasher.finish()
+        let mut bytes = [0u8; 8];
+        system_random(&mut bytes);
+        u64::from_le_bytes(bytes)
     }
     fn log(&self, level: Level, text: &str) {
         log(level, text);

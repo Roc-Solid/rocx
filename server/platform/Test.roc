@@ -87,7 +87,7 @@ Test := [].{
 	send! : Str, Endpoint(context, arg, result), arg => Try(result, Server.Problem)
 		where [arg.Json.Encodable(e), result.Json.Parseable([InvalidJson(Str)])]
 	send! = |who, endpoint, arg| {
-		request = Endpoint.to_request(endpoint, arg)
+		request = Endpoint.to_request!(endpoint, arg)
 		sent = Test.visit!(who, request.url, { method: Server.method_of(request.method), headers: request.headers, body: if (request.body.is_empty()) Empty else Http.plain_text(request.body) })
 		answered =
 			match sent {

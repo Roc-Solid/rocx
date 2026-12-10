@@ -18,6 +18,7 @@ site/examples/*.roc
 site/stories/*.roc
 web/test/app/*.roc
 !web/test/app/Api.roc
+!web/test/app/Uploads.roc
 !web/test/app/main.roc
 !web/test/app/*_app.roc
 web/test/app/Generated/
