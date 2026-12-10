@@ -131,7 +131,10 @@ and what is parked, with why.
   - A story's own part of the page given to its `test`, not the whole document in the app's
     layout: nothing marks where it starts and ends (D-224's costs).
   - A failed `expect` in a `.rocx` file names the generated file (`Nav.roc:14:3`): rocx could say
-    the `.rocx` path, as `rocx check` does for errors.
+    the `.rocx` path, as `rocx check` does for errors. The server's line names the module alone
+    (`expect failed at Badge.roc:14:3`), with no folder, so `Remap`, which opens the file a report
+    names, can't place it as it is: the server would name the file, or rocx test would find it
+    among the app's modules.
   - `just test-server` runs `rocx test` only for a package's example that has `test/*.roc`: one
     with stories alone (packages/video's) isn't run.
 - **The rest of the apps' JavaScript tests in Roc** (D-218): what still needs Node is a real
@@ -426,9 +429,6 @@ and what is parked, with why.
   rules' rewrites in the file's code, for a run after it is moved by hand (and `rocx check` names
   only that refusal, as the build stops there). A transpiler mode that notes each `?=` and `{=` and
   reads on would make them all in one run.
-- **`Build.build_dir!` is one effectful function of 587 lines** (`rocx-cli/Build.roc`, 2 `expect`s
-  in the file): split it into its steps (collect, transpile, checks across files, routes, the
-  browser's copy, write), the pure ones under `expect`.
 - **`web/engine.js`'s op numbers are written twice**, as `case 1:` there and `self.op(1, …)` in
   `engine/src/dom.rs` (31 ops): one table in Rust and a test that reads engine.js against it. And
   `Shake.roc` reads engine.js by its indentation; when it can't (`Unshaped`) a build ships the whole

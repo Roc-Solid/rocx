@@ -25,7 +25,7 @@ Build := [].{
 		views : List({ key : Str, value : Str }),
 		table : Routes.Table,
 		trees : List(Routes.Tree),
-		routed : List({ path : Str, entry : Routes.Layout, out : Str, module_path : Str, tree : [Some({ routes : Str, dir : Str, named : Str, own : Str }), None] }),
+		routed : List(Build.Routed),
 		route_files : List(Str),
 	}
 
@@ -117,71 +117,225 @@ Build := [].{
 		Ok($built)
 	}
 
-	## One directory's build: what `build!` does for each.
+	## One directory's build: what `build!` does for each, a step at a time. The app's .rocx files
+	## read (`sources!`), lowered to Roc (`lowered`) and written, then the checks across them
+	## (`held_once`). With route files: what their checks need read (`route_facts!`), the checks
+	## (`route_checks`), a dev build's stories placed (`placed_stories`), and the modules under
+	## Generated/ made (`route_modules`) and written. Then the content collections (`content_modules`),
+	## the stale files rocx wrote swept (`sweep!`), and with `--client` the browser's copy written and
+	## checked (`client!`). A step that finds an error ends the build there. The steps between the
+	## reads and the writes are pure.
 	build_dir! : Str, { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str } => Try(Built, [Failed(Str)])
 	build_dir! = |given, options| {
 		cwd = options.cwd
 		dir = Fs.resolve(cwd, [given])
-		var $written = 0
-		var $problems = []
-		var $notes = []
 		failed = |problems| problems.any(Problem.is_error)
 		here = Build.shown(cwd, dir)
-		# The browser's code for each .rocx file, by its path (a route's: its module's, as .rocx).
-		var $browser = []
-		var $codes = []
-		var $styles = []
-		# A mounted tree's own stylesheet (D-167): its route files' <style>s, by its folder under
-		# Generated/; the package components' are in each tree's too.
-		var $tree_styles = []
-		var $package_styles = []
-		var $stories = []
-		# Whether a component has variants (D-209): only then does Root wrap the page in Variants.root!.
-		var $varied = Bool.False
-		# D-070's check across files (`held_once`): what components' bodies read once, and match arms'
-		# names given to components, each with its file.
-		var $once = []
-		var $handed = []
-		output = |path| {
-			last = Fs.basename(path)
-			last == "build" or last == "dist"
-		}
+		client =
+			match options.client {
+				Some(_) => Bool.True
+				None => Bool.False
+			}
 		facts =
 			match Build.facts!(dir) {
 				Ok(found) => found
 				Err(Problem(problem)) => return Ok({ problems: [problem], notes: [], written: 0 })
 			}
-		pkgs = facts.pkgs
-		contexts = facts.contexts
-		views = facts.views
-		table = facts.table
-		trees = facts.trees
-		routed = facts.routed
-		route_files = facts.route_files
-		routes = Fs.join([dir, "routes"])
-		is_route = |path| Routes.is_route_file(Fs.basename(path)) and (Fs.relative(routes, path).split_on("/").first() ?? "") != ".."
-		var $route_outputs = []
-		for each in routed {
-			path = each.path
-			entry = each.entry
-			out = each.out
-			$route_outputs = $route_outputs.append(out)
-			if Fs.exists!(out) and !Build.is_generated!(out) {
-				$problems = $problems.append(Build.foreign_beside(path, out, cwd))
-			} else {
-				source = Build.linked_route(Fs.read_or_empty!(path), each, dir, pkgs)
-				file = Fs.relative(cwd, path)
-				module_path = each.module_path
-				place = { name: entry.module_name, source: path, generated: out }
+		units = Build.sources!(facts, options.dev)
+		transpiled = Build.lowered(units, { cwd, dir, pkgs: facts.pkgs, contexts: facts.contexts, views: facts.views, client, dev: options.dev, release: options.release })
+		var $written = 0
+		for each in transpiled.modules {
+			if Build.write!(each.out, each.code) {
+				$written = $written + 1
+			}
+		}
+		var $problems = transpiled.problems.concat(Build.held_once(transpiled.handed, transpiled.once))
+		var $notes = []
+		if failed($problems) {
+			return Ok({ problems: $problems, notes: $notes, written: $written })
+		}
+		# What rocx writes under Generated/, which the sweep leaves: the route files' modules and the
+		# packages' components, then the modules of the routes and of the content.
+		var $kept = units.keep_if(
+			|unit|
+				match unit.kind {
+					Own => Bool.False
+					_ => Bool.True
+				},
+		).map(|unit| unit.out)
+		var $copy = { browser: transpiled.browser, main: None, paged: [], sheets: [], contract: [] }
+		if !facts.route_files.is_empty() {
+			found = Build.route_facts!(dir, facts.table, options.dev)
+			$problems = $problems.concat(Build.route_checks(dir, facts.table, facts.trees, found))
+			if failed($problems) {
+				return Ok({ problems: $problems, notes: $notes, written: $written })
+			}
+			stories = Build.placed_stories(dir, transpiled.stories, Build.has_pages(facts.table, facts.trees), options.dev)
+			$problems = $problems.concat(stories.problems)
+			if failed($problems) {
+				return Ok({ problems: $problems, notes: $notes, written: $written })
+			}
+			# This rocx, which films a story's video (`rocx render`), when the app names packages/video:
+			# the catalog's Render.
+			render = if (facts.pkgs.any(|pkg| pkg.own == "video")) Fs.join([options.rocx, "bin", "rocx"]) else ""
+			made = Build.route_modules({ dir, table: facts.table, trees: facts.trees, found, placed: stories.placed, lowered: transpiled, inputs: Build.module_inputs!(dir, facts.table, found, transpiled.codes, options.rocx), client, dev: options.dev, render })
+			wrote = Build.write_modules!(made.modules)
+			$problems = $problems.concat(wrote.problems)
+			$written = $written + wrote.written
+			$kept = $kept.concat(made.modules.map(|each| each.out))
+			$copy = { browser: transpiled.browser.concat(made.browser), main: if (made.main) Some(here) else None, paged: made.paged, sheets: made.sheets, contract: found.contract }
+		}
+		match Content.collections!(dir) {
+			Err(Problem(problem)) => {
+				$problems = $problems.append(Problem.under(problem, dir))
+			}
+			Ok(collections) => {
+				modules = Build.content_modules(dir, collections, Build.package_with!(dir, "Collection"))
+				wrote = Build.write_modules!(modules)
+				$problems = $problems.concat(wrote.problems)
+				$written = $written + wrote.written
+				$kept = $kept.concat(modules.map(|each| each.out))
+			}
+		}
+		if facts.route_files.is_empty() and !transpiled.styles.is_empty() {
+			files = Str.join_with(Text.unique(transpiled.styles.map(|style| style.file)), ", ")
+			$notes = $notes.append("rocx: ${here} has <style>s (${files}) but no routes/, so no layout to put them in")
+		}
+		Build.sweep!(dir, $kept, options.dev)
+		match options.client {
+			Some(target) => {
+				checked = Build.client!(dir, Fs.resolve(cwd, [target]), $copy, options)?
+				$problems = $problems.concat(checked.problems)
+				$notes = $notes.concat(checked.notes)
+			}
+			None => {}
+		}
+		Ok({ problems: $problems, notes: $notes, written: $written })
+	}
+
+	## A route file as `facts!` finds it: its path, its route, the module rocx writes from it (`out`,
+	## `module_path`), and for a mounted tree's (D-167), the tree.
+	Routed : { path : Str, entry : Routes.Layout, out : Str, module_path : Str, tree : [Some({ routes : Str, dir : Str, named : Str, own : Str }), None] }
+
+	## A .rocx file the build lowers to Roc, read (`sources!`): a route file (its module goes under
+	## Generated/), one of the app's own (its .roc goes beside it), or a package's component (copied
+	## under Generated/<package>/). `Taken` when `out` is a file rocx didn't write, which it won't
+	## write over.
+	Unit : { path : Str, out : Str, kind : Build.UnitKind, read : [Read(Str), Taken] }
+
+	UnitKind : [Route(Build.Routed), Own, Package({ name : Str, own : Str })]
+
+	## A component's `<style>`, at its file in the app.
+	Style : { file : Str, line : U64, component : [Some(Str), None], css : Str }
+
+	## What lowering an app's .rocx files gives (`lowered`): the modules to write, the problems and
+	## warnings, the browser's copy of each file (by its path, as .rocx), every module's Roc (where
+	## a tag union's names are looked for), the `<style>`s (the app's stylesheet's, each mounted
+	## tree's and the packages'), the stories, whether a component has variants (D-209), and what
+	## `held_once` checks across files.
+	Lowered : {
+		modules : List({ out : Str, code : Str }),
+		problems : List(Problem),
+		browser : List({ key : Str, value : Str }),
+		codes : List(Str),
+		styles : List(Build.Style),
+		tree_styles : List({ dir : Str, style : Build.Style }),
+		package_styles : List(Build.Style),
+		stories : List(Stories.Story),
+		varied : Bool,
+		once : List({ component : Str, prop : Str, line : U64, column : U64, file : Str }),
+		handed : List({ tag : Str, prop : Str, name : Str, line : U64, column : U64, file : Str, path : Str }),
+	}
+
+	## How a build lowers: where it runs (`cwd`, which names a file to the transpiler), the app's
+	## directory, its packages, contexts and views (`facts!`), and whether it writes the browser's
+	## copy.
+	Lowering : { cwd : Str, dir : Str, pkgs : List({ name : Str, own : Str, paths : List(Str), modules : List(Str) }), contexts : List({ key : Str, value : Str }), views : List({ key : Str, value : Str }), client : Bool, dev : Bool, release : Bool }
+
+	## Every .rocx file the build lowers, in its order: the route files (the app's and its mounted
+	## trees'), the app's own (and a dev build's stories), and the components of the packages its
+	## header names.
+	sources! : Facts, Bool => List(Build.Unit)
+	sources! = |facts, dev| {
+		dir = facts.dir
+		var $units = []
+		for each in facts.routed {
+			$units = $units.append(Build.unit!(each.path, each.out, Route(each)))
+		}
+		for path in Fs.files!(dir, ".rocx", Build.is_output) {
+			if !Build.in_routes(dir, path) and (dev or !Build.in_stories(dir, path)) {
+				$units = $units.append(Build.unit!(path, "${path.drop_suffix(".rocx")}.roc", Own))
+			}
+		}
+		for pkg in facts.pkgs {
+			for path in pkg.paths {
+				out = Fs.join([dir, Build.generated, pkg.name, "${Fs.basename_without(path, ".rocx")}.roc"])
+				$units = $units.append(Build.unit!(path, out, Package({ name: pkg.name, own: pkg.own })))
+			}
+		}
+		$units
+	}
+
+	## The file at `path`, read, unless `out` is a file rocx didn't write.
+	unit! : Str, Str, Build.UnitKind => Build.Unit
+	unit! = |path, out, kind| {
+		read = if (Fs.exists!(out) and !Build.is_generated!(out)) Taken else Read(Fs.read_or_empty!(path))
+		{ path, out, kind, read }
+	}
+
+	## A directory that holds the build's output, not the app's sources.
+	is_output : Str -> Bool
+	is_output = |path| {
+		last = Fs.basename(path)
+		last == "build" or last == "dist"
+	}
+
+	## Whether `path` is a route file of the app in `dir` (a mounted tree's are its package's).
+	in_routes : Str, Str -> Bool
+	in_routes = |dir, path| Routes.is_route_file(Fs.basename(path)) and (Fs.relative(Fs.join([dir, "routes"]), path).split_on("/").first() ?? "") != ".."
+
+	## Whether `path` is under the app's stories/, which holds stories alone (drafts beside one
+	## another): only a dev build has it.
+	in_stories : Str, Str -> Bool
+	in_stories = |dir, path| (Fs.relative(dir, path).split_on("/").first() ?? "") == Stories.stories_dir
+
+	## What the build makes of the .rocx files: each lowered in turn (`lower_unit`).
+	lowered : List(Build.Unit), Build.Lowering -> Build.Lowered
+	lowered = |units, how| units.fold(Build.nothing_lowered, |so_far, unit| Build.lower_unit(so_far, unit, how))
+
+	## No file lowered yet.
+	nothing_lowered : Build.Lowered
+	nothing_lowered = { modules: [], problems: [], browser: [], codes: [], styles: [], tree_styles: [], package_styles: [], stories: [], varied: Bool.False, once: [], handed: [] }
+
+	## `so_far` with what the build makes of one file: the module it writes (the server's copy of a
+	## route file, a package's component with its reports pointed at the package's file), the
+	## browser's copy (a route file's, or an app's component's where it has a region only the server
+	## renders), what the transpiler refused or warned of, and the rest `Lowered` gathers.
+	lower_unit : Build.Lowered, Build.Unit, Build.Lowering -> Build.Lowered
+	lower_unit = |so_far, unit, how| {
+		path = unit.path
+		out = unit.out
+		file = Fs.relative(how.cwd, path)
+		file_in_app = Fs.relative(how.dir, path)
+		copy = |module_path, client, route| { module_path, client, contexts: how.contexts, views: how.views, route, dev: how.dev, release: how.release }
+		styled = |made| made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css })
+		read_once = |made| made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file })
+		handed = |made| made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path })
+		refusing = |refusal| { ..so_far, problems: so_far.problems.append(Build.refused(path, refusal)) }
+		match (unit.read, unit.kind) {
+			(Taken, Package(pkg)) => { ..so_far, problems: so_far.problems.append(Build.foreign(out, "${pkg.name}'s component ${Fs.basename_without(path, ".rocx")}")) }
+			(Taken, _) => { ..so_far, problems: so_far.problems.append(Build.foreign_beside(path, out, how.cwd)) }
+			(Read(read), Route(each)) => {
+				place = { name: each.entry.module_name, source: path, generated: out }
 				# A tree's file has its imports written from its module's place already (`Routes.tree_imports`).
 				module_of = |code|
 					match each.tree {
 						None => Routes.route_module(code, place)
 						Some(_) => Routes.tree_route_module(code, place)
 					}
-				server_copy = { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }
+				source = Build.linked_route(read, each, how.dir, how.pkgs)
 				attempt =
-					match Transpile.transpile_module(source, file, server_copy) {
+					match Transpile.transpile_module(source, file, copy(each.module_path, Bool.False, Bool.False)) {
 						Err(refusal) => Err(Build.refused(path, refusal))
 						Ok(made) =>
 							match module_of(made.code) {
@@ -190,18 +344,17 @@ Build := [].{
 									# A directory's middleware is the server's alone: nothing the browser builds reaches it,
 									# so it isn't transpiled again for the browser's copy (which has the server's).
 									browser_module =
-										match options.client {
-											None => Ok(None)
-											Some(_) if entry.kind == "middleware" or entry.kind == "mount" => Ok(None)
-											Some(_) =>
-												match Transpile.transpile_module(source, file, { module_path, client: Bool.True, contexts, views, route: Bool.True, dev: options.dev, release: options.release }) {
-													Err(refusal) => Err(Build.refused(path, refusal))
-													Ok(browser_made) =>
-														match module_of(browser_made.code) {
-															Ok(text) => Ok(Some(text))
-															Err(Problem(problem)) => Err(problem)
-														}
-												}
+										if !how.client or each.entry.kind == "middleware" or each.entry.kind == "mount" {
+											Ok(None)
+										} else {
+											match Transpile.transpile_module(source, file, copy(each.module_path, Bool.True, Bool.True)) {
+												Err(refusal) => Err(Build.refused(path, refusal))
+												Ok(browser_made) =>
+													match module_of(browser_made.code) {
+														Ok(text) => Ok(Some(text))
+														Err(Problem(problem)) => Err(problem)
+													}
+											}
 										}
 									match browser_module {
 										Err(problem) => Err(problem)
@@ -211,445 +364,426 @@ Build := [].{
 							}
 					}
 				match attempt {
-					Err(problem) => {
-						$problems = $problems.append(problem)
-					}
+					Err(problem) => { ..so_far, problems: so_far.problems.append(problem) }
 					Ok({ made, server_module, browser_text }) => {
-						$problems = $problems.concat(made.warnings.map(|warning| Build.warned(path, warning)))
-						$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file }))
-						$handed = $handed.concat(made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path }))
-						$codes = $codes.append(made.code)
-						$varied = $varied or made.varied
-						file_in_app = Fs.relative(dir, path)
-						made_styles = made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css })
-						match each.tree {
-							None => {
-								$styles = $styles.concat(made_styles)
+						styles =
+							match each.tree {
+								None => { own: styled(made), in_tree: [] }
+								Some(tree) => { own: [], in_tree: styled(made).map(|style| { dir: tree.dir, style }) }
 							}
-							Some(tree) => {
-								$tree_styles = $tree_styles.concat(made_styles.map(|style| { dir: tree.dir, style }))
+						browser =
+							match browser_text {
+								Some(text) => [{ key: "${out.drop_suffix(".roc")}.rocx", value: text }]
+								None => []
 							}
-						}
-						match browser_text {
-							Some(text) => {
-								$browser = $browser.append({ key: "${out.drop_suffix(".roc")}.rocx", value: text })
-							}
-							None => {}
-						}
-						if Build.write!(out, server_module) {
-							$written = $written + 1
+						{
+							..so_far,
+							modules: so_far.modules.append({ out, code: server_module }),
+							problems: so_far.problems.concat(made.warnings.map(|warning| Build.warned(path, warning))),
+							browser: so_far.browser.concat(browser),
+							codes: so_far.codes.append(made.code),
+							styles: so_far.styles.concat(styles.own),
+							tree_styles: so_far.tree_styles.concat(styles.in_tree),
+							varied: so_far.varied or made.varied,
+							once: so_far.once.concat(read_once(made)),
+							handed: so_far.handed.concat(handed(made)),
 						}
 					}
 				}
 			}
-		}
-		# An app's stories/ holds stories alone (drafts beside one another): only a dev build has it.
-		stories_only = |path| (Fs.relative(dir, path).split_on("/").first() ?? "") == Stories.stories_dir
-		for path in Fs.files!(dir, ".rocx", output) {
-			if !is_route(path) and (options.dev or !stories_only(path)) {
-				out = "${path.drop_suffix(".rocx")}.roc"
-				if Fs.exists!(out) and !Build.is_generated!(out) {
-					$problems = $problems.append(Build.foreign_beside(path, out, cwd))
-				} else {
-					source = Build.link_components(Fs.read_or_empty!(path), path, dir, pkgs)
-					file = Fs.relative(cwd, path)
-					module_path = Fs.relative(dir, path).drop_suffix(".rocx")
-					match Transpile.transpile_module(source, file, { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }) {
-						Err(refusal) => {
-							$problems = $problems.append(Build.refused(path, refusal))
-						}
-						Ok(made) => {
-							$problems = $problems.concat(made.warnings.map(|warning| Build.warned(path, warning)))
-							$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file }))
-							$handed = $handed.concat(made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path }))
-							$codes = $codes.append(made.code)
-							$varied = $varied or made.varied
-							file_in_app = Fs.relative(dir, path)
-							$styles = $styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
-							$stories = $stories.concat(made.stories.map(|story| { file: file_in_app, module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested }))
-							match options.client {
-								None => {}
-								Some(_) =>
-									if made.regions > 0 {
-										match Transpile.transpile_module(source, file, { module_path, client: Bool.True, contexts, views, route: Bool.False, dev: options.dev, release: options.release }) {
-											Ok(browser_made) => {
-												$browser = $browser.append({ key: path, value: browser_made.code })
-											}
-											Err(refusal) => {
-												$problems = $problems.append(Build.refused(path, refusal))
-											}
-										}
-									} else {
-										$browser = $browser.append({ key: path, value: made.code })
-									}
+			(Read(read), Own) => {
+				source = Build.link_components(read, path, how.dir, how.pkgs)
+				module_path = file_in_app.drop_suffix(".rocx")
+				match Transpile.transpile_module(source, file, copy(module_path, Bool.False, Bool.False)) {
+					Err(refusal) => refusing(refusal)
+					Ok(made) => {
+						# The browser's copy: the same Roc, unless a region is the server's alone (D-112).
+						browser =
+							if !how.client {
+								Ok([])
+							} else if made.regions > 0 {
+								match Transpile.transpile_module(source, file, copy(module_path, Bool.True, Bool.False)) {
+									Ok(browser_made) => Ok([{ key: path, value: browser_made.code }])
+									Err(refusal) => Err(Build.refused(path, refusal))
+								}
+							} else {
+								Ok([{ key: path, value: made.code }])
 							}
-							if Build.write!(out, made.code) {
-								$written = $written + 1
-							}
+						warnings = made.warnings.map(|warning| Build.warned(path, warning))
+						{
+							..so_far,
+							modules: so_far.modules.append({ out, code: made.code }),
+							problems: match browser {
+								Ok(_) => so_far.problems.concat(warnings)
+								Err(problem) => so_far.problems.concat(warnings).append(problem)
+							},
+							browser: so_far.browser.concat(browser ?? []),
+							codes: so_far.codes.append(made.code),
+							styles: so_far.styles.concat(styled(made)),
+							stories: so_far.stories.concat(made.stories.map(|story| { file: file_in_app, module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested })),
+							varied: so_far.varied or made.varied,
+							once: so_far.once.concat(read_once(made)),
+							handed: so_far.handed.concat(handed(made)),
 						}
 					}
 				}
 			}
-		}
-		# Each package's components, copied into the app (`Generated/charts/BarChart.roc`): imported by
-		# the name the app's header gives the package, its <style> in the app's stylesheet, and the
-		# compiler's reports pointed at the package's file.
-		for pkg in pkgs {
-			for path in pkg.paths {
-				name = Fs.basename_without(path, ".rocx")
-				out = Fs.join([dir, Build.generated, pkg.name, "${name}.roc"])
-				$route_outputs = $route_outputs.append(out)
-				if Fs.exists!(out) and !Build.is_generated!(out) {
-					$problems = $problems.append(Build.foreign(out, "${pkg.name}'s component ${name}"))
-				} else {
-					read = Fs.read_or_empty!(path)
-					# Its own package, which it imports by the package's directory's name, as the app names it.
-					source = if (pkg.own != pkg.name) Build.rename_package_imports(read, pkg.own, pkg.name) else read
-					match Transpile.transpile_module(source, Fs.relative(cwd, path), { module_path: "${Build.generated}/${pkg.name}/${name}", client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }) {
-						Err(refusal) => {
-							$problems = $problems.append(Build.refused(path, refusal))
+			(Read(read), Package(pkg)) => {
+				# Its own package, which it imports by the package's directory's name, as the app names it.
+				source = if (pkg.own != pkg.name) Build.rename_package_imports(read, pkg.own, pkg.name) else read
+				match Transpile.transpile_module(source, file, copy("${Build.generated}/${pkg.name}/${Fs.basename_without(path, ".rocx")}", Bool.False, Bool.False)) {
+					Err(refusal) => refusing(refusal)
+					Ok(made) =>
+						{
+							..so_far,
+							modules: so_far.modules.append({ out, code: Build.reattribute(made.code, Fs.relative(Fs.dirname(out), path)) }),
+							codes: so_far.codes.append(made.code),
+							styles: so_far.styles.concat(styled(made)),
+							package_styles: so_far.package_styles.concat(styled(made)),
+							varied: so_far.varied or made.varied,
+							once: so_far.once.concat(read_once(made)),
 						}
-						Ok(made) => {
-							$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file: Fs.relative(cwd, path) }))
-							$codes = $codes.append(made.code)
-							$varied = $varied or made.varied
-							file_in_app = Fs.relative(dir, path)
-							$styles = $styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
-							$package_styles = $package_styles.concat(made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css }))
-							from = Fs.relative(Fs.dirname(out), path)
-							if Build.write!(out, Build.reattribute(made.code, from)) {
-								$written = $written + 1
-							}
-						}
-					}
 				}
 			}
 		}
-		$problems = $problems.concat(Build.held_once($handed, $once))
-		if failed($problems) {
-			return Ok({ problems: $problems, notes: $notes, written: $written })
+	}
+
+	## What the route files' checks and modules need from the disk (`route_facts!`): each route
+	## file's definitions, what Api imports for the routes' types (D-037) and the cycles through it,
+	## the jobs, actors and (in a dev build) tests the app defines, the packages its header names for
+	## jobs and OpenAPI, where its code names Api.openapi, and what an API that is gone left (D-170).
+	RouteFacts : {
+		sources : List(Routes.Source),
+		contract : List(Routes.ContractImport),
+		cycles : List(Problem),
+		jobs : { jobs : List(Routes.Found), problems : List(Problem) },
+		actors : { actors : List(Routes.Found), problems : List(Problem) },
+		tests : { tests : List(Routes.Found), problems : List(Problem) },
+		jobs_package : Str,
+		retired : List(Problem),
+		openapi : [Some({ path : Str, line : U64 }), None],
+		openapi_package : Str,
+	}
+
+	route_facts! : Str, Routes.Table, Bool => Build.RouteFacts
+	route_facts! = |dir, table, dev| {
+		routes = Fs.join([dir, "routes"])
+		var $sources = []
+		for entry in Routes.entries(table) {
+			$sources = $sources.append({ file: entry.file, defs: Routes.definitions(Fs.read_or_empty!(Fs.join([routes].concat(entry.file.split_on("/"))))) })
 		}
-		# The browser's app, for an app of component pages (`--client`): written with its copy.
-		var $main = None
-		# The paged roots (D-226) of an app with two or more pages, the browser's alone: the app's own
-		# and each mounted tree's, written with that copy too.
-		var $paged_roots = []
-		# The app's stylesheet as a file in that copy (`static/rocx/styles-<hash>.css`), when it has one,
-		# and each mounted tree's.
-		var $sheets = []
-		# What each of Api's imports is for (the routes' types that name the module), for the browser's
-		# copy, which reaches them through it.
-		var $contract = []
-		if !route_files.is_empty() {
-			var $sources = []
-			for entry in Routes.entries(table) {
-				$sources = $sources.append({ file: entry.file, defs: Routes.definitions(Fs.read_or_empty!(Fs.join([routes].concat(entry.file.split_on("/"))))) })
+		sources = $sources
+		contract = Routes.contract_imports(table, sources)
+		cycles = Build.contract_cycles!(dir, contract)
+		jobs = Routes.jobs_in!(dir, table)
+		actors = Routes.actors_in!(dir, table)
+		# A dev build's tests (`Test.define`, D-218), which `rocx test` runs: a release has none.
+		tests = if (dev) Routes.tests_in!(dir, table) else { tests: [], problems: [] }
+		# The jobs package (packages/jobs), as the header names it: `App.jobs` is for its plugin.
+		jobs_package = Build.package_with!(dir, "Job")
+		retired = Build.retired!(dir)
+		# The endpoints' OpenAPI document (`Api.openapi`), written only for an app whose code names it,
+		# with packages/openapi as the header names it.
+		openapi = Build.naming!(dir, "Api.openapi")
+		openapi_package =
+			match openapi {
+				Some(_) => Build.package_with!(dir, "OpenApi")
+				None => ""
 			}
-			sources = $sources
-			$contract = Routes.contract_imports(table, sources)
-			$problems = $problems.concat(Build.contract_cycles!(dir, $contract))
-			for server in table.servers {
-				defined = Routes.defs_of(sources, server.file)
-				file = Fs.join([routes].concat(server.file.split_on("/")))
-				if !defined.hooks.is_empty() {
+		{ sources, contract, cycles, jobs, actors, tests, jobs_package, retired, openapi, openapi_package }
+	}
+
+	## What the route files' checks find (`found`: `route_facts!`), in the order they are said: the
+	## cycles through the contract; each +server file of the app's that names a channel's hooks with
+	## no channel, or answers nothing; what the checks across the route files find (`route_problems`),
+	## the app's, then each mounted tree's at its file in the package; middleware that guards nothing;
+	## the jobs', actors' and tests' problems; jobs with no jobs package; code from APIs that are
+	## gone, each at its line with what to write instead; and Api.openapi with no openapi package.
+	route_checks : Str, Routes.Table, List(Routes.Tree), Build.RouteFacts -> List(Problem)
+	route_checks = |dir, table, trees, found| {
+		routes = Fs.join([dir, "routes"])
+		servers =
+			table.servers.join_map(
+				|server| {
+					defined = Routes.defs_of(found.sources, server.file)
+					file = Fs.join([routes].concat(server.file.split_on("/")))
 					hooks = Str.join_with(defined.hooks, ", ")
 					are = if (defined.hooks.len() == 1) "is a channel's hook" else "are a channel's hooks"
-					$problems = $problems.append(Problem.error(file, Whole, "${hooks} ${are}, and it defines no channel: define channel!, its check"))
-				}
-				has_channel =
-					match defined.channel {
-						Some(_) => Bool.True
-						None => Bool.False
-					}
-				if defined.methods.is_empty() and !defined.respond and !has_channel and defined.hooks.is_empty() {
-					$problems = $problems.append(Build.answers_nothing(file))
-				}
-			}
-			$problems = $problems.concat(Build.route_problems(table, sources).map(|problem| Problem.under(problem, dir)))
-			# A tree's route files are checked as the app's are, each said at its file in the package.
-			for tree in trees {
-				for server in tree.table.servers {
-					defined = Routes.defs_of(tree.sources, server.file)
-					if defined.methods.is_empty() and !defined.respond and Routes.defs_of(tree.sources, server.file).channel == None {
-						$problems = $problems.append(Build.answers_nothing(Fs.join([tree.routes].concat(server.file.split_on("/")))))
-					}
-				}
-				$problems = $problems.concat(Build.route_problems(tree.table, tree.sources).map(|problem| Problem.under(problem, Fs.dirname(tree.routes))))
-			}
-			$problems = $problems.concat(Routes.idle_middlewares(table).map(|problem| Problem.under(problem, dir)))
-			# A mounted tree's pages are the app's too (D-167): its Root renders them, by the path.
-			paged = trees.keep_if(|tree| Routes.has_pages(tree.table))
-			pages = Routes.has_pages(table) or !paged.is_empty()
-			jobs = Routes.jobs_in!(dir, table)
-			actors = Routes.actors_in!(dir, table)
-			# A dev build's tests (`Test.define`, D-218), which `rocx test` runs: a release has none.
-			tests = if (options.dev) Routes.tests_in!(dir, table) else { tests: [], problems: [] }
-			$problems = $problems.concat(jobs.problems.concat(actors.problems).concat(tests.problems).map(|problem| Problem.under(problem, dir)))
-			# The jobs package (packages/jobs), as the header names it: `App.jobs` is for its plugin.
-			jobs_package = Build.package_with!(dir, "Job")
-			match jobs.jobs.first() {
-				Ok(first) if jobs_package.is_empty() => {
-					$problems = $problems.append(Problem.error(Fs.join([dir, first.file]), Line(first.line), "the app defines jobs, and its header names no jobs package: add jobs: \"…/packages/jobs/main.roc\" to it, and Job.plugin({ jobs: App.jobs }) to the app's plugins"))
-				}
-				_ => {}
-			}
-			# Code from APIs that are gone, each said at its line with what to write instead (D-170).
-			$problems = $problems.concat(Build.retired!(dir))
-			# The endpoints' OpenAPI document (`Api.openapi`), written only for an app whose code names it,
-			# with packages/openapi as the header names it.
-			openapi_user = Build.naming!(dir, "Api.openapi")
-			openapi_package =
-				match openapi_user {
-					Some(_) => Build.package_with!(dir, "OpenApi")
-					None => ""
-				}
-			match openapi_user {
-				Some(user) if openapi_package.is_empty() => {
-					$problems = $problems.append(Problem.error(user.path, Line(user.line), "it names Api.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: \"…/packages/openapi/main.roc\" to it, and import openapi.OpenApi where the document is served"))
-				}
-				_ => {}
-			}
-			if failed($problems) {
-				return Ok({ problems: $problems, notes: $notes, written: $written })
-			}
-			# A dev build's stories, each at its id; only a dev build has them.
-			placed =
-				if options.dev {
-					match Stories.story_ids($stories) {
-						Err(Problem(problem)) => return Ok({ problems: $problems.append(Problem.under(problem, dir)), notes: $notes, written: $written })
-						Ok(ids) => {
-							# A story is the app's page (Root renders it): an app with no pages has nowhere to show one.
-							if !pages {
-								for story in ids {
-									$problems = $problems.append(Problem.error(Fs.join([dir, story.file]), Line(story.line), "the story \"${story.name}\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx"))
-								}
-							}
-							Some(ids)
-						}
-					}
-				} else {
-					None
-				}
-			if failed($problems) {
-				return Ok({ problems: $problems, notes: $notes, written: $written })
-			}
-			# Each of a dev build's stories is a test (D-224): Generated/App lists them.
-			story_tests =
-				match placed {
-					Some(ids) => ids
-					None => []
-				}
-			title = Fs.basename(dir)
-			endpoints = !table.servers.is_empty()
-			stories_page =
-				match placed {
-					Some(ids) => {
-						# This rocx, which films a story's video (`rocx render`), when the app names
-						# packages/video: the catalog's Render.
-						render = if (pkgs.any(|pkg| pkg.own == "video")) Fs.join([options.rocx, "bin", "rocx"]) else ""
-						[{ name: "Stories", content: Stories.stories_module(ids, title, dir, render) }]
-					}
-					None => []
-				}
-			# The contract (Api), and each of its endpoints with its handler (Handlers, the server's alone).
-			api =
-				if endpoints {
-					# The names a tag union's schema is tried with: only the OpenAPI document wants them.
-					tags = if (openapi_package.is_empty()) [] else Routes.tag_names($codes.concat(Build.roc_code!(dir)))
-					[{ name: "Api", content: Routes.api_module(table, sources, { client: Bool.False, tags, title, openapi: openapi_package }) }, { name: "Handlers", content: Routes.handlers_module(table, sources) }]
-				} else {
-					[]
-				}
-			# An app with two or more pages (D-226): each root says its pages' numbers (the app's own first,
-			# then a dev build's stories as one, then each mounted tree's), and the browser's copy has a
-			# paged root beside each, which the browser's wasm is built from.
-			own_numbers = table.pages.len() + (if (story_tests.is_empty()) 0 else 1)
-			numbered = table.pages.len() + paged.fold(0, |sum, tree| sum + tree.table.pages.len()) >= 2
-			tree_numbers = paged.fold({ next: own_numbers, firsts: [] }, |so_far, tree| { next: so_far.next + tree.table.pages.len(), firsts: so_far.firsts.append({ dir: tree.dir, first: so_far.next, index: so_far.firsts.len() }) }).firsts
-			mounted = paged.map(|tree| tree.mount.parts)
-			wants_paged =
-				match options.client {
-					Some(_) => numbered
-					None => Bool.False
-				}
-			build_id = Build.build_id!(dir, options.rocx)
-			root_told = { build: build_id, dev: options.dev, variants: $varied, trees: paged.map(|tree| { dir: tree.dir, parts: tree.mount.parts }), first: if (numbered) Some(0) else None, mounted, tree: None }
-			root_page = if (pages) [{ name: Build.root_module_name, content: Routes.root_module(table, sources, story_tests, root_told) }] else []
-			if pages and wants_paged {
-				$paged_roots = $paged_roots.append({ name: Routes.paged_name, content: Routes.paged_module(table, sources, story_tests, root_told) })
-			}
-			# The stylesheet is a file the browser keeps (its name its content's hash) when there is a
-			# browser's copy to put it in, beside start.js; a build without one has it inline.
-			css = Build.stylesheet($styles)
-			sheet_of = |text|
-				match options.client {
-					Some(_) if pages and !text.is_empty() => Some({ name: Build.stylesheet_name(text), css: text })
-					_ => None
-				}
-			sheet = sheet_of(css)
-			tree_sheets = trees.map(
-				|tree| {
-					text = Build.stylesheet($tree_styles.keep_if(|each| each.dir == tree.dir).map(|each| each.style).concat($package_styles))
-					{ dir: tree.dir, css: text, sheet: sheet_of(text) }
-				},
-			)
-			$sheets = [sheet].concat(tree_sheets.map(|each| each.sheet)).keep_oks(
-				|each|
-					match each {
-						Some(file) => Ok(file)
-						None => Err(NoSheet)
-					},
-			)
-			modules_written =
-				[{ name: "Routes", content: Routes.routes_module(table, sources, placed, numbered) }]
-					.concat(stories_page)
-					.concat([{ name: "Paths", content: Routes.paths_module(table, sources) }, { name: "Styles", content: Build.styles_module(css, sheet) }])
-					.concat(api)
-					.concat(root_page)
-					.concat([{ name: Build.app_module_name, content: Routes.app_module({ jobs: jobs.jobs, actors: actors.actors, tests: tests.tests, migrations: Routes.migrations_in!(dir), openapi: Build.openapi_link(Routes.route_list(table, sources).map(|row| row.path)), jobs_package, middleware: Routes.root_middleware(table), stories: !stories_page.is_empty(), story_tests: story_tests }) }])
-			if pages {
-				match options.client {
-					Some(_) => {
-						$main = Some(here)
-					}
-					None => {}
-				}
-			}
-			if endpoints {
-				match options.client {
-					Some(_) => {
-						$browser = $browser.append({ key: Fs.join([dir, Build.generated, "Api.rocx"]), value: Routes.api_module(table, sources, { client: Bool.True, tags: [], title: "app", openapi: "" }) })
-					}
-					None => {}
-				}
-			}
-			# Each tree's own modules (D-167), under Generated/<Tree>/: its Routes, its Root (its pages in its
-			# own root layout, built with the app's build id), its Api and Handlers, its Paths, and where it is
-			# mounted with what the app gives it (Mount). The browser's copy has its Api's browser half.
-			tree_told = |tree| {
-				numbers =
-					match tree_numbers.find_first(|each| each.dir == tree.dir) {
-						Ok(found) if numbered => { first: Some(found.first), tree: Some(found.index) }
-						_ => { first: None, tree: None }
-					}
-				{ build: build_id, dev: options.dev, variants: $varied, trees: [], first: numbers.first, mounted, tree: numbers.tree }
-			}
-			if wants_paged {
-				for tree in paged {
-					$paged_roots = $paged_roots.append({ name: "${tree.dir}/${Routes.paged_name}", content: Routes.paged_module(tree.table, tree.sources, [], tree_told(tree)) })
-				}
-			}
-			tree_modules =
-				trees.join_map(
-					|tree| {
-						in_tree = |name| "${tree.dir}/${name}"
-						served = !tree.table.servers.is_empty()
-						styled =
-							match tree_sheets.find_first(|each| each.dir == tree.dir) {
-								Ok(found) => Build.styles_module(found.css, found.sheet)
-								Err(_) => Build.styles_module("", None)
-							}
-						[{ name: in_tree("Routes"), content: Routes.tree_routes_module(tree, numbered) }, { name: in_tree("Paths"), content: Routes.paths_module(tree.table, tree.sources) }, { name: in_tree("Mount"), content: Routes.mount_module(tree) }, { name: in_tree("Styles"), content: styled }]
-							.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], tree_told(tree)) }] else [])
-							.concat(if (served) [{ name: in_tree("Api"), content: Routes.api_module(tree.table, tree.sources, { client: Bool.False, tags: [], title, openapi: "" }) }, { name: in_tree("Handlers"), content: Routes.handlers_module(tree.table, tree.sources) }] else [])
-					},
-				)
-			match options.client {
-				Some(_) => {
-					for tree in trees {
-						if !tree.table.servers.is_empty() {
-							$browser = $browser.append({ key: Fs.join([dir, Build.generated, tree.dir, "Api.rocx"]), value: Routes.api_module(tree.table, tree.sources, { client: Bool.True, tags: [], title: "app", openapi: "" }) })
-						}
-					}
-				}
-				None => {}
-			}
-			for each in modules_written.concat(tree_modules) {
-				out = Fs.join([dir, Build.generated, "${each.name}.roc"])
-				$route_outputs = $route_outputs.append(out)
-				if Fs.exists!(out) and !Build.is_generated!(out) {
-					$problems = $problems.append(Build.foreign(out, "${Build.generated}/${each.name}"))
-				} else if Build.write!(out, each.content) {
-					$written = $written + 1
-				}
-			}
-		}
-		# The content collections (D-042): each folder under content/, its module under
-		# Generated/Content/, the Markdown files it lists imported as text.
-		match Content.collections!(dir) {
-			Err(Problem(problem)) => {
-				$problems = $problems.append(Problem.under(problem, dir))
-			}
-			Ok(collections) => {
-				markdown = Build.package_with!(dir, "Collection")
-				for found in collections {
-					out = Fs.join([dir, Build.generated, "Content", "${found.mod}.roc"])
-					$route_outputs = $route_outputs.append(out)
-					typed =
-						match found.frontmatter {
+					has_channel =
+						match defined.channel {
 							Some(_) => Bool.True
 							None => Bool.False
 						}
-					if typed and markdown.is_empty() {
-						$problems = $problems.append(Problem.error(Fs.join([dir, "content", found.name]), Whole, "its frontmatter has a type, and the app's header names no markdown package: add markdown: \"…/packages/markdown/main.roc\" to it"))
-					} else if Fs.exists!(out) and !Build.is_generated!(out) {
-						$problems = $problems.append(Build.foreign(out, "${Build.generated}/Content/${found.mod}"))
-					} else if Build.write!(out, Content.module_text(found, markdown)) {
-						$written = $written + 1
-					}
-				}
+					unheard = if (defined.hooks.is_empty()) [] else [Problem.error(file, Whole, "${hooks} ${are}, and it defines no channel: define channel!, its check")]
+					silent = if (defined.methods.is_empty() and !defined.respond and !has_channel and defined.hooks.is_empty()) [Build.answers_nothing(file)] else []
+					unheard.concat(silent)
+				},
+			)
+		in_trees =
+			trees.join_map(
+				|tree| {
+					silent =
+						tree.table.servers
+							.keep_if(
+								|server| {
+									defined = Routes.defs_of(tree.sources, server.file)
+									defined.methods.is_empty() and !defined.respond and Routes.defs_of(tree.sources, server.file).channel == None
+								},
+							)
+							.map(|server| Build.answers_nothing(Fs.join([tree.routes].concat(server.file.split_on("/")))))
+					silent.concat(Build.route_problems(tree.table, tree.sources).map(|problem| Problem.under(problem, Fs.dirname(tree.routes))))
+				},
+			)
+		unpackaged_jobs =
+			match found.jobs.jobs.first() {
+				Ok(first) if found.jobs_package.is_empty() => [Problem.error(Fs.join([dir, first.file]), Line(first.line), "the app defines jobs, and its header names no jobs package: add jobs: \"…/packages/jobs/main.roc\" to it, and Job.plugin({ jobs: App.jobs }) to the app's plugins")]
+				_ => []
+			}
+		unpackaged_openapi =
+			match found.openapi {
+				Some(user) if found.openapi_package.is_empty() => [Problem.error(user.path, Line(user.line), "it names Api.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: \"…/packages/openapi/main.roc\" to it, and import openapi.OpenApi where the document is served")]
+				_ => []
+			}
+		found.cycles
+			.concat(servers)
+			.concat(Build.route_problems(table, found.sources).map(|problem| Problem.under(problem, dir)))
+			.concat(in_trees)
+			.concat(Routes.idle_middlewares(table).map(|problem| Problem.under(problem, dir)))
+			.concat(found.jobs.problems.concat(found.actors.problems).concat(found.tests.problems).map(|problem| Problem.under(problem, dir)))
+			.concat(unpackaged_jobs)
+			.concat(found.retired)
+			.concat(unpackaged_openapi)
+	}
+
+	## Whether the app has pages: its own, or a mounted tree's (D-167), which its Root renders by
+	## the path.
+	has_pages : Routes.Table, List(Routes.Tree) -> Bool
+	has_pages = |table, trees| Routes.has_pages(table) or trees.any(|tree| Routes.has_pages(tree.table))
+
+	## A dev build's stories, each at its id (`Stories.story_ids`), and what is wrong with them: a
+	## story is shown as the app's page, so an app with no pages (`pages`) has nowhere to show one.
+	## None but in a dev build, which alone has stories.
+	placed_stories : Str, List(Stories.Story), Bool, Bool -> { problems : List(Problem), placed : [Some(List(Stories.Placed)), None] }
+	placed_stories = |dir, stories, pages, dev| {
+		if !dev {
+			return { problems: [], placed: None }
+		}
+		match Stories.story_ids(stories) {
+			Err(Problem(problem)) => { problems: [Problem.under(problem, dir)], placed: None }
+			Ok(ids) => {
+				homeless = if (pages) [] else ids.map(|story| Problem.error(Fs.join([dir, story.file]), Line(story.line), "the story \"${story.name}\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx"))
+				{ problems: homeless, placed: Some(ids) }
 			}
 		}
-		if route_files.is_empty() and !$styles.is_empty() {
-			files = Str.join_with(Text.unique($styles.map(|style| style.file)), ", ")
-			$notes = $notes.append("rocx: ${here} has <style>s (${files}) but no routes/, so no layout to put them in")
+	}
+
+	## What the modules under Generated/ need from the disk besides the route files: the build's id
+	## (D-040), the app's migrations, and for the OpenAPI document of an app with endpoints, the
+	## names a tag union's schema is tried with, from its modules' Roc (`codes`) and the app's own.
+	module_inputs! : Str, Routes.Table, Build.RouteFacts, List(Str), Str => { build : Str, migrations : List(Str), tags : List(Str) }
+	module_inputs! = |dir, table, found, codes, rocx| {
+		tags = if (table.servers.is_empty() or found.openapi_package.is_empty()) [] else Routes.tag_names(codes.concat(Build.roc_code!(dir)))
+		{ build: Build.build_id!(dir, rocx), migrations: Routes.migrations_in!(dir), tags }
+	}
+
+	## A module rocx writes under Generated/ (`what` names it in a problem): its text, or what keeps
+	## it from being written.
+	Module : { out : Str, what : Str, text : Try(Str, Problem) }
+
+	## The modules rocx writes for an app's routes (`route_modules`), and the parts of the browser's
+	## copy they make: Api's browser half of each (`browser`), whether the copy has a main.roc of
+	## its own (`main`: an app of pages), the paged roots (D-226), and the stylesheets as files.
+	RouteModules : { modules : List(Build.Module), browser : List({ key : Str, value : Str }), main : Bool, paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }) }
+
+	## The modules under Generated/ for an app's routes: Routes, a dev build's Stories, Paths,
+	## Styles, Api and Handlers (an app with endpoints), Root (one with pages) and App; and each
+	## mounted tree's own under Generated/<Tree>/ (D-167): its Routes, Paths, Mount, Styles, Root,
+	## Api and Handlers. With the browser's copy (`client`), what goes in it.
+	route_modules : { dir : Str, table : Routes.Table, trees : List(Routes.Tree), found : Build.RouteFacts, placed : [Some(List(Stories.Placed)), None], lowered : Build.Lowered, inputs : { build : Str, migrations : List(Str), tags : List(Str) }, client : Bool, dev : Bool, render : Str } -> Build.RouteModules
+	route_modules = |made| {
+		dir = made.dir
+		table = made.table
+		trees = made.trees
+		sources = made.found.sources
+		# A mounted tree's pages are the app's too (D-167): its Root renders them, by the path.
+		paged = trees.keep_if(|tree| Routes.has_pages(tree.table))
+		pages = Build.has_pages(table, trees)
+		# Each of a dev build's stories is a test (D-224): Generated/App lists them.
+		story_tests =
+			match made.placed {
+				Some(ids) => ids
+				None => []
+			}
+		title = Fs.basename(dir)
+		endpoints = !table.servers.is_empty()
+		stories_page =
+			match made.placed {
+				Some(ids) => [{ name: "Stories", content: Stories.stories_module(ids, title, dir, made.render) }]
+				None => []
+			}
+		# The contract (Api), and each of its endpoints with its handler (Handlers, the server's alone).
+		api = if (endpoints) [{ name: "Api", content: Routes.api_module(table, sources, { client: Bool.False, tags: made.inputs.tags, title, openapi: made.found.openapi_package }) }, { name: "Handlers", content: Routes.handlers_module(table, sources) }] else []
+		# An app with two or more pages (D-226): each root says its pages' numbers (the app's own first,
+		# then a dev build's stories as one, then each mounted tree's), and the browser's copy has a
+		# paged root beside each, which the browser's wasm is built from.
+		own_numbers = table.pages.len() + (if (story_tests.is_empty()) 0 else 1)
+		numbered = table.pages.len() + paged.fold(0, |sum, tree| sum + tree.table.pages.len()) >= 2
+		tree_numbers = paged.fold({ next: own_numbers, firsts: [] }, |so_far, tree| { next: so_far.next + tree.table.pages.len(), firsts: so_far.firsts.append({ dir: tree.dir, first: so_far.next, index: so_far.firsts.len() }) }).firsts
+		mounted = paged.map(|tree| tree.mount.parts)
+		wants_paged = made.client and numbered
+		root_told = { build: made.inputs.build, dev: made.dev, variants: made.lowered.varied, trees: paged.map(|tree| { dir: tree.dir, parts: tree.mount.parts }), first: if (numbered) Some(0) else None, mounted, tree: None }
+		root_page = if (pages) [{ name: Build.root_module_name, content: Routes.root_module(table, sources, story_tests, root_told) }] else []
+		own_paged = if (pages and wants_paged) [{ name: Routes.paged_name, content: Routes.paged_module(table, sources, story_tests, root_told) }] else []
+		# The stylesheet is a file the browser keeps (its name its content's hash) when there is a
+		# browser's copy to put it in, beside start.js; a build without one has it inline.
+		css = Build.stylesheet(made.lowered.styles)
+		sheet_of = |text| if (made.client and pages and !text.is_empty()) Some({ name: Build.stylesheet_name(text), css: text }) else None
+		sheet = sheet_of(css)
+		tree_sheets = trees.map(
+			|tree| {
+				text = Build.stylesheet(made.lowered.tree_styles.keep_if(|each| each.dir == tree.dir).map(|each| each.style).concat(made.lowered.package_styles))
+				{ dir: tree.dir, css: text, sheet: sheet_of(text) }
+			},
+		)
+		sheets = [sheet].concat(tree_sheets.map(|each| each.sheet)).keep_oks(
+			|each|
+				match each {
+					Some(file) => Ok(file)
+					None => Err(NoSheet)
+				},
+		)
+		app_modules =
+			[{ name: "Routes", content: Routes.routes_module(table, sources, made.placed, numbered) }]
+				.concat(stories_page)
+				.concat([{ name: "Paths", content: Routes.paths_module(table, sources) }, { name: "Styles", content: Build.styles_module(css, sheet) }])
+				.concat(api)
+				.concat(root_page)
+				.concat([{ name: Build.app_module_name, content: Routes.app_module({ jobs: made.found.jobs.jobs, actors: made.found.actors.actors, tests: made.found.tests.tests, migrations: made.inputs.migrations, openapi: Build.openapi_link(Routes.route_list(table, sources).map(|row| row.path)), jobs_package: made.found.jobs_package, middleware: Routes.root_middleware(table), stories: !stories_page.is_empty(), story_tests: story_tests }) }])
+		api_browser = if (endpoints and made.client) [{ key: Fs.join([dir, Build.generated, "Api.rocx"]), value: Routes.api_module(table, sources, { client: Bool.True, tags: [], title: "app", openapi: "" }) }] else []
+		# Each tree's own modules (D-167), under Generated/<Tree>/: its Routes, its Root (its pages in its
+		# own root layout, built with the app's build id), its Api and Handlers, its Paths, and where it is
+		# mounted with what the app gives it (Mount). The browser's copy has its Api's browser half.
+		tree_told = |tree| {
+			numbers =
+				match tree_numbers.find_first(|each| each.dir == tree.dir) {
+					Ok(found) if numbered => { first: Some(found.first), tree: Some(found.index) }
+					_ => { first: None, tree: None }
+				}
+			{ build: made.inputs.build, dev: made.dev, variants: made.lowered.varied, trees: [], first: numbers.first, mounted, tree: numbers.tree }
 		}
-		# A .roc file rocx wrote for a .rocx file that is gone is stale, and so is a route's that is
-		# gone (a route file's .roc beside it, from a rocx before routes, too: its module is under
-		# Generated/); so is a story module's, but in a dev build.
+		tree_paged = if (wants_paged) paged.map(|tree| { name: "${tree.dir}/${Routes.paged_name}", content: Routes.paged_module(tree.table, tree.sources, [], tree_told(tree)) }) else []
+		tree_modules =
+			trees.join_map(
+				|tree| {
+					in_tree = |name| "${tree.dir}/${name}"
+					served = !tree.table.servers.is_empty()
+					styled =
+						match tree_sheets.find_first(|each| each.dir == tree.dir) {
+							Ok(found) => Build.styles_module(found.css, found.sheet)
+							Err(_) => Build.styles_module("", None)
+						}
+					[{ name: in_tree("Routes"), content: Routes.tree_routes_module(tree, numbered) }, { name: in_tree("Paths"), content: Routes.paths_module(tree.table, tree.sources) }, { name: in_tree("Mount"), content: Routes.mount_module(tree) }, { name: in_tree("Styles"), content: styled }]
+						.concat(if (Routes.has_pages(tree.table)) [{ name: in_tree(Build.root_module_name), content: Routes.root_module(tree.table, tree.sources, [], tree_told(tree)) }] else [])
+						.concat(if (served) [{ name: in_tree("Api"), content: Routes.api_module(tree.table, tree.sources, { client: Bool.False, tags: [], title, openapi: "" }) }, { name: in_tree("Handlers"), content: Routes.handlers_module(tree.table, tree.sources) }] else [])
+				},
+			)
+		tree_browser = if (made.client) trees.keep_if(|tree| !tree.table.servers.is_empty()).map(|tree| { key: Fs.join([dir, Build.generated, tree.dir, "Api.rocx"]), value: Routes.api_module(tree.table, tree.sources, { client: Bool.True, tags: [], title: "app", openapi: "" }) }) else []
+		{
+			modules: app_modules.concat(tree_modules).map(|each| { out: Fs.join([dir, Build.generated, "${each.name}.roc"]), what: "${Build.generated}/${each.name}", text: Ok(each.content) }),
+			browser: api_browser.concat(tree_browser),
+			main: pages and made.client,
+			paged: own_paged.concat(tree_paged),
+			sheets,
+		}
+	}
+
+	## The content collections' modules (D-042): each folder under content/ (`collections`) a module
+	## under Generated/Content/, the Markdown files it lists imported as text. One whose frontmatter
+	## has a type needs the markdown package (`markdown`: its name in the app's header, or "").
+	content_modules : Str, List(Content.Found), Str -> List(Build.Module)
+	content_modules = |dir, collections, markdown|
+		collections.map(
+			|found| {
+				typed =
+					match found.frontmatter {
+						Some(_) => Bool.True
+						None => Bool.False
+					}
+				text = if (typed and markdown.is_empty()) Err(Problem.error(Fs.join([dir, "content", found.name]), Whole, "its frontmatter has a type, and the app's header names no markdown package: add markdown: \"…/packages/markdown/main.roc\" to it")) else Ok(Content.module_text(found, markdown))
+				{ out: Fs.join([dir, Build.generated, "Content", "${found.mod}.roc"]), what: "${Build.generated}/Content/${found.mod}", text }
+			},
+		)
+
+	## The modules written, each unless what keeps it from being written is a problem, or its file
+	## is one rocx didn't write: what was wrong, and how many files it wrote.
+	write_modules! : List(Build.Module) => { problems : List(Problem), written : U64 }
+	write_modules! = |modules| {
+		var $problems = []
+		var $written = 0
+		for each in modules {
+			match each.text {
+				Err(problem) => {
+					$problems = $problems.append(problem)
+				}
+				Ok(text) =>
+					if Fs.exists!(each.out) and !Build.is_generated!(each.out) {
+						$problems = $problems.append(Build.foreign(each.out, each.what))
+					} else if Build.write!(each.out, text) {
+						$written = $written + 1
+					}
+			}
+		}
+		{ problems: $problems, written: $written }
+	}
+
+	## A .roc file rocx wrote for a .rocx file that is gone is stale, and so is a route's that is
+	## gone (a route file's .roc beside it, from a rocx before routes, too: its module is under
+	## Generated/); so is a story module's, but in a dev build. Each goes, unless the build wrote it
+	## (`kept`).
+	sweep! : Str, List(Str), Bool => {}
+	sweep! = |dir, kept, dev| {
 		for path in Fs.files!(dir, ".roc", |_| Bool.False) {
 			rocx = "${path.drop_suffix(".roc")}.rocx"
-			stale = !Fs.exists!(rocx) or is_route(rocx) or (stories_only(path) and !options.dev)
-			if !$route_outputs.contains(path) and stale and Build.is_generated!(path) {
+			stale = !Fs.exists!(rocx) or Build.in_routes(dir, rocx) or (Build.in_stories(dir, path) and !dev)
+			if !kept.contains(path) and stale and Build.is_generated!(path) {
 				Fs.delete!(path)
 			}
 		}
-		match options.client {
-			Some(client) => {
-				target = Fs.resolve(cwd, [client])
-				Build.write_client!(dir, target, $browser, { main: $main, paged: $paged_roots, sheets: $sheets, minify: !options.dev }, options.rocx)?
-				# What the browser's copy reaches but can't compile (a module that imports pf.Db): said
-				# where the import that reaches it is, before the browser's build fails far from it.
-				# From what the browser builds: the main.roc rocx wrote, or the copy's apps on the web
-				# platform.
-				web = Fs.join([options.rocx, "web", "platform", "main.roc"])
-				roots =
-					match $main {
-						Some(_) => [Fs.join([target, "main.roc"])]
-						None => ServerOnly.web_apps!(target, web)
-					}
-				# An app of endpoints alone (and no app of its own on the web platform): nothing for the
-				# browser to build, which is no failure, but worth saying.
-				if roots.is_empty() {
-					$notes = $notes.append("rocx: ${here} has no component pages and no app on the web platform, so its browser's copy (${Fs.relative(cwd, target)}) has no main.roc: the browser has nothing to build")
+		{}
+	}
+
+	## The browser's copy of the app in `dir`, written to `target` (`copy`: its files by path, its
+	## main.roc's app, its paged roots and stylesheets, and what Api imports, `route_facts!`), then
+	## checked: what it reaches but can't compile (a module that imports pf.Db), said where the import
+	## that reaches it is, before the browser's build fails far from it.
+	client! : Str, Str, { browser : List({ key : Str, value : Str }), main : [Some(Str), None], paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), contract : List(Routes.ContractImport) }, { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str } => Try({ problems : List(Problem), notes : List(Str) }, [Failed(Str)])
+	client! = |dir, target, copy, options| {
+		Build.write_client!(dir, target, copy.browser, { main: copy.main, paged: copy.paged, sheets: copy.sheets, minify: !options.dev }, options.rocx)?
+		# From what the browser builds: the main.roc rocx wrote, or the copy's apps on the web platform.
+		web = Fs.join([options.rocx, "web", "platform", "main.roc"])
+		roots =
+			match copy.main {
+				Some(_) => [Fs.join([target, "main.roc"])]
+				None => ServerOnly.web_apps!(target, web)
+			}
+		# An app of endpoints alone (and no app of its own on the web platform): nothing for the
+		# browser to build, which is no failure, but worth saying.
+		notes = if (roots.is_empty()) ["rocx: ${Build.shown(options.cwd, dir)} has no component pages and no app on the web platform, so its browser's copy (${Fs.relative(options.cwd, target)}) has no main.roc: the browser has nothing to build"] else []
+		platform_only = ServerOnly.server_only_modules!(Fs.join([options.rocx, "server", "platform", "main.roc"]), web)
+		server_only = [{ alias: "pf", modules: platform_only }].concat(Build.server_packages!(dir))
+		api_file = Fs.join([target, Build.generated, "Api.roc"])
+		var $problems = []
+		for reached in ServerOnly.server_only_reached!(target, roots, server_only) {
+			match Build.contract_problems(reached, api_file, copy.contract, dir) {
+				[] => {
+					$problems = $problems.append(ServerOnly.warning!(target, dir, reached))
 				}
-				platform_only = ServerOnly.server_only_modules!(Fs.join([options.rocx, "server", "platform", "main.roc"]), web)
-				server_only = [{ alias: "pf", modules: platform_only }].concat(Build.server_packages!(dir))
-				api_file = Fs.join([target, Build.generated, "Api.roc"])
-				for reached in ServerOnly.server_only_reached!(target, roots, server_only) {
-					match Build.contract_problems(reached, api_file, $contract, dir) {
-						[] => {
-							$problems = $problems.append(ServerOnly.warning!(target, dir, reached))
-						}
-						problems => {
-							$problems = $problems.concat(problems)
-						}
-					}
+				problems => {
+					$problems = $problems.concat(problems)
 				}
 			}
-			None => {}
 		}
-		Ok({ problems: $problems, notes: $notes, written: $written })
+		Ok({ problems: $problems, notes })
 	}
 
 	## A module the browser's copy reaches through Api, the contract, that imports what only the
@@ -778,10 +912,6 @@ Build := [].{
 		pkgs = Build.component_packages!(dir)
 		var $contexts = []
 		var $views = []
-		output = |path| {
-			last = Fs.basename(path)
-			last == "build" or last == "dist"
-		}
 		package_paths = pkgs.join_map(|pkg| pkg.paths)
 		# A module an app can import whose name starts with `Route_`, which only the modules rocx
 		# writes from route files may (D-246): the app's, its packages' components and the modules
@@ -789,7 +919,7 @@ Build := [].{
 		# it is written as a tag (D-254).
 		var $taken = []
 		var $lazy = []
-		for path in Fs.files!(dir, ".rocx", output).concat(package_paths) {
+		for path in Fs.files!(dir, ".rocx", Build.is_output).concat(package_paths) {
 			module_name = Fs.basename(Fs.relative(dir, path).drop_suffix(".rocx"))
 			if module_name.starts_with(Routes.route_prefix) {
 				$taken = $taken.append(path)
@@ -1718,3 +1848,75 @@ Build := [].{
 
 expect Build.openapi_link(["/", "/openapi.json", "/openapi.html"]) == "/openapi.html"
 expect Build.openapi_link(["/openapi.json"]) == "/openapi.json" and Build.openapi_link(["/"]) == ""
+
+# Lowering, in the files' order: a module and the browser's copy for each file that transpiles, a
+# problem for one whose .roc rocx didn't write and for one the transpiler refuses, at its place.
+expect {
+	how = { cwd: "/app", dir: "/app", pkgs: [], contexts: [], views: [], client: Bool.True, dev: Bool.False, release: Bool.False }
+	units = [
+		{ path: "/app/Card.rocx", out: "/app/Card.roc", kind: Own, read: Read("x = 1\n") },
+		{ path: "/app/Taken.rocx", out: "/app/Taken.roc", kind: Own, read: Taken },
+		{ path: "/app/Bad.rocx", out: "/app/Bad.roc", kind: Own, read: Read("x = <main><p>Hi</main>\n") },
+	]
+	made = Build.lowered(units, how)
+	made.modules.map(|each| each.out) == ["/app/Card.roc"]
+		and made.browser.map(|each| each.key) == ["/app/Card.rocx"]
+		and made.problems.map(|problem| (problem.file, problem.at)) == [("/app/Taken.rocx", Whole), ("/app/Bad.rocx", Spot({ line: 1, column: 16 }))]
+}
+
+# The route checks, in the order they are said: the contract's cycles first, a +server that answers
+# nothing at its file, the APIs that are gone after the checks across the route files.
+expect {
+	match Routes.route_table(["+page.rocx", "api/+server.roc"]) {
+		Err(_) => Bool.False
+		Ok(table) => {
+			sources = [{ file: "+page.rocx", defs: Routes.definitions("view! = |_| Html.text(\"Hi\")\n") }, { file: "api/+server.roc", defs: Routes.definitions("x = 1\n") }]
+			cycle = Problem.error("/app/A.roc", Line(1), "a cycle")
+			gone = Problem.error("/app/B.roc", Line(2), "gone")
+			found = { sources, contract: [], cycles: [cycle], jobs: { jobs: [], problems: [] }, actors: { actors: [], problems: [] }, tests: { tests: [], problems: [] }, jobs_package: "", retired: [gone], openapi: None, openapi_package: "" }
+			Build.route_checks("/app", table, [], found) == [cycle, Build.answers_nothing("/app/routes/api/+server.roc"), gone]
+		}
+	}
+}
+
+# A dev build's stories: none in another; in an app with no pages, each a problem at its line.
+expect {
+	story = { file: "Card.rocx", module_path: "Card", component: "Card", name: "Plain", def: "plain", line: 3, tested: Bool.False }
+	Build.placed_stories("/app", [story], Bool.False, Bool.False) == { problems: [], placed: None }
+		and Build.placed_stories("/app", [story], Bool.False, Bool.True).problems == [Problem.error("/app/Card.rocx", Line(3), "the story \"Plain\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx")]
+		and Build.placed_stories("/app", [story], Bool.True, Bool.True).problems == []
+}
+
+# An app of one page: its modules under Generated/, a main.roc of its own in the browser's copy, and
+# no paged root (it has fewer than two pages).
+expect {
+	match Routes.route_table(["+page.rocx"]) {
+		Err(_) => Bool.False
+		Ok(table) => {
+			sources = [{ file: "+page.rocx", defs: Routes.definitions("view! = |_| Html.text(\"Hi\")\n") }]
+			found = { sources, contract: [], cycles: [], jobs: { jobs: [], problems: [] }, actors: { actors: [], problems: [] }, tests: { tests: [], problems: [] }, jobs_package: "", retired: [], openapi: None, openapi_package: "" }
+			made = Build.route_modules({ dir: "/app", table, trees: [], found, placed: None, lowered: Build.nothing_lowered, inputs: { build: "0", migrations: [], tags: [] }, client: Bool.True, dev: Bool.False, render: "" })
+			made.modules.map(|each| each.what) == ["Generated/Routes", "Generated/Paths", "Generated/Styles", "Generated/Root", "Generated/App"]
+				and made.modules.map(|each| each.out).first() == Ok("/app/Generated/Routes.roc")
+				and made.main
+				and made.browser.is_empty()
+				and made.paged.is_empty()
+		}
+	}
+}
+
+# A collection whose frontmatter has a type: its module, given the markdown package; a problem at
+# its folder without it.
+expect {
+	posts = { name: "posts", mod: "Posts", files: ["first.md"], frontmatter: Some("Post") }
+	made = |markdown|
+		Build.content_modules("/app", [posts], markdown).map(
+			|each|
+				match each.text {
+					Ok(_) => (each.out, "")
+					Err(problem) => (problem.file, problem.reason)
+				},
+		)
+	made("markdown") == [("/app/Generated/Content/Posts.roc", "")]
+		and made("") == [("/app/content/posts", "its frontmatter has a type, and the app's header names no markdown package: add markdown: \"…/packages/markdown/main.roc\" to it")]
+}
