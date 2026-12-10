@@ -1,0 +1,3 @@
+# A head element is never on the screen: it takes none of the runtime's handlers of an element's
+# place there (on:viewport, on:inview, on:passing) either.
+x = <Meta name="description" content="Acme" on:inview={seen!} />

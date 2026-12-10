@@ -2605,7 +2605,14 @@ Transpile := [].{
 	## while what renders it is there (`Html.document_head`), rendering nothing where it is.
 	read_head : Cfg, St, Str, List(Part), Bool, U64 -> Try({ st : St, out : Str }, [Rocx(RocxError), Crash(Str)])
 	read_head = |cfg, st, name, attrs, self_closing, start| {
-		if attrs.any(|part| Transpile.is_handler_part(part) and !Transpile.is_line(part)) {
+		# Any handler: the runtime's own of an element's place on the screen (`on:inview`) too, as a head
+		# element is never there.
+		handler = |part|
+			match part {
+				Attr(Handler(_)) => Bool.True
+				_ => Bool.False
+			}
+		if attrs.any(handler) {
 			return Err(Transpile.fail(cfg, "<${name}> is an element in the document's <head>: it takes no handlers", start))
 		}
 		if name == "Style" {

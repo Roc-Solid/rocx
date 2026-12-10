@@ -16673,7 +16673,7 @@ of its value; components' props are read beside it. The corpus didn't change but
 purpose: a row's `<input>` was written whole when a class named `type` or `value`, or code that
 mentions one, read as that attribute (rows/value-at-risk).
 
-**Tested.** `just corpus`: 231 cases (147 refused) and the two apps as recorded, twice over, the
+**Tested.** `just corpus`: 232 cases (148 refused) and the two apps as recorded, twice over, the
 apps from fresh copies each time. Every test/transpile.test.mjs input checked as a case, by a log
 of its `rocx internal` calls against the corpus's: what isn't one is a rename, a module name in an
 id, or the remap tests' own. Each `.error` read for being refused for the reason its case names. The
