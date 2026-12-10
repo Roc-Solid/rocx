@@ -1,0 +1,5 @@
+# A class given with ??= in a file with a <style>: the file's class goes in it, as in class={…}, so
+# the element has one class attribute.
+x = <p class??={c}>a</p>
+
+<style>p { color: red }</style>

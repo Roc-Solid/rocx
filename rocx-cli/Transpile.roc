@@ -2886,8 +2886,9 @@ Transpile := [].{
 								trimmed = Text.trim(text)
 								Quoted(if (trimmed != "") "${trimmed} ${scopes}" else scopes)
 							}
-							# A computed class is the whole attribute, set again when it changes: the file's class goes in it.
-							Braced(b) if scoped and name == "class" and !optional => {
+							# A computed class is the whole attribute, set again when it changes: the file's class goes in it,
+							# with `??=` too (left out while empty, it would be a second class beside the file's).
+							Braced(b) if scoped and name == "class" => {
 								$classed = Bool.True
 								Braced({ ..b, code: "Str.concat(${b.code}, ${Text.roc_string(" ${scopes}")})" })
 							}
