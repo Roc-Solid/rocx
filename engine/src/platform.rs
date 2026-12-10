@@ -17,8 +17,8 @@
 //!   events by `live::heard(id, …)`, a timer by `engine::fired(id)`. A phone posts them from its
 //!   threads to its main thread, which calls them in its pump.
 //!   What the front end knows at once is the exception: the clock, the screen's scroll and focus,
-//!   a kept value, and `ask` (`Browser.ask!`, D-159), which a page's function or a phone's shell
-//!   answers where Roc asks.
+//!   a kept value, `ask` (`Browser.ask!`, D-159), which a page's function or a phone's shell
+//!   answers where Roc asks, and whether a `<Lazy>` part's code is in (`part`, D-254).
 //! - **Borrows.** A method marked "under the borrow" may be called while the engine is borrowed
 //!   (`engine::with`): it must not call into the engine. One marked "outside" is called with the
 //!   engine free, and may read the document (`engine::with`), as a page half reads the page.
@@ -153,6 +153,13 @@ pub trait Platform {
     /// Sends a request; its answer, or why there is none, comes back as `engine::answered(id, …)`.
     /// Under the borrow.
     fn request(&self, request: Request);
+    /// A `<Lazy>` part's code, by the part's name (D-254): whether it is in, as it is wherever the
+    /// app's wasm is one file (a phone's, the default). If it isn't, it is asked for now, and
+    /// whether it came comes back as request `request`'s answer (`engine::answered(request, …)`:
+    /// any answer for in, why for a part that can't be had). Outside the borrow.
+    fn part(&self, _request: u64, _name: &str) -> bool {
+        true
+    }
     /// Opens a stream of events (a GET, `accept: text/event-stream`, its redirects followed): what it
     /// hears comes back as `live::heard(id, …)` until it ends (`Heard::Closed`) or is stopped. Under
     /// the borrow. Only live updates open one (a browser's build without them has none: web/host).

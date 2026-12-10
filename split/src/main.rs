@@ -9,13 +9,15 @@ const USAGE: &str = "\
 rocx-split <module.wasm> --host <host.wasm> --out <dir> [options]
 
 Splits a linked wasm module, its relocations kept (wasm-ld --emit-relocs), into <dir>/app.wasm
-(main), <dir>/chunk-<hash>.wasm and <dir>/pages.txt (line N: page N's chunks).
+(main), <dir>/chunk-<hash>.wasm and <dir>/pages.txt (line N: page N's chunks, then the <Lazy>
+parts it may show with theirs).
 
   --host <host.wasm>   the host's object: its functions stay in main
   --names              each file keeps its functions' names
   --smallest <bytes>   a chunk estimated to compress to less is merged (2048)
-  --most <count>       the most chunks a page loads besides main (3)
-  --report             also writes <dir>/chunks.json: each chunk's pages by name, and its size
+  --most <count>       the most chunks a page loads besides main, and a part (3)
+  --report             also writes <dir>/chunks.json: each chunk's pages and parts by name, and
+                       its size
 ";
 
 struct Args {
@@ -62,15 +64,20 @@ fn args() -> Result<Args, String> {
     }
 }
 
-/// `chunks.json`: what the spike's render check reads (each chunk's pages by name), with sizes.
+/// `chunks.json`: what the spike's render check reads (each chunk's pages by name), with its
+/// parts by name and its size.
 fn chunks_json(split: &Split) -> String {
     let each = split.chunks.iter().map(|chunk| {
-        let names: Vec<String> =
-            chunk.pages.iter().map(|page| format!("{:?}", split.pages[*page].name)).collect();
+        let named = |units: &[usize], of: &[rocx_split::pages::Page]| -> String {
+            let names: Vec<String> =
+                units.iter().map(|unit| format!("{:?}", of[*unit].name)).collect();
+            names.join(", ")
+        };
         format!(
-            " {{ \"chunk\": {:?}, \"pages\": [{}], \"raw\": {} }}",
+            " {{ \"chunk\": {:?}, \"pages\": [{}], \"parts\": [{}], \"raw\": {} }}",
             chunk.name,
-            names.join(", "),
+            named(&chunk.pages, &split.pages),
+            named(&chunk.parts, &split.parts),
             chunk.bytes.len()
         )
     });
@@ -96,8 +103,9 @@ fn run(args: &Args) -> Result<(), String> {
     }
     let kb = |bytes: usize| bytes.div_ceil(1024);
     println!(
-        "split · {} pages, {} chunks, main {} KB",
+        "split · {} pages, {} parts, {} chunks, main {} KB",
         split.pages.len(),
+        split.parts.len(),
         split.chunks.len(),
         kb(split.main.len())
     );

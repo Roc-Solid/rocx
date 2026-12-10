@@ -887,6 +887,15 @@ view! = |_|
 					the failed reads it came from, even ones nothing inside reads), then renders the children again.
 				</li>
 				<li>
+					<strong><code>{"<Lazy>…</Lazy>"}</code></strong> marks a part whose code a built app loads the first
+					time it shows (Solid's <code>lazy</code>): a dialog, a tab, an editor behind a button. Its code waits
+					as a read does, and fails into the nearest <code>{"<Errored>"}</code>, whose retry loads it again.
+					A <code>{"<Loading>"}</code> already showing its children keeps them while it waits, so put the
+					part's own <code>{"<Loading>"}</code> inside what shows it:
+					<code>{"{if (open!()) <Loading fallback={…}><Lazy><Editor /></Lazy></Loading>}"}</code>
+					(<a href={"${Paths.platform_browser}#split"}>what a page loads</a>).
+				</li>
+				<li>
 					<strong>A failure no <code>{"<Errored>"}</code> of yours catches</strong> reaches the app's root one,
 					which rocx writes: the page answers with its error page (<code>+error.rocx</code>), with the
 					endpoint's status for a 4xx refusal, else 500 (<a href={"${Paths.routing}#error"}>where no page
@@ -1407,6 +1416,7 @@ view! = |_|
 						<li>Navigating without a load: links, <code>navigate!</code>, back and forward, the query in place, prefetch, <code>use_before_leave!</code></li>
 						<li>Sound files (<code>Audio.play!</code>) and the page's own functions (<code>Browser.call!</code>)</li>
 						<li>A page loads its own code: a release's wasm is cut by page, with nothing to write for it</li>
+						<li>A heavy part loads its code when it first shows: <code>{"<Lazy><Editor /></Lazy>"}</code></li>
 					</ul>
 				</div>
 				<div class="roadmap-later">
@@ -1417,7 +1427,6 @@ view! = |_|
 						<li>Finer reads within a row (a changed item reruns all its row's holes)</li>
 						<li>A dev warning for a value read once in a helper function or at a <code>.map</code> row's top</li>
 						<li>Dragging by keyboard (offer another way, as the planner's menus do)</li>
-						<li>Loading part of a page later (a <code>{"<Lazy>"}</code>): the wasm is cut between pages, not inside one</li>
 					</ul>
 				</div>
 			</div>

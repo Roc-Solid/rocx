@@ -142,6 +142,13 @@ Host := [].{
 	## (`{"status":…,"body":…}`); aborts the caller until it is in, fails it if there is none.
 	fetch! : Str, Str, Str, Str => Str
 
+	## A `<Lazy>` part, by its name (`Html.lazy`, D-254), before its code runs: returns once the
+	## part's code is in. In a browser whose wasm is split, that is once the chunks the document
+	## names for it are loaded (they are asked for now, and the caller waits as a read does); it
+	## fails the caller if they can't be had. On a phone, in a wasm of one file and on the server
+	## (which notes the part, for the document's bootstrap), at once.
+	part! : Str => {}
+
 	## In the browser: listens to the events at a URL. The handler runs for each, `event_value!` its
 	## data (`{"Event":"…"}`), then once more at the end (`"Ended"`, or `{"Failed":"…"}`). Started
 	## in an owner (a component, a computation, an effect's apply), it stops when that owner is

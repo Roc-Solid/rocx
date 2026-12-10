@@ -652,8 +652,8 @@ fn a_plan_that_would_leave_a_page_short_fails_its_proof() {
     };
     let (run, own0, page0, page1) =
         (function("run"), function("own0"), function("page0"), function("page1"));
-    let good = || plan(&module, &graph, &pages, exact().rules);
-    assert_eq!(prove(&graph, &pages, &good()), Ok(()));
+    let good = || plan(&module, &graph, &pages, &[], exact().rules);
+    assert_eq!(prove(&graph, &pages, &[], &good()), Ok(()));
     let chunk_of = |node: usize| match good().home[node] {
         Home::Chunk(chunk) => chunk,
         Home::Main => panic!("in main"),
@@ -662,27 +662,27 @@ fn a_plan_that_would_leave_a_page_short_fails_its_proof() {
     // A root moved out of main.
     let mut bad = good();
     bad.home[run] = Home::Chunk(0);
-    assert_eq!(prove(&graph, &pages, &bad), Err(Flaw::Root { node: run as u32 }));
+    assert_eq!(prove(&graph, &pages, &[], &bad), Err(Flaw::Root { node: run as u32 }));
     // A page's entry said to be another page's.
     let mut bad = good();
     bad.reach[page0] = bad.reach[page1];
-    assert_eq!(prove(&graph, &pages, &bad), Err(Flaw::Entry { page: 0, node: page0 as u32 }));
+    assert_eq!(prove(&graph, &pages, &[], &bad), Err(Flaw::Entry { page: 0, node: page0 as u32 }));
     // What page 0 calls, given to page 1 alone.
     let mut bad = good();
     bad.reach[own0] = bad.reach[page1];
     bad.home[own0] = bad.home[page1];
     assert_eq!(
-        prove(&graph, &pages, &bad),
+        prove(&graph, &pages, &[], &bad),
         Err(Flaw::Reference { from: page0 as u32, to: own0 as u32 })
     );
     // The same, said honestly but put in the wrong file.
     let mut bad = good();
     bad.home[own0] = Home::Chunk(chunk_of(page1));
-    assert_eq!(prove(&graph, &pages, &bad), Err(Flaw::Home { node: own0 as u32 }));
+    assert_eq!(prove(&graph, &pages, &[], &bad), Err(Flaw::Home { node: own0 as u32 }));
     // A chunk that one of its pages no longer loads.
     let mut bad = good();
     bad.chunks.swap(0, 1);
-    assert!(matches!(prove(&graph, &pages, &bad), Err(Flaw::Home { .. })));
+    assert!(matches!(prove(&graph, &pages, &[], &bad), Err(Flaw::Home { .. })));
 }
 
 /// An app of `pages` pages and one function for each of `shared` (the pages that call it, and

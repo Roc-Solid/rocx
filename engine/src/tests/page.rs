@@ -63,6 +63,13 @@ pub struct Recorder {
     files: RefCell<Vec<(String, Picked)>>,
     /// What a server's render reads (`Platform::read`): each URL's status and body.
     reads: Vec<(String, u16, String)>,
+    /// Whether the app's wasm is split (D-254): a `<Lazy>` part's code is in once the test says so
+    /// (`Page::part_in`), else at once.
+    split: bool,
+    /// The parts whose code is in.
+    parts_in: RefCell<Vec<String>>,
+    /// The parts whose code was asked for and isn't in: each its request and name.
+    parts_asked: RefCell<Vec<(u64, String)>>,
 }
 
 impl Platform for Recorder {
@@ -106,6 +113,13 @@ impl Platform for Recorder {
     fn file(&self, url: &str) -> Option<Picked> {
         let files = self.files.borrow();
         files.iter().find(|(each, _)| each == url).map(|(_, picked)| picked.clone())
+    }
+    fn part(&self, request: u64, name: &str) -> bool {
+        if !self.split || self.parts_in.borrow().iter().any(|part| part == name) {
+            return true;
+        }
+        self.parts_asked.borrow_mut().push((request, name.to_string()));
+        false
     }
     fn read(&self, url: &str) -> Result<crate::platform::Read, String> {
         let found = self.reads.iter().find(|(each, _, _)| each == url);
@@ -289,6 +303,13 @@ impl Page {
         Page::start(Rc::new(app), true)
     }
 
+    /// `Page::browser`, its wasm split (D-226, D-254): a `<Lazy>` part's code is asked for when the
+    /// part first renders, and in once the test says so (`part_in`).
+    pub fn split(app: impl Fn() -> Html + 'static) -> Page {
+        let platform = Recorder { browser: true, split: true, ..Recorder::default() };
+        Page::begin(Rc::new(app), platform, false, Vec::new(), Turn::take())
+    }
+
     /// The server's render of `app` (its reads answered by `reads`: each URL's status and body), and
     /// the page a browser makes of it (web/host's `rocx_start` with `claim`): its first render's
     /// nodes the server's, with the answers its document carries, its effects held until
@@ -318,8 +339,26 @@ impl Page {
             .recorded
             .iter()
             .map(|[name, input, answer]| (format!("{name}\n{input}"), answer.clone()));
-        let page = Page::begin(app, true, true, answers.collect(), turn);
+        let platform = Recorder { browser: true, ..Recorder::default() };
+        let page = Page::begin(app, platform, true, answers.collect(), turn);
         (page, made.markup)
+    }
+
+    /// The server's render of `app` alone: its markup and what it noted (`server::Made`).
+    #[cfg(feature = "render")]
+    pub fn served(app: impl Fn() -> Html + 'static) -> crate::server::Made {
+        let _turn = Turn::take();
+        let app: Rc<dyn Fn() -> Html> = Rc::new(app);
+        app::start(app.clone());
+        let page_box = app::page_box(app);
+        let rendered =
+            crate::server::render_markup(Rc::new(Recorder::default()), "/".into(), page_box, None);
+        crate::roc::release(page_box);
+        match rendered {
+            Ok(Ok(made)) => made,
+            Ok(Err(_)) => panic!("the server's render redirected"),
+            Err(why) => panic!("the server's render stopped: {why}"),
+        }
     }
 
     /// The document as the server writes it, by the server's own writer (`server::write`): escaped,
@@ -347,7 +386,20 @@ impl Page {
         Page::with(app, true)
     }
 
+    /// `Page::split`, as `phone_with`.
+    pub fn split_with<T: Copy + 'static>(app: impl Fn() -> (Html, T) + 'static) -> (Page, T) {
+        let platform = Recorder { browser: true, split: true, ..Recorder::default() };
+        Page::with_on(app, platform)
+    }
+
     fn with<T: Copy + 'static>(app: impl Fn() -> (Html, T) + 'static, browser: bool) -> (Page, T) {
+        Page::with_on(app, Recorder { browser, ..Recorder::default() })
+    }
+
+    fn with_on<T: Copy + 'static>(
+        app: impl Fn() -> (Html, T) + 'static,
+        platform: Recorder,
+    ) -> (Page, T) {
         let given = Rc::new(Cell::new(None));
         let app = {
             let given = given.clone();
@@ -357,7 +409,7 @@ impl Page {
                 markup
             }
         };
-        let page = Page::start(Rc::new(app), browser);
+        let page = Page::begin(Rc::new(app), platform, false, Vec::new(), Turn::take());
         let Some(handles) = given.get() else {
             panic!("the app wasn't mounted: {:?}", page.logs(Level::Debug))
         };
@@ -365,20 +417,21 @@ impl Page {
     }
 
     fn start(app: Rc<dyn Fn() -> Html>, browser: bool) -> Page {
-        Page::begin(app, browser, false, Vec::new(), Turn::take())
+        let platform = Recorder { browser, ..Recorder::default() };
+        Page::begin(app, platform, false, Vec::new(), Turn::take())
     }
 
-    /// The page made, its engine started at `/` (web/host's `rocx_start`, rocx-native's `start`):
-    /// `answers`, a document's answers to the reads the server made for it.
+    /// The page made on `platform`, its engine started at `/` (web/host's `rocx_start`,
+    /// rocx-native's `start`): `answers`, a document's answers to the reads the server made for it.
     fn begin(
         app: Rc<dyn Fn() -> Html>,
-        browser: bool,
+        platform: Recorder,
         claim: bool,
         answers: Vec<(String, String)>,
         turn: Turn,
     ) -> Page {
         app::start(app);
-        let platform = Rc::new(Recorder { browser, ..Recorder::default() });
+        let platform = Rc::new(platform);
         engine::init(platform.clone(), String::new(), "/".into());
         engine::with(|engine| {
             engine.holding_effects = claim;
@@ -492,6 +545,43 @@ impl Page {
         };
         engine::answered(request.id, Ok(answer));
         self.pump();
+    }
+
+    /// The `<Lazy>` parts whose code was asked for and isn't in yet (D-254), in the order asked.
+    pub fn parts(&self) -> Vec<String> {
+        self.platform.parts_asked.borrow().iter().map(|(_, name)| name.clone()).collect()
+    }
+
+    /// Part `name`'s code in, as a browser's page says once its chunks are (`rocx_answered`).
+    pub fn part_in(&self, name: &str) {
+        self.platform.parts_in.borrow_mut().push(name.to_string());
+        for request in self.part_asked(name) {
+            let answer = Answered {
+                status: 200,
+                headers: Vec::new(),
+                body: String::new(),
+                url: String::new(),
+                redirected: false,
+            };
+            engine::answered(request, Ok(answer));
+        }
+        self.pump();
+    }
+
+    /// Part `name`'s code couldn't be had, with `why` (`rocx_failed`).
+    pub fn part_failed(&self, name: &str, why: &str) {
+        for request in self.part_asked(name) {
+            engine::answered(request, Err(why.to_string()));
+        }
+        self.pump();
+    }
+
+    /// The requests for part `name`'s code, no longer waiting.
+    fn part_asked(&self, name: &str) -> Vec<u64> {
+        let mut asked = self.platform.parts_asked.borrow_mut();
+        let requests = asked.iter().filter(|(_, part)| part == name).map(|(id, _)| *id).collect();
+        asked.retain(|(_, part)| part != name);
+        requests
     }
 
     /// The timers running: each one's id, time and whether it repeats.

@@ -14785,7 +14785,8 @@ rocx-cli/Release.roc's `expect`s: which names compress.
 ## D-226 An app's browser wasm is split by page
 
 **Status.** Changed by D-228 (2026-12-07: a page's `<head>` preloads the chunks it loads, with
-`app.wasm`) and D-253 (2026-12-10: a document that names no page says `data-chunks=""`).
+`app.wasm`), D-253 (2026-12-10: a document that names no page says `data-chunks=""`) and D-254
+(2026-12-10: a `<Lazy>` part is a unit of loading too, its code loaded when it first renders).
 
 The maintainer asked for this to be built, and set its frame: the box in the generated root, the
 split and rocx's own splitter land together, from one branch; what is split is the specialized
@@ -15267,7 +15268,7 @@ run over each.
   141.0 against 102.4. A third more to download, and about 200 MB more on disk (1,066 MB for a
   Mac's install, where it was 867).
 
-**Not in it.** Splitting inside a page (`<Lazy>`). Layouts as separate downloads. Chunks named in
+**Not in it.** Splitting inside a page (`<Lazy>`, since D-254). Layouts as separate downloads. Chunks named in
 the document's `<head>` for the browser to fetch before start.js runs. Option (c) of the page's
 start, the last 4 bytes a page. Binaryen over the pieces. Each is in TODO.md.
 
@@ -17252,3 +17253,171 @@ to the tree's root in place, back and forward; the app's error page into a tree,
 loads, as D-226 has it.
 
 **Reversible.** Yes: one arm of `Chunks::of`.
+
+## D-254 `<Lazy>`: a part of a page whose code loads when it first renders
+
+**Status.** Current (2026-12-10).
+
+**Context.** D-226 cuts an app's browser wasm by page, and left splitting inside a page out ("Not
+in it"). A page that may show a heavy part loads the part's code before any of the page runs, even
+where the part shows only after a click (a dialog, a tab, an editor behind a button). The
+splitter's pieces, proof and loader serve as they are: what is new is the entry (how an app marks
+the part, and how the splitter finds it), what the page shows meanwhile, and what a part the
+server rendered does as the page hydrates.
+
+SolidJS 2.0's `lazy(() => import("./Heavy"))` makes a component whose module is imported on its
+first render (or earlier, by its `preload()`). While the import is on the way it waits as a read
+does, through the nearest `<Loading>`; an import that fails goes to the nearest `<Errored>`, whose
+retry imports again (a failed load isn't kept). The server renders it fully, and the browser
+preloads the module before it hydrates, so hydration finds it at once.
+
+**Options.**
+
+*How an app marks the part.*
+
+```rocx
+# (a) An element around the part. The transpiler boxes what is inside, as it treats <NoHydration>.
+<Loading fallback={<p>Loading the editor…</p>}>
+	<Lazy>
+		<Editor source={source!} />
+	</Lazy>
+</Loading>
+
+# (b) Solid's shape, at the import: every <Editor> in this file is lazy. Roc's imports are static,
+#     so the transpiler would rewrite an import line that isn't Roc.
+import lazy ../Ui/Editor
+
+# (c) A kind of component file: every use of it, anywhere, is lazy.
+#     Ui/Editor.lazy.rocx
+
+# (d) A function the app calls, boxing the part itself.
+{Html.lazy(Box.box(|| <Editor source={source!} />))}
+```
+
+*What shows meanwhile.*
+
+```rocx
+# (a) The nearest <Loading>'s fallback, as for a read that waits (Solid's lazy).
+# (b) A fallback of its own: a second way to say "meanwhile".
+<Lazy fallback={<p>Loading the editor…</p>}><Editor source={source!} /></Lazy>
+```
+
+*What a part the server rendered does as the page hydrates.* The server renders a part fully, as
+it renders everything (its program isn't split).
+
+- (a) Solid's: the part's chunks are named with the page's and loaded before the page hydrates.
+  Nothing new in the engine's hydration; a part the first render shows saves nothing.
+- (b) The page hydrates without waiting for the part. Its chunks are asked for at once, beside
+  main's; until they are in, the part is the server's HTML, kept as it is and inert (as a
+  `<NoHydration>` region is), and then the engine renders it and claims those nodes, as hydrating
+  does. React 18's selective hydration does this. It needs a held range in the engine, a claim of
+  part of the page later, the document's answers kept until then, and effects held for it.
+- (c) As (b), but the chunks are asked for only when the part comes near the screen or is touched.
+
+**Choice.** Marking (a), meanwhile (a), hydrating (a): the maintainer's choice.
+
+- `<Lazy>` marks the part where it is used, and what it holds is the part: a component or any
+  markup. What the part's code is follows from what it reaches, as a page's does: what the page
+  reaches otherwise stays the page's.
+- It waits through `<Loading>`, as Solid's lazy does, and fails through `<Errored>`: one way to say
+  "meanwhile", one way to catch a failure.
+- Hydrating (a) is Solid's, needs no new hydration in the engine, and pays where lazy parts
+  usually are: in what the first render doesn't show. (b) and (c) are in TODO.md, and can follow
+  without an app changing a line.
+
+Where this diverges from Solid, Roc forces it: the mark is an element at the use, not a wrapper of a
+dynamic import, which Roc doesn't have.
+
+**How it works.**
+
+- **The transpiler** writes `<Lazy>…</Lazy>` as `Html.lazy(id, Box.box(|| { mark: "rocx:lazy part
+  <id>", children: […] }))`. The box is what the compiler erases (D-226), so the part's code is
+  reached through its slot alone. `id` is the part's name in the app, eight hex digits (the FNV-1a
+  hash of its module and its place there). `mark` is a string nothing reads: it is how the splitter
+  finds the box's function. The transpiler refuses `<Lazy>` with attributes, and inside a
+  `<NoHydration>` (only the server renders it, so it has no code in the browser to load).
+- **The splitter** finds each part by its mark (`split/src/pages.rs`, `parts`): the one function
+  that refers to the mark's string, which nothing calls and the roots don't hold, reached only
+  through callables that hold just its slot. Those are the part's entries. A mark not of that
+  shape (a box the optimizer took apart, say) is left: its code loads with its page, and the report
+  counts it (`parts_left`). A part is a unit of loading, as a page is:
+  - Each node belongs to the set of units that reach it. A page's reach stops at main and at the
+    parts' entries, a part's at main and at other parts' entries.
+  - A page shows the parts its code refers to, those main's code does, and those its shown parts
+    do (`Plan::shows`). What every page that shows a part reaches is in whenever the part shows, so
+    the part is taken out of that node's set: the code is its pages'.
+  - The same merges then make chunks (a part loads at most three), counting pages alone for what
+    joins main: a part loads on demand.
+  - The proof's rules hold for parts as for pages: a reference points at what the same units may
+    use, a part counting as one where every page that shows it does (what those pages load is in
+    whenever it shows). A reference to a part's entry is a way in only where every page that may
+    run the code holding it shows the part.
+  - A page's line of the manifest names its chunks, then a `|` and each part it may show with
+    that part's chunks: `chunk-a | 3fa2b91c:chunk-b,chunk-c`.
+- **The platform.** `Html.lazy` is an `if`'s part whose case asks the engine for the part
+  (`Host.part!`, `engine::lazy_part`) and then calls the box. On the server, on a phone and in a
+  browser whose wasm is one file (`rocx dev`, a one-page app), the part is there at once (the server
+  notes it, for the document). In a split build the engine asks the page (`Platform::part`,
+  engine.js's `partIn`): the part is in at once if its chunks are, and otherwise they are fetched
+  now and the part waits as a read waits, its answer coming back as a request's. That is web/host's
+  `lazy` feature, which a release turns on where the app writes `<Lazy>` (D-087's way): an app
+  without a part has none of it.
+- **The server** writes on the bootstrap the parts the page may show, with their chunks
+  (`data-parts`), and adds the chunks of the parts it rendered to the page's own (`data-chunks`),
+  so start.js has them in before the page hydrates. A navigation's document says the same, and its
+  chunks are in before the page is committed.
+- **A chunk that can't be had** (tried twice, as a page's) fails the part: the nearest `<Errored>`
+  shows `Failed(why)`, naming the part, and its retry asks for the chunks again.
+- **`<Loading>` shows its fallback only as it first renders**, as Solid 2.0's does: one already
+  showing its children keeps them while a part inside waits. A part shown later, on a click, wants
+  its `<Loading>` inside what shows it, and the docs say so.
+
+**API.**
+
+```rocx
+{if (editing!())
+	<Loading fallback={<p>Loading the editor…</p>}>
+		<Lazy><Editor source={source!} /></Lazy>
+	</Loading>}
+```
+
+- `<Lazy>…</Lazy>` takes no attributes.
+- For generated code: `Html.lazy : Str, Box(() => Lazy) -> Html`, `Lazy : { mark : Str, children :
+  List(Html) }`, `Host.part! : Str => {}`.
+- The bootstrap's `data-parts`, the manifest's parts, and `rocx build`'s line: `split · 6 pages, 1
+  <Lazy> part, 3 chunks, main 590 KB`.
+
+**Measured** (2026-12-10, each app's wasm as `rocx build` makes it, brotli at 11).
+
+- **The docs site has no part shown on demand** that is heavy: its demos, charts and games show as
+  their pages render, and the playground's editor is the page. (The docs' examples could open in
+  the playground's editor on a click, a `<Lazy>` part then: a feature of its own, in TODO.md.) So
+  the test apps show it.
+- **test/static's app** (6 pages): `/about` opens a logbook, 30 paragraphs, on a click. Its first
+  load is 9.9 KB less (621.0 to 611.1 KB raw, 163.1 to 161.7 KB with brotli), and the logbook's
+  chunk, 14.6 KB (3.9 with brotli), comes on the click. Main is 3.9 KB more (0.9 with brotli) on
+  every page: the part's code in the engine and the platform, which an app without `<Lazy>` doesn't
+  have.
+- **web/test/nav's app** (12 pages): the parts page shows a tally as it renders and a sheet (15 KB)
+  on a click. Its first load is 12.3 KB more (954.0 to 966.3 KB raw), not less: what the page
+  keeps of its own is small now, and the merges, greedy as D-226 made them, then put other pages'
+  small pieces elsewhere (into main, and a chunk three pages load). Summed over its twelve pages,
+  the first loads are 1.2% more (3088 to 3126 KB with brotli). A part saves what it holds beyond
+  what the merges move: little, for a part of a few kilobytes.
+
+**Not in it.** A part loaded ahead of its first render (Solid's `preload()`). Hydrating (b) and
+(c). A one-page app's parts: its wasm is one file (D-226), so a part renders at once, as under
+`rocx dev` and on a phone.
+
+**Reversible.** Yes: without the splitter's parts, `<Lazy>` renders its part at once, everywhere.
+
+**Tests.** split/'s cargo tests (`split/tests/parts.rs`) of modules with parts: a part's own code
+in its own chunk, code a part shares with a page, a page showing the parts its parts show, a mark
+of another shape left, a plan whose page doesn't show the part it opens failing its proof, and code
+every showing page reaches staying the pages'. The engine's cargo tests (`engine/src/tests/lazy.rs`)
+of a part that waits, arrives, fails and is retried. web/test/navigation.test.mjs, in both engines
+and on each root: a part the server rendered hydrates with the page and works, one shown on a click
+shows its `<Loading>`'s fallback and then works, and, split, a chunk that can't be had fails into
+the `<Errored>`, whose retry loads it, and a navigation in place reads the next page's parts. The
+render check renders each page with its parts' chunks. test/static's copy loads the logbook's chunk
+on a click, and test/transpile's tests check what `<Lazy>` is written as and what it refuses.

@@ -42,9 +42,16 @@ pub enum Op {
 }
 
 pub const ADD: u8 = 0x6a;
+pub const DROP: u8 = 0x1a;
 /// `i32.load` and `i32.store` of four aligned bytes at no offset.
 pub const LOAD: [u8; 3] = [0x28, 2, 0];
 pub const STORE: [u8; 3] = [0x36, 2, 0];
+
+/// What code runs to show a part (`Fixture::part`): the slot in its callable, called through the
+/// table, as `Html.lazy` opens its box once the part's code is in.
+pub fn open(callable: usize) -> Vec<Op> {
+    vec![Op::Addr(callable, 0), Op::Raw(LOAD.to_vec()), Op::Indirect(NO_ARGS)]
+}
 
 /// One piece of a data object.
 pub enum Datum {
@@ -259,6 +266,18 @@ impl Fixture {
             ));
         }
         self.object(&format!("tree list {first}"), items);
+    }
+
+    /// A `<Lazy>` part (D-254), as rocx writes one: a function that names the part's marker and
+    /// then runs `ops`, and a static callable that holds its slot, which code that shows the part
+    /// opens (`open`). Answers the callable.
+    pub fn part(&mut self, name: &str, ops: Vec<Op>) -> usize {
+        let text = format!("{}{name}", pages::PART_MARKER);
+        let marker = self.object(&format!("part marker {name}"), vec![Datum::Bytes(text.into())]);
+        let mut body = vec![Op::Addr(marker, 0), Op::Raw(vec![DROP])];
+        body.extend(ops);
+        let function = self.function(&format!("part {name}"), NO_ARGS, body);
+        self.object(&format!("part callable {name}"), vec![Datum::Slot(function)])
     }
 
     /// The module, and the host's object (its functions' names in a symbol table).
@@ -549,7 +568,8 @@ pub fn written(split: &Split, title: &str) -> PathBuf {
 
 /// What `script` prints, run in Node on a split's files. The script has `main` (a function that
 /// instantiates main with the `env` it is given and answers the instance), `load(instance, name)`
-/// (instantiates a chunk over main's exports), `pages` (each page's chunks, from the manifest) and
+/// (instantiates a chunk over main's exports), `pages` (each page's chunks, from the manifest),
+/// `parts` (for each page, the chunks of each part it may show, by the part's name) and
 /// `traps(act)` (whether calling `act` traps).
 pub fn run(split: &Split, title: &str, script: &str) -> String {
     let dir = written(split, title);
@@ -559,7 +579,9 @@ const dir = process.argv[1];
 const compiled = (name) => new WebAssembly.Module(fs.readFileSync(path.join(dir, name)));
 const main = (env = {}) => new WebAssembly.Instance(compiled("app.wasm"), { env });
 const load = (instance, name) => new WebAssembly.Instance(compiled(name + ".wasm"), { main: instance.exports });
-const pages = fs.readFileSync(path.join(dir, "pages.txt"), "utf8").split("\n").slice(0, -1).map((line) => line.split(" ").filter(Boolean));
+const lines = fs.readFileSync(path.join(dir, "pages.txt"), "utf8").split("\n").slice(0, -1);
+const pages = lines.map((line) => line.split("|")[0].split(" ").filter(Boolean));
+const parts = lines.map((line) => Object.fromEntries((line.split("|")[1] ?? "").split(" ").filter(Boolean).map((part) => [part.split(":")[0], part.split(":")[1].split(",")])));
 const traps = (act) => { try { act(); return false; } catch (error) { return error instanceof WebAssembly.RuntimeError; } };
 for (const file of fs.readdirSync(dir)) if (file.endsWith(".wasm")) compiled(file);
 "#;

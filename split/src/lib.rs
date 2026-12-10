@@ -1,19 +1,22 @@
 //! rocx-split: an app's browser wasm cut into a main file and a chunk for each set of pages
-//! (D-226). The planner and the splitter together, reading and writing wasm with code of its own.
+//! (D-226) and `<Lazy>` parts (D-254). The planner and the splitter together, reading and writing
+//! wasm with code of its own.
 //!
 //! In: one linked module with its relocations kept (wasm-ld's `--emit-relocs`: the `linking` and
 //! `reloc.*` sections), the host's object (its functions are never moved), and a way to find the
-//! app's pages in the module (`pages::listed` for a build of rocx's). Out (`Split`): main, the
-//! chunks named by their content, and the manifest, line N of which is page N's chunks.
+//! app's pages in the module (`pages::listed` for a build of rocx's); its parts are found by their
+//! markers (`pages::parts`). Out (`Split`): main, the chunks named by their content, and the
+//! manifest, line N of which is page N's chunks and the parts it may show with theirs.
 //!
 //! The steps, each a module:
 //!
 //! - `wasm`: the module read, as far as the splitter needs it. No instruction decoder: what a
 //!   function refers to is in fields that relocations point at.
 //! - `graph`: what refers to what, from the relocations.
-//! - `pages`: each page's entries.
+//! - `pages`: each page's entries, and each part's.
 //! - `plan`: which file each function and data object goes to.
-//! - `proof`: that no page can come to something it hasn't loaded. A plan that fails is an error.
+//! - `proof`: that no page or part can come to something it hasn't loaded. A plan that fails is
+//!   an error.
 //! - `emit`: the files written.
 //!
 //! The same input gives the same bytes: nothing here depends on a hash map's order, the time, or
@@ -100,6 +103,8 @@ pub struct Chunk {
     pub bytes: Vec<u8>,
     /// The pages that load it, by number.
     pub pages: Vec<usize>,
+    /// The parts that load it as they first show, by their number in `Split::parts`.
+    pub parts: Vec<usize>,
 }
 
 /// A module, split.
@@ -109,6 +114,10 @@ pub struct Split {
     pub chunks: Vec<Chunk>,
     /// The app's pages, in the manifest's order.
     pub pages: Vec<pages::Page>,
+    /// The app's `<Lazy>` parts, in the order of their names.
+    pub parts: Vec<pages::Page>,
+    /// Each page's parts, by number: the ones it may show.
+    pub shows: Vec<Vec<usize>>,
     pub report: Report,
 }
 
@@ -122,25 +131,48 @@ pub struct Report {
     /// Relocations between chunks that D-226's rule, said of whole chunks, would refuse
     /// (`proof::loose`).
     pub loose: usize,
+    /// `<Lazy>` markers that named no part (`pages::Parts::left`): their code loads with the code
+    /// around them.
+    pub parts_left: usize,
 }
 
 impl Split {
-    /// The manifest, `pages.txt`: line N is page N's chunks, their names with a space between; an
-    /// empty line for a page that loads main alone.
+    /// The manifest, `pages.txt`: line N is page N's chunks, their names with a space between (an
+    /// empty line for a page that loads main alone); then, where the page may show a `<Lazy>` part
+    /// that has chunks of its own, `|` and each such part's name and chunks, with a space between:
+    /// `chunk-a chunk-b | 3fa2b91c:chunk-c,chunk-d`.
     pub fn manifest(&self) -> String {
         let mut out = String::new();
         for page in 0..self.pages.len() {
-            // Two chunks of the same bytes are one file, named once.
-            let mut names: Vec<&str> = Vec::new();
-            for chunk in self.chunks.iter().filter(|chunk| chunk.pages.contains(&page)) {
-                if !names.contains(&chunk.name.as_str()) {
-                    names.push(&chunk.name);
-                }
+            let mut line = self.chunk_names(|chunk| chunk.pages.contains(&page)).join(" ");
+            let parts: Vec<String> = self.shows[page]
+                .iter()
+                .filter_map(|part| {
+                    let names = self.chunk_names(|chunk| chunk.parts.contains(part));
+                    let name = &self.parts[*part].name;
+                    (!names.is_empty()).then(|| format!("{name}:{}", names.join(",")))
+                })
+                .collect();
+            if !parts.is_empty() {
+                line.push_str(if line.is_empty() { "| " } else { " | " });
+                line.push_str(&parts.join(" "));
             }
-            out.push_str(&names.join(" "));
+            out.push_str(&line);
             out.push('\n');
         }
         out
+    }
+
+    /// The names of the chunks `wanted`, in order. Two chunks of the same bytes are one file,
+    /// named once.
+    fn chunk_names(&self, wanted: impl Fn(&Chunk) -> bool) -> Vec<&str> {
+        let mut names: Vec<&str> = Vec::new();
+        for chunk in self.chunks.iter().filter(|chunk| wanted(chunk)) {
+            if !names.contains(&chunk.name.as_str()) {
+                names.push(&chunk.name);
+            }
+        }
+        names
     }
 
     /// Every file to write beside start.js: its name and its bytes.
@@ -173,24 +205,27 @@ pub fn split(
     let host: BTreeSet<&str> = wasm::defined_functions(host)?.into_iter().collect();
     let graph = graph::Graph::of(&module, &host)?;
     let pages = find(&module, &graph)?;
-    let plan = plan::plan(&module, &graph, &pages, options.rules);
-    proof::prove(&graph, &pages, &plan).map_err(Error::Proof)?;
+    let parts = pages::parts(&module, &graph);
+    let plan = plan::plan(&module, &graph, &pages, &parts.found, options.rules);
+    proof::prove(&graph, &pages, &parts.found, &plan).map_err(Error::Proof)?;
     let files = emit::emit(&module, &graph, &plan, options.names)?;
     let report = Report {
         fields: graph.fields,
         plan: plan.counts,
         emit: files.counts,
         loose: proof::loose(&graph, &plan),
+        parts_left: parts.left,
     };
     let chunks = files
         .chunks
         .into_iter()
         .zip(&plan.chunks)
-        .map(|(bytes, pages)| Chunk {
+        .map(|(bytes, units)| Chunk {
             name: format!("chunk-{:016x}", hash(&bytes)),
             bytes,
-            pages: pages.pages().collect(),
+            pages: units.units().filter(|unit| *unit < plan.pages).collect(),
+            parts: units.units().filter_map(|unit| unit.checked_sub(plan.pages)).collect(),
         })
         .collect();
-    Ok(Split { main: files.main, chunks, pages, report })
+    Ok(Split { main: files.main, chunks, pages, parts: parts.found, shows: plan.shows, report })
 }

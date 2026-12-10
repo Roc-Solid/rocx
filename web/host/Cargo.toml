@@ -23,7 +23,7 @@ rocx-memory = { path = "../memory" }
 # The engine's features (engine/Cargo.toml's): all of them unless rocx build asks for fewer, those
 # the app's code uses (`--no-default-features --features …`, rocx-cli/Hosts.roc's `web_host!`).
 default = ["full", "messages"]
-full = ["live", "nav", "motion", "drag", "point", "frames", "forms", "files", "templates"]
+full = ["live", "nav", "motion", "drag", "point", "frames", "forms", "files", "templates", "lazy"]
 live = ["rocx-engine/live"]
 nav = ["rocx-engine/nav"]
 motion = ["rocx-engine/motion"]
@@ -33,6 +33,9 @@ frames = ["rocx-engine/frames"]
 forms = ["rocx-engine/forms"]
 files = ["rocx-engine/files"]
 templates = ["rocx-engine/templates"]
+# `<Lazy>`'s parts (D-254): whether a part's code is in, asked of the page, which loads its chunks
+# where the app's wasm is split. The host's alone: without it, a part is in at once.
+lazy = []
 # A panic's message and where it happened, on the console (the panic handler's): in the default host
 # (`rocx dev`'s, the tests'), not in an app's release build.
 messages = []

@@ -664,6 +664,27 @@ Html :: [
 	component : (() => Html) -> Html
 	component = |run!| Component(run!)
 
+	## A `<Lazy>` part (D-254), which rocx writes as `Html.lazy(name, Box.box(|| { mark: …, children:
+	## […] }))`: `name` is the part's name in the app (eight hex digits), and the box is what the
+	## compiler erases, so the part's code is reached through it alone and a browser's split wasm
+	## holds it in chunks of its own (`rocx build`). It is an `if`'s part whose case is the part's
+	## code (`Host.part!`): made once its code is in, and until then waiting as a read does, the
+	## nearest `<Loading>` showing its fallback; a chunk that can't be had fails it into the nearest
+	## `<Errored>`. A case that didn't wait is static, so the server writes no comments around it.
+	lazy : Str, Box(() => Lazy) -> Html
+	lazy = |name, boxed|
+		Branched(
+			|| {
+				Host.part!(name)
+				Ok(name)
+			},
+			|| Fragment(Box.unbox(boxed)().children),
+		)
+
+	## What a `<Lazy>` part's box answers: what is inside, and a text nothing reads,
+	## `rocx:lazy part <name>`, by which the split finds the box's function (`split/`'s `parts`).
+	Lazy : { mark : Str, children : List(Html) }
+
 	## What the dev bar's provider gives each component with variants (D-209): which variant to show
 	## (0 for the default), and where to say that the component is on the page and is gone again.
 	## Variants.root! provides it, under the name `Variants.context`.

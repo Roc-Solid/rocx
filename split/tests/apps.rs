@@ -56,10 +56,15 @@ fn real_apps_split() {
             "{}: a page loads main and at most three chunks",
             app.display()
         );
+        let most = (0..bare.parts.len())
+            .map(|part| bare.chunks.iter().filter(|chunk| chunk.parts.contains(&part)).count());
+        assert!(most.max().unwrap_or(0) <= 3, "{}: a part loads at most three", app.display());
         eprintln!(
-            "{}: {} pages, {} chunks, main {} bytes, {} fields",
+            "{}: {} pages, {} parts ({} markers left), {} chunks, main {} bytes, {} fields",
             app.display(),
             bare.pages.len(),
+            bare.parts.len(),
+            bare.report.parts_left,
             bare.chunks.len(),
             bare.main.len(),
             bare.report.fields
@@ -72,7 +77,7 @@ fn real_apps_split() {
                 r#"const fresh = WebAssembly.Module.exports(compiled("app.wasm"));
                 const names = new Map(fresh.map((each) => [each.name, each.kind]));
                 let count = 0;
-                for (const chunk of new Set(pages.flat())) {
+                for (const chunk of new Set([...pages.flat(), ...parts.flatMap((each) => Object.values(each).flat())])) {
                     for (const each of WebAssembly.Module.imports(compiled(chunk + ".wasm"))) {
                         if (each.module !== "main" || names.get(each.name) !== each.kind) throw new Error(`${chunk} imports ${each.module}.${each.name}`);
                         count++;

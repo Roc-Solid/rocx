@@ -180,6 +180,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   runs on the server: render what shows before it is seen.
 - `<style>` in a component is scoped to it. `transition={Transition.fade}` (`import pf.Transition`)
   animates a row or a part as it comes and goes.
+- A heavy part shown later (a dialog, a tab, an editor behind a button) goes in `<Lazy>…</Lazy>`:
+  `rocx build` keeps its code out of the page's first load and loads it the first time it shows.
+  Put its `<Loading>` inside what shows it, `{if (open!()) <Loading fallback={…}><Lazy><Editor
+  /></Lazy></Loading>}`: a `<Loading>` already showing keeps its children while the part waits.
+  A part in the first render saves nothing, and a small one little.
 - To compare designs, a component with `view!` may hold others beside it: `<variant name="Behind">`
   blocks in its block, each with a `view!` of the same props and a `<style>` of its own (the
   component's top `<style>` is its own `view!`'s alone). A dev build shows a "Variants" button in
@@ -393,10 +398,9 @@ stored list: the docs site's Auth page, "What a user may do"
 
 `rocx build` makes `dist/server` and `dist/static`; run `dist/server --static dist/static` behind
 a TLS proxy, with the environment the app needs. An app with two or more pages has its browser
-wasm cut by page in `dist/static/rocx/`: `app.wasm`, `chunk-<hash>.wasm` files and `pages.txt`,
-which the server reads as it starts: deploy the folder whole. `rocx build --image` writes a
-container image
-(`<name>.tar`, for `docker load -i`): it runs on PORT 8080 as a non-root user, with `/app/data`
+wasm cut by page (and by `<Lazy>` part) in `dist/static/rocx/`: `app.wasm`, `chunk-<hash>.wasm`
+files and `pages.txt`, which the server reads as it starts: deploy the folder whole. `rocx build
+--image` writes a container image (`<name>.tar`, for `docker load -i`): it runs on PORT 8080 as a non-root user, with `/app/data`
 for a volume (a SQLite database lives there).
 
 ## On a phone

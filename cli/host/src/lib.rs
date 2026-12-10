@@ -700,12 +700,13 @@ pub extern "C" fn roc_host_lock_note(id: u64, text: RocStr) -> UnitResult {
     )
 }
 
-/// `Wasm.split!` (D-226): the linked module at `module` (its relocations kept), cut by page into
-/// `out`: main as `app.wasm`, each chunk as `chunk-<hash>.wasm`, and the manifest `pages.txt`; a
-/// chunk file there that isn't this split's goes. `host` is the host's object the module was linked
-/// with, whose functions stay in main. The answer is a line of what was made (`pages=72 chunks=25
-/// main=989085 moved=1873201`); with nothing to move (`chunks=0`) nothing is written, and the
-/// caller keeps the wasm it has. An error says why the module wasn't split: nothing is written.
+/// `Wasm.split!` (D-226): the linked module at `module` (its relocations kept), cut by page and by
+/// `<Lazy>` part (D-254) into `out`: main as `app.wasm`, each chunk as `chunk-<hash>.wasm`, and
+/// the manifest `pages.txt`; a chunk file there that isn't this split's goes. `host` is the host's
+/// object the module was linked with, whose functions stay in main. The answer is a line of what
+/// was made (`pages=72 parts=1 chunks=25 main=989085 moved=1873201`); with nothing to move
+/// (`chunks=0`) nothing is written, and the caller keeps the wasm it has. An error says why the
+/// module wasn't split: nothing is written.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_split(module: RocStr, host: RocStr, out: RocStr) -> TextResult {
     let (module, host, out) = (taken(module), taken(host), taken(out));
@@ -724,8 +725,9 @@ fn split(module: &str, host: &str, out: &std::path::Path) -> Result<String, Stri
     .map_err(|error| error.to_string())?;
     let moved: usize = made.chunks.iter().map(|chunk| chunk.bytes.len()).sum();
     let said = format!(
-        "pages={} chunks={} main={} moved={moved}",
+        "pages={} parts={} chunks={} main={} moved={moved}",
         made.pages.len(),
+        made.parts.len(),
         made.chunks.len(),
         made.main.len()
     );

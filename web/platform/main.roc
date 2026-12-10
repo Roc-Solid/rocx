@@ -72,6 +72,7 @@ platform ""
 		"roc_optimistic_set": Host.optimistic_set!,
 		"roc_own_writes": Host.own_writes!,
 		"roc_page": Host.page!,
+		"roc_part": Host.part!,
 		"roc_problem": Host.problem!,
 		"roc_random_u64": Host.random_u64!,
 		"roc_read_at": Host.read_at!,

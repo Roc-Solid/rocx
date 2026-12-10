@@ -834,9 +834,10 @@ pub fn version() -> Option<&'static str> {
 }
 
 /// The app's wasm's manifest, where the wasm is split by page (D-226): `rocx/pages.txt` as the
-/// server found it when it started, line N the chunks page N loads beside main. A page's bootstrap
-/// names them (`data-chunks`, by rocx-engine's `server::render`), by the number the page's root
-/// said. None where there is no such file: the wasm is one file.
+/// server found it when it started, line N the chunks page N loads beside main, then the `<Lazy>`
+/// parts it may show with theirs (D-254). A page's bootstrap names them (`data-chunks`,
+/// `data-parts`, by rocx-engine's `server::render`), by the number the page's root said. None
+/// where there is no such file: the wasm is one file.
 static MANIFEST: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
 
 /// Where the manifest is served from.
@@ -859,7 +860,7 @@ pub fn set_manifest(config: &Config) {
     );
 }
 
-/// A manifest's lines: each page's chunk names, with one space between.
+/// A manifest's lines: each page's words (its chunks' names, then its parts'), one space between.
 fn manifest_of(text: &str) -> Vec<String> {
     text.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect()
 }

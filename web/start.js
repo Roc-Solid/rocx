@@ -24,11 +24,13 @@ const version = new URL(import.meta.url).search;
 const wasm = fetch(new URL(`app.wasm${version}`, import.meta.url));
 let chunks = null;
 // An app whose wasm is split by page (D-226): app.wasm is main, and the server names the chunks //#split
-// this page loads on this script's tag (`data-chunks`), on every page of such an app: none for one //#split
-// that loads main alone, as a path no page has does (D-253). They are beside this file, each named //#split
-// by its bytes; asked for with main, and instantiated over it before the page hydrates. //#split
-const ofPage = document.querySelector("script[data-rocx][data-chunks]")?.dataset.chunks; //#split
-if (ofPage !== undefined) chunks = { names: ofPage.split(" ").filter(Boolean), url: (name) => new URL(`${name}.wasm`, import.meta.url) }; //#split
+// this page loads on this script's tag (`data-chunks`, with those of the <Lazy> parts it rendered, //#split
+// D-254), on every page of such an app: none for one that loads main alone, as a path no page has //#split
+// does (D-253). They are beside this file, each named by its bytes; asked for with main, and //#split
+// instantiated over it before the page hydrates. The parts the page may show later, with their //#split
+// chunks (`data-parts`), are loaded when one first renders. //#split
+const tag = document.querySelector("script[data-rocx][data-chunks]"); //#split
+if (tag) chunks = { names: tag.dataset.chunks.split(" ").filter(Boolean), parts: tag.dataset.parts ?? "", url: (name) => new URL(`${name}.wasm`, import.meta.url) }; //#split
 let runtime;
 try {
 	runtime = await Engine.load(wasm, { base: new URL("..", import.meta.url).pathname, chunks });

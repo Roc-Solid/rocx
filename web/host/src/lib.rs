@@ -111,6 +111,10 @@ unsafe extern "C" {
     /// as JSON, into the result (`rocx_result`), its length + 1 (0: nothing answered).
     fn js_ask(ptr: *const u8, len: usize) -> u32;
     fn js_open(ptr: *const u8, len: usize) -> u32;
+    /// Whether a `<Lazy>` part's code is in (its name; D-254): 1, or 0 when its chunks are asked for
+    /// now, their coming answered as request `id`'s (`rocx_answered`, `rocx_failed`).
+    #[cfg(feature = "lazy")]
+    fn js_part(id: f64, ptr: *const u8, len: usize) -> u32;
     /// A history entry: pushed (0), replaced (1) or gone back to (2), its index and address.
     #[cfg(feature = "nav")]
     fn js_history(kind: u32, index: u32, ptr: *const u8, len: usize);
@@ -405,6 +409,13 @@ impl Platform for Page {
     fn open(&self, url: &str) -> bool {
         // SAFETY: The page: `js_open` reads the URL, a live slice, during the call.
         unsafe { js_open(url.as_ptr(), url.len()) != 0 }
+    }
+    // `<Lazy>`'s parts (D-254) alone (the `lazy` feature): without it, the trait's default (in at
+    // once), and the import and the page side's code for it go.
+    #[cfg(feature = "lazy")]
+    fn part(&self, request: u64, name: &str) -> bool {
+        // SAFETY: The page: `js_part` reads the name, a live slice, during the call.
+        unsafe { js_part(request as f64, name.as_ptr(), name.len()) != 0 }
     }
     // Navigating in place's alone (the `nav` feature): without it, the trait's defaults, and their
     // imports and the page side's code for them go.

@@ -117,7 +117,10 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
    Among the static files may be `rocx/pages.txt`, the manifest of a wasm split by page (D-226):
    the server reads it as it starts, and a page's bootstrap then names the chunks the page loads
    (`data-chunks`, beside `data-page`), by the number the page's root said; a document that names
-   no page (a path no page has) says `data-chunks=""`, main alone (D-253).
+   no page (a path no page has) says `data-chunks=""`, main alone (D-253). A page's line names the
+   `<Lazy>` parts it may show too, each with its chunks (D-254): the chunks of those it rendered are
+   added to `data-chunks`, and the rest are named in `data-parts`, for the browser to load when one
+   first shows.
 
    A browser whose root has no table of the app's pages asks whether a path is one before it
    navigates there or fetches it ahead (D-226: a `GET` with `x-rocx-page: ask`). For any of the

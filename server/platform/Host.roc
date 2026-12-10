@@ -529,6 +529,10 @@ Host := [].{
 	## The status the page being rendered is answered with (`<HttpStatusCode>`).
 	status! : U16 => {}
 
+	## A `<Lazy>` part rendered (`Html.lazy`, D-254), by its name: noted for the document's
+	## bootstrap, which names the chunks of the app's wasm the part loads with the page's.
+	part! : Str => {}
+
 	## A component's request, or its listening to events: the browser's, from a handler; never run
 	## while the server renders.
 	fetch! : Str, Str, Str, Str => Str

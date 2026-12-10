@@ -1,21 +1,28 @@
 //! The planner (D-226): which file each function and data object goes to.
 //!
-//! Main is what the roots reach without passing a page's entry, and what every page reaches. Every
-//! other node belongs to the exact set of pages that reach it, and the nodes of one set are a
-//! piece. To begin with each piece is a chunk; then chunks are merged until none is small and a
-//! page loads at most `Rules::most` of them. A chunk's pages are then all the pages of its pieces:
-//! a page may load a piece it doesn't need, never miss one it does. A chunk that every page has
-//! come to load is no chunk: its pieces are main's, and no page asks for a file all of them need.
+//! The units of loading are the pages and the `<Lazy>` parts (D-254): a page's code loads with the
+//! page, a part's when it first shows. Main is what the roots reach without passing a unit's
+//! entry, and what every unit reaches. Every other node belongs to the exact set of units that
+//! reach it, less each part that only pages in it show (what those pages load is in whenever the
+//! part shows), and the nodes of one set are a piece. A page's or a part's reach stops at main, and
+//! at the entries of the parts it shows; it passes through a page's entry it refers to. To begin
+//! with each piece is a chunk; then chunks are merged until none is small and a unit loads at most
+//! `Rules::most` of them. A chunk's units are then all the units of its pieces: a unit may load a
+//! piece it doesn't need, never miss one it does. A chunk that every page has come to load is no
+//! chunk: its pieces are main's, and no page asks for a file all of them need.
 //!
-//! The same module and the same pages give the same plan: every choice among equals goes by the
-//! chunks' page sets, in order.
+//! A page names the parts it may show (`Plan::shows`): those its code refers to, those main's
+//! does, and those a part it may show does.
+//!
+//! The same module and the same units give the same plan: every choice among equals goes by the
+//! chunks' sets, in order.
 
 use crate::graph::Graph;
 use crate::pages::Page;
 use crate::wasm::Module;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// A set of pages, a bit each.
+/// A set of units (pages, then parts), a bit each.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Set(Vec<u64>);
 
@@ -46,12 +53,21 @@ impl Set {
         self.0.iter().all(|word| *word == 0)
     }
 
-    /// Whether every page of `other` is in this one.
+    /// Whether every unit of `other` is in this one.
     pub fn holds(&self, other: &Set) -> bool {
         self.0.iter().zip(&other.0).all(|(mine, theirs)| theirs & !mine == 0)
     }
 
-    /// How many pages of this set aren't in `other`.
+    /// How many units of this set are in `other`.
+    fn within(&self, other: &Set) -> usize {
+        self.0
+            .iter()
+            .zip(&other.0)
+            .map(|(mine, theirs)| (mine & theirs).count_ones() as usize)
+            .sum()
+    }
+
+    /// How many units of this set aren't in `other`.
     fn beyond(&self, other: &Set) -> usize {
         self.0
             .iter()
@@ -64,7 +80,7 @@ impl Set {
         Set(self.0.iter().zip(&other.0).map(|(mine, theirs)| mine | theirs).collect())
     }
 
-    pub fn pages(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn units(&self) -> impl Iterator<Item = usize> + '_ {
         (0..self.0.len() * 64).filter(|page| self.has(*page))
     }
 }
@@ -82,7 +98,7 @@ pub enum Home {
 pub struct Rules {
     /// A chunk estimated to compress to fewer bytes than this is always merged.
     pub smallest: usize,
-    /// The most chunks a page loads, besides main.
+    /// The most chunks a page loads besides main, and a part.
     pub most: usize,
 }
 
@@ -92,19 +108,23 @@ impl Default for Rules {
     }
 }
 
-/// `Plan::sets`'s first: every page.
+/// `Plan::sets`'s first: every unit.
 pub const EVERY: u32 = 0;
 
 pub struct Plan {
-    /// How many pages the app has.
+    /// How many pages the app has: the sets' first units, in the pages' order.
     pub pages: usize,
-    /// The sets of pages nodes are reached by; `sets[EVERY]` is all of them.
+    /// How many `<Lazy>` parts: the units after the pages, in the parts' order.
+    pub parts: usize,
+    /// The sets of units nodes are reached by; `sets[EVERY]` is all of them.
     pub sets: Vec<Set>,
-    /// Each node's set, in `sets`: the pages that may use it. What the roots reach is everybody's.
+    /// Each node's set, in `sets`: the units that may use it. What the roots reach is everybody's.
     pub reach: Vec<u32>,
     pub home: Vec<Home>,
-    /// Each chunk's pages: the pages that load it.
+    /// Each chunk's units: the pages that load it, and the parts that load it as they first show.
     pub chunks: Vec<Set>,
+    /// Each page's parts, by their number among the parts: the ones it may show.
+    pub shows: Vec<Vec<usize>>,
     pub counts: Counts,
 }
 
@@ -118,7 +138,7 @@ pub struct Counts {
     /// Nodes neither the roots nor any page reaches, kept in main as roots: none, if the
     /// relocations show every reference.
     pub unreached: usize,
-    /// The pieces: the distinct sets of pages, short of all, that reach some node.
+    /// The pieces: the distinct sets of units, short of all, that reach some node.
     pub pieces: usize,
     /// The pieces that joined main: each small, and reached by half the pages or more.
     pub joined_main: usize,
@@ -159,15 +179,32 @@ struct Chunk {
     wide: bool,
 }
 
-pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Plan {
+/// The pages that show each part, by its number among the parts (`Plan::shows` turned round).
+pub fn shown_on(shows: &[Vec<usize>], parts: usize) -> Vec<Vec<u32>> {
+    let mut on = vec![Vec::new(); parts];
+    for (page, shown) in shows.iter().enumerate() {
+        shown.iter().for_each(|part| on[*part].push(page as u32));
+    }
+    on
+}
+
+/// `pages`, then `parts`: the units, each with its entries.
+pub fn plan(module: &Module, graph: &Graph, pages: &[Page], parts: &[Page], rules: Rules) -> Plan {
     let nodes = graph.nodes();
-    let count = pages.len();
+    let units: Vec<&Page> = pages.iter().chain(parts).collect();
+    let count = units.len();
     let mut is_root = vec![false; nodes];
     graph.roots.iter().for_each(|root| is_root[*root as usize] = true);
     // An entry that is a root too is main's, and so is all it reaches.
     let mut is_entry = vec![false; nodes];
-    for entry in pages.iter().flat_map(|page| &page.entries) {
+    for entry in units.iter().flat_map(|unit| &unit.entries) {
         is_entry[*entry as usize] = !is_root[*entry as usize];
+    }
+    let mut part_of = vec![None; nodes];
+    for (number, part) in parts.iter().enumerate() {
+        for entry in part.entries.iter().filter(|entry| is_entry[**entry as usize]) {
+            part_of[*entry as usize] = Some(number);
+        }
     }
     // What nothing reaches is kept by the linker for a reason the relocations don't show: a root.
     let nothing = vec![false; nodes];
@@ -183,12 +220,13 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
     let core = reach(graph, (0..nodes as u32).filter(|node| is_root[*node as usize]), &is_entry);
     counts.core = core.iter().filter(|core| **core).count() - counts.unreached;
 
-    // Each node's pages. A page's reach stops at main alone: if it refers to another page's
-    // entry, it reaches that too.
+    // Each node's units, and the parts each unit refers to. A unit's reach stops at main, and at
+    // another part's entry; if it refers to a page's entry, it reaches that too.
     let mut reached_by: Vec<Vec<u32>> = vec![Vec::new(); nodes];
     let mut seen_by = vec![usize::MAX; nodes];
-    for (number, page) in pages.iter().enumerate() {
-        let mut todo: Vec<u32> = page.entries.clone();
+    let mut refers: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); count];
+    for (number, unit) in units.iter().enumerate() {
+        let mut todo: Vec<u32> = unit.entries.clone();
         while let Some(node) = todo.pop() {
             if core[node as usize]
                 || std::mem::replace(&mut seen_by[node as usize], number) == number
@@ -196,9 +234,49 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
                 continue;
             }
             reached_by[node as usize].push(number as u32);
-            todo.extend(&graph.edges[node as usize]);
+            for next in &graph.edges[node as usize] {
+                match part_of[*next as usize] {
+                    Some(part) if !unit.entries.contains(next) => drop(refers[number].insert(part)),
+                    _ => todo.push(*next),
+                }
+            }
         }
     }
+    // The parts each page may show: those its code refers to, main's does, and those parts do.
+    let mains: Vec<usize> = (0..nodes)
+        .filter(|node| core[*node])
+        .flat_map(|node| graph.edges[node].iter().filter_map(|next| part_of[*next as usize]))
+        .collect();
+    let shows: Vec<Vec<usize>> = (0..pages.len())
+        .map(|page| {
+            let mut shown = BTreeSet::new();
+            let mut todo: Vec<usize> = refers[page].iter().chain(&mains).copied().collect();
+            while let Some(part) = todo.pop() {
+                if shown.insert(part) {
+                    todo.extend(&refers[pages.len() + part]);
+                }
+            }
+            shown.into_iter().collect()
+        })
+        .collect();
+    // What every page that shows a part reaches is in whenever the part shows: the part needs no
+    // chunk of its own for it. (Else a part, which reaches much that pages share, would have its
+    // share of each in pieces of their own, which its few chunks would then merge, into main.)
+    let shown_on = shown_on(&shows, parts.len());
+    for by in &mut reached_by {
+        let theirs = |part: usize| {
+            !shown_on[part].is_empty() && shown_on[part].iter().all(|page| by.contains(page))
+        };
+        let mine: Vec<u32> = by
+            .iter()
+            .copied()
+            .filter(|unit| {
+                (*unit as usize).checked_sub(pages.len()).is_none_or(|part| !theirs(part))
+            })
+            .collect();
+        *by = mine;
+    }
+
     let mut sets = vec![Set::every(count)];
     let every: Vec<u32> = (0..count as u32).collect();
     let mut numbers: BTreeMap<&[u32], u32> = BTreeMap::from([(every.as_slice(), EVERY)]);
@@ -207,7 +285,7 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
         let by = reached_by[node].as_slice();
         reach_of[node] = *numbers.entry(by).or_insert_with(|| {
             let mut set = Set::none(count);
-            by.iter().for_each(|page| set.add(*page as usize));
+            by.iter().for_each(|unit| set.add(*unit as usize));
             sets.push(set);
             sets.len() as u32 - 1
         });
@@ -215,14 +293,21 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
     }
     counts.pieces = sets.len() - 1;
 
-    // Every piece a chunk of its own, by its pages.
+    // Whether a set has every page, and how many pages it has: what main is measured by (a part
+    // is loaded on demand, and main by every page).
+    let mut all_pages = Set::none(count);
+    (0..pages.len()).for_each(|page| all_pages.add(page));
+    let everyones = |set: &Set| set.holds(&all_pages);
+    let pages_in = |set: &Set| set.within(&all_pages);
+
+    // Every piece a chunk of its own, by its units.
     let mut weights = vec![0; sets.len()];
     for node in 0..nodes {
         weights[reach_of[node] as usize] += weight(module, graph, node as u32);
     }
     let mut chunks: BTreeMap<Set, Chunk> = (1..sets.len())
         .map(|piece| {
-            let wide = sets[piece].len() * 2 >= count;
+            let wide = pages_in(&sets[piece]) * 2 >= pages.len();
             (
                 sets[piece].clone(),
                 Chunk { weight: weights[piece], pieces: vec![piece as u32], wide },
@@ -230,11 +315,11 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
         })
         .collect();
 
-    // What a merge costs: the bytes pages then load that they don't need.
+    // What a merge costs: the bytes units then load that they don't need.
     let cost = |a: (&Set, &Chunk), b: (&Set, &Chunk)| {
         b.0.beyond(a.0) * a.1.weight + a.0.beyond(b.0) * b.1.weight
     };
-    let into_main = |a: (&Set, &Chunk)| (count - a.0.len()) * a.1.weight;
+    let into_main = |a: (&Set, &Chunk)| (pages.len() - pages_in(a.0)) * a.1.weight;
     let merge = |chunks: &mut BTreeMap<Set, Chunk>, a: &Set, b: &Set| {
         let (Some(first), Some(second)) = (chunks.remove(a), chunks.remove(b)) else { return };
         let merged =
@@ -250,32 +335,32 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
     counts.joined_main = chunks.values().filter(|chunk| small_and_wide(chunk)).count();
     chunks.retain(|_, chunk| !small_and_wide(chunk));
     // (A chunk that has come to hold every page is main's, below: it is neither small nor one of
-    // a page's count, though a small piece may still join it, at what joining main costs.)
+    // a unit's count, though a small piece may still join it, at what joining main costs.)
     loop {
         let small = chunks
             .iter()
-            .filter(|(pages, chunk)| chunk.weight < rules.smallest && pages.len() < count);
-        let Some(a) = small.min_by_key(|(_, chunk)| chunk.weight).map(|(pages, _)| pages.clone())
+            .filter(|(units, chunk)| chunk.weight < rules.smallest && !everyones(units));
+        let Some(a) = small.min_by_key(|(_, chunk)| chunk.weight).map(|(units, _)| units.clone())
         else {
             break;
         };
         let first = (&a, &chunks[&a]);
-        let others = chunks.iter().filter(|(pages, _)| **pages != a);
+        let others = chunks.iter().filter(|(units, _)| **units != a);
         let Some(b) =
-            others.min_by_key(|other| cost(first, *other)).map(|(pages, _)| pages.clone())
+            others.min_by_key(|other| cost(first, *other)).map(|(units, _)| units.clone())
         else {
             break;
         };
         merge(&mut chunks, &a, &b);
     }
-    // No page with too many: of its chunks, the pair that costs least to merge, or the wide one
-    // that costs least to put in main. (A merge never gives a page more chunks, so one pass over
-    // the pages is enough.)
-    for page in 0..count {
+    // No unit with too many: of its chunks, the pair that costs least to merge, or the wide one
+    // that costs least to put in main. (A merge never gives a unit more chunks, so one pass over
+    // the units is enough.)
+    for unit in 0..count {
         loop {
             let mine: Vec<(&Set, &Chunk)> =
-                chunks.iter().filter(|(pages, _)| pages.has(page)).collect();
-            if mine.iter().filter(|(pages, _)| pages.len() < count).count() <= rules.most {
+                chunks.iter().filter(|(units, _)| units.has(unit)).collect();
+            if mine.iter().filter(|(units, _)| !everyones(units)).count() <= rules.most {
                 break;
             }
             let mut best: Option<(usize, Set, Option<Set>)> = None;
@@ -302,21 +387,30 @@ pub fn plan(module: &Module, graph: &Graph, pages: &[Page], rules: Rules) -> Pla
     // No chunk every page loads: merged, small pieces of a few pages each can have every page
     // between them, and then the chunk is a second file on every page's first load, for bytes
     // main would hold at the same cost to each. (Main may hold any piece: what a piece refers to
-    // in a chunk is a slot or an address, and the pages that run it load that chunk.)
-    chunks.retain(|pages, chunk| {
-        let everyones = pages.len() == count;
+    // in a chunk is a slot or an address, and the units that run it load that chunk.)
+    chunks.retain(|units, chunk| {
+        let everyones = everyones(units);
         counts.everyones += if everyones { chunk.pieces.len() } else { 0 };
         !everyones
     });
 
     let mut home_of_piece = vec![Home::Main; sets.len()];
-    let mut chunk_pages = Vec::new();
-    for (number, (pages, chunk)) in chunks.into_iter().enumerate() {
+    let mut chunk_units = Vec::new();
+    for (number, (units, chunk)) in chunks.into_iter().enumerate() {
         for piece in chunk.pieces {
             home_of_piece[piece as usize] = Home::Chunk(number as u32);
         }
-        chunk_pages.push(pages);
+        chunk_units.push(units);
     }
     let home = reach_of.iter().map(|piece| home_of_piece[*piece as usize]).collect();
-    Plan { pages: count, sets, reach: reach_of, home, chunks: chunk_pages, counts }
+    Plan {
+        pages: pages.len(),
+        parts: parts.len(),
+        sets,
+        reach: reach_of,
+        home,
+        chunks: chunk_units,
+        shows,
+        counts,
+    }
 }

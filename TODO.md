@@ -41,6 +41,11 @@ and what is parked, with why.
   lists settled submissions. rocx keeps 0.x's shape (`use_action!`, which binds a form since D-249,
   and `use_submission!` with `pending!`); D-249's context says what moved. Whether, and how, rocx
   follows (its README's "Form actions" and its migration guide's "Data APIs (Solid 2)").
+- **A `<Lazy>` part the server rendered, hydrated on its own (D-254's hydrating (b), then (c)):**
+  the page hydrates without waiting for the part's chunks, the part's server HTML kept inert until
+  they are in and then claimed in place (React 18's selective hydration); then (c), the chunks asked
+  for only when the part comes near the screen or is touched. Either can follow without an app
+  changing a line. Today a rendered part's chunks load with the page's, before it hydrates.
 - **Packages apps reach for, discussed 2026-11-27** (no UI components for now, the user's call):
   - **packages/teams:** teams, memberships with roles, invitations (auth's `then` already has room
     for an invite's page), team-owned API keys. Open: the team from the URL or the session; fixed
@@ -152,9 +157,14 @@ and what is parked, with why.
 
 - **After the split by page (D-226):** an app's browser wasm is cut at its pages (`split/`, the
   planner in `plan.rs`). What that leaves, each in D-226's "Not in it":
-  - Splitting inside a page (`<Lazy>`): a heavy part of one page (the playground's editor, a
-    chart) loaded when it shows. The splitter's pieces and proof would serve; the entry, and what
-    the page shows meanwhile, are the new parts.
+  - A `<Lazy>` part (D-254) loads when it first renders, never ahead: Solid's `preload()` (on a
+    hover, say, as a link prefetches) would start its chunks sooner.
+  - A one-page app's wasm is one file, so its `<Lazy>` parts load with it: a one-page app with
+    parts could be split by its parts alone.
+  - The merges are greedy (`plan.rs`): a change to one page can move other pages' small pieces.
+    In web/test/nav, giving the parts page its parts (D-254's "Measured") put small pieces of
+    other pages into main and into a chunk three pages load: the twelve first loads came to 1.2%
+    more. A merge that weighs every page's first load would be steadier.
   - Layouts as downloads of their own: a layout's code is in main, or in the chunks of the pages
     under it.
   - A page's start in the manifest (the last 4 bytes a page): main keeps a pointer a page in its
@@ -647,7 +657,8 @@ and what is parked, with why.
   web/platform's modules checked once and shipped beside the compiler (the compiler's cache already
   files them) and the Builtin module's wasm unit embedded in it (src/build_wasm's table is empty);
   the docs' examples opened in it (`site/examples/*.rocx` are components already, a `view` and a
-  `demo` too); packages' sources in its memory, for an app that imports one; an editor better
+  `demo` too), the editor a `<Lazy>` part behind the example's button (D-254), so a page of examples
+  loads it only when one is opened; packages' sources in its memory, for an app that imports one; an editor better
   than a textarea; a link that carries what was typed.
 
 - **A copy of the docs for each release** (`/v/<version>/`), if it is ever wanted: D-187 chose one

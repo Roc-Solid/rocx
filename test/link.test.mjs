@@ -82,7 +82,14 @@ test("rocx's link of a browser's wasm (its relocations kept) agrees with the com
 		const [compilers, ours] = [shape(readFileSync(theirs)), shape(readFileSync(answer.ok))];
 		const drifted = "rocx's link of a browser's wasm has drifted from the compiler's (rocx-cli/Static.roc's `link_args` is a copy of the fork's src/cli/linker.zig, its wasm32 arm: compare the two)";
 		assert.deepEqual(ours.exports, compilers.exports, `${drifted}: the exports`);
-		assert.deepEqual(ours.imports, compilers.imports, `${drifted}: the imports`);
+		// An import Binaryen drops and rocx's link keeps: web/host's `Platform::part` (D-254), whose
+		// one caller, `<Lazy>`'s `Host.part!`, an app without a part doesn't have. The linker keeps the
+		// method for the `Platform` vtable, and so its import; Binaryen removes it, as no
+		// `call_indirect` of its type is left. (A release builds a host without it: the `lazy`
+		// feature is on where an app writes `<Lazy>`.)
+		const vtableOnly = ["function env.js_part"];
+		const kept = ours.imports.filter((each) => !vtableOnly.includes(each) || compilers.imports.includes(each));
+		assert.deepEqual(kept, compilers.imports, `${drifted}: the imports`);
 		assert.deepEqual(ours.memory, compilers.memory, `${drifted}: the memory's pages`);
 		assert.deepEqual(ours.table, compilers.table, `${drifted}: the table's places`);
 		assert.ok(compilers.functions > 0 && ours.functions >= compilers.functions, `rocx's module keeps every function the compiler's has after Binaryen: ${ours.functions} against ${compilers.functions}`);

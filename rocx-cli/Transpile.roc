@@ -2455,8 +2455,8 @@ Transpile := [].{
 		}
 		provider = component and Transpile.lookup(cfg.contexts, name) != None
 		# The tags rocx writes itself, which no module names: `<Document>`, `<Window>`, `<Meta>`, `<Link>`,
-		# `<Style>` and `<NoHydration>`.
-		own = listener or head or name == "NoHydration"
+		# `<Style>`, `<NoHydration>` and `<Lazy>`.
+		own = listener or head or name == "NoHydration" or name == "Lazy"
 		# D-169: a component is a type with a block (`Card := [].{ view! = … }`), in this file or
 		# imported; a function is called in a hole, never written as a tag.
 		if component and !own and !provider and !cfg.modules.contains(name) and cfg.tags_checked {
@@ -2470,6 +2470,11 @@ Transpile := [].{
 		if name == "NoHydration" {
 			made = Transpile.read_no_hydration(cfg, read.st, attrs, self_closing, start)?
 			return Ok({ st: made.st, out: made.out, kind: Either })
+		}
+		if name == "Lazy" {
+			# `Html.lazy` is an `if`'s part (`Html.branched`), never an element or a text.
+			made = Transpile.read_lazy(cfg, read.st, attrs, self_closing, start)?
+			return Ok({ st: made.st, out: made.out, kind: Kept })
 		}
 		if listener {
 			made = Transpile.read_listener(cfg, read.st, name, attrs, self_closing, start)?
@@ -2678,6 +2683,48 @@ Transpile := [].{
 		} else {
 			Ok({ st: st2, out: "Html.no_hydration([${rendered}])" })
 		}
+	}
+
+	## `<Lazy>…</Lazy>` (D-254): a part of the page whose code a split build (`rocx build`) loads when
+	## the part first renders. What is inside is boxed (`Html.lazy`), so its code is reached through
+	## the box alone; the box's function names `lazy_mark` and the part's name (`lazy_name`), by which
+	## the split finds it.
+	read_lazy : Cfg, St, List(Part), Bool, U64 -> Try({ st : St, out : Str }, [Rocx(RocxError), Crash(Str)])
+	read_lazy = |cfg, st0, attrs, self_closing, start| {
+		if attrs.any(|a| !Transpile.is_line(a)) {
+			return Err(Transpile.fail(cfg, "<Lazy> takes no attributes: write <Lazy>…</Lazy>, inside a <Loading> to show something while its code loads", start))
+		}
+		if self_closing {
+			return Err(Transpile.fail(cfg, "<Lazy> holds the part whose code loads when it first shows: write <Lazy><Editor /></Lazy>", start))
+		}
+		if st0.in_region > 0 {
+			return Err(Transpile.fail(cfg, "<Lazy> is inside <NoHydration>, which the browser never runs, so its code would never load: drop the <Lazy>", start))
+		}
+		inside = Transpile.read_children(cfg, st0, "Lazy", start)?
+		if inside.parts.any(Transpile.is_fn) {
+			return Err(Transpile.fail(cfg, "a function child is a component's: <Lazy> can't take one", start))
+		}
+		name = Transpile.lazy_name(cfg.module_path, start)
+		Ok({ st: inside.st, out: "Html.lazy(\"${name}\", Box.box(|| { mark: \"${Transpile.lazy_mark}${name}\", children: [${Transpile.render_items(inside.parts)}] }))" })
+	}
+
+	## What a `<Lazy>` part's box names before its name (D-254): how `rocx build`'s split finds the
+	## part's function (split/'s `pages::PART_MARKER`, the same text). With the name, longer than the
+	## eleven bytes Roc keeps inside a string's own words, so the linker places it as data.
+	lazy_mark : Str
+	lazy_mark = "rocx:lazy part "
+
+	## A `<Lazy>` part's name in the app (D-254): FNV-1a, 32 bits in 8 hex digits, of its file's path
+	## in the app and where in the file it starts, the same in the server's copy and the browser's.
+	## Eight bytes: Roc keeps it inside the string's own words, so it is no data of its own.
+	lazy_name : Str, U64 -> Str
+	lazy_name = |module_path, at| {
+		start : U32
+		start = 0x811c9dc5
+		prime : U32
+		prime = 0x01000193
+		hash = "${module_path}:${at.to_str()}".to_utf8().fold(start, |h, byte| h.bitwise_xor(byte.to_u32()).times_wrap(prime))
+		Text.pad_start(Text.hex(hash), 8, "0")
 	}
 
 	## `JSON.stringify` of the UTF-16 unit at `pos` (for a problem's message).

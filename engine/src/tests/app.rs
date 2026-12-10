@@ -264,6 +264,18 @@ pub fn component(run: impl Fn() -> Html + 'static) -> Html {
     Html::Component(Rc::new(run))
 }
 
+/// `Html.lazy` (D-254): a `<Lazy>` part, an `if`'s part whose case is its code (`Host.part!`):
+/// made once that is in, and until then waiting as a read does.
+pub fn lazy(name: &'static str, children: impl Fn() -> Vec<Html> + 'static) -> Html {
+    branched(
+        move || {
+            hosted::roc_part(roc::given(name));
+            Some(name.to_string())
+        },
+        move || fragment(children()),
+    )
+}
+
 pub fn fragment(parts: Vec<Html>) -> Html {
     Html::Fragment(parts)
 }

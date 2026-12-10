@@ -290,6 +290,17 @@ view! = |_| {
 				hasn't loaded, and the build fails otherwise. An app with one page, <code>rocx dev</code>, and
 				a phone's build keep one file.
 			</p>
+			<p>
+				Inside a page, <code>{"<Lazy>…</Lazy>"}</code> marks a part whose code loads the first time it
+				shows, such as a dialog or an editor behind a button
+				(<a href={"${Paths.components}#waiting"}>waiting and failing</a>). The splitter treats the part
+				as it treats a page: what only the part reaches goes into chunks of its own, which the page's
+				document names beside its own, and the browser asks for them when the part first renders,
+				showing the nearest <code>{"<Loading>"}</code>'s fallback meanwhile. A part the server rendered
+				has its chunks loaded with the page's, before the page hydrates, as Solid does. A part of a few
+				kilobytes saves little, since the build adds about 1 KB to <code>app.wasm</code> with brotli for
+				any part.
+			</p>
 
 			<Heading id="numbers">The numbers</Heading>
 			<p>
@@ -318,7 +329,7 @@ view! = |_| {
 				<code>engine.js</code> minified as rocx writes it into the browser's copy, is
 				{Facts.fact!("runtime_gzip")} gzipped. A release or a static copy (<code>rocx build</code>,
 				<code>--static</code>) builds an app's wasm with only the engine's parts its code uses (navigating
-				in place, live updates, transitions, drags, pointers, frames, forms, files, templates) and shakes
+				in place, live updates, transitions, drags, pointers, frames, forms, files, templates, <code>{"<Lazy>"}</code> parts) and shakes
 				<code>start.js</code> to what that wasm reaches (<a href={Paths.examples}>the examples</a> say
 				what each of theirs weighs). The <a href={Paths.showcase}>showcase</a> measures itself as
 				it runs (frames a second, and what each costs, Roc and patches together);

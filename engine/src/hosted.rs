@@ -563,6 +563,20 @@ pub extern "C" fn roc_page() -> u64 {
     engine::page()
 }
 
+/// `Host.part!` (D-254): a `<Lazy>` part's code, before the part runs (`engine::lazy_part`).
+/// Returns once it is in: the caller waits while it is on its way, and fails if it can't be had. A
+/// server's render notes the part, for the document's bootstrap.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_part(name: RocStr) {
+    let _host = roc::entered();
+    let name = taken(name);
+    let answer = engine::lazy_part(&name);
+    drop(name);
+    if let Err(why) = answer {
+        roc::abort(why)
+    }
+}
+
 /// `Router.set_page!` (D-226): the number of the page being rendered, noted for the document's
 /// bootstrap (`data-page`); the number that is no page's (`Router.no_page`, `engine::NO_PAGE`) notes
 /// none. The server's; in a browser and on a phone, nothing.

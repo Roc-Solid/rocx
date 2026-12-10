@@ -88,6 +88,9 @@ pub struct Render {
     /// The status the page said (`<HttpStatusCode>`, the last one), where the render notes it (a
     /// browser's wasm rendering as the server does; the server notes it for its request).
     pub status: Option<u16>,
+    /// The `<Lazy>` parts the page rendered (D-254), by name, each once: where the app's wasm is
+    /// split, their chunks load with the page's (`loads`).
+    pub parts: Vec<String>,
 }
 
 /// A page rendered: its document, or the redirect it answers with; the names it had that it may
@@ -108,10 +111,12 @@ pub struct Around<'a> {
     pub chunks: Chunks<'a>,
 }
 
-/// The chunks of the app's wasm a page loads beside main (D-226), for its bootstrap's
-/// `data-chunks`: their names with a space between (`chunk-3f… chunk-9a…`), none of them for a
-/// page that loads main alone. Where the wasm is split, every document says it (D-253), as the
-/// attribute is how the page side knows it has chunks to load as it navigates.
+/// The chunks of the app's wasm a page loads beside main (D-226), for its bootstrap: a page's line
+/// of the split's manifest (`rocx/pages.txt`), the chunks' names with a space between
+/// (`chunk-3f… chunk-9a…`), none of them for a page that loads main alone; then, where the page may
+/// show `<Lazy>` parts (D-254), a `|` and each part's name and chunks, a space between (`loads`).
+/// Where the wasm is split, every document says it (D-253), as `data-chunks` is how the page side
+/// knows it has chunks to load as it navigates.
 #[derive(Clone, Copy)]
 pub enum Chunks<'a> {
     /// The wasm is one file: no page says any.
@@ -120,8 +125,8 @@ pub enum Chunks<'a> {
     /// (`Router.set_page!`). A document that names no page (a path no page has: the error page,
     /// which is main's) loads main alone.
     Manifest(&'a [String]),
-    /// This page's, given with the render (a browser's build rendering as the server does, the
-    /// tests': what the server's document said).
+    /// This page's line, given with the render (a browser's build rendering as the server does,
+    /// the tests': what the server's document said).
     Given(&'a str),
 }
 
@@ -228,6 +233,7 @@ pub fn document_of(made: &Made, around: &Around) -> String {
         flash.as_deref(),
         render.build.as_deref(),
         render.page,
+        &render.parts,
         around,
     )
 }
@@ -587,14 +593,36 @@ fn attribute(name: &str, value: Option<&str>, out: &mut String) {
 
 // ---- The document around the markup ----
 
+/// What a page's bootstrap says of the split wasm, from its line of the manifest (`Chunks`): the
+/// chunks it loads before any of it runs (`data-chunks`: its own, then each chunk of the `<Lazy>`
+/// parts it rendered, once, D-254), and the parts it may show, each with its chunks
+/// (`data-parts`), for those the browser renders later.
+fn loads(line: &str, rendered: &[String]) -> (String, String) {
+    let mut words = line.split_whitespace();
+    let mut chunks: Vec<&str> = words.by_ref().take_while(|word| *word != "|").collect();
+    let parts: Vec<&str> = words.collect();
+    for part in &parts {
+        let Some((name, of)) = part.split_once(':') else { continue };
+        if rendered.iter().any(|shown| shown == name) {
+            for chunk in of.split(',').filter(|chunk| !chunk.is_empty()) {
+                if !chunks.contains(&chunk) {
+                    chunks.push(chunk);
+                }
+            }
+        }
+    }
+    (chunks.join(" "), parts.join(" "))
+}
+
 /// The script that starts the browser's side of a page: with the build's id (`data-build`, D-040),
 /// the page's number where the root said one (`data-page`, D-226) and, where the app's wasm is
-/// split, the chunks the page loads (`data-chunks`) before its `src`, which names this run's
-/// version of the page's own files (D-148), but under --dev.
+/// split, the chunks the page loads (`data-chunks`) and the `<Lazy>` parts it may show, if any
+/// (`data-parts`, D-254), before its `src`, which names this run's version of the page's own files
+/// (D-148), but under --dev.
 fn start(
     build: Option<&str>,
     page: Option<u32>,
-    chunks: Option<&str>,
+    chunks: Option<(&str, &str)>,
     version: Option<&str>,
 ) -> String {
     let src = match version {
@@ -610,7 +638,12 @@ fn start(
         None => String::new(),
     };
     let chunks = match chunks {
-        Some(chunks) => format!(r#" data-chunks="{}""#, html::escaped(chunks)),
+        Some((chunks, "")) => format!(r#" data-chunks="{}""#, html::escaped(chunks)),
+        Some((chunks, parts)) => format!(
+            r#" data-chunks="{}" data-parts="{}""#,
+            html::escaped(chunks),
+            html::escaped(parts)
+        ),
         None => String::new(),
     };
     format!(r#"<script type="module" data-rocx{build}{page}{chunks} src="{src}"></script>"#)
@@ -685,12 +718,14 @@ fn document(
     flash: Option<&str>,
     build: Option<&str>,
     page: Option<u32>,
+    parts: &[String],
     around: &Around,
 ) -> String {
     let begun =
         markup.trim_start().get(..9).is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"));
     let doctype = if begun { "" } else { "<!doctype html>" };
-    let chunks = around.chunks.of(page);
+    let loaded = around.chunks.of(page).map(|line| loads(line, parts));
+    let chunks = loaded.as_ref().map(|(chunks, parts)| (chunks.as_str(), parts.as_str()));
     let scripts = format!(
         "{}{}{}{}",
         flash.map(flash_script).unwrap_or_default(),
@@ -699,9 +734,12 @@ fn document(
         start(build, page, chunks, around.version)
     );
     let preloaded = match markup.find("</head>") {
-        Some(end) => {
-            format!("{}{}{}", &markup[..end], preloads(chunks, around.version), &markup[end..])
-        }
+        Some(end) => format!(
+            "{}{}{}",
+            &markup[..end],
+            preloads(chunks.map(|(chunks, _)| chunks), around.version),
+            &markup[end..]
+        ),
         None => markup.to_string(),
     };
     let markup = preloaded.as_str();
@@ -763,13 +801,18 @@ mod tests {
             r#"<script type="module" data-rocx src="/rocx/start.js"></script>"#
         );
         assert_eq!(
-            start(Some("ab12"), Some(17), Some("chunk-1 chunk-2"), Some("0f")),
+            start(Some("ab12"), Some(17), Some(("chunk-1 chunk-2", "")), Some("0f")),
             r#"<script type="module" data-rocx data-build="ab12" data-page="17" data-chunks="chunk-1 chunk-2" src="/rocx/start.js?v=0f"></script>"#
         );
         // A page that loads main alone says so: no chunks, which isn't nothing said.
         assert_eq!(
-            start(None, Some(0), Some(""), None),
+            start(None, Some(0), Some(("", "")), None),
             r#"<script type="module" data-rocx data-page="0" data-chunks="" src="/rocx/start.js"></script>"#
+        );
+        // A page that may show <Lazy> parts names them, each with its chunks (D-254).
+        assert_eq!(
+            start(None, Some(3), Some(("chunk-1", "0a1b2c3d:chunk-2,chunk-3")), None),
+            r#"<script type="module" data-rocx data-page="3" data-chunks="chunk-1" data-parts="0a1b2c3d:chunk-2,chunk-3" src="/rocx/start.js"></script>"#
         );
         let manifest = ["chunk-a".to_string(), String::new(), "chunk-a chunk-b".to_string()];
         let split = Chunks::Manifest(&manifest);
@@ -784,6 +827,27 @@ mod tests {
         assert_eq!(Chunks::Whole.of(None), None, "one file");
         assert_eq!(Chunks::Given("chunk-a").of(Some(4)), Some("chunk-a"));
         assert_eq!(Chunks::Given("").of(None), Some(""), "as the server's document said");
+    }
+
+    #[test]
+    fn a_page_loads_the_chunks_of_the_lazy_parts_it_rendered_with_its_own() {
+        let line = "chunk-a | 0a1b2c3d:chunk-b,chunk-a 4e5f6071:chunk-c";
+        assert_eq!(
+            loads(line, &[]),
+            ("chunk-a".into(), "0a1b2c3d:chunk-b,chunk-a 4e5f6071:chunk-c".into()),
+            "none rendered: the page's own, and every part it may show for later"
+        );
+        assert_eq!(
+            loads(line, &["0a1b2c3d".into()]),
+            ("chunk-a chunk-b".into(), "0a1b2c3d:chunk-b,chunk-a 4e5f6071:chunk-c".into()),
+            "a part rendered: its chunks with the page's, each once"
+        );
+        assert_eq!(
+            loads("| 0a1b2c3d:chunk-b", &["0a1b2c3d".into(), "99999999".into()]),
+            ("chunk-b".into(), "0a1b2c3d:chunk-b".into()),
+            "a page of main alone; a part the line doesn't name has its code where the page's is"
+        );
+        assert_eq!(loads("chunk-a chunk-b", &[]), ("chunk-a chunk-b".into(), String::new()));
     }
 
     #[test]
@@ -815,6 +879,7 @@ mod tests {
             None,
             None,
             Some(2),
+            &[],
             &around,
         );
         assert!(
@@ -825,7 +890,7 @@ mod tests {
             )),
             "after the stylesheets, at the head's end: {written}"
         );
-        let headless = document("<p>hi</p>", &[], None, None, None, &around);
+        let headless = document("<p>hi</p>", &[], None, None, None, &[], &around);
         assert!(!headless.contains("preload"), "a document with no <head> has none: {headless}");
     }
 

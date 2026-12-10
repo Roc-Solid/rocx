@@ -273,14 +273,57 @@ export class Engine {
 	 * it arrives (`chunkModule`) and instantiated over main's exports once main is there (`chunk`):
 	 * it writes its functions into main's table and its data into main's memory, where they were
 	 * before the split. No page runs before its chunks are in: this one hydrates after them, and a
-	 * navigation's document is given to the engine after its own (`pageFor`).
+	 * navigation's document is given to the engine after its own (`pageFor`). `parts`: the `<Lazy>`
+	 * parts the page may show, with their chunks (its bootstrap's `data-parts`, D-254), loaded when
+	 * one first renders (`partIn`); those the server rendered are among `names`.
 	 */
-	chunksAsked({ names = [], url = null, bytes = null }) {
+	chunksAsked({ names = [], parts = "", url = null, bytes = null }) {
 		this.chunkSource = { url, bytes };
 		this.chunks = new Map();
 		this.chunkModules = new Map();
+		this.chunksIn = new Set();
+		this.parts = new Map();
+		this.partsAre(parts);
 		for (const name of names) this.chunkModule(name).catch(() => {});
 		return names;
+	}
+
+	/** The `<Lazy>` parts a page may show, each with its chunks, as its bootstrap names them
+	 * (`data-parts`: `3fa2b91c:chunk-…,chunk-… …`, D-254), known from now on: a part's chunks are
+	 * the same on every page of a build. */
+	partsAre(text) {
+		for (const part of text.split(" ")) {
+			const [name, chunks] = part.split(":");
+			if (name && chunks !== undefined) this.parts.set(name, chunks.split(",").filter(Boolean));
+		}
+	}
+
+	/** The parts a page's document names (its bootstrap's `data-parts`). */
+	partsOf(text) {
+		return /<script type="module" data-rocx[^>]*\sdata-parts="([^"]*)"/.exec(text)?.[1] ?? "";
+	}
+
+	/**
+	 * A `<Lazy>` part's code (D-254, `js_part`): in where the page names no chunks for it (its code
+	 * is in main, or in the page's own chunks) or they are all in. If not, they are asked for now,
+	 * and the engine is told as a request's answer (`id`'s): `rocx_answered` when they are in,
+	 * `rocx_failed` with why when one can't be had (fetched twice, as a page's are: `chunkModule`),
+	 * so the part fails into the nearest `<Errored>`, whose retry asks again.
+	 */
+	partIn(id, name) {
+		const names = this.parts.get(name) ?? [];
+		if (names.every((chunk) => this.chunksIn.has(chunk))) return true;
+		Promise.all(names.map((chunk) => this.chunk(chunk))).then(
+			() => {
+				this.put("", "", "");
+				this.ex.rocx_answered(id, 200, 0);
+			},
+			(error) => {
+				this.put(`rocx: the code of the <Lazy> part ${name} couldn't be loaded: ${error?.message ?? error}`);
+				this.ex.rocx_failed(id);
+			},
+		);
+		return false;
 	}
 
 	/** A chunk's module, compiled: fetched once, and once more if that fails (a fetch that failed, or
@@ -305,7 +348,11 @@ export class Engine {
 	chunk(name) {
 		let loading = this.chunks.get(name);
 		if (loading) return loading;
-		loading = this.chunkModule(name).then((module) => WebAssembly.instantiate(module, { main: this.ex })).then(() => {});
+		loading = this.chunkModule(name)
+			.then((module) => WebAssembly.instantiate(module, { main: this.ex }))
+			.then(() => {
+				this.chunksIn.add(name);
+			});
 		this.chunks.set(name, loading);
 		loading.catch(() => this.chunks.delete(name));
 		return loading;
@@ -626,6 +673,13 @@ export class Engine {
 				location.assign(this.based(this.text(ptr, len)));
 				return 1;
 			},
+			// A `<Lazy>` part's code (D-254): in (1) where the app's wasm is one file; where it is
+			// split, once the chunks the page names for the part are in, else asked for now (0), and
+			// answered as request `id` (`partIn`).
+			js_part: (id, ptr, len) => {
+				if (this.chunks) return this.partIn(id, this.text(ptr, len)) ? 1 : 0; //#split
+				return 1;
+			},
 			js_history: (kind, index, ptr, len) => {
 				const href = this.text(ptr, len);
 				this.historyIndex = index;
@@ -897,12 +951,14 @@ export class Engine {
 	 * An app that isn't a document is between `<!--app-->` and `<!--/app-->`. `page`: which of the
 	 * app's pages the path is, by its number, for a root that has no route table and asks (D-226: a
 	 * browser's paged root; `pageOf` a page the server rendered). `chunks`: the chunks of a split wasm
-	 * the page loads, as its document says them (`chunksOf` it; null: the wasm is one file): they are
-	 * instantiated over this render's main, and no other, so the page is rendered from what a browser
-	 * would have, and written on the bootstrap again. `manifest`: a server's half (a root with the
-	 * table) rendering as the server does where the wasm is split, the split's manifest (its lines,
-	 * `rocx/pages.txt`): the bootstrap names the chunks of the page the root said, as the server's.
-	 * One or the other: given both, it throws.
+	 * the page loads, as its document says them (`chunksOf` it; null: the wasm is one file), or its
+	 * line of the split's manifest, which names the `<Lazy>` parts it may show with theirs too
+	 * (D-254): they are instantiated over this render's main, and no other, so the page is rendered
+	 * from what a browser would have (or a server's render may come to), and written on the
+	 * bootstrap again. `manifest`: a server's half (a root with the table) rendering as the server
+	 * does where the wasm is split, the split's manifest (its lines, `rocx/pages.txt`): the bootstrap
+	 * names the chunks of the page the root said, as the server's. One or the other: given both, it
+	 * throws.
 	 */
 	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null, chunks = null, manifest = null } = {}) {
 		if (chunks !== null && manifest !== null) throw new Error("rocx: renderToString takes a page's chunks (a browser's build, as its document names them) or the split's manifest (a server's half), not both");
@@ -911,7 +967,7 @@ export class Engine {
 		engine.queued = [];
 		engine.ex = new WebAssembly.Instance(this.module, { env: engine.imports() }).exports;
 		// (A wasm that is one file, built for the tests beside a split one, is given the names to write, and has nothing to load.)
-		if (this.chunkSource) for (const name of (chunks ?? "").split(" ").filter(Boolean)) new WebAssembly.Instance(this.chunkNow(name), { main: engine.ex });
+		if (this.chunkSource) for (const name of Engine.namedOn(chunks ?? "")) new WebAssembly.Instance(this.chunkNow(name), { main: engine.ex });
 		if (engine.ex.rocx_render) {
 			const tags = scripts.map((url) => `<script type="module" data-rocx src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></script>`).join("");
 			const request = [`GET ${path}`, ...headers.map(([name, value]) => `${name}: ${value}`)].join("\n") + "\n\n";
@@ -950,6 +1006,15 @@ export class Engine {
 		if (kept?.length) throw new Error(`rocx: the page has ${kept.length} <NoHydration> more than the app renders`);
 		this.status = 200;
 		return { html: document ? Engine.documentOf(html, answers ?? [], "", engine.title ?? null, scripts, engine.heads ?? [], null, version, page) : `<!--app-->${html}<!--/app-->`, answers: answers ?? [], status: 200 };
+	}
+
+	/** Every chunk a page's line of the split's manifest names, each once: the page's, then those of
+	 * each `<Lazy>` part it may show (`chunk-a | 3fa2b91c:chunk-b,chunk-c`, D-254). A document's
+	 * `data-chunks` is such a line with no parts. */
+	static namedOn(line) {
+		const [own, parts = ""] = line.split("|");
+		const named = [...own.split(" "), ...parts.split(" ").flatMap((part) => (part.split(":")[1] ?? "").split(","))];
+		return [...new Set(named.filter(Boolean))];
 	}
 
 	/** A chunk's module, compiled now (Node, for `renderToString`): from the bytes `load` was given
@@ -1045,7 +1110,7 @@ export class Engine {
 	}
 
 	static versionOf(html) {
-		return /<script type="module" data-rocx(?: data-build="[^"]*")?(?: data-page="\d+")?(?: data-chunks="[^"]*")? src="[^"]*rocx\/start\.js\?v=([0-9a-f]{16})"><\/script>/.exec(html)?.[1] ?? null;
+		return /<script type="module" data-rocx(?: data-build="[^"]*")?(?: data-page="\d+")?(?: data-chunks="[^"]*")?(?: data-parts="[^"]*")? src="[^"]*rocx\/start\.js\?v=([0-9a-f]{16})"><\/script>/.exec(html)?.[1] ?? null;
 	}
 
 	/** The chunks of the app's wasm a document the server rendered says its page loads (its
@@ -2969,6 +3034,7 @@ export class Engine {
 				const named = this.chunksOf(fetched.text); //#split
 				if (named.length && !this.chunks) throw Object.assign(new Error(`rocx: the document of ${this.based(url)} names chunks of the app's wasm (${named.join(" ")}), but the page loaded first named none (its bootstrap had no data-chunks), so nothing here loads them: the browser loads the page instead`), { lasting: true }); //#split
 				if (named.length) await Promise.all(named.map((name) => this.chunk(name))); //#split
+				if (this.chunks) this.partsAre(this.partsOf(fetched.text)); //#split
 				entry.at = performance.now();
 				return fetched;
 			} catch (error) {

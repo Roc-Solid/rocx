@@ -75,8 +75,30 @@ const ROOTS = [
 	{ name: "the paged root, its wasm split by page", split: "nav-split", paged: true },
 ];
 
-/** The split's manifest (nav-split/pages.txt): line N the chunks page N loads beside main. */
+/** The split's manifest (nav-split/pages.txt): line N the chunks page N loads beside main, then
+ * the `<Lazy>` parts it may show with theirs (D-254: `chunk-a | 42fa97ea:chunk-b,chunk-c`). */
 const MANIFEST = skip ? [] : readFileSync(join(out, "nav-split", "pages.txt"), "utf8").split("\n");
+
+/** A page's own chunks, on its line of the manifest. */
+const ownChunks = (line) => line.split("|")[0].split(" ").filter(Boolean);
+
+/** The chunks of a `<Lazy>` part a page may show, on the page's line of the manifest: none where
+ * its code is the page's or main's. */
+const partChunks = (line, part) => (line.split("|")[1] ?? "").split(" ").find((each) => each.startsWith(`${part}:`))?.slice(part.length + 1).split(",") ?? [];
+
+/** The bootstrap's split attributes for a page's line, as the server writes them (D-226, D-254):
+ * the page's chunks, then those of the parts it rendered (`rendered`, by name), each once; and the
+ * parts it may show, with theirs, where it may show any. */
+const bootstrapOf = (line, rendered) => {
+	const chunks = [...new Set([...ownChunks(line), ...rendered.flatMap((part) => partChunks(line, part))])];
+	const parts = (line.split("|")[1] ?? "").trim();
+	return ` data-chunks="${chunks.join(" ")}"${parts ? ` data-parts="${parts}"` : ""}`;
+};
+
+/** The `<Lazy>` parts of the nav app's parts page (D-254), by their names, as rocx wrote them in its
+ * generated code (`Generated/Route_PartsPage.roc`): the tally, which the server renders, and the
+ * sheet, shown on a click. */
+const [TALLY, SHEET] = skip ? [] : [...readFileSync(join(here, "nav", "Generated", "Route_PartsPage.roc"), "utf8").matchAll(/Html\.lazy\("([0-9a-f]{8})"/g)].map((match) => match[1]);
 
 /** The number of a page of the nav app, by its route's tag in Generated/Root (`PageA`): what its
  * document's bootstrap says (`data-page`), and its line of the manifest. */
@@ -177,7 +199,8 @@ async function siteOf({ base = "/", wasm = "nav.wasm", split = null } = {}) {
 	site.render = (target, request = null) => {
 		const answers = ANSWERS.map((each) => (each[0] === "GET /api/say/who" ? [each[0], each[1], JSON.stringify(said(`who is ${whoOf(request)}`))] : each));
 		// Where the wasm is split, its chunks named on the bootstrap from the split's manifest, as the
-		// server writes them: by the number the root said, and none where it said none (D-253).
+		// server writes them: by the number the root said, and none where it said none (D-253); with
+		// those of the `<Lazy>` parts it rendered, and the parts it may show (D-254).
 		let rendered = server.renderToString({ path: target, answers, manifest: split ? MANIFEST : null }).html;
 		// The layout's region as one that read the server's data (D-120: `<!--nohydration:read-->`), what
 		// it says changing with each render.
@@ -263,18 +286,26 @@ test("the render check (D-226): every page of the nav app, rendered from main an
 			return { redirect: error.status, headers: error.headers };
 		}
 	};
-	const pages = [["PageA", "/a"], ["PageAway", "/away"], ["PageDrafts", "/drafts"], ["PageEditor", "/editor"], ["PageGuarded", "/guarded"], ["PageNotes", "/notes"], ["PageRoot", "/"], ["PageItemsId", "/items/7"], ["PageOnceN", "/once/1"], ["PageShopCat", "/shop/books"], ["PageShopCatItem", "/shop/books/2?color=red"]];
+	const pages = [["PageA", "/a"], ["PageAway", "/away"], ["PageDrafts", "/drafts"], ["PageEditor", "/editor"], ["PageGuarded", "/guarded"], ["PageNotes", "/notes"], ["PageParts", "/parts"], ["PageRoot", "/"], ["PageItemsId", "/items/7"], ["PageOnceN", "/once/1"], ["PageShopCat", "/shop/books"], ["PageShopCatItem", "/shop/books/2?color=red"]];
 	assert.equal(MANIFEST.filter((line, at) => at < MANIFEST.length - 1 || line !== "").length, pages.length, "a line of the manifest for each page");
 	// A chunk every page loads would be a second file for nothing: the planner puts it in main.
-	const lines = MANIFEST.slice(0, pages.length).map((line) => line.split(" ").filter(Boolean));
+	const lines = MANIFEST.slice(0, pages.length).map(ownChunks);
 	assert.deepEqual(lines[0].filter((chunk) => lines.every((line) => line.includes(chunk))), [], "no chunk is on every page's line");
+	// The parts page's line names its two parts (D-254), and the sheet's code is a chunk the page
+	// doesn't load: what the browser's tests of the split root load as it shows.
+	const parts = MANIFEST[numberOf("PageParts")];
+	assert.ok(partChunks(parts, SHEET).some((chunk) => !ownChunks(parts).includes(chunk) && !partChunks(parts, TALLY).includes(chunk)), `the sheet has a chunk of its own: ${parts}`);
 	for (const [tag, path] of pages) {
 		const page = numberOf(tag);
 		const chunks = MANIFEST[page];
-		assert.ok(chunks.split(" ").filter(Boolean).length <= 3, `${path}: ${chunks}`);
+		assert.ok(ownChunks(chunks).length <= 3, `${path}: ${chunks}`);
+		for (const part of [TALLY, SHEET]) assert.ok(partChunks(chunks, part).length <= 3, `${path}: ${chunks}`);
 		const given = { path, answers: ANSWERS, page, chunks };
 		const expected = rendered(whole, given);
-		assert.ok(expected.redirect !== undefined || expected.html.includes(`data-page="${page}" data-chunks="${chunks}"`), `${path}: its bootstrap names the page and its chunks`);
+		// A page's bootstrap names its chunks, those of the tally the parts page renders, and the parts
+		// it may show.
+		const bootstrap = bootstrapOf(chunks, tag === "PageParts" ? [TALLY] : []);
+		assert.ok(expected.redirect !== undefined || expected.html.includes(`data-page="${page}"${bootstrap} `), `${path}: its bootstrap names the page and its chunks: ${expected.html?.match(/<script type="module" data-rocx[^>]*>/)?.[0]}`);
 		assert.deepEqual(rendered(split, given), expected, path);
 	}
 	// A path no page has: the error page, from main alone.
@@ -1673,6 +1704,103 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			await tab.wait("location.pathname === '/a' && document.querySelector('.a h1')");
 			await tab.wait("window.unloadGuards === 0");
 			assert.equal(await stops(), false);
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	// ---- <Lazy> parts (D-254) ----
+
+	/** The chunks of the parts page's sheet that neither the page nor its tally loads: what showing it
+	 * asks for, where the wasm is split. */
+	const sheetChunks = () => {
+		const line = MANIFEST[numberOf("PageParts")];
+		return partChunks(line, SHEET).filter((chunk) => !ownChunks(line).includes(chunk) && !partChunks(line, TALLY).includes(chunk));
+	};
+	const askedFor = (site, chunk) => site.asked.filter(({ url }) => url.endsWith(`/rocx/${chunk}.wasm`)).length;
+
+	test("<Lazy> (D-254): a part the server rendered is in the page as it arrives, hydrates with it and works; one shown on a click shows the nearest <Loading>'s fallback until its code is in (where the wasm is split: the chunks only it loads, asked for then, once), then shows and works", async () => {
+		const site = await navSite();
+		try {
+			const own = root.split ? sheetChunks() : [];
+			if (root.split) assert.ok(own.length > 0, "the sheet has a chunk of its own");
+			let release;
+			const held = new Promise((resolve) => (release = resolve));
+			for (const chunk of own) site.files[`/rocx/${chunk}.wasm`] = () => held.then(() => null);
+			const tab = await open(site, "/parts");
+			if (root.split) {
+				const line = MANIFEST[numberOf("PageParts")];
+				const tag = await tab.eval("(() => { const tag = document.querySelector('script[data-rocx][data-chunks]'); return { chunks: tag.dataset.chunks, parts: tag.dataset.parts }; })()");
+				assert.deepEqual(tag, { chunks: [...new Set([...ownChunks(line), ...partChunks(line, TALLY)])].join(" "), parts: line.split("|")[1].trim() }, "the document names the page's chunks and the tally's, and the parts it may show");
+				for (const chunk of partChunks(line, TALLY)) assert.equal(askedFor(site, chunk), 1, `${chunk}: the tally's, asked for with the page's`);
+				for (const chunk of own) assert.equal(askedFor(site, chunk), 0, `${chunk}: the sheet's, not asked for yet`);
+			}
+			// The tally, as the server rendered it, hydrated: it counts.
+			assert.equal(await tab.eval("document.querySelector('button.tally').textContent"), "Tallied 0");
+			await tab.click("button.tally");
+			await tab.wait("document.querySelector('button.tally').textContent === 'Tallied 1'");
+			await tab.click("button.show");
+			if (root.split) {
+				await tab.wait("document.querySelector('p.loading')");
+				assert.equal(await tab.eval("document.querySelector('table') === null"), true, "the sheet waits for its code");
+				for (const chunk of own) assert.equal(askedFor(site, chunk), 1, `${chunk}: asked for as the sheet shows`);
+				release();
+			}
+			await tab.wait("document.querySelector('caption.marked') && !document.querySelector('p.loading')");
+			await tab.click("button.mark-3");
+			await tab.wait("document.querySelector('caption.marked').textContent === 'Marked 3' && document.querySelector('tr.marked button').textContent === '3'");
+			for (const chunk of own) assert.equal(askedFor(site, chunk), 1, `${chunk}: asked for once`);
+			assert.equal(await tab.eval("document.querySelector('button.tally').textContent"), "Tallied 1", "the tally kept its count");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("<Lazy> (D-254), split: a part whose code can't be had (each chunk tried twice) fails into the nearest <Errored>, which says why; its retry asks for the code again, and the part shows and works", { skip: !root.split }, async () => {
+		const site = await navSite();
+		try {
+			const own = sheetChunks();
+			let refusing = true;
+			for (const chunk of own) site.files[`/rocx/${chunk}.wasm`] = () => (refusing ? { status: 503, body: "not now" } : null);
+			const tab = await open(site, "/parts");
+			await tab.click("button.show");
+			await tab.wait("document.querySelector('p.failed')", 8000);
+			assert.match(await tab.eval("document.querySelector('p.failed').textContent"), new RegExp(`the code of the <Lazy> part ${SHEET} couldn't be loaded`));
+			assert.equal(askedFor(site, own[0]), 2, "tried, and tried again");
+			refusing = false;
+			await tab.click("button.again");
+			await tab.wait("document.querySelector('caption.marked') && !document.querySelector('p.failed')");
+			await tab.click("button.mark-2");
+			await tab.wait("document.querySelector('caption.marked').textContent === 'Marked 2'");
+			assert.equal(askedFor(site, own[0]), 3, "asked for again by the retry");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("<Lazy> (D-254), split: a navigation in place reads the parts the next page may show from its document: the chunks of the part it rendered are in before it is, and a part shown later asks for its own", { skip: !root.split }, async () => {
+		const site = await navSite();
+		try {
+			const line = MANIFEST[numberOf("PageParts")];
+			const tab = await open(site, "/");
+			// A link to the parts page (the layout has none), which the runtime follows in place as any.
+			await tab.eval(`document.querySelector("nav").insertAdjacentHTML("beforeend", '<a class="to-parts" href="/parts">Parts</a>')`);
+			await tab.click(".to-parts");
+			await tab.wait("location.pathname === '/parts' && document.querySelector('button.tally')");
+			assert.equal(await kept(tab), true, "in place");
+			for (const chunk of partChunks(line, TALLY)) assert.equal(askedFor(site, chunk), 1, `${chunk}: the tally's, asked for once`);
+			await tab.click("button.tally");
+			await tab.wait("document.querySelector('button.tally').textContent === 'Tallied 1'");
+			assert.equal(sheetChunks().some((chunk) => askedFor(site, chunk) > 0), false, "the sheet's code isn't asked for until it shows");
+			await tab.click("button.show");
+			await tab.wait("document.querySelector('caption.marked')");
+			for (const chunk of sheetChunks()) assert.equal(askedFor(site, chunk), 1, `${chunk}: asked for as the sheet shows`);
 			assert.deepEqual(tab.errors, []);
 			await tab.close();
 		} finally {

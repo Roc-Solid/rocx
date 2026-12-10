@@ -1842,6 +1842,15 @@ pub struct HostOwnWritesArgs {
     pub arg0: bool,
 }
 
+/// Arguments for Host.part!
+/// Roc signature: Str => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostPartArgs {
+    pub arg0: RocStr,
+}
+
 /// Arguments for Host.read_at!
 /// Roc signature: Str => Str
 /// Refcounted fields are owned by the hosted function.
@@ -2721,6 +2730,13 @@ unsafe extern "C" {
     /// Hosted symbol for Host.page!
     /// Roc signature: {} => U64
     pub fn roc_page() -> u64;
+
+    /// Hosted symbol for Host.part!
+    /// Roc signature: Str => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    pub fn roc_part(arg0: RocStr);
 
     /// Hosted symbol for Host.problem!
     /// Roc signature: {} => Str

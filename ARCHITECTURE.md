@@ -121,7 +121,7 @@ request, a stream, a timer, the clock, a log line, focus and scroll, `Browser.ca
 | The server's render | `Server`, `server/host/src/render.rs` | written as HTML (`engine/src/server.rs`, its server mode) |
 
 The engine's optional parts are cargo features (`nav`, `live`, `motion`, `drag`, `point`,
-`frames`, `forms`, `files`, `templates`): a release's wasm is linked with only those the app's code
+`frames`, `forms`, `files`, `templates`, and web/host's `lazy`): a release's wasm is linked with only those the app's code
 uses, and start.js keeps only the page code they reach (`rocx-cli/Static.roc`, `Shake.roc`).
 
 **Phones** (`native/`, an experiment; `native/README.md`). The app's browser program,
@@ -249,7 +249,13 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   page would load is main's). The splitter proves, before it writes anything, that no page can
   reach code or data it hasn't loaded. The server reads the manifest as it starts and writes a
   page's chunks on its document (`data-chunks`), and start.js has them in before the page runs.
-  `rocx dev`, a one-page app and an app with nothing to move build one file.
+  `rocx dev`, a one-page app and an app with nothing to move build one file. A `<Lazy>` part
+  (D-254: `Html.lazy`, a box the transpiler writes, which the splitter finds by the string it
+  names) is a unit of loading as a page is: its code is in chunks of its own, which a page's line
+  of the manifest names after its own (`| <name>:<chunks>`). The server adds the chunks of the parts
+  it rendered to `data-chunks` and names the rest (`data-parts`); the engine asks for a part's
+  chunks the first time it renders (`Host.part!`, `Platform::part`), and the part waits as a read
+  does.
 - **`rocx dev`**: on each save, the code, then both programs with Roc's dev backend
   (`build/server`, `build/client/static/rocx/app.wasm`), the server restarted with `--dev`, open
   pages reloaded, and `rocx check --sql`'s checks of the app's SQL. `--android` builds the phone's
@@ -287,7 +293,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 | How the page changes the DOM, hydrates, navigates | `web/engine.js`, `engine/src/nav.rs`, `web/host/src/lib.rs` |
 | The server's HTTP, databases, channels, actors | `server/host/src/`, `server/platform/`; `server/README.md` |
 | A page's HTML on the server | `engine/src/server.rs`, `server/host/src/render.rs` |
-| How the browser's wasm is cut by page, served and loaded (D-226) | `split/src/` (the planner in `plan.rs`, its proof in `proof.rs`), `rocx-cli/Static.roc` (`split!`, `linked!`), `Routes.roc` (the paged root); `server/host/src/http.rs` (`MANIFEST`, the page question); `web/engine.js` (the lines marked `//#split`) |
+| How the browser's wasm is cut by page and by `<Lazy>` part, served and loaded (D-226, D-254) | `split/src/` (the parts in `pages.rs`, the planner in `plan.rs`, its proof in `proof.rs`), `rocx-cli/Static.roc` (`split!`, `linked!`), `Routes.roc` (the paged root); `server/host/src/http.rs` (`MANIFEST`, the page question); `web/engine.js` (the lines marked `//#split`) |
 | A phone | `native/core/src/`, `native/android/`, `native/ios/`; `native/README.md` |
 | A package | `packages/<name>/`: its README, PROPOSALS.md and docs page |
 | `rocx` commands, builds, hosts | `rocx-cli/main.roc`, `Dev.roc`, `Release.roc`, `Static.roc`, `Hosts.roc`; `cli/` |
@@ -323,11 +329,12 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-205 The engine is built for speed in a browser, the rest of its host for size
 - D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share (changed by D-232)
 - D-221 A Roc crash in the browser tells the page, so an app's error reporting sees it
-- D-226 An app's browser wasm is split by page (changed by D-228 and D-253)
+- D-226 An app's browser wasm is split by page (changed by D-228, D-253 and D-254)
 - D-228 A page's `<head>` preloads its wasm
 - D-232 A `.map`'s keys are made unique by the engine
 - D-233 The engine reads an event's value into its record
 - D-253 A split app's every document says its wasm is split, a path no page has with no chunks
+- D-254 `<Lazy>`: a part of a page whose code loads when it first renders
 
 ### Components and signals (Solid 2.0)
 

@@ -207,9 +207,9 @@ Static := [].{
 	## The app's browser wasm for a release (`rocx build`, `--static`), at `level`: on a host with the
 	## engine's features its code uses alone (`features!`, Hosts.roc's `web_host_for!`), its
 	## start.js with only what that wasm reaches (`shake!`). An app with two or more pages (its
-	## browser's program is the paged root's, D-226) is cut by page (`split!`): app.wasm is then
-	## main, with the chunks and the manifest beside it. A one-page app, and one with nothing to
-	## move, come out as one file, as before.
+	## browser's program is the paged root's, D-226) is cut by page and by `<Lazy>` part (D-254,
+	## `split!`): app.wasm is then main, with the chunks and the manifest beside it. A one-page app,
+	## and one with nothing to move, come out as one file, as before (its parts' code is in it).
 	browser! : Dev.Tools, Str, Str, Str => Try({}, [Failed(Str)])
 	browser! = |tools, home, client, level| {
 		features = Static.features!(home, client)
@@ -240,10 +240,10 @@ Static := [].{
 	## the optimization level, where the split's files go, and a folder for what is made on the way.
 	Cutting : { program : Str, built_on : Str, own : Str, level : Str, out : Str, scratch : Str }
 
-	## The app's browser wasm cut by page (D-226), into `out`: main as app.wasm, the chunks
-	## (`chunk-<hash>.wasm`) and the manifest (`pages.txt`), and a line of what was made. `Whole`
-	## when it isn't cut, and the caller builds the one wasm: there is nothing to move (every
-	## function is reached by every page, or by none).
+	## The app's browser wasm cut by page (D-226) and by `<Lazy>` part (D-254), into `out`: main as
+	## app.wasm, the chunks (`chunk-<hash>.wasm`) and the manifest (`pages.txt`), and a line of what
+	## was made. `Whole` when it isn't cut, and the caller builds the one wasm: there is nothing to
+	## move (every function is reached by every page, or by none).
 	split! : Dev.Tools, Cutting => Try([Cut, Whole], [Failed(Str)])
 	split! = |tools, asked| {
 		linked = Static.linked!(tools, asked)?
@@ -251,7 +251,8 @@ Static := [].{
 			Err(CantSplit(why)) => Err(Failed("the browser's wasm wasn't split: ${why}"))
 			Ok(made) if made.chunks == 0 => Ok(Whole)
 			Ok(made) => {
-				Term.note!("  ${Term.green(Term.styled!(), "✓")} browser wasm · split · ${Static.count(made.pages, "page")}, ${Static.count(made.chunks, "chunk")}, main ${(made.main / 1024).to_str()} KB")
+				parts = if (made.parts > 0) "${Static.count(made.parts, "<Lazy> part")}, " else ""
+				Term.note!("  ${Term.green(Term.styled!(), "✓")} browser wasm · split · ${Static.count(made.pages, "page")}, ${parts}${Static.count(made.chunks, "chunk")}, main ${(made.main / 1024).to_str()} KB")
 				Ok(Cut)
 			}
 		}
@@ -405,7 +406,7 @@ Static := [].{
 	## image, `Html.on_data`, a `dragstart` or `drop` handler); a pointer's point and the wheel's turn (`Html.on_point`, `Html.on_turn`);
 	## frames (`on_frame!`); forms (a `<form>`); files (`Html.on_files`, a `type="file"`
 	## input, `multipart`); templates (`Html.template`, which `rocx generate` writes for a list's
-	## rows). A browser package names no packages of its own (`package […] {}`). A word is a word wherever it is (a comment, a string): what it keeps is kept for
+	## rows); `<Lazy>` parts (`Html.lazy`, D-254: web/host's alone). A browser package names no packages of its own (`package […] {}`). A word is a word wherever it is (a comment, a string): what it keeps is kept for
 	## nothing, never left out for something.
 	features! : Str, Str => List(Str)
 	features! = |home, client| {
@@ -436,6 +437,7 @@ Static := [].{
 			("forms", uses(["\"form\""])),
 			("files", uses(["Html.on_files", "\"type\", \"file\"", "multipart"])),
 			("templates", uses(["Html.template"])),
+			("lazy", uses(["Html.lazy"])),
 		].keep_if(|(_, on)| on).map(|(feature, _)| feature)
 	}
 

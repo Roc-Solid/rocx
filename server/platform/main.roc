@@ -237,6 +237,7 @@ platform ""
 		"roc_optimistic_set": Host.optimistic_set!,
 		"roc_own_writes": Host.own_writes!,
 		"roc_page": Host.page!,
+		"roc_part": Host.part!,
 		"roc_problem": Host.problem!,
 		"roc_read_at": Host.read_at!,
 		"roc_redirect_page": Host.redirect_page!,

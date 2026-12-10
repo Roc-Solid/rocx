@@ -11,6 +11,9 @@
 //! An app that mounts trees (D-167) has a list for each tree's root too, found the same way by
 //! `TREE_MARKER` and the number after it, which is the number of the list's first page: the
 //! tree's pages come after the app's own, in the order of those numbers.
+//!
+//! The app's `<Lazy>` parts (D-254, `parts`) are found by their own strings, whoever finds the
+//! pages: each is a unit of loading as a page is, its code loaded when it first shows.
 
 use crate::Error;
 use crate::graph::{Graph, How, Ref};
@@ -25,10 +28,16 @@ pub const MARKER: &str = "rocx:pages, and nothing after them";
 /// page (`rocx:pages of a mounted tree, from 7`). No part of `MARKER`, nor `MARKER` of it.
 pub const TREE_MARKER: &str = "rocx:pages of a mounted tree, from ";
 
-/// One page of the app.
+/// What a `<Lazy>` part's box names (D-254), before the part's name, eight hex digits:
+/// `rocx:lazy part 3fa2b91c`, which rocx's transpiler writes (`Transpile.lazy_mark`). No part of
+/// `MARKER` or `TREE_MARKER`, nor they of it.
+pub const PART_MARKER: &str = "rocx:lazy part ";
+
+/// One page of the app, or one of its `<Lazy>` parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
-    /// What to call it in a report: its number.
+    /// What to call it: a page's number, for a report; a part's name, which the manifest says
+    /// and the part asks for its code by (`Host.part!`).
     pub name: String,
     /// The nodes that start it.
     pub entries: Vec<u32>,
@@ -155,6 +164,88 @@ fn list_ending(
         pages.push(Page { name: number.to_string(), entries });
     }
     Ok(pages)
+}
+
+/// The `<Lazy>` parts found (`parts`), and how many markers named no part.
+#[derive(Debug, Clone, Default)]
+pub struct Parts {
+    /// In the order of their names.
+    pub found: Vec<Page>,
+    /// Markers whose part isn't of the shape below: their code loads with the code around them.
+    pub left: usize,
+}
+
+/// The app's `<Lazy>` parts (D-254). rocx writes a part as `Html.lazy(name, Box.box(|| { mark:
+/// "rocx:lazy part <name>", children: … }))`: the box's function names the part's marker, and is
+/// called only through its slot, once the part's code is in. A part's entries are that function
+/// and the static callable that holds its slot (a box that captures nothing has one; one that
+/// captures takes the slot in code).
+///
+/// A marker is a part only where that shape is certain: one marker in its data object, one
+/// function that names it, called by nothing directly and no root, and each callable of it holding
+/// that slot and nothing else (what the page reads of a callable before the part's code is in is
+/// its refcount, which reads as static data while its bytes aren't there). Any other is left, and
+/// its code loads with the code around it, as if it had no `<Lazy>`.
+pub fn parts(module: &Module, graph: &Graph) -> Parts {
+    let index = Index::of(graph);
+    let mut is_root = vec![false; graph.nodes()];
+    graph.roots.iter().for_each(|root| is_root[*root as usize] = true);
+    let mut found = Vec::new();
+    let mut left = 0;
+    for node in graph.functions..graph.nodes() as u32 {
+        let names = part_names(graph.bytes(module, node));
+        let [name] = names[..] else {
+            left += names.len();
+            continue;
+        };
+        let part = || -> Option<Page> {
+            let [function] = index.functions_above(graph, &[node])[..] else { return None };
+            let called = index.to(graph, function).any(|reference| reference.how == How::Call);
+            if called || is_root[function as usize] {
+                return None;
+            }
+            let callables = index.callables(graph, function);
+            let only_it = |callable: &u32| index.from(graph, *callable).all(|r| r.to == function);
+            if !callables.iter().all(only_it) {
+                return None;
+            }
+            let mut entries = vec![function];
+            entries.extend(callables);
+            entries.sort_unstable();
+            Some(Page { name: name.to_string(), entries })
+        };
+        match part() {
+            Some(part) => found.push(part),
+            None => left += 1,
+        }
+    }
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    // Two parts of one name (two copies of one marker) can't be told apart: neither is a part.
+    let named = |name: &str| found.iter().filter(|part| part.name == name).count();
+    let twice: Vec<String> =
+        found.iter().filter(|part| named(&part.name) > 1).map(|part| part.name.clone()).collect();
+    left += twice.len();
+    found.retain(|part| !twice.contains(&part.name));
+    Parts { found, left }
+}
+
+/// The parts' names in a data object's bytes: what follows each `PART_MARKER`, eight lowercase hex
+/// digits.
+fn part_names(bytes: &[u8]) -> Vec<&str> {
+    let marker = PART_MARKER.as_bytes();
+    let mut names = Vec::new();
+    let mut from = 0;
+    while let Some(at) = find(&bytes[from..], marker) {
+        let start = from + at + marker.len();
+        let digits = bytes.get(start..start + 8).filter(|digits| {
+            digits.iter().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+        });
+        if let Some(name) = digits.and_then(|digits| std::str::from_utf8(digits).ok()) {
+            names.push(name);
+        }
+        from = start;
+    }
+    names
 }
 
 fn find(bytes: &[u8], wanted: &[u8]) -> Option<usize> {

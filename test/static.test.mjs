@@ -88,11 +88,16 @@ test("rocx build --static: every page as a file under the base, what a link or a
 	assert.deepEqual(files(copy).filter((file) => !copies.includes(file) && !chunks.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", "rocx/pages.txt", "rocx/start.js", "tags/roc/index.html"]);
 	const manifest = readFileSync(join(copy, "rocx/pages.txt"), "utf8").split("\n").slice(0, -1);
 	for (const page of ["index.html", "about/index.html", "blog/first-post/index.html", "tags/roc/index.html"]) {
-		const tag = /<script type="module" data-rocx[^>]* data-page="(\d+)" data-chunks="([^"]*)" src="\/base\/rocx\/start\.js/.exec(readFileSync(join(copy, page), "utf8"));
+		const tag = /<script type="module" data-rocx[^>]* data-page="(\d+)" data-chunks="([^"]*)"(?: data-parts="([^"]*)")? src="\/base\/rocx\/start\.js/.exec(readFileSync(join(copy, page), "utf8"));
 		assert.ok(tag, `${page}: its bootstrap names its page and its chunks`);
-		assert.equal(tag[2], manifest[Number(tag[1])], `${page}: the manifest's line for its number`);
-		for (const name of tag[2].split(" ").filter(Boolean)) assert.ok(chunks.includes(`rocx/${name}.wasm`), `${page}: ${name} is in the copy`);
+		// The manifest's line for its number: its chunks, then the <Lazy> parts it may show (D-254).
+		const [own, parts = ""] = manifest[Number(tag[1])].split("|").map((each) => each.trim());
+		assert.equal(tag[2], own, `${page}: the manifest's chunks for its number`);
+		assert.equal(tag[3] ?? "", parts, `${page}: the manifest's parts for its number`);
+		for (const name of [...own.split(" "), ...parts.split(" ").flatMap((part) => (part.split(":")[1] ?? "").split(","))].filter(Boolean)) assert.ok(chunks.includes(`rocx/${name}.wasm`), `${page}: ${name} is in the copy`);
 	}
+	// The about page's logbook, a <Lazy> part (D-254), has a chunk of its own, which the page names.
+	assert.match(manifest.join("\n"), /\| [0-9a-f]{8}:chunk-[0-9a-f]{16}/, "a part and its chunk on a line");
 	// A path no page has: its document names no page, and says the wasm is split, its page (the error
 	// page, main's) loading no chunk (D-253), so the page side loads the next page's as it navigates.
 	const lost = /<script type="module" data-rocx[^>]*src="\/base\/rocx\/start\.js/.exec(readFileSync(join(copy, "404.html"), "utf8"))?.[0] ?? "";
@@ -159,6 +164,18 @@ eachEngine("rocx build --static: the copy in a browser", { skip, parallel: true 
 		await page.click('a[href="/base/"]');
 		await page.wait("document.querySelector('h1')?.textContent === 'Static'");
 		assert.deepEqual(page.errors, []);
+		await page.close();
+	});
+
+	test("a <Lazy> part (D-254) shown on a click loads its chunk from the copy, as from a server, and shows", async () => {
+		const page = await tab(browser, "/base/about/");
+		const chunks = () => page.eval("performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /chunk-[0-9a-f]{16}\\.wasm$/.test(name)).length");
+		const before = await chunks();
+		await page.click("button.logbook");
+		await page.wait("document.querySelector('section.entries h2')?.textContent === 'Logbook'");
+		assert.equal(await chunks(), before + 1, "its chunk, asked for as it showed");
+		assert.deepEqual(page.errors, []);
+		assert.deepEqual(page.console, []);
 		await page.close();
 	});
 });

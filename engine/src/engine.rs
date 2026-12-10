@@ -760,6 +760,8 @@ pub enum Asked {
     /// through, D-144; the client id and a nonce before Google's own account sheet is shown,
     /// D-150): its answer goes back to it (`Platform::answered`).
     Platform,
+    /// A `<Lazy>` part's code (D-254: `lazy_part`), which the platform loads: in when it answers.
+    Part,
 }
 
 /// A linked stylesheet: on its way, in (its text), or not to be had.
@@ -3659,7 +3661,11 @@ pub fn reading() -> bool {
             engine.asked.values().any(|asked| {
                 matches!(
                     asked,
-                    Asked::Read | Asked::Sheet(_) | Asked::Navigation(_) | Asked::Document(_)
+                    Asked::Read
+                        | Asked::Sheet(_)
+                        | Asked::Navigation(_)
+                        | Asked::Document(_)
+                        | Asked::Part
                 )
             })
         })
@@ -5727,6 +5733,73 @@ pub fn fetch_for(method: &str, url: &str, headers: &str, body: &str) -> Result<S
             Answer::Pending => Err(Abort::Wait(Wait::Request(request))),
             Answer::Failed(why) => Err(Abort::Failed(why, None)),
             Answer::Ok(json) => Ok(json),
+        }
+    })
+}
+
+/// A `<Lazy>` part's code (`Host.part!`, D-254), for the running computation: in, or asked of the
+/// platform now, and the computation waits for it as for a read; or it couldn't be had, and the
+/// computation fails. What was asked is kept by the computation, as a read is (`calls`), so its run
+/// after the answer reads the answer, and an `<Errored>`'s retry, which makes it anew, asks again.
+/// The server notes the part instead, for the document (`server::Render::parts`).
+pub fn lazy_part(name: &str) -> Result<(), Abort> {
+    let key = format!("part {name}");
+    // Nothing that changes is read: a case that didn't wait is static (`is_static`).
+    let asked = with(|engine| {
+        #[cfg(feature = "render")]
+        if let Some(render) = engine.server.as_deref_mut() {
+            if !render.parts.iter().any(|noted| noted == name) {
+                render.parts.push(name.to_string());
+            }
+            return None;
+        }
+        let known = match engine.current {
+            Some(Current::Comp(id)) => {
+                engine.comps.get(&id).and_then(|comp| comp.rare().calls.get(&key).copied())
+            }
+            Some(Current::Handler(id)) => {
+                engine.handlers.get(&id).and_then(|handler| handler.calls.get(&key).copied())
+            }
+            Some(Current::Probe(id)) => {
+                engine.probes.get(&id).and_then(|probe| probe.calls.get(&key).copied())
+            }
+            None => None,
+        };
+        Some(known.unwrap_or_else(|| engine.id()))
+    });
+    let Some(request) = asked else { return Ok(()) };
+    let new = with(|engine| !engine.requests.contains_key(&request));
+    // Asked of the platform outside the engine's borrow: in already, or on its way.
+    if new && platform().part(request, name) {
+        return Ok(());
+    }
+    with(|engine| {
+        if new {
+            engine.requests.insert(request, Answer::Pending);
+            engine.asked.insert(request, Asked::Part);
+            match engine.current {
+                Some(Current::Comp(id)) => {
+                    if let Some(comp) = engine.comp(id) {
+                        comp.rare_mut().calls.insert(key, request);
+                    }
+                }
+                Some(Current::Handler(id)) => {
+                    if let Some(handler) = engine.handlers.get_mut(&id) {
+                        handler.calls.insert(key, request);
+                    }
+                }
+                Some(Current::Probe(id)) => {
+                    if let Some(probe) = engine.probes.get_mut(&id) {
+                        probe.calls.insert(key, request);
+                    }
+                }
+                None => {}
+            }
+        }
+        match engine.requests.get(&request) {
+            Some(Answer::Pending) => Err(Abort::Wait(Wait::Request(request))),
+            Some(Answer::Failed(why)) => Err(Abort::Failed(why.clone(), None)),
+            Some(Answer::Ok(_)) | None => Ok(()),
         }
     })
 }
