@@ -9,9 +9,11 @@
 ## server reads no file it isn't given (D-098; `rocx dev` gives its check the one it gives its
 ## server). Then rocx writes a check app beside a copy of the app (build/sql/check): a
 ## `DbCheck.Rows(T, Tags)` for each `Db.all!`, `Db.one!` or `Db.maybe!` whose row type it read, its
-## string the statement's columns, which packages/dbcheck checks when `roc check` compiles it. Exits
-## 1 when the engine refuses a statement, a call's parameters don't match it, or a row doesn't fit
-## its columns, and when the check app doesn't compile (so no row would be checked), saying why.
+## string the statement's columns, which packages/dbcheck checks when `roc check` compiles it. What
+## it can't check is counted, and `--verbose` lists it with why: SQL built at run time, and rows
+## whose type it can't read. Exits 1 when the engine refuses a statement, a call's parameters don't
+## match it, or a row doesn't fit its columns, and when the check app doesn't compile (so no row
+## would be checked), saying why.
 ##
 ## `rocx dev` runs it after each build with `--server` (the server it built, none built here) and
 ## `--quiet` (nothing said when there is nothing to check).
@@ -122,15 +124,7 @@ CheckSql := [].{
 		match CheckSql.checked!(dir_path, options) {
 			Ok(Quiet) => Ok({})
 			Ok(Said(said)) => {
-				# Under rocx dev (`--quiet`) at a terminal, a check that found nothing is a step's line
-				# (D-107); plain, the line an editor reads as rocx's own.
-				styled = Term.styled!()
-				lines =
-					match said.lines {
-						[only] if styled and options.quiet and said.ok and only.ends_with(": no problems") =>
-							["  ${Term.green(styled, "✓")} SQL: ${only.drop_prefix("rocx check --sql: ").drop_suffix(": no problems")}"]
-						_ => said.lines
-					}
+				lines = CheckSql.printed(said, Term.styled!(), options.quiet)
 				for problem in said.problems {
 					_ = Stdout.line!(Problem.said!(problem, options.cwd))
 				}
@@ -145,6 +139,18 @@ CheckSql := [].{
 			}
 		}
 	}
+
+	## The lines to print of what the check said (`said`): under rocx dev (`quiet`) at a terminal
+	## (`styled`), a check that found nothing wrong is a step's line (D-107), which says the rows it
+	## couldn't read too (`, 2 not read`); else its lines as they are, which an editor reads as
+	## rocx's own.
+	printed : Said, Bool, Bool -> List(Str)
+	printed = |said, styled, quiet|
+		match said.lines {
+			[only] if styled and quiet and said.ok and only.ends_with(": no problems") =>
+				["  ${Term.green(styled, "✓")} SQL: ${only.drop_prefix("rocx check --sql: ").drop_suffix(": no problems")}"]
+			_ => said.lines
+		}
 
 	## `engine`: the app's own (`Own`), or the one `--engine` names.
 	Options : { engine : [Own, Sqlite, Turso], verbose : Bool, built : Str, quiet : Bool, flags : List(Str), cwd : Str, rocx : Str }
@@ -309,3 +315,15 @@ expect CheckSql.pretty(Object([{ key: "a", value: Array([Number(1), Object([])])
 expect CheckSql.engine_of("sqlite") == Ok(Sqlite) and CheckSql.engine_of("turso") == Ok(Turso)
 expect CheckSql.engine_of("postgres") == Err(Unknown) and CheckSql.engine_of("") == Err(Unknown)
 expect CheckSql.engine_refused("postgres").starts_with("rocx check --sql --engine: sqlite or turso (") and CheckSql.engine_refused("postgres").contains(", not postgres; ")
+
+# rocx dev's step line: a check with nothing wrong is one line, rows not read said in it; one with
+# problems, or SQL it couldn't check, or outside a terminal, is said as it is.
+expect {
+	said = |line, ok| { problems: [], lines: [line], ok }
+	clean = "rocx check --sql: 34 statements checked on SQLite (the rows of 21 against their records, 2 not read): no problems"
+	gaps = "rocx check --sql: 21 statements checked on SQLite (the rows of 15 against their records): no problems, 15 calls not checked (--verbose lists them)"
+	CheckSql.printed(said(clean, Bool.True), Bool.True, Bool.True)
+		== ["  ${Term.green(Bool.True, "✓")} SQL: 34 statements checked on SQLite (the rows of 21 against their records, 2 not read)"]
+		and CheckSql.printed(said(clean, Bool.True), Bool.False, Bool.True) == [clean]
+		and CheckSql.printed(said(gaps, Bool.True), Bool.True, Bool.True) == [gaps]
+}

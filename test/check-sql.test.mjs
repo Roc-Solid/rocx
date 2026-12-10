@@ -43,14 +43,15 @@ function spotted(at, lines = null) {
 	return [`✗ ${file}:${line}:${column}: ${reason}`, `    ${text}`, `    ${indent}${" ".repeat(column - 1 - indent.length)}^`];
 }
 
-test("rocx check --sql: each statement the engine refuses, each call whose parameters don't match it, and each row that doesn't fit its columns (a field the statement lacks, a type its values can't decode into, a nullable column read as a plain value), at its line, its type inline or an alias (of the module's own, or one it keeps to itself, written out), read from a binding or the function's result (its body on the line after too); what isn't checked counted, and listed with --verbose, rows whose type rocx can't read or write out with why; exit 1", { skip }, () => {
+test("rocx check --sql: each statement the engine refuses, each call whose parameters don't match it, and each row that doesn't fit its columns (a field the statement lacks, a type its values can't decode into, a nullable column read as a plain value), at its line, its type inline or an alias (of the module's own, or one it keeps to itself, written out; of the row, or of what the rows come in), read from a binding or the function's result (its body on the line after too); rows not read counted beside those checked, SQL not checked as calls, each listed with --verbose with why; exit 1", { skip }, () => {
 	const { status, out } = check([join("test", "sql-check"), "--verbose"]);
 	assert.equal(status, 1, out);
 	assert.deepEqual(out.trimEnd().split("\n"), [
 		...[
-			"test/sql-check/Aliases.roc:26:19: `id` isn't a column the statement returns (it returns idd, body)",
-			"test/sql-check/Aliases.roc:33:9: `body` isn't a column the statement returns (it returns id, text)",
-			"test/sql-check/Aliases.roc:53:3: `body` isn't a column the statement returns (it returns id, text)",
+			"test/sql-check/Aliases.roc:31:19: `id` isn't a column the statement returns (it returns idd, body)",
+			"test/sql-check/Aliases.roc:38:9: `body` isn't a column the statement returns (it returns id, text)",
+			"test/sql-check/Aliases.roc:58:3: `body` isn't a column the statement returns (it returns id, text)",
+			"test/sql-check/Aliases.roc:68:9: `id` isn't a column the statement returns (it returns idd, body)",
 			"test/sql-check/Store.roc:33:13: SQLite refuses it: no such column: bodyy in select bodyy as body from notes at offset 7",
 			"test/sql-check/Store.roc:37:16: parameter $2 is given, and the statement doesn't use it",
 			"test/sql-check/Store.roc:54:10: `body` is read as an integer, and notes.body is a TEXT (text)",
@@ -59,11 +60,11 @@ test("rocx check --sql: each statement the engine refuses, each call whose param
 			"test/sql-check/Store.roc:86:9: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
 			"test/sql-check/Store.roc:98:9: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
 		].flatMap((at) => spotted(at)),
-		"test/sql-check/Aliases.roc:39:15: rows not checked: no annotation gives their type (a binding's, `rows : List(T)`, or the result of the function whose body the call is)",
-		"test/sql-check/Aliases.roc:47:15: rows not checked: their type names Pair, which Aliases.roc keeps to itself and rocx can't write out in its place (a type with parameters, or a nominal one)",
+		"test/sql-check/Aliases.roc:44:15: rows not read: the call isn't a binding's whole value (`rows : List(T)`) nor a function's body, and the check doesn't follow its rows' type through the code around it (`Ok(…)` or a helper around it, `.map_ok(…)` after it, a match's arm)",
+		"test/sql-check/Aliases.roc:52:15: rows not read: their type names Pair, which Aliases.roc keeps to itself and which takes parameters: rocx writes out only a plain alias",
 		"test/sql-check/Store.roc:41:14: not checked: Db.unchecked",
 		"test/sql-check/Store.roc:76:22: not checked: its SQL is interpolated",
-		"rocx check --sql: 16 statements checked on SQLite (the rows of 12 against their records): 10 problems, 4 calls not checked (--verbose lists them)",
+		"rocx check --sql: 18 statements checked on SQLite (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them)",
 	]);
 });
 
@@ -72,7 +73,7 @@ test("rocx check --sql --engine turso: a SQLite app's statements on Turso, which
 	assert.equal(status, 1, out);
 	const lines = out.trimEnd().split("\n");
 	assert.match(lines.find((line) => line.includes("bodyy")), /^✗ test\/sql-check\/Store\.roc:33:13: Turso refuses it: .*bodyy/);
-	assert.equal(lines.at(-1), "rocx check --sql: 16 statements checked on Turso (the rows of 12 against their records): 10 problems, 4 calls not checked (--verbose lists them)");
+	assert.equal(lines.at(-1), "rocx check --sql: 18 statements checked on Turso (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them)");
 });
 
 /** Where rocx reports each call in `file` (from the repo) whose text starts with `call`:
@@ -114,7 +115,7 @@ test("rocx dev's check (rocx check --sql --server --quiet): the server it built,
 	const built = join(root, "test", "sql-check", "build", "sql", "server");
 	const checked = run([join("test", "sql-check"), "--server", built, "--quiet"]);
 	assert.equal(checked.status, 1, checked.stderr);
-	assert.equal(checked.stdout.trimEnd().split("\n").at(-1), "rocx check --sql: 16 statements checked on SQLite (the rows of 12 against their records): 10 problems, 4 calls not checked (--verbose lists them)");
+	assert.equal(checked.stdout.trimEnd().split("\n").at(-1), "rocx check --sql: 18 statements checked on SQLite (the rows of 14 against their records, 2 not read): 11 problems, 2 calls not checked (--verbose lists them)");
 	assert.doesNotMatch(checked.stdout + checked.stderr, /building/);
 	const quiet = run([join("examples", "hello"), "--quiet"]);
 	assert.equal(quiet.status, 0, quiet.stderr);

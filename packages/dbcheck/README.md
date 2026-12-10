@@ -81,8 +81,9 @@ reader of its own. The engine names the columns, so it needs no SQL parser eithe
 The other gaps are rocx's (the database page's
 [Not yet](https://roc-solid.github.io/platform/database#limits), and `server/README.md`): SQL built
 by interpolation (`${…}`), SQL passed in a variable, and a row type rocx can't read from the
-annotation or name in the check app. `rocx check --sql` counts what it couldn't check, and
-`--verbose` lists each with why.
+annotation or name in the check app. `rocx check --sql` counts what it couldn't check (calls whose
+SQL it couldn't read, and rows not read beside the rows checked), and `--verbose` lists each with
+why.
 
 ## Modules
 

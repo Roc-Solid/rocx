@@ -335,12 +335,14 @@ and what is parked, with why.
     a `Bool` where an integer is wanted, or an `Int` for a `uuid` or `jsonb`, fails every time and
     could be said; a `Text` can't be (the examples pass ids as text, which Postgres reads);
   - a description cache (sqlx's `.sqlx/`), for a Postgres app's CI without a database;
-  - rows rocx has no type for, which `--verbose` lists since 2026-12-10 (rocx-cli/Sql.roc's
-    `Unread`). The examples' ten are calls inside an expression (`Ok(Db.all!(…)?)`, `.map_ok(f)`
-    after one, sqlite-vs-turso's six `said(Db.one!(…))?` under an annotated binding) or in a
-    match's arm or an `if`'s branch. A helper the binding's type passes through unchanged (`said`)
-    could be read as `?` is. And rocx could write out an alias with a parameter (`Pair(I64)`) and
-    a function's local one, as it writes out a module's plain alias;
+  - rows rocx has no type for, which the summary counts as not read and `--verbose` lists since
+    2026-12-10 (rocx-cli/Sql.roc's `Unread`). The examples' ten are calls inside an expression
+    (`Ok(Db.all!(…)?)`, `.map_ok(f)` after one, and sqlite-vs-turso's six under annotated
+    bindings, five `said(Db.one!(…))?` and one `said(Db.all!(…))?`, one of them over several lines)
+    or in a match's arm or an `if`'s branch. A helper the binding's type passes through unchanged
+    (`said`) could be read as `?` is. And rocx could write out an alias with a parameter
+    (`Pair(I64)`), one deeper than eight aliases, and a function's local one, as it writes out a
+    module's plain alias;
   - packages' SQL checked per backend (packages/jobs, packages/push, packages/admin, packages/auth:
     their SQL is in no app's sources); the checks in the app's own compile; a check at run time
     (blocked by `test/compiler-bugs/two-formats-one-where`).

@@ -163,7 +163,7 @@ Help := [].{
 					{ flag: "--fix", what: "rewrite what rocx removed, where the new form is certain, before checking" },
 					{ flag: "--sql", what: "the app's SQL, as above" },
 					{ flag: "--engine E", what: "ask Turso about a SQLite app, or SQLite about a Turso app" },
-					{ flag: "--verbose", what: "list the calls it can't check too (SQL built at run time)" },
+					{ flag: "--verbose", what: "list what it can't check too, and why: SQL built at run time, and rows whose type it can't read" },
 					{ flag: "-- …", what: "with --sql, what follows goes to the app's server (`--database-url`, `--env-file .env`): it reads no `.env` of its own" },
 				],
 			],

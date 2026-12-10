@@ -330,8 +330,8 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   that has run anywhere.
 - `rocx check --sql` prepares every statement on a scratch database built from the migrations,
   and checks each row against its columns when an annotation gives its type: the binding's
-  (`rows : List(Note)`) or the result of the function the call is the body of. `--verbose` lists
-  the rows it couldn't check.
+  (`rows : List(Note)`) or the result of the function the call is the whole body of. The summary
+  counts the rows it couldn't read (`2 not read`), and `--verbose` lists them with why.
 
 ## Settings and secrets
 

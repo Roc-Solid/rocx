@@ -580,8 +580,9 @@ Postgres with an advisory lock, on SQLite with its write lock.
    `$1` to `$n`, at the call's line.
 4. Then it checks rows with the compiler. For each `Db.all!`, `Db.one!` or `Db.maybe!` whose row
    type rocx can read (a binding's annotation, `rows : List(T)` for `all!`, `row : T` or `Try(T,
-   …)` for `one!`, `row : [Found(T), Missing]` or a `Try` of it for `maybe!`, or the result type
-   of the function the call is the body of, on its line or the next), rocx writes a check app
+   …)` for `one!`, `row : [Found(T), Missing]` or a `Try` of it for `maybe!`, each or an alias of
+   it such as `Rows : List(Row)`, or the result type of the function the call is the whole body
+   of, on its line or the next), rocx writes a check app
    beside a copy of the app's sources (`build/sql/check`), with a `DbCheck.Rows(T, Tags)` for
    each, and runs `roc check`. A type the call's module declares is named through the module
    (`Store.Row`), and an alias the module keeps to itself (`Row : …` outside `Store := [].{ … }`,
@@ -591,10 +592,17 @@ Postgres with an advisory lock, on SQLite with its write lock.
 
 A check app that doesn't compile for another reason fails the check (exit 1), saying what the
 compiler said, since its rows weren't all checked. So does a server that can't describe the
-statements. rocx counts what it couldn't check, and `--verbose` lists each with why: SQL
-interpolated (`${…}`), SQL in a variable, `Db.unchecked(sql)` (which marks a statement on a table
-the app makes at runtime), and rows whose type no annotation gives or the check app can't name (an
-alias a module keeps to itself with a parameter, a nominal one, a type of a route file's own).
+statements. The summary counts what it couldn't check, and `--verbose` lists each with why:
+
+- Calls not checked are SQL rocx couldn't read: interpolated (`${…}`), in a variable, or
+  `Db.unchecked(sql)` (which marks a statement on a table the app makes at runtime).
+- Rows not read are counted beside the rows checked, `(the rows of 12 against their records, 2 not
+  read)`. Their statement is checked, but not their type: the call isn't a binding's whole value
+  or a function's body (`Ok(Db.all!(…)?)`, a helper around it, `.map_ok(…)` after it, a match's
+  arm), its binding or function has no annotation, or the check app can't name the type (an alias
+  a module keeps to itself that takes parameters, a nominal one, a type of a route file's own).
+  `rocx dev`'s ✓ line says how many.
+
 `--engine turso` checks a SQLite app on Turso (`sqlite` the other way). `rocx dev` runs the check
 after each build, and `just examples` runs it on every example. `test/check-sql.test.mjs` tests it
 on this platform's Postgres test app.
@@ -2507,8 +2515,9 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
 ## Not yet
 
 - `rocx check --sql` (D-058) checks only SQL written as a string literal at the call: SQL put
-  together (`${…}`) or passed in a variable isn't checked, nor a row whose type rocx can't read from
-  an annotation (each counted, and listed by `--verbose`). A column from the outer side of a `left
+  together (`${…}`) or passed in a variable isn't checked (counted as calls not checked), nor a row
+  whose type rocx can't read from an annotation or name in its check app (counted as rows not
+  read); `--verbose` lists each. A column from the outer side of a `left
   join` is taken as its table's `not null` says, and SQLite doesn't type an expression, so neither
   is checked for nulls (sqlx reads the statement's plan for these).
 - Actors' timers survive a restart, but are all set again at start, each a task in memory: an app
