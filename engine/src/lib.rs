@@ -16,6 +16,12 @@
 //! one. Under it, each front end applies the document's changes its own way: rocx-native (native/core)
 //! makes a phone's views of it, the browser's JavaScript applies its ops (`Dom::ops`) to the DOM, the
 //! server writes it as HTML (`server.rs`, the `server` feature: the engine's server mode).
+//!
+//! Its behaviour is tested without a browser (`tests/`, `just test-engine`): a page of a stand-in
+//! for the app's Roc (`tests/app.rs`: the markup, signals, memos, effects and rows as Roc's
+//! `Html.serialize!` and `Solid.roc` send them, in Roc's own boxes) runs on the engine's document,
+//! and a test reads what it shows, the ops a browser is sent, and how many computations ran. A bug
+//! fixed in the engine gets one of those first.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -48,6 +54,11 @@ pub mod roc;
 #[cfg(feature = "render")]
 pub mod server;
 pub mod url;
+
+// The engine's behaviour, tested on its own document with a stand-in for the app's Roc (`tests/`):
+// in the phones' dev client's build, whose app is given at run time.
+#[cfg(all(test, feature = "dynamic"))]
+mod tests;
 
 /// Built for a browser alone (the `browser` feature, web/host's, without `render`): a run-time branch
 /// only a phone or the server takes (`Platform::defaults`, a document that records no ops) is left

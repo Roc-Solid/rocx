@@ -734,9 +734,6 @@ and what is parked, with why.
   topics (HTTP client, jobs and cron, mail, storage, channels, plugins) into files with one
   `harness.mjs`, each with its own server, so `node --test` runs them side by side and a failure
   names its topic.
-- **The engine's behaviour is mostly checked through browsers** (30 Rust tests in `engine/`, none
-  in `web/host`): a bug fixed in the engine gets a cargo test against its document first. The
-  conformance suite's phone target needs no browser and could be `just test-engine`'s.
 - **88% of the conformance reference is one list of 1,000 rows, written out at each of 7 steps**
   (`rows.txt`, `parts.txt`, `rows-hydrated.txt`: 66,000 of 75,000 lines), so recording those pages
   again gives a diff nobody reads. `web/test/app/Rows.rocx` with about 20 rows, recorded again;

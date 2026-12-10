@@ -473,15 +473,17 @@ test-server: server-host web-host
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones' dev client
-# builds it (`dynamic`) and as the server renders with it (`server`), the hosts' (server/host and
-# cli/host: a test build leaves out the `main` each defines for Roc, and links with no app), the
-# splitter's (split/, D-226: on modules made for its tests), and rocx-native's (native/core: the
-# phones' renderer and services), on this machine. No app, no Roc: cargo alone.
+# builds it (`dynamic`, with `render` for its server's render, which a run turns on: else the same
+# engine) and as the server renders with it (`server`), the hosts' (server/host and cli/host: a test
+# build leaves out the `main` each defines for Roc, and links with no app), the splitter's (split/,
+# D-226: on modules made for its tests), and rocx-native's (native/core: the phones' renderer and
+# services), on this machine. No app, no Roc: cargo alone. The engine's behaviour is tested on its
+# own document with a stand-in for the app's Roc (engine/src/tests), which needs `dynamic`.
 test-engine:
     #!/usr/bin/env bash
     set -euo pipefail
     if ! command -v cargo >/dev/null; then export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH; fi
-    cargo test -q --manifest-path engine/Cargo.toml --features dynamic
+    cargo test -q --manifest-path engine/Cargo.toml --features dynamic,render
     cargo test -q --manifest-path engine/Cargo.toml --features server
     cargo test -q --manifest-path server/host/Cargo.toml
     cargo test -q --manifest-path cli/host/Cargo.toml
@@ -562,6 +564,7 @@ lint-rust:
     runs=(
         "engine|-|--all-targets --features server"
         "engine|-|--all-targets --features dynamic"
+        "engine|-|--all-targets --features dynamic,render"
         "engine|-|--all-targets"
         "engine|wasm32-unknown-unknown|--no-default-features --features browser,full"
         "engine|wasm32-unknown-unknown|--no-default-features --features browser"

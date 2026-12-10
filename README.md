@@ -518,10 +518,18 @@ just test
   Before them, `cargo test` runs `web/memory`'s own tests (a run that unwinds freed, a box handed
   over still held).
 - `just test-engine` runs the engine's own Rust tests, with the features the phones' dev client and
-  the server build it with (`cargo test --features dynamic` and `--features server` in `engine/`),
-  the hosts' (`cargo test` in `server/host` and in `cli/host`: a socket's read given up on losing
-  no bytes, plain and over TLS, the proxy a request takes, the log's settings, `Kv`, `.env`'s
-  parser, photos' copies, the scripts' version; the CLI's HTTP client and WebSocket), the
+  the server build it with (`cargo test --features dynamic,render` and `--features server` in
+  `engine/`). Most are its behaviour, with no browser and no app (`engine/src/tests/`): a stand-in
+  for the app's Roc, in Rust, sends the markup and calls the hosted functions as web/platform's Roc
+  does, and each test mounts it as a phone or a browser does (or claims a server's render of it),
+  clicks, types, answers its requests, then reads the document, the ops a browser is sent and the
+  runs. They cover text and attributes, events, keyed rows (js-framework-benchmark's cases:
+  append, insert, remove, swap, replace all, a pick), `if`, `match` and `.map` holes, templates,
+  hydration, boundaries, effects and their cleanups' order, and memory. A fix in the engine starts
+  with its failing test there. Then the hosts' (`cargo test` in `server/host` and in `cli/host`: a
+  socket's read given up on losing no bytes, plain and over TLS, the proxy a request takes, the
+  log's settings, `Kv`, `.env`'s parser, photos' copies, the scripts' version; the CLI's HTTP client
+  and WebSocket), the
   splitter's (`cargo test` in `split/`, D-226: modules made for the tests, cut and run in Node
   where there is one: a page from main and its own chunk, calls between files, data moved at its
   address, the plan's proof, mounted trees' lists), and the
@@ -530,8 +538,8 @@ just test
   no app, as nothing the tests run calls into one.
 - `just lint-rust` checks first that every crate is formatted (`just fmt-rust --check`: rustfmt by
   `rustfmt.toml`, the glue left as `just glue` writes it), then runs clippy on every crate, as each
-  is built: rocx-engine with the server's features, the phones' and a browser's (on wasm32: every
-  feature, none, and the tests' `render`), the hosts (server/host with every database engine and
+  is built: rocx-engine with the server's features, the phones' (alone, and with `render` as its
+  tests run) and a browser's (on wasm32: every feature, none, and the tests' `render`), the hosts (server/host with every database engine and
   with SQLite alone, cli/host, web/host and web/memory), native/'s crates, here and for Android and
   the iOS simulator when their targets are installed (Android with its NDK, iOS on macOS; it says
   which it skipped), and their tests. rustc's warnings and clippy's default lints are errors; the
