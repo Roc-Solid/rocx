@@ -227,8 +227,9 @@ view! = |_|
 			</li>
 			<li>
 				An <code>expect</code>'s condition is pure and can't use <code>?</code>: bind what the effect answered first.
-				A test fails on each <code>expect</code> that is false, on an <code>Err</code> it returns, and on a crash,
-				which ends only that test.
+				A test fails on each <code>expect</code> that is false, said at its file and line as <code>rocx
+				check</code> says a problem (the <code>.rocx</code> file for a story's <code>test</code>), on an
+				<code>Err</code> it returns, and on a crash, which ends only that test.
 			</li>
 			<li>
 				The tests share the server and its database, in the order rocx found them. What needs a real browser,

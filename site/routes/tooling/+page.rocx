@@ -176,7 +176,8 @@ view! = |_|
 				one whose part isn't on the page (a read in it was refused, and the app's error page shows in its
 				place). A 404 the story sets itself passes. A story may say what it must show, with a
 				<code>test</code>: a function given the story's own part of the page's HTML, without the app's
-				layout around it, checked with <code>expect</code>s. A false one is reported at its line.
+				layout around it, checked with <code>expect</code>s. A false one is reported at its line in the
+				<code>.rocx</code> file.
 			</p>
 			<Code
 				title="components/Nav.rocx"

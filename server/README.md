@@ -1794,12 +1794,16 @@ Sessions := [].{
   person's call. `Test.keep!(who, response)` gives that browser the cookies a response sets: a
   session the test starts in the server itself (`Auth.sign_in!`). The test may use any of the
   server's modules too: `Db`, `Kv`, `Job`, the app's own.
-- **What fails it.** An inline `expect` whose condition is false, each one said as the compiler
-  says it, `expect failed at Visits.roc:41:4: statuses == [200, 429]` (the host keeps the call's
-  failures: `roc_expect_failed`, `Host.expects_failed!`; D-220); an `Err` it returns, shown as
-  `Str.inspect` shows it; a crash, which ends only that test's request (a 500, with why under
-  `--dev`). An inline `expect`'s condition is pure and can't use `?`: bind the effect's result
-  first. Optimized builds leave inline `expect`s out, which is why `rocx test` builds a dev one.
+- **What fails it.** An inline `expect` whose condition is false (the host keeps the call's
+  failures: `roc_expect_failed`, `Host.expects_failed!`; D-220). The compiler names its module alone
+  (`expect failed at Visits.roc:41:4: statuses == [200, 429]`), and `rocx test` finds it among the
+  app's files and says it as `rocx check` says a problem: the file from where it runs, the `.rocx`
+  one for a component's module (a story's `test`), the line and column, and the line with a caret
+  under it (`✗ test/Visits.roc:41:4: expect failed: statuses == [200, 429]`). An `Err` it returns,
+  shown as `returned Err: …` with `Str.inspect`; a crash, which ends only that test's request (a
+  500, with why under `--dev`). An inline `expect`'s condition is pure and can't use `?`: bind the
+  effect's result first. Optimized builds leave inline `expect`s out, which is why `rocx test`
+  builds a dev one.
 - **How `rocx test` runs them.** After the app's top-level `expect`s (`roc test`), it builds the
   server as `rocx dev` does, starts it with `--dev --test` on a free port in `build/rocx-test/` (its log
   in `build/rocx-test/server.log`), on a new SQLite file there for a SQLite or Turso app, or

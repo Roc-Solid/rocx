@@ -124,11 +124,6 @@ and what is parked, with why.
 - **Stories as tests, next (D-224, D-258).** `rocx test` asks the server for each story's page and
   gives its `test` the story's own part; `--browser` opens each page in Chromium. What it doesn't
   do yet:
-  - A failed `expect` in a `.rocx` file names the generated file (`Nav.roc:14:3`): rocx could say
-    the `.rocx` path, as `rocx check` does for errors. The server's line names the module alone
-    (`expect failed at Badge.roc:14:3`), with no folder, so `Remap`, which opens the file a report
-    names, can't place it as it is: the server would name the file, or rocx test would find it
-    among the app's modules.
   - A story's `test` over the live page's part too, and clicks in a story (a `play`):
     packages/headless's PROPOSALS.md, 4.
   - `rocx test --browser` in Gecko: packages/headless speaks no WebDriver BiDi yet (its
