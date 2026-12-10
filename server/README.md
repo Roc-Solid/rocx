@@ -1049,15 +1049,15 @@ for the call. `write_bytes!`, `read_exactly!`, `read_up_to!` and `read_until!` u
 pauses while each waits: 10 s at most to connect, 60 s for each read or write. The host uses
 tokio's sockets, and tokio-rustls for TLS, checked against `webpki-roots`.
 
-`read_exactly!` answers `UnexpectedEndOfInput`, and `read_until!` `EndOfInput`, when the
-connection ends before what they wait for comes. `Tcp.read_within!(tcp, max, ms)` (D-152) waits as
-long as it is told: up to `max` bytes as soon as any come, or `TimedOut` after `ms` milliseconds
-with none, the connection still open and nothing lost. Each of these tags is a code the host
-answers beside why (`{ code, why }`, D-207, D-256), never its words. A loop that must send something every so often while it waits (a WebSocket's heartbeat:
-packages/websocket) reads with it, and can tell a quiet connection from a broken one. A read given
-up on takes no bytes: tokio's `TcpStream` read and tokio-rustls's are both cancel-safe (the host's
-own tests check both, and `server/test` the plain one through Roc). A job's time limit still ends
-the wait.
+`read_exactly!` answers `UnexpectedEndOfInput`, and `read_until!` `EndOfInput`, when the connection
+ends before what they wait for comes. `Tcp.read_within!(tcp, max, ms)` (D-152) waits as long as it
+is told: up to `max` bytes as soon as any come, or `TimedOut` after `ms` milliseconds with none, the
+connection still open and nothing lost. Each of these tags is a code the host answers beside why
+(`{ code, why }`, D-207, D-256), never its words. A loop that must send something every so often
+while it waits (a WebSocket's heartbeat: packages/websocket) reads with it, and can tell a quiet
+connection from a broken one. A read given up on takes no bytes: tokio's `TcpStream` read and
+tokio-rustls's are both cancel-safe (the host's own tests check both, and `server/test` the plain
+one through Roc). A job's time limit still ends the wait.
 
 A socket belongs to its call. The host keeps it in a table of the thread the call runs on, taken
 out while the call is paused, so nothing about it is locked or shared, and its id means nothing
@@ -1079,7 +1079,9 @@ record = AesGcm.seal_with_nonce!(key, nonce, plaintext)?           # ciphertext 
 
 `AesGcm` is the host's (`ring`'s AES-256-GCM): a 32-byte key (`BadKey` otherwise) and a fresh random
 12-byte nonce for each seal. Its output is Web Crypto's with the nonce in front, so each can open
-the other's. `BadKey`, `Forged` and `BadNonce` are codes the host answers, made tags once (D-256). Make the key with `Random.bytes!`, or derive it from the app's secret with HKDF.
+the other's. `BadKey`, `Forged` and `BadNonce` are codes the host answers, made tags once (D-256). A
+failure of the host's own (a panic, no random nonce) has no tag: `open!` answers it as `Forged`, the
+seals as `BadKey`. Make the key with `Random.bytes!`, or derive it from the app's secret with HKDF.
 
 `P256` is the elliptic curve P-256, also `ring`'s, as much as Web Push needs (packages/push, D-080):
 ES256 signatures by a key pair (the private key's 32-byte scalar, the public key's 65-byte

@@ -46,9 +46,9 @@ Tcp :: [Connection(U64)].{
 		match Host.tcp_read_exactly!(id_of(tcp), count) {
 			Ok(bytes) => Ok(bytes)
 			Err(failed) =>
-				match failed.code {
-					1 => Err(UnexpectedEndOfInput)
-					_ => Err(TcpErr(failed.why))
+				match unread(failed) {
+					Ended => Err(UnexpectedEndOfInput)
+					Quiet | Failed(_) => Err(TcpErr(failed.why))
 				}
 		}
 
@@ -66,9 +66,9 @@ Tcp :: [Connection(U64)].{
 		match Host.tcp_read_until!(id_of(tcp), byte) {
 			Ok(bytes) => Ok(bytes)
 			Err(failed) =>
-				match failed.code {
-					1 => Err(EndOfInput)
-					_ => Err(TcpErr(failed.why))
+				match unread(failed) {
+					Ended => Err(EndOfInput)
+					Quiet | Failed(_) => Err(TcpErr(failed.why))
 				}
 		}
 
@@ -81,9 +81,9 @@ Tcp :: [Connection(U64)].{
 		match Host.tcp_read_within!(id_of(tcp), max, ms) {
 			Ok(bytes) => Ok(bytes)
 			Err(failed) =>
-				match failed.code {
-					2 => Err(TimedOut)
-					_ => Err(TcpErr(failed.why))
+				match unread(failed) {
+					Quiet => Err(TimedOut)
+					Ended | Failed(_) => Err(TcpErr(failed.why))
 				}
 		}
 
@@ -91,6 +91,16 @@ Tcp :: [Connection(U64)].{
 	close! : Tcp => {}
 	close! = |tcp| Host.tcp_close!(id_of(tcp))
 }
+
+## Why a read gave nothing, from the host's code (D-207): 1 the connection ended before what was
+## asked for came, 2 nothing came in the time the read was told; any other failure, said.
+unread : { code : U8, why : Str } -> [Ended, Quiet, Failed(Str)]
+unread = |{ code, why }|
+	match code {
+		1 => Ended
+		2 => Quiet
+		_ => Failed(why)
+	}
 
 opened : Try(U64, Str) -> Try(Tcp, [TcpErr(Str)])
 opened = |made|

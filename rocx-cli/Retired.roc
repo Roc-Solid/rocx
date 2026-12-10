@@ -830,7 +830,8 @@ catalog_findings = |code|
 ## What `rocx check` says of a string a package takes as a tag now (D-251), each where
 ## `tag_findings` finds one: packages/admin's icons, its tones, a sidebar link's icon and what a
 ## form just did; `StripeRules.checkout_form`'s mode; an MCP request's method; and of a method the
-## platform takes as a tag now (D-256): a plugin's early path's, `Server.forward`'s upstream's.
+## platform takes as a tag now (D-256): a plugin's early path's, an upstream's (`Server.forward`'s,
+## a body's `Forward`).
 icons_said : Str
 icons_said = "packages/admin's icons are tags now (D-251), Look.Icon, not names: <Icon name={Retry} />, <Empty icon={Check} … />, <Notice icon={Alert} … />, Look.icon(Mail), Look.empty(Check, …) and Look.button_with(class, Retry, …) where each was a name (\"retry\"); the tags are Refresh, Overview, Clock, Close, Alert, Check, Back, Leave, Next, Mail, Play, Retry, Stop, Layers, Table, Plus, Trash, Search and Filter, and a button has one"
 
@@ -853,7 +854,7 @@ early_said : Str
 early_said = "a plugin's early path names its method as a tag now (D-256), a Server.Method: { method: Get, path: \"/__rocx/…\", under: [Dev], answer!: … } where it was method: \"GET\" (a Get answers HEAD too); \"*\", any method, is gone: give the path once for each method it answers"
 
 forward_said : Str
-forward_said = "Server.forward's upstream names its method as a tag now (D-256), a Server.Method: Server.forward({ method: Get, url, headers }, …) where it was method: \"GET\"; Server.method_of(text) reads one from text"
+forward_said = "an upstream names its method as a tag now (D-256), a Server.Method: Server.forward({ method: Get, url, headers }, …) and a body's Forward({ method: Get, url, headers }) where it was method: \"GET\"; Server.method_of(text) reads one from text"
 
 ## Each rule of `tag_findings` with whether `text` (a module's, in code or not) has its words: a
 ## call or a component the module imports from where it changed, and a string where a tag goes.
@@ -871,7 +872,7 @@ tags_loosely = |text, names| {
 		{ said: mode_said, found: holds(calls(names.stripe_rules, ["checkout_form"])) and holds(["mode: \""]) },
 		{ said: method_said, found: holds(calls(names.mcp, ["receive", "handle!"])) and holds(["method: \""]) },
 		{ said: early_said, found: !names.plugin.is_empty() and holds(["method: \""]) and holds(["under:"]) },
-		{ said: forward_said, found: holds(calls(names.server, ["forward"])) and holds(["method: \""]) },
+		{ said: forward_said, found: (holds(calls(names.server, ["forward"])) or (!names.server.is_empty() and holds(["Forward("]))) and holds(["method: \""]) },
 	]
 }
 
@@ -894,8 +895,9 @@ Tagged : { at : U64, said : Str, edits : List(Edit) }
 ##   a method of no tag);
 ## - a plugin's early path's `method: "GET"` → `method: Get`, in a module that imports pf.Plugin,
 ##   in a record with `under:` and `answer!:` (`Plugin.Early`'s); `"*"` is said, not moved;
-## - `Server.forward`'s upstream's `method: "GET"` → `method: Get`, in the record it is given, or
-##   the one bound at a line's start to the name it is given whole (`upstream = { … }`).
+## - an upstream's `method: "GET"` → `method: Get`, `Server.forward`'s or a body's `Forward`'s (in a
+##   module that imports pf.Server), in the record it is given, or the one bound at a line's start
+##   to the name it is given whole (`upstream = { … }`).
 ## Only a string written in place is found, as a value of the old type: a name given whole may be a
 ## tag already. One that names no tag (`"spinner"`, `""` for a button's icon) is said, not moved.
 tag_findings : List(U8), List(U8), List({ kind : Str, from : U64, to : U64 }), Retired.Names -> List(Tagged)
@@ -1035,7 +1037,8 @@ tag_findings = |code, raw, spans, names| {
 					_ => []
 				},
 		)
-	# `Server.forward`'s upstream: the record it is given, or the one bound to the name it is given.
+	# An upstream (`Server.forward`'s, or a body's `Forward`): the record it is given, or the one
+	# bound to the name it is given.
 	upstream_of = |arg| {
 		given = text_of(raw, arg)
 		if Text.at(code, arg.from) == '{' {
@@ -1056,8 +1059,22 @@ tag_findings = |code, raw, spans, names| {
 			None
 		}
 	}
+	# A body's `Forward(…)`, written in place (in `Server.response`, or a response's record), in a
+	# module that imports pf.Server: its argument.
+	forward_tags =
+		if names.server.is_empty() {
+			[]
+		} else {
+			names_at(code, "Forward(").join_map(
+				|at|
+					match call_at(code, at + "Forward".to_utf8().len()) {
+						Some({ args, .. }) => [{ at, args }]
+						None => []
+					},
+			)
+		}
 	forwarded =
-		called(names.server, "forward").join_map(
+		called(names.server, "forward").concat(forward_tags).join_map(
 			|call|
 				match call.args.first() {
 					Ok(arg) =>
@@ -3454,12 +3471,20 @@ expect
 expect said_at("import pf.Plugin\n\nearly = [{ method: \"*\", path: \"/__rocx/x\", under: [Dev], answer!: answer }]\n", roc) == [(3, early_said)]
 expect said_at("import Plugin\n\nx = { method: \"GET\", under: [Dev], answer!: a }\n", roc).is_empty()
 expect said_at("import pf.Plugin\n\nx = { method: \"GET\", url: u, under: [Dev] }\n", roc).is_empty()
+expect said_at("import pf.Plugin\n\nearly = [{ method: Get, path: \"/__rocx/x\", under: [Dev], answer!: answer }]\n", roc).is_empty()
 # Server.forward's upstream's method (D-256): in the record it is given, or the one bound to its name.
 expect
 	Retired.fixed("import pf.Server\n\nup = { method: \"GET\", url: u, headers: [] }\nanswer = Server.forward(up, [])\nother = Server.forward({ method: \"HEAD\", url: u, headers: [] }, [])\n", roc, aims_all).text
 		== "import pf.Server\n\nup = { method: Get, url: u, headers: [] }\nanswer = Server.forward(up, [])\nother = Server.forward({ method: Head, url: u, headers: [] }, [])\n"
 expect said_at("import pf.Server\n\nanswer = |request|\n\tupstream = { method: \"GET\", url: u, headers: Server.passed_on(request) }\n\tServer.forward(upstream, [])\n", roc) == [(4, forward_said)]
 expect said_at("import pf.Server\n\nup = { method: Get, url: u, headers: [] }\nanswer = Server.forward(up, [])\nlog = { method: \"GET\" }\n", roc).is_empty()
+# A body's Forward, in Server.response or a response's record, given in place or by name.
+expect
+	Retired.fixed("import pf.Server\n\nanswer = Server.response({ body: Forward({ method: \"GET\", url: u, headers: [] }) })\nup = { method: \"HEAD\", url: u, headers: [] }\nother = { status: 200, headers: [], body: Forward(up) }\n", roc, aims_all).text
+		== "import pf.Server\n\nanswer = Server.response({ body: Forward({ method: Get, url: u, headers: [] }) })\nup = { method: Head, url: u, headers: [] }\nother = { status: 200, headers: [], body: Forward(up) }\n"
+expect said_at("import pf.Server\n\nanswer = Server.response({ body: Forward({ method: \"GET\", url: u, headers: [] }) })\n", roc) == [(3, forward_said)]
+expect said_at("import Other\n\nanswer = { body: Forward({ method: \"GET\", url: u }) }\n", roc).is_empty()
+expect said_at("import pf.Server\n\nanswer = Server.response({ body: Forward({ method: Get, url: u, headers: [] }) })\n", roc).is_empty()
 expect said_at("import mcp.Mcp\n\nanswer = Mcp.handle!(server, { method: request.method, headers: h, body: b }, {})\n", roc) == []
 # A list untrack! answers, given to LiveForm.filled!.
 expect fix("live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [(\"title\", task!().title)]))\n") == "live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [{ name: \"title\", value: task!().title }]))\n"

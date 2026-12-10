@@ -245,6 +245,7 @@ Db := [].{
 			1 => Postgres
 			2 => Sqlite
 			3 => Turso
+			# 0, no database; the host and the platform are built together, so it answers no other.
 			_ => None
 		}
 

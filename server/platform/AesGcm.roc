@@ -22,9 +22,9 @@ AesGcm := [].{
 		match Host.aes_gcm_open!(key, sealed) {
 			Ok(plaintext) => Ok(plaintext)
 			Err(failed) =>
-				match failed.code {
-					1 => Err(BadKey)
-					_ => Err(Forged)
+				match refused(failed) {
+					BadKey => Err(BadKey)
+					Forged | BadNonce | Failed(_) => Err(Forged)
 				}
 		}
 
@@ -38,9 +38,23 @@ AesGcm := [].{
 		match Host.aes_gcm_seal_with_nonce!(key, nonce, plaintext) {
 			Ok(sealed) => Ok(sealed)
 			Err(failed) =>
-				match failed.code {
-					3 => Err(BadNonce)
-					_ => Err(BadKey)
+				match refused(failed) {
+					BadNonce => Err(BadNonce)
+					BadKey | Forged | Failed(_) => Err(BadKey)
 				}
 		}
 }
+
+## Why the host sealed or opened nothing, from its code (D-207): 1 a key of the wrong size, 2 the
+## sealed bytes were changed or weren't sealed under the key, 3 a nonce of the wrong size; any other
+## failure (the host's own: a panic, no random nonce, too much to seal), said. A caller's union has
+## no case for that last one, so `open!` answers it as `Forged` (nothing opened) and the seals as
+## `BadKey` (nothing sealed): D-256.
+refused : { code : U8, why : Str } -> [BadKey, Forged, BadNonce, Failed(Str)]
+refused = |{ code, why }|
+	match code {
+		1 => BadKey
+		2 => Forged
+		3 => BadNonce
+		_ => Failed(why)
+	}

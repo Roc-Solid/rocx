@@ -17513,10 +17513,21 @@ Submitted.State : [Pending, Done, Cleared]     # the platform's own; Submission 
   (`rocx_pending`, engine.js's `runtime.submissions`) says its names too.
 - `Plugins.added` answers the counted parts (`["1 migration", "2 loops"]`), none for a plugin that
   adds only links.
+- Tcp.roc and AesGcm.roc each read the host's codes in one decoder of their own (`unread`,
+  `refused`), as Http.roc's and Blobs.roc's `failed` do, and each effect matches its tags.
+- Two catch-alls stay. AesGcm's code 0, the host's own failure (a panic, no random nonce, too much
+  to seal), has no tag: `open!` answers it as `Forged` (nothing opened) and the seals as `BadKey`
+  (nothing sealed), as they did. A case for it would be a new tag in unions that callers match
+  whole (server/test's app does, and an app's `Err(BadKey) =>` would), for a failure a caller can
+  do nothing about. `Db.engine!` reads 0 as `None`, and any other code too: the host and the
+  platform are built together, so the host answers no other, and a case for one would break every
+  match of `Db.engine!()` (packages/admin, jobs and push, the README's sample) for nothing.
 - `rocx check` says each string an app still gives for an early path's method (in a module that
-  imports pf.Plugin, a record with `under:` and `answer!:`) and for `Server.forward`'s upstream's
-  (in the record it is given, or the one bound to the name it is given), and `rocx check --fix`
-  writes the tag (`rocx-cli/Retired.roc`, `tag_findings`); `"*"` is said, not moved.
+  imports pf.Plugin, a record with `under:` and `answer!:`) and for an upstream's:
+  `Server.forward`'s, and a body's `Forward(…)` in a module that imports pf.Server (in
+  `Server.response`, or a response's record), each in the record it is given or the one bound to
+  the name it is given. `rocx check --fix` writes the tag (`rocx-cli/Retired.roc`,
+  `tag_findings`); `"*"` is said, not moved.
 
 What stays text, each a boundary where text arrives or leaves, read once there: `Server.method_of`
 (a request's method from the host); the HTTP method the hosts write on the wire (cli/host's
