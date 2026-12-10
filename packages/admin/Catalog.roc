@@ -68,7 +68,7 @@ Catalog := [].{
 	is_text = |base|
 		match base {
 			Text | Varchar | Bpchar | Citext => Bool.True
-			_ => Bool.False
+			Bool | Int2 | Int4 | Int8 | Oid | Numeric | Float4 | Float8 | Date | Timestamp | Timestamptz | Time | Json | Jsonb | Uuid | Bytea | Other(_) => Bool.False
 		}
 
 	## A column of a table.

@@ -172,7 +172,7 @@ Widget := [].{
 					Ok({ after, .. }) => U64.from_str(after.drop_suffix(")")) ?? 0
 					Err(_) => 0
 				}
-			_ => 0
+			Bool | Int2 | Int4 | Int8 | Oid | Numeric | Float4 | Float8 | Date | Timestamp | Timestamptz | Time | Json | Jsonb | Uuid | Bytea | Text | Citext | Other(_) => 0
 		}
 
 	## At most `longest` characters of a text (0: all of it), and `…` if it had more.
