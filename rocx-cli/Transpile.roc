@@ -3932,17 +3932,16 @@ Transpile := [].{
 				"Html.rows!(|| ${list.out}, |${found.item}| ${key_line}, |${item_param}, ${index_param}|"
 			}
 		# The row a template (D-084), named by its module and how many `.map`s come before it there
-		# (which formatting doesn't change, as it does where in the file it is). A row that is an `if` or
-		# a `match` is one shape or another, row by row, where a template is one skeleton for every
-		# row: it is built node by node.
+		# (which formatting doesn't change, as it does where in the file it is). A template is one
+		# skeleton for every row: a row whose value isn't markup written in the file (an `if` or a
+		# `match`, as the row or as a block's last expression) may be one shape or another, row by row,
+		# and is built node by node (`Flow.fixed_shape`).
 		site = Text.roc_string("${cfg.module_path}:${Transpile.maps_before(src, found.list.from).to_str()}")
-		root_code = Text.trim(Text.cut(src, found.body.from, found.body.to))
-		branches = root_code.starts_with("if ") or root_code.starts_with("if(") or root_code.starts_with("match ")
 		# A row whose root is an element is written with its parts apart from its markup (D-201,
 		# `row_template`): where the runtime has the site's skeleton, Roc then makes a row's parts and
 		# none of the markup every row shares. Any other is its markup, whole.
 		templated =
-			if branches {
+			if !Flow.fixed_shape(src, found.body, inside) {
 				" ${body.out}"
 			} else {
 				match Transpile.row_template(marked.out) {

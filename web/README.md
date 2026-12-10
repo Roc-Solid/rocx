@@ -822,11 +822,27 @@ the row's parts and none of the markup every row shares (a row written whole is 
 walked for its parts). So a row costs Roc its parts and a short JSON,
 not its whole markup, and the browser one copy, not an element at a time (D-084
 measured creating 1,000 js-framework-benchmark rows go from 110 allocations a row to 39, and from
-about 30 ms to 24, on runtime.js). On the server, on a phone and while hydrating (the nodes there
-must be the server's, node for node), and once engine.js's `refuseTemplates()` was called (the
-tests'), `Host.template!` answers 0, and a row is its markup (what `make` builds of its parts); so
-is a row whose root isn't an element, or that holds a `<script>`, `<style>`, `<title>` or
-`<textarea>` or a name markup can't have (D-079).
+about 30 ms to 24, on runtime.js). While hydrating, rows are copies too, in the engine's own
+document, whose nodes then claim the server's: hydrating's first batch makes the skeletons alone. On
+the server, on a phone, and once engine.js's `refuseTemplates()` was called (the tests'),
+`Host.template!` answers 0, and a row is its markup (what `make` builds of its parts); so is a row
+whose root isn't an element, or that holds a `<script>`, `<style>`, `<title>` or `<textarea>` or a
+name markup can't have (D-079).
+
+A row that may be one shape for one row and another for the next is no template at all: rocx writes
+its markup alone, built node by node. That is any row whose value isn't markup written in the file,
+as an `if` or a `match` is, whether it is the row or a block's last expression:
+
+```roc
+# {...links!().map(|link| {
+# 	label = link.name.trim()
+# 	if (link.live) <a key={link.id} href={link.href}>{label}</a> else <span key={link.id}>{label}</span>
+# })}
+Html.rows!(|| links!(), |link| link.id, |link!, _| {
+	label = link!().name.trim()
+	if (link!().live) Html.element("a", …) else Html.element("span", …)
+})
+```
 
 ### `<Repeat>`
 

@@ -165,8 +165,10 @@ Html :: [
 	## it), and `markup` is the row. In the browser, once the page is up, the first row made there tells
 	## the runtime its skeleton (its elements, the attributes and text written in the file) and each
 	## row after sends only its parts (its holes, handlers, keys, attributes from values), which the
-	## runtime puts into a copy of the skeleton. On the server, on a phone and while hydrating it is
-	## the markup itself. rocx writes this.
+	## runtime puts into a copy of the skeleton (while hydrating too, in the engine's own document,
+	## whose nodes then claim the server's). On the server and on a phone it is the markup itself. rocx
+	## writes this, for a row whose value is markup written in the file: one that may be one shape or
+	## another (an `if`, a `match`) is no template.
 	template : Str, Html -> Html
 	template = |site, markup| Template(site, markup)
 
@@ -176,8 +178,8 @@ Html :: [
 	## written in the file, `Html.slot`), in the order they are written, and `make` is the row's
 	## markup, with each part where it goes (`Html.part_at`, `Html.slot_at`, `Html.kept_at`). Once the
 	## runtime has the site's skeleton, the row is its parts and `make` isn't called: nothing of the
-	## markup every row shares is built again. The first row made at a site, the server, a phone and
-	## a page being hydrated call it, and the row is `Html.template`'s.
+	## markup every row shares is built again. The first row made at a site, the server and a phone
+	## call it, and the row is `Html.template`'s.
 	##
 	## `make` is called here, as the row is made, and never kept in the markup: kept, every row's
 	## would be reached from the one place that reads markup, which an optimizing build then makes
@@ -867,14 +869,15 @@ Html :: [
 }
 
 ## A template's markup for the runtime (`Html.template`, D-084): as it is (`serialize!`) where the
-## runtime makes no templates (the server, a phone, while hydrating: `Host.template!` answers 0) or
-## a skeleton can't hold it (`templatable`); else `{"t":"tpl","s":id,"p":[…]}`, its parts in its
-## skeleton's slots' order, with its skeleton (`"k"`) the first time the runtime is told of it.
+## runtime makes no templates (the server, a phone: `Host.template!` answers 0) or a skeleton can't
+## hold it (`templatable`); else `{"t":"tpl","s":id,"p":[…]}`, its parts in its skeleton's slots'
+## order, with its skeleton (`"k"`) the first time the runtime is told of it.
 ##
 ## A site's markup is the same elements and written attributes every time (rocx writes a template
-## where a row's root is markup, not an `if` or a `match`), so once the runtime has the site's
-## skeleton (an odd answer), a row is its parts alone: its own elements are neither read nor checked
-## (`templatable`) again, as the copy is made of the skeleton's, which were.
+## where a row's value is markup written in the file, not an `if` or a `match`, as the row or as a
+## block's last expression), so once the runtime has the site's skeleton (an odd answer), a row is
+## its parts alone: its own elements are neither read nor checked (`templatable`) again, as the copy
+## is made of the skeleton's, which were.
 template! : Str, Html => Str
 template! = |site, markup| {
 	rooted =

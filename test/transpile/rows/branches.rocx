@@ -1,3 +1,9 @@
 # A row that is an if (or a match) is one shape or another: no template, which is one skeleton for
 # every row.
 x = <tr>{...cells!().map_with_index(|cell, i| if i == 0 { <th key={i}>{cell}</th> } else { <td key={i}><a href="/">{cell}</a></td> })}</tr>
+# So is a block whose last expression is an if (or a match): what comes before it is the rows' values,
+# their shape the branch's.
+y = <ul>{...links!().map(|link| {
+	label = link.name.trim()
+	if (link.live) <a key={link.id} href={link.href}>{label}</a> else <span key={link.id}>{label}</span>
+})}</ul>

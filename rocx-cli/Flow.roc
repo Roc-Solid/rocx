@@ -445,6 +445,102 @@ Flow := [].{
 			.keep_if(|span| span.from >= body.from and span.to <= body.to and Text.at(src, span.from) == '<' and !spans.any(|other| other.from < span.from and span.to <= other.to and other.from >= body.from))
 			.map(|span| span.from)
 
+	## Whether a row is one shape for every row, as a template (D-084) is one skeleton for all of a
+	## site's rows: its value is markup written in the file, the row itself (`<li …>…</li>`) or, where
+	## the row is a block, its last expression (`{`, `label = …`, then `<li …>…</li>` on its own line).
+	## Any other value may be one shape for one row and another for the next: an `if` or a `match`
+	## (`if ok <a …>…</a> else <button …>…</button>`), as the row or as a block's last expression, a
+	## call or a name.
+	fixed_shape : List(U8), Flow.Piece, List(Flow.Piece) -> Bool
+	fixed_shape = |src, body, spans| {
+		from = Flow.skip_comments(src, body.from)
+		# Only space and comments from `at` up to `to`.
+		rest_blank = |at, to| Flow.skip_comments(src, at) >= to
+		outer = spans.keep_if(|span| span.from >= body.from and span.to <= body.to and Text.at(src, span.from) == '<' and !spans.any(|other| other.from < span.from and span.to <= other.to and other.from >= body.from))
+		first = Text.at(src, from)
+		if first == '<' {
+			return outer.any(|span| span.from == from and rest_blank(span.to, body.to))
+		}
+		if first != '{' {
+			return Bool.False
+		}
+		toks = Flow.tokens(src, from, body.to, spans)
+		close_at =
+			match Flow.closing(toks, 0) {
+				Ok(index) => (toks.get(index) ?? { kind: Comma, at: 0, depth: 0 }).at
+				Err(_) => return Bool.False
+			}
+		if !rest_blank(close_at + 1, body.to) {
+			return Bool.False
+		}
+		# The block's last markup, with nothing after it but the block's `}`.
+		var $last = Err(NotFound)
+		for span in outer {
+			if span.to <= close_at {
+				match $last {
+					Ok(before) if before.from > span.from => {}
+					_ => {
+						$last = Ok(span)
+					}
+				}
+			}
+		}
+		match $last {
+			Ok(span) => rest_blank(span.to, close_at) and !Flow.goes_into(src, from + 1, span.from, spans)
+			Err(_) => Bool.False
+		}
+	}
+
+	## Whether the code from `from` up to `to` goes on into what is at `to`, as a branch's `else`, an
+	## arm's `=>`, a definition's `=` or an operator does, rather than ending a statement (with a
+	## name, a number, a string, a bracket's close or markup): markup at `to` is then part of it, not
+	## the block's last expression.
+	goes_into : List(U8), U64, U64, List(Flow.Piece) -> Bool
+	goes_into = |src, from, to, spans| {
+		continuing = ["if", "else", "match", "and", "or", "is", "as", "return", "crash", "expect", "dbg", "in", "when", "then"]
+		var $goes = Bool.False
+		var $i = from
+		while $i < to {
+			c = Text.at(src, $i)
+			at = $i
+			match spans.find_first(|span| span.from == at) {
+				Ok(span) => {
+					$goes = Bool.False
+					$i = span.to
+				}
+				Err(_) =>
+					if Text.space_at(src, $i) > 0 {
+						$i = $i + Text.space_at(src, $i)
+					} else if c == '#' {
+						$i = Text.line_end(src, $i)
+					} else if c == '"' {
+						$goes = Bool.False
+						$i = Flow.string_end(src, $i, to)
+					} else if c == '\'' {
+						$goes = Bool.False
+						$i = Flow.char_end(src, $i, to)
+					} else if Text.is_letter(c) or c == '_' {
+						end = Text.run_end(src, $i, Flow.is_word_part)
+						$goes = continuing.contains(Text.cut(src, $i, end))
+						$i = end
+					} else if Text.is_digit(c) {
+						$goes = Bool.False
+						$i = Text.run_end(src, $i, Flow.is_word_part)
+					} else if c == ')' or c == ']' or c == '}' or (c == '?' and Text.at(src, $i + 1) != '?') {
+						$goes = Bool.False
+						$i = $i + 1
+					} else if c == '?' {
+						$goes = Bool.True
+						$i = $i + 2
+					} else {
+						$goes = Bool.True
+						$i = $i + 1
+					}
+			}
+		}
+		$goes
+	}
+
 	## The `key={…}` of the tag that opens the markup `span`, if it has one.
 	tag_key : List(U8), Flow.Piece -> [Key({ name_at : U64, code : Flow.Piece }), NoKey]
 	tag_key = |src, span| {
@@ -733,6 +829,46 @@ expect {
 		Ok(found) => found.item == "name" and found.index == Index("i")
 		Err(_) => Bool.False
 	}
+}
+
+# D-084's templates: a row is one shape for every row when its value is markup written in the file,
+# the row itself or a block's last expression; an `if` or a `match` there, or markup inside a call or
+# after an operator, may be one shape or another.
+expect {
+	fixed = |code| {
+		src = code.to_utf8()
+		var $spans = []
+		var $i = 0
+		while $i < src.len() {
+			if Text.at(src, $i) == '<' and Text.is_letter(Text.at(src, $i + 1)) {
+				end = (Text.index_of(src, "/>".to_utf8(), $i) ?? src.len()) + 2
+				$spans = $spans.append({ from: $i, to: end })
+				$i = end
+			} else {
+				$i = $i + 1
+			}
+		}
+		Flow.fixed_shape(src, { from: 0, to: src.len() }, $spans)
+	}
+	ones = [
+		" <li key={x.id} /> ",
+		"{ <li key={x.id} /> }",
+		"{\n\tlabel = x.name\n\t<li key={x.id} />\n}",
+		"{\n\tbadge = <b />\n\t# The row.\n\t<li key={x.id} /> # its root\n}",
+		"{\n\tn = count!(x)?\n\t<li key={x.id} />\n}",
+		"{\n\tasks =\n\t\tmatch x.kind {\n\t\t\tA => <p />\n\t\t\tB => <i />\n\t\t}\n\t<li key={x.id} />\n}",
+	]
+	others = [
+		"if x.ok <a key={x.id} /> else <b key={x.id} />",
+		"{\n\tchoice = [\n\t\t<i />,\n\t\t<b />,\n\t]\n\tif (x.ok) <a key={x.id} /> else <button key={x.id} />\n}",
+		"{\n\tif x.ok {\n\t\t<a key={x.id} />\n\t} else {\n\t\t<b key={x.id} />\n\t}\n}",
+		"{\n\tmatch x.kind {\n\t\tA => <a key={x.id} />\n\t\tB => <b key={x.id} />\n\t}\n}",
+		"{\n\tif x.ok\n\t\t<a key={x.id} />\n\telse\n\t\t<b key={x.id} />\n}",
+		"{\n\tthe_row(x, <li key={x.id} />)\n}",
+		"{\n\tfallback = x.row\n\tfallback ?? <li key={x.id} />\n}",
+		"row(x)",
+	]
+	ones.all(fixed) and !others.any(fixed)
 }
 
 # Not a `.map` last: something after it, or a lambda with a `!` name.
