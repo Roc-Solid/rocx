@@ -12,6 +12,7 @@ import pf.Events
 import pf.Http
 import pf.Stdout
 import pf.Time
+import Build
 import Fs
 import Problem
 import Remap
@@ -34,12 +35,20 @@ AppTests := [].{
 	## How many passed and failed.
 	Counts : { passed : U64, failed : U64 }
 
-	## The app, its server started: its directory, and where the server listens.
-	Started : { dir : Str, url : Str }
+	## The app, its server started: where the server listens, and the app's `.roc` files, where a
+	## false `expect` is looked for (listed once, outside the build's output, `Build.is_output`).
+	Started : { url : Str, modules : List(Str) }
 
-	## A false `expect`, as the server reports it: the file of the module the compiler names
-	## (`Badge.roc`), the line and column there, and the condition.
+	## What the server said failed in a test, and how many times it said it (an `expect` in a loop).
+	Failure : { said : Str, times : U64 }
+
+	## A false `expect`, as the server reports it (the compiler's words): the file of the module the
+	## compiler names (`Badge.roc`), the line there, the column (in bytes, from 1) where `expect`
+	## starts, and the condition, each run of whitespace one space, cut at 120 bytes with `...`.
 	FalseExpect : { file : Str, line : U64, column : U64, condition : Str }
+
+	## A file that may be the module the compiler names, and its line where the `expect` would be.
+	Candidate : { path : Str, line : Str }
 
 	## Whether the app's Generated/App lists tests (a dev build's `App.tests`).
 	listed! : Str => Bool
@@ -75,7 +84,8 @@ AppTests := [].{
 		ran =
 			match AppTests.listening!(child, url) {
 				Ok(listed) => {
-					tested = AppTests.tested!({ dir: job.dir, url }, listed, job.browser)
+					modules = Fs.files!(job.dir, ".roc", Build.is_output)
+					tested = AppTests.tested!({ url, modules }, listed, job.browser)
 					AppTests.stop!(child)
 					match tested {
 						Ok(counts) => Ok(counts)
@@ -101,7 +111,7 @@ AppTests := [].{
 
 	## The tests run, with Chromium when `browser` asks for it and a story is listed: started first, and
 	## closed once they have run.
-	tested! : AppTests.Started, List(Listed), [Chromium(Str), Off] => Try(Counts, [NoBrowser(Str)])
+	tested! : Started, List(Listed), [Chromium(Str), Off] => Try(Counts, [NoBrowser(Str)])
 	tested! = |started, listed, browser| {
 		stories = listed.any(|test| AppTests.is_story(test.page))
 		match browser {
@@ -146,7 +156,7 @@ AppTests := [].{
 	## the server passed, when there is one (`Opened`), what went wrong there said after `in Chromium`.
 	## What they came to, and the browser as it is after them, for the caller to close (a story that
 	## went wrong in it leaves a new tab).
-	each! : AppTests.Started, List(Listed), [Opened(StoryPages.Open), Closed] => { counts : Counts, browser : [Opened(StoryPages.Open), Closed] }
+	each! : Started, List(Listed), [Opened(StoryPages.Open), Closed] => { counts : Counts, browser : [Opened(StoryPages.Open), Closed] }
 	each! = |started, listed, browser| {
 		styled = Term.styled!()
 		var $counts = { passed: 0, failed: 0 }
@@ -182,9 +192,9 @@ AppTests := [].{
 		{ counts: $counts, browser: $browser }
 	}
 
-	## The n-th test run: what failed in it (its `expect`s, each placed in the app's files, its
-	## `Err`, a crash); none when it passed.
-	ran! : AppTests.Started, U64 => List(Str)
+	## The n-th test run: what failed in it (its `expect`s, each placed in the app's files and said
+	## once with how many times it failed, its `Err`, a crash); none when it passed.
+	ran! : Started, U64 => List(Str)
 	ran! = |started, n|
 		match Http.post!("${started.url}/__rocx/test/${n.to_str()}", [], []) {
 			Err(CantPost(why)) => [why]
@@ -198,9 +208,10 @@ AppTests := [].{
 						Err(BadJson(why)) => ["its answer isn't JSON: ${why}"]
 						Ok(said) => {
 							error = Value.str_or(Value.field(said, "error"), "")
+							failed = Value.items(Value.field(said, "failed")).map(|each| Value.str_or(each, "expect failed"))
 							var $placed = []
-							for each in Value.items(Value.field(said, "failed")) {
-								$placed = $placed.append(AppTests.placed!(started.dir, Value.str_or(each, "expect failed")))
+							for failure in AppTests.grouped(failed) {
+								$placed = $placed.append(AppTests.placed!(started, failure))
 							}
 							$placed.concat(if (error.is_empty()) [] else [error])
 						}
@@ -208,39 +219,58 @@ AppTests := [].{
 				}
 		}
 
+	## The failures said alike, each once with how many times it was said, in the order each was
+	## first said: an `expect` in a loop that is false 500 times is one report.
+	grouped : List(Str) -> List(Failure)
+	grouped = |said| {
+		var $groups = []
+		for each in said {
+			$groups =
+				match $groups.find_first_index(|group| group.said == each) {
+					Ok(i) => $groups.update(i, |group| { ..group, times: group.times + 1 }) ?? $groups
+					Err(NotFound) => $groups.append({ said: each, times: 1 })
+				}
+		}
+		$groups
+	}
+
 	## A false `expect` as the server reports it (`expect failed at Badge.roc:14:3:
 	## page.contains("Old")`: the compiler names the module alone), said as `rocx check` says a
 	## problem (`Problem`): its file from the working directory, the `.rocx` one when the module was
 	## written from one (its lines kept), its line and column, and the line with a caret under it.
-	## Anything else, and an `expect` in a module the app (`dir`) has none of, or more than one of
-	## that could be it, is said as it is.
-	placed! : Str, Str => Str
-	placed! = |dir, said|
-		match AppTests.false_expect(said) {
-			Err(NotAnExpect) => said
+	## Anything else, and an `expect` that isn't in exactly one of the app's modules of that name
+	## (`chosen`), is said as it came. Either ends with how many times it was said, when more than
+	## once (`(×500)`).
+	placed! : Started, Failure => Str
+	placed! = |started, failure| {
+		times = if (failure.times > 1) " (×${failure.times.to_str()})" else ""
+		match AppTests.false_expect(failure.said) {
+			Err(NotAnExpect) => "${failure.said}${times}"
 			Ok(expect_at) =>
-				match AppTests.module_of!(dir, expect_at) {
-					Err(NotFound) => said
-					Ok(path) => {
+				match AppTests.module_of!(started.modules, expect_at) {
+					Err(NotFound) => "${failure.said}${times}"
+					Ok(found) => {
 						cwd = Fs.cwd!()
+						column = AppTests.units_column(found.line, expect_at.column)
 						place =
-							match Remap.entry!(path, cwd) {
+							match Remap.entry!(found.path, cwd) {
 								Some(entry) => {
-									generated = entry.generated.get(expect_at.line - 1) ?? ""
 									source = entry.source.get(expect_at.line - 1) ?? ""
-									column = Remap.map_column(generated, source, expect_at.column.to_i64_wrap(), "expect".to_utf8().len().to_i64_wrap())
-									{ file: Fs.resolve(cwd, [entry.rocx]), column: if (column > 0) column.to_u64_wrap() else expect_at.column }
+									# The same code on the .rocx line: `expect`, 6 units wide.
+									{ file: Fs.resolve(cwd, [entry.rocx]), column: Remap.map_column(found.line, source, column.to_i64_wrap(), 6).to_u64_wrap() }
 								}
-								None => { file: path, column: expect_at.column }
+								None => { file: found.path, column }
 							}
-						Problem.said!(Problem.error(Path(place.file), Spot({ line: expect_at.line, column: place.column }), "expect failed: ${expect_at.condition}"), cwd)
+						Problem.said!(Problem.error(Path(place.file), Spot({ line: expect_at.line, column: place.column }), "expect failed: ${expect_at.condition}${times}"), cwd)
 					}
 				}
 		}
+	}
 
 	## The server's report of a false `expect` (`expect failed at Badge.roc:14:3: …`, the compiler's
-	## words) read once, here; `NotAnExpect` for any other text.
-	false_expect : Str -> Try(AppTests.FalseExpect, [NotAnExpect])
+	## words) read once, here; `NotAnExpect` for any other text, and for one with no place
+	## (`expect failed: x`).
+	false_expect : Str -> Try(FalseExpect, [NotAnExpect])
 	false_expect = |said| {
 		lead = "expect failed at "
 		if !said.starts_with(lead) {
@@ -260,29 +290,78 @@ AppTests := [].{
 		}
 	}
 
-	## The app's module the compiler names (`Badge.roc`, beside its `Badge.rocx`, or a package's
-	## in Generated/), found among the app's files outside build/ and dist/: the one with an
-	## `expect` on that line, and of several, the one whose line has the condition.
-	module_of! : Str, AppTests.FalseExpect => Try(Str, [NotFound])
-	module_of! = |dir, expect_at| {
-		named = Fs.files!(dir, "/${expect_at.file}", |path| Fs.basename(path) == "build" or Fs.basename(path) == "dist")
-		var $expecting = []
-		for path in named {
-			line = Text.lines(Fs.read_or_empty!(path)).get(expect_at.line - 1) ?? ""
-			if line.contains("expect") {
-				$expecting = $expecting.append({ path, line })
+	## The module the compiler names among the app's (`Badge.roc`, beside its `Badge.rocx`, or a
+	## package's in Generated/), with its line where the `expect` is: the one `chosen` of those so
+	## named.
+	module_of! : List(Str), FalseExpect => Try(Candidate, [NotFound])
+	module_of! = |modules, expect_at| {
+		var $named = []
+		for path in modules {
+			if path.ends_with("/${expect_at.file}") {
+				$named = $named.append({ path, line: Text.lines(Fs.read_or_empty!(path)).get(expect_at.line - 1) ?? "" })
 			}
 		}
-		condition = Text.lines(expect_at.condition).first() ?? ""
-		match $expecting {
-			[one] => Ok(one.path)
-			_ =>
-				match $expecting.keep_if(|each| each.line.contains(condition)) {
-					[one] => Ok(one.path)
-					_ => Err(NotFound)
-				}
-		}
+		AppTests.chosen($named, expect_at)
 	}
+
+	## Of the files named as the module the compiler names, the one whose line is where it says the
+	## false `expect` is (`is_there`); none when no file is, or more than one could be (an `expect`
+	## in a module outside the app, a package's, can't be placed in one of the app's of that name).
+	chosen : List(Candidate), FalseExpect -> Try(Candidate, [NotFound])
+	chosen = |named, expect_at|
+		match named.keep_if(|each| AppTests.is_there(each.line, expect_at)) {
+			[one] => Ok(one)
+			_ => Err(NotFound)
+		}
+
+	## Whether `line` is where the compiler says a false `expect` is: `expect` at its byte column, a
+	## word of its own (then a space, a tab, `(` or the line's end), and after it the condition, both
+	## written as the compiler writes a condition (each run of whitespace one space; a trailing `...`
+	## of a cut one dropped). One starts with the other: a condition over several lines has only its
+	## start on this line, and code may follow one that ends on it.
+	is_there : Str, FalseExpect -> Bool
+	is_there = |line, expect_at| {
+		bytes = line.to_utf8()
+		at = expect_at.column - 1
+		word_ends =
+			match bytes.get(at + 6) {
+				Err(OutOfBounds) => Bool.True
+				Ok(byte) => byte == ' ' or byte == '\t' or byte == '(' or byte == '\r'
+			}
+		if Text.slice(bytes, at, at + 6) != "expect".to_utf8() or !word_ends {
+			return Bool.False
+		}
+		condition = AppTests.one_spaced(expect_at.condition.drop_suffix("..."))
+		rest = AppTests.one_spaced(Text.rest(bytes, at + 6))
+		alike = |code| code.starts_with(condition) or condition.starts_with(code)
+		# `expect (a == b)`: the condition may be what is inside.
+		alike(rest) or (rest.starts_with("(") and alike(rest.drop_prefix("(")))
+	}
+
+	## Text as the compiler quotes a condition: each run of spaces, tabs and line ends one space, and
+	## none at either end.
+	one_spaced : Str -> Str
+	one_spaced = |text| {
+		var $out = []
+		var $in_space = Bool.False
+		for byte in text.to_utf8() {
+			if byte == ' ' or byte == '\t' or byte == '\r' or byte == '\n' {
+				$in_space = Bool.True
+			} else {
+				if $in_space and !$out.is_empty() {
+					$out = $out.append(' ')
+				}
+				$in_space = Bool.False
+				$out = $out.append(byte)
+			}
+		}
+		Str.from_utf8_lossy($out)
+	}
+
+	## The compiler's byte column on `line` as a column in UTF-16 units, as `Remap` and `Problem`
+	## count them.
+	units_column : Str, U64 -> U64
+	units_column = |line, column| Text.utf16_units(Text.slice(line.to_utf8(), 0, column - 1)) + 1
 
 	## Waits until the server answers `GET /__rocx/test` (up to a minute): the tests, in order, each
 	## its name and a story's page (`"story"`, `""` for another test). `Ended` when the server ended
@@ -335,3 +414,53 @@ expect AppTests.false_expect("expect failed at Badge.roc:14:3: page.contains(\"O
 expect AppTests.false_expect("expect failed at Pages.roc:6:3: a: b") == Ok({ file: "Pages.roc", line: 6, column: 3, condition: "a: b" })
 expect AppTests.false_expect("returned Err: NotFound") == Err(NotAnExpect)
 expect AppTests.false_expect("expect failed at somewhere: x") == Err(NotAnExpect)
+expect AppTests.false_expect("expect failed: x") == Err(NotAnExpect)
+
+expect AppTests.grouped(["a", "b", "a", "a"]) == [{ said: "a", times: 3 }, { said: "b", times: 1 }]
+expect AppTests.one_spaced("  a ==\n\t\tb  ") == "a == b"
+# The compiler counts bytes: Zażółć is 6 characters in 10 bytes.
+expect AppTests.units_column("\t<story name=\"Zażółć\" test={|page| expect x}>", 40) == 36
+
+# One file of the name, with the `expect` where the compiler says: it.
+expect {
+	at = { file: "Badge.roc", line: 14, column: 3, condition: "page.contains(\"Old\")" }
+	badge = { path: "/app/components/Badge.roc", line: "\t\texpect page.contains(\"Old\")" }
+	AppTests.chosen([badge], at) == Ok(badge)
+}
+
+# One file of the name, its line not the `expect` (a package's module of the same name, outside the
+# app, has it): none, so the report is said as it came.
+expect {
+	at = { file: "Badge.roc", line: 14, column: 3, condition: "page.contains(\"Old\")" }
+	decoys = [
+		{ path: "/app/Badge.roc", line: "\t\texpected = page.contains(\"Old\")" },
+		{ path: "/app/test/Badge.roc", line: "\tfront = Test.define(\"expected 404\", || {" },
+		{ path: "/app/lib/Badge.roc", line: "\t\t\texpect page.contains(\"Old\")" },
+		{ path: "/app/old/Badge.roc", line: "\t\texpect page.contains(\"New\")" },
+	]
+	decoys.all(|decoy| AppTests.chosen([decoy], at) == Err(NotFound)) and AppTests.chosen([], at) == Err(NotFound)
+}
+
+# Two files of the name with an `expect` on that line: the one whose condition it is.
+expect {
+	at = { file: "Badge.roc", line: 14, column: 3, condition: "page.contains(\"Old\")" }
+	draft = { path: "/app/stories/Badge.roc", line: "\t\texpect page.contains(\"New\")" }
+	badge = { path: "/app/components/Badge.roc", line: "\t\texpect page.contains(\"Old\")" }
+	AppTests.chosen([draft, badge], at) == Ok(badge) and AppTests.chosen([badge, badge], at) == Err(NotFound)
+}
+
+# A condition over several lines, written with tabs and two spaces: its start on the line.
+expect {
+	at = { file: "Pages.roc", line: 6, column: 3, condition: "page.status == 200 and page.contains(\"Old\")" }
+	spread = { path: "/app/test/Pages.roc", line: "\t\texpect  page.status ==\t200 and" }
+	other = { path: "/app/Pages.roc", line: "\t\texpect page.status == 404" }
+	AppTests.chosen([other, spread], at) == Ok(spread)
+}
+
+# A condition the compiler cut at 120 bytes, with `...`; and one in parentheses, code after it.
+expect {
+	long = Str.repeat("a == a and ", 12)
+	cut = { file: "Long.roc", line: 2, column: 2, condition: "${Str.from_utf8_lossy(long.to_utf8().take_first(120))}..." }
+	parenthesised = { file: "Long.roc", line: 2, column: 2, condition: "a == b" }
+	AppTests.is_there("\texpect ${long}b", cut) and AppTests.is_there("\texpect(a == b), next", parenthesised)
+}

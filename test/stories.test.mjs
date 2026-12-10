@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { build } from "../rocx-cli/rocx.mjs";
 import { rootModule, routesModule, routeTable } from "../rocx-cli/rocx.mjs";
 import { appModule, catalogHtml, storyIds } from "../rocx-cli/rocx.mjs";
@@ -431,8 +431,8 @@ test("stories: rocx generate --dev writes the catalog, the routes and stories/; 
 // one that crashes as the server renders it, one a script changes before the browser hydrates it,
 // one that warns on the console; one whose read is refused with a 404, so the app's error page
 // shows in its place; one that crashes once it is on a page, in a browser alone; and one whose
-// script never ends, then one after it. Before them, a test of the app's (`Test.define`) with a
-// false expect.
+// script never ends, then one after it; and one whose test is on its line, after a name not in
+// ASCII. Before them, a test of the app's (`Test.define`) with an expect false twice, in a loop.
 const STORY_TESTS = {
 	"main.roc": 'app [program] { pf: platform "../../../server/platform/main.roc" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n',
 	"routes/+page.rocx": "import pf.Html\n\nview! = |_| <main>Home</main>\n",
@@ -485,7 +485,9 @@ const STORY_TESTS = {
 		"Checks := [].{",
 		'\tfront = Test.define("the front page", || {',
 		'\t\tpage = Test.fetch!("/", {})?',
-		"\t\texpect page.status == 201",
+		"\t\tfor status in [201, 202] {",
+		"\t\t\texpect page.status == status",
+		"\t\t}",
 		"\t\tOk({})",
 		"\t})",
 		"}",
@@ -551,7 +553,23 @@ const STORY_TESTS = {
 		"}",
 		"",
 	].join("\n"),
+	"components/Tag.rocx": [
+		"import pf.Html",
+		"",
+		"Tag := [].{",
+		"\tview : { label : Str } -> Html",
+		'\tview = |{ label }| <span class="tag">{label}</span>',
+		"",
+		'\t<story name="Zażółć" test={|page| { expect page.contains("Old") }}>',
+		'\t\t<Tag label="New" />',
+		"\t</story>",
+		"}",
+		"",
+	].join("\n"),
 };
+
+/** `text` matched as it is, in a regular expression. */
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 describe("stories are tests (D-224)", () => {
 	// In the repository (test/e2e/run-*, which git ignores): an app names its platform by a relative path.
@@ -572,9 +590,13 @@ describe("stories are tests (D-224)", () => {
 		assert.match(said, /^  ✓ Badge's story Plain \(components\/Badge\.rocx:8\) /m, said);
 		// A false expect in a test the server runs is said as rocx check says a problem: the file from
 		// here, the .rocx one a component's module was written from, its line, and a caret under it.
-		const at = String.raw`test\/e2e\/run-story-tests-[^/\n]+`;
-		assert.match(said, new RegExp(String.raw`^  ✗ the front page [^\n]*\n      ✗ ${at}\/test\/Checks\.roc:6:3: expect failed: page\.status == 201\n {10}\t\texpect page\.status == 201\n {10}\t\t\^$`, "m"), said);
+		// One false twice, in a loop, is said once, with how many times.
+		const at = escaped(relative(process.cwd(), dir));
+		assert.match(said, new RegExp(String.raw`^  ✗ the front page [^\n]*\n      ✗ ${at}\/test\/Checks\.roc:7:4: expect failed: page\.status == status \(×2\)\n {10}\t\t\texpect page\.status == status\n {10}\t\t\t\^$`, "m"), said);
 		assert.match(said, new RegExp(String.raw`^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      ✗ ${at}\/components\/Badge\.rocx:14:3: expect failed: page\.contains\("Old"\)\n {10}\t\texpect page\.contains\("Old"\)\n {10}\t\t\^\n  ✗ `, "m"), "the false one alone, at its line in the .rocx file: the layout's bar isn't in the story's part");
+		// A test on its story's line: the column of its expect there (38, in UTF-16 units, as the
+		// caret counts), not the generated module's (30), nor the .rocx line's byte column (42).
+		assert.match(said, new RegExp(String.raw`^  ✗ Tag's story Zażółć \(components\/Tag\.rocx:7\) [^\n]*\n      ✗ ${at}\/components\/Tag\.rocx:7:38: expect failed: page\.contains\("Old"\)\n {10}\t<story name="Zażółć" test=\{\|page\| \{ expect page\.contains\("Old"\) \}\}>\n {10}\t {36}\^$`, "m"), said);
 		assert.match(said, /^  ✗ Badge's story Crashes \(components\/Badge\.rocx:20\) [^\n]*\n      its page failed as the server rendered it \(500\): [^\n]*no label[^\n]*$/m, said);
 		assert.match(said, /^  ✓ Badge's story Changed by a script \(components\/Badge\.rocx:24\) /m, "the server's render alone: no browser hydrates it");
 		assert.match(said, /^  ✓ Badge's story Warns \(components\/Badge\.rocx:29\) /m, said);
@@ -583,7 +605,7 @@ describe("stories are tests (D-224)", () => {
 		assert.match(said, /^  ✓ Spin's story Hangs \(components\/Spin\.rocx:7\) /m, "the server runs no script");
 		assert.match(said, /^  ✓ Spin's story After it \(components\/Spin\.rocx:12\) /m, said);
 		assert.doesNotMatch(said, /Chromium/, "no browser without --browser");
-		assert.match(said, /^6 passed, 4 failed$/m);
+		assert.match(said, /^6 passed, 5 failed$/m);
 	});
 
 	// packages/headless drives Chromium alone; where there is none, this skips (fails, in CI).
@@ -594,7 +616,8 @@ describe("stories are tests (D-224)", () => {
 		assert.equal(ran.status, 1, said);
 		assert.match(said, /^Each story's page in Chromium too \(/m, said);
 		assert.match(said, /^  ✓ Badge's story Plain \(components\/Badge\.rocx:8\) /m, said);
-		assert.match(said, /^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      ✗ [^\n]*\/components\/Badge\.rocx:14:3: expect failed: page\.contains\("Old"\)\n[^\n]*\n[^\n]*\n  ✗ /m, "failed in the server: not opened");
+		const at = escaped(relative(process.cwd(), dir));
+		assert.match(said, new RegExp(String.raw`^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      ✗ ${at}\/components\/Badge\.rocx:14:3: expect failed: page\.contains\("Old"\)\n[^\n]*\n[^\n]*\n  ✗ `, "m"), "failed in the server: not opened");
 		assert.match(said, /^  ✗ Badge's story Changed by a script \(components\/Badge\.rocx:24\) [^\n]*\n      in Chromium: threw Error: rocx: the page isn't what the app renders \([^\n]*\)\n  ✗ /m, said);
 		assert.match(said, /^  ✗ Badge's story Warns \(components\/Badge\.rocx:29\) [^\n]*\n      in Chromium: logged a warning: careful 2$/m, said);
 		assert.match(said, /^  ✗ Note's story Not there \(components\/Note\.rocx:9\) [^\n]*\n      it isn't on its page \(404\)/m, "failed in the server: not opened");
@@ -607,7 +630,7 @@ describe("stories are tests (D-224)", () => {
 		const after = /^  ✓ Spin's story After it \(components\/Spin\.rocx:12\) (\d+)\.\d s$/m.exec(said);
 		assert.ok(after, said);
 		assert.ok(Number(after[1]) < 5, `the story after it took ${after[1]} s`);
-		assert.match(said, /^2 passed, 8 failed$/m);
+		assert.match(said, /^2 passed, 9 failed$/m);
 	});
 
 	test("with --browser and no Chromium, rocx test says how to get one and runs nothing", () => {

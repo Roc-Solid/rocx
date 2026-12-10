@@ -14646,7 +14646,8 @@ given back is a 304 with no body, another's the file, and the stylesheet named b
 
 **Status.** Changed by D-258 (2026-12-10: a story's `test` is given its own part of the page,
 between comments the server writes around it, and a story whose part isn't on its page fails, a 404
-too; `rocx test --browser` opens each story's page in Chromium too).
+too; `rocx test --browser` opens each story's page in Chromium too; and a false `expect` is said at
+its `.rocx` line).
 
 Asked for by the maintainer: `expect`s in stories, so a story doubles as a test; the server's
 render first, as it makes for fast tests, and a browser's later.
@@ -14705,7 +14706,7 @@ which the engine renders later. So a check runs over the page the server answers
   hydrates strictly, and nothing reaches `rocx:error`, D-221) is the next step (TODO.md).
 - `rocx test` now starts a server for an app that has stories and no `Test.define`.
 - A failed `expect` names the generated file (`Nav.roc:14:3`), as the compiler says it; the test's
-  name has the `.rocx` path beside it.
+  name has the `.rocx` path beside it. (D-258 says it at its `.rocx` line.)
 
 **Reversible:** yes. `Generated/App` stops listing stories; `test={…}` on a story is refused again.
 
@@ -17897,13 +17898,17 @@ anywhere has it with rocx alone.
   any problem the tab is closed and a new one opened, so a page still busy, or still saying
   something, never reaches the next story.
 - **A false `expect` is said where it is.** The compiler names a false inline `expect`'s module
-  alone (`expect failed at Badge.roc:14:3: page.contains("Old")`), and the server passes that on.
-  `rocx test` reads it once (`AppTests.false_expect`), finds the module among the app's files
-  (the one with an `expect` on that line; of several, the one whose line has the condition; else
-  it says the line as it came), and says it as `rocx check` says a problem (D-255's `Problem`):
-  the `.rocx` file a component's module was written from, its line, the column moved onto the
-  same code there (`Remap.map_column`), and the line with a caret under it. A test module's
-  (`test/Checks.roc`) is said the same way. The server could name the file instead, but the
+  alone (`expect failed at Badge.roc:14:3: page.contains("Old")`: the line, the byte column where
+  `expect` starts, and the condition with each run of whitespace one space, cut at 120 bytes), and
+  the server passes that on. `rocx test` reads it once (`AppTests.false_expect`) and looks among the
+  app's `.roc` files, listed once a run outside the build's output, for a module of that name whose
+  line has `expect` at that column and the condition from there (`AppTests.chosen`). When not
+  exactly one has (a package's module outside the app, say), the line is said as it came, never at
+  a file that isn't it. Else it is said as `rocx check` says a problem (D-255's `Problem`): the
+  `.rocx` file a component's module was written from, its line, the column moved onto the same
+  code there (`Remap.map_column`, in UTF-16 units), and the line with a caret under it. A test
+  module's (`test/Checks.roc`) is said the same way. A failure said again (an `expect` in a loop)
+  is said once, with how many times: `(×500)`. The server could name the file instead, but the
   compiler's text is all it has.
 - **packages/headless reads the console.** `Tab.console!` in place of `Tab.errors!`: what the page
   threw and logged, from the one queue of the tab's events. Two readers of that queue, one for
@@ -17963,18 +17968,22 @@ has (`Log.entryAdded`: an image that didn't load), aren't watched: TODO.md.
 
 **Tests.** The engine's (`engine/src/tests/hydration.rs`: a story's part between comments the server
 writes, claimed node for node, live after; `holes.rs`: built so in a browser and on a phone).
-test/e2e.test.mjs: a story's page as the server writes it. test/stories.test.mjs: Root's code; `rocx
-test` on an app of nine stories in a layout of its own and a test with a false `expect` (one passes,
-one's `test` sees the story without the layout's bar and has a false `expect`, one crashes, one a
-script changes before hydrating, one warns, one's read is refused with a 404, one crashes once it is
-on a page in a browser alone, one's script never ends, then one after it), without `--browser` (six
-pass) and with it (two pass: the changed one, the warning one, the browser's crash, said on
+test/e2e.test.mjs: a story's page as the server writes it. test/stories.test.mjs: Root's code;
+`rocx test` on an app of ten stories in a layout of its own (one passes, one's `test` sees the story
+without the layout's bar and has a false `expect`, one crashes, one a script changes before
+hydrating, one warns, one's read is refused with a 404, one crashes once it is on a page in a
+browser alone, one's script never ends, then one after it, and one's `test`, false, is on its line
+after a name not in ASCII) and a test whose `expect` is false twice in a loop, without `--browser`
+(six pass) and with it (two pass: the changed one, the warning one, the browser's crash, said on
 `rocx:error` too, and the hung one in 10 s fail in Chromium, and the one after it passes in a new
-tab), and `--browser` with no Chromium; each false `expect` said at its file from here, the story's
-in Badge.rocx and the test's in test/Checks.roc, with its line and a caret (which the old output,
-`expect failed at Badge.roc:14:3`, fails). server/platform/Test.roc's expects (a story's part, the
-first close, what a failed page says, the list's JSON); rocx-cli/StoryPages.roc's (what fails a
-story); rocx-cli/AppTests.roc's (a false `expect`'s report read); packages/headless's checks
-(`console!`: a warning, a log, a throw, then nothing) and expects (how a page that stopped answering
-is said). `rocx test site --browser` (86 stories) and packages/video's example's three. Gecko by
-hand: the scratch app's stories through packages/testing's driver, the same in both engines.
+tab), and `--browser` with no Chromium; each false `expect` said at its file from here, with its
+line and a caret (Badge.rocx; Tag.rocx at its column there, 38, not the generated module's 30;
+test/Checks.roc once, `(×2)`), which the old output (`expect failed at Badge.roc:14:3`) fails.
+server/platform/Test.roc's expects (a story's part, the first close, what a failed page says, the
+list's JSON); rocx-cli/StoryPages.roc's (what fails a story); rocx-cli/AppTests.roc's (a false
+`expect`'s report read; of the files so named, the one where it is, or none, against decoys, a
+condition over several lines, a cut one; failures grouped; a byte column in UTF-16 units);
+packages/headless's checks (`console!`: a warning, a log, a throw, then nothing) and expects (how a
+page that stopped answering is said). `rocx test site --browser` (86 stories) and packages/video's
+example's three. Gecko by hand: the scratch app's stories through packages/testing's driver, the
+same in both engines.

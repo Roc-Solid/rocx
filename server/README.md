@@ -1799,9 +1799,11 @@ Sessions := [].{
   (`expect failed at Visits.roc:41:4: statuses == [200, 429]`), and `rocx test` finds it among the
   app's files and says it as `rocx check` says a problem: the file from where it runs, the `.rocx`
   one for a component's module (a story's `test`), the line and column, and the line with a caret
-  under it (`✗ test/Visits.roc:41:4: expect failed: statuses == [200, 429]`). An `Err` it returns,
-  shown as `returned Err: …` with `Str.inspect`; a crash, which ends only that test's request (a
-  500, with why under `--dev`). An inline `expect`'s condition is pure and can't use `?`: bind the
+  under it (`✗ test/Visits.roc:41:4: expect failed: statuses == [200, 429]`). One it can't place for
+  certain (a package's module, outside the app) is said as it came. The same one false again, in a
+  loop, is said once, with how many times (`(×500)`). An `Err` it returns, shown as
+  `returned Err: …` with `Str.inspect`; a crash, which ends only that test's request (a 500, with
+  why under `--dev`). An inline `expect`'s condition is pure and can't use `?`: bind the
   effect's result first. Optimized builds leave inline `expect`s out, which is why `rocx test`
   builds a dev one.
 - **How `rocx test` runs them.** After the app's top-level `expect`s (`roc test`), it builds the
