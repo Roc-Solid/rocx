@@ -23,9 +23,10 @@ import intl.Locales
 ##     <p>{intl!().t("cart.items", [{ name: "count", value: Int(count!()) }])}</p>
 ##
 ## `store!` is for an app with a server: `tag` is the locale the server chose for the request (a GET
-## endpoint's answer, read as the page renders, so the browser hydrates in the same one), and
-## `remember!` is called with each tag the reader picks, to keep it (in a cookie). An app with no
-## server makes its store with `device_store!`, which settles on the device's language itself.
+## endpoint's answer, read as the page renders, so the browser hydrates in the same one). An app with
+## no server makes its store with `device_store!`, which settles on the device's language itself.
+## Both call `remember!` with each tag the reader picks, and only those, to keep it (in a cookie, on
+## the device); what it answers isn't read.
 Language := [].{
 
 	## What the context holds: the reader's `Intl`, a way to choose another, the choices, and whether
@@ -38,12 +39,13 @@ Language := [].{
 	language_context = create_context()
 
 	## A store, in `tag`'s locale (the closest supported one).
-	store! : { supported : List(Locales.Data), catalog : Catalog, tag : Str, remember! : Str => {} } => Store
+	store! : { supported : List(Locales.Data), catalog : Catalog, tag : Str, remember! : Str => done } => Store
 	store! = |{ supported, catalog, tag, remember! }| {
 		(intl!, set_intl!) = create_signal_with!(Intl.for_tag(supported, tag).with_catalog(catalog), { equals: Never })
 		choose! = |wanted| {
 			set_intl!(Intl.for_tag(supported, wanted).with_catalog(catalog))
-			remember!(wanted)
+			_ = remember!(wanted)
+			{}
 		}
 		{ intl!: intl!, choose!: choose!, supported: supported, settled!: || Bool.True }
 	}
@@ -51,27 +53,27 @@ Language := [].{
 	## A store for an app with no server (a static copy, a phone app built `--no-server`), whose HTML
 	## is rendered once, with no request to read a language from. It is in the default (the first
 	## supported) as the page renders, so a browser hydrates what was rendered. Once the page is drawn
-	## (`on_settled!`) it settles: on the language `kept!` answers (a pick kept on the device), else
-	## the closest of the device's own (`Browser.languages!`), else the default
-	## (`Locale.wanted_on_device`). `choose!` switches it and calls `keep!` with the tag, so only a
+	## (`on_settled!`) it settles: on the language `remembered!` answers (a pick kept on the device),
+	## else the closest of the device's own (`Browser.languages!`), else the default
+	## (`Locale.wanted_on_device`). `choose!` switches it and calls `remember!` with the tag, so only a
 	## pick is kept: an app nobody picked a language in follows the device's, which can change.
-	## `kept!` and `keep!` are where the app keeps it (packages/device's `Local`):
+	## `remembered!` and `remember!` are where the app keeps it (packages/device's `Local`):
 	##
-	##     store = Language.device_store!({ supported, catalog, kept!: || Local.read!("app.language"), keep!: |tag| Local.write!("app.language", tag) })
-	device_store! : { supported : List(Locales.Data), catalog : Catalog, kept! : () => Try(Str, err), keep! : Str => done } => Store
-	device_store! = |{ supported, catalog, kept!, keep! }| {
+	##     store = Language.device_store!({ supported, catalog, remembered!: || Local.read!("app.language"), remember!: |tag| Local.write!("app.language", tag) })
+	device_store! : { supported : List(Locales.Data), catalog : Catalog, remembered! : () => Try(Str, err), remember! : Str => done } => Store
+	device_store! = |{ supported, catalog, remembered!, remember! }| {
 		words = |wanted| Intl.choose(supported, wanted).with_catalog(catalog)
 		(intl!, set_intl!) = create_signal_with!(words([]), { equals: Never })
 		(settled!, set_settled!) = create_signal!(Bool.False)
 		on_settled!(
 			|| {
-				set_intl!(words(Locale.wanted_on_device(kept!(), Browser.languages!())))
+				set_intl!(words(Locale.wanted_on_device(remembered!(), Browser.languages!())))
 				set_settled!(Bool.True)
 			},
 		)
 		choose! = |wanted| {
 			set_intl!(Intl.for_tag(supported, wanted).with_catalog(catalog))
-			_ = keep!(wanted)
+			_ = remember!(wanted)
 			{}
 		}
 		{ intl!: intl!, choose!: choose!, supported: supported, settled!: settled! }

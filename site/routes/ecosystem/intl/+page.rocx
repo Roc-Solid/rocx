@@ -204,7 +204,7 @@ view! = |_|
 						<tr><td><code>Store</code></td><td>what the context holds: <code>{"intl! : () => Intl"}</code>, the reader's; <code>{"choose! : Str => {}"}</code>, to choose another; <code>supported : List(Locales.Data)</code>, the choices; and <code>{"settled! : () => Bool"}</code>, whether it shows the language it settled on</td></tr>
 						<tr><td><code>language_context</code></td><td>the context: <code>{"<LanguageContext value={store}>"}</code> provides it, <code>use_context!(Language.language_context)</code> reads it</td></tr>
 						<tr><td><code>{"store!({ supported, catalog, tag, remember! })"}</code></td><td>a store in <code>tag</code>'s locale (the closest supported one; a string that isn't a tag gets the default), settled from the start; its <code>choose!(tag)</code> switches it and calls <code>remember!(tag)</code></td></tr>
-						<tr><td><code>{"device_store!({ supported, catalog, kept!, keep! })"}</code></td><td>a store for an app with no server: in the default as rendered; once drawn, in <code>kept!()</code>'s tag, else the closest of <code>Browser.languages!()</code>, else the default (<code>Locale.wanted_on_device</code>), and settled; its <code>choose!(tag)</code> switches it and calls <code>keep!(tag)</code> (<a href="#no-server">below</a>)</td></tr>
+						<tr><td><code>{"device_store!({ supported, catalog, remembered!, remember! })"}</code></td><td>a store for an app with no server: in the default as rendered; once drawn, in <code>remembered!()</code>'s tag, else the closest of <code>Browser.languages!()</code>, else the default (<code>Locale.wanted_on_device</code>), and settled; its <code>choose!(tag)</code> switches it and calls <code>remember!(tag)</code> (<a href="#no-server">below</a>)</td></tr>
 						<tr><td><code>{"<Language label={…} />"}</code></td><td>a <code>{"<select>"}</code> of the supported locales, each named in its own language ("English", "polski", "العربية"), the reader's chosen; <code>label</code> names it for screen readers; its class is <code>language</code></td></tr>
 					</tbody>
 				</table>
@@ -225,9 +225,10 @@ view! = |_|
 				<code>Language.device_store!</code> makes its store: in the default as the page renders, then,
 				once the page is drawn, in the language kept on the device (a pick), else the closest of the
 				device's own (<code>Browser.languages!</code>, <a href={Paths.platform_browser}>the browser</a>,
-				D-164), else the default. Its <code>choose!</code> keeps a pick with <code>keep!</code>, and only a
-				pick, so an app nobody picked a language in follows the device's. <code>kept!</code> and
-				<code>keep!</code> say where it is kept, usually <a href={Paths.ecosystem_device}>packages/device</a>'s
+				D-164), else the default. Its <code>choose!</code> keeps a pick with <code>remember!</code>, as
+				<code>store!</code>'s does, and only a pick, so an app nobody picked a language in follows the
+				device's. <code>remembered!</code> and <code>remember!</code> say where it is kept, usually
+				<a href={Paths.ecosystem_device}>packages/device</a>'s
 				<code>Local</code>. <code>settled!()</code> is false until the store has settled: what would show in
 				the default and then switch waits for it. <a href={Paths.examples_rack}>examples/rack</a>'s layout
 				shows its places and picker only then:

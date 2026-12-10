@@ -16327,7 +16327,7 @@ app with no server would have.
 
 ```roc
 # a. A store that settles itself: the default as rendered, then the kept tag or the device's.
-store = Language.device_store!({ supported, catalog, kept!: || Local.read!("app.language"), keep!: |tag| Local.write!("app.language", tag) })
+store = Language.device_store!({ supported, catalog, remembered!: || Local.read!("app.language"), remember!: |tag| Local.write!("app.language", tag) })
 
 # b. A switch that isn't a pick, and the app settles it.
 store = Language.store!({ supported, catalog, tag: "en", remember!: |tag| Local.write!("app.language", tag) })
@@ -16349,14 +16349,17 @@ the package's business, as picking from `Accept-Language` is. With i, any compon
 context, not only the layout that made the store, can hold back what would flash by in the
 default, and the context keeps one type whichever way the store was made.
 
-- `Language.device_store! : { supported, catalog, kept! : () => Try(Str, err), keep! : Str => done } => Store`.
+- `Language.device_store! : { supported, catalog, remembered! : () => Try(Str, err), remember! : Str => done } => Store`.
   It is in the default (the first supported) as the page renders, so a browser hydrates what was
   rendered. Once the page is drawn (`on_settled!`) it is in
-  `Intl.choose(supported, Locale.wanted_on_device(kept!(), Browser.languages!()))` and has
-  settled. `choose!(tag)` switches it and calls `keep!(tag)`, whose answer it doesn't read (a value
-  the device wouldn't keep leaves the page in the language picked, as `Local.signal!`'s `set!`
-  does). `kept!` and `keep!` are functions so intl depends on no other package; packages/device's
-  `Local.read!` and `Local.write!` fit them as they are.
+  `Intl.choose(supported, Locale.wanted_on_device(remembered!(), Browser.languages!()))` and has
+  settled. `choose!(tag)` switches it and calls `remember!(tag)`, whose answer it doesn't read (a
+  value the device wouldn't keep leaves the page in the language picked, as `Local.signal!`'s `set!`
+  does). `remembered!` and `remember!` are functions so intl depends on no other package;
+  packages/device's `Local.read!` and `Local.write!` fit them as they are.
+- One name and one type for keeping a pick, in both stores: `remember! : Str => done`. `store!`'s
+  was `Str => {}`, which `done` still takes, so no app that calls it changes; a function that
+  answers something (`Local.write!`'s `Try`) is passed as it is, in either.
 - `Store` gains `settled! : () => Bool`; `store!`'s is always true. `<Language>` reads the context
   with `..`. A store built by hand needs the field: Rack's was the only one, and is gone.
 - `Locale.wanted_on_device : Try(Str, err), List(Str) -> List(Locale)`: the tag kept, then the

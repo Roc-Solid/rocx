@@ -45,10 +45,11 @@ imports that copy. It is not a plugin: there is nothing to add to `App.program`.
 ## With no server
 
 An app with no server (a static copy, a phone app built `--no-server`) makes its store with
-`Language.device_store!({ supported, catalog, kept!, keep! })`: in the default as the page renders,
-then, once it is drawn, in the language kept on the device (a pick, `kept!`), else the closest of
-the device's own (`Browser.languages!`, D-164). Only a pick is kept (`keep!`), so an app nobody
-picked a language in follows the device's, and `settled!()` says when the switch is done. The
+`Language.device_store!({ supported, catalog, remembered!, remember! })`: in the default as the
+page renders, then, once it is drawn, in the language kept on the device (a pick, `remembered!`),
+else the closest of the device's own (`Browser.languages!`, D-164). Only a pick is kept
+(`remember!`, as `store!`'s), so an app nobody picked a language in follows the device's, and
+`settled!()` says when the switch is done. The
 page's [With no server](https://roc-solid.github.io/ecosystem/intl#no-server) shows examples/rack's.
 
 ## On a phone
@@ -56,8 +57,8 @@ page's [With no server](https://roc-solid.github.io/ecosystem/intl#no-server) sh
 Everything but the picker is plain Roc, so on Android and iOS a number, a date and a message are
 the same text as in the browser and from the server. `<Language>` is a `<select>`, which a phone
 shows as its own list of choices. Nothing in this package reaches past Roc itself: `device_store!`
-asks the device through `Browser.languages!` (rocx's own question) and the app's `kept!` and
-`keep!` (packages/device's `Local`, usually), each answered on every target:
+asks the device through `Browser.languages!` (rocx's own question) and the app's `remembered!`
+and `remember!` (packages/device's `Local`, usually), each answered on every target:
 
 | Target | The device's languages (`Browser.languages!`) | Where a pick is kept (packages/device's `Local`) | When it settles |
 |---|---|---|---|

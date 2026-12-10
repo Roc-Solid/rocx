@@ -23,8 +23,8 @@ view! = |{ meta, children, .. }| {
 	store = Language.device_store!({
 		supported: I18n.supported,
 		catalog: I18n.catalog,
-		kept!: || Local.read!("rack.language"),
-		keep!: |tag| Local.write!("rack.language", tag),
+		remembered!: || Local.read!("rack.language"),
+		remember!: |tag| Local.write!("rack.language", tag),
 	})
 	{ intl!, settled!, .. } = store
 	<>
