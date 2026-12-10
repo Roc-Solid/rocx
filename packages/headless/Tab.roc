@@ -27,7 +27,8 @@ Tab := { socket : WebSocket, limit : U64 }.{
 
 	## The same tab, its calls failing when nothing answers them in `ms` milliseconds (a minute
 	## until this is set), and saying the page stopped answering: one whose script never ends fails
-	## what is asked of it then. `goto!` and `wait!` keep to their own `ms` as well.
+	## what is asked of it then. `goto!` and `wait!` keep to their own `ms` as well, their last look
+	## given a second to be answered.
 	with_timeout : Tab, U64 -> Tab
 	with_timeout = |tab, ms| { socket: tab.socket, limit: U64.max(ms, 1) }
 
@@ -66,7 +67,8 @@ Tab := { socket : WebSocket, limit : U64 }.{
 	eval! : Tab, Str => Try(JsonValue, [Failed(Str)])
 	eval! = |tab, expression| answered(evaluated!(tab, expression, tab.limit), tab.limit)
 
-	## Waits until the JavaScript `expression` is true in the page, looking every 25 ms, up to `ms`.
+	## Waits until the JavaScript `expression` is true in the page, looking every 25 ms, up to `ms`
+	## (a look begun near its end is given a second to be answered: `allowance`).
 	wait! : Tab, Str, U64 => Try({}, [Failed(Str)])
 	wait! = |tab, expression, ms| waited!(tab, expression, Time.now_ms!(), ms)
 
@@ -235,12 +237,18 @@ answered = |got, ms|
 		Err(Failed(why)) => Err(Failed(why))
 	}
 
-## How long a call started at `started` within `ms` may wait for its answer: what is left of `ms`,
-## at most `limit`, and at least a millisecond.
+## How long a call started at `started` within `ms` may wait for its answer (`allowance`).
 left! : U64, U64, U64 => U64
-left! = |started, ms, limit| {
-	spent = Time.now_ms!() - started
-	U64.max(U64.min(if (spent >= ms) 0 else ms - spent, limit), 1)
+left! = |started, ms, limit| allowance(Time.now_ms!() - started, ms, limit)
+
+## How long a call may wait for its answer, `spent` into a wait of `ms`: what is left of `ms`, at
+## most `limit`, and at least a second (or `limit`, when that is less). A wait's last look, sent with
+## only a few milliseconds left of it, would otherwise find a busy machine's page "stopped
+## answering" though it answers; given a second, it answers, and the wait then says it timed out.
+allowance : U64, U64, U64 -> U64
+allowance = |spent, ms, limit| {
+	left = if (spent >= ms) 0 else ms - spent
+	U64.max(U64.min(left, limit), U64.min(limit, 1_000))
 }
 
 ## A time in milliseconds as a person reads it: `10 s`, `1500 ms`.
@@ -375,6 +383,12 @@ expect number(12.5) == Number("12.5")
 expect span(10_000) == "10 s"
 expect span(1_500) == "1500 ms"
 expect answered(Err(NoAnswer), 60_000) == Err(Failed("the page stopped answering: nothing in 60 s"))
+# What is left of a wait, at most the tab's limit; never under a second (nor over the limit).
+expect allowance(0, 10_000, 10_000) == 10_000
+expect allowance(40, 10_000, 60_000) == 9_960
+expect allowance(97, 100, 60_000) == 1_000
+expect allowance(150, 100, 60_000) == 1_000
+expect allowance(0, 100, 50) == 50
 expect field(Object([{ name: "result", value: Object([{ name: "value", value: Number("3") }]) }]), ["result", "value"]) == Ok(Number("3"))
 expect field(Object([{ name: "result", value: Null }]), ["result", "value"]) == Err(Missing)
 expect key_of("Enter").text == "\r"

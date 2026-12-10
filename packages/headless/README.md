@@ -49,7 +49,7 @@ keeps the page from answering anything, and the tab is best closed then.
 |---|---|
 | `Tab.goto!(tab, url, ms)` | Goes to `url` and waits (up to `ms`, even for a page that stops answering) until its document has loaded; fails with the browser's error when nothing serves it (`net::ERR_CONNECTION_REFUSED`) |
 | `Tab.eval!(tab, expression)` | The JavaScript's value as JSON (packages/tools' `JsonValue`; a promise awaited, `undefined` as `Null`); fails with what it threw |
-| `Tab.wait!(tab, expression, ms)` | Waits until the expression is true, looking every 25 ms, up to `ms` (even for a page that stops answering) |
+| `Tab.wait!(tab, expression, ms)` | Waits until the expression is true, looking every 25 ms, up to `ms`, its last look given a second to be answered (even for a page that stops answering) |
 | `Tab.before_each_document!(tab, source)` | Runs `source` in every document the tab loads from then on, before the page's own scripts (a clock to freeze, a listener) |
 | `Tab.click!(tab, selector)`, `Tab.click_at!(tab, x, y)` | A real click in the middle of what the CSS selector finds (scrolled into view at once first), or at a point |
 | `Tab.type!(tab, selector, text)` | Focuses the element and inserts `text` where the caret is, as typing does (an `input` event) |

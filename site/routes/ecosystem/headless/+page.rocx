@@ -100,7 +100,7 @@ view! = |_|
 				<tbody>
 					<tr><td><code>Tab.goto!(tab, url, ms)</code></td><td>Goes to <code>url</code> and waits up to <code>ms</code> for its document to load, even when the page stops answering. Fails with the browser's error when nothing serves it (<code>net::ERR_CONNECTION_REFUSED</code>).</td></tr>
 					<tr><td><code>Tab.eval!(tab, expression)</code></td><td>The JavaScript's value as JSON (packages/tools' <code>JsonValue</code>). A promise is awaited; <code>undefined</code> is <code>Null</code>. Fails with what it threw.</td></tr>
-					<tr><td><code>Tab.wait!(tab, expression, ms)</code></td><td>Waits until the expression is true, looking every 25 ms, up to <code>ms</code>.</td></tr>
+					<tr><td><code>Tab.wait!(tab, expression, ms)</code></td><td>Waits until the expression is true, looking every 25 ms, up to <code>ms</code>, its last look given a second to be answered.</td></tr>
 					<tr><td><code>Tab.before_each_document!(tab, source)</code></td><td>Runs <code>source</code> in every document the tab loads from then on, before the page's own scripts: a clock to freeze, a listener.</td></tr>
 					<tr><td><code>Tab.click!(tab, selector)</code>, <code>Tab.click_at!(tab, x, y)</code></td><td>A real click in the middle of what the CSS selector finds (scrolled into view first), or at a point.</td></tr>
 					<tr><td><code>Tab.type!(tab, selector, text)</code></td><td>Focuses the element and inserts <code>text</code> at the caret, with an <code>input</code> event.</td></tr>
