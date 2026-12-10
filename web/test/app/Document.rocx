@@ -7,10 +7,10 @@ import pf.Endpoint
 import Aside
 
 ## A whole document, for the tests (`document_app.roc`): a doctype and `<html>`; a `<head>` with a
-## style and a script; a `<body>` with a counter, an endpoint's answer, where the page is
-## (`Router.location!`), a drawing, and a `<NoHydration>`: prose, a pure component only it uses, and
-## holes that read a signal and the endpoint, which the server renders once and the browser never
-## hydrates.
+## style, a script and an empty one (its text empty, as a script's with a `src` is); a `<body>` with
+## a counter, an endpoint's answer, where the page is (`Router.location!`), a drawing, and a
+## `<NoHydration>`: prose, a pure component only it uses, and holes that read a signal and the
+## endpoint, which the server renders once and the browser never hydrates.
 Document := [].{
 
 	## Says a word back: `GET /api/say/{word}`, read as a plain value.
@@ -30,6 +30,7 @@ Document := [].{
 					<title>A document</title>
 					<style>.count { color: red }</style>
 					<script>window.ran = (window.ran ?? 0) + 1</script>
+					<script class="empty" type="application/json"></script>
 				</head>
 				<body class="page">
 					<h1>A document</h1>

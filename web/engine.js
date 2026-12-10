@@ -1291,8 +1291,10 @@ export class Engine {
 			else if (v.kind === 3) {
 				const label = v.data;
 				if (label === "") {
-					// The engine's own marker: the server never writes it.
-					this.insertMade(v, cursor, svg);
+					// The engine's own marker: the server never writes it. One there already is an earlier
+					// claim's (`<head>` claimed again as `<body>` is rendered anew).
+					if (cursor.node?.nodeType === 8 && cursor.node.data === "") this.bind(v.id, cursor.take(() => true, "<!---->"));
+					else this.insertMade(v, cursor, svg);
 				} else if (label.startsWith("nohydration")) {
 					const start = cursor.take((node) => node.nodeType === 8 && isRegionStart(node.data), "<!--nohydration-->");
 					this.bind(v.id, start);
@@ -1337,8 +1339,12 @@ export class Engine {
 
 	claimText(v, cursor, before) {
 		const svg = cursor.parent.namespaceURI === SVG;
-		// Empty text the server can't write: made.
-		if (v.data === "") return this.insertMade(v, cursor, svg);
+		// Empty text the server can't write: made, or, where it is there already, an earlier claim's
+		// (`<head>` claimed again as `<body>` is rendered anew: an empty `<script src>`'s text).
+		if (v.data === "") {
+			if (cursor.node?.nodeType === 3 && cursor.node.data === "") return this.bind(v.id, cursor.take(() => true, "text"));
+			return this.insertMade(v, cursor, svg);
+		}
 		// A live text hole's (`<!--x-->text<!--/x-->`): its text, patched if it says otherwise now.
 		if (before?.kind === 3 && before.data === "x") {
 			if (cursor.node?.nodeType !== 3) return this.insertMade(v, cursor, svg);
