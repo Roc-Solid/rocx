@@ -48,4 +48,5 @@ mod effects;
 mod holes;
 #[cfg(feature = "render")]
 mod hydration;
+mod root;
 mod rows;

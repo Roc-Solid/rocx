@@ -3254,7 +3254,8 @@ platforms keep only what needs the host or the transpiler. **Reversible:** yes.
 
 ## D-052 Solid 2.0's primitives: untrack, its dev warning, latest, merge and omit, static holes
 
-**Status.** Changed by D-171 (2026-11-30: `latest!` is gone).
+**Status.** Changed by D-171 (2026-11-30: `latest!` is gone) and D-252 (2026-12-10: the root runs
+once too, and a read in its body is warned of as a component's).
 
 Built in two landings: first `untrack!` and the dev build's warning of a read made once, a props
 record passed on (`..rest`, `{...rest}`), `latest!`, and holes that read nothing written as static
@@ -16881,3 +16882,41 @@ the app's `NewsServer` build and check; a module of the app's and one a package 
 `Route_…` are refused. test/routes.test.mjs's tables and generated modules, with the new names.
 
 **Reversible.** Yes, but apps that import a route's module by name change with it.
+
+## D-252 The app's root runs once, its reads untracked, as Solid's `render`
+
+**Status.** Current (2026-12-10).
+
+**Context.** An `<input>` with a fixed `value` and `on:input.value` went back to its value as it
+was typed in, and its handler's signal stayed as it was, in both engines (spike/playground). The
+fixed value wasn't the cause: the engine tracked what the app's root read in `main!`'s body, so a
+read there (the playground's app is `main! = || App.view!({})`, a component's body as the root)
+ran the root again on every keystroke, which made its signals anew from their first values and
+every field with them. Solid's `render` runs its code in `createRoot`, which tracks nothing, as a
+component's body doesn't: nothing makes the app again. D-052's dev warning of a read in a
+component's body didn't look at the root either.
+
+**Options.**
+1. The root tracks its reads, as before, and the docs say not to read in `main!`'s body.
+2. The root runs once, untracked, as Solid's `render`, and a dev build warns of a read in its body
+   as of one in a component's.
+
+**Choice.** 2. It is Solid's meaning, and the one a component's body already had (D-052): a read
+there is one read, and what should follow it reads where it is used.
+
+**API.** None new.
+- The root's computation is untracked (`Comp::new`), as a function child's is: what `main!` reads
+  in its body is read once.
+- A dev build warns of such a read (`track`, for `CompKind::Root` as for `Component`), once a
+  place, as D-052 says.
+- A read of the location in the root's body still makes the app anew on a navigation, through
+  D-040's `remake_root`, as a component's makes its level anew.
+- A fixed `value` is set once, as Solid's static attribute is: typing changes the field, and its
+  handler is given what was typed.
+
+**Tested.** The engine's harness (`tests/root.rs`): the root runs once while its field is typed
+in, its handler given the text; a dev build's read in the root's body is warned of once. Each
+fails without its half of the change. web/test/platform.test.mjs's "fields given their value",
+whose root is a component's body, hydrated and mounted in Chromium and Gecko.
+
+**Reversible.** Yes.

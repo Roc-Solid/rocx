@@ -334,7 +334,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-036 A control-flow component's function child is effectful (changed by D-070, D-071 and D-169)
 - D-039 A value prop is a getter (changed by D-169)
 - D-048 Rows by index, what an element shows, and a flush that scales: virtual lists as a package (changed by D-169)
-- D-052 Solid 2.0's primitives: untrack, its dev warning, latest, merge and omit, static holes (changed by D-171)
+- D-052 Solid 2.0's primitives: untrack, its dev warning, latest, merge and omit, static holes (changed by D-171 and D-252)
 - D-053 Solid 2.0's control flow and stores: keyed `<Show>`, `<Switch>`/`<Match>`, `createStore`; pure components stay values (changed by D-070, D-071, D-171 and D-232)
 - D-055 Drags by touch and a pen, what a drag carries and shows, files dropped, moves that resize, presence's cursor and away
 - D-070 One hole, and a hole's own `if` and `match` as control flow (changed by D-169 and D-180)
@@ -357,6 +357,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-227 A handler is told how far the wheel turned: `on:wheel.turn` (changed by D-233)
 - D-231 A refusal reaches `<Errored>` as lines, not JSON
 - D-244 A `<textarea>`'s `value` is its field's value, written as its text
+- D-252 The app's root runs once, its reads untracked, as Solid's `render`
 
 ### Navigation and forms
 
