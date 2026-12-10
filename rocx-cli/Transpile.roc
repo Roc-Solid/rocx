@@ -1950,6 +1950,9 @@ Transpile := [].{
 			Err(_) => {}
 		}
 		inside = Transpile.read_children(cfg, { ..st0, pos: tag_end + 1 }, "story", start)?
+		if inside.parts.any(Transpile.is_fn) {
+			return Err(Transpile.fail(cfg, "a function child is a component's: <story> can't take one", start))
+		}
 		# It is given nothing: what it needs, it asks for, as a component does (`Router.location!`).
 		view = "|| Html.join([${Transpile.render_items(inside.parts)}])"
 		tested =

@@ -1,0 +1,11 @@
+# A story holds markup, as a fragment does: a function child is a component's, which it can't take.
+import pf.Html
+
+Counter := [].{
+	view! : {} => Html
+	view! = |{}| <p>0</p>
+
+	<story name="Zero">
+		{|index| <Counter />}
+	</story>
+}
