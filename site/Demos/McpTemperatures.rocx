@@ -4,6 +4,7 @@ import mcp.Resource
 import mcp.Template
 import tools.JsonValue
 import tools.Tool
+import pf.Server
 
 ## An MCP server, for the ecosystem's MCP page: a tool that converts temperatures, a resource about
 ## the scales, a family of resources (a substance's boiling point), and a prompt. The site is static
@@ -34,7 +35,7 @@ McpTemperatures := [].{
 		var $shown = []
 		for ask in asked {
 			answered = Mcp.handle!(server, { method: ask.method, headers: ask.headers, body: ask.body }, {})
-			request = Str.join_with(["${ask.method} /mcp"].concat(ask.headers.map(|header| "${header.name}: ${header.value}")), "\n")
+			request = Str.join_with(["${Server.method_name(ask.method)} /mcp"].concat(ask.headers.map(|header| "${header.name}: ${header.value}")), "\n")
 			$shown = $shown.append({
 				title: ask.title,
 				request: if (ask.body.is_empty()) request else "${request}\n\n${pretty(ask.body)}",
@@ -87,9 +88,9 @@ explain! = |args, _| {
 
 ## What the page asks: an earlier client's handshake, then current MCP's requests (each with its
 ## version and capabilities in `_meta`, and headers that repeat what it asks for).
-asked : List({ title : Str, method : Str, headers : List({ name : Str, value : Str }), body : Str })
+asked : List({ title : Str, method : Mcp.Method, headers : List({ name : Str, value : Str }), body : Str })
 asked = [
-	{ title: "An earlier client starts with initialize", method: "POST", headers: earlier, body: "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"an-agent\",\"version\":\"1.0.0\"}}}" },
+	{ title: "An earlier client starts with initialize", method: Post, headers: earlier, body: "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"an-agent\",\"version\":\"1.0.0\"}}}" },
 	current("A current client asks what the server offers", "server/discover", "", ""),
 	current("The tools, with their schemas", "tools/list", "", ""),
 	current("A tool, called", "tools/call", "convert", "\"name\":\"convert\",\"arguments\":{\"celsius\":37}"),
@@ -98,7 +99,7 @@ asked = [
 	current("A resource a template matches", "resources/read", "temperatures://boiling/ethanol", "\"uri\":\"temperatures://boiling/ethanol\""),
 	current("One no template has", "resources/read", "temperatures://boiling/lava", "\"uri\":\"temperatures://boiling/lava\""),
 	current("A prompt, with its argument", "prompts/get", "explain", "\"name\":\"explain\",\"arguments\":{\"scale\":\"Kelvin\"}"),
-	{ title: "Nothing is pushed: GET is refused", method: "GET", headers: [{ name: "accept", value: "text/event-stream" }], body: "" },
+	{ title: "Nothing is pushed: GET is refused", method: Get, headers: [{ name: "accept", value: "text/event-stream" }], body: "" },
 ]
 
 earlier : List({ name : Str, value : Str })
@@ -106,12 +107,12 @@ earlier = [{ name: "content-type", value: "application/json" }, { name: "accept"
 
 ## A request of current MCP: its method, the name `Mcp-Name` repeats (`""` for none), and its params
 ## (`_meta` added).
-current : Str, Str, Str, Str -> { title : Str, method : Str, headers : List({ name : Str, value : Str }), body : Str }
+current : Str, Str, Str, Str -> { title : Str, method : Mcp.Method, headers : List({ name : Str, value : Str }), body : Str }
 current = |title, method, name, params| {
 	meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}"
 	given = if (params.is_empty()) meta else "${params},${meta}"
 	headers = earlier.concat([{ name: "mcp-protocol-version", value: "2026-07-28" }, { name: "mcp-method", value: method }]).concat(if (name.is_empty()) [] else [{ name: "mcp-name", value: name }])
-	{ title: title, method: "POST", headers: headers, body: "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"${method}\",\"params\":{${given}}}" }
+	{ title: title, method: Post, headers: headers, body: "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"${method}\",\"params\":{${given}}}" }
 }
 
 ## JSON, indented two spaces a level, for reading; text that isn't JSON, as it is.
@@ -137,7 +138,7 @@ expect Mcp.problems(McpTemperatures.server) == []
 
 ## The tools a client lists: the one, read-only.
 expect {
-	listed = Mcp.receive(McpTemperatures.server, { method: "POST", headers: earlier.append({ name: "mcp-protocol-version", value: "2025-11-25" }), body: "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}" })
+	listed = Mcp.receive(McpTemperatures.server, { method: Post, headers: earlier.append({ name: "mcp-protocol-version", value: "2025-11-25" }), body: "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}" })
 	match listed {
 		Reply(answer) => answer.status == 200 and answer.body.contains("\"name\":\"convert\"") and answer.body.contains("\"readOnlyHint\":true")
 		Run(_) => Bool.False

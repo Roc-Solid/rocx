@@ -49,7 +49,11 @@ Mcp := [].{
 	}
 
 	## A request, as far as MCP reads it: its method, its headers, its body.
-	Incoming : { method : Str, headers : List({ name : Str, value : Str }), body : Str }
+	Incoming : { method : Method, headers : List({ name : Str, value : Str }), body : Str }
+
+	## A request's HTTP method: `Server.Method`'s tags, so a server's request gives its own as it
+	## is (`McpHttp.respond!` does).
+	Method : [Get, Head, Post, Put, Patch, Delete, Options, Other(Str)]
 
 	## An answer: its status, its headers, its body (JSON, or nothing).
 	Answer : { status : U16, headers : List({ name : Str, value : Str }), body : Str }
@@ -100,8 +104,8 @@ Mcp := [].{
 	## answered: one there is no such method for is 404 in current MCP, and an error in earlier MCP.
 	receive : Server(ctx), Incoming -> Step(ctx)
 	receive = |server, incoming| {
-		if incoming.method != "POST" {
-			return Reply({ status: 405, headers: [{ name: "allow", value: "POST" }, plain_text], body: "MCP is asked by POST here, not ${incoming.method}" })
+		if incoming.method != Post {
+			return Reply({ status: 405, headers: [{ name: "allow", value: "POST" }, plain_text], body: "MCP is asked by POST here" })
 		}
 		if !origin_allowed(server, incoming) {
 			return Reply(json_answer(403, Rpc.error(Err(NoId), Rpc.fail(Rpc.invalid_request, "Requests from pages of another site aren't answered"))))
@@ -114,11 +118,13 @@ Mcp := [].{
 			Err(unread) => Reply(json_answer(400, Rpc.error(unread.id, unread.error)))
 			Ok(Response) => Reply(accepted)
 			Ok(Notification(_)) => Reply(accepted)
-			Ok(Request(request)) =>
-				match era_of(incoming, request) {
+			Ok(Request(request)) => {
+				asked = asked_of(request.method)
+				match era_of(incoming, asked, request) {
 					Err(refused) => Reply(refused)
-					Ok(era) => answer(server, incoming, era, request)
+					Ok(era) => answer(server, incoming, era, asked, request)
 				}
+			}
 		}
 	}
 
@@ -245,8 +251,8 @@ origin_allowed = |server, incoming|
 ## (400). Earlier MCP's start with `initialize`, answered with the version it asks for if the server
 ## speaks it, else the latest earlier one; their requests after it say their version in the
 ## `MCP-Protocol-Version` header.
-era_of : Mcp.Incoming, { id : JsonValue, method : Str, params : JsonValue } -> Try(Mcp.Era, Mcp.Answer)
-era_of = |incoming, request| {
+era_of : Mcp.Incoming, Asked, { id : JsonValue, method : Str, params : JsonValue } -> Try(Mcp.Era, Mcp.Answer)
+era_of = |incoming, asked_for, request| {
 	refused = |code, message, data| Err(json_answer(400, Rpc.error(Ok(request.id), { code: code, message: message, data: data })))
 	unsupported = |version| refused(Rpc.unsupported_version, "Unsupported protocol version", Ok(Object([{ name: "supported", value: Array(Mcp.versions.map(|known| String(known))) }, { name: "requested", value: String(version) }])))
 	mismatch = |name, sent, body| refused(Rpc.header_mismatch, "Header mismatch: ${name} header value '${sent}' does not match body value '${body}'", Err(NoData))
@@ -266,7 +272,7 @@ era_of = |incoming, request| {
 			if header(incoming, "mcp-method") != Ok(request.method) {
 				return mismatch("Mcp-Method", header(incoming, "mcp-method") ?? "", request.method)
 			}
-			match named(request) {
+			match named(asked_for, request.params) {
 				Ok(name) => {
 					sent = header_text(header(incoming, "mcp-name") ?? "")
 					if (sent != name) mismatch("Mcp-Name", sent, name) else Ok(Current(version))
@@ -276,7 +282,7 @@ era_of = |incoming, request| {
 		}
 		Ok(_) => refused(Rpc.invalid_params, "\"${version_key}\" is a string", Err(NoData))
 		Err(Missing) =>
-			if request.method == "initialize" {
+			if asked_for == Initialize {
 				wanted = (request.params.get("protocolVersion") ?? Null).to_text() ?? ""
 				Ok(Earlier(if (earlier.contains(wanted)) wanted else earlier.first() ?? assumed))
 			} else {
@@ -290,25 +296,45 @@ era_of = |incoming, request| {
 	}
 }
 
+## What a request asks for, read once from its JSON-RPC `method`: each method MCP answers here,
+## or `Unknown` (any other, which is "Method not found").
+Asked : [Discover, Initialize, Ping, ListTools, ListResources, ListTemplates, ListPrompts, CallTool, ReadResource, GetPrompt, Unknown]
+
+## A request's `Asked`, from its method's name.
+asked_of : Str -> Asked
+asked_of = |method|
+	match method {
+		"server/discover" => Discover
+		"initialize" => Initialize
+		"ping" => Ping
+		"tools/list" => ListTools
+		"resources/list" => ListResources
+		"resources/templates/list" => ListTemplates
+		"prompts/list" => ListPrompts
+		"tools/call" => CallTool
+		"resources/read" => ReadResource
+		"prompts/get" => GetPrompt
+		_ => Unknown
+	}
+
 ## What a request names, which `Mcp-Name` repeats: a tool's, a prompt's name, a resource's URI.
-named : { id : JsonValue, method : Str, params : JsonValue } -> Try(Str, [Unnamed])
-named = |request| {
+named : Asked, JsonValue -> Try(Str, [Unnamed])
+named = |asked, params| {
 	key =
-		match request.method {
-			"tools/call" => "name"
-			"prompts/get" => "name"
-			"resources/read" => "uri"
-			_ => return Err(Unnamed)
+		match asked {
+			CallTool | GetPrompt => "name"
+			ReadResource => "uri"
+			Discover | Initialize | Ping | ListTools | ListResources | ListTemplates | ListPrompts | Unknown => return Err(Unnamed)
 		}
-	match request.params.get(key) {
+	match params.get(key) {
 		Ok(String(name)) => Ok(name)
 		_ => Err(Unnamed)
 	}
 }
 
 ## The answer to a request of a known era.
-answer : Mcp.Server(ctx), Mcp.Incoming, Mcp.Era, { id : JsonValue, method : Str, params : JsonValue } -> Mcp.Step(ctx)
-answer = |server, incoming, era, request| {
+answer : Mcp.Server(ctx), Mcp.Incoming, Mcp.Era, Asked, { id : JsonValue, method : Str, params : JsonValue } -> Mcp.Step(ctx)
+answer = |server, incoming, era, asked, request| {
 	id = request.id
 	params = request.params
 	answered = |fields| Reply(json_answer(200, Rpc.result(id, Object(complete(era, fields)))))
@@ -331,22 +357,22 @@ answer = |server, incoming, era, request| {
 			_ => Err(failed(Rpc.invalid_params, "${request.method} names its ${what}: params.${key}"))
 		}
 	running = |name, stream, token, run!| Run({ id: id, era: era, method: request.method, name: name, stream: stream, progress: token, run: run! })
-	match (era, request.method) {
-		(Current(_), "server/discover") =>
+	match (era, asked) {
+		(Current(_), Discover) =>
 			answered(
 				[{ name: "supportedVersions", value: Array(Mcp.versions.map(|known| String(known))) }, { name: "capabilities", value: capabilities(server) }]
 					.concat(instructions(server))
 					.concat(cached(era, server.ttl_ms, "public"))
 					.append({ name: "_meta", value: Object([{ name: server_info_key, value: server_info(server) }]) }),
 			)
-		(Earlier(version), "initialize") =>
+		(Earlier(version), Initialize) =>
 			answered([{ name: "protocolVersion", value: String(version) }, { name: "capabilities", value: capabilities(server) }, { name: "serverInfo", value: server_info(server) }].concat(instructions(server)))
-		(Earlier(_), "ping") => answered([])
-		(_, "tools/list") => listed(server.tools.map(Tool.to_json), "tools")
-		(_, "resources/list") => listed(server.resources.map(Resource.to_json), "resources")
-		(_, "resources/templates/list") => listed(server.templates.map(Template.to_json), "resourceTemplates")
-		(_, "prompts/list") => listed(server.prompts.map(Prompt.to_json), "prompts")
-		(_, "tools/call") => {
+		(Earlier(_), Ping) => answered([])
+		(_, ListTools) => listed(server.tools.map(Tool.to_json), "tools")
+		(_, ListResources) => listed(server.resources.map(Resource.to_json), "resources")
+		(_, ListTemplates) => listed(server.templates.map(Template.to_json), "resourceTemplates")
+		(_, ListPrompts) => listed(server.prompts.map(Prompt.to_json), "prompts")
+		(_, CallTool) => {
 			name =
 				match given("name", "tool") {
 					Ok(found) => found
@@ -375,7 +401,7 @@ answer = |server, incoming, era, request| {
 				}
 			}
 		}
-		(_, "resources/read") => {
+		(_, ReadResource) => {
 			uri =
 				match given("uri", "resource") {
 					Ok(found) => found
@@ -396,7 +422,7 @@ answer = |server, incoming, era, request| {
 					}
 			}
 		}
-		(_, "prompts/get") => {
+		(_, GetPrompt) => {
 			name =
 				match given("name", "prompt") {
 					Ok(found) => found
@@ -415,7 +441,7 @@ answer = |server, incoming, era, request| {
 				}
 			}
 		}
-		_ => failed(Rpc.method_not_found, "Method not found: ${request.method}")
+		(Current(_), Initialize) | (Current(_), Ping) | (Earlier(_), Discover) | (_, Unknown) => failed(Rpc.method_not_found, "Method not found: ${request.method}")
 	}
 }
 
@@ -608,14 +634,14 @@ current_request = |method, name, params, changed| {
 	body = JsonValue.to_str(Object([{ name: "jsonrpc", value: String("2.0") }, { name: "id", value: Number("1") }, { name: "method", value: String(method) }, { name: "params", value: Object(params.append({ name: "_meta", value: meta })) }]))
 	usual = [{ name: "content-type", value: "application/json" }, { name: "accept", value: "application/json, text/event-stream" }, { name: "mcp-protocol-version", value: "2026-07-28" }, { name: "mcp-method", value: method }].concat(if (name.is_empty()) [] else [{ name: "mcp-name", value: name }])
 	headers = usual.keep_if(|usual_one| !changed.any(|other| other.name == usual_one.name)).concat(changed.keep_if(|given| !given.value.is_empty()))
-	{ method: "POST", headers: headers, body: body }
+	{ method: Post, headers: headers, body: body }
 }
 
 ## A request of earlier MCP: its body, and its `MCP-Protocol-Version` (`""` for none).
 earlier_request : Str, Str -> Mcp.Incoming
 earlier_request = |body, version| {
 	headers = [{ name: "content-type", value: "application/json" }, { name: "accept", value: "application/json, text/event-stream" }]
-	{ method: "POST", headers: if (version.is_empty()) headers else headers.append({ name: "mcp-protocol-version", value: version }), body: body }
+	{ method: Post, headers: if (version.is_empty()) headers else headers.append({ name: "mcp-protocol-version", value: version }), body: body }
 }
 
 ## What a request comes to: an answer's status and body, or what is to run.
@@ -642,7 +668,7 @@ result_of = |incoming|
 
 ## `server/discover`, as the spec's example sends it.
 expect {
-	discovered = replied({ method: "POST", headers: [{ name: "Content-Type", value: "application/json" }, { name: "MCP-Protocol-Version", value: "2026-07-28" }, { name: "Mcp-Method", value: "server/discover" }], body: "{\"jsonrpc\":\"2.0\",\"id\":\"discover-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"ExampleClient\",\"version\":\"1.0.0\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}}" })
+	discovered = replied({ method: Post, headers: [{ name: "Content-Type", value: "application/json" }, { name: "MCP-Protocol-Version", value: "2026-07-28" }, { name: "Mcp-Method", value: "server/discover" }], body: "{\"jsonrpc\":\"2.0\",\"id\":\"discover-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"ExampleClient\",\"version\":\"1.0.0\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}}" })
 	discovered
 		== Replied(200, "{\"jsonrpc\":\"2.0\",\"id\":\"discover-1\",\"result\":{\"resultType\":\"complete\",\"supportedVersions\":[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\"],\"capabilities\":{\"tools\":{},\"resources\":{},\"prompts\":{}},\"instructions\":\"Notes, by id.\",\"ttlMs\":300000,\"cacheScope\":\"public\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"notes\",\"title\":\"Notes\",\"version\":\"1.0.0\"}}}}")
 }
@@ -651,12 +677,12 @@ expect {
 expect replied(current_request("tools/list", "", [], [{ name: "mcp-protocol-version", value: "1900-01-01" }])) == Replied(400, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32020,\"message\":\"Header mismatch: MCP-Protocol-Version header value '1900-01-01' does not match body value '2026-07-28'\"}}")
 expect {
 	body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"1900-01-01\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
-	replied({ method: "POST", headers: [{ name: "mcp-protocol-version", value: "1900-01-01" }, { name: "mcp-method", value: "tools/list" }], body: body })
+	replied({ method: Post, headers: [{ name: "mcp-protocol-version", value: "1900-01-01" }, { name: "mcp-method", value: "tools/list" }], body: body })
 		== Replied(400, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32022,\"message\":\"Unsupported protocol version\",\"data\":{\"supported\":[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\"],\"requested\":\"1900-01-01\"}}}")
 }
 expect {
 	body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}"
-	(result_of({ method: "POST", headers: [{ name: "mcp-protocol-version", value: "2026-07-28" }, { name: "mcp-method", value: "tools/list" }], body: body })).get("code") == Ok(Number("-32602"))
+	(result_of({ method: Post, headers: [{ name: "mcp-protocol-version", value: "2026-07-28" }, { name: "mcp-method", value: "tools/list" }], body: body })).get("code") == Ok(Number("-32602"))
 }
 
 ## A current request with no `_meta`: refused, not taken for an earlier one.
@@ -745,9 +771,9 @@ expect replied(earlier_request("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools
 expect replied(earlier_request("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"add\",\"arguments\":{\"a\":1,\"b\":2}}}", "2025-06-18")) == Runs("tools/call", "add", Bool.False)
 
 ## The transport: only POST; JSON; one message; from a page, only this site's.
-expect replied({ method: "GET", headers: [{ name: "accept", value: "text/event-stream" }], body: "" }) == Replied(405, "MCP is asked by POST here, not GET")
-expect replied({ method: "DELETE", headers: [{ name: "mcp-session-id", value: "abc" }], body: "" }) == Replied(405, "MCP is asked by POST here, not DELETE")
-expect replied({ method: "POST", headers: [{ name: "content-type", value: "text/plain" }], body: "{}" }) == Replied(415, "MCP is sent as JSON (application/json), not text/plain")
+expect replied({ method: Get, headers: [{ name: "accept", value: "text/event-stream" }], body: "" }) == Replied(405, "MCP is asked by POST here")
+expect replied({ method: Delete, headers: [{ name: "mcp-session-id", value: "abc" }], body: "" }) == Replied(405, "MCP is asked by POST here")
+expect replied({ method: Post, headers: [{ name: "content-type", value: "text/plain" }], body: "{}" }) == Replied(415, "MCP is sent as JSON (application/json), not text/plain")
 expect replied(earlier_request("{\"jsonrpc\":", "")) == Replied(400, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Not JSON: a value expected, at byte 11\"}}")
 expect replied(earlier_request("[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}]", "")) == Replied(400, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Send one JSON-RPC message, not a batch\"}}")
 expect replied(earlier_request("{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}", "")) == Replied(202, "")

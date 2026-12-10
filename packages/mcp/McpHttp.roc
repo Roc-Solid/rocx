@@ -36,7 +36,7 @@ McpHttp := [].{
 	## is logged, as an error, with why; the client is only told that it failed.
 	respond! : Mcp.Server(Caller(c)), Server.Request, c => Server.Response
 	respond! = |server, request, context| {
-		incoming = { method: Server.method_name(request.method), headers: request.headers, body: Server.text_of(request) }
+		incoming = { method: request.method, headers: request.headers, body: Server.text_of(request) }
 		match Mcp.receive(server, incoming) {
 			Reply(answer) => McpHttp.response(answer)
 			Run(running) => {

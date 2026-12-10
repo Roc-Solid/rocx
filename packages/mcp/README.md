@@ -57,6 +57,11 @@ middleware = Middlewares.signed_in
 | `response(answer)` | One of the protocol's answers (`Bearer.challenge(…)`) as a `Server.Response`. |
 | `openapi()` | packages/openapi's schema writers (`OpenApi`'s), as a record. |
 
+Under it, `Mcp.receive(server, incoming)` is the protocol, pure, on no platform. An
+`Mcp.Incoming`'s `method` is an `Mcp.Method`, with `Server.Method`'s tags (`Post`, `Get`, …), so
+`respond!` gives it the request's method as it is; anything but `Post` is a 405. A request's JSON-RPC
+method (`tools/call`, `resources/read`, …) is read once, as it arrives, into the case it answers.
+
 ## On a phone
 
 The server is the app's server's: an agent asks it over HTTP, wherever the app's pages run. A phone
