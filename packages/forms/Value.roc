@@ -390,19 +390,19 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 	## Its pattern is anchored (`^(?:…)$`), since JSON Schema's matches anywhere.
 	schema : Value(a) -> Str
 	schema = |value| {
-		var $type = "string"
+		var $type = String
 		var $keywords = []
 		var $min_length = 0
 		for fact in value.facts {
 			match fact {
 				Integer => {
-					$type = "integer"
+					$type = Integer
 				}
 				Decimal => {
-					$type = "number"
+					$type = Number
 				}
 				Checkbox => {
-					$type = "boolean"
+					$type = Boolean
 				}
 				Day => {
 					$keywords = $keywords.append("\"format\":\"date\"")
@@ -432,10 +432,10 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 					$keywords = $keywords.append("\"enum\":${Json.to_str(options)}")
 				}
 				Min(min) => {
-					$keywords = $keywords.append(if ($type == "string") "\"formatMinimum\":${Json.to_str(min)}" else "\"minimum\":${min}")
+					$keywords = $keywords.append(if ($type == String) "\"formatMinimum\":${Json.to_str(min)}" else "\"minimum\":${min}")
 				}
 				Max(max) => {
-					$keywords = $keywords.append(if ($type == "string") "\"formatMaximum\":${Json.to_str(max)}" else "\"maximum\":${max}")
+					$keywords = $keywords.append(if ($type == String) "\"formatMaximum\":${Json.to_str(max)}" else "\"maximum\":${max}")
 				}
 				Step(step) => {
 					if !value.facts.any(|other| is_min(other)) {
@@ -445,8 +445,15 @@ Value(a) := { read : Str -> Read(a), facts : List(Fact) }.{
 				_ => {}
 			}
 		}
-		lengths = if ($min_length == 0 or $type != "string") [] else ["\"minLength\":${$min_length.to_str()}"]
-		"{${Str.join_with(["\"type\":\"${$type}\""].concat(lengths).concat($keywords), ",")}}"
+		lengths = if ($min_length == 0 or $type != String) [] else ["\"minLength\":${$min_length.to_str()}"]
+		type_name =
+			match $type {
+				String => "string"
+				Integer => "integer"
+				Number => "number"
+				Boolean => "boolean"
+			}
+		"{${Str.join_with(["\"type\":\"${type_name}\""].concat(lengths).concat($keywords), ",")}}"
 	}
 }
 

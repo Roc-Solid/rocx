@@ -122,7 +122,8 @@ them all.
 | `track! : Who, Str, properties => {}` | Tracks an event: who (`Nobody`'s event makes no person), its name, and its properties (a record: `{ org: org }`, since `{ org }` alone is a block that answers `org`; properties that aren't a record go, said on the log). |
 | `identify! : Who, properties => {}` | Sets properties on someone's person (`$identify` with `$set`); nothing for `Nobody`. |
 
-The package also exposes `Event` (the `$exception` event, a tracked event and the batch body),
+The package also exposes `Event` (the `$exception` event, a tracked event and the batch body; a
+problem's `source` is a tag, `Server`, `Browser` or `Job`, sent as `server`, `browser` or `job`),
 `Fingerprint` (`of` and `normalized`) and `AiEvents` (`AiEvents.of(span)`: the AI's span as the
 event the plugin sends, `$ai_generation` or `$ai_span`, or `NotAi` for any other), which the plugin
 uses and its tests check.

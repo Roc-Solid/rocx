@@ -467,25 +467,13 @@ and what is parked, with why.
   behind `<ConsentScript>`, with an option of posthog's that starts and stops posthog-js and
   identifies the person; Google's Consent Mode signals; and a line in `rocx new`'s template's
   README that server-side analytics needs no banner.
-- **Packages and examples match strings for closed sets** (AGENTS.md, "Match on unions, not on
-  strings"); each becomes a union where its text arrives:
-  - packages/admin: a column's database type (`"int2"`, `"timestamptz"`, …) matched in Listing.roc (140), Sql.roc (53, 61,
-    277) and Widget.roc (39); `Widget.Kind`, a union already, turned back into text
-    (TablesView.roc 356-371: `kind: "area"`) and matched again in components/Field.rocx (24);
-    the icons, nineteen names matched twice (Look.roc 159 and components/Icon.rocx 14); a filter's
-    kind (ListFilter.rocx 18); what a save did (TablesView.roc 266).
-  - packages/dbcheck: its column and field types (DbCheck.roc 113, 125, 138).
-  - packages/mcp: `Mcp.Incoming`'s `method` is a `Str` compared with `"POST"`, which McpHttp.roc
-    makes from a `Server.Method` with `Server.method_name`: a union turned back into text. Mcp
-    imports no platform, so it takes its own small union or `Server.Method`.
-  - examples/plate: a food's source (`"usda"`, `"off"`, `"recipe"`, `"mine"`, Plate.roc 30, 452,
-    463; components/HitRow.rocx 24) and a profile's sex (325). examples/uptime: an incident's
-    status (Incident.roc 59) and what happened (Words.roc 43). examples/quiz: a podium slot
-    (Ui/Podium.rocx 56).
-  - Decoders that are right as they are (they turn a vendor's or a user's text into a union, or
-    read data): Stripe.roc 477, ai's Turn.roc and Ai.roc 758, push's PushState.roc and Push.roc
-    438, intl's Plural.roc and Message.roc, auth's SignInError.roc, storage's Storage.roc 54,
-    slack's Events.roc, testing's Dom.roc (HTML tags), journal's Search.roc (letters).
+- **Two closed sets the platform hands packages and examples as text** (AGENTS.md, "Match on
+  unions, not on strings"; the 2026-12-10 sweep of packages and examples left them, as they are
+  the platform's): `Endpoint.channel_asked` answers `open`, `check`, `receive`, `close` or "" as a
+  `Str` (examples/quiz's room route compares it with `"check"`), and packages/posthog reads the
+  `x-rocx-navigate` header's `1` and `preload` itself (PostHog.roc 352, 370). Each could be a union
+  where the platform reads the header: `[Open, Check, Receive, Close, None]`, and a request's
+  navigation as `[Load, InPlace, Preload]`.
 - **packages/auth's other refusals beside the database's** (D-211): `user_for!`'s `NoAddress` and
   `AddressTaken` (D-243), `user_with_address!`'s `NotAnAddress` and `impersonate!`'s `SignedOut`
   are still errors in one union with `DbErr`, where the two-factor functions and `link!` answer

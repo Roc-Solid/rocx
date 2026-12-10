@@ -12,7 +12,7 @@ Event := [].{
 	## - `kind`: the exception's type (`ServerError`, `Error`, `JobFailed`, a browser's `TypeError`).
 	## - `handled`: whether the app dealt with it (`capture!`) or it ended something (a 5xx answer, a
 	##   job failed for good, an error nothing caught in a browser).
-	## - `source`: `server`, `browser` or `job`.
+	## - `source`: where it happened (`Source`).
 	## - `place`: the route's pattern, the page's path or the job's kind; "" for none.
 	## - `method` ("" for none) and `status` (the answer's; 0 for none).
 	## - `user`: who, as the app names them; "" for nobody known.
@@ -25,7 +25,7 @@ Event := [].{
 		kind : Str,
 		message : Str,
 		handled : Bool,
-		source : Str,
+		source : Source,
 		place : Str,
 		method : Str,
 		status : U16,
@@ -90,6 +90,19 @@ Event := [].{
 		"{\"event\":${quoted(event.event)},\"uuid\":${quoted(event.id)},\"timestamp\":${quoted(Moment.to_iso_str(event.at_ms))},\"properties\":{${Str.join_with(properties, ",")}}}"
 	}
 
+	## Where an error happened: the server (an answer, `capture!`), a browser, or a job. Sent as the
+	## event's `source` property, `server`, `browser` or `job` (`source_name`).
+	Source : [Server, Browser, Job]
+
+	## A source as the event's `source` property and the fingerprint name it.
+	source_name : Source -> Str
+	source_name = |source|
+		match source {
+			Server => "server"
+			Browser => "browser"
+			Job => "job"
+		}
+
 	## One problem as an `$exception` event.
 	exception : Str, Problem -> Str
 	exception = |release, problem| {
@@ -101,7 +114,11 @@ Event := [].{
 				""
 			} else {
 				function = if (problem.method.is_empty()) problem.place else "${problem.method} ${problem.place}"
-				lang = if (problem.source == "browser") "javascript" else "roc"
+				lang =
+					match problem.source {
+						Browser => "javascript"
+						Server | Job => "roc"
+					}
 				",\"stacktrace\":{\"type\":\"raw\",\"frames\":[{\"platform\":\"custom\",\"lang\":${quoted(lang)},\"function\":${quoted(function)},\"filename\":${quoted(problem.place)},\"in_app\":true}]}"
 			}
 		exception_list = "[{\"type\":${quoted(problem.kind)},\"value\":${quoted(problem.message)},\"mechanism\":${mechanism}${frame}}]"
@@ -112,7 +129,7 @@ Event := [].{
 				Ok("\"$exception_list\":${exception_list}"),
 				Ok("\"$exception_fingerprint\":${quoted(problem.fingerprint)}"),
 				Ok("\"$lib\":\"rocx-posthog\""),
-				Ok("\"source\":${quoted(problem.source)}"),
+				Ok("\"source\":${quoted(Event.source_name(problem.source))}"),
 				property("place", problem.place),
 				property("method", problem.method),
 				if (problem.status == 0) Err(None) else Ok("\"status\":${problem.status.to_str()}"),
@@ -177,7 +194,7 @@ sample = {
 	kind: "ServerError",
 	message: "answered 500: row 42 is locked",
 	handled: Bool.False,
-	source: "server",
+	source: Server,
 	place: "/posts/[id]",
 	method: "GET",
 	status: 500,
@@ -213,7 +230,7 @@ expect {
 expect Event.exception("", { ..sample, message: "a \"b\"\nc" }).contains("\"value\":\"a \\\"b\\\"\\nc\"")
 
 # A browser's error in a session of posthog-js's: tied to it.
-expect Event.exception("", { ..sample, source: "browser", session: "0193a1b2-c3d4" }).ends_with("\"$session_id\":\"0193a1b2-c3d4\"}}")
+expect Event.exception("", { ..sample, source: Browser, session: "0193a1b2-c3d4" }).ends_with("\"$session_id\":\"0193a1b2-c3d4\"}}")
 
 tracked_sample : Event.Tracked
 tracked_sample = { event: "post scheduled", user: "", visitor: "", properties: "{\"platforms\":2}", set: "", at_ms: 1_795_352_592_345, id: "3f2a9c1e-8b7d-4e2a-9c1e-0b7d4e2a9c1e" }

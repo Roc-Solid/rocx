@@ -373,7 +373,9 @@ view! = |_|
 				</table>
 			</TableWrap>
 			<p>
-				The package also exposes <code>Event</code> (the <code>$exception</code> event, a tracked event and the batch body),
+				The package also exposes <code>Event</code> (the <code>$exception</code> event, a tracked event and the batch body;
+				a problem's <code>source</code> is a tag, <code>Server</code>, <code>Browser</code> or <code>Job</code>,
+				sent as <code>server</code>, <code>browser</code> or <code>job</code>),
 				<code>Fingerprint</code> (<code>of</code> and <code>normalized</code>) and <code>AiEvents</code>
 				(<code>AiEvents.of(span)</code>: the AI's span as the event the plugin sends,
 				<code>$ai_generation</code> or <code>$ai_span</code>, or <code>NotAi</code> for any other), which the

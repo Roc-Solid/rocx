@@ -447,8 +447,9 @@ connected! = |settings| {
 								Envelope({ id, kind, payload }) =>
 									match WebSocket.send!($socket, Events.ack(id)) {
 										Ok({}) =>
-											if kind == "events_api" {
-												queued!(text_at(payload, "event_id"), payload.get("event") ?? Null)
+											match kind {
+												EventsApi => queued!(text_at(payload, "event_id"), payload.get("event") ?? Null)
+												Other(_) => {}
 											}
 										Err(WsErr(why)) => {
 											$result = Err(why)

@@ -372,18 +372,29 @@ StripeRules := [].{
 			1
 		}
 
+	## A Checkout Session's mode as Stripe names it, in its form and the app's table.
+	mode_name : [Payment, Subscription] -> Str
+	mode_name = |mode|
+		match mode {
+			Payment => "payment"
+			Subscription => "subscription"
+		}
+
 	## The form a Checkout Session is made with (`POST /v1/checkout/sessions`): its mode, the customer,
 	## the app's user (as `client_reference_id`, and in the session's metadata, and its subscription's
 	## or payment's), each price and quantity, where it goes after, a trial (`trial_days`, a
 	## subscription's; 0 for none), whether promotion codes may be typed, and the app's own metadata.
-	checkout_form : { mode : Str, customer : Str, user : Str, prices : List({ price : Str, quantity : U64 }), success_url : Str, cancel_url : Str, trial_days : U64, promotion_codes : Bool, metadata : List({ name : Str, value : Str }) } -> List({ name : Str, value : Str })
+	checkout_form : { mode : [Payment, Subscription], customer : Str, user : Str, prices : List({ price : Str, quantity : U64 }), success_url : Str, cancel_url : Str, trial_days : U64, promotion_codes : Bool, metadata : List({ name : Str, value : Str }) } -> List({ name : Str, value : Str })
 	checkout_form = |asked| {
 		lines = List.join(asked.prices.map_with_index(|line, i| [{ name: "line_items[${i.to_str()}][price]", value: line.price }, { name: "line_items[${i.to_str()}][quantity]", value: line.quantity.to_str() }]))
 		tagged = [{ name: StripeRules.user_key, value: asked.user }].concat(asked.metadata.drop_if(|each| each.name == StripeRules.user_key))
-		about = if (asked.mode == "subscription") "subscription_data" else "payment_intent_data"
-		trial = if (asked.mode == "subscription" and asked.trial_days > 0) [{ name: "subscription_data[trial_period_days]", value: asked.trial_days.to_str() }] else []
+		(about, trial) =
+			match asked.mode {
+				Subscription => ("subscription_data", if (asked.trial_days > 0) [{ name: "subscription_data[trial_period_days]", value: asked.trial_days.to_str() }] else [])
+				Payment => ("payment_intent_data", [])
+			}
 		promotion = if (asked.promotion_codes) [{ name: "allow_promotion_codes", value: "true" }] else []
-		[{ name: "mode", value: asked.mode }, { name: "customer", value: asked.customer }, { name: "client_reference_id", value: asked.user }, { name: "success_url", value: asked.success_url }, { name: "cancel_url", value: asked.cancel_url }]
+		[{ name: "mode", value: StripeRules.mode_name(asked.mode) }, { name: "customer", value: asked.customer }, { name: "client_reference_id", value: asked.user }, { name: "success_url", value: asked.success_url }, { name: "cancel_url", value: asked.cancel_url }]
 			.concat(lines)
 			.concat(tagged.map(|each| { name: "metadata[${each.name}]", value: each.value }))
 			.concat([{ name: "${about}[metadata][${StripeRules.user_key}]", value: asked.user }])
@@ -652,7 +663,7 @@ expect StripeRules.version(100, "customer.subscription.deleted") < StripeRules.v
 
 # ---- the checkout's form, and where it goes back to ----
 expect
-	StripeRules.checkout_form({ mode: "subscription", customer: "cus_1", user: "u1", prices: [{ price: "price_pro", quantity: 1 }, { price: "price_seat", quantity: 3 }], success_url: "https://a.example/done?session_id={CHECKOUT_SESSION_ID}", cancel_url: "https://a.example/", trial_days: 14, promotion_codes: Bool.True, metadata: [{ name: "plan", value: "pro" }, { name: "app_user_id", value: "someone else" }] })
+	StripeRules.checkout_form({ mode: Subscription, customer: "cus_1", user: "u1", prices: [{ price: "price_pro", quantity: 1 }, { price: "price_seat", quantity: 3 }], success_url: "https://a.example/done?session_id={CHECKOUT_SESSION_ID}", cancel_url: "https://a.example/", trial_days: 14, promotion_codes: Bool.True, metadata: [{ name: "plan", value: "pro" }, { name: "app_user_id", value: "someone else" }] })
 		== [
 			{ name: "mode", value: "subscription" },
 			{ name: "customer", value: "cus_1" },
@@ -669,8 +680,8 @@ expect
 			{ name: "subscription_data[trial_period_days]", value: "14" },
 			{ name: "allow_promotion_codes", value: "true" },
 		]
-expect StripeRules.checkout_form({ mode: "payment", customer: "cus_1", user: "u1", prices: [], success_url: "s", cancel_url: "c", trial_days: 14, promotion_codes: Bool.False, metadata: [] }).contains({ name: "payment_intent_data[metadata][app_user_id]", value: "u1" })
-expect !StripeRules.checkout_form({ mode: "payment", customer: "cus_1", user: "u1", prices: [], success_url: "s", cancel_url: "c", trial_days: 14, promotion_codes: Bool.False, metadata: [] }).any(|field| field.name.contains("trial"))
+expect StripeRules.checkout_form({ mode: Payment, customer: "cus_1", user: "u1", prices: [], success_url: "s", cancel_url: "c", trial_days: 14, promotion_codes: Bool.False, metadata: [] }).contains({ name: "payment_intent_data[metadata][app_user_id]", value: "u1" })
+expect !StripeRules.checkout_form({ mode: Payment, customer: "cus_1", user: "u1", prices: [], success_url: "s", cancel_url: "c", trial_days: 14, promotion_codes: Bool.False, metadata: [] }).any(|field| field.name.contains("trial"))
 expect StripeRules.absolute("/billing/done", "https://a.example") == "https://a.example/billing/done"
 expect StripeRules.absolute("https://b.example/x", "https://a.example") == "https://b.example/x"
 expect StripeRules.absolute("//b.example/x", "https://a.example") == "//b.example/x"

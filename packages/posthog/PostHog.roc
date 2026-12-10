@@ -155,7 +155,7 @@ PostHog := [].{
 				kind: "Error",
 				message: message,
 				handled: Bool.True,
-				source: "server",
+				source: Server,
 				place: if (answering) request.path else "",
 				method: if (answering) Server.method_name(request.method) else "",
 				status: 0,
@@ -164,7 +164,7 @@ PostHog := [].{
 				stack: "",
 				session: "",
 			},
-			["server", "Error", message],
+			["Error", message],
 		)
 	}
 
@@ -197,7 +197,7 @@ PostHog := [].{
 				kind: "JobFailed",
 				message: failure.error,
 				handled: Bool.False,
-				source: "job",
+				source: Job,
 				place: failure.kind,
 				method: "",
 				status: 0,
@@ -206,7 +206,7 @@ PostHog := [].{
 				stack: "",
 				session: "",
 			},
-			["job", failure.kind, failure.error],
+			[failure.kind, failure.error],
 		)
 }
 
@@ -214,7 +214,7 @@ PostHog := [].{
 Settings : { key : Str, host : Str, release : Str, interval_ms : U64 }
 
 ## The part of a problem its reporter knows: `report!` adds its fingerprint, time and id.
-Reported : { kind : Str, message : Str, handled : Bool, source : Str, place : Str, method : Str, status : U16, user : Str, fields : Str, stack : Str, session : Str }
+Reported : { kind : Str, message : Str, handled : Bool, source : Event.Source, place : Str, method : Str, status : U16, user : Str, fields : Str, stack : Str, session : Str }
 
 ## The part of an event its tracker knows: `tracked!` adds its time and id.
 Track : { event : Str, user : Str, visitor : Str, properties : Str, set : Str }
@@ -292,14 +292,14 @@ check! = ||
 		Err(Off) => Ok("off: no POSTHOG_KEY")
 	}
 
-## Keeps a problem to be sent: its fingerprint from `parts`, unless that issue was sent its 20
-## times this minute; nothing when reporting is off.
+## Keeps a problem to be sent: its fingerprint from its source's name and `parts`, unless that
+## issue was sent its 20 times this minute; nothing when reporting is off.
 report! : Reported, List(Str) => {}
 report! = |reported, parts|
 	match settings!() {
 		Err(Off) => {}
 		Ok(_) => {
-			fingerprint = Fingerprint.of(parts)
+			fingerprint = Fingerprint.of(List.concat([Event.source_name(reported.source)], parts))
 			match Kv.increment!("posthog:seen:${fingerprint}", 1, { ttl_ms: 60_000 }) {
 				Ok(count) if count <= per_issue_minute => {
 					problem : Event.Problem
@@ -452,7 +452,7 @@ answered! = |request, answer, user| {
 			kind: "ServerError",
 			message: message,
 			handled: Bool.False,
-			source: "server",
+			source: Server,
 			place: place,
 			method: Server.method_name(request.method),
 			status: answer.status,
@@ -461,7 +461,7 @@ answered! = |request, answer, user| {
 			stack: "",
 			session: "",
 		},
-		["server", "ServerError", place, message],
+		["ServerError", place, message],
 	)
 }
 
@@ -515,7 +515,7 @@ browser! = |request, who|
 								kind: kind,
 								message: sent.message,
 								handled: Bool.False,
-								source: "browser",
+								source: Browser,
 								place: cut(sent.page, 500),
 								method: "",
 								status: 0,
@@ -527,7 +527,7 @@ browser! = |request, who|
 								stack: sent.stack,
 								session: sent.session.trim(),
 							},
-							["browser", kind, sent.message],
+							[kind, sent.message],
 						)
 					}
 					_ => {}

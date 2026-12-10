@@ -188,15 +188,10 @@ Stripe := [].{
 		if asked.user.is_empty() or asked.prices.is_empty() {
 			return Err(StripeErr("Stripe.checkout! needs the app's user and at least one price"))
 		}
-		mode =
-			match asked.mode {
-				Payment => "payment"
-				Subscription => "subscription"
-			}
 		public = Env.public_url!()
 		form = |customer|
 			StripeRules.checkout_form({
-				mode: mode,
+				mode: asked.mode,
 				customer: customer,
 				user: asked.user,
 				prices: asked.prices,
@@ -220,7 +215,7 @@ Stripe := [].{
 			}
 		text = made.map_err(stripe_err)?
 		session = StripeRules.session(text).map_err(|why| StripeErr("Stripe's answer wasn't a Checkout Session: ${why}"))?
-		StripeStore.made!({ id: session.id, user: asked.user, customer: if (session.customer.is_empty()) customer else session.customer, mode: mode, prices: Json.to_str(asked.prices), now: Time.now_millis!() })?
+		StripeStore.made!({ id: session.id, user: asked.user, customer: if (session.customer.is_empty()) customer else session.customer, mode: StripeRules.mode_name(asked.mode), prices: Json.to_str(asked.prices), now: Time.now_millis!() })?
 		if (session.url.is_empty()) Err(StripeErr("Stripe's Checkout Session has no URL")) else Ok(session.url)
 	}
 

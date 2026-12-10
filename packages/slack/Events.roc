@@ -43,9 +43,10 @@ Events := [].{
 		}
 
 	## A Socket Mode message: `hello` once connected; `disconnect` when Slack wants a new
-	## connection (its reason); an envelope to acknowledge by its id (its type, `events_api` for an
-	## event, and its payload); or another.
-	Envelope : [Hello, Disconnect(Str), Envelope({ id : Str, kind : Str, payload : JsonValue }), Other]
+	## connection (its reason); an envelope to acknowledge by its id (its type, `EventsApi` for an
+	## event or `Other` with Slack's name for one such as a slash command, and its payload); or
+	## another.
+	Envelope : [Hello, Disconnect(Str), Envelope({ id : Str, kind : [EventsApi, Other(Str)], payload : JsonValue }), Other]
 
 	envelope : Str -> Events.Envelope
 	envelope = |text|
@@ -55,7 +56,10 @@ Events := [].{
 				match text_at(value, "type") {
 					"hello" => Hello
 					"disconnect" => Disconnect(text_at(value, "reason"))
-					kind if !text_at(value, "envelope_id").is_empty() => Envelope({ id: text_at(value, "envelope_id"), kind: kind, payload: value.get("payload") ?? Null })
+					type if !text_at(value, "envelope_id").is_empty() => {
+						kind = if (type == "events_api") EventsApi else Other(type)
+						Envelope({ id: text_at(value, "envelope_id"), kind: kind, payload: value.get("payload") ?? Null })
+					}
 					_ => Other
 				}
 		}
@@ -229,7 +233,7 @@ expect Events.outer("{\"type\":\"url_verification\",\"challenge\":\"3eZbrw1aB\"}
 
 expect
 	match Events.envelope("{\"envelope_id\":\"57d6a792\",\"type\":\"events_api\",\"payload\":{\"event_id\":\"Ev1\"},\"accepts_response_payload\":false}") {
-		Envelope({ id, kind, payload }) => id == "57d6a792" and kind == "events_api" and payload.get("event_id") == Ok(String("Ev1"))
+		Envelope({ id, kind, payload }) => id == "57d6a792" and kind == EventsApi and payload.get("event_id") == Ok(String("Ev1"))
 		_ => Bool.False
 	}
 
