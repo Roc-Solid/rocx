@@ -91,16 +91,20 @@ annotation. `rocx check --sql` counts what it couldn't check.
     is what the compiler runs; `at` is where the call is. `tags` supplies `names`, the words a tag
     union is tried with (the check app's `Tags`).
   - `Column` and `Description`: a column and a statement as the engine described them, and
-    `description : Str -> Description`, which reads rocx's text.
-  - `problems : List(Probe.Field), List(Column), Str -> List(Str)`: the rules, one message per
-    problem. `fits` says whether a field kind decodes a column kind; `reads`, `holds` and `article`
-    word the messages.
+    `description : Str -> Description`, which reads rocx's text once: how the host reads a column
+    (`Reads`: `Integer`, `Real`, `Text`, … `Untyped` for an expression, `Other(word)` for a word it
+    doesn't know), whether it is `not null` (`Yes`, `No`, `Unknown`), and the engine (`Sqlite`,
+    `Turso`, `Postgres`).
+  - `problems : List(Probe.Field), List(Column), engine -> List(Str)`: the rules, one message per
+    problem. `fits` says whether a field kind (`Probe.Kind`) decodes a column kind (`Reads`);
+    `reads`, `holds` and `article` word the messages.
 - **`Probe`**: the format. Roc has no reflection, but a derived parser works with any format and asks
   for what each field's type needs (`parse_i64`, `parse_str`, a record, a list). `Probe` answers
   every request with nothing and notes what was asked. It runs in two passes, as roc-pg's
   `RowFormat` does: `Nulls` answers every `parse_null` with "null", which finds the fields that try
   null first; `Kinds` answers "not null", so the parser goes on to the inner type. `State` carries
-  the names a tag union is tried with; `Field` is what the probe learns about each field.
+  the names a tag union is tried with; `Field` is what the probe learns about each field, its `kind`
+  a `Probe.Kind` (`Integer`, `Float`, `String`, `Boolean`, `Tags`, `Json`, or `Unknown`).
 
 ## Tests
 

@@ -11,10 +11,13 @@
 ## until one is the union's: rocx gives it the capitalized names in the app's code.
 Probe := [Nulls, Kinds].{
 
-	## A field of the row: its name, what its type reads (`integer`, `float`, `string`, `boolean`,
-	## `tags`, `json` for a record, a list, a dict or a tuple; `` when its parser asked for nothing
-	## the probe knows), and whether it tries null first.
-	Field : { name : Str, kind : Str, nullable : Bool }
+	## What a field's type reads: an integer, a number that may have a fraction (`Float`: `Dec`,
+	## `F32`, `F64`), text (`String`), a `Bool` (`Boolean`), a tag union (`Tags`), JSON (a record, a
+	## list, a dict or a tuple); `Unknown` when its parser asked for nothing the probe knows.
+	Kind : [Integer, Float, String, Boolean, Tags, Json, Unknown]
+
+	## A field of the row: its name, what its type reads (`kind`), and whether it tries null first.
+	Field : { name : Str, kind : Kind, nullable : Bool }
 
 	## Where the probe is: the row's fields, which one it reads (`current`), how deep it is (the row's
 	## own fields are at 1), each record's next field (`at`), and the names a tag union is tried with.
@@ -46,49 +49,49 @@ Probe := [Nulls, Kinds].{
 	invalid_value = |_, _| Invalid
 
 	parse_str : Probe, State -> Try({ value : Str, rest : State }, Problem)
-	parse_str = |_, state| Ok({ value: "", rest: kind(state, "string") })
+	parse_str = |_, state| Ok({ value: "", rest: kind(state, String) })
 
 	parse_bool : Probe, State -> Try({ value : Bool, rest : State }, Problem)
-	parse_bool = |_, state| Ok({ value: False, rest: kind(state, "boolean") })
+	parse_bool = |_, state| Ok({ value: False, rest: kind(state, Boolean) })
 
 	parse_u8 : Probe, State -> Try({ value : U8, rest : State }, Problem)
-	parse_u8 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_u8 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_i8 : Probe, State -> Try({ value : I8, rest : State }, Problem)
-	parse_i8 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_i8 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_u16 : Probe, State -> Try({ value : U16, rest : State }, Problem)
-	parse_u16 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_u16 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_i16 : Probe, State -> Try({ value : I16, rest : State }, Problem)
-	parse_i16 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_i16 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_u32 : Probe, State -> Try({ value : U32, rest : State }, Problem)
-	parse_u32 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_u32 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_i32 : Probe, State -> Try({ value : I32, rest : State }, Problem)
-	parse_i32 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_i32 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_u64 : Probe, State -> Try({ value : U64, rest : State }, Problem)
-	parse_u64 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_u64 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_i64 : Probe, State -> Try({ value : I64, rest : State }, Problem)
-	parse_i64 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_i64 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_u128 : Probe, State -> Try({ value : U128, rest : State }, Problem)
-	parse_u128 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_u128 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_i128 : Probe, State -> Try({ value : I128, rest : State }, Problem)
-	parse_i128 = |_, state| Ok({ value: 0, rest: kind(state, "integer") })
+	parse_i128 = |_, state| Ok({ value: 0, rest: kind(state, Integer) })
 
 	parse_dec : Probe, State -> Try({ value : Dec, rest : State }, Problem)
-	parse_dec = |_, state| Ok({ value: 0, rest: kind(state, "float") })
+	parse_dec = |_, state| Ok({ value: 0, rest: kind(state, Float) })
 
 	parse_f32 : Probe, State -> Try({ value : F32, rest : State }, Problem)
-	parse_f32 = |_, state| Ok({ value: 0, rest: kind(state, "float") })
+	parse_f32 = |_, state| Ok({ value: 0, rest: kind(state, Float) })
 
 	parse_f64 : Probe, State -> Try({ value : F64, rest : State }, Problem)
-	parse_f64 = |_, state| Ok({ value: 0, rest: kind(state, "float") })
+	parse_f64 = |_, state| Ok({ value: 0, rest: kind(state, Float) })
 
 	## `Nulls`: "null", and a row's field that asks is one that may be; `Kinds`: "not null", so the
 	## type's own parser goes on.
@@ -101,7 +104,7 @@ Probe := [Nulls, Kinds].{
 
 	## A list: JSON, read as no items.
 	parse_list_start : Probe, State -> Try([Counted({ len : U64, rest : State }), Uncounted(State)], Problem)
-	parse_list_start = |_, state| Ok(Counted({ len: 0, rest: kind(state, "json") }))
+	parse_list_start = |_, state| Ok(Counted({ len: 0, rest: kind(state, Json) }))
 
 	parse_list_next : Probe, State -> Try([Item(State), Done(State)], Problem)
 	parse_list_next = |_, state| Ok(Done(state))
@@ -111,7 +114,7 @@ Probe := [Nulls, Kinds].{
 
 	## A tuple (a tag's payloads too): JSON, its items read one level deeper.
 	parse_tuple_start : Probe, State, U64 -> Try(State, Problem)
-	parse_tuple_start = |_, state, _| Ok(deeper(kind(state, "json")))
+	parse_tuple_start = |_, state, _| Ok(deeper(kind(state, Json)))
 
 	parse_tuple_next : Probe, State, U64, U64 -> Try(State, Problem)
 	parse_tuple_next = |_, state, _, _| Ok(state)
@@ -122,7 +125,7 @@ Probe := [Nulls, Kinds].{
 	## A record: the row itself (its fields learned from the names it is handed), or, deeper, JSON.
 	parse_record_start : Probe, State -> Try([Counted({ len : U64, rest : State }), Uncounted(State)], Problem)
 	parse_record_start = |_, state| {
-		marked = if (state.depth == 0) state else kind(state, "json")
+		marked = if (state.depth == 0) state else kind(state, Json)
 		Ok(Uncounted({ ..deeper(marked), at: marked.at.append(0) }))
 	}
 
@@ -134,7 +137,7 @@ Probe := [Nulls, Kinds].{
 		for field in Encoding.FieldName.FieldNames.iter(names) {
 			if $index == next {
 				moved = { ..state, at: state.at.drop_last(1).append(next + 1) }
-				rest = if (state.depth == 1) { ..moved, fields: moved.fields.append({ name: field.name(), kind: "", nullable: False }), current: moved.fields.len() } else moved
+				rest = if (state.depth == 1) { ..moved, fields: moved.fields.append({ name: field.name(), kind: Unknown, nullable: False }), current: moved.fields.len() } else moved
 				return Ok(Field({ field: field, rest }))
 			}
 			$index = $index + 1
@@ -150,7 +153,7 @@ Probe := [Nulls, Kinds].{
 
 	## A dict: JSON, read as no entries.
 	parse_dict_start : Probe, State -> Try([Counted({ len : U64, rest : State }), Uncounted(State)], Problem)
-	parse_dict_start = |_, state| Ok(Counted({ len: 0, rest: kind(state, "json") }))
+	parse_dict_start = |_, state| Ok(Counted({ len: 0, rest: kind(state, Json) }))
 
 	parse_dict_next : Probe, State -> Try([Entry(State), Done(State)], Problem)
 	parse_dict_next = |_, state| Ok(Done(state))
@@ -210,7 +213,7 @@ Probe := [Nulls, Kinds].{
 	## payloads an object); its value the first of the names it is tried with that is one of its tags.
 	parse_tag_union : Probe, Encoding.ParseTagUnionSpec(a, Probe, State, Problem), State -> Try({ value : a, rest : State }, Problem)
 	parse_tag_union = |format, spec, state| {
-		marked = kind(state, "tags")
+		marked = kind(state, Tags)
 		for name in marked.tags {
 			tried = Encoding.ParseTagUnionSpec.parse(
 				spec,
@@ -234,8 +237,8 @@ Probe := [Nulls, Kinds].{
 }
 
 ## `state` with the row's current field's kind, if this is the first thing it asked for.
-kind : Probe.State, Str -> Probe.State
-kind = |state, what| if (state.depth == 1) mark(state, |field| if (field.kind.is_empty()) { ..field, kind: what } else field) else state
+kind : Probe.State, Probe.Kind -> Probe.State
+kind = |state, what| if (state.depth == 1) mark(state, |field| if (field.kind == Unknown) { ..field, kind: what } else field) else state
 
 ## `state` with the row's current field changed by `change`.
 mark : Probe.State, (Probe.Field -> Probe.Field) -> Probe.State
