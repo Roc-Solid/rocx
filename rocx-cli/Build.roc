@@ -312,141 +312,163 @@ Build := [].{
 	## browser's copy (a route file's, or an app's component's where it has a region only the server
 	## renders), what the transpiler refused or warned of, and the rest `Lowered` gathers.
 	lower_unit : Build.Lowered, Build.Unit, Build.Lowering -> Build.Lowered
-	lower_unit = |so_far, unit, how| {
-		path = unit.path
-		out = unit.out
-		file = Fs.relative(how.cwd, path)
-		file_in_app = Fs.relative(how.dir, path)
-		copy = |module_path, client, route| { module_path, client, contexts: how.contexts, views: how.views, route, dev: how.dev, release: how.release }
-		styled = |made| made.styles.map(|style| { file: file_in_app, line: style.line, component: style.component, css: style.css })
-		read_once = |made| made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file })
-		handed = |made| made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path })
-		refusing = |refusal| { ..so_far, problems: so_far.problems.append(Build.refused(path, refusal)) }
+	lower_unit = |so_far, unit, how|
 		match (unit.read, unit.kind) {
-			(Taken, Package(pkg)) => { ..so_far, problems: so_far.problems.append(Build.foreign(out, "${pkg.name}'s component ${Fs.basename_without(path, ".rocx")}")) }
-			(Taken, _) => { ..so_far, problems: so_far.problems.append(Build.foreign_beside(path, out, how.cwd)) }
-			(Read(read), Route(each)) => {
-				place = { name: each.entry.module_name, source: path, generated: out }
-				# A tree's file has its imports written from its module's place already (`Routes.tree_imports`).
-				module_of = |code|
-					match each.tree {
-						None => Routes.route_module(code, place)
-						Some(_) => Routes.tree_route_module(code, place)
-					}
-				source = Build.linked_route(read, each, how.dir, how.pkgs)
-				attempt =
-					match Transpile.transpile_module(source, file, copy(each.module_path, Bool.False, Bool.False)) {
-						Err(refusal) => Err(Build.refused(path, refusal))
-						Ok(made) =>
-							match module_of(made.code) {
-								Err(Problem(problem)) => Err(problem)
-								Ok(server_module) => {
-									# A directory's middleware is the server's alone: nothing the browser builds reaches it,
-									# so it isn't transpiled again for the browser's copy (which has the server's).
-									browser_module =
-										if !how.client or each.entry.kind == "middleware" or each.entry.kind == "mount" {
-											Ok(None)
-										} else {
-											match Transpile.transpile_module(source, file, copy(each.module_path, Bool.True, Bool.True)) {
-												Err(refusal) => Err(Build.refused(path, refusal))
-												Ok(browser_made) =>
-													match module_of(browser_made.code) {
-														Ok(text) => Ok(Some(text))
-														Err(Problem(problem)) => Err(problem)
-													}
-											}
-										}
-									match browser_module {
-										Err(problem) => Err(problem)
-										Ok(browser_text) => Ok({ made, server_module, browser_text })
-									}
-								}
-							}
-					}
-				match attempt {
-					Err(problem) => { ..so_far, problems: so_far.problems.append(problem) }
-					Ok({ made, server_module, browser_text }) => {
-						styles =
-							match each.tree {
-								None => { own: styled(made), in_tree: [] }
-								Some(tree) => { own: [], in_tree: styled(made).map(|style| { dir: tree.dir, style }) }
-							}
-						browser =
-							match browser_text {
-								Some(text) => [{ key: "${out.drop_suffix(".roc")}.rocx", value: text }]
-								None => []
-							}
-						{
-							..so_far,
-							modules: so_far.modules.append({ out, code: server_module }),
-							problems: so_far.problems.concat(made.warnings.map(|warning| Build.warned(path, warning))),
-							browser: so_far.browser.concat(browser),
-							codes: so_far.codes.append(made.code),
-							styles: so_far.styles.concat(styles.own),
-							tree_styles: so_far.tree_styles.concat(styles.in_tree),
-							varied: so_far.varied or made.varied,
-							once: so_far.once.concat(read_once(made)),
-							handed: so_far.handed.concat(handed(made)),
+			(Taken, Package(pkg)) => { ..so_far, problems: so_far.problems.append(Build.foreign(unit.out, "${pkg.name}'s component ${Fs.basename_without(unit.path, ".rocx")}")) }
+			(Taken, _) => { ..so_far, problems: so_far.problems.append(Build.foreign_beside(unit.path, unit.out, how.cwd)) }
+			(Read(text), Route(each)) => Build.lower_route(so_far, { path: unit.path, out: unit.out, text }, each, how)
+			(Read(text), Own) => Build.lower_own(so_far, { path: unit.path, out: unit.out, text }, how)
+			(Read(text), Package(pkg)) => Build.lower_package(so_far, { path: unit.path, out: unit.out, text }, pkg, how)
+		}
+
+	## A route file lowered: its module under Generated/, the server's copy, and the browser's copy
+	## of it, unless only the server has the file (a directory's middleware, a mount).
+	lower_route : Build.Lowered, { path : Str, out : Str, text : Str }, Build.Routed, Build.Lowering -> Build.Lowered
+	lower_route = |so_far, file, each, how| {
+		path = file.path
+		named = Fs.relative(how.cwd, path)
+		place = { name: each.entry.module_name, source: path, generated: file.out }
+		source = Build.linked_route(file.text, each, how.dir, how.pkgs)
+		# One copy, the server's or the browser's: what the transpiler made, and the module. A tree's
+		# file has its imports written from its module's place already (`Routes.tree_imports`).
+		copy_of = |client|
+			match Transpile.transpile_module(source, named, Build.transpiling(how, each.module_path, client, client)) {
+				Err(refusal) => Err(Build.refused(path, refusal))
+				Ok(made) => {
+					written =
+						match each.tree {
+							None => Routes.route_module(made.code, place)
+							Some(_) => Routes.tree_route_module(made.code, place)
 						}
+					match written {
+						Ok(code) => Ok({ made, code })
+						Err(Problem(problem)) => Err(problem)
 					}
 				}
 			}
-			(Read(read), Own) => {
-				source = Build.link_components(read, path, how.dir, how.pkgs)
-				module_path = file_in_app.drop_suffix(".rocx")
-				match Transpile.transpile_module(source, file, copy(module_path, Bool.False, Bool.False)) {
-					Err(refusal) => refusing(refusal)
-					Ok(made) => {
-						# The browser's copy: the same Roc, unless a region is the server's alone (D-112).
-						browser =
-							if !how.client {
-								Ok([])
-							} else if made.regions > 0 {
-								match Transpile.transpile_module(source, file, copy(module_path, Bool.True, Bool.False)) {
-									Ok(browser_made) => Ok([{ key: path, value: browser_made.code }])
-									Err(refusal) => Err(Build.refused(path, refusal))
-								}
-							} else {
-								Ok([{ key: path, value: made.code }])
-							}
-						warnings = made.warnings.map(|warning| Build.warned(path, warning))
-						{
-							..so_far,
-							modules: so_far.modules.append({ out, code: made.code }),
-							problems: match browser {
-								Ok(_) => so_far.problems.concat(warnings)
-								Err(problem) => so_far.problems.concat(warnings).append(problem)
-							},
-							browser: so_far.browser.concat(browser ?? []),
-							codes: so_far.codes.append(made.code),
-							styles: so_far.styles.concat(styled(made)),
-							stories: so_far.stories.concat(made.stories.map(|story| { file: file_in_app, module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested })),
-							varied: so_far.varied or made.varied,
-							once: so_far.once.concat(read_once(made)),
-							handed: so_far.handed.concat(handed(made)),
-						}
+		# A directory's middleware is the server's alone: nothing the browser builds reaches it, so it
+		# isn't transpiled again for the browser's copy (which has the server's). Nor is a mount.
+		browser_too = how.client and each.entry.kind != "middleware" and each.entry.kind != "mount"
+		copies =
+			match copy_of(Bool.False) {
+				Err(problem) => Err(problem)
+				Ok(server) if !browser_too => Ok({ server, browser: [] })
+				Ok(server) =>
+					match copy_of(Bool.True) {
+						Err(problem) => Err(problem)
+						Ok(browser) => Ok({ server, browser: [{ key: "${file.out.drop_suffix(".roc")}.rocx", value: browser.code }] })
 					}
-				}
 			}
-			(Read(read), Package(pkg)) => {
-				# Its own package, which it imports by the package's directory's name, as the app names it.
-				source = if (pkg.own != pkg.name) Build.rename_package_imports(read, pkg.own, pkg.name) else read
-				match Transpile.transpile_module(source, file, copy("${Build.generated}/${pkg.name}/${Fs.basename_without(path, ".rocx")}", Bool.False, Bool.False)) {
-					Err(refusal) => refusing(refusal)
-					Ok(made) =>
-						{
-							..so_far,
-							modules: so_far.modules.append({ out, code: Build.reattribute(made.code, Fs.relative(Fs.dirname(out), path)) }),
-							codes: so_far.codes.append(made.code),
-							styles: so_far.styles.concat(styled(made)),
-							package_styles: so_far.package_styles.concat(styled(made)),
-							varied: so_far.varied or made.varied,
-							once: so_far.once.concat(read_once(made)),
-						}
+		match copies {
+			Err(problem) => { ..so_far, problems: so_far.problems.append(problem) }
+			Ok({ server, browser }) => {
+				made = server.made
+				styles = Build.styles_of(made, Fs.relative(how.dir, path))
+				{
+					..so_far,
+					modules: so_far.modules.append({ out: file.out, code: server.code }),
+					problems: so_far.problems.concat(made.warnings.map(|warning| Build.warned(path, warning))),
+					browser: so_far.browser.concat(browser),
+					codes: so_far.codes.append(made.code),
+					styles: so_far.styles.concat(if (each.tree == None) styles else []),
+					tree_styles: so_far.tree_styles.concat(
+						match each.tree {
+							None => []
+							Some(tree) => styles.map(|style| { dir: tree.dir, style })
+						},
+					),
+					varied: so_far.varied or made.varied,
+					once: so_far.once.concat(Build.once_of(made, named)),
+					handed: so_far.handed.concat(Build.handed_of(made, named, path)),
 				}
 			}
 		}
 	}
+
+	## One of the app's own .rocx files lowered: its module beside it, and the browser's copy, the
+	## same Roc unless a region is the server's alone (D-112); and its stories.
+	lower_own : Build.Lowered, { path : Str, out : Str, text : Str }, Build.Lowering -> Build.Lowered
+	lower_own = |so_far, file, how| {
+		path = file.path
+		named = Fs.relative(how.cwd, path)
+		in_app = Fs.relative(how.dir, path)
+		source = Build.link_components(file.text, path, how.dir, how.pkgs)
+		module_path = in_app.drop_suffix(".rocx")
+		match Transpile.transpile_module(source, named, Build.transpiling(how, module_path, Bool.False, Bool.False)) {
+			Err(refusal) => { ..so_far, problems: so_far.problems.append(Build.refused(path, refusal)) }
+			Ok(made) => {
+				browser =
+					if !how.client {
+						Ok([])
+					} else if made.regions > 0 {
+						match Transpile.transpile_module(source, named, Build.transpiling(how, module_path, Bool.True, Bool.False)) {
+							Ok(browser_made) => Ok([{ key: path, value: browser_made.code }])
+							Err(refusal) => Err(Build.refused(path, refusal))
+						}
+					} else {
+						Ok([{ key: path, value: made.code }])
+					}
+				warnings = made.warnings.map(|warning| Build.warned(path, warning))
+				{
+					..so_far,
+					modules: so_far.modules.append({ out: file.out, code: made.code }),
+					problems: match browser {
+						Ok(_) => so_far.problems.concat(warnings)
+						Err(problem) => so_far.problems.concat(warnings).append(problem)
+					},
+					browser: so_far.browser.concat(browser ?? []),
+					codes: so_far.codes.append(made.code),
+					styles: so_far.styles.concat(Build.styles_of(made, in_app)),
+					stories: so_far.stories.concat(made.stories.map(|story| { file: in_app, module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested })),
+					varied: so_far.varied or made.varied,
+					once: so_far.once.concat(Build.once_of(made, named)),
+					handed: so_far.handed.concat(Build.handed_of(made, named, path)),
+				}
+			}
+		}
+	}
+
+	## A package's component lowered (`pkg`, as the app names it, and as it names itself): its
+	## module under Generated/<package>/, its reports pointed at the package's file.
+	lower_package : Build.Lowered, { path : Str, out : Str, text : Str }, { name : Str, own : Str }, Build.Lowering -> Build.Lowered
+	lower_package = |so_far, file, pkg, how| {
+		path = file.path
+		# Its own package, which it imports by the package's directory's name, as the app names it.
+		source = if (pkg.own != pkg.name) Build.rename_package_imports(file.text, pkg.own, pkg.name) else file.text
+		match Transpile.transpile_module(source, Fs.relative(how.cwd, path), Build.transpiling(how, "${Build.generated}/${pkg.name}/${Fs.basename_without(path, ".rocx")}", Bool.False, Bool.False)) {
+			Err(refusal) => { ..so_far, problems: so_far.problems.append(Build.refused(path, refusal)) }
+			Ok(made) => {
+				styles = Build.styles_of(made, Fs.relative(how.dir, path))
+				{
+					..so_far,
+					modules: so_far.modules.append({ out: file.out, code: Build.reattribute(made.code, Fs.relative(Fs.dirname(file.out), path)) }),
+					codes: so_far.codes.append(made.code),
+					styles: so_far.styles.concat(styles),
+					package_styles: so_far.package_styles.concat(styles),
+					varied: so_far.varied or made.varied,
+					once: so_far.once.concat(Build.once_of(made, Fs.relative(how.cwd, path))),
+				}
+			}
+		}
+	}
+
+	## The transpiler's options for a file the build lowers to the module at `module_path`: the
+	## server's copy or the browser's (`client`), and for the browser's copy of a route file, `route`.
+	transpiling : Build.Lowering, Str, Bool, Bool -> Transpile.Options
+	transpiling = |how, module_path, client, route| { module_path, client, contexts: how.contexts, views: how.views, route, dev: how.dev, release: how.release }
+
+	## A lowered file's `<style>`s, at its file in the app (`in_app`).
+	styles_of : Transpile.Module, Str -> List(Build.Style)
+	styles_of = |made, in_app| made.styles.map(|style| { file: in_app, line: style.line, component: style.component, css: style.css })
+
+	## Where a lowered file's components read a prop once (`held_once` checks them across files), at
+	## the file as the transpiler was given it (`named`).
+	once_of : Transpile.Module, Str -> List({ component : Str, prop : Str, line : U64, column : U64, file : Str })
+	once_of = |made, named| made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file: named })
+
+	## Where a lowered file hands a value to a component's prop (`held_once` checks them across files).
+	handed_of : Transpile.Module, Str, Str -> List({ tag : Str, prop : Str, name : Str, line : U64, column : U64, file : Str, path : Str })
+	handed_of = |made, named, path| made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file: named, path })
 
 	## What the route files' checks and modules need from the disk (`route_facts!`): each route
 	## file's definitions, what Api imports for the routes' types (D-037) and the cycles through it,
@@ -1862,6 +1884,22 @@ expect {
 	made.modules.map(|each| each.out) == ["/app/Card.roc"]
 		and made.browser.map(|each| each.key) == ["/app/Card.rocx"]
 		and made.problems.map(|problem| (problem.file, problem.at)) == [(Path("/app/Taken.rocx"), Whole), (Path("/app/Bad.rocx"), Spot({ line: 1, column: 16 }))]
+}
+
+# A route file's module goes under Generated/, the browser's copy beside it (as .rocx); a package's
+# component is copied under Generated/<package>/, the server's alone, pointed at the package's file.
+expect {
+	how = { cwd: "/app", dir: "/app", pkgs: [], contexts: [], views: [], client: Bool.True, dev: Bool.False, release: Bool.False }
+	page = { path: "/app/routes/+page.rocx", entry: { file: "+page.rocx", kind: "page", parts: [], dirs: [], module_name: "Route_RootPage", name: "root" }, out: "/app/Generated/Route_RootPage.roc", module_path: "Generated/Route_RootPage", tree: None }
+	units = [
+		{ path: page.path, out: page.out, kind: Route(page), read: Read("import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n") },
+		{ path: "/ui/Badge.rocx", out: "/app/Generated/ui/Badge.roc", kind: Package({ name: "ui", own: "ui" }), read: Read("x = 1\n") },
+	]
+	made = Build.lowered(units, how)
+	made.problems == []
+		and made.modules.map(|each| each.out) == ["/app/Generated/Route_RootPage.roc", "/app/Generated/ui/Badge.roc"]
+		and made.browser.map(|each| each.key) == ["/app/Generated/Route_RootPage.rocx"]
+		and (made.modules.last() ?? { out: "", code: "" }).code.contains("../../../ui/Badge.rocx")
 }
 
 # The route checks, in the order they are said: the contract's cycles first, a +server that answers
