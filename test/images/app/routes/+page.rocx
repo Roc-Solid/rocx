@@ -3,9 +3,12 @@ import pf.Solid exposing [create_signal!]
 
 ## The photos: one in static/, one a route answers (its width written), one a route refuses a
 ## signed-out visitor, one that isn't there, one that isn't a photo, and a plain src beside them;
-## and one a button changes, in the browser.
+## one a button changes, in the browser; and two lists of rows, keyed (D-201), a photo in each row:
+## its src read from the row, or written here, with parts of the row after it. Another button adds
+## a row, which the browser makes from the row's template.
 view! = |_| {
 	(shown!, show!) = create_signal!("/photo.jpg")
+	(photos!, set_photos!) = create_signal!([{ id: "one", name: "One", src: "/photo.jpg" }, { id: "two", name: "Two", src: "/photos/one" }])
 	<main>
 		<img id="static" enhanced:src="/photo.jpg" alt="A photo in static/" />
 		<img id="route" enhanced:src={"/photos/one"} alt="A photo a route answers" width="200" />
@@ -15,5 +18,12 @@ view! = |_| {
 		<img id="plain" src="/photo.jpg" alt="" />
 		<img id="switched" enhanced:src={shown!()} alt="The photo the button picks" />
 		<button on:click={|| show!("/photos/one")}>Another photo</button>
+		<ul id="read">
+			{...photos!().map(|photo| <li key={photo.id}><img enhanced:src={photo.src} alt={photo.name} /><span>{photo.name}</span></li>)}
+		</ul>
+		<ul id="written">
+			{...photos!().map(|photo| <li key={photo.id}><img enhanced:src="/photo.jpg" alt={photo.name} /><span>{photo.name}</span></li>)}
+		</ul>
+		<button on:click={|| set_photos!(photos!().append({ id: "three", name: "Three", src: "/photos/one" }))}>Another row</button>
 	</main>
 }

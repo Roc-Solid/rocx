@@ -4,10 +4,13 @@
 // keeps for good. A photo in static/ and one a route answers a signed-out visitor get copies; one a
 // route refuses, one that isn't there and one that isn't a photo never do. The images directory is
 // read again as the server starts, a changed file's old copies aren't its, and a static build's
-// server (--images-wait) has them on its first page; and in a browser, in each engine, another
-// photo in an enhanced:src drops what the server wrote for the last. How copies are made, kept and swept is
-// server/host/src/images.rs's unit tests'; what rocx writes for enhanced:src is the transpiler's
-// corpus's (test/transpile/attributes/enhanced*).
+// server (--images-wait) has them on its first page. A keyed .map row's photo (D-201), its src read
+// from the row or written in the file, gets its copies too, each row's parts in their places. In a
+// browser, in each engine, another photo in an enhanced:src drops what the server wrote for the
+// last, and a row the browser makes has its photo and its parts where its template says. How copies
+// are made, kept and swept is server/host/src/images.rs's unit tests'; what rocx writes for
+// enhanced:src is the transpiler's corpus's (test/transpile/attributes/enhanced*,
+// test/transpile/rows/enhanced).
 //
 // Needs the toolchain (`just setup`: Roc, Rust for the server's host, Zig for the browser's), and
 // the browsers (Chromium, and Gecko: Zen or Firefox) for the last test.
@@ -35,6 +38,24 @@ function img(html, id) {
 	assert.ok(tag, `the page has <img id="${id}">: ${html}`);
 	return Object.fromEntries([...tag[1].matchAll(/([a-z-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value]));
 }
+
+/** The rows of the page's `<ul id="…">`: each one's photo's attributes, by name, and the text of
+ * the `<span>` after it (its hole's markers left out). */
+function rows(html, id) {
+	const list = new RegExp(`<ul id="${id}"[^>]*>([\\s\\S]*?)</ul>`).exec(html);
+	assert.ok(list, `the page has <ul id="${id}">: ${html}`);
+	return [...list[1].matchAll(/<img([^>]*)>(?:<!--[^>]*-->)*<span[^>]*>((?:[^<]|<!--[^>]*-->)*)<\/span>/g)].map(([, attributes, text]) => ({
+		img: Object.fromEntries([...attributes.matchAll(/([a-z-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value])),
+		text: text.replace(/<!--[^>]*-->/g, ""),
+	}));
+}
+
+/** Whether both lists' two rows have their photos' copies on the page. */
+const rowsMade = (html) =>
+	["read", "written"].every((id) => {
+		const listed = rows(html, id);
+		return listed.length === 2 && listed.every((row) => row.img.srcset);
+	});
 
 /** A `srcset`'s candidates: each URL and its width. */
 function candidates(srcset) {
@@ -128,6 +149,19 @@ test("the first page shows each photo's src, and queues it; the next, once made,
 	assert.equal((await fetch(`${running.url}/rocx/images/0123456789abcdef-160.webp`)).status, 404);
 });
 
+test("a keyed row's photo, its src read from the row or written in the file, gets its copies, each row's parts in their places", { skip }, async () => {
+	const running = await started();
+	const html = await pageWhen(running, rowsMade, "the rows' photos' copies");
+	const shown = (id) => rows(html, id).map((row) => [row.img.src, row.img.alt, row.text]);
+	assert.deepEqual(shown("read"), [["/photo.jpg", "One", "One"], ["/photos/one", "Two", "Two"]]);
+	assert.deepEqual(shown("written"), [["/photo.jpg", "One", "One"], ["/photo.jpg", "Two", "Two"]]);
+	for (const row of rows(html, "written")) {
+		assert.equal(row.img.width, "1000");
+		assert.equal(row.img.sizes, "100vw");
+	}
+	assert.equal(rows(html, "read")[1].img.width, "400", "the route's photo's own size");
+});
+
 test("a photo a route refuses a signed-out visitor, one that isn't there, and one that isn't a photo get no copies", { skip }, async () => {
 	const running = await started();
 	await pageWhen(running, (page) => img(page, "static").srcset && img(page, "route").srcset, "the made photos");
@@ -219,6 +253,40 @@ eachEngine("in a browser", { skip }, (engine) => {
 			assert.equal(arrived.missing.srcset, null);
 			assert.equal(await away.page.eval("location.pathname"), "/");
 			assert.deepEqual(away.errors, []);
+		} finally {
+			await browser.close();
+		}
+	});
+
+	test("a keyed row's photo: the server's rows keep their copies as the page hydrates, and a row the browser makes from the row's template has its photo and its parts in their places", async () => {
+		const running = await started();
+		await pageWhen(running, rowsMade, "the rows' photos' copies");
+		const browser = await launchBrowser({ engine });
+		try {
+			const tab = await browser.open(`${running.url}/`);
+			const listed = async (id) =>
+				JSON.parse(
+					await tab.page.eval(
+						`JSON.stringify([...document.querySelectorAll("#${id} li")].map((row) => { const image = row.querySelector("img"); return { tags: [...row.children].map((child) => child.tagName.toLowerCase()), attributes: Object.fromEntries([...image.attributes].map((a) => [a.name, a.value])), text: row.querySelector("span").textContent }; }))`,
+					),
+				);
+			for (const id of ["read", "written"]) {
+				const hydrated = await listed(id);
+				assert.equal(hydrated.length, 2);
+				for (const row of hydrated) assert.ok(row.attributes.srcset, `${id}: the server's copies, kept as the page hydrates`);
+			}
+			await (await tab.getByRole("button", { name: "Another row" })).click();
+			await tab.waitFor(async () => (await listed("read")).length === 3 && (await listed("written")).length === 3);
+			const read = await listed("read");
+			const written = await listed("written");
+			const shown = (list) => list.map((row) => [row.attributes.src, row.attributes.alt, row.text]);
+			assert.deepEqual(shown(read), [["/photo.jpg", "One", "One"], ["/photos/one", "Two", "Two"], ["/photos/one", "Three", "Three"]]);
+			assert.deepEqual(shown(written), [["/photo.jpg", "One", "One"], ["/photo.jpg", "Two", "Two"], ["/photo.jpg", "Three", "Three"]]);
+			for (const row of [...read, ...written]) assert.deepEqual(row.tags, ["img", "span"]);
+			// The browser's row has no copies the server wrote: its src, and how it loads.
+			for (const row of [read[2], written[2]]) assert.deepEqual(Object.keys(row.attributes).sort(), ["alt", "decoding", "loading", "src"]);
+			assert.ok(read[0].attributes.srcset && written[1].attributes.srcset, "the server's rows keep their copies");
+			assert.deepEqual(tab.errors, []);
 		} finally {
 			await browser.close();
 		}
