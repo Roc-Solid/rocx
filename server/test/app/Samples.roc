@@ -162,10 +162,10 @@ Samples := [].{
 	## (bcrypt, from the system the users came from) is hashed anew and kept, while it is at hand.
 	password_signs_in! : Str, Try(Str, [NotFound]), (Str => {}) => Bool
 	password_signs_in! = |given, stored, keep!|
-		match Password.check!(given, stored ?? "") {
+		match Password.check!(given, stored ?? "", Password.default) {
 			Right => Bool.True
 			Rehash => {
-				keep!(Password.hash!(given))
+				keep!(Password.hash!(given, Password.default))
 				Bool.True
 			}
 			Wrong => Bool.False

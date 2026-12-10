@@ -2216,24 +2216,35 @@ fn p256_sign(private_key: &[u8], public_key: &[u8], message: &[u8]) -> Result<Ve
 
 // ---- Passwords (`Password`) ----
 
-/// A new hash of a password: Argon2id with OWASP's settings (the `argon2` crate's defaults:
-/// version 19, 19 MiB, two passes, one lane, a 32-byte tag) and a 16-byte salt from ring's system
-/// random, as a PHC string. Run on a blocking thread, in its turn (`hashing`).
+/// A new hash of a password: Argon2id, version 19, with the memory (KiB) and passes the call gives
+/// (`password_settings` keeps them in bounds), one lane, a 32-byte tag, and a 16-byte salt from
+/// ring's system random, as a PHC string. Run on a blocking thread, in its turn (`hashing`).
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_password_hash(password: RocStr) -> TextResult {
+pub extern "C" fn roc_host_password_hash(
+    password: RocStr,
+    memory_kib: u32,
+    passes: u32,
+) -> TextResult {
     let _host = preempt::host();
     let password = taken(password);
-    text_or_error(hashing(move || password_hash(&password)).and_then(|hashed| hashed))
+    let settings = password_settings(memory_kib, passes);
+    text_or_error(hashing(move || password_hash(&password, settings)).and_then(|hashed| hashed))
 }
 
 /// 1 when the password is the one the stored hash was made from and the hash is what
-/// `roc_host_password_hash` makes now; 2 when it is but the hash is older; 0 otherwise (a wrong
-/// password, a hash that can't be read, or the host failed).
+/// `roc_host_password_hash` makes with these settings; 2 when it is but the hash is older or made
+/// with others; 0 otherwise (a wrong password, a hash that can't be read, or the host failed).
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_password_check(password: RocStr, stored: RocStr) -> u8 {
+pub extern "C" fn roc_host_password_check(
+    password: RocStr,
+    stored: RocStr,
+    memory_kib: u32,
+    passes: u32,
+) -> u8 {
     let _host = preempt::host();
     let (password, stored) = (taken(password), taken(stored));
-    hashing(move || password_check(&password, &stored) as u8).unwrap_or(0)
+    let settings = password_settings(memory_kib, passes);
+    hashing(move || password_check(&password, &stored, settings) as u8).unwrap_or(0)
 }
 
 /// What a check found: the codes `Password.check!` reads.
@@ -2244,32 +2255,83 @@ enum PasswordCheck {
     Rehash = 2,
 }
 
-fn password_hash(password: &str) -> Result<String, String> {
+/// Argon2id's cost: memory in KiB and passes, one lane (the crate hashes on one thread, so more
+/// lanes would change the hash without making it faster).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct PasswordSettings {
+    memory_kib: u32,
+    passes: u32,
+}
+
+/// The most passes and memory a hash is made or checked with: past these, a typo or a hash
+/// imported from elsewhere would take a core for seconds, or a GiB for each core.
+const PASSWORD_PASSES_MOST: u32 = 10;
+const PASSWORD_MEMORY_MOST: u32 = 1 << 20;
+
+/// The least memory OWASP's cheat sheet allows for Argon2id at each number of passes (1 to 5;
+/// more passes need no more than 5's).
+const PASSWORD_MEMORY_LEAST: [u32; 5] = [47104, 19456, 12288, 9216, 7168];
+
+/// The settings a call gives, kept in bounds: passes 1 to `PASSWORD_PASSES_MOST`, memory at least
+/// OWASP's for those passes and at most `PASSWORD_MEMORY_MOST`. Settings out of bounds are a
+/// mistake in the app, worked around and said once.
+fn password_settings(memory_kib: u32, passes: u32) -> PasswordSettings {
+    let kept = password_bounded(memory_kib, passes);
+    if kept != (PasswordSettings { memory_kib, passes }) {
+        crate::logging::warn_once(
+            &format!("password settings {memory_kib} {passes}"),
+            format!(
+                "Password: {memory_kib} KiB and {passes} passes are out of bounds, so hashes use {} KiB and {} passes (OWASP's least for the passes, at most {PASSWORD_PASSES_MOST} passes and 1 GiB)",
+                kept.memory_kib, kept.passes
+            ),
+            String::new(),
+        );
+    }
+    kept
+}
+
+fn password_bounded(memory_kib: u32, passes: u32) -> PasswordSettings {
+    let passes = passes.clamp(1, PASSWORD_PASSES_MOST);
+    let least = PASSWORD_MEMORY_LEAST[(passes as usize).min(PASSWORD_MEMORY_LEAST.len()) - 1];
+    PasswordSettings { memory_kib: memory_kib.clamp(least, PASSWORD_MEMORY_MOST), passes }
+}
+
+fn password_argon2(settings: PasswordSettings) -> argon2::Argon2<'static> {
+    let params =
+        argon2::Params::new(settings.memory_kib, settings.passes, 1, None).unwrap_or_default();
+    argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params)
+}
+
+fn password_hash(password: &str, settings: PasswordSettings) -> Result<String, String> {
     use argon2::password_hash::{PasswordHasher, SaltString};
     let mut salt = [0u8; 16];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut salt)
         .map_err(|_| "the operating system gave no random bytes".to_string())?;
     let salt = SaltString::encode_b64(&salt).map_err(|why| why.to_string())?;
-    argon2::Argon2::default()
+    password_argon2(settings)
         .hash_password(password.as_bytes(), &salt)
         .map(|hash| hash.to_string())
         .map_err(|why| why.to_string())
 }
 
-fn password_check(password: &str, stored: &str) -> PasswordCheck {
+fn password_check(password: &str, stored: &str, settings: PasswordSettings) -> PasswordCheck {
     use argon2::password_hash::{PasswordHash, PasswordVerifier};
-    password_checked(password, stored).unwrap_or_else(|| {
+    password_checked(password, stored, settings).unwrap_or_else(|| {
         // No hash to check against (an address nobody has, or one that can't be read): the same
-        // work against one made once, so the answer takes as long as a real check's.
-        if let Ok(dummy) = PasswordHash::new(password_dummy()) {
-            let _ = argon2::Argon2::default().verify_password(password.as_bytes(), &dummy);
+        // work against one made with these settings, so the answer takes as long as a real check's.
+        if let Ok(dummy) = PasswordHash::new(&password_dummy(settings)) {
+            let _ = password_argon2(settings).verify_password(password.as_bytes(), &dummy);
         }
         PasswordCheck::Wrong
     })
 }
 
-/// The check, or `None` when `stored` is no hash this can check.
-fn password_checked(password: &str, stored: &str) -> Option<PasswordCheck> {
+/// The check, or `None` when `stored` is no hash this can check (or one costlier than the bounds).
+fn password_checked(
+    password: &str,
+    stored: &str,
+    settings: PasswordSettings,
+) -> Option<PasswordCheck> {
     use argon2::password_hash::{Error, PasswordHash, PasswordVerifier};
     // bcrypt's three prefixes hash alike; whatever matches one is older than Argon2id.
     if ["$2a$", "$2b$", "$2y$"].iter().any(|prefix| stored.starts_with(prefix)) {
@@ -2284,41 +2346,59 @@ fn password_checked(password: &str, stored: &str) -> Option<PasswordCheck> {
     if !argon2 || hash.salt.is_none() || hash.hash.is_none() {
         return None;
     }
-    argon2::Params::try_from(&hash).ok()?;
+    let params = argon2::Params::try_from(&hash).ok()?;
+    if params.m_cost() > PASSWORD_MEMORY_MOST
+        || params.t_cost() > PASSWORD_PASSES_MOST
+        || params.p_cost() > 16
+    {
+        return None;
+    }
+    // The crate checks with the hash's own algorithm, version and settings.
     match argon2::Argon2::default().verify_password(password.as_bytes(), &hash) {
-        Ok(()) if password_current(&hash) => Some(PasswordCheck::Right),
+        Ok(()) if password_current(&hash, settings) => Some(PasswordCheck::Right),
         Ok(()) => Some(PasswordCheck::Rehash),
         Err(Error::Password) => Some(PasswordCheck::Wrong),
         Err(_) => None,
     }
 }
 
-/// Whether a hash was made as `password_hash` makes one now.
-fn password_current(hash: &argon2::password_hash::PasswordHash) -> bool {
-    let now = argon2::Params::default();
+/// Whether a hash was made as `password_hash` makes one now with `settings`.
+fn password_current(
+    hash: &argon2::password_hash::PasswordHash,
+    settings: PasswordSettings,
+) -> bool {
     hash.algorithm.as_str() == "argon2id"
         && hash.version == Some(0x13)
         && argon2::Params::try_from(hash).is_ok_and(|params| {
-            params.m_cost() == now.m_cost()
-                && params.t_cost() == now.t_cost()
-                && params.p_cost() == now.p_cost()
+            params.m_cost() == settings.memory_kib
+                && params.t_cost() == settings.passes
+                && params.p_cost() == 1
                 && params.output_len() == Some(argon2::Params::DEFAULT_OUTPUT_LEN)
         })
 }
 
-/// A hash of a random password, made the first time a check has none to check against.
-fn password_dummy() -> &'static str {
-    static DUMMY: OnceLock<String> = OnceLock::new();
-    DUMMY.get_or_init(|| {
-        let mut random = [0u8; 16];
-        let _ = ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random);
-        let password: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-        password_hash(&password).unwrap_or_default()
-    })
+/// A hash of a random password with `settings`, made the first time a check with them has none
+/// to check against. An app has one or two settings; past a few, the oldest is forgotten.
+fn password_dummy(settings: PasswordSettings) -> String {
+    static DUMMIES: std::sync::Mutex<Vec<(PasswordSettings, String)>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut dummies = DUMMIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((_, dummy)) = dummies.iter().find(|(each, _)| *each == settings) {
+        return dummy.clone();
+    }
+    let mut random = [0u8; 16];
+    let _ = ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random);
+    let password: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let dummy = password_hash(&password, settings).unwrap_or_default();
+    if dummies.len() >= 8 {
+        dummies.remove(0);
+    }
+    dummies.push((settings, dummy.clone()));
+    dummy
 }
 
 /// `work` on one of tokio's blocking threads, at most as many at once as the machine has cores:
-/// each Argon2id takes 19 MiB and a core for some 20 ms, so a burst of sign-ins waits its turn
+/// each Argon2id takes its memory (19 MiB by default) and a core for some 20 ms, so a burst of sign-ins waits its turn
 /// instead of taking the memory of hundreds at once. The call pauses meanwhile, holding no Roc thread.
 fn hashing<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     static TURNS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
@@ -2714,18 +2794,41 @@ pub extern "C" fn roc_host_file_symlink(target: RocStr, link: RocStr) -> HostDbS
 mod password_tests {
     use super::*;
 
+    const OWASP: PasswordSettings = PasswordSettings { memory_kib: 19456, passes: 2 };
+
     #[test]
     fn a_new_hash_is_argon2id_and_checks() {
-        let hash = password_hash("correct horse").unwrap();
+        let hash = password_hash("correct horse", OWASP).unwrap();
         assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{hash}");
-        assert_eq!(password_check("correct horse", &hash), PasswordCheck::Right);
-        assert_eq!(password_check("correct horsf", &hash), PasswordCheck::Wrong);
-        assert_ne!(password_hash("correct horse").unwrap(), hash);
+        assert_eq!(password_check("correct horse", &hash, OWASP), PasswordCheck::Right);
+        assert_eq!(password_check("correct horsf", &hash, OWASP), PasswordCheck::Wrong);
+        assert_ne!(password_hash("correct horse", OWASP).unwrap(), hash);
+    }
+
+    #[test]
+    fn settings_make_the_hash_and_others_ask_for_it_again() {
+        let other = PasswordSettings { memory_kib: 47104, passes: 1 };
+        let hash = password_hash("pw", other).unwrap();
+        assert!(hash.starts_with("$argon2id$v=19$m=47104,t=1,p=1$"), "{hash}");
+        assert_eq!(password_check("pw", &hash, other), PasswordCheck::Right);
+        assert_eq!(password_check("pw", &hash, OWASP), PasswordCheck::Rehash);
+        assert_eq!(password_check("px", &hash, OWASP), PasswordCheck::Wrong);
+    }
+
+    #[test]
+    fn settings_out_of_bounds_are_kept_in() {
+        let kept = |memory_kib, passes| password_bounded(memory_kib, passes);
+        assert_eq!(kept(19456, 2), OWASP);
+        assert_eq!(kept(64, 2), OWASP);
+        assert_eq!(kept(0, 0), PasswordSettings { memory_kib: 47104, passes: 1 });
+        assert_eq!(kept(1000, 3), PasswordSettings { memory_kib: 12288, passes: 3 });
+        assert_eq!(kept(1000, 7), PasswordSettings { memory_kib: 7168, passes: 7 });
+        assert_eq!(kept(u32::MAX, 99), PasswordSettings { memory_kib: 1 << 20, passes: 10 });
     }
 
     #[test]
     fn older_hashes_check_and_ask_to_be_made_again() {
-        // RFC 9106's settings aside, a cheaper Argon2id and an Argon2i.
+        // RFC 9106's settings aside, a cheaper Argon2id.
         let cheap = argon2::Argon2::new(
             argon2::Algorithm::Argon2id,
             argon2::Version::V0x13,
@@ -2735,35 +2838,41 @@ mod password_tests {
         let hash = argon2::password_hash::PasswordHasher::hash_password(&cheap, b"pw", &salt)
             .unwrap()
             .to_string();
-        assert_eq!(password_check("pw", &hash), PasswordCheck::Rehash);
-        assert_eq!(password_check("px", &hash), PasswordCheck::Wrong);
+        assert_eq!(password_check("pw", &hash, OWASP), PasswordCheck::Rehash);
+        assert_eq!(password_check("px", &hash, OWASP), PasswordCheck::Wrong);
         // bcrypt: OpenBSD's own vector, the same hash as $2b$ and $2y$.
         let bcrypt = "$2a$06$If6bvum7DFjUnE9p2uDeDu0YHzrHM6tf.iqN8.yx.jNN1ILEf7h0i";
-        assert_eq!(password_check("abc", bcrypt), PasswordCheck::Rehash);
+        assert_eq!(password_check("abc", bcrypt, OWASP), PasswordCheck::Rehash);
         assert_eq!(
-            password_check("abc", &bcrypt.replacen("$2a$", "$2b$", 1)),
+            password_check("abc", &bcrypt.replacen("$2a$", "$2b$", 1), OWASP),
             PasswordCheck::Rehash
         );
         assert_eq!(
-            password_check("abc", &bcrypt.replacen("$2a$", "$2y$", 1)),
+            password_check("abc", &bcrypt.replacen("$2a$", "$2y$", 1), OWASP),
             PasswordCheck::Rehash
         );
-        assert_eq!(password_check("abd", bcrypt), PasswordCheck::Wrong);
+        assert_eq!(password_check("abd", bcrypt, OWASP), PasswordCheck::Wrong);
     }
 
     #[test]
     fn what_isnt_a_hash_is_wrong_and_takes_as_long() {
-        let real = password_hash("pw").unwrap();
+        let real = password_hash("pw", OWASP).unwrap();
         let started = Instant::now();
-        assert_eq!(password_check("pw", &real), PasswordCheck::Right);
+        assert_eq!(password_check("pw", &real, OWASP), PasswordCheck::Right);
         let checked = started.elapsed();
-        password_dummy();
+        password_dummy(OWASP);
         for stored in [
-            "", "pw", "$argon2id$nonsense", "$argon2id$v=19$m=19456,t=2,p=1", "$2b$04$short",
+            "",
+            "pw",
+            "$argon2id$nonsense",
+            "$argon2id$v=19$m=19456,t=2,p=1",
+            "$2b$04$short",
             "$scrypt$ln=1$x$y",
+            // Costlier than the bounds: not checked, so it can't take a core for minutes.
+            "$argon2id$v=19$m=19456,t=4000,p=1$MDEyMzQ1Njc4OWFiY2RlZg$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         ] {
             let started = Instant::now();
-            assert_eq!(password_check("pw", stored), PasswordCheck::Wrong, "{stored}");
+            assert_eq!(password_check("pw", stored, OWASP), PasswordCheck::Wrong, "{stored}");
             assert!(
                 started.elapsed() * 3 > checked,
                 "{stored} answered in {:?}",

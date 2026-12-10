@@ -72,7 +72,8 @@ Write the files for the steps the app uses:
 An app that signs people in its own way (a person picked, or examples/plate's one password for the
 whole diary) has no `Steps`: it calls `sign_in!`, and only `Auth.sign_out_route!` for signing out.
 
-Passwords are kept as Argon2id by the server's host (the platform's `Password`, D-260).
+Passwords are kept as Argon2id by the server's host (the platform's `Password`, D-260), with the
+plugin's `password` settings (`Password.default`, OWASP's, unless the app gives its own).
 `Auth.password!(user, password)` sets or changes one (`Changed`, or `TooShort` under eight
 characters) and ends the user's sessions; `password_route!` signs in by one, through `admit!`, as
 slowly for an unknown address as for a known one. Users brought from another system keep their

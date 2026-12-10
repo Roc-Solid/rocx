@@ -1097,8 +1097,8 @@ signature = P256.sign!(private_key, public_key, message)?          # ES256: 64 b
 { public_key, secret } = P256.ecdh!(peer)?                         # a key pair for this call alone
 { public_key, private_key } = P256.generate!()                   # a new pair: 65 and 32 bytes
 record = AesGcm.seal_with_nonce!(key, nonce, plaintext)?           # ciphertext ++ tag
-stored = Password.hash!(password)                                  # $argon2id$v=19$m=19456,t=2,p=1$…
-match Password.check!(password, stored) { Right => …, Rehash => …, Wrong => … }
+stored = Password.hash!(password, Password.default)                # $argon2id$v=19$m=19456,t=2,p=1$…
+match Password.check!(password, stored, Password.default) { Right => …, Rehash => …, Wrong => … }
 ```
 
 `AesGcm` is the host's (`ring`'s AES-256-GCM): a 32-byte key (`BadKey` otherwise) and a fresh random
@@ -1117,13 +1117,16 @@ push plugin's VAPID keys under `--dev`). `AesGcm.seal_with_nonce!` is AES-GCM wi
 key, AES-256 under a 32-byte one, the ciphertext then the tag. Anything else should use `seal!`: a
 nonce used twice under one key gives the key away.
 
-`Password` keeps passwords as hashes (D-260): `hash!` is Argon2id with OWASP's settings (19 MiB,
-two passes, one lane) and a 16-byte salt from `ring`, as a PHC string; `check!` answers `Right`,
-`Wrong`, or `Rehash` for a right password under an older hash: Argon2 with other settings, or bcrypt
-(`$2a$`, `$2b$`, `$2y$`) brought from another system. Both are RustCrypto's crates (`argon2`,
+`Password` keeps passwords as hashes (D-260): `hash!` is Argon2id with the `Password.Settings` it
+is given (memory in KiB and passes, one lane; `Password.default` is OWASP's, 19 MiB and two passes)
+and a 16-byte salt from `ring`, as a PHC string; `check!` answers `Right`, `Wrong`, or `Rehash` for
+a right password under a hash that isn't what `hash!` makes with the settings it is given: Argon2
+with other settings, or bcrypt (`$2a$`, `$2b$`, `$2y$`) brought from another system. The host keeps
+settings in bounds (at least OWASP's memory for the passes, at most 10 passes and 1 GiB) and warns
+once when it had to; it doesn't check a stored hash costlier than those bounds. Both are RustCrypto's crates (`argon2`,
 `bcrypt`), run on tokio's blocking threads, at most one a core at once (`hashing` in `hosted.rs`), so
-a burst of sign-ins takes turns instead of 19 MiB each at once, and the call pauses meanwhile. A hash
-that can't be read (`""` for an address nobody has) is checked as one made once at random, so it
+a burst of sign-ins takes turns instead of taking the memory of each at once, and the call pauses meanwhile. A hash
+that can't be read (`""` for an address nobody has) is checked as one made once at random with the same settings, so it
 answers `Wrong` after as long as a real check.
 
 The rest is pure Roc, so it is a package on no platform (`packages/crypto`, D-025), which a page in

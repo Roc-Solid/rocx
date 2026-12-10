@@ -2840,9 +2840,9 @@ test("aes-gcm with the caller's nonce: RFC 8291's and RFC 8188's records sealed 
 	assert.equal(await seal(key, randomBytes(16), "x"), "400 BadNonce");
 });
 
-test("password: hash! makes Argon2id with OWASP's settings that Node computes the same; check! says Right, Rehash for bcrypt and older settings, Wrong for a wrong password or no hash", { skip }, async () => {
-	const hash = async (password) => (await get("/password/hash", { method: "POST", body: password })).text();
-	const check = async (password, stored) => (await get("/password/check", { method: "POST", body: `${password}\n${stored}` })).text();
+test("password: hash! makes Argon2id with the settings given (OWASP's by default) that Node computes the same, kept in bounds; check! says Right, Rehash for bcrypt and other settings, Wrong for a wrong password or no hash", { skip }, async () => {
+	const hash = async (password, settings = "") => (await get(`/password/hash${settings}`, { method: "POST", body: password })).text();
+	const check = async (password, stored, settings = "") => (await get(`/password/check${settings}`, { method: "POST", body: `${password}\n${stored}` })).text();
 	const made = await hash("zażółć gęślą jaźń");
 	const parts = made.split("$");
 	assert.deepEqual(parts.slice(0, 4), ["", "argon2id", "v=19", "m=19456,t=2,p=1"], made);
@@ -2861,6 +2861,15 @@ test("password: hash! makes Argon2id with OWASP's settings that Node computes th
 	const older = `$argon2id$v=19$m=64,t=1,p=1$${b64(Buffer.from("0123456789abcdef"))}$${b64(cheap)}`;
 	assert.equal(await check("pw", older), "Rehash");
 	assert.equal(await check("px", older), "Wrong");
+	// Settings of the app's own: the hash names them, and is Right only against them.
+	const roomy = await hash("pw", "?memory=47104&passes=1");
+	assert.match(roomy, /^\$argon2id\$v=19\$m=47104,t=1,p=1\$/);
+	assert.equal(await check("pw", roomy, "?memory=47104&passes=1"), "Right");
+	assert.equal(await check("pw", roomy), "Rehash", "the default settings now");
+	assert.equal(await check("zażółć gęślą jaźń", made, "?memory=47104&passes=1"), "Rehash");
+	// Settings under OWASP's least for their passes are raised to it.
+	assert.match(await hash("pw", "?memory=64&passes=2"), /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+	assert.match(await hash("pw", "?memory=1000&passes=3"), /^\$argon2id\$v=19\$m=12288,t=3,p=1\$/);
 	// bcrypt, as an older system kept it (OpenBSD's own vector; $2b$ and $2y$ hash alike).
 	for (const prefix of ["$2a$", "$2b$", "$2y$"]) {
 		const bcrypt = `${prefix}06$If6bvum7DFjUnE9p2uDeDu0YHzrHM6tf.iqN8.yx.jNN1ILEf7h0i`;

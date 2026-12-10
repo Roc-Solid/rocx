@@ -118,16 +118,22 @@ view! = |_|
 			<Heading id="passwords">Passwords</Heading>
 			<Code title={"${Sources.platform_password.file}, in part"} source={Sources.platform_password.rocx} numbers={Bool.False} />
 			<p>
-				<code>Password.hash!(password)</code> makes the hash to store in place of a password: Argon2id
-				(RFC 9106) with OWASP's settings (19 MiB, two passes, one lane) and a new random salt, as a PHC
-				string that names them (<code>$argon2id$v=19$m=19456,t=2,p=1$…</code>). Each takes about 20 ms
-				on a core, on a thread of the host's, as many at once as the machine has cores; the call waits
-				meanwhile without holding the app's.
+				<code>Password.hash!(password, settings)</code> makes the hash to store in place of a password:
+				Argon2id (RFC 9106) with the memory and passes of <code>settings</code> and a new random salt, as a
+				PHC string that names them (<code>$argon2id$v=19$m=19456,t=2,p=1$…</code>).
+				<code>Password.default</code> is OWASP's: 19 MiB and two passes, about 20 ms on a core. Give more on
+				a server that can spare it; on a small one, less memory with more passes. The host keeps them in
+				bounds: at least OWASP's memory for the passes (47104 KiB for one, 19456 for two, 12288 for three,
+				9216 for four, 7168 for five and more), at most 10 passes and 1 GiB, with a warning on the log when
+				it had to. Each runs on a thread of the host's, as many at once as the machine has cores; the call
+				waits meanwhile without holding the app's.
 			</p>
 			<p>
-				<code>Password.check!(password, hash)</code> answers <code>Right</code>, <code>Wrong</code>, or
-				<code>Rehash</code>: right, but the hash is older than what <code>hash!</code> makes now, so store
-				a new one while you have the password. Older means Argon2 with other settings, or bcrypt
+				<code>Password.check!(password, hash, settings)</code> answers <code>Right</code>, <code>Wrong</code>,
+				or <code>Rehash</code>: right, but the hash isn't what <code>hash!</code> makes with
+				<code>settings</code>, so store a new one while you have the password. Give both the same settings,
+				and raising them moves every user's hash as they next sign in. Older means Argon2 with other
+				settings, or bcrypt
 				(<code>$2a$</code>, <code>$2b$</code>, <code>$2y$</code>), which users bring from a system they
 				move from: they sign in once and their password is kept as Argon2id from then on. A hash that
 				can't be read, the empty one included, is <code>Wrong</code> after as long as a real check takes,

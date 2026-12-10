@@ -18192,8 +18192,8 @@ be chosen for one package: Roc compiles an app and its packages as one program.
    `rocx dev`.
 2. A hosted function on the server's platform, a module of its own:
    ```roc
-   stored = Password.hash!(password)              # $argon2id$v=19$m=19456,t=2,p=1$…
-   match Password.check!(password, stored) {      # [Right, Rehash, Wrong]
+   stored = Password.hash!(password, Password.default)            # $argon2id$v=19$m=19456,t=2,p=1$…
+   match Password.check!(password, stored, Password.default) {    # [Right, Rehash, Wrong]
    ```
 3. Argon2id hosted, bcrypt in Roc (as fast there).
 
@@ -18201,18 +18201,27 @@ be chosen for one package: Roc compiles an app and its packages as one program.
 Roc later is option 1, whose code is on the spike's branch, once the compiler keeps a uniqueness
 check out of a loop.
 
-- `hash!` is Argon2id, version 19, with OWASP's settings (19 MiB, two passes, one lane; the
-  `argon2` crate's defaults) and a 16-byte salt from `ring`, as a PHC string. It crashes the call
+- `hash!` is Argon2id, version 19, one lane, with the memory and passes of the
+  `Password.Settings` it is given (`Password.default` is OWASP's: 19456 KiB, two passes) and a
+  16-byte salt from `ring`, as a PHC string. It crashes the call
   only when the host can't (no random bytes), as `P256.generate!` does.
-- `check!` answers `Right`; `Rehash` for a right password under an older hash (Argon2 with other
-  settings, or bcrypt's `$2a$`, `$2b$` and `$2y$`), which the caller replaces with `hash!(password)`
-  while it has the password; or `Wrong`. A hash it can't read, `""` included, is checked as one
-  made once at random, so `Wrong` takes as long either way and a sign-in for an unknown address
+- `check!` takes the same settings and answers `Right`; `Rehash` for a right password under a
+  hash `hash!` wouldn't make with them (Argon2 with other settings, or bcrypt's `$2a$`, `$2b$` and
+  `$2y$`), which the caller replaces with `hash!(password, settings)` while it has the password; or
+  `Wrong`. A hash it can't read, `""` included, is checked as one made once at random with the
+  same settings, so `Wrong` takes as long either way and a sign-in for an unknown address
   doesn't answer sooner. The host answers a code (0, 1, 2) that `Password` makes the union once.
 - Both run on tokio's blocking threads, at most as many at once as the machine has cores: the call
-  pauses (D-027) and holds no Roc thread, and a burst of sign-ins takes turns instead of taking 19
-  MiB each at once.
-- The settings are fixed: one way, the safe one. `Rehash` moves stored hashes when they change.
+  pauses (D-027) and holds no Roc thread, and a burst of sign-ins takes turns instead of taking the
+  memory of each at once.
+- The settings are the app's, as values (the maintainer's call; fixed settings were the first
+  draft): OWASP asks that they be tuned to the server, a small one can't spare 19 MiB a core, and a
+  test can't make them cheaper through hidden state. Raising them moves stored hashes by `Rehash`.
+  The host keeps them in bounds, at least OWASP's memory for the passes (47104 KiB for one pass to
+  7168 for five), at most 10 passes and 1 GiB, warning once when it raised or lowered them; a typo
+  can't make hashes weak or take a GiB a core. A stored hash costlier than those bounds isn't
+  checked (an import can't take a core for minutes). Lanes stay one: the crate hashes on one
+  thread, so more would change the hash without making it faster.
 
 **Why.** The hash is a cost the server pays and an attacker pays faster with native code or GPUs,
 so the server's should be as fast as it can be; a hosted function is that in every build. It is
@@ -18224,10 +18233,12 @@ which they don't need.
 
 **Reversible.** Yes: option 1 keeps the same API in a package.
 
-**Tested.** The host's cargo tests (a new hash checks and differs each time; older Argon2 and the
-three bcrypt prefixes are `Rehash`; no hash at all is `Wrong` and takes at least a third as long
-as a real check); server/test's password test: Node's own `argon2Sync` computes the same tag over
-the hash's salt, Node's cheaper Argon2id is `Rehash`, OpenBSD's bcrypt vector under each prefix,
+**Tested.** The host's cargo tests (a new hash checks and differs each time; a hash with other
+settings checks `Right` against them and `Rehash` against the default; settings out of bounds kept
+in; older Argon2 and the three bcrypt prefixes are `Rehash`; no hash at all, or one past the
+bounds, is `Wrong` and takes at least a third as long as a real check); server/test's password
+test: Node's own `argon2Sync` computes the same tag over the hash's salt, settings given make the
+hash and are kept in bounds, Node's cheaper Argon2id is `Rehash`, OpenBSD's bcrypt vector under each prefix,
 unreadable hashes as slow as a real check, and 24 checks at once.
 
 ## D-261 packages/auth keeps users' passwords
@@ -18271,6 +18282,8 @@ Auth.password_hash! : Str, Str => Try({}, [NotFound, DbErr(Str), BadRow(Str), ..
   package answers what a person's input decides. It ends every session of the user's (a changed
   password locks out whoever knew the old one); the route that changed it answers with `switch!`.
 - `password_hash!` keeps a hash as it is, for an import; nothing reads it until a sign-in.
+- The plugin's `password` option is the `Password.Settings` every hash and check of its uses
+  (`Password.default` unless the app gives its own).
 - Rate limits stay the app's (packages/guard in the route's folder), as for links.
 
 **Why.** One place gets the slow parts right (the hash, the equal answers, the rehash, sessions

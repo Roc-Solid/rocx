@@ -160,6 +160,10 @@ Auth := [].{
 	## - `seen_ms`: how often the users seen are written (`last_seen_at`, D-147), 10 seconds by
 	##   default. A signed-in request marks its user at most once in that time, in the server's
 	##   memory, and the plugin's loop writes those marked since the last time, in one statement.
+	## - `password`: what a password's hash costs (`Password.Settings`): OWASP's by default
+	##   (`Password.default`, 19 MiB and two passes). Raise them on a server that can spare it, or
+	##   lower the memory with more passes on a small one; hashes made before are made anew as their
+	##   users next sign in.
 	Options := {
 		at : Str ?? "/auth",
 		sign_in : Str ?? "/sign-in",
@@ -177,6 +181,7 @@ Auth := [].{
 		cookie_domain! : (() => Str) ?? cookie_domain_from_env!,
 		apps : List(Str) ?? [],
 		seen_ms : U64 ?? 10_000,
+		password : Password.Settings ?? Password.default,
 	}
 
 	## What the plugin keeps for the functions and middleware an app calls (`Plugin.keep!`).
@@ -196,6 +201,7 @@ Auth := [].{
 		issuer : Str,
 		apps : List(Str),
 		seen_ms : U64,
+		password : Password.Settings,
 	}
 
 	## Whether a user's two-factor sign-in is on: `Off`; `Pending` (an authenticator started, waiting
@@ -810,7 +816,8 @@ Auth := [].{
 		Ok({})
 	}
 
-	## Sets or changes user `user`'s password (D-261): kept as `Password.hash!` makes it (Argon2id),
+	## Sets or changes user `user`'s password (D-261): kept as `Password.hash!` makes it (Argon2id,
+	## with the plugin's `password` settings),
 	## and every session of theirs ended, with every sign-in waiting for their code, as after
 	## `sign_out_everywhere!` (a changed password locks out whoever knew the old one): `Changed`. To
 	## keep the browser that changed it signed in, answer with `switch!`. `TooShort` under eight
@@ -824,7 +831,7 @@ Auth := [].{
 			match AuthStore.user!(user)? {
 				Missing => Err(NotFound)
 				Found(_) => {
-					hash = Password.hash!(given)
+					hash = Password.hash!(given, settings!().password)
 					ended = Db.transaction!(
 						|| {
 							_ = AuthStore.keep_password!({ user: user, hash: hash, now: Time.now_millis!() })?
@@ -843,15 +850,16 @@ Auth := [].{
 	## password as for one with.
 	password_right! : Str, Str => Try(Bool, [DbErr(Str), BadRow(Str), ..others])
 	password_right! = |user, given| {
+		cost = settings!().password
 		stored =
 			match AuthStore.password_of!(user)? {
 				Found(row) => row.hash
 				Missing => ""
 			}
-		match Password.check!(given, stored) {
+		match Password.check!(given, stored, cost) {
 			Right => Ok(Bool.True)
 			Rehash => {
-				_ = AuthStore.keep_password!({ user: user, hash: Password.hash!(given), now: Time.now_millis!() })?
+				_ = AuthStore.keep_password!({ user: user, hash: Password.hash!(given, cost), now: Time.now_millis!() })?
 				Ok(Bool.True)
 			}
 			Wrong => Ok(Bool.False)
@@ -1062,6 +1070,7 @@ settings_of = |options| {
 	issuer: options.issuer,
 	apps: options.apps,
 	seen_ms: options.seen_ms,
+	password: options.password,
 }
 
 ## What `link!` does: the link, or why not.
@@ -1166,7 +1175,7 @@ taking! = |request, methods, answer!| {
 
 ## The settings when the plugin isn't listed (or hasn't started): its options' defaults.
 defaults : Auth.Settings
-defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", cookie_domain: "", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", apps: [], seen_ms: 10_000 }
+defaults = { at: "/auth", sign_in: "/sign-in", home: "/", session_ms: 30 * 86_400_000, link_ms: 15 * 60_000, link_page: "", cookie: "session", cookie_domain: "", refusal: "Sign in first.", providers: [], two_factor: Bool.False, code_page: "/sign-in/code", issuer: "", apps: [], seen_ms: 10_000, password: Password.default }
 
 ## Whom a session's row acts as at `now`: the user it impersonates, while that lasts; else its own.
 acting : AuthStore.Row, I64 -> Str
@@ -1436,10 +1445,10 @@ passworded! = |settings, admit!, request| {
 	wrong = || Server.redirect(Rules.failed(settings.sign_in, { code: "password", reason: "", email: typed, then: then }))
 	match found {
 		Ok((email, Found(row))) =>
-			match Password.check!(given, row.hash) {
+			match Password.check!(given, row.hash, settings.password) {
 				Right => signed_in!(settings, admit!, { provider: "password", subject: row.user_id, email: email, name: "" }, then)
 				Rehash => {
-					match AuthStore.keep_password!({ user: row.user_id, hash: Password.hash!(given), now: Time.now_millis!() }) {
+					match AuthStore.keep_password!({ user: row.user_id, hash: Password.hash!(given, settings.password), now: Time.now_millis!() }) {
 						Ok(_) => {}
 						Err(DbErr(why)) => Log.error!("auth: a password's new hash couldn't be kept", { user: row.user_id, error: why })
 					}
@@ -1448,7 +1457,7 @@ passworded! = |settings, admit!, request| {
 				Wrong => wrong()
 			}
 		Ok((_, Missing)) => {
-			_ = Password.check!(given, "")
+			_ = Password.check!(given, "", settings.password)
 			wrong()
 		}
 		Err(DbErr(why)) => unavailable!(settings, why)

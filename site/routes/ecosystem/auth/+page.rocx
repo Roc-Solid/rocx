@@ -155,7 +155,7 @@ view! = |_|
 			<p>
 				A user may have a password, kept as a hash the server's host makes
 				(<a href={"${Paths.platform_crypto}#passwords"}>the platform's <code>Password</code></a>: Argon2id
-				with OWASP's settings). <code>{"Auth.password!(user, password)"}</code> sets it or changes it:
+				with OWASP's settings, or the plugin's <code>password</code> option's). <code>{"Auth.password!(user, password)"}</code> sets it or changes it:
 				<code>Changed</code>, or <code>TooShort</code> under eight characters (no rules about which). It ends
 				every session of theirs, since a changed password should lock out whoever knew the old one; answer
 				with <code>{"Auth.switch!(request, answer, user)"}</code> to keep the browser that changed it signed
@@ -728,7 +728,7 @@ view! = |_|
 			</p>
 			<Code
 				title="Auth.Options"
-				source={"Auth.Options := {\n\tat : Str ?? \"/auth\",                       # where your route files for its steps are (routes/auth/)\n\tsign_in : Str ?? \"/sign-in\",               # your sign-in page\n\thome : Str ?? \"/\",                         # where a sign-in goes when it wasn't going anywhere\n\tproviders : List(Auth.Provider) ?? [],     # where else one may sign in: the list the provider routes get too\n\tsession_ms : U64 ?? 2_592_000_000,         # how long a session lasts (30 days)\n\tlink_ms : U64 ?? 900_000,                  # how long a mailed link is good for (15 minutes)\n\tlink_page : Str ?? \"\",                     # your page a mailed link opens (\"\": /auth/link)\n\tcookie : Str ?? \"session\",                 # the session cookie's name\n\trefusal : Str ?? \"Sign in first.\",         # the words of required's 401\n\ttwo_factor : Bool ?? Bool.False,           # may users turn on two-factor sign-in\n\tcode_page : Str ?? \"/sign-in/code\",        # your page a sign-in waiting for its code goes to\n\tissuer : Str ?? \"\",                        # the name authenticator apps show (\"\": the public URL's host)\n\tapp_secret! : (() => Str) ?? (APP_SECRET), # the app's secret, which the sealing key is derived from\n\tcookie_domain! : (() => Str) ?? (AUTH_COOKIE_DOMAIN), # the session cookie's domain, its subdomains too (\"\": this host)\n\tapps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to, with AUTH_APPS's\n\tseen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at)\n}"}
+				source={"Auth.Options := {\n\tat : Str ?? \"/auth\",                       # where your route files for its steps are (routes/auth/)\n\tsign_in : Str ?? \"/sign-in\",               # your sign-in page\n\thome : Str ?? \"/\",                         # where a sign-in goes when it wasn't going anywhere\n\tproviders : List(Auth.Provider) ?? [],     # where else one may sign in: the list the provider routes get too\n\tsession_ms : U64 ?? 2_592_000_000,         # how long a session lasts (30 days)\n\tlink_ms : U64 ?? 900_000,                  # how long a mailed link is good for (15 minutes)\n\tlink_page : Str ?? \"\",                     # your page a mailed link opens (\"\": /auth/link)\n\tcookie : Str ?? \"session\",                 # the session cookie's name\n\trefusal : Str ?? \"Sign in first.\",         # the words of required's 401\n\ttwo_factor : Bool ?? Bool.False,           # may users turn on two-factor sign-in\n\tcode_page : Str ?? \"/sign-in/code\",        # your page a sign-in waiting for its code goes to\n\tissuer : Str ?? \"\",                        # the name authenticator apps show (\"\": the public URL's host)\n\tapp_secret! : (() => Str) ?? (APP_SECRET), # the app's secret, which the sealing key is derived from\n\tcookie_domain! : (() => Str) ?? (AUTH_COOKIE_DOMAIN), # the session cookie's domain, its subdomains too (\"\": this host)\n\tapps : List(Str) ?? [],                    # phone apps signing in through a browser tab, by the URI each goes back to, with AUTH_APPS's\n\tseen_ms : U64 ?? 10_000,                   # how often who was seen is written (last_seen_at)\n\tpassword : Password.Settings ?? Password.default, # what a password's hash costs (OWASP's: 19 MiB, two passes)\n}"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -949,7 +949,7 @@ view! = |_|
 					couldn't sign in as them anyway.
 				</li>
 				<li>
-					A password is kept only as its hash (Argon2id, 19 MiB and two passes, a new salt each time), never
+					A password is kept only as its hash (Argon2id, 19 MiB and two passes unless the <code>password</code> option says more, a new salt each time), never
 					logged. A sign-in for an address nobody has, or whose user has no password, checks against nothing
 					for as long as a real check takes, and answers as a wrong password does, so neither the answer nor
 					its time says which addresses have accounts.

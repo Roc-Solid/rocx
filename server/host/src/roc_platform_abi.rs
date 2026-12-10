@@ -5139,22 +5139,26 @@ pub struct HostPageScriptsArgs {
 }
 
 /// Arguments for Host.password_check!
-/// Roc signature: Str, Str => U8
+/// Roc signature: Str, Str, U32, U32 => U8
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HostPasswordCheckArgs {
     pub arg0: RocStr,
     pub arg1: RocStr,
+    pub arg2: u32,
+    pub arg3: u32,
 }
 
 /// Arguments for Host.password_hash!
-/// Roc signature: Str => Try(Str, Str)
+/// Roc signature: Str, U32, U32 => Try(Str, Str)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HostPasswordHashArgs {
     pub arg0: RocStr,
+    pub arg1: u32,
+    pub arg2: u32,
 }
 
 /// Arguments for Host.plugin_file!
@@ -8384,20 +8388,20 @@ unsafe extern "C" {
     pub fn roc_host_page_scripts(arg0: RocStr);
 
     /// Hosted symbol for Host.password_check!
-    /// Roc signature: Str, Str => U8
+    /// Roc signature: Str, Str, U32, U32 => U8
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { arg1.decref(roc_host); }
-    pub fn roc_host_password_check(arg0: RocStr, arg1: RocStr) -> u8;
+    pub fn roc_host_password_check(arg0: RocStr, arg1: RocStr, arg2: u32, arg3: u32) -> u8;
 
     /// Hosted symbol for Host.password_hash!
-    /// Roc signature: Str => Try(Str, Str)
+    /// Roc signature: Str, U32, U32 => Try(Str, Str)
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_password_hash(arg0: RocStr) -> HostActorAskResult;
+    pub fn roc_host_password_hash(arg0: RocStr, arg1: u32, arg2: u32) -> HostActorAskResult;
 
     /// Hosted symbol for Host.plugin_file!
     /// Roc signature: Str, Str, List(U8) => {}

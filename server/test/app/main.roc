@@ -229,6 +229,13 @@ text : U16, Str -> Server.Response
 text = |status, body| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(body) })
 
 ## A query's parameter (`run=abc&fails=2`), or "".
+## The query's `memory` (KiB) and `passes` for `Password`, each `Password.default`'s when not given.
+password_settings : Str -> Password.Settings
+password_settings = |query| {
+	memory_kib: U32.from_str(param(query, "memory")) ?? Password.default.memory_kib,
+	passes: U32.from_str(param(query, "passes")) ?? Password.default.passes,
+}
+
 param : Str, Str -> Str
 param = |query, name| {
 	var $found = ""
@@ -1337,14 +1344,14 @@ route! = |request, context| {
 				Err(BadKey) => text(400, "BadKey")
 			}
 		# ---- Passwords: Argon2id made, Argon2 and bcrypt checked ----
-		(Post, "/password/hash") => text(200, Password.hash!(Server.text_of(request)))
+		(Post, "/password/hash") => text(200, Password.hash!(Server.text_of(request), password_settings(request.query)))
 		(Post, "/password/check") => {
 			# The password, a newline, then the stored hash.
 			given = Server.text_of(request)
 			lines = given.split_first("\n") ?? { before: given, after: "" }
 			text(
 				200,
-				match Password.check!(lines.before, lines.after) {
+				match Password.check!(lines.before, lines.after, password_settings(request.query)) {
 					Right => "Right"
 					Rehash => "Rehash"
 					Wrong => "Wrong"

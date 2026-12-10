@@ -171,16 +171,20 @@ Host := [].{
 	## when the keys aren't a pair.
 	p256_sign! : List(U8), List(U8), List(U8) => Try(List(U8), Str)
 
-	## A new hash of a password (`Password.hash!`): Argon2id, version 19, 19 MiB, two passes, one
+	## A new hash of a password (`Password.hash!`, the first) with the memory in KiB (the second) and
+	## passes (the third) it gives, which the host keeps in bounds (OWASP's least memory for the
+	## passes, at most 10 passes and 1 GiB, said once when it had to): Argon2id, version 19, one
 	## lane, a 16-byte random salt, as a PHC string (`$argon2id$v=19$m=19456,t=2,p=1$…`); an `Err`
 	## only when the host failed (no random bytes, no runtime), which says why.
-	password_hash! : Str => Try(Str, Str)
+	password_hash! : Str, U32, U32 => Try(Str, Str)
 
 	## Whether a password (the first) is the one a stored hash (the second) was made from
-	## (`Password.check!`): 1 when it is and the hash is what `password_hash!` makes now, 2 when it
-	## is but the hash is older (bcrypt, or Argon2 with other settings), 0 when it isn't, the hash
-	## can't be read, or the host failed. An unreadable hash takes as long as a real one.
-	password_check! : Str, Str => U8
+	## (`Password.check!`), against the memory and passes `password_hash!` is given now (the third
+	## and fourth): 1 when it is and the hash is what `password_hash!` makes with them, 2 when it is
+	## but the hash is older (bcrypt, or Argon2 with other settings), 0 when it isn't, the hash can't
+	## be read (or costs more than the bounds), or the host failed. An unreadable hash takes as long
+	## as a real one.
+	password_check! : Str, Str, U32, U32 => U8
 
 	## The process's environment variable `name` (an `Err` when it has none).
 	env_var! : Str => Try(Str, Str)
