@@ -16678,7 +16678,10 @@ or `value`, or code that mentions one, read as that attribute (rows/value-at-ris
 but rocx took it anywhere, a bug older than this work that the corpus had recorded as meant:
 `class:on??={a}` wrote an attribute named `class:on`, `style:color??={c}` one named `style:color`,
 and `key??={k}` and a component's `label??={x}` dropped the `??`. The table refuses each now, as it
-refused `??=` on a handler, and says what to write. A match arm's and a `.map` row's names are the
+refused `??=` on a handler, and says what to write. Each is an entry of Retired.roc's `refusals`
+(since 2026.12.10), so an app still writing one is told at its line, and `rocx check --fix` makes
+`key??={…}` and a prop's `??={…}` the `={…}` they were (a class's and a style's right value isn't
+certain, so those stay a message). A match arm's and a `.map` row's names are the
 ones read through their getters as their code is read (`read_prop` notes each in `St.read`), where
 they were looked for in the Roc rocx had written; a row per position's index, a value, in the row's
 own code. Every refusal the transpiler raises has a case, and test/images' app has keyed rows of

@@ -140,7 +140,11 @@ Retired := [].{
 	##
 	## `Tags`: a string a package takes as a tag now becomes the tag (`tag_findings`): `<Icon
 	## name="retry" />` → `<Icon name={Retry} />`, `mode: "payment"` → `mode: Payment`.
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, RouteModules, Pairs, DragPairs, Tags]
+	##
+	## `OptionalAttr`, `EqualsHole`, `DragPairs`, `KeyOptional` and `PropOptional` are the
+	## transpiler's refusals' (`refusals`), made in a .rocx file where it stops at each
+	## (`fixed_markup`).
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, KeyOptional, PropOptional, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, RouteModules, Pairs, DragPairs, Tags]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -291,6 +295,12 @@ Retired := [].{
 		{ what: "on:frame (D-183)", file: "Transpile.roc", refused: "is gone (D-183): frames are a hook", since: "2026.12.01", rewrite: None },
 		{ what: "drag:data given pairs (D-216)", file: "Transpile.roc", refused: "drag:data takes { type, value } records now", since: "2026.12.02", rewrite: Some(DragPairs) },
 		{ what: "a component's view or view! without its type (D-217)", file: "Transpile.roc", refused: "has no type: write its props above it", since: "2026.12.02", rewrite: None },
+		# `??=` leaves an element's attribute out while its string is empty; on these it did something
+		# else (D-248). A class's and a style's right value isn't certain: no rewrite.
+		{ what: "class:name??={…}, which set an attribute named class:name (D-248)", file: "Transpile.roc", refused: "takes {a Bool}: write \${name}={…}, which has the class while it is true", since: "2026.12.10", rewrite: None },
+		{ what: "style:name??={…}, which set an attribute named style:name (D-248)", file: "Transpile.roc", refused: "is left out while its value is empty already: write \${name}={…}", since: "2026.12.10", rewrite: None },
+		{ what: "key??={…}, which was key={…} (D-248)", file: "Transpile.roc", refused: "key is never left out: write key={…}", since: "2026.12.10", rewrite: Some(KeyOptional) },
+		{ what: "a component's prop given as name??={…}, which was name={…} (D-248)", file: "Transpile.roc", refused: "is a prop of <\${tag}>, passed as it is: write \${name}={…}", since: "2026.12.10", rewrite: Some(PropOptional) },
 	]
 
 	## For test/retired.test.mjs (`rocx internal`): `retired`, every entry of this rule, each with what
@@ -1918,7 +1928,7 @@ rewritten = |rewrite, mod| {
 		ClientIds => { edits: client_ids(mod), needs: [] }
 		AiModel => { edits: ai_models(mod), needs: [] }
 		Response => if (imports_plainly(mod, "pf", "Server")) { edits: responses(mod), needs: [] } else none
-		OptionalAttr | EqualsHole | DragPairs => none
+		OptionalAttr | EqualsHole | KeyOptional | PropOptional | DragPairs => none
 		JobDefine => { edits: job_defines(mod), needs: [] }
 		JobKeys => { edits: job_keys(mod), needs: [] }
 		Transaction => { edits: transactions(mod), needs: [] }
@@ -2871,8 +2881,9 @@ enclosing_open = |code, at| {
 
 ## A .rocx file with the transpiler's refusals that have a rewrite rewritten (`Retired.fixed`), one
 ## at a time where it stops at each: `name?={…}` → `name={…}` (D-180; not for an attribute that takes
-## its state spelled out, `aria-pressed`, where a `Bool` isn't what it takes), and `{=…}` → `{…}`
-## (D-169). It stops at the first refusal that has none.
+## its state spelled out, `aria-pressed`, where a `Bool` isn't what it takes), `{=…}` → `{…}`
+## (D-169), a list of pairs given to drag:data (D-216), and `key??={…}` and a component's
+## `name??={…}` → `={…}`, which they were (D-248). It stops at the first refusal that has none.
 fixed_markup : Str -> { text : Str, changes : List({ line : U64, said : Str }) }
 fixed_markup = |source| {
 	var $text = source
@@ -2884,10 +2895,12 @@ fixed_markup = |source| {
 			Err(Rocx(problem)) => {
 				bytes = $text.to_utf8()
 				at = offset_at(bytes, problem.line, problem.column)
-				dropped = |drop, said| Some({ edits: [{ from: drop, to: drop + 1, text: "", said }], said })
+				dropped = |drop, count, said| Some({ edits: [{ from: drop, to: drop + count, text: "", said }], said })
 				gone =
 					if problem.reason.starts_with("{=…} is gone") and Text.at(bytes, at) == '{' and Text.at(bytes, at + 1) == '=' {
-						dropped(at + 1, "{=…} → {…} (D-169)")
+						dropped(at + 1, 1, "{=…} → {…} (D-169)")
+					} else if problem.reason.starts_with("key is never left out") and Text.starts_with_at(bytes, "key??={".to_utf8(), at) {
+						dropped(at + 3, 2, "key??={…} → key={…} (D-248)")
 					} else if problem.reason.starts_with("drag:data takes { type, value } records now") and Text.starts_with_at(bytes, "drag:data={".to_utf8(), at) {
 						# The list from its `[` on, read as code: each pair a `{ type, value }`.
 						open = Text.skip_space(bytes, at + 11)
@@ -2895,9 +2908,11 @@ fixed_markup = |source| {
 						edits = listed_pairs(Text.blank_code(rest, []), rest, 0, "type").map(|edit| { ..edit, from: edit.from + open, to: edit.to + open })
 						if (edits.is_empty()) None else Some({ edits, said: "drag:data={[(type, value)]} → drag:data={[{ type, value }]} (D-216)" })
 					} else {
-						match problem.reason.split_first("?= is gone") {
-							Ok({ before: name, after: _ }) if !Transpile.spelled_out(name) and Text.starts_with_at(bytes, "${name}?={".to_utf8(), at) =>
-								dropped(at + name.to_utf8().len(), "${name}?={…} → ${name}={…} (D-180)")
+						match (problem.reason.split_first(" is a prop of <"), problem.reason.split_first("?= is gone")) {
+							(Ok({ before: name, after: _ }), _) if Text.starts_with_at(bytes, "${name}??={".to_utf8(), at) =>
+								dropped(at + name.to_utf8().len(), 2, "${name}??={…} → ${name}={…} (D-248)")
+							(_, Ok({ before: name, after: _ })) if !Transpile.spelled_out(name) and Text.starts_with_at(bytes, "${name}?={".to_utf8(), at) =>
+								dropped(at + name.to_utf8().len(), 1, "${name}?={…} → ${name}={…} (D-180)")
 							_ => None
 						}
 					}
@@ -3160,6 +3175,23 @@ expect {
 }
 expect {
 	page = "view! = |_| <button aria-pressed?={on} disabled?={busy} />\n"
+	Retired.fixed(page, { ..an_app, rocx: Bool.True }, aims_all).text == page
+}
+# `key??={…}` and a component's `name??={…}` were `={…}` (D-248): made so where the transpiler stops
+# at each, a component's key too; `class:x??=` and `style:x??=` stay its message, as what they
+# should be given isn't certain.
+expect {
+	page = "import Badge\n\nview! = |_| <ul>{...items!().map(|item| <li key??={item.id}><Badge label??={item.name} /></li>)}</ul>\n"
+	done = Retired.fixed(page, { ..an_app, rocx: Bool.True }, aims_all)
+	done.text == "import Badge\n\nview! = |_| <ul>{...items!().map(|item| <li key={item.id}><Badge label={item.name} /></li>)}</ul>\n"
+		and done.changes.map(|change| change.said) == ["key??={…} → key={…} (D-248)", "label??={…} → label={…} (D-248)"]
+}
+expect {
+	page = "import Badge\n\nview! = |_| <ul>{...items!().map(|item| <Badge key??={item.id} label={item.name} />)}</ul>\n"
+	Retired.fixed(page, { ..an_app, rocx: Bool.True }, aims_all).text == "import Badge\n\nview! = |_| <ul>{...items!().map(|item| <Badge key={item.id} label={item.name} />)}</ul>\n"
+}
+expect {
+	page = "view! = |_| <p class:on??={on}>Hi</p>\nother! = |_| <p style:color??={c}>Hi</p>\n"
 	Retired.fixed(page, { ..an_app, rocx: Bool.True }, aims_all).text == page
 }
 # The header: device in place of packages/audio, vibrate and local, and a package the moved code
