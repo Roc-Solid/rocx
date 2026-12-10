@@ -1,4 +1,4 @@
-# Recorded from engine (the phones' runner) on the ci-green branch, 2026-11-29, its own: a phone draws a page itself, its reads asked as it renders, so their holes keep their markers (D-160); and it leaves the focus where it is after a navigation (D-158)
+# Recorded from engine at b909e51f58 and changes, its own (a phone draws a page itself, its reads asked as it renders, so their holes keep their markers (D-160); and it leaves the focus where it is after a navigation (D-158))
 ## load
 <html class="home" lang="en">
   <head>
@@ -123,6 +123,14 @@
     " "
     <footer class="at">
       "/"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## click button.count
 <html class="home" lang="en">
   <head>
@@ -247,6 +255,14 @@
     " "
     <footer class="at">
       "/"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## click a.to-a
 <html class="a" lang="en">
   <head>
@@ -357,6 +373,14 @@
     " "
     <footer class="at">
       "/a"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## click a.to-item
 <html class="item" lang="en">
   <head>
@@ -466,6 +490,14 @@
     " "
     <footer class="at">
       "/items/7"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## back
 <html class="a" lang="en">
   <head>
@@ -576,6 +608,14 @@
     " "
     <footer class="at">
       "/a"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## click button.home-replacing
 <html class="home" lang="en">
   <head>
@@ -700,6 +740,14 @@
     " "
     <footer class="at">
       "/"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## click a.to-item-hash
 <html class="item" lang="en">
   <head>
@@ -809,6 +857,14 @@
     " "
     <footer class="at">
       "/items/8"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## click a.to-home
 <html class="home" lang="en">
   <head>
@@ -933,6 +989,14 @@
     " "
     <footer class="at">
       "/"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## click button.poke
 <html class="home" lang="en">
   <head>
@@ -1057,6 +1121,14 @@
     " "
     <footer class="at">
       "/"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## click button.leave
 <html class="item" lang="en">
   <head>
@@ -1164,6 +1236,14 @@
     " "
     <footer class="at">
       "/items/3"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->
 ## wait 300 ms
 <html class="item" lang="en">
   <head>
@@ -1271,3 +1351,11 @@
     " "
     <footer class="at">
       "/items/3"
+    " "
+    <button class="glossary">
+      "Glossary"
+    " "
+    <!--errored-->
+    <!--show-->
+    <!--/show-->
+    <!--/errored-->

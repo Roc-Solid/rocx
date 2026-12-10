@@ -121,8 +121,9 @@ request, a stream, a timer, the clock, a log line, focus and scroll, `Browser.ca
 | The server's render | `Server`, `server/host/src/render.rs` | written as HTML (`engine/src/server.rs`, its server mode) |
 
 The engine's optional parts are cargo features (`nav`, `live`, `motion`, `drag`, `point`,
-`frames`, `forms`, `files`, `templates`, and web/host's `lazy`): a release's wasm is linked with only those the app's code
-uses, and start.js keeps only the page code they reach (`rocx-cli/Static.roc`, `Shake.roc`).
+`frames`, `forms`, `files`, `templates`, and web/host's `lazy`): a release's wasm is linked with
+only those the app's code uses, and start.js keeps only the page code they reach
+(`rocx-cli/Static.roc`, `Shake.roc`).
 
 **Phones** (`native/`, an experiment; `native/README.md`). The app's browser program,
 built as an archive, linked with rocx-engine and rocx-native (`native/core`: CSS, layout by Taffy,
@@ -252,10 +253,11 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   `rocx dev`, a one-page app and an app with nothing to move build one file. A `<Lazy>` part
   (D-254: `Html.lazy`, a box the transpiler writes, which the splitter finds by the string it
   names) is a unit of loading as a page is: its code is in chunks of its own, which a page's line
-  of the manifest names after its own (`| <name>:<chunks>`). The server adds the chunks of the parts
-  it rendered to `data-chunks` and names the rest (`data-parts`); the engine asks for a part's
-  chunks the first time it renders (`Host.part!`, `Platform::part`), and the part waits as a read
-  does.
+  of the manifest names after its own (`| <name>:<chunks>`). The server names on the bootstrap
+  every part the page may show, with its chunks (`data-parts`; every part of the build where the
+  document names no page), and adds the chunks of the parts it rendered to `data-chunks`; the
+  engine asks for a part's chunks the first time it renders (`Host.part!`, `Platform::part`), and
+  the part waits as a read does.
 - **`rocx dev`**: on each save, the code, then both programs with Roc's dev backend
   (`build/server`, `build/client/static/rocx/app.wasm`), the server restarted with `--dev`, open
   pages reloaded, and `rocx check --sql`'s checks of the app's SQL. `--android` builds the phone's

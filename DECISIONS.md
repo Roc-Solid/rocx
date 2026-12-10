@@ -15268,8 +15268,8 @@ run over each.
   141.0 against 102.4. A third more to download, and about 200 MB more on disk (1,066 MB for a
   Mac's install, where it was 867).
 
-**Not in it.** Splitting inside a page (`<Lazy>`, since D-254). Layouts as separate downloads. Chunks named in
-the document's `<head>` for the browser to fetch before start.js runs. Option (c) of the page's
+**Not in it.** Layouts as separate downloads. Chunks named in the document's `<head>` for the
+browser to fetch before start.js runs. Option (c) of the page's
 start, the last 4 bytes a page. Binaryen over the pieces. Each is in TODO.md.
 
 **Reversible:** yes. An app built without the split step is today's one wasm from the same paged
@@ -17340,7 +17340,9 @@ dynamic import, which Roc doesn't have.
   that refers to the mark's string, which nothing calls and the roots don't hold, reached only
   through callables that hold just its slot. Those are the part's entries. A mark not of that
   shape (a box the optimizer took apart, say) is left: its code loads with its page, and the report
-  counts it (`parts_left`). A part is a unit of loading, as a page is:
+  counts it (`parts_left`). So is every part of a module that doesn't import `env.js_part`: its
+  host can't load a part's code (web/host built without `lazy`, where a build didn't see the app
+  write `Html.lazy`). A part is a unit of loading, as a page is:
   - Each node belongs to the set of units that reach it. A page's reach stops at main and at the
     parts' entries, a part's at main and at other parts' entries.
   - A page shows the parts its code refers to, those main's code does, and those its shown parts
@@ -17353,7 +17355,8 @@ dynamic import, which Roc doesn't have.
     whenever it shows). A reference to a part's entry is a way in only where every page that may
     run the code holding it shows the part.
   - A page's line of the manifest names its chunks, then a `|` and each part it may show with
-    that part's chunks: `chunk-a | 3fa2b91c:chunk-b,chunk-c`.
+    that part's chunks, a part whose code is in main or the page's chunks with none:
+    `chunk-a | 3fa2b91c:chunk-b,chunk-c 5d0e7a21:`.
 - **The platform.** `Html.lazy` is an `if`'s part whose case asks the engine for the part
   (`Host.part!`, `engine::lazy_part`) and then calls the box. On the server, on a phone and in a
   browser whose wasm is one file (`rocx dev`, a one-page app), the part is there at once (the server
@@ -17365,9 +17368,18 @@ dynamic import, which Roc doesn't have.
 - **The server** writes on the bootstrap the parts the page may show, with their chunks
   (`data-parts`), and adds the chunks of the parts it rendered to the page's own (`data-chunks`),
   so start.js has them in before the page hydrates. A navigation's document says the same, and its
-  chunks are in before the page is committed.
+  chunks are in before the page is committed. A document that names no page (a path no page has,
+  D-253) has no line: it names every part of the build, as its code, the error page in the root
+  layout, is main's, and main may show any part (a dialog in the root layout). A part's chunks are
+  the same on every line, so that costs its words and leaves none out.
+- **A part no document named** is a mistake of the server's (a manifest of another build): the
+  browser fails it into the nearest `<Errored>`, saying so, rather than take it for one whose code
+  is in, and call into an empty place of the table.
 - **A chunk that can't be had** (tried twice, as a page's) fails the part: the nearest `<Errored>`
-  shows `Failed(why)`, naming the part, and its retry asks for the chunks again.
+  shows `Failed(why)`, naming the part, and its retry asks for the chunks again. A part the server
+  rendered is the exception: its chunks are the first load's, so one that can't be had leaves the
+  page as the server rendered it, unhydrated, and says so (`rocx:error`), as a page's own chunk
+  does (D-226); at a navigation in place, the browser loads the page.
 - **`<Loading>` shows its fallback only as it first renders**, as Solid 2.0's does: one already
   showing its children keeps them while a part inside waits. A part shown later, on a click, wants
   its `<Loading>` inside what shows it, and the docs say so.
@@ -17413,11 +17425,14 @@ dynamic import, which Roc doesn't have.
 
 **Tests.** split/'s cargo tests (`split/tests/parts.rs`) of modules with parts: a part's own code
 in its own chunk, code a part shares with a page, a page showing the parts its parts show, a mark
-of another shape left, a plan whose page doesn't show the part it opens failing its proof, and code
+of another shape left, a part a host without `js_part` can't load left, a part with no chunks
+named with none, a plan whose page doesn't show the part it opens failing its proof, and code
 every showing page reaches staying the pages'. The engine's cargo tests (`engine/src/tests/lazy.rs`)
 of a part that waits, arrives, fails and is retried. web/test/navigation.test.mjs, in both engines
 and on each root: a part the server rendered hydrates with the page and works, one shown on a click
 shows its `<Loading>`'s fallback and then works, and, split, a chunk that can't be had fails into
-the `<Errored>`, whose retry loads it, and a navigation in place reads the next page's parts. The
-render check renders each page with its parts' chunks. test/static's copy loads the logbook's chunk
+the `<Errored>`, whose retry loads it, and a navigation in place reads the next page's parts; a
+part of the root layout on a 404 loaded first, opened on a click and open as it renders; and a part
+no document named failing into its `<Errored>`. The render check renders each page with its parts'
+chunks, and a 404 with every part. test/static's copy loads the logbook's chunk
 on a click, and test/transpile's tests check what `<Lazy>` is written as and what it refuses.

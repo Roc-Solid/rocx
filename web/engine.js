@@ -308,12 +308,16 @@ export class Engine {
 	 * is in main, or in the page's own chunks) or they are all in. If not, they are asked for now,
 	 * and the engine is told as a request's answer (`id`'s): `rocx_answered` when they are in,
 	 * `rocx_failed` with why when one can't be had (fetched twice, as a page's are: `chunkModule`),
-	 * so the part fails into the nearest `<Errored>`, whose retry asks again.
+	 * so the part fails into the nearest `<Errored>`, whose retry asks again. A part no document has
+	 * named (`data-parts`, where every document names the parts it may show) is a mistake of the
+	 * server's: its code may be in no chunk that is in, so it fails the same way, rather than call
+	 * into a place of the table that is empty.
 	 */
 	partIn(id, name) {
-		const names = this.parts.get(name) ?? [];
-		if (names.every((chunk) => this.chunksIn.has(chunk))) return true;
-		Promise.all(names.map((chunk) => this.chunk(chunk))).then(
+		const names = this.parts.get(name);
+		if (names?.every((chunk) => this.chunksIn.has(chunk))) return true;
+		const loading = names ? Promise.all(names.map((chunk) => this.chunk(chunk))) : Promise.reject(new Error("no document of this build named it (data-parts), so where its code is isn't known"));
+		loading.then(
 			() => {
 				this.put("", "", "");
 				this.ex.rocx_answered(id, 200, 0);

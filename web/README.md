@@ -1452,23 +1452,37 @@ is used, as Roc has no dynamic import:
   above.
 - **The split.** A part is a unit of loading, as a page is: its code is what it reaches that no
   page reaches otherwise, in chunks of its own (at most three), and code it shares with a page is in
-  a chunk both load. A page shows the parts its code opens, those main's code opens, and those its
-  shown parts open. Its line of the manifest names, after its chunks, each part it may show with
-  that part's chunks: `chunk-a | 3fa2b91c:chunk-b,chunk-c`. The proof takes a reference to a part's
-  box as a way in only where every page that may make it shows the part. A mark that isn't a box of
-  that shape (a part the optimizer inlined, say) is left: its code loads with the page, and
-  `split/`'s report counts it (`parts_left`). `rocx build` says how many parts it found
-  (`split · 12 pages, 2 <Lazy> parts, 7 chunks, main 953 KB`).
+  a chunk both load. A page shows the parts its code opens, those main's code opens (a part in the
+  root layout or the error page: every page's), and those its shown parts open. Its line of the
+  manifest names, after its chunks, each part it may show with that part's chunks, a part whose
+  code is in main or in the page's chunks with none: `chunk-a | 3fa2b91c:chunk-b,chunk-c
+  5d0e7a21:`. The proof takes a reference to a part's box as a way in only where every page that
+  may make it shows the part. A mark that isn't a box of that shape (a part the optimizer inlined,
+  say) is left: its code loads with the page, and `split/`'s report counts it (`parts_left`). So
+  is every part where the host can't load one (the module doesn't import `js_part`: a build that
+  didn't see the app write `Html.lazy`). `rocx build` says how many parts it found (`split · 12
+  pages, 2 <Lazy> parts, 7 chunks, main 953 KB`).
 - **The bootstrap.** The server notes the parts a page rendered (`server::Render::parts`) and
   writes their chunks after the page's own (`data-chunks`), so start.js has them in before the
   page hydrates: a part the server rendered costs the first load what it did without `<Lazy>`.
-  The parts the page may show, each with its chunks, are `data-parts` (`server.rs`'s `loads`);
+  The parts the page may show, each with its chunks, are `data-parts` (`server.rs`'s `loads`). A
+  document that names no page (a path no page has, D-253) names every part of the build
+  (`pageless`), as its code, the error page in the root layout, is main's, which may show any.
   engine.js keeps them (`partsAre`) from the first document and each navigation's (`pageFor`).
 - **In the browser** the engine asks the page (`Platform::part`, engine.js's `js_part` and
-  `partIn`; web/host's `lazy` feature, which a build turns on where the app writes `<Lazy>`): where the page names no chunks for the part, or they are all in, the part renders at
-  once; otherwise the chunks are fetched now and the answer comes back as a read's
-  (`rocx_answered`, or `rocx_failed` with why). On the server, on a phone, under `rocx dev` and in
-  an app whose wasm is one file (one page), the part renders at once.
+  `partIn`; web/host's `lazy` feature, which a build turns on where the app writes `<Lazy>`):
+  where the page names no chunks for the part, or they are all in, the part renders at once;
+  otherwise the chunks are fetched now and the answer comes back as a read's (`rocx_answered`, or
+  `rocx_failed` with why). A part no document named is a mistake of the server's (a manifest of
+  another build, say): it fails into the nearest `<Errored>`, saying so, rather than call into a
+  place of the table that is empty. On the server, on a phone, under `rocx dev` and in an app
+  whose wasm is one file (one page), the part renders at once.
+- **A part the server rendered whose chunk can't be had** at the first load is a chunk of the page's
+  load like any other: tried twice, then the page stays as the server rendered it, unhydrated, and
+  the failure is said (`rocx:error`), as for a page's own chunk. It doesn't reach the part's
+  `<Errored>`, as nothing of the page runs. So at a navigation in place: the chunks of a part the
+  next page's document rendered are that document's, and one that can't be had has the browser load
+  the page. A part that shows later fails into its `<Errored>`.
 
 ### Which clicks navigate in place
 

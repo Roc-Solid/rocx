@@ -34,6 +34,7 @@ use crate::json::{self, Value};
 use crate::platform::Platform;
 use crate::prelude::*;
 use crate::url;
+use alloc::borrow::Cow;
 
 /// Why a render stopped: a failure no `<Errored>` caught, or a crash (Roc's, or markup that makes
 /// no sense). The page is a 500 either way.
@@ -123,7 +124,7 @@ pub enum Chunks<'a> {
     Whole,
     /// The split's manifest (`rocx/pages.txt`): line N is page N's, by the number the root said
     /// (`Router.set_page!`). A document that names no page (a path no page has: the error page,
-    /// which is main's) loads main alone.
+    /// which is main's) loads main alone, and names every part of the build (`pageless`).
     Manifest(&'a [String]),
     /// This page's line, given with the render (a browser's build rendering as the server does,
     /// the tests': what the server's document said).
@@ -132,15 +133,33 @@ pub enum Chunks<'a> {
 
 impl<'a> Chunks<'a> {
     /// What the document of page `page` says, if anything.
-    fn of(self, page: Option<u32>) -> Option<&'a str> {
+    fn of(self, page: Option<u32>) -> Option<Cow<'a, str>> {
         match self {
             Chunks::Whole => None,
-            Chunks::Manifest(lines) => {
-                Some(page.and_then(|page| lines.get(page as usize)).map_or("", String::as_str))
-            }
-            Chunks::Given(chunks) => Some(chunks),
+            Chunks::Manifest(lines) => Some(match page {
+                Some(page) => Cow::Borrowed(lines.get(page as usize).map_or("", String::as_str)),
+                None => Cow::Owned(pageless(lines)),
+            }),
+            Chunks::Given(chunks) => Some(Cow::Borrowed(chunks)),
         }
     }
+}
+
+/// The line of a document that names no page (D-254): no chunks of its own, as its code (the error
+/// page's, and the root layout around it) is main's, then every `<Lazy>` part the manifest names,
+/// each once. Main's code may show any part main shows, which every page's line names; a part's
+/// chunks are the same on every line, so naming every part costs a few words, and leaves none out.
+fn pageless(lines: &[String]) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for line in lines {
+        let Some((_, named)) = line.split_once('|') else { continue };
+        for part in named.split_whitespace() {
+            if !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+    }
+    if parts.is_empty() { String::new() } else { format!("| {}", parts.join(" ")) }
 }
 
 // ---- A render ----
@@ -724,7 +743,7 @@ fn document(
     let begun =
         markup.trim_start().get(..9).is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"));
     let doctype = if begun { "" } else { "<!doctype html>" };
-    let loaded = around.chunks.of(page).map(|line| loads(line, parts));
+    let loaded = around.chunks.of(page).map(|line| loads(&line, parts));
     let chunks = loaded.as_ref().map(|(chunks, parts)| (chunks.as_str(), parts.as_str()));
     let scripts = format!(
         "{}{}{}{}",
@@ -816,17 +835,40 @@ mod tests {
         );
         let manifest = ["chunk-a".to_string(), String::new(), "chunk-a chunk-b".to_string()];
         let split = Chunks::Manifest(&manifest);
-        assert_eq!(split.of(Some(0)), Some("chunk-a"));
-        assert_eq!(split.of(Some(1)), Some(""));
-        assert_eq!(split.of(Some(2)), Some("chunk-a chunk-b"));
-        assert_eq!(split.of(Some(3)), Some(""), "a number the manifest has no line for");
+        let of = |chunks: Chunks, page| chunks.of(page).map(Cow::into_owned);
+        assert_eq!(of(split, Some(0)).as_deref(), Some("chunk-a"));
+        assert_eq!(of(split, Some(1)).as_deref(), Some(""));
+        assert_eq!(of(split, Some(2)).as_deref(), Some("chunk-a chunk-b"));
+        assert_eq!(
+            of(split, Some(3)).as_deref(),
+            Some(""),
+            "a number the manifest has no line for"
+        );
         // A document that names no page (a path no page has: the error page, which is main's) still
         // says the wasm is split, so the page side loads the next page's chunks as it navigates.
-        assert_eq!(split.of(None), Some(""), "a document that names no page loads main alone");
-        assert_eq!(Chunks::Whole.of(Some(0)), None, "one file");
-        assert_eq!(Chunks::Whole.of(None), None, "one file");
-        assert_eq!(Chunks::Given("chunk-a").of(Some(4)), Some("chunk-a"));
-        assert_eq!(Chunks::Given("").of(None), Some(""), "as the server's document said");
+        assert_eq!(
+            of(split, None).as_deref(),
+            Some(""),
+            "a document that names no page loads main alone"
+        );
+        assert_eq!(of(Chunks::Whole, Some(0)), None, "one file");
+        assert_eq!(of(Chunks::Whole, None), None, "one file");
+        assert_eq!(of(Chunks::Given("chunk-a"), Some(4)).as_deref(), Some("chunk-a"));
+        assert_eq!(
+            of(Chunks::Given(""), None).as_deref(),
+            Some(""),
+            "as the server's document said"
+        );
+        // And the `<Lazy>` parts (D-254): a document that names no page names every part of the
+        // build, each once, as main's code (the root layout, the error page) may show any of them.
+        let manifest = [
+            "chunk-a | 0a1b2c3d:chunk-c".to_string(),
+            String::new(),
+            "| 0a1b2c3d:chunk-c 5d0e7a21:".to_string(),
+        ];
+        let split = Chunks::Manifest(&manifest);
+        assert_eq!(of(split, Some(1)).as_deref(), Some(""));
+        assert_eq!(of(split, None).as_deref(), Some("| 0a1b2c3d:chunk-c 5d0e7a21:"));
     }
 
     #[test]

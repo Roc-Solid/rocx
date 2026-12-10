@@ -84,7 +84,15 @@ const ownChunks = (line) => line.split("|")[0].split(" ").filter(Boolean);
 
 /** The chunks of a `<Lazy>` part a page may show, on the page's line of the manifest: none where
  * its code is the page's or main's. */
-const partChunks = (line, part) => (line.split("|")[1] ?? "").split(" ").find((each) => each.startsWith(`${part}:`))?.slice(part.length + 1).split(",") ?? [];
+const partChunks = (line, part) => (line.split("|")[1] ?? "").split(" ").find((each) => each.startsWith(`${part}:`))?.slice(part.length + 1).split(",").filter(Boolean) ?? [];
+
+/** A document's line where it names no page (a path no page has), as the server writes it: no
+ * chunks, then every part of the build, each once (D-254: the root layout and the error page are
+ * main's code, which may show any). */
+const PAGELESS = (() => {
+	const parts = [...new Set(MANIFEST.flatMap((line) => (line.split("|")[1] ?? "").split(" ").filter(Boolean)))];
+	return parts.length ? `| ${parts.join(" ")}` : "";
+})();
 
 /** The bootstrap's split attributes for a page's line, as the server writes them (D-226, D-254):
  * the page's chunks, then those of the parts it rendered (`rendered`, by name), each once; and the
@@ -95,10 +103,16 @@ const bootstrapOf = (line, rendered) => {
 	return ` data-chunks="${chunks.join(" ")}"${parts ? ` data-parts="${parts}"` : ""}`;
 };
 
-/** The `<Lazy>` parts of the nav app's parts page (D-254), by their names, as rocx wrote them in its
- * generated code (`Generated/Route_PartsPage.roc`): the tally, which the server renders, and the
- * sheet, shown on a click. */
-const [TALLY, SHEET] = skip ? [] : [...readFileSync(join(here, "nav", "Generated", "Route_PartsPage.roc"), "utf8").matchAll(/Html\.lazy\("([0-9a-f]{8})"/g)].map((match) => match[1]);
+/** The `<Lazy>` parts (D-254) a route file of the nav app has, by their names, as rocx wrote them in
+ * its generated code (`Generated/Route_PartsPage.roc`). */
+const partsIn = (file) => [...readFileSync(join(here, "nav", "Generated", file), "utf8").matchAll(/Html\.lazy\("([0-9a-f]{8})"/g)].map((match) => match[1]);
+
+/** The parts page's: the tally, which the server renders, and the sheet, shown on a click. */
+const [TALLY, SHEET] = skip ? [] : partsIn("Route_PartsPage.roc");
+
+/** The root layout's glossary, main's code: shown on a click, or as the page renders where the
+ * query is `glossary`, on every page and on the error page. */
+const [GLOSSARY] = skip ? [] : partsIn("Route_RootLayout.roc");
 
 /** The number of a page of the nav app, by its route's tag in Generated/Root (`PageA`): what its
  * document's bootstrap says (`data-page`), and its line of the manifest. */
@@ -295,11 +309,14 @@ test("the render check (D-226): every page of the nav app, rendered from main an
 	// doesn't load: what the browser's tests of the split root load as it shows.
 	const parts = MANIFEST[numberOf("PageParts")];
 	assert.ok(partChunks(parts, SHEET).some((chunk) => !ownChunks(parts).includes(chunk) && !partChunks(parts, TALLY).includes(chunk)), `the sheet has a chunk of its own: ${parts}`);
+	// The root layout's glossary, main's code: every page may show it, and its code is a chunk of its own.
+	assert.ok(partChunks(parts, GLOSSARY).some((chunk) => !ownChunks(parts).includes(chunk)), `the glossary has a chunk of its own: ${parts}`);
 	for (const [tag, path] of pages) {
 		const page = numberOf(tag);
 		const chunks = MANIFEST[page];
 		assert.ok(ownChunks(chunks).length <= 3, `${path}: ${chunks}`);
-		for (const part of [TALLY, SHEET]) assert.ok(partChunks(chunks, part).length <= 3, `${path}: ${chunks}`);
+		assert.ok(chunks.includes(` ${GLOSSARY}:`), `${path}: may show the layout's glossary: ${chunks}`);
+		for (const part of [TALLY, SHEET, GLOSSARY]) assert.ok(partChunks(chunks, part).length <= 3, `${path}: ${chunks}`);
 		const given = { path, answers: ANSWERS, page, chunks };
 		const expected = rendered(whole, given);
 		// A page's bootstrap names its chunks, those of the tally the parts page renders, and the parts
@@ -308,10 +325,20 @@ test("the render check (D-226): every page of the nav app, rendered from main an
 		assert.ok(expected.redirect !== undefined || expected.html.includes(`data-page="${page}"${bootstrap} `), `${path}: its bootstrap names the page and its chunks: ${expected.html?.match(/<script type="module" data-rocx[^>]*>/)?.[0]}`);
 		assert.deepEqual(rendered(split, given), expected, path);
 	}
-	// A path no page has: the error page, from main alone.
-	const nowhere = { path: "/nowhere", answers: ANSWERS, page: null, chunks: null };
+	// A path no page has: the error page, from main alone; its document names every part (D-254).
+	const nowhere = { path: "/nowhere", answers: ANSWERS, page: null, chunks: PAGELESS };
 	assert.deepEqual(rendered(split, nowhere), rendered(whole, nowhere));
 	assert.equal(rendered(split, nowhere).status, 404);
+	assert.ok(rendered(whole, nowhere).html.includes(`${bootstrapOf(PAGELESS, [])} `), "a 404 names no chunks, and every part");
+	// The layout's glossary open as the page renders: its chunks named with the document's, on a page
+	// and where no page is, rendered from those alone.
+	for (const [path, page] of [["/?glossary", numberOf("PageRoot")], ["/nowhere?glossary", null]]) {
+		const line = page === null ? PAGELESS : MANIFEST[page];
+		const given = { path, answers: ANSWERS, page, chunks: line };
+		const expected = rendered(whole, given);
+		assert.ok(expected.html.includes(`${bootstrapOf(line, [GLOSSARY])} `), `${path}: the glossary's chunks named`);
+		assert.deepEqual(rendered(split, given), expected, path);
+	}
 });
 
 for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip, parallel: true }, (engine) => {
@@ -393,7 +420,7 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			assert.equal(await kept(tab), true, "no load: the window is the same");
 			assert.deepEqual(site.documents(), ["navigate /a"], "its document, fetched once, as a navigation");
 			// (Where the wasm is split by page, A's own chunks too, the ones the home page hadn't.)
-			const own = root.split ? MANIFEST[numberOf("PageA")].split(" ").filter((name) => name && !MANIFEST[numberOf("PageRoot")].split(" ").includes(name)).map((name) => `/rocx/${name}.wasm`) : [];
+			const own = root.split ? ownChunks(MANIFEST[numberOf("PageA")]).filter((name) => !ownChunks(MANIFEST[numberOf("PageRoot")]).includes(name)).map((name) => `/rocx/${name}.wasm`) : [];
 			assert.deepEqual(site.asked.map(({ url }) => url).filter((url) => !url.includes("/rocx/live")), ["/a", ...own], "and nothing else: its read came with it (A's channel aside)");
 			assert.equal(await tab.eval("history.length - window.entries"), 1, "an entry pushed");
 			await tab.wait("window.heard.includes('navigated /a')");
@@ -1808,14 +1835,72 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		}
 	});
 
+	test("<Lazy> (D-254): a part of main's code (the root layout's glossary) on a document that names no page, a 404 loaded first: opened on a click, its code asked for then; open as the page renders, its code loaded with the document's before the page hydrates; either works", async () => {
+		const site = await navSite();
+		try {
+			const glossary = root.split ? partChunks(PAGELESS, GLOSSARY) : [];
+			if (root.split) assert.ok(glossary.length > 0, "the glossary has a chunk of its own");
+			const bootstrap = (tab) => tab.eval(`(() => { const tag = document.querySelector("script[data-rocx][src*='rocx/start.js']"); return { chunks: tag.dataset.chunks ?? null, parts: tag.dataset.parts ?? null }; })()`);
+			const tab = await open(site, "/nowhere");
+			assert.equal(await tab.eval("document.querySelector('.error h1').textContent"), "404");
+			if (root.split) {
+				assert.deepEqual(await bootstrap(tab), { chunks: "", parts: PAGELESS.slice(2) }, "no chunks of its own, and every part of the build");
+				for (const chunk of glossary) assert.equal(askedFor(site, chunk), 0, `${chunk}: not asked for until the glossary shows`);
+			}
+			await tab.click("button.glossary");
+			await tab.wait("document.querySelector('p.glossary-picked') || document.querySelector('p.glossary-failed')");
+			assert.equal(await tab.eval("document.querySelector('p.glossary-failed')?.textContent ?? null"), null);
+			for (const chunk of glossary) assert.equal(askedFor(site, chunk), 1, `${chunk}: asked for as the glossary shows`);
+			await tab.click("button.glossary-next");
+			await tab.wait("document.querySelector('p.glossary-picked').textContent === 'Picked 1'");
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+			// Open as the 404 renders: the server rendered the glossary, so its chunks are the document's.
+			site.asked.length = 0;
+			const first = await open(site, "/nowhere?glossary");
+			assert.equal(await first.eval("document.querySelector('.error h1').textContent"), "404");
+			if (root.split) {
+				assert.deepEqual(await bootstrap(first), { chunks: glossary.join(" "), parts: PAGELESS.slice(2) }, "the glossary's chunks, with the document's");
+				for (const chunk of glossary) assert.equal(askedFor(site, chunk), 1, `${chunk}: asked for with main`);
+			}
+			assert.equal(await first.eval("document.querySelector('p.glossary-picked').textContent"), "Picked 0");
+			await first.click("button.glossary-next");
+			await first.wait("document.querySelector('p.glossary-picked').textContent === 'Picked 1'");
+			assert.equal(await first.eval("document.querySelector('p.glossary-loading')"), null, "no fallback: it hydrated as it was");
+			assert.deepEqual(first.errors, []);
+			await first.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("<Lazy> (D-254), split: a part no document named (a server's mistake) fails into the nearest <Errored>, which says so, rather than call into code that isn't there", { skip: !root.split }, async () => {
+		const site = await navSite();
+		try {
+			// The 404's document with its parts left out, as a server that didn't know them would write it.
+			site.rules["/nowhere"] = (request) => {
+				const lost = site.render("/nowhere", request);
+				return { status: lost.status, headers: { "content-type": "text/html; charset=utf-8" }, body: lost.html.replace(/ data-parts="[^"]*"/, "") };
+			};
+			const tab = await open(site, "/nowhere");
+			await tab.click("button.glossary");
+			await tab.wait("document.querySelector('p.glossary-failed')", 5000);
+			assert.match(await tab.eval("document.querySelector('p.glossary-failed').textContent"), new RegExp(`the code of the <Lazy> part ${GLOSSARY} couldn't be loaded: no document of this build named it`));
+			assert.deepEqual(tab.errors, [], "no trap");
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
 	// ---- A wasm split by page (D-226): what only the split root does ----
 
 	/** A page whose own chunk the home page doesn't load: its link in the layout, its path, and the
 	 * chunk. (A page all of whose code is the home page's too has none: it tests nothing here.) */
 	const apart = () => {
-		const home = new Set(MANIFEST[numberOf("PageRoot")].split(" "));
+		const home = new Set(ownChunks(MANIFEST[numberOf("PageRoot")]));
 		for (const [tag, link, path, shown] of [["PageA", ".to-a", "/a", ".a h1"], ["PageGuarded", ".to-guarded", "/guarded", ".guarded h1"], ["PageEditor", ".to-editor", "/editor", ".editor"], ["PageItemsId", ".to-item", "/items/7", ".item h1"]]) {
-			const own = MANIFEST[numberOf(tag)].split(" ").filter((name) => name && !home.has(name));
+			const own = ownChunks(MANIFEST[numberOf(tag)]).filter((name) => !home.has(name));
 			if (own.length) return { link, path, shown, chunk: own[0], all: MANIFEST[numberOf(tag)] };
 		}
 		throw new Error(`no page linked from the layout has a chunk of its own: ${MANIFEST.join(" | ")}`);
@@ -1857,7 +1942,7 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			assert.equal(await failed.eval("document.querySelector('.error .problem').textContent"), "GET /api/say/broken: 503: the shop is shut");
 			assert.equal(await failed.eval("document.querySelector('.shop')"), null, "the error page in the layout's place");
 			assert.equal(await bootstrap(failed, "page"), String(numberOf("PageShopCat")));
-			assert.equal(await bootstrap(failed, "chunks"), root.split ? MANIFEST[numberOf("PageShopCat")] : null);
+			assert.equal(await bootstrap(failed, "chunks"), root.split ? ownChunks(MANIFEST[numberOf("PageShopCat")]).join(" ") : null);
 			await failed.click(page.link);
 			await failed.wait(`location.pathname === ${JSON.stringify(page.path)} && document.querySelector(${JSON.stringify(page.shown)}) && !document.querySelector('.error')`, 5000);
 			assert.equal(await kept(failed), true, "in place");
@@ -1897,7 +1982,7 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		try {
 			const page = apart();
 			const tab = await open(site, "/");
-			const home = MANIFEST[numberOf("PageRoot")].split(" ").filter(Boolean);
+			const home = ownChunks(MANIFEST[numberOf("PageRoot")]);
 			assert.equal(await tab.eval("document.querySelector('script[data-rocx][data-chunks]').dataset.chunks"), home.join(" "), "the document names its page's chunks");
 			for (const name of home) assert.equal(chunkRequests(site, name), 1, `${name}: asked for once, with main`);
 			assert.equal(chunkRequests(site, page.chunk), 0, "another page's chunk isn't asked for");

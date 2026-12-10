@@ -131,26 +131,26 @@ pub struct Report {
     /// Relocations between chunks that D-226's rule, said of whole chunks, would refuse
     /// (`proof::loose`).
     pub loose: usize,
-    /// `<Lazy>` markers that named no part (`pages::Parts::left`): their code loads with the code
-    /// around them.
+    /// `<Lazy>` markers that named no part, or whose host can't load a part (`pages::Parts::left`):
+    /// their code loads with the code around them.
     pub parts_left: usize,
 }
 
 impl Split {
     /// The manifest, `pages.txt`: line N is page N's chunks, their names with a space between (an
-    /// empty line for a page that loads main alone); then, where the page may show a `<Lazy>` part
-    /// that has chunks of its own, `|` and each such part's name and chunks, with a space between:
-    /// `chunk-a chunk-b | 3fa2b91c:chunk-c,chunk-d`.
+    /// empty line for a page that loads main alone); then, where the page may show a `<Lazy>` part,
+    /// `|` and each part's name and chunks, with a space between, a part whose code is in main or in
+    /// the page's chunks named with none (`5d0e7a21:`): `chunk-a chunk-b | 3fa2b91c:chunk-c,chunk-d
+    /// 5d0e7a21:`. The browser takes a part it isn't told of for a mistake (`partIn`).
     pub fn manifest(&self) -> String {
         let mut out = String::new();
         for page in 0..self.pages.len() {
             let mut line = self.chunk_names(|chunk| chunk.pages.contains(&page)).join(" ");
             let parts: Vec<String> = self.shows[page]
                 .iter()
-                .filter_map(|part| {
+                .map(|part| {
                     let names = self.chunk_names(|chunk| chunk.parts.contains(part));
-                    let name = &self.parts[*part].name;
-                    (!names.is_empty()).then(|| format!("{name}:{}", names.join(",")))
+                    format!("{}:{}", self.parts[*part].name, names.join(","))
                 })
                 .collect();
             if !parts.is_empty() {

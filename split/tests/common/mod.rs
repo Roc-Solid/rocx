@@ -186,6 +186,12 @@ impl Fixture {
         Fixture::importing(Vec::new())
     }
 
+    /// A root whose host loads `<Lazy>` parts (D-254): it imports `env.js_part`, as web/host does
+    /// with its `lazy` feature (`run`'s Node gives it one that answers 1).
+    pub fn lazy() -> Fixture {
+        Fixture::importing(vec![(pages::PART_IMPORT, NO_ARGS)])
+    }
+
     /// The same, with functions imported from `env`: they take the first indices, `run` the next.
     pub fn importing(imports: Vec<(&'static str, u32)>) -> Fixture {
         let run = Function {
@@ -577,11 +583,11 @@ pub fn run(split: &Split, title: &str, script: &str) -> String {
 const fs = require("node:fs"), path = require("node:path");
 const dir = process.argv[1];
 const compiled = (name) => new WebAssembly.Module(fs.readFileSync(path.join(dir, name)));
-const main = (env = {}) => new WebAssembly.Instance(compiled("app.wasm"), { env });
+const main = (env = {}) => new WebAssembly.Instance(compiled("app.wasm"), { env: { js_part: () => 1, ...env } });
 const load = (instance, name) => new WebAssembly.Instance(compiled(name + ".wasm"), { main: instance.exports });
 const lines = fs.readFileSync(path.join(dir, "pages.txt"), "utf8").split("\n").slice(0, -1);
 const pages = lines.map((line) => line.split("|")[0].split(" ").filter(Boolean));
-const parts = lines.map((line) => Object.fromEntries((line.split("|")[1] ?? "").split(" ").filter(Boolean).map((part) => [part.split(":")[0], part.split(":")[1].split(",")])));
+const parts = lines.map((line) => Object.fromEntries((line.split("|")[1] ?? "").split(" ").filter(Boolean).map((part) => [part.split(":")[0], part.split(":")[1].split(",").filter(Boolean)])));
 const traps = (act) => { try { act(); return false; } catch (error) { return error instanceof WebAssembly.RuntimeError; } };
 for (const file of fs.readdirSync(dir)) if (file.endsWith(".wasm")) compiled(file);
 "#;

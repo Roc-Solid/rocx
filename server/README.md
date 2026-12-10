@@ -118,9 +118,10 @@ contract) and `Generated/Handlers`. `site/main.roc` and `examples/*/main.roc` ar
    the server reads it as it starts, and a page's bootstrap then names the chunks the page loads
    (`data-chunks`, beside `data-page`), by the number the page's root said; a document that names
    no page (a path no page has) says `data-chunks=""`, main alone (D-253). A page's line names the
-   `<Lazy>` parts it may show too, each with its chunks (D-254): the chunks of those it rendered are
-   added to `data-chunks`, and the rest are named in `data-parts`, for the browser to load when one
-   first shows.
+   `<Lazy>` parts it may show too, each with its chunks (D-254): the bootstrap names them all
+   (`data-parts`), for the browser to load a part's chunks when it first shows, and adds the chunks
+   of those the server rendered to `data-chunks`. A document that names no page names every part of
+   the build, as its code (the root layout, the error page) is main's, which may show any.
 
    A browser whose root has no table of the app's pages asks whether a path is one before it
    navigates there or fetches it ahead (D-226: a `GET` with `x-rocx-page: ask`). For any of the

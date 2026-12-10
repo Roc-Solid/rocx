@@ -43,7 +43,8 @@ fn line(split: &Split, page: usize) -> (Vec<String>, Vec<(String, Vec<String>)>)
         .filter(|part| !part.is_empty())
         .map(|part| {
             let (name, chunks) = part.split_once(':').expect("a part's name and chunks");
-            (name.to_string(), chunks.split(',').map(String::from).collect())
+            let chunks = chunks.split(',').filter(|chunk| !chunk.is_empty());
+            (name.to_string(), chunks.map(String::from).collect())
         })
         .collect();
     (own, parts)
@@ -65,7 +66,7 @@ fn showing(callable: usize, value: i32) -> Vec<Op> {
 
 #[test]
 fn a_parts_code_is_a_chunk_it_loads_when_it_shows() {
-    let mut fixture = Fixture::new();
+    let mut fixture = Fixture::lazy();
     let heavy = fixture.constant("heavy", 40);
     let part = fixture.part("0a1b2c3d", vec![Op::Call(heavy)]);
     let page0 = fixture.function("page0", NO_ARGS, showing(part, 2));
@@ -102,8 +103,56 @@ fn a_parts_code_is_a_chunk_it_loads_when_it_shows() {
 }
 
 #[test]
-fn code_a_part_shares_with_a_page_is_in_a_chunk_both_load() {
+fn a_part_whose_host_cant_load_it_is_left_and_its_code_loads_with_the_page() {
+    // No `env.js_part`: the host was built without `<Lazy>`'s feature, so nothing would load the
+    // part's chunks. The part stays where it is, counted.
     let mut fixture = Fixture::new();
+    let heavy = fixture.constant("heavy", 40);
+    let part = fixture.part("0a1b2c3d", vec![Op::Call(heavy)]);
+    let page0 = fixture.function("page0", NO_ARGS, showing(part, 2));
+    let page1 = fixture.constant("page1", 7);
+    fixture.pages(&[page0, page1]);
+    let split = cut(&fixture);
+    assert!(split.parts.is_empty());
+    assert_eq!(split.report.parts_left, 1);
+    assert!(split.chunks.iter().all(|chunk| chunk.parts.is_empty()));
+    assert!(!split.manifest().contains('|'));
+    if node() {
+        let said = run(
+            &split,
+            "unloadable",
+            r#"const a = main();
+            pages[0].forEach((chunk) => load(a, chunk));
+            console.log(a.exports.run(0));"#,
+        );
+        assert_eq!(said, "42");
+    }
+}
+
+#[test]
+fn a_part_with_no_chunks_of_its_own_is_named_with_none() {
+    // Small pieces, all merged into main by D-226's rules: the part's code is main's. The manifest
+    // still names the part, with no chunks, so the browser knows it (and takes a part it isn't
+    // told of for a mistake).
+    let mut fixture = Fixture::lazy();
+    let part = fixture.part("0a1b2c3d", vec![Op::Const(40)]);
+    let page0 = fixture.function("page0", NO_ARGS, showing(part, 2));
+    let page1 = fixture.constant("page1", 7);
+    let page2 =
+        fixture.function("page2", NO_ARGS, vec![Op::Const(1), Op::Const(2), Op::Raw(vec![ADD])]);
+    fixture.pages(&[page0, page1, page2]);
+    let (module, host) = fixture.build();
+    let options = Options { names: true, ..Options::default() };
+    let split = split(&module, &host, pages::listed, &options).expect("the module splits");
+    assert_eq!(split.shows, [vec![0], vec![], vec![]]);
+    assert!(of_part(&split, 0).is_empty(), "the part's code is in main");
+    assert_eq!(line(&split, 0).1, [("0a1b2c3d".to_string(), Vec::new())]);
+    assert!(split.manifest().lines().next().is_some_and(|line| line.ends_with("| 0a1b2c3d:")));
+}
+
+#[test]
+fn code_a_part_shares_with_a_page_is_in_a_chunk_both_load() {
+    let mut fixture = Fixture::lazy();
     let shared = fixture.constant("shared", 5);
     let part = fixture.part("0a1b2c3d", vec![Op::Call(shared)]);
     let page0 = fixture.function("page0", NO_ARGS, showing(part, 1));
@@ -131,7 +180,7 @@ fn code_a_part_shares_with_a_page_is_in_a_chunk_both_load() {
 
 #[test]
 fn a_page_shows_the_parts_inside_its_parts_and_those_main_shows() {
-    let mut fixture = Fixture::new();
+    let mut fixture = Fixture::lazy();
     let inner = fixture.part("1111aaaa", vec![Op::Const(30)]);
     let outer = fixture.part("2222bbbb", showing(inner, 10));
     let everywhere = fixture.part("3333cccc", vec![Op::Const(100)]);
@@ -167,7 +216,7 @@ fn a_page_shows_the_parts_inside_its_parts_and_those_main_shows() {
 
 #[test]
 fn a_marker_not_of_a_parts_shape_is_left_and_its_code_loads_with_the_page() {
-    let mut fixture = Fixture::new();
+    let mut fixture = Fixture::lazy();
     // Called directly, not through its slot: what calls it would call into a chunk not loaded.
     let marker = fixture.object(
         "marker",
@@ -216,7 +265,7 @@ fn a_marker_not_of_a_parts_shape_is_left_and_its_code_loads_with_the_page() {
 
 #[test]
 fn a_plan_whose_page_doesnt_show_a_part_it_opens_fails_its_proof() {
-    let mut fixture = Fixture::new();
+    let mut fixture = Fixture::lazy();
     let part = fixture.part("0a1b2c3d", vec![Op::Const(40)]);
     let page0 = fixture.function("page0", NO_ARGS, showing(part, 2));
     let page1 = fixture.constant("page1", 7);
@@ -225,6 +274,8 @@ fn a_plan_whose_page_doesnt_show_a_part_it_opens_fails_its_proof() {
     let module = Module::read(&module).expect("the module reads");
     let host = defined_functions(&host).expect("the host reads").into_iter().collect();
     let graph = Graph::of(&module, &host).expect("the graph");
+    // The graph's nodes are the module's own functions (then its data): `js_part` is imported.
+    let page0 = page0 - module.imported_functions;
     let found = pages::listed(&module, &graph).expect("the pages");
     let parts = pages::parts(&module, &graph).found;
     let good = || plan(&module, &graph, &found, &parts, exact().rules);
@@ -247,7 +298,7 @@ fn a_plan_whose_page_doesnt_show_a_part_it_opens_fails_its_proof() {
 
 #[test]
 fn code_every_page_that_shows_a_part_reaches_is_those_pages_not_the_parts() {
-    let mut fixture = Fixture::new();
+    let mut fixture = Fixture::lazy();
     let common = fixture.constant("common", 5);
     let part = fixture.part("0a1b2c3d", vec![Op::Call(common)]);
     let mut ops = vec![Op::Call(common)];

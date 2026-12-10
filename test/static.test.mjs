@@ -103,6 +103,10 @@ test("rocx build --static: every page as a file under the base, what a link or a
 	const lost = /<script type="module" data-rocx[^>]*src="\/base\/rocx\/start\.js/.exec(readFileSync(join(copy, "404.html"), "utf8"))?.[0] ?? "";
 	assert.doesNotMatch(lost, /data-page/, "404.html names no page");
 	assert.match(lost, / data-chunks="" /, "404.html says the wasm is split, with no chunks");
+	// And it names every <Lazy> part of the build (D-254), as main's code (a layout, the error page)
+	// may show any: each once, as the manifest names it.
+	const everyPart = [...new Set(manifest.flatMap((line) => (line.split("|")[1] ?? "").trim().split(" ").filter(Boolean)))];
+	assert.equal(/ data-parts="([^"]*)"/.exec(lost)?.[1], everyPart.join(" "), "404.html names every part");
 	// The about page's photo (enhanced:src, D-125): its copies, made as the page rendered, under the base.
 	assert.deepEqual(copies.map((file) => Number(/-(\d+)\.webp$/.exec(file)[1])).sort((a, b) => a - b), [160, 320, 640, 960, 1000]);
 	const about = readFileSync(join(copy, "about/index.html"), "utf8");

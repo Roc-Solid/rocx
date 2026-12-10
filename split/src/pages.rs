@@ -17,7 +17,7 @@
 
 use crate::Error;
 use crate::graph::{Graph, How, Ref};
-use crate::wasm::Module;
+use crate::wasm::{Kind, Module};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The string the body of the list's last item names. Longer than a small string (11 bytes on
@@ -32,6 +32,10 @@ pub const TREE_MARKER: &str = "rocx:pages of a mounted tree, from ";
 /// `rocx:lazy part 3fa2b91c`, which rocx's transpiler writes (`Transpile.lazy_mark`). No part of
 /// `MARKER` or `TREE_MARKER`, nor they of it.
 pub const PART_MARKER: &str = "rocx:lazy part ";
+
+/// The function a module imports from `env` where its host loads a part's code (web/host's
+/// `js_part`): without it, nothing loads a part's chunks, so no part is cut out.
+pub const PART_IMPORT: &str = "js_part";
 
 /// One page of the app, or one of its `<Lazy>` parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,7 +175,8 @@ fn list_ending(
 pub struct Parts {
     /// In the order of their names.
     pub found: Vec<Page>,
-    /// Markers whose part isn't of the shape below: their code loads with the code around them.
+    /// Markers whose part isn't of the shape below, or that a host which can't load a part's code was
+    /// linked with: their code loads with the code around them.
     pub left: usize,
 }
 
@@ -185,7 +190,9 @@ pub struct Parts {
 /// function that names it, called by nothing directly and no root, and each callable of it holding
 /// that slot and nothing else (what the page reads of a callable before the part's code is in is
 /// its refcount, which reads as static data while its bytes aren't there). Any other is left, and
-/// its code loads with the code around it, as if it had no `<Lazy>`.
+/// its code loads with the code around it, as if it had no `<Lazy>`. So is every part of a module
+/// whose host can't load one: it doesn't import `env.js_part` (web/host's `lazy` feature, which a
+/// build turns on where it sees the app write `Html.lazy`).
 pub fn parts(module: &Module, graph: &Graph) -> Parts {
     let index = Index::of(graph);
     let mut is_root = vec![false; graph.nodes()];
@@ -226,6 +233,14 @@ pub fn parts(module: &Module, graph: &Graph) -> Parts {
         found.iter().filter(|part| named(&part.name) > 1).map(|part| part.name.clone()).collect();
     left += twice.len();
     found.retain(|part| !twice.contains(&part.name));
+    let loads = module.imports.iter().any(|import| {
+        import.module == "env"
+            && import.field == PART_IMPORT
+            && matches!(import.kind, Kind::Function)
+    });
+    if !loads {
+        return Parts { left: left + found.len(), found: Vec::new() };
+    }
     Parts { found, left }
 }
 
