@@ -641,15 +641,34 @@ export async function launchGecko(binary = findGecko(), { prefs = {}, acceptInse
 	let first = (await send("browsingContext.getTree", { maxDepth: 0 })).contexts[0]?.context;
 	/** The browser's own window, where a script may read and change preferences (system access). */
 	let chrome = null;
+	/** `expression` run in the browser's own window, what it did as WebDriver BiDi says it (`doing`
+	 * names it in an error). */
+	const inChrome = async (expression, doing) => {
+		chrome ??= (await send("browsingContext.getTree", { maxDepth: 0, "moz:scope": "chrome" }).catch((error) => {
+			throw new Error(`this Gecko can't ${doing} (${error.message}): it needs system access for the remote agent (Firefox 138 or newer)`);
+		})).contexts[0].context;
+		const result = await send("script.evaluate", { expression, target: { context: chrome }, awaitPromise: false });
+		if (result.type === "exception") throw new Error(`${doing}: ${result.exceptionDetails.text}`);
+		return result;
+	};
 	const browser = {
 		/** Sets preferences while the browser runs, for every page of it; `{ name: value }`. */
 		async setPrefs(values) {
-			chrome ??= (await send("browsingContext.getTree", { maxDepth: 0, "moz:scope": "chrome" }).catch((error) => {
-				throw new Error(`this Gecko can't change preferences as it runs (${error.message}): it needs system access for the remote agent (Firefox 138 or newer)`);
-			})).contexts[0].context;
 			const set = Object.entries(values).map(([name, value]) => `Services.prefs.${typeof value === "boolean" ? "setBoolPref" : typeof value === "number" ? "setIntPref" : "setStringPref"}(${JSON.stringify(name)}, ${JSON.stringify(value)});`);
-			const result = await send("script.evaluate", { expression: set.join("\n"), target: { context: chrome }, awaitPromise: false });
-			if (result.type === "exception") throw new Error(`setting ${Object.keys(values).join(", ")}: ${result.exceptionDetails.text}`);
+			await inChrome(set.join("\n"), `set ${Object.keys(values).join(", ")} as it runs`);
+		},
+		/**
+		 * Makes `context` the shown tab, with focus in its page, as a person's browser has the tab
+		 * they look at, and as Chromium's headless shell and Playwright's Firefox have every page.
+		 * Activated alone, a tab of Zen's keeps focus where the browser put it for a blank tab, in its
+		 * own window (the address bar), and a page loaded over WebDriver doesn't take it, as one a
+		 * person typed in would; only going to another tab and back moved it. A document without
+		 * focus fires no `focus` or `blur`, not even for `element.focus()` and `blur()`, so a test of
+		 * a field left passed or failed by the tabs the tests before it had gone to.
+		 */
+		async focus(context) {
+			await send("browsingContext.activate", { context });
+			await inChrome(`Services.focus.activeWindow.gBrowser.selectedBrowser.focus()`, "focus a page");
 		},
 	};
 	return {
@@ -876,13 +895,14 @@ class GeckoPage {
 	}
 
 	/**
-	 * Goes to `url` and waits for it to load. The tab is made the shown one first: headless, Gecko's
-	 * tabs are hidden (`document.visibilityState`) until one is, and a hidden one gets a frame about
-	 * once a second, so its transitions and animations seem frozen. (One tab of a browser shows at
-	 * a time: the one last gone to.)
+	 * Goes to `url` and waits for it to load. The tab is made the shown one first, with focus in its
+	 * page (`focus`): headless, Gecko's tabs are hidden (`document.visibilityState`) until one is,
+	 * and a hidden one gets a frame about once a second, so its transitions and animations seem
+	 * frozen; and a page without focus hears no `focus` or `blur`. (One tab of a browser shows, and
+	 * has focus, at a time: the one last gone to.)
 	 */
 	async goto(url) {
-		await this.bidi("browsingContext.activate", { context: this.context });
+		await this.browser.focus(this.context);
 		await this.bidi("browsingContext.navigate", { context: this.context, url, wait: "complete" });
 	}
 
