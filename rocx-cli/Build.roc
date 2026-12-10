@@ -1045,7 +1045,7 @@ Build := [].{
 			}
 			Err(_) => {
 				relative = Fs.relative(dir, path)
-				if relative.starts_with("..") or relative.starts_with("${Build.generated}/") or relative.starts_with("routes/") {
+				if Build.never_built(dir, path) or relative.starts_with("routes/") {
 					return Err(NotInApp)
 				}
 				match Transpile.transpile_module(Build.link_components(source, path, dir, facts.pkgs), file, options(relative.drop_suffix(".rocx"))) {
@@ -1054,6 +1054,14 @@ Build := [].{
 				}
 			}
 		}
+	}
+
+	## Whether rocx never builds the .rocx file at `path` as part of the app in `dir`, whatever the
+	## app's files say: it is outside the app, or one rocx wrote (under Generated/).
+	never_built : Str, Str -> Bool
+	never_built = |dir, path| {
+		relative = Fs.relative(dir, path)
+		relative.starts_with("..") or relative.starts_with("${Build.generated}/")
 	}
 
 	## What the transpiler refused in the file at `path`, as a problem there: at its line and column,
@@ -1867,6 +1875,10 @@ Build := [].{
 		)
 	}
 }
+
+# Outside the app, or under Generated/: never built, whatever the app's files say.
+expect Build.never_built("/app", "/app/Generated/Card.rocx") and Build.never_built("/app", "/packages/ui/components/Card.rocx")
+expect !Build.never_built("/app", "/app/Ui/Card.rocx") and !Build.never_built("/app", "/app/routes/+page.rocx")
 
 expect Build.openapi_link(["/", "/openapi.json", "/openapi.html"]) == "/openapi.html"
 expect Build.openapi_link(["/openapi.json"]) == "/openapi.json" and Build.openapi_link(["/"]) == ""

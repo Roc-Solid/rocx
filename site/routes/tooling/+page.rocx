@@ -138,8 +138,8 @@ view! = |_|
 				</li>
 				<li>
 					runs <code>rocx check</code> on the app each time you save, make, delete or move one of its
-					<code>.rocx</code> or <code>.roc</code> files, for what the language server doesn't show
-					(setting <code>rocx.checkOnSave</code>);
+					<code>.rocx</code> or <code>.roc</code> files or folders, or one of a package it uses, for
+					what the language server doesn't show (setting <code>rocx.checkOnSave</code>);
 				</li>
 				<li>formats a <code>.rocx</code> file with <code>rocx fmt</code> (<em>Format Document</em>, or on save with <code>editor.formatOnSave</code>);</li>
 				<li>

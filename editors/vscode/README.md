@@ -32,20 +32,27 @@ open: a markup mistake as rocx says it, and rocx's warnings, else what the Roc c
 Roc rocx writes from the buffer, as you type, saved or not. When another of the app's files keeps
 rocx from lowering it (two route files at one path, say), the file's first line names that file
 and what is wrong there, until you fix it: the extension tells the language server of each save of
-a `.rocx` or `.roc` file, a package's too, and of each file or folder you make, delete or move in
-the editor. A file changed outside the editor (by `git checkout`, say) counts once you save one.
-The checks across the app's files (its routes, its contract, an API that is gone) are the check's
-on save, below.
+a `.rocx` or `.roc` file, a package's too, and of each `.rocx` or `.roc` file or folder you make or
+move in the editor, and of anything you delete there. A change in a package (a component, a tree
+an app mounts) is worked out again for every app with a file open. A file changed outside the
+editor (by `git checkout`, say) counts once you save one. A file rocx wrote (under `Generated/`)
+shows nothing. The checks across the app's files (its routes, its contract, an API that is gone)
+are the check's on save, below.
 
-**On save.** Each time you save a `.rocx` or `.roc` file in an app (the nearest folder above it
-with `routes/` in it), or make, delete or move one in the editor, the extension runs `rocx check
-<app>` and shows what it reports, replacing the last check's: every file of the app, and the
-browser's copy too. The status bar says when a check runs. It doesn't while that app's `dev` task
-runs, because `rocx dev` builds on each save itself. At a `.rocx` file open in the editor, the
-check leaves out what the language server shows there as you type (the compiler's problems, and
-rocx's that it has too), and shows the rest: a route's problem, an API that is gone. What keeps the
-app's files from lowering is listed once at the file it is in, and once more at each `.rocx` file
-open. Turn the check off with `rocx.checkOnSave`.
+**On save.** Each time you save a `.rocx` or `.roc` file, or make or move one (or a folder) in the
+editor, or delete anything there, the extension runs `rocx check <app>` on the app it is in (the
+nearest folder above it with `routes/` in it). For a file in no app, or in a package's tree that
+apps mount, it checks each app with a `.rocx` or `.roc` file open instead (or the workspace folder,
+when it is an app). It shows what the check reports, replacing the last check's: every file of the
+app, and the browser's copy too. The status bar says when a check runs. It doesn't while that
+app's `dev` task runs, because `rocx dev` builds on each save itself. The check reads the files on
+disk, so at a file open with edits you haven't saved it shows nothing, until you save that file.
+At an app's `.rocx` file open in the editor, it leaves out the compiler's problems, which the
+language server shows as you type (one only the browser's copy has is shown by neither, for now),
+and rocx's that the language server has there too; it shows the rest: a route's problem, an API
+that is gone. At a package's component it shows all it finds. What keeps the app's files from
+lowering is listed once at the file it is in, and once more at each `.rocx` file open. Turn the
+check off with `rocx.checkOnSave`.
 
 **Tasks.** **Terminal → Run Task… → rocx** lists two tasks for each app in the workspace (each folder with a
 `routes/` folder holding a `+page.rocx`, `+layout.rocx` or `+server.roc`):

@@ -769,7 +769,10 @@ and what is parked, with why.
   deleted or moved. As you type, they would need the app's other buffers, not only its files on
   disk, and a run that stays quick on each change. A file changed outside the editor (`git
   checkout`, a script) reaches neither until a save: the extension tells only of what the editor
-  does.
+  does. And a compiler's report that only the browser's copy has, at an app's `.rocx` file open in
+  the editor, is shown by neither: rocx lsp lowers the server's copy, and the check leaves the
+  compiler's reports there to it, as its output doesn't say which copy a report is of (a line
+  before each program's reports would).
 - **The Roc compiler's language server stops (SIGTRAP, exit 133) when the server platform's host
   isn't built** (a fresh worktree before `just server-host`): a bug in Roc, not rocx; it wants a
   repro in test/compiler-bugs and a fix in the fork. `rocx lsp` then says the server ended.

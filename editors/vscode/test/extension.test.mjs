@@ -421,8 +421,9 @@ if (args[0] === "lsp") {
 	return fake;
 };
 
-const documentAt = (file, text = "") => ({
+const documentAt = (file, text = "", isDirty = false) => ({
 	languageId: file.endsWith(".rocx") ? "rocx" : "other",
+	isDirty,
 	uri: { fsPath: file, scheme: "file", toString: () => "file://" + file },
 	getText: () => text,
 	lineCount: text.split("\n").length,
@@ -447,10 +448,13 @@ test("a save checks the app the file is in, with the check task's problems", asy
 	assert.equal(asked(), "check app\n");
 	assert.ok(statuses.includes("$(sync~spin) rocx check app"));
 
-	// A file in no app, one rocx wrote, and one that isn't Roc: nothing runs.
+	// A file in no app (and no app with a page open), one rocx wrote, and ones that aren't Roc, with
+	// a name's dot or without one: nothing runs.
 	hooks.save(documentAt(path.join(dir, "packages", "x", "Thing.roc")));
 	hooks.save(documentAt(path.join(dir, "app", "Generated", "Route_RootPage.roc")));
 	hooks.save(documentAt(path.join(dir, "app", "static", "app.css")));
+	hooks.save(documentAt(path.join(dir, "app", ".env")));
+	hooks.save(documentAt(path.join(dir, "app", "Justfile")));
 	// Turned off.
 	settings.checkOnSave = false;
 	hooks.save(documentAt(path.join(dir, "app", "routes", "+page.rocx")));
@@ -563,6 +567,139 @@ test("a check on save leaves at a .rocx file open what rocx lsp shows there (the
 	);
 	vscode.workspace.textDocuments.splice(vscode.workspace.textDocuments.indexOf(open), 1);
 	hooks.close(open);
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
+});
+
+test("a route folder with a dot in its name (routes/sitemap.xml/), renamed or deleted, is told to rocx lsp and checks the app", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	settings.path = fakeRocx(dir);
+	workspace = folderAt(dir);
+	const page = path.join(dir, "app", "routes", "+page.rocx");
+	const before = path.join(dir, "app", "routes", "sitemap.xml");
+	const after = path.join(dir, "app", "routes", "feed.xml");
+	const gone = path.join(dir, "app", "routes", "openapi.json");
+	touch(page);
+	touch(path.join(after, "+server.roc"));
+	const asked = () => (fs.existsSync(path.join(dir, "asked.txt")) ? fs.readFileSync(path.join(dir, "asked.txt"), "utf8") : "");
+
+	hooks.open(documentAt(page, "x"));
+	// The editor says so after it renamed or deleted them on disk.
+	hooks.rename({ files: [{ oldUri: uriAt(before), newUri: uriAt(after) }] });
+	hooks.delete({ files: [uriAt(gone)] });
+	// A file made that isn't Roc, and a folder's name in one that is: not told.
+	touch(path.join(dir, "app", "static", "logo.svg"));
+	hooks.create({ files: [uriAt(path.join(dir, "app", "static", "logo.svg"))] });
+	await until("the folders, told and checked", () => asked().split("workspace/didChangeWatchedFiles").length === 3 && asked().includes("check app"));
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	assert.deepEqual(
+		asked()
+			.trim()
+			.split("\n")
+			.filter((line) => !/^(initialize|initialized|check) /.test(line))
+			.sort(),
+		["lsp", `textDocument/didOpen file://${page}`, `workspace/didChangeWatchedFiles 3:file://${before} 1:file://${after}`, `workspace/didChangeWatchedFiles 3:file://${gone}`].sort(),
+	);
+	hooks.close(documentAt(page, "x"));
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
+});
+
+test("a change in a package (a tree an app mounts, a component) checks the apps with a page open, not the tree as an app", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	settings.path = fakeRocx(dir);
+	workspace = folderAt(dir);
+	const page = path.join(dir, "app", "routes", "+page.rocx");
+	const tree = path.join(dir, "packages", "admin", "Jobs", "routes", "+page.rocx");
+	const component = path.join(dir, "packages", "admin", "components", "Badge.rocx");
+	touch(page);
+	touch(tree);
+	touch(component);
+	touch(path.join(dir, "packages", "admin", "main.roc"), "## The admin package.\npackage [Jobs] {}\n");
+	const asked = () => (fs.existsSync(path.join(dir, "asked.txt")) ? fs.readFileSync(path.join(dir, "asked.txt"), "utf8") : "");
+	const open = documentAt(page, "x");
+	vscode.workspace.textDocuments.push(open);
+
+	hooks.save(documentAt(tree));
+	await until("a check", () => asked().includes("check "));
+	hooks.save(documentAt(component));
+	await until("a second check", () => asked().split("check ").length === 3);
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	assert.deepEqual(
+		asked()
+			.trim()
+			.split("\n")
+			.filter((line) => line.startsWith("check ")),
+		["check app", "check app"],
+	);
+	vscode.workspace.textDocuments.splice(vscode.workspace.textDocuments.indexOf(open), 1);
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
+});
+
+test("a check on save keeps its problems at an open .rocx file in no app (a package's component), which rocx lsp doesn't lower", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	const said = [
+		"── ✗ type mismatch ────────────── packages/charts/components/Chart.rocx:3:4",
+		"",
+		"The first argument being passed to this function has the wrong type.",
+		"✗ packages/charts/components/Chart.rocx:2:5: <br> has no children or closing tag",
+		"",
+	].join("\n");
+	settings.path = fakeRocx(dir, { said });
+	workspace = folderAt(dir);
+	const page = path.join(dir, "app", "routes", "+page.rocx");
+	const chart = path.join(dir, "packages", "charts", "components", "Chart.rocx");
+	touch(page);
+	touch(chart);
+	const opened = [documentAt(page, "x"), documentAt(chart, "x")];
+	for (const document of opened) {
+		vscode.workspace.textDocuments.push(document);
+		hooks.open(document);
+	}
+
+	hooks.save(opened[0]);
+	const checked = () => collections.findLast((collection) => collection.name === "rocx: check app")?.files;
+	await until("the check's problems", () => checked()?.get(chart)?.length > 0);
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	assert.deepEqual(
+		checked()
+			.get(chart)
+			.map((d) => d.message.split("\n")[0]),
+		["type mismatch", "<br> has no children or closing tag"],
+	);
+	for (const document of opened) vscode.workspace.textDocuments.splice(vscode.workspace.textDocuments.indexOf(document), 1);
+	hooks.close(opened[0]);
+	settings.path = "";
+	fs.rmSync(dir, { recursive: true });
+});
+
+test("a check on save leaves out its problems at a file with edits not saved, which it didn't read; the file's save checks again", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rocx-vscode-"));
+	const said = ["✗ app/routes/+page.rocx:2:5: <br> has no children or closing tag", "✗ app/routes/b/+page.rocx:2:5: <p> is closed by </main>", ""].join("\n");
+	settings.path = fakeRocx(dir, { said });
+	workspace = folderAt(dir);
+	const a = path.join(dir, "app", "routes", "+page.rocx");
+	const b = path.join(dir, "app", "routes", "b", "+page.rocx");
+	touch(a);
+	touch(b);
+	// A's mistake typed away, not saved: rocx lsp has nothing there.
+	const edited = documentAt(a, "fixed", true);
+	vscode.workspace.textDocuments.push(edited);
+	hooks.open(edited);
+
+	hooks.save(documentAt(b, "x"));
+	const checked = () => collections.findLast((collection) => collection.name === "rocx: check app")?.files;
+	await until("the check's problems", () => checked()?.get(b)?.length === 1);
+	assert.equal(checked().get(a), undefined, "A's buffer isn't what the check read");
+
+	// Saved: checked again, and what the check says of A is of A.
+	const saved = documentAt(a, "fixed", false);
+	vscode.workspace.textDocuments.splice(vscode.workspace.textDocuments.indexOf(edited), 1, saved);
+	hooks.save(saved);
+	await until("the check's problem at A", () => checked()?.get(a)?.length === 1);
+	vscode.workspace.textDocuments.splice(vscode.workspace.textDocuments.indexOf(saved), 1);
+	hooks.close(saved);
 	settings.path = "";
 	fs.rmSync(dir, { recursive: true });
 });

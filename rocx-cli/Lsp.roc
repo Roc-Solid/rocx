@@ -23,13 +23,14 @@ import Value
 ##
 ## In an app whose files rocx can't lower at all (its routes, a module's name: `Build.facts!`), each
 ## open .rocx file of the app shows what keeps it from lowering instead, and nothing of the
-## compiler's: at its place when it is in that file, else named at the file's top (`unlowered`).
-## What the app's files lower with is worked out again at each change on disk the editor tells of,
-## a save or a file made, deleted or moved (`changed!`): for the app the file is in, and for every
-## app with a file open that doesn't lower yet, as the fix may be in a package's file. What `rocx
-## check` finds across the app's files (its route checks, the contract's, an API that is gone, what
-## only the server has, a value read once) is for the editor's check on save to say: rocx lsp
-## doesn't look for it.
+## compiler's: at its place when it is in that file, else named at the file's top (`unlowered`). A
+## file rocx wrote (under Generated/) shows nothing: rocx never lowers it. What the app's files
+## lower with is worked out again at each change on disk the editor tells of, a save or a file
+## made, deleted or moved, never at an edit (`changed!`): for the app the file is in, when it has a
+## file open; else (a package's file, a tree an app mounts) for every app with a file open; and for
+## every app with a file open that doesn't lower yet. What `rocx check` finds across the app's files
+## (its route checks, the contract's, an API that is gone, what only the server has, a value read
+## once) is for the editor's check on save to say: rocx lsp doesn't look for it.
 ##
 ## One loop over `Events.next!`: a message from the editor, a message from Roc's server, or one of
 ## them gone. Positions on a line with markup are found by their word (`Lowered`).
@@ -61,8 +62,8 @@ Lsp := [].{
 	Pending : { ours : I64, theirs : Value, kind : Kind, path : Str }
 
 	## What rocx knows of an app whose files lower (`Build.facts!`), by its directory: what they
-	## lower with. An app whose files don't isn't kept: what keeps them from lowering is found again
-	## at the next save.
+	## lower with, kept while one of its files is open. An app whose files don't isn't kept: what
+	## keeps them from lowering is found again at the next change on disk the editor tells of.
 	Known : { dir : Str, facts : Build.Facts }
 
 	run! : List(Str), Str => Try({}, [Exit(I32)])
@@ -326,37 +327,38 @@ Lsp := [].{
 		}
 
 	## What a change on disk does (a file saved, made, deleted or moved, at `paths`). The apps it may
-	## change find their facts again, and their open documents are lowered again with them: the apps
-	## the paths are in, and every app with a document open that doesn't lower yet, as what blocks
-	## one may be in a package's file, in no app of its own. An app with no document open forgets its
-	## facts, to find them when one opens.
+	## change find their facts again, and their open documents are lowered again with them: the app
+	## a path is in, when it has a document open; else (a package's file, a tree an app mounts) every
+	## app with a document open, as an app's facts have its packages' components and the trees it
+	## mounts; and every app with a document open that doesn't lower yet. Only a save or a file event
+	## does this, never an edit.
 	changed! : Child, List(Str), { docs : List(Doc), known : List(Known) } => { docs : List(Doc), known : List(Known) }
 	changed! = |server, paths, state| {
 		var $docs = state.docs
 		var $known = state.known
 		var $roots = []
+		var $every = Bool.False
 		for path in paths {
 			match Lsp.app_of!(path) {
-				Some(root) => {
+				Some(root) if $docs.any(|d| d.root == root) => {
 					if !$roots.contains(root) {
 						$roots = $roots.append(root)
 					}
 				}
-				None => {}
+				_ => {
+					$every = Bool.True
+				}
 			}
 		}
 		for doc in $docs {
-			if !$known.any(|f| f.dir == doc.root) and !$roots.contains(doc.root) {
+			if ($every or !$known.any(|f| f.dir == doc.root)) and !$roots.contains(doc.root) {
 				$roots = $roots.append(doc.root)
 			}
 		}
 		for root in $roots {
-			$known = $known.drop_if(|f| f.dir == root)
-			if $docs.any(|d| d.root == root) {
-				found = Lsp.facts!($known, root)
-				$known = found.known
-				$docs = Lsp.relowered!(server, $docs, root, found.facts)
-			}
+			found = Lsp.facts!($known.drop_if(|f| f.dir == root), root)
+			$known = found.known
+			$docs = Lsp.relowered!(server, $docs, root, found.facts)
 		}
 		{ docs: $docs, known: $known }
 	}
@@ -376,6 +378,11 @@ Lsp := [].{
 	lower! : Child, Try(Build.Facts, [Problem(Problem)]), Doc => Doc
 	lower! = |server, found, doc| {
 		match found {
+			# A file rocx never builds (one it wrote), whatever the app's files say: nothing of rocx's.
+			_ if Build.never_built(doc.root, doc.path) => {
+				Lsp.publish!(doc.uri, [])
+				{ ..doc, own: [], roc: [], current: Bool.False }
+			}
 			# What keeps the app's files from lowering: at its place in this file, or named at its top.
 			Err(Problem(problem)) => {
 				own = [Lsp.unlowered(problem, doc)]

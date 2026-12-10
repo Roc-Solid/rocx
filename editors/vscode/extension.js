@@ -4,9 +4,10 @@
 // - the `rocx` task type: `rocx dev <app>` and `rocx check <app>` for each app in the workspace (a
 //   directory with routes/ in it), or any command line (`just dev`), run in a terminal of its own
 //   whose output is read (reports.js) into problems at their .rocx lines, again on each build;
-// - `rocx check <app>` on each save of a .rocx or .roc file in an app, and each one made, deleted or
-//   moved in the editor, unless its `rocx dev` task is running (which builds on save anyway): the
-//   same problems, without a terminal;
+// - `rocx check <app>` on each save of a .rocx or .roc file, each one or a folder made or moved in
+//   the editor, and anything deleted there: on the app it is in, or for a package's file the apps
+//   with a file open (`appsToCheck`); unless that app's `rocx dev` task is running (which builds on
+//   save anyway): the same problems, without a terminal;
 // - formatting a .rocx file, by `rocx fmt` on a copy of the buffer;
 // - a client of `rocx lsp` (lsp.js) for each open .rocx file: problems as you type, the type under
 //   the pointer, where a name is defined and used, and completion. rocx lsp gives the Roc rocx writes
@@ -47,7 +48,7 @@ function activate(context) {
 			resolveTask: (task) => resolveTask(task),
 		}),
 		vscode.workspace.onDidSaveTextDocument((document) => {
-			checkOnSave(document.uri);
+			if (/\.rocx?$/.test(document.uri.fsPath)) checkOnSave(document.uri);
 			saved(document);
 		}),
 		vscode.workspace.onDidCreateFiles((event) => filesChanged(event.files.map((uri) => ({ uri, type: CREATED })))),
@@ -208,34 +209,74 @@ function rocxPath(folder) {
 	return fs.existsSync(local) ? local : "rocx";
 }
 
+// Whether a path is in the workspace folder and not under what rocx writes (or node_modules).
+function ours(folder, file) {
+	const relative = path.relative(folder.uri.fsPath, file);
+	return !relative.startsWith("..") && !/(^|[\\/])(Generated|build|dist|node_modules)[\\/]/.test(relative);
+}
+
 // The app a file is in: the nearest directory above it with routes/ in it, inside its workspace
-// folder; null for a file in no app (a package's), or one rocx wrote.
+// folder; null for a file in no app (a package's), or one rocx wrote. A tree a package has for apps
+// to mount (D-167) has routes/ too: `isTree` tells it apart.
 function appOf(folder, file) {
 	const root = folder.uri.fsPath;
-	const relative = path.relative(root, file);
-	if (relative.startsWith("..") || /(^|[\\/])(Generated|build|dist|node_modules)[\\/]/.test(relative)) return null;
+	if (!ours(folder, file)) return null;
 	for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
 		if (fs.existsSync(path.join(dir, "routes"))) return path.relative(root, dir).split(path.sep).join("/") || ".";
 		if (dir === root || path.dirname(dir) === dir) return null;
 	}
 }
 
-// A .roc or .rocx file, or a folder (moved or deleted with what is in it), in the workspace folder
-// and not under what rocx writes: what rocx lsp and the check are told of when it changes.
-function watched(folder, file) {
-	const relative = path.relative(folder.uri.fsPath, file);
-	if (relative.startsWith("..") || /(^|[\\/])(Generated|build|dist|node_modules)[\\/]/.test(relative)) return false;
-	return /\.rocx?$/.test(file) || path.extname(file) === "";
+// Whether the directory `dir` (from the folder), with routes/ in it, is a package's tree, which an
+// app mounts (D-167), not an app: its parent is a package's (a main.roc whose header is `package`).
+function isTree(folder, dir) {
+	try {
+		const header = fs.readFileSync(path.join(folder.uri.fsPath, dir, "..", "main.roc"), "utf8");
+		return /^(?:\s*#.*\n)*\s*package\b/.test(header);
+	} catch {
+		return false;
+	}
 }
 
-// `rocx check <app>` for a change at `uri` (a file saved, made, deleted or moved) in an app.
+// What a file event tells of: a .roc or .rocx file, a folder (moved or made with what is in it), or
+// anything deleted (gone, so not known to have been a file), in the workspace folder and not under
+// what rocx writes. A route's folder may have a dot in its name (routes/sitemap.xml/).
+function watched(folder, change) {
+	const file = change.uri.fsPath;
+	if (!ours(folder, file)) return false;
+	if (change.type === DELETED || /\.rocx?$/.test(file)) return true;
+	try {
+		return fs.statSync(file).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
+// The apps `rocx check` runs on for a change at `file`: the app it is in; else (a package's file,
+// a tree an app mounts) every app with a file open in the editor, or the folder when it is an app.
+function appsToCheck(folder, file) {
+	const dir = appOf(folder, file);
+	if (dir !== null && !isTree(folder, dir)) return [dir];
+	const apps = new Set();
+	for (const document of vscode.workspace.textDocuments ?? []) {
+		if (!/\.rocx?$/.test(document.uri.fsPath) || vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath !== folder.uri.fsPath) continue;
+		const app = appOf(folder, document.uri.fsPath);
+		if (app !== null && !isTree(folder, app)) apps.add(app);
+	}
+	if (apps.size === 0 && fs.existsSync(path.join(folder.uri.fsPath, "routes"))) apps.add(".");
+	return [...apps];
+}
+
+// `rocx check <app>` for a change at `uri` (a file saved, made, deleted or moved), for each app
+// `appsToCheck` names.
 function checkOnSave(uri) {
-	const file = uri.fsPath;
-	if (!(/\.rocx?$/.test(file) || path.extname(file) === "") || !vscode.workspace.isTrusted) return;
+	if (!vscode.workspace.isTrusted) return;
 	const folder = vscode.workspace.getWorkspaceFolder(uri);
 	if (!folder || vscode.workspace.getConfiguration("rocx", folder.uri).get("checkOnSave") === false) return;
-	const dir = appOf(folder, file);
-	if (dir === null) return;
+	for (const dir of appsToCheck(folder, uri.fsPath)) check(folder, dir);
+}
+
+function check(folder, dir) {
 	const dev = [...running].some(
 		(run) => run.folder.uri.fsPath === folder.uri.fsPath && !run.definition.command && !run.definition.check && path.normalize(run.definition.dir) === path.normalize(dir),
 	);
@@ -351,7 +392,7 @@ function tell(document, method, params) {
 // package's), which can change what an app's .rocx files lower with, or what keeps them from it.
 function saved(document) {
 	const folder = vscode.workspace.getWorkspaceFolder(document.uri);
-	const roc = folder && document.uri.fsPath.endsWith(".roc") && watched(folder, document.uri.fsPath);
+	const roc = folder && document.uri.fsPath.endsWith(".roc") && ours(folder, document.uri.fsPath);
 	if (document.languageId !== "rocx" && !roc) return;
 	const client = clients.get(folder?.uri.fsPath);
 	if (client && !client.dead) client.notify("textDocument/didSave", { textDocument: { uri: document.uri.toString() } });
@@ -362,27 +403,23 @@ const CREATED = 1;
 const DELETED = 3;
 
 // Files made, deleted or renamed in the editor (a route file moved where a problem says): told to
-// the folder's rocx lsp as files changed on disk, and the app each is in checked, as on a save.
+// the folder's rocx lsp as files changed on disk, and checked as on a save (`checkOnSave`).
 function filesChanged(changes) {
 	const byFolder = new Map();
 	for (const change of changes) {
 		const folder = vscode.workspace.getWorkspaceFolder(change.uri);
-		if (!folder || !watched(folder, change.uri.fsPath)) continue;
-		if (!byFolder.has(folder.uri.fsPath)) byFolder.set(folder.uri.fsPath, []);
-		byFolder.get(folder.uri.fsPath).push(change);
+		if (!folder || !watched(folder, change)) continue;
+		if (!byFolder.has(folder.uri.fsPath)) byFolder.set(folder.uri.fsPath, { folder, changes: [] });
+		byFolder.get(folder.uri.fsPath).changes.push(change);
 	}
-	for (const [key, list] of byFolder) {
+	for (const [key, { folder, changes: told }] of byFolder) {
 		const client = clients.get(key);
-		if (client && !client.dead) client.notify("workspace/didChangeWatchedFiles", { changes: list.map(({ uri, type }) => ({ uri: uri.toString(), type })) });
+		if (client && !client.dead) client.notify("workspace/didChangeWatchedFiles", { changes: told.map(({ uri, type }) => ({ uri: uri.toString(), type })) });
+		if (!vscode.workspace.isTrusted || vscode.workspace.getConfiguration("rocx", folder.uri).get("checkOnSave") === false) continue;
+		// Each app once, a rename's two paths in one app checked together.
+		const apps = new Set(told.flatMap(({ uri }) => appsToCheck(folder, uri.fsPath)));
+		for (const dir of apps) check(folder, dir);
 	}
-	// Each app once, a rename's two paths in one app checked together.
-	const apps = new Map();
-	for (const { uri } of changes) {
-		const folder = vscode.workspace.getWorkspaceFolder(uri);
-		const dir = folder ? appOf(folder, uri.fsPath) : null;
-		if (dir !== null && watched(folder, uri.fsPath)) apps.set(`${folder.uri.fsPath}\0${dir}`, uri);
-	}
-	for (const uri of apps.values()) checkOnSave(uri);
 }
 
 async function ask(document, method, position, more = {}) {
@@ -524,15 +561,22 @@ class Run {
 		this.publishing = null;
 		const cwd = this.folder.uri.fsPath;
 		const byFile = new Map();
-		// At a .rocx file open in the editor, a check on save leaves to rocx lsp what it shows there,
-		// from the buffer as it is typed: the compiler's reports, and rocx's own problems it has (the
-		// same message). The rest, what rocx check finds across the app's files (its routes, a removed
-		// API, what only the server has), the check shows there too.
+		// A check on save reads the files on disk: at a file open with edits not saved, what it says
+		// is of another text, so it is left out (the file's save checks again). At an app's .rocx file
+		// open in the editor, it leaves to rocx lsp what that shows there, from the buffer as it is
+		// typed: the compiler's reports (rocx lsp lowers the server's copy; a report only the browser's
+		// copy has is left out too), and rocx's own problems it has (the same message). The rest, what
+		// rocx check finds across the app's files (its routes, a removed API, what only the server
+		// has), the check shows there too, and all it says at a file rocx lsp doesn't lower (a
+		// package's component, one rocx wrote).
 		const lsp = clients.get(cwd);
-		const live = this.onSave && lsp && !lsp.dead ? new Set((vscode.workspace.textDocuments ?? []).filter((d) => d.languageId === "rocx").map((d) => d.uri.fsPath)) : new Set();
+		const documents = this.onSave ? (vscode.workspace.textDocuments ?? []).filter((d) => vscode.workspace.getWorkspaceFolder(d.uri)?.uri.fsPath === cwd) : [];
+		const unsaved = new Set(documents.filter((d) => d.isDirty).map((d) => d.uri.fsPath));
+		const live = lsp && !lsp.dead ? new Set(documents.filter((d) => d.languageId === "rocx" && appOf(this.folder, d.uri.fsPath) !== null).map((d) => d.uri.fsPath)) : new Set();
 		const shownByLsp = (file, message) => (lspProblems?.get(vscode.Uri.file(file)) ?? []).some((d) => d.message === message);
 		for (const problem of this.reports.list()) {
 			const file = path.resolve(cwd, problem.file);
+			if (unsaved.has(file)) continue;
 			if (live.has(file) && (problem.from === "roc" || shownByLsp(file, problem.message))) continue;
 			const line = Math.max(0, problem.line - 1);
 			const column = Math.max(0, problem.column - 1);

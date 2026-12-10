@@ -229,13 +229,13 @@ test("rocx lsp: what keeps an app's files from lowering (a page and an endpoint 
 		await until(() => own().length === 0, 30, "the problem to go from the page open before");
 		assert.deepEqual(own(other), []);
 
-		// A save while no page of the app is open isn't missed: the page opened after says it.
+		// A change while no page of the app is open isn't missed, even one the editor doesn't see: the
+		// app's facts went with its last page, and the page opened after finds them again.
 		lsp.send({ method: "textDocument/didClose", params: { textDocument: { uri: page } } });
 		lsp.send({ method: "textDocument/didClose", params: { textDocument: { uri: other } } });
 		move(moved, clashing, false);
-		lsp.send({ method: "textDocument/didSave", params: { textDocument: { uri: uriOf(clashing) } } });
 		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: page, languageId: "rocx", version: 2, text } } });
-		await until(() => own().length > 0, 30, "the problem, saved while nothing was open");
+		await until(() => own().length > 0, 30, "the problem, made while nothing was open");
 		move(clashing, moved, true);
 		await until(() => own().length === 0, 30, "the problem to go again");
 
@@ -258,7 +258,38 @@ test("rocx lsp: what keeps an app's files from lowering (a page and an endpoint 
 	}
 });
 
-test("rocx lsp: a fix saved in a package the app mounts a tree of unblocks the app's pages open (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
+test("rocx lsp: a file rocx wrote, opened while the app's files don't lower, gets nothing of rocx's: it is never lowered (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
+	buildHost();
+	const app = realpathSync(mkdtempSync(join(tmpdir(), "rocx-lsp-")));
+	const write = (path, content) => {
+		mkdirSync(dirname(join(app, path)), { recursive: true });
+		writeFileSync(join(app, path), content);
+	};
+	write("main.roc", `app [program] { pf: platform "${relative(app, join(root, "server", "platform", "main.roc"))}" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n`);
+	const text = "import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n";
+	write("routes/lists/+page.rocx", text);
+	write("routes/lists/+server.roc", "import pf.Server\nimport pf.Endpoint\n\nget! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)\nget! = |_| Ok(\"[]\")\n");
+	const page = pathToFileURL(join(app, "routes", "lists", "+page.rocx")).href;
+	const written = pathToFileURL(join(app, "Generated", "Copy.rocx")).href;
+	const lsp = server(app);
+	try {
+		await lsp.request("initialize", { processId: null, rootUri: null, capabilities: {} });
+		lsp.send({ method: "initialized", params: {} });
+		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: page, languageId: "rocx", version: 1, text } } });
+		await until(() => (lsp.problems.get(page) ?? []).length > 0, 30, "the clash, named at the page");
+		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: written, languageId: "rocx", version: 1, text } } });
+		await until(() => lsp.problems.has(written), 30, "what rocx lsp says of the file rocx wrote");
+		assert.deepEqual(lsp.problems.get(written), []);
+		await lsp.request("shutdown", null);
+		lsp.send({ method: "exit" });
+		assert.equal(await lsp.ended, 0, lsp.said());
+	} finally {
+		lsp.child.kill();
+		rmSync(app, { recursive: true, force: true });
+	}
+});
+
+test("rocx lsp: a change in a package reaches the app's pages open: a fix saved in the tree it mounts unblocks them, and a tree or a component that blocks it is named (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
 	buildHost();
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "rocx-lsp-")));
 	const write = (path, content) => {
@@ -288,6 +319,22 @@ test("rocx lsp: a fix saved in a package the app mounts a tree of unblocks the a
 		write("packages/hello/Hello/routes/+layout.rocx", "import pf.Html\n\nview! = |{ children, .. }|\n\t<html><body>{...children}</body></html>\n");
 		lsp.send({ method: "textDocument/didSave", params: { textDocument: { uri: pathToFileURL(layout).href } } });
 		await until(() => own().length === 0, 30, "the page unblocked");
+
+		// The other way, in an app whose files lower: the tree's layout deleted in the package (in no
+		// app with a page open) blocks the app again.
+		rmSync(layout);
+		lsp.send({ method: "workspace/didChangeWatchedFiles", params: { changes: [{ uri: pathToFileURL(layout).href, type: 3 }] } });
+		await until(() => own().length > 0, 30, "the tree's problem, its layout deleted");
+		write("packages/hello/Hello/routes/+layout.rocx", "import pf.Html\n\nview! = |{ children, .. }|\n\t<html><body>{...children}</body></html>\n");
+		lsp.send({ method: "workspace/didChangeWatchedFiles", params: { changes: [{ uri: pathToFileURL(layout).href, type: 1 }] } });
+		await until(() => own().length === 0, 30, "the page unblocked again");
+
+		// A component made in the package, in no app at all: the app's facts have its components.
+		const lazy = join(base, "packages", "hello", "components", "Lazy.rocx");
+		write("packages/hello/components/Lazy.rocx", "import pf.Html\n\nview! = |_| <p>Later</p>\n");
+		lsp.send({ method: "workspace/didChangeWatchedFiles", params: { changes: [{ uri: pathToFileURL(lazy).href, type: 1 }] } });
+		await until(() => own().length > 0, 30, "the component's problem");
+		assert.match(own()[0].message, /^\.\.\/packages\/hello\/components\/Lazy\.rocx: a module can't be named Lazy/);
 		await lsp.request("shutdown", null);
 		lsp.send({ method: "exit" });
 		assert.equal(await lsp.ended, 0, lsp.said());
