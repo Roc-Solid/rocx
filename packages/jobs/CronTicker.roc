@@ -1,4 +1,5 @@
 import pf.Db
+import pf.Env
 import pf.Live
 import pf.Log
 import pf.Time
@@ -12,10 +13,15 @@ import Registry
 ## schedule and the second it was due (`unique_key`), so a restart in that second, or another
 ## server, never queues it twice while the first is pending. It is tried as many times as its kind
 ## says.
+##
+## Under `--test` (`rocx test`, `Env.test!`) it ends at once, and no schedule comes round: a test
+## does the same whenever it runs, and a schedule's job never calls another server because a test
+## ran past its minute. A test that wants a schedule's job queues it itself (`Cron.trigger!(name)`,
+## `Job.enqueue!`), and the workers run it as they run any other.
 CronTicker := [].{
 	run! : List({ name : Str, schedule : Str, job : Str, input : Str }) => {}
 	run! = |crons| {
-		if !Db.connected!() {
+		if !Db.connected!() or Env.test!() {
 			return {}
 		}
 		now = Time.now_millis!()

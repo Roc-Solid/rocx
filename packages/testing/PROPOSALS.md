@@ -89,8 +89,9 @@ pub extern "C" fn roc_host_now_millis() -> u64 {
 ```
 
 `--test-clock <ms>` starts it frozen; `POST /__rocx/test/clock` sets it (`{ at }`), moves it
-(`{ advance }`) or lets it go (`{ real: true }`). The cron ticker wakes when it moves, so a schedule
-whose time has come queues its job. The browser's clock (`Date.now` in the runtime) is the
+(`{ advance }`) or lets it go (`{ real: true }`). No schedule comes round under `--test` (the jobs
+package's ticker doesn't run there), so a moved clock queues no schedule's job: a test queues it by
+name (`Cron.trigger!`, §6). The browser's clock (`Date.now` in the runtime) is the
 browser's: a browser test sets it with DevTools' `Emulation.setVirtualTimePolicy`.
 
 ```js

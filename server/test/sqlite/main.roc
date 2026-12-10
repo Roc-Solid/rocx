@@ -5,7 +5,8 @@
 ## boolean, one declared json, a real, a null); transactions, and a script that fails; writes taking
 ## turns, and reads going on beside one; what is notified, heard once its transaction commits; a
 ## plugin's migrations for SQLite alone; an actor's state, kept; jobs (queued in a transaction or
-## not, tried again, keyed, cancelled, moved, cut off past their time limit), cron, and the jobs console's data;
+## not, tried again, keyed, cancelled, moved, cut off past their time limit), cron (and none under
+## `--test`, where a schedule's job is queued by its name), and the jobs console's data;
 ## transactions inside transactions (D-076), as `server/test/nested-checks.mjs` asks them.
 app [program] { admin: "../../../packages/admin/main.roc", jobs: "../../../packages/jobs/main.roc", pf: platform "../../platform/main.roc" }
 
@@ -607,6 +608,14 @@ route! = |request, context| {
 			logged = Db.all!("select kind, said from job_log where kind <> 'tick' order by id", [])
 			lines(logged, |row| "${row.kind} ${row.said}")
 		}
+		# A schedule's job queued now, by the schedule's name (`Cron.trigger!`): how a test runs one
+		# under `--test`, where no schedule comes round.
+		(Post, "/jobs/trigger") =>
+			match Cron.trigger!(param(query, "name")) {
+				Ok({}) => text(200, "queued")
+				Err(NotFound) => text(404, "no such schedule")
+				Err(JobErr(why)) => text(500, why)
+			}
 		(Get, "/jobs/ticks") => {
 			ticks : Try(List({ n : I64 }), [DbErr(Str), BadRow(Str)])
 			ticks = Db.all!("select count(*) as n from job_log where kind = 'tick'", [])

@@ -308,6 +308,9 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 - Inside a test, check with inline `expect`s. Their conditions are pure and can't use `?`: bind
   first (`page = Test.fetch!("/", {})?`, then `expect page.status == 200`). An `Err` returned fails
   the test too. The tests share one database, in the order rocx finds them.
+- No schedule (packages/jobs' `crons`) comes round under `rocx test`. A test that wants a schedule's
+  job queues it itself, `Cron.trigger!("nightly 0 3 * * *")` (its job's name, then its schedule)
+  or `Job.enqueue!(Jobs.nightly, {}, {})`, and the server's workers run it.
 - Keep in Node (packages/testing) only what needs a real browser, a stream read as it comes, or
   the server started differently.
 

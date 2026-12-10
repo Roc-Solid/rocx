@@ -88,7 +88,8 @@ Job := [].{
 
 	## The jobs plugin: the queue's table (`jobs/0001_jobs`), the workers (`jobs.worker`, with a
 	## database and a kind to run: the app's, and those other plugins bring, `Job.adopt!`), the
-	## schedules' loop (`jobs.schedules`, with one) and the sweep (`jobs.sweep`, with a database:
+	## schedules' loop (`jobs.schedules`, with one, and not under `--test`: a test queues a schedule's
+	## job itself, `Cron.trigger!`, `CronTicker`) and the sweep (`jobs.sweep`, with a database:
 	## `JobSweeper`), the call a job runs in (`jobs.run`), and at start what the jobs console reads kept
 	## (the kinds, the schedules, how long finished jobs stay: `kinds!`, `Cron.schedules!`, `keeps!`),
 	## every schedule checked (a bad one, or one naming a job the plugin doesn't run, stops the

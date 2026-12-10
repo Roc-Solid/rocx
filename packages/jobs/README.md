@@ -48,6 +48,12 @@ It reads no variables of its own: the queue is in the app's database. It adds no
 app's. It adds the table `rocx_jobs` (migration `jobs/0001_jobs`, and `jobs/0002_trace`: the trace each
 job was queued in), the workers, the schedules' loop and the sweep, and under `--dev` or `--debug` `POST /__rocx/jobs/wake` (for packages/testing).
 
+Under `rocx test` (a server started with `--test`, D-218) no schedule comes round: a test does the
+same whenever it runs, and a scheduled job that calls another server never calls it because a test
+ran past its minute. A test that wants a schedule's job queues it itself, by the schedule's name
+(`Cron.trigger!("nightly 0 3 * * *")`: its job's name, then its schedule) or as any job
+(`Job.enqueue!(Jobs.nightly, {}, {})`), and the workers run it as they run any other.
+
 A job is part of the trace of the request (or the job) that queued it (D-199): `enqueue!` keeps
 the current span (`Trace.current!`), and the worker runs the job in a span of that trace,
 `job <kind>` (with `job.kind`, `job.id` and `job.attempt`; an error if it failed), what the job

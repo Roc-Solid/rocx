@@ -235,6 +235,11 @@ view! = |_|
 				The tests share the server and its database, in the order rocx found them. What needs a real browser,
 				a stream read as it comes, or the server started another way stays in Node (below).
 			</li>
+			<li>
+				No <a href={"${Paths.ecosystem_jobs}#cron"}>schedule</a> comes round under <code>rocx test</code>, so a
+				test never depends on the minute it ran in. One that wants a schedule's job queues it itself
+				(<code>Cron.trigger!(name)</code>, or <code>Job.enqueue!</code>), and the server's workers run it.
+			</li>
 		</ul>
 
 		<Heading id="node">From Node</Heading>

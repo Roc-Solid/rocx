@@ -9,8 +9,9 @@
 // the one before) while reads go on beside one; what is notified is heard once its transaction
 // commits, and never if it rolls back or crashes; the platform's tables and a plugin's for SQLite
 // alone are made, once; an actor's state is kept across a restart; a plugin that needs Postgres is
-// refused; the jobs plugin's finished jobs are swept as they age; transactions inside transactions
-// are savepoints (D-076, nested-checks.mjs), on Turso in WAL mode too.
+// refused; the jobs plugin's finished jobs are swept as they age, and its schedules don't come
+// round under `--test`; transactions inside transactions are savepoints (D-076,
+// nested-checks.mjs), on Turso in WAL mode too.
 //
 // Needs the toolchain (`just setup`: Roc, and Rust for the host); no database server.
 import { describe, test, before, after } from "node:test";
@@ -423,6 +424,21 @@ function suite({ engine, name, tag, run, server, home }) {
 		const before = Number(await server().text("/jobs/ticks"));
 		await until(async () => Number(await server().text("/jobs/ticks")) >= before + 2, 4000);
 		assert.match(await server().text("/jobs/counts"), /^tick done \d+$/m);
+	});
+
+	test("cron: under --test (rocx test) no schedule comes round; a job a test queues still runs, a schedule's too", { skip }, async () => {
+		const tested = await run(["--test"], { cwd: join(home(), "tested") });
+		try {
+			assert.equal(await tested.post("/jobs/note?said=by-a-test"), "queued");
+			await until(async () => /^note by-a-test$/m.test(await tested.text("/jobs/log")));
+			// The schedule, each second, would have come round at least twice by now.
+			await new Promise((resolve) => setTimeout(resolve, 2100));
+			assert.equal(await tested.text("/jobs/list?kind=tick"), "", "no tick was queued");
+			assert.equal(await tested.post("/jobs/trigger?name=tick%20*%20*%20*%20*%20*%20*"), "queued");
+			await until(async () => Number(await tested.text("/jobs/ticks")) === 1);
+		} finally {
+			await tested.stop();
+		}
 	});
 
 	test(`the jobs console's data says the queue and the last hour, with no problem, and names ${name}`, { skip }, async () => {

@@ -75,10 +75,10 @@ view! = |_|
 				The plugin adds the queue's table, <code>rocx_jobs</code> (migration <code>jobs/0001_jobs</code>, and
 				<code>jobs/0002_trace</code> for its <code>trace</code> column, applied after the platform's migrations
 				and before your app's); the workers (loops named
-				<code>jobs.worker</code>), the schedules' loop (<code>jobs.schedules</code>, when there is a schedule)
-				and the sweep (<code>jobs.sweep</code>), each ending at once without a database (a worker also without
-				a kind to run); and a call, <code>jobs.run</code>, in which each job runs, isolated
-				(<code>Plugin.isolated!</code>). At start it keeps the kinds and schedules (for
+				<code>jobs.worker</code>), the schedules' loop (<code>jobs.schedules</code>, when there is a schedule,
+				and not under <code>--test</code>) and the sweep (<code>jobs.sweep</code>), each ending at once without
+				a database (a worker also without a kind to run); and a call, <code>jobs.run</code>, in which each job
+				runs, isolated (<code>Plugin.isolated!</code>). At start it keeps the kinds and schedules (for
 				<code>Job.kinds!</code>, <code>Cron.schedules!</code> and the jobs console), checks every schedule (and a
 				<code>sweep_ms</code> of 0) and stops the server saying why if one is wrong, and queues again the jobs
 				a stop cut short. Under <code>--dev</code> or <code>--debug</code> it answers
@@ -148,6 +148,13 @@ view! = |_|
 				a failed run is retried like any job, as many times as its kind says. The loop
 				(<code>CronTicker.roc</code>), the parser and the clock are Roc. A schedule the parser can't read, or
 				whose job the plugin doesn't run, stops the server at start, saying why.
+			</p>
+			<p>
+				Under <code>rocx test</code> (a server started with <code>--test</code>) no schedule comes round: a test
+				does the same whenever it runs, and a scheduled job that calls another server never calls it because a
+				test ran past its minute. A test that wants a schedule's job queues it itself, by the schedule's name
+				(<code>{"Cron.trigger!(\"nightly 0 3 * * *\")"}</code>: its job's name, then its schedule) or as any job
+				(<code>{"Job.enqueue!(nightly, {}, {})"}</code>), and the workers run it.
 			</p>
 
 			<Heading id="options">Attempts, time limits and keys</Heading>
@@ -328,9 +335,10 @@ view! = |_|
 					fail jobs a few times and for good, crash them, and cut them off at their time limit (on Postgres,
 					SQLite, a socket, another server, and in Roc looping forever without waiting), checking nothing is
 					left held. They queue, cancel and move jobs by key, list them, use the jobs console's handlers behind a
-					guard, leave alone a job another app queued, and run a schedule every second. They run the plugin on
-					Postgres and on SQLite, and the sweep on rows they age past a short keep. A job's run is checked to be
-					in the trace of the request that queued it, with what it does inside it.
+					guard, leave alone a job another app queued, and run a schedule every second (and none under
+					<code>--test</code>, where its job is queued by name). They run the plugin on Postgres and on SQLite,
+					and the sweep on rows they age past a short keep. A job's run is checked to be in the trace of the
+					request that queued it, with what it does inside it.
 					<code>roc test packages/jobs/main.roc</code> runs the package's <code>expect</code>s: the cron parser,
 					the backoff, the sweep's cutoff.
 				</p>
