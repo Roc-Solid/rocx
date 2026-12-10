@@ -16645,7 +16645,8 @@ and runs `rocx new` and `rocx generate`.
   (`holes/if`). Beside it: `<case>.roc` (the server's copy) or `<case>.error`
   (`file:line:column: reason`); `<case>.client.roc`, the browser's copy, where it differs;
   `<case>.module.json`, what else the transpiler says of the file (its `<NoHydration>`s, styles,
-  stories, warnings, props read once, arms' names handed to props), where it says anything; and
+  stories, warnings, props read once, arms' names handed to props: every field of
+  `Transpile.Module` but its code), where it says anything; and
   `<case>.retired`, what Retired.roc's rules say of it, where they say anything. A case's options
   (`dev`, `release`, `views`, `contexts`) are its `<case>.options.json`, written by hand.
 - Every case's copies also keep what holds of every file rocx writes: no more lines than the case
@@ -16669,9 +16670,19 @@ to a row's template: the skeleton's, kept, or either), a function child or a row
 `render_items` writes them in one place. `read_attributes`' if-chain became a table of attribute
 families (`Family`): `family_of` says which a name is, `unhydrated` what a `<NoHydration>` refuses,
 `refusal` what each refuses as it is written, before its value is read, and `attribute` what it makes
-of its value; components' props are read beside it. The corpus didn't change but for one case, on
-purpose: a row's `<input>` was written whole when a class named `type` or `value`, or code that
-mentions one, read as that attribute (rows/value-at-risk).
+of its value; components' props are read beside it (`read_component_prop`). The corpus didn't
+change but for one case, on purpose: a row's `<input>` was written whole when a class named `type`
+or `value`, or code that mentions one, read as that attribute (rows/value-at-risk).
+
+**Then, what a review found.** `??=` leaves an element's attribute out while its string is empty,
+but rocx took it anywhere, a bug older than this work that the corpus had recorded as meant:
+`class:on??={a}` wrote an attribute named `class:on`, `style:color??={c}` one named `style:color`,
+and `key??={k}` and a component's `label??={x}` dropped the `??`. The table refuses each now, as it
+refused `??=` on a handler, and says what to write. A match arm's and a `.map` row's names are the
+ones read through their getters as their code is read (`read_prop` notes each in `St.read`), where
+they were looked for in the Roc rocx had written; a row per position's index, a value, in the row's
+own code. Every refusal the transpiler raises has a case, and test/images' app has keyed rows of
+`enhanced:src` photos, which its test runs in both engines.
 
 **Tested.** `just corpus`: 232 cases (148 refused) and the two apps as recorded, twice over, the
 apps from fresh copies each time. Every test/transpile.test.mjs input checked as a case, by a log
@@ -16679,7 +16690,9 @@ of its `rocx internal` calls against the corpus's: what isn't one is a rename, a
 id, or the remap tests' own. Each `.error` read for being refused for the reason its case names. The
 typed parts: every case and both apps as recorded before them but rows/value-at-risk, seven
 refusals on the paths they moved added first and recorded by the transpiler before them; their
-expects (rendering, a row's marks, `value_at_risk`, the table).
+expects (rendering, a row's marks, `value_at_risk`, the table). After the review, 265 cases (181
+refused) as recorded: its fixes changed only the cases of what they refuse and the order of one
+case's facts; test/images.test.mjs in Chromium and in Gecko.
 
 **Reversible.** Yes.
 
