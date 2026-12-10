@@ -1,0 +1,1 @@
+attributes/key-optional-refused.rocx:2:34: key is never left out: write key={…}

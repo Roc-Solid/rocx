@@ -1,1 +1,1 @@
-components/optional-alone-refused.rocx:3:10: label= needs "a value" or {an expression}: unquoted values aren't allowed
+components/optional-alone-refused.rocx:3:10: label is a prop of <Row>, passed as it is: write label={…} (??= leaves an element's attribute out while its string is empty)

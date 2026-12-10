@@ -1,3 +1,3 @@
-# A prop written ??= with nothing after it has a value with no quotes, which is refused.
+# A prop is passed as it is, so ??= is refused before what follows it is read.
 import Row
 x = <Row label??= />

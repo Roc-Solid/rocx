@@ -1,0 +1,3 @@
+# A prop is passed as it is: ??= is an element's attribute's, left out while its string is empty.
+import Row
+x = <Row label??={label} />

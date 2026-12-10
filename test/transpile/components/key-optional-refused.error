@@ -1,0 +1,1 @@
+components/key-optional-refused.rocx:3:35: key is never left out: write key={…}

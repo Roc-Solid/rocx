@@ -2839,6 +2839,10 @@ Transpile := [].{
 					if !Transpile.is_prop_name(name) {
 						return Err(oops("a component's props are Roc field names: ${name}"))
 					}
+					# `??=` leaves an element's attribute out while its string is empty; a prop is passed as it is.
+					if optional {
+						return Err(oops(if (name == "key") "key is never left out: write key={…}" else "${name} is a prop of <${tag}>, passed as it is: write ${name}={…} (??= leaves an element's attribute out while its string is empty)"))
+					}
 					# `key` on a component is a `.map` row's key (D-071), when the component is the row's root:
 					# rocx's, never a prop (on a list that doesn't change, it says nothing). On a component that
 					# is no row's root, it is refused (`transpile_module`, D-169).
@@ -2849,9 +2853,6 @@ Transpile := [].{
 						# Passed over: the row's key is read where its rows are (`read_rows`).
 						$st = { ..$st, pos: Getters.matching(src, eq + 1) + 1, keyed: $st.keyed.append({ tag, at: at_pos, key_at: name_start }) }
 					} else {
-						if optional and form == Quoted {
-							return Err(oops("${name}??= needs {a Str}; a static value is always there"))
-						}
 						# Where a prop read in its value goes (D-039): a getter's code is a computation (and so is a
 						# pure component's call, `framed`); a platform's component's value is what is around it. A
 						# lambda given as an effect's prop (`pick!={|id| …}`) is an effect's.
@@ -3011,9 +3012,6 @@ Transpile := [].{
 	refusal : Family, Written -> [Some(Str), None]
 	refusal = |family, w| {
 		name = w.name
-		# A value that is always there, given as one that may be left out (a `??=` has its `=`, so it is
-		# never alone).
-		static_optional = if (w.optional and w.form == Quoted) Some("${name}??= needs {a Str}; a static value is always there") else None
 		match family {
 			Handler(_) =>
 				if w.optional {
@@ -3056,17 +3054,19 @@ Transpile := [].{
 				} else {
 					None
 				}
+			# `??=` leaves an attribute out while its string is empty: a key, a class and a style's property
+			# are none, and each says what to write.
 			Key =>
-				if static_optional != None {
-					static_optional
+				if w.optional {
+					Some("key is never left out: write key={…}")
 				} else if w.form == Alone {
 					Some("key needs {a Str}: write key={…}")
 				} else {
 					None
 				}
 			Class =>
-				if static_optional != None {
-					static_optional
+				if w.optional {
+					Some("${name} takes {a Bool}: write ${name}={…}, which has the class while it is true")
 				} else {
 					match w.form {
 						Alone => Some("${name} needs {a Bool}: write ${name}={…}")
@@ -3075,8 +3075,8 @@ Transpile := [].{
 					}
 				}
 			Style =>
-				if static_optional != None {
-					static_optional
+				if w.optional {
+					Some("${name} is left out while its value is empty already: write ${name}={…}")
 				} else {
 					match w.form {
 						Alone => Some("${name} needs {a value}: write ${name}={…}")
@@ -3085,11 +3085,13 @@ Transpile := [].{
 					}
 				}
 			# `on:click={…}` is a component's Roc handler; `onclick="…"` would be a script in an attribute.
+			# A `??=` given a string is a value that is always there, given as one that may be left out (a
+			# `??=` has its `=`, so it is never alone).
 			Plain =>
 				if Transpile.caseless_at(name.to_utf8(), "on", 0) {
 					Some("inline event handlers (${name}) aren't allowed: in a component, write on:${Text.lower(Text.cut(name.to_utf8(), 2, name.to_utf8().len()))}={…}")
-				} else if static_optional != None {
-					static_optional
+				} else if w.optional and w.form == Quoted {
+					Some("${name}??= needs {a Str}; a static value is always there")
 				} else if w.form == Alone and Transpile.spelled_out(name) {
 					Some("${name} takes its state spelled out, never on its own: write ${name}=\"true\" (D-180)")
 				} else {
@@ -3143,15 +3145,13 @@ Transpile := [].{
 				}
 			Class =>
 				match given {
-					Braced(b) => Ok([if (w.optional) Optional({ name, code: b.code, computed: b.computed }) else Class({ name: name.drop_prefix("class:"), code: b.code, computed: b.computed })])
+					Braced(b) => Ok([Class({ name: name.drop_prefix("class:"), code: b.code, computed: b.computed })])
 					Alone | Quoted(_) => gone
 				}
 			Style =>
 				match given {
 					Braced(b) =>
-						if w.optional {
-							Ok([Optional({ name, code: b.code, computed: b.computed })])
-						} else if Transpile.is_style_property(name) {
+						if Transpile.is_style_property(name) {
 							Ok([Style({ name: name.drop_prefix("style:"), code: b.code, computed: b.computed })])
 						} else {
 							Err(Transpile.style_name_refused(name))
@@ -4457,7 +4457,8 @@ expect Transpile.is_handler_part(Attr(Handler({ event: "keydown", takes: "Escape
 # key is read once, as the row is made, though it reads what changes (D-071). An attribute alone is
 # there as a Bool, but one that takes its state spelled out can't be.
 expect Transpile.refusal(Class, { name: "class:on", tag: "p", optional: Bool.False, form: Quoted, pairs: Bool.False, row_key: Bool.False }) == Some("class:on needs {a Bool}")
-expect Transpile.attribute(Class, { name: "class:on", tag: "p", optional: Bool.True, form: Braced, pairs: Bool.False, row_key: Bool.False }, Braced({ code: "x!()", written: "x!()", computed: Bool.True })) == Ok([Optional({ name: "class:on", code: "x!()", computed: Bool.True })])
+expect Transpile.refusal(Class, { name: "class:on", tag: "p", optional: Bool.True, form: Braced, pairs: Bool.False, row_key: Bool.False }) == Some("class:on takes {a Bool}: write class:on={…}, which has the class while it is true")
+expect Transpile.refusal(Key, { name: "key", tag: "li", optional: Bool.True, form: Braced, pairs: Bool.False, row_key: Bool.True }) == Some("key is never left out: write key={…}")
 expect Transpile.attribute(Key, { name: "key", tag: "li", optional: Bool.False, form: Braced, pairs: Bool.False, row_key: Bool.True }, Braced({ code: "x!().id", written: "x.id", computed: Bool.True })) == Ok([Key({ code: "x!().id", computed: Bool.False })])
 expect Transpile.attribute(Plain, { name: "hidden", tag: "p", optional: Bool.False, form: Alone, pairs: Bool.False, row_key: Bool.False }, Alone) == Ok([Static({ name: "hidden", code: "Bool.True" })])
 expect Transpile.refusal(Plain, { name: "aria-hidden", tag: "p", optional: Bool.False, form: Alone, pairs: Bool.False, row_key: Bool.False }) == Some("aria-hidden takes its state spelled out, never on its own: write aria-hidden=\"true\" (D-180)")

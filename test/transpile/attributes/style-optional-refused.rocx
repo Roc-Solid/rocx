@@ -1,0 +1,3 @@
+# A style's property is left out while its value is empty already: ??= would set an attribute named
+# style:color instead.
+x = <p style:color??={c}></p>

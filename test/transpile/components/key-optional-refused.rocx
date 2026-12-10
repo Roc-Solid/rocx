@@ -1,0 +1,3 @@
+# A row's key is never left out, on a component as on an element.
+import Row
+x = <ul>{...items.map(|item| <Row key??={item.id} label={item.name} />)}</ul>

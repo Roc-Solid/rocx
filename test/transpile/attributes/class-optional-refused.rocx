@@ -1,0 +1,3 @@
+# A class is there while a Bool is true: ??=, which leaves an attribute out while its string is
+# empty, would set an attribute named class:on instead.
+x = <p class:on??={on}></p>

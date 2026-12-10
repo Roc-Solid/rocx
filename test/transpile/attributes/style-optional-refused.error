@@ -1,0 +1,1 @@
+attributes/style-optional-refused.rocx:3:8: style:color is left out while its value is empty already: write style:color={…}
