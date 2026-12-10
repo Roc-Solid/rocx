@@ -184,9 +184,9 @@ view! = |_|
 				address end then, as an address given up may be someone else's later. A new identity is the user
 				with its address, so a mailed link and Google with the same verified address are one person, or
 				else a new user, whose id is a <a href={"${Paths.ecosystem_crypto}#modules"}>version 7 UUID</a>:
-				text of 36 characters that sorts by when it was made. A new identity with no verified address is
-				<code>NoAddress</code>, for you to refuse. Each user is a row of <code>auth_users</code>: the id, the
-				address as it is now, when they were made, when they last signed in, and when they were last seen.
+				text of 36 characters that sorts by when it was made. Each user is a row of <code>auth_users</code>:
+				the id, the address as it is now, when they were made, when they last signed in, and when they were
+				last seen.
 			</p>
 			<p>
 				<code>user_for!</code> is part of the sign-in's transaction, so a user it makes stays whether
@@ -195,13 +195,18 @@ view! = |_|
 				invitation to their address, an admin letting them in ahead, a test account your own link signs in
 				as with <code>Auth.sign_in!</code>) is <code>{"Auth.user_with_address!(email)"}</code>, made if there
 				is none; their first sign-in finds them. An app with ids of its own from before keeps them: a
-				returning identity whose user has no row gets one, with that id and the identity's address. With no
-				address, or one another user has (said on the log), no row is made, and <code>Auth.user!</code>
-				answers <code>NotFound</code> for them.
+				returning identity whose user has no row gets one, with that id and the identity's address.
+			</p>
+			<p>
+				A sign-in it can keep no user for is refused, and the server's log says why, with the provider, the
+				identity and the address: <code>NoAddress</code> when the provider gave no verified address and
+				there is no row to find (a new identity, or an app's own id), <code>AddressTaken</code> when an app's
+				own id's address is another user's already. Your <code>admit!</code> turns each into the words the
+				sign-in page shows, as the example's does; no session starts.
 			</p>
 			<Code
 				title="the package's users"
-				source={"Auth.user_for! : Auth.Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..])\nAuth.user! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), ..])            # by id\nAuth.user_by_email! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), ..])   # by address\nAuth.user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..]) # made if none\nAuth.forget! : Str => Try({}, [DbErr(Str), ..])                                          # the user is gone\n\nAuth.User : { id : Str, email : Str, created_ms : I64, last_signed_in_ms : I64, last_seen_ms : I64 }"}
+				source={"Auth.user_for! : Auth.Identity => Try(Str, [NoAddress, AddressTaken, DbErr(Str), BadRow(Str), ..])\nAuth.user! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), ..])            # by id\nAuth.user_by_email! : Str => Try(Auth.User, [NotFound, DbErr(Str), BadRow(Str), ..])   # by address\nAuth.user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..]) # made if none\nAuth.forget! : Str => Try({}, [DbErr(Str), ..])                                          # the user is gone\n\nAuth.User : { id : Str, email : Str, created_ms : I64, last_signed_in_ms : I64, last_seen_ms : I64 }"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -777,7 +782,7 @@ view! = |_|
 						<tr><td><code>{"sessions! : Str => Try(List({ id, created_ms, expires_ms, acting_as }), …)"}</code></td><td>a user's sessions, the newest first</td></tr>
 						<tr><td><code>{"revoke! : Str, Str => Try(U64, [DbErr(Str), ..])"}</code></td><td>one of a user's sessions ended</td></tr>
 						<tr><td><code>{"identities! : Str => Try(List({ provider, subject, email }), …)"}</code></td><td>the identities a user signs in with</td></tr>
-						<tr><td><code>{"user_for! : Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..])"}</code></td><td>for <code>admit!</code>: the id of the identity's user, made if there is none (<a href="#users">users</a>)</td></tr>
+						<tr><td><code>{"user_for! : Identity => Try(Str, [NoAddress, AddressTaken, DbErr(Str), BadRow(Str), ..])"}</code></td><td>for <code>admit!</code>: the id of the identity's user, made if there is none, or a sign-in refused (<a href="#users">users</a>)</td></tr>
 						<tr><td><code>{"user! : Str => Try(User, [NotFound, ..])"}</code>, <code>{"user_by_email! : Str => Try(User, [NotFound, ..])"}</code></td><td>a user, by id or by address</td></tr>
 						<tr><td><code>{"user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..])"}</code></td><td>the user with an address, made if there is none: someone named before they sign in</td></tr>
 						<tr><td><code>{"forget! : Str => Try({}, [DbErr(Str), ..])"}</code></td><td>everything the package keeps for a user, deleted</td></tr>

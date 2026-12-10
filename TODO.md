@@ -158,8 +158,6 @@ and what is parked, with why.
   (an action's form isn't emptied, D-122); the endpoint keeps the key (a column of its own), so
   the server's row takes the guessed row's place instead of fading in anew. Until then it shows
   from `pending_inputs!`, as a row still saving.
-- **A sign-in that `Auth.user_for!` can't make a row for is refused** (D-134): it stops with a
-  clear message and a log line saying why, instead of a session that is signed out at once.
 - **A form bound to `use_action!` alone is sent by the engine** (D-118): registered as
   `use_submission!`'s are, no page load, as the decision says.
 - **An installed rocx builds the engine's crates when cargo is there** (D-158): the app's features
@@ -493,10 +491,11 @@ and what is parked, with why.
     read data): Stripe.roc 477, ai's Turn.roc and Ai.roc 758, push's PushState.roc and Push.roc
     438, intl's Plural.roc and Message.roc, auth's SignInError.roc, storage's Storage.roc 54,
     slack's Events.roc, testing's Dom.roc (HTML tags), journal's Search.roc (letters).
-- **packages/auth's other refusals beside the database's** (D-211): `user_for!`'s `NoAddress`,
-  `user_with_address!`'s `NotAnAddress` and `impersonate!`'s `SignedOut` are still errors in one
-  union with `DbErr`, where the two-factor functions and `link!` answer what a person decided in
-  `Ok`. The maintainer's call whether they move too (their callers are `admit!`s and admin routes).
+- **packages/auth's other refusals beside the database's** (D-211): `user_for!`'s `NoAddress` and
+  `AddressTaken` (D-243), `user_with_address!`'s `NotAnAddress` and `impersonate!`'s `SignedOut`
+  are still errors in one union with `DbErr`, where the two-factor functions and `link!` answer
+  what a person decided in `Ok`. The maintainer's call whether they move too (their callers are
+  `admit!`s, which can't `?` the database's errors into their `Str`, and admin routes).
 - **What the examples' sweep (2026-11-30) left:** examples/quiz's `Entry.join!` answers an actor's
   failure with a 503 of its own words and `open!` drops a failed `Rooms.open.ask!` (`_ => {}`),
   neither logged: `Failed(why)` (D-163). templates/app's sign-in pages (`sign-in/+page.rocx`,

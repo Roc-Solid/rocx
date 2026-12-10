@@ -22,8 +22,9 @@ Accounts := [].{
 	## stand-in for an address an app turns away), whose attempt is written down (`turned_away`, as
 	## a waiting list would keep its requests). Everyone else is one of the package's users
 	## (`Auth.user_for!`): an identity that signed in before is its user again, a new one the user
-	## with its address, or a new user. It runs inside the sign-in's transaction, which commits what
-	## it wrote whether it lets them in or not.
+	## with its address, or a new user. One it can keep no user for is refused, in words the
+	## sign-in page shows (the package logs why). It runs inside the sign-in's transaction, which
+	## commits what it wrote whether it lets them in or not.
 	admit! : Auth.Identity => Try(Str, Str)
 	admit! = |identity|
 		if identity.email.ends_with("@refused.example") {
@@ -33,6 +34,7 @@ Accounts := [].{
 			match Auth.user_for!(identity) {
 				Ok(user) => Ok(user)
 				Err(NoAddress) => Err("${identity.provider} didn't give a verified address.")
+				Err(AddressTaken) => Err("${identity.email} is another account's here: sign in the way you did with it.")
 				Err(DbErr(why)) | Err(BadRow(why)) => {
 					# Why goes on the log: the sign-in page shows what this says.
 					Log.error!("accounts: a user couldn't be made", { error: why })

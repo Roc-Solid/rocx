@@ -348,6 +348,8 @@ packages/posthog a model's calls to PostHog's AI observability. Never put prompt
 
 packages/auth can keep the app's users (`Auth.user_for!` in the app's `admit!`, `Auth.user!`;
 `rocx new`'s template still keeps a `users` table of its own) and their roles (`Roles.current!`).
+`admit!` turns each of `user_for!`'s refusals (`NoAddress`, `AddressTaken`: no user can be kept for
+the sign-in, and the package logs why) into the words its sign-in page shows.
 Its sign-in steps are made once, `steps = Auth.steps({ providers: Accounts.providers, admit!:
 Accounts.admit! })` in `Accounts`, and each file under `routes/auth/` calls one of its methods
 (`Accounts.steps.callback_route!(request, params.provider)`), or `Auth.code_route!` and

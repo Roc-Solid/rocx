@@ -7906,7 +7906,8 @@ time order cost nothing over version 4.
 
 ## D-134 packages/auth keeps the app's users
 
-**Status.** Current (2026-11-28).
+**Status.** Changed by D-243 (2026-12-10: a sign-in `user_for!` can keep no user for is refused,
+`NoAddress` or `AddressTaken`, and logged).
 
 **Context.** `admit!` gives the app's id for a user, and the package hands it `identity.user`
 (`Known(id)` for an identity that signed in before) for that. Every app wrote the rest: a users
@@ -16220,3 +16221,90 @@ check`, and the examples and package examples moved: `just examples tasks board 
 uptime sqlite-vs-turso`, packages/auth's, stripe's, consent's and push's tests, the template's;
 server/test's actors and packages/admin tests on SQLite and Postgres (an actor's state read back
 after a restart; a row found, and a 404 once it is deleted).
+
+## D-243 A sign-in `Auth.user_for!` can keep no user for is refused
+
+**Status.** Current (2026-12-10).
+
+The maintainer's pick of 2026-11-30 (TODO.md, "Decided by the maintainer on 2026-11-30, to
+build").
+
+**Context.** D-134 has packages/auth keep a row in `auth_users` for each user. An identity that
+signed in before as an app's own id (from before the package kept users) whose user has no row
+gets one with that id, from the address its provider gives. With no verified address, or one that
+is another user's already (`email` is unique), it made none, warned on the log in the second case
+only, and answered `Ok(user)`, so the sign-in went on. What came next depended on the app. Where a
+middleware reads the user (`Auth.user!` in `required_with`, as the example's), the session's first
+request found no one, ended the session and sent the browser back to sign in, with no word why.
+Where pages are guarded by plain `Auth.required`, which reads no user, they signed in and stayed
+signed in, as a user the package has no row for (`Auth.user!` is `NotFound` for them). A new
+identity with no address was already `NoAddress`, which `admit!` refuses, but nothing said so on
+the log.
+
+**Options.**
+
+1. As it was.
+2. `user_for!` refuses what it can keep no user for: `NoAddress` for a user with no row and no
+   verified address (a new identity, or an app's own id), and a new `AddressTaken` for an app's
+   own id whose address is another user's. Each is logged, a warning saying why. `admit!` turns
+   each into the words the sign-in page shows, as it did `NoAddress`.
+3. The package checks, after `admit!`, that the user it answered has a row, and refuses the
+   sign-in otherwise: but an app that keeps its own users (the template, the notes example) has
+   none in `auth_users`, and every sign-in of it would be refused.
+4. Sign them in as the user who has the address: a provider's address would hand one person
+   another's account, which D-134 refused for a changed address too.
+
+**Choice.** 2.
+
+**API.**
+
+```roc
+Auth.user_for! : Auth.Identity => Try(Str, [NoAddress, AddressTaken, DbErr(Str), BadRow(Str), ..others])
+
+# packages/auth/example/Accounts.roc's admit!
+match Auth.user_for!(identity) {
+	Ok(user) => Ok(user)
+	Err(NoAddress) => Err("${identity.provider} didn't give a verified address.")
+	Err(AddressTaken) => Err("${identity.email} is another account's here: sign in the way you did with it.")
+	Err(DbErr(why)) | Err(BadRow(why)) => …
+}
+```
+
+- The log line, a warning, says why, with the provider, the identity's subject, its address and
+  its user (`""` for a new identity): `auth: a sign-in refused: the provider gave no verified
+  address, and no user has a row for it`, or `auth: a sign-in refused: its user has no row, and its
+  address is another user's`. The sign-in page gets `admit!`'s words, as for any refusal, and no
+  session starts.
+- When an app's own id's row isn't made, `user_for!` reads it again before refusing: another
+  sign-in of theirs may have made it just then (two at once, on Postgres), and then it is theirs.
+- A returning identity whose user has a row is as before (D-134): an address that changed becomes
+  theirs unless another user has it, and they sign in with the one they had. Its row is now read
+  even when the provider gives no address.
+- They stay errors, beside the database's, as D-211 left `NoAddress`: not a person's input.
+  Whether they, `user_with_address!`'s `NotAnAddress` and `impersonate!`'s `SignedOut` move into
+  `Ok` is still the maintainer's call (TODO.md); an `admit!` can't `?` the database's errors into
+  its `Str`, so it would match as many arms either way.
+- An `admit!` that matched `user_for!`'s errors one by one doesn't compile until it says what
+  `AddressTaken` is: the example's, in this repository (rocx new's template keeps users of its
+  own, TODO.md).
+
+**Why.** A sign-in that can't stand is refused where the reason is known, at once and saying so,
+not undone at the next request with the reason lost, nor let in as a user the package can't find.
+The log names the case an operator can act on (a provider that never gives an address refuses
+everyone; an app's own ids two of whose people share an address).
+
+**Costs.** In an app that guards its pages with plain `Auth.required` and never reads the user,
+these people used to sign in and stay signed in; now they are refused, until their address is
+free (`AddressTaken`) or their provider gives one (`NoAddress`). The log says which, with whom.
+One more read at a returning identity's sign-in when its provider gives no address. An `admit!`
+matches one more case.
+
+**Reversible.** Yes: `user_for!` answers the id again, and the session goes as before.
+
+**Tested.** packages/auth/example's tests, on SQLite and Postgres: an app's own id with a free
+address made its row and signed in as that id, and back with no verified address it signs in as
+that id again, its address kept and nothing refused on the log; one whose address is another
+user's refused with the example's words, no session and no row; one and a new identity with no
+verified address refused as `NoAddress`; the three refusals on the log as warnings, each with its
+subject, user and address. (Before it, as its code reads, the second signed in, and the example's
+`required_with` ended its session at the next request; the test wasn't run against that code.)

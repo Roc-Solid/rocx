@@ -482,7 +482,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-131 A subscription's items say their price's terms
 - D-132 What a user may do: the app's own function of what a request knows
 - D-133 UUIDs in packages/crypto: version 7 and version 4, as text
-- D-134 packages/auth keeps the app's users
+- D-134 packages/auth keeps the app's users (changed by D-243)
 - D-135 packages/stripe forgets a user: `Stripe.forget!`
 - D-136 A stacked area chart in packages/charts, its bands' colours from the data
 - D-146 packages/ai: images and PDFs in a prompt, what each reply cost, and a run kept step by step
@@ -500,6 +500,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-211 Jobs and auth packages tidied: states and answers are tags, one shape per verb, steps made once
 - D-213 packages/consent: asking before an app tracks, kept in a cookie or on the account
 - D-235 A multi-line chart in packages/charts: lines compared on one scale, each as long as its data
+- D-243 A sign-in `Auth.user_for!` can keep no user for is refused
 
 ### rocx, the build, the tests and these docs
 

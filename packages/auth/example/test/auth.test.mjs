@@ -657,6 +657,61 @@ for (const database of databases) {
 			assert.equal((await server.client().json("/test/user-with-address", { email: "not an address" })).status, 400);
 		});
 
+		test("a sign-in Auth.user_for! can keep no user for is refused (D-243): the sign-in page says why, no session starts, and the log says why; an app's own id gets its row when its address is free, and is let in again with no address", async () => {
+			// Identities that signed in as the app's own ids, before the package kept users: no row in auth_users.
+			for (const [subject, user] of [["subject-own", "own-1"], ["subject-taken", "own-2"], ["subject-silent", "own-3"]]) {
+				await db.query(`insert into auth_identities (provider, subject, user_id, email, created_at) values ('test', '${subject}', '${user}', '', 0)`);
+			}
+			const rows = async (user) => Number((await db.query(`select count(*) as n from auth_users where id = '${user}'`))[0].n);
+			const reason = (answer) => new URL(answer.location, server.url).searchParams.get("reason");
+			// An address no user has: the row is made, with the app's id, and they are signed in.
+			const own = server.client();
+			await atProvider(own, "test", { sub: "subject-own", email: "own@example.com" });
+			const me = await own.read("/me");
+			assert.deepEqual([me.user, me.email], ["own-1", "own@example.com"]);
+			// Back with no verified address this time: its row finds them, and keeps the address it had.
+			const back = server.client();
+			await atProvider(back, "test", { sub: "subject-own", email: "own.other@example.com", verified: false });
+			const again = await back.read("/me");
+			assert.deepEqual([again.signed_in, again.user, again.email], [true, "own-1", "own@example.com"]);
+			// An address another user has: refused, saying so; no session, no row.
+			await signedIn("taken@example.com");
+			const taken = server.client();
+			const refused = await atProvider(taken, "test", { sub: "subject-taken", email: "taken@example.com" });
+			assert.equal(refused.status, 303);
+			assert.match(refused.location, /^\/sign-in\?error=refused&/);
+			assert.equal(reason(refused), "taken@example.com is another account's here: sign in the way you did with it.");
+			assert.ok(!taken.cookies.has("session"), "no session started");
+			assert.equal((await taken.read("/me")).signed_in, false);
+			assert.equal(await rows("own-2"), 0);
+			// No verified address, and no row to find them by: refused, as a new identity with none is.
+			const silent = server.client();
+			assert.equal(reason(await atProvider(silent, "test", { sub: "subject-silent", email: "silent@example.com", verified: false })), "test didn't give a verified address.");
+			assert.ok(!silent.cookies.has("session"));
+			assert.equal(await rows("own-3"), 0);
+			const unknown = server.client();
+			assert.equal(reason(await atProvider(unknown, "test", { sub: "subject-unknown", email: "unknown@example.com", verified: false })), "test didn't give a verified address.");
+			assert.ok(!unknown.cookies.has("session"));
+			// Each refusal on the log, saying why, with whom.
+			const subjects = ["subject-taken", "subject-silent", "subject-unknown"];
+			const refusals = await until(
+				() => {
+					const found = server.logs().filter((line) => line.msg?.startsWith("auth: a sign-in refused") && subjects.includes(line.subject));
+					return found.length >= subjects.length && found;
+				},
+				{ what: "the three refusals on the log" },
+			);
+			assert.deepEqual(
+				refusals.map((line) => [line.level, line.msg, line.subject, line.user, line.email]),
+				[
+					["warn", "auth: a sign-in refused: its user has no row, and its address is another user's", "subject-taken", "own-2", "taken@example.com"],
+					["warn", "auth: a sign-in refused: the provider gave no verified address, and no user has a row for it", "subject-silent", "own-3", ""],
+					["warn", "auth: a sign-in refused: the provider gave no verified address, and no user has a row for it", "subject-unknown", "", ""],
+				],
+			);
+			assert.ok(!server.logs().some((line) => line.msg?.startsWith("auth: a sign-in refused") && line.subject === "subject-own"), "no refusal for the one let in");
+		});
+
 		test("a GitHub-like provider: the code traded, then its API asked who signed in", async () => {
 			const client = server.client();
 			const back = await atProvider(client, "hub", { id: 4242 }, "/");

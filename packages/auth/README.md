@@ -99,7 +99,7 @@ For phone apps, `routes/+middleware.roc` is `middleware = Auth.back_to_app()`.
 | `sessions! : Str => Try(List({ id, created_ms, expires_ms, acting_as }), …)` | a user's sessions, the newest first |
 | `revoke! : Str, Str => Try(U64, [DbErr(Str), ..])` | one of a user's sessions ended |
 | `identities! : Str => Try(List({ provider, subject, email }), …)` | the identities a user signs in with |
-| `user_for! : Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..])` | for `admit!`: the id of the identity's user, made if there is none ([Users](https://roc-solid.github.io/ecosystem/auth#users)) |
+| `user_for! : Identity => Try(Str, [NoAddress, AddressTaken, DbErr(Str), BadRow(Str), ..])` | for `admit!`: the id of the identity's user, made if there is none; `NoAddress` or `AddressTaken` when it can keep no user for the sign-in, which `admit!` refuses (the log says why) ([Users](https://roc-solid.github.io/ecosystem/auth#users)) |
 | `user! : Str => Try(User, [NotFound, ..])`, `user_by_email! : Str => Try(User, [NotFound, ..])` | a user, by id or by address |
 | `user_with_address! : Str => Try(Str, [NotAnAddress, DbErr(Str), BadRow(Str), ..])` | the user with an address, made if there is none: someone named before they sign in |
 | `forget! : Str => Try({}, [DbErr(Str), ..])` | everything the package keeps for a user, deleted |

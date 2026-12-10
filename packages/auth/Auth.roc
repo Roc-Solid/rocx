@@ -717,39 +717,36 @@ Auth := [].{
 	## it changed and no other user has it (their mailed links to the old one end: an address given
 	## up may be someone else's later). A new identity is the user with its address (signed in
 	## before another way: a mailed link, another provider), else a new user, a version 7 UUID
-	## (crypto's `Uuid`). `NoAddress` when a new identity has none (a provider that gave no
-	## verified address), for the app to refuse. Inside `admit!`, it is part of the sign-in's
-	## transaction: the user it made stays, whether `admit!` then lets them in or refuses them; a
-	## database error undoes it.
-	user_for! : Auth.Identity => Try(Str, [NoAddress, DbErr(Str), BadRow(Str), ..others])
+	## (crypto's `Uuid`). An identity whose user has no row (an app's own id, from before the
+	## package kept users) gets one now, with that id.
+	##
+	## A sign-in it can keep no user for is refused (D-243), for the app's `admit!` to turn into the
+	## words its sign-in page shows, and said on the log with why: `NoAddress` when the provider gave
+	## no verified address and the user has no row to find (a new identity, or an app's own id),
+	## `AddressTaken` when an app's own id's address is another user's already. Inside `admit!`, it
+	## is part of the sign-in's transaction: the user it made stays, whether `admit!` then lets them
+	## in or refuses them; a database error undoes it.
+	user_for! : Auth.Identity => Try(Str, [NoAddress, AddressTaken, DbErr(Str), BadRow(Str), ..others])
 	user_for! = |identity| {
 		now = Time.now_millis!()
 		match identity.user {
-			Known(user) => {
-				if !identity.email.is_empty() {
-					kept =
-						match AuthStore.user!(user)? {
-							Found(row) if row.email != identity.email => AuthStore.readdress!(user, identity.email)
-							Found(_) => Ok(0)
-							Missing => {
-								# A user from before the package kept them (an app's own id): kept now.
-								made = AuthStore.make_user!({ id: user, email: identity.email, now })?
-								if made == 0 {
-									Log.warn!("auth: a user's address is another user's, so the package keeps no row for them", { user, email: identity.email })
-								}
-								Ok(made)
-							}
+			Known(user) =>
+				match AuthStore.user!(user)? {
+					Found(row) => {
+						if !identity.email.is_empty() and row.email != identity.email {
+							_ = AuthStore.readdress!(user, identity.email)?
+							{}
 						}
-					_ = kept?
+						Ok(user)
+					}
+					Missing => adopted!(identity, user, now)
 				}
-				Ok(user)
-			}
-			New => {
+			New =>
 				if identity.email.is_empty() {
-					return Err(NoAddress)
+					refused!(identity, NoAddress)
+				} else {
+					addressed!(identity.email, now)
 				}
-				addressed!(identity.email, now)
-			}
 		}
 	}
 
@@ -1152,6 +1149,45 @@ settings! = ||
 		}
 		Err(NotFound) => defaults
 	}
+
+## `user`'s row made, with the identity's address, for an identity that signed in before the
+## package kept users (the app's own id): `user` then; refused, as `user_for!` says, when there is
+## no address to keep them by or it is another user's.
+adopted! : Auth.Identity, Str, I64 => Try(Str, [NoAddress, AddressTaken, DbErr(Str), BadRow(Str), ..others])
+adopted! = |identity, user, now|
+	if identity.email.is_empty() {
+		refused!(identity, NoAddress)
+	} else if AuthStore.make_user!({ id: user, email: identity.email, now })? > 0 {
+		Ok(user)
+	} else {
+		# Not made: another sign-in of theirs made the row just now, or the address is another user's.
+		match AuthStore.user!(user)? {
+			Found(_) => Ok(user)
+			Missing => refused!(identity, AddressTaken)
+		}
+	}
+
+## A sign-in `user_for!` keeps no user for, refused: why, on the log, as a warning (a provider that
+## never gives an address refuses everyone), and its tag for the app's `admit!`.
+refused! : Auth.Identity, [NoAddress, AddressTaken] => Try(Str, [NoAddress, AddressTaken, ..others])
+refused! = |identity, refusal| {
+	user =
+		match identity.user {
+			Known(id) => id
+			New => ""
+		}
+	fields = { provider: identity.provider, subject: identity.subject, email: identity.email, user }
+	match refusal {
+		NoAddress => {
+			Log.warn!("auth: a sign-in refused: the provider gave no verified address, and no user has a row for it", fields)
+			Err(NoAddress)
+		}
+		AddressTaken => {
+			Log.warn!("auth: a sign-in refused: its user has no row, and its address is another user's", fields)
+			Err(AddressTaken)
+		}
+	}
+}
 
 ## The id of the user with `address` (as kept), made at `now` if there is none: one statement makes
 ## it (two at once make one), then it is read back.
