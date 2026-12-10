@@ -55,7 +55,8 @@ function attributesOf(node) {
 		out.set(":value", node.live === undefined ? (out.get("value") ?? "") : String(node.live));
 	} else if (tag === "textarea") {
 		const text = (node.kids ?? []).map((kid) => kid.text ?? "").join("");
-		out.set(":value", node.live === undefined ? (out.get("value") ?? text) : String(node.live));
+		// As a textarea's API gives it: its line breaks `\n` (a browser's; the engine's keeps `\r\n`).
+		out.set(":value", (node.live === undefined ? (out.get("value") ?? text) : String(node.live)).replace(/\r\n?/g, "\n"));
 		out.delete("value");
 	}
 	// What the page's code focused last (runtime.js's rocx:focus, the engine's Platform::focus), not

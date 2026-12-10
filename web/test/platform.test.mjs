@@ -2432,6 +2432,9 @@ window.mounted = true;
 		assert.match(html, /<textarea class="note">A &lt;note&gt; &amp; more<\/textarea>/);
 		assert.match(html, /<textarea class="draft">\n\nA &lt;draft&gt; &amp; more<\/textarea>/);
 		assert.match(html, /<textarea class="row-note">In a row<\/textarea><textarea class="row-draft">one<\/textarea>/);
+		// A carriage return as `&#13;`, which the parser keeps (a form posts `\r\n`; written as it is,
+		// the parser would read `\n`, and the first line break would go).
+		assert.ok(html.includes('<textarea class="posted">&#13;\nPosted&#13;\nby a form</textarea>'), "a CRLF value");
 		const dir = mkdtempSync(join(tmpdir(), "rocx-fields-"));
 		cpSync(join(web, "engine.js"), join(dir, "engine.js"));
 		writeFileSync(join(dir, "fields.wasm"), wasm);
@@ -2454,6 +2457,8 @@ window.ready = true;
 			await bare.goto(`${site.url}/static`);
 			await bare.wait("window.ready === true", 3000);
 			assert.deepEqual(await bare.eval(`[...document.querySelectorAll(${JSON.stringify(areas)})].map((area) => area.value)`), ["A <note> & more", "\nA <draft> & more", "In a row", "one"], "the server's markup shows each textarea's value");
+			const posted = (tab) => tab.eval(`[document.querySelector(".posted").textContent, document.querySelector(".posted").value]`);
+			assert.deepEqual(await posted(bare), ["\r\nPosted\r\nby a form", "\nPosted\nby a form"], "the CRLF value read back whole, its first line break too (the field's value has its line breaks as \\n)");
 			for (const path of ["/", "/mount"]) {
 				const tab = await browser.page();
 				await tab.goto(`${site.url}${path}`);
@@ -2465,6 +2470,7 @@ window.ready = true;
 				const written = ['<textarea class="note">A &lt;note&gt; &amp; more</textarea>', '<textarea class="draft">\nA &lt;draft&gt; &amp; more</textarea>', '<textarea class="row-note">In a row</textarea>', '<textarea class="row-draft">one</textarea>'];
 				assert.deepEqual(await shown(), ["A <note> & more", "\nA <draft> & more", "In a row", "one"], `${path}: each textarea shows its value`);
 				assert.deepEqual(await markup(), written, `${path}: each textarea as the server wrote it`);
+				assert.deepEqual(await posted(tab), ["\r\nPosted\r\nby a form", "\nPosted\nby a form"], `${path}: the CRLF value, hydrated strictly as the server wrote it`);
 				// Typed at the end of what the field shows.
 				const typeAtEnd = async (selector, text) => {
 					await tab.eval(`(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.focus(); field.setSelectionRange(field.value.length, field.value.length); })()`);

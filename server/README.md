@@ -1628,6 +1628,9 @@ While rendering:
   written without their comments, which would show. The browser binds them to the element's text.
   A `<textarea>`'s `value` is written as its text (the parser reads no `value` attribute on one),
   escaped, with a newline more where it starts with one (D-244).
+- Escaping writes a carriage return as `&#13;`, in text and in attributes alike. The parser reads
+  one written as it is as a line feed (`\r\n` as `\n`), so a value a plain form posted, whose lines
+  end with `\r\n`, wouldn't hydrate; the reference it keeps.
 - `<HttpStatusCode code={404} />` sets the answer's status (`Host.status!`). `<Navigate href>`
   makes the answer a 303 to `href`.
 - A name markup can't have is never written (D-079): a tag that isn't an ASCII letter then

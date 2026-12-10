@@ -82,7 +82,9 @@ pub fn decode(text: &str) -> String {
 
 /// Text as markup has it, in an element or an attribute's value, onto `out`: `&`, `<`, `>`, `"` and
 /// `'` written as references (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`), as the server writes
-/// every page (`decode` reads them back).
+/// every page (`decode` reads them back); and a carriage return as `&#13;`, which the parser keeps,
+/// where it would read one written as it is as a line feed (`\r\n` as `\n`), and the text, a
+/// textarea's value say, would no longer be the engine's.
 pub fn escape(text: &str, out: &mut String) {
     let mut start = 0;
     for (at, byte) in text.bytes().enumerate() {
@@ -92,6 +94,7 @@ pub fn escape(text: &str, out: &mut String) {
             b'>' => "&gt;",
             b'"' => "&quot;",
             b'\'' => "&#39;",
+            b'\r' => "&#13;",
             _ => continue,
         };
         out.push_str(&text[start..at]);
@@ -269,6 +272,10 @@ mod tests {
         assert_eq!(escaped(text), "Ada&#39;s &lt;b&gt;&quot;bold&quot;&lt;/b&gt; &amp; more é");
         assert_eq!(decode(&escaped(text)), text);
         assert_eq!(escaped("plain"), "plain");
+        // A carriage return as a reference, which the parser keeps (`\r\n` written as it is reads as
+        // `\n`).
+        assert_eq!(escaped("one\r\ntwo\r"), "one&#13;\ntwo&#13;");
+        assert_eq!(decode(&escaped("one\r\ntwo\r")), "one\r\ntwo\r");
         // A `&` with a character that isn't ASCII in reach of its `;`.
         assert_eq!(decode("&amp; more é"), "& more é");
         assert_eq!(decode("& ééééé;"), "& ééééé;");

@@ -1436,11 +1436,14 @@ plain_name = |name, attribute| {
 expect plain_name("custom-element", Bool.False) and plain_name("linearGradient", Bool.False) and !plain_name("img src=x", Bool.False) and !plain_name("a_b", Bool.False) and !plain_name("", Bool.False)
 expect plain_name("data-id", Bool.True) and plain_name("xml:lang", Bool.True) and plain_name("viewBox", Bool.True) and !plain_name("onclick", Bool.True) and !plain_name("ONLOAD", Bool.True) and !plain_name("a\"b", Bool.True) and !plain_name("x y", Bool.True) and !plain_name("_x", Bool.True)
 expect Html.to_str(Html.element("form", [], [Html.element("textarea", [Html.attr_literal("name", "note"), Html.attr("value", "\nA <note> & more")], [Html.text("left out")]), Html.element("textarea", [], [Html.text("written")])])) == "<form><textarea name=\"note\">\n\nA &lt;note&gt; &amp; more</textarea><textarea>written</textarea></form>"
+expect Html.to_str(Html.element("textarea", [Html.attr("value", "\r\nPosted\r\nby a form")], [])) == "<textarea>&#13;\nPosted&#13;\nby a form</textarea>"
 expect Html.to_str(Html.element("p", [Html.attr("onclick", "go()"), Html.attr("x onmouseover", "y"), Html.attr("onfocus", Bool.True), Html.attr("data-ok", "1")], [Html.element("img src=x", [], []), Html.element("script", [], [Html.text("go()")]), Html.element("script", [], [Html.source_text("go()")])])) == "<p data-ok=\"1\"><script>go()</script></p>"
 
-## Text as HTML: `<`, `>`, `&` and quotes as entities.
+## Text as HTML: `<`, `>`, `&` and quotes as entities, and a carriage return as `&#13;`, which the
+## parser keeps where it would read one written as it is as a line feed (as the server's
+## `html::escape`).
 escape : Str -> Str
-escape = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;").replace_each("\"", "&quot;").replace_each("'", "&#39;")
+escape = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;").replace_each("\"", "&quot;").replace_each("'", "&#39;").replace_each("\r", "&#13;")
 
 ## A key press, as the runtime says it for `.keys`: whether Shift, Ctrl, Alt, Meta and Mod were held
 ## (`1` or `0` each), then the key.

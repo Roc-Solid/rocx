@@ -16804,7 +16804,10 @@ Solid's server, which leaves such a textarea empty until it hydrates.
 - The server (`engine/src/server.rs`'s `textarea_text`) and `Html.to_str` write a textarea's
   `value` as its content, escaped, and not as an attribute; its children, where it has no
   `value`. A newline more where the text starts with one, as the parser drops the newline just
-  after `<textarea>`.
+  after `<textarea>`. A carriage return is written as `&#13;` (by `html::escape` and Html.roc's
+  `escape`, so in all text and attributes): the parser reads one written as it is as a line feed,
+  and a value a plain form posted, its lines ended with `\r\n`, would hydrate as a mismatch and
+  lose a leading line break.
 - engine.js sets the property, as for an `<input>`, and keeps the value beside the element
   (`textareaValues`), never as an attribute, which a textarea doesn't read and the server doesn't
   write: a page made or navigated to in the browser is the server's markup, byte for byte. A
@@ -16821,11 +16824,14 @@ Solid's server, which leaves such a textarea empty until it hydrates.
   `templatable`), as before.
 
 **Tested.** web/test/platform.test.mjs's "fields given their value", in Chromium and Gecko: the
-server's HTML (escaped, the newline), what the server's markup shows before the app runs, then
-hydrated and mounted: a static and a computed value, in a row too, typed in, then emptied and set
-by the app, each textarea's markup the server's throughout. The site's navigation in place, whose
-playground's textarea has a `value`, is byte for byte the page a load renders. The conformance pages `fields` and `fields-hydrated`, on every target (the phone's
-engine through native/mac too). Html.roc's expect of `Html.to_str`; rocx-native's tests of
+server's HTML (escaped, the newline, a CRLF value's `&#13;`), what the server's markup shows before
+the app runs, then hydrated strictly and mounted: a static and a computed value, in a row too,
+typed in, then emptied and set by the app, each textarea's markup the server's throughout, and the
+CRLF value read back whole. The site's navigation in place, whose playground's textarea has a
+`value`, is byte for byte the page a load renders. The conformance pages `fields` and
+`fields-hydrated`, on every target (the phone's engine through native/mac too). The engine's
+harness (`tests/hydration.rs`: the server's markup of a textarea's value, a CRLF one, and one the
+app sets); `html::escape`'s test; Html.roc's expects of `Html.to_str`; rocx-native's tests of
 `value_of` and of a textarea's view.
 
 **Reversible.** Yes.

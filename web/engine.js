@@ -992,19 +992,23 @@ export class Engine {
 		return at < 0 ? `${doctype}${markup}${before}` : `${doctype}${markup.slice(0, at)}${before}${markup.slice(at)}`;
 	}
 
-	/** The engine's nodes (`describe`'s) as HTML, as the server writes them: escaped, void elements
-	 * unclosed, a `<script>`'s and `<style>`'s text as it is, the engine's own comments left out. */
+	/** The engine's nodes (`describe`'s) as HTML, as the server writes them: escaped (a carriage
+	 * return as `&#13;`), void elements unclosed, a `<script>`'s and `<style>`'s text as it is, a
+	 * `<textarea>`'s `value` as its text (D-244), the engine's own comments left out. */
 	static html(vs, regions, raw = false) {
-		const escape = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+		const escape = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/\r/g, "&#13;");
 		let out = "";
 		for (let i = 0; i < vs.length; i++) {
 			const v = vs[i];
 			if (v.kind === 1) {
+				const value = v.tag === "textarea" ? v.attrs.findLast(([name, , bare]) => name === "value" && !bare) : undefined;
 				out += `<${v.tag}`;
-				for (const [name, value, bare] of v.attrs) out += bare ? ` ${name}` : ` ${name}="${escape(value)}"`;
+				for (const [name, value, bare] of v.attrs) if (!(v.tag === "textarea" && name === "value")) out += bare ? ` ${name}` : ` ${name}="${escape(value)}"`;
 				out += ">";
 				if (VOID.has(v.tag)) continue;
-				out += Engine.html(v.children, regions, v.tag === "script" || v.tag === "style");
+				const content = value ? escape(value[1]) : Engine.html(v.children, regions, v.tag === "script" || v.tag === "style");
+				// The parser drops a newline just after `<textarea>`: one more.
+				out += v.tag === "textarea" && content.startsWith("\n") ? `\n${content}` : content;
 				out += `</${v.tag}>`;
 			} else if (v.kind === 2) out += raw ? v.data : escape(v.data);
 			else if (v.kind === 3) {

@@ -472,9 +472,10 @@ pub fn write(dom: &Dom, render: &Render, node: NodeId, out: &mut String) {
 }
 
 /// A `<textarea>`'s content as markup: its `value` (`<textarea value={…}>`, Solid's property, which
-/// the parser reads from its text alone: a `value` attribute on one says nothing), escaped, else
-/// its children; a newline first where it starts with one, as the parser drops the newline just
-/// after `<textarea>`.
+/// the parser reads from its text alone: a `value` attribute on one says nothing), escaped (a
+/// carriage return as `&#13;`: a form posts its lines with `\r\n`, which the parser would read as
+/// `\n`), else its children; a newline first where it starts with one, as the parser drops the
+/// newline just after `<textarea>`.
 fn textarea_text(dom: &Dom, render: &Render, node: NodeId) -> String {
     let mut text = String::new();
     match dom.attr(node, "value") {

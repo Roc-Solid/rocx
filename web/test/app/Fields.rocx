@@ -7,7 +7,8 @@ import pf.Solid exposing [create_signal!]
 ## what was typed; and the body reads `typed!` once, as Solid's `render` runs its root once, so
 ## typing doesn't make the root again (its signals anew, the fields back at their first value). A
 ## `<textarea>`'s `value`, static or computed, in a row too, is its text in the server's markup, and
-## its field's value after: typed in, then set by the app.
+## its field's value after: typed in, then set by the app. One holds what a plain form posts, its
+## lines ended with `\r\n`, which the server writes as `&#13;\n`, so the browser reads it back.
 Fields := [].{
 	view! : {} => Html
 	view! = |{}| {
@@ -16,12 +17,14 @@ Fields := [].{
 		(draft!, set_draft!) = create_signal!("\nA <draft> & more")
 		(notes!, _set_notes!) = create_signal!(["one"])
 		first = typed!()
+		posted = "\r\nPosted\r\nby a form"
 		<main>
 			<input class="fixed" value="fixed" on:input.value={set_fixed!} />
 			<p class="fixed-said">{fixed!()}</p>
 			<input class="first" value={first} on:input.value={set_typed!} />
 			<p class="first-said">{typed!()}</p>
 			<textarea class="note" value="A <note> & more"></textarea>
+			<textarea class="posted" value={posted}></textarea>
 			<textarea class="draft" value={draft!()} on:input.value={set_draft!}></textarea>
 			<p class="draft-said">{draft!()}</p>
 			<button class="clear" on:click={|| set_draft!("")}>Clear</button>

@@ -124,3 +124,55 @@ fn effects_wait_until_the_page_is_the_engines() {
     page.hydrated();
     assert_eq!(*said.borrow(), ["compute", "apply"]);
 }
+
+#[test]
+fn a_textareas_value_is_its_text_in_the_servers_markup_carriage_returns_kept() {
+    let (page, server) = Page::hydrating(
+        || {
+            // What a plain form posts: its lines ended with `\r\n`.
+            let draft = Signal::new("\r\nPosted\r\nby a form".to_string());
+            el(
+                "form",
+                vec![],
+                vec![
+                    el(
+                        "textarea",
+                        vec![attr("class", "note"), attr("value", "\nA <note> & more")],
+                        vec![text("left out")],
+                    ),
+                    el(
+                        "textarea",
+                        vec![
+                            attr("class", "draft"),
+                            attr_of("value", move || draft.get()),
+                            on_value("input", move |typed| draft.set(typed)),
+                        ],
+                        vec![],
+                    ),
+                    el("textarea", vec![attr("class", "plain")], vec![text("written")]),
+                    el(
+                        "button",
+                        vec![on("click", move || draft.set("Set\r\nby the app".into()))],
+                        vec![text("Set")],
+                    ),
+                ],
+            )
+        },
+        &[],
+    );
+    // Its value as its text, never an attribute; a newline more where it starts with one (the parser
+    // drops the first); a carriage return as `&#13;`, which the parser keeps (it reads one written
+    // as it is as a line feed, and the browser's text would no longer be the value).
+    assert_eq!(
+        server,
+        "<form><textarea class=\"note\">\n\nA &lt;note&gt; &amp; more</textarea><textarea class=\"draft\">&#13;\nPosted&#13;\nby a form</textarea><textarea class=\"plain\">written</textarea><button>Set</button></form>"
+    );
+    assert_eq!(page.server_html(), server, "the claimed page is the server's markup");
+    page.hydrated();
+    page.click("button");
+    assert!(
+        page.server_html().contains("<textarea class=\"draft\">Set&#13;\nby the app</textarea>"),
+        "the app's value, written again: {}",
+        page.server_html()
+    );
+}

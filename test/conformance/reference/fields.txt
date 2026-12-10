@@ -1,4 +1,4 @@
-# Recorded from web-engine at 7674a685a4 and changes
+# Recorded from web-engine at 7ddfb915cc and changes
 ## load
 <main>
   <input :value="fixed" class="fixed" value="fixed">
@@ -12,6 +12,8 @@
     "first"
   " "
   <textarea :value="A <note> & more" class="note">
+  " "
+  <textarea :value="\nPosted\nby a form" class="posted">
   " "
   <textarea :value="\nA <draft> & more" class="draft">
   " "
@@ -46,6 +48,8 @@
   " "
   <textarea :value="A <note> & more" class="note">
   " "
+  <textarea :value="\nPosted\nby a form" class="posted">
+  " "
   <textarea :value="\nA <draft> & more" class="draft">
   " "
   <p class="draft-said">
@@ -78,6 +82,8 @@
     "typed"
   " "
   <textarea :value="A <note> & more" class="note">
+  " "
+  <textarea :value="\nPosted\nby a form" class="posted">
   " "
   <textarea :value="a new draft" class="draft">
   " "
@@ -112,6 +118,8 @@
   " "
   <textarea :value="A <note> & more" class="note">
   " "
+  <textarea :value="\nPosted\nby a form" class="posted">
+  " "
   <textarea :value="" class="draft">
   " "
   <p class="draft-said">
@@ -143,6 +151,8 @@
     "typed"
   " "
   <textarea :value="A <note> & more" class="note">
+  " "
+  <textarea :value="\nPosted\nby a form" class="posted">
   " "
   <textarea :value="Written" class="draft">
   " "
