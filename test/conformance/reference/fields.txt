@@ -1,4 +1,4 @@
-# Recorded from web-engine at 91279d6ce9 and changes
+# Recorded from web-engine at 7674a685a4 and changes
 ## load
 <main>
   <input :value="fixed" class="fixed" value="fixed">
@@ -11,9 +11,9 @@
   <p class="first-said">
     "first"
   " "
-  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  <textarea :value="A <note> & more" class="note">
   " "
-  <textarea :value="\nA <draft> & more" class="draft" value="\nA <draft> & more">
+  <textarea :value="\nA <draft> & more" class="draft">
   " "
   <p class="draft-said">
     "\nA <draft> & more"
@@ -28,8 +28,8 @@
     <!--for-->
     <!--row-->
     <li>
-      <textarea :value="In a row" class="row-note" value="In a row">
-      <textarea :value="one" class="row-draft" value="one">
+      <textarea :value="In a row" class="row-note">
+      <textarea :value="one" class="row-draft">
     <!--/row-->
     <!--/for-->
 ## type "typed" into input.first
@@ -44,9 +44,9 @@
   <p class="first-said">
     "typed"
   " "
-  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  <textarea :value="A <note> & more" class="note">
   " "
-  <textarea :value="\nA <draft> & more" class="draft" value="\nA <draft> & more">
+  <textarea :value="\nA <draft> & more" class="draft">
   " "
   <p class="draft-said">
     "\nA <draft> & more"
@@ -61,8 +61,8 @@
     <!--for-->
     <!--row-->
     <li>
-      <textarea :value="In a row" class="row-note" value="In a row">
-      <textarea :value="one" class="row-draft" value="one">
+      <textarea :value="In a row" class="row-note">
+      <textarea :value="one" class="row-draft">
     <!--/row-->
     <!--/for-->
 ## type "a new draft" into textarea.draft
@@ -77,9 +77,9 @@
   <p class="first-said">
     "typed"
   " "
-  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  <textarea :value="A <note> & more" class="note">
   " "
-  <textarea :value="a new draft" class="draft" value="\nA <draft> & more">
+  <textarea :value="a new draft" class="draft">
   " "
   <p class="draft-said">
     "a new draft"
@@ -94,8 +94,8 @@
     <!--for-->
     <!--row-->
     <li>
-      <textarea :value="In a row" class="row-note" value="In a row">
-      <textarea :value="one" class="row-draft" value="one">
+      <textarea :value="In a row" class="row-note">
+      <textarea :value="one" class="row-draft">
     <!--/row-->
     <!--/for-->
 ## click button.clear
@@ -110,9 +110,9 @@
   <p class="first-said">
     "typed"
   " "
-  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  <textarea :value="A <note> & more" class="note">
   " "
-  <textarea :value="" class="draft" value>
+  <textarea :value="" class="draft">
   " "
   <p class="draft-said">
   " "
@@ -126,8 +126,8 @@
     <!--for-->
     <!--row-->
     <li>
-      <textarea :value="In a row" class="row-note" value="In a row">
-      <textarea :value="one" class="row-draft" value="one">
+      <textarea :value="In a row" class="row-note">
+      <textarea :value="one" class="row-draft">
     <!--/row-->
     <!--/for-->
 ## click button.write
@@ -142,9 +142,9 @@
   <p class="first-said">
     "typed"
   " "
-  <textarea :value="A <note> & more" class="note" value="A <note> & more">
+  <textarea :value="A <note> & more" class="note">
   " "
-  <textarea :value="Written" class="draft" value="Written">
+  <textarea :value="Written" class="draft">
   " "
   <p class="draft-said">
     "Written"
@@ -159,7 +159,7 @@
     <!--for-->
     <!--row-->
     <li>
-      <textarea :value="In a row" class="row-note" value="In a row">
-      <textarea :value="one" class="row-draft" value="one">
+      <textarea :value="In a row" class="row-note">
+      <textarea :value="one" class="row-draft">
     <!--/row-->
     <!--/for-->

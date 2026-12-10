@@ -2460,7 +2460,11 @@ window.ready = true;
 				await tab.wait("window.ready === true", 3000);
 				await tab.eval("window.main = document.querySelector('main')");
 				const shown = () => tab.eval(`[...document.querySelectorAll(${JSON.stringify(areas)})].map((area) => area.value)`);
+				// The page is the server's markup: a textarea's value its text, never an attribute.
+				const markup = () => tab.eval(`[...document.querySelectorAll(${JSON.stringify(areas)})].map((area) => area.outerHTML)`);
+				const written = ['<textarea class="note">A &lt;note&gt; &amp; more</textarea>', '<textarea class="draft">\nA &lt;draft&gt; &amp; more</textarea>', '<textarea class="row-note">In a row</textarea>', '<textarea class="row-draft">one</textarea>'];
 				assert.deepEqual(await shown(), ["A <note> & more", "\nA <draft> & more", "In a row", "one"], `${path}: each textarea shows its value`);
+				assert.deepEqual(await markup(), written, `${path}: each textarea as the server wrote it`);
 				// Typed at the end of what the field shows.
 				const typeAtEnd = async (selector, text) => {
 					await tab.eval(`(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.focus(); field.setSelectionRange(field.value.length, field.value.length); })()`);
@@ -2484,6 +2488,7 @@ window.ready = true;
 				await tab.click("button.write");
 				await tab.wait("document.querySelector('.draft').value === 'Written'", 3000);
 				assert.deepEqual(await shown(), ["A <note> & more", "Written", "In a row", "one"], `${path}: the app's value, after typing`);
+				assert.equal(await tab.eval("document.querySelector('.draft').outerHTML"), '<textarea class="draft">Written</textarea>', `${path}: its text the app's value, no attribute`);
 				assert.deepEqual(tab.errors, []);
 				assert.deepEqual(tab.console, [], `${path}: no mismatch`);
 			}

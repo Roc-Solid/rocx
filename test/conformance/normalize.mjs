@@ -8,7 +8,8 @@
 // joined, empty ones dropped), what a field holds now (`:value` for an input or a textarea, from
 // what was typed or else its attribute, a textarea's text where it has none; `:checked` for a
 // checkbox or a radio), and the comments that mark ranges (their labels; `""`, the engine's own,
-// never). `comments: false` leaves the comments out too, to tell a difference in the elements from
+// never). A textarea's `value` attribute isn't compared, only its `:value`: the engine's document
+// has one, a browser's page never does (engine.js keeps it as the field's value and text, D-244). `comments: false` leaves the comments out too, to tell a difference in the elements from
 // one in the markers alone.
 //
 // Never compared: a text hole's `x` comments (the server writes them, and so does the engine's
@@ -55,6 +56,7 @@ function attributesOf(node) {
 	} else if (tag === "textarea") {
 		const text = (node.kids ?? []).map((kid) => kid.text ?? "").join("");
 		out.set(":value", node.live === undefined ? (out.get("value") ?? text) : String(node.live));
+		out.delete("value");
 	}
 	// What the page's code focused last (runtime.js's rocx:focus, the engine's Platform::focus), not
 	// what a click focuses on its way.

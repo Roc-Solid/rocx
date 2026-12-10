@@ -39,7 +39,7 @@ const blank = (text) => /^[\t\n\f\r ]*$/.test(text);
 const isRegionStart = (data) => data === "nohydration" || data === "nohydration:read";
 /** Elements whose content is text alone (RCDATA): the engine's nodes in them (its own empty comments
  * among them) are kept in a shadow, and the element given their text (`rcdataOf`, `syncText`), or
- * a `<textarea>` its `value` (`rcdataText`). */
+ * a `<textarea>` its `value` (`textareaValues`, `rcdataText`). */
 const RCDATA = new Set(["title", "textarea"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const RANGES = new Set(["app", "html", "list", "loading", "errored", "x", "show", "for", "row", "fallback", "nohydration"]);
@@ -408,6 +408,10 @@ export class Engine {
 		this.files = new Map();
 		/** Each RCDATA element's shadow (`rcdataOf`): the engine's nodes in it, whose text it shows. */
 		this.shadows = new Map();
+		/** Each `<textarea>`'s `value` (`setAttribute`), kept here and not as its attribute, which a
+		 * textarea doesn't read and the server doesn't write: its text and its property are the value
+		 * (`rcdataText`, `attribute`), so the page is the server's markup (D-244). */
+		this.textareaValues = new WeakMap();
 		/** The effects rocx itself has (`Browser.call!("rocx:focus", id)`). */
 		this.builtins = {
 			"rocx:focus": (id) => this.page?.getElementById?.(id)?.focus(),
@@ -1147,11 +1151,11 @@ export class Engine {
 	}
 
 	/** What an RCDATA element's text is, its engine's nodes in `shadow`: theirs; a `<textarea>` given
-	 * a `value` (its property, which `attribute` sets), that value, as the server writes it
-	 * (server.rs's `textarea_text`), so what it shows before anyone types, and after a form's reset, is
-	 * the app's. */
+	 * a `value` (`textareaValues`; its property, which `attribute` sets), that value, as the server
+	 * writes it (server.rs's `textarea_text`), so what it shows before anyone types, and after a
+	 * form's reset, is the app's. */
 	rcdataText(element, shadow) {
-		return element.localName === "textarea" && element.hasAttribute("value") ? element.getAttribute("value") : shadow.textContent;
+		return (element.localName === "textarea" ? this.textareaValues.get(element) : undefined) ?? shadow.textContent;
 	}
 
 	bind(id, node) {
@@ -1186,6 +1190,10 @@ export class Engine {
 
 	setAttribute(element, name, value) {
 		value = this.written(name, value);
+		if (name === "value" && element.localName === "textarea" && element.namespaceURI === HTML) {
+			this.textareaValues.set(element, value);
+			return;
+		}
 		try {
 			if (element.namespaceURI === SVG) element.setAttributeNS(null, name, value);
 			else element.setAttribute(name, value);
@@ -1283,10 +1291,12 @@ export class Engine {
 		const element = cursor.take((found) => found.nodeType === 1 && (found.localName === tag || found.localName === lower), `<${tag}>`);
 		this.bind(v.id, element);
 		for (const [name, value] of v.attrs) {
-			if (element.getAttribute(name) !== this.written(name, value)) {
+			// A <textarea>'s value is no attribute (`textareaValues`): the server wrote it as its text,
+			// compared below.
+			if (tag === "textarea" && name === "value") this.setAttribute(element, name, value);
+			else if (element.getAttribute(name) !== this.written(name, value)) {
 				this.setAttribute(element, name, value);
-				// A <textarea>'s value the server wrote as its text, compared below.
-				if (!(tag === "textarea" && name === "value")) this.stats.patches++;
+				this.stats.patches++;
 			}
 		}
 		if (tag === "title" || tag === "textarea") {
@@ -1899,7 +1909,8 @@ export class Engine {
 					const name = str();
 					if (!node) break;
 					node.removeAttribute(name);
-					if (name === "checked" && node.localName === "input") node.checked = false;
+					if (name === "value" && node.localName === "textarea") this.textareaValues.delete(node);
+					else if (name === "checked" && node.localName === "input") node.checked = false;
 					else if (name === "selected" && node.localName === "option") node.selected = false;
 					if (told) told.patches.push({ kind: "attr", name, node });
 					this.stats.patches++;
