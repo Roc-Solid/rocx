@@ -838,6 +838,10 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			await tab.eval("history.back()");
 			await tab.wait("location.hash === '#below' && document.querySelector('.home h1') && !document.querySelector('.item')", 5000);
 			assert.equal(await kept(tab), true, "in place");
+			// At its hash, the page has its link to item 5 in sight (`data-rocx-preload="viewport"`):
+			// prefetched once the observer sees it, a frame or more after the page arrived. Until it is,
+			// the back below would be asked it.
+			await until(() => site.documents().includes("preload /items/5"), 3000 * SCALE, "the link in sight at #below, prefetched");
 			await tab.eval("window.section = document.querySelector('.home')");
 			site.asked.length = 0;
 			await tab.eval("history.back()");
@@ -917,7 +921,12 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 	test("a middleware's redirect lands on its page, with its address; one to another site, and whatever isn't an app document of this build (a text 401, a crash, a refused fetch, another build), the browser loads", async () => {
 		const site = await navSite();
 		try {
+			// The driver's click rests the pointer on the link first, and a link rested on is prefetched
+			// (D-228) when the click comes late enough, which a busy machine decides. This test is of
+			// what a click asks, so its pages prefetch nothing.
+			const noPrefetch = "document.documentElement.setAttribute('data-rocx-preload', 'off')";
 			const tab = await open(site, "/");
+			await tab.eval(noPrefetch);
 			await tab.eval("window.entries = history.length");
 			site.rules["/guarded"] = () => ({ status: 303, headers: { location: "/items/9" }, body: "" });
 			site.asked.length = 0;
@@ -930,6 +939,7 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			const loads = async (rule, check) => {
 				site.rules["/guarded"] = rule;
 				const page = await open(site, "/");
+				await page.eval(noPrefetch);
 				site.asked.length = 0;
 				await page.click(".to-guarded");
 				await page.wait(`location.pathname === '/guarded' && window.mark === undefined && document.readyState === 'complete' && ${check}`, 5000);
