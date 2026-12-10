@@ -130,7 +130,7 @@ view! = |_|
 				</Feature>
 				<Feature title="Crypto" href={Paths.platform_crypto}>
 					<p>
-						Secure random bytes, AES-GCM and P-256 (ES256, ECDH) from the host; SHA-256, HMAC, HKDF and
+						Secure random bytes, AES-GCM, P-256 (ES256, ECDH) and password hashes from the host; SHA-256, HMAC, HKDF and
 						UUIDs from the crypto package.
 					</p>
 				</Feature>

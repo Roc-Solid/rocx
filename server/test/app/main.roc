@@ -3,7 +3,7 @@
 ## transactions inside them, D-076, as `server/test/nested-checks.mjs` asks them), jobs
 ## (with attempts, time limits and keys, listed and acted on, and the jobs console's handlers behind a guard) and
 ## cron, email, live topics and rooms, actors, pages of components, with the endpoints they read
-## answered by their routes, requests to other servers, the environment, AES-GCM and P-256, random
+## answered by their routes, requests to other servers, the environment, AES-GCM, P-256 and passwords, random
 ## bytes, the crypto written in Roc (packages/crypto), files in storage (packages/storage), and cookies; and what the docs show of them
 ## (`Samples.roc`), as an app would write it.
 app [program] { pf: platform "../../platform/main.roc", admin: "../../../packages/admin/main.roc", crypto: "../../../packages/crypto/main.roc", email: "../../../packages/email/main.roc", fixture: "../fixture/main.roc", guard: "../../../packages/guard/main.roc", jobs: "../../../packages/jobs/main.roc", storage: "../../../packages/storage/main.roc" }
@@ -26,6 +26,7 @@ import email.Email
 import pf.Actor
 import pf.AesGcm
 import pf.P256
+import pf.Password
 import pf.Db
 import pf.Env
 import pf.Http
@@ -1335,6 +1336,21 @@ route! = |request, context| {
 				Ok(signature) => text(200, numbers(signature))
 				Err(BadKey) => text(400, "BadKey")
 			}
+		# ---- Passwords: Argon2id made, Argon2 and bcrypt checked ----
+		(Post, "/password/hash") => text(200, Password.hash!(Server.text_of(request)))
+		(Post, "/password/check") => {
+			# The password, a newline, then the stored hash.
+			given = Server.text_of(request)
+			lines = given.split_first("\n") ?? { before: given, after: "" }
+			text(
+				200,
+				match Password.check!(lines.before, lines.after) {
+					Right => "Right"
+					Rehash => "Rehash"
+					Wrong => "Wrong"
+				},
+			)
+		}
 		(Post, "/crypto") =>
 		# The crypto written in Roc, compiled: the body's SHA-256, its HMAC and an HKDF under the
 		# key (hex, in the query), its Base64; and whether each decodes to what was encoded.

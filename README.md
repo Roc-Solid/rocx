@@ -354,7 +354,8 @@ or a stream, and its database, migrations, actors, log format, plugins and route
   tables, loops, files, paths for development, checked when the server starts; never a route,
   D-116); requests to other servers (`Http.fetch!(url, init)`, like JavaScript's `fetch`); bodies
   as bytes, and forwarded from elsewhere (`Server.forward`); cookies; settings (`Env`);
-  encryption (`AesGcm`), P-256's key pairs, ES256 and ECDH (`P256`) and random bytes; values in
+  encryption (`AesGcm`), P-256's key pairs, ES256 and ECDH (`P256`), passwords (`Password`:
+  Argon2id, and bcrypt checked) and random bytes; values in
   memory by key (`Kv`: TTLs, atomic counters, a size limit); channels (typed live updates, one
   stream per tab, told when a subscription was dropped or its tab went); and actors (typed asks,
   tells and timers, one message at a time, their state and timers kept in the database when there

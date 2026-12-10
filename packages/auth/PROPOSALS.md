@@ -6,13 +6,13 @@ in between (D-081, 2026-11-25).
 
 ## 1. Passwords
 
-Not built. A password is kept as a slow, salted hash (Argon2id), which Roc can't compute fast enough
-in the browser's or the server's Roc: the host does it, as one hosted function
-(`Host.argon2id!(password, salt, params) => List(U8)`): on the server's host, where a password is
-checked, and in `engine/src/hosted.rs` if a page ever needs it (D-158: one place for every target).
-With it, the package adds `Auth.password!` (set or change one, signing out everywhere else) and a
-`POST /auth/password` that checks an address and a password, a refusal the same whether the address
-is known or not, and the guard's rate limit named on the docs site's Auth page ("Safety").
+Not built in the package yet. The primitive is the server platform's `Password` (D-260):
+`hash!(password)` makes an Argon2id hash (OWASP's settings, a PHC string), and `check!(password,
+hash)` answers `Right`, `Rehash` (right, under bcrypt or older Argon2 settings: store a new hash) or
+`Wrong`, as slowly for `""` (an address nobody has) as for a real hash. With it, the package adds
+`Auth.password!` (set or change one, signing out everywhere else) and a `POST /auth/password` that
+checks an address and a password, a refusal the same whether the address is known or not, a hash
+kept anew on `Rehash`, and the guard's rate limit named on the docs site's Auth page ("Safety").
 
 ## 2. Passkeys (WebAuthn)
 

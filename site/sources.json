@@ -1024,6 +1024,7 @@
 		{ "name": "platform_links", "file": "server/test/app/Samples.roc", "defined": ["signed_link!", "link_member!", "link_key!", "app_secret!"] },
 		{ "name": "platform_sealed", "file": "server/test/app/Samples.roc", "defined": ["seal!", "unseal!", "sealing_key!"] },
 		{ "name": "platform_es256", "file": "server/test/app/Samples.roc", "defined": ["es256_token!"] },
+		{ "name": "platform_password", "file": "server/test/app/Samples.roc", "defined": ["password_signs_in!"] },
 		{ "name": "platform_files", "file": "server/test/app/Samples.roc", "defined": ["files!"] },
 		{ "name": "platform_avatar", "file": "server/test/app/Samples.roc", "defined": ["save_avatar!", "avatar_size!", "take_avatar!"] },
 		{ "name": "platform_upload_link", "file": "server/test/app/Samples.roc", "defined": ["upload_link!"] },

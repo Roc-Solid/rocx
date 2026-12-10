@@ -18163,3 +18163,69 @@ answers and features, `Routes`' handled names and kinds and `rocx internal`'s re
 test/routes.test.mjs; server/test's channel, storage and plugin tests (`just test-server`); the
 server host's cargo tests and `just lint-rust`; the web platform's pages (`just test-web`,
 `just conformance --check`); examples/quiz; `just examples-release`; `just check`.
+
+## D-260 Passwords are hashed by the server's host: `Password.hash!` and `check!`
+
+**Status.** Current (2026-12-10).
+
+**Context.** packages/auth had no passwords (PROPOSALS §1): a password is kept as a slow, salted
+hash, and the proposal guessed that Roc couldn't compute Argon2id fast enough. An app moving its
+users from another system also brings their hashes, which are often bcrypt (cost 12, `$2b$` and
+`$2a$`, is common). A spike (branch `spike/password-roc`) wrote BLAKE2b, Argon2 and bcrypt in pure
+Roc, checked against RFC 7693's and RFC 9106's vectors and the Rust crates' outputs, and timed them
+against RustCrypto's crates on one machine:
+
+| | Roc, `--opt=speed` | Rust | Roc, `--opt=dev` |
+|---|---|---|---|
+| Argon2id, 19 MiB, t=2 | 21 ms | 12 ms | 1.8 s |
+| Argon2id, 64 MiB, t=3 | 123 ms | 69 ms | |
+| bcrypt, cost 12 | 186 ms | 183 ms | 4.3 s |
+
+bcrypt is as fast in Roc; Argon2id is about 1.75 times slower, because `List.set` in a loop checks
+the list's uniqueness each time, so LLVM keeps the check in the loop and can't vectorise the block
+XORs. `rocx dev` builds with `--opt=dev`, where a sign-in would take seconds, and a build mode can't
+be chosen for one package: Roc compiles an app and its packages as one program.
+
+**Options.**
+
+1. Pure Roc in packages/crypto (the spike): no platform change, any target; slower, and slow in
+   `rocx dev`.
+2. A hosted function on the server's platform, a module of its own:
+   ```roc
+   stored = Password.hash!(password)              # $argon2id$v=19$m=19456,t=2,p=1$…
+   match Password.check!(password, stored) {      # [Right, Rehash, Wrong]
+   ```
+3. Argon2id hosted, bcrypt in Roc (as fast there).
+
+**Choice.** 2, for now (the user's call): `rocx dev` signs in as quickly as a release. Moving to
+Roc later is option 1, whose code is on the spike's branch, once the compiler keeps a uniqueness
+check out of a loop.
+
+- `hash!` is Argon2id, version 19, with OWASP's settings (19 MiB, two passes, one lane; the
+  `argon2` crate's defaults) and a 16-byte salt from `ring`, as a PHC string. It crashes the call
+  only when the host can't (no random bytes), as `P256.generate!` does.
+- `check!` answers `Right`; `Rehash` for a right password under an older hash (Argon2 with other
+  settings, or bcrypt's `$2a$`, `$2b$` and `$2y$`), which the caller replaces with `hash!(password)`
+  while it has the password; or `Wrong`. A hash it can't read, `""` included, is checked as one
+  made once at random, so `Wrong` takes as long either way and a sign-in for an unknown address
+  doesn't answer sooner. The host answers a code (0, 1, 2) that `Password` makes the union once.
+- Both run on tokio's blocking threads, at most as many at once as the machine has cores: the call
+  pauses (D-027) and holds no Roc thread, and a burst of sign-ins takes turns instead of taking 19
+  MiB each at once.
+- The settings are fixed: one way, the safe one. `Rehash` moves stored hashes when they change.
+
+**Why.** The hash is a cost the server pays and an attacker pays faster with native code or GPUs,
+so the server's should be as fast as it can be; a hosted function is that in every build. It is
+the server's alone: a browser never sees a password's hash.
+
+**Costs.** A platform module and two hosted functions; two crates (`argon2`, `bcrypt`, with
+`blake2`, `blowfish` and `password-hash`) in the server's host. Phones and the browser have none,
+which they don't need.
+
+**Reversible.** Yes: option 1 keeps the same API in a package.
+
+**Tested.** The host's cargo tests (a new hash checks and differs each time; older Argon2 and the
+three bcrypt prefixes are `Rehash`; no hash at all is `Wrong` and takes at least a third as long
+as a real check); server/test's password test: Node's own `argon2Sync` computes the same tag over
+the hash's salt, Node's cheaper Argon2id is `Rehash`, OpenBSD's bcrypt vector under each prefix,
+unreadable hashes as slow as a real check, and 24 checks at once.

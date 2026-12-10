@@ -5138,6 +5138,25 @@ pub struct HostPageScriptsArgs {
     pub arg0: RocStr,
 }
 
+/// Arguments for Host.password_check!
+/// Roc signature: Str, Str => U8
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostPasswordCheckArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+}
+
+/// Arguments for Host.password_hash!
+/// Roc signature: Str => Try(Str, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostPasswordHashArgs {
+    pub arg0: RocStr,
+}
+
 /// Arguments for Host.plugin_file!
 /// Roc signature: Str, Str, List(U8) => {}
 /// Refcounted fields are owned by the hosted function.
@@ -5948,6 +5967,9 @@ pub type HostP256EcdhResultTag = HostFileReadBytesResultTag;
 pub type HostP256SignResult = HostFileReadBytesResult;
 pub type HostP256SignResultPayload = HostFileReadBytesResultPayload;
 pub type HostP256SignResultTag = HostFileReadBytesResultTag;
+pub type HostPasswordHashResult = HostActorAskResult;
+pub type HostPasswordHashResultPayload = HostActorAskResultPayload;
+pub type HostPasswordHashResultTag = HostActorAskResultTag;
 pub type HostStoreGetResult = HostActorAskResult;
 pub type HostStoreGetResultPayload = HostActorAskResultPayload;
 pub type HostStoreGetResultTag = HostActorAskResultTag;
@@ -8360,6 +8382,22 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     pub fn roc_host_page_scripts(arg0: RocStr);
+
+    /// Hosted symbol for Host.password_check!
+    /// Roc signature: Str, Str => U8
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    pub fn roc_host_password_check(arg0: RocStr, arg1: RocStr) -> u8;
+
+    /// Hosted symbol for Host.password_hash!
+    /// Roc signature: Str => Try(Str, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_password_hash(arg0: RocStr) -> HostActorAskResult;
 
     /// Hosted symbol for Host.plugin_file!
     /// Roc signature: Str, Str, List(U8) => {}

@@ -32,7 +32,7 @@
 import { test, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createCipheriv, createDecipheriv, createECDH, createHash, createHmac, createPublicKey, hkdfSync, randomBytes, verify as cryptoVerify } from "node:crypto";
+import { argon2Sync, createCipheriv, createDecipheriv, createECDH, createHash, createHmac, createPublicKey, hkdfSync, randomBytes, verify as cryptoVerify } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
@@ -2838,6 +2838,48 @@ test("aes-gcm with the caller's nonce: RFC 8291's and RFC 8188's records sealed 
 	assert.equal(await seal(randomBytes(24), nonce, "x"), "400 BadKey", "AES-192 isn't offered");
 	assert.equal(await seal(key, randomBytes(11), "x"), "400 BadNonce");
 	assert.equal(await seal(key, randomBytes(16), "x"), "400 BadNonce");
+});
+
+test("password: hash! makes Argon2id with OWASP's settings that Node computes the same; check! says Right, Rehash for bcrypt and older settings, Wrong for a wrong password or no hash", { skip }, async () => {
+	const hash = async (password) => (await get("/password/hash", { method: "POST", body: password })).text();
+	const check = async (password, stored) => (await get("/password/check", { method: "POST", body: `${password}\n${stored}` })).text();
+	const made = await hash("zażółć gęślą jaźń");
+	const parts = made.split("$");
+	assert.deepEqual(parts.slice(0, 4), ["", "argon2id", "v=19", "m=19456,t=2,p=1"], made);
+	// Node's own Argon2id over the same salt gives the same tag.
+	const unpad = (text) => Buffer.from(text, "base64");
+	const salt = unpad(parts[4]);
+	assert.equal(salt.length, 16);
+	const tag = argon2Sync("argon2id", { message: Buffer.from("zażółć gęślą jaźń"), nonce: salt, parallelism: 1, tagLength: 32, memory: 19456, passes: 2 });
+	assert.deepEqual(unpad(parts[5]), tag, "Node computes the same tag");
+	assert.notEqual(await hash("zażółć gęślą jaźń"), made, "a new salt each time");
+	assert.equal(await check("zażółć gęślą jaźń", made), "Right");
+	assert.equal(await check("zazolc gesla jazn", made), "Wrong");
+	// Argon2id with other settings, made by Node: right, but to be made again.
+	const cheap = argon2Sync("argon2id", { message: Buffer.from("pw"), nonce: Buffer.from("0123456789abcdef"), parallelism: 1, tagLength: 32, memory: 64, passes: 1 });
+	const b64 = (bytes) => bytes.toString("base64").replace(/=+$/, "");
+	const older = `$argon2id$v=19$m=64,t=1,p=1$${b64(Buffer.from("0123456789abcdef"))}$${b64(cheap)}`;
+	assert.equal(await check("pw", older), "Rehash");
+	assert.equal(await check("px", older), "Wrong");
+	// bcrypt, as an older system kept it (OpenBSD's own vector; $2b$ and $2y$ hash alike).
+	for (const prefix of ["$2a$", "$2b$", "$2y$"]) {
+		const bcrypt = `${prefix}06$If6bvum7DFjUnE9p2uDeDu0YHzrHM6tf.iqN8.yx.jNN1ILEf7h0i`;
+		assert.equal(await check("abc", bcrypt), "Rehash", prefix);
+		assert.equal(await check("abd", bcrypt), "Wrong", prefix);
+	}
+	// No hash at all is Wrong, and takes as long as a real check (against a hash made once).
+	await check("pw", "");
+	let started = performance.now();
+	assert.equal(await check("zażółć gęślą jaźń", made), "Right");
+	const real = performance.now() - started;
+	for (const stored of ["", "not a hash", "$argon2id$v=19$m=19456,t=2,p=1"]) {
+		started = performance.now();
+		assert.equal(await check("pw", stored), "Wrong", stored);
+		assert.ok((performance.now() - started) * 3 > real, `${JSON.stringify(stored)} took ${performance.now() - started} ms, a real check ${real}`);
+	}
+	// Many at once all answer (they take turns on the host's cores).
+	const answers = await Promise.all(Array.from({ length: 24 }, (_, i) => check(i % 2 ? "zażółć gęślą jaźń" : "wrong", made)));
+	assert.deepEqual(answers, Array.from({ length: 24 }, (_, i) => (i % 2 ? "Right" : "Wrong")));
 });
 
 test("p256: ECDH with a key pair of the host's own agrees with Node's on the secret, a new pair each time; a key off the curve refused", { skip }, async () => {

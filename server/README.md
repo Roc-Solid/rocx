@@ -78,7 +78,7 @@ The platform's Roc (`platform/`):
   defined in this file), and the hosted functions. Its `##` comment is the platform's own summary.
 - `Host.roc` declares the hosted functions. Apps never import it.
 - The server's own exposed modules: `Db`, `Kv`, `Live`, `Actor`, `Log`, `Time`, `Tcp`, `Http`,
-  `Env`, `Random`, `AesGcm`, `P256`, `Blobs`, `Plugin`, `Process`, and `Navigate` (the server's
+  `Env`, `Random`, `AesGcm`, `P256`, `Password`, `Blobs`, `Plugin`, `Process`, and `Navigate` (the server's
   `<Navigate>`, which answers with a 303).
 - Internal modules: `Migrations` (the platform's tables, and applying migrations), `Plugins`
   (checking, ordering and logging plugins), `ActorTurn` and `ActorTimers` (an actor's turn and its
@@ -1088,7 +1088,7 @@ to another call. A socket the call leaves open is closed when the call ends.
 `Random.seed_u64!` and `Random.bytes!(count)` are the operating system's randomness (`ring`). If
 the system gives none, the call crashes rather than make a key from anything weaker.
 
-## Crypto: `AesGcm`, `P256`, and `packages/crypto`
+## Crypto: `AesGcm`, `P256`, `Password`, and `packages/crypto`
 
 ```roc
 sealed = AesGcm.seal!(app_key, plaintext)?                         # nonce ++ ciphertext ++ tag
@@ -1097,6 +1097,8 @@ signature = P256.sign!(private_key, public_key, message)?          # ES256: 64 b
 { public_key, secret } = P256.ecdh!(peer)?                         # a key pair for this call alone
 { public_key, private_key } = P256.generate!()                   # a new pair: 65 and 32 bytes
 record = AesGcm.seal_with_nonce!(key, nonce, plaintext)?           # ciphertext ++ tag
+stored = Password.hash!(password)                                  # $argon2id$v=19$m=19456,t=2,p=1$…
+match Password.check!(password, stored) { Right => …, Rehash => …, Wrong => … }
 ```
 
 `AesGcm` is the host's (`ring`'s AES-256-GCM): a 32-byte key (`BadKey` otherwise) and a fresh random
@@ -1114,6 +1116,15 @@ push plugin's VAPID keys under `--dev`). `AesGcm.seal_with_nonce!` is AES-GCM wi
 12-byte nonce, for a protocol that derives its own (RFC 8188's `aes128gcm`): AES-128 under a 16-byte
 key, AES-256 under a 32-byte one, the ciphertext then the tag. Anything else should use `seal!`: a
 nonce used twice under one key gives the key away.
+
+`Password` keeps passwords as hashes (D-260): `hash!` is Argon2id with OWASP's settings (19 MiB,
+two passes, one lane) and a 16-byte salt from `ring`, as a PHC string; `check!` answers `Right`,
+`Wrong`, or `Rehash` for a right password under an older hash: Argon2 with other settings, or bcrypt
+(`$2a$`, `$2b$`, `$2y$`) brought from another system. Both are RustCrypto's crates (`argon2`,
+`bcrypt`), run on tokio's blocking threads, at most one a core at once (`hashing` in `hosted.rs`), so
+a burst of sign-ins takes turns instead of 19 MiB each at once, and the call pauses meanwhile. A hash
+that can't be read (`""` for an address nobody has) is checked as one made once at random, so it
+answers `Wrong` after as long as a real check.
 
 The rest is pure Roc, so it is a package on no platform (`packages/crypto`, D-025), which a page in
 the browser may use too: `Sha256`, `Hmac` (HMAC-SHA256, and HMAC-SHA1 for TOTP, with a

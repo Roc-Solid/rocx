@@ -12,6 +12,7 @@ import jobs.Job
 import pf.Kv
 import pf.Log
 import pf.P256
+import pf.Password
 import pf.Random
 import pf.Server
 import pf.Time
@@ -155,6 +156,20 @@ Samples := [].{
 		signature = P256.sign!(private_key, public_key, input.to_utf8())?
 		Ok("${input}.${Base64.url_encode(signature)}")
 	}
+
+	## A sign-in's password checked against the hash a user's row keeps (`NotFound`: no one has the
+	## address, so it is checked against `""` and takes as long). A right password under an older hash
+	## (bcrypt, from the system the users came from) is hashed anew and kept, while it is at hand.
+	password_signs_in! : Str, Try(Str, [NotFound]), (Str => {}) => Bool
+	password_signs_in! = |given, stored, keep!|
+		match Password.check!(given, stored ?? "") {
+			Right => Bool.True
+			Rehash => {
+				keep!(Password.hash!(given))
+				Bool.True
+			}
+			Wrong => Bool.False
+		}
 
 	# ---- Jobs: options, keys, listing ----
 

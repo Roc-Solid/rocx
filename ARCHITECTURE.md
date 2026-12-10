@@ -461,6 +461,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-245 Pages, JSON answers and plugins' files are sent compressed
 - D-256 The platforms hold a closed set as a union, not as text (changed by D-259)
 - D-259 rocx and the code it writes hold a closed set as a union, not as text
+- D-260 Passwords are hashed by the server's host: `Password.hash!` and `check!`
 
 ### Databases
 

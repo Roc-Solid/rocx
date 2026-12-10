@@ -115,12 +115,32 @@ view! = |_|
 				</li>
 			</ul>
 
+			<Heading id="passwords">Passwords</Heading>
+			<Code title={"${Sources.platform_password.file}, in part"} source={Sources.platform_password.rocx} numbers={Bool.False} />
+			<p>
+				<code>Password.hash!(password)</code> makes the hash to store in place of a password: Argon2id
+				(RFC 9106) with OWASP's settings (19 MiB, two passes, one lane) and a new random salt, as a PHC
+				string that names them (<code>$argon2id$v=19$m=19456,t=2,p=1$…</code>). Each takes about 20 ms
+				on a core, on a thread of the host's, as many at once as the machine has cores; the call waits
+				meanwhile without holding the app's.
+			</p>
+			<p>
+				<code>Password.check!(password, hash)</code> answers <code>Right</code>, <code>Wrong</code>, or
+				<code>Rehash</code>: right, but the hash is older than what <code>hash!</code> makes now, so store
+				a new one while you have the password. Older means Argon2 with other settings, or bcrypt
+				(<code>$2a$</code>, <code>$2b$</code>, <code>$2y$</code>), which users bring from a system they
+				move from: they sign in once and their password is kept as Argon2id from then on. A hash that
+				can't be read, the empty one included, is <code>Wrong</code> after as long as a real check takes,
+				so a sign-in for an address nobody has doesn't answer sooner.
+			</p>
+
 			<Heading id="modules">The modules</Heading>
 			<table>
 				<thead><tr><th>Module</th><th>What</th></tr></thead>
 				<tbody>
 					<tr><td><code>AesGcm</code></td><td><code>seal!</code>, <code>open!</code>: AES-256-GCM, by the host; <code>seal_with_nonce!</code>: AES-128-GCM or AES-256-GCM with the caller's nonce</td></tr>
 					<tr><td><code>P256</code></td><td><code>generate!</code>: a new key pair; <code>sign!</code>: ES256 signatures; <code>ecdh!</code>: a shared secret with a key pair made for one call</td></tr>
+					<tr><td><code>Password</code></td><td><code>hash!</code>: Argon2id, by the host; <code>check!</code>: <code>Right</code>, <code>Rehash</code> (bcrypt or older Argon2) or <code>Wrong</code></td></tr>
 					<tr><td><code>Random</code></td><td><code>bytes!(count)</code>, <code>seed_u64!</code>: the operating system's randomness</td></tr>
 					<tr><td><code>crypto.Sha256</code></td><td><code>hash</code>: 32 bytes; <code>hex</code>: 64 hex digits</td></tr>
 					<tr><td><code>crypto.Sha1</code></td><td><code>hash</code>: 20 bytes; <code>hex</code>. For authenticator apps' codes (TOTP) alone: never sign with it or keep a digest in it</td></tr>
@@ -133,8 +153,9 @@ view! = |_|
 				</tbody>
 			</table>
 			<p>
-				<code>AesGcm</code>, <code>P256</code> and <code>Random</code> are the platform's, done by the host
-				(<code>ring</code>). The rest are <a href={Paths.ecosystem_crypto}>the crypto package</a>'s: pure Roc
+				<code>AesGcm</code>, <code>P256</code>, <code>Password</code> and <code>Random</code> are the
+				platform's, done by the host (<code>ring</code>, and RustCrypto's <code>argon2</code> and
+				<code>bcrypt</code>). The rest are <a href={Paths.ecosystem_crypto}>the crypto package</a>'s: pure Roc
 				without effects, so they run anywhere, a browser page and <code>expect</code> tests included. They
 				are checked against the test vectors of NIST, RFC 2202, RFC 4231, RFC 4648, RFC 5869 and RFC 9562;
 				<code>Sha256</code> wraps Roc's builtin <code>Crypto.SHA256</code>. Decoding is strict: only the

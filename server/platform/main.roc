@@ -72,7 +72,7 @@ platform ""
 			routes : List({ path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Test, Time, Title, Trace, Transition, Variants, Wasm]
+	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Password, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Test, Time, Title, Trace, Transition, Variants, Wasm]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -191,6 +191,8 @@ platform ""
 		"roc_host_p256_generate": Host.p256_generate!,
 		"roc_host_p256_sign": Host.p256_sign!,
 		"roc_host_page_scripts": Host.page_scripts!,
+		"roc_host_password_check": Host.password_check!,
+		"roc_host_password_hash": Host.password_hash!,
 		"roc_host_plugin_file": Host.plugin_file!,
 		"roc_host_random_bytes": Host.random_bytes!,
 		"roc_host_random_u64": Host.random_u64!,
@@ -308,6 +310,7 @@ import Log
 import Middleware
 import Migrations
 import P256
+import Password
 import Plugin
 import Plugins
 import Process

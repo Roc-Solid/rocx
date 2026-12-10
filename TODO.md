@@ -74,7 +74,8 @@ and what is parked, with why.
 - **packages/auth:** two-factor sign-in's next steps (D-081), in its `PROPOSALS.md` §5: a user's
   wrong codes counted across sign-ins (today five a sign-in, and a provider's sign-in can start
   again uncounted), trusting a browser for a while, a session that says it passed a code. Passwords
-  (§1) and passkeys (§2) wait there too.
+  (§1: `Auth.password!` and the sign-in, on the platform's `Password`, D-260) and passkeys (§2) wait
+  there too.
 - **packages/presence:** the questions at the end of its `PROPOSALS.md` (a room by the page's path,
   the timeout).
 - **packages/stripe (D-082):** the question at the end of its `PROPOSALS.md` (`rocx new` offering
@@ -114,6 +115,12 @@ and what is parked, with why.
 
 ## Next work
 
+- **Passwords in Roc again (D-260).** `Password` is the server's host's because Argon2id in pure Roc
+  (branch `spike/password-roc`: BLAKE2b, Argon2, bcrypt, checked against the RFCs' vectors) is about
+  1.75 times slower than Rust at `--opt=speed` and seconds slow at `--opt=dev`. The cause is the
+  compiler's: `List.set` in a loop checks the list's uniqueness each time, so LLVM can't hoist it or
+  vectorise the loop. With that fixed in the fork, the spike's code could be packages/crypto's, on
+  every target, with the same API.
 - **D-052's record update for a component's `view!` could go** (rocx-cli/Getters.roc,
   Transpile.roc): a component's `view!` has a typed record of props since D-217 (an unknown type is
   refused, D-039), so rocx writes a spread's fields out. It isn't dead code yet (checked

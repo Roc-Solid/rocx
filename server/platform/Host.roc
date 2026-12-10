@@ -171,6 +171,17 @@ Host := [].{
 	## when the keys aren't a pair.
 	p256_sign! : List(U8), List(U8), List(U8) => Try(List(U8), Str)
 
+	## A new hash of a password (`Password.hash!`): Argon2id, version 19, 19 MiB, two passes, one
+	## lane, a 16-byte random salt, as a PHC string (`$argon2id$v=19$m=19456,t=2,p=1$…`); an `Err`
+	## only when the host failed (no random bytes, no runtime), which says why.
+	password_hash! : Str => Try(Str, Str)
+
+	## Whether a password (the first) is the one a stored hash (the second) was made from
+	## (`Password.check!`): 1 when it is and the hash is what `password_hash!` makes now, 2 when it
+	## is but the hash is older (bcrypt, or Argon2 with other settings), 0 when it isn't, the hash
+	## can't be read, or the host failed. An unreadable hash takes as long as a real one.
+	password_check! : Str, Str => U8
+
 	## The process's environment variable `name` (an `Err` when it has none).
 	env_var! : Str => Try(Str, Str)
 
