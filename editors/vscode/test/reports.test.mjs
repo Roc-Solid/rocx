@@ -37,7 +37,7 @@ test("the compiler's reports, remapped: severity, place, the carets' width, the 
 	);
 });
 
-test("rocx's own problems: with a column, with a line alone, with neither", () => {
+test("rocx's own problems: with a column, with a line alone, with neither; at a folder too", () => {
 	const { problems } = read(
 		[
 			"✗ routes/+page.rocx:3:5: <br> has no children or closing tag: write <br />",
@@ -45,6 +45,7 @@ test("rocx's own problems: with a column, with a line alone, with neither", () =
 			"        ^",
 			"⚠ Ui/Card.rocx:12: the browser's copy imports Db, which only the server has",
 			"✗ routes/api/+server.roc: a +server answers methods: define one of get, post",
+			"✗ content/Posts: a collection's folder is named in lower case (`posts`, `blog-posts`): its module is named after it",
 			"rocx dev: rocx build failed; fix it and save again",
 		].join("\n"),
 	);
@@ -54,6 +55,7 @@ test("rocx's own problems: with a column, with a line alone, with neither", () =
 			["error", "routes/+page.rocx", 3, 5, 1, "<br> has no children or closing tag: write <br />"],
 			["warning", "Ui/Card.rocx", 12, 1, 1, "the browser's copy imports Db, which only the server has"],
 			["error", "routes/api/+server.roc", 1, 1, 1, "a +server answers methods: define one of get, post"],
+			["error", "content/Posts", 1, 1, 1, "a collection's folder is named in lower case (`posts`, `blog-posts`): its module is named after it"],
 		],
 	);
 });

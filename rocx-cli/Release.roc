@@ -118,9 +118,9 @@ Release := [].{
 			"app modules",
 			||
 				match Build.build!([dir], { client: Some(client), cwd, dev: Bool.False, release: Bool.True, rocx: root }) {
-					Ok(built) if built.ok => Ok(built.said.keep_if(|line| !Dev.files_written(line)))
-					Ok(built) => Err(Failed("${Str.join_with(built.said, "\n")}\nrocx build failed"))
-					Err(Problem(message)) => Err(Failed("Error: ${message}\nrocx build failed"))
+					Ok(built) if Build.ok(built) => Ok(Build.said!(built, cwd))
+					Ok(built) => Err(Failed("${Str.join_with(Build.said!(built, cwd), "\n")}\nrocx build failed"))
+					Err(Failed(message)) => Err(Failed("Error: ${message}\nrocx build failed"))
 				},
 		)?
 		if !generated.is_empty() {

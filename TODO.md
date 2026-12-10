@@ -429,9 +429,6 @@ and what is parked, with why.
 - **`Build.build_dir!` is one effectful function of 587 lines** (`rocx-cli/Build.roc`, 2 `expect`s
   in the file): split it into its steps (collect, transpile, checks across files, routes, the
   browser's copy, write), the pure ones under `expect`.
-- **`Routes` and `Build` report problems as sentences** (`Problem(Str)`, the path inside), where
-  `Transpile` has `{ file, line, column }`: one problem type across rocx-cli, written in one place,
-  so an editor reads them all alike.
 - **`web/engine.js`'s op numbers are written twice**, as `case 1:` there and `self.op(1, …)` in
   `engine/src/dom.rs` (31 ops): one table in Rust and a test that reads engine.js against it. And
   `Shake.roc` reads engine.js by its indentation; when it can't (`Unshaped`) a build ships the whole

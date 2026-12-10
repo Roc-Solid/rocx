@@ -10,6 +10,7 @@ import Fs
 import Remap
 import Build
 import Routes
+import Problem
 
 Sql := [].{
 
@@ -652,10 +653,10 @@ Sql := [].{
 
 	## What is wrong with each literal statement, given what the engine said of each (`described`,
 	## the server's answer to `--describe-sql`: `{ engine, statements }`, in the order of
-	## `statements`): a line for each problem, `file:line:column: what`, and a last line that sums
-	## up (with `verbose`, the calls not checked listed before it). `ok` when there is no problem,
-	## and the check app (`checked_rows`) compiled.
-	report : List(Found), Value, Rows, Bool -> { lines : List(Str), ok : Bool }
+	## `statements`): a problem at each call (D-255), then lines that say what stopped the check app
+	## (`checked_rows`) and, last, sum up (with `verbose`, the calls not checked listed before it).
+	## `ok` when there is no problem, and the check app compiled.
+	report : List(Found), Value, Rows, Bool -> { problems : List(Problem), lines : List(Str), ok : Bool }
 	report = |found, described, checked_rows, verbose| {
 		engine = Sql.engine_name(Value.str(Value.field(described, "engine")))
 		answers = Value.items(Value.field(described, "statements"))
@@ -670,11 +671,12 @@ Sql := [].{
 					answer = answers.get($index) ?? Null
 					$index = $index + 1
 					$checked = $checked + 1
+					spot = Spot({ line: each.line, column: each.column })
 					for problem in Sql.problems(answer, each.given, engine) {
-						$problems = $problems.append("${at}: ${problem}")
+						$problems = $problems.append(Problem.error(each.file, spot, problem))
 					}
 					for refused in checked_rows.refused.keep_if(|row| row.at == at) {
-						$problems = $problems.append("${at}: ${refused.said}")
+						$problems = $problems.append(Problem.error(each.file, spot, refused.said))
 					}
 					for skipped in checked_rows.skipped.keep_if(|row| row.at == at) {
 						$unchecked = $unchecked.append("${at}: rows not checked: ${skipped.said}")
@@ -709,7 +711,7 @@ Sql := [].{
 		# rocx's own app not compiling is an error, whatever the app's statements are: a check that
 		# can't run says so, and fails, so that no app's rows go unchecked unseen.
 		broken = failed.map(|why| "rocx check --sql: the check app didn't compile, so not every row was checked: ${why}")
-		{ lines: $problems.concat(broken).concat(listed).append(summary), ok: wrong == 0 and failed.is_empty() }
+		{ problems: $problems, lines: broken.concat(listed).append(summary), ok: wrong == 0 and failed.is_empty() }
 	}
 
 	## What the check app said of the rows (`rows`): how many it checked, those it refused and why,
@@ -1123,9 +1125,11 @@ expect {
 	])
 	Sql.report(found, described, Sql.no_rows, Bool.False)
 		== {
+			problems: [
+				Problem.error("S.roc", Spot({ line: 1, column: 5 }), "SQLite refuses it: no such column: kcals"),
+				Problem.error("S.roc", Spot({ line: 2, column: 5 }), "parameter $2 is given, and the statement doesn't use it"),
+			],
 			lines: [
-				"S.roc:1:5: SQLite refuses it: no such column: kcals",
-				"S.roc:2:5: parameter $2 is given, and the statement doesn't use it",
 				"rocx check --sql: 3 statements checked on SQLite: 2 problems, 1 call not checked (--verbose lists them)",
 			],
 			ok: Bool.False,
@@ -1312,6 +1316,7 @@ expect {
 	described = Object([{ key: "engine", value: Text("sqlite") }, { key: "statements", value: Array([Object([{ key: "params", value: Array([]) }, { key: "columns", value: Array([]) }])]) }])
 	Sql.report(found, described, { checked: 1, refused: [], skipped: [], failed: ["type mismatch at c/main.roc:9:3\n  Why."] }, Bool.False)
 		== {
+			problems: [],
 			lines: [
 				"rocx check --sql: the check app didn't compile, so not every row was checked: type mismatch at c/main.roc:9:3\n  Why.",
 				"rocx check --sql: 1 statement checked on SQLite (not every row checked: the check app didn't compile): no problems",

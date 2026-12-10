@@ -38,7 +38,10 @@ its own, `cli/` (files, commands, a watched tree, a local GET, a WebSocket; its 
 `cli/host`). `main.roc` reads the command; `Build.roc` writes an app's generated code;
 `Transpile.roc` is the `.rocx` transpiler; `Routes.roc` turns `routes/` into modules; `Dev.roc`
 is `rocx dev` and `rocx check` (`CheckSql.roc` its `--sql`, `Fix.roc` its `--fix`, which makes
-`Retired.roc`'s rewrites); `Release.roc`, `Static.roc` and
+`Retired.roc`'s rewrites); `Problem.roc` is what each of rocx's checks finds in an app's files (the
+file, where in it when known, and why) and the one place it is written out as text, which `rocx
+check`, `rocx dev` and an editor's task read alike, and `Lsp.roc` (`rocx lsp`) gives an editor at
+its place (D-255); `Release.roc`, `Static.roc` and
 `Image.roc` are `rocx build`'s three outputs; `Hosts.roc` builds the hosts and finds the compiler;
 `Notes.roc` makes a release's notes from what changed since the release before (`rocx
 release-notes`, which the release workflow runs), and the docs site's stamp of the version it
@@ -299,6 +302,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 | A phone | `native/core/src/`, `native/android/`, `native/ios/`; `native/README.md` |
 | A package | `packages/<name>/`: its README, PROPOSALS.md and docs page |
 | `rocx` commands, builds, hosts | `rocx-cli/main.roc`, `Dev.roc`, `Release.roc`, `Static.roc`, `Hosts.roc`; `cli/` |
+| What rocx says is wrong in an app's files | the check's module (`Routes.roc`, `Build.roc`, `Sql.roc`, …), `rocx-cli/Problem.roc`; `Lsp.roc`, `editors/vscode/reports.js` |
 | The docs site | `site/`; README.md's "The docs site" |
 | The docs' playground (the compiler in a browser) | `site/routes/playground`, `site/Playground.roc`, `site/static/playground-files`, `rocx-cli/Playground.roc`; the fork's `src/build_wasm`; D-200 |
 | A release, and its notes | `.github/workflows/release.yml`, `release/`, `rocx-cli/Notes.roc`; README.md's "Tests" |
@@ -557,7 +561,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-194 The pin moves to `rocx-fixes-9`: the fork's fixes on upstream's main after Roc 0.1 (changed by D-200)
 - D-200 The docs' playground: a component written and run in the browser, the compiler there too (changed by D-220)
 - D-218 An app's tests that do things are Roc, run in its own server (changed by D-220)
-- D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's
+- D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's (changed by D-255)
 - D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is
 - D-222 A release's host is optimized at link time
 - D-224 A story is a test: its page asked for, and what it says the page has
@@ -565,6 +569,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-240 `rocx dev` shows a failed build over the page, reloads for `static/` and the `.env`, `--lan` alone, one per app
 - D-241 HTTPS: `rocx dev --https` with mkcert, and the server's `--tls-cert`
 - D-248 The transpiler's corpus, and what `rocx generate` writes, recorded
+- D-255 rocx's checks say what they find as one problem type, written out in one place
 
 ### Phones
 

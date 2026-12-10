@@ -14404,7 +14404,8 @@ for the packages' examples); `just check`, `just test-rocx`, `just test-server`,
 
 ## D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's
 
-**Status.** Current (2026-12-03).
+**Status.** Changed by D-255 (2026-12-10: every problem of rocx's own at its place, and one that
+keeps the app's files from lowering at its own file).
 
 Asked for by the maintainer, as an experiment: an editor that knows `.rocx` files as it knows
 Roc, not only after a save.
@@ -17441,6 +17442,105 @@ no document named failing into its `<Errored>`. The render check renders each pa
 chunks, and a 404 with every part. test/static's copy loads the logbook's chunk on a click. The
 corpus (test/transpile/lazy) records what `<Lazy>` is written as, alone, two in a file and in a
 `.map` row, and each refusal; test/e2e's routes test refuses a module named `Lazy`.
+
+## D-255 rocx's checks say what they find as one problem type, written out in one place
+
+**Status.** Current (2026-12-10).
+
+**Context.** rocx's checks of an app's files said what they found in three ways. The transpiler
+gave `{ file, line, column, reason }`, which the build wrote as `✗ file:line:column: reason` with
+the line quoted and a caret under the column. `Routes` and `Build` returned `Problem(Str)`, a
+sentence with the path inside it: some with a line, many without a mark, some relative to the
+app's directory and some to the working directory. The SQL check (D-058) wrote
+`file:line:column: reason` with no mark. So an editor read only some of them: the VS Code
+extension's task reader takes the marked lines alone, and a story's problem named a path relative
+to the app, which an editor open on the folder above looked for in the wrong place. `rocx lsp`
+(D-219) showed the transpiler's alone: a route file rocx refused stopped every page from lowering,
+and nothing said why. And `rocx dev` read the build's "N files written" back out of its text.
+
+**Options.**
+
+```roc
+# (a) One type (rocx-cli/Problem.roc). Each check makes them, with the place it knows; one
+#     function writes them.
+Problem := {
+	severity : [Error, Warning],
+	file : Str,
+	at : [Spot({ line : U64, column : U64 }), Line(U64), Whole],
+	reason : Str,
+}
+Problem.error("routes/notes/+server.roc", Line(4), "get! has no type annotation, …")
+
+# (b) The transpiler's record everywhere, 0 for a line or column not known.
+{ file : Str, line : U64, column : U64, reason : Str }
+
+# (c) The sentences as they were, and a pattern for them in each reader.
+Problem("routes/notes/+server.roc:4: get! has no type annotation, …")
+```
+
+(b) can't tell a whole file from line 0, and has no warning. (c) is what there was: every new
+check another way of saying it, and a reader that misses some.
+
+**Choice.** (a). Every check rocx makes of an app's files says what it finds as a `Problem`: the
+transpiler's (through the build), the routes' (the table, the contract, params, bodies,
+middleware, meta and views; jobs, actors and tests), the build's across files (a file rocx didn't
+write where it writes one, the contract's cycles, OpenAPI's name, stories with no pages, typed
+content with no Markdown, a removed API's refusal, the browser's copy reaching what only the
+server has, a value read once), the content collections', the stories', `Html.source_text` in
+hand-written Roc, and the SQL check's, at each call. A check that reads no files names a file
+relative to the app's directory (`routes/blog/+page.rocx`); the build resolves it under the app
+(`Problem.under`).
+
+`Problem.said!(problem, cwd)` is the one place one becomes text, its file relative to the working
+directory:
+
+```
+✗ routes/+page.rocx:3:24: <p> is closed by </main>
+    view! = |_| <main><p>Hi</main>
+                           ^
+✗ routes/notes/+server.roc:1: get! has no type annotation, … annotate it, as get! : …
+✗ content/Posts: a collection's folder is named in lower case (`posts`, `blog-posts`): …
+⚠ routes/old/+middleware.roc: guards nothing: no page, endpoint or channel is in its directory …
+```
+
+The caret follows the quoted line's own indent, so a tab draws as wide above it as under it. A
+problem about two files is said at the one to change, naming the other: a page and an endpoint at
+one path at the endpoint (`it and routes/lists/[id]/+page.rocx are an endpoint and a page at one
+path …: move the endpoint to routes/api/lists/[id]/+server.roc`), two endpoints with one `Api`
+name at the second. A build answers `{ problems, notes, written }`, and `rocx dev` reads whether
+it warned, and how many files it wrote, from that.
+
+`rocx lsp` gives each problem to the editor at its place: at its column, over its line, or at the
+file's start; an error, or a warning. One that keeps an app's files from lowering at all (a route
+file refused, a module named `Route_…`) is published at its own file, and the page open stays
+clean. The extension's reader of `rocx check` and `rocx dev` takes a marked line at any path, a
+folder's too.
+
+Left as they are: the Roc compiler's reports, which `Remap` points into the `.rocx` files in the
+compiler's own form, and the docs site's tooling (`rocx site prepare` and the site's list of
+sources), whose sentences are about this repository's files, not an app's, and which no editor
+reads.
+
+**Why.** One form for every check, so an editor reads them all alike, and each check gives the
+place it knows as data, where no sentence can drop it. Said at the file to change, the problem
+shows where the fix is, in the editor too, which shows a problem at one file.
+
+**API.** No change to an app's code. What rocx prints: every problem of its own marked and placed
+as above; `rocx routes` says a refusal without `Error:` before it; `rocx check --sql` marks each
+problem and quotes its call's line. In rocx-cli: `Problem.roc`; `Build.build!` and
+`Build.build_dir!` answer `Built`, read with `Build.ok`, `Build.said!` and
+`Build.written_note`; `Lsp.problem_diagnostic`.
+
+**Tested.** test/check-app.test.mjs: `rocx check` on an app with each kind, its whole output: a
+problem at a column, at a line, at a whole file, at a folder, and a warning (exit 2).
+test/lsp.test.mjs: a markup mistake at its line and column; a refused route file at that file,
+the page open clean. editors/vscode/test/reports.test.mjs: a folder's problem. test/routes.test.mjs,
+test/check-sql.test.mjs and test/e2e.test.mjs with the new wording; `Problem.roc`'s and
+`Sql.roc`'s expects. The build's output for every example and the site, in each of its three
+modes, is byte for byte what it was.
+
+**Reversible.** Yes: the text is one function's. Editors read the form, so a change to it changes
+`editors/vscode/reports.js` too.
 
 ## D-256 The platforms hold a closed set as a union, not as text
 

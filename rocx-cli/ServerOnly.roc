@@ -4,6 +4,7 @@
 ## `browser.roc` doesn't list (`jobs.Job`). The browser's build would fail on it, far from the
 ## import that pulled it in; rocx build says where that import is instead.
 import Fs
+import Problem
 import Text
 
 ServerOnly := [].{
@@ -415,9 +416,9 @@ ServerOnly := [].{
 	authored! = |file| !ServerOnly.last_line!(file).starts_with("# rocx:") or ServerOnly.from_rocx!(file)
 
 	## The warning for one module the browser's copy reaches that imports what only the server has,
-	## said where browser code meets it: at the last component or page on the way, or else at the
-	## first file the author wrote. `app` is the app's directory, as the build names it.
-	warning! : Str, Str, Reached => Str
+	## at the app's file (the app is in `app_dir`) where browser code meets it: the last component or
+	## page on the way, or else the first file the author wrote.
+	warning! : Str, Str, Reached => Problem
 	warning! = |target, app_dir, reached| {
 		chain = reached.chain
 		var $from = None
@@ -455,8 +456,8 @@ ServerOnly := [].{
 			} else {
 				"imports ${Str.join_with(steps.map(|step| step.written), ", which imports ")}, which imports ${reached.server_module}"
 			}
-		source = Str.join_with([app_dir, ServerOnly.source_of!(target, place.file)].keep_if(|part| !part.is_empty() and part != "."), "/")
-		"⚠ ${source}:${place.line.to_str()}: the browser's copy ${file_imports}, which only the server has, so the browser's build can't compile it. Use it in an endpoint (+server.roc) or a directory's middleware (+middleware.roc), which the browser's copy leaves out."
+		source = Fs.join([app_dir, ServerOnly.source_of!(target, place.file)])
+		Problem.warning(source, Line(place.line), "the browser's copy ${file_imports}, which only the server has, so the browser's build can't compile it. Use it in an endpoint (+server.roc) or a directory's middleware (+middleware.roc), which the browser's copy leaves out.")
 	}
 }
 

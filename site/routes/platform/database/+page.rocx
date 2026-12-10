@@ -285,7 +285,7 @@ view! = |_|
 				<code>rocx dev</code> runs the check after each build.
 			</p>
 			<Code
-				source={"$ rocx check --sql app\napp/Store.roc:29:15: SQLite refuses it: no such column: bodyy in select bodyy as body from notes at offset 7\napp/Store.roc:33:16: parameter $2 is given, and the statement doesn't use it\napp/Store.roc:50:10: `body` is read as an integer, and notes.body is a TEXT (text)\napp/Store.roc:58:10: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)\napp/Store.roc:66:10: `title` isn't a column the statement returns (it returns id)\nrocx check --sql: 7 statements checked on SQLite (the rows of 5 against their records): 5 problems"}
+				source={"$ rocx check --sql app\n✗ app/Store.roc:29:13: SQLite refuses it: no such column: bodyy in select bodyy as body from notes at offset 7\n    \ttypo! = || Db.all!(\"select bodyy as body from notes\", [])\n    \t           ^\n✗ app/Store.roc:66:10: `title` isn't a column the statement returns (it returns id)\n    \t\trows = Db.all!(\"select id from notes\", [])?\n    \t\t       ^\nrocx check --sql: 7 statements checked on SQLite (the rows of 5 against their records): 2 problems"}
 				numbers={Bool.False}
 				plain
 			/>

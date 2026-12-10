@@ -26,6 +26,7 @@ import Fs
 import Hosts
 import Remap
 import Minify
+import Problem
 import Routes
 import Shake
 import Term
@@ -85,7 +86,7 @@ Static := [].{
 		routes = Fs.join([dir, "routes"])
 		table = match Routes.route_table(Routes.find_route_files!(routes)) {
 			Ok(found) => found
-			Err(Problem(message)) => return Err(Failed(message))
+			Err(Problem(problem)) => return Err(Failed(Problem.said!(Problem.under(problem, dir), cwd)))
 		}
 		if table.pages.is_empty() {
 			return Err(Failed("${shown_dir} has no pages (routes/+page.rocx): there is nothing to write as static files"))
@@ -180,9 +181,9 @@ Static := [].{
 			"app modules",
 			||
 				match Build.build!([dir], { client: Some(client), cwd: Fs.cwd!(), dev: Bool.False, release: Bool.True, rocx }) {
-					Ok(built) if built.ok => Ok(built.said.keep_if(|line| !Dev.files_written(line)))
-					Ok(built) => Err(Failed("${Str.join_with(built.said, "\n")}\nrocx build failed"))
-					Err(Problem(message)) => Err(Failed("Error: ${message}\nrocx build failed"))
+					Ok(built) if Build.ok(built) => Ok(Build.said!(built, Fs.cwd!()))
+					Ok(built) => Err(Failed("${Str.join_with(Build.said!(built, Fs.cwd!()), "\n")}\nrocx build failed"))
+					Err(Failed(message)) => Err(Failed("Error: ${message}\nrocx build failed"))
 				},
 		)?
 		if !generated.is_empty() {

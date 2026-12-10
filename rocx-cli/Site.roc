@@ -32,6 +32,7 @@ import Help
 import Hosts
 import Notes
 import Playground
+import Problem
 import SiteReference
 import SiteSources
 import Text
@@ -74,15 +75,19 @@ Site := [].{
 		# compiler built as wasm with what it loads (site/routes/playground).
 		Playground.prepare!(root, Site.roc!(root)?)?
 		# rocx build, in this process.
-		built = Build.build!(["site"], { client: Some("site/build/client"), cwd: root, dev, release: Bool.False, rocx: root })?
-		if !built.ok {
-			return Err(Problem("rocx build failed:\n${Str.join_with(built.said, "\n")}"))
+		built =
+			match Build.build!(["site"], { client: Some("site/build/client"), cwd: root, dev, release: Bool.False, rocx: root }) {
+				Ok(made) => made
+				Err(Failed(why)) => return Err(Problem(why))
+			}
+		if !Build.ok(built) {
+			return Err(Problem("rocx build failed:\n${Str.join_with(Build.said!(built, root), "\n")}"))
 		}
 		# Html.source_text in the site's hand-written Roc, refused as `rocx check` refuses an app's
 		# (D-172): `just check` type-checks the site after this step.
 		raw = Commands.source_texts!(Fs.join([root, "site"]))
 		if !raw.is_empty() {
-			return Err(Problem(Str.join_with(raw.map(|found| Commands.source_text_said(Fs.relative(root, found.path), found.line)), "\n")))
+			return Err(Problem(Str.join_with(raw.map(|found| Problem.text(found, root, "")), "\n")))
 		}
 		Hosts.sync_shared!(root)
 		# The sources the pages show, which quote what rocx build wrote, so they come after it; and

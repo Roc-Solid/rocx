@@ -23,6 +23,7 @@ import Build
 import Commands
 import Fs
 import Hosts
+import Problem
 import Sql
 import Term
 import Text
@@ -109,6 +110,9 @@ CheckSql := [].{
 							["  ${Term.green(styled, "✓")} SQL: ${only.drop_prefix("rocx check --sql: ").drop_suffix(": no problems")}"]
 						_ => said.lines
 					}
+				for problem in said.problems {
+					_ = Stdout.line!(Problem.said!(problem, options.cwd))
+				}
 				for line in lines {
 					_ = Stdout.line!(line)
 				}
@@ -123,10 +127,13 @@ CheckSql := [].{
 
 	Options : { engine : Str, verbose : Bool, built : Str, quiet : Bool, flags : List(Str), cwd : Str, rocx : Str }
 
+	## What the check found (`Sql.report`): a problem at each call that is wrong, then rocx's lines.
+	Said : { problems : List(Problem), lines : List(Str), ok : Bool }
+
 	## The app at `app` (its real path) checked: its server built first unless `options.built` names
 	## one (and none when it has no statement to describe); `Quiet` when it has none and `quiet`
 	## says to say nothing.
-	checked! : Str, Options => Try([Quiet, Said({ lines : List(Str), ok : Bool })], [Failed(Str)])
+	checked! : Str, Options => Try([Quiet, Said(Said)], [Failed(Str)])
 	checked! = |dir_path, options| {
 		server = if (options.built.is_empty()) Fs.join([dir_path, "build", "sql", "server"]) else options.built
 		found = Sql.scan!(CheckSql.shown(options.cwd, dir_path))
@@ -155,9 +162,9 @@ CheckSql := [].{
 	build_server! : Str, Str, Options => Try({}, [Failed(Str)])
 	build_server! = |dir_path, output, options| {
 		match Build.build!([dir_path], { client: None, cwd: options.cwd, dev: Bool.False, release: Bool.False, rocx: options.rocx }) {
-			Ok(built) if built.ok => {}
-			Ok(built) => return Err(Failed("${Text.trim_end(Str.join_with(built.said, "\n"))}\nrocx build failed"))
-			Err(Problem(message)) => return Err(Failed("Error: ${message}\nrocx build failed"))
+			Ok(built) if Build.ok(built) => {}
+			Ok(built) => return Err(Failed("${Text.trim_end(Str.join_with(Build.said!(built, options.cwd), "\n"))}\nrocx build failed"))
+			Err(Failed(message)) => return Err(Failed("Error: ${message}\nrocx build failed"))
 		}
 		target = Hosts.native_target!()
 		Hosts.server_host!(options.rocx, target)?
@@ -173,7 +180,7 @@ CheckSql := [].{
 	## The app at `app` checked with its server `server` (built): what to print, and whether nothing
 	## is wrong. `options.engine` runs a SQLite app's check on Turso, or a Turso app's on SQLite;
 	## `options.flags` go to the server. Files are named as `options.cwd` sees them.
-	check! : Str, Str, List(Sql.Found), List(Str), Options => Try({ lines : List(Str), ok : Bool }, [Failed(Str)])
+	check! : Str, Str, List(Sql.Found), List(Str), Options => Try(Said, [Failed(Str)])
 	check! = |dir_path, server, found, statements, options| {
 		if statements.is_empty() {
 			return Ok(Sql.report(found, Object([{ key: "statements", value: Array([]) }]), Sql.no_rows, options.verbose))
@@ -190,7 +197,7 @@ CheckSql := [].{
 				Err(CantStart(why)) => return Err(Failed(why))
 			}
 		if ran.code != 0 {
-			return Ok({ lines: CheckSql.errors_of(ran.stderr).append("rocx check --sql: the app's server couldn't describe its statements"), ok: Bool.False })
+			return Ok({ problems: [], lines: CheckSql.errors_of(ran.stderr).append("rocx check --sql: the app's server couldn't describe its statements"), ok: Bool.False })
 		}
 		described =
 			match Value.parse(ran.stdout) {

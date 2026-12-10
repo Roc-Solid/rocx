@@ -33,6 +33,7 @@ import Term
 import Retired
 import Fix
 import Notes
+import Problem
 
 main! = |args| {
 	words = args
@@ -208,12 +209,12 @@ build! = |rest, home| {
 			root = Hosts.root_of!(Fs.resolve(cwd, [dirs.first() ?? "."]), home)
 			match Build.build!(dirs, { client: given, cwd, dev, release: Bool.False, rocx: root }) {
 				Ok(built) => {
-					for message in built.said {
+					for message in Build.said!(built, cwd).concat(Build.written_note(built)) {
 						Stderr.line!(message)?
 					}
-					if (built.ok) Ok({}) else Err(Exit(1))
+					if (Build.ok(built)) Ok({}) else Err(Exit(1))
 				}
-				Err(Problem(message)) => {
+				Err(Failed(message)) => {
 					Stderr.line!("Error: ${message}")?
 					Err(Exit(1))
 				}
@@ -309,13 +310,15 @@ routes! = |args| {
 		return usage!("routes")
 	}
 	shown = if (server == client) All else if (server) Server else Client
-	match Routes.routes_table!(Fs.resolve(Fs.cwd!(), [dirs.first() ?? "."]), shown) {
+	cwd = Fs.cwd!()
+	dir = Fs.resolve(cwd, [dirs.first() ?? "."])
+	match Routes.routes_table!(dir, shown) {
 		Ok(table) => {
 			Stdout.line!(table)?
 			Ok({})
 		}
-		Err(Problem(message)) => {
-			Stderr.line!("Error: ${message}")?
+		Err(Problem(problem)) => {
+			Stderr.line!(Problem.said!(Problem.under(problem, dir), cwd))?
 			Err(Exit(1))
 		}
 	}
@@ -454,8 +457,8 @@ call! = |name, args| {
 		)
 		return
 			match built {
-				Ok({ ok, said }) => Ok(Object([{ key: "ok", value: Boolean(ok) }, { key: "said", value: Value.strs(said) }]))
-				Err(Problem(message)) => Err(Failed(Value.problem(message)))
+				Ok(made) => Ok(Object([{ key: "ok", value: Boolean(Build.ok(made)) }, { key: "said", value: Value.strs(Build.said!(made, cwd).concat(Build.written_note(made))) }]))
+				Err(Failed(message)) => Err(Failed(Value.problem(message)))
 			}
 	}
 	Err(Unknown(name))

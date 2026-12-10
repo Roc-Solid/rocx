@@ -9,6 +9,7 @@
 import pf.Cmd
 import pf.Env
 import Fs
+import Problem
 import Routes
 import Text
 import Transpile
@@ -513,12 +514,21 @@ SiteSources := [].{
 		if (Fs.is_dir!(path)) Ok(path) else Err(Problem("${dir}: no such folder"))
 	}
 
+	## A problem rocx finds in the routes of the app in `home` (a path under the repository's
+	## `root`), as rocx says it.
+	route_problem : Str, Str, Problem -> [Problem(Str)]
+	route_problem = |root, home, problem| Problem(Problem.text(Problem.under(problem, Fs.join([root, home])), root, ""))
+
 	## `"tree"`: the route files in `dir`, each with the path it is or what it does.
 	route_tree! : Str, Str, Str => Try(Source, [Problem(Str)])
 	route_tree! = |root, name, dir| {
 		routes = SiteSources.routes_dir!(root, dir)?
 		files = Routes.find_route_files!(routes)
-		table = Routes.route_table(files)?
+		table =
+			match Routes.route_table(files) {
+				Ok(made) => made
+				Err(Problem(problem)) => return Err(SiteSources.route_problem(root, Fs.dirname(dir), problem))
+			}
 		var $sources = []
 		for file in files {
 			$sources = $sources.append({ file, defs: Routes.definitions(Fs.read_or_empty!(Fs.join([routes, file]))) })
@@ -576,14 +586,22 @@ SiteSources := [].{
 	## `"routes"`: what `rocx routes <dir>` prints.
 	route_list! : Str, Str, Str => Try(Source, [Problem(Str)])
 	route_list! = |root, name, dir| {
-		table = Routes.routes_table!(SiteSources.routes_dir!(root, dir)?, All)?
+		table =
+			match Routes.routes_table!(SiteSources.routes_dir!(root, dir)?, All) {
+				Ok(made) => made
+				Err(Problem(problem)) => return Err(SiteSources.route_problem(root, dir, problem))
+			}
 		Ok(SiteSources.shown(name, "rocx routes ${dir}", "$ rocx routes ${dir}\n${table}"))
 	}
 
 	## `"paths"`: what rocx writes for the routes in `dir` as Generated/Paths.roc.
 	fixture_paths! : Str, Str, Str => Try(Source, [Problem(Str)])
 	fixture_paths! = |root, name, dir| {
-		table = Routes.route_table(Routes.find_route_files!(SiteSources.routes_dir!(root, dir)?))?
+		table =
+			match Routes.route_table(Routes.find_route_files!(SiteSources.routes_dir!(root, dir)?)) {
+				Ok(made) => made
+				Err(Problem(problem)) => return Err(SiteSources.route_problem(root, Fs.dirname(dir), problem))
+			}
 		kept = Text.lines(Routes.paths_module(table, [])).keep_if(|line| !line.starts_with("# rocx"))
 		Ok(SiteSources.shown(name, "Generated/Paths.roc", Text.trim(Str.join_with(kept, "\n"))))
 	}

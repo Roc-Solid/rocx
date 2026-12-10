@@ -23,6 +23,7 @@ import Build
 import Commands
 import Fs
 import Hosts
+import Problem
 import qr.Qr
 import Remap
 import Routes
@@ -506,7 +507,7 @@ Dev := [].{
 		# its line.
 		raw = Commands.source_texts!(Fs.dirname(ready.main))
 		for found in raw {
-			_ = Stdout.line!(Commands.source_text_said(Fs.relative(Fs.cwd!(), found.path), found.line))
+			_ = Stdout.line!(Problem.said!(found, Fs.cwd!()))
 		}
 		# rocx build's own warnings (`⚠ file:line:col: …`, D-070's arm values read once) count as the
 		# compiler's do: 2.
@@ -609,7 +610,7 @@ Dev := [].{
 
 	## For `rocx check` and `rocx test` (`label`): the app in the one directory `args` may name (else
 	## here), a directory with routes/ and a main.roc, built from its sources as `rocx dev` builds it,
-	## with its root's tools; what rocx build said is printed. `warned`: it warned (`⚠`).
+	## with its root's tools; what rocx build said is printed. `warned`: it warned.
 	from_sources! : List(Str), Str, Str => Try({ main : Str, client : Str, tools : Tools, warned : Bool }, [Exit(I32)])
 	from_sources! = |args, rocx, label| {
 		given = args.first() ?? "."
@@ -638,23 +639,24 @@ Dev := [].{
 				Err(Failed(message)) => return Dev.fail!(message)
 			}
 		client = Fs.join([dir, "build", "client"])
+		cwd = Fs.cwd!()
 		built =
-			match Build.build!([dir], { client: Some(client), cwd: Fs.cwd!(), dev: Bool.True, release: Bool.False, rocx: tools.rocx }) {
+			match Build.build!([dir], { client: Some(client), cwd, dev: Bool.True, release: Bool.False, rocx: tools.rocx }) {
 				Ok(done) => done
-				Err(Problem(message)) => {
+				Err(Failed(message)) => {
 					_ = Stdout.line!("Error: ${message}")
 					return Err(Exit(1))
 				}
 			}
-		said = built.said.keep_if(|line| !Dev.files_written(line))
+		said = Build.said!(built, cwd)
 		if !said.is_empty() {
 			_ = Stdout.line!(Str.join_with(said, "\n"))
 		}
-		if !built.ok {
+		if !Build.ok(built) {
 			_ = Stderr.line!("${label}: ${shown}: rocx build failed")
 			return Err(Exit(1))
 		}
-		Ok({ main, client, tools, warned: said.any(|line| line.starts_with("⚠")) })
+		Ok({ main, client, tools, warned: built.problems.any(|problem| !Problem.is_error(problem)) })
 	}
 
 	fail! : Str => Try(a, [Exit(I32)])
@@ -882,12 +884,13 @@ Dev := [].{
 
 	build_steps! : { dir : Str, shown : Str, main : Str, client : Str, server : Str, tools : Tools, phone : [On(Phone), Off], opt : Str } => Try({}, [Failed(Str)])
 	build_steps! = |a| {
-		built = match Build.build!([a.dir], { client: Some(a.client), cwd: Fs.cwd!(), dev: Bool.True, release: Bool.False, rocx: a.tools.rocx }) {
+		cwd = Fs.cwd!()
+		built = match Build.build!([a.dir], { client: Some(a.client), cwd, dev: Bool.True, release: Bool.False, rocx: a.tools.rocx }) {
 			Ok(done) => done
-			Err(Problem(message)) => return Err(Failed("Error: ${message}\nrocx dev: rocx build failed; fix it and save again"))
+			Err(Failed(message)) => return Err(Failed("Error: ${message}\nrocx dev: rocx build failed; fix it and save again"))
 		}
-		said = built.said.keep_if(|line| !Dev.files_written(line))
-		if !built.ok {
+		said = Build.said!(built, cwd)
+		if !Build.ok(built) {
 			return Err(Failed("${Str.join_with(said, "\n")}\nrocx dev: rocx build failed; fix it and save again"))
 		}
 		if !said.is_empty() {
@@ -1347,13 +1350,6 @@ Dev := [].{
 			}
 		}
 		Ok({})
-	}
-
-	## rocx build's routine line: `rocx: 12 files written`.
-	files_written : Str -> Bool
-	files_written = |line| {
-		count = line.drop_prefix("rocx: ").drop_suffix(" files written").drop_suffix(" file written")
-		line.starts_with("rocx: ") and count != line.drop_prefix("rocx: ") and !count.is_empty() and count.to_utf8().all(|byte| byte >= '0' and byte <= '9')
 	}
 
 	## A command that says nothing unless it fails.

@@ -110,6 +110,54 @@ test("rocx check <dir>: warnings alone exit 2; a directory with no routes/ is no
 	}
 });
 
+// D-255: every problem of rocx's own is one line, `✗ file:line:column: reason` (the line quoted and a
+// caret under the column), `✗ file:line: reason`, or `✗ file: reason` for a whole file or folder; ⚠
+// for a warning. The file is the cwd's path to it.
+const checkHere = (dir) => {
+	const ran = spawnSync(rocxBinary(), ["check", "."], { cwd: dir, encoding: "utf8", env: { ...process.env, ROC: compiler, NO_COLOR: "1" } });
+	return { code: ran.status, said: `${ran.stdout ?? ""}${ran.stderr ?? ""}` };
+};
+
+test("rocx check <dir>: rocx's own problems, each at its file and, where it has one, line and column, in one form (D-255)", { skip }, () => {
+	const kinds = [
+		{
+			files: { "routes/+page.rocx": "import pf.Html\n\nview! = |_| <main><p>Hi</main>\n" },
+			said: "✗ routes/+page.rocx:3:24: <p> is closed by </main>\n    view! = |_| <main><p>Hi</main>\n                           ^\n",
+		},
+		{
+			files: { "routes/notes/+server.roc": 'get! = |_| Ok("a note")\n' },
+			said: "✗ routes/notes/+server.roc:1: get! has no type annotation, and rocx build copies its types into Generated/Api, the app's contract (D-037): annotate it, as get! : { request : Server.Request, params : {}, context : c } => Try(…, Endpoint.Refusal)\n",
+		},
+		{
+			files: { "routes/(admin)/+middleware.rocx": "middleware = 1\n" },
+			said: "✗ routes/(admin)/+middleware.rocx: a directory's middleware is plain Roc: call it +middleware.roc\n",
+		},
+		{
+			files: { "content/Posts/one.md": "---\ntitle: One\n---\nHi\n" },
+			said: "✗ content/Posts: a collection's folder is named in lower case (`posts`, `blog-posts`): its module is named after it\n",
+		},
+	];
+	for (const { files, said } of kinds) {
+		const dir = app(PAGE, files);
+		try {
+			const ran = checkHere(dir);
+			assert.equal(ran.code, 1, ran.said);
+			assert.equal(ran.said, `${said}rocx check: .: rocx build failed\n`);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+	// A warning: the build goes on, and so does the check; it exits 2.
+	const dir = app(PAGE, { "routes/old/+middleware.roc": "import pf.Middleware\n\nmiddleware = Middleware.same_origin()\n" });
+	try {
+		const ran = checkHere(dir);
+		assert.equal(ran.code, 2, ran.said);
+		assert.match(ran.said, /^⚠ routes\/old\/\+middleware\.roc: guards nothing: no page, endpoint or channel is in its directory or below it/m);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 // D-070: a match arm stays while its value changes. A component given the arm's value whose body
 // reads it once never shows the new one (before D-070 the arm was made anew for each).
 const PANEL = `import pf.Html

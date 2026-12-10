@@ -1,4 +1,5 @@
 import Fs
+import Problem
 import Routes
 import Text
 
@@ -18,8 +19,8 @@ Content := [].{
 	## sorted), and the type of their frontmatter, if the folder has one.
 	Found : { name : Str, mod : Str, files : List(Str), frontmatter : [Some(Str), None] }
 
-	## The collections under `dir`'s `content/`, or why one can't be.
-	collections! : Str => Try(List(Content.Found), [Problem(Str)])
+	## The collections under `dir`'s `content/`, or why one can't be, at its folder under the app.
+	collections! : Str => Try(List(Content.Found), [Problem(Problem)])
 	collections! = |dir| {
 		root = Fs.join([dir, "content"])
 		if !Fs.is_dir!(root) {
@@ -30,7 +31,7 @@ Content := [].{
 			folder = Fs.join([root, entry])
 			if !entry.starts_with(".") and Fs.is_dir!(folder) {
 				if entry.starts_with("[") or !Routes.is_path_part(entry) {
-					return Err(Problem("content/${entry}: a collection's folder is named in lower case (`posts`, `blog-posts`): its module is named after it"))
+					return Err(Problem(Problem.error("content/${entry}", Whole, "a collection's folder is named in lower case (`posts`, `blog-posts`): its module is named after it")))
 				}
 				files = Fs.files!(folder, ".md", |_| Bool.False).map(|path| Fs.relative(folder, path))
 				var $types = []
@@ -44,7 +45,7 @@ Content := [].{
 					match types {
 						[] => None
 						[one] => Some(one.drop_suffix(".roc"))
-						_ => return Err(Problem("content/${entry}: one .roc file beside the Markdown, the type of its frontmatter, not ${Str.join_with(types, ", ")}"))
+						_ => return Err(Problem(Problem.error("content/${entry}", Whole, "one .roc file beside the Markdown, the type of its frontmatter, not ${Str.join_with(types, ", ")}")))
 					}
 				$found = $found.append({ name: entry, mod: Routes.pascal(entry), files, frontmatter: kind })
 			}

@@ -7,6 +7,7 @@
 ## A story is a component's. An app's stories/ directory holds modules of stories alone, of drafts
 ## beside one another (`stories/Landing.rocx`): a dev build compiles them for their stories, and the
 ## app's own build skips the directory, so nothing in it (its <style>s neither) is published.
+import Problem
 import Value
 import Text
 import "catalog.html" as catalog_template : Str
@@ -100,14 +101,14 @@ Stories := [].{
 		Str.join_with(parts.append(Stories.kebab(story.name)), "/")
 	}
 
-	## Each story with its id and alias. A problem when two would be at one id.
-	story_ids : List(Story) -> Try(List(Placed), [Problem(Str)])
+	## Each story with its id and alias. A problem when two would be at one id, at the second's line.
+	story_ids : List(Story) -> Try(List(Placed), [Problem(Problem)])
 	story_ids = |stories| {
 		var $placed = []
 		for story in stories {
 			id = Stories.id_of(story)
 			match $placed.find_first(|other| other.id == id) {
-				Ok(other) => return Err(Problem("${story.file}:${story.line.to_str()}: the story \"${story.name}\" would be at ${Stories.stories_path}/${id}, as ${other.file}:${other.line.to_str()}'s is: rename one"))
+				Ok(other) => return Err(Problem(Problem.error(story.file, Line(story.line), "the story \"${story.name}\" would be at ${Stories.stories_path}/${id}, as ${other.file}:${other.line.to_str()}'s is: rename one")))
 				Err(_) => {}
 			}
 			$placed = $placed.append({ file: story.file, module_path: story.module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested, id, alias: Stories.alias_of(story.module_path) })
@@ -229,7 +230,7 @@ Stories := [].{
 				given = Value.items(arg(0))
 				match Stories.story_ids(given.map(Stories.story_of)) {
 					Ok(placed) => Ok(Array(List.map2(given, placed, Stories.placed_value)))
-					Err(Problem(message)) => Err(Failed(Value.problem(message)))
+					Err(Problem(problem)) => Err(Failed(Value.problem(Problem.text(problem, "/", ""))))
 				}
 			}
 			"catalogHtml" => Ok(Text(Stories.catalog_html(Value.items(arg(0)).map(Stories.listed_of), title, root, render)))

@@ -102,7 +102,7 @@ test("rocx check refuses Html.source_text in hand-written Roc, a call and not a 
 		writeFileSync(join(dir, "routes", "(members)", "lists", "[id]", "+server.roc"), 'get! = |_| Ok("a list")\n');
 		const paired = run("generate", dir);
 		assert.equal(paired.status, 1);
-		assert.match(paired.stdout + paired.stderr, /routes\/\(members\)\/lists\/\[id\]\/\+page\.rocx and routes\/\(members\)\/lists\/\[id\]\/\+server\.roc are a page and an endpoint at one path \(\/lists\/\[id\]\): a path is one or the other, and a page's endpoints go under api\/: move the endpoint to routes\/api\/lists\/\[id\]\/\+server\.roc/);
+		assert.match(paired.stdout + paired.stderr, /^✗ \S*\/routes\/\(members\)\/lists\/\[id\]\/\+server\.roc: it and routes\/\(members\)\/lists\/\[id\]\/\+page\.rocx are an endpoint and a page at one path \(\/lists\/\[id\]\): a path is one or the other, and a page's endpoints go under api\/: move the endpoint to routes\/api\/lists\/\[id\]\/\+server\.roc$/m);
 		const lint = run("lint", dir);
 		assert.equal(lint.status, 2);
 		assert.match(lint.stderr, /rocx lint is gone: rocx check <dir> refuses Html\.source_text/);

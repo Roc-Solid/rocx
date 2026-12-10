@@ -32,17 +32,29 @@ function check(args, environment = {}) {
 	return { status: ran.status, out: ran.stdout, err: ran.stderr };
 }
 
+/** A problem at a call as rocx says it (D-255), given as `file:line:column: reason`: that, marked
+ * ✗, then the file's line (`lines`, or the file's, read from the repo) and a caret under the
+ * column, after the line's own indent. */
+function spotted(at, lines = null) {
+	const [, file, line, column, reason] = /^(.+?):(\d+):(\d+): ([\s\S]*)$/.exec(at);
+	const text = (lines ?? readFileSync(join(root, file), "utf8").split("\n"))[line - 1];
+	const indent = /^[ \t]*/.exec(text)[0].slice(0, column - 1);
+	return [`✗ ${file}:${line}:${column}: ${reason}`, `    ${text}`, `    ${indent}${" ".repeat(column - 1 - indent.length)}^`];
+}
+
 test("rocx check --sql: each statement the engine refuses, each call whose parameters don't match it, and each row that doesn't fit its columns (a field the statement lacks, a type its values can't decode into, a nullable column read as a plain value), at its line; what isn't checked counted, and listed with --verbose; exit 1", { skip }, () => {
 	const { status, out } = check([join("test", "sql-check"), "--verbose"]);
 	assert.equal(status, 1, out);
 	assert.deepEqual(out.trimEnd().split("\n"), [
-		"test/sql-check/Store.roc:33:13: SQLite refuses it: no such column: bodyy in select bodyy as body from notes at offset 7",
-		"test/sql-check/Store.roc:37:16: parameter $2 is given, and the statement doesn't use it",
-		"test/sql-check/Store.roc:54:10: `body` is read as an integer, and notes.body is a TEXT (text)",
-		"test/sql-check/Store.roc:62:10: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
-		"test/sql-check/Store.roc:70:10: `title` isn't a column the statement returns (it returns id)",
-		"test/sql-check/Store.roc:86:9: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
-		"test/sql-check/Store.roc:98:9: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
+		...[
+			"test/sql-check/Store.roc:33:13: SQLite refuses it: no such column: bodyy in select bodyy as body from notes at offset 7",
+			"test/sql-check/Store.roc:37:16: parameter $2 is given, and the statement doesn't use it",
+			"test/sql-check/Store.roc:54:10: `body` is read as an integer, and notes.body is a TEXT (text)",
+			"test/sql-check/Store.roc:62:10: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
+			"test/sql-check/Store.roc:70:10: `title` isn't a column the statement returns (it returns id)",
+			"test/sql-check/Store.roc:86:9: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
+			"test/sql-check/Store.roc:98:9: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)",
+		].flatMap((at) => spotted(at)),
 		"test/sql-check/Store.roc:41:14: not checked: Db.unchecked",
 		"test/sql-check/Store.roc:76:22: not checked: its SQL is interpolated",
 		"rocx check --sql: 11 statements checked on SQLite (the rows of 9 against their records): 7 problems, 2 calls not checked (--verbose lists them)",
@@ -53,7 +65,7 @@ test("rocx check --sql --engine turso: a SQLite app's statements on Turso, which
 	const { status, out } = check([join("test", "sql-check"), "--engine", "turso"]);
 	assert.equal(status, 1, out);
 	const lines = out.trimEnd().split("\n");
-	assert.match(lines[0], /^test\/sql-check\/Store\.roc:33:13: Turso refuses it: .*bodyy/);
+	assert.match(lines[0], /^✗ test\/sql-check\/Store\.roc:33:13: Turso refuses it: .*bodyy/);
 	assert.equal(lines.at(-1), "rocx check --sql: 11 statements checked on Turso (the rows of 9 against their records): 7 problems, 2 calls not checked (--verbose lists them)");
 });
 
@@ -86,7 +98,7 @@ test("rocx check --sql on Postgres: the server's test app, on a scratch database
 	// The statements and the rows checked counted, not written in: the server's test app gains
 	// statements as its tests do. What is wrong is exact.
 	const said = out.trimEnd().split("\n");
-	assert.deepEqual(said.slice(0, -1), problems);
+	assert.deepEqual(said.slice(0, -1), problems.flatMap((at) => spotted(at)));
 	assert.match(said.at(-1), new RegExp(`^rocx check --sql: \\d+ statements checked on Postgres \\(the rows of \\d+ against their records\\): ${problems.length} problems$`));
 });
 
@@ -139,7 +151,7 @@ test("rocx check --sql: an app the working directory doesn't hold has its rows c
 	const { shown, store, status, out, err } = outside(["", "\t## Wrong: a field the statement doesn't return.", "\ttitles! : () => Try(List({ title : Str }), [DbErr(Str), BadRow(Str)])", titles]);
 	assert.equal(status, 1, out + err);
 	assert.deepEqual(out.trimEnd().split("\n"), [
-		`${shown}/Store.roc:${store.indexOf(titles) + 1}:${titles.indexOf("Db.") + 1}: \`title\` isn't a column the statement returns (it returns id)`,
+		...spotted(`${shown}/Store.roc:${store.indexOf(titles) + 1}:${titles.indexOf("Db.") + 1}: \`title\` isn't a column the statement returns (it returns id)`, store),
 		"rocx check --sql: 2 statements checked on SQLite (the rows of 2 against their records): 1 problem",
 	]);
 });

@@ -49,7 +49,9 @@ it off with `rocx.checkOnSave`.
 Problems show at their lines in the editor and in the Problems panel:
 
 - the Roc compiler's errors and warnings, which rocx points into the `.rocx` files;
-- rocx's own: a markup mistake, or a warning (about the browser's copy of the app, say).
+- rocx's own, each at its file and, where rocx knows them, its line and column: a markup
+  mistake, a route file rocx refuses, a statement `rocx check --sql` refuses, or a warning (about
+  the browser's copy of the app, say).
 
 A problem's text is the report's message, without the quoted line, which the editor shows anyway.
 

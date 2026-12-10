@@ -7,6 +7,7 @@
 //   ── ● unused variable ───────────────────── routes/+page.rocx:7:2       a compiler warning
 //   ✗ routes/+page.rocx:3:5: <br> has no children or closing tag           rocx's own
 //   ⚠ Ui/Card.rocx:12: the browser's copy imports …                        rocx's own, no column
+//   ✗ content/Posts: a collection's folder is named in lower case …        rocx's own, a folder
 //
 // A report's text is what follows its first line, up to the next report or a line of rocx's own;
 // the quoted source line and its carets are left out (the editor shows the code), and the carets'
@@ -23,8 +24,9 @@ const RULE = /^── /;
 // A build's count, before its reports (`1 error and 1 warning found in 666ms while successfully
 // building:`): the end of the report before it, the server's build's when the browser's follows.
 const COUNT = /^\d+ errors? and \d+ warnings? found\b/;
-// `✗ file:line:col: reason`, `✗ file:line: reason`, `✗ file: reason`
-const OWN = /^([✗⚠]) (\S+?\.(?:rocx|roc|sql|md|css)):(?:(\d+):(?:(\d+):)?)? (.*)$/;
+// `✗ file:line:col: reason`, `✗ file:line: reason`, `✗ file: reason`: any file, or a folder
+// (`✗ content/Posts: …`), as rocx-cli/Problem.roc writes every one.
+const OWN = /^([✗⚠]) (\S+?):(?:(\d+):(?:(\d+):)?)? (.*)$/;
 // `rocx dev: routes/+page.rocx changed`, `rocx site dev: … changed`: a build starts.
 const STARTS = /^rocx(?: [a-z-]+)*: \S.* changed$/;
 // The build's end: `rocx dev: built hello in 2.1 s`, `rocx dev: the server's build failed; fix it

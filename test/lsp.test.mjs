@@ -6,9 +6,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { roc, root, rocxBinary, buildHost } from "./repo.mjs";
 
 let compiler = null;
@@ -145,7 +146,12 @@ test("rocx lsp: types, references, completion and problems of an unsaved .rocx b
 		text = text.replace("</button>", "</butto>");
 		lsp.send({ method: "textDocument/didChange", params: { textDocument: { uri, version: 3 }, contentChanges: [{ text }] } });
 		await until(() => (lsp.problems.get(uri) ?? []).some((p) => p.source === "rocx"), 30, "rocx's problem");
-		assert.match(lsp.problems.get(uri)[0].message, /<\/butto>/);
+		const [refused] = lsp.problems.get(uri);
+		assert.match(refused.message, /<\/butto>/);
+		// At its line and column, as `rocx check` says it (D-255).
+		const closed = lines().findIndex((l) => l.includes("</butto>"));
+		assert.deepEqual(refused.range.start, { line: closed, character: lines()[closed].indexOf("</butto>") });
+		assert.equal(refused.severity, 1);
 
 		// Completion after a dot: what an I64 has.
 		text = readFileSync(file, "utf8").replace("count!().to_str()", "count!().");
@@ -159,5 +165,46 @@ test("rocx lsp: types, references, completion and problems of an unsaved .rocx b
 		assert.equal(await lsp.ended, 0, lsp.said());
 	} finally {
 		lsp.child.kill();
+	}
+});
+
+test("rocx lsp: what keeps an app's files from lowering (a route file rocx refuses) is said at that file, not at the page open (D-255)", { skip, timeout: 5 * 60 * 1000 }, async () => {
+	buildHost();
+	const app = realpathSync(mkdtempSync(join(tmpdir(), "rocx-lsp-")));
+	const platform = relative(app, join(root, "server", "platform", "main.roc"));
+	const files = {
+		"main.roc": `app [program] { pf: platform "${platform}" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n`,
+		"routes/+page.rocx": "import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n",
+		"routes/(admin)/+middleware.rocx": "middleware = 1\n",
+	};
+	for (const [path, content] of Object.entries(files)) {
+		mkdirSync(dirname(join(app, path)), { recursive: true });
+		writeFileSync(join(app, path), content);
+	}
+	const page = pathToFileURL(join(app, "routes", "+page.rocx")).href;
+	const refused = join(app, "routes", "(admin)", "+middleware.rocx");
+	const lsp = server(app);
+	try {
+		await lsp.request("initialize", { processId: null, rootUri: null, capabilities: {} });
+		lsp.send({ method: "initialized", params: {} });
+		lsp.send({ method: "textDocument/didOpen", params: { textDocument: { uri: page, languageId: "rocx", version: 1, text: files["routes/+page.rocx"] } } });
+		// By its path: rocx lsp writes `(` and `+` escaped, as a URI may.
+		const at = (path) => [...lsp.problems].find(([uri]) => fileURLToPath(uri) === path)?.[1];
+		await until(() => at(refused), 30, "the problem at the route file");
+		assert.deepEqual(lsp.problems.get(page), [], "nothing at the page open");
+		assert.deepEqual(at(refused), [
+			{
+				range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+				severity: 1,
+				source: "rocx",
+				message: "a directory's middleware is plain Roc: call it +middleware.roc",
+			},
+		]);
+		await lsp.request("shutdown", null);
+		lsp.send({ method: "exit" });
+		assert.equal(await lsp.ended, 0, lsp.said());
+	} finally {
+		lsp.child.kill();
+		rmSync(app, { recursive: true, force: true });
 	}
 });

@@ -43,7 +43,7 @@ test("routes: each page's path, params, name and layouts; the fixed tried before
 		const files = ["health/+server.roc", "api/health/+server.roc"];
 		return contractProblems(routeTable(files), new Map([[files[0], definitions(one)], [files[1], definitions(two)]]));
 	};
-	assert.deepEqual(clashes(typedGet, typedGet), ["routes/api/health/+server.roc and routes/health/+server.roc would both be Api.get_health, as an endpoint's name in Api leaves out a leading api/ (D-215): move one of them, or rename one of their directories"]);
+	assert.deepEqual(clashes(typedGet, typedGet), ["✗ routes/health/+server.roc: it and routes/api/health/+server.roc would both be Api.get_health, as an endpoint's name in Api leaves out a leading api/ (D-215): move one of them, or rename one of their directories"]);
 	assert.deepEqual(clashes(byHand, typedGet), [], "a file that answers by hand has no name in Api");
 	assert.deepEqual(clashes(typedPost, typedGet), [], "Api.post_health and Api.get_health");
 });
@@ -219,7 +219,7 @@ test("routes: events! answers a GET that asks for events; beside get!, a GET tha
 });
 
 test("routes: a page and an endpoint at one path are refused, saying where the endpoint goes: api/ at the page's folders, groups left out (D-172)", () => {
-	assert.throws(() => routeTable(["lists/[id]/+page.rocx", "lists/[id]/+server.roc"]), /routes\/lists\/\[id\]\/\+page\.rocx and routes\/lists\/\[id\]\/\+server\.roc are a page and an endpoint at one path \(\/lists\/\[id\]\): a path is one or the other, and a page's endpoints go under api\/: move the endpoint to routes\/api\/lists\/\[id\]\/\+server\.roc/);
+	assert.throws(() => routeTable(["lists/[id]/+page.rocx", "lists/[id]/+server.roc"]), /^Error: ✗ routes\/lists\/\[id\]\/\+server\.roc: it and routes\/lists\/\[id\]\/\+page\.rocx are an endpoint and a page at one path \(\/lists\/\[id\]\): a path is one or the other, and a page's endpoints go under api\/: move the endpoint to routes\/api\/lists\/\[id\]\/\+server\.roc$/, "said at the endpoint, which moves");
 	assert.throws(() => routeTable(["(members)/team/+page.rocx", "team/+server.roc"]), /move the endpoint to routes\/api\/team\/\+server\.roc/, "in two groups, still one path");
 	assert.throws(() => routeTable(["+page.rocx", "+server.roc"]), /move the endpoint to routes\/api\/\+server\.roc/);
 	assert.equal(routeTable(["lists/[id]/+page.rocx", "api/lists/[id]/+server.roc"]).paths.length, 2);
@@ -516,13 +516,13 @@ test("Root's meta (D-040): a layout that takes it is given one type for every pa
 		"about/+page.rocx": component({ meta: true, metaFields: ["title"] }),
 	};
 	assert.deepEqual(metaProblems(table, new Map(Object.entries(defs))), [
-		"routes/about/+page.rocx: its meta's fields ({ title }) aren't those of routes/+page.rocx's ({ description, title }): routes/+layout.rocx takes its page's meta, and is given one type of it for every page under it (D-040)",
+		"✗ routes/about/+page.rocx: its meta's fields ({ title }) aren't those of routes/+page.rocx's ({ description, title }): routes/+layout.rocx takes its page's meta, and is given one type of it for every page under it (D-040)",
 	], "a meta written otherwise (blog's, a call) is Roc's to check");
 	const missing = { ...defs, "about/+page.rocx": component() };
-	assert.match(metaProblems(table, new Map(Object.entries(missing)))[0], /^routes\/about\/\+page\.rocx: defines no meta: routes\/\+layout\.rocx takes its page's meta/);
+	assert.match(metaProblems(table, new Map(Object.entries(missing)))[0], /^✗ routes\/about\/\+page\.rocx: defines no meta: routes\/\+layout\.rocx takes its page's meta/);
 	assert.deepEqual(metaProblems(table, new Map(Object.entries({ ...missing, "+layout.rocx": component() }))), [], "a layout that takes no meta is given none");
 	const noError = routeTable(["+layout.rocx", "+page.rocx"]);
-	assert.match(metaProblems(noError, new Map(Object.entries(defs)))[0], /^routes\/\+layout\.rocx: a path no page has is given no meta: .*add routes\/\+error\.rocx with a meta/);
+	assert.match(metaProblems(noError, new Map(Object.entries(defs)))[0], /^✗ routes\/\+layout\.rocx: a path no page has is given no meta: .*add routes\/\+error\.rocx with a meta/);
 	assert.deepEqual(definitions("meta = {\n\ttitle: \"A, b } c\", # a comment, d: 1\n\tdescription: Text.join([\"x\", \"y\"]),\n}\n\nview! = |{ meta, children, .. }| x").metaFields, ["description", "title"], "a record's fields: strings and comments passed over");
 	assert.equal(definitions("meta = AppNotes.meta(\"tasks\")\n\nview! = |_| x").metaFields, undefined, "a call: no fields to compare");
 	assert.equal(definitions("meta = { ..base, title: \"x\" }").metaFields, undefined, "a spread: none either");
@@ -639,7 +639,7 @@ test("routes: a +middleware.roc runs around every route file in its directory an
 	const named = new Map([...sources, ["+layout.rocx", component({ middleware: "Middlewares.signed_in" })], ["api/open/+server.roc", component({ view: null, methods: ["post!"], middleware: "Middlewares.signed_in" })], ["(members)/admin/+middleware.roc", component({ view: null })]]);
 	assert.deepEqual(
 		middlewareProblems(table, named).map((line) => line.split(": ")[0]),
-		["routes/(members)/admin/+middleware.roc", "routes/api/open/+server.roc", "routes/+layout.rocx"],
+		["✗ routes/(members)/admin/+middleware.roc", "✗ routes/api/open/+server.roc", "✗ routes/+layout.rocx"],
 		"a +middleware.roc that names none; a route file that names its own",
 	);
 	assert.match(middlewareProblems(table, named)[1], /names its own middleware, which a directory's \+middleware\.roc names now \(D-103\): move the line to routes\/api\/open\/\+middleware\.roc/);
@@ -648,7 +648,7 @@ test("routes: a +middleware.roc runs around every route file in its directory an
 	const emptied = routeTable([...files, "(gone)/+middleware.roc", "(gone)/+layout.rocx", "(members)/old/+middleware.roc"]);
 	assert.deepEqual(
 		idleMiddlewares(emptied).map((line) => line.split(": ")[0]),
-		["routes/(gone)/+middleware.roc", "routes/(members)/old/+middleware.roc"],
+		["⚠ routes/(gone)/+middleware.roc", "⚠ routes/(members)/old/+middleware.roc"],
 		"a group with only a layout left, a directory with nothing; routes/'s own runs around every request",
 	);
 	assert.match(idleMiddlewares(emptied)[0], /guards nothing: no page, endpoint or channel is in its directory or below it/);
@@ -669,8 +669,8 @@ test("route files' views: a page, a layout and the error page are components, wh
 		["old/+page.rocx", component()],
 	]);
 	assert.deepEqual(viewProblems(table, sources), [
-		"routes/+layout.rocx: a layout is a component, which defines view!: `view! = |{ meta, children, params }| …`",
-		"routes/+error.rocx: an error page is a component, which defines view!: `view! = |{ status, problem }| …`",
+		"✗ routes/+layout.rocx: a layout is a component, which defines view!: `view! = |{ meta, children, params }| …`",
+		"✗ routes/+error.rocx: an error page is a component, which defines view!: `view! = |{ status, problem }| …`",
 	]);
 	assert.deepEqual(viewProblems(table, new Map(files.map((file) => [file, component()]))), []);
 });
@@ -724,9 +724,9 @@ test("App: the program, with the jobs the app's modules define (found by rocx bu
 		put("Loose.roc", 'import jobs.Job\n\nloose = Job.define({ name: "loose" }, |{}| Ok({}))\n\nLoose := [].{\n\tmake = |{}| {\n\t\tdeep = Job.define({ name: "deep" }, |{}| Ok({}))\n\t\tdeep\n\t}\n}\n');
 		put("Again.roc", 'Again := [].{\n\tagain = Job.define({ name: "welcome" }, |{}| Ok({}))\n}\n');
 		assert.deepEqual(jobsIn(dir, table).problems, [
-			'Loose.roc:3: the job "loose" is defined outside its module\'s block: define it at the top of `Loose := [].{ … }`, as `\tloose = Job.define(…)`, so Generated/App can name it (`Loose.loose`)',
-			'Loose.roc:7: the job "deep" is defined inside a definition: define it at the top of `Loose := [].{ … }`, as `\tdeep = Job.define(…)`, so Generated/App can name it (`Loose.deep`)',
-			'Jobs.roc:5: there is a job called "welcome" already (Again.roc:2): the workers find a job by its name, so give each its own',
+			'✗ Loose.roc:3: the job "loose" is defined outside its module\'s block: define it at the top of `Loose := [].{ … }`, as `\tloose = Job.define(…)`, so Generated/App can name it (`Loose.loose`)',
+			'✗ Loose.roc:7: the job "deep" is defined inside a definition: define it at the top of `Loose := [].{ … }`, as `\tdeep = Job.define(…)`, so Generated/App can name it (`Loose.deep`)',
+			'✗ Jobs.roc:5: there is a job called "welcome" already (Again.roc:2): the workers find a job by its name, so give each its own',
 		]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -767,8 +767,8 @@ test("App: the actors' methods the app's modules define (found by rocx build), e
 		put("Loose.roc", 'import pf.Actor\n\nLoose := [].{\n\tname = || "loose"\n\tinitial = |_| 0\n}\n\nstray = Actor.method("stray", |{ state, .. }| { state, reply: {} })\n');
 		put("Again.roc", 'Again := [].{\n\tname = || "cart"\n\tinitial = |_| 0\n}\n');
 		assert.deepEqual(actorsIn(dir, table).problems, [
-			'Loose.roc:8: the method "stray" is defined outside its module\'s block: define it at the top of `Loose := [].{ … }`, as `\tstray = Actor.method("…", |{ me, context, state, input }| …)`, so Generated/App can name it (`Loose.stray`)',
-			'Carts.roc:4: there is a kind of actor called "cart" already (Again.roc:2): the host finds an actor\'s kind by its name, and keeps its state under it, so give each its own',
+			'✗ Loose.roc:8: the method "stray" is defined outside its module\'s block: define it at the top of `Loose := [].{ … }`, as `\tstray = Actor.method("…", |{ me, context, state, input }| …)`, so Generated/App can name it (`Loose.stray`)',
+			'✗ Carts.roc:4: there is a kind of actor called "cart" already (Again.roc:2): the host finds an actor\'s kind by its name, and keeps its state under it, so give each its own',
 		]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -872,7 +872,7 @@ test("rocx generate --client, for an app of component pages: the browser's main.
 		put("api/routes/openapi.json/+server.roc", "import doc.OpenApi\nimport ../../Generated/Api\n\nrespond! = |{ request, .. }| OpenApi.document_route(request, Api.openapi)\n");
 		said.length = 0;
 		assert.equal(build([join(dir, "api")], { cwd: dir, log: (line) => said.push(line) }), false);
-		assert.match(said.join("\n"), /✗ api\/routes\/openapi\.json\/\+server\.roc: it names Api\.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: "…\/packages\/openapi\/main\.roc" to it/);
+		assert.match(said.join("\n"), /✗ api\/routes\/openapi\.json\/\+server\.roc:4: it names Api\.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: "…\/packages\/openapi\/main\.roc" to it/);
 		put("packages/openapi/main.roc", 'package [OpenApi] { pf: platform "../../server/platform/main.roc" }\n');
 		put("api/main.roc", 'app [program] { doc: "../packages/openapi/main.roc", queue: "../packages/jobs/main.roc", pf: platform "../server/platform/main.roc" }\n');
 		assert.equal(build([join(dir, "api")], { cwd: dir, log: (line) => said.push(line) }), true, said.join("\n"));
@@ -1089,7 +1089,7 @@ test("routes: .well-known is routed, and no other directory starting with a dot;
 	);
 	assert.doesNotMatch(apiModule(table, { sources }), /respond/, "respond! isn't an endpoint in Api");
 	// A respond! is an endpoint too: never beside a page (D-172).
-	assert.throws(() => routeTable(["live/+page.rocx", "live/+server.roc"]), /a page and an endpoint at one path \(\/live\)/);
+	assert.throws(() => routeTable(["live/+page.rocx", "live/+server.roc"]), /✗ routes\/live\/\+server\.roc: it and routes\/live\/\+page\.rocx are an endpoint and a page at one path \(\/live\)/);
 
 });
 
@@ -1236,15 +1236,15 @@ test("the contract (D-037): Api's types are copied from each handler's annotatio
 	// What rocx build refuses, each at its handler's line.
 	const refused = (source, file = "notes/+server.roc") => contractProblems(routeTable([file]), new Map([[file, definitions(source)]]));
 	assert.deepEqual(refused("import pf.Server\n\n## Notes.\nget! = |_| Ok([])\n"), [
-		"routes/notes/+server.roc:4: get! has no type annotation, and rocx build copies its types into Generated/Api, the app's contract (D-037): annotate it, as get! : { request : Server.Request, params : {}, context : c } => Try(…, Endpoint.Refusal)",
+		"✗ routes/notes/+server.roc:4: get! has no type annotation, and rocx build copies its types into Generated/Api, the app's contract (D-037): annotate it, as get! : { request : Server.Request, params : {}, context : c } => Try(…, Endpoint.Refusal)",
 	]);
 	assert.deepEqual(refused("channel! = |_| Ok(Channel.allow(1))\n", "rooms/[room]/+server.roc"), [
-		"routes/rooms/[room]/+server.roc:1: channel! has no type annotation, and rocx build copies its types into Generated/Api, the app's contract (D-037): annotate it, as channel! : { request : Server.Request, params : { room : Str }, context : c } => Try(Channel(who, message, said), Endpoint.Refusal)",
+		"✗ routes/rooms/[room]/+server.roc:1: channel! has no type annotation, and rocx build copies its types into Generated/Api, the app's contract (D-037): annotate it, as channel! : { request : Server.Request, params : { room : Str }, context : c } => Try(Channel(who, message, said), Endpoint.Refusal)",
 	]);
-	assert.match(refused("post! : Handler\npost! = |_| Ok(1)\n")[0], /^routes\/notes\/\+server\.roc:2: rocx build can't read post!'s types for Generated\/Api: its annotation should be a record of what it is given, then => and a Try of its answer/);
+	assert.match(refused("post! : Handler\npost! = |_| Ok(1)\n")[0], /^✗ routes\/notes\/\+server\.roc:2: rocx build can't read post!'s types for Generated\/Api: its annotation should be a record of what it is given, then => and a Try of its answer/);
 	assert.match(refused("get! : { request : Server.Request, params : {}, context : c } => Try(a, Endpoint.Refusal) where [a.X]\nget! = |_| Ok(1)\n")[0], /a where clause\?/);
 	assert.deepEqual(refused("put! : { request : Server.Request, params : {}, context : c } => Try({}, Endpoint.Refusal)\nput! = |_| Ok({})\n"), [
-		"routes/notes/+server.roc:2: put! is sent a body (PUT): its annotation's record needs body : … ({} for none), as put! : { request : Server.Request, params : {}, context : c, body : … } => Try(…, Endpoint.Refusal)",
+		"✗ routes/notes/+server.roc:2: put! is sent a body (PUT): its annotation's record needs body : … ({} for none), as put! : { request : Server.Request, params : {}, context : c, body : … } => Try(…, Endpoint.Refusal)",
 	]);
 	// One module that two route files import differently (one exposing a name): imported once.
 	const merged = routeTable(["a/+server.roc", "b/c/+server.roc"]);
@@ -1261,7 +1261,7 @@ test("the contract (D-037): Api's types are copied from each handler's annotatio
 		["b/+server.roc", definitions("import shop.Store\n\nget! : { request : Server.Request, params : {}, context : c } => Try(Store.Item, Endpoint.Refusal)\nget! = |_| Ok(1)\n")],
 	]));
 	assert.deepEqual(clash, [
-		"routes/b/+server.roc:4: its get! names Store (shop.Store, as Generated/ has it), and routes/a/+server.roc's get! names another Store (../Store): Generated/Api imports the modules both name, so give one of them another name (import … as …)",
+		"✗ routes/b/+server.roc:4: its get! names Store (shop.Store, as Generated/ has it), and routes/a/+server.roc's get! names another Store (../Store): Generated/Api imports the modules both name, so give one of them another name (import … as …)",
 	]);
 });
 
@@ -1316,10 +1316,10 @@ test("typed path params (D-092): the types handlers give a path's params are Api
 	// What rocx build refuses: one param given two types, and a type a part isn't read as.
 	const refused = (more) => contractProblems(table, new Map([...sources, ...more]));
 	assert.deepEqual(refused([["notes/[id]/tags/[tag]/+server.roc", definitions(handler("delete!", "{ id : Str, tag : [Work, Home] }", "{}"))]]), [
-		"routes/notes/[id]/tags/[tag]/+server.roc:2: delete! gives the param id the type Str, and routes/notes/[id]/json/+server.roc's get! gives it I64: a path's param has one type wherever it is read (D-092)",
+		"✗ routes/notes/[id]/tags/[tag]/+server.roc:2: delete! gives the param id the type Str, and routes/notes/[id]/json/+server.roc's get! gives it I64: a path's param has one type wherever it is read (D-092)",
 	]);
 	assert.deepEqual(refused([["tags/[tag]/feed/+server.roc", definitions(handler("get!", "{ tag : Tags.Tag }"))]]), [
-		"routes/tags/[tag]/feed/+server.roc:2: get! gives the param tag the type Tags.Tag: a path's param is Str, a number (U64, I64, Dec…), Bool, or a union of tags written out ([Low, High]), which every module rocx writes can name (D-092)",
+		"✗ routes/tags/[tag]/feed/+server.roc:2: get! gives the param tag the type Tags.Tag: a path's param is Str, a number (U64, I64, Dec…), Bool, or a union of tags written out ([Low, High]), which every module rocx writes can name (D-092)",
 	]);
 });
 
@@ -1350,10 +1350,10 @@ test("a page's own Params (D-101): its path's params typed where its endpoints a
 	// type a path's part isn't read as is refused.
 	const below = routeTable(["monitors/[id]/+page.rocx", "monitors/[id]/checks/+server.roc"]);
 	assert.deepEqual(contractProblems(below, new Map([["monitors/[id]/+page.rocx", definitions(pageSource.replace("I64", "Str"))], ["monitors/[id]/checks/+server.roc", definitions(handler)]])), [
-		"routes/monitors/[id]/+page.rocx:3: Params gives the param id the type Str, and routes/monitors/[id]/checks/+server.roc's get! gives it I64: a path's param has one type wherever it is read (D-092)",
+		"✗ routes/monitors/[id]/+page.rocx:3: Params gives the param id the type Str, and routes/monitors/[id]/checks/+server.roc's get! gives it I64: a path's param has one type wherever it is read (D-092)",
 	]);
 	const odd = contractProblems(table, new Map([...sources, ["monitors/[id]/+page.rocx", definitions(pageSource.replace("I64", "Monitors.Id"))]]));
-	assert.match(odd[0], /^routes\/monitors\/\[id\]\/\+page\.rocx:3: Params gives the param id the type Monitors\.Id: a path's param is Str/);
+	assert.match(odd[0], /^✗ routes\/monitors\/\[id\]\/\+page\.rocx:3: Params gives the param id the type Monitors\.Id: a path's param is Str/);
 });
 
 test("checked bodies (D-093): a route file's <method>_body makes its contract Endpoint.checked by those rules, in both copies, which import their module; rocx build refuses rules it can't copy", () => {
@@ -1383,10 +1383,10 @@ test("checked bodies (D-093): a route file's <method>_body makes its contract En
 	assert.doesNotMatch(apiModule(routeTable(["a/+server.roc"]), { sources: new Map([["a/+server.roc", definitions("post! : { request : Server.Request, params : {}, context : c, body : {} } => Try(Str, Endpoint.Refusal)\npost! = |_| Ok(\"\")\n")]]) }), /checked/, "none named: read by its type, as before");
 	const refused = (text) => contractProblems(table, new Map([["signup/+server.roc", definitions(text)]]));
 	assert.deepEqual(refused(source.replace("post_body = Signup.form", "post_body = Form.text(\"name\", [])")), [
-		"routes/signup/+server.roc:6: post_body names its rules as a value of another module's (`post_body = Signup.form`), which Generated/Api copies and imports (it imports no route file): move the rules into a module of the app's, and name them so (D-093)",
+		"✗ routes/signup/+server.roc:6: post_body names its rules as a value of another module's (`post_body = Signup.form`), which Generated/Api copies and imports (it imports no route file): move the rules into a module of the app's, and name them so (D-093)",
 	]);
-	assert.deepEqual(refused(source.replace("post_body", "put_body")), ["routes/signup/+server.roc:6: put_body names the rules put!'s body is read with, and the file has no put!"]);
-	assert.deepEqual(refused(source + "\nget_body = Signup.form\n"), ["routes/signup/+server.roc:11: get_body names rules for a body, and GET is sent none: only post!, put! and patch! are (D-093)"]);
+	assert.deepEqual(refused(source.replace("post_body", "put_body")), ["✗ routes/signup/+server.roc:6: put_body names the rules put!'s body is read with, and the file has no put!"]);
+	assert.deepEqual(refused(source + "\nget_body = Signup.form\n"), ["✗ routes/signup/+server.roc:11: get_body names rules for a body, and GET is sent none: only post!, put! and patch! are (D-093)"]);
 });
 
 test("rocx build (D-037): refuses an unannotated handler; a type's module that imports Api is a cycle, said at that import; the browser's copy reaching pf.Db through Api's types is an error at the route", () => {

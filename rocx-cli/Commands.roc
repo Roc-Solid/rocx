@@ -4,6 +4,7 @@ import pf.Cmd
 import pf.Stdout
 import pf.Stderr
 import Fs
+import Problem
 import Text
 import Remap
 
@@ -139,16 +140,16 @@ Commands := [].{
 		Bool.False
 	}
 
-	## A call of `Html.source_text` found at `path`'s `line`, as `rocx check` says it.
-	source_text_said : Str, U64 -> Str
-	source_text_said = |path, line| "✗ ${path}:${line.to_str()}: Html.source_text puts text in a page as markup; only rocx may write it"
+	## A call of `Html.source_text` at `path`'s `line`, as a problem there.
+	source_text_problem : Str, U64 -> Problem
+	source_text_problem = |path, line| Problem.error(path, Line(line), "Html.source_text puts text in a page as markup; only rocx may write it")
 
 	## Where the hand-written .roc files under the app's `dir` call `Html.source_text`, which puts
 	## text in a page as markup and only rocx may write (a call, not a mention: comments, `\\` lines
-	## and string literals don't count): each file and line (from 1). What rocx wrote (a file that
-	## ends with its marker, Generated/, the app's build/ and dist/) and folders starting with a dot
-	## (an app's `.rocx` link) are passed over.
-	source_texts! : Str => List({ path : Str, line : U64 })
+	## and string literals don't count): a problem at each file and line. What rocx wrote (a file
+	## that ends with its marker, Generated/, the app's build/ and dist/) and folders starting with a
+	## dot (an app's `.rocx` link) are passed over.
+	source_texts! : Str => List(Problem)
 	source_texts! = |dir| {
 		skip = |path| path == Fs.join([dir, "build"]) or path == Fs.join([dir, "dist"]) or Fs.basename(path) == "Generated"
 		var $found = []
@@ -157,7 +158,7 @@ Commands := [].{
 			if !Commands.is_generated(text) {
 				for numbered in text.split_on("\n").map_with_index(|line, i| { line, n: i + 1 }) {
 					if Commands.calls_source_text(Commands.code_of(numbered.line)) {
-						$found = $found.append({ path, line: numbered.n })
+						$found = $found.append(Commands.source_text_problem(path, numbered.n))
 					}
 				}
 			}
@@ -166,7 +167,7 @@ Commands := [].{
 	}
 }
 
-expect Commands.source_text_said("app/Sneaky.roc", 1) == "✗ app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"
+expect Problem.text(Commands.source_text_problem("/app/Sneaky.roc", 1), "/", "") == "✗ app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"
 expect Commands.calls_source_text(Commands.code_of("x = Html.source_text(\"<script>\")"))
 expect !Commands.calls_source_text(Commands.code_of("x = \"calls Html.source_text(…)\" # Html.source_text"))
 expect !Commands.calls_source_text(Commands.code_of("\t\\\\ Html.source_text"))

@@ -12,6 +12,7 @@ import Stories
 import ServerOnly
 import Content
 import Header
+import Problem
 import Retired
 
 Build := [].{
@@ -76,32 +77,55 @@ Build := [].{
 	client_app_lead : Str
 	client_app_lead = "app: "
 
-	## `rocx build`: whether every file built, and what it had to say, a message each. Paths are
-	## relative to `cwd`; `rocx` is where rocx is (the repo: web/platform, web/start.js and
-	## web/engine.js are there). `Err` for what the JavaScript threw (a wrong `--client`).
-	build! : List(Str), { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str } => Try({ ok : Bool, said : List(Str) }, [Problem(Str)])
+	## What a build found: the problems in the app's files (it failed when one is an error), what
+	## else it has to say (`notes`: a line each), and how many files it wrote.
+	Built : { problems : List(Problem), notes : List(Str), written : U64 }
+
+	## Whether the build made everything: no problem it found is an error.
+	ok : Built -> Bool
+	ok = |built| !built.problems.any(Problem.is_error)
+
+	## What the build says, a line each: each problem as rocx says it (paths relative to `cwd`), then
+	## its notes.
+	said! : Built, Str => List(Str)
+	said! = |built, cwd| {
+		var $lines = []
+		for problem in built.problems {
+			$lines = $lines.append(Problem.said!(problem, cwd))
+		}
+		$lines.concat(built.notes)
+	}
+
+	## How many files the build wrote, as `rocx generate` says it: nothing when it wrote none.
+	written_note : Built -> List(Str)
+	written_note = |built| if (built.written > 0) ["rocx: ${built.written.to_str()} file${if (built.written == 1) "" else "s"} written"] else []
+
+	## `rocx build`: what each directory's build found, together. Paths are relative to `cwd`;
+	## `rocx` is where rocx is (the repo: web/platform, web/start.js and web/engine.js are there).
+	## `Failed` for what keeps it from building at all (a wrong `--client`).
+	build! : List(Str), { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str } => Try(Built, [Failed(Str)])
 	build! = |dirs, options| {
 		match options.client {
-			Some(_) if dirs.len() > 1 => return Err(Problem("rocx generate --client: one directory, the app's"))
+			Some(_) if dirs.len() > 1 => return Err(Failed("rocx generate --client: one directory, the app's"))
 			_ => {}
 		}
-		var $state = { failed: Bool.False, written: 0, said: [] }
+		var $built = { problems: [], notes: [], written: 0 }
 		for given in dirs {
-			$state = Build.build_dir!(given, options, $state)?
+			one = Build.build_dir!(given, options)?
+			$built = { problems: $built.problems.concat(one.problems), notes: $built.notes.concat(one.notes), written: $built.written + one.written }
 		}
-		final = $state
-		said = if (final.written > 0) final.said.append("rocx: ${final.written.to_str()} file${if (final.written == 1) "" else "s"} written") else final.said
-		Ok({ ok: !final.failed, said })
+		Ok($built)
 	}
 
 	## One directory's build: what `build!` does for each.
-	build_dir! : Str, { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str }, { failed : Bool, written : U64, said : List(Str) } => Try({ failed : Bool, written : U64, said : List(Str) }, [Problem(Str)])
-	build_dir! = |given, options, state| {
+	build_dir! : Str, { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str } => Try(Built, [Failed(Str)])
+	build_dir! = |given, options| {
 		cwd = options.cwd
 		dir = Fs.resolve(cwd, [given])
-		var $failed = state.failed
-		var $written = state.written
-		var $said = state.said
+		var $written = 0
+		var $problems = []
+		var $notes = []
+		failed = |problems| problems.any(Problem.is_error)
 		here = Build.shown(cwd, dir)
 		# The browser's code for each .rocx file, by its path (a route's: its module's, as .rocx).
 		var $browser = []
@@ -125,7 +149,7 @@ Build := [].{
 		facts =
 			match Build.facts!(dir) {
 				Ok(found) => found
-				Err(Problem(message)) => return Ok({ failed: Bool.True, written: $written, said: $said.append("✗ ${here}/${message}") })
+				Err(Problem(problem)) => return Ok({ problems: [problem], notes: [], written: 0 })
 			}
 		pkgs = facts.pkgs
 		contexts = facts.contexts
@@ -143,8 +167,7 @@ Build := [].{
 			out = each.out
 			$route_outputs = $route_outputs.append(out)
 			if Fs.exists!(out) and !Build.is_generated!(out) {
-				$said = $said.append("✗ ${Fs.relative(cwd, path)}: ${Fs.relative(cwd, out)} exists and was not written by rocx; rename one of them")
-				$failed = Bool.True
+				$problems = $problems.append(Build.foreign_beside(path, out, cwd))
 			} else {
 				source = Build.linked_route(Fs.read_or_empty!(path), each, dir, pkgs)
 				file = Fs.relative(cwd, path)
@@ -159,11 +182,10 @@ Build := [].{
 				server_copy = { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }
 				attempt =
 					match Transpile.transpile_module(source, file, server_copy) {
-						Err(Rocx(problem)) => Err(Build.rocx_message!(path, problem))
-						Err(Crash(message)) => Err("✗ ${message}")
+						Err(refusal) => Err(Build.refused(path, refusal))
 						Ok(made) =>
 							match module_of(made.code) {
-								Err(Problem(message)) => Err("✗ ${message}")
+								Err(Problem(problem)) => Err(problem)
 								Ok(server_module) => {
 									# A directory's middleware is the server's alone: nothing the browser builds reaches it,
 									# so it isn't transpiled again for the browser's copy (which has the server's).
@@ -173,31 +195,27 @@ Build := [].{
 											Some(_) if entry.kind == "middleware" or entry.kind == "mount" => Ok(None)
 											Some(_) =>
 												match Transpile.transpile_module(source, file, { module_path, client: Bool.True, contexts, views, route: Bool.True, dev: options.dev, release: options.release }) {
-													Err(Rocx(problem)) => Err(Build.rocx_message!(path, problem))
-													Err(Crash(message)) => Err("✗ ${message}")
+													Err(refusal) => Err(Build.refused(path, refusal))
 													Ok(browser_made) =>
 														match module_of(browser_made.code) {
 															Ok(text) => Ok(Some(text))
-															Err(Problem(message)) => Err("✗ ${message}")
+															Err(Problem(problem)) => Err(problem)
 														}
 												}
 										}
 									match browser_module {
-										Err(message) => Err(message)
+										Err(problem) => Err(problem)
 										Ok(browser_text) => Ok({ made, server_module, browser_text })
 									}
 								}
 							}
 					}
 				match attempt {
-					Err(message) => {
-						$said = $said.append(message)
-						$failed = Bool.True
+					Err(problem) => {
+						$problems = $problems.append(problem)
 					}
 					Ok({ made, server_module, browser_text }) => {
-						for warning in made.warnings {
-							$said = $said.append(Build.rocx_warning!(path, warning))
-						}
+						$problems = $problems.concat(made.warnings.map(|warning| Build.warned(path, warning)))
 						$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file }))
 						$handed = $handed.concat(made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path }))
 						$codes = $codes.append(made.code)
@@ -231,22 +249,17 @@ Build := [].{
 			if !is_route(path) and (options.dev or !stories_only(path)) {
 				out = "${path.drop_suffix(".rocx")}.roc"
 				if Fs.exists!(out) and !Build.is_generated!(out) {
-					$said = $said.append("✗ ${Fs.relative(cwd, path)}: ${Fs.relative(cwd, out)} exists and was not written by rocx; rename one of them")
-					$failed = Bool.True
+					$problems = $problems.append(Build.foreign_beside(path, out, cwd))
 				} else {
 					source = Build.link_components(Fs.read_or_empty!(path), path, dir, pkgs)
 					file = Fs.relative(cwd, path)
 					module_path = Fs.relative(dir, path).drop_suffix(".rocx")
 					match Transpile.transpile_module(source, file, { module_path, client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }) {
-						Err(Rocx(problem)) => {
-							$said = $said.append(Build.rocx_message!(path, problem))
-							$failed = Bool.True
+						Err(refusal) => {
+							$problems = $problems.append(Build.refused(path, refusal))
 						}
-						Err(Crash(message)) => return Err(Problem(message))
 						Ok(made) => {
-							for warning in made.warnings {
-								$said = $said.append(Build.rocx_warning!(path, warning))
-							}
+							$problems = $problems.concat(made.warnings.map(|warning| Build.warned(path, warning)))
 							$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file }))
 							$handed = $handed.concat(made.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: h.line, column: h.column, file, path }))
 							$codes = $codes.append(made.code)
@@ -262,11 +275,9 @@ Build := [].{
 											Ok(browser_made) => {
 												$browser = $browser.append({ key: path, value: browser_made.code })
 											}
-											Err(Rocx(problem)) => {
-												$said = $said.append(Build.rocx_message!(path, problem))
-												$failed = Bool.True
+											Err(refusal) => {
+												$problems = $problems.append(Build.refused(path, refusal))
 											}
-											Err(Crash(message)) => return Err(Problem(message))
 										}
 									} else {
 										$browser = $browser.append({ key: path, value: made.code })
@@ -289,18 +300,15 @@ Build := [].{
 				out = Fs.join([dir, Build.generated, pkg.name, "${name}.roc"])
 				$route_outputs = $route_outputs.append(out)
 				if Fs.exists!(out) and !Build.is_generated!(out) {
-					$said = $said.append("✗ ${Fs.relative(cwd, out)} exists and was not written by rocx; rename it")
-					$failed = Bool.True
+					$problems = $problems.append(Build.foreign(out, "${pkg.name}'s component ${name}"))
 				} else {
 					read = Fs.read_or_empty!(path)
 					# Its own package, which it imports by the package's directory's name, as the app names it.
 					source = if (pkg.own != pkg.name) Build.rename_package_imports(read, pkg.own, pkg.name) else read
 					match Transpile.transpile_module(source, Fs.relative(cwd, path), { module_path: "${Build.generated}/${pkg.name}/${name}", client: Bool.False, contexts, views, route: Bool.False, dev: options.dev, release: options.release }) {
-						Err(Rocx(problem)) => {
-							$said = $said.append(Build.rocx_message!(path, problem))
-							$failed = Bool.True
+						Err(refusal) => {
+							$problems = $problems.append(Build.refused(path, refusal))
 						}
-						Err(Crash(message)) => return Err(Problem(message))
 						Ok(made) => {
 							$once = $once.concat(made.once.map(|o| { component: o.component, prop: o.prop, line: o.line, column: o.column, file: Fs.relative(cwd, path) }))
 							$codes = $codes.append(made.code)
@@ -317,11 +325,9 @@ Build := [].{
 				}
 			}
 		}
-		for warning in Build.held_once($handed, $once) {
-			$said = $said.append(Build.rocx_warning!(warning.path, warning.said))
-		}
-		if $failed {
-			return Ok({ failed: $failed, written: $written, said: $said })
+		$problems = $problems.concat(Build.held_once($handed, $once))
+		if failed($problems) {
+			return Ok({ problems: $problems, notes: $notes, written: $written })
 		}
 		# The browser's app, for an app of component pages (`--client`): written with its copy.
 		var $main = None
@@ -341,18 +347,14 @@ Build := [].{
 			}
 			sources = $sources
 			$contract = Routes.contract_imports(table, sources)
-			for problem in Build.contract_cycles!(dir, $contract, here) {
-				$said = $said.append(problem)
-				$failed = Bool.True
-			}
+			$problems = $problems.concat(Build.contract_cycles!(dir, $contract))
 			for server in table.servers {
 				defined = Routes.defs_of(sources, server.file)
-				file = Fs.relative(cwd, Fs.join([routes].concat(server.file.split_on("/"))))
+				file = Fs.join([routes].concat(server.file.split_on("/")))
 				if !defined.hooks.is_empty() {
 					hooks = Str.join_with(defined.hooks, ", ")
 					are = if (defined.hooks.len() == 1) "is a channel's hook" else "are a channel's hooks"
-					$said = $said.append("✗ ${file}: ${hooks} ${are}, and it defines no channel: define channel!, its check")
-					$failed = Bool.True
+					$problems = $problems.append(Problem.error(file, Whole, "${hooks} ${are}, and it defines no channel: define channel!, its check"))
 				}
 				has_channel =
 					match defined.channel {
@@ -360,32 +362,21 @@ Build := [].{
 						None => Bool.False
 					}
 				if defined.methods.is_empty() and !defined.respond and !has_channel and defined.hooks.is_empty() {
-					$said = $said.append("✗ ${file}: a +server answers methods: define one of ${Str.join_with(Routes.method_names, ", ")}, or respond!, or a channel (channel!)")
-					$failed = Bool.True
+					$problems = $problems.append(Build.answers_nothing(file))
 				}
 			}
-			for problem in Routes.view_problems(table, sources).concat(Routes.meta_problems(table, sources)).concat(Routes.middleware_problems(table, sources)).concat(Routes.contract_problems(table, sources)) {
-				$said = $said.append("✗ ${here}/${problem}")
-				$failed = Bool.True
-			}
+			$problems = $problems.concat(Build.route_problems(table, sources).map(|problem| Problem.under(problem, dir)))
 			# A tree's route files are checked as the app's are, each said at its file in the package.
 			for tree in trees {
-				in_package = Fs.relative(cwd, tree.routes)
 				for server in tree.table.servers {
 					defined = Routes.defs_of(tree.sources, server.file)
 					if defined.methods.is_empty() and !defined.respond and Routes.defs_of(tree.sources, server.file).channel == None {
-						$said = $said.append("✗ ${in_package}/${server.file}: a +server answers methods: define one of ${Str.join_with(Routes.method_names, ", ")}, or respond!, or a channel (channel!)")
-						$failed = Bool.True
+						$problems = $problems.append(Build.answers_nothing(Fs.join([tree.routes].concat(server.file.split_on("/")))))
 					}
 				}
-				for problem in Routes.view_problems(tree.table, tree.sources).concat(Routes.meta_problems(tree.table, tree.sources)).concat(Routes.middleware_problems(tree.table, tree.sources)).concat(Routes.contract_problems(tree.table, tree.sources)) {
-					$said = $said.append("✗ ${problem.replace_first("routes/", "${in_package}/")}")
-					$failed = Bool.True
-				}
+				$problems = $problems.concat(Build.route_problems(tree.table, tree.sources).map(|problem| Problem.under(problem, Fs.dirname(tree.routes))))
 			}
-			for warning in Routes.idle_middlewares(table) {
-				$said = $said.append("⚠ ${here}/${warning}")
-			}
+			$problems = $problems.concat(Routes.idle_middlewares(table).map(|problem| Problem.under(problem, dir)))
 			# A mounted tree's pages are the app's too (D-167): its Root renders them, by the path.
 			paged = trees.keep_if(|tree| Routes.has_pages(tree.table))
 			pages = Routes.has_pages(table) or !paged.is_empty()
@@ -393,46 +384,44 @@ Build := [].{
 			actors = Routes.actors_in!(dir, table)
 			# A dev build's tests (`Test.define`, D-218), which `rocx test` runs: a release has none.
 			tests = if (options.dev) Routes.tests_in!(dir, table) else { tests: [], problems: [] }
-			for problem in jobs.problems.concat(actors.problems).concat(tests.problems) {
-				$said = $said.append("✗ ${here}/${problem}")
-				$failed = Bool.True
-			}
+			$problems = $problems.concat(jobs.problems.concat(actors.problems).concat(tests.problems).map(|problem| Problem.under(problem, dir)))
 			# The jobs package (packages/jobs), as the header names it: `App.jobs` is for its plugin.
 			jobs_package = Build.package_with!(dir, "Job")
 			match jobs.jobs.first() {
 				Ok(first) if jobs_package.is_empty() => {
-					$said = $said.append("✗ ${here}/${first.file}:${first.line.to_str()}: the app defines jobs, and its header names no jobs package: add jobs: \"…/packages/jobs/main.roc\" to it, and Job.plugin({ jobs: App.jobs }) to the app's plugins")
-					$failed = Bool.True
+					$problems = $problems.append(Problem.error(Fs.join([dir, first.file]), Line(first.line), "the app defines jobs, and its header names no jobs package: add jobs: \"…/packages/jobs/main.roc\" to it, and Job.plugin({ jobs: App.jobs }) to the app's plugins"))
 				}
 				_ => {}
 			}
 			# Code from APIs that are gone, each said at its line with what to write instead (D-170).
-			for found in Build.retired!(dir) {
-				$said = $said.append("✗ ${here}/${found}")
-				$failed = Bool.True
-			}
+			$problems = $problems.concat(Build.retired!(dir))
 			# The endpoints' OpenAPI document (`Api.openapi`), written only for an app whose code names it,
 			# with packages/openapi as the header names it.
 			openapi_user = Build.naming!(dir, "Api.openapi")
-			openapi_package = if (openapi_user.is_empty()) "" else Build.package_with!(dir, "OpenApi")
-			if !openapi_user.is_empty() and openapi_package.is_empty() {
-				$said = $said.append("✗ ${here}/${openapi_user}: it names Api.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: \"…/packages/openapi/main.roc\" to it, and import openapi.OpenApi where the document is served")
-				$failed = Bool.True
+			openapi_package =
+				match openapi_user {
+					Some(_) => Build.package_with!(dir, "OpenApi")
+					None => ""
+				}
+			match openapi_user {
+				Some(user) if openapi_package.is_empty() => {
+					$problems = $problems.append(Problem.error(user.path, Line(user.line), "it names Api.openapi, the endpoints' OpenAPI document, and the app's header names no openapi package: add openapi: \"…/packages/openapi/main.roc\" to it, and import openapi.OpenApi where the document is served"))
+				}
+				_ => {}
 			}
-			if $failed {
-				return Ok({ failed: $failed, written: $written, said: $said })
+			if failed($problems) {
+				return Ok({ problems: $problems, notes: $notes, written: $written })
 			}
 			# A dev build's stories, each at its id; only a dev build has them.
 			placed =
 				if options.dev {
 					match Stories.story_ids($stories) {
-						Err(Problem(message)) => return Ok({ failed: Bool.True, written: $written, said: $said.append("✗ ${message}") })
+						Err(Problem(problem)) => return Ok({ problems: $problems.append(Problem.under(problem, dir)), notes: $notes, written: $written })
 						Ok(ids) => {
 							# A story is the app's page (Root renders it): an app with no pages has nowhere to show one.
 							if !pages {
 								for story in ids {
-									$said = $said.append("✗ ${Fs.relative(cwd, Fs.join([dir, story.file]))}:${story.line.to_str()}: the story \"${story.name}\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx")
-									$failed = Bool.True
+									$problems = $problems.append(Problem.error(Fs.join([dir, story.file]), Line(story.line), "the story \"${story.name}\" is shown as the app's page, and the app has none: give it routes/ with a +page.rocx"))
 								}
 							}
 							Some(ids)
@@ -441,8 +430,8 @@ Build := [].{
 				} else {
 					None
 				}
-			if $failed {
-				return Ok({ failed: $failed, written: $written, said: $said })
+			if failed($problems) {
+				return Ok({ problems: $problems, notes: $notes, written: $written })
 			}
 			# Each of a dev build's stories is a test (D-224): Generated/App lists them.
 			story_tests =
@@ -579,8 +568,7 @@ Build := [].{
 				out = Fs.join([dir, Build.generated, "${each.name}.roc"])
 				$route_outputs = $route_outputs.append(out)
 				if Fs.exists!(out) and !Build.is_generated!(out) {
-					$said = $said.append("✗ ${Fs.relative(cwd, out)} exists and was not written by rocx; rename it")
-					$failed = Bool.True
+					$problems = $problems.append(Build.foreign(out, "${Build.generated}/${each.name}"))
 				} else if Build.write!(out, each.content) {
 					$written = $written + 1
 				}
@@ -589,9 +577,8 @@ Build := [].{
 		# The content collections (D-042): each folder under content/, its module under
 		# Generated/Content/, the Markdown files it lists imported as text.
 		match Content.collections!(dir) {
-			Err(Problem(why)) => {
-				$said = $said.append("✗ ${here}/${why}")
-				$failed = Bool.True
+			Err(Problem(problem)) => {
+				$problems = $problems.append(Problem.under(problem, dir))
 			}
 			Ok(collections) => {
 				markdown = Build.package_with!(dir, "Collection")
@@ -604,11 +591,9 @@ Build := [].{
 							None => Bool.False
 						}
 					if typed and markdown.is_empty() {
-						$said = $said.append("✗ ${here}/content/${found.name}: its frontmatter has a type, and the app's header names no markdown package: add markdown: \"…/packages/markdown/main.roc\" to it")
-						$failed = Bool.True
+						$problems = $problems.append(Problem.error(Fs.join([dir, "content", found.name]), Whole, "its frontmatter has a type, and the app's header names no markdown package: add markdown: \"…/packages/markdown/main.roc\" to it"))
 					} else if Fs.exists!(out) and !Build.is_generated!(out) {
-						$said = $said.append("✗ ${Fs.relative(cwd, out)} exists and was not written by rocx; rename it")
-						$failed = Bool.True
+						$problems = $problems.append(Build.foreign(out, "${Build.generated}/Content/${found.mod}"))
 					} else if Build.write!(out, Content.module_text(found, markdown)) {
 						$written = $written + 1
 					}
@@ -617,7 +602,7 @@ Build := [].{
 		}
 		if route_files.is_empty() and !$styles.is_empty() {
 			files = Str.join_with(Text.unique($styles.map(|style| style.file)), ", ")
-			$said = $said.append("rocx: ${here} has <style>s (${files}) but no routes/, so no layout to put them in")
+			$notes = $notes.append("rocx: ${here} has <style>s (${files}) but no routes/, so no layout to put them in")
 		}
 		# A .roc file rocx wrote for a .rocx file that is gone is stale, and so is a route's that is
 		# gone (a route file's .roc beside it, from a rocx before routes, too: its module is under
@@ -646,33 +631,33 @@ Build := [].{
 				# An app of endpoints alone (and no app of its own on the web platform): nothing for the
 				# browser to build, which is no failure, but worth saying.
 				if roots.is_empty() {
-					$said = $said.append("rocx: ${here} has no component pages and no app on the web platform, so its browser's copy (${Fs.relative(cwd, target)}) has no main.roc: the browser has nothing to build")
+					$notes = $notes.append("rocx: ${here} has no component pages and no app on the web platform, so its browser's copy (${Fs.relative(cwd, target)}) has no main.roc: the browser has nothing to build")
 				}
 				platform_only = ServerOnly.server_only_modules!(Fs.join([options.rocx, "server", "platform", "main.roc"]), web)
 				server_only = [{ alias: "pf", modules: platform_only }].concat(Build.server_packages!(dir))
 				api_file = Fs.join([target, Build.generated, "Api.roc"])
 				for reached in ServerOnly.server_only_reached!(target, roots, server_only) {
-					match Build.contract_problems(reached, api_file, $contract, here) {
+					match Build.contract_problems(reached, api_file, $contract, dir) {
 						[] => {
-							$said = $said.append(ServerOnly.warning!(target, here, reached))
+							$problems = $problems.append(ServerOnly.warning!(target, dir, reached))
 						}
 						problems => {
-							$said = $said.concat(problems)
-							$failed = Bool.True
+							$problems = $problems.concat(problems)
 						}
 					}
 				}
 			}
 			None => {}
 		}
-		Ok({ failed: $failed, written: $written, said: $said })
+		Ok({ problems: $problems, notes: $notes, written: $written })
 	}
 
 	## A module the browser's copy reaches through Api, the contract, that imports what only the
 	## server has: Api imports what a route's types name, so each route whose type names it is an
-	## error, at its handler, naming the type and the module. None when Api isn't on the way.
-	contract_problems : ServerOnly.Reached, Str, List(Routes.ContractImport), Str -> List(Str)
-	contract_problems = |reached, api_file, uses, here| {
+	## error, at its handler in the app in `dir`, naming the type and the module. None when Api isn't
+	## on the way.
+	contract_problems : ServerOnly.Reached, Str, List(Routes.ContractImport), Str -> List(Problem)
+	contract_problems = |reached, api_file, uses, dir| {
 		server_module = reached.server_module
 		# The imports from Api on: its own (the module a type names), then the ones after it.
 		after_api =
@@ -691,18 +676,18 @@ Build := [].{
 			} else {
 				"names ${alias}, a module that imports ${Str.join_with(after_api.drop_first(1).append(server_module), ", which imports ")}"
 			}
-		Text.unique(
+		Problem.unique(
 			uses
 				.keep_if(|each| each.target == named)
-				.map(|each| "✗ ${here}/routes/${each.file}:${each.at.to_str()}: ${each.method}'s type ${each.type} ${reaches(each.alias)}, which only the server has. The browser's copy of Generated/Api, the app's contract (D-037), imports the modules a route's types name, so the browser's build can't compile it: move the type into a module that doesn't import ${server_module}, and name it from there"),
+				.map(|each| Problem.error(Fs.join([dir, "routes"].concat(each.file.split_on("/"))), Line(each.at), "${each.method}'s type ${each.type} ${reaches(each.alias)}, which only the server has. The browser's copy of Generated/Api, the app's contract (D-037), imports the modules a route's types name, so the browser's build can't compile it: move the type into a module that doesn't import ${server_module}, and name it from there")),
 		)
 	}
 
 	## A module of the app's that Api imports for a route's type and that imports Api itself (or a
 	## module that does): Roc refuses the cycle, and says so without saying which modules. Each is an
 	## error at the import of Api, naming the route's type and saying what to do.
-	contract_cycles! : Str, List(Routes.ContractImport), Str => List(Str)
-	contract_cycles! = |dir, uses, here| {
+	contract_cycles! : Str, List(Routes.ContractImport) => List(Problem)
+	contract_cycles! = |dir, uses| {
 		generated_dir = Fs.join([dir, Build.generated])
 		api = Fs.join([generated_dir, "Api.roc"])
 		var $problems = []
@@ -750,13 +735,13 @@ Build := [].{
 						way = Str.join_with($chain.append("Generated/Api").map(|written| "imports ${written}"), ", which ")
 						for each in uses.keep_if(|use| use.target == target) {
 							named = Build.qualified_in(each.type, each.alias)
-							$problems = $problems.append("✗ ${here}/${Fs.relative(dir, at.file)}:${at.line.to_str()}: ${module_file} ${way}, and Generated/Api imports ${module_file} for routes/${each.file}'s ${each.method}, whose type ${each.type} names ${named}: a cycle, which Roc refuses. Move ${named} into a module of its own that doesn't import Generated/Api, and name it from there")
+							$problems = $problems.append(Problem.error(at.file, Line(at.line), "${module_file} ${way}, and Generated/Api imports ${module_file} for routes/${each.file}'s ${each.method}, whose type ${each.type} names ${named}: a cycle, which Roc refuses. Move ${named} into a module of its own that doesn't import Generated/Api, and name it from there"))
 						}
 					}
 				}
 			}
 		}
-		Text.unique($problems)
+		Problem.unique($problems)
 	}
 
 	## The names in a type's text that `alias` qualifies (`News.Said`), or the alias alone.
@@ -788,7 +773,7 @@ Build := [].{
 	## What `build_dir!` knows of an app before it writes a file: its packages' components, the
 	## contexts and views its modules define, its route table and the trees it mounts, and each route
 	## file with the module rocx writes from it. `rocx lsp` lowers one file with them (`lower!`).
-	facts! : Str => Try(Facts, [Problem(Str)])
+	facts! : Str => Try(Facts, [Problem(Problem)])
 	facts! = |dir| {
 		pkgs = Build.component_packages!(dir)
 		var $contexts = []
@@ -837,20 +822,28 @@ Build := [].{
 		}
 		listed = Build.listed_modules!(dir)
 		match $taken.concat(listed.keep_if(|path| Fs.basename_without(path, ".roc").starts_with(Routes.route_prefix))).first() {
-			Ok(path) => return Err(Problem("${Fs.relative(dir, path)}: a module's name can't start with ${Routes.route_prefix}, which rocx gives the modules it writes from route files (D-246): rename it"))
+			Ok(path) => return Err(Problem(Problem.error(path, Whole, "a module's name can't start with ${Routes.route_prefix}, which rocx gives the modules it writes from route files (D-246): rename it")))
 			Err(_) => {}
 		}
 		match $lazy.concat(listed.keep_if(|path| Fs.basename_without(path, ".roc") == "Lazy")).first() {
-			Ok(path) => return Err(Problem("${Fs.relative(dir, path)}: a module can't be named Lazy, which is rocx's <Lazy> tag, a part whose code loads when it first shows (D-254): rename it"))
+			Ok(path) => return Err(Problem(Problem.error(path, Whole, "a module can't be named Lazy, which is rocx's <Lazy> tag, a part whose code loads when it first shows (D-254): rename it")))
 			Err(_) => {}
 		}
 		# Route files (`routes/blog/[slug]/+page.rocx`) are modules rocx writes under Generated/.
 		routes = Fs.join([dir, "routes"])
 		route_files = Routes.find_route_files!(routes)
-		table = Routes.route_table(route_files)?
+		table =
+			match Routes.route_table(route_files) {
+				Ok(made) => made
+				Err(Problem(problem)) => return Err(Problem(Problem.under(problem, dir)))
+			}
 		# The trees the app's mounts mount (D-167): a package's route files, written under
 		# Generated/<Tree>/ as the app's are under Generated/, their paths under the mount's.
-		trees = Routes.trees!(dir, table)?
+		trees =
+			match Routes.trees!(dir, table) {
+				Ok(found) => found
+				Err(Problem(problem)) => return Err(Problem(Problem.under(problem, dir)))
+			}
 		routed =
 			Routes.entries(table)
 				.map(|entry| { path: Fs.join([routes].concat(entry.file.split_on("/"))), entry, out: Fs.join([dir, Build.generated, "${entry.module_name}.roc"]), module_path: "${Build.generated}/${entry.module_name}", tree: None })
@@ -878,7 +871,7 @@ Build := [].{
 	## it writes it, as the server's copy of a dev build has them: what `rocx lsp` gives the Roc
 	## compiler's language server for a buffer not saved yet. `NotInApp` for a file the app doesn't
 	## build (a package's own, a story's outside a dev build).
-	lower! : Facts, Str, Str => Try({ out : Str, code : Str }, [Rocx({ reason : Str, file : Str, line : U64, column : U64 }), Problem(Str), NotInApp])
+	lower! : Facts, Str, Str => Try({ out : Str, code : Str }, [Problem(Problem), NotInApp])
 	lower! = |facts, path, source| {
 		dir = facts.dir
 		file = path
@@ -888,8 +881,7 @@ Build := [].{
 				made =
 					match Transpile.transpile_module(Build.linked_route(source, each, dir, facts.pkgs), file, options(each.module_path)) {
 						Ok(m) => m
-						Err(Rocx(problem)) => return Err(Rocx(problem))
-						Err(Crash(message)) => return Err(Problem(message))
+						Err(refusal) => return Err(Problem(Build.refused(path, refusal)))
 					}
 				place = { name: each.entry.module_name, source: path, generated: each.out }
 				code =
@@ -906,39 +898,53 @@ Build := [].{
 				}
 				match Transpile.transpile_module(Build.link_components(source, path, dir, facts.pkgs), file, options(relative.drop_suffix(".rocx"))) {
 					Ok(made) => Ok({ out: "${path.drop_suffix(".rocx")}.roc", code: made.code })
-					Err(Rocx(problem)) => Err(Rocx(problem))
-					Err(Crash(message)) => Err(Problem(message))
+					Err(refusal) => Err(Problem(Build.refused(path, refusal)))
 				}
 			}
 		}
 	}
 
-	## A RocxError as the build reports it: where, why, the line, and a caret under the column.
-	rocx_message! : Str, { reason : Str, file : Str, line : U64, column : U64 } => Str
-	rocx_message! = |path, problem| {
-		line = Text.lines(Fs.read_or_empty!(path)).get(problem.line - 1) ?? ""
-		"✗ ${problem.file}:${problem.line.to_str()}:${problem.column.to_str()}: ${problem.reason}\n    ${line}\n    ${" ".repeat(problem.column - 1)}^"
-	}
+	## What the transpiler refused in the file at `path`, as a problem there: at its line and column,
+	## or the whole file for a crash, which says no place.
+	refused : Str, [Rocx(Transpile.RocxError), Crash(Str)] -> Problem
+	refused = |path, refusal|
+		match refusal {
+			Rocx(problem) => Problem.error(path, Spot({ line: problem.line, column: problem.column }), problem.reason)
+			Crash(message) => Problem.error(path, Whole, message)
+		}
 
-	## A warning in a .rocx file, as `rocx_message!` says a problem, which doesn't fail the build.
-	rocx_warning! : Str, { reason : Str, file : Str, line : U64, column : U64 } => Str
-	rocx_warning! = |path, warning| {
-		line = Text.lines(Fs.read_or_empty!(path)).get(warning.line - 1) ?? ""
-		"⚠ ${warning.file}:${warning.line.to_str()}:${warning.column.to_str()}: ${warning.reason}\n    ${line}\n    ${" ".repeat(warning.column - 1)}^"
-	}
+	## A warning the transpiler gave for the file at `path`, at its line and column.
+	warned : Str, Transpile.RocxError -> Problem
+	warned = |path, warning| Problem.warning(path, Spot({ line: warning.line, column: warning.column }), warning.reason)
+
+	## A .rocx file whose .roc beside it (`out`) is one rocx didn't write, so it can't write its own.
+	foreign_beside : Str, Str, Str -> Problem
+	foreign_beside = |path, out, cwd| Problem.error(path, Whole, "${Fs.relative(cwd, out)} exists and was not written by rocx; rename one of them")
+
+	## A file where rocx writes `what` (a module of Generated/) that rocx didn't write.
+	foreign : Str, Str -> Problem
+	foreign = |out, what| Problem.error(out, Whole, "rocx writes ${what} here, and didn't write this file: rename it")
+
+	## A +server file (`file`) that answers nothing.
+	answers_nothing : Str -> Problem
+	answers_nothing = |file| Problem.error(file, Whole, "a +server answers methods: define one of ${Str.join_with(Routes.method_names, ", ")}, or respond!, or a channel (channel!)")
+
+	## What the route files' checks find across them (Routes), each at its file under `routes/`.
+	route_problems : Routes.Table, List(Routes.Source) -> List(Problem)
+	route_problems = |table, sources| Routes.view_problems(table, sources).concat(Routes.meta_problems(table, sources)).concat(Routes.middleware_problems(table, sources)).concat(Routes.contract_problems(table, sources))
 
 	## D-070: a match arm stays while its value changes, its names getters (`Ok(data) => <PostsView
 	## data={data} />`); so does a `.map` row while its item does (D-071). A component given one, whose body reads that prop once, as it runs (`{ now, .. }
 	## = data`), never shows the new value: before D-070 the arm was made anew for each, and such a
 	## component was written for that. Each such call, a warning at its prop.
-	held_once : List({ tag : Str, prop : Str, name : Str, line : U64, column : U64, file : Str, path : Str }), List({ component : Str, prop : Str, line : U64, column : U64, file : Str }) -> List({ path : Str, said : { reason : Str, file : Str, line : U64, column : U64 } })
+	held_once : List({ tag : Str, prop : Str, name : Str, line : U64, column : U64, file : Str, path : Str }), List({ component : Str, prop : Str, line : U64, column : U64, file : Str }) -> List(Problem)
 	held_once = |handed, once|
 		handed.keep_oks(
 			|h| {
 				tag = h.tag.split_on(".").last() ?? h.tag
 				read = once.find_first(|o| o.component == tag and o.prop == h.prop)?
 				reason = "${h.name} changes while the part showing it stays (a match arm's value, or a .map row's item), and ${tag} reads ${h.prop} once, as it runs (${read.file}:${read.line.to_str()}:${read.column.to_str()}), so it won't show the new one: read ${h.prop} where ${tag} uses it (untrack!(|| …) if one read is meant), or, for a part made anew for each value, a row keyed by it: {...[${h.name}].map(|one| <${tag} key={one} …/>)}"
-				Ok({ path: h.path, said: { reason, file: h.file, line: h.line, column: h.column } })
+				Ok(Problem.warning(h.path, Spot({ line: h.line, column: h.column }), reason))
 			},
 		)
 
@@ -1213,18 +1219,18 @@ Build := [].{
 	## browser's wasm is built from, `paged.roc`; `main.roc` stays what a phone builds.
 	## `sheets`: the app's stylesheet and each mounted tree's (D-167), written as files beside start.js
 	## (`static/rocx/<name>`).
-	write_client! : Str, Str, List({ key : Str, value : Str }), { main : [Some(Str), None], paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), minify : Bool }, Str => Try({}, [Problem(Str)])
+	write_client! : Str, Str, List({ key : Str, value : Str }), { main : [Some(Str), None], paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), minify : Bool }, Str => Try({}, [Failed(Str)])
 	write_client! = |dir, out, client, wrote, rocx| {
 		main = wrote.main
 		sheets = wrote.sheets
 		root = Fs.resolve(dir, [])
 		target = Fs.resolve(out, [])
 		if target == root or (Fs.relative(target, root).split_on("/").first() ?? "") != ".." {
-			return Err(Problem("--client ${out}: it would hold ${dir} itself"))
+			return Err(Failed("--client ${out}: it would hold ${dir} itself"))
 		}
 		ours = Fs.join([target, ".rocx-client"])
 		if Fs.exists!(target) and !Fs.exists!(ours) {
-			return Err(Problem("--client ${out}: it exists and rocx didn't write it"))
+			return Err(Failed("--client ${out}: it exists and rocx didn't write it"))
 		}
 		# What rocx wrote before goes, but the wasm built from it stays (`static/rocx/*.wasm`): rocx
 		# doesn't build it, so a server serving the app goes on serving pages that hydrate until the
@@ -1380,9 +1386,9 @@ Build := [].{
 	}
 
 	## What the app's own .roc and .rocx files (route files' too; not one rocx wrote) still use of
-	## APIs that are gone (`Retired`): `file:line: what to write instead`, relative to `dir`. A
+	## APIs that are gone (`Retired`): a problem at each line, saying what to write instead. A
 	## package is the one its header names, by the folder its main.roc is in.
-	retired! : Str => List(Str)
+	retired! : Str => List(Problem)
 	retired! = |dir| {
 		skip = |path| {
 			last = Fs.basename(path)
@@ -1395,7 +1401,7 @@ Build := [].{
 			code = Fs.read_or_empty!(path)
 			if !(Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker) {
 				for problem in Retired.problems(code, { rocx: path.ends_with(".rocx"), shorthands, api }) {
-					$found = $found.append("${Fs.relative(dir, path)}:${problem.line.to_str()}: ${problem.said}")
+					$found = $found.append(Problem.error(path, Line(problem.line), problem.said))
 				}
 			}
 		}
@@ -1437,8 +1443,8 @@ Build := [].{
 	}
 
 	## The first of the app's own .roc files (a route file's too; not one rocx wrote) whose code has
-	## `word` in it, relative to `dir`: "" if none has.
-	naming! : Str, Str => Str
+	## `word` in it, and its first line that has it.
+	naming! : Str, Str => [Some({ path : Str, line : U64 }), None]
 	naming! = |dir, word| {
 		skip = |path| {
 			last = Fs.basename(path)
@@ -1447,10 +1453,11 @@ Build := [].{
 		for path in Fs.files!(dir, ".roc", skip) {
 			code = Fs.read_or_empty!(path)
 			if code.contains(word) and !(Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker) {
-				return Fs.relative(dir, path)
+				line = Text.lines(code).find_first_index(|each| each.contains(word)) ?? 0
+				return Some({ path, line: line + 1 })
 			}
 		}
-		""
+		None
 	}
 
 	## The modules the packages the app's headers name by a path list (`package [Consent,

@@ -8,6 +8,7 @@ import Build
 import Fs
 import Hosts
 import Lowered
+import Problem
 import Text
 import Value
 
@@ -16,7 +17,9 @@ import Value
 ## the buffer is edited, and gives that Roc to the Roc compiler's own language server (`roc
 ## experimental-lsp`, the compiler rocx runs) as the text of the file rocx writes it to. What that
 ## server says comes back pointed at the .rocx: its problems, the type under the pointer, where a
-## name is defined and used, and completion. A buffer that doesn't transpile shows rocx's problem.
+## name is defined and used, and completion. A buffer that doesn't transpile shows rocx's problem
+## at its place (`problem_diagnostic`); so does an app whose files rocx can't lower at all (its
+## routes, a module's name: `Build.facts!`), at the file the problem is in.
 ##
 ## One loop over `Events.next!`: a message from the editor, a message from Roc's server, or one of
 ## them gone. Positions on a line with markup are found by their word (`Lowered`).
@@ -42,6 +45,10 @@ Lsp := [].{
 	Kind : [Initialize, Hover, Definition, References, Highlight, Completion, PrepareRename, Rename, InlayHint, Tokens]
 
 	Pending : { ours : I64, theirs : Value, kind : Kind, path : Str }
+
+	## What rocx knows of an app (`Build.facts!`), by its directory: what its files lower with, or the
+	## problem that keeps them from lowering.
+	Known : { dir : Str, facts : Try(Build.Facts, [Problem(Problem)]) }
 
 	run! : List(Str), Str => Try({}, [Exit(I32)])
 	run! = |args, home| {
@@ -70,6 +77,7 @@ Lsp := [].{
 		Stdin.listen!()
 		var $docs : List(Doc)
 		var $docs = []
+		var $facts : List(Known)
 		var $facts = []
 		var $pending : List(Pending)
 		var $pending = []
@@ -126,6 +134,12 @@ Lsp := [].{
 							uri = params.field("textDocument").field("uri").str()
 							match $docs.find_first(|d| d.uri == uri) {
 								Ok(saved) => {
+									# What kept the app from lowering, said at its file, goes; the files lowered again say what
+									# is left.
+									match $facts.find_first(|f| f.dir == saved.root) {
+										Ok({ facts: Err(Problem(problem)), .. }) => Lsp.publish!(Lsp.uri_of(problem.file), [])
+										_ => {}
+									}
 									$facts = Lsp.with_facts!($facts.drop_if(|f| f.dir == saved.root), saved.root)
 									var $again = []
 									for doc in $docs {
@@ -271,24 +285,25 @@ Lsp := [].{
 	}
 
 	## `known` with the app's facts in it, found once.
-	with_facts! : List({ dir : Str, facts : Build.Facts }), Str => List({ dir : Str, facts : Build.Facts })
-	with_facts! = |known, dir|
-		if known.any(|f| f.dir == dir) {
-			known
-		} else {
-			match Build.facts!(dir) {
-				Ok(facts) => known.append({ dir, facts })
-				Err(Problem(_)) => known
-			}
-		}
+	with_facts! : List(Known), Str => List(Known)
+	with_facts! = |known, dir| if (known.any(|f| f.dir == dir)) known else known.append({ dir, facts: Build.facts!(dir) })
 
 	## The document lowered again, given to Roc's server, and its problems published.
-	lower! : Child, List({ dir : Str, facts : Build.Facts }), Doc => Doc
+	lower! : Child, List(Known), Doc => Doc
 	lower! = |server, known, doc| {
 		match known.find_first(|f| f.dir == doc.root) {
 			Err(_) => doc
-			Ok(found) =>
-				match Build.lower!(found.facts, doc.path, doc.text) {
+			# What keeps the app's files from lowering: said at its file, this one or another.
+			Ok({ facts: Err(Problem(problem)), .. }) => {
+				own = if (problem.file == doc.path) [Lsp.problem_diagnostic(problem)] else []
+				Lsp.publish!(doc.uri, own)
+				if problem.file != doc.path {
+					Lsp.publish!(Lsp.uri_of(problem.file), [Lsp.problem_diagnostic(problem)])
+				}
+				{ ..doc, own, roc: [] }
+			}
+			Ok({ facts: Ok(facts), .. }) =>
+				match Build.lower!(facts, doc.path, doc.text) {
 					Ok(lowered) => {
 						uri = Lsp.uri_of(lowered.out)
 						version = doc.version + 1
@@ -301,24 +316,30 @@ Lsp := [].{
 						Lsp.publish!(doc.uri, changed.roc)
 						changed
 					}
-					Err(Rocx(problem)) => {
-						line = Number((problem.line - 1).to_i64_wrap())
-						column = Number((problem.column - 1).to_i64_wrap())
-						at = Object([{ key: "line", value: line }, { key: "character", value: column }])
-						own = [Object([{ key: "range", value: Object([{ key: "start", value: at }, { key: "end", value: at }]) }, { key: "severity", value: Number(1) }, { key: "source", value: Text("rocx") }, { key: "message", value: Text(problem.reason) }])]
-						changed = { ..doc, own, roc: [] }
-						Lsp.publish!(doc.uri, own)
-						changed
-					}
-					Err(Problem(message)) => {
-						at = Object([{ key: "line", value: Number(0) }, { key: "character", value: Number(0) }])
-						own = [Object([{ key: "range", value: Object([{ key: "start", value: at }, { key: "end", value: at }]) }, { key: "severity", value: Number(1) }, { key: "source", value: Text("rocx") }, { key: "message", value: Text(message) }])]
+					# In the buffer itself: what `Build.lower!` refuses is in the file it lowers.
+					Err(Problem(problem)) => {
+						own = [Lsp.problem_diagnostic(problem)]
 						Lsp.publish!(doc.uri, own)
 						{ ..doc, own, roc: [] }
 					}
 					Err(NotInApp) => doc
 				}
 		}
+	}
+
+	## A problem rocx found, as the editor shows it: at its line and column, over its line, or at the
+	## file's start; an error, or a warning.
+	problem_diagnostic : Problem -> Value
+	problem_diagnostic = |problem| {
+		at = |line, character| Object([{ key: "line", value: Number(line.to_i64_wrap()) }, { key: "character", value: Number(character.to_i64_wrap()) }])
+		range =
+			match problem.at {
+				Spot(spot) => { start: at(spot.line - 1, spot.column - 1), end: at(spot.line - 1, spot.column - 1) }
+				Line(line) => { start: at(line - 1, 0), end: at(line, 0) }
+				Whole => { start: at(0, 0), end: at(0, 0) }
+			}
+		severity = if (Problem.is_error(problem)) 1 else 2
+		Object([{ key: "range", value: Object([{ key: "start", value: range.start }, { key: "end", value: range.end }]) }, { key: "severity", value: Number(severity) }, { key: "source", value: Text("rocx") }, { key: "message", value: Text(problem.reason) }])
 	}
 
 	out_is : [Some({ out : Str, code : Str }), None], Str -> Bool
