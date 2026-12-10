@@ -1,0 +1,1 @@
+stories/test-empty-refused.rocx:8:26: a story's test is a function of its page: test={|page| { expect … }}

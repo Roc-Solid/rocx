@@ -1,0 +1,1 @@
+variants/pure-view-refused.rocx:5:2: a component with variants writes view! (an effect) as its own view and in each <variant>, so the variant picked can be switched in place (D-209)

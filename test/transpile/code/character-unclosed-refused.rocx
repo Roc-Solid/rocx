@@ -1,0 +1,2 @@
+# A character literal in code that is never closed.
+x = <p>{'a}</p>

@@ -1,0 +1,4 @@
+# A <style> that is never closed.
+x = <p class="a">a</p>
+
+<style>.a { color: red }

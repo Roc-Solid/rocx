@@ -1,0 +1,2 @@
+# A row of a list that changes says its key on its markup: text alone has none.
+x = <ul>{...xs!().map(|a| a.name)}</ul>

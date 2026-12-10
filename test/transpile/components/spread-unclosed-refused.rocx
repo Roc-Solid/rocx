@@ -1,0 +1,3 @@
+# A record spread on a component whose { is never closed.
+import Row
+x = |rest| <Row {...rest />

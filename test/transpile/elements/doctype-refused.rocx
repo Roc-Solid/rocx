@@ -1,0 +1,2 @@
+# <!DOCTYPE html> is the one doctype: any other <! starts no tag.
+x = <!DOCTYPE svg>

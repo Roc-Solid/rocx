@@ -1,0 +1,2 @@
+# A string in code that is never closed: rocx reads to the end of the file for its quote.
+x = <p>{"open}</p>

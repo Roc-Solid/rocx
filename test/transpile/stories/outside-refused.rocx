@@ -1,0 +1,9 @@
+# A story is a component's: it goes in the component's block.
+import pf.Html
+
+view! : {} => Html
+view! = |{}| <p>0</p>
+
+<story name="Zero">
+	<p>0</p>
+</story>

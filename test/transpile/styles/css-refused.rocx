@@ -1,0 +1,4 @@
+# A <style>'s CSS is read to scope it: a rule that is never closed is refused where it is.
+x = <p class="a">a</p>
+
+<style>.a { color: red</style>

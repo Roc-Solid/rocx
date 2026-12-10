@@ -1,0 +1,13 @@
+# A <variant> is named, and takes nothing else.
+import pf.Html
+
+Notice := [].{
+	view! : { text : Str } => Html
+	view! = |{ text }|
+		<p class="plain">{text}</p>
+
+	<variant name="Loud" tone="red">
+		view! = |{ text }|
+			<h2>{text}</h2>
+	</variant>
+}

@@ -1,0 +1,1 @@
+rows/no-markup-refused.rocx:2:27: a list that changes is a row per key, and this row has no markup to say its key: make it an element or a component (a <li> around it, say), and give the row's root its key, as in <li key={a.id}> (where the row is an if, each branch's), or, for a row per position, write .map_with_index(|a, i| …) and key={i}

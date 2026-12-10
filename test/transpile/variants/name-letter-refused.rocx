@@ -1,0 +1,13 @@
+# A variant's name starts with a letter, as the definition it becomes does.
+import pf.Html
+
+Notice := [].{
+	view! : { text : Str } => Html
+	view! = |{ text }|
+		<p class="plain">{text}</p>
+
+	<variant name="2nd">
+		view! = |{ text }|
+			<h2>{text}</h2>
+	</variant>
+}

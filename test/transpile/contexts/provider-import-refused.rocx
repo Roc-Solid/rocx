@@ -1,0 +1,3 @@
+# A context's provider gives its value through pf.Context, which this file has to import.
+import Picks
+x = <PicksContext value={s}><p>Hi</p></PicksContext>

@@ -1,0 +1,2 @@
+# A closing tag whose > is never written.
+x = <p>a</p

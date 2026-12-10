@@ -1,0 +1,2 @@
+# A fragment holds markup: a function child is a component's, which it can't take.
+x = <>{|index| <p>{index}</p>}</>

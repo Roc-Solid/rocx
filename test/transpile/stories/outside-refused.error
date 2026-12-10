@@ -1,0 +1,1 @@
+stories/outside-refused.rocx:7:1: a <story> goes in a component's block, beside its definitions: `Card := [].{ … <story name="Tip">…</story> }`

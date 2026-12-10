@@ -1,0 +1,1 @@
+stories/test-unclosed-refused.rocx:8:26: this { is never closed

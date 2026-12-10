@@ -1,0 +1,1 @@
+variants/outside-refused.rocx:7:1: a <variant> goes in a component's block, beside its view!: `Card := [].{ view! = … <variant name="Wide"> view! = … </variant> }`

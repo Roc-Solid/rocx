@@ -1,0 +1,11 @@
+# A story's test is a function of its page, never nothing.
+import pf.Html
+
+Counter := [].{
+	view! : {} => Html
+	view! = |{}| <p>0</p>
+
+	<story name="Zero" test={}>
+		<Counter />
+	</story>
+}

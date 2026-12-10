@@ -1,0 +1,13 @@
+# Default is the name of the component's own view!.
+import pf.Html
+
+Notice := [].{
+	view! : { text : Str } => Html
+	view! = |{ text }|
+		<p class="plain">{text}</p>
+
+	<variant name="Default">
+		view! = |{ text }|
+			<h2>{text}</h2>
+	</variant>
+}

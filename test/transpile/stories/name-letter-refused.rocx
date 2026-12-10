@@ -1,0 +1,11 @@
+# A story's name starts with a letter, as the definition it becomes does.
+import pf.Html
+
+Counter := [].{
+	view! : {} => Html
+	view! = |{}| <p>0</p>
+
+	<story name="1 up">
+		<Counter />
+	</story>
+}

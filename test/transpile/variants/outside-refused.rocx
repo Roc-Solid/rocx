@@ -1,0 +1,9 @@
+# A variant is a component's: it goes in the component's block, beside its view!.
+import pf.Html
+
+view! : { text : Str } => Html
+view! = |{ text }| <p>{text}</p>
+
+<variant name="Loud">
+	view! = |{ text }| <h2>{text}</h2>
+</variant>

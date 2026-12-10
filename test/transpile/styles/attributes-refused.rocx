@@ -1,0 +1,4 @@
+# A <style> takes no attributes: it is scoped to its component, or its file, already.
+x = <p class="a">a</p>
+
+<style scoped>.a { color: red }</style>

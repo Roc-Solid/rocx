@@ -1,0 +1,2 @@
+# A class is there while a Bool is true: a string is no Bool.
+x = <p class:on="yes"></p>

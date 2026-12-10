@@ -1,0 +1,2 @@
+# <NoHydration> holds markup: a function child is a component's, which it can't take.
+x = <NoHydration>{|index| <p>{index}</p>}</NoHydration>

@@ -1,0 +1,2 @@
+# A {# comment} in markup that is never closed.
+x = <p>a {# later</p>

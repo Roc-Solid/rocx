@@ -1,0 +1,2 @@
+# A hole whose { is never closed.
+x = <p>{a</p>

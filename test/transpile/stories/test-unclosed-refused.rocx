@@ -1,0 +1,8 @@
+# A story's test whose { is never closed.
+import pf.Html
+
+Counter := [].{
+	view! : {} => Html
+	view! = |{}| <p>0</p>
+
+	<story name="Zero" test={|page| page
