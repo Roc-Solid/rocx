@@ -165,7 +165,7 @@ pub fn submit(
     })
 }
 
-/// An action's request: its body as `content_type` says (`Endpoint.to_request`'s: JSON, or a
+/// An action's request: its body as `content_type` says (`Endpoint.to_request!`'s: JSON, or a
 /// checked endpoint's form fields, D-249), none for a GET or a HEAD.
 pub(super) fn send_action(method: &str, url: &str, content_type: &str, body: &str, input: &str) {
     // An arg naming a picked file (D-054's `fileOf`, D-139): sent as a form with files.

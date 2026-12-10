@@ -17102,9 +17102,11 @@ change, and what a page needs to know of a submission anyway. 4 (b): a key is ch
 - `Endpoint.checked(remote, rules)` needs `rules.write`. `Endpoint.to_request!` (was
   `to_request`, pure) writes a checked endpoint's arg as `application/x-www-form-urlencoded`. An arg
   its rules don't write goes as JSON, as every other endpoint's does, and `ErrorLog.unwritten!` says
-  the endpoint, the field and why: in the browser and on a phone once for each endpoint at warn, by
-  the engine's warnings (`Host.warn!`, the engine's `warn_once`); on the server, from its own call
-  (`send!`, `Test.send!`), an error on its log. `Test.send!` sends so too.
+  the endpoint, the field and why, once for each endpoint at warn, through `Host.warn!`: in the
+  browser and on a phone by the engine's warnings (its `warn_once`), on the console or the phone's
+  log; on the server, from its own call (`send!`, `Test.send!`), on its log (server/host's
+  `logging::warn_once`, which keeps the last 256 keys). It is the same mistake at the same place
+  each time it runs, so once is enough on both. `Test.send!` sends so too.
 - A checked endpoint's fields sent by an action, one of which holds a picked file's URL, go as
   `multipart/form-data` with the file, as an action's JSON does (the engine's `files_of_fields`).
 - `Router.use_action!(endpoint)` registers the endpoint with the engine (`Host.action!`), as
@@ -17126,11 +17128,12 @@ change, and what a page needs to know of a submission anyway. 4 (b): a key is ch
   `on conflict (list_id, key)` and answers the row's id, so an add sent twice adds once; a plain
   post's key is the server's `Uuid.v4(Random.bytes!(16))`. A key must be a UUID (`Uuid.is_uuid`,
   else a 422 at `key`): the tasks before the migration are keyed `task-<id>`, which a client could
-  send to be answered another task's id, its own add dropped. `AddTask`'s `on:submit` parses its
-  `LiveForm`'s fields (every issue showing when they don't pass), gives the task the browser's
-  UUID, hands it to the list's `add!` (a guess, `Tasks.added`, then `use_action!`) and starts the
-  form afresh. Rows are keyed by `task.key`. A refused add is said above the list, as a refused
-  move is. examples/plate's `Amount` names its field `amount`.
+  send to be answered another task's id, its own add dropped. A UUID can still be a task's already,
+  and is answered as an add sent again; the browser's keys are random, so they don't collide.
+  `AddTask`'s `on:submit` parses its `LiveForm`'s fields (every issue showing when they don't pass),
+  gives the task the browser's UUID, hands it to the list's `add!` (a guess, `Tasks.added`, then
+  `use_action!`) and starts the form afresh. Rows are keyed by `task.key`. A refused add is said
+  above the list, as a refused move is. examples/plate's `Amount` names its field `amount`.
 
 **Costs.** Type changes, each of a type an app doesn't spell out but in a function of its own
 over any value: `Value.choice`, `Form.choice` and `Form.always` need `a.Json.Encodable` (a choice's

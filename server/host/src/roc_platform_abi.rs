@@ -5818,6 +5818,16 @@ pub struct HostUntrackArgs {
     pub arg0: bool,
 }
 
+/// Arguments for Host.warn!
+/// Roc signature: Str, Str => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWarnArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+}
+
 // Platform Type Aliases
 
 pub type HostEventDragItems = AnonStruct5ad982a8d886ce7;
@@ -8862,6 +8872,14 @@ unsafe extern "C" {
     /// Hosted symbol for Host.untrack!
     /// Roc signature: Bool => {}
     pub fn roc_untrack(arg0: bool);
+
+    /// Hosted symbol for Host.warn!
+    /// Roc signature: Str, Str => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    pub fn roc_warn(arg0: RocStr, arg1: RocStr);
 
 }
 

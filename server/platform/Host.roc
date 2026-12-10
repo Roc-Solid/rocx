@@ -550,6 +550,10 @@ Host := [].{
 	## runs none (its box is let go of).
 	frames! : Box(() => Str) => {}
 
+	## A mistake in the app's code that the platform works around (`ErrorLog.unwritten!`), said once
+	## for each key at warn on the server's log, as the browser says it on the console.
+	warn! : Str, Str => {}
+
 	## A call of the page's own function (`Browser.call!`): a handler's, in the browser. The server
 	## renders without it, so it fails here.
 	browser_call! : Str, Str => {}

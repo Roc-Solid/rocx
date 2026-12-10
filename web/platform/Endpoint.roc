@@ -409,8 +409,8 @@ Endpoint(context, arg, result) :: { method : Str, url : Str, run : Server.Reques
 	## form's fields, as a form posts them (D-249), read on the server by the same rules. An arg its
 	## rules don't write (a field made into another with no way back, packages/forms' `map`; a choice
 	## none of whose options stands for it) goes as JSON, which the server reads by the same rules
-	## too, and the field and why are said on the log (`ErrorLog.unwritten!`: the browser's console,
-	## once; the server's log).
+	## too, and the field and why are said once for the endpoint (`ErrorLog.unwritten!`: on the
+	## browser's console, a warning on the server's log).
 	to_request! : Endpoint(context, arg, result), arg => { method : Str, url : Str, headers : List({ name : Str, value : Str }), body : Str }
 		where [arg.Json.Encodable(e)]
 	to_request! = |endpoint, arg| {

@@ -375,6 +375,35 @@ pub fn from_roc(level: u8, message: String, fields: String) {
     });
 }
 
+/// The keys of the warnings `warn_once` has said (`Host.warn!`'s, D-249), each a mistake in the
+/// app's code at one place (an endpoint): at most `SAID_MOST`, then forgotten, so a key may be said
+/// once more rather than the list grow without bound.
+static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+const SAID_MOST: usize = 256;
+
+/// A warning from Roc (`Host.warn!`: a mistake in the app's code that the platform works around),
+/// said the first time its key comes, as the browser's engine says its own: its message, and the
+/// fields given (the call's trace, or "").
+pub fn warn_once(key: &str, message: String, fields: String) {
+    let first = first_time(&mut SAID.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), key);
+    if first {
+        from_roc(2, message, fields);
+    }
+}
+
+/// Whether `key` is new to `said`, noted if it is; with `SAID_MOST` noted already, they are
+/// forgotten first.
+fn first_time(said: &mut Vec<String>, key: &str) -> bool {
+    if said.iter().any(|each| each == key) {
+        return false;
+    }
+    if said.len() >= SAID_MOST {
+        said.clear();
+    }
+    said.push(key.to_string());
+    true
+}
+
 /// Puts the event on the queue, waiting for room if it is full; with no writer to take it (not
 /// started yet, or this is it, or it has gone), writes it now. Waiting for room blocks the thread,
 /// even a Roc thread (whose other calls wait too, rather than pause): the writer is a thread of its
@@ -668,6 +697,22 @@ fn one_line(text: &str, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_warning_is_said_once_for_each_key_and_so_many_keys_are_kept() {
+        let mut said = Vec::new();
+        assert!(first_time(&mut said, "d249 POST /api/join"));
+        assert!(!first_time(&mut said, "d249 POST /api/join"), "the same key again is not said");
+        assert!(first_time(&mut said, "d249 POST /api/leave"), "another key is");
+        for at in 0..SAID_MOST {
+            first_time(&mut said, &format!("d249 POST /api/{at}"));
+        }
+        assert!(said.len() <= SAID_MOST, "kept: {}", said.len());
+        assert!(
+            first_time(&mut said, "d249 POST /api/join"),
+            "past so many keys they are forgotten, and one is said again"
+        );
+    }
 
     #[test]
     fn rocx_log_names_a_format_and_a_lowest_level() {

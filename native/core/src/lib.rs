@@ -305,17 +305,22 @@ pub struct Phone;
 
 /// `bytes` from the system's random source, `/dev/urandom` (Android's, iOS's, the Mac's): what
 /// `Random` gives an app for keys and tokens (`Platform::random`), and a sign-in's verifier
-/// (`handoff`). A phone always has one; without it, an error said and std's hasher of the clock,
-/// which nothing should keep.
+/// (`handoff`). A phone always has one; without it, an error said once (the first time it fails)
+/// and std's hasher of the clock, which nothing should keep.
 pub(crate) fn system_random(bytes: &mut [u8]) {
     use std::hash::{BuildHasher, Hasher};
     use std::io::Read;
+    static SAID: AtomicBool = AtomicBool::new(false);
     let read = std::fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(bytes));
     if let Err(why) = read {
-        log(
-            Level::Error,
-            &format!("rocx native: the system's random source (/dev/urandom) wasn't read: {why}"),
-        );
+        if !SAID.swap(true, Ordering::Relaxed) {
+            log(
+                Level::Error,
+                &format!(
+                    "rocx native: the system's random source (/dev/urandom) wasn't read: {why}"
+                ),
+            );
+        }
         for chunk in bytes.chunks_mut(8) {
             let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
             hasher.write_u64(rocx_engine::Platform::epoch_nanos(&Phone));

@@ -29,8 +29,8 @@ post_body = TaskForm.adding
 ## (`components/AddTask.rocx`); its id. `body` is the form's record, checked: a title, and maybe a
 ## day, a person and a key. A form that doesn't pass is refused with each field's issues (422) before
 ## this runs. The key is the page's, which showed the task before it was in (`Tasks.added`): a
-## random UUID, as the form checks (another task's `task-<id>` is refused), so no other task's. A
-## plain form posts none, so one is made here, as the page makes its own.
+## UUID, as the form checks (the older tasks' `task-<id>` is refused); the browser's are random, so
+## they don't collide. A plain form posts none, so one is made here, as the page makes its own.
 post! : { request : Server.Request, params : { id : I64 }, context : Middlewares.Context, body : TaskForm.Adding } => Try(I64, Endpoint.Refusal)
 post! = |{ params, body, .. }| {
 	# Who it is for is checked here, against the team in the database: a form can't know.

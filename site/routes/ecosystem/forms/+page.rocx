@@ -122,8 +122,9 @@ view! = |_|
 			<Code source={written_account} plain numbers={Bool.False} />
 			<p>
 				A form with a <code>.map</code> or <code>.try_map</code> has no way back, and a record field the
-				form doesn't name has nowhere to go: the call fails at once, saying which field
-				(<code>Form.Unwritten</code>). A handler
+				form doesn't name has nowhere to go. Such a record goes as JSON, which the endpoint reads by the
+				same rules, and the log says which field and why (<code>Form.Unwritten</code>), once for the
+				endpoint. A handler
 				refuses what only it can check (a name already taken) with the same shape:
 				<code>{"Err(Issues.refusal([Issues.at_field(\"name\", Custom(\"taken\", \"That name is taken\"))]))"}</code>.
 				This site's handler:
@@ -289,7 +290,7 @@ view! = |_|
 						<tr><td><code>Form.optional(name, value)</code></td><td><code>Err(Missing)</code> when left empty (or only white space), otherwise read: a <code>Try(a, [Missing])</code></td></tr>
 						<tr><td><code>Form.list(name, value, [MinItems(n), MaxItems(n)])</code></td><td>every value posted as <code>name</code> (boxes that share a name, a <code>{"<select multiple>"}</code>), empty ones left out. An item's issues are at <code>name[i]</code>, the list's own at <code>name</code></td></tr>
 						<tr><td><code>{"{ a: …, b: … }.Form"}</code></td><td>the record builder: every field read, all their issues kept</td></tr>
-						<tr><td><code>Form.always(value)</code></td><td>a form with no fields that reads as <code>value</code>: a constant in a record builder, which posts nothing written back</td></tr>
+						<tr><td><code>Form.always(value)</code></td><td>a form with no fields that reads as <code>value</code>: a constant in a record builder, which posts nothing written back; <code>value</code>'s type has a JSON encoding (<code>Json.Encodable</code>), which writing the record compares it by</td></tr>
 						<tr><td><code>.check(ok, code)</code></td><td>adds <code>code</code> unless <code>ok(value)</code>, at the form's own field (a field's name; <code>""</code> for a whole form, an issue to show above it)</td></tr>
 						<tr><td><code>.check_at(field, ok, code)</code></td><td>the same, with the issue at <code>field</code>: a check across fields. It runs once every field can be read, even if some have issues</td></tr>
 						<tr><td><code>.map(f)</code>, <code>.try_map(f)</code></td><td>what was read, made into another value (<code>try_map</code>: or into an issue)</td></tr>

@@ -11,7 +11,8 @@ TaskForm := [].{
 
 	## A new task, as `adding` reads it: a title, and maybe a day it is due and someone to do it.
 	## `key` is the name the browser gives a task it shows before the server has it (`Tasks.added`):
-	## a random UUID, so no other task's; a plain form posts none, and the server makes one.
+	## a random UUID, as the browser's keys are, so they don't collide; a plain form posts none, and
+	## the server makes one.
 	Adding : { title : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]), key : Try(Str, [Missing]) }
 
 	## A task as `editing` reads it.

@@ -680,6 +680,16 @@ pub extern "C" fn roc_host_log(level: u8, message: RocStr, fields: RocStr) {
     crate::logging::from_roc(level, taken(message), with_trace(taken(fields), ids));
 }
 
+/// A mistake in the app's code that the platform works around (`Host.warn!`: `ErrorLog.unwritten!`,
+/// D-249): a warning on the log the first time its key comes, in the call's trace, as the browser's
+/// engine says it once on the console (`logging::warn_once`).
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_warn(key: RocStr, message: RocStr) {
+    let _host = preempt::host();
+    let ids = CALL.with(|context| context.borrow().spans.ids());
+    crate::logging::warn_once(&taken(key), taken(message), with_trace(String::new(), ids));
+}
+
 /// A log event's fields (JSON, or "") with the trace and span it was written in, if it was.
 fn with_trace(fields: String, ids: Option<(String, String)>) -> String {
     let Some((trace_id, span_id)) = ids else { return fields };
