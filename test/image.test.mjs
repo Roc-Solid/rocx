@@ -26,7 +26,8 @@ try {
 	compiler = roc();
 } catch {}
 const skip = (!compiler && "no roc (run `just setup`, or set ROC)") || (!["darwin", "linux"].includes(process.platform) && "a Linux image is built on macOS or Linux");
-const docker = !skip && spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" }).status === 0;
+// A Docker that doesn't answer in 20 seconds is none: its daemon can hang `docker info` for good.
+const docker = !skip && spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8", timeout: 20_000 }).status === 0;
 const arch = process.arch === "x64" ? "amd64" : "arm64";
 
 let work;
