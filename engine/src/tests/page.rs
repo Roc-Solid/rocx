@@ -19,6 +19,34 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// calls into Roc are one at a time: so is a page, whichever test thread it is on.
 static ONE: Mutex<()> = Mutex::new(());
 
+std::thread_local! {
+    /// Whether this thread has a page up: a second would wait for the first's turn forever.
+    static UP: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A page's turn with Roc's memory: `ONE` held, and this thread's page up, until it is dropped.
+struct Turn {
+    _one: MutexGuard<'static, ()>,
+}
+
+impl Turn {
+    /// The turn, once every other thread's page is down. A test whose page panicked has its lock
+    /// poisoned as it unwinds: the next page takes it all the same, as nothing it guards is left
+    /// half done (each page starts its own engine and app).
+    fn take() -> Turn {
+        if UP.with(|up| up.replace(true)) {
+            panic!("rocx engine's tests: a page is up on this thread already; drop it first");
+        }
+        Turn { _one: ONE.lock().unwrap_or_else(PoisonError::into_inner) }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        UP.with(|up| up.set(false));
+    }
+}
+
 /// What the engine asked of its platform, for the tests to read and answer.
 #[derive(Default)]
 pub struct Recorder {
@@ -240,7 +268,7 @@ impl Reader<'_> {
 pub struct Page {
     platform: Rc<Recorder>,
     batches: RefCell<Vec<Batch>>,
-    _one: MutexGuard<'static, ()>,
+    _turn: Turn,
 }
 
 impl Page {
@@ -254,18 +282,16 @@ impl Page {
         Page::start(Rc::new(app), true)
     }
 
-    /// `app` started in a browser claiming the server's render (web/host's `rocx_start` with
-    /// `claim`): the first render's nodes are the server's, its effects held until the page is the
-    /// engine's (`Page::hydrated`).
     /// The server's render of `app` (its reads answered by `reads`: each URL's status and body), and
-    /// the page a browser makes of it: started claiming that render, with the answers its document
-    /// carries, its effects held until `hydrated`.
+    /// the page a browser makes of it (web/host's `rocx_start` with `claim`): its first render's
+    /// nodes the server's, with the answers its document carries, its effects held until
+    /// `Page::hydrated`.
     #[cfg(feature = "render")]
     pub fn hydrating(
         app: impl Fn() -> Html + 'static,
         reads: &[(&str, u16, &str)],
     ) -> (Page, String) {
-        let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = Turn::take();
         let app: Rc<dyn Fn() -> Html> = Rc::new(app);
         app::start(app.clone());
         let reads =
@@ -285,7 +311,7 @@ impl Page {
             .recorded
             .iter()
             .map(|[name, input, answer]| (format!("{name}\n{input}"), answer.clone()));
-        let page = Page::begin(app, true, true, answers.collect(), one);
+        let page = Page::begin(app, true, true, answers.collect(), turn);
         (page, made.markup)
     }
 
@@ -332,8 +358,7 @@ impl Page {
     }
 
     fn start(app: Rc<dyn Fn() -> Html>, browser: bool) -> Page {
-        let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-        Page::begin(app, browser, false, Vec::new(), one)
+        Page::begin(app, browser, false, Vec::new(), Turn::take())
     }
 
     /// The page made, its engine started at `/` (web/host's `rocx_start`, rocx-native's `start`):
@@ -343,7 +368,7 @@ impl Page {
         browser: bool,
         claim: bool,
         answers: Vec<(String, String)>,
-        one: MutexGuard<'static, ()>,
+        turn: Turn,
     ) -> Page {
         app::start(app);
         let platform = Rc::new(Recorder { browser, ..Recorder::default() });
@@ -352,16 +377,20 @@ impl Page {
             engine.holding_effects = claim;
             engine.claiming = claim;
         });
-        let page = Page { platform, batches: RefCell::new(Vec::new()), _one: one };
+        let page = Page { platform, batches: RefCell::new(Vec::new()), _turn: turn };
         crate::nav::start_here("/", answers, None);
         page.pump();
         engine::with(|engine| engine.claiming = false);
         page
     }
 
-    /// What a front end does after it handed the engine something (web/host's `pump`): the flush,
-    /// the requests sent, the channels told, the ops taken (a browser's); then, as a front end is
-    /// next idle, the garbage swept.
+    /// What a front end does after it handed the engine something, as web/host's `pump` does: the
+    /// flush, the requests sent, the channels told (`live::reconcile`), and the flush and requests
+    /// that made; a browser's ops taken, and the ids of the nodes they let go of used again. Two
+    /// differences: web/host sends a batch before the channels are told and another after (when
+    /// there are ops), where a page takes one `Batch` for both; and what the engine leaves for the
+    /// front end's next idle moment (`Platform::idle`: the garbage swept) runs here at once, not
+    /// after the browser's next paint.
     pub fn pump(&self) {
         engine::flush();
         engine::with(crate::nav::mark_links);
@@ -479,13 +508,14 @@ impl Page {
 
     // ---- What the page shows ----
 
-    /// The document, as the server writes it: elements with their attributes in the markup's order,
-    /// texts, and the comments a server writes (the engine's own, labelled `""`, left out).
+    /// The document, for a test to read (`Dom::written`): its elements with their attributes in the
+    /// markup's order, texts and the comments a server writes, as the server writes them but with
+    /// nothing escaped (`server_html` is the server's own writing).
     pub fn html(&self) -> String {
         engine::with(|engine| {
             let mut out = String::new();
             for child in engine.dom.children(engine.dom.root) {
-                written(&engine.dom, child, &mut out);
+                engine.dom.written(child, &mut out);
             }
             out
         })
@@ -563,35 +593,6 @@ impl Drop for Page {
     fn drop(&mut self) {
         let _ = engine::take();
         app::stop();
-    }
-}
-
-/// `node` and what is inside it, as the server writes it.
-pub fn written(dom: &crate::dom::Dom, node: NodeId, out: &mut String) {
-    match &dom.nodes[node].kind {
-        Kind::Element { tag, .. } => {
-            out.push('<');
-            out.push_str(tag);
-            for (name, value) in dom.attributes(node) {
-                match value {
-                    Some(value) => out.push_str(&format!(" {name}=\"{value}\"")),
-                    None => out.push_str(&format!(" {name}")),
-                }
-            }
-            out.push('>');
-            for child in dom.children(node) {
-                written(dom, child, out);
-            }
-            out.push_str(&format!("</{tag}>"));
-        }
-        Kind::Text(text) => out.push_str(text),
-        Kind::Comment("") => {}
-        Kind::Comment(label) => out.push_str(&format!("<!--{label}-->")),
-        Kind::Fragment => {
-            for child in dom.children(node) {
-                written(dom, child, out);
-            }
-        }
     }
 }
 

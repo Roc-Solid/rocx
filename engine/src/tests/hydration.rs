@@ -95,6 +95,8 @@ fn a_claimed_page_is_live_once_hydrated() {
     assert_eq!(page.attr("button", "title").as_deref(), Some("3 < 10"));
     assert_eq!(page.text("em"), "3");
     page.click("button");
+    assert_eq!(page.text("button"), "Count 4");
+    assert_eq!(page.text("em"), "4");
     assert_eq!(page.texts("li"), ["One", "Two & more"]);
 }
 

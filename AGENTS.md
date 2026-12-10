@@ -140,6 +140,8 @@ from a `.env` into the repository either.
   and runs clippy; `just check` leaves both out. README's "Tests" says what each covers. An unsafe
   block says why it is sound in a `// SAFETY:` comment: the invariant, and what upholds it (a
   module's header can state one that many blocks name).
+- A fix in `engine/` starts with a failing cargo test of the behaviour in `engine/src/tests/`: a
+  page of the stand-in app (that module's comment says how). `just test-engine` runs it.
 - A change to a page in `web/test/app` or `web/test/nav` records that page's conformance reference
   again (`just conformance --record --pages <page> --targets web-engine`), and you review its diff.
   CI runs `just conformance --check` and fails on any difference.

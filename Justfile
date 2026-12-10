@@ -472,9 +472,9 @@ test-server: server-host web-host
     for dir in {{ package_examples }}; do if ls "$dir"/test/*.roc >/dev/null 2>&1; then {{ rocx }} test "$dir" || exit 1; fi; done
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
-# `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones' dev client
-# builds it (`dynamic`, with `render` for its server's render, which a run turns on: else the same
-# engine) and as the server renders with it (`server`), the hosts' (server/host and cli/host: a test
+# `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones build it
+# (`dynamic`), with the server's render beside it (`render`, which a run turns on: the hydration
+# tests'), and as the server renders with it (`server`); the hosts' (server/host and cli/host: a test
 # build leaves out the `main` each defines for Roc, and links with no app), the splitter's (split/,
 # D-226: on modules made for its tests), and rocx-native's (native/core: the phones' renderer and
 # services), on this machine. No app, no Roc: cargo alone. The engine's behaviour is tested on its
@@ -483,6 +483,7 @@ test-engine:
     #!/usr/bin/env bash
     set -euo pipefail
     if ! command -v cargo >/dev/null; then export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH; fi
+    cargo test -q --manifest-path engine/Cargo.toml --features dynamic
     cargo test -q --manifest-path engine/Cargo.toml --features dynamic,render
     cargo test -q --manifest-path engine/Cargo.toml --features server
     cargo test -q --manifest-path server/host/Cargo.toml

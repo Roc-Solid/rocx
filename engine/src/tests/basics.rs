@@ -96,14 +96,19 @@ fn a_handlers_writes_are_applied_together_once_it_is_done() {
 }
 
 #[test]
-fn a_write_of_the_value_a_signal_has_tells_no_one() {
+fn a_write_is_compared_with_the_handlers_last_write_to_it() {
+    // Roc's setter skips a write equal to what `signal_latest` answers (Solid.roc's `write!`): the
+    // engine answers the handler's last write, not yet applied, so writing the value back after
+    // another write is a write too.
     let (page, count) = Page::phone_with(|| {
         let count = Signal::new(5);
         (el("p", vec![], vec![text_of(move || count.get().to_string())]), count)
     });
-    let runs = page.runs();
-    page.act(move || count.set(5));
-    assert_eq!(page.runs(), runs);
+    page.act(move || {
+        count.set(6);
+        count.set(5);
+    });
+    assert_eq!(page.text("p"), "5");
 }
 
 #[test]
@@ -120,4 +125,11 @@ fn a_memo_computed_again_to_the_same_value_tells_no_one() {
     page.act(move || count.set(4));
     assert_eq!(page.runs() - runs, 3, "the memo, and the hole that reads it");
     assert_eq!(page.text("p"), "true");
+}
+
+#[test]
+#[should_panic(expected = "a page is up on this thread already")]
+fn a_second_page_on_one_thread_says_so_rather_than_wait_for_the_first() {
+    let _first = Page::phone(|| el("p", vec![], vec![]));
+    let _second = Page::phone(|| el("p", vec![], vec![]));
 }

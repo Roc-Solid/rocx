@@ -26,7 +26,8 @@
 //! The rules a test keeps, as the app's Roc does:
 //!
 //! - **One page at a time.** Roc's memory (rocx-memory) is the process's: a page holds a lock while
-//!   it is up, so the tests that make one wait for each other.
+//!   it is up, so the tests that make one wait for each other, and a test that makes a second
+//!   while its first is up panics (drop the first).
 //! - **No assert inside the app.** The app's functions run inside the engine's calls into Roc (an
 //!   `extern "C"` function): a panic there ends the test binary. Note what the app saw in a signal or
 //!   a `RefCell` of the test's, and assert on it after the step.

@@ -1329,24 +1329,23 @@ impl Iterator for Children<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The document's nodes under `node`, as the server writes them (comments with their labels,
-    /// the engine's own left out; attributes as `attributes` says), for the tests.
-    fn written(dom: &Dom, node: NodeId, out: &mut String) {
-        match &dom.nodes[node].kind {
+impl Dom {
+    /// `node` and the nodes under it, for a test to read: elements as the server writes them
+    /// (attributes as `attributes` says, comments with their labels, the engine's own left out), but
+    /// nothing escaped and every element with its end. `server::write` is the server's own.
+    pub(crate) fn written(&self, node: NodeId, out: &mut String) {
+        match &self.nodes[node].kind {
             Kind::Element { tag, .. } => {
                 out.push_str(&format!("<{tag}"));
-                for (name, value) in dom.attributes(node) {
+                for (name, value) in self.attributes(node) {
                     match value {
                         Some(value) => out.push_str(&format!(" {name}=\"{value}\"")),
                         None => out.push_str(&format!(" {name}")),
                     }
                 }
                 out.push('>');
-                for child in dom.children(node) {
-                    written(dom, child, out);
+                for child in self.children(node) {
+                    self.written(child, out);
                 }
                 out.push_str(&format!("</{tag}>"));
             }
@@ -1354,12 +1353,17 @@ mod tests {
             Kind::Comment("") => {}
             Kind::Comment(label) => out.push_str(&format!("<!--{label}-->")),
             Kind::Fragment => {
-                for child in dom.children(node) {
-                    written(dom, child, out);
+                for child in self.children(node) {
+                    self.written(child, out);
                 }
             }
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn nodes_are_kept_in_blocks_that_never_move() {
@@ -1486,13 +1490,13 @@ mod tests {
         dom.insert_before(inner, text, Some(x.end));
         dom.insert_before(p, inner, Some(show.end));
         let mut out = String::new();
-        written(&dom, p, &mut out);
+        dom.written(p, &mut out);
         assert_eq!(out, "<p><!--show--><!--x-->3<!--/x--><!--/show--></p>");
         // A failed boundary, then a static <Show>: relabelled.
         assert_eq!(closing("errored:failed"), "/errored");
         dom.relabel(show, "");
         let mut out = String::new();
-        written(&dom, p, &mut out);
+        dom.written(p, &mut out);
         assert_eq!(out, "<p><!--x-->3<!--/x--></p>", "the engine's own comments aren't written");
         assert_eq!(dom.label(x.start), Some("x"));
         assert_eq!(dom.label(text), None);
@@ -1539,7 +1543,7 @@ mod tests {
         dom.set_style(a, "color", "red");
         dom.toggle_class(a, "on", true);
         let mut out = String::new();
-        written(&dom, a, &mut out);
+        dom.written(a, &mut out);
         assert_eq!(
             out,
             "<a class=\"on link\" href=\"/x\" title=\"t\" hidden style=\"color: red; margin: 0\"></a>"
