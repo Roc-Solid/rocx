@@ -11,7 +11,7 @@ Sql := [].{
 	## A parameter, as `Db.Value` has it.
 	Param : [Null, Text(Str), Int(I64), Bool(Bool), Dec(Dec)]
 
-	## A statement and its parameters, for `Db.all!` or `Db.run!`.
+	## A statement and its parameters, for `Db.all!`, `Db.maybe!` or `Db.run!`.
 	Statement : { sql : Str, params : List(Param) }
 
 	## Where the statements run: the tables' schema (`public`; `main` on SQLite) and the app's

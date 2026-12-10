@@ -1,9 +1,9 @@
 ## `rocx check --sql` (D-058): an app's SQL checked by its own database engine. rocx finds each
-## `Db.all!`, `Db.one!` and `Db.run!` whose SQL is a string literal at the call (`scan`), the app's server
-## describes those statements on a scratch database built from its migrations (`--describe-sql`,
-## which rocx-cli/CheckSql.roc runs), and rocx reports what the engine refused and parameters that
-## don't match what the call gives (`report`). What it can't check (SQL interpolated, in a
-## variable, or marked `Db.unchecked`) is counted, and listed with `--verbose`.
+## `Db.all!`, `Db.one!`, `Db.maybe!` and `Db.run!` whose SQL is a string literal at the call
+## (`scan`), the app's server describes those statements on a scratch database built from its
+## migrations (`--describe-sql`, which rocx-cli/CheckSql.roc runs), and rocx reports what the engine
+## refused and parameters that don't match what the call gives (`report`). What it can't check (SQL
+## interpolated, in a variable, or marked `Db.unchecked`) is counted, and listed with `--verbose`.
 import Value
 import Text
 import Fs
@@ -14,11 +14,19 @@ import Routes
 Sql := [].{
 
 	## A call as the scan finds it: where it is (its file as given, its line and column from 1), its
-	## function (`all!`, `one!`, `run!`), its SQL (a literal's text, unescaped; or why there is none to
-	## check), how many parameters it gives, when they are a list literal, and the type of its rows
-	## when its annotation can be read (`row_type`: `""` when not), with whether that names a type
-	## of the call's own module, `Store.Row` for `Row` (`qualified`).
-	Found : { file : Str, line : U64, column : U64, call : Str, sql : [Literal(Str), Interpolated, Variable, Unchecked], given : [Count(U64), Unknown], row : Str, qualified : Bool }
+	## function (`Call`), its SQL (a literal's text, unescaped; or why there is none to check), how
+	## many parameters it gives, when they are a list literal, and the type of its rows when its
+	## annotation can be read (`row_type`: `""` when not), with whether that names a type of the
+	## call's own module, `Store.Row` for `Row` (`qualified`).
+	Found : { file : Str, line : U64, column : U64, call : Call, sql : [Literal(Str), Interpolated, Variable, Unchecked], given : [Count(U64), Unknown], row : Str, qualified : Bool }
+
+	## Which of `Db`'s functions a call is: `Db.all!`, `Db.one!`, `Db.maybe!` (D-242) or `Db.run!`.
+	## The first three read rows, each of a type its annotation names its own way (`row_type`).
+	Call : [All, One, Maybe, Run]
+
+	## Each function the scan finds, as the source writes it before its `(`.
+	calls : List({ name : Str, call : Call })
+	calls = [{ name: "Db.all!", call: All }, { name: "Db.one!", call: One }, { name: "Db.maybe!", call: Maybe }, { name: "Db.run!", call: Run }]
 
 	## The directories under an app that hold no source of its own: rocx's output, the build's, and
 	## its tests'.
@@ -44,8 +52,8 @@ Sql := [].{
 	is_generated : Str -> Bool
 	is_generated = |text| (Remap.trim_end(text).split_on("\n").last() ?? "").starts_with(Remap.marker)
 
-	## The calls in one file's `text`. A call is `Db.all!(`, `Db.one!(` or `Db.run!(` not inside a
-	## comment or a string, nor after a letter, a digit, `_` or `.`.
+	## The calls in one file's `text`. A call is one of `calls` and its `(`, not inside a comment or
+	## a string, nor after a letter, a digit, `_` or `.`.
 	scan_text : Str, Str -> List(Found)
 	scan_text = |file, text| {
 		bytes = text.to_utf8()
@@ -69,23 +77,20 @@ Sql := [].{
 		$found
 	}
 
-	## The next `Db.all!(`, `Db.one!(` or `Db.run!(` at or after `from`: where it starts, its
-	## function, and where its `(` is.
-	next_call : List(U8), U64 -> Try({ at : U64, call : Str, open : U64 }, [NotFound])
+	## The next of `calls` and its `(` at or after `from`: where it starts, its function, and where
+	## its `(` is.
+	next_call : List(U8), U64 -> Try({ at : U64, call : Call, open : U64 }, [NotFound])
 	next_call = |bytes, from| {
 		var $i = from
 		while $i < bytes.len() {
 			at = Text.index_of(bytes, "Db.".to_utf8(), $i)?
 			before = if (at == 0) ' ' else Text.at(bytes, at - 1)
-			bare = !(Text.is_word(before) or before == '.')
-			if bare and Text.starts_with_at(bytes, "Db.all!(".to_utf8(), at) {
-				return Ok({ at, call: "all!", open: at + 7 })
-			}
-			if bare and Text.starts_with_at(bytes, "Db.one!(".to_utf8(), at) {
-				return Ok({ at, call: "one!", open: at + 7 })
-			}
-			if bare and Text.starts_with_at(bytes, "Db.run!(".to_utf8(), at) {
-				return Ok({ at, call: "run!", open: at + 7 })
+			if !(Text.is_word(before) or before == '.') {
+				for each in Sql.calls {
+					if Text.starts_with_at(bytes, "${each.name}(".to_utf8(), at) {
+						return Ok({ at, call: each.call, open: at + each.name.count_utf8_bytes() })
+					}
+				}
 			}
 			$i = at + 3
 		}
@@ -117,7 +122,7 @@ Sql := [].{
 	}
 
 	## The call at `at`, its `(` at `open`: its SQL, and the parameters it gives.
-	found_at : Str, List(U8), U64, Str, U64 -> Found
+	found_at : Str, List(U8), U64, Call, U64 -> Found
 	found_at = |file, bytes, at, call, open| {
 		start = Text.skip_space(bytes, open + 1)
 		line = Text.line_of(bytes, at)
@@ -142,25 +147,38 @@ Sql := [].{
 			}
 		if quoted.interpolated {
 			place(Interpolated, given)
-		} else if call == "all!" or call == "one!" {
-			typed = Sql.row_type(file, bytes, at, open, call)
-			{ ..place(Literal(quoted.text), given), row: typed.row, qualified: typed.qualified }
 		} else {
-			place(Literal(quoted.text), given)
+			match Sql.item_of(call) {
+				Ok(item) => {
+					typed = Sql.row_type(file, bytes, at, open, item)
+					{ ..place(Literal(quoted.text), given), row: typed.row, qualified: typed.qualified }
+				}
+				Err(NoRows) => place(Literal(quoted.text), given)
+			}
 		}
 	}
 
-	## The type of the rows of the `Db.all!` or `Db.one!` (`call`) at `at` (its `(` at `open`) in the
-	## file `file`, `bytes`: `T` in the `List(T)` (or `Try(List(T), …)`) of the binding's
-	## annotation, `rows : List(T)` before `rows = Db.all!(…)`; for `one!`, the row's own
-	## (`row : T` before `row = Db.one!(…)?`, or `Try(T, …)`, `one_item`); or of the result of the
-	## function whose whole body the call is (`name! = |…| Db.all!(…)`, or the last expression of
-	## its `{ … }`). A name the module declares (`Row` in `Store := [].{ Row : … }`) is qualified
-	## with the module's (`Store.Row`). `""` when there is none to read, or it names a type the
-	## module keeps to itself.
-	row_type : Str, List(U8), U64, U64, Str -> { row : Str, qualified : Bool }
-	row_type = |file, bytes, at, open, call| {
-		item = |typed| if (call == "one!") Sql.one_item(typed) else Sql.list_item(typed)
+	## How a call's annotation names its row (`list_item`, `one_item`, `maybe_item`), for a call
+	## that reads rows; `NoRows` for `Db.run!`, which answers a count.
+	item_of : Call -> Try((Str -> Str), [NoRows])
+	item_of = |call|
+		match call {
+			All => Ok(Sql.list_item)
+			One => Ok(Sql.one_item)
+			Maybe => Ok(Sql.maybe_item)
+			Run => Err(NoRows)
+		}
+
+	## The type of the rows of the `Db.all!`, `Db.one!` or `Db.maybe!` at `at` (its `(` at `open`)
+	## in the file `file`, `bytes`, read by `item` from the annotation of the binding (`rows :
+	## List(T)` before `rows = Db.all!(…)`, `list_item`; `row : T` before `row = Db.one!(…)?`,
+	## `one_item`; `row : [Found(T), Missing]` before `row = Db.maybe!(…)?`, `maybe_item`; or a
+	## `Try` of each, without the `?`), or of the result of the function whose whole body the call is
+	## (`name! = |…| Db.all!(…)`, or the last expression of its `{ … }`). A name the module declares
+	## (`Row` in `Store := [].{ Row : … }`) is qualified with the module's (`Store.Row`). `""` when
+	## there is none to read, or it names a type the module keeps to itself.
+	row_type : Str, List(U8), U64, U64, (Str -> Str) -> { row : Str, qualified : Bool }
+	row_type = |file, bytes, at, open, item| {
 		none = { row: "", qualified: Bool.False }
 		line_start = Text.line_start(bytes, at)
 		prefix = Text.trim(Text.cut(bytes, line_start, at))
@@ -397,6 +415,24 @@ Sql := [].{
 			""
 		} else {
 			text
+		}
+	}
+
+	## `T` in the annotation of a `Db.maybe!`'s answer: `[Found(T), Missing]` (`row : …`, before
+	## `row = Db.maybe!(…)?`), its tags in either order, or a `Try` of it; `""` for another.
+	maybe_item : Str -> Str
+	maybe_item = |typed| {
+		text = Text.trim(Sql.one_item(typed))
+		if text.starts_with("[") and text.ends_with("]") {
+			tags = Sql.top_level(text.drop_prefix("[").drop_suffix("]"))
+			found = tags.find_first(|tag| tag.starts_with("Found(") and tag.ends_with(")"))
+			if tags.len() == 2 and tags.contains("Missing") {
+				found.map_ok(|tag| Text.trim(tag.drop_prefix("Found(").drop_suffix(")"))) ?? ""
+			} else {
+				""
+			}
+		} else {
+			""
 		}
 	}
 
@@ -1031,14 +1067,14 @@ Sql := [].{
 
 expect {
 	found = Sql.scan_text("Store.roc", "rows = Db.all!(\"select id from notes where author = $1\", [Int(author)])?")
-	found == [{ file: "Store.roc", line: 1, column: 8, call: "all!", sql: Literal("select id from notes where author = $1"), given: Count(1), row: "", qualified: Bool.False }]
+	found == [{ file: "Store.roc", line: 1, column: 8, call: All, sql: Literal("select id from notes where author = $1"), given: Count(1), row: "", qualified: Bool.False }]
 }
 
 # A literal's escapes; a list over lines with a trailing comma, a comma inside a string, a call inside.
 expect {
 	text = "\t_ = Db.run!(\n\t\t\"update t set a = $1 where b = \\\"x\\\" and c = $2\",\n\t\t[\n\t\t\tText(\"a, b\"),\n\t\t\tdec(grams),\n\t\t],\n\t)?\n"
 	found = Sql.scan_text("S.roc", text)
-	found == [{ file: "S.roc", line: 1, column: 6, call: "run!", sql: Literal("update t set a = $1 where b = \"x\" and c = $2"), given: Count(2), row: "", qualified: Bool.False }]
+	found == [{ file: "S.roc", line: 1, column: 6, call: Run, sql: Literal("update t set a = $1 where b = \"x\" and c = $2"), given: Count(2), row: "", qualified: Bool.False }]
 }
 
 # Interpolated, in a variable, Db.unchecked, a comment, a string, another module's Db.
@@ -1169,10 +1205,44 @@ expect {
 	found = Sql.scan_text("app/Store.roc", text)
 	found.map(|each| (each.call, each.row, each.qualified))
 		== [
-			("one!", "{ id : I64, note : Db.Nullable(Str) }", Bool.False),
-			("one!", "Plate.Entry", Bool.False),
-			("one!", "", Bool.False),
-			("one!", "Store.Row", Bool.True),
+			(One, "{ id : I64, note : Db.Nullable(Str) }", Bool.False),
+			(One, "Plate.Entry", Bool.False),
+			(One, "", Bool.False),
+			(One, "Store.Row", Bool.True),
+		]
+}
+
+# `Db.maybe!`'s row (D-242): `Found(T)` in a binding's annotation, the call `?`d (its tags in either
+# order) or a `Try` of it; a function's result, a module's own type qualified; none for a bare row,
+# which is `one!`'s, or a union with more tags than the two.
+expect {
+	text =
+		\\Store := [].{
+		\\	Row : { id : I64 }
+		\\
+		\\	maybe! = || {
+		\\		row : [Found({ id : I64, note : Db.Nullable(Str) }), Missing]
+		\\		row = Db.maybe!("select id, note from notes where id = 1", [])?
+		\\		tried : Try([Missing, Found(Plate.Entry)], [DbErr(Str), BadRow(Str)])
+		\\		tried = Db.maybe!("select * from entries limit 1", [])
+		\\		bare : { id : I64 }
+		\\		bare = Db.maybe!("select id from notes", [])?
+		\\		more : [Found({ id : I64 }), Missing, Gone]
+		\\		more = Db.maybe!("select id from notes", [])?
+		\\		Ok(row)
+		\\	}
+		\\
+		\\	found! : I64 => Try([Found(Row), Missing], [DbErr(Str), BadRow(Str)])
+		\\	found! = |id| Db.maybe!("select id from things where id = $1", [Int(id)])
+		\\}
+	found = Sql.scan_text("app/Store.roc", text)
+	found.map(|each| (each.call, each.row, each.qualified))
+		== [
+			(Maybe, "{ id : I64, note : Db.Nullable(Str) }", Bool.False),
+			(Maybe, "Plate.Entry", Bool.False),
+			(Maybe, "", Bool.False),
+			(Maybe, "", Bool.False),
+			(Maybe, "Store.Row", Bool.True),
 		]
 }
 

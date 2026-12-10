@@ -72,14 +72,12 @@ Workers := [].{
 					bumped = Db.transaction!(
 						|| {
 							_ = Kv.increment!("bench:runs", 1, { ttl_ms: 0 })
-							now : Try({ value : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
-							now = Db.one!("select value from counters where id = $1", [Int(counter)])
+							now : [Found({ value : I64 }), Missing]
+							now = Db.maybe!("select value from counters where id = $1", [Int(counter)])?
 							was =
 								match now {
-									Ok(row) => row.value
-									Err(NotFound) => 0
-									Err(DbErr(why)) => return Err(DbErr(why))
-									Err(BadRow(why)) => return Err(BadRow(why))
+									Found(row) => row.value
+									Missing => 0
 								}
 							_ = Db.run!("update counters set value = $1 where id = $2", [Int(was + 1), Int(counter)])?
 							Ok({})

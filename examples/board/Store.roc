@@ -133,9 +133,14 @@ Store := [].{
 				# turns for the last rank.
 				board : { id : Str }
 				board = Db.one!("select cast(id as text) as id from boards where slug = $1", [Text(slug)])?
-				last : Try(List({ rank : Str }), [DbErr(Str), BadRow(Str)])
-				last = Db.all!("select rank from columns where board_id = $1 order by rank desc limit 1", [Text(board.id)])
-				rank = Rank.between((last?.first() ?? { rank: "" }).rank, "")
+				last : [Found({ rank : Str }), Missing]
+				last = Db.maybe!("select rank from columns where board_id = $1 order by rank desc limit 1", [Text(board.id)])?
+				after =
+					match last {
+						Found(column) => column.rank
+						Missing => ""
+					}
+				rank = Rank.between(after, "")
 				_ = Db.run!("insert into columns (board_id, name, rank) values ($1, $2, $3)", [Text(board.id), Text(name), Text(rank)])?
 				Ok({})
 			},

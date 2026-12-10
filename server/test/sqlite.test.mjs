@@ -193,7 +193,7 @@ function suite({ engine, name, tag, run, server, home }) {
 		}
 	});
 
-	test("parameters are bound as what they are, at their names; rows are read into records: a declared boolean, json, a real (given as a Dec), a null; one row read alone (Db.one!), or NotFound", { skip }, async () => {
+	test("parameters are bound as what they are, at their names; rows are read into records: a declared boolean, json, a real (given as a Dec), a null; one row read alone (Db.one!), or NotFound; a row that may not be there (Db.maybe!), Found or Missing", { skip }, async () => {
 		assert.equal(await server().post("/items?name=apple&count=3&done=yes&note=crisp&weight=0.25"), "1");
 		assert.equal(await server().post("/items?name=pear"), "2");
 		assert.equal(await server().text("/items"), "1 apple 3 done crisp a+b 0.25\n2 pear 0 open - a+b -");
@@ -201,6 +201,12 @@ function suite({ engine, name, tag, run, server, home }) {
 		assert.equal(await server().text("/items/one?name=pear"), "2 pear -");
 		assert.equal(await server().text("/items/newest"), "pear", "the first of the two, newest first");
 		assert.equal(await server().text("/items/one?name=plum"), "none");
+		// Zero or one row (Db.maybe!, D-242): Found, the first of several in the statement's order; Missing, an answer; a row that doesn't fit, BadRow.
+		assert.equal(await server().text("/items/maybe?name=pear"), "2 pear");
+		assert.equal(await server().text("/items/maybe?name="), "1 apple", "the first of the two");
+		assert.equal(await server().text("/items/maybe?name=plum"), "missing");
+		assert.equal(await server().text("/items/maybe-note?name=apple"), "crisp");
+		assert.match(await server().text("/items/maybe-note?name=pear"), /`note` is null in a row; a column that may be null is read as Db\.Nullable\(a\)/);
 		assert.equal(await server().text("/params/order"), "b a a");
 		assert.equal(await server().text("/params/types"), "integer integer text null real");
 		// A decimal (Db.Dec, D-207) is bound as a real and read back as the same Dec.

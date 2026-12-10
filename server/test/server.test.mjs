@@ -1040,7 +1040,7 @@ test("migrations: the platform's tables, then the app's (embedded in it), in ord
 	assert.equal(await again.stop(), 0);
 });
 
-test("Postgres: statements with parameters, rows decoded into records, nulls as Db.Nullable(a); one row read alone (Db.one!), or NotFound", { skip: skipDb }, async () => {
+test("Postgres: statements with parameters, rows decoded into records, nulls as Db.Nullable(a); one row read alone (Db.one!), or NotFound; a row that may not be there (Db.maybe!), Found or Missing", { skip: skipDb }, async () => {
 	assert.equal(await post("/notes", "first"), "added 1");
 	assert.equal(await post("/notes?noted", "second"), "added 1");
 	assert.equal(await text("/notes"), "1 first -\n2 second a note");
@@ -1051,6 +1051,12 @@ test("Postgres: statements with parameters, rows decoded into records, nulls as 
 	const none = await get("/notes/one?id=99");
 	assert.equal(none.status, 404);
 	assert.equal(await none.text(), "none");
+	// Zero or one row (Db.maybe!, D-242): Found, the first of several in the statement's order; or Missing, an answer.
+	assert.equal(await text("/notes/maybe?id=2"), "2 second");
+	assert.equal(await text("/notes/maybe?id=0"), "1 first", "the first of the two");
+	const missing = await get("/notes/maybe?id=99");
+	assert.equal(missing.status, 200);
+	assert.equal(await missing.text(), "missing");
 	const unmarked = await get("/nullable");
 	assert.equal(unmarked.status, 500);
 	assert.match(await unmarked.text(), /`maybe` is null in a row; a column that may be null is read as Db\.Nullable\(a\)/);

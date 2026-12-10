@@ -442,8 +442,9 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-049 Turso writes at once: MVCC by default
 - D-058 `Db`'s queries checked at build: the engine describes, the compiler checks rows
 - D-076 A transaction inside a transaction is a savepoint of it
-- D-096 `Db.one!`: the one row a statement reads
+- D-096 `Db.one!`: the one row a statement reads (changed by D-242)
 - D-105 An app's database is SQLite's `data/app.db` unless its program names one
+- D-242 `Db.maybe!`: a row that may not be there, `Found(row)` or `Missing`
 
 ### Plugins
 

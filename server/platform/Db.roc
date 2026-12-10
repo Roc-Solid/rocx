@@ -19,8 +19,9 @@ import Host
 ## A statement's parameters are `$1`, `$2`, …, given as `Value`s, in both. Postgres reads each as the
 ## type its place wants (`where id = $1` reads `Int(7)` as an integer); SQLite is given each as it
 ## is (a `Bool` as 1 or 0). Rows come back as records: `all!` decodes each row's columns, by name,
-## into the record its caller wants (`one!` the one row a statement reads, `NotFound` if none). A
-## column that may be null is read as `Nullable(a)`:
+## into the record its caller wants (`one!` the one row a statement reads, `NotFound` if none;
+## `maybe!` the row that may not be there, `Found(row)` or `Missing`). A column that may be null is
+## read as `Nullable(a)`:
 ##
 ## ```roc
 ## notes : Try(List({ id : I64, body : Str, note : Db.Nullable(Str) }), [DbErr(Str), BadRow(Str)])
@@ -152,8 +153,9 @@ Db := [].{
 		}
 
 	## The one row a statement reads, read as `all!` reads each (D-096): `NotFound` when it reads
-	## none. When it reads more than one, the first, in the statement's order: one that may read
-	## several says which it means (`order by … limit 1`). `DbErr` and `BadRow` are as `all!`'s.
+	## none, an error, which an endpoint answers with a 404. When it reads more than one, the first,
+	## in the statement's order: one that may read several says which it means (`order by … limit
+	## 1`). `DbErr` and `BadRow` are as `all!`'s. A row that may well not be there is `maybe!`'s.
 	##
 	## ```roc
 	## task : Try({ title : Str, done : Bool }, [NotFound, DbErr(Str), BadRow(Str)])
@@ -162,13 +164,33 @@ Db := [].{
 	one! : Str, List(Value) => Try(row, [NotFound, DbErr(Str), BadRow(Str), ..others])
 		where [row.Json.Parseable([InvalidJson(Str)])]
 	one! = |sql, params|
-		match Host.db_query!(sql, encoded(params)) {
-			Ok(rows) =>
-				match Json.parse(rows) {
-					Ok(decoded) => List.first(decoded).map_err(|_| NotFound)
-					Err(InvalidJson(why)) => Err(BadRow(misread(rows, why)))
-				}
-			Err(why) => Err(DbErr(why))
+		match Db.maybe!(sql, params)? {
+			Found(row) => Ok(row)
+			Missing => Err(NotFound)
+		}
+
+	## Zero or one row (D-242): the row a statement reads as `Found(row)`, read as `all!` reads each,
+	## or `Missing` when it reads none, which is an answer, not an error. For a row that may not be
+	## there: a setting not saved yet, a lookup before an insert, a `delete … returning` of a row
+	## gone already. When none is an error (a 404), it is `one!`'s. When it reads more than one, the
+	## first, as `one!`. `DbErr` and `BadRow` are as `all!`'s, so a caller `?`s them and matches the
+	## two cases:
+	##
+	## ```roc
+	## counter : [Found({ value : I64 }), Missing]
+	## counter = Db.maybe!("select value from counters where id = $1", [Int(id)])?
+	## was =
+	##     match counter {
+	##         Found(row) => row.value
+	##         Missing => 0
+	##     }
+	## ```
+	maybe! : Str, List(Value) => Try([Found(row), Missing], [DbErr(Str), BadRow(Str), ..others])
+		where [row.Json.Parseable([InvalidJson(Str)])]
+	maybe! = |sql, params|
+		match Db.all!(sql, params)?.first() {
+			Ok(row) => Ok(Found(row))
+			Err(ListWasEmpty) => Ok(Missing)
 		}
 
 	## How many rows a statement changed (`insert`, `update`, `delete`), or the statement's

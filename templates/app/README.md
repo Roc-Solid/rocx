@@ -104,7 +104,8 @@ lets you send from. (`MAIL_FROM`, when it is set, wins over `from`.)
 `DATABASE_URL` moves a SQLite or Turso file elsewhere too: `sqlite:/srv/app/app.db`.
 
 To add a table, add the next migration (`migrations/0002_….sql`). The server applies new ones as
-it starts, once each. Read and write with `Db.all!`, `Db.one!` and `Db.run!` in an endpoint.
+it starts, once each. Read and write with `Db.all!`, `Db.one!`, `Db.maybe!` and `Db.run!` in an
+endpoint.
 `rocx check --sql` checks each statement against your database's engine, and each row against its
 Roc type.
 

@@ -36,17 +36,17 @@ Store := [].{
 	## joins, so a new person's notebook starts with a note of welcome (`welcome`).
 	person_for! : Str => Try(Store.Person, Store.Problem)
 	person_for! = |email| {
-		made : Try(List(Store.Person), [DbErr(Str), BadRow(Str)])
-		made = Db.all!(
+		made : [Found(Store.Person), Missing]
+		made = Db.maybe!(
 			"insert into people (email) values ($1) on conflict (lower(email)) do nothing returning id, email",
 			[Text(email)],
-		)
-		match made? {
-			[person] => {
+		)?
+		match made {
+			Found(person) => {
 				_ = Store.create!(person.id, welcome)?
 				Ok(person)
 			}
-			_ => {
+			Missing => {
 				found : Try(Store.Person, Store.Problem)
 				found = Db.one!("select id, email from people where lower(email) = lower($1)", [Text(email)])
 				found

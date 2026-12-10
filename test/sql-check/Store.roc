@@ -18,6 +18,8 @@ Store := [].{
 			Store.titled!().is_ok(),
 			Store.first!().is_ok(),
 			Store.one_note!(1).is_ok(),
+			Store.found!(1).is_ok(),
+			Store.maybe_note!(1).is_ok(),
 		]
 		Str.join_with(said.map(|ok| if (ok) "ok" else "failed"), " ")
 	}
@@ -83,5 +85,20 @@ Store := [].{
 		row : { note : Str }
 		row = Db.one!("select note from notes where id = $1", [Int(id)])?
 		Ok(row.note)
+	}
+
+	## Right: a row that may not be there (`Db.maybe!`), read by the function's result.
+	found! : I64 => Try([Found({ id : I64, body : Str }), Missing], [DbErr(Str), BadRow(Str)])
+	found! = |id| Db.maybe!("select id, body from notes where id = $1", [Int(id)])
+
+	## Wrong: a row that may not be there, a column that may be null read as a plain value.
+	maybe_note! : I64 => Try(Str, [DbErr(Str), BadRow(Str)])
+	maybe_note! = |id| {
+		row : [Found({ note : Str }), Missing]
+		row = Db.maybe!("select note from notes where id = $1", [Int(id)])?
+		match row {
+			Found(found) => Ok(found.note)
+			Missing => Ok("")
+		}
 	}
 }

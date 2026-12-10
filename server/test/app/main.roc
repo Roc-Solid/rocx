@@ -476,6 +476,18 @@ route! = |request, context| {
 				Err(BadRow(why)) => text(500, why)
 			}
 		}
+		(Get, "/notes/maybe") => {
+			# Zero or one row (`Db.maybe!`, D-242): the note `id`; with `id` 0 the first of them all;
+			# `Missing`, an answer, when there is none.
+			found : Try([Found({ id : I64, body : Str }), Missing], [DbErr(Str), BadRow(Str)])
+			found = Db.maybe!("select id, body from notes where id = $1 or $1 = 0 order by id", [Int(I64.from_str(param(request.query, "id")) ?? 0)])
+			match found {
+				Ok(Found(each)) => text(200, "${each.id.to_str()} ${each.body}")
+				Ok(Missing) => text(200, "missing")
+				Err(DbErr(why)) => text(500, why)
+				Err(BadRow(why)) => text(500, why)
+			}
+		}
 		(Get, "/nullable") => {
 			found : Try(List({ maybe : Str }), [DbErr(Str), BadRow(Str)])
 			found = Db.all!("select null::text as maybe", [])

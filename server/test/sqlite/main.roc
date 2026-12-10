@@ -154,6 +154,19 @@ route! = |request, context| {
 			found = Db.one!("select name from items order by id desc", [])
 			one(found, |row| row.name)
 		}
+		# Zero or one row (`Db.maybe!`, D-242): the item called `name` (any, with none given), the
+		# first in the statement's order; `Missing`, an answer, when there is none.
+		(Get, "/items/maybe") => {
+			found : Try([Found({ id : I64, name : Str }), Missing], [DbErr(Str), BadRow(Str)])
+			found = Db.maybe!("select id, name from items where name = $1 or $1 = '' order by id", [Text(param(query, "name"))])
+			maybe(found, |row| "${row.id.to_str()} ${row.name}")
+		}
+		# A row that doesn't fit is `BadRow`, as `all!`'s: a null note read as a plain `Str`.
+		(Get, "/items/maybe-note") => {
+			found : Try([Found({ note : Str }), Missing], [DbErr(Str), BadRow(Str)])
+			found = Db.maybe!("select note from items where name = $1", [Text(param(query, "name"))])
+			maybe(found, |row| row.note)
+		}
 		# `$2` before `$1`, and `$1` twice: each bound at its name.
 		(Get, "/params/order") => {
 			ordered : Try(List({ second : Str, first : Str, again : Str }), [DbErr(Str), BadRow(Str)])
@@ -668,6 +681,16 @@ one = |found, line|
 	match found {
 		Ok(row) => text(200, line(row))
 		Err(NotFound) => text(404, "none")
+		Err(DbErr(why)) => text(500, why)
+		Err(BadRow(why)) => text(500, why)
+	}
+
+## The row there may be, as `line` says; `missing` (a 200: none is an answer); or the error, a 500.
+maybe : Try([Found(row), Missing], [DbErr(Str), BadRow(Str)]), (row -> Str) -> Server.Response
+maybe = |found, line|
+	match found {
+		Ok(Found(row)) => text(200, line(row))
+		Ok(Missing) => text(200, "missing")
 		Err(DbErr(why)) => text(500, why)
 		Err(BadRow(why)) => text(500, why)
 	}

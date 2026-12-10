@@ -22,9 +22,13 @@ Store := [].{
 	## the zone database doesn't have is UTC). SQLite's `date($1, 'unixepoch')` is today there.
 	local_now! : () => Try(I64, Problem)
 	local_now! = || {
-		rows : List({ timezone : Str })
-		rows = Db.all!("select timezone from profile", [])?
-		zone = rows.first().map_ok(|row| row.timezone) ?? "UTC"
+		profile : [Found({ timezone : Str }), Missing]
+		profile = Db.maybe!("select timezone from profile", [])?
+		zone =
+			match profile {
+				Found(row) => row.timezone
+				Missing => "UTC"
+			}
 		now = Time.now_millis!()
 		Ok(now // 1000 + (Time.offset!(zone, now) ?? 0))
 	}
@@ -96,9 +100,12 @@ Store := [].{
 	## delete sent twice deletes once.
 	unlog! : Str => Try(Str, Problem)
 	unlog! = |id| {
-		rows : List({ day : Str })
-		rows = Db.all!("delete from entries where id = $1 returning day", [Int(number(id)?)])?
-		Ok(rows.first().map_ok(|row| row.day) ?? "")
+		gone : [Found({ day : Str }), Missing]
+		gone = Db.maybe!("delete from entries where id = $1 returning day", [Int(number(id)?)])?
+		match gone {
+			Found(entry) => Ok(entry.day)
+			Missing => Ok("")
+		}
 	}
 
 	# ---- Foods ----
@@ -292,14 +299,14 @@ Store := [].{
 	remove_ingredient! = |id|
 		Db.transaction!(
 			|| {
-				rows : List({ recipe : I64 })
-				rows = Db.all!("delete from ingredients where id = $1 returning recipe_id as recipe", [Int(number(id)?)])?
-				match rows.first() {
-					Ok(row) => {
+				gone : [Found({ recipe : I64 }), Missing]
+				gone = Db.maybe!("delete from ingredients where id = $1 returning recipe_id as recipe", [Int(number(id)?)])?
+				match gone {
+					Found(row) => {
 						Store.mix!(row.recipe)?
 						Ok(row.recipe.to_str())
 					}
-					Err(ListWasEmpty) => Ok("")
+					Missing => Ok("")
 				}
 			},
 		)

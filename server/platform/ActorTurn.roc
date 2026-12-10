@@ -36,11 +36,11 @@ ActorTurn := [].{
 load! : Str, Str => Try(Str, Str)
 load! = |kind, key|
 	if Db.connected!() {
-		found : Try(List({ state : Str }), [DbErr(Str), BadRow(Str)])
-		found = Db.all!("select state from rocx_actors where kind = $1 and key = $2", [Text(kind), Text(key)])
+		found : Try([Found({ state : Str }), Missing], [DbErr(Str), BadRow(Str)])
+		found = Db.maybe!("select state from rocx_actors where kind = $1 and key = $2", [Text(kind), Text(key)])
 		match found {
-			Ok([row]) => Ok(row.state)
-			Ok(_) => Ok("")
+			Ok(Found(row)) => Ok(row.state)
+			Ok(Missing) => Ok("")
 			Err(DbErr(why)) => Err(why)
 			Err(BadRow(why)) => Err(why)
 		}

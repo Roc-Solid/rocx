@@ -287,8 +287,11 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 
 ## The database
 
-- `Db.all!`, `Db.one!` (a row or `NotFound`), `Db.run!` and `Db.transaction!`, with `$1`, `$2`
-  parameters, each `Text(…)`, `Int(…)`, `Bool(…)` or `Null`, never strings joined into SQL.
+- `Db.all!`, `Db.one!` (a row or `NotFound`, a 404), `Db.maybe!` (`Found(row)` or `Missing`, for
+  a row that may not be there), `Db.run!` and `Db.transaction!`, with `$1`, `$2` parameters, each
+  `Text(…)`, `Int(…)`, `Bool(…)` or `Null`, never strings joined into SQL.
+- A row that may be absent is `Db.maybe!`'s: `?` it and match `Found` and `Missing`. Don't turn
+  `Db.one!`'s `NotFound` into a value, nor take `.first()` of `Db.all!`'s rows.
 - Write SQL for the engine `main.roc` names (SQLite by default): nothing is translated.
 - Tables come from `migrations/*.sql`, each run once in order. Add a migration; never edit one
   that has run anywhere.

@@ -3,6 +3,7 @@
 		{ "name": "demo_counter", "file": "site/Demos/Counter.rocx" },
 		{ "name": "syntax_tour", "file": "site/Demos/SyntaxTour.rocx" },
 		{ "name": "platform_query", "file": "examples/tasks/Store.roc", "defined": ["list!"] },
+		{ "name": "platform_maybe", "file": "examples/tasks/Store.roc", "defined": ["remove!"] },
 		{ "name": "start_page", "file": "examples/hello/routes/+page.rocx" },
 		{ "name": "start_server", "file": "examples/hello/routes/hello/+server.roc" },
 		{ "name": "ui_callout", "file": "site/Ui/Callout.rocx" },

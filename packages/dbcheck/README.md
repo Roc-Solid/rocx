@@ -14,16 +14,17 @@ for dbcheck's part in it. The design is D-058 in `DECISIONS.md`.
 
 ## How it is used
 
-1. **rocx finds the statements.** `rocx check --sql <app>` finds each `Db.all!`, `Db.one!` and
-   `Db.run!` whose SQL is a string literal at the call.
+1. **rocx finds the statements.** `rocx check --sql <app>` finds each `Db.all!`, `Db.one!`,
+   `Db.maybe!` and `Db.run!` whose SQL is a string literal at the call.
 2. **The database describes them.** The app's own server, built as `rocx dev` builds it, prepares
    each statement on a scratch database migrated from the app's migrations, and reports its
    parameters and columns (`--describe-sql`). rocx reports a statement the engine refuses, or a call
    whose parameters don't match, itself; that part doesn't involve dbcheck.
 3. **rocx writes a check app.** It writes `build/sql/check/main.roc` beside a copy of the app's
-   sources. For each `Db.all!` or `Db.one!` whose row type rocx can read from its annotation
-   (`rows : List(T)`; `row : T` or `Try(T, …)` for `one!`), or from the result of the function
-   whose whole body the call is, that app has a constant like this:
+   sources. For each `Db.all!`, `Db.one!` or `Db.maybe!` whose row type rocx can read from its
+   annotation (`rows : List(T)`; `row : T` or `Try(T, …)` for `one!`; `row : [Found(T), Missing]`
+   or a `Try` of it for `maybe!`), or from the result of the function whose whole body the call
+   is, that app has a constant like this:
 
    ```roc
    ## examples/plate/Store.roc:122:11

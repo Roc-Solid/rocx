@@ -91,6 +91,14 @@ view! = |_|
 			</p>
 			<Code title={"${Sources.platform_query.file}, in part"} source={Sources.platform_query.rocx} numbers={Bool.False} />
 			<p>
+				<code>Db.maybe!</code> reads a row that may not be there, which is no error: a setting not saved
+				yet, a lookup before an insert, a <code>delete … returning</code> of a row gone already. It answers
+				<code>Found(row)</code> or <code>Missing</code>, read as <code>Db.one!</code> reads, so
+				<code>?</code> the database's errors and match the two. From the tasks example, where a task deleted
+				twice is no problem:
+			</p>
+			<Code title={"${Sources.platform_maybe.file}, in part"} source={Sources.platform_maybe.rocx} numbers={Bool.False} />
+			<p>
 				Parameters are <code>$1</code>, <code>$2</code>… on both databases, each a <code>Db.Value</code>:
 				<code>Null</code>, <code>Text</code>, <code>Int</code>, <code>Bool</code> or <code>Dec</code> (a
 				decimal). Postgres receives text and reads it as the type its place wants (<code>$1</code> in
@@ -114,9 +122,9 @@ view! = |_|
 
 			<Heading id="rows">Rows, as records</Heading>
 			<p>
-				The host hands Roc the rows as JSON, each column as the database typed it. <code>Db.all!</code> and
-				<code>Db.one!</code> decode each row into the record you annotated, matching fields to columns by
-				name. A row that doesn't fit is <code>BadRow</code>, saying why.
+				The host hands Roc the rows as JSON, each column as the database typed it. <code>Db.all!</code>,
+				<code>Db.one!</code> and <code>Db.maybe!</code> decode each row into the record you annotated,
+				matching fields to columns by name. A row that doesn't fit is <code>BadRow</code>, saying why.
 			</p>
 			<ul>
 				<li>
@@ -265,12 +273,12 @@ view! = |_|
 			<p>
 				<code>rocx check --sql</code> checks an app's SQL with the engine it runs on, and its row types with
 				the compiler, without running anything. Each string-literal statement at a <code>Db.all!</code>,
-				<code>Db.one!</code> or <code>Db.run!</code> is prepared (never run) on a scratch database that the
-				app's own server builds from its migrations: a file for SQLite and Turso, or a database on the
-				Postgres server <code>DATABASE_URL</code> names, either removed afterwards. It never migrates a database
-				nobody named for it: without the <code>CREATEDB</code> privilege, it says to grant it, or to name a
-				database it may migrate (<code>--sql-database URL</code>). <code>rocx dev</code> runs the check
-				after each build.
+				<code>Db.one!</code>, <code>Db.maybe!</code> or <code>Db.run!</code> is prepared (never run) on a
+				scratch database that the app's own server builds from its migrations: a file for SQLite and Turso,
+				or a database on the Postgres server <code>DATABASE_URL</code> names, either removed afterwards. It
+				never migrates a database nobody named for it: without the <code>CREATEDB</code> privilege, it says
+				to grant it, or to name a database it may migrate (<code>--sql-database URL</code>).
+				<code>rocx dev</code> runs the check after each build.
 			</p>
 			<Code
 				source={"$ rocx check --sql app\napp/Store.roc:29:15: SQLite refuses it: no such column: bodyy in select bodyy as body from notes at offset 7\napp/Store.roc:33:16: parameter $2 is given, and the statement doesn't use it\napp/Store.roc:50:10: `body` is read as an integer, and notes.body is a TEXT (text)\napp/Store.roc:58:10: `note` is read as a plain value, and notes.note may be null (it has no `not null`): read it as Db.Nullable(…)\napp/Store.roc:66:10: `title` isn't a column the statement returns (it returns id)\nrocx check --sql: 7 statements checked on SQLite (the rows of 5 against their records): 5 problems"}
@@ -284,11 +292,12 @@ view! = |_|
 					exactly the statement's <code>$1</code> to <code>$n</code>, each used.
 				</li>
 				<li>
-					<strong>The rows.</strong> For a <code>Db.all!</code> or <code>Db.one!</code> whose rows are
-					annotated (<code>rows : List(T)</code>, <code>row : T</code>, or the result of the function the
-					call is in), it compares the record with the statement's columns: a field the statement doesn't
-					return, a type the column's values can't decode into, and a plain field over a column that may be
-					null (no <code>not null</code>), which <code>Db.Nullable</code> should read. rocx reads the type
+					<strong>The rows.</strong> For a <code>Db.all!</code>, <code>Db.one!</code> or
+					<code>Db.maybe!</code> whose rows are annotated (<code>rows : List(T)</code>, <code>row : T</code>,
+					<code>{"row : [Found(T), Missing]"}</code>, or the result of the function the call is in), it
+					compares the record with the statement's columns: a field the statement doesn't return, a type the
+					column's values can't decode into, and a plain field over a column that may be null (no
+					<code>not null</code>), which <code>Db.Nullable</code> should read. rocx reads the type
 					with the compiler's parser, in a small app beside a copy of yours (<code>packages/dbcheck</code>),
 					so aliases, nominal types and packages' types read as the compiler has them.
 				</li>

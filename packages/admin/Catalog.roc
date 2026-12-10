@@ -8,7 +8,8 @@
 ## of the admin is the same on both (D-045).
 ##
 ## Every statement the admin runs answers with rows of one shape (`Raw`: each cell as text, and
-## whether it was null, as JSON text), so one `Db.all!` reads them all; `parsed` makes each a `Row`.
+## whether it was null, as JSON text), so Tables' `rows!` reads them all (`Db.all!`), and its
+## `maybe_row!` the one row that may not be there (`Db.maybe!`); `parsed` makes each a `Row`.
 Catalog := [].{
 
 	## A row as every statement of the admin's answers it: `array_to_json(array[…])::text as "cells"`

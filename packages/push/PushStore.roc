@@ -34,15 +34,7 @@ PushStore := [].{
 
 	## Subscription `id`, or `Missing` (it was removed since a message for it was queued).
 	find! : I64 => Try([Found(Row), Missing], [DbErr(Str), BadRow(Str)])
-	find! = |id| {
-		found : Try(List(Row), [DbErr(Str), BadRow(Str)])
-		found = Db.all!("${columns} where id = $1", [Int(id)])
-		match found {
-			Ok([row]) => Ok(Found(row))
-			Ok(_) => Ok(Missing)
-			Err(problem) => Err(problem)
-		}
-	}
+	find! = |id| Db.maybe!("${columns} where id = $1", [Int(id)])
 
 	## The ids of `owner`'s subscriptions: a browser each.
 	of_owner! : Str => Try(List(I64), [DbErr(Str), BadRow(Str)])

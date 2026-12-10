@@ -6076,7 +6076,8 @@ reads the answer instead (tasks' delete). The route table is longer by the endpo
 
 ## D-096 `Db.one!`: the one row a statement reads
 
-**Status.** Current (2026-11-26).
+**Status.** Changed by D-242 (2026-12-10: a row that may not be there is `Db.maybe!`'s, `Found` or
+`Missing`, and `one!` is `maybe!` with `Missing` as `NotFound`).
 
 **Context.** Some thirty places in the examples read one row as a list of them: `rows = Db.all!(…)?`,
 then `rows.first()` (or `.get(0)`) and a `map_err(|_| NotFound)` or a match. examples/notes and
@@ -16118,3 +16119,104 @@ said; and what it says without mkcert and without its authority. rocx-cli/Hosts.
 `scheme_mismatch`. Not tested: the real mkcert (not installed here), and a phone on the Wi-Fi.
 
 **Reversible.** Yes.
+
+## D-242 `Db.maybe!`: a row that may not be there, `Found(row)` or `Missing`
+
+**Status.** Current (2026-12-10).
+
+The maintainer's pick of 2026-11-30 (TODO.md, "Decided by the maintainer on 2026-11-30, to
+build").
+
+**Context.** `Db.one!` (D-096) answers `NotFound` when a statement reads no row: an error, which an
+endpoint answers with a 404. Many reads take no row as an answer: a session that may have expired,
+a setting not saved yet, a lookup before an insert, an `insert … on conflict do nothing returning`,
+a `delete … returning` of a row gone already. Each said so its own way:
+
+- packages/auth's and packages/stripe's `found` helpers, `Db.one!`'s `NotFound` turned into
+  `Missing` (17 calls between them);
+- a match on `Err(NotFound)` that had to name the database's two errors again
+  (`Err(DbErr(why)) => return Err(DbErr(why))`), as the pinned compiler doesn't narrow a union by
+  the arms before it (D-211): examples/uptime's `record!` (four reads), sqlite-vs-turso's
+  `Workers`, the template's and packages/stripe's example's `Accounts`, packages/consent's
+  `account!`, stripe's `charged!`;
+- `Db.all!` and its `.first()` (tasks' `remove!`, board's `add_column!`, plate's `local_now!`,
+  `unlog!` and `remove_ingredient!`, packages/admin's `current!`), `Ok([row])` (packages/push's
+  `find!`, the server platform's `ActorTurn.load!` of an actor's state) or `[person] => …` (notes'
+  `person_for!`): a `List(T)` nobody wanted, D-096's own complaint.
+
+**Options.**
+
+```roc
+# 1. As it was: `one!`, and a match that names every error.
+row : Try({ value : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+row = Db.one!("select value from counters where id = $1", [Int(id)])
+was =
+	match row {
+		Ok(counter) => counter.value
+		Err(NotFound) => 0
+		Err(DbErr(why)) => return Err(DbErr(why))
+		Err(BadRow(why)) => return Err(BadRow(why))
+	}
+
+# 2. `Db.maybe!`: no row is an answer, in `Ok`; the database's errors are `?`d.
+row : [Found({ value : I64 }), Missing]
+row = Db.maybe!("select value from counters where id = $1", [Int(id)])?
+was =
+	match row {
+		Found(counter) => counter.value
+		Missing => 0
+	}
+
+# 3. `one!` answering a `Try` in its `Try` (D-096's alternative): every caller of `one!` changes,
+# and `Ok(Err(None))` reads as a failure that isn't one.
+row = Db.one!("select value from counters where id = $1", [Int(id)])?
+```
+
+**Choice.** 2 (the maintainer, 2026-11-30).
+
+**API.**
+
+```roc
+Db.maybe! : Str, List(Value) => Try([Found(row), Missing], [DbErr(Str), BadRow(Str), ..others])
+	where [row.Json.Parseable([InvalidJson(Str)])]
+```
+
+- The row is read as `all!` reads each, by column name; of several, the first, in the
+  statement's order, as `one!`'s. `DbErr` and `BadRow` are `all!`'s. On every engine alike: it is
+  Roc over `Db.all!`, nothing in the host.
+- `one!` is `maybe!` with `Missing` turned into `NotFound`: one reads, the other names the absence
+  an error. Use `one!` when none is a 404, `maybe!` when none is an answer.
+- `Found` and `Missing` are the tags packages/auth, packages/stripe and packages/push already
+  answered for such a row.
+- `rocx check --sql` (D-058) finds `Db.maybe!(` and reads its row from a binding's annotation,
+  `row : [Found(T), Missing]` (the call `?`d, its two tags in either order) or a `Try` of it, or
+  from the result of the function the call is the body of (rocx-cli/Sql.roc's `maybe_item`); the
+  check app's `DbCheck.Rows(T, Tags)` is as for `all!` and `one!`. The scan's function is a tag now
+  (`Sql.Call : [All, One, Maybe, Run]`), read once from the source's text, where it was that text.
+- Moved: every place above, in the same change. Auth's and stripe's `found` helpers are gone; their
+  stores' functions answer what they answered (`Found(Str)` where they read one column).
+  packages/admin's `Tables` reads its one row with a `maybe_row!` beside its `rows!`, the two
+  sharing how a `Catalog.Raw` is read and how a failure is said.
+
+**Why.** No row in `Ok`, as D-211 put what a person decided there: a caller `?`s the database's
+errors (D-208's refusals in an endpoint, a transaction's body) and matches the two cases that
+matter, each once. A structural union, not a nominal type with a `map`: it is what the callers
+had, and a `match` is how Roc reads one. The row's type stays in the annotation `rocx check --sql`
+reads, where `.first()` hid it behind a list.
+
+**Costs.** A caller that keeps one column (stripe's `customer_of!`) matches to rebuild `Found`,
+as there is no map over a structural union: two lines more than `found(row.map_ok(…))`. A
+statement that reads many rows still sends them all to Roc, as `one!`'s does (D-096).
+
+**Reversible.** Yes: `maybe!` is `all!` and `first()`, which its callers can go back to.
+
+**Tested.** server/test: the SQLite suite, on SQLite and on Turso (`/items/maybe`: the row there
+is, the first of several, `Missing` as a 200, a row that doesn't fit `BadRow` naming the null
+column), and the Postgres one (`/notes/maybe`). rocx-cli/Sql.roc's expects (a binding's
+annotation in each form, the tags in either order, a function's result, none for a bare row or a
+union of three tags). test/check-sql.test.mjs: test/sql-check's `found!` (right) and
+`maybe_note!` (a null column read as a plain value, at its line), on SQLite and Turso. `just
+check`, and the examples and package examples moved: `just examples tasks board plate notes
+uptime sqlite-vs-turso`, packages/auth's, stripe's, consent's and push's tests, the template's;
+server/test's actors and packages/admin tests on SQLite and Postgres (an actor's state read back
+after a restart; a row found, and a 404 once it is deleted).

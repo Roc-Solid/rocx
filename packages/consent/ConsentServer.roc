@@ -156,11 +156,11 @@ kept! = |config, request, who| {
 ## What still holds of `person`'s account's record at `now_ms`: `nothing` when they have none.
 account! : Consent.Config, Str, I64 => Try(Consent.Record, [ConsentErr(Str)])
 account! = |config, person, now_ms| {
-	row : Try({ record : Str }, [NotFound, DbErr(Str), BadRow(Str)])
-	row = Db.one!("select record from consent_choices where person = $1", [Text(person)])
+	row : Try([Found({ record : Str }), Missing], [DbErr(Str), BadRow(Str)])
+	row = Db.maybe!("select record from consent_choices where person = $1", [Text(person)])
 	match row {
-		Ok(found) => Ok(Consent.holding(config, Consent.of_cookie(found.record), now_ms))
-		Err(NotFound) => Ok(Consent.nothing)
+		Ok(Found(found)) => Ok(Consent.holding(config, Consent.of_cookie(found.record), now_ms))
+		Ok(Missing) => Ok(Consent.nothing)
 		Err(DbErr(why)) => Err(ConsentErr(why))
 		Err(BadRow(why)) => Err(ConsentErr(why))
 	}

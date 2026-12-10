@@ -158,9 +158,6 @@ and what is parked, with why.
   (an action's form isn't emptied, D-122); the endpoint keeps the key (a column of its own), so
   the server's row takes the guessed row's place instead of fading in anew. Until then it shows
   from `pending_inputs!`, as a row still saving.
-- **`Db.maybe!`**, answering `Try([Found(row), Missing], err)` (D-096): packages/auth's and
-  packages/stripe's `found` helpers, uptime's `record!`, sqlite-vs-turso's `Workers` and the
-  template's `Accounts` move to it.
 - **A sign-in that `Auth.user_for!` can't make a row for is refused** (D-134): it stops with a
   clear message and a log line saying why, instead of a session that is signed out at once.
 - **A form bound to `use_action!` alone is sent by the engine** (D-118): registered as

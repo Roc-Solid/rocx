@@ -116,9 +116,12 @@ Store := [].{
 	## already is no problem: a delete sent twice deletes once.
 	remove! : I64 => Try(I64, Problem)
 	remove! = |id| {
-		rows : List({ list_id : I64 })
-		rows = Db.all!("delete from tasks where id = $1 returning list_id", [Int(id)])?
-		Ok(rows.first().map_ok(|row| row.list_id) ?? 0)
+		gone : [Found({ list_id : I64 }), Missing]
+		gone = Db.maybe!("delete from tasks where id = $1 returning list_id", [Int(id)])?
+		match gone {
+			Found(task) => Ok(task.list_id)
+			Missing => Ok(0)
+		}
 	}
 
 	## The task `id` moved to place `to` on its list, the others closing up around it: the same

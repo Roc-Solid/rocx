@@ -262,21 +262,36 @@ rows! : Sql.Statement => Try(List(Catalog.Row), Str)
 rows! = |statement| {
 	found : Try(List(Catalog.Raw), [DbErr(Str), BadRow(Str)])
 	found = Db.all!(statement.sql, statement.params)
-	match found {
-		Ok(raw) => Ok(raw.map(Catalog.parsed))
-		Err(DbErr(why)) => Err(why)
-		Err(BadRow(why)) => Err(why)
+	Ok(found.map_err(failed)?.map(Catalog.parsed))
+}
+
+## The one row a statement reads, as `rows!` reads each, `Missing` when it reads none (D-242), or
+## why it couldn't.
+maybe_row! : Sql.Statement => Try([Found(Catalog.Row), Missing], Str)
+maybe_row! = |statement| {
+	found : Try([Found(Catalog.Raw), Missing], [DbErr(Str), BadRow(Str)])
+	found = Db.maybe!(statement.sql, statement.params)
+	match found.map_err(failed)? {
+		Found(raw) => Ok(Found(Catalog.parsed(raw)))
+		Missing => Ok(Missing)
 	}
 }
+
+## Why a statement of `rows!` or `maybe_row!` couldn't be read: the database's words.
+failed : [DbErr(Str), BadRow(Str)] -> Str
+failed = |why|
+	match why {
+		DbErr(text) => text
+		BadRow(text) => text
+	}
 
 ## A row's visible columns, as the database has them now.
 current! : Sql.On, Admin.Shown, List((Catalog.Column, Str)) => Try(List({ name : Str, value : Str, null : Bool }), Endpoint.Refusal)
 current! = |on, shown, key| {
 	columns = Admin.visible(shown)
-	found = rows!(Sql.one(on, shown.table, columns, key)).map_err(|why| BadRequest(why))?
-	match found.first() {
-		Err(_) => Err(Status(404, "${Admin.label(shown)} has no row whose ${TablesView.described(shown, named(key))}."))
-		Ok(row) => Ok(columns.map_with_index(|column, i| { name: column.name, value: Catalog.cell(row, i), null: Catalog.null_at(row, i) }))
+	match maybe_row!(Sql.one(on, shown.table, columns, key)).map_err(|why| BadRequest(why))? {
+		Found(row) => Ok(columns.map_with_index(|column, i| { name: column.name, value: Catalog.cell(row, i), null: Catalog.null_at(row, i) }))
+		Missing => Err(Status(404, "${Admin.label(shown)} has no row whose ${TablesView.described(shown, named(key))}."))
 	}
 }
 

@@ -5,11 +5,12 @@ import Incident
 
 ## The app in SQLite (D-045): every query it makes, in one place. The tables are
 ## migrations/0001_uptime.sql. A row comes back as the record its query is annotated with, by column
-## name (`Db.all!`, or `Db.one!` for the one row a query reads, `NotFound` when there is none); a
-## column that may be null is a `Db.Nullable`. A moment is kept as milliseconds since the epoch, now
-## given from here (`Time.now_millis!`), and read as text in UTC (`iso`, SQLite's strftime); a day as
-## `2026-11-22` (`day`, SQLite's date). A day, an hour or a slot back from now is integer arithmetic
-## on milliseconds. A boolean worked out in a statement (`exists (…)`) is 0 or 1.
+## name (`Db.all!`; `Db.one!` for the one row a query reads, `NotFound` when there is none;
+## `Db.maybe!` for a row that may not be there, `Found` or `Missing`); a column that may be null is
+## a `Db.Nullable`. A moment is kept as milliseconds since the epoch, now given from here
+## (`Time.now_millis!`), and read as text in UTC (`iso`, SQLite's strftime); a day as `2026-11-22`
+## (`day`, SQLite's date). A day, an hour or a slot back from now is integer arithmetic on
+## milliseconds. A boolean worked out in a statement (`exists (…)`) is 0 or 1.
 Store := [].{
 
 	## What a query can fail with: no such row, or the database's own error.
@@ -80,61 +81,53 @@ Store := [].{
 					"insert into checks (monitor_id, at, up, status, latency_ms, error) values ($1, $2, $3, $4, $5, $6)",
 					[Int(monitor.id), Int(now_ms), Bool(found.up), status, Int(found.latency_ms.to_i64_wrap()), Text(found.error)],
 				)?
-				streaks : Try({ streak : U64 }, [NotFound, DbErr(Str), BadRow(Str)])
-				streaks = Db.one!("update monitors set streak = case when $2 then 0 else streak + 1 end where id = $1 returning streak", [Int(monitor.id), Bool(found.up)])
+				streaks : [Found({ streak : U64 }), Missing]
+				streaks = Db.maybe!("update monitors set streak = case when $2 then 0 else streak + 1 end where id = $1 returning streak", [Int(monitor.id), Bool(found.up)])?
 				streak =
 					match streaks {
-						Ok(row) => row.streak
-						Err(NotFound) => 0
-						Err(DbErr(why)) => return Err(DbErr(why))
-						Err(BadRow(why)) => return Err(BadRow(why))
+						Found(row) => row.streak
+						Missing => 0
 					}
 				# The incident open now, if there is one: how many minutes it has lasted.
-				opens : Try({ id : I64, minutes : U64 }, [NotFound, DbErr(Str), BadRow(Str)])
-				opens = Db.one!(
+				open : [Found({ id : I64, minutes : U64 }), Missing]
+				open = Db.maybe!(
 					"select id, max(0, ($2 - opened_at) / 60000) as minutes from incidents where monitor_id = $1 and closed_at is null",
 					[Int(monitor.id), Int(now_ms)],
-				)
-				open =
-					match opens {
-						Ok(row) => Ok(row.minutes)
-						Err(NotFound) => Err(NotFound)
-						Err(DbErr(why)) => return Err(DbErr(why))
-						Err(BadRow(why)) => return Err(BadRow(why))
-					}
-				decision = Incident.decide({ up: found.up, streak, threshold: monitor.threshold, open: open.is_ok() })
+				)?
+				decision = Incident.decide({ up: found.up, streak, threshold: monitor.threshold, open: open != Missing })
 				match decision {
 					Open => {
-						made : Try({ id : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
-						made = Db.one!(
+						made : [Found({ id : I64 }), Missing]
+						made = Db.maybe!(
 							"insert into incidents (monitor_id, title, opened_at) values ($1, $2, $3) on conflict (monitor_id) where closed_at is null do nothing returning id",
 							[Int(monitor.id), Text(Incident.title(monitor.name)), Int(now_ms)],
-						)
+						)?
 						match made {
-							Ok({ id }) => {
+							Found({ id }) => {
 								said = Incident.opened({ name: monitor.name, failures: streak, problem: found.error })
 								_ = Db.run!("insert into incident_updates (incident_id, at, state, body) values ($1, $2, 'investigating', $3)", [Int(id), Int(now_ms), Text(said)])?
 								alert!(id, Opened)?
 								Ok({ decision: Open, incident: id })
 							}
-							Err(NotFound) => Ok({ decision: Keep, incident: 0 })
-							Err(DbErr(why)) => Err(DbErr(why))
-							Err(BadRow(why)) => Err(BadRow(why))
+							Missing => Ok({ decision: Keep, incident: 0 })
 						}
 					}
 					Close => {
-						closed : Try({ id : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
-						closed = Db.one!("update incidents set closed_at = $2 where monitor_id = $1 and closed_at is null returning id", [Int(monitor.id), Int(now_ms)])
+						closed : [Found({ id : I64 }), Missing]
+						closed = Db.maybe!("update incidents set closed_at = $2 where monitor_id = $1 and closed_at is null returning id", [Int(monitor.id), Int(now_ms)])?
 						match closed {
-							Ok({ id }) => {
-								said = Incident.closed({ name: monitor.name, minutes: open ?? 0, status: found.status, latency_ms: found.latency_ms })
+							Found({ id }) => {
+								minutes =
+									match open {
+										Found(incident) => incident.minutes
+										Missing => 0
+									}
+								said = Incident.closed({ name: monitor.name, minutes, status: found.status, latency_ms: found.latency_ms })
 								_ = Db.run!("insert into incident_updates (incident_id, at, state, body) values ($1, $2, 'resolved', $3)", [Int(id), Int(now_ms), Text(said)])?
 								alert!(id, Closed)?
 								Ok({ decision: Close, incident: id })
 							}
-							Err(NotFound) => Ok({ decision: Keep, incident: 0 })
-							Err(DbErr(why)) => Err(DbErr(why))
-							Err(BadRow(why)) => Err(BadRow(why))
+							Missing => Ok({ decision: Keep, incident: 0 })
 						}
 					}
 					Keep => Ok({ decision: Keep, incident: 0 })

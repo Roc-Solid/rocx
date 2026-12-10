@@ -17,17 +17,23 @@ StripeStore := [].{
 	## The Stripe customer of the app's `user`, if it has one.
 	customer_of! : Str => Try([Found(Str), Missing], [DbErr(Str), BadRow(Str), ..others])
 	customer_of! = |user| {
-		row : Try({ customer_id : Str }, [NotFound, DbErr(Str), BadRow(Str)])
-		row = Db.one!("select customer_id from stripe_customers where user_id = $1", [Text(user)])
-		found(row.map_ok(|customer| customer.customer_id))
+		row : [Found({ customer_id : Str }), Missing]
+		row = Db.maybe!("select customer_id from stripe_customers where user_id = $1", [Text(user)])?
+		match row {
+			Found(customer) => Ok(Found(customer.customer_id))
+			Missing => Ok(Missing)
+		}
 	}
 
 	## The app's user a Stripe customer is, if the package knows.
 	user_of! : Str => Try([Found(Str), Missing], [DbErr(Str), BadRow(Str), ..others])
 	user_of! = |customer| {
-		row : Try({ user_id : Str }, [NotFound, DbErr(Str), BadRow(Str)])
-		row = Db.one!("select user_id from stripe_customers where customer_id = $1", [Text(customer)])
-		found(row.map_ok(|linked| linked.user_id))
+		row : [Found({ user_id : Str }), Missing]
+		row = Db.maybe!("select user_id from stripe_customers where customer_id = $1", [Text(customer)])?
+		match row {
+			Found(linked) => Ok(Found(linked.user_id))
+			Missing => Ok(Missing)
+		}
 	}
 
 	## Records that `customer` is `user`'s, unless the user has one already (or the customer is
@@ -99,18 +105,18 @@ StripeStore := [].{
 				Disputed => ("disputed", "('paid')")
 				Settled => ("paid", "('disputed')")
 			}
-		read : Try({ user_id : Str }, [NotFound, DbErr(Str), BadRow(Str)])
-		read = Db.one!("update stripe_checkouts set payment_status = $2, updated_at = $3 where payment_intent = $1 and payment_intent <> '' and payment_status in ${from} returning user_id", [Text(intent), Text(status), Int(now)])
+		read : Try([Found({ user_id : Str }), Missing], [DbErr(Str), BadRow(Str)])
+		read = Db.maybe!("update stripe_checkouts set payment_status = $2, updated_at = $3 where payment_intent = $1 and payment_intent <> '' and payment_status in ${from} returning user_id", [Text(intent), Text(status), Int(now)])
 		match read {
-			Ok(row) => Ok(row.user_id)
-			Err(NotFound) => Ok("")
+			Ok(Found(row)) => Ok(row.user_id)
+			Ok(Missing) => Ok("")
 			Err(DbErr(why)) | Err(BadRow(why)) => Err(DbErr(why))
 		}
 	}
 
 	## The Checkout Session `id`, as kept.
 	checkout! : Str => Try([Found(StripeStore.CheckoutRow), Missing], [DbErr(Str), BadRow(Str), ..others])
-	checkout! = |id| found(Db.one!("select id, user_id, customer_id, mode, prices, status, payment_status, amount_total, currency, subscription_id, created_at, updated_at from stripe_checkouts where id = $1", [Text(id)]))
+	checkout! = |id| Db.maybe!("select id, user_id, customer_id, mode, prices, status, payment_status, amount_total, currency, subscription_id, created_at, updated_at from stripe_checkouts where id = $1", [Text(id)])
 
 	## `user`'s one-time payments that have been paid, the newest first.
 	paid_of! : Str => Try(List(StripeStore.CheckoutRow), [DbErr(Str), BadRow(Str), ..others])
@@ -143,9 +149,12 @@ StripeStore := [].{
 	## The version of the event that last changed subscription `id`, if it is kept.
 	version_of! : Str => Try([Found(I64), Missing], [DbErr(Str), BadRow(Str), ..others])
 	version_of! = |id| {
-		row : Try({ version : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
-		row = Db.one!("select version from stripe_subscriptions where id = $1", [Text(id)])
-		found(row.map_ok(|subscription| subscription.version))
+		row : [Found({ version : I64 }), Missing]
+		row = Db.maybe!("select version from stripe_subscriptions where id = $1", [Text(id)])?
+		match row {
+			Found(subscription) => Ok(Found(subscription.version))
+			Missing => Ok(Missing)
+		}
 	}
 
 	## `user`'s subscriptions, the one changed last first.
@@ -163,16 +172,6 @@ StripeStore := [].{
 		Ok(added == 1)
 	}
 }
-
-## The row a statement read (`Db.one!`) as `Found`, or `Missing` when it read none.
-found : Try(row, [NotFound, DbErr(Str), BadRow(Str)]) -> Try([Found(row), Missing], [DbErr(Str), BadRow(Str), ..others])
-found = |read|
-	match read {
-		Ok(row) => Ok(Found(row))
-		Err(NotFound) => Ok(Missing)
-		Err(DbErr(why)) => Err(DbErr(why))
-		Err(BadRow(why)) => Err(BadRow(why))
-	}
 
 ## A subscription's row as a statement's parameters, in its columns' order.
 values : StripeStore.SubscriptionRow -> List(Db.Value)
