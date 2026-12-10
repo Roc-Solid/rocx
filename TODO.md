@@ -454,6 +454,11 @@ and what is parked, with why.
 
 ### Packages and examples
 
+- **packages/oauth, next** (D-257): scopes, and then packages/mcp's `guarded` asking for one;
+  CORS on the token and registration endpoints for a client in a browser page; a client's metadata
+  document refused when its host resolves to a private address, as well as when it names one;
+  token introspection (RFC 7662) and revocation (RFC 7009) endpoints for a resource server
+  apart from the app.
 - **packages/consent, next** (D-213): try it on Android and iOS; posthog's page script (replay)
   behind `<ConsentScript>`, with an option of posthog's that starts and stops posthog-js and
   identifies the person; Google's Consent Mode signals; and a line in `rocx new`'s template's

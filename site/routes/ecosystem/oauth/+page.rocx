@@ -1,0 +1,209 @@
+import pf.Html
+import ../../../Ui/Code
+import ../../../Ui/Heading
+import ../../../Ui/PageHero
+import ../../../Ui/TableWrap
+import ../../../Generated/Sources
+import ../../../Generated/Paths
+
+## The oauth package, a plugin: an app as its own OAuth authorization server. The example app file by
+## file, how a client connects, the consent page, tokens in use, registration, the modules, safety,
+## what is tested, and what it doesn't do. Text and code: nothing here hydrates, and an
+## authorization server needs a server.
+meta = {
+	title: "OAuth",
+	description: "Your Roc Solid app as its own OAuth 2.1 authorization server: tokens for the AI apps and tools that act for your people, approved on a consent page of your own.",
+	toc: [
+		{ id: "example", label: "A first app" },
+		{ id: "connect", label: "How a client connects" },
+		{ id: "consent", label: "The consent page" },
+		{ id: "tokens", label: "Tokens in use" },
+		{ id: "registration", label: "Registration" },
+		{ id: "modules", label: "The modules" },
+		{ id: "safety", label: "Safety" },
+		{ id: "status", label: "What is tested" },
+		{ id: "limits", label: "Limits" },
+	],
+}
+
+view! = |_|
+	<NoHydration>
+		<PageHero
+			kicker={[<>{"The ecosystem · "}</>, <code>packages/oauth</code>]}
+			title="Let agents act for your people"
+		>
+			An AI app that calls your <a href={Paths.ecosystem_mcp}>MCP server</a>, or a tool that calls your API,
+			acts for one of your people. OAuth is how it gets their leave: it sends them to your app to approve it,
+			and gets tokens that let it in as them. This plugin makes your app the server that issues those tokens.
+		</PageHero>
+		<p>
+			It is what MCP's authorization asks of a server. A client that gets a 401 reads where your
+			authorization server is, makes itself known, sends its person to your consent page, and trades the code
+			it comes back with for an access token and a refresh token. Tokens are bound to one resource of yours
+			(<code>/mcp</code>, say) and kept in your database as their hashes.
+		</p>
+
+		<Heading id="example">A first app</Heading>
+		<p>
+			Each file below is from <code>packages/oauth/example</code>: an app whose one API for agents,
+			<code>GET /agent</code>, says whom the agent acts for. People sign in with packages/auth (its dev
+			sign-in) and approve an agent for one of their spaces. The plugin takes the resource's path, and here
+			registration too:
+		</p>
+		<Code title={Sources.oauth_example_main.file} source={Sources.oauth_example_main.rocx} />
+		<p>
+			Its endpoints are your route files (<a href={"${Paths.platform_server}#plugins"}>a plugin adds no
+			routes</a>), each a line:
+		</p>
+		<Code title={Sources.oauth_example_metadata.file} source={Sources.oauth_example_metadata.rocx} />
+		<Code title={Sources.oauth_example_token.file} source={Sources.oauth_example_token.rocx} />
+		<Code title={Sources.oauth_example_register.file} source={Sources.oauth_example_register.rocx} />
+		<p>
+			The token endpoint asks your app, before it issues any token, whether the person who approved the
+			client may still let it act: their account, their place in what they approved it for.
+		</p>
+		<Code title={Sources.oauth_example_allowed.file} source={Sources.oauth_example_allowed.rocx} />
+
+		<Heading id="connect">How a client connects</Heading>
+		<ol>
+			<li>
+				It calls your resource with no token and gets a 401 whose <code>WWW-Authenticate</code> names the
+				resource's metadata (RFC 9728). That metadata names your app as its authorization server.
+			</li>
+			<li>
+				It reads your server's metadata (RFC 8414, <code>OAuth.metadata_route!</code>): the endpoints, PKCE
+				with S256, public clients.
+			</li>
+			<li>
+				It makes itself known. Its <code>client_id</code> is the https URL of a document that names it and
+				lists where it may be sent back (a Client ID Metadata Document), which your server reads as it asks.
+				Or, when you take registrations, it registers and gets a <code>client_id</code> of its own
+				(<a href="#registration">below</a>).
+			</li>
+			<li>
+				It sends its person's browser to your consent page with the request: its client_id, where it wants
+				them back, a PKCE challenge, the resource. They approve it, or decline.
+			</li>
+			<li>
+				Approved, they go back to the client with a code, good once for two minutes. The client trades it,
+				with its PKCE verifier, at the token endpoint for an access token (an hour) and a refresh token (30
+				days, a new one each time it is used).
+			</li>
+		</ol>
+
+		<Heading id="consent">The consent page</Heading>
+		<p>
+			The page is yours: what an agent may do there, and what of the person's it works in, are your app's to
+			say. It sits behind your sign-in, and its folder's middleware keeps it out of other sites' frames (a
+			framed page could trick the click) and sends a request whose problem is the client's back to it before
+			the page shows:
+		</p>
+		<Code title={Sources.oauth_example_consent.file} source={Sources.oauth_example_consent.rocx} />
+		<p>Its endpoint answers what the page shows, and the person's choice:</p>
+		<Code title={Sources.oauth_example_consent_endpoint.file} source={Sources.oauth_example_consent_endpoint.rocx} />
+		<ul>
+			<li>
+				<code>OAuth.asked!(query)</code> checks the request: its client, its redirect URI, the code flow
+				with PKCE, the resource. <code>Problem(why)</code> is for the person, since the client can't be
+				trusted with it yet; <code>Back(url)</code> sends the browser back to the client with its error;
+				<code>Allowed(asked)</code> is one to approve or decline.
+			</li>
+			<li>
+				<code>asked.client.kind</code> says how the client is known. <code>Document(host)</code>: by its
+				metadata document on that host, which vouches for its name. <code>Registered</code>: it registered
+				itself, so its name is its own word, and the page should say so.
+			</li>
+			<li>
+				<code>{"OAuth.approve!(asked, { user, tenant })"}</code> keeps the code and answers where to send the
+				person. <code>tenant</code> is what of theirs the client works in, in your ids (an organization, a
+				project), or <code>""</code>. <code>OAuth.declined(asked)</code> sends them back saying no.
+			</li>
+		</ul>
+
+		<Heading id="tokens">Tokens in use</Heading>
+		<p>
+			The resource's folder checks each request's token with <code>OAuth.check!</code>, which answers whose
+			grant it is (the client, the person and the tenant), and asks your app the same question the token
+			endpoint does. A missing or bad token is packages/mcp's <code>Bearer.challenge</code>:
+		</p>
+		<Code title={Sources.oauth_example_agent.file} source={Sources.oauth_example_agent.rocx} />
+		<p>
+			The resource's metadata, which that 401 points to, is <code>Bearer.metadata</code>, at
+			<code>/.well-known/oauth-protected-resource</code> and the resource's path. A page of the person's
+			lists the clients they approved (<code>OAuth.grants!(User(id))</code>, or a tenant's) and ends one
+			(<code>{"OAuth.revoke!({ grant, of })"}</code>): its tokens stop working at once. When your app deletes
+			a person or a tenant, <code>OAuth.forget!</code> deletes what the package keeps of them.
+		</p>
+
+		<Heading id="registration">Registration</Heading>
+		<p>
+			MCP's current revision prefers metadata documents; registration (RFC 7591) stays for the clients that
+			can't use one yet. <code>{"registration: Open(\"/oauth/register\")"}</code> takes it, and the metadata
+			names the endpoint. A client posts its name and redirect URIs as JSON and gets a
+			<code>client_id</code>. Every client is a public one: whatever it asks for, it gets no secret, and
+			proves itself with PKCE. A registration nobody approves, or whose grants are all gone, is forgotten
+			once a refresh token's time (30 days) has passed. Anyone may register, so put a rate limit
+			(<a href={Paths.ecosystem_guard}>packages/guard</a>) around the route.
+		</p>
+
+		<Heading id="modules">The modules</Heading>
+		<TableWrap>
+			<table>
+				<thead><tr><th>Module</th><th>What it does</th></tr></thead>
+				<tbody>
+					<tr><td><code>OAuth</code></td><td>the plugin (<code>{"plugin({ resource, authorize, token, registration, access_ms, refresh_ms, issuer! })"}</code>) and its <code>settings!</code>; the handlers <code>metadata_route!</code>, <code>register_route!</code> and <code>token_route!</code>; the consent page's <code>asked!</code>, <code>approve!</code> and <code>declined</code>; <code>check!</code>, <code>grants!</code>, <code>revoke!</code> and <code>forget!</code></td></tr>
+					<tr><td><code>Rules</code></td><td>plain Roc, with its <code>expect</code>s: the metadata, metadata documents, registrations, redirect URIs, authorization requests, PKCE, the token endpoint's answers</td></tr>
+					<tr><td><code>OAuthStore</code></td><td>the statements, the same on SQLite and on Postgres, on the tables <code>oauth_clients</code>, <code>oauth_codes</code>, <code>oauth_grants</code> and <code>oauth_tokens</code></td></tr>
+					<tr><td><code>Url</code></td><td>absolute URLs in parts (<code>new URL</code>'s), and query strings</td></tr>
+				</tbody>
+			</table>
+		</TableWrap>
+
+		<Heading id="safety">Safety</Heading>
+		<ul>
+			<li>Codes and tokens are random (32 bytes) and kept as their SHA-256: the tables alone let no client in.</li>
+			<li>
+				A code works once (taken in one statement), for two minutes, for the client and redirect URI it was
+				issued to, with the verifier of its PKCE challenge.
+			</li>
+			<li>A refresh token used twice means it leaked: its whole grant is revoked.</li>
+			<li>
+				A client is sent back only to a redirect URI it lists: https, or one on the person's computer (any
+				port, RFC 8252), never with a fragment. Until that is known, a problem is shown to the person, not
+				sent.
+			</li>
+			<li>
+				A metadata document is read from a plain https URL on a public host name, not an IP address or
+				<code>localhost</code> (but under <code>--dev</code>), within 5 seconds and 5 KiB, its redirect not
+				followed.
+			</li>
+			<li>The issuer is https, but under <code>--dev</code> or on this machine; the server won't start otherwise.</li>
+			<li>Tokens are bound to the resource (RFC 8707): one issued for another is refused.</li>
+		</ul>
+
+		<Heading id="status">What is tested</Heading>
+		<p>
+			<code>Rules</code>' and <code>Url</code>'s <code>expect</code>s, and the example's tests over HTTP, on
+			SQLite and on Postgres: discovery and the 401; registering, and what is refused; the consent page (a
+			problem shown, a refusal sent back, a decline, never framed, signed in); a code once, for its verifier,
+			client and redirect URI; refresh tokens rotated, and one used twice revoking its grant; a client known by
+			its metadata document, served by the test; a person's and a tenant's grants listed, revoked and
+			forgotten; a person whose account is gone refused tokens; and an issuer that isn't one stopping the
+			server.
+		</p>
+
+		<Heading id="limits">Limits</Heading>
+		<ul>
+			<li>No scopes: a grant is all the app's <code>allowed!</code> lets it be.</li>
+			<li>Public clients only: no client secrets, no confidential clients.</li>
+			<li>
+				One resource for all its tokens. A client in a browser page (CORS on the token endpoint) isn't served
+				yet: the metadata is readable from any site, the token endpoint only from a client's own process.
+			</li>
+			<li>
+				A metadata document's host is a name, but what it resolves to isn't checked: one that resolves to a
+				private address is fetched all the same.
+			</li>
+			<li>No token introspection (RFC 7662) or revocation endpoint (RFC 7009) for clients.</li>
+		</ul>
+	</NoHydration>

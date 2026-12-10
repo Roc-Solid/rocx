@@ -1,0 +1,54 @@
+import pf.Html
+import pf.Endpoint
+import pf.Router
+import pf.Solid exposing [create_memo!]
+import ../../../../Generated/Api
+
+## The consent page: what the agent is, as far as anyone can tell (the host of its metadata document,
+## or that it registered itself and its name is its own word), whom it would act as, where approving
+## sends the person, and Approve, for one of their spaces, or Decline; or why it can't go ahead.
+## Signed in, never framed, the request checked before it is shown (`Middlewares.consent`).
+meta = { title: "Connect an agent" }
+
+view! = |_| {
+	# What the agent asks (`GET /api/oauth/authorize`, this page's query).
+	asked! = create_memo!(|| Api.get_oauth_authorize({}).with_query(Router.use_search_params!().all!()).read!())
+	<main>
+		{if !asked!().problem.is_empty() {
+			<>
+				<h1>This connection can't go ahead</h1>
+				<p role="alert">{asked!().problem}</p>
+				<p>Start again from the agent you were connecting.</p>
+			</>
+		} else {
+			<>
+				<h1>Connect {asked!().agent.name}?</h1>
+				{match asked!().agent.known {
+					Document(host) =>
+						<p><strong>{asked!().agent.name}</strong>, of {host}, asks to act as <strong>{asked!().email}</strong>.</p>
+					Registered =>
+						<p><strong>{asked!().agent.name}</strong> asks to act as <strong>{asked!().email}</strong>. It registered itself here, so that name is its own word.</p>
+				}}
+				<p>Approving sends you back to <strong>{asked!().redirect_host}</strong>.</p>
+				{if asked!().loopback {
+					<p role="note">That address is on this computer: approve only if you just started this from an app on it.</p>
+				}}
+				<form method="post" action={Endpoint.url_of(Api.post_oauth_authorize({}))}>
+					<input type="hidden" name="params" value={asked!().params} />
+					<input type="hidden" name="choice" value="approve" />
+					<label for="space">Space it works in</label>
+					<select id="space" name="space">
+						{...asked!().spaces.map(|space| <option key={space} value={space}>{space}</option>)}
+					</select>
+					<button type="submit">Approve</button>
+				</form>
+				<form method="post" action={Endpoint.url_of(Api.post_oauth_authorize({}))}>
+					<input type="hidden" name="params" value={asked!().params} />
+					<input type="hidden" name="space" value="" />
+					<input type="hidden" name="choice" value="decline" />
+					<button type="submit">Decline</button>
+				</form>
+			</>
+		}}
+	</main>
+}

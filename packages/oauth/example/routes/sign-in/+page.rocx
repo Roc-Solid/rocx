@@ -1,0 +1,21 @@
+import pf.Html
+import pf.Router
+import auth.SignInError
+
+## Signing in, the example's way: under `rocx dev`, any address at once (packages/auth's dev
+## sign-in), and on to where the person was going (`then`: the consent page, say).
+meta = { title: "Sign in" }
+
+view! = |_| {
+	query = Router.location!().query
+	then = SignInError.field(query, "then")
+	<main>
+		<h1>Sign in</h1>
+		<form method="post" action="/auth/dev">
+			<input type="hidden" name="then" value={then} />
+			<label for="email">Any address (rocx dev)</label>
+			<input id="email" name="email" type="email" required autocomplete="email" />
+			<button type="submit">Sign in</button>
+		</form>
+	</main>
+}

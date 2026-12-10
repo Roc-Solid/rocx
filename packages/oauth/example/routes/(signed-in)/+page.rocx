@@ -1,0 +1,32 @@
+import pf.Html
+import pf.Endpoint
+import pf.Solid exposing [create_memo!]
+import ../../Generated/Api
+
+## Who is signed in, and the agents they approved, each with a button that revokes it.
+meta = { title: "OAuth example" }
+
+view! = |_| {
+	# Who is signed in, and their agents (`GET /api`).
+	me! = create_memo!(|| Api.get_api({}).read!())
+	<main>
+		<h1>OAuth example</h1>
+		<p>Signed in as <strong>{me!().email}</strong>.</p>
+		<h2>Agents you approved</h2>
+		{if me!().agents.is_empty() {
+			<p>None yet. An agent that calls <code>/agent</code> sends you here to approve it.</p>
+		} else {
+			<ul>
+				{...me!().agents.map(|agent|
+					<li key={agent.id}>
+						<form method="post" action={Endpoint.url_of(Api.post_revoke({}))}>
+							<strong>{agent.name}</strong> in {agent.space}
+							<input type="hidden" name="grant" value={agent.id} />
+							<button type="submit">Revoke</button>
+						</form>
+					</li>
+				)}
+			</ul>
+		}}
+	</main>
+}

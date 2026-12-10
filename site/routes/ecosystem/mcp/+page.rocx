@@ -248,8 +248,10 @@ view! = |_|
 			numbers={Bool.False}
 		/>
 		<p>
-			Not yet: issuing tokens. The platform has no authorization server of its own; that is a proposal (3
-			in the package's <code>PROPOSALS.md</code>).
+			To issue the tokens yourself, make your app their authorization server with
+			<a href={Paths.ecosystem_oauth}>packages/oauth</a>: its <code>OAuth.check!</code> is the
+			<code>Tokens.good!</code> above, and <code>Bearer.metadata</code> names your app in
+			<code>authorization_servers</code>.
 		</p>
 		<p>
 			The package also refuses, with 403, a request a browser sends from another site's page (by its

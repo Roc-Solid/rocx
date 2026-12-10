@@ -106,6 +106,7 @@ Nav := [].{
 				name: "Server",
 				pages: [
 					{ path: Paths.ecosystem_auth, label: "Auth", blurb: "Sign-in by a mailed link or at a provider, sessions, two-factor codes, roles and your users: a plugin" },
+					{ path: Paths.ecosystem_oauth, label: "OAuth", blurb: "Your app as an OAuth authorization server: tokens for the AI apps and tools that act for your people: a plugin" },
 					{ path: Paths.ecosystem_stripe, label: "Stripe", blurb: "Subscriptions through Stripe's Checkout, kept in step by its webhooks, and a billing page of your own: a plugin" },
 					{ path: Paths.ecosystem_ai, label: "AI", blurb: "Claude from the server: answers streamed to a page, typed answers, tools, and teams of agents: a plugin" },
 					{ path: Paths.ecosystem_chat, label: "Chat", blurb: "Chat platforms behind one interface: a bot's handler written once" },

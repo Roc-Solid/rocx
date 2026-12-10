@@ -17558,3 +17558,104 @@ Plugins.roc's clash check on tags (`Get` and `Head` one), `Submitted`'s state re
 lowercase one refused); rocx-cli's tests of the new rules (`roc test rocx-cli/main.roc`);
 rocx-engine's actions tests (`just test-engine`); server/test's plugin, Tcp, AesGcm, forward and
 storage tests (`just test-server`); the navigation tests (`just test-web`); `just check`.
+
+## D-257 packages/oauth: an app as its own OAuth authorization server
+
+**Status.** Current (2026-12-10).
+
+**Context.** An MCP server over HTTP SHOULD use OAuth 2.1 (MCP 2026-07-28): a client that gets a
+401 reads the resource's metadata (RFC 9728), finds the authorization server's (RFC 8414), makes
+itself known, sends its person to approve it, and calls with the access token it gets.
+packages/mcp has the resource's side (`Bearer`: the token a request carries, the 401 and 403, the
+resource's metadata) and left issuing tokens to a proposal (its PROPOSALS.md, 3): an external
+identity provider, the app as its own authorization server, or both behind one `check!`. An app
+whose people connect AI apps to it has no identity provider to lean on, so it needs (b); without a
+package each such app writes its own. MCP's current revision identifies clients by Client ID
+Metadata Documents (the client_id is the https URL of a JSON document naming the client and its
+redirect URIs) and keeps dynamic registration (RFC 7591), deprecated, for clients that can't use
+one yet; clients in use today that only register refuse a server whose metadata names no
+registration endpoint. The maintainer asked for registration too, so those clients work.
+
+**Options.**
+
+- Where it lives: (a) in packages/mcp, beside `Bearer`; (b) a package of its own, `packages/oauth`,
+  as the proposal recommended, since any API an agent signs in to wants it; (c) each app's.
+- Registration: (a) none, metadata documents alone (the spec's preference); (b) always open, since
+  some clients need it; (c) opt-in, `registration: Open(path)`, closed by default.
+- The consent page: (a) a page tree the package mounts (D-167); (b) the app's own page, made of the
+  package's parts. What a person approves a client for (an organization, a project) and what the
+  page says the client may do are the app's to word, and packages give parts, not screens.
+- Who may still act: (a) the package keeps people and their access; (b) the app answers, asked at
+  every token issued (`allowed!`) and in its resource's middleware.
+
+**Choice.** (b) a package of its own; registration opt-in (c), its clients public ones like every
+other; the consent page the app's (b), the package checking the request (`asked!`), keeping the
+approval (`approve!`) and answering where the person goes; the app answers whether a person may
+still let a client act (b). A grant is for a person and a `tenant`, the app's id for what of
+theirs the client works in (`""` when it has nothing of the kind).
+
+**API.**
+
+```roc
+plugins: [OAuth.plugin({ resource: "/mcp", registration: Open("/oauth/register") })]
+
+# routes/.well-known/oauth-authorization-server/+server.roc
+respond! = |{ request, .. }| OAuth.metadata_route!(request)
+# routes/oauth/token/+server.roc: allowed! : OAuth.Approval => Try([Allowed, Refused(Str)], [Failed(Str)])
+respond! = |{ request, .. }| OAuth.token_route!(request, { allowed!: Accounts.may_connect! })
+# routes/oauth/register/+server.roc
+respond! = |{ request, .. }| OAuth.register_route!(request)
+
+# The consent page's endpoint.
+match OAuth.asked!(request.query)? {
+	Allowed(asked) => … OAuth.approve!(asked, { user, tenant })? … OAuth.declined(asked) …
+	Problem(why) => …       # for the person: the client can't be trusted with it
+	Back(url) => …          # the client's error, the browser sent back to it
+}
+
+# The resource's middleware, with packages/mcp's Bearer.
+match OAuth.check!(token) { Ok(grant) => …, Err(Invalid) => McpHttp.response(Bearer.challenge(…)), … }
+
+OAuth.grants!(User(id)), OAuth.revoke!({ grant, of: Tenant(id) }), OAuth.forget!(User(id))
+```
+
+Options: `resource` (required, a path), `authorize` and `token` (their paths), `registration`
+(`Closed`), `access_ms` (an hour), `refresh_ms` (30 days), `issuer!` (the public URL, read once at
+start; https, but under `--dev` or on this machine, or the server doesn't start). Tables
+`oauth_clients`, `oauth_codes`, `oauth_grants`, `oauth_tokens`, one migration for both databases.
+
+**How it works.** Codes, access tokens and refresh tokens are 32 random bytes, kept as their
+SHA-256. A code is taken in one statement, works for two minutes, for the client and redirect URI
+it was issued to, with its PKCE verifier (S256 only), for the resource. Refresh tokens rotate; one
+used twice revokes its grant, and a grant whose refresh tokens have all expired is forgotten. A
+metadata document is fetched as the client asks: a plain https URL on a public host name (under
+`--dev`, one on this machine too), 5 seconds, 5 KiB, no redirect. A registration takes 1 to 10
+redirect URIs (https, or loopback on any port, RFC 8252) and a name, and whatever authentication
+the client asks for it gets none, with PKCE (RFC 7591 lets a server replace what it doesn't
+support); a client_id is 32 random bytes, which has no `:`, so a request's client_id says which
+kind it is. A registration nobody has approved for as long as a refresh token lasts, holding no
+grant, is forgotten as others register. `asked.client.kind` is `Document(host)` or `Registered`,
+so the consent page can say whose word the name is.
+
+**Why.** A package of its own because the token server isn't MCP's: any API an agent calls wants
+it, and packages/mcp keeps the resource's side, which an app with an external provider uses alone.
+Registration opt-in because the spec deprecates it and anyone may register: an app takes it on
+knowing that, and puts a rate limit around the route. The consent page and `allowed!` are the
+app's because what a client may do and who may still let it are the app's rules, which a package
+can't know.
+
+**Not in it.** Scopes (so packages/mcp's `guarded`, which wants them, waits); confidential clients;
+more than one resource; CORS for clients in a browser page (the metadata is readable from any site,
+the token endpoint isn't); introspection (RFC 7662) and revocation (RFC 7009) endpoints; checking
+what a metadata document's host resolves to.
+
+**Reversible.** Yes: a package and its tables; an app that drops it drops its tables.
+
+**Tested.** `Rules`' and `Url`'s `expect`s (the metadata, documents, registrations, redirect URIs,
+authorization requests, RFC 7636's PKCE example, the token endpoint's answers), and the example's
+tests over HTTP on SQLite and Postgres (packages/oauth/example/test): discovery and the 401, a
+registration and its refusals, the consent page (never framed, signed in, a problem shown, a
+refusal sent back, a decline), a code once for its verifier, client and redirect URI, refresh
+tokens rotated and one used twice revoking its grant, a client known by a document the test
+serves, grants listed, revoked and forgotten by person and by tenant, `allowed!` refusing a person
+whose account is gone, and an issuer that isn't one stopping the server.

@@ -543,6 +543,14 @@
 		{ "name": "mcp_http_sketch", "file": "site/snippets/mcp-http.txt" },
 		{ "name": "mcp_demo", "file": "site/Demos/McpTemperatures.rocx" },
 		{ "name": "mcp_http", "file": "packages/mcp/McpHttp.roc" },
+		{ "name": "oauth_example_main", "file": "packages/oauth/example/main.roc" },
+		{ "name": "oauth_example_metadata", "file": "packages/oauth/example/routes/.well-known/oauth-authorization-server/+server.roc" },
+		{ "name": "oauth_example_token", "file": "packages/oauth/example/routes/oauth/token/+server.roc" },
+		{ "name": "oauth_example_register", "file": "packages/oauth/example/routes/oauth/register/+server.roc" },
+		{ "name": "oauth_example_allowed", "file": "packages/oauth/example/Accounts.roc", "defined": ["may_connect!"] },
+		{ "name": "oauth_example_consent", "file": "packages/oauth/example/Middlewares.roc", "defined": ["consent"] },
+		{ "name": "oauth_example_consent_endpoint", "file": "packages/oauth/example/routes/(signed-in)/api/oauth/authorize/+server.roc" },
+		{ "name": "oauth_example_agent", "file": "packages/oauth/example/Middlewares.roc", "defined": ["agent"] },
 		{ "name": "presence_use", "file": "site/Demos/PresenceDemo.rocx", "picks": [
 			[
 				"import presence.AvatarStack",

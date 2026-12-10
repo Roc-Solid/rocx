@@ -408,6 +408,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `packages/forms` | Zod-like schemas: one for the page and the endpoint, issues shown in place, `LiveForm` |
 | `packages/time` | One `Date` (a day: ISO text, days since 1970, days and months added, compared), a form's field and JSON's text, and a moment as ISO 8601, HTTP and email write it, in plain Roc |
 | `packages/auth`, `stripe`, `jobs`, `email`, `push`, `flags`, `device` | Plugins: sign-in by mailed links and at providers, with sessions, middleware, two-factor sign-in, the app's users and their roles (`Auth.plugin`), payments and subscriptions through Stripe's Checkout and Customer Portal or the app's own billing page, its webhook kept in step (`Stripe.plugin`), jobs and cron in the app's database (`Job.plugin`), email over SMTP or the dev mailbox (`Email.plugin`), Web Push (`Push.plugin`, `<PushButton>`), feature flags with overrides that outlive a restart (`FeatureFlags.plugin`), and the device: sound files from a handler (`AudioPlayer.plugin`), the phone's vibration (`Vibrator.plugin`), signals kept on the device (`LocalStore.plugin`, `Local.signal!`), a plugin a feature |
+| `packages/oauth` | The app as its own OAuth 2.1 authorization server, for the AI apps and tools that act for its people (`OAuth.plugin`): its metadata, clients known by their metadata documents or registering, the token endpoint with PKCE and rotated refresh tokens, the consent page's parts and the check of an access token |
 | `packages/ai` | Claude from the server, through Anthropic's Messages API: an answer whole (`Ai.ask!`), streamed to a page as it is written (`Ai.stream!`), read into a Roc type (`Ai.extract!`), a model that uses the app's functions as tools, packages/tools' `Tool`s (`Ai.run!`), and agents, each usable as another's tool (`Agent`); conversations kept exactly (`Message`), each turn's tokens on the log (`Ai.plugin`) |
 | `packages/tools` | What a tool is, for a model to use (`Tool`, what it answers, `Content`, and any JSON, `JsonValue`), on no platform: packages/ai gives tools to Claude and packages/mcp serves the same tools over MCP |
 | `packages/chat`, `slack` | Chat platforms behind one interface: a handler written once for a `Chat.Message` and its client's methods (`reply!`, `edit!`, `react!`, `working!`, `history!`, `download!`), in plain Roc; and a Slack bot (`Slack.plugin`), whose client has those methods and calls any of Slack's Web API, over Socket Mode or the Events API, with no SDK |
@@ -591,7 +592,7 @@ just test
   (`--database-url`), so a SQLite app's tests pass with `DATABASE_URL` set as without.
   `server.test.mjs` gives its app, which is Postgres's, the variable on purpose.
 - `packages/testing/test/` tests that package's helpers against an app it builds; posthog, slack,
-  and the guard, flags, push, auth, stripe, ai, video and websocket packages' examples, have tests of their
+  and the guard, flags, push, auth, oauth, stripe, ai, video and websocket packages' examples, have tests of their
   own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,
   slack's against one for Slack's Web API and Socket Mode, video's running `rocx render`,
   websocket's against a WebSocket server written in the test);

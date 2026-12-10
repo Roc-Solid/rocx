@@ -79,6 +79,11 @@ checks each token: issued for it (audience), not expired, the scopes the call ne
   required, refresh tokens rotated.
 - **c. Both**: the package checks tokens through one interface, `Tokens.check! : Str => Try({ subject : Str, scopes : List(Str) }, [Invalid])`, backed by (a) or (b).
 
+**Built: b** (D-257), as packages/oauth: the app's own authorization server, with clients known by
+their metadata documents and, when the app opens it, registration (RFC 7591) for those that can't
+use one yet. Its `OAuth.check!(token)` (`Try(OAuth.Grant, [Invalid, …])`) is the `check!` below; no
+scopes yet, so `guarded` waits on them, and on (a).
+
 **Recommended: c, built in this order.** First, in this package: `McpHttp.guarded(check!, { resource_metadata, scopes })`, a middleware
 that reads the bearer token, calls the app's `check!`, hands on `{ ..context, token }`, and answers
 `Bearer.challenge` / `Bearer.insufficient` (the pieces exist: `Bearer`). Then `packages/oauth` (b), its own
@@ -92,7 +97,7 @@ guarded : (Str => Try({ subject : Str, scopes : List(Str) }, [Invalid])), { reso
 **Depends on it.** Nothing in v1. With it, the docs page's middleware example
 ([Who may ask](https://roc-solid.github.io/ecosystem/mcp#access)) becomes a line.
 
-**Undo.** Each part is additive: drop `guarded`, or the oauth package.
+**Undo.** Each part is additive: drop `guarded`, or the oauth package (D-257).
 
 ## Open questions (for the user)
 

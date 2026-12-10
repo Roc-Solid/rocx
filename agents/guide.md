@@ -377,6 +377,15 @@ Accounts.admit! })` in `Accounts`, and each file under `routes/auth/` calls one 
 Auth.two_factor_confirm!(user, code)? { Confirmed(codes) => … WrongCode => … }`; its error is the
 database's, which a handler `?`s.
 
+An app whose people connect AI apps or tools to it issues their tokens with packages/oauth
+(`OAuth.plugin({ resource: "/mcp" })`): its route files call `OAuth.metadata_route!`,
+`OAuth.token_route!(request, { allowed! })` (the app's answer to whether a person may still let a
+client act) and, with `registration: Open(path)`, `OAuth.register_route!`. The consent page is the
+app's, behind its sign-in and never framed: `OAuth.asked!(query)` checks the request, and
+`OAuth.approve!(asked, { user, tenant })` or `OAuth.declined(asked)` says where the person goes.
+The resource's middleware checks a token with `OAuth.check!` and answers a missing one with
+packages/mcp's `Bearer.challenge`.
+
 A kind of job is `Job.define({ name: "welcome" }, |_context, input| …)`, with `attempts` (5) and
 `timeout_ms` (0, none) in the record when they differ. A job's state is a tag (`Job.State`:
 `Queued`, `Running`, `Done`, `Failed`, `Canceled`), and `Job.cancel!` and `Job.move!` take the jobs
