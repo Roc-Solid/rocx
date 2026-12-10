@@ -105,7 +105,7 @@ Mcp := [].{
 	receive : Server(ctx), Incoming -> Step(ctx)
 	receive = |server, incoming| {
 		if incoming.method != Post {
-			return Reply({ status: 405, headers: [{ name: "allow", value: "POST" }, plain_text], body: "MCP is asked by POST here" })
+			return Reply({ status: 405, headers: [{ name: "allow", value: "POST" }, plain_text], body: "MCP is asked by POST here, not ${method_text(incoming.method)}" })
 		}
 		if !origin_allowed(server, incoming) {
 			return Reply(json_answer(403, Rpc.error(Err(NoId), Rpc.fail(Rpc.invalid_request, "Requests from pages of another site aren't answered"))))
@@ -295,6 +295,20 @@ era_of = |incoming, asked_for, request| {
 			}
 	}
 }
+
+## A request's method as HTTP writes it (`GET`), for the 405's words.
+method_text : Method -> Str
+method_text = |method|
+	match method {
+		Get => "GET"
+		Head => "HEAD"
+		Post => "POST"
+		Put => "PUT"
+		Patch => "PATCH"
+		Delete => "DELETE"
+		Options => "OPTIONS"
+		Other(text) => text
+	}
 
 ## What a request asks for, read once from its JSON-RPC `method`: each method MCP answers here,
 ## or `Unknown` (any other, which is "Method not found").
@@ -771,8 +785,8 @@ expect replied(earlier_request("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools
 expect replied(earlier_request("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"add\",\"arguments\":{\"a\":1,\"b\":2}}}", "2025-06-18")) == Runs("tools/call", "add", Bool.False)
 
 ## The transport: only POST; JSON; one message; from a page, only this site's.
-expect replied({ method: Get, headers: [{ name: "accept", value: "text/event-stream" }], body: "" }) == Replied(405, "MCP is asked by POST here")
-expect replied({ method: Delete, headers: [{ name: "mcp-session-id", value: "abc" }], body: "" }) == Replied(405, "MCP is asked by POST here")
+expect replied({ method: Get, headers: [{ name: "accept", value: "text/event-stream" }], body: "" }) == Replied(405, "MCP is asked by POST here, not GET")
+expect replied({ method: Delete, headers: [{ name: "mcp-session-id", value: "abc" }], body: "" }) == Replied(405, "MCP is asked by POST here, not DELETE")
 expect replied({ method: Post, headers: [{ name: "content-type", value: "text/plain" }], body: "{}" }) == Replied(415, "MCP is sent as JSON (application/json), not text/plain")
 expect replied(earlier_request("{\"jsonrpc\":", "")) == Replied(400, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Not JSON: a value expected, at byte 11\"}}")
 expect replied(earlier_request("[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}]", "")) == Replied(400, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Send one JSON-RPC message, not a batch\"}}")
