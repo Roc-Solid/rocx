@@ -32,11 +32,11 @@ Store := [].{
 	}
 
 	## Everyone on the team, by name.
-	people! : () => Try(List(Tasks.Person), Db.Problem)
+	people! : () => Try(List(Tasks.Person), [DbErr(Str), BadRow(Str)])
 	people! = || Ok(Db.all!("select id, name from people order by name", [])?)
 
 	## Every list, oldest first, with its counts.
-	lists! : () => Try(List(Tasks.Summary), Db.Problem)
+	lists! : () => Try(List(Tasks.Summary), [DbErr(Str), BadRow(Str)])
 	lists! = || {
 		rows : List({ id : I64, name : Str, open : I64, done : I64 })
 		rows = Db.all!(
@@ -63,7 +63,7 @@ Store := [].{
 	}
 
 	## The list's tasks, in their order.
-	tasks! : I64 => Try(List(Tasks.Task), Db.Problem)
+	tasks! : I64 => Try(List(Tasks.Task), [DbErr(Str), BadRow(Str)])
 	tasks! = |list| {
 		rows : List(Row)
 		rows = Db.all!("select id, title, notes, due, assignee, done from tasks where list_id = $1 order by position, id", [Int(list)])?
@@ -111,7 +111,7 @@ Store := [].{
 
 	## The task `id` gone, and the list it was on (to go back to; 0 when it was gone already). Gone
 	## already is no problem: a delete sent twice deletes once.
-	remove! : I64 => Try(I64, Db.Problem)
+	remove! : I64 => Try(I64, [DbErr(Str), BadRow(Str)])
 	remove! = |id| {
 		gone : [Found({ list_id : I64 }), Missing]
 		gone = Db.maybe!("delete from tasks where id = $1 returning list_id", [Int(id)])?
@@ -143,7 +143,7 @@ Store := [].{
 		)
 
 	## Whether `id` is someone on the team.
-	is_person! : Str => Try(Bool, Db.Problem)
+	is_person! : Str => Try(Bool, [DbErr(Str), BadRow(Str)])
 	is_person! = |id| {
 		rows : List({ id : Str })
 		rows = Db.all!("select id from people where id = $1", [Text(id)])?

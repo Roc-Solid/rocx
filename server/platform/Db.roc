@@ -93,9 +93,10 @@ Db := [].{
 	}
 
 	## What a query can fail with, all told: `one!`'s `NotFound` (no row), the database's error
-	## (`DbErr`), or a row that doesn't fit its record (`BadRow`). A store's functions, which run
-	## queries for an app's endpoints, answer it (D-250), and an endpoint `?`s them: `NotFound` is a
-	## 404, `DbErr` and `BadRow` a 500.
+	## (`DbErr`), or a row that doesn't fit its record (`BadRow`). A store's function that may answer
+	## `NotFound` (it runs `one!`) answers it (D-250); one that can't keeps the narrower union of what
+	## it runs (`[DbErr(Str), BadRow(Str)]` for `all!` and `maybe!`). An endpoint `?`s either:
+	## `NotFound` is a 404, `DbErr` and `BadRow` a 500.
 	##
 	## ```roc
 	## task! : I64 => Try({ title : Str, done : Bool }, Db.Problem)

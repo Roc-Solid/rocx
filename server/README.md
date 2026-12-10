@@ -499,8 +499,10 @@ asks the catalog (D-022).
 
 Each function's error is an open union (`[DbErr(Str), ..others]`), so one body can `?` a statement
 beside other errors (packages/jobs' `JobErr`, the app's own). `Db.Problem` names all a query can
-fail with, `[NotFound, DbErr(Str), BadRow(Str)]` (D-250): an app's store functions answer it
-(`note! : I64 => Try(Note, Db.Problem)`), and an endpoint `?`s them.
+fail with, `[NotFound, DbErr(Str), BadRow(Str)]` (D-250). A store's function that may answer
+`NotFound` (it runs `one!`) answers it (`note! : I64 => Try(Note, Db.Problem)`); one that can't
+keeps the narrower union of what it runs (`[DbErr(Str), BadRow(Str)]` for `all!` and `maybe!`).
+An endpoint `?`s either.
 
 ### Transactions and notifications
 

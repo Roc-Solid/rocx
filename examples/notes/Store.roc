@@ -55,7 +55,7 @@ Store := [].{
 
 	## Someone's notes, pinned ones first, then the latest changed: the archived ones, or the rest;
 	## with `tags`, only notes with every one of them.
-	notes! : I64, { archived : Bool, tags : List(Str) } => Try(List(Note.Summary), Db.Problem)
+	notes! : I64, { archived : Bool, tags : List(Str) } => Try(List(Note.Summary), [DbErr(Str), BadRow(Str)])
 	notes! = |person, { archived, tags }| {
 		rows : Try(List(Listed), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
@@ -71,7 +71,7 @@ Store := [].{
 	## (`Store.matching`: `"two words"`, `or` and `-not`), the title's words weighing more than the
 	## body's (`bm25`), each snippet with the matches marked (`snippet`). Tags alone list the notes
 	## with them.
-	search! : I64, Note.Query => Try(List(Note.Summary), Db.Problem)
+	search! : I64, Note.Query => Try(List(Note.Summary), [DbErr(Str), BadRow(Str)])
 	search! = |person, query|
 		if query.words.is_empty() {
 			Store.notes!(person, { archived: Bool.False, tags: query.tags })
@@ -131,7 +131,7 @@ Store := [].{
 	}
 
 	## Someone's tags, and how many of their notes (not archived) have each: the sidebar's.
-	tags! : I64 => Try(List(Note.Tagged), Db.Problem)
+	tags! : I64 => Try(List(Note.Tagged), [DbErr(Str), BadRow(Str)])
 	tags! = |person| {
 		rows : Try(List(Note.Tagged), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
@@ -213,7 +213,7 @@ Store := [].{
 	# ---- Personal access tokens ----
 
 	## Someone's tokens, oldest first.
-	tokens! : I64 => Try(List(Token.Listed), Db.Problem)
+	tokens! : I64 => Try(List(Token.Listed), [DbErr(Str), BadRow(Str)])
 	tokens! = |person| {
 		rows : Try(List(Token.Listed), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!("select ${token_columns} from tokens where person_id = $1 order by created_at, id", [Int(person)])

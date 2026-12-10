@@ -108,7 +108,7 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   the server's log with the request's path, method and route, and the client gets a plain 500
   (`Internal server error`), since a database's text can name the app's tables, columns and
   values. A database's errors are refusals as they come: `?` a query (or a store function, whose
-  errors are `Db.Problem`) in the handler, `note = Store.note!(id)?`; `NotFound` is a 404, `DbErr` and
+  errors are `Db.Problem` or part of it) in the handler, `note = Store.note!(id)?`; `NotFound` is a 404, `DbErr` and
   `BadRow` are logged as `Failed` is. Don't write a mapper. A handler that makes its own answers (a
   route's `respond!`) answers `Server.failed!(request, why)`, which does the same.
 - A response of its own is `Server.response({ status, type, headers, body: Text(…) })` (or
@@ -292,8 +292,10 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   `Text(…)`, `Int(…)`, `Bool(…)` or `Null`, never strings joined into SQL.
 - A row that may be absent is `Db.maybe!`'s: `?` it and match `Found` and `Missing`. Don't turn
   `Db.one!`'s `NotFound` into a value, nor take `.first()` of `Db.all!`'s rows.
-- A function that runs queries (a store's) answers `Db.Problem`, all a query can fail with:
-  `note! : I64 => Try(Note, Db.Problem)`. Don't name the union again.
+- A store's function that may answer `NotFound` (it runs `Db.one!`) answers `Db.Problem`, all a
+  query can fail with: `note! : I64 => Try(Note, Db.Problem)`. Don't name that union again. One
+  that can't keeps the narrower union of what it runs, so its callers don't handle a case it never
+  answers: `people! : () => Try(List(Person), [DbErr(Str), BadRow(Str)])` (`Db.all!`, `Db.maybe!`).
 - Write SQL for the engine `main.roc` names (SQLite by default): nothing is translated.
 - Tables come from `migrations/*.sql`, each run once in order. Add a migration; never edit one
   that has run anywhere.

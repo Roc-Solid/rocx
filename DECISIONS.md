@@ -13296,7 +13296,8 @@ examples moved (board, checkboxes, plate, uptime).
 ## D-208 The web platform's API, cleaned up: values, not text; one way each
 
 **Status.** Changed by D-231 (2026-12-07: `Errored.wire` writes a refusal as lines, not JSON) and
-D-250 (2026-12-10: a store's functions answer `Db.Problem`, not a `Problem` of their own).
+D-250 (2026-12-10: a store's function that may answer `NotFound` answers `Db.Problem`, not a
+`Problem` of its own).
 
 Approved by the maintainer from a review of the web platform's API, to be built by the agents; the
 maintainer's yardstick for each change: flexible first, then minimal (one way to do each thing,
@@ -16650,8 +16651,11 @@ Db.Problem : [NotFound, DbErr(Str), BadRow(Str)]
 ```
 
 - `Db.one!`, `Db.maybe!`, `Db.all!` and the rest keep their open unions, so a body still `?`s a
-  query beside other errors; `Db.Problem` is the name a function that runs queries answers, and
-  each of their errors widens into it.
+  query beside other errors, and each widens into `Db.Problem`.
+- A store's function that may answer `NotFound` (it runs `one!`) answers `Db.Problem`. One that
+  can't keeps the narrower union of what it runs (`[DbErr(Str), BadRow(Str)]` for `all!` and
+  `maybe!`: the board's `people!`, uptime's `claim_due!`, quiz's `Sets.all!`, `rocx new`'s template's
+  `Accounts.user!`), so its callers don't handle a case it never answers.
 - Moved: the five stores' `Problem` aliases are gone (notes' `Account` and uptime's `Status`, which
   named `Store.Problem`, name `Db.Problem`); quiz's `Sets`, sqlite-vs-turso's `Bench` and `Sales`,
   and the board's, quiz's and uptime's tests name it where they spelled the union out. pomodoro's
@@ -16664,11 +16668,17 @@ Db.Problem : [NotFound, DbErr(Str), BadRow(Str)]
 `Db.Problem` documented where the queries are, not a copy in each app. A store's errors stay
 `Db`'s, so D-208's `?` into an endpoint's refusal is unchanged.
 
-**Costs.** None found: an alias, and the stores moved.
+**Costs.** `Db.Problem` is closed, so a handler can't answer a store's result as it is: its
+refusals are `Endpoint.Refusal`, and it `?`s the store's errors into them. examples/pomodoro's
+handlers went from `get! = |_| Store.today!()` (its store mapped each error to a refusal itself) to
+`get! = |_| Ok(Store.today!()?)`. A store's function with a case of its own beside the database's
+names a union of its own (plate's `save_profile!`).
 
 **Reversible.** Yes: an app may still name its own union.
 
-**Tested.** `just examples-check` of each example moved, `just examples` of each, `just check`.
+**Tested.** With the change, `just examples-check` of each example moved (tasks, board, plate, notes,
+uptime, pomodoro, quiz, sqlite-vs-turso). Then, on the branch with D-251's packages, `just examples`
+of each, `just check`, `just test-server`, and server/test's suite on Postgres.
 
 ## D-251 Packages take a closed set as a tag, not as text
 

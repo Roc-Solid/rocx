@@ -17,7 +17,7 @@ Store := [].{
 
 	## Now, in the profile's time zone: seconds since the epoch as its clocks read them (a zone
 	## the zone database doesn't have is UTC). SQLite's `date($1, 'unixepoch')` is today there.
-	local_now! : () => Try(I64, Db.Problem)
+	local_now! : () => Try(I64, [DbErr(Str), BadRow(Str)])
 	local_now! = || {
 		profile : [Found({ timezone : Str }), Missing]
 		profile = Db.maybe!("select timezone from profile", [])?
@@ -39,14 +39,14 @@ Store := [].{
 	}
 
 	## The hour it is now, in the profile's time zone (0 to 23): which meal the time suggests.
-	hour! : () => Try(U64, Db.Problem)
+	hour! : () => Try(U64, [DbErr(Str), BadRow(Str)])
 	hour! = || {
 		local = Store.local_now!()?
 		Ok(((local % 86_400 + 86_400) % 86_400 // 3_600).to_u64_wrap())
 	}
 
 	## The meal the time of day suggests.
-	meal_now! : () => Try(Plate.Meal, Db.Problem)
+	meal_now! : () => Try(Plate.Meal, [DbErr(Str), BadRow(Str)])
 	meal_now! = || Ok(Plate.meal_at(Store.hour!()?))
 
 	## The diary's day `day` (`2026-11-22`): its entries, in the order they were logged, the days
@@ -143,7 +143,7 @@ Store := [].{
 	## chicken breast): those logged most first, then your recipes and foods, then the shortest
 	## names (the plainest: "Bananas, raw" before "Bananas, dehydrated, or banana powder"). `except`
 	## leaves one food out (a recipe searching for its own ingredients; 0 leaves none out).
-	search! : Str, { limit : U64, except : I64 } => Try(List(Plate.Hit), Db.Problem)
+	search! : Str, { limit : U64, except : I64 } => Try(List(Plate.Hit), [DbErr(Str), BadRow(Str)])
 	search! = |query, { limit, except }| {
 		asked = Store.words(query)
 		if asked.is_empty() {
@@ -168,7 +168,7 @@ Store := [].{
 	}
 
 	## The foods logged lately, the latest first, each once.
-	recent! : U64 => Try(List(Plate.Hit), Db.Problem)
+	recent! : U64 => Try(List(Plate.Hit), [DbErr(Str), BadRow(Str)])
 	recent! = |limit|
 		Db.all!(
 			"select f.id, f.name, f.brand, f.source, f.kcal, coalesce((select label from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from foods f join (select food_id, max(id) as last from entries where food_id is not null group by food_id) r on r.food_id = f.id order by r.last desc limit $1",
@@ -223,7 +223,7 @@ Store := [].{
 	# ---- Recipes ----
 
 	## Every recipe, by name: what a serving has.
-	recipes! : () => Try(List(Plate.Card), Db.Problem)
+	recipes! : () => Try(List(Plate.Card), [DbErr(Str), BadRow(Str)])
 	recipes! = || {
 		rows : List(Plate.Card)
 		rows = Db.all!(
@@ -370,7 +370,7 @@ Store := [].{
 
 	## Each of the last `days` days to today, oldest first, with what its entries had (nothing, on a
 	## day with none).
-	totals! : U64 => Try(List(Plate.Totals), Db.Problem)
+	totals! : U64 => Try(List(Plate.Totals), [DbErr(Str), BadRow(Str)])
 	totals! = |days| {
 		local = Store.local_now!()?
 		Db.all!(
@@ -380,7 +380,7 @@ Store := [].{
 	}
 
 	## The weights of the last `days` days, oldest first.
-	weights! : U64 => Try(List(Plate.Weight), Db.Problem)
+	weights! : U64 => Try(List(Plate.Weight), [DbErr(Str), BadRow(Str)])
 	weights! = |days| {
 		local = Store.local_now!()?
 		Db.all!(
