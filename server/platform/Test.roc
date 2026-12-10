@@ -40,15 +40,15 @@ Test := [].{
 	Defined : { name : Str, run! : () => Try({}, Str), page : [Story(Str), None] }
 
 	## A test called `name`, which runs `run!` (`|| { …; Ok({}) }`): its inline `expect`s, and its
-	## `Err` if it returns one, are what fails it. Define it at the top of a module's block
-	## (`name = Test.define(…)`), so rocx finds it and lists it in `App.tests`.
+	## `Err` if it returns one (said as `returned Err: …`), are what fails it. Define it at the top of
+	## a module's block (`name = Test.define(…)`), so rocx finds it and lists it in `App.tests`.
 	define : Str, (() => Try({}, err)) -> Defined
 	define = |name, body!| {
 		name,
 		run!: ||
 			match body!() {
 				Ok({}) => Ok({})
-				Err(why) => Err(Str.inspect(why))
+				Err(why) => Err("returned Err: ${Str.inspect(why)}")
 			},
 		page: None,
 	}
@@ -169,51 +169,61 @@ Test := [].{
 
 	## A story as a test (D-224), which rocx writes for each of a dev build's stories: its page,
 	## at `path` (`/__rocx/stories/<id>`), asked of the server itself as a browser first asks for
-	## it. It fails when the answer is a 5xx (a story that crashes or fails as the server renders it:
-	## the answer says why under `--dev`; a story of a page that isn't there is a 404, and passes),
-	## when the page has no part of the story's (`NoPart`: a boundary around it showed its fallback
-	## instead), and on each `expect` of `check` that is false: the story's `test`, given the story's
-	## own part of the page's HTML (`<story name="Tip" test={|page| { expect … }}>`, D-258), what is
-	## between its comments (`Test.story_part`), without the app's layout around it.
+	## it. It fails, saying why in words:
+	##
+	## - when the answer is a 5xx: the story crashed or failed as the server rendered it (the answer
+	##   says why under `--dev`);
+	## - when its own part isn't on the page: something in it failed (a read refused with a 404,
+	##   say), and a boundary around it (the app's error page, say) shows in its place;
+	## - on each `expect` of `check` that is false: the story's `test`, given the story's own part of
+	##   the page's HTML (`<story name="Tip" test={|page| { expect … }}>`, D-258), what is between
+	##   its comments (`Test.story_part`), without the app's layout around it.
+	##
+	## Any other status passes: a 404 a "not found" story sets with `<HttpStatusCode code={404} />`
+	## in its own part, say.
 	story : Str, Str, (Str -> {}) -> Defined
 	story = |name, path, check| {
-		defined =
-			Test.define(
-				name,
-				|| {
-					page = Test.fetch!(path, { headers: [{ name: "accept", value: "text/html" }] })?
+		name,
+		run!: ||
+			match Test.fetch!(path, { headers: [{ name: "accept", value: "text/html" }] }) {
+				Err(why) => Err("its page couldn't be asked for: ${Str.inspect(why)}")
+				Ok(page) =>
 					if page.status >= 500 {
-						return Err(NotShown({ status: page.status, said: Test.said(page.text()) }))
+						Err("its page failed as the server rendered it (${page.status.to_str()}): ${Test.said(page.text())}")
+					} else {
+						match Test.story_part(page.text()) {
+							Ok(shown) => {
+								check(shown)
+								Ok({})
+							}
+							Err(NoPart) => Err("it isn't on its page (${page.status.to_str()}): something in it failed, and a boundary around it shows in its place: ${Test.said(page.text())}")
+						}
 					}
-					match Test.story_part(page.text()) {
-						Ok(shown) => check(shown)
-						Err(NoPart) => return Err(NoPart({ status: page.status, said: Test.said(page.text()) }))
-					}
-					Ok({})
-				},
-			)
-		{ ..defined, page: Story(path) }
+			},
+		page: Story(path),
 	}
 
 	## A story's own part of its page's HTML: what is between the comments the server writes around
-	## it (`<!--story-->…<!--/story-->`, `Html.story`); `NoPart` when there are none.
+	## it (`<!--story-->…<!--/story-->`, `Html.story`), up to the first that closes it (what follows,
+	## as the page's data, may hold the same text); `NoPart` when there are none.
 	story_part : Str -> Try(Str, [NoPart])
 	story_part = |html|
 		match html.split_first("<!--story-->") {
 			Ok({ after, .. }) =>
-				match after.split_last("<!--/story-->") {
+				match after.split_first("<!--/story-->") {
 					Ok({ before, .. }) => Ok(before)
 					Err(NotFound) => Err(NoPart)
 				}
 			Err(NotFound) => Err(NoPart)
 		}
 
-	## What a page that failed says, without its markup and no longer than a few lines.
+	## What a page that failed says, without its markup, its scripts and styles (the page's data),
+	## and no longer than a few lines.
 	said : Str -> Str
 	said = |html| {
 		var $text = []
 		var $in_tag = Bool.False
-		for byte in html.to_utf8() {
+		for byte in Test.unscripted(html).to_utf8() {
 			if byte == '<' {
 				$in_tag = Bool.True
 				$text = $text.append(' ')
@@ -229,6 +239,46 @@ Test := [].{
 			Str.from_utf8_lossy(shown.to_utf8().take_first(400)).concat("…")
 		} else {
 			shown
+		}
+	}
+
+	## HTML without its `<script>` and `<style>` elements.
+	unscripted : Str -> Str
+	unscripted = |html| {
+		var $left = html
+		var $kept = ""
+		var $more = Bool.True
+		while $more {
+			match Test.first_opened($left) {
+				Ok({ before, tag, after }) => {
+					$kept = $kept.concat(before)
+					$left =
+						match after.split_first("</${tag}>") {
+							Ok({ after: rest, .. }) => rest
+							Err(NotFound) => ""
+						}
+				}
+				Err(NotFound) => {
+					$kept = $kept.concat($left)
+					$more = Bool.False
+				}
+			}
+		}
+		$kept
+	}
+
+	## Where the first `<script` or `<style` element opens: what is before it, its tag and the rest.
+	first_opened : Str -> Try({ before : Str, tag : Str, after : Str }, [NotFound])
+	first_opened = |html| {
+		opened = |tag|
+			match html.split_first("<${tag}") {
+				Ok({ before, after }) => Ok({ before, tag, after })
+				Err(NotFound) => Err(NotFound)
+			}
+		match (opened("script"), opened("style")) {
+			(Ok(script), Ok(style)) => Ok(if (script.before.to_utf8().len() <= style.before.to_utf8().len()) script else style)
+			(Ok(script), Err(NotFound)) => Ok(script)
+			(Err(NotFound), found) => found
 		}
 	}
 
@@ -260,7 +310,8 @@ Test := [].{
 		)
 
 	## Runs the test the request's path numbers, from 0: what it came to, as JSON
-	## (`{"name","failed","error"}`: the `expect`s that failed, and its `Err` shown, or "").
+	## (`{"name","failed","error"}`: the `expect`s that failed, and what else failed it, in words, or
+	## "": a test's `Err`, `returned Err: …`, or why a story did).
 	ran! : List(Defined), Server.Request => Server.Response
 	ran! = |tests, request| {
 		wanted = U64.from_str(request.path.split_on("/").last() ?? "")
@@ -298,5 +349,7 @@ expect Test.with_set([{ name: "session", value: "abc" }], ["session=abc; max-age
 expect Test.with_set([{ name: "a", value: "1" }], ["not a cookie"]) == [{ name: "a", value: "1" }]
 expect Test.listed([]) == "[]"
 expect Test.story_part("<body><header>Acme</header><!--story--><p>Tip</p><!--/story--></body>") == Ok("<p>Tip</p>")
+expect Test.story_part("<body><!--story--><p>Tip</p><!--/story--><script type=\"application/json\">[\"<!--/story-->\"]</script></body>") == Ok("<p>Tip</p>")
+expect Test.said("<title>Acme</title><body><p>Not found</p><script type=\"application/json\">[\"GET /api/note\"]</script><style>p { color: red }</style> <em>Again</em></body>") == "Acme Not found Again"
 expect Test.story_part("<body><!--errored:failed--><p>Broken</p><!--/errored--></body>") == Err(NoPart)
 expect Test.listed([Test.story("Tip", "/__rocx/stories/Tip", |_| {}), Test.define("plain", || Ok({}))]) == "[{\"name\":\"Tip\",\"story\":\"/__rocx/stories/Tip\"},{\"name\":\"plain\",\"story\":\"\"}]"

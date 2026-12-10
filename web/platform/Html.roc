@@ -799,7 +799,8 @@ Html :: [
 
 	## A story a dev build shows (D-258): what is inside, between comments of its own that the server
 	## writes and the browser claims (`<!--story-->…<!--/story-->`), so a story's `test` is given its
-	## part of the page alone. rocx writes it around each story in Generated/Routes; nothing else does.
+	## part of the page alone. rocx writes it around each story in Generated/Root and Generated/Paged;
+	## nothing else does.
 	story : List(Html) -> Html
 	story = |children| Story(children)
 

@@ -213,8 +213,8 @@ view! = |_|
 			<li>
 				A component's <a href={"${Paths.tooling}#stories"}>stories</a> run after them: each story's page is
 				asked for, and a story's <code>test</code> checks its own part of it. With <code>rocx test
-				--browser</code>, each page is opened in Chromium too, and must hydrate strictly with nothing on the
-				console.
+				--browser</code>, each page is opened in Chromium too, and must hydrate strictly with no error or
+				warning on the console as it loads and hydrates.
 			</li>
 			<li>
 				<code>Api.x(params).send!(arg)</code> is answered in-process, by its route behind its middleware, its types

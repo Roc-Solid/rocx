@@ -172,10 +172,11 @@ view! = |_|
 			<Code title={Sources.ui_callout.file} source={Sources.ui_callout.rocx} />
 			<p>
 				A story is a test too. <code>rocx test</code> starts the app's server and asks it for each
-				story's page: a story that crashes or fails as the server renders it fails the run. A story may
-				say what it must show, with a <code>test</code>: a function given the story's own part of the
-				page's HTML, without the app's layout around it, checked with <code>expect</code>s. A false one is
-				reported at its line.
+				story's page: a story that crashes or fails as the server renders it fails the run, and so does
+				one whose part isn't on the page (a read in it was refused, and the app's error page shows in its
+				place). A 404 the story sets itself passes. A story may say what it must show, with a
+				<code>test</code>: a function given the story's own part of the page's HTML, without the app's
+				layout around it, checked with <code>expect</code>s. A false one is reported at its line.
 			</p>
 			<Code
 				title="components/Nav.rocx"
@@ -184,9 +185,11 @@ view! = |_|
 			<p>
 				The server renders the page and no browser opens it, so these tests are fast.
 				<code>rocx test --browser</code> opens each story's page in Chromium's headless shell too, once
-				its test passed: the page must hydrate strictly (a page that isn't what the browser renders
-				fails), and nothing may reach <code>rocx:error</code> or the console (what it throws, an error or
-				a warning it logs). It needs Chromium (<code>$CHROME</code>, or <code>npx playwright install
+				its test passed. As it loads and hydrates, and for two frames after, the page must hydrate
+				strictly (a page that isn't what the browser renders fails), and nothing may reach
+				<code>rocx:error</code> or come to the console as an error or a warning (what it throws, an error
+				or a warning it logs). What it says later isn't seen. A page that stops answering fails after
+				10 s. It needs Chromium (<code>$CHROME</code>, or <code>npx playwright install
 				--only-shell chromium</code>), and says so when there is none. Neither clicks anything: what a
 				click does is a <a href={"${Paths.ecosystem_testing}#browser"}>browser test</a>'s to check.
 			</p>

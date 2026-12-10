@@ -605,8 +605,8 @@ just test
 - An app's tests that do things are Roc (D-218): modules under its `test/` define them
   (`Test.define`), and `rocx test` runs them in the app's server under `--test`, with every
   component's story after them (D-224: its page asked for, and its `test`'s `expect`s over its own
-  part of it), and with `--browser` each story's page in Chromium, hydrated strictly with nothing
-  on its console (D-258). The examples' run in `just examples`, and every package's example's in
+  part of it), and with `--browser` each story's page in Chromium, hydrated strictly with no error
+  or warning on its console as it loads (D-258). The examples' run in `just examples`, and every package's example's in
   `just test-server`, with `--browser` where the browser tests run in Chromium (the Justfile's
   `story_browser`). What needs clicks in a real browser, a stream read as it comes, things done at
   the same time or the server started differently stays in each app's `test/*.test.mjs`.

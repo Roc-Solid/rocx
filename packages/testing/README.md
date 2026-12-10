@@ -141,7 +141,7 @@ the same queries, and its elements are used with real clicks and keys; `tab.drag
 says how each works in each engine, and how a component with signals is tested through its story.
 (`rocx test` already asks the server for every story's page, and a story's `test` checks its own
 part of it with `Dom`; `rocx test --browser` opens each page in Chromium too, hydrated strictly,
-with nothing on the console: the tooling page's Stories. Clicks in a story stay this package's.)
+with no error or warning on the console as it loads: the tooling page's Stories. Clicks in a story stay this package's.)
 
 ## On a phone
 

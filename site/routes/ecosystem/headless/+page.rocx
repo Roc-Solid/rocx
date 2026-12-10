@@ -89,16 +89,18 @@ view! = |_|
 		<Heading id="tab">A tab</Heading>
 		<p>
 			A function that can fail fails with <code>Failed(why)</code>: the protocol method and the browser's
-			message, what the page threw, or what timed out. Clicks and keys go through the browser's input
+			message, what the page threw, or what timed out. A call nothing answers in a minute, or in the time
+			<code>with_timeout</code> gives, fails saying the page stopped answering: a script that never ends
+			keeps it from answering anything, so close that tab. Clicks and keys go through the browser's input
 			pipeline, as a person's would.
 		</p>
 		<TableWrap>
 			<table>
 				<thead><tr><th>Function</th><th>What it does</th></tr></thead>
 				<tbody>
-					<tr><td><code>Tab.goto!(tab, url, ms)</code></td><td>Goes to <code>url</code> and waits up to <code>ms</code> for its document to load. Fails with the browser's error when nothing serves it (<code>net::ERR_CONNECTION_REFUSED</code>).</td></tr>
+					<tr><td><code>Tab.goto!(tab, url, ms)</code></td><td>Goes to <code>url</code> and waits up to <code>ms</code> for its document to load, even when the page stops answering. Fails with the browser's error when nothing serves it (<code>net::ERR_CONNECTION_REFUSED</code>).</td></tr>
 					<tr><td><code>Tab.eval!(tab, expression)</code></td><td>The JavaScript's value as JSON (packages/tools' <code>JsonValue</code>). A promise is awaited; <code>undefined</code> is <code>Null</code>. Fails with what it threw.</td></tr>
-					<tr><td><code>Tab.wait!(tab, expression, ms)</code></td><td>Waits until the expression is true, looking every 25 ms.</td></tr>
+					<tr><td><code>Tab.wait!(tab, expression, ms)</code></td><td>Waits until the expression is true, looking every 25 ms, up to <code>ms</code>.</td></tr>
 					<tr><td><code>Tab.before_each_document!(tab, source)</code></td><td>Runs <code>source</code> in every document the tab loads from then on, before the page's own scripts: a clock to freeze, a listener.</td></tr>
 					<tr><td><code>Tab.click!(tab, selector)</code>, <code>Tab.click_at!(tab, x, y)</code></td><td>A real click in the middle of what the CSS selector finds (scrolled into view first), or at a point.</td></tr>
 					<tr><td><code>Tab.type!(tab, selector, text)</code></td><td>Focuses the element and inserts <code>text</code> at the caret, with an <code>input</code> event.</td></tr>
@@ -107,6 +109,7 @@ view! = |_|
 					<tr><td><code>Tab.screenshot!(tab, Viewport)</code>, <code>{"Tab.screenshot!(tab, Clip({ x, y, width, height }))"}</code></td><td>A PNG of the viewport, or of a box of the page (from the document's top left, past the viewport too), at the device's scale.</td></tr>
 					<tr><td><code>Tab.console!(tab)</code></td><td>What the page threw and logged since this was last asked, oldest first: <code>Threw(why)</code>, the browser's own words, or <code>Logged(level, text)</code>, its level <code>Error</code>, <code>Warning</code>, <code>Info</code>, <code>Log</code> or <code>Debug</code>.</td></tr>
 					<tr><td><code>Tab.call!(tab, method, params)</code></td><td>Any method of the DevTools protocol, its params a <code>JsonValue</code>: its result.</td></tr>
+					<tr><td><code>Tab.with_timeout(tab, ms)</code></td><td>The same tab, each call failing when nothing answers it in <code>ms</code> (a minute until set).</td></tr>
 					<tr><td><code>Tab.close!(tab)</code></td><td>Closes the tab.</td></tr>
 					<tr><td><code>Tab.at(socket)</code></td><td>The tab on a DevTools socket (<code>{"ws://…/devtools/page/<id>"}</code>): what <code>Chrome.open!</code> gives, for a socket opened some other way.</td></tr>
 				</tbody>
@@ -128,7 +131,9 @@ view! = |_|
 			<code>rocx test --browser</code> opens each of an app's <a href={"${Paths.tooling}#stories"}>stories</a>
 			in a tab, after its test in the server passed: it notes <code>rocx:ready</code> and <code>rocx:error</code>
 			with <code>before_each_document!</code>, asks for strict hydration, and fails the story on what
-			<code>console!</code> says the page threw, or an error or a warning it logged. The package's own
+			<code>console!</code> says the page threw, or an error or a warning it logged, as it loaded and
+			hydrated and for two frames after. Its calls have 10 s (<code>with_timeout</code>), and a story
+			that went wrong leaves a new tab for the next. The package's own
 			checks are a third user: a Roc program on a page made for them.
 		</p>
 

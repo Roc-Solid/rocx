@@ -8,8 +8,9 @@ import crypto.Base64
 ## browser's own input pipeline where a person's hands would be: going to a URL, running JavaScript
 ## in the page, waiting for it to say something is true, clicking, typing, keys, its size, and
 ## photographs of it. Events the browser sends meanwhile wait on the socket; `console!` takes those
-## that say the page threw or logged something.
-Tab := { socket : WebSocket }.{
+## that say the page threw or logged something. Each call fails when nothing answers it in a minute,
+## or in the time `with_timeout` gives: a page that stopped answering (a script that never ends).
+Tab := { socket : WebSocket, limit : U64 }.{
 
 	## What a page said on its console (`console!`): what it threw (the browser's own words, its stack
 	## after them), or what it logged, at a level, its arguments' text joined by spaces.
@@ -19,25 +20,22 @@ Tab := { socket : WebSocket }.{
 	## `console.info`, `console.debug`, and `console.log` with the rest (`table`, `dir`, `trace`…).
 	Level : [Error, Warning, Info, Log, Debug]
 
-	## The tab on this socket (`ws://…/devtools/page/<id>`): what `Chrome.open!` gives.
+	## The tab on this socket (`ws://…/devtools/page/<id>`): what `Chrome.open!` gives. Its calls
+	## wait a minute for an answer.
 	at : WebSocket -> Tab
-	at = |socket| { socket: socket }
+	at = |socket| { socket: socket, limit: 60_000 }
+
+	## The same tab, its calls failing when nothing answers them in `ms` milliseconds (a minute
+	## until this is set), and saying the page stopped answering: one whose script never ends fails
+	## what is asked of it then. `goto!` and `wait!` keep to their own `ms` as well.
+	with_timeout : Tab, U64 -> Tab
+	with_timeout = |tab, ms| { socket: tab.socket, limit: U64.max(ms, 1) }
 
 	## A method of the DevTools protocol (`Page.navigate`) with its params, and its result; `Failed`
-	## with the method's name and the browser's message when it failed, or when nothing answered in
-	## a minute.
+	## with the method's name and the browser's message when it failed, or saying the page stopped
+	## answering when nothing answered in time.
 	call! : Tab, Str, JsonValue => Try(JsonValue, [Failed(Str)])
-	call! = |tab, method, params| {
-		text = asked!(tab, method, params)?
-		match JsonValue.parse(text) {
-			Ok(answer) =>
-				match answer.get("error") {
-					Ok(_) => Err(Failed("${method}: ${failure(text)}"))
-					Err(Missing) => Ok(answer.get("result") ?? Object([]))
-				}
-			Err(InvalidJson(why)) => Err(Failed("${method}: an answer that isn't JSON (${why})"))
-		}
-	}
+	call! = |tab, method, params| answered(called!(tab, method, params, tab.limit), tab.limit)
 
 	## Runs `source` in every document the tab loads from now on, before the document's own scripts.
 	before_each_document! : Tab, Str => Try({}, [Failed(Str)])
@@ -48,45 +46,29 @@ Tab := { socket : WebSocket }.{
 	}
 
 	## Goes to `url`, and waits (up to `ms`) until its document has loaded (`readyState` complete).
-	## `Failed` when the browser couldn't load it (nothing listens there).
+	## `Failed` when the browser couldn't load it (nothing listens there), or saying the page stopped
+	## answering when it didn't answer in `ms`.
 	goto! : Tab, Str, U64 => Try({}, [Failed(Str)])
 	goto! = |tab, url, ms| {
-		_ = call!(tab, "Runtime.enable", Object([]))?
-		_ = call!(tab, "Page.enable", Object([]))?
-		went = call!(tab, "Page.navigate", Object([{ name: "url", value: String(url) }]))?
+		started = Time.now_ms!()
+		for method in ["Runtime.enable", "Page.enable"] {
+			_ = answered(called!(tab, method, Object([]), left!(started, ms, tab.limit)), U64.min(ms, tab.limit))?
+		}
+		went = answered(called!(tab, "Page.navigate", Object([{ name: "url", value: String(url) }]), left!(started, ms, tab.limit)), U64.min(ms, tab.limit))?
 		match went.get("errorText") {
 			Ok(String(why)) if !why.is_empty() => Err(Failed("${url}: ${why}"))
-			_ => wait!(tab, "document.readyState === 'complete'", ms)
+			_ => waited!(tab, "document.readyState === 'complete'", started, ms)
 		}
 	}
 
 	## The value of the JavaScript `expression` in the page (awaited when it is a promise), as JSON
 	## (`Null` for `undefined`); `Failed` with what it threw.
 	eval! : Tab, Str => Try(JsonValue, [Failed(Str)])
-	eval! = |tab, expression| {
-		evaluated = call!(tab, "Runtime.evaluate", Object([{ name: "expression", value: String(expression) }, { name: "awaitPromise", value: Boolean(Bool.True) }, { name: "returnByValue", value: Boolean(Bool.True) }]))?
-		match evaluated.get("exceptionDetails") {
-			Ok(details) => Err(Failed(thrown(details)))
-			Err(Missing) => Ok(field(evaluated, ["result", "value"]) ?? Null)
-		}
-	}
+	eval! = |tab, expression| answered(evaluated!(tab, expression, tab.limit), tab.limit)
 
 	## Waits until the JavaScript `expression` is true in the page, looking every 25 ms, up to `ms`.
 	wait! : Tab, Str, U64 => Try({}, [Failed(Str)])
-	wait! = |tab, expression, ms| {
-		started = Time.now_ms!()
-		var $done = Bool.False
-		while !$done {
-			if eval!(tab, "Boolean(${expression})")? == Boolean(Bool.True) {
-				$done = Bool.True
-			} else if Time.now_ms!() - started >= ms {
-				return Err(Failed("timed out after ${ms.to_str()} ms waiting for ${expression}"))
-			} else {
-				Time.sleep!(25)
-			}
-		}
-		Ok({})
-	}
+	wait! = |tab, expression, ms| waited!(tab, expression, Time.now_ms!(), ms)
 
 	## A real click in the middle of the element `selector` (CSS) finds, scrolled into view at once
 	## first, through the browser's input pipeline.
@@ -145,7 +127,7 @@ Tab := { socket : WebSocket }.{
 		}
 		# The answer is the PNG in Base64 (megabytes, for a large page): read from where it starts, not
 		# parsed as a whole.
-		text = asked!(tab, "Page.captureScreenshot", Object(params))?
+		text = answered(asked!(tab, "Page.captureScreenshot", Object(params), tab.limit), tab.limit)?
 		match text.split_first("\"data\":\"") {
 			Ok({ after, .. }) =>
 				match after.split_first("\"") {
@@ -191,17 +173,79 @@ Tab := { socket : WebSocket }.{
 	}
 }
 
-## The answer's text, or why there is none.
-asked! : Tab, Str, JsonValue => Try(Str, [Failed(Str)])
-asked! = |tab, method, params| {
+## The answer's text, or why there is none: `NoAnswer` when nothing answered in `ms`. An answer that
+## comes later waits on the socket with the events, and `console!` passes over it.
+asked! : Tab, Str, JsonValue, U64 => Try(Str, [Failed(Str), NoAnswer])
+asked! = |tab, method, params, ms| {
 	request = JsonValue.to_str(Object([{ name: "method", value: String(method) }, { name: "params", value: params }]))
-	match WebSocket.request!(tab.socket, request, 60_000) {
+	match WebSocket.request!(tab.socket, request, ms) {
 		Ok(text) => Ok(text)
-		Err(Timeout) => Err(Failed("${method}: no answer in a minute"))
+		Err(Timeout) => Err(NoAnswer)
 		Err(Closed(why)) => Err(Failed("${method}: the tab's socket closed (${why})"))
 		Err(NotAnObject) => Err(Failed("${method}: the request isn't a JSON object"))
 	}
 }
+
+## `wait!`, for a wait that started at `started`: a `goto!`'s, which went to the page first.
+waited! : Tab, Str, U64, U64 => Try({}, [Failed(Str)])
+waited! = |tab, expression, started, ms| {
+	var $done = Bool.False
+	while !$done {
+		if answered(evaluated!(tab, "Boolean(${expression})", left!(started, ms, tab.limit)), U64.min(ms, tab.limit))? == Boolean(Bool.True) {
+			$done = Bool.True
+		} else if Time.now_ms!() - started >= ms {
+			return Err(Failed("timed out after ${ms.to_str()} ms waiting for ${expression}"))
+		} else {
+			Time.sleep!(25)
+		}
+	}
+	Ok({})
+}
+
+## A method's result, answered in `ms`.
+called! : Tab, Str, JsonValue, U64 => Try(JsonValue, [Failed(Str), NoAnswer])
+called! = |tab, method, params, ms| {
+	text = asked!(tab, method, params, ms)?
+	match JsonValue.parse(text) {
+		Ok(answer) =>
+			match answer.get("error") {
+				Ok(_) => Err(Failed("${method}: ${failure(text)}"))
+				Err(Missing) => Ok(answer.get("result") ?? Object([]))
+			}
+		Err(InvalidJson(why)) => Err(Failed("${method}: an answer that isn't JSON (${why})"))
+	}
+}
+
+## The JavaScript `expression`'s value in the page, answered in `ms`.
+evaluated! : Tab, Str, U64 => Try(JsonValue, [Failed(Str), NoAnswer])
+evaluated! = |tab, expression, ms| {
+	evaluated = called!(tab, "Runtime.evaluate", Object([{ name: "expression", value: String(expression) }, { name: "awaitPromise", value: Boolean(Bool.True) }, { name: "returnByValue", value: Boolean(Bool.True) }]), ms)?
+	match evaluated.get("exceptionDetails") {
+		Ok(details) => Err(Failed(thrown(details)))
+		Err(Missing) => Ok(field(evaluated, ["result", "value"]) ?? Null)
+	}
+}
+
+## What a call came to, `NoAnswer` said in words: nothing answered in `ms`.
+answered : Try(a, [Failed(Str), NoAnswer]), U64 -> Try(a, [Failed(Str)])
+answered = |got, ms|
+	match got {
+		Ok(value) => Ok(value)
+		Err(NoAnswer) => Err(Failed("the page stopped answering: nothing in ${span(ms)}"))
+		Err(Failed(why)) => Err(Failed(why))
+	}
+
+## How long a call started at `started` within `ms` may wait for its answer: what is left of `ms`,
+## at most `limit`, and at least a millisecond.
+left! : U64, U64, U64 => U64
+left! = |started, ms, limit| {
+	spent = Time.now_ms!() - started
+	U64.max(U64.min(if (spent >= ms) 0 else ms - spent, limit), 1)
+}
+
+## A time in milliseconds as a person reads it: `10 s`, `1500 ms`.
+span : U64 -> Str
+span = |ms| if (ms % 1000 == 0) "${(ms // 1000).to_str()} s" else "${ms.to_str()} ms"
 
 ## The middle of the element `selector` finds, scrolled into view at once (even on a page that
 ## scrolls smoothly): where a real pointer would press it.
@@ -328,6 +372,9 @@ key_of = |key|
 	}
 
 expect number(12.5) == Number("12.5")
+expect span(10_000) == "10 s"
+expect span(1_500) == "1500 ms"
+expect answered(Err(NoAnswer), 60_000) == Err(Failed("the page stopped answering: nothing in 60 s"))
 expect field(Object([{ name: "result", value: Object([{ name: "value", value: Number("3") }]) }]), ["result", "value"]) == Ok(Number("3"))
 expect field(Object([{ name: "result", value: Null }]), ["result", "value"]) == Err(Missing)
 expect key_of("Enter").text == "\r"

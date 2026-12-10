@@ -100,18 +100,21 @@ AppTests := [].{
 				_ = Stdout.line!(Term.dim(Term.styled!(), "Each story's page in Chromium too (${binary})"))
 				match StoryPages.open!(binary) {
 					Ok(open) => {
-						counts = AppTests.each!(url, listed, Opened(open))
-						StoryPages.close!(open)
-						Ok(counts)
+						ran = AppTests.each!(url, listed, Opened(open))
+						match ran.browser {
+							Opened(last) => StoryPages.close!(last)
+							Closed => {}
+						}
+						Ok(ran.counts)
 					}
 					Err(Failed(why)) => Err(NoBrowser("Chromium didn't start: ${why}"))
 				}
 			}
 			Chromium(_) => {
 				AppTests.no_stories!()
-				Ok(AppTests.each!(url, listed, Closed))
+				Ok(AppTests.each!(url, listed, Closed).counts)
 			}
-			Off => Ok(AppTests.each!(url, listed, Closed))
+			Off => Ok(AppTests.each!(url, listed, Closed).counts)
 		}
 	}
 
@@ -132,10 +135,13 @@ AppTests := [].{
 
 	## Each test run in turn, said as it ends: a story's page opened in the browser after its test in
 	## the server passed, when there is one (`Opened`), what went wrong there said after `in Chromium`.
-	each! : Str, List(Listed), [Opened(StoryPages.Open), Closed] => Counts
+	## What they came to, and the browser as it is after them, for the caller to close (a story that
+	## went wrong in it leaves a new tab).
+	each! : Str, List(Listed), [Opened(StoryPages.Open), Closed] => { counts : Counts, browser : [Opened(StoryPages.Open), Closed] }
 	each! = |url, listed, browser| {
 		styled = Term.styled!()
 		var $counts = { passed: 0, failed: 0 }
+		var $browser = browser
 		var $n = 0
 		for test in listed {
 			name = test.name
@@ -144,8 +150,12 @@ AppTests := [].{
 			started = Time.now_ms!()
 			served = AppTests.ran!(url, n)
 			problems =
-				match (browser, test.page) {
-					(Opened(open), Story(path)) if served.is_empty() => StoryPages.problems!(open.tab, "${url}${path}").map(|problem| "in Chromium: ${problem}")
+				match ($browser, test.page) {
+					(Opened(open), Story(path)) if served.is_empty() => {
+						checked = StoryPages.checked!(open, "${url}${path}")
+						$browser = Opened(checked.open)
+						checked.problems.map(|problem| "in Chromium: ${problem}")
+					}
 					_ => served
 				}
 			took = Term.dim(styled, Term.took(Time.now_ms!() - started))
@@ -160,7 +170,7 @@ AppTests := [].{
 				$counts = { ..$counts, failed: $counts.failed + 1 }
 			}
 		}
-		$counts
+		{ counts: $counts, browser: $browser }
 	}
 
 	## The n-th test run: what failed in it (its `expect`s, its `Err`, a crash); none when it passed.
@@ -178,7 +188,7 @@ AppTests := [].{
 						Err(BadJson(why)) => ["its answer isn't JSON: ${why}"]
 						Ok(said) => {
 							error = Value.str_or(Value.field(said, "error"), "")
-							Value.items(Value.field(said, "failed")).map(|each| Value.str_or(each, "expect failed")).concat(if (error.is_empty()) [] else ["returned Err: ${error}"])
+							Value.items(Value.field(said, "failed")).map(|each| Value.str_or(each, "expect failed")).concat(if (error.is_empty()) [] else [error])
 						}
 					}
 				}

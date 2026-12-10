@@ -133,6 +133,10 @@ and what is parked, with why.
     packages/headless's PROPOSALS.md, 4.
   - `rocx test --browser` in Gecko: packages/headless speaks no WebDriver BiDi yet (its
     PROPOSALS.md, 1).
+  - `rocx test --browser` watches a page as it loads and hydrates and for two frames after: what
+    it says later (a `console.error` in a timer) isn't seen, nor what only the browser's own log
+    has (an image that didn't load, a 404): `Log.entryAdded`, read beside `console!`, would have
+    it, once a run shows it adds no noise of the browser's own (a favicon, a deprecation).
 - **The rest of the apps' JavaScript tests in Roc** (D-218): what still needs Node is a real
   browser (packages/headless's PROPOSALS.md, 4), an event or channel stream read as it comes, and
   things done at the same time. `Test` could gain a stream reader (`Http.fetch_chunks!` to the

@@ -36,8 +36,9 @@ would name the CLI platform in a module of its own for it (its `Dom` is on none)
 
 **Problem.** An app's tests that click in its pages are JavaScript (packages/testing). `rocx test`
 runs its tests that do things in its server (D-218), and with `--browser` opens each story's page
-in a tab of this package's (D-258): the page must hydrate strictly, with nothing on its console. A
-story's `test` checks the server's HTML alone, and nothing clicks.
+in a tab of this package's (D-258): the page must hydrate strictly, with no error or warning on
+its console as it loads and hydrates and for two frames after. A story's `test` checks the
+server's HTML alone, and nothing clicks.
 
 **Proposal.** Two steps, each on what is there:
 

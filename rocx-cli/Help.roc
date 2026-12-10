@@ -177,7 +177,7 @@ Help := [].{
 			],
 			options: [
 				[
-					{ flag: "--browser", what: "each story's page opened in Chromium's headless shell too, once its test in the server passed (D-258): it must hydrate strictly, and nothing may reach `rocx:error` or the console (what the page throws, an error or a warning it logs). The browser is `$CHROME`, else the newest Playwright keeps (`npx playwright install --only-shell chromium`); with none, rocx test says so and runs nothing. Chromium alone: not Gecko yet" },
+					{ flag: "--browser", what: "each story's page opened in Chromium's headless shell too, once its test in the server passed (D-258): as it loads and hydrates, and for two frames after, it must hydrate strictly, and nothing may reach `rocx:error` or come to the console as an error or a warning (what the page throws, an error or a warning it logs; what it says later isn't seen). A page that stops answering (a script that never ends) fails after 10 s, and the next story gets a new tab. The browser is `$CHROME`, else the newest Playwright keeps (`npx playwright install --only-shell chromium`); with none, rocx test says so and runs nothing. Chromium alone: not Gecko yet" },
 				],
 			],
 		},

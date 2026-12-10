@@ -41,13 +41,15 @@ import headless.Tab
 ### `Tab`
 
 Each function that can fail fails with `Failed(why)`: the protocol method and the browser's own
-message, what the page threw, or what timed out.
+message, what the page threw, or what timed out. A call nothing answers in a minute (or in the
+time `Tab.with_timeout` gives) fails saying the page stopped answering: a script that never ends
+keeps the page from answering anything, and the tab is best closed then.
 
 | Function | What it does |
 |---|---|
-| `Tab.goto!(tab, url, ms)` | Goes to `url` and waits (up to `ms`) until its document has loaded; fails with the browser's error when nothing serves it (`net::ERR_CONNECTION_REFUSED`) |
+| `Tab.goto!(tab, url, ms)` | Goes to `url` and waits (up to `ms`, even for a page that stops answering) until its document has loaded; fails with the browser's error when nothing serves it (`net::ERR_CONNECTION_REFUSED`) |
 | `Tab.eval!(tab, expression)` | The JavaScript's value as JSON (packages/tools' `JsonValue`; a promise awaited, `undefined` as `Null`); fails with what it threw |
-| `Tab.wait!(tab, expression, ms)` | Waits until the expression is true, looking every 25 ms |
+| `Tab.wait!(tab, expression, ms)` | Waits until the expression is true, looking every 25 ms, up to `ms` (even for a page that stops answering) |
 | `Tab.before_each_document!(tab, source)` | Runs `source` in every document the tab loads from then on, before the page's own scripts (a clock to freeze, a listener) |
 | `Tab.click!(tab, selector)`, `Tab.click_at!(tab, x, y)` | A real click in the middle of what the CSS selector finds (scrolled into view at once first), or at a point |
 | `Tab.type!(tab, selector, text)` | Focuses the element and inserts `text` where the caret is, as typing does (an `input` event) |
@@ -56,6 +58,7 @@ message, what the page threw, or what timed out.
 | `Tab.screenshot!(tab, Viewport)`, `Tab.screenshot!(tab, Clip({ x, y, width, height }))` | A PNG of the viewport, or of a box of the page (from the document's top left, past the viewport too), at the device's scale |
 | `Tab.console!(tab)` | What the page threw and logged since this was last asked, oldest first: `Threw(why)` (the browser's own words, the stack after them), or `Logged(level, text)`, a level of `Error` (an `assert` too), `Warning`, `Info`, `Log` (the rest: `table`, `dir`…) or `Debug`, and its arguments' text joined by spaces |
 | `Tab.call!(tab, method, params)` | Any method of the DevTools protocol, with its params as a `JsonValue`: its result |
+| `Tab.with_timeout(tab, ms)` | The same tab, each call failing when nothing answers it in `ms` (a minute until set): what `rocx test --browser` gives a story's page (10 s) |
 | `Tab.close!(tab)` | Closes the tab |
 | `Tab.at(socket)` | The tab on a DevTools socket (`ws://…/devtools/page/<id>`): what `Chrome.open!` gives, for a socket opened some other way |
 

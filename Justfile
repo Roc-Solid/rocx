@@ -833,9 +833,9 @@ examples := `git ls-files 'examples/*/main.roc' | xargs -n1 dirname | tr '\n' ' 
 package_examples := `git ls-files 'packages/*/example/main.roc' | xargs -n1 dirname | tr '\n' ' '`
 
 # `rocx test`'s `--browser` (D-258: each story's page opened in Chromium too, hydrated strictly,
-# with nothing on its console) wherever the repository's browser tests run in Chromium: its headless
-# shell found and Chromium among `ROCX_ENGINES` (web/test/browser.mjs's `findChrome` and `engines`);
-# else nothing, and the run says once that it skipped them. Where browsers are required (in CI, or
+# with no error or warning on its console as it loads) wherever the repository's browser tests run
+# in Chromium: its headless shell found and Chromium among `ROCX_ENGINES` (web/test/browser.mjs's
+# `findChrome` and `engines`); else nothing, and the run says once that it skipped them. Where browsers are required (in CI, or
 # with `ROCX_BROWSERS=required`), a missing Chromium fails the recipe instead, as it fails their tests.
 story_browser := `node --input-type=module -e 'const driver = await import(process.cwd() + "/web/test/browser.mjs"); if (driver.engines().includes("chromium") && driver.findChrome()) console.log("--browser");'`
 

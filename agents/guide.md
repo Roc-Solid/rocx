@@ -58,8 +58,9 @@ rocx changes. Write the app's own notes outside that block.
   hand what it still names, with the message's new form; never bring a removed API back.
 - `rocx test`: the app's `expect`s, then its tests that do things (`Test.define`: requests, the
   database) and its components' stories, each asked for as a page, in its own server.
-  `rocx test --browser` opens each story's page in Chromium's headless shell too: it must hydrate
-  strictly, with nothing on the console or `rocx:error` (it needs Chromium: `$CHROME`, or
+  `rocx test --browser` opens each story's page in Chromium's headless shell too: as it loads and
+  hydrates, and for two frames after, it must hydrate strictly, with no error or warning on the
+  console and nothing on `rocx:error` (it needs Chromium: `$CHROME`, or
   `npx playwright install --only-shell chromium`). Browser tests that click and type use
   packages/testing from Node; a browser test is written once and runs in Chromium and in Gecko
   (`eachEngine`).
@@ -295,10 +296,13 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   `Test.send!(who, Api.x({}), arg)` do it as a browser named `who`, keeping its cookies (sign in
   once, then act as that person).
 - A component's `<story>` is a test: `rocx test` asks the server for each story's page, and one
-  that crashes or fails as it renders fails the run. To check what a story shows, give it a `test`,
-  a function over the story's HTML with `expect`s in it: `<story name="Signed in" test={|page| {
-  expect Dom.parse(page).contains(Named("button", "Sign out")) }}>`. It is given the story's own
-  part of the page, without the app's layout around it. This is the way to test a component with
+  that crashes or fails as it renders fails the run, as does one whose part isn't on the page (a
+  read in it refused, so the app's error page shows instead). To show a "not found" state, render
+  the component that shows it (with `<HttpStatusCode code={404} />`), not a read that fails. To
+  check what a story shows, give it a `test`, a function over the story's HTML with `expect`s in
+  it: `<story name="Signed in" test={|page| { expect Dom.parse(page).contains(Named("button",
+  "Sign out")) }}>`. It is given the story's own part of the page, without the app's layout
+  around it: test what the story shows, not the layout. This is the way to test a component with
   signals, which `Html.to_str` can't render. `rocx test --browser` checks each story's page
   hydrates in Chromium too.
 - Inside a test, check with inline `expect`s. Their conditions are pure and can't use `?`: bind

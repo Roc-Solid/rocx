@@ -427,9 +427,11 @@ test("stories: rocx generate --dev writes the catalog, the routes and stories/; 
 	}
 });
 
-// An app of five stories, in a layout of its own: one that passes, one whose test has a false
-// expect, one that crashes as the server renders it, one a script changes before the browser
-// hydrates it, and one that warns on the console.
+// An app of stories in a layout of its own: one that passes, one whose test has a false expect,
+// one that crashes as the server renders it, one a script changes before the browser hydrates it,
+// one that warns on the console; one whose read is refused with a 404, so the app's error page
+// shows in its place; one that crashes once it is on a page, in a browser alone; and one whose
+// script never ends, then one after it.
 const STORY_TESTS = {
 	"main.roc": 'app [program] { pf: platform "../../../server/platform/main.roc" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n',
 	"routes/+page.rocx": "import pf.Html\n\nview! = |_| <main>Home</main>\n",
@@ -476,6 +478,66 @@ const STORY_TESTS = {
 		"}",
 		"",
 	].join("\n"),
+	"routes/api/note/+server.roc": [
+		"import pf.Server",
+		"import pf.Endpoint",
+		"",
+		"## GET /api/note, for JSON: there never is one.",
+		"get! : { request : Server.Request, params : {}, context : {} } => Try(Str, Endpoint.Refusal)",
+		"get! = |_| Err(NotFound)",
+		"",
+	].join("\n"),
+	"components/Late.rocx": [
+		"import pf.Html",
+		"import pf.Solid",
+		"",
+		"## Crashes once it is on a page, in a browser alone: the server never runs `on_settled!`.",
+		"Late := [].{",
+		"\tview! : {} => Html",
+		"\tview! = |{}| {",
+		'\t\tSolid.on_settled!(|| { crash "only in a browser" })',
+		"\t\t<p>Shown</p>",
+		"\t}",
+		"",
+		'\t<story name="Crashes in a browser">',
+		"\t\t<Late />",
+		"\t</story>",
+		"}",
+		"",
+	].join("\n"),
+	"components/Note.rocx": [
+		"import pf.Html",
+		"import ../Generated/Api",
+		"",
+		"## A note, read from its endpoint, which refuses it: the app's error page, 404, in its place.",
+		"Note := [].{",
+		"\tview! : {} => Html",
+		'\tview! = |{}| <p class="note">{Api.get_note({}).read!()}</p>',
+		"",
+		'\t<story name="Not there">',
+		"\t\t<Note />",
+		"\t</story>",
+		"}",
+		"",
+	].join("\n"),
+	"components/Spin.rocx": [
+		"import pf.Html",
+		"",
+		"Spin := [].{",
+		"\tview : {} -> Html",
+		"\tview = |{}| <p>Spins</p>",
+		"",
+		'\t<story name="Hangs">',
+		"\t\t<Spin />",
+		"\t\t<script>while (1);</script>",
+		"\t</story>",
+		"",
+		'\t<story name="After it">',
+		"\t\t<Spin />",
+		"\t</story>",
+		"}",
+		"",
+	].join("\n"),
 };
 
 describe("stories are tests (D-224)", () => {
@@ -490,22 +552,26 @@ describe("stories are tests (D-224)", () => {
 	});
 	after(() => rmSync(dir, { recursive: true, force: true }));
 
-	test("rocx test asks its server for each story's page and gives its test the story's part alone (D-258); one that crashes fails, and so does one whose test has a false expect, said at its line", () => {
+	test("rocx test asks its server for each story's page and gives its test the story's part alone (D-258); one that crashes fails, one whose part isn't on its page fails, and so does one whose test has a false expect, said at its line", () => {
 		const ran = spawnSync(rocxBinary(), ["test", dir], { encoding: "utf8" });
 		const said = ran.stdout + ran.stderr;
 		assert.equal(ran.status, 1, said);
 		assert.match(said, /^  ✓ Badge's story Plain \(components\/Badge\.rocx:8\) /m, said);
 		assert.match(said, /^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      expect failed at Badge\.roc:14:3: page\.contains\("Old"\)\n  ✗ /m, "the false one alone, at its line in the .rocx file: the layout's bar isn't in the story's part");
-		assert.match(said, /^  ✗ Badge's story Crashes \(components\/Badge\.rocx:20\) [^\n]*\n      returned Err: NotShown\(\{ said: "[^"\n]*no label[^"\n]*", status: 500 \}\)$/m, said);
+		assert.match(said, /^  ✗ Badge's story Crashes \(components\/Badge\.rocx:20\) [^\n]*\n      its page failed as the server rendered it \(500\): [^\n]*no label[^\n]*$/m, said);
 		assert.match(said, /^  ✓ Badge's story Changed by a script \(components\/Badge\.rocx:24\) /m, "the server's render alone: no browser hydrates it");
 		assert.match(said, /^  ✓ Badge's story Warns \(components\/Badge\.rocx:29\) /m, said);
+		assert.match(said, /^  ✗ Note's story Not there \(components\/Note\.rocx:9\) [^\n]*\n      it isn't on its page \(404\): something in it failed, and a boundary around it shows in its place: [^\n]*$/m, "a read refused with a 404: the app's error page in its place");
+		assert.match(said, /^  ✓ Late's story Crashes in a browser \(components\/Late\.rocx:12\) /m, "the server never runs on_settled!");
+		assert.match(said, /^  ✓ Spin's story Hangs \(components\/Spin\.rocx:7\) /m, "the server runs no script");
+		assert.match(said, /^  ✓ Spin's story After it \(components\/Spin\.rocx:12\) /m, said);
 		assert.doesNotMatch(said, /Chromium/, "no browser without --browser");
-		assert.match(said, /^3 passed, 2 failed$/m);
+		assert.match(said, /^6 passed, 3 failed$/m);
 	});
 
 	// packages/headless drives Chromium alone; where there is none, this skips (fails, in CI).
 	const chrome = findChrome();
-	test("with --browser, each story's page whose test passed is opened in Chromium too: it hydrates strictly, and nothing reaches the console", { skip: !chrome && "no Chromium" }, () => {
+	test("with --browser, each story's page whose test passed is opened in Chromium too: it hydrates strictly, nothing comes to the console as an error or a warning, nothing reaches rocx:error, and a page that stops answering fails in 10 s, the next in a new tab", { skip: !chrome && "no Chromium" }, () => {
 		const ran = spawnSync(rocxBinary(), ["test", dir, "--browser"], { encoding: "utf8", env: { ...process.env, CHROME: chrome } });
 		const said = ran.stdout + ran.stderr;
 		assert.equal(ran.status, 1, said);
@@ -514,7 +580,17 @@ describe("stories are tests (D-224)", () => {
 		assert.match(said, /^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      expect failed at Badge\.roc:14:3: page\.contains\("Old"\)\n  ✗ /m, "failed in the server: not opened");
 		assert.match(said, /^  ✗ Badge's story Changed by a script \(components\/Badge\.rocx:24\) [^\n]*\n      in Chromium: threw Error: rocx: the page isn't what the app renders \([^\n]*\)\n  ✗ /m, said);
 		assert.match(said, /^  ✗ Badge's story Warns \(components\/Badge\.rocx:29\) [^\n]*\n      in Chromium: logged a warning: careful 2$/m, said);
-		assert.match(said, /^1 passed, 4 failed$/m);
+		assert.match(said, /^  ✗ Note's story Not there \(components\/Note\.rocx:9\) [^\n]*\n      it isn't on its page \(404\)/m, "failed in the server: not opened");
+		assert.match(said, /^  ✗ Late's story Crashes in a browser \(components\/Late\.rocx:12\) [^\n]*(?:\n      [^\n]*)*\n      in Chromium: rocx:error \(crash\): [^\n]*only in a browser/m, "what the engine says of a crash reaches rocx:error");
+		// A page whose script never ends fails in the time a page has, and the story after it is
+		// opened in a new tab, which answers.
+		const hung = /^  ✗ Spin's story Hangs \(components\/Spin\.rocx:7\) (\d+)\.\d s\n      in Chromium: the page stopped answering: nothing in 10 s$/m.exec(said);
+		assert.ok(hung, said);
+		assert.ok(Number(hung[1]) < 20, `the hung story took ${hung[1]} s`);
+		const after = /^  ✓ Spin's story After it \(components\/Spin\.rocx:12\) (\d+)\.\d s$/m.exec(said);
+		assert.ok(after, said);
+		assert.ok(Number(after[1]) < 5, `the story after it took ${after[1]} s`);
+		assert.match(said, /^2 passed, 7 failed$/m);
 	});
 
 	test("with --browser and no Chromium, rocx test says how to get one and runs nothing", () => {

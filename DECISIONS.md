@@ -7621,7 +7621,8 @@ updated. The partial index and the upsert on it are untried on Turso.
 ## D-128 Chromium driven from Roc: the CLI platform's WebSocket, packages/headless, `rocx render`
 
 **Status.** Changed by D-258 (2026-12-10: `Tab.console!`, what a page threw and logged, in place
-of `Tab.errors!`; `rocx test --browser` opens an app's stories with it).
+of `Tab.errors!`; `Tab.with_timeout`, and a page that stops answering said so; `rocx test
+--browser` opens an app's stories with it).
 
 On the maintainer's ask: could e2e tests be Roc, and why not move the browser driver to Roc too, as
 a package; first user, the video renderer. A spike that replaces packages/video's `render.mjs`.
@@ -14644,8 +14645,8 @@ given back is a 304 with no body, another's the file, and the stylesheet named b
 ## D-224 A story is a test: its page asked for, and what it says the page has
 
 **Status.** Changed by D-258 (2026-12-10: a story's `test` is given its own part of the page,
-between comments the server writes around it; `rocx test --browser` opens each story's page in
-Chromium too).
+between comments the server writes around it, and a story whose part isn't on its page fails, a 404
+too; `rocx test --browser` opens each story's page in Chromium too).
 
 Asked for by the maintainer: `expect`s in stories, so a story doubles as a test; the server's
 render first, as it makes for fast tests, and a browser's later.
@@ -17870,18 +17871,31 @@ anywhere has it with rocx alone.
   engine builds `{"t":"story","c":[…]}` as a range labelled `story` (engine/src/engine.rs), which
   the server writes and the browser claims as any range's (`web/engine.js`'s `RANGES` has it); a
   phone passes over comments, as ever. `Test.story` gives the story's `test` what is between the
-  comments (`Test.story_part`), and fails a page that has none (`NoPart`: a boundary around the
-  story showed its fallback instead).
+  comments (`Test.story_part`, up to the first that closes them: the page's data after them may
+  hold the same text).
+- **A story whose part isn't on its page fails.** Something in it failed (a read refused with a
+  404, say) and a boundary around it, the app's error page, say, shows in its place. Under D-224
+  such a story passed as a 404, its `test` given the error page; now a 404 passes only when the
+  story sets it in its own part (`<HttpStatusCode code={404} />`, as a "not found" component
+  does). Each way a story fails is said in words (`its page failed as the server rendered it
+  (500): …`, `it isn't on its page (404): …`); a test's `Err` is `returned Err: …`, which the
+  server writes now, not rocx.
 - **The browser.** With `--browser`, rocx looks for Chromium first (`Chrome.find!`: `$CHROME`,
   else the newest headless shell Playwright keeps); with none it says how to get one and runs
   nothing (exit 2), rather than pass with nothing opened. `GET /__rocx/test` lists each story's
   page beside its name. Once a story's test has passed in the server, its page is opened in one tab
   of a Chromium rocx starts: the tab asks for strict hydration (`window.rocxStrict`: a page that
   isn't what the browser renders throws, D-112), notes `rocx:ready` and each `rocx:error` (D-221),
-  waits up to 10 s for hydrating to end, and two frames after it, for the effects it held. The
-  story fails on what the page threw, an error or a warning it logged (how the engine and the
-  packages say what went wrong), each `rocx:error`, and a page that didn't hydrate; a `log`, an
-  `info` or a `debug` line is the app's own and passes.
+  gives the page 10 s to load and 10 s to hydrate, and two frames after it, for the effects it
+  held. The story fails on what the page threw, an error or a warning it logged (how the engine
+  and the packages say what went wrong), each `rocx:error`, and a page that didn't hydrate, as it
+  loaded and hydrated and in those two frames; what it says later isn't seen. A `log`, an `info`
+  or a `debug` line is the app's own and passes.
+- **A page that stops answering.** Each of the tab's calls has 10 s (`Tab.with_timeout`), and
+  `Tab.goto!` and `Tab.wait!` keep to their own time even when the page doesn't answer: a page
+  whose script never ends fails in 10 s, `the page stopped answering`, not a minute later. After
+  any problem the tab is closed and a new one opened, so a page still busy, or still saying
+  something, never reaches the next story.
 - **packages/headless reads the console.** `Tab.console!` in place of `Tab.errors!`: what the page
   threw and logged, from the one queue of the tab's events. Two readers of that queue, one for
   each, would each drop the other's.
@@ -17904,40 +17918,52 @@ Each story's page in Chromium too (…/chrome-headless-shell)
       in Chromium: threw Error: rocx: the page isn't what the app renders (expected <p>, found text in body)
   ✗ Badge's story Warns (components/Badge.rocx:29) 0.1 s
       in Chromium: logged a warning: careful 2
+  ✗ Note's story Not there (components/Note.rocx:9) 0.0 s
+      it isn't on its page (404): something in it failed, and a boundary around it shows in its place: Acme Acme bar 404 GET /api/note: 404: Not found
+  ✗ Spin's story Hangs (components/Spin.rocx:7) 10.0 s
+      in Chromium: the page stopped answering: nothing in 10 s
+  ✓ Spin's story After it (components/Spin.rocx:12) 0.1 s
 ```
 
 - `Html.story : List(Html) -> Html`, which rocx writes; nothing else does.
 - `Test.Defined` gains `page : [Story(Str), None]`; `Test.story_part : Str -> Try(Str, [NoPart])`.
 - packages/headless: `Tab.console! : Tab => List(Tab.Said)`, `Said : [Threw(Str), Logged(Level,
   Str)]`, `Level : [Error, Warning, Info, Log, Debug]`; `Tab.errors!` is gone (`rocx render`
-  keeps the thrown ones).
+  keeps the thrown ones). `Tab.with_timeout : Tab, U64 -> Tab`: each call fails when nothing
+  answers it in that time (a minute until set), saying the page stopped answering.
 
 **Measured.** The docs site's 86 stories: `rocx test site` 3.9 s, with `--browser` 7.4 s, its
 Chromium started once (a busy laptop, the builds done).
 
 **Costs.** A story's page has two comments more, `Html` a variant more that only rocx writes, and
 the engine a range kind more. A story's `test` that read its layout's text no longer sees it (none
-in this repository did). Chromium alone: packages/headless speaks no WebDriver BiDi, so Gecko
-hydrating a story is checked by the Node tests only (by hand for this change: the story's comments
-hydrate strictly in both). A `test` still checks the server's HTML, never the live page, and
-nothing clicks.
+in this repository did), and a story whose read is refused, which passed as a 404, fails (none in
+this repository was). A story that goes wrong in Chromium costs a new tab (tens of milliseconds).
+Chromium alone: packages/headless speaks no WebDriver BiDi, so Gecko hydrating a story is checked by
+the Node tests only (by hand for this change: the story's comments hydrate strictly in both). A
+`test` still checks the server's HTML, never the live page, and nothing clicks.
 
 **Not in it.** A story's `test` run over the live page's part too (rocx would read it after
 hydrating and send it to the server's test: cheap, but it checks little that strict hydration
 hasn't, until something clicks), clicks in a story, and Gecko: packages/headless's PROPOSALS.md,
-4 and 1, and TODO.md.
+4 and 1, and TODO.md. What a page says after its two frames, and what only the browser's own log
+has (`Log.entryAdded`: an image that didn't load), aren't watched: TODO.md.
 
-**Reversible:** yes. `Html.story` and the engine's range go, the flag and StoryPages.roc go, and
-`Tab.errors!` comes back.
+**Reversible:** yes. `Html.story` and the engine's range go, the flag and StoryPages.roc go,
+`Tab.errors!` comes back and `Tab.with_timeout` goes.
 
-**Tests.** The engine's (`engine/src/tests/hydration.rs`: a story's part between comments the server
-writes, claimed node for node, live after; `holes.rs`: built so in a browser and on a phone).
-test/e2e.test.mjs: a story's page as the server writes it. test/stories.test.mjs: Root's code; `rocx
-test` on an app of five stories in a layout of its own (one passes, one's `test` sees the story
-without the layout's bar and has a false `expect`, one crashes, one a script changes before
-hydrating, one warns), without `--browser` (three pass) and with it (one passes, the changed one and
-the warning one fail in Chromium), and `--browser` with no Chromium. server/platform/Test.roc's
-expects (a story's part, the list's JSON); rocx-cli/StoryPages.roc's (what fails a story);
-packages/headless's checks (`console!`: a warning, a log, a throw, then nothing). `rocx test site
---browser` (86 stories) and packages/video's example's three. Gecko by hand: the scratch app's
-stories through packages/testing's driver, the same in both engines.
+**Tests.** The engine's (`engine/src/tests/hydration.rs`: a story's part between comments the
+server writes, claimed node for node, live after; `holes.rs`: built so in a browser and on a
+phone). test/e2e.test.mjs: a story's page as the server writes it. test/stories.test.mjs: Root's
+code; `rocx test` on an app of nine stories in a layout of its own (one passes, one's `test` sees
+the story without the layout's bar and has a false `expect`, one crashes, one a script changes
+before hydrating, one warns, one's read is refused with a 404, one crashes once it is on a page in
+a browser alone, one's script never ends, then one after it), without `--browser` (six pass) and
+with it (two pass: the changed one, the warning one, the browser's crash, said on `rocx:error`
+too, and the hung one in 10 s fail in Chromium, and the one after it passes in a new tab), and
+`--browser` with no Chromium. server/platform/Test.roc's expects (a story's part, the first close,
+what a failed page says, the list's JSON); rocx-cli/StoryPages.roc's (what fails a story);
+packages/headless's checks (`console!`: a warning, a log, a throw, then nothing) and expects (how
+a page that stopped answering is said). `rocx test site --browser` (86 stories) and
+packages/video's example's three. Gecko by hand: the scratch app's stories through
+packages/testing's driver, the same in both engines.
