@@ -87,7 +87,9 @@ view! = |_|
 			<p>
 				<code>Db.one!</code> reads one row. It is <code>NotFound</code> when there is none (an endpoint
 				answers 404), and the first in the statement's order when there are several, so say which you mean
-				(<code>order by … limit 1</code>). From the tasks example:
+				(<code>order by … limit 1</code>). A function that runs queries answers <code>Db.Problem</code>,
+				all a query can fail with: <code>NotFound</code>, <code>DbErr</code> or <code>BadRow</code>. From the
+				tasks example:
 			</p>
 			<Code title={"${Sources.platform_query.file}, in part"} source={Sources.platform_query.rocx} numbers={Bool.False} />
 			<p>

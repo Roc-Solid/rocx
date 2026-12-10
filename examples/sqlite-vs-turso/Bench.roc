@@ -561,7 +561,7 @@ order_scans! = |count, orders| {
 	var $i = 0
 	while $i < count {
 		$i = $i + 1
-		found : Try({ n : I64, total : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+		found : Try({ n : I64, total : I64 }, Db.Problem)
 		found = Db.one!(Db.unchecked("select count(*) as n, sum(amount) as total from orders"), [])
 		row = said(found).map_err(|why| "scan-orders: ${why}")?
 		if row.n != orders {

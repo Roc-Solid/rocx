@@ -92,6 +92,17 @@ Db := [].{
 		}
 	}
 
+	## What a query can fail with, all told: `one!`'s `NotFound` (no row), the database's error
+	## (`DbErr`), or a row that doesn't fit its record (`BadRow`). A store's functions, which run
+	## queries for an app's endpoints, answer it (D-250), and an endpoint `?`s them: `NotFound` is a
+	## 404, `DbErr` and `BadRow` a 500.
+	##
+	## ```roc
+	## task! : I64 => Try({ title : Str, done : Bool }, Db.Problem)
+	## task! = |id| Db.one!("select title, done from tasks where id = $1", [Int(id)])
+	## ```
+	Problem : [NotFound, DbErr(Str), BadRow(Str)]
+
 	## A parameter. A `Dec` is a decimal (D-207): Postgres reads it, exactly, as the type its place
 	## wants (`numeric`, `real`, `double precision`); SQLite is given it as a `real`, the nearest
 	## double to it, which reads back as the same `Dec` when it has 15 digits or fewer.

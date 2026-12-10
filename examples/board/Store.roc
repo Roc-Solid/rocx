@@ -16,21 +16,18 @@ import Rank
 ## (`Time.now_millis!`).
 Store := [].{
 
-	## What a query can fail with: no such row, or the database's own error.
-	Problem : [NotFound, DbErr(Str), BadRow(Str)]
-
 	## A card's title and its column's name: what the news says moved.
 	Named : { title : Str, column : Str }
 
 	# ---- People ----
 
 	## Someone, by id (a session's user, which the middleware reads).
-	person! : Str => Try(Board.Person, Store.Problem)
+	person! : Str => Try(Board.Person, Db.Problem)
 	person! = |id|
 		if I64.from_str(id).is_err() {
 			Err(NotFound)
 		} else {
-			found : Try(Board.Person, Store.Problem)
+			found : Try(Board.Person, Db.Problem)
 			found = Db.one!("select cast(id as text) as id, name, color from people where id = $1", [Text(id)])
 			found
 		}
@@ -41,7 +38,7 @@ Store := [].{
 
 	## Joins as `name`, with `color`: someone new, or the one already called that (whatever its
 	## case), whose colour becomes `color`. No passwords: picking a name is being them.
-	join! : Str, Str => Try(Board.Person, Store.Problem)
+	join! : Str, Str => Try(Board.Person, Db.Problem)
 	join! = |name, color| {
 		Db.one!(
 			"insert into people (name, color) values ($1, $2) on conflict (lower(name)) do update set color = excluded.color returning cast(id as text) as id, name, color",
@@ -79,7 +76,7 @@ Store := [].{
 		)
 
 	## A whole board, but who is asking and who is editing what: those aren't the database's to say.
-	board! : Str => Try({ slug : Str, name : Str, today : Str, columns : List(Board.Column), cards : List(Board.Card), people : List(Board.Person) }, Store.Problem)
+	board! : Str => Try({ slug : Str, name : Str, today : Str, columns : List(Board.Column), cards : List(Board.Card), people : List(Board.Person) }, Db.Problem)
 	board! = |slug| {
 		board : { id : Str, name : Str, today : Str }
 		board = Db.one!("select cast(id as text) as id, name, date('now') as today from boards where slug = $1", [Text(slug)])?
@@ -125,7 +122,7 @@ Store := [].{
 	# ---- Columns ----
 
 	## A new column called `name`, after the board's last.
-	add_column! : Str, Str => Try({}, Store.Problem)
+	add_column! : Str, Str => Try({}, Db.Problem)
 	add_column! = |slug, name|
 		Db.transaction!(
 			|| {
@@ -148,7 +145,7 @@ Store := [].{
 
 	## Column `column` of the board, called `name` now. Its old name, for the news: read, then
 	## written, in one transaction (SQLite's `returning` has the new row only).
-	rename_column! : Str, Str, Str => Try(Str, Store.Problem)
+	rename_column! : Str, Str, Str => Try(Str, Db.Problem)
 	rename_column! = |slug, column, name|
 		Db.transaction!(
 			|| {
@@ -162,7 +159,7 @@ Store := [].{
 	# ---- Cards ----
 
 	## A new card called `title` at the end of column `column`.
-	add_card! : Str, Str, Str => Try(Str, Store.Problem)
+	add_card! : Str, Str, Str => Try(Str, Db.Problem)
 	add_card! = |slug, column, title| {
 		if I64.from_str(column).is_err() {
 			Err(NotFound)
@@ -184,7 +181,7 @@ Store := [].{
 	## Moves a card (`Board.Move`): its new rank is worked out here, in a transaction that holds the
 	## column it goes to, so two cards dropped into one gap at once each get a rank of their own.
 	## The card's title and its new column's name, for the news.
-	move! : Str, Board.Move => Try(Store.Named, Store.Problem)
+	move! : Str, Board.Move => Try(Store.Named, Db.Problem)
 	move! = |slug, move|
 		match (I64.from_str(move.card), I64.from_str(move.column)) {
 			(Ok(id), Ok(_)) =>
@@ -201,12 +198,12 @@ Store := [].{
 		}
 
 	## A card of the board's, by id: its title, whether it is archived.
-	card! : Str, I64 => Try({ id : Str, title : Str, archived : Bool }, Store.Problem)
+	card! : Str, I64 => Try({ id : Str, title : Str, archived : Bool }, Db.Problem)
 	card! = |slug, card| Db.one!("select cast(id as text) as id, title, archived from cards where id = $2 and board_id = (select id from boards where slug = $1)", [Text(slug), Int(card)])
 
 	## What a card says, written: its title, description, assignee (`""`: no one) and due date
 	## (`""`: none).
-	save_card! : Str, I64, { title : Str, description : Str, assignee : Str, due : Str } => Try({}, Store.Problem)
+	save_card! : Str, I64, { title : Str, description : Str, assignee : Str, due : Str } => Try({}, Db.Problem)
 	save_card! = |slug, card, fields| {
 		changed = Db.run!(
 			"update cards set title = $3, description = $4, assignee_id = nullif($5, ''), due = nullif($6, ''), updated_at = $7 where id = $2 and board_id = (select id from boards where slug = $1)",
@@ -217,7 +214,7 @@ Store := [].{
 
 	## The card with label `label`, or without it (`on`): its labels are a JSON list, added to at its
 	## end, or kept but for `label`, in their order.
-	set_label! : Str, I64, Str, Bool => Try({}, Store.Problem)
+	set_label! : Str, I64, Str, Bool => Try({}, Db.Problem)
 	set_label! = |slug, card, label, on| {
 		changed = Db.run!(
 			"update cards set labels = case when $4 then (case when exists (select 1 from json_each(labels) where value = $3) then labels else json_insert(labels, '$[#]', $3) end) else (select json_group_array(value order by key) from json_each(labels) where value <> $3) end, updated_at = $5 where id = $2 and board_id = (select id from boards where slug = $1)",
@@ -227,7 +224,7 @@ Store := [].{
 	}
 
 	## The card archived (off the board, kept, with its place), or back.
-	set_archived! : Str, I64, Bool => Try({}, Store.Problem)
+	set_archived! : Str, I64, Bool => Try({}, Db.Problem)
 	set_archived! = |slug, card, archived| {
 		changed = Db.run!(
 			"update cards set archived = $3, updated_at = $4 where id = $2 and board_id = (select id from boards where slug = $1)",
@@ -237,7 +234,7 @@ Store := [].{
 	}
 
 	## The card gone for good, its checklist with it.
-	delete_card! : Str, I64 => Try({}, Store.Problem)
+	delete_card! : Str, I64 => Try({}, Db.Problem)
 	delete_card! = |slug, card| {
 		changed = Db.run!("delete from cards where id = $2 and board_id = (select id from boards where slug = $1)", [Text(slug), Int(card)])?
 		if (changed == 0) Err(NotFound) else Ok({})
@@ -246,7 +243,7 @@ Store := [].{
 	# ---- Checklists ----
 
 	## A new line at the end of the card's checklist.
-	add_item! : Str, I64, Str => Try({}, Store.Problem)
+	add_item! : Str, I64, Str => Try({}, Db.Problem)
 	add_item! = |slug, card, text| {
 		_ = Store.card!(slug, card)?
 		_ = Db.run!("insert into checklist_items (card_id, text) values ($1, $2)", [Int(card), Text(text)])?
@@ -254,7 +251,7 @@ Store := [].{
 	}
 
 	## A line of the card's checklist ticked, or not.
-	tick_item! : Str, I64, Str, Bool => Try({}, Store.Problem)
+	tick_item! : Str, I64, Str, Bool => Try({}, Db.Problem)
 	tick_item! = |slug, card, item, done| {
 		_ = Store.card!(slug, card)?
 		if I64.from_str(item).is_err() {
@@ -266,7 +263,7 @@ Store := [].{
 	}
 
 	## A line of the card's checklist gone.
-	delete_item! : Str, I64, Str => Try({}, Store.Problem)
+	delete_item! : Str, I64, Str => Try({}, Db.Problem)
 	delete_item! = |slug, card, item| {
 		_ = Store.card!(slug, card)?
 		if I64.from_str(item).is_err() {
@@ -281,7 +278,7 @@ Store := [].{
 
 	## Column `column` of the board, read in a transaction, which holds the write lock from its start:
 	## the moves and new cards into it take turns. Its board's id and its name.
-	lock_column! : Str, Str => Try({ board : Str, name : Str }, Store.Problem)
+	lock_column! : Str, Str => Try({ board : Str, name : Str }, Db.Problem)
 	lock_column! = |slug, column| {
 		Db.one!(
 			"select cast(c.board_id as text) as board, c.name from columns c join boards b on b.id = c.board_id where b.slug = $1 and c.id = $2",

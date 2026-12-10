@@ -12,9 +12,6 @@ Store := [].{
 	## `Db.Nullable`: `Null`, or `Some(value)`.
 	Row : { id : I64, title : Str, notes : Str, due : Db.Nullable(Str), assignee : Db.Nullable(Str), done : Bool }
 
-	## Why the store couldn't do something.
-	Problem : [NotFound, DbErr(Str), BadRow(Str)]
-
 	## A task as the endpoints send it: a null is `""` there, as a form posts it.
 	task_of : Row -> Tasks.Task
 	task_of = |row| {
@@ -27,7 +24,7 @@ Store := [].{
 	}
 
 	## Today, as SQLite has it (`2026-11-24`, in UTC): what a task's due day is counted from.
-	today! : () => Try(Str, Problem)
+	today! : () => Try(Str, Db.Problem)
 	today! = || {
 		row : { today : Str }
 		row = Db.one!("select date('now') as today", [])?
@@ -35,11 +32,11 @@ Store := [].{
 	}
 
 	## Everyone on the team, by name.
-	people! : () => Try(List(Tasks.Person), Problem)
+	people! : () => Try(List(Tasks.Person), Db.Problem)
 	people! = || Ok(Db.all!("select id, name from people order by name", [])?)
 
 	## Every list, oldest first, with its counts.
-	lists! : () => Try(List(Tasks.Summary), Problem)
+	lists! : () => Try(List(Tasks.Summary), Db.Problem)
 	lists! = || {
 		rows : List({ id : I64, name : Str, open : I64, done : I64 })
 		rows = Db.all!(
@@ -50,7 +47,7 @@ Store := [].{
 	}
 
 	## A new list, named `name`: its id.
-	add_list! : Str => Try(I64, Problem)
+	add_list! : Str => Try(I64, Db.Problem)
 	add_list! = |name| {
 		row : { id : I64 }
 		row = Db.one!("insert into lists (name) values ($1) returning id", [Text(name)])?
@@ -58,7 +55,7 @@ Store := [].{
 	}
 
 	## The list `id` (as its URL has it, a number: D-092): its name.
-	list! : I64 => Try({ id : I64, name : Str }, Problem)
+	list! : I64 => Try({ id : I64, name : Str }, Db.Problem)
 	list! = |id| {
 		row : { name : Str }
 		row = Db.one!("select name from lists where id = $1", [Int(id)])?
@@ -66,7 +63,7 @@ Store := [].{
 	}
 
 	## The list's tasks, in their order.
-	tasks! : I64 => Try(List(Tasks.Task), Problem)
+	tasks! : I64 => Try(List(Tasks.Task), Db.Problem)
 	tasks! = |list| {
 		rows : List(Row)
 		rows = Db.all!("select id, title, notes, due, assignee, done from tasks where list_id = $1 order by position, id", [Int(list)])?
@@ -74,7 +71,7 @@ Store := [].{
 	}
 
 	## The task `id`, and the list it is on.
-	task! : I64 => Try({ task : Tasks.Task, list : { id : I64, name : Str } }, Problem)
+	task! : I64 => Try({ task : Tasks.Task, list : { id : I64, name : Str } }, Db.Problem)
 	task! = |id| {
 		row : { id : I64, title : Str, notes : Str, due : Db.Nullable(Str), assignee : Db.Nullable(Str), done : Bool, list_id : I64, list_name : Str }
 		row = Db.one!(
@@ -85,7 +82,7 @@ Store := [].{
 	}
 
 	## A new task, last on its list: its id.
-	add! : I64, { title : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]) } => Try(I64, Problem)
+	add! : I64, { title : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]) } => Try(I64, Db.Problem)
 	add! = |list, { title, due, assignee }| {
 		row : { id : I64 }
 		row = Db.one!(
@@ -96,7 +93,7 @@ Store := [].{
 	}
 
 	## The task `id`, changed as its page's form says.
-	save! : I64, { title : Str, notes : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]), done : Bool } => Try({}, Problem)
+	save! : I64, { title : Str, notes : Str, due : Try(Date, [Missing]), assignee : Try(Str, [Missing]), done : Bool } => Try({}, Db.Problem)
 	save! = |id, { title, notes, due, assignee, done }| {
 		changed = Db.run!(
 			"update tasks set title = $2, notes = $3, due = $4, assignee = $5, done = $6 where id = $1",
@@ -106,7 +103,7 @@ Store := [].{
 	}
 
 	## The task `id` done, or open again.
-	toggle! : I64, Bool => Try({}, Problem)
+	toggle! : I64, Bool => Try({}, Db.Problem)
 	toggle! = |id, done| {
 		changed = Db.run!("update tasks set done = $2 where id = $1", [Int(id), Bool(done)])?
 		if (changed == 0) Err(NotFound) else Ok({})
@@ -114,7 +111,7 @@ Store := [].{
 
 	## The task `id` gone, and the list it was on (to go back to; 0 when it was gone already). Gone
 	## already is no problem: a delete sent twice deletes once.
-	remove! : I64 => Try(I64, Problem)
+	remove! : I64 => Try(I64, Db.Problem)
 	remove! = |id| {
 		gone : [Found({ list_id : I64 }), Missing]
 		gone = Db.maybe!("delete from tasks where id = $1 returning list_id", [Int(id)])?
@@ -128,7 +125,7 @@ Store := [].{
 	## `Tasks.moved` the page applied while the move was on its way, then each task's position
 	## written as its place in that order. In a transaction, so two moves at once take turns (on
 	## SQLite it holds the write lock from its start).
-	move! : Tasks.Move => Try({}, Problem)
+	move! : Tasks.Move => Try({}, Db.Problem)
 	move! = |move|
 		Db.transaction!(
 			|| {
@@ -146,7 +143,7 @@ Store := [].{
 		)
 
 	## Whether `id` is someone on the team.
-	is_person! : Str => Try(Bool, Problem)
+	is_person! : Str => Try(Bool, Db.Problem)
 	is_person! = |id| {
 		rows : List({ id : Str })
 		rows = Db.all!("select id from people where id = $1", [Text(id)])?

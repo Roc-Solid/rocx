@@ -15,7 +15,7 @@ Sets := [].{
 		)
 
 	## Set `id`'s title and questions, in order.
-	load! : I64 => Try({ title : Str, questions : List(Game.Question) }, [NotFound, DbErr(Str), BadRow(Str)])
+	load! : I64 => Try({ title : Str, questions : List(Game.Question) }, Db.Problem)
 	load! = |id| {
 		set : { title : Str }
 		set = Db.one!("select title from quiz_sets where id = $1", [Int(id)])?
@@ -25,7 +25,7 @@ Sets := [].{
 	}
 
 	## A new set, written in one transaction: its id.
-	create! : Draft.Made => Try(I64, [NotFound, DbErr(Str), BadRow(Str)])
+	create! : Draft.Made => Try(I64, Db.Problem)
 	create! = |made|
 		Db.transaction!(
 			|| {

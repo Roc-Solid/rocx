@@ -21,5 +21,5 @@ Seeding := [].{
 }
 
 ## How many seeded sets there are (those with a slug), and seeded questions.
-seeded! : () => Try({ sets : I64, questions : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+seeded! : () => Try({ sets : I64, questions : I64 }, Db.Problem)
 seeded! = || Db.one!("select (select count(*) from quiz_sets where slug is not null) as sets, (select count(*) from quiz_questions q join quiz_sets s on s.id = q.set_id where s.slug is not null) as questions", [])

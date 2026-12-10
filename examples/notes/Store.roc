@@ -18,14 +18,11 @@ Store := [].{
 	## Someone who signs in: their id (what packages/auth's sessions keep), and their address.
 	Person : { id : I64, email : Str }
 
-	## What a query can fail with: no such row, or the database's own error.
-	Problem : [NotFound, DbErr(Str), BadRow(Str)]
-
 	# ---- People ----
 
 	## Someone, by the id a session holds (packages/auth keeps it as text): one that isn't a number
 	## is no one.
-	person! : Str => Try(Store.Person, Store.Problem)
+	person! : Str => Try(Store.Person, Db.Problem)
 	person! = |user|
 		match I64.from_str(user) {
 			Ok(id) => Db.one!("select id, email from people where id = $1", [Int(id)])
@@ -34,7 +31,7 @@ Store := [].{
 
 	## Someone, by address: the one there is, or someone new. Signing in with a link is how anyone
 	## joins, so a new person's notebook starts with a note of welcome (`welcome`).
-	person_for! : Str => Try(Store.Person, Store.Problem)
+	person_for! : Str => Try(Store.Person, Db.Problem)
 	person_for! = |email| {
 		made : [Found(Store.Person), Missing]
 		made = Db.maybe!(
@@ -47,7 +44,7 @@ Store := [].{
 				Ok(person)
 			}
 			Missing => {
-				found : Try(Store.Person, Store.Problem)
+				found : Try(Store.Person, Db.Problem)
 				found = Db.one!("select id, email from people where lower(email) = lower($1)", [Text(email)])
 				found
 			}
@@ -58,7 +55,7 @@ Store := [].{
 
 	## Someone's notes, pinned ones first, then the latest changed: the archived ones, or the rest;
 	## with `tags`, only notes with every one of them.
-	notes! : I64, { archived : Bool, tags : List(Str) } => Try(List(Note.Summary), Store.Problem)
+	notes! : I64, { archived : Bool, tags : List(Str) } => Try(List(Note.Summary), Db.Problem)
 	notes! = |person, { archived, tags }| {
 		rows : Try(List(Listed), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
@@ -74,7 +71,7 @@ Store := [].{
 	## (`Store.matching`: `"two words"`, `or` and `-not`), the title's words weighing more than the
 	## body's (`bm25`), each snippet with the matches marked (`snippet`). Tags alone list the notes
 	## with them.
-	search! : I64, Note.Query => Try(List(Note.Summary), Store.Problem)
+	search! : I64, Note.Query => Try(List(Note.Summary), Db.Problem)
 	search! = |person, query|
 		if query.words.is_empty() {
 			Store.notes!(person, { archived: Bool.False, tags: query.tags })
@@ -134,7 +131,7 @@ Store := [].{
 	}
 
 	## Someone's tags, and how many of their notes (not archived) have each: the sidebar's.
-	tags! : I64 => Try(List(Note.Tagged), Store.Problem)
+	tags! : I64 => Try(List(Note.Tagged), Db.Problem)
 	tags! = |person| {
 		rows : Try(List(Note.Tagged), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!(
@@ -145,11 +142,11 @@ Store := [].{
 	}
 
 	## One of someone's notes, whole.
-	note! : I64, I64 => Try(Note.Full, Store.Problem)
+	note! : I64, I64 => Try(Note.Full, Db.Problem)
 	note! = |person, id| one!("select ${full} from notes where person_id = $1 and id = $2", [Int(person), Int(id)])
 
 	## A new note, and what its body reads as (`Note.plain`).
-	create! : I64, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Store.Problem)
+	create! : I64, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Db.Problem)
 	create! = |person, note|
 		one!(
 			"insert into notes (person_id, title, body, plain, tags) values ($1, $2, $3, $4, $5) returning ${full}",
@@ -157,7 +154,7 @@ Store := [].{
 		)
 
 	## A note's title, body and tags, changed, and what its body reads as.
-	update! : I64, I64, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Store.Problem)
+	update! : I64, I64, { title : Str, body : Str, tags : List(Str) } => Try(Note.Full, Db.Problem)
 	update! = |person, id, note|
 		one!(
 			"update notes set title = $3, body = $4, plain = $5, tags = $6, updated_at = $7 where person_id = $1 and id = $2 returning ${full}",
@@ -168,7 +165,7 @@ Store := [].{
 	## written in one transaction, which holds SQLite's write lock from its start, so two agents
 	## appending to one note at once take turns and each adds theirs: neither writes over the
 	## other's.
-	append! : I64, I64, Str => Try(Note.Full, Store.Problem)
+	append! : I64, I64, Str => Try(Note.Full, Db.Problem)
 	append! = |person, id, text|
 		Db.transaction!(
 			|| {
@@ -183,7 +180,7 @@ Store := [].{
 		)
 
 	## A note's tags, all of them, as given.
-	set_tags! : I64, I64, List(Str) => Try(Note.Full, Store.Problem)
+	set_tags! : I64, I64, List(Str) => Try(Note.Full, Db.Problem)
 	set_tags! = |person, id, tags|
 		one!(
 			"update notes set tags = $3, updated_at = $4 where person_id = $1 and id = $2 returning ${full}",
@@ -191,7 +188,7 @@ Store := [].{
 		)
 
 	## A note archived (out of the way, kept, still found by search), or brought back.
-	set_archived! : I64, I64, Bool => Try(Note.Full, Store.Problem)
+	set_archived! : I64, I64, Bool => Try(Note.Full, Db.Problem)
 	set_archived! = |person, id, archived|
 		one!(
 			"update notes set archived = $3, pinned = pinned and not $3, updated_at = $4 where person_id = $1 and id = $2 returning ${full}",
@@ -199,7 +196,7 @@ Store := [].{
 		)
 
 	## A note pinned to the top of the list, or let go. Its place in time doesn't change.
-	set_pinned! : I64, I64, Bool => Try(Note.Full, Store.Problem)
+	set_pinned! : I64, I64, Bool => Try(Note.Full, Db.Problem)
 	set_pinned! = |person, id, pinned|
 		one!(
 			"update notes set pinned = $3 where person_id = $1 and id = $2 and not archived returning ${full}",
@@ -207,7 +204,7 @@ Store := [].{
 		)
 
 	## A note gone for good.
-	delete! : I64, I64 => Try({}, Store.Problem)
+	delete! : I64, I64 => Try({}, Db.Problem)
 	delete! = |person, id| {
 		gone = Db.run!("delete from notes where person_id = $1 and id = $2 and archived", [Int(person), Int(id)])?
 		if (gone == 0) Err(NotFound) else Ok({})
@@ -216,7 +213,7 @@ Store := [].{
 	# ---- Personal access tokens ----
 
 	## Someone's tokens, oldest first.
-	tokens! : I64 => Try(List(Token.Listed), Store.Problem)
+	tokens! : I64 => Try(List(Token.Listed), Db.Problem)
 	tokens! = |person| {
 		rows : Try(List(Token.Listed), [DbErr(Str), BadRow(Str)])
 		rows = Db.all!("select ${token_columns} from tokens where person_id = $1 order by created_at, id", [Int(person)])
@@ -224,7 +221,7 @@ Store := [].{
 	}
 
 	## A new token, by its hash (the token itself is never kept), its hint and its name.
-	add_token! : I64, { name : Str, hash : Str, hint : Str, read_only : Bool } => Try(Token.Listed, Store.Problem)
+	add_token! : I64, { name : Str, hash : Str, hint : Str, read_only : Bool } => Try(Token.Listed, Db.Problem)
 	add_token! = |person, token| {
 		Db.one!(
 			"insert into tokens (person_id, name, hash, hint, read_only) values ($1, $2, $3, $4, $5) returning ${token_columns}",
@@ -233,7 +230,7 @@ Store := [].{
 	}
 
 	## One of someone's tokens revoked: gone, so the next request with it is refused.
-	revoke_token! : I64, I64 => Try({}, Store.Problem)
+	revoke_token! : I64, I64 => Try({}, Db.Problem)
 	revoke_token! = |person, id| {
 		gone = Db.run!("delete from tokens where person_id = $1 and id = $2", [Int(person), Int(id)])?
 		if (gone == 0) Err(NotFound) else Ok({})
@@ -241,7 +238,7 @@ Store := [].{
 
 	## Whose token has `hash`, and whether it may write; its last use noted (at most once a minute,
 	## so an agent's busy minute writes one row, not one a call).
-	bearer! : Str => Try({ person : Store.Person, token : Str, read_only : Bool }, Store.Problem)
+	bearer! : Str => Try({ person : Store.Person, token : Str, read_only : Bool }, Db.Problem)
 	bearer! = |hash| {
 		_ = Db.run!("update tokens set last_used_at = $2 where hash = $1 and (last_used_at is null or last_used_at < $2 - 60000)", [Text(hash), Int(Time.now_millis!())])?
 		row : { id : I64, email : Str, token : Str, read_only : Bool }
@@ -351,7 +348,7 @@ summary : Listed -> Note.Summary
 summary = |row| { id: row.id, title: row.title, tags: row.tags, pinned: row.pinned, archived: row.archived, updated: row.updated, snippet: Note.pieces(row.marked) }
 
 ## The one note a query returns (`Db.one!`, its row a `Note.Full`).
-one! : Str, List(Db.Value) => Try(Note.Full, Store.Problem)
+one! : Str, List(Db.Value) => Try(Note.Full, Db.Problem)
 one! = |sql, params| Db.one!(sql, params)
 
 ## The note every new notebook starts with.

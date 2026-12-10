@@ -12,7 +12,7 @@ import Uptime
 Status := [].{
 
 	## The status page.
-	overview! : () => Try(Report.Overview, Store.Problem)
+	overview! : () => Try(Report.Overview, Db.Problem)
 	overview! = || {
 		clock = Store.now!()?
 		rows = Store.rows!()?
@@ -35,7 +35,7 @@ Status := [].{
 	}
 
 	## A monitor's page: 404 for one that isn't there.
-	detail! : I64 => Try(Report.Detail, Store.Problem)
+	detail! : I64 => Try(Report.Detail, Db.Problem)
 	detail! = |id| {
 		about = Store.about!(id)?
 		overview = Status.overview!()?
@@ -77,14 +77,14 @@ Status := [].{
 	}
 
 	## An incident's page: 404 for one that isn't there.
-	incident! : I64 => Try(Report.Incident, Store.Problem)
+	incident! : I64 => Try(Report.Incident, Db.Problem)
 	incident! = |id| {
 		found = Store.incident!(id)?
 		Ok(report(found.incident, found.updates))
 	}
 
 	## The admin's page.
-	admin! : () => Try(Report.Admin, Store.Problem)
+	admin! : () => Try(Report.Admin, Db.Problem)
 	admin! = || {
 		rows = Store.admin_rows!()?
 		found = Store.incidents!(0)?

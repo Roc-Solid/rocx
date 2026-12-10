@@ -498,7 +498,9 @@ asks the catalog (D-022).
 | SQLite and Turso | each value as what it is (an integer or a real a number, text a string). A column declared `boolean` is a `Bool`; one declared `json` is its JSON. A boolean computed in a statement (`exists (…)`) is 0 or 1, an `I64`. Read a blob through `hex(…)`. |
 
 Each function's error is an open union (`[DbErr(Str), ..others]`), so one body can `?` a statement
-beside other errors (packages/jobs' `JobErr`, the app's own).
+beside other errors (packages/jobs' `JobErr`, the app's own). `Db.Problem` names all a query can
+fail with, `[NotFound, DbErr(Str), BadRow(Str)]` (D-250): an app's store functions answer it
+(`note! : I64 => Try(Note, Db.Problem)`), and an endpoint `?`s them.
 
 ### Transactions and notifications
 

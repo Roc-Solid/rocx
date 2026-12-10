@@ -19,7 +19,7 @@ Sales := [].{
 	receipt = Job.define(
 		{ name: "receipt" },
 		|_context, { sale }| {
-			found : Try({ total : I64 }, [NotFound, DbErr(Str), BadRow(Str)])
+			found : Try({ total : I64 }, Db.Problem)
 			found = Db.one!("select total from sales where id = $1", [Int(sale)])
 			match found {
 				Ok(_) => Ok({})

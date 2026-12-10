@@ -47,7 +47,7 @@ Watching := [].{
 
 	## A monitor of this app called `name`, up (it asks `/health`), opening an incident after
 	## `threshold` failures, checked only when a test queues its check. Its id.
-	watch! : Str, I64 => Try(I64, [NotFound, DbErr(Str), BadRow(Str)])
+	watch! : Str, I64 => Try(I64, Db.Problem)
 	watch! = |name, threshold| {
 		tomorrow = Time.now_millis!() + 24 * 60 * 60 * 1000
 		row : { id : I64 }

@@ -13,9 +13,6 @@ import Incident
 ## milliseconds. A boolean worked out in a statement (`exists (…)`) is 0 or 1.
 Store := [].{
 
-	## What a query can fail with: no such row, or the database's own error.
-	Problem : [NotFound, DbErr(Str), BadRow(Str)]
-
 	## A monitor, as a check needs it.
 	Monitor : { id : I64, name : Str, url : Str, method : Http.Method, expected_status : U64, timeout_ms : U64, threshold : U64, paused : Bool }
 
@@ -58,9 +55,9 @@ Store := [].{
 	}
 
 	## A monitor, as a check needs it.
-	monitor! : I64 => Try(Store.Monitor, Store.Problem)
+	monitor! : I64 => Try(Store.Monitor, Db.Problem)
 	monitor! = |id| {
-		row : Try({ id : I64, name : Str, url : Str, method : Str, expected_status : U64, timeout_ms : U64, threshold : U64, paused : Bool }, Store.Problem)
+		row : Try({ id : I64, name : Str, url : Str, method : Str, expected_status : U64, timeout_ms : U64, threshold : U64, paused : Bool }, Db.Problem)
 		row = Db.one!("select id, name, url, method, expected_status, timeout_ms, threshold, paused from monitors where id = $1", [Int(id)])
 		found = row?
 		Ok({ id: found.id, name: found.name, url: found.url, method: method_of(found.method), expected_status: found.expected_status, timeout_ms: found.timeout_ms, threshold: found.threshold, paused: found.paused })
@@ -160,7 +157,7 @@ Store := [].{
 	# ---- The status page ----
 
 	## The days since the epoch today (UTC), and the moment now.
-	now! : () => Try({ today : U64, now : Str }, Store.Problem)
+	now! : () => Try({ today : U64, now : Str }, Db.Problem)
 	now! = || Db.one!("select $1 / ${day_ms.to_str()} as today, ${iso("$1")} as now", [Int(Time.now_millis!())])
 
 	## Every monitor, by group and then as they were added, with its last check and whether it has
@@ -220,7 +217,7 @@ Store := [].{
 	}
 
 	## One incident, with its updates, newest first.
-	incident! : I64 => Try({ incident : Store.IncidentRow, updates : List(Store.UpdateRow) }, Store.Problem)
+	incident! : I64 => Try({ incident : Store.IncidentRow, updates : List(Store.UpdateRow) }, Db.Problem)
 	incident! = |id| {
 		incident : Store.IncidentRow
 		incident = Db.one!("${incident_columns} where i.id = $1", [Int(id), Int(Time.now_millis!())])?
@@ -232,7 +229,7 @@ Store := [].{
 	# ---- A monitor's page ----
 
 	## A monitor as its public page shows it: no URL, which may be an address inside the company.
-	about! : I64 => Try({ id : I64, name : Str, group_name : Str, interval_s : U64, expected_status : U64, threshold : U64 }, Store.Problem)
+	about! : I64 => Try({ id : I64, name : Str, group_name : Str, interval_s : U64, expected_status : U64, threshold : U64 }, Db.Problem)
 	about! = |id| Db.one!("select id, name, group_name, interval_s, expected_status, threshold from monitors where id = $1", [Int(id)])
 
 	## A monitor's average latency of passing checks, half an hour at a time over the last 24 hours
@@ -266,7 +263,7 @@ Store := [].{
 	}
 
 	## Unsubscribes the subscriber whose link has `token`: their address.
-	unsubscribe! : Str => Try(Str, Store.Problem)
+	unsubscribe! : Str => Try(Str, Db.Problem)
 	unsubscribe! = |token| {
 		row : { email : Str }
 		row = Db.one!("delete from subscribers where token = $1 returning email", [Text(token)])?
@@ -278,7 +275,7 @@ Store := [].{
 	subscribers! = || Db.all!("select id, email, token from subscribers order by id", [])
 
 	## The subscriber with `id`, still subscribed.
-	subscriber! : I64 => Try({ email : Str, token : Str }, Store.Problem)
+	subscriber! : I64 => Try({ email : Str, token : Str }, Db.Problem)
 	subscriber! = |id| Db.one!("select email, token from subscribers where id = $1", [Int(id)])
 
 	# ---- The admin's ----
@@ -295,7 +292,7 @@ Store := [].{
 	}
 
 	## How many subscribers there are.
-	subscriber_count! : () => Try(U64, Store.Problem)
+	subscriber_count! : () => Try(U64, Db.Problem)
 	subscriber_count! = || {
 		row : { count : U64 }
 		row = Db.one!("select count(*) as count from subscribers", [])?
@@ -303,7 +300,7 @@ Store := [].{
 	}
 
 	## Pauses a running monitor, or runs a paused one again (due at once): whether it is paused now.
-	toggle_pause! : I64 => Try(Bool, Store.Problem)
+	toggle_pause! : I64 => Try(Bool, Db.Problem)
 	toggle_pause! = |id| {
 		row : { paused : Bool }
 		row = Db.one!("update monitors set paused = not paused, next_check_at = $2 where id = $1 returning paused", [Int(id), Int(Time.now_millis!())])?

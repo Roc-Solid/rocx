@@ -13,14 +13,11 @@ import Plate
 ## the profile's time zone (`Time.offset!`), as SQLite knows no zones.
 Store := [].{
 
-	## Why the store couldn't do something.
-	Problem : [NotFound, DbErr(Str), BadRow(Str)]
-
 	# ---- Days ----
 
 	## Now, in the profile's time zone: seconds since the epoch as its clocks read them (a zone
 	## the zone database doesn't have is UTC). SQLite's `date($1, 'unixepoch')` is today there.
-	local_now! : () => Try(I64, Problem)
+	local_now! : () => Try(I64, Db.Problem)
 	local_now! = || {
 		profile : [Found({ timezone : Str }), Missing]
 		profile = Db.maybe!("select timezone from profile", [])?
@@ -34,7 +31,7 @@ Store := [].{
 	}
 
 	## Today, in the profile's time zone (`2026-11-22`).
-	today! : () => Try(Str, Problem)
+	today! : () => Try(Str, Db.Problem)
 	today! = || {
 		row : { today : Str }
 		row = Db.one!("select date($1, 'unixepoch') as today", [Int(Store.local_now!()?)])?
@@ -42,19 +39,19 @@ Store := [].{
 	}
 
 	## The hour it is now, in the profile's time zone (0 to 23): which meal the time suggests.
-	hour! : () => Try(U64, Problem)
+	hour! : () => Try(U64, Db.Problem)
 	hour! = || {
 		local = Store.local_now!()?
 		Ok(((local % 86_400 + 86_400) % 86_400 // 3_600).to_u64_wrap())
 	}
 
 	## The meal the time of day suggests.
-	meal_now! : () => Try(Plate.Meal, Problem)
+	meal_now! : () => Try(Plate.Meal, Db.Problem)
 	meal_now! = || Ok(Plate.meal_at(Store.hour!()?))
 
 	## The diary's day `day` (`2026-11-22`): its entries, in the order they were logged, the days
 	## either side, today, and the target. Not a day: `NotFound`.
-	day! : Str => Try(Plate.Day, Problem)
+	day! : Str => Try(Plate.Day, Db.Problem)
 	day! = |day| {
 		_ = Date.from_iso_str(day).map_err(|_| NotFound)?
 		sides : { previous : Str, next : Str }
@@ -72,7 +69,7 @@ Store := [].{
 
 	## The food `food` logged on `day` at `meal`: `count` of its portion `unit` (or grams, `g`).
 	## What that amount has is worked out here, from the food as it is now, and kept with the entry.
-	log! : { food : I64, day : Str, meal : Plate.Meal, count : Dec, unit : Str } => Try(Str, Problem)
+	log! : { food : I64, day : Str, meal : Plate.Meal, count : Dec, unit : Str } => Try(Str, Db.Problem)
 	log! = |{ food, day, meal, count, unit }| {
 		found = Store.food!(food)?
 		grams = Plate.grams_of(count, unit, found.portions)
@@ -98,7 +95,7 @@ Store := [].{
 
 	## The entry `id` gone, and the day it was on (to go back to). Gone already is no problem: a
 	## delete sent twice deletes once.
-	unlog! : Str => Try(Str, Problem)
+	unlog! : Str => Try(Str, Db.Problem)
 	unlog! = |id| {
 		gone : [Found({ day : Str }), Missing]
 		gone = Db.maybe!("delete from entries where id = $1 returning day", [Int(number(id)?)])?
@@ -111,7 +108,7 @@ Store := [].{
 	# ---- Foods ----
 
 	## The food `id`: what 100 g of it has, the extras its data gives, and its portions.
-	food! : I64 => Try(Plate.Food, Problem)
+	food! : I64 => Try(Plate.Food, Db.Problem)
 	food! = |id| {
 		row : { id : I64, name : Str, brand : Str, food_group : Str, source : Str, source_id : Str, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec, fiber : Db.Nullable(Dec), sugars : Db.Nullable(Dec), sat_fat : Db.Nullable(Dec), sodium : Db.Nullable(Dec), recipe : I64 }
 		row = Db.one!(
@@ -146,7 +143,7 @@ Store := [].{
 	## chicken breast): those logged most first, then your recipes and foods, then the shortest
 	## names (the plainest: "Bananas, raw" before "Bananas, dehydrated, or banana powder"). `except`
 	## leaves one food out (a recipe searching for its own ingredients; 0 leaves none out).
-	search! : Str, { limit : U64, except : I64 } => Try(List(Plate.Hit), Problem)
+	search! : Str, { limit : U64, except : I64 } => Try(List(Plate.Hit), Db.Problem)
 	search! = |query, { limit, except }| {
 		asked = Store.words(query)
 		if asked.is_empty() {
@@ -157,7 +154,6 @@ Store := [].{
 				[Text(Str.join_with(asked.map(|word| "\"${word}\"*"), " ")), Int(limit.to_i64_wrap()), Int(except)],
 			)
 				.map_ok(hits)
-				.map_err(Store.widen)
 		}
 	}
 
@@ -172,17 +168,16 @@ Store := [].{
 	}
 
 	## The foods logged lately, the latest first, each once.
-	recent! : U64 => Try(List(Plate.Hit), Problem)
+	recent! : U64 => Try(List(Plate.Hit), Db.Problem)
 	recent! = |limit|
 		Db.all!(
 			"select f.id, f.name, f.brand, f.source, f.kcal, coalesce((select label from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from foods f join (select food_id, max(id) as last from entries where food_id is not null group by food_id) r on r.food_id = f.id order by r.last desc limit $1",
 			[Int(limit.to_i64_wrap())],
 		)
 			.map_ok(hits)
-			.map_err(Store.widen)
 
 	## The food with the barcode `code`, if there is one.
-	by_barcode! : Str => Try(I64, Problem)
+	by_barcode! : Str => Try(I64, Db.Problem)
 	by_barcode! = |code| {
 		row : { id : I64 }
 		row = Db.one!("select id from foods where barcode = $1", [Text(code)])?
@@ -191,7 +186,7 @@ Store := [].{
 
 	## A new food: from Open Food Facts (`Off`, by its barcode) or made in the app (`Mine`), with
 	## what 100 g of it has and maybe a portion. Its id.
-	add_food! : { source : Plate.Source, name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) } => Try(I64, Problem)
+	add_food! : { source : Plate.Source, name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) } => Try(I64, Db.Problem)
 	add_food! = |food|
 		Db.transaction!(
 			|| {
@@ -228,7 +223,7 @@ Store := [].{
 	# ---- Recipes ----
 
 	## Every recipe, by name: what a serving has.
-	recipes! : () => Try(List(Plate.Card), Problem)
+	recipes! : () => Try(List(Plate.Card), Db.Problem)
 	recipes! = || {
 		rows : List(Plate.Card)
 		rows = Db.all!(
@@ -239,7 +234,7 @@ Store := [].{
 	}
 
 	## The recipe `id`: its ingredients, each with what its amount has.
-	recipe! : I64 => Try(Plate.Recipe, Problem)
+	recipe! : I64 => Try(Plate.Recipe, Db.Problem)
 	recipe! = |id| {
 		recipe : { food : I64, name : Str, servings : I64, notes : Str }
 		recipe = Db.one!("select food_id as food, name, servings, notes from recipes where id = $1", [Int(id)])?
@@ -253,7 +248,7 @@ Store := [].{
 	}
 
 	## A new recipe, of no ingredients yet: its id.
-	add_recipe! : { name : Str, servings : I64 } => Try(I64, Problem)
+	add_recipe! : { name : Str, servings : I64 } => Try(I64, Db.Problem)
 	add_recipe! = |{ name, servings }|
 		Db.transaction!(
 			|| {
@@ -267,7 +262,7 @@ Store := [].{
 		)
 
 	## The recipe `id` renamed, its servings and notes changed.
-	save_recipe! : I64, { name : Str, servings : I64, notes : Str } => Try({}, Problem)
+	save_recipe! : I64, { name : Str, servings : I64, notes : Str } => Try({}, Db.Problem)
 	save_recipe! = |id, { name, servings, notes }|
 		Db.transaction!(
 			|| {
@@ -282,7 +277,7 @@ Store := [].{
 		)
 
 	## `grams` of the food `food` added to the recipe `id`, last.
-	add_ingredient! : I64, { food : Str, grams : Dec } => Try({}, Problem)
+	add_ingredient! : I64, { food : Str, grams : Dec } => Try({}, Db.Problem)
 	add_ingredient! = |id, { food, grams }|
 		Db.transaction!(
 			|| {
@@ -295,7 +290,7 @@ Store := [].{
 		)
 
 	## The ingredient `id` taken out of its recipe, and the recipe (to go back to).
-	remove_ingredient! : Str => Try(Str, Problem)
+	remove_ingredient! : Str => Try(Str, Db.Problem)
 	remove_ingredient! = |id|
 		Db.transaction!(
 			|| {
@@ -313,7 +308,7 @@ Store := [].{
 
 	## The recipe's food made to match its ingredients: what 100 g of the mix has (`Plate.mixed`),
 	## and its one portion, a serving, the whole mix's weight shared by the servings.
-	mix! : I64 => Try({}, Problem)
+	mix! : I64 => Try({}, Db.Problem)
 	mix! = |recipe| {
 		found : { food : I64, servings : I64 }
 		found = Db.one!("select food_id as food, servings from recipes where id = $1", [Int(recipe)])?
@@ -341,7 +336,7 @@ Store := [].{
 	# ---- Targets and trends ----
 
 	## The profile the targets are worked out from.
-	profile! : () => Try(Plate.Profile, Problem)
+	profile! : () => Try(Plate.Profile, Db.Problem)
 	profile! = || {
 		row : { sex : Str, birth_year : I64, height_cm : Dec, weight_kg : Dec, activity : Str, goal : Str, kcal_target : Dec, timezone : Str }
 		row = Db.one!("select sex, birth_year, height_cm, weight_kg, activity, goal, kcal_target, timezone from profile", [])?
@@ -365,7 +360,7 @@ Store := [].{
 	}
 
 	## Today's target, from the profile, in this year (for its age).
-	aim! : () => Try(Plate.Nutrients, Problem)
+	aim! : () => Try(Plate.Nutrients, Db.Problem)
 	aim! = || {
 		profile = Store.profile!()?
 		today = Store.today!()?
@@ -375,29 +370,27 @@ Store := [].{
 
 	## Each of the last `days` days to today, oldest first, with what its entries had (nothing, on a
 	## day with none).
-	totals! : U64 => Try(List(Plate.Totals), Problem)
+	totals! : U64 => Try(List(Plate.Totals), Db.Problem)
 	totals! = |days| {
 		local = Store.local_now!()?
 		Db.all!(
 			"with recursive d (day) as (select date($2, 'unixepoch', '-' || ($1 - 1) || ' days') union all select date(day, '+1 day') from d where day < date($2, 'unixepoch')) select d.day as day, round(coalesce(sum(e.kcal), 0), 2) as kcal, round(coalesce(sum(e.protein), 0), 2) as protein, round(coalesce(sum(e.carbs), 0), 2) as carbs, round(coalesce(sum(e.fat), 0), 2) as fat from d left join entries e on e.day = d.day group by d.day order by d.day",
 			[Int(days.to_i64_wrap()), Int(local)],
 		)
-			.map_err(Store.widen)
 	}
 
 	## The weights of the last `days` days, oldest first.
-	weights! : U64 => Try(List(Plate.Weight), Problem)
+	weights! : U64 => Try(List(Plate.Weight), Db.Problem)
 	weights! = |days| {
 		local = Store.local_now!()?
 		Db.all!(
 			"select day, kg from weights where day > date($2, 'unixepoch', '-' || $1 || ' days') order by day",
 			[Int(days.to_i64_wrap()), Int(local)],
 		)
-			.map_err(Store.widen)
 	}
 
 	## A weight for `day`, in place of one it had; the profile's too, when it is the latest.
-	weigh! : Str, Dec => Try({}, Problem)
+	weigh! : Str, Dec => Try({}, Db.Problem)
 	weigh! = |day, kg| {
 		_ = Date.from_iso_str(day).map_err(|_| NotFound)?
 		Db.transaction!(
@@ -408,14 +401,6 @@ Store := [].{
 			},
 		)
 	}
-
-	## Db's errors as the store's.
-	widen : [DbErr(Str), BadRow(Str)] -> Problem
-	widen = |problem|
-		match problem {
-			DbErr(why) => DbErr(why)
-			BadRow(why) => BadRow(why)
-		}
 }
 
 ## Found foods as the database gives them, their source decoded.

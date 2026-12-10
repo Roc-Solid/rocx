@@ -299,9 +299,8 @@ and what is parked, with why.
   Plugins.roc (84, 88, 326) each match: one flavor decoded once. `Tcp.read_within!`
   (server/platform/Tcp.roc 77) turns the host's `Err("timeout")` into `TimedOut` by its words,
   what D-207 ended for `Http` and `Blobs`; packages/websocket leans on it.
-- **One error type for a store's queries** (D-208): examples/{tasks,board,plate,notes,uptime}'s
-  `Store.roc` each name `Problem : [NotFound, DbErr(Str), BadRow(Str)]`, what `Db.one!` answers; a
-  `Db.Problem` would be the one. A unique constraint's conflict as a 409 waits on D-207's option 5.
+- **A unique constraint's conflict as a 409** (D-208, D-250): `Db.Problem` has no case for it, so
+  a store answers it as `DbErr`, a 500: the `Conflict` tag D-207 tried and left out.
 - **The server's other limits** are in `server/README.md`, "Not yet": actors' timers set again at
   start, the x64 hosts never run here, D-057's interrupt told by a flag rather than by address.
 - **enhanced:src's next steps (D-125):** what `server/README.md`'s "Not yet" says it lacks (colour

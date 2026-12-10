@@ -351,7 +351,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-183 Frames are a hook: `on_frame!` and `on_frame_with!` in place of `on:frame` (changed by D-208)
 - D-198 Where an element is on the screen: `on:inview` and `on:passing` (changed by D-233)
 - D-203 A style's value may divide and multiply
-- D-208 The web platform's API, cleaned up: values, not text; one way each (changed by D-231)
+- D-208 The web platform's API, cleaned up: values, not text; one way each (changed by D-231 and D-250)
 - D-209 Variants: a component's other designs, compared in place in a dev build
 - D-217 A component's view has its type written above it
 - D-227 A handler is told how far the wheel turned: `on:wheel.turn` (changed by D-233)
@@ -450,6 +450,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-096 `Db.one!`: the one row a statement reads (changed by D-242)
 - D-105 An app's database is SQLite's `data/app.db` unless its program names one
 - D-242 `Db.maybe!`: a row that may not be there, `Found(row)` or `Missing`
+- D-250 A store's queries fail with one `Db.Problem`
 
 ### Plugins
 

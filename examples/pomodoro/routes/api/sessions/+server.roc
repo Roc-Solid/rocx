@@ -10,5 +10,5 @@ post! = |{ body, .. }|
 	if body.minutes == 0 or body.minutes > 24 * 60 {
 		Err(BadRequest("a session is 1 to 1,440 minutes long"))
 	} else {
-		Store.record!(body.minutes)
+		Ok(Store.record!(body.minutes)?)
 	}

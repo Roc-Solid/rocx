@@ -1,3 +1,4 @@
+import pf.Db
 import pf.Env
 import pf.Log
 import pf.Random
@@ -78,7 +79,7 @@ Account := [].{
 
 	## A new personal access token for `person`: the token, shown once, and its row, which keeps its
 	## hash.
-	make_token! : I64, { name : Str, read_only : Bool } => Try(Token.Made, Store.Problem)
+	make_token! : I64, { name : Str, read_only : Bool } => Try(Token.Made, Db.Problem)
 	make_token! = |person, { name, read_only }| {
 		token = Token.personal(Random.bytes!(32))
 		listed = Store.add_token!(person, { name, read_only, hash: Token.hash(token), hint: Token.hint(token) })?

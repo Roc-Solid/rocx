@@ -75,7 +75,7 @@ Visits := [].{
 	}
 
 	## The id of the seeded board's card called `title`.
-	card! : Str => Try(Str, [NotFound, DbErr(Str), BadRow(Str)])
+	card! : Str => Try(Str, Db.Problem)
 	card! = |title| {
 		row : { id : Str }
 		row = Db.one!("select cast(c.id as text) as id from cards c join boards b on b.id = c.board_id where b.slug = 'launch' and c.title = $1 order by c.id limit 1", [Text(title)])?
@@ -83,7 +83,7 @@ Visits := [].{
 	}
 
 	## The id of the seeded board's column called `name`.
-	column! : Str => Try(Str, [NotFound, DbErr(Str), BadRow(Str)])
+	column! : Str => Try(Str, Db.Problem)
 	column! = |name| {
 		row : { id : Str }
 		row = Db.one!("select cast(c.id as text) as id from columns c join boards b on b.id = c.board_id where b.slug = 'launch' and c.name = $1 order by c.id limit 1", [Text(name)])?

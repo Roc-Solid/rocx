@@ -13295,7 +13295,8 @@ examples moved (board, checkboxes, plate, uptime).
 
 ## D-208 The web platform's API, cleaned up: values, not text; one way each
 
-**Status.** Changed by D-231 (2026-12-07: `Errored.wire` writes a refusal as lines, not JSON).
+**Status.** Changed by D-231 (2026-12-07: `Errored.wire` writes a refusal as lines, not JSON) and
+D-250 (2026-12-10: a store's functions answer `Db.Problem`, not a `Problem` of their own).
 
 Approved by the maintainer from a review of the web platform's API, to be built by the agents; the
 maintainer's yardstick for each change: flexible first, then minimal (one way to do each thing,
@@ -16612,3 +16613,59 @@ iOS simulator, which answer the same two questions (D-164, D-159).
 
 **Reversible.** Yes: drop `device_store!`, `settled!` and `wanted_on_device`; an app builds its
 store as Rack did.
+
+## D-250 A store's queries fail with one `Db.Problem`
+
+**Status.** Current (2026-12-10).
+
+**Context.** D-208 made a database's errors refusals, so an endpoint `?`s a store's function, and
+left each store its own name for what its functions fail with. Five examples (tasks, board, plate,
+notes, uptime) each wrote `Problem : [NotFound, DbErr(Str), BadRow(Str)]`, what `Db.one!` answers,
+and others spelled the union out in each signature (quiz's `Sets`, sqlite-vs-turso, the examples'
+tests). examples/pomodoro's store still mapped each query's errors to an `Endpoint.Refusal` by hand
+(`failed`), the mapper D-208 retired, and plate's turned `Db.all!`'s two errors into its
+`Problem` with a `widen` it didn't need: `all!`'s error union is open, so it is a `Problem` as it is.
+
+**Options.**
+
+```roc
+# 1. As it was: each store names the union.
+Problem : [NotFound, DbErr(Str), BadRow(Str)]
+note! : I64 => Try(Note, Store.Problem)
+
+# 2. One name, in the Db module, for all a query can fail with.
+note! : I64 => Try(Note, Db.Problem)
+
+# 3. `one!`, `all!` and the rest answer `Db.Problem`, closed: a body that `?`s a query beside its
+# own errors (packages/jobs' `JobErr`) maps the database's by hand again.
+one! : Str, List(Value) => Try(row, Db.Problem)
+```
+
+**Choice.** 2.
+
+**API.**
+
+```roc
+Db.Problem : [NotFound, DbErr(Str), BadRow(Str)]
+```
+
+- `Db.one!`, `Db.maybe!`, `Db.all!` and the rest keep their open unions, so a body still `?`s a
+  query beside other errors; `Db.Problem` is the name a function that runs queries answers, and
+  each of their errors widens into it.
+- Moved: the five stores' `Problem` aliases are gone (notes' `Account` and uptime's `Status`, which
+  named `Store.Problem`, name `Db.Problem`); quiz's `Sets`, sqlite-vs-turso's `Bench` and `Sales`,
+  and the board's, quiz's and uptime's tests name it where they spelled the union out. pomodoro's
+  store answers `Db.Problem` and its endpoints `?` it (`Ok(Store.today!()?)`), its `failed` gone;
+  plate's `widen` is gone.
+- An app's own errors beside the database's stay a union of their own (plate's `save_profile!`:
+  `[BadZone, NotFound, DbErr(Str), BadRow(Str)]`).
+
+**Why.** One way to say a thing: a store's signature reads as what it is, and a newcomer finds
+`Db.Problem` documented where the queries are, not a copy in each app. A store's errors stay
+`Db`'s, so D-208's `?` into an endpoint's refusal is unchanged.
+
+**Costs.** None found: an alias, and the stores moved.
+
+**Reversible.** Yes: an app may still name its own union.
+
+**Tested.** `just examples-check` of each example moved, `just examples` of each, `just check`.
