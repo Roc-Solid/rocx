@@ -1,0 +1,7 @@
+# An <img enhanced:src> in a row (D-125, D-201): its src is a part when it isn't written in the file,
+# and Html.enhanced, which a skeleton holds as a slot, is always one, as each is an attribute of its
+# own. A src written in the file is the skeleton's.
+read = Html.element("ul", [], [Html.rows!(|| photos!(), |p| p.id, |p!, _| Html.template_row!("rows/enhanced:0", [Html.part("li", Html.key(p!().id)), Html.part("img", Html.attr_of("src", || Html.attr_value(p!().src))), Html.part("img", Html.enhanced), ], |rocx_row_parts|  Html.element("li", [Html.part_at(rocx_row_parts, 0),], [Html.void("img", [Html.part_at(rocx_row_parts, 1), Html.part_at(rocx_row_parts, 2), Html.attr_literal("alt", ""), Html.attr_literal("loading", "lazy"), Html.attr_literal("decoding", "async"),]),]))),])
+written = Html.element("ul", [], [Html.rows!(|| photos!(), |p| p.id, |p!, _| Html.template_row!("rows/enhanced:1", [Html.part("li", Html.key(p!().id)), Html.part("img", Html.enhanced), Html.part("img", Html.attr_of("alt", || Html.attr_value(p!().alt))), ], |rocx_row_parts|  Html.element("li", [Html.part_at(rocx_row_parts, 0),], [Html.void("img", [Html.attr_literal("src", "/images/harbour.jpg"), Html.part_at(rocx_row_parts, 1), Html.part_at(rocx_row_parts, 2), Html.attr_literal("loading", "lazy"), Html.attr_literal("decoding", "async"),]),]))),])
+
+# rocx: generated from enhanced.rocx: edit that file, not this one. Line N here is line N there.

@@ -2827,7 +2827,9 @@ Transpile := [].{
 								decoded0
 							}
 						value = Text.roc_string(decoded)
-						$attrs = $attrs.append(Item(if (component) "${name}: ${Transpile.static_prop(getters, name, value)}" else if (name == "key") "Html.key(${value})" else if (drag) "Html.drag_image(${value})" else if (enhanced) "Html.attr_literal(\"src\", ${value}), Html.enhanced" else "Html.attr_literal(${Text.roc_string(name)}, ${value})"))
+						# `Html.enhanced` is an attribute of its own: a part of a row's (D-201), as a skeleton
+						# holds it as a slot.
+						$attrs = $attrs.concat(if (component) [Item("${name}: ${Transpile.static_prop(getters, name, value)}")] else if (name == "key") [Item("Html.key(${value})")] else if (drag) [Item("Html.drag_image(${value})")] else if (enhanced) [Item("Html.attr_literal(\"src\", ${value})"), Item("Html.enhanced")] else [Item("Html.attr_literal(${Text.roc_string(name)}, ${value})")])
 						$st = { ..$st, pos: end + 1 }
 					} else if quote == '{' {
 						effects_before = $st.effects
@@ -2888,7 +2890,7 @@ Transpile := [].{
 								fn_name = if (name == "drag:data") "drag_data" else "drag_image"
 								Ok(if (computed) "Html.${fn_name}_of(|| ${expr})" else "Html.${fn_name}(${expr})")
 							} else if enhanced {
-								Ok(if (computed) "Html.attr_of(\"src\", || Html.attr_value(${expr})), Html.enhanced" else "Html.attr(\"src\", ${expr}), Html.enhanced")
+								Ok(if (computed) "Html.attr_of(\"src\", || Html.attr_value(${expr}))" else "Html.attr(\"src\", ${expr})")
 							} else if name == "key" and cfg.row_key == At(name_start) {
 								# The row's own key, on its root: read once, as the row is made (D-071).
 								Ok("Html.key(${expr})")
@@ -2905,7 +2907,7 @@ Transpile := [].{
 							} else {
 								Ok("Html.attr(${Text.roc_string(name)}, ${Transpile.attribute_value(name, expr)})")
 							}
-						$attrs = $attrs.append(Item(attr?))
+						$attrs = $attrs.append(Item(attr?)).concat(if (enhanced) [Item("Html.enhanced")] else [])
 					} else {
 						return Err(oops("${name}= needs \"a value\" or {an expression}: unquoted values aren't allowed"))
 					}

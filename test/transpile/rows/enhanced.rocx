@@ -1,0 +1,5 @@
+# An <img enhanced:src> in a row (D-125, D-201): its src is a part when it isn't written in the file,
+# and Html.enhanced, which a skeleton holds as a slot, is always one, as each is an attribute of its
+# own. A src written in the file is the skeleton's.
+read = <ul>{...photos!().map(|p| <li key={p.id}><img enhanced:src={p.src} alt="" /></li>)}</ul>
+written = <ul>{...photos!().map(|p| <li key={p.id}><img enhanced:src="/images/harbour.jpg" alt={p.alt} /></li>)}</ul>
