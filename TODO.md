@@ -14,6 +14,12 @@ and what is parked, with why.
 
 ## Bugs
 
+- **Navigating in place from an error page crashes the wasm** (found on examples/rack, 2026-12-10):
+  a path nothing answers shows `+error.rocx`; a click on its link to `/` then fails with
+  `RuntimeError: null function` in Chromium (`indirect call to null` in Gecko), and the start never
+  shows. With the server and in the static copy alike, on master too. Likely the page split's
+  (D-226): what the next page's code needs isn't loaded when an error page was the first shown. To
+  see it: `rocx dev examples/rack`, open `/nowhere`, click "To the game".
 - **A route's module can take a package module's name** (found building packages/consent, D-213):
   `routes/consent/+server.roc` becomes a module named `ConsentServer`, and an app that imports
   `consent.ConsentServer` there gets "the type ConsentServer is being redeclared". A bug in rocx's

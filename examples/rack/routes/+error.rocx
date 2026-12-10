@@ -6,16 +6,22 @@ import ../Generated/Paths
 meta = { title: "Rack" }
 
 ## What a path nothing answers shows (404), and a failure nothing caught (500), in Rack's language.
+## Its words wait for the language to settle, as the layout's places do: the two blank tiles show
+## first, so a device in Polish sees no English on the way.
 view! = |{ status, problem }| {
-	{ intl!, .. } = use_context!(Language.language_context)
+	{ intl!, settled!, .. } = use_context!(Language.language_context)
 	<main class="lost">
 		<div class="word" aria-hidden="true">
 			<span class="tile">?</span>
 			<span class="tile">?</span>
 		</div>
-		<h1>{if (status == 404) intl!().t("lost.title", []) else intl!().t("lost.wrong", [])}</h1>
-		<p>{if (status == 404) intl!().t("lost.hint", []) else problem}</p>
-		<a class="back" href={Paths.root}>{intl!().t("lost.back", [])}</a>
+		{if settled!() {
+			<>
+				<h1>{if (status == 404) intl!().t("lost.title", []) else intl!().t("lost.wrong", [])}</h1>
+				<p>{if (status == 404) intl!().t("lost.hint", []) else problem}</p>
+				<a class="back" href={Paths.root}>{intl!().t("lost.back", [])}</a>
+			</>
+		}}
 	</main>
 }
 

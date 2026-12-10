@@ -16366,24 +16366,29 @@ default, and the context keeps one type whichever way the store was made.
   device's languages, as `Locale.wanted` is a request's cookie, then its `Accept-Language`. What
   isn't a tag is left out. `Intl.choose` takes the closest supported one, so a kept language the app
   no longer supports gives way to the device's.
-- examples/rack: its layout's store is one line, and its places and picker wait for `settled!()`;
-  `I18n.start` and its expects went (intl's `Locale` expects hold them). Its games played's
-  placeholder said "Reading what this device keeps…" in English before the language settled: it is
-  empty now, as the start's and the new game's are.
+- examples/rack: its layout's store is one call, and its places and picker wait for `settled!()`;
+  `I18n.start` and its expects went (intl's `Locale` expects hold them). Two pages showed English
+  before the language settled, and wait now: the games played's placeholder said "Reading what this
+  device keeps…" (it is empty, as the start's and the new game's are), and the error page's words
+  (a path nothing answers: its two blank tiles show first).
 
 **What a person sees.** In a browser on a device in Polish, the HTML first (the static copy's,
-rendered in English): Rack's tiles alone, with no word, since the places and the picker wait and
-the pages' placeholders are empty; once the wasm has hydrated, the places, the picker and the page
-together, in Polish. The tab's title is the HTML's until then ("New game · Rack" on `/new`), kept
+rendered in English): Rack's tiles alone, with no word, since the places, the picker and the error
+page's words wait and the pages' placeholders are empty; once the wasm has hydrated, the places,
+the picker and the page together, in Polish. The tab's title is the HTML's until then ("New game · Rack" on `/new`), kept
 in English for a link's preview. On a phone the first page drawn is already in Polish: the phone
 runs `on_settled!` as it mounts the page, before its shell draws anything.
 
 **Tested.** packages/intl: `Locale`'s expects (the kept tag first, what isn't a tag left out, a kept
 language no longer supported giving way to the device's). examples/rack's browser test, in
-Chromium and Gecko: on a device in Polish, every text the page's body shows, from the HTML's first
-node (a `MutationObserver` set before the page is read), has no English word, on the start and on
-the games played (the old placeholder fails it); English on a device in German; the device's
-language not kept; a pick kept through a reload. The Mac runner by hand (`ROCX_LANGUAGES`): Polish
+Chromium and Gecko: on a device in Polish, each text node the page's body shows from the HTML's
+first node on (a `MutationObserver` set before the page is read; what scripts, styles and the
+picker's options hold left out, at any depth) is recorded with the page's `lang` then, and none
+with a word in it is seen while that is still `en`: on the start, a new game, the games played and
+a path nothing answers. With the games played's old placeholder put back, and with the error
+page's words not waiting, it fails in both engines. English on a device in German; the device's
+language not kept; a pick kept through a reload. Rack's static test: the copy's 404.html, at a path
+it hasn't, hydrates and shows its words. The Mac runner by hand (`ROCX_LANGUAGES`): Polish
 and English at the first draw, and a pick kept (`local.set`). Not run: Android's emulator and the
 iOS simulator, which answer the same two questions (D-164, D-159).
 

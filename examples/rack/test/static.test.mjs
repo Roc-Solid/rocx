@@ -2,15 +2,15 @@
 // (/rack/) that any static host serves, with no server at all. The copy has every page and nothing
 // only a server answers; served as plain files, it hydrates strictly, plays a game kept in
 // localStorage through a reload, and goes to the games played in place (the page's file, from the
-// copy), in each browser engine (Chromium, and Gecko: Zen or Firefox), side by side: the copy is
-// files, and the game is in each browser's own localStorage. An engine whose browser isn't there is
-// skipped.
+// copy); a path it hasn't gets its 404.html, which hydrates and settles there too. In each browser
+// engine (Chromium, and Gecko: Zen or Firefox), side by side: the copy is files, and the game is in
+// each browser's own localStorage. An engine whose browser isn't there is skipped.
 //
 //   node --test 'examples/rack/test/*.test.mjs'
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eachEngine, launchBrowser, withBuildLock } from "../../../packages/testing/index.mjs";
@@ -28,6 +28,8 @@ before(async () => {
 	// Under the build lock: the other test file's build writes the same Generated/.
 	const ran = await withBuildLock(dir, async () => spawnSync(rocxBinary(), ["build", dir, "--static", "--out", join(host, "rack"), "--base", "/rack/"], { env: { ...env, ROC: roc() }, encoding: "utf8" }));
 	built = { status: ran.status, out: ran.stdout, err: ran.stderr };
+	// A host answers a path it hasn't with its site's 404.html, as GitHub Pages does: here Rack's.
+	if (ran.status === 0) copyFileSync(join(host, "rack", "404.html"), join(host, "404.html"));
 	site = await serve(host);
 });
 
@@ -76,6 +78,17 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 			assert.equal(await tab.page.eval("location.pathname"), "/rack/games");
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console.filter((entry) => entry.type === "error"), []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test("a path the copy hasn't: its 404.html hydrates there, and its words show once the language has settled", async () => {
+		const tab = await browser.open(`${site.url}/rack/nowhere`);
+		try {
+			await tab.findByText("Nothing here");
+			assert.equal((await tab.findByRole("link", { name: "To the game" })).attr("href"), "/rack/");
+			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();
 		}

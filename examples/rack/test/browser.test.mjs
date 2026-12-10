@@ -6,7 +6,7 @@
 // mistyped), refused where a later move wouldn't fit. The first round's order,
 // picked on the board; the board by keyboard: the arrow keys move along it, Enter starts a word
 // there. And Polish: the device's language (`Browser.languages!`, D-164) when none was picked, with
-// no English word shown before it settles, else the one picked, kept on the device; the tiles and
+// no word shown before it settles, else the one picked, kept on the device; the tiles and
 // the plurals its own. Each other test starts in English, whatever the browser's language (`fresh`).
 // Nothing is asked of the server but the page: the data is in localStorage, the browser's own, so
 // the engines share the server and run side by side. An engine whose browser isn't there is skipped.
@@ -332,39 +332,58 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
-	test("the device's language (Browser.languages!): Polish on a device in Polish, with no English word shown on the way; English on one in neither; kept only once it is picked", async () => {
-		// navigator.languages as a device in Polish has it, before the page's scripts run; and every
-		// text the page's body shows, from the HTML's first node on (`shown`), but what scripts, styles
-		// and the picker's options hold (each language's own name). The tab's title is the head's: the
-		// static copy's is the default's, for a link's preview, until the page settles.
+	test("the device's language (Browser.languages!): Polish on a device in Polish, with no word shown before it settles (the start, a new game, the games played, a path nothing answers); English on one in neither; kept only once it is picked", async () => {
+		// navigator.languages as a device in Polish has it, before the page's scripts run; and each text
+		// the page's body shows, from the HTML's first node on, with the page's language as it was then
+		// (`shown`, its `<html lang>`), but what scripts, styles and the picker's options (each
+		// language's own name) hold, at any depth. The tab's title is the head's: the static copy's is
+		// the default's, for a link's preview, until the page settles.
 		const device = (languages) => `Object.defineProperty(Navigator.prototype, "languages", { get: () => ${JSON.stringify(languages)}, configurable: true });
 			window.shown = [];
-			const words = (node) => {
-				const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node.nodeType === Node.ELEMENT_NODE ? node : null;
-				return element?.closest("body") && !element.closest("script, style, select") ? node.textContent.trim() : "";
+			const texts = (node) => {
+				if (node.nodeType === Node.TEXT_NODE) return [node];
+				if (node.nodeType !== Node.ELEMENT_NODE) return [];
+				const found = [];
+				const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+				while (walker.nextNode()) found.push(walker.currentNode);
+				return found;
 			};
+			const shows = (text) => Boolean(text.parentElement?.closest("body")) && !text.parentElement.closest("script, style, select") && text.data.trim() !== "";
 			new MutationObserver((records) => {
+				const lang = document.documentElement?.lang ?? "";
 				for (const record of records) {
 					for (const node of record.type === "characterData" ? [record.target] : record.addedNodes) {
-						const said = words(node);
-						if (said) window.shown.push(said);
+						for (const text of texts(node)) if (shows(text)) window.shown.push({ lang, text: text.data.trim() });
 					}
 				}
 			}).observe(document, { childList: true, subtree: true, characterData: true });`;
-		const english = /\bGames?\b|New game|None yet|Everything stays/;
+		/** What the page showed while it said it was in English (`lang="en"`): each text with a word in
+		 * it, of two letters or more (Rack's tiles are single letters and digits, in no language). */
+		const beforeSettling = async (tab) => {
+			const shown = await tab.page.eval("window.shown");
+			assert.ok(shown.some((each) => each.lang === "en"), "the HTML is seen, in the default, before the page settles");
+			assert.ok(shown.some((each) => each.lang === "pl"), "and the page in Polish after");
+			return shown.filter((each) => each.lang === "en" && /\p{L}{2,}/u.test(each.text)).map((each) => each.text);
+		};
 		const polish = await browser.open(`${app.url}/`, { script: device(["pl-PL", "en-US"]) });
 		try {
 			await polish.page.eval("localStorage.clear()");
-			// The start and the games played: rendered in English with no words (the static copy's HTML
-			// is), then in Polish once drawn, the header's places and picker with it.
+			// Each rendered in English with no words (the static copy's HTML is), then in Polish once
+			// drawn, the header's places and picker with it.
 			await polish.goto(`${app.url}/`);
 			await polish.findByText("Nowa gra");
 			await polish.findByRole("link", { name: "Rozegrane gry" });
 			assert.equal(await polish.page.eval("document.documentElement.lang"), "pl");
-			assert.doesNotMatch((await polish.page.eval("window.shown")).join(" | "), english, "no English word on the way");
+			assert.deepEqual(await beforeSettling(polish), [], "no word before the start settles");
+			await polish.goto(`${app.url}/new`);
+			await polish.findByRole("textbox", { name: "Imię nowego gracza" });
+			assert.deepEqual(await beforeSettling(polish), [], "no word before a new game settles");
 			await polish.goto(`${app.url}/games`);
 			await polish.findByText("Jeszcze żadnej: gra pojawi się tu, gdy się skończy.");
-			assert.doesNotMatch((await polish.page.eval("window.shown")).join(" | "), english, "no English word on the way");
+			assert.deepEqual(await beforeSettling(polish), [], "no word before the games played settle");
+			await polish.goto(`${app.url}/nowhere`);
+			await polish.findByText("Nic tu nie ma");
+			assert.deepEqual(await beforeSettling(polish), [], "no word before a path nothing answers settles");
 			await polish.goto(`${app.url}/`);
 			await toNewGame(polish, /^Nowa gra/);
 			assert.equal((await polish.findByRole("button", { name: "Polski" })).attr("aria-pressed"), "true");
