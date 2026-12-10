@@ -16683,9 +16683,9 @@ handler, and says what to write. Each is an entry of Retired.roc's `refusals`
 (since 2026.12.10), so an app still writing one is told at its line, and `rocx check --fix` makes
 `key??={…}` and a prop's `??={…}` the `={…}` they were (a class's and a style's right value isn't
 certain, so those stay a message). A match arm's and a `.map` row's names are the
-ones read through their getters as their code is read (`read_prop` notes each in `St.read`), where
-they were looked for in the Roc rocx had written; a row per position's index, a value, in the row's
-own code. Every refusal the transpiler raises has a case, and test/images' app has keyed rows of
+ones its code reads, noted as rocx reads it (`St.read`): each read through a getter (`read_prop`),
+and each named with its `!` as written (`found!={found!}`), where they were looked for in the Roc
+rocx had written; a row per position's index is its key, so always read. Every refusal the transpiler raises has a case, and test/images' app has keyed rows of
 `enhanced:src` photos, which its test runs in both engines.
 
 **Tested.** `just corpus`: 232 cases (148 refused) and the two apps as recorded, twice over, the
@@ -16694,9 +16694,13 @@ of its `rocx internal` calls against the corpus's: what isn't one is a rename, a
 id, or the remap tests' own. Each `.error` read for being refused for the reason its case names. The
 typed parts: every case and both apps as recorded before them but rows/value-at-risk, seven
 refusals on the paths they moved added first and recorded by the transpiler before them; their
-expects (rendering, a row's marks, `value_at_risk`, the table). After the review, 265 cases (181
-refused) as recorded: its fixes changed only the cases of what they refuse and the order of one
-case's facts; test/images.test.mjs in Chromium and in Gecko.
+expects (rendering, a row's marks, `value_at_risk`, the table). After the reviews, 270 cases (182
+refused) as recorded. Their fixes changed the cases of what they refuse, the order of one case's
+facts, and one thing rocx writes: a match arm's name its code doesn't read isn't bound any more
+where a name it does read ends as it does (`data!` and an arm's `a`: holes/match-name-in-another).
+An arm's and a row's getter named with its `!` binds as before (holes/match-accessor-prop,
+rows/index-accessor-prop, recorded before the change); test/images.test.mjs in Chromium and in
+Gecko.
 
 **Reversible.** Yes.
 
