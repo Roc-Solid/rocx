@@ -42,7 +42,7 @@ const isRegionStart = (data) => data === "nohydration" || data === "nohydration:
  * a `<textarea>` its `value` (`textareaValues`, `rcdataText`). */
 const RCDATA = new Set(["title", "textarea"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-const RANGES = new Set(["app", "html", "list", "loading", "errored", "x", "show", "for", "row", "fallback", "nohydration"]);
+const RANGES = new Set(["app", "html", "list", "loading", "errored", "x", "show", "for", "row", "fallback", "nohydration", "story"]);
 /** Events that don't bubble: sent to the element alone (its own handlers). */
 const ALONE = new Set(["focus", "blur", "mouseenter", "mouseleave", "pointerenter", "pointerleave", "load", "error", "scroll", "toggle", "play", "pause", "ended", "loadedmetadata", "timeupdate", "volumechange", "invalid", "cancel", "close", "beforetoggle"]);
 /** The drag events: any of them named by a handler, all are listened for (a drop target takes

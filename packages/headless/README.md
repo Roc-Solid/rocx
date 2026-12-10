@@ -3,11 +3,13 @@
 Chromium's headless shell, driven from Roc. `Chrome` starts it with a profile of its own and opens
 tabs; a `Tab` is used as a test or a renderer uses a page: going to a URL, running JavaScript in it,
 waiting for something to be true, real clicks, typing and keys through the browser's input
-pipeline, its size, photographs of it, and what it threw. Under it is Chromium's DevTools protocol,
-on the CLI platform's `WebSocket`; nothing of Playwright's runs, though its downloaded headless
-shell is used when `$CHROME` names none. It names the CLI platform (`cli/`), so programs on that
-platform use it: rocx itself (`rocx render`, D-128) and checks written in Roc. Apps don't import it;
-their tests in Node use packages/testing's browser, which drives the same headless shell.
+pipeline, its size, photographs of it, and what it threw and logged. Under it is Chromium's DevTools
+protocol, on the CLI platform's `WebSocket`; nothing of Playwright's runs, though its downloaded
+headless shell is used when `$CHROME` names none. It names the CLI platform (`cli/`), so programs on
+that platform use it: rocx itself (`rocx render`, D-128, and `rocx test --browser`, which opens each
+story's page in it, D-258) and checks written in Roc. Apps don't import it; `rocx test --browser`
+runs it for them, and their tests in Node that click use packages/testing's browser, which drives
+the same headless shell.
 
 The docs site's [Headless page](https://roc-solid.github.io/ecosystem/headless) is the reference: a
 first program, each function, who uses it, its tests and what isn't there yet.
@@ -52,7 +54,7 @@ message, what the page threw, or what timed out.
 | `Tab.press!(tab, key)` | A key pressed and released: `Enter` (which submits a form), `Escape`, `Tab`, `Backspace`, `Delete`, `Home`, `End`, the arrows, `" "`, a letter or a digit (which types itself, its `code` a keyboard's: `KeyA`, `Digit1`) |
 | `Tab.viewport!(tab, { width, height, scale })` | Lays the page out at that size in CSS pixels, `scale` device pixels each |
 | `Tab.screenshot!(tab, Viewport)`, `Tab.screenshot!(tab, Clip({ x, y, width, height }))` | A PNG of the viewport, or of a box of the page (from the document's top left, past the viewport too), at the device's scale |
-| `Tab.errors!(tab)` | What the page threw since this was last asked, oldest first |
+| `Tab.console!(tab)` | What the page threw and logged since this was last asked, oldest first: `Threw(why)` (the browser's own words, the stack after them), or `Logged(level, text)`, a level of `Error` (an `assert` too), `Warning`, `Info`, `Log` (the rest: `table`, `dir`…) or `Debug`, and its arguments' text joined by spaces |
 | `Tab.call!(tab, method, params)` | Any method of the DevTools protocol, with its params as a `JsonValue`: its result |
 | `Tab.close!(tab)` | Closes the tab |
 | `Tab.at(socket)` | The tab on a DevTools socket (`ws://…/devtools/page/<id>`): what `Chrome.open!` gives, for a socket opened some other way |

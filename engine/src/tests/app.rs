@@ -212,6 +212,8 @@ pub enum Html {
     Errored(Rc<dyn Fn(String, Retry) -> Html>, Vec<Html>),
     /// `Html.template`: a row's markup copied from a skeleton the engine keeps by its site (D-084).
     Template(&'static str, Box<Html>),
+    /// `Html.story`: a dev build's story, its part marked.
+    Story(Vec<Html>),
 }
 
 /// An element's attribute (`Html.Attr`).
@@ -286,6 +288,11 @@ pub fn loading(fallback: Html, children: Vec<Html>) -> Html {
 
 pub fn errored(fallback: impl Fn(String, Retry) -> Html + 'static, children: Vec<Html>) -> Html {
     Html::Errored(Rc::new(fallback), children)
+}
+
+/// What rocx writes around a story a dev build shows (`Html.story`).
+pub fn story(children: Vec<Html>) -> Html {
+    Html::Story(children)
 }
 
 /// An attribute written in the file (`name="value"`).
@@ -394,6 +401,7 @@ pub fn serialize(node: &Html) -> String {
             format!(r#"{{"t":"errored","r":{shown},"c":[{}]}}"#, nodes(children))
         }
         Html::Template(site, markup) => templated(site, markup),
+        Html::Story(children) => format!(r#"{{"t":"story","c":[{}]}}"#, nodes(children)),
     }
 }
 

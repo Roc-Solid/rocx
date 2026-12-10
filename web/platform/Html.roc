@@ -24,6 +24,7 @@ Html :: [
 	Component(() => Html),
 	Provided(Str, U64, List(Html)),
 	NoHydration(List(Html)),
+	Story(List(Html)),
 	Listen(Str, List(Html.Attr)),
 	Template(Str, Html),
 	TemplateParts(U32, List(Html.Part)),
@@ -796,6 +797,12 @@ Html :: [
 	no_hydration : List(Html) -> Html
 	no_hydration = |children| NoHydration(children)
 
+	## A story a dev build shows (D-258): what is inside, between comments of its own that the server
+	## writes and the browser claims (`<!--story-->…<!--/story-->`), so a story's `test` is given its
+	## part of the page alone. rocx writes it around each story in Generated/Routes; nothing else does.
+	story : List(Html) -> Html
+	story = |children| Story(children)
+
 	## Markup with nothing to run in it as HTML, as the server renders it: an email's HTML, or what
 	## an `expect` compares. A computation (a hole that reads a signal), an `if`'s part, a `.map`'s rows
 	## or a component needs the runtime: here it is an error.
@@ -859,6 +866,7 @@ Html :: [
 			Component(run!) => "{\"t\":\"c\",\"r\":${keep!(|| serialize!(run!()))}}"
 			Provided(name, value, children) => "{\"t\":\"ctx\",\"n\":${json_str(name)},\"v\":${value.to_str()},\"c\":[${nodes!(children)}]}"
 			NoHydration(children) => "{\"t\":\"nh\",\"c\":[${nodes!(children)}]}"
+			Story(children) => "{\"t\":\"story\",\"c\":[${nodes!(children)}]}"
 			Listen(target, handlers) => "{\"t\":\"listen\",\"to\":${json_str(target)},\"a\":[${attributes!(target, handlers)}]}"
 			Shown(markup) => serialize!(markup)
 			Slot(markup) => serialize!(markup)
@@ -1318,6 +1326,7 @@ static_str = |node, quiet|
 		Errored(_, children) => marked("errored", static_nodes(children, quiet), quiet)
 		Provided(_, _, children) => static_nodes(children, quiet)
 		NoHydration(children) => marked("nohydration", static_nodes(children, Bool.True), quiet)
+		Story(children) => marked("story", static_nodes(children, quiet), quiet)
 		Shown(markup) => static_str(markup, quiet)
 		Slot(markup) => static_str(markup, quiet)
 		Template(_, markup) => static_str(markup, quiet)

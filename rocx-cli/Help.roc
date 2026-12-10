@@ -170,12 +170,16 @@ Help := [].{
 		},
 		{
 			name: "test",
-			usage: ["rocx test [dir]"],
+			usage: ["rocx test [dir] [--browser]"],
 			about: [
 				"The app built from its sources as `rocx check` builds it, then its `expect`s run by rocx's compiler (`roc test main.roc`), each failure at its `.rocx` line: an app needs no `roc` of its own.",
-				"Then its tests that do things (`Test.define`, D-218) and its stories (D-224: each `<story>`'s page asked for, and checked by the story's `test` when it has one), in its server built as `rocx dev` builds it, started with `--dev --test` on a database of its own (a new SQLite file in build/rocx-test/; DATABASE_URL for a Postgres app): each test a request of its own, said as it ends. Exit 1 if one fails.",
+				"Then its tests that do things (`Test.define`, D-218) and its stories (D-224: each `<story>`'s page asked for, and its own part of it checked by the story's `test` when it has one), in its server built as `rocx dev` builds it, started with `--dev --test` on a database of its own (a new SQLite file in build/rocx-test/; DATABASE_URL for a Postgres app): each test a request of its own, said as it ends. Exit 1 if one fails.",
 			],
-			options: [],
+			options: [
+				[
+					{ flag: "--browser", what: "each story's page opened in Chromium's headless shell too, once its test in the server passed (D-258): it must hydrate strictly, and nothing may reach `rocx:error` or the console (what the page throws, an error or a warning it logs). The browser is `$CHROME`, else the newest Playwright keeps (`npx playwright install --only-shell chromium`); with none, rocx test says so and runs nothing. Chromium alone: not Gecko yet" },
+				],
+			],
 		},
 		{
 			name: "routes",

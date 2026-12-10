@@ -121,22 +121,18 @@ and what is parked, with why.
   its record's fields aren't known (`View.fields` and `all` empty: every field read as a getter,
   `{...props}` a record update), and a pure `view` and a spread of any other record keep the update
   too. It goes once rocx knows a route file's props as it knows a component's.
-- **Stories as tests, next (D-224).** `rocx test` asks the server for each story's page. What it
-  doesn't do yet:
-  - A browser's run of each story (`rocx test --browser`, say): the page hydrates strictly, and
-    nothing reaches `rocx:error` (D-221) or the console. packages/testing's driver does it from
-    Node in Chromium and Gecko; an app outside this repository needs it from Roc
-    (packages/headless, Chromium only so far). A story's `test` over the live page, and clicks in
-    it, wait on packages/headless's PROPOSALS.md, 4.
-  - A story's own part of the page given to its `test`, not the whole document in the app's
-    layout: nothing marks where it starts and ends (D-224's costs).
+- **Stories as tests, next (D-224, D-258).** `rocx test` asks the server for each story's page and
+  gives its `test` the story's own part; `--browser` opens each page in Chromium. What it doesn't
+  do yet:
   - A failed `expect` in a `.rocx` file names the generated file (`Nav.roc:14:3`): rocx could say
     the `.rocx` path, as `rocx check` does for errors. The server's line names the module alone
     (`expect failed at Badge.roc:14:3`), with no folder, so `Remap`, which opens the file a report
     names, can't place it as it is: the server would name the file, or rocx test would find it
     among the app's modules.
-  - `just test-server` runs `rocx test` only for a package's example that has `test/*.roc`: one
-    with stories alone (packages/video's) isn't run.
+  - A story's `test` over the live page's part too, and clicks in a story (a `play`):
+    packages/headless's PROPOSALS.md, 4.
+  - `rocx test --browser` in Gecko: packages/headless speaks no WebDriver BiDi yet (its
+    PROPOSALS.md, 1).
 - **The rest of the apps' JavaScript tests in Roc** (D-218): what still needs Node is a real
   browser (packages/headless's PROPOSALS.md, 4), an event or channel stream read as it comes, and
   things done at the same time. `Test` could gain a stream reader (`Http.fetch_chunks!` to the

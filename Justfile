@@ -453,25 +453,26 @@ test-rocx: server-host
 # `just test`'s second part: the web platform in Node and in both browser engines, and the site in
 # them, served by the native server. One file at a time: both build the web platform's host. First
 # the hosts' shared memory (web/memory, D-091), on this machine. Last the site's stories, each a
-# test (`rocx test site`, D-224).
+# test (`rocx test site`, D-224), each page opened in Chromium too (`story_browser`, D-258).
 test-web: server-host
     if command -v cargo >/dev/null; then cargo test -q --manifest-path web/memory/Cargo.toml; else RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo .tools/rust/cargo/bin/cargo test -q --manifest-path web/memory/Cargo.toml; fi
     ROC={{ roc }} node --test --test-concurrency=1 'web/test/*.test.mjs' 'site/test/*.test.mjs'
     {{ rocx }} site prepare
-    {{ rocx }} test site
+    {{ rocx }} test site {{ story_browser }}
 
 # `just test`'s third part: the server platform; every package's tests (`package_tests`: its own,
 # as packages/testing's, posthog's and slack's are, and its example's, against an app each builds, as
 # the guard, flags, push, auth, stripe, ai, video and websocket examples' are; packages/headless's
-# drive Chromium from a Roc program); the package examples' tests in Roc (`rocx test`, D-218: each
-# packages/<name>/example with a test/*.roc); and `rocx new`'s template's (an app made
+# drive Chromium from a Roc program); each package example's `rocx test`: its `expect`s, its tests in
+# Roc (D-218: a test/*.roc) and its stories (D-224, each page opened in Chromium too:
+# `story_browser`, D-258); and `rocx new`'s template's (an app made
 # from templates/app/ for each database: DATABASE_URL for their Postgres), its browser's half too
 # (the web platform's host first: `test-web`'s tests build it, but this part may run alone, as CI
 # runs it).
 test-server: server-host web-host
     ROC={{ roc }} node --test 'server/test/*.test.mjs'
     ROC={{ roc }} node --test {{ package_tests }}
-    for dir in {{ package_examples }}; do if ls "$dir"/test/*.roc >/dev/null 2>&1; then {{ rocx }} test "$dir" || exit 1; fi; done
+    for dir in {{ package_examples }}; do {{ rocx }} test "$dir" {{ story_browser }} || exit 1; done
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones build it
@@ -831,6 +832,13 @@ examples := `git ls-files 'examples/*/main.roc' | xargs -n1 dirname | tr '\n' ' 
 # (`examples-check` and `examples-release` take them with the example apps).
 package_examples := `git ls-files 'packages/*/example/main.roc' | xargs -n1 dirname | tr '\n' ' '`
 
+# `rocx test`'s `--browser` (D-258: each story's page opened in Chromium too, hydrated strictly,
+# with nothing on its console) wherever the repository's browser tests run in Chromium: its headless
+# shell found and Chromium among `ROCX_ENGINES` (web/test/browser.mjs's `findChrome` and `engines`);
+# else nothing, and the run says once that it skipped them. Where browsers are required (in CI, or
+# with `ROCX_BROWSERS=required`), a missing Chromium fails the recipe instead, as it fails their tests.
+story_browser := `node --input-type=module -e 'const driver = await import(process.cwd() + "/web/test/browser.mjs"); if (driver.engines().includes("chromium") && driver.findChrome()) console.log("--browser");'`
+
 # The packages' JavaScript tests, which `test-server` runs: each packages/<name>/test/*.test.mjs and
 # packages/<name>/example/test/*.test.mjs that git tracks, so a new package's run with no line here
 # (helper modules there don't end in .test.mjs).
@@ -841,8 +849,9 @@ package_tests := `git ls-files ':(glob)packages/*/test/*.test.mjs' ':(glob)packa
 # Roc refused where it calls Html.source_text; its server program type-checked, and its browser
 # program when it has one: component pages, for which the build writes the copy's main.roc; an app
 # of endpoints alone, as echo is, has none, and the build says so), each with reports at .rocx
-# lines; its SQL, checked by its database engine (`rocx check --sql`, D-058); its expects
-# (`rocx test`); and its node tests, examples/<name>/test/*.test.mjs, when
+# lines; its SQL, checked by its database engine (`rocx check --sql`, D-058); its expects, tests in
+# Roc and stories (`rocx test`, each story's page in Chromium too: `story_browser`); and its node
+# tests, examples/<name>/test/*.test.mjs, when
 # it has them (a glob: `node --test <dir>` doesn't find them on Node 24; helper modules there
 # don't end in .test.mjs). They need nothing for their database, all on SQLite (each test makes a
 # file of its own), and the browsers (Chromium and Gecko) for their browser tests, which skip
@@ -865,7 +874,7 @@ examples *names: server-host web-host
         echo "== $name"
         if just examples-check "$name" \
             && ROC={{ roc }} {{ rocx }} check --sql "$dir" \
-            && {{ rocx }} test "$dir" \
+            && {{ rocx }} test "$dir" {{ story_browser }} \
             && { ! compgen -G "$dir/test/*.test.mjs" >/dev/null || ROC={{ roc }} node --test "$dir/test/*.test.mjs"; }; then
             echo "== $name: ok"
         else

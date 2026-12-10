@@ -1,5 +1,5 @@
 ## packages/headless's checks, as a program on the CLI platform: Chromium's headless shell started,
-## a page used as a person would (clicks, typing, keys), what it throws heard, photographed at a
+## a page used as a person would (clicks, typing, keys), what it throws and logs heard, photographed at a
 ## size, and closed. Each check says what it found when it fails, and the program then exits 1.
 ## `headless.test.mjs` builds and runs it (`$CHROME`, or Playwright's headless shell).
 app [main!] { headless: "../main.roc", pf: platform "../../../cli/platform/main.roc" }
@@ -52,14 +52,15 @@ checks! = |tab| {
 	failed(Tab.wait!(tab, "false", 100), "timed out after 100 ms waiting for false", "a wait that times out")?
 	failed(Tab.click!(tab, "#nothing"), "nothing matches #nothing", "a click on nothing")?
 
-	_ = Tab.errors!(tab)
-	_ = Tab.eval!(tab, "setTimeout(() => { throw new Error('later') }, 0)")?
+	_ = Tab.console!(tab)
+	_ = Tab.eval!(tab, "console.warn('low on', 2, 'notes'); console.log({ a: 1 }); setTimeout(() => { throw new Error('later') }, 0)")?
 	Tab.wait!(tab, "new Promise((done) => setTimeout(() => done(true), 50))", 2_000)?
-	errors = Tab.errors!(tab)
-	if errors.len() != 1 or !(errors.first() ?? "").starts_with("Error: later") {
-		return Err(Failed("the error the page threw: ${Str.inspect(errors)}"))
+	said = Tab.console!(tab)
+	match said {
+		[Logged(Warning, "low on 2 notes"), Logged(Log, "Object"), Threw(why)] if why.starts_with("Error: later") => {}
+		_ => return Err(Failed("what the page threw and logged: ${Str.inspect(said)}"))
 	}
-	same(Str.inspect(Tab.errors!(tab)), "[]", "errors! again, once taken")?
+	same(Str.inspect(Tab.console!(tab)), "[]", "console! again, once taken")?
 
 	Tab.viewport!(tab, { width: 200, height: 100, scale: 2 })?
 	png = Tab.screenshot!(tab, Viewport)?

@@ -7,9 +7,17 @@ import crypto.Base64
 ## DevTools protocol (`call!`), and what a test or a renderer does with a page, each through the
 ## browser's own input pipeline where a person's hands would be: going to a URL, running JavaScript
 ## in the page, waiting for it to say something is true, clicking, typing, keys, its size, and
-## photographs of it. Events the browser sends meanwhile wait on the socket; `errors!` takes those
-## that say the page threw.
+## photographs of it. Events the browser sends meanwhile wait on the socket; `console!` takes those
+## that say the page threw or logged something.
 Tab := { socket : WebSocket }.{
+
+	## What a page said on its console (`console!`): what it threw (the browser's own words, its stack
+	## after them), or what it logged, at a level, its arguments' text joined by spaces.
+	Said : [Threw(Str), Logged(Tab.Level, Str)]
+
+	## A console message's level: `console.error` (and a failed `console.assert`), `console.warn`,
+	## `console.info`, `console.debug`, and `console.log` with the rest (`table`, `dir`, `trace`…).
+	Level : [Error, Warning, Info, Log, Debug]
 
 	## The tab on this socket (`ws://…/devtools/page/<id>`): what `Chrome.open!` gives.
 	at : WebSocket -> Tab
@@ -148,28 +156,31 @@ Tab := { socket : WebSocket }.{
 		}
 	}
 
-	## What the page threw since this was last asked (the browser's own words, as its console has
-	## them), oldest first. Other events waiting on the socket are passed over.
-	errors! : Tab => List(Str)
-	errors! = |tab| {
-		var $errors = []
+	## What the page threw and logged since this was last asked, oldest first. Other events waiting
+	## on the socket are passed over.
+	console! : Tab => List(Tab.Said)
+	console! = |tab| {
+		var $said = []
 		var $more = Bool.True
 		while $more {
 			match WebSocket.receive!(tab.socket, 0) {
 				Ok(text) =>
 					match JsonValue.parse(text) {
-						Ok(event) if event.get("method") == Ok(String("Runtime.exceptionThrown")) => {
-							details = field(event, ["params", "exceptionDetails"]) ?? Null
-							$errors = $errors.append(thrown(details))
-						}
-						_ => {}
+						Ok(event) =>
+							match said_of(event) {
+								Ok(said) => {
+									$said = $said.append(said)
+								}
+								Err(NotSaid) => {}
+							}
+						Err(_) => {}
 					}
 				Err(_) => {
 					$more = Bool.False
 				}
 			}
 		}
-		$errors
+		$said
 	}
 
 	## Closes the tab, and its socket.
@@ -227,6 +238,51 @@ failure = |text|
 		_ => "an answer with no result: ${text}"
 	}
 
+## What an event of the protocol's says the page said: an exception thrown (`Runtime.exceptionThrown`)
+## or a call of the console's (`Runtime.consoleAPICalled`), its arguments' text joined by spaces;
+## `NotSaid` for any other event.
+said_of : JsonValue -> Try(Tab.Said, [NotSaid])
+said_of = |event|
+	match event.get("method") {
+		Ok(String("Runtime.exceptionThrown")) => Ok(Threw(thrown(field(event, ["params", "exceptionDetails"]) ?? Null)))
+		Ok(String("Runtime.consoleAPICalled")) => {
+			args =
+				match field(event, ["params", "args"]) {
+					Ok(Array(given)) => given
+					_ => []
+				}
+			Ok(Logged(level_of(text_of(field(event, ["params"]) ?? Null, "type")), Str.join_with(args.map(arg_text), " ")))
+		}
+		_ => Err(NotSaid)
+	}
+
+## A console call's type, as the protocol names it, as a `Level`.
+level_of : Str -> Tab.Level
+level_of = |kind|
+	match kind {
+		"error" => Error
+		"assert" => Error
+		"warning" => Warning
+		"info" => Info
+		"debug" => Debug
+		_ => Log
+	}
+
+## A console call's argument as the console shows it: a string as it is, a number, a truth or null
+## as JSON writes it, anything else by its description (`HTMLDivElement`, `Error: …`), else its type.
+arg_text : JsonValue -> Str
+arg_text = |arg|
+	match arg.get("value") {
+		Ok(String(text)) => text
+		Ok(Number(digits)) => digits
+		Ok(Boolean(truth)) => if (truth) "true" else "false"
+		_ =>
+			match arg.get("description") {
+				Ok(String(description)) => description
+				_ => text_of(arg, "type")
+			}
+	}
+
 ## What an exception's details say: its description (the message and the stack), else their text.
 thrown : JsonValue -> Str
 thrown = |details|
@@ -281,3 +337,8 @@ expect key_of("7") == { code: "Digit7", virtual: 55, text: "7" }
 expect key_of("F5") == { code: "F5", virtual: 0, text: "" }
 expect thrown(Object([{ name: "text", value: String("Uncaught") }, { name: "exception", value: Object([{ name: "description", value: String("Error: boom") }]) }])) == "Error: boom"
 expect thrown(Object([{ name: "text", value: String("Uncaught") }])) == "Uncaught"
+expect said_of(Object([{ name: "method", value: String("Runtime.consoleAPICalled") }, { name: "params", value: Object([{ name: "type", value: String("warning") }, { name: "args", value: Array([Object([{ name: "type", value: String("string") }, { name: "value", value: String("rocx:") }]), Object([{ name: "type", value: String("number") }, { name: "value", value: Number("2") }]), Object([{ name: "type", value: String("object") }, { name: "description", value: String("HTMLDivElement") }])]) }]) }])) == Ok(Logged(Warning, "rocx: 2 HTMLDivElement"))
+expect said_of(Object([{ name: "method", value: String("Runtime.exceptionThrown") }, { name: "params", value: Object([{ name: "exceptionDetails", value: Object([{ name: "text", value: String("Uncaught") }]) }]) }])) == Ok(Threw("Uncaught"))
+expect said_of(Object([{ name: "method", value: String("Page.loadEventFired") }])) == Err(NotSaid)
+expect level_of("assert") == Error
+expect level_of("table") == Log

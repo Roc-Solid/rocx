@@ -10,8 +10,9 @@ https://roc-solid.github.io/).
 
 The rules that matter most:
 
-- Finish with `rocx check` (both programs, each problem at its `.rocx` line) and `rocx test`;
-  format with `rocx fmt <paths>`. `rocx dev` serves the app, rebuilt as you save. After
+- Finish with `rocx check` (both programs, each problem at its `.rocx` line) and `rocx test`
+  (`rocx test --browser` where Chromium is installed: each story hydrated in it too); format with
+  `rocx fmt <paths>`. `rocx dev` serves the app, rebuilt as you save. After
   `rocx upgrade`, run `rocx check --fix` first: it rewrites what the new version removed where
   the move is mechanical, and names the rest.
 - Edit sources only: never `Generated/`, the `.roc` rocx writes beside each component's `.rocx`,

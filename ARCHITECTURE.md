@@ -504,7 +504,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-097 VAPID keys without Node: `P256.generate!`, and the push plugin's own pair under `--dev`
 - D-126 Videos made of components: packages/video, a player, a renderer, and the stories' transport (changed by D-128, D-183 and D-203)
 - D-127 Roles: what a user holds and why, in packages/auth
-- D-128 Chromium driven from Roc: the CLI platform's WebSocket, packages/headless, `rocx render`
+- D-128 Chromium driven from Roc: the CLI platform's WebSocket, packages/headless, `rocx render` (changed by D-258)
 - D-129 An app's own billing page: the card, the invoices, cancelling and keeping, in packages/stripe
 - D-130 A chart's data gives its colours (`color` on a donut's slices and a bar chart's bars), and a donut's shares add up to 100
 - D-131 A subscription's items say their price's terms
@@ -565,12 +565,13 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's (changed by D-255)
 - D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is
 - D-222 A release's host is optimized at link time
-- D-224 A story is a test: its page asked for, and what it says the page has
+- D-224 A story is a test: its page asked for, and what it says the page has (changed by D-258)
 - D-234 `rocx dev` offers another port when its own is taken
 - D-240 `rocx dev` shows a failed build over the page, reloads for `static/` and the `.env`, `--lan` alone, one per app
 - D-241 HTTPS: `rocx dev --https` with mkcert, and the server's `--tls-cert`
 - D-248 The transpiler's corpus, and what `rocx generate` writes, recorded
 - D-255 rocx's checks say what they find as one problem type, written out in one place
+- D-258 A story's test is given its own part, and `rocx test --browser` opens each story in Chromium
 
 ### Phones
 

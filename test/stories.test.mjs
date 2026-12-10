@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -8,7 +8,7 @@ import { build } from "../rocx-cli/rocx.mjs";
 import { rootModule, routesModule, routeTable } from "../rocx-cli/rocx.mjs";
 import { appModule, catalogHtml, storyIds } from "../rocx-cli/rocx.mjs";
 import { RocxError, transpileModule } from "../rocx-cli/rocx.mjs";
-import { eachEngine, launchEngine } from "../web/test/browser.mjs";
+import { eachEngine, findChrome, launchEngine } from "../web/test/browser.mjs";
 import { spawnSync } from "node:child_process";
 import { rocxBinary, root as repo } from "./repo.mjs";
 
@@ -368,7 +368,7 @@ test("stories: a dev build's Routes answers them: the catalog, and each story, t
 	assert.match(root, /^import \.\.\/Counter as StoryCounter$/m);
 	assert.match(root, /\troute = \|path\| \{\n\t\tsegments = [^\n]*\n\t\tif \(path\.starts_with\("\/__rocx\/stories\/"\)\) \{\n\t\t\tStory\(path\.drop_prefix\("\/__rocx\/stories\/"\)\)\n/, "a story's route, matched before the pages'");
 	assert.match(root, /\t\t\tStory\(id\) => "story \$\{id\}"\n/, "a level of its own, in the root layout");
-	assert.match(root, /\t\t\tStory\(id\) => if \(id == "Counter\/at-three"\) Html\.component\(\|\| StoryCounter\.story_at_three!\(\)\) else Root\.failed\(404, "no story at \/__rocx\/stories\/\$\{id\}"\)\n/);
+	assert.match(root, /\t\t\tStory\(id\) => if \(id == "Counter\/at-three"\) Html\.story\(\[Html\.component\(\|\| StoryCounter\.story_at_three!\(\)\)\]\) else Root\.failed\(404, "no story at \/__rocx\/stories\/\$\{id\}"\)\n/, "between comments of its own (D-258)");
 	assert.doesNotMatch(rootModule(table, { sources }), /__rocx/, "without stories, nothing");
 	// A story with a test is a record (D-224): Root calls its view, and Generated/App lists every
 	// story as a test, one with its own check given it.
@@ -376,7 +376,7 @@ test("stories: a dev build's Routes answers them: the catalog, and each story, t
 		{ file: "Counter.rocx", module: "Counter", component: "Counter", name: "At three", def: "story_at_three!", line: 6, tested: false },
 		{ file: "Counter.rocx", module: "Counter", component: "Counter", name: "At \"nine\"", def: "story_at_nine", line: 10, tested: true },
 	]);
-	assert.match(rootModule(table, { sources, stories: told }), /Html\.component\(\|\| StoryCounter\.story_at_three!\(\)\) else if \(id == "Counter\/at-nine"\) Html\.component\(\|\| \(StoryCounter\.story_at_nine\.view!\)\(\)\) else /);
+	assert.match(rootModule(table, { sources, stories: told }), /Html\.story\(\[Html\.component\(\|\| StoryCounter\.story_at_three!\(\)\)\]\) else if \(id == "Counter\/at-nine"\) Html\.story\(\[Html\.component\(\|\| \(StoryCounter\.story_at_nine\.view!\)\(\)\)\]\) else /);
 	const app = appModule({ stories: true, storyTests: told });
 	assert.match(app, /^import pf\.Test$/m);
 	assert.equal(app.match(/^import \.\.\/Counter as StoryCounter$/gm)?.length, 1, "a module of two stories, imported once");
@@ -427,58 +427,107 @@ test("stories: rocx generate --dev writes the catalog, the routes and stories/; 
 	}
 });
 
-test("stories are tests (D-224): rocx test asks its server for each story's page; one that crashes fails, and so does one whose test has a false expect, said at its line", () => {
+// An app of five stories, in a layout of its own: one that passes, one whose test has a false
+// expect, one that crashes as the server renders it, one a script changes before the browser
+// hydrates it, and one that warns on the console.
+const STORY_TESTS = {
+	"main.roc": 'app [program] { pf: platform "../../../server/platform/main.roc" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n',
+	"routes/+page.rocx": "import pf.Html\n\nview! = |_| <main>Home</main>\n",
+	"routes/+layout.rocx": 'import pf.Html\n\nview! = |{ children, .. }| {\n\t<>\n\t\t<!doctype html>\n\t\t<html lang="en">\n\t\t\t<head><title>Acme</title></head>\n\t\t\t<body>\n\t\t\t\t<header>Acme bar</header>\n\t\t\t\t{...children}\n\t\t\t</body>\n\t\t</html>\n\t</>\n}\n',
+	"components/Badge.rocx": [
+		"import pf.Html",
+		"import pf.Router",
+		"",
+		"Badge := [].{",
+		"\tview : { label : Str } -> Html",
+		'\tview = |{ label }| <span class="badge">{label}</span>',
+		"",
+		'\t<story name="Plain">',
+		'\t\t<Badge label="New" />',
+		"\t</story>",
+		"",
+		'\t<story name="Checked" test={|page| {',
+		'\t\texpect page.contains("New")',
+		'\t\texpect page.contains("Old")',
+		'\t\texpect !page.contains("Acme bar")',
+		"\t}}>",
+		'\t\t<Badge label="New" />',
+		"\t</story>",
+		"",
+		'\t<story name="Crashes">',
+		"\t\t<Fragile />",
+		"\t</story>",
+		"",
+		'\t<story name="Changed by a script">',
+		"\t\t<p>Gone</p>",
+		"\t\t<script>document.currentScript.previousElementSibling.remove()</script>",
+		"\t</story>",
+		"",
+		'\t<story name="Warns">',
+		'\t\t<Badge label="Careful" />',
+		'\t\t<script>console.warn("careful", 2)</script>',
+		"\t</story>",
+		"}",
+		"",
+		"## Crashes as it renders, wherever it is.",
+		"Fragile := [].{",
+		"\tview! : {} => Html",
+		'\tview! = |{}| if (Router.location!().path.is_empty()) <p>nowhere</p> else { crash "no label" }',
+		"}",
+		"",
+	].join("\n"),
+};
+
+describe("stories are tests (D-224)", () => {
 	// In the repository (test/e2e/run-*, which git ignores): an app names its platform by a relative path.
-	const dir = mkdtempSync(join(repo, "test", "e2e", "run-story-tests-"));
-	try {
-		const file = (path, content) => {
+	let dir;
+	before(() => {
+		dir = mkdtempSync(join(repo, "test", "e2e", "run-story-tests-"));
+		for (const [path, content] of Object.entries(STORY_TESTS)) {
 			mkdirSync(dirname(join(dir, path)), { recursive: true });
 			writeFileSync(join(dir, path), content);
-		};
-		file("main.roc", 'app [program] { pf: platform "../../../server/platform/main.roc" }\n\nimport Generated/App\n\nprogram = App.program({\n\tinit!: |_started| Ok({}),\n})\n');
-		file("routes/+page.rocx", "import pf.Html\n\nview! = |_| <main>Home</main>\n");
-		file(
-			"components/Badge.rocx",
-			[
-				"import pf.Html",
-				"import pf.Router",
-				"",
-				"Badge := [].{",
-				"\tview : { label : Str } -> Html",
-				'\tview = |{ label }| <span class="badge">{label}</span>',
-				"",
-				'\t<story name="Plain">',
-				'\t\t<Badge label="New" />',
-				"\t</story>",
-				"",
-				'\t<story name="Checked" test={|page| {',
-				'\t\texpect page.contains("New")',
-				'\t\texpect page.contains("Old")',
-				"\t}}>",
-				'\t\t<Badge label="New" />',
-				"\t</story>",
-				"",
-				'\t<story name="Crashes">',
-				"\t\t<Fragile />",
-				"\t</story>",
-				"}",
-				"",
-				"## Crashes as it renders, wherever it is.",
-				"Fragile := [].{",
-				"\tview! : {} => Html",
-				'\tview! = |{}| if (Router.location!().path.is_empty()) <p>nowhere</p> else { crash "no label" }',
-				"}",
-				"",
-			].join("\n"),
-		);
+		}
+	});
+	after(() => rmSync(dir, { recursive: true, force: true }));
+
+	test("rocx test asks its server for each story's page and gives its test the story's part alone (D-258); one that crashes fails, and so does one whose test has a false expect, said at its line", () => {
 		const ran = spawnSync(rocxBinary(), ["test", dir], { encoding: "utf8" });
 		const said = ran.stdout + ran.stderr;
 		assert.equal(ran.status, 1, said);
 		assert.match(said, /^  ✓ Badge's story Plain \(components\/Badge\.rocx:8\) /m, said);
-		assert.match(said, /^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      expect failed at Badge\.roc:14:3: page\.contains\("Old"\)\n  ✗ /m, "the false one alone, at its line in the .rocx file");
-		assert.match(said, /^  ✗ Badge's story Crashes \(components\/Badge\.rocx:19\) [^\n]*\n      returned Err: NotShown\(\{ said: "[^"\n]*no label[^"\n]*", status: 500 \}\)$/m, said);
-		assert.match(said, /^1 passed, 2 failed$/m);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+		assert.match(said, /^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      expect failed at Badge\.roc:14:3: page\.contains\("Old"\)\n  ✗ /m, "the false one alone, at its line in the .rocx file: the layout's bar isn't in the story's part");
+		assert.match(said, /^  ✗ Badge's story Crashes \(components\/Badge\.rocx:20\) [^\n]*\n      returned Err: NotShown\(\{ said: "[^"\n]*no label[^"\n]*", status: 500 \}\)$/m, said);
+		assert.match(said, /^  ✓ Badge's story Changed by a script \(components\/Badge\.rocx:24\) /m, "the server's render alone: no browser hydrates it");
+		assert.match(said, /^  ✓ Badge's story Warns \(components\/Badge\.rocx:29\) /m, said);
+		assert.doesNotMatch(said, /Chromium/, "no browser without --browser");
+		assert.match(said, /^3 passed, 2 failed$/m);
+	});
+
+	// packages/headless drives Chromium alone; where there is none, this skips (fails, in CI).
+	const chrome = findChrome();
+	test("with --browser, each story's page whose test passed is opened in Chromium too: it hydrates strictly, and nothing reaches the console", { skip: !chrome && "no Chromium" }, () => {
+		const ran = spawnSync(rocxBinary(), ["test", dir, "--browser"], { encoding: "utf8", env: { ...process.env, CHROME: chrome } });
+		const said = ran.stdout + ran.stderr;
+		assert.equal(ran.status, 1, said);
+		assert.match(said, /^Each story's page in Chromium too \(/m, said);
+		assert.match(said, /^  ✓ Badge's story Plain \(components\/Badge\.rocx:8\) /m, said);
+		assert.match(said, /^  ✗ Badge's story Checked \(components\/Badge\.rocx:12\) [^\n]*\n      expect failed at Badge\.roc:14:3: page\.contains\("Old"\)\n  ✗ /m, "failed in the server: not opened");
+		assert.match(said, /^  ✗ Badge's story Changed by a script \(components\/Badge\.rocx:24\) [^\n]*\n      in Chromium: threw Error: rocx: the page isn't what the app renders \([^\n]*\)\n  ✗ /m, said);
+		assert.match(said, /^  ✗ Badge's story Warns \(components\/Badge\.rocx:29\) [^\n]*\n      in Chromium: logged a warning: careful 2$/m, said);
+		assert.match(said, /^1 passed, 4 failed$/m);
+	});
+
+	test("with --browser and no Chromium, rocx test says how to get one and runs nothing", () => {
+		const home = mkdtempSync(join(tmpdir(), "rocx-no-chrome-"));
+		try {
+			const env = { ...process.env, HOME: home };
+			delete env.CHROME;
+			const ran = spawnSync(rocxBinary(), ["test", dir, "--browser"], { encoding: "utf8", env });
+			assert.equal(ran.status, 2, ran.stdout + ran.stderr);
+			assert.equal(ran.stdout, "", "nothing built, nothing run");
+			assert.match(ran.stderr, /^rocx test --browser: no Chromium to open the stories in: set CHROME to Chromium's headless shell, or run `npx playwright install --only-shell chromium`$/m);
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
+	});
 });

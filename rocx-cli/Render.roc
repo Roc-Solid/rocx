@@ -141,7 +141,7 @@ film_in! = |chrome, asked, places, log!| {
 	if Tab.eval!(tab, "Boolean(document.querySelector('script[data-rocx][src*=\"rocx/start.js\"]'))")? == Boolean(Bool.True) {
 		match Tab.wait!(tab, "window.__rocxReady", 10_000) {
 			Ok({}) => {}
-			Err(_) => return Err(Failed("${asked.url} didn't hydrate in 10 s; it threw ${Str.inspect(Tab.errors!(tab))}"))
+			Err(_) => return Err(Failed("${asked.url} didn't hydrate in 10 s; it threw ${Str.inspect(thrown!(tab))}"))
 		}
 	}
 	wanted = if (!asked.player.is_empty() and asked.player.to_utf8().all(|byte| byte >= '0' and byte <= '9')) asked.player else JsonValue.to_str(String(asked.player))
@@ -230,7 +230,7 @@ film_in! = |chrome, asked, places, log!| {
 		}
 		$index = $index + 1
 	}
-	errors = Tab.errors!(tab)
+	errors = thrown!(tab)
 	Tab.close!(tab)
 	Ok({ frames: last - first + 1, first, fps, width: pixels(box.width), height: pixels(box.height), errors })
 }
@@ -249,6 +249,22 @@ place! = |tab, view_height| {
 		\\})()
 	)?
 	Ok({ x: whole(box, "x"), y: whole(box, "y"), width: whole(box, "width"), height: whole(box, "height"), taller: whole(box, "taller") })
+}
+
+## What the page threw since this was last asked (its console's logs passed over: a film is said
+## to have failed by what was thrown alone).
+thrown! : Tab => List(Str)
+thrown! = |tab| {
+	var $thrown = []
+	for said in Tab.console!(tab) {
+		match said {
+			Threw(why) => {
+				$thrown = $thrown.append(why)
+			}
+			Logged(_, _) => {}
+		}
+	}
+	$thrown
 }
 
 ## A whole number field of what the page answered; 0 when it isn't one.

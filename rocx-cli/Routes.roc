@@ -3118,8 +3118,9 @@ Routes := [].{
 					.concat(if (pages.is_empty()) [] else ["\t\tsegments = path.split_on(\"/\").keep_if(|segment| !segment.is_empty()).map(Server.decode_segment)"])
 					.concat(["\t\t${chain} else {\n\t\t\tMissing(path)\n\t\t}", "\t}"])
 			}
+		# Each story between comments of its own (`Html.story`, D-258), so its test is given its part.
 		story_made =
-			Str.join_with(stories.map(|story| "if (id == ${Text.json_string(story.id)}) Html.component(|| ${if (story.tested) "(${story.alias}.${story.def}.view!)()" else "${story.alias}.${story.def}()"}) else "), "")
+			Str.join_with(stories.map(|story| "if (id == ${Text.json_string(story.id)}) Html.story([Html.component(|| ${if (story.tested) "(${story.alias}.${story.def}.view!)()" else "${story.alias}.${story.def}()"})]) else "), "")
 				.concat("${name}.failed(404, \"no story at ${Routes.stories_path}/\${id}\")")
 		key_arms =
 			pages

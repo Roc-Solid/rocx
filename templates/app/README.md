@@ -199,8 +199,11 @@ builds the app and runs its Roc `expect`s: `components/Nav.rocx`'s render the ba
 links and buttons, `Accounts.roc`'s check `ago`. Put an `expect` beside any function or pure
 component. Then it starts the app's server and asks it for each story's page: a story that crashes
 fails, and so does one whose `test` has a false `expect` (the bar's "Signed in" looks for its Sign
-out button). `rocx check` type-checks both halves of the app (the server, and the browser's), and
-`rocx check --sql` checks the SQL. A CI job can run all three.
+out button in its part of the page). `rocx test --browser` opens each story's page in Chromium's
+headless shell too, where it must hydrate with nothing on the console (`npx playwright install
+--only-shell chromium` puts one where rocx finds it). `rocx check` type-checks both halves of the
+app (the server, and the browser's), and `rocx check --sql` checks the SQL. A CI job can run all
+three.
 
 Under `rocx dev`, each component's `<story>` (two of the bar's, in `Nav.rocx`) is a page in a
 catalog at http://localhost:8080/__rocx/stories.

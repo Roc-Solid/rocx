@@ -575,7 +575,8 @@ just test
   with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte
   outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves, and every page
   rendered from main and its own chunks alone with the wasm in one file rendering it (the render
-  check, D-226). `just test-web` then runs the site's stories as tests (`rocx test site`, D-224).
+  check, D-226). `just test-web` then runs the site's stories as tests (`rocx test site`, D-224),
+  each page opened in Chromium too (`--browser`, D-258).
 - `server/test/server.test.mjs` calls a small app on the server platform over HTTP: crashes and
   memory, streams, pages of components and, with `DATABASE_URL` set (`just db`), Postgres,
   transactions, migrations, jobs, cron, email over SMTP, live rooms, actors across a restart, and a
@@ -603,11 +604,12 @@ just test
   it, so a SQLite app's tests pass with `DATABASE_URL` set as without.
 - An app's tests that do things are Roc (D-218): modules under its `test/` define them
   (`Test.define`), and `rocx test` runs them in the app's server under `--test`, with every
-  component's story after them (D-224: its page asked for, and its `test`'s `expect`s). The examples'
-  (echo, pomodoro, journal, quiz, uptime, board, notes, tasks) run in `just examples`, and the guard
-  and flags packages' examples' in `just test-server`. What needs a real browser, a stream read as
-  it comes, things done at the same time or the server started differently stays in each app's
-  `test/*.test.mjs`.
+  component's story after them (D-224: its page asked for, and its `test`'s `expect`s over its own
+  part of it), and with `--browser` each story's page in Chromium, hydrated strictly with nothing
+  on its console (D-258). The examples' run in `just examples`, and every package's example's in
+  `just test-server`, with `--browser` where the browser tests run in Chromium (the Justfile's
+  `story_browser`). What needs clicks in a real browser, a stream read as it comes, things done at
+  the same time or the server started differently stays in each app's `test/*.test.mjs`.
 - `test/release-notes.test.mjs` holds `rocx release-notes` (a release's notes) to a range pinned at
   both ends (v2026.11.29 to a later commit, `test/release-notes/`; `ROCX_RECORD=1` writes it again
   after a change to the notes' shape), and today's `Retired.roc` to the notes up to HEAD. It needs the

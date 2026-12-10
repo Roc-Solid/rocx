@@ -8,8 +8,8 @@
 //!
 //! - **Each comment's label** (`Label`): a range opens with `x` (a live text hole), `html` or `list`
 //!   (a markup hole), `show`, `for` (its `row`s, or its `fallback`), `loading`, `errored`
-//!   (`errored:failed` while its fallback shows) or `nohydration` (`nohydration:read`), and closes
-//!   with `/` and the same (`/errored` for both of its). A static hole or `<Show>` (D-052: its run read
+//!   (`errored:failed` while its fallback shows), `nohydration` (`nohydration:read`) or `story` (a
+//!   dev build's story's part), and closes with `/` and the same (`/errored` for both of its). A static hole or `<Show>` (D-052: its run read
 //!   and made nothing that changes) has none: its comments are the engine's own, labelled `""`, as
 //!   are those inside RCDATA (`<title>`, `<textarea>`), which the server doesn't write.
 //! - **Attributes in the markup's order** (`attributes`, `Order`): the class first (its parts in the
@@ -41,6 +41,7 @@ pub fn closing(label: Label) -> Label {
         "loading" => "/loading",
         "errored" => "/errored",
         "nohydration" => "/nohydration",
+        "story" => "/story",
         _ => "",
     }
 }

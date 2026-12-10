@@ -198,6 +198,7 @@ text, or markup.
 | `loading`, `errored` | `<Loading>`, `<Errored>` | Boundaries: `<Loading>`'s fallback, and a box that makes `<Errored>`'s. |
 | `ctx` | `Context.provide!` | A context's value for what is inside. |
 | `nh` | `Html.no_hydration` | A `<NoHydration>` region. |
+| `story` | `Html.story` | A story a dev build shows (D-258): its children between comments of its own, so a story's test finds its part of the page. |
 | `listen` | `Html.on_document`, `Html.on_window` | Handlers on the document or the window. |
 
 Attributes are arrays, their kind first:
@@ -1174,7 +1175,8 @@ with it byte for byte. An app's own build has no `render`. On a server, nothing 
   with the answers in a script beside it: `<!--x-->…<!--/x-->` around a text hole, `<!--html-->` a markup hole,
   `<!--list-->`, `<!--show-->` a part, `<!--for-->` with a `<!--row-->` per row or a
   `<!--fallback-->`, `<!--loading-->`, `<!--errored-->` (`<!--errored:failed-->` once it has
-  failed), and `<!--app-->` around an app that isn't a whole document.
+  failed), `<!--story-->` around a story a dev build shows (D-258), and `<!--app-->` around an app
+  that isn't a whole document.
 
 A browser's paged root (D-226) has no table to find the page by, so its render is given the number
 the server's document names: `renderToString({ page: Engine.pageOf(html) })`, which writes it on the

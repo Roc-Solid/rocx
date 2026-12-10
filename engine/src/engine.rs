@@ -3941,6 +3941,16 @@ fn build_in(node: &Value, owner: Option<u64>, scope: &Scope, spare: Option<NodeI
             }
             fragment
         }
+        // A story a dev build shows (`Html.story`, D-258): its part between comments of its own, which
+        // the server writes, so a story's test finds where it starts and ends in the page.
+        "story" => {
+            let (range, fragment) = with(|engine| engine.dom.make_range(scope.label("story")));
+            for child in children(node) {
+                let built = build(child, owner, scope);
+                with(|engine| engine.dom.insert_before(fragment, built, Some(range.end)));
+            }
+            fragment
+        }
         "e" => element(node, owner, scope),
         // A template (D-084): its skeleton the first time, kept; then the skeleton built with the
         // row's parts put in, in its slots' order, as the markup they make up would be.

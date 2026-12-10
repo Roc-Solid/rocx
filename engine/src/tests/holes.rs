@@ -1,6 +1,6 @@
 //! A hole's `if` and `match` (D-070): the part its case names, made anew when the name changes and
 //! kept while it doesn't; a hole that shows text or markup (`Html.hole_of`); a component, made once
-//! where it is rendered.
+//! where it is rendered; a story's part, between comments of its own (`Html.story`, D-258).
 
 use super::app::*;
 use super::page::Page;
@@ -173,6 +173,34 @@ fn a_component_runs_once_and_its_reads_are_not_tracked() {
     page.act(move || name.set("Grace".into()));
     assert_eq!(page.text("p"), "Ada / Grace", "the hole follows; the body read once");
     assert_eq!(*bodies.borrow(), 1);
+}
+
+#[test]
+fn a_storys_part_is_made_between_comments_of_its_own() {
+    for browser in [false, true] {
+        let app = || {
+            let count = Signal::new(1u64);
+            el(
+                "body",
+                vec![],
+                vec![
+                    el("header", vec![], vec![text("Acme")]),
+                    story(vec![el(
+                        "button",
+                        vec![on("click", move || count.set(count.get() + 1))],
+                        vec![text_of(move || count.get().to_string())],
+                    )]),
+                ],
+            )
+        };
+        let page = if browser { Page::browser(app) } else { Page::phone(app) };
+        assert_eq!(
+            page.html(),
+            "<body><header>Acme</header><!--story--><button>1</button><!--/story--></body>"
+        );
+        page.click("button");
+        assert_eq!(page.text("button"), "2", "what is in it lives as anywhere else");
+    }
 }
 
 #[test]

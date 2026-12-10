@@ -176,3 +176,35 @@ fn a_textareas_value_is_its_text_in_the_servers_markup_carriage_returns_kept() {
         page.server_html()
     );
 }
+
+#[test]
+fn a_storys_part_is_between_comments_the_server_writes_and_the_browser_claims() {
+    let app = || {
+        let count = Signal::new(1u64);
+        el(
+            "body",
+            vec![],
+            vec![
+                el("header", vec![], vec![text("Acme")]),
+                story(vec![
+                    el(
+                        "button",
+                        vec![on("click", move || count.set(count.get() + 1))],
+                        vec![text_of(move || count.get().to_string())],
+                    ),
+                    el("p", vec![], vec![text("Second")]),
+                ]),
+            ],
+        )
+    };
+    let (page, server) = Page::hydrating(app, &[]);
+    assert_eq!(
+        server,
+        "<body><header>Acme</header><!--story--><button><!--x-->1<!--/x--></button><p>Second</p><!--/story--></body>",
+        "the story's part alone between its comments, the layout's outside them"
+    );
+    assert_eq!(page.server_html(), server, "the claimed page is the server's markup");
+    page.hydrated();
+    page.click("button");
+    assert_eq!(page.text("button"), "2");
+}

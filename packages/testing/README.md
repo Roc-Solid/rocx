@@ -139,8 +139,9 @@ the same queries, and its elements are used with real clicks and keys; `tab.drag
 `tab.touchDrag` drag by mouse and by touch; and `tab.page` is the driver's page
 (web/test/browser.mjs). The page's [In a browser](https://roc-solid.github.io/ecosystem/testing#browser)
 says how each works in each engine, and how a component with signals is tested through its story.
-(`rocx test` already asks the server for every story's page, and a story's `test` checks its HTML
-with `Dom`: the tooling page's Stories.)
+(`rocx test` already asks the server for every story's page, and a story's `test` checks its own
+part of it with `Dom`; `rocx test --browser` opens each page in Chromium too, hydrated strictly,
+with nothing on the console: the tooling page's Stories. Clicks in a story stay this package's.)
 
 ## On a phone
 

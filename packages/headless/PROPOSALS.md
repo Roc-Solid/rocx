@@ -34,10 +34,21 @@ would name the CLI platform in a module of its own for it (its `Dom` is on none)
 
 ## 4. An app's tests in Roc
 
-**Problem.** An app's tests that start its server and use its pages are JavaScript (packages/testing).
+**Problem.** An app's tests that click in its pages are JavaScript (packages/testing). `rocx test`
+runs its tests that do things in its server (D-218), and with `--browser` opens each story's page
+in a tab of this package's (D-258): the page must hydrate strictly, with nothing on its console. A
+story's `test` checks the server's HTML alone, and nothing clicks.
 
-**Proposal.** packages/testing's proposal 8 (requests answered in-process, `rocx test`) for the
-server, and for pages a test program on the CLI platform that starts the app's built server
-(`Cmd.spawn!`), opens its pages with this package, and calls its endpoints through the browser's
-typed copy of its `Api`. The Node half stays for rocx's own suites, which check what the compiler
-makes from outside it.
+**Proposal.** Two steps, each on what is there:
+
+- A story's `test` given the live page's part too: rocx reads what is between the story's comments
+  once the page has hydrated (`Tab.eval!`) and sends it to the server, which runs the same `test`
+  over it (`POST /__rocx/test/<n>` with a body). What effects changed after hydrating would be
+  checked; little else, as a strict hydration is the server's HTML already.
+- A story's `play` (Storybook's name): a function of the tab, run by rocx in the browser after
+  hydrating, that clicks and types (`Tab.click!`, `Tab.type!`, or section 3's queries) and checks
+  with inline `expect`s. It would be compiled into rocx's own program, not the app's, so it needs a
+  program of the app's on the CLI platform: section 3's module of packages/testing, and the app's
+  typed `Api` from the browser's copy for its calls.
+
+The Node half stays for rocx's own suites, which check what the compiler makes from outside it.

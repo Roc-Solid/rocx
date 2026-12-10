@@ -254,7 +254,9 @@ it, by design.
 **Options.**
 1. Through its story, today: `rocx generate --dev` serves each `<story>` as a page in the app's layout
    (`storyPath(module, name)` in server.mjs); a test fetches it (`client.get`) and queries it, or
-   opens it in Chromium (`browser.open`) and uses it. app.test.mjs does both.
+   opens it in Chromium (`browser.open`) and uses it. app.test.mjs does both. `rocx test` does the
+   first for every story, in Roc (D-224): a story's `test` is given its own part of the page
+   (D-258), and `rocx test --browser` opens each page in Chromium, hydrated strictly.
 2. In section 8's test program: `Test.render! : (() => Html) => Str`, the host's own renderer (the
    one a page goes through), in-process.
 3. A pure renderer that runs holes: impossible, a hole is an effect (`() => Str`).

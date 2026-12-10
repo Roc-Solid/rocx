@@ -18,7 +18,7 @@ import { findChrome } from "../../../web/test/browser.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-test("a page used from Roc: going, running JavaScript, clicks, typing, keys, errors, photographs", (t) => {
+test("a page used from Roc: going, running JavaScript, clicks, typing, keys, what it throws and logs, photographs", (t) => {
 	const chrome = findChrome();
 	if (!chrome) return t.skip("no Chromium headless shell");
 	buildCliHost();

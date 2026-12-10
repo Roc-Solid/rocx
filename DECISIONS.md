@@ -7620,7 +7620,8 @@ updated. The partial index and the upsert on it are untried on Turso.
 
 ## D-128 Chromium driven from Roc: the CLI platform's WebSocket, packages/headless, `rocx render`
 
-**Status.** Current (2026-11-28).
+**Status.** Changed by D-258 (2026-12-10: `Tab.console!`, what a page threw and logged, in place
+of `Tab.errors!`; `rocx test --browser` opens an app's stories with it).
 
 On the maintainer's ask: could e2e tests be Roc, and why not move the browser driver to Roc too, as
 a package; first user, the video renderer. A spike that replaces packages/video's `render.mjs`.
@@ -14642,7 +14643,9 @@ given back is a 304 with no body, another's the file, and the stylesheet named b
 
 ## D-224 A story is a test: its page asked for, and what it says the page has
 
-**Status.** Current (2026-12-04).
+**Status.** Changed by D-258 (2026-12-10: a story's `test` is given its own part of the page,
+between comments the server writes around it; `rocx test --browser` opens each story's page in
+Chromium too).
 
 Asked for by the maintainer: `expect`s in stories, so a story doubles as a test; the server's
 render first, as it makes for fast tests, and a browser's later.
@@ -17815,3 +17818,126 @@ refusal sent back, a decline), a code once for its verifier, client and redirect
 tokens rotated and one used twice revoking its grant, a client known by a document the test
 serves, grants listed, revoked and forgotten by person and by tenant, `allowed!` refusing a person
 whose account is gone, and an issuer that isn't one stopping the server.
+
+## D-258 A story's test is given its own part, and `rocx test --browser` opens each story in Chromium
+
+**Status.** Current (2026-12-10).
+
+The next steps D-224 left (TODO.md), which the maintainer asked to have built: a browser's run of
+each story, and a story's `test` given the story alone rather than the whole document.
+
+**Context.** Since D-224 `rocx test` asks the app's server for each story's page, fails a story
+that crashes as the server renders it, and gives a story's `test` the page's HTML. Two things were
+left. Nothing checked that a story hydrates: a page the browser's half renders otherwise than the
+server (a read the server didn't note, a page script that changed it), or that crashes or warns
+once it runs in the browser, passed. Only packages/testing's Node driver opened pages, and an app
+outside this repository can't use it as it is (it imports the repository's own test driver). And
+the `test` was given the story in the app's layout: `page.contains("Sign in")` held when the
+layout's own bar said it, as nothing marked where the story's part starts and ends.
+
+**Options.** Where the story's part is:
+
+- (a) A wrapper element around it:
+
+  ```roc
+  Html.element("div", [Html.attr("data-rocx-story", ""), Html.style_var("display", "contents")], [story])
+  ```
+
+  Its roots are no longer the layout's children, so what a selector sees changes (`.stack > * +
+  *`, `:first-child`), and a `<div>` where the parser takes none (in a `<ul>`, a `<table>`) is moved.
+- (b) A range of the engine's own around it, as `<Loading>`'s, which the server writes as comments
+  (`<!--story-->…<!--/story-->`) and the browser claims as it hydrates:
+
+  ```roc
+  Html.story([Html.component(|| StoryNav.story_signed_in!())])
+  ```
+
+  No selector, layout or text sees a comment.
+- (c) The story rendered alone for its test, without the layout: what a layout provides (its
+  contexts) would be missing, so the test would check what the page never shows.
+
+How a run in a browser is asked for:
+
+- (i) `rocx test --browser`, after each story's test in the server.
+- (ii) Whenever a Chromium is found: what a run checks would depend on the machine, and an optional
+  feature is off by default.
+- (iii) A command of its own (`rocx stories`): testing is `rocx test`'s job.
+
+**Choice.** (b) and (i), from Roc (rocx-cli/StoryPages.roc, on packages/headless), so an app
+anywhere has it with rocx alone.
+
+- **A story's part.** Generated/Root writes each story as `Html.story([Html.component(…)])`. The
+  engine builds `{"t":"story","c":[…]}` as a range labelled `story` (engine/src/engine.rs), which
+  the server writes and the browser claims as any range's (`web/engine.js`'s `RANGES` has it); a
+  phone passes over comments, as ever. `Test.story` gives the story's `test` what is between the
+  comments (`Test.story_part`), and fails a page that has none (`NoPart`: a boundary around the
+  story showed its fallback instead).
+- **The browser.** With `--browser`, rocx looks for Chromium first (`Chrome.find!`: `$CHROME`,
+  else the newest headless shell Playwright keeps); with none it says how to get one and runs
+  nothing (exit 2), rather than pass with nothing opened. `GET /__rocx/test` lists each story's
+  page beside its name. Once a story's test has passed in the server, its page is opened in one tab
+  of a Chromium rocx starts: the tab asks for strict hydration (`window.rocxStrict`: a page that
+  isn't what the browser renders throws, D-112), notes `rocx:ready` and each `rocx:error` (D-221),
+  waits up to 10 s for hydrating to end, and two frames after it, for the effects it held. The
+  story fails on what the page threw, an error or a warning it logged (how the engine and the
+  packages say what went wrong), each `rocx:error`, and a page that didn't hydrate; a `log`, an
+  `info` or a `debug` line is the app's own and passes.
+- **packages/headless reads the console.** `Tab.console!` in place of `Tab.errors!`: what the page
+  threw and logged, from the one queue of the tab's events. Two readers of that queue, one for
+  each, would each drop the other's.
+- **This repository's runs.** `just test-web` opens the docs site's stories, `just test-server`
+  every package's example's (`rocx test` on each example now, its `expect`s too, not only those with
+  `test/*.roc`: packages/video's stories ran nowhere), and `just examples` each example's, with
+  `--browser` where the browser tests run in Chromium (the Justfile's `story_browser`, by
+  web/test/browser.mjs's rules: skipped and said without one, an error in CI).
+
+**API.**
+
+```sh
+rocx test --browser
+```
+
+```text
+Each story's page in Chromium too (…/chrome-headless-shell)
+  ✓ Badge's story Plain (components/Badge.rocx:8) 0.1 s
+  ✗ Badge's story Changed by a script (components/Badge.rocx:24) 0.1 s
+      in Chromium: threw Error: rocx: the page isn't what the app renders (expected <p>, found text in body)
+  ✗ Badge's story Warns (components/Badge.rocx:29) 0.1 s
+      in Chromium: logged a warning: careful 2
+```
+
+- `Html.story : List(Html) -> Html`, which rocx writes; nothing else does.
+- `Test.Defined` gains `page : [Story(Str), None]`; `Test.story_part : Str -> Try(Str, [NoPart])`.
+- packages/headless: `Tab.console! : Tab => List(Tab.Said)`, `Said : [Threw(Str), Logged(Level,
+  Str)]`, `Level : [Error, Warning, Info, Log, Debug]`; `Tab.errors!` is gone (`rocx render`
+  keeps the thrown ones).
+
+**Measured.** The docs site's 86 stories: `rocx test site` 3.9 s, with `--browser` 7.4 s, its
+Chromium started once (a busy laptop, the builds done).
+
+**Costs.** A story's page has two comments more, `Html` a variant more that only rocx writes, and
+the engine a range kind more. A story's `test` that read its layout's text no longer sees it (none
+in this repository did). Chromium alone: packages/headless speaks no WebDriver BiDi, so Gecko
+hydrating a story is checked by the Node tests only (by hand for this change: the story's comments
+hydrate strictly in both). A `test` still checks the server's HTML, never the live page, and
+nothing clicks.
+
+**Not in it.** A story's `test` run over the live page's part too (rocx would read it after
+hydrating and send it to the server's test: cheap, but it checks little that strict hydration
+hasn't, until something clicks), clicks in a story, and Gecko: packages/headless's PROPOSALS.md,
+4 and 1, and TODO.md.
+
+**Reversible:** yes. `Html.story` and the engine's range go, the flag and StoryPages.roc go, and
+`Tab.errors!` comes back.
+
+**Tests.** The engine's (`engine/src/tests/hydration.rs`: a story's part between comments the server
+writes, claimed node for node, live after; `holes.rs`: built so in a browser and on a phone).
+test/e2e.test.mjs: a story's page as the server writes it. test/stories.test.mjs: Root's code; `rocx
+test` on an app of five stories in a layout of its own (one passes, one's `test` sees the story
+without the layout's bar and has a false `expect`, one crashes, one a script changes before
+hydrating, one warns), without `--browser` (three pass) and with it (one passes, the changed one and
+the warning one fail in Chromium), and `--browser` with no Chromium. server/platform/Test.roc's
+expects (a story's part, the list's JSON); rocx-cli/StoryPages.roc's (what fails a story);
+packages/headless's checks (`console!`: a warning, a log, a throw, then nothing). `rocx test site
+--browser` (86 stories) and packages/video's example's three. Gecko by hand: the scratch app's
+stories through packages/testing's driver, the same in both engines.

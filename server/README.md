@@ -1774,9 +1774,13 @@ Sessions := [].{
   as `Test.story(name, path, check)`: the story's page (`/__rocx/stories/<id>`, the story in the
   app's layout) asked of the server as a browser first asks for it. It fails on a 5xx (the story
   crashed or failed as the server rendered it; a story of a page that isn't there answers 404, and
-  passes) and on each false `expect` of the story's `test`, a function given the page's HTML:
+  passes), on a page with no part of the story's (`NoPart`: a boundary around it showed its
+  fallback instead), and on each false `expect` of the story's `test`, a function given the story's
+  own part of the page's HTML (D-258): what is between the comments the server writes around it
+  (`<!--story-->…<!--/story-->`, `Html.story`; `Test.story_part`), without the layout around it.
   `<story name="Signed in" test={|page| { expect page.contains("Sign out") }}>`. An app whose
-  only tests are its stories has the plugin too.
+  only tests are its stories has the plugin too. `GET /__rocx/test` lists a story's page beside its
+  name (`"story"`), which `rocx test --browser` opens in Chromium after its test passed.
 - **What a test reaches.** `Api.x(p).send!(arg)` is answered in-process, by its route behind its
   middleware, as a handler's call is (D-103), with the test's request's headers (no cookies).
   `Test.fetch!(path, init)` asks the server itself over HTTP (`Http.fetch!` at `Test.url!()`, where
@@ -1799,7 +1803,12 @@ Sessions := [].{
   in `build/rocx-test/server.log`), on a new SQLite file there for a SQLite or Turso app, or
   `DATABASE_URL` for a Postgres one, and no `.env`. It asks `GET /__rocx/test` for the tests, then
   sends `POST /__rocx/test/<n>` for each in turn, printing `✓` or `✗` with what failed. The tests
-  share that database and the server's memory, in the order rocx found them.
+  share that database and the server's memory, in the order rocx found them. With `--browser`
+  (D-258), each story's page whose test passed is opened in Chromium's headless shell too
+  (packages/headless): it must hydrate strictly, and nothing may reach `rocx:error` or the console
+  (what it throws, an error or a warning it logs), each said after `in Chromium:`. Chromium is
+  looked for first (`$CHROME`, else Playwright's newest headless shell); with none, `rocx test`
+  says how to get one and runs nothing. Gecko isn't driven from Roc yet.
 
 ## The log: `Log`
 

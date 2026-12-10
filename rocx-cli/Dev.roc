@@ -20,6 +20,7 @@ import pf.Watch
 import Agents
 import AppTests
 import Build
+import headless.Chrome
 import Commands
 import Fs
 import Hosts
@@ -563,12 +564,27 @@ Dev := [].{
 		}
 	}
 
-	## `rocx test [dir]`: the app in `dir` (or here) built from its sources as `rocx check` builds it,
-	## then its expects run by the compiler its root has (`roc test main.roc`), what that says pointed
-	## into the .rocx files: an app needs no `roc` of its own to test. Exit 1 when the build fails,
-	## else roc test's own code (1 when an expect failed).
+	## `rocx test [dir] [--browser]`: the app in `dir` (or here) built from its sources as `rocx check`
+	## builds it, then its expects run by the compiler its root has (`roc test main.roc`), what that
+	## says pointed into the .rocx files: an app needs no `roc` of its own to test. Then its tests
+	## that do things and its stories, in its server (`AppTests`), each story's page opened in
+	## Chromium too with `--browser` (D-258), which is looked for first: none found is an error that
+	## says how to get one. Exit 1 when the build or a test fails, 2 for a command line it can't run.
 	test_app! : List(Str), Str => Try({}, [Exit(I32)])
-	test_app! = |args, rocx| {
+	test_app! = |words, rocx| {
+		args = words.keep_if(|word| word != "--browser")
+		if args.len() > 1 or args.any(|word| word.starts_with("-")) {
+			return Dev.fail!("usage: rocx test [dir] [--browser]")
+		}
+		browser =
+			if args.len() == words.len() {
+				Off
+			} else {
+				match Chrome.find!() {
+					Ok(binary) => Chromium(binary)
+					Err(NoChrome(how)) => return Dev.fail!("rocx test --browser: no Chromium to open the stories in: ${how}")
+				}
+			}
 		ready = Dev.from_sources!(args, rocx, "rocx test")?
 		pure =
 			match Commands.checked!(ready.tools.roc, ["test", ready.main]) {
@@ -584,6 +600,9 @@ Dev := [].{
 		dir = Fs.dirname(ready.main)
 		# The tests that do things (`Test.define`, D-218), in the app's server, after the pure ones.
 		if pure != 0 or !AppTests.listed!(dir) {
+			if pure == 0 and browser != Off {
+				AppTests.no_stories!()
+			}
 			return if (pure == 0) Ok({}) else Err(Exit(pure))
 		}
 		shown = {
@@ -599,7 +618,7 @@ Dev := [].{
 		statics = [Fs.join([ready.client, "static"])].concat(if (File.exists!(app_static)) [app_static] else [])
 		said = Dev.database_said(Fs.read_or_empty!(ready.main))
 		database = if (said.starts_with("Postgres")) Postgres else if (said.starts_with("Turso")) Turso else Sqlite
-		match AppTests.run!({ dir, server, statics, database, flags: [] }) {
+		match AppTests.run!({ dir, server, statics, database, flags: [], browser }) {
 			Ok(counts) => {
 				_ = Stdout.line!("${counts.passed.to_str()} passed, ${counts.failed.to_str()} failed")
 				if (counts.failed == 0) Ok({}) else Err(Exit(1))

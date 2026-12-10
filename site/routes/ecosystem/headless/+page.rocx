@@ -7,7 +7,8 @@ import ../../../Generated/Paths
 
 ## The headless package: Chromium's headless shell driven from a Roc program on the CLI platform;
 ## installing it, a first program, the browser (`Chrome`), a tab (`Tab`), who uses it (`rocx
-## render`), its tests, and what isn't there yet. Static: nothing on it hydrates.
+## render`, `rocx test --browser`), its tests, and what isn't there yet. Static: nothing on it
+## hydrates.
 meta = {
 	title: "Headless",
 	description: "The headless package: Chromium's headless shell driven from a Roc program, over the DevTools protocol on the CLI platform's WebSocket. Pages opened, clicked, typed into, waited on and photographed, with no Node and no Playwright running.",
@@ -34,7 +35,8 @@ view! = |_|
 		</PageHero>
 		<p>
 			It speaks Chromium's DevTools protocol over the CLI platform's <code>WebSocket</code>. Nothing of
-			Playwright's runs, and no Node. <code>rocx render</code> films videos with it.
+			Playwright's runs, and no Node. <code>rocx render</code> films videos with it, and <code>rocx test
+			--browser</code> opens an app's stories in it.
 		</p>
 
 		<Heading id="install">Installing it</Heading>
@@ -103,7 +105,7 @@ view! = |_|
 					<tr><td><code>Tab.press!(tab, key)</code></td><td>A key pressed and released: <code>Enter</code> (which submits a form), <code>Escape</code>, <code>Tab</code>, <code>Backspace</code>, <code>Delete</code>, <code>Home</code>, <code>End</code>, the arrows, <code>" "</code>, a letter or a digit, which types itself (its <code>code</code> a keyboard's: <code>KeyA</code>, <code>Digit1</code>).</td></tr>
 					<tr><td><code>{"Tab.viewport!(tab, { width, height, scale })"}</code></td><td>Lays the page out at that size in CSS pixels, <code>scale</code> device pixels each.</td></tr>
 					<tr><td><code>Tab.screenshot!(tab, Viewport)</code>, <code>{"Tab.screenshot!(tab, Clip({ x, y, width, height }))"}</code></td><td>A PNG of the viewport, or of a box of the page (from the document's top left, past the viewport too), at the device's scale.</td></tr>
-					<tr><td><code>Tab.errors!(tab)</code></td><td>What the page threw since this was last asked, oldest first.</td></tr>
+					<tr><td><code>Tab.console!(tab)</code></td><td>What the page threw and logged since this was last asked, oldest first: <code>Threw(why)</code>, the browser's own words, or <code>Logged(level, text)</code>, its level <code>Error</code>, <code>Warning</code>, <code>Info</code>, <code>Log</code> or <code>Debug</code>.</td></tr>
 					<tr><td><code>Tab.call!(tab, method, params)</code></td><td>Any method of the DevTools protocol, its params a <code>JsonValue</code>: its result.</td></tr>
 					<tr><td><code>Tab.close!(tab)</code></td><td>Closes the tab.</td></tr>
 					<tr><td><code>Tab.at(socket)</code></td><td>The tab on a DevTools socket (<code>{"ws://…/devtools/page/<id>"}</code>): what <code>Chrome.open!</code> gives, for a socket opened some other way.</td></tr>
@@ -112,16 +114,22 @@ view! = |_|
 		</TableWrap>
 		<p>
 			The CLI platform's <code>WebSocket</code> keeps each message until the program takes it. A tab's events
-			wait there between calls, so <code>errors!</code> reads the page's exceptions whenever it is asked, and
-			no loop is needed.
+			wait there between calls, so <code>console!</code> reads what the page threw and logged whenever it is
+			asked, and no loop is needed.
 		</p>
 
 		<Heading id="users">Who uses it</Heading>
 		<p>
 			<code>rocx render</code> films a <a href={"${Paths.ecosystem_video}#render"}>video package player</a>
 			into MP4, WebM or PNGs: it takes over the page's clock with <code>before_each_document!</code>, then
-			moves it a frame at a time and photographs the player's stage. The package's own checks are a
-			second user: a Roc program on a page made for them.
+			moves it a frame at a time and photographs the player's stage.
+		</p>
+		<p>
+			<code>rocx test --browser</code> opens each of an app's <a href={"${Paths.tooling}#stories"}>stories</a>
+			in a tab, after its test in the server passed: it notes <code>rocx:ready</code> and <code>rocx:error</code>
+			with <code>before_each_document!</code>, asks for strict hydration, and fails the story on what
+			<code>console!</code> says the page threw, or an error or a warning it logged. The package's own
+			checks are a third user: a Roc program on a page made for them.
 		</p>
 
 		<Heading id="tests">Its tests</Heading>
@@ -139,7 +147,7 @@ view! = |_|
 			<li>Gecko (Firefox, Zen) over WebDriver BiDi. Chromium is the only browser.</li>
 			<li>Drags and touch, as the Node driver's <code>drag</code> and <code>touchDrag</code> do them.</li>
 			<li>The testing package's queries (by role, name and label) in a tab. A tab finds elements by CSS selector alone.</li>
-			<li>An app's own tests written in Roc. They are JavaScript, with the testing package.</li>
+			<li>Clicks in an app's own tests written in Roc. <code>rocx test --browser</code> opens its stories, and nothing clicks in them; a test that clicks is JavaScript, with the testing package.</li>
 		</ul>
 		<p>Each is sketched in the package's <code>PROPOSALS.md</code>.</p>
 	</NoHydration>

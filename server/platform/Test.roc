@@ -35,8 +35,9 @@ import Server
 
 Test := [].{
 
-	## A test: its name, and what it runs (`Test.define`).
-	Defined : { name : Str, run! : () => Try({}, Str) }
+	## A test: its name, what it runs (`Test.define`), and for a story's (`Test.story`) the path of
+	## its page, which `rocx test --browser` opens in Chromium too (D-258).
+	Defined : { name : Str, run! : () => Try({}, Str), page : [Story(Str), None] }
 
 	## A test called `name`, which runs `run!` (`|| { …; Ok({}) }`): its inline `expect`s, and its
 	## `Err` if it returns one, are what fails it. Define it at the top of a module's block
@@ -49,6 +50,7 @@ Test := [].{
 				Ok({}) => Ok({})
 				Err(why) => Err(Str.inspect(why))
 			},
+		page: None,
 	}
 
 	## Where the server is reached from this machine (`http://127.0.0.1:4123`): what a page's URL
@@ -169,21 +171,42 @@ Test := [].{
 	## at `path` (`/__rocx/stories/<id>`), asked of the server itself as a browser first asks for
 	## it. It fails when the answer is a 5xx (a story that crashes or fails as the server renders it:
 	## the answer says why under `--dev`; a story of a page that isn't there is a 404, and passes),
-	## and on each `expect` of `check` that is false: the story's `test`, given the page's HTML, the
-	## story in the app's layout (`<story name="Tip" test={|page| { expect … }}>`).
+	## when the page has no part of the story's (`NoPart`: a boundary around it showed its fallback
+	## instead), and on each `expect` of `check` that is false: the story's `test`, given the story's
+	## own part of the page's HTML (`<story name="Tip" test={|page| { expect … }}>`, D-258), what is
+	## between its comments (`Test.story_part`), without the app's layout around it.
 	story : Str, Str, (Str -> {}) -> Defined
-	story = |name, path, check|
-		Test.define(
-			name,
-			|| {
-				page = Test.fetch!(path, { headers: [{ name: "accept", value: "text/html" }] })?
-				if page.status >= 500 {
-					return Err(NotShown({ status: page.status, said: Test.said(page.text()) }))
+	story = |name, path, check| {
+		defined =
+			Test.define(
+				name,
+				|| {
+					page = Test.fetch!(path, { headers: [{ name: "accept", value: "text/html" }] })?
+					if page.status >= 500 {
+						return Err(NotShown({ status: page.status, said: Test.said(page.text()) }))
+					}
+					match Test.story_part(page.text()) {
+						Ok(shown) => check(shown)
+						Err(NoPart) => return Err(NoPart({ status: page.status, said: Test.said(page.text()) }))
+					}
+					Ok({})
+				},
+			)
+		{ ..defined, page: Story(path) }
+	}
+
+	## A story's own part of its page's HTML: what is between the comments the server writes around
+	## it (`<!--story-->…<!--/story-->`, `Html.story`); `NoPart` when there are none.
+	story_part : Str -> Try(Str, [NoPart])
+	story_part = |html|
+		match html.split_first("<!--story-->") {
+			Ok({ after, .. }) =>
+				match after.split_last("<!--/story-->") {
+					Ok({ before, .. }) => Ok(before)
+					Err(NotFound) => Err(NoPart)
 				}
-				check(page.text())
-				Ok({})
-			},
-		)
+			Err(NotFound) => Err(NoPart)
+		}
 
 	## What a page that failed says, without its markup and no longer than a few lines.
 	said : Str -> Str
@@ -220,9 +243,21 @@ Test := [].{
 		],
 	}
 
-	## The tests' names, as JSON: `[{"name":"…"}, …]`.
+	## The tests' names, as JSON, and a story's page (`""` for another test):
+	## `[{"name":"…","story":"/__rocx/stories/…"}, …]`.
 	listed : List(Defined) -> Str
-	listed = |tests| Json.to_str(tests.map(|test| { name: test.name }))
+	listed = |tests|
+		Json.to_str(
+			tests.map(
+				|test| {
+					name: test.name,
+					story: match test.page {
+						Story(path) => path
+						None => ""
+					},
+				},
+			),
+		)
 
 	## Runs the test the request's path numbers, from 0: what it came to, as JSON
 	## (`{"name","failed","error"}`: the `expect`s that failed, and its `Err` shown, or "").
@@ -262,3 +297,6 @@ expect Test.with_set([{ name: "session", value: "abc" }], ["session=; Max-Age=0"
 expect Test.with_set([{ name: "session", value: "abc" }], ["session=abc; max-age=0; Path=/"]) == []
 expect Test.with_set([{ name: "a", value: "1" }], ["not a cookie"]) == [{ name: "a", value: "1" }]
 expect Test.listed([]) == "[]"
+expect Test.story_part("<body><header>Acme</header><!--story--><p>Tip</p><!--/story--></body>") == Ok("<p>Tip</p>")
+expect Test.story_part("<body><!--errored:failed--><p>Broken</p><!--/errored--></body>") == Err(NoPart)
+expect Test.listed([Test.story("Tip", "/__rocx/stories/Tip", |_| {}), Test.define("plain", || Ok({}))]) == "[{\"name\":\"Tip\",\"story\":\"/__rocx/stories/Tip\"},{\"name\":\"plain\",\"story\":\"\"}]"

@@ -525,14 +525,15 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.deepEqual(carried, [["GET /api/members", "", JSON.stringify({ status: 200, body: JSON.stringify("Welcome, Ada") })]], "and recorded, once, though read twice");
 		assert.match(member.html, /<!--nohydration:read--><p class="again">Welcome, Ada, said once<\/p><!--\/nohydration-->/, "read inside a <NoHydration> too (so marked, D-120): the browser never reads it there");
 		// A component's story is the app's page: Root renders it in the root layout, with the front
-		// page's meta; the catalog lists every story; one that isn't there is 404.
+		// page's meta, between comments of its own (D-258); the catalog lists every story; one that
+		// isn't there is 404.
 		const catalog = await get("/__rocx/stories");
 		assert.equal(catalog.status, 200);
 		assert.deepEqual(JSON.parse(/const STORIES = (\[.*\]);/.exec(catalog.html)[1]).map((story) => story.id), ["Counter/at-ten", "Ui/Badge/label"]);
 		const story = await get("/__rocx/stories/Counter/at-ten");
 		assert.equal(story.status, 200);
-		assert.match(story.html, /<title>Home<\/title>.*<main><!--errored--><!--show--><button class="count" type="button">Clicked <!--x-->10<!--\/x--><\/button><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/__rocx\/stories\/Counter\/at-ten<!--\/x--><\/footer>/);
-		assert.match((await get("/__rocx/stories/Ui/Badge/label")).html, /<main><!--errored--><!--show--><span class="badge">story<\/span><!--\/show--><!--\/errored--><\/main>/);
+		assert.match(story.html, /<title>Home<\/title>.*<main><!--errored--><!--show--><!--story--><button class="count" type="button">Clicked <!--x-->10<!--\/x--><\/button><!--\/story--><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/__rocx\/stories\/Counter\/at-ten<!--\/x--><\/footer>/);
+		assert.match((await get("/__rocx/stories/Ui/Badge/label")).html, /<main><!--errored--><!--show--><!--story--><span class="badge">story<\/span><!--\/story--><!--\/show--><!--\/errored--><\/main>/);
 		assert.equal((await get("/__rocx/stories/Counter/nothing")).status, 404);
 		const answered = await fetch(`${server.url}/api/members`, { headers: { accept: "application/json", cookie: "member=Grace" } });
 		assert.deepEqual([answered.status, await answered.text()], [200, '"Welcome, Grace"'], "the same endpoint, over HTTP, for JSON");
