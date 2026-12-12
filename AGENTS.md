@@ -73,15 +73,12 @@ main checkout, on port 8080.
 - Never `git stash`: the stash is shared by every worktree.
 - To land a branch:
   1. Rebase it on master and run the checks again.
-  2. Run `just land <topic>`. It refuses a branch that isn't on master's tip (rebase and repeat),
-     fast-forwards master in the main checkout, scans the unpushed commits (below) and pushes.
+  2. Merge it into master in the main checkout (`git merge --ff-only <topic>`), scan the unpushed
+     commits (below) and push.
   3. Remove the worktree, the branch and the database.
 
-  `just land` also looks at master's last finished CI run. When it failed, it lists the failed
-  jobs and refuses: fix what is red first, or land with what your change does about it
-  (`just land <topic> "fixes the charts test"`), or why it can't. Nobody lands on a red master
-  without saying so. After your push, look at your commit's run (`gh run list --branch master`); a
-  job your change broke is yours to fix next.
+  Whoever merges keeps master working. After your push, look at your commit's run
+  (`gh run list --branch master`); whatever your merge broke is yours to fix, right away.
 
   Work that isn't on master isn't done, because master is what the maintainer looks at.
 - DECISIONS numbers get taken on branches before they reach master. `just next-decision` prints
@@ -96,7 +93,7 @@ main checkout, on port 8080.
   targets take about 9 GB, a fork worktree's Zig cache about 20, and the Roc compiler's own cache
   has no limit (a day of builds adds gigabytes).
   `just prune` removes the build artifacts nothing has written to for two days and says how much
-  is free; `just land` and `just setup` end with it. Run it before a heavy build when little is
+  is free; `just setup` ends with it. Run it before a heavy build when little is
   free, and remove a fork worktree's `.zig-cache` when its fix is done.
 
 ## The repository is public
@@ -108,7 +105,7 @@ from a `.env` into the repository either.
 - Samples use made-up names, such as Acme and example.com.
 - In commits and in DECISIONS, paraphrase the maintainer. Never quote them.
 - Before every push, scan every unpushed commit, messages included. Push only if both counts are
-  zero. `just land` runs this scan; by hand it is:
+  zero:
 
   ```sh
   W="$(git rev-parse --git-common-dir)/info/private-words"

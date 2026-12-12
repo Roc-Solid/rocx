@@ -729,7 +729,7 @@ and what is parked, with why.
 - **Master's CI runs don't all finish**: a newer push takes the place of the run waiting behind the
   one in progress (`ci.yml`'s concurrency group is the branch), so about a third of master's
   commits have no run of their own, and its comment says otherwise. Left so, to keep the runners'
-  minutes: `just land` asks about the last run that finished. A run for every commit is the group
+  minutes: whoever merges looks at the last run that finished. A run for every commit is the group
   with `github.sha` in it.
 - **Docs samples that no build checks** (audit): 172 `source={"…"}` strings on the site and 244
   fenced blocks in READMEs are typed by hand (291 come from compiled files, `site/sources.json`).
