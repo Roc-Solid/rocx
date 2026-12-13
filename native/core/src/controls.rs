@@ -13,7 +13,8 @@
 //! - **A field's value** as a form sends it: what was typed or tapped, else its markup's (a
 //!   `<select>`'s chosen `<option>`, a `<textarea>`'s text).
 //! - **Constraint validation** (`invalid`): a form isn't sent while a field it holds is `required`
-//!   and empty (or an `email` field doesn't hold an address); the first is focused, its message
+//!   and empty (or an `email` field doesn't hold an address), its own wherever they are
+//!   (`forms::elements`: inside it, or naming it by `form="…"`); the first is focused, its message
 //!   shown beside it (`invalid` on its view), as a browser's bubble.
 //! - **Bodies with files** (`multipart`, `expand`): a form's fields and files as
 //!   `multipart/form-data`, each file a token in the body's text until the HTTP client's thread reads
@@ -24,6 +25,7 @@ pub use rocx_engine::forms::{
     Activation, FILE, Part, Picked, descendants, is_email, multipart, option_value, options_of,
     text_of, value_of,
 };
+use rocx_engine::forms::{by_id, elements};
 use rocx_engine::fx::HashMap as Values;
 use rocx_engine::json;
 use std::cell::RefCell;
@@ -100,21 +102,9 @@ pub fn control_of(dom: &Dom, label: NodeId) -> Option<NodeId> {
         _ => false,
     };
     if let Some(id) = dom.attr(label, "for") {
-        let root = document_root(dom, label);
-        return descendants(dom, root)
-            .into_iter()
-            .find(|&node| dom.attr(node, "id") == Some(id))
-            .filter(|&node| labelable(node));
+        return by_id(dom, label, id).filter(|&node| labelable(node));
     }
     descendants(dom, label).into_iter().find(|&node| labelable(node))
-}
-
-fn document_root(dom: &Dom, node: NodeId) -> NodeId {
-    let mut at = node;
-    while let Some(up) = dom.nodes.get(at).and_then(|each| each.parent()) {
-        at = up;
-    }
-    at
 }
 
 // ---- Picked files ----
@@ -197,7 +187,8 @@ pub fn invalid(
     {
         return None;
     }
-    for node in descendants(dom, form) {
+    let fields = elements(dom, form);
+    for &node in &fields {
         let tag = dom.tag(node).unwrap_or("");
         if !matches!(tag, "input" | "select" | "textarea")
             || dom.attr(node, "disabled").is_some()
@@ -222,8 +213,9 @@ pub fn invalid(
             }
             "radio" if required => {
                 let name = dom.attr(node, "name");
-                let group: Vec<NodeId> = descendants(dom, form)
-                    .into_iter()
+                let group: Vec<NodeId> = fields
+                    .iter()
+                    .copied()
                     .filter(|&other| {
                         dom.tag(other) == Some("input")
                             && is_type(dom, other, "radio")
@@ -422,6 +414,19 @@ mod tests {
                 && !is_email("@acme.example")
                 && !is_email("a b@acme.example")
         );
+    }
+
+    #[test]
+    fn a_required_field_that_names_its_form_keeps_it_back() {
+        let mut dom = doc();
+        let mut values = Values::default();
+        let root = dom.root;
+        let org = add(&mut dom, root, "input", &[("form", "approve"), ("required", "")]);
+        let form = add(&mut dom, root, "form", &[("id", "approve")]);
+        add(&mut dom, form, "input", &[("form", "other"), ("required", "")]);
+        assert_eq!(invalid(&dom, &values, form, None).map(|(node, _)| node), Some(org));
+        values.insert(org, "Acme".into());
+        assert_eq!(invalid(&dom, &values, form, None), None, "another form's field isn't its");
     }
 
     #[test]

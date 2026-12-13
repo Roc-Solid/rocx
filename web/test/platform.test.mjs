@@ -3039,11 +3039,12 @@ window.ready = true;
 			// A form bound to its endpoint by use_action! alone (D-118, D-249): the runtime sends it as
 			// the endpoint's submission, though nothing reads it and the app has no route table (which
 			// would leave it to the browser, a load), and empties it once it succeeds (D-122).
-			assert.match(await (await fetch(`${site.url}/`)).text(), /<form class="note" method="post" action="\/note">/, "without the runtime, a plain form");
+			assert.match(await (await fetch(`${site.url}/`)).text(), /<form class="note" id="note" method="post" action="\/note">/, "without the runtime, a plain form");
 			await tab.type(".note input", "first");
 			await tab.click(".note button[type=submit]");
 			await until(() => noted.length === 1);
-			assert.deepEqual(noted[0], { body: "note=first", type: "application/x-www-form-urlencoded", submission: "1" });
+			// Its kind, a field after it that names it (`form="note"`), goes with it, as the browser's would.
+			assert.deepEqual(noted[0], { body: "note=first&kind=task", type: "application/x-www-form-urlencoded", submission: "1" });
 			await tab.wait("document.querySelector('.note input').value === ''", 3000);
 			assert.equal(await tab.eval("window.stayed"), true, "no page was loaded");
 			// Its action, from a handler, sends its arg as JSON.

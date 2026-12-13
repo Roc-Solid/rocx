@@ -1,5 +1,6 @@
-//! What a form sends, decided on the engine's document the same way under every front end: a
-//! field's value (`value_of`), a form's body with files (`multipart`), and the kinds a front end's
+//! What a form sends, decided on the engine's document the same way under every front end: its
+//! fields, wherever they are (`elements`, by HTML's form owner: `owner`), a field's value
+//! (`value_of`), a form's body with files (`multipart`), and the kinds a front end's
 //! controls answer the engine with (`Activation`, `Picked`). Where the browser leaves the rest to its
 //! DOM, a phone does it in rocx-native's `controls.rs` (a label's tap, constraint validation, the
 //! files a picker gave), asked through the platform (`Platform::activation`, `invalid`, `files`).
@@ -61,6 +62,61 @@ pub fn descendants(dom: &Dom, node: NodeId) -> Vec<NodeId> {
         stack.extend(children);
     }
     out
+}
+
+/// The top of the tree `node` is in: the document, or a piece not yet in it.
+pub fn root_of(dom: &Dom, node: NodeId) -> NodeId {
+    let mut at = node;
+    while let Some(up) = dom.nodes.get(at).and_then(|each| each.parent()) {
+        at = up;
+    }
+    at
+}
+
+/// The element `id` names in `node`'s tree, as `getElementById` finds it: the first in document
+/// order.
+pub fn by_id(dom: &Dom, node: NodeId, id: &str) -> Option<NodeId> {
+    descendants(dom, root_of(dom, node)).into_iter().find(|&at| dom.attr(at, "id") == Some(id))
+}
+
+/// The form a field or button is part of, as HTML's form owner: the `<form>` its `form` attribute
+/// names (none, when that names no form), else the nearest `<form>` around it.
+pub fn owner(dom: &Dom, node: NodeId) -> Option<NodeId> {
+    match dom.attr(node, "form") {
+        Some(id) => by_id(dom, node, id).filter(|&form| dom.tag(form) == Some("form")),
+        None => around(dom, node),
+    }
+}
+
+/// The nearest `<form>` around `node`.
+fn around(dom: &Dom, node: NodeId) -> Option<NodeId> {
+    let mut at = dom.nodes.get(node).and_then(|each| each.parent());
+    while let Some(up) = at {
+        if dom.tag(up) == Some("form") {
+            return Some(up);
+        }
+        at = dom.nodes.get(up).and_then(|each| each.parent());
+    }
+    None
+}
+
+/// A form's fields and buttons (its `elements`), in document order: those inside it, and those
+/// elsewhere that name it (`form="…"`), but not those inside it that name another form.
+pub fn elements(dom: &Dom, form: NodeId) -> Vec<NodeId> {
+    let id = dom.attr(form, "id");
+    // A field elsewhere names it when it is the first element with its id; else its own are inside.
+    let named = id.is_some_and(|id| by_id(dom, form, id) == Some(form));
+    let within = if named { root_of(dom, form) } else { form };
+    descendants(dom, within)
+        .into_iter()
+        .filter(|&node| {
+            matches!(dom.tag(node), Some("input" | "select" | "textarea" | "button"))
+                && match dom.attr(node, "form") {
+                    Some(names) => named && Some(names) == id,
+                    None => around(dom, node) == Some(form),
+                }
+        })
+        .collect()
 }
 
 /// An `<option>`'s value: its `value`, else its text, its whitespace collapsed.

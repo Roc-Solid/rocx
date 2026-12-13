@@ -1,4 +1,4 @@
-# Recorded from web-engine at ceb61b5b6f and changes
+# Recorded from web-engine at cc1ef955d5 and changes
 ## load
 <html lang="en">
   <head>
@@ -26,7 +26,7 @@
     <button class="clear">
       "Clear"
     " "
-    <form action="/note" class="note" method="post">
+    <form action="/note" class="note" id="note" method="post">
       <input :value="" name="note">
       " "
       <button type="submit">
@@ -34,6 +34,13 @@
       " "
       <button class="jot" type="button">
         "Jot"
+    " "
+    <select class="kind" form="note" name="kind">
+      <option value="idea">
+        "Idea"
+      " "
+      <option selected value="task">
+        "Task"
 ## type "Ada" into form.join input
 <html lang="en">
   <head>
@@ -61,7 +68,7 @@
     <button class="clear">
       "Clear"
     " "
-    <form action="/note" class="note" method="post">
+    <form action="/note" class="note" id="note" method="post">
       <input :value="" name="note">
       " "
       <button type="submit">
@@ -69,6 +76,13 @@
       " "
       <button class="jot" type="button">
         "Jot"
+    " "
+    <select class="kind" form="note" name="kind">
+      <option value="idea">
+        "Idea"
+      " "
+      <option selected value="task">
+        "Task"
 ## click form.join button[type=submit]
 <html lang="en">
   <head>
@@ -98,7 +112,7 @@
     <button class="clear">
       "Clear"
     " "
-    <form action="/note" class="note" method="post">
+    <form action="/note" class="note" id="note" method="post">
       <input :value="" name="note">
       " "
       <button type="submit">
@@ -106,6 +120,13 @@
       " "
       <button class="jot" type="button">
         "Jot"
+    " "
+    <select class="kind" form="note" name="kind">
+      <option value="idea">
+        "Idea"
+      " "
+      <option selected value="task">
+        "Task"
 ## wait 300 ms
 <html lang="en">
   <head>
@@ -135,7 +156,7 @@
     <button class="clear">
       "Clear"
     " "
-    <form action="/note" class="note" method="post">
+    <form action="/note" class="note" id="note" method="post">
       <input :value="" name="note">
       " "
       <button type="submit">
@@ -143,6 +164,13 @@
       " "
       <button class="jot" type="button">
         "Jot"
+    " "
+    <select class="kind" form="note" name="kind">
+      <option value="idea">
+        "Idea"
+      " "
+      <option selected value="task">
+        "Task"
 ## type "Al" into form.join input
 <html lang="en">
   <head>
@@ -172,7 +200,7 @@
     <button class="clear">
       "Clear"
     " "
-    <form action="/note" class="note" method="post">
+    <form action="/note" class="note" id="note" method="post">
       <input :value="" name="note">
       " "
       <button type="submit">
@@ -180,6 +208,13 @@
       " "
       <button class="jot" type="button">
         "Jot"
+    " "
+    <select class="kind" form="note" name="kind">
+      <option value="idea">
+        "Idea"
+      " "
+      <option selected value="task">
+        "Task"
 ## click form.join button[type=submit]
 <html lang="en">
   <head>
@@ -209,7 +244,7 @@
     <button class="clear">
       "Clear"
     " "
-    <form action="/note" class="note" method="post">
+    <form action="/note" class="note" id="note" method="post">
       <input :value="" name="note">
       " "
       <button type="submit">
@@ -217,6 +252,13 @@
       " "
       <button class="jot" type="button">
         "Jot"
+    " "
+    <select class="kind" form="note" name="kind">
+      <option value="idea">
+        "Idea"
+      " "
+      <option selected value="task">
+        "Task"
 ## wait 300 ms
 <html lang="en">
   <head>
@@ -246,7 +288,7 @@
     <button class="clear">
       "Clear"
     " "
-    <form action="/note" class="note" method="post">
+    <form action="/note" class="note" id="note" method="post">
       <input :value="" name="note">
       " "
       <button type="submit">
@@ -254,6 +296,13 @@
       " "
       <button class="jot" type="button">
         "Jot"
+    " "
+    <select class="kind" form="note" name="kind">
+      <option value="idea">
+        "Idea"
+      " "
+      <option selected value="task">
+        "Task"
 ## click button.clear
 <html lang="en">
   <head>
@@ -281,7 +330,7 @@
     <button class="clear">
       "Clear"
     " "
-    <form action="/note" class="note" method="post">
+    <form action="/note" class="note" id="note" method="post">
       <input :value="" name="note">
       " "
       <button type="submit">
@@ -289,3 +338,10 @@
       " "
       <button class="jot" type="button">
         "Jot"
+    " "
+    <select class="kind" form="note" name="kind">
+      <option value="idea">
+        "Idea"
+      " "
+      <option selected value="task">
+        "Task"

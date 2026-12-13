@@ -350,10 +350,10 @@ pub(super) fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
         let method = of("method", "formmethod").to_ascii_lowercase();
         let action = of("action", "formaction");
         let action = if action.is_empty() { engine.path.clone() } else { action };
-        // Each named field's value, in order (a file input's files, D-139).
+        // Each named field's value, in order (a file input's files, D-139): the form's own, inside it
+        // or naming it (`form="…"`) elsewhere.
         let mut parts: Vec<(String, Part)> = Vec::new();
-        let mut stack = vec![form];
-        while let Some(node) = stack.pop() {
+        for node in forms::elements(&engine.dom, form) {
             let tag = engine.dom.tag(node).unwrap_or("");
             if matches!(tag, "input" | "textarea" | "select")
                 && let Some(name) = engine.dom.attr(node, "name")
@@ -383,9 +383,6 @@ pub(super) fn submitted(form: NodeId, submitter: Option<NodeId>) -> bool {
                     parts.push((name.to_string(), Part::Text(value)));
                 }
             }
-            let at = stack.len();
-            stack.extend(engine.dom.children(node));
-            stack[at..].reverse();
         }
         if let Some(button) = submitter
             && let Some(name) = engine.dom.attr(button, "name")
@@ -762,16 +759,12 @@ fn empties(form: Option<NodeId>) -> bool {
 }
 
 /// A form the host sent, emptied once it succeeded (`empties`, D-122), as `form.reset()` does: what
-/// was typed in its fields forgotten, so each shows its `value` again.
+/// was typed in its fields (`forms::elements`) forgotten, so each shows its `value` again.
 fn emptied(form: Option<NodeId>) {
     let Some(form) = form else { return };
     with(|engine| {
-        let mut stack = vec![form];
-        while let Some(node) = stack.pop() {
-            if matches!(engine.dom.tag(node), Some("input" | "textarea" | "select")) {
-                engine.values.remove(&node);
-            }
-            stack.extend(engine.dom.children(node));
+        for node in forms::elements(&engine.dom, form) {
+            engine.values.remove(&node);
         }
     });
     // A front end whose fields hold what was typed (a browser's): `form.reset()`.

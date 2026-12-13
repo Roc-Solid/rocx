@@ -940,6 +940,12 @@ it goes does (D-118):
 
 A submission is kept under its endpoint's path (its query is fields given ahead of time).
 
+A form's fields are its own wherever they are, as the browser's `form.elements` has them: those
+inside it, and those elsewhere on the page that name it (a `<select name="org" form="approve">`
+beside `<form id="approve">`), but not those inside it that name another form. The engine sends
+them, empties them once the form succeeds, and on a phone checks them, sends the form from a button
+that names it, and from Enter in a field that does (`owner` and `elements` in `engine/src/forms.rs`).
+
 A form a component reads goes with its fields URL-encoded, `accept: application/json` and
 `x-rocx-submission: 1`. A form with files (`enctype="multipart/form-data"`, D-054) goes as the
 browser's `FormData`; its input is its fields URL-encoded, a file's field being the file's name. A form whose URL is a known

@@ -5247,15 +5247,14 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                 && value == "true"
                 && let Some(name) = engine.dom.attr(node, "name").map(str::to_string)
             {
-                let mut top = node;
-                while let Some(parent) = engine.dom.nodes.get(top).and_then(|each| each.parent()) {
-                    top = parent;
-                    if engine.dom.tag(top) == Some("form") {
-                        break;
-                    }
-                }
-                let mut stack = vec![top];
-                while let Some(at) = stack.pop() {
+                // Its group: the radios of its name in its form (`forms::owner`), or, with none, those
+                // of its name in no form.
+                let owner = forms::owner(&engine.dom, node);
+                let among = match owner {
+                    Some(form) => forms::elements(&engine.dom, form),
+                    None => forms::descendants(&engine.dom, forms::root_of(&engine.dom, node)),
+                };
+                for at in among {
                     if at != node
                         && engine.dom.tag(at) == Some("input")
                         && engine.dom.attr(at, "name") == Some(name.as_str())
@@ -5263,11 +5262,11 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                             .dom
                             .attr(at, "type")
                             .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"))
+                        && forms::owner(&engine.dom, at) == owner
                     {
                         engine.dom.name_node(at);
                         engine.values.insert(at, "false".into());
                     }
-                    stack.extend(engine.dom.children(at));
                 }
             }
         });
@@ -5429,11 +5428,8 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                 && !engine.dom.attr(node, "type").is_some_and(|kind| {
                     kind.eq_ignore_ascii_case("button") || kind.eq_ignore_ascii_case("reset")
                 });
-            let form = if submits {
-                path.iter().copied().find(|&at| engine.dom.tag(at) == Some("form"))
-            } else {
-                None
-            };
+            // Its form: the one around it, or the one it names (`form="…"`).
+            let form = if submits { forms::owner(&engine.dom, node) } else { None };
             // A link (D-138): the nearest `<a>` with an `href`, as the browser's `linkOf` finds it.
             let link = path.iter().copied().find(|&at| engine.dom.tag(at) == Some("a")).and_then(
                 |anchor| {
@@ -5472,10 +5468,9 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
             if engine.dom.tag(node) != Some("input") {
                 return None;
             }
-            let form = path.iter().copied().find(|&at| engine.dom.tag(at) == Some("form"))?;
+            let form = forms::owner(&engine.dom, node)?;
             let (mut fields, mut button) = (0, false);
-            let mut stack = vec![form];
-            while let Some(at) = stack.pop() {
+            for at in forms::elements(&engine.dom, form) {
                 match engine.dom.tag(at) {
                     Some("input")
                         if !engine.dom.attr(at, "type").is_some_and(|kind| {
@@ -5505,7 +5500,6 @@ pub fn dispatch(node: NodeId, event: &str, value: &str) -> bool {
                     }
                     _ => {}
                 }
-                stack.extend(engine.dom.children(at));
             }
             (button || fields == 1).then_some(form)
         });

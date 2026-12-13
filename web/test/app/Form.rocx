@@ -7,7 +7,8 @@ import pf.Router exposing [use_action!, use_submission!]
 ## whether it is on its way, and the endpoint's result or refusal, as its submission says
 ## (`use_submission!`): from the flash after a plain post, or from the runtime's fetch. And a form
 ## bound to its endpoint by `use_action!` alone (D-118, D-249), which nothing on the page reads: the
-## app has no route table, so it would be the browser's to post if nothing bound it.
+## app has no route table, so it would be the browser's to post if nothing bound it. Its kind is a
+## field after it that names it (`form="note"`), sent with it all the same.
 Form := [].{
 
 	## The endpoint the form posts to: `{ name }`, answering a welcome (the test's server answers it).
@@ -43,11 +44,15 @@ Form := [].{
 					{match submission.result!() { Ok(welcome) => <p class="welcome">{welcome}</p>, Err(_) => <></> }}
 					{match submission.error!() { Ok(problem) => <p class="problem">{Server.explain(problem)}</p>, Err(_) => <></> }}
 					<button class="clear" on:click={|| submission.clear!()}>Clear</button>
-					<form class="note" method="post" action={Endpoint.url_of(Form.note)}>
+					<form class="note" id="note" method="post" action={Endpoint.url_of(Form.note)}>
 						<input name="note" />
 						<button type="submit">Note</button>
 						<button type="button" class="jot" on:click={|| jot!({ note: "jotted" })}>Jot</button>
 					</form>
+					<select class="kind" name="kind" form="note">
+						<option value="idea">Idea</option>
+						<option value="task" selected>Task</option>
+					</select>
 				</body>
 			</html>
 		</>
