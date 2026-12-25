@@ -220,7 +220,7 @@ Push := [].{
 	## gone is deleted; a refusal (a bad VAPID key, a message too large) is logged and noted on the
 	## subscription, not tried again.
 	deliver : Job.Kind(_, Input)
-	deliver = Job.define({ name: "push.deliver", attempts: 5, timeout_ms: 60_000 }, |_context, input| deliver!(input))
+	deliver = Job.define(delivery, |_context, input| deliver!(input))
 
 	## One attempt at sending `data` (empty: a push with no data, which the service worker shows as
 	## a notification with no text) to `subscription`, with `options`: what the push service's
@@ -464,6 +464,16 @@ urgency_of = |text|
 		_ => Normal
 	}
 
+## The `deliver` job's name, attempts and time limit.
+delivery : Job.KindOpts
+delivery = { name: "push.deliver", attempts: 5, timeout_ms: 60_000 }
+
+## The `deliver` job as `deliver!` queues it again: queueing reads a kind's name and attempts, never
+## what running it does. Not `Push.deliver`, which `deliver!` is the run of: Roc gives a constant its
+## own code reads one type, so its context would be one context, and not whichever the app has.
+again : Job.Kind({}, Push.Input)
+again = Job.define(delivery, |_, _| Err("push.deliver is run by Push.deliver"))
+
 ## An attempt of the `deliver` job.
 deliver! : Push.Input => Try({}, Str)
 deliver! = |input| {
@@ -500,7 +510,7 @@ deliver! = |input| {
 		}
 		RetryAfter(ms) =>
 			if input.later < 5 and Options.remaining(options, now, now + ms).is_ok() {
-				Job.enqueue!(Push.deliver, { ..input, later: input.later + 1 }, { when: At(now + ms) }).map_err(|JobErr(why)| why)
+				Job.enqueue!(again, { ..input, later: input.later + 1 }, { when: At(now + ms) }).map_err(|JobErr(why)| why)
 			} else {
 				Err("the push service said to come back in ${(ms // 1000).to_str()} s, which is past the message's TTL or its fifth time")
 			}

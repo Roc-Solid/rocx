@@ -122,7 +122,7 @@ Mcp := [].{
 				asked = asked_of(request.method)
 				match era_of(incoming, asked, request) {
 					Err(refused) => Reply(refused)
-					Ok(era) => answer(server, incoming, era, asked, request)
+					Ok(era) => answer_to(server, incoming, era, asked, request)
 				}
 			}
 		}
@@ -272,7 +272,7 @@ era_of = |incoming, asked_for, request| {
 			if header(incoming, "mcp-method") != Ok(request.method) {
 				return mismatch("Mcp-Method", header(incoming, "mcp-method") ?? "", request.method)
 			}
-			match named(asked_for, request.params) {
+			match named_by(asked_for, request.params) {
 				Ok(name) => {
 					sent = header_text(header(incoming, "mcp-name") ?? "")
 					if (sent != name) mismatch("Mcp-Name", sent, name) else Ok(Current(version))
@@ -332,8 +332,8 @@ asked_of = |method|
 	}
 
 ## What a request names, which `Mcp-Name` repeats: a tool's, a prompt's name, a resource's URI.
-named : Asked, JsonValue -> Try(Str, [Unnamed])
-named = |asked, params| {
+named_by : Asked, JsonValue -> Try(Str, [Unnamed])
+named_by = |asked, params| {
 	key =
 		match asked {
 			CallTool | GetPrompt => "name"
@@ -347,8 +347,8 @@ named = |asked, params| {
 }
 
 ## The answer to a request of a known era.
-answer : Mcp.Server(ctx), Mcp.Incoming, Mcp.Era, Asked, { id : JsonValue, method : Str, params : JsonValue } -> Mcp.Step(ctx)
-answer = |server, incoming, era, asked, request| {
+answer_to : Mcp.Server(ctx), Mcp.Incoming, Mcp.Era, Asked, { id : JsonValue, method : Str, params : JsonValue } -> Mcp.Step(ctx)
+answer_to = |server, incoming, era, asked, request| {
 	id = request.id
 	params = request.params
 	answered = |fields| Reply(json_answer(200, Rpc.result(id, Object(complete(era, fields)))))
@@ -812,7 +812,7 @@ expect {
 }
 expect {
 	clashing : Mcp.Server(Notes)
-	clashing = { name: "x", version: "1", tools: [Tool.typed_with_params("append", "", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}", |_, _, _| Ok({}))] }
+	clashing = { name: "x", version: "1", tools: [Tool.typed_with_params("append", "", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}", "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}", |{ id }, body, _| Ok(Str.concat(id, body.id)))] }
 	Mcp.problems(clashing) == ["The tool append's arguments name id both as its endpoint's path params and in its body: one object can't fill both (rename the body's field)"]
 }
 

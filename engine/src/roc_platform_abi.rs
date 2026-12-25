@@ -1602,7 +1602,7 @@ pub struct HostContextFindArgs {
 }
 
 /// Arguments for Host.context_get!
-/// Roc signature: U64 => Box({} -> rigid)
+/// Roc signature: Host.Kept(rigid) => Box({} -> rigid)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1678,7 +1678,7 @@ pub struct HostFramesArgs {
 }
 
 /// Arguments for Host.guess!
-/// Roc signature: U64, Box({} -> rigid) => {}
+/// Roc signature: Host.Kept(rigid), Box({} -> rigid) => {}
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1688,7 +1688,7 @@ pub struct HostGuessArgs {
 }
 
 /// Arguments for Host.guess_at!
-/// Roc signature: U64, U64, Box({} -> rigid) => Box({} -> rigid)
+/// Roc signature: Host.Kept(rigid), U64, Box({} -> rigid) => Box({} -> rigid)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1786,7 +1786,7 @@ pub struct HostMemoDoneArgs {
 }
 
 /// Arguments for Host.memo_get!
-/// Roc signature: U64 => Box({} -> rigid)
+/// Roc signature: Host.Kept(rigid) => Box({} -> rigid)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1824,7 +1824,7 @@ pub struct HostNavigateArgs {
 }
 
 /// Arguments for Host.optimistic_set!
-/// Roc signature: U64, Box({} -> rigid) => {}
+/// Roc signature: Host.Kept(rigid), Box({} -> rigid) => {}
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1897,7 +1897,7 @@ pub struct HostRevalidateArgs {
 }
 
 /// Arguments for Host.row_get!
-/// Roc signature: U64, Str => Box({} -> rigid)
+/// Roc signature: Host.Kept(rigid), Str => Box({} -> rigid)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1987,7 +1987,7 @@ pub struct HostSetPageArgs {
 }
 
 /// Arguments for Host.signal_get!
-/// Roc signature: U64 => Box({} -> rigid)
+/// Roc signature: Host.Kept(rigid) => Box({} -> rigid)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1996,7 +1996,7 @@ pub struct HostSignalGetArgs {
 }
 
 /// Arguments for Host.signal_latest!
-/// Roc signature: U64 => Box({} -> rigid)
+/// Roc signature: Host.Kept(rigid) => Box({} -> rigid)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -2005,7 +2005,7 @@ pub struct HostSignalLatestArgs {
 }
 
 /// Arguments for Host.signal_new!
-/// Roc signature: Box({} -> rigid) => U64
+/// Roc signature: Box({} -> rigid) => Host.Kept(rigid)
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -2014,7 +2014,7 @@ pub struct HostSignalNewArgs {
 }
 
 /// Arguments for Host.signal_set!
-/// Roc signature: U64, Box({} -> rigid) => {}
+/// Roc signature: Host.Kept(rigid), Box({} -> rigid) => {}
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -2151,8 +2151,8 @@ pub struct HostWarnArgs {
 
 // Platform Type Aliases
 
-pub type HostEventDragItems = AnonStruct5ad982a8d886ce7;
-pub type HostEventFiles = AnonStruct17773ecc5f130c92;
+pub type HostEventDragItems = RocList<AnonStruct5ad982a8d886ce7>;
+pub type HostEventFiles = RocList<AnonStruct17773ecc5f130c92>;
 pub type HostEventPassing = AnonStruct59a8ce93a5782942;
 pub type HostEventPoint = AnonStruct5f84d6d5d59cb0ba;
 pub type HostEventTurn = AnonStruct94df735d0bdcd4a4;
@@ -2507,7 +2507,7 @@ unsafe extern "C" {
     pub fn roc_context_find(arg0: RocStr) -> u64;
 
     /// Hosted symbol for Host.context_get!
-    /// Roc signature: U64 => Box({} -> rigid)
+    /// Roc signature: Host.Kept(rigid) => Box({} -> rigid)
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_context_get(arg0: u64) -> RocErasedCallable;
 
@@ -2598,14 +2598,14 @@ unsafe extern "C" {
     pub fn roc_frames(arg0: RocErasedCallable);
 
     /// Hosted symbol for Host.guess!
-    /// Roc signature: U64, Box({} -> rigid) => {}
+    /// Roc signature: Host.Kept(rigid), Box({} -> rigid) => {}
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { decref_erased_callable(arg1, roc_host); }
     pub fn roc_guess(arg0: u64, arg1: RocErasedCallable);
 
     /// Hosted symbol for Host.guess_at!
-    /// Roc signature: U64, U64, Box({} -> rigid) => Box({} -> rigid)
+    /// Roc signature: Host.Kept(rigid), U64, Box({} -> rigid) => Box({} -> rigid)
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { decref_erased_callable(arg2, roc_host); }
@@ -2682,7 +2682,7 @@ unsafe extern "C" {
     pub fn roc_memo_done(arg0: RocErasedCallable, arg1: bool);
 
     /// Hosted symbol for Host.memo_get!
-    /// Roc signature: U64 => Box({} -> rigid)
+    /// Roc signature: Host.Kept(rigid) => Box({} -> rigid)
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_memo_get(arg0: u64) -> RocErasedCallable;
 
@@ -2717,7 +2717,7 @@ unsafe extern "C" {
     pub fn roc_now_nanos() -> u64;
 
     /// Hosted symbol for Host.optimistic_set!
-    /// Roc signature: U64, Box({} -> rigid) => {}
+    /// Roc signature: Host.Kept(rigid), Box({} -> rigid) => {}
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { decref_erased_callable(arg1, roc_host); }
@@ -2786,7 +2786,7 @@ unsafe extern "C" {
     pub fn roc_revalidate(arg0: RocStr);
 
     /// Hosted symbol for Host.row_get!
-    /// Roc signature: U64, Str => Box({} -> rigid)
+    /// Roc signature: Host.Kept(rigid), Str => Box({} -> rigid)
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg1.decref(roc_host); }
@@ -2852,24 +2852,24 @@ unsafe extern "C" {
     pub fn roc_set_page(arg0: u64);
 
     /// Hosted symbol for Host.signal_get!
-    /// Roc signature: U64 => Box({} -> rigid)
+    /// Roc signature: Host.Kept(rigid) => Box({} -> rigid)
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_signal_get(arg0: u64) -> RocErasedCallable;
 
     /// Hosted symbol for Host.signal_latest!
-    /// Roc signature: U64 => Box({} -> rigid)
+    /// Roc signature: Host.Kept(rigid) => Box({} -> rigid)
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_signal_latest(arg0: u64) -> RocErasedCallable;
 
     /// Hosted symbol for Host.signal_new!
-    /// Roc signature: Box({} -> rigid) => U64
+    /// Roc signature: Box({} -> rigid) => Host.Kept(rigid)
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { decref_erased_callable(arg0, roc_host); }
     pub fn roc_signal_new(arg0: RocErasedCallable) -> u64;
 
     /// Hosted symbol for Host.signal_set!
-    /// Roc signature: U64, Box({} -> rigid) => {}
+    /// Roc signature: Host.Kept(rigid), Box({} -> rigid) => {}
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { decref_erased_callable(arg1, roc_host); }

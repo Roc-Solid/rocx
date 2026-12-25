@@ -432,13 +432,16 @@ Host := [].{
 	# defines these, D-158): each hole run once, nothing tracked, nothing waiting. Each declared
 	# as web/platform/Host.roc declares it (server/test/host-entries.test.mjs checks). ----
 
+	## The id of something the engine keeps values of type `a` for, as web/platform/Host.roc says.
+	Kept(a) := [Kept(U64)]
+
 	## Keeps a computation, handler or fallback; its id goes in the markup's JSON.
 	keep! : Box(() => Str) => U64
-	signal_new! : Box(() -> a) => U64
-	signal_get! : U64 => Box(() -> a)
+	signal_new! : Box(() -> a) => Kept(a)
+	signal_get! : Kept(a) => Box(() -> a)
 
 	## On the server a signal isn't written: a handler never runs.
-	signal_set! : U64, Box(() -> a) => {}
+	signal_set! : Kept(a), Box(() -> a) => {}
 
 	## Makes a memo from its computation, and runs it.
 	memo_new! : Box(() => Str) => U64
@@ -448,7 +451,7 @@ Host := [].{
 	memo_done! : Box(() -> a), Bool => {}
 
 	## The memo's value, or the failure it failed with.
-	memo_get! : U64 => Box(() -> a)
+	memo_get! : Kept(a) => Box(() -> a)
 
 	## A selector (`Solid.create_selector!`): its computation, run once (the server renders final
 	## values), answers its source's key; its id.
@@ -493,7 +496,7 @@ Host := [].{
 	for_new! : {} => U64
 	row_index! : U64, Str => U64
 	row_set! : U64, Str, Box(() -> a), Bool => Bool
-	row_get! : U64, Str => Box(() -> a)
+	row_get! : Kept(a), Str => Box(() -> a)
 	row_last! : U64, Str, Box(() -> a) => Box(() -> a)
 
 	## A `.map`'s keys as its rows take them (D-232): each once, the second of two equal keys
@@ -505,7 +508,7 @@ Host := [].{
 
 	## The id of the value the nearest provider of the named context gives, or 0 with none.
 	context_find! : Str => U64
-	context_get! : U64 => Box(() -> a)
+	context_get! : Kept(a) => Box(() -> a)
 
 	## The request being answered, as HTTP writes it: `METHOD target`, a header a line
 	## (`name: value`), a blank line, then its body.
@@ -618,11 +621,11 @@ Host := [].{
 
 	## Submissions and optimistic writes are the browser's: nothing on the server.
 	submission_retry! : Str, U64 => {}
-	optimistic_set! : U64, Box(() -> a) => {}
-	guess! : U64, Box(() -> a) => {}
+	optimistic_set! : Kept(a), Box(() -> a) => {}
+	guess! : Kept(a), Box(() -> a) => {}
 
 	## An optimistic store's guesses: the browser's, so on the server `fallback`, as there are none.
-	guess_at! : U64, U64, Box(() -> a) => Box(() -> a)
+	guess_at! : Kept(a), U64, Box(() -> a) => Box(() -> a)
 
 	## `Solid.untrack!`: the running computation's reads aren't tracked from `Bool.True` on, until
 	## `Bool.False`. The server tracks nothing, but a hole whose reads were all untracked is static.
@@ -641,7 +644,7 @@ Host := [].{
 	memo_last! : Box(() -> a) => Box(() -> a)
 
 	## A signal's value: on the server no handler writes one.
-	signal_latest! : U64 => Box(() -> a)
+	signal_latest! : Kept(a) => Box(() -> a)
 
 	## `Solid.update!`'s reads of a handler's own writes (D-094): no handler runs on the server, so
 	## it does nothing.

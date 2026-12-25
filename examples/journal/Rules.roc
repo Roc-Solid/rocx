@@ -117,21 +117,21 @@ Rules := [].{
 	}
 }
 
-good : Post
-good = { title: "Notes on slow bread", date: "2026-02-08", author: "iris-vale", tags: ["bread", "kitchen"], summary: "Two days, almost no work.", cover: "", cover_alt: "" }
+good_post : Post
+good_post = { title: "Notes on slow bread", date: "2026-02-08", author: "iris-vale", tags: ["bread", "kitchen"], summary: "Two days, almost no work.", cover: "", cover_alt: "" }
 
 checked : Post -> List(Str)
 checked = |post| Rules.check({ lang: En, slug: "slow-bread", post, body: "## Why\n\nBecause." })
 
-expect checked(good) == []
-expect checked({ ..good, date: "2026-02-30" }) == ["content/en/slow-bread.md: date: \"2026-02-30\" isn't a day written YYYY-MM-DD"]
-expect checked({ ..good, author: "nobody" }) == ["content/en/slow-bread.md: author: no writer is called \"nobody\" (Authors.roc)"]
-expect checked({ ..good, tags: ["Bread", "kitchen", "kitchen"] }) == ["content/en/slow-bread.md: tags: \"Bread\" isn't a slug (lowercase letters, digits and single hyphens)", "content/en/slow-bread.md: tags: \"kitchen\" is given twice"]
-expect checked({ ..good, tags: [] }) == ["content/en/slow-bread.md: tags: give at least one"]
-expect checked({ ..good, cover: "/images/bread.svg" }) == ["content/en/slow-bread.md: cover_alt: say what the cover shows, for readers who can't see it"]
-expect checked({ ..good, cover: "https://example.com/bread.jpg", cover_alt: "A loaf" }) == ["content/en/slow-bread.md: cover: \"https://example.com/bread.jpg\" isn't in /images/ (static/images/)"]
-expect checked({ ..good, summary: "" }) == ["content/en/slow-bread.md: summary: it is empty"]
-expect Rules.check({ lang: En, slug: "slow-bread", post: good, body: "# Big\n\nWords." }) == ["content/en/slow-bread.md: \"# Big\" is a top-level heading: start at ## (the title is the page's heading)"]
-expect Rules.check({ lang: Pl, slug: "Slow_Bread", post: good, body: "Words[^a]." }) == ["content/pl/Slow_Bread.md: its file name isn't a slug (lowercase letters, digits and single hyphens): Slow_Bread", "content/pl/Slow_Bread.md: [^a] refers to a note that isn't there"]
+expect checked(good_post) == []
+expect checked({ ..good_post, date: "2026-02-30" }) == ["content/en/slow-bread.md: date: \"2026-02-30\" isn't a day written YYYY-MM-DD"]
+expect checked({ ..good_post, author: "nobody" }) == ["content/en/slow-bread.md: author: no writer is called \"nobody\" (Authors.roc)"]
+expect checked({ ..good_post, tags: ["Bread", "kitchen", "kitchen"] }) == ["content/en/slow-bread.md: tags: \"Bread\" isn't a slug (lowercase letters, digits and single hyphens)", "content/en/slow-bread.md: tags: \"kitchen\" is given twice"]
+expect checked({ ..good_post, tags: [] }) == ["content/en/slow-bread.md: tags: give at least one"]
+expect checked({ ..good_post, cover: "/images/bread.svg" }) == ["content/en/slow-bread.md: cover_alt: say what the cover shows, for readers who can't see it"]
+expect checked({ ..good_post, cover: "https://example.com/bread.jpg", cover_alt: "A loaf" }) == ["content/en/slow-bread.md: cover: \"https://example.com/bread.jpg\" isn't in /images/ (static/images/)"]
+expect checked({ ..good_post, summary: "" }) == ["content/en/slow-bread.md: summary: it is empty"]
+expect Rules.check({ lang: En, slug: "slow-bread", post: good_post, body: "# Big\n\nWords." }) == ["content/en/slow-bread.md: \"# Big\" is a top-level heading: start at ## (the title is the page's heading)"]
+expect Rules.check({ lang: Pl, slug: "Slow_Bread", post: good_post, body: "Words[^a]." }) == ["content/pl/Slow_Bread.md: its file name isn't a slug (lowercase letters, digits and single hyphens): Slow_Bread", "content/pl/Slow_Bread.md: [^a] refers to a note that isn't there"]
 expect Rules.is_slug("night-trains") and !Rules.is_slug("night--trains") and !Rules.is_slug("-night") and !Rules.is_slug("")
-expect Rules.across([{ lang: En, slug: "a", post: good, body: "" }, { lang: Pl, slug: "a", post: { ..good, author: "theo-marsh" }, body: "" }]) == ["content/pl/a.md: a translation of content/en/a.md by another writer (theo-marsh, not iris-vale)"]
+expect Rules.across([{ lang: En, slug: "a", post: good_post, body: "" }, { lang: Pl, slug: "a", post: { ..good_post, author: "theo-marsh" }, body: "" }]) == ["content/pl/a.md: a translation of content/en/a.md by another writer (theo-marsh, not iris-vale)"]

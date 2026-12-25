@@ -57,14 +57,14 @@ Token := [].{
 	}
 }
 
-random = List.repeat(7, 32)
+random_bytes = List.repeat(7, 32)
 
-made = Token.personal(random)
+made = Token.personal(random_bytes)
 
 expect made.starts_with("acme_pat_") and made.count_utf8_bytes() == 9 + 43
 expect Token.is_personal(made)
 # Base64 of 32 bytes without the prefix (a sign-in link's token, or a session's) isn't one.
-expect !Token.is_personal(Base64.url_encode(random))
+expect !Token.is_personal(Base64.url_encode(random_bytes))
 expect !Token.is_personal("acme_pat_short")
 expect !Token.is_personal("acme_pat_${Base64.url_encode(List.repeat(7, 31))}")
 # The hash is SHA-256's, so the same token always finds the same row, and another never does.

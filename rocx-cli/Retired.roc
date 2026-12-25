@@ -3120,9 +3120,9 @@ fixed_markup = |source| {
 						}
 					}
 				match gone {
-					Some(fix) => {
-						$text = apply(bytes, fix.edits).text
-						change = { line: problem.line, said: fix.said }
+					Some(found) => {
+						$text = apply(bytes, found.edits).text
+						change = { line: problem.line, said: found.said }
 						if !$changes.contains(change) {
 							$changes = $changes.append(change)
 						}

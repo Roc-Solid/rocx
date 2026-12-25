@@ -1004,29 +1004,29 @@ item_shape = |item| {
 	"${box}${shape(item.blocks)}"
 }
 
-blocks : Str -> Str
-blocks = |source| shape(BlockParser.parse(source).blocks)
+blocks_text : Str -> Str
+blocks_text = |source| shape(BlockParser.parse(source).blocks)
 
-expect blocks("# Hi\n\nSome *text*\nmore\n\n---") == "h1(Hi) p(Some *text*\nmore) hr"
-expect blocks("Title\n=====\n\nSub\n---") == "h1(Title) h2(Sub)"
-expect blocks("```roc\nx = 1\n\n```\n    indented\n") == "code[roc](x = 1\n\n) code[](indented\n)"
-expect blocks("> a\nlazy\n> > b") == "quote(p(a\nlazy) quote(p(b)))"
-expect blocks("- a\n- b\n\n- c") == "ul!(p(a)|p(b)|p(c))"
-expect blocks("1. a\n2. b\n   - c\n3) d") == "ol1(p(a)|p(b) ul(p(c))) ol3(p(d))"
-expect blocks("- [ ] todo\n- [x] done\n- plain") == "ul([ ]p(todo)|[x]p(done)|p(plain))"
-expect blocks("| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 |") == "table(a,b;1,2;3,)"
-expect blocks("<div>\n*hi*\n</div>\n\nafter") == "html(<div>\n*hi*\n</div>) p(after)"
-expect blocks("[a]: /url \"t\"\n\n[a]") == "p([a])"
+expect blocks_text("# Hi\n\nSome *text*\nmore\n\n---") == "h1(Hi) p(Some *text*\nmore) hr"
+expect blocks_text("Title\n=====\n\nSub\n---") == "h1(Title) h2(Sub)"
+expect blocks_text("```roc\nx = 1\n\n```\n    indented\n") == "code[roc](x = 1\n\n) code[](indented\n)"
+expect blocks_text("> a\nlazy\n> > b") == "quote(p(a\nlazy) quote(p(b)))"
+expect blocks_text("- a\n- b\n\n- c") == "ul!(p(a)|p(b)|p(c))"
+expect blocks_text("1. a\n2. b\n   - c\n3) d") == "ol1(p(a)|p(b) ul(p(c))) ol3(p(d))"
+expect blocks_text("- [ ] todo\n- [x] done\n- plain") == "ul([ ]p(todo)|[x]p(done)|p(plain))"
+expect blocks_text("| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 |") == "table(a,b;1,2;3,)"
+expect blocks_text("<div>\n*hi*\n</div>\n\nafter") == "html(<div>\n*hi*\n</div>) p(after)"
+expect blocks_text("[a]: /url \"t\"\n\n[a]") == "p([a])"
 expect BlockParser.parse("[a]: /url \"t\"\n[B]:\n  <x y>\n").refs == [{ label: "a", url: "/url", title: "t" }, { label: "b", url: "x y", title: "" }]
-expect blocks("-\tfoo\n\n\tbar") == "ul!(p(foo) p(bar))"
-expect blocks("- a\n  - b\n\n    c\n- d") == "ul(p(a) ul!(p(b) p(c))|p(d))"
+expect blocks_text("-\tfoo\n\n\tbar") == "ul!(p(foo) p(bar))"
+expect blocks_text("- a\n  - b\n\n    c\n- d") == "ul(p(a) ul!(p(b) p(c))|p(d))"
 
-notes : Str -> List(Str)
-notes = |source| BlockParser.parse(source).notes.map(|note| "${note.label}:${shape(note.blocks)}")
+notes_text : Str -> List(Str)
+notes_text = |source| BlockParser.parse(source).notes.map(|note| "${note.label}:${shape(note.blocks)}")
 
-expect blocks("Text[^a].\n\n[^a]: The note.") == "p(Text[^a].)"
-expect notes("Text[^a].\n\n[^a]: The note.") == ["a:p(The note.)"]
-expect notes("Text[^A].\n[^A]: Right after,\nlazily.\n\n    And a second paragraph.\n\nNot the note's.") == ["a:p(Right after,\nlazily.) p(And a second paragraph.)"]
-expect blocks("Text[^A].\n[^A]: Right after,\nlazily.\n\n    And a second paragraph.\n\nNot the note's.") == "p(Text[^A].) p(Not the note's.)"
-expect notes("[^1]: One.\n[^2]: Two.\n    - a list") == ["1:p(One.)", "2:p(Two.) ul(p(a list))"]
-expect notes("[^no space]: x\n[^]: y\n[^x] no colon") == []
+expect blocks_text("Text[^a].\n\n[^a]: The note.") == "p(Text[^a].)"
+expect notes_text("Text[^a].\n\n[^a]: The note.") == ["a:p(The note.)"]
+expect notes_text("Text[^A].\n[^A]: Right after,\nlazily.\n\n    And a second paragraph.\n\nNot the note's.") == ["a:p(Right after,\nlazily.) p(And a second paragraph.)"]
+expect blocks_text("Text[^A].\n[^A]: Right after,\nlazily.\n\n    And a second paragraph.\n\nNot the note's.") == "p(Text[^A].) p(Not the note's.)"
+expect notes_text("[^1]: One.\n[^2]: Two.\n    - a list") == ["1:p(One.)", "2:p(Two.) ul(p(a list))"]
+expect notes_text("[^no space]: x\n[^]: y\n[^x] no colon") == []

@@ -1,7 +1,8 @@
 # Two callers of one where-constrained builder crash the type checker
 
-Status: **open**, in upstream's nightly-2026-12-04-d94aa74 and in the pin, `rocx-fixes-10`
-(db6341ee4a). Not yet reported upstream, and no fix in the fork.
+Status: **fixed upstream** by nightly-2026-12-24-34a1cb1, and so in the pin (a37fb3d879, D-262):
+`./repro.sh` finds no errors in either module. It was in upstream's nightly-2026-12-04-d94aa74 and
+in the pin before, `rocx-fixes-10` (db6341ee4a). What fixed it wasn't looked for.
 
 ## In one sentence
 
@@ -26,9 +27,9 @@ calling `method` (no errors).
 Writing the closure in `method` and in `urgent` each, without `made`, crashes the same way. With
 only one of them (before D-239 added `urgent`), it checks.
 
-## The workaround
+## The workaround, until D-262
 
-`urgent` calls `method` and takes its turn, in the urgent lane:
+`urgent` called `method` and took its turn, in the urgent lane:
 
 ```roc
 urgent = |name, step!| {
@@ -37,6 +38,4 @@ urgent = |name, step!| {
 }
 ```
 
-## The fix
-
-Not found yet: the crash is in the checker, and needs a debug compiler's stack to place.
+`urgent` builds its own method now, as `method` does (`server/platform/Actor.roc`).

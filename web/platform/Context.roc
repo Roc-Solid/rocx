@@ -33,7 +33,7 @@ Context(a) := { name : Str, default : [Given(a), NotGiven] }.{
 	use! = |context| {
 		found = Host.context_find!(context.name)
 		if found != 0 {
-			value = Box.unbox(Host.context_get!(found))
+			value = Box.unbox(Host.context_get!(Kept(found)))
 			value()
 		} else {
 			match context.default {

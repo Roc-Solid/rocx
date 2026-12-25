@@ -1286,7 +1286,7 @@ route! = |request, context| {
 		(Post, "/http/bytes") =>
 		# Bytes each way: these sent, and the answer's as numbers.
 			match Http.fetch!(param(request.query, "url"), { method: Put, headers: [{ name: "content-type", value: "application/octet-stream" }], body: Http.bytes([0, 255, 13, 10, 128]) }) {
-				Ok(response) => text(200, numbers(response.bytes()))
+				Ok(response) => text(200, as_numbers(response.bytes()))
 				Err(_) => text(502, "no answer")
 			}
 
@@ -1308,7 +1308,7 @@ route! = |request, context| {
 		(Post, "/aes/seal") =>
 		# Bytes as numbers, `1,2,3`, each way: the key in the query, what to seal the body.
 			match AesGcm.seal!(from_numbers(param(request.query, "key")), request.body) {
-				Ok(sealed) => text(200, numbers(sealed))
+				Ok(sealed) => text(200, as_numbers(sealed))
 				Err(BadKey) => text(400, "BadKey")
 			}
 		(Post, "/aes/open") =>
@@ -1320,7 +1320,7 @@ route! = |request, context| {
 		(Post, "/aes/seal-with-nonce") =>
 		# The key and the nonce in the query, as numbers; what to seal the body.
 			match AesGcm.seal_with_nonce!(from_numbers(param(request.query, "key")), from_numbers(param(request.query, "nonce")), request.body) {
-				Ok(sealed) => text(200, numbers(sealed))
+				Ok(sealed) => text(200, as_numbers(sealed))
 				Err(BadKey) => text(400, "BadKey")
 				Err(BadNonce) => text(400, "BadNonce")
 			}
@@ -1329,18 +1329,18 @@ route! = |request, context| {
 		(Post, "/p256/ecdh") =>
 		# The peer's public key, as numbers, the body: the host's public key and the secret, a line each.
 			match P256.ecdh!(from_numbers(Server.text_of(request))) {
-				Ok({ public_key, secret }) => text(200, "${numbers(public_key)}\n${numbers(secret)}")
+				Ok({ public_key, secret }) => text(200, "${as_numbers(public_key)}\n${as_numbers(secret)}")
 				Err(BadKey) => text(400, "BadKey")
 			}
 		(Post, "/p256/generate") => {
 			# A new pair: its public key and its private key, as numbers, a line each.
 			{ public_key, private_key } = P256.generate!()
-			text(200, "${numbers(public_key)}\n${numbers(private_key)}")
+			text(200, "${as_numbers(public_key)}\n${as_numbers(private_key)}")
 		}
 		(Post, "/p256/sign") =>
 		# The keys in the query, as numbers; the message the body.
 			match P256.sign!(from_numbers(param(request.query, "private")), from_numbers(param(request.query, "public")), request.body) {
-				Ok(signature) => text(200, numbers(signature))
+				Ok(signature) => text(200, as_numbers(signature))
 				Err(BadKey) => text(400, "BadKey")
 			}
 		# ---- Passwords: Argon2id made, Argon2 and bcrypt checked ----
@@ -1373,7 +1373,7 @@ route! = |request, context| {
 					text(200, Str.join_with(said, "\n"))
 				}
 			}
-		(Get, "/random") => text(200, numbers(Random.bytes!(U64.from_str(param(request.query, "count")) ?? 0)))
+		(Get, "/random") => text(200, as_numbers(Random.bytes!(U64.from_str(param(request.query, "count")) ?? 0)))
 
 		# ---- Storage: packages/storage, in the bucket STORAGE_URL names (`stored!`) ----
 		(_, path) if path.starts_with("/storage/") => stored!(request)
@@ -1790,7 +1790,7 @@ in_bucket! = |bucket, request|
 
 ## Bytes as text, or as numbers (`as=numbers`).
 shown_bytes : Str, List(U8) -> Str
-shown_bytes = |query, bytes| if (param(query, "as") == "numbers") numbers(bytes) else Str.from_utf8_lossy(bytes)
+shown_bytes = |query, bytes| if (param(query, "as") == "numbers") as_numbers(bytes) else Str.from_utf8_lossy(bytes)
 
 ## A number in the query, or 0.
 number : Str, Str -> U64
@@ -1884,8 +1884,8 @@ filled : Str -> List(U8)
 filled = |query| List.repeat(U8.from_str(param(query, "fill")) ?? 0, number(query, "size"))
 
 ## Bytes as numbers, `0,255,13`, and back.
-numbers : List(U8) -> Str
-numbers = |bytes| Str.join_with(bytes.map(|byte| byte.to_str()), ",")
+as_numbers : List(U8) -> Str
+as_numbers = |bytes| Str.join_with(bytes.map(|byte| byte.to_str()), ",")
 
 from_numbers : Str -> List(U8)
 from_numbers = |said| if (said.is_empty()) [] else said.split_on(",").map(|each| U8.from_str(each) ?? 0)
@@ -2176,13 +2176,13 @@ Mirror := [].{
 	initial = |_key| {}
 
 	relay : TestApp.Method(Mirror, Str, I64)
-	relay = Actor.method("relay", |{ state, input, .. }| { state, reply: asked(Counter.get.ask!(input, {})) })
+	relay = Actor.method("relay", |{ state, input, .. }| { state, reply: answer_of(Counter.get.ask!(input, {})) })
 
 	itself : TestApp.Method(Mirror, Str, I64)
-	itself = Actor.method("itself", |{ state, input, .. }| { state, reply: asked(Mirror.relay.ask!(input, input)) })
+	itself = Actor.method("itself", |{ state, input, .. }| { state, reply: answer_of(Mirror.relay.ask!(input, input)) })
 
 	cycle : TestApp.Method(Mirror, Str, I64)
-	cycle = Actor.method("cycle", |{ state, input, .. }| { state, reply: asked(Bouncer.back.ask!(input, input)) })
+	cycle = Actor.method("cycle", |{ state, input, .. }| { state, reply: answer_of(Bouncer.back.ask!(input, input)) })
 }
 
 ## Asks the mirror of the same key: asked by it, that waits forever, so it is refused.
@@ -2192,12 +2192,12 @@ Bouncer := [].{
 	initial = |_key| {}
 
 	back : TestApp.Method(Bouncer, Str, I64)
-	back = Actor.method("back", |{ state, input, .. }| { state, reply: asked(Mirror.relay.ask!(input, input)) })
+	back = Actor.method("back", |{ state, input, .. }| { state, reply: answer_of(Mirror.relay.ask!(input, input)) })
 }
 
 ## What another actor answered; its refusal crashes the turn, which tells the asker why.
-asked : Try(I64, [ActorErr(Str)]) -> I64
-asked = |answer|
+answer_of : Try(I64, [ActorErr(Str)]) -> I64
+answer_of = |answer|
 	match answer {
 		Ok(count) => count
 		Err(ActorErr(why)) => crash why

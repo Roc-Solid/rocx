@@ -517,26 +517,26 @@ url_attr = |url, options|
 unsafe_url : Str
 unsafe_url = "about:invalid#rocx-unsafe-url"
 
-html : Str -> Str
-html = |source| Md.to_html(Md.parse(source))
+html_of : Str -> Str
+html_of = |source| Md.to_html(Md.parse(source))
 
-expect html("# Hello *world*\n\nA [link](https://example.com \"Ex\") and `code`.") == "<h1>Hello <em>world</em></h1>\n<p>A <a href=\"https://example.com\" title=\"Ex\">link</a> and <code>code</code>.</p>\n"
-expect html("- a\n- b\n\n1. x\n\n2. y") == "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<ol>\n<li>\n<p>x</p>\n</li>\n<li>\n<p>y</p>\n</li>\n</ol>\n"
-expect html("<b>hi</b> there\n\n<div>\nblock\n</div>") == "<p>&lt;b&gt;hi&lt;/b&gt; there</p>\n<p>&lt;div&gt;\nblock\n&lt;/div&gt;</p>\n"
+expect html_of("# Hello *world*\n\nA [link](https://example.com \"Ex\") and `code`.") == "<h1>Hello <em>world</em></h1>\n<p>A <a href=\"https://example.com\" title=\"Ex\">link</a> and <code>code</code>.</p>\n"
+expect html_of("- a\n- b\n\n1. x\n\n2. y") == "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<ol>\n<li>\n<p>x</p>\n</li>\n<li>\n<p>y</p>\n</li>\n</ol>\n"
+expect html_of("<b>hi</b> there\n\n<div>\nblock\n</div>") == "<p>&lt;b&gt;hi&lt;/b&gt; there</p>\n<p>&lt;div&gt;\nblock\n&lt;/div&gt;</p>\n"
 expect Md.to_html_with(Md.parse("<b>hi</b>\n\n<div>x</div>"), { raw: Drop }) == "<p>hi</p>\n"
 expect Md.to_html_with(Md.parse("<b>hi</b>"), { raw: Trusted }) == "<p><b>hi</b></p>\n"
-expect html("[x](javascript:alert(1)) [y](<JAVA\tSCRIPT:z>) ![i](data:x) [ok](/a?b=1&c=2)") == "<p><a href=\"about:invalid#rocx-unsafe-url\">x</a> <a href=\"about:invalid#rocx-unsafe-url\">y</a> <img src=\"about:invalid#rocx-unsafe-url\" alt=\"i\" /> <a href=\"/a?b=1&amp;c=2\">ok</a></p>\n"
-expect html("- [ ] a\n- [x] b") == "<ul>\n<li><input disabled=\"\" type=\"checkbox\"> a</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> b</li>\n</ul>\n"
-expect html("| a | b |\n| :- | -: |\n| 1 | 2 |") == "<table>\n<thead>\n<tr>\n<th align=\"left\">a</th>\n<th align=\"right\">b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td align=\"left\">1</td>\n<td align=\"right\">2</td>\n</tr>\n</tbody>\n</table>\n"
+expect html_of("[x](javascript:alert(1)) [y](<JAVA\tSCRIPT:z>) ![i](data:x) [ok](/a?b=1&c=2)") == "<p><a href=\"about:invalid#rocx-unsafe-url\">x</a> <a href=\"about:invalid#rocx-unsafe-url\">y</a> <img src=\"about:invalid#rocx-unsafe-url\" alt=\"i\" /> <a href=\"/a?b=1&amp;c=2\">ok</a></p>\n"
+expect html_of("- [ ] a\n- [x] b") == "<ul>\n<li><input disabled=\"\" type=\"checkbox\"> a</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> b</li>\n</ul>\n"
+expect html_of("| a | b |\n| :- | -: |\n| 1 | 2 |") == "<table>\n<thead>\n<tr>\n<th align=\"left\">a</th>\n<th align=\"right\">b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td align=\"left\">1</td>\n<td align=\"right\">2</td>\n</tr>\n</tbody>\n</table>\n"
 expect Md.to_html_with(Md.parse("# Intro\n## Intro\n# Hello, World!"), { ids: Bool.True }) == "<h1 id=\"intro\">Intro</h1>\n<h2 id=\"intro-1\">Intro</h2>\n<h1 id=\"hello-world\">Hello, World!</h1>\n"
 expect Md.headings(Md.parse("# A\n\n> ## B\n\n- ### C")) == [{ level: 1, id: "a", text: "A" }, { level: 2, id: "b", text: "B" }, { level: 3, id: "c", text: "C" }]
 expect Md.slug("Hello, World! It's 2026") == "hello-world-its-2026"
 expect Md.words(Md.parse("# Two words\n\nand *three more* here")) == 6
 expect Md.reading_minutes(Md.parse("word")) == 1 and Md.reading_minutes([]) == 0
 expect Md.href("a b/ä\\[x]") == "a%20b/%C3%A4%5C%5Bx%5D"
-expect html("Bread[^salt] keeps[^time].\n\n[^time]: Two days.\n[^salt]: About *2%*.\n[^unused]: Never shown.") == "<p>Bread<sup class=\"footnote-ref\"><a href=\"#fn-salt\" id=\"fnref-salt\" data-footnote-ref>1</a></sup> keeps<sup class=\"footnote-ref\"><a href=\"#fn-time\" id=\"fnref-time\" data-footnote-ref>2</a></sup>.</p>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-salt\">\n<p>About <em>2%</em>. <a href=\"#fnref-salt\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n<li id=\"fn-time\">\n<p>Two days. <a href=\"#fnref-time\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"2\" aria-label=\"Back to reference 2\">↩</a></p>\n</li>\n</ol>\n</section>\n"
-expect html("One[^a], two[^a].\n\n[^a]: Note.") == "<p>One<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup>, two<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a-2\" data-footnote-ref>1</a></sup>.</p>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a\">\n<p>Note. <a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a> <a href=\"#fnref-a-2\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1-2\" aria-label=\"Back to reference 1-2\">↩<sup class=\"footnote-ref\">2</sup></a></p>\n</li>\n</ol>\n</section>\n"
-expect html("No note[^x] here.") == "<p>No note[^x] here.</p>\n"
+expect html_of("Bread[^salt] keeps[^time].\n\n[^time]: Two days.\n[^salt]: About *2%*.\n[^unused]: Never shown.") == "<p>Bread<sup class=\"footnote-ref\"><a href=\"#fn-salt\" id=\"fnref-salt\" data-footnote-ref>1</a></sup> keeps<sup class=\"footnote-ref\"><a href=\"#fn-time\" id=\"fnref-time\" data-footnote-ref>2</a></sup>.</p>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-salt\">\n<p>About <em>2%</em>. <a href=\"#fnref-salt\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n<li id=\"fn-time\">\n<p>Two days. <a href=\"#fnref-time\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"2\" aria-label=\"Back to reference 2\">↩</a></p>\n</li>\n</ol>\n</section>\n"
+expect html_of("One[^a], two[^a].\n\n[^a]: Note.") == "<p>One<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a\" data-footnote-ref>1</a></sup>, two<sup class=\"footnote-ref\"><a href=\"#fn-a\" id=\"fnref-a-2\" data-footnote-ref>1</a></sup>.</p>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-a\">\n<p>Note. <a href=\"#fnref-a\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">↩</a> <a href=\"#fnref-a-2\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1-2\" aria-label=\"Back to reference 1-2\">↩<sup class=\"footnote-ref\">2</sup></a></p>\n</li>\n</ol>\n</section>\n"
+expect html_of("No note[^x] here.") == "<p>No note[^x] here.</p>\n"
 expect Md.footnotes(Md.parse("A[^b] and C[^a].\n\n[^a]: First given.\n[^b]: Second given.")).map(|note| (note.label, note.number, note.refs)) == [("b", 1, 1), ("a", 2, 1)]
 expect Md.footnotes(Md.parse("Text[^a].\n\n[^a]: Refers on[^b].\n[^b]: The last.")).map(|note| note.label) == ["a", "b"]
 expect Md.headings(Md.parse("## Why[^a]\n\n[^a]: Because.")) == [{ level: 2, id: "why", text: "Why" }]

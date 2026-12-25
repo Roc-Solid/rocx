@@ -3,8 +3,9 @@
 Branch `fix-captured-type-error` in the fork, two commits on `rocx-fixes-9` (965bbb31f7):
 10c4090856 (a failing test), 53864a5758 (the fix).
 
-Status: **fixed by the pin**, `rocx-fixes-10` (db6341ee4a, D-220). The program has a real type
-error; the fixed compiler only reports it.
+Status: **fixed**, in the fork at `rocx-fixes-10` (db6341ee4a, D-220) and upstream since (its issue
+13706, closed; nightly-2026-12-24-34a1cb1 and the pin, a37fb3d879, report the error). The program
+has a real type error; the fixed compiler only reports it.
 
 ## In one sentence
 

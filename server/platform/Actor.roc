@@ -193,12 +193,7 @@ Actor := [].{
 	## Keep urgent methods few and quick: while urgent calls wait, the others do.
 	urgent : Str, (Actor.Turn(kind, context, key, state, input) => { state : state, reply : reply }) -> Actor.Method(kind, context, input, reply)
 		where [kind.Kind(key, state), key.Keyed, state.Json.Encodable([]), state.Json.Parseable([InvalidJson(Str)]), input.Json.Parseable([InvalidJson(Str)]), reply.Json.Encodable([])]
-	urgent = |name, step!| {
-		# `method`'s turn, in the urgent lane. Building it here as `method` does (or both through one
-		# helper) crashes Roc's type checker: test/compiler-bugs/where-helper-two-callers.
-		Actor.Method.({ run!, .. }) = Actor.method(name, step!)
-		Actor.Method.({ name, lane: Urgent, run! })
-	}
+	urgent = |name, step!| Actor.Method.({ name, lane: Urgent, run!: |context, named, kept, sent| turn!(name, step!, context, named, kept, sent) })
 
 	## Stops a timer whose call hasn't been taken: one that is waiting, or one that has fired but
 	## whose turn hasn't come (its call is dropped). One that has been taken, or never was, is

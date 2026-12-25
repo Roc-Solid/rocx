@@ -293,17 +293,17 @@ expect dates(Locales.ja) == ["2026/11/21", "2026/11/21", "2026年11月21日", "2
 expect times(Locales.ja) == ["15:04", "9:07:03", "2026/11/21 15:04", "2026年11月21日 15:04", "2026年11月"]
 expect relatives(Locales.ja) == ["3 日後", "3 日前", "2 時間後", "1 分前", "5 年前", "21 秒後", "22 週間前", "1,000 か月後", "昨日", "明日"]
 
-supported : List(Locales.Data)
-supported = [Locales.en, Locales.en_gb, Locales.pl, Locales.de]
+locales : List(Locales.Data)
+locales = [Locales.en, Locales.en_gb, Locales.pl, Locales.de]
 
-expect Intl.choose(supported, [Locale.of("pl-PL")]).tag() == "pl"
-expect Intl.choose(supported, [Locale.of("en-AU")]).tag() == "en"
-expect Intl.choose(supported, [Locale.of("fr"), Locale.of("de-CH")]).tag() == "de"
-expect Intl.choose(supported, [Locale.of("ja")]).tag() == "en"
+expect Intl.choose(locales, [Locale.of("pl-PL")]).tag() == "pl"
+expect Intl.choose(locales, [Locale.of("en-AU")]).tag() == "en"
+expect Intl.choose(locales, [Locale.of("fr"), Locale.of("de-CH")]).tag() == "de"
+expect Intl.choose(locales, [Locale.of("ja")]).tag() == "en"
 expect Intl.choose([], [Locale.of("pl")]).tag() == "en"
-expect Intl.choose(supported, Locale.accept_language("en-GB,en;q=0.8")).tag() == "en-GB"
-expect Intl.for_tag(supported, "PL").tag() == "pl"
-expect Intl.for_tag(supported, "not a tag").tag() == "en"
+expect Intl.choose(locales, Locale.accept_language("en-GB,en;q=0.8")).tag() == "en-GB"
+expect Intl.for_tag(locales, "PL").tag() == "pl"
+expect Intl.for_tag(locales, "not a tag").tag() == "en"
 expect Intl.new(Locales.pl).name() == "polski"
 expect Intl.new(Locales.ar).direction() == "rtl"
 expect Intl.new(Locales.ja).direction() == "ltr"
@@ -340,8 +340,8 @@ words = Catalog.new(
 	],
 )
 
-expect Intl.choose(supported, [Locale.of("pl-PL")]).with_catalog(words).t("cart.items", [{ name: "count", value: Int(3) }]) == "3 produkty"
-expect Intl.choose(supported, [Locale.of("pl-PL")]).with_catalog(words).t("cart.items", [{ name: "count", value: Int(25) }]) == "25 produktów"
+expect Intl.choose(locales, [Locale.of("pl-PL")]).with_catalog(words).t("cart.items", [{ name: "count", value: Int(3) }]) == "3 produkty"
+expect Intl.choose(locales, [Locale.of("pl-PL")]).with_catalog(words).t("cart.items", [{ name: "count", value: Int(25) }]) == "25 produktów"
 expect Intl.new(Locales.en).with_catalog(words).t("cart.items", [{ name: "count", value: Int(0) }]) == "Your cart is empty"
 expect Intl.new(Locales.en_gb).with_catalog(words).t("colour", []) == "Colour"
 expect Intl.new(Locales.en_gb).with_catalog(words).t("cart.items", [{ name: "count", value: Int(1) }]) == "1 item"

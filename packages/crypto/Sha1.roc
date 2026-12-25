@@ -64,14 +64,14 @@ compressed = |state, message, at| {
 		$t = $t + 1
 	}
 	while $t < 80 {
-		$w = $w.append(rotl(word($w, $t - 3).bitwise_xor(word($w, $t - 8)).bitwise_xor(word($w, $t - 14)).bitwise_xor(word($w, $t - 16)), 1))
+		$w = $w.append(rotl(word_at($w, $t - 3).bitwise_xor(word_at($w, $t - 8)).bitwise_xor(word_at($w, $t - 14)).bitwise_xor(word_at($w, $t - 16)), 1))
 		$t = $t + 1
 	}
-	var $a = word(state, 0)
-	var $b = word(state, 1)
-	var $c = word(state, 2)
-	var $d = word(state, 3)
-	var $e = word(state, 4)
+	var $a = word_at(state, 0)
+	var $b = word_at(state, 1)
+	var $c = word_at(state, 2)
+	var $d = word_at(state, 3)
+	var $e = word_at(state, 4)
 	$t = 0
 	while $t < 80 {
 		mixed =
@@ -84,7 +84,7 @@ compressed = |state, message, at| {
 			} else {
 				$b.bitwise_xor($c).bitwise_xor($d).plus_wrap(0xCA62C1D6)
 			}
-		next = rotl($a, 5).plus_wrap(mixed).plus_wrap($e).plus_wrap(word($w, $t))
+		next = rotl($a, 5).plus_wrap(mixed).plus_wrap($e).plus_wrap(word_at($w, $t))
 		$e = $d
 		$d = $c
 		$c = rotl($b, 30)
@@ -92,7 +92,7 @@ compressed = |state, message, at| {
 		$a = next
 		$t = $t + 1
 	}
-	[word(state, 0).plus_wrap($a), word(state, 1).plus_wrap($b), word(state, 2).plus_wrap($c), word(state, 3).plus_wrap($d), word(state, 4).plus_wrap($e)]
+	[word_at(state, 0).plus_wrap($a), word_at(state, 1).plus_wrap($b), word_at(state, 2).plus_wrap($c), word_at(state, 3).plus_wrap($d), word_at(state, 4).plus_wrap($e)]
 }
 
 ## `x` turned left by `n` bits.
@@ -104,8 +104,8 @@ byte : List(U8), U64 -> U32
 byte = |bytes, at| (bytes.get(at) ?? 0).to_u32()
 
 ## The word at `at`.
-word : List(U32), U64 -> U32
-word = |words, at| words.get(at) ?? 0
+word_at : List(U32), U64 -> U32
+word_at = |words, at| words.get(at) ?? 0
 
 # FIPS 180-4's examples (csrc.nist.gov, "Examples with intermediate values"): one block, two
 # blocks, the 896-bit message, and a million a's. Also the empty message.

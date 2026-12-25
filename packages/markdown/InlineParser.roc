@@ -551,24 +551,24 @@ shape = |inlines|
 		"",
 	)
 
-inlines : Str -> Str
-inlines = |source| shape(InlineParser.parse(source, [{ label: "ref", url: "/r", title: "R" }], ["salt", "a"]))
+inlines_text : Str -> Str
+inlines_text = |source| shape(InlineParser.parse(source, [{ label: "ref", url: "/r", title: "R" }], ["salt", "a"]))
 
-expect inlines("*a* **b** _c_ __d__ ~~e~~") == "<em>a</em> <strong>b</strong> <em>c</em> <strong>d</strong> <del>e</del>"
-expect inlines("*foo**bar**baz*") == "<em>foo<strong>bar</strong>baz</em>"
-expect inlines("***strong emph***") == "<em><strong>strong emph</strong></em>"
-expect inlines("foo*bar*") == "foo<em>bar</em>"
-expect inlines("foo_bar_") == "foo_bar_"
-expect inlines("*foo**bar*") == "<em>foo**bar</em>"
-expect inlines("`a `` b` and ` `` `") == "`a `` b` and ````"
-expect inlines("[link](/u \"T\") ![img](/i.png) [ref] [x][ref] [ref][]") == "<a /u \"T\">link</a> <img /i.png img> <a /r \"R\">ref</a> <a /r \"R\">x</a> <a /r \"R\">ref</a>"
-expect inlines("[a [b](/x) c](/y)") == "[a <a /x>b</a> c](/y)"
-expect inlines("<https://x.y/z> <a@b.co> <b>hi</b>") == "<a https://x.y/z>https://x.y/z</a> <a mailto:a@b.co>a@b.co</a> raw(<b>)hiraw(</b>)"
-expect inlines("a  \nb\\\nc\nd") == "a<br>b<br>c\nd"
-expect inlines("\\*not\\* &amp; &copy;") == "*not* & ©"
-expect inlines("See www.example.com/a_b. And https://x.org/(y)) ok") == "See <a http://www.example.com/a_b>www.example.com/a_b</a>. And <a https://x.org/(y)>https://x.org/(y)</a>) ok"
-expect inlines("[not a `link]`") == "[not a `link]`"
-expect inlines("~one~ and ~~~three~~~") == "<del>one</del> and ~~~three~~~"
-expect inlines("![a [b](/u)](/i)") == "<img /i a b>"
-expect inlines("Bread[^salt] keeps[^A], and [^none] is text, `[^salt]` code.") == "Breadfn(salt) keepsfn(a), and [^none] is text, `[^salt]` code."
-expect inlines("*a note[^salt]* in [a link[^a]](/u)") == "<em>a notefn(salt)</em> in <a /u>a linkfn(a)</a>"
+expect inlines_text("*a* **b** _c_ __d__ ~~e~~") == "<em>a</em> <strong>b</strong> <em>c</em> <strong>d</strong> <del>e</del>"
+expect inlines_text("*foo**bar**baz*") == "<em>foo<strong>bar</strong>baz</em>"
+expect inlines_text("***strong emph***") == "<em><strong>strong emph</strong></em>"
+expect inlines_text("foo*bar*") == "foo<em>bar</em>"
+expect inlines_text("foo_bar_") == "foo_bar_"
+expect inlines_text("*foo**bar*") == "<em>foo**bar</em>"
+expect inlines_text("`a `` b` and ` `` `") == "`a `` b` and ````"
+expect inlines_text("[link](/u \"T\") ![img](/i.png) [ref] [x][ref] [ref][]") == "<a /u \"T\">link</a> <img /i.png img> <a /r \"R\">ref</a> <a /r \"R\">x</a> <a /r \"R\">ref</a>"
+expect inlines_text("[a [b](/x) c](/y)") == "[a <a /x>b</a> c](/y)"
+expect inlines_text("<https://x.y/z> <a@b.co> <b>hi</b>") == "<a https://x.y/z>https://x.y/z</a> <a mailto:a@b.co>a@b.co</a> raw(<b>)hiraw(</b>)"
+expect inlines_text("a  \nb\\\nc\nd") == "a<br>b<br>c\nd"
+expect inlines_text("\\*not\\* &amp; &copy;") == "*not* & ©"
+expect inlines_text("See www.example.com/a_b. And https://x.org/(y)) ok") == "See <a http://www.example.com/a_b>www.example.com/a_b</a>. And <a https://x.org/(y)>https://x.org/(y)</a>) ok"
+expect inlines_text("[not a `link]`") == "[not a `link]`"
+expect inlines_text("~one~ and ~~~three~~~") == "<del>one</del> and ~~~three~~~"
+expect inlines_text("![a [b](/u)](/i)") == "<img /i a b>"
+expect inlines_text("Bread[^salt] keeps[^A], and [^none] is text, `[^salt]` code.") == "Breadfn(salt) keepsfn(a), and [^none] is text, `[^salt]` code."
+expect inlines_text("*a note[^salt]* in [a link[^a]](/u)") == "<em>a notefn(salt)</em> in <a /u>a linkfn(a)</a>"

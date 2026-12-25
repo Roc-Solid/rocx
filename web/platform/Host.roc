@@ -3,13 +3,19 @@
 ## a function that returns it.
 Host := [].{
 
+	## The id of something the engine keeps values of type `a` for: a signal, a memo, a list's rows,
+	## a context's value. Roc refuses a hosted function whose answer's type nothing it is given says
+	## (the engine can't tell one box from another), so what reads a value is given one of these. The
+	## engine sees the number alone: whoever makes one from an id says what is kept under it.
+	Kept(a) := [Kept(U64)]
+
 	## Keeps a computation, handler or fallback; its id goes in the markup's JSON.
 	keep! : Box(() => Str) => U64
-	signal_new! : Box(() -> a) => U64
-	signal_get! : U64 => Box(() -> a)
+	signal_new! : Box(() -> a) => Kept(a)
+	signal_get! : Kept(a) => Box(() -> a)
 
 	## Queued until the handler that writes it is done (dropped if it aborts).
-	signal_set! : U64, Box(() -> a) => {}
+	signal_set! : Kept(a), Box(() -> a) => {}
 
 	## Makes a memo from its computation, and runs it.
 	memo_new! : Box(() => Str) => U64
@@ -19,7 +25,7 @@ Host := [].{
 	memo_done! : Box(() -> a), Bool => {}
 
 	## Aborts the caller while the memo waits, or fails it when the memo failed.
-	memo_get! : U64 => Box(() -> a)
+	memo_get! : Kept(a) => Box(() -> a)
 
 	## A selector (`Solid.create_selector!`): its computation answers its source's key (the value as
 	## `Str.inspect` writes it), run now and again when what it reads changes; its id.
@@ -74,7 +80,7 @@ Host := [].{
 	for_new! : {} => U64
 	row_index! : U64, Str => U64
 	row_set! : U64, Str, Box(() -> a), Bool => Bool
-	row_get! : U64, Str => Box(() -> a)
+	row_get! : Kept(a), Str => Box(() -> a)
 	row_last! : U64, Str, Box(() -> a) => Box(() -> a)
 
 	## A `.map`'s keys as its rows take them (D-232): each once, the second of two equal keys
@@ -86,7 +92,7 @@ Host := [].{
 
 	## The id of the value the nearest provider of the named context gives, or 0 with none.
 	context_find! : Str => U64
-	context_get! : U64 => Box(() -> a)
+	context_get! : Kept(a) => Box(() -> a)
 
 	## On the server: the request being answered, as HTTP writes it: `METHOD target`, a header a
 	## line (`name: value`), a blank line, then its body.
@@ -274,16 +280,16 @@ Host := [].{
 	## `create_optimistic!`'s write, in a handler: shown once the handler is done, and held until
 	## the submissions the handler sent (or the form its submit event sends) are done; with none,
 	## undone at once.
-	optimistic_set! : U64, Box(() -> a) => {}
+	optimistic_set! : Kept(a), Box(() -> a) => {}
 
 	## `create_optimistic_store!`'s write, in a handler: a guess (the store's function), shown once
 	## the handler is done, and held, after the store's other guesses, until the submissions the
 	## handler sent are done; with none, let go of at once. Each guess goes with its own submissions.
-	guess! : U64, Box(() -> a) => {}
+	guess! : Kept(a), Box(() -> a) => {}
 
 	## The store's guesses held now, by their place (0 the first written), each read tracked as a
 	## read of the store: `fallback` past the last.
-	guess_at! : U64, U64, Box(() -> a) => Box(() -> a)
+	guess_at! : Kept(a), U64, Box(() -> a) => Box(() -> a)
 
 	## `Solid.untrack!`: the running computation's reads aren't tracked from `Bool.True` on, until
 	## `Bool.False` (a computation made meanwhile tracks its own).
@@ -305,7 +311,7 @@ Host := [].{
 
 	## A signal's value as the running handler leaves it: its own write, not yet applied, if it made
 	## one, else the signal's: what a setter compares the value it is given with (D-145).
-	signal_latest! : U64 => Box(() -> a)
+	signal_latest! : Kept(a) => Box(() -> a)
 
 	## `Solid.update!` (D-094): from `Bool.True` on, until `Bool.False`, the running handler's reads
 	## of signals give what it wrote to each, not yet applied (its latest write, an optimistic one

@@ -50,27 +50,27 @@ Diff := [].{
 
 Meta : { name : Str }
 
-here : Str, Str -> Room.Here(Meta)
-here = |key, name| { key, meta: { name }, since: 0 }
+here_as : Str, Str -> Room.Here(Meta)
+here_as = |key, name| { key, meta: { name }, since: 0 }
 
 expect Diff.between([], []) == []
-expect Diff.between([here("a", "Ann")], [here("a", "Ann")]) == []
-expect Diff.between([], [here("a", "Ann")]) == [Joined(here("a", "Ann"))]
-expect Diff.between([here("a", "Ann")], []) == [Left(here("a", "Ann"))]
-expect Diff.between([here("a", "Ann")], [here("a", "Annie")]) == [Changed(here("a", "Annie"))]
+expect Diff.between([here_as("a", "Ann")], [here_as("a", "Ann")]) == []
+expect Diff.between([], [here_as("a", "Ann")]) == [Joined(here_as("a", "Ann"))]
+expect Diff.between([here_as("a", "Ann")], []) == [Left(here_as("a", "Ann"))]
+expect Diff.between([here_as("a", "Ann")], [here_as("a", "Annie")]) == [Changed(here_as("a", "Annie"))]
 
 expect
-	Diff.between([here("a", "Ann"), here("b", "Bo")], [here("b", "Bob"), here("c", "Cy")])
-		== [Left(here("a", "Ann")), Changed(here("b", "Bob")), Joined(here("c", "Cy"))]
+	Diff.between([here_as("a", "Ann"), here_as("b", "Bo")], [here_as("b", "Bob"), here_as("c", "Cy")])
+		== [Left(here_as("a", "Ann")), Changed(here_as("b", "Bob")), Joined(here_as("c", "Cy"))]
 
 # Applying the changes between two lists makes the second from the first.
 expect {
-	before = [here("a", "Ann"), here("b", "Bo"), here("d", "Di")]
-	after = [here("b", "Bob"), here("c", "Cy"), here("d", "Di")]
+	before = [here_as("a", "Ann"), here_as("b", "Bo"), here_as("d", "Di")]
+	after = [here_as("b", "Bob"), here_as("c", "Cy"), here_as("d", "Di")]
 	made = Diff.between(before, after).fold(before, Diff.apply)
 	made.len() == after.len() and after.all(|is| made.contains(is))
 }
 
-expect Diff.apply([here("a", "Ann")], Joined(here("a", "Annie"))) == [here("a", "Annie")]
-expect Diff.apply([here("a", "Ann")], Left(here("b", "Bo"))) == [here("a", "Ann")]
-expect Diff.key(Left(here("a", "Ann"))) == "a"
+expect Diff.apply([here_as("a", "Ann")], Joined(here_as("a", "Annie"))) == [here_as("a", "Annie")]
+expect Diff.apply([here_as("a", "Ann")], Left(here_as("b", "Bo"))) == [here_as("a", "Ann")]
+expect Diff.key(Left(here_as("a", "Ann"))) == "a"

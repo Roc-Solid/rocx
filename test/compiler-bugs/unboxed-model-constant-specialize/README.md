@@ -1,8 +1,12 @@
 # A constant in an unboxed platform Model has no instance under `--specialize=yes`
 
-**Status: open.** On the pin (rocx-fixes-5, 2dd60e319d), as of 2026-11-29. It shows only with a
-debug build of the compiler; a release build builds without a word. rocx's own platforms box the
-app's model (the server's context), and there this doesn't happen.
+**Status: fixed in the pin** (a37fb3d879, D-262), a debug build of it too, checked 2026-12-25; by
+the same fix as `weak-value-constant-instance`'s, or by upstream since the last pin. Upstream's
+nightly-2026-12-24-34a1cb1 crashes on `app.roc`, `app_direct.roc`, `app_value.roc` and
+`app_helper.roc` with `--specialize=no` (SIGSEGV). What follows is of rocx-fixes-5 (2dd60e319d,
+2026-11-29), where it showed only with a debug build of the compiler; a release build built without
+a word. rocx's own platforms box the app's model (the server's context), and there this didn't
+happen.
 
 ## In one sentence
 

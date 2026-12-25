@@ -146,8 +146,8 @@ ada : Flags.Who
 ada = { user: User("ada"), groups: [] }
 
 ## The ids `user-0`, `user-1`, … of `count` users.
-users : U64 -> List(Str)
-users = |count| {
+user_ids : U64 -> List(Str)
+user_ids = |count| {
 	var $ids = []
 	var $n = 0
 	while $n < count {
@@ -159,7 +159,7 @@ users = |count| {
 
 ## How many of a thousand signed-in users have `flag` on.
 counted : Flag, Flags.Settings -> U64
-counted = |flag, settings| users(1000).keep_if(|user| Flags.is_on(flag, settings, { user: User(user), groups: [] })).len()
+counted = |flag, settings| user_ids(1000).keep_if(|user| Flags.is_on(flag, settings, { user: User(user), groups: [] })).len()
 
 # On and off, for everyone, signed in or not.
 expect Flags.is_on(Flag.define("a", "", Flags.on), prod, Flags.anyone)
@@ -186,14 +186,14 @@ expect counted(Flag.define("a", "", Flags.rollout(100)), prod) == 1000
 expect Flags.is_on(Flag.define("a", "", Flags.rollout(100)), prod, Flags.anyone)
 expect Flags.rollout(250).percent == 100
 # Raising a rollout only adds people: everyone in at 10% is in at 30%.
-expect users(1000).all(
+expect user_ids(1000).all(
 	|user| {
 		who = { user: User(user), groups: [] }
 		!Flags.is_on(Flag.define("a", "", Flags.rollout(10)), prod, who) or Flags.is_on(Flag.define("a", "", Flags.rollout(30)), prod, who)
 	},
 )
 # Two flags at 50% don't pick the same half.
-expect users(100).any(
+expect user_ids(100).any(
 	|user| {
 		who = { user: User(user), groups: [] }
 		Flags.is_on(Flag.define("a", "", Flags.rollout(50)), prod, who) != Flags.is_on(Flag.define("b", "", Flags.rollout(50)), prod, who)

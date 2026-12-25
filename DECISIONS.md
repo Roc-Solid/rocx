@@ -14481,7 +14481,7 @@ expects; editors/vscode/test/lsp.test.mjs (the client); cli/host's `messages` te
 
 ## D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is
 
-**Status.** Current (2026-12-03).
+**Status.** Changed by D-262 (2026-12-25: the pin moved on to the fork on upstream's main of 2026-12-24).
 
 **Context.** D-218 runs an app's tests in its server, checked with inline `expect`s, and the host
 reports each one that fails. The compiler gave the host only the text "expect failed" for one
@@ -18300,3 +18300,69 @@ signed in by, changed given the current one and ending the other sessions, too s
 wrong one, an unknown address, an address with none and no address answered alike; a bcrypt hash
 imported, signed in by and made Argon2id; two-factor sign-in after a password; 405 for a GET.
 `Rules.long_enough`'s expects.
+
+## D-262 The pin moves to the fork on upstream's main of 2026-12-24
+
+**Status.** Current (2026-12-25).
+
+**Context.** The pin (D-220) was upstream's main of 2026-12-01 with 54 commits of the fork's.
+Upstream has since fixed most of those bugs its own way, and the fork was rebased onto its main at
+81f033ff22 with what is left: a failing test and then the fix for each bug, and the compiler built
+as wasm. The maintainer asked for rocx to build with it.
+
+**Decision.** The pin is a37fb3d879, 25 commits on 81f033ff22 (`fork-main-2026-12-24` in the fork,
+which names its branches by their base's day now): eleven fixes, the compiler built as wasm, and
+upstream's own next commit. Four of the fixes were found by this move:
+
+- A compiler built as wasm with `-Doptimize=ReleaseSmall` stopped with `UnsupportedSection` on a
+  Mac (`just setup` builds one): a function that saves registers without a frame pointer.
+- A mistake in a `??` field's default, or an undeclared type in its field, crashed the compiler
+  instead of being reported (upstream's issue 14294). An app's `rocx check` would have shown a crash
+  where its mistake was.
+- A specialized build crashed in some runs and not in others: a worker handed the next function what
+  only the last one could read (upstream's issue 14541; `evidence-across-workers`). `just
+  examples-release` met it as examples/plate's page, one build in four.
+- A release build of a server crashed: LLVM gave the place of a type's description to a call's
+  result while the description was still to be read (upstream's issue 14071;
+  `descriptor-slot-reused`). `just examples-release` met it as examples/uptime's admin page of one
+  row, which ended the server.
+
+Upstream's next commit (its PR #14709) came along because packages/otel needs it: `{ ..state,
+series: state.series.update(…) ?? state.series }` let go of a list twice on the base alone.
+
+**What the language changed, and what rocx did:**
+
+- **A hosted function's answer needs a type its arguments say.** `signal_get! : U64 => Box(() -> a)`
+  is refused: the caller would pick `a`, and the host can't know it. `Host.Kept(a) := [Kept(U64)]`
+  is the id of something the engine keeps values of type `a` for (a signal, a memo, a list's rows, a
+  context's value), and the five functions that read one take it, as do those that write a signal.
+  Whoever makes a `Kept` from an id says what is under it: `Solid`, `Context` and `Html`, as before.
+  The engine still gets a `u64`: the glue's functions, and so `engine/src/hosted.rs`, are the same.
+- **A name defined twice is a warning wherever the first one is.** A parameter or a local with the
+  name of a definition further down its file (an `expect`'s helper, most often) is reported, and
+  `roc check` exits with 2. 41 definitions in rocx, its packages, the examples, the site and the
+  tests have another name now. Nothing they export changed.
+- **A constant that its own code reads has one type.** `Push.deliver` is a job that queues itself
+  again, so its context was one context, and not whichever an app has. `deliver!` queues it through
+  a kind of its own with the same name and attempts, which is all queueing reads.
+- Glue: a box in a field is a pointer to what it holds (`RespondForHostFeed`), so `Feed` in
+  server/host/src/roc.rs drops a `*mut`.
+
+`Actor.urgent` builds its turn as `Actor.method` does: the type checker's crash that kept it from
+doing so (`where-helper-two-callers`) is fixed upstream.
+
+**Costs.** An app sees the new warnings in its own code, and `rocx check` exits with 2 for them,
+until the names differ. Its program is the same.
+
+**Reversible.** Yes: the pin goes back to db6341ee4a. rocx's code as it is now builds there too,
+but for `Actor.urgent` and the glue.
+
+**Tested.** On the pin: `just examples-release` (27 examples, 276 tests; examples/plate four times
+more, examples/uptime once), `just check`, `test-server` and `test-rocx` (on SQLite, and on
+Postgres), `test-web`, `test-engine`, `conformance --check`, `lint-rust`. `just compiler-bugs
+nightly-2026-12-24-34a1cb1`: 19 of the 30 the same on that nightly, the others as the table in
+test/compiler-bugs/README.md has them. A build of the pin with the compiler's refcount verifier on
+(`ROC_VERIFY_ARC`) passes every app here; two of the verifier's own mistakes are corrected in that
+build (one is upstream's issue 14350), neither of which a release compiler runs. The Linux
+compilers ran a program in containers. The site's dev rebuild takes as long as on the last pin
+(1.1 s).

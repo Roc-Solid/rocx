@@ -116,38 +116,38 @@ without_port = |host|
 	}
 
 ## Text for HTML: `<`, `>`, `&` and quotes as entities.
-status : Try({}, Checks.Refusal) -> U16
-status = |checked|
+status_of : Try({}, Checks.Refusal) -> U16
+status_of = |checked|
 	match checked {
 		Ok({}) => 200
 		Err(refused) => refused.status
 	}
 
-host : Str -> List({ name : Str, value : Str })
-host = |value| [{ name: "host", value }]
+host_header : Str -> List({ name : Str, value : Str })
+host_header = |value| [{ name: "host", value }]
 
 # Methods: any case; refused, 405 with what is allowed.
-expect status(Checks.methods([Get, Post], Post)) == 200
-expect status(Checks.methods([Get, Post], Delete)) == 405
+expect status_of(Checks.methods([Get, Post], Post)) == 200
+expect status_of(Checks.methods([Get, Post], Delete)) == 405
 expect Checks.methods([Get, Post], Put) == Err({ status: 405, headers: [{ name: "allow", value: "GET, POST" }, { name: "content-type", value: "text/plain; charset=utf-8" }], body: "PUT isn't allowed here: GET, POST" })
 
 # Hosts: a name, with or without a port; subdomains by `*.`, not the name itself; nothing else.
-expect status(Checks.hosts(["example.com"], host("example.com"))) == 200
-expect status(Checks.hosts(["example.com"], host("Example.COM:443"))) == 200
-expect status(Checks.hosts(["example.com"], host("evil.com"))) == 400
-expect status(Checks.hosts(["example.com"], host("example.com.evil.com"))) == 400
-expect status(Checks.hosts(["*.example.com"], host("app.example.com"))) == 200
-expect status(Checks.hosts(["*.example.com"], host("example.com"))) == 400
-expect status(Checks.hosts(["*.example.com"], host("badexample.com"))) == 400
-expect status(Checks.hosts(["localhost:3000"], host("localhost:3000"))) == 200
-expect status(Checks.hosts(["localhost:3000"], host("localhost:4000"))) == 400
-expect status(Checks.hosts(["[::1]"], host("[::1]:3000"))) == 200
-expect status(Checks.hosts(["example.com"], [])) == 400
+expect status_of(Checks.hosts(["example.com"], host_header("example.com"))) == 200
+expect status_of(Checks.hosts(["example.com"], host_header("Example.COM:443"))) == 200
+expect status_of(Checks.hosts(["example.com"], host_header("evil.com"))) == 400
+expect status_of(Checks.hosts(["example.com"], host_header("example.com.evil.com"))) == 400
+expect status_of(Checks.hosts(["*.example.com"], host_header("app.example.com"))) == 200
+expect status_of(Checks.hosts(["*.example.com"], host_header("example.com"))) == 400
+expect status_of(Checks.hosts(["*.example.com"], host_header("badexample.com"))) == 400
+expect status_of(Checks.hosts(["localhost:3000"], host_header("localhost:3000"))) == 200
+expect status_of(Checks.hosts(["localhost:3000"], host_header("localhost:4000"))) == 400
+expect status_of(Checks.hosts(["[::1]"], host_header("[::1]:3000"))) == 200
+expect status_of(Checks.hosts(["example.com"], [])) == 400
 
 # Body size: by what `Content-Length` says, and by what came.
-expect status(Checks.body_size(10, [{ name: "content-length", value: "10" }], 10)) == 200
-expect status(Checks.body_size(10, [{ name: "content-length", value: "11" }], 0)) == 413
-expect status(Checks.body_size(10, [], 11)) == 413
+expect status_of(Checks.body_size(10, [{ name: "content-length", value: "10" }], 10)) == 200
+expect status_of(Checks.body_size(10, [{ name: "content-length", value: "11" }], 0)) == 413
+expect status_of(Checks.body_size(10, [], 11)) == 413
 
 # Addresses: deny wins; an allow list lets in only its own; an unknown address passes a deny list
 # alone, not an allow list.
@@ -159,9 +159,9 @@ at = |text|
 		Ok(ip) => Ok(ip)
 		Err(_) => Err(Unknown)
 	}
-expect status(Checks.ips({ allow: office, deny: Ip.cidrs(["192.0.2.66"]) }, at("192.0.2.7"))) == 200
-expect status(Checks.ips({ allow: office, deny: Ip.cidrs(["192.0.2.66"]) }, at("192.0.2.66"))) == 403
-expect status(Checks.ips({ allow: office, deny: [] }, at("198.51.100.1"))) == 403
-expect status(Checks.ips({ allow: [], deny: office }, at("198.51.100.1"))) == 200
-expect status(Checks.ips({ allow: [], deny: office }, Err(Unknown))) == 200
-expect status(Checks.ips({ allow: office, deny: [] }, Err(Unknown))) == 403
+expect status_of(Checks.ips({ allow: office, deny: Ip.cidrs(["192.0.2.66"]) }, at("192.0.2.7"))) == 200
+expect status_of(Checks.ips({ allow: office, deny: Ip.cidrs(["192.0.2.66"]) }, at("192.0.2.66"))) == 403
+expect status_of(Checks.ips({ allow: office, deny: [] }, at("198.51.100.1"))) == 403
+expect status_of(Checks.ips({ allow: [], deny: office }, at("198.51.100.1"))) == 200
+expect status_of(Checks.ips({ allow: [], deny: office }, Err(Unknown))) == 200
+expect status_of(Checks.ips({ allow: office, deny: [] }, Err(Unknown))) == 403

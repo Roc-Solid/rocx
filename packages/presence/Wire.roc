@@ -75,13 +75,13 @@ Wire := [].{
 		)
 }
 
-members : List(Room.Here(Wire.Meta({ team : Str })))
-members = [{ key: "ann", meta: { ..Wire.meta("Ann", { team: "red" }), color: "#123456" }, since: 0 }]
+sample_members : List(Room.Here(Wire.Meta({ team : Str })))
+sample_members = [{ key: "ann", meta: { ..Wire.meta("Ann", { team: "red" }), color: "#123456" }, since: 0 }]
 
-expect Wire.names(members, ["ann", "bo"]) == ["Ann", "bo"]
+expect Wire.names(sample_members, ["ann", "bo"]) == ["Ann", "bo"]
 
 expect
-	Wire.pointers(members, [{ key: "ann", x: 0.5, y: 0.5, idle: Bool.False }, { key: "bo", x: 0.1, y: 0.2, idle: Bool.True }])
+	Wire.pointers(sample_members, [{ key: "ann", x: 0.5, y: 0.5, idle: Bool.False }, { key: "bo", x: 0.1, y: 0.2, idle: Bool.True }])
 		== [{ key: "ann", name: "Ann", color: "#123456", x: 0.5, y: 0.5, idle: Bool.False }, { key: "bo", name: "bo", color: Stack.color("bo"), x: 0.1, y: 0.2, idle: Bool.True }]
 
 expect Wire.face({ key: "ann", meta: { ..Wire.meta("Ann", {}), status: Away }, since: 0 }) == { key: "ann", name: "Ann", image: "", color: "", status: Away }

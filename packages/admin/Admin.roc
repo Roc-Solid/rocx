@@ -256,23 +256,23 @@ books = {
 	key: ["id"],
 }
 
-tables : List(Catalog.Table)
-tables = [books, { ..books, name: "authors" }, { ..books, name: "rocx_jobs" }, { ..books, name: "tags" }]
+sample_tables : List(Catalog.Table)
+sample_tables = [books, { ..books, name: "authors" }, { ..books, name: "rocx_jobs" }, { ..books, name: "tags" }]
 
 expect {
 	config : Admin.Config({})
 	config = { access: |_| Edit, tables: [{ name: "tags" }, { name: "nope" }, { name: "books", label: "Our books" }] }
-	Admin.showing(config, tables).map(|each| each.table.name) == ["tags", "books"]
+	Admin.showing(config, sample_tables).map(|each| each.table.name) == ["tags", "books"]
 }
 expect {
 	config : Admin.Config({})
 	config = { access: |_| Edit, tables: [{ name: "books", list: ["id", "title"], ordering: ["-id"], hidden: ["secret"], labels: [{ name: "len", value: "Length" }], title: "title" }, { name: "tags" }] }
-	Admin.problems(config, tables) == []
+	Admin.problems(config, sample_tables) == []
 }
 expect {
 	config : Admin.Config({})
 	config = { access: |_| Edit, tables: [{ name: "books", hidden: ["secrett"], ordering: ["-nope"], widgets: [{ name: "body", value: LongText }] }, { name: "athors" }] }
-	Admin.problems(config, tables)
+	Admin.problems(config, sample_tables)
 		== [
 			"`nope`, in books's `ordering`, isn't a column of books.",
 			"`secrett`, in books's `hidden`, isn't a column of books.",
@@ -283,7 +283,7 @@ expect {
 expect {
 	config : Admin.Config({})
 	config = { access: |_| Edit, tables: [{ name: "tags" }], include: All }
-	Admin.showing(config, tables).map(|each| each.table.name) == ["tags", "books", "authors"]
+	Admin.showing(config, sample_tables).map(|each| each.table.name) == ["tags", "books", "authors"]
 }
 expect {
 	shown = Admin.pair(books, { name: "books", label: "Our books", labels: [{ name: "len", value: "Title's length" }] })

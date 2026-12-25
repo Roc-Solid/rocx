@@ -111,7 +111,7 @@ Plural := [].{
 	## Spanish: `One` for 1 (and "1.0"), `Many` for whole millions.
 	es : Operands -> Category
 	es = |o|
-		if whole(o) and o.i == 1 {
+		if is_whole(o) and o.i == 1 {
 			One
 		} else if millions(o) {
 			Many
@@ -171,7 +171,7 @@ Plural := [].{
 	ar : Operands -> Category
 	ar = |o| {
 		tens = o.i % 100
-		if !whole(o) {
+		if !is_whole(o) {
 			Other
 		} else if o.i == 0 {
 			Zero
@@ -197,7 +197,7 @@ Plural := [].{
 	ordinal_en = |o| {
 		ones = o.i % 10
 		tens = o.i % 100
-		if !whole(o) {
+		if !is_whole(o) {
 			Other
 		} else if ones == 1 and tens != 11 {
 			One
@@ -212,7 +212,7 @@ Plural := [].{
 
 	## French ordinals: 1er, 2e, 3e…
 	ordinal_fr : Operands -> Category
-	ordinal_fr = |o| if (whole(o) and o.i == 1) One else Other
+	ordinal_fr = |o| if (is_whole(o) and o.i == 1) One else Other
 
 	## Languages whose ordinals don't change with the number (German "1.", Polish "1.", Japanese).
 	ordinal_only_other : Operands -> Category
@@ -220,8 +220,8 @@ Plural := [].{
 }
 
 ## No fraction other than zeros: "1" and "1.0", not "1.5".
-whole : Plural.Operands -> Bool
-whole = |o| o.t == 0
+is_whole : Plural.Operands -> Bool
+is_whole = |o| o.t == 0
 
 ## A whole number of millions, written without fraction digits (French and Spanish `Many`).
 millions : Plural.Operands -> Bool

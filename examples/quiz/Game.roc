@@ -349,14 +349,14 @@ Game := [].{
 
 # ---- A game, played with a clock the expects choose ----
 
-questions : List(Game.Question)
-questions = [
+sample_questions : List(Game.Question)
+sample_questions = [
 	{ prompt: "Which planet has the most moons?", choices: ["Mars", "Saturn", "Venus", "Mercury"], answer: 1 },
 	{ prompt: "How many legs has a spider?", choices: ["Six", "Eight"], answer: 1 },
 ]
 
 opened : Game.State
-opened = Game.open({ code: "BKRT", title: "Odds and ends", questions, timing: { question_ms: 10_000, reveal_ms: 4_000 }, host: "h" })
+opened = Game.open({ code: "BKRT", title: "Odds and ends", questions: sample_questions, timing: { question_ms: 10_000, reveal_ms: 4_000 }, host: "h" })
 
 ## The room with Ada, Bo and Cy in it, each here.
 three : Game.State

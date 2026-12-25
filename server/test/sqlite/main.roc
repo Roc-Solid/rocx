@@ -595,8 +595,8 @@ route! = |request, context| {
 			keys = Db.all!("select coalesce(unique_key, '') as key from rocx_jobs where kind = 'aged' order by id", [])
 			lines(keys, |row| row.key)
 		}
-		(Post, "/jobs/cancel") => counted(Job.cancel!(Key(param(query, "key"))))
-		(Post, "/jobs/move") => counted(Job.move!(Key(param(query, "key")), Now))
+		(Post, "/jobs/cancel") => count_said(Job.cancel!(Key(param(query, "key"))))
+		(Post, "/jobs/move") => count_said(Job.move!(Key(param(query, "key")), Now))
 		(Post, "/jobs/retry") =>
 			match Job.retry!(I64.from_str(param(query, "id")) ?? 0) {
 				Ok({}) => text(200, "retried")
@@ -711,8 +711,8 @@ enqueued = |result|
 		Err(JobErr(why)) => text(500, why)
 	}
 
-counted : Try(U64, [JobErr(Str)]) -> Server.Response
-counted = |result|
+count_said : Try(U64, [JobErr(Str)]) -> Server.Response
+count_said = |result|
 	match result {
 		Ok(count) => text(200, count.to_str())
 		Err(JobErr(why)) => text(500, why)

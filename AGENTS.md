@@ -318,6 +318,9 @@ These hold on the pinned compiler:
   (`var` starts a mutable variable, so `|var| …` fails with "expected var name").
 - A type's method names are in scope across its whole module, so a local or parameter with the
   same name shadows them.
+- A parameter or local with the name of a top-level definition of its file, even one further down
+  (an `expect`'s helper), is a warning, `duplicate definition`, and warnings fail `rocx check` with
+  2. Name the helper for what it makes (`example_client`, `status_of`).
 - `List.map` takes no effectful function. Use a `for` loop.
 - `roc` still writes a program after errors, and that program crashes where the error was. Read the
   exit code: 1 means errors, 2 means warnings only.

@@ -553,22 +553,22 @@ id_token = |changed| {
 	"${encode("{\"alg\":\"RS256\"}")}.${encode("{${body}}")}.signature"
 }
 
-expected = { issuers: ["https://issuer"], client_id: "client", nonce: "n1", now_s: 1000 }
+expected_claims = { issuers: ["https://issuer"], client_id: "client", nonce: "n1", now_s: 1000 }
 
-expect Rules.claims(id_token([]), expected) == Ok({ subject: "123", email: "ada@example.com", name: "Ada" })
-expect Rules.claims(id_token([{ name: "aud", value: "[\"other\",\"client\"]" }]), expected) == Ok({ subject: "123", email: "ada@example.com", name: "Ada" })
-expect Rules.claims(id_token([{ name: "email_verified", value: "false" }]), expected) == Ok({ subject: "123", email: "", name: "Ada" })
-expect Rules.claims(id_token([{ name: "aud", value: "\"other\"" }]), expected).is_err()
-expect Rules.claims(id_token([{ name: "iss", value: "\"https://evil\"" }]), expected).is_err()
-expect Rules.claims(id_token([{ name: "exp", value: "900" }]), expected).is_err()
-expect Rules.claims(id_token([{ name: "nonce", value: "\"n2\"" }]), expected).is_err()
-expect Rules.claims("nonsense", expected).is_err()
+expect Rules.claims(id_token([]), expected_claims) == Ok({ subject: "123", email: "ada@example.com", name: "Ada" })
+expect Rules.claims(id_token([{ name: "aud", value: "[\"other\",\"client\"]" }]), expected_claims) == Ok({ subject: "123", email: "ada@example.com", name: "Ada" })
+expect Rules.claims(id_token([{ name: "email_verified", value: "false" }]), expected_claims) == Ok({ subject: "123", email: "", name: "Ada" })
+expect Rules.claims(id_token([{ name: "aud", value: "\"other\"" }]), expected_claims).is_err()
+expect Rules.claims(id_token([{ name: "iss", value: "\"https://evil\"" }]), expected_claims).is_err()
+expect Rules.claims(id_token([{ name: "exp", value: "900" }]), expected_claims).is_err()
+expect Rules.claims(id_token([{ name: "nonce", value: "\"n2\"" }]), expected_claims).is_err()
+expect Rules.claims("nonsense", expected_claims).is_err()
 # A minute's leeway either way: expired 30 seconds ago, issued 30 seconds ahead, still good.
-expect Rules.claims(id_token([{ name: "exp", value: "970" }]), expected).is_ok()
-expect Rules.claims(id_token([{ name: "exp", value: "940" }]), expected).is_err()
-expect Rules.claims(id_token([{ name: "iat", value: "1030" }]), expected).is_ok()
-expect Rules.claims(id_token([{ name: "iat", value: "1061" }]), expected) == Err("the ID token was issued in the future")
-expect Rules.claims(id_token([{ name: "iat", value: "" }]), expected).is_ok()
+expect Rules.claims(id_token([{ name: "exp", value: "970" }]), expected_claims).is_ok()
+expect Rules.claims(id_token([{ name: "exp", value: "940" }]), expected_claims).is_err()
+expect Rules.claims(id_token([{ name: "iat", value: "1030" }]), expected_claims).is_ok()
+expect Rules.claims(id_token([{ name: "iat", value: "1061" }]), expected_claims) == Err("the ID token was issued in the future")
+expect Rules.claims(id_token([{ name: "iat", value: "" }]), expected_claims).is_ok()
 
 # ---- Cache-Control ----
 expect Rules.max_age("public, max-age=19863, must-revalidate, no-transform") == 19_863_000

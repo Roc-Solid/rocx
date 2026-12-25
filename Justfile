@@ -7,8 +7,8 @@
 # roc_commit is upstream's main the fork is on, where `just setup` takes the glue spec from;
 # roc_nightly is the nearest nightly, which a release's notices read Roc's license from (and `just
 # compiler-bugs` can compare the fork with).
-roc_nightly := "nightly-2026-11-26-890d6c8"
-roc_commit := "3e495cfc8e96cae37e47f28f79ccf237dd30c7cb"
+roc_nightly := "nightly-2026-12-24-34a1cb1"
+roc_commit := "81f033ff222dd0bdfc3c1d3afd56a0c1df03d2ef"
 zig_version := "0.17.1"
 # Zig's archives for zig_version, by their SHA-256 (ziglang.org's index.json): `just setup` checks
 # its download against its own, and `just release-linkers` the three a release carries, each
@@ -31,7 +31,7 @@ rust_version := "1.100.0"
 # which may lack the fixes. test/compiler-bugs/ has each bug it fixes, and `just compiler-bugs`
 # shows which a nightly still has. The nightly stays in .tools/roc/.
 roc_fork := env_var_or_default("ROC_FORK", env_var("HOME") + "/roc-fork")
-roc_fork_commit := "db6341ee4a4bb14ee2837b00f3209f7ec734455c"
+roc_fork_commit := "a37fb3d879f00083a15ce46f7a9066bc11686edf"
 # Where there is no fork to build it from (CI's machine, a newcomer's), `just setup` downloads the
 # fork's compiler prebuilt instead: a release of this repository, roc-fork-<the commit's first 10>,
 # the binary alone (not the fork's source), for macOS on Apple silicon and for Linux on arm64 (CI's
@@ -39,12 +39,12 @@ roc_fork_commit := "db6341ee4a4bb14ee2837b00f3209f7ec734455c"
 # roc-fork-linux [arm64|x86_64]` cross-builds Linux's on the machine with the fork; `just
 # publish-roc-fork` uploads what is built and prints the SHA-256s. A release of rocx (`just
 # release-compilers`) carries the same three.
-roc_fork_sha256_macos_apple_silicon := "98688a3e1888a19c7544b8fa35f96f2ac9462ef88a64a3b64f3f8b7e78ed909c"
-roc_fork_sha256_linux_arm64 := "4229721d27885eb20c0ff70146447b7728e8e4ba4f4e0f332d943360aa41a6fa"
-roc_fork_sha256_linux_x86_64 := "b04879808876b465c42bd69a9a285f32551d7c396ead7d7e48d24e7a07ed8bfe"
+roc_fork_sha256_macos_apple_silicon := "6617b9b2a11ea7794aaa8384c16f526a4831ff40580482f857b377585ea00717"
+roc_fork_sha256_linux_arm64 := "4ed125d400a44bb2a62e3b8e712ef88cbc6e1d3f9c5163cf5e4a23987885ebe1"
+roc_fork_sha256_linux_x86_64 := "02c4fc26b8ba6fce1512bb98f8e2cae6bde8536744dde6f644b8659c3ace3ac7"
 # The fork's compiler built as wasm (`zig build build-wasm-compiler`, the docs' playground's: one
 # file for every machine), in the same release: `just setup` puts it beside `roc`.
-roc_fork_sha256_wasm := "4b2b7c84eb7d0c61c81601837103b0b960e50b888e44b130e6cee27b4de4f362"
+roc_fork_sha256_wasm := "2def5ebfa72beb729b3ac5ab4b7e7f58c531ed34a80cb6022b1214a1dd2e003b"
 
 # Variables are worked out when a recipe uses them: `just setup` needs no compiler yet.
 set lazy

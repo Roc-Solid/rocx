@@ -134,12 +134,12 @@ Cron := [].{
 
 schedule_of : Str, Str, Str, Str, Str, Str -> Try(Cron.Schedule, Str)
 schedule_of = |second, minute, hour, day, month, weekday| {
-	seconds = field("seconds", second, 0, 59, [])?
-	minutes = field("minutes", minute, 0, 59, [])?
-	hours = field("hours", hour, 0, 23, [])?
-	days = field("day", day, 1, 31, [])?
-	months = field("month", month, 1, 12, ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"])?
-	weekdays = field("weekday", weekday, 0, 7, ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"])?
+	seconds = read_field("seconds", second, 0, 59, [])?
+	minutes = read_field("minutes", minute, 0, 59, [])?
+	hours = read_field("hours", hour, 0, 23, [])?
+	days = read_field("day", day, 1, 31, [])?
+	months = read_field("month", month, 1, 12, ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"])?
+	weekdays = read_field("weekday", weekday, 0, 7, ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"])?
 	Ok({
 		seconds,
 		minutes,
@@ -158,8 +158,8 @@ is_any = |text| text == "*" or text == "?"
 
 ## The values a field allows, in order: each part of a list (`a,b`), a range or a value, stepped.
 ## `names` stand for numbers from `min` (`JAN` is 1, `SUN` 0).
-field : Str, Str, I64, I64, List(Str) -> Try(List(I64), Str)
-field = |what, text, min, max, names| {
+read_field : Str, Str, I64, I64, List(Str) -> Try(List(I64), Str)
+read_field = |what, text, min, max, names| {
 	parts = text.split_on(",")
 	allowed = parts.fold(
 		Ok([]),

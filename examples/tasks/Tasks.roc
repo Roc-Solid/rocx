@@ -212,11 +212,11 @@ weekday = |date| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].get(Date.week
 
 # The expects: `roc test main.roc` runs them.
 
-task : I64, Bool, Str -> Tasks.Task
-task = |id, done, assignee| { id, key: "task-${id.to_str()}", title: "Task ${id.to_str()}", notes: "", due: "", assignee, done }
+task_of : I64, Bool, Str -> Tasks.Task
+task_of = |id, done, assignee| { id, key: "task-${id.to_str()}", title: "Task ${id.to_str()}", notes: "", due: "", assignee, done }
 
 sample : List(Tasks.Task)
-sample = [task(1, Bool.False, "avery"), task(2, Bool.True, "jun"), task(3, Bool.False, ""), task(4, Bool.False, "jun")]
+sample = [task_of(1, Bool.False, "avery"), task_of(2, Bool.True, "jun"), task_of(3, Bool.False, ""), task_of(4, Bool.False, "jun")]
 
 ids : List(Tasks.Task) -> Str
 ids = |tasks| Str.join_with(tasks.map(|each| each.id.to_str()), ",")

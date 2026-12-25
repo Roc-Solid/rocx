@@ -104,9 +104,9 @@ Solid := [].{
 			Host.memo_done!(boxed, last() == value)
 			""
 		}
-		id = Host.memo_new!(Box.box(run!))
+		memo = Kept(Host.memo_new!(Box.box(run!)))
 		|| {
-			value = Box.unbox(Host.memo_get!(id))
+			value = Box.unbox(Host.memo_get!(memo))
 			value()
 		}
 	}

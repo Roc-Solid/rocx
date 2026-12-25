@@ -538,7 +538,7 @@ fn guarded_freeing<F: FnOnce() -> R, R>(ring: &Ring, free: bool, call: F) -> Res
 /// A stream of events (a box holding the loop that sends it), which only Roc runs or releases, and
 /// the allocations it holds. The host owns it alone, and moves it to the thread that sends it.
 pub struct Feed {
-    boxed: *mut abi::RespondForHostFeed,
+    boxed: abi::RespondForHostFeed,
     held: Ring,
 }
 

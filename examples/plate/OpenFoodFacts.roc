@@ -120,12 +120,12 @@ first_text = |value, keys|
 		.find_first(|text| !text.is_empty())
 		.map_err(|_| Missing)
 
-found : Str
-found = "{\"code\":\"5000000000017\",\"product\":{\"brands\":\"Acme Mills, Acme\",\"nutriments\":{\"carbohydrates_100g\":64,\"energy-kcal_100g\":412,\"energy_100g\":1724,\"fat_100g\":14.5,\"fiber_100g\":\"6.1\",\"proteins_100g\":9.8,\"saturated-fat_100g\":2.4,\"sodium_100g\":0.12},\"product_name\":\"Honey granola\",\"serving_quantity\":\"45\",\"serving_size\":\"1 bowl (45 g)\"},\"status\":1,\"status_verbose\":\"product found\"}"
+found_answer : Str
+found_answer = "{\"code\":\"5000000000017\",\"product\":{\"brands\":\"Acme Mills, Acme\",\"nutriments\":{\"carbohydrates_100g\":64,\"energy-kcal_100g\":412,\"energy_100g\":1724,\"fat_100g\":14.5,\"fiber_100g\":\"6.1\",\"proteins_100g\":9.8,\"saturated-fat_100g\":2.4,\"sodium_100g\":0.12},\"product_name\":\"Honey granola\",\"serving_quantity\":\"45\",\"serving_size\":\"1 bowl (45 g)\"},\"status\":1,\"status_verbose\":\"product found\"}"
 
-expect OpenFoodFacts.product(found, "5000000000017").map_ok(|it| (it.name, it.brand, it.per100)) == Ok(("Honey granola", "Acme Mills", { kcal: 412.0, protein: 9.8, carbs: 64.0, fat: 14.5 }))
-expect OpenFoodFacts.product(found, "5000000000017").map_ok(|it| it.extras.map(|extra| (extra.nutrient, extra.amount))) == Ok([(Fibre, 6.1), (SatFat, 2.4), (Sodium, 120.0)])
-expect OpenFoodFacts.product(found, "5000000000017").map_ok(|it| it.portion) == Ok(Ok({ label: "1 bowl (45 g)", grams: 45.0 }))
+expect OpenFoodFacts.product(found_answer, "5000000000017").map_ok(|it| (it.name, it.brand, it.per100)) == Ok(("Honey granola", "Acme Mills", { kcal: 412.0, protein: 9.8, carbs: 64.0, fat: 14.5 }))
+expect OpenFoodFacts.product(found_answer, "5000000000017").map_ok(|it| it.extras.map(|extra| (extra.nutrient, extra.amount))) == Ok([(Fibre, 6.1), (SatFat, 2.4), (Sodium, 120.0)])
+expect OpenFoodFacts.product(found_answer, "5000000000017").map_ok(|it| it.portion) == Ok(Ok({ label: "1 bowl (45 g)", grams: 45.0 }))
 expect OpenFoodFacts.product("{\"code\":\"1\",\"status\":0,\"status_verbose\":\"product not found\"}", "1") == Err(NotFound)
 expect OpenFoodFacts.product("{\"code\":\"1\",\"product\":{\"product_name\":\"Tea\",\"nutriments\":{}},\"status\":1}", "1") == Err(Unreadable("Open Food Facts doesn't say how much energy it has"))
 # Energy only in kJ: 1724 kJ is 412.0 kcal.

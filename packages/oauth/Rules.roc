@@ -441,34 +441,34 @@ redirect_text = |item|
 issuer : Str
 issuer = "https://app.example.com"
 
-resource : Str
-resource = "${issuer}/mcp"
+our_resource : Str
+our_resource = "${issuer}/mcp"
 
-at : Rules.Where
-at = { issuer, resource }
+our_server : Rules.Where
+our_server = { issuer, resource: our_resource }
 
-client_id : Str
-client_id = "https://client.example.com/oauth/metadata.json"
+example_client : Str
+example_client = "https://client.example.com/oauth/metadata.json"
 
-document : Str
-document = "{\"client_id\":\"${client_id}\",\"client_name\":\"Example Agent\",\"redirect_uris\":[\"http://localhost/callback\",\"http://127.0.0.1/callback\"],\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\"],\"token_endpoint_auth_method\":\"none\"}"
+example_document : Str
+example_document = "{\"client_id\":\"${example_client}\",\"client_name\":\"Example Agent\",\"redirect_uris\":[\"http://localhost/callback\",\"http://127.0.0.1/callback\"],\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\"],\"token_endpoint_auth_method\":\"none\"}"
 
 agent : Rules.Client
-agent = { id: client_id, name: "Example Agent", redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"], kind: Document("client.example.com") }
+agent = { id: example_client, name: "Example Agent", redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"], kind: Document("client.example.com") }
 
-verifier : Str
-verifier = "a-verifier-that-is-long-enough-to-be-one-0123456789"
+example_verifier : Str
+example_verifier = "a-verifier-that-is-long-enough-to-be-one-0123456789"
 
 authorize_params : List((Str, Str)) -> List((Str, Str))
 authorize_params = |changes| {
 	base = [
 		("response_type", "code"),
-		("client_id", client_id),
+		("client_id", example_client),
 		("redirect_uri", "http://localhost:53682/callback"),
 		("state", "state-1"),
-		("code_challenge", Rules.challenge(verifier)),
+		("code_challenge", Rules.challenge(example_verifier)),
 		("code_challenge_method", "S256"),
-		("resource", resource),
+		("resource", our_resource),
 	]
 	base.map(|(name, value)| changes.find_first(|(changed, _)| changed == name).map_ok(|(_, new_value)| (name, new_value)).ok_or((name, value)))
 		.keep_if(|(_, value)| value != "-")
@@ -477,7 +477,7 @@ authorize_params = |changes| {
 ## The error a request is sent back with, after checking it is sent to the right place.
 back_error : List((Str, Str)) -> Str
 back_error = |changes|
-	match Rules.authorization(authorize_params(changes), at, agent) {
+	match Rules.authorization(authorize_params(changes), our_server, agent) {
 		Back(url) =>
 			match url.split_first("?") {
 				Ok({ before: "http://localhost:53682/callback", after: query }) => {
@@ -489,8 +489,8 @@ back_error = |changes|
 		_ => "not sent back"
 	}
 
-answer : U16, Str -> Rules.Fetched
-answer = |status, body| Answered({ status, body })
+answered_with : U16, Str -> Rules.Fetched
+answered_with = |status, body| Answered({ status, body })
 
 registration : Str -> Try(Rules.Registering, [InvalidRedirectUri, InvalidClientMetadata])
 registration = |text| Rules.registering(text).map_err(|problem| problem.error)
@@ -521,7 +521,7 @@ expect {
 }
 
 # A client known by its metadata document is a plain https URL on a public host.
-expect Rules.document_refusal(client_id, Public) == None
+expect Rules.document_refusal(example_client, Public) == None
 expect
 	[
 		"agent",
@@ -547,29 +547,29 @@ expect Rules.document_refusal("http://127.0.0.1:5173/client.json", Local) == Non
 expect Rules.document_refusal("http://localhost:5173/client.json", Local) == None
 expect Rules.document_refusal("http://client.example.com/c", Local) == Some("The client_id must be an https URL.")
 expect Rules.document_refusal("http://127.0.0.1:5173/client.json", Public) != None
-expect Rules.is_document(client_id) and !Rules.is_document("dGhpcy1pcy1hLWNsaWVudA")
+expect Rules.is_document(example_client) and !Rules.is_document("dGhpcy1pcy1hLWNsaWVudA")
 
 # Read from its metadata document, which must name it and list redirect URIs.
-expect Rules.client_from_fetch(client_id, answer(200, document)) == Ok(agent)
-expect Rules.client_from_document(client_id, document.replace_first(client_id, "https://elsewhere.example/c")) == Err(Refused("The client's metadata names a different client_id."))
-expect Rules.client_from_document(client_id, document.replace_first("\"Example Agent\"", "\"  \"")) == Err(Refused("The client's metadata has no client_name."))
-expect Rules.client_from_document(client_id, document.replace_first("\"Example Agent\"", "7")) == Err(Refused("The client's metadata has no client_name."))
-expect Rules.client_from_document(client_id, document.replace_first("\"http://localhost/callback\",\"http://127.0.0.1/callback\"", "")) == Err(Refused("The client's redirect_uris must be https or loopback addresses."))
-expect Rules.client_from_document(client_id, document.replace_first("\"http://localhost/callback\"", "\"myapp://cb\"")) == Err(Refused("The client's redirect_uris must be https or loopback addresses."))
-expect Rules.client_from_document(client_id, document.replace_first("\"http://localhost/callback\"", "\"http://elsewhere.example/cb\"")) == Err(Refused("The client's redirect_uris must be https or loopback addresses."))
-expect Rules.client_from_document(client_id, document.replace_first("\"http://localhost/callback\"", "\"https://client.example.com/cb#x\"")) == Err(Refused("The client's redirect_uris must be https or loopback addresses."))
-expect Rules.client_from_document(client_id, document.replace_first("\"none\"", "\"client_secret_basic\"")) == Err(Refused("Only public clients are taken (token_endpoint_auth_method \"none\")."))
-expect Rules.client_from_document(client_id, document.replace_first("\"none\"", "null")) == Err(Refused("Only public clients are taken (token_endpoint_auth_method \"none\")."))
-expect Rules.client_from_document(client_id, document.replace_first(",\"token_endpoint_auth_method\":\"none\"", "")) == Ok(agent)
-expect Rules.client_from_document(client_id, "[1]") == Err(Refused("The client's metadata names a different client_id."))
-expect Rules.client_from_document(client_id, "{\"client_id\":\"${client_id}\",\"client_name\":\"${"ż".repeat(101)}\",\"redirect_uris\":[\"https://a.example/cb\"]}").map_ok(|client| client.name) == Ok("ż".repeat(100))
+expect Rules.client_from_fetch(example_client, answered_with(200, example_document)) == Ok(agent)
+expect Rules.client_from_document(example_client, example_document.replace_first(example_client, "https://elsewhere.example/c")) == Err(Refused("The client's metadata names a different client_id."))
+expect Rules.client_from_document(example_client, example_document.replace_first("\"Example Agent\"", "\"  \"")) == Err(Refused("The client's metadata has no client_name."))
+expect Rules.client_from_document(example_client, example_document.replace_first("\"Example Agent\"", "7")) == Err(Refused("The client's metadata has no client_name."))
+expect Rules.client_from_document(example_client, example_document.replace_first("\"http://localhost/callback\",\"http://127.0.0.1/callback\"", "")) == Err(Refused("The client's redirect_uris must be https or loopback addresses."))
+expect Rules.client_from_document(example_client, example_document.replace_first("\"http://localhost/callback\"", "\"myapp://cb\"")) == Err(Refused("The client's redirect_uris must be https or loopback addresses."))
+expect Rules.client_from_document(example_client, example_document.replace_first("\"http://localhost/callback\"", "\"http://elsewhere.example/cb\"")) == Err(Refused("The client's redirect_uris must be https or loopback addresses."))
+expect Rules.client_from_document(example_client, example_document.replace_first("\"http://localhost/callback\"", "\"https://client.example.com/cb#x\"")) == Err(Refused("The client's redirect_uris must be https or loopback addresses."))
+expect Rules.client_from_document(example_client, example_document.replace_first("\"none\"", "\"client_secret_basic\"")) == Err(Refused("Only public clients are taken (token_endpoint_auth_method \"none\")."))
+expect Rules.client_from_document(example_client, example_document.replace_first("\"none\"", "null")) == Err(Refused("Only public clients are taken (token_endpoint_auth_method \"none\")."))
+expect Rules.client_from_document(example_client, example_document.replace_first(",\"token_endpoint_auth_method\":\"none\"", "")) == Ok(agent)
+expect Rules.client_from_document(example_client, "[1]") == Err(Refused("The client's metadata names a different client_id."))
+expect Rules.client_from_document(example_client, "{\"client_id\":\"${example_client}\",\"client_name\":\"${"ż".repeat(101)}\",\"redirect_uris\":[\"https://a.example/cb\"]}").map_ok(|client| client.name) == Ok("ż".repeat(100))
 
 # Refused when the document is missing, redirected, too large, not JSON or out of reach.
-expect Rules.client_from_fetch(client_id, answer(404, "")) == Err(Refused("The client's metadata answered 404."))
-expect Rules.client_from_fetch(client_id, answer(302, "")) == Err(Refused("The client's metadata answered 302."))
-expect Rules.client_from_fetch(client_id, TooLarge) == Err(Refused("The client's metadata is too large."))
-expect Rules.client_from_fetch(client_id, answer(200, "<html>")) == Err(Refused("The client's metadata is not JSON."))
-expect Rules.client_from_fetch(client_id, Unreachable) == Err(Refused("The client's metadata could not be fetched."))
+expect Rules.client_from_fetch(example_client, answered_with(404, "")) == Err(Refused("The client's metadata answered 404."))
+expect Rules.client_from_fetch(example_client, answered_with(302, "")) == Err(Refused("The client's metadata answered 302."))
+expect Rules.client_from_fetch(example_client, TooLarge) == Err(Refused("The client's metadata is too large."))
+expect Rules.client_from_fetch(example_client, answered_with(200, "<html>")) == Err(Refused("The client's metadata is not JSON."))
+expect Rules.client_from_fetch(example_client, Unreachable) == Err(Refused("The client's metadata could not be fetched."))
 
 # A registration: a name and https or loopback redirect URIs; a public client whatever it asks.
 expect registration("{\"client_name\":\" Agent \",\"redirect_uris\":[\"http://127.0.0.1:33418/auth/callback\"],\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\"],\"token_endpoint_auth_method\":\"none\"}") == Ok({ name: "Agent", redirect_uris: ["http://127.0.0.1:33418/auth/callback"] })
@@ -594,7 +594,7 @@ expect Rules.from_lines(Rules.lines(["https://a.example/cb", "http://127.0.0.1/c
 # Sent back to an address it lists; loopback ones on any port.
 expect {
 	client : Rules.Client
-	client = { id: client_id, name: "Agent", redirect_uris: ["https://client.example.com/auth/callback", "http://localhost/callback"], kind: Registered }
+	client = { id: example_client, name: "Agent", redirect_uris: ["https://client.example.com/auth/callback", "http://localhost/callback"], kind: Registered }
 	Rules.redirect_allowed(client, "https://client.example.com/auth/callback")
 		and Rules.redirect_allowed(client, "http://localhost:53682/callback")
 		and Rules.redirect_allowed(client, "http://localhost/callback")
@@ -605,26 +605,26 @@ expect {
 }
 
 # Authorization takes a PKCE request for the resource.
-expect Rules.authorization(authorize_params([]), at, agent) == Allowed({ client: agent, redirect_uri: "http://localhost:53682/callback", state: Some("state-1"), code_challenge: Rules.challenge(verifier), resource, issuer })
+expect Rules.authorization(authorize_params([]), our_server, agent) == Allowed({ client: agent, redirect_uri: "http://localhost:53682/callback", state: Some("state-1"), code_challenge: Rules.challenge(example_verifier), resource: our_resource, issuer })
 expect
-	match Rules.authorization(authorize_params([("resource", "HTTPS://App.Example.Com/mcp")]), at, agent) {
-		Allowed(asked) => asked.resource == resource
+	match Rules.authorization(authorize_params([("resource", "HTTPS://App.Example.Com/mcp")]), our_server, agent) {
+		Allowed(asked) => asked.resource == our_resource
 		_ => Bool.False
 	}
 expect
-	match Rules.authorization(authorize_params([("resource", "-"), ("state", "-")]), at, agent) {
-		Allowed(asked) => asked.resource == resource and asked.state == None
+	match Rules.authorization(authorize_params([("resource", "-"), ("state", "-")]), our_server, agent) {
+		Allowed(asked) => asked.resource == our_resource and asked.state == None
 		_ => Bool.False
 	}
 
 # Problems show before the redirect URI is trusted, and go back after.
-expect Rules.authorization(authorize_params([("redirect_uri", "https://elsewhere.example/cb")]), at, agent) == Problem("The redirect_uri is not one Example Agent lists.")
+expect Rules.authorization(authorize_params([("redirect_uri", "https://elsewhere.example/cb")]), our_server, agent) == Problem("The redirect_uri is not one Example Agent lists.")
 expect back_error([("response_type", "token")]) == "unsupported_response_type"
 expect back_error([("code_challenge_method", "plain")]) == "invalid_request"
 expect back_error([("code_challenge", "short")]) == "invalid_request"
 expect back_error([("resource", "https://other.example/mcp")]) == "invalid_target"
 expect {
-	asked = { client: agent, redirect_uri: "http://localhost:53682/callback", state: Some("state-1"), code_challenge: Rules.challenge(verifier), resource, issuer }
+	asked = { client: agent, redirect_uri: "http://localhost:53682/callback", state: Some("state-1"), code_challenge: Rules.challenge(example_verifier), resource: our_resource, issuer }
 	Rules.declined(asked)
 		== "http://localhost:53682/callback?error=access_denied&error_description=The+person+declined.&state=state-1&iss=https%3A%2F%2Fapp.example.com"
 		and Rules.approved(asked, "c/1")
@@ -633,29 +633,29 @@ expect {
 
 # PKCE, RFC 7636's own example.
 expect Rules.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-expect Rules.is_challenge(Rules.challenge(verifier)) and !Rules.is_challenge("short")
-expect Rules.is_verifier(verifier) and !Rules.is_verifier("short") and !Rules.is_verifier("${verifier} ")
+expect Rules.is_challenge(Rules.challenge(example_verifier)) and !Rules.is_challenge("short")
+expect Rules.is_verifier(example_verifier) and !Rules.is_verifier("short") and !Rules.is_verifier("${example_verifier} ")
 
 # A code goes to the client and redirect URI it was issued to, with its verifier, for this resource.
 expect {
-	issued = { client_id, redirect_uri: "http://localhost:53682/callback", code_challenge: Rules.challenge(verifier) }
+	issued = { client_id: example_client, redirect_uri: "http://localhost:53682/callback", code_challenge: Rules.challenge(example_verifier) }
 	given = |changes| {
 		fields = authorize_params(changes).keep_if(|(name, _)| name == "client_id" or name == "redirect_uri" or name == "resource")
 		given_verifier =
 			match Url.param(changes, "code_verifier") {
 				Some(text) => text
-				None => verifier
+				None => example_verifier
 			}
 		fields.append(("code_verifier", given_verifier))
 	}
 	refusal = |changes|
-		match Rules.code_refusal(issued, given(changes), resource) {
+		match Rules.code_refusal(issued, given(changes), our_resource) {
 			Some(problem) => Some(problem.error)
 			None => None
 		}
 	refusal([])
 		== None
-		and refusal([("code_verifier", "${verifier}x")])
+		and refusal([("code_verifier", "${example_verifier}x")])
 			== Some(InvalidGrant)
 		and refusal([("code_verifier", "short")])
 			== Some(InvalidGrant)

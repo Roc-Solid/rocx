@@ -91,15 +91,12 @@ and what is parked, with why.
   D-158: they are measured again on a quiet machine, on the maintainer's word.
 - **The VS Code extension on the Marketplace**: needs a Marketplace account (the user's call); until
   then `just vscode-extension` installs it from a clone.
-- **Fixes prepared on the fork wait for the user to open them as PRs**: each two-commit branch of
-  the pin's, `rocx-fixes-10` (below, "The Roc compiler"; `expect-location` answers upstream's
-  issue 11840), and its fix for main's build
-  (`fix-main-frame-call`, 0a605344a8), and `rocx-fixes-3`'s nested codec
-  derivation (dc48e823c8) and `List.map` output item (159add67a5); the Try codecs, `List.map`'s
-  in-place extraction, the inlined call's clone and the binding group's claim are upstream's now.
-  Ten of the bugs have no issue or pull request upstream yet: each has an `ISSUE.md`, a report
-  ready to open there (test/compiler-bugs/README.md says which, and what upstream has been told
-  of the others).
+- **Fixes prepared on the fork wait for the user to open them as PRs**: each pair of commits of the
+  pin's (below, "The Roc compiler"; the one that says where an `expect` failed answers upstream's
+  issue 11840, the one for a mistake in a field's default its issue 14294).
+  One bug that upstream still has has no issue there: `rigid-row-rematch`, whose `ISSUE.md` is a
+  report ready to open (test/compiler-bugs/README.md says what upstream has been told of the
+  others).
   Nothing is pushed from here. Its compiler is, as a binary (D-069): a release of this repository
   per pin, for CI and `just setup` without the fork, so a pin bump runs `just publish-roc-fork` and
   puts the SHA-256 it prints in the Justfile before it lands.
@@ -587,10 +584,6 @@ and what is parked, with why.
 
 ### The Roc compiler (the fork in `~/roc-fork`)
 
-- **Two callers of one where-constrained builder crash the type checker**
-  (`test/compiler-bugs/where-helper-two-callers`, a bug in Roc, upstream's nightly too): `Actor`'s
-  `urgent` calls `method` and takes its turn, where it would build the turn as `method` does. Fix it
-  in the fork, write its `ISSUE.md`, then let `urgent` build its own (`server/platform/Actor.roc`).
 - **A specialized build's time and memory grow faster than the app** (measured for D-226 on a
   made-up app): 7 s at 10 pages, 49 s and 7.5 GB at 50, 461 s at 200, and at 500 it didn't fit in
   32 GB (boxy: 316 s, about 4 GB). Until that changes, an app of several hundred pages can't be
@@ -616,26 +609,13 @@ and what is parked, with why.
   fields by hand (site/Middlewares.roc:29, packages' example middlewares). A compiler feature Roc
   doesn't have yet, not something to work around in rocx.
 
-- **The pin is `rocx-fixes-10`** (db6341ee4a, D-220: `rocx-fixes-9` of D-194 and D-200, and two
-  fixes more): upstream's main at 3e495cfc8e (after Roc 0.1),
-  not a nightly or the 0.1.0 tag (the fixes go upstream as PRs against main), with a one-commit fix
-  main needs to build (`fix-main-frame-call`) and the fork's fixes, each a two-commit branch (a
-  failing test, then the fix) with a repro and a plain-words README in `test/compiler-bugs/` (the
-  index is its README.md). Seven are regressions of PR #13549's polymorphic constants that rocx
-  met on main, and one of them (`recursive-constant-generic-member`) was partly the fork's own: its
-  nested-lambda-literal-default fix exposed a gap a follow-up closes.
-- **The next pin can be smaller** (checked 2026-12-04 against upstream's main at d94aa74, 123
-  commits on; test/compiler-bugs/README.md, "Upstream's main on 2026-12-04"): upstream has fixed
-  four of the bugs its own way (`huge-frame-opt-speed`, `literal-misaligned-arm64mac-dev`,
-  `recursive-constant-literal`, `list-map-reuse-opt-speed`) and builds without the fork's build
-  fix; thirteen still need the fork's fixes. Four more it changed: a recursive group's constants
-  are weak there, so one used at two types is refused where the fork makes it generic. Rebasing
-  the fork's fixes onto that main (`rocx-fixes-11`) says whether rocx's own code leans on it: if
-  it does, either rocx's code changes or those four fixes stay as a difference from upstream.
+- **The pin is the fork on upstream's main of 2026-12-24** (a37fb3d879 on 81f033ff22, D-262):
+  eleven fixes, each a commit with a failing test and one with the fix, the compiler built as wasm,
+  and upstream's own next commit (its PR #14709). test/compiler-bugs/README.md says which of the
+  bugs there upstream has fixed since the last pin. Upstream merged its own fix of one of the eleven
+  (`weak-value-constant-instance`, its PR #14711) hours after that main: the next pin drops the
+  fork's, and has #14709 from upstream.
 - **Still open in the compiler:**
-  - With `--specialize=yes`, a debug compiler stops in Monotype on a constant read into a Model the
-    platform passes unboxed (`unboxed-model-constant-specialize`); a release compiler builds it
-    without a word. rocx's platforms box it.
   - `huge-frame-opt-speed`, what is left: a list literal's elements all hold a slot until the list
     is made (the site's 400 KB is a list of 161 `Html` values of 2,304 bytes each). Options in its
     README: build the elements in place, box large closure captures, or capture less.

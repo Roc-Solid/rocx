@@ -2075,21 +2075,23 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 		const site = await navSite();
 		try {
 			const page = apart();
-			// The places in main's table a page's chunks fill, found by going there and back; then
-			// emptied, as they are before the chunks are in. (A document that named too few chunks would
-			// leave them so, and the chunks' data unwritten too, which reads as zeros: that no page runs
-			// before its chunks are in is what the loader and the split's proof are for.)
+			// The places in main's table a page's chunks fill, found by going there and back from the
+			// error page, which is main's: from the home page, which may load a chunk the page's code is
+			// in, that code's places would be filled already, and left so. Then emptied, as they are
+			// before the chunks are in. (A document that named too few chunks would leave them so, and
+			// the chunks' data unwritten too, which reads as zeros: that no page runs before its chunks
+			// are in is what the loader and the split's proof are for.)
 			const emptied = async (tab) => {
 				await tab.eval(`(() => { const table = Object.values(window.ready.runtime.ex).find((each) => each instanceof WebAssembly.Table); window.filled = Array.from({ length: table.length }, (_, slot) => table.get(slot) !== null); })()`);
 				await tab.click(page.link);
 				await tab.wait(`location.pathname === ${JSON.stringify(page.path)} && document.querySelector(${JSON.stringify(page.shown)})`);
-				await tab.click(".to-home");
-				await tab.wait("location.pathname === '/' && document.querySelector('.home h1')");
+				await tab.eval("history.back()");
+				await tab.wait("location.pathname === '/nowhere' && document.querySelector('.error h1')");
 				return tab.eval(`(() => { const table = Object.values(window.ready.runtime.ex).find((each) => each instanceof WebAssembly.Table); let count = 0; for (let slot = 0; slot < table.length; slot++) if (table.get(slot) !== null && !window.filled[slot]) { table.set(slot, null); count++; } return count; })()`);
 			};
 			const loose = await browser.page();
 			await loose.beforeEachDocument(`${HEARD.replace("window.rocxStrict = true;", "")}\ndocument.addEventListener("rocx:error", (event) => { (window.faults ??= []).push(event.detail); });`);
-			await loose.goto(`${site.url}/`);
+			await loose.goto(`${site.url}/nowhere`);
 			await loose.wait("window.ready", 5000);
 			assert.ok((await emptied(loose)) > 0, "the page's chunks filled places in the table");
 			const asked = chunkRequests(site, page.chunk);
@@ -2100,7 +2102,7 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			assert.equal(chunkRequests(site, page.chunk), asked, "no chunk is asked for: nothing waits for one");
 			await loose.close();
 			// A strict page (the tests'): the call throws.
-			const strict = await open(site, "/");
+			const strict = await open(site, "/nowhere");
 			await emptied(strict);
 			await strict.click(page.link);
 			await until(async () => strict.errors.some((error) => /the app's wasm trapped .*a call into a part of it that isn't loaded ends so/.test(error)), 8000, "the strict page's error");

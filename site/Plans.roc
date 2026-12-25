@@ -59,15 +59,15 @@ Plans := [].{
 }
 
 ## The week after a move, as its cookie keeps it, or why there is none: for the expects.
-after : List(Plans.Plan), { plan : Str, day : Str } -> Str
-after = |plans, move|
+week_after : List(Plans.Plan), { plan : Str, day : Str } -> Str
+week_after = |plans, move|
 	match Plans.moved(plans, move) {
 		Ok(moved) => Plans.kept(moved)
 		Err(why) => why
 	}
 
 expect Plans.kept(Plans.start) == "standup:mon,notes:mon,review:tue,dentist:wed,demo:thu,groceries:thu"
-expect after(Plans.start, { plan: "notes", day: "thu" }) == "standup:mon,notes:thu,review:tue,dentist:wed,demo:thu,groceries:thu"
-expect after(Plans.start, { plan: "dentist", day: "mon" }) == "The dentist won't move: that slot was hard enough to get."
-expect after(Plans.start, { plan: "standup", day: "fri" }) == "There is no day called fri."
-expect after(Plans.start.map(|plan| if (plan.id == "notes") { ..plan, day: "thu" } else plan), { plan: "standup", day: "thu" }) == "Thursday is full: three plans a day at most."
+expect week_after(Plans.start, { plan: "notes", day: "thu" }) == "standup:mon,notes:thu,review:tue,dentist:wed,demo:thu,groceries:thu"
+expect week_after(Plans.start, { plan: "dentist", day: "mon" }) == "The dentist won't move: that slot was hard enough to get."
+expect week_after(Plans.start, { plan: "standup", day: "fri" }) == "There is no day called fri."
+expect week_after(Plans.start.map(|plan| if (plan.id == "notes") { ..plan, day: "thu" } else plan), { plan: "standup", day: "thu" }) == "Thursday is full: three plans a day at most."

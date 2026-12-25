@@ -119,13 +119,13 @@ first_letter = |word| {
 hash : Str -> U32
 hash = |text| text.to_utf8().fold(2166136261, |at, byte| at.bitwise_xor(byte.to_u32()).times_wrap(16777619))
 
-face : Str, Str -> Stack.Face
-face = |key, name| { key, name, image: "", color: "", status: Online }
+face_of : Str, Str -> Stack.Face
+face_of = |key, name| { key, name, image: "", color: "", status: Online }
 
-expect Stack.split([face("a", "Ann"), face("b", "Bo")], 4) == { shown: [face("a", "Ann"), face("b", "Bo")], more: 0 }
-expect Stack.split([face("a", "Ann"), face("b", "Bo"), face("c", "Cy"), face("d", "Di")], 4).more == 0
-expect Stack.split([face("a", "Ann"), face("b", "Bo"), face("c", "Cy"), face("d", "Di"), face("e", "Ed")], 4) == { shown: [face("a", "Ann"), face("b", "Bo"), face("c", "Cy")], more: 2 }
-expect Stack.split([face("a", "Ann"), face("b", "Bo")], 0) == { shown: [], more: 2 }
+expect Stack.split([face_of("a", "Ann"), face_of("b", "Bo")], 4) == { shown: [face_of("a", "Ann"), face_of("b", "Bo")], more: 0 }
+expect Stack.split([face_of("a", "Ann"), face_of("b", "Bo"), face_of("c", "Cy"), face_of("d", "Di")], 4).more == 0
+expect Stack.split([face_of("a", "Ann"), face_of("b", "Bo"), face_of("c", "Cy"), face_of("d", "Di"), face_of("e", "Ed")], 4) == { shown: [face_of("a", "Ann"), face_of("b", "Bo"), face_of("c", "Cy")], more: 2 }
+expect Stack.split([face_of("a", "Ann"), face_of("b", "Bo")], 0) == { shown: [], more: 2 }
 
 expect Stack.initials("Ada Lovelace") == "AL"
 expect Stack.initials("ada byron lovelace") == "AL"
@@ -136,7 +136,7 @@ expect Stack.initials("Émile Zola") == "ÉZ"
 
 expect Stack.color("ann") == Stack.color("ann")
 expect palette.contains(Stack.color("ann")) and palette.contains(Stack.color(""))
-expect Stack.color_of({ ..face("a", "Ann"), color: "#123456" }) == "#123456"
+expect Stack.color_of({ ..face_of("a", "Ann"), color: "#123456" }) == "#123456"
 # Different keys spread over the palette.
 expect ["a", "b", "c", "d", "e", "f", "g", "h"].map(Stack.color).fold([], |seen, color| if (seen.contains(color)) seen else seen.append(color)).len() >= 4
 
@@ -149,9 +149,9 @@ expect Stack.names(["Ann", "Bo", "Cy"], 1) == "Ann and 2 others"
 expect Stack.names(["Ann", "Bo"], 1) == "Ann and 1 other"
 
 expect Stack.status_word(Away) == "away" and Stack.status_word(Offline) == "offline"
-expect Stack.said(face("a", "Ann")) == "Ann"
-expect Stack.said({ ..face("b", "Bo"), status: Busy }) == "Bo (busy)"
+expect Stack.said(face_of("a", "Ann")) == "Ann"
+expect Stack.said({ ..face_of("b", "Bo"), status: Busy }) == "Bo (busy)"
 
 expect Stack.label([]) == "No one is here"
-expect Stack.label([face("a", "Ann")]) == "Ann is here"
-expect Stack.label([face("a", "Ann"), face("b", "Bo")]) == "Ann and Bo are here"
+expect Stack.label([face_of("a", "Ann")]) == "Ann is here"
+expect Stack.label([face_of("a", "Ann"), face_of("b", "Bo")]) == "Ann and Bo are here"

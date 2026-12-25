@@ -540,10 +540,10 @@ step = |bytes, open, i| {
 		} else if next == '/' {
 			name_end = span(bytes, i + 2, |byte| !is_space(byte) and byte != '>')
 			end = index_of_byte(bytes, '>', name_end) ?? n
-			(close(open, lower(slice(bytes, i + 2, name_end))), end + 1)
+			(close(open, lowered(slice(bytes, i + 2, name_end))), end + 1)
 		} else if is_letter(next) {
 			name_end = span(bytes, i + 1, |byte| !is_space(byte) and byte != '>' and byte != '/')
-			name = lower(slice(bytes, i + 1, name_end))
+			name = lowered(slice(bytes, i + 1, name_end))
 			read = attributes(bytes, name_end, [])
 			if read.closed or void_elements.contains(name) {
 				(add(open, Element(name, read.attrs, [])), read.next)
@@ -578,7 +578,7 @@ attributes = |bytes, from, so_far| {
 		attributes(bytes, i + 1, so_far)
 	} else {
 		name_end = span(bytes, i + 1, |each| !is_space(each) and each != '=' and each != '>' and each != '/')
-		name = lower(slice(bytes, i, name_end))
+		name = lowered(slice(bytes, i, name_end))
 		after_name = span(bytes, name_end, is_space)
 		if at(bytes, after_name) == '=' {
 			start = span(bytes, after_name + 1, is_space)
@@ -805,8 +805,8 @@ is_space = |byte| byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r' or
 is_letter : U8 -> Bool
 is_letter = |byte| (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z')
 
-lower : Str -> Str
-lower = |text| text.with_ascii_lowercased()
+lowered : Str -> Str
+lowered = |text| text.with_ascii_lowercased()
 
 # Tests.
 

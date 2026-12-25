@@ -653,7 +653,7 @@ Html :: [
 		last = Box.unbox(Host.row_last!(id, row_key, boxed))
 		known = Host.row_set!(id, row_key, boxed, last() == item)
 		item! = || {
-			current = Box.unbox(Host.row_get!(id, row_key))
+			current = Box.unbox(Host.row_get!(Kept(id), row_key))
 			current()
 		}
 		{ key: row_key, row: || make(item!), known }
@@ -706,7 +706,7 @@ Html :: [
 			render!(0)
 		} else {
 			made : () -> Html.VariantsStore
-			made = Box.unbox(Host.context_get!(found))
+			made = Box.unbox(Host.context_get!(Kept(found)))
 			store = made()
 			# On the page, the bar lists it; gone, it doesn't (an effect: never on the server).
 			shown! = || {
@@ -837,7 +837,7 @@ Html :: [
 			}}"
 			ListOf(compute) => "{\"t\":\"l\",\"r\":${keep!(|| "[${nodes!(compute())}]")}}"
 			Fragment(parts) => "{\"t\":\"f\",\"c\":[${nodes!(parts)}]}"
-			Loading(fallback, children) => "{\"t\":\"loading\",\"fallback\":${made!(fallback)},\"c\":[${nodes!(children)}]}"
+			Loading(fallback, children) => "{\"t\":\"loading\",\"fallback\":${part_json!(fallback)},\"c\":[${nodes!(children)}]}"
 			Errored(fallback, children) => {
 				shown! = || {
 					boundary = Host.boundary!({})
@@ -847,7 +847,7 @@ Html :: [
 			}
 			# A hole's if or match's part (D-070), a level's: what `r` answers is the case's name (`"#…"`:
 			# never empty, so truthy), and the runtime makes the part anew when it changes.
-			Switched(case!, made, fallback) => "{\"t\":\"show\",\"r\":${keep!(|| case_json!(case!))},\"with\":${keep!(|| serialize!(made()))},\"fallback\":${made!(fallback)}}"
+			Switched(case!, made, fallback) => "{\"t\":\"show\",\"r\":${keep!(|| case_json!(case!))},\"with\":${keep!(|| serialize!(made()))},\"fallback\":${part_json!(fallback)}}"
 			Branched(case!, made) => "{\"t\":\"show\",\"b\":1,\"r\":${keep!(|| case_json!(case!))},\"with\":${keep!(|| serialize!(made()))},\"fallback\":{\"t\":\"f\",\"c\":[]}}"
 			Each(made_rows!, fallback) => {
 				id = Host.for_new!({})
@@ -862,7 +862,7 @@ Html :: [
 					}
 					"[${Str.join_with($out, ",")}]"
 				}
-				"{\"t\":\"for\",\"id\":${id.to_str()},\"r\":${keep!(listed!)},\"fallback\":${made!(fallback)}}"
+				"{\"t\":\"for\",\"id\":${id.to_str()},\"r\":${keep!(listed!)},\"fallback\":${part_json!(fallback)}}"
 			}
 			Component(run!) => "{\"t\":\"c\",\"r\":${keep!(|| serialize!(run!()))}}"
 			Provided(name, value, children) => "{\"t\":\"ctx\",\"n\":${json_str(name)},\"v\":${value.to_str()},\"c\":[${nodes!(children)}]}"
@@ -1161,8 +1161,8 @@ head_key = |element|
 ## read then, not when the page was. Nothing to make for none (`Html.empty`, a fallback's default).
 ## A `.map`'s rows and an `if`'s or `match`'s part are made when they come too, by computations
 ## of their own (`"r"`, `"with"`).
-made! : Html => Str
-made! = |part| {
+part_json! : Html => Str
+part_json! = |part| {
 	later = "{\"t\":\"c\",\"r\":${keep!(|| Html.serialize!(part))}}"
 	match part {
 		Fragment(parts) => if (parts.is_empty()) "{\"t\":\"f\",\"c\":[]}" else later

@@ -6,7 +6,7 @@ Each says what happens now, what is asked, why, and how it was measured.
 
 They all come from one piece of work: cutting an app's browser wasm by page (D-226), so that a
 page downloads the code it uses and a big app's first load stays small. Measured on 2026-12-05 with the
-pin, `rocx-fixes-10` (db6341ee4a: upstream's main at 3e495cfc8e, with the fork's fixes). None has
+pin of then, `rocx-fixes-10` (db6341ee4a: upstream's main at 3e495cfc8e, with the fork's fixes). None has
 been run with a nightly of upstream's yet.
 
 ## 1. A specialized build's time and memory grow faster than the program

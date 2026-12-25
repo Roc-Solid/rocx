@@ -555,7 +555,7 @@ asked! = |method, path, fields, key, tries| {
 	match answer {
 		Ok(res) if res.ok => Ok(res.text())
 		Ok(res) =>
-			if tries > 1 and again(res.status, res.header("stripe-should-retry") ?? "") {
+			if tries > 1 and may_try_again(res.status, res.header("stripe-should-retry") ?? "") {
 				Time.sleep!(pause(tries))
 				asked!(method, path, fields, key, tries - 1)
 			} else {
@@ -581,8 +581,8 @@ asked! = |method, path, fields, key, tries| {
 
 ## Whether an answer with `status` is tried again, as Stripe's `Stripe-Should-Retry` (`should`, ""
 ## when it isn't there) says, else for a 409, a 429 or a 5xx.
-again : U16, Str -> Bool
-again = |status, should|
+may_try_again : U16, Str -> Bool
+may_try_again = |status, should|
 	if should == "true" {
 		Bool.True
 	} else if should == "false" {
@@ -1048,7 +1048,7 @@ expect Stripe.status_of("past_due") == PastDue and Stripe.status_of("paused") ==
 expect ["incomplete", "incomplete_expired", "trialing", "active", "past_due", "canceled", "unpaid", "paused", "x"].all(|text| Stripe.status_name(Stripe.status_of(text)) == text)
 expect Stripe.paying(Active) and Stripe.paying(Trialing) and Stripe.paying(PastDue) and !Stripe.paying(Unpaid) and !Stripe.paying(Canceled) and !Stripe.paying(Incomplete)
 expect Stripe.ended(Canceled) and Stripe.ended(IncompleteExpired) and !Stripe.ended(Unpaid)
-expect again(500, "") and again(429, "") and again(409, "") and !again(400, "") and !again(500, "false") and again(400, "true")
+expect may_try_again(500, "") and may_try_again(429, "") and may_try_again(409, "") and !may_try_again(400, "") and !may_try_again(500, "false") and may_try_again(400, "true")
 expect prices_of("[{\"price\":\"price_a\",\"quantity\":2}]") == [{ price: "price_a", quantity: 2 }] and prices_of("nonsense") == []
 expect {
 	item = { price: "price_pro", product: "prod_pro", quantity: 1, unit_amount: 499, currency: "usd", interval: "month", interval_count: 1, lookup_key: "pro_monthly" }

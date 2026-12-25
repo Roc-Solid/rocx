@@ -363,8 +363,8 @@ compare_ids = |a, b| {
 	}
 }
 
-card : Str, Str, Str -> Board.Card
-card = |id, column, rank| { id, column, rank, title: "Card ${id}", description: "", labels: [], assignee: "", due: "", archived: Bool.False, checklist: [] }
+card_at : Str, Str, Str -> Board.Card
+card_at = |id, column, rank| { id, column, rank, title: "Card ${id}", description: "", labels: [], assignee: "", due: "", archived: Bool.False, checklist: [] }
 
 sample : Board.Data
 sample = {
@@ -373,7 +373,7 @@ sample = {
 	today: "2026-11-22",
 	me: { id: "1", name: "Ada", color: "#c2255c" },
 	columns: [{ id: "1", name: "To do", rank: "i" }, { id: "2", name: "Doing", rank: "r" }],
-	cards: [card("10", "1", "c"), card("11", "1", "i"), card("12", "1", "r"), card("20", "2", "i"), { ..card("13", "1", "m"), archived: Bool.True }],
+	cards: [card_at("10", "1", "c"), card_at("11", "1", "i"), card_at("12", "1", "r"), card_at("20", "2", "i"), { ..card_at("13", "1", "m"), archived: Bool.True }],
 	people: [],
 	leases: [],
 }
@@ -444,15 +444,15 @@ expect Board.nudged(sample.cards, "10", Up) == Err(Stays)
 expect Board.nudged(sample.cards, "12", Down) == Err(Stays)
 expect ids(Board.moved(sample, Board.nudged(sample.cards, "10", Down) ?? { card: "", column: "", before: "" }), "1") == ["11", "10", "12"]
 
-expect Board.labelled(Board.labelled(card("1", "1", "i"), { label: "bug", on: Bool.True }), { label: "bug", on: Bool.True }).labels == ["bug"]
-expect Board.labelled({ ..card("1", "1", "i"), labels: ["bug", "ops"] }, { label: "bug", on: Bool.False }).labels == ["ops"]
-expect Board.ticked({ ..card("1", "1", "i"), checklist: [{ id: "5", text: "a", done: Bool.False }] }, { item: "5", done: Bool.True }).checklist == [{ id: "5", text: "a", done: Bool.True }]
+expect Board.labelled(Board.labelled(card_at("1", "1", "i"), { label: "bug", on: Bool.True }), { label: "bug", on: Bool.True }).labels == ["bug"]
+expect Board.labelled({ ..card_at("1", "1", "i"), labels: ["bug", "ops"] }, { label: "bug", on: Bool.False }).labels == ["ops"]
+expect Board.ticked({ ..card_at("1", "1", "i"), checklist: [{ id: "5", text: "a", done: Bool.False }] }, { item: "5", done: Bool.True }).checklist == [{ id: "5", text: "a", done: Bool.True }]
 
 # Late: due before today, unless it is in the last column (done).
-expect Board.is_overdue(sample, { ..card("1", "1", "i"), due: "2026-11-21" })
-expect !Board.is_overdue(sample, { ..card("1", "1", "i"), due: "2026-11-22" })
-expect !Board.is_overdue(sample, { ..card("1", "1", "i"), due: "" })
-expect !Board.is_overdue(sample, { ..card("1", "2", "i"), due: "2026-11-21" })
+expect Board.is_overdue(sample, { ..card_at("1", "1", "i"), due: "2026-11-21" })
+expect !Board.is_overdue(sample, { ..card_at("1", "1", "i"), due: "2026-11-22" })
+expect !Board.is_overdue(sample, { ..card_at("1", "1", "i"), due: "" })
+expect !Board.is_overdue(sample, { ..card_at("1", "2", "i"), due: "2026-11-21" })
 expect Board.fields_of({ title: " Ship it ", description: "", assignee: "", due: "" }) == Ok({ title: "Ship it", description: "", assignee: "", due: "" })
 expect Board.fields_of({ title: "", description: "", assignee: "", due: "" }) == Err("A card needs a title.")
 expect Board.fields_of({ title: "Ship", description: "", assignee: "", due: "soon" }) == Err("A due date looks like 2026-11-30.")

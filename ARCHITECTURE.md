@@ -566,7 +566,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-200 The docs' playground: a component written and run in the browser, the compiler there too (changed by D-220)
 - D-218 An app's tests that do things are Roc, run in its own server (changed by D-220)
 - D-219 `rocx lsp`: a language server for .rocx files, by the Roc compiler's (changed by D-255)
-- D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is
+- D-220 The pin moves to `rocx-fixes-10`: a failed inline expect says where it is (changed by D-262)
 - D-222 A release's host is optimized at link time
 - D-224 A story is a test: its page asked for, and what it says the page has (changed by D-258)
 - D-234 `rocx dev` offers another port when its own is taken
@@ -575,6 +575,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-248 The transpiler's corpus, and what `rocx generate` writes, recorded
 - D-255 rocx's checks say what they find as one problem type, written out in one place
 - D-258 A story's test is given its own part, and `rocx test --browser` opens each story in Chromium
+- D-262 The pin moves to the fork on upstream's main of 2026-12-24
 
 ### Phones
 
