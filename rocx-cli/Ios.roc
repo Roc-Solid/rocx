@@ -80,6 +80,7 @@ Ios := [].{
 			"iOS shell",
 			|| {
 				cargo = Native.with_rust(Cmd.new("cargo").args(["build"].concat(if (release) ["--release"] else []).concat(["--target", Ios.triple, "-p", "rocx-ios"])).cwd(native), rust)
+					.env("CARGO_ENCODED_RUSTFLAGS", Native.no_home!(native))
 					.env("IPHONEOS_DEPLOYMENT_TARGET", "17.0")
 					.env("SDKROOT", sdk)
 				_ = Hosts.run!(cargo, "cargo build (rocx-ios)")?

@@ -7,6 +7,8 @@
 # roc_commit is upstream's main the fork is on, where `just setup` takes the glue spec from;
 # roc_nightly is the nearest nightly, which a release's notices read Roc's license from (and `just
 # compiler-bugs` can compare the fork with).
+# Where `just deploy-pages` and `just deploy-rack` publish; a local bare repository, to try them.
+site_remote := env("ROCX_SITE_REMOTE", "https://github.com/Roc-Solid/roc-solid.github.io.git")
 roc_nightly := "nightly-2026-12-24-34a1cb1"
 roc_commit := "81f033ff222dd0bdfc3c1d3afd56a0c1df03d2ef"
 zig_version := "0.17.1"
@@ -384,7 +386,8 @@ site:
 # Roc-Solid/roc-solid.github.io, force-pushed. GitHub Pages serves that branch at the domain's root.
 # Never a gh-pages branch of this repo: its Pages would take over /rocx/* of the site. Nothing is
 # pushed if a file holds this machine's home directory. Nor is a dev build's site (`just dev`'s, Roc's
-# dev backend): its wasm is four times the size, and its pages say what it is.
+# dev backend): its wasm is four times the size, and its pages say what it is. What `just deploy-rack`
+# published, /rack/, stays as it is there.
 deploy-pages: site
     #!/usr/bin/env bash
     set -euo pipefail
@@ -406,7 +409,6 @@ deploy-pages: site
         echo "$dev" | head -5 >&2
         exit 1
     fi
-    remote=https://github.com/Roc-Solid/roc-solid.github.io.git
     leaks=$(grep -rlF "${HOME:?}" site/dist || true)
     if [ -n "$leaks" ]; then
         echo "Not published: these files hold this machine's home directory:" >&2
@@ -415,14 +417,63 @@ deploy-pages: site
     fi
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    cp -R site/dist/. "$tmp"
-    touch "$tmp/.nojekyll"
-    git -C "$tmp" init -q -b main
-    git -C "$tmp" add -A
-    git -C "$tmp" -c user.name="$(git config user.name)" -c user.email="$(git config user.email)" commit -q -m "The site, built from $(git describe --always --dirty)"
-    git fetch -q "$tmp" main
-    git push -f "$remote" FETCH_HEAD:refs/heads/main
+    git clone -q --depth 1 --branch main "{{ site_remote }}" "$tmp/live"
+    mkdir "$tmp/site"
+    cp -R site/dist/. "$tmp/site"
+    if [ -d "$tmp/live/rack" ]; then rm -rf "$tmp/site/rack"; cp -R "$tmp/live/rack" "$tmp/site/rack"; fi
+    just _publish-site "$tmp/site" "$(git -C "$tmp/live" rev-parse HEAD)" "The site, built from $(git describe --always --dirty)"
     echo "Published: https://roc-solid.github.io/ (Pages takes a minute to update)"
+
+# Publishes examples/rack to https://roc-solid.github.io/rack/, from this machine only: its web copy,
+# its APK (rack.apk) and an update over the air for the apps installed (updates/, D-268), which is
+# how an installed Rack gets a new version. The rest of the site stays as it is there. It needs Rack's
+# keys (examples/rack/.env) and Android's tools (native/README.md, Setting up). Raise `version` in
+# examples/rack/mobile.properties first.
+deploy-rack:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    git clone -q --depth 1 --branch main "{{ site_remote }}" "$tmp/site"
+    was=$(git -C "$tmp/site" rev-parse HEAD)
+    rm -rf "$tmp/site/.git"
+    {{ rocx }} build examples/rack --static --base /rack/ --out "$tmp/rack"
+    # The updates of earlier hosts stay, for the apps that have those.
+    if [ -d "$tmp/site/rack/updates" ]; then cp -R "$tmp/site/rack/updates" "$tmp/rack/updates"; fi
+    # The update first: the later of two builds is the newer, and a fresh APK has nothing to update.
+    {{ rocx }} build examples/rack --android --update --out "$tmp/rack/updates"
+    {{ rocx }} build examples/rack --android --out "$tmp/rack/rack.apk" 2>&1 | tee "$tmp/said"
+    if ! grep -q "signed by the app's release key" "$tmp/said"; then
+        echo "Not published: the APK isn't signed with Rack's own key (ROCX_ANDROID_KEYSTORE, in examples/rack/.env)." >&2
+        exit 1
+    fi
+    # What is packed is looked into too.
+    mkdir "$tmp/open"
+    unzip -q "$tmp/rack/rack.apk" -d "$tmp/open/apk"
+    for file in "$tmp/rack/updates/files/"*; do gunzip -c < "$file" > "$tmp/open/$(basename "$file")"; done
+    leaks=$(grep -rlF "${HOME:?}" "$tmp/rack" "$tmp/open" || true)
+    if [ -n "$leaks" ]; then
+        echo "Not published: these files hold this machine's home directory:" >&2
+        echo "$leaks" >&2
+        exit 1
+    fi
+    rm -rf "$tmp/site/rack"
+    mv "$tmp/rack" "$tmp/site/rack"
+    just _publish-site "$tmp/site" "$was" "Rack, built from $(git describe --always --dirty)"
+    echo "Published: https://roc-solid.github.io/rack/ (Pages takes a minute to update)"
+
+# A folder as the site's one commit, if the site is still at the commit `was`: a publication made
+# meanwhile isn't lost, this one is refused.
+_publish-site folder was message:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    touch "{{ folder }}/.nojekyll"
+    git -C "{{ folder }}" init -q -b main
+    git -C "{{ folder }}" add -A
+    git -C "{{ folder }}" -c user.name="$(git config user.name)" -c user.email="$(git config user.email)" commit -q -m "{{ message }}"
+    git fetch -q "{{ folder }}" main
+    git push --force-with-lease="refs/heads/main:{{ was }}" "{{ site_remote }}" FETCH_HEAD:refs/heads/main
 
 # Everything: the transpiler and the routes; every Roc module's expects (rocx's own, rocx-cli/; the
 # platform's modules, the pages and their components, the highlighter: site/main.roc imports them

@@ -10,7 +10,7 @@ import ../Generated/Paths
 ## Rack's start, when no game is in progress: two ways on, a new game (its players and tiles,
 ## `/new`) and the games played (how many; the last one's day, winner and scores, a tap from its
 ## sheet), and that everything stays on the device. On a phone, the app's version too, and an offer to
-## start a newer one that came over the air. Its name is the header's, once.
+## start a newer one that came over the air; in a browser, the Android app to download. Its name is the header's, once.
 Intro := [].{
 	view! : { played : History.Summary, newer : Bool, version : Str } => Html
 	view! = |{ played, newer, version }| {
@@ -44,7 +44,10 @@ Intro := [].{
 				Nothing => <></>
 			}}
 			<p class="kept">{intl!().t("intro.kept", [])}</p>
-			{if (version.is_empty()) <></> else <p class="kept">{"Rack ${version}"}</p>}
+			{if (version.is_empty())
+				<a class="apk" href="https://roc-solid.github.io/rack/rack.apk" download>{intl!().t("intro.apk", [])}</a>
+			else
+				<p class="kept">{"Rack ${version}"}</p>}
 		</section>
 	}
 
@@ -188,6 +191,12 @@ Intro := [].{
 			color: var(--ink-soft);
 			font-size: 0.85rem;
 			text-align: center;
+		}
+
+		.apk {
+			align-self: center;
+			color: var(--board);
+			font-weight: 700;
 		}
 	</style>
 }

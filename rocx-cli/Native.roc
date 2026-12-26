@@ -74,6 +74,16 @@ Native := [].{
 	with_rust : Cmd, Rust -> Cmd
 	with_rust = |command, rust| rust.fold(command, |given, each| given.env(each.name, each.value))
 
+	## rustc's flags (CARGO_ENCODED_RUSTFLAGS) for a host that leaves this machine: a panic names its
+	## source file, and without them a phone's app holds the home directory of whoever built it. rustc
+	## takes the last that matches.
+	no_home! : Str => Str
+	no_home! = |native| {
+		home = Env.var!("HOME") ?? ""
+		person = if (home.is_empty()) [] else ["--remap-path-prefix=${home}=~"]
+		Str.join_with(person.append("--remap-path-prefix=${Fs.dirname(native)}=rocx"), "\u(1f)")
+	}
+
 	## The Rust that builds for `triple`: the system's when it has the target, else the one `just
 	## setup` keeps in .tools (else the system's), the target added by rustup when it is missing.
 	rust! : Str, Str => Try(Rust, [Failed(Str)])

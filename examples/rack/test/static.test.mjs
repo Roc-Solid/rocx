@@ -98,6 +98,8 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 			assert.equal(await tab.page.eval("location.pathname"), "/rack/");
 			assert.equal(await tab.page.eval("window.mark"), "kept", "in place: the start's file, from the copy");
 			assert.doesNotMatch(await tab.page.eval("document.body.innerText"), /new version|Rack \d/, "a browser has nothing to update");
+			const apk = await tab.findByRole("link", { name: "Download the Android app (APK)" });
+			assert.equal(apk.attr("href"), "https://roc-solid.github.io/rack/rack.apk");
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();
@@ -114,6 +116,7 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 			await (await tab.findByRole("link", { name: "To the game" })).click();
 			await tab.findByText("A new version of Rack is ready.");
 			await tab.findByText("Rack 1.2.0");
+			assert.doesNotMatch(await tab.page.eval("document.body.innerText"), /APK/, "the app is here already");
 			await (await tab.findByRole("button", { name: "Restart" })).click();
 			assert.equal(await tab.page.eval("window.restarted"), true);
 			assert.deepEqual(tab.errors, []);

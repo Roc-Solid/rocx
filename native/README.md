@@ -186,7 +186,8 @@ server than its build's, and `--device` says which phone.
 order, with its work in the app's `build/apk/`: the browser's copy (`rocx generate --client`); `roc build --target=wasm32` on the phones' platform
 (`app.wasm`, which goes to `assets/rocx/`, stored); `cargo build --release --target
 aarch64-linux-android -p rocx-android` (`lib/arm64-v8a/librocx.so`, 16 KB pages, linked by the NDK's
-clang); the Kotlin as dex parts (below); `aapt2 link`, the dex files and the library zipped in (the
+clang; the source files its panics name are written without the builder's home directory);
+the Kotlin as dex parts (below); `aapt2 link`, the dex files and the library zipped in (the
 library stored, `extractNativeLibs="false"`), `zipalign -P 16`, `apksigner` with Android's debug key
 (below); then the same `app.wasm` mounted once on the Mac by `native/mac`, whose warnings are printed
 as `phone: …`.

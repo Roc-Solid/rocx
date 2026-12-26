@@ -198,6 +198,7 @@ them, what the build makes, and which decisions still hold.
 | `just db` | A Postgres in Docker for the server platform's Postgres tests; prints its `DATABASE_URL`. SQLite apps need none |
 | `just site` | The docs site as static files in `site/dist`, every page as its server renders it |
 | `just deploy-pages` | Builds that and publishes it to roc-solid.github.io (maintainers) |
+| `just deploy-rack` | Builds examples/rack (the web copy, the APK, an update for the apps installed) and publishes it to roc-solid.github.io/rack/ (maintainers) |
 | `just compiler-bugs [tag]` | Each Roc compiler bug rocx has met, with the fork and with upstream's newest nightly (or the one named): which of the fork's fixes upstream has (a weekly CI workflow runs it) |
 | `just grammar-check`, `just vscode-extension`, `just orca-plugin` | Editor support (`editors/`): the `.rocx` grammar checked against every `.rocx` file git tracks (failing on markup it leaves open), then the extension's tests; the VS Code extension and the Orca plugin installed (the docs' [tooling page](https://roc-solid.github.io/tooling#editors)) |
 | `just example-apps`, `just example-shots`, `just db-bench` | Measure the example apps, take their screenshots and run the SQLite-against-Turso benchmark, for the docs' examples pages |
@@ -489,7 +490,9 @@ app); and the playground (`/playground`), one page. `site/main.roc` is its progr
   release's notes will say it (D-187).
 - **Publishing.** `just deploy-pages` publishes `just site`'s output to https://roc-solid.github.io/
   as the one commit of the `main` branch of Roc-Solid/roc-solid.github.io, force-pushed: `site/dist`
-  alone, no source. It refuses a dev build, and any file that holds a private path.
+  alone, no source. It refuses a dev build, and any file that holds a private path. `just deploy-rack`
+  puts [Rack](examples/rack) beside it, at https://roc-solid.github.io/rack/: the web copy, the APK and
+  the updates its installed apps look for. Each leaves the other's files as they are.
 - **Developing.** `just dev` (`rocx site dev`) builds with Roc's dev backend on each save and
   restarts the server, and open pages reload. An edit to rocx itself builds rocx again, and the loop
   goes on in the new one.

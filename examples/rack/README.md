@@ -9,7 +9,7 @@ Rack scores it:
 - **A start screen** when no game is in progress: a new game, the games played (how many, and the
   last one's result). With a game in progress, Rack opens on its board. On a phone it also says which
   version runs, and offers a newer one that came over the air; the board never does, as starting the
-  app again would lose the word being typed.
+  app again would lose the word being typed. In a browser it links to the Android app instead.
 - **A new game** (`/new`) picks its players and its tiles (Polish or English: each letter's points, and how many tiles have
   it; the page's language's at first) and 2 to 4 players, from those played with before or new
   ones; a × beside a player takes them out (a name mistyped), and a × on a name played with before
@@ -101,7 +101,8 @@ cd examples/rack
 ../../bin/rocx build --static --base /rack/   # the same, for a site under /rack/
 ```
 
-Any static host serves `dist/`: GitHub Pages, a CDN, `python3 -m http.server`. The build says
+Rack is at https://roc-solid.github.io/rack/ so, with its APK (`just deploy-rack`, the maintainer's, which also
+publishes the update its installed apps take). Any static host serves `dist/`: GitHub Pages, a CDN, `python3 -m http.server`. The build says
 nothing is left out, since no page needs a server.
 
 ### On Android and iOS, with no server
@@ -173,7 +174,8 @@ node --test 'examples/rack/test/*.test.mjs'
 - Checking a word against a list kept on the device, so still with no server. It needs a list under
   an open licence, since the official Polish one has a licence of its own.
 - The phone apps in the stores (TODO.md, the D-063 line). An APK can have Rack's own key and take updates
-  over the air (D-272, native/README), from https://roc-solid.github.io/rack/updates once they are published there.
+  over the air (D-272, native/README), as the one at
+  https://roc-solid.github.io/rack/ does.
 - Changing a move of a game already finished, from the games played (its score sheet and replay
   would follow; the racks' letters at the end stay as typed).
 - A game's day is written in UTC (`intl.date`): one started after midnight but before 1 or 2 am in

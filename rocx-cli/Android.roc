@@ -448,6 +448,7 @@ Android := [].{
 	host! : Kit, Str, Native.Rust => Try(Str, [Failed(Str)])
 	host! = |kit, bin, rust| {
 		cargo = Native.with_rust(Cmd.new("cargo").args(["build", "--release", "--target", Android.triple, "-p", "rocx-android"]).cwd(kit.native), rust)
+			.env("CARGO_ENCODED_RUSTFLAGS", Native.no_home!(kit.native))
 			.env("CC_aarch64_linux_android", Android.clang(bin))
 			.env("AR_aarch64_linux_android", Fs.join([bin, "llvm-ar"]))
 			.env("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", Android.clang(bin))
