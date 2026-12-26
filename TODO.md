@@ -294,7 +294,7 @@ and what is parked, with why.
   `rocx build` that makes the copies of the paths it can see ahead of a deploy; packages/markdown's
   `<Markdown>` writing its images with it (the journal's own renderer does), and presence's
   avatars; a photo in the journal (its pictures are SVGs, which have no copies); uploads resized as
-  they come (a `Storage.put!` of a photo, by the same code); a route that refuses a signed-out GET
+  they come (a `FileStorage.put!` of a photo, by the same code); a route that refuses a signed-out GET
   (a private photo) is asked again every 5 minutes a page shows it: remembered longer.
 
 - **The hosts' large modules** (audit, 2026-11-30): `engine/src/engine.rs` (5,400 lines, 221
@@ -447,11 +447,11 @@ and what is parked, with why.
   behind `<ConsentScript>`, with an option of posthog's that starts and stops posthog-js and
   identifies the person; Google's Consent Mode signals; and a line in `rocx new`'s template's
   README that server-side analytics needs no banner.
-- **packages/storage's requests to S3 name their method as text** (AGENTS.md, "Match on unions,
+- **packages/file-storage's requests to S3 name their method as text** (AGENTS.md, "Match on unions,
   not on strings"; D-259 left it): `S3.roc`'s `Exchange` holds `method: "PUT"`, which `method_of`
   matches into an `Http.Method` for `Http.fetch!` and writes into the request SigV4 signs. It could
   hold an `Http.Method`, written as text only where SigV4 signs it. Nothing an app writes changes.
-- **packages/storage: a signed link for another method, if one is wanted** (D-259): a signed
+- **packages/file-storage: a signed link for another method, if one is wanted** (D-259): a signed
   link's method is `[Get, Put]` now, so an S3 link that deletes (or one for HEAD), which
   `S3.signed_url!` signed while it took text, can't be made. A `Delete` case would need the
   `file:` and `memory:` buckets' links to answer it too.
@@ -717,8 +717,8 @@ and what is parked, with why.
   month. Ticks that know days, hours and months wait for an app that needs them.
 - **Uploads straight to storage.** A file dropped or chosen (D-055) is kept through the app's
   server, as a field of an action's multipart form (D-054). A browser `PUT` to a signed URL
-  (`Storage.signed_url!`, D-047; the app's `/_storage` route, D-116) would spare the server a large
-  file's bytes, but it is a second way to keep a file, and needs packages/storage to have a browser
+  (`FileStorage.signed_url!`, D-047; the app's `/_storage` route, D-116) would spare the server a large
+  file's bytes, but it is a second way to keep a file, and needs packages/file-storage to have a browser
   half (a plugin script) and a way to tell the app the file landed. Left out of D-055 for one way
   per job; worth it once an app keeps files too big for a request's body.
 - **packages/jobs:** a job's log in the jobs console, parked by the maintainer on 2026-11-23 with its

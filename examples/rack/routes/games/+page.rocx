@@ -4,7 +4,7 @@ import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!, use_context!]
 import intl.Intl
 import intl.Language
-import device.Local
+import device.Storage
 import ../../Rack
 import ../../I18n
 import ../../Generated/Paths
@@ -15,14 +15,14 @@ import ../../components/Spelled
 ## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet (what
 ## was left on each rack, and who went out), its board replayed move by move, and its moves, round
 ## by round. Every word is the page's language's (packages/intl's context), its days too. Until the
-## games are read (`Local.loaded!`), an empty placeholder, as the start's: what is rendered before
+## games are read (`Storage.loaded!`), an empty placeholder, as the start's: what is rendered before
 ## the language settles has no words, so none flashes by in English on a device in Polish.
 meta = { title: "Games played · Rack" }
 
 view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
-	(kept!, set_kept!) = Local.signal!("rack.games", Rack.no_games)
-	ready! = Local.loaded!()
+	(kept!, set_kept!) = Storage.signal!("rack.games", Rack.no_games)
+	ready! = Storage.loaded!()
 	search = use_search_params!()
 	picked! = || search.get!("game") ?? ""
 	forget! = |started| set_kept!(kept!().drop_if(|game| game.started == started))

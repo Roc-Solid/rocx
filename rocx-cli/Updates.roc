@@ -69,8 +69,9 @@ Updates := [].{
 	number! : () => U64
 	number! = || Time.now_ns!() // 1_000_000_000
 
-	## The host an app's module needs: Android's, of this platform, engine and compiler, with the
-	## app's own Kotlin, which an update can't bring. The same for a build and its later updates until
+	## The host an app's module needs: Android's, of this platform, engine and compiler, with what
+	## the shell answers (`Calls.kt`: a module asking for more would go unanswered) and the app's own
+	## Kotlin, which an update can't bring. The same for a build and its later updates until
 	## one of those changes: then the app is installed again.
 	host! : { rocx : Str, roc : Str, dir : Str } => Str
 	host! = |of| {
@@ -79,7 +80,7 @@ Updates := [].{
 				Ok(ran) => Text.trim(ran.stdout)
 				Err(_) => "unknown"
 			}
-		shared = [["web", "platform", "main.roc"], ["web", "platform", "Host.roc"], ["engine", "src", "hosted.rs"]].map(|path| Fs.join([of.rocx].concat(path)))
+		shared = [["web", "platform", "main.roc"], ["web", "platform", "Host.roc"], ["engine", "src", "hosted.rs"], ["native", "android", "app", "src", "dev", "rocx", "phone", "Calls.kt"]].map(|path| Fs.join([of.rocx].concat(path)))
 		own = Android.kotlin_files!(Fs.join([of.dir, "android"]))
 		var $said = [version]
 		for file in shared.concat(own) {

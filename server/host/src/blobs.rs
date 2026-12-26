@@ -1,4 +1,4 @@
-//! Objects kept by key, for packages/storage's `file:` and `memory:` buckets (D-047): the platform's
+//! Objects kept by key, for packages/file-storage's `file:` and `memory:` buckets (D-047): the platform's
 //! `Blobs`. A root is a directory (`file:<dir>`, made when missing) or a map in the server's memory
 //! (`memory:<name>`, gone when it stops). An object is its bytes, its content type and its ETag (its
 //! MD5, as S3 has one for a single put); a directory keeps the bytes at `<dir>/<key>` and the rest

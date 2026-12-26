@@ -60,7 +60,7 @@ view! = |_|
 				The platform's own settings are flags, each with an environment variable: <code>DATABASE_URL</code>,
 				<code>PORT</code>, <code>MAX_BODY</code> and the rest (<a href={"${Paths.platform_server}#running"}>running
 				it</a>). A package's settings are read by the app or its plugin: <code>STORAGE_URL</code> for
-				<a href={Paths.ecosystem_storage}>the storage package</a>, <code>SMTP_URL</code> for
+				<a href={Paths.ecosystem_file_storage}>the storage package</a>, <code>SMTP_URL</code> for
 				<a href={Paths.ecosystem_email}>email</a>. A plugin that needs a variable says so, and the server
 				won't start without it.
 			</p>

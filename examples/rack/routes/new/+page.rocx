@@ -4,7 +4,7 @@ import pf.Time
 import pf.Title
 import pf.Solid exposing [create_signal!, use_context!]
 import intl.Language
-import device.Local
+import device.Storage
 import ../../Rack
 import ../../Generated/Paths
 import ../../components/NewGame
@@ -16,9 +16,9 @@ meta = { title: "New game · Rack" }
 
 view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
-	(known!, set_known!) = Local.signal!("rack.players", Rack.nobody)
-	(table!, set_table!) = Local.signal!("rack.table", Rack.idle)
-	ready! = Local.loaded!()
+	(known!, set_known!) = Storage.signal!("rack.players", Rack.nobody)
+	(table!, set_table!) = Storage.signal!("rack.table", Rack.idle)
+	ready! = Storage.loaded!()
 	# Started here: the board is on its way, so this page shows nothing more meanwhile.
 	(started!, set_started!) = create_signal!(Bool.False)
 	start! = |players, language| {

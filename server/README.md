@@ -61,7 +61,7 @@ The Rust host (`host/src/`):
 | `timers.rs` | `Process`: intervals and stop hooks set at the start, run as calls of their own (D-151). |
 | `wasm.rs` | `Wasm`: other apps' server halves, wasm modules run by wasmtime (the `wasm` feature), each on a data directory of its own (below). |
 | `kv.rs` | `Kv`: values by key in memory. |
-| `blobs.rs` | Objects for packages/storage's `file:` and `memory:` buckets (D-047). |
+| `blobs.rs` | Objects for packages/file-storage's `file:` and `memory:` buckets (D-047). |
 | `files.rs` | Plugins' files and the scripts every page loads (D-050). |
 | `images.rs` | `enhanced:src`'s smaller copies of photos: the queue, its two workers, the directory (D-125). |
 | `memory.rs` | Named values the platform's start sets for its own modules (`Host.store_get!`, `store_set!`). |
@@ -747,9 +747,9 @@ call pauses while it waits, as for `Db` and `Tcp`.
   `CONNECT` tunnel with TLS to the server inside it, so the proxy sees none of it. A refused tunnel
   is `HttpErr("the proxy … refused a tunnel to host:443: HTTP/1.1 407 …")`.
 
-## Files: packages/storage and `Blobs` (D-047)
+## Files: packages/file-storage and `Blobs` (D-047)
 
-Files are a package (`packages/storage`) that names this platform. An app makes a bucket from a
+Files are a package (`packages/file-storage`) that names this platform. An app makes a bucket from a
 URL in its environment; the URL's scheme picks the backend:
 
 - `s3://…`: any S3 (rustfs or MinIO in development, R2 or AWS in production), each operation a
@@ -758,10 +758,10 @@ URL in its environment; the URL's scheme picks the backend:
 - `memory:`: the server's memory, for tests.
 
 ```roc
-# main.roc's header: storage: "../packages/storage/main.roc"
-bucket = Storage.from_url(Env.var!("STORAGE_URL") ?? "")?
-Storage.put!(bucket, "images/${id}", bytes, { content_type: "image/jpeg" })?
-Storage.serve!(bucket, "videos/${id}", request, { content_type: "video/mp4", cache_control: "private" })   # an answer
+# main.roc's header: file_storage: "../packages/file-storage/main.roc"
+bucket = FileStorage.from_url(Env.var!("STORAGE_URL") ?? "")?
+FileStorage.put!(bucket, "images/${id}", bytes, { content_type: "image/jpeg" })?
+FileStorage.serve!(bucket, "videos/${id}", request, { content_type: "video/mp4", cache_control: "private" })   # an answer
 ```
 
 The host keeps `file:` and `memory:` objects (`host/src/blobs.rs`, the platform's `Blobs`): put,
@@ -773,20 +773,20 @@ leaves half an object. Each object's content type and ETag (its MD5) are kept be
 `<dir>/.storage/`. A key that would leave its root (`..`, a leading `/`, an empty segment) is
 refused. File operations run on tokio's blocking threads.
 
-`Storage.serve!` never brings an object into Roc. From S3 it answers with a `Forward` (below). From
+`FileStorage.serve!` never brings an object into Roc. From S3 it answers with a `Forward` (below). From
 a directory or memory it answers with `Stored` (`Server.stored(root, key, request, headers)`),
 which the host sends as it is: with its length, type, ETag and `last-modified`; 206 for one
 `Range` (416 past the end); 304 for a matching `If-None-Match`. Signed URLs for a directory or
 memory are answered at `/_storage` (or the path `signed_url!`'s `at` gives) by the app's route
-file that calls `Storage.signed_route!` (D-116). The docs site's
-[storage page](https://roc-solid.github.io/ecosystem/storage) has the rest: URLs, operations,
+file that calls `FileStorage.signed_route!` (D-116). The docs site's
+[storage page](https://roc-solid.github.io/ecosystem/file-storage) has the rest: URLs, operations,
 errors, signed URLs and limits.
 
 ## Bodies as bytes: `request.body` and `Bytes`
 
 ```roc
 Server.text_of(request)                  # the body as text (UTF-8; U+FFFD where it isn't): JSON, a form
-Storage.put!(bucket, "images/${id}", request.body, { content_type: "image/jpeg" })?  # the bytes as they came
+FileStorage.put!(bucket, "images/${id}", request.body, { content_type: "image/jpeg" })?  # the bytes as they came
 Server.response({ type: "image/jpeg", body: Bytes(cover) })   # sent as they are
 ```
 
@@ -935,7 +935,7 @@ says so at its line. A handler refuses what only it can check with the same shap
 A form with files (`multipart/form-data`: a form with an `<input type="file">`, or an action given
 a file the page has) is read the same way: its text parts are fields, and a file's field holds the
 file's name. `Server.file(request, "photo")` gives the file (`Server.Upload`: field, name, type and
-bytes), `Server.files(request)` gives all of them, and `Storage.put_upload!(bucket, key, upload)`
+bytes), `Server.files(request)` gives all of them, and `FileStorage.put_upload!(bucket, key, upload)`
 stores one.
 
 A form's URL query counts as fields too, before the body's (fields given ahead of time, Solid
@@ -957,7 +957,7 @@ post! : { request : Server.Request, params : {}, context : c, body : { title : S
 post! = |{ request, body, .. }|
 	match Server.file(request, "photo") {
 		Ok(upload) =>
-			match Storage.put_upload!(bucket, "photos/${upload.name}", upload) {
+			match FileStorage.put_upload!(bucket, "photos/${upload.name}", upload) {
 				Ok({}) => {
 					Router.revalidate!([Endpoint.url_of(Api.get_photos({}))])
 					Ok(body.title)
@@ -2083,7 +2083,7 @@ what the app does with a Stripe event (`on_event!`).
 | packages/push | `Push.key_route!`, `subscribe_route!`, `unsubscribe_route!` | `routes/push/key/`, `subscribe/`, `unsubscribe/` |
 | packages/posthog | `PostHog.errors_route!`, `script_route` | `routes/rocx-errors/`, `routes/rocx-errors.js/` |
 | packages/stripe | `Stripe.webhook_route!` | `routes/stripe/webhook/` |
-| packages/storage | `Storage.signed_route!` | `routes/_storage/`, where its signed links point |
+| packages/file-storage | `FileStorage.signed_route!` | `routes/_storage/`, where its signed links point |
 | packages/admin | its jobs tree, `mount = Jobs.mount({ … })` | `routes/(admin)/admin/jobs/+mount.roc` |
 | packages/openapi | `OpenApi.document_route`, `OpenApi.page_route` | `routes/openapi.json/`, `routes/openapi.html/` |
 
@@ -2475,7 +2475,7 @@ server/test/server.test.mjs`. They skip what they can't run:
 - without Roc or Rust (`just setup`), everything;
 - without `DATABASE_URL` (`just db`), what needs Postgres;
 - without `STORAGE_URL` (an S3 bucket the tests may write to: rustfs or MinIO in Docker, with a
-  bucket made), packages/storage on S3; the `file:` and `memory:` tests always run;
+  bucket made), packages/file-storage on S3; the `file:` and `memory:` tests always run;
 - without `ROCX_TEST_INTERNET=1`, the request over the internet.
 
 `ROCX_TEST_OPT=speed` builds the test apps optimized (boxy, as an app ships; with

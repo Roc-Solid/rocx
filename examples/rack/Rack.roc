@@ -6,7 +6,7 @@
 ## the state in signals that keep themselves on the device (packages/device); nothing here reads
 ## or writes anything.
 ##
-## Every type here is a plain record or tag union, so `Local.signal!` can keep it as JSON and
+## Every type here is a plain record or tag union, so `Storage.signal!` can keep it as JSON and
 ## signals can compare it. A move keeps only its tiles: what it scored is worked out again from the
 ## board before it, so nothing is kept twice.
 Rack := [].{

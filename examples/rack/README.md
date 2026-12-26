@@ -94,7 +94,7 @@ Rack asks it for data: the players and games are in the browser's `localStorage`
 
 ```sh
 cd examples/rack
-../../bin/rocx build --static                 # dist/: every page, the wasm, the local plugin's script
+../../bin/rocx build --static                 # dist/: every page, the wasm, the storage plugin's script
 ../../bin/rocx build --static --base /rack/   # the same, for a site under /rack/
 ```
 
@@ -123,9 +123,9 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 |---|---|
 | `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, a past move changed (`edit`, with `retyped` to lay its word again), the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), a new game's tiles, a problem in words. |
-| `main.roc` | The program: no database, one plugin, `LocalStore.plugin()`, the browser's half of packages/device. |
+| `main.roc` | The program: no database, one plugin, `BrowserStorage.plugin()`, the browser's half of packages/device. |
 | `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (intl's `Language.device_store!`, given as its context: English as rendered, then the one picked before or the device's; the places and the picker shown once it has settled), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |
-| `routes/+page.rocx` | The start: two signals kept on the device (`Local.signal!`: the game in progress, the games played), a placeholder until they are read (`Local.loaded!`), then the game's board, or the start screen. |
+| `routes/+page.rocx` | The start: two signals kept on the device (`Storage.signal!`: the game in progress, the games played), a placeholder until they are read (`Storage.loaded!`), then the game's board, or the start screen. |
 | `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
 | `components/Intro.rocx` | The start screen: a new game, the games played, the last game's result (the name is the header's). |
 | `components/NewGame.rocx` | The new game's form, in two parts: who plays, and whose tiles. |

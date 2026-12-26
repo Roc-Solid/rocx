@@ -64,7 +64,7 @@ static WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static TAB: Mutex<String> = Mutex::new(String::new());
 /// The client id and the nonce Google's sheet was last shown with (D-150).
 static SHEET: Mutex<String> = Mutex::new(String::new());
-/// What packages/device keeps (`Browser.ask!("local.set", …)`, D-159), for the run.
+/// What packages/device keeps (`Browser.ask!("storage.set", …)`, D-159), for the run.
 static LOCAL: Mutex<std::collections::BTreeMap<String, String>> =
     Mutex::new(std::collections::BTreeMap::new());
 /// How far the screen is scrolled, in dp (`scroll:<dp>`, D-198; a navigation's `scroll_to`).
@@ -105,8 +105,8 @@ impl Platform for Mac {
             })
             .unwrap_or_default()
     }
-    /// Browser.ask!'s native halves (D-159), as a phone's: packages/device's `local.get` and
-    /// `local.set`, kept in memory for the run (`LOCAL`).
+    /// Browser.ask!'s native halves (D-159), as a phone's: packages/device's `storage.get`,
+    /// `storage.set` and `storage.remove`, kept in memory for the run (`LOCAL`).
     fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
         println!("  ask {name} {arg}");
         let arg = core::json::parse(arg)?;
@@ -115,7 +115,7 @@ impl Platform for Mac {
         };
         let mut local = LOCAL.lock().unwrap();
         match name {
-            "local.get" => {
+            "storage.get" => {
                 let mut answer = String::new();
                 core::json::quote(
                     local.get(&field("key")).map(String::as_str).unwrap_or_default(),
@@ -123,8 +123,12 @@ impl Platform for Mac {
                 );
                 Some(answer)
             }
-            "local.set" => {
+            "storage.set" => {
                 local.insert(field("key"), field("value"));
+                Some("true".into())
+            }
+            "storage.remove" => {
+                local.remove(&field("key"));
                 Some("true".into())
             }
             _ => None,

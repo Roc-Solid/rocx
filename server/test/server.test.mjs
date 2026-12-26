@@ -17,7 +17,7 @@
 // seals as Node's does (with the caller's nonce, as RFC 8291's and RFC 8188's examples), P-256's
 // ECDH and ES256 agree with Node's, and packages/crypto's SHA-256, HMAC, HKDF and Base64 agree with
 // Node's;
-// packages/storage keeps objects in memory, in a directory and in S3, whole and in parts, serves
+// packages/file-storage keeps objects in memory, in a directory and in S3, whole and in parts, serves
 // them without passing them through Roc, and signs URLs Node's fetch uses;
 // cookies are set as their options say; a stop lets the request being answered finish.
 //
@@ -970,7 +970,7 @@ test("endpoints: a typed body (D-038): a plain form, the runtime's form, an acti
 	assert.deepEqual(await (await get("/endpoint/order-json", { method: "POST", body: parts })).json(), "2 tea", "a multipart form's fields");
 });
 
-test("endpoints: a form with files (multipart, D-054) is read as a form, a file's field its name, Server.file its bytes, kept by Storage.put_upload!; a form's URL's fields come before its body's (Endpoint.with_fields); a handler's Router.revalidate! is in its answer; a plain one goes back with a flash; an upload over the body's limit is a 413", { skip }, async () => {
+test("endpoints: a form with files (multipart, D-054) is read as a form, a file's field its name, Server.file its bytes, kept by FileStorage.put_upload!; a form's URL's fields come before its body's (Endpoint.with_fields); a handler's Router.revalidate! is in its answer; a plain one goes back with a flash; an upload over the body's limit is a 413", { skip }, async () => {
 	const photo = randomBytes(3 * MiB);
 	const form = () => {
 		const data = new FormData();
@@ -3036,7 +3036,7 @@ test("crypto in Roc, compiled: SHA-256, HMAC, HKDF, Base64 and Hex agree with No
 	}
 });
 
-// ---- Storage: packages/storage, on memory:, file: and S3 (D-047) ----
+// ---- Storage: packages/file-storage, on memory:, file: and S3 (D-047) ----
 
 /** A key of this run's own, `%`-encoded for the query. */
 const keyed = (name) => encodeURIComponent(`${run}/${name}`);

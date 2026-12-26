@@ -213,8 +213,8 @@ view! = |_|
 					closes the client's connection, so it never passes as complete.
 				</li>
 				<li>
-					The storage package's <code>Storage.serve!</code> is a forward to S3 for an S3 bucket
-					(<a href={"${Paths.ecosystem_storage}#serve"}>storage</a>); for a directory or memory, the server
+					The storage package's <code>FileStorage.serve!</code> is a forward to S3 for an S3 bucket
+					(<a href={"${Paths.ecosystem_file_storage}#serve"}>storage</a>); for a directory or memory, the server
 					sends the file it keeps (<code>Server.stored</code>).
 				</li>
 			</ul>

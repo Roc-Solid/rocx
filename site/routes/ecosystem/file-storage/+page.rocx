@@ -6,13 +6,13 @@ import ../../../Generated/Paths
 import ../../../Ui/PageHero
 import ../../../Ui/TableWrap
 
-## The storage package: a bucket made from a URL whose scheme is its backend (S3, files beside the
+## The file storage package: a bucket made from a URL whose scheme is its backend (S3, files beside the
 ## server, the server's memory), keeping a file, a large one in parts, signed links, serving one,
 ## the errors, every function, how it works and is tested. Static: the samples are
 ## server/test/app/Samples.roc's, which the server's tests run on every backend.
 meta = {
-	title: "Storage",
-	description: "The storage package for Roc Solid apps: files kept in a bucket whose URL says where (any S3, files beside the server, or the server's memory for tests), put, read, described and deleted, uploaded in parts, linked to with signed URLs, and served to the browser without passing through Roc.",
+	title: "File storage",
+	description: "The file storage package for Roc Solid apps: files kept in a bucket whose URL says where (any S3, files beside the server, or the server's memory for tests), put, read, described and deleted, uploaded in parts, linked to with signed URLs, and served to the browser without passing through Roc.",
 	toc: [
 		{ id: "bucket", label: "A bucket" },
 		{ id: "objects", label: "Keeping a file" },
@@ -31,7 +31,7 @@ view! = |_|
 	<>
 		<NoHydration>
 			<PageHero
-				kicker={[<>{"The ecosystem · "}</>, <code>packages/storage</code>]}
+				kicker={[<>{"The ecosystem · "}</>, <code>packages/file-storage</code>]}
 				title="Files, in S3 or beside the server"
 			>
 				Uploads, avatars, videos: files that don't belong in the database go in a bucket. This package keeps
@@ -53,7 +53,7 @@ view! = |_|
 			<p>Name the package in the server's header, beside the server platform:</p>
 			<Code
 				title="main.roc's header"
-				source={"app [program] { pf: platform \"../server/platform/main.roc\", storage: \"../packages/storage/main.roc\" }"}
+				source={"app [program] { pf: platform \"../server/platform/main.roc\", file_storage: \"../packages/file-storage/main.roc\" }"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -65,7 +65,7 @@ view! = |_|
 			</p>
 			<Code title={"${Sources.platform_files.file}, in part"} source={Sources.platform_files.rocx} numbers={Bool.False} />
 			<p>
-				<code>Storage.from_url</code> only reads the URL; it doesn't contact the bucket. An empty or unreadable
+				<code>FileStorage.from_url</code> only reads the URL; it doesn't contact the bucket. An empty or unreadable
 				URL is a <code>StorageErr</code> that says what is wrong. The URL's scheme picks the backend:
 			</p>
 			<Code
@@ -103,7 +103,7 @@ view! = |_|
 				after each start, and links given out before a restart stop working.
 			</p>
 			<p>
-				<code>Storage.check!(bucket)</code> asks whether the bucket answers: for S3, that the keys work for
+				<code>FileStorage.check!(bucket)</code> asks whether the bucket answers: for S3, that the keys work for
 				this bucket (it asks for a file that isn't there, <code>rocx-storage-check</code>); for a directory,
 				that it can be written to; memory always answers. Call it from a health check, so a wrong URL shows
 				before the first upload.
@@ -117,29 +117,29 @@ view! = |_|
 			<Code title={"${Sources.platform_avatar.file}, in part"} source={Sources.platform_avatar.rocx} numbers={Bool.False} />
 			<ul>
 				<li>
-					<code>{"Storage.put!(bucket, key, bytes, { content_type })"}</code> keeps a file under a key,
+					<code>{"FileStorage.put!(bucket, key, bytes, { content_type })"}</code> keeps a file under a key,
 					replacing whatever was there.
 				</li>
 				<li>
-					<code>{"Storage.put_upload!(bucket, key, upload)"}</code> keeps a file a form sent, as
+					<code>{"FileStorage.put_upload!(bucket, key, upload)"}</code> keeps a file a form sent, as
 					<code>{"Server.file(request, \"photo\")"}</code> reads it (<a href={"${Paths.calls}#forms"}>forms</a>),
 					with the browser's type.
 				</li>
 				<li>
-					<code>Storage.get!(bucket, key)</code> reads a file whole. From S3, a file over 64 MiB is refused;
+					<code>FileStorage.get!(bucket, key)</code> reads a file whole. From S3, a file over 64 MiB is refused;
 					read it in pieces instead.
 				</li>
 				<li>
-					<code>{"Storage.get_range!(bucket, key, { offset, length })"}</code> reads a piece of a file and
+					<code>{"FileStorage.get_range!(bucket, key, { offset, length })"}</code> reads a piece of a file and
 					answers the file's whole size, so you can read a large one piece by piece. A <code>length</code> of 0
 					is no bytes and the size, on every backend.
 				</li>
 				<li>
-					<code>Storage.head!(bucket, key)</code> describes a file without reading it: its size, content type
+					<code>FileStorage.head!(bucket, key)</code> describes a file without reading it: its size, content type
 					and ETag (without its quotes). For a file put whole, the ETag is its MD5, on every backend.
 				</li>
 				<li>
-					<code>Storage.delete!(bucket, key)</code> deletes a file. Deleting a missing file is
+					<code>FileStorage.delete!(bucket, key)</code> deletes a file. Deleting a missing file is
 					<code>Ok</code>, so a cleanup can safely run twice.
 				</li>
 			</ul>
@@ -157,20 +157,20 @@ view! = |_|
 			</p>
 			<Code title={"${Sources.platform_parts.file}, in part"} source={Sources.platform_parts.rocx} numbers={Bool.False} />
 			<ol>
-				<li><code>Storage.start_upload!</code> starts the upload and answers its id.</li>
+				<li><code>FileStorage.start_upload!</code> starts the upload and answers its id.</li>
 				<li>
-					<code>Storage.upload_part!</code> sends one part by its number (1 to 10,000) and answers the part's
+					<code>FileStorage.upload_part!</code> sends one part by its number (1 to 10,000) and answers the part's
 					ETag. Sending a number again replaces that part.
 				</li>
 				<li>
-					<code>Storage.finish_upload!</code> joins the parts you list, in number order, into one file. A part
+					<code>FileStorage.finish_upload!</code> joins the parts you list, in number order, into one file. A part
 					listed with an ETag that isn't its own is refused (<code>InvalidPart</code>), and a part you don't list
 					is dropped. The file's ETag is the MD5 of the parts' MD5s and their count (<code>…-3</code>), as S3
 					makes it. ETags come without their quotes.
 				</li>
 			</ol>
 			<p>
-				<code>Storage.abort_upload!</code> drops an upload and its parts; one that isn't there is
+				<code>FileStorage.abort_upload!</code> drops an upload and its parts; one that isn't there is
 				<code>Ok</code>, so a cleanup may run again. On S3, every part but the last must be 5 MiB or more; S3
 				refuses a smaller one at the end with <code>EntityTooSmall</code>. A
 				<code>CompleteMultipartUpload</code> that fails after S3 has answered 200 says so in its body, which
@@ -184,7 +184,7 @@ view! = |_|
 			</p>
 			<Code title={"${Sources.platform_upload_link.file}, in part"} source={Sources.platform_upload_link.rocx} numbers={Bool.False} />
 			<p>
-				<code>{"Storage.signed_url!(bucket, key, { method, expires_s })"}</code> makes a link for a
+				<code>{"FileStorage.signed_url!(bucket, key, { method, expires_s })"}</code> makes a link for a
 				<code>GET</code> or a <code>PUT</code> of that key (<code>method: Get</code> or <code>Put</code>), valid for <code>expires_s</code> seconds, from 1
 				up to a week (604,800). Anything else is <code>BadExpiry</code>.
 			</p>
@@ -202,7 +202,7 @@ view! = |_|
 					link is signed, so it needs none of yours, and they must let it through:
 				</li>
 			</ul>
-			<Code title="routes/_storage/+server.roc" source={"import storage.Storage\n\n# The signed links of the bucket STORAGE_URL names.\nrespond! = |{ request, .. }| Storage.signed_route!(request, \"STORAGE_URL\")"} numbers={Bool.False} />
+			<Code title="routes/_storage/+server.roc" source={"import file_storage.FileStorage\n\n# The signed links of the bucket STORAGE_URL names.\nrespond! = |{ request, .. }| FileStorage.signed_route!(request, \"STORAGE_URL\")"} numbers={Bool.False} />
 			<p>
 				The handler reads the bucket from the variable it is given (<code>STORAGE_URL</code> here, or another
 				for another bucket). Before it serves the file (as <code>serve!</code> does, ranges included) or keeps
@@ -220,7 +220,7 @@ view! = |_|
 			<Heading id="serve">Serving one</Heading>
 			<Code title={"${Sources.platform_serve.file}, in part"} source={Sources.platform_serve.rocx} numbers={Bool.False} />
 			<p>
-				<code>{"Storage.serve!(bucket, key, request, { content_type, cache_control })"}</code> answers a
+				<code>{"FileStorage.serve!(bucket, key, request, { content_type, cache_control })"}</code> answers a
 				request with a file of any size. The bytes never pass through Roc:
 			</p>
 			<ul>
@@ -250,14 +250,14 @@ view! = |_|
 					<code>{"S3Err({ status, code, message })"}</code>: what S3's <code>{"<Error>"}</code> said, such as
 					<code>AccessDenied</code>, <code>SignatureDoesNotMatch</code>, <code>InvalidAccessKeyId</code>,
 					<code>NoSuchBucket</code>, <code>EntityTooSmall</code>, <code>InvalidPart</code> or
-					<code>InvalidRange</code>. <code>Storage.said(refusal)</code> writes one as a line for the log
+					<code>InvalidRange</code>. <code>FileStorage.said(refusal)</code> writes one as a line for the log
 					(<code>403 SignatureDoesNotMatch: …</code>). An answer to a <code>HEAD</code> has no body, so its code
 					is empty, and a 404 to a <code>HEAD</code> is <code>NotFound</code> even when the bucket is what's
 					missing (<code>check!</code> tells them apart).
 				</li>
 				<li>
 					<code>StorageErr(why)</code>: S3 didn't answer, or answered too late; a file couldn't be written;
-					or the key isn't valid. <code>Storage.from_url</code> gives one too, for a missing or unreadable URL.
+					or the key isn't valid. <code>FileStorage.from_url</code> gives one too, for a missing or unreadable URL.
 				</li>
 			</ul>
 			<p>
@@ -269,7 +269,7 @@ view! = |_|
 
 			<Heading id="api">Every function</Heading>
 			<p>
-				Everything is in the <code>Storage</code> module. A key is a file's name in the bucket, slashes
+				Everything is in the <code>FileStorage</code> module. A key is a file's name in the bucket, slashes
 				included (<code>videos/41</code>); bytes are <code>List(U8)</code>.
 			</p>
 			<TableWrap>
@@ -322,7 +322,7 @@ view! = |_|
 
 			<Heading id="tested">How it is tested</Heading>
 			<p>
-				<code>roc test packages/storage/main.roc</code> runs the <code>expect</code>s: the URLs, S3's XML,
+				<code>roc test packages/file-storage/main.roc</code> runs the <code>expect</code>s: the URLs, S3's XML,
 				SigV4 against AWS's examples, the app's signatures. <code>server/test/server.test.mjs</code> runs the
 				rest on memory and on a directory always, and against a real S3 bucket when <code>STORAGE_URL</code>
 				is set (rustfs in Docker, say, with a bucket made): keeping, reading, ranges, multipart, signed URLs

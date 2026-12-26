@@ -37,7 +37,7 @@ Updates := [].{
 	}
 
 	## Ends the app and opens it again, at its first page, with the version that waits. What the page
-	## held and didn't keep (`Local`, the server) is gone, so let the person choose when.
+	## held and didn't keep (`Storage`, the server) is gone, so let the person choose when.
 	restart! : () => {}
 	restart! = || Browser.call!("updates.restart", {})
 

@@ -370,7 +370,8 @@ impl rocx_native::Platform for Ios {
         NSLocale::preferredLanguages().iter().map(|tag| tag.to_string()).collect()
     }
 
-    /// Browser.ask!'s native halves (D-159): packages/device's `local.get` and `local.set`, kept in
+    /// Browser.ask!'s native halves (D-159): packages/device's `storage.get`, `storage.set` and
+    /// `storage.remove`, kept in
     /// the app's `NSUserDefaults` under `rocx.local.<key>`, as the browser's `localStorage`.
     fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
         let arg = rocx_native::json::parse(arg)?;
@@ -380,17 +381,21 @@ impl rocx_native::Platform for Ios {
         let key = NSString::from_str(&format!("rocx.local.{}", field("key")));
         let defaults = NSUserDefaults::standardUserDefaults();
         match name {
-            "local.get" => {
+            "storage.get" => {
                 let kept =
                     defaults.stringForKey(&key).map(|text| text.to_string()).unwrap_or_default();
                 let mut answer = String::new();
                 rocx_native::json::quote(&kept, &mut answer);
                 Some(answer)
             }
-            "local.set" => {
+            "storage.set" => {
                 let value = NSString::from_str(&field("value"));
                 // SAFETY: objc2 rule: an NSString, a property list type as the defaults take.
                 unsafe { defaults.setObject_forKey(Some(&value), &key) };
+                Some("true".into())
+            }
+            "storage.remove" => {
+                defaults.removeObjectForKey(&key);
                 Some("true".into())
             }
             _ => None,

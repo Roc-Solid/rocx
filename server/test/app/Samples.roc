@@ -3,7 +3,7 @@ import crypto.Hex
 import crypto.Hkdf
 import crypto.Hmac
 import crypto.Sha256
-import storage.Storage
+import file_storage.FileStorage
 import pf.AesGcm
 import pf.Db
 import pf.Env
@@ -232,53 +232,53 @@ Samples := [].{
 			},
 		)
 
-	# ---- Files: packages/storage ----
+	# ---- Files: packages/file-storage ----
 
 	## The app's bucket: the one its `STORAGE_URL` names (`s3://…`, `file:<dir>`, `memory:`).
-	files! : () => Try(Storage.Bucket, [StorageErr(Str)])
-	files! = || Storage.from_url(Env.var!("STORAGE_URL") ?? "")
+	files! : () => Try(FileStorage.Bucket, [StorageErr(Str)])
+	files! = || FileStorage.from_url(Env.var!("STORAGE_URL") ?? "")
 
 	## A member's avatar, the bytes the browser sent, kept under the member's name.
-	save_avatar! : Str, Server.Request => Try({}, [S3Err(Storage.Refusal), StorageErr(Str)])
+	save_avatar! : Str, Server.Request => Try({}, [S3Err(FileStorage.Refusal), StorageErr(Str)])
 	save_avatar! = |member, request| {
 		type = Server.header(request, "content-type") ?? "application/octet-stream"
-		Storage.put!(Samples.files!()?, "avatars/${member}", request.body, { content_type: type })
+		FileStorage.put!(Samples.files!()?, "avatars/${member}", request.body, { content_type: type })
 	}
 
 	## Its size and type, asked without its bytes.
-	avatar_size! : Str => Try(Str, [NotFound, S3Err(Storage.Refusal), StorageErr(Str)])
+	avatar_size! : Str => Try(Str, [NotFound, S3Err(FileStorage.Refusal), StorageErr(Str)])
 	avatar_size! = |member| {
-		info = Storage.head!(Samples.files!()?, "avatars/${member}")?
+		info = FileStorage.head!(Samples.files!()?, "avatars/${member}")?
 		Ok("${info.size.to_str()} bytes of ${info.content_type}")
 	}
 
 	## Its bytes, read whole (64 MiB at most), and gone again.
-	take_avatar! : Str => Try(List(U8), [NotFound, S3Err(Storage.Refusal), StorageErr(Str)])
+	take_avatar! : Str => Try(List(U8), [NotFound, S3Err(FileStorage.Refusal), StorageErr(Str)])
 	take_avatar! = |member| {
 		files = Samples.files!()?
-		bytes = Storage.get!(files, "avatars/${member}")?
-		Storage.delete!(files, "avatars/${member}")?
+		bytes = FileStorage.get!(files, "avatars/${member}")?
+		FileStorage.delete!(files, "avatars/${member}")?
 		Ok(bytes)
 	}
 
 	## A link the browser uploads a file with itself, for an hour: to S3, which the app's server never
 	## sees; or to the app, the storage plugin's (`file:`, `memory:`).
 	upload_link! : Str => Try(Str, [BadExpiry, StorageErr(Str)])
-	upload_link! = |key| Storage.signed_url!(Samples.files!()?, key, { method: Put, expires_s: 3600 })
+	upload_link! = |key| FileStorage.signed_url!(Samples.files!()?, key, { method: Put, expires_s: 3600 })
 
 	## A video in parts, as a browser sends a large file: started, each part sent (5 MiB or more,
 	## but the last, for S3), then finished, the parts put together.
-	save_in_parts! : Str, List(List(U8)) => Try({}, [NotFound, S3Err(Storage.Refusal), StorageErr(Str)])
+	save_in_parts! : Str, List(List(U8)) => Try({}, [NotFound, S3Err(FileStorage.Refusal), StorageErr(Str)])
 	save_in_parts! = |key, parts| {
 		files = Samples.files!()?
-		upload = Storage.start_upload!(files, key, { content_type: "video/mp4" })?
+		upload = FileStorage.start_upload!(files, key, { content_type: "video/mp4" })?
 		var $sent = []
 		for part in parts {
 			number = $sent.len() + 1
-			etag = Storage.upload_part!(files, key, upload, number, part)?
+			etag = FileStorage.upload_part!(files, key, upload, number, part)?
 			$sent = $sent.append({ number, etag })
 		}
-		Storage.finish_upload!(files, key, upload, $sent)
+		FileStorage.finish_upload!(files, key, upload, $sent)
 	}
 
 	## A video, sent to whoever asks, ranges and all, never through Roc. Without a bucket, a 500,
@@ -286,7 +286,7 @@ Samples := [].{
 	serve_video! : Str, Server.Request => Server.Response
 	serve_video! = |key, request|
 		match Samples.files!() {
-			Ok(files) => Storage.serve!(files, key, request, { content_type: "video/mp4", cache_control: "private, max-age=3600" })
+			Ok(files) => FileStorage.serve!(files, key, request, { content_type: "video/mp4", cache_control: "private, max-age=3600" })
 			Err(StorageErr(why)) => {
 				Log.error!("no storage", { why: why })
 				Server.refused(500, "Something went wrong.")
@@ -298,7 +298,7 @@ Samples := [].{
 	serve_whole! = |key, request| {
 		whole = { ..request, headers: request.headers.drop_if(|header| header.name == "range") }
 		match Samples.files!() {
-			Ok(files) => Storage.serve!(files, key, whole, { content_type: "video/mp4", cache_control: "private" })
+			Ok(files) => FileStorage.serve!(files, key, whole, { content_type: "video/mp4", cache_control: "private" })
 			Err(_) => Server.refused(500, "Something went wrong.")
 		}
 	}

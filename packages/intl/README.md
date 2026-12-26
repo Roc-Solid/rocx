@@ -58,9 +58,9 @@ Everything but the picker is plain Roc, so on Android and iOS a number, a date a
 the same text as in the browser and from the server. `<Language>` is a `<select>`, which a phone
 shows as its own list of choices. Nothing in this package reaches past Roc itself: `device_store!`
 asks the device through `Browser.languages!` (rocx's own question) and the app's `remembered!`
-and `remember!` (packages/device's `Local`, usually), each answered on every target:
+and `remember!` (packages/device's `Storage`, usually), each answered on every target:
 
-| Target | The device's languages (`Browser.languages!`) | Where a pick is kept (packages/device's `Local`) | When it settles |
+| Target | The device's languages (`Browser.languages!`) | Where a pick is kept (packages/device's `Storage`) | When it settles |
 |---|---|---|---|
 | A browser | `navigator.languages` | `localStorage` | once the page has hydrated: the HTML (the default's) shows first |
 | Android | the system's (`LocaleList`) | the app's `SharedPreferences` | before the first page is drawn |

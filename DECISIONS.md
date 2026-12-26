@@ -2925,8 +2925,9 @@ vectors; `rocx new`'s question offering Turso.
 
 ## D-047 Storage: one package, three backends (S3, files, memory)
 
-**Status.** Changed by D-116 (2026-11-27: the signed route is a handler, at `/_storage`) and D-207
-(2026-12-02: `Blobs.put!` and `Blobs.compose!` take one record).
+**Status.** Changed by D-116 (2026-11-27: the signed route is a handler, at `/_storage`), D-207
+(2026-12-02: `Blobs.put!` and `Blobs.compose!` take one record) and D-270 (2026-12-26: the package is
+packages/file-storage, its module `FileStorage`).
 
 With the maintainer's answers: signed URLs are the app's to answer, by a plugin's route; `memory:`
 is the host's, not `Kv`; the package is `packages/storage`. The host's `Blobs` (with the keys under
@@ -9796,7 +9797,8 @@ engine.
 
 ## D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device
 
-**Status.** Changed by D-177 (2026-11-30: packages/local is packages/device's `Local`).
+**Status.** Changed by D-177 (2026-11-30: packages/local is packages/device's `Local`) and D-270
+(2026-12-26: `Local` is `Storage`, its questions `storage.get` and `storage.set`).
 
 For examples/rack, the first app with no server (the maintainer's plan in examples/rack/README.md;
 their answers: data on the device through a primitive and a package, not a platform module).
@@ -11155,7 +11157,8 @@ writes it), and `rocx build --image` writes its `created` to the millisecond.
 ## D-177 Packages trimmed: a plugin takes a secret one way, feature flags are packages/flags, and audio, vibrate and local are packages/device
 
 **Status.** Changed by D-210 (2026-12-02: `FeatureFlags.set!` and `reset!` take the flag, and who
-asks is `User(id)` or `Nobody`).
+asks is `User(id)` or `Nobody`) and D-270 (2026-12-26: `Local` is `Storage`, `LocalStore` is
+`BrowserStorage`).
 
 From the audit of the framework that the maintainer approved. Flags as a package of their own, with
 `FeatureFlags` its main module, and the three device packages as one were the maintainer's calls. It
@@ -18767,3 +18770,45 @@ and digits alone, as Android's takes no `-` and Apple's no `_`.
 **Reversible.** Yes: the lines are the same.
 
 **Tested.** The file's reading by `expect`s; both builds and `rocx check` with the phones' stand-ins. Not with Xcode.
+
+## D-270 `Storage` is what the device keeps; files a server keeps are packages/file-storage
+
+**Status.** Current (2026-12-26).
+
+**Context.** packages/device's `Local` (D-159) was named after the browser's `localStorage`, though on a
+phone it is `SharedPreferences` or `NSUserDefaults`: one way to keep data on the device, whatever the
+device keeps it in. The name that says so, `Storage`, was packages/storage's, which keeps a server's files
+in a bucket (D-047).
+
+**Options.**
+
+1. Leave both names.
+2. `device.Storage` for the device's data, and the bucket's package named for what it keeps, files.
+3. A package of its own for the device's data, `device-storage`. packages/device has just what it needs, a
+   plugin and a phone's half a feature (D-177).
+
+**Decision.** 2.
+
+```roc
+import device.Storage                 # was device.Local; its plugin BrowserStorage was LocalStore
+(theme!, set_theme!) = Storage.signal!("acme.theme", Light)
+Storage.remove!("acme.draft")         # new: read!, write! and signal! are as they were
+
+import file_storage.FileStorage       # was storage.Storage
+FileStorage.put!(bucket, "images/7", bytes, { content_type: "image/jpeg" })
+```
+
+- **What is kept stays where it was**: the same keys in `localStorage`, `SharedPreferences` (`rocx.local`)
+  and `NSUserDefaults` (`rocx.local.<key>`); the same buckets, `STORAGE_URL` and `/_storage`.
+- **The questions a page asks are `storage.get`, `storage.set` and `storage.remove`**, after the module, as
+  the package's others are.
+- **An update over the air minds what the shell answers** (D-268): the host an update is for takes in the
+  shell's `Calls.kt`, so an app whose shell doesn't know a question is never given a module that asks it.
+- **`Storage` changed its meaning**, so the old import must not pass: `rocx check` refuses `storage.Storage`
+  and `device.Local` with what to write, and `--fix` moves the header, the imports and the uses. In a module
+  that calls something else by the new name it says so and leaves the choice to the app.
+
+**Reversible.** Yes: names alone.
+
+**Tested.** The rewrites by `expect`s and on an app with every old form (test/check-app.test.mjs); the
+packages' `expect`s; Rack in both browser engines.

@@ -343,8 +343,8 @@ without one prints a new key to keep.
 <address>/files/<sha256>       app.wasm and each stylesheet's table, gzipped, named by what they hold
 ```
 
-- **The host** is `android-` and a hash of web/platform's header and `Host.roc`, `engine/src/hosted.rs`, the Roc
-  compiler's version and the Kotlin in the app's `android/`. An APK looks only under its own, so an
+- **The host** is `android-` and a hash of web/platform's header and `Host.roc`, `engine/src/hosted.rs`, what
+  the shell answers (`Calls.kt`), the Roc compiler's version and the Kotlin in the app's `android/`. An APK looks only under its own, so an
   update made after one of those changed is passed over by the apps installed before it; earlier hosts'
   folders stay beside it.
 - **The phone** (`native/core/src/updates.rs`) looks as the app starts, as it comes back to the screen
@@ -956,7 +956,7 @@ registered. The Mac runner prints each call (`call audio.play {…}`).
 `browser_ask!` (`Browser.ask!`, D-159) is answered at once: rocx's own `rocx:languages` by
 rocx-native (the system's languages, from the shell, D-164), any other by the shell
 (`Platform::ask`: Android's `Calls.answer`, iOS's `Ios::ask`, each with packages/device's
-`local.get` and `local.set`), else "" and a warning, once a name.
+`storage.get` and `storage.set`), else "" and a warning, once a name.
 
 A `<NoHydration>`'s parts are the server's: a phone asks for the page's document in the background
 and fills them from it while the page is still shown (`engine/src/nav.rs`'s `fill_regions`, D-160),

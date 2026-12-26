@@ -748,11 +748,11 @@ view! = |_|
 					<code>{"on_settled!(|| Browser.focus!(\"card-title\"))"}</code> focuses a field as its part shows.
 				</li>
 				<li>
-					<strong>A question for the page.</strong> <code>{"Browser.ask!(\"local.get\", { key: \"theme\" })"}</code>
+					<strong>A question for the page.</strong> <code>{"Browser.ask!(\"storage.get\", { key: \"theme\" })"}</code>
 					asks the page's function at once, anywhere, and reads its answer as a typed value (D-159):
 					<code>Err(Unanswered)</code> where nothing answers, and always in the server's render. On a phone
-					the shell answers by the same name. <a href={"${Paths.ecosystem_device}#local"}>packages/device</a> keeps
-					signals on the device with it: <code>{"Local.signal!(\"rack.games\", [])"}</code>.
+					the shell answers by the same name. <a href={"${Paths.ecosystem_device}#storage"}>packages/device</a> keeps
+					signals on the device with it: <code>{"Storage.signal!(\"rack.games\", [])"}</code>.
 				</li>
 			</ul>
 
@@ -1281,7 +1281,7 @@ view! = |_|
 						<tr><td><code>{"makeEventListener(document, \"keydown\", …)"}</code> (Solid Primitives)</td><td><code>{"<Document on:keydown.Mod+K={open!} />"}</code></td></tr>
 						<tr><td><code>{"new Audio(url).play()"}</code></td><td><code>{"Audio.play!(url)"}</code> (<code>import device.Audio</code>)</td></tr>
 						<tr><td>any other browser API, called in a handler</td><td><code>{"Browser.call!(\"vibrate\", arg)"}</code>, the page's own function</td></tr>
-						<tr><td><code>{"makePersisted(createSignal(games), { name: \"games\" })"}</code> (Solid Primitives)</td><td><code>{"Local.signal!(\"games\", games)"}</code> (<code>import device.Local</code>)</td></tr>
+						<tr><td><code>{"makePersisted(createSignal(games), { name: \"games\" })"}</code> (Solid Primitives)</td><td><code>{"Storage.signal!(\"games\", games)"}</code> (<code>import device.Storage</code>)</td></tr>
 						<tr><td><code>{"<Loading>"}</code>, <code>{"<Errored>"}</code></td><td>the same; <code>{"<Errored>"}</code>'s fallback is given what failed as a value (<code>Errored.Failure</code>), not an error object</td></tr>
 						<tr><td><code>{"<form action={join} method=\"post\">"}</code>, <code>useSubmission(join)</code> (Solid Router)</td><td><code>{"joining = use_action!(join)"}</code>, <code>{"<form action={joining.url()} method=\"post\">"}</code></td></tr>
 						<tr><td><code>{"const move = useAction(moveAction); move(card, day)"}</code></td><td><code>{"moves = use_action!(Api.post_move({}))"}</code>, <code>{"moves.send!({ card, day })"}</code>, in a handler</td></tr>

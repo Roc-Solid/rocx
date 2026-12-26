@@ -457,12 +457,12 @@ A phone draws the pages itself and asks the server only for their data (D-160): 
 endpoints, since a page's own middleware runs only on the requests that reach the server, and read
 it in markup or a memo, not in a component's body (a body's read makes the phone wait for the page's
 document). What the
-person keeps on the device (settings, a draft, a game) is packages/device's `Local.signal!`, read once
-the page is drawn (`Local.loaded!`): in a browser too, with no server. An Android app built with
+person keeps on the device (settings, a draft, a game) is packages/device's `Storage.signal!`, read once
+the page is drawn (`Storage.loaded!`): in a browser too, with no server. An Android app built with
 `updates` has a newer version of its pages at its next start; `Updates.ready!()` says one waits and
 `Updates.restart!()` starts it (packages/device). An app with no server makes
 its language's store with packages/intl's `Language.device_store!`: the default as rendered, then
-the language picked before (kept with `Local`), else the device's (`Browser.languages!`); what
+the language picked before (kept with `Storage`), else the device's (`Browser.languages!`); what
 would flash by in the default waits for the store's `settled!()`
 (https://roc-solid.github.io/ecosystem/intl#no-server).
 

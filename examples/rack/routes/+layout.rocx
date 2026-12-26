@@ -2,7 +2,7 @@ import pf.Html
 import pf.Context
 import pf.Router
 import intl.Language
-import device.Local
+import device.Storage
 import ../I18n
 import ../Generated/Paths
 import ../Generated/Styles
@@ -23,8 +23,8 @@ view! = |{ meta, children, .. }| {
 	store = Language.device_store!({
 		supported: I18n.supported,
 		catalog: I18n.catalog,
-		remembered!: || Local.read!("rack.language"),
-		remember!: |tag| Local.write!("rack.language", tag),
+		remembered!: || Storage.read!("rack.language"),
+		remember!: |tag| Storage.write!("rack.language", tag),
 	})
 	{ intl!, settled!, .. } = store
 	<>

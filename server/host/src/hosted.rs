@@ -2469,7 +2469,7 @@ pub extern "C" fn roc_host_zone_offset(zone: RocStr, at_ms: i64) -> HostZoneOffs
     }
 }
 
-// ---- Objects kept by key (packages/storage's file: and memory: buckets, D-047) ----
+// ---- Objects kept by key (packages/file-storage's file: and memory: buckets, D-047) ----
 
 /// Runs `work` (files: it blocks) on a thread for blocking work, the call paused meanwhile.
 fn blocking<T: Send + 'static, E: From<String> + Send + 'static>(

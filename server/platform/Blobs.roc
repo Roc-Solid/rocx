@@ -1,6 +1,6 @@
 import Host
 
-## Bytes kept by key, in a directory beside the server or in its memory, for packages/storage's
+## Bytes kept by key, in a directory beside the server or in its memory, for packages/file-storage's
 ## `file:` and `memory:` buckets (D-047): what the host keeps for them, under a root, `file:<dir>`
 ## (made when missing; an object's bytes at `<dir>/<key>`, written whole or not at all) or
 ## `memory:<name>` (gone when the server stops). A key is segments between `/`s, none empty, `.` or

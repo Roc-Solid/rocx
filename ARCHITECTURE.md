@@ -337,7 +337,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-112 Hydrating passes over an extension's elements; a mismatch names its node (changed by D-263)
 - D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
 - D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render
-- D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device (changed by D-177)
+- D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device (changed by D-177 and D-270)
 - D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own (changed by D-247)
 - D-196 The engine's memory: what a page has the most of fits the allocator's slots
 - D-197 A list read again and a row made cost less: what was done twice, or for nothing
@@ -352,6 +352,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-253 A split app's every document says its wasm is split, a path no page has with no chunks
 - D-254 `<Lazy>`: a part of a page whose code loads when it first renders
 - D-263 A mismatch renders its element again, not `<body>`; text left in pieces is one text
+- D-270 `Storage` is what the device keeps; files a server keeps are packages/file-storage
 
 ### Components and signals (Solid 2.0)
 
@@ -496,7 +497,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-051 Push and audio are plugins (changed by D-116, D-177 and D-210)
 - D-167 A package's pages are a route tree the app mounts (`+mount.roc`), in a document of its own
 - D-168 The tables admin is a mounted tree too: paths for its pages, JSON from its endpoints, the platform's origin check for its forms
-- D-177 Packages trimmed: a plugin takes a secret one way, feature flags are packages/flags, and audio, vibrate and local are packages/device (changed by D-210)
+- D-177 Packages trimmed: a plugin takes a secret one way, feature flags are packages/flags, and audio, vibrate and local are packages/device (changed by D-210 and D-270)
 
 ### The packages
 
@@ -508,7 +509,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-034 Jobs and cron are a package, and a plugin (changed by D-116 and D-167)
 - D-035 Email is a package, and a plugin (changed by D-079)
 - D-043 guard keeps its state in `Kv`, with a compare-and-swap, and names the server platform (changed by D-057, D-177 and D-207)
-- D-047 Storage: one package, three backends (S3, files, memory) (changed by D-116 and D-207)
+- D-047 Storage: one package, three backends (S3, files, memory) (changed by D-116, D-207 and D-270)
 - D-072 Sign-in as a package: packages/auth (changed by D-116, D-134 and D-182)
 - D-077 packages/auth, round two: impersonation, and what moving the apps found
 - D-081 Two-factor sign-in: an authenticator app's codes, and recovery codes (changed by D-177 and D-211)

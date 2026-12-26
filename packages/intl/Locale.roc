@@ -152,7 +152,7 @@ Locale := { language : Str, script : Str, region : Str }.{
 	}
 
 	## What a device wants, the most wanted first, as `wanted` is a request's for an app with no
-	## server: the tag kept on the device (a person's own pick: packages/device's `Local.read!`
+	## server: the tag kept on the device (a person's own pick: packages/device's `Storage.read!`
 	## answers it), then the device's languages (`Browser.languages!`). Nothing kept (any `Err`) and
 	## what isn't a tag are left out.
 	wanted_on_device : Try(Str, err), List(Str) -> List(Locale)

@@ -20,7 +20,7 @@ import Host
 ##
 ## `Browser.ask!` is the call that answers (D-159): the page's function runs at once, where it is
 ## asked, and what it returns comes back as a value. A page registers it on `window.rocxAsks` (or
-## `Engine.load(wasm, { asks })`): `window.rocxAsks = { "local.get": ({ key }) => …stored value… }`.
+## `Engine.load(wasm, { asks })`): `window.rocxAsks = { "storage.get": ({ key }) => …stored value… }`.
 ## On a phone the shell answers it (Android's `Calls.answer`, iOS's shell), by the same name and
 ## JSON. packages/device keeps signals on the device with it.
 Browser := [].{
@@ -51,7 +51,7 @@ Browser := [].{
 	## answer isn't the type asked for. It fails for an argument JSON can't write.
 	##
 	##     stored : Try(Str, _)
-	##     stored = Browser.ask!("local.get", { key: "theme" })
+	##     stored = Browser.ask!("storage.get", { key: "theme" })
 	##
 	## Reading what the device keeps while a page hydrates would make the browser's first render
 	## differ from the server's, so ask after it, in an effect's apply (`on_settled!`), as

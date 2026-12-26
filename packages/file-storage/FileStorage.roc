@@ -20,15 +20,15 @@ import S3
 ## A `file:` or `memory:` URL may give the secret its signed URLs are made with (`?secret=…`), so
 ## they outlive a restart; without one the server draws one when first asked, kept while it runs.
 ##
-##     bucket = Storage.from_url(Env.var!("STORAGE_URL") ?? "")?
-##     Storage.put!(bucket, "images/${id}", bytes, { content_type: "image/jpeg" })?
+##     bucket = FileStorage.from_url(Env.var!("STORAGE_URL") ?? "")?
+##     FileStorage.put!(bucket, "images/${id}", bytes, { content_type: "image/jpeg" })?
 ##
 ## A key is an object's name in the bucket, `/`s and all (`videos/41`); bytes are `List(U8)`, read
 ## and sent whole: `get_range!` reads a large object a piece at a time, and `serve!` answers a request
 ## with one of any size, sent by the server, never read into Roc. An operation may fail with `S3Err`
 ## (S3 answered, refusing: its status and its `<Error>`'s code and message) or `StorageErr` (no
 ## answer, a file that can't be written, a key that isn't one).
-Storage := [].{
+FileStorage := [].{
 
 	## A bucket: an S3's, or one the host keeps (`file:`, `memory:`), with the secret its signed
 	## URLs are made with ("": the server's own, drawn when it starts).
@@ -86,11 +86,11 @@ Storage := [].{
 	## comes, this is where it would be copied from there, and an app's call stays as it is.
 	##
 	##     match Server.file(request, "photo") {
-	##         Ok(upload) => Storage.put_upload!(bucket, "photos/${id}", upload)?
+	##         Ok(upload) => FileStorage.put_upload!(bucket, "photos/${id}", upload)?
 	##         Err(NoFile) => return Err(BadRequest("no photo"))
 	##     }
 	put_upload! : Bucket, Str, Server.Upload => Try({}, [S3Err(Refusal), StorageErr(Str)])
-	put_upload! = |bucket, key, upload| Storage.put!(bucket, key, upload.bytes, { content_type: if (upload.type.is_empty()) "application/octet-stream" else upload.type })
+	put_upload! = |bucket, key, upload| FileStorage.put!(bucket, key, upload.bytes, { content_type: if (upload.type.is_empty()) "application/octet-stream" else upload.type })
 
 	## The object `key`, whole; `NotFound` if there is none.
 	get! : Bucket, Str => Try(List(U8), [NotFound, S3Err(Refusal), StorageErr(Str)])
@@ -231,8 +231,8 @@ Storage := [].{
 	## PUT there is a request's body, 16 MiB at most unless the server's `--max-body` says more.
 	## `BadExpiry` unless `expires_s` is 1 to 604,800 (a week).
 	##
-	##     Storage.signed_url!(bucket, "avatars/7", { method: Put, expires_s: 600 })
-	##     Storage.signed_url!(bucket, "avatars/7", { method: Get, expires_s: 600, at: "/files/signed" })
+	##     FileStorage.signed_url!(bucket, "avatars/7", { method: Put, expires_s: 600 })
+	##     FileStorage.signed_url!(bucket, "avatars/7", { method: Get, expires_s: 600, at: "/files/signed" })
 	signed_url! : Bucket, Str, LinkOpts => Try(Str, [BadExpiry, StorageErr(Str)])
 	signed_url! = |bucket, key, opts|
 		match bucket {
@@ -271,16 +271,16 @@ Storage := [].{
 	## middleware of the app's:
 	##
 	##     # routes/_storage/+server.roc
-	##     respond! = |{ request, .. }| Storage.signed_route!(request, "STORAGE_URL")
+	##     respond! = |{ request, .. }| FileStorage.signed_route!(request, "STORAGE_URL")
 	signed_route! : Server.Request, Str => Server.Response
 	signed_route! = |request, env| answered!(env, request)
 }
 
-## The answer to a signed URL (`Storage.signed_route!`).
+## The answer to a signed URL (`FileStorage.signed_route!`).
 answered! : Str, Server.Request => Server.Response
 answered! = |named, request| {
 	plain = |status, text| Server.response({ status: status, type: "text/plain; charset=utf-8", body: Text(text) })
-	match Storage.from_url(Env.var!(named) ?? "") {
+	match FileStorage.from_url(Env.var!(named) ?? "") {
 		Ok(Kept(kept)) => {
 			# The method the link was made for, as signed (text), and read once as a method.
 			method = param(request.query, "method")
@@ -416,18 +416,18 @@ expect param("method=PUT&key=videos%2Fa%20b&expires=9", "key") == "videos/a b"
 expect signed("s", "PUT", "a/b", 10) == signed("s", "PUT", "a/b", 10) and signed("s", "PUT", "a/b", 10) != signed("s", "GET", "a/b", 10)
 
 ## Where a bucket keeps its objects, if the host does: its root and secret.
-kept_of : Try(Storage.Bucket, [StorageErr(Str)]) -> Try({ root : Str, secret : Str }, [NotKept])
+kept_of : Try(FileStorage.Bucket, [StorageErr(Str)]) -> Try({ root : Str, secret : Str }, [NotKept])
 kept_of = |bucket|
 	match bucket {
 		Ok(Kept(kept)) => Ok(kept)
 		_ => Err(NotKept)
 	}
 
-expect kept_of(Storage.from_url("memory:")) == Ok({ root: "memory:", secret: "" })
-expect kept_of(Storage.from_url("file:data/uploads?secret=abc")) == Ok({ root: "file:data/uploads", secret: "abc" })
-expect Storage.from_url("file:").is_err()
-expect Storage.from_url("ftp://x").is_err()
-expect Storage.from_url("").is_err()
+expect kept_of(FileStorage.from_url("memory:")) == Ok({ root: "memory:", secret: "" })
+expect kept_of(FileStorage.from_url("file:data/uploads?secret=abc")) == Ok({ root: "file:data/uploads", secret: "abc" })
+expect FileStorage.from_url("file:").is_err()
+expect FileStorage.from_url("ftp://x").is_err()
+expect FileStorage.from_url("").is_err()
 
 expect located(".uploads/7/1") == Err(StorageErr("`.uploads/7/1` isn't a key: .uploads/ is where the bucket keeps its uploads' parts"))
 expect located(".uploads").is_err() and located(".uploadsx/a") == Ok({}) and located("photos/.uploads/a") == Ok({})

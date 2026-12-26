@@ -7,7 +7,7 @@ What the package could do next, and what waits on someone. None of it is built.
 Images and PDFs go in the request as base64 (`files`, `Message.user_with`: D-146), so a
 conversation sends them again each turn. The Files API uploads one once and names it by its
 `file_id` after that; the API also takes an image or a PDF by its URL. `Image`'s and `Pdf`'s tags
-could take either (`ImageUrl(url)`, `Uploaded(file_id)`), and a storage key (packages/storage) could
+could take either (`ImageUrl(url)`, `Uploaded(file_id)`), and a storage key (packages/file-storage) could
 be read in for one. Plate's meal from a photo is the first use.
 
 ## 2. Batches, for jobs

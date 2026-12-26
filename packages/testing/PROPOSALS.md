@@ -140,12 +140,12 @@ seeded by the caller needs nothing (the docs site's `Demos/Random.roc` is one).
 
 ---
 
-## 5. Outbound requests stubbed: `Http`, and `Storage` through it
+## 5. Outbound requests stubbed: `Http`, and `FileStorage` through it
 
 **Problem.** An app that asks another server (`Http.fetch!`: a payment provider, an OAuth token
 endpoint) can't be tested without that server: a test makes real network calls, or doesn't test
 that path. Email needs nothing: with no `SMTP_URL` it is kept in the mailbox already. Files need
-nothing either: packages/storage takes `memory:` and `file:` URLs as well as `s3://` (D-047), so a
+nothing either: packages/file-storage takes `memory:` and `file:` URLs as well as `s3://` (D-047), so a
 test gives its server a bucket of its own. packages/stripe's tests point `STRIPE_API_URL` at a
 stand-in, which works for any service whose URL is a setting.
 

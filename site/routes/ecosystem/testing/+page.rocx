@@ -600,7 +600,7 @@ view! = |_|
 			<li>A clock a test sets, and randomness it seeds: a test mode for the server.</li>
 			<li>
 				Outbound requests (<code>Http</code>, and the S3 requests of
-				<a href={Paths.ecosystem_storage}>packages/storage</a>, which go through it) answered by stubs, so a
+				<a href={Paths.ecosystem_file_storage}>packages/file-storage</a>, which go through it) answered by stubs, so a
 				test makes no network calls.
 			</li>
 			<li>

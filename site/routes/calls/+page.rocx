@@ -389,7 +389,7 @@ view! = |_|
 					(<code>enctype="multipart/form-data"</code>) is sent as the browser sends it, with or without
 					JavaScript. The endpoint reads a file's field as the file's name, and the file with
 					<code>{"Server.file(request, \"photo\")"}</code>: its name, type and bytes, which
-					<a href={Paths.ecosystem_storage}><code>{"Storage.put_upload!"}</code></a> can keep. An action whose
+					<a href={Paths.ecosystem_file_storage}><code>{"FileStorage.put_upload!"}</code></a> can keep. An action whose
 					arg holds the URL of a file the page has (dropped, pasted or picked) is sent the same way. A
 					request's body, files included, is 16 MiB at most unless the server's <code>--max-body</code> says
 					more; over that, the answer is a 413.

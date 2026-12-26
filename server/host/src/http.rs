@@ -1231,7 +1231,7 @@ struct Conditions {
     if_none_match: Option<String>,
 }
 
-/// An object the host keeps (`Server.stored`: packages/storage's `file:` and `memory:` buckets,
+/// An object the host keeps (`Server.stored`: packages/file-storage's `file:` and `memory:` buckets,
 /// D-047), sent as it is, never through Roc: its length, type, ETag and `last-modified`, and the
 /// answer's own headers (in place of those); 304 when the request's `If-None-Match` meets its ETag;
 /// 206 and the bytes asked for, for one range (416 for one past its end; several, or one that can't

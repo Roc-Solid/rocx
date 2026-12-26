@@ -57,9 +57,9 @@ Language := [].{
 	## else the closest of the device's own (`Browser.languages!`), else the default
 	## (`Locale.wanted_on_device`). `choose!` switches it and calls `remember!` with the tag, so only a
 	## pick is kept: an app nobody picked a language in follows the device's, which can change.
-	## `remembered!` and `remember!` are where the app keeps it (packages/device's `Local`):
+	## `remembered!` and `remember!` are where the app keeps it (packages/device's `Storage`):
 	##
-	##     store = Language.device_store!({ supported, catalog, remembered!: || Local.read!("app.language"), remember!: |tag| Local.write!("app.language", tag) })
+	##     store = Language.device_store!({ supported, catalog, remembered!: || Storage.read!("app.language"), remember!: |tag| Storage.write!("app.language", tag) })
 	device_store! : { supported : List(Locales.Data), catalog : Catalog, remembered! : () => Try(Str, err), remember! : Str => done } => Store
 	device_store! = |{ supported, catalog, remembered!, remember! }| {
 		words = |wanted| Intl.choose(supported, wanted).with_catalog(catalog)

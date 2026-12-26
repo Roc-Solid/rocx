@@ -1835,7 +1835,7 @@ JSON, typed: `Err(Unanswered)` when nothing answers, `Err(BadAnswer(why))` for a
 type. It is the one call that answers where Roc asks (`Platform::ask`, outside the engine's
 borrow, as the clock is read).
 
-- The page gives the function as `Engine.load(source, { asks: { "local.get"(arg) {…} } })` or on
+- The page gives the function as `Engine.load(source, { asks: { "storage.get"(arg) {…} } })` or on
   `window.rocxAsks`; a plugin's script registers its own there (packages/device's `local.get` and
   `local.set`). It is given the argument parsed and `{ under }`, as an effect is, and what it
   returns is written back as JSON (`js_ask`, the answer in the result buffer). A function that

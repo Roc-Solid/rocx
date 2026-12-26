@@ -2,7 +2,7 @@
 
 What a page asks of the device it runs on, for Roc Solid apps: sound files played from a handler
 (`Audio`), the phone's vibration motor (`Vibrate`), signals that keep themselves on the device
-(`Local`), and a phone app's updates over the air (`Updates`). Each works in a browser through a plugin of its own, whose script is the browser's half,
+(`Storage`), and a phone app's updates over the air (`Updates`). Each works in a browser through a plugin of its own, whose script is the browser's half,
 and on a phone through the shell, which answers by the same name. An app lists the plugins of the
 features it uses, so each script reaches only the apps that list it.
 
@@ -19,14 +19,14 @@ Name the package in the app's header, and list the plugin of each feature the ap
 app [program] { device: "…/packages/device/main.roc", pf: platform "…/server/platform/main.roc" }
 
 import device.AudioPlayer
-import device.LocalStore
+import device.BrowserStorage
 import device.Updater
 import device.Vibrator
 import Generated/App
 
 program = App.program({
 	# …
-	plugins: [AudioPlayer.plugin(), Vibrator.plugin(), LocalStore.plugin(), Updater.plugin()],
+	plugins: [AudioPlayer.plugin(), Vibrator.plugin(), BrowserStorage.plugin(), Updater.plugin()],
 })
 ```
 
@@ -35,13 +35,13 @@ Then import the module where a handler or a component uses it, on either half of
 ```roc
 import device.Audio
 import device.Vibrate
-import device.Local
+import device.Storage
 import device.Updates
 
 <button on:click={|| Audio.play!("/sounds/eat.wav")}>Eat</button>
 <button on:click={|| Vibrate.pattern!([200, 100, 200])}>Buzz twice</button>
 
-(games!, set_games!) = Local.signal!("rack.games", Rack.no_games)
+(games!, set_games!) = Storage.signal!("rack.games", Rack.no_games)
 
 newer! = Updates.ready!()
 {if newer!() <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
@@ -49,7 +49,7 @@ newer! = Updates.ready!()
 
 ## API
 
-`Audio`, `Vibrate`, `Local` and `Updates` are compiled by both halves (`main.roc` and `browser.roc` list them);
+`Audio`, `Vibrate`, `Storage` and `Updates` are compiled by both halves (`main.roc` and `browser.roc` list them);
 the plugins by the server's half alone (`main.roc`). Each plugin is a function of no arguments (`AudioPlayer.plugin()`):
 a plugin is generic in the app's context type, and in Roc a plain value can have only one type.
 
@@ -61,11 +61,12 @@ a plugin is generic in the app's context type, and in Roc a plain value can have
 | `Vibrate` | `once! : U64 => {}` | Buzzes once for that many milliseconds: `pattern!([ms])`. |
 | | `pattern! : List(U64) => {}` | Buzzes in a pattern: milliseconds on, off, on…, as `navigator.vibrate` takes them. Each step is cut to 10 s, and only the first 32 play. |
 | `Vibrator` | `plugin : () -> Plugin.Value(context)` | The vibrate plugin: `static/vibrate.js`, at `/rocx/plugins/vibrate/vibrate.js`. |
-| `Local` | `signal! : Str, a => ((() => a), (a => {}))` | A signal kept under the key: `default` until what the device keeps is read (once the page is drawn), and when it keeps nothing there or something that isn't `a`'s JSON. Each `set!` keeps the value at once. `a` has `==` and JSON both ways. |
+| `Storage` | `signal! : Str, a => ((() => a), (a => {}))` | A signal kept under the key: `default` until what the device keeps is read (once the page is drawn), and when it keeps nothing there or something that isn't `a`'s JSON. Each `set!` keeps the value at once. `a` has `==` and JSON both ways. |
 | | `loaded! : () => (() => Bool)` | Whether the page's kept signals hold what the device keeps: false while the server renders and a browser hydrates, true once the page is drawn. Ask for it after the page's `signal!`s. |
 | | `read! : Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])` | What the device keeps under the key, now. |
 | | `write! : Str, a => Try({}, [NotKept, Unanswered])` | Keeps the value under the key, now. |
-| `LocalStore` | `plugin : () -> Plugin.Value(context)` | The local plugin: `static/local.js`, at `/rocx/plugins/local/local.js`. |
+| | `remove! : Str => Try({}, [NotKept, Unanswered])` | Keeps nothing under the key any more. |
+| `BrowserStorage` | `plugin : () -> Plugin.Value(context)` | The storage plugin: `static/storage.js`, at `/rocx/plugins/storage/storage.js`. |
 | `Updates` | `ready! : () => (() => Bool)` | Whether a newer version of the phone's app waits for it to start again; false in a browser. |
 | | `restart! : () => {}` | Ends the app and opens it again, at its first page, with the version that waits. |
 | | `check! : () => {}` | Looks for a newer version now. The app looks by itself as it starts, and when it comes back to the screen ten minutes or more after the last look. |
@@ -98,11 +99,11 @@ fails nothing: the engine logs it as unanswered.
 | iOS (the simulator) | nothing yet: the call is logged as unanswered | none |
 | The Mac runner (tests) | prints the call | `native/mac/src/main.rs` |
 
-### Local
+### Storage
 
-| Target | Where `local.get` and `local.set` keep the values | Its half |
+| Target | Where `storage.get`, `storage.set` and `storage.remove` keep the values | Its half |
 |---|---|---|
-| A browser | `localStorage` | `static/local.js` |
+| A browser | `localStorage` | `static/storage.js` |
 | Android | the app's `SharedPreferences` (`rocx.local`), written to memory at once and to disk soon after | `native/android/app/src/dev/rocx/phone/Calls.kt` (`Calls.answer`) |
 | iOS (the simulator) | the app's `NSUserDefaults`, under `rocx.local.<key>` | `native/ios/src/shell.rs` (`Ios::ask`) |
 | The Mac runner (tests) | memory, for the run | `native/mac/src/main.rs` |

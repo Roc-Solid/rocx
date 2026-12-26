@@ -145,20 +145,20 @@ Retired := [].{
 	## `OptionalAttr`, `EqualsHole`, `DragPairs`, `KeyOptional` and `PropOptional` are the
 	## transpiler's refusals' (`refusals`), made in a .rocx file where it stops at each
 	## (`fixed_markup`).
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, KeyOptional, PropOptional, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, RouteModules, Pairs, DragPairs, Tags, OneAction]
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, FileStorage, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, KeyOptional, PropOptional, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, RouteModules, Pairs, DragPairs, Tags, OneAction]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
-	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
+	## packages/flags, packages/device, packages/file-storage): the name the header gives it (`Named`), the name and path
 	## `rocx check --fix` gives it in the header (`Add`, a sibling of the package the code comes from),
 	## or nowhere (`Cant`: the name is another's, the path can't be told, or the header has more than
 	## names and paths in it), and then the rewrite isn't made.
 	Target : [Named(Str), Add({ name : Str, path : Str }), Cant]
 
 	## The aims of an app (`plan`).
-	Plan : { time : Retired.Target, flags : Retired.Target, device : Retired.Target }
+	Plan : { time : Retired.Target, flags : Retired.Target, device : Retired.Target, file_storage : Retired.Target }
 
 	## A module's text with its rewrites made, what changed at which of its lines (as they were), and
-	## the folders of the packages its new code imports (`time`, `flags`, `device`), which the header
+	## the folders of the packages its new code imports (`time`, `flags`, `device`, `file-storage`), which the header
 	## must name.
 	Fixed : { text : Str, changes : List({ line : U64, said : Str }), needs : List(Str) }
 
@@ -179,29 +179,31 @@ Retired := [].{
 	planned = |main|
 		match header_of(main.to_utf8()) {
 			Some(header) => {
+				# Its name in the header is its folder's, `_` for `-`: `file_storage`.
 				target = |folder, from| {
+					called = folder.replace_each("-", "_")
 					match header.entries.find_first(|each| each.folder == folder) {
 						Ok(named) => Named(named.name)
 						Err(_) =>
-							if !header.plain or header.entries.any(|each| each.name == folder and !from.contains(each.folder)) {
+							if !header.plain or header.entries.any(|each| each.name == called and !from.contains(each.folder)) {
 								Cant
 							} else {
 								match header.entries.find_first(|each| from.contains(each.folder) and each.path.ends_with("/${each.folder}/main.roc")) {
-									Ok(sibling) => Add({ name: folder, path: "${sibling.path.drop_suffix("/${sibling.folder}/main.roc")}/${folder}/main.roc" })
+									Ok(sibling) => Add({ name: called, path: "${sibling.path.drop_suffix("/${sibling.folder}/main.roc")}/${folder}/main.roc" })
 									Err(_) => Cant
 								}
 							}
 					}
 				}
-				{ time: target("time", ["forms", "intl"]), flags: target("flags", ["guard"]), device: target("device", ["audio", "vibrate", "local"]) }
+				{ time: target("time", ["forms", "intl"]), flags: target("flags", ["guard"]), device: target("device", ["audio", "vibrate", "local"]), file_storage: target("file-storage", ["storage"]) }
 			}
-			None => { time: Cant, flags: Cant, device: Cant }
+			None => { time: Cant, flags: Cant, device: Cant, file_storage: Cant }
 		}
 
 	## main.roc's text with its header naming what the app's rewritten code needs (`needs`, folders)
-	## as `aims` says, and `device` in place of packages/audio, vibrate and local (D-177), the names
-	## kept in their order and a new one placed by the alphabet; with what changed, at the header's
-	## line.
+	## as `aims` says, `device` in place of packages/audio, vibrate and local (D-177), and
+	## `file_storage` in place of packages/storage (D-270), the names kept in their order and a new
+	## one placed by the alphabet; with what changed, at the header's line.
 	fixed_header : Str, Retired.Plan, List(Str) -> { text : Str, changes : List({ line : U64, said : Str }) }
 	fixed_header = |main, aims, needs| {
 		bytes = main.to_utf8()
@@ -209,31 +211,30 @@ Retired := [].{
 		match header_of(bytes) {
 			None => unchanged
 			Some(header) => {
-				old_device = header.entries.keep_if(|each| ["audio", "vibrate", "local"].contains(each.folder))
-				# packages/audio, vibrate and local: the first of them is device, the others go.
-				var $entries = []
+				# Packages that are another now: the first of its old ones is that one, the others go.
+				moves = [
+					{ olds: ["audio", "vibrate", "local"], aim: aims.device, now: "device", by: "D-177" },
+					{ olds: ["storage"], aim: aims.file_storage, now: "file-storage", by: "D-270" },
+				]
+				var $entries = header.entries.map(|each| { name: each.name, is_platform: each.is_platform, path: each.path })
 				var $said = []
-				var $renamed = Bool.False
-				for each in header.entries {
-					if ["audio", "vibrate", "local"].contains(each.folder) {
-						match aims.device {
-							Add(add) if !$renamed => {
-								$said = $said.append("${add.name}: \"${add.path}\" in place of ${Str.join_with(old_device.map(|old| "${old.name}: \"${old.path}\""), " and ")} (D-177)")
-								$renamed = Bool.True
+				var $added = []
+				for move in moves {
+					gone = header.entries.keep_if(|each| move.olds.contains(each.folder))
+					if !gone.is_empty() {
+						without = $entries.drop_if(|each| gone.any(|old| old.name == each.name))
+						match move.aim {
+							Add(add) => {
+								$said = $said.append("${add.name}: \"${add.path}\" in place of ${Str.join_with(gone.map(|old| "${old.name}: \"${old.path}\""), " and ")} (${move.by})")
+								$entries = without
+								$added = $added.append(add)
 							}
-							Add(_) => {}
 							Named(name) => {
-								if !$renamed {
-									$said = $said.append("${Str.join_with(old_device.map(|old| old.name), " and ")} gone: ${name} is packages/device (D-177)")
-									$renamed = Bool.True
-								}
+								$said = $said.append("${Str.join_with(gone.map(|old| old.name), " and ")} gone: ${name} is packages/${move.now} (${move.by})")
+								$entries = without
 							}
-							Cant => {
-								$entries = $entries.append({ name: each.name, is_platform: each.is_platform, path: each.path })
-							}
+							Cant => {}
 						}
-					} else {
-						$entries = $entries.append({ name: each.name, is_platform: each.is_platform, path: each.path })
 					}
 				}
 				# A name placed by the alphabet, before the first that comes after it.
@@ -241,11 +242,8 @@ Retired := [].{
 					at = entries.find_first_index(|each| Text.order(each.name, add.name) == After) ?? entries.len()
 					entries.sublist({ start: 0, len: at }).append({ name: add.name, is_platform: Bool.False, path: add.path }).concat(entries.drop_first(at))
 				}
-				match aims.device {
-					Add(add) if $renamed => {
-						$entries = placed($entries, add)
-					}
-					_ => {}
+				for add in $added {
+					$entries = placed($entries, add)
 				}
 				for folder in ["time", "flags"] {
 					target = if (folder == "time") aims.time else aims.flags
@@ -372,7 +370,7 @@ names_in = |lines, shorthands, own_with_fields| {
 		mcp: imported_as(lines, called_in(shorthands, "mcp"), "Mcp"),
 		server: imported_as(lines, pf, "Server"),
 		plugin: imported_as(lines, pf, "Plugin"),
-		storage: imported_as(lines, called_in(shorthands, "storage"), "Storage"),
+		storage: imported_as(lines, called_in(shorthands, "storage"), "Storage").concat(imported_as(lines, called_in(shorthands, "file-storage"), "FileStorage")),
 		own_with_fields,
 		own_to_request: defines(lines, "to_request"),
 		old_transaction: old_transaction(Str.join_with(lines, "\n").to_utf8()),
@@ -414,7 +412,7 @@ markup_of = |source, rocx|
 ## What the module's header calls the package in `folder` (`pf`: its platform); the folder's name
 ## with no header.
 called_in : List({ name : Str, folder : Str }), Str -> List(Str)
-called_in = |shorthands, folder| if (shorthands.is_empty()) [folder] else shorthands.keep_if(|each| each.folder == folder).map(|each| each.name)
+called_in = |shorthands, folder| if (shorthands.is_empty()) [folder.replace_each("-", "_")] else shorthands.keep_if(|each| each.folder == folder).map(|each| each.name)
 
 ## The names a module gives `name` of a package it calls one of `shorthands` (`Http` for `import
 ## pf.Http`, `Client` for `import pf.Http as Client`): none when it doesn't import it, as an app's
@@ -745,7 +743,9 @@ checks_in = |look, shorthands, names| {
 		{ since: "2026.12.02", found: anywhere(["name = |{}| \""]), said: "an actor kind's name takes () now (D-214): name = || \"room\"", rewrite: Some(Phrases) },
 		{ since: "2026.12.02", found: anywhere(["Auth.provider_route!(", "Auth.callback_route!(", "Auth.link_route!(", "Auth.dev_route!(", "Auth.app_route!("]), said: "the sign-in steps that let someone in are methods of the app's Auth.Steps now (D-211), made once with its providers and admit!: in Accounts, steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! }); a route file calls Accounts.steps.callback_route!(request, params.provider), Accounts.steps.provider_route!(request, params.provider), Accounts.steps.link_route!(request), Accounts.steps.dev_route!(request) or Accounts.steps.app_route!(request, params.step)", rewrite: None },
 		{ since: "2026.11.30", found: anywhere(imported("guard", ["FlagStore", "Flag", "Flags", "Flagged"]).concat(of(names.flag_store, ""))), said: "feature flags are packages/flags now (D-177): name flags: \"…/packages/flags/main.roc\" in the app's header, import flags.Flag, flags.Flags and flags.Flagged, and flags.FeatureFlags for what FlagStore was (FeatureFlags.plugin({}), FeatureFlags.set!)", rewrite: Some(Flags) },
-		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Local, and their plugins (device.AudioPlayer, device.Vibrator, device.LocalStore)", rewrite: Some(Device) },
+		{ since: "2026.12.26", found: anywhere(imported("storage", ["Storage"])) or header(["packages/storage/main.roc"]), said: "packages/storage is packages/file-storage now (D-270), and its Storage is FileStorage: name file_storage: \"…/packages/file-storage/main.roc\" in the app's header, import file_storage.FileStorage, and call FileStorage.put!; the files, STORAGE_URL and /_storage stay as they are (Storage is packages/device's now: what the device keeps)", rewrite: Some(FileStorage) },
+		{ since: "2026.12.26", found: anywhere(imported("device", ["Local", "LocalStore"])), said: "device.Local is device.Storage now (D-270), and its plugin device.LocalStore is device.BrowserStorage: import device.Storage and call Storage.signal!, and list BrowserStorage.plugin() in the app's plugins; what devices keep stays under the same keys", rewrite: Some(Device) },
+		{ since: "2026.11.30", found: anywhere(imported("audio", ["Audio", "AudioPlayer"]).concat(imported("vibrate", ["Vibrate", "Vibrator"])).concat(imported("local", ["Local", "LocalStore"]))) or header(["packages/audio/main.roc", "packages/vibrate/main.roc", "packages/local/main.roc"]), said: "packages/audio, packages/vibrate and packages/local are packages/device now (D-177): name device: \"…/packages/device/main.roc\" in the app's header in their place, and import device.Audio, device.Vibrate and device.Storage (which was Local, D-270), and their plugins (device.AudioPlayer, device.Vibrator, device.BrowserStorage)", rewrite: Some(Device) },
 		{ since: "2026.11.30", found: anywhere(of(names.guard, "feature(")), said: "Guard.feature is FeatureFlags.required now, in packages/flags (D-177)", rewrite: Some(Flags) },
 		{ since: "2026.11.30", found: anywhere(of(names.guard, "maintenance(")), said: "Guard.maintenance is FeatureFlags.maintenance now, in packages/flags (D-177)", rewrite: Some(Flags) },
 		{ since: "2026.11.30", found: given("Auth.plugin(", ["key_env:", "apps_env:"]), said: "Auth.plugin's key_env and apps_env are gone (D-177): it reads APP_SECRET and AUTH_APPS, and takes the secret from elsewhere as a function, app_secret!: || … (called once as the server starts)", rewrite: None },
@@ -876,7 +876,7 @@ asked_said : Str
 asked_said = "Endpoint.channel_asked answers a tag now (D-259): Open, Check, Receive or Close, and None for a request nobody asked about, where it answered \"open\", \"check\", \"receive\", \"close\" or \"\": if Endpoint.channel_asked(request) == Check { … }"
 
 link_said : Str
-link_said = "a signed link's method is a tag now (D-259): Storage.signed_url!(bucket, key, { method: Put, expires_s: 600 }) where it was method: \"PUT\" (Get or Put)"
+link_said = "a signed link's method is a tag now (D-259): FileStorage.signed_url!(bucket, key, { method: Put, expires_s: 600 }) where it was method: \"PUT\" (Get or Put)"
 
 forward_said : Str
 forward_said = "an upstream names its method as a tag now (D-256), a Server.Method: Server.forward({ method: Get, url, headers }, …) and a body's Forward({ method: Get, url, headers }) where it was method: \"GET\"; Server.method_of(text) reads one from text"
@@ -2075,7 +2075,7 @@ fixed_rules = |source, reading, plan| {
 	api_wanted = if (mod.names.api.is_empty()) [] else [ApiNames]
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, RouteModules, Pairs, Tags, OneAction] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, FileStorage, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, RouteModules, Pairs, Tags, OneAction] {
 		# D-216's messages name the lists found, so Pairs is tried wherever something is found.
 		if wanted.contains(rewrite) or api_wanted.contains(rewrite) or rewrite == Pairs {
 			made = rewritten(rewrite, mod)
@@ -2139,6 +2139,7 @@ rewritten = |rewrite, mod| {
 		Date => dates(mod)
 		Flags => flags(mod)
 		Device => device_imports(mod)
+		FileStorage => file_storage(mod)
 		Webhook => { edits: webhooks(mod), needs: [] }
 		ClientIds => { edits: client_ids(mod), needs: [] }
 		AiModel => { edits: ai_models(mod), needs: [] }
@@ -2928,36 +2929,79 @@ flags = |mod| {
 }
 
 ## `import audio.Audio` → `import device.Audio`, and so for packages/vibrate's and packages/local's
-## modules (D-177), as the header names packages/device (`Retired.fixed_header` renames it there).
+## modules (D-177), as the header names packages/device (`Retired.fixed_header` renames it there);
+## its `Local` is `Storage` now, and `LocalStore` `BrowserStorage` (D-270), with their uses.
 device_imports : Module -> { edits : List(Edit), needs : List(Str) }
 device_imports = |mod| {
-	none = { edits: [], needs: [] }
 	target =
 		match mod.plan.device {
 			Named(name) => name
 			Add(add) => add.name
-			Cant => return none
+			Cant => return { edits: [], needs: [] }
 		}
-	olds = mod.reading.shorthands.keep_if(|each| ["audio", "vibrate", "local"].contains(each.folder) and each.name != target).map(|each| each.name)
-	statements = imports_of(mod)
+	olds = called_in(mod.reading.shorthands, "audio").map(|short| { short, modules: ["Audio", "AudioPlayer"] })
+		.concat(called_in(mod.reading.shorthands, "vibrate").map(|short| { short, modules: ["Vibrate", "Vibrator"] }))
+		.concat(["local", "device"].join_map(|folder| called_in(mod.reading.shorthands, folder)).map(|short| { short, modules: ["Local", "LocalStore"] }))
 	var $edits = []
-	for statement in statements {
-		for old in olds {
-			if statement.text.starts_with("import ${old}.") {
-				start = "import ${old}.".to_utf8().len()
-				bytes = statement.text.to_utf8()
-				name = Text.cut(bytes, start, Text.run_end(bytes, start, Text.is_word))
-				said = "import ${old}.${name} → import ${target}.${name} (D-177)"
-				if statement.text == "import ${old}.${name}" and statements.any(|other| other.text == "import ${target}.${name}") {
-					$edits = $edits.append(delete_import(mod, statement, said))
-				} else {
-					at = Text.index_of(mod.code, "${old}.".to_utf8(), statement.from) ?? statement.from
-					$edits = $edits.append({ from: at, to: at + old.to_utf8().len(), text: target, said })
+	for old in olds {
+		for name in old.modules {
+			(now, by) =
+				match name {
+					"Local" => ("Storage", "D-270")
+					"LocalStore" => ("BrowserStorage", "D-270")
+					_ => (name, "D-177")
 				}
-			}
+			$edits = $edits.concat(moved_module(mod, { short: old.short, name }, { short: target, name: now }, by))
 		}
 	}
 	{ edits: $edits, needs: if ($edits.is_empty()) [] else ["device"] }
+}
+
+## `import storage.Storage` → `import file_storage.FileStorage`, with its uses (D-270), as the header
+## names packages/file-storage (`Retired.fixed_header` renames it there).
+file_storage : Module -> { edits : List(Edit), needs : List(Str) }
+file_storage = |mod| {
+	target =
+		match mod.plan.file_storage {
+			Named(name) => name
+			Add(add) => add.name
+			Cant => return { edits: [], needs: [] }
+		}
+	edits = called_in(mod.reading.shorthands, "storage").join_map(|short| moved_module(mod, { short, name: "Storage" }, { short: target, name: "FileStorage" }, "D-270"))
+	{ edits, needs: if (edits.is_empty()) [] else ["file-storage"] }
+}
+
+## The edits that import a package's module by its new package and name (`by`: the decision that
+## moved it), its uses renamed where the module is called by its own name (`import local.Local as
+## Kept` keeps `Kept`). None where the module already calls something else by the new name: which is
+## which is the app's to say.
+moved_module : Module, { short : Str, name : Str }, { short : Str, name : Str }, Str -> List(Edit)
+moved_module = |mod, old, now, by| {
+	from = "${old.short}.${old.name}"
+	to = "${now.short}.${now.name}"
+	statements = imports_of(mod)
+	taken = old.name != now.name and statements.any(|each| each.text != "import ${to}" and (each.text == "import ${now.name}" or each.text.ends_with(".${now.name}") or each.text.ends_with("/${now.name}") or each.text.ends_with(" as ${now.name}")))
+	if from == to {
+		return []
+	}
+	said = "import ${from} → import ${to} (${by})"
+	var $edits = []
+	for statement in statements {
+		plain = statement.text == "import ${from}"
+		listing = statement.text.starts_with("import ${from} exposing ")
+		if (plain or listing or statement.text.starts_with("import ${from} as ")) and !(taken and (plain or listing)) {
+			if plain and statements.any(|other| other.text == "import ${to}") {
+				$edits = $edits.append(delete_import(mod, statement, said))
+			} else {
+				at = Text.index_of(mod.code, from.to_utf8(), statement.from) ?? statement.from
+				$edits = $edits.append(rename_at(at, from, to, said))
+			}
+			if (plain or listing) and old.name != now.name {
+				$edits = $edits.concat(names_at(mod.code, "${old.name}.").map(|at| rename_at(at, old.name, now.name, "${old.name} → ${now.name} (${by})")))
+			}
+		}
+	}
+	$edits
 }
 
 ## The records whose fields are options of `call` (`Stripe.plugin(`): each one written in its call
@@ -3328,11 +3372,15 @@ expect Retired.problems("options = { key: 1 }\nother = { key: 2 }\nx = Ai.plugin
 
 ## How the expects read an app's module: its header names each package by its folder.
 an_app : Retired.Reading
-an_app = { rocx: Bool.False, shorthands: ["pf", "forms", "intl", "guard", "audio", "vibrate", "local"].map(|folder| { name: folder, folder }), api: [] }
+an_app = { rocx: Bool.False, shorthands: ["pf", "forms", "intl", "guard", "audio", "vibrate", "local", "storage"].map(|folder| { name: folder, folder }), api: [] }
+
+## An app whose header names packages/device.
+a_device_app : Retired.Reading
+a_device_app = { rocx: Bool.False, shorthands: ["pf", "device"].map(|folder| { name: folder, folder }), api: [] }
 
 ## The expects' app's targets: time, flags and device added beside the packages the code comes from.
 aims_all : Retired.Plan
-aims_all = { time: Add({ name: "time", path: "../packages/time/main.roc" }), flags: Add({ name: "flags", path: "../packages/flags/main.roc" }), device: Add({ name: "device", path: "../packages/device/main.roc" }) }
+aims_all = { time: Add({ name: "time", path: "../packages/time/main.roc" }), flags: Add({ name: "flags", path: "../packages/flags/main.roc" }), device: Add({ name: "device", path: "../packages/device/main.roc" }), file_storage: Add({ name: "file_storage", path: "../packages/file-storage/main.roc" }) }
 
 ## A module as `rocx check --fix` leaves it.
 fix : Str -> Str
@@ -3377,7 +3425,7 @@ expect {
 }
 expect fix("import guard.Guard\n\nm = Guard.maintenance(config)\nr = Guard.rate_limit(5)\n") == "import guard.Guard\nimport flags.FeatureFlags\n\nm = FeatureFlags.maintenance(config)\nr = Guard.rate_limit(5)\n"
 expect fix("import Guard\n\nm = Guard.feature(beta)\n") == "import Guard\n\nm = Guard.feature(beta)\n"
-expect fix("import audio.Audio\nimport local.LocalStore as Store\n") == "import device.Audio\nimport device.LocalStore as Store\n"
+expect fix("import audio.Audio\nimport local.LocalStore as Store\n") == "import device.Audio\nimport device.BrowserStorage as Store\n"
 expect fix("plugins: [Stripe.plugin({ webhook_at: \"/stripe\" })]\n") == "plugins: [Stripe.plugin({})]\n"
 expect fix("plugins: [Ai.plugin({ model: \"claude-sonnet-5-5\" })]\nx = Ai.run_with_cost!({ model: \"\", prompt: p }, tools, w, h!)\n") == "plugins: [Ai.plugin({ model: Sonnet })]\nx = Ai.run_with_cost!({ model: Default, prompt: p }, tools, w, h!)\n"
 # An older version is a choice: it stays, and the rule says it.
@@ -3450,6 +3498,19 @@ expect {
 	main = "app [program] { device: \"../packages/device/main.roc\", local: \"../packages/local/main.roc\", pf: platform \"x\" }\n"
 	Retired.planned(main).device == Named("device") and Retired.fixed_header(main, Retired.planned(main), []).text == "app [program] { device: \"../packages/device/main.roc\", pf: platform \"x\" }\n"
 }
+expect {
+	main = "app [program] { crypto: \"../packages/crypto/main.roc\", pf: platform \"x\", storage: \"../packages/storage/main.roc\" }\n"
+	Retired.fixed_header(main, Retired.planned(main), ["file-storage"]).text == "app [program] { crypto: \"../packages/crypto/main.roc\", file_storage: \"../packages/file-storage/main.roc\", pf: platform \"x\" }\n"
+}
+# packages/storage's Storage is packages/file-storage's FileStorage, and packages/device's Local is
+# Storage (D-270): the import, its uses, and nothing of an app's own by either name.
+expect fix("import storage.Storage\n\nput! = |b : Storage.Bucket| Storage.put!(b, \"Storage.x\", [], {}) # Storage.put!\n") == "import file_storage.FileStorage\n\nput! = |b : FileStorage.Bucket| FileStorage.put!(b, \"Storage.x\", [], {}) # Storage.put!\n"
+expect fix("import storage.Storage as Files\n\nx = Files.from_url(url)\n") == "import file_storage.FileStorage as Files\n\nx = Files.from_url(url)\n"
+expect fix("import Storage\n\nx = Storage.from_url(url)\n") == "import Storage\n\nx = Storage.from_url(url)\n"
+expect fix("import local.Local\nimport local.LocalStore\n\nx = Local.read!(key)\ny = [LocalStore.plugin()]\n") == "import device.Storage\nimport device.BrowserStorage\n\nx = Storage.read!(key)\ny = [BrowserStorage.plugin()]\n"
+expect Retired.fixed("import device.Local\n\nx = Local.read!(key)\n", a_device_app, { ..aims_all, device: Named("device") }).text == "import device.Storage\n\nx = Storage.read!(key)\n"
+expect Retired.fixed("import Storage\nimport device.Local\n\nx = Local.read!(key)\n", a_device_app, { ..aims_all, device: Named("device") }).text == "import Storage\nimport device.Local\n\nx = Local.read!(key)\n"
+expect Retired.problems("import device.Storage\n\nx = Storage.read!(key)\n", a_device_app).is_empty()
 # A header with more than names and paths in it, or a name another package has, isn't written.
 expect Retired.planned("app [program] {\n\t# the forms\n\tforms: \"../packages/forms/main.roc\",\n}\n").time == Cant
 expect Retired.planned("app [program] { forms: \"../packages/forms/main.roc\", time: \"../vendor/clock/main.roc\" }\n").time == Cant
@@ -3625,14 +3686,14 @@ expect said_at("import pf.Endpoint\n\nx = Endpoint.channel_asked(request)==\"clo
 expect Retired.fixed("import pf.Endpoint\n\nx = Endpoint.channel_asked(request)==\"close\"\n", roc, aims_all).text == "import pf.Endpoint\n\nx = Endpoint.channel_asked(request)==Close\n"
 # The three in a .rocx module: in its code and its holes, not in its markup.
 expect
-	tagged("import pf.Endpoint\nimport storage.Storage\n\nshout = Endpoint.local(\"POST\", \"/shout\", handler)\nlink! = |b, k| Storage.signed_url!(b, k, { method: \"PUT\", expires_s: 60 })\n\nview! = |r| <p title=\"close\">{if (Endpoint.channel_asked(r) == \"check\") \"beat\" else \"close\"}</p>\n")
-		== "import pf.Endpoint\nimport storage.Storage\n\nshout = Endpoint.local(Post, \"/shout\", handler)\nlink! = |b, k| Storage.signed_url!(b, k, { method: Put, expires_s: 60 })\n\nview! = |r| <p title=\"close\">{if (Endpoint.channel_asked(r) == Check) \"beat\" else \"close\"}</p>\n"
-# A signed link's method (D-259), in Storage.signed_url!'s record.
+	tagged("import pf.Endpoint\nimport file_storage.FileStorage\n\nshout = Endpoint.local(\"POST\", \"/shout\", handler)\nlink! = |b, k| FileStorage.signed_url!(b, k, { method: \"PUT\", expires_s: 60 })\n\nview! = |r| <p title=\"close\">{if (Endpoint.channel_asked(r) == \"check\") \"beat\" else \"close\"}</p>\n")
+		== "import pf.Endpoint\nimport file_storage.FileStorage\n\nshout = Endpoint.local(Post, \"/shout\", handler)\nlink! = |b, k| FileStorage.signed_url!(b, k, { method: Put, expires_s: 60 })\n\nview! = |r| <p title=\"close\">{if (Endpoint.channel_asked(r) == Check) \"beat\" else \"close\"}</p>\n"
+# A signed link's method (D-259), in FileStorage.signed_url!'s record.
 expect
-	Retired.fixed("import storage.Storage\n\nup = Storage.signed_url!(bucket, key, { method: \"PUT\", expires_s: 600 })\ndown = Storage.signed_url!(bucket, key, { method: \"get\", expires_s: 60, at: \"/files\" })\n", roc, aims_all).text
-		== "import storage.Storage\n\nup = Storage.signed_url!(bucket, key, { method: Put, expires_s: 600 })\ndown = Storage.signed_url!(bucket, key, { method: Get, expires_s: 60, at: \"/files\" })\n"
-expect said_at("import storage.Storage\n\nx = Storage.signed_url!(bucket, key, { method: \"DELETE\", expires_s: 60 })\n", roc) == [(3, link_said)]
-expect said_at("import storage.Storage\n\nx = Storage.signed_url!(bucket, key, { method: Put, expires_s: 60 })\ny = { method: \"PUT\" }\n", roc).is_empty()
+	Retired.fixed("import file_storage.FileStorage\n\nup = FileStorage.signed_url!(bucket, key, { method: \"PUT\", expires_s: 600 })\ndown = FileStorage.signed_url!(bucket, key, { method: \"get\", expires_s: 60, at: \"/files\" })\n", roc, aims_all).text
+		== "import file_storage.FileStorage\n\nup = FileStorage.signed_url!(bucket, key, { method: Put, expires_s: 600 })\ndown = FileStorage.signed_url!(bucket, key, { method: Get, expires_s: 60, at: \"/files\" })\n"
+expect said_at("import file_storage.FileStorage\n\nx = FileStorage.signed_url!(bucket, key, { method: \"DELETE\", expires_s: 60 })\n", roc) == [(3, link_said)]
+expect said_at("import file_storage.FileStorage\n\nx = FileStorage.signed_url!(bucket, key, { method: Put, expires_s: 60 })\ny = { method: \"PUT\" }\n", roc).is_empty()
 # A list untrack! answers, given to LiveForm.filled!.
 expect fix("live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [(\"title\", task!().title)]))\n") == "live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [{ name: \"title\", value: task!().title }]))\n"
 # Catalog.new with its pairs on the lines below it.

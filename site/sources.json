@@ -701,14 +701,14 @@
 			"}"
 		] },
 		{ "name": "updates_module", "file": "packages/device/Updates.roc", "defined": ["ready!", "restart!", "check!"] },
-		{ "name": "local_module", "file": "packages/device/Local.roc", "defined": ["signal!", "loaded!"] },
-		{ "name": "local_script", "file": "packages/device/static/local.js" },
-		{ "name": "local_use", "file": "examples/rack/routes/+page.rocx", "pick": [
-			"import device.Local",
+		{ "name": "storage_module", "file": "packages/device/Storage.roc", "defined": ["signal!", "loaded!"] },
+		{ "name": "storage_script", "file": "packages/device/static/storage.js" },
+		{ "name": "storage_use", "file": "examples/rack/routes/+page.rocx", "pick": [
+			"import device.Storage",
 			"view! = |_| {",
-			"(table!, set_table!) = Local.signal!(",
-			"(games!, set_games!) = Local.signal!(",
-			"ready! = Local.loaded!()",
+			"(table!, set_table!) = Storage.signal!(",
+			"(games!, set_games!) = Storage.signal!(",
+			"ready! = Storage.loaded!()",
 			"screen! = ||",
 			"<main",
 			"{match screen!() {",

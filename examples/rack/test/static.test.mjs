@@ -39,9 +39,9 @@ after(async () => {
 	if (host) rmSync(host, { recursive: true, force: true });
 });
 
-test("the static copy: both pages and the local plugin's script, and nothing only a server answers", () => {
+test("the static copy: both pages and the storage plugin's script, and nothing only a server answers", () => {
 	assert.equal(built.status, 0, built.err);
-	for (const file of ["index.html", "new/index.html", "games/index.html", "404.html", "rocx/start.js", "rocx/app.wasm", "rocx/plugins/local/local.js"]) {
+	for (const file of ["index.html", "new/index.html", "games/index.html", "404.html", "rocx/start.js", "rocx/app.wasm", "rocx/plugins/storage/storage.js"]) {
 		assert.ok(existsSync(join(host, "rack", file)), `${file} in the copy`);
 	}
 	assert.doesNotMatch(`${built.out}${built.err}`, /only a server answers|guarded|no page of/, "nothing left out");

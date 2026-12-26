@@ -22,9 +22,10 @@ import org.json.JSONObject
  *
  * And what `Browser.ask!(name, arg)` asks, answered at once ([answer], D-159):
  *
- * - `local.get` (packages/device): `{ key }`, the text kept under it, as a JSON string (`""`:
+ * - `storage.get` (packages/device): `{ key }`, the text kept under it, as a JSON string (`""`:
  *   nothing), from the app's `SharedPreferences` (`rocx.local`), as the browser's `localStorage`.
- * - `local.set` (packages/device): `{ key, value }`, `value` (a text) kept under `key`: `true`.
+ * - `storage.set` (packages/device): `{ key, value }`, `value` (a text) kept under `key`: `true`.
+ * - `storage.remove` (packages/device): `{ key }`, nothing kept under it any more: `true`.
  */
 object Calls {
     /** `Browser.ask!`'s answer by `name`, as JSON; null when there is none by that name. */
@@ -36,11 +37,15 @@ object Calls {
         }
         val kept = context.getSharedPreferences("rocx.local", Context.MODE_PRIVATE)
         return when (name) {
-            "local.get" -> JSONObject.quote(kept.getString(json.optString("key"), null) ?: "")
-            "local.set" -> {
+            "storage.get" -> JSONObject.quote(kept.getString(json.optString("key"), null) ?: "")
+            "storage.set" -> {
                 // Written to memory now (a read sees it at once), to the disk soon after; Android
                 // waits for it before the app can be stopped.
                 kept.edit().putString(json.optString("key"), json.optString("value")).apply()
+                "true"
+            }
+            "storage.remove" -> {
+                kept.edit().remove(json.optString("key")).apply()
                 "true"
             }
             else -> null

@@ -114,7 +114,7 @@ Nav := [].{
 					{ path: Paths.ecosystem_jobs, label: "Jobs and cron", blurb: "Work that runs later, and again, on a schedule too: a plugin" },
 					{ path: Paths.ecosystem_email, label: "Email", blurb: "Email over SMTP, or a dev mailbox while you develop: a plugin" },
 					{ path: Paths.ecosystem_push, label: "Push", blurb: "Web Push notifications: a button that subscribes, and jobs that send: a plugin" },
-					{ path: Paths.ecosystem_storage, label: "Storage", blurb: "Files in S3, beside the server, or in memory" },
+					{ path: Paths.ecosystem_file_storage, label: "File storage", blurb: "Files in S3, beside the server, or in memory" },
 					{ path: Paths.ecosystem_websocket, label: "WebSocket", blurb: "A client for servers that keep a connection open: Slack's Socket Mode, Discord's Gateway, a feed" },
 					{ path: Paths.ecosystem_openapi, label: "OpenAPI", blurb: "The endpoints' OpenAPI document, from their types, and a page that shows it" },
 					{ path: Paths.ecosystem_guard, label: "Guard", blurb: "Rate limits and request guards, as middleware" },

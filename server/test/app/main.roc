@@ -4,16 +4,16 @@
 ## (with attempts, time limits and keys, listed and acted on, and the jobs console's handlers behind a guard) and
 ## cron, email, live topics and rooms, actors, pages of components, with the endpoints they read
 ## answered by their routes, requests to other servers, the environment, AES-GCM, P-256 and passwords, random
-## bytes, the crypto written in Roc (packages/crypto), files in storage (packages/storage), and cookies; and what the docs show of them
+## bytes, the crypto written in Roc (packages/crypto), files in storage (packages/file-storage), and cookies; and what the docs show of them
 ## (`Samples.roc`), as an app would write it.
-app [program] { pf: platform "../../platform/main.roc", admin: "../../../packages/admin/main.roc", crypto: "../../../packages/crypto/main.roc", email: "../../../packages/email/main.roc", fixture: "../fixture/main.roc", guard: "../../../packages/guard/main.roc", jobs: "../../../packages/jobs/main.roc", storage: "../../../packages/storage/main.roc" }
+app [program] { pf: platform "../../platform/main.roc", admin: "../../../packages/admin/main.roc", crypto: "../../../packages/crypto/main.roc", email: "../../../packages/email/main.roc", fixture: "../fixture/main.roc", guard: "../../../packages/guard/main.roc", jobs: "../../../packages/jobs/main.roc", file_storage: "../../../packages/file-storage/main.roc" }
 
 import crypto.Base64
 import crypto.Hex
 import crypto.Hkdf
 import crypto.Hmac
 import crypto.Sha256
-import storage.Storage
+import file_storage.FileStorage
 import fixture.Fixture
 import guard.Security
 import jobs.Cron
@@ -989,10 +989,10 @@ route! = |request, context| {
 			)
 		(Post, "/admin/jobs/api") => Middleware.run!(admins_only, request, context, |passed, handed| Endpoint.respond!(console_act, passed, handed))
 		(Get, "/admin/jobs/api/job") => Middleware.run!(admins_only, request, context, |passed, handed| Endpoint.respond!(console_job, passed, handed))
-		# The signed URLs of a file: or memory: bucket (packages/storage), on a route of the app's.
-		(_, "/_storage") => Storage.signed_route!(request, "STORAGE_URL")
+		# The signed URLs of a file: or memory: bucket (packages/file-storage), on a route of the app's.
+		(_, "/_storage") => FileStorage.signed_route!(request, "STORAGE_URL")
 		# Signed links at a path of the app's choosing (`signed_url!`'s `at`).
-		(_, "/files/signed") => Storage.signed_route!(request, "STORAGE_URL")
+		(_, "/files/signed") => FileStorage.signed_route!(request, "STORAGE_URL")
 		# The fixture plugin's handlers, on routes of the app's.
 		(_, "/fixture/shout") => Fixture.shout_route!(request)
 		(_, "/fixture/state") => Fixture.state_route!(request)
@@ -1375,7 +1375,7 @@ route! = |request, context| {
 			}
 		(Get, "/random") => text(200, as_numbers(Random.bytes!(U64.from_str(param(request.query, "count")) ?? 0)))
 
-		# ---- Storage: packages/storage, in the bucket STORAGE_URL names (`stored!`) ----
+		# ---- Storage: packages/file-storage, in the bucket STORAGE_URL names (`stored!`) ----
 		(_, path) if path.starts_with("/storage/") => stored!(request)
 
 		# ---- An interval set after the start: refused (D-151) ----
@@ -1719,8 +1719,8 @@ answered_storage = |result, said|
 	}
 
 ## The bucket STORAGE_URL names, made as an app makes one: its URL, and the platform's effects.
-bucket! : () => Try(Storage.Bucket, [StorageErr(Str)])
-bucket! = || Storage.from_url(Env.var!("STORAGE_URL") ?? "")
+bucket! : () => Try(FileStorage.Bucket, [StorageErr(Str)])
+bucket! = || FileStorage.from_url(Env.var!("STORAGE_URL") ?? "")
 
 ## The storage routes (the key, and the rest, in the query; bytes as numbers with `as=numbers`).
 ## Without a bucket (no STORAGE_URL, or one that can't be read), each says why: a 503.
@@ -1731,31 +1731,31 @@ stored! = |request|
 		Ok(bucket) => in_bucket!(bucket, request)
 	}
 
-in_bucket! : Storage.Bucket, Server.Request => Server.Response
+in_bucket! : FileStorage.Bucket, Server.Request => Server.Response
 in_bucket! = |bucket, request|
 	match (request.method, request.path) {
 		(Post, "/storage/put") => {
 			bytes = if (param(request.query, "as") == "numbers") from_numbers(Server.text_of(request)) else request.body
-			answered_storage(Storage.put!(bucket, param(request.query, "key"), bytes, { content_type: param(request.query, "type") }), |{}| "stored")
+			answered_storage(FileStorage.put!(bucket, param(request.query, "key"), bytes, { content_type: param(request.query, "type") }), |{}| "stored")
 		}
 		(Post, "/storage/fill") =>
 		# `size` bytes, each `fill`: an object larger than a request's body carries well as numbers.
-			answered_storage(Storage.put!(bucket, param(request.query, "key"), filled(request.query), { content_type: "application/octet-stream" }), |{}| "stored")
-		(Get, "/storage/get") => answered_storage(Storage.get!(bucket, param(request.query, "key")), |bytes| shown_bytes(request.query, bytes))
-		(Get, "/storage/sha") => answered_storage(Storage.get!(bucket, param(request.query, "key")), |bytes| Sha256.hex(bytes))
+			answered_storage(FileStorage.put!(bucket, param(request.query, "key"), filled(request.query), { content_type: "application/octet-stream" }), |{}| "stored")
+		(Get, "/storage/get") => answered_storage(FileStorage.get!(bucket, param(request.query, "key")), |bytes| shown_bytes(request.query, bytes))
+		(Get, "/storage/sha") => answered_storage(FileStorage.get!(bucket, param(request.query, "key")), |bytes| Sha256.hex(bytes))
 		(Get, "/storage/range") => {
 			range = { offset: number(request.query, "offset"), length: number(request.query, "length") }
-			answered_storage(Storage.get_range!(bucket, param(request.query, "key"), range), |got| "${got.size.to_str()} ${shown_bytes(request.query, got.bytes)}")
+			answered_storage(FileStorage.get_range!(bucket, param(request.query, "key"), range), |got| "${got.size.to_str()} ${shown_bytes(request.query, got.bytes)}")
 		}
-		(Get, "/storage/head") => answered_storage(Storage.head!(bucket, param(request.query, "key")), |info| "${info.size.to_str()} ${info.content_type} ${info.etag}")
+		(Get, "/storage/head") => answered_storage(FileStorage.head!(bucket, param(request.query, "key")), |info| "${info.size.to_str()} ${info.content_type} ${info.etag}")
 		(_, "/storage/serve") => {
 			# `whole=1`: the request's range dropped from the record, so the whole object is sent.
 			served = if (param(request.query, "whole") == "1") { ..request, headers: request.headers.keep_if(|each| each.name != "range") } else request
-			Storage.serve!(bucket, param(request.query, "key"), served, { content_type: param(request.query, "type"), cache_control: param(request.query, "cache") })
+			FileStorage.serve!(bucket, param(request.query, "key"), served, { content_type: param(request.query, "type"), cache_control: param(request.query, "cache") })
 		}
-		(Post, "/storage/delete") => answered_storage(Storage.delete!(bucket, param(request.query, "key")), |{}| "deleted")
-		(Post, "/storage/start") => answered_storage(Storage.start_upload!(bucket, param(request.query, "key"), { content_type: param(request.query, "type") }), |upload| upload)
-		(Post, "/storage/part") => answered_storage(Storage.upload_part!(bucket, param(request.query, "key"), param(request.query, "upload"), number(request.query, "number"), filled(request.query)), |etag| etag)
+		(Post, "/storage/delete") => answered_storage(FileStorage.delete!(bucket, param(request.query, "key")), |{}| "deleted")
+		(Post, "/storage/start") => answered_storage(FileStorage.start_upload!(bucket, param(request.query, "key"), { content_type: param(request.query, "type") }), |upload| upload)
+		(Post, "/storage/part") => answered_storage(FileStorage.upload_part!(bucket, param(request.query, "key"), param(request.query, "upload"), number(request.query, "number"), filled(request.query)), |etag| etag)
 		(Post, "/storage/finish") => {
 			# The parts, a `number etag` a line.
 			parts = Server.text_of(request).split_on("\n").keep_if(|line| !line.is_empty()).map(
@@ -1765,13 +1765,13 @@ in_bucket! = |bucket, request|
 						Err(_) => { number: 0, etag: line }
 					},
 			)
-			answered_storage(Storage.finish_upload!(bucket, param(request.query, "key"), param(request.query, "upload"), parts), |{}| "finished")
+			answered_storage(FileStorage.finish_upload!(bucket, param(request.query, "key"), param(request.query, "upload"), parts), |{}| "finished")
 		}
-		(Post, "/storage/abort") => answered_storage(Storage.abort_upload!(bucket, param(request.query, "key"), param(request.query, "upload")), |{}| "aborted")
+		(Post, "/storage/abort") => answered_storage(FileStorage.abort_upload!(bucket, param(request.query, "key"), param(request.query, "upload")), |{}| "aborted")
 		(Get, "/storage/signed") => {
 			# The method the test asks for, read once (`GET` or `PUT`).
 			linked = if (param(request.query, "method") == "PUT") Put else Get
-			match Storage.signed_url!(bucket, param(request.query, "key"), if (param(request.query, "at").is_empty()) { method: linked, expires_s: number(request.query, "expires") } else { method: linked, expires_s: number(request.query, "expires"), at: param(request.query, "at") }) {
+			match FileStorage.signed_url!(bucket, param(request.query, "key"), if (param(request.query, "at").is_empty()) { method: linked, expires_s: number(request.query, "expires") } else { method: linked, expires_s: number(request.query, "expires"), at: param(request.query, "at") }) {
 				Ok(url) => text(200, url)
 				Err(BadExpiry) => text(400, "BadExpiry")
 				Err(StorageErr(why)) => text(503, "StorageErr ${why}")
@@ -1780,9 +1780,9 @@ in_bucket! = |bucket, request|
 		# Whether the bucket answers: S3, with these keys, for this bucket; a directory, written to (what
 		# an app's health check asks).
 		(Get, "/storage/check") =>
-			match Storage.check!(bucket) {
+			match FileStorage.check!(bucket) {
 				Ok({}) => text(200, "the bucket answers")
-				Err(S3Err(refused)) => text(502, "S3Err ${Storage.said(refused)}")
+				Err(S3Err(refused)) => text(502, "S3Err ${FileStorage.said(refused)}")
 				Err(StorageErr(why)) => text(503, "StorageErr ${why}")
 			}
 		_ => text(404, "no such storage route")
@@ -1819,7 +1819,7 @@ order_endpoint = Endpoint.local(Post, "/endpoint/order", |_, {}, order| Ok(said_
 
 ## POST /endpoint/photo: a form with a file (multipart, D-054): its title, the file's name as its
 ## field reads it, and the file as `Server.file` gives it, kept in a bucket in memory
-## (`Storage.put_upload!`) and read back; it says its submission reads `/photos` again.
+## (`FileStorage.put_upload!`) and read back; it says its submission reads `/photos` again.
 photo_endpoint : Endpoint({}, { title : Str, photo : Str }, { title : Str, photo : Str, type : Str, size : U64, sha : Str, files : U64 })
 photo_endpoint = Endpoint.local(
 	Post,
@@ -1828,10 +1828,10 @@ photo_endpoint = Endpoint.local(
 		Router.revalidate!(["/photos"])
 		match Server.file(request, "photo") {
 			Ok(upload) => {
-				bucket = Storage.from_url("memory:photos") ?? crash "memory: is a bucket"
+				bucket = FileStorage.from_url("memory:photos") ?? crash "memory: is a bucket"
 				kept =
-					match Storage.put_upload!(bucket, "photos/${upload.name}", upload) {
-						Ok({}) => Storage.get!(bucket, "photos/${upload.name}") ?? []
+					match FileStorage.put_upload!(bucket, "photos/${upload.name}", upload) {
+						Ok({}) => FileStorage.get!(bucket, "photos/${upload.name}") ?? []
 						Err(_) => []
 					}
 				Ok({ title: given.title, photo: given.photo, type: upload.type, size: kept.len(), sha: Sha256.hex(kept), files: Server.files(request).len() })

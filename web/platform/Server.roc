@@ -45,12 +45,12 @@ Server := [].{
 	## (an image, a file: `Server.response`'s `Bytes`); a page of components, which the server renders, a document
 	## for the browser to hydrate; a stream of events (`Server.events`); a body the server fetches
 	## from elsewhere and sends on as it comes (`Server.forward`); or an object the server keeps
-	## (`Server.stored`: packages/storage's `file:` and `memory:` buckets, D-047).
+	## (`Server.stored`: packages/file-storage's `file:` and `memory:` buckets, D-047).
 	Body : [Text(Str), Bytes(List(U8)), Page(() => Html), Events(Events(Str)), Forward(Upstream), Stored({ root : Str, key : Str, asked : List({ name : Str, value : Str }) })]
 
 	## Where a forwarded answer's body comes from (`Server.forward`): the request the server makes
-	## for it, its method (`Get`, `Head`), URL and headers (keys and all: packages/storage's
-	## `Storage.serve!` signs one for an S3 bucket).
+	## for it, its method (`Get`, `Head`), URL and headers (keys and all: packages/file-storage's
+	## `FileStorage.serve!` signs one for an S3 bucket).
 	Upstream : { method : Method, url : Str, headers : List({ name : Str, value : Str }) }
 
 	## What asking an endpoint can come to instead of its answer: none (`HttpErr`, from the
@@ -193,7 +193,7 @@ Server := [].{
 	}
 
 	## An answer whose body the server fetches from `upstream` and sends on as it comes, never
-	## through Roc: a file in S3 (packages/storage's `Storage.serve!`), a video of 500 MB. Upstream's status is the
+	## through Roc: a file in S3 (packages/file-storage's `FileStorage.serve!`), a video of 500 MB. Upstream's status is the
 	## answer's (200, 206 for a range, 304, 404…), with its `content-type`, `content-length`,
 	## `content-range`, `accept-ranges`, `etag` and `last-modified`; `headers` are added, or replace
 	## those. The answer's own `status` (200) is a stand-in. Upstream is sent `upstream.headers` and
@@ -217,7 +217,7 @@ Server := [].{
 
 	## What a forwarded GET or HEAD passes on of the request: its `Range`, `If-Range`,
 	## `If-None-Match` and `If-Modified-Since`, as the request record has them (none it hasn't), for
-	## `upstream.headers` (`Storage.serve!` adds them).
+	## `upstream.headers` (`FileStorage.serve!` adds them).
 	passed_on : Request -> List({ name : Str, value : Str })
 	passed_on = |asked| asked.headers.keep_if(|each| ["range", "if-range", "if-none-match", "if-modified-since"].contains(each.name))
 
@@ -366,7 +366,7 @@ Server := [].{
 	## A file a form sent (`multipart/form-data`: a form with an `<input type="file">`, or an action
 	## given a file the page picked, dropped or pasted, D-054): the field it came as, its name as the
 	## browser gave it, its type, and its bytes. In the endpoint's arg, its field is its name (a
-	## `Str`); `Server.file` reads the rest, and packages/storage keeps it (`Storage.put_upload!`). A
+	## `Str`); `Server.file` reads the rest, and packages/file-storage keeps it (`FileStorage.put_upload!`). A
 	## request's body is read whole (16 MiB at most unless `--max-body` says more), files and all.
 	Upload : { field : Str, name : Str, type : Str, bytes : List(U8) }
 
