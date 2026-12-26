@@ -193,8 +193,8 @@ as `phone: …`.
 **The app's identity and key (D-150).** An app's own Android settings are `android/app.properties`
 in its folder, `name=value` lines: `id` (its application id, the package Google's Android OAuth
 client and a store know it by: `dev.acme.app`; without one, `dev.rocx.example.<the folder>`),
-`label` (its name on the launcher) and `google` (below, Google's account sheet). `--id`, `--label`
-and `--google` say otherwise for one build. Every APK is signed with Android's debug key,
+`label` (its name on the launcher), `google` (below, Google's account sheet) and `updates` (below,
+Updates over the air). `--id`, `--label`, `--google` and `--updates` say otherwise for one build. Every APK is signed with Android's debug key,
 `~/.android/debug.keystore` (alias `androiddebugkey`, password `android`: Android Studio's; made as it
 makes it if there is none), so the signing certificate's SHA-1, which an Android OAuth client names
 with the package, is the same in every checkout and on every build. The build prints the package,
@@ -278,8 +278,7 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
   `latest.json` (`halves`); the client loads it from memory (`InMemoryDexClassLoader`) over its own
   classes before the build starts, so its element and page halves work in the dev loop as in an
   APK. The dev client keeps Kotlin's library whole for them (2.3 MB).
-- **An app's own updates** over the air aren't built: an APK's `app.wasm` is the one it was built
-  with. Nothing in how it runs is in their way (below, How the app's Roc runs).
+- **An app's own updates** come over the air another way (below): the dev client takes none.
 
 Measured with `evidence/dev-loop.sh` (two taps and text typed in the field, an edit of the page's
 heading, then a mistake, then its fix), on the Mac's clock from the file's write to the client's "shown" line in
@@ -306,6 +305,50 @@ over Wi-Fi), `dev-10-install.png` (the dev client uninstalled, the page's link f
 and Android's installer, after which the page's link opened it), `dev-lan.txt` (the QR code rocx dev
 printed, read back by zbar) and `dev-loop.txt`. The QR encoder was checked the same way for 1 to
 106 bytes (versions 1 to 6): zbar reads back every one.
+
+## Updates over the air
+
+An Android app can start a newer version of its pages than it was installed with (D-268):
+
+```sh
+bin/rocx build examples/pomodoro --android --origin https://pomodoro.acme.example --updates /updates
+bin/rocx build examples/pomodoro --android --update      # into examples/pomodoro/static/updates
+```
+
+The first is the app, told where its updates are: a path is its own server's, an `http(s)://` address
+any host of files. The second is an update, which the app's server serves with its other static files
+once it is built with it; `--out` writes it elsewhere, to copy to such a host. It needs none of
+Android's tools. Both need the app's key, `ROCX_UPDATES_KEY` in the environment or the app's `.env`; a build
+without one prints a new key to keep.
+
+```
+<address>/<host>/latest.txt    the newest update for that host: the app's id, the host, its number (the
+                               time it was built), each file's hash and size; signed (Ed25519)
+<address>/files/<sha256>       app.wasm and each stylesheet's table, gzipped, named by what they hold
+```
+
+- **The host** is `android-` and a hash of web/platform's header and `Host.roc`, `engine/src/hosted.rs`, the Roc
+  compiler's version and the Kotlin in the app's `android/`. An APK looks only under its own, so an
+  update made after one of those changed is passed over by the apps installed before it; earlier hosts'
+  folders stay beside it.
+- **The phone** (`native/core/src/updates.rs`) looks as the app starts, as it comes back to the screen
+  (ten minutes or more after the last look), and when a page asks. It checks the signature before it
+  reads anything else, then each file's hash, and keeps the update in the app's files once it is whole.
+- **It starts** at the process's next start. Closing the app with back ends its process when an update
+  waits, so opening it again starts it. A page is told, to offer a restart (packages/device's
+  `Updates`; examples/pomodoro has the button).
+- **Going back.** An update that doesn't load gives way in the same start to the one before it, or to the
+  APK's. One whose process ended twice before it had run for 5 s, or been left, isn't started a third time.
+  A mistake that shows an error page but doesn't end the process isn't undone: publish a newer update
+  (the old code built again is one).
+- **A newer APK** wins over an older update.
+
+examples/pomodoro's update is 123 KB. The files of older updates stay in `files/`; delete the folder and write
+it again to be rid of them.
+
+Tried on the Android 16 emulator, from the app's own server and from a plain file server: the
+restart, back and open again, a file cut short, another key's signature, a module that isn't one, a process
+ended twice, no server, and a newer APK over an older update.
 
 ## How the app's Roc runs
 

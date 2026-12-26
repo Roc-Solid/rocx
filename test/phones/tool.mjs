@@ -48,6 +48,12 @@ else if (name === "cargo") {
 	if (crate === "rocx-android") put(join(dir, "librocx.so"), "host");
 	else if (crate === "rocx-ios") script(join(dir, "rocx-ios"), "echo ios");
 	else if (crate === "rocx-native-mac") script(join(dir, "rocx-native-mac"), `echo '[Info] mounted'; echo '[Warn] <canvas>: not on the phones yet: ignored'`);
+	else if (crate === "rocx-native" && after("--bin") === "rocx-update")
+		script(join(dir, "rocx-update"), `case "$1" in
+key) echo a-new-key ;;
+public) echo "public-of-$ROCX_UPDATES_KEY" ;;
+write) mkdir -p "$2/$4" && printf '%s\\n' "$ROCX_UPDATES_KEY" "$@" > "$2/$4/latest.txt" && echo 5 ;;
+esac`);
 	else if (crate === "rocx-native") script(join(dir, "rocx-css"), `echo compiled > "$2"; echo 'routes/+page.rocx: float: ignored'`);
 	else throw new Error(`cargo: no stand-in for ${args.join(" ")}`);
 } else if (name === "aarch64-linux-android29-clang") put(after("-o"), "library");

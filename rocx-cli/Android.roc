@@ -17,6 +17,7 @@
 ##    (~/.android/debug.keystore, made as Android Studio makes it if there is none), so the signing
 ##    certificate is the same on every build and in every checkout (what a Google Android OAuth
 ##    client names, with the package).
+## `--update` makes an update over the air of it instead (Updates.roc, D-268): 1, 2 and 5 alone.
 ## 7. On an Apple silicon Mac, the app mounted once by native/mac, which says what a phone ignores.
 ##
 ## Its tools: the Android SDK ($ANDROID_HOME, else ~/Library/Android/sdk: build-tools,
@@ -38,7 +39,7 @@ Android := [].{
 	## (`settings`). Paths are absolute; `id` and `label` are "" and `out` `Beside` (`<dir>/<name>.apk`)
 	## when not given; `google` and `handoff` are paths of the server's, "" for none. `host_only`
 	## keeps the app's Roc as last built.
-	Asked : { dir : Str, out : [Given(Str), Beside], origin : Native.Origin, id : Str, label : Str, google : [Given(Str), Setting], handoff : Str, opt : Str, shrink : Bool, trust : [Some(Str), None], stories : Bool, host_only : Bool }
+	Asked : { dir : Str, out : [Given(Str), Beside], origin : Native.Origin, id : Str, label : Str, google : [Given(Str), Setting], handoff : Str, opt : Str, shrink : Bool, trust : [Some(Str), None], stories : Bool, host_only : Bool, updates : [Given(Str), Setting], makes : [App, Update] }
 
 	## What an APK is known by and told: its application id, its label, its server, and the server's
 	## paths for signing in through a browser tab (D-144) and with Google (D-150).
@@ -472,7 +473,7 @@ Android := [].{
 	dev_link = "<meta-data android:name=\"rocx.dev\" android:value=\"true\" /><intent-filter><action android:name=\"android.intent.action.VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"rocx-dev\" android:host=\"connect\" /></intent-filter>"
 
 	## The APK at `out`, of the library and the dexes: aapt2, zip, zipalign, apksigner.
-	package! : Kit, { named : Named, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], out : Str } => Try({}, [Failed(Str)])
+	package! : Kit, { named : Named, updates : Str, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], out : Str } => Try({}, [Failed(Str)])
 	package! = |kit, apk|
 		Term.step!(
 			kit.styled,
@@ -497,6 +498,7 @@ Android := [].{
 						{ name: "ORIGIN", value: apk.named.origin },
 						{ name: "HANDOFF", value: apk.named.handoff },
 						{ name: "GOOGLE", value: apk.named.google },
+						{ name: "UPDATES", value: apk.updates },
 					],
 				)
 				Native.write!(manifest, filled.replace_each("@DEV_LINK@", if (apk.dev) Android.dev_link else ""))?
@@ -550,17 +552,12 @@ Android := [].{
 	# ---- What is built ----
 
 	## The app's APK at `out`, with work files in `work`: the debug key's SHA-1.
-	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, styled : Bool } => Try({ sha1 : Str }, [Failed(Str)])
+	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, updates : Str, styled : Bool } => Try({ sha1 : Str }, [Failed(Str)])
 	apk! = |asked, given| {
 		kit = Android.kit!(given.rocx, given.styled)?
 		bin = Android.ndk!(given.rocx)?
 		rust = Native.rust!(given.rocx, Android.triple)?
-		client = Fs.join([given.work, "client"])
-		wasm = Fs.join([given.work, "app.wasm"])
-		if !(asked.host_only and File.exists!(wasm)) {
-			Native.app!({ rocx: given.rocx, roc: given.roc, dir: asked.dir, client, stories: asked.stories, styled: given.styled })?
-			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.module!({ rocx: given.rocx, roc: given.roc, opt: asked.opt, client, out: wasm }))?
-		}
+		{ client, wasm } = Android.module!(asked, { rocx: given.rocx, roc: given.roc, work: given.work, styled: given.styled })?
 		host = Android.host!(kit, bin, rust)?
 		shell = Android.shell!(kit)?
 		kotlin = Android.kotlin!(kit)?
@@ -578,13 +575,40 @@ Android := [].{
 		_ = Native.trust!(asked.trust, assets)?
 		Fs.make_dirs!(Fs.join([assets, "rocx"]))
 		Native.copy!(wasm, Fs.join([assets, "rocx", "app.wasm"]))?
-		Android.package!(kit, { named: given.named, dev: Bool.False, work: given.work, host, dexes, assets: Some(assets), out: given.out })?
+		Android.package!(kit, { named: given.named, updates: given.updates, dev: Bool.False, work: given.work, host, dexes, assets: Some(assets), out: given.out })?
 		match styles {
 			Compiled(lines) => Native.ignored!(given.styled, lines)
 			None => {}
 		}
 		Android.mounted!(given, wasm)
 		Ok({ sha1: Android.sha1!(kit) })
+	}
+
+	## The app's Roc for the phone, in `work`: the browser's copy, and its module.
+	module! : Asked, { rocx : Str, roc : Str, work : Str, styled : Bool } => Try({ client : Str, wasm : Str }, [Failed(Str)])
+	module! = |asked, given| {
+		client = Fs.join([given.work, "client"])
+		wasm = Fs.join([given.work, "app.wasm"])
+		if !(asked.host_only and File.exists!(wasm)) {
+			Native.app!({ rocx: given.rocx, roc: given.roc, dir: asked.dir, client, stories: asked.stories, styled: given.styled })?
+			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.module!({ rocx: given.rocx, roc: given.roc, opt: asked.opt, client, out: wasm }))?
+		}
+		Ok({ client, wasm })
+	}
+
+	## What an update brings (D-268): the app's module and its stylesheets' tables. It needs none of
+	## Android's tools.
+	update! : Asked, { rocx : Str, roc : Str, work : Str, styled : Bool } => Try(List(Str), [Failed(Str)])
+	update! = |asked, given| {
+		{ client, wasm } = Android.module!(asked, given)?
+		into = Fs.join([given.work, "update"])
+		Fs.delete_all!(into)
+		match Native.styles!({ rocx: given.rocx, client, into, styled: given.styled })? {
+			Compiled(lines) => Native.ignored!(given.styled, lines)
+			None => {}
+		}
+		tables = Fs.join([into, "rocx"])
+		Ok([wasm].concat(Fs.entries!(tables).map(|name| Fs.join([tables, name]))))
 	}
 
 	## Each part's dexes, in the parts' order (Kotlin's library may be several).
@@ -619,7 +643,7 @@ Android := [].{
 
 	## The app's module mounted once on this Mac (native/mac), for what a phone ignores of it (tags, its
 	## `style`s' CSS). Said, never a failure: the APK is made. An Apple silicon Mac's alone.
-	mounted! : { rocx : Str, roc : Str, work : Str, out : Str, named : Named, styled : Bool }, Str => {}
+	mounted! : { rocx : Str, styled : Bool, .. }, Str => {}
 	mounted! = |given, wasm| {
 		if Hosts.native_target!() != Ok(Arm64Mac) {
 			return {}
@@ -659,7 +683,7 @@ Android := [].{
 		kotlin = Android.kotlin!(kit)?
 		verifier = Android.verifier!(kit, rust)?
 		client = { id: "dev.rocx.devclient", label: "rocx dev", origin: "", handoff: "/auth/app", google: "" }
-		Android.package!(kit, { named: client, dev: Bool.True, work: Fs.dirname(out), host, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, out })
+		Android.package!(kit, { named: client, updates: "", dev: Bool.True, work: Fs.dirname(out), host, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, out })
 	}
 
 	## The app's phone halves for the dev client (D-141): its Kotlin and their list

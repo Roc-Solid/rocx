@@ -33,11 +33,11 @@ BuildArgs := [].{
 	phones = ["--origin", "--no-server", "--label", "--trust", "--stories", "--host-only"]
 
 	androids : List(Str)
-	androids = ["--id", "--google", "--handoff", "--shrink"]
+	androids = ["--id", "--google", "--handoff", "--shrink", "--updates", "--update"]
 
 	## The flags that take a value, their value the next word.
 	valued : List(Str)
-	valued = ["--out", "--target", "--opt", "--tag", "--base", "--route", "--built", "--origin", "--label", "--trust", "--id", "--google", "--handoff"]
+	valued = ["--out", "--target", "--opt", "--tag", "--base", "--route", "--built", "--origin", "--label", "--trust", "--id", "--google", "--handoff", "--updates"]
 
 	## The words after `rocx build`, read, with paths from `cwd`; `Usage` says what is wrong, and for
 	## words from before D-107, what to write instead.
@@ -71,13 +71,14 @@ BuildArgs := [].{
 		var $id = ""
 		var $google = Setting
 		var $handoff = "/auth/app"
+		var $updates = Setting
 		var $i = 0
 		while $i < before.len() {
 			word = before.get($i) ?? ""
 			value = before.get($i + 1) ?? ""
 			if (BuildArgs.phones.contains(word) and !phone) or (BuildArgs.androids.contains(word) and !android) {
 				return Err(Usage("rocx build${mode}: not with ${word}\n${usage}"))
-			} else if BuildArgs.modes.contains(word) or ["--shrink", "--stories", "--host-only"].contains(word) {
+			} else if BuildArgs.modes.contains(word) or ["--shrink", "--stories", "--host-only", "--update"].contains(word) {
 				$i = $i + 1
 			} else if word == "--no-server" {
 				$origin = Some(NoServer)
@@ -89,8 +90,8 @@ BuildArgs := [].{
 			} else if word == "--dev" {
 				return Err(Usage("rocx build --dev: rocx build makes what is deployed; rocx generate [dir] --dev writes what rocx dev builds from, and rocx dev serves it"))
 			} else if BuildArgs.valued.contains(word) {
-				# An empty --google or --handoff turns it off.
-				off = (word == "--google" or word == "--handoff") and before.get($i + 1) == Ok("")
+				# An empty --google, --handoff or --updates turns it off.
+				off = ["--google", "--handoff", "--updates"].contains(word) and before.get($i + 1) == Ok("")
 				if (value.is_empty() and !off) or value.starts_with("-") {
 					return Err(Usage("rocx build ${word}: give it a value\n${usage}"))
 				}
@@ -139,6 +140,8 @@ BuildArgs := [].{
 					$google = Given(value)
 				} else if word == "--handoff" {
 					$handoff = value
+				} else if word == "--updates" {
+					$updates = Given(value)
 				} else if !static {
 					return not_here
 				} else if word == "--base" {
@@ -191,7 +194,7 @@ BuildArgs := [].{
 					None => At(own)
 				}
 			if android {
-				Ok(Android({ dir, out: at, origin: server(Phone.android_origin), id: $id, label: $label, google: $google, handoff: $handoff, opt, shrink: before.contains("--shrink"), trust: $trust, stories, host_only }))
+				Ok(Android({ dir, out: at, origin: server(Phone.android_origin), id: $id, label: $label, google: $google, handoff: $handoff, opt, shrink: before.contains("--shrink"), trust: $trust, stories, host_only, updates: $updates, makes: if (before.contains("--update")) Update else App }))
 			} else {
 				Ok(Ios({ dir, out: at, origin: server(Phone.ios_origin), label: $label, opt, trust: $trust, stories, host_only }))
 			}
@@ -216,8 +219,8 @@ expect BuildArgs.read(["--image"], "/w/Acme Notes") == Ok(Image({ dir: "/w/Acme 
 expect BuildArgs.read(["app", "--image", "--out", "build/app.tar", "--tag", "ghcr.io/x/app", "--target", "x64musl"], "/w") == Ok(Image({ dir: "/w/app", file: "/w/build/app.tar", tag: "ghcr.io/x/app:latest", target: Some(X64Musl), opt: "" }))
 expect BuildArgs.read(["--static", "site", "--out", "site/dist", "--base", "/docs/", "--route", "/a.json", "--built", "b", "--", "--context-file", "c.txt"], "/w") == Ok(Static({ dir: "/w/site", out: "/w/site/dist", base: "/docs/", routes: ["/a.json"], built: Some("/w/b"), flags: ["--context-file", "c.txt"] }))
 expect BuildArgs.read(["app", "--static"], "/w") == Ok(Static({ dir: "/w/app", out: "/w/app/dist", base: "/", routes: [], built: None, flags: [] }))
-expect BuildArgs.read(["app", "--android"], "/w") == Ok(Android({ dir: "/w/app", out: Beside, origin: At("http://10.0.2.2:8080"), id: "", label: "", google: Setting, handoff: "/auth/app", opt: "speed", shrink: Bool.False, trust: None, stories: Bool.False, host_only: Bool.False }))
-expect BuildArgs.read(["--android", "app", "--origin", "https://app.acme.example/", "--id", "dev.acme.app", "--label", "Acme", "--google", "", "--handoff", "", "--shrink", "--trust", "ca.pem", "--opt", "dev", "--stories", "--host-only", "--out", "acme.apk"], "/w") == Ok(Android({ dir: "/w/app", out: Given("/w/acme.apk"), origin: At("https://app.acme.example"), id: "dev.acme.app", label: "Acme", google: Given(""), handoff: "", opt: "dev", shrink: Bool.True, trust: Some("/w/ca.pem"), stories: Bool.True, host_only: Bool.True }))
+expect BuildArgs.read(["app", "--android"], "/w") == Ok(Android({ dir: "/w/app", out: Beside, origin: At("http://10.0.2.2:8080"), id: "", label: "", google: Setting, handoff: "/auth/app", opt: "speed", shrink: Bool.False, trust: None, stories: Bool.False, host_only: Bool.False, updates: Setting, makes: App }))
+expect BuildArgs.read(["--android", "app", "--origin", "https://app.acme.example/", "--id", "dev.acme.app", "--label", "Acme", "--google", "", "--handoff", "", "--shrink", "--trust", "ca.pem", "--opt", "dev", "--stories", "--host-only", "--updates", "/updates", "--update", "--out", "acme.apk"], "/w") == Ok(Android({ dir: "/w/app", out: Given("/w/acme.apk"), origin: At("https://app.acme.example"), id: "dev.acme.app", label: "Acme", google: Given(""), handoff: "", opt: "dev", shrink: Bool.True, trust: Some("/w/ca.pem"), stories: Bool.True, host_only: Bool.True, updates: Given("/updates"), makes: Update }))
 expect BuildArgs.read(["app", "--ios", "--no-server"], "/w") == Ok(Ios({ dir: "/w/app", out: Beside, origin: NoServer, label: "", opt: "speed", trust: None, stories: Bool.False, host_only: Bool.False }))
 expect {
 	refused = |args|
@@ -247,6 +250,7 @@ expect {
 		and refused(["app", "--nope"]).contains("not with --nope")
 		and refused(["app", "--android", "--ios"]).contains("--android or --ios, not both")
 		and refused(["app", "--ios", "--id", "dev.acme.app"]).contains("rocx build --ios: not with --id")
+		and refused(["app", "--ios", "--update"]).contains("rocx build --ios: not with --update")
 		and refused(["app", "--android", "--target", "arm64musl"]).contains("not with --target")
 		and refused(["app", "--android", "--origin", "acme.example"]).contains("http:// or https://")
 		and refused(["app", "--android", "--id", ""]).contains("--id: give it a value")

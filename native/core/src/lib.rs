@@ -34,6 +34,7 @@ pub mod native;
 mod pages;
 pub mod svg;
 pub mod tls;
+pub mod updates;
 pub mod values;
 
 // The engine's modules, by the names this crate has always used for them.
@@ -151,6 +152,11 @@ pub trait Platform: Send + Sync {
     fn cache_dir(&self) -> Option<String> {
         None
     }
+    /// On the main thread (D-268): the app ended and started again, as if closed and opened
+    /// (`Updates.restart!`). Whether the phone can.
+    fn restart(&self) -> bool {
+        false
+    }
     /// On the main thread (D-142): something moves (an animation, `on_frame!`), so the display's
     /// frames are wanted: `tick` each one until it answers false. Called again while they are.
     fn frames(&self) {}
@@ -209,6 +215,8 @@ pub enum Message {
     Fetched(u64, u64, Result<http::Bytes, String>),
     /// What a page half asked to be done next (D-141): a held event sent on, a `toggle`.
     Page(u64, pages::Work),
+    /// An update over the air is here, or the app's start is held good (D-268).
+    Updates(updates::News),
 }
 
 /// The platform an app's module must be built for (core/build.rs): a dev client refuses another.
@@ -293,11 +301,21 @@ pub fn start(
     Ok(())
 }
 
+/// The shell, given before `start` by one that asks for something first: what the host logs until
+/// then goes to its log.
+pub fn shell(platform: Box<dyn Platform>) {
+    let _ = PLATFORM.set(platform);
+}
+
+/// `files`'s, for the app's updates (D-268), set up after it.
+static FILES: OnceLock<String> = OnceLock::new();
+
 /// Where the app keeps what outlives its process (the app's files dir: the cookie jar, D-138).
 /// Called before `start`.
 pub fn files(dir: &str) {
     cookies::keep_in(dir, now_millis());
     handoff::keep_in(dir);
+    let _ = FILES.set(dir.to_string());
 }
 
 fn now_millis() -> u64 {
@@ -376,11 +394,16 @@ impl rocx_engine::Platform for Phone {
         );
     }
     fn stream(&self, id: u64, url: &str, headers: &[(String, String)]) {
+        // The phone's own (D-268): no server's.
+        if updates::listen(id, url) {
+            return;
+        }
         let stopper = http::Stopper::default();
         STREAMS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((id, stopper.clone()));
         http::stream(id, url.to_string(), headers.to_vec(), stopper);
     }
     fn stop_stream(&self, id: u64) {
+        updates::unlisten(id);
         let mut streams = STREAMS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         streams.retain(|(each, stopper)| {
             if *each == id {
@@ -419,6 +442,10 @@ impl rocx_engine::Platform for Phone {
             }
             answer.push(']');
             return Some(answer);
+        }
+        // packages/device's `Updates` (D-268).
+        if name == "updates.state" {
+            return Some(updates::state().into());
         }
         let origin = engine::with(|engine| engine.origin.clone());
         let answer = PLATFORM.get().and_then(|platform| platform.ask(name, arg, &origin));
@@ -694,6 +721,39 @@ pub fn ask(what: &str, arg: &str) -> String {
             }
             String::new()
         }
+        // The app's updates over the air (D-268), before the start: where they are (`updates::
+        // configure`; answered with the folder of the one to start, "" for the app as installed),
+        // and one that didn't start (why; answered with what to start instead). Then the app up,
+        // shown again and left, and whether one waits ("1").
+        "updates" => {
+            if let Some(dir) = FILES.get() {
+                updates::configure(std::path::Path::new(dir), arg);
+            }
+            updates::choose()
+        }
+        "updates-failed" => {
+            native::forget_tables();
+            updates::failed(arg)
+        }
+        "updates-started" => {
+            updates::started();
+            String::new()
+        }
+        "updates-shown" => {
+            updates::came_back();
+            String::new()
+        }
+        "updates-left" => {
+            updates::left();
+            String::new()
+        }
+        "updates-ready" => {
+            if updates::ready() {
+                "1".into()
+            } else {
+                String::new()
+            }
+        }
         "cookie" => cookies::for_request(arg, now_millis()).unwrap_or_default(),
         "attr" => {
             let Some((id, name)) = arg.split_once('\n') else { return String::new() };
@@ -859,6 +919,7 @@ pub fn pump() {
             Message::Heard(made, id, heard) if made == now => live::heard(id, heard),
             Message::Media(made, loaded) if made == now => media::loaded(loaded),
             Message::Page(made, work) if made == now => pages::work(work),
+            Message::Updates(news) => updates::news(news),
             Message::Fetched(made, token, answer) if made == now => {
                 if let Some(platform) = PLATFORM.get() {
                     match answer {
@@ -996,6 +1057,19 @@ fn timer(id: u64, ms: u64, repeat: bool, stop: Arc<AtomicBool>) {
 /// page functions apps commonly register (`calls.rs`: focus, click, reveal, go, replace_query).
 /// Whether one did: the engine logs any other, as the browser logs an effect no script registered.
 fn call_native(name: &str, arg: &str) -> bool {
+    // packages/device's `Updates` (D-268).
+    match name {
+        "updates.check" => {
+            updates::check(true);
+            return true;
+        }
+        "updates.restart" => {
+            // The start this makes is a new one: this one ran, and was left.
+            updates::left();
+            return PLATFORM.get().is_some_and(|platform| platform.restart());
+        }
+        _ => {}
+    }
     let origin = engine::with(|engine| engine.origin.clone());
     if PLATFORM.get().is_some_and(|platform| platform.call(name, arg, &origin)) {
         return true;

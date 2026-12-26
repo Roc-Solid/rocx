@@ -561,8 +561,11 @@ and what is parked, with why.
   app's Connect menu runs off the screen's edge: the browser at the same width keeps it on screen)
   and one that opens with its item in an inverted box (the same app's header's More menu: a bottom
   above its top).
-- **Updates over the air (D-267):** the app's Roc is a module that could be replaced; how it is found,
-  signed, checked against the installed host and undone waits for the maintainer's choice.
+- **Updates over the air on iOS (D-268):** Android's work. native/core has the whole of it (`updates.rs`)
+  but the shell's part: `Updates.kt`'s, in `native/ios/src/shell.rs` (what to start, the app shown and
+  left), and `rocx build --ios --updates`. An iOS app can't end and open itself, so
+  `Updates.restart!` needs the engine started again in place, as the dev client's `reload` does it.
+  Apple's rule 2.5.2 on code that changes what an app does is to be read again first.
 - **Try `rocx build --ios` and `rocx run` of a bundle with Xcode (D-265):** checked with stand-ins
   alone, on a machine without it. Android's were tried on an emulator, not yet on a phone on USB.
 - **`rocx build --android` and `--ios` need a clone (D-265):** an installed version has no `native/`.

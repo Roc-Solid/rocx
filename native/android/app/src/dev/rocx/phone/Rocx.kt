@@ -281,6 +281,9 @@ object Rocx {
         return Calls.answer(context, name, arg, origin)
     }
 
+    /** The app ended and started again (D-268, [Updates]): whether it could be. */
+    @JvmStatic fun restart(): Boolean = applier?.activity?.let { Updates.restart(it) } ?: false
+
     /** The system's languages, most wanted first, as BCP 47 tags with commas (D-164: `Browser.languages!`). */
     @JvmStatic fun languages(): String = android.os.LocaleList.getDefault().toLanguageTags()
 

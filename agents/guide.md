@@ -73,7 +73,9 @@ rocx changes. Write the app's own notes outside that block.
   the endpoints, `--client` only the pages.
 - `rocx build`: the release in `dist/`; `--image` a container image; `--static` plain files; `--android` and `--ios` a phone's
   app (an experiment, from a clone of rocx's repository);
-  `--out` puts it elsewhere.
+  `--out` puts it elsewhere. `--android --updates /updates` builds an app that takes updates over the
+  air from its server, and `--android --update` writes one into `static/updates` (signed with
+  `ROCX_UPDATES_KEY` in the `.env`).
 - `rocx generate`: writes `Generated/` and the browser's copy without building, for editors.
 - `rocx agents`: rewrites the rocx block in AGENTS.md (this guide's summary).
 - `rocx upgrade [version]`: moves the app onto the latest release (or the one named), and says
@@ -454,7 +456,9 @@ endpoints, since a page's own middleware runs only on the requests that reach th
 it in markup or a memo, not in a component's body (a body's read makes the phone wait for the page's
 document). What the
 person keeps on the device (settings, a draft, a game) is packages/device's `Local.signal!`, read once
-the page is drawn (`Local.loaded!`): in a browser too, with no server. An app with no server makes
+the page is drawn (`Local.loaded!`): in a browser too, with no server. An Android app built with
+`--updates` has a newer version of its pages at its next start; `Updates.ready!()` says one waits and
+`Updates.restart!()` starts it (packages/device). An app with no server makes
 its language's store with packages/intl's `Language.device_store!`: the default as rendered, then
 the language picked before (kept with `Local`), else the device's (`Browser.languages!`); what
 would flash by in the default waits for the store's `settled!()`

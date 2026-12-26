@@ -685,9 +685,10 @@
 		{ "name": "audio_module", "file": "packages/device/Audio.roc" },
 		{ "name": "audio_player", "file": "packages/device/static/audio.js" },
 		{ "name": "device_install", "file": "examples/pomodoro/main.roc", "pick": [
+			"import device.Updater",
 			"import device.Vibrator",
 			"program = App.program({",
-			"plugins: [AudioPlayer.plugin(), Vibrator.plugin()],",
+			"plugins: [AudioPlayer.plugin(), Updater.plugin(), Vibrator.plugin()],",
 			"})"
 		] },
 		{ "name": "vibrate_module", "file": "packages/device/Vibrate.roc" },
@@ -699,6 +700,7 @@
 			"Vibrate.pattern!(",
 			"}"
 		] },
+		{ "name": "updates_module", "file": "packages/device/Updates.roc", "defined": ["ready!", "restart!", "check!"] },
 		{ "name": "local_module", "file": "packages/device/Local.roc", "defined": ["signal!", "loaded!"] },
 		{ "name": "local_script", "file": "packages/device/static/local.js" },
 		{ "name": "local_use", "file": "examples/rack/routes/+page.rocx", "pick": [

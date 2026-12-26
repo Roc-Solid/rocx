@@ -56,10 +56,8 @@ class RocxActivity : Activity() {
         // before the app closes (Android 13's back callback; onBackPressed before it). HTTPS
         // (D-165): the app's context, for Android's certificate check.
         Rocx.files(filesDir.path, applicationContext)
-        // The app's stylesheets compiled at build time (D-156): read, not fetched and parsed. The
-        // certificate authorities it was built to trust beside the phone's (`--trust`, D-165).
+        // The certificate authorities it was built to trust beside the phone's (`--trust`, D-165).
         for (name in assets.list("rocx").orEmpty()) {
-            if (name.endsWith(".rcss")) Rocx.sheet(name.removeSuffix(".rcss"), assets.open("rocx/$name").use { it.readBytes() })
             if (name == "trust.pem" && !Rocx.trust(assets.open("rocx/$name").use { it.readBytes() })) Log.e("rocx", "assets/rocx/trust.pem holds no certificate")
         }
         // Signing in through a browser tab (D-144): the server's handoff path (the manifest's
@@ -98,12 +96,7 @@ class RocxActivity : Activity() {
         val path = intent.getStringExtra("path") ?: "/"
         // The app's page halves (D-141) start before its first page is asked for.
         Pages.start(this, origin, path)
-        val module = if (Rocx.started()) null else try {
-            assets.open("rocx/app.wasm").use { it.readBytes() }
-        } catch (_: java.io.IOException) {
-            null
-        }
-        val said = Rocx.start(module, origin, path)
+        val said = if (Rocx.started()) Rocx.start(null, origin, path) else Updates.start(this, meta, origin, path)
         if (said.isNotEmpty()) {
             Log.e("rocx", "the app can't start: $said")
             val shown = android.widget.TextView(this)
@@ -124,6 +117,17 @@ class RocxActivity : Activity() {
                 return true
             }
         })
+    }
+
+    /** The app on the screen (D-268): time to look for an update, now and then. */
+    override fun onStart() {
+        super.onStart()
+        Updates.shown()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Updates.left()
     }
 
     @Deprecated("Android 13's OnBackInvokedCallback takes it from there")
@@ -175,5 +179,7 @@ class RocxActivity : Activity() {
             Rocx.screen = null
         }
         super.onDestroy()
+        // Closed, not made again: an update that waits starts at the next opening (D-268).
+        if (isFinishing) Updates.closed()
     }
 }

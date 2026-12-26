@@ -92,6 +92,46 @@ test("rocx build --android: the app's settings, its Kotlin, Google's sheet, --tr
 	assert.doesNotMatch(shrunk.stderr, /signing in|signs in/);
 });
 
+test("rocx build --android --updates and --update: where the app finds its updates, and one of them", { skip, timeout: 10 * 60 * 1000 }, () => {
+	const out = s.at("updated.apk");
+	const apk = ["--android", "--opt", "dev", "--host-only", "--updates", "/updates/", "--out", out];
+	const keyless = build(apk);
+	assert.equal(keyless.status, 1);
+	assert.match(keyless.stderr, /ROCX_UPDATES_KEY=a-new-key/);
+	assert.ok(!existsSync(out));
+
+	s.put("Acme App/.env", "ROCX_UPDATES_KEY=k1\n");
+	const built = build(apk);
+	assert.equal(built.status, 0, built.said);
+	const said = s.unzip(out)["AndroidManifest.xml"].match(/rocx\.updates" android:value="([^"]*)"/)[1];
+	assert.match(said, /^\/updates public-of-k1 android-[0-9a-f]{16} \d{10}$/);
+	const host = said.split(" ")[2];
+
+	// The update is for the host the APK has, as the app it is, in the app's static files.
+	const update = build(["--android", "--update", "--opt", "dev", "--host-only"], { ANDROID_HOME: s.at("none"), KOTLINC: s.at("none") });
+	assert.equal(update.status, 0, update.said);
+	const [key, , into, id, on, number, ...files] = readFileSync(join(s.app, "static/updates", host, "latest.txt"), "utf8").trim().split("\n");
+	assert.deepEqual([key, id, on], ["k1", "dev.acme.app", host]);
+	assert.match(into, /static\/updates$/);
+	assert.ok(Number(number) >= Number(said.split(" ")[3]));
+	assert.match(files.map((file) => file.split("/").at(-1)).join(" "), /^app\.wasm styles-\w+\.css\.rcss$/);
+
+	// Other Kotlin in android/ is another host: an update can't bring it.
+	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n\t// changed\n}\n');
+	const other = build(["--android", "--update", "--opt", "dev", "--host-only", "--out", s.at("other")]);
+	assert.equal(other.status, 0, other.said);
+	assert.deepEqual(readdirSync(s.at("other")).filter((name) => name === host), []);
+
+	for (const [args, why] of [
+		[["--updates", "/updates", "--no-server"], /the app's server's, and it has none/],
+		[["--updates", "files.acme.example"], /isn't where updates are/],
+	]) {
+		const refused = build(["--android", "--host-only", ...args]);
+		assert.equal(refused.status, 1);
+		assert.match(refused.stderr, why);
+	}
+});
+
 test("rocx build --ios: a signed bundle for the simulator", { skip, timeout: 10 * 60 * 1000 }, () => {
 	const built = build(["--ios", "--opt", "dev", "--no-server", "--trust", s.at("ca.pem")]);
 	assert.equal(built.status, 0, built.said);

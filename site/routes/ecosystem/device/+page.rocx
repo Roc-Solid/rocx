@@ -8,16 +8,17 @@ import ../../../Generated/Paths
 
 ## The device package: what a page asks of the device it runs on, from a handler or a component:
 ## sound files (`Audio.play!`), the vibration motor (`Vibrate.pattern!`) and signals kept on the
-## device (`Local.signal!`), each with a plugin whose script is the browser's half; the API and the
+## device (`Local.signal!`), and a phone app's updates (`Updates.ready!`), each with a plugin whose script is the browser's half; the API and the
 ## name and JSON each sends; and the phone's halves by the same names.
 meta = {
 	title: "Device",
-	description: "packages/device, for Roc Solid apps: sound files from a handler, the phone's vibration motor, and signals that keep themselves on the device, in a browser and on Android and iOS. Each feature is a plugin of its own, whose script is the browser's half.",
+	description: "packages/device, for Roc Solid apps: sound files from a handler, the phone's vibration motor, signals that keep themselves on the device, and a phone app's updates over the air, in a browser and on Android and iOS. Each feature is a plugin of its own, whose script is the browser's half.",
 	toc: [
 		{ id: "install", label: "Installing it" },
 		{ id: "audio", label: "Sounds" },
 		{ id: "vibrate", label: "Vibration" },
 		{ id: "local", label: "Signals that keep themselves" },
+		{ id: "updates", label: "Updates over the air" },
 		{ id: "api", label: "Its API" },
 		{ id: "phone", label: "On a phone" },
 		{ id: "limits", label: "Not yet" },
@@ -36,10 +37,10 @@ view! = |_|
 				the device. The same lines work in a browser and in an app on Android and iOS.
 			</PageHero>
 			<p>
-				<code>Audio</code>, <code>Vibrate</code> and <code>Local</code> are modules both halves of an app
+				<code>Audio</code>, <code>Vibrate</code>, <code>Local</code> and <code>Updates</code> are modules both halves of an app
 				compile, so a component that uses one type-checks on the server too. In a browser each is answered by a
 				<a href={"${Paths.ecosystem}#plugins"}>plugin</a> of its own, which serves a small script every page
-				loads: <code>AudioPlayer</code>, <code>Vibrator</code> and <code>LocalStore</code>. An app lists the
+				loads: <code>AudioPlayer</code>, <code>Vibrator</code>, <code>LocalStore</code> and <code>Updater</code>. An app lists the
 				plugins of the features it uses, so an app that plays no sound loads no player. A phone needs no
 				script: its shell answers by the same names.
 			</p>
@@ -215,9 +216,53 @@ view! = |_|
 				changes until a reload.
 			</p>
 
+			<Heading id="updates">Updates over the air</Heading>
+			<p>
+				An Android app built with <code>rocx build --android --updates /updates</code> looks for a newer version
+				of its pages at that path of its server (or at an <code>https://</code> address, for a host of files), as
+				it starts and as it comes back to the screen. One it finds starts the next time the app does. A page can
+				say that it waits, and start it at once, as the <a href={Paths.examples_pomodoro}>pomodoro example</a>
+				does:
+			</p>
+			<Code
+				source={"import device.Updates\n\nnewer! = Updates.ready!()\n\n{if newer!()\n\t<button on:click={|| Updates.restart!()}>Restart to update</button>\nelse\n\t<></>}"}
+				numbers={Bool.False}
+			/>
+			<p>
+				A restart opens the app at its first page, without what the page held and didn't keep, so let the person
+				choose when. In a browser <code>ready!()</code> is always false: a page there is as new as its load.
+			</p>
+			<Code title={"${Sources.updates_module.file}, in part"} source={Sources.updates_module.rocx} />
+			<h3>Making one</h3>
+			<Code
+				source={"# once: the app, which looks for its updates at its server's /updates\nrocx build --android --origin https://app.acme.example --updates /updates\n\n# at each release: the update into static/updates, then the server with it\nrocx build --android --update\nrocx build"}
+				numbers={Bool.False}
+			/>
+			<ul>
+				<li>
+					Updates are signed with the app's own key, <code>ROCX_UPDATES_KEY</code> in the environment or the
+					<code>.env</code>. The first build without one makes a key and says it. Keep it: an installed app takes
+					only what that key signed.
+				</li>
+				<li>
+					An update brings the app's Roc and its stylesheet. A new version of Roc Solid's platform, or a change to
+					the Kotlin in <code>android/</code>, needs the app installed again: an app takes only updates made for
+					the host it has.
+				</li>
+				<li>
+					An update that can't load, or whose app ends twice before it has run five seconds, isn't started again:
+					the app goes back to the version before it.
+				</li>
+				<li>
+					An installed app can be older than its server for a while, so keep the endpoints it calls working.
+					<code>Updates.check!</code> looks for a newer version now, from an <code>{"<Errored>"}</code>'s
+					fallback for example.
+				</li>
+			</ul>
+
 			<Heading id="api">Its API</Heading>
 			<p>
-				<code>Audio</code>, <code>Vibrate</code> and <code>Local</code> are compiled by both halves
+				<code>Audio</code>, <code>Vibrate</code>, <code>Local</code> and <code>Updates</code> are compiled by both halves
 				(<code>main.roc</code> and <code>browser.roc</code> list them); the plugins by the server's half alone
 				(<code>main.roc</code>). Each plugin is a function of no arguments (<code>AudioPlayer.plugin()</code>): a plugin is
 				generic in the app's context type, and in Roc a plain value can have only one type.
@@ -237,6 +282,10 @@ view! = |_|
 						<tr><td></td><td><code>{"read! : Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])"}</code></td><td>what the device keeps under the key, now</td></tr>
 						<tr><td></td><td><code>{"write! : Str, a => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the value under the key, now</td></tr>
 						<tr><td><code>LocalStore</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the local plugin: <code>static/local.js</code>, at <code>/rocx/plugins/local/local.js</code></td></tr>
+						<tr><td><code>Updates</code></td><td><code>{"ready! : () => (() => Bool)"}</code></td><td>whether a newer version of the phone's app waits for it to start again; false in a browser</td></tr>
+						<tr><td></td><td><code>{"restart! : () => {}"}</code></td><td>ends the app and opens it again, at its first page, with the version that waits</td></tr>
+						<tr><td></td><td><code>{"check! : () => {}"}</code></td><td>looks for a newer version now</td></tr>
+						<tr><td><code>Updater</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the updater plugin: <code>static/updates.js</code>, at <code>/rocx/plugins/updates/updates.js</code></td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -252,6 +301,8 @@ view! = |_|
 						<tr><td><code>Vibrate.once!</code>, <code>Vibrate.pattern!</code></td><td><code>{"Browser.call!(\"vibrate.pattern\", …)"}</code></td><td><code>{"{ pattern }"}</code></td><td>none</td></tr>
 						<tr><td><code>Local.read!</code>, <code>Local.signal!</code></td><td><code>{"Browser.ask!(\"local.get\", …)"}</code></td><td><code>{"{ key }"}</code></td><td>the text kept under the key, <code>""</code> for none</td></tr>
 						<tr><td><code>Local.write!</code>, a signal's <code>set!</code></td><td><code>{"Browser.ask!(\"local.set\", …)"}</code></td><td><code>{"{ key, value }"}</code> (the value's JSON)</td><td>whether it was kept</td></tr>
+						<tr><td><code>Updates.ready!</code></td><td><code>{"Browser.ask!(\"updates.state\", …)"}</code></td><td><code>{"{}"}</code></td><td><code>"none"</code>, <code>"waiting"</code> or <code>"ready"</code></td></tr>
+						<tr><td><code>Updates.restart!</code>, <code>Updates.check!</code></td><td><code>{"Browser.call!(\"updates.restart\", …)"}</code>, <code>"updates.check"</code></td><td><code>{"{}"}</code></td><td>none</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -269,6 +320,7 @@ view! = |_|
 						<tr><td><code>audio.play</code></td><td>a MediaPlayer plays the file, fetched from your app's server, at the same volume and rate</td><td>nothing yet</td></tr>
 						<tr><td><code>vibrate.pattern</code></td><td>Android's <code>Vibrator</code> plays the pattern as a waveform; the manifest asks for <code>android.permission.VIBRATE</code>, granted at install with no prompt</td><td>nothing yet</td></tr>
 						<tr><td><code>local.get</code>, <code>local.set</code></td><td>the app's <code>SharedPreferences</code> (<code>rocx.local</code>), written to memory at once and to disk soon after</td><td>the app's <code>NSUserDefaults</code>, under <code>{"rocx.local.<key>"}</code></td></tr>
+						<tr><td><code>updates.state</code>, <code>updates.restart</code>, <code>updates.check</code></td><td>the host's, for an app built with <code>--updates</code>; any other takes none</td><td>takes none yet</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -288,7 +340,7 @@ view! = |_|
 			<Heading id="limits">Not yet</Heading>
 			<ul>
 				<li>A sound can't be stopped, paused or looped, and a play answers nothing: your code can't tell when a sound ends, or whether it played. The first play waits for the download.</li>
-				<li>iOS plays no sound and buzzes no motor.</li>
+				<li>iOS plays no sound, buzzes no motor and takes no updates over the air.</li>
 				<li>Two tabs of one app don't see each other's kept values change until a reload, and a value is read and written whole.</li>
 			</ul>
 			<p>

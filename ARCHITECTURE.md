@@ -290,7 +290,9 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 - **Phones**: `rocx build --android` and `--ios` (D-265; `rocx-cli/Android.roc`, `Ios.roc`) build the
   browser's copy as a module (`app.wasm`, D-267, on web/platform with `native/module` for its host) and
   the native host, and package the two (an APK; a bundle for the simulator); `--no-server`
-  builds an app that has none. They need a clone, for `native/`. `rocx run` (`Run.roc`) installs and
+  builds an app that has none. `--updates` builds an Android app that takes updates over the air (D-268),
+  and `--update` writes one (`rocx-cli/Updates.roc`; the phone's half is `native/core/src/updates.rs`).
+  They need a clone, for `native/`. `rocx run` (`Run.roc`) installs and
   opens what they made, by adb or simctl.
 - **The compiler** is a fork of Roc, pinned in the Justfile and linked as `.tools/roc-active`
   (AGENTS.md, "Toolchain"; `test/compiler-bugs/`).
@@ -606,5 +608,6 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
 - D-165 The phones speak HTTPS (rustls, the phone's own certificate check) and gzip
 - D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine
+- D-268 An Android app takes updates over the air: signed files at an address its build names
 
 <!-- end of the decisions index -->

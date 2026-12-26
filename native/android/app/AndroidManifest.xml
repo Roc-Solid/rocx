@@ -51,6 +51,10 @@
                  none). The shell tells the host on Android 14 and later, when the APK has the
                  sheet's part. -->
             <meta-data android:name="rocx.google" android:value="@GOOGLE@" />
+            <!-- Updates over the air (D-268, rocx build's updates option; empty: none): their
+                 address, the public key they are signed with, the host they must be for, and this
+                 build's number, spaces between. -->
+            <meta-data android:name="rocx.updates" android:value="@UPDATES@" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

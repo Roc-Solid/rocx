@@ -18651,8 +18651,7 @@ the keyed table of 1,000 rows, are within 10%. The APK is 1.7 to 1.9 MB bigger, 
 more memory (`native/README.md`, Measurements). The interpreter runs nothing in
 parallel and has no limit of time: an endless loop in an app's Roc hangs its screen, as it did natively.
 
-**Not done.** Updates over the air: the module is the one the app was built with. Signing, where the
-newest is found, what fits an installed host, and going back after a bad one are a decision of their own.
+**Not done.** Updates over the air: the module is the one the app was built with. (Done for Android since: D-268.)
 
 **Reversible.** Yes, in git; the engine's side is one trait (`roc::Machine`).
 
@@ -18662,3 +18661,66 @@ recursion, addresses outside the memory, a module that isn't an app). On the And
 examples/board signed in against its production server, the keyed table, and `rocx dev --android`'s
 edit, mistake and fix. **Not run on iOS**: the shell was only type-checked for the simulator, on a Mac
 without Xcode. Nor on a phone in the hand.
+
+## D-268 An Android app takes updates over the air: signed files at an address its build names
+
+**Status.** Current (2026-12-26).
+
+**Context.** Since D-267 an app's Roc is a module that the phone's host runs, so an installed app could
+start a newer one. The maintainer wanted the app to know an address where its newest version is, which the
+app's own server or a host of files such as S3 could serve; an update that starts at the next cold start;
+something an app can use to tell the person one is there and restart; Android first, iOS soon after, and
+no channels or gradual rollouts yet.
+
+**Options.**
+
+1. Where an update is said: an endpoint of the server that is asked what fits an app, or plain files. An
+   endpoint can answer each app differently, but every app would need our server.
+2. When it starts: at once, in place of the running page; at the next start alone; or at the next start,
+   with a way for the page to bring that forward.
+3. How a page hears of it: a new hosted function of the platform, or names the phone answers through
+   what there is (`Browser.ask!`, `Browser.call!`, `Endpoint.listen!`).
+4. What an installed app may take: a version range said by hand, or a hash of what a module needs of its host.
+5. Trust: HTTPS alone, or a signature.
+
+**Decision.** Files; the next start, or sooner when the page asks; the names there are; a hash; a signature.
+
+```sh
+rocx build --android --updates /updates     # the app: a path of its server, or https://files.acme.example/app
+rocx build --android --update               # an update, into static/updates (or --out)
+```
+
+```roc
+newer! = Updates.ready!()                    # packages/device
+{if newer!() <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
+```
+
+- **A path is the app's server's, an address is itself.** Nothing is guessed. An app's own URLs are relative, so the
+  build says which it is.
+- **`latest.txt` for each host, and files named by their hash.** `latest.txt` is written last, so what it
+  names is there. An app sees only updates for the host it has: the platform's header, the hosted
+  functions, the compiler, and the app's Kotlin.
+- **Ed25519**, with a key of the app's own (`ROCX_UPDATES_KEY`). The APK holds the public half. The files may
+  then be on a host that isn't trusted. The signed text names the app and the host, so one update can't
+  be passed off as another's, and an older one is refused by its number.
+- **The host does all of it** (`native/core/src/updates.rs`): iOS's shell will need only its own start.
+- **No platform change.** `Updates` asks `updates.state` and listens to `/rocx/phone/updates`, which the
+  phone answers itself. In a browser the plugin's script says there is nothing to update.
+- **Going back**: an update that doesn't load, or whose process ends twice before it has run 5 s, is given up
+  for the one before it, else the app as installed.
+- **A restart is a new process**, so an update starts one way only.
+
+**Costs.** One request as the app starts. examples/pomodoro's update is 123 KB (gzip, which the host had;
+brotli would be smaller and need a decoder). An app may be older than its server for a start or more, so a
+server keeps the endpoints its installed apps call; `Updates.check!` lets a page that failed look at once.
+
+**Not done.** iOS (TODO.md). An update that runs but shows an error page isn't undone by the phone. No
+part of a file is sent alone: a changed module is fetched whole. Google Play's policy excepts code run by an
+interpreter; Apple's rule 2.5.2 is stricter about code that changes what an app does, and is a risk of review.
+
+**Reversible.** Yes: an app built without `--updates` has none of it.
+
+**Tested.** native/core's tests of the signature, the files, going back and a whole check over HTTP; the
+phones' tests of the CLI with stand-ins. On the Android 16 emulator, examples/pomodoro: from its server and
+from a plain file server, the restart, back and open again, a broken module, another key, a file cut short,
+a process ended twice, no server, a newer APK. Not on a phone in the hand.

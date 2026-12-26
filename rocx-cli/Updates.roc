@@ -1,0 +1,110 @@
+## An app's updates over the air (D-268), as `rocx build --android` makes them: files a phone finds at
+## the address its app was built with (`--updates`), written by `--update` and signed with the app's
+## key. native/core's updates.rs says what they are and what the phone does with them; its
+## `rocx-update` writes them.
+import pf.Cmd
+import pf.Env
+import pf.File
+import pf.Time
+import Android
+import Fs
+import Hosts
+import Native
+import Term
+import Text
+
+Updates := [].{
+
+	## What `rocx-update` is run with.
+	Tool : { program : Str, key : Str }
+
+	## Where the app's updates are, from what was asked (`--updates`), else its
+	## android/app.properties; "" for an app that takes none. An `http(s)://` address, or a path of
+	## the app's own server, which there must then be.
+	address : [Given(Str), Setting], Str, Native.Origin -> Try(Str, [Failed(Str)])
+	address = |asked, properties, origin| {
+		said = match asked {
+			Given(text) => text
+			Setting => Android.setting(properties, "updates") ?? ""
+		}
+		at = if (said == "/") said else said.drop_suffix("/")
+		if at.is_empty() {
+			Ok("")
+		} else if at.contains(" ") or !["http://", "https://", "/"].any(|start| at.starts_with(start)) {
+			Err(Failed("\"${at}\" isn't where updates are: a path of the app's server (/updates), or an http:// or https:// address"))
+		} else if at.starts_with("/") and origin == NoServer {
+			Err(Failed("updates at ${at} are the app's server's, and it has none (--no-server): give the address of a host of files (https://…)"))
+		} else {
+			Ok(at)
+		}
+	}
+
+	## The app's key, `ROCX_UPDATES_KEY` in the environment or its `.env`, with `rocx-update` built.
+	## Without one, a new one is said, to keep.
+	tool! : { rocx : Str, dir : Str, styled : Bool } => Try(Tool, [Failed(Str)])
+	tool! = |given| {
+		native = Native.dir!(given.rocx)?
+		program = Fs.join([native, "target", "release", "rocx-update"])
+		_ = Term.step!(given.styled, "updates", || Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", "rocx-native", "--bin", "rocx-update"]).cwd(native), given.rocx, Bool.False), "cargo build (rocx-update)"))?
+		key = Hosts.setting(Env.var!("ROCX_UPDATES_KEY") ?? "", Hosts.env_settings(Fs.read_or_empty!(Fs.join([given.dir, ".env"]))), "ROCX_UPDATES_KEY")
+		if key.is_empty() {
+			made = Text.trim(Hosts.run!(Cmd.new(program).args(["key"]), "rocx-update key")?)
+			return Err(Failed("the app's updates are signed, and it has no key. Here is a new one: keep it in the app's .env (never committed), and somewhere safe, for an app takes only updates signed with the key it was built with:\n\nROCX_UPDATES_KEY=${made}"))
+		}
+		Ok({ program, key })
+	}
+
+	run! : Tool, List(Str) => Try(Str, [Failed(Str)])
+	run! = |tool, args| Hosts.run!(Cmd.new(tool.program).args(args).env("ROCX_UPDATES_KEY", tool.key), "rocx-update").map_ok(Text.trim)
+
+	## The manifest's `rocx.updates`: the address, the public key, the host and the build's number.
+	setting! : Tool, { address : Str, host : Str } => Try(Str, [Failed(Str)])
+	setting! = |tool, of| {
+		public = Updates.run!(tool, ["public"])?
+		Ok("${of.address} ${public} ${of.host} ${Updates.number!().to_str()}")
+	}
+
+	## A build's number: the later of two is the newer.
+	number! : () => U64
+	number! = || Time.now_ns!() // 1_000_000_000
+
+	## The host an app's module needs: Android's, of this platform, engine and compiler, with the
+	## app's own Kotlin, which an update can't bring. The same for a build and its later updates until
+	## one of those changes: then the app is installed again.
+	host! : { rocx : Str, roc : Str, dir : Str } => Str
+	host! = |of| {
+		version =
+			match Cmd.new(of.roc).args(["version"]).output!() {
+				Ok(ran) => Text.trim(ran.stdout)
+				Err(_) => "unknown"
+			}
+		shared = [["web", "platform", "main.roc"], ["web", "platform", "Host.roc"], ["engine", "src", "hosted.rs"]].map(|path| Fs.join([of.rocx].concat(path)))
+		own = Android.kotlin_files!(Fs.join([of.dir, "android"]))
+		var $said = [version]
+		for file in shared.concat(own) {
+			$said = $said.append(Fs.read_or_empty!(file))
+		}
+		"android-${Text.cut(Crypto.SHA256.hash(Str.join_with($said, "\u(0)").to_utf8()).to_hex().to_utf8(), 0, 16)}"
+	}
+
+	## The update written into `out`: `files`, for `host`, as the app `id`. How many bytes a phone
+	## fetches of it.
+	write! : Tool, { out : Str, id : Str, host : Str, files : List(Str) } => Try(U64, [Failed(Str)])
+	write! = |tool, of| {
+		if File.exists!(of.out) and !File.is_dir!(of.out) {
+			return Err(Failed("${of.out} is a file: --out names the folder the updates are in"))
+		}
+		said = Updates.run!(tool, ["write", of.out, of.id, of.host, Updates.number!().to_str()].concat(of.files))?
+		Ok(U64.from_str(said) ?? 0)
+	}
+}
+
+expect Updates.address(Setting, "updates = /updates/\n", At("https://acme.example")) == Ok("/updates")
+expect Updates.address(Given(""), "updates=/updates", NoServer) == Ok("")
+expect Updates.address(Setting, "", NoServer) == Ok("")
+expect Updates.address(Given("https://files.acme.example/app/"), "", NoServer) == Ok("https://files.acme.example/app")
+expect
+	match (Updates.address(Given("/updates"), "", NoServer), Updates.address(Given("files.acme.example"), "", NoServer)) {
+		(Err(Failed(own)), Err(Failed(bare))) => own.contains("it has none") and bare.contains("isn't where updates are")
+		_ => Bool.False
+	}

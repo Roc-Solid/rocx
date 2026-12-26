@@ -717,6 +717,13 @@ pub fn add_table(name: &str, table: Vec<u8>) -> bool {
     true
 }
 
+/// The tables given so far, forgotten: they were of an update that didn't start (D-268).
+pub fn forget_tables() {
+    if let Ok(mut tables) = TABLES.lock() {
+        tables.clear();
+    }
+}
+
 /// The names of the stylesheets compiled for the app (D-156), which the app's pages link as
 /// `/rocx/<name>`: a phone that draws its pages without their documents (D-160) styles them with
 /// these, whatever the page's `<head>` says (a `<NoHydration>` the phone renders empty).

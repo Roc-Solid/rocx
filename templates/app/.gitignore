@@ -12,5 +12,7 @@ dist/
 *.tar
 *.apk
 *.app/
+# Updates for its phone app (rocx build --android --update), made for each release
+static/updates/
 data/
 *.db*

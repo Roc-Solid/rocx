@@ -768,6 +768,7 @@ dependencies = [
  "flate2",
  "jni",
  "rcgen",
+ "ring",
  "rocx-bridge",
  "rocx-engine",
  "rustls",

@@ -117,6 +117,21 @@ impl Platform for Android {
         }
     }
 
+    /// Kotlin's `Rocx.restart()` (D-268): the process ends in it, when it can.
+    fn restart(&self) -> bool {
+        let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return false };
+        let Ok(mut env) = vm.get_env() else { return false };
+        let asked = (|| -> jni::errors::Result<bool> {
+            let class = JClass::from(env.new_local_ref(rocx.as_obj())?);
+            env.call_static_method(&class, "restart", "()Z", &[])?.z()
+        })();
+        asked.unwrap_or_else(|_| {
+            let _ = env.exception_describe();
+            let _ = env.exception_clear();
+            false
+        })
+    }
+
     fn call(&self, name: &str, arg: &str, origin: &str) -> bool {
         let (Some(vm), Some(rocx)) = (VM.get(), ROCX.get()) else { return false };
         let Ok(mut env) = vm.get_env() else { return false };
@@ -840,6 +855,7 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_files(
     context: JObject,
 ) {
     let dir = text(&mut env, &dir);
+    core::shell(Box::new(Android));
     core::files(&dir);
     #[cfg(target_os = "android")]
     if !core::tls::android::context(&mut env, context) {

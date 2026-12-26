@@ -13,6 +13,11 @@ path = "src/lib.rs"
 name = "rocx-css"
 path = "src/bin/rocx-css.rs"
 
+# An app's update over the air, written and signed (D-268, `rocx build --android --update`).
+[[bin]]
+name = "rocx-update"
+path = "src/bin/rocx-update.rs"
+
 [dependencies]
 # The engine (engine/): signals, memos, effects, the document, navigation, actions, channels, and
 # web/platform's hosted functions. The app's Roc runs in a machine under it (D-267, machine.rs).
@@ -29,6 +34,8 @@ taffy = { version = "0.16", default-features = false, features = ["std", "flexbo
 # system's roots elsewhere). 0.6, as it speaks jni 0.21, native/android's; 0.7 speaks jni 0.22.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = "0.6"
+# An update's signature and its files' hashes (D-268): rustls's own provider, so nothing more is linked.
+ring = "0.17"
 # gzip (D-165): an answer a server compressed (every request but a stream's asks for it), unpacked
 # by miniz_oxide, flate2's pure-Rust backend.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

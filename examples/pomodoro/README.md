@@ -66,6 +66,9 @@ On the phone, the ring is drawn natively from the SVG, and the chime and the buz
 phone's host (it fetches the chime from the server). `screens/android.webp` is the page on the
 emulator; the docs site's page for this example shows it.
 
+Built with `rocx build --android --updates /updates`, the installed app takes updates from its server
+(`rocx build --android --update` writes one into `static/updates`), and the page says when one waits.
+
 Not yet: while the app is in the background, the phone keeps time, but it doesn't tell you a session
 ended until you come back to the app. An alarm the system raises is listed in the repository's
 TODO.md.
@@ -99,7 +102,8 @@ TODO.md.
 |---|---|
 | One page, the same on the web and on Android | `routes/+page.rocx`; `rocx dev --android` |
 | A timer kept by a deadline, not by counting ticks | `create_effect!` + `set_interval!` + `Time.now_millis!` in `routes/+page.rocx`; `Pomodoro.left` |
-| A sound and a buzz, each from a plugin with a browser half and a phone half | `Audio.play!`, `Vibrate.pattern!` in the page; `plugins: [AudioPlayer.plugin(), Vibrator.plugin()]` in `main.roc`; the phone's `native/android/app/src/dev/rocx/phone/Calls.kt` |
+| A sound and a buzz, each from a plugin with a browser half and a phone half | `Audio.play!`, `Vibrate.pattern!` in the page; `plugins: [AudioPlayer.plugin(), Updater.plugin(), Vibrator.plugin()]` in `main.roc`; the phone's `native/android/app/src/dev/rocx/phone/Calls.kt` |
+| A newer version of the phone's app offered, over the air (D-268) | `Updates.ready!`, `Updates.restart!` in `routes/+page.rocx`; `rocx build --android --updates` |
 | An action without a form, and the reads it refreshes | `use_action!(Api.post_sessions({}))`; `today!` |
 | A refusal of an action shown, and sent again | `sessions.refused!()`, `sessions.resend!` in `routes/+page.rocx` |
 | `<Loading>` and `<Errored>` around a read | the "today" section of `routes/+page.rocx` |

@@ -115,13 +115,15 @@ Help := [].{
 				"rocx build [dir] --static [--out dist] [--base /path/] [--route <path>]… [--built <build>]",
 				"                 [-- server options…]",
 				"rocx build [dir] --android [--origin URL | --no-server] [--out <name>.apk] [--id dev.acme.app]",
-				"                 [--label L] [--google P] [--handoff P] [--shrink] [--trust F] [--opt L]",
+				"                 [--label L] [--google P] [--handoff P] [--updates A] [--shrink] [--trust F]",
+				"                 [--opt L]",
+				"rocx build [dir] --android --update [--out static/updates] [--id dev.acme.app] [--opt L]",
 				"rocx build [dir] --ios [--origin URL | --no-server] [--out <Name>.app] [--label L]",
 				"                 [--trust F] [--opt L]",
 			],
 			about: [
 				"The app in `dir` (here by default) built to deploy: its server optimized for speed, with the database engine its program names alone (SQLite if none) and, for Linux, no debug info; the browser's wasm optimized for size, carrying only the runtime code its pages reach. The build replaces where it goes only once it is complete, and that must be empty or an earlier build.",
-				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158), built from a clone of rocx's repository. An Android app needs the Android SDK and NDK, Java and kotlinc (`$ANDROID_HOME`, `$ANDROID_NDK`, `$JAVA_HOME`, `$KOTLINC`, else Android Studio's), and is signed with Android's debug key; its `id`, `label` and `google` are `name=value` lines in the app's `android/app.properties`. An iOS one needs Xcode, and runs on the simulator alone.",
+				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158), built from a clone of rocx's repository. An Android app needs the Android SDK and NDK, Java and kotlinc (`$ANDROID_HOME`, `$ANDROID_NDK`, `$JAVA_HOME`, `$KOTLINC`, else Android Studio's), and is signed with Android's debug key; its `id`, `label`, `google` and `updates` are `name=value` lines in the app's `android/app.properties`. An iOS one needs Xcode, and runs on the simulator alone.",
 			],
 			options: [
 				[
@@ -149,6 +151,8 @@ Help := [].{
 					{ flag: "--id ID", what: "Android: its application id (`dev.rocx.example.<name>` by default)" },
 					{ flag: "--google P", what: "Android: the server's path for signing in with Google, done with Google's account sheet (`/auth/google`; none by default, and `\"\"` for none)" },
 					{ flag: "--handoff P", what: "Android: the server's path for signing in through a browser tab (`/auth/app` by default, `\"\"` for none)" },
+					{ flag: "--updates A", what: "Android: where it finds its updates over the air: a path of its server (`/updates`), or the http:// or https:// address of a host of files; none by default. They are signed: `ROCX_UPDATES_KEY`, in the environment or the app's `.env`" },
+					{ flag: "--update", what: "Android: an update for the installed app instead of an APK, files written into `static/updates` (or `--out`) to serve where `--updates` says; it starts at the app's next start (packages/device's `Updates` offers it sooner)" },
 					{ flag: "--shrink", what: "Android: its Kotlin as one dex, cut to what is used (R8), for an APK to ship" },
 					{ flag: "--stories", what: "for a server built by `rocx generate --dev`: the same stylesheet, with the stories' styles" },
 					{ flag: "--host-only", what: "for work on rocx's phone hosts: the app's Roc as last built" },

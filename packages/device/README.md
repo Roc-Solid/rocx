@@ -1,8 +1,8 @@
 # device
 
 What a page asks of the device it runs on, for Roc Solid apps: sound files played from a handler
-(`Audio`), the phone's vibration motor (`Vibrate`), and signals that keep themselves on the device
-(`Local`). Each works in a browser through a plugin of its own, whose script is the browser's half,
+(`Audio`), the phone's vibration motor (`Vibrate`), signals that keep themselves on the device
+(`Local`), and a phone app's updates over the air (`Updates`). Each works in a browser through a plugin of its own, whose script is the browser's half,
 and on a phone through the shell, which answers by the same name. An app lists the plugins of the
 features it uses, so each script reaches only the apps that list it.
 
@@ -20,12 +20,13 @@ app [program] { device: "…/packages/device/main.roc", pf: platform "…/server
 
 import device.AudioPlayer
 import device.LocalStore
+import device.Updater
 import device.Vibrator
 import Generated/App
 
 program = App.program({
 	# …
-	plugins: [AudioPlayer.plugin(), Vibrator.plugin(), LocalStore.plugin()],
+	plugins: [AudioPlayer.plugin(), Vibrator.plugin(), LocalStore.plugin(), Updater.plugin()],
 })
 ```
 
@@ -35,16 +36,20 @@ Then import the module where a handler or a component uses it, on either half of
 import device.Audio
 import device.Vibrate
 import device.Local
+import device.Updates
 
 <button on:click={|| Audio.play!("/sounds/eat.wav")}>Eat</button>
 <button on:click={|| Vibrate.pattern!([200, 100, 200])}>Buzz twice</button>
 
 (games!, set_games!) = Local.signal!("rack.games", Rack.no_games)
+
+newer! = Updates.ready!()
+{if newer!() <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
 ```
 
 ## API
 
-`Audio`, `Vibrate` and `Local` are compiled by both halves (`main.roc` and `browser.roc` list them);
+`Audio`, `Vibrate`, `Local` and `Updates` are compiled by both halves (`main.roc` and `browser.roc` list them);
 the plugins by the server's half alone (`main.roc`). Each plugin is a function of no arguments (`AudioPlayer.plugin()`):
 a plugin is generic in the app's context type, and in Roc a plain value can have only one type.
 
@@ -61,6 +66,10 @@ a plugin is generic in the app's context type, and in Roc a plain value can have
 | | `read! : Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])` | What the device keeps under the key, now. |
 | | `write! : Str, a => Try({}, [NotKept, Unanswered])` | Keeps the value under the key, now. |
 | `LocalStore` | `plugin : () -> Plugin.Value(context)` | The local plugin: `static/local.js`, at `/rocx/plugins/local/local.js`. |
+| `Updates` | `ready! : () => (() => Bool)` | Whether a newer version of the phone's app waits for it to start again; false in a browser. |
+| | `restart! : () => {}` | Ends the app and opens it again, at its first page, with the version that waits. |
+| | `check! : () => {}` | Looks for a newer version now. The app looks by itself as it starts, and when it comes back to the screen ten minutes or more after the last look. |
+| `Updater` | `plugin : () -> Plugin.Value(context)` | The updater plugin: `static/updates.js`, at `/rocx/plugins/updates/updates.js`, which answers that a browser has nothing to update. |
 
 Every page loads a listed plugin's script before `start.js`, so what it registers is there before
 the page wakes.
@@ -99,5 +108,19 @@ fails nothing: the engine logs it as unanswered.
 | The Mac runner (tests) | memory, for the run | `native/mac/src/main.rs` |
 
 The values outlive the app being closed, and go when it is uninstalled.
+
+### Updates
+
+| Target | What `updates.state`, `updates.restart` and `updates.check` do | Its half |
+|---|---|---|
+| A browser | nothing to update: `ready!()` stays false, the calls do nothing | `static/updates.js` |
+| Android | for an app built with `--updates` (D-268), the updates it found, and a restart into one; for any other, as a browser | `native/core/src/updates.rs`, and `native/android/app/src/dev/rocx/phone/Updates.kt` |
+| iOS (the simulator) | takes no updates yet: `ready!()` stays false | `native/core/src/updates.rs` |
+| The Mac runner (tests) | takes none | `native/core/src/updates.rs` |
+
+A version found starts by itself the next time the app starts, so a page that says nothing of it is
+up to date a start later. `ready!()` and `restart!()` are for the page that offers it sooner; what the
+page holds and didn't keep is gone with the restart, so a person chooses when. `native/README.md`,
+"Updates over the air", says how to build and serve them.
 
 `PROPOSALS.md` says what it waits on.
