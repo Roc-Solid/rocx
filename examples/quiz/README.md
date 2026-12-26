@@ -82,13 +82,14 @@ cookie is `Secure` (D-123). `bin/rocx build examples/quiz --image` makes a conta
 
 | Feature | Where to look |
 |---|---|
-| One actor per room, keyed by the room's code. `Rooms` is the actor's kind (its `name` and `initial` state); its ten methods each have their own reply, and are asked or told by name (`Rooms.join.ask!`, `Rooms.beat.tell!`). It takes one turn at a time, and Next says which question or answer it was pressed on, so two answers at once, the clock running out and the host pressing Next never trip over each other | `Rooms.roc` |
+| One actor per room, keyed by the room's code. `Rooms` is the actor's kind (its `name` and `initial` state); its eleven methods each have their own reply, and are asked or told by name (`Rooms.join.ask!`, `Rooms.beat.tell!`). It takes one turn at a time, and Next says which question or answer it was pressed on, so two answers at once, the clock running out and the host pressing Next never trip over each other | `Rooms.roc` |
 | An actor's own timers: closing each question and moving each reveal on (`me.after!`, `Actor.cancel!`) | `Rooms.timed!` |
 | A crash in a turn: the platform logs it and the room keeps its state; the asker gets `ActorErr(why)`, which the channel answers as a failure (`Failed(why)`: why on the server's log, a plain 500 to the page), as joining and opening a room do; a read shows a vacant room | `routes/api/rooms/[code]/+server.roc` (`receive!`), `Entry.roc`, `Rooms.look!` |
 | The rules as pure functions, given the time: joining, starting, picking, closing, advancing, the views | `Game.roc` (41 `expect`s that play games on a clock they choose) |
 | Scoring as a pure, tested function; places with ties | `Score.roc` |
-| A channel per room: the room's view published after each turn that changes it; a check for each subscriber (`channel!`); the room as it is now on each connect (`on_open!`); what pages say (`receive!`: Start, Next and the phase it was pressed on, Again, a pick); a tab that goes (`on_close!`) | `routes/api/rooms/[code]/+server.roc`, `Rooms.turned!` |
+| A channel per room: the room's view published after each turn that changes it; a check for each subscriber (`channel!`); the room as it is now on each connect (`on_open!`); what the host's page says (`receive!`: Start, Next and the phase it was pressed on, Again); a tab that goes (`on_close!`) | `routes/api/rooms/[code]/+server.roc`, `Rooms.turned!` |
 | Following a room from a page: subscribe from an effect, keep the newest view, say things on the channel (`Endpoint.subscribe!`, `Endpoint.say!`) | `Feed.rocx` |
+| A player's answer as an action (`use_action!`), not a message on the channel, so the phone hears whether it counted: shown at once as a guess (`create_optimistic!`, `on_submit!`), undone with why if it got lost, and tapped again; the same answer twice counts once | `Playing` in `routes/play/[code]/+page.rocx`, `routes/api/rooms/[code]/picks/+server.roc`, `Rooms.picked` |
 | Presence (packages/presence): who is in the room, kept in the actor's state as presence's `Room` (join, leave after a grace period, sweep), and `<AvatarStack>`, a player who dropped greyed (`Offline`) | `Rooms.roc` (`tab_joined`, `present`), `Ui/Lobby.rocx` |
 | A countdown kept honest: each view sets a deadline by the phone's clock (`Time.now_millis!`); `set_interval!` shows what is left and stops itself at zero with its `clear!`; the effect's next run stops the old interval | `Ui/Countdown.rocx` |
 | `set_timeout!` to time a reveal: the leaderboard's points landing, the bars rising | `Ui/Board.rocx`, `Ui/Tally.rocx` |
@@ -96,7 +97,7 @@ cookie is `Secure` (D-123). `bin/rocx build examples/quiz --image` makes a conta
 | Transitions: each phase is its own `if` or `match` part that flies, scales or fades in and out (`transition:in`, `transition:out`); names that grow into the lobby (`transition`); podium steps that grow up in turn (`Transition.grow(Bottom).delay(…)`) | `routes/host/[code]/+page.rocx`, `routes/play/[code]/+page.rocx`, `Ui/Lobby.rocx`, `Ui/Podium.rocx` |
 | `transition:move`: the leaderboard's rows gliding to their new places | `Ui/Board.rocx` |
 | Charts (packages/charts): how the room answered, as a `<BarChart>` whose bars (`BarChart.Bar`) rise from nothing. A bar may give its `color` (D-130); these take the chart's | `Ui/Tally.rocx` (`bars`) |
-| Forms (packages/forms): one schema for a page and its endpoint (`LiveForm`, `<TextField>`, `<IssueSummary>`); the endpoint names it as its body's rules (`post_body = Joining.form`, D-093), so what doesn't pass, as a form or as JSON, is refused with its issues before the handler runs; a custom parser in `try_map`, refusals shown at their fields, plain posts that come back with a flash | `Draft.roc` + `routes/sets/new/` + `routes/api/sets/`, `Joining.roc` + `routes/+page.rocx` + `routes/api/join/+server.roc`, `routes/play/[code]/` + `routes/api/play/[code]/` |
+| Forms (packages/forms): one schema for a page and its endpoint (`LiveForm`, `<TextField>`, `<IssueSummary>`); the endpoint names it as its body's rules (`post_body = Joining.form`, D-093), so what doesn't pass, as a form or as JSON, is refused with its issues before the handler runs; a custom parser in `try_map`, refusals shown at their fields, any other failure by the button (`live.problem!()`), plain posts that come back with a flash | `Draft.roc` + `routes/sets/new/` + `routes/api/sets/`, `Joining.roc` + `routes/+page.rocx` + `routes/api/join/+server.roc`, `routes/play/[code]/` + `routes/api/play/[code]/` |
 | Endpoints that answer with a response of their own: joining and opening a room redirect to the room and set the visitor's cookie, the handler's `Ok` (D-106) | `Entry.roc` (`join!`, `open!`), `Visitor.remembered`, `routes/api/rooms/+server.roc` |
 | SQLite in the server's process: migrations, seeds that can run twice, a transaction, a `json` column; a query that fails is `Failed(why)`, its why on the server's log and a plain 500 to the page (D-163) | `main.roc`, `migrations/`, `Sets.roc`; `routes/api/host/`, `routes/api/sets/`, `Entry.open!` |
 | Configuration from the environment: how long a question and a reveal last | `Rooms.timing!` (`QUIZ_QUESTION_MS`, `QUIZ_REVEAL_MS`) |
@@ -169,7 +170,7 @@ node --test 'examples/quiz/test/*.test.mjs'   # over channels, and in Chromium a
   and the components check their helpers.
 - **`test/game.test.mjs`** builds the app, starts it on a SQLite file of its own with a 4-second
   question, and plays it as the pages do: a whole game with a host and three players over the
-  room's channel, each question's tallies and points checked, and the final scores; a question
+  room's channel, each player's answers posted, each question's tallies and points checked, and the final scores; a question
   nobody answers, closed by the room's own timer; presence (a phone that goes shows as dropped, and
   comes back).
 - **`test/*.roc`** run in the app's own server, which `rocx test` starts on a database of its own:
@@ -179,7 +180,8 @@ node --test 'examples/quiz/test/*.test.mjs'   # over channels, and in Chromium a
   [`test/Seeding.roc`](test/Seeding.roc) runs the seed again, and checks it added nothing.
 - **`test/browser.test.mjs`**, in each engine (Chromium, and Gecko: Zen or Firefox; one whose
   browser isn't there is skipped), hydrating strictly: joining by code from the front page, the
-  lobby, answering the first question with a tap, the reveal; then the host's screen as the host
+  lobby, answering the first question with a tap, the reveal; an answer tapped while offline, and
+  again; then the host's screen as the host
   (its buttons, said on the channel from the page) and as anyone else (no buttons); and the podium
   with the room's final scores.
 

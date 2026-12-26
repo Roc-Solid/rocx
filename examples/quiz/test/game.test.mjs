@@ -9,7 +9,7 @@
 //   node --test 'examples/quiz/test/*.test.mjs'
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { follow, next, openRoom, say, skip, stage, started } from "./app.mjs";
+import { follow, next, openRoom, pick, say, skip, stage, started } from "./app.mjs";
 
 let run;
 before(async () => {
@@ -71,7 +71,11 @@ test("a whole game: a host and three players, every question, and the final scor
 		const right = answers[index];
 		const wrong = (right + 1) % asking.choices.length;
 		const picks = { Ada: right, Bo: index % 2 === 0 ? right : wrong, Cy: wrong };
-		for (const each of players) assert.equal((await say(each.client, code, each.tab, { Pick: { index, choice: picks[each.name] } })).status, 204);
+		for (const each of players) {
+			assert.equal((await pick(each.client, code, index, picks[each.name])).status, 200);
+			// Sent again, as a phone does that never heard the first one's answer: counted once.
+			if (each.name === "Ada") assert.equal((await pick(each.client, code, index, picks.Ada)).status, 200);
+		}
 
 		const revealing = (await screen.next((view) => stage(view) === "Revealing" && view.stage.Revealing.index === index)).stage.Revealing;
 		assert.equal(revealing.answer, right);
@@ -105,9 +109,9 @@ test("a whole game: a host and three players, every question, and the final scor
 	page.dom.getByRole("heading", { name: "You won!" });
 
 	// A late answer is refused, and changes nothing.
-	const late = await say(bo.client, code, bo.tab, { Pick: { index: 0, choice: answers[0] } });
-	assert.equal(late.json().refused[0].status, 409);
-	assert.match(late.json().refused[0].why, /isn't open/);
+	const late = await pick(bo.client, code, 0, answers[0]);
+	assert.equal(late.status, 409);
+	assert.match(late.text, /isn't open/);
 
 	// Again: the same players, from nothing, back in the lobby.
 	assert.equal((await say(host, code, "host-tab", "Again")).status, 204);

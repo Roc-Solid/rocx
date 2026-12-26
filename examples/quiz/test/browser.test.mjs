@@ -8,7 +8,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { eachEngine, launchBrowser } from "../../../packages/testing/index.mjs";
-import { follow, next, openRoom, say, skip, stage, started } from "./app.mjs";
+import { follow, next, openRoom, pick, say, skip, stage, started } from "./app.mjs";
 
 eachEngine("Pinwheel in a browser", { skip }, (engine) => {
 	let run;
@@ -50,7 +50,7 @@ eachEngine("Pinwheel in a browser", { skip }, (engine) => {
 		await tab.findByRole("timer");
 		await tab.findByText("Tap your answer.");
 
-		// A tap: the choice is sent on the room's channel. Ada is the only player, so her answer
+		// A tap: the choice is posted. Ada is the only player, so her answer
 		// closes the question, and the reveal says how she did.
 		await (await tab.getByRole("button", { name: right })).click();
 		await tab.findByRole("heading", { name: "Right!" }, {}, { ms: 10000 });
@@ -107,7 +107,7 @@ eachEngine("Pinwheel in a browser", { skip }, (engine) => {
 				if (stage(now) === "Asking" && !answered) {
 					answered = true;
 					const index = now.stage.Asking.index;
-					assert.equal((await say(bo, code, "bo-tab", { Pick: { index, choice: answers[index] } })).status, 204);
+					assert.equal((await pick(bo, code, index, answers[index])).status, 200);
 					await screen.next((view) => view.players.some((each) => each.name === "Bo" && each.answered));
 				}
 				assert.equal((await say(host, code, "host-tab", next(now))).status, 204);
@@ -121,6 +121,38 @@ eachEngine("Pinwheel in a browser", { skip }, (engine) => {
 		assert.match(podium.text, new RegExp(`Bo ${scores.Bo}`));
 		boTab.close();
 		assert.deepEqual(watching.errors, []);
+		screen.close();
+	});
+
+	test("an answer that doesn't get there (the phone is offline) says so and comes undone, and tapped again it counts", async () => {
+		const { app, db } = run;
+		const host = app.client();
+		const code = await openRoom(host, "Words and Wonders");
+		const screen = await follow(host, code, "host-tab");
+		const [first] = await db.sql`select q.choices, q.answer from quiz_questions q join quiz_sets s on s.id = q.set_id where s.slug = ${"words-and-wonders"} and q.position = 0`;
+		const right = JSON.parse(first.choices)[first.answer];
+		const eve = app.client();
+		await eve.get("/");
+		assert.equal((await eve.post("/api/join", { code, name: "Eve" })).status, 303);
+		// Its posts fail while `__offline` is set, as they do on a phone with no signal.
+		const tab = await browser.open(`${app.url}/play/${code}`, {
+			cookies: [...eve.cookies],
+			script: `(() => { const send = window.fetch; window.fetch = (input, init) => (window.__offline && (init?.method ?? input.method) === "POST" ? Promise.reject(new TypeError("offline")) : send(input, init)); })();`,
+		});
+		await tab.findByText("1 player here", {}, { ms: 10000 });
+		assert.equal((await say(host, code, "host-tab", "Start")).status, 204);
+		await tab.findByText("Tap your answer.", {}, { ms: 10000 });
+		await tab.page.eval("window.__offline = true");
+		await (await tab.getByRole("button", { name: right })).click();
+		await tab.findByText("Your answer didn't get there. Tap it again.");
+		assert.equal(await tab.page.eval(`document.querySelectorAll('.choice[aria-pressed="true"], .choice:disabled').length`), 0, "every choice may be tapped again");
+		await tab.page.eval("window.__offline = false");
+		await (await tab.getByRole("button", { name: right })).click();
+		await tab.findByRole("heading", { name: "Right!" }, {}, { ms: 10000 });
+		const { Revealing } = (await screen.next((view) => stage(view) === "Revealing")).stage;
+		assert.equal(Revealing.gains.length, 1);
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
 		screen.close();
 	});
 });

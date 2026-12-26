@@ -84,7 +84,11 @@ Rooms := [].{
 	seat : Pinwheel.Method(Rooms, Str, Game.Seat)
 	seat = Actor.method("seat", |turn| Rooms.turned!(turn, |state, now| (state, Game.seat(state.game, turn.input, now))))
 
-	## What a page said (`heard`): `Refused` with why, if its visitor may not say it.
+	## A player's answer (`picked`): `Refused` with why, if it doesn't count.
+	pick : Pinwheel.Method(Rooms, { visitor : Str, picking : Game.Picking }, [Counted, Refused(Str)])
+	pick = Actor.method("pick", |turn| Rooms.turned!(turn, |state, now| Rooms.picked(state, turn.input.visitor, turn.input.picking, now)))
+
+	## What the host's page said (`heard`): `Refused` with why, if its visitor may not say it.
 	said : Pinwheel.Method(Rooms, { visitor : Str, said : Game.Said }, [Heard, Refused(Str)])
 	said = Actor.method("said", |turn| Rooms.turned!(turn, |state, now| Rooms.heard(state, turn.input.visitor, turn.input.said, now)))
 
@@ -208,8 +212,21 @@ Rooms := [].{
 		{ state: timed, reply }
 	}
 
-	## What a page said, if the one who said it may say it: the host runs the game, and players
-	## answer. An answer that makes everyone's in closes the question at once.
+	## A player's answer, counted if it came in time. One that makes everyone's in closes the question
+	## at once. The same answer again (sent twice, as the first one's answer was lost) is counted
+	## already.
+	picked : Rooms.State, Str, Game.Picking, I64 -> (Rooms.State, [Counted, Refused(Str)])
+	picked = |state, visitor, { index, choice }, now|
+		match Game.pick(state.game, { visitor, index, choice, now }) {
+			Ok(game) => ({ ..state, game: if (Game.all_in(game)) Game.close(game, index, now) else game }, Counted)
+			Err(Picked) if Game.seat(state.game, visitor, now).picked == Picked(choice) => (state, Counted)
+			Err(Picked) => (state, Refused("You've answered this one."))
+			Err(TooLate) => (state, Refused("Time was up."))
+			Err(NotPlaying) => (state, Refused("Only the room's players can answer."))
+			Err(_) => (state, Refused("That question isn't open."))
+		}
+
+	## What a page said, if the one who said it may say it: the host runs the game.
 	heard : Rooms.State, Str, Game.Said, I64 -> (Rooms.State, [Heard, Refused(Str)])
 	heard = |state, visitor, words, now| {
 		game = state.game
@@ -226,18 +243,6 @@ Rooms := [].{
 				match Game.again(game) {
 					Ok(again) => ({ ..state, game: again }, Heard)
 					Err(NotFinished) => (state, Refused("The game isn't over yet."))
-				}
-			Pick({ index, choice }) =>
-				match Game.pick(game, { visitor, index, choice, now }) {
-					Ok(picked) =>
-						if Game.all_in(picked) {
-							({ ..state, game: Game.close(picked, index, now) }, Heard)
-						} else {
-							({ ..state, game: picked }, Heard)
-						}
-					Err(TooLate) => (state, Refused("Time was up."))
-					Err(Picked) => (state, Refused("You've answered this one."))
-					Err(_) => (state, Refused("That question isn't open."))
 				}
 			_ => (state, Refused("Only the host can do that."))
 		}

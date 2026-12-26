@@ -39,8 +39,8 @@ on_open! = |{ params, who, tab, .. }|
 ## A tab's subscription ended: a player whose last tab it was drops, once the grace is up.
 on_close! = |{ params, who, tab, .. }| Rooms.closed.tell!(params.code, { visitor: who, tab })
 
-## What a page says: the host's Start, Next and Again, a player's answer. The room decides if they
-## may; a refusal is a 409 with why. A room whose turn failed is a 500, its why on the server's log.
+## What the host's page says: Start, Next and Again (a player's answer is a post,
+## `/api/rooms/:code/picks`). The room decides if they may; a refusal is a 409 with why. A room whose turn failed is a 500, its why on the server's log.
 receive! = |{ params, who, said, .. }|
 	match Rooms.said.ask!(params.code, { visitor: who, said }) {
 		Ok(Heard) => Ok({})

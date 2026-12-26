@@ -1,7 +1,9 @@
 import pf.Html
 import pf.Title
 import pf.Transition
-import pf.Solid exposing [create_effect!, create_memo!, create_signal!, untrack!]
+import pf.Router exposing [use_action!]
+import pf.Server
+import pf.Solid exposing [create_effect!, create_memo!, create_optimistic!, create_signal!, untrack!]
 import forms.IssueSummary
 import forms.LiveForm
 import forms.TextField
@@ -52,8 +54,11 @@ view! = |{ params }| {
 	</main>
 }
 
-expect Playing.status(Ok(1), Bool.False, Bool.True) == "Locked in: B. The room has it."
-expect Playing.status(Err(None), Bool.True, Bool.False) == "Time's up."
+expect Playing.status(Ok(1), Bool.False, Bool.True, Err(None)) == "Locked in: B. The room has it."
+expect Playing.status(Err(None), Bool.True, Bool.False, Ok("Tap it again.")) == "Time's up."
+expect Playing.status(Err(None), Bool.False, Bool.False, Ok("Tap it again.")) == "Tap it again."
+expect Playing.why_lost(Refused(409, "Time was up.")) == "That didn't count: Time was up."
+expect Playing.why_lost(HttpErr("Failed to fetch")) == "Your answer didn't get there. Tap it again."
 expect Playing.can_pick(Picked({ index: 2, choice: 0 }), 2) == Bool.False and Playing.can_pick(Picked({ index: 2, choice: 0 }), 3)
 
 ## Someone who hasn't joined: the room's name, and a name to play under. The form posts to
@@ -69,6 +74,10 @@ Entering := [].{
 			<IssueSummary live={live} title="Check this, then join again" labels={[{ name: "name", value: "Your name" }]} />
 			<form method="post" action={live.url()} novalidate>
 				<TextField live={live} name="name" label="Your name" hint="What the room will see." autocomplete="nickname" />
+				{match live.problem!() {
+					Ok(why) => <p class="problem" role="alert">{Server.explain(why)}</p>
+					Err(_) => <></>
+				}}
 				<button type="submit" class="go" disabled={live.pending!()}>Join</button>
 			</form>
 		</section>
@@ -76,12 +85,13 @@ Entering := [].{
 }
 
 ## A player in the room, following it (`Feed`): waiting in the lobby, answering each question as
-## its clock runs (a tap says the choice on the room's channel), seeing how they did, and where
-## they finished. The tap shows at once, before the room has it; the room's next view says
-## whether it did (`answered`).
+## its clock runs (a tap posts the choice, `POST /api/rooms/:code/picks`), seeing how they did, and
+## where they finished. The tap shows at once, before the room has it, as a guess (`on_submit!`). One
+## that didn't get there (the phone was offline) comes undone, says why, and may be tapped again
+## while the question is open.
 Playing := [].{
 
-	## What this phone picked, and for which question: kept here, so a new question starts clear.
+	## What this phone picked, and for which question, so a new question starts clear.
 	Picked : [Nothing, Picked({ index : U64, choice : U64 })]
 
 	view! : { code : Str, seat : Game.Seat, me : Str } => Html
@@ -92,14 +102,21 @@ Playing := [].{
 		current! = room.view!
 		(sound!, set_sound!) = create_signal!(Bool.True)
 		clock = Countdown.create!(current!, |_| {})
-		(picked!, set_picked!) = create_signal!(Playing.first_pick(first))
+		# What the room says this phone picked, read again once a pick is in; the pick, while it is sent.
+		(picked!, set_picked!) = create_optimistic!(|| Playing.seat_pick(seat))
+		picks = use_action!(Api.post_rooms_code_picks({ code: untrack!(|| code) })).on_submit!(|picking| set_picked!(Picked(picking)))
 		# This phone's choice for the question being asked, if it made one.
 		mine! = create_memo!(|| Playing.mine(picked!(), current!()))
 		pick! = |index, choice|
 			if Playing.can_pick(picked!(), index) and !(clock.over!)() {
-				set_picked!(Picked({ index, choice }))
-				(room.say!)(Pick({ index, choice }))
+				picks.send!({ index, choice })
 				Sound.play!(sound!(), Pick)
+			}
+		# Why the last pick didn't count, while its question is asked.
+		lost! = ||
+			match (picks.error!(), picks.input!(), Feed.asking(current!())) {
+				(Ok(why), Ok(sent), Ok(asking)) if sent.index == asking.index => Ok(Playing.why_lost(why))
+				_ => Err(None)
 			}
 		# The news of each reveal, out loud: right or wrong (or nothing, for no answer).
 		(last!, set_last!) = create_signal!(Feed.moment(first.view))
@@ -138,7 +155,7 @@ Playing := [].{
 					</section>
 				}}
 				{match Feed.asking(current!()) {
-					Ok(asking) => <Choosing asking!={asking} total={current!().total} clock={clock} mine!={mine!} pick!={pick!} answered!={|| face!().answered} />
+					Ok(asking) => <Choosing asking!={asking} total={current!().total} clock={clock} mine!={mine!} pick!={pick!} answered!={|| face!().answered} lost!={lost!} />
 					Err(_) => <></>
 				}}
 				{match Feed.revealing(current!()) {
@@ -164,9 +181,9 @@ Playing := [].{
 		</div>
 	}
 
-	## What the page knew this phone had picked, as the server rendered it.
-	first_pick : Game.Seat -> Playing.Picked
-	first_pick = |seat|
+	## What the room says this phone picked, for the question it was asking then.
+	seat_pick : Game.Seat -> Playing.Picked
+	seat_pick = |seat|
 		match (seat.picked, Feed.asking(seat.view)) {
 			(Picked(choice), Ok(asking)) => Picked({ index: asking.index, choice })
 			_ => Nothing
@@ -217,12 +234,28 @@ Playing := [].{
 				</div>
 		}
 
-	## What the status line under the choices says.
-	status : Try(U64, [None]), Bool, Bool -> Str
-	status = |chosen, over, answered|
+	## What the status line under the choices says: `lost` is why the last pick didn't count.
+	status : Try(U64, [None]), Bool, Bool, Try(Str, [None]) -> Str
+	status = |chosen, over, answered, lost|
 		match chosen {
 			Ok(choice) => if (answered) "Locked in: ${Mark.letter(choice)}. The room has it." else "Sending ${Mark.letter(choice)}…"
-			Err(None) => if (over) "Time's up." else "Tap your answer."
+			Err(None) =>
+				if over {
+					"Time's up."
+				} else {
+					match lost {
+						Ok(why) => why
+						Err(None) => "Tap your answer."
+					}
+				}
+		}
+
+	## Why a pick didn't count: the room's own words, or that it never heard of it.
+	why_lost : Server.Problem -> Str
+	why_lost = |problem|
+		match problem {
+			Refused(409, why) => "That didn't count: ${why}"
+			_ => "Your answer didn't get there. Tap it again."
 		}
 
 	## This player, as the room has them.
@@ -255,8 +288,8 @@ Playing := [].{
 ## A tap picks one (`pick!`), and the others fade; once picked, or once the clock has run out, the
 ## buttons are done.
 Choosing := [].{
-	view! : { asking! : () => Game.Asking, total : U64, clock : Countdown.Clock, mine! : () => Try(U64, [None]), pick! : U64, U64 => {}, answered! : () => Bool } => Html
-	view! = |{ asking!, total, clock, mine!, pick!, answered! }|
+	view! : { asking! : () => Game.Asking, total : U64, clock : Countdown.Clock, mine! : () => Try(U64, [None]), pick! : U64, U64 => {}, answered! : () => Bool, lost! : () => Try(Str, [None]) } => Html
+	view! = |{ asking!, total, clock, mine!, pick!, answered!, lost! }|
 		<section class="phase asking" aria-labelledby="question-title" transition:in={Transition.fly({ x: 40, y: 0 }).ms(300)} transition:out={Transition.fade.ms(150)}>
 			<div class="head">
 				<p class="count">Question {(asking!().index + 1).to_str()} of {total.to_str()}</p>
@@ -279,7 +312,7 @@ Choosing := [].{
 					</button>
 				)}
 			</div>
-			<p class="status" role="status">{Playing.status(mine!(), (clock.over!)(), answered!())}</p>
+			<p class="status" role="status">{Playing.status(mine!(), (clock.over!)(), answered!(), lost!())}</p>
 		</section>
 }
 
@@ -320,6 +353,11 @@ Choosing := [].{
 
 	.set {
 		color: var(--ink-soft);
+	}
+
+	.problem {
+		color: var(--bad);
+		font-weight: 700;
 	}
 
 	.go {

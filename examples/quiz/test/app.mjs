@@ -81,6 +81,11 @@ export function say(client, code, tab, message) {
 	return client.request(`/rocx/live/send?tab=${tab}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify([{ channel: `/api/rooms/${code}`, message }]) });
 }
 
+/** Posts `client`'s answer to question `index` of room `code`, as a player's phone does: the answer. */
+export function pick(client, code, index, choice) {
+	return client.request(`/api/rooms/${code}/picks`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ index, choice }) });
+}
+
 /** The stage a view is at: "Lobby", "Asking", "Revealing", "Finished" or "Vacant". */
 export const stage = (view) => (typeof view.stage === "string" ? view.stage : Object.keys(view.stage)[0]);
 

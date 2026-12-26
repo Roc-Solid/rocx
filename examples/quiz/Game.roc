@@ -31,10 +31,13 @@ Game := [].{
 	## change, so a page can tell a newer view from an older one.
 	State : { code : Str, title : Str, questions : List(Game.Question), timing : Game.Timing, host : Str, players : List(Game.Player), phase : Game.Phase, picks : List(Game.Pick), version : U64 }
 
-	## What a page says on the room's channel: the host's Start, Next and Again, and a player's
-	## answer to question `index`. Next says what it moves on from, so one that comes late (the clock
-	## or the last answer closed the question first, a button pressed twice) changes nothing.
-	Said : [Start, Next(Game.Shown), Again, Pick({ index : U64, choice : U64 })]
+	## What the host's page says on the room's channel. Next says what it moves on from, so one that
+	## comes late (the clock or the last answer closed the question first, a button pressed twice)
+	## changes nothing.
+	Said : [Start, Next(Game.Shown), Again]
+
+	## A player's answer to question `index`, as their phone posts it.
+	Picking : { index : U64, choice : U64 }
 
 	## What the host's screen shows as Next is pressed: a question being asked, or its answer.
 	Shown : [Question(U64), Answer(U64)]
