@@ -11,7 +11,7 @@ import pf.Solid exposing [create_signal!, on_settled!]
 ##     {if ready!() <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
 ##
 ## In a browser there is nothing to update (a page is as new as its load): `ready!()` stays false,
-## and the two calls do nothing (the plugin's script, `Updater.plugin()`, answers).
+## `version!()` stays "", and the two calls do nothing (the plugin's script, `Updater.plugin()`, answers).
 Updates := [].{
 
 	## Whether a newer version waits for the app to start again: false while the server renders, true
@@ -31,6 +31,22 @@ Updates := [].{
 					},
 				)
 				Ready => set_value!(Bool.True)
+			},
+		)
+		value!
+	}
+
+	## The version that runs, as `version` in `mobile.properties` said when it was built: the update's
+	## once one started, the installed app's until then. "" while the server renders, in a browser and
+	## under `rocx dev`.
+	version! : () => (() => Str)
+	version! = || {
+		(value!, set_value!) = create_signal!("")
+		on_settled!(
+			|| {
+				said : Try(Str, [Unanswered, BadAnswer(Str)])
+				said = Browser.ask!("updates.version", {})
+				set_value!(said ?? "")
 			},
 		)
 		value!

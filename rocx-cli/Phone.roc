@@ -73,16 +73,16 @@ Phone := [].{
 					Updates.setting!(tool, { address, host: Updates.host!({ rocx: found.root, roc: found.roc, dir: found.dir }) })?
 				}
 			built = Android.apk!({ ..asked, dir: found.dir }, { rocx: found.root, roc: found.roc, work: Phone.work!(found.dir, "apk"), out, named, updates, styled })?
-			Ok({ named, sha1: built.sha1 })
+			Ok({ named, key: built.key, sha1: built.sha1 })
 		}
 		styled = Term.styled!()
 		shown = Static.shown(Fs.cwd!(), out)
 		Term.header!(styled, "rocx build --android", ["${folder} → ${shown}", Phone.server_said(server.origin)])
 		match made!(styled) {
-			Ok({ named, sha1 }) => {
+			Ok({ named, key, sha1 }) => {
 				Term.files!(styled, [{ path: shown, bytes: Release.bytes!(out) }])
 				Term.next!(styled, "Run", [Run.command(shown)])
-				Phone.notes!(Android.debug_key_path!(), named, sha1)
+				Phone.notes!(key, named, sha1)
 				Ok({})
 			}
 			Err(Failed(message)) => Phone.failed!(message)
@@ -100,20 +100,22 @@ Phone := [].{
 		}
 		made! = |styled| {
 			found = Phone.app!(asked.dir, None, rocx)?
-			id = Android.app_id(asked, folder, Mobile.read!(found.dir)?)?
+			settings = Mobile.read!(found.dir)?
+			id = Android.app_id(asked, folder, settings)?
+			version = Mobile.version(settings)
 			tool = Updates.tool!({ rocx: found.root, dir: found.dir, styled })?
 			files = Android.update!({ ..asked, dir: found.dir }, { rocx: found.root, roc: found.roc, work: Phone.work!(found.dir, "apk"), styled })?
 			host = Updates.host!({ rocx: found.root, roc: found.roc, dir: found.dir })
-			bytes = Updates.write!(tool, { out, id, host, files })?
-			Ok({ id, host, bytes })
+			bytes = Updates.write!(tool, { out, id, host, version, files })?
+			Ok({ id, host, version, bytes })
 		}
 		styled = Term.styled!()
 		shown = Static.shown(Fs.cwd!(), out)
 		Term.header!(styled, "rocx build --android --update", ["${folder} → ${shown}"])
 		match made!(styled) {
-			Ok({ id, host, bytes }) => {
+			Ok({ id, host, version, bytes }) => {
 				Term.files!(styled, [{ path: shown, bytes }])
-				for line in ["", "  for ${id} on ${host}: an app installed from a build with another platform or other Kotlin in android/ takes none", "  serve ${shown} where the app looks (rocx build --android --updates): with the app's server, or on a host of files"] {
+				for line in ["", "  version ${version}, for ${id} on ${host}: an app installed from a build with another platform or other Kotlin in android/ takes none", "  serve ${shown} where the app looks (rocx build --android --updates): with the app's server, or on a host of files"] {
 					_ = Stderr.line!(line)
 				}
 				Ok({})
@@ -128,7 +130,7 @@ Phone := [].{
 		handoff = if (named.handoff.is_empty()) [] else ["signing in through a browser tab (D-144): the server lists ${named.id}:${named.handoff.drop_suffix("/")}/back in packages/auth's `apps` (AUTH_APPS)"]
 		google = if (named.google.is_empty()) [] else ["${named.google} signs in with Google's own account sheet (D-150) on Android 14 and later: the server's provider has a keys_url and its client id (packages/auth)"]
 		_ = Stderr.line!("")
-		for line in ["application id ${named.id}, signed by ${key} (SHA-1 ${sha1}): what a Google Android OAuth client names"].concat(handoff).concat(google) {
+		for line in ["application id ${named.id}, version ${named.version}, signed by ${key} (SHA-1 ${sha1}): what a Google Android OAuth client names"].concat(handoff).concat(google) {
 			_ = Stderr.line!("  ${line}")
 		}
 		{}

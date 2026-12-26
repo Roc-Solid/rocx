@@ -197,6 +197,7 @@ builds are told, `name=value` lines, committed with the app:
 ```properties
 id=dev.acme.app
 label=Acme
+version=1.2.0
 origin=https://app.acme.example
 updates=/updates
 google=/auth/google
@@ -204,17 +205,37 @@ google=/auth/google
 
 `id` is its application id (Android; the package Google's Android OAuth client and a store know it by)
 and its bundle id (iOS), `dev.rocx.example.<the folder>` without one: letters and digits alone suit both, as
-Android takes no `-` and Apple no `_`. `label` is its name on the phone. `origin` is its server, or `none`;
+Android takes no `-` and Apple no `_`. `label` is its name on the phone. `version` is the
+one people read, one to three numbers with dots (`1.0.0` without it); the number Android compares two APKs by is
+the build's own, the minutes since 1970. `origin` is its server, or `none`;
 without one, `rocx dev`'s on this machine, which a phone away from it can't reach. `updates` (below, Updates
 over the air) and `google` (below, Google's account sheet) are Android's alone so far. `--id`, `--label`,
 `--origin`, `--no-server`, `--updates` and `--google` say otherwise for one build. A name that is none of these stops
 the build. `rocx dev --android` reads none of it: the dev client asks `rocx dev`.
 
-**The app's key (D-150).** Every APK is signed with Android's debug key,
+**The app's key (D-150, D-272).** Without a key of its own, an APK is signed with Android's debug key,
 `~/.android/debug.keystore` (alias `androiddebugkey`, password `android`: Android Studio's; made as it
 makes it if there is none), so the signing certificate's SHA-1, which an Android OAuth client names
 with the package, is the same in every checkout and on every build. The build prints the package,
-the SHA-1 and the URI to list in `AUTH_APPS`. A release key is the release's (gap 10).
+the SHA-1, which key signed it and the URI to list in `AUTH_APPS`.
+
+An app that people install needs its own key first: Android puts an APK over an installed one only if the
+same key signed both, and uninstalling loses what the app kept. Make it once (it asks for a password and a
+name):
+
+```sh
+keytool -genkeypair -keystore acme.p12 -storetype PKCS12 -alias acme -keyalg RSA -keysize 4096 -validity 10950
+base64 < acme.p12 | tr -d '\n'
+```
+
+and put both in the environment or the app's `.env`, which is never committed:
+
+```sh
+ROCX_ANDROID_KEYSTORE=…            # what base64 said
+ROCX_ANDROID_KEYSTORE_PASSWORD=…
+```
+
+Keep a copy somewhere else: with the key lost, no APK can replace the installed ones.
 
 **The Kotlin as dex parts (D-150).** The shell (native/android/app), Kotlin's library (whole),
 the certificate check's Kotlin half (rustls-platform-verifier's, from its crate's AAR, D-165) and
@@ -339,7 +360,7 @@ without one prints a new key to keep.
 
 ```
 <address>/<host>/latest.txt    the newest update for that host: the app's id, the host, its number (the
-                               time it was built), each file's hash and size; signed (Ed25519)
+                               time it was built), its version, each file's hash and size; signed (Ed25519)
 <address>/files/<sha256>       app.wasm and each stylesheet's table, gzipped, named by what they hold
 ```
 
@@ -352,7 +373,8 @@ without one prints a new key to keep.
   reads anything else, then each file's hash, and keeps the update in the app's files once it is whole.
 - **It starts** at the process's next start. Closing the app with back ends its process when an update
   waits, so opening it again starts it. A page is told, to offer a restart (packages/device's
-  `Updates`; examples/pomodoro has the button).
+  `Updates`; examples/pomodoro and examples/rack have the button), and which version runs
+  (`Updates.version!`: the update's `version`, else the installed app's).
 - **Going back.** An update that doesn't load gives way in the same start to the one before it, or to the
   APK's. One whose process ended twice before it had run for 5 s, or been left, isn't started a third time.
   A mistake that shows an error page but doesn't end the process isn't undone: publish a newer update
@@ -1234,8 +1256,8 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    scheme; an https App Link (assetlinks.json) is production's upgrade. Google's own account sheet
    (D-150) skips the tab for Google on Android 14 and later; below 14, the tab (androidx's Play
    services path for older phones would need its libraries: not done).
-7. **An APK for a store, and the dev mode's next steps.** `rocx build --android` (D-265) signs with
-   the debug key, for arm64, with no icon. The dev mode
+7. **An APK for a store, and the dev mode's next steps.** `rocx build --android` (D-265) builds an APK
+   for arm64, with no icon; Google's store takes an AAB. The dev mode
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK
    copied again when the dev client is rebuilt while rocx dev runs (it is copied at start).
@@ -1252,8 +1274,8 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
 9. **Typing.** Once, `adb shell input text` typed while the keyboard was still starting gave a
    doubled first letter ("hhello"); with the keyboard up it never did. Whether that is adb and
    Gboard or the applier isn't settled (a plain `EditText` app would tell).
-10. **Release.** A real key and signing (Android's debug key signs every build since D-150; a
-    release key, and its SHA-1 added to the Android OAuth client), other ABIs (`x86_64` emulators), a
+10. **Release.** An app's own key since D-272 (its SHA-1 goes to the Android OAuth client too). Not yet: an
+    AAB, other ABIs (`x86_64` emulators), a
     launcher icon. `--shrink` makes the release's one small dex.
 11. **iOS**: a shell in Rust and objc2 over the same `native/core` runs the four examples in the
     simulator since D-158 (`native/ios`, the Mac's arm64 Roc relabelled for it), over HTTPS too

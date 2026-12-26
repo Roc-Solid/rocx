@@ -9105,7 +9105,8 @@ or by an MCP server; as another run's tool, its caller's `updates` decides.
 
 ## D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts
 
-**Status.** Changed by D-269 (2026-12-26: its settings file is `mobile.properties`, for both phones).
+**Status.** Changed by D-269 (2026-12-26: its settings file is `mobile.properties`, for both phones) and
+D-272 (2026-12-26: an app with a release key is signed with it, not with the debug key).
 
 **Context.** Since D-144 a phone app signs in at Google through a browser tab that comes back with
 a ticket. The user wanted, as an upgrade, Android's own way for Google (2026-11-28): Credential
@@ -18863,3 +18864,56 @@ once more to move them.
 **Tested.** The table by cargo tests (`items.rs`); a list's items by `expect`s; Rack in both browser engines
 (60 old games moved, two pages, one it can't read, one forgotten) and on an Android emulator (the same
 from an old Rack's `SharedPreferences`, then a restart). Not on iOS: no Xcode here.
+
+## D-272 A phone's app has a version, and an APK is signed with the app's own key
+
+**Status.** Current (2026-12-26).
+
+**Context.** Every APK said version 1.0 and was signed with Android's debug key (D-150). Android installs a new
+APK over an old one only if the same key signed both, and the way from one key to another is to uninstall,
+which loses what the app kept. So an app needs its key before anyone has it. And with updates over the air
+(D-268) the installed version no longer says what runs.
+
+**Options.** For the version:
+
+1. One number in the file, raised by hand: Android's version code and what people read.
+2. `version` for people, and a code the build works out.
+
+For the key:
+
+1. A path to a keystore, and its password.
+2. The keystore itself, in base64, in the environment or the app's `.env`, as `ROCX_UPDATES_KEY` is.
+
+**Decision.** 2 and 2.
+
+```properties
+version=1.2.0        # mobile.properties; 1.0.0 without it
+```
+
+```sh
+ROCX_ANDROID_KEYSTORE=MIIK…              # .env, never committed: a PKCS12 keystore in base64
+ROCX_ANDROID_KEYSTORE_PASSWORD=…
+```
+
+```roc
+version! = Updates.version!()            # packages/device: "1.2.0"; "" in a browser
+```
+
+- **`version` is one to three numbers with dots**, which is what Apple takes too.
+- **The code is the minutes since 1970** as the build runs: it always rises, nobody keeps it, and it stays under
+  Android's limit for some 3,900 years.
+- **An update carries its own `version`**, signed with the rest of `latest.txt`, so `Updates.version!()` says what
+  runs: the update's once it started, the installed app's before, and again after going back.
+- **Nothing compares versions.** Which update is newer is still its number, the time it was built.
+- **Without the two settings the debug key signs**, as before; the build says which key did.
+- **The keystore is a file for as long as the build signs**, readable by its user alone, and the password goes
+  to Android's tools in the environment, not in their arguments.
+
+Rack is the first app with all three. Its start screen offers a waiting version, never the board: a restart
+would lose the word being typed.
+
+**Reversible.** The code, yes. Not an app's key: whoever installed the app needs that key for every APK after.
+
+**Tested.** The builds with the phones' stand-ins. Rack on an Android emulator: its own certificate, 1.0.0
+installed, 1.1.0 offered, started and named, in English and Polish. The page in both browser engines. Not on
+iOS: no Xcode here.

@@ -292,7 +292,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   the native host, and package the two (an APK; a bundle for the simulator); `--no-server`
   builds an app that has none. `--updates` builds an Android app that takes updates over the air (D-268),
   and `--update` writes one (`rocx-cli/Updates.roc`; the phone's half is `native/core/src/updates.rs`).
-  What an app is on both phones (its id, name and server) is its `mobile.properties` (`Mobile.roc`, D-269).
+  What an app is on both phones (its id, name, version and server) is its `mobile.properties` (`Mobile.roc`, D-269).
   They need a clone, for `native/`. `rocx run` (`Run.roc`) installs and
   opens what they made, by adb or simctl.
 - **The compiler** is a fork of Roc, pinned in the Justfile and linked as `.tools/roc-active`
@@ -602,7 +602,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-141 An app's page-wide phone halves, and a large app's pages and flows on a phone
 - D-142 Motion on a phone: CSS animations and transitions, Roc's transitions, a keyboard's keys, a press's feedback (changed by D-183)
 - D-144 A phone app signs in, and connects accounts, through a browser tab that comes back with a ticket (changed by D-177)
-- D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts (changed by D-269)
+- D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts (changed by D-269 and D-272)
 - D-154 The phone's render costs what changed, not the page
 - D-155 Boxes that only lay out get no view on the phone
 - D-156 The app's stylesheet compiled at build time for the phone
@@ -613,5 +613,6 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine
 - D-268 An Android app takes updates over the air: signed files at an address its build names
 - D-269 One file says what an app is on both phones: `mobile.properties`
+- D-272 A phone's app has a version, and an APK is signed with the app's own key
 
 <!-- end of the decisions index -->

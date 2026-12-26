@@ -3,7 +3,8 @@
 //!
 //! - `rocx-update key`: a new private key.
 //! - `rocx-update public`: the public key of `ROCX_UPDATES_KEY`, which an app is built with.
-//! - `rocx-update write <address's folder> <app's id> <host> <number> <file>…`: each file packed into
+//! - `rocx-update write <address's folder> <app's id> <host> <number> <version> <file>…`: each
+//!   file packed into
 //!   `files/<sha256>`, then `<host>/latest.txt`, last and whole, so what an app reads is always there.
 
 use rocx_native::updates::{self, File, Update};
@@ -17,11 +18,11 @@ fn main() {
         ["public"] => {
             private().and_then(|seed| updates::public(&seed)).map(|key| updates::hex(&key))
         }
-        ["write", folder, app, host, number, ref files @ ..] => {
-            write(Path::new(folder), app, host, number, files)
+        ["write", folder, app, host, number, version, ref files @ ..] => {
+            write(Path::new(folder), app, host, (number, version), files)
         }
         _ => {
-            Err("usage: rocx-update key | public | write <folder> <app> <host> <number> <file>…"
+            Err("usage: rocx-update key | public | write <folder> <app> <host> <number> <version> <file>…"
                 .into())
         }
     };
@@ -52,7 +53,7 @@ fn write(
     folder: &Path,
     app: &str,
     host: &str,
-    number: &str,
+    (number, version): (&str, &str),
     files: &[&str],
 ) -> Result<String, String> {
     let seed = private()?;
@@ -63,7 +64,13 @@ fn write(
     for dir in [&packed_in, &said_in] {
         std::fs::create_dir_all(dir).map_err(|why| failed(dir, why))?;
     }
-    let mut update = Update { app: app.into(), host: host.into(), number, files: Vec::new() };
+    let mut update = Update {
+        app: app.into(),
+        host: host.into(),
+        number,
+        version: version.into(),
+        files: Vec::new(),
+    };
     let mut total = 0;
     for path in files.iter().map(Path::new) {
         let bytes = std::fs::read(path).map_err(|why| failed(path, why))?;

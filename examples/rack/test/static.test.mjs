@@ -39,9 +39,9 @@ after(async () => {
 	if (host) rmSync(host, { recursive: true, force: true });
 });
 
-test("the static copy: both pages and the storage plugin's script, and nothing only a server answers", () => {
+test("the static copy: both pages and the plugins' scripts, and nothing only a server answers", () => {
 	assert.equal(built.status, 0, built.err);
-	for (const file of ["index.html", "new/index.html", "games/index.html", "404.html", "rocx/start.js", "rocx/app.wasm", "rocx/plugins/storage/storage.js"]) {
+	for (const file of ["index.html", "new/index.html", "games/index.html", "404.html", "rocx/start.js", "rocx/app.wasm", "rocx/plugins/storage/storage.js", "rocx/plugins/updates/updates.js"]) {
 		assert.ok(existsSync(join(host, "rack", file)), `${file} in the copy`);
 	}
 	assert.doesNotMatch(`${built.out}${built.err}`, /only a server answers|guarded|no page of/, "nothing left out");
@@ -97,6 +97,25 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 			await tab.findByRole("link", { name: /^New game/ });
 			assert.equal(await tab.page.eval("location.pathname"), "/rack/");
 			assert.equal(await tab.page.eval("window.mark"), "kept", "in place: the start's file, from the copy");
+			assert.doesNotMatch(await tab.page.eval("document.body.innerText"), /new version|Rack \d/, "a browser has nothing to update");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	// The plugin's script answers for a browser; here it answers as a phone's host does, before the start is drawn.
+	test("on a phone with a newer version waiting: the start says so, and which one runs, and its button restarts the app (D-272)", async () => {
+		const tab = await browser.open(`${site.url}/rack/nowhere`);
+		try {
+			await tab.page.eval("localStorage.clear()");
+			await tab.findByText("Nothing here");
+			await tab.page.eval(`window.rocxAsks["updates.state"] = () => "ready"; window.rocxAsks["updates.version"] = () => "1.2.0"; window.rocxEffects["updates.restart"] = () => { window.restarted = true; }; 0`);
+			await (await tab.findByRole("link", { name: "To the game" })).click();
+			await tab.findByText("A new version of Rack is ready.");
+			await tab.findByText("Rack 1.2.0");
+			await (await tab.findByRole("button", { name: "Restart" })).click();
+			assert.equal(await tab.page.eval("window.restarted"), true);
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();

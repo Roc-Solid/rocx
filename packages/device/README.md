@@ -99,6 +99,7 @@ a plugin is generic in the app's context type, and in Roc a plain value can have
 | | `count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])` | How many items there are. |
 | `BrowserStorage` | `plugin : () -> Plugin.Value(context)` | The storage plugin: `static/storage.js`, at `/rocx/plugins/storage/storage.js`. |
 | `Updates` | `ready! : () => (() => Bool)` | Whether a newer version of the phone's app waits for it to start again; false in a browser. |
+| | `version! : () => (() => Str)` | The version that runs, `version` in `mobile.properties` as it was built: the update's once one started. `""` in a browser and under `rocx dev`. |
 | | `restart! : () => {}` | Ends the app and opens it again, at its first page, with the version that waits. |
 | | `check! : () => {}` | Looks for a newer version now. The app looks by itself as it starts, and when it comes back to the screen ten minutes or more after the last look. |
 | `Updater` | `plugin : () -> Plugin.Value(context)` | The updater plugin: `static/updates.js`, at `/rocx/plugins/updates/updates.js`, which answers that a browser has nothing to update. |
@@ -150,11 +151,11 @@ What is kept outlives the app being closed, and goes when it is uninstalled.
 
 ### Updates
 
-| Target | What `updates.state`, `updates.restart` and `updates.check` do | Its half |
+| Target | What `updates.state`, `updates.version`, `updates.restart` and `updates.check` do | Its half |
 |---|---|---|
-| A browser | nothing to update: `ready!()` stays false, the calls do nothing | `static/updates.js` |
-| Android | for an app built with `--updates` (D-268), the updates it found, and a restart into one; for any other, as a browser | `native/core/src/updates.rs`, and `native/android/app/src/dev/rocx/phone/Updates.kt` |
-| iOS (the simulator) | takes no updates yet: `ready!()` stays false | `native/core/src/updates.rs` |
+| A browser | nothing to update: `ready!()` stays false, `version!()` is `""`, the calls do nothing | `static/updates.js` |
+| Android | for an app built with `--updates` (D-268), the updates it found, and a restart into one; for any other, only its version | `native/core/src/updates.rs`, and `native/android/app/src/dev/rocx/phone/Updates.kt` |
+| iOS (the simulator) | takes no updates yet: `ready!()` stays false; `version!()` is the app's | `native/core/src/updates.rs` |
 | The Mac runner (tests) | takes none | `native/core/src/updates.rs` |
 
 A version found starts by itself the next time the app starts, so a page that says nothing of it is

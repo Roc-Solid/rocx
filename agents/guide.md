@@ -74,10 +74,11 @@ rocx changes. Write the app's own notes outside that block.
 - `rocx build`: the release in `dist/`; `--image` a container image; `--static` plain files; `--android` and `--ios` a phone's
   app (an experiment, from a clone of rocx's repository);
   `--out` puts it elsewhere. A phone's app reads `mobile.properties` beside `main.roc`, `name=value` lines:
-  `id`, `label`, `origin` (its server, `https://…`, or `none`: a phone needs the address, as the app's
+  `id`, `label`, `version` (`1.2.0`), `origin` (its server, `https://…`, or `none`: a phone needs the address, as the app's
   URLs are relative), `updates`, `google`; flags win over it. `updates=/updates` builds an app that takes updates
   over the air from its server, and `--android --update` writes one into `static/updates` (signed with
-  `ROCX_UPDATES_KEY` in the `.env`).
+  `ROCX_UPDATES_KEY` in the `.env`). `ROCX_ANDROID_KEYSTORE` (base64) and `ROCX_ANDROID_KEYSTORE_PASSWORD` in
+  the `.env` sign the APK with the app's own key, which it needs before anyone installs it.
 - `rocx generate`: writes `Generated/` and the browser's copy without building, for editors.
 - `rocx agents`: rewrites the rocx block in AGENTS.md (this guide's summary).
 - `rocx upgrade [version]`: moves the app onto the latest release (or the one named), and says

@@ -123,8 +123,8 @@ Help := [].{
 			],
 			about: [
 				"The app in `dir` (here by default) built to deploy: its server optimized for speed, with the database engine its program names alone (SQLite if none) and, for Linux, no debug info; the browser's wasm optimized for size, carrying only the runtime code its pages reach. The build replaces where it goes only once it is complete, and that must be empty or an earlier build.",
-				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158), built from a clone of rocx's repository. An Android app needs the Android SDK and NDK, Java and kotlinc (`$ANDROID_HOME`, `$ANDROID_NDK`, `$JAVA_HOME`, `$KOTLINC`, else Android Studio's), and is signed with Android's debug key. An iOS one needs Xcode, and runs on the simulator alone.",
-				"What a phone's app is told is kept in `mobile.properties`, beside `main.roc`, for both: `name=value` lines, `id`, `label`, `origin` (`none` for no server), `updates` and `google`. The flags below win over it for one build.",
+				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158), built from a clone of rocx's repository. An Android app needs the Android SDK and NDK, Java and kotlinc (`$ANDROID_HOME`, `$ANDROID_NDK`, `$JAVA_HOME`, `$KOTLINC`, else Android Studio's), and is signed with the app's release key when `ROCX_ANDROID_KEYSTORE` (a PKCS12 keystore in base64) and `ROCX_ANDROID_KEYSTORE_PASSWORD` are in the environment or its `.env`, else with Android's debug key. An iOS one needs Xcode, and runs on the simulator alone.",
+				"What a phone's app is told is kept in `mobile.properties`, beside `main.roc`, for both: `name=value` lines, `id`, `label`, `version` (`1.2.0`), `origin` (`none` for no server), `updates` and `google`. The flags below win over it for one build.",
 			],
 			options: [
 				[

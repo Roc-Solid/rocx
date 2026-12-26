@@ -3,7 +3,6 @@
 ## key. native/core's updates.rs says what they are and what the phone does with them; its
 ## `rocx-update` writes them.
 import pf.Cmd
-import pf.Env
 import pf.File
 import pf.Time
 import Android
@@ -47,7 +46,7 @@ Updates := [].{
 		native = Native.dir!(given.rocx)?
 		program = Fs.join([native, "target", "release", "rocx-update"])
 		_ = Term.step!(given.styled, "updates", || Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", "rocx-native", "--bin", "rocx-update"]).cwd(native), given.rocx, Bool.False), "cargo build (rocx-update)"))?
-		key = Hosts.setting(Env.var!("ROCX_UPDATES_KEY") ?? "", Hosts.env_settings(Fs.read_or_empty!(Fs.join([given.dir, ".env"]))), "ROCX_UPDATES_KEY")
+		key = Mobile.secret!(given.dir, "ROCX_UPDATES_KEY")
 		if key.is_empty() {
 			made = Text.trim(Hosts.run!(Cmd.new(program).args(["key"]), "rocx-update key")?)
 			return Err(Failed("the app's updates are signed, and it has no key. Here is a new one: keep it in the app's .env (never committed), and somewhere safe, for an app takes only updates signed with the key it was built with:\n\nROCX_UPDATES_KEY=${made}"))
@@ -89,14 +88,14 @@ Updates := [].{
 		"android-${Text.cut(Crypto.SHA256.hash(Str.join_with($said, "\u(0)").to_utf8()).to_hex().to_utf8(), 0, 16)}"
 	}
 
-	## The update written into `out`: `files`, for `host`, as the app `id`. How many bytes a phone
+	## The update written into `out`: `files`, for `host`, as the app `id` at `version`. How many bytes a phone
 	## fetches of it.
-	write! : Tool, { out : Str, id : Str, host : Str, files : List(Str) } => Try(U64, [Failed(Str)])
+	write! : Tool, { out : Str, id : Str, host : Str, version : Str, files : List(Str) } => Try(U64, [Failed(Str)])
 	write! = |tool, of| {
 		if File.exists!(of.out) and !File.is_dir!(of.out) {
 			return Err(Failed("${of.out} is a file: --out names the folder the updates are in"))
 		}
-		said = Updates.run!(tool, ["write", of.out, of.id, of.host, Updates.number!().to_str()].concat(of.files))?
+		said = Updates.run!(tool, ["write", of.out, of.id, of.host, Updates.number!().to_str(), of.version].concat(of.files))?
 		Ok(U64.from_str(said) ?? 0)
 	}
 }

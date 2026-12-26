@@ -2,7 +2,10 @@
 ## --android` and `--ios` both read. `name=value` lines, a comment one that starts with `#`; a flag of
 ## the build (`--origin`) wins over its line. It is committed: no secret goes in it (the key updates are
 ## signed with is the environment's or the `.env`'s).
+import pf.Env
+import pf.Time
 import Fs
+import Hosts
 import Text
 
 Mobile := [].{
@@ -20,10 +23,10 @@ Mobile := [].{
 		}
 
 	## Each setting, "" for one the file doesn't have or leaves empty.
-	Settings : { id : Str, label : Str, origin : Str, updates : Str, google : Str }
+	Settings : { id : Str, label : Str, version : Str, origin : Str, updates : Str, google : Str }
 
 	none : Settings
-	none = { id: "", label: "", origin: "", updates: "", google: "" }
+	none = { id: "", label: "", version: "", origin: "", updates: "", google: "" }
 
 	file : Str
 	file = "mobile.properties"
@@ -69,6 +72,12 @@ Mobile := [].{
 					"label" => {
 						$settings = { ..$settings, label: value }
 					}
+					"version" => {
+						if !(value.is_empty() or Mobile.is_version(value)) {
+							return wrong("version is one to three numbers with dots between (1.2.0), as both phones take it, not ${value}")
+						}
+						$settings = { ..$settings, version: value }
+					}
 					"origin" => {
 						if !(value.is_empty() or value == "none" or Mobile.is_address(value)) {
 							return wrong("origin is the app's server, http:// or https://, or none for an app without one, not ${value}")
@@ -81,12 +90,32 @@ Mobile := [].{
 					"google" => {
 						$settings = { ..$settings, google: value }
 					}
-					_ => return wrong("no setting is called ${name}: id, label, origin, updates or google")
+					_ => return wrong("no setting is called ${name}: id, label, version, origin, updates or google")
 				}
 			}
 		}
 		Ok($settings)
 	}
+
+	## One to three numbers with dots between: what Apple takes, and Android too.
+	is_version : Str -> Bool
+	is_version = |text| {
+		numbers = text.split_on(".")
+		numbers.len() <= 3 and numbers.all(|number| !number.is_empty() and Text.length(number) <= 9 and Text.all_of(number, Text.is_digit))
+	}
+
+	## The app's version as people read it: its settings', else 0.1.
+	version : Settings -> Str
+	version = |settings| Mobile.first("", settings.version, "0.1")
+
+	## A build's version as the phones compare it: minutes since 1970, so a later build is always the
+	## newer one, and Google Play's limit (2,100,000,000) is some 4,000 years away.
+	version_code! : () => Str
+	version_code! = || (Time.now_ns!() // 60_000_000_000).to_str()
+
+	## One of the app's secrets: the environment's, else its `.env`'s; "" for none.
+	secret! : Str, Str => Str
+	secret! = |dir, name| Hosts.setting(Env.var!(name) ?? "", Hosts.env_settings(Fs.read_or_empty!(Fs.join([dir, ".env"]))), name)
 
 	is_address : Str -> Bool
 	is_address = |text| text.starts_with("http://") or text.starts_with("https://")
@@ -110,7 +139,7 @@ Mobile := [].{
 	first = |given, setting, default| if (!given.is_empty()) given else if (!setting.is_empty()) setting else default
 }
 
-expect Mobile.read("# Acme's\nid = dev.acme.app \nlabel=A = B\norigin=https://acme.example/\nupdates=/updates\ngoogle=\n\n") == Ok({ id: "dev.acme.app", label: "A = B", origin: "https://acme.example", updates: "/updates", google: "" })
+expect Mobile.read("# Acme's\nid = dev.acme.app \nlabel=A = B\nversion=1.2.0\norigin=https://acme.example/\nupdates=/updates\ngoogle=\n\n") == Ok({ id: "dev.acme.app", label: "A = B", version: "1.2.0", origin: "https://acme.example", updates: "/updates", google: "" })
 expect Mobile.read("") == Ok(Mobile.none)
 expect Mobile.read("label=A\nlabel=C") == Ok({ ..Mobile.none, label: "C" })
 expect {
@@ -121,9 +150,12 @@ expect {
 		}
 	refused("\norgin=https://acme.example").contains("mobile.properties:2: no setting is called orgin")
 		and refused("origin=acme.example").contains("http:// or https://")
+		and refused("version=1.2-beta").contains("one to three numbers")
 		and refused("https://acme.example").contains("name=value")
 }
 expect Mobile.server(Given(NoServer), { ..Mobile.none, origin: "https://acme.example" }, "http://here") == { origin: NoServer, said: Bool.True }
 expect Mobile.server(Setting, { ..Mobile.none, origin: "https://acme.example" }, "http://here") == { origin: At("https://acme.example"), said: Bool.True }
 expect Mobile.server(Setting, { ..Mobile.none, origin: "none" }, "http://here") == { origin: NoServer, said: Bool.True }
 expect Mobile.server(Setting, Mobile.none, "http://here") == { origin: At("http://here"), said: Bool.False }
+expect ["1", "1.2", "1.20.3"].all(Mobile.is_version) and !["", "1.", "v1", "1.2.3.4", "1.2-beta"].any(Mobile.is_version)
+expect Mobile.version(Mobile.none) == "0.1"

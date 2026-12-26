@@ -67,7 +67,7 @@ test("rocx build --android: an APK of the app, its Kotlin's parts made once", { 
 });
 
 test("rocx build --android: the app's settings, its Kotlin, Google's sheet, --trust and --shrink", { skip, timeout: 10 * 60 * 1000 }, () => {
-	s.put("Acme App/mobile.properties", "# Acme's\nid = dev.acme.app\nlabel = Acme\norigin=https://app.acme.example/\ngoogle=/auth/google\n");
+	s.put("Acme App/mobile.properties", "# Acme's\nid = dev.acme.app\nlabel = Acme\nversion = 1.2.0\norigin=https://app.acme.example/\ngoogle=/auth/google\n");
 	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n}\n');
 	s.put("Acme App/android/pages/Confirm.kt", "package dev.acme.app.pages\n\nobject Confirm : PageHalf() {\n}\n");
 	const out = s.at("out.apk");
@@ -75,6 +75,8 @@ test("rocx build --android: the app's settings, its Kotlin, Google's sheet, --tr
 	assert.equal(built.status, 0, built.said);
 	const files = s.unzip(out);
 	assert.match(files["AndroidManifest.xml"], /package="dev\.acme\.app"[\s\S]*label="Acme"[\s\S]*https:\/\/app\.acme\.example[\s\S]*rocx\.google" android:value="\/auth\/google"/);
+	// Its version, and a build's own number, which only grows (D-272).
+	assert.match(files["AndroidManifest.xml"], /versionCode="\d{8}"\s+android:versionName="1\.2\.0"/);
 	assert.match(files["assets/rocx/trust.pem"], /BEGIN CERTIFICATE/);
 	assert.deepEqual(Object.keys(files).filter((name) => name.endsWith(".dex")).map((name) => files[name]).sort(), ["dex of apphalves.jar", "dex of google.jar", "dex of kotlin-stdlib.jar", "dex of shell.jar", "dex of verifier.jar"]);
 	const list = readFileSync(join(s.app, "build/apk/halves-gen/AppHalves.kt"), "utf8");
@@ -82,6 +84,23 @@ test("rocx build --android: the app's settings, its Kotlin, Google's sheet, --tr
 	assert.match(list, /elements: List<ElementHalf> = listOf\(dev\.acme\.app\.Upload\)/);
 	assert.match(list, /pages: List<PageHalf> = listOf\(dev\.acme\.app\.pages\.Confirm\)/);
 	assert.match(built.stderr, /the server lists dev\.acme\.app:\/auth\/app\/back/);
+
+	// Signed with Android's debug key, until the app has a release key: then with that, which is gone
+	// from the disk once it signed, or didn't.
+	const signs = (ran) => ran.named("java").find((each) => each.args.includes("sign")).args;
+	assert.ok(signs(built).includes(s.at("home/.android/debug.keystore")));
+	const key = { ROCX_ANDROID_KEYSTORE: Buffer.from("a keystore").toString("base64"), ROCX_ANDROID_KEYSTORE_PASSWORD: "hush" };
+	const kept = join(s.app, "build/apk/release.keystore");
+	const released = build(["--android", "--opt", "dev", "--host-only", "--out", out], key);
+	assert.equal(released.status, 0, released.said);
+	assert.equal(signs(released)[signs(released).indexOf("--ks") + 1], kept);
+	assert.match(released.stderr, /version 1\.2\.0, signed by the app's release key/);
+	assert.doesNotMatch(released.said + JSON.stringify(released.tools.map((each) => each.args)), /hush/);
+	assert.ok(!existsSync(kept));
+	assert.equal(build(["--android", "--opt", "dev", "--host-only", "--out", out], { ...key, PHONES_FAIL: "java" }).status, 1);
+	assert.ok(!existsSync(kept));
+	const lost = build(["--android", "--opt", "dev", "--host-only", "--out", out], { ...key, ROCX_ANDROID_KEYSTORE_PASSWORD: "" });
+	assert.match(lost.stderr, /ROCX_ANDROID_KEYSTORE has no password/);
 
 	const shrunk = build(["--android", "--opt", "dev", "--host-only", "--shrink", "--google", "", "--handoff", "", "--no-server", "--out", out]);
 	assert.equal(shrunk.status, 0, shrunk.said);
@@ -111,8 +130,8 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	// The update is for the host the APK has, as the app it is, in the app's static files.
 	const update = build(["--android", "--update", "--opt", "dev", "--host-only"], { ANDROID_HOME: s.at("none"), KOTLINC: s.at("none") });
 	assert.equal(update.status, 0, update.said);
-	const [key, , into, id, on, number, ...files] = readFileSync(join(s.app, "static/updates", host, "latest.txt"), "utf8").trim().split("\n");
-	assert.deepEqual([key, id, on], ["k1", "dev.acme.app", host]);
+	const [key, , into, id, on, number, version, ...files] = readFileSync(join(s.app, "static/updates", host, "latest.txt"), "utf8").trim().split("\n");
+	assert.deepEqual([key, id, on, version], ["k1", "dev.acme.app", host, "1.2.0"]);
 	assert.match(into, /static\/updates$/);
 	assert.ok(Number(number) >= Number(said.split(" ")[3]));
 	assert.match(files.map((file) => file.split("/").at(-1)).join(" "), /^app\.wasm styles-\w+\.css\.rcss$/);
@@ -132,7 +151,7 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	s.put("Acme App/mobile.properties", settings.replace("origin", "orgin"));
 	const misspelt = build(["--android", "--host-only"]);
 	assert.equal(misspelt.status, 1);
-	assert.match(misspelt.stderr, /mobile\.properties:4: no setting is called orgin/);
+	assert.match(misspelt.stderr, /mobile\.properties:5: no setting is called orgin/);
 	s.put("Acme App/mobile.properties", settings);
 
 	for (const [args, why] of [
@@ -166,6 +185,7 @@ test("rocx build --ios: a signed bundle for the simulator", { skip, timeout: 10 
 	// mobile.properties' (D-269), as Android's; the server is --no-server's, over the file's.
 	assert.match(plist, /<string>dev\.acme\.app<\/string>/);
 	assert.match(plist, /<string>Acme<\/string>/);
+	assert.match(plist, /ShortVersionString<\/key>\s*<string>1\.2\.0<[\s\S]*BundleVersion<\/key>\s*<string>\d{8}</);
 	assert.match(plist, /<string>none<\/string>/);
 	const inside = readdirSync(join(bundle, "rocx")).sort();
 	assert.match(inside.join(" "), /^app\.wasm styles-\w+\.css\.rcss trust\.pem$/);

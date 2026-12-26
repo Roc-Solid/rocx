@@ -5,6 +5,7 @@ import pf.Title
 import pf.Solid exposing [create_signal!, on_settled!, use_context!]
 import intl.Language
 import device.Storage
+import device.Updates
 import ../History
 import ../Rack
 import ../Generated/Paths
@@ -16,7 +17,8 @@ import ../components/Board
 ## the games played). Everything is kept on the device (packages/device): the game in progress as
 ## a signal that keeps itself, the games played as a list (../History). The page shows none of it until what the device
 ## keeps is read (`Storage.loaded!`): the static copy's HTML is rendered with nothing kept, so a game in
-## progress doesn't flash the start screen by on the way. A new game is set up at `/new`.
+## progress doesn't flash the start screen by on the way. A new game is set up at `/new`. A newer version of a phone's app is
+## offered on the start screen alone, since starting it again would lose a word being typed.
 meta = { title: "Rack" }
 
 view! = |_| {
@@ -30,6 +32,9 @@ view! = |_| {
 		},
 	)
 	ready! = Storage.loaded!()
+	# A phone's app: whether a newer version waits, and the one that runs (packages/device).
+	newer! = Updates.ready!()
+	version! = Updates.version!()
 	# Finished here: its sheet is on its way, so this page shows nothing more meanwhile (not the
 	# start screen, which the game, ended, would bring).
 	(leaving!, set_leaving!) = create_signal!(Bool.False)
@@ -48,7 +53,7 @@ view! = |_| {
 		<Title>{intl!().t("title.game", [])}</Title>
 		{match screen!() {
 			Reading => <p class="reading" aria-busy="true"></p>
-			Start => <Intro played={played!()} />
+			Start => <Intro played={played!()} newer={newer!()} version={version!()} />
 			Board(game) => <Board game={game} change!={change!} finish!={finish!} quit!={quit!} />
 		}}
 	</main>

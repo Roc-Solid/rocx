@@ -26,7 +26,7 @@ Ios := [].{
 	Asked : { dir : Str, out : [Given(Str), Beside], origin : [Given(Mobile.Origin), Setting], id : Str, label : Str, opt : Str, trust : [Some(Str), None], stories : Bool, host_only : Bool }
 
 	## What the bundle is known by and told: its label, its bundle id, its executable, and its server.
-	Named : { label : Str, id : Str, executable : Str, origin : Str }
+	Named : { label : Str, version : Str, id : Str, executable : Str, origin : Str }
 
 	triple : Str
 	triple = "aarch64-apple-ios-sim"
@@ -41,7 +41,7 @@ Ios := [].{
 		if !Ios.is_id(id) {
 			return Err(Failed("\"${id}\" isn't a bundle id (names of letters, digits and `-`, dots between: dev.acme.app): --id says it, or `id` in the app's mobile.properties"))
 		}
-		Ok({ label, id, executable: if (executable.is_empty()) "App" else executable, origin: Mobile.origin_said(origin) })
+		Ok({ label, version: Mobile.version(settings), id, executable: if (executable.is_empty()) "App" else executable, origin: Mobile.origin_said(origin) })
 	}
 
 	## Two or more names with dots between, each of letters, digits and `-`: Android's takes `_` where
@@ -100,6 +100,8 @@ Ios := [].{
 					{ name: "EXECUTABLE", value: given.named.executable },
 					{ name: "BUNDLE_ID", value: given.named.id },
 					{ name: "LABEL", value: given.named.label },
+					{ name: "VERSION", value: given.named.version },
+					{ name: "VERSION_CODE", value: Mobile.version_code!() },
 					{ name: "ORIGIN", value: given.named.origin },
 					{ name: "PLATFORM", value: "iPhoneSimulator" },
 				],
@@ -126,7 +128,7 @@ Ios := [].{
 	}
 }
 
-expect Ios.named("hello", { id: "", label: "" }, Mobile.none, NoServer) == Ok({ label: "Hello", id: "dev.rocx.example.hello", executable: "Hello", origin: "none" })
-expect Ios.named("phone-hello", { id: "", label: "Phone hello" }, { ..Mobile.none, id: "dev.acme.app", label: "Acme" }, At("http://a.example")) == Ok({ label: "Phone hello", id: "dev.acme.app", executable: "Phonehello", origin: "http://a.example" })
-expect Ios.named("żółw", { id: "", label: "" }, Mobile.none, NoServer) == Ok({ label: "żółw", id: "dev.rocx.example.w", executable: "w", origin: "none" })
+expect Ios.named("hello", { id: "", label: "" }, Mobile.none, NoServer) == Ok({ label: "Hello", version: "0.1", id: "dev.rocx.example.hello", executable: "Hello", origin: "none" })
+expect Ios.named("phone-hello", { id: "", label: "Phone hello" }, { ..Mobile.none, id: "dev.acme.app", label: "Acme", version: "2.1" }, At("http://a.example")) == Ok({ label: "Phone hello", version: "2.1", id: "dev.acme.app", executable: "Phonehello", origin: "http://a.example" })
+expect Ios.named("żółw", { id: "", label: "" }, Mobile.none, NoServer) == Ok({ label: "żółw", version: "0.1", id: "dev.rocx.example.w", executable: "w", origin: "none" })
 expect Ios.is_id("dev.acme-inc.app2") and !Ios.is_id("dev.acme_app") and !Ios.is_id("acme") and !Ios.is_id("dev..x")

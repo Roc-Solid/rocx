@@ -257,12 +257,14 @@ view! = |_|
 			/>
 			<p>
 				A restart opens the app at its first page, without what the page held and didn't keep, so let the person
-				choose when. In a browser <code>ready!()</code> is always false: a page there is as new as its load.
+				choose when. <code>Updates.version!()</code> is the version that runs, as <code>version</code> in
+				<code>mobile.properties</code> said when it was built. In a browser <code>ready!()</code> is always false and
+				<code>version!()</code> is empty: a page there is as new as its load.
 			</p>
 			<Code title={"${Sources.updates_module.file}, in part"} source={Sources.updates_module.rocx} />
 			<h3>Making one</h3>
 			<Code
-				source={"# mobile.properties, beside main.roc\norigin=https://app.acme.example\nupdates=/updates\n\n# once: the app, which looks for its updates at its server's /updates\nrocx build --android\n\n# at each release: the update into static/updates, then the server with it\nrocx build --android --update\nrocx build"}
+				source={"# mobile.properties, beside main.roc\nversion=1.2.0\norigin=https://app.acme.example\nupdates=/updates\n\n# once: the app, which looks for its updates at its server's /updates\nrocx build --android\n\n# at each release: the update into static/updates, then the server with it\nrocx build --android --update\nrocx build"}
 				numbers={Bool.False}
 			/>
 			<ul>
@@ -270,6 +272,11 @@ view! = |_|
 					Updates are signed with the app's own key, <code>ROCX_UPDATES_KEY</code> in the environment or the
 					<code>.env</code>. The first build without one makes a key and says it. Keep it: an installed app takes
 					only what that key signed.
+				</li>
+				<li>
+					The app itself is signed with Android's debug key until <code>ROCX_ANDROID_KEYSTORE</code> (a PKCS12
+					keystore in base64) and <code>ROCX_ANDROID_KEYSTORE_PASSWORD</code> are there too. Add them before anyone
+					installs it: Android replaces an app only with one signed by the same key.
 				</li>
 				<li>
 					An update brings the app's Roc and its stylesheet. A new version of Roc Solid's platform, or a change to
@@ -317,6 +324,7 @@ view! = |_|
 						<tr><td></td><td><code>{"count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])"}</code></td><td>how many items there are</td></tr>
 						<tr><td><code>BrowserStorage</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the storage plugin: <code>static/storage.js</code>, at <code>/rocx/plugins/storage/storage.js</code></td></tr>
 						<tr><td><code>Updates</code></td><td><code>{"ready! : () => (() => Bool)"}</code></td><td>whether a newer version of the phone's app waits for it to start again; false in a browser</td></tr>
+						<tr><td></td><td><code>{"version! : () => (() => Str)"}</code></td><td>the version that runs; empty in a browser</td></tr>
 						<tr><td></td><td><code>{"restart! : () => {}"}</code></td><td>ends the app and opens it again, at its first page, with the version that waits</td></tr>
 						<tr><td></td><td><code>{"check! : () => {}"}</code></td><td>looks for a newer version now</td></tr>
 						<tr><td><code>Updater</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the updater plugin: <code>static/updates.js</code>, at <code>/rocx/plugins/updates/updates.js</code></td></tr>
@@ -338,6 +346,7 @@ view! = |_|
 						<tr><td><code>Storage.remove!</code></td><td><code>{"Browser.ask!(\"storage.remove\", …)"}</code></td><td><code>{"{ key }"}</code></td><td>whether nothing is kept there now</td></tr>
 						<tr><td>a list's</td><td><code>{"Browser.ask!(\"storage.list.put\", …)"}</code>, <code>.remove</code>, <code>.get</code>, <code>.count</code>, <code>.latest</code></td><td><code>{"{ list }"}</code>, with <code>id</code> and <code>value</code>, or <code>limit</code> and <code>before</code></td><td>whether it was done, the text kept, how many, or <code>{"[{ id, at, value }]"}</code></td></tr>
 						<tr><td><code>Updates.ready!</code></td><td><code>{"Browser.ask!(\"updates.state\", …)"}</code></td><td><code>{"{}"}</code></td><td><code>"none"</code>, <code>"waiting"</code> or <code>"ready"</code></td></tr>
+						<tr><td><code>Updates.version!</code></td><td><code>{"Browser.ask!(\"updates.version\", …)"}</code></td><td><code>{"{}"}</code></td><td>the version, or <code>""</code></td></tr>
 						<tr><td><code>Updates.restart!</code>, <code>Updates.check!</code></td><td><code>{"Browser.call!(\"updates.restart\", …)"}</code>, <code>"updates.check"</code></td><td><code>{"{}"}</code></td><td>none</td></tr>
 					</tbody>
 				</table>

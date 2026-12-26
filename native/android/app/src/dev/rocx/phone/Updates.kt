@@ -18,6 +18,8 @@ object Updates {
 
     /** The app started, the newest there is: "" once it runs, else why not. */
     fun start(activity: Activity, meta: Bundle?, origin: String, path: String): String {
+        // What the app was installed as, for `Updates.version!` (D-272).
+        Rocx.ask("version", activity.packageManager.getPackageInfo(activity.packageName, 0).versionName.orEmpty())
         val given = meta?.getString("rocx.updates").orEmpty()
         on = given.isNotEmpty()
         // The address, the key, the host and the installed app's number, a line each in the host's

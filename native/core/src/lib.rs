@@ -449,6 +449,9 @@ impl rocx_engine::Platform for Phone {
         if name == "updates.state" {
             return Some(updates::state().into());
         }
+        if name == "updates.version" {
+            return Some(updates::version());
+        }
         let origin = engine::with(|engine| engine.origin.clone());
         let answer = PLATFORM.get().and_then(|platform| platform.ask(name, arg, &origin));
         if answer.is_none() {
@@ -732,6 +735,11 @@ pub fn ask(what: &str, arg: &str) -> String {
                 updates::configure(std::path::Path::new(dir), arg);
             }
             updates::choose()
+        }
+        // The installed app's version (D-272), before the start.
+        "version" => {
+            updates::installed_as(arg);
+            String::new()
         }
         "updates-failed" => {
             native::forget_tables();

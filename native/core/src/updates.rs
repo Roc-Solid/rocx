@@ -47,6 +47,8 @@ const MOST_SAID: usize = 64 << 10;
 /// The app's module among an update's files; the others are its stylesheets' tables
 /// (`styles-<hash>.css.rcss`).
 pub const MODULE: &str = "app.wasm";
+/// Its version, kept beside them.
+const VERSION: &str = "version";
 
 // ---- What an address holds ----
 
@@ -59,6 +61,8 @@ pub struct Update {
     pub host: String,
     /// Which is newer: the time it was built (seconds since 1970).
     pub number: u64,
+    /// What people call it (`1.2.0`: mobile.properties' `version`).
+    pub version: String,
     pub files: Vec<File>,
 }
 
@@ -76,8 +80,10 @@ const FIRST: &str = "rocx update 1";
 impl Update {
     /// `latest.txt`'s text, signed by `seed` (the app's private key).
     pub fn signed(&self, seed: &[u8; 32]) -> Result<String, String> {
-        let mut text =
-            format!("{FIRST}\napp {}\nhost {}\nnumber {}\n", self.app, self.host, self.number);
+        let mut text = format!(
+            "{FIRST}\napp {}\nhost {}\nnumber {}\nversion {}\n",
+            self.app, self.host, self.number, self.version
+        );
         for file in &self.files {
             text.push_str(&format!("file {} {} {}\n", file.sha256, file.size, file.name));
         }
@@ -99,14 +105,20 @@ impl Update {
         if lines.next() != Some(FIRST) {
             return Err("it is another version's".into());
         }
-        let mut update =
-            Update { app: String::new(), host: String::new(), number: 0, files: Vec::new() };
+        let mut update = Update {
+            app: String::new(),
+            host: String::new(),
+            number: 0,
+            version: String::new(),
+            files: Vec::new(),
+        };
         for line in lines {
             let wrong = || format!("a line isn't an update's: {line}");
             let (word, rest) = line.split_once(' ').ok_or_else(wrong)?;
             match word {
                 "app" => update.app = rest.to_string(),
                 "host" => update.host = rest.to_string(),
+                "version" => update.version = rest.to_string(),
                 "number" => update.number = rest.parse().map_err(|_| wrong())?,
                 "file" => {
                     let mut parts = rest.splitn(3, ' ');
@@ -285,6 +297,8 @@ struct Updates {
     listening: BTreeMap<u64, u64>,
 }
 
+/// The installed app's version, as its shell says it (`version`).
+static INSTALLED: Mutex<String> = Mutex::new(String::new());
 static UPDATES: Mutex<Option<Updates>> = Mutex::new(None);
 static CHECKING: AtomicBool = AtomicBool::new(false);
 
@@ -478,6 +492,24 @@ pub(crate) fn state() -> &'static str {
     }
 }
 
+/// The shell's, before the start: the installed app's version.
+pub(crate) fn installed_as(version: &str) {
+    *INSTALLED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = version.to_string();
+}
+
+/// `updates.version`'s answer: the version that runs, an update's or the installed app's.
+pub(crate) fn version() -> String {
+    let updated = with(|updates| {
+        (updates.running > updates.installed)
+            .then(|| std::fs::read_to_string(updates.folder(updates.running).join(VERSION)).ok())
+            .flatten()
+    });
+    let said = updated.flatten().unwrap_or_else(|| {
+        INSTALLED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    });
+    rocx_engine::json::quoted(&said)
+}
+
 /// A stream the page opens, when it is this one.
 pub(crate) fn listen(id: u64, url: &str) -> bool {
     if !url.ends_with(STREAM) {
@@ -590,6 +622,7 @@ fn look() -> Result<Option<u64>, String> {
             .and_then(|mut out| out.write_all(&bytes).and_then(|()| out.sync_all()))
             .map_err(failed)?;
     }
+    std::fs::write(making.join(VERSION), &update.version).map_err(failed)?;
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::rename(&making, &folder).map_err(failed)?;
     with(|updates| updates.take(update.number));
@@ -622,7 +655,13 @@ mod tests {
 
     fn update(number: u64, packed: &[u8], size: u64) -> Update {
         let file = File { name: MODULE.into(), sha256: sha256(packed), size };
-        Update { app: "dev.acme.app".into(), host: "android-1".into(), number, files: vec![file] }
+        Update {
+            app: "dev.acme.app".into(),
+            host: "android-1".into(),
+            number,
+            version: "1.2.0".into(),
+            files: vec![file],
+        }
     }
 
     fn updates(dir: &Path, installed: u64) -> Updates {
@@ -780,7 +819,9 @@ mod tests {
         let (address, asked) = serve(latest.clone(), packed);
         let key = hex(&public(&SEED).unwrap());
         configure(&dir, &format!("{address}/updates/\n{key}\ndev.acme.app\nandroid-1\n10"));
+        installed_as("1.0");
         assert_eq!(choose(), "");
+        assert_eq!(version(), "\"1.0\"");
         assert_eq!(state(), "\"waiting\"");
         assert_eq!(look(), Ok(Some(20)));
         assert_eq!(state(), "\"ready\"");
@@ -803,7 +844,9 @@ mod tests {
         *latest.lock().unwrap() = None;
         assert_eq!(look(), Ok(None));
         assert_eq!(choose(), dir.join("updates/20").to_str().unwrap());
+        assert_eq!(version(), "\"1.2.0\"");
         assert_eq!(failed("the test's"), "");
+        assert_eq!(version(), "\"1.0\"");
         assert_eq!(state(), "\"waiting\"");
 
         configure(&dir, "nothing");

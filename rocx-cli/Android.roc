@@ -13,7 +13,8 @@
 ##    made of; the app's are compiled alone, against the shell's classes, when they changed. Each part
 ##    is a dex of the APK's. `--shrink` makes one of them all (R8), for an APK to ship.
 ## 5. The app's stylesheet compiled (D-156), and `--trust`'s certificates (D-165): assets/rocx/.
-## 6. The APK: aapt2, the dexes and the library, zipalign, apksigner with Android's debug key
+## 6. The APK: aapt2, the dexes and the library, zipalign, apksigner with the app's release key
+##    (`with_key!`, D-272), else Android's debug key
 ##    (~/.android/debug.keystore, made as Android Studio makes it if there is none), so the signing
 ##    certificate is the same on every build and in every checkout (what a Google Android OAuth
 ##    client names, with the package).
@@ -44,7 +45,7 @@ Android := [].{
 
 	## What an APK is known by and told: its application id, its label, its server, and the server's
 	## paths for signing in through a browser tab (D-144) and with Google (D-150).
-	Named : { id : Str, label : Str, origin : Str, handoff : Str, google : Str }
+	Named : { id : Str, label : Str, version : Str, origin : Str, handoff : Str, google : Str }
 
 	triple : Str
 	triple = "aarch64-linux-android"
@@ -60,7 +61,7 @@ Android := [].{
 			Given(path) => path
 			Setting => settings.google
 		}
-		Ok({ id, label: Mobile.first(asked.label, settings.label, folder), origin: Mobile.origin_said(origin), handoff: asked.handoff, google })
+		Ok({ id, label: Mobile.first(asked.label, settings.label, folder), version: Mobile.version(settings), origin: Mobile.origin_said(origin), handoff: asked.handoff, google })
 	}
 
 	## Its application id.
@@ -462,7 +463,7 @@ Android := [].{
 	dev_link = "<meta-data android:name=\"rocx.dev\" android:value=\"true\" /><intent-filter><action android:name=\"android.intent.action.VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"rocx-dev\" android:host=\"connect\" /></intent-filter>"
 
 	## The APK at `out`, of the library and the dexes: aapt2, zip, zipalign, apksigner.
-	package! : Kit, { named : Named, updates : Str, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], out : Str } => Try({}, [Failed(Str)])
+	package! : Kit, { named : Named, updates : Str, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], key : Key, out : Str } => Try({}, [Failed(Str)])
 	package! = |kit, apk|
 		Term.step!(
 			kit.styled,
@@ -484,6 +485,8 @@ Android := [].{
 					[
 						{ name: "PACKAGE", value: apk.named.id },
 						{ name: "LABEL", value: apk.named.label },
+						{ name: "VERSION", value: apk.named.version },
+						{ name: "VERSION_CODE", value: Mobile.version_code!() },
 						{ name: "ORIGIN", value: apk.named.origin },
 						{ name: "HANDOFF", value: apk.named.handoff },
 						{ name: "GOOGLE", value: apk.named.google },
@@ -506,14 +509,42 @@ Android := [].{
 				# Stored, not compressed: Android maps it from the APK (extractNativeLibs="false").
 				_ = Hosts.run!(Cmd.new("zip").args(["-q", "-D", "-0", base, lib]).cwd(stage), "zip (the library)")?
 				_ = Hosts.run!(Cmd.new(tool("zipalign")).args(["-f", "-P", "16", "4", base, aligned]), "zipalign")?
-				key = Android.debug_key!(kit)?
-				_ = Hosts.run!(Android.java(kit).args(["--enable-native-access=ALL-UNNAMED", "-jar", Fs.join([kit.build_tools, "lib", "apksigner.jar"]), "sign", "--ks", key, "--ks-pass", "pass:android", "--key-pass", "pass:android", "--ks-key-alias", "androiddebugkey", "--out", signed, aligned]), "apksigner")?
+				_ = Hosts.run!(Android.java(kit).args(["--enable-native-access=ALL-UNNAMED", "-jar", Fs.join([kit.build_tools, "lib", "apksigner.jar"]), "sign", "--ks", apk.key.path, "--ks-pass", "env:ROCX_KEY_PASS", "--key-pass", "env:ROCX_KEY_PASS"].concat(if (apk.key.alias.is_empty()) [] else ["--ks-key-alias", apk.key.alias]).concat(["--out", signed, aligned])).env("ROCX_KEY_PASS", apk.key.password), "apksigner")?
 				for made in [base, aligned, "${signed}.idsig"] {
 					Fs.delete!(made)
 				}
 				Native.replace!(signed, apk.out)
 			},
 		)
+
+	## What an APK is signed with: a keystore, its password, and which of its keys ("" for the
+	## one it has). `named` is what the build
+	## says of it.
+	Key : { path : Str, password : Str, alias : Str, named : Str }
+
+	## The app's release key (D-272), when it has one: `ROCX_ANDROID_KEYSTORE` (a keystore in base64)
+	## and `ROCX_ANDROID_KEYSTORE_PASSWORD`, in the environment or its `.env`; else Android's debug key.
+	## `use!` has it; the keystore is a file of this user's alone for as long.
+	with_key! : Kit, { dir : Str, work : Str }, (Key => Try(a, [Failed(Str)])) => Try(a, [Failed(Str)])
+	with_key! = |kit, of, use!| {
+		keystore = Mobile.secret!(of.dir, "ROCX_ANDROID_KEYSTORE")
+		if keystore.is_empty() {
+			return use!({ path: Android.debug_key!(kit)?, password: "android", alias: "androiddebugkey", named: Android.debug_key_path!() })
+		}
+		password = Mobile.secret!(of.dir, "ROCX_ANDROID_KEYSTORE_PASSWORD")
+		if password.is_empty() {
+			return Err(Failed("ROCX_ANDROID_KEYSTORE has no password: ROCX_ANDROID_KEYSTORE_PASSWORD, beside it"))
+		}
+		path = Fs.join([of.work, "release.keystore"])
+		Fs.delete!(path)
+		written = Hosts.run!(Cmd.new("sh").args(["-c", "umask 077; printf %s \"$ROCX_ANDROID_KEYSTORE\" | base64 -d > \"$1\"", "sh", path]).env("ROCX_ANDROID_KEYSTORE", keystore), "ROCX_ANDROID_KEYSTORE isn't base64: base64 -d")
+		done = match written {
+			Ok(_) => use!({ path, password, alias: "", named: "the app's release key" })
+			Err(Failed(why)) => Err(Failed(why))
+		}
+		Fs.delete!(path)
+		done
+	}
 
 	## Android's debug key, as Android Studio signs a debug build (D-150): the same certificate on
 	## every build, so a Google Android OAuth client (its package and this SHA-1) keeps working.
@@ -530,18 +561,18 @@ Android := [].{
 	debug_key_path! : () => Str
 	debug_key_path! = || Fs.join([Env.var!("HOME") ?? "", ".android", "debug.keystore"])
 
-	## The debug key's SHA-1, which a Google Android OAuth client names; "" if keytool can't say.
-	sha1! : Kit => Str
-	sha1! = |kit|
-		match Android.keytool(kit).args(["-list", "-v", "-keystore", Android.debug_key_path!(), "-storepass", "android", "-alias", "androiddebugkey"]).output!() {
+	## The key's SHA-1, which a Google Android OAuth client names; "" if keytool can't say.
+	sha1! : Kit, Key => Str
+	sha1! = |kit, key|
+		match Android.keytool(kit).args(["-list", "-v", "-keystore", key.path, "-storepass:env", "ROCX_KEY_PASS"].concat(if (key.alias.is_empty()) [] else ["-alias", key.alias])).env("ROCX_KEY_PASS", key.password).output!() {
 			Ok(ran) => Text.lines(ran.stdout).map(Text.trim).find_first(|line| line.starts_with("SHA1:")).map_ok(|line| Text.trim(line.drop_prefix("SHA1:"))) ?? ""
 			Err(_) => ""
 		}
 
 	# ---- What is built ----
 
-	## The app's APK at `out`, with work files in `work`: the debug key's SHA-1.
-	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, updates : Str, styled : Bool } => Try({ sha1 : Str }, [Failed(Str)])
+	## The app's APK at `out`, with work files in `work`: what signed it, and its SHA-1.
+	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, updates : Str, styled : Bool } => Try({ key : Str, sha1 : Str }, [Failed(Str)])
 	apk! = |asked, given| {
 		kit = Android.kit!(given.rocx, given.styled)?
 		bin = Android.ndk!(given.rocx)?
@@ -564,13 +595,20 @@ Android := [].{
 		_ = Native.trust!(asked.trust, assets)?
 		Fs.make_dirs!(Fs.join([assets, "rocx"]))
 		Native.copy!(wasm, Fs.join([assets, "rocx", "app.wasm"]))?
-		Android.package!(kit, { named: given.named, updates: given.updates, dev: Bool.False, work: given.work, host, dexes, assets: Some(assets), out: given.out })?
+		signed = Android.with_key!(
+			kit,
+			{ dir: asked.dir, work: given.work },
+			|key| {
+				Android.package!(kit, { named: given.named, updates: given.updates, dev: Bool.False, work: given.work, host, dexes, assets: Some(assets), key, out: given.out })?
+				Ok({ key: key.named, sha1: Android.sha1!(kit, key) })
+			},
+		)?
 		match styles {
 			Compiled(lines) => Native.ignored!(given.styled, lines)
 			None => {}
 		}
 		Android.mounted!(given, wasm)
-		Ok({ sha1: Android.sha1!(kit) })
+		Ok(signed)
 	}
 
 	## The app's Roc for the phone, in `work`: the browser's copy, and its module.
@@ -671,8 +709,9 @@ Android := [].{
 		shell = Android.shell!(kit)?
 		kotlin = Android.kotlin!(kit)?
 		verifier = Android.verifier!(kit, rust)?
-		client = { id: "dev.rocx.devclient", label: "rocx dev", origin: "", handoff: "/auth/app", google: "" }
-		Android.package!(kit, { named: client, updates: "", dev: Bool.True, work: Fs.dirname(out), host, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, out })
+		client = { id: "dev.rocx.devclient", label: "rocx dev", version: "0.1", origin: "", handoff: "/auth/app", google: "" }
+		key = { path: Android.debug_key!(kit)?, password: "android", alias: "androiddebugkey", named: "" }
+		Android.package!(kit, { named: client, updates: "", dev: Bool.True, work: Fs.dirname(out), host, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, key, out })
 	}
 
 	## The app's phone halves for the dev client (D-141): its Kotlin and their list

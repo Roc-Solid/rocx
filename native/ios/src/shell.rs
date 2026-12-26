@@ -264,6 +264,8 @@ pub fn laid_out() {
         let files = format!("{home}/Library/Application Support");
         let _ = std::fs::create_dir_all(&files);
         rocx_native::files(&files);
+        // What the app was installed as, for `Updates.version!` (D-272).
+        rocx_native::ask("version", &info("CFBundleShortVersionString").unwrap_or_default());
         sheets();
         trusted();
         log(

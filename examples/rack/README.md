@@ -7,7 +7,9 @@ Rack scores it:
 - **In Polish or English**, the device's language at first, or the one picked in the header (kept
   on the device).
 - **A start screen** when no game is in progress: a new game, the games played (how many, and the
-  last one's result). With a game in progress, Rack opens on its board.
+  last one's result). With a game in progress, Rack opens on its board. On a phone it also says which
+  version runs, and offers a newer one that came over the air; the board never does, as starting the
+  app again would lose the word being typed.
 - **A new game** (`/new`) picks its players and its tiles (Polish or English: each letter's points, and how many tiles have
   it; the page's language's at first) and 2 to 4 players, from those played with before or new
   ones; a × beside a player takes them out (a name mistyped), and a × on a name played with before
@@ -105,11 +107,12 @@ nothing is left out, since no page needs a server.
 ### On Android and iOS, with no server
 
 ```sh
-bin/rocx build examples/rack --android --no-server --label Rack   # examples/rack/rack.apk
-bin/rocx build examples/rack --ios --no-server                    # examples/rack/Rack.app (the simulator's)
+bin/rocx build examples/rack --android   # examples/rack/rack.apk
+bin/rocx build examples/rack --ios       # examples/rack/Rack.app (the simulator's)
 ```
 
-`--no-server` gives the app no address (D-160): its pages are drawn from the app, its stylesheet is
+`mobile.properties` says what Rack is on both: its name, its version, and `origin=none`, which gives the
+app no address (D-160): its pages are drawn from the app, its stylesheet is
 compiled into it, its data is kept in the app's `SharedPreferences` (Android) or `NSUserDefaults`
 (iOS), and a request it might make fails at once, with no network. `bin/rocx run
 examples/rack/rack.apk` (or `Rack.app`) installs and opens one;
@@ -125,11 +128,11 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, a past move changed (`edit`, with `retyped` to lay its word again), the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
 | `History.roc` | The games played, a list kept on the device (`Storage.list`): each kept by itself, given 50 at a time, and those an earlier Rack kept as one value moved to it. |
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), a new game's tiles, a problem in words. |
-| `main.roc` | The program: no database, one plugin, `BrowserStorage.plugin()`, the browser's half of packages/device. |
+| `main.roc` | The program: no database, two plugins, `BrowserStorage.plugin()` and `Updater.plugin()`, the browser's halves of packages/device. |
 | `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (intl's `Language.device_store!`, given as its context: English as rendered, then the one picked before or the device's; the places and the picker shown once it has settled), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |
 | `routes/+page.rocx` | The start: the game in progress, a signal kept on the device (`Storage.signal!`), and how many games were played and the last (`History.summary!`), a placeholder until they are read (`Storage.loaded!`), then the game's board, or the start screen. |
 | `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
-| `components/Intro.rocx` | The start screen: a new game, the games played, the last game's result (the name is the header's). |
+| `components/Intro.rocx` | The start screen: a new game, the games played, the last game's result (the name is the header's), and on a phone the version and the offer of a newer one. |
 | `components/NewGame.rocx` | The new game's form, in two parts: who plays, and whose tiles. |
 | `components/Grid.rocx` | The board: its squares, what each shows and is named, and the arrow keys. Played on or replayed. |
 | `components/Board.rocx` | The game in progress: the move's panel first (whose move, what to do, what the word scores, the buttons), then the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. On a desktop, the board on the left and the rest beside it (a CSS grid's areas, the markup in the same order). |
@@ -167,7 +170,8 @@ node --test 'examples/rack/test/*.test.mjs'
 
 - Checking a word against a list kept on the device, so still with no server. It needs a list under
   an open licence, since the official Polish one has a licence of its own.
-- The phone apps in the stores: release builds (TODO.md, the D-063 line).
+- The phone apps in the stores (TODO.md, the D-063 line). An APK can have Rack's own key and take updates
+  over the air (D-272, native/README); where they are published isn't settled.
 - Changing a move of a game already finished, from the games played (its score sheet and replay
   would follow; the racks' letters at the end stay as typed).
 - A game's day is written in UTC (`intl.date`): one started after midnight but before 1 or 2 am in
