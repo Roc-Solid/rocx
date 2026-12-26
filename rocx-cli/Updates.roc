@@ -88,6 +88,21 @@ Updates := [].{
 		"android-${Text.cut(Crypto.SHA256.hash(Str.join_with($said, "\u(0)").to_utf8()).to_hex().to_utf8(), 0, 16)}"
 	}
 
+	## Whether the updates in `out` are all of other hosts, so that no app installed from an earlier build takes
+	## one for `host` (D-275): those are told that a newer app is there.
+	moves! : { out : Str, host : Str } => Bool
+	moves! = |of| Updates.moved(Fs.entries!(of.out), of.host)
+
+	moved : List(Str), Str -> Bool
+	moved = |hosts, host| {
+		others = hosts.keep_if(|name| name.starts_with("android-"))
+		!others.is_empty() and !others.contains(host)
+	}
+
+	## What the first app of `host` read of CSS, kept beside its updates (`Native.newer_css!`).
+	css_kept : { out : Str, host : Str } -> Str
+	css_kept = |of| Fs.join([of.out, of.host, "css.txt"])
+
 	## The update written into `out`: `files`, for `host`, as the app `id` at `version`. How many bytes a phone
 	## fetches of it.
 	write! : Tool, { out : Str, id : Str, host : Str, version : Str, files : List(Str) } => Try(U64, [Failed(Str)])
@@ -100,6 +115,8 @@ Updates := [].{
 	}
 }
 
+expect Updates.moved(["android-1"], "android-2") and !["android-2"].map(|host| Updates.moved(["android", "android-1", "files", host], "android-2")).contains(Bool.True)
+expect !Updates.moved([], "android-2") and !Updates.moved(["android", "files"], "android-2")
 expect Updates.address(Setting, "/updates/", At("https://acme.example")) == Ok("/updates")
 expect Updates.address(Given(""), "/updates", NoServer) == Ok("")
 expect Updates.address(Setting, "", NoServer) == Ok("")

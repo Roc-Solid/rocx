@@ -166,11 +166,21 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	assert.ok(Number(number) >= Number(said.split(" ")[3]));
 	assert.match(files.map((file) => file.split("/").at(-1)).join(" "), /^app\.wasm styles-\w+\.css\.rcss$/);
 
-	// Other Kotlin in android/ is another host: an update can't bring it.
+	// The first says nothing of the apps before it; a later one, what of its CSS they ignore (D-275).
+	assert.doesNotMatch(update.stderr, /installed so far|newer than/);
+	const later = build(["--android", "--update", "--opt", "dev", "--host-only"]);
+	assert.equal(later.status, 0, later.said);
+	assert.match(later.stderr, /phone: routes\/\+page\.rocx: newer than first/);
+	assert.doesNotMatch(later.stderr, /installed so far/);
+
+	// Other Kotlin in android/ is another host: an update can't bring it, which is said once.
 	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n\t// changed\n}\n');
 	const other = build(["--android", "--update", "--opt", "dev", "--host-only", "--out", s.at("other")]);
 	assert.equal(other.status, 0, other.said);
 	assert.deepEqual(readdirSync(s.at("other")).filter((name) => name === host), []);
+	const moved = () => build(["--android", "--update", "--opt", "dev", "--host-only"]);
+	assert.match(moved().stderr, /apps installed so far can't take this update[\s\S]*publish a new APK/);
+	assert.doesNotMatch(moved().stderr, /installed so far/);
 
 	// With nothing that says its server, the app asks this machine's: said, for an app that takes updates.
 	const settings = readFileSync(join(s.app, "mobile.properties"), "utf8");

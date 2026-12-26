@@ -2,22 +2,23 @@
 //! build time (`rocx build --android`), the table the phone reads in place of parsing it, and
 //! what a phone ignores of it, by the file each rule is in (the `/* routes/x.rocx, Component */`
 //! that `rocx generate` puts before each file's `<style>`s).
+//!
+//! `rocx-css newer <css.txt> <stylesheet.css>…` (D-275), for an update over the air: what the
+//! installed apps' phones ignore of it, that this one reads. `css.txt` is what the first of them read
+//! (`css::known`), written here when it isn't there yet.
 
 use rocx_native::css;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|word| word == "newer") && args.len() > 2 {
+        return newer(&args[2], &args[3..]);
+    }
     let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
         eprintln!("usage: rocx-css <stylesheet.css> <table.rcss>");
         std::process::exit(2);
     };
-    let text = match std::fs::read_to_string(input) {
-        Ok(text) => text,
-        Err(why) => {
-            eprintln!("rocx-css: {input}: {why}");
-            std::process::exit(1);
-        }
-    };
+    let text = read(input);
     let (table, _) = css::compile(&text);
     if let Err(why) = std::fs::write(output, &table) {
         eprintln!("rocx-css: {output}: {why}");
@@ -26,6 +27,33 @@ fn main() {
     for (from, block) in blocks(&text) {
         for warning in css::compile(block).1 {
             println!("{from}: {warning}");
+        }
+    }
+}
+
+fn read(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|why| {
+        eprintln!("rocx-css: {path}: {why}");
+        std::process::exit(1);
+    })
+}
+
+fn newer(kept: &str, sheets: &[String]) {
+    if !std::path::Path::new(kept).exists() {
+        if let Err(why) = std::fs::write(kept, css::known()) {
+            eprintln!("rocx-css: {kept}: {why}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let had = read(kept);
+    for text in sheets.iter().map(|path| read(path)) {
+        for (from, block) in blocks(&text) {
+            for name in css::newer(block, &had) {
+                println!(
+                    "{from}: CSS `{name}` is newer than the first app this update is for: that one ignores it"
+                );
+            }
         }
     }
 }

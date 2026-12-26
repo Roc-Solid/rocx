@@ -18668,7 +18668,7 @@ without Xcode. Nor on a phone in the hand.
 
 ## D-268 An Android app takes updates over the air: signed files at an address its build names
 
-**Status.** Current (2026-12-26).
+**Status.** Changed by D-275 (2026-12-27: an app hears that a newer one must be installed).
 
 **Context.** Since D-267 an app's Roc is a module that the phone's host runs, so an installed app could
 start a newer one. The maintainer wanted the app to know an address where its newest version is, which the
@@ -18988,6 +18988,47 @@ nightly-2026-12-26-fe36e5c`: every repro says what it said on the last pin, but 
 now, and five of them differ on that nightly, as the table in test/compiler-bugs/README.md has them. The two that
 show only with a compiler built as wasm pass on the new one. The Linux compilers ran a program in containers. The site's dev rebuild takes as long
 as on the last pin (1.0 s, both measured in turns).
+
+## D-275 An app that no update can reach is told that a newer one is there
+
+**Status.** Current (2026-12-27).
+
+**Context.** An update is for a host (D-268), so one that needs more of the phone than an installed app has
+is never offered to it. That is right, but silent: the person stayed on an old version, and whoever
+published didn't hear that the update reaches nobody yet. The host also leaves out the phone's renderer, so an
+update may use CSS that the installed apps don't draw, again without a word.
+
+**Options.**
+
+1. For the person: the newest version of any host at a place every app reads; or an endpoint asked with the
+   app's host. The second needs a server, which D-268 did without.
+2. For the CSS: the renderer in the host's hash. Every fix of a property would then cut off all the installed apps.
+3. For the CSS: a warning as the update is built.
+
+**Decision.** The first of 1, and 3; the maintainer's go.
+
+- **`<address>/android/latest.txt`** is the newest update's own signed text, whichever host it is for. An app
+  reads it after its own host's. Newer than what runs or waits, for another host: it must be installed again.
+- **`Updates.needs_install!()`** tells the page (packages/device), on the stream `ready!()` hears. The page knows
+  where its app is, a store or an APK, so it says so; rocx doesn't. An update whose stylesheet's table the host
+  can't read counts too.
+- **`rocx build --android --update` warns** when it is the first for its host in a folder that has another's:
+  publish the APK before it.
+- **`<address>/<host>/css.txt`** is what a phone read of CSS at that host's first update. Later ones warn of each
+  property they use that isn't in it, by the file it is in.
+- **Rack looks every five minutes**, with `set_interval!` and `Updates.check!`: the package had what it
+  takes, so the phone's own times to look are as they were.
+
+**Costs.** A second small request for each look. The CSS check compares properties, not their values or selectors (TODO.md), and
+its list is the first update's: an app built much earlier for the same host may know less. An app built before
+this never looks, so it isn't told.
+
+**Reversible.** Yes: an address without the new files is as before.
+
+**Tested.** native/core's tests of both; the phones' tests of the warnings; Rack's page in both browser engines.
+On the Android 16 emulator, a copy of Rack with a plain file server: an update published while the app was open
+was found by it five minutes after its start, and started by the button; then one for another host was offered as
+a download, whose link opened the browser, and its APK installed over the app. Not on a phone in the hand.
 
 ## D-276 An app's icon on phones is one square PNG
 

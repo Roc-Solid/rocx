@@ -125,4 +125,27 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 			tab.close();
 		}
 	});
+
+	// As the phone's host says it: an event on its own stream, here answered in place of the network.
+	test("on a phone, a newer version that must be installed: the start says so and where it is, having looked for one (D-275)", async () => {
+		const tab = await browser.open(`${site.url}/rack/nowhere`);
+		try {
+			await tab.page.eval("localStorage.clear()");
+			await tab.findByText("Nothing here");
+			await tab.page.eval(`window.rocxAsks["updates.state"] = () => "waiting"; window.rocxAsks["updates.version"] = () => "1.2.0";
+				window.checks = 0; window.rocxEffects["updates.check"] = () => { window.checks++; };
+				window.every = []; const interval = window.setInterval; window.setInterval = (tick, ms, ...rest) => { window.every.push(ms); return interval(tick, ms, ...rest); };
+				const fetched = window.fetch; window.fetch = (url, ...rest) => String(url.url ?? url).endsWith("/rocx/phone/updates")
+					? Promise.resolve(new Response(new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode('data: "install"\\n\\n')); } }), { headers: { "content-type": "text/event-stream" } }))
+					: fetched(url, ...rest); 0`);
+			await (await tab.findByRole("link", { name: "To the game" })).click();
+			await tab.findByText("A new version of Rack is out. Install it over this one: your games stay.");
+			assert.equal((await tab.findByRole("link", { name: "Download" })).attr("href"), "https://roc-solid.github.io/rack/rack.apk");
+			assert.equal(await tab.page.eval("window.checks"), 1);
+			assert.ok((await tab.page.eval("window.every")).includes(300_000), "and every five minutes");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
 });

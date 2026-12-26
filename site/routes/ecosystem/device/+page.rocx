@@ -329,6 +329,7 @@ view! = |_|
 						<tr><td></td><td><code>load_more!</code>, <code>put!</code>, <code>remove!</code></td><td>reads the next ones; keeps or forgets an item, and reads the list again</td></tr>
 						<tr><td><code>BrowserStorage</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the storage plugin: <code>static/storage.js</code>, at <code>/rocx/plugins/storage/storage.js</code></td></tr>
 						<tr><td><code>Updates</code></td><td><code>{"ready! : () => (() => Bool)"}</code></td><td>whether a newer version of the phone's app waits for it to start again; false in a browser</td></tr>
+						<tr><td></td><td><code>{"needs_install! : () => (() => Bool)"}</code></td><td>whether a newer version is there that no update brings, so the person installs it; false in a browser</td></tr>
 						<tr><td></td><td><code>{"version! : () => (() => Str)"}</code></td><td>the version that runs; empty in a browser</td></tr>
 						<tr><td></td><td><code>{"restart! : () => {}"}</code></td><td>ends the app and opens it again, at its first page, with the version that waits</td></tr>
 						<tr><td></td><td><code>{"check! : () => {}"}</code></td><td>looks for a newer version now</td></tr>

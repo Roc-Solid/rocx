@@ -107,7 +107,12 @@ Phone := [].{
 			tool = Updates.tool!({ rocx: found.root, dir: found.dir, styled })?
 			files = Android.update!({ ..asked, dir: found.dir }, { rocx: found.root, roc: found.roc, work: Phone.work!(found.dir, "apk"), styled })?
 			host = Updates.host!({ rocx: found.root, roc: found.roc, dir: found.dir })
+			moves = Updates.moves!({ out, host })
 			bytes = Updates.write!(tool, { out, id, host, version, files })?
+			Native.ignored!(styled, Native.newer_css!({ rocx: found.root, client: Fs.join([Phone.work!(found.dir, "apk"), "client"]), kept: Updates.css_kept({ out, host }) })?)
+			if moves {
+				Term.warn!(styled, "the apps installed so far can't take this update: what it needs of the phone's half changed (Roc, the platform, or the Kotlin in android/). They are told that a newer app is there (Updates.needs_install!): publish a new APK (rocx build --android), before this update")
+			}
 			Ok({ id, host, version, bytes })
 		}
 		styled = Term.styled!()

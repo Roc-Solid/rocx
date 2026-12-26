@@ -5,7 +5,8 @@
 //! - `rocx-update public`: the public key of `ROCX_UPDATES_KEY`, which an app is built with.
 //! - `rocx-update write <address's folder> <app's id> <host> <number> <version> <file>…`: each
 //!   file packed into
-//!   `files/<sha256>`, then `<host>/latest.txt`, last and whole, so what an app reads is always there.
+//!   `files/<sha256>`, then `<host>/latest.txt` and the phone's (`android/latest.txt`: the newest of any
+//!   host, D-275), last and whole, so what an app reads is always there.
 
 use rocx_native::updates::{self, File, Update};
 use std::path::Path;
@@ -60,8 +61,8 @@ fn write(
     let number = number.parse().map_err(|_| format!("{number} isn't a number"))?;
     let failed = |path: &Path, why: std::io::Error| format!("{}: {why}", path.display());
     let packed_in = folder.join("files");
-    let said_in = folder.join(host);
-    for dir in [&packed_in, &said_in] {
+    let said_in = [folder.join(host), folder.join(updates::phone(host))];
+    for dir in [&packed_in].into_iter().chain(&said_in) {
         std::fs::create_dir_all(dir).map_err(|why| failed(dir, why))?;
     }
     let mut update = Update {
@@ -85,9 +86,12 @@ fn write(
     let text = update.signed(&seed)?;
     // What an app will read it as: refused here, not on the phone.
     Update::read(&text, &updates::public(&seed)?)?;
-    let (making, at) = (said_in.join("latest.txt.new"), said_in.join("latest.txt"));
-    std::fs::write(&making, text)
-        .and_then(|()| std::fs::rename(&making, &at))
-        .map_err(|why| failed(&at, why))?;
+    for dir in &said_in {
+        let at = dir.join(updates::LATEST);
+        let making = dir.join("latest.txt.new");
+        std::fs::write(&making, &text)
+            .and_then(|()| std::fs::rename(&making, &at))
+            .map_err(|why| failed(&at, why))?;
+    }
     Ok(total.to_string())
 }

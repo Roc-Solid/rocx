@@ -7,12 +7,17 @@
 //!
 //! ```text
 //! <address>/<host>/latest.txt    what the newest update for that host is (`Update`), signed
+//! <address>/<phone>/latest.txt   the newest of any host (`android`, a host's name up to its `-`)
 //! <address>/files/<sha256>       each of its files, compressed (gzip), named by what it holds
 //! ```
 //!
 //! `<host>` says what a module needs of the app it runs in (the platform's fingerprint, and the app's
 //! Kotlin): an app sees only the updates made for it, and none once the host moves on, until it is
 //! installed again. `rocx-update` (src/bin) writes them.
+//!
+//! **A newer app.** When the newest of any host is newer than what runs and for another host, no update
+//! brings it: the person installs the app again (D-275), and the page is told, to say so
+//! (`Updates.needs_install!`).
 //!
 //! **When.** The app starts at once with what it has. A check (after the start, as the app comes back
 //! to the screen, `Updates.check!`) runs on a thread of its own; an update is taken whole or not at
@@ -47,6 +52,8 @@ const MOST_SAID: usize = 64 << 10;
 /// The app's module among an update's files; the others are its stylesheets' tables
 /// (`styles-<hash>.css.rcss`).
 pub const MODULE: &str = "app.wasm";
+/// An address's file for a host, and for the newest of any (`phone`).
+pub const LATEST: &str = "latest.txt";
 /// Its version, kept beside them.
 const VERSION: &str = "version";
 
@@ -152,6 +159,11 @@ fn plain(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('.')
         && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+}
+
+/// A host's phone, `android` of `android-<hash>`: the folder of the newest update of any of its hosts.
+pub fn phone(host: &str) -> &str {
+    host.split('-').next().unwrap_or(host)
 }
 
 fn pair(seed: &[u8; 32]) -> Result<ring::signature::Ed25519KeyPair, String> {
@@ -293,6 +305,10 @@ struct Updates {
     /// What this process runs: an update's number, or the installed app's.
     running: u64,
     checked: Option<Instant>,
+    /// Whether there is a newer version that only a newer install has.
+    install: bool,
+    /// One whose stylesheet's table only a newer host reads: not fetched again.
+    unread: Option<u64>,
     /// The page's streams that wait to hear of one (`listen`), with the run of the app each is of.
     listening: BTreeMap<u64, u64>,
 }
@@ -378,6 +394,14 @@ impl Updates {
         number > self.running
             && self.state.at.is_none_or(|(at, _)| number > at)
             && !self.state.bad.contains(&number)
+            && self.unread != Some(number)
+    }
+
+    /// Whether `newest`, of any host, needs the app installed again: a newer one than runs or waits,
+    /// for a host this isn't.
+    fn needs_install(&self, newest: &Update) -> bool {
+        let at = self.state.at.map_or(self.running, |(number, _)| number.max(self.running));
+        newest.app == self.app && newest.host != self.host && newest.number > at
     }
 
     /// `number`, whose files are in place, starts next.
@@ -424,6 +448,8 @@ pub(crate) fn configure(dir: &Path, said: &str) {
                 state,
                 running: 0,
                 checked: None,
+                install: false,
+                unread: None,
                 listening: BTreeMap::new(),
             })
         })(),
@@ -518,12 +544,18 @@ pub(crate) fn listen(id: u64, url: &str) -> bool {
     let made = crate::generation();
     let heard = with(|updates| {
         updates.listening.insert(id, made);
-        updates.ready()
+        (updates.ready(), updates.install)
     });
     match heard {
         None => post(Message::Heard(made, id, http::Heard::Closed(None))),
-        Some(true) => tell(id, made),
-        Some(false) => {}
+        Some((ready, install)) => {
+            if ready {
+                tell(id, made, News::Ready);
+            }
+            if install {
+                tell(id, made, News::Install);
+            }
+        }
     }
     true
 }
@@ -532,24 +564,34 @@ pub(crate) fn unlisten(id: u64) {
     with(|updates| updates.listening.remove(&id));
 }
 
-fn tell(id: u64, made: u64) {
-    let event = http::Heard::Event { name: "message".into(), data: "\"ready\"".into() };
+/// `news` as the page's stream says it.
+fn tell(id: u64, made: u64, news: News) {
+    let data = match news {
+        News::Ready => "\"ready\"",
+        News::Install => "\"install\"",
+        News::Settled => return,
+    };
+    let event = http::Heard::Event { name: "message".into(), data: data.into() };
     post(Message::Heard(made, id, event));
 }
 
 /// What a thread here tells the main one.
+#[derive(Clone, Copy)]
 pub enum News {
     Settled,
+    /// An update waits for the next start.
     Ready,
+    /// A newer version needs the app installed again.
+    Install,
 }
 
 pub(crate) fn news(news: News) {
     match news {
         News::Settled => left(),
-        News::Ready => {
+        News::Ready | News::Install => {
             let all = with(|updates| updates.listening.clone()).unwrap_or_default();
             for (id, made) in all {
-                tell(id, made);
+                tell(id, made, news);
             }
         }
     }
@@ -571,7 +613,9 @@ pub(crate) fn check(now: bool) {
         return;
     }
     std::thread::spawn(|| {
+        let had = with(|updates| updates.install);
         let found = look();
+        let install = look_past();
         CHECKING.store(false, Ordering::Release);
         match found {
             Ok(Some(number)) => {
@@ -585,6 +629,14 @@ pub(crate) fn check(now: bool) {
             // No network, say: the next check may find it.
             Err(why) => log(Level::Warn, &format!("rocx: no update: {why}")),
         }
+        match install {
+            Ok(true) if had != Some(true) => {
+                log(Level::Info, "rocx: a newer version needs the app installed again");
+                post(Message::Updates(News::Install));
+            }
+            Ok(_) => {}
+            Err(why) => log(Level::Warn, &format!("rocx: the newest version isn't known: {why}")),
+        }
     });
 }
 
@@ -596,7 +648,7 @@ fn look() -> Result<Option<u64>, String> {
     }) else {
         return Ok(None);
     };
-    let Some(said) = get(&format!("{address}/{host}/latest.txt"), MOST_SAID)? else {
+    let Some(said) = get(&format!("{address}/{host}/{LATEST}"), MOST_SAID)? else {
         return Ok(None);
     };
     let update = Update::read(&String::from_utf8_lossy(&said), &key)?;
@@ -615,6 +667,7 @@ fn look() -> Result<Option<u64>, String> {
         let packed = get(&url, MOST as usize)?.ok_or_else(|| format!("{url}: 404"))?;
         let bytes = unpack(&packed, file)?;
         if file.name.ends_with(".rcss") && !crate::css::readable(&bytes) {
+            with(|updates| updates.unread = Some(update.number));
             return Err(format!("{} is for another host", file.name));
         }
         // On the disk before it is taken: a phone may lose its power.
@@ -627,6 +680,25 @@ fn look() -> Result<Option<u64>, String> {
     std::fs::rename(&making, &folder).map_err(failed)?;
     with(|updates| updates.take(update.number));
     Ok(Some(update.number))
+}
+
+/// Whether the newest version of any host is one only a newer install has.
+fn look_past() -> Result<bool, String> {
+    let Some((address, key, host)) =
+        with(|updates| (updates.address.clone(), updates.key, updates.host.clone()))
+    else {
+        return Ok(false);
+    };
+    // None: written before D-275.
+    let Some(said) = get(&format!("{address}/{}/{LATEST}", phone(&host)), MOST_SAID)? else {
+        return Ok(false);
+    };
+    let newest = Update::read(&String::from_utf8_lossy(&said), &key)?;
+    let install = with(|updates| {
+        updates.install = updates.unread.is_some() || updates.needs_install(&newest);
+        updates.install
+    });
+    Ok(install.unwrap_or(false))
 }
 
 /// A file at the address, or none there (404, or a store's 403 for what it doesn't have).
@@ -675,6 +747,8 @@ mod tests {
             dir: dir.to_path_buf(),
             running: 0,
             checked: None,
+            install: false,
+            unread: None,
             listening: BTreeMap::new(),
         }
     }
@@ -800,6 +874,23 @@ mod tests {
     }
 
     #[test]
+    fn only_a_newer_one_for_another_host_needs_an_install() {
+        let dir = folder("needs");
+        let mut now = updates(&dir, 10);
+        now.choose();
+        let newest = |host: &str, number| Update { host: host.into(), ..update(number, b"", 0) };
+        assert!(now.needs_install(&newest("android-2", 20)));
+        assert!(!now.needs_install(&newest("android-1", 20)), "an update brings it");
+        assert!(!now.needs_install(&newest("android-2", 10)), "it isn't newer");
+        let theirs = Update { app: "dev.other.app".into(), ..newest("android-2", 20) };
+        assert!(!now.needs_install(&theirs));
+        // One that waits here is newer than that.
+        taken(&mut now, 30);
+        assert!(!now.needs_install(&newest("android-2", 20)));
+        assert!(now.needs_install(&newest("android-2", 31)));
+    }
+
+    #[test]
     fn a_state_it_cant_read_starts_the_installed_app() {
         let dir = folder("state");
         std::fs::write(dir.join("state"), "good\ntried x\n\u{0}\u{1}").unwrap();
@@ -816,7 +907,8 @@ mod tests {
         let packed = pack(b"a module").unwrap();
         let made = update(20, &packed, 8);
         let latest = Arc::new(Mutex::new(Some(made.signed(&SEED).unwrap())));
-        let (address, asked) = serve(latest.clone(), packed);
+        let any = Arc::new(Mutex::new(None));
+        let (address, asked) = serve(latest.clone(), any.clone(), packed);
         let key = hex(&public(&SEED).unwrap());
         configure(&dir, &format!("{address}/updates/\n{key}\ndev.acme.app\nandroid-1\n10"));
         installed_as("1.0");
@@ -843,6 +935,14 @@ mod tests {
         }
         *latest.lock().unwrap() = None;
         assert_eq!(look(), Ok(None));
+
+        // The newest of any host: this one's, none, another's.
+        assert_eq!(look_past(), Ok(false));
+        let other = Update { host: "android-2".into(), number: 40, ..made.clone() };
+        for (newest, install) in [(made.clone(), false), (other, true)] {
+            *any.lock().unwrap() = Some(newest.signed(&SEED).unwrap());
+            assert_eq!(look_past(), Ok(install));
+        }
         assert_eq!(choose(), dir.join("updates/20").to_str().unwrap());
         assert_eq!(version(), "\"1.2.0\"");
         assert_eq!(failed("the test's"), "");
@@ -855,9 +955,10 @@ mod tests {
 
     use std::sync::Arc;
 
-    /// An address: `latest` at `latest.txt`, `packed` by its hash, a 404 for the rest; what was asked.
+    /// An address: `latest` at the host's `latest.txt`, `any` at the phone's, `packed` by its hash, a 404 for the rest; what was asked.
     fn serve(
         latest: Arc<Mutex<Option<String>>>,
+        any: Arc<Mutex<Option<String>>>,
         packed: Vec<u8>,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader};
@@ -877,6 +978,8 @@ mod tests {
                 let path = first.split(' ').nth(1).unwrap_or_default().to_string();
                 let body = if path == "/updates/android-1/latest.txt" {
                     latest.lock().unwrap().clone().map(String::into_bytes)
+                } else if path == "/updates/android/latest.txt" {
+                    any.lock().unwrap().clone().map(String::into_bytes)
                 } else {
                     (path == format!("/updates/files/{}", sha256(&packed))).then(|| packed.clone())
                 };

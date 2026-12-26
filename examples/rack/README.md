@@ -105,7 +105,8 @@ cd examples/rack
 ```
 
 Rack is at https://roc-solid.github.io/rack/ so, with its APK (`just deploy-rack`, the maintainer's, which also
-publishes the update its installed apps take). Any static host serves `dist/`: GitHub Pages, a CDN, `python3 -m http.server`. The build says
+publishes the update its installed apps take; the start screen looks for one every five minutes, and says
+when a new APK must be installed instead). Any static host serves `dist/`: GitHub Pages, a CDN, `python3 -m http.server`. The build says
 nothing is left out, since no page needs a server.
 
 ### On Android and iOS, with no server

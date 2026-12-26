@@ -54,7 +54,9 @@ key) echo a-new-key ;;
 public) echo "public-of-$ROCX_UPDATES_KEY" ;;
 write) mkdir -p "$2/$4" && printf '%s\\n' "$ROCX_UPDATES_KEY" "$@" > "$2/$4/latest.txt" && echo 5 ;;
 esac`);
-	else if (crate === "rocx-native") script(join(dir, "rocx-css"), `echo compiled > "$2"; echo 'routes/+page.rocx: float: ignored'`);
+	else if (crate === "rocx-native") script(join(dir, "rocx-css"), `if [ "$1" = newer ]; then
+	if [ -e "$2" ]; then echo "routes/+page.rocx: newer than $(cat "$2")"; else echo first > "$2"; fi
+else echo compiled > "$2"; echo 'routes/+page.rocx: float: ignored'; fi`);
 	else throw new Error(`cargo: no stand-in for ${args.join(" ")}`);
 } else if (name === "aarch64-linux-android29-clang") put(after("-o"), "library");
 else if (name === "kotlinc") put(after("-d"), args.filter((arg) => arg.endsWith(".kt")).map((file) => basename(file)).join("\n"));

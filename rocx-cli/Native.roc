@@ -148,6 +148,21 @@ Native := [].{
 		Ok(Compiled(ignored))
 	}
 
+	## What the installed apps an update is for ignore of its stylesheet, that a phone of this rocx reads (D-275):
+	## `kept` is what the first of them read, written when there is none. After `styles!`, which builds
+	## `rocx-css`.
+	newer_css! : { rocx : Str, client : Str, kept : Str } => Try(List(Str), [Failed(Str)])
+	newer_css! = |asked| {
+		native = Native.dir!(asked.rocx)?
+		from = Fs.join([asked.client, "static", "rocx"])
+		sheets = Fs.entries!(from).keep_if(|name| name.starts_with("styles-") and name.ends_with(".css")).map(|name| Fs.join([from, name]))
+		if sheets.is_empty() {
+			return Ok([])
+		}
+		said = Hosts.run!(Cmd.new(Fs.join([native, "target", "release", "rocx-css"])).args(["newer", asked.kept].concat(sheets)), "rocx-css newer")?
+		Ok(Text.lines(said).keep_if(|line| !Text.is_blank(line)))
+	}
+
 	## `--trust`'s file refused when it isn't one of certificates, before anything is built.
 	trusted! : [Some(Str), None] => Try({}, [Failed(Str)])
 	trusted! = |trust|

@@ -2,7 +2,7 @@ import pf.Html
 import pf.Router
 import pf.Time
 import pf.Title
-import pf.Solid exposing [create_signal!, on_settled!, use_context!]
+import pf.Solid exposing [create_signal!, on_settled!, set_interval!, use_context!]
 import intl.Language
 import device.Storage
 import device.Updates
@@ -29,11 +29,15 @@ view! = |_| {
 		|| {
 			History.move_old!()
 			set_played!(History.summary!())
+			# A newer version is looked for as the page comes up, and every five minutes it stays.
+			Updates.check!()
+			_ = set_interval!(300_000, Updates.check!)
 		},
 	)
 	ready! = Storage.loaded!()
-	# A phone's app: whether a newer version waits, and the one that runs (packages/device).
+	# A phone's app: whether a newer version waits or must be installed, and the one that runs (packages/device).
 	newer! = Updates.ready!()
+	needs_install! = Updates.needs_install!()
 	version! = Updates.version!()
 	# Finished here: its sheet is on its way, so this page shows nothing more meanwhile (not the
 	# start screen, which the game, ended, would bring).
@@ -53,7 +57,7 @@ view! = |_| {
 		<Title>{intl!().t("title.game", [])}</Title>
 		{match screen!() {
 			Reading => <p class="reading" aria-busy="true"></p>
-			Start => <Intro played={played!()} newer={newer!()} version={version!()} />
+			Start => <Intro played={played!()} newer={Intro.offer({ ready: newer!(), needs_install: needs_install!() })} version={version!()} />
 			Board(game) => <Board game={game} change!={change!} finish!={finish!} quit!={quit!} />
 		}}
 	</main>

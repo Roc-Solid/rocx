@@ -365,6 +365,8 @@ without one prints a new key to keep.
 ```
 <address>/<host>/latest.txt    the newest update for that host: the app's id, the host, its number (the
                                time it was built), its version, each file's hash and size; signed (Ed25519)
+<address>/<host>/css.txt       the CSS properties a phone read when that host's first update was made
+<address>/android/latest.txt   the newest update of any host, the same signed text
 <address>/files/<sha256>       app.wasm and each stylesheet's table, gzipped, named by what they hold
 ```
 
@@ -372,6 +374,14 @@ without one prints a new key to keep.
   the shell answers (`Calls.kt`), the Roc compiler's version and the Kotlin in the app's `android/`. An APK looks only under its own, so an
   update made after one of those changed is passed over by the apps installed before it; earlier hosts'
   folders stay beside it.
+- **A newer app** (D-275). An APK also reads `android/latest.txt`: a newer version there, for another host, is
+  one no update brings, and `Updates.needs_install!` tells the page, which says where the app is (examples/rack
+  links its APK). `--update` warns when it is the first for its host beside another's: publish the new APK before that
+  update, for the installed apps then ask for it. An APK built before D-275 doesn't look.
+- **CSS.** The host leaves out how a phone draws (`native/core`), so that a fix there doesn't cut off every
+  installed app. `--update` warns of each property its stylesheet uses that phones read now and didn't at
+  that host's first update (`css.txt`): the oldest apps ignore it. It compares properties alone, not a new value or
+  selector of one. Keep the folder between updates (`--out`), since both warnings read it.
 - **The phone** (`native/core/src/updates.rs`) looks as the app starts, as it comes back to the screen
   (ten minutes or more after the last look), and when a page asks. It checks the signature before it
   reads anything else, then each file's hash, and keeps the update in the app's files once it is whole.

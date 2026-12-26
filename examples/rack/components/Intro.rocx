@@ -12,11 +12,11 @@ import Name
 ## Rack's start, when no game is in progress: two ways on, a new game (its players and tiles,
 ## `/new`) and the games played (how many; the last one's day, winner and scores, a tap from its
 ## sheet), and that everything stays on the device. On a phone, the app's version too, and an offer to
-## start a newer one that came over the air; in a browser, the Android app to download
-## (on a wide screen, as a code to scan with the phone too). Its name is
+## start a newer one that came over the air, or to download one that must be installed; in a browser,
+## the Android app to download (on a wide screen, as a code to scan with the phone too). Its name is
 ## the header's; a phone's header has only the R, so there the name is written here, big.
 Intro := [].{
-	view! : { played : History.Summary, newer : Bool, version : Str } => Html
+	view! : { played : History.Summary, newer : Offer, version : Str } => Html
 	view! = |{ played, newer, version }| {
 		{ intl!, .. } = use_context!(Language.language_context)
 		<section class="intro">
@@ -25,13 +25,17 @@ Intro := [].{
 				<Name short={Bool.False} />
 				<p>{intl!().t("intro.about", [])}</p>
 			</div>
-			{if newer
-				<div class="newer" role="status">
+			{match newer {
+				Restart => <div class="newer" role="status">
 					<p>{intl!().t("intro.newer", [])}</p>
 					<button on:click={|| Updates.restart!()}>{intl!().t("intro.newer.restart", [])}</button>
 				</div>
-			else
-				<></>}
+				Install => <div class="newer" role="status">
+					<p>{intl!().t("intro.install", [])}</p>
+					<a href={Intro.apk}>{intl!().t("intro.install.get", [])}</a>
+				</div>
+				Nothing => <></>
+			}}
 			<div class="choices">
 				<a class="choice main" href={Paths.new}>
 					<span class="title">{intl!().t("intro.new", [])}</span>
@@ -65,6 +69,12 @@ Intro := [].{
 		</section>
 	}
 
+	## A newer version of the phone's app: here, to start again into; or one to install, which no update brings.
+	Offer : [Nothing, Restart, Install]
+
+	offer : { ready : Bool, needs_install : Bool } -> Offer
+	offer = |{ ready, needs_install }| if (ready) Restart else if (needs_install) Install else Nothing
+
 	## Rack's Android app, as `just deploy-rack` publishes it.
 	apk : Str
 	apk = "https://roc-solid.github.io/rack/rack.apk"
@@ -79,15 +89,19 @@ Intro := [].{
 	}
 
 	<story name="No games yet">
-		<Intro played={History.no_games} newer={Bool.False} version="" />
+		<Intro played={History.no_games} newer={Nothing} version="" />
 	</story>
 
 	<story name="After a game">
-		<Intro played={Intro.sample} newer={Bool.False} version="" />
+		<Intro played={Intro.sample} newer={Nothing} version="" />
 	</story>
 
 	<story name="On a phone, a newer version waiting">
-		<Intro played={Intro.sample} newer={Bool.True} version="1.2.0" />
+		<Intro played={Intro.sample} newer={Restart} version="1.2.0" />
+	</story>
+
+	<story name="On a phone, a newer version to install">
+		<Intro played={Intro.sample} newer={Install} version="1.2.0" />
 	</story>
 
 	<style>
@@ -146,7 +160,8 @@ Intro := [].{
 			margin: 0;
 		}
 
-		.newer button {
+		.newer button,
+		.newer a {
 			flex: none;
 			padding: 0.55rem 0.9rem;
 			border: 0;
@@ -155,6 +170,7 @@ Intro := [].{
 			color: #ffffff;
 			font: inherit;
 			font-weight: 700;
+			text-decoration: none;
 		}
 
 		.choices {

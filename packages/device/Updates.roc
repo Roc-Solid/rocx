@@ -10,8 +10,11 @@ import pf.Solid exposing [create_signal!, on_settled!]
 ##     ready! = Updates.ready!()
 ##     {if (ready!()) <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
 ##
-## In a browser there is nothing to update (a page is as new as its load): `ready!()` stays false,
-## `version!()` stays "", and the two calls do nothing (the plugin's script, `Updater.plugin()`, answers).
+## An update can't bring what the phone's half of the app lacks: then `needs_install!()` says that the
+## person installs the newer app, from where they got this one.
+##
+## In a browser there is nothing to update (a page is as new as its load): `ready!()` and `needs_install!()`
+## stay false, `version!()` stays "", and the two calls do nothing (the plugin's script, `Updater.plugin()`, answers).
 Updates := [].{
 
 	## Whether a newer version waits for the app to start again: false while the server renders, true
@@ -23,14 +26,23 @@ Updates := [].{
 		on_settled!(
 			|| match state!() {
 				None => {}
-				Waiting => came.listen!(
-					|heard| match heard {
-						Event(_) => set_value!(Bool.True)
-						Ended => {}
-						Failed(_) => {}
-					},
-				)
+				Waiting => hear!("ready", set_value!)
 				Ready => set_value!(Bool.True)
+			},
+		)
+		value!
+	}
+
+	## Whether a newer version is there that no update brings, since it needs more of the phone than this
+	## app has (D-275): the person installs it. True from when the phone has found that out, soon after a start
+	## with a network; false on an app built before rocx had this.
+	needs_install! : () => (() => Bool)
+	needs_install! = || {
+		(value!, set_value!) = create_signal!(Bool.False)
+		on_settled!(
+			|| match state!() {
+				None => {}
+				Waiting | Ready => hear!("install", set_value!)
 			},
 		)
 		value!
@@ -58,7 +70,7 @@ Updates := [].{
 	restart! = || Browser.call!("updates.restart", {})
 
 	## Looks for a newer version now. The app looks by itself as it starts, and when it comes back to
-	## the screen after a while; a page that failed because the app is older than its server
+	## the screen after a while; one that stays open can ask now and then (`set_interval!`), and a page that failed because the app is older than its server
 	## (an `<Errored>`'s fallback) can ask at once.
 	check! : () => {}
 	check! = || Browser.call!("updates.check", {})
@@ -82,7 +94,19 @@ state_of = |said|
 		_ => None
 	}
 
-## The phone's own stream, which it answers itself, asking no server: an event when an update is ready.
+## Calls `set!` once the phone says `news`.
+hear! : Str, (Bool => {}) => {}
+hear! = |news, set!|
+	came.listen!(
+		|heard| match heard {
+			Event(said) => if (said == news) set!(Bool.True)
+			Ended => {}
+			Failed(_) => {}
+		},
+	)
+
+## The phone's own stream, which it answers itself, asking no server: `ready` when an update waits,
+## `install` when a newer version needs the app installed again.
 came : Endpoint({}, {}, Events(Str))
 came = Endpoint.remote(Get, "/rocx/phone/updates")
 

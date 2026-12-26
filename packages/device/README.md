@@ -118,6 +118,7 @@ a plugin is generic in the app's context type, and in Roc a plain value can have
 | | `put!`, `remove!` | As the list's, and the items read again. |
 | `BrowserStorage` | `plugin : () -> Plugin.Value(context)` | The storage plugin: `static/storage.js`, at `/rocx/plugins/storage/storage.js`. |
 | `Updates` | `ready! : () => (() => Bool)` | Whether a newer version of the phone's app waits for it to start again; false in a browser. |
+| | `needs_install! : () => (() => Bool)` | Whether a newer version is there that no update brings: the person installs it (D-275); false in a browser. |
 | | `version! : () => (() => Str)` | The version that runs, `version` in `mobile.properties` as it was built: the update's once one started. `""` in a browser and under `rocx dev`. |
 | | `restart! : () => {}` | Ends the app and opens it again, at its first page, with the version that waits. |
 | | `check! : () => {}` | Looks for a newer version now. The app looks by itself as it starts, and when it comes back to the screen ten minutes or more after the last look. |
@@ -172,14 +173,16 @@ What is kept outlives the app being closed, and goes when it is uninstalled.
 
 | Target | What `updates.state`, `updates.version`, `updates.restart` and `updates.check` do | Its half |
 |---|---|---|
-| A browser | nothing to update: `ready!()` stays false, `version!()` is `""`, the calls do nothing | `static/updates.js` |
+| A browser | nothing to update: `ready!()` and `needs_install!()` stay false, `version!()` is `""`, the calls do nothing | `static/updates.js` |
 | Android | for an app built with `--updates` (D-268), the updates it found, and a restart into one; for any other, only its version | `native/core/src/updates.rs`, and `native/android/app/src/dev/rocx/phone/Updates.kt` |
 | iOS (the simulator) | takes no updates yet: `ready!()` stays false; `version!()` is the app's | `native/core/src/updates.rs` |
 | The Mac runner (tests) | takes none | `native/core/src/updates.rs` |
 
 A version found starts by itself the next time the app starts, so a page that says nothing of it is
-up to date a start later. `ready!()` and `restart!()` are for the page that offers it sooner; what the
-page holds and didn't keep is gone with the restart, so a person chooses when. `native/README.md`,
+up to date a start later. An app looks as it starts and as it comes back to the screen; a page that stays
+open asks again with `set_interval!(300_000, Updates.check!)`. `ready!()` and `restart!()` are for the page that offers it sooner; what the
+page holds and didn't keep is gone with the restart, so a person chooses when. `needs_install!()` is for a version whose phone half this app lacks:
+no update brings it, so the page says where the newer app is (a store's page, an APK). `native/README.md`,
 "Updates over the air", says how to build and serve them.
 
 `PROPOSALS.md` says what it waits on.

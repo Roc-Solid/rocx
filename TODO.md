@@ -562,6 +562,9 @@ and what is parked, with why.
   app's Connect menu runs off the screen's edge: the browser at the same width keeps it on screen)
   and one that opens with its item in an inverted box (the same app's header's More menu: a bottom
   above its top).
+- **What an update's CSS check doesn't see (D-275):** `rocx build --android --update` names the properties the
+  oldest installed apps ignore, not a new value, selector or at-rule. `css::known` could list those too,
+  once each is in a table as the properties are (`KNOWN`).
 - **Updates over the air on iOS (D-268):** Android's work. native/core has the whole of it (`updates.rs`)
   but the shell's part: `Updates.kt`'s, in `native/ios/src/shell.rs` (what to start, the app shown and
   left), and `rocx build --ios --updates`. An iOS app can't end and open itself, so

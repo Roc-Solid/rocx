@@ -2416,6 +2416,32 @@ pub(crate) fn colour(value: &str) -> Option<String> {
 const TABLE: &[u8; 4] = b"RCSS";
 const TABLE_VERSION: u32 = 1;
 
+/// The properties a phone reads, a line each: what an update's address keeps of the first app of a
+/// host (`newer`, D-275).
+pub fn known() -> String {
+    KNOWN.iter().map(|name| format!("{name}\n")).collect()
+}
+
+/// The properties `css` uses that this phone reads and one that knew only `had` (`known`'s, of an
+/// older one) ignores, each once.
+pub fn newer(css: &str, had: &str) -> Vec<String> {
+    let had: Vec<&str> = had.lines().collect();
+    let mut sheet = Sheet::blank();
+    sheet.parse(css, true);
+    let ruled = sheet.rules.iter().flat_map(|rule| rule.declarations.iter()).map(|each| &each.name);
+    let moved = sheet.keyframes.values().flatten().flat_map(|(_, frames)| {
+        frames.iter().flat_map(|frame| frame.declarations.iter().map(|(name, _)| name))
+    });
+    let mut out: Vec<String> = Vec::new();
+    for name in ruled.chain(moved) {
+        if KNOWN.contains(&name.as_str()) && !had.contains(&name.as_str()) && !out.contains(name) {
+            out.push(name.clone());
+        }
+    }
+    out.sort();
+    out
+}
+
 /// The page's stylesheet compiled (D-156): what `parse` makes of it, as bytes a phone reads back
 /// (`Sheet::with_table`) instead of parsing it; and the warnings parsing it gave.
 pub fn compile(css: &str) -> (Vec<u8>, Vec<String>) {
@@ -3131,6 +3157,19 @@ mod tests {
             Some("white"),
             "nested @media: both hold"
         );
+    }
+
+    #[test]
+    fn what_an_older_phone_ignores_is_what_it_did_not_know() {
+        let css = ".a { gap: 4px; color: red; frobnicate: 1; } .b { gap: 1px; }
+            @media (min-width: 600px) { .a { opacity: 1; } } @keyframes in { from { transform: none; } }";
+        assert_eq!(newer(css, &known()), Vec::<String>::new());
+        let had: String = known()
+            .lines()
+            .filter(|name| !["gap", "opacity", "transform", "display"].contains(name))
+            .map(|name| format!("{name}\n"))
+            .collect();
+        assert_eq!(newer(css, &had), ["gap", "opacity", "transform"]);
     }
 
     #[test]
