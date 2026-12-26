@@ -14,7 +14,8 @@
 ##    web/engine.js, and sources.json, which names each source's path in the compiler's memory and
 ##    says the compiler's size (for the element's progress bar). A pin with no compiler built as wasm leaves this out, and the element says so.
 ##
-## A file is copied or made only when its source is newer, so a watcher doesn't build again.
+## A file is copied or made only when its source is newer, or the pin another, so a watcher doesn't
+## build again.
 import pf.Cmd
 import pf.File
 import Fs
@@ -66,6 +67,14 @@ Playground := [].{
 			return Ok({})
 		}
 		Fs.make_dirs!(dir)
+		# What another pin's compiler left goes, whatever the times say: a prebuilt compiler's is when it
+		# was built, which can be before the images here were made with the last one, and a program linked
+		# with those doesn't run.
+		made_by = Fs.join([root, "site", "build", "playground-images", "made-by"])
+		if Fs.read_or_empty!(made_by) != roc {
+			Fs.delete!(Fs.join([dir, "compiler.wasm"]))
+			Fs.delete_all!(Fs.join([dir, "images"]))
+		}
 		Playground.copy_newer!(compiler, Fs.join([dir, "compiler.wasm"]))?
 		Playground.copy_newer!(Fs.join([root, "web", "engine.js"]), Fs.join([dir, "engine.js"]))?
 		# web/platform's host, which the images and the sources below take. The site's own build
@@ -77,6 +86,7 @@ Playground := [].{
 		}
 		host = Fs.join([root, "web", "platform", "targets", "wasm32", "host.wasm"])
 		Playground.images!(root, roc, host, Fs.join([dir, "images"]))?
+		_ = Fs.write!(made_by, roc)
 		# web/platform's modules and its host, at /rocx/web/platform in the compiler's memory: the
 		# playground's app is /rocx/playground/main.roc, beside them.
 		web_platform = Fs.join([root, "web", "platform"])
