@@ -155,9 +155,10 @@ eachEngine("the banner in a browser", { parallel: true }, (engine) => {
 		await browser?.close();
 	});
 
-	/** What the analytics script left: whether it ran on the page, its cookie, its stored key. */
+	/** What the analytics script left: whether it ran on the page (null between two documents, while
+	 * the page loads again), its cookie, its stored key. */
 	const traces = (tab) =>
-		tab.page.eval(`({ counted: document.documentElement.dataset.counted ?? "", cookie: document.cookie.includes("acme_id="), stored: localStorage.getItem("acme_seen") !== null })`);
+		tab.page.eval(`({ counted: document.documentElement && (document.documentElement.dataset.counted ?? ""), cookie: document.cookie.includes("acme_id="), stored: localStorage.getItem("acme_seen") !== null })`);
 	const untouched = { counted: "", cookie: false, stored: false };
 
 	test("allowed: the script loads at once, the video shows, and the next page doesn't ask", async () => {

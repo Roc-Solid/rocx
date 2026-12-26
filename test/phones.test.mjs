@@ -6,10 +6,10 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { buildHost, buildWebHost, roc, rocxBinary } from "./repo.mjs";
+import { buildHost, buildWebHost, roc, rocxBinary, root } from "./repo.mjs";
 import { stand } from "./phones/stand.mjs";
 
 const has = (command, flag) => spawnSync(command, [flag], { stdio: "ignore" }).error === undefined;
@@ -67,11 +67,11 @@ test("rocx build --android: an APK of the app, its Kotlin's parts made once", { 
 });
 
 test("rocx build --android: the app's settings, its Kotlin, Google's sheet, --trust and --shrink", { skip, timeout: 10 * 60 * 1000 }, () => {
-	s.put("Acme App/android/app.properties", "# Acme's\nid = dev.acme.app\nlabel = Acme\ngoogle=/auth/google\n");
+	s.put("Acme App/mobile.properties", "# Acme's\nid = dev.acme.app\nlabel = Acme\norigin=https://app.acme.example/\ngoogle=/auth/google\n");
 	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n}\n');
 	s.put("Acme App/android/pages/Confirm.kt", "package dev.acme.app.pages\n\nobject Confirm : PageHalf() {\n}\n");
 	const out = s.at("out.apk");
-	const built = build(["--android", "--opt", "dev", "--host-only", "--origin", "https://app.acme.example", "--trust", s.at("ca.pem"), "--out", out]);
+	const built = build(["--android", "--opt", "dev", "--host-only", "--trust", s.at("ca.pem"), "--out", out]);
 	assert.equal(built.status, 0, built.said);
 	const files = s.unzip(out);
 	assert.match(files["AndroidManifest.xml"], /package="dev\.acme\.app"[\s\S]*label="Acme"[\s\S]*https:\/\/app\.acme\.example[\s\S]*rocx\.google" android:value="\/auth\/google"/);
@@ -103,6 +103,7 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	s.put("Acme App/.env", "ROCX_UPDATES_KEY=k1\n");
 	const built = build(apk);
 	assert.equal(built.status, 0, built.said);
+	assert.doesNotMatch(built.stderr, /nothing says its server/);
 	const said = s.unzip(out)["AndroidManifest.xml"].match(/rocx\.updates" android:value="([^"]*)"/)[1];
 	assert.match(said, /^\/updates public-of-k1 android-[0-9a-f]{16} \d{10}$/);
 	const host = said.split(" ")[2];
@@ -122,6 +123,18 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	assert.equal(other.status, 0, other.said);
 	assert.deepEqual(readdirSync(s.at("other")).filter((name) => name === host), []);
 
+	// With nothing that says its server, the app asks this machine's: said, for an app that takes updates.
+	const settings = readFileSync(join(s.app, "mobile.properties"), "utf8");
+	s.put("Acme App/mobile.properties", settings.replace(/origin=.*/, "updates=/updates"));
+	const local = build(["--android", "--opt", "dev", "--host-only", "--out", out]);
+	assert.equal(local.status, 0, local.said);
+	assert.match(local.stderr, /nothing says its server: it asks rocx dev's at http:\/\/10\.0\.2\.2:8080/);
+	s.put("Acme App/mobile.properties", settings.replace("origin", "orgin"));
+	const misspelt = build(["--android", "--host-only"]);
+	assert.equal(misspelt.status, 1);
+	assert.match(misspelt.stderr, /mobile\.properties:4: no setting is called orgin/);
+	s.put("Acme App/mobile.properties", settings);
+
 	for (const [args, why] of [
 		[["--updates", "/updates", "--no-server"], /the app's server's, and it has none/],
 		[["--updates", "files.acme.example"], /isn't where updates are/],
@@ -132,15 +145,27 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	}
 });
 
+test("the settings' old file is refused, by a build and by rocx check, saying where they are now", { skip, timeout: 60 * 1000 }, () => {
+	s.put("Acme App/android/app.properties", "id=dev.acme.old\n");
+	s.put("Acme App/main.roc", readFileSync(join(root, "examples/hello/main.roc"), "utf8"));
+	for (const args of [["build", s.app, "--android"], ["build", s.app, "--ios"], ["check", s.app]]) {
+		const ran = s.run(rocx, args);
+		assert.equal(ran.status, 1, ran.said);
+		assert.match(ran.said, /git mv android\/app\.properties mobile\.properties/);
+	}
+	for (const file of ["android/app.properties", "main.roc"]) rmSync(join(s.app, file));
+});
+
 test("rocx build --ios: a signed bundle for the simulator", { skip, timeout: 10 * 60 * 1000 }, () => {
 	const built = build(["--ios", "--opt", "dev", "--no-server", "--trust", s.at("ca.pem")]);
 	assert.equal(built.status, 0, built.said);
-	const bundle = join(s.app, "AcmeApp.app");
-	assert.deepEqual(readdirSync(bundle).sort(), ["AcmeApp", "Info.plist", "rocx"]);
-	assert.equal(spawnSync(join(bundle, "AcmeApp"), { encoding: "utf8" }).stdout, "ios\n", "the executable runs");
+	const bundle = join(s.app, "Acme.app");
+	assert.deepEqual(readdirSync(bundle).sort(), ["Acme", "Info.plist", "rocx"]);
+	assert.equal(spawnSync(join(bundle, "Acme"), { encoding: "utf8" }).stdout, "ios\n", "the executable runs");
 	const plist = readFileSync(join(bundle, "Info.plist"), "utf8");
-	assert.match(plist, /<string>dev\.rocx\.example\.acmeapp<\/string>/);
-	assert.match(plist, /<string>Acme App<\/string>/);
+	// mobile.properties' (D-269), as Android's; the server is --no-server's, over the file's.
+	assert.match(plist, /<string>dev\.acme\.app<\/string>/);
+	assert.match(plist, /<string>Acme<\/string>/);
 	assert.match(plist, /<string>none<\/string>/);
 	const inside = readdirSync(join(bundle, "rocx")).sort();
 	assert.match(inside.join(" "), /^app\.wasm styles-\w+\.css\.rcss trust\.pem$/);

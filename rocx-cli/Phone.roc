@@ -9,6 +9,7 @@ import Android
 import Fs
 import Hosts
 import Ios
+import Mobile
 import Native
 import Release
 import Run
@@ -22,7 +23,7 @@ Phone := [].{
 	android_usage = "usage: rocx build [dir] --android [--origin http://10.0.2.2:8080 | --no-server] [--out <name>.apk] [--id dev.acme.app] [--label name] [--google /auth/google] [--handoff /auth/app] [--updates /updates] [--shrink] [--trust ca.pem] [--opt speed|size|dev] [--stories] [--host-only]\n       rocx build [dir] --android --update [--out static/updates] [--id dev.acme.app] [--opt speed|size|dev]"
 
 	ios_usage : Str
-	ios_usage = "usage: rocx build [dir] --ios [--origin http://127.0.0.1:8080 | --no-server] [--out <Name>.app] [--label name] [--trust ca.pem] [--opt speed|size|dev] [--stories] [--host-only]"
+	ios_usage = "usage: rocx build [dir] --ios [--origin http://127.0.0.1:8080 | --no-server] [--out <Name>.app] [--id dev.acme.app] [--label name] [--trust ca.pem] [--opt speed|size|dev] [--stories] [--host-only]"
 
 	## Where a phone finds `rocx dev`'s server on this machine: Android's emulator reaches it at
 	## 10.0.2.2, and the simulator shares the Mac's network.
@@ -40,7 +41,15 @@ Phone := [].{
 		}
 
 	apk! : Android.Asked, Str => Try({}, [Exit(I32)])
-	apk! = |asked, rocx| {
+	apk! = |asked, rocx|
+		match Mobile.read!(asked.dir) {
+			Ok(settings) => Phone.apk_of!(asked, settings, rocx)
+			Err(Failed(message)) => Phone.failed!(message)
+		}
+
+	apk_of! : Android.Asked, Mobile.Settings, Str => Try({}, [Exit(I32)])
+	apk_of! = |asked, settings, rocx| {
+		server = Mobile.server(asked.origin, settings, Phone.android_origin)
 		folder = Fs.basename(Fs.real!(asked.dir))
 		out = match asked.out {
 			Given(path) => path
@@ -51,9 +60,11 @@ Phone := [].{
 			if File.is_dir!(out) {
 				return Err(Failed("${out} is a directory: --out names the APK"))
 			}
-			properties = Fs.read_or_empty!(Fs.join([found.dir, "android", "app.properties"]))
-			named = Android.named(asked, folder, properties)?
-			address = Updates.address(asked.updates, properties, asked.origin)?
+			named = Android.named(asked, folder, settings, server.origin)?
+			address = Updates.address(asked.updates, settings.updates, server.origin)?
+			if !address.is_empty() and !server.said {
+				Term.warn!(styled, "the app takes updates, but nothing says its server: it asks rocx dev's at ${Phone.android_origin}, which only this machine's emulator reaches. Write origin=https://… in mobile.properties, or --origin (--no-server for none)")
+			}
 			updates =
 				if address.is_empty() {
 					""
@@ -66,7 +77,7 @@ Phone := [].{
 		}
 		styled = Term.styled!()
 		shown = Static.shown(Fs.cwd!(), out)
-		Term.header!(styled, "rocx build --android", ["${folder} → ${shown}", Phone.server_said(asked.origin)])
+		Term.header!(styled, "rocx build --android", ["${folder} → ${shown}", Phone.server_said(server.origin)])
 		match made!(styled) {
 			Ok({ named, sha1 }) => {
 				Term.files!(styled, [{ path: shown, bytes: Release.bytes!(out) }])
@@ -89,12 +100,12 @@ Phone := [].{
 		}
 		made! = |styled| {
 			found = Phone.app!(asked.dir, None, rocx)?
-			named = Android.named(asked, folder, Fs.read_or_empty!(Fs.join([found.dir, "android", "app.properties"])))?
+			id = Android.app_id(asked, folder, Mobile.read!(found.dir)?)?
 			tool = Updates.tool!({ rocx: found.root, dir: found.dir, styled })?
 			files = Android.update!({ ..asked, dir: found.dir }, { rocx: found.root, roc: found.roc, work: Phone.work!(found.dir, "apk"), styled })?
 			host = Updates.host!({ rocx: found.root, roc: found.roc, dir: found.dir })
-			bytes = Updates.write!(tool, { out, id: named.id, host, files })?
-			Ok({ id: named.id, host, bytes })
+			bytes = Updates.write!(tool, { out, id, host, files })?
+			Ok({ id, host, bytes })
 		}
 		styled = Term.styled!()
 		shown = Static.shown(Fs.cwd!(), out)
@@ -126,7 +137,19 @@ Phone := [].{
 	ios! : Ios.Asked, Str => Try({}, [Exit(I32)])
 	ios! = |asked, rocx| {
 		folder = Fs.basename(Fs.real!(asked.dir))
-		named = Ios.named(folder, asked.label)
+		said! = || {
+			settings = Mobile.read!(asked.dir)?
+			server = Mobile.server(asked.origin, settings, Phone.ios_origin)
+			Ok({ origin: server.origin, named: Ios.named(folder, { id: asked.id, label: asked.label }, settings, server.origin)? })
+		}
+		match said!() {
+			Ok({ origin, named }) => Phone.bundle!(asked, { folder, origin, named }, rocx)
+			Err(Failed(message)) => Phone.failed!(message)
+		}
+	}
+
+	bundle! : Ios.Asked, { folder : Str, origin : Mobile.Origin, named : Ios.Named }, Str => Try({}, [Exit(I32)])
+	bundle! = |asked, { folder, origin, named }, rocx| {
 		out = match asked.out {
 			Given(path) => path
 			Beside => Fs.join([asked.dir, "${named.executable}.app"])
@@ -140,7 +163,7 @@ Phone := [].{
 		}
 		styled = Term.styled!()
 		shown = Static.shown(Fs.cwd!(), out)
-		Term.header!(styled, "rocx build --ios", ["${folder} → ${shown}", Phone.server_said(asked.origin), "the simulator"])
+		Term.header!(styled, "rocx build --ios", ["${folder} → ${shown}", Phone.server_said(origin), "the simulator"])
 		match made!(styled) {
 			Ok({}) => {
 				Term.files!(styled, [{ path: shown, bytes: Release.bytes!(out) }])
@@ -151,7 +174,7 @@ Phone := [].{
 		}
 	}
 
-	server_said : Native.Origin -> Str
+	server_said : Mobile.Origin -> Str
 	server_said = |origin|
 		match origin {
 			At(address) => address

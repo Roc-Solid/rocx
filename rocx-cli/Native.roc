@@ -14,18 +14,6 @@ import Text
 
 Native := [].{
 
-	## The app's server, as a phone's build is told it: an address, or none (D-160: an app whose pages
-	## and data are on the phone; a request it makes fails at once).
-	Origin : [At(Str), NoServer]
-
-	## The server's address as the shells read it.
-	origin_said : Origin -> Str
-	origin_said = |origin|
-		match origin {
-			At(address) => address
-			NoServer => "none"
-		}
-
 	## `native/` in `rocx`, or why there is none.
 	dir! : Str => Try(Str, [Failed(Str)])
 	dir! = |rocx| {
@@ -224,4 +212,3 @@ Native := [].{
 
 expect Native.filled("<a b=\"@LABEL@\" c=\"@ID@\"/>", [{ name: "LABEL", value: "Tom & \"Jo\"" }, { name: "ID", value: "dev.acme" }]) == "<a b=\"Tom &amp; &quot;Jo&quot;\" c=\"dev.acme\"/>"
 expect Native.plain("Phone-Hello 2") == "phonehello2"
-expect Native.origin_said(NoServer) == "none"

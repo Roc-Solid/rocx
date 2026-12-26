@@ -9,6 +9,7 @@ import pf.Time
 import Android
 import Fs
 import Hosts
+import Mobile
 import Native
 import Term
 import Text
@@ -18,14 +19,14 @@ Updates := [].{
 	## What `rocx-update` is run with.
 	Tool : { program : Str, key : Str }
 
-	## Where the app's updates are, from what was asked (`--updates`), else its
-	## android/app.properties; "" for an app that takes none. An `http(s)://` address, or a path of
+	## Where the app's updates are, from what was asked (`--updates`), else its settings' `updates`
+	## (mobile.properties, D-269); "" for an app that takes none. An `http(s)://` address, or a path of
 	## the app's own server, which there must then be.
-	address : [Given(Str), Setting], Str, Native.Origin -> Try(Str, [Failed(Str)])
-	address = |asked, properties, origin| {
+	address : [Given(Str), Setting], Str, Mobile.Origin -> Try(Str, [Failed(Str)])
+	address = |asked, setting, origin| {
 		said = match asked {
 			Given(text) => text
-			Setting => Android.setting(properties, "updates") ?? ""
+			Setting => setting
 		}
 		at = if (said == "/") said else said.drop_suffix("/")
 		if at.is_empty() {
@@ -99,8 +100,8 @@ Updates := [].{
 	}
 }
 
-expect Updates.address(Setting, "updates = /updates/\n", At("https://acme.example")) == Ok("/updates")
-expect Updates.address(Given(""), "updates=/updates", NoServer) == Ok("")
+expect Updates.address(Setting, "/updates/", At("https://acme.example")) == Ok("/updates")
+expect Updates.address(Given(""), "/updates", NoServer) == Ok("")
 expect Updates.address(Setting, "", NoServer) == Ok("")
 expect Updates.address(Given("https://files.acme.example/app/"), "", NoServer) == Ok("https://files.acme.example/app")
 expect

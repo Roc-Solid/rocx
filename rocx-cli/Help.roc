@@ -118,12 +118,13 @@ Help := [].{
 				"                 [--label L] [--google P] [--handoff P] [--updates A] [--shrink] [--trust F]",
 				"                 [--opt L]",
 				"rocx build [dir] --android --update [--out static/updates] [--id dev.acme.app] [--opt L]",
-				"rocx build [dir] --ios [--origin URL | --no-server] [--out <Name>.app] [--label L]",
-				"                 [--trust F] [--opt L]",
+				"rocx build [dir] --ios [--origin URL | --no-server] [--out <Name>.app] [--id dev.acme.app]",
+				"                 [--label L] [--trust F] [--opt L]",
 			],
 			about: [
 				"The app in `dir` (here by default) built to deploy: its server optimized for speed, with the database engine its program names alone (SQLite if none) and, for Linux, no debug info; the browser's wasm optimized for size, carrying only the runtime code its pages reach. The build replaces where it goes only once it is complete, and that must be empty or an earlier build.",
-				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158), built from a clone of rocx's repository. An Android app needs the Android SDK and NDK, Java and kotlinc (`$ANDROID_HOME`, `$ANDROID_NDK`, `$JAVA_HOME`, `$KOTLINC`, else Android Studio's), and is signed with Android's debug key; its `id`, `label`, `google` and `updates` are `name=value` lines in the app's `android/app.properties`. An iOS one needs Xcode, and runs on the simulator alone.",
+				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158), built from a clone of rocx's repository. An Android app needs the Android SDK and NDK, Java and kotlinc (`$ANDROID_HOME`, `$ANDROID_NDK`, `$JAVA_HOME`, `$KOTLINC`, else Android Studio's), and is signed with Android's debug key. An iOS one needs Xcode, and runs on the simulator alone.",
+				"What a phone's app is told is kept in `mobile.properties`, beside `main.roc`, for both: `name=value` lines, `id`, `label`, `origin` (`none` for no server), `updates` and `google`. The flags below win over it for one build.",
 			],
 			options: [
 				[
@@ -144,11 +145,11 @@ Help := [].{
 				[
 					{ flag: "--android", what: "an APK for arm64 phones, Android 10 and later: `<name>.apk`, after the app's directory" },
 					{ flag: "--ios", what: "a bundle for the iOS simulator, iOS 17 and later: `<Name>.app`" },
-					{ flag: "--origin URL", what: "the app's server, http:// or https:// (rocx dev's on this machine by default: `http://10.0.2.2:8080` from Android's emulator, `http://127.0.0.1:8080` from the simulator)" },
+					{ flag: "--origin URL", what: "the app's server, http:// or https:// (by default `origin` in `mobile.properties`, else rocx dev's on this machine: `http://10.0.2.2:8080` from Android's emulator, `http://127.0.0.1:8080` from the simulator)" },
 					{ flag: "--no-server", what: "none: its pages and its data are on the phone, and a request it makes fails at once" },
 					{ flag: "--label L", what: "its name on the phone (the directory's by default)" },
 					{ flag: "--trust F", what: "a PEM file of certificate authorities it trusts beside the phone's (a test server's, a company's own)" },
-					{ flag: "--id ID", what: "Android: its application id (`dev.rocx.example.<name>` by default)" },
+					{ flag: "--id ID", what: "its application id on Android, its bundle id on iOS (`dev.rocx.example.<name>` by default)" },
 					{ flag: "--google P", what: "Android: the server's path for signing in with Google, done with Google's account sheet (`/auth/google`; none by default, and `\"\"` for none)" },
 					{ flag: "--handoff P", what: "Android: the server's path for signing in through a browser tab (`/auth/app` by default, `\"\"` for none)" },
 					{ flag: "--updates A", what: "Android: where it finds its updates over the air: a path of its server (`/updates`), or the http:// or https:// address of a host of files; none by default. They are signed: `ROCX_UPDATES_KEY`, in the environment or the app's `.env`" },

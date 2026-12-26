@@ -12,7 +12,7 @@ import dev.rocx.phone.Rocx
  * Google's own account sheet for the app's "Sign in with Google" (D-150): Android's Credential
  * Manager (the framework's `android.credentials`, Android 14 and later; no library), asked for a
  * Google ID token, which Google Play services gives. Built into an app's APK as a dex of its own only
- * when the app asks for it (its android/app.properties' `google`); the shell finds it by name.
+ * when the app asks for it (its mobile.properties' `google`); the shell finds it by name.
  *
  * The request is the one Google's `googleid` library (1.2.1) builds for its `GetGoogleIdOption`,
  * which androidx's Credential Manager hands the framework on Android 14 and later: the credential

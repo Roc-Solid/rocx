@@ -41,7 +41,8 @@ dist/server --static dist/static      # on PORT, 8080 unless set
 
 `rocx build --image` makes a container image instead, `pomodoro.tar`, with `/app/data` for the
 database's volume. `rocx build --android` makes the phone's app, `pomodoro.apk` (an
-experiment, signed with Android's debug key; `--origin` names the server it asks:
+experiment, signed with Android's debug key; `--origin`, or `origin=` in a `mobile.properties`, names
+the server it asks:
 [native/README.md](../../native/README.md)).
 
 ### On an Android phone

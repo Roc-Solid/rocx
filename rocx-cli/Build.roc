@@ -5,6 +5,7 @@
 ## build's stories, and with `--client` the browser's copy of the app.
 import Fs
 import Minify
+import Mobile
 import Text
 import Transpile
 import Routes
@@ -1564,6 +1565,9 @@ Build := [].{
 					$found = $found.append(Problem.error(Path(path), Line(problem.line), problem.said))
 				}
 			}
+		}
+		if Fs.exists!(Fs.join([dir, Mobile.old_file])) {
+			$found = $found.append(Problem.error(Path(Fs.join([dir, Mobile.old_file])), Line(1), Mobile.moved))
 		}
 		$found
 	}

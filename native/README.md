@@ -150,8 +150,9 @@ bin/rocx build examples/board --android --origin https://board.acme.example
 bin/rocx build examples/board --ios --origin https://board.acme.example
 
 # An app with no server (D-160): its pages and data on the phone, no address at all
-bin/rocx build examples/rack --android --no-server --label Rack
-bin/rocx build examples/rack --ios --no-server     # the simulator's, its stylesheet compiled in too
+# (examples/rack/mobile.properties says origin=none; --no-server does it for one build)
+bin/rocx build examples/rack --android
+bin/rocx build examples/rack --ios     # the simulator's, its stylesheet compiled in too
 
 # The app on the native host, on the Mac (no phone)
 cargo build --manifest-path native/Cargo.toml -p rocx-native-mac
@@ -190,11 +191,26 @@ library stored, `extractNativeLibs="false"`), `zipalign -P 16`, `apksigner` with
 (below); then the same `app.wasm` mounted once on the Mac by `native/mac`, whose warnings are printed
 as `phone: …`.
 
-**The app's identity and key (D-150).** An app's own Android settings are `android/app.properties`
-in its folder, `name=value` lines: `id` (its application id, the package Google's Android OAuth
-client and a store know it by: `dev.acme.app`; without one, `dev.rocx.example.<the folder>`),
-`label` (its name on the launcher), `google` (below, Google's account sheet) and `updates` (below,
-Updates over the air). `--id`, `--label`, `--google` and `--updates` say otherwise for one build. Every APK is signed with Android's debug key,
+**The app's settings (D-269).** `mobile.properties`, beside the app's `main.roc`, is what both phones'
+builds are told, `name=value` lines, committed with the app:
+
+```properties
+id=dev.acme.app
+label=Acme
+origin=https://app.acme.example
+updates=/updates
+google=/auth/google
+```
+
+`id` is its application id (Android; the package Google's Android OAuth client and a store know it by)
+and its bundle id (iOS), `dev.rocx.example.<the folder>` without one: letters and digits alone suit both, as
+Android takes no `-` and Apple no `_`. `label` is its name on the phone. `origin` is its server, or `none`;
+without one, `rocx dev`'s on this machine, which a phone away from it can't reach. `updates` (below, Updates
+over the air) and `google` (below, Google's account sheet) are Android's alone so far. `--id`, `--label`,
+`--origin`, `--no-server`, `--updates` and `--google` say otherwise for one build. A name that is none of these stops
+the build. `rocx dev --android` reads none of it: the dev client asks `rocx dev`.
+
+**The app's key (D-150).** Every APK is signed with Android's debug key,
 `~/.android/debug.keystore` (alias `androiddebugkey`, password `android`: Android Studio's; made as it
 makes it if there is none), so the signing certificate's SHA-1, which an Android OAuth client names
 with the package, is the same in every checkout and on every build. The build prints the package,
@@ -577,7 +593,7 @@ a ticket (RFC 8252's pattern; native/core's `handoff.rs`, packages/auth's `app_r
 The server's half is packages/auth's (its README, Phone apps): a route file
 (`routes/auth/app/[step]/+server.roc`), `Auth.back_to_app()` around every request, and the app's
 URI in the plugin's `apps` or `AUTH_APPS`; `rocx build --android` prints the URI to list
-(`<the app's id>:/auth/app/back`: its android/app.properties' `id`, D-150, else
+(`<the app's id>:/auth/app/back`: its mobile.properties' `id`, D-269, else
 `dev.rocx.example.<folder>`), and `--handoff <path>` moves the server's path (`""`
 turns the tab off). The dev client's URI is `dev.rocx.devclient:/auth/app/back`.
 
@@ -604,7 +620,7 @@ from it that the server checks (packages/auth, Phone apps). The tab (above) stay
 else: a phone without the sheet, without a Google account on it, a server without the steps, and
 every account connected at a platform.
 
-1. The app opts in: `google=/auth/google` in its `android/app.properties` (the path of its sign-in
+1. The app opts in: `google=/auth/google` in its `mobile.properties` (the path of its sign-in
    with Google; `--google` says otherwise). `rocx build --android` adds the sheet's dex
    (native/android/google, `dev.rocx.google.Google`) and the manifest's `rocx.google`; at start the
    shell tells the host (`ask("google", …)`) when the phone has Credential Manager. An app without

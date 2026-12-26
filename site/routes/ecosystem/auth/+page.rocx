@@ -647,7 +647,7 @@ view! = |_|
 			<h3 id="phone-google">Google's own account sheet</h3>
 			<p>
 				On Android 14 and later with Google Play services (Credential Manager), an app built with the sheet's
-				part (<code>google=/auth/google</code> in its <code>android/app.properties</code>) signs in with Google
+				part (<code>google=/auth/google</code> in its <code>mobile.properties</code>) signs in with Google
 				with no tab: Google's account sheet over the app, and an ID token from it. The same
 				<code>admit!</code>, the same users and sessions; connecting an account at a platform keeps the tab
 				(platforms have no such sheet).

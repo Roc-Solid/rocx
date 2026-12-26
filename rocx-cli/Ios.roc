@@ -13,29 +13,43 @@ import pf.Cmd
 import pf.File
 import Fs
 import Hosts
+import Mobile
 import Native
 import Term
 import Text
 
 Ios := [].{
 
-	## What `rocx build --ios` was asked (`BuildArgs.read`). Paths are absolute; `label` is "" and `out`
+	## What `rocx build --ios` was asked (`BuildArgs.read`). Paths are absolute; `id` and `label` are "" and `out`
 	## `Beside` (`<dir>/<Name>.app`) when not given. `opt` is Roc's; at `dev` the shell is Rust's debug
 	## build too. `host_only` keeps the app's Roc as last built.
-	Asked : { dir : Str, out : [Given(Str), Beside], origin : Native.Origin, label : Str, opt : Str, trust : [Some(Str), None], stories : Bool, host_only : Bool }
+	Asked : { dir : Str, out : [Given(Str), Beside], origin : [Given(Mobile.Origin), Setting], id : Str, label : Str, opt : Str, trust : [Some(Str), None], stories : Bool, host_only : Bool }
 
-	## What the bundle is known by: its label, its bundle id, and its executable.
-	Named : { label : Str, id : Str, executable : Str }
+	## What the bundle is known by and told: its label, its bundle id, its executable, and its server.
+	Named : { label : Str, id : Str, executable : Str, origin : Str }
 
 	triple : Str
 	triple = "aarch64-apple-ios-sim"
 
-	named : Str, Str -> Named
-	named = |folder, asked| {
-		label = if (asked.is_empty()) Ios.capitalized(folder) else asked
+	## From what was asked, else the app's settings (mobile.properties, D-269), else its folder's name.
+	named : Str, { id : Str, label : Str, .. }, Mobile.Settings, Mobile.Origin -> Try(Named, [Failed(Str)])
+	named = |folder, asked, settings, origin| {
+		label = Mobile.first(asked.label, settings.label, Ios.capitalized(folder))
 		executable = Native.alnum(label)
 		plain = Native.plain(folder)
-		{ label, id: "dev.rocx.example.${if (plain.is_empty()) "app" else plain}", executable: if (executable.is_empty()) "App" else executable }
+		id = Mobile.first(asked.id, settings.id, "dev.rocx.example.${if (plain.is_empty()) "app" else plain}")
+		if !Ios.is_id(id) {
+			return Err(Failed("\"${id}\" isn't a bundle id (names of letters, digits and `-`, dots between: dev.acme.app): --id says it, or `id` in the app's mobile.properties"))
+		}
+		Ok({ label, id, executable: if (executable.is_empty()) "App" else executable, origin: Mobile.origin_said(origin) })
+	}
+
+	## Two or more names with dots between, each of letters, digits and `-`: Android's takes `_` where
+	## Apple's takes `-`.
+	is_id : Str -> Bool
+	is_id = |id| {
+		names = id.split_on(".")
+		names.len() >= 2 and names.all(|name| !name.is_empty() and Text.all_of(name, |c| Text.is_alnum(c) or c == '-'))
 	}
 
 	## The name with its first letter, an ASCII one, a capital.
@@ -86,7 +100,7 @@ Ios := [].{
 					{ name: "EXECUTABLE", value: given.named.executable },
 					{ name: "BUNDLE_ID", value: given.named.id },
 					{ name: "LABEL", value: given.named.label },
-					{ name: "ORIGIN", value: Native.origin_said(asked.origin) },
+					{ name: "ORIGIN", value: given.named.origin },
 					{ name: "PLATFORM", value: "iPhoneSimulator" },
 				],
 			),
@@ -112,6 +126,7 @@ Ios := [].{
 	}
 }
 
-expect Ios.named("hello", "") == { label: "Hello", id: "dev.rocx.example.hello", executable: "Hello" }
-expect Ios.named("phone-hello", "Phone hello") == { label: "Phone hello", id: "dev.rocx.example.phonehello", executable: "Phonehello" }
-expect Ios.named("żółw", "") == { label: "żółw", id: "dev.rocx.example.w", executable: "w" }
+expect Ios.named("hello", { id: "", label: "" }, Mobile.none, NoServer) == Ok({ label: "Hello", id: "dev.rocx.example.hello", executable: "Hello", origin: "none" })
+expect Ios.named("phone-hello", { id: "", label: "Phone hello" }, { ..Mobile.none, id: "dev.acme.app", label: "Acme" }, At("http://a.example")) == Ok({ label: "Phone hello", id: "dev.acme.app", executable: "Phonehello", origin: "http://a.example" })
+expect Ios.named("żółw", { id: "", label: "" }, Mobile.none, NoServer) == Ok({ label: "żółw", id: "dev.rocx.example.w", executable: "w", origin: "none" })
+expect Ios.is_id("dev.acme-inc.app2") and !Ios.is_id("dev.acme_app") and !Ios.is_id("acme") and !Ios.is_id("dev..x")

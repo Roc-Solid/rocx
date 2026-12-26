@@ -235,7 +235,7 @@ view! = |_|
 			<Code title={"${Sources.updates_module.file}, in part"} source={Sources.updates_module.rocx} />
 			<h3>Making one</h3>
 			<Code
-				source={"# once: the app, which looks for its updates at its server's /updates\nrocx build --android --origin https://app.acme.example --updates /updates\n\n# at each release: the update into static/updates, then the server with it\nrocx build --android --update\nrocx build"}
+				source={"# mobile.properties, beside main.roc\norigin=https://app.acme.example\nupdates=/updates\n\n# once: the app, which looks for its updates at its server's /updates\nrocx build --android\n\n# at each release: the update into static/updates, then the server with it\nrocx build --android --update\nrocx build"}
 				numbers={Bool.False}
 			/>
 			<ul>

@@ -9104,7 +9104,7 @@ or by an MCP server; as another run's tool, its caller's `updates` decides.
 
 ## D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts
 
-**Status.** Current (2026-11-29).
+**Status.** Changed by D-269 (2026-12-26: its settings file is `mobile.properties`, for both phones).
 
 **Context.** Since D-144 a phone app signs in at Google through a browser tab that comes back with
 a ticket. The user wanted, as an upgrade, Android's own way for Google (2026-11-28): Credential
@@ -18687,6 +18687,7 @@ no channels or gradual rollouts yet.
 
 ```sh
 rocx build --android --updates /updates     # the app: a path of its server, or https://files.acme.example/app
+                                            # (or updates= in mobile.properties, D-269)
 rocx build --android --update               # an update, into static/updates (or --out)
 ```
 
@@ -18724,3 +18725,45 @@ interpreter; Apple's rule 2.5.2 is stricter about code that changes what an app 
 phones' tests of the CLI with stand-ins. On the Android 16 emulator, examples/pomodoro: from its server and
 from a plain file server, the restart, back and open again, a broken module, another key, a file cut short,
 a process ended twice, no server, a newer APK. Not on a phone in the hand.
+
+## D-269 One file says what an app is on both phones: `mobile.properties`
+
+**Status.** Current (2026-12-26).
+
+**Context.** A phone's app must be told its server: its URLs are relative, and it comes from a store, not
+from that server. Only `--origin` said it, on every build, and a build without it made an app that asks
+`rocx dev` on the machine it was built on, without a word. The other settings were in `android/app.properties`
+(D-150), which iOS didn't read, though an app's id, name, server and updates are the same on both.
+
+**Options.**
+
+1. `origin` in `android/app.properties`, and a second file for iOS.
+2. One file for both, beside `main.roc`.
+3. `main.roc`'s program record. It is Roc compiled into the server; the build needs the values before it
+   compiles anything, and a browser's visitor has no use for them.
+
+**Decision.** 2, named by the maintainer.
+
+```properties
+id=dev.acme.app
+label=Acme
+origin=https://app.acme.example
+updates=/updates
+google=/auth/google
+```
+
+- **A flag wins over its line** for one build (`--origin http://10.0.2.2:8080` for the emulator).
+  `origin=none` is `--no-server`. iOS takes `--id` too now.
+- **A name it doesn't know stops the build**, so a misspelt `origin` isn't an app that asks this machine.
+- **An app that takes updates and names no server gets a warning.** One without updates still builds for
+  `rocx dev`'s server silently: that is the build one tries on an emulator.
+- **`rocx dev --android` doesn't read it**: the dev client asks `rocx dev`.
+- **The old file is refused**, by the builds and by `rocx check`, with the `git mv` that moves it.
+- **No secrets in it**: the updates' key stays in the environment or `.env`.
+
+`updates` and `google` are Android's alone so far; an iOS build passes over them. One `id` for both has letters
+and digits alone, as Android's takes no `-` and Apple's no `_`.
+
+**Reversible.** Yes: the lines are the same.
+
+**Tested.** The file's reading by `expect`s; both builds and `rocx check` with the phones' stand-ins. Not with Xcode.

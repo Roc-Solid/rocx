@@ -29,6 +29,7 @@ import pf.Env
 import pf.File
 import Fs
 import Hosts
+import Mobile
 import Native
 import Term
 import Text
@@ -39,7 +40,7 @@ Android := [].{
 	## (`settings`). Paths are absolute; `id` and `label` are "" and `out` `Beside` (`<dir>/<name>.apk`)
 	## when not given; `google` and `handoff` are paths of the server's, "" for none. `host_only`
 	## keeps the app's Roc as last built.
-	Asked : { dir : Str, out : [Given(Str), Beside], origin : Native.Origin, id : Str, label : Str, google : [Given(Str), Setting], handoff : Str, opt : Str, shrink : Bool, trust : [Some(Str), None], stories : Bool, host_only : Bool, updates : [Given(Str), Setting], makes : [App, Update] }
+	Asked : { dir : Str, out : [Given(Str), Beside], origin : [Given(Mobile.Origin), Setting], id : Str, label : Str, google : [Given(Str), Setting], handoff : Str, opt : Str, shrink : Bool, trust : [Some(Str), None], stories : Bool, host_only : Bool, updates : [Given(Str), Setting], makes : [App, Update] }
 
 	## What an APK is known by and told: its application id, its label, its server, and the server's
 	## paths for signing in through a browser tab (D-144) and with Google (D-150).
@@ -50,36 +51,24 @@ Android := [].{
 
 	# ---- The app's settings ----
 
-	## The app's names, from what was asked, else its android/app.properties (`properties`, D-150:
-	## `id`, `label`, `google`), else its folder's name.
-	named : Asked, Str, Str -> Try(Named, [Failed(Str)])
-	named = |asked, folder, properties| {
-		first = |given, key, default| if (!given.is_empty()) given else (Android.setting(properties, key) ?? default)
-		id = first(asked.id, "id", "dev.rocx.example.${Native.plain(folder)}")
-		if !Android.is_id(id) {
-			return Err(Failed("\"${id}\" isn't an application id (two or more names, dots between: dev.acme.app): --id says it, or `id` in the app's android/app.properties"))
-		}
+	## The app's names, from what was asked, else its settings (mobile.properties, D-269), else its
+	## folder's name; `origin` its server.
+	named : Asked, Str, Mobile.Settings, Mobile.Origin -> Try(Named, [Failed(Str)])
+	named = |asked, folder, settings, origin| {
+		id = Android.app_id(asked, folder, settings)?
 		google = match asked.google {
 			Given(path) => path
-			Setting => Android.setting(properties, "google") ?? ""
+			Setting => settings.google
 		}
-		Ok({ id, label: first(asked.label, "label", folder), origin: Native.origin_said(asked.origin), handoff: asked.handoff, google })
+		Ok({ id, label: Mobile.first(asked.label, settings.label, folder), origin: Mobile.origin_said(origin), handoff: asked.handoff, google })
 	}
 
-	## A `name=value` line's value in app.properties, the last if there are several; spaces around
-	## either don't count, and an empty value is none.
-	setting : Str, Str -> Try(Str, [NotFound])
-	setting = |properties, key|
-		Text.lines(properties).fold(
-			Err(NotFound),
-			|found, line| {
-				(name, value) = match line.split_on("=") {
-					[before, .. as after] if !after.is_empty() => (Text.trim(before), Text.trim(Str.join_with(after, "=")))
-					_ => ("", "")
-				}
-				if (name == key and !value.is_empty()) Ok(value) else found
-			},
-		)
+	## Its application id.
+	app_id : Asked, Str, Mobile.Settings -> Try(Str, [Failed(Str)])
+	app_id = |asked, folder, settings| {
+		said = Mobile.first(asked.id, settings.id, "dev.rocx.example.${Native.plain(folder)}")
+		if (Android.is_id(said)) Ok(said) else Err(Failed("\"${said}\" isn't an application id (two or more names, dots between: dev.acme.app): --id says it, or `id` in the app's mobile.properties"))
+	}
 
 	## Two or more names with dots between, each a letter, then letters, digits and `_`.
 	is_id : Str -> Bool
@@ -704,9 +693,6 @@ Android := [].{
 	}
 }
 
-expect Android.setting("# ids\nid = dev.acme.app \nlabel=A = B\ngoogle=\n", "id") == Ok("dev.acme.app")
-expect Android.setting("label=A = B\nlabel=C", "label") == Ok("C") and Android.setting("label=A = B", "label") == Ok("A = B")
-expect Android.setting("#id=x\ngoogle=\n", "google") == Err(NotFound) and Android.setting("#id=x", "id") == Err(NotFound)
 expect Android.is_id("dev.acme.app_2") and !Android.is_id("acme") and !Android.is_id("dev.2048") and !Android.is_id("dev..x") and !Android.is_id("dev.a-b")
 expect Android.newest_first(["9.0.0", "36.1.0", "36.0.0", "35.0.1"]) == ["36.1.0", "36.0.0", "35.0.1", "9.0.0"]
 expect Android.halves_in("package dev.acme.app\n\nobject Upload : ElementHalf(\"image-upload\") {\n}\n  object Confirm: PageHalf() {}\n// object No : PageHalf()\nobject Other : Thing()\n") == { elements: ["dev.acme.app.Upload"], pages: ["dev.acme.app.Confirm"] }

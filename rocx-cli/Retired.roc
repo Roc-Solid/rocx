@@ -303,6 +303,7 @@ Retired := [].{
 		{ what: "key??={…}, which was key={…} (D-248)", file: "Transpile.roc", refused: "key is never left out: write key={…}", since: "2026.12.10", rewrite: Some(KeyOptional) },
 		{ what: "style??={…}, which set a whole style from data (D-248)", file: "Transpile.roc", refused: "style takes a static value, with ??= too", since: "2026.12.10", rewrite: None },
 		{ what: "a component's prop given as name??={…}, which was name={…} (D-248)", file: "Transpile.roc", refused: "is a prop of <\${tag}>, passed as it is: write \${name}={…}", since: "2026.12.10", rewrite: Some(PropOptional) },
+		{ what: "android/app.properties, mobile.properties now (D-269)", file: "Mobile.roc", refused: "android/app.properties is gone (D-269)", since: "2026.12.26", rewrite: None },
 	]
 
 	## For test/retired.test.mjs (`rocx internal`): `retired`, every entry of this rule, each with what
