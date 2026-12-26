@@ -460,7 +460,9 @@ it in markup or a memo, not in a component's body (a body's read makes the phone
 document). What the
 person keeps on the device (settings, a draft, a game) is packages/device's `Storage.signal!`, read once
 the page is drawn (`Storage.loaded!`): in a browser too, with no server. What grows (a history, notes) is
-a `Storage.list`, each item kept by itself: `put!`, `latest!`, `remove!`, read in `on_settled!`. An Android app built with
+a `Storage.list`, each item kept by itself: `put!`, `get!`,
+`remove!`; a page shows it as `games = Acme.games.signal!({ limit: 20 })`: `games.items!()`, `games.more!()`,
+`games.load_more!()`, and `games.remove!(id)`, which shows the change. An Android app built with
 `updates` has a newer version of its pages at its next start; `Updates.ready!()` says one waits and
 `Updates.restart!()` starts it (packages/device). An app with no server makes
 its language's store with packages/intl's `Language.device_store!`: the default as rendered, then

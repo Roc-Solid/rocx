@@ -1,5 +1,6 @@
 import pf.Browser
 import Answer
+import ListSignal
 
 ## A list kept on the device (`Storage.list`, D-271), whose items are each an `a`, kept as its JSON
 ## under an id the app gives it. An app imports this module to name the type of a list it defines
@@ -18,11 +19,36 @@ StorageList(a) := { name : Str }.{
 	## any more (an older shape of it), `Unreadable` with that JSON and what is wrong with it, for the
 	## app to convert and put again, or to pass over: it is never left out unsaid. `at` is its place
 	## in the list, larger the later it was first put.
-	Item(a) : [Kept({ id : Str, at : U64, value : a }), Unreadable({ id : Str, at : U64, json : Str, why : Str })]
+	Item(a) : Answer.Item(a)
 
 	## Which items `latest!` gives: `limit` at most (50 when left out), the newest (`Newest`), or those
 	## put before a place, `Before(at)`: the page after one whose last item was at `at`.
 	Page := { limit : U64 ?? 50, before : [Newest, Before(U64)] ?? Newest }
+
+	## The list as a signal a page shows: the newest `limit` items (50 when left out), read once the
+	## page is drawn, as `Storage.signal!` reads (`Storage.loaded!` says when, asked for after it), and
+	## again after each `put!` and `remove!` called on it. `load_more!` reads the next ones.
+	##
+	##     games = Acme.games.signal!({ limit: 20 })
+	##     <ul>{...games.items!().map(line)}</ul>
+	##     {if (games.more!()) <button on:click={|| games.load_more!()}>Older</button> else <></>}
+	##
+	## It doesn't see a change made past it: on the list itself (`Acme.games.put!`), by another
+	## signal of the list, or in another tab.
+	signal! : StorageList(a), Shown => ListSignal(a) where [a.is_eq : a, a -> Bool, a.Json.Encodable([]), a.Json.Parseable([InvalidJson(Str)])]
+	signal! = |list, shown|
+		ListSignal.of!(
+			{
+				latest!: |limit, before| list.latest!({ limit, before }),
+				count!: || list.count!(),
+				put!: |id, value| list.put!(id, value),
+				remove!: |id| list.remove!(id),
+			},
+			shown.limit,
+		)
+
+	## How many items a signal of the list reads at a time.
+	Shown := { limit : U64 ?? 50 }
 
 	## Keeps `value` under `id` now, as the list's newest item, or where it was when the list has
 	## that id already: `Err(NotKept)` when the device wouldn't (as `Storage.write!`).

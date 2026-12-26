@@ -12,8 +12,8 @@ import ../../Generated/Paths
 import ../../components/Grid
 import ../../components/Spelled
 
-## The games played, kept on the device (../../History), a page of them at a time: each with its day, its winner and every player's score, the
-## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet (what
+## The games played, kept on the device (../../History) and shown 50 at a time, a signal of the list:
+## each with its day, its winner and every player's score, the newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet (what
 ## was left on each rack, and who went out), its board replayed move by move, and its moves, round
 ## by round. Every word is the page's language's (packages/intl's context), its days too. Until the
 ## games are read (`Storage.loaded!`), an empty placeholder, as the start's: what is rendered before
@@ -22,23 +22,18 @@ meta = { title: "Games played · Rack" }
 
 view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
-	(shown!, set_shown!) = create_signal!(History.none)
+	# Before the list is read, below.
+	on_settled!(|| History.move_old!())
+	games = History.games.signal!({ limit: 50 })
 	(opened!, set_opened!) = create_signal!(History.nothing)
-	on_settled!(
-		|| {
-			History.move_old!()
-			set_shown!(History.more!(History.none))
-		},
-	)
 	search = use_search_params!()
 	create_effect!(|| search.get!("game") ?? "", |id| set_opened!(if (id.is_empty()) Nothing else History.find!(id)))
 	ready! = Storage.loaded!()
 	forget! = |game| {
-		History.forget!(game)
-		set_shown!(History.more!(History.none))
+		_ = games.remove!(History.id_of(game))
 		set_opened!(Nothing)
 	}
-	screen! = || if (ready!()) Played.screen(shown!(), opened!()) else Reading
+	screen! = || if (ready!()) Played.screen(games.count!(), opened!()) else Reading
 	<main class="played" class:wide={Played.wide(screen!())}>
 		<Title>{intl!().t("title.games", [])}</Title>
 		{match screen!() {
@@ -49,11 +44,11 @@ view! = |_| {
 					<p class="hint">{intl!().t("games.none", [])}</p>
 					<a class="cta" href={Paths.new}>{intl!().t("intro.new", [])}</a>
 				</>
-			All({ games, older }) =>
+			All =>
 				<>
 					<h1>{intl!().t("games.title", [])}</h1>
 					<ul class="list">
-						{...games.map(|game|
+						{...History.readable(games.items!()).map(|game|
 							<li key={game.started}>
 								<a href={"${Paths.games}?game=${game.started.to_str()}"}>
 									<span class="day">{I18n.day(intl!(), game)}</span>
@@ -63,10 +58,7 @@ view! = |_| {
 							</li>
 						)}
 					</ul>
-					{match older {
-						Older(_) => <button type="button" class="older" on:click={|| set_shown!(History.more!(shown!()))}>{intl!().t("games.older", [])}</button>
-						NoMore => <></>
-					}}
+					{if (games.more!()) <button type="button" class="older" on:click={|| games.load_more!()}>{intl!().t("games.older", [])}</button> else <></>}
 				</>
 			One(game) => <Replay game={game} forget!={forget!} />
 		}}
@@ -169,15 +161,15 @@ Played := [].{
 		}
 
 	## Nothing kept yet, the games, or the one asked for (`?game=`; the games when it isn't kept).
-	screen : History.Shown, History.Found -> [Reading, Nothing, All(History.Shown), One(Rack.Finished)]
-	screen = |list, opened|
+	screen : U64, History.Found -> [Reading, Nothing, All, One(Rack.Finished)]
+	screen = |count, opened|
 		match opened {
 			Found(game) => One(game)
-			Nothing => if (list.games.is_empty() and list.older == NoMore) Nothing else All(list)
+			Nothing => if (count == 0) Nothing else All
 		}
 
 	## Whether the page is wide on a desktop: one game's, its board replayed beside the rest.
-	wide : [Reading, Nothing, All(History.Shown), One(Rack.Finished)] -> Bool
+	wide : [Reading, Nothing, All, One(Rack.Finished)] -> Bool
 	wide = |page|
 		match page {
 			One(_) => Bool.True

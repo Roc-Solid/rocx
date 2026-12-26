@@ -2,4 +2,4 @@
 ## (`once!`, `pattern!`), `Storage` (`signal!`, `loaded!`, `read!`, `write!`, `remove!`) and `Updates` (`ready!`,
 ## `restart!`, `check!`), on the browser's platform (`rocx generate --client` names this header there). `main.roc` has them and the plugins
 ## (`AudioPlayer`, `Vibrator`, `BrowserStorage`, `Updater`), on the server's.
-package [Audio, Storage, StorageList, Updates, Vibrate] { pf: platform "../../web/platform/main.roc" }
+package [Audio, ListSignal, Storage, StorageList, Updates, Vibrate] { pf: platform "../../web/platform/main.roc" }

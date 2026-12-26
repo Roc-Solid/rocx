@@ -44,7 +44,7 @@ import device.Updates
 (table!, set_table!) = Storage.signal!("rack.table", Rack.idle)
 
 newer! = Updates.ready!()
-{if newer!() <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
+{if (newer!()) <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
 ```
 
 ### A list
@@ -67,14 +67,27 @@ match games.latest!({ limit: 20 }) {             # a page, the newest first
 games.remove!(game.id)
 ```
 
-It isn't a signal: read it once the page is drawn (`on_settled!`) into one of the page's own, and again
-after a change. There is no SQL and no search: an item is JSON, picked through in Roc. When the shape of
+A page shows a list as a signal, `signal!`: the newest items, read once the page is drawn and again after
+each `put!` and `remove!` called on it, and older ones as they are asked for:
+
+```roc
+view! = |_| {
+	games = Acme.games.signal!({ limit: 20 })
+	<>
+		<ul>{...games.items!().map(|item| <Line key={Line.id(item)} item={item} />)}</ul>
+		{if (games.more!()) <button on:click={|| games.load_more!()}>Older</button> else <></>}
+	</>
+}
+```
+
+It doesn't see a change made past it: on the list itself (`Acme.games.put!`), by another signal of the
+list, or in another tab. A page made later reads what is kept then. There is no SQL and no search: an item is JSON, picked through in Roc. When the shape of
 `Game` changes, the items kept before come back as `Unreadable` with their JSON, to convert and put
 again. [Rack](../../examples/rack/History.roc) keeps its games so.
 
 ## API
 
-`Audio`, `Vibrate`, `Storage`, `StorageList` and `Updates` are compiled by both halves (`main.roc` and `browser.roc` list them);
+`Audio`, `Vibrate`, `Storage`, `StorageList`, `ListSignal` and `Updates` are compiled by both halves (`main.roc` and `browser.roc` list them);
 the plugins by the server's half alone (`main.roc`). Each plugin is a function of no arguments (`AudioPlayer.plugin()`):
 a plugin is generic in the app's context type, and in Roc a plain value can have only one type.
 
@@ -97,6 +110,12 @@ a plugin is generic in the app's context type, and in Roc a plain value can have
 | | `get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str), Unreadable({ json : Str, why : Str })])` | The item under the id, or its JSON when it isn't `a`'s any more. |
 | | `remove! : StorageList(a), Str => Try({}, [NotKept, Unanswered])` | Keeps the item no more. |
 | | `count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])` | How many items there are. |
+| | `signal! : StorageList(a), { limit } => ListSignal(a)` | The list as a page shows it: the newest `limit` items (50), read once the page is drawn. `a` has `==` too. |
+| `ListSignal` | `items! : ListSignal(a) => List(Item(a))` | The items read so far, the newest first. |
+| | `count! : ListSignal(a) => U64` | How many the list has. |
+| | `more! : ListSignal(a) => Bool` | Whether it has older ones than those read. |
+| | `load_more! : ListSignal(a) => {}` | Reads the next `limit`. |
+| | `put!`, `remove!` | As the list's, and the items read again. |
 | `BrowserStorage` | `plugin : () -> Plugin.Value(context)` | The storage plugin: `static/storage.js`, at `/rocx/plugins/storage/storage.js`. |
 | `Updates` | `ready! : () => (() => Bool)` | Whether a newer version of the phone's app waits for it to start again; false in a browser. |
 | | `version! : () => (() => Str)` | The version that runs, `version` in `mobile.properties` as it was built: the update's once one started. `""` in a browser and under `rocx dev`. |

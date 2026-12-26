@@ -48,7 +48,7 @@ Storage := [].{
 	## `Storage.signal!`s, whose reads it follows.
 	##
 	##     ready! = Storage.loaded!()
-	##     {if ready!() <Scores /> else <p class="placeholder"></p>}
+	##     {if (ready!()) <Scores /> else <p class="placeholder"></p>}
 	loaded! : () => (() => Bool)
 	loaded! = || {
 		(ready!, set_ready!) = create_signal!(Bool.False)
@@ -85,8 +85,8 @@ Storage := [].{
 	##     newest = games.latest!({ limit: 20 }) ?? []
 	##     games.remove!(game.id)
 	##
-	## It is no signal: a page reads it once it is drawn (`on_settled!`), into a signal of its own,
-	## and again after a change. There is no search: read the items, and pick in Roc.
+	## A page shows it as a signal, `games.signal!({ limit: 20 })` (`StorageList.signal!`).
+	## There is no search: read the items, and pick in Roc.
 	list : Str -> StorageList(a)
 	list = |name| StorageList.named(name)
 }

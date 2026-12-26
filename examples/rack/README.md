@@ -130,7 +130,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | File | What it is |
 |---|---|
 | `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, a past move changed (`edit`, with `retyped` to lay its word again), the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
-| `History.roc` | The games played, a list kept on the device (`Storage.list`): each kept by itself, given 50 at a time, and those an earlier Rack kept as one value moved to it. |
+| `History.roc` | The games played, a list kept on the device (`Storage.list`): each kept by itself, and those an earlier Rack kept as one value moved to it. |
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), a new game's tiles, a problem in words. |
 | `main.roc` | The program: no database, two plugins, `BrowserStorage.plugin()` and `Updater.plugin()`, the browser's halves of packages/device. |
 | `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (intl's `Language.device_store!`, given as its context: English as rendered, then the one picked before or the device's; the places and the picker shown once it has settled), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |

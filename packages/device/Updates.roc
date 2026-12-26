@@ -8,7 +8,7 @@ import pf.Solid exposing [create_signal!, on_settled!]
 ## next time it starts; a page can say so, and start it now.
 ##
 ##     ready! = Updates.ready!()
-##     {if ready!() <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
+##     {if (ready!()) <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
 ##
 ## In a browser there is nothing to update (a page is as new as its load): `ready!()` stays false,
 ## `version!()` stays "", and the two calls do nothing (the plugin's script, `Updater.plugin()`, answers).

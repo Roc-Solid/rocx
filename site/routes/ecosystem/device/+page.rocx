@@ -208,8 +208,10 @@ view! = |_|
 					again, or pass it over.
 				</li>
 				<li>
-					It isn't a signal: read it in <code>on_settled!</code> into one of the page's, and again after a
-					change. There is no search: load the items and pick in Roc.
+					A page shows it as a signal, <code>{"games = Acme.games.signal!({ limit: 20 })"}</code>:
+					<code>games.items!()</code>, whether there are older ones (<code>games.more!()</code>), and
+					<code>games.load_more!()</code>. It is read once the page is drawn, and again after a
+					<code>put!</code> or <code>remove!</code> called on it, not after one made past it. There is no search: load the items and pick in Roc.
 				</li>
 			</ul>
 
@@ -322,6 +324,9 @@ view! = |_|
 						<tr><td></td><td><code>{"get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str), Unreadable({ json : Str, why : Str })])"}</code></td><td>the item under the id, or its JSON when it isn't <code>a</code>'s any more</td></tr>
 						<tr><td></td><td><code>{"remove! : StorageList(a), Str => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the item no more</td></tr>
 						<tr><td></td><td><code>{"count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])"}</code></td><td>how many items there are</td></tr>
+						<tr><td></td><td><code>{"signal! : StorageList(a), { limit } => ListSignal(a)"}</code></td><td>the list as a page shows it: the newest <code>limit</code> items (50), read once the page is drawn</td></tr>
+						<tr><td><code>ListSignal</code></td><td><code>items!</code>, <code>count!</code>, <code>more!</code></td><td>the items read so far, how many the list has, and whether some are older than those read</td></tr>
+						<tr><td></td><td><code>load_more!</code>, <code>put!</code>, <code>remove!</code></td><td>reads the next ones; keeps or forgets an item, and reads the list again</td></tr>
 						<tr><td><code>BrowserStorage</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the storage plugin: <code>static/storage.js</code>, at <code>/rocx/plugins/storage/storage.js</code></td></tr>
 						<tr><td><code>Updates</code></td><td><code>{"ready! : () => (() => Bool)"}</code></td><td>whether a newer version of the phone's app waits for it to start again; false in a browser</td></tr>
 						<tr><td></td><td><code>{"version! : () => (() => Str)"}</code></td><td>the version that runs; empty in a browser</td></tr>

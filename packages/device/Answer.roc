@@ -1,6 +1,9 @@
 ## What the device answers `Storage` and `StorageList`, as they say it to an app.
 Answer := [].{
 
+	## An item of a list (`StorageList.Item`).
+	Item(a) : [Kept({ id : Str, at : U64, value : a }), Unreadable({ id : Str, at : U64, json : Str, why : Str })]
+
 	## Whether the device did it.
 	done : Try(Bool, [Unanswered, BadAnswer(Str)]) -> Try({}, [NotKept, Unanswered])
 	done = |answer|

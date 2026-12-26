@@ -18816,7 +18816,7 @@ packages' `expect`s; Rack in both browser engines.
 
 ## D-271 A list kept on the device: `Storage.list`, SQLite on a phone with no SQL in an app
 
-**Status.** Current (2026-12-26).
+**Status.** Changed by D-273 (2026-12-26: a page shows a list as a signal, `signal!`).
 
 **Context.** `Storage.signal!` writes its value whole at every `set!`. Rack kept its games so, and a history
 grows: each game finished wrote every game again, into `SharedPreferences`, which Android loads whole as
@@ -18917,3 +18917,39 @@ would lose the word being typed.
 **Tested.** The builds with the phones' stand-ins. Rack on an Android emulator: its own certificate, 1.0.0
 installed, 1.1.0 offered, started and named, in English and Polish. The page in both browser engines. Not on
 iOS: no Xcode here.
+
+## D-273 A page shows a list kept on the device as a signal
+
+**Status.** Current (2026-12-26).
+
+**Context.** A list (D-271) was a read, and Rack's page of games did the rest by hand: it read the list in
+`on_settled!`, kept the items and the place the next page goes on from in a signal, and read again after it
+forgot a game. Every page with a list would write the same.
+
+**Options.**
+
+1. Leave it to the page.
+2. A signal of a list, which reads it and reads it again after a change made through it.
+3. As 2, for a change made anywhere. The device would have to say when a list changed, which waits on the
+   call that also puts two tabs in step (packages/device's PROPOSALS §1).
+
+**Decision.** 2, the maintainer's go. 3 can come under the same names.
+
+```roc
+games = History.games.signal!({ limit: 50 })
+games.items!()                 # the items read, the newest first
+games.count!()                 # all the list has
+games.more!()                  # whether some are older than those read
+games.load_more!()
+games.remove!(id)              # and put!: kept or forgotten, then shown
+```
+
+- **After a change it reads as many items as it had**, one query, so what is shown is what is kept.
+- **It is read as `Storage.signal!` is**: empty as the server renders, then from `on_settled!`, and
+  `Storage.loaded!` says when.
+- It is Roc alone: no target's half changed, so an app installed before takes it as an update (D-268).
+- `ListSignal` is a module of its own for the reason `StorageList` is one.
+
+**Reversible.** Yes: the list's own functions are as they were.
+
+**Tested.** Rack's page of games on it, in both browser engines.

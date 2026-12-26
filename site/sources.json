@@ -702,7 +702,7 @@
 		] },
 		{ "name": "updates_module", "file": "packages/device/Updates.roc", "defined": ["ready!", "restart!", "check!"] },
 		{ "name": "storage_module", "file": "packages/device/Storage.roc", "defined": ["signal!", "loaded!"] },
-		{ "name": "storage_list", "file": "examples/rack/History.roc", "defined": ["games", "keep!", "more!"] },
+		{ "name": "storage_list", "file": "examples/rack/History.roc", "defined": ["games", "keep!", "find!"] },
 		{ "name": "storage_script", "file": "packages/device/static/storage.js" },
 		{ "name": "storage_use", "file": "examples/rack/routes/+page.rocx", "pick": [
 			"import device.Storage",

@@ -353,7 +353,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-254 `<Lazy>`: a part of a page whose code loads when it first renders
 - D-263 A mismatch renders its element again, not `<body>`; text left in pieces is one text
 - D-270 `Storage` is what the device keeps; files a server keeps are packages/file-storage
-- D-271 A list kept on the device: `Storage.list`, SQLite on a phone with no SQL in an app
+- D-271 A list kept on the device: `Storage.list`, SQLite on a phone with no SQL in an app (changed by D-273)
+- D-273 A page shows a list kept on the device as a signal
 
 ### Components and signals (Solid 2.0)
 
