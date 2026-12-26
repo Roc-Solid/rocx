@@ -8,10 +8,10 @@ import Api
 Route_SignedInAccountPage := [].{
 ## Your account: the address you sign in with, every browser you are signed in on (with a way to
 ## sign out of all of them), and two-factor sign-in: set up with an authenticator app's QR code,
-## turned on with its first code (the recovery codes shown once), turned off with a code. What it
-## reads and posts is under `api/account/` in this group (`routes/(signed-in)/`, whose middleware
-## lets only signed-in people through to both): the account at /api/account, and the two-factor
-## forms' posts at /api/account/two-factor.
+## turned on with its first code (the recovery codes shown once, and only while it is on), turned
+## off with a code. What it reads and posts is under `api/account/` in this group
+## (`routes/(signed-in)/`, whose middleware lets only signed-in people through to both): the account
+## at /api/account, and the two-factor forms' posts at /api/account/two-factor.
 meta = { title: "Your account" }
 
 ## The account, as `GET /api/account` says. Only signed-in people get here, as only they get the
@@ -47,15 +47,15 @@ view! = |_| {
 		]), Html.text(" "),
 		Html.element("section", [Html.attr_literal("class", "two-factor card rx-xzi4pi"), Html.attr_literal("aria-labelledby", "two-factor-title"),], [
 			Html.element("h2", [Html.attr_literal("id", "two-factor-title"), Html.attr_literal("class", "rx-xzi4pi"),], [Html.text("Two-factor sign-in"),]), Html.text(" "),
-			Html.branched(|| Ok(match  confirming.result!()  { Ok(_) => "0", Err(_) => "1" }), || match  confirming.result!()  {
-				Ok(_) => (|done!| Html.hole_of(|| Html.hole(
+			Html.branched(|| Ok(match  (confirming.result!(), two_factor!())  { (Ok(_), On(_)) => "0", _ => "1" }), || match  (confirming.result!(), two_factor!())  {
+				(Ok(_), On(_)) => (|done!| Html.hole_of(|| Html.hole(
 					Html.element("div", [Html.attr_literal("class", "codes rx-xzi4pi"), Html.attr_literal("role", "status"),], [
 						Html.element("p", [Html.attr_literal("class", "rx-xzi4pi"),], [Html.element("strong", [Html.attr_literal("class", "rx-xzi4pi"),], [Html.text("It's on."),]), Html.text(" Save these recovery codes somewhere safe. Each signs you in once in place of a code, if you lose your phone. They won't be shown again."),]), Html.text(" "),
 						Html.element("ul", [Html.attr_literal("class", "rx-xzi4pi"),], [
 							Html.rows!(|| done!().recovery_codes, |code| code, |code!, _| Html.template_row!("Generated/Route_SignedInAccountPage:1", [Html.part("li", Html.key(code!())), Html.slot(Html.hole_of(|| Html.hole(code!()))), ], |rocx_row_parts|  Html.element("li", [Html.part_at(rocx_row_parts, 0), Html.attr_literal("class", "rx-xzi4pi"),], [Html.element("code", [Html.attr_literal("class", "rx-xzi4pi"),], [Html.kept_at(rocx_row_parts, 1),]),]))),
 						]),
-					]))))(|| match  confirming.result!()  { Ok(done) => done, _ => Html.unmatched!("done is read after its match arm stopped matching") })
-				Err(_) => Html.shown( Html.join([])
+					]))))(|| match  (confirming.result!(), two_factor!())  { (Ok(done), On(_)) => done, _ => Html.unmatched!("done is read after its match arm stopped matching") })
+				_ => Html.shown( Html.join([])
 			) }), Html.text(" "),
 			Html.branched(|| Ok(match  two_factor!()  { On({ recovery_codes: _ }) => "0", Pending({ secret: _, uri: _ }) => "1", Off => "2" }), || match  two_factor!()  {
 				On({ recovery_codes: _ }) => (|recovery_codes!| Html.hole_of(|| Html.hole(
