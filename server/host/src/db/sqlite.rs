@@ -18,7 +18,7 @@ use rusqlite::{Connection, InterruptHandle, Statement};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// How many connections the pool keeps at most.
@@ -87,9 +87,7 @@ pub async fn open(path: &str) -> Result<(), String> {
         let path = path.clone();
         move || {
             let conn = connect(&path)?;
-            let mode: String = conn
-                .query_row("pragma journal_mode = wal", [], |row| row.get(0))
-                .map_err(described)?;
+            let mode = wal(&conn).map_err(described)?;
             if !mode.eq_ignore_ascii_case("wal") {
                 return Err(format!("sqlite: {}: WAL mode refused (it is {mode})", path.display()));
             }
@@ -124,6 +122,22 @@ fn connect(path: &Path) -> Result<Connection, String> {
         .map_err(described)?;
     conn.set_prepared_statement_cache_capacity(64);
     Ok(conn)
+}
+
+/// The file put in WAL mode, and the mode it is in. SQLite answers busy at once here, whatever the
+/// connection's timeout, while another process does the same to a new file: asked again until `BUSY`.
+fn wal(conn: &Connection) -> rusqlite::Result<String> {
+    let since = Instant::now();
+    loop {
+        match conn.query_row("pragma journal_mode = wal", [], |row| row.get(0)) {
+            Err(rusqlite::Error::SqliteFailure(failure, _))
+                if failure.code == rusqlite::ErrorCode::DatabaseBusy && since.elapsed() < BUSY =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            answered => return answered,
+        }
+    }
 }
 
 fn kept(connection: Connection) -> Conn {
@@ -390,4 +404,31 @@ pub async fn describe(client: &Client, sql: &str) -> Result<Value, String> {
         Ok(serde_json::json!({ "params": params, "columns": columns }))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Several connections make one new file at once, as servers started together do: each has it in
+    /// WAL mode, none is told it is locked.
+    #[test]
+    fn a_new_file_opened_by_several_at_once_is_in_wal_mode_for_each() {
+        let dir = std::env::temp_dir().join(format!("rocx-wal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for round in 0..40 {
+            let path = dir.join(format!("{round}.db"));
+            let start = std::sync::Barrier::new(8);
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| {
+                        start.wait();
+                        let conn = connect(&path).unwrap();
+                        assert_eq!(wal(&conn).unwrap(), "wal");
+                    });
+                }
+            });
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
