@@ -1,6 +1,7 @@
 import pf.Html
-import pf.Router
-import pf.Server
+import pf.Search
+import pf.Router exposing [use_search_params!]
+import pf.Solid exposing [create_memo!]
 import auth.SignInError
 import ../../../Generated/Api
 
@@ -10,23 +11,21 @@ import ../../../Generated/Api
 ## so it works before the page's JavaScript has loaded.
 meta = { title: "Enter your code" }
 
-## Whom the waiting sign-in is for, or why there is none (410).
-waiting! : () => Try({ email : Str }, Server.Problem)
-waiting! = || Api.get_sign_in_code({}).send!({})
-
 view! = |_| {
-	query = Router.location!().query
-	problem = SignInError.message(query)
+	search = use_search_params!()
+	problem! = || SignInError.message(Search.text(search.all!()))
+	# Whom the waiting sign-in is for, or why there is none (410), as a value: one read.
+	waiting! = create_memo!(|| Api.get_sign_in_code({}).send!({}))
 	<section class="code card">
 		{match waiting!() {
 			Ok(found) =>
 				<form method="post" action="/auth/code">
 					<h1>Enter your code</h1>
 					<p>Signing in as <strong>{found.email}</strong>. Enter the code your authenticator app shows, or one of your recovery codes.</p>
-					{if !problem.is_empty() {
-						<p class="problem" role="alert">{problem}</p>
+					{if !problem!().is_empty() {
+						<p class="problem" role="alert">{problem!()}</p>
 					}}
-					<input type="hidden" name="then" value={SignInError.field(query, "then")} />
+					<input type="hidden" name="then" value={search.get!("then") ?? ""} />
 					<label for="code">Code</label>
 					<input id="code" name="code" required autocomplete="one-time-code" autocapitalize="off" spellcheck="false" />
 					<button type="submit" class="primary">Sign in</button>
@@ -34,7 +33,7 @@ view! = |_| {
 			Err(_) =>
 				<div role="alert">
 					<h1>Sign in again</h1>
-					<p>{if (problem.is_empty()) "No sign-in is waiting for a code in this browser: it waits ten minutes." else problem}</p>
+					<p>{if (problem!().is_empty()) "No sign-in is waiting for a code in this browser: it waits ten minutes." else problem!()}</p>
 					<p><a class="button primary" href="/sign-in">Sign in</a></p>
 				</div>
 		}}

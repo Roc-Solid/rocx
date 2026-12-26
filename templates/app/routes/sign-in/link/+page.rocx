@@ -1,7 +1,6 @@
 import pf.Html
-import pf.Router
-import pf.Server
-import auth.SignInError
+import pf.Router exposing [use_search_params!]
+import pf.Solid exposing [create_memo!]
 import ../../../Generated/Api
 
 ## Where a mailed link lands: whom it signs in, and a button that does (posting the token to
@@ -9,19 +8,18 @@ import ../../../Generated/Api
 ## opens every link in a message doesn't use yours up.
 meta = { title: "Sign in" }
 
-## Whom the link signs in, or why it doesn't (used, or expired: 410).
-link! : Str => Try({ email : Str }, Server.Problem)
-link! = |token| Api.get_sign_in_link({}).with_query([{ name: "token", value: token }]).send!({})
-
 view! = |_| {
-	token = SignInError.field(Router.location!().query, "token")
+	search = use_search_params!()
+	token! = || search.get!("token") ?? ""
+	# Whom the link signs in, or why it doesn't (used, or expired: 410), as a value: one read.
+	link! = create_memo!(|| Api.get_sign_in_link({}).with_query([{ name: "token", value: token!() }]).send!({}))
 	<section class="link card">
-		{match link!(token) {
+		{match link!() {
 			Ok(found) =>
 				<form method="post" action="/auth/link">
 					<h1>Sign in?</h1>
 					<p>This link signs in <strong>{found.email}</strong>.</p>
-					<input type="hidden" name="token" value={token} />
+					<input type="hidden" name="token" value={token!()} />
 					<button type="submit" class="primary">Sign in</button>
 				</form>
 			Err(_) =>

@@ -126,7 +126,7 @@ needs to start (but under `rocx dev`, where a development secret stands in). Mak
 `openssl rand -hex 32`, set it where the server runs, and keep it: if it changes, everyone's codes
 stop working, and only their recovery codes sign them in. `main.roc`'s `two_factor: Bool.True`
 offers it; `issuer` is the name the apps show beside the address. To ask some users to have it on
-(admins, say), check `Auth.two_factor!(user)` in their routes.
+(admins, say), check `Auth.two_factor!(user.id)` in their routes.
 
 ## Signing in with Google or GitHub
 
@@ -168,11 +168,12 @@ Or as a container image, which rocx writes itself (no Dockerfile, no Docker to b
 ```sh
 rocx build --image             # <name>.tar (the app's directory's name), for this processor's Linux
 docker load -i <name>.tar
-docker run -p 8080:8080 -v <name>-data:/app/data -e PUBLIC_URL=… -e APP_SECRET=… <name>:latest
+docker run -p 8080:8080 -v <name>-data:/app/data -e PUBLIC_URL=… -e SMTP_URL=smtps://… -e APP_SECRET=… <name>:latest
 ```
 
-It listens on 127.0.0.1:8080 (`--port`, `--host`), over plain HTTP. Put a proxy that speaks HTTPS
-in front of it. [Caddy](https://caddyserver.com) gets and renews the certificate itself:
+The server listens on 127.0.0.1:8080 (`--port`, `--host`), and in the image on every address of its
+container, over plain HTTP. Put a proxy that speaks HTTPS in front of it.
+[Caddy](https://caddyserver.com) gets and renews the certificate itself:
 
 ```
 app.example.com {

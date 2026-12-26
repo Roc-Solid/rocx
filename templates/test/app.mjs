@@ -342,7 +342,13 @@ export function describeApp(app, { browser = false } = {}) {
 				await (await account.getByLabelText("The code your app shows")).fill(totp(base32(key), Math.floor(Date.now() / 30_000)));
 				await (await account.getByRole("button", { name: "Turn on" })).click();
 				await account.findByText(/^On: signing in asks for the code/);
-				assert.equal((await account.findAllByText(/^[a-z2-7]{4}(-[a-z2-7]{4}){3}$/)).length, 10, "the recovery codes");
+				const recovery = await account.findAllByText(/^[a-z2-7]{4}(-[a-z2-7]{4}){3}$/);
+				assert.equal(recovery.length, 10, "the recovery codes");
+				// Turned off with one of them, the codes, good for nothing now, go with it.
+				await (await account.getByLabelText("To turn it off, a code from your app or a recovery code")).fill(recovery[0].text);
+				await (await account.getByRole("button", { name: "Turn off" })).click();
+				await account.findByRole("button", { name: "Set up" });
+				assert.equal((await account.queryAllByText(/^[a-z2-7]{4}(-[a-z2-7]{4}){3}$/)).length, 0, "no recovery codes once it is off");
 				assert.deepEqual(account.errors, []);
 				// Signing out everywhere is the browser's post, and it lands on the sign-in page.
 				await (await account.getByRole("button", { name: "Sign out everywhere" })).click();

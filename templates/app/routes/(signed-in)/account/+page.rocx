@@ -8,10 +8,10 @@ import ../../../Generated/Api
 
 ## Your account: the address you sign in with, every browser you are signed in on (with a way to
 ## sign out of all of them), and two-factor sign-in: set up with an authenticator app's QR code,
-## turned on with its first code (the recovery codes shown once), turned off with a code. What it
-## reads and posts is under `api/account/` in this group (`routes/(signed-in)/`, whose middleware
-## lets only signed-in people through to both): the account at /api/account, and the two-factor
-## forms' posts at /api/account/two-factor.
+## turned on with its first code (the recovery codes shown once, and only while it is on), turned
+## off with a code. What it reads and posts is under `api/account/` in this group
+## (`routes/(signed-in)/`, whose middleware lets only signed-in people through to both): the account
+## at /api/account, and the two-factor forms' posts at /api/account/two-factor.
 meta = { title: "Your account" }
 
 ## The account, as `GET /api/account` says. Only signed-in people get here, as only they get the
@@ -47,15 +47,15 @@ view! = |_| {
 		</section>
 		<section class="two-factor card" aria-labelledby="two-factor-title">
 			<h2 id="two-factor-title">Two-factor sign-in</h2>
-			{match confirming.result!() {
-				Ok(done) =>
+			{match (confirming.result!(), two_factor!()) {
+				(Ok(done), On(_)) =>
 					<div class="codes" role="status">
 						<p><strong>It's on.</strong> Save these recovery codes somewhere safe. Each signs you in once in place of a code, if you lose your phone. They won't be shown again.</p>
 						<ul>
 							{...done.recovery_codes.map(|code| <li key={code}><code>{code}</code></li>)}
 						</ul>
 					</div>
-				Err(_) => <></>
+				_ => <></>
 			}}
 			{match two_factor!() {
 				On({ recovery_codes }) =>
