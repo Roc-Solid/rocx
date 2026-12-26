@@ -6927,7 +6927,7 @@ plugin lines back at info.
 
 ## D-112 Hydrating passes over an extension's elements; a mismatch names its node
 
-**Status.** Current (2026-11-27).
+**Status.** Changed by D-263 (2026-12-26: a mismatch renders its element again, not `<body>`).
 
 **Context.** A hosted app (signed in) warned on every first load: `the page isn't what the app
 renders (<body> has more than the server's markup says); rendering <body> again`. The server and
@@ -18366,3 +18366,53 @@ test/compiler-bugs/README.md has them. A build of the pin with the compiler's re
 build (one is upstream's issue 14350), neither of which a release compiler runs. The Linux
 compilers ran a program in containers. The site's dev rebuild takes as long as on the last pin
 (1.1 s).
+
+## D-263 A mismatch renders its element again, not `<body>`; text left in pieces is one text
+
+**Status.** Current (2026-12-26).
+
+**Context.** A hosted app behind Cloudflare warned on every page with an e-mail address in it, and
+had its whole `<body>` rendered again: what the server sent was thrown away. Cloudflare's Email
+Address Obfuscation, on by default, writes a link in the address's place and adds a script that puts
+the address back, as a text node of its own, before the page hydrates. The page then says what the
+app renders, but in two or three texts side by side where the parser leaves one, and hydrating took
+the first for the whole. The maintainer asked for hydrating to cope with it, rather than for each
+app to turn the proxy's feature off, and for a mismatch to cost its element only.
+
+What others do (their sources, 2026-12-26): Vue replaces the node that differs, sets a text that
+does, and takes out what is left over; Preact claims, among an element's children, those that match
+and makes the rest; Svelte joins neighbouring texts (long ones) and makes an `{#if}` whose branch
+differs again, else the whole app; React renders again from the nearest `<Suspense>`, else the whole
+root.
+
+**Options.**
+1. As it was, with the proxy's feature turned off where an app is hosted, or its pages sent with
+   `Cache-Control: no-transform`.
+2. Texts joined as they are claimed.
+3. That, and a mismatch inside an element of the app's rendering that element's children again.
+4. That, by node: the one that differs replaced, its neighbours kept, as Vue does.
+
+**Decision.** 3.
+
+- **Texts** side by side are joined before one is claimed (`Cursor.joinText`), strictly too: the
+  parser leaves none, so a page that isn't what the app renders isn't let through by it. What they
+  say together is compared as before.
+- **A mismatch** is caught by the innermost element of the app's it is in (`claimElement`): its
+  children are made anew from the engine's document (`renderInside`), with the server's
+  `<NoHydration>` regions and the host's elements kept, and the walk goes on after it. If what
+  comes after doesn't match either, as when the parser moved a `<div>` out of a `<p>`, the element
+  around it does the same, up to `<body>`.
+- **`<head>`** that isn't what the app renders stays as the server sent it, as before, and `<body>`
+  hydrates now, where it was rendered again.
+- **Straight in the document or in `<html>`**, `<body>`'s children are made anew, as before.
+- **Said** for each: the warning names the element rendered again, and `rocx:mismatch` is sent once
+  for each, so a page may send several. packages/posthog's script sends ten a page at most.
+- **Strictly**, a mismatch throws, as before: the tests still see it.
+
+**Why not 4.** Which node is the wrong one isn't known where the walk stops: one missing, one too
+many and one in another's place look the same from there, and the ranges' comments (`<!--show-->`,
+`<!--row-->`) must stay whole. An element's children are what the engine's document can say.
+
+**Tests.** `web/test/platform.test.mjs`, in both browsers: each text of a page split in three,
+hydrated strictly with nothing patched; a mismatch in an `<svg>`, in a `<button>`, straight in
+`<body>`, in a `<p>` the parser closed, and in `<head>`, each with what stays the server's.

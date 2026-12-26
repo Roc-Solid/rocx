@@ -610,8 +610,9 @@ view! = |_|
 					<strong>Browser extensions are passed over.</strong> An element one adds straight in
 					<code>{"<html>"}</code>, <code>{"<head>"}</code> or <code>{"<body>"}</code> (a password
 					manager's popup) is left where it is. A page that still doesn't match what the app renders (the
-					parser repaired broken markup, an extension's node inside the app's own elements) has its
-					<code>{"<body>"}</code> rendered again from the same answers. The console names the node
+					parser repaired broken markup, an extension's node inside the app's own elements) has the
+					children of that element rendered again from the same answers, and keeps the rest. The
+					console names the node
 					(<code>{"expected <circle>, found <rect> in body > svg.dot"}</code>), and the document gets a
 					<code>rocx:mismatch</code> event for an app's error reporting. The <code>{"<head>"}</code> and
 					<code>{"<NoHydration>"}</code> regions keep the server's nodes. To make a mismatch throw in your

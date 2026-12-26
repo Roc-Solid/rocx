@@ -15,7 +15,7 @@
 // its content, so the browser keeps it a year, as it keeps the stylesheet.
 //
 // A page that sets `window.rocxStrict = true` before this runs (the tests do) hydrates strictly: a
-// page that isn't what the app renders throws, instead of rendering `<body>` again with a warning,
+// page that isn't what the app renders throws, instead of rendering that part again with a warning,
 // and an extension's elements aren't passed over (D-112). So does a browser whose localStorage says
 // so: `localStorage.setItem("rocx:strict", "1")`.
 import { Engine } from "./engine.js";

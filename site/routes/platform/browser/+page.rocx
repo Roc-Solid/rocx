@@ -220,8 +220,9 @@ view! = |_| {
 					style) are passed over, and stay. Any other mismatch (the HTML parser moved a
 					<code>{"<div>"}</code> out of a <code>{"<p>"}</code>) makes the runtime warn, naming the node and
 					its place, tell the page (a <code>rocx:mismatch</code> event, for error reporting), and make
-					<code>{"<body>"}</code>'s children again from the engine's document. <code>{"<head>"}</code> is left
-					alone: rendering it again would rerun its scripts and flash its styles. To investigate one,
+					the children of the element it is in again from the engine's document; the rest of the page
+					stays the server's. <code>{"<head>"}</code> is left alone: rendering it again would rerun its
+					scripts and flash its styles. To investigate one,
 					<code>{"localStorage.setItem(\"rocx:strict\", \"1\")"}</code> makes the next load throw at the
 					mismatch instead.
 				</li>

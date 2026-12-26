@@ -7,9 +7,9 @@
 //   applied. Its document is read whole (`rocx_describe`) and walked beside the server's DOM, each
 //   node claimed for the engine's id (a text the HTML parser joined to its neighbour split off; the
 //   engine's own comments, which the server never writes, made). A page that isn't what the app
-//   renders throws when hydrating strictly; otherwise `<body>` is made anew from the engine's
-//   document, keeping the server's `<NoHydration>` regions, the host's elements and an extension's
-//   (D-112); `<head>` stays as the server sent it.
+//   renders throws when hydrating strictly; otherwise the element whose children aren't has them
+//   made anew from the engine's document (D-263), keeping the server's `<NoHydration>` regions, the
+//   host's elements and an extension's (D-112); `<head>` stays as the server sent it.
 // - **Events** are listened for on the document, by name (the engine says which its handlers take),
 //   and sent to the engine's node they happened on; the engine bubbles them through its document and
 //   answers at once whether a handler took what the browser would do (`preventDefault`). A link's
@@ -182,6 +182,17 @@ class Cursor {
 	}
 	comment(label) {
 		return this.take((node) => node.nodeType === 8 && node.data === label, `<!--${label}-->`);
+	}
+	/** The text here made one with those right after it (D-263): the parser leaves none side by side,
+	 * but a script that changed the page before it hydrated may, as the one that puts back an e-mail
+	 * address a proxy hid. */
+	joinText() {
+		const text = this.node;
+		if (text?.nodeType !== 3) return;
+		while (text.nextSibling?.nodeType === 3) {
+			text.data += text.nextSibling.data;
+			text.nextSibling.remove();
+		}
 	}
 	/** The comment that ends the range starting before here (`<!--/label-->`), ranges inside skipped. */
 	closing(label) {
@@ -847,8 +858,9 @@ export class Engine {
 
 	/**
 	 * Hydrates the document the server rendered (start.js calls it): the engine renders the app, and
-	 * its document claims the server's nodes. If the page isn't what the app renders, it says so and
-	 * makes `<body>`'s children anew from the engine's document, `<head>` left as the server sent it.
+	 * its document claims the server's nodes. Where the page isn't what the app renders, it says so and
+	 * makes that element's children anew from the engine's document (`claimElement`), `<head>` left as
+	 * the server sent it; `<body>`'s, where it is `<html>`'s own children that aren't.
 	 * `strict` (the tests') throws instead; and throws if hydrating asked the server for anything the
 	 * page didn't carry.
 	 */
@@ -887,8 +899,8 @@ export class Engine {
 	/**
 	 * Hydrates the app the server rendered in `container`, between its `<!--app-->` and
 	 * `<!--/app-->` (the tests' pages): the answers it carries read, and the engine's document
-	 * claiming its nodes; a page that isn't what the app renders is rendered again between them
-	 * (strict: throws).
+	 * claiming its nodes; an element whose children aren't what the app renders has them rendered
+	 * again, or what is straight between the two comments, all of it (strict: throws).
 	 */
 	hydrate(container, { strict = false } = {}) {
 		this.page = container.ownerDocument;
@@ -1345,6 +1357,7 @@ export class Engine {
 			if (cursor.node?.nodeType === 3 && cursor.node.data === "") return this.bind(v.id, cursor.take(() => true, "text"));
 			return this.insertMade(v, cursor, svg);
 		}
+		cursor.joinText();
 		// A live text hole's (`<!--x-->text<!--/x-->`): its text, patched if it says otherwise now.
 		if (before?.kind === 3 && before.data === "x") {
 			if (cursor.node?.nodeType !== 3) return this.insertMade(v, cursor, svg);
@@ -1366,6 +1379,10 @@ export class Engine {
 		this.bind(v.id, text);
 	}
 
+	/**
+	 * Claims the server's element for `v`, and its children. Where these aren't what the app renders,
+	 * they are made anew, and the rest of the page stays the server's (D-263); strictly, it throws.
+	 */
 	claimElement(v, cursor) {
 		const tag = v.tag;
 		// The parser makes the `<head>` a document leaves out: an empty one is passed over.
@@ -1394,15 +1411,22 @@ export class Engine {
 			if (text !== server) throw new Mismatch(`<${tag}> says ${JSON.stringify(server)}, not ${JSON.stringify(text)}`);
 			return;
 		}
-		if (tag === "head" && this.remaking) return this.keepHead(v, element);
-		const inside = this.claimChildren(v.children, element);
-		const left = inside.node ? inside.left(tag === "body" && cursor.top) : null;
-		if (left) throw new Mismatch(`<${tag}> has more than the server's markup says: ${named(left)}${placed(element)}`, left);
+		if (tag === "head" && !this.strict) return this.keepHead(v, element);
+		try {
+			const inside = this.claimChildren(v.children, element);
+			const left = inside.node ? inside.left(tag === "body" && cursor.top) : null;
+			if (left) throw new Mismatch(`<${tag}> has more than the server's markup says: ${named(left)}${placed(element)}`, left);
+		} catch (error) {
+			// `<html>`'s are the document's to make again (`remakeDocument`); what is in `<head>` stays.
+			if (!(error instanceof Mismatch) || this.strict || tag === "html" || element.closest("head")) throw error;
+			this.mismatched(error, `rendering ${named(element)} again`);
+			this.renderInside(v, element);
+		}
 	}
 
 	/**
-	 * Rendering a page again: `<head>` stays as the server sent it. Its nodes are bound to it if it is
-	 * what the app renders; if not, to a copy nobody sees.
+	 * `<head>` stays as the server sent it: rendered again, its scripts would run again and its styles
+	 * flash. Its nodes are bound to it if it is what the app renders; if not, to a copy nobody sees.
 	 */
 	keepHead(v, head) {
 		try {
@@ -1411,52 +1435,52 @@ export class Engine {
 			if (left) throw new Mismatch(`<head> has more than the server's markup says: ${named(left)}`, left);
 		} catch (error) {
 			if (!(error instanceof Mismatch)) throw error;
-			console.warn(`rocx: <head> isn't what the app renders either (${error.message}); it stays as the server sent it`, ...(error.found ? [error.found] : []));
+			this.mismatched(error, "<head> stays as the server sent it");
 			const copy = document.createDocumentFragment();
 			for (const child of v.children) copy.appendChild(this.build(child, false));
 		}
 	}
 
 	/**
-	 * The page isn't what the app renders: `<html>` and `<body>` claimed, `<head>` kept, `<body>`'s
-	 * children made anew from the engine's document. What isn't the app's stays: the host's elements,
-	 * the server's `<NoHydration>` regions (each put in the engine's in order), and an extension's
-	 * (one hydrating passed over, and any after the host's last element).
+	 * What is straight in the document or in `<html>` isn't what the app renders: `<html>` and `<body>`
+	 * claimed, `<head>` kept, `<body>`'s children made anew from the engine's document.
 	 */
 	remakeDocument(root, doc) {
-		this.remaking = true;
-		try {
-			const html = root.children.find((v) => v.kind === 1 && v.tag === "html");
-			for (const v of root.children) if (v !== html) this.build(v, false);
-			if (!html) throw new Error("rocx: the app's markup has no <html>");
-			this.bind(html.id, doc.documentElement);
-			for (const v of html.children) {
-				if (v.kind === 1 && v.tag === "head") {
-					this.bind(v.id, doc.head);
-					this.keepHead(v, doc.head);
-				} else if (v.kind === 1 && v.tag === "body") this.renderBody(v, doc.body);
-				else this.build(v, false);
-			}
-		} finally {
-			this.remaking = false;
+		const html = root.children.find((v) => v.kind === 1 && v.tag === "html");
+		for (const v of root.children) if (v !== html) this.build(v, false);
+		if (!html) throw new Error("rocx: the app's markup has no <html>");
+		this.bind(html.id, doc.documentElement);
+		for (const v of html.children) {
+			if (v.kind === 1 && v.tag === "head") {
+				this.bind(v.id, doc.head);
+				this.keepHead(v, doc.head);
+			} else if (v.kind === 1 && v.tag === "body") {
+				this.bind(v.id, doc.body);
+				for (const [name, value] of v.attrs) if (doc.body.getAttribute(name) !== value) this.setAttribute(doc.body, name, value);
+				this.renderInside(v, doc.body);
+			} else this.build(v, false);
 		}
 	}
 
-	/** `<body>`'s children made anew, the server's regions and the host's elements kept. */
-	renderBody(v, body) {
-		this.bind(v.id, body);
-		for (const [name, value] of v.attrs) if (body.getAttribute(name) !== value) this.setAttribute(body, name, value);
-		const regions = regionsOf(body).map(({ start, end }) => {
+	/**
+	 * The children of `element` (the engine's `v`) made anew from the engine's document. What isn't
+	 * the app's stays: the host's elements, the server's `<NoHydration>` regions (each put in the
+	 * engine's in order), and, in `<body>`, an extension's (one hydrating passed over, and any after
+	 * the host's last element).
+	 */
+	renderInside(v, element) {
+		const svg = element.namespaceURI === SVG && element.localName !== "foreignObject";
+		const regions = regionsOf(element).map(({ start, end }) => {
 			const kept = [];
 			for (let node = start.nextSibling; node && node !== end; node = node.nextSibling) kept.push(node);
 			return { start, kept };
 		});
 		const fragment = document.createDocumentFragment();
-		for (const child of v.children) fragment.appendChild(this.build(child, false));
+		for (const child of v.children) fragment.appendChild(this.build(child, svg));
 		this.fillRegions(fragment, regions);
-		const children = [...body.childNodes];
-		const last = children.findLastIndex(hosts);
-		body.replaceChildren(fragment, ...children.filter((child, at) => hosts(child) || foreignNodes.has(child) || (last >= 0 && at > last && child.nodeType === 1)));
+		const children = [...element.childNodes];
+		const last = element.localName === "body" ? children.findLastIndex(hosts) : -1;
+		element.replaceChildren(fragment, ...children.filter((child, at) => hosts(child) || foreignNodes.has(child) || (last >= 0 && at > last && child.nodeType === 1)));
 	}
 
 	/** Each empty `<NoHydration>` region under `root`, given the next of `regions`' contents. */

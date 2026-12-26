@@ -1966,6 +1966,7 @@ window.hydrated = true;
 			await other.wait("window.hydrated === true", 3000);
 			assert.equal(await other.eval("document.querySelector('output').textContent"), "Echo: the page, rendered on the server");
 			assert.match(other.console.map((entry) => entry.text).join("\n"), /isn't what the app renders/);
+			assert.equal(await other.eval("window.output === document.querySelector('output')"), false, "where it isn't: the range's own children");
 		} finally {
 			await site.close();
 			rmSync(dir, { recursive: true, force: true });
@@ -2539,7 +2540,7 @@ window.ready = true;
 
 	/** Before start.js (`[data-rocx]`, so hydrating passes over it): the server's nodes, noted, and
 	 * `rocx:ready` heard. */
-	const NOTE = `<script data-rocx>window.before = { h1: document.querySelector("h1"), at: document.querySelector(".at"), said: document.querySelector(".said"), title: document.querySelector("title"), style: document.querySelector("head style"), prose: document.querySelector(".prose"), once: document.querySelector(".once") }; document.addEventListener("rocx:ready", (event) => { window.ready = event.detail; }); document.addEventListener("rocx:mismatch", (event) => { (window.mismatches ??= []).push([event.detail.message, event.detail.node?.localName ?? null]); });</script>`;
+	const NOTE = `<script data-rocx>window.before = { h1: document.querySelector("h1"), at: document.querySelector(".at"), said: document.querySelector(".said"), title: document.querySelector("title"), style: document.querySelector("head style"), prose: document.querySelector(".prose"), once: document.querySelector(".once"), dot: document.querySelector("svg.dot") }; document.addEventListener("rocx:ready", (event) => { window.ready = event.detail; }); document.addEventListener("rocx:mismatch", (event) => { (window.mismatches ??= []).push([event.detail.message, event.detail.node?.localName ?? null]); });</script>`;
 
 	/** The document, as the server renders it for `target`, with NOTE before start.js, `after` after it
 	 * (where the dev reload script goes), and `tamper` applied. */
@@ -2654,10 +2655,35 @@ window.ready = true;
 		);
 	});
 
-	test("a document: an extension's elements straight in <html>, <head> and <body> are passed over and stay (D-112); one that isn't what the app renders is rendered again, <body> only, with a warning naming the node and a rocx:mismatch event, the extension's elements kept; strictly, it throws", async () => {
+	test("a document: text a script left in pieces before hydrating (an e-mail address put back by the proxy that hid it) is one text again, static or live (D-263), strictly too", async () => {
+		// Each text of the app's in <body> split in three, as such a script leaves it.
+		const pieces = `<script data-rocx>for (const element of document.querySelectorAll("h1, .at, .count, .said, .again")) for (const text of [...element.childNodes].filter((node) => node.nodeType === 3 && node.data.length > 2)) text.splitText(1).splitText(1); window.pieces = document.querySelector("h1").childNodes.length;</script>`;
+		const tamper = (html) => html.replace('<script type="module" data-rocx', `${pieces}<script type="module" data-rocx`);
+		await withDocument({ pages: { "/a/page": (render) => documentPage(render, "/a/page?x=12", { tamper }) } }, async ({ site, calls }) => {
+			for (const tab of [await browser.page(), await strictTab()]) {
+				await tab.goto(`${site.url}/a/page?x=12`);
+				await tab.wait("window.ready", 3000);
+				assert.equal(await tab.eval("window.pieces"), 3, "in pieces as it hydrated");
+				assert.deepEqual(tab.console, [], "no mismatch");
+				assert.deepEqual(tab.errors, []);
+				assert.deepEqual(calls, []);
+				assert.equal(await tab.eval("window.before.h1 === document.querySelector('h1') && window.before.at === document.querySelector('.at') && window.before.said === document.querySelector('.said') && window.ready.runtime.stats.patches"), 0, "the server's nodes, kept, nothing patched");
+				assert.deepEqual(await tab.eval("['h1', '.at', '.count', '.said'].map((selector) => document.querySelector(selector).textContent)"), ["A document", "/a/page ? x=12", "Clicked 0 times", "Said: hello"]);
+				assert.equal(await tab.eval("document.querySelector('h1').childNodes.length"), 1, "one text again");
+				await tab.click(".count");
+				await tab.wait("document.querySelector('.count').textContent === 'Clicked 1 times'", 3000);
+			}
+		});
+	});
+
+	test("a document: an extension's elements straight in <html>, <head> and <body> are passed over and stay (D-112); an element whose children aren't what the app renders has them rendered again, and nothing else is (D-263), with a warning naming the node and a rocx:mismatch event; strictly, it throws", async () => {
 		const extension = (html) => html.replace("<h1>", '<div class="extension"></div><h1>').replace("</body>", "<protonpass-root-1f2e></protonpass-root-1f2e></body>");
 		const inHead = (html) => html.replace("</head>", '<style class="extension"></style></head>').replace("<head>", '<head><style class="darkreader"></style>');
 		const broken = (html) => extension(html).replace("<circle", "<rect");
+		const more = (html) => html.replace(" times</button>", " times<i></i></button>");
+		const inBody = (html) => html.replace("<h1>A document</h1>", "<h2>A document</h2>").replace("</body>", "<protonpass-root-1f2e></protonpass-root-1f2e></body>");
+		const moved = (html) => html.replace('<p class="at">', '<p class="at"><div></div>');
+		const titled = (html) => html.replace("<title>A document</title>", "<title>Another</title>");
 		await withDocument(
 			{
 				pages: {
@@ -2665,6 +2691,10 @@ window.ready = true;
 					"/extension": (render) => documentPage(render, "/extension", { tamper: extension }),
 					"/head": (render) => documentPage(render, "/head", { tamper: inHead }),
 					"/broken": (render) => documentPage(render, "/broken", { tamper: broken }),
+					"/more": (render) => documentPage(render, "/more", { tamper: more }),
+					"/body": (render) => documentPage(render, "/body", { tamper: inBody }),
+					"/moved": (render) => documentPage(render, "/moved", { tamper: moved }),
+					"/titled": (render) => documentPage(render, "/titled", { tamper: titled }),
 				},
 			},
 			async ({ site, calls }) => {
@@ -2691,30 +2721,70 @@ window.ready = true;
 				await head.click(".count");
 				await head.wait("document.querySelector('.count').textContent === 'Clicked 1 times'");
 				assert.deepEqual(head.errors, []);
-				// A page that isn't what the app renders, inside the app's own element: <body> rendered again,
-				// said with the node that isn't, and told as rocx:mismatch; the extension's elements stay.
+				// Inside one of the app's own elements: its children rendered again, said with the node that
+				// isn't what the app renders, and told as rocx:mismatch. The rest is the server's, kept.
 				const tab = await browser.page();
 				await tab.goto(`${site.url}/broken`);
 				await tab.wait("window.ready", 3000);
 				const message = "expected <circle>, found <rect> in body.page > svg.dot";
-				assert.deepEqual(warnings(tab), [`rocx: the page isn't what the app renders (${message}); rendering <body> again rect`], "the node, given to the console (Chromium describes it)");
+				assert.deepEqual(warnings(tab), [`rocx: the page isn't what the app renders (${message}); rendering <svg.dot> again rect`], "the node, given to the console (Chromium describes it)");
 				assert.deepEqual(await tab.eval("window.mismatches"), [[message, "rect"]], "rocx:mismatch, with the node");
 				assert.deepEqual(tab.errors, []);
-				assert.equal(await tab.eval("document.querySelectorAll('body > .extension').length + document.querySelectorAll('body > protonpass-root-1f2e').length"), 2, "the extension's elements stay: the one hydrating passed over, and the one after the host's last");
-				assert.equal(await tab.eval("document.querySelector('svg.dot circle')?.namespaceURI"), "http://www.w3.org/2000/svg", "made anew, inside an <svg>: in its namespace");
+				assert.equal(await tab.eval("window.before.h1 === document.querySelector('h1') && window.before.at === document.querySelector('.at') && window.before.said === document.querySelector('.said') && window.before.once === document.querySelector('.once') && window.before.dot === document.querySelector('svg.dot')"), true, "the server's nodes, kept, the <svg> itself too");
+				assert.equal(await tab.eval("document.querySelectorAll('body > .extension').length + document.querySelectorAll('body > protonpass-root-1f2e').length"), 2, "the extension's elements stay");
+				assert.deepEqual(await tab.eval("[...document.querySelector('svg.dot').children].map((node) => [node.localName, node.namespaceURI])"), [["defs", "http://www.w3.org/2000/svg"], ["circle", "http://www.w3.org/2000/svg"]], "its children made anew, once, in its namespace");
 				assert.equal(await tab.eval("document.querySelector('svg.dot defs > *')?.localName"), "linearGradient", "an SVG element named with capitals, made anew with its own name");
-				assert.equal(await tab.eval("window.before.h1.isConnected || window.before.h1 === document.querySelector('h1')"), false, "rendered anew");
-				assert.equal(await tab.eval("window.before.prose === document.querySelector('.prose') && window.before.once === document.querySelector('.once') && document.querySelector('.prose').previousSibling.data"), "nohydration:read", "but the <NoHydration> is the server's, its nodes kept, in their markers (marked as read, D-120, as the server writes it)");
-				assert.equal(await tab.eval("document.querySelectorAll('.prose').length + document.querySelectorAll('.aside').length"), 2, "once");
-				assert.equal(await tab.eval("window.before.title === document.querySelector('title') && window.before.style === document.querySelector('head style')"), true, "<head> is left alone");
-				assert.equal(await tab.eval("window.ran"), 1, "and its script didn't run again");
-				assert.equal(await tab.eval("document.querySelectorAll('body > script[data-rocx]').length"), 2, "the host's scripts stay");
-				assert.equal(await tab.eval("document.querySelector('.said').textContent"), "Said: hello");
 				assert.deepEqual(calls, [], "rendered again from the server's answers");
-				assert.equal(await tab.eval("document.querySelector('.at').textContent"), "/broken ? ");
 				assert.equal(await tab.eval("window.ready.runtime.live()"), live, "what the first try made is let go of");
 				await tab.click(".count");
 				await tab.wait("document.querySelector('.count').textContent === 'Clicked 1 times'");
+				// More in an element than the app renders: the same.
+				const more = await browser.page();
+				await more.goto(`${site.url}/more`);
+				await more.wait("window.ready", 3000);
+				assert.deepEqual(await more.eval("window.mismatches"), [["<button> has more than the server's markup says: <i> in body.page > button.count", "i"]]);
+				assert.equal(await more.eval("window.before.h1 === document.querySelector('h1') && document.querySelector('.count').innerHTML"), "Clicked <!--x-->0<!--/x--> times");
+				await more.click(".count");
+				await more.wait("document.querySelector('.count').textContent === 'Clicked 1 times'");
+				// Straight in <body>: its children rendered again, but for what isn't the app's.
+				const body = await browser.page();
+				await body.goto(`${site.url}/body`);
+				await body.wait("window.ready", 3000);
+				assert.deepEqual(warnings(body), ["rocx: the page isn't what the app renders (expected <h1>, found <h2> in body.page); rendering <body.page> again h2"]);
+				assert.deepEqual(await body.eval("window.mismatches"), [["expected <h1>, found <h2> in body.page", "h2"]]);
+				assert.deepEqual(body.errors, []);
+				assert.equal(await body.eval("document.querySelectorAll('h1').length === 1 && !document.querySelector('body > h2') && !window.before.said.isConnected"), true, "rendered anew");
+				assert.equal(await body.eval("document.querySelectorAll('body > protonpass-root-1f2e').length"), 1, "the extension's element after the host's last stays");
+				assert.equal(await body.eval("window.before.prose === document.querySelector('.prose') && window.before.once === document.querySelector('.once') && document.querySelector('.prose').previousSibling.data"), "nohydration:read", "but the <NoHydration> is the server's, its nodes kept, in their markers (marked as read, D-120, as the server writes it)");
+				assert.equal(await body.eval("document.querySelectorAll('.prose').length + document.querySelectorAll('.aside').length"), 2, "once");
+				assert.equal(await body.eval("window.before.title === document.querySelector('title') && window.before.style === document.querySelector('head style')"), true, "<head> is left alone");
+				assert.equal(await body.eval("window.ran"), 1, "and its script didn't run again");
+				assert.equal(await body.eval("document.querySelectorAll('body > script[data-rocx]').length"), 2, "the host's scripts stay");
+				assert.equal(await body.eval("document.querySelector('.said').textContent"), "Said: hello");
+				assert.equal(await body.eval("document.querySelector('.at').textContent"), "/body ? ");
+				assert.deepEqual(calls, [], "rendered again from the server's answers");
+				assert.equal(await body.eval("window.ready.runtime.live()"), live);
+				await body.click(".count");
+				await body.wait("document.querySelector('.count').textContent === 'Clicked 1 times'");
+				// The parser moved a <div> out of a <p>: the <p>'s children rendered again, then, as what it
+				// moved is straight in <body>, <body>'s.
+				const moved = await browser.page();
+				await moved.goto(`${site.url}/moved`);
+				await moved.wait("window.ready", 3000);
+				assert.deepEqual((await moved.eval("window.mismatches")).map(([said]) => said), ["expected <!--x-->, found nothing in body.page > p.at", 'expected " ", found <div> in body.page']);
+				assert.deepEqual(await moved.eval("[...document.body.children].filter((node) => !node.matches('[data-rocx]')).map((node) => node.getAttribute('class') ?? node.localName)"), ["h1", "at", "count", "said", "again", "dot", "prose"], "each of the app's elements, once");
+				assert.equal(await moved.eval("document.querySelector('.at').textContent"), "/moved ? ");
+				await moved.click(".count");
+				await moved.wait("document.querySelector('.count').textContent === 'Clicked 1 times'");
+				// In <head>: it stays as the server sent it, and <body> hydrates.
+				const titled = await browser.page();
+				await titled.goto(`${site.url}/titled`);
+				await titled.wait("window.ready", 3000);
+				assert.deepEqual(warnings(titled), ['rocx: the page isn\'t what the app renders (<title> says "Another", not "A document"); <head> stays as the server sent it']);
+				assert.equal((await titled.eval("window.mismatches")).length, 1);
+				assert.equal(await titled.eval("window.before.title === document.querySelector('title') && window.before.style === document.querySelector('head style') && window.before.h1 === document.querySelector('h1') && window.before.said === document.querySelector('.said') && window.ran"), 1);
+				await titled.click(".count");
+				await titled.wait("document.querySelector('.count').textContent === 'Clicked 1 times'");
 				// Strictly, an extension's element throws, and nothing is rendered again.
 				for (const [path, error] of [
 					["/extension", "expected <h1>, found <div.extension> in body.page"],

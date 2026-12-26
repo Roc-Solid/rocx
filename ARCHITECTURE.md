@@ -209,8 +209,9 @@ subscribed (`Trace.take!`): `server/host/src/trace.rs`, in the call's context.
    read finds its answer in what the server sent, so nothing is asked for again.
 3. **Hydrate.** The engine's first render isn't applied: engine.js walks the engine's document
    beside the server's DOM and claims each node for the engine's id (`rocx_describe`). A mismatch
-   renders `<body>` again with a warning that names the node (or throws, when strict); an
-   extension's elements are passed over. The effects the render made run once it is done.
+   renders the children of the element it is in again, with a warning that names the node (or
+   throws, when strict); an extension's elements are passed over. The effects the render made run
+   once it is done.
 4. **Use.** An event goes in (`rocx_event`); its handler runs; the signals it wrote mark what read
    them; a flush runs those computations, and the engine sends one batch of ops (`js_apply`), which
    engine.js applies. A read whose answer isn't in yet ends its computation early: the nearest
@@ -325,7 +326,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-074 Roc Solid in js-framework-benchmark
 - D-090 The browser's host is Rust (changed by D-158)
 - D-091 One memory for the web platform's two hosts (changed by D-158)
-- D-112 Hydrating passes over an extension's elements; a mismatch names its node
+- D-112 Hydrating passes over an extension's elements; a mismatch names its node (changed by D-263)
 - D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
 - D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render
 - D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device (changed by D-177)
@@ -342,6 +343,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-233 The engine reads an event's value into its record
 - D-253 A split app's every document says its wasm is split, a path no page has with no chunks
 - D-254 `<Lazy>`: a part of a page whose code loads when it first renders
+- D-263 A mismatch renders its element again, not `<body>`; text left in pieces is one text
 
 ### Components and signals (Solid 2.0)
 

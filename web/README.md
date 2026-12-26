@@ -1225,7 +1225,10 @@ isn't applied (but for the templates it sends). engine.js then reads the engine'
 labels) and walks it beside the server's DOM (a `Cursor`), claiming each node for the engine's id:
 an element by its tag, its attributes set where they differ; a live text hole's text set; static
 text taken by its start, the text the HTML parser joined to it split off; the engine's own empty
-comments, which the server never writes, made and put in. Nothing is asked again or made again.
+comments, which the server never writes, made and put in. Texts side by side are joined first
+(D-263): the parser leaves none, but a script that ran before may, as the one that puts back an
+e-mail address a proxy hid (Cloudflare's Email Address Obfuscation). Nothing is asked again or made
+again.
 With `{ strict: true }` (the tests'), hydrating that asks the server for anything the page didn't
 carry throws.
 
@@ -1242,16 +1245,19 @@ carry throws.
 - It passes over an element it doesn't expect straight in `<html>`, `<head>` or `<body>`, where a
   browser extension puts its own (a password manager's popup, a grammar checker's, a dark theme's
   style) before the page hydrates (D-112). The element stays where it is.
-- A page that doesn't match otherwise (the parser repaired the markup; an extension's node inside
-  the app's own elements) gets a warning, and `<body>`'s children are made again from the engine's
-  document. What isn't the app's stays: the host's elements, the elements hydrating passed over,
-  and any element after the host's last (the bootstrap, the last the server writes). `<head>` is
-  left alone, since rendering it again would run its scripts again and flash its styles; its
-  computations are bound to it if it matches, or to an unseen copy if not.
-- A mismatch says what it found and where: `expected <circle>, found <rect> in body > svg.dot`.
-  The warning gives the console the node itself, to inspect, and the document gets a
-  `rocx:mismatch` event (`detail: { message, node }`) for an app's error reporting
-  (packages/posthog's page script sends it).
+- Where the page doesn't match otherwise (the parser repaired the markup; an extension's node inside
+  the app's own elements), the element whose children don't gets them made again from the engine's
+  document, with a warning, and the rest of the page is claimed as it is (D-263): its nodes, what
+  was typed in it, its video stay. If the elements around it don't match either (the parser moved a
+  `<div>` out of a `<p>`), theirs are made again in turn, up to `<body>`'s, each with a warning.
+  What isn't the app's stays: the host's elements, the `<NoHydration>` regions, and in `<body>` the
+  elements hydrating passed over and any element after the host's last (the bootstrap, the last the
+  server writes). `<head>` is left alone, since rendering it again would run its scripts again and
+  flash its styles; its computations are bound to it if it matches, or to an unseen copy if not.
+- A mismatch says what it found and where, and what is made again: `expected <circle>, found <rect>
+  in body > svg.dot`, `rendering <svg.dot> again`. The warning gives the console the node itself, to
+  inspect, and the document gets a `rocx:mismatch` event for each (`detail: { message, node }`) for
+  an app's error reporting (packages/posthog's page script sends it).
 - With `{ strict: true }` a mismatch throws instead, and nothing is passed over. `start.js` passes it
   when the page set `window.rocxStrict = true` before it ran (the tests do), or when the browser's
   `localStorage` has `rocx:strict` set to `"1"`: `localStorage.setItem("rocx:strict", "1")` in
@@ -1292,7 +1298,7 @@ browser's runs them; a page whose regions read nothing asks for nothing.
   pattern's field as `params: _`, a parameter or a local as `_lang`), so the browser's build has
   no warning of it (D-044). What is left is a placeholder.
 - **Hydrating** claims the region's opening comment for the engine's empty range
-  (`nohydration`), and never builds, claims or patches the server's nodes between the markers. A `<body>` rendered again after a mismatch keeps the server's regions, in order.
+  (`nohydration`), and never builds, claims or patches the server's nodes between the markers. An element rendered again after a mismatch keeps the server's regions in it, in order.
   One the browser builds where the server rendered none (an `if` switching to a part that has one)
   is empty, with a warning.
 - **What may go inside:** anything the server can render. Elements, text, holes (computed ones run
