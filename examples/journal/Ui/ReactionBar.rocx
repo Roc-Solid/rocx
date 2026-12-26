@@ -8,15 +8,14 @@ import ../Generated/Api
 
 ## A post's reactions (👏 ❤️ 💡 😄), the one island on its page. A click shows at once: the counts
 ## are the server's (`GET …/reactions`) in an optimistic store (`create_optimistic_store!`, D-181),
-## and the click's handler writes its toggle as a guess of its own over them (`Reaction.apply`,
-## which says whether this reader has given the kind, so applied again to counts that have it
-## already it changes nothing). The toggle is sent without the click waiting for it
-## (`use_action!`); once it is in, the counts are read again and the server's take the place of the
+## and each toggle is written as a guess of its own over them as it is sent (`on_submit!`:
+## `Reaction.apply`, which says whether this reader has given the kind, so applied again to counts that have it
+## already it changes nothing). Once it is in, the counts are read again and the server's take the place of the
 ## guess. A refusal (too many at once: guard's rate limit) takes that toggle back at once, the
 ## others on their way staying, and says why (`refused!`).
 ##
-## Each button is also a plain form, so without JavaScript a click posts the toggle and comes back
-## to the page (`Endpoint.respond!`'s flash); with it, the click is taken over (`on:click.prevent`).
+## Each button is a plain form, which the runtime sends; without JavaScript a click posts it and
+## comes back to the page (`Endpoint.respond!`'s flash).
 ReactionBar := [].{
 	view! : { lang : I18n.Lang, slug : Str } => Html
 	view! = |{ lang, slug }| {
@@ -24,13 +23,9 @@ ReactionBar := [].{
 		# The read named outside the memo: a computation's read that waits mustn't lose what it made.
 		at = { lang: I18n.tag(lang), slug }
 		counts = Api.get_posts_lang_slug_reactions(at)
-		toggles = use_action!(Api.post_posts_lang_slug_reactions(at))
 		# The server's counts, each toggle on its way a guess over them.
 		(shown!, set_shown!) = create_optimistic_store!(|| counts.send!({}))
-		toggle! = |toggle| {
-			set_shown!(|shown| shown.map_ok(|tally| Reaction.apply(tally, toggle)))
-			toggles.send!(toggle)
-		}
+		toggles = use_action!(Api.post_posts_lang_slug_reactions(at)).on_submit!(|toggle| set_shown!(|shown| shown.map_ok(|tally| Reaction.apply(tally, toggle))))
 		# Shown once the server's counts are in: a post that isn't there has none, and nothing shows.
 		# The arm's `tally` reads the newest counts, and its rows are a .map of their own.
 		<>{match shown!() {
@@ -48,7 +43,6 @@ ReactionBar := [].{
 										class="kind"
 										class:mine={Reaction.given(tally, kind)}
 										aria-pressed={if (Reaction.given(tally, kind)) "true" else "false"}
-										on:click.prevent={|| toggle!({ kind, on: !Reaction.given(tally, kind) })}
 									>
 										<span class="emoji" aria-hidden="true">{Reaction.emoji(kind)}</span>
 										<span class="label">{intl.t("react.${Reaction.id(kind)}", [])}</span>

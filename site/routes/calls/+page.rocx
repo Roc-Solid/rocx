@@ -378,7 +378,7 @@ view! = |_|
 				<li>
 					<strong>Every submission, and optimistic values.</strong> The action also gives each
 					submission on its own, from forms and handlers: <code>all!()</code>, <code>refused!()</code>,
-					<code>pending_inputs!()</code>, <code>forget!(id)</code> and <code>resend!(id)</code>. To show a change before the server has it, the handler that sends it
+					<code>pending_inputs!()</code>, <code>forget!(id)</code> and <code>resend!(id)</code>. To show a change before the server has it, the action's <code>on_submit!</code>
 					writes it as a guess in an optimistic store over the endpoint's data
 					(<code>{"create_optimistic_store!(|| board.read!())"}</code>): see
 					<a href={"${Paths.components}#actions"}>actions and optimistic values</a>, live on the components

@@ -986,13 +986,9 @@
 			")"
 		] },
 		{ "name": "components_planner", "file": "site/Demos/Planner.rocx", "pick": [
-			"moves = use_action!(Api.post_planner_move({}))",
 			"week = Api.get_planner({})",
 			"(plans!, set_plans!) = create_optimistic_store!(|| week.read!())",
-			"move! = |move| {",
-			"set_plans!(|plans| PlannerDay.moved(plans, move))",
-			"moves.send!(move)",
-			"}",
+			"moves = use_action!(Api.post_planner_move({})).on_submit!(|move| set_plans!(|plans| PlannerDay.moved(plans, move)))",
 			"{...moves.refused!().map(|sent|",
 			"<span>{Planner.why(sent.why)}</span>",
 			"<button type=\"button\" on:click={|| moves.forget!(sent.id)}>Dismiss</button>"

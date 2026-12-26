@@ -47,15 +47,11 @@ Kitchen := [].{
 		{ query!, set_query! } = search
 		recipe! = || kitchen!().recipe
 		# Every form on this page posts to an endpoint, which the runtime sends with fetch (D-095),
-		# reading the recipe again once it's in. A remove's handler takes its form over: it writes the
-		# removal as a guess of its own in an optimistic store over the ingredients (D-181), so it
-		# shows at once, and sends it.
+		# reading the recipe again once it's in. As a remove's is sent, the removal is
+		# written as a guess of its own in an optimistic store over the ingredients (`on_submit!`,
+		# D-181), so it shows at once.
 		(ingredients!, set_ingredients!) = create_optimistic_store!(|| recipe!().ingredients)
-		removes = use_action!(Api.post_ingredients_delete({}))
-		removed! = |gone| {
-			set_ingredients!(|ingredients| ingredients.drop_if(|each| each.id == gone))
-			removes.send!({ id: gone })
-		}
+		removes = use_action!(Api.post_ingredients_delete({})).on_submit!(|gone| set_ingredients!(|ingredients| ingredients.drop_if(|each| each.id == gone.id)))
 		whole! = || Plate.sum(ingredients!().map(|each| each.nutrients))
 		serving! = || Plate.per_serving(whole!(), recipe!().servings)
 		weight! = || ingredients!().fold(0.0, |sum, each| sum + each.grams)
@@ -100,7 +96,7 @@ Kitchen := [].{
 								<a class="name" href={Links.food(each.food, { day: "", meal: "" })}>{each.name}</a>
 								<span class="grams">{Plate.grams_label(each.grams)}</span>
 								<span class="kcal">{"${Plate.whole(each.nutrients.kcal)} kcal"}</span>
-								<form method="post" action={remove} on:submit={|| removed!(each.id)}>
+								<form method="post" action={remove}>
 									<input type="hidden" name="id" value={each.id} />
 									<button class="remove" type="submit" aria-label={"Take out ${each.name}"}>
 										<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>

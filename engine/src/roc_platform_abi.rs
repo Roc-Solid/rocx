@@ -1823,6 +1823,16 @@ pub struct HostNavigateArgs {
     pub arg2: bool,
 }
 
+/// Arguments for Host.on_submit!
+/// Roc signature: Str, Box({} => Str) => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostOnSubmitArgs {
+    pub arg0: RocStr,
+    pub arg1: RocErasedCallable,
+}
+
 /// Arguments for Host.optimistic_set!
 /// Roc signature: Host.Kept(rigid), Box({} -> rigid) => {}
 /// Refcounted fields are owned by the hosted function.
@@ -2715,6 +2725,14 @@ unsafe extern "C" {
     /// Hosted symbol for Host.now_nanos!
     /// Roc signature: {} => U64
     pub fn roc_now_nanos() -> u64;
+
+    /// Hosted symbol for Host.on_submit!
+    /// Roc signature: Str, Box({} => Str) => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { decref_erased_callable(arg1, roc_host); }
+    pub fn roc_on_submit(arg0: RocStr, arg1: RocErasedCallable);
 
     /// Hosted symbol for Host.optimistic_set!
     /// Roc signature: Host.Kept(rigid), Box({} -> rigid) => {}

@@ -11,19 +11,15 @@ import MealPart
 ## A day of the diary: the days either side, the day at a glance (`Summary`), and its four meals.
 ## Its data is the day's endpoint (today's at `/api`, any other at `/api/days/:day`), which the
 ## page reads in a memo: once a change is in, the runtime reads it again. An entry being removed is
-## gone at once, and the summary with it: its remove button's handler writes the removal as a guess
-## of its own in an optimistic store over the day's entries (`create_optimistic_store!`, D-181) and
-## sends it (`use_action!`), so the entry is gone until the day is read again without it.
+## gone at once, and the summary with it: as its remove button's form is sent (`on_submit!`), the
+## removal is written as a guess of its own in an optimistic store over the day's entries
+## (`create_optimistic_store!`, D-181), so the entry is gone until the day is read again without it.
 Diary := [].{
 	view! : { day! : () => Plate.Day, stale! : () => Bool } => Html
 	view! = |{ day!, stale! }| {
 		# The day's entries, each removal on its way a guess of its own over them.
 		(entries!, set_entries!) = create_optimistic_store!(|| day!().entries)
-		removes = use_action!(Api.post_entries_delete({}))
-		removed! = |id| {
-			set_entries!(|entries| entries.drop_if(|entry| entry.id == id))
-			removes.send!({ id: id })
-		}
+		removes = use_action!(Api.post_entries_delete({})).on_submit!(|gone| set_entries!(|entries| entries.drop_if(|entry| entry.id == gone.id)))
 		label! = || Plate.day_label(day!().day, day!().today)
 		<section class="diary" class:stale={stale!()} aria-labelledby="day-name">
 			<Title>{label!()} · Plate</Title>
@@ -41,7 +37,7 @@ Diary := [].{
 			</nav>
 			{Summary.view({ eaten: Plate.total(entries!()), target: day!().target })}
 			<div class="meals">
-				{...Plate.meals.map(|meal| <MealPart meal={meal} entries!={Plate.in_meal(entries!(), meal)} day={day!().day} remove={removes.url()} removed!={removed!} />)}
+				{...Plate.meals.map(|meal| <MealPart meal={meal} entries!={Plate.in_meal(entries!(), meal)} day={day!().day} remove={removes.url()} />)}
 			</div>
 		</section>
 	}

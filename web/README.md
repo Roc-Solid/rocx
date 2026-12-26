@@ -1038,23 +1038,42 @@ On the server there are no submissions: `all!` is the flash or nothing, and noth
 so the page hydrates as rendered. The contract (`Generated/Api`, D-037) types the submissions in
 both copies of the app: `use_action!(Api.post_move({}))` is an `Action(Move, Str)`.
 
+### `Action.on_submit!` (D-266)
+
+`on_submit!` is Solid Router 2.0's `onSubmit`: a function given what is sent, run as each submission
+of the action is, whoever sends it (`send!`, a form the engine sends, `retry!`, `resend!`). It is
+where optimistic values are written:
+
+```roc
+moves = use_action!(Api.post_move({})).on_submit!(|move| set_cards!(|cards| moved(cards, move)))
+```
+
+- It runs as a handler, before the submission is in the endpoint's list: `clear!` in it forgets the
+  one before. A submission whose fields the endpoint can't read doesn't call it.
+- Its optimistic writes are held by a **transition** of that submission's own, so each of two sent by
+  one handler takes back its own. One that waits for a read and is run again once its submission is
+  answered writes no guess.
+- It belongs to the component that called it (`Host.on_submit!`, the engine's `submit_hooks`), and
+  goes with it. Every one for the endpoint's URL runs, in the order made. On the server, none.
+
 ### `create_optimistic!` (D-054)
 
 `create_optimistic!` is Solid 2.0's `createOptimistic`: a signal whose value is a memo's
-(`|| board.read!()`) until a handler writes it.
+(`|| board.read!()`) until it is written, in an `on_submit!` or another handler.
 
-- The write is held by a **transition** the engine opens as the handler's writes apply. The
-  transition stays open for the rest of that task, so submissions sent meanwhile join it (the
+- In an `on_submit!`, the write is held by its submission's transition (above). In another handler,
+  by one the engine opens as the handler's writes apply, which stays open for the rest of that task, so submissions sent meanwhile join it (the
   handler's actions, and the form its `submit` sends).
 - When they are all done (a result after its reads are read again; a refusal at once), the
-  transition's writes are undone in that same flush. The server's data takes the value's place with
+  transition's writes are undone in that same flush. A submission forgotten on its way (`forget!`)
+  still holds them until it is answered. The server's data takes the value's place with
   no frame of the old. With no submission sent, the write is undone at once.
 - Writes from several handlers held at once are one guess (D-171), as Solid 2.0 entangles writes to
   one value (its RULES-DERIVED's D-33): the latest shows until the last of their transitions ends,
   then the server's. So a later write, which may have been made from an earlier one, never gives
   way to the earlier one alone, and a refusal among them shows once they are all done.
 
-Use `create_optimistic!` for a value a handler knows (a name, a count). For a list that several
+Use `create_optimistic!` for one value (a name, a count). For a list that several
 submissions change at once, each applied to the server's latest data and each going on its own,
 use `create_optimistic_store!` (below).
 
@@ -1065,17 +1084,16 @@ server's data, `|| board.read!()`), with each write a guess of its own.
 
 ```roc
 (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
-on_drop! = |day| {
-    set_cards!(|cards| cards.map(|c| if (c.id == dragged!()) { ..c, day } else c))
-    move!({ card: dragged!(), day })
-}
+moves = use_action!(Api.post_move({})).on_submit!(|move|
+    set_cards!(|cards| cards.map(|c| if (c.id == move.card) { ..c, day: move.day } else c))
+)
 ```
 
 - A write is a function from the value to what it will be once the server has the change. Solid's
   store setter is given a draft to change; Roc changes nothing in place, so the function answers the
   new value. An insert and a delete are writes like any other.
-- Each guess is held by the transition its handler's writes open, as `create_optimistic!`'s write
-  is, and goes when that transition ends: once its submissions are done and the page's reads are
+- Each guess is held by its submission's transition (or its handler's), as `create_optimistic!`'s
+  write is, and goes when that transition ends: once its submissions are done and the page's reads are
   in, or at once on a refusal. The store's other guesses stay. They aren't entangled, as one
   optimistic value's writes are (Solid 2.0 entangles a store's writes to one row, its RULES-DERIVED's
   D-33): a guess is a function, applied again to what is there, so none is a value the others
@@ -1093,9 +1111,8 @@ on_drop! = |day| {
 
 The D-030 memo over `pending_inputs!` (Solid Router's submissions' `input`) does what the store
 does from what the submissions sent. The examples show a change ahead of the server with the store,
-each guess written in the handler that sends it. They read the submissions (`pending_inputs!`,
-`all!`) where what is on its way shows as such: a form the runtime sends itself has no handler to
-guess in (examples/tasks' add form, its `LiveForm` emptied once it is in), and a row the server
+each guess written as it is sent (`on_submit!`). They read the submissions (`pending_inputs!`,
+`all!`) where what is on its way shows as such: a row the server
 hasn't given an id yet shows dimmed (examples/board's new cards and checklist lines).
 
 ### The flash

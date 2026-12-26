@@ -862,6 +862,23 @@ pub extern "C" fn roc_action(url: RocStr) {
     engine::action(taken(url))
 }
 
+/// `Action.on_submit!` (D-266): on the server nothing is sent, so its box is let go of.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_on_submit(url: RocStr, hook: Callable) {
+    roc::hosted(|| {
+        let url = taken(url);
+        if serving() {
+            let_go(hook, false);
+            return Ok(());
+        }
+        if let Err(hook) = engine::on_submit(url, handed(hook)) {
+            roc::release(hook);
+            return Err(failed("Action.on_submit! is called in a component or a computation, which its function goes with: in a handler or an effect's apply, nothing would own it".into()));
+        }
+        Ok(())
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_submission(url: RocStr) -> RocStr {
     let _host = roc::entered();

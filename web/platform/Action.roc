@@ -60,6 +60,40 @@ Action(arg, result) :: { at : Str, form : List({ name : Str, value : Str }) -> T
 		post!(arg)
 	}
 
+	## Runs `hook!` as each submission is sent, given what it sends (Solid Router's `onSubmit`): where
+	## a page writes what it shows ahead of the server, in an optimistic value
+	## (`create_optimistic!`, `create_optimistic_store!`). Answers the action, so it is said where the
+	## action is made:
+	##
+	##     (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
+	##     moves = use_action!(Api.post_move({})).on_submit!(|move| set_cards!(|cards| moved(cards, move)))
+	##
+	## What it writes there is held until that submission is done, and goes with it: another on its way
+	## holds its own. It runs whatever sends it: `send!`, `retry!` and `resend!`, and a form the runtime
+	## sends, which needs no `on:submit` to show its change at once.
+	##
+	## It runs as a handler, before the submission is among the action's: `error!`, `all!` and the rest
+	## are those before it (so `clear!()` in it forgets the last one's refusal). A form whose fields the
+	## endpoint can't read as its arg doesn't call it: the endpoint refuses that one. Call it while a
+	## component is made; it goes with the component. Several run in the order they were made, those of
+	## other components with the endpoint's action too. On the server nothing is sent, and it does nothing.
+	on_submit! : Action(arg, result), (arg => {}) => Action(arg, result) where [arg.Json.Parseable([InvalidJson(Str)])]
+	on_submit! = |action, hook!| {
+		run! = || {
+			match Submitted.entry(Host.event_value!({})) {
+				Ok(sent) =>
+					match parse_input(action.form, sent.input, sent.json) {
+						Ok(arg) => hook!(arg)
+						Err(NoInput) => {}
+					}
+				Err(_) => {}
+			}
+			""
+		}
+		Host.on_submit!(Action.url(action), Box.box(run!))
+		action
+	}
+
 	## Whether any is on its way: sent, and not yet answered (or answered, and the page's reads being
 	## read again).
 	pending! : Action(arg, result) => Bool
@@ -174,8 +208,8 @@ Action(arg, result) :: { at : Str, form : List({ name : Str, value : Str }) -> T
 
 	## What those on their way sent, oldest first, as the endpoint reads it: what an optimistic value
 	## derived from them applies to the server's. None on the server. The guesses can be written
-	## instead in the handler that sends them, as Solid 2.0 writes them: `create_optimistic_store!`,
-	## each its own, or `create_optimistic!` for one value the handler knows.
+	## instead as each is sent (`on_submit!`), as Solid 2.0 writes them: `create_optimistic_store!`,
+	## each its own, or `create_optimistic!` for one value.
 	pending_inputs! : Action(arg, result) => List(arg) where [arg.Json.Parseable([InvalidJson(Str)])]
 	pending_inputs! = |action|
 		match listed!(Action.url(action)) {

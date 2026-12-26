@@ -256,15 +256,17 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   `emptied!()` says so; `field!` is "" after a success that emptied it and what was typed after a
   refusal, so `value={adds.field!("name")}` puts it back. A `LiveForm` starts afresh with
   its emptied form by itself.
-- To show a change before the server answers, write it in the handler that sends it. Not in a
-  signal, which keeps what is written: an optimistic value is the server's, and a write covers it
-  only until what the same handler sent is done (with nothing sent, it is undone at once):
-  `create_optimistic!` for one value the handler knows, and `create_optimistic_store!` for a list
+- To show a change before the server answers, write it in the action's `on_submit!`, which runs with
+  what is sent each time it is: by `send!`, by a form the runtime sends (no `on:submit` needed), or
+  by `retry!`. Write it not in a
+  signal, which keeps what is written, but in an optimistic value: it is the server's, and a write
+  covers it only until that submission is done. (Written in another handler, it lasts until
+  everything that handler sent is done; with nothing sent, it is undone at once.)
+  `create_optimistic!` for one value, and `create_optimistic_store!` for a list
   several submissions change at once, each write a function that is its own guess
   (`set_cards!(|cards| cards.map(|c| if (c.id == id) { ..c, day } else c))`), undone on its own when
   its submission is refused. Write what a row becomes, not a step, and add a row only if it isn't
-  there. A plain form shows its change the same way: its `on:submit` (or its button's
-  `on:click.prevent`) writes the guess and sends it (`send!`); without JavaScript it posts. A new
+  there. A new
   row gets a key in the handler (`Uuid.v4(Random.bytes!(16))`, packages/crypto), sent with it and
   kept by the endpoint, and the list's rows are keyed by it, so the server's row is the guessed one.
   A form with a `LiveForm` stays `LiveForm.of!(form, endpoint)`; its handler parses
@@ -272,15 +274,12 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 
   ```roc
   (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
-  moves = use_action!(Api.post_move({}))
-  move! = |move| {
+  moves = use_action!(Api.post_move({})).on_submit!(|move|
       set_cards!(|cards| cards.map(|c| if (c.id == move.card) { ..c, day: move.day } else c))
-      moves.send!(move)
-  }
+  )
   ```
-- To show what is on its way as such (a count of what is waiting), or for a form the runtime sends
-  itself, which has no handler to guess in, read the action's `pending_inputs!()`:
-  what those still on their way sent.
+- To show what is on its way as such (a count of what is waiting), read the action's
+  `pending_inputs!()`: what those still on their way sent.
 
 ## Navigation
 

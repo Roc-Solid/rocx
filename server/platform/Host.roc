@@ -600,6 +600,9 @@ Host := [].{
 
 	## The runtime's form submissions are the browser's: none on the server.
 	action! : Str => {}
+
+	## An `Action.on_submit!` function: on the server nothing is sent, so it is let go of.
+	on_submit! : Str, Box(() => Str) => {}
 	submission! : Str => Str
 	submission_clear! : Str => {}
 	submissions! : Str => Str

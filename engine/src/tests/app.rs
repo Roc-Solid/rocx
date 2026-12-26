@@ -586,6 +586,29 @@ impl<T: Clone + PartialEq + 'static> Signal<T> {
     }
 }
 
+/// `create_optimistic!`'s value over `source`: a signal of what a handler wrote, `None` while
+/// nothing is held.
+#[derive(Clone, Copy)]
+pub struct Optimistic {
+    id: u64,
+    source: Signal<u64>,
+}
+
+impl Optimistic {
+    pub fn new(source: Signal<u64>) -> Optimistic {
+        Optimistic { id: hosted::roc_signal_new(value_box(None::<u64>)), source }
+    }
+
+    pub fn get(self) -> u64 {
+        let held: Option<u64> = unboxed(hosted::roc_signal_get(self.id));
+        held.unwrap_or_else(|| self.source.get())
+    }
+
+    pub fn set(self, next: u64) {
+        hosted::roc_optimistic_set(self.id, value_box(Some(next)));
+    }
+}
+
 /// `create_memo!`'s accessor, by the memo's id.
 pub struct Memo<T> {
     id: u64,
@@ -722,6 +745,21 @@ pub fn action(url: &str) {
     hosted::roc_action(roc::given(url));
 }
 
+/// `Action.on_submit!` (`Host.on_submit!`): `hook` given the input each submission to `url` sends.
+pub fn on_submit(url: &str, hook: impl Fn(String) + 'static) {
+    let run = move || {
+        let sent = json::parse(&roc::taken(hosted::roc_event_value()));
+        let input = sent.as_ref().and_then(|sent| sent.get("input")).and_then(json::Value::as_str);
+        handled(|| hook(input.unwrap_or_default().to_string()))
+    };
+    hosted::roc_on_submit(roc::given(url), run_box(run));
+}
+
+/// `Action.retry!`, a handler's (`Host.submission_retry!`, the latest).
+pub fn submission_retry(url: &str) {
+    hosted::roc_submission_retry(roc::given(url), 0);
+}
+
 /// An action's `send!`, a handler's (`Host.submit!`): a POST of `body` to `url`, sent
 /// as `content_type` says, the arg's JSON `input`.
 pub fn submit(url: &str, content_type: &str, body: &str, input: &str) {
@@ -732,6 +770,22 @@ pub fn submit(url: &str, content_type: &str, body: &str, input: &str) {
         roc::given(body),
         roc::given(input),
     );
+}
+
+/// `Action.forget!`, a handler's (`Host.submission_drop!`): the endpoint's submission `id`.
+pub fn submission_drop(url: &str, id: u64) {
+    hosted::roc_submission_drop(roc::given(url), id);
+}
+
+/// The ids of an action's submissions, as `all!` lists them.
+pub fn submission_ids(url: &str) -> Vec<u64> {
+    let listed = json::parse(&roc::taken(hosted::roc_submissions(roc::given(url))));
+    let list =
+        listed.as_ref().and_then(|listed| listed.get("list")).and_then(json::Value::as_array);
+    list.into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("id").and_then(json::Value::as_u64))
+        .collect()
 }
 
 /// `Action.clear!`, a handler's (`Host.submission_clear!`).

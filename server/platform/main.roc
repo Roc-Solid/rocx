@@ -236,6 +236,7 @@ platform ""
 		"roc_memo_last": Host.memo_last!,
 		"roc_memo_new": Host.memo_new!,
 		"roc_navigate": Host.navigate!,
+		"roc_on_submit": Host.on_submit!,
 		"roc_optimistic_set": Host.optimistic_set!,
 		"roc_own_writes": Host.own_writes!,
 		"roc_page": Host.page!,

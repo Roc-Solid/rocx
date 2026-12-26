@@ -18489,7 +18489,8 @@ tried with Xcode**, nor on a phone in the hand.
 
 ## D-264 One `use_action!` for an endpoint a page changes things with (`Action`)
 
-**Status.** Current (2026-12-26).
+**Status.** Changed by D-266 (2026-12-26: `on_submit!`, which it left open, writes a guess for each
+submission).
 
 **Context.** A page used an endpoint that changes something through three calls: `use_submission!`
 (the latest submission, for a form), `use_submissions!` (each of them, for a list) and `use_action!` (a
@@ -18541,8 +18542,57 @@ hand, as one of the two values goes.
 **Costs.** `use_action!` in Solid Router is a function. Here it is a value with `send!`, which Solid's
 readers must learn; the docs site's table of Solid's names says so.
 
-**Open.** `create_optimistic!` stays beside `create_optimistic_store!`, as Solid 2.0 has both. An
-`on_submit` on the action, as Router 2.0's, waits for the maintainer (TODO.md): a guess written in a
-handler is held by whatever that handler sends, which the code doesn't show.
+`create_optimistic!` stays beside `create_optimistic_store!`, as Solid 2.0 has both.
 
 **Reversible.** Yes: `Action` is Roc over the same hosted functions.
+
+## D-266 `Action.on_submit!`: a guess is written where the action is made, for each submission
+
+**Status.** Current (2026-12-26).
+
+**Context.** It finishes D-264, and changes where D-181's guesses are written. An optimistic write was made in the handler that sends the change, and held until
+everything that handler sent was done. Nothing in the code said so: beside `set_name!(…)` and
+`saving.send!(…)`, a reader asks how the first knows it waits for the second. It had limits too. Two
+changes sent by one handler held each other's guesses; `retry!` sent again and guessed nothing; and a
+form the runtime sends has no handler, so a form that wanted a guess took its own submit over.
+
+**Options.**
+
+1. As it is, explained better.
+2. Naming the action in the write (`set_name!(name, saving)`): each write says it, in every handler.
+3. Solid Router 2.0's `onSubmit`: a function on the action, given what is sent.
+   As Roc alone, `send!` would call it, and a form or a retry wouldn't.
+   In the engine, each submission calls it, whoever sent it.
+
+**Decision.** 3, in the engine, chosen by the maintainer.
+
+```roc
+(tasks!, set_tasks!) = create_optimistic_store!(|| sheet!().tasks)
+toggles = use_action!(Api.post_tasks_toggle({})).on_submit!(|toggle| set_tasks!(|tasks| Tasks.toggled(tasks, toggle)))
+```
+
+- **It runs as a handler as each submission is sent**, given the arg as the endpoint reads it: a
+  `send!`'s, a form's fields, one sent again. Fields that aren't the arg don't call it, as the
+  endpoint will refuse them.
+- **Its optimistic writes belong to that submission alone**, in a transition of its own, and go when
+  it is answered. If it waits for a read and the answer comes first, it guesses nothing.
+- **It runs before the submission is listed**, so `clear!()` in it forgets the one before, which
+  Router 2.0's README does with its settled records.
+- **It is owned by what calls it**, as `use_before_leave!`'s listener is, and is refused in a handler.
+  Every one registered for the endpoint's URL runs, as Solid Router's do.
+- **It has a `!`** and answers the action, so it chains where the action is made. Solid's has no such
+  mark; in Roc, registering is an effect.
+- **A write in another handler still works**, held as before (D-054): Solid 2.0's core has that too.
+  The examples, the site and the guide write guesses in `on_submit!`.
+
+Remove forms in examples/plate and the reactions of examples/journal are plain forms again, with no
+handler of their own.
+
+**Found on the way.** Forgetting a submission still on its way (`forget!`, `clear!`) lost its hold on
+its transition, so its guess stayed on the page for good. The hold is now kept by the submission's id
+until it is answered.
+
+**Costs.** One hosted function (`Host.on_submit!`). `onSettled` isn't taken over: `result!` and
+`refused!` in an effect say the same.
+
+**Reversible.** Yes: guesses can be written in handlers again.

@@ -234,6 +234,13 @@ Host := [].{
 	## what is running now is there. On the server, nothing.
 	action! : Str => {}
 
+	## An `Action.on_submit!` function, owned by the component or computation running (it stops when
+	## that goes): run as a handler as each submission to this URL is sent (a form's, `submit!`'s, one
+	## sent again), before it is listed, `event_value!` the submission as `submission!` gives it. Its
+	## optimistic writes are held until that submission is done. Anywhere else, it fails; on the
+	## server, let go of.
+	on_submit! : Str, Box(() => Str) => {}
+
 	## The latest submission the runtime sent to this URL (tracked), as JSON
 	## (`{"state":"Pending"|"Done"|"Cleared","input":…,"status":…,"body":…}`, its state the tag's
 	## name: `Submitted.State`), or "" with none: always "" on the server.
@@ -278,8 +285,8 @@ Host := [].{
 	submission_retry! : Str, U64 => {}
 
 	## `create_optimistic!`'s write, in a handler: shown once the handler is done, and held until
-	## the submissions the handler sent (or the form its submit event sends) are done; with none,
-	## undone at once.
+	## the submissions the handler sent (or the form its submit event sends) are done, or in an
+	## `on_submit!` function until the submission it runs for is; with none, undone at once.
 	optimistic_set! : Kept(a), Box(() -> a) => {}
 
 	## `create_optimistic_store!`'s write, in a handler: a guess (the store's function), shown once

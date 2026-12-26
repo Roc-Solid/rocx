@@ -24,8 +24,8 @@ import ../../../../Ui/Shared
 ## A board: its columns of cards, which everyone on it moves, and sees moved, as it happens.
 ##
 ## - The board is the server's (`GET /api/b/<board>`, read as the page renders and carried in it), in
-##   an optimistic store (`create_optimistic_store!`, D-181): a move is a guess of its own, written in
-##   the handler that sends it, so a card dropped in another column shows there at once, and stays
+##   an optimistic store (`create_optimistic_store!`, D-181): a move is a guess of its own, written as
+##   it is sent (`on_submit!`), so a card dropped in another column shows there at once, and stays
 ##   there while the server takes it and the board is read again. Each guess goes with its own move:
 ##   one refused goes back at once while the others on their way stay, and what others change
 ##   meanwhile (heard on the channel, read again) shows under the guesses. A new card shows dimmed at
@@ -47,16 +47,13 @@ meta = { title: "Board" }
 view! = |{ params }| {
 	board = params.board
 	read = Api.get_b_board({ board: board })
-	moves = use_action!(Api.post_b_board_move({ board: board }))
 	adds = use_action!(Api.post_b_board_cards({ board: board }))
 	# The board as it shows: the server's, each move on its way a guess of its own over it (D-181).
 	(board!, set_board!) = create_optimistic_store!(|| read.read!())
-	# A move, from a drop, a card's form or its keys: shown at once (`Board.moved` says where the card
-	# ends up, so applying it to a board read again that has it already changes nothing), and sent.
-	move! = |move| {
-		set_board!(|data| Board.moved(data, move))
-		moves.send!(move)
-	}
+	# A move, from a drop, a card's form or its keys: sent, and shown at once (`Board.moved` says where
+	# the card ends up, so applying it to a board read again that has it already changes nothing).
+	moves = use_action!(Api.post_b_board_move({ board: board })).on_submit!(|move| set_board!(|data| Board.moved(data, move)))
+	move! = |move| moves.send!(move)
 	(dragging!, set_dragging!) = create_signal!("")
 	(over!, set_over!) = create_signal!(Shared.nowhere)
 	search = use_search_params!()

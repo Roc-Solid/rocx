@@ -399,7 +399,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-236 A link to the page on screen does nothing
 - D-238 Navigation: entries for a hash, a hash's element that comes later, and loops
 - D-249 A checked endpoint's typed arg goes as its form's fields; `use_action!` binds a form; a new task is a guess (changed by D-264)
-- D-264 One `use_action!` for an endpoint a page changes things with (`Action`)
+- D-264 One `use_action!` for an endpoint a page changes things with (`Action`) (changed by D-266)
+- D-266 `Action.on_submit!`: a guess is written where the action is made, for each submission
 
 ### Routes, endpoints and middleware
 

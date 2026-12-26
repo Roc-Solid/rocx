@@ -128,9 +128,6 @@ Editor := [].{
 		at = { board: board, card: Board.card_number(id) }
 		# Each change, sent without waiting, and every one of them on its way, each typed by its
 		# endpoint's contract (Generated/Api).
-		saves = use_action!(Api.post_b_board_cards_card(at))
-		labels = use_action!(Api.post_b_board_cards_card_labels(at))
-		ticks = use_action!(Api.post_b_board_cards_card_checklist_tick(at))
 		additions = use_action!(Api.post_b_board_cards_card_checklist(at))
 		deletions = use_action!(Api.post_b_board_cards_card_checklist_delete(at))
 		archiving = use_action!(Api.post_b_board_cards_card_archive(at))
@@ -138,22 +135,13 @@ Editor := [].{
 		lease = Api.post_b_board_cards_card_lease(at)
 
 		# The card as it shows: the server's, each change on its way a guess of its own over it
-		# (D-181), written in the handler that sends it. Each says what the card becomes (its fields,
+		# (D-181), written as it is sent (`on_submit!`). Each says what the card becomes (its fields,
 		# a label on or off, a line ticked or not), so applying it to a card read again that has it
 		# already changes nothing.
 		(card!, set_card!) = create_optimistic_store!(|| found!())
-		save! = |fields| {
-			set_card!(|shown| Board.saved(shown, fields))
-			saves.send!(fields)
-		}
-		set_label! = |set| {
-			set_card!(|shown| Board.labelled(shown, set))
-			labels.send!(set)
-		}
-		tick! = |tick| {
-			set_card!(|shown| Board.ticked(shown, tick))
-			ticks.send!(tick)
-		}
+		saves = use_action!(Api.post_b_board_cards_card(at)).on_submit!(|fields| set_card!(|shown| Board.saved(shown, fields)))
+		labels = use_action!(Api.post_b_board_cards_card_labels(at)).on_submit!(|set| set_card!(|shown| Board.labelled(shown, set)))
+		ticks = use_action!(Api.post_b_board_cards_card_checklist_tick(at)).on_submit!(|tick| set_card!(|shown| Board.ticked(shown, tick)))
 
 		# Who else is editing it (`""`: no one, or you).
 		editor! = || {
@@ -214,7 +202,7 @@ Editor := [].{
 			match Board.fields_of(fields!()) {
 				Err(why) => set_problem!(why)
 				Ok(fields) => {
-					save!(fields)
+					saves.send!(fields)
 					set_problem!("")
 					set_title!(Err(Clean))
 					set_description!(Err(Clean))
@@ -296,7 +284,7 @@ Editor := [].{
 					<ul>
 						{...Board.labels.map(|label|
 							<li key={label.key}>
-								<form method="post" action={labels.url()} on:submit={|| set_label!({ label: label.key, on: !card!().labels.contains(label.key) })}>
+								<form method="post" action={labels.url()} on:submit={|| labels.send!({ label: label.key, on: !card!().labels.contains(label.key) })}>
 									<input type="hidden" name="label" value={label.key} />
 									<input type="hidden" name="on" value={if (card!().labels.contains(label.key)) "false" else "true"} />
 									<button type="submit" class="label-toggle" data-label={label.key} aria-pressed={if (card!().labels.contains(label.key)) "true" else "false"}>{label.name}</button>
@@ -313,7 +301,7 @@ Editor := [].{
 					<ul>
 						{...card!().checklist.map(|item|
 							<li key={item.id} class:done={item.done}>
-								<form method="post" action={ticks.url()} on:submit={|| tick!({ item: item.id, done: !item.done })}>
+								<form method="post" action={ticks.url()} on:submit={|| ticks.send!({ item: item.id, done: !item.done })}>
 									<input type="hidden" name="item" value={item.id} />
 									<input type="hidden" name="done" value={if (item.done) "false" else "true"} />
 									<button type="submit" class="tick" role="checkbox" aria-checked={if (item.done) "true" else "false"}>

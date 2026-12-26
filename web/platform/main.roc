@@ -69,6 +69,7 @@ platform ""
 		"roc_navigate": Host.navigate!,
 		"roc_now_millis": Host.now_millis!,
 		"roc_now_nanos": Host.now_nanos!,
+		"roc_on_submit": Host.on_submit!,
 		"roc_optimistic_set": Host.optimistic_set!,
 		"roc_own_writes": Host.own_writes!,
 		"roc_page": Host.page!,

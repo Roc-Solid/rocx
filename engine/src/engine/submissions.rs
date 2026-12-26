@@ -1,7 +1,8 @@
 //! Submissions (D-054, D-095, D-117 to D-124, D-138): an endpoint's actions and the forms the engine
 //! sends, their answers and redirects, and the page's reads read again after them (`revalidate`);
 //! optimistic values (`create_optimistic!`, D-054) and optimistic stores' guesses
-//! (`create_optimistic_store!`, D-181), held by their transition until its submissions are done. A
+//! (`create_optimistic_store!`, D-181), held by their transition until its submissions are done; what
+//! runs as a submission is sent (`on_submit!`, D-266), whose guesses that submission alone holds. A
 //! part of the engine (a module of engine.rs): it reads and writes the
 //! engine's state as engine.rs does.
 
@@ -97,7 +98,6 @@ pub fn submission(url: String, all: bool) -> String {
                     body: String::new(),
                     emptied: false,
                     sent: Sent::default(),
-                    transition: None,
                     plain: false,
                     form: None,
                     navigations: 0,
@@ -541,74 +541,120 @@ fn send_submission(
         headers,
         body: if method == "GET" || method == "HEAD" { String::new() } else { body.to_string() },
     };
+    let entry = with(|engine| Submission {
+        id: engine.id(),
+        state: SubmissionState::Pending,
+        input: input.to_string(),
+        json,
+        status: 0,
+        body: String::new(),
+        sent,
+        plain,
+        form,
+        emptied: false,
+        navigations: engine.nav.navigations,
+    });
+    guess(key, &entry);
     with(|engine| {
-        let entry = engine.id();
-        let transition = engine.join_transition();
-        let navigations = engine.nav.navigations;
+        let (id, sent) = (entry.id, entry.sent.clone());
         let source = engine.submissions.entry(key.to_string()).or_default();
-        source.list.push(Submission {
-            id: entry,
-            state: SubmissionState::Pending,
-            input: input.to_string(),
-            json,
-            status: 0,
-            body: String::new(),
-            sent: sent.clone(),
-            transition,
-            plain,
-            form,
-            emptied: false,
-            navigations,
-        });
+        source.list.push(entry);
         source.cleared = false;
         engine.submissions_changed(key);
-        engine.send(key, entry, sent);
+        engine.send(key, id, sent);
     });
 }
 
 /// Sends a submission again (`retry!`, D-054), by its id (0: the latest), with what it sent:
-/// pending again, its answer to come. One on its way, or forgotten, isn't.
+/// pending again, its answer to come. One on its way, or forgotten, isn't. It is out of its list
+/// while its hooks run (`guess`), so they see the list as a new submission's do, and one that
+/// clears what came before (`clear!`) doesn't clear it.
 pub(super) fn retry_submission(key: &str, id: u64) {
-    with(|engine| {
-        let transition = engine.transition;
-        let Some(source) = engine.submissions.get_mut(key) else { return };
-        let cleared = source.cleared;
-        let entry = if id == 0 {
-            if cleared { None } else { source.list.last_mut() }
+    let found = with(|engine| {
+        let navigations = engine.nav.navigations;
+        let source = engine.submissions.get_mut(key)?;
+        let at = if id == 0 {
+            if source.cleared {
+                return None;
+            }
+            source.list.len().checked_sub(1)?
         } else {
-            source.list.iter_mut().find(|entry| entry.id == id)
+            source.list.iter().position(|entry| entry.id == id)?
         };
-        let Some(entry) = entry else { return };
-        if entry.state == SubmissionState::Pending {
-            return;
+        if source.list[at].state == SubmissionState::Pending {
+            return None;
         }
+        let mut entry = source.list.remove(at);
         entry.state = SubmissionState::Pending;
         entry.status = 0;
         entry.body.clear();
         entry.emptied = false;
-        let (entry, sent) = (entry.id, entry.sent.clone());
-        let navigations = engine.nav.navigations;
-        if let Some(found) = engine
-            .submissions
-            .get_mut(key)
-            .and_then(|source| source.list.iter_mut().find(|each| each.id == entry))
-        {
-            found.navigations = navigations;
-        }
-        // Sent again inside a transition (an optimistic write in the same handler): it joins it.
-        if transition.is_some() {
-            let joined = engine.join_transition();
-            if let Some(found) = engine
-                .submissions
-                .get_mut(key)
-                .and_then(|source| source.list.iter_mut().find(|each| each.id == entry))
-            {
-                found.transition = joined;
-            }
-        }
-        engine.submissions_changed(key);
-        engine.send(key, entry, sent);
+        entry.navigations = navigations;
+        Some((entry, source.cleared))
     });
+    let Some((entry, cleared)) = found else { return };
+    guess(key, &entry);
+    with(|engine| {
+        let (id, sent) = (entry.id, entry.sent.clone());
+        let source = engine.submissions.entry(key.to_string()).or_default();
+        let at = source.list.partition_point(|each| each.id < id);
+        source.list.insert(at, entry);
+        source.cleared = cleared;
+        engine.submissions_changed(key);
+        engine.send(key, id, sent);
+    });
+}
+
+/// `Action.on_submit!` (D-266): `runner` runs, as a handler, as each submission to `url` is sent,
+/// while what called it is there. Outside a component or a computation nothing would own it.
+pub fn on_submit(url: String, runner: Callable) -> Result<(), Callable> {
+    with(|engine| {
+        engine.touch(false);
+        let Some(Current::Comp(owner)) = engine.current else { return Err(runner) };
+        if engine.comps.get(&owner).is_none_or(|comp| comp.making.is_none()) {
+            return Err(runner);
+        }
+        let hook = Hook {
+            id: engine.id(),
+            url,
+            runner: engine.keep(runner),
+            scope: engine.current_scope(),
+            owner,
+        };
+        let id = hook.id;
+        engine.submit_hooks.push(hook);
+        let _ = engine.push_cleanup(Cleanup::Hook(id));
+        Ok(())
+    })
+}
+
+/// A submission about to be sent: it joins the open transition of the handler that sends it, if
+/// any, and its endpoint's hooks (`on_submit`) run, given it as the latest submission is given
+/// (`submission_json`), their optimistic writes held by a transition of its own. Whoever sent it (a
+/// handler, a form, `retry!`), those writes show at once and go as it is answered.
+fn guess(key: &str, entry: &Submission) {
+    let (hooks, own) = with(|engine| {
+        let hooks: Vec<(u64, Scope, u64)> = engine
+            .submit_hooks
+            .iter()
+            .filter(|hook| hook.url == key)
+            .map(|hook| (hook.runner, hook.scope.clone(), hook.owner))
+            .collect();
+        let own = (!hooks.is_empty()).then(|| {
+            let own = engine.id();
+            let open = Transition { pending: 1, sent: true, ..Default::default() };
+            engine.transitions.insert(own, open);
+            own
+        });
+        let holds: Vec<u64> = engine.join_transition().into_iter().chain(own).collect();
+        if !holds.is_empty() {
+            engine.holds.insert(entry.id, holds);
+        }
+        (hooks, own)
+    });
+    for (runner, scope, owner) in hooks {
+        handle_held(runner, submission_json(entry, false), scope, Some(owner), own);
+    }
 }
 
 pub(super) fn submission_done(key: &str, id: u64, status: u16, body: String) {
@@ -619,21 +665,30 @@ pub(super) fn submission_done(key: &str, id: u64, status: u16, body: String) {
 /// reads it hears both at once.
 fn submission_ended(key: &str, id: u64, status: u16, body: String, emptied: bool) {
     let ended = with(|engine| {
-        let source = engine.submissions.get_mut(key)?;
-        let entry = source.list.iter_mut().find(|entry| entry.id == id)?;
-        entry.state = SubmissionState::Done;
-        entry.status = status;
-        entry.body = body;
-        entry.emptied = emptied;
-        let transition = entry.transition.take();
-        engine.submissions_changed(key);
-        // The last of its transition's submissions: its optimistic writes are undone.
-        let transition = transition?;
-        let open = engine.transitions.get_mut(&transition)?;
-        open.pending = open.pending.saturating_sub(1);
-        (open.pending == 0 && engine.transition != Some(transition)).then_some(transition)
+        if let Some(entry) = engine
+            .submissions
+            .get_mut(key)
+            .and_then(|source| source.list.iter_mut().find(|entry| entry.id == id))
+        {
+            entry.state = SubmissionState::Done;
+            entry.status = status;
+            entry.body = body;
+            entry.emptied = emptied;
+            engine.submissions_changed(key);
+        }
+        // Forgotten or not, it is answered: the last of a transition's submissions undoes its
+        // optimistic writes.
+        let mut ended = Vec::new();
+        for transition in engine.holds.remove(&id).unwrap_or_default() {
+            let Some(open) = engine.transitions.get_mut(&transition) else { continue };
+            open.pending = open.pending.saturating_sub(1);
+            if open.pending == 0 && engine.transition != Some(transition) {
+                ended.push(transition);
+            }
+        }
+        ended
     });
-    if let Some(transition) = ended {
+    for transition in ended {
         end_transition(transition);
     }
 }
@@ -994,7 +1049,6 @@ mod tests {
             status: 200,
             body: String::new(),
             sent: Sent::default(),
-            transition: None,
             plain: false,
             form: None,
             emptied: false,

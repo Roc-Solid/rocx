@@ -39,42 +39,27 @@ view! = |{ params, .. }| {
 Board := [].{
 	view! : { list : I64, sheet! : () => Tasks.Sheet, stale! : () => Bool, reload! : () => {}, filter! : () => Tasks.Filter } => Html
 	view! = |{ list, sheet!, stale!, reload!, filter! }| {
-		# Every change this page sends, each to its endpoint, and each typed by its endpoint's
-		# contract (Generated/Api): what it sends, what it answers. A row's forms, and the add form,
-		# post to these without JavaScript; with it, their handlers send them as actions, and the
-		# page reads their submissions here (on their way, refused).
-		adds = use_action!(Api.post_lists_id({ id: list }))
-		toggles = use_action!(Api.post_tasks_toggle({}))
-		moves = use_action!(Api.post_tasks_move({}))
-		removes = use_action!(Api.post_tasks_delete({}))
 		# The task being dragged, and the one it is over: 0 for none (no task's id).
 		(dragging!, set_dragging!) = create_signal!(0.I64)
 		(over!, set_over!) = create_signal!(0.I64)
 
 		# The server's tasks, each add, toggle, move and delete on its way a guess of its own over them
-		# (D-181), written in the handler that sends it: it shows at once, and gives way to the
+		# (D-181), written as it is sent (`on_submit!`): it shows at once, and gives way to the
 		# server's list once that has been read again; one refused goes at once, the others staying.
 		# Each says where things end up (`Tasks.Toggle`; a new task by the key the browser gave it),
 		# so applied again to a list read after the server has it, it changes nothing. A task added
 		# is a row keyed by that key (`TaskRow`), so the server's, once read, is the very row guessed,
 		# not one fading in anew.
 		(tasks!, set_tasks!) = create_optimistic_store!(|| sheet!().tasks)
-		add! = |adding| {
-			set_tasks!(|tasks| Tasks.added(tasks, adding))
-			adds.send!(adding)
-		}
-		toggle! = |toggle| {
-			set_tasks!(|tasks| Tasks.toggled(tasks, toggle))
-			toggles.send!(toggle)
-		}
-		move! = |move| {
-			set_tasks!(|tasks| Tasks.moved(tasks, move))
-			moves.send!(move)
-		}
-		remove! = |gone| {
-			set_tasks!(|tasks| Tasks.removed(tasks, gone))
-			removes.send!(gone)
-		}
+
+		# Every change this page sends, each to its endpoint, and each typed by its endpoint's
+		# contract (Generated/Api): what it sends, what it answers. A row's forms, and the add form,
+		# post to these without JavaScript; with it, their handlers send them as actions, and the
+		# page reads their submissions here (on their way, refused).
+		adds = use_action!(Api.post_lists_id({ id: list })).on_submit!(|adding| set_tasks!(|tasks| Tasks.added(tasks, adding)))
+		toggles = use_action!(Api.post_tasks_toggle({})).on_submit!(|toggle| set_tasks!(|tasks| Tasks.toggled(tasks, toggle)))
+		moves = use_action!(Api.post_tasks_move({})).on_submit!(|move| set_tasks!(|tasks| Tasks.moved(tasks, move)))
+		removes = use_action!(Api.post_tasks_delete({})).on_submit!(|gone| set_tasks!(|tasks| Tasks.removed(tasks, gone)))
 		shown! = create_memo!(|| Tasks.visible(tasks!(), filter!(), sheet!().me))
 		counts! = || {
 			all = tasks!()
@@ -115,9 +100,9 @@ Board := [].{
 			toggle: toggles.url(),
 			move: moves.url(),
 			remove: removes.url(),
-			toggle!,
-			move!,
-			remove!,
+			toggle!: |toggle| toggles.send!(toggle),
+			move!: |move| moves.send!(move),
+			remove!: |gone| removes.send!(gone),
 			dragging!,
 			set_dragging!,
 			over!,
@@ -145,7 +130,7 @@ Board := [].{
 				{...shown!().map(|task| <TaskRow key={task.key} task!={task} board={board} />)}
 				{if (shown!().is_empty()) <li class="empty">{Board.empty(filter!(), sheet!().me)}</li>}
 			</ul>
-			<AddTask list={list} people={sheet!().people} me={sheet!().me} add!={add!} />
+			<AddTask list={list} people={sheet!().people} me={sheet!().me} add!={|adding| adds.send!(adding)} />
 		</section>
 	}
 

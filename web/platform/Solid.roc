@@ -130,26 +130,23 @@ Solid := [].{
 	## its setter. A signal (`create_signal!`) keeps what is written until it is written again; this is
 	## the server's, and a write only covers it for a while. It is `compute`'s, a memo (the server's
 	## data, say: `|| board.read!()`),
-	## until a handler writes it: the write shows once the handler is done, and is held until the
-	## submissions that handler sent are done (an action's `send!`, `Router.use_action!`; or the form its
-	## `submit` sends), the page's reads read again by then, so the server's data takes its place
-	## with no frame of the old. A refusal ends it too: the value is the server's again, the refusal
-	## the submission's `error`. With nothing sent, the write is undone at once, as Solid 2.0
-	## undoes one outside a transition. Writes from several handlers whose submissions are on their
+	## until it is written as a submission is sent (`Action.on_submit!`): the write shows at once, and is
+	## held until that submission is done, the page's reads read again by then, so the server's data
+	## takes its place with no frame of the old. A refusal ends it too: the value is the server's again, the refusal
+	## the submission's `error`. Written in another handler, it is held until everything that
+	## handler sent is done; with nothing sent, it is undone at once, as Solid 2.0
+	## undoes one outside a transition. Writes for several submissions on their
 	## way at once are one guess, as Solid 2.0 entangles writes to one value: the latest shows until
 	## the last of those submissions is done, then the server's (a refusal among them shows only
 	## then).
 	##
-	##     (cards!, set_cards!) = create_optimistic!(|| board.read!())
-	##     moves = use_action!(Api.post_move({}))
-	##     on_drop! = |day| {
-	##         set_cards!(moved(cards!(), dragged!(), day))
-	##         moves.send!({ card: dragged!(), day })
-	##     }
+	##     (name!, set_name!) = create_optimistic!(|| profile.read!().name)
+	##     saving = use_action!(Api.post_profile({})).on_submit!(|sent| set_name!(sent.name))
+	##     <form method="post" action={saving.url()}>…</form>
 	##
-	## Two writes in one handler compose through `update!`: `update!(cards!, set_cards!, |cards| …)`
+	## Two writes in one handler compose through `update!`: `update!(count!, set_count!, |n| n + 1)`
 	## is given what the first wrote. On the server there are no handlers: it is `compute`'s. So it is
-	## for a value one handler knows (a name, a count). Where several submissions may be on their way
+	## for one value (a name, a count). Where several submissions may be on their way
 	## and each should come and go on its own, applied to the server's latest data (cards dragged
 	## quickly), use `create_optimistic_store!`.
 	create_optimistic! : (() => a) => ((() => a), (a => {})) where [a.is_eq : a, a -> Bool]
@@ -177,19 +174,18 @@ Solid := [].{
 	## `createOptimisticStore`): its accessor and its setter. It is `compute`'s, a memo (the server's
 	## data: `|| board.read!()`), with the guesses held now applied to it. A write is a function from
 	## the value to what it will be once the server has the change (Solid's store setter is a function
-	## too, given a draft to change; Roc changes nothing in place, so it answers the new value). It
-	## shows once the handler is done, and is held until the submissions that handler sent are done
-	## (an action's `send!`, `Router.use_action!`; or the form its `submit` sends), the page's reads read again
-	## by then, so the server's data takes its place with no frame of the old. A refusal lets go of it
-	## at once, the refusal the submission's `error`. With nothing sent, it is let go of at once.
+	## too, given a draft to change; Roc changes nothing in place, so it answers the new value). Written
+	## as a submission is sent (`Action.on_submit!`), it shows at once, and is held until that submission
+	## is done, the page's reads read again by then, so the server's data takes its place with no frame
+	## of the old. A refusal lets go of it at once, the refusal the submission's `error`. Written in
+	## another handler, it is held until everything that handler sent is done; with nothing sent, it is
+	## let go of at once.
 	##
 	##     (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
-	##     moves = use_action!(Api.post_move({}))
-	##     on_drop! = |day| {
-	##         card = dragged!()
-	##         set_cards!(|cards| cards.map(|c| if (c.id == card) { ..c, day } else c))
-	##         moves.send!({ card, day })
-	##     }
+	##     moves = use_action!(Api.post_move({})).on_submit!(|move|
+	##         set_cards!(|cards| cards.map(|c| if (c.id == move.card) { ..c, day: move.day } else c))
+	##     )
+	##     <li on:drop={|| moves.send!({ card: dragged!(), day })}>…</li>
 	##
 	## Each guess comes and goes on its own: with two cards on their way and one refused, that one
 	## goes back at once and the other stays. A read applies the guesses held, oldest first, to the

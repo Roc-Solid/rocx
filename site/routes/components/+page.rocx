@@ -1027,12 +1027,13 @@ view! = |_|
 				<li>
 					<strong>It shows at once.</strong> <code>{"create_optimistic_store!(|| week.read!())"}</code> (Solid
 					2.0's <code>createOptimisticStore</code>) is the server's week with the guesses held applied. The
-					handler that sends a move writes it there first: a function from the week to what it will be once
+					action's <code>on_submit!</code> (Solid Router's <code>onSubmit</code>) runs as each move is sent, by a
+					handler or by a form, and writes it there: a function from the week to what it will be once
 					the server has the move, so the plan shows where it was dropped.
 				</li>
 				<li>
-					<strong>It gives way without a flicker.</strong> A guess is held by the submissions its handler
-					sent. A result has every endpoint the page read read again (Solid Router's revalidation), and the
+					<strong>It gives way without a flicker.</strong> A guess is held by the submission it was
+					written for. A result has every endpoint the page read read again (Solid Router's revalidation), and the
 					submission stays on its way until they are in; then the server's week takes the guess's place in
 					the same update. Meanwhile <code>is_pending!(plans!)</code> is true, and the week dims.
 				</li>
@@ -1056,25 +1057,25 @@ view! = |_|
 			<p>
 				<strong>Not a signal.</strong> A signal keeps what a handler writes until it is written again,
 				whatever the server says. An optimistic value is the server's, and a write only covers it: until
-				everything the same handler sent is done, or not at all when it sent nothing. It then shows what the
+				the submission whose <code>on_submit!</code> wrote it is done. (Written in another handler, until
+				everything that handler sent is, or not at all when it sent nothing.) It then shows what the
 				server has, the change or, after a refusal, what was there. So what a person types or opens is a
 				signal's, and the server's data shown early is an optimistic value's.
 			</p>
 			<p>
-				For one value a handler knows, <code>{"create_optimistic!(|| count.read!())"}</code> (Solid 2.0's
-				<code>createOptimistic</code>) shows the server's value until a handler writes it. The
-				write holds as a guess does, and is undone at once on a refusal, or when its handler sent nothing.
-				Writes from several handlers on their way at once are one guess, as Solid 2.0 entangles them: the
+				For one value, <code>{"create_optimistic!(|| count.read!())"}</code> (Solid 2.0's
+				<code>createOptimistic</code>) shows the server's value until it is written. The
+				write holds as a guess does, and is undone at once on a refusal.
+				Writes for several submissions on their way at once are one guess, as Solid 2.0 entangles them: the
 				latest shows until the last of them is done.
 			</p>
-			<Code title="A count shown ahead of the server" source={"(count!, set_count!) = create_optimistic!(|| Api.get_count({}).read!())\nadds = use_action!(Api.post_add({}))\n\n<button on:click={|| {\n\tset_count!(count!() + 1)\n\tadds.send!({ by: 1 })\n}}>{count!().to_str()}</button>"} numbers={Bool.False} />
+			<Code title="A count shown ahead of the server" source={"(count!, set_count!) = create_optimistic!(|| Api.get_count({}).read!())\nadds = use_action!(Api.post_add({})).on_submit!(|sent| set_count!(count!() + sent.by))\n\n<button on:click={|| adds.send!({ by: 1 })}>{count!().to_str()}</button>"} numbers={Bool.False} />
 			<p>
 				What is on its way can also be shown as such, from what the submissions sent:
 				<code>{"moves.pending_inputs!()"}</code> lists the inputs still on their way (a row dimmed as
-				"Saving…", a count of what is waiting). It is the way for a form the runtime sends itself, which
-				has no handler to write a guess in; a form whose <code>on:submit</code> sends it as an action writes
-				one (examples/tasks' add form, with a key the browser gives the new row, so the server's row is the
-				same one). Submissions are kept by the endpoint's URL, so what varies goes in the body, not the path.
+				"Saving…", a count of what is waiting). A new row can be a guess too: examples/tasks' add form
+				sends a key the browser gives it, so the server's row is the
+				same one. Submissions are kept by the endpoint's URL, so what varies goes in the body, not the path.
 			</p>
 			<ul>
 				<li>
@@ -1285,8 +1286,8 @@ view! = |_|
 						<tr><td><code>{"<form action={join} method=\"post\">"}</code>, <code>useSubmission(join)</code> (Solid Router)</td><td><code>{"joining = use_action!(join)"}</code>, <code>{"<form action={joining.url()} method=\"post\">"}</code></td></tr>
 						<tr><td><code>{"const move = useAction(moveAction); move(card, day)"}</code></td><td><code>{"moves = use_action!(Api.post_move({}))"}</code>, <code>{"moves.send!({ card, day })"}</code>, in a handler</td></tr>
 						<tr><td><code>useSubmissions(moveAction)</code></td><td>the same <code>moves</code>: <code>{"moves.all!()"}</code> as records, <code>{"moves.refused!()"}</code></td></tr>
-						<tr><td><code>{"const [cards, setCards] = createOptimistic(() => board())"}</code>, written in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic!(|| board.read!())"}</code>, written in the handler that sends it; or derived: <code>{"create_memo!(|| moves.pending_inputs!().fold(board.read!(), moved))"}</code></td></tr>
-						<tr><td><code>{"const [cards, setCards] = createOptimisticStore(() => board(), [])"}</code>, <code>{"setCards((cards) => { cards.push(card) })"}</code> in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic_store!(|| board.read!())"}</code>, <code>{"set_cards!(|cards| cards.append(card))"}</code> in the handler that sends it: a function answering the new list</td></tr>
+						<tr><td><code>{"const [cards, setCards] = createOptimistic(() => board())"}</code>, written in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic!(|| board.read!())"}</code>, written in the action's <code>on_submit!</code>; or derived: <code>{"create_memo!(|| moves.pending_inputs!().fold(board.read!(), moved))"}</code></td></tr>
+						<tr><td><code>{"const [cards, setCards] = createOptimisticStore(() => board(), [])"}</code>, <code>{"setCards((cards) => { cards.push(card) })"}</code> in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic_store!(|| board.read!())"}</code>, <code>{"set_cards!(|cards| cards.append(card))"}</code> in the action's <code>on_submit!</code>: a function answering the new list</td></tr>
 						<tr><td><code>{"<form action={toggle.with(todo.id)} method=\"post\">"}</code></td><td><code>{"<form action={Endpoint.url_of(toggle.with_query([{ name: \"id\", value: todo.id.to_str() }]))} method=\"post\">"}</code></td></tr>
 						<tr><td><code>submission.retry()</code></td><td><code>{"moves.retry!()"}</code>, <code>{"moves.resend!(id)"}</code></td></tr>
 						<tr><td><code>{"return json(card, { revalidate: getBoard.key })"}</code></td><td><code>{"Router.revalidate!([Endpoint.url_of(Api.get_board({}))])"}</code>, in the endpoint's handler</td></tr>

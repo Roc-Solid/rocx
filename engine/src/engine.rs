@@ -46,7 +46,9 @@ pub use motion::{
 };
 use motion::{entered, keeping_inside, leave, set_transition, transitioned};
 pub(crate) use submissions::submission_redirected;
-pub use submissions::{action, app, submission, submission_clear, submission_drop, submit};
+pub use submissions::{
+    action, app, on_submit, submission, submission_clear, submission_drop, submit,
+};
 use submissions::{
     end_transition, fail_around, hold, hold_guess, retry_submission, revalidate, revalidated,
     send_action, submission_done, submission_redirect, submitted, unread,
@@ -169,6 +171,8 @@ enum Cleanup {
     /// A `<Meta>`, `<Link>` or `<Style>`'s hole's element (D-054), gone with its owner.
     Head(u64),
     Action(String),
+    /// An `on_submit!` hook (D-266), gone with its owner.
+    Hook(u64),
     /// A `use_before_leave!` listener (D-138), gone with its owner.
     Leave(u64),
     /// A `listen!`'s stream or a channel's subscriber (D-140), stopped with its owner.
@@ -436,6 +440,9 @@ struct Handler {
     own: u32,
     /// Its writes let go of, not applied (`handle_quietly`: a leave listener asked about a load).
     quiet: bool,
+    /// An `on_submit!` hook's: the transition of the submission it runs for, which holds its
+    /// optimistic writes (D-266).
+    held_by: Option<u64>,
 }
 
 struct Probe {
@@ -711,8 +718,6 @@ struct Submission {
     body: String,
     /// What was sent, for `retry!`.
     sent: Sent,
-    /// The transition it joined (optimistic writes, D-054): it ends once its submissions are done.
-    transition: Option<u64>,
     /// A form nothing on the page reads, sent as the browser would post it (D-118), and the form it
     /// came from (emptied once it succeeds, D-122; its failure shown around it, D-121).
     plain: bool,
@@ -723,6 +728,15 @@ struct Submission {
     /// How many navigations were committed when it was sent: its redirect is followed only if none
     /// was since (D-138).
     navigations: u64,
+}
+
+/// What runs as each submission to an endpoint is sent (`Action.on_submit!`, D-266).
+struct Hook {
+    id: u64,
+    url: String,
+    runner: u64,
+    scope: Scope,
+    owner: u64,
 }
 
 #[derive(Clone, Default)]
@@ -892,6 +906,11 @@ pub struct Engine {
     /// are sent whoever asks for their submissions.
     posts: Vec<String>,
     submissions: HashMap<String, Submissions>,
+    /// The `on_submit!` hooks of the actions on the page (D-266), in the order they were made.
+    submit_hooks: Vec<Hook>,
+    /// The transitions each submission on its way holds open, by its id: kept though it is
+    /// forgotten (`forget!`), until it is answered.
+    holds: HashMap<u64, Vec<u64>>,
     revalidations: HashMap<u64, Revalidation>,
     /// The transition a handler's optimistic writes opened, open until the flush is over (a
     /// submission sent meanwhile joins it); the transitions not over; each held signal's writes.
@@ -1113,6 +1132,8 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
         actions: HashMap::default(),
         posts: Vec::new(),
         submissions: HashMap::default(),
+        submit_hooks: Vec::new(),
+        holds: HashMap::default(),
         revalidations: HashMap::default(),
         transition: None,
         transitions: HashMap::default(),
@@ -2513,6 +2534,12 @@ fn clean_up(cleanups: Vec<Cleanup>) {
                     engine.release_kept(listener.runner);
                 }
             }),
+            Cleanup::Hook(id) => with(|engine| {
+                if let Some(at) = engine.submit_hooks.iter().position(|hook| hook.id == id) {
+                    let hook = engine.submit_hooks.remove(at);
+                    engine.release_kept(hook.runner);
+                }
+            }),
             Cleanup::Action(key) => with(|engine| {
                 let left = engine.actions.get(&key).copied().unwrap_or(1).saturating_sub(1);
                 if left > 0 {
@@ -2659,7 +2686,18 @@ fn refresh(memo: u64) {
 }
 
 /// Writes a handler made, applied together once it is done (`apply`).
-fn apply(writes: Vec<Write>) {
+fn apply(writes: Vec<Write>, held_by: Option<u64>) {
+    // An `on_submit!` hook's (D-266): held by its submission's transition, and by none if that was
+    // answered while the hook waited (`hold` then lets go of them).
+    if let Some(own) = held_by {
+        let before = with(|engine| {
+            let open = engine.transitions.contains_key(&own).then_some(own);
+            core::mem::replace(&mut engine.transition, open)
+        });
+        write_all(writes);
+        with(|engine| engine.transition = before);
+        return;
+    }
     // Optimistic writes (D-054) and stores' guesses (D-181) open a transition the submissions sent
     // with them join.
     if writes.iter().any(|write| matches!(write, Write::Optimistic(..) | Write::Guess(..))) {
@@ -2669,6 +2707,11 @@ fn apply(writes: Vec<Write>) {
             engine.transition = Some(id);
         });
     }
+    write_all(writes);
+}
+
+/// Each of a handler's writes, in the order made, its optimistic ones held by the open transition.
+fn write_all(writes: Vec<Write>) {
     for write in writes {
         match write {
             Write::Signal(id, value) => with(|engine| {
@@ -2726,7 +2769,7 @@ fn later(write: Write) {
         None => Some(write),
     });
     if let Some(write) = now {
-        apply(vec![write]);
+        apply(vec![write], None);
     }
 }
 
@@ -2741,52 +2784,66 @@ pub fn handle(
     cleanups_of: Option<u64>,
     release: Option<u64>,
 ) {
+    start(Handler {
+        runner,
+        calls: HashMap::default(),
+        writes: Vec::new(),
+        event,
+        scope,
+        owner,
+        cleanups_of,
+        release,
+        own: 0,
+        quiet: false,
+        held_by: None,
+    });
+}
+
+/// An `on_submit!` hook run as a handler, its optimistic writes held by `held_by`, its submission's
+/// transition (D-266).
+fn handle_held(runner: u64, event: String, scope: Scope, owner: Option<u64>, held_by: Option<u64>) {
+    start(Handler {
+        runner,
+        calls: HashMap::default(),
+        writes: Vec::new(),
+        event,
+        scope,
+        owner,
+        cleanups_of: None,
+        release: None,
+        own: 0,
+        quiet: false,
+        held_by,
+    });
+}
+
+fn start(handler: Handler) -> u64 {
     let id = with(|engine| {
         let id = engine.id();
-        engine.handlers.insert(
-            id,
-            Handler {
-                runner,
-                calls: HashMap::default(),
-                writes: Vec::new(),
-                event,
-                scope,
-                owner,
-                cleanups_of,
-                release,
-                own: 0,
-                quiet: false,
-            },
-        );
+        engine.handlers.insert(id, handler);
         id
     });
     go(id);
+    id
 }
 
 /// A handler run for what it says, its writes let go of rather than applied (a leave
 /// listener asked whether it would stop a load, the browser's `beforeunload`). One that waits is
 /// dropped.
 pub fn handle_quietly(runner: u64, event: String, scope: Scope, owner: Option<u64>) {
-    let id = with(|engine| {
-        let id = engine.id();
-        engine.handlers.insert(
-            id,
-            Handler {
-                runner,
-                calls: HashMap::default(),
-                writes: Vec::new(),
-                event,
-                scope,
-                owner,
-                cleanups_of: None,
-                release: None,
-                own: 0,
-                quiet: true,
-            },
-        );
-        id
+    let id = start(Handler {
+        runner,
+        calls: HashMap::default(),
+        writes: Vec::new(),
+        event,
+        scope,
+        owner,
+        cleanups_of: None,
+        release: None,
+        own: 0,
+        quiet: true,
+        held_by: None,
     });
-    go(id);
     with(|engine| {
         engine.handlers.remove(&id);
         engine.waiters.values_mut().for_each(|waiters| {
@@ -2817,12 +2874,11 @@ fn go(id: u64) {
     with(|engine| engine.current = previous);
     match result {
         Ok(_) => {
-            let (writes, release, quiet) = with(|engine| {
-                engine
-                    .end_handler(id)
-                    .map(|handler| (handler.writes, handler.release, handler.quiet))
-                    .unwrap_or_default()
-            });
+            let Some(Handler { writes, release, quiet, held_by, .. }) =
+                with(|engine| engine.end_handler(id))
+            else {
+                return;
+            };
             if quiet {
                 for write in writes {
                     if let Write::Signal(_, value)
@@ -2834,7 +2890,7 @@ fn go(id: u64) {
                 }
                 return;
             }
-            apply(writes);
+            apply(writes, held_by);
             if let Some(kept) = release {
                 with(|engine| engine.release_kept(kept));
             }
