@@ -18845,7 +18845,8 @@ games.remove!(id)
 - **One table for every app** (`list`, `id`, `at`, `value`), so there is no schema of an app's and nothing to
   migrate. Android's own SQLite (`Items.kt`) and Apple's (rusqlite over the system's, `items.rs`, which the
   tests' runner uses too). In a browser each item is a key of `localStorage`.
-- **An item that isn't the type's JSON any more comes as `Unreadable`** with that JSON, so a changed type
+- **An item that isn't the type's JSON any more comes as `Unreadable`** with that JSON, from `latest!` and
+  `get!` alike, so a changed type
   never makes someone's data vanish without a word. The app converts it or passes it over.
 - **A page goes on from a place, `Before(at)`**, not from an id: it holds when that item is removed.
 - **It isn't a signal.** A page of a list is a read, and which one is the page's to say.

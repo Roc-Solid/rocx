@@ -94,7 +94,7 @@ a plugin is generic in the app's context type, and in Roc a plain value can have
 | | `list : Str -> StorageList(a)` | A list kept under the name, each item by itself: for what grows. |
 | `StorageList` | `put! : StorageList(a), Str, a => Try({}, [NotKept, Unanswered])` | Keeps the item under its id: the newest, or in its place when the list has that id. |
 | | `latest! : StorageList(a), { limit, before } => Try(List(Item(a)), [Unanswered, BadAnswer(Str)])` | The newest items: `limit` at most (50), from `Newest` or `Before(at)`, the page after one whose last item was at `at`. Each is `Kept({ id, at, value })`, or `Unreadable({ id, at, json, why })` when it isn't `a`'s JSON any more. |
-| | `get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])` | The item under the id. |
+| | `get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str), Unreadable({ json : Str, why : Str })])` | The item under the id, or its JSON when it isn't `a`'s any more. |
 | | `remove! : StorageList(a), Str => Try({}, [NotKept, Unanswered])` | Keeps the item no more. |
 | | `count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])` | How many items there are. |
 | `BrowserStorage` | `plugin : () -> Plugin.Value(context)` | The storage plugin: `static/storage.js`, at `/rocx/plugins/storage/storage.js`. |

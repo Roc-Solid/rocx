@@ -33,9 +33,11 @@ StorageList(a) := { name : Str }.{
 	remove! : StorageList(a), Str => Try({}, [NotKept, Unanswered])
 	remove! = |list, id| Answer.done(Browser.ask!("storage.list.remove", { list: list.name, id: id }))
 
-	## The item kept under `id`, as `Storage.read!` gives a value.
-	get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str)]) where [a.Json.Parseable([InvalidJson(Str)])]
-	get! = |list, id| Answer.value(Browser.ask!("storage.list.get", { list: list.name, id: id }))
+	## The item kept under `id`: `Err(Missing)` when there is none, and `Err(Unreadable({ json, why }))`
+	## when what is kept isn't the list's type's JSON any more, as `latest!` says it. It stays kept,
+	## until the app puts another under its id.
+	get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str), Unreadable({ json : Str, why : Str })]) where [a.Json.Parseable([InvalidJson(Str)])]
+	get! = |list, id| kept_of(Browser.ask!("storage.list.get", { list: list.name, id: id }))
 
 	## How many items the list has.
 	count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])
@@ -59,6 +61,20 @@ StorageList(a) := { name : Str }.{
 	}
 }
 
+## The item a kept text is the JSON of ("": the list has none).
+kept_of : Try(Str, [Unanswered, BadAnswer(Str)]) -> Try(a, [Missing, Unanswered, BadAnswer(Str), Unreadable({ json : Str, why : Str })]) where [a.Json.Parseable([InvalidJson(Str)])]
+kept_of = |kept|
+	match kept {
+		Ok("") => Err(Missing)
+		Ok(json) =>
+			match Json.parse(json) {
+				Ok(value) => Ok(value)
+				Err(InvalidJson(why)) => Err(Unreadable({ json, why }))
+			}
+		Err(Unanswered) => Err(Unanswered)
+		Err(BadAnswer(why)) => Err(BadAnswer(why))
+	}
+
 ## An item as the device gives it, its value read.
 item_of : { id : Str, at : U64, value : Str } -> StorageList.Item(a) where [a.Json.Parseable([InvalidJson(Str)])]
 item_of = |{ id, at, value }|
@@ -74,4 +90,15 @@ expect {
 		[Kept({ id: "a", at: 2, value: [1, 2] }), Unreadable({ id: "b", at: 1, json: "{}", .. })] => Bool.True
 		_ => Bool.False
 	}
+}
+
+expect {
+	read : Str -> Try({ score : U64 }, [Missing, Unanswered, BadAnswer(Str), Unreadable({ json : Str, why : Str })])
+	read = |json| kept_of(Ok(json))
+	unreadable =
+		match read("{\"points\":1}") {
+			Err(Unreadable({ json: "{\"points\":1}", .. })) => Bool.True
+			_ => Bool.False
+		}
+	unreadable and read("") == Err(Missing) and read("{\"score\":1}") == Ok({ score: 1 })
 }

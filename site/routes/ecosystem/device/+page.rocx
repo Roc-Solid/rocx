@@ -204,7 +204,7 @@ view! = |_|
 				</li>
 				<li>
 					An item is JSON, with no SQL and no migration. When your type changes, an item kept before comes as
-					<code>{"Unreadable({ id, at, json, why })"}</code>, never left out unsaid: convert it and put it
+					<code>{"Unreadable({ id, at, json, why })"}</code>, never left out unsaid (<code>get!</code> fails with <code>{"Unreadable({ json, why })"}</code>): convert it and put it
 					again, or pass it over.
 				</li>
 				<li>
@@ -312,7 +312,7 @@ view! = |_|
 						<tr><td></td><td><code>{"list : Str -> StorageList(a)"}</code></td><td>a list kept under the name, each item by itself</td></tr>
 						<tr><td><code>StorageList</code></td><td><code>{"put! : StorageList(a), Str, a => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the item under its id: the newest, or in its place when the list has that id</td></tr>
 						<tr><td></td><td><code>{"latest! : StorageList(a), { limit, before } => Try(List(Item(a)), [Unanswered, BadAnswer(Str)])"}</code></td><td>the newest items, <code>limit</code> at most, from <code>Newest</code> or <code>Before(at)</code></td></tr>
-						<tr><td></td><td><code>{"get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])"}</code></td><td>the item under the id</td></tr>
+						<tr><td></td><td><code>{"get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str), Unreadable({ json : Str, why : Str })])"}</code></td><td>the item under the id, or its JSON when it isn't <code>a</code>'s any more</td></tr>
 						<tr><td></td><td><code>{"remove! : StorageList(a), Str => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the item no more</td></tr>
 						<tr><td></td><td><code>{"count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])"}</code></td><td>how many items there are</td></tr>
 						<tr><td><code>BrowserStorage</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the storage plugin: <code>static/storage.js</code>, at <code>/rocx/plugins/storage/storage.js</code></td></tr>
