@@ -188,9 +188,10 @@ export async function launch(binary = findChrome(), { acceptInsecureCerts = fals
 	};
 }
 
-/** What the DevTools protocol answers an evaluation whose document went while it ran (a navigation,
- * a load): Runtime.evaluate's "Inspected target navigated or closed", and the context's own. */
-const NAVIGATED_AWAY = /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id/;
+/** What a browser answers an evaluation whose document went while it ran (a navigation, a load): the
+ * DevTools protocol's "Inspected target navigated or closed", and the context's own; WebDriver
+ * BiDi's discarded browsing context. */
+export const NAVIGATED_AWAY = /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id|DiscardedBrowsingContextError/;
 
 /**
  * Where to press the element `selector` finds on `page` (`HOLD_STILL`: its first box's middle that
@@ -916,7 +917,11 @@ class GeckoPage {
 	async wait(expression, timeout = 5000) {
 		const until = Date.now() + timeout;
 		while (Date.now() < until) {
-			if (await this.eval(`Boolean(${expression})`)) return;
+			try {
+				if (await this.eval(`Boolean(${expression})`)) return;
+			} catch (error) {
+				if (!NAVIGATED_AWAY.test(error.message)) throw error;
+			}
 			await new Promise((resolve) => setTimeout(resolve, 25));
 		}
 		throw new Error(`timed out waiting for ${expression}`);

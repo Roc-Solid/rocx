@@ -171,7 +171,7 @@ export class Tab {
 	/**
 	 * Waits until `check(dom)` (the document now, queried as `dom()` is) gives something truthy
 	 * without throwing, looking again every 25 ms for `ms` at most: that value. Its last error, if it
-	 * never does.
+	 * never does. A look the page navigated under (it loads again, say) is no answer: it looks again.
 	 */
 	async waitFor(check, { ms = 5000 } = {}) {
 		const end = Date.now() + ms;
@@ -182,7 +182,7 @@ export class Tab {
 				if (value) return value;
 				last = null;
 			} catch (error) {
-				if (!(error instanceof QueryError)) throw error;
+				if (!(error instanceof QueryError) && !driver.NAVIGATED_AWAY.test(error.message)) throw error;
 				last = error;
 			}
 			if (Date.now() > end) throw last ?? new Error(`timed out after ${ms} ms waiting for the page`);

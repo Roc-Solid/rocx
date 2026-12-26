@@ -2,7 +2,7 @@
 // and drop, and Gecko (Zen or Firefox), through the DOM's drag events. One page, no app: a card
 // that can be dragged, a list that takes it, and a tray that doesn't. Each skips without its browser.
 // And a browser that isn't there: a skip said once on the console, or, in CI, an error; and the
-// engines `ROCX_ENGINES` names, each a suite of its own (`eachEngine`).
+// engines `ROCX_ENGINES` names, each a suite of its own (`eachEngine`). And a wait across a load.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -131,4 +131,25 @@ eachEngine("a page", (engine) => test("is " + engine, () => {}));`);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+eachEngine("a tab's waitFor", { parallel: true }, (engine) => {
+	test("a look the page loaded again under is no answer: it looks again", async () => {
+		const browser = await launchBrowser({ engine });
+		try {
+			const tab = await browser.open(`http://127.0.0.1:${site.address().port}/`);
+			let looks = 0;
+			const found = await tab.waitFor(async (dom) => {
+				looks += 1;
+				// Asked of a document that goes before it answers, as a click that loads the page again leaves it.
+				if (looks === 1) await tab.page.eval("location.reload(); new Promise(() => {})");
+				return dom.queryByText("Card");
+			});
+			assert.ok(found);
+			assert.equal(looks, 2);
+			await assert.rejects(tab.waitFor(() => tab.page.eval("nowhere.at.all")), /nowhere/, "the page's own errors still fail it");
+		} finally {
+			await browser.close();
+		}
+	});
 });
