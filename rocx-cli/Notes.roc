@@ -1,6 +1,7 @@
 import pf.Cmd
 import pf.Stderr
 import pf.Stdout
+import RocLex
 import Text
 
 ## A release's notes (D-187), made from what changed between two commits of this repository: what an
@@ -414,11 +415,9 @@ strings_labelled = |line| {
 	var $i = 0
 	while $i < n {
 		byte = Text.at(bytes, $i)
-		next = Text.at(bytes, $i + 1)
-		if byte == '#' or (byte == '\\' and next == '\\') or (byte == '"' and next == '"' and Text.at(bytes, $i + 2) == '"') {
-			$i = n
-		} else if byte == '\'' {
-			$i = past_character(bytes, $i + 1)
+		literal = RocLex.literal_end(bytes, $i, n)
+		if literal > $i and (byte != '"' or Text.starts_with_at(bytes, "\"\"\"".to_utf8(), $i)) {
+			$i = literal
 		} else if byte == '"' {
 			read = string_at(bytes, $i + 1)
 			$found = $found.append({ label: label_before(bytes, $i), text: read.text })
@@ -443,16 +442,6 @@ label_before = |bytes, at| {
 		$start = $start - 1
 	}
 	Text.cut(bytes, $start, end)
-}
-
-## Past a character's closing quote, from just after its opening one (on its line).
-past_character : List(U8), U64 -> U64
-past_character = |bytes, from| {
-	var $j = from
-	while $j < bytes.len() and Text.at(bytes, $j) != '\'' {
-		$j = if (Text.at(bytes, $j) == '\\') $j + 2 else $j + 1
-	}
-	$j + 1
 }
 
 ## A string's text, from just after its opening quote, and where its closing quote ends: its escapes
@@ -483,7 +472,7 @@ string_at = |bytes, from| {
 				}
 			$i = $i + 2
 		} else if byte == '$' and Text.at(bytes, $i + 1) == '{' {
-			end = past_interpolation(bytes, $i + 2)
+			end = RocLex.interpolation_end(bytes, $i + 2, n)
 			inside = Text.cut(bytes, $i + 2, end - 1)
 			$out = $out.concat(if (!inside.is_empty() and Text.all_of(inside, Text.is_word)) "‹${inside}›".to_utf8() else "…".to_utf8())
 			$i = end
@@ -493,31 +482,6 @@ string_at = |bytes, from| {
 		}
 	}
 	{ text: Str.from_utf8_lossy($out), end: n }
-}
-
-## Past an interpolation's closing brace, from just after its `${`: braces counted, and a string in
-## it passed over whole.
-past_interpolation : List(U8), U64 -> U64
-past_interpolation = |bytes, from| {
-	var $depth = 0
-	var $i = from
-	while $i < bytes.len() {
-		byte = Text.at(bytes, $i)
-		if byte == '"' {
-			$i = string_at(bytes, $i + 1).end
-		} else if byte == '{' {
-			$depth = $depth + 1
-			$i = $i + 1
-		} else if byte == '}' and $depth == 0 {
-			return $i + 1
-		} else if byte == '}' {
-			$depth = $depth - 1
-			$i = $i + 1
-		} else {
-			$i = $i + 1
-		}
-	}
-	bytes.len()
 }
 
 ## Markdown that reads as `text` does, for a message that isn't Markdown: each character Markdown

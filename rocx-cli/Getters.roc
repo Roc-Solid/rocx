@@ -5,6 +5,7 @@
 ## as it reads the code). This is what rocx must know of a file before it reads it: which of its
 ## components take getters, where their definitions' bodies are, and what of their code it writes
 ## otherwise.
+import RocLex
 import Text
 
 Getters := [].{
@@ -40,55 +41,6 @@ Getters := [].{
 	is_name_byte : U8 -> Bool
 	is_name_byte = |b| Text.is_alnum(b) or b == '_'
 
-	## Where the string, character or comment at `i` ends, or `i` when there is none.
-	skip_literal : List(U8), U64 -> U64
-	skip_literal = |src, i| {
-		c = Text.at(src, i)
-		if c == '"' {
-			var $j = i + 1
-			while $j < src.len() and Text.at(src, $j) != '"' and Text.at(src, $j) != '\n' {
-				$j = $j + (if (Text.at(src, $j) == '\\') 2 else 1)
-			}
-			$j + 1
-		} else if c == '\'' {
-			var $j = i + 1
-			while $j < src.len() and Text.at(src, $j) != '\'' and Text.at(src, $j) != '\n' {
-				$j = $j + (if (Text.at(src, $j) == '\\') 2 else 1)
-			}
-			$j + 1
-		} else if c == '#' {
-			Text.line_end(src, i)
-		} else {
-			i
-		}
-	}
-
-	## The closer that matches the opener (`{`, `(`, `[`) at `open`, strings and comments passed over;
-	## the source's end when there is none.
-	matching : List(U8), U64 -> U64
-	matching = |src, open| {
-		var $depth = 0.U64
-		var $i = open
-		while $i < src.len() {
-			c = Text.at(src, $i)
-			skipped = Getters.skip_literal(src, $i)
-			if skipped > $i {
-				$i = skipped
-			} else {
-				if c == '{' or c == '(' or c == '[' {
-					$depth = $depth + 1
-				} else if c == '}' or c == ')' or c == ']' {
-					$depth = $depth - 1
-					if $depth == 0 {
-						return $i
-					}
-				}
-				$i = $i + 1
-			}
-		}
-		src.len()
-	}
-
 	## Where `needle` is first at the top level of `from`..`to` (outside brackets, strings, comments),
 	## or `to`.
 	top_level : List(U8), U64, U64, List(U8) -> U64
@@ -100,7 +52,7 @@ Getters := [].{
 			if $depth == 0 and Text.starts_with_at(src, needle, $i) {
 				return $i
 			}
-			skipped = if (c == '#' and needle == ['#']) $i else Getters.skip_literal(src, $i)
+			skipped = if (c == '#' and needle == ['#']) $i else RocLex.literal_end(src, $i, src.len())
 			if skipped > $i {
 				$i = if (skipped < to) skipped else to
 			} else {
@@ -228,7 +180,7 @@ Getters := [].{
 			name = Text.cut(src, p0, p_end)
 			return Ok({ text: as_written, props: [], record: if (name.starts_with("_")) None else Some(name), named: [] })
 		}
-		if first != '{' or Getters.matching(src, p0) + 1 != p_end {
+		if first != '{' or RocLex.matching(src, p0, src.len()) + 1 != p_end {
 			return Ok({ text: as_written, props: [], record: None, named: [] })
 		}
 		var $text = Text.cut(src, bar, p0 + 1)
@@ -334,7 +286,7 @@ Getters := [].{
 					after = if (Text.at(src, p + 1) == '=') p + 2 else p + 1
 					open = Getters.skip_blank(src, after, src.len())
 					if Text.at(src, open) == '{' {
-						return Some({ open, close: Getters.matching(src, open) })
+						return Some({ open, close: RocLex.matching(src, open, src.len()) })
 					}
 					return None
 				}
@@ -372,7 +324,7 @@ Getters := [].{
 						# The annotation: its props' type, written with getters.
 						t0 = Getters.skip_blank(src, p + 1, src.len())
 						if Text.at(src, t0) == '{' {
-							close = Getters.matching(src, t0)
+							close = RocLex.matching(src, t0, src.len())
 							rewritten = Getters.getter_record(src, t0, close)
 							$swaps = $swaps.append({ from: t0, to: close + 1, text: rewritten.text, defaults: rewritten.defaults })
 						} else if Text.is_upper(Text.at(src, t0)) {
@@ -441,7 +393,7 @@ Getters := [].{
 					t0 = Getters.skip_blank(src, p + 1, src.len())
 					rec =
 						if Text.at(src, t0) == '{' {
-							Some({ open: t0, close: Getters.matching(src, t0) })
+							Some({ open: t0, close: RocLex.matching(src, t0, src.len()) })
 						} else {
 							t_end = Text.run_end(src, t0, |b| Getters.is_name_byte(b) or b == '.')
 							Getters.named_record(src, starts, block_at, indent, Text.cut(src, t0, t_end).split_on(".").last() ?? "")
@@ -461,7 +413,7 @@ Getters := [].{
 record_text : Str -> Str
 record_text = |text| {
 	bytes = text.to_utf8()
-	Getters.getter_record(bytes, 0, Getters.matching(bytes, 0)).text
+	Getters.getter_record(bytes, 0, RocLex.matching(bytes, 0, bytes.len())).text
 }
 
 pattern_of : Str -> Try({ text : Str, props : List(Str), record : [Some(Str), None], named : List(Str) }, [Problem(Getters.Problem)])
@@ -476,7 +428,7 @@ expect record_text("{}") == "{}"
 expect {
 	# Where each default is in the text: rocx reads it as code there (markup in it, too).
 	bytes = "{ n : U64 ?? 5, f : Html ?? <></> }".to_utf8()
-	made = Getters.getter_record(bytes, 0, Getters.matching(bytes, 0))
+	made = Getters.getter_record(bytes, 0, RocLex.matching(bytes, 0, bytes.len()))
 	made.defaults.map(|d| Text.cut(made.text.to_utf8(), d.at, d.at + (d.to - d.from))) == ["5", "<></>"]
 }
 expect pattern_of("|{ label, faces!, day: today, children, .. }|") == Ok({ text: "|{ label: label!, faces!, day: today!, children, .. }|", props: ["label", "today"], record: None, named: ["label", "faces!", "day", "children"] })

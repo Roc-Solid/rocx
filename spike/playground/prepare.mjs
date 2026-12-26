@@ -84,7 +84,7 @@ writeFileSync(
 );
 
 // The transpiler is Roc with no effects: these modules import nothing but each other.
-for (const name of ["Transpile", "Flow", "Styles", "Getters", "Value", "Text"]) {
+for (const name of ["Transpile", "Flow", "Styles", "Getters", "RocLex", "Value", "Text"]) {
 	copyFileSync(join(repo, "rocx-cli", `${name}.roc`), join(here, "transpiler", `${name}.roc`));
 }
 execFileSync(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${join(www, "transpiler.wasm")}`, join(here, "transpiler/main.roc")], { stdio: "inherit" });

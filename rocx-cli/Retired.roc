@@ -1,4 +1,5 @@
 import Header
+import RocLex
 import Text
 import Transpile
 import Value
@@ -80,7 +81,7 @@ Retired := [].{
 		bytes = source.to_utf8()
 		tagging = tags_loosely(source, names).any(|each| each.found)
 		spans = if (pairs_maybe(source, names) or source.contains("Catalog.new(") or tagging) markup_of(source, reading.rocx) else []
-		code = if (pairs_maybe(source, names) or source.contains("Catalog.new(") or tagging) Text.blank_code(bytes, spans) else []
+		code = if (pairs_maybe(source, names) or source.contains("Catalog.new(") or tagging) RocLex.blank(bytes, spans) else []
 		# Strings taken as tags now (D-251): read from the whole module, each said once a line.
 		var $tagged = []
 		if tagging {
@@ -397,7 +398,7 @@ old_transaction = |code|
 ## hole's and an attribute's `{…}` are code. A .rocx file the transpiler can't read is read as Roc
 ## (rocx build says what is wrong with it).
 code_lines : Str, Bool -> List(Str)
-code_lines = |source, rocx| Text.lines(Str.from_utf8_lossy(Text.blank_code(source.to_utf8(), markup_of(source, rocx))))
+code_lines = |source, rocx| Text.lines(Str.from_utf8_lossy(RocLex.blank(source.to_utf8(), markup_of(source, rocx))))
 
 ## Where a module's markup is and the code in it (`Transpile.code_spans`): none for Roc, or for a
 ## .rocx file the transpiler can't read.
@@ -2042,7 +2043,7 @@ fixed_rules = |source, reading, plan| {
 		return unchanged
 	}
 	raw = source.to_utf8()
-	code = Text.blank_code(raw, markup_of(source, reading.rocx))
+	code = RocLex.blank(raw, markup_of(source, reading.rocx))
 	code_text = Str.from_utf8_lossy(code)
 	split = Text.lines(code_text)
 	var $lines = []
@@ -2332,7 +2333,7 @@ phrased : Module, { old : Str, new : Str, said : Str } -> List(Edit)
 phrased = |mod, phrase| {
 	old = phrase.old.to_utf8()
 	length = old.len()
-	blanked = Str.from_utf8_lossy(Text.blank_code(old, []))
+	blanked = Str.from_utf8_lossy(RocLex.blank(old, []))
 	ats =
 		if phrase.old.starts_with(".") {
 			wanted = blanked.to_utf8()
@@ -3108,7 +3109,7 @@ fixed_markup = |source| {
 						# The list from its `[` on, read as code: each pair a `{ type, value }`.
 						open = Text.skip_space(bytes, at + 11)
 						rest = Text.slice(bytes, open, bytes.len())
-						edits = listed_pairs(Text.blank_code(rest, []), rest, 0, "type").map(|edit| { ..edit, from: edit.from + open, to: edit.to + open })
+						edits = listed_pairs(RocLex.blank(rest, []), rest, 0, "type").map(|edit| { ..edit, from: edit.from + open, to: edit.to + open })
 						if (edits.is_empty()) None else Some({ edits, said: "drag:data={[(type, value)]} → drag:data={[{ type, value }]} (D-216)" })
 					} else {
 						match (problem.reason.split_first(" is a prop of <"), problem.reason.split_first("?= is gone")) {

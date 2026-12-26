@@ -296,7 +296,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 
 | To change | Start at |
 |---|---|
-| The `.rocx` syntax | `rocx-cli/Transpile.roc` (and `Flow.roc`, `Getters.roc`, `Styles.roc`); its corpus, `test/transpile/` (`just corpus`) |
+| The `.rocx` syntax | `rocx-cli/Transpile.roc` (and `Flow.roc`, `Getters.roc`, `Styles.roc`; what is code and what is a string or a comment, `RocLex.roc`); its corpus, `test/transpile/` (`just corpus`) |
 | What routes become | `rocx-cli/Routes.roc`, `Build.roc`; the docs site's routing page; what they write for two apps, `test/generate/` |
 | A component API (signals, stores, the router) | `web/platform/*.roc`, then `engine/src/engine.rs` and `hosted.rs` |
 | How the page changes the DOM, hydrates, navigates | `web/engine.js`, `engine/src/nav.rs`, `web/host/src/lib.rs` |

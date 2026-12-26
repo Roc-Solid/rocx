@@ -32,6 +32,7 @@
 ## and `Generated/Handlers.roc`
 ## binds each to its handler, for the router (D-037). (A record field can't be
 ## called `module` in Roc: these records call a route's module `mod`.)
+import RocLex
 import Value
 import Text
 import Fs
@@ -1021,18 +1022,11 @@ Routes := [].{
 		var $i = from
 		while $i < bytes.len() {
 			c = Text.at(bytes, $i)
-			if c == '"' {
-				# A string, to its closing quote (an escaped one passed over).
-				$i = $i + 1
-				while $i < bytes.len() and Text.at(bytes, $i) != '"' {
-					$i = if (Text.at(bytes, $i) == '\\') $i + 2 else $i + 1
-				}
-				$i = $i + 1
-				$expecting = Bool.False
-			} else if c == '#' {
-				while $i < bytes.len() and Text.at(bytes, $i) != '\n' {
-					$i = $i + 1
-				}
+			literal = RocLex.literal_end(bytes, $i, bytes.len())
+			if literal > $i {
+				# A comment says nothing; a string or a character is no field's name.
+				$i = literal
+				$expecting = $expecting and c == '#'
 			} else if c == '{' or c == '(' or c == '[' {
 				$depth = $depth + 1
 				$i = $i + 1
@@ -1275,33 +1269,9 @@ Routes := [].{
 	tag_names = |codes| {
 		var $names = []
 		for code in codes {
-			for line in code.split_on("\n") {
-				trimmed = Text.trim_start(line)
-				if !(trimmed.starts_with("\\\\") or trimmed.starts_with("import ")) {
-					bytes = line.to_utf8()
-					var $bare = []
-					var $quoted = Bool.False
-					var $i = 0
-					var $going = Bool.True
-					while $going and $i < bytes.len() {
-						c = Text.at(bytes, $i)
-						if $quoted {
-							if c == '\\' {
-								$i = $i + 1
-							} else if c == '"' {
-								$quoted = Bool.False
-							}
-						} else if c == '"' {
-							$quoted = Bool.True
-							$bare = $bare.append(' ')
-						} else if c == '#' {
-							$going = Bool.False
-						} else {
-							$bare = $bare.append(c)
-						}
-						$i = $i + 1
-					}
-					bare = $bare
+			for line in Str.from_utf8_lossy(RocLex.blank(code.to_utf8(), [])).split_on("\n") {
+				if !Text.trim_start(line).starts_with("import ") {
+					bare = line.to_utf8()
 					var $j = 0
 					while $j < bare.len() {
 						c = Text.at(bare, $j)
@@ -1678,14 +1648,14 @@ Routes := [].{
 	with_aliases : Str, Str, List(Str), Str -> Str
 	with_aliases = |line, body, page_names, module_name| {
 		bytes = line.to_utf8()
-		code = Transpile.code_only(bytes)
+		code = RocLex.blank(bytes, [])
 		match Text.index_of(code, ":=".to_utf8(), 0) {
 			Err(_) => line
 			Ok(declared) =>
 				match Text.index_of(code, ".{".to_utf8(), declared) {
 					Err(_) => line
 					Ok(opens) => {
-						names = Routes.names_in(Transpile.code_only(body.to_utf8()))
+						names = Routes.names_in(RocLex.blank(body.to_utf8(), []))
 						wanted = page_names.keep_if(|name| names.used.contains(name) and !names.bound.contains(name))
 						if wanted.is_empty() {
 							line
@@ -1698,7 +1668,7 @@ Routes := [].{
 		}
 	}
 
-	## The lower-case names in some code (Transpile.code_only's), a line at a time: those it binds
+	## The lower-case names in some code (`RocLex.blank`'s), a line at a time: those it binds
 	## (before a definition's `=`, a lambda's parameters between its bars, after `for`, before a match
 	## arm's `=>`) and those it uses (any other, but a field's or a module's member after a `.`, and a
 	## record's field or an annotation's name before a `:`).

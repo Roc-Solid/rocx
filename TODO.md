@@ -415,12 +415,10 @@ and what is parked, with why.
   once where the name is read, would be checked by the compiler); and a `.map` row's parts reach
   `row_template` as marked bytes in the code (D-201), as a row's code passes through `read_code`
   as text.
-- **Seven scanners read Roc source, each skipping strings, comments and brackets its own way**
-  (audit): `Transpile.read_code`, `Flow`, `Getters`, `Sql.balanced`, `Routes.quoted_at` and
-  `names_in` (by line, by where `=` and `|` sit), `Header`, `ServerOnly`, and `Retired`'s
-  (`Text.blank_code` now, which the transpiler's `server!` check reads too). One `RocLex` module
-  (tokens with byte ranges and depth; `Flow.Token` is nearly it), the others moved to it one at a
-  time.
+- **Three readers of Roc source still skip strings and comments their own way**, not with
+  `rocx-cli/RocLex.roc`: `Transpile.read_code` (it writes the code as it reads it, markup in it),
+  `Lowered`'s `in_string` (one place on a line), and the path readers (`Routes.quoted_at`, `Header`,
+  `ServerOnly`: by line, by where `=` and `|` sit).
 - **`rocx check --fix` stops in a .rocx file at the first markup refusal it has no rewrite for**
   (D-190): a `<Show>` or an `aria-pressed?={…}` before a `checked?={…}` leaves that one, and the
   rules' rewrites in the file's code, for a run after it is moved by hand (and `rocx check` names
@@ -431,8 +429,8 @@ and what is parked, with why.
   `Shake.roc` reads engine.js by its indentation; when it can't (`Unshaped`) a build ships the whole
   file with a note, which this repository's own tests should fail on.
 - **`rocx-cli/Value.roc` and `packages/tools/JsonValue.roc` are two JSON values** (numbers as `I64`
-  in one, as text in the other), and rocx-cli's header already names `tools`; `string_end` is
-  written four times in rocx-cli (`Flow`, `Commands`, `Minify`, `Styles`), `pascal`/`snake` three.
+  in one, as text in the other), and rocx-cli's header already names `tools`; `pascal`/`snake`
+  are written three times in rocx-cli.
 - **Packing a release where Rust is Nix's** takes two steps by hand: `release/hosts.sh` finds no
   llvm-strip in that toolchain (`LLVM_STRIP` names one), and `release/notices.sh` no license
   texts in its sysroot (the pack then fails; `.tools`' rustup toolchain first on PATH has them).

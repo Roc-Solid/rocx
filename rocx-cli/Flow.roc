@@ -5,13 +5,10 @@
 ## guard and body, and the names a pattern binds. This finds them in the source, its markup (as
 ## rocx read it: `spans`) passed over whole, and strings, characters and comments too. Plain bytes in,
 ## byte ranges out: Transpile reads each piece as the Roc it is.
+import RocLex
 import Text
 
 Flow := [].{
-
-	## A significant token of a hole's code, outside its markup, strings and comments: a word, a
-	## bracket, `=>`, `,` or a line's end, and how many brackets were open before it.
-	Token : { kind : [Word(Str), Open(U8), Close(U8), Arrow, Comma, Newline], at : U64, depth : U64 }
 
 	## A piece of the source, from `from` up to `to`.
 	Piece : { from : U64, to : U64 }
@@ -37,127 +34,8 @@ Flow := [].{
 	## record's punned field (`{ x }`), as a list's rest (`..x`) or after `as` (`as x`, `as` at `as_at`).
 	Binding : { name : Str, from : U64, to : U64, form : [Plain, Punned, Rest, As(U64)] }
 
-	## The tokens from `from` up to `to`; markup (`spans`) passed over.
-	tokens : List(U8), U64, U64, List(Flow.Piece) -> List(Flow.Token)
-	tokens = |src, from, to, spans| {
-		var $out = []
-		var $i = from
-		var $depth = 0
-		while $i < to {
-			c = Text.at(src, $i)
-			at = $i
-			match spans.find_first(|span| span.from == at) {
-				Ok(span) => {
-					$i = span.to
-				}
-				Err(_) => {
-					if c == '#' or (c == '\\' and Text.at(src, $i + 1) == '\\') {
-						$i = Text.line_end(src, $i)
-					} else if c == '"' {
-						$i = Flow.string_end(src, $i, to)
-					} else if c == '\'' {
-						$i = Flow.char_end(src, $i, to)
-					} else if c == '(' or c == '[' or c == '{' {
-						$out = $out.append({ kind: Open(c), at, depth: $depth })
-						$depth = $depth + 1
-						$i = $i + 1
-					} else if c == ')' or c == ']' or c == '}' {
-						$depth = if ($depth > 0) $depth - 1 else 0
-						$out = $out.append({ kind: Close(c), at, depth: $depth })
-						$i = $i + 1
-					} else if c == '=' and Text.at(src, $i + 1) == '>' {
-						$out = $out.append({ kind: Arrow, at, depth: $depth })
-						$i = $i + 2
-					} else if c == ',' {
-						$out = $out.append({ kind: Comma, at, depth: $depth })
-						$i = $i + 1
-					} else if c == '\n' {
-						$out = $out.append({ kind: Newline, at, depth: $depth })
-						$i = $i + 1
-					} else if Text.is_letter(c) or c == '_' {
-						end = Text.run_end(src, $i, Flow.is_word_part)
-						$out = $out.append({ kind: Word(Text.cut(src, $i, end)), at, depth: $depth })
-						$i = end
-					} else if Text.is_digit(c) {
-						$i = Text.run_end(src, $i, Flow.is_word_part)
-					} else {
-						$i = $i + 1
-					}
-				}
-			}
-		}
-		$out
-	}
-
-	## A word's letters, digits, `_` and `!`.
-	is_word_part : U8 -> Bool
-	is_word_part = |c| Text.is_alnum(c) or c == '_' or c == '!'
-
-	## Where a string that starts at `at` (`"`) ends: past its closing quote; `${…}` read through.
-	string_end : List(U8), U64, U64 -> U64
-	string_end = |src, at, to| {
-		var $i = at + 1
-		var $end = to
-		var $going = Bool.True
-		while $going and $i < to {
-			c = Text.at(src, $i)
-			if c == '\\' {
-				$i = $i + 2
-			} else if c == '"' {
-				$end = $i + 1
-				$going = Bool.False
-			} else if c == '$' and Text.at(src, $i + 1) == '{' {
-				$i = Flow.interpolation_end(src, $i + 2, to)
-			} else {
-				$i = $i + 1
-			}
-		}
-		$end
-	}
-
-	## Where an interpolation's code (`${` read, its code from `at`) ends: past its `}`.
-	interpolation_end : List(U8), U64, U64 -> U64
-	interpolation_end = |src, at, to| {
-		var $i = at
-		var $depth = 1
-		var $end = to
-		while $depth > 0 and $i < to {
-			c = Text.at(src, $i)
-			if c == '"' {
-				$i = Flow.string_end(src, $i, to)
-			} else if c == '{' {
-				$depth = $depth + 1
-				$i = $i + 1
-			} else if c == '}' {
-				$depth = $depth - 1
-				$i = $i + 1
-				if $depth == 0 {
-					$end = $i
-				}
-			} else {
-				$i = $i + 1
-			}
-		}
-		$end
-	}
-
-	## Where a character literal that starts at `at` (`'`) ends: past its closing quote.
-	char_end : List(U8), U64, U64 -> U64
-	char_end = |src, at, to| {
-		var $i = at + 1
-		if Text.at(src, $i) == '\\' {
-			$i = $i + 2
-		} else {
-			$i = $i + 1
-		}
-		while $i < to and Text.at(src, $i) != '\'' {
-			$i = $i + 1
-		}
-		if ($i < to) $i + 1 else to
-	}
-
 	## The token that closes the bracket opened by the token at `index`: the next `Close` as deep.
-	closing : List(Flow.Token), U64 -> Try(U64, [NotFound])
+	closing : List(RocLex.Token), U64 -> Try(U64, [NotFound])
 	closing = |toks, index| {
 		depth = (toks.get(index) ?? { kind: Comma, at: 0, depth: 0 }).depth
 		var $i = index + 1
@@ -176,7 +54,7 @@ Flow := [].{
 	}
 
 	## The index of the first token at `depth`, from `start`, that `is` says is it.
-	first_at : List(Flow.Token), U64, U64, (Flow.Token -> Bool) -> Try(U64, [NotFound])
+	first_at : List(RocLex.Token), U64, U64, (RocLex.Token -> Bool) -> Try(U64, [NotFound])
 	first_at = |toks, start, depth, is| {
 		var $i = start
 		var $found = Err(NotFound)
@@ -191,7 +69,7 @@ Flow := [].{
 	}
 
 	## Whether the token is the word.
-	is_word : Flow.Token, Str -> Bool
+	is_word : RocLex.Token, Str -> Bool
 	is_word = |token, word|
 		match token.kind {
 			Word(w) => w == word
@@ -202,11 +80,11 @@ Flow := [].{
 	## first, a condition, a branch, `else`, and a last branch or another `if`.
 	chain : List(U8), U64, U64, List(Flow.Piece) -> Try(Flow.Chain, [NotFlow])
 	chain = |src, from, to, spans| {
-		toks = Flow.tokens(src, from, to, spans)
+		toks = RocLex.tokens(src, from, to, spans)
 		Flow.chain_from(src, toks, 0, to, [])
 	}
 
-	chain_from : List(U8), List(Flow.Token), U64, U64, List({ condition : Flow.Piece, parens : Bool, body : Flow.Piece }) -> Try(Flow.Chain, [NotFlow])
+	chain_from : List(U8), List(RocLex.Token), U64, U64, List({ condition : Flow.Piece, parens : Bool, body : Flow.Piece }) -> Try(Flow.Chain, [NotFlow])
 	chain_from = |src, toks, index, to, before| {
 		first = toks.get(index) ?? { kind: Comma, at: 0, depth: 9 }
 		if !Flow.is_word(first, "if") or first.depth != 0 {
@@ -279,7 +157,7 @@ Flow := [].{
 			return Bool.False
 		}
 		c = Text.at(src, next)
-		word = Text.cut(src, next, Text.run_end(src, next, Flow.is_word_part))
+		word = Text.cut(src, next, Text.run_end(src, next, RocLex.is_word_part))
 		markup = c == '<' and (Text.is_letter(Text.at(src, next + 1)) or Text.at(src, next + 1) == '>')
 		word == "and" or word == "or" or (!markup and "=!<>+-*/%.?&|".to_utf8().contains(c))
 	}
@@ -288,7 +166,7 @@ Flow := [].{
 	starts_with_word : List(U8), Flow.Piece, Str -> Bool
 	starts_with_word = |src, piece, word| {
 		at = Text.skip_space(src, piece.from)
-		end = Text.run_end(src, at, Flow.is_word_part)
+		end = Text.run_end(src, at, RocLex.is_word_part)
 		at < piece.to and Text.cut(src, at, end) == word
 	}
 
@@ -309,7 +187,7 @@ Flow := [].{
 
 	arms : List(U8), U64, U64, List(Flow.Piece) -> Try(Flow.Arms, [NotFlow])
 	arms = |src, from, to, spans| {
-		toks = Flow.tokens(src, from, to, spans)
+		toks = RocLex.tokens(src, from, to, spans)
 		first = toks.get(0) ?? { kind: Comma, at: 0, depth: 9 }
 		if !Flow.is_word(first, "match") or first.depth != 0 or first.at != Text.skip_space(src, from) {
 			return Err(NotFlow)
@@ -376,7 +254,7 @@ Flow := [].{
 	## `list.map(|name| row)`, the call last, nothing after its `)`; its lambda's names plain (no `!`).
 	mapped : List(U8), U64, U64, List(Flow.Piece) -> Try(Flow.Mapped, [NotMapped])
 	mapped = |src, from, to, spans| {
-		toks = Flow.tokens(src, from, to, spans)
+		toks = RocLex.tokens(src, from, to, spans)
 		none = { kind: Comma, at: 0, depth: 9 }
 		var $found = Err(NotMapped)
 		var $i = 0
@@ -423,7 +301,7 @@ Flow := [].{
 		var $found = Err(NotFound)
 		for span in outer {
 			if $found == Err(NotFound) and Text.at(src, span.from) == '<' {
-				match Flow.tag_key(src, span) {
+				match Flow.tag_key(src, span, spans) {
 					Key(k) => {
 						$found = Ok({ at: span.from, component: Text.is_upper(Text.at(src, span.from + 1)), key: Key(k) })
 					}
@@ -464,7 +342,7 @@ Flow := [].{
 		if first != '{' {
 			return Bool.False
 		}
-		toks = Flow.tokens(src, from, body.to, spans)
+		toks = RocLex.tokens(src, from, body.to, spans)
 		close_at =
 			match Flow.closing(toks, 0) {
 				Ok(index) => (toks.get(index) ?? { kind: Comma, at: 0, depth: 0 }).at
@@ -515,17 +393,17 @@ Flow := [].{
 						$i = Text.line_end(src, $i)
 					} else if c == '"' {
 						$goes = Bool.False
-						$i = Flow.string_end(src, $i, to)
+						$i = RocLex.string_end(src, $i, to)
 					} else if c == '\'' {
 						$goes = Bool.False
-						$i = Flow.char_end(src, $i, to)
+						$i = RocLex.char_end(src, $i, to)
 					} else if Text.is_letter(c) or c == '_' {
-						end = Text.run_end(src, $i, Flow.is_word_part)
+						end = Text.run_end(src, $i, RocLex.is_word_part)
 						$goes = continuing.contains(Text.cut(src, $i, end))
 						$i = end
 					} else if Text.is_digit(c) {
 						$goes = Bool.False
-						$i = Text.run_end(src, $i, Flow.is_word_part)
+						$i = Text.run_end(src, $i, RocLex.is_word_part)
 					} else if c == ')' or c == ']' or c == '}' or (c == '?' and Text.at(src, $i + 1) != '?') {
 						$goes = Bool.False
 						$i = $i + 1
@@ -542,21 +420,21 @@ Flow := [].{
 	}
 
 	## The `key={…}` of the tag that opens the markup `span`, if it has one.
-	tag_key : List(U8), Flow.Piece -> [Key({ name_at : U64, code : Flow.Piece }), NoKey]
-	tag_key = |src, span| {
+	tag_key : List(U8), Flow.Piece, List(Flow.Piece) -> [Key({ name_at : U64, code : Flow.Piece }), NoKey]
+	tag_key = |src, span, spans| {
 		name_end = Text.run_end(src, span.from + 1, |c| Text.is_alnum(c) or c == '_' or c == '.' or c == '-')
 		var $i = name_end
 		var $key = NoKey
 		while $i < span.to and Text.at(src, $i) != '>' and !(Text.at(src, $i) == '/' and Text.at(src, $i + 1) == '>') {
 			c = Text.at(src, $i)
 			if c == '{' {
-				$i = Flow.braces_end(src, $i, span.to)
+				$i = Flow.braces_end(src, $i, span.to, spans)
 			} else if c == '"' {
-				$i = Flow.string_end(src, $i, span.to)
-			} else if Text.is_letter(c) and !Flow.is_word_part(Text.at(src, $i - 1)) {
+				$i = RocLex.string_end(src, $i, span.to)
+			} else if Text.is_letter(c) and !RocLex.is_word_part(Text.at(src, $i - 1)) {
 				word_end = Text.run_end(src, $i, |b| Text.is_alnum(b) or b == '_' or b == ':' or b == '-' or b == '!' or b == '?')
 				if Text.cut(src, $i, word_end) == "key" and Text.at(src, word_end) == '=' and Text.at(src, word_end + 1) == '{' {
-					close = Flow.braces_end(src, word_end + 1, span.to)
+					close = Flow.braces_end(src, word_end + 1, span.to, spans)
 					$key = Key({ name_at: $i, code: { from: word_end + 2, to: close - 1 } })
 				}
 				$i = word_end
@@ -567,31 +445,15 @@ Flow := [].{
 		$key
 	}
 
-	## Where the braces opened at `at` (`{`) close: past their `}`, strings read through.
-	braces_end : List(U8), U64, U64 -> U64
-	braces_end = |src, at, to| {
-		var $depth = 0
-		var $i = at
-		var $end = to
-		var $going = Bool.True
-		while $going and $i < to {
-			c = Text.at(src, $i)
-			if c == '"' {
-				$i = Flow.string_end(src, $i, to)
-			} else {
-				if c == '{' {
-					$depth = $depth + 1
-				} else if c == '}' {
-					$depth = $depth - 1
-					if $depth == 0 {
-						$end = $i + 1
-						$going = Bool.False
-					}
-				}
-				$i = $i + 1
-			}
+	## Where the braces opened at `at` (`{`) close: past their `}`, markup in them passed over whole (its
+	## text may hold a quote or a brace of its own); `to` when they don't.
+	braces_end : List(U8), U64, U64, List(Flow.Piece) -> U64
+	braces_end = |src, at, to, spans| {
+		toks = RocLex.tokens(src, at, to, spans)
+		match Flow.closing(toks, 0) {
+			Ok(index) => (toks.get(index) ?? { kind: Comma, at: to, depth: 0 }).at + 1
+			Err(_) => to
 		}
-		$end
 	}
 
 	## The names a pattern binds, from its source `pattern` (a tag's payload `Ok(user)`, a record's
@@ -608,9 +470,9 @@ Flow := [].{
 		while $i < src.len() {
 			c = Text.at(src, $i)
 			if c == '"' {
-				$i = Flow.string_end(src, $i, src.len())
+				$i = RocLex.string_end(src, $i, src.len())
 			} else if c == '\'' {
-				$i = Flow.char_end(src, $i, src.len())
+				$i = RocLex.char_end(src, $i, src.len())
 			} else if c == '(' or c == '[' or c == '{' {
 				$open = $open.append(c)
 				$i = $i + 1
@@ -618,9 +480,9 @@ Flow := [].{
 				$open = $open.drop_last(1)
 				$i = $i + 1
 			} else if Text.is_upper(c) {
-				$i = Text.run_end(src, $i, Flow.is_word_part)
+				$i = Text.run_end(src, $i, RocLex.is_word_part)
 			} else if Text.is_lower(c) or c == '_' {
-				end = Text.run_end(src, $i, Flow.is_word_part)
+				end = Text.run_end(src, $i, RocLex.is_word_part)
 				word = Text.cut(src, $i, end)
 				before = Text.skip_space_back(src, $i)
 				prev = if (before > 0) Text.at(src, before - 1) else ' '
@@ -693,7 +555,7 @@ Flow := [].{
 		while $i < src.len() {
 			c = Text.at(src, $i)
 			if Text.is_letter(c) or c == '_' {
-				end = Text.run_end(src, $i, Flow.is_word_part)
+				end = Text.run_end(src, $i, RocLex.is_word_part)
 				word = Text.cut(src, $i, end)
 				prev = if ($i > 0) Text.at(src, $i - 1) else ' '
 				if prev != '.' and names.contains(word) and !$out.contains(word) {
@@ -701,7 +563,7 @@ Flow := [].{
 				}
 				$i = end
 			} else if c == '"' {
-				$i = Flow.string_end(src, $i, src.len())
+				$i = RocLex.string_end(src, $i, src.len())
 			} else {
 				$i = $i + 1
 			}
@@ -874,3 +736,9 @@ expect {
 # Not a `.map` last: something after it, or a lambda with a `!` name.
 expect Flow.mapped("xs!().map(|x| x).len()".to_utf8(), 0, 22, []) == Err(NotMapped)
 expect Flow.mapped("xs!().map(|x!| x)".to_utf8(), 0, 17, []) == Err(NotMapped)
+
+# A tag's key after an attribute whose markup has a quote in its text.
+expect {
+	src = "<Row icon={<b>Don't</b>} key={id} />".to_utf8()
+	Flow.tag_key(src, { from: 0, to: src.len() }, [{ from: 0, to: src.len() }, { from: 11, to: 23 }]) == Key({ name_at: 25, code: { from: 30, to: 32 } })
+}

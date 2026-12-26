@@ -5,6 +5,7 @@
 ## refused and parameters that don't match what the call gives (`report`). What it can't check (SQL
 ## interpolated, in a variable, or marked `Db.unchecked`), and rows whose type it can't read or name
 ## (`Unread`), are counted, and listed with `--verbose`.
+import RocLex
 import Value
 import Text
 import Fs
@@ -118,28 +119,15 @@ Sql := [].{
 		Err(NotFound)
 	}
 
-	## Whether the byte at `at` is code: not in a comment (`#` before it on its line, outside a
-	## string) nor in a string on its line.
+	## Whether the byte at `at` is code: not in a comment or a string that starts on its line.
 	is_code : List(U8), U64 -> Bool
 	is_code = |bytes, at| {
 		var $i = Text.line_start(bytes, at)
-		var $quoted = Bool.False
 		while $i < at {
-			c = Text.at(bytes, $i)
-			if $quoted {
-				if c == '\\' {
-					$i = $i + 1
-				} else if c == '"' {
-					$quoted = Bool.False
-				}
-			} else if c == '"' {
-				$quoted = Bool.True
-			} else if c == '#' {
-				return Bool.False
-			}
-			$i = $i + 1
+			past = RocLex.literal_end(bytes, $i, bytes.len())
+			$i = if (past > $i) past else $i + 1
 		}
-		!$quoted
+		$i == at
 	}
 
 	## The call at `at`, its `(` at `open`: its SQL, and the parameters it gives.
@@ -472,25 +460,8 @@ Sql := [].{
 	## Where the call whose `(` is at `open` ends: after its `)`, strings and brackets inside counted.
 	call_end : List(U8), U64 -> U64
 	call_end = |bytes, open| {
-		var $depth = 0
-		var $i = open
-		while $i < bytes.len() {
-			c = Text.at(bytes, $i)
-			if c == '"' {
-				$i = Sql.literal(bytes, $i + 1).end
-			} else {
-				if c == '(' or c == '[' or c == '{' {
-					$depth = $depth + 1
-				} else if c == ')' or c == ']' or c == '}' {
-					$depth = $depth - 1
-					if $depth == 0 {
-						return $i + 1
-					}
-				}
-				$i = $i + 1
-			}
-		}
-		$i
+		close = RocLex.matching(bytes, open, bytes.len())
+		if (close < bytes.len()) close + 1 else close
 	}
 
 	## Whether the expression the call whose `(` is at `open` starts gives its rows as they are: what
@@ -742,35 +713,13 @@ Sql := [].{
 				$i = $i + 2
 			} else if c == '$' and Text.at(bytes, $i + 1) == '{' {
 				$interpolated = Bool.True
-				$i = Sql.interpolation_end(bytes, $i + 2)
+				$i = RocLex.interpolation_end(bytes, $i + 2, bytes.len())
 			} else {
 				$out = $out.append(c)
 				$i = $i + 1
 			}
 		}
 		{ text: Str.from_utf8_lossy($out), interpolated: $interpolated, end: $i + 1 }
-	}
-
-	## Where an interpolation that starts at `start` (after its `${`) ends: after its `}`, braces and
-	## strings inside it counted.
-	interpolation_end : List(U8), U64 -> U64
-	interpolation_end = |bytes, start| {
-		var $depth = 1
-		var $i = start
-		while $i < bytes.len() and $depth > 0 {
-			c = Text.at(bytes, $i)
-			if c == '"' {
-				$i = Sql.literal(bytes, $i + 1).end
-			} else {
-				if c == '{' {
-					$depth = $depth + 1
-				} else if c == '}' {
-					$depth = $depth - 1
-				}
-				$i = $i + 1
-			}
-		}
-		$i
 	}
 
 	## How many items the list literal at `open` (its `[`) has: its commas outside brackets and
@@ -783,9 +732,11 @@ Sql := [].{
 		var $i = open
 		while $i < bytes.len() {
 			c = Text.at(bytes, $i)
-			if c == '"' {
-				$pending = Bool.True
-				$i = Sql.literal(bytes, $i + 1).end
+			past = RocLex.literal_end(bytes, $i, bytes.len())
+			if past > $i {
+				# A comment is no item.
+				$pending = $pending or c != '#'
+				$i = past
 			} else {
 				if c == '[' or c == '(' or c == '{' {
 					$depth = $depth + 1
@@ -800,8 +751,6 @@ Sql := [].{
 				} else if c == ',' and $depth == 1 {
 					$items = $items + 1
 					$pending = Bool.False
-				} else if c == '#' {
-					$i = Text.line_end(bytes, $i) - 1
 				} else if !Text.is_space_at(bytes, $i) {
 					$pending = Bool.True
 				}

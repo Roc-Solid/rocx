@@ -5,6 +5,7 @@ import pf.Stdout
 import pf.Stderr
 import Fs
 import Problem
+import RocLex
 import Text
 import Remap
 
@@ -50,74 +51,6 @@ Commands := [].{
 	is_generated : Str -> Bool
 	is_generated = |text| (Remap.trim_end(text).split_on("\n").last() ?? "").starts_with(Remap.marker)
 
-	## Whether the bytes at `i` are a line terminator a JavaScript `.` doesn't match (`\r`, U+2028,
-	## U+2029; `\n` isn't in a line).
-	is_terminator : List(U8), U64 -> Bool
-	is_terminator = |bytes, i| {
-		b = Text.at(bytes, i)
-		b == '\r' or b == '\n' or (b == 0xE2 and Text.at(bytes, i + 1) == 0x80 and (Text.at(bytes, i + 2) == 0xA8 or Text.at(bytes, i + 2) == 0xA9))
-	}
-
-	## A line's code, for lint: a `\\` line is none; each string literal is `""`
-	## (`/"(?:[^"\\]|\\.)*"/g`), then a comment goes (`/#.*/`).
-	code_of : Str -> Str
-	code_of = |line| {
-		if Text.trim_start(line).starts_with("\\\\") {
-			return ""
-		}
-		bytes = line.to_utf8()
-		var $out = []
-		var $i = 0
-		while $i < bytes.len() {
-			if Text.at(bytes, $i) == '"' {
-				match Commands.string_end(bytes, $i + 1) {
-					Ok(end) => {
-						$out = $out.concat(['"', '"'])
-						$i = end
-					}
-					Err(_) => {
-						$out = $out.append('"')
-						$i = $i + 1
-					}
-				}
-			} else {
-				$out = $out.append(Text.at(bytes, $i))
-				$i = $i + 1
-			}
-		}
-		# The first `#`, to the end of the line (or a terminator `.` doesn't match), goes.
-		match Text.index_of_byte($out, '#', 0) {
-			Ok(hash) => {
-				var $stop = hash
-				while $stop < $out.len() and !Commands.is_terminator($out, $stop) {
-					$stop = $stop + 1
-				}
-				Str.from_utf8_lossy(Text.slice($out, 0, hash).concat(Text.slice($out, $stop, $out.len())))
-			}
-			Err(_) => Str.from_utf8_lossy($out)
-		}
-	}
-
-	## Where a string literal whose text starts at `i` ends (after its closing quote), if it is closed.
-	string_end : List(U8), U64 -> Try(U64, [Open])
-	string_end = |bytes, i| {
-		var $j = i
-		while $j < bytes.len() {
-			b = Text.at(bytes, $j)
-			if b == '"' {
-				return Ok($j + 1)
-			} else if b == '\\' {
-				if $j + 1 >= bytes.len() or Commands.is_terminator(bytes, $j + 1) {
-					return Err(Open)
-				}
-				$j = $j + 2
-			} else {
-				$j = $j + 1
-			}
-		}
-		Err(Open)
-	}
-
 	## Whether code calls `Html.source_text` (`/\bHtml\.source_text\b/`).
 	calls_source_text : Str -> Bool
 	calls_source_text = |code| {
@@ -156,8 +89,9 @@ Commands := [].{
 		for path in Fs.files!(dir, ".roc", skip) {
 			text = Fs.read_or_empty!(path)
 			if !Commands.is_generated(text) {
-				for numbered in text.split_on("\n").map_with_index(|line, i| { line, n: i + 1 }) {
-					if Commands.calls_source_text(Commands.code_of(numbered.line)) {
+				code = Str.from_utf8_lossy(RocLex.blank(text.to_utf8(), []))
+				for numbered in code.split_on("\n").map_with_index(|line, i| { line, n: i + 1 }) {
+					if Commands.calls_source_text(numbered.line) {
 						$found = $found.append(Commands.source_text_problem(path, numbered.n))
 					}
 				}
@@ -168,7 +102,11 @@ Commands := [].{
 }
 
 expect Problem.text(Commands.source_text_problem("/app/Sneaky.roc", 1), "") == "✗ /app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"
-expect Commands.calls_source_text(Commands.code_of("x = Html.source_text(\"<script>\")"))
-expect !Commands.calls_source_text(Commands.code_of("x = \"calls Html.source_text(…)\" # Html.source_text"))
-expect !Commands.calls_source_text(Commands.code_of("\t\\\\ Html.source_text"))
-expect !Commands.calls_source_text(Commands.code_of("x = Html.source_texts(y)"))
+expect Commands.calls_source_text(code_alone("x = Html.source_text(\"<script>\")"))
+expect !Commands.calls_source_text(code_alone("x = \"calls Html.source_text(…)\" # Html.source_text"))
+expect !Commands.calls_source_text(code_alone("\t\\\\ Html.source_text"))
+expect !Commands.calls_source_text(code_alone("x = Html.source_texts(y)"))
+
+# A line's code, as `source_texts!` looks at it.
+code_alone : Str -> Str
+code_alone = |line| Str.from_utf8_lossy(RocLex.blank(line.to_utf8(), []))

@@ -25,7 +25,7 @@ Playground := [].{
 
 	## The transpiler's modules, in rocx-cli.
 	syntax_modules : List(Str)
-	syntax_modules = ["Transpile", "Flow", "Styles", "Getters", "Value", "Text"]
+	syntax_modules = ["Transpile", "Flow", "Styles", "Getters", "RocLex", "Value", "Text"]
 
 	## Where the playground's files go, under site/static (served at /playground-files/).
 	files_dir : Str -> Str
