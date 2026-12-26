@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Transition
 import pf.Solid exposing [untrack!]
-import pf.Router exposing [use_submissions!]
+import pf.Router exposing [use_action!]
 import presence.AvatarStack
 import presence.Stack
 import presence.Wire
@@ -24,8 +24,8 @@ CardTile := [].{
 	view! = |{ card!, shared }| {
 		{ board, board!, dragging!, set_dragging!, over!, set_over!, others!, .. } = shared
 		# Its card's: a row per card id, so the id read once is meant.
-		archives = use_submissions!(Api.post_b_board_cards_card_archive({ board: board, card: Board.card_number(untrack!(|| card!().id)) }))
-		refused_archives! = || Shared.refused(archives.all!().keep_if(|sent| sent.input.map_ok(|input| input.archived) ?? Bool.False))
+		archives = use_action!(Api.post_b_board_cards_card_archive({ board: board, card: Board.card_number(untrack!(|| card!().id)) }))
+		refused_archives! = || Shared.refused(archives.refused!().keep_if(|sent| sent.input.map_ok(|input| input.archived) ?? Bool.False))
 		# The drag's end, whether dropped or called off (Escape). A drop that moves this tile to
 		# another column removes it before its dragend: the column's drop handler clears these too.
 		ended! = || {
@@ -63,7 +63,7 @@ CardTile := [].{
 				{CardTile.assignee(board!().people, card!().assignee)}
 			</div>
 			{CardTile.editing(board!(), card!().id)}
-			<Refusals refused!={refused_archives!} forget!={|sent| archives.clear!(sent)} />
+			<Refusals refused!={refused_archives!} forget!={|sent| archives.forget!(sent)} />
 		</li>
 	}
 

@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_signal!, create_optimistic_store!, is_pending!]
-import pf.Router exposing [use_action!, use_submission!, use_submissions!]
+import pf.Router exposing [use_action!]
 import pf.Endpoint
 import pf.Server
 import pf.Errored
@@ -53,11 +53,9 @@ Planner := [].{
 
 	view! : {} => Html
 	view! = |{}| {
-		moves = use_submissions!(Planner.move({}))
-		move! = use_action!(Planner.move({}))
-		add! = use_action!(Planner.add({}))
-		adding = use_submission!(Planner.add({}))
-		remove! = use_action!(Planner.remove({}))
+		moves = use_action!(Planner.move({}))
+		adding = use_action!(Planner.add({}))
+		removing = use_action!(Planner.remove({}))
 		(dragging!, set_dragging!) = create_signal!("")
 		(over!, set_over!) = create_signal!("")
 		(note!, set_note!) = create_signal!("")
@@ -70,16 +68,16 @@ Planner := [].{
 			set_dragging!("")
 			if (card.is_empty()) {} else {
 				set_cards!(|cards| Planner.moved(cards, { card, day }))
-				move!({ card, day })
+				moves.send!({ card, day })
 			}
 		}
 		added! = || {
 			set_cards!(|cards| if (cards.any(|card| card.id == Planner.epsilon.id)) cards else cards.append(Planner.epsilon))
-			add!(Planner.epsilon)
+			adding.send!(Planner.epsilon)
 		}
 		removed! = || {
 			set_cards!(|cards| cards.drop_if(|card| card.id == Planner.epsilon.id))
-			remove!({ card: Planner.epsilon.id })
+			removing.send!({ card: Planner.epsilon.id })
 		}
 		<main class="planner">
 			<Errored fallback={|failure, _| <p class="problem">{Errored.text(failure)}</p>}>
@@ -108,10 +106,10 @@ Planner := [].{
 			<p class="add-refused">{Planner.explained(adding.error!())}</p>
 			<button class="remove" type="button" on:click={removed!}>Remove Epsilon</button>
 			<p class="pending">{moves.all!().keep_if(|sent| sent.pending).len().to_str()} on their way</p>
-			{...moves.all!().keep_if(|sent| sent.error.is_ok()).map(|sent|
+			{...moves.refused!().map(|sent|
 				<p key={sent.id} class="refused">
-					<span class="why">{Planner.explained(sent.error)}</span>
-					<button class="dismiss" type="button" on:click={|| moves.clear!(sent.id)}>Dismiss</button>
+					<span class="why">{Planner.explained(Ok(sent.why))}</span>
+					<button class="dismiss" type="button" on:click={|| moves.forget!(sent.id)}>Dismiss</button>
 				</p>
 			)}
 			<a class="elsewhere" href="/elsewhere" on:click.prevent={|| set_note!("the page's")}>Elsewhere</a>

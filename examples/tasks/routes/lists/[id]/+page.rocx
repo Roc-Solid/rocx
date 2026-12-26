@@ -1,7 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_memo!, create_optimistic_store!, create_signal!, is_pending!, refresh!]
-import pf.Router exposing [use_action!, use_search_params!, use_submissions!]
-import pf.Endpoint
+import pf.Router exposing [use_action!, use_search_params!]
 import pf.Server
 import pf.Title
 import forms.Issues
@@ -44,14 +43,10 @@ Board := [].{
 		# contract (Generated/Api): what it sends, what it answers. A row's forms, and the add form,
 		# post to these without JavaScript; with it, their handlers send them as actions, and the
 		# page reads their submissions here (on their way, refused).
-		adds = use_submissions!(Api.post_lists_id({ id: list }))
-		toggles = use_submissions!(Api.post_tasks_toggle({}))
-		moves = use_submissions!(Api.post_tasks_move({}))
-		removes = use_submissions!(Api.post_tasks_delete({}))
-		send_add! = use_action!(Api.post_lists_id({ id: list }))
-		send_toggle! = use_action!(Api.post_tasks_toggle({}))
-		send_move! = use_action!(Api.post_tasks_move({}))
-		send_remove! = use_action!(Api.post_tasks_delete({}))
+		adds = use_action!(Api.post_lists_id({ id: list }))
+		toggles = use_action!(Api.post_tasks_toggle({}))
+		moves = use_action!(Api.post_tasks_move({}))
+		removes = use_action!(Api.post_tasks_delete({}))
 		# The task being dragged, and the one it is over: 0 for none (no task's id).
 		(dragging!, set_dragging!) = create_signal!(0.I64)
 		(over!, set_over!) = create_signal!(0.I64)
@@ -66,19 +61,19 @@ Board := [].{
 		(tasks!, set_tasks!) = create_optimistic_store!(|| sheet!().tasks)
 		add! = |adding| {
 			set_tasks!(|tasks| Tasks.added(tasks, adding))
-			send_add!(adding)
+			adds.send!(adding)
 		}
 		toggle! = |toggle| {
 			set_tasks!(|tasks| Tasks.toggled(tasks, toggle))
-			send_toggle!(toggle)
+			toggles.send!(toggle)
 		}
 		move! = |move| {
 			set_tasks!(|tasks| Tasks.moved(tasks, move))
-			send_move!(move)
+			moves.send!(move)
 		}
 		remove! = |gone| {
 			set_tasks!(|tasks| Tasks.removed(tasks, gone))
-			send_remove!(gone)
+			removes.send!(gone)
 		}
 		shown! = create_memo!(|| Tasks.visible(tasks!(), filter!(), sheet!().me))
 		counts! = || {
@@ -95,10 +90,10 @@ Board := [].{
 		refused! = || {
 			whys =
 				[
-					adds.all!().keep_oks(|sent| sent.error),
-					toggles.all!().keep_oks(|sent| sent.error),
-					moves.all!().keep_oks(|sent| sent.error),
-					removes.all!().keep_oks(|sent| sent.error),
+					adds.refused!().map(|each| each.why),
+					toggles.refused!().map(|each| each.why),
+					moves.refused!().map(|each| each.why),
+					removes.refused!().map(|each| each.why),
 				]
 					.join()
 			whys.last().map_ok(Board.why)
@@ -106,26 +101,10 @@ Board := [].{
 		# Dismissed: the refusals forgotten, and the list read again, since what was refused may
 		# have changed meanwhile (a task deleted in another tab is gone from this one too).
 		dismiss! = || {
-			for sent in adds.all!() {
-				if sent.error.is_ok() {
-					adds.clear!(sent.id)
-				}
-			}
-			for sent in toggles.all!() {
-				if sent.error.is_ok() {
-					toggles.clear!(sent.id)
-				}
-			}
-			for sent in moves.all!() {
-				if sent.error.is_ok() {
-					moves.clear!(sent.id)
-				}
-			}
-			for sent in removes.all!() {
-				if sent.error.is_ok() {
-					removes.clear!(sent.id)
-				}
-			}
+			adds.forget_refused!()
+			toggles.forget_refused!()
+			moves.forget_refused!()
+			removes.forget_refused!()
 			reload!()
 		}
 		board = {
@@ -133,9 +112,9 @@ Board := [].{
 			shown!,
 			people!: || sheet!().people,
 			today!: || sheet!().today,
-			toggle: Endpoint.url_of(Api.post_tasks_toggle({})),
-			move: Endpoint.url_of(Api.post_tasks_move({})),
-			remove: Endpoint.url_of(Api.post_tasks_delete({})),
+			toggle: toggles.url(),
+			move: moves.url(),
+			remove: removes.url(),
 			toggle!,
 			move!,
 			remove!,

@@ -1,7 +1,6 @@
 import pf.Html
-import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import ../../Board
 import ../../Generated/Api
 import ../../Generated/Paths
@@ -18,7 +17,7 @@ home! : () => { me : Board.Person, boards : List(Board.Summary) }
 home! = || Api.get_api({}).read!()
 
 view! = |_| {
-	creating = use_submission!(Api.post_api({}))
+	creating = use_action!(Api.post_api({}))
 	<div class="home">
 		<header class="top">
 			<span class="brand"><span class="mark" aria-hidden="true">▲</span> Board</span>
@@ -39,7 +38,7 @@ view! = |_| {
 					</li>
 				)}
 			</ul>
-			<form class="new" method="post" action={Endpoint.url_of(Api.post_api({}))}>
+			<form class="new" method="post" action={creating.url()}>
 				<label for="board-name">A new board</label>
 				<div class="row">
 					<input id="board-name" name="name" placeholder="Q1 roadmap" maxlength="60" required value={creating.field!("name")} />

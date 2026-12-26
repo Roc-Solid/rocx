@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import pf.Solid exposing [create_memo!]
 import qr.QrCode
 import ../../../Generated/Api
@@ -23,9 +23,9 @@ view! = |_| {
 	# Read in a memo and shown where it is read, so it is read again after each of the forms.
 	me! = create_memo!(|| account!())
 	two_factor! = || me!().two_factor
-	setting_up = use_submission!(Api.post_account_two_factor({}))
-	confirming = use_submission!(Api.post_account_two_factor_confirm({}))
-	stopping = use_submission!(Api.post_account_two_factor_off({}))
+	setting_up = use_action!(Api.post_account_two_factor({}))
+	confirming = use_action!(Api.post_account_two_factor_confirm({}))
+	stopping = use_action!(Api.post_account_two_factor_off({}))
 	<>
 		<section class="who">
 			<h1>Your account</h1>
@@ -59,7 +59,7 @@ view! = |_| {
 			}}
 			{match two_factor!() {
 				On({ recovery_codes }) =>
-					<form method="post" action={Endpoint.url_of(Api.post_account_two_factor_off({}))}>
+					<form method="post" action={stopping.url()}>
 						<p>On: signing in asks for the code your authenticator app shows. You have {recovery_codes} recovery codes left.</p>
 						<label for="off-code">To turn it off, a code from your app or a recovery code</label>
 						<input id="off-code" name="code" required autocomplete="one-time-code" autocapitalize="off" spellcheck="false" />
@@ -70,7 +70,7 @@ view! = |_| {
 						}}
 					</form>
 				Pending({ secret, uri }) =>
-					<form method="post" action={Endpoint.url_of(Api.post_account_two_factor_confirm({}))}>
+					<form method="post" action={confirming.url()}>
 						<p>Scan this with your authenticator app, or type in the key below it. Then enter the code the app shows.</p>
 						<div class="qr">
 							<QrCode text={uri} label="A QR code for your authenticator app" />
@@ -85,7 +85,7 @@ view! = |_| {
 						}}
 					</form>
 				Off =>
-					<form method="post" action={Endpoint.url_of(Api.post_account_two_factor({}))}>
+					<form method="post" action={setting_up.url()}>
 						<p>Off. Turned on, signing in asks for a code from an authenticator app on your phone too, so a stolen email account isn't enough to get in.</p>
 						<button type="submit" disabled={setting_up.pending!()}>Set up</button>
 						{match setting_up.error!() {

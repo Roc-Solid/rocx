@@ -1,5 +1,5 @@
 import pf.Server
-import pf.Submissions
+import pf.Action
 import presence.Room
 import presence.Wire
 import ../Board
@@ -32,17 +32,16 @@ Shared := [].{
 		open! : () => Str,
 		set_open! : Str => {},
 		others! : () => List(Room.Here(Wire.Meta(Board.Viewing))),
-		adds : Submissions(Shared.Adding, Str),
-		add! : Shared.Adding => {},
+		adds : Action(Shared.Adding, Str),
 	}
 
 	## A change the server refused, as `Refusals` shows it: its submission's id, which forgets it
 	## (`clear!`), and why.
 	Refused : { id : U64, why : Str }
 
-	## The refused ones among a form's or a control's submissions (`use_submissions!(…).all!()`).
-	refused : List(Submissions.Sent(arg, result)) -> List(Shared.Refused)
-	refused = |sent| sent.keep_oks(|each| each.error.map_ok(|problem| { id: each.id, why: Shared.why(problem) }))
+	## An action's refused submissions (`refused!`), with why as the board says it.
+	refused : List({ id : U64, input : Try(arg, [NoInput]), why : Server.Problem }) -> List(Shared.Refused)
+	refused = |all| all.map(|each| { id: each.id, why: Shared.why(each.why) })
 
 	## Why the server refused a change, as the board says it: in its own words ("Ada is editing this
 	## card."), but past the rate limit (429) and for what has gone meanwhile (404).

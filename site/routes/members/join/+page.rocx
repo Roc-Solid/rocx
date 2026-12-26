@@ -1,7 +1,6 @@
 import pf.Html
-import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import ../../../Generated/Api
 import ../../../Ui/PageHero
 import ../../../Ui/Button
@@ -18,7 +17,7 @@ meta = {
 
 view! = |_| {
 	join = Api.post_members_join({})
-	submission = use_submission!(join)
+	submission = use_action!(join)
 	<>
 		<NoHydration>
 			<PageHero
@@ -30,7 +29,7 @@ view! = |_| {
 				members' page. It is a plain HTML form, so it works without JavaScript too.
 			</PageHero>
 		</NoHydration>
-		<form class="join" method="post" action={Endpoint.url_of(join)}>
+		<form class="join" method="post" action={submission.url()}>
 			<input type="text" name="name" placeholder="A name" aria-label="Your name" value={submission.field!("name")} required />
 			<Button submit primary>Join</Button>
 		</form>

@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import pf.Solid exposing [create_memo!]
 import qr/QrCode
 import Api
@@ -23,9 +23,9 @@ view! = |_| {
 	# Read in a memo and shown where it is read, so it is read again after each of the forms.
 	me! = create_memo!(|| account!())
 	two_factor! = || me!().two_factor
-	setting_up = use_submission!(Api.post_account_two_factor({}))
-	confirming = use_submission!(Api.post_account_two_factor_confirm({}))
-	stopping = use_submission!(Api.post_account_two_factor_off({}))
+	setting_up = use_action!(Api.post_account_two_factor({}))
+	confirming = use_action!(Api.post_account_two_factor_confirm({}))
+	stopping = use_action!(Api.post_account_two_factor_off({}))
 	Html.join([
 		Html.element("section", [Html.attr_literal("class", "who rx-xzi4pi"),], [
 			Html.element("h1", [Html.attr_literal("class", "rx-xzi4pi"),], [Html.text("Your account"),]), Html.text(" "),
@@ -59,7 +59,7 @@ view! = |_| {
 			) }), Html.text(" "),
 			Html.branched(|| Ok(match  two_factor!()  { On({ recovery_codes: _ }) => "0", Pending({ secret: _, uri: _ }) => "1", Off => "2" }), || match  two_factor!()  {
 				On({ recovery_codes: _ }) => (|recovery_codes!| Html.hole_of(|| Html.hole(
-					Html.element("form", [Html.attr_literal("method", "post"), Html.attr("action", Endpoint.url_of(Api.post_account_two_factor_off({}))), Html.attr_literal("class", "rx-xzi4pi"),], [
+					Html.element("form", [Html.attr_literal("method", "post"), Html.attr("action", stopping.url()), Html.attr_literal("class", "rx-xzi4pi"),], [
 						Html.element("p", [Html.attr_literal("class", "rx-xzi4pi"),], [Html.text("On: signing in asks for the code your authenticator app shows. You have "), Html.hole_of(|| Html.hole(recovery_codes!())), Html.text(" recovery codes left."),]), Html.text(" "),
 						Html.element("label", [Html.attr_literal("for", "off-code"), Html.attr_literal("class", "rx-xzi4pi"),], [Html.text("To turn it off, a code from your app or a recovery code"),]), Html.text(" "),
 						Html.void("input", [Html.attr_literal("id", "off-code"), Html.attr_literal("name", "code"), Html.attr("required", Bool.True), Html.attr_literal("autocomplete", "one-time-code"), Html.attr_literal("autocapitalize", "off"), Html.attr_literal("spellcheck", "false"), Html.attr_literal("class", "rx-xzi4pi"),]), Html.text(" "),
@@ -70,7 +70,7 @@ view! = |_| {
 						) }),
 					]))))(|| match  two_factor!()  { On({ recovery_codes }) => recovery_codes, _ => Html.unmatched!("recovery_codes is read after its match arm stopped matching") })
 				Pending({ secret: _, uri: _ }) => (|secret!, uri!| Html.hole_of(|| Html.hole(
-					Html.element("form", [Html.attr_literal("method", "post"), Html.attr("action", Endpoint.url_of(Api.post_account_two_factor_confirm({}))), Html.attr_literal("class", "rx-xzi4pi"),], [
+					Html.element("form", [Html.attr_literal("method", "post"), Html.attr("action", confirming.url()), Html.attr_literal("class", "rx-xzi4pi"),], [
 						Html.element("p", [Html.attr_literal("class", "rx-xzi4pi"),], [Html.text("Scan this with your authenticator app, or type in the key below it. Then enter the code the app shows."),]), Html.text(" "),
 						Html.element("div", [Html.attr_literal("class", "qr rx-xzi4pi"),], [
 							Html.component(|| QrCode.view!({ text: || uri!(), label: || "A QR code for your authenticator app", })),
@@ -85,7 +85,7 @@ view! = |_| {
 						) }),
 					]))))(|| match  two_factor!()  { Pending({ secret, uri: _ }) => secret, _ => Html.unmatched!("secret is read after its match arm stopped matching") }, || match  two_factor!()  { Pending({ secret: _, uri }) => uri, _ => Html.unmatched!("uri is read after its match arm stopped matching") })
 				Off => Html.hole_of(|| Html.hole(
-					Html.element("form", [Html.attr_literal("method", "post"), Html.attr("action", Endpoint.url_of(Api.post_account_two_factor({}))), Html.attr_literal("class", "rx-xzi4pi"),], [
+					Html.element("form", [Html.attr_literal("method", "post"), Html.attr("action", setting_up.url()), Html.attr_literal("class", "rx-xzi4pi"),], [
 						Html.element("p", [Html.attr_literal("class", "rx-xzi4pi"),], [Html.text("Off. Turned on, signing in asks for a code from an authenticator app on your phone too, so a stolen email account isn't enough to get in."),]), Html.text(" "),
 						Html.element("button", [Html.attr_literal("type", "submit"), Html.attr_of("disabled", || Html.attr_value(setting_up.pending!())), Html.attr_literal("class", "rx-xzi4pi"),], [Html.text("Set up"),]), Html.text(" "),
 						Html.branched(|| Ok(match  setting_up.error!()  { Ok(_) => "0", Err(_) => "1" }), || match  setting_up.error!()  {

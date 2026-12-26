@@ -1,18 +1,17 @@
 import pf.Html
-import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import ../Generated/Api
 
 ## The form that subscribes an address to alerts (`POST /api/subscribe`). With the runtime it is sent
 ## with `fetch` and says how it went in place; without JavaScript it posts, and the server sends the
-## browser back here with a flash, which says the same (`use_submission!` reads either).
+## browser back here with a flash, which says the same (`use_action!` reads either).
 SubscribeForm := [].{
 	view! : {} => Html
 	view! = |{}| {
 		subscribe = Api.post_subscribe({})
-		submission = use_submission!(subscribe)
-		<form class="subscribe" method="post" action={Endpoint.url_of(subscribe)}>
+		submission = use_action!(subscribe)
+		<form class="subscribe" method="post" action={submission.url()}>
 			<label for="subscribe-email">Get an email when an incident opens or closes</label>
 			<div class="row">
 				<input id="subscribe-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" value={submission.field!("email")} />

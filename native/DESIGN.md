@@ -305,7 +305,7 @@ the phone build instead.
   `on:keydown` for Enter come from the native fields; `on:submit` from a form's submit button and
   the keyboard's return key.
 - A `<form>` posting to an endpoint behaves as the browser's runtime already makes it: its named
-  fields are gathered and sent, and its submission is read (`use_submissions!`).
+  fields are gathered and sent, and its submission is read (`Action.error!`, `Action.all!`).
 - Focus, the keyboard and scrolling a focused field into view are the host's. `on:viewport`
   (`<Repeat>`'s virtual lists) works from the scroll offset and the layout, with no
   IntersectionObserver.

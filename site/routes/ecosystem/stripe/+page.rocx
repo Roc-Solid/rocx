@@ -71,7 +71,7 @@ view! = |_|
 				<strong>2. Off to Checkout.</strong> A plan's button posts its price to your endpoint, which calls
 				<code>Stripe.checkout!</code> and redirects: every success is a redirect, so it answers a
 				<code>Server.Response</code> of its own (D-106), and the runtime follows it to Checkout. The button's
-				form reads its refusal (<code>use_submission!</code>) and shows it beside the button: Stripe's words
+				form reads its refusal (<code>use_action!</code>) and shows it beside the button: Stripe's words
 				when it refused, or why it couldn't be reached. The mode comes from your plan, never the form. Each
 				user gets one Stripe customer, made the first time. A price may be named by its lookup key, set in
 				the Dashboard: <code>{"Stripe.price!(\"pro_monthly\")"}</code> is its id, the same key in test and

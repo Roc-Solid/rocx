@@ -1,8 +1,7 @@
 import pf.Html
-import pf.Endpoint
 import pf.Server
 import pf.Title
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import pf.Solid exposing [create_memo!]
 import ../../../../Note
 import ../../../../Generated/Api
@@ -25,8 +24,8 @@ Params : { id : I64 }
 view! = |{ params }| {
 	me! = create_memo!(|| Api.get_me({}).read!())
 	note! = create_memo!(|| Api.get_notes_id({ id: params.id }).read!())
-	acting = use_submission!(Api.post_notes_id({ id: params.id }))
-	action = Endpoint.url_of(Api.post_notes_id({ id: params.id }))
+	acting = use_action!(Api.post_notes_id({ id: params.id }))
+	action = acting.url()
 	<div>
 		<Title>{"${note!().title} · Notes"}</Title>
 		{Topbar.view({ email: me!().email, query: "" })}

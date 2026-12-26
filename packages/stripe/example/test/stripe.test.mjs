@@ -609,7 +609,7 @@ for (const database of databases) {
 		});
 
 		// The pages in a browser (the browser's half is built for SQLite only): their forms sent by the
-		// runtime, each read by its page (`use_submission!`), whose redirect is followed and whose
+		// runtime, each read by its page (`use_action!`), whose redirect is followed and whose
 		// refusal shows beside its button.
 		if (database === "sqlite") {
 			eachEngine("in a browser", (engine) => {

@@ -1,8 +1,7 @@
 import pf.Html
-import pf.Endpoint
 import pf.Server
 import pf.Title
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import pf.Solid exposing [create_memo!]
 import ../../../../../Note
 import ../../../../../Generated/Api
@@ -23,13 +22,13 @@ Params : { id : I64 }
 view! = |{ params }| {
 	me! = create_memo!(|| Api.get_me({}).read!())
 	note! = create_memo!(|| Api.get_notes_id({ id: params.id }).read!())
-	saving = use_submission!(Api.post_notes_id_edit({ id: params.id }))
+	saving = use_action!(Api.post_notes_id_edit({ id: params.id }))
 	typed! = |name, saved| if (saving.error!().is_ok()) saving.field!(name) else saved
 	<div>
 		<Title>{"Editing ${note!().title} · Notes"}</Title>
 		{Topbar.view({ email: me!().email, query: "" })}
 		<main id="main" class="page">
-			<form method="post" action={Endpoint.url_of(Api.post_notes_id_edit({ id: params.id }))} class="sheet">
+			<form method="post" action={saving.url()} class="sheet">
 				<Editor title={typed!("title", note!().title)} body={typed!("body", note!().body)} tags={typed!("tags", Note.tags_text(note!().tags))} />
 				{match saving.error!() {
 					Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>

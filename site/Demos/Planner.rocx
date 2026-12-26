@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_optimistic_store!, create_signal!, is_pending!]
-import pf.Router exposing [use_action!, use_submissions!]
+import pf.Router exposing [use_action!]
 import pf.Server
 import PlannerDay
 import ../Generated/Api
@@ -11,17 +11,16 @@ import ../Generated/Api
 ## waiting (`use_action!`) to an endpoint that takes 800 ms and refuses a full day or the dentist;
 ## once it is in, the week is read again, and the server's takes the place of the guess, the week a
 ## little dimmed while it is read again (`is_pending!`). A refused move goes back at once, while the
-## others on their way stay, and says why (`use_submissions!`). Plans glide from day to day.
+## others on their way stay, and says why (`refused!`). Plans glide from day to day.
 Planner := [].{
 
 	## Why a move was refused, as the page says it.
-	why : Try(Server.Problem, [NoError]) -> Str
-	why = |error|
-		match error {
-			Ok(Refused(404, _)) | Ok(Refused(405, _)) => "No server answers moves here (a static copy of the site): the plan goes back."
-			Ok(Refused(_, said)) => said
-			Ok(problem) => Server.explain(problem)
-			Err(NoError) => ""
+	why : Server.Problem -> Str
+	why = |problem|
+		match problem {
+			Refused(404, _) | Refused(405, _) => "No server answers moves here (a static copy of the site): the plan goes back."
+			Refused(_, said) => said
+			_ => Server.explain(problem)
 		}
 
 	## How many moves are on their way, as the page says it.
@@ -30,15 +29,14 @@ Planner := [].{
 
 	view! : {} => Html
 	view! = |{}| {
-		moves = use_submissions!(Api.post_planner_move({}))
-		send! = use_action!(Api.post_planner_move({}))
+		moves = use_action!(Api.post_planner_move({}))
 		(dragging!, set_dragging!) = create_signal!("")
 		(over!, set_over!) = create_signal!("")
 		week = Api.get_planner({})
 		(plans!, set_plans!) = create_optimistic_store!(|| week.read!())
 		move! = |move| {
 			set_plans!(|plans| PlannerDay.moved(plans, move))
-			send!(move)
+			moves.send!(move)
 		}
 		board = { plans!, dragging!, set_dragging!, over!, set_over!, move! }
 		<div class="planner">
@@ -48,10 +46,10 @@ Planner := [].{
 				)}
 			</div>
 			<p class="status" class:saving={moves.pending!()}>{Planner.status(moves.all!().keep_if(|sent| sent.pending).len())}</p>
-			{...moves.all!().keep_if(|sent| sent.error.is_ok()).map(|sent|
+			{...moves.refused!().map(|sent|
 				<p key={sent.id} class="refused">
-					<span>{Planner.why(sent.error)}</span>
-					<button type="button" on:click={|| moves.clear!(sent.id)}>Dismiss</button>
+					<span>{Planner.why(sent.why)}</span>
+					<button type="button" on:click={|| moves.forget!(sent.id)}>Dismiss</button>
 				</p>
 			)}
 		</div>

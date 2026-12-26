@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Router exposing [use_search_params!, use_submission!]
+import pf.Router exposing [use_action!, use_search_params!]
 import forms.LiveForm
 import forms.TextField
 import ../../PlateForm
@@ -15,7 +15,7 @@ meta = { title: "Sign in" }
 view! = |_| {
 	address = use_search_params!()
 	live = LiveForm.of!(PlateForm.password, Api.post_sign_in({}))
-	signing_in = use_submission!(Api.post_sign_in({}))
+	signing_in = use_action!(Api.post_sign_in({}))
 	<section class="sign-in card">
 		<h1>Plate</h1>
 		<p class="quiet">This diary has a password.</p>

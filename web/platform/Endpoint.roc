@@ -77,7 +77,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 	## it, and what that held would never be let go of. Its reader of a form's fields (`FormBody`,
 	## D-038) is made here, where Api's annotation gives the arg its type, in both copies: the
 	## server's router reads a form posted to it with it (`bind` keeps it), and the browser what a
-	## form sent (`Router.use_submission!`).
+	## form sent (`Action.input!`).
 	remote : Endpoint.Method, Str -> Endpoint(context, arg, result) where [arg.FormBody.Readable]
 	remote = |method, url| { method: method, url: url, run: |_, _, _| crash "a contract (Generated/Api) has no handler: the router answers with Generated/Handlers' endpoint of the same name. Send it (Endpoint.send!)", form: Typed(|fields| FormBody.parse(fields)) }
 
@@ -107,7 +107,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 	## (`Endpoint.checked(Endpoint.remote(Post, "/signup"), Signup.form)`), which the platform
 	## doesn't know. Generated/Api makes a method's contract so when its route file names its body's
 	## rules (`post_body = Signup.form`), in both copies, so a submission in the browser reads what
-	## was typed by them too (`Submission.input!`: nothing while it doesn't pass).
+	## was typed by them too (`Action.input!`: nothing while it doesn't pass).
 	checked : Endpoint(context, arg, result), rules -> Endpoint(context, arg, result)
 		where [
 			rules.parse : rules, List({ name : Str, value : Str }) -> Try(arg, issues),
@@ -140,7 +140,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 
 	## Its reader of a form's fields as its arg (`FormBody`, or its rules when it is `checked`: then
 	## why is the issues' JSON), or why it can't: what a submission of a form to it reads what was
-	## typed with (`Router.use_submission!`, `Submission.input!`).
+	## typed with (`Action.input!`).
 	form_of : Endpoint(context, arg, result) -> (List({ name : Str, value : Str }) -> Try(arg, Str))
 	form_of = |endpoint|
 		match endpoint.form {
@@ -196,7 +196,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 	## A form's fields given ahead of time (Solid Router's `action.with`) are a query too: the form's
 	## `action` is `Endpoint.url_of(toggle.with_query([{ name: "id", value: todo.id.to_str() }]))`,
 	## which the endpoint reads before the form's own fields, with JavaScript or without. Its submissions are
-	## the endpoint's (`use_submission!(toggle)`): the runtime keeps a form's by its URL's path.
+	## the endpoint's (`use_action!(toggle)`): the runtime keeps a form's by its URL's path.
 	with_query : Endpoint(context, arg, result), List({ name : Str, value : Str }) -> Endpoint(context, arg, result)
 	with_query = |endpoint, pairs|
 		if pairs.is_empty() {
@@ -482,7 +482,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 	## A form a browser posted without the runtime (a plain `<form method="post">`: a form's body,
 	## `accept: text/html`) gets neither its result nor its refusal, which would be a page of JSON or
 	## of text: it goes back to the page it came from, which reads them with what was typed
-	## (`Server.flash_back!`, `Server.flash!`, `use_submission!`). A form the runtime sent
+	## (`Server.flash_back!`, `Server.flash!`, `use_action!`). A form the runtime sent
 	## (`x-rocx-submission`) gets them. An answer of the handler's own is sent as it is: a redirect
 	## to the runtime's form comes back as 200 with `x-rocx-redirect` all the same, as the server
 	## platform answers every request through `for_runtime`.

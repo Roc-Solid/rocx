@@ -38,8 +38,10 @@ and what is parked, with why.
   `formAction`, deprecated `useAction` with no replacement (code calls the server function or a
   core `action` directly), and dropped `useSubmission`: what is on its way is Solid's optimistic
   primitives' (`createOptimisticStore`), fed by the action's `.onSubmit(...)`, and `useSubmissions`
-  lists settled submissions. rocx keeps 0.x's shape (`use_action!`, which binds a form since D-249,
-  and `use_submission!` with `pending!`); D-249's context says what moved. Whether, and how, rocx
+  lists settled submissions. rocx keeps 0.x's submissions, in one value since D-264 (`use_action!`); D-249's context
+  says what moved. The part left to choose: an `on_submit` on the action, which writes the guess
+  (`use_action!(toggle).on_submit(|t| set_tasks!(…))`), so the code says which submission holds it and
+  a form the runtime sends can guess too; that needs the engine. Whether, and how, rocx
   follows (its README's "Form actions" and its migration guide's "Data APIs (Solid 2)").
 - **A `<Lazy>` part the server rendered, hydrated on its own (D-254's hydrating (b), then (c)):**
   the page hydrates without waiting for the part's chunks, the part's server HTML kept inert until

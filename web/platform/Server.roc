@@ -455,7 +455,7 @@ Server := [].{
 	## id in the request's cookie, and the first page that reads it takes it (it is read once); the
 	## page notes it for the browser (a script hydration reads), so both render the same. A field the
 	## page has as an `<input type="password">` is left out of that note, and the page never fills
-	## such an input in again. `Err(NoFlash)` on any other page. `use_submission!` reads it for you.
+	## such an input in again. `Err(NoFlash)` on any other page. `use_action!` reads it for you.
 	flash! : () => Try(Flash, [NoFlash])
 	flash! = || {
 		found =

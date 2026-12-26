@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!, refresh!, set_interval!, set_timeout!, untrack!]
 import pf.Endpoint
-import pf.Router exposing [navigate!, use_submission!]
+import pf.Router exposing [navigate!, use_action!]
 import pf.Search
 import pf.Title
 import pf.Transition
@@ -81,7 +81,7 @@ view! = |_| {
 			),
 	)
 	act = Api.post_api({})
-	acted = use_submission!(act)
+	acted = use_action!(act)
 	count! = |kind, wanted| JobsView.count_of(data!().counts, kind, wanted)
 	titled! = ||
 		match state!() {
@@ -174,7 +174,7 @@ view! = |_| {
 									Html.part("li", Html.key(each!().name)), 
 										
 											Html.part("a", Html.attr_of("href", || Html.attr_value(link([{ name: "kind", value: each!().job }])))), Html.slot(Html.hole_of(|| Html.hole(each!().job))), 
-											Html.part("form", Html.attr("action", Endpoint.url_of(act))), 
+											Html.part("form", Html.attr("action", acted.url())), 
 												
 												
 												Html.part("input", Html.attr_of("value", || Html.attr_value(each!().name))), 

@@ -1,4 +1,4 @@
-//! Router actions (D-054, D-249): what `use_action!`'s function sends, and what its submissions
+//! Router actions (D-054, D-249): what an action's `send!` sends, and what its submissions
 //! list holds as a handler clears it.
 
 use super::app::*;

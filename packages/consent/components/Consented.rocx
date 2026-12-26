@@ -1,7 +1,7 @@
 import pf.Html
 import pf.Context
 import pf.Endpoint
-import pf.Router exposing [use_action!, use_submissions!]
+import pf.Router exposing [use_action!]
 import pf.Solid exposing [create_effect!, create_signal!, use_context!]
 import consent.Consent
 
@@ -35,8 +35,7 @@ Consented := [].{
 	## behind the account's (`resync`), the page sends the account's answer back at once.
 	store! : { state : Consent.State, endpoint : Endpoint(context, Consent.Answer, result) } => Store
 	store! = |{ state, endpoint }| {
-		save! = use_action!(endpoint)
-		sent = use_submissions!(endpoint)
+		answers = use_action!(endpoint)
 		(state!, set_state!) = create_signal!(state)
 		(open!, set_open!) = create_signal!(Bool.False)
 		create_effect!(
@@ -44,17 +43,17 @@ Consented := [].{
 			|now|
 				if now.resync {
 					set_state!({ ..now, resync: Bool.False })
-					save!(Consent.again(now))
+					answers.send!(Consent.again(now))
 				},
 		)
 		# Sent first, so that what reacts to the answer sees it on its way (`saving!`).
 		choose! = |answer| {
-			save!(answer)
+			answers.send!(answer)
 			set_state!(Consent.chosen(state!(), answer))
 			set_open!(Bool.False)
 		}
 		asking! = || open!() or Consent.asking(state!())
-		saving! = || sent.pending!()
+		saving! = || answers.pending!()
 		reopen! = || set_open!(Bool.True)
 		{ state!: state!, asking!: asking!, choose!: choose!, saving!: saving!, reopen!: reopen! }
 	}

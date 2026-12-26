@@ -1,8 +1,7 @@
 import pf.Html
 import pf.Solid exposing [untrack!]
-import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import ../Incident
 import ../Generated/Api
 
@@ -14,9 +13,9 @@ UpdateForm := [].{
 		# Its incident's: a row per incident id, so the id read once is meant.
 		id = untrack!(|| incident)
 		post = Api.post_admin_incidents_id({ id: id })
-		submission = use_submission!(post)
+		submission = use_action!(post)
 		field = "update-${id.to_str()}"
-		<form class="update" method="post" action={Endpoint.url_of(post)}>
+		<form class="update" method="post" action={submission.url()}>
 			<div class="row">
 				<label for={"${field}-state"}>Stage</label>
 				<select id={"${field}-state"} name="state">

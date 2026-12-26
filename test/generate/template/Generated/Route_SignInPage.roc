@@ -1,8 +1,7 @@
 import pf.Html
-import pf.Endpoint
 import pf.Router
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import pf.Solid exposing [create_memo!]
 import auth.SignInError
 import Api
@@ -21,7 +20,7 @@ view! = |_| {
 	query = Router.location!().query
 	then = SignInError.field(query, "then")
 	failed = SignInError.message(query)
-	sending = use_submission!(Api.post_sign_in_mail({}))
+	sending = use_action!(Api.post_sign_in_mail({}))
 	# Read in a memo and shown where it is read, not in the body: only what shows it waits for it.
 	offers! = create_memo!(|| offered!())
 	Html.element("section", [Html.attr_literal("class", "sign-in card rx-a5l2do"),], [
@@ -32,7 +31,7 @@ view! = |_| {
 					Html.element("p", [Html.attr_literal("class", "rx-a5l2do"),], [Html.text("We sent a sign-in link to "), Html.element("strong", [Html.attr_literal("class", "rx-a5l2do"),], [Html.hole_of(|| Html.hole(sent!().sent)),]), Html.text(". It works once, for the next 15 minutes."),]),
 				]))))(|| match  sending.result!()  { Ok(sent) => sent, _ => Html.unmatched!("sent is read after its match arm stopped matching") })
 			Err(_) => Html.hole_of(|| Html.hole(
-				Html.element("form", [Html.attr_literal("method", "post"), Html.attr("action", Endpoint.url_of(Api.post_sign_in_mail({}))), Html.attr_literal("class", "rx-a5l2do"),], [
+				Html.element("form", [Html.attr_literal("method", "post"), Html.attr("action", sending.url()), Html.attr_literal("class", "rx-a5l2do"),], [
 					Html.element("h1", [Html.attr_literal("class", "rx-a5l2do"),], [Html.text("Sign in"),]), Html.text(" "),
 					(if (!failed.is_empty() ) Html.shown({
 						Html.element("p", [Html.attr_literal("class", "problem rx-a5l2do"), Html.attr_literal("role", "alert"),], [Html.shown(failed),])

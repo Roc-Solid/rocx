@@ -1,8 +1,7 @@
 import pf.Html
-import pf.Endpoint
 import pf.Server
 import pf.Solid exposing [create_memo!]
-import pf.Router exposing [use_search_params!, use_submission!]
+import pf.Router exposing [use_action!, use_search_params!]
 import ../../Generated/Api
 
 ## The pricing page: what there is to buy, each with a button that posts its price to
@@ -20,7 +19,7 @@ view! = |_| {
 	offer! = create_memo!(|| Api.get_api({}).read!())
 	search = use_search_params!()
 	checkout = Api.post_billing_checkout({})
-	buying = use_submission!(checkout)
+	buying = use_action!(checkout)
 	<main>
 		<h1>Pricing</h1>
 		{if (search.get!("subscribe") ?? "") == "1" {
@@ -40,7 +39,7 @@ view! = |_| {
 					<h2>{plan.name}</h2>
 					<p>{plan.blurb} {plan.cost}</p>
 					{if !offer!().email.is_empty() {
-						<form method="post" action={Endpoint.url_of(checkout)}>
+						<form method="post" action={buying.url()}>
 							<input type="hidden" name="price" value={plan.price} />
 							<button type="submit" disabled={buying.pending!()}>{label(plan.subscription)}</button>
 							{match buying.error!() {

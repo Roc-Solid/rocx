@@ -2,7 +2,7 @@
 ## an endpoint declares, field by field, by each field's type, as `Json` reads JSON (D-038): so one
 ## typed endpoint takes a plain form, the runtime's form, an action's JSON and a script's alike. A
 ## format of the decoding ability `Json` is one of; `Endpoint.local` and `remote` keep its reader
-## for their arg (`Endpoint.respond!`, `Submission.input!` use it).
+## for their arg (`Endpoint.respond!`, `Action.input!` use it).
 ##
 ## - `Str`: the text as typed (an empty one too). Missing, the body is refused, naming the field.
 ## - A number (`U64`, `I32`, `Dec`, `F64`…): read from its text, spaces around it dropped. Missing or

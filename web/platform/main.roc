@@ -11,7 +11,7 @@
 ##
 ## The modules both platforms have are written here, and the server platform's build copies them:
 ## the components' (`Html`, `Solid`, `Repeat`, `Transition`, `Loading`, `Errored`, `Context`,
-## `Router`, `Search`, `Leave`, `Submission`, `Submissions`, `Title`, `HttpStatusCode`, `Browser`)
+## `Router`, `Search`, `Leave`, `Action`, `Title`, `HttpStatusCode`, `Browser`)
 ## and HTTP's (`Server`, `Endpoint`, `FormBody`, `Channel`, `Middleware`, `Events`), and what they
 ## share without exposing it (`Submitted`).
 ## Roc compiles only what a program reaches, so what only the server uses (`Middleware`) costs the
@@ -21,7 +21,7 @@ platform ""
 	requires {
 		main! : () => Html
 	}
-	exposes [Browser, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Time, Title, Transition, Variants]
+	exposes [Action, Browser, Channel, Context, Endpoint, Errored, Events, Html, HttpStatusCode, Leave, Loading, Middleware, Navigate, Random, Repeat, Router, Search, Server, Solid, Time, Title, Transition, Variants]
 	packages {}
 	provides { "roc_mount": mount_for_host!, "roc_run": run_for_host! }
 	hosted {
@@ -147,8 +147,7 @@ import Events
 import Router
 import HttpStatusCode
 import Transition
-import Submission
-import Submissions
+import Action
 import Time
 import Random
 import Title

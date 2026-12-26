@@ -1,8 +1,7 @@
 import pf.Html
-import pf.Endpoint
 import pf.Server
 import pf.Solid exposing [create_memo!]
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import ../../../Generated/Api
 
 ## The account: the subscription (cancelled, or kept after all, from here; the plan changed in
@@ -30,13 +29,13 @@ view! = |_| {
 	# A subscription that hasn't ended, which may be cancelled or kept.
 	live! = create_memo!(|| !me!().plan.is_empty() and !me!().ended)
 	keep = Api.post_billing_keep({})
-	keeping = use_submission!(keep)
+	keeping = use_action!(keep)
 	cancel = Api.post_billing_cancel({})
-	cancelling = use_submission!(cancel)
+	cancelling = use_action!(cancel)
 	portal = Api.post_billing_portal({})
-	opening = use_submission!(portal)
+	opening = use_action!(portal)
 	card = Api.post_billing_card({})
-	changing = use_submission!(card)
+	changing = use_action!(card)
 	<main>
 		<h1>Your account</h1>
 		<p>Signed in as <strong>{me!().email}</strong>.</p>
@@ -47,7 +46,7 @@ view! = |_| {
 			<p><strong>{me!().plan}</strong>, <span class="status">{me!().status}</span>. {period(me!().ending)} {me!().until}.</p>
 		}}
 		{if live!() and me!().ending {
-			<form method="post" action={Endpoint.url_of(keep)}>
+			<form method="post" action={keeping.url()}>
 				<button type="submit">Keep it</button>
 				{match keeping.error!() {
 					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>
@@ -55,7 +54,7 @@ view! = |_| {
 				}}
 			</form>
 		} else if live!() {
-			<form method="post" action={Endpoint.url_of(cancel)}>
+			<form method="post" action={cancelling.url()}>
 				<button type="submit">Cancel at the period's end</button>
 				{match cancelling.error!() {
 					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>
@@ -64,7 +63,7 @@ view! = |_| {
 			</form>
 		}}
 		{if me!().customer {
-			<form method="post" action={Endpoint.url_of(portal)}>
+			<form method="post" action={opening.url()}>
 				<button type="submit">Manage billing</button>
 				{match opening.error!() {
 					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>
@@ -79,7 +78,7 @@ view! = |_| {
 			<p class="card">{paid!().card}.</p>
 		}}
 		{if me!().customer {
-			<form method="post" action={Endpoint.url_of(card)}>
+			<form method="post" action={changing.url()}>
 				<button type="submit">Change card</button>
 				{match changing.error!() {
 					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>

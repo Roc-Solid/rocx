@@ -899,8 +899,8 @@ base off the page's path. So the browser sees `/rocx/syntax` as the server sees 
 
 The route table rocx writes (`Router.app!`, D-040) lists the paths of the app's endpoints that take
 a POST (`posts`: each `+server.roc` with a `post!`, `/lists/[id]` matching any one segment).
-`use_submission!(endpoint)`, `use_submissions!` and `use_action!` (D-249) register the endpoint's URL
-with the engine too, by its path without the site's base, while their component is there.
+`use_action!(endpoint)` (D-249, D-264) registers the endpoint's URL
+with the engine too, by its path without the site's base, while its component is there.
 engine.js listens for `submit` on the page, after the page's own listeners, and asks the engine
 (`rocx_submit`, `submitted` in `engine/src/engine/submissions.rs`), which sends a form with `fetch`
 when the form (D-095):
@@ -967,11 +967,11 @@ why, when there was no answer). Then:
   page is kept, not made anew: its signals, its scroll and its focus stay, and its reads and the
   flash follow the document.
 - `clear!` forgets the latest: there is none until the next, nor the flash.
-- With no submission in the browser, `Submission` reads the flash.
+- With no submission in the browser, `Action` reads the flash.
 
 A form's fields are read by the endpoint's body type (D-038, `FormBody`), in the browser as on the
 server. `Endpoint.remote` makes the reader and `Endpoint.form_of` gives it, and it goes with the
-submissions `use_submission!` and `use_submissions!` make. So `input!` and `pending_inputs!` of a
+action `use_action!` makes. So `input!` and `pending_inputs!` of a
 form the engine sent are the arg the endpoint reads. An endpoint whose body is checked by rules
 (`post_body = Signup.form`, `Endpoint.checked`, D-093) reads them with those rules here too: a
 submission that doesn't pass them has no input (`Err(NoInput)`; `pending_inputs!` leaves it out),
@@ -979,7 +979,9 @@ as the server refuses it (422, the issues as JSON).
 
 ### Actions and optimistic values (D-030)
 
-`use_action!(endpoint)` gives a function a handler calls with the endpoint's arg (`Host.submit!`).
+`use_action!(endpoint)` gives the endpoint's `Action` (D-264): Solid Router's `useAction`,
+`useSubmission` and `useSubmissions` in one value. Its `send!` is called from a handler with the
+endpoint's arg (`Host.submit!`).
 The call is queued with the handler's writes, so a handler that waits and runs again sends it once.
 It is sent as `Endpoint.send!` sends it (`Endpoint.to_request!`: JSON, or, to an endpoint checked by
 a form, the form's fields as the form writes the arg back, D-249; with `x-rocx-submission: 1`), as a
@@ -988,16 +990,16 @@ field made into another with no way back, packages/forms' `map`) goes as JSON, w
 reads by the same rules, and the console says why, once for the endpoint (`ErrorLog.unwritten!`,
 `Host.warn!`). A field holding a picked file's URL sends the file either way
 (`multipart/form-data`). Nothing waits for it. A refusal, or no answer, of a submission nothing on
-the page reads (no `use_submission!` or `use_submissions!`, nor anything else reading the
-endpoint's submissions) shows nothing on the page, so the console says so (`unread`), in every
-build. `Submission.from_form!` says whether the latest
-submission is a form's (one the engine sent, or a plain post's flash) or an action's: packages/forms'
+the page reads (its action's `error!`, `refused!`, `all!` and the like) shows nothing on the page, so the console says so (`unread`), in every
+build. `Action.form!` says where the latest
+submission is when it is a form's (one the engine sent, or a plain post's flash), and `Unsent` when
+a handler sent it: packages/forms'
 `LiveForm` follows only its form's. `clear!` forgets the submission that was the latest when its
 handler called it, so one the handler sends after it stays.
 
-`use_submissions!(endpoint)` reads that list: `all!` (records with `id`, `pending`, `input`,
+An action reads that list too: `all!` (records with `id`, `pending`, `input`,
 `result`, `error`), `pending!`, `pending_inputs!` (what those still on their way sent, parsed as the
-endpoint reads it) and `clear!(id)`. An **optimistic value** is a memo of the server's data with
+endpoint reads it), `refused!`, `forget!(id)` and `forget_refused!`. An **optimistic value** is a memo of the server's data with
 the inputs on their way applied:
 
 ```roc
@@ -1022,7 +1024,7 @@ How a submission ends:
 
 Several may be on their way at once, each answered on its own. An input still on its way is applied
 to the data read again, so applying one should be idempotent (set a card's day, rather than add
-one more). `retry!` (Solid's) sends one again, by its id or the latest, with what it sent: the
+one more). `retry!` (Solid's) sends the latest again, and `resend!(id)` any, with what it sent: the
 same submission, pending again. In a handler, `Router.revalidate!(keys)` reads those reads again
 itself.
 
@@ -1034,7 +1036,7 @@ is on its way.
 
 On the server there are no submissions: `all!` is the flash or nothing, and nothing is applied,
 so the page hydrates as rendered. The contract (`Generated/Api`, D-037) types the submissions in
-both copies of the app: `use_submissions!(Api.post_move({}))` is a `Submissions(Move, Str)`.
+both copies of the app: `use_action!(Api.post_move({}))` is an `Action(Move, Str)`.
 
 ### `create_optimistic!` (D-054)
 

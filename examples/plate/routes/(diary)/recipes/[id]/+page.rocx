@@ -1,7 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_memo!, create_optimistic_store!, create_render_effect!, create_signal!, is_pending!, untrack!]
-import pf.Router exposing [use_action!, use_search_params!, use_submission!]
-import pf.Endpoint
+import pf.Router exposing [use_action!, use_search_params!]
 import pf.Server
 import pf.Title
 import pf.HttpStatusCode
@@ -52,10 +51,10 @@ Kitchen := [].{
 		# removal as a guess of its own in an optimistic store over the ingredients (D-181), so it
 		# shows at once, and sends it.
 		(ingredients!, set_ingredients!) = create_optimistic_store!(|| recipe!().ingredients)
-		send_remove! = use_action!(Api.post_ingredients_delete({}))
+		removes = use_action!(Api.post_ingredients_delete({}))
 		removed! = |gone| {
 			set_ingredients!(|ingredients| ingredients.drop_if(|each| each.id == gone))
-			send_remove!({ id: gone })
+			removes.send!({ id: gone })
 		}
 		whole! = || Plate.sum(ingredients!().map(|each| each.nutrients))
 		serving! = || Plate.per_serving(whole!(), recipe!().servings)
@@ -64,15 +63,15 @@ Kitchen := [].{
 		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_recipes_id({ id: id }), untrack!(|| [{ name: "name", value: recipe!().name }, { name: "servings", value: recipe!().servings.to_str() }, { name: "notes", value: recipe!().notes }]))
 		# Each food found is a form posting here. One the endpoint refuses (grams outside 0.1 to
 		# 20,000) says why under that food's form: the latest submission's refusal, by the food it sent.
-		adding = use_submission!(Api.post_recipes_id_ingredients({ id: id }))
-		add = Endpoint.url_of(Api.post_recipes_id_ingredients({ id: id }))
+		adding = use_action!(Api.post_recipes_id_ingredients({ id: id }))
+		add = adding.url()
 		refused! : I64 => Try(Str, [NotRefused])
 		refused! = |food|
 			match adding.error!() {
 				Ok(problem) if adding.field!("food") == food.to_str() => Ok(Kitchen.why(problem))
 				_ => Err(NotRefused)
 			}
-		remove = Endpoint.url_of(Api.post_ingredients_delete({}))
+		remove = removes.url()
 		<article class="kitchen" class:stale={stale!()}>
 			<Title>{recipe!().name} · Plate</Title>
 			<header>

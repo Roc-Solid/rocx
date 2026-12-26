@@ -1,8 +1,7 @@
 import pf.Html
-import pf.Endpoint
 import pf.Router
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import pf.Solid exposing [create_memo!]
 import auth.SignInError
 import ../../Generated/Api
@@ -21,7 +20,7 @@ view! = |_| {
 	query = Router.location!().query
 	then = SignInError.field(query, "then")
 	failed = SignInError.message(query)
-	sending = use_submission!(Api.post_sign_in_mail({}))
+	sending = use_action!(Api.post_sign_in_mail({}))
 	# Read in a memo and shown where it is read, not in the body: only what shows it waits for it.
 	offers! = create_memo!(|| offered!())
 	<section class="sign-in card">
@@ -32,7 +31,7 @@ view! = |_| {
 					<p>We sent a sign-in link to <strong>{sent.sent}</strong>. It works once, for the next 15 minutes.</p>
 				</div>
 			Err(_) =>
-				<form method="post" action={Endpoint.url_of(Api.post_sign_in_mail({}))}>
+				<form method="post" action={sending.url()}>
 					<h1>Sign in</h1>
 					{if !failed.is_empty() {
 						<p class="problem" role="alert">{failed}</p>

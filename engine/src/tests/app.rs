@@ -722,7 +722,7 @@ pub fn action(url: &str) {
     hosted::roc_action(roc::given(url));
 }
 
-/// `use_action!`'s function called, a handler's (`Host.submit!`): a POST of `body` to `url`, sent
+/// An action's `send!`, a handler's (`Host.submit!`): a POST of `body` to `url`, sent
 /// as `content_type` says, the arg's JSON `input`.
 pub fn submit(url: &str, content_type: &str, body: &str, input: &str) {
     hosted::roc_submit(
@@ -734,12 +734,12 @@ pub fn submit(url: &str, content_type: &str, body: &str, input: &str) {
     );
 }
 
-/// `Submission.clear!`, a handler's (`Host.submission_clear!`).
+/// `Action.clear!`, a handler's (`Host.submission_clear!`).
 pub fn submission_clear(url: &str) {
     hosted::roc_submission_clear(roc::given(url));
 }
 
-/// `use_submissions!`'s list (`Host.submissions!`), read where it is tracked: each submission as
+/// An action's list, `all!`'s (`Host.submissions!`), read where it is tracked: each submission as
 /// its input and state (`{"n":1}:Done`), space-separated.
 pub fn submissions(url: &str) -> String {
     let listed = json::parse(&roc::taken(hosted::roc_submissions(roc::given(url))));

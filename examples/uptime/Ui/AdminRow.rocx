@@ -1,8 +1,7 @@
 import pf.Html
 import pf.Solid exposing [untrack!]
-import pf.Endpoint
 import pf.Server
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import ../Days
 import ../Report
 import ../Words
@@ -22,8 +21,8 @@ AdminRow := [].{
 		id = untrack!(|| monitor!().id)
 		check = Api.post_admin_monitors_id_check({ id: id })
 		pause = Api.post_admin_monitors_id_pause({ id: id })
-		checked = use_submission!(check)
-		paused = use_submission!(pause)
+		checked = use_action!(check)
+		paused = use_action!(pause)
 		<tr>
 			<th scope="row"><a href={Paths.monitors_id({ id: id })}>{monitor!().name}</a></th>
 			<td><code>{"${monitor!().method} ${monitor!().url}"}</code> <span class="every">{Words.every(monitor!().interval_s)}</span></td>
@@ -31,10 +30,10 @@ AdminRow := [].{
 			<td>{if (monitor!().last_at.is_empty()) "Never" else Days.moment(monitor!().last_at)}</td>
 			<td>
 				<div class="actions">
-				<form method="post" action={Endpoint.url_of(check)}>
+				<form method="post" action={checked.url()}>
 					<button disabled={checked.pending!() or monitor!().paused} aria-label={"Check ${monitor!().name} now"}>Check now</button>
 				</form>
-				<form method="post" action={Endpoint.url_of(pause)}>
+				<form method="post" action={paused.url()}>
 					<button class="quiet" disabled={paused.pending!()} aria-label={"${if (monitor!().paused) "Resume" else "Pause"} ${monitor!().name}"}>{if (monitor!().paused) "Resume" else "Pause"}</button>
 				</form>
 				{match checked.result!() { Ok(said) => <span class="said" role="status">{said}</span>, Err(_) => <></> }}

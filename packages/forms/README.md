@@ -41,7 +41,7 @@ Then import what you need: `import forms.Form` (and `Value`, `Issues`, `Regex`) 
 The rules are plain Roc, so a phone checks a form with the same code as the browser and the
 endpoint. The components are markup and signals, which rocx-engine runs on Android and iOS as it
 does in the browser: the fields are the phone's own inputs, and the engine sends the form and reads
-the endpoint's issues back (`Router.use_submission!`). Nothing here reaches past Roc, so there is no
+the endpoint's issues back (`Router.use_action!`). Nothing here reaches past Roc, so there is no
 native half to write. On Android, `novalidate` works as in a browser: without it, the phone holds a
 send back on what the inputs' attributes say, with its own message at the field (native/README.md,
 "Forms").

@@ -1,7 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_memo!]
-import pf.Router exposing [use_submission!]
-import pf.Endpoint
+import pf.Router exposing [use_action!]
 import pf.Server
 import ../../Tasks
 import ../../Generated/Api
@@ -18,11 +17,11 @@ view! = |_| {
 	team! = create_memo!(|| team.read!())
 	choose = Api.post_me({})
 	# The latest submission: after a refused plain post, the flash it came back with.
-	sent = use_submission!(choose)
+	sent = use_action!(choose)
 	<section class="who" aria-labelledby="who-title">
 		<h1 id="who-title">Who are you?</h1>
 		<p class="lead">Pick yourself. This isn't a sign-in: it only tells the lists whose tasks are "mine".</p>
-		<form method="post" action={Endpoint.url_of(choose)}>
+		<form method="post" action={sent.url()}>
 			<fieldset>
 				<legend>The team</legend>
 				{...team!().people.map(|person|

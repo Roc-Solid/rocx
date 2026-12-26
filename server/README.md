@@ -985,7 +985,7 @@ An answer of the endpoint's own (a handler's `Ok` whose answer is `Server.Respon
 `Err(Answer(…))`: a redirect that sets a cookie, say) is sent as it is.
 
 The page the browser lands on reads the flash with `Server.flash!()`, or as its form's
-submission (`Router.use_submission!(endpoint)`, which reads the flash when it is for that
+submission (`Router.use_action!(endpoint)`, whose latest reads the flash when it is for that
 endpoint): what was typed, and the result or refusal. The first read during a render takes the
 flash from the store, so a replayed cookie finds nothing. The host keeps it for the page's other
 reads and writes it into `<script type="application/json" class="rocx-flash">`, before the
@@ -1011,7 +1011,7 @@ form is, its result or refusal flashed back to the page it came from. A redirect
 would follow a 303 before the runtime could read it), its cookies kept, and the runtime goes there,
 in place.
 
-An action (`Router.use_action!`, D-030) is sent by the runtime as JSON with
+An action's `send!` (`Router.use_action!`, D-030) is sent by the runtime as JSON with
 `x-rocx-submission: 1`; on success the runtime re-reads the page's reads. The server sees plain
 requests, and an endpoint's own answer (`Ok` of `Server.Response`, or `Err(Answer(…))`: JSON with a
 cookie, as the docs site's planner keeps a reader's week) is sent as it is. A script's post (JSON, or a form not from a page) gets the

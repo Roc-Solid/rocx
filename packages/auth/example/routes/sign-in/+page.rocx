@@ -1,9 +1,8 @@
 import pf.Html
-import pf.Endpoint
 import pf.Router
 import pf.Server
 import pf.Solid exposing [create_memo!]
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import auth.SignInError
 import ../../Generated/Api
 
@@ -15,7 +14,7 @@ view! = |_| {
 	query = Router.location!().query
 	then = SignInError.field(query, "then")
 	problem = SignInError.message(query)
-	sending = use_submission!(Api.post_sign_in({}))
+	sending = use_action!(Api.post_sign_in({}))
 	# What the page offers (`GET /api/sign-in`).
 	offers! = create_memo!(|| Api.get_sign_in({}).read!())
 	<main>
@@ -34,7 +33,7 @@ view! = |_| {
 		{match sending.result!() {
 			Ok(sent) => <p role="status">We sent a sign-in link to <strong>{sent.sent}</strong>.</p>
 			Err(_) =>
-				<form method="post" action={Endpoint.url_of(Api.post_sign_in({}))}>
+				<form method="post" action={sending.url()}>
 					<input type="hidden" name="then" value={then} />
 					<label for="email">Email address</label>
 					<input id="email" name="email" type="email" required autocomplete="email" />

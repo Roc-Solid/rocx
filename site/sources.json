@@ -986,17 +986,16 @@
 			")"
 		] },
 		{ "name": "components_planner", "file": "site/Demos/Planner.rocx", "pick": [
-			"moves = use_submissions!(Api.post_planner_move({}))",
-			"send! = use_action!(Api.post_planner_move({}))",
+			"moves = use_action!(Api.post_planner_move({}))",
 			"week = Api.get_planner({})",
 			"(plans!, set_plans!) = create_optimistic_store!(|| week.read!())",
 			"move! = |move| {",
 			"set_plans!(|plans| PlannerDay.moved(plans, move))",
-			"send!(move)",
+			"moves.send!(move)",
 			"}",
-			"{...moves.all!().keep_if(|sent| sent.error.is_ok()).map(|sent|",
-			"<span>{Planner.why(sent.error)}</span>",
-			"<button type=\"button\" on:click={|| moves.clear!(sent.id)}>Dismiss</button>"
+			"{...moves.refused!().map(|sent|",
+			"<span>{Planner.why(sent.why)}</span>",
+			"<button type=\"button\" on:click={|| moves.forget!(sent.id)}>Dismiss</button>"
 		] },
 		{ "name": "components_planner_day", "file": "site/Demos/PlannerDay.rocx", "pick": [
 			"<section class=\"day\"",
@@ -1005,7 +1004,7 @@
 		] },
 		{ "name": "components_form", "file": "web/test/app/Form.rocx", "pick": [
 			"view! = |{}| {",
-			"submission = use_submission!(Form.join)",
+			"submission = use_action!(Form.join)",
 			"<form class=\"join\"",
 			"<input name=\"name\"",
 			"<button type=\"submit\"",

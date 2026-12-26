@@ -27,9 +27,8 @@ impl Engine {
 }
 
 /// A submission refused, or with no answer, that nothing on the page reads (D-095): no computation
-/// reads its endpoint's submissions (`use_submission!`'s, `use_submissions!`'s), so nothing shows it,
-/// and the log says so, as the browser's console does. An endpoint bound by `use_action!` alone
-/// (D-249) sends its forms as the runtime's, and still has nothing to show their refusals.
+/// reads its endpoint's submissions (its action's `error!`, `refused!` and the rest), so nothing shows
+/// it, and the log says so, as the browser's console does. An action nothing is read of (D-249) sends its forms as the runtime's, and still has nothing to show their refusals.
 pub(super) fn unread(key: &str, status: u16, why: &str) {
     if with(|engine| !engine.observers_of(&Source::Submission(key.to_string())).is_empty()) {
         return;
@@ -42,7 +41,7 @@ pub(super) fn unread(key: &str, status: u16, why: &str) {
     log(
         Level::Warn,
         &format!(
-            "rocx: a submission to {key} {what}, and nothing on the page reads it: use_submission! or use_submissions! shows it"
+            "rocx: a submission to {key} {what}, and nothing on the page reads it: its action's error! or refused! (use_action!) shows it"
         ),
     );
 }
@@ -63,7 +62,7 @@ fn submission_json(entry: &Submission, listed: bool) -> String {
     out
 }
 
-/// `use_submission!`, `use_submissions!` and `use_action!` (D-118, D-249): a form posting to the
+/// `use_action!` (D-118, D-249, D-264): a form posting to the
 /// endpoint is sent as the runtime's while what called it is there; called where nothing is (no
 /// component, no effect), for good.
 pub fn action(url: String) {
@@ -110,8 +109,8 @@ pub fn submission(url: String, all: bool) -> String {
     })
 }
 
-/// `Submission.clear!` (Solid's `clear`), from a handler: the latest submission as the handler sees
-/// it goes once it is done, so one it sends after (`use_action!`) stays (D-249).
+/// `Action.clear!` (Solid's `clear`), from a handler: the latest submission as the handler sees
+/// it goes once it is done, so one it sends after (`send!`) stays (D-249).
 pub fn submission_clear(url: String) {
     let seen =
         with(|engine| engine.submissions.get(&url).map(Submissions::seen).unwrap_or_default());
@@ -146,7 +145,7 @@ pub fn submission_drop(url: String, id: u64) {
     later(Write::Dropped(url, id));
 }
 
-/// An action (`use_action!`), from a handler: sent once it is done.
+/// An action's `send!`, from a handler: sent once it is done.
 pub fn submit(
     method: String,
     url: String,
@@ -160,7 +159,7 @@ pub fn submit(
             Ok(())
         }
         None => Err(format!(
-            "use_action!({url})'s function sends from a handler (an event, a timer, an effect's apply), not while computing"
+            "the action to {url} sends (send!) from a handler (an event, a timer, an effect's apply), not while computing"
         )),
     })
 }

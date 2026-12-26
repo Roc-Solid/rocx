@@ -50,8 +50,8 @@
 ##   in the browser (D-158). A GET endpoint a component reads while the host renders the page
 ##   (`Endpoint.read!`) is answered by its route, in-process (`Host.fetch!`). The modules
 ##   components are written with (`Html`, `Solid`, `Repeat`, `Loading`, `Errored`, `Context`,
-##   `Router`, `Search`, `Leave`, `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`,
-##   `Submissions`, and `Submitted`, which those two share), and HTTP's (`Server`, `Endpoint`,
+##   `Router`, `Search`, `Leave`, `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Action`,
+##   and `Submitted`, which it reads), and HTTP's (`Server`, `Endpoint`,
 ##   `FormBody`, `Channel`, `Middleware`, `Events`), are the browser's platform's (web/platform),
 ##   copied here by the build, so the same code compiles on both.
 ##
@@ -72,7 +72,7 @@ platform ""
 			routes : List({ path : Str, file : Str }),
 		}
 	}
-	exposes [Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Password, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Submission, Submissions, Tcp, Test, Time, Title, Trace, Transition, Variants, Wasm]
+	exposes [Action, Actor, AesGcm, Blobs, Browser, Channel, Cmd, Context, Db, Endpoint, Env, Errored, Events, File, Html, Http, HttpStatusCode, Kv, Leave, Live, Loading, Log, Middleware, Navigate, P256, Password, Plugin, Process, Random, Repeat, Router, Search, Server, Solid, Tcp, Test, Time, Title, Trace, Transition, Variants, Wasm]
 	packages {}
 	provides {
 		"roc_actor": actor_for_host!,
@@ -318,8 +318,7 @@ import Random
 import Router
 import Server
 import Solid
-import Submission
-import Submissions
+import Action
 import Tcp
 import Test
 import Time

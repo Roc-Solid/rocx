@@ -1,15 +1,15 @@
 import pf.Html
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import ../../Api
 
 meta = { title: "Drafts", look: "drafts" }
 
-## Two forms whose submissions the page reads (`use_submission!`), each to an endpoint of its own,
+## Two forms whose submissions the page reads (`use_action!`), each to an endpoint of its own,
 ## each input bound to what was typed (`field!`): one emptied once it succeeds, one that keeps what
 ## was typed (`data-rocx-keep`, D-122). Each says which (`emptied!`).
 view! = |_| {
-	emptying = use_submission!(Api.draft({}))
-	keeping = use_submission!(Api.kept({}))
+	emptying = use_action!(Api.draft({}))
+	keeping = use_action!(Api.kept({}))
 	<section class="drafts">
 		<h1>Drafts</h1>
 		<form class="emptying" method="post" action="/api/drafts">

@@ -4,7 +4,7 @@ import pf.Endpoint
 import pf.Server
 import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, refresh!]
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import ../../../Report
 import ../../../Generated/Api
 import ../../../Ui/AdminRow
@@ -30,7 +30,7 @@ view! = |_| {
 		}
 	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_live({}), heard!))
 	demo = Api.post_admin_demo({})
-	switched = use_submission!(demo)
+	switched = use_action!(demo)
 	<div class="admin">
 		<Title>Admin · Status</Title>
 		<header>
@@ -82,7 +82,7 @@ view! = |_| {
 			<p>
 				{if (admin!().broken) "/demo/flaky is broken on purpose: every check of the Payments API fails, and an incident opens after three." else "/demo/flaky answers as usual: about one check in 250 fails, too few in a row for an incident."}
 			</p>
-			<form method="post" action={Endpoint.url_of(demo)}>
+			<form method="post" action={switched.url()}>
 				<input type="hidden" name="broken" value={if (admin!().broken) "no" else "yes"} />
 				<button class={if (admin!().broken) "mend" else "break"} disabled={switched.pending!()}>{if (admin!().broken) "Mend it" else "Break it"}</button>
 				{match switched.error!() { Ok(problem) => <span class="problem" role="alert">{Server.explain(problem)}</span>, Err(_) => <></> }}

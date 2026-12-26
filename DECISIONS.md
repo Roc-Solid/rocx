@@ -1494,7 +1494,8 @@ the drop handler clears what dragstart set. **Reversible:** yes; `.prevent` stay
 
 ## D-030 Actions without a form, every submission, optimistic values
 
-**Status.** Current (2026-11-22).
+**Status.** Changed by D-264 (2026-12-26: `use_action!` gives one value,
+which sends and lists what was sent; `use_submissions!` is gone).
 
 **Context.** From a drop, a planner sends the move to its endpoint and shows it at once, before the
 server answers; keeps it while the request is on its way; gives way to the server's data when it
@@ -17031,7 +17032,8 @@ whose root is a component's body, hydrated and mounted in Chromium and Gecko.
 
 ## D-249 A checked endpoint's typed arg goes as its form's fields; `use_action!` binds a form; a new task is a guess
 
-**Status.** Current (2026-12-10).
+**Status.** Changed by D-264 (2026-12-26: `use_action!` gives a value,
+and `Submission.from_form!` is `Action.form!`).
 
 Three of the maintainer's calls of 2026-11-30 (TODO.md), built together, as each leans on the one
 before: a page's typed call to an endpoint checked by a form is sent as that form's fields; a form
@@ -18484,3 +18486,63 @@ Android 16 emulator): apps with a server and without one, `rocx run`'s `--path` 
 another key, and `rocx dev --android`'s edit, mistake and fix on the phone; an app with Kotlin of its
 own, Google's sheet and `--shrink` was built and opened, neither of the first two used. **Not yet
 tried with Xcode**, nor on a phone in the hand.
+
+## D-264 One `use_action!` for an endpoint a page changes things with (`Action`)
+
+**Status.** Current (2026-12-26).
+
+**Context.** A page used an endpoint that changes something through three calls: `use_submission!`
+(the latest submission, for a form), `use_submissions!` (each of them, for a list) and `use_action!` (a
+function that sends one). Apps nearly always wanted two together: examples/board's card panel made
+five pairs of them, examples/tasks' list four. Each pair named its endpoint twice, its form named it a
+third time (`Endpoint.url_of(…)`), and a page that let its refusals be dismissed wrote a loop for each
+endpoint. The names were Solid Router 0.x's, and Router 2.0 has since dropped `useSubmission` and
+deprecated `useAction` (D-249), so keeping them kept nothing in step.
+
+**Options.**
+
+1. As it is.
+2. One value, by one call:
+
+   ```roc
+   adds = use_action!(Api.post_lists_id({ id: list }))
+   <form method="post" action={adds.url()}>
+   adds.send!(task)
+   {adds.error!()}           # the latest's
+   {...adds.refused!()}      # each one's
+   ```
+
+3. Solid Router 2.0's shape: `form_action`, the endpoint called directly, and what is on its way
+   only in optimistic stores. A form's pending state and refusal would need another primitive.
+
+**Decision.** 2, chosen by the maintainer from a sketch that ran in three of the examples.
+
+- **`Router.use_action!(endpoint)` gives an `Action(arg, result)`.** `Submission` and `Submissions`
+  are gone from the platform, and `Action` is all of both.
+- **The latest submission**, which is what a form shows: `error!`, `result!`, `input!`, `field!`,
+  `emptied!`, `clear!`, `retry!`, as `Submission` had them.
+- **Each submission**, for several on their way at once: `all!`, `pending_inputs!`, and `refused!`, new:
+  `{ id, input, why }`, those with an error. By its id: `forget!(id)` (was `clear!(id)`) and
+  `resend!(id)` (was `retry!(id)`), as one name can't take an id and none. `forget_refused!()` is a
+  page's "Dismiss".
+- **`pending!` is any submission's**, as `Submissions.pending!` was, and no longer the latest alone.
+  For one form they are the same.
+- **`form!`** (`Unsent`, `Sending`, `Answered`) is `Submission.from_form!` with where that submission is,
+  for packages/forms' `LiveForm`: with `pending!` any submission's, it can't be read from the two.
+- **An action's arg must be written as JSON** (`where [arg.Json.Encodable(e)]`), which
+  `use_submission!` didn't ask, and so must `LiveForm.of!`'s endpoint's. Every endpoint of the site,
+  the examples and the packages is.
+- **The runtime is as it was**: the same hosted functions, the same requests.
+
+An app's old code fails `rocx check`, which says what to write. `rocx check --fix` renames
+`use_submission!` in a module that has neither of the other two; a module with a pair is moved by
+hand, as one of the two values goes.
+
+**Costs.** `use_action!` in Solid Router is a function. Here it is a value with `send!`, which Solid's
+readers must learn; the docs site's table of Solid's names says so.
+
+**Open.** `create_optimistic!` stays beside `create_optimistic_store!`, as Solid 2.0 has both. An
+`on_submit` on the action, as Router 2.0's, waits for the maintainer (TODO.md): a guess written in a
+handler is held by whatever that handler sends, which the code doesn't show.
+
+**Reversible.** Yes: `Action` is Roc over the same hosted functions.

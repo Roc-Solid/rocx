@@ -2785,7 +2785,7 @@ away_endpoint = Endpoint.local(Post, "/flash/away", |_, {}, {}| Err(Answer(Serve
 ## the page's note of the flash for the browser leaves it out too.
 signing_in! : () => Html
 signing_in! = || {
-	submission = Router.use_submission!(join_endpoint)
+	submission = Router.use_action!(join_endpoint)
 	problem =
 		match submission.error!() {
 			Ok(said) => Server.explain(said)
@@ -2815,10 +2815,10 @@ signing_in! = || {
 }
 
 ## The joining page: the flash as it came (`Server.flash!`), and the form's submission
-## (`use_submission!`): what was typed, and the refusal or the welcome.
+## (`use_action!`): what was typed, and the refusal or the welcome.
 joining! : () => Html
 joining! = || {
-	submission = Router.use_submission!(join_endpoint)
+	submission = Router.use_action!(join_endpoint)
 	flashed =
 		match Server.flash!() {
 			Ok(flash) => "${flash.url} ${flash.status.to_str()} ${Str.join_with(flash.fields.map(|field| "${field.name}=${field.value}"), "&")}"

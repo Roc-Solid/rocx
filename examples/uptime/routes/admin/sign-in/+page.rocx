@@ -1,8 +1,7 @@
 import pf.Html
-import pf.Endpoint
 import pf.Server
 import pf.Title
-import pf.Router exposing [use_search_params!, use_submission!]
+import pf.Router exposing [use_action!, use_search_params!]
 import ../../../Generated/Api
 
 ## The admin's sign-in: the password the server was started with (`ADMIN_PASSWORD`). The admin's
@@ -16,11 +15,11 @@ meta = { title: "Sign in · Status" }
 view! = |_| {
 	search = use_search_params!()
 	sign_in = Api.post_admin_sign_in({})
-	submission = use_submission!(sign_in)
+	submission = use_action!(sign_in)
 	<section class="sign-in">
 		<Title>Sign in · Status</Title>
 		<h1>Sign in to the admin</h1>
-		<form method="post" action={Endpoint.url_of(sign_in)}>
+		<form method="post" action={submission.url()}>
 			<label for="password">Admin password</label>
 			<input id="password" name="password" type="password" required autocomplete="current-password" />
 			<input type="hidden" name="then" value={search.get!("then") ?? "/admin"} />

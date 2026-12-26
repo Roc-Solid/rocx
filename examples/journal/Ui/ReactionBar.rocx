@@ -1,7 +1,6 @@
 import pf.Html
 import pf.Solid exposing [create_optimistic_store!]
-import pf.Router exposing [use_action!, use_submissions!]
-import pf.Endpoint
+import pf.Router exposing [use_action!]
 import pf.Server
 import ../I18n
 import ../Reaction
@@ -14,7 +13,7 @@ import ../Generated/Api
 ## already it changes nothing). The toggle is sent without the click waiting for it
 ## (`use_action!`); once it is in, the counts are read again and the server's take the place of the
 ## guess. A refusal (too many at once: guard's rate limit) takes that toggle back at once, the
-## others on their way staying, and says why (`use_submissions!`).
+## others on their way staying, and says why (`refused!`).
 ##
 ## Each button is also a plain form, so without JavaScript a click posts the toggle and comes back
 ## to the page (`Endpoint.respond!`'s flash); with it, the click is taken over (`on:click.prevent`).
@@ -25,14 +24,12 @@ ReactionBar := [].{
 		# The read named outside the memo: a computation's read that waits mustn't lose what it made.
 		at = { lang: I18n.tag(lang), slug }
 		counts = Api.get_posts_lang_slug_reactions(at)
-		sender = Api.post_posts_lang_slug_reactions(at)
-		toggles = use_submissions!(sender)
-		send! = use_action!(sender)
+		toggles = use_action!(Api.post_posts_lang_slug_reactions(at))
 		# The server's counts, each toggle on its way a guess over them.
 		(shown!, set_shown!) = create_optimistic_store!(|| counts.send!({}))
 		toggle! = |toggle| {
 			set_shown!(|shown| shown.map_ok(|tally| Reaction.apply(tally, toggle)))
-			send!(toggle)
+			toggles.send!(toggle)
 		}
 		# Shown once the server's counts are in: a post that isn't there has none, and nothing shows.
 		# The arm's `tally` reads the newest counts, and its rows are a .map of their own.
@@ -43,7 +40,7 @@ ReactionBar := [].{
 					<ul class="kinds" aria-label={intl.t("react.label", [])}>
 						{...Reaction.kinds.map(|kind|
 							<li key={Reaction.id(kind)}>
-								<form method="post" action={Endpoint.url_of(sender)}>
+								<form method="post" action={toggles.url()}>
 									<input type="hidden" name="kind" value={Reaction.field(kind)} />
 									<input type="hidden" name="on" value={if (Reaction.given(tally, kind)) "false" else "true"} />
 									<button
@@ -61,10 +58,10 @@ ReactionBar := [].{
 							</li>
 						)}
 					</ul>
-					{...toggles.all!().keep_if(|sent| sent.error.is_ok()).map(|sent|
+					{...toggles.refused!().map(|sent|
 						<p key={sent.id} class="refused" role="alert">
-							<span>{ReactionBar.why(lang, sent.error)}</span>
-							<button type="button" class="dismiss" on:click={|| toggles.clear!(sent.id)}>{intl.t("react.dismiss", [])}</button>
+							<span>{ReactionBar.why(lang, sent.why)}</span>
+							<button type="button" class="dismiss" on:click={|| toggles.forget!(sent.id)}>{intl.t("react.dismiss", [])}</button>
 						</p>
 					)}
 				</section>
@@ -73,14 +70,13 @@ ReactionBar := [].{
 	}
 
 	## Why a toggle was refused, as the page says it.
-	why : I18n.Lang, Try(Server.Problem, [NoError]) -> Str
-	why = |lang, error| {
+	why : I18n.Lang, Server.Problem -> Str
+	why = |lang, problem| {
 		intl = I18n.intl(lang)
-		match error {
-			Ok(Refused(429, _)) => intl.t("react.slow", [])
-			Ok(Refused(_, said)) => intl.t("react.failed", [{ name: "why", value: Text(said) }])
-			Ok(problem) => intl.t("react.failed", [{ name: "why", value: Text(Server.explain(problem)) }])
-			Err(NoError) => ""
+		match problem {
+			Refused(429, _) => intl.t("react.slow", [])
+			Refused(_, said) => intl.t("react.failed", [{ name: "why", value: Text(said) }])
+			_ => intl.t("react.failed", [{ name: "why", value: Text(Server.explain(problem)) }])
 		}
 	}
 

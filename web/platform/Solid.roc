@@ -127,9 +127,11 @@ Solid := [].{
 	}
 
 	## A value the page shows ahead of the server (Solid 2.0's `createOptimistic`): its accessor and
-	## its setter. It is `compute`'s, a memo (the server's data, say: `|| board.read!()`),
+	## its setter. A signal (`create_signal!`) keeps what is written until it is written again; this is
+	## the server's, and a write only covers it for a while. It is `compute`'s, a memo (the server's
+	## data, say: `|| board.read!()`),
 	## until a handler writes it: the write shows once the handler is done, and is held until the
-	## submissions that handler sent are done (an action's, `Router.use_action!`; or the form its
+	## submissions that handler sent are done (an action's `send!`, `Router.use_action!`; or the form its
 	## `submit` sends), the page's reads read again by then, so the server's data takes its place
 	## with no frame of the old. A refusal ends it too: the value is the server's again, the refusal
 	## the submission's `error`. With nothing sent, the write is undone at once, as Solid 2.0
@@ -139,10 +141,10 @@ Solid := [].{
 	## then).
 	##
 	##     (cards!, set_cards!) = create_optimistic!(|| board.read!())
-	##     move! = use_action!(Api.post_move({}))
+	##     moves = use_action!(Api.post_move({}))
 	##     on_drop! = |day| {
 	##         set_cards!(moved(cards!(), dragged!(), day))
-	##         move!({ card: dragged!(), day })
+	##         moves.send!({ card: dragged!(), day })
 	##     }
 	##
 	## Two writes in one handler compose through `update!`: `update!(cards!, set_cards!, |cards| …)`
@@ -177,16 +179,16 @@ Solid := [].{
 	## the value to what it will be once the server has the change (Solid's store setter is a function
 	## too, given a draft to change; Roc changes nothing in place, so it answers the new value). It
 	## shows once the handler is done, and is held until the submissions that handler sent are done
-	## (an action's, `Router.use_action!`; or the form its `submit` sends), the page's reads read again
+	## (an action's `send!`, `Router.use_action!`; or the form its `submit` sends), the page's reads read again
 	## by then, so the server's data takes its place with no frame of the old. A refusal lets go of it
 	## at once, the refusal the submission's `error`. With nothing sent, it is let go of at once.
 	##
 	##     (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
-	##     move! = use_action!(Api.post_move({}))
+	##     moves = use_action!(Api.post_move({}))
 	##     on_drop! = |day| {
 	##         card = dragged!()
 	##         set_cards!(|cards| cards.map(|c| if (c.id == card) { ..c, day } else c))
-	##         move!({ card, day })
+	##         moves.send!({ card, day })
 	##     }
 	##
 	## Each guess comes and goes on its own: with two cards on their way and one refused, that one

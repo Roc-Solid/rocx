@@ -1,11 +1,11 @@
 import Server
 
 ## What the runtime has of an endpoint's submissions, or, when it has none, the flash, read as
-## `Submission` and `Submissions` read it: the rules they share, in one place. The platform doesn't
-## expose it: an app reads submissions through those two.
+## `Action` reads it, its latest and its list alike. The platform doesn't expose it: an app reads
+## submissions through `Action`.
 Submitted := [].{
 
-	## Where a submission is: on its way, answered, or forgotten (`Submission.clear!`, the latest
+	## Where a submission is: on its way, answered, or forgotten (`Action.clear!`, the latest
 	## alone). The engine writes it as the tag's name (its `SubmissionState`), and `Json` reads it
 	## as the tag.
 	State : [Pending, Done, Cleared]

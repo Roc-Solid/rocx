@@ -218,7 +218,8 @@ subscribed (`Trace.take!`): `server/host/src/trace.rs`, in the call's context.
    `<Loading>` shows its fallback, and the computation runs again when engine.js brings the answer.
 5. **Forms and actions.** A form to an endpoint is sent with `fetch` (the engine's `forms`
    feature; without it, the browser sends it); one nothing on the page reads is answered as a plain
-   form, in place. Submissions say their state (`use_submission!`).
+   form, in place. A page's action (`use_action!`, `Action`) sends and
+   says how it went.
 6. **Navigate.** A click on a link to one of the app's pages, `navigate!`, back and forward fetch
    the new page's document (`x-rocx-navigate: 1`, so its middleware runs on the server) and read
    only its answers and flash, not its HTML. The levels (layouts, page) whose file and params stay
@@ -383,7 +384,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 ### Navigation and forms
 
 - D-018 Web platform: form actions (changed by D-030 and D-095)
-- D-030 Actions without a form, every submission, optimistic values
+- D-030 Actions without a form, every submission, optimistic values (changed by D-264)
 - D-040 Client-side navigation (changed by D-086, D-095, D-119, D-158, D-208, D-226, D-236 and D-238)
 - D-054 Solid Router's actions, createOptimistic, @solidjs/meta's head elements, form bodies in OpenAPI (changed by D-171)
 - D-086 Every link says where the page is; `<A>` is gone
@@ -397,7 +398,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-124 `data-rocx-reload` leaves a link or a form to the browser
 - D-236 A link to the page on screen does nothing
 - D-238 Navigation: entries for a hash, a hash's element that comes later, and loops
-- D-249 A checked endpoint's typed arg goes as its form's fields; `use_action!` binds a form; a new task is a guess
+- D-249 A checked endpoint's typed arg goes as its form's fields; `use_action!` binds a form; a new task is a guess (changed by D-264)
+- D-264 One `use_action!` for an endpoint a page changes things with (`Action`)
 
 ### Routes, endpoints and middleware
 

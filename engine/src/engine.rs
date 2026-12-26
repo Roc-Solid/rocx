@@ -456,7 +456,7 @@ enum Write {
     Refresh(u64),
     Retry(u64),
     Effect(String, String),
-    /// `Submission.clear!`: the endpoint's key, and its submissions as the handler saw them.
+    /// `Action.clear!`: the endpoint's key, and its submissions as the handler saw them.
     Cleared(String, submissions::Seen),
     Dropped(String, u64),
     Submit {
@@ -682,7 +682,7 @@ struct Timer {
     owner: Option<u64>,
 }
 
-/// Where a submission is: on its way, answered, or forgotten (`Submission.clear!`, the latest
+/// Where a submission is: on its way, answered, or forgotten (`Action.clear!`, the latest
 /// alone). Roc reads it as the tag of the same name (`Submitted.State`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SubmissionState {

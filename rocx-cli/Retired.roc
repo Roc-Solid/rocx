@@ -5,7 +5,7 @@ import Transpile
 import Value
 
 ## Code an app may still have from APIs Roc Solid has taken away (D-170, D-171, D-176, D-177,
-## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216, D-237, D-246, D-251), each
+## D-180, D-183, D-193, D-207, D-208, D-210, D-212, D-214, D-215, D-216, D-237, D-246, D-251, D-264), each
 ## found at its line with what to write instead. `rocx build` (and so `rocx check`) says these
 ## before the compiler does, whose errors (a module the platform or a package doesn't expose, a
 ## field the program doesn't have) don't say what replaced them.
@@ -145,7 +145,7 @@ Retired := [].{
 	## `OptionalAttr`, `EqualsHole`, `DragPairs`, `KeyOptional` and `PropOptional` are the
 	## transpiler's refusals' (`refusals`), made in a .rocx file where it stops at each
 	## (`fixed_markup`).
-	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, KeyOptional, PropOptional, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, RouteModules, Pairs, DragPairs, Tags]
+	Rewrite : [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, OptionalAttr, EqualsHole, KeyOptional, PropOptional, Phrases, Response, JobDefine, JobKeys, Transaction, ApiNames, RouteModules, Pairs, DragPairs, Tags, OneAction]
 
 	## Where a rewrite moves code to a package the app's header may not name yet (packages/time,
 	## packages/flags, packages/device): the name the header gives it (`Named`), the name and path
@@ -603,6 +603,12 @@ checks_in = |look, shorthands, names| {
 			Line(line) => words.any(|word| has_word(line.code, word))
 			Loosely(loose) => words.any(|word| loose.text.contains(word))
 		}
+	# As `anywhere`, for words that end a name (`send! = …`).
+	ends_name = |words|
+		match look {
+			Line(line) => words.any(|word| line.code.contains(word))
+			Loosely(loose) => words.any(|word| loose.text.contains(word))
+		}
 	of = |given_names, member| given_names.map(|name| "${name}.${member}")
 	given = |call, words|
 		match look {
@@ -663,6 +669,10 @@ checks_in = |look, shorthands, names| {
 			Loosely(loose) => tags_loosely(loose.text, names).any(|each| each.said == said and each.found)
 		}
 	[
+		{ since: "2026.12.26", found: anywhere(["use_submission!"]), said: "use_submission! is use_action! now (D-264), one value that sends and says how it went: saving = use_action!(Api.post_x({})), its form's action={saving.url()}, saving.send!(arg) in a handler, and pending!, error!, result!, input! and field! as they were", rewrite: Some(OneAction) },
+		{ since: "2026.12.26", found: anywhere(["use_submissions!"]), said: "use_submissions! is use_action! now (D-264), the value that sends too: moves = use_action!(Api.post_x({})), moves.send!(arg), moves.all!() and moves.refused!() ({ id, input, why }); clear!(id) is forget!(id), and retry!(id) is resend!(id)", rewrite: None },
+		{ since: "2026.12.26", found: ends_name(["! = use_action!(", "! = Router.use_action!("]), said: "use_action! gives a value now, not a function (D-264): moves = use_action!(Api.post_x({})), then moves.send!(arg)", rewrite: None },
+		{ since: "2026.12.26", found: anywhere(imported("pf", ["Submission", "Submissions"])), said: "Submission and Submissions are Action now (D-264): import pf.Action, whose Action(arg, result) use_action! gives", rewrite: None },
 		{ since: "2026.12.10", found: tag_found(icons_said), said: icons_said, rewrite: Some(Tags) },
 		{ since: "2026.12.10", found: tag_found(tone_said), said: tone_said, rewrite: Some(Tags) },
 		{ since: "2026.12.10", found: tag_found(nav_said), said: nav_said, rewrite: Some(Tags) },
@@ -2064,7 +2074,7 @@ fixed_rules = |source, reading, plan| {
 	api_wanted = if (mod.names.api.is_empty()) [] else [ApiNames]
 	var $edits = []
 	var $needs = []
-	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, RouteModules, Pairs, Tags] {
+	for rewrite in [LogLine, WithoutCookie, Flag, Latest, WithQuery, HttpResponse, Date, Flags, Device, Webhook, ClientIds, AiModel, Response, JobDefine, JobKeys, Transaction, Phrases, ApiNames, RouteModules, Pairs, Tags, OneAction] {
 		# D-216's messages name the lists found, so Pairs is tried wherever something is found.
 		if wanted.contains(rewrite) or api_wanted.contains(rewrite) or rewrite == Pairs {
 			made = rewritten(rewrite, mod)
@@ -2140,6 +2150,7 @@ rewritten = |rewrite, mod| {
 		ApiNames => { edits: mod.names.api.join_map(|each| phrased(mod, { old: "Api.${each.old}", new: "Api.${each.new}", said: "Api.${each.old} → Api.${each.new} (D-215)" })), needs: [] }
 		RouteModules => { edits: route_module_edits(mod), needs: [] }
 		Pairs => { edits: pairs_rewritten(mod), needs: [] }
+		OneAction => { edits: one_actions(mod), needs: [] }
 		Tags => { edits: tag_findings(mod.code, mod.raw, markup_of(Str.from_utf8_lossy(mod.raw), mod.reading.rocx), mod.names).join_map(|found| found.edits), needs: [] }
 	}
 }
@@ -2232,6 +2243,18 @@ responses = |mod|
 					},
 			),
 	)
+
+## `use_submission!` → `use_action!` (D-264), its import and its calls: where the module has neither
+## `use_action!` nor `use_submissions!`, whose values it would be made one with by hand.
+one_actions : Module -> List(Edit)
+one_actions = |mod| {
+	said = "use_submission! → use_action! (D-264)"
+	others = ["use_action!", ".use_action!", "use_submissions!", ".use_submissions!"].join_map(|old| phrased(mod, { old, new: old, said }))
+	if !others.is_empty() {
+		return []
+	}
+	[("use_submission!", "use_action!"), (".use_submission!", ".use_action!")].join_map(|(old, new)| phrased(mod, { old, new, said }))
+}
 
 ## The `Phrases` rewrite: each `old` in code becomes `new`, the change said as `said`. Only where
 ## the move is certain: the same words always mean the same new ones.
@@ -3615,3 +3638,10 @@ expect fix("live = LiveForm.filled!(TaskForm.editing, save, untrack!(|| [(\"titl
 expect Retired.problems("c = Catalog.new(\n\t\"en\",\n\t[\n\t\t(\n\t\t\t\"en\",\n\t\t\tenglish,\n\t\t),\n\t],\n)\n", roc).map(|found| found.line) == [1]
 # Stripe.post_with!'s fields and Intl.error's args, only in those calls.
 expect fix("x = Stripe.post_with!({ path: \"/v1/x\", fields: [(\"a\", \"1\")], idempotency_key: k })\ny = { fields: [(\"a\", \"1\")] }\n") == "x = Stripe.post_with!({ path: \"/v1/x\", fields: [{ name: \"a\", value: \"1\" }], idempotency_key: k })\ny = { fields: [(\"a\", \"1\")] }\n"
+# One value for an endpoint a page sends to (D-264): a form's submission is its action, renamed where
+# nothing else is there to be made one with it.
+expect Retired.problems("import pf.Router exposing [use_submission!]\n\nsaving = use_submission!(Api.post_new({}))\n", roc).map(|found| found.line) == [1, 3]
+expect Retired.problems("import pf.Submissions\n\nsend! = use_action!(sender)\nmoves = use_submissions!(sender)\n", roc).map(|found| found.line) == [1, 3, 4]
+expect Retired.problems("import pf.Router exposing [use_action!]\n\nsaving = use_action!(Api.post_new({}))\nx = saving.pending!()\n", roc).is_empty()
+expect fix("import pf.Router exposing [use_submission!]\n\na = use_submission!(b)\nc = Router.use_submission!(d)\n") == "import pf.Router exposing [use_action!]\n\na = use_action!(b)\nc = Router.use_action!(d)\n"
+expect fix("send! = use_action!(sender)\nsent = use_submission!(sender)\n") == "send! = use_action!(sender)\nsent = use_submission!(sender)\n"

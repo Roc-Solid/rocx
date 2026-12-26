@@ -1,6 +1,6 @@
 import pf.Html
 import pf.Endpoint
-import pf.Router exposing [use_submission!]
+import pf.Router exposing [use_action!]
 import pf.Server
 import admin.TablesView
 import RowPage
@@ -13,7 +13,7 @@ import RowPage
 RowForm := [].{
 	view! : { row : TablesView.Row, title : Str, home : Str, send : Endpoint(c, {}, Server.Response) } => Html
 	view! = |{ row, title, home, send }| {
-		submitted = use_submission!(send)
+		submitted = use_action!(send)
 		problem! = ||
 			match submitted.error!() {
 				Ok(Refused(_, why)) => { title: if (row.creating) "Not added" else "Not saved", why }
@@ -30,6 +30,6 @@ RowForm := [].{
 			}
 			$typed
 		}
-		<RowPage row={row} title={title} home={home} action={Endpoint.url_of(send)} problem={problem!()} sent={sent!()} pending={submitted.pending!()} />
+		<RowPage row={row} title={title} home={home} action={submitted.url()} problem={problem!()} sent={sent!()} pending={submitted.pending!()} />
 	}
 }

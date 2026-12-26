@@ -214,7 +214,7 @@ view! = |_|
 			<Code title="components/AddTask.rocx, in part" source={handler_sent} numbers={Bool.False} />
 			<p>
 				What the live form shows as on its way, refused or accepted is only what its form sent
-				(<code>Submission.from_form!</code>): the action is the handler's, and what the endpoint says of it
+				(<code>Action.form!</code>): the action is the handler's, and what the endpoint says of it
 				the page's to show. examples/tasks' add form is one: <code>TaskForm.roc</code> is the schema,
 				<code>components/AddTask.rocx</code> the form, the list's page the guess, and
 				<code>routes/api/lists/[id]/+server.roc</code> the endpoint, which keeps the key the browser gave
@@ -421,7 +421,7 @@ view! = |_|
 			<p>
 				<code>LiveForm.of!(form, endpoint)</code> is the form's state in a component: what is typed, which
 				fields were left, whether it was sent, and what the endpoint refused (through
-				<code>Router.use_submission!</code>). Call it once, where the component makes its signals.
+				<code>Router.use_action!</code>). Call it once, where the component makes its signals.
 			</p>
 			<TableWrap>
 				<table>
@@ -483,7 +483,7 @@ view! = |_|
 				<li>
 					<code>LiveForm</code> shows a <code>422</code>'s issues. Any other refusal (a guard's
 					<code>403</code> or <code>429</code>, a crash's <code>500</code>) shows nothing at the fields:
-					read it from the same submission, <code>use_submission!(endpoint).error!()</code>, and show it
+					read it from the endpoint's action, <code>use_action!(endpoint).error!()</code>, and show it
 					with <code>Server.explain</code>.
 				</li>
 				<li>
@@ -546,7 +546,7 @@ signup_page = "live = LiveForm.of!(Signup.form, Api.post_signup({}))\n<form meth
 
 ## A form its handler sends as an action: examples/tasks' add form, in part.
 handler_sent : Str
-handler_sent = "live = LiveForm.filled!(TaskForm.adding, Api.post_lists_id({ id: list }), [{ name: \"assignee\", value: me }])\nsubmit! = ||\n\tmatch TaskForm.adding.parse(live.fields!()) {\n\t\tOk(task) => {\n\t\t\tadd!({ ..task, key: Ok(Uuid.v4(Random.bytes!(16))) }) # the list's guess, and its use_action!\n\t\t\tlive.reset!()\n\t\t}\n\t\tErr(_) => live.show_all!()\n\t}\n<form class=\"add\" method=\"post\" action={live.url()} novalidate on:submit={submit!}>"
+handler_sent = "live = LiveForm.filled!(TaskForm.adding, Api.post_lists_id({ id: list }), [{ name: \"assignee\", value: me }])\nsubmit! = ||\n\tmatch TaskForm.adding.parse(live.fields!()) {\n\t\tOk(task) => {\n\t\t\tadd!({ ..task, key: Ok(Uuid.v4(Random.bytes!(16))) }) # the list's guess, and its send!\n\t\t\tlive.reset!()\n\t\t}\n\t\tErr(_) => live.show_all!()\n\t}\n<form class=\"add\" method=\"post\" action={live.url()} novalidate on:submit={submit!}>"
 
 ## The endpoint's answer to a body (a form's, or JSON's when it starts with `{`), as the server
 ## answers it (`Endpoint.respond!`): its status, its type when it is JSON, and what it sends.

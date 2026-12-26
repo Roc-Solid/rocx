@@ -230,7 +230,7 @@ Host := [].{
 	## in the request's cookie, noted for the page.
 	flash! : Str => Str
 
-	## A form posting to this URL is sent by the runtime (`use_submission!`, `use_action!`), while
+	## A form posting to this URL is sent by the runtime (`use_action!`), while
 	## what is running now is there. On the server, nothing.
 	action! : Str => {}
 

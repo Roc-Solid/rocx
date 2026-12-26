@@ -240,42 +240,47 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 
 - A form posts to an endpoint: `<form method="post" action={Endpoint.url_of(Api.post_x({}))}>`.
   It works before the runtime loads and without JavaScript: the server sends the browser back to
-  the page with a flash. With the runtime, a form a component reads (`use_submission!`, or
-  `use_action!` of its endpoint) goes by `fetch` for that component; one nothing reads is answered as
+  the page with a flash. With the runtime, a form whose endpoint a component has
+  the action of (`use_action!`) goes by `fetch` for that component; one nothing reads is answered as
   a plain form, in place. Either way
   the page's reads are read again, and an endpoint's own redirect is followed.
-- `use_submission!(endpoint)` gives the latest submission: `input!()` (what was sent, as the
-  endpoint reads it), `field!(name)` (a field as typed), `result!()`, `error!()` (a refusal),
-  `pending!()`, `emptied!()`, `clear!()` and `retry!()`. Show refusals where the form is: one nobody reads shows
-  nothing. A form nothing reads that fails (a 500) shows it in the nearest `<Errored>`.
+- `adds = use_action!(Api.post_x({}))` is one value for sending to an endpoint and for how it went:
+  `adds.url()` is the form's `action`, and `adds.send!(arg)` sends from a handler (a drag, a toggle),
+  which doesn't wait. `pending!()` is true while any is on its way. The latest submission: `error!()`
+  (a refusal), `result!()`,
+  `input!()` (what was sent, as the endpoint reads it), `field!(name)` (a field as typed),
+  `emptied!()`, `clear!()`, `retry!()`. Each of several: `all!()`, `refused!()` (`{ id, input, why }`),
+  `forget!(id)`, `forget_refused!()`, `resend!(id)`. Show refusals where the form is: one nobody reads
+  shows nothing. A form nothing reads that fails (a 500) shows it in the nearest `<Errored>`.
 - A form that succeeded is reset (`data-rocx-keep` on it keeps what was typed), and
   `emptied!()` says so; `field!` is "" after a success that emptied it and what was typed after a
-  refusal, so `value={submission.field!("name")}` puts it back. A `LiveForm` starts afresh with
+  refusal, so `value={adds.field!("name")}` puts it back. A `LiveForm` starts afresh with
   its emptied form by itself.
-- `use_action!(endpoint)` sends from code (a drag, a toggle). To show the change before the server
-  answers, write it in the same handler: `create_optimistic!` for one value the handler knows, and
-  `create_optimistic_store!` for a list several submissions change at once, each write a function
-  that is its own guess (`set_cards!(|cards| cards.map(|c| if (c.id == id) { ..c, day } else c))`),
-  undone on its own when its submission is refused. Write what a row becomes, not a step, and add a
-  row only if it isn't there. A plain form shows its change the same way: its `on:submit` (or its
-  button's `on:click.prevent`) writes the guess and sends it with `use_action!`; without
-  JavaScript it posts. A new row gets a key in the handler (`Uuid.v4(Random.bytes!(16))`,
-  packages/crypto), sent with it and kept by the endpoint, and the list's rows are keyed by it, so
-  the server's row is the guessed one. A form with a `LiveForm` stays `LiveForm.of!(form, endpoint)`;
-  its handler parses `live.fields!()`, sends, then `live.reset!()` (or `live.show_all!()` when it
-  doesn't parse).
+- To show a change before the server answers, write it in the handler that sends it. Not in a
+  signal, which keeps what is written: an optimistic value is the server's, and a write covers it
+  only until what the same handler sent is done (with nothing sent, it is undone at once):
+  `create_optimistic!` for one value the handler knows, and `create_optimistic_store!` for a list
+  several submissions change at once, each write a function that is its own guess
+  (`set_cards!(|cards| cards.map(|c| if (c.id == id) { ..c, day } else c))`), undone on its own when
+  its submission is refused. Write what a row becomes, not a step, and add a row only if it isn't
+  there. A plain form shows its change the same way: its `on:submit` (or its button's
+  `on:click.prevent`) writes the guess and sends it (`send!`); without JavaScript it posts. A new
+  row gets a key in the handler (`Uuid.v4(Random.bytes!(16))`, packages/crypto), sent with it and
+  kept by the endpoint, and the list's rows are keyed by it, so the server's row is the guessed one.
+  A form with a `LiveForm` stays `LiveForm.of!(form, endpoint)`; its handler parses
+  `live.fields!()`, sends, then `live.reset!()` (or `live.show_all!()` when it doesn't parse).
 
   ```roc
   (cards!, set_cards!) = create_optimistic_store!(|| board.read!())
-  send_move! = use_action!(Api.post_move({}))
+  moves = use_action!(Api.post_move({}))
   move! = |move| {
       set_cards!(|cards| cards.map(|c| if (c.id == move.card) { ..c, day: move.day } else c))
-      send_move!(move)
+      moves.send!(move)
   }
   ```
 - To show what is on its way as such (a count of what is waiting), or for a form the runtime sends
-  itself, which has no handler to guess in, read `use_submissions!(endpoint)`: `pending_inputs!()`
-  is what those still on their way sent.
+  itself, which has no handler to guess in, read the action's `pending_inputs!()`:
+  what those still on their way sent.
 
 ## Navigation
 

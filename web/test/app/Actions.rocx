@@ -2,7 +2,7 @@ import pf.Html
 import pf.Endpoint
 import pf.Server
 import pf.Solid exposing [create_optimistic!, create_signal!, update!]
-import pf.Router exposing [use_submission!, use_submissions!, use_action!, revalidate!]
+import pf.Router exposing [use_action!, revalidate!]
 import Uploads
 
 ## D-054, for the tests (`actions_app.roc`), a whole document: `<Meta>`, `<Link>` and `<Style>` in
@@ -50,13 +50,9 @@ Actions := [].{
 
 	view! : {} => Html
 	view! = |{}| {
-		adds = use_submissions!(Actions.add({}))
-		latest = use_submission!(Actions.add({}))
-		add! = use_action!(Actions.add({}))
-		uploads = use_submission!(Actions.upload({}))
-		upload! = use_action!(Actions.upload({}))
-		checked_uploads = use_submission!(Actions.checked_upload({}))
-		checked_upload! = use_action!(Actions.checked_upload({}))
+		adds = use_action!(Actions.add({}))
+		uploads = use_action!(Actions.upload({}))
+		checked_uploads = use_action!(Actions.checked_upload({}))
 		counted = Actions.count({})
 		others = Actions.other({})
 		(shown!, set_shown!) = create_optimistic!(|| counted.read!())
@@ -97,23 +93,23 @@ Actions := [].{
 					}</p>
 					<button class="optimistic" on:click={|| {
 						set_shown!(shown!() + 10)
-						add!({ by: 10, note: "slow" })
+						adds.send!({ by: 10, note: "slow" })
 					}}>Add 10</button>
 					<button class="refused" on:click={|| {
 						set_shown!(shown!() + 100)
-						add!({ by: 100, note: "refuse" })
+						adds.send!({ by: 100, note: "refuse" })
 					}}>Add 100</button>
 					<button class="write-only" on:click={|| set_shown!(999)}>Write only</button>
 					<button class="twice" on:click={|| {
 						update!(shown!, set_shown!, |n| n + 10)
 						update!(shown!, set_shown!, |n| n + 10)
-						add!({ by: 20, note: "twice" })
+						adds.send!({ by: 20, note: "twice" })
 					}}>Add 10, twice</button>
-					<button class="count-only" on:click={|| add!({ by: 1, note: "count-only" })}>Add 1</button>
-					<button class="nothing" on:click={|| add!({ by: 1, note: "nothing" })}>Add 1, read nothing</button>
-					<button class="flaky" on:click={|| add!({ by: 2, note: "flaky" })}>Add 2</button>
-					<button class="empty" on:click={|| add!({ by: 3, note: "empty" })}>Add 3, answered with nothing</button>
-					<button class="retry" on:click={|| latest.retry!()}>Try again</button>
+					<button class="count-only" on:click={|| adds.send!({ by: 1, note: "count-only" })}>Add 1</button>
+					<button class="nothing" on:click={|| adds.send!({ by: 1, note: "nothing" })}>Add 1, read nothing</button>
+					<button class="flaky" on:click={|| adds.send!({ by: 2, note: "flaky" })}>Add 2</button>
+					<button class="empty" on:click={|| adds.send!({ by: 3, note: "empty" })}>Add 3, answered with nothing</button>
+					<button class="retry" on:click={|| adds.retry!()}>Try again</button>
 					<button class="read-other" on:click={|| revalidate!([Endpoint.url_of(others)])}>Read the other</button>
 					<button class="describe" on:click={|| set_description!("Second")}>Describe</button>
 					<button class="less" on:click={|| set_more!(!more!())}>Less</button>
@@ -127,9 +123,9 @@ Actions := [].{
 						<button type="submit">Upload</button>
 					</form>
 					<input class="file-url" on:input.value={set_file!} />
-					<button class="send-file" on:click={|| upload!({ title: "Dropped", photo: file!() })}>Send the file</button>
-					<button class="send-checked-file" on:click={|| checked_upload!({ title: "Checked", photo: file!() })}>Send the file, checked</button>
-					<button class="send-unwritten-file" on:click={|| checked_upload!({ title: "", photo: file!() })}>Send the file, checked, untitled</button>
+					<button class="send-file" on:click={|| uploads.send!({ title: "Dropped", photo: file!() })}>Send the file</button>
+					<button class="send-checked-file" on:click={|| checked_uploads.send!({ title: "Checked", photo: file!() })}>Send the file, checked</button>
+					<button class="send-unwritten-file" on:click={|| checked_uploads.send!({ title: "", photo: file!() })}>Send the file, checked, untitled</button>
 				</body>
 			</html>
 		</>

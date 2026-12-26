@@ -230,7 +230,7 @@ SiteReference := [].{
 	## new one is never left off the page.
 	groups : List({ id : Str, name : Str, modules : List(Str) })
 	groups = [
-		{ id: "requests", name: "Requests and HTTP", modules: ["Server", "Endpoint", "Middleware", "Router", "Search", "Leave", "Navigate", "Http", "Events", "Channel", "Submission", "Submissions"] },
+		{ id: "requests", name: "Requests and HTTP", modules: ["Server", "Endpoint", "Middleware", "Router", "Search", "Leave", "Navigate", "Http", "Events", "Channel", "Action"] },
 		{ id: "data", name: "Data", modules: ["Db", "Kv", "Blobs"] },
 		{ id: "plugins", name: "Plugins", modules: ["Plugin"] },
 		{ id: "background", name: "Background", modules: ["Process", "Actor", "Live"] },

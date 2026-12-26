@@ -312,12 +312,12 @@ view! = |_|
 			</p>
 			<p>
 				What Solid Router calls an action is the endpoint here: it already has a URL, a method and types.
-				<code>use_submission!(endpoint)</code>, in a component, is the latest submission to it: whether it is
-				on its way, what was sent, and the result or refusal.
+				<code>use_action!(endpoint)</code>, in a component, sends to it and says how it went: whether it is on
+				its way, what was sent, and the result or refusal.
 			</p>
 			<Code
 				title="A form that shows its refusal"
-				source={"import pf.Router exposing [use_submission!]\n\njoin = Api.post_members_join({})\nsubmission = use_submission!(join)\n<form method=\"post\" action={Endpoint.url_of(join)}>\n\t<input name=\"name\" value={submission.field!(\"name\")} />\n\t<button disabled={submission.pending!()}>Join</button>\n\t{match submission.error!() {\n\t\tOk(problem) => <p class=\"problem\">{Server.explain(problem)}</p>\n\t\tErr(_) => <></>\n\t}}\n</form>"}
+				source={"import pf.Router exposing [use_action!]\n\njoining = use_action!(Api.post_members_join({}))\n<form method=\"post\" action={joining.url()}>\n\t<input name=\"name\" value={joining.field!(\"name\")} />\n\t<button disabled={joining.pending!()}>Join</button>\n\t{match joining.error!() {\n\t\tOk(problem) => <p class=\"problem\">{Server.explain(problem)}</p>\n\t\tErr(_) => <></>\n\t}}\n</form>"}
 				numbers={Bool.False}
 			/>
 			<ul>
@@ -337,8 +337,8 @@ view! = |_|
 					say) sends the browser there in place, and the layouts it keeps read their data again.
 				</li>
 				<li>
-					<strong>A form nothing on the page reads</strong> (no component reads its endpoint's
-					submissions, nor sends it with <code>use_action!</code>) is answered as a plain form, still
+					<strong>A form nothing on the page reads</strong> (no component has its endpoint's
+					action) is answered as a plain form, still
 					without a load: back to its page with the flash, or
 					to the endpoint's redirect. Coming back to the page it is on keeps the page, its signals and its
 					scroll. If the answer is a failure (a 500, a middleware's refusal), the nearest
@@ -369,17 +369,16 @@ view! = |_|
 					behind this site's <a href={Paths.members_join}>joining page</a> (which sets a cookie too).
 				</li>
 				<li>
-					<strong>Without a form.</strong> <code>use_action!(endpoint)</code> (Solid Router's
-					<code>useAction</code>) is a function an event handler calls with the endpoint's arg. Each call is a
+					<strong>Without a form.</strong> The action's <code>send!(arg)</code> is called from an event
+					handler with the endpoint's arg. Each call is a
 					submission, sent as JSON once the handler is done (to an endpoint whose body a form checks, as that
 					form's fields, written back by the form: D-249); the handler doesn't wait for the answer. A form
 					posting to the endpoint is the runtime's too.
 				</li>
 				<li>
-					<strong>Every submission, and optimistic values.</strong> <code>use_submissions!(endpoint)</code>
-					(<code>useSubmissions</code>) lists every submission to an endpoint, from forms or actions:
-					<code>all!()</code>, <code>pending!()</code>, <code>pending_inputs!()</code>, <code>clear!(id)</code>
-					and <code>retry!(id)</code>. To show a change before the server has it, the handler that sends it
+					<strong>Every submission, and optimistic values.</strong> The action also gives each
+					submission on its own, from forms and handlers: <code>all!()</code>, <code>refused!()</code>,
+					<code>pending_inputs!()</code>, <code>forget!(id)</code> and <code>resend!(id)</code>. To show a change before the server has it, the handler that sends it
 					writes it as a guess in an optimistic store over the endpoint's data
 					(<code>{"create_optimistic_store!(|| board.read!())"}</code>): see
 					<a href={"${Paths.components}#actions"}>actions and optimistic values</a>, live on the components
@@ -399,7 +398,7 @@ view! = |_|
 			<p>Where Roc Solid differs from Solid Router here:</p>
 			<ul>
 				<li>
-				A record has no getters, so a submission's fields are methods (<code>submission.pending!()</code>),
+				A record has no getters, so a submission's fields are methods (<code>joining.pending!()</code>),
 				and <code>input!()</code> is the endpoint's own type, not a <code>FormData</code>.
 				</li>
 				<li>

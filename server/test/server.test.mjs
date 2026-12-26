@@ -4680,7 +4680,7 @@ test("endpoint reads: a handler that reads the flash (Server.flash!) reads the p
 	assert.match(await text("/reads-flash", { headers: { accept: "text/html" } }), /<p class="flash"><!--x-->no flash<!--\/x--><\/p>/);
 });
 
-test("form actions: a plain form's refusal goes back to the page it came from, with a flash kept in the server's memory, the cookie only its id: the page reads it (Server.flash!, use_submission!) with what was typed, notes it for the browser, and takes it, once", { skip }, async () => {
+test("form actions: a plain form's refusal goes back to the page it came from, with a flash kept in the server's memory, the cookie only its id: the page reads it (Server.flash!, use_action!) with what was typed, notes it for the browser, and takes it, once", { skip }, async () => {
 	const refused = await plainPost("/flash/join", { name: "Al" }, { referer: `${server.url}/flash/page?from=form#top` });
 	assert.equal(refused.status, 303, "not the refusal itself: the browser goes back");
 	assert.equal(refused.headers.get("location"), "/flash/page?from=form", "to the page it came from (this site's), its fragment dropped");

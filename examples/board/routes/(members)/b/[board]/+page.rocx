@@ -6,7 +6,7 @@ import pf.HttpStatusCode
 import pf.Server
 import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, create_optimistic_store!, create_signal!, is_pending!, refresh!]
-import pf.Router exposing [use_action!, use_search_params!, use_submissions!]
+import pf.Router exposing [use_action!, use_search_params!]
 import presence.AvatarStack
 import presence.Presence
 import presence.Wire
@@ -29,7 +29,7 @@ import ../../../../Ui/Shared
 ##   there while the server takes it and the board is read again. Each guess goes with its own move:
 ##   one refused goes back at once while the others on their way stay, and what others change
 ##   meanwhile (heard on the channel, read again) shows under the guesses. A new card shows dimmed at
-##   the end of its column while it is on its way (`use_submissions!`): it has no id until the server
+##   the end of its column while it is on its way (`use_action!`): it has no id until the server
 ##   gives it one.
 ## - Everyone else hears about it on the board's channel (D-020): each page subscribes, and reads the
 ##   board again when it hears that something changed. A card that moves glides to its new place
@@ -47,17 +47,15 @@ meta = { title: "Board" }
 view! = |{ params }| {
 	board = params.board
 	read = Api.get_b_board({ board: board })
-	moves = use_submissions!(Api.post_b_board_move({ board: board }))
-	send_move! = use_action!(Api.post_b_board_move({ board: board }))
-	adds = use_submissions!(Api.post_b_board_cards({ board: board }))
-	add! = use_action!(Api.post_b_board_cards({ board: board }))
+	moves = use_action!(Api.post_b_board_move({ board: board }))
+	adds = use_action!(Api.post_b_board_cards({ board: board }))
 	# The board as it shows: the server's, each move on its way a guess of its own over it (D-181).
 	(board!, set_board!) = create_optimistic_store!(|| read.read!())
 	# A move, from a drop, a card's form or its keys: shown at once (`Board.moved` says where the card
 	# ends up, so applying it to a board read again that has it already changes nothing), and sent.
 	move! = |move| {
 		set_board!(|data| Board.moved(data, move))
-		send_move!(move)
+		moves.send!(move)
 	}
 	(dragging!, set_dragging!) = create_signal!("")
 	(over!, set_over!) = create_signal!(Shared.nowhere)
@@ -107,7 +105,6 @@ view! = |{ params }| {
 		set_open!,
 		others!: here.others!,
 		adds,
-		add!,
 	}
 	<Errored fallback={|failure, _| <Missing failure={failure} />}>
 		<div class="page">
@@ -134,7 +131,7 @@ view! = |{ params }| {
 			<Archive shared={shared} />
 			<div class="corner">
 				<p class="news" role="status" aria-live="polite" class:shown={!news!().is_empty()}>{news!()}</p>
-				<Refusals refused!={|| Shared.refused(moves.all!())} forget!={|id| moves.clear!(id)} />
+				<Refusals refused!={|| Shared.refused(moves.refused!())} forget!={|id| moves.forget!(id)} />
 			</div>
 			{# A panel for each card opened (its lease, its actions, its typing the card's): a row keyed by it. }
 			{...(if (open!().is_empty()) [] else [open!()]).map(|card|

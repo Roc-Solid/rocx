@@ -949,15 +949,17 @@ view! = |_|
 			</p>
 			<p>
 				No live demo here: this site's static copy answers reads from files at once, so there would be
-				nothing to see. A form's <code>submission.pending!()</code> is different: whether a submission is on
+				nothing to see. A form's <code>joining.pending!()</code> is different: whether a submission is on
 				its way (<a href="#forms">forms</a>).
 			</p>
 
 			<Heading id="forms">Forms and submissions</Heading>
 			<p>
 				A form posts to an endpoint, which reads its fields as a record.
-				<code>use_submission!(endpoint)</code> (<code>import pf.Router exposing [use_submission!]</code>, Solid
-				Router's <code>useSubmission</code>) is the latest submission to it: <code>pending!()</code>,
+				<code>use_action!(endpoint)</code> (<code>import pf.Router exposing [use_action!]</code>) is Solid Router's
+				<code>useAction</code>, <code>useSubmission</code> and <code>useSubmissions</code> in one value. Its
+				<code>url()</code> is the form's <code>action</code>, <code>pending!()</code> says whether any
+				submission is on its way, and the rest how the latest went:
 				<code>input!()</code> (what was typed, as the endpoint reads it), <code>field!(name)</code>,
 				<code>result!()</code>, <code>error!()</code>, and <code>clear!()</code> and <code>retry!()</code> for
 				a handler. The runtime sends a form posting to one of the app's endpoints with <code>fetch</code>, so
@@ -1002,14 +1004,13 @@ view! = |_|
 
 			<Heading id="actions">Actions and optimistic values</Heading>
 			<p>
-				<code>use_action!(endpoint)</code> (Solid Router's <code>useAction</code>) gives a function a handler
-				calls with the endpoint's arg, without a form or waiting: each call is a submission, sent as JSON when
+				The same action's <code>send!(arg)</code> is called from a handler, without a form or waiting: each
+				call is a submission, sent as JSON when
 				the handler ends; to an endpoint checked by a form (packages/forms), as the form's fields, written
 				back by that form (D-249). A form posting to the same endpoint sends fields, read into the same type
-				(a number from its text, an unticked box as false), and the runtime sends it too, as it does a form
-				<code>use_submission!</code> reads (D-118). <code>use_submissions!(endpoint)</code>
-				(<code>useSubmissions</code>) lists every submission: whether on its way, what it sent, its result or
-				refusal.
+				(a number from its text, an unticked box as false), and the runtime sends it too (D-118).
+				Where several are on their way at once, <code>all!()</code> lists each (whether on its way, what it
+				sent, its result or refusal) and <code>refused!()</code> those refused.
 			</p>
 			<p>
 				An <em>optimistic value</em> is the server's data with the changes on their way applied, shown before
@@ -1036,8 +1037,8 @@ view! = |_|
 					the same update. Meanwhile <code>is_pending!(plans!)</code> is true, and the week dims.
 				</li>
 				<li>
-					<strong>A refusal puts it back</strong> at once and says why: its <code>error</code> is the refusal
-					(<code>Refused(409, why)</code>) until <code>moves.clear!(id)</code>.
+					<strong>A refusal puts it back</strong> at once and says why: <code>moves.refused!()</code> has it, its
+					<code>why</code> the refusal (<code>Refused(409, why)</code>), until <code>moves.forget!(id)</code>.
 				</li>
 				<li>
 					<strong>Several can be on their way</strong>, each a guess of its own that goes with its own
@@ -1053,13 +1054,20 @@ view! = |_|
 				</li>
 			</ul>
 			<p>
+				<strong>Not a signal.</strong> A signal keeps what a handler writes until it is written again,
+				whatever the server says. An optimistic value is the server's, and a write only covers it: until
+				everything the same handler sent is done, or not at all when it sent nothing. It then shows what the
+				server has, the change or, after a refusal, what was there. So what a person types or opens is a
+				signal's, and the server's data shown early is an optimistic value's.
+			</p>
+			<p>
 				For one value a handler knows, <code>{"create_optimistic!(|| count.read!())"}</code> (Solid 2.0's
-				<code>createOptimistic</code>) is a signal holding the server's value until a handler writes it. The
+				<code>createOptimistic</code>) shows the server's value until a handler writes it. The
 				write holds as a guess does, and is undone at once on a refusal, or when its handler sent nothing.
 				Writes from several handlers on their way at once are one guess, as Solid 2.0 entangles them: the
 				latest shows until the last of them is done.
 			</p>
-			<Code title="A count shown ahead of the server" source={"(count!, set_count!) = create_optimistic!(|| Api.get_count({}).read!())\nadd! = use_action!(Api.post_add({}))\n\n<button on:click={|| {\n\tset_count!(count!() + 1)\n\tadd!({ by: 1 })\n}}>{count!().to_str()}</button>"} numbers={Bool.False} />
+			<Code title="A count shown ahead of the server" source={"(count!, set_count!) = create_optimistic!(|| Api.get_count({}).read!())\nadds = use_action!(Api.post_add({}))\n\n<button on:click={|| {\n\tset_count!(count!() + 1)\n\tadds.send!({ by: 1 })\n}}>{count!().to_str()}</button>"} numbers={Bool.False} />
 			<p>
 				What is on its way can also be shown as such, from what the submissions sent:
 				<code>{"moves.pending_inputs!()"}</code> lists the inputs still on their way (a row dimmed as
@@ -1076,7 +1084,7 @@ view! = |_|
 					browser handler, it reads them again at once.
 				</li>
 				<li>
-					<strong>Retrying:</strong> <code>{"submission.retry!()"}</code> or <code>{"moves.retry!(id)"}</code>
+					<strong>Retrying:</strong> <code>{"moves.retry!()"}</code> (the latest) or <code>{"moves.resend!(id)"}</code>
 					resends what was sent, pending again.
 				</li>
 				<li>
@@ -1274,13 +1282,13 @@ view! = |_|
 						<tr><td>any other browser API, called in a handler</td><td><code>{"Browser.call!(\"vibrate\", arg)"}</code>, the page's own function</td></tr>
 						<tr><td><code>{"makePersisted(createSignal(games), { name: \"games\" })"}</code> (Solid Primitives)</td><td><code>{"Local.signal!(\"games\", games)"}</code> (<code>import device.Local</code>)</td></tr>
 						<tr><td><code>{"<Loading>"}</code>, <code>{"<Errored>"}</code></td><td>the same; <code>{"<Errored>"}</code>'s fallback is given what failed as a value (<code>Errored.Failure</code>), not an error object</td></tr>
-						<tr><td><code>{"<form action={join} method=\"post\">"}</code>, <code>useSubmission(join)</code> (Solid Router)</td><td><code>{"<form action={Endpoint.url_of(join)} method=\"post\">"}</code>, <code>use_submission!(join)</code></td></tr>
-						<tr><td><code>{"const move = useAction(moveAction); move(card, day)"}</code></td><td><code>{"move! = use_action!(Api.post_move({}))"}</code>, <code>{"move!({ card, day })"}</code>, in a handler</td></tr>
-						<tr><td><code>useSubmissions(moveAction)</code></td><td><code>{"moves = use_submissions!(Api.post_move({}))"}</code>, <code>{"moves.all!()"}</code> as records</td></tr>
+						<tr><td><code>{"<form action={join} method=\"post\">"}</code>, <code>useSubmission(join)</code> (Solid Router)</td><td><code>{"joining = use_action!(join)"}</code>, <code>{"<form action={joining.url()} method=\"post\">"}</code></td></tr>
+						<tr><td><code>{"const move = useAction(moveAction); move(card, day)"}</code></td><td><code>{"moves = use_action!(Api.post_move({}))"}</code>, <code>{"moves.send!({ card, day })"}</code>, in a handler</td></tr>
+						<tr><td><code>useSubmissions(moveAction)</code></td><td>the same <code>moves</code>: <code>{"moves.all!()"}</code> as records, <code>{"moves.refused!()"}</code></td></tr>
 						<tr><td><code>{"const [cards, setCards] = createOptimistic(() => board())"}</code>, written in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic!(|| board.read!())"}</code>, written in the handler that sends it; or derived: <code>{"create_memo!(|| moves.pending_inputs!().fold(board.read!(), moved))"}</code></td></tr>
 						<tr><td><code>{"const [cards, setCards] = createOptimisticStore(() => board(), [])"}</code>, <code>{"setCards((cards) => { cards.push(card) })"}</code> in the action</td><td><code>{"(cards!, set_cards!) = create_optimistic_store!(|| board.read!())"}</code>, <code>{"set_cards!(|cards| cards.append(card))"}</code> in the handler that sends it: a function answering the new list</td></tr>
 						<tr><td><code>{"<form action={toggle.with(todo.id)} method=\"post\">"}</code></td><td><code>{"<form action={Endpoint.url_of(toggle.with_query([{ name: \"id\", value: todo.id.to_str() }]))} method=\"post\">"}</code></td></tr>
-						<tr><td><code>submission.retry()</code></td><td><code>{"submission.retry!()"}</code>, <code>{"moves.retry!(id)"}</code></td></tr>
+						<tr><td><code>submission.retry()</code></td><td><code>{"moves.retry!()"}</code>, <code>{"moves.resend!(id)"}</code></td></tr>
 						<tr><td><code>{"return json(card, { revalidate: getBoard.key })"}</code></td><td><code>{"Router.revalidate!([Endpoint.url_of(Api.get_board({}))])"}</code>, in the endpoint's handler</td></tr>
 						<tr><td><code>{"const navigate = useNavigate(); navigate(\"/blog/hello\", { replace: true })"}</code></td><td><code>{"navigate_with!(Paths.blog_slug({ slug: \"hello\" }), { replace: Bool.True })"}</code>, in a handler; a plain <code>{"<a href>"}</code> navigates in place, as Solid Router's does</td></tr>
 						<tr><td><code>useIsRouting()</code>, <code>useLocation()</code></td><td><code>{"Router.is_routing!()"}</code>, <code>{"Router.location!()"}</code>, both tracked</td></tr>

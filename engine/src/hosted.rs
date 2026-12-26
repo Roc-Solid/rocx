@@ -902,7 +902,7 @@ pub extern "C" fn roc_submission_drop(url: RocStr, id: u64) {
     engine::submission_drop(taken(url), id)
 }
 
-/// An action (`Router.use_action!`) is sent from a handler, and no handler runs on the server.
+/// An action (`Action.send!`) is sent from a handler, and no handler runs on the server.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_submit(
     method: RocStr,

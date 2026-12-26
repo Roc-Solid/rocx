@@ -28,7 +28,7 @@ The rules that matter most:
   never to the client, which gets a plain 500.
 - Pages read with `Api.get_…(params).read!()` (answered while the page renders, and carried with
   it) and send with `.send!(arg)`. Forms post to an endpoint (`Endpoint.url_of(…)`) and work
-  without JavaScript; `use_submission!` reads what came back.
+  without JavaScript; `use_action!` reads what came back.
 - Middleware is by folder: `+middleware.roc` wraps its directory and everything under it, and a
   `(name)/` folder groups routes without adding to their path. A route file never names middleware.
 - A package's pages (packages/admin's jobs console and tables admin) are a route tree the app mounts with a
