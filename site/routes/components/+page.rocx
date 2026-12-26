@@ -752,7 +752,7 @@ view! = |_|
 					asks the page's function at once, anywhere, and reads its answer as a typed value (D-159):
 					<code>Err(Unanswered)</code> where nothing answers, and always in the server's render. On a phone
 					the shell answers by the same name. <a href={"${Paths.ecosystem_device}#storage"}>packages/device</a> keeps
-					signals on the device with it: <code>{"Storage.signal!(\"rack.games\", [])"}</code>.
+					signals on the device with it: <code>{"Storage.signal!(\"rack.table\", Idle)"}</code>.
 				</li>
 			</ul>
 

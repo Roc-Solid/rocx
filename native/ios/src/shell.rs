@@ -46,7 +46,10 @@ use objc2_ui_kit::{
     UITapGestureRecognizer, UITextField, UITextView, UIView, UIWindow, UIWindowScene,
 };
 use rocx_native::Level;
+use rocx_native::items::Items;
 use std::cell::RefCell;
+use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 struct Shell {
@@ -328,6 +331,22 @@ fn log(level: Level, text: &str) {
 /// The shell's half of the phone.
 struct Ios;
 
+/// packages/device's lists (D-271), in `Application Support/rocx.storage.db`: opened at the first
+/// question for them. None, logged, when the file can't be.
+fn kept_items(ask: impl FnOnce(&Items) -> Option<String>) -> Option<String> {
+    static ITEMS: Mutex<Option<Items>> = Mutex::new(None);
+    let mut items = ITEMS.lock().ok()?;
+    if items.is_none() {
+        let home = std::env::var("HOME").ok()?;
+        let path = format!("{home}/Library/Application Support/rocx.storage.db");
+        match Items::open(Path::new(&path)) {
+            Ok(open) => *items = Some(open),
+            Err(why) => log(Level::Error, &format!("storage: {path} can't be opened: {why}")),
+        }
+    }
+    ask(items.as_ref()?)
+}
+
 impl rocx_native::Platform for Ios {
     fn wake(&self) {
         if !PENDING.swap(true, Ordering::AcqRel) {
@@ -372,12 +391,16 @@ impl rocx_native::Platform for Ios {
 
     /// Browser.ask!'s native halves (D-159): packages/device's `storage.get`, `storage.set` and
     /// `storage.remove`, kept in
-    /// the app's `NSUserDefaults` under `rocx.local.<key>`, as the browser's `localStorage`.
+    /// the app's `NSUserDefaults` under `rocx.local.<key>`, as the browser's `localStorage`;
+    /// and its lists, in SQLite (`kept_items`).
     fn ask(&self, name: &str, arg: &str, _origin: &str) -> Option<String> {
         let arg = rocx_native::json::parse(arg)?;
         let field = |name: &str| {
             arg.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string()
         };
+        if name.starts_with("storage.list.") {
+            return kept_items(|items| items.ask(name, &arg));
+        }
         let key = NSString::from_str(&format!("rocx.local.{}", field("key")));
         let defaults = NSUserDefaults::standardUserDefaults();
         match name {

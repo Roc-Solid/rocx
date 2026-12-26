@@ -67,6 +67,8 @@ static SHEET: Mutex<String> = Mutex::new(String::new());
 /// What packages/device keeps (`Browser.ask!("storage.set", …)`, D-159), for the run.
 static LOCAL: Mutex<std::collections::BTreeMap<String, String>> =
     Mutex::new(std::collections::BTreeMap::new());
+/// Its lists (`storage.list.*`, D-271), for the run.
+static ITEMS: Mutex<Option<core::items::Items>> = Mutex::new(None);
 /// How far the screen is scrolled, in dp (`scroll:<dp>`, D-198; a navigation's `scroll_to`).
 static SCREEN_SCROLL: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
 
@@ -113,6 +115,11 @@ impl Platform for Mac {
         let field = |name: &str| {
             arg.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string()
         };
+        if name.starts_with("storage.list.") {
+            let mut items = ITEMS.lock().unwrap();
+            let items = items.get_or_insert_with(|| core::items::Items::in_memory().unwrap());
+            return items.ask(name, &arg);
+        }
         let mut local = LOCAL.lock().unwrap();
         match name {
             "storage.get" => {

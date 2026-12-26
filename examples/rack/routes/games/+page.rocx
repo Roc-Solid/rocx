@@ -1,17 +1,18 @@
 import pf.Html
 import pf.Router exposing [use_search_params!]
 import pf.Title
-import pf.Solid exposing [create_effect!, create_memo!, create_signal!, use_context!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_settled!, use_context!]
 import intl.Intl
 import intl.Language
 import device.Storage
+import ../../History
 import ../../Rack
 import ../../I18n
 import ../../Generated/Paths
 import ../../components/Grid
 import ../../components/Spelled
 
-## The games played, kept on the device: each with its day, its winner and every player's score, the
+## The games played, kept on the device (../../History), a page of them at a time: each with its day, its winner and every player's score, the
 ## newest first. One opens (`?game=<its start>`, so its address can be kept) to its score sheet (what
 ## was left on each rack, and who went out), its board replayed move by move, and its moves, round
 ## by round. Every word is the page's language's (packages/intl's context), its days too. Until the
@@ -21,12 +22,23 @@ meta = { title: "Games played · Rack" }
 
 view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
-	(kept!, set_kept!) = Storage.signal!("rack.games", Rack.no_games)
-	ready! = Storage.loaded!()
+	(shown!, set_shown!) = create_signal!(History.none)
+	(opened!, set_opened!) = create_signal!(History.nothing)
+	on_settled!(
+		|| {
+			History.move_old!()
+			set_shown!(History.more!(History.none))
+		},
+	)
 	search = use_search_params!()
-	picked! = || search.get!("game") ?? ""
-	forget! = |started| set_kept!(kept!().drop_if(|game| game.started == started))
-	screen! = || if (ready!()) Played.screen(kept!(), picked!()) else Reading
+	create_effect!(|| search.get!("game") ?? "", |id| set_opened!(if (id.is_empty()) Nothing else History.find!(id)))
+	ready! = Storage.loaded!()
+	forget! = |game| {
+		History.forget!(game)
+		set_shown!(History.more!(History.none))
+		set_opened!(Nothing)
+	}
+	screen! = || if (ready!()) Played.screen(shown!(), opened!()) else Reading
 	<main class="played" class:wide={Played.wide(screen!())}>
 		<Title>{intl!().t("title.games", [])}</Title>
 		{match screen!() {
@@ -37,7 +49,7 @@ view! = |_| {
 					<p class="hint">{intl!().t("games.none", [])}</p>
 					<a class="cta" href={Paths.new}>{intl!().t("intro.new", [])}</a>
 				</>
-			All(games) =>
+			All({ games, older }) =>
 				<>
 					<h1>{intl!().t("games.title", [])}</h1>
 					<ul class="list">
@@ -51,6 +63,10 @@ view! = |_| {
 							</li>
 						)}
 					</ul>
+					{match older {
+						Older(_) => <button type="button" class="older" on:click={|| set_shown!(History.more!(shown!()))}>{intl!().t("games.older", [])}</button>
+						NoMore => <></>
+					}}
 				</>
 			One(game) => <Replay game={game} forget!={forget!} />
 		}}
@@ -59,7 +75,7 @@ view! = |_| {
 
 ## One game played: its score sheet, its board move by move, its moves by round.
 Replay := [].{
-	view! : { game : Rack.Finished, forget! : I64 => {} } => Html
+	view! : { game : Rack.Finished, forget! : Rack.Finished => {} } => Html
 	view! = |{ game, forget! }| {
 		{ intl!, .. } = use_context!(Language.language_context)
 		# The move the board shows: the last until a button picks another; another game opened, the last again.
@@ -130,7 +146,7 @@ Replay := [].{
 					</tbody>
 				</table>
 			</div>
-			<button type="button" class="forget" on:click={|| forget!(game.started)}>{intl!().t("games.forget", [])}</button>
+			<button type="button" class="forget" on:click={|| forget!(game)}>{intl!().t("games.forget", [])}</button>
 		</>
 	}
 }
@@ -152,16 +168,16 @@ Played := [].{
 			At(moves) => U64.min(moves, count)
 		}
 
-	## Nothing kept yet, every game, or the one asked for (`?game=`; every game when it isn't kept).
-	screen : List(Rack.Finished), Str -> [Reading, Nothing, All(List(Rack.Finished)), One(Rack.Finished)]
-	screen = |games, picked|
-		match games.find_first(|game| game.started.to_str() == picked) {
-			Ok(game) => One(game)
-			Err(_) => if (games.is_empty()) Nothing else All(games)
+	## Nothing kept yet, the games, or the one asked for (`?game=`; the games when it isn't kept).
+	screen : History.Shown, History.Found -> [Reading, Nothing, All(History.Shown), One(Rack.Finished)]
+	screen = |list, opened|
+		match opened {
+			Found(game) => One(game)
+			Nothing => if (list.games.is_empty() and list.older == NoMore) Nothing else All(list)
 		}
 
 	## Whether the page is wide on a desktop: one game's, its board replayed beside the rest.
-	wide : [Reading, Nothing, All(List(Rack.Finished)), One(Rack.Finished)] -> Bool
+	wide : [Reading, Nothing, All(History.Shown), One(Rack.Finished)] -> Bool
 	wide = |page|
 		match page {
 			One(_) => Bool.True
@@ -385,6 +401,17 @@ Played := [].{
 
 	.steps button:disabled {
 		opacity: 0.45;
+	}
+
+	.older {
+		align-self: center;
+		padding: 0.5rem 0.9rem;
+		border: 1px solid var(--line);
+		border-radius: 0.6rem;
+		background: #ffffff;
+		color: var(--ink);
+		font: inherit;
+		font-weight: 600;
 	}
 
 	.forget {

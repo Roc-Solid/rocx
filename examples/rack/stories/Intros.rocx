@@ -10,7 +10,7 @@ import ../Generated/Paths
 ## buttons). Once one is picked, the app shows it and this file goes.
 Intros := [].{
 	<story name="Cards (the app's)">
-		<Intro games={Intro.sample} />
+		<Intro played={Intro.sample} />
 	</story>
 
 	<story name="Plain">

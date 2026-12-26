@@ -1,6 +1,7 @@
 import pf.Html
 import pf.Solid exposing [use_context!]
 import intl.Language
+import ../History
 import ../I18n
 import ../Rack
 import ../Generated/Paths
@@ -9,8 +10,8 @@ import ../Generated/Paths
 ## `/new`) and the games played (how many; the last one's day, winner and scores, a tap from its
 ## sheet), and that everything stays on the device. Its name is the header's, once.
 Intro := [].{
-	view! : { games : List(Rack.Finished) } => Html
-	view! = |{ games }| {
+	view! : { played : History.Summary } => Html
+	view! = |{ played }| {
 		{ intl!, .. } = use_context!(Language.language_context)
 		<section class="intro">
 			<h1 class="name">Rack</h1>
@@ -21,37 +22,37 @@ Intro := [].{
 				</a>
 				<a class="choice" href={Paths.games}>
 					<span class="title">{intl!().t("intro.games", [])}</span>
-					<span class="detail">{if (games.is_empty()) intl!().t("intro.games.none", []) else intl!().t("intro.games.count", [{ name: "count", value: Int(games.len().to_i64_wrap()) }])}</span>
+					<span class="detail">{if (played.count == 0) intl!().t("intro.games.none", []) else intl!().t("intro.games.count", [{ name: "count", value: Int(played.count.to_i64_wrap()) }])}</span>
 				</a>
 			</div>
-			{match games.first() {
-				Ok(last) =>
+			{match played.last {
+				Found(last) =>
 					<a class="last" href={"${Paths.games}?game=${last.started.to_str()}"}>
 						<span class="when">{intl!().t("intro.last", [{ name: "day", value: Text(I18n.day(intl!(), last)) }])}</span>
 						<span class="won">{I18n.won(intl!(), last)}</span>
 						<span class="all">{I18n.line(last)}</span>
 					</a>
-				Err(_) => <></>
+				Nothing => <></>
 			}}
 			<p class="kept">{intl!().t("intro.kept", [])}</p>
 		</section>
 	}
 
 	## A game played, for the stories: Ada's KOT, Bo's ON, and the end.
-	sample : List(Rack.Finished)
+	sample : History.Summary
 	sample = {
 		kot = Rack.lay([], Polish, { row: 7, col: 6, direction: Across }, "kot", []) ?? []
 		on = Rack.lay(kot, Polish, { row: 8, col: 7, direction: Across }, "on", []) ?? []
 		game = Rack.move(Rack.move(Rack.start(["Ada", "Bo"], Polish, 1_795_910_400_000), Word(kot)), Word(on))
-		[Rack.finish(game, 1_795_914_000_000, ["", "źa"])]
+		{ count: 1, last: Found(Rack.finish(game, 1_795_914_000_000, ["", "źa"])) }
 	}
 
 	<story name="No games yet">
-		<Intro games={[]} />
+		<Intro played={History.no_games} />
 	</story>
 
 	<story name="After a game">
-		<Intro games={Intro.sample} />
+		<Intro played={Intro.sample} />
 	</story>
 
 	<style>

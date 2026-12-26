@@ -165,9 +165,9 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await tab.findByText("Move 1 of 2: Ada, KOT 10");
 			await (await button(tab, "First")).click();
 			await tab.findByText("Before the first move");
-			const games = JSON.parse(await tab.page.eval(`localStorage.getItem("rack.games")`));
+			const games = await tab.page.eval(`Object.keys(localStorage).filter((key) => key.startsWith("rocx.list:rack.games/"))`);
 			assert.equal(games.length, 1);
-			assert.deepEqual(games[0].players, ["Ada", "Bo"]);
+			assert.match(await tab.page.eval(`localStorage.getItem(${JSON.stringify(games[0])})`), /^1 .*"players":\["Ada","Bo"\]/, "its place in the list, and the game");
 
 			// The game page offers the players again.
 			await (await tab.findByRole("link", { name: "Game" })).click();
@@ -178,6 +178,39 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await (await tab.findByRole("button", { name: "Ada" })).click();
 			await (await button(tab, "Start the game")).click();
 			await tab.findByText("Bo's move");
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console.filter((entry) => entry.type === "error"), []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test("the games a Rack from before the list kept, one value, are moved to it, and shown a page at a time; one it can't read stays", async () => {
+		const tab = await browser.open(`${app.url}/`);
+		try {
+			await fresh(tab);
+			// 60 games, the newest first, as that Rack kept them.
+			await tab.page.eval(`localStorage.setItem("rack.games", JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ started: 1795910400000 - i * 86400000, ended: 1795914000000 - i * 86400000, language: "English", players: ["Ada" + (60 - i), "Bo"], moves: [], racks: ["", ""] }))))`);
+			await tab.goto(`${app.url}/`);
+			await tab.findByText("60 games");
+			assert.equal(await tab.page.eval(`localStorage.getItem("rack.games")`), null, "moved");
+			assert.equal(await tab.page.eval(`document.querySelector(".last").getAttribute("href").split("=")[1]`), "1795910400000", "the newest is the last game");
+
+			// One of another shape, put last.
+			await tab.page.eval(`localStorage.setItem("rocx.list:rack.games/x", '61 {"score":1}')`);
+			await tab.goto(`${app.url}/games`);
+			const lines = () => tab.page.eval(`[...document.querySelectorAll(".list a")].map((a) => a.getAttribute("href").split("=")[1])`);
+			await tab.waitFor(async () => (await lines()).length === 49);
+			await (await button(tab, "Older games")).click();
+			await tab.waitFor(async () => (await lines()).length === 60);
+			assert.deepEqual(await lines(), Array.from({ length: 60 }, (_, i) => String(1795910400000 - i * 86400000)));
+			assert.equal(await tab.queryByRole("button", { name: "Older games" }), null);
+
+			// One opened by its address, on a page of the list not shown yet, and forgotten.
+			await tab.goto(`${app.url}/games?game=${1795910400000 - 59 * 86400000}`);
+			await (await button(tab, "Forget this game")).click();
+			await tab.waitFor(async () => (await lines()).length === 49);
+			assert.equal(await tab.page.eval(`Object.keys(localStorage).filter((key) => key.startsWith("rocx.list:rack.games/")).length`), 60, "59 games and the one it can't read");
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console.filter((entry) => entry.type === "error"), []);
 		} finally {

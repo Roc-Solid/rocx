@@ -44,6 +44,14 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.21", default-features = false }
 
+# packages/device's lists (D-271): the system's SQLite on Apple's (Android's shell has its own),
+# and SQLite's source elsewhere, where the tests' runner may have none.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+rusqlite = "0.43.0"
+
+[target.'cfg(not(any(target_vendor = "apple", target_os = "android")))'.dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+
 [build-dependencies]
 rocx-bridge = { path = "../bridge" }
 

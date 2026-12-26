@@ -26,6 +26,7 @@ import org.json.JSONObject
  *   nothing), from the app's `SharedPreferences` (`rocx.local`), as the browser's `localStorage`.
  * - `storage.set` (packages/device): `{ key, value }`, `value` (a text) kept under `key`: `true`.
  * - `storage.remove` (packages/device): `{ key }`, nothing kept under it any more: `true`.
+ * - `storage.list.put`, `.remove`, `.get`, `.count`, `.latest` (packages/device's lists): [Items].
  */
 object Calls {
     /** `Browser.ask!`'s answer by `name`, as JSON; null when there is none by that name. */
@@ -48,7 +49,7 @@ object Calls {
                 kept.edit().remove(json.optString("key")).apply()
                 "true"
             }
-            else -> null
+            else -> if (name.startsWith("storage.list.")) Items.answer(context, name, json) else null
         }
     }
 

@@ -18812,3 +18812,53 @@ FileStorage.put!(bucket, "images/7", bytes, { content_type: "image/jpeg" })
 
 **Tested.** The rewrites by `expect`s and on an app with every old form (test/check-app.test.mjs); the
 packages' `expect`s; Rack in both browser engines.
+
+## D-271 A list kept on the device: `Storage.list`, SQLite on a phone with no SQL in an app
+
+**Status.** Current (2026-12-26).
+
+**Context.** `Storage.signal!` writes its value whole at every `set!`. Rack kept its games so, and a history
+grows: each game finished wrote every game again, into `SharedPreferences`, which Android loads whole as
+the app starts and means for settings. The maintainer agreed to try a list, and see how well it does.
+
+**Options.**
+
+1. SQL on the device, as an app's server has. A second database beside the server's, with migrations that
+   run on phones nobody can reach, and nothing like it in a browser.
+2. Records with fields and indexes, as IndexedDB's. It answers later in a browser, and nothing asks for a
+   query yet.
+3. A list of items, each a type's JSON under an id, given the newest first.
+
+**Decision.** 3, in packages/device, with SQLite under it on a phone.
+
+```roc
+games : StorageList(Game)
+games = Storage.list("acme.games")
+
+games.put!(game.id, game)                       # the newest, or in its place when it is put again
+games.latest!({ limit: 20 })                    # then { limit: 20, before: Before(at) }
+games.get!(id)
+games.count!()
+games.remove!(id)
+```
+
+- **One table for every app** (`list`, `id`, `at`, `value`), so there is no schema of an app's and nothing to
+  migrate. Android's own SQLite (`Items.kt`) and Apple's (rusqlite over the system's, `items.rs`, which the
+  tests' runner uses too). In a browser each item is a key of `localStorage`.
+- **An item that isn't the type's JSON any more comes as `Unreadable`** with that JSON, so a changed type
+  never makes someone's data vanish without a word. The app converts it or passes it over.
+- **A page goes on from a place, `Before(at)`**, not from an id: it holds when that item is removed.
+- **It isn't a signal.** A page of a list is a read, and which one is the page's to say.
+- **No search**: an app loads the items and picks in Roc.
+- `StorageList` is a module of its own because a type's methods share their file's scope, where `Storage` has
+  a `remove!`.
+
+Rack moves the games kept as one value into the list, the oldest first, and lets that value go once each is
+there; stopped in between, it does so again, and an item put twice keeps its place.
+
+**Reversible.** The API is a commit of its own. What phones keep by then isn't: an app would read its lists
+once more to move them.
+
+**Tested.** The table by cargo tests (`items.rs`); a list's items by `expect`s; Rack in both browser engines
+(60 old games moved, two pages, one it can't read, one forgotten) and on an Android emulator (the same
+from an old Rack's `SharedPreferences`, then a restart). Not on iOS: no Xcode here.

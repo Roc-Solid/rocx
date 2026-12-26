@@ -111,9 +111,6 @@ Rack := [].{
 	no_word : Rack.Word
 	no_word = { word: "", points: 0, letters: [] }
 
-	no_games : List(Rack.Finished)
-	no_games = []
-
 	## Each language Rack has, with its name as its speakers write it.
 	languages : List((Rack.Language, Str))
 	languages = [(Polish, "Polski"), (English, "English")]

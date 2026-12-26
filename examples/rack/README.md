@@ -88,7 +88,8 @@ cd examples/rack && ../../bin/rocx dev
 ```
 
 Open http://localhost:8080. `rocx dev` serves the pages from a server while you work, but nothing in
-Rack asks it for data: the players and games are in the browser's `localStorage`.
+Rack asks it for data: the players and games are in the browser's `localStorage`, or in the phone's own
+storage (packages/device).
 
 ### On the web, with no server
 
@@ -122,10 +123,11 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | File | What it is |
 |---|---|
 | `Rack.roc` | The rules, pure: each language's letters, the board's bonus squares, a word laid from a square and checked, what it scores (every word it makes), a game's scores replayed from its moves, a past move changed (`edit`, with `retyped` to lay its word again), the letters not seen yet, the end, the winners, the players remembered. A move keeps only its tiles; its score is worked out again from the board before it. Its `expect`s are its tests. |
+| `History.roc` | The games played, a list kept on the device (`Storage.list`): each kept by itself, given 50 at a time, and those an earlier Rack kept as one value moved to it. |
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), a new game's tiles, a problem in words. |
 | `main.roc` | The program: no database, one plugin, `BrowserStorage.plugin()`, the browser's half of packages/device. |
 | `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (intl's `Language.device_store!`, given as its context: English as rendered, then the one picked before or the device's; the places and the picker shown once it has settled), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |
-| `routes/+page.rocx` | The start: two signals kept on the device (`Storage.signal!`: the game in progress, the games played), a placeholder until they are read (`Storage.loaded!`), then the game's board, or the start screen. |
+| `routes/+page.rocx` | The start: the game in progress, a signal kept on the device (`Storage.signal!`), and how many games were played and the last (`History.summary!`), a placeholder until they are read (`Storage.loaded!`), then the game's board, or the start screen. |
 | `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
 | `components/Intro.rocx` | The start screen: a new game, the games played, the last game's result (the name is the header's). |
 | `components/NewGame.rocx` | The new game's form, in two parts: who plays, and whose tiles. |
@@ -135,7 +137,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `stories/Bonuses.rocx` | Three drafts of the bonus squares in the moves, for the dev build's catalog; one will be picked and the file removed. |
 | `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |
 | `routes/+error.rocx` | What a path nothing answers shows (404), and a failure nothing caught (500): two blank tiles, and its words once the language has settled. |
-| `routes/games/+page.rocx` | The games played; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay, the replay beside the sheet on a desktop, the rounds under the two. |
+| `routes/games/+page.rocx` | The games played, 50 at a time; `?game=<start>` opens one (a query, so one static page serves them all) to its sheet and its replay, the replay beside the sheet on a desktop, the rounds under the two. |
 | `test/` | `browser.test.mjs` plays a game in a real browser, in each engine (Chromium, and Gecko: Zen or Firefox; one whose browser isn't there is skipped), through a reload, by keyboard, with a past move changed, with the first round's order picked, and in Polish (picked, and a device's, with no word shown before the language settles, on every page and a path nothing answers); `static.test.mjs` builds the static copy, serves it as plain files and plays there; `server.test.mjs` gives the server static files of another build, whose manifest has no line for a page (D-253). |
 
 ## What it asked of the platform

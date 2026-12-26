@@ -7,4 +7,4 @@
 ## the server platform, for the plugins; the browser's half sees `Audio`, `Vibrate`, `Storage` and `Updates`
 ## (`browser.roc`), which both halves compile. On a phone the shell answers by the same names. See
 ## README.md.
-package [Audio, AudioPlayer, BrowserStorage, Storage, Updater, Updates, Vibrate, Vibrator] { pf: platform "../../server/platform/main.roc" }
+package [Audio, AudioPlayer, BrowserStorage, Storage, StorageList, Updater, Updates, Vibrate, Vibrator] { pf: platform "../../server/platform/main.roc" }

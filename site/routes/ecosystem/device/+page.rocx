@@ -33,7 +33,7 @@ view! = |_|
 				title="The device, from a handler"
 			>
 				<code>{"Audio.play!(\"/sounds/eat.wav\")"}</code> plays a sound, <code>{"Vibrate.pattern!([300, 150, 300])"}</code>
-				buzzes the phone, and <code>{"Storage.signal!(\"rack.games\", [])"}</code> is a signal that keeps itself on
+				buzzes the phone, and <code>{"Storage.signal!(\"rack.table\", Idle)"}</code> is a signal that keeps itself on
 				the device. The same lines work in a browser and in an app on Android and iOS.
 			</PageHero>
 			<p>
@@ -158,7 +158,7 @@ view! = |_|
 
 			<Heading id="storage">Signals that keep themselves</Heading>
 			<p>
-				Use <code>{"Storage.signal!(\"rack.games\", [])"}</code> for what belongs to the person and the device:
+				Use <code>{"Storage.signal!(\"rack.table\", Idle)"}</code> for what belongs to the person and the device:
 				settings, a draft, the state of a game. A reload, a closed tab or a closed app finds it where it was.
 				<a href={Paths.examples_rack}>Rack</a>, a score keeper with no server, keeps its players, the game in
 				progress and the games played with it. What every visitor shares belongs on the server. Import
@@ -167,8 +167,8 @@ view! = |_|
 			<Code title={"${Sources.storage_module.file}, in part"} source={Sources.storage_module.rocx} />
 			<ul>
 				<li>
-					<code>{"(games!, set_games!) = Storage.signal!(\"rack.games\", [])"}</code> works as
-					<code>create_signal!</code> does, and each <code>set_games!</code> keeps the value at once, as its
+					<code>{"(table!, set_table!) = Storage.signal!(\"rack.table\", Idle)"}</code> works as
+					<code>create_signal!</code> does, and each <code>set_table!</code> keeps the value at once, as its
 					JSON, under the key. Give the keys a prefix of the app's: a browser shares its storage with every
 					page of the site.
 				</li>
@@ -185,6 +185,33 @@ view! = |_|
 				It is Solid Primitives' <code>makePersisted</code> the Roc way: a key and a default instead of a signal
 				and options, and the device's own storage.
 			</p>
+
+			<h3>A list that grows</h3>
+			<p>
+				A signal's <code>set!</code> writes its whole value. What grows, such as the games played, is a
+				<code>Storage.list</code>, which keeps each item by itself: putting one writes that one. Rack's history:
+			</p>
+			<Code title={"${Sources.storage_list.file}, in part"} source={Sources.storage_list.rocx} numbers={Bool.False} />
+			<ul>
+				<li>
+					<code>put!</code> keeps an item under an id of yours, <code>remove!</code> forgets it, <code>get!</code>
+					gives one and <code>count!</code> says how many there are.
+				</li>
+				<li>
+					<code>{"latest!({ limit: 20 })"}</code> gives the newest first, 50 when you don't say. Each has its
+					place in the list, <code>at</code>: the next page is
+					<code>{"latest!({ limit: 20, before: Before(at) })"}</code> with the last one's.
+				</li>
+				<li>
+					An item is JSON, with no SQL and no migration. When your type changes, an item kept before comes as
+					<code>{"Unreadable({ id, at, json, why })"}</code>, never left out unsaid: convert it and put it
+					again, or pass it over.
+				</li>
+				<li>
+					It isn't a signal: read it in <code>on_settled!</code> into one of the page's, and again after a
+					change. There is no search: load the items and pick in Roc.
+				</li>
+			</ul>
 
 			<h3>When it reads</h3>
 			<p>
@@ -282,6 +309,12 @@ view! = |_|
 						<tr><td></td><td><code>{"read! : Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])"}</code></td><td>what the device keeps under the key, now</td></tr>
 						<tr><td></td><td><code>{"write! : Str, a => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the value under the key, now</td></tr>
 						<tr><td></td><td><code>{"remove! : Str => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps nothing under the key any more</td></tr>
+						<tr><td></td><td><code>{"list : Str -> StorageList(a)"}</code></td><td>a list kept under the name, each item by itself</td></tr>
+						<tr><td><code>StorageList</code></td><td><code>{"put! : StorageList(a), Str, a => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the item under its id: the newest, or in its place when the list has that id</td></tr>
+						<tr><td></td><td><code>{"latest! : StorageList(a), { limit, before } => Try(List(Item(a)), [Unanswered, BadAnswer(Str)])"}</code></td><td>the newest items, <code>limit</code> at most, from <code>Newest</code> or <code>Before(at)</code></td></tr>
+						<tr><td></td><td><code>{"get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])"}</code></td><td>the item under the id</td></tr>
+						<tr><td></td><td><code>{"remove! : StorageList(a), Str => Try({}, [NotKept, Unanswered])"}</code></td><td>keeps the item no more</td></tr>
+						<tr><td></td><td><code>{"count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])"}</code></td><td>how many items there are</td></tr>
 						<tr><td><code>BrowserStorage</code></td><td><code>{"plugin : () -> Plugin.Value(context)"}</code></td><td>the storage plugin: <code>static/storage.js</code>, at <code>/rocx/plugins/storage/storage.js</code></td></tr>
 						<tr><td><code>Updates</code></td><td><code>{"ready! : () => (() => Bool)"}</code></td><td>whether a newer version of the phone's app waits for it to start again; false in a browser</td></tr>
 						<tr><td></td><td><code>{"restart! : () => {}"}</code></td><td>ends the app and opens it again, at its first page, with the version that waits</td></tr>
@@ -303,6 +336,7 @@ view! = |_|
 						<tr><td><code>Storage.read!</code>, <code>Storage.signal!</code></td><td><code>{"Browser.ask!(\"storage.get\", …)"}</code></td><td><code>{"{ key }"}</code></td><td>the text kept under the key, <code>""</code> for none</td></tr>
 						<tr><td><code>Storage.write!</code>, a signal's <code>set!</code></td><td><code>{"Browser.ask!(\"storage.set\", …)"}</code></td><td><code>{"{ key, value }"}</code> (the value's JSON)</td><td>whether it was kept</td></tr>
 						<tr><td><code>Storage.remove!</code></td><td><code>{"Browser.ask!(\"storage.remove\", …)"}</code></td><td><code>{"{ key }"}</code></td><td>whether nothing is kept there now</td></tr>
+						<tr><td>a list's</td><td><code>{"Browser.ask!(\"storage.list.put\", …)"}</code>, <code>.remove</code>, <code>.get</code>, <code>.count</code>, <code>.latest</code></td><td><code>{"{ list }"}</code>, with <code>id</code> and <code>value</code>, or <code>limit</code> and <code>before</code></td><td>whether it was done, the text kept, how many, or <code>{"[{ id, at, value }]"}</code></td></tr>
 						<tr><td><code>Updates.ready!</code></td><td><code>{"Browser.ask!(\"updates.state\", …)"}</code></td><td><code>{"{}"}</code></td><td><code>"none"</code>, <code>"waiting"</code> or <code>"ready"</code></td></tr>
 						<tr><td><code>Updates.restart!</code>, <code>Updates.check!</code></td><td><code>{"Browser.call!(\"updates.restart\", …)"}</code>, <code>"updates.check"</code></td><td><code>{"{}"}</code></td><td>none</td></tr>
 					</tbody>
@@ -322,6 +356,7 @@ view! = |_|
 						<tr><td><code>audio.play</code></td><td>a MediaPlayer plays the file, fetched from your app's server, at the same volume and rate</td><td>nothing yet</td></tr>
 						<tr><td><code>vibrate.pattern</code></td><td>Android's <code>Vibrator</code> plays the pattern as a waveform; the manifest asks for <code>android.permission.VIBRATE</code>, granted at install with no prompt</td><td>nothing yet</td></tr>
 						<tr><td><code>storage.get</code>, <code>storage.set</code>, <code>storage.remove</code></td><td>the app's <code>SharedPreferences</code> (<code>rocx.local</code>), written to memory at once and to disk soon after</td><td>the app's <code>NSUserDefaults</code>, under <code>{"rocx.local.<key>"}</code></td></tr>
+						<tr><td><code>storage.list.*</code></td><td>a table in the app's SQLite database, <code>rocx.storage.db</code></td><td>the same table, by the system's SQLite</td></tr>
 						<tr><td><code>updates.state</code>, <code>updates.restart</code>, <code>updates.check</code></td><td>the host's, for an app built with <code>--updates</code>; any other takes none</td><td>takes none yet</td></tr>
 					</tbody>
 				</table>
@@ -343,7 +378,7 @@ view! = |_|
 			<ul>
 				<li>A sound can't be stopped, paused or looped, and a play answers nothing: your code can't tell when a sound ends, or whether it played. The first play waits for the download.</li>
 				<li>iOS plays no sound, buzzes no motor and takes no updates over the air.</li>
-				<li>Two tabs of one app don't see each other's kept values change until a reload, and a value is read and written whole.</li>
+				<li>Two tabs of one app don't see each other's kept values change until a reload, and in a browser a list shares <code>localStorage</code>, about 5 MB for the whole site.</li>
 			</ul>
 			<p>
 				What each waits on is in <code>packages/device/PROPOSALS.md</code>. Besides the pomodoro and Rack,

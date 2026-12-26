@@ -41,15 +41,40 @@ import device.Updates
 <button on:click={|| Audio.play!("/sounds/eat.wav")}>Eat</button>
 <button on:click={|| Vibrate.pattern!([200, 100, 200])}>Buzz twice</button>
 
-(games!, set_games!) = Storage.signal!("rack.games", Rack.no_games)
+(table!, set_table!) = Storage.signal!("rack.table", Rack.idle)
 
 newer! = Updates.ready!()
 {if newer!() <button on:click={|| Updates.restart!()}>Restart to update</button> else <></>}
 ```
 
+### A list
+
+A signal's `set!` writes its whole value. What grows (the games played, notes, a log) is a list, which
+keeps each item by itself:
+
+```roc
+import device.Storage
+import device.StorageList
+
+games : StorageList(Game)
+games = Storage.list("acme.games")
+
+games.put!(game.id, game)                        # one item written, however many there are
+match games.latest!({ limit: 20 }) {             # a page, the newest first
+	Ok(items) => …                               # each Kept({ id, at, value }) or Unreadable({ … })
+	Err(_) => …
+}
+games.remove!(game.id)
+```
+
+It isn't a signal: read it once the page is drawn (`on_settled!`) into one of the page's own, and again
+after a change. There is no SQL and no search: an item is JSON, picked through in Roc. When the shape of
+`Game` changes, the items kept before come back as `Unreadable` with their JSON, to convert and put
+again. [Rack](../../examples/rack/History.roc) keeps its games so.
+
 ## API
 
-`Audio`, `Vibrate`, `Storage` and `Updates` are compiled by both halves (`main.roc` and `browser.roc` list them);
+`Audio`, `Vibrate`, `Storage`, `StorageList` and `Updates` are compiled by both halves (`main.roc` and `browser.roc` list them);
 the plugins by the server's half alone (`main.roc`). Each plugin is a function of no arguments (`AudioPlayer.plugin()`):
 a plugin is generic in the app's context type, and in Roc a plain value can have only one type.
 
@@ -66,6 +91,12 @@ a plugin is generic in the app's context type, and in Roc a plain value can have
 | | `read! : Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])` | What the device keeps under the key, now. |
 | | `write! : Str, a => Try({}, [NotKept, Unanswered])` | Keeps the value under the key, now. |
 | | `remove! : Str => Try({}, [NotKept, Unanswered])` | Keeps nothing under the key any more. |
+| | `list : Str -> StorageList(a)` | A list kept under the name, each item by itself: for what grows. |
+| `StorageList` | `put! : StorageList(a), Str, a => Try({}, [NotKept, Unanswered])` | Keeps the item under its id: the newest, or in its place when the list has that id. |
+| | `latest! : StorageList(a), { limit, before } => Try(List(Item(a)), [Unanswered, BadAnswer(Str)])` | The newest items: `limit` at most (50), from `Newest` or `Before(at)`, the page after one whose last item was at `at`. Each is `Kept({ id, at, value })`, or `Unreadable({ id, at, json, why })` when it isn't `a`'s JSON any more. |
+| | `get! : StorageList(a), Str => Try(a, [Missing, Unanswered, BadAnswer(Str)])` | The item under the id. |
+| | `remove! : StorageList(a), Str => Try({}, [NotKept, Unanswered])` | Keeps the item no more. |
+| | `count! : StorageList(a) => Try(U64, [Unanswered, BadAnswer(Str)])` | How many items there are. |
 | `BrowserStorage` | `plugin : () -> Plugin.Value(context)` | The storage plugin: `static/storage.js`, at `/rocx/plugins/storage/storage.js`. |
 | `Updates` | `ready! : () => (() => Bool)` | Whether a newer version of the phone's app waits for it to start again; false in a browser. |
 | | `restart! : () => {}` | Ends the app and opens it again, at its first page, with the version that waits. |
@@ -108,7 +139,14 @@ fails nothing: the engine logs it as unanswered.
 | iOS (the simulator) | the app's `NSUserDefaults`, under `rocx.local.<key>` | `native/ios/src/shell.rs` (`Ios::ask`) |
 | The Mac runner (tests) | memory, for the run | `native/mac/src/main.rs` |
 
-The values outlive the app being closed, and go when it is uninstalled.
+| Target | Where `storage.list.*` keep a list's items | Its half |
+|---|---|---|
+| A browser | `localStorage`, a key an item (`rocx.list:<list>/<id>`), about 5 MB with all the site keeps | `static/storage.js` |
+| Android | a table in the app's SQLite database, `rocx.storage.db` | `native/android/app/src/dev/rocx/phone/Items.kt` |
+| iOS (the simulator) | the same table, in `Application Support/rocx.storage.db`, by the system's SQLite | `native/core/src/items.rs` |
+| The Mac runner (tests) | the same, in memory for the run | `native/core/src/items.rs` |
+
+What is kept outlives the app being closed, and goes when it is uninstalled.
 
 ### Updates
 

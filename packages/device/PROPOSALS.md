@@ -17,12 +17,11 @@ event), but nothing listens: a second tab of Rack shows the game as it was when 
 
 **Recommended: 2**, when a call can answer later; solid-primitives' `makePersisted` has it as `sync`.
 
-## 2. Storage that isn't a key's whole value
+## 2. More than a browser's 5 MB in a list
 
-**Problem.** Each `set!` writes the value's whole JSON. A list that grows (the games played) is
-written whole at every change; `localStorage` holds about 5 MB per site.
+**Problem.** In a browser `Storage.list` keeps its items in `localStorage`, about 5 MB for the whole site,
+and reads each to give a page of them. A phone's database has neither limit.
 
-**Options.** A list kept as one key per item, with an index; or IndexedDB in the browser (which
-answers later, so it waits on the same call as §1's option 2).
+**Options.** IndexedDB, which answers later, so it waits on the same call as §1's option 2.
 
 **Recommended:** wait until an app has a list that big.

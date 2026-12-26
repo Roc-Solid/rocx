@@ -956,7 +956,7 @@ registered. The Mac runner prints each call (`call audio.play {…}`).
 `browser_ask!` (`Browser.ask!`, D-159) is answered at once: rocx's own `rocx:languages` by
 rocx-native (the system's languages, from the shell, D-164), any other by the shell
 (`Platform::ask`: Android's `Calls.answer`, iOS's `Ios::ask`, each with packages/device's
-`storage.get` and `storage.set`), else "" and a warning, once a name.
+`storage.get`, `storage.set` and the rest), else "" and a warning, once a name.
 
 A `<NoHydration>`'s parts are the server's: a phone asks for the page's document in the background
 and fills them from it while the page is still shown (`engine/src/nav.rs`'s `fill_regions`, D-160),

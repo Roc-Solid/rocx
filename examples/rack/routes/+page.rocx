@@ -2,9 +2,10 @@ import pf.Html
 import pf.Router
 import pf.Time
 import pf.Title
-import pf.Solid exposing [create_signal!, use_context!]
+import pf.Solid exposing [create_signal!, on_settled!, use_context!]
 import intl.Language
 import device.Storage
+import ../History
 import ../Rack
 import ../Generated/Paths
 import ../components/Intro
@@ -12,8 +13,8 @@ import ../components/Board
 
 ## Rack's start: the game in progress on its board (each player's score, whose turn it is, the word
 ## being typed onto it, the moves so far, and its end), or, with none, the start screen (a new game,
-## the games played). Everything is kept on the device (packages/device): the game in progress and the
-## games played, each a signal that keeps itself. The page shows none of it until what the device
+## the games played). Everything is kept on the device (packages/device): the game in progress as
+## a signal that keeps itself, the games played as a list (../History). The page shows none of it until what the device
 ## keeps is read (`Storage.loaded!`): the static copy's HTML is rendered with nothing kept, so a game in
 ## progress doesn't flash the start screen by on the way. A new game is set up at `/new`.
 meta = { title: "Rack" }
@@ -21,19 +22,25 @@ meta = { title: "Rack" }
 view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
 	(table!, set_table!) = Storage.signal!("rack.table", Rack.idle)
-	(games!, set_games!) = Storage.signal!("rack.games", Rack.no_games)
+	(played!, set_played!) = create_signal!(History.no_games)
+	on_settled!(
+		|| {
+			History.move_old!()
+			set_played!(History.summary!())
+		},
+	)
 	ready! = Storage.loaded!()
 	# Finished here: its sheet is on its way, so this page shows nothing more meanwhile (not the
 	# start screen, which the game, ended, would bring).
 	(leaving!, set_leaving!) = create_signal!(Bool.False)
 	change! = |game| set_table!(Playing(game))
-	# The game over: kept with the games played (the newest first), and shown there.
+	# The game over: kept with the games played, and shown there.
 	finish! = |game, racks| {
 		finished = Rack.finish(game, Time.now_millis!(), racks)
-		set_games!(games!().prepend(finished))
+		History.keep!(finished)
 		set_table!(Idle)
 		set_leaving!(Bool.True)
-		Router.navigate!("${Paths.games}?game=${finished.started.to_str()}")
+		Router.navigate!("${Paths.games}?game=${History.id_of(finished)}")
 	}
 	quit! = || set_table!(Idle)
 	screen! = || if (ready!() and !leaving!()) Game.screen(table!()) else Reading
@@ -41,7 +48,7 @@ view! = |_| {
 		<Title>{intl!().t("title.game", [])}</Title>
 		{match screen!() {
 			Reading => <p class="reading" aria-busy="true"></p>
-			Start => <Intro games={games!()} />
+			Start => <Intro played={played!()} />
 			Board(game) => <Board game={game} change!={change!} finish!={finish!} quit!={quit!} />
 		}}
 	</main>
