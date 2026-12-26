@@ -382,6 +382,10 @@ test("an app that wants another version is run by it: installed, or installed fi
 		const missing = await bareAsync(rocx, ["routes", app], { env: { ROCX_HOME: served, ROCX_RELEASES: url } });
 		assert.equal(missing.code, 1, missing.said);
 		assert.match(missing.said, /download\/v2026\.1\.1\/install\.sh/);
+		// A release's install.sh asked for it says so too (macOS's curl exits 0 on a 404 with --retry).
+		const asked = await bareAsync("sh", [join(root, "release", "install.sh.in"), "--no-modify-path", "2026.1.1"], { env: { ROCX_HOME: join(work, "home-asked"), ROCX_RELEASES: url } });
+		assert.equal(asked.code, 1, asked.said);
+		assert.match(asked.said, /no release 2026\.1\.1/);
 	} finally {
 		server.close();
 	}

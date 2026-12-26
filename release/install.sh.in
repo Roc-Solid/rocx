@@ -33,7 +33,8 @@ case "$releases" in
 esac
 fetch() {
 	if [ "$remote" = 1 ]; then
-		curl -fL "$3" --retry 3 -o "$2" "$releases/download/$1"
+		# macOS's own curl (8.14.1) exits 0 on a 404 when it may retry: did anything come?
+		curl -fL "$3" --retry 3 -o "$2" "$releases/download/$1" && [ -s "$2" ]
 	else
 		cp "$releases/download/$1" "$2"
 	fi

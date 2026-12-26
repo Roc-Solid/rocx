@@ -212,7 +212,8 @@ Versions := [].{
 		} else {
 			url = Str.join_with([releases.drop_suffix("/")].concat(named), "/")
 			match Cmd.new("curl").args(["-fsSL", "--retry", "2", "-o", script, url]).output!() {
-				Ok(ran) if ran.code == 0 => {}
+				# macOS's own curl (8.14.1) exits 0 on a 404 when it may retry: did the file come?
+				Ok(ran) if ran.code == 0 and Fs.is_file!(script) => {}
 				Ok(ran) => return Err(Failed("rocx: can't download ${url}: ${Text.trim(ran.stderr)}"))
 				Err(CantStart(why)) => return Err(Failed("rocx: downloading ${what} needs curl: ${why}"))
 			}
