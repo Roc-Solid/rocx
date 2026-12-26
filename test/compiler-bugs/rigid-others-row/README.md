@@ -1,5 +1,9 @@
 # A `?` on a row that ends in the annotation's `..others`
 
+Status: **fixed in the pin** (43b7454e91, D-274; the fork's 49ce93b465). Upstream (its issue
+roc-lang/roc#14009, PR #14873, 2026-12-25) takes a `?` straight in the annotated function; in a
+lambda without an annotation (`Transaction.roc`) nightly-2026-12-26-fe36e5c still refuses it.
+
 ## In one sentence
 
 The checker refused a `?` (or a tail call) on a callback whose error row is

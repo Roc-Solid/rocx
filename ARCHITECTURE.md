@@ -590,8 +590,9 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-248 The transpiler's corpus, and what `rocx generate` writes, recorded
 - D-255 rocx's checks say what they find as one problem type, written out in one place
 - D-258 A story's test is given its own part, and `rocx test --browser` opens each story in Chromium
-- D-262 The pin moves to the fork on upstream's main of 2026-12-24
+- D-262 The pin moves to the fork on upstream's main of 2026-12-24 (changed by D-274)
 - D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts (changed by D-267)
+- D-274 The pin moves to the fork on upstream's main of 2026-12-26
 
 ### Phones
 

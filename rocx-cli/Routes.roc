@@ -232,7 +232,8 @@ Routes := [].{
 	app_name : Str
 	app_name = "App"
 
-	## Names a route's definitions can't have: Roc's keywords, and `all`.
+	## Names a route's definitions can't have: Roc's keywords, and `all`. A header's words (`app`,
+	## `module`) were reserved everywhere until D-274; an app's `app_` keeps its name.
 	keywords : List(Str)
 	keywords = ["all", "and", "app", "as", "break", "crash", "dbg", "else", "expect", "exposes", "exposing", "for", "hosted", "if", "import", "in", "is", "match", "module", "not", "or", "package", "packages", "platform", "provides", "requires", "return", "targets", "then", "var", "when", "where", "while"]
 

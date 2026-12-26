@@ -1,7 +1,8 @@
 # An optimized server crashes when it lets go of a value it has just searched with
 
-Status: **fixed in the pin** (a37fb3d879, D-262; its failing test is the fork's 51e250ea65).
-Upstream's issue roc-lang/roc#14071, open; nightly-2026-12-24-34a1cb1 has the bug.
+Status: **fixed upstream** (its issue roc-lang/roc#14071, by PR #15055, 2026-12-26), and so in the pin
+(43b7454e91, D-274). The pin before (a37fb3d879, D-262) had the fork's own fix;
+nightly-2026-12-24-34a1cb1 has the bug.
 
 ## In one sentence
 

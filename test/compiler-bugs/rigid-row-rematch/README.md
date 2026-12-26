@@ -1,7 +1,7 @@
 # Handing on a rigid row's error by hand is refused
 
-**Status: open.** On upstream's nightly-2026-12-24-34a1cb1 and on the pin (a37fb3d879, D-262), as of
-2026-12-25. The same with `?` works on the pin (`rigid-others-row`).
+**Status: open.** On upstream's nightly-2026-12-26-fe36e5c and on the pin (43b7454e91, D-274), as of
+2026-12-27. The same with `?` works on the pin (`rigid-others-row`).
 
 ## In one sentence
 

@@ -1,8 +1,8 @@
 # A module checked from the cache, and a list that moved under a loop
 
 **Status: fixed in the fork since `rocx-fixes-8`** (D-179, fork branch `fix-warm-cache-stale-slice`).
-A bug in Roc, not in rocx. Upstream has no issue or PR for it yet; its main (67e986d8bf,
-2026-11-30) still has it.
+A bug in Roc, not in rocx. Upstream's issue is roc-lang/roc#14887, open (#13712 before it, closed);
+its main (03ee713d06, 2026-12-26) still has it.
 
 ## In one sentence
 

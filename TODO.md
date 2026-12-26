@@ -610,12 +610,9 @@ and what is parked, with why.
   fields by hand (site/Middlewares.roc:29, packages' example middlewares). A compiler feature Roc
   doesn't have yet, not something to work around in rocx.
 
-- **The pin is the fork on upstream's main of 2026-12-24** (a37fb3d879 on 81f033ff22, D-262):
-  eleven fixes, each a commit with a failing test and one with the fix, the compiler built as wasm,
-  and upstream's own next commit (its PR #14709). test/compiler-bugs/README.md says which of the
-  bugs there upstream has fixed since the last pin. Upstream merged its own fix of one of the eleven
-  (`weak-value-constant-instance`, its PR #14711) hours after that main: the next pin drops the
-  fork's, and has #14709 from upstream.
+- **The pin is the fork on upstream's main of 2026-12-26** (43b7454e91 on 03ee713d06, D-274): nine
+  fixes, each a commit with a failing test and one with the fix, and the compiler built as wasm.
+  test/compiler-bugs/README.md says which of the bugs there upstream has fixed since the last pin.
 - **Still open in the compiler:**
   - `huge-frame-opt-speed`, what is left: a list literal's elements all hold a slot until the list
     is made (the site's 400 KB is a list of 161 `Html` values of 2,304 bytes each). Options in its

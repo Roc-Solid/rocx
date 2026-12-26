@@ -7431,7 +7431,7 @@ impl AnonStruct8f4fc9623a0f6755 {
     pub unsafe fn decref(self, roc_host: &RocHost) {
         let value = self;
         unsafe { value.bytes.decref(roc_host); }
-        unsafe { decref_box_with(value.feed as RocBox, core::mem::align_of::<AnonStruct608867a33f852b1e>(), true, Some(decref_box_payload_type178), roc_host); }
+        unsafe { decref_box_with(value.feed as RocBox, core::mem::align_of::<AnonStruct608867a33f852b1e>(), true, Some(decref_box_payload_type162), roc_host); }
         unsafe { value.headers.decref(roc_host); }
         unsafe { decref_erased_callable(value.page, roc_host); }
         unsafe { value.text.decref(roc_host); }
@@ -7566,15 +7566,6 @@ pub unsafe fn decref_list_of_anon_struct17773ecc5f130c92(value: RocList<AnonStru
 }
 
 unsafe extern "C" fn decref_box_payload_type162(data_ptr: *mut c_void, roc_host: *mut RocHost) {
-    if data_ptr.is_null() || roc_host.is_null() {
-        return;
-    }
-    let payload = unsafe { *(data_ptr as *const AnonStruct608867a33f852b1e) };
-    let roc_host = unsafe { &*roc_host };
-    unsafe { payload.decref(roc_host); }
-}
-
-unsafe extern "C" fn decref_box_payload_type178(data_ptr: *mut c_void, roc_host: *mut RocHost) {
     if data_ptr.is_null() || roc_host.is_null() {
         return;
     }

@@ -310,8 +310,9 @@ These hold on the pinned compiler:
   empty (D-214).
 - A nominal type (`:=`) has no `==` until it gets an `is_eq` method, and no JSON encoding. Use
   structural aliases for wire types.
-- `app`, `where`, `with`, `has`, `module` and `var` are reserved, even as record field names
-  (`var` starts a mutable variable, so `|var| …` fails with "expected var name").
+- `where`, `var` and `import` are reserved, even as record field names (`var` starts a mutable
+  variable, so `|var| …` fails with "expected var name"). A header's words (`app`, `module`,
+  `package`, `platform`) aren't, outside the header.
 - A type's method names are in scope across its whole module, so a local or parameter with the
   same name shadows them.
 - A parameter or local with the name of a top-level definition of its file, even one further down

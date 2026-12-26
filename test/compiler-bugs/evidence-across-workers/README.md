@@ -1,7 +1,7 @@
 # A specialized build crashes now and then when it has more than one worker
 
-Status: **fixed in the pin** (a37fb3d879, D-262; its failing test is the fork's ebb7fa2dae).
-Upstream's issue roc-lang/roc#14541, open; nightly-2026-12-24-34a1cb1 has the bug.
+Status: **fixed in the pin** (43b7454e91, D-274; its failing test is the fork's 2a21194190), and since
+D-262. Upstream's issue roc-lang/roc#14541, open; nightly-2026-12-26-fe36e5c has the bug.
 
 ## In one sentence
 

@@ -1,7 +1,8 @@
 # A number one recursive function hands another crashes the program as it runs
 
-Status: **fixed in the pin** (a37fb3d879, D-262; the fork's 0a13d87f3a, its failing tests
-e3d8cf83cb). Upstream's issue roc-lang/roc#14340, open; nightly-2026-12-24-34a1cb1 has the bug.
+Status: **fixed in the pin** (43b7454e91, D-274; the fork's d2579f76da, its failing tests
+711558cef2), and since D-262. Upstream's issue roc-lang/roc#14340, open; nightly-2026-12-26-fe36e5c
+has the bug.
 
 ## In one sentence
 

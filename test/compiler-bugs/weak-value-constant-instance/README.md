@@ -2,7 +2,8 @@
 
 Branch `fix-imported-literal-requirements`, two commits on upstream main (bec95b9f4a): 0341bb1761
 (a failing test), 4f00cb51b4 (the fix). In `rocx-fixes-5` as 0cb3f00b40 and b466d2255a. Status:
-**fixed**. Introduced upstream by PR #13549 (26c2804ee4, b9aaefb7bb); not on the nightly 890d6c8.
+**fixed**, upstream too since 2026-12-24 (its PR #14711), so the pin has upstream's fix since
+43b7454e91 (D-274). Introduced upstream by PR #13549 (26c2804ee4, b9aaefb7bb); not on the nightly 890d6c8.
 
 ## In one sentence
 

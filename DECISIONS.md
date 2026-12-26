@@ -18311,7 +18311,7 @@ imported, signed in by and made Argon2id; two-factor sign-in after a password; 4
 
 ## D-262 The pin moves to the fork on upstream's main of 2026-12-24
 
-**Status.** Current (2026-12-25).
+**Status.** Changed by D-274 (2026-12-27: the pin moved on to the fork on upstream's main of 2026-12-26).
 
 **Context.** The pin (D-220) was upstream's main of 2026-12-01 with 54 commits of the fork's.
 Upstream has since fixed most of those bugs its own way, and the fork was rebased onto its main at
@@ -18953,3 +18953,38 @@ games.remove!(id)              # and put!: kept or forgotten, then shown
 **Reversible.** Yes: the list's own functions are as they were.
 
 **Tested.** Rack's page of games on it, in both browser engines.
+
+## D-274 The pin moves to the fork on upstream's main of 2026-12-26
+
+**Status.** Current (2026-12-27).
+
+**Context.** The pin (D-262) was upstream's main of 2026-12-24 with 25 commits of the fork's. Upstream has
+since fixed two of its eleven bugs its own way, and one in the larger part. The fork was rebased onto its main
+at 03ee713d06, and the maintainer asked for rocx to build with it.
+
+**Decision.** The pin is 43b7454e91, 20 commits on 03ee713d06 (`fork-main-2026-12-26` in the fork): nine fixes,
+each after its failing test, and the compiler built as wasm.
+
+- **Upstream's own now:** a constant read in a value the platform types (its PR #14711), the description a
+  release server read after its place was given away (#15055), and the list let go of twice, which packages/otel
+  needs (#14709; the last pin had a copy).
+- **Smaller:** the `?` on a row that ends in `..others`. Upstream takes it straight in an annotated function (its
+  PR #14873); the fork's fix is for one in a lambda without an annotation, as in a transaction's body.
+
+**What changed for rocx.** No Roc of rocx's, of its packages or of its examples. Upstream's linker arguments for a
+browser's wasm are the same, so rocx-cli/Static.roc's `link_args` are too. The glue is generated again: the
+server's has one function less.
+
+**What changed for an app.** A header's words (`app`, `module`, `package`, `platform`, `exposes` and the others)
+are ordinary names outside a header, so a record may have a field `app`. `where`, `var` and `import` stay
+reserved. rocx still names a route's definitions `app_` and `module_`: another name there would break the apps
+that use them.
+
+**Reversible.** Yes: the pin goes back to a37fb3d879, with its glue.
+
+**Tested.** On the pin: `just examples-release` (27 examples, 302 tests), `just check`, `test-rocx`, `test-web`,
+`test-server` (with Postgres), `test-engine`, `conformance --check`, `lint-rust`. `just compiler-bugs
+nightly-2026-12-26-fe36e5c`: every repro says what it said on the last pin, but for a stack frame that is smaller
+now, and five of them differ on that nightly, as the table in test/compiler-bugs/README.md has them. The two that
+show only with a compiler built as wasm pass on the new one. The Linux compilers ran a program in containers. The site's dev rebuild takes as long
+as on the last pin (1.0 s, both measured in turns).

@@ -17,26 +17,26 @@ what measures it.
 
 ## Where each one stands
 
-The compilers: `rocx-fixes-10` (db6341ee4a, on upstream's main of 2026-12-01), the pin from D-220
-to D-262; upstream's nightly-2026-12-24-34a1cb1; and the pin, a37fb3d879 (D-262), the fork's fixes
-on upstream's main of 2026-12-24 (81f033ff22), each a commit with a failing test and one with the
-fix. Run on 2026-12-25. What older compilers did is in this file's history.
+The compilers: a37fb3d879 (on upstream's main of 2026-12-24), the pin from D-262 to D-274;
+upstream's nightly-2026-12-26-fe36e5c; and the pin, 43b7454e91 (D-274), the fork's fixes on
+upstream's main of 2026-12-26 (03ee713d06), each a commit with a failing test and one with the fix.
+Run on 2026-12-27. What older compilers did is in this file's history.
 
-| Bug | In short | the last pin | nightly-2026-12-24 | the pin |
+| Bug | In short | the last pin | nightly-2026-12-26 | the pin |
 |---|---|---|---|---|
-| [rigid-others-row](rigid-others-row/) | `?` on a `[…, ..others]` error refused in a function whose result ends in the same `..others` | ✓ | ✗ | ✓ |
+| [rigid-others-row](rigid-others-row/) | `?` on a `[…, ..others]` error refused in a function whose result ends in the same `..others`; upstream takes it now, but in a lambda without an annotation | ✓ | ✗ | ✓ |
 | [recursive-group-numeral](recursive-group-numeral/) | a number one function hands another in its recursive group crashes the program as it runs (upstream's #14340) | ✓ | crash | ✓ |
-| [mistake-in-field-default](mistake-in-field-default/) | a mistake in a `??` field's default, or an undeclared type in its field, crashes `boxy_lowering` instead of being reported (upstream's #14294) | crash | crash | reported |
+| [mistake-in-field-default](mistake-in-field-default/) | a mistake in a `??` field's default, or an undeclared type in its field, crashes `boxy_lowering` instead of being reported (upstream's #14294) | reported | crash | reported |
 | [evidence-across-workers](evidence-across-workers/) | a build with `--specialize=yes` and more than one worker crashes in some runs, when two functions use one type's method (upstream's #14541) | ✓ | crash | ✓ |
-| [descriptor-slot-reused](descriptor-slot-reused/) | a release build of a server (`--specialize=no`, `--opt=speed` or `size`) reads the wrong bytes as a type's description after a call: SIGSEGV (upstream's #14071) | ✓ | crash | ✓ |
-| [weak-value-constant-instance](weak-value-constant-instance/) | a constant read in a value the platform types (an app's `program`) is never given its instance: a crash (#13549) | ✓ | crash | ✓ |
-| [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | a constant read into a Model the platform passes unboxed has no instance: with `--specialize=yes` a debug compiler stopped, and since upstream's #13549 a build with `--specialize=no` crashes | debug stops | crash | ✓ |
 | [warm-cache-stale-slice](warm-cache-stale-slice/) | a module reused from the canonicalized cache (a second program sharing it, or after a module it imports changed) is refused ("never resolved to a concrete type") where a cold check passes: a checker loop read a constraint list that moved | ✓ | ✓, by chance: below | ✓ |
 | [inline-expect-location](inline-expect-location/) | a failed inline `expect` tells the platform only "expect failed", not where it is or what it checks (upstream's #11840) | ✓ | ✗ | ✓ |
 | [stored-image-32-bit-host](stored-image-32-bit-host/) | on a 32-bit compiler (the compiler built as wasm), a constant reading another that holds a pointer is stored wrong (a crash with safety checks) | ✓ | – | ✓ |
 | [interpreted-function-constant](interpreted-function-constant/) | where compile-time evaluation is interpreted (the compiler built as wasm), an evaluated constant holding a function stops the compiler | ✓ | – | ✓ |
 | [rigid-row-rematch](rigid-row-rematch/) | **open:** handing on a rigid row's error by hand (`Err(e) => Err(e)`) is refused; `?` works | ✗ | ✗ | ✗ |
-| [where-helper-two-callers](where-helper-two-callers/) | two functions with one where clause building the same closure (Actor's `method` and `urgent`) crash the type checker | crash | ✓ | ✓ |
+| [descriptor-slot-reused](descriptor-slot-reused/) | a release build of a server (`--specialize=no`, `--opt=speed` or `size`) reads the wrong bytes as a type's description after a call: SIGSEGV (upstream's #14071) | ✓ | ✓ | ✓ |
+| [weak-value-constant-instance](weak-value-constant-instance/) | a constant read in a value the platform types (an app's `program`) is never given its instance: a crash (#13549) | ✓ | ✓ | ✓ |
+| [unboxed-model-constant-specialize](unboxed-model-constant-specialize/) | a constant read into a Model the platform passes unboxed has no instance: with `--specialize=yes` a debug compiler stopped, and since upstream's #13549 a build with `--specialize=no` crashes | ✓ | ✓ | ✓ |
+| [where-helper-two-callers](where-helper-two-callers/) | two functions with one where clause building the same closure (Actor's `method` and `urgent`) crash the type checker | ✓ | ✓ | ✓ |
 | [effectful-closure-dec-default](effectful-closure-dec-default/) | a closure checked against `() => T` makes a number it captured a `Dec` | ✓ | ✓ | ✓ |
 | [nested-lambda-literal-default](nested-lambda-literal-default/) | a number a local closure passes to a captured function becomes a `Dec` | ✓ | ✓ | ✓ |
 | [replayed-use-shared-receiver](replayed-use-shared-receiver/) | a where clause chaining two methods (`a.encode`, then the result's `out`) is refused when two of a body's uses pass the same value of a type not yet known | ✓ | ✓ | ✓ |
@@ -50,7 +50,7 @@ fix. Run on 2026-12-25. What older compilers did is in this file's history.
 | [recursive-constant-field-kind](recursive-constant-field-kind/) | an unannotated constant in a recursive group: its record field's slot is built from the field's kind, not its type: a crash (#13549) | ✓ | ✓ | ✓ |
 | [recursive-constant-literal](recursive-constant-literal/) | a constant in a recursive group makes its number literal's type generic: a crash in both strategies (#13549; the nightly refused it) | ✓ | ✓ | ✓ |
 | [recursive-constant-generic-member](recursive-constant-generic-member/) | a constant and an unannotated function in one recursive group fail at run time (#13549, and the fork's nested-literal fix) | ✓ | ✓ | ✓ |
-| [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | 28,672 B | 10,112 B | 10,112 B |
+| [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | 10,112 B | 9,968 B | 9,968 B |
 | [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | a `--opt=dev` archive for arm64mac put its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal wrote to a read-only page (SIGBUS); upstream's #13568, fixed in rocx-fixes-7 | ✓ | ✓ | ✓ |
 | [json-to-str-try-nominal](json-to-str-try-nominal/) | writing a record holding a nominal type to JSON crashes the compiler | ✓ | ✓ | ✓ |
 | [list-map-reuse-opt-speed](list-map-reuse-opt-speed/) | `List.map` writes past its items under `--opt=speed` | ✓ | ✓ | ✓ |
@@ -60,35 +60,34 @@ the built program crashing; reported is a program with a mistake, told so. – i
 shows only with a compiler built as wasm, which the fork alone builds). **open** is a bug the pin
 still has: one, `rigid-row-rematch`.
 
-- **The fork's fixes (11).** The first eleven rows (`unboxed-model-constant-specialize` builds by
-  the fix of the one above it, as far as is known), and one with no folder here: on a Mac, a
+- **The fork's fixes (9).** The first eight rows, and one with no folder here: on a Mac, a
   compiler built as wasm with `-Doptimize=ReleaseSmall` stopped with `UnsupportedSection` (a unit
   test in the fork's `src/backend/dev/UnitImage.zig` has it).
-  - Upstream's next commit after the pin's base is in the pin too (its PR #14709): without it
-    `{ ..state, series: state.series.update(…) ?? state.series }`, as packages/otel writes it, let
-    go of a list twice. The next pin has it from upstream.
-  - `weak-value-constant-instance` upstream fixed on 2026-12-24 (its PR #14711), hours after that
-    nightly and the pin's base: the next pin drops the fork's fix, once
-    `unboxed-model-constant-specialize` builds without it.
+  - Of `rigid-others-row` upstream fixed the larger part (its PR #14873): a `?` straight in the
+    annotated function. `Transaction.roc`, whose `?` is in a lambda without an annotation, still
+    needs the fork's.
   - `warm-cache-stale-slice` is still in upstream's code: the checker reads a list that has moved,
     and whether that shows depends on where memory is. The repro here no longer hits it there. The
     fork's test does, without a cache (a `where` clause of about nine chained requirements, called
     60 times on one record field), as the comment on upstream's issue does.
-- **Fixed upstream since the last pin (18).** From `where-helper-two-callers` down. The fork no
-  longer carries fixes for them; their repros stay here, so that `just compiler-bugs` says if one
-  comes back.
+- **Fixed upstream since the last pin (3).** `descriptor-slot-reused` (its PR #15055) and
+  `weak-value-constant-instance` (its PR #14711), and `unboxed-model-constant-specialize` with it.
+  The fork no longer carries fixes for them, nor its copy of upstream's #14709 (a list let go of
+  twice, as packages/otel would).
+- **Fixed upstream before that (18).** From `where-helper-two-callers` down. The repros of all 21
+  stay here, so that `just compiler-bugs` says if one comes back.
 - **Changed by upstream's design.** A constant in a recursive group has one type there, where the
   fork made it generic. So `Shapes.roc` (in `constant-forwarded-field-kinds`,
   `recursive-constant-codec` and `recursive-constant-field-kind`) and `SelfRec.roc` (in
   `recursive-constant-generic-member`), which use one at two types, are refused with a type
   mismatch at the second. One place in rocx leaned on it (`Push.deliver`, D-262).
 
-What upstream has been told (roc-lang/roc, looked up on 2026-12-25): `rigid-others-row` is its issue
-14009, `recursive-group-numeral` its 14340, `mistake-in-field-default` its 14294,
-`evidence-across-workers` its 14541 and `descriptor-slot-reused` its 14071 (all four other
-reporters'), `inline-expect-location` its 11840, all open. `warm-cache-stale-slice` is its 13712,
-closed as no longer reproducing. `weak-value-constant-instance` (13688) and `captured-type-error`
-(13706) are closed as fixed. `rigid-row-rematch` alone fails there with no issue: its `ISSUE.md` is
+What upstream has been told (roc-lang/roc, looked up on 2026-12-27): `recursive-group-numeral` is its
+issue 14340, `mistake-in-field-default` its 14294 and `evidence-across-workers` its 14541 (all three
+other reporters'), `inline-expect-location` its 11840 and `warm-cache-stale-slice` its 14887 (before
+it 13712, closed as no longer reproducing), all open. `rigid-others-row` is its 14009, closed with
+the part its PR #14873 left still there. `descriptor-slot-reused` (14071),
+`weak-value-constant-instance` (13688) and `captured-type-error` (13706) are closed as fixed. `rigid-row-rematch` alone fails there with no issue: its `ISSUE.md` is
 ready to open. The other bugs' `ISSUE.md`s are of bugs upstream has fixed since.
 
 Retired on 2026-11-30, as fixed on both upstream's main (nightly-2026-11-27-f79ae91, the pin's base)
@@ -102,7 +101,7 @@ start). Their repros and READMEs are in git at 32ebb26.
 ## Running them
 
     just compiler-bugs                                # every repro, with the fork and upstream's newest nightly
-    just compiler-bugs nightly-2026-12-24-34a1cb1     # with that nightly (the Justfile's roc_nightly: not downloaded again)
+    just compiler-bugs nightly-2026-12-26-fe36e5c     # with that nightly (the Justfile's roc_nightly: not downloaded again)
     ROC=…/roc test/compiler-bugs/<bug>/repro.sh
 
 The server repros (`*-opt-speed`) build apps on `server/platform`, so its host must be built (`just

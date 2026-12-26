@@ -1,7 +1,7 @@
 # A mistake in a field's default crashes the compiler
 
-Status: **fixed in the pin** (a37fb3d879, D-262; its failing tests are the fork's 596d25a094).
-Upstream's issue roc-lang/roc#14294, open; nightly-2026-12-24-34a1cb1 has the bug.
+Status: **fixed in the pin** (43b7454e91, D-274; its failing tests are the fork's bfe3e81fe4), and
+since D-262. Upstream's issue roc-lang/roc#14294, open; nightly-2026-12-26-fe36e5c has the bug.
 
 ## In one sentence
 
