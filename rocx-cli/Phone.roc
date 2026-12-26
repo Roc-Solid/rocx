@@ -61,6 +61,7 @@ Phone := [].{
 				return Err(Failed("${out} is a directory: --out names the APK"))
 			}
 			named = Android.named(asked, folder, settings, server.origin)?
+			icon = Mobile.icon!(found.dir, settings)?
 			address = Updates.address(asked.updates, settings.updates, server.origin)?
 			if !address.is_empty() and !server.said {
 				Term.warn!(styled, "the app takes updates, but nothing says its server: it asks rocx dev's at ${Phone.android_origin}, which only this machine's emulator reaches. Write origin=https://… in mobile.properties, or --origin (--no-server for none)")
@@ -72,7 +73,7 @@ Phone := [].{
 					tool = Updates.tool!({ rocx: found.root, dir: found.dir, styled })?
 					Updates.setting!(tool, { address, host: Updates.host!({ rocx: found.root, roc: found.roc, dir: found.dir }) })?
 				}
-			built = Android.apk!({ ..asked, dir: found.dir }, { rocx: found.root, roc: found.roc, work: Phone.work!(found.dir, "apk"), out, named, updates, styled })?
+			built = Android.apk!({ ..asked, dir: found.dir }, { rocx: found.root, roc: found.roc, work: Phone.work!(found.dir, "apk"), out, named, icon, updates, styled })?
 			Ok({ named, key: built.key, sha1: built.sha1 })
 		}
 		styled = Term.styled!()

@@ -292,7 +292,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   the native host, and package the two (an APK; a bundle for the simulator); `--no-server`
   builds an app that has none. `--updates` builds an Android app that takes updates over the air (D-268),
   and `--update` writes one (`rocx-cli/Updates.roc`; the phone's half is `native/core/src/updates.rs`).
-  What an app is on both phones (its id, name, version and server) is its `mobile.properties` (`Mobile.roc`, D-269).
+  What an app is on both phones (its id, name, version, icon and server) is its `mobile.properties` (`Mobile.roc`, D-269).
   They need a clone, for `native/`. `rocx run` (`Run.roc`) installs and
   opens what they made, by adb or simctl.
 - **The compiler** is a fork of Roc, pinned in the Justfile and linked as `.tools/roc-active`
@@ -616,5 +616,6 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-268 An Android app takes updates over the air: signed files at an address its build names
 - D-269 One file says what an app is on both phones: `mobile.properties`
 - D-272 A phone's app has a version, and an APK is signed with the app's own key
+- D-276 An app's icon on phones is one square PNG
 
 <!-- end of the decisions index -->

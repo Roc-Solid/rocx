@@ -117,7 +117,7 @@ const scenes = {
 		try {
 			// Three words on the board and a fourth being laid, entered as a person enters them; its data
 			// is the browser's (localStorage).
-			await shoot(browser, run.app.url, "rack", "game", "/", {
+			await shoot(browser, run.app.url, "rack", "game", "/new", {
 				phone: true,
 				act: async (tab) => {
 					await tab.findByText("New game");
@@ -128,15 +128,15 @@ const scenes = {
 					}
 					await (await tab.findByRole("button", { name: "Start the game" })).click();
 					// A square tapped (twice to go down), the word typed: its letters land on the board.
-					for (const [square, typed, down] of [["G8", "kot", false], ["H7", "koty", true], ["H9", "tak", false], ["J8", "oko", true]]) {
+					for (const [square, typed, down] of [["G8", "horn", false], ["H7", "tone", true], ["H10", "earn", false], ["J8", "north", true]]) {
 						const at = new RegExp(`^${square},`);
 						await (await tab.findByRole("button", { name: at })).click();
 						if (down) await (await tab.findByRole("button", { name: at })).click();
 						const field = await tab.findByLabelText(/^The word from /);
 						await field.type(typed);
-						if (typed !== "oko") await field.press("Enter");
+						if (typed !== "north") await field.press("Enter");
 					}
-					await tab.findByText("OKO 6 · KOTO 6");
+					await tab.findByRole("button", { name: /^Play for / });
 				},
 			});
 			// The same page on Android's emulator and iOS's simulator, built --no-server, taken by hand

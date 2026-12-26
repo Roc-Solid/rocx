@@ -18,6 +18,10 @@ I18n := [].{
 	tiles : Intl -> Rack.Language
 	tiles = |intl| if (intl.tag() == "pl") Polish else English
 
+	## The tag of the other of the two languages: what the header's flag changes to.
+	other : Intl -> Str
+	other = |intl| if (intl.tag() == "pl") "en" else "pl"
+
 	## The day a game started, as the language writes it: `November 29, 2026`, `29 listopada 2026`.
 	day : Intl, Rack.Finished -> Str
 	day = |intl, game| intl.date(game.started, Long)
@@ -79,10 +83,11 @@ english : List({ name : Str, value : Str })
 english = [
 	{ name: "nav.game", value: "Game" },
 	{ name: "nav.games", value: "Games played" },
-	{ name: "language", value: "Language" },
+	{ name: "language.switch", value: "Language: English. Change to Polish" },
 	{ name: "title.game", value: "Rack" },
 	{ name: "title.games", value: "Games played · Rack" },
 	{ name: "title.new", value: "New game · Rack" },
+	{ name: "intro.about", value: "Lay the words. Rack counts the points." },
 	{ name: "intro.new", value: "New game" },
 	{ name: "intro.new.hint", value: "2 to 4 players, Polish or English tiles" },
 	{ name: "intro.games", value: "Games played" },
@@ -224,10 +229,11 @@ polish : List({ name : Str, value : Str })
 polish = [
 	{ name: "nav.game", value: "Gra" },
 	{ name: "nav.games", value: "Rozegrane gry" },
-	{ name: "language", value: "Język" },
+	{ name: "language.switch", value: "Język: polski. Zmień na angielski" },
 	{ name: "title.game", value: "Rack" },
 	{ name: "title.games", value: "Rozegrane gry · Rack" },
 	{ name: "title.new", value: "Nowa gra · Rack" },
+	{ name: "intro.about", value: "Wy układacie słowa, Rack liczy punkty." },
 	{ name: "intro.new", value: "Nowa gra" },
 	{ name: "intro.new.hint", value: "2–4 graczy, polskie albo angielskie płytki" },
 	{ name: "intro.games", value: "Rozegrane gry" },

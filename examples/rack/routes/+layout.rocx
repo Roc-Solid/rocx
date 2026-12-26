@@ -6,13 +6,15 @@ import device.Storage
 import ../I18n
 import ../Generated/Paths
 import ../Generated/Styles
+import ../components/Flag
+import ../components/Name
 
-## The document around every page: Rack's name as a row of tiles, its two places, the game and the
+## The document around every page: Rack's name as a row of tiles (on a phone the R alone), its two places, the game and the
 ## games played, and its language (packages/intl's `Language.device_store!`), given to every page as
 ## `Language`'s context. The static copy is rendered in English; once the page is drawn, it is in the
 ## language picked before (kept on the device), else the device's own (`Browser.languages!`), the
-## closer of Rack's two. A pick in the header switches the page in place and is kept. The places and
-## the picker show once the language has settled, so no English word flashes by on the way. The
+## closer of Rack's two. The flag in the header changes it in place (components/Flag.rocx), and the pick
+## is kept. The places and the flag show once the language has settled, so no English word flashes by on the way. The
 ## styles are a `<link>` to their file; a phone draws the pages itself, with no document (D-160),
 ## and styles them by the stylesheet compiled into the app (D-156).
 ## The tab's icon is Rack's R tile with its point, an SVG written into the page (a `data:` URL), so it
@@ -43,7 +45,7 @@ view! = |{ meta, children, .. }| {
 				<LanguageContext value={store}>
 					<header class="top">
 						<a class="brand" href={Paths.root} aria-label="Rack">
-							{...Shell.tiles.map(|(letter, points)| <span class="tile" aria-hidden="true">{letter}<sub>{points}</sub></span>)}
+							<Name short={Bool.True} />
 						</a>
 						{if settled!() {
 							<div class="right">
@@ -51,7 +53,7 @@ view! = |{ meta, children, .. }| {
 									<a href={Paths.root} aria-current??={if (path!() == Paths.root or path!() == Paths.new) "page" else ""}>{intl!().t("nav.game", [])}</a>
 									<a href={Paths.games} aria-current??={if (path!() == Paths.games) "page" else ""}>{intl!().t("nav.games", [])}</a>
 								</nav>
-								<Language label={intl!().t("language", [])} />
+								<Flag />
 							</div>
 						}}
 					</header>
@@ -60,14 +62,6 @@ view! = |{ meta, children, .. }| {
 			</body>
 		</html>
 	</>
-}
-
-## What the layout shows.
-Shell := [].{
-
-	## R, A, C and K as tiles, each with its points in English's set.
-	tiles : List((Str, Str))
-	tiles = [("R", "1"), ("A", "1"), ("C", "3"), ("K", "5")]
 }
 
 <style>
@@ -104,7 +98,8 @@ Shell := [].{
 		font-size: 1rem;
 	}
 
-	/* On a narrow screen (an iPhone's 390 points) the places and the picker go under the name. */
+	/* One row on a phone too (the name is its R there); where even that doesn't fit, the places and the
+	   flag go under it. */
 	.top {
 		display: flex;
 		flex-wrap: wrap;
@@ -118,31 +113,8 @@ Shell := [].{
 
 	.brand {
 		display: flex;
-		gap: 0.2rem;
-		text-decoration: none;
-	}
-
-	.tile {
-		position: relative;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.9rem;
-		height: 1.9rem;
-		border: 1px solid var(--wood-edge);
-		border-radius: 0.3rem;
-		background: var(--wood);
-		color: var(--ink);
 		font-size: 1.1rem;
-		font-weight: 800;
-	}
-
-	.tile sub {
-		position: absolute;
-		right: 0.15rem;
-		bottom: 0.05rem;
-		font-size: 0.55rem;
-		font-weight: 700;
+		text-decoration: none;
 	}
 
 	.right {
@@ -155,15 +127,6 @@ Shell := [].{
 	.places {
 		display: flex;
 		gap: 0.25rem;
-	}
-
-	:global(select.language) {
-		padding: 0.35rem 0.5rem;
-		border: 1px solid var(--line);
-		border-radius: 0.5rem;
-		background: #ffffff;
-		color: var(--ink);
-		font-size: 0.9rem;
 	}
 
 	.places a {
@@ -182,6 +145,26 @@ Shell := [].{
 	.places a[aria-current="page"] {
 		background: var(--board-soft);
 		color: var(--board);
+	}
+
+	@media (max-width: 32rem) {
+		.top {
+			gap: 0.25rem 0.5rem;
+			padding: 0.6rem 1rem 0.25rem;
+		}
+
+		.brand {
+			font-size: 1.25rem;
+		}
+
+		.right {
+			gap: 0.35rem;
+		}
+
+		.places a {
+			padding: 0.55rem 0.7rem;
+			font-size: 0.95rem;
+		}
 	}
 
 	/* On a wide screen (a desktop's) a page with a board (`main.wide`) puts the board beside a column

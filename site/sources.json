@@ -469,7 +469,7 @@
 			"<div class=\"right\">",
 			"<nav class=\"places\"",
 			"</nav>",
-			"<Language label=",
+			"<Flag />",
 			"</div>",
 			"}}",
 			"</LanguageContext>"

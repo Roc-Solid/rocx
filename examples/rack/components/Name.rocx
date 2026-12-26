@@ -1,0 +1,51 @@
+import pf.Html
+
+## Rack's name as a row of tiles, each letter with its points in English's set. They are as big as the
+## text around them. In the header (`short`) a narrow screen shows the R alone, so the places and the
+## language fit beside it; the start screen writes the whole name there (Intro.rocx).
+Name := [].{
+	view! : { short : Bool } => Html
+	view! = |{ short }|
+		<span class="tiles" class:short={short} aria-hidden="true">
+			<span class="tile">R<sub>1</sub></span>
+			<span class="tile rest">A<sub>1</sub></span>
+			<span class="tile rest">C<sub>3</sub></span>
+			<span class="tile rest">K<sub>5</sub></span>
+		</span>
+
+	<style>
+		.tiles {
+			display: flex;
+			gap: 0.18em;
+		}
+
+		.tile {
+			position: relative;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			box-sizing: border-box;
+			width: 1.8em;
+			height: 1.8em;
+			border: 1px solid var(--wood-edge);
+			border-radius: 0.28em;
+			background: var(--wood);
+			color: var(--ink);
+			font-weight: 800;
+		}
+
+		.tile sub {
+			position: absolute;
+			right: 0.14em;
+			bottom: 0.05em;
+			font-size: 0.5em;
+			font-weight: 700;
+		}
+
+		@media (max-width: 32rem) {
+			.short .rest {
+				display: none;
+			}
+		}
+	</style>
+}

@@ -329,5 +329,19 @@ Grid := [].{
 			font-weight: 800;
 			line-height: 1;
 		}
+
+		/* On a phone's small squares the tab would hide the letter: it sits over the corner, and goes
+		   once a letter is typed there. */
+		@media (max-width: 32rem) {
+			.arrow.over {
+				top: -4px;
+				left: -4px;
+				border-radius: 4px;
+			}
+
+			.tile.new .arrow.over {
+				display: none;
+			}
+		}
 	</style>
 }

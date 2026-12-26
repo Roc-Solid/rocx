@@ -3,6 +3,7 @@
 ## the build (`--origin`) wins over its line. It is committed: no secret goes in it (the key updates are
 ## signed with is the environment's or the `.env`'s).
 import pf.Env
+import pf.File
 import pf.Time
 import Fs
 import Hosts
@@ -23,10 +24,10 @@ Mobile := [].{
 		}
 
 	## Each setting, "" for one the file doesn't have or leaves empty.
-	Settings : { id : Str, label : Str, version : Str, origin : Str, updates : Str, google : Str }
+	Settings : { id : Str, label : Str, version : Str, icon : Str, origin : Str, updates : Str, google : Str }
 
 	none : Settings
-	none = { id: "", label: "", version: "", origin: "", updates: "", google: "" }
+	none = { id: "", label: "", version: "", icon: "", origin: "", updates: "", google: "" }
 
 	file : Str
 	file = "mobile.properties"
@@ -78,6 +79,9 @@ Mobile := [].{
 						}
 						$settings = { ..$settings, version: value }
 					}
+					"icon" => {
+						$settings = { ..$settings, icon: value }
+					}
 					"origin" => {
 						if !(value.is_empty() or value == "none" or Mobile.is_address(value)) {
 							return wrong("origin is the app's server, http:// or https://, or none for an app without one, not ${value}")
@@ -90,7 +94,7 @@ Mobile := [].{
 					"google" => {
 						$settings = { ..$settings, google: value }
 					}
-					_ => return wrong("no setting is called ${name}: id, label, version, origin, updates or google")
+					_ => return wrong("no setting is called ${name}: id, label, version, icon, origin, updates or google")
 				}
 			}
 		}
@@ -112,6 +116,39 @@ Mobile := [].{
 	## newer one, and Google Play's limit (2,100,000,000) is some 4,000 years away.
 	version_code! : () => Str
 	version_code! = || (Time.now_ns!() // 60_000_000_000).to_str()
+
+	## The app's icon (D-276), a file beside main.roc, checked: its path, or "" for an app without one.
+	icon! : Str, Settings => Try(Str, [Failed(Str)])
+	icon! = |dir, settings| {
+		if settings.icon.is_empty() {
+			return Ok("")
+		}
+		path = Fs.join([dir, settings.icon])
+		wrong = |why| Err(Failed("${Mobile.file}: icon=${settings.icon}: ${why}"))
+		match File.read_bytes!(path) {
+			Err(CantRead(_)) => wrong("there is no such file beside main.roc")
+			Ok(bytes) =>
+				match Mobile.png_size(bytes) {
+					Err(NotPng) => wrong("an icon is a PNG")
+					Ok({ width, height }) => if (width != height or width < Mobile.icon_least) wrong("an icon is a square of ${Mobile.icon_least.to_str()} pixels at least (1024 suits both stores), not ${width.to_str()}×${height.to_str()}") else Ok(path)
+				}
+		}
+	}
+
+	## Google Play's own size: a smaller one is blurred on a phone.
+	icon_least : U64
+	icon_least = 512
+
+	## A PNG's size, from its first bytes: its signature, then its header's chunk.
+	png_size : List(U8) -> Try({ width : U64, height : U64 }, [NotPng])
+	png_size = |bytes| {
+		number = |from| bytes.sublist({ start: from, len: 4 }).fold(0.U64, |sum, byte| sum * 256 + byte.to_u64())
+		if bytes.len() >= 24 and bytes.sublist({ start: 0, len: 8 }) == [137, 80, 78, 71, 13, 10, 26, 10] {
+			Ok({ width: number(16), height: number(20) })
+		} else {
+			Err(NotPng)
+		}
+	}
 
 	## One of the app's secrets: the environment's, else its `.env`'s; "" for none.
 	secret! : Str, Str => Str
@@ -139,7 +176,7 @@ Mobile := [].{
 	first = |given, setting, default| if (!given.is_empty()) given else if (!setting.is_empty()) setting else default
 }
 
-expect Mobile.read("# Acme's\nid = dev.acme.app \nlabel=A = B\nversion=1.2.0\norigin=https://acme.example/\nupdates=/updates\ngoogle=\n\n") == Ok({ id: "dev.acme.app", label: "A = B", version: "1.2.0", origin: "https://acme.example", updates: "/updates", google: "" })
+expect Mobile.read("# Acme's\nid = dev.acme.app \nlabel=A = B\nversion=1.2.0\nicon=icon.png\norigin=https://acme.example/\nupdates=/updates\ngoogle=\n\n") == Ok({ id: "dev.acme.app", label: "A = B", version: "1.2.0", icon: "icon.png", origin: "https://acme.example", updates: "/updates", google: "" })
 expect Mobile.read("") == Ok(Mobile.none)
 expect Mobile.read("label=A\nlabel=C") == Ok({ ..Mobile.none, label: "C" })
 expect {
@@ -159,3 +196,7 @@ expect Mobile.server(Setting, { ..Mobile.none, origin: "none" }, "http://here") 
 expect Mobile.server(Setting, Mobile.none, "http://here") == { origin: At("http://here"), said: Bool.False }
 expect ["1", "1.2", "1.20.3"].all(Mobile.is_version) and !["", "1.", "v1", "1.2.3.4", "1.2-beta"].any(Mobile.is_version)
 expect Mobile.version(Mobile.none) == "0.1"
+expect {
+	header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 4, 0, 0, 0, 2, 1]
+	Mobile.png_size(header) == Ok({ width: 1024, height: 513 }) and Mobile.png_size(header.drop_last(1)) == Err(NotPng) and Mobile.png_size("<svg xmlns='http://www.w3.org/2000/svg'>".to_utf8()) == Err(NotPng)
+}

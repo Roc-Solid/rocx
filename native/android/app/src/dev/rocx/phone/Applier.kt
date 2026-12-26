@@ -291,7 +291,12 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                 // What the app set, unless it is what is typed already: the cursor stays where it was.
                 view is EditText && view.text.toString() != value -> {
                     val at = view.selectionEnd
-                    view.setText(value)
+                    // Only what differs: `setText` would end what the keyboard is doing, and a letter
+                    // typed meanwhile would be lost (a field that writes each letter as a capital).
+                    val now = view.text
+                    val same = now.commonPrefixWith(value).length
+                    val tail = now.drop(same).commonSuffixWith(value.drop(same)).length
+                    now.replace(same, now.length - tail, value, same, value.length - tail)
                     view.setSelection(if (view.hasFocus() && at <= value.length) at else value.length)
                 }
             }
@@ -304,7 +309,7 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                 view.isFocusable = on
                 view.onFocusChangeListener = if (on) View.OnFocusChangeListener { _, focused -> if (!applying) Rocx.event(id, if (focused) "focus" else "blur", "") } else null
             }
-            "maxlength", "readonly", "required", "autofocus", "inputmode", "enterkeyhint", "min", "max", "autocomplete", "invalid", "multiple", "appearance" -> field(id, view, key, value)
+            "maxlength", "readonly", "required", "autofocus", "inputmode", "enterkeyhint", "min", "max", "autocomplete", "autocapitalize", "invalid", "multiple", "appearance" -> field(id, view, key, value)
             "svg" -> if (view is SvgView) view.drawing(value)
             "placeholder" -> if (view is EditText) view.hint = value
             "disabled" -> view.isEnabled = value != "true"
@@ -375,7 +380,7 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                     view.setOnClickListener { if (view.isEnabled) DateFields.open(activity, id, value, dateValues[id] ?: "", Pair(fieldProps[id]?.get("min"), fieldProps[id]?.get("max"))) }
                     if (was != value) view.setText(dateValues[id]?.let { DateFields.shown(activity, value, it) } ?: "")
                 } else {
-                    view.inputType = inputType(value, fieldProps[id]?.get("inputmode"))
+                    retype(id, view)
                     if (value == "search") view.imeOptions = EditorInfo.IME_ACTION_SEARCH
                 }
             }
@@ -477,6 +482,25 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
         }
     }
 
+    /** An `<input>`'s keyboard, as its attributes are now. As Chrome's on Android: `autocomplete="off"`
+     * is one without suggestions, and `autocapitalize` says which letters it starts as capitals. */
+    private fun retype(id: Long, view: EditText) {
+        if (kinds[id] != "input" || fieldTypes[id] in DateFields.types) return
+        val props = fieldProps[id]
+        if (props?.get("readonly") == "true") return
+        var wanted = inputType(fieldTypes[id] ?: "text", props?.get("inputmode"))
+        if (wanted == InputType.TYPE_CLASS_TEXT) {
+            if (props?.get("autocomplete") == "off") wanted = wanted or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            wanted = wanted or when (props?.get("autocapitalize")) {
+                "characters" -> InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                "words" -> InputType.TYPE_TEXT_FLAG_CAP_WORDS
+                "sentences", "on" -> InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                else -> 0
+            }
+        }
+        if (view.inputType != wanted) view.inputType = wanted
+    }
+
     /** A field's attribute (D-139): its length, read-only, the keyboard's Enter key, autofill, its
      * focus on arrival, the message a form that wasn't sent left beside it. */
     private fun field(id: Long, view: View, key: String, value: String) {
@@ -494,9 +518,9 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                 val readonly = value == "true"
                 view.showSoftInputOnFocus = !readonly
                 view.isCursorVisible = !readonly
-                if (readonly) view.keyListener = null else if (view.keyListener == null) view.inputType = inputType(fieldTypes[id] ?: "text", props["inputmode"])
+                if (readonly) view.keyListener = null else if (view.keyListener == null) retype(id, view)
             }
-            "inputmode" -> if (fieldTypes[id] !in DateFields.types && kinds[id] == "input") view.inputType = inputType(fieldTypes[id] ?: "text", value.ifEmpty { null })
+            "inputmode", "autocapitalize" -> retype(id, view)
             "enterkeyhint" -> view.imeOptions = when (value) {
                 "go" -> EditorInfo.IME_ACTION_GO
                 "search" -> EditorInfo.IME_ACTION_SEARCH
@@ -505,15 +529,18 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                 "previous" -> EditorInfo.IME_ACTION_PREVIOUS
                 else -> EditorInfo.IME_ACTION_DONE
             }
-            "autocomplete" -> when (value) {
-                "email" -> View.AUTOFILL_HINT_EMAIL_ADDRESS
-                "username" -> View.AUTOFILL_HINT_USERNAME
-                "current-password", "new-password" -> View.AUTOFILL_HINT_PASSWORD
-                "name" -> View.AUTOFILL_HINT_NAME
-                "tel" -> View.AUTOFILL_HINT_PHONE
-                "postal-code" -> View.AUTOFILL_HINT_POSTAL_CODE
-                else -> null
-            }?.let { view.setAutofillHints(it) }
+            "autocomplete" -> {
+                when (value) {
+                    "email" -> View.AUTOFILL_HINT_EMAIL_ADDRESS
+                    "username" -> View.AUTOFILL_HINT_USERNAME
+                    "current-password", "new-password" -> View.AUTOFILL_HINT_PASSWORD
+                    "name" -> View.AUTOFILL_HINT_NAME
+                    "tel" -> View.AUTOFILL_HINT_PHONE
+                    "postal-code" -> View.AUTOFILL_HINT_POSTAL_CODE
+                    else -> null
+                }?.let { view.setAutofillHints(it) }
+                retype(id, view)
+            }
             "autofocus" -> if (value == "true") view.post {
                 if (view.isAttachedToWindow && view.requestFocus()) {
                     val keyboard = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager

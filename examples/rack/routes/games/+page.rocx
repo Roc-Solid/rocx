@@ -449,6 +449,14 @@ Played := [].{
 		white-space: nowrap;
 	}
 
+	/* A phone's: the board as wide as the screen nearly, as the game's (components/Board.rocx). */
+	@media (max-width: 32rem) {
+		.replay > :global(.grid) {
+			width: auto;
+			margin: 0 -0.625rem;
+		}
+	}
+
 	/* On a desktop, one game's page puts its board replayed on the left and the way back, the day and
 	   the sheet in a column beside it; the moves by round go under the two, across the page, where
 	   every player's column has room (beside the board, three players' words pushed the page wider

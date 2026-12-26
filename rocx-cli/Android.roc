@@ -463,8 +463,28 @@ Android := [].{
 	dev_link : Str
 	dev_link = "<meta-data android:name=\"rocx.dev\" android:value=\"true\" /><intent-filter><action android:name=\"android.intent.action.VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"rocx-dev\" android:host=\"connect\" /></intent-filter>"
 
+	## The app's icon (D-276) as Android's resources, compiled: an adaptive icon, which the launcher
+	## cuts to its own shape. The picture fills the part every shape shows some of (the middle 72 of
+	## 108 units), and the same picture, bigger, is under it: where the launcher moves the two apart,
+	## the picture's own edge shows.
+	icon! : Str, Str, Str => Try(Str, [Failed(Str)])
+	icon! = |aapt2, work, picture| {
+		res = Fs.join([work, "res"])
+		compiled = Fs.join([work, "res.zip"])
+		Fs.delete_all!(res)
+		Fs.delete!(compiled)
+		png = Fs.join([res, "mipmap-xxxhdpi", "picture.png"])
+		xml = Fs.join([res, "mipmap-anydpi", "launcher.xml"])
+		Fs.make_dirs!(Fs.dirname(png))
+		Fs.make_dirs!(Fs.dirname(xml))
+		Native.copy!(picture, png)?
+		Native.write!(xml, "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\"><background android:drawable=\"@mipmap/picture\" /><foreground><inset android:drawable=\"@mipmap/picture\" android:inset=\"16.67%\" /></foreground></adaptive-icon>\n")?
+		_ = Hosts.run!(Cmd.new(aapt2).args(["compile", "--dir", res, "-o", compiled]), "aapt2 compile (the icon)")?
+		Ok(compiled)
+	}
+
 	## The APK at `out`, of the library and the dexes: aapt2, zip, zipalign, apksigner.
-	package! : Kit, { named : Named, updates : Str, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], key : Key, out : Str } => Try({}, [Failed(Str)])
+	package! : Kit, { named : Named, icon : Str, updates : Str, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], key : Key, out : Str } => Try({}, [Failed(Str)])
 	package! = |kit, apk|
 		Term.step!(
 			kit.styled,
@@ -494,8 +514,9 @@ Android := [].{
 						{ name: "UPDATES", value: apk.updates },
 					],
 				)
-				Native.write!(manifest, filled.replace_each("@DEV_LINK@", if (apk.dev) Android.dev_link else ""))?
+				Native.write!(manifest, filled.replace_each("@DEV_LINK@", if (apk.dev) Android.dev_link else "").replace_each("@ICON@", if (apk.icon.is_empty()) "" else "android:icon=\"@mipmap/launcher\""))?
 				tool = |name| Fs.join([kit.build_tools, name])
+				resources = if (apk.icon.is_empty()) [] else [Android.icon!(tool("aapt2"), apk.work, apk.icon)?]
 				base = Fs.join([apk.work, "base.apk"])
 				aligned = Fs.join([apk.work, "aligned.apk"])
 				signed = Fs.join([apk.work, "signed.apk"])
@@ -505,7 +526,7 @@ Android := [].{
 					None => []
 				}
 				# The app's module is stored, not compressed: read at each start.
-				_ = Hosts.run!(Cmd.new(tool("aapt2")).args(["link", "-0", ".wasm", "-o", base, "-I", kit.android_jar, "--manifest", manifest].concat(assets)), "aapt2 link")?
+				_ = Hosts.run!(Cmd.new(tool("aapt2")).args(["link", "-0", ".wasm", "-o", base, "-I", kit.android_jar, "--manifest", manifest].concat(assets).concat(resources)), "aapt2 link")?
 				_ = Hosts.run!(Cmd.new("zip").args(["-q", "-D", base].concat(names)).cwd(stage), "zip (the dexes)")?
 				# Stored, not compressed: Android maps it from the APK (extractNativeLibs="false").
 				_ = Hosts.run!(Cmd.new("zip").args(["-q", "-D", "-0", base, lib]).cwd(stage), "zip (the library)")?
@@ -573,7 +594,7 @@ Android := [].{
 	# ---- What is built ----
 
 	## The app's APK at `out`, with work files in `work`: what signed it, and its SHA-1.
-	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, updates : Str, styled : Bool } => Try({ key : Str, sha1 : Str }, [Failed(Str)])
+	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, icon : Str, updates : Str, styled : Bool } => Try({ key : Str, sha1 : Str }, [Failed(Str)])
 	apk! = |asked, given| {
 		kit = Android.kit!(given.rocx, given.styled)?
 		bin = Android.ndk!(given.rocx)?
@@ -600,7 +621,7 @@ Android := [].{
 			kit,
 			{ dir: asked.dir, work: given.work },
 			|key| {
-				Android.package!(kit, { named: given.named, updates: given.updates, dev: Bool.False, work: given.work, host, dexes, assets: Some(assets), key, out: given.out })?
+				Android.package!(kit, { named: given.named, icon: given.icon, updates: given.updates, dev: Bool.False, work: given.work, host, dexes, assets: Some(assets), key, out: given.out })?
 				Ok({ key: key.named, sha1: Android.sha1!(kit, key) })
 			},
 		)?
@@ -712,7 +733,7 @@ Android := [].{
 		verifier = Android.verifier!(kit, rust)?
 		client = { id: "dev.rocx.devclient", label: "rocx dev", version: "0.1", origin: "", handoff: "/auth/app", google: "" }
 		key = { path: Android.debug_key!(kit)?, password: "android", alias: "androiddebugkey", named: "" }
-		Android.package!(kit, { named: client, updates: "", dev: Bool.True, work: Fs.dirname(out), host, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, key, out })
+		Android.package!(kit, { named: client, icon: "", updates: "", dev: Bool.True, work: Fs.dirname(out), host, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, key, out })
 	}
 
 	## The app's phone halves for the dev client (D-141): its Kotlin and their list

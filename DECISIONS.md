@@ -18887,7 +18887,7 @@ For the key:
 **Decision.** 2 and 2.
 
 ```properties
-version=1.2.0        # mobile.properties; 1.0.0 without it
+version=1.2.0        # mobile.properties; 0.1 without it
 ```
 
 ```sh
@@ -18988,3 +18988,35 @@ nightly-2026-12-26-fe36e5c`: every repro says what it said on the last pin, but 
 now, and five of them differ on that nightly, as the table in test/compiler-bugs/README.md has them. The two that
 show only with a compiler built as wasm pass on the new one. The Linux compilers ran a program in containers. The site's dev rebuild takes as long
 as on the last pin (1.0 s, both measured in turns).
+
+## D-276 An app's icon on phones is one square PNG
+
+**Status.** Current (2026-12-27).
+
+**Context.** An APK had no icon, so Android showed its own robot. Android wants an adaptive icon: two layers,
+each larger than what shows, which the launcher cuts to a circle or another shape and moves a little. The
+stores want a square PNG besides, 512 pixels for Google's and 1024 for Apple's.
+
+**Options.**
+
+1. An SVG, and a background colour beside it. Drawing one needs an SVG renderer with fonts in the build, or a
+   conversion to Android's vector format, which has no text.
+2. The two layers, as the app's own files in `android/`.
+3. One square PNG, filled to its edges, as Apple takes it.
+
+**Decision.** 3.
+
+```properties
+icon=icon.png        # mobile.properties, beside main.roc
+```
+
+- **The build makes the adaptive icon of it**: the picture fills what a launcher shows, and the same picture,
+  bigger, lies under it, so an edge that shows as the launcher moves the layers has the picture's own colour.
+  What matters in the picture belongs in its middle two thirds: a circle cuts the corners.
+- **It is checked before anything is built**: a PNG, square, 512 pixels at least.
+- **An app without one is as it was**, and an iOS build passes over it so far.
+- **It is in the APK**, so a new icon takes a new APK, not an update over the air.
+
+**Reversible.** Yes.
+
+**Tested.** The build with the phones' stand-ins; Rack's on the Android 16 emulator's launcher.

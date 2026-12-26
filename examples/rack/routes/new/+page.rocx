@@ -25,7 +25,8 @@ view! = |_| {
 		set_known!(Rack.remember(known!(), players))
 		set_table!(Playing(Rack.start(players, language, Time.now_millis!())))
 		set_started!(Bool.True)
-		Router.navigate!(Paths.root)
+		# In this page's place: Back from the game doesn't come to a form that can't start another.
+		Router.navigate_with!(Paths.root, { replace: Bool.True })
 	}
 	forget! = |name| set_known!(known!().drop_if(|each| each == name))
 	<main class="setup">

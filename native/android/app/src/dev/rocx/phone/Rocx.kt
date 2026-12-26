@@ -153,11 +153,14 @@ object Rocx {
     }
 
     /** `Browser.call!("focus", …)`'s phone half: the first of these views there is takes the focus,
-     * a field's keyboard up. */
+     * a field's keyboard up. A button can take it in touch mode only for this: one that always could
+     * would spend its next tap on taking the focus, and wouldn't be clicked. */
     @JvmStatic fun focus(ids: LongArray): Boolean {
         val view = ids.asList().mapNotNull { applier?.view(it) }.firstOrNull() ?: return false
+        val inTouchMode = view.isFocusableInTouchMode
         view.isFocusableInTouchMode = true
         view.requestFocus()
+        view.isFocusableInTouchMode = inTouchMode
         if (view is android.widget.EditText) {
             val keyboard = view.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             keyboard.showSoftInput(view, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)

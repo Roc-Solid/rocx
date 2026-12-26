@@ -1,0 +1,61 @@
+import pf.Html
+import pf.Solid exposing [use_context!]
+import intl.Language
+import ../I18n
+
+## The language Rack is in, as its flag; a tap changes to the other one of the two, in place, and
+## keeps the pick (packages/intl's `Language.choose!`). A flag says a country, not a language, so the
+## button is named in words for a screen reader, and as its tooltip. Drawn, not an emoji: Windows'
+## browsers show those as letters.
+Flag := [].{
+	view! : {} => Html
+	view! = |_| {
+		{ intl!, choose!, .. } = use_context!(Language.language_context)
+		<button type="button" class="flag" title={intl!().t("language.switch", [])} aria-label={intl!().t("language.switch", [])} on:click={|| choose!(I18n.other(intl!()))}>
+			<span class="cloth">
+				{match I18n.tiles(intl!()) {
+					English =>
+						<svg viewBox="0 0 45 30" width="30" height="20" aria-hidden="true">
+							<rect width="45" height="30" fill="#012169" />
+							<path d="M-3 -2L48 32M48 -2L-3 32" stroke="#ffffff" stroke-width="6" fill="none" />
+							<path d="M-3 -2L48 32M48 -2L-3 32" stroke="#c8102e" stroke-width="2.4" fill="none" />
+							<path d="M22.5 0V30M0 15H45" stroke="#ffffff" stroke-width="10" fill="none" />
+							<path d="M22.5 0V30M0 15H45" stroke="#c8102e" stroke-width="6" fill="none" />
+						</svg>
+					Polish =>
+						<svg viewBox="0 0 45 30" width="30" height="20" aria-hidden="true">
+							<rect width="45" height="30" fill="#ffffff" />
+							<rect y="15" width="45" height="15" fill="#dc143c" />
+						</svg>
+				}}
+			</span>
+		</button>
+	}
+
+	<style>
+		.flag {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 2.75rem;
+			height: 2.5rem;
+			padding: 0;
+			border: 0;
+			border-radius: 0.5rem;
+			background: transparent;
+			cursor: pointer;
+		}
+
+		.flag:focus-visible {
+			outline: 3px solid var(--focus);
+			outline-offset: 2px;
+		}
+
+		.cloth {
+			display: flex;
+			overflow: hidden;
+			border: 1px solid var(--wood-edge);
+			border-radius: 0.25rem;
+		}
+	</style>
+}

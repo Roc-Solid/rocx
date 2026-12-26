@@ -4,8 +4,8 @@ Rack keeps the score of a crossword board game played with letter tiles, the job
 score sheet do beside the board. Each move is laid on Rack's own board as it is on the table, and
 Rack scores it:
 
-- **In Polish or English**, the device's language at first, or the one picked in the header (kept
-  on the device).
+- **In Polish or English**, the device's language at first, or the one picked with the flag in the header
+  (it shows the language Rack is in; a tap changes to the other, kept on the device).
 - **A start screen** when no game is in progress: a new game, the games played (how many, and the
   last one's result). With a game in progress, Rack opens on its board. On a phone it also says which
   version runs, and offers a newer one that came over the air; the board never does, as starting the
@@ -51,7 +51,9 @@ Rack scores it:
   as the window's height lets it be (42rem at most), and the rest in a column beside it: the move's panel, the
   scores, the letters not seen and the moves (their box reaching down to the board's foot). A game
   played has its sheet beside the board and its rounds under the two, across the page, so each
-  player's column has room. On a phone the page is one column, the board under the panel, and a game
+  player's column has room. On a phone the page is one column: the scores, one
+  row with whose move it is and what the word scores, the board nearly as wide as the screen, then what to
+  do and the buttons, so the board stays in sight above the keyboard; the header has the R alone. A game
   played's rounds scroll sideways in their own box when they are wider than the screen.
 
 Everything is kept on the device. Rack is the first example with no server: on the web it is a
@@ -113,8 +115,8 @@ bin/rocx build examples/rack --android --updates ""   # examples/rack/rack.apk
 bin/rocx build examples/rack --ios                    # examples/rack/Rack.app (the simulator's)
 ```
 
-`mobile.properties` says what Rack is on both: its id, its name, its version, where its updates over the air
-are, and `origin=none`, which gives the
+`mobile.properties` says what Rack is on both: its id, its name, its version, its icon (`icon.png`),
+where its updates over the air are, and `origin=none`, which gives the
 app no address (D-160): its pages are drawn from the app, its stylesheet is
 compiled into it, its data is kept in the app's `SharedPreferences` (Android) or `NSUserDefaults`
 (iOS), and a request it might make fails at once, with no network. `--updates ""` builds an Android app that
@@ -133,13 +135,13 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 | `History.roc` | The games played, a list kept on the device (`Storage.list`): each kept by itself, and those an earlier Rack kept as one value moved to it. |
 | `I18n.roc` | Rack's two languages (packages/intl): every word in English and in Polish (with Polish's three plurals), a new game's tiles, a problem in words. |
 | `main.roc` | The program: no database, two plugins, `BrowserStorage.plugin()` and `Updater.plugin()`, the browser's halves of packages/device. |
-| `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles, the two places, the language and its picker (intl's `Language.device_store!`, given as its context: English as rendered, then the one picked before or the device's; the places and the picker shown once it has settled), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |
+| `routes/+layout.rocx` | The document around every page: the tab's icon (the R tile, an SVG in the page, so it shows under any base), the name as tiles (`components/Name.rocx`), the two places, the language and its flag (`components/Flag.rocx`) (intl's `Language.device_store!`, given as its context: English as rendered, then the one picked before or the device's; the places and the flag shown once it has settled), the colours, the width a board's page takes on a desktop (`--wide`; the header spans it too), the styles (a link outside `<NoHydration>`). |
 | `routes/+page.rocx` | The start: the game in progress, a signal kept on the device (`Storage.signal!`), and how many games were played and the last (`History.summary!`), a placeholder until they are read (`Storage.loaded!`), then the game's board, or the start screen. |
 | `routes/new/+page.rocx` | A new game: the players played with (kept on the device) and the form; with a game in progress, the way back to it instead. |
-| `components/Intro.rocx` | The start screen: a new game, the games played, the last game's result (the name is the header's), and on a phone the version and the offer of a newer one. |
+| `components/Intro.rocx` | The start screen: on a phone the name in big tiles; a new game, the games played, the last game's result (the name is the header's), and on a phone the version and the offer of a newer one. |
 | `components/NewGame.rocx` | The new game's form, in two parts: who plays, and whose tiles. |
 | `components/Grid.rocx` | The board: its squares, what each shows and is named, and the arrow keys. Played on or replayed. |
-| `components/Board.rocx` | The game in progress: the move's panel first (whose move, what to do, what the word scores, the buttons), then the scores (in the first round, who plays next), the board, the word being typed onto it and what it scores, the moves (each one changed in place), the letters not seen yet, the end. On a desktop, the board on the left and the rest beside it (a CSS grid's areas, the markup in the same order). |
+| `components/Board.rocx` | The game in progress: the scores (in the first round, who plays next), whose move it is and what the word scores, the board, the word being typed onto it, what to do and the buttons, the moves (each one changed in place), the letters not seen yet, the end. On a desktop, the board on the left and the rest beside it (a CSS grid's areas, the markup in the same order). |
 | `stories/Intros.rocx` | The start screen as the app shows it and a plainer draft, for the dev build's catalog; one will be picked and the file removed. |
 | `stories/Bonuses.rocx` | Three drafts of the bonus squares in the moves, for the dev build's catalog; one will be picked and the file removed. |
 | `components/Spelled.rocx` | A word a move made, as small tiles with each letter's points, and its score: in the moves and the games played's rounds. |

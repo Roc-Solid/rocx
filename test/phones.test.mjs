@@ -102,6 +102,36 @@ test("rocx build --android: the app's settings, its Kotlin, Google's sheet, --tr
 	const lost = build(["--android", "--opt", "dev", "--host-only", "--out", out], { ...key, ROCX_ANDROID_KEYSTORE_PASSWORD: "" });
 	assert.match(lost.stderr, /ROCX_ANDROID_KEYSTORE has no password/);
 
+	// Its icon (D-276): the picture and what cuts it to the launcher's shape, linked in; one
+	// a store would refuse stops the build before anything is built.
+	const png = (width, height) => {
+		const bytes = Buffer.alloc(64);
+		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]).copy(bytes);
+		bytes.writeUInt32BE(width, 16);
+		bytes.writeUInt32BE(height, 20);
+		return bytes;
+	};
+	assert.doesNotMatch(files["AndroidManifest.xml"], /android:icon/);
+	const settings = readFileSync(join(s.app, "mobile.properties"), "utf8");
+	s.put("Acme App/mobile.properties", `${settings}icon=icon.png\n`);
+	writeFileSync(join(s.app, "icon.png"), png(1024, 1024));
+	const pictured = build(["--android", "--opt", "dev", "--host-only", "--out", out]);
+	assert.equal(pictured.status, 0, pictured.said);
+	assert.match(s.unzip(out)["AndroidManifest.xml"], /android:icon="@mipmap\/launcher"/);
+	const res = join(s.app, "build/apk/res");
+	assert.deepEqual(readFileSync(join(res, "mipmap-xxxhdpi/picture.png")), png(1024, 1024));
+	assert.match(readFileSync(join(res, "mipmap-anydpi/launcher.xml"), "utf8"), /<adaptive-icon /);
+	assert.ok(pictured.named("aapt2").find((each) => each.args[0] === "link").args.includes(`${res}.zip`));
+	for (const [bytes, why] of [[png(1024, 512), /a square of 512 pixels at least .*not 1024×512/], [png(192, 192), /not 192×192/], ["<svg/>", /an icon is a PNG/], [null, /no such file/]]) {
+		if (bytes === null) rmSync(join(s.app, "icon.png"));
+		else writeFileSync(join(s.app, "icon.png"), bytes);
+		const refused = build(["--android", "--opt", "dev", "--host-only", "--out", out]);
+		assert.equal(refused.status, 1);
+		assert.match(refused.stderr, why);
+		assert.equal(refused.named("cargo").length, 0, "nothing is built first");
+	}
+	s.put("Acme App/mobile.properties", settings);
+
 	const shrunk = build(["--android", "--opt", "dev", "--host-only", "--shrink", "--google", "", "--handoff", "", "--no-server", "--out", out]);
 	assert.equal(shrunk.status, 0, shrunk.said);
 	const less = s.unzip(out);

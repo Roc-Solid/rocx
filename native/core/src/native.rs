@@ -1366,12 +1366,12 @@ impl<'a> Projection<'a> {
     }
 
     /// A field's attributes the phone's field follows (D-139): `maxlength`, `readonly`, `required`,
-    /// `autofocus`, `inputmode`, `enterkeyhint`, `min`, `max`, `autocomplete`, and the message a form
-    /// that wasn't sent left beside it (`invalid`).
+    /// `autofocus`, `inputmode`, `enterkeyhint`, `min`, `max`, `autocomplete`, `autocapitalize`, and the
+    /// message a form that wasn't sent left beside it (`invalid`).
     fn field_props(&self, node: NodeId, view: &mut View) {
         for name in [
             "maxlength", "readonly", "required", "autofocus", "inputmode", "enterkeyhint", "min",
-            "max", "autocomplete", "multiple",
+            "max", "autocomplete", "autocapitalize", "multiple",
         ] {
             if let Some(value) = self.dom.attr(node, name) {
                 view.props.insert(

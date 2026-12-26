@@ -229,14 +229,15 @@ view! = |_|
 				<code>store!</code>'s does, and only a pick, so an app nobody picked a language in follows the
 				device's. <code>remembered!</code> and <code>remember!</code> say where it is kept, usually
 				<a href={Paths.ecosystem_device}>packages/device</a>'s
-				<code>Local</code>. <code>settled!()</code> is false until the store has settled: what would show in
+				<code>Storage</code>. <code>settled!()</code> is false until the store has settled: what would show in
 				the default and then switch waits for it. <a href={Paths.examples_rack}>examples/rack</a>'s layout
-				shows its places and picker only then:
+				shows its places and its flag, which calls <code>choose!</code> with the other of its two
+				languages, only then:
 			</p>
 			<Code title={"${Sources.intl_no_server.file}, in part"} source={Sources.intl_no_server.rocx} numbers={Bool.False} />
 			<p>
 				In a browser on a device in Polish, Rack's static HTML shows its name alone; once the page has
-				hydrated, its places, its picker and the page show together, in Polish, and no English word flashed
+				hydrated, its places, its flag and the page show together, in Polish, and no English word flashed
 				by. A phone runs <code>on_settled!</code> as it mounts a page, so the first page it draws is already
 				in the settled language. Android and iOS answer with the system's languages, and packages/device
 				keeps a pick in the app's own storage there.

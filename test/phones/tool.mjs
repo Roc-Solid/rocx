@@ -73,6 +73,7 @@ else if (name === "adb") {
 	} else if (args.includes("start") && process.env.PHONES_START) console.log(process.env.PHONES_START);
 } else if (name === "aapt2" && args[0] === "dump") console.log("dev.rocx.example.acmeapp");
 else if (name === "plutil" && args[0] === "-extract") console.log("dev.rocx.example.acmeapp");
+else if (name === "aapt2" && args[0] === "compile") zip(after("--dir"), after("-o"), ".");
 else if (name === "aapt2") {
 	zip(dirname(after("--manifest")), after("-o"), "AndroidManifest.xml");
 	if (args.includes("-A")) zip(dirname(after("-A")), after("-o"), basename(after("-A")));

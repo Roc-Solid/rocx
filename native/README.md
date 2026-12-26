@@ -199,6 +199,7 @@ builds are told, `name=value` lines, committed with the app:
 id=dev.acme.app
 label=Acme
 version=1.2.0
+icon=icon.png
 origin=https://app.acme.example
 updates=/updates
 google=/auth/google
@@ -207,8 +208,10 @@ google=/auth/google
 `id` is its application id (Android; the package Google's Android OAuth client and a store know it by)
 and its bundle id (iOS), `dev.rocx.example.<the folder>` without one: letters and digits alone suit both, as
 Android takes no `-` and Apple no `_`. `label` is its name on the phone. `version` is the
-one people read, one to three numbers with dots (`1.0.0` without it); the number Android compares two APKs by is
-the build's own, the minutes since 1970. `origin` is its server, or `none`;
+one people read, one to three numbers with dots (`0.1` without it); the number Android compares two APKs by is
+the build's own, the minutes since 1970. `icon` (D-276, Android's alone so far) is
+a square PNG, 512 pixels at least (1024 suits both stores), filled to its edges, with what matters in its middle
+two thirds: the launcher cuts it to its own shape. `origin` is its server, or `none`;
 without one, `rocx dev`'s on this machine, which a phone away from it can't reach. `updates` (below, Updates
 over the air) and `google` (below, Google's account sheet) are Android's alone so far. `--id`, `--label`,
 `--origin`, `--no-server`, `--updates` and `--google` say otherwise for one build. A name that is none of these stops
@@ -718,8 +721,9 @@ custom elements is the app's own Kotlin, its "phone halves".
   field focused, a file input's picker), interactive content inside them (a link, a button) its own.
 - **Fields**: text, email, url, search, tel, number and password are EditTexts with their keyboards
   (`inputmode` too), `placeholder`, `maxlength`, `readonly`, `disabled`, `autofocus`,
-  `enterkeyhint`, autofill hints from `autocomplete`; a value the app sets keeps the cursor where it
-  was; `input` as typed, `change` when the focus leaves it changed, `focus` and `blur` (`:focus` in
+  `enterkeyhint`, autofill hints from `autocomplete` (`off`: a keyboard without suggestions, as Chrome's),
+  `autocapitalize`; a value the app sets keeps the cursor where it was, and writes only what differs, so a
+  letter typed meanwhile isn't lost; `input` as typed, `change` when the focus leaves it changed, `focus` and `blur` (`:focus` in
   CSS); the focused field is scrolled above the keyboard. A `<textarea>` is its `rows` tall unless CSS
   says. `date`, `time`, `datetime-local` and `month` open the system's date and time pickers, write
   HTML's formats (`2026-11-28T17:45`) and show the phone's locale's. A `<select>` shows its chosen
@@ -1258,7 +1262,7 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    (D-150) skips the tab for Google on Android 14 and later; below 14, the tab (androidx's Play
    services path for older phones would need its libraries: not done).
 7. **An APK for a store, and the dev mode's next steps.** `rocx build --android` (D-265) builds an APK
-   for arm64, with no icon; Google's store takes an AAB. The dev mode
+   for arm64; Google's store takes an AAB. The dev mode
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK
    copied again when the dev client is rebuilt while rocx dev runs (it is copied at start).
@@ -1274,10 +1278,10 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    costs a few ms a frame).
 9. **Typing.** Once, `adb shell input text` typed while the keyboard was still starting gave a
    doubled first letter ("hhello"); with the keyboard up it never did. Whether that is adb and
-   Gboard or the applier isn't settled (a plain `EditText` app would tell).
+   Gboard or the applier isn't settled (a plain `EditText` app would tell). Letters lost in a field whose
+   app writes each one again (Rack's capitals) were the applier's, which set the whole text (fixed 2026-12-27).
 10. **Release.** An app's own key since D-272 (its SHA-1 goes to the Android OAuth client too). Not yet: an
-    AAB, other ABIs (`x86_64` emulators), a
-    launcher icon. `--shrink` makes the release's one small dex.
+    AAB, other ABIs (`x86_64` emulators), the icon on iOS. `--shrink` makes the release's one small dex.
 11. **iOS**: a shell in Rust and objc2 over the same `native/core` runs the four examples in the
     simulator since D-158 (`native/ios`, the Mac's arm64 Roc relabelled for it), over HTTPS too
     since D-165. Still to do: a fork target, signing and a device, `rocx build/dev --ios`, and the
