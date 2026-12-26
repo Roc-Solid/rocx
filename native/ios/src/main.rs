@@ -41,6 +41,6 @@ fn main() {
 fn main() {
     // Built for the Mac with the rest of native/'s workspace: nothing to run here.
     let _ = rocx_native::FINGERPRINT;
-    eprintln!("rocx-ios runs on iOS: build it with native/ios/build.sh (aarch64-apple-ios-sim)");
+    eprintln!("rocx-ios runs on iOS: build it with rocx build --ios (aarch64-apple-ios-sim)");
     std::process::exit(2);
 }

@@ -30,6 +30,10 @@ site/dist/
 # An example's deploy build (`rocx build`: dist/, and `--image`'s .tar)
 examples/*/dist/
 examples/*/*.tar
+# And a phone's app of it (`rocx build --android`, `--ios`)
+*.apk
+examples/*/*.app/
+native/phone-hello/*.app/
 web/platform/targets/
 web/test/build/
 # The measuring scripts' output (benchmarks/measure: download.json, render.json, shots)
@@ -66,7 +70,7 @@ bin/
 *.db-wal
 web/test/nav/Generated/
 
-# The native host's builds (D-063's spike): cargo's, and an app's APK and what it is made from
+# The native host's builds (D-063's spike): cargo's, and the APKs' shared parts and the dev client
 native/target/
 engine/target/
 native/android/build/
@@ -77,8 +81,6 @@ editors/build/
 # A release of rocx, made here (just release-hosts, release-pack): hosts, compilers, archives
 release/out/
 
-# The iOS shell's builds (native/ios/build.sh)
-native/ios/build/
 # What `rocx site prepare` puts beside the docs' playground's scripts (rocx-cli/Playground.roc).
 site/static/playground-files/compiler.wasm
 site/static/playground-files/engine.js

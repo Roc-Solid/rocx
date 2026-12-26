@@ -7,5 +7,6 @@ text a button posts to `POST /api/echo`, the typed answer shown.
 
 ```sh
 bin/rocx dev native/phone-hello    # the browser's, at http://localhost:8080
-native/android/build.sh native/phone-hello    # the phone's APK (native/README.md)
+bin/rocx build native/phone-hello --android    # the phone's APK (native/README.md)
+bin/rocx run native/phone-hello                # installed and opened, on an emulator or a phone on USB
 ```

@@ -10,7 +10,7 @@
 //!   settings, a simulator's `xcrun simctl keychain … add-root-cert` too.
 //! - **Linux** (the tests): the system's roots (`/etc/ssl`).
 //!
-//! An app may trust certificate authorities of its own beside the phone's (`trust`: build.sh's
+//! An app may trust certificate authorities of its own beside the phone's (`trust`: rocx build's
 //! `--trust ca.pem`), as Android's network security config lets an app: a test server's, or a
 //! company's own. A certificate neither trusts is refused, and the request fails, saying why in
 //! plain words (`said`); nothing is sent to that server. There is no way to accept one anyway.

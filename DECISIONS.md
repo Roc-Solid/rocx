@@ -6715,7 +6715,8 @@ to `Err(Answer(…))`.
 
 ## D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps
 
-**Status.** Changed by D-172 (2026-11-30: the words from before it are refused).
+**Status.** Changed by D-172 (2026-11-30: the words from before it are refused) and D-265
+(2026-12-26: `--android` and `--ios` build a phone's app).
 
 The maintainer's two calls: `rocx build` builds to deploy (dist/, or an image or a static copy by
 its flags), and the look with a mark and a time for each step.
@@ -9967,7 +9968,7 @@ empty square, nor of any button that shows an icon or a symbol (a ×, an arrow),
   stays flat (D-155): a label alone makes no view of it.
 - **Android:** `"label"` sets the view's `contentDescription` (none for an empty one).
 - **iOS:** `"label"` sets its `accessibilityLabel` and makes it an accessibility element.
-- **The iOS steps** (`native/ios/run.sh`'s `tap:<text>`) find a view by what VoiceOver says of it
+- **The iOS steps** (the shell's `--steps`: `tap:<text>`) find a view by what VoiceOver says of it
   when it shows no text, so a test can tap `G8, empty`.
 
 **Tests:** rocx-native's suite (82); Rack on Android's emulator (uiautomator lists each square's
@@ -18416,3 +18417,70 @@ many and one in another's place look the same from there, and the ranges' commen
 **Tests.** `web/test/platform.test.mjs`, in both browsers: each text of a page split in three,
 hydrated strictly with nothing patched; a mismatch in an `<svg>`, in a `<button>`, straight in
 `<body>`, in a `<p>` the parser closed, and in `<head>`, each with what stays the server's.
+
+## D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts
+
+**Status.** Current (2026-12-26).
+
+**Context.** An app's APK and its bundle for the iOS simulator were made by `native/android/build.sh`
+(476 lines of bash) and `native/ios/build.sh` (142), and `rocx dev --android` ran the first for the
+dev client and an app's Kotlin. They looked for the NDK, Rust and Roc in ways of their own, beside
+rocx's; put an app's builds in the repository's `native/`, not in the app; and `rocx help` said
+nothing of them. The maintainer asked for them to move into rocx, and then for running an app on a
+phone to: that was adb's and simctl's commands by hand, and in `native/ios/run.sh` and
+`test/conformance/android.sh`.
+
+**Options.**
+
+1. A command for each phone (`rocx android`, `rocx ios`): a second way to build an app.
+2. `rocx build --target android`: `--target` names a machine the server runs on, and a phone's app has
+   options a server doesn't (its id, its server's address).
+3. Modes of `rocx build`, beside `--image` and `--static`.
+
+For running: `rocx build --android --run`, which builds each time, or a command of its own.
+
+**Decision.** 3, and `rocx run`: what is built is run again at another page, or on another device,
+with no build.
+
+```sh
+rocx build --android --origin https://app.acme.example    # <name>.apk
+rocx build --ios --no-server                              # <Name>.app, for the simulator
+rocx run                                                  # the one here, installed and opened
+rocx run Acme.app --device "iPhone 17" --path /login
+```
+
+- **The scripts' options are the same**, but for these. `--out` says where the app goes: by default
+  into its directory, as `--image`'s file does, with the work in `build/apk` and `build/ios`. The iOS
+  shell is Rust's release build unless `--opt dev`, as Android's always was (the script had a
+  `--release`). Without `--origin`, iOS's server is `rocx dev`'s port, 8080 (it was 8730).
+- **`Android.roc`, `Ios.roc` and `Native.roc`** (what both use) build; `Phone.roc` is the command.
+  `rocx dev --android` calls `Android.dev_client!` and `Android.dev_halves!`, which were
+  `--dev-client` and `--halves`: nobody else ran them, so they aren't options.
+- **What was wrong in the scripts**: a label with `&` or `"` made a manifest that doesn't parse; a
+  missing SDK, Java or kotlinc failed in the middle, in the shell's words (now before anything is
+  built, saying what to set); two builds at once could make a Kotlin part in one folder; a failed
+  build could leave half an app where the last one was; `rocx dev` and the script could each pick
+  another NDK; and the steps for the Mac needed a system's Rust.
+- **`rocx run` (`Run.roc`)** installs and opens what is built, on the only device running or the one
+  `--device` names, and says how to read its log. The app's id is read from the APK or the bundle, so
+  no option is said twice. It starts neither an emulator nor a server. Over an app signed with
+  another key it stops and says how to uninstall, which deletes the app's data (`rocx dev` still
+  replaces its dev client so, which keeps none). `--` passes words to the app's start: the
+  iOS shell's `--steps` (taps, typing), say.
+- **The builds need a clone.** An installed rocx has no `native/`, and says so. `rocx run` needs none.
+
+**Costs.** The tools are the same ones (cargo, kotlinc, d8, aapt2, zip, codesign), run by rocx.
+`native/ios/run.sh`, `test/conformance/android.sh` and `ios-steps.sh`, which tapped and took
+screenshots for our checks, are gone: no suite ran them, `benchmarks/measure/shots.mjs` opens its
+pages by `rocx run`, and adb or the iOS shell's `--steps` tap. `rocx dev --ios` isn't built (TODO.md).
+
+**Reversible.** Yes: the scripts are in git before this entry.
+
+**Tested.** `test/phones.test.mjs` runs both builds, `rocx run` and `rocx dev --android` with
+stand-ins for the SDK, the NDK, Java, Kotlin, Xcode and cargo, the app's Roc compiled for real. With the same
+stand-ins, the scripts and rocx asked each tool for the same things, but for the names of files in
+between, and the APKs held the same files. On Android also for real (SDK 36, NDK 30, Kotlin 2.5, an
+Android 16 emulator): apps with a server and without one, `rocx run`'s `--path` and its refusal over
+another key, and `rocx dev --android`'s edit, mistake and fix on the phone; an app with Kotlin of its
+own, Google's sheet and `--shrink` was built and opened, neither of the first two used. **Not yet
+tried with Xcode**, nor on a phone in the hand.

@@ -6,7 +6,7 @@
 //!   area, and the fixed layer over it.
 //! - The app starts once the stage is first laid out (its safe area known: the viewport, D-137),
 //!   pointed at its server: `--origin <url>` and `--path <path>` among the process's arguments
-//!   (`xcrun simctl launch … --origin http://127.0.0.1:8730`), else Info.plist's `RocxOrigin`.
+//!   (`rocx run --origin http://127.0.0.1:8080`), else Info.plist's `RocxOrigin`.
 //! - Other threads wake the main queue (GCD) to pump; the display's frames are a CADisplayLink's;
 //!   a tap is found where it is drawn (`tapped`), a field's typing and focus are its control
 //!   events, a hardware keyboard's keys the controller's presses.
@@ -190,7 +190,7 @@ fn sheets() {
     }
 }
 
-/// The certificate authorities the app was built to trust beside the phone's (D-165: build.sh's
+/// The certificate authorities the app was built to trust beside the phone's (D-165: rocx build's
 /// `--trust`, the bundle's `rocx/trust.pem`), handed to the host before the app starts. An
 /// authority installed on the phone (a simulator's `xcrun simctl keychain … add-root-cert`) needs
 /// none: Apple's own check trusts it.

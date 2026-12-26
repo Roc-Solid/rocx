@@ -284,9 +284,11 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   `server/host` as `server/platform/targets/<target>/libhost.a`; `web/host` as the relocatable
   object Roc links into the wasm (`web/platform/targets/wasm32/host.wasm`, by `zig wasm-ld -r`),
   once per feature set for a release; `cli/host` for rocx itself.
-- **Phones**: `native/android/build.sh` and `native/ios/build.sh` build the browser's copy as an
-  archive (`arm64musl` for Android, `arm64mac` relabelled for the simulator) and link it with the
-  native crates; `--no-server` builds an app that has none.
+- **Phones**: `rocx build --android` and `--ios` (D-265; `rocx-cli/Android.roc`, `Ios.roc`) build the
+  browser's copy as an archive (`arm64musl` for Android, `arm64mac` relabelled for the simulator),
+  link it with the native crates and package it (an APK; a bundle for the simulator); `--no-server`
+  builds an app that has none. They need a clone, for `native/`. `rocx run` (`Run.roc`) installs and
+  opens what they made, by adb or simctl.
 - **The compiler** is a fork of Roc, pinned in the Justfile and linked as `.tools/roc-active`
   (AGENTS.md, "Toolchain"; `test/compiler-bugs/`).
 
@@ -550,7 +552,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-078 A one-command install, and `rocx new` (changed by D-107 and D-226)
 - D-099 `rocx build --image`: a container image without a Dockerfile (changed by D-172)
 - D-104 A release's host has the app's database engine alone, and no debug info (changed by D-222)
-- D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps (changed by D-172)
+- D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps (changed by D-172 and D-265)
 - D-108 rocx's rules for coding agents: a block in the app's AGENTS.md, a guide in each version
 - D-111 A dev server says where to go, a log line easier to read, and the build level a flag (changed by D-113 and D-143)
 - D-115 The fork on upstream's main: `rocx-fixes-5`, and `rocx --version` names its compiler (changed by D-157 and D-179)
@@ -578,6 +580,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-255 rocx's checks say what they find as one problem type, written out in one place
 - D-258 A story's test is given its own part, and `rocx test --browser` opens each story in Chromium
 - D-262 The pin moves to the fork on upstream's main of 2026-12-24
+- D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts
 
 ### Phones
 

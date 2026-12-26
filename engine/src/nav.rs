@@ -344,7 +344,7 @@ fn origin() -> String {
     })
 }
 
-/// The address a phone app built with no server is given (D-160: `build.sh --no-server`, the
+/// The address a phone app built with no server is given (D-160: `rocx build --no-server`, the
 /// shell's `none`): `.invalid` is no host anywhere, and rocx-native answers a request to it at once,
 /// with no network.
 pub const NO_SERVER: &str = "http://no-server.invalid";

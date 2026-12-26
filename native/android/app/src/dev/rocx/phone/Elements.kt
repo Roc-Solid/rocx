@@ -14,7 +14,7 @@ import java.io.File
  * An app's phone half of one of its custom elements (D-139): what the element's script does in a
  * browser (`customElements.define` in one of the app's static scripts), for a phone, which has no page
  * scripts. The app writes it in Kotlin, in its own `android/` folder (`object ImageUpload :
- * ElementHalf("image-upload") { … }`), and `build.sh` builds it into the app's APK beside the shell
+ * ElementHalf("image-upload") { … }`), and `rocx build` builds it into the app's APK beside the shell
  * (the dev client has none). It is told of each event on its element and inside it, as the
  * script's listeners on the element are (`event`: its name, the element it happened on, and its
  * value: a file input's files, a field's text), and does what the script would with the [Element]
@@ -172,7 +172,7 @@ object Host {
 }
 
 /**
- * The app's phone halves (D-139, D-141): its APK's, which build.sh lists from its android/ folder
+ * The app's phone halves (D-139, D-141): its APK's, which rocx lists from its android/ folder
  * (`dev.rocx.apphalves.AppHalves`, in the halves' own dex since D-150, found by name: none for an
  * app without any), or the dev client's, loaded with a build rocx dev serves (`DevHalves`).
  */

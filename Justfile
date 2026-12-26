@@ -350,6 +350,8 @@ rocx-bootstrap:
         *aarch64) target=arm64musl triple=aarch64-unknown-linux-musl ;;
         *) target=x64musl triple=x86_64-unknown-linux-musl ;;
     esac
+    # The Rust `just setup` keeps in .tools, where there is none on PATH.
+    if ! command -v cargo >/dev/null; then export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH; fi
     dir="cli/platform/targets/$target"
     mkdir -p "$dir" bin
     if [[ "$target" == *musl ]]; then
@@ -556,7 +558,7 @@ lint-rust:
     has() { [ -d "$(rustc --print sysroot)/lib/rustlib/$1" ]; }
     has wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown
     say "$(cargo clippy --version)"
-    # Android's C (ring's) is compiled by the NDK's clang, as native/android/build.sh finds it.
+    # Android's C (ring's) is compiled by the NDK's clang, as rocx finds it (rocx-cli/Android.roc's `ndk!`).
     ndk="${ANDROID_NDK:-}"
     if [ -z "$ndk" ]; then
         for candidate in "$PWD"/.tools/android-ndk/libexec/android-sdk/ndk/* "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/ndk/*; do

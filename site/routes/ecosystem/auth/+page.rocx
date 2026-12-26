@@ -590,7 +590,7 @@ view! = |_|
 			<Code title="routes/auth/app/[step]/, routes/+middleware.roc, main.roc" source={"# routes/auth/app/[step]/+server.roc\nrespond! = |{ request, params, .. }| Accounts.steps.app_route!(request, params.step)\n# routes/+middleware.roc: around every request (or `.then` it into your own)\nmiddleware = Auth.back_to_app()\n# main.roc (or AUTH_APPS where the server runs)\nAuth.plugin({ providers: Accounts.providers, apps: [\"dev.acme.app:/auth/app/back\"] })"} numbers={Bool.False} />
 			<p>
 				The app's URI is <code>{"<its package>:/auth/app/back"}</code>, a custom scheme its manifest registers
-				(rocx's <code>build.sh</code> says it as it builds the APK). With no app listed, the route answers 404
+				(<code>rocx build --android</code> says it as it builds the APK). With no app listed, the route answers 404
 				and the phone opens a provider in the system's browser instead. A gate of your own that turns
 				signed-out requests away must let <code>/auth/app/transfer</code>, <code>/auth/app/start</code>,
 				<code>/auth/app/exchange</code>, <code>/auth/app/nonce</code> and <code>/auth/app/id-token</code>
@@ -677,7 +677,7 @@ view! = |_|
 			<p>
 				In Google Cloud, the web OAuth client the server has (<code>GOOGLE_CLIENT_ID</code>) is the token's
 				audience, and an <em>Android</em> OAuth client in the same project names the app's package and its
-				signing key's SHA-1 (rocx's <code>build.sh</code> prints both): Google gives a token only to that app.
+				signing key's SHA-1 (<code>rocx build --android</code> prints both): Google gives a token only to that app.
 				The Android client's id and secret are never used.
 			</p>
 			<h3 id="app-link">In production: an App Link</h3>

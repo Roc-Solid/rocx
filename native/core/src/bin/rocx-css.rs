@@ -1,5 +1,5 @@
 //! `rocx-css <stylesheet.css> <table.rcss>` (D-156): an app's stylesheet compiled for its phone at
-//! build time (`native/android/build.sh`), the table the phone reads in place of parsing it, and
+//! build time (`rocx build --android`), the table the phone reads in place of parsing it, and
 //! what a phone ignores of it, by the file each rule is in (the `/* routes/x.rocx, Component */`
 //! that `rocx generate` puts before each file's `<style>`s).
 

@@ -6,9 +6,9 @@ import java.nio.ByteBuffer
 
 /**
  * The dev client's phone halves of an app (D-141): the Kotlin in its android/ folder, which rocx dev
- * builds into a dex (`build.sh --halves`) and serves beside each build's library, loaded from memory
+ * builds into a dex (rocx-cli/Android.roc's `dev_halves!`) and serves beside each build's library, loaded from memory
  * over the client's own classes (which keep Kotlin's library whole for them). The dex lists them in
- * `dev.rocx.devhalves.DevHalves` (`elements`, `pages`), as build.sh's AppHalves.kt does for an APK.
+ * `dev.rocx.devhalves.DevHalves` (`elements`, `pages`), as rocx's AppHalves.kt does for an APK.
  */
 object DevHalves {
     /** The dex loaded last, by its name (`halves-<hash>.dex`), so a build with the same halves keeps them. */

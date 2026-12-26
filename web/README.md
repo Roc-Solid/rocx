@@ -1999,7 +1999,7 @@ with its objects relabelled), and `native/` links it with the engine:
   JNI call, and sends the views' events back. `native/android-dev` is the dev client, which loads
   the app's library at run time (`rocx dev --android`).
 - `native/ios`: iOS's shell, in Rust and objc2: the same view ops applied to UIKit views, text by
-  CoreText, frames by the display link (`native/ios/build.sh`, `run.sh`; the simulator only).
+  CoreText, frames by the display link (`rocx build --ios`, `rocx run`; the simulator only).
 - `native/mac`: runs an app as a phone would, on the Mac, with a recording renderer in place of
   the phone's views, printing the screen after each step. The conformance suite drives it.
 

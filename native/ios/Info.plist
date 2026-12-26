@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The app's Info.plist (native/ios/build.sh fills in the @...@ names): one scene, whose delegate
+<!-- The app's Info.plist (rocx-cli/Ios.roc fills in the @...@ names): one scene, whose delegate
      is the shell's (RocxSceneDelegate, defined in Rust by objc2: classes.rs); the server it asks
      (RocxOrigin, unless the launch says --origin). -->
 <plist version="1.0">

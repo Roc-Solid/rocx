@@ -1,0 +1,232 @@
+// `rocx build --android`, `rocx build --ios` and `rocx dev --android` (D-265), with stand-ins for the Android SDK, the NDK,
+// Java, Kotlin, Xcode and cargo (test/phones/): what each tool is asked, and what the APK and the
+// bundle hold. The app's code is generated and its Roc compiled for the phones for real. It says
+// nothing of the real tools taking what they are given: that is a build with them (native/README.md).
+// Needs the toolchain (`just setup`), zip and unzip.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { buildHost, buildWebHost, roc, rocxBinary } from "./repo.mjs";
+import { stand } from "./phones/stand.mjs";
+
+const has = (command, flag) => spawnSync(command, [flag], { stdio: "ignore" }).error === undefined;
+let compiler = null;
+try {
+	compiler = roc();
+} catch {}
+const skip = (!compiler && "no roc (run `just setup`, or set ROC)") || (!(has("zip", "-v") && has("unzip", "-v")) && "no zip or unzip");
+const mac = process.platform === "darwin" && process.arch === "arm64";
+
+let s;
+let rocx;
+before(() => {
+	if (skip) return;
+	rocx = rocxBinary();
+	s = stand();
+});
+after(() => s?.remove());
+
+const build = (args, env) => s.run(rocx, ["build", s.app, ...args], env);
+
+test("rocx build --android: an APK of the app, its Kotlin's parts made once", { skip, timeout: 10 * 60 * 1000 }, () => {
+	const built = build(["--android", "--opt", "dev", "--label", "Tom & Jo"]);
+	assert.equal(built.status, 0, built.said);
+	const apk = join(s.app, "Acme App.apk");
+	const files = s.unzip(apk);
+	const styles = Object.keys(files).filter((name) => /^assets\/rocx\/styles-\w+\.css\.rcss$/.test(name));
+	assert.equal(styles.length, 1, Object.keys(files).join(" "));
+	assert.deepEqual(Object.keys(files).filter((name) => !styles.includes(name)).sort(), ["AndroidManifest.xml", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/libapp.so"]);
+	assert.deepEqual([files["classes.dex"], files["classes2.dex"], files["classes3.dex"]], ["dex of shell.jar", "dex of verifier.jar", "dex of kotlin-stdlib.jar"]);
+	const manifest = files["AndroidManifest.xml"];
+	assert.match(manifest, /package="dev\.rocx\.example\.acmeapp"/);
+	assert.match(manifest, /android:label="Tom &amp; Jo"/);
+	assert.match(manifest, /rocx\.origin" android:value="http:\/\/10\.0\.2\.2:8080"/);
+	assert.match(manifest, /rocx\.handoff" android:value="\/auth\/app"/);
+	assert.doesNotMatch(manifest.replace(/<!--[\s\S]*?-->/g, ""), /@[A-Z_]+@|rocx-dev/);
+	assert.match(built.stderr, /rocx run 'Acme App\/Acme App\.apk'/);
+	assert.match(built.stderr, /SHA-1 AA:BB:CC/);
+	assert.match(built.stderr, /! phone: routes\/\+page\.rocx: float: ignored/);
+	if (mac) assert.match(built.stderr, /! phone: <canvas>: not on the phones yet: ignored/);
+	const [host] = built.named("cargo").filter((each) => each.args.includes("rocx-android"));
+	assert.equal(host.env.CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER, s.at("ndk/toolchains/llvm/prebuilt/this/bin/aarch64-linux-android29-clang"));
+	// The newest build-tools, by their version, not by their text.
+	assert.ok(built.named("java").every((each) => !each.args.join(" ").includes("build-tools/9.0.0")));
+	assert.equal(existsSync(s.at("home/.android/debug.keystore")), true);
+
+	const again = build(["--android", "--opt", "dev", "--host-only"]);
+	assert.equal(again.status, 0, again.said);
+	assert.deepEqual([again.named("kotlinc").length, again.named("java").length, again.named("keytool").length], [0, 1, 1], "only the APK is signed again");
+	assert.doesNotMatch(again.stderr, /app modules/);
+});
+
+test("rocx build --android: the app's settings, its Kotlin, Google's sheet, --trust and --shrink", { skip, timeout: 10 * 60 * 1000 }, () => {
+	s.put("Acme App/android/app.properties", "# Acme's\nid = dev.acme.app\nlabel = Acme\ngoogle=/auth/google\n");
+	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n}\n');
+	s.put("Acme App/android/pages/Confirm.kt", "package dev.acme.app.pages\n\nobject Confirm : PageHalf() {\n}\n");
+	const out = s.at("out.apk");
+	const built = build(["--android", "--opt", "dev", "--host-only", "--origin", "https://app.acme.example", "--trust", s.at("ca.pem"), "--out", out]);
+	assert.equal(built.status, 0, built.said);
+	const files = s.unzip(out);
+	assert.match(files["AndroidManifest.xml"], /package="dev\.acme\.app"[\s\S]*label="Acme"[\s\S]*https:\/\/app\.acme\.example[\s\S]*rocx\.google" android:value="\/auth\/google"/);
+	assert.match(files["assets/rocx/trust.pem"], /BEGIN CERTIFICATE/);
+	assert.deepEqual(Object.keys(files).filter((name) => name.endsWith(".dex")).map((name) => files[name]).sort(), ["dex of apphalves.jar", "dex of google.jar", "dex of kotlin-stdlib.jar", "dex of shell.jar", "dex of verifier.jar"]);
+	const list = readFileSync(join(s.app, "build/apk/halves-gen/AppHalves.kt"), "utf8");
+	assert.match(list, /^package dev\.rocx\.apphalves\n/);
+	assert.match(list, /elements: List<ElementHalf> = listOf\(dev\.acme\.app\.Upload\)/);
+	assert.match(list, /pages: List<PageHalf> = listOf\(dev\.acme\.app\.pages\.Confirm\)/);
+	assert.match(built.stderr, /the server lists dev\.acme\.app:\/auth\/app\/back/);
+
+	const shrunk = build(["--android", "--opt", "dev", "--host-only", "--shrink", "--google", "", "--handoff", "", "--no-server", "--out", out]);
+	assert.equal(shrunk.status, 0, shrunk.said);
+	const less = s.unzip(out);
+	assert.deepEqual(Object.keys(less).filter((name) => name.endsWith(".dex")).map((name) => less[name]), ["one dex"]);
+	assert.match(less["AndroidManifest.xml"], /rocx\.origin" android:value="none"[\s\S]*rocx\.handoff" android:value=""[\s\S]*rocx\.google" android:value=""/);
+	assert.ok(!("assets/rocx/trust.pem" in less));
+	assert.doesNotMatch(shrunk.stderr, /signing in|signs in/);
+});
+
+test("rocx build --ios: a signed bundle for the simulator", { skip, timeout: 10 * 60 * 1000 }, () => {
+	const built = build(["--ios", "--opt", "dev", "--no-server", "--trust", s.at("ca.pem")]);
+	assert.equal(built.status, 0, built.said);
+	const bundle = join(s.app, "AcmeApp.app");
+	assert.deepEqual(readdirSync(bundle).sort(), ["AcmeApp", "Info.plist", "rocx"]);
+	assert.equal(spawnSync(join(bundle, "AcmeApp"), { encoding: "utf8" }).stdout, "ios\n", "the executable runs");
+	const plist = readFileSync(join(bundle, "Info.plist"), "utf8");
+	assert.match(plist, /<string>dev\.rocx\.example\.acmeapp<\/string>/);
+	assert.match(plist, /<string>Acme App<\/string>/);
+	assert.match(plist, /<string>none<\/string>/);
+	const inside = readdirSync(join(bundle, "rocx")).sort();
+	assert.match(inside.join(" "), /^styles-\w+\.css\.rcss trust\.pem$/);
+	const [shell] = built.named("cargo").filter((each) => each.args.includes("rocx-ios"));
+	assert.deepEqual(shell.args, ["build", "--target", "aarch64-apple-ios-sim", "-p", "rocx-ios"], "Rust's debug build at --opt dev");
+	assert.deepEqual(shell.env, { ROCX_APP_ARCHIVE: join(s.app, "build/ios/libapp-roc.a"), IPHONEOS_DEPLOYMENT_TARGET: "17.0", SDKROOT: "/stand/iPhoneSimulator.sdk" });
+
+	// Again over its own bundle, and never over a folder that isn't one.
+	const again = build(["--ios", "--host-only"]);
+	assert.equal(again.status, 0, again.said);
+	assert.ok(again.named("cargo").some((each) => each.args.includes("rocx-ios") && each.args.includes("--release")));
+	mkdirSync(s.at("mine"));
+	writeFileSync(s.at("mine/notes.txt"), "keep");
+	const refused = build(["--ios", "--host-only", "--out", s.at("mine")]);
+	assert.equal(refused.status, 1);
+	assert.match(refused.stderr, /isn't an app's bundle/);
+	assert.equal(readFileSync(s.at("mine/notes.txt"), "utf8"), "keep");
+});
+
+test("a phone's build that can't be made says why, and leaves the last one", { skip, timeout: 10 * 60 * 1000 }, () => {
+	const apk = join(s.app, "Acme App.apk");
+	const before = readFileSync(apk);
+	const failed = build(["--android", "--opt", "dev", "--host-only"], { PHONES_FAIL: "zipalign" });
+	assert.equal(failed.status, 1);
+	assert.match(failed.stderr, /✗ APK, signed[\s\S]*zipalign: refused by the test/);
+	assert.deepEqual(readFileSync(apk), before);
+	for (const [args, env, said] of [
+		[["--android"], { ANDROID_HOME: s.at("none") }, /no Android build-tools in .*none/],
+		[["--android"], { ANDROID_NDK: s.at("none"), ANDROID_HOME: s.at("sdk") }, /no Android NDK \(set ANDROID_NDK/],
+		[["--android"], { JAVA_HOME: s.at("none") }, /no Java in .*none/],
+		[["--android"], { KOTLINC: s.at("none") }, /no Kotlin compiler at .*none/],
+		[["--android", "--id", "acme"], {}, /"acme" isn't an application id/],
+		[["--android", "--trust", join(s.app, "routes/+page.rocx")], {}, /not a PEM file of certificates/],
+		[["--ios"], { PHONES_FAIL: "xcrun" }, /needs a Mac with Xcode/],
+	]) {
+		const ran = build(args, env);
+		assert.equal(ran.status, 1, `${args.join(" ")}: ${ran.said}`);
+		assert.match(ran.stderr, said);
+		assert.equal(ran.named("cargo").length, 0, "nothing is built first");
+	}
+});
+
+test("rocx run: what was built, installed and opened on the device there is", { skip, timeout: 60 * 1000 }, () => {
+	s.put("runs/app.apk", "an apk");
+	s.put("runs/App.app/Info.plist", "a plist");
+	const apk = s.at("runs/app.apk");
+	const bundle = s.at("runs/App.app");
+	const run = (args, env) => s.run(rocx, ["run", ...args], env);
+
+	const android = run([apk, "--origin", "http://10.0.2.2:9000/", "--path", "/a?b=1&c=it's", "--", "--ez", "shown", "true"]);
+	assert.equal(android.status, 0, android.said);
+	const shell = ["-s", "emulator-5554", "shell"];
+	assert.deepEqual(android.named("adb").map((each) => each.args), [
+		["devices"],
+		["-s", "emulator-5554", "install", "-r", apk],
+		[...shell, "am", "force-stop", "dev.rocx.example.acmeapp"],
+		// The phone's shell reads the words again: the path is quoted for it.
+		[...shell, "am", "start", "-W", "-n", "dev.rocx.example.acmeapp/dev.rocx.phone.RocxActivity", "--es", "origin", "http://10.0.2.2:9000", "--es", "path", "'/a?b=1&c=it'\\''s'", "--ez", "shown", "true"],
+	]);
+
+	const ios = run([s.at("runs"), "--ios", "--device", "iPhone 17", "--path", "/login", "--", "--steps", "wait:1 dump"]);
+	assert.equal(ios.status, 0, ios.said);
+	assert.deepEqual(ios.named("xcrun").map((each) => each.args.slice(1)), [
+		["list", "devices", "booted"],
+		["terminate", "0A1B-2C", "dev.rocx.example.acmeapp"],
+		["install", "0A1B-2C", bundle],
+		["launch", "0A1B-2C", "dev.rocx.example.acmeapp", "--path", "/login", "--steps", "wait:1 dump"],
+	]);
+
+	const two = { PHONES_DEVICES: "List of devices attached\nemulator-5554\tdevice\nR5CT\tdevice" };
+	assert.equal(run([apk], { ...two, ANDROID_SERIAL: "R5CT" }).named("adb")[1].args[1], "R5CT");
+	for (const [args, env, said] of [
+		[[s.at("runs")], {}, /which one\? rocx run \S*App\.app, or rocx run \S*app\.apk/],
+		[[s.at("home")], {}, /no phone's app in home: rocx build --android or rocx build --ios makes one first/],
+		[[s.at("none.apk")], {}, /there is no none\.apk/],
+		[[apk], two, /say which with --device: emulator-5554, R5CT/],
+		[[apk], { PHONES_DEVICES: "List of devices attached\nR5CT\tunauthorized" }, /no emulator or phone/],
+		[[bundle], { PHONES_DEVICES: "" }, /no simulator is booted/],
+		[[bundle], { PHONES_FAIL: "xcrun" }, /a Mac with Xcode/],
+		[[apk], { ANDROID_HOME: s.at("none") }, /no adb at/],
+		[[apk], { PHONES_INSTALL: "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: x]" }, /signed with another key[\s\S]*uninstall dev\.rocx\.example\.acmeapp/],
+		[[apk], { PHONES_START: "Error type 3\nError: Activity class does not exist." }, /am start failed:[\s\S]*does not exist/],
+	]) {
+		const ran = run(args, env);
+		assert.equal(ran.status, 1, `${args.join(" ")}: ${ran.said}`);
+		assert.match(ran.stderr, said);
+		assert.ok(!ran.tools.some((each) => each.args.includes("uninstall")), "nothing is taken off the phone");
+	}
+});
+
+test("rocx dev --android: the dev client built, installed and opened, with the app's Kotlin served beside the build", { skip, timeout: 15 * 60 * 1000 }, async () => {
+	// The hosts, with the real cargo: rocx dev finds them built.
+	buildHost();
+	buildWebHost();
+	const port = await new Promise((resolve) => {
+		const probe = createServer().listen(0, "127.0.0.1", () => {
+			const { port } = probe.address();
+			probe.close(() => resolve(port));
+		});
+	});
+	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n}\n');
+	writeFileSync(s.env.PHONES_LOG, "");
+	const { DATABASE_URL: _postgres, ...env } = s.env;
+	const dev = spawn(rocx, ["dev", s.app, "--port", String(port), "--android"], { cwd: s.app, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+	let said = "";
+	dev.stdout.on("data", (chunk) => (said += chunk));
+	dev.stderr.on("data", (chunk) => (said += chunk));
+	const ended = new Promise((resolve) => dev.on("exit", resolve));
+	try {
+		const deadline = Date.now() + 5 * 60 * 1000;
+		while (!said.includes("the dev client is open at")) {
+			assert.ok(Date.now() < deadline && dev.exitCode === null, said);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		const client = s.unzip(s.at("rocx/native/android/build/dev-client/rocx-dev.apk"));
+		assert.deepEqual(Object.keys(client).sort(), ["AndroidManifest.xml", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/libhost.so"]);
+		assert.match(client["AndroidManifest.xml"], /package="dev\.rocx\.devclient"[\s\S]*android:scheme="rocx-dev" android:host="connect"/);
+		assert.ok(s.tools().some((each) => each.name === "adb" && each.args[0] === "install"));
+		// The server starts beside the dev client: its first answer may come a moment later.
+		let latest;
+		while (!latest) {
+			assert.ok(Date.now() < deadline && dev.exitCode === null, said);
+			latest = await fetch(`http://127.0.0.1:${port}/rocx/android/latest.json`).then((answer) => (answer.ok ? answer.json() : undefined), () => undefined);
+			if (!latest) await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		assert.match(latest.halves, /^halves-\w+\.dex$/);
+		assert.equal(await (await fetch(`http://127.0.0.1:${port}/rocx/android/${latest.halves}`)).text(), "dex of devhalves.jar");
+		assert.match(readFileSync(join(s.app, "build/android/halves-gen/DevHalves.kt"), "utf8"), /^package dev\.rocx\.devhalves\n[\s\S]*listOf\(dev\.acme\.app\.Upload\)/);
+	} finally {
+		process.kill(-dev.pid, "SIGINT");
+		await ended;
+	}
+});

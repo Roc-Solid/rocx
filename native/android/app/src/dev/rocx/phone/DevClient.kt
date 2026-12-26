@@ -168,7 +168,7 @@ class DevClient(private val activity: Activity, private val screen: ScrollView) 
                         latest.optString("fingerprint") != fingerprint -> {
                             seen = build
                             main.post {
-                                showError("This dev client is for another platform", "The build is for ${latest.optString("fingerprint")}; this client runs $fingerprint.\nRebuild and reinstall it: native/android/build.sh --dev-client")
+                                showError("This dev client is for another platform", "The build is for ${latest.optString("fingerprint")}; this client runs $fingerprint.\nStart rocx dev --android again: it rebuilds and reinstalls it")
                             }
                         }
                         else -> {

@@ -1155,7 +1155,7 @@ mod tests {
         CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap()
     }
 
-    /// The authority the app trusts (`tls::trust`, as build.sh's `--trust ca.pem` makes it), made
+    /// The authority the app trusts (`tls::trust`, as rocx build's `--trust ca.pem` makes it), made
     /// and trusted once for every test.
     fn trusted() -> &'static CertifiedIssuer<'static, KeyPair> {
         static TRUSTED: std::sync::OnceLock<CertifiedIssuer<'static, KeyPair>> =

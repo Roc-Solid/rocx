@@ -110,7 +110,7 @@ object Rocx {
     @JvmStatic external fun files(dir: String, context: android.content.Context)
 
     /**
-     * Certificate authorities the app trusts beside the phone's (build.sh's `--trust ca.pem`, the
+     * Certificate authorities the app trusts beside the phone's (rocx build's `--trust ca.pem`, the
      * APK's `assets/rocx/trust.pem`), before `start`. False when it holds no certificate.
      */
     @JvmStatic external fun trust(pem: ByteArray): Boolean

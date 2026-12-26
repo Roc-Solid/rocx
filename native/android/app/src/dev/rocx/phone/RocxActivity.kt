@@ -14,7 +14,7 @@ import android.window.OnBackInvokedDispatcher
 /**
  * The app's one activity: a scrolling screen whose content is the app's root view, made by the
  * applier from the native host's ops. The server is the manifest's `rocx.origin`, or the intent's
- * `origin` extra (`adb shell am start … --es origin http://…`).
+ * `origin` extra (`rocx run --origin http://…`).
  */
 class RocxActivity : Activity() {
     /** The dev client's loop, when this is the dev client. */
@@ -67,7 +67,7 @@ class RocxActivity : Activity() {
         val handoff = meta?.getString("rocx.handoff") ?: "/auth/app"
         Rocx.ask("handoff", "$handoff\n$packageName:${handoff.trimEnd('/')}/back")
         // Signing in with Google's own account sheet (D-150): the app's sign-in with Google (the
-        // manifest's `rocx.google`, build.sh's from the app's android/app.properties; empty: none),
+        // manifest's `rocx.google`, rocx's from the app's android/app.properties; empty: none),
         // when the APK has the sheet's part and the phone Credential Manager (Android 14 and later).
         val google = meta?.getString("rocx.google") ?: ""
         if (google.isNotEmpty() && Rocx.hasGoogle()) Rocx.ask("google", google)
@@ -93,7 +93,7 @@ class RocxActivity : Activity() {
         }
         setContentView(screen)
         val origin = intent.getStringExtra("origin") ?: meta?.getString("rocx.origin") ?: "http://10.0.2.2:8080"
-        // Where it opens: `/`, or the intent's `path` extra (`adb shell am start … --es path /login`).
+        // Where it opens: `/`, or the intent's `path` extra (`rocx run --path /login`).
         val path = intent.getStringExtra("path") ?: "/"
         // The app's page halves (D-141) start before its first page is asked for.
         Pages.start(this, origin, path)

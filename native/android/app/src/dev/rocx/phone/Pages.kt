@@ -7,7 +7,7 @@ import android.util.Log
  * An app's page-wide phone half (D-141): what one of its page scripts that isn't an element's does
  * in a browser (a cookie set on every page, menus closed by a tap elsewhere, a question before a
  * form is sent), for a phone, which has no page scripts. The app writes it in Kotlin in its own
- * `android/` folder (`object Confirm : PageHalf() { … }`), and `build.sh` builds it into the app's
+ * `android/` folder (`object Confirm : PageHalf() { … }`), and `rocx build` builds it into the app's
  * APK beside its element halves (D-139). It is told of what the script would have heard:
  *
  * - [start]: the app starting, before its first page is asked for (a cookie set here goes with

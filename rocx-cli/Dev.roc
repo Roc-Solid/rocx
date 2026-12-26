@@ -18,6 +18,7 @@ import pf.Stdout
 import pf.Time
 import pf.Watch
 import Agents
+import Android
 import AppTests
 import Build
 import headless.Chrome
@@ -968,37 +969,12 @@ Dev := [].{
 	## platform a build is for (`fingerprint`), which the dev client checks against its own.
 	Phone : { work : Str, served : Str, clang : Str, adb : Str, fingerprint : Str, rocx : Str }
 
-	## What `--android` needs: the Android SDK ($ANDROID_HOME, else ~/Library/Android/sdk) for adb,
-	## and the NDK ($ANDROID_NDK, else the clone's .tools/android-ndk from Nix, else the SDK's ndk/).
+	## What `--android` needs: the Android SDK (`Android.sdk!`) for adb, and the NDK (`Android.ndk!`).
 	phone! : Str, Str, Tools => Try(Phone, [Failed(Str)])
 	phone! = |dir, rocx, tools| {
-		sdk =
-			match Env.var!("ANDROID_HOME") {
-				Ok(given) => given
-				Err(NotFound) => Fs.join([Env.var!("HOME") ?? "", "Library", "Android", "sdk"])
-			}
-		var $ndks =
-			match Env.var!("ANDROID_NDK") {
-				Ok(given) => [given]
-				Err(NotFound) => []
-			}
-		for base in [Fs.join([rocx, ".tools", "android-ndk", "libexec", "android-sdk", "ndk"]), Fs.join([sdk, "ndk"])] {
-			for version in Fs.entries!(base) {
-				$ndks = $ndks.append(Fs.join([base, version]))
-			}
-		}
-		var $clang = ""
-		for ndk in $ndks {
-			prebuilt = Fs.join([ndk, "toolchains", "llvm", "prebuilt"])
-			for host in Fs.entries!(prebuilt) {
-				candidate = Fs.join([prebuilt, host, "bin", "aarch64-linux-android29-clang"])
-				if $clang.is_empty() and File.exists!(candidate) {
-					$clang = candidate
-				}
-			}
-		}
-		if $clang.is_empty() {
-			return Err(Failed("rocx dev --android: no Android NDK (set ANDROID_NDK, or see native/README.md, Setting up)"))
+		bin = match Android.ndk!(rocx) {
+			Ok(found) => found
+			Err(Failed(why)) => return Err(Failed("rocx dev --android: ${why}"))
 		}
 		work = Fs.join([dir, "build", "android"])
 		served = Fs.join([work, "static"])
@@ -1011,7 +987,7 @@ Dev := [].{
 			}
 		platform_dir = Fs.join([rocx, "web", "platform"])
 		hashed = Dev.fnv([Fs.read_or_empty!(Fs.join([platform_dir, "main.roc"])), Fs.read_or_empty!(Fs.join([platform_dir, "Host.roc"])), version])
-		Ok({ work, served, clang: $clang, adb: Fs.join([sdk, "platform-tools", "adb"]), fingerprint: "${hashed} ${version}", rocx })
+		Ok({ work, served, clang: Android.clang(bin), adb: Fs.join([Android.sdk!(), "platform-tools", "adb"]), fingerprint: "${hashed} ${version}", rocx })
 	}
 
 	## Milliseconds since the epoch: a build's name, unique across runs of rocx dev, and when it was
@@ -1062,7 +1038,7 @@ Dev := [].{
 	}
 
 	## The app's phone halves for the dev client (D-141): the Kotlin in its android/ folder, built
-	## into a dex (`native/android/build.sh --halves`, kotlinc and d8, some seconds) when it changed,
+	## into a dex (`Android.dev_halves!`, kotlinc and d8, some seconds) when it changed,
 	## served beside the builds' libraries as `halves-<hash>.dex`, which latest.json names. "" for an
 	## app with none, or halves that don't build (said here: the build goes on without them).
 	phone_halves! : Phone => Str
@@ -1070,10 +1046,8 @@ Dev := [].{
 		home = Fs.dirname(Fs.dirname(phone.work))
 		folder = Fs.join([home, "android"])
 		var $sources = []
-		for entry in Fs.entries!(folder) {
-			if entry.ends_with(".kt") {
-				$sources = $sources.append(entry).append(Fs.read_or_empty!(Fs.join([folder, entry])))
-			}
+		for file in Android.kotlin_files!(folder) {
+			$sources = $sources.append(Fs.relative(folder, file)).append(Fs.read_or_empty!(file))
 		}
 		if $sources.is_empty() {
 			return ""
@@ -1082,10 +1056,10 @@ Dev := [].{
 		name = "halves-${Dev.fnv($sources)}.dex"
 		if !File.exists!(Fs.join([dir, name])) {
 			_ = Stderr.line!("rocx dev --android: building the app's phone halves (its android/ folder)")
-			match Dev.quiet!(Cmd.new(Fs.join([phone.rocx, "native", "android", "build.sh"])).args([home, "--halves", Fs.join([dir, name])]), "the app's phone halves") {
+			match Android.dev_halves!(phone.rocx, Term.styled!(), { dir: home, work: phone.work, out: Fs.join([dir, name]) }) {
 				Ok({}) => {}
 				Err(Failed(why)) => {
-					_ = Stderr.line!(why)
+					_ = Stderr.line!("rocx dev --android: the app's phone halves didn't build:\n${why}")
 					return ""
 				}
 			}
@@ -1166,7 +1140,7 @@ Dev := [].{
 		if built or !installed {
 			say!("installing the dev client")
 			match Cmd.new(phone.adb).args(["install", "-r", apk]).output!() {
-				# One signed by another key (D-150: build.sh signs with Android's debug key since; a
+				# One signed by another key (D-150: rocx signs with Android's debug key since; a
 				# key of a checkout's own before): Android takes no update from another key.
 				Ok(ran) if "${ran.stdout}${ran.stderr}".contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") => {
 					say!("the dev client on the phone was signed by another key: installing it afresh")
@@ -1296,7 +1270,7 @@ Dev := [].{
 		Str.from_utf8_lossy($out)
 	}
 
-	## The dev client's APK, built (`native/android/build.sh --dev-client`, about a minute) when it
+	## The dev client's APK, built (`Android.dev_client!`, about a minute) when it
 	## is missing, older than what it is made from (native/'s sources and web/platform's header), or
 	## built for another fingerprint (another compiler: `rocx-dev.fingerprint` beside it says which).
 	## Whether it was built now.
@@ -1305,7 +1279,7 @@ Dev := [].{
 		made = File.modified!(apk)
 		native = Fs.join([phone.rocx, "native"])
 		sources = ["core/src", "android/src", "android/app", "android-dev/src"].map(|dir| Fs.join([native, dir]))
-		files = ["Cargo.toml", "Cargo.lock", "core/build.rs", "core/Cargo.toml", "android/Cargo.toml", "android/build.sh", "android-dev/Cargo.toml", "android-dev/build.rs"].map(|file| Fs.join([native, file])).concat([Fs.join([phone.rocx, "web", "platform", "main.roc"]), Fs.join([phone.rocx, "web", "platform", "Host.roc"])])
+		files = ["Cargo.toml", "Cargo.lock", "core/build.rs", "core/Cargo.toml", "android/Cargo.toml", "android-dev/Cargo.toml", "android-dev/build.rs"].map(|file| Fs.join([native, file])).concat([Fs.join([phone.rocx, "rocx-cli", "Android.roc"]), Fs.join([phone.rocx, "web", "platform", "main.roc"]), Fs.join([phone.rocx, "web", "platform", "Host.roc"])])
 		# The platform the client was built for (its fingerprint), as this rocx dev noted it when it
 		# built the client: another compiler or header means another client.
 		noted = Fs.join([Fs.dirname(apk), "rocx-dev.fingerprint"])
@@ -1323,14 +1297,14 @@ Dev := [].{
 		if $fresh {
 			return Ok(Bool.False)
 		}
-		_ = Stderr.line!("rocx dev --android: building the dev client (native/android/build.sh --dev-client, about a minute)")
-		match Cmd.new(Fs.join([native, "android", "build.sh"])).arg("--dev-client").merged!() {
-			Ok(ran) if ran.code == 0 => {
+		_ = Stderr.line!("rocx dev --android: building the dev client (about a minute)")
+		Fs.make_dirs!(Fs.dirname(apk))
+		match Android.dev_client!(phone.rocx, Term.styled!(), apk) {
+			Ok({}) => {
 				_ = Fs.write!(noted, phone.fingerprint)
 				Ok(Bool.True)
 			}
-			Ok(ran) => Err(Failed("the dev client didn't build:\n${Text.trim_end(ran.output)}"))
-			Err(CantStart(why)) => Err(Failed("the dev client didn't build: ${why}"))
+			Err(Failed(why)) => Err(Failed("the dev client didn't build:\n${why}"))
 		}
 	}
 

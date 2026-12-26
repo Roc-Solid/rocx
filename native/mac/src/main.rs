@@ -35,7 +35,7 @@
 //! URI the tab sends the app back by: a phone's manifest's, D-144), `--google <path>` (the app's
 //! sign-in with Google, which the phone signs in at with Google's own sheet, D-150: the shell's),
 //! `--trust <ca.pem>` (certificate authorities trusted beside the Mac's, for an `https://` origin:
-//! a phone's `build.sh --trust`, D-165).
+//! a phone's `rocx build --trust`, D-165).
 //!
 //! The conformance harness's (test/conformance, document.rs): `dom` (the engine's
 //! document as one line of JSON, `<<dom …`), `fire:<kind>|<node>|<value>` (an event on a node of it),

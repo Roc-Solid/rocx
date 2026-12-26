@@ -560,8 +560,9 @@ and what is parked, with why.
   four examples (adb's taps drove them), the line in its `.rocx` file for each CSS warning a phone
   build prints and the dev client's builds with their stylesheet compiled (D-156), HTTPS's gaps
   (D-165: HTTP/2, `--trust` scoped to one host, rustls-platform-verifier 0.7 with the shell's move
-  to jni 0.22), `rocx build --android` (signing, other ABIs, an icon), D-144's https App
-  Link in place of its custom scheme (`build.sh` taking the URI, the manifest's `autoVerify`
+  to jni 0.22), what `rocx build --android` lacks for a store (a release key, an AAB, a version,
+  other ABIs, an icon; D-265), D-144's https App
+  Link in place of its custom scheme (`rocx build --android` taking the URI, the manifest's `autoVerify`
   filter, assetlinks.json; checked on a phone with the release key), Google's sheet below Android
   14 (androidx's Play services path: its libraries), a form's post that leaves the site (a
   payment's checkout) in the tab too, `popover` with light dismiss, inline boxes in a line of text
@@ -570,10 +571,15 @@ and what is parked, with why.
   app's Connect menu runs off the screen's edge: the browser at the same width keeps it on screen)
   and one that opens with its item in an inverted box (the same app's header's More menu: a bottom
   above its top).
+- **Try `rocx build --ios` and `rocx run` of a bundle with Xcode (D-265):** checked with stand-ins
+  alone, on a machine without it. Android's were tried on an emulator, not yet on a phone on USB.
+- **`rocx build --android` and `--ios` need a clone (D-265):** an installed version has no `native/`.
+  A release would carry the hosts prebuilt (`librocx_android.a`, the shell's dexes, `rocx-css`; iOS's
+  shell as a library cargo needn't link).
 - **iOS (D-158, an experiment like Android's):** the shell (`native/ios`, Rust and objc2) runs on the
   simulator, with taps through its own hit test, not real touches yet (HTTPS since D-165). Not
   built: a device build (signing, and the fork's own iOS targets in place of the relabelled
-  `arm64mac` objects), `rocx build --ios` and `rocx dev --ios`, video, the file picker,
+  `arm64mac` objects), `rocx dev --ios`, video, the file picker,
   date fields, element and page halves, `Browser.call!` halves but `clipboard.write` (and
   `Browser.ask!`'s but packages/device's, D-159), SVG's gradients, CSS `filter`, sticky, `on:scroll`,
   double-click, `:active`, sign-in through a browser tab, the focused field scrolled into view above

@@ -101,15 +101,15 @@ nothing is left out, since no page needs a server.
 ### On Android and iOS, with no server
 
 ```sh
-native/android/build.sh examples/rack --no-server --label Rack   # native/android/build/rack/rack.apk
-native/ios/build.sh examples/rack --no-server --label Rack       # native/ios/build/rack/Rack.app (the simulator's)
+bin/rocx build examples/rack --android --no-server --label Rack   # examples/rack/rack.apk
+bin/rocx build examples/rack --ios --no-server                    # examples/rack/Rack.app (the simulator's)
 ```
 
 `--no-server` gives the app no address (D-160): its pages are drawn from the app, its stylesheet is
 compiled into it, its data is kept in the app's `SharedPreferences` (Android) or `NSUserDefaults`
-(iOS), and a request it might make fails at once, with no network. Install and open them as
-[native/README.md](../../native/README.md) says ("Building and running");
-`native/ios/run.sh` drives the simulator (`tap:G8,_empty` taps a square by its name, `type:kot`
+(iOS), and a request it might make fails at once, with no network. `bin/rocx run
+examples/rack/rack.apk` (or `Rack.app`) installs and opens one;
+`rocx run`'s `-- --steps "…"` drives the simulator (`tap:G8,_empty` taps a square by its name, `type:kot`
 types onto the board). The
 screenshots in `screens/` were taken so: the docs' example page shows them
 (`just example-shots rack`).
@@ -140,7 +140,7 @@ screenshots in `screens/` were taken so: the docs' example page shows them
 - **Data kept on the device:** `Browser.ask!`, a call that answers at once, and packages/device on it
   (D-159).
 - **Phone apps with no server:** the phone draws an app's pages itself, with no document, its reads
-  asking their endpoints; `build.sh --no-server`; iOS's stylesheet compiled at build time, as
+  asking their endpoints; `rocx build --no-server`; iOS's stylesheet compiled at build time, as
   Android's (D-160). Building it on iOS found a shell bug: a button that had been disabled took no
   more taps (fixed in D-160).
 - **Screen readers on phones:** an element's `aria-label` names its view for TalkBack and VoiceOver

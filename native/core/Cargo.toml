@@ -8,7 +8,7 @@ description = "The phones' half under rocx-engine (spike/one-engine/PLAN.md): th
 [lib]
 path = "src/lib.rs"
 
-# An app's stylesheet compiled for the phone at build time (D-156, `native/android/build.sh`).
+# An app's stylesheet compiled for the phone at build time (D-156, `rocx build --android`).
 [[bin]]
 name = "rocx-css"
 path = "src/bin/rocx-css.rs"

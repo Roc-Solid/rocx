@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The app's Android shell (D-063's spike), filled in by native/android/build.sh: @PACKAGE@ (the
+<!-- The app's Android shell (D-063's spike), filled in by rocx (rocx-cli/Android.roc): @PACKAGE@ (the
      app id: its android/app.properties' `id`, D-150), @LABEL@ (its name on the launcher) and
      @ORIGIN@ (its server). No JavaScript, no
      WebView: one activity, whose views the Kotlin applier makes from the native host's ops. The
-     dev client (build.sh's dev-client option) is the same shell with libhost.so for libapp.so. -->
+     dev client (rocx dev's) is the same shell with libhost.so for libapp.so. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="@PACKAGE@"
     android:versionCode="1"
@@ -41,13 +41,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <meta-data android:name="rocx.origin" android:value="@ORIGIN@" />
-            <!-- Signing in through a browser tab (D-144): the server's handoff path (build.sh's
+            <!-- Signing in through a browser tab (D-144): the server's handoff path (rocx build's
                  handoff option; empty: none), and the URI the tab sends the app back by,
                  `@PACKAGE@:<path>/back` (RFC 8252's private-use scheme: the package's name), which
                  the server must list (packages/auth's `apps`). -->
             <meta-data android:name="rocx.handoff" android:value="@HANDOFF@" />
             <!-- Signing in with Google's own account sheet (D-150): the path of the app's sign-in
-                 with Google (build.sh's from the app's android/app.properties `google`; empty:
+                 with Google (rocx's from the app's android/app.properties `google`; empty:
                  none). The shell tells the host on Android 14 and later, when the APK has the
                  sheet's part. -->
             <meta-data android:name="rocx.google" android:value="@GOOGLE@" />

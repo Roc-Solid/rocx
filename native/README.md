@@ -6,7 +6,7 @@ here, beside the hosts they describe.
 
 Built 2026-11-23 on branch `nxy7/native-android` (from `native-apps`), following
 [DESIGN.md](DESIGN.md); in master since 2026-11-24, as an experiment to iterate on: nothing of it
-runs unless asked for (`rocx dev --android`, `native/android/build.sh`), and the web's code paths
+runs unless asked for (`rocx dev --android`, `rocx build --android`), and the web's code paths
 are the same. One screen, [phone-hello](phone-hello/), runs as real Android views on
 the emulator, with no JavaScript and no WebView, and talks to the app's rocx server with the same
 typed endpoint calls the browser makes (`Api`, D-037). The same `.rocx` runs unchanged in a
@@ -70,14 +70,14 @@ native/phone-hello/routes/+page.rocx
   `SelectBox`; the system's pickers for dates and files; an app's phone halves of its custom
   elements, `Elements.kt`, and of its page scripts, `Pages.kt`; touches given to what is drawn where
   they land, `Touches.kt`; the display's frames for what moves, `Frames.kt`; a hardware keyboard's
-  keys, `Keys.kt`; a press's ripple, `Press.kt`). `build.sh` builds an app's APK (with the Kotlin in
-  the app's `android/` folder), or the dev client.
+  keys, `Keys.kt`; a press's ripple, `Press.kt`). `rocx build --android` builds an app's APK
+  (with the Kotlin in the app's `android/` folder), and `rocx dev --android` the dev client.
 - **`native/android-dev`** and **`rocx dev --android`**: the dev mode (below). The dev client is the
   same shell with the host as `libhost.so` and no app in it; it loads each build `rocx dev` makes.
 - **`native/ios`**, iOS's shell, on the simulator (D-158): Rust and objc2, with no Swift
   (`src/shell.rs`: the process, its `Platform` half, touches and keys; `src/applier.rs`: the same
-  ops as UIKit views; text by CoreText, CSS paint on layers, SVG by Core Graphics). `build.sh`
-  builds it, and `run.sh` runs it with steps.
+  ops as UIKit views; text by CoreText, CSS paint on layers, SVG by Core Graphics). `rocx build
+  --ios` builds it, `rocx run` opens it, and runs it with steps (`-- --steps "tap:Add dump"`).
 - **`native/mac`**: the same engine, rocx-native and ops on the Mac, with a recording renderer: it
   mounts an app built for `arm64mac`, prints the screen as an outline, and takes taps and typing as
   steps. It is how the engine was debugged, the build uses it to say what a phone ignores, and the
@@ -120,16 +120,15 @@ config or dotfiles, and the AVD runs with `-read-only`, so its own files don't c
 # The app's server, on the Mac (the emulator reaches it at 10.0.2.2:8095)
 bin/rocx dev native/phone-hello --port 8095
 
-# The APK: native/android/build/phone-hello/phone-hello.apk
-native/android/build.sh native/phone-hello --origin http://10.0.2.2:8095 --label "Phone hello"
+# The APK: native/phone-hello/phone-hello.apk
+bin/rocx build native/phone-hello --android --origin http://10.0.2.2:8095 --label "Phone hello"
 # (against a server an app built with `rocx build --dev` or `rocx generate --dev`: add --stories,
 # so the phone asks for the same stylesheet, whose name is a hash of the stories' styles too)
 
 # The emulator (headless, its AVD left as it is), the APK installed and opened
 ~/Library/Android/sdk/emulator/emulator -avd Medium_Phone_API_37.0 -no-window -no-audio \
     -read-only -no-snapshot-save -gpu host -cores 4 -memory 4096 &
-adb install -r native/android/build/phone-hello/phone-hello.apk
-adb shell am start -n dev.rocx.example.phonehello/dev.rocx.phone.RocxActivity
+bin/rocx run native/phone-hello --android
 adb logcat -s rocx                                  # the host's log: timings, CSS ignored
 
 # The evidence (screenshots, the views, the APK's contents, timings), with adb alone
@@ -138,15 +137,15 @@ native/evidence/run.sh
 node native/evidence/web-check.mjs
 
 # A release at its deployment, over HTTPS (D-165): the phone checks its certificate itself
-native/android/build.sh examples/board --origin https://board.acme.example
-native/ios/build.sh examples/board --origin https://board.acme.example
+bin/rocx build examples/board --android --origin https://board.acme.example
+bin/rocx build examples/board --ios --origin https://board.acme.example
 
 # An app with no server (D-160): its pages and data on the phone, no address at all
-native/android/build.sh examples/rack --no-server --label Rack
-native/ios/build.sh examples/rack --no-server --label Rack     # the simulator's, its stylesheet compiled in too
+bin/rocx build examples/rack --android --no-server --label Rack
+bin/rocx build examples/rack --ios --no-server     # the simulator's, its stylesheet compiled in too
 
 # The app on the native host, on the Mac (no phone)
-ROCX_APP_ARCHIVE=$PWD/native/android/build/phone-hello/libapp-mac.a cargo build --manifest-path native/Cargo.toml -p rocx-native-mac
+ROCX_APP_ARCHIVE=$PWD/native/phone-hello/build/apk/libapp-mac.a cargo build --manifest-path native/Cargo.toml -p rocx-native-mac
 native/target/debug/rocx-native-mac --origin http://127.0.0.1:8095 show wait:800 tap:Tap type:hello tap:Send wait:800 show
 # Navigation's steps (D-138): a start path, the cookie jar's directory, links, back, the history
 native/target/debug/rocx-native-mac --origin http://127.0.0.1:8095 --path /login --files /tmp/jar \
@@ -170,9 +169,11 @@ and `google-from:<file>` (the sheet gave that ID token), `google-cancel`, `googl
 The emulator reaches a server on the Mac at `10.0.2.2`; with `adb reverse tcp:<port> tcp:<port>` it
 reaches it at `http://localhost:<port>`, the same origin a browser on the Mac has, so cookies, a
 server's cross-site form check and its redirects to its own origin agree (`--origin
-http://localhost:<port>`). `adb shell am start … --es path /login` opens the app at a path.
+http://localhost:<port>`). `rocx run --path /login` opens the app at a path, `--origin` at another
+server than its build's, and `--device` says which phone.
 
-`build.sh` runs, in order: `rocx build --client`; `roc build --target=arm64musl` (an archive);
+`rocx build --android` (`rocx-cli/Android.roc`, D-265; `rocx help build` lists its options) makes, in
+order, with its work in the app's `build/apk/`: the browser's copy (`rocx generate --client`); `roc build --target=arm64musl` (an archive);
 `cargo build --release --target aarch64-linux-android -p rocx-android` (a static library); one link
 by the NDK's clang into `lib/arm64-v8a/libapp.so` (exporting only `JNI_OnLoad` and the two JNI
 functions, 16 KB pages); the Kotlin as dex parts (below); `aapt2 link`, the dex files and the
@@ -187,7 +188,7 @@ client and a store know it by: `dev.acme.app`; without one, `dev.rocx.example.<t
 and `--google` say otherwise for one build. Every APK is signed with Android's debug key,
 `~/.android/debug.keystore` (alias `androiddebugkey`, password `android`: Android Studio's; made as it
 makes it if there is none), so the signing certificate's SHA-1, which an Android OAuth client names
-with the package, is the same in every checkout and on every build. `build.sh` prints the package,
+with the package, is the same in every checkout and on every build. The build prints the package,
 the SHA-1 and the URI to list in `AUTH_APPS`. A release key is the release's (gap 10).
 
 **The Kotlin as dex parts (D-150).** The shell (native/android/app), Kotlin's library (whole),
@@ -214,7 +215,7 @@ bin/rocx dev native/phone-hello --port 8095 --android --lan    # and phones on t
 
 `rocx dev --android` does what `rocx dev` does (builds the app, serves it, builds again on each
 save) and, with each build, builds the app's Roc for the phone too. At start it builds the dev
-client (`native/android/build.sh --dev-client`, about a minute) if it is missing, older than what
+client (about a minute) if it is missing, older than what
 it is made from (native/'s sources, web/platform's header), or built for another fingerprint (another
 Roc compiler; `rocx-dev.fingerprint` beside the APK notes the one it was built for). If `adb` sees the emulator or a phone
 on USB, it reverses the server's port to it, installs the dev client if it was built or isn't on
@@ -239,7 +240,7 @@ Protect's offer to scan it (choose "Install without scanning" to keep the build 
 The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname -I`), or
 `$ROCX_LAN_IP`.
 
-- **The dev client** (`build.sh --dev-client`: `rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
+- **The dev client** (`native/android/build/dev-client/rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
   D-150: the shell's dex and Kotlin's library's, whole) is the
   Kotlin shell with the host as `libhost.so` (`native/android-dev`: native/android's `dev` feature
   and native/core's `dynamic` one, the engine's), which exports the 70 hosted functions and Roc's memory
@@ -266,7 +267,7 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
   library's code ends the process while it loads or mounts) is shown on the red screen at the next
   start instead of being loaded again.
 - **The app's phone halves** (D-139, D-141): when the app has an `android/` folder, rocx dev builds
-  its Kotlin into a dex (`build.sh <app> --halves`: kotlinc against the dev client's shell, then d8,
+  its Kotlin into a dex (kotlinc against the dev client's shell, then d8,
   some seconds; again only when the folder's Kotlin changed, at the next build) and names it in
   `latest.json` (`halves`); the client loads it from memory (`InMemoryDexClassLoader`) over its own
   classes before the build starts, so its element and page halves work in the dev loop as in an
@@ -396,7 +397,7 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   the page's document (`accept: text/html`, `x-rocx-navigate: 1`): where the server sends the app,
   and the flash it says (`rocx-flash`). On the emulator, a tap to Rack's next page applied in under
   a millisecond.
-- **An app with no server** (`build.sh --no-server`, Android's and iOS's) has the address `none`,
+- **An app with no server** (`--no-server`, Android's and iOS's) has the address `none`,
   which rocx-native makes `nav::NO_SERVER` (`http://no-server.invalid`): a request is answered at
   once with "this app has no server", with no thread and no network. examples/rack keeps its data
   on the device (packages/device, `Browser.ask!`: D-159).
@@ -441,8 +442,8 @@ The app's pages are all in its library; a navigation goes where the browser's wo
 
 ## HTTPS and gzip (D-165)
 
-An app's server is `http://` or `https://`: `build.sh --origin https://board.acme.example` (Android's
-and iOS's), or an `origin` at launch. Every request goes over it, the streams and images too.
+An app's server is `http://` or `https://`: `rocx build --android --origin
+https://board.acme.example` (and `--ios`), or an `origin` at launch. Every request goes over it, the streams and images too.
 
 - **TLS** is rustls with ring (the server's host's stack): TLS 1.3 and 1.2, the host asked for by
   SNI, ALPN's `http/1.1`, connections kept per scheme and host, the handshake done as the connection
@@ -457,7 +458,7 @@ and iOS's), or an `origin` at launch. Every request goes over it, the streams an
   (acme.example)". The app shows it where it shows a failed read (its error page), and the log says
   what to do. Nothing accepts one anyway.
 - **A private authority** (a test server's, a company's): install it on the phone, or build the app
-  to trust it beside the phone's, `build.sh --trust ca.pem` (a PEM file of certificates: the APK's
+  to trust it beside the phone's, `rocx build --android --trust ca.pem` (a PEM file of certificates: the APK's
   `assets/rocx/trust.pem`, the iOS bundle's `rocx/trust.pem`; the Mac runner's `--trust`). On the
   simulator, `xcrun simctl keychain <udid> add-root-cert ca.pem` installs one with no rebuild.
 - **gzip**: every request but a stream's asks for it, and a compressed answer (a proxy's or a CDN's:
@@ -483,7 +484,7 @@ cat leaf.pem ca.pem > chain.pem
 printf 'localhost:8141 {\n\ttls chain.pem leaf.key\n\treverse_proxy 127.0.0.1:8140\n}\n' > Caddyfile
 caddy run --config Caddyfile --adapter caddyfile &
 
-native/android/build.sh examples/board --origin https://localhost:8141 --trust ca.pem
+bin/rocx build examples/board --android --origin https://localhost:8141 --trust ca.pem
 adb reverse tcp:8141 tcp:8141
 ```
 
@@ -520,7 +521,7 @@ a ticket (RFC 8252's pattern; native/core's `handoff.rs`, packages/auth's `app_r
 
 The server's half is packages/auth's (its README, Phone apps): a route file
 (`routes/auth/app/[step]/+server.roc`), `Auth.back_to_app()` around every request, and the app's
-URI in the plugin's `apps` or `AUTH_APPS`; `build.sh` prints the URI to list
+URI in the plugin's `apps` or `AUTH_APPS`; `rocx build --android` prints the URI to list
 (`<the app's id>:/auth/app/back`: its android/app.properties' `id`, D-150, else
 `dev.rocx.example.<folder>`), and `--handoff <path>` moves the server's path (`""`
 turns the tab off). The dev client's URI is `dev.rocx.devclient:/auth/app/back`.
@@ -549,7 +550,7 @@ else: a phone without the sheet, without a Google account on it, a server withou
 every account connected at a platform.
 
 1. The app opts in: `google=/auth/google` in its `android/app.properties` (the path of its sign-in
-   with Google; `build.sh --google` says otherwise). `build.sh` adds the sheet's dex
+   with Google; `--google` says otherwise). `rocx build --android` adds the sheet's dex
    (native/android/google, `dev.rocx.google.Google`) and the manifest's `rocx.google`; at start the
    shell tells the host (`ask("google", …)`) when the phone has Credential Manager. An app without
    it gets nothing added.
@@ -574,7 +575,7 @@ every account connected at a platform.
 
 Google's setup is two OAuth clients in one Google Cloud project: the web one the server has
 (`GOOGLE_CLIENT_ID`: the token's audience) and an Android one naming the app's package and its
-signing key's SHA-1, which `build.sh` prints (Android's debug key's, above). The Android client's id
+signing key's SHA-1, which `rocx build --android` prints (Android's debug key's, above). The Android client's id
 and secret are never used. The dev client has no sheet (its package, `dev.rocx.devclient`, is no
 app's): it signs in through the tab.
 
@@ -650,7 +651,7 @@ custom elements is the app's own Kotlin, its "phone halves".
 - **Screen readers** (D-161): an element's `aria-label` names its view for TalkBack
   (`contentDescription`) and VoiceOver (`accessibilityLabel`), on what a person reaches: a view
   tapped or reached by the keyboard, a control, an image, `role="img"`. A box that only lays out
-  stays flat. `native/ios/run.sh`'s `tap:<text>` finds a view by its label too, when it shows no text.
+  stays flat. The iOS shell's `tap:<text>` step finds a view by its label too, when it shows no text.
 - **Double taps** are `dblclick` after their two clicks, on an element that listens for it;
   long-press is nothing of its own, as on the web. Drags (D-029, D-055) wait.
 - **Custom elements' phone halves** (`Elements.kt`): an app whose page scripts give its custom
@@ -665,7 +666,7 @@ custom elements is the app's own Kotlin, its "phone halves".
   }
   ```
 
-  `build.sh` builds the folder into the app's APK with the shell, and lists its halves
+  `rocx build --android` builds the folder into the app's APK with the shell, and lists its halves
   (`AppHalves.kt`: each `object <Name> : ElementHalf("<tag>")`); the dev client has none. A half is
   told of every event on its element and inside it, as its script's listeners on the element are
   (the engine's dispatch, `Platform::element`: the event, the element it happened on, its value: a
@@ -686,7 +687,7 @@ custom elements is the app's own Kotlin, its "phone halves".
 An app's page scripts that are no element's (a cookie set on every page, menus closed by a tap
 elsewhere, a question before a form is sent, `Browser.call!`'s page functions in
 `window.rocxEffects`) get a phone half too: Kotlin in the app's `android/` folder, `object Name :
-PageHalf()`, listed by `build.sh` beside the element halves (`appPageHalves`), told what the
+PageHalf()`, listed by rocx beside the element halves (`appPageHalves`), told what the
 script's listeners on `window` would hear:
 
 ```kotlin
@@ -918,7 +919,7 @@ spec's (`native/core/src/css.rs`: displays, headings, paragraphs, lists and thei
 in its `<head>` as the server rendered it (D-156: rocx's scoped `Generated/Styles` is a `<link>` to
 its file since D-040, which most layouts put in a `<NoHydration>`, empty in the phone's own
 document), then the `<style>`s and `<link>`s in the phone's document. **The app's stylesheet is
-compiled at build time** (D-156): `build.sh` makes its file into a table (native/core's `rocx-css`:
+compiled at build time** (D-156): `rocx build` makes its file into a table (native/core's `rocx-css`:
 the rules, selectors and declarations as `parse` makes them, in a binary layout of its own), which
 the APK carries in `assets/rocx/` and the shell hands the host at start; a `<link>` to that file is
 read from the table, with nothing fetched or parsed, and the first frame doesn't wait for it. Any
@@ -1005,7 +1006,7 @@ background, or else the `body`'s, under the whole screen; the system bars' icons
 (`ui-monospace`, `Menlo`… monospace; `serif`, `Georgia`… serif; the rest sans).
 
 Anything else (a property, a pseudo-class, an at-rule) is warned of once, `rocx: CSS … isn't on
-phones yet: ignored`, in logcat and, at build time, by `build.sh` (`phone: …`), and never fails the
+phones yet: ignored`, in logcat and, at build time, by `rocx build` (`phone: …`), and never fails the
 build: the user's answer to question 1. Not warned of, as a phone has no use for them: `cursor`,
 `user-select`, scrollbars, `will-change` and the like. `transition`, `animation` and `@keyframes` run
 (D-142, below: Motion, keys and presses); a keyframe's property that doesn't move on a phone is
@@ -1084,7 +1085,7 @@ against examples' dev servers):
 | Boxes with no view (flat), 1,204 views | 202: the flex rows and the list's grid |
 | examples/pomodoro, examples/board | each screen pixel for pixel master's (raw screenshots compared below the status bar): pomodoro at start and after a tap on Break, board's join page and its boards page after joining |
 
-D-150's build, the same app (`build.sh --host-only`, its Roc as last built; load average 8–50),
+D-150's build, the same app (`--host-only`, its Roc as last built; load average 8–50),
 against the old step (kotlinc and R8 over the shell, the halves and Kotlin's library):
 
 | | Before (one dex, R8 each time) | Dex parts |
@@ -1141,7 +1142,8 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    scheme; an https App Link (assetlinks.json) is production's upgrade. Google's own account sheet
    (D-150) skips the tab for Google on Android 14 and later; below 14, the tab (androidx's Play
    services path for older phones would need its libraries: not done).
-7. **`rocx build --android`, and the dev mode's next steps.** `build.sh` is the spike's. The dev mode
+7. **An APK for a store, and the dev mode's next steps.** `rocx build --android` (D-265) signs with
+   the debug key, for arm64, with no icon. The dev mode
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK
    copied again when the dev client is rebuilt while rocx dev runs (it is copied at start).

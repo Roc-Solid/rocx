@@ -866,7 +866,7 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_files(
 }
 
 /// `Rocx.trust(pem)`, on the main thread before the app starts: the certificate authorities the app
-/// was built to trust beside the phone's (D-165: build.sh's `--trust`, the APK's
+/// was built to trust beside the phone's (D-165: rocx build's `--trust`, the APK's
 /// `assets/rocx/trust.pem`). False when it holds none.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_rocx_phone_Rocx_trust(

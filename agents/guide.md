@@ -48,6 +48,9 @@ rocx changes. Write the app's own notes outside that block.
   `--android` sends each build to the Android dev client too, on a phone or
   an emulator over adb (with `--lan`: a phone on the same Wi-Fi); an experiment, it needs the
   Android SDK and NDK.
+- `rocx run`: the `.apk` or `.app` that `rocx build --android` or `--ios` made (an experiment, from
+  a clone of rocx), installed and opened on an emulator, a phone on USB or the booted simulator;
+  `--path /login` for a page, `--device` when several run.
 - `rocx check`: rocx's own checks (among them, no `Html.source_text` in hand-written Roc), then the
   compiler on the server's program and the browser's; each problem is reported at its `.rocx`
   line. Exit 1 on an error, 2 on warnings alone. Run it before saying a change is done. `rocx check --sql` checks the SQL against the app's engine
@@ -68,7 +71,8 @@ rocx changes. Write the app's own notes outside that block.
 - `rocx lsp`: a language server for `.rocx` files, for an editor (VS Code's extension starts it).
 - `rocx routes`: every route with its methods and the middleware around it; `--server` lists only
   the endpoints, `--client` only the pages.
-- `rocx build`: the release in `dist/`; `--image` a container image; `--static` plain files;
+- `rocx build`: the release in `dist/`; `--image` a container image; `--static` plain files; `--android` and `--ios` a phone's
+  app (an experiment, from a clone of rocx's repository);
   `--out` puts it elsewhere.
 - `rocx generate`: writes `Generated/` and the browser's copy without building, for editors.
 - `rocx agents`: rewrites the rocx block in AGENTS.md (this guide's summary).

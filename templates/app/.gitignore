@@ -6,9 +6,11 @@ Generated/
 components/*.roc
 # Secrets rocx dev gives the server (--env-file .env: SMTP_URL=…, APP_SECRET=…): never committed
 .env
-# Builds (rocx build's dist/ and image), and the database's files
+# Builds (rocx build's dist/, image and phones' apps), and the database's files
 build/
 dist/
 *.tar
+*.apk
+*.app/
 data/
 *.db*

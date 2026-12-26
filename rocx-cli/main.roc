@@ -33,6 +33,8 @@ import Term
 import Retired
 import Fix
 import Notes
+import Phone
+import Run
 import Problem
 
 main! = |args| {
@@ -72,6 +74,7 @@ main! = |args| {
 		Ok("lint") => retired!("rocx lint", "rocx check <dir> refuses Html.source_text in hand-written Roc now, and every build refuses a page and an endpoint at one path")
 		Ok("routes") => routes!(words.drop_first(1))
 		Ok("build") => build_command!(words.drop_first(1), home)
+		Ok("run") => Run.run!(words.drop_first(1), Fs.cwd!())
 		Ok("generate") => build!(words.drop_first(1), home)
 		Ok("dev") => Dev.app!(words.drop_first(1), home)
 		Ok("lsp") => Lsp.run!(words.drop_first(1), home)
@@ -137,8 +140,8 @@ check! = |args, home| {
 	}
 }
 
-## `rocx build [dir] [--image|--static] [--out PATH] …` (D-107): the release, the image or the
-## static copy, as `BuildArgs.read` reads the words (the words from before D-107 refused, saying
+## `rocx build [dir] [--image|--static|--android|--ios] [--out PATH] …` (D-107, D-265): the release,
+## the image, the static copy or a phone's app, as `BuildArgs.read` reads the words (the words from before D-107 refused, saying
 ## what to write).
 build_command! : List(Str), Str => Try({}, [Exit(I32)])
 build_command! = |args, home|
@@ -146,6 +149,8 @@ build_command! = |args, home|
 		Ok(Release(asked)) => Release.run!(asked, home)
 		Ok(Image(asked)) => Image.run!(asked, home)
 		Ok(Static(asked)) => Static.run!(asked, home)
+		Ok(Android(asked)) => Phone.android!(asked, home)
+		Ok(Ios(asked)) => Phone.ios!(asked, home)
 		Err(Usage(said)) => {
 			_ = Stderr.line!(said)
 			Err(Exit(2))
