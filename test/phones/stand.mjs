@@ -21,7 +21,7 @@ export function stand() {
 		mkdirSync(dirname(at(path)), { recursive: true });
 		symlinkSync(tool, at(path));
 	};
-	for (const name of ["cargo", "rustc", "xcrun", "plutil", "codesign"]) link(join("path", name));
+	for (const name of ["cargo", "rustc", "rustup", "xcrun", "plutil", "codesign"]) link(join("path", name));
 	for (const name of ["aapt2", "zipalign"]) link(join("sdk/build-tools/36.0.0", name));
 	link("sdk/platform-tools/adb");
 	mkdirSync(at("sdk/build-tools/9.0.0"), { recursive: true });
@@ -43,7 +43,7 @@ export function stand() {
 	symlinkSync(at("rocx"), at("Acme App/.rocx"));
 	put("ca.pem", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");
 	const log = at("log.jsonl");
-	const env = { ...process.env, NO_COLOR: "1", HOME: at("home"), PATH: `${at("path")}:${process.env.PATH}`, PHONES_STAND: dir, PHONES_LOG: log, ANDROID_HOME: at("sdk"), ANDROID_NDK: at("ndk"), JAVA_HOME: at("java"), KOTLINC: at("kotlinc/bin/kotlinc") };
+	const env = { ...process.env, NO_COLOR: "1", HOME: at("home"), PATH: `${at("path")}:${process.env.PATH}`, PHONES_STAND: dir, PHONES_LOG: log, PHONES_REAL: JSON.stringify({ PATH: process.env.PATH, HOME: process.env.HOME }), ANDROID_HOME: at("sdk"), ANDROID_NDK: at("ndk"), JAVA_HOME: at("java"), KOTLINC: at("kotlinc/bin/kotlinc") };
 	return {
 		dir,
 		at,

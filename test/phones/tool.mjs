@@ -24,6 +24,13 @@ const zip = (cwd, ...rest) => {
 	if (ran.status !== 0) throw new Error(`zip: ${ran.stderr}`);
 };
 
+// What isn't a phone's is the real tool's, with the real home (rustup's toolchains are there): on Linux
+// each build of an app asks cargo and rustup for the server's host, which is built already.
+if (name === "rustup" || (name === "cargo" && args[0] === "build" && !args.includes("-p"))) {
+	const ran = spawnSync(name, args, { stdio: "inherit", env: { ...process.env, ...JSON.parse(process.env.PHONES_REAL) } });
+	process.exit(ran.status ?? 1);
+}
+
 const quiet = args[0] === "--version" || (name === "rustc" && args[0] === "--print") || args[0] === "-version";
 if (!quiet) appendFileSync(process.env.PHONES_LOG, `${JSON.stringify({ name, args, env })}\n`);
 if (process.env.PHONES_FAIL === name) {
