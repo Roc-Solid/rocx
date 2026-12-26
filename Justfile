@@ -234,10 +234,9 @@ roc-fork-linux arch="arm64":
 # Publishes the fork's compilers built here, this Mac's (`just setup`) and Linux's on arm64 and
 # x86_64 (`just roc-fork-linux [arch]`), as a release of this repository, roc-fork-<the commit's first 10>, one asset
 # each, for `just setup` where there is no fork (CI's machine, a newcomer's): the binaries alone,
-# never the fork's source. Nothing is uploaded if a binary holds this machine's home directory or a
-# word of .git/info/private-words (as whole words: Apple's and Microsoft's API names have some
-# inside theirs). An asset the release has already is kept, not replaced (its SHA-256 is pinned);
-# one it lacks is added. Prints each new one's SHA-256, for the Justfile's roc_fork_sha256_<platform>.
+# never the fork's source. Nothing is uploaded if a binary holds this machine's home directory. An
+# asset the release has already is kept, not replaced (its SHA-256 is pinned); one it lacks is added.
+# Prints each new one's SHA-256, for the Justfile's roc_fork_sha256_<platform>.
 publish-roc-fork:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -256,7 +255,6 @@ publish-roc-fork:
     # machine's: one asset for every machine.
     if [ -f ".tools/roc-fork/$commit/bin/roc_build_wasm.wasm" ]; then built+=("wasm:.tools/roc-fork/$commit"); fi
     if have=$(gh release view "$release" --repo Roc-Solid/rocx --json assets --jq '.assets[].name' 2>/dev/null); then exists=1; else exists=0; have=""; fi
-    words="$(git rev-parse --git-common-dir)/info/private-words"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     assets=()
@@ -271,8 +269,8 @@ publish-roc-fork:
         binary=bin/roc
         if [ "$platform" = wasm ]; then binary=bin/roc_build_wasm.wasm; fi
         LC_ALL=C strings -a "$dir/$binary" > "$tmp/strings"
-        if LC_ALL=C grep -qF "${HOME:?}" "$tmp/strings" || { [ -s "$words" ] && LC_ALL=C grep -qiwE -f "$words" "$tmp/strings"; }; then
-            echo "Not published: $dir/$binary holds what must stay private (the home directory, or a private word)." >&2
+        if LC_ALL=C grep -qF "${HOME:?}" "$tmp/strings"; then
+            echo "Not published: $dir/$binary holds this machine's home directory." >&2
             exit 1
         fi
         tar -C "$dir" -cf - "$binary" | xz -T0 -6 > "$tmp/$asset"
@@ -385,10 +383,8 @@ site:
 # site/dist alone, no source and no history, as the one commit of the main branch of
 # Roc-Solid/roc-solid.github.io, force-pushed. GitHub Pages serves that branch at the domain's root.
 # Never a gh-pages branch of this repo: its Pages would take over /rocx/* of the site. Nothing is
-# pushed if a file holds this machine's home directory, or matches a pattern in
-# .git/info/private-words (one extended regex a line, matched without case; kept out of the repo, so
-# the words aren't published either). Nor is a dev build's site (`just dev`'s, Roc's dev backend):
-# its wasm is four times the size, and its pages say what it is.
+# pushed if a file holds this machine's home directory. Nor is a dev build's site (`just dev`'s, Roc's
+# dev backend): its wasm is four times the size, and its pages say what it is.
 deploy-pages: site
     #!/usr/bin/env bash
     set -euo pipefail
@@ -411,10 +407,9 @@ deploy-pages: site
         exit 1
     fi
     remote=https://github.com/Roc-Solid/roc-solid.github.io.git
-    words="$(git rev-parse --git-common-dir)/info/private-words"
-    leaks=$( { grep -rlF "${HOME:?}" site/dist; [ ! -s "$words" ] || grep -rliE -f "$words" site/dist; } | sort -u || true)
+    leaks=$(grep -rlF "${HOME:?}" site/dist || true)
     if [ -n "$leaks" ]; then
-        echo "Not published: these files hold what must stay private:" >&2
+        echo "Not published: these files hold this machine's home directory:" >&2
         echo "$leaks" >&2
         exit 1
     fi

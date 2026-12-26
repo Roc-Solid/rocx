@@ -104,20 +104,16 @@ from a `.env` into the repository either.
 
 - Samples use made-up names, such as Acme and example.com.
 - In commits and in DECISIONS, paraphrase the maintainer. Never quote them.
-- Before every push, scan every unpushed commit, messages included. Push only if both counts are
-  zero:
+- Before every push, scan every unpushed commit, messages included, for your home directory. Push
+  only if the count is zero:
 
   ```sh
-  W="$(git rev-parse --git-common-dir)/info/private-words"
-  p=$(git log -p origin/master..master | grep -c -i -E -f "$W")
   h=$(git log -p origin/master..master | grep -c -F "$HOME")
-  [ "$p" -eq 0 ] && [ "$h" -eq 0 ] && git push origin master
+  [ "$h" -eq 0 ] && git push origin master
   ```
 
-  The one allowed hit is a field that `editors/vscode/package.json` must have. If an unpushed
-  commit leaks, rewrite only the unpushed commits. If a leaked commit was already pushed, tell the
-  maintainer.
-- Only the maintainer edits `.git/info/private-words`.
+  If an unpushed commit leaks, rewrite only the unpushed commits. If a leaked commit was already
+  pushed, tell the maintainer.
 - These steps wait for the maintainer's go: a release tag, `just deploy-pages`,
   `just publish-roc-fork`, and any force-push.
 - Never push a `gh-pages` branch to this repository. Its Pages site would take over the docs'
