@@ -168,6 +168,11 @@ for (const database of databases) {
 				const checkout = await client.json("/api/billing/checkout", { price: "price_pro" });
 				assert.equal(checkout.status, 502, checkout.text);
 				assert.equal(stripe.requests.length, from, "Stripe isn't asked");
+				// Stripe couldn't say: the page a paid checkout comes back to doesn't say it isn't there.
+				const done = await client.get("/billing/done?session_id=cs_test_unknown");
+				assert.equal(done.status, 200);
+				assert.match(done.text, /We couldn&#39;t check your payment just now|We couldn't check your payment just now/);
+				assert.doesNotMatch(done.text, /That checkout isn/);
 			} finally {
 				await off.stop();
 				await offDb.drop();

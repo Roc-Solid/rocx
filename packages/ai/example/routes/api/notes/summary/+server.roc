@@ -1,5 +1,6 @@
 import pf.Server
 import pf.Endpoint
+import pf.Router
 import ai.Ai
 import ../../../../Notes
 
@@ -7,6 +8,9 @@ import ../../../../Notes
 ## cost, in US dollars.
 post! : { request : Server.Request, params : {}, context : c, body : {} } => Try({ text : Str, cost_usd : Dec }, Endpoint.Refusal)
 post! = |_input| {
+	# The page reads nothing again: this answer is all that changed, and reading `GET /api` again
+	# would start a new chat.
+	Router.revalidate!([])
 	notes = Notes.all!()
 	if notes.is_empty() {
 		Ok({ text: "There are no notes yet.", cost_usd: 0.0 })

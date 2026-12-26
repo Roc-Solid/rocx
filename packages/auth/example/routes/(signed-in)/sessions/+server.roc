@@ -5,12 +5,10 @@ import ../../../Middlewares
 
 ## GET /sessions: the signed-in user's sessions, each with whether it is this one.
 get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try(List({ id : Str, current : Bool }), Endpoint.Refusal)
-get! = |{ context, .. }|
-	match Auth.sessions!(context.user) {
-		Ok(sessions) => Ok(sessions.map(|session| { id: session.id, current: session.id == context.session }))
-		Err(DbErr(why)) => Err(Failed(why))
-		Err(BadRow(why)) => Err(Failed(why))
-	}
+get! = |{ context, .. }| {
+	sessions = Auth.sessions!(context.user)?
+	Ok(sessions.map(|session| { id: session.id, current: session.id == context.session }))
+}
 
 ## POST /sessions: one session of the signed-in user's ended (`revoke`, its id), or every one
 ## (`everywhere`): how many ended.
@@ -21,8 +19,5 @@ post! = |{ context, body, .. }| {
 	} else {
 		Auth.revoke!(context.user, body.revoke)
 	}
-	match ended {
-		Ok(count) => Ok({ ended: count })
-		Err(DbErr(why)) => Err(Failed(why))
-	}
+	Ok({ ended: ended? })
 }

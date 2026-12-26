@@ -114,7 +114,7 @@ view! = |_|
 				<code>id</code>), so they are owners as they are.
 			</p>
 			<p>
-				<strong>3. The page.</strong> The button, and a handler that asks an endpoint to notify everyone:
+				<strong>3. The page.</strong> The button, and a form that asks an endpoint to notify everyone:
 			</p>
 			<Code title={Sources.push_example_page.file} source={Sources.push_example_page.rocx} />
 			<Code title={Sources.push_example_announce.file} source={Sources.push_example_announce.rocx} />

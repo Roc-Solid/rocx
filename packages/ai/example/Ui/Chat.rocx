@@ -1,7 +1,8 @@
 import pf.Html
-import pf.Solid exposing [create_effect!, create_memo!, create_signal!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, untrack!]
 import pf.Endpoint
-import pf.Server as Http
+import pf.Router exposing [use_action!]
+import pf.Server
 import ../Generated/Api
 
 ## The chat: what the user says is posted to the chat's path, then its events are the assistant's
@@ -19,7 +20,6 @@ Chat := [].{
 
 	view! : { chat : Str, notes : List({ id : U64, text : Str }) } => Html
 	view! = |{ chat, notes }| {
-		(draft!, set_draft!) = create_signal!("")
 		(lines!, set_lines!) = create_signal!([])
 		(reply!, set_reply!) = create_signal!("")
 		(status!, set_status!) = create_signal!("")
@@ -33,7 +33,6 @@ Chat := [].{
 					Unanswered => notes
 				},
 		)
-		(summary!, set_summary!) = create_signal!("")
 		heard! = |event|
 			match event {
 				Event(said) =>
@@ -54,44 +53,32 @@ Chat := [].{
 					if state!() == Thinking {
 						set_state!(Idle)
 					}
-				Failed(problem) => set_state!(Failed(explain(problem)))
+				Failed(problem) => set_state!(Failed(Server.explain(problem)))
 			}
-		# The turn the server is answering, one more for each message it took. Its events are listened
-		# to in an effect, which the page owns: a page that goes stops listening, and the server stops
-		# writing (a listen started in a handler would run to the stream's end).
-		(turn!, set_turn!) = create_signal!(0.U64)
+		# The chat's id is the page's for as long as it is open, so reading it once is meant.
+		posting = use_action!(Api.post_chat_chat({ chat: untrack!(|| chat) }))
+		# The newest message the server took (id 0 for none yet). One it refuses, or never hears, stays
+		# in the box with why under it.
+		taken! = create_memo!(
+			||
+				match posting.all!().last() {
+					Ok({ id, pending: False, error: Err(NoError), input: Ok(said), .. }) => { id, text: said.text.trim() }
+					_ => { id: 0, text: "" }
+				},
+		)
+		# Its answer is listened to in an effect, which the page owns: a page that goes stops listening,
+		# and the server stops writing (a listen started in a handler would run to the stream's end).
 		create_effect!(
-			|| turn!(),
-			|turn| if turn > 0 {
+			|| taken!(),
+			|{ id, text }| if id > 0 {
+				set_lines!(lines!().append({ id: lines!().len(), who: "you", text }))
+				set_reply!("")
+				set_status!("")
+				set_state!(Thinking)
 				Endpoint.listen!(Api.events_chat_chat({ chat: chat }), heard!)
 			},
 		)
-		send! = || {
-			text = draft!().trim()
-			if !text.is_empty() and state!() != Thinking {
-				posted : Try({}, Http.Problem)
-				posted = Api.post_chat_chat({ chat: chat }).send!({ text: text })
-				set_draft!("")
-				set_lines!(lines!().append({ id: lines!().len(), who: "you", text: text }))
-				set_reply!("")
-				set_status!("")
-				match posted {
-					Ok({}) => {
-						set_state!(Thinking)
-						set_turn!(turn!() + 1)
-					}
-					Err(problem) => set_state!(Failed(explain(problem)))
-				}
-			}
-		}
-		sum! = || {
-			summed : Try({ text : Str, cost_usd : Dec }, Http.Problem)
-			summed = Api.post_notes_summary({}).send!({})
-			match summed {
-				Ok(answer) => set_summary!("${answer.text} (${answer.cost_usd.to_str()} USD)")
-				Err(problem) => set_summary!(explain(problem))
-			}
-		}
+		summing = use_action!(Api.post_notes_summary({}))
 		<div class="assistant">
 			<section class="chat" aria-label="Chat">
 				<h2>Chat</h2>
@@ -106,12 +93,13 @@ Chat := [].{
 						</li>
 					}}
 				</ol>
-				<form on:submit={send!}>
-					<input aria-label="Message" placeholder="Remember that the dentist is on Tuesday" autocomplete="off" value={draft!()} on:input.value={set_draft!} />
-					<button type="submit" disabled={state!() == Thinking}>Send</button>
+				<form method="post" action={posting.url()}>
+					<input name="text" aria-label="Message" placeholder="Remember that the dentist is on Tuesday" autocomplete="off" required />
+					<button disabled={posting.pending!() or state!() == Thinking}>Send</button>
 				</form>
-				{match state!() {
-					Failed(why) => <p class="problem">{why}</p>
+				{match (posting.error!(), state!()) {
+					(Ok(problem), _) => <p class="problem" role="alert">{Server.explain(problem)}</p>
+					(_, Failed(why)) => <p class="problem" role="alert">{why}</p>
 					_ => <></>
 				}}
 			</section>
@@ -122,8 +110,11 @@ Chat := [].{
 				} else {
 					<ul>{...kept!().map(|note| <li key={note.id.to_str()}>{note.text}</li>)}</ul>
 				}}
-				<button type="button" on:click={sum!}>Sum them up</button>
-				<p class="summary">{summary!()}</p>
+				<form method="post" action={summing.url()}>
+					<button disabled={summing.pending!()}>Sum them up</button>
+				</form>
+				{match summing.result!() { Ok(answer) => <p class="summary" role="status">{"${answer.text} (${answer.cost_usd.to_str()} USD)"}</p>, Err(_) => <></> }}
+				{match summing.error!() { Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>, Err(_) => <></> }}
 			</section>
 		</div>
 	}
@@ -186,11 +177,3 @@ idle = Idle
 
 unanswered : Chat.Kept
 unanswered = Unanswered
-
-explain : Http.Problem -> Str
-explain = |problem|
-	match problem {
-		HttpErr(why) => "No answer: ${why}"
-		Refused(status_code, text) => "Refused (${status_code.to_str()}): ${text}"
-		BadAnswer(why) => "An answer that didn't fit: ${why}"
-	}

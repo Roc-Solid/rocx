@@ -1,18 +1,21 @@
 import pf.Html
-import pf.Endpoint
 import pf.Router
+import pf.Server
 import pf.Solid exposing [create_memo!]
 import ../../../../Generated/Api
 
 ## The consent page: what the agent is, as far as anyone can tell (the host of its metadata document,
 ## or that it registered itself and its name is its own word), whom it would act as, where approving
 ## sends the person, and Approve, for one of their spaces, or Decline; or why it can't go ahead.
-## Signed in, never framed, the request checked before it is shown (`Middlewares.consent`).
+## Signed in, never framed, the request checked before it is shown (`Middlewares.consent`). An answer
+## the server refuses says why under the buttons.
 meta = { title: "Connect an agent" }
 
 view! = |_| {
 	# What the agent asks (`GET /api/oauth/authorize`, this page's query).
 	asked! = create_memo!(|| Api.get_oauth_authorize({}).with_query(Router.use_search_params!().all!()).read!())
+	# Both forms' answer, one endpoint's; an accepted one goes back to the agent.
+	answering = Router.use_action!(Api.post_oauth_authorize({}))
 	<main>
 		{if !asked!().problem.is_empty() {
 			<>
@@ -33,21 +36,25 @@ view! = |_| {
 				{if asked!().loopback {
 					<p role="note">That address is on this computer: approve only if you just started this from an app on it.</p>
 				}}
-				<form method="post" action={Endpoint.url_of(Api.post_oauth_authorize({}))}>
+				<form method="post" action={answering.url()}>
 					<input type="hidden" name="params" value={asked!().params} />
 					<input type="hidden" name="choice" value="approve" />
 					<label for="space">Space it works in</label>
 					<select id="space" name="space">
 						{...asked!().spaces.map(|space| <option key={space} value={space}>{space}</option>)}
 					</select>
-					<button type="submit">Approve</button>
+					<button type="submit" disabled={answering.pending!()}>Approve</button>
 				</form>
-				<form method="post" action={Endpoint.url_of(Api.post_oauth_authorize({}))}>
+				<form method="post" action={answering.url()}>
 					<input type="hidden" name="params" value={asked!().params} />
 					<input type="hidden" name="space" value="" />
 					<input type="hidden" name="choice" value="decline" />
-					<button type="submit">Decline</button>
+					<button type="submit" disabled={answering.pending!()}>Decline</button>
 				</form>
+				{match answering.error!() {
+					Ok(problem) => <p role="alert">{Server.explain(problem)}</p>
+					Err(_) => <></>
+				}}
 			</>
 		}}
 	</main>

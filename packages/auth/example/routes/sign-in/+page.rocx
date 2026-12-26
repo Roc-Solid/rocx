@@ -2,7 +2,6 @@ import pf.Html
 import pf.Router
 import pf.Server
 import pf.Solid exposing [create_memo!]
-import pf.Router exposing [use_action!]
 import auth.SignInError
 import ../../Generated/Api
 
@@ -14,7 +13,7 @@ view! = |_| {
 	query = Router.location!().query
 	then = SignInError.field(query, "then")
 	problem = SignInError.message(query)
-	sending = use_action!(Api.post_sign_in({}))
+	sending = Router.use_action!(Api.post_sign_in({}))
 	# What the page offers (`GET /api/sign-in`).
 	offers! = create_memo!(|| Api.get_sign_in({}).read!())
 	<main>

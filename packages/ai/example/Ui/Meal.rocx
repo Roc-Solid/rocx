@@ -1,35 +1,22 @@
 import pf.Html
-import pf.Solid exposing [create_signal!]
-import pf.Server as Http
+import pf.Router exposing [use_action!]
+import pf.Server
 import ../Generated/Api
 
 ## A meal described in words, read into a record by the model (`Ai.extract_with_cost!` on the
 ## server): each food, how much, its calories, and what reading it cost.
 Meal := [].{
-	Read : { items : List({ food : Str, grams : U32, kcal : U32 }), total_kcal : U32, cost_usd : Dec }
-
-	State : [Idle, Reading, Done(Meal.Read), Failed(Str)]
-
 	view! : {} => Html
 	view! = |{}| {
-		(described!, set_described!) = create_signal!("Two eggs, a slice of toast with butter and a coffee with milk")
-		(state!, set_state!) = create_signal!(idle)
-		read! = || {
-			answered : Try(Meal.Read, Http.Problem)
-			answered = Api.post_meal({}).send!({ text: described!() })
-			match answered {
-				Ok(meal) => set_state!(Done(meal))
-				Err(problem) => set_state!(Failed(explain(problem)))
-			}
-		}
+		reading = use_action!(Api.post_meal({}))
 		<section class="meal" aria-label="Meal">
 			<h2>A meal, read into a record</h2>
-			<form on:submit={read!}>
-				<textarea aria-label="What you ate" rows="2" value={described!()} on:input.value={set_described!}></textarea>
-				<button type="submit">Read it</button>
+			<form method="post" action={reading.url()} data-rocx-keep>
+				<textarea name="text" aria-label="What you ate" rows="2" required value={if (reading.field!("text").is_empty()) "Two eggs, a slice of toast with butter and a coffee with milk" else reading.field!("text")}></textarea>
+				<button disabled={reading.pending!()}>{if (reading.pending!()) "Reading…" else "Read it"}</button>
 			</form>
-			{match state!() {
-				Done(meal) =>
+			{match reading.result!() {
+				Ok(meal) =>
 					<table>
 						<caption>{"Read for ${meal.cost_usd.to_str()} USD"}</caption>
 						<thead><tr><th>Food</th><th>Grams</th><th>kcal</th></tr></thead>
@@ -38,9 +25,9 @@ Meal := [].{
 						</tbody>
 						<tfoot><tr><th>Total</th><td></td><td>{meal.total_kcal.to_str()}</td></tr></tfoot>
 					</table>
-				Failed(why) => <p class="problem">{why}</p>
-				_ => <></>
+				Err(_) => <></>
 			}}
+			{match reading.error!() { Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>, Err(_) => <></> }}
 		</section>
 	}
 
@@ -78,14 +65,3 @@ Meal := [].{
 		}
 	</style>
 }
-
-idle : Meal.State
-idle = Idle
-
-explain : Http.Problem -> Str
-explain = |problem|
-	match problem {
-		HttpErr(why) => "No answer: ${why}"
-		Refused(status_code, text) => "Refused (${status_code.to_str()}): ${text}"
-		BadAnswer(why) => "An answer that didn't fit: ${why}"
-	}

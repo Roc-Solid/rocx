@@ -1,14 +1,17 @@
 import pf.Html
-import pf.Endpoint
+import pf.Router exposing [use_action!]
+import pf.Server
 import pf.Solid exposing [create_memo!]
 import ../../Generated/Api
 
-## Who is signed in, and the agents they approved, each with a button that revokes it.
+## Who is signed in, and the agents they approved, each with a button that revokes it, and why one
+## couldn't be.
 meta = { title: "OAuth example" }
 
 view! = |_| {
 	# Who is signed in, and their agents (`GET /api`).
 	me! = create_memo!(|| Api.get_api({}).read!())
+	revoking = use_action!(Api.post_revoke({}))
 	<main>
 		<h1>OAuth example</h1>
 		<p>Signed in as <strong>{me!().email}</strong>.</p>
@@ -19,10 +22,14 @@ view! = |_| {
 			<ul>
 				{...me!().agents.map(|agent|
 					<li key={agent.id}>
-						<form method="post" action={Endpoint.url_of(Api.post_revoke({}))}>
+						<form method="post" action={revoking.url()}>
 							<strong>{agent.name}</strong> in {agent.space}
 							<input type="hidden" name="grant" value={agent.id} />
-							<button type="submit">Revoke</button>
+							<button type="submit" disabled={revoking.pending!()}>Revoke</button>
+							{match revoking.error!() {
+								Ok(problem) if revoking.field!("grant") == agent.id => <p role="alert">{Server.explain(problem)}</p>
+								_ => <></>
+							}}
 						</form>
 					</li>
 				)}

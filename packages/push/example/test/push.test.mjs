@@ -547,6 +547,8 @@ eachEngine("in a browser, behind a guard that refuses every script the app would
 			[{ endpoint: made.endpoint, p256dh: made.keys.p256dh, auth: made.keys.auth, owner: "" }],
 			"posted to the plugin's endpoint, through the app's middleware, and kept",
 		);
+		await (await tab.findByRole("button", { name: "Notify everyone" })).click();
+		assert.equal((await tab.findByRole("status", {}, { ms: 10_000 })).text, "Queued: 1", "the page's own form, answered in place");
 		await (await tab.findByRole("button", { name: "Turn notifications off" })).click();
 		await tab.page.wait("document.querySelector('[data-push-state]').value === 'off'", 10_000);
 		assert.deepEqual(await db.sql`select endpoint from push_subscriptions`, [], "unsubscribed: forgotten");

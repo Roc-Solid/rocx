@@ -7,7 +7,8 @@ import ../../../../Generated/Api
 ## where it is. Signed in only (`Middlewares.signed_in`).
 meta = { title: "Thank you" }
 
-## What the checkout bought, as Stripe says now; a problem when it isn't the signed-in user's.
+## What the checkout bought, as Stripe says now; a 404 when it isn't the signed-in user's, and another
+## problem when Stripe or the database couldn't say.
 bought! : Str => Try({ what : Str, subscription : Bool, paid : Bool }, Server.Problem)
 bought! = |id| Api.get_billing_done({}).with_query([{ name: "session_id", value: id }]).send!({})
 
@@ -32,10 +33,16 @@ view! = |_| {
 					<p role="status">{said(done)}</p>
 					<p><a href={if (done.subscription) "/pro" else "/ebook"}>Go on</a> · <a href="/account">Your account</a></p>
 				</div>
-			Err(_) =>
+			Err(Refused(404, _)) =>
 				<div role="alert">
 					<h1>That checkout isn't here</h1>
 					<p><a href="/">Back to pricing</a></p>
+				</div>
+			Err(_) =>
+				# They may well have paid: don't send them to pay again.
+				<div role="alert">
+					<h1>We couldn't check your payment just now</h1>
+					<p>There's no need to pay again. Reload this page in a minute, or see <a href="/account">your account</a>.</p>
 				</div>
 		}}
 	</main>

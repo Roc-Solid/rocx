@@ -11,9 +11,9 @@ import ../../../../Plans
 ## go to); and their orders.
 get! : { request : Server.Request, params : {}, context : Middlewares.Me } => Try({ email : Str, plan : Str, status : Str, ended : Bool, until : Str, ending : Bool, customer : Bool, orders : List({ id : Str, what : Str, day : Str }) }, Endpoint.Refusal)
 get! = |{ context, .. }| {
-	orders : Try(List({ session_id : Str, what : Str, created_at : I64 }), _)
-	orders = Db.all!("select session_id, what, created_at from orders where user_id = $1 order by created_at desc", [Text(context.user)])
-	listed = (orders ?? []).map(|order| { id: order.session_id, what: order.what, day: Plans.day(order.created_at) })
+	orders : List({ session_id : Str, what : Str, created_at : I64 })
+	orders = Db.all!("select session_id, what, created_at from orders where user_id = $1 order by created_at desc", [Text(context.user)])?
+	listed = orders.map(|order| { id: order.session_id, what: order.what, day: Plans.day(order.created_at) })
 	customer = Stripe.customer!(context.user).is_ok()
 	match Stripe.subscription!(context.user) {
 		Ok(subscription) => {

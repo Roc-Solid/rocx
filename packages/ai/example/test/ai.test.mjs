@@ -9,7 +9,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildForTests, startServer, testSqlite, until } from "../../../testing/index.mjs";
+import { buildForTests, eachEngine, launchBrowser, startServer, testSqlite, until } from "../../../testing/index.mjs";
 import { KEY, standIn } from "./stand-in.mjs";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -474,4 +474,67 @@ test("a run's spans (D-199): the assistant's run, each call to the model and eac
 	assert.equal(value(assistant, "rocx.ai.cost_usd"), "0.0037696", "the run's cost counts its agent's");
 	assert.equal(value(add, "gen_ai.tool.name"), "add_note");
 	assert.ok(!JSON.stringify(ours).includes("Buy rice"), "what was asked and answered isn't in a span");
+});
+
+// The page in a browser: its three forms are read by the page (`use_action!`), each answered in
+// place, and none has the page read `GET /api` again, which would start a new chat.
+eachEngine("in a browser", (engine) => {
+	let browser;
+
+	before(async () => {
+		browser = await launchBrowser({ engine });
+	});
+
+	after(async () => {
+		await browser?.close();
+	});
+
+	test("a message, a meal and the notes' summary, then another message: still the same chat; one refused stays in its box, with why under it", async () => {
+		const tab = await browser.open(`${app.url}/`);
+		const box = () => tab.findByLabelText("Message");
+		const typed = () => tab.page.eval("document.querySelector('[aria-label=\"Message\"]').value");
+		const say = async (text) => {
+			await (await box()).fill(text);
+			await (await tab.findByRole("button", { name: "Send" })).click();
+		};
+		await say("Hello there");
+		await tab.findByText("You said: Hello there", { ms: 10_000 });
+		assert.equal(await typed(), "", "taken: the box is empty");
+
+		// A message the server refuses: kept, and why.
+		await say("   ");
+		assert.match((await tab.findByRole("alert", {}, { ms: 10_000 })).text, /say something/);
+		assert.equal(await typed(), "   ", "not lost");
+
+		// A meal the model couldn't read, then read: what was typed is still there both times.
+		const meal = () => tab.page.eval("document.querySelector('[aria-label=\"What you ate\"]').value");
+		await (await tab.findByLabelText("What you ate")).fill("an apple");
+		api.turn({ blocks: [{ type: "text", text: "no record" }] });
+		await (await tab.findByRole("button", { name: "Read it" })).click();
+		await tab.waitFor(async () => /didn't fit/.test(await tab.text()), { ms: 10_000 });
+		assert.equal(await meal(), "an apple");
+		api.turn({ blocks: [{ type: "text", text: '{"items":[{"food":"apple","grams":180,"kcal":94}],"total_kcal":94}' }] });
+		await (await tab.findByRole("button", { name: "Read it" })).click();
+		await tab.findByRole("table", {}, { ms: 10_000 });
+		assert.equal(await meal(), "an apple");
+
+		api.turn({ blocks: [{ type: "text", text: "You need milk." }] });
+		await (await tab.findByRole("button", { name: "Sum them up" })).click();
+		await tab.waitFor(async () => /You need milk\.|There are no notes yet\./.test(await tab.text()), { ms: 10_000 });
+		api.queue.length = 0;
+
+		// Pressed twice: sent once.
+		await (await box()).fill("Still here?");
+		await tab.page.eval("(() => { const send = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Send'); send.click(); send.click(); })()");
+		await tab.findByText("You said: Still here?", { ms: 10_000 });
+		assert.deepEqual(
+			api.requests.at(-1).body.messages.map((message) => [message.role, message.content.map((block) => block.text).join("")]),
+			[["user", "Hello there"], ["assistant", "You said: Hello there"], ["user", "Still here?"]],
+			"the conversation goes on",
+		);
+		const asked = await tab.page.eval("performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname)");
+		assert.equal(new Set(asked.filter((path) => path.startsWith("/api/chat/"))).size, 1, "one chat");
+		assert.ok(!asked.includes("/api"), "no new chat asked for");
+		assert.deepEqual(tab.errors, []);
+	});
 });

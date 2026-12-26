@@ -1,24 +1,20 @@
 import pf.Html
+import pf.Router exposing [use_action!]
 import pf.Server
-import pf.Solid exposing [create_signal!]
 import push.PushButton
 import ../Generated/Api
 
-## Asks the server to notify everyone (`POST /push/announce`), from the button's handler: how
-## many it queued, or why not.
-announce! : () => Str
-announce! = ||
-	match Api.post_push_announce({}).send!({}) {
-		Ok(said) => said
-		Err(problem) => Server.explain(problem)
-	}
-
+## The button that turns this browser's notifications on and off (the package's), and one that
+## notifies everyone (`POST /push/announce`): how many it queued, or why not.
 view! = |_| {
-	(said!, set_said!) = create_signal!("")
+	announcing = use_action!(Api.post_push_announce({}))
 	<main>
 		<h1>Push</h1>
 		<PushButton api="/push" />
-		<button type="button" on:click={|| set_said!(announce!())}>Notify everyone</button>
-		<p>{said!()}</p>
+		<form method="post" action={announcing.url()}>
+			<button disabled={announcing.pending!()}>Notify everyone</button>
+		</form>
+		{match announcing.result!() { Ok(said) => <p role="status">{said}</p>, Err(_) => <></> }}
+		{match announcing.error!() { Ok(problem) => <p role="alert">{Server.explain(problem)}</p>, Err(_) => <></> }}
 	</main>
 }

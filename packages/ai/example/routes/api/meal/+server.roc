@@ -1,5 +1,6 @@
 import pf.Server
 import pf.Endpoint
+import pf.Router
 import ai.Ai
 
 ## POST /api/meal: a meal described in words, and perhaps photographed (a form with a file,
@@ -8,6 +9,9 @@ import ai.Ai
 ## billed too, and its refusal says so.
 post! : { request : Server.Request, params : {}, context : c, body : { text : Str } } => Try({ items : List({ food : Str, grams : U32, kcal : U32 }), total_kcal : U32, cost_usd : Dec }, Endpoint.Refusal)
 post! = |{ request, body, .. }| {
+	# The page reads nothing again: this answer is all that changed, and reading `GET /api` again
+	# would start a new chat.
+	Router.revalidate!([])
 	files =
 		match Server.file(request, "photo") {
 			Ok(photo) => [Image({ data: photo.bytes, mime: photo.type })]

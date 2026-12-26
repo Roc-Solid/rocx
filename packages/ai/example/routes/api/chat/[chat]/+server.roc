@@ -1,6 +1,7 @@
 import pf.Server
 import pf.Endpoint
 import pf.Events
+import pf.Router
 import ai.Agent
 import ai.Ai
 import ai.Message
@@ -12,6 +13,9 @@ import ../../../../Team
 ## listens to this path's events for the answer.
 post! : { request : Server.Request, params : { chat : Str }, context : c, body : { text : Str } } => Try({}, Endpoint.Refusal)
 post! = |{ params, body, .. }| {
+	# The page reads nothing again: the answer's events say what changed, and reading `GET /api` again
+	# would start a new chat.
+	Router.revalidate!([])
 	text = body.text.trim()
 	if text.is_empty() {
 		Err(BadRequest("say something"))

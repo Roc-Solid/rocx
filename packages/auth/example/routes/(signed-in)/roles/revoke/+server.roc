@@ -13,10 +13,8 @@ post! : { request : Server.Request, params : {}, context : Middlewares.Me, body 
 post! = |{ context, body, .. }| {
 	Policy.need(context, Grant)?
 	user = Auth.user_by_email!(body.email)?
-	{
-		revoked : Accounts.Role
-		revoked = Pro
-		ended = Roles.revoke!({ user: user.id, role: revoked, via: Gift, by: context.real_user })?
-		Ok({ revoked: ended })
-	}
+	revoked : Accounts.Role
+	revoked = Pro
+	ended = Roles.revoke!({ user: user.id, role: revoked, via: Gift, by: context.real_user })?
+	Ok({ revoked: ended })
 }
