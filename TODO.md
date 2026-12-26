@@ -709,12 +709,6 @@ and what is parked, with why.
 
 ## Parked
 
-- **`_setjmp` in `engine/src/guard.c`** in place of `setjmp`, which saves the signal mask with a system
-  call each time a guard is set: rows were made 24% faster on a Mac with it, when the phones still used
-  the guard (`spike/ota-wasm`). The server's render and calls are what use it now. They may need the
-  mask: the server's preemption jumps to the guard from a signal's handler. Look at that first, and
-  measure a render.
-
 - **packages/charts:** a line chart's ticks along the bottom fall on round numbers of its `x` (days
   since 1970 in steps of 1, 2, 5, 10 or 20; hours in fives), not each Monday or the first of a
   month. Ticks that know days, hours and months wait for an app that needs them.

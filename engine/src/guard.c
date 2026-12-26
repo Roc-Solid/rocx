@@ -10,6 +10,12 @@
 //
 // `current` is the thread's, but belongs to the call running on it: one that pauses swaps it out
 // (`rocx_guard_swap`), and back in when it resumes.
+//
+// `_setjmp` and `_longjmp`, not `setjmp` and `longjmp`: on macOS those also save and restore the
+// thread's signal mask, a system call each time (about 225 ns a guarded call on an M5, against 5),
+// and every computation of a render is a guarded call. (In musl the two are one function.) So never
+// escape from inside a signal's handler: the signal would stay blocked on the thread. preempt.rs's
+// doesn't: a call past its deadline escapes once the handler has returned, which puts the mask back.
 #include <setjmp.h>
 #include <stddef.h>
 
@@ -19,7 +25,7 @@ int rocx_guarded(void (*call)(void *), void *data) {
     jmp_buf here;
     jmp_buf *volatile outer = current;
     current = &here;
-    if (setjmp(here) != 0) {
+    if (_setjmp(here) != 0) {
         current = outer;
         return 1;
     }
@@ -33,7 +39,7 @@ int rocx_guard_active(void) {
 }
 
 void rocx_guard_escape(void) {
-    longjmp(*current, 1);
+    _longjmp(*current, 1);
 }
 
 // The running call's jump target, swapped for `with`: a call into Roc that pauses (a coroutine:

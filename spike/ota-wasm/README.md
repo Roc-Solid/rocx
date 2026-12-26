@@ -26,8 +26,8 @@ machines sent byte for byte the same batches (38 MB, `DIGEST=1`).
   stays native and only Roc is interpreted.
 - **`--opt=size` is up to 9 times slower here** interpreted than `--opt=speed`, and bigger.
 - **guard.c's `setjmp` saves the signal mask, a system call each time.** `_setjmp` (in the spike)
-  makes rows 24% faster in the native build too on the Mac, 12% on Android. The server's guard is jumped
-  to from its preemption's signal, so it may need the mask: look before changing it there.
+  makes rows 24% faster in the native build too on the Mac, 12% on Android. guard.c has it since: the
+  server's preemption jumps to the guard only once its signal's handler has returned, the mask put back.
 - JavaScriptCore without its JIT ran the whole app.wasm about 25 to 80 times slower than native.
   wasm3 (28ecb9a) refuses the module.
 
