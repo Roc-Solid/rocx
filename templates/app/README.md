@@ -28,8 +28,7 @@ and reloads the page when you save a file. Under `rocx dev`:
 | `main.roc` | The server's program: the plugins (mail and sign-in), the database |
 | `AGENTS.md`, `CLAUDE.md` | Notes for coding agents: rocx's rules in a block `rocx agents` keeps up to date, and yours outside it; `CLAUDE.md` imports `AGENTS.md` |
 | `Middlewares.roc` | What requests go through: `default` (every request), `signed_in`, `anyone`, `mail_limit`; each `+middleware.roc` under `routes/` names one |
-| `Accounts.roc` | The app's users: who may sign in (`admit!`), where else one may sign in (`providers`), the sign-in steps that ask both (`steps`, which `routes/auth/` calls), and reading a user (`user!`) |
-| `migrations/` | The database's tables, as SQL, applied in order as the server starts |
+| `Accounts.roc` | Who may sign in (`admit!`), where else one may sign in (`providers`), and the sign-in steps that ask both (`steps`, which `routes/auth/` calls). The users are packages/auth's: `Auth.user!(id)` reads one |
 | `routes/` | The pages and endpoints: a folder each, its path the URL |
 | `routes/+middleware.roc` | What runs around every request: the security headers |
 | `routes/+layout.rocx` | The document around every page, and the app's look (colours, light and dark) |
@@ -103,15 +102,16 @@ lets you send from. (`MAIL_FROM`, when it is set, wins over `from`.)
 
 `DATABASE_URL` moves a SQLite or Turso file elsewhere too: `sqlite:/srv/app/app.db`.
 
-To add a table, add the next migration (`migrations/0002_….sql`). The server applies new ones as
-it starts, once each. Read and write with `Db.all!`, `Db.one!`, `Db.maybe!` and `Db.run!` in an
+To add a table, make `migrations/` and its first migration (`migrations/0001_notes.sql`, then
+`0002_….sql`). The server applies new ones as it starts, once each. The users are in packages/auth's
+tables: keep what else you know of a person (a name, a picture) in a table of your own, by the id
+`Auth.user!` gives. Read and write with `Db.all!`, `Db.one!`, `Db.maybe!` and `Db.run!` in an
 endpoint.
 `rocx check --sql` checks each statement against your database's engine, and each row against its
 Roc type.
 
-To move to another database, change the line. The migration this app starts with works on all
-three (text ids, times as `bigint` milliseconds), and so does packages/auth's. Keep yours that way
-if you may move. The data doesn't move with it: copy it over yourself.
+To move to another database, change the line. packages/auth's migrations work on all three (text
+ids, times as `bigint` milliseconds). Keep yours that way if you may move. The data doesn't move with it: copy it over yourself.
 
 ## Two-factor sign-in
 

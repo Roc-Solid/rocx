@@ -7,7 +7,6 @@ import guard.Guard
 import guard.Ip
 import guard.RateLimit
 import guard.Security
-import Accounts
 
 ## What requests go through. Each is named by a `+middleware.roc` under routes/, which runs around
 ## every page and endpoint in its directory and the directories below it: `default` in routes/
@@ -16,7 +15,7 @@ import Accounts
 Middlewares := [].{
 
 	## What a signed-in route is handed: the user, and the id of the session they came with.
-	Me : { user : Accounts.User, session : Str }
+	Me : { user : Auth.User, session : Str }
 
 	## What a route anyone may use is handed: whether the request is signed in.
 	Visitor : { signed : Auth.Signed }
@@ -33,9 +32,9 @@ Middlewares := [].{
 	signed_in : Middleware({}, Middlewares.Me)
 	signed_in = Auth.required_with(
 		|{}, session|
-			match Accounts.user!(session.user) {
-				Ok(Found(user)) => Ok({ user: user, session: session.id })
-				Ok(Missing) => Err(SignedOut)
+			match Auth.user!(session.user) {
+				Ok(user) => Ok({ user: user, session: session.id })
+				Err(NotFound) => Err(SignedOut)
 				Err(DbErr(why)) | Err(BadRow(why)) => {
 					Log.error!("accounts: a user couldn't be read", { error: why })
 					Err(Answer(Server.refused(500, "Your account couldn't be read just now. Try again in a minute.")))

@@ -24,7 +24,7 @@ view! = |_|
 			</li>
 			<li>
 				<h2>Your data</h2>
-				<p>Add a table in <code>migrations/</code> (the next file is <code>0002_….sql</code>), then read and write it with <code>Db.all!</code> and <code>Db.run!</code> in a route's <code>+server.roc</code>.</p>
+				<p>Add a table in <code>migrations/</code> (the first file is <code>0001_….sql</code>), then read and write it with <code>Db.all!</code> and <code>Db.run!</code> in a route's <code>+server.roc</code>.</p>
 			</li>
 		</ol>
 		<p class="more">README.md says the rest: mail, the database, going live. The guide is at <a href="https://roc-solid.github.io/">roc-solid.github.io</a>.</p>

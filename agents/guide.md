@@ -386,8 +386,8 @@ say who it is for once, in the middleware that knows
 steps in `Trace.span!(name, attributes, || …)`. packages/otel sends the spans to a collector,
 packages/posthog a model's calls to PostHog's AI observability. Never put prompts, bodies or addresses in a span's attributes.
 
-packages/auth can keep the app's users (`Auth.user_for!` in the app's `admit!`, `Auth.user!`;
-`rocx new`'s template still keeps a `users` table of its own) and their roles (`Roles.current!`).
+packages/auth keeps the app's users (`Auth.user_for!` in the app's `admit!`, `Auth.user!`; what else
+the app knows of a person is a table of its own, keyed by their id) and their roles (`Roles.current!`).
 `admit!` turns each of `user_for!`'s refusals (`NoAddress`, `AddressTaken`: no user can be kept for
 the sign-in, and the package logs why) into the words its sign-in page shows.
 Its sign-in steps are made once, `steps = Auth.steps({ providers: Accounts.providers, admit!:

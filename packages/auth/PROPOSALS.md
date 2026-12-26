@@ -67,8 +67,7 @@ and nested transactions (D-076). And one more the user asked for: impersonation
 
 ## 7. Users' next steps (D-134 built the first)
 
-- **The apps onto it**: `rocx new`'s template (its `users` table and `made!`), the notes example
-  (`Store.person_for!`) and packages/stripe's example (`Accounts.made!`) still keep users of their
+- **The apps onto it**: `rocx new`'s template is; the notes example (`Store.person_for!`) and packages/stripe's example (`Accounts.made!`) still keep users of their
   own. Moving them onto `user_for!` is next.
 
 ## Open questions

@@ -504,9 +504,8 @@ and what is parked, with why.
   phone navigates by the app's table alone: give it each tree's); a static copy leaves trees out; no
   mount under a `[param]`; `rocx dev` watches only the trees mounted when it started.
 
-- **Apps still keeping their own users (D-134):** `rocx new`'s template (templates/app: its users
-  table and `made!`), examples/notes (`Store.person_for!`) and packages/stripe's example
-  (`Accounts.made!`) onto `Auth.user_for!`; drop `crypto` from packages/auth/example's header if it
+- **Apps still keeping their own users (D-134):** examples/notes
+  (`Store.person_for!`) and packages/stripe's example (`Accounts.made!`) onto `Auth.user_for!`; drop `crypto` from packages/auth/example's header if it
   builds without it.
 - **packages/device** (`packages/device/PROPOSALS.md`): two tabs of an app in step (the browser's
   `storage` event; waits on a browser call that answers later, packages/push's PROPOSALS.md §5).

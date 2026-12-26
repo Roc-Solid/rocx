@@ -71,7 +71,7 @@ Help := [].{
 			name: "new",
 			usage: ["rocx new [dir] [--db sqlite|postgres|turso]"],
 			about: [
-				"A new app in `dir`, new or empty (asked for at a terminal when not given), from rocx's template: pages, sign-in into the app's own users table (packages/auth: an email link; Google and GitHub once their keys are set; any address under `rocx dev`; two-factor for those who turn it on), guard's security headers, other sites' posts refused, sign-in mail rate limited, `AGENTS.md` and `CLAUDE.md` (`rocx agents`), and a `README.md` that says what to change first.",
+				"A new app in `dir`, new or empty (asked for at a terminal when not given), from rocx's template: pages, sign-in, with the app's users kept (packages/auth: an email link; Google and GitHub once their keys are set; any address under `rocx dev`; two-factor for those who turn it on), guard's security headers, other sites' posts refused, sign-in mail rate limited, `AGENTS.md` and `CLAUDE.md` (`rocx agents`), and a `README.md` that says what to change first.",
 				"`.rocx-version` names the app's version of rocx (commit it); `.rocx` is the link its header reaches the platform and the packages through (gitignore it). From a clone of the repository, `.rocx` links to the clone and there is no `.rocx-version`.",
 			],
 			options: [

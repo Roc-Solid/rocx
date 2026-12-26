@@ -34,7 +34,7 @@ The server opens a SQLite file, `data/app.db`, as every app that names no databa
 hello keeps nothing in it. `rocx dev` also writes `Generated/` (modules made from your routes) and
 `build/`. All three are gitignored.
 
-Your own app can live anywhere. `rocx new my-app` makes one with sign-in, a users table and its
+Your own app can live anywhere. `rocx new my-app` makes one with sign-in, its users kept and its
 tests. A folder with only a `routes/` works too: run `rocx dev` there (`bin/rocx` on your `PATH`),
 and it writes a `main.roc` like this one.
 

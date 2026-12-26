@@ -84,7 +84,8 @@ for (const { database, name } of flavors) {
 		test("rocx check (both programs), rocx check --sql and rocx test pass", async () => {
 			const relative = join("templates", "build", database, "acme");
 			await rocx("check", relative);
-			assert.match(await rocx("check", "--sql", relative), /no problems/);
+			// The app starts with no SQL of its own: its users are packages/auth's.
+			assert.match(await rocx("check", "--sql", relative), /no statements to check/);
 			assert.match(await rocx("test", relative), /tests passed/);
 		});
 

@@ -1,6 +1,6 @@
 import pf.Server
 import pf.Endpoint
-import ../Accounts
+import auth.Auth
 import ../Middlewares
 Route_ApiMeServer := [].{
 ## GET /api/me: who is signed in, for the layout's bar: their address, or "" for nobody. Anyone may
@@ -9,9 +9,10 @@ get! : { request : Server.Request, params : {}, context : Middlewares.Visitor } 
 get! = |{ context, .. }|
 	match context.signed {
 		SignedIn(session) =>
-			match Accounts.user!(session.user)? {
-				Found(user) => Ok({ email: user.email })
-				Missing => Ok({ email: "" })
+			match Auth.user!(session.user) {
+				Ok(user) => Ok({ email: user.email })
+				Err(NotFound) => Ok({ email: "" })
+				Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
 			}
 		SignedOut => Ok({ email: "" })
 	}

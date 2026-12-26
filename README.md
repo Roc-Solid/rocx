@@ -96,7 +96,7 @@ rocx build               # dist/: the server and what it serves, to deploy (--im
 
 The app signs people in from the start (packages/auth: a link by email, Google and GitHub once
 their keys are set, and under `rocx dev` any address at once; two-factor sign-in for those who turn
-it on), keeps its users in its own table,
+it on), keeps its users (packages/auth's tables),
 refuses other sites' posts, sends guard's security headers, and limits the sign-in mail. Its
 `README.md` says what to change first, and how to test it (`rocx test`), deploy it (`rocx build`,
 behind a TLS proxy, or `rocx build --image`) and upgrade it (`rocx upgrade`, then `rocx check --fix`,

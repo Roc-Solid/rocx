@@ -194,7 +194,7 @@ view! = |_| {
 						<p>
 							<code>rocx new</code> makes an app in its own folder and asks which database: SQLite (the
 							default, a file beside the server), Postgres or Turso. It comes with sign-in by a mailed link
-							(or Google and GitHub, once their keys are set), optional two-factor codes, a users table,
+							(or Google and GitHub, once their keys are set), optional two-factor codes, its users kept,
 							refusal of other sites' posts, security headers, and rate-limited sign-in mail.
 						</p>
 						<Code source={"rocx new my-app\ncd my-app\nrocx dev"} numbers={Bool.False} plain />

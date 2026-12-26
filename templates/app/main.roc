@@ -5,9 +5,9 @@
 ##
 ## This is the server's program. rocx writes nearly all of it from `routes/` (pages, layouts and
 ## endpoints, and the middleware: each `+middleware.roc` runs around the routes in its directory)
-## into `Generated/App`, with `migrations/` in it. This file says the rest: the plugins
+## into `Generated/App`, with the SQL files of `migrations/`, once you add one, in it. This file says the rest: the plugins
 ## (mail and sign-in), and the database.
-app [program] { auth: "{{root}}/packages/auth/main.roc", crypto: "{{root}}/packages/crypto/main.roc", email: "{{root}}/packages/email/main.roc", guard: "{{root}}/packages/guard/main.roc", pf: platform "{{root}}/server/platform/main.roc", qr: "{{root}}/packages/qr/main.roc", testing: "{{root}}/packages/testing/main.roc" }
+app [program] { auth: "{{root}}/packages/auth/main.roc", email: "{{root}}/packages/email/main.roc", guard: "{{root}}/packages/guard/main.roc", pf: platform "{{root}}/server/platform/main.roc", qr: "{{root}}/packages/qr/main.roc", testing: "{{root}}/packages/testing/main.roc" }
 
 import auth.Auth
 import email.Email
@@ -21,7 +21,7 @@ program = App.program({
 		# and anywhere else the server doesn't start. Put an address here that your mail service lets
 		# you send from.
 		Email.plugin({ from: "{{title}} <hello@example.com>" }),
-		# Signing in (packages/auth): its tables and settings. Its steps are routes of the app's, in
+		# Signing in (packages/auth): its tables, the app's users among them, and settings. Its steps are routes of the app's, in
 		# routes/auth/ (a mailed link, a provider and back, the code, signing out, the dev sign-in),
 		# where `Accounts.steps` asks `Accounts.admit!` which user someone is. A mailed link opens
 		# /sign-in/link; a provider of `Accounts.providers` is offered once its environment variables

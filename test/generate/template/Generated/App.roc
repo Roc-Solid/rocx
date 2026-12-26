@@ -12,7 +12,6 @@ import pf.Plugin
 import pf.Trace
 import Route_RootMiddleware
 import Routes
-import "../migrations/0001_users.sql" as m0001_users : Str
 
 App := [].{
 	## What only the app can say: `init!`, which makes the app's context once, when the server starts
@@ -71,7 +70,7 @@ App := [].{
 			}
 		},
 		database: config.database,
-		migrations: [{ name: "0001_users.sql", sql: m0001_users }],
+		migrations: [],
 		actors: [],
 		# The app's own plugin first, adding nothing but its places to open (D-111), then the packages'.
 		plugins: [Plugin.running({ name: "app", links: App.links(config.links) })].concat(config.plugins.map(Plugin.running)),

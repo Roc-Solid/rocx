@@ -19,7 +19,7 @@ get! = |{ context, .. }| {
 }
 
 ## `user`'s two-factor sign-in, for the page.
-two_factor! : Accounts.User => Try([Off, Pending({ secret : Str, uri : Str }), On({ recovery_codes : U64 })], [DbErr(Str), BadRow(Str)])
+two_factor! : Auth.User => Try([Off, Pending({ secret : Str, uri : Str }), On({ recovery_codes : U64 })], [DbErr(Str), BadRow(Str)])
 two_factor! = |user|
 	match Auth.two_factor!(user.id)? {
 		On({ recovery_codes, .. }) => Ok(On({ recovery_codes: recovery_codes }))
