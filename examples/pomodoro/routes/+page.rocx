@@ -1,6 +1,7 @@
 import pf.Html
 import pf.Errored
 import pf.Loading
+import pf.Server
 import pf.Time
 import pf.Title
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!]
@@ -19,7 +20,8 @@ import ../Generated/Api
 ## tab the browser slows down, or a phone that put the app to sleep, shows the right time again the
 ## moment it ticks. At zero the session ends: a sound and a buzz on a phone (packages/device),
 ## a focus session recorded on the server (`POST /api/sessions`, which has
-## today's count read again), and the next session set up, waiting to be started.
+## today's count read again), and the next session set up, waiting to be started. One the server
+## couldn't record says so, with a button that sends it again.
 meta = { title: "Pomodoro" }
 
 view! = |_| {
@@ -72,7 +74,7 @@ view! = |_| {
 		}
 		set_clock!(Paused)
 	}
-	# A mode chosen (a tab, or skipping to the next): its whole length, waiting to be started.
+	# A mode chosen (its button, or skipping to the next): its whole length, waiting to be started.
 	choose! = |mode| {
 		set_clock!(Paused)
 		set_mode!(mode)
@@ -83,9 +85,9 @@ view! = |_| {
 	<main class="pomodoro" class:resting={mode!() == Break}>
 		<Title>{if (running!()) "${Pomodoro.clock(left!())} · ${Pomodoro.name(mode!())}" else "Pomodoro"}</Title>
 		<h1>Pomodoro</h1>
-		<div class="modes" role="tablist">
-			<button class="mode" class:active={mode!() == Focus} role="tab" aria-selected={if (mode!() == Focus) "true" else "false"} on:click={|| choose!(Focus)}>Focus</button>
-			<button class="mode" class:active={mode!() == Break} role="tab" aria-selected={if (mode!() == Break) "true" else "false"} on:click={|| choose!(Break)}>Break</button>
+		<div class="modes" role="group" aria-label="Session">
+			<button class="mode" class:active={mode!() == Focus} aria-pressed={if (mode!() == Focus) "true" else "false"} on:click={|| choose!(Focus)}>Focus</button>
+			<button class="mode" class:active={mode!() == Break} aria-pressed={if (mode!() == Break) "true" else "false"} on:click={|| choose!(Break)}>Break</button>
 		</div>
 		<svg class="ring" viewBox="0 0 120 120" role="timer" aria-label={"${Pomodoro.clock(left!())} left"}>
 			<circle class="track" cx="60" cy="60" r="52" />
@@ -112,6 +114,12 @@ view! = |_| {
 					</div>
 				</Loading>
 			</Errored>
+			{...sessions.refused!().map(|each|
+				<div key={each.id} class="unrecorded" role="alert">
+					<p>A session wasn't recorded: {Server.explain(each.why)}</p>
+					<button on:click={|| sessions.resend!(each.id)}>Try again</button>
+				</div>
+			)}
 		</section>
 	</main>
 }
@@ -233,6 +241,15 @@ view! = |_| {
 		margin: 0 0 0.5rem;
 		text-align: center;
 		color: #6b605a;
+	}
+
+	.unrecorded {
+		margin-top: 1rem;
+		text-align: center;
+	}
+
+	.unrecorded p {
+		margin: 0 0 0.5rem;
 	}
 
 	.bar {

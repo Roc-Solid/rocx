@@ -96,20 +96,21 @@ or set the variables. Behind a proxy that speaks TLS, set `PUBLIC_URL=https://�
 | Who you are: a name and a colour, kept as a session by packages/auth's plugin, with none of its sign-in routes (D-116: nobody signs in by a link or a provider). Joining starts it and ends the one the browser had (`Auth.switch!`), `Auth.required_with` reads it and sends a page asked for without one to join, and a channel's check reads it from the stream's cookies. The people are the app's own table (`people`: a name and a colour, no address), not packages/auth's users, which are kept by address (D-134) | `main.roc` (`Auth.plugin`), `routes/api/join/+server.roc`, `Middlewares.member`, `Store.join!` |
 | SQLite in the server's process: migrations, transactions that take turns, a `json` column, every query in one module | `main.roc`, `migrations/`, `Store.roc` |
 | A seed that can run twice: three people and a board that looks lived in | `migrations/0002_seed.sql` |
-| Forms that work without JavaScript: each has `method="post"` and an `action`. With JavaScript, each is sent with `fetch` and the page stays: most through an action (`on:submit`), the rest by the runtime, which sends any form to one of the app's endpoints itself (D-095), their answers read with `use_action!`. A yes or no (a label's `on`, a line's `done`, `archived`) is a `Bool`: JSON's `true`, or a plain form's `on=true`, read by the body's type (D-038) | every `<form>`, `Board.LabelSet`, `Board.Tick` |
-| What the server refuses (someone else is editing the card: 409; the rate limit: 429; what someone deleted meanwhile: 404), said where the change was made: beside its form, on the card's tile for an archiving (its panel closes as it is sent), in the page's corner for a move. Each reads its action's refused submissions (`refused!`), says why in the board's words (`Shared.refused`) and forgets one with its ✕ (`forget!`). Without JavaScript, the page a plain form comes back to says it too | `Ui/Refusals.rocx`, `Ui/Shared.roc`; `Ui/ColumnView.rocx`, `Ui/AddColumn.rocx`, `Ui/CardPanel.rocx`, `Ui/CardTile.rocx`, `Ui/Archive.rocx`, the page's `.corner` |
+| Forms that work without JavaScript: each has `method="post"` and an `action`. With JavaScript, each is sent with `fetch` and the page stays: by the runtime, which sends any form to one of the app's endpoints itself (D-095), its answer read with `use_action!`; or, where the page checks what was typed first or closes something, by an `on:submit` that sends it with the action's `send!`. A yes or no (a label's `on`, a line's `done`, `archived`) is a `Bool`: JSON's `true`, or a plain form's `on=true`, read by the body's type (D-038) | every `<form>`, `Board.LabelSet`, `Board.Tick` |
+| What the server refuses (someone else is editing the card: 409; the rate limit: 429; what someone deleted meanwhile: 404), said where the change was made, with what was typed still in its field: beside its form, on the card's tile for an archiving (its panel closes as it is sent), in the page's corner for a move. Each reads its action's refused submissions (`refused!`), says why in the board's words (`Shared.refused`) and forgets one with its ✕ (`forget!`). Without JavaScript, the page a plain form comes back to says it too | `Ui/Refusals.rocx`, `Ui/Shared.roc`; `Ui/ColumnView.rocx`, `Ui/AddColumn.rocx`, `Ui/CardPanel.rocx`, `Ui/CardTile.rocx`, `Ui/Archive.rocx`, the page's `.corner` |
 | Pure and effectful components: `view` for what only shows its props, `view!` for what keeps state | `Ui/Avatar.rocx` (pure); `Ui/ColumnView.rocx`, `Ui/CardTile.rocx`, `Ui/CardPanel.rocx` (effectful) |
 | Scoped styles, light and dark | each component's `<style>`; the colour tokens in `routes/+layout.rocx` |
 
 ## How the parts fit
 
-The board's page makes the state its parts share once, in `routes/(members)/b/[board]/+page.rocx`, and hands
-it to each component as `shared` (`Ui/Shared.roc` says what is in it). Each entry is an accessor, a
-setter or the page's submissions: `board!` (the board as it shows), `dragging!` and `over!` (the card
-being dragged and where it would land), `open!` (the card that is open), `others!` (who else is on
-the board), `adds` (the new cards sent: those on their way shown dimmed at their column's end, each
-a row keyed by its submission's id, so two cards of one title are two rows; those refused beside the
-column's form). A part that reads one of them is patched when it changes, and only that part.
+The board's page makes the state its parts share once, in `routes/(members)/b/[board]/+page.rocx`,
+and hands it to each component as `shared` (`Ui/Shared.roc` says what is in it). Each entry is an
+accessor, a setter or the page's submissions: `board!` (the board as it shows), `dragging!` and
+`over!` (the card being dragged and where it would land), `set_open!` (opens a card, or closes it),
+`others!` (who else is on the board), `adds` (the new cards sent: those on their way shown dimmed at
+their column's end, each a row keyed by its submission's id, so two cards of one title are two rows;
+those refused beside the column's form). A part that reads one of them is patched when it changes,
+and only that part.
 
 ### Moves before the server has them
 
@@ -227,7 +228,8 @@ node --test 'examples/board/test/*.test.mjs'       # a SQLite file each; the bro
   nothing), moves and their ranks, refused moves, a late take after a release taking nothing,
   labels, the checklist, archiving and deleting (a yes or no a JSON boolean, a card's id that isn't
   a number a 404), the forms without JavaScript (and the refusal the page they come back to shows,
-  in the column the card was for), and the rate limit.
+  in the column the card was for, or beside what was typed in the card's form), a database that can't
+  be read (a 500, the session kept), and the rate limit.
 - `test/http.test.mjs` keeps what needs Node: ten moves into one gap at once, the edit lease
   (taken, refused to someone else, renewed, released, running out: a short lease set for its
   server), the channel (members hear each change, a visitor is refused) and presence (the card a
@@ -242,7 +244,8 @@ node --test 'examples/board/test/*.test.mjs'       # a SQLite file each; the bro
   even though a renewal was still on its way; that opening a second card gives a panel whose lease
   and save are the second card's; that a third person opening a card updates the tile's avatar stack
   in place; that a delete refused while someone else edits the card says why, until it is dismissed;
-  that touch drags work; and that a hidden tab shows as away.
+  that a save the server refuses keeps what was typed; that touch drags work; and that a hidden tab
+  shows as away.
 
 The test files build the app once between them. Each starts a server of its own on its own SQLite
 file.

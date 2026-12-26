@@ -1,5 +1,6 @@
 import crypto.Base64
 import crypto.Sha256
+import Note
 
 ## Personal access tokens, which AI clients and scripts send as `Authorization: Bearer …`. Each is
 ## 32 random bytes (the server's `Random.bytes!`) in Base64 for URLs, and is never kept. What is
@@ -49,7 +50,7 @@ Token := [].{
 		name = given.trim()
 		if name.is_empty() {
 			Err("Give the token a name, to know it by later.")
-		} else if name.count_utf8_bytes() > 60 {
+		} else if Note.characters(name) > 60 {
 			Err("A token's name is 60 characters at most.")
 		} else {
 			Ok(name)
@@ -73,5 +74,6 @@ expect Token.hash("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb41
 expect Token.hash(made).count_utf8_bytes() == 64 and !Token.hash(made).contains(made)
 expect Token.hint("acme_pat_abcdWXYZ") == "WXYZ"
 expect Token.hint("ab") == "ab"
+expect Token.name_of(Str.repeat("ż", 60)).is_ok() and Token.name_of(Str.repeat("ż", 61)).is_err()
 expect Token.name_of("  Laptop ") == Ok("Laptop")
 expect Token.name_of("").is_err()

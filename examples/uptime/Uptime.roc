@@ -142,13 +142,6 @@ Uptime := [].{
 		}
 	}
 
-	## The average latency of a tally of days, in milliseconds (`0` without checks).
-	average_latency : List(Uptime.Day) -> U64
-	average_latency = |days| {
-		checks = days.fold(0, |total, day| total + day.checks)
-		if (checks == 0) 0 else days.fold(0, |total, day| total + day.latency_ms_sum) // checks
-	}
-
 	## Values with the gaps filled by the one before (the first gaps by the first value there is), so
 	## a line has no holes: an hour without checks keeps the line where it was.
 	filled : List([Value(U64), Gap]) -> List(U64)
@@ -205,8 +198,6 @@ expect Uptime.combine([], [a_day("2026-11-22", 10, 9)]) == [a_day("2026-11-22", 
 expect Uptime.since([a_day("2026-11-20", 10, 10), a_day("2026-11-21", 10, 5), a_day("2026-11-22", 10, 9)], "2026-11-21") == { checks: 20, up: 14 }
 expect Uptime.since([], "2026-11-21") == { checks: 0, up: 0 }
 expect Uptime.strip([a_day("2026-11-21", 10, 9)], ["2026-11-20", "2026-11-21"]) == [{ day: "2026-11-20", tally: { checks: 0, up: 0 } }, { day: "2026-11-21", tally: { checks: 10, up: 9 } }]
-expect Uptime.average_latency([a_day("2026-11-21", 10, 9), { day: "2026-11-22", checks: 30, up: 30, latency_ms_sum: 6000 }]) == 175
-expect Uptime.average_latency([]) == 0
 
 expect Uptime.level_of({ checks: 1000, up: 990 }) == Good
 expect Uptime.level_of({ checks: 1000, up: 989 }) == Minor

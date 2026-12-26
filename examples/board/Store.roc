@@ -109,13 +109,13 @@ Store := [].{
 	}
 
 	## Whether there is a board at `slug`: what its channel checks.
-	board_exists! : Str => Bool
+	board_exists! : Str => Try(Bool, [DbErr(Str), BadRow(Str)])
 	board_exists! = |slug| {
-		found : Try(List({ id : Str }), [DbErr(Str), BadRow(Str)])
-		found = Db.all!("select cast(id as text) as id from boards where slug = $1", [Text(slug)])
-		match found {
-			Ok([_, ..]) => Bool.True
-			_ => Bool.False
+		board : [Found({ id : Str }), Missing]
+		board = Db.maybe!("select cast(id as text) as id from boards where slug = $1", [Text(slug)])?
+		match board {
+			Found(_) => Ok(Bool.True)
+			Missing => Ok(Bool.False)
 		}
 	}
 

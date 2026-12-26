@@ -19,6 +19,22 @@ const scrollTo = (tab, index) => tab.page.eval(`(() => {
 	return columns;
 })()`);
 
+/** Loses what the page says on its channels while `window.__offline` is set, as a network that went
+ * does, counting each, and notes the tab's id. */
+const OFFLINE = `(() => {
+	const send = window.fetch;
+	window.__lost = 0;
+	window.fetch = (input, init) => {
+		const url = String(input.url ?? input);
+		if (window.__offline && url.includes("/rocx/live/send")) {
+			window.__tab = new URL(url, location.href).searchParams.get("tab");
+			window.__lost++;
+			return Promise.reject(new TypeError("offline"));
+		}
+		return send(input, init);
+	};
+})();`;
+
 const count = (tab) => tab.page.eval("document.querySelector('.checked').textContent");
 
 eachEngine("Million in a browser", (engine) => {
@@ -70,5 +86,24 @@ eachEngine("Million in a browser", (engine) => {
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console, []);
 		}
+	});
+
+	test("a box checked while the server can't hear it (offline) shows checked, and is unchecked again once the page reads the boxes again", async () => {
+		const tab = await browser.open(`${app.url}/`, { script: OFFLINE });
+		await tab.findByText("Live");
+		const before = await count(tab);
+		await tab.page.eval("window.__offline = true");
+		await (await tab.getByLabelText("Box 9")).click();
+		assert.equal(await (await tab.getByLabelText("Box 9")).checked(), true);
+		await tab.page.wait("window.__lost === 1");
+		// Back: the stream says to read the boxes again (a resync), as it does when it opens again.
+		await tab.page.eval("window.__offline = false");
+		const id = await tab.page.eval("window.__tab");
+		const asked = await app.client().request(`/rocx/live/send?tab=${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify([{ channel: "/boxes", resync: true }]) });
+		assert.ok(asked.status < 300, `${asked.status} ${asked.text}`);
+		await tab.page.wait(`document.querySelector('[aria-label="Box 9"]').checked === false`);
+		assert.equal(await count(tab), before);
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
 	});
 });

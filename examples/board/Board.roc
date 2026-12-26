@@ -1,3 +1,4 @@
+import time.Date
 import Rank
 
 ## A board as a page shows it, and the rules both halves share: the order cards show in, and
@@ -204,14 +205,6 @@ Board := [].{
 	label_name : Str -> Str
 	label_name = |key| (Board.labels.find_first(|label| label.key == key) ?? { key, name: key }).name
 
-	## A card, by id.
-	card_of : List(Board.Card), Str -> Try(Board.Card, [NotFound])
-	card_of = |cards, id|
-		match cards.find_first(|card| card.id == id) {
-			Ok(found) => Ok(found)
-			Err(_) => Err(NotFound)
-		}
-
 	## Where a card is.
 	spot : Board.Card -> Board.Spot
 	spot = |card| { id: card.id, column: card.column, rank: card.rank }
@@ -242,17 +235,16 @@ Board := [].{
 
 	## A card's description, or why it won't do.
 	description_of : Str -> Try(Str, Str)
-	description_of = |text| if (text.to_utf8().len() > 4000) Err("A description is 4,000 characters at most.") else Ok(text.trim())
+	description_of = |text| if (characters(text) > 4000) Err("A description is 4,000 characters at most.") else Ok(text.trim())
 
-	## A due date as a date field sends it (`2026-11-30`), or `""` for none; or why it won't do.
+	## A due date as a date field sends it (`2026-11-30`, a day there is: packages/time), or `""` for
+	## none; or why it won't do.
 	due_of : Str -> Try(Str, Str)
 	due_of = |text| {
 		trimmed = text.trim()
-		bytes = trimmed.to_utf8()
-		digits_at = |indexes| indexes.all(|index| bytes.get(index).map_ok(|byte| byte >= '0' and byte <= '9') ?? Bool.False)
 		if trimmed.is_empty() {
 			Ok("")
-		} else if bytes.len() == 10 and digits_at([0, 1, 2, 3, 5, 6, 8, 9]) and bytes.get(4) == Ok('-') and bytes.get(7) == Ok('-') {
+		} else if Date.from_iso_str(trimmed).is_ok() {
 			Ok(trimmed)
 		} else {
 			Err("A due date looks like 2026-11-30.")
@@ -301,7 +293,7 @@ Board := [].{
 	short_date = |date|
 		match date.split_on("-") {
 			[_, month, day] => {
-				name = months.get((U64.from_str(month) ?? 1) - 1) ?? ""
+				name = months.get((U64.from_str(month) ?? 1).minus_saturated(1)) ?? ""
 				"${(U64.from_str(day) ?? 0).to_str()} ${name}"
 			}
 			_ => date
@@ -328,18 +320,23 @@ Board := [].{
 months : List(Str)
 months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-## `text`, trimmed, unless it is empty or longer than `most` bytes.
+## `text`, trimmed, unless it is empty or longer than `most` characters.
 sized : Str, U64, Str, Str -> Try(Str, Str)
 sized = |text, most, empty, long| {
 	trimmed = text.trim()
 	if trimmed.is_empty() {
 		Err(empty)
-	} else if trimmed.to_utf8().len() > most {
+	} else if characters(trimmed) > most {
 		Err(long)
 	} else {
 		Ok(trimmed)
 	}
 }
+
+## How many characters (code points) a text has, as SQLite's `length` counts them: its bytes but the
+## ones that continue a character.
+characters : Str -> U64
+characters = |text| text.to_utf8().count_if(|byte| byte < 0x80 or byte >= 0xC0)
 
 ## Rank first, then id: the order the server's queries use too (`order by rank, id`).
 by_rank : Str, Str, Str, Str -> [Before, Same, After]
@@ -433,8 +430,14 @@ expect Board.short_date("2027-01-05") == "5 Jan"
 expect Board.due_of("2026-11-30") == Ok("2026-11-30")
 expect Board.due_of("") == Ok("")
 expect Board.due_of("30/11/2026").is_err()
+# A day there isn't, which would have no month to show.
+expect Board.due_of("2026-00-10").is_err()
+expect Board.due_of("2026-02-30").is_err()
 expect Board.title_of("  Fix it  ") == Ok("Fix it")
 expect Board.title_of("   ").is_err()
+# A title's length is its characters, not its bytes.
+expect Board.title_of(Str.repeat("я", 200)) == Ok(Str.repeat("я", 200))
+expect Board.title_of(Str.repeat("я", 201)).is_err()
 
 # Up and down a column, by one; not past its ends.
 expect Board.nudged(sample.cards, "11", Up) == Ok({ card: "11", column: "1", before: "10" })

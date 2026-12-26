@@ -1,6 +1,5 @@
 ## What the journal answers programs rather than readers (`rocx test examples/journal`): the Atom
 ## feeds and the sitemap (well-formed XML), the JSON API, and its OpenAPI document.
-import pf.Http
 import pf.Test
 import tools.JsonValue
 import ../Listing

@@ -26,7 +26,7 @@ view! = |_| {
 				<span><span class="hidden">{"You are "}</span>{home!().me.name}</span>
 			</a>
 		</header>
-		<main id="boards">
+		<main id="main">
 			<h1>Boards</h1>
 			<ul class="boards">
 				{...home!().boards.map(|each|

@@ -1,5 +1,3 @@
-import time.Date
-
 ## Rack's rules, pure, the same in a browser, on a phone and in the server's render: each language's
 ## letters (their points, and how many tiles have each), the board's bonus squares, a word laid on
 ## the board and checked (in one line, with no gap, touching what is there, the first over the
@@ -120,7 +118,7 @@ Rack := [].{
 	languages : List((Rack.Language, Str))
 	languages = [(Polish, "Polski"), (English, "English")]
 
-	## A language's letters, in its alphabet's order (the Polish Scrabble Federation's set; the
+	## A language's letters, in its alphabet's order (the Polish federation's set; the
 	## English set as most of the world plays it). Each has 100 tiles with its two blanks.
 	letters_of : Rack.Language -> List(Rack.Letter)
 	letters_of = |language|
@@ -248,10 +246,6 @@ Rack := [].{
 		if (row < Rack.size and col < Rack.size) [(row, col)] else []
 	}
 
-	## A rack's tiles as typed: as `spell`'s, with `?` typed for a blank.
-	spell_rack : Rack.Language, Str -> Try(List(Rack.Piece), [UnknownLetter(Str)])
-	spell_rack = |language, typed| spell_from(Rack.letters_of(language), typed, Bool.True, Bool.False, [])
-
 	## A rack's letters as the set writes them, one string (`ŹA?`); what isn't a letter of the set
 	## left out.
 	rack_text : Rack.Language, Str -> Str
@@ -288,8 +282,8 @@ Rack := [].{
 
 	## The new tiles a word typed from `place` puts down: each letter on the next square, a square
 	## that has a tile already taking the letter typed for it (it must be the same). `blanks` are
-	## the squares whose new tiles are blanks.
-	lay : List(Rack.Tile), Rack.Language, Rack.Place, Str, List((U64, U64)) -> Try(List(Rack.Tile), Rack.Problem)
+	## the letters whose new tiles are blanks, by their place in the word (from 0).
+	lay : List(Rack.Tile), Rack.Language, Rack.Place, Str, List(U64) -> Try(List(Rack.Tile), Rack.Problem)
 	lay = |board, language, place, typed, blanks| {
 		letters =
 			match Rack.spell(language, typed) {
@@ -312,7 +306,7 @@ Rack := [].{
 						} else {
 							match Rack.tile_at(board, row, col) {
 								Ok(there) => if (there.letter == written) Ok(tiles) else Err(Taken(Rack.square(row, col), there.letter))
-								Err(Empty) => Ok(tiles.append({ row: row, col: col, letter: written, blank: blanks.contains((row, col)) }))
+								Err(Empty) => Ok(tiles.append({ row: row, col: col, letter: written, blank: blanks.contains(index) }))
 							}
 						}
 					}
@@ -324,7 +318,7 @@ Rack := [].{
 	## passed over, the word stopped at the board's edge, at a square whose tile has another letter, or
 	## after a rack's seven new tiles. What the board shows while the word is typed, before it is
 	## checked (`put`).
-	laid_so_far : List(Rack.Tile), Rack.Language, Rack.Place, Str, List((U64, U64)) -> List(Rack.Tile)
+	laid_so_far : List(Rack.Tile), Rack.Language, Rack.Place, Str, List(U64) -> List(Rack.Tile)
 	laid_so_far = |board, language, place, typed, blanks| {
 		walked = Rack.typed_letters(language, typed).fold_with_index(
 			{ tiles: [], stopped: Bool.False },
@@ -340,13 +334,27 @@ Rack := [].{
 							if so_far.tiles.len() >= Rack.rack_size {
 								{ ..so_far, stopped: Bool.True }
 							} else {
-								{ ..so_far, tiles: so_far.tiles.append({ row: row, col: col, letter: written, blank: blanks.contains((row, col)) }) }
+								{ ..so_far, tiles: so_far.tiles.append({ row: row, col: col, letter: written, blank: blanks.contains(index) }) }
 							}
 					}
 				}
 			},
 		)
 		walked.tiles
+	}
+
+	## A tile's place in a word laid from `place`: how many letters are before it.
+	place_in : Rack.Place, Rack.Tile -> U64
+	place_in = |place, tile| if (place.direction == Across) tile.col - place.col else tile.row - place.row
+
+	## The blanks of a word typed again, its letters `was` before and `now` after: the letters the two
+	## start with and end with keep theirs, wherever they are now; one typed in place of another isn't
+	## a blank.
+	kept_blanks : List(U64), List(Str), List(Str) -> List(U64)
+	kept_blanks = |blanks, was, now| {
+		head = same_start(was, now)
+		tail = same_start(was.drop_first(head).rev(), now.drop_first(head).rev())
+		blanks.join_map(|at| if (at < head) [at] else if (at < was.len() and at + tail >= was.len()) [at + now.len() - was.len()] else [])
 	}
 
 	## How many letters a word typed from `place` can have: the squares from it the way it goes, up to
@@ -423,7 +431,7 @@ Rack := [].{
 	}
 
 	## A word typed from `place`, laid and scored.
-	put : List(Rack.Tile), Rack.Language, Rack.Place, Str, List((U64, U64)) -> Try({ tiles : List(Rack.Tile), scored : Rack.Scored }, Rack.Problem)
+	put : List(Rack.Tile), Rack.Language, Rack.Place, Str, List(U64) -> Try({ tiles : List(Rack.Tile), scored : Rack.Scored }, Rack.Problem)
 	put = |board, language, place, typed, blanks| {
 		tiles = Rack.lay(board, language, place, typed, blanks)?
 		scored = Rack.score_of(board, tiles, language)?
@@ -504,9 +512,9 @@ Rack := [].{
 	}
 
 	## A word move as it would be typed again on the board before it: the square its word starts on
-	## and the way it goes, the word with the board's letters in it, and its blanks' squares. What
+	## and the way it goes, the word with the board's letters in it, and its blanks' places in it. What
 	## changing it starts from.
-	retyped : List(Rack.Tile), List(Rack.Tile) -> Try({ place : Rack.Place, typed : Str, blanks : List((U64, U64)) }, [NoTiles])
+	retyped : List(Rack.Tile), List(Rack.Tile) -> Try({ place : Rack.Place, typed : Str, blanks : List(U64) }, [NoTiles])
 	retyped = |board, tiles| {
 		lead =
 			match tiles.first() {
@@ -524,7 +532,8 @@ Rack := [].{
 			}
 		from = back_to_start(after, lead.row, lead.col, way)
 		spelled = run_from(after, from.0, from.1, way, [])
-		Ok({ place: { row: from.0, col: from.1, direction: way }, typed: Str.join_with(spelled.map(|tile| tile.letter), ""), blanks: tiles.keep_if(|tile| tile.blank).map(|tile| (tile.row, tile.col)) })
+		place = { row: from.0, col: from.1, direction: way }
+		Ok({ place: place, typed: Str.join_with(spelled.map(|tile| tile.letter), ""), blanks: tiles.keep_if(|tile| tile.blank).map(|tile| Rack.place_in(place, tile)) })
 	}
 
 	## The game without its last move.
@@ -649,10 +658,6 @@ Rack := [].{
 			Ok(trimmed)
 		}
 	}
-
-	## A day as `2026-11-29`, from a moment in milliseconds since 1970 (UTC).
-	day : I64 -> Str
-	day = |millis| Date.from_millis_since_epoch(millis).to_iso_str()
 }
 
 letter : Str, Str, U64, U64 -> Rack.Letter
@@ -718,6 +723,14 @@ reach_from = |board, place, step, empty| {
 		reach_from(board, place, step + 1, empty + 1)
 	}
 }
+
+## How many letters two words start with alike.
+same_start : List(Str), List(Str) -> U64
+same_start = |a, b|
+	match (a, b) {
+		([x, .. as more_a], [y, .. as more_b]) if x == y => 1 + same_start(more_a, more_b)
+		_ => 0
+	}
 
 ## Whether a tile has a tile of `board` beside it (above, below, left or right).
 touches : List(Rack.Tile), Rack.Tile -> Bool
@@ -858,12 +871,24 @@ expect {
 
 # A blank is worth nothing: KOT with its K a blank, over the centre: (0 + 1 + 2) × 2.
 expect {
-	played = Rack.put([], Polish, { row: 7, col: 6, direction: Across }, "kot", [(7, 6)])
+	played = Rack.put([], Polish, { row: 7, col: 6, direction: Across }, "kot", [0])
 	match played {
 		Ok(it) => it.scored.points == 6
 		Err(_) => Bool.False
 	}
 }
+
+# The blank goes with its letter: KOT's O, laid from another square; a letter typed before it, after
+# it or taken back; another letter in its place isn't one.
+expect {
+	laid = Rack.lay([], Polish, { row: 7, col: 7, direction: Down }, "kot", [1]) ?? []
+	laid.map(|tile| (tile.row, tile.letter, tile.blank)) == [(7, "K", Bool.False), (8, "O", Bool.True), (9, "T", Bool.False)]
+}
+expect Rack.kept_blanks([1], ["K", "O", "T"], ["K", "O", "T", "Y"]) == [1]
+expect Rack.kept_blanks([1], ["K", "O", "T"], ["S", "K", "O", "T"]) == [2]
+expect Rack.kept_blanks([1], ["K", "O", "T"], ["O", "T"]) == [0]
+expect Rack.kept_blanks([1], ["K", "O", "T"], ["K", "A", "T"]) == []
+expect Rack.kept_blanks([1], ["K", "O"], ["K"]) == []
 
 # A second Ź (the set has one) must be a blank.
 expect {
@@ -872,7 +897,7 @@ expect {
 }
 
 # Three blanks: the set has two.
-expect Rack.put([], Polish, { row: 7, col: 6, direction: Across }, "kot", [(7, 6), (7, 7), (7, 8)]) == Err(TooManyBlanks)
+expect Rack.put([], Polish, { row: 7, col: 6, direction: Across }, "kot", [0, 1, 2]) == Err(TooManyBlanks)
 
 # All seven tiles: KOTEŁKA from H8 across (H8 to N8): K 2, O 1, T 2, E 1, Ł 3 on L8's double
 # letter (6), K 2, A 1: 15, doubled by the centre (30), and 50 more.
@@ -950,9 +975,6 @@ expect Rack.read_name("  Ada ", []) == Ok("Ada")
 expect Rack.read_name("   ", []) == Err(Empty)
 expect Rack.read_name("Ada", ["Ada"]) == Err(Taken)
 
-expect Rack.day(0) == "1970-01-01"
-expect Rack.day(1_795_910_400_000) == "2026-11-29"
-
 # A move retyped as it was typed: KOT across from G8; ON across from H9, its O a blank.
 expect {
 	board = test_lay([], Polish, 7, 6, Across, "kot")
@@ -961,7 +983,7 @@ expect {
 expect {
 	board = test_lay([], Polish, 7, 6, Across, "kot")
 	on = [{ row: 8, col: 7, letter: "O", blank: Bool.True }, { row: 8, col: 8, letter: "N", blank: Bool.False }]
-	Rack.retyped(board, on) == Ok({ place: { row: 8, col: 7, direction: Across }, typed: "ON", blanks: [(8, 7)] })
+	Rack.retyped(board, on) == Ok({ place: { row: 8, col: 7, direction: Across }, typed: "ON", blanks: [0] })
 }
 
 # One new tile: the way it makes a word, with the board's letters before it (Y after KOT: KOTY).

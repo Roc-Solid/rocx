@@ -3,7 +3,6 @@
 ## Each test reacts to a post of its own, as readers of their own, so the counts and the limits of
 ## one don't reach another's.
 import pf.Http
-import pf.Server
 import pf.Test
 import testing.Dom
 import ../Reaction

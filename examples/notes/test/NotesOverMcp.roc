@@ -272,9 +272,8 @@ NotesOverMcp := [].{
 			Visitor.ada!()?
 			reader = Visitor.make_token!("ada", "Inspector", Bool.False)?
 			busy = Visitor.make_token!("ada", "Busy agent", Bool.False)?
-			# The limit is the app's own, 120 calls a minute for each token (the JS test made it 40,
-			# with NOTES_MCP_PER_MINUTE, which a test here can't set), and the bucket fills again by one
-			# each half second while they are sent.
+			# The limit is the app's own, 120 calls a minute for each token, and the bucket fills again
+			# by one each half second while they are sent.
 			var $sent = 0.U64
 			var $refused = 0.U16
 			var $retry = ""

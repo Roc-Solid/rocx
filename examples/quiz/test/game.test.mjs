@@ -9,7 +9,7 @@
 //   node --test 'examples/quiz/test/*.test.mjs'
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { follow, openRoom, say, skip, stage, started } from "./app.mjs";
+import { follow, next, openRoom, say, skip, stage, started } from "./app.mjs";
 
 let run;
 before(async () => {
@@ -137,10 +137,10 @@ test("the room's own timers: a question nobody answers closes when its time is u
 	const took = Date.now() - started;
 	assert.ok(took >= 3500, `the question stayed open its 4 s (it closed after ${took} ms)`);
 	assert.deepEqual(revealing.gains, [], "nobody answered");
-	await screen.next((view) => stage(view) === "Asking" && view.stage.Asking.index === 1);
+	const second = await screen.next((view) => stage(view) === "Asking" && view.stage.Asking.index === 1);
 
-	// The host's Next closes a question at once, and moves a reveal on at once.
-	assert.equal((await say(host, code, "host-tab", "Next")).status, 204);
+	// The host's Next closes a question at once.
+	assert.equal((await say(host, code, "host-tab", next(second))).status, 204);
 	await screen.next((view) => stage(view) === "Revealing" && view.stage.Revealing.index === 1, { ms: 2000 });
 	screen.close();
 	dee.stream.close();

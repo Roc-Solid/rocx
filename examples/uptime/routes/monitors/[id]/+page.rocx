@@ -64,7 +64,7 @@ view! = |{ params }| {
 				</div>
 				<div>
 					<dt>Last check</dt>
-					<dd>{Words.latency(detail!().monitor.latency_ms)}</dd>
+					<dd>{if (detail!().monitor.last_at.is_empty()) "—" else Words.latency(detail!().monitor.latency_ms)}</dd>
 				</div>
 			</dl>
 			<section aria-labelledby="latency">

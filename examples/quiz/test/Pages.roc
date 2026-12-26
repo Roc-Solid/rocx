@@ -113,6 +113,11 @@ Pages := [].{
 			no_set = submit!("writer", "/api/rooms", [{ name: "set", value: "999999" }])?
 			expect no_set.status == 400
 			expect no_set.text() == "There's no such set."
+			# Posted without the runtime, it comes back to the host's page, which says why.
+			back = post!("writer", "/host", "/api/rooms", [{ name: "set", value: "999999" }])?
+			expect back.status == 303
+			told = Test.visit!("writer", "/host", html)?
+			expect Dom.parse(told.text()).contains(Text("There's no such set."))
 			Ok({})
 		},
 	)

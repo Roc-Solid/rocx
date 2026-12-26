@@ -71,11 +71,6 @@ Posts := [].{
 			Err(Unknown) => Err(NotFound)
 		}
 
-	## Whether any language has a post called `slug` (reactions are counted per slug, across
-	## translations).
-	has_slug : Str -> Bool
-	has_slug = |slug| Posts.all.any(|entry| entry.slug == slug)
-
 	## How many pages the language's index has: one at least, even with no posts.
 	pages : I18n.Lang -> U64
 	pages = |lang| {

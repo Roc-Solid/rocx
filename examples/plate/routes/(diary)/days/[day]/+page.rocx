@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, is_pending!]
+import pf.Solid exposing [create_memo!, is_pending!, refresh!]
 import pf.Server
 import pf.Title
 import pf.HttpStatusCode
@@ -7,9 +7,10 @@ import ../../../../Plate
 import ../../../../Generated/Api
 import ../../../../Generated/Paths
 import ../../../../components/Diary
+import ../../../../components/Unread
 
 ## A day of the diary other than today (`/days/2026-11-21`): the same `Diary`, its data its own
-## URL's. An address that isn't a day is a 404 of its own.
+## URL's. An address that isn't a day is a 404 of its own; a day that can't be read says why.
 meta = { title: "A day" }
 
 view! = |{ params, .. }| {
@@ -18,7 +19,8 @@ view! = |{ params, .. }| {
 	day! = create_memo!(|| read.send!({}))
 	<>{match day!() {
 		Ok(found) => <Diary day!={found} stale!={is_pending!(day!)} />
-		Err(_) => <NotADay />
+		Err(Refused(404, _)) => <NotADay />
+		Err(problem) => <Unread problem={problem} retry!={refresh!(day!)} />
 	}}</>
 }
 

@@ -13,8 +13,6 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { buildForTests, eachEngine, startServer, testSqlite, launchBrowser, until, repo } from "../../../packages/testing/index.mjs";
 
-const skip = false;
-
 let db;
 let app;
 let built;
@@ -37,7 +35,6 @@ const granola = {
 };
 
 before(async () => {
-	if (skip) return;
 	off = createServer((request, response) => {
 		const code = /^\/api\/v2\/product\/(\d+)/.exec(request.url)?.[1];
 		asked.push({ code, agent: request.headers["user-agent"] });
@@ -77,7 +74,7 @@ function shifted(day, days) {
 	return date.toISOString().slice(0, 10);
 }
 
-test("the USDA's foods are there, and a search finds each word's start", { skip }, async () => {
+test("the USDA's foods are there, and a search finds each word's start", async () => {
 	const person = app.client();
 	const [{ count }] = await db.sql`select count(*) as count from foods where source = 'usda'`;
 	assert.ok(count > 7000, `${count} foods`);
@@ -97,7 +94,7 @@ test("the USDA's foods are there, and a search finds each word's start", { skip 
 	assert.equal(link.attr("href"), `/foods/${banana.id}?day=2026-11-20&meal=lunch`);
 });
 
-test("a food's page: its portions, its facts, and where its data came from", { skip }, async () => {
+test("a food's page: its portions, its facts, and where its data came from", async () => {
 	const person = app.client();
 	const broccoli = await found(person, "broccoli raw");
 	const pick = await person.read(`/api/foods/${broccoli.id}`);
@@ -115,7 +112,7 @@ test("a food's page: its portions, its facts, and where its data came from", { s
 	assert.equal((await person.get("/foods/nope")).status, 404);
 });
 
-test("logging without JavaScript: a plain form, a 303 to the day, and the entry keeps what it had", { skip }, async () => {
+test("logging without JavaScript: a plain form, a 303 to the day, and the entry keeps what it had", async () => {
 	const person = app.client();
 	const day = shifted(await today(person), -3);
 	const banana = await found(person, "bananas raw");
@@ -144,7 +141,7 @@ test("logging without JavaScript: a plain form, a 303 to the day, and the entry 
 	assert.deepEqual(snack, { amount: "37.5 g", grams: 37.5 });
 });
 
-test("an amount the form refuses comes back with why, and nothing is logged", { skip }, async () => {
+test("an amount the form refuses comes back with why, and nothing is logged", async () => {
 	const person = app.client();
 	const banana = await found(person, "bananas raw");
 	const day = shifted(await today(person), -40);
@@ -160,7 +157,7 @@ test("an amount the form refuses comes back with why, and nothing is logged", { 
 	assert.deepEqual(await db.sql`select id from entries where day = ${day}`, []);
 });
 
-test("a checked body sent as JSON is read as the form's fields (D-093): their names and the choices' texts, not the record's own JSON; the form's fields as a typed send! writes them are what a form posts (D-249)", { skip }, async () => {
+test("a checked body sent as JSON is read as the form's fields (D-093): their names and the choices' texts, not the record's own JSON; the form's fields as a typed send! writes them are what a form posts (D-249)", async () => {
 	const person = app.client();
 	const banana = await found(person, "bananas raw");
 	const day = shifted(await today(person), -41);
@@ -180,7 +177,7 @@ test("a checked body sent as JSON is read as the form's fields (D-093): their na
 	assert.deepEqual(await db.sql`select meal, grams from entries where day = ${day} order by id`, [{ meal: "lunch", grams: 1.5 }, { meal: "lunch", grams: 2 }]);
 });
 
-test("a day: its meals and totals, the days either side, and an entry taken off", { skip }, async () => {
+test("a day: its meals and totals, the days either side, and an entry taken off", async () => {
 	const person = app.client();
 	const day = shifted(await today(person), -5);
 	const rice = await found(person, "rice white long grain regular enriched cooked");
@@ -209,7 +206,7 @@ test("a day: its meals and totals, the days either side, and an entry taken off"
 	home.dom.getByRole("heading", { level: 1, name: "Today" });
 });
 
-test("a food of your own: as its label says it, kept per 100 g, found first", { skip }, async () => {
+test("a food of your own: as its label says it, kept per 100 g, found first", async () => {
 	const person = app.client();
 	await person.get("/foods/new");
 	const fields = { name: "Oat bar", brand: "Acme Mills", per: "40", kcal: "180", protein: "4", carbs: "24", fat: "7", fiber: "3", sugars: "", sat_fat: "", sodium: "", serving: "1 bar", serving_grams: "40", barcode: "0012345678905", then_day: "2026-11-20", then_meal: "snacks" };
@@ -231,7 +228,7 @@ test("a food of your own: as its label says it, kept per 100 g, found first", { 
 	assert.match(heavy.text, /weigh more than the amount/);
 });
 
-test("a barcode: Open Food Facts is asked once, and the product kept as a food", { skip }, async () => {
+test("a barcode: Open Food Facts is asked once, and the product kept as a food", async () => {
 	const person = app.client();
 	await person.get("/barcode");
 	const looked = await person.post("/api/barcode", { barcode: ` ${granola.code} `, then_day: "", then_meal: "breakfast" });
@@ -267,7 +264,7 @@ test("a barcode: Open Food Facts is asked once, and the product kept as a food",
 	assert.ok(!asked.some((each) => each.code === "123"));
 });
 
-test("a recipe: its ingredients make a food, and a serving is logged like one", { skip }, async () => {
+test("a recipe: its ingredients make a food, and a serving is logged like one", async () => {
 	const person = app.client();
 	await person.get("/recipes");
 	const made = await person.post("/api/recipes", { name: "Overnight oats", servings: "2" });
@@ -324,7 +321,55 @@ test("a recipe: its ingredients make a food, and a serving is logged like one", 
 	assert.equal((await person.get("/recipes/nope")).status, 404);
 });
 
-test("goals: the targets follow the profile, and a time zone it doesn't know is refused", { skip }, async () => {
+test("a day, a food or a recipe that can't be read says so: the database's failure is a 500, not a 404", async () => {
+	const person = app.client();
+	const banana = await found(person, "bananas raw");
+	const made = await person.submit("/api/recipes", { name: "Toast", servings: "1" });
+	assert.equal(made.status, 200);
+	const [recipe] = await db.sql`select id from recipes where name = 'Toast'`;
+	const day = shifted(await today(person), -9);
+	const failed = async (path) => {
+		const page = await person.get(path);
+		assert.equal(page.status, 500, path);
+		page.dom.getByRole("heading", { level: 1, name: "This can't be shown just now" });
+		assert.equal(page.dom.getByRole("alert").text, "Internal server error");
+	};
+	// The tables each reads, out of reach for a moment.
+	await db.sql`alter table portions rename to portions_away`;
+	try {
+		await failed(`/foods/${banana.id}`);
+	} finally {
+		await db.sql`alter table portions_away rename to portions`;
+	}
+	await db.sql`alter table entries rename to entries_away`;
+	try {
+		await failed(`/days/${day}`);
+	} finally {
+		await db.sql`alter table entries_away rename to entries`;
+	}
+	await db.sql`alter table ingredients rename to ingredients_away`;
+	try {
+		await failed(`/recipes/${recipe.id}`);
+	} finally {
+		await db.sql`alter table ingredients_away rename to ingredients`;
+	}
+	assert.equal((await person.get(`/foods/${banana.id}`)).status, 200);
+});
+
+test("a removal that's refused says why: an entry's on the diary, an ingredient's on its recipe", async () => {
+	const person = app.client();
+	await person.submit("/api/recipes", { name: "Porridge", servings: "1" });
+	const [recipe] = await db.sql`select id from recipes where name = 'Porridge'`;
+	for (const [page, endpoint] of [["/", "/api/entries/delete"], [`/recipes/${recipe.id}`, "/api/ingredients/delete"]]) {
+		await person.get(page);
+		// An id that is no number is no row's: a 404.
+		const refused = await person.post(endpoint, { id: "nope" });
+		assert.equal(refused.status, 303);
+		assert.match((await refused.follow()).dom.getByRole("alert").text, /^That wasn't removed: /);
+	}
+});
+
+test("goals: the targets follow the profile, and a time zone it doesn't know is refused", async () => {
 	const person = app.client();
 	const year = Number((await today(person)).slice(0, 4));
 	await person.get("/goals");
@@ -345,7 +390,7 @@ test("goals: the targets follow the profile, and a time zone it doesn't know is 
 	await person.submit("/api/goals", { sex: "unsaid", birth_year: "1990", height_cm: "170", weight_kg: "70", activity: "light", goal: "keep", kcal_target: "", timezone: "UTC" });
 });
 
-test("trends: each day of the range, an average day, and weights", { skip }, async () => {
+test("trends: each day of the range, an average day, and weights", async () => {
 	const person = app.client();
 	const now = await today(person);
 	assert.equal((await person.submit("/api/weights", { day: shifted(now, -6), kg: "72.4" })).status, 200);
@@ -376,7 +421,7 @@ test("trends: each day of the range, an average day, and weights", { skip }, asy
 	await person.submit("/api/weights", { day: now, kg: "70" });
 });
 
-test("with PLATE_PASSWORD set, the diary is for whoever signs in", { skip }, async () => {
+test("with PLATE_PASSWORD set, the diary is for whoever signs in", async () => {
 	let locked = await startServer(built.server, { statics: built.statics, database: db.url, env: { PLATE_PASSWORD: "open sesame" } });
 	try {
 		const person = locked.client();
@@ -475,7 +520,7 @@ async function landed(tab, path) {
 	}
 }
 
-eachEngine("in a browser", { skip, parallel: true }, (engine) => {
+eachEngine("in a browser", { parallel: true }, (engine) => {
 	/** A diary of this engine's own: a server on a file of its own. */
 	let db;
 	let app;
@@ -553,8 +598,8 @@ eachEngine("in a browser", { skip, parallel: true }, (engine) => {
 		await remove.click();
 		await tab.waitFor((dom) => !dom.queryByRole("button", { name: /^Remove Pears, raw/ }));
 		await until(async () => (await db.sql`select id from entries where name like 'Pears, raw%' and day = ${now}`).length === 0, { what: "the entry gone from the database" });
-		// Sent by its handler's action with fetch: the page didn't load again.
-		await until(async () => (await tab.requested()).includes("/api/entries/delete"), { what: "the action's post" });
+		// Its form sent by the runtime with fetch: the page didn't load again.
+		await until(async () => (await tab.requested()).includes("/api/entries/delete"), { what: "the form's post" });
 		assert.deepEqual(tab.errors, []);
 		await tab.close();
 	});

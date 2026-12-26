@@ -299,17 +299,17 @@ NotesOverHttp := [].{
 			at = "/notes/${id.to_str()}"
 			action = |name| [{ name: "action", value: name }]
 			_ = Visitor.page!("ada", at)?
-			pinned = Visitor.post!("ada", at, "/api/notes/${id.to_str()}", action("pin"))?
+			pinned = Visitor.post!("ada", at, "/api/notes/${id.to_str()}", action("Pin"))?
 			expect pinned.status == 303
 			pin_flash = Visitor.flash(pinned)?
 			expect pin_flash.status == 200
 			first = Visitor.titles!("ada", "/api")?
 			expect first.first() == Ok("Garden plan")
-			delete_first = Visitor.post!("ada", at, "/api/notes/${id.to_str()}", action("delete"))?
+			delete_first = Visitor.post!("ada", at, "/api/notes/${id.to_str()}", action("Delete"))?
 			expect delete_first.status == 303
 			not_yet = Visitor.flash(delete_first)?
 			expect (not_yet.status, not_yet.body) == (409, "Archive a note before deleting it.")
-			_ = Visitor.post!("ada", at, "/api/notes/${id.to_str()}", action("archive"))?
+			_ = Visitor.post!("ada", at, "/api/notes/${id.to_str()}", action("Archive"))?
 			archived = Test.send!("ada", Api.get_notes_id({ id: id }), {})?
 			# An archived note isn't pinned.
 			expect (archived.archived, archived.pinned) == (Bool.True, Bool.False)
@@ -321,13 +321,13 @@ NotesOverHttp := [].{
 			expect archive.notes.any(|each| each.id == id)
 
 			# With the runtime, a button's form gets the note back, and the page stays.
-			restored = Visitor.submit!("ada", "/api/notes/${id.to_str()}", action("restore"))?
+			restored = Visitor.submit!("ada", "/api/notes/${id.to_str()}", action("Restore"))?
 			expect restored.status == 200
 			back : { archived : Bool }
 			back = restored.json()?
 			expect back.archived == Bool.False
-			_ = Visitor.submit!("ada", "/api/notes/${id.to_str()}", action("archive"))?
-			gone = Visitor.post!("ada", at, "/api/notes/${id.to_str()}", action("delete"))?
+			_ = Visitor.submit!("ada", "/api/notes/${id.to_str()}", action("Archive"))?
+			gone = Visitor.post!("ada", at, "/api/notes/${id.to_str()}", action("Delete"))?
 			expect gone.header("location") == Ok("/?archived=true")
 			missing = Visitor.page!("ada", at)?
 			expect missing.status == 404
@@ -575,7 +575,7 @@ NotesOverHttp := [].{
 				}
 			expect refused == 404
 			_ = Visitor.page!("ada", "/")?
-			archived = Visitor.post!("ada", "/", at, [{ name: "action", value: "archive" }])?
+			archived = Visitor.post!("ada", "/", at, [{ name: "action", value: "Archive" }])?
 			archived_flash = Visitor.flash(archived)?
 			expect archived_flash.status == 404
 			edited = Visitor.post!("ada", "/", "${at}/edit", [{ name: "title", value: "Mine now" }, { name: "body", value: "" }, { name: "tags", value: "" }])?

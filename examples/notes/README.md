@@ -80,7 +80,7 @@ instead, `notes.tar`, with `/app/data` for the database's volume.
    archived note can be restored, or deleted for good. Deleting takes these two steps, so a slip
    loses nothing.
 5. **New note** or **Edit** has the title, the tags (`work, ideas`) and the Markdown, with a preview
-   beside it that renders as you type. On a phone, Write and Preview are tabs.
+   beside it that renders as you type. On a phone, two buttons switch between Write and Preview.
 6. **Settings** makes a personal access token, read-only or able to write. The token is shown once,
    with the command that connects Claude Code to it. You can revoke a token, see when each was last
    used, or sign out of every browser at once.
@@ -140,7 +140,7 @@ Where to look in the code for each Roc Solid feature the app uses.
 | The notebook's query (`?q=`, `?tag=`, `?archived=true`) read through `use_search_params!` inside its memo, never once in the page's body: a tag, the archive or a search changes only the query, so the page stays and reads `GET /api` again for it. The endpoint reads it with `Search.pairs`. | `routes/(signed-in)/+page.rocx`, `routes/(signed-in)/api/+server.roc` |
 | Forms that work without JavaScript. With it, the runtime sends each form with `fetch` and the page stays (D-095). A form a page reads (`use_action!`) gets its answer as JSON; one nothing reads is answered as a plain form would be, in place (D-118), and a form that succeeded starts empty again (D-122). | every `<form method="post">`; `use_action!` in `routes/(signed-in)/settings/+page.rocx` and the note's pages |
 | An endpoint that answers with a response of its own, a redirect, as its `Ok` (`Try(Server.Response, Endpoint.Refusal)`, D-106). | `routes/(signed-in)/api/new/+server.roc`, `routes/(signed-in)/api/notes/[id]/edit/+server.roc` |
-| Pure components (`view`) for what only shows its props; an effectful component (`view!`) for what keeps state, here the editor's draft and tabs (`create_signal!`). | `Ui/NoteCard.rocx`, `Ui/Topbar.rocx`, `Ui/Prose.rocx`, `Ui/Brand.rocx` (pure); `Ui/Editor.rocx` (effectful) |
+| Pure components (`view`) for what only shows its props; an effectful component (`view!`) for what keeps state, here the editor's draft and which pane shows (`create_signal!`). | `Ui/NoteCard.rocx`, `Ui/Topbar.rocx`, `Ui/Prose.rocx`, `Ui/Brand.rocx` (pure); `Ui/Editor.rocx` (effectful) |
 | Pure components tested in `expect`s with packages/testing's `Dom`. | `Ui/NoteCard.rocx`, `Ui/Topbar.rocx` |
 | Scoped styles and a look of its own (ink, paper, a highlighter), light and dark, narrow screens. | each component's `<style>`; the design tokens in `routes/+layout.rocx` |
 | Stories for the component catalog (`<story>`, shown at `/__rocx/stories` under `rocx dev`). | `Ui/*.rocx` |
@@ -229,7 +229,7 @@ bin/rocx test examples/notes                  # the expects, then the tests in t
 node --test 'examples/notes/test/*.test.mjs'
 ```
 
-- **72 `expect`s** in the app's modules: `Token.roc` (shapes, the hash being SHA-256's, the hint,
+- **77 `expect`s** in the app's modules: `Token.roc` (shapes, the hash being SHA-256's, the hint,
   names), `Note.roc` (titles, bodies, tags, the search box's `#tags`, snippets' marks, dates, what a
   body reads as, appending), `Store.matching` (a search box's words as an FTS5 query),
   `Address.roc`, the editor's word count, `NoteCard` and `Topbar` rendered and read
@@ -260,10 +260,11 @@ node --test 'examples/notes/test/*.test.mjs'
   resources; prompts; and the limit on calls.
 - **`test/http.test.mjs`** (1 test): ten appends to a note at once, each landing, none over
   another (a Roc test sends one request at a time).
-- **`test/browser.test.mjs`** (4 tests, in each engine: Chromium and Gecko, `eachEngine`): sign in
-  with the mailed link; write a note and see its preview render as it is typed, then save it; find it
-  by searching, the word highlighted; sign out, the sign-in page loaded whole. Every page hydrates
-  with strict checks and no errors.
+- **`test/browser.test.mjs`** (6 tests, in each engine: Chromium and Gecko, `eachEngine`): sign in
+  with the mailed link; write a note and see its preview render as it is typed, then save it; edit
+  it, a save refused and then sent again, what was typed staying while it is saved; make a token,
+  shown until it is revoked; find the note by searching, the word highlighted; sign out, the sign-in
+  page loaded whole. Every page hydrates with strict checks and no errors.
 
 Also tried by hand: the official MCP TypeScript SDK's v2 client (`@modelcontextprotocol/client`
 2.4.0), at protocol version 2026-07-28 and in `auto`, listed the tools, searched, read the index and

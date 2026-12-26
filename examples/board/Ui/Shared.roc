@@ -5,7 +5,7 @@ import presence.Wire
 import ../Board
 
 ## What the parts of a board's page share (`routes/(members)/b/[board]/+page.rocx` makes it): the board as it
-## shows, the card being dragged and where it would land, the card that is open, who is here, and the
+## shows, the card being dragged and where it would land, what opens a card, who is here, and the
 ## new cards sent. Each is an accessor, a setter or the page's submissions, so a part that reads one
 ## is patched when it changes.
 Shared := [].{
@@ -29,14 +29,13 @@ Shared := [].{
 		over! : () => Shared.Over,
 		set_over! : Shared.Over => {},
 		move! : Board.Move => {},
-		open! : () => Str,
 		set_open! : Str => {},
 		others! : () => List(Room.Here(Wire.Meta(Board.Viewing))),
 		adds : Action(Shared.Adding, Str),
 	}
 
 	## A change the server refused, as `Refusals` shows it: its submission's id, which forgets it
-	## (`clear!`), and why.
+	## (`forget!`), and why.
 	Refused : { id : U64, why : Str }
 
 	## An action's refused submissions (`refused!`), with why as the board says it.

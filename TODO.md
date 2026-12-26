@@ -28,9 +28,8 @@ and what is parked, with why.
   drafts: the board's colours on the tiles, labels under them, the points counted). The one picked
   goes into components/Spelled.rocx and the file goes; each letter's bonus is already in
   `Rack.Face`.
-- **Two small example choices:** examples/journal could use the platform's `PUBLIC_URL`
-  (`Env.public_url!`) in place of its own `ORIGIN`; examples/quiz's reveal could colour each bar as
-  its choice (`color`, D-130).
+- **A small example choice:** examples/quiz's reveal could colour each bar as its choice (`color`,
+  D-130).
 - **The phones' design:** open questions 3 and 9 in `native/DESIGN.md` §15 (form
   controls; where the conformance suite runs).
 - **Roc Solid's actions against Solid Router 2.0's** (D-117 to D-124, D-249): Solid Router 2.0
@@ -467,15 +466,20 @@ and what is parked, with why.
   are still errors in one union with `DbErr`, where the two-factor functions and `link!` answer
   what a person decided in `Ok`. The maintainer's call whether they move too (their callers are
   `admit!`s, which can't `?` the database's errors into their `Str`, and admin routes).
-- **What the examples' sweep (2026-11-30) left:** examples/quiz's `Entry.join!` answers an actor's
-  failure with a 503 of its own words and `open!` drops a failed `Rooms.open.ask!` (`_ => {}`),
-  neither logged: `Failed(why)` (D-163). templates/app's sign-in pages (`sign-in/+page.rocx`,
-  `sign-in/code`) read `Router.location!().query` once in their body: `use_search_params!` where
-  it's used. examples/notes' `Middlewares.person!` builds its 500 by hand (`Log.error!` and
-  `Server.refused`) rather than D-163's way; it has the session, not the request. examples/plate's
+- **What the examples' sweep (2026-11-30) left:** examples/notes' and examples/board's
+  `Middlewares` build the 500 for a person who can't be read by hand (`Log.error!` and
+  `Server.refused`) rather than D-163's way; they have the session, not the request. examples/plate's
   entry and ingredient delete bodies are `{ id : Str }` read by `number`: `I64`, as its paths are.
   examples/board's pages read endpoints in plain functions called in markup (`home!`, `people!`),
   where the guide shows a memo.
+- **What the examples' review (2026-12-26) left:** a page with a `LiveForm` shows nothing for a
+  refusal that isn't its issues (a 404, a 500, no answer): `Issues.from_problem` answers `[]` for
+  those, and `LiveForm` doesn't give the problem (tasks, plate, quiz). A quiz answer said while the
+  player is offline is lost, and stays "Sending B…" until the question ends (`Endpoint.say!`).
+  examples/checkboxes' store answers `Ok` when a write found the database `Busy`. A guard on a
+  match arm in markup that names what the arm binds (`Ok(made) if … made.id … =>`) warns
+  `duplicate definition` in the generated code, a bug of rocx's: examples/notes' `just_made!` keeps
+  its guard out of the markup.
 - **What the package examples' sweep left:** packages/auth's example's link and code
   pages read `?token=` and `?then=` once in their body (`SignInError.field(Router.location!…)`):
   `use_search_params!` where used. packages/stripe's account page goes down whole on a 502 from

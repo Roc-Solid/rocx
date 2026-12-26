@@ -13,7 +13,8 @@ import ../Generated/Api
 ## and carried in it, then kept live by the boxes' channel: every chunk that changes comes to every
 ## open page, and the page keeps the newer of each chunk, what it read or what it heard. A box
 ## checked here shows at once, and goes to the server (`Endpoint.say!`); the server's next version
-## of its chunk replaces it.
+## of its chunk replaces it, or, when it never heard (the page was offline), the boxes read again as
+## the page is live again.
 ##
 ## Only the rows that show are rendered (`<VirtualList>`, from packages/virtual): a row's boxes are
 ## a `<Repeat>`, as many as fit the list's width, which the list measures (`on_view!`).
@@ -28,19 +29,22 @@ view! = |_| {
 	boxes! = create_memo!(|| Grid.merged(heard!(), read_boxes!()))
 	checked! = create_memo!(|| Grid.count(boxes!()))
 	(online!, set_online!) = create_signal!(None)
-	(live!, set_live!) = create_signal!(Bool.False)
+	(live!, set_live!) = create_signal!(Connecting)
 	(columns!, set_columns!) = create_signal!(Grid.first_columns)
 	channel = Api.channel_boxes({})
 	news! : Channel.Event(Grid.News) => {}
 	news! = |event|
 		match event {
 			Resync => {
-				set_live!(Bool.True)
+				set_live!(Live)
+				# What was heard goes, a box checked here among it: what a page says while it is offline
+				# is lost, and the server's boxes, read again, say so.
+				set_heard!(Grid.empty)
 				refresh!(snapshot!)
 			}
 			Message(Changed(chunk)) => set_heard!(Grid.heard(heard!(), chunk))
 			Message(Online(n)) => set_online!(Some(n))
-			Refused(_, _) | Ended(_) => set_live!(Bool.False)
+			Refused(_, _) | Ended(_) => set_live!(Stopped)
 		}
 	create_effect!(|| {}, |{}| Endpoint.subscribe!(channel, news!))
 	toggle! = |index, on| {
@@ -67,9 +71,13 @@ view! = |_| {
 					<dt>Online</dt>
 					<dd class="online">{Grid.thousands(online_now!())}</dd>
 				</div>
-				<div class="live" class:on={live!()}>
+				<div class="live" class:on={live!() == Live}>
 					<dt>Status</dt>
-					<dd><span class="dot" aria-hidden="true"></span>{if (live!()) "Live" else "Connecting…"}</dd>
+					<dd><span class="dot" aria-hidden="true"></span>{match live!() {
+						Connecting => "Connecting…"
+						Live => "Live"
+						Stopped => "Not live: reload the page"
+					}}</dd>
 				</div>
 			</dl>
 		</header>

@@ -2,7 +2,6 @@ import pf.Server
 import pf.Endpoint
 import ../../Report
 import ../../Status
-import ../../Store
 
 ## GET /api: the status page's data, as JSON, which the page reads as the server renders it and
 ## again whenever the live channel says something changed. Anyone may read it; a script or another

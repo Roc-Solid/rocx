@@ -1,11 +1,9 @@
 import pf.Html
-import pf.Search
 import pf.Solid exposing [create_memo!, untrack!]
 import forms.LiveForm
 import forms.TextField
 import ../../../Plate
 import ../../../PlateForm
-import ../../../Query
 import ../../../Generated/Api
 import ../../../Generated/Paths
 
@@ -45,13 +43,11 @@ Profile := [].{
 			],
 		)
 		# The targets as the form says them now; the saved ones while it says something that isn't a profile.
-		aim! = || {
-			typed = Search.text(Query.given(live.fields!()))
-			match PlateForm.profile.parse_body(typed) {
+		aim! = ||
+			match PlateForm.profile.parse(live.fields!()) {
 				Ok(changed) => Plate.aim(changed, goals!().year)
 				Err(_) => Plate.aim(goals!().profile, goals!().year)
 			}
-		}
 		<section class="goals">
 			<h1>Goals</h1>
 			<section class="card aim" aria-label="Your targets">
@@ -97,16 +93,27 @@ Choice := [].{
 	view! = |{ live, name, label, options }|
 		<div class="choice">
 			<label for={LiveForm.field_id(name)}>{label}</label>
-			<select id={LiveForm.field_id(name)} name={name} on:change.value={|picked| live.input!(name, picked)}>
+			<select
+				id={LiveForm.field_id(name)}
+				name={name}
+				aria-invalid={if (live.invalid!(name)) "true" else "false"}
+				aria-describedby={"${LiveForm.field_id(name)}-issues"}
+				on:change.value={|picked| live.input!(name, picked)}
+			>
 				{...options.map(|(value, said)| <option value={value} selected={live.value!(name) == value}>{said}</option>)}
 			</select>
+			<ul id={"${LiveForm.field_id(name)}-issues"} class="issues" aria-live="polite">
+				{...live.issues!(name).map(|issue|
+					<li key={issue.message}>{issue.message}</li>
+				)}
+			</ul>
 		</div>
 
 	<style>
 		.choice {
 			display: grid;
 			gap: 0.25rem;
-			margin-bottom: 0.9rem;
+			margin-bottom: 0.5rem;
 		}
 
 		label {
@@ -120,6 +127,19 @@ Choice := [].{
 			padding: 0.4rem 0.5rem;
 			border: 1px solid var(--line-strong);
 			border-radius: 0.55rem;
+		}
+
+		select[aria-invalid="true"] {
+			border-color: var(--over);
+		}
+
+		/* A line kept for an issue, as a TextField's: one that shows moves nothing under it. */
+		.issues {
+			min-height: 1lh;
+			margin: 0;
+			padding: 0;
+			color: var(--over);
+			list-style: none;
 		}
 	</style>
 }

@@ -19,7 +19,6 @@
 	--major: #cf3a1b;
 	--major-soft: #fde8e2;
 	--none: #c9d0db;
-	--paused: #7b8699;
 	--focus: #3a48c4;
 	--radius: 14px;
 	--radius-small: 8px;
@@ -64,7 +63,6 @@
 		--major: #ff7a5c;
 		--major-soft: #3d1d16;
 		--none: #334056;
-		--paused: #7d889b;
 		--focus: #8c97ff;
 		--shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 28px rgb(0 0 0 / 0.25);
 	}

@@ -47,17 +47,17 @@ view! = |{ params }| {
 						<a class="button primary" href={Paths.notes_id_edit({ id: params.id })}>Edit</a>
 						{if !note!().archived {
 							<form method="post" action={action}>
-								<input type="hidden" name="action" value={if (note!().pinned) "unpin" else "pin"} />
+								<input type="hidden" name="action" value={if (note!().pinned) "Unpin" else "Pin"} />
 								<button type="submit" disabled={acting.pending!()}>{if (note!().pinned) "Unpin" else "Pin"}</button>
 							</form>
 						}}
 						<form method="post" action={action}>
-							<input type="hidden" name="action" value={if (note!().archived) "restore" else "archive"} />
+							<input type="hidden" name="action" value={if (note!().archived) "Restore" else "Archive"} />
 							<button type="submit" disabled={acting.pending!()}>{if (note!().archived) "Restore" else "Archive"}</button>
 						</form>
 						{if note!().archived {
 							<form method="post" action={action}>
-								<input type="hidden" name="action" value="delete" />
+								<input type="hidden" name="action" value="Delete" />
 								<button type="submit" class="danger" disabled={acting.pending!()}>Delete for good</button>
 							</form>
 						}}

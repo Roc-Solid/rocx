@@ -67,20 +67,21 @@ view! = |{ params }| {
 	set_open! = |card| search.set!([{ name: "card", value: card }])
 
 	# The board's channel: read the board again whenever it changes, and say who changed what.
-	(live!, set_live!) = create_signal!(Bool.False)
+	# `Stopped` once its check refuses the page (the session has ended, say): nothing more comes.
+	(live!, set_live!) = create_signal!(Connecting)
 	(news!, set_news!) = create_signal!("")
 	heard! : Channel.Event(Board.News) => {}
 	heard! = |event|
 		match event {
 			Resync => {
-				set_live!(Bool.True)
+				set_live!(Live)
 				refresh!(board!)
 			}
 			Message(news) => {
 				refresh!(board!)
 				if (news.did.is_empty() or news.by == board!().me.name) {} else set_news!("${news.by} ${news.did}")
 			}
-			Refused(_, _) | Ended(_) => set_live!(Bool.False)
+			Refused(_, _) | Ended(_) => set_live!(Stopped)
 		}
 	create_effect!(|| {}, |{}| Endpoint.subscribe!(Api.channel_b_board({ board: board }), heard!))
 
@@ -98,7 +99,6 @@ view! = |{ params }| {
 		over!,
 		set_over!,
 		move!,
-		open!,
 		set_open!,
 		others!: here.others!,
 		adds,
@@ -111,7 +111,11 @@ view! = |{ params }| {
 				<a class="brand" href={Paths.root}><span class="mark" aria-hidden="true">▲</span> Board</a>
 				<h1>{board!().name}</h1>
 				<div class="people">
-					<span class="live" class:on={live!()} role="status">{if (live!()) "Live" else "Connecting…"}</span>
+					<span class="live" class:on={live!() == Live} role="status">{match live!() {
+						Connecting => "Connecting…"
+						Live => "Live"
+						Stopped => "Not live: reload the page"
+					}}</span>
 					<AvatarStack faces!={(here.others!)().map(Wire.face)} max={5} />
 					<a class="me" href={"${Paths.join}?then=${Server.encode_segment(Paths.b_board({ board: board }))}"} title="Not you? Pick another name">
 						{Avatar.view({ person: board!().me, label: "" })}
@@ -119,7 +123,7 @@ view! = |{ params }| {
 					</a>
 				</div>
 			</header>
-			<main id="board" class="board" class:stale={is_pending!(board!)} class:dragging={dragging!() != ""}>
+			<main id="main" class="board" class:stale={is_pending!(board!)} class:dragging={dragging!() != ""}>
 				{...Board.columns_in_order(board!().columns).map(|column|
 					<ColumnView key={column.id} column!={column} shared={shared} />
 				)}
@@ -149,7 +153,7 @@ Missing := [].{
 				Refused({ status: 404, .. }) => 404
 				_ => 500
 			}
-		<main class="missing">
+		<main id="main" class="missing">
 			<HttpStatusCode code={status} />
 			<h1>{if (status == 404) "There's no board here" else "The board couldn't be shown"}</h1>
 			<p><a href={Paths.root}>All boards</a></p>

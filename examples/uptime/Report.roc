@@ -44,14 +44,15 @@ Report := [].{
 
 	## A monitor's page: what the status page shows of it, how it is checked, its latency every half
 	## hour of the last day (oldest first), its failed checks by day and hour over the last week
-	## (`week`: the days' labels, oldest first; `failures`: a row of 24 hours for each), its last
-	## checks and its incidents of the last 90 days.
-	Detail : { monitor : Report.Monitor, group_name : Str, interval_s : U64, expected_status : U64, threshold : U64, latency : List(U64), week : List(Str), failures : List(List(U64)), checks : List(Report.Check), incidents : List(Report.Incident) }
+	## (`failures`: a row of 24 hours for each day, oldest first), its last checks and its incidents of
+	## the last 90 days.
+	Detail : { monitor : Report.Monitor, group_name : Str, interval_s : U64, expected_status : U64, threshold : U64, latency : List(U64), failures : List(List(U64)), checks : List(Report.Check), incidents : List(Report.Incident) }
 
 	## A monitor on the admin's page.
 	AdminMonitor : { id : I64, name : Str, url : Str, method : Str, interval_s : U64, paused : Bool, streak : U64, state : Str, label : Str, last_at : Str }
 
-	## The admin's page: every monitor, the open incidents, how many subscribers there are, and
-	## whether the flaky demo is broken on purpose.
-	Admin : { monitors : List(Report.AdminMonitor), incidents : List(Report.Incident), subscribers : U64, broken : Bool }
+	## The admin's page: every monitor, the open incidents, how many subscribers there are, whether
+	## the flaky demo is broken on purpose, and whether the server runs under `--dev` (it has a
+	## mailbox then).
+	Admin : { monitors : List(Report.AdminMonitor), incidents : List(Report.Incident), subscribers : U64, broken : Bool, dev : Bool }
 }

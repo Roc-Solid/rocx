@@ -188,7 +188,8 @@ Editor := [].{
 		)
 		close! = || set_open!("")
 
-		# What is typed, until it is saved: what the fields show (`Clean`: the card's own).
+		# What is typed, until it is saved: what the fields show (`Clean`: the card's own, or what the
+		# last save sent, when the server refused it, so nothing typed is lost).
 		(title!, set_title!) = create_signal!(Err(Clean))
 		(description!, set_description!) = create_signal!(Err(Clean))
 		(assignee!, set_assignee!) = create_signal!(Err(Clean))
@@ -196,7 +197,12 @@ Editor := [].{
 		(problem!, set_problem!) = create_signal!("")
 		fields! = || {
 			shown = card!()
-			{ title: title!() ?? shown.title, description: description!() ?? shown.description, assignee: assignee!() ?? shown.assignee, due: due!() ?? shown.due }
+			kept =
+				match (saves.error!(), saves.input!()) {
+					(Ok(_), Ok(sent)) => sent
+					_ => { title: shown.title, description: shown.description, assignee: shown.assignee, due: shown.due }
+				}
+			{ title: title!() ?? kept.title, description: description!() ?? kept.description, assignee: assignee!() ?? kept.assignee, due: due!() ?? kept.due }
 		}
 		save_fields! = || {
 			match Board.fields_of(fields!()) {
@@ -211,12 +217,21 @@ Editor := [].{
 				}
 			}
 		}
-		(item_draft!, set_item_draft!) = create_signal!("")
+		# The line being typed (`Clean`: none, or the last one sent, when the server refused it).
+		(item_draft!, set_item_draft!) = create_signal!(Err(Clean))
+		item_text! = || {
+			kept =
+				match (additions.error!(), additions.input!()) {
+					(Ok(_), Ok(sent)) => sent.text
+					_ => ""
+				}
+			item_draft!() ?? kept
+		}
 		add_line! = || {
-			match Board.item_of(item_draft!()) {
+			match Board.item_of(item_text!()) {
 				Ok(text) => {
 					additions.send!({ text: text })
-					set_item_draft!("")
+					set_item_draft!(Err(Clean))
 				}
 				Err(_) => {}
 			}
@@ -284,7 +299,7 @@ Editor := [].{
 					<ul>
 						{...Board.labels.map(|label|
 							<li key={label.key}>
-								<form method="post" action={labels.url()} on:submit={|| labels.send!({ label: label.key, on: !card!().labels.contains(label.key) })}>
+								<form method="post" action={labels.url()}>
 									<input type="hidden" name="label" value={label.key} />
 									<input type="hidden" name="on" value={if (card!().labels.contains(label.key)) "false" else "true"} />
 									<button type="submit" class="label-toggle" data-label={label.key} aria-pressed={if (card!().labels.contains(label.key)) "true" else "false"}>{label.name}</button>
@@ -301,7 +316,7 @@ Editor := [].{
 					<ul>
 						{...card!().checklist.map(|item|
 							<li key={item.id} class:done={item.done}>
-								<form method="post" action={ticks.url()} on:submit={|| ticks.send!({ item: item.id, done: !item.done })}>
+								<form method="post" action={ticks.url()}>
 									<input type="hidden" name="item" value={item.id} />
 									<input type="hidden" name="done" value={if (item.done) "false" else "true"} />
 									<button type="submit" class="tick" role="checkbox" aria-checked={if (item.done) "true" else "false"}>
@@ -309,7 +324,7 @@ Editor := [].{
 										<span class="text">{item.text}</span>
 									</button>
 								</form>
-								<form method="post" action={deletions.url()} on:submit={|| deletions.send!({ item: item.id })}>
+								<form method="post" action={deletions.url()}>
 									<input type="hidden" name="item" value={item.id} />
 									<button type="submit" class="remove" aria-label={"Remove “${item.text}”"}>✕</button>
 								</form>
@@ -324,7 +339,7 @@ Editor := [].{
 					<Refusals refused!={|| Shared.refused(additions.refused!())} forget!={|sent| additions.forget!(sent)} />
 					<form class="add-line" method="post" action={additions.url()} on:submit={add_line!}>
 						<label class="hidden" for="new-line">New checklist line</label>
-						<input id="new-line" name="text" placeholder="Add a line…" maxlength="200" autocomplete="off" value={item_draft!()} on:input.value={set_item_draft!} />
+						<input id="new-line" name="text" placeholder="Add a line…" maxlength="200" autocomplete="off" value={item_text!()} on:input.value={|text| set_item_draft!(Ok(text))} />
 						<button type="submit">Add</button>
 					</form>
 				</section>
@@ -350,11 +365,11 @@ Editor := [].{
 					</div>
 				</form>
 				<div class="nudge">
-					<form method="post" action={Endpoint.url_of(Api.post_b_board_move({ board: board }))} on:submit={|| nudge!(Up)}>
+					<form method="post" action={Endpoint.url_of(Api.post_b_board_move({ board: board }))}>
 						{Editor.nudge_fields(Board.nudged(board!().cards, id, Up))}
 						<button type="submit" disabled={Board.nudged(board!().cards, id, Up).is_err()}>↑ Up</button>
 					</form>
-					<form method="post" action={Endpoint.url_of(Api.post_b_board_move({ board: board }))} on:submit={|| nudge!(Down)}>
+					<form method="post" action={Endpoint.url_of(Api.post_b_board_move({ board: board }))}>
 						{Editor.nudge_fields(Board.nudged(board!().cards, id, Down))}
 						<button type="submit" disabled={Board.nudged(board!().cards, id, Down).is_err()}>↓ Down</button>
 					</form>

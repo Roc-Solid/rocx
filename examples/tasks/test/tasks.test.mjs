@@ -12,13 +12,10 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { buildForTests, eachEngine, startServer, testSqlite, launchBrowser, until, repo } from "../../../packages/testing/index.mjs";
 
-const skip = false;
-
 let db;
 let app;
 
 before(async () => {
-	if (skip) return;
 	const built = await buildForTests(join(repo, "examples", "tasks"));
 	db = testSqlite();
 	app = await startServer(built.server, { statics: built.statics, database: db.url });
@@ -73,7 +70,7 @@ async function addTask(person, id, fields) {
 	return row.id;
 }
 
-test("the middleware logs every answer, and refuses a change from another site", { skip }, async () => {
+test("the middleware logs every answer, and refuses a change from another site", async () => {
 	const stranger = app.client({ origin: "https://elsewhere.example" });
 	const refused = await stranger.post("/api/tasks/toggle", { id: "1", done: "true" });
 	assert.equal(refused.status, 403);
@@ -82,12 +79,12 @@ test("the middleware logs every answer, and refuses a change from another site",
 	const line = app.logs().find((line) => line.msg === "answered" && line.path === "/lists/2");
 	assert.equal(line.method, "GET");
 	assert.equal(typeof line.ms, "number");
-	assert.ok(app.logs().some((line) => line.msg === "answered" && line.path === "/api/tasks/toggle" && line.status === 403) === false, "same_origin refuses before identify runs");
+	assert.ok(app.logs().some((line) => line.msg === "answered" && line.path === "/api/tasks/toggle" && line.status === 403) === false, "the platform refuses it before the middleware runs");
 });
 
 // ---- In a browser ----
 
-eachEngine("in a browser", { skip }, (engine) => {
+eachEngine("in a browser", (engine) => {
 	let browser;
 	before(async () => {
 		browser = await launchBrowser({ engine });
@@ -216,6 +213,24 @@ eachEngine("in a browser", { skip }, (engine) => {
 		await (await tab.getByRole("button", { name: "Dismiss" })).click();
 		await until(async () => !(await tab.dom()).queryByRole("alert"), { what: "the alert gone" });
 		await tab.findByText("Nothing on this list yet. Add the first task below.");
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
+
+	test("deleting a task another tab has deleted already leaves it gone: the list is read again", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser twice gone (${engine})`);
+		const task = await addTask(person, id, { title: "Return the ladder" });
+		await addTask(person, id, { title: "Oil the hinges" });
+		const tab = await openList(id);
+		assert.equal((await person.json("/api/tasks/delete", { id: Number(task) })).status, 200);
+		await (await tab.getByRole("button", { name: "Delete: Return the ladder" })).click();
+		// Gone at once, a guess; and still gone once the delete is answered, no more "Saving…".
+		await until(async () => (await tab.requested()).includes("/api/tasks/delete"), { what: "the delete sent" });
+		await until(async () => await tab.page.eval("document.querySelector('.status .saving').hidden"), { what: "the delete answered" });
+		await still(tab);
+		assert.ok(!(await tab.dom()).queryByRole("link", { name: "Return the ladder" }), "the task doesn't come back");
+		await tab.findByText("1 open");
 		assert.deepEqual(tab.errors, []);
 		await tab.close();
 	});

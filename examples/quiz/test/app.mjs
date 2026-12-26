@@ -84,6 +84,9 @@ export function say(client, code, tab, message) {
 /** The stage a view is at: "Lobby", "Asking", "Revealing", "Finished" or "Vacant". */
 export const stage = (view) => (typeof view.stage === "string" ? view.stage : Object.keys(view.stage)[0]);
 
+/** The host's Next, as the screen showing `view` says it: what it moves on from. */
+export const next = (view) => ({ Next: view.stage.Asking ? { Question: view.stage.Asking.index } : { Answer: view.stage.Revealing.index } });
+
 /** A host's new room for the set called `title`: its code. */
 export async function openRoom(host, title) {
 	const sets = await host.read("/api/host");

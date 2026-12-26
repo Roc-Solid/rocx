@@ -6,8 +6,4 @@ import ../../../Visitor
 
 ## GET /api/host: the question sets a room can be opened for, the newest made first.
 get! : { request : Server.Request, params : {}, context : Visitor.Context } => Try(List(Draft.Summary), Endpoint.Refusal)
-get! = |_|
-	match Sets.all!() {
-		Ok(sets) => Ok(sets)
-		Err(DbErr(why)) | Err(BadRow(why)) => Err(Failed(why))
-	}
+get! = |_| Ok(Sets.all!()?)

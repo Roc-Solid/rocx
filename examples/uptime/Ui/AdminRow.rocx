@@ -11,9 +11,10 @@ import StatePill
 
 ## A monitor on the admin's page: what it asks, its state, its last check, and its two actions,
 ## "Check now" and "Pause" (or "Resume"), each a plain form, so they work without JavaScript too.
-## With the runtime they are sent with `fetch`; their result has the page's data read again. Each
-## shows its refusal beside the buttons (a monitor deleted meanwhile, a database that failed); "Check
-## now" says what it did too, while a pause shows in the row's state and its button.
+## The second sends which of the two its button said (`paused`), so sent twice it does the same. With
+## the runtime they are sent with `fetch`; their result has the page's data read again. Each shows
+## its refusal beside the buttons (a monitor deleted meanwhile, a database that failed); "Check now"
+## says what it did too, while a pause shows in the row's state and its button.
 AdminRow := [].{
 	view! : { monitor! : () => Report.AdminMonitor } => Html
 	view! = |{ monitor! }| {
@@ -34,6 +35,7 @@ AdminRow := [].{
 					<button disabled={checked.pending!() or monitor!().paused} aria-label={"Check ${monitor!().name} now"}>Check now</button>
 				</form>
 				<form method="post" action={paused.url()}>
+					<input type="hidden" name="paused" value={if (monitor!().paused) "false" else "true"} />
 					<button class="quiet" disabled={paused.pending!()} aria-label={"${if (monitor!().paused) "Resume" else "Pause"} ${monitor!().name}"}>{if (monitor!().paused) "Resume" else "Pause"}</button>
 				</form>
 				{match checked.result!() { Ok(said) => <span class="said" role="status">{said}</span>, Err(_) => <></> }}

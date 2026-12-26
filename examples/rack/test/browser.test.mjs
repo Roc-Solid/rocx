@@ -456,6 +456,36 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
+	test("a blank stays its letter's: when the word starts elsewhere, or turns, and when letters around it are typed again; another letter typed in its place isn't one", async () => {
+		const tab = await browser.open(`${app.url}/`);
+		try {
+			await fresh(tab);
+			await toNewGame(tab);
+			await (await button(tab, "Polski")).click();
+			await newGame(tab, ["Ada", "Bo"]);
+			// KOT from G8, its O (on H8) a blank: (2 + 0 + 2) × 2.
+			await lay(tab, "G8", "kot");
+			await (await button(tab, "O on H8, a blank")).click();
+			await tab.findByText("KOT 8");
+			// From H8, K is on the square the O was on: the O is the blank still.
+			await (await tab.findByRole("button", { name: /^H8,/ })).click();
+			await tab.findByRole("button", { name: /^H8, K, 2 points/ });
+			assert.equal((await button(tab, "O on I8, a blank")).attr("aria-pressed"), "true");
+			assert.equal((await button(tab, "K on H8, a blank")).attr("aria-pressed"), "false");
+			await tab.findByText("KOT 8");
+			// Down from there, and a letter more.
+			await (await tab.findByRole("button", { name: /^H8,/ })).click();
+			await (await tab.findByLabelText(WORD)).type("y");
+			assert.equal((await button(tab, "O on H9, a blank")).attr("aria-pressed"), "true");
+			// Another letter in the O's place is a tile of its own.
+			await (await tab.findByLabelText(WORD)).fill("katy");
+			assert.equal((await button(tab, "A on H9, a blank")).attr("aria-pressed"), "false");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
 	test("a move lays seven tiles at most: the eighth letter isn't typed, and the board marks no square after the seventh", async () => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
@@ -483,7 +513,8 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await (await button(tab, "Polski")).click();
 			await newGame(tab, ["Ada", "Bo"]);
 			await tab.findByText("Ada's move");
-			assert.deepEqual(await tab.page.eval(`[...document.querySelector(".game-board").children].map((child) => child.className.split(" ")[0])`).then((names) => names.slice(0, 3)), ["enter", "players", "grid"], "the panel, then the scores, then the board");
+			await tab.findByRole("heading", { name: "Game" });
+			assert.deepEqual(await tab.page.eval(`[...document.querySelector(".game-board").children].map((child) => child.className.split(" ")[0])`).then((names) => names.slice(0, 4)), ["title", "enter", "players", "grid"], "the page's heading (unseen), the panel, then the scores, then the board");
 
 			// Q isn't a Polish letter, nor 1 nor -: dropped as they are typed, from the field too.
 			await lay(tab, "G8", "qk1o-t");

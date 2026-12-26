@@ -77,7 +77,6 @@ I18n := [].{
 
 english : List({ name : Str, value : Str })
 english = [
-	{ name: "nav.label", value: "Rack" },
 	{ name: "nav.game", value: "Game" },
 	{ name: "nav.games", value: "Games played" },
 	{ name: "language", value: "Language" },
@@ -217,7 +216,6 @@ english = [
 
 polish : List({ name : Str, value : Str })
 polish = [
-	{ name: "nav.label", value: "Rack" },
 	{ name: "nav.game", value: "Gra" },
 	{ name: "nav.games", value: "Rozegrane gry" },
 	{ name: "language", value: "Język" },

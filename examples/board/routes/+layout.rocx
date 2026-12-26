@@ -16,7 +16,7 @@ view! = |{ meta, children, .. }|
 				<NoHydration>{Styles.style}</NoHydration>
 			</head>
 			<body>
-				<a class="skip" href="#board">Skip to the board</a>
+				<a class="skip" href="#main">Skip to the content</a>
 				{...children}
 			</body>
 		</html>
@@ -194,16 +194,6 @@ view! = |{ meta, children, .. }|
 		:focus-visible {
 			outline: 3px solid var(--focus);
 			outline-offset: 2px;
-		}
-
-		.label {
-			padding: 0.05rem 0.5rem;
-			border-radius: 999px;
-			background: var(--label);
-			color: #fff;
-			font-size: 0.7rem;
-			font-weight: 700;
-			letter-spacing: 0.02em;
 		}
 	}
 

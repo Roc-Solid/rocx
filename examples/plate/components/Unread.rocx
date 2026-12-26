@@ -1,0 +1,32 @@
+import pf.Html
+import pf.HttpStatusCode
+import pf.Server
+import pf.Solid exposing [untrack!]
+import pf.Title
+
+## What a page shows when what it reads can't be read (the database failed, the server is out of
+## reach): why, and a button that asks again. Not a 404, which says it isn't there: the server
+## answers the page with the refusal's own status, a 500 for one with none.
+Unread := [].{
+	view! : { problem : Server.Problem, retry! : () => {} } => Html
+	view! = |{ problem, retry! }|
+		<section>
+			{# Read once: the status goes with the server's answer, which is written once. }
+			<HttpStatusCode code={untrack!(|| Unread.status(problem))} />
+			<Title>Not just now · Plate</Title>
+			<h1>This can't be shown just now</h1>
+			<p role="alert">{Server.explain(problem)}</p>
+			<button class="button" type="button" on:click={|| retry!()}>Try again</button>
+		</section>
+
+	## The status the page is answered with.
+	status : Server.Problem -> U16
+	status = |problem|
+		match problem {
+			Refused(code, _) => code
+			HttpErr(_) | BadAnswer(_) => 500
+		}
+}
+
+expect Unread.status(Refused(503, "Busy")) == 503
+expect Unread.status(HttpErr("no answer")) == 500

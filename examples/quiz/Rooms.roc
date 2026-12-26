@@ -13,7 +13,8 @@ import Generated/Api
 ## One actor per room (D-021), keyed by the room's join code. It holds the room's state (a
 ## `Game.State`, kept in the database after each turn that changes it) and takes one turn at a time,
 ## whichever of its methods each is (D-066), so two players answering at once, the clock running
-## out and the host pressing Next never trip over each other. There is no lock anywhere.
+## out and the host pressing Next never trip over each other (Next says what it was pressed on, so
+## one that comes after the clock changes nothing). There is no lock anywhere.
 ##
 ## The rules are `Game`'s, pure; this module only says when. Every method's turn goes through
 ## `turned!`: presence swept first, then what the method does, then the phase it left the room in
@@ -220,7 +221,7 @@ Rooms := [].{
 					Err(NoPlayers) => (state, Refused("Wait for someone to join first."))
 					Err(_) => (state, Refused("The game has started already."))
 				}
-			Next if host => ({ ..state, game: Game.skip(game, now) }, Heard)
+			Next(shown) if host => ({ ..state, game: Game.next(game, shown, now) }, Heard)
 			Again if host =>
 				match Game.again(game) {
 					Ok(again) => ({ ..state, game: again }, Heard)

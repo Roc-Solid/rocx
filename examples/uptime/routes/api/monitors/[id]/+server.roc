@@ -2,7 +2,6 @@ import pf.Server
 import pf.Endpoint
 import ../../../../Report
 import ../../../../Status
-import ../../../../Store
 
 ## GET /api/monitors/<id>: a monitor's page's data, as JSON. 404 for a monitor that isn't there (an
 ## id that isn't a number is no route at all: its params are typed, D-092).

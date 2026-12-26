@@ -10,7 +10,7 @@ import Ui/AlertMail
 ## The emails subscribers get when an incident opens or closes. Each is a job of its own
 ## (`Jobs.alert`, one a subscriber, keyed so it is queued once), so a mail server that doesn't
 ## answer is tried again, and one subscriber's bad address holds up nobody else. Without
-## `--smtp-url` they go to the dev mailbox (`/__rocx/mail`).
+## `SMTP_URL` they go to the dev mailbox (`/__rocx/mail`).
 Alerts := [].{
 
 	## What happened to an incident: it opened, or it closed.

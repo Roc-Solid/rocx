@@ -46,7 +46,9 @@ Checks := [].{
 				}
 		}
 
-	## Asks `url` as the monitor says, and judges the answer.
+	## Asks `url` as the monitor says, and judges the answer. Why there was no connection goes to the
+	## server's log alone: the client's words name the address, and what a check found is public (the
+	## monitor's page, its JSON, the incident and the alert mails).
 	probe! : Store.Monitor, Str => Store.Found
 	probe! = |monitor, url| {
 		started = Time.now_nanos!()
@@ -63,7 +65,10 @@ Checks := [].{
 		answer =
 			match asked {
 				Ok(res) => Answered(res.status.to_u64())
-				Err(HttpErr(why)) => NoAnswer(why)
+				Err(HttpErr(why)) => {
+					Log.warn!("uptime: no connection", { monitor: monitor.name, error: why })
+					NoAnswer("no connection")
+				}
 				Err(TimedOut) => NoAnswer("no answer in ${(monitor.timeout_ms // 1000).to_str()} s")
 				Err(TooLarge) => NoAnswer("the answer was over 5 MiB")
 			}
@@ -105,4 +110,4 @@ told! = |monitor, found, outcome| {
 expect Checks.judge(200, Answered(200), 42) == { up: Bool.True, status: 200, latency_ms: 42, error: "" }
 expect Checks.judge(200, Answered(503), 12) == { up: Bool.False, status: 503, latency_ms: 12, error: "expected 200, got 503" }
 expect Checks.judge(204, Answered(204), 7).up
-expect Checks.judge(200, NoAnswer("connection refused"), 3) == { up: Bool.False, status: 0, latency_ms: 3, error: "connection refused" }
+expect Checks.judge(200, NoAnswer("no connection"), 3) == { up: Bool.False, status: 0, latency_ms: 3, error: "no connection" }

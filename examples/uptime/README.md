@@ -80,8 +80,8 @@ database's volume.
   two buttons: "Check now" and "Pause". Each open incident has a form for its next update
   (Investigating, Identified, Monitoring, Resolved); "Resolved" closes the incident. "Break it" makes
   the demo service fail every check, so you can watch an incident open. Links lead to the tables
-  (`/admin/db`, where you add, edit and delete monitors), the jobs console (`/admin/jobs`) and the dev
-  mailbox (`/__rocx/mail`).
+  (`/admin/db`, where you add, edit and delete monitors), the jobs console (`/admin/jobs`) and, under
+  `--dev`, the dev mailbox (`/__rocx/mail`).
 - **Try it:** open `/` in one window and `/admin` in another, and press "Break it". Within about a
   minute and a half (three checks, 30 seconds apart) the status page turns red by itself and shows
   the incident under "Happening now". The mailbox has "[Status] Payments API is down", sent to
@@ -148,7 +148,7 @@ Where to look in the code for each Roc Solid feature the app uses.
 | Feature | Where |
 |---|---|
 | The admin's sign-in: a password from the environment, compared in constant time, then a session from packages/auth (`Auth.sign_in!`). The app has none of packages/auth's sign-in routes (D-116), so nobody signs in by a link or a provider. The session is a random token in the `uptime_admin` cookie (HttpOnly; `__Host-uptime_admin` and `Secure` when the public URL is HTTPS), kept as its hash in the database (`auth_sessions`) for 12 hours, and renewed while it is used. `Auth.required` sends a stranger to sign in (`?then=`) and back, and signing out is a form posting to `/auth/sign-out`, the app's route file calling `Auth.sign_out_route!`. The tries at the password are packages/guard's rate limit, around the sign-in's endpoint (`routes/api/admin/sign-in/+middleware.roc`): ten at once, then one every six seconds, for all clients together, since there is one password to guess. One more is answered 429 with when to try again, before the password is looked at, and the sign-in page shows it as it shows a wrong password. | `main.roc`, `Session.roc`, `Middlewares.admin` (around the `(admin)` group: `routes/(admin)/+middleware.roc`), `Middlewares.sign_in_limit`, `routes/admin/sign-in/`, `routes/api/admin/sign-in/`, `routes/auth/sign-out/` |
-| packages/admin for the tables, behind the admin's middleware, with labels. The tables' `check` constraints refuse values that make no sense (named, like `monitors_url_check`), and the admin's form shows why. | `routes/(admin)/admin/db/+server.roc`, `migrations/0001_uptime.sql` |
+| packages/admin for the tables, behind the admin's middleware, with labels. The tables' `check` constraints refuse values that make no sense (named, like `monitors_url_check`), and the admin's form shows why. | `routes/(admin)/admin/db/+mount.roc`, `migrations/0001_uptime.sql` |
 | packages/otel: every request timed by route (`Otel.middleware`), a histogram of check latency by monitor and outcome, and a gauge of each monitor's up or down state, sent by the package's plugin (`Otel.plugin`). | `Metrics.roc`, `Middlewares.roc`, `main.roc` |
 | SQLite in the server's process (`database: Sqlite("data/uptime.db")`). Moments are milliseconds given from Roc and read as ISO 8601 with `strftime`; days with `date`, and the days the 90-day strip counts back from today are named by packages/time's `Date` (`Days.back`). See [Moving from Postgres to SQLite](#moving-from-postgres-to-sqlite) for what SQLite lacks. | `main.roc`, `Store.roc`, `migrations/` |
 | Seed data that is safe to start with again: it is a migration, so it runs once. | `migrations/0002_seed.sql` |
@@ -197,7 +197,7 @@ node --test 'examples/uptime/test/*.test.mjs'
   (`Words.roc`), the alert emails (`Alerts.roc`), what counts as an email address
   (`routes/api/subscribe/+server.roc`), and the pure components (`StatePill`, `UptimeStrip`, `Banner`,
   `IncidentCard`).
-- **`test/Monitors.roc`** (9 tests; Roc, run in the app's server by `rocx test`, D-218; helpers in
+- **`test/Monitors.roc`** (10 tests; Roc, run in the app's server by `rocx test`, D-218; helpers in
   `test/Watching.roc`). A test's monitor asks the app itself (`/health` while up, `/nowhere` while
   down), and its checks are queued as jobs and waited for. It tests:
   - the status page and its JSON (the banner, the groups, the 90 days, the past incident);
@@ -212,7 +212,10 @@ node --test 'examples/uptime/test/*.test.mjs'
     with a second mail, and all six checks are stored;
   - an admin's update, and a "Resolved" update that closes the incident and sends mail (the admin's
     session started in the server, `Auth.sign_in!`, as `rocx test` sets no `ADMIN_PASSWORD`);
-  - "Check now" and "Pause";
+  - "Check now" and "Pause": a pause sent twice stays a pause, and both answer 404 for a monitor
+    that isn't there;
+  - a monitor that can't be connected to: the public JSON and the alert mail say "no connection",
+    not its address;
   - the nightly roll-up, and that running it twice changes nothing.
 - **`test/http.test.mjs`** (5 tests) keeps what needs a server started with settings of its own (an
   `ADMIN_PASSWORD`, a fake OpenTelemetry collector) or started twice:
@@ -224,20 +227,24 @@ node --test 'examples/uptime/test/*.test.mjs'
   - the admin's session outliving a restart of the server;
   - the tries at the admin password: after ten, a 429 that says when to try again, the right
     password's too, as the runtime gets it and on the page a plain form goes back to.
-- **`test/browser.test.mjs`** (3 tests, each in Chromium and in Gecko) checks hydration strictly. It
+- **`test/browser.test.mjs`** (4 tests, each in Chromium and in Gecko) checks hydration strictly. It
   opens the status page, sends a monitor down and up again through its jobs, and sees the banner,
   the incident and the state pill change with no reload, along with the screen reader announcement.
   It also subscribes from the page and sees the answer in place. And it opens the jobs console: its
   own document, a job's drawer and Escape, a filter in place, the counts following the queue with no
-  reload, Run now, and the link back to the app loading its page. An engine whose browser isn't there
-  is skipped.
+  reload, Run now, and the link back to the app loading its page. Last, it opens the tables admin: a
+  list searched and sorted in place, a row saved, a value the table's check refuses with what was
+  typed kept, a row added and deleted, and the link back. An engine whose browser isn't there is
+  skipped.
 
 ## Product calls
 
 - **Everything is in UTC.** A status page read in many time zones is clearest in one, and the
   footer says so.
 - **No URLs on the public pages.** A monitor's URL may be an address inside the company. The public
-  pages show its name and how often it is checked; only the admin shows URLs.
+  pages show its name and how often it is checked; only the admin shows URLs. A check that can't
+  connect says "no connection" there, in the JSON and in the mails; the reason, which names the
+  address, is in the server's log.
 - **Three failures open an incident; one pass closes it.** The threshold is set per monitor
   (`threshold`, 1 to 10). Closing on the first pass keeps an incident's length honest. A manual
   "Resolved" holds until the monitor passes and fails again, so the admin can close a known flapping

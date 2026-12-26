@@ -1,7 +1,6 @@
 ## The journal's pages over HTTP (`rocx test examples/journal`), as a browser asks for them: each
 ## language's index, posts, tags and writers, the switcher, the 404s, and search without
 ## JavaScript. Dom has no heading-level query: a level is the heading's tag (`h1`, `h2`).
-import pf.Http
 import pf.Test
 import testing.Dom
 

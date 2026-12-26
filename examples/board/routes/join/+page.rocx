@@ -19,7 +19,7 @@ view! = |_| {
 	# Where `?then=` says to go after, if it is a path on this site; the front page otherwise.
 	then! = || Board.after_join(search.get!("then") ?? "")
 	joining = use_action!(Api.post_join({}))
-	<main class="join">
+	<main id="main" class="join">
 		<h1><span class="mark" aria-hidden="true">▲</span> Board</h1>
 		<p class="lead">Who are you? Pick a name and a colour: that's you on every board, for everyone else to see.</p>
 		{if !people!().is_empty() {

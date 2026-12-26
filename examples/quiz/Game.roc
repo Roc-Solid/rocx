@@ -32,8 +32,12 @@ Game := [].{
 	State : { code : Str, title : Str, questions : List(Game.Question), timing : Game.Timing, host : Str, players : List(Game.Player), phase : Game.Phase, picks : List(Game.Pick), version : U64 }
 
 	## What a page says on the room's channel: the host's Start, Next and Again, and a player's
-	## answer to question `index`.
-	Said : [Start, Next, Again, Pick({ index : U64, choice : U64 })]
+	## answer to question `index`. Next says what it moves on from, so one that comes late (the clock
+	## or the last answer closed the question first, a button pressed twice) changes nothing.
+	Said : [Start, Next(Game.Shown), Again, Pick({ index : U64, choice : U64 })]
+
+	## What the host's screen shows as Next is pressed: a question being asked, or its answer.
+	Shown : [Question(U64), Answer(U64)]
 
 	## Why someone can't join a room: there is none with that code, its game is over, no name was
 	## given, someone in it has that name, or it is full.
@@ -234,13 +238,13 @@ Game := [].{
 			_ => state
 		}
 
-	## The host's Next, at `now`: a question being asked closes now; a reveal moves on now.
-	skip : Game.State, I64 -> Game.State
-	skip = |state, now|
-		match state.phase {
-			Asking(asking) => Game.close(state, asking.index, now)
-			Revealing(revealing) => Game.advance(state, revealing.index, now)
-			_ => state
+	## The host's Next, at `now`: the question it was pressed on closes now, or the reveal it was
+	## pressed on moves on now. A room past that already stays as it is.
+	next : Game.State, Game.Shown, I64 -> Game.State
+	next = |state, shown, now|
+		match shown {
+			Question(index) => Game.close(state, index, now)
+			Answer(index) => Game.advance(state, index, now)
 		}
 
 	## The host plays the set again with the same room: back to the lobby, every score nothing.
@@ -443,9 +447,14 @@ expect Game.advance(second, 0, 16_000) == second
 expect Game.advance(Game.close(second, 1, 25_500), 1, 29_500).phase == Finished
 
 # The host's Next: closes a question early, then moves a reveal on early.
-expect Game.skip(asked, 2_000).phase == Revealing({ index: 0, at: 2_000 })
-expect Game.skip(Game.skip(asked, 2_000), 2_500).phase == Asking({ index: 1, opened: 2_500 })
-expect Game.skip(three, 2_000) == three
+expect Game.next(asked, Question(0), 2_000).phase == Revealing({ index: 0, at: 2_000 })
+expect Game.next(Game.next(asked, Question(0), 2_000), Answer(0), 2_500).phase == Asking({ index: 1, opened: 2_500 })
+expect Game.next(three, Question(0), 2_000) == three
+
+# A Next that comes late: the question closed already keeps its reveal, and a reveal moved on
+# already keeps the next question open.
+expect Game.next(revealed, Question(0), 12_000) == revealed
+expect Game.next(second, Answer(0), 16_000) == second
 
 # Again: the same players, from nothing.
 expect {

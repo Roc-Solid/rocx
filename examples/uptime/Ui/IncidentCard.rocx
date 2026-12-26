@@ -4,14 +4,14 @@ import ../Days
 import ../Generated/Paths
 import ../Report
 
-## An incident and its timeline: its title (a link to its page, unless this is it), whether it is
+## An incident and its timeline: its title (a link to its page, or, on that page, its `h1`), whether it is
 ## open, when it began and how long it lasted, and each update, newest first, with its stage.
 IncidentCard := [].{
 	view : { incident : Report.Incident, link : Bool } -> Html
 	view = |{ incident, link }|
 		<article class={if (incident.open) "incident open" else "incident"} aria-label={incident.title}>
 			<header>
-				<h3>{if (link) <a href={Paths.incidents_id({ id: incident.id })}>{incident.title}</a> else <>{incident.title}</>}</h3>
+				{if (link) <h3><a href={Paths.incidents_id({ id: incident.id })}>{incident.title}</a></h3> else <h1>{incident.title}</h1>}
 				<p class="meta">
 					<span class={if (incident.open) "badge open" else "badge"}>{if (incident.open) "Ongoing" else "Resolved"}</span>
 					{if (incident.open) "Since ${Days.moment(incident.opened_at)}, ${incident.duration} so far" else "${Days.moment(incident.opened_at)}, lasted ${incident.duration}"}
@@ -58,6 +58,7 @@ IncidentCard := [].{
 			margin-bottom: var(--space-4);
 		}
 
+		h1,
 		h3 {
 			font-size: 1.1rem;
 		}
@@ -161,6 +162,8 @@ card = |incident, link| Dom.parse(Html.to_str(IncidentCard.view({ incident, link
 
 expect card(sample, Bool.True).get(Named("link", "Payments API is down")).map_ok(|a| a.attr("href")) == Ok(Ok("/incidents/7"))
 expect !card(sample, Bool.False).contains(Role("link"))
+expect card(sample, Bool.True).texts(Tag("h3")) == ["Payments API is down"]
+expect card(sample, Bool.False).texts(Tag("h1")) == ["Payments API is down"]
 expect card(sample, Bool.True).texts(Tag("strong")) == ["Identified", "Investigating"]
 expect card(sample, Bool.True).texts(Tag("p")).any(|text| text == "Ongoing Since Nov 22, 14:05 UTC, 12 minutes so far")
 expect card({ ..sample, open: Bool.False, closed_at: "2026-11-22T14:17:00Z" }, Bool.True).texts(Tag("p")).any(|text| text == "Resolved Nov 22, 14:05 UTC, lasted 12 minutes")

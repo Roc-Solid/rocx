@@ -9,7 +9,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { eachEngine, engines, launchBrowser } from "../../../packages/testing/index.mjs";
-import { as, ids, noDatabase, started } from "./app.mjs";
+import { as, ids, started } from "./app.mjs";
 
 /** Notes every glide (D-031) the page's runtime plays, by the key of the element that moved, and
  * those lifted above the page (out of a column's scrolling list into another's). */
@@ -27,13 +27,15 @@ const GLIDES = `document.addEventListener("rocx:ready", (event) => {
 
 /** Holds back the lease takes an open card sends (`POST …/lease`) while `window.__holdTakes` is set,
  * as a slow network might, until `window.__letTakesGo()` sends them (it answers how many); notes the
- * status each was answered with. */
+ * status each was answered with. While `window.__refuseSaves` is set, a card's save (`POST
+ * …/cards/<card>`) is answered with a 409, as when someone else has its lease. */
 const HOLD = `(() => {
 	const send = window.fetch;
 	window.__held = [];
 	window.__answered = [];
 	window.fetch = async (input, init) => {
 		const url = typeof input === "string" ? input : input.url;
+		if (window.__refuseSaves && (init?.method ?? input.method) === "POST" && /\\/cards\\/\\d+$/.test(url)) return new Response("Cyd is editing this card.", { status: 409 });
 		if (window.__holdTakes && (init?.method ?? input.method) === "POST" && url.endsWith("/lease")) {
 			await new Promise((go) => window.__held.push(go));
 			const answer = await send(input, init);
@@ -50,7 +52,7 @@ const HOLD = `(() => {
 	};
 })();`;
 
-eachEngine("Board in two browsers", { skip: noDatabase, parallel: true }, (engine) => {
+eachEngine("Board in two browsers", { parallel: true }, (engine) => {
 	let running, seeded, browsers, sessions, open, ada, bo;
 	before(async () => {
 		running = await started();
@@ -310,6 +312,42 @@ eachEngine("Board in two browsers", { skip: noDatabase, parallel: true }, (engin
 		const [row] = await running.db.sql`select archived from cards where id = ${card}`;
 		assert.ok(row, "the card is still there");
 		await cyd.json(`/api/b/launch/cards/${card}/lease/release`, { token: "cyd-1" });
+	});
+
+	test("a save the server refuses keeps what was typed, to send again; a label and a move button, plain forms, show at once", async () => {
+		const title = "Rehearse the countdown";
+		const card = seeded.cards[title];
+		await (await ada.getByRole("link", { name: title })).click();
+		await ada.findByRole("heading", { level: 2, name: title });
+		await ada.page.eval("window.__refuseSaves = true");
+		await (await ada.getByLabelText("Description")).fill("From T minus ten.");
+		await (await ada.getByRole("button", { name: "Save" })).click();
+		await ada.findByText("Cyd is editing this card.", undefined, { ms: 5000 });
+		assert.equal(await ada.page.eval("document.getElementById('card-description').value"), "From T minus ten.");
+		await ada.page.eval("window.__refuseSaves = false");
+		await (await ada.getByRole("button", { name: "Save" })).click();
+		const saved = async () => (await running.db.sql`select description, labels from cards where id = ${card}`)[0];
+		for (let tries = 0; tries < 50 && (await saved()).description !== "From T minus ten."; tries++) await new Promise((done) => setTimeout(done, 100));
+		assert.equal((await saved()).description, "From T minus ten.");
+		await (await ada.getByRole("button", { name: "Dismiss" })).click();
+
+		// On, and off again: each click sends what the form's fields say then.
+		const pressed = "document.querySelector('.label-toggle[data-label=bug]').getAttribute('aria-pressed')";
+		await (await ada.getByRole("button", { name: "Bug" })).click();
+		await ada.page.wait(`${pressed} === "true"`, 5000);
+		await bo.page.wait(`document.querySelector('[data-card="${card}"] [data-label=bug]')`, 5000);
+		await (await ada.getByRole("button", { name: "Bug" })).click();
+		await ada.page.wait(`${pressed} === "false"`, 5000);
+		await bo.page.wait(`!document.querySelector('[data-card="${card}"] [data-label=bug]')`, 5000);
+
+		const place = (tab) => tab.page.eval(`[...document.querySelectorAll('[data-column="${seeded.columns.Doing}"] .tile')].findIndex((tile) => tile.dataset.card === "${card}")`);
+		const from = await place(ada);
+		await (await ada.getByRole("button", { name: from === 0 ? "↓ Down" : "↑ Up" })).click();
+		const to = from === 0 ? 1 : from - 1;
+		await bo.page.wait(`[...document.querySelectorAll('[data-column="${seeded.columns.Doing}"] .tile')].findIndex((tile) => tile.dataset.card === "${card}") === ${to}`, 5000);
+		assert.equal(await place(ada), to);
+		await (await ada.getByRole("button", { name: "Done" })).click();
+		await ada.page.wait("!document.querySelector('.panel')", 5000);
 	});
 
 	test("Bo's tab hidden (D-055: <Document on:visibilitychange.visible>), Ada sees him away; shown again, he is back", async () => {

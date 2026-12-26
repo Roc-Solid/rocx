@@ -60,10 +60,6 @@ I18n := [].{
 			Pl => "Polski"
 		}
 
-	## The journal's other languages than `lang`.
-	others : I18n.Lang -> List(I18n.Lang)
-	others = |lang| I18n.langs.drop_if(|other| other == lang)
-
 	## How `lang` writes things, with the journal's words.
 	intl : I18n.Lang -> Intl
 	intl = |lang| Intl.for_tag(I18n.supported, I18n.tag(lang)).with_catalog(I18n.catalog)
@@ -110,7 +106,6 @@ I18n := [].{
 					{ name: "pager.newer", value: "Newer posts" },
 					{ name: "pager.older", value: "Older posts" },
 					{ name: "post.minutes", value: "{count, plural, one {# min read} other {# min read}}" },
-					{ name: "post.words", value: "{count, plural, one {# word} other {# words}}" },
 					{ name: "post.contents", value: "Contents" },
 					{ name: "post.notes", value: "Notes" },
 					{ name: "post.back", value: "Back to the text" },
@@ -168,7 +163,6 @@ I18n := [].{
 					{ name: "pager.newer", value: "Nowsze wpisy" },
 					{ name: "pager.older", value: "Starsze wpisy" },
 					{ name: "post.minutes", value: "{count, plural, one {# minuta czytania} few {# minuty czytania} many {# minut czytania} other {# minuty czytania}}" },
-					{ name: "post.words", value: "{count, plural, one {# słowo} few {# słowa} many {# słów} other {# słowa}}" },
 					{ name: "post.contents", value: "Spis treści" },
 					{ name: "post.notes", value: "Przypisy" },
 					{ name: "post.back", value: "Wróć do tekstu" },

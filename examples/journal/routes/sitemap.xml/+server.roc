@@ -1,9 +1,9 @@
+import pf.Env
 import pf.Server
 import pf.Endpoint
 import ../../I18n
 import ../../Links
 import ../../Posts
-import ../../Site
 import ../../Xml
 import ../../Authors
 import ../../Generated/Paths
@@ -12,8 +12,8 @@ import ../../Generated/Paths
 ## post, tag and writer), each with its translations as `hreflang` alternates, so a search engine
 ## shows a reader the one in their language. A route's directory may name a file.
 get! : { request : Server.Request, params : {}, context : c } => Try(Server.Response, Endpoint.Refusal)
-get! = |{ request, .. }| {
-	origin = Site.origin!(request)
+get! = |_| {
+	origin = Env.public_url!()
 	page = |path, modified| {
 		alternates = Links.alternates(path).keep_if(|other| other.same).map(|other| { lang: I18n.tag(other.lang), url: "${origin}${other.url}" })
 		{ url: "${origin}${path}", modified, alternates: if (alternates.len() > 1) alternates.append({ lang: "x-default", url: "${origin}${Links.in_lang(path, I18n.default)}" }) else [] }

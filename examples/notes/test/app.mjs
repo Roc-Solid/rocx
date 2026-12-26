@@ -10,9 +10,6 @@ import { buildForTests, links, startServer, testSqlite } from "../../../packages
 
 export const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Why the tests that need the database are skipped, or false: never, as it is a SQLite file of their own. */
-export const noDatabase = false;
-
 /** The app, built: `{ server, statics }`. One test file builds it while the others wait. */
 export function built() {
 	return buildForTests(dir);

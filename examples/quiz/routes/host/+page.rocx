@@ -1,19 +1,21 @@
 import pf.Html
-import pf.Router exposing [use_search_params!]
+import pf.Router exposing [use_action!, use_search_params!]
+import pf.Server
 import pf.Solid exposing [create_memo!]
-import pf.Endpoint
 import ../../Generated/Api
 import ../../Generated/Paths
 import ../../Ui/Masthead
 
 meta = { title: "Host a game" }
 
-## The host's page: every question set, each with a button that opens a room for it (a plain form,
-## `POST /api/rooms`, which goes on to the room's screen). A set just made in the editor comes first,
+## The host's page: every question set, each with a button that opens a room for it (a form,
+## `POST /api/rooms`, which goes on to the room's screen). Why a room couldn't be opened shows above
+## the sets, and while one is opening no other can be. A set just made in the editor comes first,
 ## marked (`?made=<id>`). The sets are read in a memo and shown where they are read.
 view! = |_| {
 	sets! : () => List({ id : I64, title : Str, blurb : Str, questions : I64 })
 	sets! = create_memo!(|| Api.get_host({}).read!())
+	opening = use_action!(Api.post_rooms({}))
 	search = use_search_params!()
 	made! = || search.get!("made") ?? ""
 	<>
@@ -23,15 +25,19 @@ view! = |_| {
 				<h1>Host a game</h1>
 				<p>Pick a set. Its room opens on this screen: put it somewhere everyone can see it.</p>
 			</header>
+			{match opening.error!() {
+				Ok(problem) => <p class="problem" role="alert">{Server.explain(problem)}</p>
+				Err(_) => <></>
+			}}
 			<ul class="sets">
 				{...sets!().map(|set|
 					<li key={set.id} class="set" class:made={set.id.to_str() == made!()}>
 						<h2>{set.title}</h2>
 						<p class="blurb">{set.blurb}</p>
 						<p class="count">{if (set.questions == 1) "1 question" else "${set.questions.to_str()} questions"}</p>
-						<form method="post" action={Endpoint.url_of(Api.post_rooms({}))}>
+						<form method="post" action={opening.url()}>
 							<input type="hidden" name="set" value={set.id.to_str()} />
-							<button type="submit" aria-label={"Open a room for ${set.title}"}>Open a room</button>
+							<button type="submit" disabled={opening.pending!()} aria-label={"Open a room for ${set.title}"}>Open a room</button>
 						</form>
 					</li>
 				)}
@@ -63,6 +69,11 @@ view! = |_| {
 	.blurb,
 	.more {
 		color: var(--ink-soft);
+	}
+
+	.problem {
+		color: var(--bad);
+		font-weight: 700;
 	}
 
 	.sets {
@@ -117,6 +128,10 @@ view! = |_| {
 		box-shadow: var(--lift-low);
 		color: #fff;
 		font-weight: 800;
+	}
+
+	button:disabled {
+		opacity: 0.6;
 	}
 
 	button:hover {

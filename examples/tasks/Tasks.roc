@@ -36,7 +36,7 @@ Tasks := [].{
 	Filter : [All, Open, Done, Mine]
 
 	## What the changes to a list send: a plain form posts its fields, which the endpoint reads by
-	## these types (`done=true` a `Bool`, `to=2` a `U64`: D-038), and an action (`use_action!`)
+	## these types (`done=true` a `Bool`, `to=2` a `U64`: D-038), and a handler's `send!` (a drop's)
 	## sends the same record as JSON, so one endpoint answers both. Each says where things end up
 	## (done or not, at which place), not "one more", so applying one twice changes nothing: the
 	## page applies each change still on its way, a guess, to data the server may already have

@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, untrack!]
+import pf.Solid exposing [create_memo!, refresh!, untrack!]
 import pf.Router exposing [use_search_params!]
 import pf.Server
 import pf.Title
@@ -13,6 +13,7 @@ import ../../../../Generated/Api
 import ../../../../Generated/Paths
 import ../../../../components/Facts
 import ../../../../components/HitRow
+import ../../../../components/Unread
 
 ## A food: how much of it to log, to which meal on which day, what that amount has as it is typed,
 ## its nutrition facts, and where its data came from. The form starts at the day and meal the
@@ -28,7 +29,8 @@ view! = |{ params, .. }| {
 	pick! = create_memo!(|| read.send!({}))
 	<>{match pick!() {
 		Ok(found) => <FoodPage id={params.id} pick!={found} />
-		Err(_) => <NoFood />
+		Err(Refused(404, _)) => <NoFood />
+		Err(problem) => <Unread problem={problem} retry!={refresh!(pick!)} />
 	}}</>
 }
 

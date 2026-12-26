@@ -13,7 +13,8 @@ import ../../../Ui/UpdateForm
 
 ## The admin's page, behind the sign-in: every monitor with "Check now" and "Pause", each open
 ## incident with a form for its next update, the flaky demo's switch, and the way to the rest:
-## packages/admin's tables (adding and editing monitors), the jobs console, and the dev mailbox.
+## packages/admin's tables (adding and editing monitors), the jobs console, and, under `--dev`, the
+## dev mailbox.
 ## Its data is `GET /api/admin` as JSON, read again after each of its forms and whenever the live
 ## channel says something changed.
 meta = { title: "Admin · Status" }
@@ -40,7 +41,7 @@ view! = |_| {
 				<a href="/admin/db/monitors">Edit monitors</a>
 				<a href="/admin/db">All tables</a>
 				<a href="/admin/jobs">Jobs</a>
-				<a href="/__rocx/mail">Mailbox (dev)</a>
+				{if (admin!().dev) <a href="/__rocx/mail">Mailbox (dev)</a> else <></>}
 				<form method="post" action="/auth/sign-out"><input type="hidden" name="then" value="/" /><button class="link">Sign out</button></form>
 			</nav>
 		</header>
@@ -188,7 +189,7 @@ view! = |_| {
 		border-radius: var(--radius-small);
 		font-weight: 650;
 		cursor: pointer;
-		color: #fff;
+		color: var(--accent-ink);
 	}
 
 	.break {

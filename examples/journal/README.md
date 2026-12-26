@@ -23,9 +23,9 @@ stylesheets and images), and builds it again each time you save. That includes t
 post is a new Markdown file in `content/en/` or `content/pl/`, and nothing else. A post that breaks
 a content rule fails the build, which names the file and each problem.
 
-The feeds and the sitemap need whole URLs. They take them from the request's `Host`, or from
-`ORIGIN` when it is set (`ORIGIN=https://journal.example.com ../../bin/rocx dev`, or a line in a
-`.env` here, which `rocx dev` gives the server).
+The feeds and the sitemap need whole URLs. They take them from `PUBLIC_URL`
+(`Env.public_url!`: `PUBLIC_URL=https://journal.example.com ../../bin/rocx dev`, or a line in a
+`.env` here, which `rocx dev` gives the server), or without it from where the server listens.
 
 Its program names no database, so the server opens SQLite's `data/app.db` where it starts (D-105),
 for the platform's own tables; the journal keeps nothing there. `*.db` files are gitignored.
@@ -55,7 +55,7 @@ dist/server --static dist/static
 ../../bin/rocx build --image      # or a container image, journal.tar (docker load -i journal.tar)
 ```
 
-`rocx build` builds the server for speed and the browser's wasm for size. Set `ORIGIN` where it
+`rocx build` builds the server for speed and the browser's wasm for size. Set `PUBLIC_URL` where it
 runs, so the feeds and the sitemap name the public address.
 
 ## A tour
@@ -151,8 +151,7 @@ bin/rocx test examples/journal                   # the expects, then the HTTP te
 node --test 'examples/journal/test/*.test.mjs'   # browser, content
 ```
 
-- **The expects** cover the content rules (`Rules.roc`: frontmatter, footnotes, reading time,
-  slugs), the catalog and the plurals in both languages (`I18n.roc`), search folding, matching and
+- **The expects** cover the content rules (`Rules.roc`: frontmatter, footnotes, slugs), the catalog and the plurals in both languages (`I18n.roc`), search folding, matching and
   marking (`Search.roc`), the optimistic `apply` and the seeds (`Reaction.roc`), the XML and its
   escaping (`Xml.roc`), and the links between languages (`Links.roc`). They also render the pure
   components through packages/testing's `Dom` (`PostCard`, `Pagination`, and `Prose` with its

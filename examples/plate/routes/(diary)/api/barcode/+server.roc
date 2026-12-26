@@ -21,9 +21,9 @@ post! = |{ request, body, .. }| {
 	# Where to go after the food's page: the form's own fields, beside the barcode.
 	posted = Server.text_of(request)
 	then = { day: Query.value(posted, "then_day"), meal: Query.value(posted, "then_meal") }
-	match Store.by_barcode!(code) {
-		Ok(id) => Ok(Server.redirect(Links.food(id, then)))
-		Err(NotFound) =>
+	match Store.by_barcode!(code)? {
+		Found(food) => Ok(Server.redirect(Links.food(food.id, then)))
+		Missing =>
 			match OpenFoodFacts.lookup!(code) {
 				Ok(product) => {
 					id = Store.add_food!({ source: Off, name: product.name, brand: product.brand, barcode: code, per100: product.per100, extras: product.extras, portion: product.portion })?
@@ -37,8 +37,6 @@ post! = |{ request, body, .. }| {
 					refused("Open Food Facts couldn't be asked just now (${why}). Try again, or make the food yourself.")
 				}
 			}
-		Err(DbErr(why)) => Err(DbErr(why))
-		Err(BadRow(why)) => Err(BadRow(why))
 	}
 }
 

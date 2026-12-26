@@ -53,9 +53,9 @@ Board := [].{
 		(tasks!, set_tasks!) = create_optimistic_store!(|| sheet!().tasks)
 
 		# Every change this page sends, each to its endpoint, and each typed by its endpoint's
-		# contract (Generated/Api): what it sends, what it answers. A row's forms, and the add form,
-		# post to these without JavaScript; with it, their handlers send them as actions, and the
-		# page reads their submissions here (on their way, refused).
+		# contract (Generated/Api): what it sends, what it answers. A row's forms post to these, sent
+		# by the browser without JavaScript and by the runtime with it; the add form's handler and a
+		# drop send theirs (`send!`). The page reads the submissions here (on their way, refused).
 		adds = use_action!(Api.post_lists_id({ id: list })).on_submit!(|adding| set_tasks!(|tasks| Tasks.added(tasks, adding)))
 		toggles = use_action!(Api.post_tasks_toggle({})).on_submit!(|toggle| set_tasks!(|tasks| Tasks.toggled(tasks, toggle)))
 		moves = use_action!(Api.post_tasks_move({})).on_submit!(|move| set_tasks!(|tasks| Tasks.moved(tasks, move)))
@@ -71,17 +71,19 @@ Board := [].{
 			}
 		}
 		saving! = || toggles.pending!() or moves.pending!() or removes.pending!() or adds.pending!()
-		# Why the latest refused change was refused (a task deleted in another tab, say).
+		# Why the latest refused change was refused (a task deleted in another tab, say): the one with
+		# the greatest id, as a page's submissions are numbered in the order they are sent.
 		refused! = || {
-			whys =
-				[
-					adds.refused!().map(|each| each.why),
-					toggles.refused!().map(|each| each.why),
-					moves.refused!().map(|each| each.why),
-					removes.refused!().map(|each| each.why),
-				]
-					.join()
-			whys.last().map_ok(Board.why)
+			[
+				adds.refused!().map(|each| { id: each.id, why: each.why }),
+				toggles.refused!().map(|each| { id: each.id, why: each.why }),
+				moves.refused!().map(|each| { id: each.id, why: each.why }),
+				removes.refused!().map(|each| { id: each.id, why: each.why }),
+			]
+				.join()
+				.sort_with(|a, b| if (a.id < b.id) Before else if (a.id > b.id) After else Same)
+				.last()
+				.map_ok(|each| Board.why(each.why))
 		}
 		# Dismissed: the refusals forgotten, and the list read again, since what was refused may
 		# have changed meanwhile (a task deleted in another tab is gone from this one too).
@@ -100,9 +102,7 @@ Board := [].{
 			toggle: toggles.url(),
 			move: moves.url(),
 			remove: removes.url(),
-			toggle!: |toggle| toggles.send!(toggle),
 			move!: |move| moves.send!(move),
-			remove!: |gone| removes.send!(gone),
 			dragging!,
 			set_dragging!,
 			over!,

@@ -1,14 +1,15 @@
 // Notes in a browser, in each engine (Chromium, and Gecko: Zen or Firefox), as a person uses it:
 // signs in with the link the app mails, writes a note in the editor (its preview rendered as they
-// type, by packages/markdown in the page's WebAssembly), saves it, finds it again by searching, the
-// word it found highlighted, and signs out (the page loaded whole). Every page hydrates strictly,
-// with nothing logged. Each engine has a server and a database of its own.
+// type, by packages/markdown in the page's WebAssembly), saves it, edits it (a save refused, then
+// sent again), makes a token and revokes it, finds the note again by searching, the word it found
+// highlighted, and signs out (the page loaded whole). Every page hydrates strictly, with nothing
+// logged. Each engine has a server and a database of its own.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { eachEngine, launchBrowser } from "../../../packages/testing/index.mjs";
-import { mailedLink, noDatabase, started } from "./app.mjs";
+import { mailedLink, started } from "./app.mjs";
 
-eachEngine("Notes in a browser", { skip: noDatabase }, (engine) => {
+eachEngine("Notes in a browser", (engine) => {
 	let running, browser, tab;
 	before(async () => {
 		running = await started();
@@ -68,13 +69,54 @@ eachEngine("Notes in a browser", { skip: noDatabase }, (engine) => {
 		assert.deepEqual(JSON.parse(row.tags), ["events", "outdoors"]);
 	});
 
+	test("a save refused, then sent again: what was typed stays in the fields while it is saved", async () => {
+		await (await tab.getByRole("link", { name: "Edit" })).click();
+		await tab.page.wait("/^\\/notes\\/\\d+\\/edit$/.test(location.pathname) && Boolean(window.__rocxReady)", 10_000);
+		const fields = () => tab.page.eval(`["title", "tags", "body"].map((id) => document.getElementById(id).value)`);
+		const body = "## Packing\n\nThe **red** kite.";
+		await (await tab.getByLabelText("Title")).fill("Kite festival, day two");
+		await (await tab.getByLabelText("Tags")).fill("two words!");
+		await (await tab.getByLabelText("The note, in Markdown")).fill(body);
+		await (await tab.getByRole("button", { name: "Save" })).click();
+		await tab.findByRole("alert");
+		assert.deepEqual(await fields(), ["Kite festival, day two", "two words!", body]);
+
+		// Sent again, over a network that holds it back until the fields have been looked at.
+		await tab.page.eval(`(() => {
+			const send = window.fetch;
+			window.fetch = async (input, init) => {
+				if ((init?.method ?? input.method) === "POST") await new Promise((go) => (window.letGo = go));
+				return send(input, init);
+			};
+		})()`);
+		await (await tab.getByLabelText("Tags")).fill("events, outdoors");
+		await (await tab.getByRole("button", { name: "Save" })).click();
+		await tab.findByRole("button", { name: "Saving…" });
+		await tab.page.wait("Boolean(window.letGo)");
+		assert.deepEqual(await fields(), ["Kite festival, day two", "events, outdoors", body]);
+		await tab.page.eval("window.letGo()");
+		await tab.findByRole("heading", { name: "Kite festival, day two", level: 1 });
+		assert.deepEqual(tab.errors, []);
+	});
+
+	test("a new token is shown until it is revoked", async () => {
+		await tab.goto(`${running.app.url}/settings`);
+		await (await tab.getByLabelText("Name")).fill("Laptop");
+		await (await tab.getByRole("button", { name: "Make a token" })).click();
+		await tab.findByRole("heading", { name: "Copy “Laptop” now" });
+		await (await tab.findByRole("button", { name: "Revoke Laptop" })).click();
+		await tab.findByText("No tokens yet.");
+		await tab.waitFor((dom) => !dom.queryByRole("heading", { name: "Copy “Laptop” now" }));
+		assert.deepEqual(tab.errors, []);
+	});
+
 	test("finding it again by searching, the word it found highlighted", async () => {
 		const box = await tab.getByRole("searchbox", { name: "Search your notes" });
 		await box.fill("kites");
 		await box.press("Enter");
 		await landed("/?q=kites");
 		await tab.findByRole("heading", { name: "Search" });
-		await tab.findByRole("link", { name: "Kite festival" });
+		await tab.findByRole("link", { name: "Kite festival, day two" });
 		const marked = await tab.page.eval(`[...document.querySelectorAll("mark")].map((mark) => mark.textContent)`);
 		assert.deepEqual(marked, ["kite"]);
 		assert.equal((await tab.findByRole("status")).text, "1 note for “kites”");

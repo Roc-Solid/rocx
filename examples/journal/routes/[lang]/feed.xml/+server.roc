@@ -1,8 +1,8 @@
+import pf.Env
 import pf.Server
 import pf.Endpoint
 import ../../../I18n
 import ../../../Posts
-import ../../../Site
 import ../../../Xml
 import ../../../Authors
 
@@ -10,11 +10,11 @@ import ../../../Authors
 ## `/pl/feed.xml`: a route's directory may name a file). A language the journal isn't written in has
 ## none: 404.
 get! : { request : Server.Request, params : { lang : Str }, context : c } => Try(Server.Response, Endpoint.Refusal)
-get! = |{ request, params, .. }| {
+get! = |{ params, .. }| {
 	match I18n.from_tag(params.lang) {
 		Err(Unknown) => Err(NotFound)
 		Ok(lang) => {
-			origin = Site.origin!(request)
+			origin = Env.public_url!()
 			items = Posts.in_lang(lang).map(
 				|entry| {
 					post = entry.post

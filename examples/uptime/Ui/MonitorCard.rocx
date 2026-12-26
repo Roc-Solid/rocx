@@ -34,7 +34,7 @@ MonitorCard := [].{
 				<div class="trend">
 					<dt>Response time</dt>
 					<dd>
-						<span class="latency">{Words.latency(monitor!().latency_ms)}</span>
+						<span class="latency">{if (monitor!().last_at.is_empty()) "—" else Words.latency(monitor!().latency_ms)}</span>
 						<Sparkline data!={monitor!().trend.map(|ms| ms.to_dec())} label!={"${monitor!().name}'s response time over the last 24 hours"} />
 					</dd>
 				</div>

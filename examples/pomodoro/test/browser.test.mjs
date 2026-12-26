@@ -2,7 +2,7 @@
 // strictly: started, the title counting down, paused and kept, reset; then a whole focus session
 // gone by (the page's clock moved on 25 minutes, as a tab the browser slowed down finds it): the
 // chime and the buzz asked for, the session recorded and today's count read again, and the break
-// set up, waiting. Each engine has a server of its own (today's count starts at nothing); an
+// set up, waiting; then one the server fails to record, said so and sent again. Each engine has a server of its own (today's count starts at nothing); an
 // engine whose browser isn't there is skipped.
 //
 //   node --test 'examples/pomodoro/test/*.test.mjs'
@@ -72,11 +72,43 @@ eachEngine("the pomodoro in a browser", (engine) => {
 			await tab.page.eval("window.skew = 25 * 60 * 1000");
 			await tab.findByText("1 of 8 focus sessions today");
 			assert.equal(await timer(tab), "05:00 left");
-			assert.equal(await tab.page.eval(`document.querySelector('[role="tab"][aria-selected="true"]').textContent.trim()`), "Break");
+			assert.equal(await tab.page.eval(`document.querySelector('.modes [aria-pressed="true"]').textContent.trim()`), "Break");
 			await tab.findByText("Start");
 			const asked = await tab.page.eval("window.asked");
 			assert.deepEqual(asked, [["sound", "/sounds/done.wav"], ["buzz", [300, 150, 300]]]);
 			assert.equal(await tab.page.eval(`document.querySelector(".fill").style.width`), "12.5%");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test("a session the server can't record: said so, and tried again", async () => {
+		// The first post is answered as a server that failed answers it.
+		const failing = `(() => {
+			const send = window.fetch;
+			window.failing = true;
+			window.fetch = (input, init) => {
+				const url = typeof input === "string" ? input : input.url;
+				if (window.failing && (init?.method ?? input.method) === "POST" && url.endsWith("/api/sessions")) return Promise.resolve(new Response("Internal server error", { status: 500 }));
+				return send(input, init);
+			};
+		})();`;
+		const tab = await browser.open(`${run.app.url}/`, { script: failing });
+		try {
+			const count = async () => Number(/(\d+) of 8 focus sessions today/.exec(await tab.page.eval("document.querySelector('.count').textContent"))[1]);
+			const before = await count();
+			await tab.page.eval(rig);
+			await click(tab, "Start");
+			await until(async () => /^24:5\d left$/.test(await timer(tab)), { what: "the timer running" });
+			await tab.page.eval("window.skew = 25 * 60 * 1000");
+			const alert = await tab.findByRole("alert");
+			assert.match(alert.text, /^A session wasn't recorded: Internal server error/);
+			assert.equal(await count(), before);
+			await tab.page.eval("window.failing = false");
+			await click(tab, "Try again");
+			await until(async () => (await count()) === before + 1, { what: "the session recorded" });
+			await until(async () => !(await tab.dom()).queryByRole("alert"), { what: "the alert gone" });
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();

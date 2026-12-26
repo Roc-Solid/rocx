@@ -4,9 +4,9 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { until } from "../../../packages/testing/index.mjs";
-import { as, ids, noDatabase, started, titles } from "./app.mjs";
+import { as, ids, started, titles } from "./app.mjs";
 
-describe("Board over HTTP", { skip: noDatabase }, () => {
+describe("Board over HTTP", () => {
 	let running, app, db, seeded;
 	before(async () => {
 		// A lease runs out after 3 s here, rather than 30, so a test can wait for it.

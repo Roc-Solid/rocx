@@ -2,9 +2,5 @@
 # beside each .rocx file
 Generated/
 Ui/*.roc
-routes/**/*.roc
-!routes/**/+server.roc
-!routes/**/+middleware.roc
-!routes/**/+mount.roc
 # Written by the tests (buildForTests) and by hand builds
 build/

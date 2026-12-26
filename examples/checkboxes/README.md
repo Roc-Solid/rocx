@@ -62,7 +62,9 @@ Then open http://localhost:18160. `rocx build --image` makes a container image i
   64). The page learns the width from the list (`on_view!`).
 - **Checking a box** shows it at once (`Grid.toggled`) and tells the server on the channel
   (`Endpoint.say!`). The server writes the box's chunk again and sends every page the chunk. The
-  page takes the server's version when it comes.
+  page takes the server's version when it comes. What a page says while it is offline is lost: the
+  page forgets what it heard and reads the boxes again as its channel comes back, so a box the server
+  never heard of shows as it is there.
 - **The boxes** are a thousand chunks of a thousand (`Grid.roc`): 125 bytes each, sent as hex, and
   `""` for a chunk with none checked. Each chunk has a version that goes up with each change. A page
   that hears a chunk takes it only if it is newer than the one it has, so a box never goes back.
@@ -122,7 +124,8 @@ node --test 'examples/checkboxes/test/*.test.mjs'   # over HTTP and the channel,
   browser isn't there is skipped), hydrating strictly: two tabs; a box checked in one shows in the
   other and both count it; half a million boxes down, the rows there are made as the grid scrolls,
   the first rows are gone, and the page never holds more than the rows that show; a box checked
-  there is checked in the other tab when it scrolls there too; unchecked, the count follows.
+  there is checked in the other tab when it scrolls there too; unchecked, the count follows. And a
+  box checked while the server can't hear it, unchecked again once the page reads the boxes again.
 
 ## How fast
 

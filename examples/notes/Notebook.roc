@@ -49,7 +49,7 @@ Notebook := [].{
 		Notebook.writer(me)?
 		text = Note.addition_of(given).map_err(|why| BadRequest(why))?
 		note = Notebook.read!(me, id)?
-		if note.body.count_utf8_bytes() + text.count_utf8_bytes() + 2 > 100_000 {
+		if Note.characters(note.body) + Note.characters(text) + 2 > 100_000 {
 			Err(BadRequest("The note would be over 100,000 characters."))
 		} else {
 			Ok(Store.append!(me.person.id, id, text)?)

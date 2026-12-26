@@ -1,35 +1,20 @@
 import pf.Html
-import pf.Solid exposing [create_signal!]
 import pf.Router exposing [use_action!]
 import Refusals
 import Shared
-import ../Board
 import ../Generated/Api
 
-## The board's last place: a form for a new column. A name it can tell is wrong is said at once;
-## one the server refuses says why below it.
+## The board's last place: a form for a new column. A plain form, which the runtime sends: a
+## name the server refuses stays in its field, and says why below it.
 AddColumn := [].{
 
 	view! : { board : Str } => Html
 	view! = |{ board }| {
 		adds = use_action!(Api.post_b_board_columns({ board: board }))
-		(draft!, set_draft!) = create_signal!("")
-		(problem!, set_problem!) = create_signal!("")
-		added! = || {
-			match Board.column_name_of(draft!()) {
-				Ok(name) => {
-					adds.send!({ name: name })
-					set_draft!("")
-					set_problem!("")
-				}
-				Err(why) => set_problem!(why)
-			}
-		}
-		<form class="add-column" method="post" action={adds.url()} on:submit={added!}>
+		<form class="add-column" method="post" action={adds.url()}>
 			<label for="new-column">New column</label>
-			<input id="new-column" name="name" placeholder="Review, Blocked…" maxlength="60" autocomplete="off" value={draft!()} on:input.value={set_draft!} />
-			<button type="submit">{if (adds.pending!()) "Adding…" else "Add column"}</button>
-			<p class="problem" role="status">{problem!()}</p>
+			<input id="new-column" name="name" placeholder="Review, Blocked…" maxlength="60" autocomplete="off" required value={adds.field!("name")} />
+			<button type="submit" disabled={adds.pending!()}>{if (adds.pending!()) "Adding…" else "Add column"}</button>
 			<Refusals refused!={|| Shared.refused(adds.refused!())} forget!={|sent| adds.forget!(sent)} />
 		</form>
 	}
@@ -51,13 +36,6 @@ AddColumn := [].{
 			letter-spacing: 0.06em;
 			text-transform: uppercase;
 			color: var(--ink-soft);
-		}
-
-		.problem {
-			margin: 0;
-			min-height: 1lh;
-			font-size: 0.8rem;
-			color: var(--danger);
 		}
 	</style>
 }

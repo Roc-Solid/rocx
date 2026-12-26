@@ -2,7 +2,6 @@ import pf.Server
 import pf.Endpoint
 import ../../../../Report
 import ../../../../Status
-import ../../../../Store
 
 ## GET /api/admin: the admin page's data, as JSON: every monitor with its URL, the open incidents,
 ## how many subscribers there are and whether the flaky demo is broken on purpose. Only with the

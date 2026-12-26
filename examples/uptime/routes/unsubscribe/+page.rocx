@@ -47,7 +47,7 @@ view! = |_| {
 		border: 0;
 		border-radius: var(--radius-small);
 		background: var(--major);
-		color: #fff;
+		color: var(--accent-ink);
 		font-weight: 650;
 		cursor: pointer;
 	}

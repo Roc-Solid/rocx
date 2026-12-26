@@ -13,21 +13,20 @@ get! = |{ params, context, .. }| Notebook.read!(context, params.id)
 put! : { request : Server.Request, params : { id : I64 }, context : Middlewares.Me, body : { title : Str, body : Str, tags : List(Str) } } => Try(Note.Full, Endpoint.Refusal)
 put! = |{ params, context, body, .. }| Notebook.update!(context, params.id, body)
 
-## POST /api/notes/<id>, from the note page's buttons (`action`): `pin`, `unpin`, `archive`,
-## `restore`, or `delete` (an archived note only: archiving first means a slip loses nothing), which
+## POST /api/notes/<id>, from the note page's buttons (`action`): `Pin`, `Unpin`, `Archive`,
+## `Restore`, or `Delete` (an archived note only: archiving first means a slip loses nothing), which
 ## goes on to the archive. The note, as it is now.
-post! : { request : Server.Request, params : { id : I64 }, context : Middlewares.Me, body : { action : Str } } => Try(Note.Full, Endpoint.Refusal)
+post! : { request : Server.Request, params : { id : I64 }, context : Middlewares.Me, body : { action : [Pin, Unpin, Archive, Restore, Delete] } } => Try(Note.Full, Endpoint.Refusal)
 post! = |{ params, context, body, .. }|
 	match body.action {
-		"pin" => Notebook.pin!(context, params.id, Bool.True)
-		"unpin" => Notebook.pin!(context, params.id, Bool.False)
-		"archive" => Notebook.archive!(context, params.id, Bool.True)
-		"restore" => Notebook.archive!(context, params.id, Bool.False)
-		"delete" => {
+		Pin => Notebook.pin!(context, params.id, Bool.True)
+		Unpin => Notebook.pin!(context, params.id, Bool.False)
+		Archive => Notebook.archive!(context, params.id, Bool.True)
+		Restore => Notebook.archive!(context, params.id, Bool.False)
+		Delete => {
 			Notebook.delete!(context, params.id)?
 			Err(Answer(Server.redirect("/?archived=true")))
 		}
-		_ => Err(BadRequest("Pin, unpin, archive, restore or delete: not ${body.action}."))
 	}
 
 ## DELETE /api/notes/<id>: a note deleted, for good: an archived one (409 otherwise, as the note

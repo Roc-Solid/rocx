@@ -40,7 +40,9 @@ dist/server --static dist/static      # on PORT, 8080 unless set
 ```
 
 `rocx build --image` makes a container image instead, `pomodoro.tar`, with `/app/data` for the
-database's volume. The phone has no release build yet: `rocx dev --android` is the way onto it.
+database's volume. `rocx build --android` makes the phone's app, `pomodoro.apk` (an
+experiment, signed with Android's debug key; `--origin` names the server it asks:
+[native/README.md](../../native/README.md)).
 
 ### On an Android phone
 
@@ -78,7 +80,8 @@ TODO.md.
   stops it when the clock pauses or starts again.
 - **A session's end** plays `static/sounds/done.wav`, buzzes 300 ms on, 150 ms off, 300 ms on (both
   packages/device), and records a focus session with `use_action!`. After the action,
-  the page's reads are read again, so today's count follows.
+  the page's reads are read again, so today's count follows. A session the server couldn't record
+  says so under the count (`refused!`), with a button that sends it again (`resend!`).
 - **The ring** is SVG: a circle whose `stroke-dasharray` is the share of time left, out of a
   `pathLength` of 1000, turned to start at the top. The time and the mode are `<text>` inside it.
 - **Today's count** is a memo that reads `GET /api/today`, shown inside `<Loading>` (while it is on
@@ -98,6 +101,7 @@ TODO.md.
 | A timer kept by a deadline, not by counting ticks | `create_effect!` + `set_interval!` + `Time.now_millis!` in `routes/+page.rocx`; `Pomodoro.left` |
 | A sound and a buzz, each from a plugin with a browser half and a phone half | `Audio.play!`, `Vibrate.pattern!` in the page; `plugins: [AudioPlayer.plugin(), Vibrator.plugin()]` in `main.roc`; the phone's `native/android/app/src/dev/rocx/phone/Calls.kt` |
 | An action without a form, and the reads it refreshes | `use_action!(Api.post_sessions({}))`; `today!` |
+| A refusal of an action shown, and sent again | `sessions.refused!()`, `sessions.resend!` in `routes/+page.rocx` |
 | `<Loading>` and `<Errored>` around a read | the "today" section of `routes/+page.rocx` |
 | SVG, and a percentage width, drawn natively on the phone | the ring, and the bar's `style:width={Pomodoro.progress(…)}` |
 | The tab's title from the page, while the timer runs | `<Title>` in `routes/+page.rocx` |
@@ -126,11 +130,11 @@ node --test 'examples/pomodoro/test/*.test.mjs'   # in Chromium and Gecko
   session recorded and `GET /api/today` agreeing; sessions of no minutes or longer than a day
   refused; the chime and the plugins' scripts served.
 - **`test/browser.test.mjs`**, in each engine (Chromium, and Gecko: Zen or Firefox; one whose
-  browser isn't there is skipped): start, pause and reset, with the title counting down; and a
-  whole focus session gone by, with the chime and the buzz, the session recorded and the break set
-  up. Rather than wait 25 minutes, the test moves the page's clock on (`Date.now`, which
-  `Time.now_millis!` reads), and it records what the sound and the buzz are asked to do instead of
-  playing them.
+  browser isn't there is skipped): start, pause and reset, with the title counting down; and a whole
+  focus session gone by, with the chime and the buzz, the session recorded and the break set up; and
+  a session the server fails to record, said so and sent again. Rather than wait 25 minutes, the
+  test moves the page's clock on (`Date.now`, which `Time.now_millis!` reads), and it records what
+  the sound and the buzz are asked to do instead of playing them.
 
 ## What it asked of the platform
 

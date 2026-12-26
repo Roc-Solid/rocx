@@ -65,7 +65,9 @@ Board := [].{
 			set_fitting!(Fits)
 		}
 		type! = |typed| {
-			set_draft!(Str.join_with(Rack.typed_letters(game.language, typed), ""))
+			letters = Rack.typed_letters(game.language, typed)
+			set_blanks!(Rack.kept_blanks(blanks!(), Rack.typed_letters(game.language, draft!()), letters))
+			set_draft!(Str.join_with(letters, ""))
 			set_tried!(Bool.False)
 			set_fitting!(Fits)
 		}
@@ -96,9 +98,15 @@ Board := [].{
 			clear!()
 			Browser.focus!("square-${Rack.square(cursor!().0, cursor!().1)}")
 		}
+		# A blank is kept as its letter's place in the word, so it goes where the word goes.
 		blank! = |tile| {
-			square = (tile.row, tile.col)
-			set_blanks!(if (blanks!().contains(square)) blanks!().drop_if(|each| each == square) else blanks!().append(square))
+			match place!() {
+				Start(start) => {
+					at = Rack.place_in(start, tile)
+					set_blanks!(if (blanks!().contains(at)) blanks!().drop_if(|each| each == at) else blanks!().append(at))
+				}
+				NoStart => {}
+			}
 			set_tried!(Bool.False)
 			set_fitting!(Fits)
 		}
@@ -185,7 +193,8 @@ Board := [].{
 			set_stage!(Ending)
 			set_menu!(Bool.False)
 		}
-		<section class="game-board" aria-label={intl!().t("board.scores", [])}>
+		<section class="game-board" aria-labelledby="game-title">
+			<h1 id="game-title" class="title">{intl!().t("nav.game", [])}</h1>
 			{match Board.panel(stage!()) {
 				Entering =>
 					<form class="enter" class:editing={stage!() != Playing} on:submit={play!} aria-label={Board.heading(intl!(), game, stage!())}>
@@ -312,7 +321,7 @@ Board := [].{
 	no_start : [NoStart, Start(Rack.Place)]
 	no_start = NoStart
 
-	no_blanks : List((U64, U64))
+	no_blanks : List(U64)
 	no_blanks = []
 
 	playing : Board.Stage
@@ -372,7 +381,7 @@ Board := [].{
 
 	## The word as typed from where it starts: its letters as far as they go, and whether it can go
 	## there.
-	attempt : Rack.Language, List(Rack.Tile), [NoStart, Start(Rack.Place)], Str, List((U64, U64)) -> Board.Attempt
+	attempt : Rack.Language, List(Rack.Tile), [NoStart, Start(Rack.Place)], Str, List(U64) -> Board.Attempt
 	attempt = |language, board, place, typed, blanks|
 		match place {
 			NoStart => Nothing
@@ -524,6 +533,16 @@ Board := [].{
 			display: flex;
 			flex-direction: column;
 			gap: 0.75rem;
+		}
+
+		/* The page's heading, for a screen reader: the board says what the page is. */
+		.title {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
 		}
 
 		.players {

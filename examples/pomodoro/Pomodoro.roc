@@ -42,7 +42,7 @@ Pomodoro := [].{
 			Break => Focus
 		}
 
-	## A mode's name, on its tab and in the title.
+	## A mode's name, on its button and in the title.
 	name : Pomodoro.Mode -> Str
 	name = |mode|
 		match mode {

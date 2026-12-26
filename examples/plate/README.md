@@ -111,14 +111,14 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 |---|---|
 | A layout with the sections as tabs (along the bottom on a phone), and an error page. Where the page is, it reads in memos where that is used, so a navigation keeps it; the runtime marks the tab of the section you are in (`aria-current`), and the diary's tab, whose days are under `/days/`, says its own | [`routes/+layout.rocx`](routes/+layout.rocx), [`routes/+error.rocx`](routes/+error.rocx) |
 | One component for two routes: today at `/`, and any day at `/days/:day` | [`components/Diary.rocx`](components/Diary.rocx), [`routes/(diary)/+page.rocx`](routes/(diary)/+page.rocx), [`routes/(diary)/days/[day]/+page.rocx`](routes/(diary)/days/[day]/+page.rocx) |
-| A page's own 404 when what it shows isn't there (`<HttpStatusCode code={404} />`): a day, a food or a recipe | [`routes/(diary)/days/[day]/+page.rocx`](routes/(diary)/days/[day]/+page.rocx), [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
+| A page's own 404 when what it shows isn't there (`<HttpStatusCode code={404} />`): a day, a food or a recipe. One that can't be read (the database failed) isn't a 404: `Unread` says why, answered with the refusal's status, and asks again | [`components/Unread.rocx`](components/Unread.rocx), [`routes/(diary)/days/[day]/+page.rocx`](routes/(diary)/days/[day]/+page.rocx), [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
 | A search that follows the typing: a signal holds the words, and a memo reads the endpoint with them (`Endpoint.with_query`). `is_pending!` dims the results while new ones are read. Without JavaScript it is a plain `GET` form | [`routes/(diary)/add/+page.rocx`](routes/(diary)/add/+page.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
 | The address's query read where it's used (`use_search_params!`): a link that changes the query alone (a meal's chip, a range on Trends, a search sent, Back) leaves the page where it is, and only what reads it follows, its endpoint asked again | [`routes/(diary)/add/+page.rocx`](routes/(diary)/add/+page.rocx), [`routes/(diary)/trends/+page.rocx`](routes/(diary)/trends/+page.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
 | A path's id typed as a number (`params : { id : I64 }` in the endpoints, `Params : { id : I64 }` in the pages, D-092): `/foods/nope` is a 404 before anything runs, and `Paths.foods_id` takes the number | [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx), [`routes/(diary)/api/foods/[id]/+server.roc`](routes/(diary)/api/foods/[id]/+server.roc), [`Links.roc`](Links.roc) |
 | A form whose result is worked out as you type, by the same function the server uses | [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx) (the preview), [`routes/(diary)/goals/+page.rocx`](routes/(diary)/goals/+page.rocx) (the targets) |
 | A form's starting values read once, on purpose (`untrack!`), and a row per position (`.map_with_index(\|portion, index\| <option key={index} …>)`) | [`routes/(diary)/foods/[id]/+page.rocx`](routes/(diary)/foods/[id]/+page.rocx), and each form `LiveForm.filled!` starts |
 | A refusal shown by the form it was for: many forms post to one endpoint, and the page reads its latest submission (`use_action!`), showing `error!()` under the food it sent | [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
-| Optimistic removal (`create_optimistic_store!`, D-181): an entry or an ingredient goes at once. Its remove button is a plain form, and as the runtime sends it the removal is written as a guess in a store over the rows (`use_action!`'s `on_submit!`, `drop_if`); a refused one comes back. Entries are keyed rows that fade in and out (`transition:in`, `transition:out`) | [`components/Diary.rocx`](components/Diary.rocx), [`components/MealPart.rocx`](components/MealPart.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
+| Optimistic removal (`create_optimistic_store!`, D-181): an entry or an ingredient goes at once. Its remove button is a plain form, and as the runtime sends it the removal is written as a guess in a store over the rows (`use_action!`'s `on_submit!`, `drop_if`); a refused one comes back, with why (`error!()`). Entries are keyed rows that fade in and out (`transition:in`, `transition:out`) | [`components/Diary.rocx`](components/Diary.rocx), [`components/MealPart.rocx`](components/MealPart.rocx), [`routes/(diary)/recipes/[id]/+page.rocx`](routes/(diary)/recipes/[id]/+page.rocx) |
 | Charts from packages/charts: energy each day (`BarChart`), weight on the days it was logged, each to scale (`LineChart`, a day a number: `Plate.weight_points`, `Plate.day_at`), in the app's colours (`--chart-color` on the chart's box). `Plate.bars` is plain Roc on no platform, so the page makes the chart's own `BarChart.Bar` records of it as it passes them (D-130) | [`routes/(diary)/trends/+page.rocx`](routes/(diary)/trends/+page.rocx) |
 | An SVG ring drawn from data (`stroke-dasharray`), and bars sized by a CSS variable (`style:--share`) | [`components/Summary.rocx`](components/Summary.rocx) |
 | Pure components (`view`): `Summary` and `HitRow` have stories and expects, `Facts` has expects | [`components/Summary.rocx`](components/Summary.rocx), [`components/HitRow.rocx`](components/HitRow.rocx), [`components/Facts.rocx`](components/Facts.rocx) |
@@ -171,6 +171,7 @@ Over HTTP, they cover:
   that keeps its numbers when its food changes), and refused (the plain form's flash, the runtime's
   422);
 - a day's totals and the days either side, and taking an entry off;
+- a day, a food and a recipe the database fails to read (a 500, not a 404), and a removal refused;
 - a food of your own (per 100 g, found first, its barcode taken);
 - a barcode asked of the stand-in once and kept, and one it doesn't know;
 - a recipe (its food, its serving, logged, changed; grams refused, said under their food; the
@@ -209,22 +210,18 @@ off at once.
 What the platform didn't do, or did in a way an app has to know about, and what the app does
 instead. None of it needed a change to the platform.
 
-1. **Db has no decimal value.** `Db.Value` is `Null`, `Text`, `Int` and `Bool`, so a `Dec` goes to
-   SQLite as text, which a `real` column takes as its number (`dec` in `Store.roc`). Reading back
-   is simpler: SQLite's `real` comes as a JSON number, which a `Dec` field reads as written. A
-   `Dec` value in `Db.Value` would remove the text step.
-2. **Bulk imports can't be done by the app.** `Http.fetch!` holds a whole answer in memory (64 MiB
+1. **Bulk imports can't be done by the app.** `Http.fetch!` holds a whole answer in memory (64 MiB
    at most, by default). `Http.fetch_chunks!` hands a body over a chunk at a time, but nothing
    unpacks zip or gzip, so neither the USDA's downloads (zipped CSV) nor Open Food Facts' dump
    (gigabytes of gzipped JSON lines) can be imported by a job. The USDA's foods are a seed that a
    Node script generates instead, and Open Food Facts is asked one barcode at a time. A gzip reader
    would let a job keep a country's packets up to date.
-3. **No camera.** A barcode is typed. Scanning one needs the camera and a decoder.
+2. **No camera.** A barcode is typed. Scanning one needs the camera and a decoder.
    `BarcodeDetector` is in Chromium and on Android, but not in Firefox, so it would be a JavaScript
    or WebAssembly decoder called through `Browser.call!`, or the camera of a native phone app.
-4. **No installing it, and nothing offline.** On a phone it is a web page: no icon on the home
+3. **No installing it, and nothing offline.** On a phone it is a web page: no icon on the home
    screen, and no way to log a meal on a plane.
-5. **Roc, met on the way:**
+4. **Roc, met on the way:**
     - `targets`, `has` and `with` are reserved: they can't name a field, a local or a definition.
     - A local or a lambda's argument can't share a name with a definition of its module (`grams`,
       `words`, `whole`, `sum`, `food`, `value`, `name`).

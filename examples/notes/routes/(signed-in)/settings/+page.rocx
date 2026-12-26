@@ -4,7 +4,6 @@ import pf.Server
 import pf.Router exposing [use_action!]
 import pf.Solid exposing [create_memo!]
 import ../../../Note
-import ../../../Token
 import ../../../Generated/Api
 import ../../../Ui/Topbar
 
@@ -18,6 +17,11 @@ view! = |_| {
 	settings! = create_memo!(|| Api.get_settings({}).read!())
 	making = use_action!(Api.post_settings({}))
 	revoking = use_action!(Api.post_settings_revoke({}))
+	# The token just made, to copy, until it is revoked: the form's result outlasts it.
+	just_made! = || match making.result!() {
+		Ok(made) if settings!().tokens.any(|token| token.id == made.listed.id) => Ok(made)
+		_ => Err(NoToken)
+	}
 	<div>
 		{Topbar.view({ email: settings!().email, query: "" })}
 		<main id="main" class="page">
@@ -28,7 +32,7 @@ view! = |_| {
 				<h2 id="tokens-title">Personal access tokens</h2>
 				<p class="lead">A token lets an AI client (Claude, your editor, the MCP Inspector) or a script use your notes, over MCP at <code>{settings!().mcp}</code> or the JSON API (<a href="/openapi.html">its reference</a>). Make one for each, so you can revoke one without the others. A read-only token can search and read, never change.</p>
 
-				{match making.result!() {
+				{match just_made!() {
 					Ok(made) =>
 						<div class="made" role="status">
 							<h3>Copy “{made.listed.name}” now</h3>

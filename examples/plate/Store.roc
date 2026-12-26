@@ -7,9 +7,8 @@ import Plate
 ## Only the endpoints (`routes/**/+server.roc`) use it: it imports `pf.Db`, which only the server
 ## has.
 ##
-## SQLite keeps amounts as `real`, which Db reads as a JSON number, which `Dec` reads as written. A
-## `Dec` goes to SQLite as text (`Db.Value` has no decimal of its own), which a `real` column takes
-## as its number. A day is text (`2026-11-22`); SQLite's `date()` works days out, from the time in
+## SQLite keeps amounts as `real`: a `Dec` parameter goes to it as one, and reads back as the same
+## `Dec` (D-207). A day is text (`2026-11-22`); SQLite's `date()` works days out, from the time in
 ## the profile's time zone (`Time.offset!`), as SQLite knows no zones.
 Store := [].{
 
@@ -177,12 +176,8 @@ Store := [].{
 			.map_ok(hits)
 
 	## The food with the barcode `code`, if there is one.
-	by_barcode! : Str => Try(I64, Db.Problem)
-	by_barcode! = |code| {
-		row : { id : I64 }
-		row = Db.one!("select id from foods where barcode = $1", [Text(code)])?
-		Ok(row.id)
-	}
+	by_barcode! : Str => Try([Found({ id : I64 }), Missing], [DbErr(Str), BadRow(Str)])
+	by_barcode! = |code| Db.maybe!("select id from foods where barcode = $1", [Text(code)])
 
 	## A new food: from Open Food Facts (`Off`, by its barcode) or made in the app (`Mine`), with
 	## what 100 g of it has and maybe a portion. Its id.

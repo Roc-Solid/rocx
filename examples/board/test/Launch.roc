@@ -1,6 +1,6 @@
 ## Board over HTTP (`rocx test examples/board`), as a browser without JavaScript and as the page's
 ## runtime ask it: joining, the seeded board ("launch"), moves and their ranks, taking a card to
-## edit, the rate limit on writes, and the forms. The tests share one database, in this order: each
+## edit, the forms, a database that can't be read, and the rate limit on writes. The tests share one database, in this order: each
 ## names the cards and columns it changes. What needs a stream read as it comes (the board's
 ## channel, presence), requests at the same time, or a lease that runs out soon stays in
 ## test/http.test.mjs.
@@ -31,7 +31,7 @@ Launch := [].{
 			expect thens.len() == 4
 			expect dom.contains(Label("Your name"))
 
-			joined = Visits.post!("visitor", "/api/join", [("name", " Dee "), ("color", "#0b7285"), ("then", "/b/launch")], "/join?then=%2Fb%2Flaunch")?
+			joined = Visits.post!("visitor", "/api/join", [{ name: "name", value: " Dee " }, { name: "color", value: "#0b7285" }, { name: "then", value: "/b/launch" }], "/join?then=%2Fb%2Flaunch")?
 			expect joined.status == 303
 			expect joined.header("location") == Ok("/b/launch")
 			board = Test.send!("visitor", Api.get_b_board({ board: "launch" }), {})?
@@ -49,22 +49,22 @@ Launch := [].{
 			expect forged.header("location") == Ok("/join?then=%2Fb%2Flaunch")
 
 			# The same name, whatever its case, is the same person, in the colour picked last.
-			_ = Visits.post!("again", "/api/join", [("name", "dee"), ("color", "#e67700"), ("then", "/")], "/join")?
+			_ = Visits.post!("again", "/api/join", [{ name: "name", value: "dee" }, { name: "color", value: "#e67700" }, { name: "then", value: "/" }], "/join")?
 			again = Test.send!("again", Api.get_b_board({ board: "launch" }), {})?
 			expect (again.me.id, again.me.name, again.me.color) == (board.me.id, "Dee", "#e67700")
 
 			# Joining as someone else ends the session you had: its token is nobody's now.
-			_ = Visits.post!("visitor", "/api/join", [("name", "Ada"), ("color", "#c2255c"), ("then", "/")], "/join")?
+			_ = Visits.post!("visitor", "/api/join", [{ name: "name", value: "Ada" }, { name: "color", value: "#c2255c" }, { name: "then", value: "/" }], "/join")?
 			ada = Test.send!("visitor", Api.get_b_board({ board: "launch" }), {})?
 			expect ada.me.name == "Ada"
 			stale = Test.visit!("stale", "/api/b/launch/columns", { method: Post, headers: [{ name: "accept", value: "application/json" }, { name: "content-type", value: "application/json" }, { name: "cookie", value: "board_session=${token}" }], body: Http.plain_text("{\"name\":\"Stale\"}"), redirect: Manual })?
 			expect stale.status == 401
 
 			# Only this site's paths, and only the colours there are.
-			elsewhere = Visits.post!("eve", "/api/join", [("name", "Eve"), ("color", "#0b7285"), ("then", "//elsewhere.example/")], "/join")?
+			elsewhere = Visits.post!("eve", "/api/join", [{ name: "name", value: "Eve" }, { name: "color", value: "#0b7285" }, { name: "then", value: "//elsewhere.example/" }], "/join")?
 			expect elsewhere.header("location") == Ok("/")
 			_ = Visits.page!("refused", "/join")?
-			refused = Visits.post!("refused", "/api/join", [("name", "Eve"), ("color", "red"), ("then", "/")], "/join")?
+			refused = Visits.post!("refused", "/api/join", [{ name: "name", value: "Eve" }, { name: "color", value: "red" }, { name: "then", value: "/" }], "/join")?
 			expect refused.status == 303
 			expect Visits.flash(refused) == { status: 400, body: "Pick one of the colours." }
 			jar = Test.cookies!("refused")
@@ -293,14 +293,14 @@ Launch := [].{
 			expect dom.contains(Named("heading", "Acme Rocket Launch"))
 			expect dom.contains(Named("link", "Paint the rocket"))
 
-			added = Visits.post!(bo, "/api/b/launch/cards", [("column", ideas), ("title", "Mission patch")], "/b/launch")?
+			added = Visits.post!(bo, "/api/b/launch/cards", [{ name: "column", value: ideas }, { name: "title", value: "Mission patch" }], "/b/launch")?
 			expect added.status == 303
 			location = added.header("location") ?? ""
 			expect location.ends_with("/b/launch")
 			expect Visits.flash(added) == { status: 200, body: "\"added\"" }
 			back = Visits.followed!(bo, location)?
 			expect Dom.parse(back.text()).contains(Named("link", "Mission patch"))
-			empty = Visits.post!(bo, "/api/b/launch/cards", [("column", ideas), ("title", "")], "/b/launch")?
+			empty = Visits.post!(bo, "/api/b/launch/cards", [{ name: "column", value: ideas }, { name: "title", value: "" }], "/b/launch")?
 			expect Visits.flash(empty) == { status: 400, body: "A card needs a title." }
 			# The page it comes back to says why, in the column the card was for, and only there.
 			again = Visits.followed!(bo, empty.header("location") ?? "")?
@@ -310,9 +310,9 @@ Launch := [].{
 			expect why.contains("A card needs a title.")
 			expect shown.count(Role("alert")) == 1
 			# A plain form's yes or no, `archived=true`, is read by the endpoint's type (D-038).
-			archived = Visits.post!(bo, "/api/b/launch/cards/${paint}/archive", [("archived", "true")], "/b/launch")?
+			archived = Visits.post!(bo, "/api/b/launch/cards/${paint}/archive", [{ name: "archived", value: "true" }], "/b/launch")?
 			expect (archived.status, Visits.flash(archived)) == (303, { status: 200, body: "\"archived\"" })
-			restored = Visits.post!(bo, "/api/b/launch/cards/${paint}/archive", [("archived", "false")], "/b/launch")?
+			restored = Visits.post!(bo, "/api/b/launch/cards/${paint}/archive", [{ name: "archived", value: "false" }], "/b/launch")?
 			expect Visits.flash(restored) == { status: 200, body: "\"restored\"" }
 
 			open = Visits.page!(bo, "/b/launch?card=${paint}")?
@@ -322,15 +322,45 @@ Launch := [].{
 			expect card.get(Label("Title")).map_ok(|title| title.attr("value")) == Ok(Ok("Paint the rocket"))
 			expect card.contains(Named("checkbox", "Primer"))
 
-			made = Visits.post!(bo, "/api", [("name", "Q1 Roadmap!")], "/")?
+			# A save the server refuses (a day there isn't) comes back with what was typed in the card's
+			# form, and why.
+			typed = [{ name: "title", value: "Paint the rocket twice" }, { name: "description", value: "A second coat." }, { name: "assignee", value: "" }, { name: "due", value: "2026-00-10" }]
+			unsaved = Visits.post!(bo, "/api/b/launch/cards/${paint}", typed, "/b/launch?card=${paint}")?
+			expect Visits.flash(unsaved) == { status: 400, body: "A due date looks like 2026-11-30." }
+			kept_page = Visits.followed!(bo, unsaved.header("location") ?? "")?
+			kept = Dom.parse(kept_page.text())
+			expect kept.get(Label("Title")).map_ok(|title| title.attr("value")) == Ok(Ok("Paint the rocket twice"))
+			expect kept.get(Label("Description")).map_ok(|description| description.text()) == Ok("A second coat.")
+
+			# So does a column's name.
+			unnamed = Visits.post!(bo, "/api/b/launch/columns", [{ name: "name", value: Str.repeat("x", 61) }], "/b/launch")?
+			expect Visits.flash(unnamed).status == 400
+			column_page = Visits.followed!(bo, unnamed.header("location") ?? "")?
+			expect Dom.parse(column_page.text()).get(Label("New column")).map_ok(|name| name.attr("value")) == Ok(Ok(Str.repeat("x", 61)))
+
+			made = Visits.post!(bo, "/api", [{ name: "name", value: "Q1 Roadmap!" }], "/")?
 			expect (made.status, made.header("location")) == (303, Ok("/b/q1-roadmap"))
 			roadmap = Test.send!(bo, Api.get_b_board({ board: "q1-roadmap" }), {})?
 			expect roadmap.columns.map(|each| each.name) == ["To do", "Doing", "Done"]
 			_ = Visits.page!(bo, "/")?
-			taken = Visits.post!(bo, "/api", [("name", "q1 roadmap")], "/")?
+			taken = Visits.post!(bo, "/api", [{ name: "name", value: "q1 roadmap" }], "/")?
 			expect Visits.flash(taken) == { status: 409, body: "There is a board called that already." }
 			nowhere = Visits.page!(bo, "/b/nowhere")?
 			expect nowhere.status == 404
+			Ok({})
+		},
+	)
+
+	unread_person = Test.define(
+		"a database that can't be read for a moment is a 500, and the session is kept",
+		|| {
+			ada = Visits.as!("Ada")?
+			Db.script!("alter table people rename to people_away")?
+			page = Visits.page!(ada, "/b/launch")
+			Db.script!("alter table people_away rename to people")?
+			expect page.map_ok(|answer| answer.status) == Ok(500)
+			after = Visits.page!(ada, "/b/launch")?
+			expect after.status == 200
 			Ok({})
 		},
 	)
@@ -339,7 +369,7 @@ Launch := [].{
 		"writes are rate limited for each person: a burst of 60, then one a second",
 		|| {
 			ideas = Visits.column!("Ideas")?
-			_ = Visits.post!("burst", "/api/join", [("name", "Burst"), ("color", "#5c940d"), ("then", "/")], "/join")?
+			_ = Visits.post!("burst", "/api/join", [{ name: "name", value: "Burst" }, { name: "color", value: "#5c940d" }, { name: "then", value: "/" }], "/join")?
 			rename = Json.to_str({ column: ideas, name: "Ideas" })
 			var $answers = []
 			while $answers.len() < 70 {

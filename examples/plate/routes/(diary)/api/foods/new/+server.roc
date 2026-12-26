@@ -16,7 +16,7 @@ post_body = PlateForm.food
 post! : { request : Server.Request, params : {}, context : {}, body : PlateForm.Food } => Try(Server.Response, Endpoint.Refusal)
 post! = |{ request, body, .. }| {
 	food = body
-	taken = if (food.barcode.is_empty()) Bool.False else Store.by_barcode!(food.barcode).is_ok()
+	taken = if (food.barcode.is_empty()) Bool.False else Store.by_barcode!(food.barcode)? != Missing
 	if taken {
 		Err(Issues.refusal([{ field: "barcode", code: Custom("taken", "Another food has this barcode"), message: "Another food has this barcode" }]))
 	} else {

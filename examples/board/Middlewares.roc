@@ -1,3 +1,4 @@
+import pf.Log
 import pf.Middleware
 import pf.Server
 import auth.Auth
@@ -26,13 +27,18 @@ Middlewares := [].{
 	## passwords, and anyone may be anyone, which is fine for a team's board and nothing else. The
 	## session keeps the person's id on the server, so the cookie holds a random token, not an id to
 	## edit. Without one, a browser asking for a page is sent to join first (and back here after);
-	## anything else is refused (401). A channel's check runs it too, with the stream's cookies.
+	## anything else is refused (401). A person who can't be read just now (the database) is a 500, the
+	## session kept. A channel's check runs it too, with the stream's cookies.
 	member : Middleware({}, Middlewares.Member)
 	member = Auth.required_with(
 		|{}, session|
 			match Store.person!(session.user) {
 				Ok(me) => Ok({ me: me })
-				Err(_) => Err(SignedOut)
+				Err(NotFound) => Err(SignedOut)
+				Err(DbErr(why)) | Err(BadRow(why)) => {
+					Log.error!("board: a person couldn't be read", { error: why })
+					Err(Answer(Server.refused(500, "The boards couldn't be read just now; try again.")))
+				}
 			},
 	)
 

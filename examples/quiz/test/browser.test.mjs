@@ -8,7 +8,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { eachEngine, launchBrowser } from "../../../packages/testing/index.mjs";
-import { follow, openRoom, say, skip, stage, started } from "./app.mjs";
+import { follow, next, openRoom, say, skip, stage, started } from "./app.mjs";
 
 eachEngine("Pinwheel in a browser", { skip }, (engine) => {
 	let run;
@@ -68,11 +68,16 @@ eachEngine("Pinwheel in a browser", { skip }, (engine) => {
 		const big = await browser.open(`${app.url}/host/${code}`, { cookies: [...host.cookies] });
 		await big.findByRole("heading", { name: "The board" });
 		assert.match((await big.getByRole("list", { name: "Leaderboard" })).text, /Ada/);
-		assert.equal((await say(host, code, "host-tab", "Next")).status, 204);
+		assert.equal((await say(host, code, "host-tab", next(revealing))).status, 204);
 		const second = await screen.next((view) => stage(view) === "Asking" && view.stage.Asking.index === 1);
 		await big.findByRole("heading", { name: second.stage.Asking.prompt });
-		await (await big.findByRole("button", { name: "Close it now" })).click();
+		// Pressed twice, it closes the question once: the second, late (as one is when the clock or the
+		// last answer closed the question first), leaves the answer showing.
+		await big.findByRole("button", { name: "Close it now" });
+		await big.page.eval(`(() => { const close = [...document.querySelectorAll("button")].find((each) => each.textContent.trim() === "Close it now"); close.click(); close.click(); })()`);
 		await screen.next((view) => stage(view) === "Revealing" && view.stage.Revealing.index === 1);
+		await new Promise((done) => setTimeout(done, 500));
+		assert.equal(stage((await host.read(`/api/rooms/${code}`)).view), "Revealing", "the answer still showing");
 		await big.findByRole("button", { name: "Go on now" });
 		assert.deepEqual(big.errors, []);
 
@@ -105,7 +110,7 @@ eachEngine("Pinwheel in a browser", { skip }, (engine) => {
 					assert.equal((await say(bo, code, "bo-tab", { Pick: { index, choice: answers[index] } })).status, 204);
 					await screen.next((view) => view.players.some((each) => each.name === "Bo" && each.answered));
 				}
-				assert.equal((await say(host, code, "host-tab", "Next")).status, 204);
+				assert.equal((await say(host, code, "host-tab", next(now))).status, 204);
 			}
 		}
 		const scores = Object.fromEntries(finished.players.map((each) => [each.name, each.score]));

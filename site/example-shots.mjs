@@ -99,7 +99,7 @@ const scenes = {
 			await shoot(browser, run.app.url, "pomodoro", "break", "/", {
 				phone: true,
 				act: async (tab) => {
-					await (await tab.findByRole("tab", { name: "Break" })).click();
+					await (await tab.findByRole("button", { name: "Break" })).click();
 					await until(async () => (await tab.page.eval(`document.querySelector('[role="timer"]').getAttribute("aria-label")`)) === "05:00 left", { what: "the break chosen" });
 				},
 			});

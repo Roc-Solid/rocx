@@ -38,22 +38,40 @@ ColumnView := [].{
 		}
 		# Over the column's name: its top.
 		at_top! = || set_over!({ column: id, before: cards!().first().map_ok(|card| card.id) ?? "" })
-		(draft!, set_draft!) = create_signal!("")
+		# The title being typed (`Clean`: none, or the last one sent to this column, when the server
+		# refused it, so it isn't typed again).
+		(draft!, set_draft!) = create_signal!(Err(Clean))
+		title! = || {
+			kept =
+				match (adds.error!(), adds.input!()) {
+					(Ok(_), Ok(sent)) if sent.column == id => sent.title
+					_ => ""
+				}
+			draft!() ?? kept
+		}
 		add_card! = || {
-			match Board.title_of(draft!()) {
+			match Board.title_of(title!()) {
 				Ok(title) => {
 					adds.send!({ column: id, title })
-					set_draft!("")
+					set_draft!(Err(Clean))
 				}
 				Err(_) => {}
 			}
 		}
-		# The name being typed, until it is sent: what the field shows (`Clean`: the column's own).
-		(name_draft!, set_name_draft!) = create_signal!(Err(Clean))
-		name! = || name_draft!() ?? column!().name
 		# Each rename sent makes the form anew, which closes it.
 		(renames!, set_renames!) = create_signal!(0.U64)
 		renames = use_action!(Api.post_b_board_columns_rename({ board: board }))
+		# The name being typed, until it is sent: what the field shows (`Clean`: the column's own, or
+		# the last one sent, when the server refused it).
+		(name_draft!, set_name_draft!) = create_signal!(Err(Clean))
+		name! = || {
+			kept =
+				match (renames.error!(), renames.input!()) {
+					(Ok(_), Ok(sent)) if sent.column == id => sent.name
+					_ => column!().name
+				}
+			name_draft!() ?? kept
+		}
 		renames_refused! = || renames.refused!().keep_if(|sent| sent.input.map_ok(|input| input.column == id) ?? Bool.False)
 		renamed! = || {
 			match Board.column_name_of(name!()) {
@@ -90,7 +108,7 @@ ColumnView := [].{
 			<form class="add" method="post" action={adds.url()} on:submit={add_card!}>
 				<input type="hidden" name="column" value={id} />
 				<label class="hidden" for={"new-card-${id}"}>New card in {column!().name}</label>
-				<input id={"new-card-${id}"} name="title" placeholder="Add a card…" autocomplete="off" maxlength="200" value={draft!()} on:input.value={set_draft!} on:keydown.Escape={|| set_draft!("")} />
+				<input id={"new-card-${id}"} name="title" placeholder="Add a card…" autocomplete="off" maxlength="200" value={title!()} on:input.value={|text| set_draft!(Ok(text))} on:keydown.Escape={|| set_draft!(Ok(""))} />
 				<button type="submit" aria-label={"Add the card to ${column!().name}"}>Add</button>
 			</form>
 		</section>

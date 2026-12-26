@@ -17,10 +17,10 @@ Served := [].{
 			expect text.contains("<title>Pomodoro</title>")
 			dom = Dom.parse(text)
 			expect dom.contains(Named("heading", "Pomodoro"))
-			focus = dom.get(Named("tab", "Focus"))?
-			expect focus.attr("aria-selected") == Ok("true")
-			pause = dom.get(Named("tab", "Break"))?
-			expect pause.attr("aria-selected") == Ok("false")
+			focus = dom.get(Named("button", "Focus"))?
+			expect focus.attr("aria-pressed") == Ok("true")
+			rest = dom.get(Named("button", "Break"))?
+			expect rest.attr("aria-pressed") == Ok("false")
 			timer = dom.get(Role("timer"))?
 			expect timer.attr("aria-label") == Ok("25:00 left")
 			expect dom.contains(Named("button", "Start"))

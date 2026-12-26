@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_optimistic_store!, create_render_effect!, create_signal!, is_pending!, untrack!]
+import pf.Solid exposing [create_memo!, create_optimistic_store!, create_render_effect!, create_signal!, is_pending!, refresh!, untrack!]
 import pf.Router exposing [use_action!, use_search_params!]
 import pf.Server
 import pf.Title
@@ -14,6 +14,7 @@ import ../../../../Query
 import ../../../../Links
 import ../../../../Generated/Api
 import ../../../../Generated/Paths
+import ../../../../components/Unread
 
 ## A recipe: what a serving has, its ingredients, a search that adds more, and its name, servings
 ## and notes. Its data is its endpoint's (`GET /api/recipes/:id`), with the search's words (`?q=`):
@@ -36,7 +37,8 @@ view! = |{ params, .. }| {
 	search = { query!, set_query! }
 	<>{match kitchen!() {
 		Ok(found) => <Kitchen id={params.id} kitchen!={found} search={search} stale!={is_pending!(kitchen!)} />
-		Err(_) => <NoRecipe />
+		Err(Refused(404, _)) => <NoRecipe />
+		Err(problem) => <Unread problem={problem} retry!={refresh!(kitchen!)} />
 	}}</>
 }
 
@@ -49,7 +51,7 @@ Kitchen := [].{
 		# Every form on this page posts to an endpoint, which the runtime sends with fetch (D-095),
 		# reading the recipe again once it's in. As a remove's is sent, the removal is
 		# written as a guess of its own in an optimistic store over the ingredients (`on_submit!`,
-		# D-181), so it shows at once.
+		# D-181), so it shows at once; one refused comes back, with why over the ingredients.
 		(ingredients!, set_ingredients!) = create_optimistic_store!(|| recipe!().ingredients)
 		removes = use_action!(Api.post_ingredients_delete({})).on_submit!(|gone| set_ingredients!(|ingredients| ingredients.drop_if(|each| each.id == gone.id)))
 		whole! = || Plate.sum(ingredients!().map(|each| each.nutrients))
@@ -89,6 +91,10 @@ Kitchen := [].{
 			</section>
 			<section class="card" aria-labelledby="ingredients">
 				<h2 id="ingredients">Ingredients</h2>
+				{match removes.error!() {
+					Ok(problem) => <p class="refused" role="alert">That wasn't removed: {Server.explain(problem)}</p>
+					Err(_) => <></>
+				}}
 				{if !ingredients!().is_empty() {
 					<ul class="rows">
 						{...ingredients!().map(|each|
@@ -143,7 +149,8 @@ Kitchen := [].{
 					<TextField live={edit} name="name" label="Name" autocomplete="off" />
 					<TextField live={edit} name="servings" label="Servings" hint="How many it makes." />
 					<TextField live={edit} name="notes" label="Notes" hint="How it's made, or where it's from." autocomplete="off" />
-					<button class="button quiet" type="submit" disabled={edit.pending!()}>{if (edit.accepted!()) "Saved" else "Save"}</button>
+					<p class="saved" aria-live="polite">{if (edit.accepted!()) "Saved." else ""}</p>
+					<button class="button quiet" type="submit" disabled={edit.pending!()}>{if (edit.pending!()) "Saving…" else "Save"}</button>
 				</form>
 			</section>
 		</article>
@@ -364,6 +371,13 @@ NoRecipe := [].{
 
 	.about {
 		display: grid;
+	}
+
+	.saved {
+		min-height: 1.5rem;
+		margin: 0;
+		color: var(--accent-strong);
+		font-weight: 600;
 	}
 
 	.about button {

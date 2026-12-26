@@ -1,4 +1,3 @@
-import pf.Actor
 import pf.Db
 import pf.Kv
 import pf.Log

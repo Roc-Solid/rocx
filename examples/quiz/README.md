@@ -7,7 +7,8 @@ After each answer the leaderboard turns, and after the last question comes the p
 
 Read it to learn how a Roc Solid app keeps shared state in an actor (one per room, with its own
 timers), pushes it to every screen over a channel, shows who is here with presence, and animates
-each phase with transitions. It also uses four packages: forms, charts, presence and audio.
+each phase with transitions. It also uses five packages: forms, charts, presence, device
+(its sounds) and crypto (a visitor's id as hex).
 
 ## Run it
 
@@ -81,12 +82,12 @@ cookie is `Secure` (D-123). `bin/rocx build examples/quiz --image` makes a conta
 
 | Feature | Where to look |
 |---|---|
-| One actor per room, keyed by the room's code. `Rooms` is the actor's kind (its `name` and `initial` state); its ten methods each have their own reply, and are asked or told by name (`Rooms.join.ask!`, `Rooms.beat.tell!`). It takes one turn at a time, so two answers at once, the clock running out and the host pressing Next never trip over each other | `Rooms.roc` |
+| One actor per room, keyed by the room's code. `Rooms` is the actor's kind (its `name` and `initial` state); its ten methods each have their own reply, and are asked or told by name (`Rooms.join.ask!`, `Rooms.beat.tell!`). It takes one turn at a time, and Next says which question or answer it was pressed on, so two answers at once, the clock running out and the host pressing Next never trip over each other | `Rooms.roc` |
 | An actor's own timers: closing each question and moving each reveal on (`me.after!`, `Actor.cancel!`) | `Rooms.timed!` |
-| A crash in a turn: the platform logs it and the room keeps its state; the asker gets `ActorErr(why)`, which the channel answers as a failure (`Failed(why)`: why on the server's log, a plain 500 to the page) and a read as a vacant room | `routes/api/rooms/[code]/+server.roc` (`receive!`), `Rooms.look!` |
+| A crash in a turn: the platform logs it and the room keeps its state; the asker gets `ActorErr(why)`, which the channel answers as a failure (`Failed(why)`: why on the server's log, a plain 500 to the page), as joining and opening a room do; a read shows a vacant room | `routes/api/rooms/[code]/+server.roc` (`receive!`), `Entry.roc`, `Rooms.look!` |
 | The rules as pure functions, given the time: joining, starting, picking, closing, advancing, the views | `Game.roc` (41 `expect`s that play games on a clock they choose) |
 | Scoring as a pure, tested function; places with ties | `Score.roc` |
-| A channel per room: the room's view published after each turn that changes it; a check for each subscriber (`channel!`); the room as it is now on each connect (`on_open!`); what pages say (`receive!`: Start, Next, Again, a pick); a tab that goes (`on_close!`) | `routes/api/rooms/[code]/+server.roc`, `Rooms.turned!` |
+| A channel per room: the room's view published after each turn that changes it; a check for each subscriber (`channel!`); the room as it is now on each connect (`on_open!`); what pages say (`receive!`: Start, Next and the phase it was pressed on, Again, a pick); a tab that goes (`on_close!`) | `routes/api/rooms/[code]/+server.roc`, `Rooms.turned!` |
 | Following a room from a page: subscribe from an effect, keep the newest view, say things on the channel (`Endpoint.subscribe!`, `Endpoint.say!`) | `Feed.rocx` |
 | Presence (packages/presence): who is in the room, kept in the actor's state as presence's `Room` (join, leave after a grace period, sweep), and `<AvatarStack>`, a player who dropped greyed (`Offline`) | `Rooms.roc` (`tab_joined`, `present`), `Ui/Lobby.rocx` |
 | A countdown kept honest: each view sets a deadline by the phone's clock (`Time.now_millis!`); `set_interval!` shows what is left and stops itself at zero with its `clear!`; the effect's next run stops the old interval | `Ui/Countdown.rocx` |

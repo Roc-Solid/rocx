@@ -109,7 +109,7 @@ Middlewares := [].{
 
 	## MCP calls: 120 a minute for each token, and then one each half second (packages/guard's token
 	## bucket), so an agent stuck in a loop can't flood the database. `NOTES_MCP_PER_MINUTE` says
-	## otherwise (the tests make it small).
+	## otherwise.
 	agent_limit : Middleware(Middlewares.Me, Middlewares.Me)
 	agent_limit = Middleware.make(
 		|request, me, next!| {

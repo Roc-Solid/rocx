@@ -299,12 +299,13 @@ Store := [].{
 		Ok(row.count)
 	}
 
-	## Pauses a running monitor, or runs a paused one again (due at once): whether it is paused now.
-	toggle_pause! : I64 => Try(Bool, Db.Problem)
-	toggle_pause! = |id| {
-		row : { paused : Bool }
-		row = Db.one!("update monitors set paused = not paused, next_check_at = $2 where id = $1 returning paused", [Int(id), Int(Time.now_millis!())])?
-		Ok(row.paused)
+	## Pauses a monitor (`paused`), or runs it again, due at once: its name. One that is so already
+	## stays so. `NotFound` for one that isn't there.
+	set_paused! : I64, Bool => Try(Str, Db.Problem)
+	set_paused! = |id, paused| {
+		row : { name : Str }
+		row = Db.one!("update monitors set paused = $2, next_check_at = $3 where id = $1 returning name", [Int(id), Bool(paused), Int(Time.now_millis!())])?
+		Ok(row.name)
 	}
 
 	## Adds an update to an open incident, by `author`; a `resolved` one closes it, and queues the

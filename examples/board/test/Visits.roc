@@ -23,14 +23,13 @@ Visits := [].{
 	## A form posted from the page `from` (a path), as a browser without the runtime posts it
 	## (urlencoded, `accept: text/html`): an endpoint answers it by going back to that page with a
 	## flash, a 303, not followed.
-	post! : Str, Str, List((Str, Str)), Str => Visits.Asked
+	post! : Str, Str, List({ name : Str, value : Str }), Str => Visits.Asked
 	post! = |who, path, fields, from| {
 		headers = [
 			{ name: "accept", value: "text/html" },
-			{ name: "content-type", value: "application/x-www-form-urlencoded" },
 			{ name: "referer", value: "${Test.url!()}${from}" },
 		]
-		Test.visit!(who, path, { method: Post, headers, body: Http.plain_text(Visits.form(fields)), redirect: Manual })
+		Test.visit!(who, path, { method: Post, headers, body: Http.form(fields), redirect: Manual })
 	}
 
 	## JSON posted as a page's runtime posts it, `body` as it is: for what a typed `Test.send!`
@@ -40,10 +39,6 @@ Visits := [].{
 		headers = [{ name: "accept", value: "application/json" }, { name: "content-type", value: "application/json" }]
 		Test.visit!(who, path, { method: Post, headers, body: Http.plain_text(body), redirect: Manual })
 	}
-
-	## Fields as a form sends them: `name=value&…`, each `%XX` encoded.
-	form : List((Str, Str)) -> Str
-	form = |fields| Str.join_with(fields.map(|(name, value)| "${Server.encode_segment(name)}=${Server.encode_segment(value)}"), "&")
 
 	## What the flash a post kept says (`x-rocx-flash`, under `--dev`): its status and body.
 	flash : Http.Response -> { status : U16, body : Str }
@@ -69,7 +64,7 @@ Visits := [].{
 	as! = |name| {
 		person : { color : Str }
 		person = Db.one!("select color from people where name = $1", [Text(name)])?
-		joined = Visits.post!(name, "/api/join", [("name", name), ("color", person.color), ("then", "/")], "/join")?
+		joined = Visits.post!(name, "/api/join", [{ name: "name", value: name }, { name: "color", value: person.color }, { name: "then", value: "/" }], "/join")?
 		has_session = Test.cookies!(name).any(|each| each.name == "board_session")
 		if (joined.status == 303 and has_session) Ok(name) else Err(NotJoined("${name} couldn't join: ${joined.status.to_str()}"))
 	}

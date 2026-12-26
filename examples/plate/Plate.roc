@@ -184,14 +184,6 @@ Plate := [].{
 	per_serving : Plate.Nutrients, I64 -> Plate.Nutrients
 	per_serving = |all, servings| if (servings <= 0) all else Plate.scaled(all, 100.0 / servings.to_dec())
 
-	## What the recipe's ingredients have, together.
-	in_recipe : Plate.Recipe -> Plate.Nutrients
-	in_recipe = |recipe| Plate.sum(recipe.ingredients.map(|each| each.nutrients))
-
-	## What the recipe's ingredients weigh, together.
-	weight_of : Plate.Recipe -> Dec
-	weight_of = |recipe| recipe.ingredients.fold(0.0, |so_far, each| so_far + each.grams)
-
 	meals : List(Plate.Meal)
 	meals = [Breakfast, Lunch, Dinner, Snacks]
 
@@ -452,10 +444,6 @@ Plate := [].{
 		to_gram = |x| Dec.round_to(x, { step: 1.0, ties: AwayFromZero })
 		{ kcal, protein: to_gram(kcal * 0.25 / 4.0), carbs: to_gram(kcal * 0.45 / 4.0), fat: to_gram(kcal * 0.30 / 9.0) }
 	}
-
-	## The profile a new diary starts with, until you say otherwise.
-	starting : Plate.Profile
-	starting = { sex: Unsaid, birth_year: 1990, height_cm: 170.0, weight_kg: 70.0, activity: Light, goal: Keep, kcal_target: 0.0, timezone: "UTC" }
 
 	# ---- Words ----
 

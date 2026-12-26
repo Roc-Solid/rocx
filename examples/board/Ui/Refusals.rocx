@@ -2,7 +2,7 @@ import pf.Html
 import Shared
 
 ## What the server refused, said where the change was made: each refusal's why, and a ✕ that forgets
-## it (its submission's `clear!`). Nothing while there are none. A form or a control whose refusals
+## it (its action's `forget!`). Nothing while there are none. A form or a control whose refusals
 ## nothing reads would show nothing, so each of the board's has one of these beside it.
 Refusals := [].{
 	view! : { refused! : () => List(Shared.Refused), forget! : U64 => {} } => Html

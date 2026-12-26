@@ -113,7 +113,7 @@ Monitors := [].{
 				answer = Watching.read!("reader", path)?
 				$statuses = $statuses.append(answer.status)
 			}
-			pause = Watching.submit!("reader", "/api/admin/monitors/x/pause", [])?
+			pause = Watching.submit!("reader", "/api/admin/monitors/x/pause", [("paused", "true")])?
 			statuses = $statuses.append(pause.status)
 			expect statuses == [404, 404, 404, 404, 404, 404, 404]
 			Ok({})
@@ -271,18 +271,28 @@ Monitors := [].{
 			before = count!()?
 			expect before == 1
 
-			paused = Watching.submit!(person, at("/pause"), [])?
+			# The form says what the row showed: sent again, or from a page that was behind, it changes
+			# nothing.
+			paused = Watching.submit!(person, at("/pause"), [("paused", "true")])?
 			expect paused.text() == "\"Paused.\""
+			twice = Watching.submit!(person, at("/pause"), [("paused", "true")])?
+			expect twice.text() == "\"Paused.\""
 			state = Watching.monitor_named!("Acme Docs")?
 			expect state.monitor.state == "paused"
 			Watching.check!(id)?
 			# A paused monitor's check does nothing.
 			after = count!()?
 			expect after == 1
-			running = Watching.submit!(person, at("/pause"), [])?
+			running = Watching.submit!(person, at("/pause"), [("paused", "false")])?
 			expect running.text() == "\"Running again.\""
-			stranger = Watching.submit!("stranger", at("/pause"), [])?
+			stranger = Watching.submit!("stranger", at("/pause"), [("paused", "true")])?
 			expect stranger.status == 401
+
+			# A monitor deleted meanwhile: both say so.
+			gone = Watching.submit!(person, "/api/admin/monitors/9999/check", [])?
+			expect gone.status == 404
+			missing = Watching.submit!(person, "/api/admin/monitors/9999/pause", [("paused", "true")])?
+			expect missing.status == 404
 			Ok({})
 		},
 	)
@@ -330,8 +340,8 @@ Monitors := [].{
 			expect gone.status == 404
 			expect level(Dom.parse(gone.text()), "h1", "There's no incident here")
 			# Monitor 404, with a check its row can't be read from (text where a number goes): its read is
-			# refused with a 500, whose words have "404" in them (`GET /api/monitors/404: 500: …`), and the
-			# page is a 500 all the same (`Errored.status_of`), not a monitor that isn't there.
+			# refused with a 500, whose path has a "404" in it, and the page is a 500 all the same: only a
+			# `Refused` whose status is 404 is a monitor that isn't there (`Ui/Missing.rocx`).
 			_ = Db.run!("insert into monitors (id, name, url, interval_s, group_name, next_check_at) values (404, 'Acme Broken', '/nowhere', 3600, 'Tests', $1)", [Int(Time.now_millis!() + 24 * 60 * 60 * 1000)])?
 			_ = Db.run!("insert into checks (monitor_id, up, status, latency_ms) values (404, true, 200, $1)", [Text("slow")])?
 			read = Watching.read!("reader", "/api/monitors/404")
@@ -343,6 +353,29 @@ Monitors := [].{
 			page = broken?
 			expect page.status == 500
 			expect level(Dom.parse(page.text()), "h1", "This monitor couldn't be shown")
+			Ok({})
+		},
+	)
+
+	no_address = Test.define(
+		"a monitor that can't be connected to: the public JSON and the alert mail say so without its address",
+		|| {
+			id = Watching.watch!("Acme Intranet", 1)?
+			# Port 1, where nothing listens: the connection is refused.
+			_ = Db.run!("update monitors set url = 'http://127.0.0.1:1/internal' where id = $1", [Int(id)])?
+			mailed = Watching.last_mail!()?
+			Watching.check!(id)?
+			detail = Api.get_monitors_id({ id: id }).send!({})
+			alert = Watching.mail_for!({ to: "oncall@example.com", subject: "[Status] Acme Intranet is down", after: mailed })
+			# Its open incident gone before the test can fail: other tests read the banner.
+			_ = Db.run!("delete from monitors where id = $1", [Int(id)])?
+
+			found = detail?
+			expect found.checks.map(|check| check.error) == ["no connection"]
+			said = found.incidents.join_map(|incident| incident.updates).map(|update| update.body)
+			expect said.len() == 1 and said.all(|body| body.contains("(no connection)"))
+			mail = alert?
+			expect mail.text.contains("(no connection)") and mail.html.contains("(no connection)")
 			Ok({})
 		},
 	)

@@ -6,7 +6,8 @@ import ../Incident
 import ../Generated/Api
 
 ## The admin's form for an open incident's next update: its stage and what to say. "Resolved"
-## closes the incident and mails the subscribers.
+## closes the incident and mails the subscribers. A form posted without JavaScript and refused comes
+## back with its stage and words.
 UpdateForm := [].{
 	view! : { incident : I64 } => Html
 	view! = |{ incident }| {
@@ -19,11 +20,11 @@ UpdateForm := [].{
 			<div class="row">
 				<label for={"${field}-state"}>Stage</label>
 				<select id={"${field}-state"} name="state">
-					{...Incident.stages.map(|stage| <option value={Incident.stage_name(stage)}>{Incident.stage_label(stage)}</option>)}
+					{...Incident.stages.map(|stage| <option value={Incident.stage_name(stage)} selected={submission.field!("state") == Incident.stage_name(stage)}>{Incident.stage_label(stage)}</option>)}
 				</select>
 			</div>
 			<label for={"${field}-body"}>What is happening</label>
-			<textarea id={"${field}-body"} name="body" rows="3" required maxlength="2000" placeholder="We have found the cause and are rolling back the change."></textarea>
+			<textarea id={"${field}-body"} name="body" rows="3" required maxlength="2000" placeholder="We have found the cause and are rolling back the change." value={submission.field!("body")}></textarea>
 			<div class="row">
 				<button disabled={submission.pending!()}>{if (submission.pending!()) "Posting…" else "Post update"}</button>
 				{match submission.result!() { Ok(said) => <span class="said" role="status">{said}</span>, Err(_) => <></> }}

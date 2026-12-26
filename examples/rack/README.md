@@ -18,16 +18,17 @@ Rack scores it:
 - **A move** is laid where it is on the table: tap the square its word starts on (again, to go down
   instead of across; an arrow shows the way, on a tile's corner where the square has one), and type
   the word, the board's letters in it too (typing over them is quick: they stay as they are): each
-  letter lands on the board's next square, the one after it marked. Only the tile set's letters
-  are typed; anything else is dropped as it is typed. Rack shows what it scores once it can go there:
+  letter lands on the board's next square, the one after it marked. Only the tile set's letters are
+  typed; anything else is dropped as it is typed. Rack shows what it scores once it can go there:
   every word it makes, the bonus squares under its new tiles (2L, 3L, 2W, 3W, the centre's double
   word; 2S and 3S for words in Polish), 50 for all seven tiles. A move lays seven tiles at most, a
   rack's: the letter that would be an eighth new tile isn't typed. A blank is marked by tapping its
-  letter. A word is checked when it is played, not on its way: Enter (or Play) plays it, or says
-  why it can't go there (not in one line, a gap, touching nothing, the first not over the centre, a
-  letter the set has no more of) until it changes. Backspace takes a letter back, Escape lets the
-  word go. A turn can be a pass or an exchange. The game's menu (⋯, at the top of the move's panel)
-  undoes the last move, ends the game or throws it away.
+  letter, and stays that letter's when the word is moved, turned or typed on. A word is checked when
+  it is played, not on its way: Enter (or Play) plays it, or says why it can't go there (not in one
+  line, a gap, touching nothing, the first not over the centre, a letter the set has no more of)
+  until it changes. Backspace takes a letter back, Escape lets the word go. A turn can be a pass or
+  an exchange. The game's menu (⋯, at the top of the move's panel) undoes the last move, ends the
+  game or throws it away.
 - **A past move changed** (a word mistyped, say): ✎ beside it in the moves shows the board as it
   was before it, with its word laid again to retype (or another square tapped to lay it elsewhere,
   or Pass or Exchange to make it one). Enter keeps the change, and every later move is scored
@@ -69,6 +70,8 @@ made usable by keyboard and screen reader, and how one app is a static web copy 
   it. The typing goes to a field nobody sees (`#word`, fixed at the top of the screen, so a phone's
   keyboard comes up and the board doesn't scroll away), which a screen reader names by where the
   word starts (`The word from G8, across`). After a play, or Escape, the focus is back on the board.
+- The game's page has a heading only a screen reader meets (`Game`): the board shows everyone else
+  what the page is.
 - Each square is named as players say it, with what is on it (`H8, centre, double word`,
   `G8, K, 2 points, the last move`, in Polish `G8, K, 2 punkty, ostatni ruch`); what a word scores
   is read out as it is typed, and why it can't go there once it is played (`aria-live`). In the

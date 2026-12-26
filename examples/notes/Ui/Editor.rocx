@@ -4,8 +4,8 @@ import ../Ui/Prose
 
 ## A note's fields, in its page's form: its title, its tags, and its Markdown beside a live preview,
 ## rendered again as you type (in the browser, by the same parser the server uses: packages/markdown,
-## compiled to WebAssembly). On a narrow screen Write and Preview are tabs. The fields are a plain
-## form's, so the page saves them with or without JavaScript; without it there is no live preview,
+## compiled to WebAssembly). On a narrow screen two buttons, Write and Preview, say which of them
+## shows. The fields are a plain form's, so the page saves them with or without JavaScript; without it there is no live preview,
 ## and the preview shows the note as it was saved.
 Editor := [].{
 
@@ -25,15 +25,15 @@ Editor := [].{
 				<input id="tags" name="tags" value={tags} placeholder="work, ideas" autocomplete="off" aria-describedby="tags-hint" />
 				<span id="tags-hint" class="hint">Separated by commas: letters, digits and dashes.</span>
 			</div>
-			<div class="tabs" role="tablist" aria-label="Editor" hidden={!ready!()}>
-				<button type="button" role="tab" aria-selected={if (previewing!()) "false" else "true"} aria-controls="write" on:click={|| set_previewing!(Bool.False)}>Write</button>
-				<button type="button" role="tab" aria-selected={if (previewing!()) "true" else "false"} aria-controls="preview" on:click={|| set_previewing!(Bool.True)}>Preview</button>
+			<div class="tabs" role="group" aria-label="Editor" hidden={!ready!()}>
+				<button type="button" aria-pressed={if (previewing!()) "false" else "true"} on:click={|| set_previewing!(Bool.False)}>Write</button>
+				<button type="button" aria-pressed={if (previewing!()) "true" else "false"} on:click={|| set_previewing!(Bool.True)}>Preview</button>
 			</div>
 			<div class="panes">
 				<div class="pane write" id="write">
 					<label for="body" class="visually-hidden">The note, in Markdown</label>
 					<textarea id="body" name="body" rows="18" placeholder="Write in Markdown: # a heading, - a list, **bold**, [a link](https://…)" on:input.value={set_draft!}>{body}</textarea>
-					<p class="hint" aria-live="polite">{Editor.counted(draft!())}</p>
+					<p class="hint">{Editor.counted(draft!())}</p>
 				</div>
 				<section class="pane preview" id="preview" aria-label="Preview">
 					<p class="label" aria-hidden="true">Preview</p>
@@ -104,7 +104,7 @@ Editor := [].{
 			gap: 0.25rem;
 		}
 
-		.tabs button[aria-selected="true"] {
+		.tabs button[aria-pressed="true"] {
 			border-color: var(--accent);
 			background: var(--accent-soft);
 			color: var(--accent);

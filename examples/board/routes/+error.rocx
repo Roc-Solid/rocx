@@ -5,7 +5,7 @@ import ../Generated/Paths
 meta = { title: "Not here · Board" }
 
 view! = |{ status, problem }|
-	<main class="error">
+	<main id="main" class="error">
 		<h1>{if (status == 404) "Nothing here" else "Something went wrong"}</h1>
 		<p>{problem}</p>
 		<p><a href={Paths.root}>All boards</a></p>

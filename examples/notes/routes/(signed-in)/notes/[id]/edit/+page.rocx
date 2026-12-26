@@ -10,8 +10,8 @@ import ../../../../../Ui/Editor
 import ../../../../../Ui/Topbar
 
 ## A note's editor: its fields filled from the note (`GET /api/notes/<id>`, the JSON API's), in a
-## form that posts to `/api/notes/<id>/edit`. What was typed survives a refusal: the fields are
-## filled from the submission then, rather than the note.
+## form that posts to `/api/notes/<id>/edit`. What was typed stays while it is
+## saved, and after a refusal: the fields are filled from the submission then, rather than the note.
 meta = { title: "Edit · Notes" }
 
 ## The note's id: a path part that isn't a number is a 404 before anything runs.
@@ -23,7 +23,7 @@ view! = |{ params }| {
 	me! = create_memo!(|| Api.get_me({}).read!())
 	note! = create_memo!(|| Api.get_notes_id({ id: params.id }).read!())
 	saving = use_action!(Api.post_notes_id_edit({ id: params.id }))
-	typed! = |name, saved| if (saving.error!().is_ok()) saving.field!(name) else saved
+	typed! = |name, saved| if (saving.pending!() or saving.error!().is_ok()) saving.field!(name) else saved
 	<div>
 		<Title>{"Editing ${note!().title} · Notes"}</Title>
 		{Topbar.view({ email: me!().email, query: "" })}

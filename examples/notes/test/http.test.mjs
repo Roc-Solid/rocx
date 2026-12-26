@@ -3,9 +3,9 @@
 // to a note at once, each of which must land, none over another, stay here.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { bearer, makeToken, noDatabase, signIn, started } from "./app.mjs";
+import { bearer, makeToken, signIn, started } from "./app.mjs";
 
-describe("Notes over HTTP", { skip: noDatabase }, () => {
+describe("Notes over HTTP", () => {
 	let running, app, ada;
 	before(async () => {
 		running = await started();

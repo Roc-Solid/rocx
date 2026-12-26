@@ -1,4 +1,5 @@
 import pf.Db
+import pf.Env
 import pf.Kv
 import Days
 import Incident
@@ -40,13 +41,11 @@ Status := [].{
 		about = Store.about!(id)?
 		overview = Status.overview!()?
 		monitor = overview.groups.join_map(|group| group.monitors).find_first(|each| each.id == id) ?? missing(about.name)
-		clock = Store.now!()?
 		latency = Store.latency!(id)?
 		failed = Store.failures!(id)?
 		recent = Store.recent!(id)?
 		found = Store.incidents!(id)?
 		slots = List.repeat(0, 48).map_with_index(|_, index| 47 - index)
-		week = Days.back(clock.today, 7)
 		Ok({
 			monitor,
 			group_name: about.group_name,
@@ -54,7 +53,6 @@ Status := [].{
 			expected_status: about.expected_status,
 			threshold: about.threshold,
 			latency: Uptime.filled(slots.map(|slot| latency.find_first(|row| row.slot == slot).map_ok(|row| Value(row.latency_ms)) ?? Gap)),
-			week: week.map(Days.label),
 			failures: List.repeat(0, 7).map_with_index(
 				|_, row|
 					List.repeat(0, 24).map_with_index(
@@ -101,6 +99,7 @@ Status := [].{
 			incidents: reports(found.incidents, found.updates).keep_if(|each| each.open),
 			subscribers,
 			broken: broken ?? Bool.False,
+			dev: Env.dev!(),
 		})
 	}
 

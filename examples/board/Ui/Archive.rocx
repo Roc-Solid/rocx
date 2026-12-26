@@ -70,11 +70,11 @@ Archived := [].{
 		deletes = use_action!(Api.post_b_board_cards_card_delete(at))
 		<li class="archived">
 			<span class="title">{card!().title}</span>
-			<form method="post" action={restores.url()} on:submit={|| restores.send!({ archived: Bool.False })}>
+			<form method="post" action={restores.url()}>
 				<input type="hidden" name="archived" value="false" />
 				<button type="submit" aria-label={"Bring back “${card!().title}”"}>Bring back</button>
 			</form>
-			<form method="post" action={deletes.url()} on:submit={|| deletes.send!({})}>
+			<form method="post" action={deletes.url()}>
 				<button type="submit" class="danger" aria-label={"Delete “${card!().title}” for good"}>Delete</button>
 			</form>
 			<div class="said">

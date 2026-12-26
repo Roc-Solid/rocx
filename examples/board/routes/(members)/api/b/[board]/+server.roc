@@ -27,4 +27,4 @@ get! = |{ params, context, .. }| {
 ## change (`News.tell!`), so it reads the board again. Its check is this route's middleware (only
 ## members) and that the board is there; it runs again every 15 seconds while the page is open.
 channel! : { request : Server.Request, params : { board : Str }, context : Middlewares.Member } => Try(Channel(Str, Board.News, []), Endpoint.Refusal)
-channel! = |{ params, context, .. }| if (Store.board_exists!(params.board)) Ok(Channel.allow(context.me.id)) else Err(NotFound)
+channel! = |{ params, context, .. }| if (Store.board_exists!(params.board)?) Ok(Channel.allow(context.me.id)) else Err(NotFound)

@@ -19,24 +19,29 @@ Note := [].{
 	## What a search asked for: its words, and the tags it is narrowed to (`#work` in the box).
 	Query : { words : Str, tags : List(Str) }
 
+	## How many characters `text` has, as SQLite's `length` counts them (Unicode's code points), so
+	## the limits here are the database's checks: each byte but the ones that go on with a character.
+	characters : Str -> U64
+	characters = |text| text.to_utf8().count_if(|byte| byte < 0x80 or byte >= 0xC0)
+
 	## A title: what is left of `given` with the spaces around it gone, 1 to 200 characters.
 	title_of : Str -> Try(Str, Str)
 	title_of = |given| {
 		title = given.trim()
 		if title.is_empty() {
 			Err("A note needs a title.")
-		} else if title.count_utf8_bytes() > 200 {
+		} else if Note.characters(title) > 200 {
 			Err("A title is 200 characters at most.")
 		} else {
 			Ok(title)
 		}
 	}
 
-	## A body: any Markdown, up to 100,000 bytes, its line breaks made `\n`.
+	## A body: any Markdown, up to 100,000 characters, its line breaks made `\n`.
 	body_of : Str -> Try(Str, Str)
 	body_of = |given| {
 		body = given.replace_each("\r\n", "\n").trim_end()
-		if (body.count_utf8_bytes() > 100_000) Err("A note is 100,000 characters at most.") else Ok(body)
+		if (Note.characters(body) > 100_000) Err("A note is 100,000 characters at most.") else Ok(body)
 	}
 
 	## Text added at a note's end (`append_to_note`), which mustn't be empty: a blank line before it
@@ -318,8 +323,13 @@ one_spaced = |bytes| {
 expect Note.title_of("  Groceries ") == Ok("Groceries")
 expect Note.title_of("   ").is_err()
 expect Note.title_of(Str.repeat("a", 201)).is_err()
+expect Note.characters("aż€😀") == 4
+# Characters, not bytes: a letter with a mark takes two.
+expect Note.title_of(Str.repeat("ż", 200)).is_ok()
+expect Note.title_of(Str.repeat("ż", 201)).is_err()
 expect Note.body_of("one\r\ntwo\n\n") == Ok("one\ntwo")
 expect Note.body_of(Str.repeat("a", 100_001)).is_err()
+expect Note.body_of(Str.repeat("ż", 100_000)).is_ok()
 expect Note.addition_of("  \n ").is_err()
 expect Note.tag_of("#Work ") == Ok("work")
 expect Note.tag_of("road-trip") == Ok("road-trip")
