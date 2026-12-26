@@ -107,14 +107,16 @@ nothing is left out, since no page needs a server.
 ### On Android and iOS, with no server
 
 ```sh
-bin/rocx build examples/rack --android   # examples/rack/rack.apk
-bin/rocx build examples/rack --ios       # examples/rack/Rack.app (the simulator's)
+bin/rocx build examples/rack --android --updates ""   # examples/rack/rack.apk
+bin/rocx build examples/rack --ios                    # examples/rack/Rack.app (the simulator's)
 ```
 
-`mobile.properties` says what Rack is on both: its name, its version, and `origin=none`, which gives the
+`mobile.properties` says what Rack is on both: its id, its name, its version, where its updates over the air
+are, and `origin=none`, which gives the
 app no address (D-160): its pages are drawn from the app, its stylesheet is
 compiled into it, its data is kept in the app's `SharedPreferences` (Android) or `NSUserDefaults`
-(iOS), and a request it might make fails at once, with no network. `bin/rocx run
+(iOS), and a request it might make fails at once, with no network. `--updates ""` builds an Android app that
+takes no updates, which needs no key; Rack's own keys are its maintainer's. `bin/rocx run
 examples/rack/rack.apk` (or `Rack.app`) installs and opens one;
 `rocx run`'s `-- --steps "…"` drives the simulator (`tap:G8,_empty` taps a square by its name, `type:kot`
 types onto the board). The
@@ -171,7 +173,7 @@ node --test 'examples/rack/test/*.test.mjs'
 - Checking a word against a list kept on the device, so still with no server. It needs a list under
   an open licence, since the official Polish one has a licence of its own.
 - The phone apps in the stores (TODO.md, the D-063 line). An APK can have Rack's own key and take updates
-  over the air (D-272, native/README); where they are published isn't settled.
+  over the air (D-272, native/README), from https://roc-solid.github.io/rack/updates once they are published there.
 - Changing a move of a game already finished, from the games played (its score sheet and replay
   would follow; the racks' letters at the end stay as typed).
 - A game's day is written in UTC (`intl.date`): one started after midnight but before 1 or 2 am in
