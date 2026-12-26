@@ -35,7 +35,8 @@ class RocxActivity : Activity() {
         }
         val meta = packageManager.getActivityInfo(componentName, PackageManager.GET_META_DATA).metaData
         val loading = SystemClock.uptimeMillis()
-        // The first use of Rocx loads libapp.so (an app's) or libhost.so (the dev client's).
+        // The first use of Rocx loads librocx.so.
+        Rocx.dev = meta?.getBoolean("rocx.dev") ?: false
         Rocx.applier = Applier(this, screen)
         Rocx.screen = screen
         // The screen's own scroll (D-198), told at most once a frame: what watches where it is on
@@ -97,7 +98,20 @@ class RocxActivity : Activity() {
         val path = intent.getStringExtra("path") ?: "/"
         // The app's page halves (D-141) start before its first page is asked for.
         Pages.start(this, origin, path)
-        Rocx.start(origin, path)
+        val module = if (Rocx.started()) null else try {
+            assets.open("rocx/app.wasm").use { it.readBytes() }
+        } catch (_: java.io.IOException) {
+            null
+        }
+        val said = Rocx.start(module, origin, path)
+        if (said.isNotEmpty()) {
+            Log.e("rocx", "the app can't start: $said")
+            val shown = android.widget.TextView(this)
+            shown.text = "This app can't start.\n\n$said"
+            screen.removeAllViews()
+            screen.addView(shown)
+            return
+        }
         // Opened by a browser tab sending the app back (the system ended the app while the tab was
         // open): its ticket, traded once the first page is in.
         returned(intent)
@@ -106,7 +120,7 @@ class RocxActivity : Activity() {
             override fun onPreDraw(): Boolean {
                 screen.viewTreeObserver.removeOnPreDrawListener(this)
                 val drawn = SystemClock.uptimeMillis()
-                Log.i("rocx", "first frame: ${drawn - created} ms after onCreate (libapp.so loaded in ${loaded - loading} ms; the app mounted and its first batch applied in ${started - loaded} ms)")
+                Log.i("rocx", "first frame: ${drawn - created} ms after onCreate (librocx.so loaded in ${loaded - loading} ms; the app mounted and its first batch applied in ${started - loaded} ms)")
                 return true
             }
         })

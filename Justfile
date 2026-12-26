@@ -472,12 +472,12 @@ test-server: server-host web-host
     for dir in {{ package_examples }}; do {{ rocx }} test "$dir" {{ story_browser }} || exit 1; done
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
-# `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) as the phones build it
-# (`dynamic`), with the server's render beside it (`render`, which a run turns on: the hydration
+# `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) with a stand-in for the app's
+# Roc (`dynamic`), with the server's render beside it (`render`, which a run turns on: the hydration
 # tests'), and as the server renders with it (`server`); the hosts' (server/host and cli/host: a test
 # build leaves out the `main` each defines for Roc, and links with no app), the splitter's (split/,
-# D-226: on modules made for its tests), and rocx-native's (native/core: the phones' renderer and
-# services), on this machine. No app, no Roc: cargo alone. The engine's behaviour is tested on its
+# D-226: on modules made for its tests), and the phones' (native/core: the renderer, the
+# services and what runs an app's wasm; native/bridge: the way across, D-267), on this machine. No app, no Roc: cargo alone. The engine's behaviour is tested on its
 # own document with a stand-in for the app's Roc (engine/src/tests), which needs `dynamic`.
 test-engine:
     #!/usr/bin/env bash
@@ -489,10 +489,10 @@ test-engine:
     cargo test -q --manifest-path server/host/Cargo.toml
     cargo test -q --manifest-path cli/host/Cargo.toml
     cargo test -q --manifest-path split/Cargo.toml
-    cargo test -q --manifest-path native/Cargo.toml -p rocx-native --features dynamic
+    cargo test -q --manifest-path native/Cargo.toml -p rocx-native -p rocx-bridge
 
 # Formats the Rust (rustfmt, by the settings in rustfmt.toml) of every crate: each of the Cargo
-# manifests below (the native workspace's every member), the glue left as `just glue` writes it (its
+# manifests below (the native workspace's every member, and native/module), the glue left as `just glue` writes it (its
 # module is `#[rustfmt::skip]`). `just fmt-rust --check` only says what isn't formatted, which `just
 # lint-rust` does first. rustfmt is the cargo on PATH's when it has it, else rustup's, given rustfmt.
 fmt-rust *args:
@@ -506,7 +506,7 @@ fmt-rust *args:
         cargo fmt --version >/dev/null 2>&1 || rustup component add rustfmt
     fi
     status=0
-    for dir in engine native server/host server/host/patches/iana-time-zone cli/host split web/host web/memory server/test/wasm/module; do
+    for dir in engine native server/host server/host/patches/iana-time-zone cli/host split web/host web/memory native/module server/test/wasm/module; do
         cargo fmt --manifest-path "$dir/Cargo.toml" {{ args }} || status=1
     done
     [ "$status" = 0 ] || [ "{{ args }}" != --check ] || echo "just fmt-rust: the Rust above isn't formatted: run \`just fmt-rust\`" >&2
@@ -514,8 +514,8 @@ fmt-rust *args:
 
 # Rust's lints: first that every crate is formatted (`just fmt-rust --check`), then clippy on every
 # crate, as each is built, its tests too. rocx-engine with the features
-# each host builds it with: the server's (`server`), the phones' dev client's (`dynamic`) and app's
-# (its defaults), and a browser's on wasm32 (every feature, none, and the tests' `render`); the
+# each host builds it with: the server's (`server`), the phones' (`machine`, D-267), its tests'
+# (`dynamic`) and its defaults, and a browser's on wasm32 (every feature, none, and the tests' `render`); the
 # hosts: server/host with every database engine and with SQLite alone, cli/host, the splitter
 # (split/), web/host on wasm32
 # with each set of its features, web/memory here and on wasm32; the phones' crates (native/) here,
@@ -567,6 +567,7 @@ lint-rust:
         "engine|-|--all-targets --features dynamic"
         "engine|-|--all-targets --features dynamic,render"
         "engine|-|--all-targets"
+        "engine|-|--features machine"
         "engine|wasm32-unknown-unknown|--no-default-features --features browser,full"
         "engine|wasm32-unknown-unknown|--no-default-features --features browser"
         "engine|wasm32-unknown-unknown|--no-default-features --features browser,full,render"
@@ -581,9 +582,8 @@ lint-rust:
         "web/host|wasm32-unknown-unknown|--features render"
         "server/test/wasm/module|wasm32-unknown-unknown|"
         "native|-|--workspace --all-targets"
-        "native|-|-p rocx-native --all-targets --features dynamic"
+        "native/module|wasm32-unknown-unknown|"
         "native|aarch64-linux-android|-p rocx-android"
-        "native|aarch64-linux-android|-p rocx-android-dev"
         "native|aarch64-apple-ios-sim|-p rocx-ios"
     )
     skipped=()
@@ -702,7 +702,7 @@ prune days="2":
     fi
     while read -r tree; do
         [ "$tree" = "$main" ] && continue
-        for target in "$tree"/{server/host,cli/host,web/host,web/memory,engine,native}/target "$tree/web/host/target-render"; do
+        for target in "$tree"/{server/host,cli/host,web/host,web/memory,engine,native,native/module}/target "$tree/web/host/target-render"; do
             idle "$target" && rm -rf "$target"
         done
     done < <(git worktree list --porcelain | sed -n 's/^worktree //p')

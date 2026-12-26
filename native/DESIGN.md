@@ -546,6 +546,10 @@ Where the Android spike (README.md) went otherwise than this design, and why:
 
 ## Later
 
+(Since D-267, 2026-12-26, the app's Roc runs as the last idea here has it: a WebAssembly module in an
+interpreter under the native engine, `README.md`, "How the app's Roc runs". §2, §11, §12 and §16 say how
+it was linked before.)
+
 - **Native code, no OTA (the user, 2026-11-23).** The app's Roc is native code on phones. Production
   over-the-air updates are ruled out: iOS can't run downloaded machine code, and Google Play bans
   downloaded `.so` files. A dev mode can still load a new `.so` in debug builds. OTA is deferred:

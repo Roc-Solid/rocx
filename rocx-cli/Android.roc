@@ -2,23 +2,22 @@
 ## phone halves for `rocx dev --android`: native views, no JavaScript, no WebView, no Gradle.
 ##
 ## 1. The app's browser copy (`rocx generate --client`), whose main.roc is the app on web/platform.
-## 2. Its Roc for the phone: the arm64musl target, the app alone as an archive (Roc has no Android
-##    target; its static Linux objects for arm64 are Android's ELF too).
-## 3. The host for Android (native/android with native/core), a Rust static library.
-## 4. One library, lib/arm64-v8a/libapp.so: the two linked by the NDK's clang, exporting only JNI.
-## 5. The Kotlin, as dex parts (D-150): the shell (native/android/app), Kotlin's library, the
+## 2. Its Roc for the phone (D-267): a WebAssembly module (`Native.module!`), assets/rocx/app.wasm.
+## 3. The host for Android (native/android with native/core), which runs it: lib/arm64-v8a/librocx.so,
+##    linked by the NDK's clang. It has nothing of the app's: one library serves every app.
+## 4. The Kotlin, as dex parts (D-150): the shell (native/android/app), Kotlin's library, the
 ##    certificate check's Kotlin half (rustls-platform-verifier's, D-165), Google's account sheet
 ##    (native/android/google, for an app that asks for it), and the app's phone halves of its custom
 ##    elements and page scripts (the Kotlin in its android/ folder, D-139, D-141). All but the app's
 ##    are made once (kotlinc, d8) and kept in native/android/build/parts/ by a hash of what they are
 ##    made of; the app's are compiled alone, against the shell's classes, when they changed. Each part
 ##    is a dex of the APK's. `--shrink` makes one of them all (R8), for an APK to ship.
-## 6. The app's stylesheet compiled (D-156), and `--trust`'s certificates (D-165): assets/rocx/.
-## 7. The APK: aapt2, the dexes and the library, zipalign, apksigner with Android's debug key
+## 5. The app's stylesheet compiled (D-156), and `--trust`'s certificates (D-165): assets/rocx/.
+## 6. The APK: aapt2, the dexes and the library, zipalign, apksigner with Android's debug key
 ##    (~/.android/debug.keystore, made as Android Studio makes it if there is none), so the signing
 ##    certificate is the same on every build and in every checkout (what a Google Android OAuth
 ##    client names, with the package).
-## 8. On an Apple silicon Mac, the app mounted once by native/mac, which says what a phone ignores.
+## 7. On an Apple silicon Mac, the app mounted once by native/mac, which says what a phone ignores.
 ##
 ## Its tools: the Android SDK ($ANDROID_HOME, else ~/Library/Android/sdk: build-tools,
 ## platforms/android-36), the NDK ($ANDROID_NDK, else the clone's .tools/android-ndk from Nix, else the
@@ -452,56 +451,38 @@ Android := [].{
 		\\}
 		\\
 
-	# ---- The host and the library ----
+	# ---- The host ----
 
-	## `crate` (native/android's host, or native/android-dev's) for Android: its folder of builds.
-	host! : Kit, Str, Str, Native.Rust => Try(Str, [Failed(Str)])
-	host! = |kit, bin, crate, rust| {
-		cargo = Native.with_rust(Cmd.new("cargo").args(["build", "--release", "--target", Android.triple, "-p", crate]).cwd(kit.native), rust)
+	## native/android's host, built: librocx.so.
+	host! : Kit, Str, Native.Rust => Try(Str, [Failed(Str)])
+	host! = |kit, bin, rust| {
+		cargo = Native.with_rust(Cmd.new("cargo").args(["build", "--release", "--target", Android.triple, "-p", "rocx-android"]).cwd(kit.native), rust)
 			.env("CC_aarch64_linux_android", Android.clang(bin))
 			.env("AR_aarch64_linux_android", Fs.join([bin, "llvm-ar"]))
 			.env("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", Android.clang(bin))
-		_ = Term.step!(kit.styled, "Android host", || Hosts.run!(cargo, "cargo build (${crate})"))?
-		Ok(Fs.join([kit.native, "target", Android.triple, "release"]))
-	}
-
-	## What the shell calls in the host by JNI, kept though nothing else names it.
-	jni : List(Str)
-	jni = ["JNI_OnLoad"].concat(["start", "send", "viewport", "back", "files", "ask", "fetch", "tick", "key"].map(|name| "Java_dev_rocx_phone_Rocx_${name}"))
-
-	## The host and the app's Roc linked into one library at `out`, exporting only JNI's functions.
-	link! : Kit, Str, { host : Str, archive : Str, work : Str, out : Str } => Try({}, [Failed(Str)])
-	link! = |kit, bin, asked| {
-		exports = Fs.join([asked.work, "exports.map"])
-		Native.write!(exports, "{ global: JNI_OnLoad; Java_dev_rocx_phone_*; local: *; };\n")?
-		command = Cmd.new(Android.clang(bin)).args(
-			["-shared", "-o", asked.out]
-				.concat(Android.jni.map(|name| "-Wl,--undefined=${name}"))
-				.concat([asked.host, asked.archive, "-llog", "-landroid", "-ldl", "-lm", "-Wl,--gc-sections", "-Wl,--version-script=${exports}", "-Wl,-z,max-page-size=16384", "-Wl,--no-undefined", "-Wl,--build-id=none", "-s"]),
-		)
-		_ = Term.step!(kit.styled, "libapp.so", || Hosts.run!(command, "the NDK's clang"))?
-		Ok({})
+		_ = Term.step!(kit.styled, "Android host", || Hosts.run!(cargo, "cargo build (rocx-android)"))?
+		Ok(Fs.join([kit.native, "target", Android.triple, "release", "librocx.so"]))
 	}
 
 	# ---- The APK ----
 
 	## The manifest's intent filter by which rocx dev's page opens the dev client
-	## (`rocx-dev://connect?origin=…`, `rocx dev --android --lan`).
+	## (`rocx-dev://connect?origin=…`, `rocx dev --android --lan`), and what says it is the dev client.
 	dev_link : Str
-	dev_link = "<intent-filter><action android:name=\"android.intent.action.VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"rocx-dev\" android:host=\"connect\" /></intent-filter>"
+	dev_link = "<meta-data android:name=\"rocx.dev\" android:value=\"true\" /><intent-filter><action android:name=\"android.intent.action.VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"rocx-dev\" android:host=\"connect\" /></intent-filter>"
 
 	## The APK at `out`, of the library and the dexes: aapt2, zip, zipalign, apksigner.
-	package! : Kit, { named : Named, dev : Bool, work : Str, library : { from : Str, name : Str }, dexes : List(Str), assets : [Some(Str), None], out : Str } => Try({}, [Failed(Str)])
+	package! : Kit, { named : Named, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], out : Str } => Try({}, [Failed(Str)])
 	package! = |kit, apk|
 		Term.step!(
 			kit.styled,
 			"APK, signed",
 			|| {
 				stage = Fs.join([apk.work, "stage"])
-				lib = Fs.join(["lib", "arm64-v8a", apk.library.name])
+				lib = Fs.join(["lib", "arm64-v8a", "librocx.so"])
 				Fs.delete_all!(stage)
 				Fs.make_dirs!(Fs.dirname(Fs.join([stage, lib])))
-				Native.copy!(apk.library.from, Fs.join([stage, lib]))?
+				Native.copy!(apk.host, Fs.join([stage, lib]))?
 				names = apk.dexes.map_with_index(|_, i| if (i == 0) "classes.dex" else "classes${(i + 1).to_str()}.dex")
 				for each in apk.dexes.map_with_index(|from, i| { from, i }) {
 					Native.copy!(each.from, Fs.join([stage, names.get(each.i) ?? ""]))?
@@ -528,7 +509,8 @@ Android := [].{
 					Some(dir) => ["-A", dir]
 					None => []
 				}
-				_ = Hosts.run!(Cmd.new(tool("aapt2")).args(["link", "-o", base, "-I", kit.android_jar, "--manifest", manifest].concat(assets)), "aapt2 link")?
+				# The app's module is stored, not compressed: read at each start.
+				_ = Hosts.run!(Cmd.new(tool("aapt2")).args(["link", "-0", ".wasm", "-o", base, "-I", kit.android_jar, "--manifest", manifest].concat(assets)), "aapt2 link")?
 				_ = Hosts.run!(Cmd.new("zip").args(["-q", "-D", base].concat(names)).cwd(stage), "zip (the dexes)")?
 				# Stored, not compressed: Android maps it from the APK (extractNativeLibs="false").
 				_ = Hosts.run!(Cmd.new("zip").args(["-q", "-D", "-0", base, lib]).cwd(stage), "zip (the library)")?
@@ -574,15 +556,12 @@ Android := [].{
 		bin = Android.ndk!(given.rocx)?
 		rust = Native.rust!(given.rocx, Android.triple)?
 		client = Fs.join([given.work, "client"])
-		archive = Fs.join([given.work, "libapp-roc.a"])
-		kept = asked.host_only and File.exists!(archive)
-		if !kept {
+		wasm = Fs.join([given.work, "app.wasm"])
+		if !(asked.host_only and File.exists!(wasm)) {
 			Native.app!({ rocx: given.rocx, roc: given.roc, dir: asked.dir, client, stories: asked.stories, styled: given.styled })?
-			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.archive!({ roc: given.roc, target: Arm64Musl, opt: asked.opt, client, archive, quietly: Bool.False }))?
+			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.module!({ rocx: given.rocx, roc: given.roc, opt: asked.opt, client, out: wasm }))?
 		}
-		builds = Android.host!(kit, bin, "rocx-android", rust)?
-		library = Fs.join([given.work, "libapp.so"])
-		Android.link!(kit, bin, { host: Fs.join([builds, "librocx_android.a"]), archive, work: given.work, out: library })?
+		host = Android.host!(kit, bin, rust)?
 		shell = Android.shell!(kit)?
 		kotlin = Android.kotlin!(kit)?
 		verifier = Android.verifier!(kit, rust)?
@@ -596,13 +575,15 @@ Android := [].{
 		assets = Fs.join([given.work, "assets"])
 		Fs.delete_all!(assets)
 		styles = Native.styles!({ rocx: given.rocx, client, into: assets, styled: given.styled })?
-		trusts = Native.trust!(asked.trust, assets)?
-		Android.package!(kit, { named: given.named, dev: Bool.False, work: given.work, library: { from: library, name: "libapp.so" }, dexes, assets: if (styles != None or trusts) Some(assets) else None, out: given.out })?
+		_ = Native.trust!(asked.trust, assets)?
+		Fs.make_dirs!(Fs.join([assets, "rocx"]))
+		Native.copy!(wasm, Fs.join([assets, "rocx", "app.wasm"]))?
+		Android.package!(kit, { named: given.named, dev: Bool.False, work: given.work, host, dexes, assets: Some(assets), out: given.out })?
 		match styles {
 			Compiled(lines) => Native.ignored!(given.styled, lines)
 			None => {}
 		}
-		Android.mounted!(asked, given, client, kept)
+		Android.mounted!(given, wasm)
 		Ok({ sha1: Android.sha1!(kit) })
 	}
 
@@ -636,24 +617,20 @@ Android := [].{
 		Ok(Android.dexes_in!(made.dir))
 	}
 
-	## The app mounted once on this Mac (native/mac), built as the APK's is, for what a phone ignores
-	## of it (tags, its `style`s' CSS). Said, never a failure: the APK is made. An Apple silicon Mac's
-	## alone.
-	mounted! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, styled : Bool }, Str, Bool => {}
-	mounted! = |asked, given, client, kept| {
+	## The app's module mounted once on this Mac (native/mac), for what a phone ignores of it (tags, its
+	## `style`s' CSS). Said, never a failure: the APK is made. An Apple silicon Mac's alone.
+	mounted! : { rocx : Str, roc : Str, work : Str, out : Str, named : Named, styled : Bool }, Str => {}
+	mounted! = |given, wasm| {
 		if Hosts.native_target!() != Ok(Arm64Mac) {
 			return {}
 		}
-		archive = Fs.join([given.work, "libapp-mac.a"])
 		native = Fs.join([given.rocx, "native"])
 		step = Term.begin!(given.styled, "what a phone ignores")
 		ran! = || {
-			if !(kept and File.exists!(archive)) {
-				Native.archive!({ roc: given.roc, target: Arm64Mac, opt: asked.opt, client, archive, quietly: Bool.True })?
-			}
-			_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "-p", "rocx-native-mac"]).cwd(native).env("ROCX_APP_ARCHIVE", archive), given.rocx, Bool.False), "cargo build (rocx-native-mac)")?
-			match Cmd.new(Fs.join([native, "target", "debug", "rocx-native-mac"])).args(["--origin", "http://127.0.0.1:9"]).merged!() {
-				Ok(mounted) => Ok(Text.lines(mounted.output).keep_if(|line| line.contains("[Warn]")).map(|line| Text.trim(line.replace_each("[Warn]", ""))))
+			_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", "rocx-native-mac"]).cwd(native), given.rocx, Bool.False), "cargo build (rocx-native-mac)")?
+			match Cmd.new(Fs.join([native, "target", "release", "rocx-native-mac"])).args(["--app", wasm, "--origin", "http://127.0.0.1:9"]).merged!() {
+				Ok(mounted) if mounted.code == 0 => Ok(Text.lines(mounted.output).keep_if(|line| line.contains("[Warn]")).map(|line| Text.trim(line.replace_each("[Warn]", ""))))
+				Ok(mounted) => Err(Failed(Text.trim_end(mounted.output)))
 				Err(CantStart(why)) => Err(Failed(why))
 			}
 		}
@@ -671,19 +648,18 @@ Android := [].{
 
 	# ---- For `rocx dev --android` ----
 
-	## The dev client (native/android-dev): no app in it, but the host as libhost.so, which loads each
-	## build of an app rocx dev serves, and Kotlin's library whole, for the app's halves it loads.
+	## The dev client: an app's APK with no app in it, which starts each build rocx dev serves, and Kotlin's library whole, for the app's halves it loads.
 	dev_client! : Str, Bool, Str => Try({}, [Failed(Str)])
 	dev_client! = |rocx, styled, out| {
 		kit = Android.kit!(rocx, styled)?
 		bin = Android.ndk!(rocx)?
 		rust = Native.rust!(rocx, Android.triple)?
-		builds = Android.host!(kit, bin, "rocx-android-dev", rust)?
+		host = Android.host!(kit, bin, rust)?
 		shell = Android.shell!(kit)?
 		kotlin = Android.kotlin!(kit)?
 		verifier = Android.verifier!(kit, rust)?
 		client = { id: "dev.rocx.devclient", label: "rocx dev", origin: "", handoff: "/auth/app", google: "" }
-		Android.package!(kit, { named: client, dev: Bool.True, work: Fs.dirname(out), library: { from: Fs.join([builds, "libhost.so"]), name: "libhost.so" }, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, out })
+		Android.package!(kit, { named: client, dev: Bool.True, work: Fs.dirname(out), host, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, out })
 	}
 
 	## The app's phone halves for the dev client (D-141): its Kotlin and their list

@@ -1,4 +1,4 @@
-## What the phones' builds share (Android.roc, Ios.roc; D-265): the app's Roc as an archive, Rust for a
+## What the phones' builds share (Android.roc, Ios.roc; D-265): the app's Roc as a WebAssembly module (D-267), Rust for a
 ## phone's target, the stylesheet compiled for the phone (D-156), the certificate authorities an app
 ## trusts (`--trust`, D-165), and text put in a manifest. They build with `native/` (rocx-native and
 ## its shells), which a clone of the repository has and an installed version doesn't yet.
@@ -57,11 +57,12 @@ Native := [].{
 		if (File.exists!(Fs.join([asked.client, "main.roc"]))) Ok({}) else Err(Failed("the app has no pages (routes/+page.rocx): there is nothing for a phone to show"))
 	}
 
-	## `client`'s program built for `target` at `--opt=<opt>`, its reports at their .rocx lines;
-	## warnings alone are shown, unless `quietly` (a second build of the same program).
-	archive! : { roc : Str, target : Hosts.Target, opt : Str, client : Str, archive : Str, quietly : Bool } => Try({}, [Failed(Str)])
-	archive! = |asked| {
-		command = Cmd.new(asked.roc).args(["build", "--target=${Hosts.target_name(asked.target)}", "--opt=${asked.opt}", "--output=${asked.archive}", Fs.join([asked.client, "main.roc"])]).env("NO_COLOR", "1")
+	## `client`'s program built for a phone at `out` (D-267), at `--opt=<opt>`: a WebAssembly module of
+	## the app's Roc alone. Its reports at their .rocx lines; warnings alone are shown.
+	module! : { rocx : Str, roc : Str, opt : Str, client : Str, out : Str } => Try({}, [Failed(Str)])
+	module! = |asked| {
+		base = Hosts.phone_platform!(asked.rocx, Hosts.zig!(asked.rocx))?
+		command = Cmd.new(asked.roc).args(["build"].concat(Hosts.phone_args!({ rocx: asked.rocx, base, main: Fs.join([asked.client, "main.roc"]), opt: asked.opt, out: asked.out }))).env("NO_COLOR", "1")
 		ran = match command.output!() {
 			Ok(done) => done
 			Err(CantStart(why)) => return Err(Failed("the app's Roc: ${why}"))
@@ -71,7 +72,7 @@ Native := [].{
 		if ran.code != 0 and ran.code != 2 {
 			return Err(Failed("${Text.trim_end(said)}\nthe app's Roc didn't build"))
 		}
-		if ran.code == 2 and !asked.quietly {
+		if ran.code == 2 {
 			Term.note!(Text.trim_end(said))
 		}
 		Ok({})
@@ -135,7 +136,7 @@ Native := [].{
 			asked.styled,
 			"stylesheet",
 			|| {
-				_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", "rocx-native", "--features", "dynamic", "--bin", "rocx-css"]).cwd(native), asked.rocx, Bool.False), "cargo build (rocx-css)")?
+				_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", "rocx-native", "--bin", "rocx-css"]).cwd(native), asked.rocx, Bool.False), "cargo build (rocx-css)")?
 				into = Fs.join([asked.into, "rocx"])
 				Fs.make_dirs!(into)
 				var $said = []

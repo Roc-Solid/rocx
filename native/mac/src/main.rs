@@ -3,7 +3,7 @@
 //! after each step, so a test (or a person) can see what a phone would show.
 //!
 //! ```sh
-//! rocx-native-mac --origin http://127.0.0.1:8095 show wait:1500 show tap:Tap show type:hello tap:Send wait:1500 show
+//! rocx-native-mac --app app.wasm --origin http://127.0.0.1:8095 show wait:1500 show tap:Tap show type:hello tap:Send wait:1500 show
 //! ```
 //!
 //! Steps: `show` (the screen, as an outline), `ops` (print each batch of ops as it is applied, from
@@ -30,7 +30,8 @@
 //! the second waits up to a minute for a script to write it), `google-cancel` (the person closed
 //! it), `google-fail:<why>` (it couldn't sign in).
 //!
-//! Options: `--origin <url>`, `--path <start path>`, `--files <dir>` (where the cookie jar is kept,
+//! Options: `--app <app.wasm>` (the app, as `rocx build --android` leaves it in the app's `build/apk/`),
+//! `--origin <url>`, `--path <start path>`, `--files <dir>` (where the cookie jar is kept,
 //! as an app's files dir), `--handoff <path>` and `--back <uri>` (the server's handoff path and the
 //! URI the tab sends the app back by: a phone's manifest's, D-144), `--google <path>` (the app's
 //! sign-in with Google, which the phone signs in at with Google's own sheet, D-150: the shell's),
@@ -229,6 +230,11 @@ fn main() {
         origin = args.get(at + 1).cloned().unwrap_or(origin);
         args.drain(at..(at + 2).min(args.len()));
     }
+    let mut app = String::new();
+    if let Some(at) = args.iter().position(|arg| arg == "--app") {
+        app = args.get(at + 1).cloned().unwrap_or_default();
+        args.drain(at..(at + 2).min(args.len()));
+    }
     let mut path = "/".to_string();
     if let Some(at) = args.iter().position(|arg| arg == "--path") {
         path = args.get(at + 1).cloned().unwrap_or(path);
@@ -278,7 +284,13 @@ fn main() {
     }
     let (sender, woken) = channel();
     let started = Instant::now();
-    core::start(Box::new(Mac { wake: Mutex::new(sender) }), &origin, &path);
+    let module = || std::fs::read(&app).map_err(|why| format!("--app {app}: {why}"));
+    if let Err(why) =
+        core::start(Box::new(Mac { wake: Mutex::new(sender) }), module, &origin, &path)
+    {
+        eprintln!("{why}");
+        std::process::exit(1);
+    }
     println!("mounted in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
     let more =
         interactive.then(|| std::io::stdin().lines().map_while(Result::ok)).into_iter().flatten();

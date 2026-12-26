@@ -1,0 +1,27 @@
+[package]
+name = "rocx-module"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "What an app's Roc is linked with for a phone (D-267): Roc's memory in the app's own wasm, and each hosted function passed on to the phone's native engine"
+
+[lib]
+path = "src/lib.rs"
+# A static library `zig wasm-ld -r` makes the relocatable object Roc links the app with, as web/host's
+# is (rocx-cli/Hosts.roc's `phone_platform!`).
+crate-type = ["staticlib"]
+
+[dependencies]
+rocx-memory = { path = "../../web/memory" }
+
+[build-dependencies]
+rocx-bridge = { path = "../bridge" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# Its own workspace: wasm32 alone, where native/'s is the phones'.
+[workspace]

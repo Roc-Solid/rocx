@@ -3,7 +3,7 @@
      app id: its android/app.properties' `id`, D-150), @LABEL@ (its name on the launcher) and
      @ORIGIN@ (its server). No JavaScript, no
      WebView: one activity, whose views the Kotlin applier makes from the native host's ops. The
-     dev client (rocx dev's) is the same shell with libhost.so for libapp.so. -->
+     dev client (rocx dev's) is the same shell with no app in it (`rocx.dev`). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="@PACKAGE@"
     android:versionCode="1"

@@ -6,14 +6,11 @@ publish = false
 description = "The native host's Android half: JNI for the Kotlin applier, the main looper's wakeups, logcat"
 
 [lib]
-# rocx build --android links it with the app's Roc (an archive) into the app's libapp.so.
-# As an rlib, it is native/android-dev's too: the dev client's libhost.so.
-crate-type = ["staticlib", "rlib"]
+# librocx.so: every app's and the dev client's. The app itself is a WebAssembly module in the APK
+# (assets/rocx/app.wasm), or served by rocx dev (D-267).
+name = "rocx"
+crate-type = ["cdylib"]
 path = "src/lib.rs"
-
-[features]
-# The dev client's: the app's Roc loaded at run time from a library rocx dev serves (`Rocx.reload`).
-dev = ["rocx-native/dynamic"]
 
 [dependencies]
 rocx-native = { path = "../core" }

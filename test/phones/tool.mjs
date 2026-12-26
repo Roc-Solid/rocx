@@ -9,7 +9,7 @@ import { basename, dirname, join } from "node:path";
 const name = basename(process.argv[1]);
 const args = process.argv.slice(2);
 const stand = process.env.PHONES_STAND;
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(ROCX_APP_ARCHIVE|SDKROOT|IPHONEOS_|CC_|AR_|CARGO_TARGET_)/.test(key)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(SDKROOT|IPHONEOS_|CC_|AR_|CARGO_TARGET_)/.test(key)));
 const after = (flag) => args[args.indexOf(flag) + 1];
 const put = (path, text) => {
 	mkdirSync(dirname(path), { recursive: true });
@@ -45,8 +45,7 @@ else if (name === "cargo") {
 	const target = args.includes("--target") ? after("--target") : "";
 	const dir = join(process.cwd(), "target", target, args.includes("--release") ? "release" : "debug");
 	const crate = after("-p");
-	if (crate === "rocx-android") put(join(dir, "librocx_android.a"), "host");
-	else if (crate === "rocx-android-dev") put(join(dir, "libhost.so"), "dev host");
+	if (crate === "rocx-android") put(join(dir, "librocx.so"), "host");
 	else if (crate === "rocx-ios") script(join(dir, "rocx-ios"), "echo ios");
 	else if (crate === "rocx-native-mac") script(join(dir, "rocx-native-mac"), `echo '[Info] mounted'; echo '[Warn] <canvas>: not on the phones yet: ignored'`);
 	else if (crate === "rocx-native") script(join(dir, "rocx-css"), `echo compiled > "$2"; echo 'routes/+page.rocx: float: ignored'`);

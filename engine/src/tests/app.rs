@@ -8,8 +8,8 @@
 //! value only the stand-in reads (a signal's, a memo's, a row's item). Its references are Roc's: the
 //! engine retains and releases them as it does an app's, and the capture goes when the last does.
 //!
-//! The app's two entry points (`mount`, `run`) are given to the engine as the phones' dev client
-//! gives a loaded app's (`roc::set_entries`, the `dynamic` feature).
+//! The app's two entry points (`mount`, `run`) are given to the engine at run time
+//! (`roc::set_entries`, the `dynamic` feature).
 
 use crate::abi::{self, RocErasedCallable as Callable, RocHost, RocList, RocStr, RocStrRelease};
 use crate::hosted;

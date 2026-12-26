@@ -10,28 +10,32 @@ import android.view.View
 import android.view.ViewTreeObserver
 
 /**
- * The native host (libapp.so: the app's Roc, native/core and native/android), as Kotlin sees it.
- * `start` and `event` go to it, on the main thread; it calls `apply` once a flush, with the
- * flush's ops, which the activity's applier walks.
+ * The native host (librocx.so: native/core and native/android), as Kotlin sees it. `start` and
+ * `event` go to it, on the main thread; it calls `apply` once a flush, with the flush's ops, which
+ * the activity's applier walks. The app's Roc is a WebAssembly module it is given (D-267).
  */
 object Rocx {
-    /**
-     * Whether this is the dev client (`rocx dev --android`): its library is libhost.so, and the app's
-     * Roc comes later, a library loaded at run time (`reload`). An app's APK has libapp.so.
-     */
-    val dev: Boolean = try {
-        System.loadLibrary("app")
-        false
-    } catch (_: UnsatisfiedLinkError) {
-        System.loadLibrary("host")
-        true
+    init {
+        System.loadLibrary("rocx")
     }
 
-    /** An app's: starts the app linked into libapp.so. */
-    @JvmStatic external fun start(origin: String, path: String)
+    /**
+     * Whether this is the dev client (`rocx dev --android`, the manifest's `rocx.dev`): the app comes
+     * from the dev server (`reload`), where an app's APK has it (`assets/rocx/app.wasm`).
+     */
+    @Volatile var dev: Boolean = false
 
-    /** The dev client's: loads a build's library in place of the last; "" once it runs, else why not. */
-    @JvmStatic external fun reload(library: String, origin: String, path: String): String
+    /**
+     * An app's: starts `module` (its wasm), or, when it runs already (the activity made again), sends
+     * its screen again, `module` unread. "" once it runs, else why not.
+     */
+    @JvmStatic external fun start(module: ByteArray?, origin: String, path: String): String
+
+    /** Whether the app runs: a start now needs no module. */
+    @JvmStatic external fun started(): Boolean
+
+    /** The dev client's: starts a build in place of the last; "" once it runs, else why not. */
+    @JvmStatic external fun reload(module: ByteArray, origin: String, path: String): String
 
     /** The dev client's: the platform it runs apps for, and its Roc compiler. */
     @JvmStatic external fun fingerprint(): String

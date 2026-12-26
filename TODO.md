@@ -561,15 +561,16 @@ and what is parked, with why.
   app's Connect menu runs off the screen's edge: the browser at the same width keeps it on screen)
   and one that opens with its item in an inverted box (the same app's header's More menu: a bottom
   above its top).
+- **Updates over the air (D-267):** the app's Roc is a module that could be replaced; how it is found,
+  signed, checked against the installed host and undone waits for the maintainer's choice.
 - **Try `rocx build --ios` and `rocx run` of a bundle with Xcode (D-265):** checked with stand-ins
   alone, on a machine without it. Android's were tried on an emulator, not yet on a phone on USB.
 - **`rocx build --android` and `--ios` need a clone (D-265):** an installed version has no `native/`.
-  A release would carry the hosts prebuilt (`librocx_android.a`, the shell's dexes, `rocx-css`; iOS's
+  A release would carry the hosts prebuilt (`librocx.so`, `native/module`'s object, the shell's dexes, `rocx-css`; iOS's
   shell as a library cargo needn't link).
 - **iOS (D-158, an experiment like Android's):** the shell (`native/ios`, Rust and objc2) runs on the
   simulator, with taps through its own hit test, not real touches yet (HTTPS since D-165). Not
-  built: a device build (signing, and the fork's own iOS targets in place of the relabelled
-  `arm64mac` objects), `rocx dev --ios`, video, the file picker,
+  built: a device build (signing; the app's Roc needs no iOS target of the fork since D-267), `rocx dev --ios`, video, the file picker,
   date fields, element and page halves, `Browser.call!` halves but `clipboard.write` (and
   `Browser.ask!`'s but packages/device's, D-159), SVG's gradients, CSS `filter`, sticky, `on:scroll`,
   double-click, `:active`, sign-in through a browser tab, the focused field scrolled into view above
@@ -707,6 +708,12 @@ and what is parked, with why.
   `just next-decision` read headers only.
 
 ## Parked
+
+- **`_setjmp` in `engine/src/guard.c`** in place of `setjmp`, which saves the signal mask with a system
+  call each time a guard is set: rows were made 24% faster on a Mac with it, when the phones still used
+  the guard (`spike/ota-wasm`). The server's render and calls are what use it now. They may need the
+  mask: the server's preemption jumps to the guard from a signal's handler. Look at that first, and
+  measure a render.
 
 - **packages/charts:** a line chart's ticks along the bottom fall on round numbers of its `x` (days
   since 1970 in steps of 1, 2, 5, 10 or 20; hours in fives), not each Monday or the first of a

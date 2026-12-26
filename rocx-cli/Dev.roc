@@ -963,23 +963,25 @@ Dev := [].{
 
 	# ---- A phone (D-063's dev mode) ----
 
-	## `rocx dev --android`'s: where the app's library is built (`work`, <app>/build/android) and
+	## `rocx dev --android`'s: where the app's module is built (`work`, <app>/build/android) and
 	## served from (`served`, one more `--static` directory: `/rocx/android/latest.json` names the
-	## latest build, `/rocx/android/app-<build>.so` is its library), the NDK's clang, adb, and the
+	## latest build, `/rocx/android/app-<build>.wasm` is its module), the platform it is built on
+	## (`Hosts.phone_platform!`), adb, and the
 	## platform a build is for (`fingerprint`), which the dev client checks against its own.
-	Phone : { work : Str, served : Str, clang : Str, adb : Str, fingerprint : Str, rocx : Str }
+	Phone : { work : Str, served : Str, base : Str, adb : Str, fingerprint : Str, rocx : Str }
 
-	## What `--android` needs: the Android SDK (`Android.sdk!`) for adb, and the NDK (`Android.ndk!`).
+	## What `--android` needs: the Android SDK (`Android.sdk!`) for adb, and the NDK (`Android.ndk!`)
+	## for the dev client's host.
 	phone! : Str, Str, Tools => Try(Phone, [Failed(Str)])
 	phone! = |dir, rocx, tools| {
-		bin = match Android.ndk!(rocx) {
-			Ok(found) => found
+		match Android.ndk!(rocx) {
+			Ok(_) => {}
 			Err(Failed(why)) => return Err(Failed("rocx dev --android: ${why}"))
 		}
+		base = Hosts.phone_platform!(rocx, tools.zig)?
 		work = Fs.join([dir, "build", "android"])
 		served = Fs.join([work, "static"])
 		Fs.make_dirs!(Fs.join([served, "rocx", "android"]))
-		Fs.make_dirs!(Fs.join([work, "stub"]))
 		version =
 			match Cmd.new(tools.roc).args(["version"]).output!() {
 				Ok(ran) => Text.trim(ran.stdout)
@@ -987,7 +989,7 @@ Dev := [].{
 			}
 		platform_dir = Fs.join([rocx, "web", "platform"])
 		hashed = Dev.fnv([Fs.read_or_empty!(Fs.join([platform_dir, "main.roc"])), Fs.read_or_empty!(Fs.join([platform_dir, "Host.roc"])), version])
-		Ok({ work, served, clang: Android.clang(bin), adb: Fs.join([Android.sdk!(), "platform-tools", "adb"]), fingerprint: "${hashed} ${version}", rocx })
+		Ok({ work, served, base, adb: Fs.join([Android.sdk!(), "platform-tools", "adb"]), fingerprint: "${hashed} ${version}", rocx })
 	}
 
 	## Milliseconds since the epoch: a build's name, unique across runs of rocx dev, and when it was
@@ -1005,27 +1007,17 @@ Dev := [].{
 		Text.in_base(Str.join_with(inputs, "\u(0)").to_utf8().fold(start, |h, b| h.bitwise_xor(b.to_u64()).times_wrap(prime)), 16)
 	}
 
-	## The app's Roc for the phone, from the browser's copy (`client_main`): the dev backend's arm64
-	## archive (Roc has no Android target; its static Linux objects link as Android's), linked by the
-	## NDK's clang into a library that needs libhost.so (a stub here: the dev client's is the real
-	## one, already loaded), then named the next build (`latest.next.json`), which is announced once
-	## the server built with it has started (`phone_publish!`): the phone's first reads find it up.
-	## Older libraries go, but the one before.
+	## The app's Roc for the phone, from the browser's copy (`client_main`): a WebAssembly module
+	## (D-267) by Roc's dev backend, then named the next build (`latest.next.json`), which is announced
+	## once the server built with it has started (`phone_publish!`): the phone's first reads find it up.
+	## Older modules go, but the one before.
 	phone_build! : Phone, Str, Tools => Try({}, [Failed(Str)])
 	phone_build! = |phone, client_main, tools| {
-		archive = Fs.join([phone.work, "app.a"])
-		Dev.roc_build!(tools, ["--target=${Hosts.target_name(Arm64Musl)}", "--opt=dev", "--output=${archive}", client_main], "the phone's build")?
-		stub = Fs.join([phone.work, "stub", "libhost.so"])
-		if !File.exists!(stub) {
-			source = Fs.join([phone.work, "stub", "stub.c"])
-			_ = Fs.write!(source, "/* libhost.so's name, for the app's library to need: the dev client has the real one. */\n")
-			Dev.quiet!(Cmd.new(phone.clang).args(["-shared", "-o", stub, "-Wl,-soname,libhost.so", source]), "the phone's stub libhost.so")?
-		}
 		build = Dev.epoch_ms!().to_str()
-		file = "app-${build}.so"
+		file = "app-${build}.wasm"
 		dir = Fs.join([phone.served, "rocx", "android"])
-		before = Fs.entries!(dir).keep_if(|name| name.starts_with("app-") and name.ends_with(".so"))
-		Dev.quiet!(Cmd.new(phone.clang).args(["-shared", "-o", Fs.join([dir, file]), "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive", "-L", Fs.dirname(stub), "-lhost", "-Wl,-z,max-page-size=16384"]), "the phone's library")?
+		before = Fs.entries!(dir).keep_if(|name| name.starts_with("app-") and !name.ends_with(".json"))
+		Dev.roc_build!(tools, Hosts.phone_args!({ rocx: phone.rocx, base: phone.base, main: client_main, opt: "dev", out: Fs.join([dir, file]) }), "the phone's build")?
 		halves = Dev.phone_halves!(phone)
 		Dev.phone_latest!(phone, "latest.next.json", build, file, "", halves)
 		last = before.last() ?? ""
@@ -1073,7 +1065,7 @@ Dev := [].{
 	}
 
 	## Names a build for the dev client (`/rocx/android/latest.json`, or `latest.next.json` until it
-	## is announced): its library, or why there is none (`error`, shown on the phone's red screen), and
+	## is announced): its module, or why there is none (`error`, shown on the phone's red screen), and
 	## the app's phone halves (`halves`, a dex; "" for none).
 	phone_latest! : Phone, Str, Str, Str, Str, Str => {}
 	phone_latest! = |phone, name, build, file, error, halves| {
@@ -1278,8 +1270,8 @@ Dev := [].{
 	phone_client! = |phone, apk| {
 		made = File.modified!(apk)
 		native = Fs.join([phone.rocx, "native"])
-		sources = ["core/src", "android/src", "android/app", "android-dev/src"].map(|dir| Fs.join([native, dir]))
-		files = ["Cargo.toml", "Cargo.lock", "core/build.rs", "core/Cargo.toml", "android/Cargo.toml", "android-dev/Cargo.toml", "android-dev/build.rs"].map(|file| Fs.join([native, file])).concat([Fs.join([phone.rocx, "rocx-cli", "Android.roc"]), Fs.join([phone.rocx, "web", "platform", "main.roc"]), Fs.join([phone.rocx, "web", "platform", "Host.roc"])])
+		sources = ["core/src", "android/src", "android/app", "bridge/src"].map(|dir| Fs.join([native, dir]))
+		files = ["Cargo.toml", "Cargo.lock", "core/build.rs", "core/Cargo.toml", "android/Cargo.toml", "android/build.rs", "bridge/Cargo.toml"].map(|file| Fs.join([native, file])).concat([Fs.join([phone.rocx, "rocx-cli", "Android.roc"]), Fs.join([phone.rocx, "web", "platform", "main.roc"]), Fs.join([phone.rocx, "web", "platform", "Host.roc"])])
 		# The platform the client was built for (its fingerprint), as this rocx dev noted it when it
 		# built the client: another compiler or header means another client.
 		noted = Fs.join([Fs.dirname(apk), "rocx-dev.fingerprint"])

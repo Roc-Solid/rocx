@@ -43,9 +43,10 @@ fn failed(why: String) -> Abort {
 
 /// A box given to the engine to keep: noted in the running call's frame (rocx-memory's `hand`), so
 /// a call that ends early frees nothing the engine still holds. On the server, what a run made is
-/// the page's until it is written (`roc::Hooks::run`): nothing to note.
+/// the page's until it is written (`roc::Hooks::run`): nothing to note. In a machine the app's half
+/// notes it in its own memory (native/bridge, which finds this name in a function's body).
 fn handed(boxed: Callable) -> Callable {
-    #[cfg(not(feature = "server"))]
+    #[cfg(not(any(feature = "server", feature = "machine")))]
     rocx_memory::hand(boxed as usize);
     boxed
 }
@@ -331,6 +332,16 @@ fn event_text() -> String {
     if serving() { String::new() } else { engine::event_value() }
 }
 
+/// A drag's items: each its type and its value.
+pub fn drag_items() -> Vec<(Vec<String>, Vec<u64>)> {
+    engine::event_records(&event_text(), &["type", "value"], &[])
+}
+
+/// The files given: each its name, its type and its URL, and its size.
+pub fn files_given() -> Vec<(Vec<String>, Vec<u64>)> {
+    engine::event_records(&event_text(), &["name", "type", "url"], &["size"])
+}
+
 /// The first `N` integers of the event's value (`engine::event_numbers`).
 fn event_numbers<T: core::str::FromStr + Default + Copy, const N: usize>() -> [T; N] {
     let numbers = engine::event_numbers::<T>(&event_text(), N);
@@ -388,7 +399,7 @@ pub extern "C" fn roc_event_turn() -> Turn {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_event_drag_items() -> RocList<DragItem> {
     let _host = roc::entered();
-    let items: Vec<DragItem> = engine::event_records(&event_text(), &["type", "value"], &[])
+    let items: Vec<DragItem> = drag_items()
         .iter()
         .map(|(texts, _)| DragItem { r#type: given(&texts[0]), value: given(&texts[1]) })
         .collect();
@@ -399,16 +410,15 @@ pub extern "C" fn roc_event_drag_items() -> RocList<DragItem> {
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_event_files() -> RocList<FileGiven> {
     let _host = roc::entered();
-    let files: Vec<FileGiven> =
-        engine::event_records(&event_text(), &["name", "type", "url"], &["size"])
-            .iter()
-            .map(|(texts, whole)| FileGiven {
-                size: whole[0],
-                name: given(&texts[0]),
-                r#type: given(&texts[1]),
-                url: given(&texts[2]),
-            })
-            .collect();
+    let files: Vec<FileGiven> = files_given()
+        .iter()
+        .map(|(texts, whole)| FileGiven {
+            size: whole[0],
+            name: given(&texts[0]),
+            r#type: given(&texts[1]),
+            url: given(&texts[2]),
+        })
+        .collect();
     roc_list(&files)
 }
 

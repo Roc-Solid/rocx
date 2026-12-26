@@ -23,8 +23,8 @@
 //                     start.js and engine.js; the apps' wasm built with its rocx and host), and
 //                     `--web-flag <js>` run before each document
 //   web-engine-gecko  the same in Gecko (Zen or Firefox, headless)
-//   engine            rocx-engine through the phones' runner (native/mac, linked with each app's Roc
-//                     for this machine: arm64mac, or arm64musl on Linux): the phone's engine,
+//   engine            rocx-engine through the phones' runner (native/mac), which runs each app's
+//                     wasm as a phone does (D-267): the phone's engine,
 //                     rendering without drawing (`dom`, `fire:`, `--stdin`)
 // By default: recorded, web-engine and web-engine-gecko (as ROCX_ENGINES says, both unless it names
 // one; Gecko where there is one, and in CI always), and engine where cargo is.
@@ -44,11 +44,11 @@
 // Needs the toolchain (`just setup`: Roc, cargo) and the browsers (web/test/browser.mjs finds them). Ports
 // 8740-8749 (ROCX_MEASURE_PORTS moves them).
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, browserProgram, buildWebHost, nativeTarget, renderBuildFlags, renderPlatform } from "../../test/repo.mjs";
+import { roc as findRoc, browserProgram, buildWebHost, phoneBuildFlags, renderBuildFlags, renderPlatform } from "../../test/repo.mjs";
 import { engines, launch, launchGecko, findChrome, findGecko } from "../../web/test/browser.mjs";
 import { PAGES, describe } from "./pages.mjs";
 import { diff, lines, normalize, select } from "./normalize.mjs";
@@ -72,9 +72,8 @@ const option = (name, fallback = null) => {
 	return arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : argv[at + 1];
 };
 const flag = (name) => argv.includes(`--${name}`);
-// The phones' runner links the app's Roc built for this machine, as an archive: web/platform has
-// one for arm64 (macOS's, and Linux's, which is Android's).
-const canRunEngine = ["arm64mac", "arm64musl"].includes(nativeTarget()) && spawnSync("cargo", ["--version"]).status === 0;
+// The phones' runner is Rust alone, for any machine with cargo.
+const canRunEngine = spawnSync("cargo", ["--version"]).status === 0;
 /** By default: the reference, the browser engines `ROCX_ENGINES` names (both unless it says one;
  * Gecko where there is one, and in CI always), and the phone's engine where cargo is. */
 const defaultTargets = () => {
@@ -105,8 +104,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---- Building ----
 
-/** What a page runs, built: `{ wasm, server?, archive?, runner? }` (the browser's wasm, the page's
- * server half, the phones' runner linked with the app). `tree`: whose rocx, host and web/ build the
+/** What a page runs, built: `{ wasm, server?, phone? }` (the browser's wasm, the page's
+ * server half, a phone's wasm of the app). `tree`: whose rocx, host and web/ build the
  * browser's half; the server half is always this tree's (`serverHalf`). */
 function build(page, { tree = root, native = false, tag = "" } = {}) {
 	const dir = join(out, `${page.name}${tag}`);
@@ -127,11 +126,8 @@ function build(page, { tree = root, native = false, tag = "" } = {}) {
 		if (page.mode === "hydrate") built.server = serverHalf(join(root, page.app), join(dir, "server.wasm"));
 	}
 	if (native) {
-		built.archive = join(dir, "app-native.a");
-		run(roc, ["build", `--target=${nativeTarget()}`, "--opt=dev", `--output=${built.archive}`, built.client], { cwd: tree });
-		run("cargo", ["build", "-q", "-p", "rocx-native-mac"], { cwd: join(tree, "native"), env: { ...process.env, ROCX_APP_ARCHIVE: built.archive } });
-		built.runner = join(dir, "rocx-native-mac");
-		copyFileSync(join(tree, "native", "target", "debug", "rocx-native-mac"), built.runner);
+		built.phone = join(dir, "phone.wasm");
+		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.phone}`, built.client, ...phoneBuildFlags()]);
 	}
 	return built;
 }
@@ -379,7 +375,9 @@ function engineTarget() {
 	return {
 		name: "engine",
 		available: () => canRunEngine,
-		async start() {},
+		async start() {
+			if (!flag("no-build")) run("cargo", ["build", "-q", "-p", "rocx-native-mac"], { cwd: join(root, "native") });
+		},
 		async stop() {},
 		build: (page) => build(page, { native: true }),
 		async open(page, built) {
@@ -400,7 +398,7 @@ function engineTarget() {
 				server = await listen(PORT, dir, appAnswers());
 			}
 			const log = [];
-			const child = spawn(built.runner, ["--origin", server.url, "--path", "/", "--stdin"], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+			const child = spawn(join(root, "native", "target", "debug", "rocx-native-mac"), ["--app", built.phone, "--origin", server.url, "--path", "/", "--stdin"], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
 			child.stderr.on("data", (chunk) => log.push(String(chunk)));
 			const reader = createInterface({ input: child.stdout });
 			const queue = [];

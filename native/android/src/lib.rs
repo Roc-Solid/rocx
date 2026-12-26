@@ -1,7 +1,8 @@
-//! The native host's Android half (D-063's spike): the app's library (`libapp.so`, the app's Roc
-//! linked with native/core and this) as the Kotlin side (native/android/app) sees it.
+//! The native host's Android half (D-063's spike): `librocx.so`, native/core and this, as the Kotlin
+//! side (native/android/app) sees it. It is one library for every app and for the dev client: an
+//! app's Roc is a WebAssembly module Kotlin hands it (D-267).
 //!
-//! - `Rocx.start(origin, path)` and `Rocx.send(id, name, value)` (Kotlin's `external fun`s) start
+//! - `Rocx.start(module, origin, path)` and `Rocx.send(id, name, value)` (Kotlin's `external fun`s) start
 //!   the engine and pass it the views' events, on the main thread.
 //! - Each flush's ops go to Kotlin's `Rocx.apply(ByteArray)`: one JNI call a batch, which the
 //!   Kotlin applier walks (React Native's "mount items", for the same reason: a JNI call a view
@@ -21,7 +22,7 @@
 
 use jni::JNIEnv;
 use jni::JavaVM;
-use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
+use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
 use jni::sys::{JNI_VERSION_1_6, jint, jlong};
 use rocx_native::{self as core, Level, Platform};
 use std::ffi::{CString, c_int, c_void};
@@ -522,7 +523,6 @@ impl Platform for Android {
         let line = CString::new(text.replace('\0', " ")).unwrap_or_default();
         // SAFETY: C: two NUL-terminated strings, read during the call.
         unsafe { __android_log_write(priority, tag.as_ptr(), line.as_ptr()) };
-        #[cfg(feature = "dev")]
         ship::line(level, text);
     }
 }
@@ -618,81 +618,66 @@ fn prepare(env: &mut JNIEnv, class: &JClass) {
     }
 }
 
-/// `Rocx.start(origin, path)`, on the main thread: the app linked into this library, started.
-#[cfg(not(feature = "dev"))]
+/// `Rocx.start(module, origin, path)`, on the main thread: the app's Roc (`module`, its wasm: the
+/// APK's `assets/rocx/app.wasm`) started; or, when it runs already (the activity made again), its
+/// screen sent again, `module` left unread. "" once it runs, else why not.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_start(
-    mut env: JNIEnv,
-    class: JClass,
-    origin: JString,
-    path: JString,
-) {
-    prepare(&mut env, &class);
-    let (origin, path) = (text(&mut env, &origin), text(&mut env, &path));
-    core::start(Box::new(Android), &origin, &path);
-}
-
-/// `Rocx.reload(library, origin, path)`, on the main thread (the dev client's): the app's Roc in a
-/// library rocx dev built (`libapp-<build>.so`, in the app's files), loaded, and started in place
-/// of the last build. "" once it runs, else why not (the library doesn't load, or isn't an app).
-/// The last build's library stays loaded: its code may still be referred to.
-#[cfg(feature = "dev")]
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_rocx_phone_Rocx_reload<'local>(
+pub extern "system" fn Java_dev_rocx_phone_Rocx_start<'local>(
     mut env: JNIEnv<'local>,
     class: JClass,
-    library: JString,
+    module: JByteArray,
     origin: JString,
     path: JString,
 ) -> JString<'local> {
     prepare(&mut env, &class);
-    let (library, origin, path) =
-        (text(&mut env, &library), text(&mut env, &origin), text(&mut env, &path));
-    ship::to(&origin);
-    let said = match load(&library) {
-        Ok((mount, run)) => {
-            core::roc::set_entries(mount, run);
-            core::restart(Box::new(Android), &origin, &path);
-            String::new()
-        }
-        Err(why) => why,
-    };
-    env.new_string(said).unwrap_or_default()
+    let (origin, path) = (text(&mut env, &origin), text(&mut env, &path));
+    let read = || bytes(&env, &module);
+    let ran = core::start(Box::new(Android), read, &origin, &path);
+    said(&env, ran)
 }
 
-/// A library's `roc_mount` and `roc_run`. Its hosted functions are this library's (it needs
-/// libhost.so, whose symbols the loader finds already loaded).
-#[cfg(feature = "dev")]
-fn load(library: &str) -> Result<(usize, usize), String> {
-    let path = CString::new(library).map_err(|_| "a library path with a NUL in it".to_string())?;
-    // SAFETY: C: a NUL-terminated path, of the app's library as the dev server built it (its
-    // initializers are its own Roc's and Rust's); it is never closed, so what it holds stays.
-    let handle = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-    if handle.is_null() {
-        // SAFETY: C: after a failed `dlopen`, `dlerror` gives a NUL-terminated message (not null),
-        // read at once, on this thread.
-        let why =
-            unsafe { std::ffi::CStr::from_ptr(libc::dlerror()) }.to_string_lossy().into_owned();
-        return Err(format!("the app's library didn't load: {why}"));
+/// `Rocx.reload(module, origin, path)`, on the main thread (the dev client's): the app's Roc as
+/// rocx dev built it, started in place of the last build. "" once it runs, else why not. From then
+/// on the log goes to the server it came from too.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_rocx_phone_Rocx_reload<'local>(
+    mut env: JNIEnv<'local>,
+    class: JClass,
+    module: JByteArray,
+    origin: JString,
+    path: JString,
+) -> JString<'local> {
+    prepare(&mut env, &class);
+    let (origin, path) = (text(&mut env, &origin), text(&mut env, &path));
+    ship::to(&origin);
+    let ran = bytes(&env, &module)
+        .and_then(|module| core::restart(Box::new(Android), &module, &origin, &path));
+    said(&env, ran)
+}
+
+/// `Rocx.started()`: whether an app runs in this process.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_rocx_phone_Rocx_started(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jni::sys::jboolean {
+    core::engine::started() as jni::sys::jboolean
+}
+
+fn bytes(env: &JNIEnv, given: &JByteArray) -> Result<Vec<u8>, String> {
+    if given.is_null() {
+        return Err("the APK has no app in it (assets/rocx/app.wasm)".into());
     }
-    let find = |name: &std::ffi::CStr| {
-        // SAFETY: C: the handle `dlopen` gave, and a NUL-terminated name.
-        let found = unsafe { libc::dlsym(handle, name.as_ptr()) };
-        if found.is_null() {
-            Err(format!(
-                "the app's library has no {}: is it an app on web/platform?",
-                name.to_string_lossy()
-            ))
-        } else {
-            Ok(found as usize)
-        }
-    };
-    Ok((find(c"roc_mount")?, find(c"roc_run")?))
+    env.convert_byte_array(given).map_err(|why| format!("the app's module can't be read: {why}"))
+}
+
+/// Why something didn't run, for Kotlin: "" when it did.
+fn said<'local>(env: &JNIEnv<'local>, ran: Result<(), String>) -> JString<'local> {
+    env.new_string(ran.err().unwrap_or_default()).unwrap_or_default()
 }
 
 /// `Rocx.log(level, text)`: a line of the Kotlin side's log (Android's priorities: 3 debug, 4
 /// info, 5 warn, 6 error), to logcat and, as the engine's, to the dev server.
-#[cfg(feature = "dev")]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_rocx_phone_Rocx_log(
     mut env: JNIEnv,
@@ -715,7 +700,6 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_log(
 /// lines kept as they come (the last 2,000 at most), a batch every 200 ms, kept for the next try
 /// while the server can't be reached (a restart between builds), dropped if it refuses them (a
 /// server from before the endpoint).
-#[cfg(feature = "dev")]
 mod ship {
     use rocx_native::Level;
     use std::io::{Read, Write};
@@ -728,7 +712,11 @@ mod ship {
     static STARTED: Once = Once::new();
     const KEPT: usize = 2000;
 
+    /// A line for the dev server; nothing in an app, which has none (`to` was never called).
     pub fn line(level: Level, text: &str) {
+        if !STARTED.is_completed() {
+            return;
+        }
         let mut lines = LINES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if lines.len() >= KEPT {
             lines.remove(0);
@@ -820,7 +808,6 @@ mod ship {
 
 /// `Rocx.fingerprint()`: the platform this dev client runs apps for (core/build.rs), and the Roc
 /// compiler, which a build's must match.
-#[cfg(feature = "dev")]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_rocx_phone_Rocx_fingerprint<'local>(
     env: JNIEnv<'local>,
@@ -872,7 +859,7 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_files(
 pub extern "system" fn Java_dev_rocx_phone_Rocx_trust(
     env: JNIEnv,
     _class: JClass,
-    pem: jni::objects::JByteArray,
+    pem: JByteArray,
 ) -> jni::sys::jboolean {
     let pem =
         if pem.is_null() { Vec::new() } else { env.convert_byte_array(&pem).unwrap_or_default() };
@@ -896,7 +883,7 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_sheet(
     mut env: JNIEnv,
     _class: JClass,
     name: JString,
-    table: jni::objects::JByteArray,
+    table: JByteArray,
 ) -> jni::sys::jboolean {
     let name = text(&mut env, &name);
     let table = if table.is_null() {
@@ -978,7 +965,7 @@ pub extern "system" fn Java_dev_rocx_phone_Rocx_fetch(
     method: JString,
     url: JString,
     headers: JString,
-    body: jni::objects::JByteArray,
+    body: JByteArray,
 ) {
     let (method, url, headers) =
         (text(&mut env, &method), text(&mut env, &url), text(&mut env, &headers));

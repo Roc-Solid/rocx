@@ -44,8 +44,12 @@ templates = []
 # renders taken out and put back: `engine::take`/`engine::put`), and logs to stderr before a platform
 # is given. Without it, no_std + alloc: one slot, for one thread (a browser's wasm).
 std = []
-# The app's Roc in a library of its own, loaded at run time (`roc::set_entries`): the dev client's
-# (`rocx dev --android`). Without it, the app is linked in (`roc_mount`, `roc_run`).
+# The app's Roc in a WebAssembly machine (D-267), a phone's: calls into it, its memory and its boxes'
+# references are the machine's (`roc::set_machine`, native/core's machine.rs). Without it, the app is
+# linked in (`roc_mount`, `roc_run`).
+machine = ["std"]
+# The engine's tests': a stand-in for the app's Roc, its two entries given at run time
+# (`roc::set_entries`).
 dynamic = ["std"]
 # The server's render (`server.rs`, D-158): the engine renders a page once to HTML, in
 # an engine of its own per render, its reads answered at once; Roc's memory, guard and calls are the

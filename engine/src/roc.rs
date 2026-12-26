@@ -19,6 +19,13 @@
 //! the server's Roc runs on many): the host hands them over once (`set_hooks`), and none of the
 //! symbols Roc links against is defined here.
 //!
+//! On a phone (the `machine` feature, D-267) the app's Roc is a WebAssembly module in an interpreter
+//! (native/core's `machine.rs`), handed over as a `Machine` (`set_machine`). Its memory is the
+//! module's own: a box is an address there, which the engine keeps and never follows, and its
+//! references are counted there. Nothing jumps: a hosted function that ends its call notes why
+//! (`ending`), returns nothing worth reading (`Answer`), and the machine unwinds the module, as it
+//! does a trap.
+//!
 //! # Safety
 //!
 //! The unsafe blocks here rest on three invariants, which their comments name:
@@ -37,11 +44,12 @@
 //!   body has returned, and so let go of what it held and of any borrow of the engine. The others
 //!   hold `entered()`'s guard, and always return.
 //! - **The app's entries.** Linked in, `roc_mount` and `roc_run` are the app's, as the glue
-//!   declares them. With `dynamic`, the two addresses `set_entries` was given are the loaded
-//!   library's `roc_mount` and `roc_run`, of the glue's signatures, and the library stays loaded
-//!   (the dev client's promise: native/android's `load`).
+//!   declares them. With `dynamic`, the two addresses `set_entries` was given are the
+//!   tests' stand-in's `roc_mount` and `roc_run`, of the glue's signatures.
 
-use crate::abi::{self, RocErasedCallable as Callable, RocHost, RocStr};
+#[cfg(not(feature = "machine"))]
+use crate::abi;
+use crate::abi::{RocErasedCallable as Callable, RocHost, RocStr};
 use crate::prelude::*;
 #[cfg(not(feature = "server"))]
 use core::cell::RefCell;
@@ -103,19 +111,19 @@ fn resize(user: *mut c_void, length: usize, alignment: usize) -> NonNull<c_void>
 }
 
 #[cfg(not(feature = "server"))]
-#[unsafe(no_mangle)]
+#[cfg_attr(not(feature = "machine"), unsafe(no_mangle))]
 pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> {
     allocate(length, alignment)
 }
 
 #[cfg(not(feature = "server"))]
-#[unsafe(no_mangle)]
+#[cfg_attr(not(feature = "machine"), unsafe(no_mangle))]
 pub extern "C" fn roc_dealloc(ptr: *mut c_void, alignment: usize) {
     deallocate(ptr, alignment)
 }
 
 #[cfg(not(feature = "server"))]
-#[unsafe(no_mangle)]
+#[cfg_attr(not(feature = "machine"), unsafe(no_mangle))]
 pub extern "C" fn roc_realloc(
     ptr: *mut c_void,
     length: usize,
@@ -125,13 +133,13 @@ pub extern "C" fn roc_realloc(
 }
 
 #[cfg(not(feature = "server"))]
-#[unsafe(no_mangle)]
+#[cfg_attr(not(feature = "machine"), unsafe(no_mangle))]
 pub extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
     crate::log(crate::Level::Debug, &format!("dbg: {}", text(bytes, len)));
 }
 
 #[cfg(not(feature = "server"))]
-#[unsafe(no_mangle)]
+#[cfg_attr(not(feature = "machine"), unsafe(no_mangle))]
 pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
     crate::log(crate::Level::Error, &format!("expect failed: {}", text(bytes, len)));
 }
@@ -139,7 +147,7 @@ pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
 /// A crash ends the call it happened in: it jumps back to the guard, as Roc's ABI asks (it never
 /// returns).
 #[cfg(not(feature = "server"))]
-#[unsafe(no_mangle)]
+#[cfg_attr(not(feature = "machine"), unsafe(no_mangle))]
 pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
     let message = text(bytes, len);
     abort(Abort::Crash(message))
@@ -250,9 +258,14 @@ fn in_read_only_data(text: &RocStr) -> bool {
 )]
 pub fn release(callable: Callable) {
     if !callable.is_null() {
+        #[cfg(feature = "machine")]
+        with_machine((), |machine| machine.release(callable));
         // SAFETY: Roc's ABI: each caller holds a reference to this box (one Roc gave it, or one it
         // took with `retain`), let go of here.
-        unsafe { abi::decref_erased_callable(callable, &host()) }
+        #[cfg(not(feature = "machine"))]
+        unsafe {
+            abi::decref_erased_callable(callable, &host())
+        }
     }
 }
 
@@ -262,8 +275,13 @@ pub fn release(callable: Callable) {
     reason = "a box from Roc, as every caller's is: an unsafe fn would only move the unsafe to each call"
 )]
 pub fn retain(callable: Callable) -> Callable {
+    #[cfg(feature = "machine")]
+    with_machine((), |machine| machine.retain(callable));
     // SAFETY: Roc's ABI: each caller holds a reference to this box, so it is live to count again.
-    unsafe { abi::incref_erased_callable(callable, 1) };
+    #[cfg(not(feature = "machine"))]
+    unsafe {
+        abi::incref_erased_callable(callable, 1)
+    };
     callable
 }
 
@@ -285,7 +303,7 @@ pub enum Abort {
     Crash(String),
 }
 
-#[cfg(not(feature = "server"))]
+#[cfg(not(any(feature = "server", feature = "machine")))]
 unsafe extern "C" {
     fn rocx_guarded(call: extern "C" fn(*mut c_void), data: *mut c_void) -> i32;
     fn rocx_guard_active() -> i32;
@@ -317,7 +335,7 @@ fn abort(why: Abort) -> ! {
 
 /// Ends the running call into Roc, with why: jumps back to its guard. `hosted` calls it, and
 /// `roc_crashed`: each holds nothing to drop, and no borrow of the engine.
-#[cfg(not(feature = "server"))]
+#[cfg(not(any(feature = "server", feature = "machine")))]
 fn abort(why: Abort) -> ! {
     // SAFETY: asks the guard (guard.c, or web/host's) only whether a call is guarded.
     if unsafe { rocx_guard_active() } == 0 {
@@ -336,6 +354,12 @@ fn abort(why: Abort) -> ! {
     unsafe { rocx_guard_escape() }
 }
 
+/// Outside a hosted function there is no call to end (a glue helper out of memory).
+#[cfg(feature = "machine")]
+fn abort(why: Abort) -> ! {
+    crate::die(&format!("rocx native: {why:?}, outside a call into Roc"))
+}
+
 /// A call into Roc that ended early: its frame, whose allocations wait until the engine has let go
 /// of everything the run handed it (its computations, signals, boxes), then are freed (`reclaim`).
 /// One never reclaimed (a crash) is a leak, never a use after free.
@@ -346,14 +370,22 @@ pub struct Unwound(#[cfg_attr(feature = "server", allow(dead_code))] u32);
 impl Unwound {
     pub fn reclaim(self) {
         // On the server what a failed run made is the page's, freed with it (`Hooks::run`).
-        #[cfg(not(feature = "server"))]
+        #[cfg(feature = "machine")]
+        with_machine((), |machine| machine.reclaim(self.0));
+        #[cfg(not(any(feature = "server", feature = "machine")))]
         memory::reclaim(self.0)
+    }
+
+    /// A call the machine unwound: its frame there.
+    #[cfg(feature = "machine")]
+    pub fn new(frame: u32) -> Self {
+        Unwound(frame)
     }
 }
 
 /// Runs `call`, which calls into Roc, guarded and in a frame of its own: its result, or why it
 /// ended and its frame.
-#[cfg(not(feature = "server"))]
+#[cfg(not(any(feature = "server", feature = "machine")))]
 fn guarded<F: FnOnce() -> R, R>(call: F) -> Result<R, (Abort, Unwound)> {
     struct Slot<F, R> {
         call: Option<F>,
@@ -386,12 +418,12 @@ fn guarded<F: FnOnce() -> R, R>(call: F) -> Result<R, (Abort, Unwound)> {
     Ok(slot.out.take().expect("a call that returned has its result"))
 }
 
-// The app's two entry points: linked in, or, with the `dynamic` feature, found in the app's library
-// when it is loaded (`set_entries`, the dev client's).
+// The app's two entry points: linked in (a browser's), or, with the `dynamic` feature, the engine's
+// tests' stand-in's (`set_entries`).
 #[cfg(feature = "dynamic")]
 static ENTRIES: std::sync::Mutex<Option<(usize, usize)>> = std::sync::Mutex::new(None);
 
-/// The app's `roc_mount` and `roc_run`, from the library just loaded.
+/// The stand-in's `roc_mount` and `roc_run`.
 #[cfg(feature = "dynamic")]
 pub fn set_entries(mount: usize, run: usize) {
     *ENTRIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((mount, run));
@@ -405,11 +437,11 @@ fn entries() -> (usize, usize) {
     }
 }
 
-#[cfg(not(feature = "server"))]
+#[cfg(not(any(feature = "server", feature = "machine")))]
 fn call_mount() -> RocStr {
     #[cfg(feature = "dynamic")]
     {
-        // SAFETY: The app's entries: the address is the loaded library's `roc_mount`, of this type.
+        // SAFETY: The app's entries: the address is the stand-in's `roc_mount`, of this type.
         let mount: extern "C" fn() -> RocStr = unsafe { core::mem::transmute(entries().0) };
         mount()
     }
@@ -420,11 +452,11 @@ fn call_mount() -> RocStr {
     }
 }
 
-#[cfg(not(feature = "server"))]
+#[cfg(not(any(feature = "server", feature = "machine")))]
 fn call_run(callable: Callable) -> RocStr {
     #[cfg(feature = "dynamic")]
     {
-        // SAFETY: The app's entries: the address is the loaded library's `roc_run`, of this type.
+        // SAFETY: The app's entries: the address is the stand-in's `roc_run`, of this type.
         let run: extern "C" fn(Callable) -> RocStr = unsafe { core::mem::transmute(entries().1) };
         run(callable)
     }
@@ -437,19 +469,93 @@ fn call_run(callable: Callable) -> RocStr {
 }
 
 /// The app's markup (`main!`'s), as JSON, its holes kept by the host.
-#[cfg(not(feature = "server"))]
+#[cfg(not(any(feature = "server", feature = "machine")))]
 pub fn mount() -> Result<String, (Abort, Unwound)> {
     let json = guarded(call_mount)?;
     Ok(taken(json))
 }
 
 /// Runs a box the host keeps (a computation, a handler, a fallback): its answer, as JSON.
-#[cfg(not(feature = "server"))]
+#[cfg(not(any(feature = "server", feature = "machine")))]
 pub fn run(callable: Callable) -> Result<String, (Abort, Unwound)> {
     // `run_for_host!` takes a reference: the host keeps its own.
     retain(callable);
     let json = guarded(|| call_run(callable))?;
     Ok(taken(json))
+}
+
+// ---- The app's Roc in a machine (the `machine` feature, D-267) ----
+
+/// The app's Roc as a module in a WebAssembly machine: calls into it, and its boxes' references,
+/// which are counted in its memory.
+#[cfg(feature = "machine")]
+pub trait Machine {
+    /// The app's markup, as JSON; or why the call ended (`ended`, or the machine's own trap, a
+    /// `Crash`) and its frame.
+    fn mount(&self) -> Result<String, (Abort, Unwound)>;
+    /// Runs a box, which has a reference for the run.
+    fn run(&self, callable: Callable) -> Result<String, (Abort, Unwound)>;
+    fn retain(&self, callable: Callable);
+    fn release(&self, callable: Callable);
+    /// Frees what a call that ended early held (`Unwound::reclaim`).
+    fn reclaim(&self, frame: u32);
+}
+
+#[cfg(feature = "machine")]
+local! {
+    static MACHINE: RefCell<Option<Rc<dyn Machine>>> = RefCell::new(None);
+}
+
+/// The app's Roc from now on, on this thread. One in place of another: only once the engine has let
+/// go of all of the last one's (`engine::reset`), whose addresses mean nothing in this one.
+#[cfg(feature = "machine")]
+pub fn set_machine(machine: Rc<dyn Machine>) {
+    MACHINE.with(|slot| *slot.borrow_mut() = Some(machine));
+}
+
+/// `f` with the machine; `none` when no app is loaded.
+#[cfg(feature = "machine")]
+fn with_machine<R>(none: R, f: impl FnOnce(&dyn Machine) -> R) -> R {
+    let machine = MACHINE.with(|slot| slot.borrow().clone());
+    machine.map_or(none, |machine| f(&*machine))
+}
+
+/// Notes why the running call into Roc ends, for the machine to unwind the module and `ended` to
+/// answer: a hosted function's failure or wait, or Roc's crash.
+#[cfg(feature = "machine")]
+pub fn end(why: Abort) {
+    ABORT.with(|slot| *slot.borrow_mut() = Some(why));
+}
+
+/// Whether the hosted function that just returned ended its call.
+#[cfg(feature = "machine")]
+pub fn ending() -> bool {
+    ABORT.with(|slot| slot.borrow().is_some())
+}
+
+/// Why the call that ended did, once.
+#[cfg(feature = "machine")]
+pub fn ended() -> Option<Abort> {
+    ABORT.with(|slot| slot.borrow_mut().take())
+}
+
+#[cfg(feature = "machine")]
+fn no_app<T>() -> Result<T, (Abort, Unwound)> {
+    Err((Abort::Crash("rocx native: no app is loaded".into()), Unwound(0)))
+}
+
+/// The app's markup (`main!`'s), as JSON, its holes kept by the host.
+#[cfg(feature = "machine")]
+pub fn mount() -> Result<String, (Abort, Unwound)> {
+    with_machine(no_app(), |machine| machine.mount())
+}
+
+/// Runs a box the host keeps (a computation, a handler, a fallback): its answer, as JSON.
+#[cfg(feature = "machine")]
+pub fn run(callable: Callable) -> Result<String, (Abort, Unwound)> {
+    // `run_for_host!` takes a reference: the host keeps its own.
+    retain(callable);
+    with_machine(no_app(), |machine| machine.run(callable))
 }
 
 // ---- The server's Roc (the `server` feature) ----
@@ -517,7 +623,7 @@ pub fn mount() -> Result<String, (Abort, Unwound)> {
 /// one holds the flag as it was (a bool), which the guard puts back after a jump. The host's code
 /// runs from here until it answers, as with `entered`.
 #[inline(always)]
-pub fn hosted<T>(body: impl FnOnce() -> Result<T, Abort>) -> T {
+pub fn hosted<T: Answer>(body: impl FnOnce() -> Result<T, Abort>) -> T {
     #[cfg(feature = "server")]
     let was = (hooks().enter)();
     match body() {
@@ -526,7 +632,44 @@ pub fn hosted<T>(body: impl FnOnce() -> Result<T, Abort>) -> T {
             (hooks().leave)(was);
             answer
         }
+        #[cfg(not(feature = "machine"))]
         Err(why) => abort(why),
+        // Returned to the machine, which reads `ending` before the answer, and unwinds the module.
+        #[cfg(feature = "machine")]
+        Err(why) => {
+            end(why);
+            T::none()
+        }
+    }
+}
+
+/// What a hosted function answers Roc: with a machine, one that ended its call returns `none`, which
+/// nobody reads.
+pub trait Answer {
+    fn none() -> Self;
+}
+
+impl Answer for () {
+    fn none() {}
+}
+impl Answer for bool {
+    fn none() -> Self {
+        false
+    }
+}
+impl Answer for u64 {
+    fn none() -> Self {
+        0
+    }
+}
+impl Answer for Callable {
+    fn none() -> Self {
+        core::ptr::null_mut()
+    }
+}
+impl Answer for RocStr {
+    fn none() -> Self {
+        given("")
     }
 }
 

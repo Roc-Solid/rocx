@@ -6,9 +6,8 @@ publish = false
 description = "The native host's iOS half (D-158): rocx-native's view ops applied to UIKit views through objc2, text measured and drawn by CoreText, CADisplayLink's frames, touches and keys as the page's events"
 
 [[bin]]
-# rocx build --ios puts it in the app's bundle (`<App>.app/<App>`), linked with the app's Roc
-# (ROCX_APP_ARCHIVE: web/platform's arm64mac archive, its objects re-tagged for the simulator by
-# build.rs).
+# rocx build --ios puts it in the app's bundle (`<App>.app/<App>`), beside the app's Roc, a
+# WebAssembly module (`rocx/app.wasm`, D-267).
 name = "rocx-ios"
 path = "src/main.rs"
 

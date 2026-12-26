@@ -72,6 +72,7 @@ web/test/nav/Generated/
 
 # The native host's builds (D-063's spike): cargo's, and the APKs' shared parts and the dev client
 native/target/
+native/module/target/
 engine/target/
 native/android/build/
 

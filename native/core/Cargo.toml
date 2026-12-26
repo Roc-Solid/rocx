@@ -12,17 +12,14 @@ path = "src/lib.rs"
 [[bin]]
 name = "rocx-css"
 path = "src/bin/rocx-css.rs"
-required-features = ["dynamic"]
-
-[features]
-# The app's Roc in a library of its own, loaded at run time (`roc::set_entries`): the dev client's
-# (`rocx dev --android`). Without it, the app is linked in (`roc_mount`, `roc_run`).
-dynamic = ["rocx-engine/dynamic"]
 
 [dependencies]
 # The engine (engine/): signals, memos, effects, the document, navigation, actions, channels, and
-# web/platform's hosted functions, the symbols the app's Roc calls.
-rocx-engine = { path = "../../engine" }
+# web/platform's hosted functions. The app's Roc runs in a machine under it (D-267, machine.rs).
+rocx-engine = { path = "../../engine", features = ["machine"] }
+# The machine: a WebAssembly interpreter in Rust, as fast as any that makes no machine code while the
+# app runs, which iOS allows no app and the stores no download. No text format, no 64-bit memories.
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "stable", "validate", "simd", "auto-dispatch"] }
 # Layout (D-137): block, flex and grid, absolute and fixed boxes, as CSS has them; its parser reads a
 # grid's tracks.
 taffy = { version = "0.16", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "calc", "content_size", "detailed_layout_info", "parse"] }
@@ -40,6 +37,11 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.21", default-features = false }
 
+[build-dependencies]
+rocx-bridge = { path = "../bridge" }
+
 [dev-dependencies]
+# The machine's tests' modules, as text.
+wat = "1"
 # The tests' certificate authorities and servers' certificates (http.rs's TLS tests).
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }

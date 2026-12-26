@@ -20,12 +20,12 @@ right.
   App, Root, Styles); the browser's copy (main.roc, static/rocx/start.js, the stylesheet; with
   two or more pages, paged.roc and Generated/Paged, D-226)
      │                               │                               │
-     │ roc build, native             │ roc build, wasm32             │ roc build, an archive
+     │ roc build, native             │ roc build, wasm32             │ roc build, wasm32
      ▼                               ▼                               ▼
   the server                      app.wasm                        a phone app
-  the app + server/platform       the app + web/platform          the app + rocx-engine
-  + server/host (Rust: HTTP,      + web/host (rocx-engine         + native/core (rocx-native)
-  databases, live) + rocx-engine  for wasm32) + web/memory        + a shell (Android, iOS)
+  the app + server/platform       the app + web/platform          app.wasm (native/module), run by
+  + server/host (Rust: HTTP,      + web/host (rocx-engine         rocx-engine + native/core
+  databases, live) + rocx-engine  for wasm32) + web/memory        + a shell (Android, iOS), native
   in its server mode                 ▲  run by start.js              ▲
      │                               │  (web/engine.js,              │
      │                               │  web/start.js)                │
@@ -130,10 +130,12 @@ only those the app's code uses, and start.js keeps only the page code they reach
 (`rocx-cli/Static.roc`, `Shake.roc`).
 
 **Phones** (`native/`, an experiment; `native/README.md`). The app's browser program,
-built as an archive, linked with rocx-engine and rocx-native (`native/core`: CSS, layout by Taffy,
-motion, SVG, HTTP with cookies, the phone's `Platform`), under a shell: Android's (`native/android`,
-Rust and Kotlin; `native/android-dev`, the dev client) or iOS's (`native/ios`, Rust and objc2, the
-simulator). `native/mac` runs an app as a phone would, without drawing, for tests. Phone work never
+built as a WebAssembly module of its Roc alone (D-267: linked with `native/module`, not `web/host`), is
+run in an interpreter by a native host that is the same for every app: rocx-engine and rocx-native
+(`native/core`: `machine.rs`, which runs the module, CSS, layout by Taffy, motion, SVG, HTTP with
+cookies, the phone's `Platform`), under a shell: Android's (`native/android`, Rust and Kotlin) or iOS's
+(`native/ios`, Rust and objc2, the simulator). `native/bridge` writes the calls between the two from
+`engine/src/hosted.rs`. `native/mac` runs an app as a phone would, without drawing, for tests. Phone work never
 changes what a browser gets.
 
 **Packages and plugins** (`packages/`). A package is Roc modules with a `main.roc`; one that needs
@@ -286,8 +288,8 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   object Roc links into the wasm (`web/platform/targets/wasm32/host.wasm`, by `zig wasm-ld -r`),
   once per feature set for a release; `cli/host` for rocx itself.
 - **Phones**: `rocx build --android` and `--ios` (D-265; `rocx-cli/Android.roc`, `Ios.roc`) build the
-  browser's copy as an archive (`arm64musl` for Android, `arm64mac` relabelled for the simulator),
-  link it with the native crates and package it (an APK; a bundle for the simulator); `--no-server`
+  browser's copy as a module (`app.wasm`, D-267, on web/platform with `native/module` for its host) and
+  the native host, and package the two (an APK; a bundle for the simulator); `--no-server`
   builds an app that has none. They need a clone, for `native/`. `rocx run` (`Run.roc`) installs and
   opens what they made, by adb or simctl.
 - **The compiler** is a fork of Roc, pinned in the Justfile and linked as `.tools/roc-active`
@@ -583,11 +585,11 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-255 rocx's checks say what they find as one problem type, written out in one place
 - D-258 A story's test is given its own part, and `rocx test --browser` opens each story in Chromium
 - D-262 The pin moves to the fork on upstream's main of 2026-12-24
-- D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts
+- D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts (changed by D-267)
 
 ### Phones
 
-- D-063 iOS and Android apps: the same .rocx files, native views, no JS (changed by D-158)
+- D-063 iOS and Android apps: the same .rocx files, native views, no JS (changed by D-158 and D-267)
 - D-137 A phone lays its views out as CSS does: Taffy, text measured by the platform
 - D-138 A phone app navigates as the browser does: the page's document, its own history, a cookie jar (changed by D-160)
 - D-139 A phone's controls and media as the browser's, and an app's phone halves of its custom elements
@@ -603,5 +605,6 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-161 A phone's views are named for screen readers by their elements' `aria-label`
 - D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
 - D-165 The phones speak HTTPS (rustls, the phone's own certificate check) and gzip
+- D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine
 
 <!-- end of the decisions index -->

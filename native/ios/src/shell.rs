@@ -158,6 +158,13 @@ pub fn connect(scene: &UIScene) -> Option<Retained<UIWindow>> {
     Some(window)
 }
 
+/// The app's Roc: the bundle's `rocx/app.wasm` (D-267).
+fn module() -> Result<Vec<u8>, String> {
+    let exe = std::env::current_exe().map_err(|why| why.to_string())?;
+    let file = exe.parent().unwrap_or(&exe).join("rocx/app.wasm");
+    std::fs::read(&file).map_err(|why| format!("{}: {why}", file.display()))
+}
+
 /// The app's stylesheets compiled at build time (D-156, as Android's assets; D-160: a page drawn
 /// without its document is styled by them): the bundle's `rocx/<file>.rcss`, handed to the host
 /// before the app starts.
@@ -266,7 +273,10 @@ pub fn laid_out() {
             ),
         );
         let started = std::time::Instant::now();
-        rocx_native::start(Box::new(Ios), &origin, &path);
+        if let Err(why) = rocx_native::start(Box::new(Ios), module, &origin, &path) {
+            log(Level::Error, &format!("rocx ios: the app can't start: {why}"));
+            return;
+        }
         log(
             Level::Info,
             &format!(

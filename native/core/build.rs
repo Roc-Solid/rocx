@@ -1,11 +1,19 @@
-// The fingerprint of the platform an app's library must be built for (`FINGERPRINT`): web/platform's
-// header and its hosted functions (main.roc, Host.roc) and the Roc compiler's version, as rocx dev
-// computes it for each build (rocx-cli/Dev.roc, `android_fingerprint!`): FNV-1a, 64 bits, in hex,
-// of the three joined by NULs. A dev client refuses a library built for another.
+// The way across to the app's module (native/bridge), and the fingerprint of the platform the module
+// must be built for (`FINGERPRINT`): web/platform's header and its hosted functions (main.roc,
+// Host.roc) and the Roc compiler's version, as rocx dev computes it for each build
+// (rocx-cli/Dev.roc, `android_fingerprint!`): FNV-1a, 64 bits, in hex, of the three joined by NULs. A dev client refuses a module built for another.
 use std::path::PathBuf;
 
 fn main() {
     let repo = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
+    // The hosted functions as the app's module reaches them (machine.rs's `imports`).
+    let hosted = repo.join("engine/src/hosted.rs");
+    println!("cargo:rerun-if-changed={}", hosted.display());
+    let written =
+        rocx_bridge::host(&std::fs::read_to_string(&hosted).expect("the engine's hosted.rs"))
+            .unwrap_or_else(|why| panic!("{why}"));
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::write(out.join("hosted.rs"), written).expect("hosted.rs written");
     let platform = repo.join("web/platform");
     let read = |name: &str| {
         let path = platform.join(name);

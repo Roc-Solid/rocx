@@ -38,14 +38,18 @@ test("rocx build --android: an APK of the app, its Kotlin's parts made once", { 
 	const files = s.unzip(apk);
 	const styles = Object.keys(files).filter((name) => /^assets\/rocx\/styles-\w+\.css\.rcss$/.test(name));
 	assert.equal(styles.length, 1, Object.keys(files).join(" "));
-	assert.deepEqual(Object.keys(files).filter((name) => !styles.includes(name)).sort(), ["AndroidManifest.xml", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/libapp.so"]);
+	assert.deepEqual(Object.keys(files).filter((name) => !styles.includes(name)).sort(), ["AndroidManifest.xml", "assets/rocx/app.wasm", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/librocx.so"]);
 	assert.deepEqual([files["classes.dex"], files["classes2.dex"], files["classes3.dex"]], ["dex of shell.jar", "dex of verifier.jar", "dex of kotlin-stdlib.jar"]);
+	// The app's Roc, a WebAssembly module (D-267), stored as it is.
+	assert.match(files["assets/rocx/app.wasm"], /^\0asm/);
+	const [linked] = built.named("aapt2").filter((each) => each.args[0] === "link");
+	assert.equal(linked.args[linked.args.indexOf("-0") + 1], ".wasm");
 	const manifest = files["AndroidManifest.xml"];
 	assert.match(manifest, /package="dev\.rocx\.example\.acmeapp"/);
 	assert.match(manifest, /android:label="Tom &amp; Jo"/);
 	assert.match(manifest, /rocx\.origin" android:value="http:\/\/10\.0\.2\.2:8080"/);
 	assert.match(manifest, /rocx\.handoff" android:value="\/auth\/app"/);
-	assert.doesNotMatch(manifest.replace(/<!--[\s\S]*?-->/g, ""), /@[A-Z_]+@|rocx-dev/);
+	assert.doesNotMatch(manifest.replace(/<!--[\s\S]*?-->/g, ""), /@[A-Z_]+@|rocx-dev|rocx\.dev"/);
 	assert.match(built.stderr, /rocx run 'Acme App\/Acme App\.apk'/);
 	assert.match(built.stderr, /SHA-1 AA:BB:CC/);
 	assert.match(built.stderr, /! phone: routes\/\+page\.rocx: float: ignored/);
@@ -99,10 +103,10 @@ test("rocx build --ios: a signed bundle for the simulator", { skip, timeout: 10 
 	assert.match(plist, /<string>Acme App<\/string>/);
 	assert.match(plist, /<string>none<\/string>/);
 	const inside = readdirSync(join(bundle, "rocx")).sort();
-	assert.match(inside.join(" "), /^styles-\w+\.css\.rcss trust\.pem$/);
+	assert.match(inside.join(" "), /^app\.wasm styles-\w+\.css\.rcss trust\.pem$/);
 	const [shell] = built.named("cargo").filter((each) => each.args.includes("rocx-ios"));
 	assert.deepEqual(shell.args, ["build", "--target", "aarch64-apple-ios-sim", "-p", "rocx-ios"], "Rust's debug build at --opt dev");
-	assert.deepEqual(shell.env, { ROCX_APP_ARCHIVE: join(s.app, "build/ios/libapp-roc.a"), IPHONEOS_DEPLOYMENT_TARGET: "17.0", SDKROOT: "/stand/iPhoneSimulator.sdk" });
+	assert.deepEqual(shell.env, { IPHONEOS_DEPLOYMENT_TARGET: "17.0", SDKROOT: "/stand/iPhoneSimulator.sdk" });
 
 	// Again over its own bundle, and never over a folder that isn't one.
 	const again = build(["--ios", "--host-only"]);
@@ -212,7 +216,8 @@ test("rocx dev --android: the dev client built, installed and opened, with the a
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 		const client = s.unzip(s.at("rocx/native/android/build/dev-client/rocx-dev.apk"));
-		assert.deepEqual(Object.keys(client).sort(), ["AndroidManifest.xml", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/libhost.so"]);
+		assert.deepEqual(Object.keys(client).sort(), ["AndroidManifest.xml", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/librocx.so"]);
+		assert.match(client["AndroidManifest.xml"], /rocx\.dev" android:value="true"/);
 		assert.match(client["AndroidManifest.xml"], /package="dev\.rocx\.devclient"[\s\S]*android:scheme="rocx-dev" android:host="connect"/);
 		assert.ok(s.tools().some((each) => each.name === "adb" && each.args[0] === "install"));
 		// The server starts beside the dev client: its first answer may come a moment later.
@@ -222,6 +227,7 @@ test("rocx dev --android: the dev client built, installed and opened, with the a
 			latest = await fetch(`http://127.0.0.1:${port}/rocx/android/latest.json`).then((answer) => (answer.ok ? answer.json() : undefined), () => undefined);
 			if (!latest) await new Promise((resolve) => setTimeout(resolve, 50));
 		}
+		assert.match(latest.file, /^app-\d+\.wasm$/);
 		assert.match(latest.halves, /^halves-\w+\.dex$/);
 		assert.equal(await (await fetch(`http://127.0.0.1:${port}/rocx/android/${latest.halves}`)).text(), "dex of devhalves.jar");
 		assert.match(readFileSync(join(s.app, "build/android/halves-gen/DevHalves.kt"), "utf8"), /^package dev\.rocx\.devhalves\n[\s\S]*listOf\(dev\.acme\.app\.Upload\)/);

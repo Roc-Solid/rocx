@@ -1,10 +1,12 @@
 # The native host for phones (D-063, D-158): native/core is rocx-native, the phone's renderer and
 # services under rocx-engine (engine/: the engine every front end shares, without the DOM), native/android
 # the Android half (JNI, the main looper), native/mac a runner on the Mac that drives an app the way
-# the phone does, for tests; native/android-dev the dev client's library (rocx dev --android).
+# the phone does, for tests; native/bridge writes the way across to the app's wasm, whose own half
+# (native/module) is wasm32's, a workspace of its own.
 [workspace]
 resolver = "3"
-members = ["core", "android", "android-dev", "mac", "ios"]
+members = ["bridge", "core", "android", "mac", "ios"]
+exclude = ["module"]
 
 [profile.release]
 opt-level = 3

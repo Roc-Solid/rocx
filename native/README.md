@@ -18,17 +18,20 @@ updates) a phone does as the browser does. Under the engine, `native/core` is ro
 phones' own: the native renderer and the phone's services. Under that, each phone has a shell,
 which shows the views and does what only that phone can: Android's (`native/android`) and iOS's
 (`native/ios`, on the simulator). Below, each part says which of the three it is, and "the host" is
-the native library they make together (`libapp.so` on Android), as against the shell's Kotlin or
+the native library they make together (`librocx.so` on Android), the same one for every app, as against the shell's Kotlin or
 UIKit side. `spike/one-runtime/` has how that came about.
 
 ```
 native/phone-hello/routes/+page.rocx
    │ rocx build --client                       (the browser's copy: main.roc on web/platform)
    ├─roc --target=wasm32 ──► app.wasm (with engine/) + start.js       the browser
-   └─roc --target=arm64musl ──► libapp-roc.a (the app alone, an archive)
-                                   │ NDK clang, with native/android + native/core + engine/ (Rust)
+   └─roc --target=wasm32 ──► app.wasm (the app's Roc alone, with native/module)       a phone
+                                   │ run by an interpreter in
                                    ▼
-                     lib/arm64-v8a/libapp.so ──JNI──► Kotlin applier ──► android.widget.*
+        lib/arm64-v8a/librocx.so (engine/ + native/core + native/android, Rust, for every app)
+                                   │ JNI
+                                   ▼
+                              Kotlin applier ──► android.widget.*
 ```
 
 ## What it is
@@ -72,19 +75,25 @@ native/phone-hello/routes/+page.rocx
   they land, `Touches.kt`; the display's frames for what moves, `Frames.kt`; a hardware keyboard's
   keys, `Keys.kt`; a press's ripple, `Press.kt`). `rocx build --android` builds an app's APK
   (with the Kotlin in the app's `android/` folder), and `rocx dev --android` the dev client.
-- **`native/android-dev`** and **`rocx dev --android`**: the dev mode (below). The dev client is the
-  same shell with the host as `libhost.so` and no app in it; it loads each build `rocx dev` makes.
+- **`native/module`** and **`native/bridge`** (D-267): the app's Roc on a phone is a WebAssembly
+  module, which `native/core`'s `machine.rs` runs in an interpreter (wasmi). `native/module` is what
+  the app's Roc is linked with in that module (its memory, and each hosted function passed on);
+  `native/bridge` writes both sides of the way across from `engine/src/hosted.rs`, as they build
+  (below, How the app's Roc runs).
+- **`rocx dev --android`**: the dev mode (below). The dev client is an app's APK with no app in it; it
+  starts each build `rocx dev` makes.
 - **`native/ios`**, iOS's shell, on the simulator (D-158): Rust and objc2, with no Swift
   (`src/shell.rs`: the process, its `Platform` half, touches and keys; `src/applier.rs`: the same
   ops as UIKit views; text by CoreText, CSS paint on layers, SVG by Core Graphics). `rocx build
   --ios` builds it, `rocx run` opens it, and runs it with steps (`-- --steps "tap:Add dump"`).
 - **`native/mac`**: the same engine, rocx-native and ops on the Mac, with a recording renderer: it
-  mounts an app built for `arm64mac`, prints the screen as an outline, and takes taps and typing as
+  mounts an app's module (`--app app.wasm`), prints the screen as an outline, and takes taps and typing as
   steps. It is how the engine was debugged, the build uses it to say what a phone ignores, and the
   conformance suite runs pages on it (`dom`, `fire:`, `--stdin`).
-- **`web/platform/main.roc`** has two targets for the phones, `arm64musl` and `arm64mac`, each the
-  app alone as an archive. The phones need nothing else of `web/`: the browser's wasm (`web/host`)
-  links the same engine, and `web/engine.js` is the browser's alone.
+- **`web/platform`** is the phones' platform too. rocx builds an app for a phone on a copy of it
+  (`native/module/target/platform`, `rocx self-build --host phone`) with `native/module` in place of
+  `web/host`, and that crate's ways in as its exports. `web/host` and `web/engine.js` are the
+  browser's alone.
 - **`native/phone-hello`** (here, not in `examples/`, where every app has a page on the
   docs site): one page with a counter (a signal, a button, a text hole), a value
   read from `GET /api/greeting` through `Api` with `Endpoint.read!` in a memo, shown under
@@ -145,8 +154,8 @@ bin/rocx build examples/rack --android --no-server --label Rack
 bin/rocx build examples/rack --ios --no-server     # the simulator's, its stylesheet compiled in too
 
 # The app on the native host, on the Mac (no phone)
-ROCX_APP_ARCHIVE=$PWD/native/phone-hello/build/apk/libapp-mac.a cargo build --manifest-path native/Cargo.toml -p rocx-native-mac
-native/target/debug/rocx-native-mac --origin http://127.0.0.1:8095 show wait:800 tap:Tap type:hello tap:Send wait:800 show
+cargo build --manifest-path native/Cargo.toml -p rocx-native-mac
+native/target/debug/rocx-native-mac --app native/phone-hello/build/apk/app.wasm --origin http://127.0.0.1:8095 show wait:800 tap:Tap type:hello tap:Send wait:800 show
 # Navigation's steps (D-138): a start path, the cookie jar's directory, links, back, the history
 native/target/debug/rocx-native-mac --origin http://127.0.0.1:8095 --path /login --files /tmp/jar \
     wait:800 type:ada@acme.example enter wait:800 where cookies link:Settings wait:800 back where
@@ -173,13 +182,13 @@ http://localhost:<port>`). `rocx run --path /login` opens the app at a path, `--
 server than its build's, and `--device` says which phone.
 
 `rocx build --android` (`rocx-cli/Android.roc`, D-265; `rocx help build` lists its options) makes, in
-order, with its work in the app's `build/apk/`: the browser's copy (`rocx generate --client`); `roc build --target=arm64musl` (an archive);
-`cargo build --release --target aarch64-linux-android -p rocx-android` (a static library); one link
-by the NDK's clang into `lib/arm64-v8a/libapp.so` (exporting only `JNI_OnLoad` and the two JNI
-functions, 16 KB pages); the Kotlin as dex parts (below); `aapt2 link`, the dex files and the
-library zipped in (the library stored, `extractNativeLibs="false"`), `zipalign -P 16`, `apksigner`
-with Android's debug key (below); then the app built for the Mac and mounted once by `native/mac`,
-whose warnings are printed as `phone: …`.
+order, with its work in the app's `build/apk/`: the browser's copy (`rocx generate --client`); `roc build --target=wasm32` on the phones' platform
+(`app.wasm`, which goes to `assets/rocx/`, stored); `cargo build --release --target
+aarch64-linux-android -p rocx-android` (`lib/arm64-v8a/librocx.so`, 16 KB pages, linked by the NDK's
+clang); the Kotlin as dex parts (below); `aapt2 link`, the dex files and the library zipped in (the
+library stored, `extractNativeLibs="false"`), `zipalign -P 16`, `apksigner` with Android's debug key
+(below); then the same `app.wasm` mounted once on the Mac by `native/mac`, whose warnings are printed
+as `phone: …`.
 
 **The app's identity and key (D-150).** An app's own Android settings are `android/app.properties`
 in its folder, `name=value` lines: `id` (its application id, the package Google's Android OAuth
@@ -242,15 +251,11 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
 
 - **The dev client** (`native/android/build/dev-client/rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
   D-150: the shell's dex and Kotlin's library's, whole) is the
-  Kotlin shell with the host as `libhost.so` (`native/android-dev`: native/android's `dev` feature
-  and native/core's `dynamic` one, the engine's), which exports the 70 hosted functions and Roc's memory
-  functions, and no app. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new
-  build's library is downloaded into the app's files and loaded in place of the last
-  (`Rocx.reload`: `dlopen`, `roc_mount` and `roc_run` from `dlsym`).
+  shell and the host every app has, with no app, and `rocx.dev` in its manifest, which says it is the
+  dev client. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new build's module is
+  downloaded and started in place of the last (`Rocx.reload`).
 - **A build for the phone** (`rocx-cli/Dev.roc`, `phone_build!`): the browser's copy compiled by
-  Roc's dev backend for `arm64musl` (0.2–0.4 s for this app, against 2.6 s for `--opt=speed`),
-  linked by the NDK's clang into `app-<build>.so` against a stub `libhost.so` (so it needs the dev
-  client's by name), served from `build/android/static` (one more `--static` directory). It is
+  Roc's dev backend into `app-<build>.wasm`, as an APK's is but for `--opt`, served from `build/android/static` (one more `--static` directory). It is
   announced (`latest.json`) once the server built with it has started, so the phone's first reads
   find it up; the host's HTTP client also tries a refused connection again for up to 3 s.
 - **A reload** starts the app afresh, as `rocx dev`'s reload starts a page in the browser: the
@@ -265,15 +270,16 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
   `main.roc` and `Host.roc` and the Roc compiler, made by `native/core/build.rs` and by `rocx dev`,
   differs) says to rebuild the dev client; rocx dev rebuilds it at its next start. A build that crashes the dev client natively (its
   library's code ends the process while it loads or mounts) is shown on the red screen at the next
-  start instead of being loaded again.
+  start instead of being loaded again (an app's Roc can't do that by itself: a crash or a trap of the
+  module's is a page's error).
 - **The app's phone halves** (D-139, D-141): when the app has an `android/` folder, rocx dev builds
   its Kotlin into a dex (kotlinc against the dev client's shell, then d8,
   some seconds; again only when the folder's Kotlin changed, at the next build) and names it in
   `latest.json` (`halves`); the client loads it from memory (`InMemoryDexClassLoader`) over its own
   classes before the build starts, so its element and page halves work in the dev loop as in an
   APK. The dev client keeps Kotlin's library whole for them (2.3 MB).
-- **Store rules.** Loading downloaded native code is fine in a debug build; Google Play bans it in a
-  release, so this is the dev client's alone: an app's APK links its Roc in (`libapp.so`).
+- **An app's own updates** over the air aren't built: an APK's `app.wasm` is the one it was built
+  with. Nothing in how it runs is in their way (below, How the app's Roc runs).
 
 Measured with `evidence/dev-loop.sh` (two taps and text typed in the field, an edit of the page's
 heading, then a mistake, then its fix), on the Mac's clock from the file's write to the client's "shown" line in
@@ -300,29 +306,35 @@ over Wi-Fi), `dev-10-install.png` (the dev client uninstalled, the page's link f
 and Android's installer, after which the page's link opened it), `dev-lan.txt` (the QR code rocx dev
 printed, read back by zbar) and `dev-loop.txt`. The QR encoder was checked the same way for 1 to
 106 bytes (versions 1 to 6): zbar reads back every one.
-On the Mac, loading the app as a `.dylib` to test reloads there doesn't work yet: the Mach-O library
-writes to Roc's constant data (in `__DATA_CONST`, read-only once loaded), where the Android library
-doesn't; the loop is tested on the emulator instead.
 
-## How Roc gets onto Android
+## How the app's Roc runs
 
-The fork has no Android target, but it has what the spike needed: an `Archive` output (a static
-archive of the compiled app and the target's inputs) and static Linux targets. Built for
-`arm64musl` with `inputs: [app]`, the app is two ELF objects for AArch64 (the app, position
-independent, and its static data) whose only undefined symbols are Roc's own (`roc_alloc`,
-`roc_crashed`…) and the hosted functions: no C library at all, since Roc's code calls the host for
-everything. AArch64 ELF is AArch64 ELF, so the NDK's clang links that archive with the Rust host
-into an Android library as it is.
+Since D-267 (2026-12-26) the app's Roc is a WebAssembly module on every phone, run by an interpreter
+under the native engine. Until then it was machine code, linked into the host (D-063).
 
-So the spike changes nothing in the compiler, and the repo's pinned one (`.tools/roc-active`,
-`9fcf362c0c`) builds it. `arm64linux` (glibc) would have done as well, but the fork builds glibc
-targets only on Linux. A fork target `arm64android` would add little: the library's name, and
-`output: Shared` so Roc could link `libapp.so` itself with a `libhost.a` in
-`web/platform/targets/arm64android/`, as the design had it. It can wait until there is a reason (an
-Android-only builtin, say).
+```
+app.wasm: the app's Roc + native/module            librocx.so: the same for every app
+  its code, its memory (1 MiB of stack)              engine/ + native/core + the shell
+        rocx_mount, rocx_run  ◄───────────────────  a page mounts, a computation or handler runs
+        roc_signal_write, …   ───────────────────►  the engine's hosted functions
+```
 
-The user's choice (2026-11-23): native code for the app's Roc, no over-the-air updates for now
-(DESIGN.md, "Later").
+- **What crosses.** Numbers, Strs (copied, a call's own `take` giving back an answer's bytes) and boxes:
+  a box stays in the module's memory and the engine holds its address. `native/bridge` reads
+  `engine/src/hosted.rs` and writes the module's half and the host's; a function whose types it doesn't
+  know stops the build, saying which. The three that take or answer a list are written by hand
+  (`BY_HAND`).
+- **A read that isn't in yet, and a crash.** The hosted function notes why and the import answers an
+  error, on which the interpreter unwinds the module: no jump over native frames. A trap (the stack's
+  end, no memory left, an endless recursion) ends the same way, as a crash of that computation.
+- **What a module can do.** Only call the hosted functions. Each address it gives is checked against
+  its memory.
+- **How deep.** 100,000 calls and a 64 MiB stack of the interpreter's (wasmi's own limit is 1,000
+  calls).
+- **Why an interpreter.** iOS lets no app make machine code, so no compiler of WebAssembly can run
+  there; and what the stores let an app download is code it interprets. It costs little because most
+  of an app's time is the engine's, layout's and the views', which stay native: `spike/ota-wasm`
+  has the measurements, and those below are the build's as it is.
 
 ## How it runs on the phone
 
@@ -332,8 +344,8 @@ The user's choice (2026-11-23): native code for the app's Roc, no over-the-air u
   thread of its own, posts what happened, and writes a byte to a pipe the main `ALooper` watches;
   the callback drains it and runs `pump` (answers in, a flush, one batch out).
 - **A read that isn't in yet** (`Endpoint.read!` before the answer, a memo without its first value)
-  ends its computation: the hosted function notes why and `longjmp`s back to the computation's guard
-  (`engine/src/guard.c`; a browser's is a `try` in the page's JavaScript, as wasm has no `setjmp`).
+  ends its computation: the hosted function notes why and the interpreter unwinds the module (above; a
+  browser's is a `try` in the page's JavaScript).
   The engine then does what it does in a browser (`roc::Abort::Wait`): the nearest `<Loading>` shows
   its fallback, and the computation runs again once the answer is in. A handler that waits
   (`Endpoint.send!`) has its writes dropped and runs again with the answer, so the POST is typed end
@@ -810,7 +822,7 @@ All of it in [evidence/](evidence/), made by `evidence/run.sh` and `evidence/web
 - `evidence/uiautomator.xml` and `views.txt`: the hierarchy is `ScrollView`, `LinearLayout`,
   `TextView`, `Button` and `EditText`, all `android.widget.*`; no WebView. (Since D-137 a box is the
   shell's `Box` and text its `TextBox`, which says it is a `TextView` to accessibility.)
-- `evidence/apk-contents.txt`: the APK holds `classes.dex` (the shell, and what R8 keeps of
+- `evidence/apk-contents.txt` (before D-267): the APK holds `classes.dex` (the shell, and what R8 keeps of
   Kotlin's library) and `lib/arm64-v8a/libapp.so`, which needs only `libc`, `libm`, `libdl`,
   `liblog` and `libandroid`, exports only JNI, and has no JS engine's symbols; no class uses
   `android.webkit` or JavaScript.
@@ -1023,6 +1035,27 @@ a word earlier), the checkboxes and radios (the platform's own, D-139's), and th
 animations. examples/pomodoro and phone-hello look as they do in Chromium.
 
 ## Measurements
+
+Since D-267 (2026-12-26): release APKs on an Android 16 emulator on a Mac's processor, against APKs of the
+same apps with their Roc compiled to machine code, as it was. `examples/board` with its server (medians
+of 3 pairs of runs) and js-framework-benchmark's keyed table (2 pairs), each run 3 rounds, in alternating
+order, while the machine was quiet. No phone in the hand, and nothing on iOS, was measured.
+
+| ms | machine code | the module | |
+|---|---|---|---|
+| board: cold start, first frame | 36 | 48 | 1.33x |
+| board: open a card, first time | 9.6 | 12.6 | 1.32x |
+| board: open a card, again | 12.9 | 13.0 | 1.01x |
+| board: open a board; back to the boards | 3.1; 3.9 | 3.0; 3.8 | 0.97x |
+| table: create 1,000 rows | 78.9 | 85.5 | 1.08x |
+| table: update every 10th | 8.5 | 9.2 | 1.08x |
+| table: swap; select a row; clear | 34.1; 28.2; 7.3 | 32.1; 26.0; 7.0 | 0.92 to 0.96x |
+| memory (PSS), board; table | 40; 99 MB | 48; 105 MB | |
+| APK, board; table | 5.7; 4.5 MB | 7.6; 6.2 MB | |
+
+board's `app.wasm` is 1,624 KB, 287 KB with brotli; the table's 193 KB and 48 KB.
+
+Before D-267, on 2026-11-23, with the app's Roc compiled into `libapp.so`:
 
 The Mac was shared with other sessions' builds the whole time (load average 8–12 while measuring,
 over 100 earlier); the emulator is `Medium_Phone_API_37.0` (arm64, API 37) with 4 cores and the

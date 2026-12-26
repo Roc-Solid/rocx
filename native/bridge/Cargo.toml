@@ -1,0 +1,10 @@
+[package]
+name = "rocx-bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Writes both halves of the way across between an app's wasm and the phone's native engine (D-267), from the engine's hosted functions: the build scripts of native/module and native/core run it"
+
+[dependencies]
+syn = { version = "2", default-features = false, features = ["full", "parsing", "printing"] }
+quote = { version = "1", default-features = false }

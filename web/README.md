@@ -320,7 +320,8 @@ the value it last settled at, because nothing holds writes back until a change i
 A read whose value isn't in (an endpoint's answer, a memo waiting for one) ends the running call
 into Roc (`roc::abort`, `engine/src/roc.rs`). In the browser every call into Roc is made inside a
 `try` in JavaScript (`js_guarded`), and the call ends with a throw through the wasm frames
-(`js_escape`), Roc's stack pointer put back; on a phone, a jump to the C guard (`engine/src/guard.c`).
+(`js_escape`), Roc's stack pointer put back; on a phone, the interpreter that runs the app's module unwinds it
+(D-267); in the server's render, a jump to the C guard (`engine/src/guard.c`).
 The engine runs the computation again when the value comes. A handler that waits drops its writes
 and runs again later. The answers its calls already got are kept, so a command is sent once.
 
@@ -2004,19 +2005,19 @@ patch.
 ## Phones (`native/`)
 
 The same platform runs on a phone (an experiment: `rocx dev --android`, and iOS on the simulator).
-`main.roc` builds the app as an `arm64musl` archive (Android: Roc has no Android target, and its
-static Linux objects link as Android's) or an `arm64mac` one (the Mac runner, and iOS's simulator
-with its objects relabelled), and `native/` links it with the engine:
+rocx builds the app on a copy of it whose host is `native/module` and whose exports are that crate's
+(`rocx-cli/Hosts.roc`'s `phone_platform!`, D-267): a WebAssembly module of the app's Roc alone, which
+the phone's native host runs in an interpreter:
 
 - `engine/` (rocx-engine): the same hosted functions and engine as in the browser (D-158). A phone
   records no ops: it reads the engine's document itself.
 - `native/core` (rocx-native): what a phone has beside the engine. After each flush it projects the
   engine's document onto native views (CSS, Taffy's layout, motion, SVG) and sends what changed as
-  one batch of view ops (`native.rs`); and it is the engine's `Platform` on a phone (`Phone`:
+  one batch of view ops (`native.rs`); it runs the app's module (`machine.rs`); and it is the engine's `Platform` on a phone (`Phone`:
   requests over its own HTTP client with a cookie jar, streams, timers, each on a thread of its own).
 - `native/android`: Android's shell. Kotlin applies each batch of view ops to Android views in one
-  JNI call, and sends the views' events back. `native/android-dev` is the dev client, which loads
-  the app's library at run time (`rocx dev --android`).
+  JNI call, and sends the views' events back. The dev client (`rocx dev --android`) is the same,
+  with no app in it: it fetches each build's module.
 - `native/ios`: iOS's shell, in Rust and objc2: the same view ops applied to UIKit views, text by
   CoreText, frames by the display link (`rocx build --ios`, `rocx run`; the simulator only).
 - `native/mac`: runs an app as a phone would, on the Mac, with a recording renderer in place of

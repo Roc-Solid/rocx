@@ -886,10 +886,74 @@ Hosts := [].{
 	## source paths are written from the repository (`rocx/…`) and the home directory (`~/…`), so a
 	## panic's place in the wasm names neither the builder's home nor where the repository is.
 	web_host_object! : Str, Str, List(Str), Str, Str => Try({}, [Failed(Str)])
-	web_host_object! = |rocx, zig, flags, target, object| {
-		host_dir = Fs.join([rocx, "web", "host"])
+	web_host_object! = |rocx, zig, flags, target, object| Hosts.wasm_object!(rocx, zig, { crate: ["web", "host"], library: "librocx_web_host.a", sources: [["web", "memory"], ["engine"]], flags, target, object })
+
+	## What an app's Roc is linked with for a phone (D-267): native/module, made the object Roc links,
+	## in a copy of web/platform whose header names the phone's ways in for the browser's. Its
+	## main.roc, for the phone's build of an app to take in place of web/platform's
+	## (`phone_args!`).
+	phone_platform! : Str, Str => Try(Str, [Failed(Str)])
+	phone_platform! = |rocx, zig| {
+		target = Fs.join([rocx, "native", "module", "target"])
+		copy = Fs.join([target, "platform"])
+		Hosts.wasm_object!(rocx, zig, { crate: ["native", "module"], library: "librocx_module.a", sources: [["native", "bridge"], ["web", "memory"], ["engine"]], flags: [], target, object: Fs.join([copy, "targets", "wasm32", "host.wasm"]) })?
+		source = Fs.join([rocx, "web", "platform"])
+		for name in Fs.entries!(source) {
+			if name.ends_with(".roc") and name != "main.roc" {
+				Hosts.copy_if_changed!(Fs.join([source, name]), Fs.join([copy, name]))?
+			}
+		}
+		main = Fs.join([copy, "main.roc"])
+		header = Hosts.phone_header(Fs.read_or_empty!(Fs.join([source, "main.roc"])))?
+		if Fs.read_or_empty!(main) != header {
+			# Whole or not at all: another build may be reading it.
+			partial = "${main}.${Env.pid!().to_str()}.tmp"
+			match Fs.write!(partial, header) {
+				Ok({}) => {}
+				Err(CantWrite(why)) => return Err(Failed("can't write ${why}"))
+			}
+			match File.rename!(partial, main) {
+				Ok({}) => {}
+				Err(CantRename(why)) => return Err(Failed(why))
+			}
+		}
+		Ok(main)
+	}
+
+	## native/module's ways in, for the linker to keep.
+	phone_exports : List(Str)
+	phone_exports = ["rocx_mount", "rocx_run", "rocx_release", "rocx_unwound", "rocx_reclaim"]
+
+	## web/platform's header with the phone's exports.
+	phone_header : Str -> Try(Str, [Failed(Str)])
+	phone_header = |header|
+		match header.split_on("exports: [\"rocx_start\"") {
+			[before, after] =>
+				match after.split_on("],") {
+					[_, .. as rest] if !rest.is_empty() => Ok("${before}exports: [${Str.join_with(Hosts.phone_exports.map(|name| "\"${name}\""), ", ")}],${Str.join_with(rest, "],")}")
+					_ => Err(Failed("web/platform/main.roc: its wasm32 exports don't end as rocx expects"))
+				}
+			_ => Err(Failed("web/platform/main.roc: its wasm32 target isn't written as rocx expects (`exports: [\"rocx_start\", …`)"))
+		}
+
+	## `roc build`'s arguments for an app's module for a phone (D-267), at `out`: the program `main`
+	## on `base` (`phone_platform!`) in place of web/platform.
+	phone_args! : { rocx : Str, base : Str, main : Str, opt : Str, out : Str } => List(Str)
+	phone_args! = |asked| ["--target=wasm32", "--opt=${asked.opt}", "--output=${asked.out}", asked.main, "--replace-dep", Fs.real!(Fs.join([asked.rocx, "web", "platform", "main.roc"])), asked.base]
+
+	## A host for wasm32, made the relocatable object Roc links (`zig wasm-ld -r`), when its crate or
+	## one of `sources` (folders, as their names from the repository) is newer than the object.
+	wasm_object! : Str, Str, { crate : List(Str), library : Str, sources : List(List(Str)), flags : List(Str), target : Str, object : Str } => Try({}, [Failed(Str)])
+	wasm_object! = |rocx, zig, asked| {
+		named = Str.join_with(asked.crate, "/")
+		host_dir = Fs.join([rocx].concat(asked.crate))
+		{ flags, target, object, .. } = asked
 		built = File.modified!(object)
-		if Hosts.not_newer!(host_dir, built) and Hosts.not_newer!(Fs.join([rocx, "web", "memory"]), built) and Hosts.not_newer!(Fs.join([rocx, "engine"]), built) {
+		var $fresh = Hosts.not_newer!(host_dir, built)
+		for source in asked.sources {
+			$fresh = $fresh and Hosts.not_newer!(Fs.join([rocx].concat(source)), built)
+		}
+		if $fresh {
 			return Ok({})
 		}
 		triple = "wasm32-unknown-unknown"
@@ -900,12 +964,12 @@ Hosts := [].{
 		home = Env.var!("HOME") ?? ""
 		remapped = (if (home.is_empty()) [] else ["--remap-path-prefix=${home}=~"]).append("--remap-path-prefix=${Fs.real!(rocx)}=rocx")
 		cargo = Hosts.rust_env!(Cmd.new("cargo").args(["build", "--release", "--target", triple, "--target-dir", target].concat(flags)).cwd(host_dir), rocx, Bool.False).env("CARGO_ENCODED_RUSTFLAGS", Str.join_with(remapped, "\u(1f)"))
-		_ = Hosts.run!(cargo, "cargo build --release --target ${triple} ${Str.join_with(flags, " ")} (web/host)")?
+		_ = Hosts.run!(cargo, "cargo build --release --target ${triple} ${Str.join_with(flags, " ")} (${named})")?
 		Fs.make_dirs!(Fs.dirname(object))
 		# Whole or not at all: another build may be linking against it right now.
 		partial = "${object}.${Env.pid!().to_str()}.tmp"
-		library = Fs.join([target, triple, "release", "librocx_web_host.a"])
-		_ = Hosts.run!(Cmd.new(zig).args(["wasm-ld", "-r", "--whole-archive", library, "-o", partial]), "zig wasm-ld -r (web/host)")?
+		library = Fs.join([target, triple, "release", asked.library])
+		_ = Hosts.run!(Cmd.new(zig).args(["wasm-ld", "-r", "--whole-archive", library, "-o", partial]), "zig wasm-ld -r (${named})")?
 		match File.rename!(partial, object) {
 			Ok({}) => Ok({})
 			Err(CantRename(why)) => Err(Failed(why))
@@ -987,6 +1051,8 @@ Hosts := [].{
 	## - `--host server [--target <target>] [--engines sqlite|<engine>,…]`: the server's host
 	##   (`server_host!`), or the one with those database engines alone (`engines_host!`).
 	## - `--host web [--render]`: the browser's host (`web_host!`), or the tests' (`render_host!`).
+	## - `--host phone`: what an app's Roc is linked with for a phone (`phone_platform!`); its path is
+	##   the platform's main.roc.
 	## - `--host cli [--target <target>]`: the CLI platform's host (`cli_host!`).
 	self_build! : Str, List(Str) => Try({}, [Exit(I32)])
 	self_build! = |rocx, args| {
@@ -999,7 +1065,7 @@ Hosts := [].{
 			} else if word == "--render" {
 				$i = $i + 1
 			} else {
-				_ = Stderr.line!("rocx self-build: not `${word}`: it takes --host server|web|cli, --target, --engines, --output and --render")
+				_ = Stderr.line!("rocx self-build: not `${word}`: it takes --host server|web|phone|cli, --target, --engines, --output and --render")
 				return Err(Exit(2))
 			}
 		}
@@ -1068,12 +1134,13 @@ Hosts := [].{
 						Ok({}) => Ok(Fs.join([rocx, "web", "platform", "targets", "wasm32", "host.wasm"]))
 						Err(failed) => Err(failed)
 					}
+				"phone" => Hosts.phone_platform!(rocx, Hosts.zig!(rocx))
 				"cli" =>
 					match Hosts.cli_host!(rocx, target) {
 						Ok({}) => Ok(Fs.join([rocx, "cli", "platform", "targets", Hosts.target_name(target), "libhost.a"]))
 						Err(failed) => Err(failed)
 					}
-				other => Err(Failed("rocx self-build --host ${other}: server, web or cli"))
+				other => Err(Failed("rocx self-build --host ${other}: server, web, phone or cli"))
 			}
 		match built {
 			Ok(path) => {
@@ -1314,3 +1381,5 @@ closed = |text, quote| {
 		$found
 	}
 }
+expect Hosts.phone_header("a\n\t\t\texports: [\"rocx_start\", \"rocx_event\"],\n\t\t\tinitial_stack_size: 1,\n") == Ok("a\n\t\t\texports: [\"rocx_mount\", \"rocx_run\", \"rocx_release\", \"rocx_unwound\", \"rocx_reclaim\"],\n\t\t\tinitial_stack_size: 1,\n")
+expect Hosts.phone_header("exports: [other]").is_err()

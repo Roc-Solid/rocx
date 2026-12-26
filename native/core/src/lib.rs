@@ -27,6 +27,7 @@ pub mod css;
 pub mod handoff;
 pub mod http;
 pub mod layout;
+mod machine;
 pub mod media;
 pub mod motion;
 pub mod native;
@@ -210,7 +211,7 @@ pub enum Message {
     Page(u64, pages::Work),
 }
 
-/// The platform an app's library must be built for (core/build.rs): a dev client refuses another.
+/// The platform an app's module must be built for (core/build.rs): a dev client refuses another.
 pub const FINGERPRINT: &str = env!("ROCX_FINGERPRINT");
 /// The Roc compiler the fingerprint names (`roc version`).
 pub const ROC_VERSION: &str = env!("ROCX_ROC_VERSION");
@@ -264,15 +265,22 @@ pub fn post(message: Message) {
 /// Starts the app: the engine, pointed at the server (`origin`, `http://10.0.2.2:8080`; empty or
 /// `none` for an app built with no server, D-160, which then asks for nothing), the app at `path`
 /// (`/`), drawn from the app at once (D-160: its reads ask their endpoints), styled by the
-/// stylesheets compiled for it (D-156), its screen sent.
-pub fn start(platform: Box<dyn Platform>, origin: &str, path: &str) {
+/// stylesheets compiled for it (D-156), its screen sent. `module` gives the app's Roc, its wasm
+/// (D-267), read when it is needed; why it can't run, when it can't.
+pub fn start(
+    platform: Box<dyn Platform>,
+    module: impl FnOnce() -> Result<Vec<u8>, String>,
+    origin: &str,
+    path: &str,
+) -> Result<(), String> {
     let _ = PLATFORM.set(platform);
     if engine::started() {
         // The activity was made again (a rotation): the screen is sent again, whole.
         native::forget_shown();
         pump();
-        return;
+        return Ok(());
     }
+    machine::load(&module()?)?;
     let origin = if origin.is_empty() || origin == "none" { nav::NO_SERVER } else { origin };
     engine::init(Rc::new(Phone), origin.to_string(), path.to_string());
     let sheets: Vec<nav::HeadSheet> = native::table_names()
@@ -282,6 +290,7 @@ pub fn start(platform: Box<dyn Platform>, origin: &str, path: &str) {
     engine::with(|engine| engine.nav.sheets = sheets);
     nav::start(path);
     pump();
+    Ok(())
 }
 
 /// Where the app keeps what outlives its process (the app's files dir: the cookie jar, D-138).
@@ -636,12 +645,16 @@ pub(crate) fn open(url: &str) -> bool {
     PLATFORM.get().is_some_and(|platform| platform.open(url))
 }
 
-/// A new build of the app (a dev client's, whose library `roc::set_entries` just named), started
-/// afresh as a browser's reload starts a page: the last build's engine let go of (its Roc values
-/// never released: their code may be gone, and this is dev's), nothing of its state kept, the new
-/// one started at `path`, mounted, and the whole screen sent.
-#[cfg(feature = "dynamic")]
-pub fn restart(platform: Box<dyn Platform>, origin: &str, path: &str) {
+/// A new build of the app (`module`, the dev client's), started afresh as a browser's reload starts
+/// a page: the last build's engine let go of, and its module whole, memory and all (nothing in it is
+/// released first); nothing of its state kept; the new one started at `path`, mounted, and the whole
+/// screen sent. One that can't run says why, and what was there is gone.
+pub fn restart(
+    platform: Box<dyn Platform>,
+    module: &[u8],
+    origin: &str,
+    path: &str,
+) -> Result<(), String> {
     let _ = PLATFORM.set(platform);
     engine::reset();
     native::forget_shown();
@@ -649,9 +662,11 @@ pub fn restart(platform: Box<dyn Platform>, origin: &str, path: &str) {
     pages::reset();
     GENERATION.fetch_add(1, Ordering::Relaxed);
     INBOX.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+    machine::load(module)?;
     engine::init(Rc::new(Phone), origin.to_string(), path.to_string());
     nav::start(path);
     pump();
+    Ok(())
 }
 
 /// What the phone's shell asks the host (D-139), on the main thread: `cookie` (the jar's `cookie`

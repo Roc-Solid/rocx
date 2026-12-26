@@ -39,7 +39,10 @@ pub mod dom;
 pub mod engine;
 pub mod forms;
 pub mod fx;
+#[cfg(not(feature = "machine"))]
 mod hosted;
+#[cfg(feature = "machine")]
+pub mod hosted;
 pub mod html;
 pub mod json;
 #[cfg(feature = "live")]
@@ -56,7 +59,7 @@ pub mod server;
 pub mod url;
 
 // The engine's behaviour, tested on its own document with a stand-in for the app's Roc (`tests/`):
-// in the phones' dev client's build, whose app is given at run time.
+// in a build of their own (`dynamic`), whose app is given at run time.
 #[cfg(all(test, feature = "dynamic"))]
 mod tests;
 

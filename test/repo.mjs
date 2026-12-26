@@ -153,6 +153,13 @@ export function renderPlatform() {
 	return join(dir, "main.roc");
 }
 
+/** The flags that build a browser's program for a phone (D-267): web/platform replaced by its copy
+ * with the phones' host (native/module) and exports, built when its Rust changed: `rocx self-build
+ * --host phone`. */
+export function phoneBuildFlags() {
+	return ["--replace-dep", realpathSync(join(root, "web", "platform", "main.roc")), selfBuild(["--host", "phone"])];
+}
+
 /** The program the browser's wasm is built from, in the browser's copy of an app (`client`, what
  * `rocx generate --client` wrote): `paged.roc`, the app from its paged root, where the app has two
  * or more pages (D-226); else `main.roc`, which a phone builds either way. */

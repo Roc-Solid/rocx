@@ -4112,7 +4112,8 @@ most of rocx-cli.
 
 ## D-063 iOS and Android apps: the same .rocx files, native views, no JS
 
-**Status.** Changed by D-158 (2026-11-29: one engine, rocx-engine, for every front end).
+**Status.** Changed by D-158 (2026-11-29: one engine, rocx-engine, for every front end) and D-267
+(2026-12-26: the app's Roc is a WebAssembly module, no longer machine code linked in).
 
 Since D-158 the phones' renderer is rocx-native (`native/core`), and iOS has a shell (`native/ios`,
 the simulator). Proposed (2026-11-23); the Android spike in master since 2026-11-24, as an
@@ -18422,7 +18423,7 @@ hydrated strictly with nothing patched; a mismatch in an `<svg>`, in a `<button>
 
 ## D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts
 
-**Status.** Current (2026-12-26).
+**Status.** Changed by D-267 (2026-12-26: a phone's build makes the app's Roc a module, not an archive).
 
 **Context.** An app's APK and its bundle for the iOS simulator were made by `native/android/build.sh`
 (476 lines of bash) and `native/ios/build.sh` (142), and `rocx dev --android` ran the first for the
@@ -18596,3 +18597,68 @@ until it is answered.
 `refused!` in an effect say the same.
 
 **Reversible.** Yes: guesses can be written in handlers again.
+
+## D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine
+
+**Status.** Current (2026-12-26).
+
+**Context.** D-063 compiled an app's Roc to machine code and linked it with the native host, so an app
+could change only through its store: iOS runs no downloaded machine code, and Google Play bans it. Its
+design named the way out, a WebAssembly interpreter, for when the phones worked. A spike
+(`spike/ota-wasm`) measured it, and the maintainer chose to move the phones to it.
+
+**Options.**
+
+1. As it was: machine code, no updates over the air.
+2. The browser's app.wasm whole, engine and all, in an interpreter: 17 times slower than native.
+3. The app's Roc alone in the interpreter, the engine, layout and views native: 2.7 times slower for the
+   engine's and Roc's work alone, and 1.0 to 1.4 times for whole taps and starts of real APKs.
+4. 3 for releases and machine code for development, or the reverse: two ways to build, and what is
+   tested isn't what ships.
+5. A compiler of WebAssembly on the phone (Cranelift): faster, but iOS lets no app make machine code.
+
+**Decision.** 3, for everything that runs an app as a phone does: an APK, iOS's bundle, `rocx dev
+--android` and the Mac runner. Native linking of an app's Roc is gone.
+
+```
+app.wasm                     librocx.so (iOS: the shell), the same for every app
+  the app's Roc                engine/ + native/core + the shell
+  native/module
+```
+
+- **`native/module`** is what the app's Roc is linked with: its memory and frames (rocx-memory, as in a
+  browser), and each hosted function passed on as an import. rocx builds the app on a copy of
+  web/platform with this host and its exports (`rocx self-build --host phone`), so an app's `.rocx`,
+  header and the browser's build don't change.
+- **`native/bridge` writes both sides of the way across** from `engine/src/hosted.rs`, as the crates
+  build. A hosted function is still written once (D-158); one with a type the bridge doesn't know stops
+  the build, and a test holds it to every function of the platform's header. Three with lists are by hand.
+- **No jumps.** A hosted function that ends its call (a read that waits, a failure) notes why, the
+  import answers an error, and the interpreter unwinds the module. So the phones need no `guard.c`, and
+  a trap or an endless recursion is a page's crash, not the process gone.
+- **The interpreter is wasmi** (2.0), which is Rust, built as the rest of the host is. wasm3 refused the module, and Pulley took 6.8 times native's time.
+- **The module stands alone in the app**: `assets/rocx/app.wasm`, `rocx/app.wasm` in iOS's bundle. The
+  dev client is an APK with no module and `rocx.dev` in its manifest; it starts each build as it did.
+
+**What it changes elsewhere.** The `arm64musl` and `arm64mac` targets of web/platform are gone, with
+`native/android-dev`, the relabelled objects of iOS's build, and the engine's `dynamic` feature for the
+phones (its tests keep it). iOS needs no target of the fork, for a device either. The conformance suite
+runs the phone's engine on any machine with cargo, not only arm64.
+
+**Costs.** A release APK on an emulator, against the same app in machine code: examples/board's cold
+start takes 48 ms in place of 36 and a card's first opening 12.6 in place of 9.6; taps after that, and
+the keyed table of 1,000 rows, are within 10%. The APK is 1.7 to 1.9 MB bigger, and board takes 8 MB
+more memory (`native/README.md`, Measurements). The interpreter runs nothing in
+parallel and has no limit of time: an endless loop in an app's Roc hangs its screen, as it did natively.
+
+**Not done.** Updates over the air: the module is the one the app was built with. Signing, where the
+newest is found, what fits an installed host, and going back after a bad one are a decision of their own.
+
+**Reversible.** Yes, in git; the engine's side is one trait (`roc::Machine`).
+
+**Tested.** The phones' tests with stand-ins; the conformance suite's 28 pages on the phone's engine, each
+as recorded; native/core's tests of the interpreter (a trap, a crash, 50,000 calls deep, an endless
+recursion, addresses outside the memory, a module that isn't an app). On the Android 16 emulator:
+examples/board signed in against its production server, the keyed table, and `rocx dev --android`'s
+edit, mistake and fix. **Not run on iOS**: the shell was only type-checked for the simulator, on a Mac
+without Xcode. Nor on a phone in the hand.

@@ -19,16 +19,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
  * The dev client (D-063's dev mode, `rocx dev --android`): an app's Roc isn't in this APK, but in a
- * library the computer's `rocx dev` builds on each save and serves beside the app's server
- * (`/rocx/android/latest.json` names the latest build, `/rocx/android/<file>` is its library). A
- * thread asks for the latest build every 150 ms; a new one is downloaded into the app's
- * files and loaded in place of the last (`Rocx.reload`): the app starts afresh, as a browser's
+ * WebAssembly module the computer's `rocx dev` builds on each save and serves beside the app's server
+ * (`/rocx/android/latest.json` names the latest build, `/rocx/android/<file>` is its module). A
+ * thread asks for the latest build every 150 ms; a new one is downloaded and started in place of
+ * the last (`Rocx.reload`): the app starts afresh, as a browser's
  * reload starts a page (no state kept), and its scroll is kept. A build that failed shows its error on
  * a red screen until the next one; so does one built for another platform (the fingerprints differ:
  * rebuild the dev client).
@@ -75,7 +74,7 @@ class DevClient(private val activity: Activity, private val screen: ScrollView) 
 
     /**
      * Starts: the intent's server, the last one, or the connect screen. If the last run ended while
-     * a build was loading or mounting (its code stopped the process: a native crash), that build
+     * a build was loading or mounting (a crash of the host's, or no memory left), that build
      * is shown on the red screen instead of being loaded again, until the next.
      */
     fun begin(given: String?) {
@@ -83,7 +82,7 @@ class DevClient(private val activity: Activity, private val screen: ScrollView) 
         if (crashed != null) {
             prefs.edit().remove("loading").commit()
             seen = crashed
-            showError("The build stopped the dev client", "Build $crashed ended the app while it loaded or mounted (a crash in its native code: see `adb logcat`). The next build is loaded as usual.")
+            showError("The build stopped the dev client", "Build $crashed ended the app while it loaded or mounted (see `adb logcat`). The next build is loaded as usual.")
         }
         val server = given?.takeIf { it.isNotBlank() } ?: prefs.getString("origin", null)
         if (server == null) connectScreen() else connect(server)
@@ -178,15 +177,11 @@ class DevClient(private val activity: Activity, private val screen: ScrollView) 
                             // The app's phone halves (D-141), when the build names them.
                             val halves = latest.optString("halves")
                             val halvesBytes = if (halves.isEmpty()) null else get("$origin/rocx/android/$halves")
-                            val file = File(activity.filesDir, "app-$build.so")
-                            val partial = File(activity.filesDir, "app-$build.so.part")
-                            partial.writeBytes(bytes)
-                            partial.renameTo(file)
                             val took = SystemClock.uptimeMillis() - fetched
                             seen = build
                             main.post {
                                 DevHalves.use(halves, halvesBytes)
-                                load(file, built, took, bytes.size)
+                                load(build, bytes, built, took)
                             }
                         }
                     }
@@ -203,19 +198,19 @@ class DevClient(private val activity: Activity, private val screen: ScrollView) 
     }
 
     /** Loads a build in place of the last, on the main thread. */
-    private fun load(file: File, built: Long, fetched: Long, size: Int) {
+    private fun load(build: String, module: ByteArray, built: Long, fetched: Long) {
         val y = screen.scrollY
         val started = SystemClock.uptimeMillis()
         // A new applier: the new build's views replace the last one's (its ROOT op).
         Rocx.applier = Applier(activity, screen)
-        // Noted until it is mounted: if its code ends the process, the next run says so (`begin`).
-        prefs.edit().putString("loading", file.name.removePrefix("app-").removeSuffix(".so")).commit()
+        // Noted until it is mounted: if the process ends meanwhile, the next run says so (`begin`).
+        prefs.edit().putString("loading", build).commit()
         // Where each build opens: `/`, or the intent's `path` extra (`adb shell am start … --es path
         // /login`), as an app's activity takes it.
         val path = activity.intent?.getStringExtra("path") ?: "/"
         // The app's page halves start before its first page is asked for (D-141).
         Pages.restart(activity, origin, path)
-        val said = Rocx.reload(file.absolutePath, origin, path)
+        val said = Rocx.reload(module, origin, path)
         prefs.edit().remove("loading").commit()
         if (said.isNotEmpty()) {
             showError("The app didn't load", said)
@@ -225,11 +220,9 @@ class DevClient(private val activity: Activity, private val screen: ScrollView) 
         screen.post { screen.scrollTo(0, y) }
         val loaded = SystemClock.uptimeMillis() - started
         val age = if (built > 0) " ${System.currentTimeMillis() - built} ms after rocx dev built it;" else ""
-        Rocx.say(Log.INFO, "dev: build ${file.name} from $origin shown:$age fetched (${size / 1024} KB) in $fetched ms, loaded and mounted in $loaded ms")
+        Rocx.say(Log.INFO, "dev: build $build from $origin shown:$age fetched (${module.size / 1024} KB) in $fetched ms, loaded and mounted in $loaded ms")
         show("Reloaded in ${fetched + loaded} ms")
         main.postDelayed({ if (status.text.startsWith("Reloaded")) show("") }, 1500)
-        // The builds before: their libraries stay mapped while loaded, so their files can go.
-        activity.filesDir.listFiles()?.filter { it.name.startsWith("app-") && it.name != file.name }?.forEach { it.delete() }
     }
 
     private fun showError(title: String, text: String) {

@@ -2,12 +2,10 @@
 ## JavaScript, no WebView, no Xcode project.
 ##
 ## 1. The app's browser copy (`rocx generate --client`), whose main.roc is the app on web/platform.
-## 2. Its Roc: the arm64mac target, the app alone as an archive. Roc has no iOS target; the Mac's
-##    arm64 objects are the simulator's code (Apple's arm64 calling convention is one), and
-##    native/ios/build.rs re-tags their platform for the simulator as it links them.
-## 3. The shell (native/ios: Rust with objc2, over native/core and engine/), linked with the app's
-##    objects into one executable, by cargo for aarch64-apple-ios-sim (Apple's clang links it).
-## 4. The bundle: the executable, its Info.plist, its stylesheet compiled (D-156) and `--trust`'s
+## 2. Its Roc: a WebAssembly module (D-267), as Android's.
+## 3. The shell (native/ios: Rust with objc2, over native/core and engine/), which runs it, built by
+##    cargo for aarch64-apple-ios-sim (Apple's clang links it). It has nothing of the app's.
+## 4. The bundle: the executable, its Info.plist, the app's module (rocx/app.wasm), its stylesheet compiled (D-156) and `--trust`'s
 ##    certificates, signed ad hoc (`codesign -s -`, which the simulator takes).
 ##
 ## Its tools: Xcode (the simulator's SDK, clang, codesign), Rust (the target added when missing), Roc.
@@ -57,18 +55,17 @@ Ios := [].{
 		}
 		rust = Native.rust!(given.rocx, Ios.triple)?
 		client = Fs.join([given.work, "client"])
-		archive = Fs.join([given.work, "libapp-roc.a"])
-		if !(asked.host_only and File.exists!(archive)) {
+		wasm = Fs.join([given.work, "app.wasm"])
+		if !(asked.host_only and File.exists!(wasm)) {
 			Native.app!({ rocx: given.rocx, roc: given.roc, dir: asked.dir, client, stories: asked.stories, styled: given.styled })?
-			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.archive!({ roc: given.roc, target: Arm64Mac, opt: asked.opt, client, archive, quietly: Bool.False }))?
+			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.module!({ rocx: given.rocx, roc: given.roc, opt: asked.opt, client, out: wasm }))?
 		}
 		release = asked.opt != "dev"
 		Term.step!(
 			given.styled,
-			"iOS shell, linked",
+			"iOS shell",
 			|| {
 				cargo = Native.with_rust(Cmd.new("cargo").args(["build"].concat(if (release) ["--release"] else []).concat(["--target", Ios.triple, "-p", "rocx-ios"])).cwd(native), rust)
-					.env("ROCX_APP_ARCHIVE", archive)
 					.env("IPHONEOS_DEPLOYMENT_TARGET", "17.0")
 					.env("SDKROOT", sdk)
 				_ = Hosts.run!(cargo, "cargo build (rocx-ios)")?
@@ -100,6 +97,8 @@ Ios := [].{
 			None => []
 		}
 		_ = Native.trust!(asked.trust, stage)?
+		Fs.make_dirs!(Fs.join([stage, "rocx"]))
+		Native.copy!(wasm, Fs.join([stage, "rocx", "app.wasm"]))?
 		Term.step!(
 			given.styled,
 			"bundle, signed",
