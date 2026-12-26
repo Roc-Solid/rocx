@@ -1016,7 +1016,8 @@ class GeckoPage {
 
 	/** `Page.touchDrag`, with WebDriver's touch actions (a pointer whose `pointerType` is "touch":
 	 * touch events, and the pointer events Gecko makes of them). Gecko's actions can't call a touch
-	 * off: `lift({ cancel })` lifts it. */
+	 * off: `lift({ cancel })` lifts it. Nor does a swipe scroll: the touches go to the page past the
+	 * browser's own scrolling. */
 	async touchDrag(from, over, { hold = 400, steps = 6, lift = true } = {}) {
 		const start = typeof from === "string" ? await this.center(from) : from;
 		const moves = [];

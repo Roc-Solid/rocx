@@ -779,6 +779,9 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 			return page.eval(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.left, y: box.top, width: box.width, height: box.height }; })()`);
 		};
 		const at = (plot, share, down = 0.5) => ({ x: plot.x + plot.width * share, y: plot.y + plot.height * down });
+		// Auto off: with other data every few seconds, what is chosen would read otherwise.
+		await page.eval(`document.querySelectorAll('.auto[aria-pressed="true"]').forEach((button) => button.click())`);
+		await page.wait(`!document.querySelector('.auto[aria-pressed="true"]')`, 3000);
 		const line = "[data-demo=chart-line]";
 		const hour = `(document.querySelector("${line} .spot").classList.contains("shown") ? [...document.querySelectorAll("${line} .spot text")].at(-1).textContent : "none")`;
 		const says = (expression, wanted, why) => page.wait(`${expression} === ${JSON.stringify(wanted)}`, 3000).catch(async () => assert.fail(`${why}: ${await page.eval(expression)}, not ${wanted}`));
@@ -797,10 +800,14 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		await page.tap(at(plot, 6 / 23).x, at(plot, 6 / 23).y);
 		await says(hour, "6:00", "a tap");
 		await stays(hour, "6:00", "after the tap");
-		const scrolled = await page.eval("scrollY");
-		await page.touchDrag(at(plot, 18 / 23, 0.8), [at(plot, 18 / 23, -0.4)], { hold: 0 });
-		await page.wait(`scrollY > ${scrolled}`, 3000).catch(() => assert.fail("a swipe up scrolls the page"));
-		await stays(hour, "6:00", "a scroll begun on the chart leaves what was chosen");
+		// Chromium alone: WebDriver's touches reach a page in Gecko without its scrolling, so a swipe
+		// there is a drag to the page.
+		if (engine === "chromium") {
+			const scrolled = await page.eval("scrollY");
+			await page.touchDrag(at(plot, 18 / 23, 0.8), [at(plot, 18 / 23, -0.4)], { hold: 0 });
+			await page.wait(`scrollY > ${scrolled}`, 3000).catch(() => assert.fail("a swipe up scrolls the page"));
+			await stays(hour, "6:00", "a scroll begun on the chart leaves what was chosen");
+		}
 		const again = await box(`${line} .strips`);
 		await page.tap(at(again, 6 / 23).x, at(again, 6 / 23).y);
 		await says(hour, "none", "tapped again, let go of");

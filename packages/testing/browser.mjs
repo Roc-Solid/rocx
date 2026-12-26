@@ -231,7 +231,8 @@ export class Tab {
 	 * a quarter second held still), moved to the middle of the other a frame at a time, and lifted,
 	 * unless `lift` is false (it stays down there, for `lift`). `hold: 0` is a swipe, which scrolls
 	 * instead. Real touch input in both engines (touch events, and the pointer events the browser
-	 * makes of them): the DevTools protocol's in Chromium, WebDriver's touch actions in Gecko.
+	 * makes of them): the DevTools protocol's in Chromium, WebDriver's touch actions in Gecko, which
+	 * reach the page alone: a swipe scrolls nothing there.
 	 */
 	async touchDrag(source, target, { hold = 400, lift = true } = {}) {
 		const at = async (each) => (typeof each === "string" || (typeof each === "object" && "x" in each) ? each : await each.selector());
