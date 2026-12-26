@@ -1,4 +1,5 @@
 import pf.Html
+import pf.Server
 import pf.Solid exposing [create_memo!]
 import forms.LiveForm
 import forms.TextField
@@ -40,6 +41,10 @@ view! = |_| {
 			<h2 id="new-list-title">New list</h2>
 			<form method="post" action={live.url()} novalidate>
 				<TextField live={live} name="name" label="Name" hint="A project, a week, a place: whatever its tasks share." autocomplete="off" />
+				{match live.problem!() {
+					Ok(why) => <p class="problem" role="alert">{Server.explain(why)}</p>
+					Err(_) => <></>
+				}}
 				<button type="submit" disabled={live.pending!()}>Make the list</button>
 			</form>
 		</section>
@@ -70,6 +75,14 @@ Home := [].{
 }
 
 <style>
+	.problem {
+		margin: 0;
+		padding: 0.6rem 0.9rem;
+		border-radius: 0.6rem;
+		background: var(--overdue-soft);
+		color: var(--overdue);
+	}
+
 	.hello p {
 		margin: 0.4rem 0 0;
 		color: var(--ink-soft);

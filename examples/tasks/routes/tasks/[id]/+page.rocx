@@ -131,6 +131,10 @@ Editor := [].{
 					</Field>
 				</div>
 				<CheckboxField live={live} name="done" label="Done" />
+				{match live.problem!() {
+					Ok(why) => <p class="problem" role="alert">{Server.explain(why)}</p>
+					Err(_) => <></>
+				}}
 				<div class="actions">
 					<button type="submit" class="save" disabled={live.pending!()}>{if (live.pending!()) "Saving…" else "Save"}</button>
 					<a href={Paths.lists_id({ id: list!().id })}>Cancel</a>

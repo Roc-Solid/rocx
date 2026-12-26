@@ -34,7 +34,7 @@ Then import what you need: `import forms.Form` (and `Value`, `Issues`, `Regex`) 
 | `Value` | one value, read and checked: `Value.text(checks)`, `int`, `dec`, `checkbox`, `choice`, `date`; `.check`, `.map`, `.try_map`, `.parse(raw)`; `.write(value)` (its text again; `Value.Unwritten`); `.attributes()`, `.schema()`, `.is_required()` |
 | `Issues` | what is wrong: `Issues.Issue` (`field`, `code`, `message`), `Issues.Code`; `at_field`; `status` (422); `english`, `key` and `params` (for translations); `at`, `under`, `messages`; `to_json`, `from_json`, `refusal`, `from_problem` |
 | `Regex` | regular expressions in plain Roc, in linear time: `compile`, `must`, `source`, `matches`, `found_in`, `find`, `find_all` |
-| `LiveForm`, `<TextField>`, `<CheckboxField>`, `<IssueSummary>` | the components (`components/`, copied into the app): a form's state in a component (`LiveForm.of!`, `filled!`, `local!`, `local_filled!`), and the fields and the summary that show it |
+| `LiveForm`, `<TextField>`, `<CheckboxField>`, `<IssueSummary>` | the components (`components/`, copied into the app): a form's state in a component (`LiveForm.of!`, `filled!`, `local!`, `local_filled!`), and the fields and the summary that show it. A failure that is no field's (a 404, a 500, no answer) is `live.problem!()`, for the page to say |
 
 ## On a phone
 

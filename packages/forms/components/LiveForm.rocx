@@ -23,7 +23,8 @@ import forms.Issues
 ## what was typed and the endpoint's issues come back with the page.
 ##
 ## An edit form starts filled in (`filled!`, with the record's values), and any form can start
-## afresh (`reset!`). Once the endpoint has accepted what the runtime sent, the runtime empties the
+## afresh (`reset!`). What went wrong that no field can show (the server failed, or didn't answer) is
+## `problem!`, the page's to say. Once the endpoint has accepted what the runtime sent, the runtime empties the
 ## form's inputs (D-122), and the live form starts afresh with them (`Action.emptied!`), so an
 ## add form is ready for the next; a form that says `data-rocx-keep` (an edit form that stays on
 ## its page) keeps what was typed, in its inputs and here alike.
@@ -57,6 +58,7 @@ LiveForm := {
 	edited : () => List(Str),
 	set_edited : List(Str) => {},
 	refused : () => List(Issues.Issue),
+	problem : () => Try(Server.Problem, [NoError]),
 	pending : () => Bool,
 	accepted : () => Bool,
 	reset : () => {},
@@ -88,15 +90,12 @@ LiveForm := {
 		# handler's, sent once it has checked the form here and started it afresh, and what the
 		# endpoint says of it the page's to show.
 		own! = || submission.form!() != Unsent
+		wrong! = || if (own!()) submission.error!() else Err(NoError)
 		refused! = create_memo!(
 			||
-				if own!() {
-					match submission.error!() {
-						Ok(problem) => Issues.from_problem(problem)
-						Err(NoError) => []
-					}
-				} else {
-					[]
+				match wrong!() {
+					Ok(problem) => Issues.from_problem(problem)
+					Err(NoError) => []
 				},
 		)
 		waiting! = || submission.form!() == Sending
@@ -139,6 +138,7 @@ LiveForm := {
 			edited: edited!,
 			set_edited: set_edited!,
 			refused: refused!,
+			problem: wrong!,
 			pending: waiting!,
 			accepted: || sending!() and submission.form!() == Answered and submission.error!().is_err(),
 			reset: || {
@@ -184,6 +184,7 @@ LiveForm := {
 			edited: edited!,
 			set_edited: set_edited!,
 			refused: || [],
+			problem: || Err(NoError),
 			pending: || Bool.False,
 			accepted: || Bool.False,
 			reset: || {
@@ -231,6 +232,29 @@ LiveForm := {
 		was_accepted! = live.accepted
 		was_accepted!()
 	}
+
+	## What went wrong with what the form last sent, when it isn't issues, which show at their fields:
+	## the endpoint refused it otherwise (a 404 for a record that's gone, a 429, a 500), or no answer
+	## came. `Err(NoError)` until then, while the form is sent again, and once it starts afresh
+	## (`reset!`). Nothing else shows it, so a page with a form says it beside the button:
+	##
+	##     {match live.problem!() {
+	##         Ok(why) => <p role="alert">{Server.explain(why)}</p>
+	##         Err(_) => <></>
+	##     }}
+	problem! : LiveForm => Try(Server.Problem, [NoError])
+	problem! = |live| {
+		its_problem! = live.problem
+		LiveForm.not_issues(its_problem!())
+	}
+
+	## `problem`, unless it is the endpoint's issues.
+	not_issues : Try(Server.Problem, [NoError]) -> Try(Server.Problem, [NoError])
+	not_issues = |problem|
+		match problem {
+			Ok(why) if Issues.from_problem(why).is_empty() => Ok(why)
+			_ => Err(NoError)
+		}
 
 	## Every field's issues show from now on, as after a send: from a form's `on:submit` (which
 	## the runtime doesn't send), before the handler reads it.
@@ -383,6 +407,12 @@ base_name = |field|
 		Ok({ before, .. }) => before
 		Err(_) => field
 	}
+
+expect LiveForm.not_issues(Ok(Refused(404, "Not found"))) == Ok(Refused(404, "Not found"))
+expect LiveForm.not_issues(Ok(HttpErr("no answer"))) == Ok(HttpErr("no answer"))
+expect LiveForm.not_issues(Ok(Refused(422, Issues.to_json([Issues.at_field("title", Required)])))) == Err(NoError)
+expect LiveForm.not_issues(Ok(Refused(422, "no JSON"))) == Ok(Refused(422, "no JSON"))
+expect LiveForm.not_issues(Err(NoError)) == Err(NoError)
 
 expect LiveForm.starting([{ name: "title", value: "Buy milk" }, { name: "done", value: "on" }], Err(NoFlash), "/tasks/1", []).typed == [{ name: "title", value: "Buy milk" }, { name: "done", value: "on" }]
 expect !LiveForm.starting([{ name: "title", value: "Buy milk" }], Err(NoFlash), "/tasks/1", []).sent

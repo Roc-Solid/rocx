@@ -6,6 +6,7 @@ import ../../../Plate
 import ../../../PlateForm
 import ../../../Generated/Api
 import ../../../Generated/Paths
+import ../../../components/Unsent
 
 ## Your recipes: each with what a serving has, and a form that starts a new one. A recipe is
 ## logged like any food (searches find it, by its name): a serving is its ingredients' weight
@@ -37,6 +38,7 @@ view! = |_| {
 			<form method="post" action={live.url()} novalidate>
 				<TextField live={live} name="name" label="Name" autocomplete="off" />
 				<TextField live={live} name="servings" label="Servings" hint="How many it makes." />
+				<Unsent live={live} />
 				<button class="button" type="submit" disabled={live.pending!()}>Make it</button>
 			</form>
 		</section>

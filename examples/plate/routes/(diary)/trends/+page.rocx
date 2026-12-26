@@ -11,6 +11,7 @@ import ../../../Query
 import ../../../PlateForm
 import ../../../Generated/Api
 import ../../../Generated/Paths
+import ../../../components/Unsent
 
 ## How the days have gone: energy eaten each day of the last week, month or three months
 ## (`?days=7`, `30`, `90`) against the target, the average day's energy and macronutrients, and
@@ -85,6 +86,7 @@ view! = |_| {
 			<form class="weigh" method="post" action={weigh.url()} novalidate data-rocx-keep>
 				<TextField live={weigh} name="kg" label="Weight (kg)" />
 				<TextField live={weigh} name="day" label="Day" type="date" />
+				<Unsent live={weigh} />
 				<button class="button" type="submit" disabled={weigh.pending!()}>Log it</button>
 			</form>
 		</section>

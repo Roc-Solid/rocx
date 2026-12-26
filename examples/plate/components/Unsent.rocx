@@ -1,0 +1,22 @@
+import pf.Html
+import pf.Server
+import forms.LiveForm
+
+## Why a form's last send failed, over its button, when it isn't what was typed (that shows at the
+## fields): the server failed, the record is gone, or no answer came. Nothing while nothing did.
+Unsent := [].{
+	view! : { live : LiveForm } => Html
+	view! = |{ live }|
+		<>{match live.problem!() {
+			Ok(problem) => <p class="unsent" role="alert">{Server.explain(problem)}</p>
+			Err(_) => <></>
+		}}</>
+
+	<style>
+		.unsent {
+			margin: 0 0 0.75rem;
+			color: var(--form-invalid);
+			font-size: 0.875rem;
+		}
+	</style>
+}

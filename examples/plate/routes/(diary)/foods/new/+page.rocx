@@ -6,6 +6,7 @@ import forms.TextField
 import ../../../../PlateForm
 import ../../../../Links
 import ../../../../Generated/Api
+import ../../../../components/Unsent
 
 ## A food of your own, as its packet's label says it: what 100 g has (or a serving: say its weight
 ## in "Per"), and maybe its usual serving and its barcode. The address may carry a barcode Open
@@ -59,6 +60,7 @@ view! = |_| {
 					<TextField live={live} name="barcode" label="Barcode" hint="The digits under its lines." autocomplete="off" />
 				</div>
 			</fieldset>
+			<Unsent live={live} />
 			<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) "Saving…" else "Save the food"}</button>
 		</form>
 	</section>

@@ -1,4 +1,5 @@
 import pf.Html
+import pf.Server
 import forms.IssueSummary
 import forms.LiveForm
 import forms.TextField
@@ -52,6 +53,10 @@ view! = |_| {
 						)}
 					</ul>
 				</div>
+				{match live.problem!() {
+					Ok(why) => <p class="problem" role="alert">{Server.explain(why)}</p>
+					Err(_) => <></>
+				}}
 				<button type="submit" disabled={live.pending!()}>Save the set</button>
 			</form>
 			<aside class="preview" aria-labelledby="preview-title">
@@ -88,6 +93,11 @@ Preview := [].{
 }
 
 <style>
+	.problem {
+		color: var(--bad);
+		font-weight: 700;
+	}
+
 	.editor {
 		display: grid;
 		grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);

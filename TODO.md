@@ -472,11 +472,7 @@ and what is parked, with why.
   entry and ingredient delete bodies are `{ id : Str }` read by `number`: `I64`, as its paths are.
   examples/board's pages read endpoints in plain functions called in markup (`home!`, `people!`),
   where the guide shows a memo.
-- **What the examples' review (2026-12-26) left:** a page with a `LiveForm` shows nothing for a
-  refusal that isn't its issues (a 404, a 500, no answer): `Issues.from_problem` answers `[]` for
-  those, and `LiveForm` doesn't give the problem (tasks, plate, quiz). A quiz answer said while the
-  player is offline is lost, and stays "Sending B…" until the question ends (`Endpoint.say!`).
-  examples/checkboxes' store answers `Ok` when a write found the database `Busy`. A guard on a
+- **What the examples' review (2026-12-26) left:** examples/checkboxes' store answers `Ok` when a write found the database `Busy`. A guard on a
   match arm in markup that names what the arm binds (`Ok(made) if … made.id … =>`) warns
   `duplicate definition` in the generated code, a bug of rocx's: examples/notes' `just_made!` keeps
   its guard out of the markup.

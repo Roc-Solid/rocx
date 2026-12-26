@@ -14,6 +14,7 @@ import ../../../../Generated/Paths
 import ../../../../components/Facts
 import ../../../../components/HitRow
 import ../../../../components/Unread
+import ../../../../components/Unsent
 
 ## A food: how much of it to log, to which meal on which day, what that amount has as it is typed,
 ## its nutrition facts, and where its data came from. The form starts at the day and meal the
@@ -89,6 +90,7 @@ FoodPage := [].{
 					<strong>{"${Plate.whole(eaten!().kcal)} kcal"}</strong>
 					<span>{"in ${Plate.grams_label(grams!())} · protein ${Plate.grams_label(eaten!().protein)} · carbs ${Plate.grams_label(eaten!().carbs)} · fat ${Plate.grams_label(eaten!().fat)}"}</span>
 				</p>
+				<Unsent live={live} />
 				<button class="button" type="submit" disabled={live.pending!()}>
 					{if (live.pending!()) "Adding…" else "Add to ${Plate.meal_name(Plate.meal_of(live.value!("meal")))}"}
 				</button>

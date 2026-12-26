@@ -7,6 +7,7 @@ import ../../../Query
 import ../../../Links
 import ../../../Generated/Api
 import ../../../Generated/Paths
+import ../../../components/Unsent
 
 ## A packet's barcode, typed: the food is found in the diary, or asked of Open Food Facts and kept.
 ## When it isn't known there, the way to make the food yourself, with the barcode filled in.
@@ -31,6 +32,7 @@ view! = |_| {
 			<input type="hidden" name="then_day" value={day!()} />
 			<input type="hidden" name="then_meal" value={meal!()} />
 			<TextField live={live} name="barcode" label="Barcode" hint="8 to 14 digits, as EAN-13: 5000159484695." autocomplete="off" />
+			<Unsent live={live} />
 			<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) "Looking it up…" else "Look it up"}</button>
 		</form>
 		{if !live.issues!("barcode").is_empty() {

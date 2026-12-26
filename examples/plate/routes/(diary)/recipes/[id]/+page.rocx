@@ -15,6 +15,7 @@ import ../../../../Links
 import ../../../../Generated/Api
 import ../../../../Generated/Paths
 import ../../../../components/Unread
+import ../../../../components/Unsent
 
 ## A recipe: what a serving has, its ingredients, a search that adds more, and its name, servings
 ## and notes. Its data is its endpoint's (`GET /api/recipes/:id`), with the search's words (`?q=`):
@@ -150,6 +151,7 @@ Kitchen := [].{
 					<TextField live={edit} name="servings" label="Servings" hint="How many it makes." />
 					<TextField live={edit} name="notes" label="Notes" hint="How it's made, or where it's from." autocomplete="off" />
 					<p class="saved" aria-live="polite">{if (edit.accepted!()) "Saved." else ""}</p>
+					<Unsent live={edit} />
 					<button class="button quiet" type="submit" disabled={edit.pending!()}>{if (edit.pending!()) "Saving…" else "Save"}</button>
 				</form>
 			</section>

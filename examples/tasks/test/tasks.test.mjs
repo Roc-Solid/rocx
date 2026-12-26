@@ -259,6 +259,21 @@ eachEngine("in a browser", (engine) => {
 		await tab.close();
 	});
 
+	test("a task's page says when a save fails for no field's sake: the task was deleted in another tab", async () => {
+		const person = app.client();
+		const id = await newList(person, `Browser too late (${engine})`);
+		const task = await addTask(person, id, { title: "Call the plumber" });
+		const tab = await browser.open(`${app.url}/tasks/${task}`);
+		assert.equal((await person.json("/api/tasks/delete", { id: Number(task) })).status, 200);
+		await (await tab.getByLabelText("Title")).fill("Call the electrician");
+		await (await tab.getByRole("button", { name: "Save" })).click();
+		// Said by the button (`LiveForm.problem!`), and what was typed is still there.
+		await until(async () => (await tab.page.eval("document.querySelector('.edit .problem')?.textContent ?? ''")) !== "", { what: "why it didn't save" });
+		assert.equal(await (await tab.getByLabelText("Title")).value(), "Call the electrician");
+		assert.deepEqual(tab.errors, []);
+		await tab.close();
+	});
+
 	test("leaving a task's page with changes not saved asks first (use_before_leave!): Cancel is stopped and the question shows, Keep editing stays, Leave without saving goes; a reload would be the browser's to ask", async () => {
 		const person = app.client();
 		const id = await newList(person, `Browser drafts (${engine})`);

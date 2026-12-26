@@ -1,4 +1,5 @@
 import pf.Html
+import pf.Server
 import forms.IssueSummary
 import forms.LiveForm
 import forms.TextField
@@ -33,6 +34,10 @@ view! = |_| {
 				<form method="post" action={live.url()} novalidate>
 					<TextField live={live} name="code" label="Room code" hint="Four letters, on the host's screen." autocomplete="off" />
 					<TextField live={live} name="name" label="Your name" hint="What the room will see." autocomplete="nickname" />
+					{match live.problem!() {
+						Ok(why) => <p class="problem" role="alert">{Server.explain(why)}</p>
+						Err(_) => <></>
+					}}
 					<button type="submit" class="go" disabled={live.pending!()}>Join</button>
 				</form>
 			</section>
@@ -65,6 +70,11 @@ view! = |_| {
 }
 
 <style>
+	.problem {
+		color: var(--bad);
+		font-weight: 700;
+	}
+
 	.home {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));

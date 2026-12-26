@@ -6,6 +6,7 @@ import ../../../Plate
 import ../../../PlateForm
 import ../../../Generated/Api
 import ../../../Generated/Paths
+import ../../../components/Unsent
 
 ## Your targets, and who they're worked out for: the energy a day (Mifflin–St Jeor, times how
 ## active you are, changed by your goal; or a number of your own), and the grams of protein, carbs
@@ -72,6 +73,7 @@ Profile := [].{
 					<TextField live={live} name="timezone" label="Time zone" hint="As Europe/Berlin or America/New_York: when your day starts." autocomplete="off" />
 				</div>
 				<p class="saved" aria-live="polite">{if (live.accepted!()) "Saved." else ""}</p>
+				<Unsent live={live} />
 				<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) "Saving…" else "Save"}</button>
 			</form>
 			<p class="quiet small">
