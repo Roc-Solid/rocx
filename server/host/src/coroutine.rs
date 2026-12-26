@@ -23,6 +23,7 @@
 //! hits the guard below it, and the process ends, as a thread's overflow did: it says so on stderr
 //! first (`overflowed`).
 
+use crate::locked::Locked;
 use corosensei::stack::{Stack, StackPointer};
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 use std::cell::Cell;
@@ -160,7 +161,7 @@ fn submit(job: Job) {
         return;
     };
     let idle = {
-        let mut queue = pool.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut queue = pool.queue.locked();
         queue.jobs.push_back(job);
         queue.idle.pop()
     };
@@ -261,11 +262,7 @@ impl Wake for Signal {
 
     fn wake_by_ref(self: &Arc<Self>) {
         if !self.queued.swap(true, Ordering::AcqRel) {
-            self.shared
-                .woken
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push((self.slot, self.generation));
+            self.shared.woken.locked().push((self.slot, self.generation));
             self.shared.unpark();
         }
     }
@@ -304,15 +301,12 @@ fn work(index: usize, runtime: tokio::runtime::Handle) {
             std::thread::park();
             continue;
         }
-        std::mem::swap(
-            &mut woken,
-            &mut *shared.woken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
+        std::mem::swap(&mut woken, &mut *shared.woken.locked());
         for (slot, generation) in woken.drain(..) {
             local.woken(slot, generation);
         }
         let job = {
-            let mut queue = pool.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut queue = pool.queue.locked();
             let job = queue.jobs.pop_front();
             if job.is_none() && !queue.idle.contains(&index) {
                 queue.idle.push(index);
@@ -322,14 +316,10 @@ fn work(index: usize, runtime: tokio::runtime::Handle) {
         match job {
             Some(job) => local.start(job),
             None => {
-                if shared.woken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty() {
+                if shared.woken.locked().is_empty() {
                     std::thread::park();
                 }
-                pool.queue
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .idle
-                    .retain(|each| *each != index);
+                pool.queue.locked().idle.retain(|each| *each != index);
             }
         }
     }

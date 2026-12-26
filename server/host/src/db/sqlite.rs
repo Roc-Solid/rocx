@@ -12,6 +12,7 @@
 //! and one declared `json` its JSON.
 
 use super::Param;
+use crate::locked::Locked;
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{Connection, InterruptHandle, Statement};
 use serde_json::{Map, Value};
@@ -56,7 +57,7 @@ impl Drop for Client {
             .map(|connection| connection.is_autocommit())
             .unwrap_or(false);
         if idle && let Some(pool) = POOL.get() {
-            pool.idle.lock().unwrap().push(conn);
+            pool.idle.locked().push(conn);
         }
     }
 }
@@ -138,7 +139,7 @@ pub async fn client() -> Result<Client, String> {
         .acquire_owned()
         .await
         .map_err(|_| "sqlite: the pool is closed".to_string())?;
-    let idle = pool.idle.lock().unwrap().pop();
+    let idle = pool.idle.locked().pop();
     let conn = match idle {
         Some(conn) => conn,
         None => {
@@ -165,6 +166,7 @@ async fn with<T: Send + 'static>(
 ) -> Result<T, String> {
     let Some(conn) = &client.conn else { return Err("sqlite: the connection was let go".into()) };
     let connection = conn.connection.clone();
+    // Not `locked`: one poisoned had a statement panic on it, and is closed (`Client`'s drop).
     blocking(move || work(&connection.lock().unwrap())).await
 }
 

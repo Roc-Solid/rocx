@@ -42,12 +42,12 @@
 //!   `rocx_guard_escape` jumps back to the innermost, which `rocx_guard_swap` moves out and back
 //!   with a paused call's state. A jump skips every frame between, which Rust allows only for
 //!   frames with nothing to drop. Roc's frames and the trampoline's hold nothing, nor do `guarded`'s
-//!   closures (references and the glue's plain values), and a hosted function lets go of what it
-//!   holds before it ends its call (`fail`, `crash_outward`, `hosted::preempted`), which nothing
-//!   checks. One thing every one of them holds is skipped: `preempt::host()`'s guard, whose drop
-//!   puts the preemption flag back, which the call's guard does instead (`preempt::restore`).
-//!   Rust's rules don't allow skipping it; it works because that drop does nothing the guard
-//!   doesn't redo (TODO.md).
+//!   closures (references and the glue's plain values). A hosted function that may end its call
+//!   is a body given to `hosted`, which jumps (`end`) only once the body has returned and dropped
+//!   all it held; Roc's crash (`roc_crashed`) and the interrupt's landing (`preempt::preempted`)
+//!   hold nothing. None of them has `preempt::host()`'s guard, which has a `Drop`: they say the
+//!   host's code runs with `preempt::enter_host`, and the call's guard puts the flag back
+//!   (`preempt::restore`).
 
 use crate::abi::{self, RocHost, RocStr};
 use crate::{hosted, preempt};
@@ -131,43 +131,57 @@ pub fn unstash(stash: Stash) {
     unsafe { rocx_guard_swap(stash.guard) };
 }
 
-/// Ends the running call with a failure (not a crash): a host effect that can't answer, as the JS
-/// runtime throws `Failed`. Jumps back to the call's guard, as a crash does; the caller of the
-/// guarded call tells the two apart (`take_failure`). The calling frame must hold nothing to drop.
-pub fn fail(message: String) -> ! {
+/// Why a host effect ends the call it was made in: a failure (it can't answer, as the JS runtime
+/// throws `Failed`), or a crash (one it saw in a call it made, passed on; a deadline that passed).
+pub enum Ended {
+    Failed(String),
+    Crashed(String),
+}
+
+/// A hosted function that may end the call it was made in: `body`'s answer, or, once `body` has
+/// returned and so let go of all it held, the call's end (`end`). So the frame the jump leaves
+/// holds nothing to drop, only the preemption flag as it was (a bool), which the call's guard puts
+/// back. The host's code runs from here until it answers, as with `preempt::host()`.
+#[inline(always)]
+pub fn hosted<T>(body: impl FnOnce() -> Result<T, Ended>) -> T {
+    let was = preempt::enter_host();
+    match body() {
+        Ok(answer) => {
+            preempt::restore(was);
+            answer
+        }
+        Err(why) => end(why),
+    }
+}
+
+/// Ends the running call: jumps back to its guard, whose caller tells a failure from a crash
+/// (`take_failure`). For `hosted`, and for what else holds nothing when it ends a call: the engine's
+/// own `hosted` (`render`'s hooks), and `preempt`'s way out of Roc's code.
+pub fn end(why: Ended) -> ! {
     // SAFETY: asks the guard only whether a call is guarded on this thread.
     if unsafe { rocx_guard_active() } == 0 {
-        crate::logging::error(
-            "rocx server: a failure outside a call the host guards",
-            &[("error", message.into())],
-        );
+        let (said, why) = match why {
+            Ended::Failed(why) => ("rocx server: a failure outside a call the host guards", why),
+            Ended::Crashed(why) => ("rocx server: Roc crashed outside a call the host guards", why),
+        };
+        crate::logging::error(said, &[("error", why.into())]);
         crate::logging::flush();
         std::process::abort();
     }
-    FAILURE.with(|slot| *slot.borrow_mut() = Some(message.clone()));
+    let message = match why {
+        Ended::Failed(why) => {
+            FAILURE.with(|slot| *slot.borrow_mut() = Some(why.clone()));
+            why
+        }
+        Ended::Crashed(why) => why,
+    };
     CRASH.with(|slot| *slot.borrow_mut() = Some(message));
     // SAFETY: The guard: a call is guarded (above), `message` has moved out, so this frame holds
-    // nothing; its callers hold nothing but `preempt::host()`'s guard (this function's contract).
+    // nothing, and its callers hold nothing either (this function's contract).
     unsafe { rocx_guard_escape() }
 }
 
-/// Ends the running call with a crash: one a host effect saw in a call it made, passed on.
-pub fn crash_outward(message: String) -> ! {
-    // SAFETY: asks the guard only whether a call is guarded on this thread.
-    if unsafe { rocx_guard_active() } == 0 {
-        crate::logging::error(
-            "rocx server: Roc crashed outside a call the host guards",
-            &[("error", message.into())],
-        );
-        crate::logging::flush();
-        std::process::abort();
-    }
-    CRASH.with(|slot| *slot.borrow_mut() = Some(message));
-    // SAFETY: The guard: as `fail`'s.
-    unsafe { rocx_guard_escape() }
-}
-
-/// Whether the call that just ended was failed (`fail`), and why.
+/// Whether the call that just ended was failed (`Ended::Failed`), and why.
 pub fn take_failure() -> Option<String> {
     FAILURE.with(|slot| slot.borrow_mut().take())
 }
@@ -400,21 +414,8 @@ pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
 /// to. It never returns, as Roc's ABI asks.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
-    let _host = preempt::host();
-    let message = text(bytes, len);
-    // SAFETY: asks the guard only whether a call is guarded on this thread.
-    if unsafe { rocx_guard_active() } == 0 {
-        crate::logging::error(
-            "rocx server: Roc crashed outside a call the host guards",
-            &[("error", message.into())],
-        );
-        crate::logging::flush();
-        std::process::abort();
-    }
-    CRASH.with(|slot| *slot.borrow_mut() = Some(message));
-    // SAFETY: The guard: a call is guarded (above) and `message` has moved out; the frames skipped
-    // are Roc's (and `_host`'s guard, The guard's exception).
-    unsafe { rocx_guard_escape() }
+    preempt::enter_host();
+    end(Ended::Crashed(text(bytes, len)))
 }
 
 fn text(bytes: *const u8, len: usize) -> String {
@@ -450,7 +451,7 @@ extern "C" fn host_expect_failed(_: *mut RocHost, bytes: *const u8, len: usize) 
     roc_expect_failed(bytes, len)
 }
 extern "C" fn host_crashed(_: *mut RocHost, bytes: *const u8, len: usize) {
-    let _host = preempt::host();
+    preempt::enter_host();
     roc_crashed(bytes, len)
 }
 

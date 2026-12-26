@@ -1,12 +1,13 @@
 // Every function Roc can call in the host says first that the host's code runs (D-057): its first
-// line is `let _host = preempt::host();`. The interrupt that cuts off a call past its time limit
+// line is `let _host = preempt::host();`, or, when it may end the call, `roc::hosted(|| {`, or
+// `enter_host();` when it only ends it (a crash), neither with a guard for the jump to skip. The interrupt that cuts off a call past its time limit
 // (`server/host/src/preempt.rs`) redirects a thread only while this flag says it runs Roc, so a
 // function that forgot the line would let it land in the host's code, holding a lock. Read from the
 // sources, so it needs no build: the functions the glue says the host defines for Roc (its runtime
 // and hosted symbols, `roc_platform_abi.rs`), every function the host exports, and the `RocHost`
 // callbacks the host hands Roc (`roc.rs`'s `host_*`) and the interrupt's own landing (`preempted`).
 // The one engine's hosted functions (engine/src/hosted.rs, the server's symbols for web/platform's
-// part of Host.roc since D-158) begin with `let _host = roc::entered();`, which sets
+// part of Host.roc since D-158) begin with `let _host = roc::entered();` (or `roc::hosted(|| {`), which sets
 // the same flag through the server's hooks (`render::HOOKS`); those left out of the server's build
 // (`#[cfg(not(feature = "server"))]`) are the server's own here. And server/platform/Host.roc's
 // signals section, a copy of web/platform/Host.roc's declarations that nothing else checks, is
@@ -26,8 +27,8 @@ const sources = readdirSync(src)
 	.concat([{ name: "engine/src/hosted.rs", text: readFileSync(join(engine, "hosted.rs"), "utf8") }]);
 
 /** The first line a guarded function's body begins with (`host()` alone in preempt.rs itself; the
- * engine's `roc::entered()`). */
-const GUARD = /^let _host = ((crate::)?(preempt::)?host\(\)|roc::entered\(\));/;
+ * engine's `roc::entered()`; `roc::hosted`'s body, in either; `enter_host()` where the call ends). */
+const GUARD = /^(let _host = ((crate::)?(preempt::)?host\(\)|roc::entered\(\));|roc::hosted\(\|\||(preempt::)?enter_host\(\);)/;
 
 /** Each `extern "C" fn` a source defines (not a declaration, nor a type): its name, whether it is
  * exported (`#[unsafe(no_mangle)]`), and what its body begins with. */
@@ -67,7 +68,7 @@ test("every function the glue says the host defines for Roc (its runtime and hos
 	const missing = wanted.filter((name) => !byName.has(name));
 	assert.deepEqual(missing, [], "declared by the glue, defined nowhere in the host's sources");
 	const unguarded = wanted.filter((name) => !GUARD.test(byName.get(name).body));
-	assert.deepEqual(unguarded, [], "Roc calls these: each must begin with `let _host = preempt::host();`");
+	assert.deepEqual(unguarded, [], "Roc calls these: each must begin with `let _host = preempt::host();` or `roc::hosted(|| …)`");
 });
 
 test("every function the host exports, the RocHost callbacks it hands Roc, and the interrupt's landing begin with the same line", () => {
@@ -76,13 +77,20 @@ test("every function the host exports, the RocHost callbacks it hands Roc, and t
 	const callbacks = ["host_alloc", "host_dealloc", "host_realloc", "host_dbg", "host_expect_failed", "host_crashed", "preempted"].map((name) => byName.get(name));
 	assert.ok(callbacks.every(Boolean), "roc.rs's RocHost callbacks and preempt.rs's landing are where this test looks");
 	const unguarded = [...exported, ...callbacks].filter((each) => !GUARD.test(each.body)).map((each) => `${each.file}: ${each.name}`);
-	assert.deepEqual(unguarded, [], "each must begin with `let _host = preempt::host();`");
+	assert.deepEqual(unguarded, [], "each must begin with `let _host = preempt::host();` or `roc::hosted(|| …)`");
 });
 
 test("the guard's trampoline says Roc runs only once its jump target is set, and the guard puts the flag back however its call ended", () => {
 	const roc = sources.find((each) => each.name === "roc.rs").text;
 	assert.match(roc, /extern "C" fn run<F: FnOnce\(\) -> R, R>\(data: \*mut c_void\) \{[\s\S]*?let was = preempt::enter_roc\(\);\s*slot\.out = Some\(call\(\)\);\s*preempt::restore\(was\);/);
 	assert.match(roc, /let in_roc = preempt::in_roc\(\);[\s\S]*?rocx_guarded\(run::<F, R>[\s\S]*?preempt::restore\(in_roc\);/);
+});
+
+test("a host function that ends its call jumps from roc::hosted alone, whose body has let go of what it held", () => {
+	const roc = sources.find((each) => each.name === "roc.rs").text;
+	assert.match(roc, /pub fn hosted<T>\(body: impl FnOnce\(\) -> Result<T, Ended>\) -> T \{\s*let was = preempt::enter_host\(\);\s*match body\(\) \{/);
+	const ends = sources.flatMap(({ name, text }) => [...text.matchAll(/^.*\broc::end\(.*$/gm)].map((match) => `${name}: ${match[0].trim()}`));
+	assert.deepEqual(ends.sort(), ["hosted.rs: roc::end(cut_off())", "render.rs: roc::end(Ended::Crashed(why))", "render.rs: roc::end(Ended::Failed(why))"], "the interrupt's landing and the engine's hooks, which hold nothing");
 });
 
 /** A Host.roc's hosted functions, by name (`keep!`), each with its type, whitespace made single

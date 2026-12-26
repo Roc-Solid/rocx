@@ -19,6 +19,8 @@
 //! A run is an ordinary call (not a background loop's): its waits don't end because the server is
 //! stopping, so a run under way as it stops finishes, and a stop hook writes what it writes.
 
+use crate::locked::Locked;
+use crate::roc::Ended;
 use crate::{abi, coroutine, hosted, logging, roc};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -49,22 +51,19 @@ static BEGUN: AtomicBool = AtomicBool::new(false);
 const ONLY_AT_START: &str = "set only while the server starts (the app's init!, a plugin's start): anywhere else, the call that set it could crash and free it";
 
 /// `Host.set_interval!`: interval `run`, every `ms` milliseconds once the start is over; its number.
-pub fn set_interval(ms: u64, run: abi::RocErasedCallable) -> u64 {
+fn set_interval(ms: u64, run: abi::RocErasedCallable) -> Result<u64, Ended> {
     if BEGUN.load(Ordering::Acquire) {
         roc::release(run);
-        roc::fail(format!("Process.set_interval! is {ONLY_AT_START}"));
+        return Err(Ended::Failed(format!("Process.set_interval! is {ONLY_AT_START}")));
     }
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    INTERVALS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(id, Interval::Set { ms, run: Kept(run) });
-    id
+    INTERVALS.locked().insert(id, Interval::Set { ms, run: Kept(run) });
+    Ok(id)
 }
 
 /// `Host.clear_interval!`: interval `id` stopped, after its run under way; none such, nothing.
 pub fn clear_interval(id: u64) {
-    let removed = INTERVALS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
+    let removed = INTERVALS.locked().remove(&id);
     match removed {
         // Cleared before it ran: the function goes now.
         Some(Interval::Set { run, .. }) => roc::release(run.0),
@@ -75,19 +74,20 @@ pub fn clear_interval(id: u64) {
 }
 
 /// `Host.on_stop!`: `run`, once as the server stops.
-pub fn on_stop(run: abi::RocErasedCallable) {
+fn on_stop(run: abi::RocErasedCallable) -> Result<(), Ended> {
     if BEGUN.load(Ordering::Acquire) {
         roc::release(run);
-        roc::fail(format!("Process.on_stop! is {ONLY_AT_START}"));
+        return Err(Ended::Failed(format!("Process.on_stop! is {ONLY_AT_START}")));
     }
-    STOP_HOOKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(Kept(run));
+    STOP_HOOKS.locked().push(Kept(run));
+    Ok(())
 }
 
 /// The start is over, and worked: each interval set during it starts (its first run `ms` from
 /// now), and nothing more may be set.
 pub fn begin() {
     BEGUN.store(true, Ordering::Release);
-    let mut intervals = INTERVALS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut intervals = INTERVALS.locked();
     let ids: Vec<u64> = intervals.keys().copied().collect();
     for id in ids {
         if let Some(Interval::Set { ms, run }) = intervals.remove(&id) {
@@ -137,7 +137,7 @@ async fn once(callable: Kept) -> Result<(), String> {
 /// hook runs, once, in the order they were set.
 pub async fn finish() {
     let running: Vec<JoinHandle<()>> = {
-        let mut intervals = INTERVALS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut intervals = INTERVALS.locked();
         std::mem::take(&mut *intervals)
             .into_values()
             .filter_map(|interval| match interval {
@@ -149,8 +149,7 @@ pub async fn finish() {
     for task in running {
         let _ = task.await;
     }
-    let hooks =
-        std::mem::take(&mut *STOP_HOOKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    let hooks = std::mem::take(&mut *STOP_HOOKS.locked());
     for hook in hooks {
         if let Err(why) = once(Kept(hook.0)).await {
             logging::error("rocx server: a stop hook crashed", &[("error", why.into())]);
@@ -163,8 +162,7 @@ pub async fn finish() {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_set_interval(ms: u64, run: abi::RocErasedCallable) -> u64 {
-    let _host = crate::preempt::host();
-    set_interval(ms, run)
+    roc::hosted(|| set_interval(ms, run))
 }
 
 #[unsafe(no_mangle)]
@@ -175,6 +173,5 @@ pub extern "C" fn roc_host_clear_interval(id: u64) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_on_stop(run: abi::RocErasedCallable) {
-    let _host = crate::preempt::host();
-    on_stop(run)
+    roc::hosted(|| on_stop(run))
 }

@@ -20,6 +20,7 @@ use super::postgres;
 #[cfg(feature = "turso")]
 use super::turso;
 use super::{Client, sqlite};
+use crate::locked::Locked;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -63,7 +64,7 @@ pub async fn scratch_for(url: &str) -> Result<String, String> {
             )
         })?;
         let scratch = postgres::with_database(url, &name)?;
-        *MADE.lock().unwrap() = Some(Made::Postgres { server: url.to_string(), name });
+        *MADE.locked() = Some(Made::Postgres { server: url.to_string(), name });
         return Ok(scratch);
     }
     let Some((scheme, rest)) = url.split_once(':') else {
@@ -72,7 +73,7 @@ pub async fn scratch_for(url: &str) -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("rocx-check-{stamp}"));
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("the check's scratch directory {}: {error}", dir.display()))?;
-    *MADE.lock().unwrap() = Some(Made::Dir(dir.clone()));
+    *MADE.locked() = Some(Made::Dir(dir.clone()));
     let mode = if rest.ends_with("?mvcc=off") { "?mvcc=off" } else { "" };
     Ok(format!("{scheme}:{}{mode}", dir.join("check.db").display()))
 }
@@ -80,7 +81,7 @@ pub async fn scratch_for(url: &str) -> Result<String, String> {
 /// Removes what the check made: the scratch file's directory, or the scratch Postgres database
 /// (its connections ended with it).
 pub async fn finish() {
-    let made = MADE.lock().unwrap().take();
+    let made = MADE.locked().take();
     match made {
         Some(Made::Dir(dir)) => {
             let _ = std::fs::remove_dir_all(dir);

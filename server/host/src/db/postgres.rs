@@ -8,6 +8,7 @@
 //! the job workers, in Roc, hear that a job was queued.
 
 use super::Param;
+use crate::locked::Locked;
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use futures_util::StreamExt;
 use serde_json::{Map, Value};
@@ -81,12 +82,11 @@ pub async fn start_listening(url: &str) -> Result<(), String> {
 /// Listens to `channel`, if nothing has yet.
 pub async fn listen(channel: &str) -> Result<(), String> {
     let Some(client) = LISTENER.get() else { return Err(super::NONE.into()) };
-    let fresh =
-        CHANNELS.lock().unwrap().get_or_insert_with(HashSet::new).insert(channel.to_string());
+    let fresh = CHANNELS.locked().get_or_insert_with(HashSet::new).insert(channel.to_string());
     if fresh {
         let quoted = channel.replace('"', "\"\"");
         if let Err(error) = client.batch_execute(&format!("listen \"{quoted}\"")).await {
-            CHANNELS.lock().unwrap().get_or_insert_with(HashSet::new).remove(channel);
+            CHANNELS.locked().get_or_insert_with(HashSet::new).remove(channel);
             return Err(described(error));
         }
     }

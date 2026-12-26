@@ -33,6 +33,7 @@
 //! its own (the coroutines' stacks), and a wasm call runs on a thread for blocking work.
 
 use crate::client;
+use crate::locked::Locked;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -160,7 +161,7 @@ impl Project {
     /// RESERVED never waits (two would-be writers each holding SHARED would wait for each other).
     fn lock(&self, who: u64, held: &mut i32, level: i32) -> i32 {
         let deadline = Instant::now() + LOCK_WAIT;
-        let mut l = self.locks.lock().unwrap_or_else(|p| p.into_inner());
+        let mut l = self.locks.locked();
         if *held >= level {
             return 0;
         }
@@ -201,7 +202,7 @@ impl Project {
     }
 
     fn unlock(&self, who: u64, held: &mut i32, level: i32) {
-        let mut l = self.locks.lock().unwrap_or_else(|p| p.into_inner());
+        let mut l = self.locks.locked();
         if *held >= RESERVED {
             if l.reserved == Some(who) {
                 l.reserved = None;
@@ -221,7 +222,7 @@ impl Project {
     }
 
     fn check_reserved(&self) -> i32 {
-        let l = self.locks.lock().unwrap_or_else(|p| p.into_inner());
+        let l = self.locks.locked();
         (l.reserved.is_some() || l.pending.is_some() || l.exclusive.is_some()) as i32
     }
 
@@ -230,7 +231,7 @@ impl Project {
         if id == 0 {
             return Some(f(&self.main));
         }
-        let mut j = self.journal.lock().unwrap_or_else(|p| p.into_inner());
+        let mut j = self.journal.locked();
         if j.is_none() {
             if !create && !self.journal_path.exists() {
                 return None;
@@ -457,7 +458,7 @@ fn sweep(runner: &Runner) {
     let now = Instant::now();
     let mut asleep = Vec::new();
     let live: Vec<PathBuf> = {
-        let mut slots = runner.slots.lock().unwrap_or_else(|p| p.into_inner());
+        let mut slots = runner.slots.locked();
         for ((module, data), slot) in slots.iter_mut() {
             if instance_goes(now, slot.busy, slot.used)
                 && let Some(mut instance) = slot.instance.take()
@@ -482,7 +483,7 @@ fn sweep(runner: &Runner) {
     }
     let mut unloaded = Vec::new();
     {
-        let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
+        let mut modules = runner.modules.locked();
         let known: Vec<(PathBuf, Instant, bool)> = modules
             .iter()
             .map(|(path, loaded)| (path.clone(), loaded.used, live.contains(path)))
@@ -501,7 +502,7 @@ fn sweep(runner: &Runner) {
         );
     }
     let closed: Vec<PathBuf> = {
-        let mut projects = runner.projects.lock().unwrap_or_else(|p| p.into_inner());
+        let mut projects = runner.projects.locked();
         // A request about to use a directory takes it from this list, under this lock, so none can
         // be between the count and the close.
         let idle: Vec<PathBuf> = projects
@@ -539,7 +540,7 @@ fn module_of(runner: &Runner, path: &str) -> Result<(PathBuf, SystemTime, Module
     let version = fs::metadata(&module_path)
         .and_then(|m| m.modified())
         .map_err(|e| format!("{path}: {e}"))?;
-    let mut modules = runner.modules.lock().unwrap_or_else(|p| p.into_inner());
+    let mut modules = runner.modules.locked();
     if let Some(loaded) = modules.get_mut(&module_path)
         && loaded.version == version
     {
@@ -579,7 +580,7 @@ fn module_of(runner: &Runner, path: &str) -> Result<(PathBuf, SystemTime, Module
 fn project_of(runner: &Runner, data: &str) -> Result<(PathBuf, Arc<Project>), String> {
     fs::create_dir_all(data).map_err(|e| format!("{data}: {e}"))?;
     let data_path = fs::canonicalize(data).map_err(|e| format!("{data}: {e}"))?;
-    let mut projects = runner.projects.lock().unwrap_or_else(|p| p.into_inner());
+    let mut projects = runner.projects.locked();
     let project = match projects.get(&data_path) {
         Some(project) => project.clone(),
         None => {
@@ -633,7 +634,7 @@ impl Taken<'_> {
 
 impl Drop for Taken<'_> {
     fn drop(&mut self) {
-        let mut slots = self.runner.slots.lock().unwrap_or_else(|p| p.into_inner());
+        let mut slots = self.runner.slots.locked();
         if let Some(slot) = slots.get_mut(&self.key) {
             slot.instance = self.kept.take();
             slot.busy = false;
@@ -665,7 +666,7 @@ fn claim(
     version: SystemTime,
     deadline: Instant,
 ) -> Result<Option<Instance>, Refused> {
-    let mut slots = slots.lock().unwrap_or_else(|p| p.into_inner());
+    let mut slots = slots.locked();
     loop {
         let slot = slots.entry(key.clone()).or_insert_with(|| Slot {
             instance: None,
@@ -874,7 +875,7 @@ fn imports(engine: &Engine) -> Result<Linker<State>, Error> {
             return 1;
         }
         let project = &c.data().project;
-        *project.journal.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *project.journal.locked() = None;
         match fs::remove_file(&project.journal_path) {
             Ok(()) => 0,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,

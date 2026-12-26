@@ -1,6 +1,7 @@
 //! `Live` (`server/platform/Live.roc`): topics, which carry messages to every call listening, and
 //! rooms, which count who is in them, all in the server's memory (one server, so no broker).
 
+use crate::locked::Locked;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use tokio::sync::broadcast;
@@ -30,7 +31,7 @@ fn rooms() -> &'static Mutex<HashMap<String, u64>> {
 /// subscribed to before the lock is let go of (`listen`): forgotten in between, by another thread's
 /// use of any topic, its listener would hear nothing published after.
 fn channel<T>(topic: &str, then: impl FnOnce(&broadcast::Sender<Message>) -> T) -> T {
-    let mut topics = topics().lock().unwrap();
+    let mut topics = topics().locked();
     topics.retain(|_, sender| sender.receiver_count() > 0);
     then(topics.entry(topic.to_string()).or_insert_with(|| broadcast::channel(BACKLOG).0))
 }
@@ -49,14 +50,14 @@ pub fn listen(topic: &str) -> broadcast::Receiver<Message> {
 
 /// One more in `room`; those listening hear `join`.
 pub fn join(room: &str) {
-    *rooms().lock().unwrap().entry(room.to_string()).or_insert(0) += 1;
+    *rooms().locked().entry(room.to_string()).or_insert(0) += 1;
     publish(room, "join");
 }
 
 /// One fewer in `room`; those listening hear `leave`.
 pub fn leave(room: &str) {
     {
-        let mut rooms = rooms().lock().unwrap();
+        let mut rooms = rooms().locked();
         if let Some(count) = rooms.get_mut(room) {
             *count = count.saturating_sub(1);
             if *count == 0 {
@@ -68,7 +69,7 @@ pub fn leave(room: &str) {
 }
 
 pub fn count(room: &str) -> u64 {
-    rooms().lock().unwrap().get(room).copied().unwrap_or(0)
+    rooms().locked().get(room).copied().unwrap_or(0)
 }
 
 #[cfg(test)]

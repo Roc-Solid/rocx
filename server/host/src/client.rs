@@ -25,6 +25,7 @@
 //! `open_chunked` keeps the body for Roc to read a chunk at a time (`chunk`, `Http.fetch_chunks!`),
 //! within the same limits, the time limit counted from the request to the body's last byte.
 
+use crate::locked::Locked;
 use crate::proxy::{self, Proxy};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
@@ -277,7 +278,7 @@ pub async fn open_chunked(
 /// The next chunk of the body kept as `id` (`open_chunked`), as it comes: empty at its end, when it
 /// is let go, as it is after an error.
 pub async fn chunk(id: u64) -> Result<Vec<u8>, Failure> {
-    let Some(mut chunked) = CHUNKED.lock().unwrap().remove(&id) else {
+    let Some(mut chunked) = CHUNKED.locked().remove(&id) else {
         return Err(Failure::Http("that answer's body was read to its end, or let go".into()));
     };
     let next = match chunked.until {
@@ -290,14 +291,14 @@ pub async fn chunk(id: u64) -> Result<Vec<u8>, Failure> {
     if let Some(left) = &mut chunked.left {
         *left = left.checked_sub(data.len() as u64).ok_or(Failure::TooLarge)?;
     }
-    CHUNKED.lock().unwrap().insert(id, chunked);
+    CHUNKED.locked().insert(id, chunked);
     Ok(data.to_vec())
 }
 
 /// Lets go of a body kept to be read in chunks: what has come of it is drained, or its connection
 /// closed (`Lent::back`).
 pub fn let_go(id: u64) {
-    CHUNKED.lock().unwrap().remove(&id);
+    CHUNKED.locked().remove(&id);
 }
 
 /// A body's next bytes (trailers skipped), or `None` at its end.
@@ -498,7 +499,7 @@ static POOL: LazyLock<Mutex<Pool>> = LazyLock::new(Mutex::default);
 
 /// An idle connection to `key`, still open and kept, if there is one.
 fn checkout(key: &str) -> Option<Sender> {
-    let mut pool = POOL.lock().unwrap();
+    let mut pool = POOL.locked();
     let list = pool.idle.get_mut(key)?;
     let now = Instant::now();
     let mut found = None;
@@ -532,7 +533,7 @@ impl Lent {
         if keep.is_zero() || sender.ready().await.is_err() {
             return;
         }
-        let mut pool = POOL.lock().unwrap();
+        let mut pool = POOL.locked();
         let list = pool.idle.entry(key).or_default();
         if list.len() >= IDLE_PER_PLACE {
             list.remove(0);
@@ -564,7 +565,7 @@ impl Lent {
 async fn sweep() {
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let mut pool = POOL.lock().unwrap();
+        let mut pool = POOL.locked();
         let now = Instant::now();
         pool.idle.retain(|_, list| {
             list.retain(|idle| idle.until > now && !idle.sender.is_closed());

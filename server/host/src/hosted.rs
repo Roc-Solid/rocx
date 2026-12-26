@@ -21,13 +21,13 @@
 //! A call with a deadline (`Host.isolated!` given a time limit: a job's) is cut off by the first
 //! effect that waits past it (Postgres, a socket, a request to another server, a sleep, an
 //! actor's answer, a live topic): the effect stops waiting, lets go of what it holds (a statement
-//! is cancelled and its connection closed), and jumps back to the call's guard, as a crash does
+//! is cancelled and its connection closed), and the call ends as a crash ends it
 //! (`cut_off`), so the call can't carry on past its limit whatever it does with errors. Calls it
 //! runs inside it share its deadline; an actor it asks doesn't (its turn is its own, and ends as
 //! it would). Roc that loops without an effect is ended where it runs (`preempt`, D-057), which is
 //! told the deadline of the call running on each thread as calls start, pause, resume and end. Every
-//! function here Roc calls begins `let _host = preempt::host();`: the host's code runs, and the
-//! interrupt waits for Roc's (`server/test/host-entries.test.mjs` fails on one that doesn't).
+//! function here Roc calls begins `let _host = preempt::host();`, or is a body given to
+//! `roc::hosted` when it may end the call: the host's code runs, and the interrupt waits for Roc's (`server/test/host-entries.test.mjs` fails on one that doesn't).
 
 use crate::abi::{
     AnonStruct2e6fc7635560c0c3 as Isolated, AnonStruct3ed536693d8b85f3 as Answered,
@@ -48,6 +48,8 @@ use crate::abi::{
     HostWasmRespondResultTag, HostZoneOffsetResult, HostZoneOffsetResultPayload,
     HostZoneOffsetResultTag, RocList, RocListWith, RocStr,
 };
+use crate::locked::Locked;
+use crate::roc::Ended;
 use crate::{actors, blobs, client, coroutine, db, kv, live, memory, preempt, roc, settings, tcp};
 use bytes::Bytes;
 use futures_util::future::select_all;
@@ -391,30 +393,27 @@ fn within<T>(future: impl Future<Output = Result<T, String>>) -> Result<Result<T
     if late { Err(Late) } else { Ok(done) }
 }
 
-/// What an effect came to, or, if it waited past the call's deadline, the call cut off.
-fn in_time<T>(waited: Result<T, Late>) -> T {
-    match waited {
-        Ok(done) => done,
-        Err(Late) => cut_off(),
-    }
+/// What an effect came to, or, if it waited past the call's deadline, the call's end (`cut_off`).
+fn in_time<T>(waited: Result<T, Late>) -> Result<T, Ended> {
+    waited.map_err(|Late| cut_off())
 }
 
 /// Ends the running call because its deadline has passed, wherever Roc's code was (`preempt`): as
 /// an effect that waited past it would (`cut_off`). Called from Roc's code, holding nothing.
 pub fn preempted() -> ! {
-    cut_off()
+    roc::end(cut_off())
 }
 
-/// Ends the running call because its deadline has passed: marked as cut off, and jumped back to
-/// its guard, as a crash is (what it allocated is freed; what it holds is given back when its
-/// context ends). Called last in a hosted function, holding nothing to drop.
-fn cut_off() -> ! {
+/// The running call's end because its deadline has passed: marked as cut off, and ended as a crash
+/// is (what it allocated is freed; what it holds is given back when its context ends), once the
+/// hosted function that answers this has returned it to `roc::hosted`.
+fn cut_off() -> Ended {
     let limit_ms = CALL.with(|context| {
         let mut context = context.borrow_mut();
         context.cut_off = true;
         context.limit_ms
     });
-    roc::crash_outward(format!("timed out after {limit_ms} ms"))
+    Ended::Crashed(format!("timed out after {limit_ms} ms"))
 }
 
 /// The request the running call answers, if it answers one.
@@ -870,16 +869,18 @@ pub extern "C" fn roc_host_send(data: RocStr) -> bool {
 /// says so), a background loop's when the server stops.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_sleep(ms: u64) {
-    let _host = preempt::host();
-    let gone = CALL.with(|context| context.borrow().gone());
-    let slept = within(async {
-        tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(ms)) => {}
-            _ = gone => {}
-        }
+    roc::hosted(|| {
+        let gone = CALL.with(|context| context.borrow().gone());
+        let slept = within(async {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(ms)) => {}
+                _ = gone => {}
+            }
+            Ok(())
+        });
+        let _ = in_time(slept)?;
         Ok(())
-    });
-    let _ = in_time(slept);
+    })
 }
 
 // ---- The request: what it is, where its page is ----
@@ -1092,38 +1093,42 @@ pub extern "C" fn roc_host_page_scripts(urls: RocStr) {
 /// is refused at once; an ask not answered in 30 s (or by the call's deadline) is given up on.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_actor_ask(kind: RocStr, key: RocStr, message: RocStr) -> TextResult {
-    let _host = preempt::host();
-    let answered = {
-        let to = actors::Id { kind: taken(kind), key: taken(key) };
-        let message = taken(message);
-        let waiting = turns_waiting();
-        if waiting.last() == Some(&to) {
-            Ok(Err(format!("{} asked itself: it would wait for its own answer forever", to.who())))
-        } else if let (true, Some(asker)) = (waiting.contains(&to), waiting.last()) {
-            Ok(Err(format!(
-                "{} asked {}, whose turn waits on its answer: it would wait forever",
-                asker.who(),
-                to.who()
-            )))
-        } else {
-            match actors::ask(to.clone(), message, waiting) {
-                Err(why) => Ok(Err(why)),
-                Ok(answer) => within(async move {
-                    match tokio::time::timeout(PATIENCE, answer).await {
-                        Ok(Ok(reply)) => reply,
-                        Ok(Err(_)) => {
-                            Err(format!("{} didn't answer: the server is stopping", to.who()))
+    roc::hosted(|| {
+        let answered = {
+            let to = actors::Id { kind: taken(kind), key: taken(key) };
+            let message = taken(message);
+            let waiting = turns_waiting();
+            if waiting.last() == Some(&to) {
+                Ok(Err(format!(
+                    "{} asked itself: it would wait for its own answer forever",
+                    to.who()
+                )))
+            } else if let (true, Some(asker)) = (waiting.contains(&to), waiting.last()) {
+                Ok(Err(format!(
+                    "{} asked {}, whose turn waits on its answer: it would wait forever",
+                    asker.who(),
+                    to.who()
+                )))
+            } else {
+                match actors::ask(to.clone(), message, waiting) {
+                    Err(why) => Ok(Err(why)),
+                    Ok(answer) => within(async move {
+                        match tokio::time::timeout(PATIENCE, answer).await {
+                            Ok(Ok(reply)) => reply,
+                            Ok(Err(_)) => {
+                                Err(format!("{} didn't answer: the server is stopping", to.who()))
+                            }
+                            Err(_) => Err(format!(
+                                "{} hasn't answered in 30 s (is it waiting on one that is waiting on it?)",
+                                to.who()
+                            )),
                         }
-                        Err(_) => Err(format!(
-                            "{} hasn't answered in 30 s (is it waiting on one that is waiting on it?)",
-                            to.who()
-                        )),
-                    }
-                }),
+                    }),
+                }
             }
-        }
-    };
-    text_or_error(in_time(answered))
+        };
+        Ok(text_or_error(in_time(answered)?))
+    })
 }
 
 /// Sends the actor of kind `kind` called `key` a message (JSON), answered by no one: once there is
@@ -1132,24 +1137,26 @@ pub extern "C" fn roc_host_actor_ask(kind: RocStr, key: RocStr, message: RocStr)
 /// asks, doesn't wait: the room would come only once its own turn had ended.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_actor_tell(kind: RocStr, key: RocStr, message: RocStr) {
-    let _host = preempt::host();
-    let to = actors::Id { kind: taken(kind), key: taken(key) };
-    let wait = !turns_waiting().contains(&to);
-    let Some(room) = actors::tell(to.clone(), taken(message), wait) else { return };
-    // Let in, or dropped by the router (its kind is none of the app's: logged there; the server
-    // stopping): either way, done waiting.
-    let waited = within(async move {
-        match tokio::time::timeout(PATIENCE, room).await {
-            Ok(_) => Ok(()),
-            Err(_) => Err(String::new()),
+    roc::hosted(|| {
+        let to = actors::Id { kind: taken(kind), key: taken(key) };
+        let wait = !turns_waiting().contains(&to);
+        let Some(room) = actors::tell(to.clone(), taken(message), wait) else { return Ok(()) };
+        // Let in, or dropped by the router (its kind is none of the app's: logged there; the server
+        // stopping): either way, done waiting.
+        let waited = within(async move {
+            match tokio::time::timeout(PATIENCE, room).await {
+                Ok(_) => Ok(()),
+                Err(_) => Err(String::new()),
+            }
+        });
+        if in_time(waited)?.is_err() {
+            crate::logging::error(
+                "rocx actor: a message dropped: its actor's mailbox stayed full for 30 s",
+                &[("actor", to.kind.into()), ("key", to.key.into())],
+            );
         }
-    });
-    if in_time(waited).is_err() {
-        crate::logging::error(
-            "rocx actor: a message dropped: its actor's mailbox stayed full for 30 s",
-            &[("actor", to.kind.into()), ("key", to.key.into())],
-        );
-    }
+        Ok(())
+    })
 }
 
 /// Sends the actor of kind `kind` called `key` a message (JSON) in `ms` milliseconds, as the timer
@@ -1260,11 +1267,10 @@ pub extern "C" fn roc_host_random_u64() -> u64 {
 /// token is ever made of anything less.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_random_bytes(count: u64) -> RocListWith<u8, false> {
-    let _host = preempt::host();
-    match random(count as usize) {
-        Ok(bytes) => roc_bytes(&bytes),
-        Err(why) => roc::crash_outward(why),
-    }
+    roc::hosted(|| match random(count as usize) {
+        Ok(bytes) => Ok(roc_bytes(&bytes)),
+        Err(why) => Err(Ended::Crashed(why)),
+    })
 }
 
 fn random(count: usize) -> Result<Vec<u8>, String> {
@@ -1315,31 +1321,32 @@ pub extern "C" fn roc_host_db_flavor() -> u8 {
 /// notices.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_db_notify(channel: RocStr, payload: RocStr) -> HostDbScriptResult {
-    let _host = preempt::host();
-    if db::flavor().is_some_and(db::Flavor::in_process) {
-        let (channel, payload) = (taken(channel), taken(payload));
-        let kept = CALL.with(|context| {
-            let mut context = context.borrow_mut();
-            if let Some(why) = context.broken.clone() {
-                // Refused in a transaction that can't commit, as a statement is.
-                Err(why)
-            } else if context.transaction.is_some() {
-                context.notices.push((channel.clone(), payload.clone()));
-                Ok(true)
-            } else {
-                Ok(false)
+    roc::hosted(|| {
+        if db::flavor().is_some_and(db::Flavor::in_process) {
+            let (channel, payload) = (taken(channel), taken(payload));
+            let kept = CALL.with(|context| {
+                let mut context = context.borrow_mut();
+                if let Some(why) = context.broken.clone() {
+                    // Refused in a transaction that can't commit, as a statement is.
+                    Err(why)
+                } else if context.transaction.is_some() {
+                    context.notices.push((channel.clone(), payload.clone()));
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            });
+            if kept == Ok(false) {
+                live::publish(&format!("db:{channel}"), &payload);
             }
-        });
-        if kept == Ok(false) {
-            live::publish(&format!("db:{channel}"), &payload);
+            return Ok(done(kept.map(|_| ())));
         }
-        return done(kept.map(|_| ()));
-    }
-    let waited = {
-        let (channel, payload) = (taken(channel), taken(payload));
-        on_db(async |client, _| db::notify(client, &channel, &payload).await)
-    };
-    done(in_time(waited))
+        let waited = {
+            let (channel, payload) = (taken(channel), taken(payload));
+            on_db(async |client, _| db::notify(client, &channel, &payload).await)
+        };
+        Ok(done(in_time(waited)?))
+    })
 }
 
 /// What the call's transaction notified, published now that it has committed.
@@ -1350,37 +1357,37 @@ fn publish_notices() {
     }
 }
 
-// Each runs its statement in `on_db` and drops what it took before `in_time`, which may cut the call
-// off (the frame must hold nothing to drop then).
-
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_db_query(sql: RocStr, params: RocStr) -> TextResult {
-    let _host = preempt::host();
-    let waited = {
-        let (sql, params) = (taken(sql), taken(params));
-        on_db(async |client, _| db::query(client, &sql, &params).await)
-    };
-    text_or_error(in_time(waited))
+    roc::hosted(|| {
+        let waited = {
+            let (sql, params) = (taken(sql), taken(params));
+            on_db(async |client, _| db::query(client, &sql, &params).await)
+        };
+        Ok(text_or_error(in_time(waited)?))
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_db_execute(sql: RocStr, params: RocStr) -> HostDbExecuteResult {
-    let _host = preempt::host();
-    let waited = {
-        let (sql, params) = (taken(sql), taken(params));
-        on_db(async |client, _| db::execute(client, &sql, &params).await)
-    };
-    number_or_error(in_time(waited))
+    roc::hosted(|| {
+        let waited = {
+            let (sql, params) = (taken(sql), taken(params));
+            on_db(async |client, _| db::execute(client, &sql, &params).await)
+        };
+        Ok(number_or_error(in_time(waited)?))
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_db_script(sql: RocStr) -> HostDbScriptResult {
-    let _host = preempt::host();
-    let waited = {
-        let sql = taken(sql);
-        on_db(async |client, in_transaction| db::script(client, in_transaction, &sql).await)
-    };
-    done(in_time(waited))
+    roc::hosted(|| {
+        let waited = {
+            let sql = taken(sql);
+            on_db(async |client, in_transaction| db::script(client, in_transaction, &sql).await)
+        };
+        Ok(done(in_time(waited)?))
+    })
 }
 
 /// Begins a transaction on a connection the call keeps until it ends; or, inside the one the call
@@ -1388,56 +1395,59 @@ pub extern "C" fn roc_host_db_script(sql: RocStr) -> HostDbScriptResult {
 /// `roc_host_db_rollback` rolls back to, the transaction around it going on.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_db_begin() -> HostDbScriptResult {
-    let _host = preempt::host();
-    let open = CALL.with(|context| {
-        let context = context.borrow();
-        context.transaction.is_some().then_some(context.levels.len())
-    });
-    if let Some(levels) = open {
-        let depth = levels + 1;
-        let begun = in_time(on_db(async |client, _| db::savepoint(client, depth).await));
-        if begun.is_ok() {
-            CALL.with(|context| {
-                let mut context = context.borrow_mut();
-                let notified = context.notices.len();
-                context.levels.push(notified);
-            });
-        }
-        return done(begun);
-    }
-    // The connection, then `begin` on it: one cut off after `begin` was sent is closed, never given
-    // back to the pool with a transaction open. Exclusive if the last one needed it.
-    let (exclusive, lost) = CALL.with(|context| {
-        let mut context = context.borrow_mut();
-        context.lost = if context.conflicted && !context.exclusive { context.lost + 1 } else { 0 };
-        context.conflicted = false;
-        (std::mem::take(&mut context.exclusive), context.lost)
-    });
-    // Run again after losing to another's write: a pause first, random, longer each time.
-    if lost > 0 {
-        let pause = db::backoff(lost);
-        if within(async move {
-            tokio::time::sleep(pause).await;
-            Ok(())
-        })
-        .is_err()
-        {
-            cut_off();
-        }
-    }
-    let waited = match within(db::client()) {
-        Ok(Ok(client)) => match within(db::begin(&client, exclusive)) {
-            Err(Late) => {
-                abandon(client);
-                Err(Late)
+    roc::hosted(|| {
+        let open = CALL.with(|context| {
+            let context = context.borrow();
+            context.transaction.is_some().then_some(context.levels.len())
+        });
+        if let Some(levels) = open {
+            let depth = levels + 1;
+            let begun = in_time(on_db(async |client, _| db::savepoint(client, depth).await))?;
+            if begun.is_ok() {
+                CALL.with(|context| {
+                    let mut context = context.borrow_mut();
+                    let notified = context.notices.len();
+                    context.levels.push(notified);
+                });
             }
-            Ok(begun) => Ok(begun
-                .map(|()| CALL.with(|context| context.borrow_mut().transaction = Some(client)))),
-        },
-        Ok(Err(why)) => Ok(Err(why)),
-        Err(Late) => Err(Late),
-    };
-    done(in_time(waited))
+            return Ok(done(begun));
+        }
+        // The connection, then `begin` on it: one cut off after `begin` was sent is closed, never given
+        // back to the pool with a transaction open. Exclusive if the last one needed it.
+        let (exclusive, lost) = CALL.with(|context| {
+            let mut context = context.borrow_mut();
+            context.lost =
+                if context.conflicted && !context.exclusive { context.lost + 1 } else { 0 };
+            context.conflicted = false;
+            (std::mem::take(&mut context.exclusive), context.lost)
+        });
+        // Run again after losing to another's write: a pause first, random, longer each time.
+        if lost > 0 {
+            let pause = db::backoff(lost);
+            if within(async move {
+                tokio::time::sleep(pause).await;
+                Ok(())
+            })
+            .is_err()
+            {
+                return Err(cut_off());
+            }
+        }
+        let waited = match within(db::client()) {
+            Ok(Ok(client)) => match within(db::begin(&client, exclusive)) {
+                Err(Late) => {
+                    abandon(client);
+                    Err(Late)
+                }
+                Ok(begun) => Ok(begun.map(|()| {
+                    CALL.with(|context| context.borrow_mut().transaction = Some(client))
+                })),
+            },
+            Ok(Err(why)) => Ok(Err(why)),
+            Err(Late) => Err(Late),
+        };
+        Ok(done(in_time(waited)?))
+    })
 }
 
 /// Commits the call's transaction, publishing what it notified (SQLite, Turso); or, in a level of
@@ -1445,47 +1455,50 @@ pub extern "C" fn roc_host_db_begin() -> HostDbScriptResult {
 /// commit (`broken`) is rolled back, and says why.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_db_commit() -> HostDbScriptResult {
-    let _host = preempt::host();
-    let levels = CALL.with(|context| context.borrow().levels.len());
-    if levels > 0 {
-        return done(released(levels));
-    }
-    let pinned = CALL.with(|context| {
-        let mut context = context.borrow_mut();
-        context.transaction.take().map(|client| (client, context.broken.take()))
-    });
-    let Some((client, broken)) = pinned else { return done(Err("no transaction is open".into())) };
-    let waited = match broken {
-        Some(why) => {
-            rolled_back(client);
-            Ok(Err(why))
+    roc::hosted(|| {
+        let levels = CALL.with(|context| context.borrow().levels.len());
+        if levels > 0 {
+            return Ok(done(released(levels)?));
         }
-        None => match within(db::commit(&client)) {
-            Err(Late) => {
-                abandon(client);
-                Err(Late)
+        let pinned = CALL.with(|context| {
+            let mut context = context.borrow_mut();
+            context.transaction.take().map(|client| (client, context.broken.take()))
+        });
+        let Some((client, broken)) = pinned else {
+            return Ok(done(Err("no transaction is open".into())));
+        };
+        let waited = match broken {
+            Some(why) => {
+                rolled_back(client);
+                Ok(Err(why))
             }
-            Ok(committed) => {
-                if let Err(why) = &committed {
-                    noted(why);
-                    rolled_back(client);
+            None => match within(db::commit(&client)) {
+                Err(Late) => {
+                    abandon(client);
+                    Err(Late)
                 }
-                Ok(committed)
-            }
-        },
-    };
-    if let Ok(Ok(())) = &waited {
-        publish_notices();
-    }
-    CALL.with(|context| context.borrow_mut().transaction_ended());
-    done(in_time(waited))
+                Ok(committed) => {
+                    if let Err(why) = &committed {
+                        noted(why);
+                        rolled_back(client);
+                    }
+                    Ok(committed)
+                }
+            },
+        };
+        if let Ok(Ok(())) = &waited {
+            publish_notices();
+        }
+        CALL.with(|context| context.borrow_mut().transaction_ended());
+        Ok(done(in_time(waited)?))
+    })
 }
 
 /// Ends level `depth` of the call's transaction (`release`), what it wrote kept in the level around
 /// it. One that can't be released (on Postgres, a statement of it failed and its body went on) is
 /// undone instead, so the level around it can go on, and says why; one that can't be undone either
 /// leaves the transaction broken. Either way the level has ended.
-fn released(depth: usize) -> Result<(), String> {
+fn released(depth: usize) -> Result<Result<(), String>, Ended> {
     let waited = on_db(async |client, _| match db::release(client, depth).await {
         Ok(()) => Ok(None),
         Err(why) => match db::rollback_to(client, depth).await {
@@ -1493,8 +1506,8 @@ fn released(depth: usize) -> Result<(), String> {
             Err(undoing) => Err(format!("{why} (and undoing the level: {undoing})")),
         },
     });
-    let outcome = in_time(waited);
-    CALL.with(|context| {
+    let outcome = in_time(waited)?;
+    Ok(CALL.with(|context| {
         let mut context = context.borrow_mut();
         let notified = context.levels.pop().unwrap_or(context.notices.len());
         match outcome {
@@ -1511,7 +1524,7 @@ fn released(depth: usize) -> Result<(), String> {
                 Err(why)
             }
         }
-    })
+    }))
 }
 
 /// Rolls back the call's transaction; or, in a level of it, rolls back to that level's savepoint and
@@ -1520,31 +1533,33 @@ fn released(depth: usize) -> Result<(), String> {
 /// transaction broken: it can't commit, and its body learns so at its next statement.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_db_rollback() {
-    let _host = preempt::host();
-    let levels = CALL.with(|context| context.borrow().levels.len());
-    if levels > 0 {
-        let undone = in_time(on_db(async |client, _| db::rollback_to(client, levels).await));
-        CALL.with(|context| {
+    roc::hosted(|| {
+        let levels = CALL.with(|context| context.borrow().levels.len());
+        if levels > 0 {
+            let undone = in_time(on_db(async |client, _| db::rollback_to(client, levels).await))?;
+            CALL.with(|context| {
+                let mut context = context.borrow_mut();
+                if let Some(notified) = context.levels.pop() {
+                    context.notices.truncate(notified);
+                }
+                if let Err(why) = undone
+                    && context.transaction.is_some()
+                {
+                    context.broken.get_or_insert(why);
+                }
+            });
+            return Ok(());
+        }
+        let pinned = CALL.with(|context| {
             let mut context = context.borrow_mut();
-            if let Some(notified) = context.levels.pop() {
-                context.notices.truncate(notified);
-            }
-            if let Err(why) = undone
-                && context.transaction.is_some()
-            {
-                context.broken.get_or_insert(why);
-            }
+            context.transaction_ended();
+            context.transaction.take()
         });
-        return;
-    }
-    let pinned = CALL.with(|context| {
-        let mut context = context.borrow_mut();
-        context.transaction_ended();
-        context.transaction.take()
-    });
-    if let Some(client) = pinned {
-        rolled_back(client);
-    }
+        if let Some(client) = pinned {
+            rolled_back(client);
+        }
+        Ok(())
+    })
 }
 
 /// Whether the call's last transaction, rolled back, lost to another's write, or needed to be
@@ -1611,54 +1626,55 @@ pub extern "C" fn roc_host_live_count(room: RocStr) -> u64 {
 /// waits on has gone: its stream's client, or the server, for a background loop (2).
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_live_next(ms: u64) -> Heard {
-    let _host = preempt::host();
-    let (mut listening, gone) = CALL.with(|context| {
-        let mut context = context.borrow_mut();
-        (std::mem::take(&mut context.listening), context.gone())
-    });
-    let at = deadline();
-    let heard: Result<(u8, Option<live::Message>), String> = wait(async {
-        let quiet = tokio::time::sleep(Duration::from_millis(ms));
-        let next = async {
-            if listening.is_empty() {
-                return std::future::pending().await;
-            }
-            loop {
-                let receivers = listening.iter_mut().map(|receiver| Box::pin(receiver.recv()));
-                let (got, _, _) = select_all(receivers).await;
-                match got {
-                    Ok(message) => return message,
-                    // Fell behind: the oldest are gone; hear the next.
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => {
-                        return std::future::pending().await;
+    roc::hosted(|| {
+        let (mut listening, gone) = CALL.with(|context| {
+            let mut context = context.borrow_mut();
+            (std::mem::take(&mut context.listening), context.gone())
+        });
+        let at = deadline();
+        let heard: Result<(u8, Option<live::Message>), String> = wait(async {
+            let quiet = tokio::time::sleep(Duration::from_millis(ms));
+            let next = async {
+                if listening.is_empty() {
+                    return std::future::pending().await;
+                }
+                loop {
+                    let receivers = listening.iter_mut().map(|receiver| Box::pin(receiver.recv()));
+                    let (got, _, _) = select_all(receivers).await;
+                    match got {
+                        Ok(message) => return message,
+                        // Fell behind: the oldest are gone; hear the next.
+                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(broadcast::error::RecvError::Closed) => {
+                            return std::future::pending().await;
+                        }
                     }
                 }
+            };
+            let late = async {
+                match at {
+                    Some(at) => tokio::time::sleep_until(at.into()).await,
+                    None => std::future::pending().await,
+                }
+            };
+            Ok(tokio::select! {
+                message = next => (0, Some(message)),
+                _ = quiet => (1, None),
+                _ = gone => (2, None),
+                _ = late => (3, None),
+            })
+        });
+        CALL.with(|context| context.borrow_mut().listening = listening);
+        let waited = match heard.unwrap_or((1, None)) {
+            (3, _) => Err(Late),
+            (status, message) => {
+                let (topic, text) =
+                    message.map(|message| (message.topic, message.text)).unwrap_or_default();
+                Ok(Heard { message: roc_str(&text), topic: roc_str(&topic), status })
             }
         };
-        let late = async {
-            match at {
-                Some(at) => tokio::time::sleep_until(at.into()).await,
-                None => std::future::pending().await,
-            }
-        };
-        Ok(tokio::select! {
-            message = next => (0, Some(message)),
-            _ = quiet => (1, None),
-            _ = gone => (2, None),
-            _ = late => (3, None),
-        })
-    });
-    CALL.with(|context| context.borrow_mut().listening = listening);
-    let waited = match heard.unwrap_or((1, None)) {
-        (3, _) => Err(Late),
-        (status, message) => {
-            let (topic, text) =
-                message.map(|message| (message.topic, message.text)).unwrap_or_default();
-            Ok(Heard { message: roc_str(&text), topic: roc_str(&topic), status })
-        }
-    };
-    in_time(waited)
+        in_time(waited)
+    })
 }
 
 // ---- TCP ----
@@ -1673,68 +1689,76 @@ fn socket_in_time<T, E>(done: Result<T, E>) -> Result<Result<T, E>, Late> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_tcp_connect(host: RocStr, port: u16, tls: bool) -> HostDbExecuteResult {
-    let _host = preempt::host();
-    let waited = {
-        let host = taken(host);
-        let made = guarded(|| tcp::connect(&host, port, tls, deadline()));
-        if let Ok(id) = made {
-            CALL.with(|context| context.borrow_mut().sockets.push(id));
-        }
-        socket_in_time(made)
-    };
-    number_or_error(in_time(waited))
+    roc::hosted(|| {
+        let waited = {
+            let host = taken(host);
+            let made = guarded(|| tcp::connect(&host, port, tls, deadline()));
+            if let Ok(id) = made {
+                CALL.with(|context| context.borrow_mut().sockets.push(id));
+            }
+            socket_in_time(made)
+        };
+        Ok(number_or_error(in_time(waited)?))
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_tcp_start_tls(id: u64, host: RocStr) -> HostDbScriptResult {
-    let _host = preempt::host();
-    let waited = {
-        let host = taken(host);
-        socket_in_time(guarded(|| tcp::start_tls(id, &host, deadline())))
-    };
-    done(in_time(waited))
+    roc::hosted(|| {
+        let waited = {
+            let host = taken(host);
+            socket_in_time(guarded(|| tcp::start_tls(id, &host, deadline())))
+        };
+        Ok(done(in_time(waited)?))
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_tcp_write(id: u64, bytes: RocListWith<u8, false>) -> HostDbScriptResult {
-    let _host = preempt::host();
-    let waited = {
-        let copy = taken_bytes(bytes);
-        socket_in_time(guarded(|| tcp::write(id, &copy, deadline())))
-    };
-    done(in_time(waited))
+    roc::hosted(|| {
+        let waited = {
+            let copy = taken_bytes(bytes);
+            socket_in_time(guarded(|| tcp::write(id, &copy, deadline())))
+        };
+        Ok(done(in_time(waited)?))
+    })
 }
 
 /// Exactly `count` bytes; coded `ENDED` if the connection ends first.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_tcp_read_exactly(id: u64, count: u64) -> HostBlobGetResult {
-    let _host = preempt::host();
-    let waited = socket_in_time(guarded(|| tcp::read_exactly(id, count as usize, deadline())));
-    coded_bytes(in_time(waited).map_err(unread))
+    roc::hosted(|| {
+        let waited = socket_in_time(guarded(|| tcp::read_exactly(id, count as usize, deadline())));
+        Ok(coded_bytes(in_time(waited)?.map_err(unread)))
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_tcp_read_up_to(id: u64, count: u64) -> BytesResult {
-    let _host = preempt::host();
-    let waited = socket_in_time(guarded(|| tcp::read_up_to(id, count as usize, deadline())));
-    bytes_or_error(in_time(waited))
+    roc::hosted(|| {
+        let waited = socket_in_time(guarded(|| tcp::read_up_to(id, count as usize, deadline())));
+        Ok(bytes_or_error(in_time(waited)?))
+    })
 }
 
 /// Up to and including the next `byte`; coded `ENDED` if the connection ends first.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_tcp_read_until(id: u64, byte: u8) -> HostBlobGetResult {
-    let _host = preempt::host();
-    let waited = socket_in_time(guarded(|| tcp::read_until(id, byte, deadline())));
-    coded_bytes(in_time(waited).map_err(unread))
+    roc::hosted(|| {
+        let waited = socket_in_time(guarded(|| tcp::read_until(id, byte, deadline())));
+        Ok(coded_bytes(in_time(waited)?.map_err(unread)))
+    })
 }
 
 /// Coded `QUIET` when nothing came within `ms`: the connection stays as it was. Past the call's
 /// deadline it is cut off, as the other reads are.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_tcp_read_within(id: u64, count: u64, ms: u64) -> HostBlobGetResult {
-    let _host = preempt::host();
-    let waited = socket_in_time(guarded(|| tcp::read_within(id, count as usize, ms, deadline())));
-    coded_bytes(in_time(waited).map_err(unread))
+    roc::hosted(|| {
+        let waited =
+            socket_in_time(guarded(|| tcp::read_within(id, count as usize, ms, deadline())));
+        Ok(coded_bytes(in_time(waited)?.map_err(unread)))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -1760,36 +1784,38 @@ pub extern "C" fn roc_host_http_send(
     follow: bool,
     via: RocStr,
 ) -> HostHttpSendResult {
-    let _host = preempt::host();
-    let waited = {
-        let (method, url, headers, body, via) =
-            (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
-        let fetched = guarded(|| -> Result<_, Coded> {
-            let outbound = client::Outbound::new(&method, &url, &headers, body)?.through(&via)?;
-            let (timeout, max_bytes) =
-                (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
-            wait(async { Ok(client::fetch(outbound, timeout, max_bytes, follow).await) })?
-                .map_err(failure)
-        });
-        socket_in_time(fetched)
-    };
-    match in_time(waited) {
-        Ok(answer) => {
-            let answered = Answered {
-                body: roc_bytes(&answer.body),
-                headers: roc_str(&answer.headers),
-                status: answer.status,
-            };
-            HostHttpSendResult {
-                payload: HostHttpSendResultPayload { ok: ManuallyDrop::new(answered) },
-                tag: HostHttpSendResultTag::Ok,
+    roc::hosted(|| {
+        let waited = {
+            let (method, url, headers, body, via) =
+                (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
+            let fetched = guarded(|| -> Result<_, Coded> {
+                let outbound =
+                    client::Outbound::new(&method, &url, &headers, body)?.through(&via)?;
+                let (timeout, max_bytes) =
+                    (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
+                wait(async { Ok(client::fetch(outbound, timeout, max_bytes, follow).await) })?
+                    .map_err(failure)
+            });
+            socket_in_time(fetched)
+        };
+        Ok(match in_time(waited)? {
+            Ok(answer) => {
+                let answered = Answered {
+                    body: roc_bytes(&answer.body),
+                    headers: roc_str(&answer.headers),
+                    status: answer.status,
+                };
+                HostHttpSendResult {
+                    payload: HostHttpSendResultPayload { ok: ManuallyDrop::new(answered) },
+                    tag: HostHttpSendResultTag::Ok,
+                }
             }
-        }
-        Err(failed) => HostHttpSendResult {
-            payload: HostHttpSendResultPayload { err: failed.abi() },
-            tag: HostHttpSendResultTag::Err,
-        },
-    }
+            Err(failed) => HostHttpSendResult {
+                payload: HostHttpSendResultPayload { err: failed.abi() },
+                tag: HostHttpSendResultTag::Err,
+            },
+        })
+    })
 }
 
 /// Another app's server half answers a request (`Wasm.respond!`): `crate::wasm` runs its module on a
@@ -1939,54 +1965,57 @@ pub extern "C" fn roc_host_http_open(
     follow: bool,
     via: RocStr,
 ) -> HostHttpOpenResult {
-    let _host = preempt::host();
-    let waited = {
-        let (method, url, headers, body, via) =
-            (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
-        let opened = guarded(|| -> Result<_, Coded> {
-            let outbound = client::Outbound::new(&method, &url, &headers, body)?.through(&via)?;
-            let (timeout, max_bytes) =
-                (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
-            let (id, status, headers) = wait(async {
-                Ok(client::open_chunked(outbound, timeout, max_bytes, follow).await)
-            })?
-            .map_err(failure)?;
-            CALL.with(|context| context.borrow_mut().chunked.push(id));
-            Ok(format!("{id} {status}\n{headers}"))
-        });
-        socket_in_time(opened)
-    };
-    match in_time(waited) {
-        Ok(text) => HostHttpOpenResult {
-            payload: HostHttpOpenResultPayload { ok: ManuallyDrop::new(roc_str(&text)) },
-            tag: HostHttpOpenResultTag::Ok,
-        },
-        Err(failed) => HostHttpOpenResult {
-            payload: HostHttpOpenResultPayload { err: failed.abi() },
-            tag: HostHttpOpenResultTag::Err,
-        },
-    }
+    roc::hosted(|| {
+        let waited = {
+            let (method, url, headers, body, via) =
+                (taken(method), taken(url), taken(headers), taken_bytes(body), taken(via));
+            let opened = guarded(|| -> Result<_, Coded> {
+                let outbound =
+                    client::Outbound::new(&method, &url, &headers, body)?.through(&via)?;
+                let (timeout, max_bytes) =
+                    (request_timeout(timeout_ms), (max_bytes > 0).then_some(max_bytes));
+                let (id, status, headers) = wait(async {
+                    Ok(client::open_chunked(outbound, timeout, max_bytes, follow).await)
+                })?
+                .map_err(failure)?;
+                CALL.with(|context| context.borrow_mut().chunked.push(id));
+                Ok(format!("{id} {status}\n{headers}"))
+            });
+            socket_in_time(opened)
+        };
+        Ok(match in_time(waited)? {
+            Ok(text) => HostHttpOpenResult {
+                payload: HostHttpOpenResultPayload { ok: ManuallyDrop::new(roc_str(&text)) },
+                tag: HostHttpOpenResultTag::Ok,
+            },
+            Err(failed) => HostHttpOpenResult {
+                payload: HostHttpOpenResultPayload { err: failed.abi() },
+                tag: HostHttpOpenResultTag::Err,
+            },
+        })
+    })
 }
 
 /// The next chunk of an answer's body this call keeps (`roc_host_http_open`), as it comes: empty at
 /// its end; "timed out", "too large", or why it broke off. After either, it is let go.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_http_read(id: u64) -> HostBlobGetResult {
-    let _host = preempt::host();
-    let waited = {
-        let read = guarded(|| -> Result<_, Coded> {
-            if !CALL.with(|context| context.borrow().chunked.contains(&id)) {
-                return Err("that answer's body isn't this call's to read".to_string().into());
-            }
-            let read = wait(async { Ok(client::chunk(id).await) })?.map_err(failure);
-            if !matches!(&read, Ok(chunk) if !chunk.is_empty()) {
-                CALL.with(|context| context.borrow_mut().chunked.retain(|each| *each != id));
-            }
-            read
-        });
-        socket_in_time(read)
-    };
-    coded_bytes(in_time(waited))
+    roc::hosted(|| {
+        let waited = {
+            let read = guarded(|| -> Result<_, Coded> {
+                if !CALL.with(|context| context.borrow().chunked.contains(&id)) {
+                    return Err("that answer's body isn't this call's to read".to_string().into());
+                }
+                let read = wait(async { Ok(client::chunk(id).await) })?.map_err(failure);
+                if !matches!(&read, Ok(chunk) if !chunk.is_empty()) {
+                    CALL.with(|context| context.borrow_mut().chunked.retain(|each| *each != id));
+                }
+                read
+            });
+            socket_in_time(read)
+        };
+        Ok(coded_bytes(in_time(waited)?))
+    })
 }
 
 /// Lets go of an answer's body this call keeps, read or not: its connection is closed, unless what
@@ -2154,11 +2183,10 @@ pub extern "C" fn roc_host_p256_sign(
 /// scalar). Crashes the call when the operating system gives no random bytes, as random bytes do.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_host_p256_generate() -> RocListWith<u8, false> {
-    let _host = preempt::host();
-    match guarded(p256_generate) {
-        Ok(both) => roc_bytes(&both),
-        Err(why) => roc::crash_outward(why),
-    }
+    roc::hosted(|| match guarded(p256_generate) {
+        Ok(both) => Ok(roc_bytes(&both)),
+        Err(why) => Err(Ended::Crashed(why)),
+    })
 }
 
 /// ring makes the pair (`generate_pkcs8`) but hands it out only as PKCS#8, which for P-256 it
@@ -2382,7 +2410,7 @@ fn password_current(
 fn password_dummy(settings: PasswordSettings) -> String {
     static DUMMIES: std::sync::Mutex<Vec<(PasswordSettings, String)>> =
         std::sync::Mutex::new(Vec::new());
-    let mut dummies = DUMMIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut dummies = DUMMIES.locked();
     if let Some((_, dummy)) = dummies.iter().find(|(each, _)| *each == settings) {
         return dummy.clone();
     }

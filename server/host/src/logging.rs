@@ -41,6 +41,7 @@
 //! (`flush`, before the process exits), and so does a crash the host can't recover from, or a
 //! panic. Before the writer starts, and on it, an event is written there and then.
 
+use crate::locked::Locked;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::cell::Cell;
@@ -320,12 +321,12 @@ pub fn set_links(text: &str) {
         .filter_map(|line| line.split_once('\t'))
         .map(|(label, at)| (label.to_string(), at.to_string()))
         .collect();
-    *LINKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = links;
+    *LINKS.locked() = links;
 }
 
 /// The places to open, as the platform gave them (none outside `--dev`).
 pub fn links() -> Vec<(String, String)> {
-    LINKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    LINKS.locked().clone()
 }
 
 /// Logs a listing at info: pretty, a line an item, `➜ label  value`, the labels as wide as each
@@ -385,7 +386,7 @@ const SAID_MOST: usize = 256;
 /// said the first time its key comes, as the browser's engine says its own: its message, and the
 /// fields given (the call's trace, or "").
 pub fn warn_once(key: &str, message: String, fields: String) {
-    let first = first_time(&mut SAID.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), key);
+    let first = first_time(&mut SAID.locked(), key);
     if first {
         from_roc(2, message, fields);
     }

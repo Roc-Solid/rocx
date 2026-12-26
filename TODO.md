@@ -303,13 +303,6 @@ and what is parked, with why.
   timers, what the hosted functions do, after `engine/{submissions,motion,templates}.rs`) and
   `native/core/src/native.rs` (4,300: the projection, the render and its ops, motion after layout,
   inspecting). No behaviour changes; `just test-engine` and `just conformance --check` cover it.
-- **A hosted function that fails jumps out with `longjmp`, so it must hold nothing with a `Drop`
-  when it does** (`roc::fail`, `roc::abort`; about 45 sites in `engine/src/hosted.rs`), and only
-  the convention says so. A body that returns `Result` to a one-line wrapper that jumps would make
-  it the compiler's. And `lock().unwrap()` at about 46 places in `server/host` (client, images,
-  blobs, live, db) where `kv.rs` and `coroutine.rs` take a poisoned lock's value: one `locked()`
-  with that policy, since a panic is caught and answered, and one under such a lock fails every
-  later call.
 - **The engine's features are only checked in the sets the tests build** (`default+dynamic`,
   `default+server`), and an app's browser build picks its own subset (`rocx-cli/Hosts.roc`): a
   `cargo check` loop on wasm32 over none, each alone, and all.
@@ -664,17 +657,6 @@ and what is parked, with why.
   limit of 2) and `just test-web` fails once; `just web-host` first, or the test again, passes. The
   fix: the host built before the clock starts (the suite's `before`, or `test-web` depending on
   `web-host` as `test-server` does).
-- **A jump out of a hosted function skips frames Rust says it mustn't** (rocx-engine's and
-  server/host's `roc.rs`, "The guard"): rocx-engine's `abort`, and the server's `fail`,
-  `crash_outward` and `hosted::preempted`, longjmp to the call's guard (the browser throws), which
-  Rust allows only over frames with nothing to drop. Every server hosted function holds
-  `preempt::host()`'s guard (`Host`, which has `Drop`; rocx-engine's `Entered` on the server too):
-  its drop is skipped and the call's guard does its work (`preempt::restore`), so it works, but by
-  Rust's rules it is undefined. And a hosted function letting go of its own values (and of any
-  `engine::with` borrow) before it jumps is a rule nothing checks. A fix: the flag's guard with no
-  `Drop` (put back by hand where a hosted function returns, by the call's guard after a jump), and
-  hosted functions that jump only from a frame holding nothing (a result their `extern "C"` shim
-  turns into the jump).
 - **`just lint-rust` on CI lints Android's and iOS's crates for Linux only:** the runners have
   neither target (nor the NDK, nor Apple's SDK), so `rocx-android`'s and `rocx-ios`'s own code is
   linted on a Mac with them installed (`just lint-rust` says what it skipped).

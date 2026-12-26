@@ -8,6 +8,7 @@
 //! (`client::open`) and sent on as it comes, never through Roc.
 
 use crate::compression::{self, Coding};
+use crate::locked::Locked;
 use crate::roc::{self, Feed};
 use crate::{blobs, channels, client, coroutine, hosted, logging, render};
 use bytes::Bytes;
@@ -716,7 +717,7 @@ async fn copy_of(
     let checked = |copies: &HashMap<(PathBuf, Coding), Checked>| {
         copies.get(&key).filter(|checked| checked.stamps == stamps).map(|checked| checked.same)
     };
-    let known = checked(&COPIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    let known = checked(&COPIES.locked());
     let same = match known {
         Some(same) => same,
         None => {
@@ -724,10 +725,7 @@ async fn copy_of(
                 (Ok(file), Ok(zipped)) => is_copy_of(coding, &zipped, &file),
                 _ => false,
             };
-            COPIES
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(key, Checked { stamps, same });
+            COPIES.locked().insert(key, Checked { stamps, same });
             same
         }
     };

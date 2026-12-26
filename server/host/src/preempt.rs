@@ -41,6 +41,7 @@
 //! `server/test/host-entries.test.mjs`; that the flag is set only around Roc's code is the guard's
 //! trampoline's own care.
 
+use crate::locked::Locked;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering, compiler_fence};
 use std::sync::{Mutex, OnceLock};
@@ -135,14 +136,14 @@ pub fn register() {
     }));
     SLOT.with(|this| this.set(slot));
     IN_ROC.with(|in_roc| in_roc.set(false));
-    SLOTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(slot);
+    SLOTS.locked().push(slot);
 }
 
 // ---- Whether Roc is running ----
 
 /// The host's code is running, from here until this is dropped (the first line of every function
-/// Roc calls: `let _host = preempt::host();`). A function that never returns (a crash's jump) never
-/// drops it: the call's guard puts the flag back (`roc::guarded`).
+/// Roc calls that always answers: `let _host = preempt::host();`). One that may end its call has no
+/// such guard, whose drop a jump would skip (`roc::hosted`, `enter_host`).
 pub struct Host {
     was: bool,
 }
@@ -224,7 +225,7 @@ fn watch() {
     loop {
         let now = nanos(Instant::now());
         let mut next: Option<u64> = None;
-        for slot in SLOTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter() {
+        for slot in SLOTS.locked().iter() {
             let deadline = slot.deadline.load(Ordering::SeqCst);
             if deadline == 0 {
                 continue;
@@ -248,11 +249,8 @@ fn watch() {
             None => {
                 IDLE.store(true, Ordering::SeqCst);
                 // A deadline set since the look above, before IDLE was: it didn't wake this.
-                let set = SLOTS
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .iter()
-                    .any(|slot| slot.deadline.load(Ordering::SeqCst) != 0);
+                let set =
+                    SLOTS.locked().iter().any(|slot| slot.deadline.load(Ordering::SeqCst) != 0);
                 if !set {
                     std::thread::park();
                 }
@@ -286,7 +284,7 @@ extern "C" fn interrupted(_: libc::c_int, _: *mut libc::siginfo_t, context: *mut
 /// Where the thread goes from Roc's code: it never returns, ending the call (`hosted::preempted`).
 /// The host's code runs from here: the call's guard puts the flag back.
 extern "C" fn preempted() -> ! {
-    let _host = host();
+    enter_host();
     crate::hosted::preempted()
 }
 

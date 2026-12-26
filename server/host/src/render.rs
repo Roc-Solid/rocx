@@ -19,7 +19,7 @@
 
 use crate::abi::RocStr;
 use crate::hosted::{self, Asked};
-use crate::roc::{self, Crash};
+use crate::roc::{self, Crash, Ended};
 use bytes::Bytes;
 use rocx_engine::platform::Read;
 use rocx_engine::roc::{Abort, Hooks};
@@ -81,7 +81,7 @@ const _: () = {
 };
 
 /// A computation the engine runs: its answer, or why it ended (a failure a hosted function or a
-/// read ended it with, `roc::fail`; else Roc crashed).
+/// read ended it with, `roc::Ended`; else Roc crashed).
 fn engine_run(callable: rocx_engine::abi::RocErasedCallable) -> Result<String, Abort> {
     let ran = roc::run_kept(callable);
     let failure = roc::take_failure();
@@ -95,11 +95,11 @@ fn engine_run(callable: rocx_engine::abi::RocErasedCallable) -> Result<String, A
 }
 
 fn engine_fail(why: String) -> ! {
-    roc::fail(why)
+    roc::end(Ended::Failed(why))
 }
 
 fn engine_crash(why: String) -> ! {
-    roc::crash_outward(why)
+    roc::end(Ended::Crashed(why))
 }
 
 /// A page of components, rendered for the request the call answers (`hosted::asked`): the document,
@@ -375,47 +375,40 @@ fn given(text: &str) -> RocStr {
 /// handler's, sent from the browser.
 #[unsafe(no_mangle)]
 pub extern "C" fn roc_fetch(method: RocStr, url: RocStr, headers: RocStr, body: RocStr) -> RocStr {
-    let _host = crate::preempt::host();
-    let (method, url) = (taken(method), taken(url));
-    let (headers, body) = (taken(headers), taken(body));
-    if rocx_engine::engine::started() {
-        drop((headers, body));
-        let answered = engine_server::fetch(&method, &url);
-        drop((method, url));
-        return match answered {
-            Ok(json) => given(&json),
-            Err(message) => roc::fail(message),
+    roc::hosted(|| {
+        let (method, url) = (taken(method), taken(url));
+        let (headers, body) = (taken(headers), taken(body));
+        if rocx_engine::engine::started() {
+            return engine_server::fetch(&method, &url)
+                .map(|json| given(&json))
+                .map_err(Ended::Failed);
+        }
+        let own = url.starts_with('/') && !url.starts_with("//");
+        if !own {
+            return Err(Ended::Failed(format!(
+                "{method} {url} is sent from the browser (a handler's); the server renders without it"
+            )));
+        }
+        let named = |wanted: &str| {
+            headers.lines().find_map(|line| {
+                line.split_once(':')
+                    .filter(|(name, _)| name.trim().eq_ignore_ascii_case(wanted))
+                    .map(|(_, value)| value.trim().to_string())
+            })
         };
-    }
-    let own = url.starts_with('/') && !url.starts_with("//");
-    if !own {
-        drop((headers, body));
-        let message = format!(
-            "{method} {url} is sent from the browser (a handler's); the server renders without it"
-        );
-        drop((method, url));
-        roc::fail(message)
-    }
-    let named = |wanted: &str| {
-        headers.lines().find_map(|line| {
-            line.split_once(':')
-                .filter(|(name, _)| name.trim().eq_ignore_ascii_case(wanted))
-                .map(|(_, value)| value.trim().to_string())
-        })
-    };
-    let accept = named("accept").unwrap_or_else(|| "application/json".into());
-    let content_type = named("content-type");
-    let label = format!("{method} {url}");
-    let answered =
-        in_process(&label, &method, &url, &accept, content_type.as_deref(), body.as_bytes());
-    drop((method, url, headers, body));
-    match answered {
-        Ok((InProcess { status, text }, _)) => given(&format!(
-            "{{\"status\":{status},\"body\":{}}}",
-            serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into())
-        )),
-        Err(message) => roc::fail(message),
-    }
+        let accept = named("accept").unwrap_or_else(|| "application/json".into());
+        let content_type = named("content-type");
+        let label = format!("{method} {url}");
+        let answered =
+            in_process(&label, &method, &url, &accept, content_type.as_deref(), body.as_bytes());
+        match answered {
+            Ok((InProcess { status, text }, _)) => Ok(given(&format!(
+                "{{\"status\":{status},\"body\":{}}}",
+                serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into())
+            ))),
+            Err(message) => Err(Ended::Failed(message)),
+        }
+    })
 }
 
 /// A `<Navigate href>` rendered (D-040): the page answers with a 303 to `href` instead, as a

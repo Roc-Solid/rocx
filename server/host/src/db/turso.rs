@@ -28,6 +28,7 @@
 //! each value is, a column declared `boolean` a JSON boolean and one declared `json` its JSON.
 
 use super::Param;
+use crate::locked::Locked;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::num::NonZero;
@@ -92,7 +93,7 @@ impl Drop for Client {
         let Some(conn) = self.conn.take() else { return };
         let idle = conn.prepared.try_lock().is_ok() && conn.connection.get_auto_commit();
         if idle && let Some(pool) = POOL.get() {
-            pool.idle.lock().unwrap().push(conn);
+            pool.idle.locked().push(conn);
         }
     }
 }
@@ -177,7 +178,7 @@ pub async fn client() -> Result<Client, String> {
         .acquire_owned()
         .await
         .map_err(|_| "turso: the pool is closed".to_string())?;
-    let idle = pool.idle.lock().unwrap().pop();
+    let idle = pool.idle.locked().pop();
     let conn = match idle {
         Some(conn) => conn,
         None => {
@@ -207,6 +208,7 @@ async fn with<T: Send + 'static>(
         return Err("turso: the connection was let go".into());
     };
     blocking(move || {
+        // Not `locked`: one poisoned had a statement panic on it, and is closed (`Client`'s drop).
         let mut prepared = conn.prepared.lock().unwrap();
         work(&conn.connection, &mut prepared)
     })

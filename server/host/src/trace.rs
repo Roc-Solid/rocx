@@ -10,6 +10,7 @@
 //! (`Trace.subscribe!`, an exporter's plugin), the newest `KEPT`, which `Trace.take!` empties. With no
 //! subscriber a finished span is dropped as it closes, so tracing costs its ids and a clock read.
 
+use crate::locked::Locked;
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -310,7 +311,7 @@ static SUBSCRIBERS: Mutex<Vec<Subscriber>> = Mutex::new(Vec::new());
 
 /// From now on, every span that closes is kept for `name` too (subscribing again changes nothing).
 pub fn subscribe(name: &str) {
-    let mut subscribers = SUBSCRIBERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut subscribers = SUBSCRIBERS.locked();
     if !subscribers.iter().any(|each| each.name == name) {
         subscribers.push(Subscriber { name: name.to_string(), spans: VecDeque::new(), dropped: 0 });
     }
@@ -319,7 +320,7 @@ pub fn subscribe(name: &str) {
 /// The spans that closed since `name` last took them, oldest first, and how many its queue had to
 /// drop meanwhile: `{"spans":[…],"dropped":0}`. Nothing for a name that hasn't subscribed.
 pub fn take(name: &str) -> String {
-    let mut subscribers = SUBSCRIBERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut subscribers = SUBSCRIBERS.locked();
     let (spans, dropped) = match subscribers.iter_mut().find(|each| each.name == name) {
         Some(each) => (std::mem::take(&mut each.spans), std::mem::take(&mut each.dropped)),
         None => (VecDeque::new(), 0),
@@ -329,7 +330,7 @@ pub fn take(name: &str) -> String {
 }
 
 fn publish(span: String) {
-    let mut subscribers = SUBSCRIBERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut subscribers = SUBSCRIBERS.locked();
     if let Some((last, rest)) = subscribers.split_last_mut() {
         for each in rest {
             keep(each, span.clone());
@@ -348,7 +349,7 @@ fn keep(subscriber: &mut Subscriber, span: String) {
 
 /// Whether any exporter has subscribed: without one, nothing a span says is written out.
 pub fn subscribed() -> bool {
-    !SUBSCRIBERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty()
+    !SUBSCRIBERS.locked().is_empty()
 }
 
 /// An object from a JSON text Roc wrote (`{}` for anything else).

@@ -11,6 +11,7 @@
 //!
 //! Every function here blocks (files); the hosted functions run them on tokio's blocking threads.
 
+use crate::locked::Locked;
 use bytes::Bytes;
 use md5::{Digest, Md5};
 use serde_json::{Value, json};
@@ -310,7 +311,7 @@ pub fn delete(root: &Root, key: &str) -> Result<(), String> {
         }
         Root::Memory(name) => {
             checked(key)?;
-            if let Some(objects) = MEMORY.lock().unwrap().get_mut(name) {
+            if let Some(objects) = MEMORY.locked().get_mut(name) {
                 objects.remove(key);
             }
             Ok(())

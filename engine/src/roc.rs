@@ -32,12 +32,10 @@
 //!   lets go of that reference once.
 //! - **The guard.** A jump out of a call into Roc (`abort` and a crash: `guard.c`'s longjmp, or
 //!   the browser's throw) skips every frame between it and the guard, which Rust allows only for
-//!   frames with nothing to drop. Roc's frames and the trampoline's hold nothing; a hosted function
-//!   lets go of what it holds before it calls `abort`, and borrows nothing of the engine then
-//!   (hosted.rs's header). That last is a rule each hosted function keeps, which nothing checks
-//!   (TODO.md). On the server, a hosted function also holds `entered()`'s guard (`Entered`, which
-//!   has `Drop` there), which the jump skips and the server's guard makes up for (server/host's
-//!   roc.rs, The guard).
+//!   frames with nothing to drop. Roc's frames and the trampoline's hold nothing. A hosted function
+//!   that may end the call is a body given to `hosted`, the one way for it to jump: only once the
+//!   body has returned, and so let go of what it held and of any borrow of the engine. The others
+//!   hold `entered()`'s guard, and always return.
 //! - **The app's entries.** Linked in, `roc_mount` and `roc_run` are the app's, as the glue
 //!   declares them. With `dynamic`, the two addresses `set_entries` was given are the loaded
 //!   library's `roc_mount` and `roc_run`, of the glue's signatures, and the library stays loaded
@@ -304,7 +302,7 @@ local! {
 /// `Hooks::crash`), whose caller tells a failure from a crash. On the server nothing waits: a read
 /// is answered as it is made, so a wait is a failure there.
 #[cfg(feature = "server")]
-pub fn abort(why: Abort) -> ! {
+fn abort(why: Abort) -> ! {
     match why {
         Abort::Failed(why, _) => (hooks().fail)(why),
         Abort::Crash(why) => (hooks().crash)(why),
@@ -317,10 +315,10 @@ pub fn abort(why: Abort) -> ! {
     }
 }
 
-/// Ends the running call into Roc, with why: jumps back to its guard. The calling frame must hold
-/// nothing to drop (and no borrow of the engine).
+/// Ends the running call into Roc, with why: jumps back to its guard. `hosted` calls it, and
+/// `roc_crashed`: each holds nothing to drop, and no borrow of the engine.
 #[cfg(not(feature = "server"))]
-pub fn abort(why: Abort) -> ! {
+fn abort(why: Abort) -> ! {
     // SAFETY: asks the guard (guard.c, or web/host's) only whether a call is guarded.
     if unsafe { rocx_guard_active() } == 0 {
         // Said by hand: `{why:?}` was a browser's only use of Debug's formatting, 8 KB of every wasm.
@@ -512,8 +510,29 @@ pub fn mount() -> Result<String, (Abort, Unwound)> {
     ))
 }
 
+/// A hosted function that may end the call into Roc it was made in (a read that waits, a failure):
+/// `body`'s answer, or, once `body` has returned and so let go of all it held (and of any borrow of
+/// the engine), the jump to the call's guard with why. The only way to `abort` from the engine's
+/// hosted functions, so a frame a jump skips never holds a thing to drop: `body`'s is gone, and this
+/// one holds the flag as it was (a bool), which the guard puts back after a jump. The host's code
+/// runs from here until it answers, as with `entered`.
+#[inline(always)]
+pub fn hosted<T>(body: impl FnOnce() -> Result<T, Abort>) -> T {
+    #[cfg(feature = "server")]
+    let was = (hooks().enter)();
+    match body() {
+        Ok(answer) => {
+            #[cfg(feature = "server")]
+            (hooks().leave)(was);
+            answer
+        }
+        Err(why) => abort(why),
+    }
+}
+
 /// The host's code runs from here until this is dropped: the first line of every function Roc
-/// calls in the engine (`let _host = roc::entered();`). On the server, its preemption flag
+/// calls in the engine that always answers (`let _host = roc::entered();`; one that may end the
+/// call is `hosted`'s). On the server, its preemption flag
 /// (`Hooks::enter`); elsewhere, nothing.
 pub struct Entered(#[allow(dead_code)] bool);
 

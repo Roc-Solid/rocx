@@ -10,6 +10,7 @@
 //! site's, or one that rebinds a name to 127.0.0.1) can't put words over the app's pages.
 
 use crate::http::Body;
+use crate::locked::Locked;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, StreamBody};
 use hyper::body::{Frame, Incoming};
@@ -60,8 +61,7 @@ pub fn stream() -> Response<Body> {
     // Subscribed before the failure is read, so one said meanwhile comes at least once.
     let receiver = events().subscribe();
     let first = FAILED
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .locked()
         .as_deref()
         .map(|reports| Ok::<_, Infallible>(Frame::data(event("failed", reports))));
     let stop = stopping_now().subscribe();
@@ -111,7 +111,7 @@ pub async fn told(request: Request<Incoming>, what: &str, peer: &str) -> Respons
             };
             let reports = String::from_utf8_lossy(&body.to_bytes()).into_owned();
             let said = event("failed", &reports);
-            *FAILED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(reports);
+            *FAILED.locked() = Some(reports);
             said
         }
         "reload" => event("reload", ""),

@@ -47,6 +47,7 @@
 //! latest-wins ones replace each other.
 
 use crate::http::{Body, Config};
+use crate::locked::Locked;
 use crate::{coroutine, hosted, live, logging, roc};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited, StreamBody};
@@ -351,7 +352,7 @@ impl Place {
             + 1;
         let replaced = Arc::new(Notify::new());
         let (ended, ended_heard) = watch::channel(false);
-        let old = held().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(
+        let old = held().locked().insert(
             tab.to_string(),
             Held { number, replaced: replaced.clone(), ended: ended_heard },
         );
@@ -366,7 +367,7 @@ impl Place {
 impl Drop for Place {
     /// It has ended: the tab has no stream now, unless a newer one has taken its place.
     fn drop(&mut self) {
-        let mut held = held().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut held = held().locked();
         if held.get(&self.tab).is_some_and(|each| each.number == self.number) {
             held.remove(&self.tab);
         }
@@ -401,17 +402,14 @@ struct StreamId(String);
 impl StreamId {
     fn new(tab: &str, control: mpsc::UnboundedSender<Control>) -> StreamId {
         let id = random_hex(STREAM_ID_BYTES);
-        reachable()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id.clone(), Reachable { tab: tab.to_string(), control });
+        reachable().locked().insert(id.clone(), Reachable { tab: tab.to_string(), control });
         StreamId(id)
     }
 }
 
 impl Drop for StreamId {
     fn drop(&mut self) {
-        reachable().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&self.0);
+        reachable().locked().remove(&self.0);
     }
 }
 
@@ -1112,7 +1110,7 @@ pub async fn send(request: Request<Incoming>, config: Arc<Config>, peer: String)
     let mut said = Vec::new();
     // The stream `stream` names, if it is open and the tab's: its changes go there, in order.
     let control = tab.as_ref().and_then(|tab| {
-        let reachable = reachable().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let reachable = reachable().locked();
         reachable.get(&stream).filter(|open| open.tab == *tab).map(|open| open.control.clone())
     });
     for (index, item) in items.into_iter().enumerate() {

@@ -52,6 +52,7 @@ mod http;
 mod images;
 mod kv;
 mod live;
+mod locked;
 mod logging;
 mod memory;
 mod preempt;

@@ -28,6 +28,7 @@
 //! or WebP, too many pixels, a route that doesn't answer 200) is remembered until its source
 //! changes, so it isn't tried again on every page.
 
+use crate::locked::Locked;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
@@ -181,7 +182,7 @@ pub fn start(config: Config, routes: RouteReader) {
     };
     read_dir(&mut state);
     sweep(&mut state, SystemTime::now());
-    *STATE.lock().unwrap() = Some(state);
+    *STATE.locked() = Some(state);
     let queue = Arc::new(Mutex::new(queue));
     for n in 0..config.workers {
         let queue = Arc::clone(&queue);
@@ -191,7 +192,7 @@ pub fn start(config: Config, routes: RouteReader) {
     let _ = std::thread::Builder::new().name("rocx-images-sweep".into()).spawn(|| {
         loop {
             std::thread::sleep(DAY);
-            if let Some(state) = STATE.lock().unwrap().as_mut() {
+            if let Some(state) = STATE.locked().as_mut() {
                 sweep(state, SystemTime::now());
             }
         }
@@ -201,7 +202,7 @@ pub fn start(config: Config, routes: RouteReader) {
 /// Whether a page waits for its photos (`--images-wait`, a static build's server): `wait`, not
 /// `lookup`.
 pub fn waits() -> bool {
-    STATE.lock().unwrap().as_ref().is_some_and(|state| state.wait)
+    STATE.locked().as_ref().is_some_and(|state| state.wait)
 }
 
 /// A page's `<img enhanced:src={src}>`: the photo's copies if they are ready, else nothing, and the
@@ -212,7 +213,7 @@ pub fn lookup(src: &str) -> Option<Ready> {
     if vector(&path) {
         return None;
     }
-    let mut guard = STATE.lock().unwrap();
+    let mut guard = STATE.locked();
     let state = guard.as_mut()?;
     let now = SystemTime::now();
     let seen = seen(state, &path);
@@ -259,7 +260,7 @@ pub fn wait(src: &str) -> Option<Ready> {
         return Some(ready);
     }
     let path = source_path(src)?;
-    let mut guard = STATE.lock().unwrap();
+    let mut guard = STATE.locked();
     loop {
         let state = guard.as_ref()?;
         if !state.queued.contains(&path) {
@@ -268,7 +269,7 @@ pub fn wait(src: &str) -> Option<Ready> {
         guard = SETTLED.wait(guard).unwrap();
     }
     drop(guard);
-    let mut guard = STATE.lock().unwrap();
+    let mut guard = STATE.locked();
     let state = guard.as_mut()?;
     let hash =
         state.sources.get(&path).filter(|s| s.failed.is_none()).and_then(|s| s.hash.clone())?;
@@ -284,7 +285,7 @@ pub fn file_for(url_path: &str) -> Option<PathBuf> {
         return None;
     }
     let width: u32 = width.parse().ok()?;
-    let guard = STATE.lock().unwrap();
+    let guard = STATE.locked();
     let state = guard.as_ref()?;
     let photo = state.photos.get(hash)?;
     photo.ready.widths.contains(&width).then(|| state.dir.join(format!("{hash}-{width}.webp")))
@@ -337,7 +338,7 @@ fn seen(state: &State, path: &str) -> Option<Seen> {
 
 /// What a source is now, for a failure that didn't say (a panic).
 fn seen_now(path: &str) -> Seen {
-    let guard = STATE.lock().unwrap();
+    let guard = STATE.locked();
     guard.as_ref().and_then(|state| seen(state, path)).unwrap_or(Seen::Route(Instant::now()))
 }
 
@@ -353,13 +354,13 @@ fn static_file(static_dirs: &[PathBuf], path: &str) -> Option<PathBuf> {
 /// A worker: takes sources off the queue, one at a time, until the server stops.
 fn work(queue: Arc<Mutex<Receiver<String>>>) {
     loop {
-        let path = match queue.lock().unwrap().recv() {
+        let path = match queue.locked().recv() {
             Ok(path) => path,
             Err(_) => return,
         };
         let outcome = std::panic::catch_unwind(|| make_source(&path))
             .unwrap_or_else(|_| Err((seen_now(&path), "the image library panicked".into())));
-        let mut guard = STATE.lock().unwrap();
+        let mut guard = STATE.locked();
         if let Some(state) = guard.as_mut() {
             state.queued.remove(&path);
             match outcome {
@@ -400,7 +401,7 @@ struct Made {
 /// Reads a source and makes its photo's copies, unless they are there.
 fn make_source(path: &str) -> Result<(Seen, Made), (Seen, String)> {
     let (dir, static_dirs) = {
-        let guard = STATE.lock().unwrap();
+        let guard = STATE.locked();
         let state = guard
             .as_ref()
             .ok_or((Seen::Route(Instant::now()), "the server stopped".to_string()))?;
@@ -429,7 +430,7 @@ fn make_source(path: &str) -> Result<(Seen, Made), (Seen, String)> {
     };
     let hash = hash_of(&bytes);
     {
-        let guard = STATE.lock().unwrap();
+        let guard = STATE.locked();
         if let Some(photo) = guard.as_ref().and_then(|state| state.photos.get(&hash)) {
             return Ok((seen, Made { ready: photo.ready.clone(), photo: None }));
         }
