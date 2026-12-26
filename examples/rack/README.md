@@ -9,7 +9,8 @@ Rack scores it:
 - **A start screen** when no game is in progress: a new game, the games played (how many, and the
   last one's result). With a game in progress, Rack opens on its board. On a phone it also says which
   version runs, and offers a newer one that came over the air; the board never does, as starting the
-  app again would lose the word being typed. In a browser it links to the Android app instead.
+  app again would lose the word being typed. In a browser it links to the Android app instead, and
+  a wide screen shows the link as a QR code for the phone (packages/qr).
 - **A new game** (`/new`) picks its players and its tiles (Polish or English: each letter's points, and how many tiles have
   it; the page's language's at first) and 2 to 4 players, from those played with before or new
   ones; a × beside a player takes them out (a name mistyped), and a × on a name played with before

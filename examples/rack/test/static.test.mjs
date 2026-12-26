@@ -100,6 +100,7 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 			assert.doesNotMatch(await tab.page.eval("document.body.innerText"), /new version|Rack \d/, "a browser has nothing to update");
 			const apk = await tab.findByRole("link", { name: "Download the Android app (APK)" });
 			assert.equal(apk.attr("href"), "https://roc-solid.github.io/rack/rack.apk");
+			await tab.findByRole("img", { name: "Code of the Android app's address" });
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();

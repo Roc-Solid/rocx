@@ -2,6 +2,7 @@ import pf.Html
 import pf.Solid exposing [use_context!]
 import device.Updates
 import intl.Language
+import qr.QrCode
 import ../History
 import ../I18n
 import ../Rack
@@ -10,7 +11,8 @@ import ../Generated/Paths
 ## Rack's start, when no game is in progress: two ways on, a new game (its players and tiles,
 ## `/new`) and the games played (how many; the last one's day, winner and scores, a tap from its
 ## sheet), and that everything stays on the device. On a phone, the app's version too, and an offer to
-## start a newer one that came over the air; in a browser, the Android app to download. Its name is the header's, once.
+## start a newer one that came over the air; in a browser, the Android app to download
+## (on a wide screen, as a code to scan with the phone too). Its name is the header's, once.
 Intro := [].{
 	view! : { played : History.Summary, newer : Bool, version : Str } => Html
 	view! = |{ played, newer, version }| {
@@ -45,11 +47,21 @@ Intro := [].{
 			}}
 			<p class="kept">{intl!().t("intro.kept", [])}</p>
 			{if (version.is_empty())
-				<a class="apk" href="https://roc-solid.github.io/rack/rack.apk" download>{intl!().t("intro.apk", [])}</a>
+				<div class="android">
+					<a class="apk" href={Intro.apk} download>{intl!().t("intro.apk", [])}</a>
+					<div class="scan">
+						<div class="code"><QrCode text={Intro.apk} label={intl!().t("intro.apk.code", [])} /></div>
+						<p class="kept">{intl!().t("intro.apk.scan", [])}</p>
+					</div>
+				</div>
 			else
 				<p class="kept">{"Rack ${version}"}</p>}
 		</section>
 	}
+
+	## Rack's Android app, as `just deploy-rack` publishes it.
+	apk : Str
+	apk = "https://roc-solid.github.io/rack/rack.apk"
 
 	## A game played, for the stories: Ada's KOT, Bo's ON, and the end.
 	sample : History.Summary
@@ -193,10 +205,36 @@ Intro := [].{
 			text-align: center;
 		}
 
+		.android {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 1rem;
+		}
+
 		.apk {
-			align-self: center;
 			color: var(--board);
 			font-weight: 700;
+		}
+
+		/* For a phone beside this screen: on the phone itself, the link is enough. */
+		.scan {
+			display: none;
+		}
+
+		@media (min-width: 48rem) {
+			.scan {
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				gap: 0.5rem;
+			}
+		}
+
+		.code {
+			width: 11rem;
+			overflow: hidden;
+			border-radius: 0.75rem;
 		}
 	</style>
 }
