@@ -1785,6 +1785,9 @@ export class Engine {
 			},
 			{ passive: true },
 		);
+		// Off the element, a move still waiting for its frame is old news: told after the leave, it
+		// would put the pointer back over it.
+		element.addEventListener("pointerleave", () => (last = null), { passive: true });
 	}
 
 	/** `on:wheel.turn` (D-227): the element's handler (`pt:turn`, on it alone) given how far the

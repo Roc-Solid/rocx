@@ -60,6 +60,10 @@ Scale := { domain : (Dec, Dec), range : (Dec, Dec) }.{
 		)
 	}
 
+	## Which of `strips` a place is in, or beside, past either end: the first for none.
+	strip_at : List((Dec, Dec)), Dec -> U64
+	strip_at = |all, place| all.drop_last(1).count_if(|(_, to)| to < place)
+
 	## The least and the greatest of `values`, for a domain: `(0, 0)` for none.
 	extent : List(Dec) -> (Dec, Dec)
 	extent = |values|
@@ -86,5 +90,7 @@ expect {
 	places = [0.0, 1.0, 6.0].map(|day| across.at(day))
 	places == [0.0, 100.0, 600.0] and Scale.strips(places, (0.0, 600.0)) == [(0.0, 50.0), (50.0, 350.0), (350.0, 600.0)]
 }
+expect [-5.0, 0.0, 50.0, 51.0, 350.0, 351.0, 900.0].map(|place| Scale.strip_at([(0.0, 50.0), (50.0, 350.0), (350.0, 600.0)], place)) == [0, 0, 0, 1, 1, 2, 2]
+expect Scale.strip_at([], 9.0) == 0
 expect Scale.strips([20.0], (0.0, 40.0)) == [(0.0, 40.0)]
 expect Scale.strips([], (0.0, 40.0)) == []

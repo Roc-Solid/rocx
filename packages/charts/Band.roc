@@ -31,6 +31,18 @@ Band := { count : Dec, range : (Dec, Dec), padding : Dec }.{
 		r0 + self.slot() * (index + self.padding / 2.0)
 	}
 
+	## Which of the slots `place` is in, or the nearest, past either end: 0 for the first.
+	slot_at : Band, Dec -> U64
+	slot_at = |self, place| {
+		(r0, _) = self.range
+		if self.count < 1.0 {
+			0
+		} else {
+			nth = ((place - r0) / self.slot()).floor()
+			Dec.max(0.0, Dec.min(nth, self.count - 1.0)).to_u64_wrap()
+		}
+	}
+
 	## The middle of slot `index`: where its label goes.
 	center : Band, Dec -> Dec
 	center = |self, index| {
@@ -43,6 +55,8 @@ expect Band.band(4, (0.0, 400.0), 0.2).slot() == 100.0
 expect Band.band(4, (0.0, 400.0), 0.2).width() == 80.0
 expect Band.band(4, (0.0, 400.0), 0.2).at(0) == 10.0
 expect Band.band(4, (0.0, 400.0), 0.2).at(3) == 310.0
+expect [-9.0, 0.0, 99.0, 100.0, 399.0, 400.0, 900.0].map(|place| Band.band(4, (0.0, 400.0), 0.2).slot_at(place)) == [0, 0, 0, 1, 3, 3, 3]
+expect Band.band(0, (0.0, 400.0), 0.2).slot_at(7.0) == 0
 expect Band.band(4, (0.0, 400.0), 0.2).center(1) == 150.0
 expect Band.band(4, (40.0, 440.0), 0.0).at(2) == 240.0
 expect Band.band(0, (0.0, 400.0), 0.2).width() == 0.0

@@ -771,6 +771,74 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.deepEqual(page.errors, []);
 	});
 
+	test("charts by touch: a finger held down takes the day along, lifted it leaves it chosen, a tap keeps one and a second lets go of it, a scroll changes nothing; a candle chart held still is read along, dragged it moves", async () => {
+		const page = await open("/ecosystem/charts");
+		/** The box of `selector`, brought to the middle of the screen. */
+		const box = async (selector) => {
+			await page.eval(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "center" })`);
+			return page.eval(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.left, y: box.top, width: box.width, height: box.height }; })()`);
+		};
+		const at = (plot, share, down = 0.5) => ({ x: plot.x + plot.width * share, y: plot.y + plot.height * down });
+		const line = "[data-demo=chart-line]";
+		const hour = `(document.querySelector("${line} .spot").classList.contains("shown") ? [...document.querySelectorAll("${line} .spot text")].at(-1).textContent : "none")`;
+		const says = (expression, wanted, why) => page.wait(`${expression} === ${JSON.stringify(wanted)}`, 3000).catch(async () => assert.fail(`${why}: ${await page.eval(expression)}, not ${wanted}`));
+		/** Still so once the frames and events after a touch have come. */
+		const stays = async (expression, wanted, why) => {
+			await new Promise((resolve) => setTimeout(resolve, 250));
+			assert.equal(await page.eval(expression), wanted, why);
+		};
+
+		// The hours of a day, 0 to 23, across the plot.
+		const plot = await box(`${line} .strips`);
+		await page.touchDrag(at(plot, 4 / 23), [at(plot, 14 / 23)], { hold: 400, lift: false });
+		await says(hour, "14:00", "held and moved");
+		await page.lift();
+		await stays(hour, "14:00", "lifted, still chosen");
+		await page.tap(at(plot, 6 / 23).x, at(plot, 6 / 23).y);
+		await says(hour, "6:00", "a tap");
+		await stays(hour, "6:00", "after the tap");
+		const scrolled = await page.eval("scrollY");
+		await page.touchDrag(at(plot, 18 / 23, 0.8), [at(plot, 18 / 23, -0.4)], { hold: 0 });
+		await page.wait(`scrollY > ${scrolled}`, 3000).catch(() => assert.fail("a swipe up scrolls the page"));
+		await stays(hour, "6:00", "a scroll begun on the chart leaves what was chosen");
+		const again = await box(`${line} .strips`);
+		await page.tap(at(again, 6 / 23).x, at(again, 6 / 23).y);
+		await says(hour, "none", "tapped again, let go of");
+
+		// Bars and cells are found the same way.
+		const bars = await box("[data-demo=chart-bar] .hit");
+		const active = `[...document.querySelectorAll("[data-demo=chart-bar] .bar:not([inert])")].findIndex((bar) => bar.classList.contains("active"))`;
+		const count = await page.eval(`document.querySelectorAll("[data-demo=chart-bar] .bar:not([inert])").length`);
+		await page.touchDrag(at(bars, 0.5 / count), [at(bars, 2.5 / count)], { hold: 400 });
+		await says(active, 2, "the third bar, dragged to");
+		await stays(active, 2, "and left on");
+		const cells = await box("[data-demo=chart-heatmap] .hit");
+		const said = `document.querySelector("[data-demo=chart-heatmap] .said").textContent`;
+		await page.tap(at(cells, 0.5, 0.1).x, at(cells, 0.5, 0.1).y);
+		await page.wait(`${said} !== ""`, 3000).catch(() => assert.fail("a cell tapped is read out"));
+		const cell = await page.eval(said);
+		await stays(said, cell, "and stays so");
+
+		// The candles: a tap keeps a day, a drag moves the chart, and a finger held still reads along it.
+		const candles = "[data-demo=chart-candles]";
+		const read = `document.querySelector("${candles} .readout").textContent.match(/^\\d+ \\w+ \\d{4}/)[0]`;
+		const drawn = `[...document.querySelectorAll("${candles} svg path")].map((path) => path.getAttribute("d")).join("|")`;
+		const last = await page.eval(read);
+		const days = await box(`${candles} .hit`);
+		await page.tap(at(days, 0.3).x, at(days, 0.3).y);
+		await page.wait(`${read} !== ${JSON.stringify(last)}`, 3000).catch(() => assert.fail("a day tapped is read out"));
+		const day = await page.eval(read);
+		await stays(read, day, "and stays so");
+		const before = await page.eval(drawn);
+		assert.ok(before.length > 100, "sessions are drawn");
+		await page.touchDrag(at(days, 0.3), [at(days, 0.6)], { hold: 600 });
+		await page.wait(`${read} !== ${JSON.stringify(day)}`, 3000).catch(() => assert.fail("held still, then moved, another day is read"));
+		assert.equal(await page.eval(drawn), before, "the chart is where it was");
+		await page.touchDrag(at(days, 0.3), [at(days, 0.6)], { hold: 0 });
+		await page.wait(`${drawn} !== ${JSON.stringify(before)}`, 3000).catch(() => assert.fail("dragged at once, the chart moves"));
+		assert.deepEqual(page.errors, []);
+	});
+
 	test("charts: each glides to other data and stops, Auto gives it more until pressed, bars, slices and dots come and go, and three looks restyle them", async () => {
 		const page = await open("/ecosystem/charts");
 		const demos = ["chart-bar", "chart-stacked", "chart-line", "chart-area", "chart-lines", "chart-sparkline", "chart-donut", "chart-scatter", "chart-heatmap"];
@@ -929,7 +997,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		await roll("chart-lines");
 		assert.notDeepEqual(await lines(), month, "the lines moved");
 		await page.eval(`document.querySelector("[data-demo=chart-lines] svg").scrollIntoView({ block: "center" })`);
-		const lastDay = await page.eval(`(() => { const box = [...document.querySelectorAll("[data-demo=chart-lines] .strips span")].at(-1).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+		const lastDay = await page.eval(`(() => { const box = document.querySelector("[data-demo=chart-lines] .strips").getBoundingClientRect(); return { x: box.right - 2, y: box.top + box.height / 2 }; })()`);
 		await page.moveTo(lastDay.x, lastDay.y);
 		await page.wait(`document.querySelector("[data-demo=chart-lines] .spot").classList.contains("shown")`, 3000).catch(() => assert.fail("the last day, pointed at"));
 		assert.deepEqual(

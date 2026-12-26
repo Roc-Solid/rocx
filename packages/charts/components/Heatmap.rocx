@@ -1,6 +1,8 @@
 import pf.Html
 import pf.Solid exposing [create_memo!, create_signal!]
+import charts.Band
 import charts.Format
+import charts.Pick
 
 ## A grid of cells, a row for each of `rows` and a column for each of `columns`, each cell coloured
 ## by its value in `data!` (a list for each row): from `--chart-heat-low` at zero to
@@ -16,7 +18,8 @@ Heatmap := [].{
 
 	view! : Props => Html
 	view! = |{ data!, rows, columns, label, format }| {
-		(hover!, set_hover!) = create_signal!(Err(None))
+		(pick!, set_pick!) = create_signal!(Pick.none)
+		hover! = create_memo!(|| Pick.shown(pick!()))
 		most! = create_memo!(|| data!().fold(0.0, |most, row| row.fold(most, |m, value| Dec.max(m, value))))
 		value! = |r, c| (data!().get(r) ?? []).get(c) ?? 0.0
 		# How strong a cell is: its share of the greatest value, 0 to 1.
@@ -25,6 +28,8 @@ Heatmap := [].{
 		cells = rows.map_with_index(|_, r| r).join_map(|r| columns.map_with_index(|_, c| (r, c)))
 		width = (right - left) / Dec.max(columns.len().to_dec(), 1.0)
 		height = (bottom - top) / Dec.max(rows.len().to_dec(), 1.0)
+		# The cell under a place on the grid.
+		cell_at! = |point| (cell_of(point.y, rows.len()), cell_of(point.x, columns.len()))
 		said! = ||
 			match hover!() {
 				Ok((r, c)) => "${rows.get(r) ?? ""} ${columns.get(c) ?? ""} — ${format(value!(r, c))}"
@@ -40,7 +45,7 @@ Heatmap := [].{
 		# Along the bottom, a label every `step` columns: about eight at most.
 		step = U64.max((columns.len() + 7) // 8, 1)
 		<figure class="heatmap">
-			<svg viewBox="0 0 640 260" role="img" aria-label={label} on:pointerleave={|| set_hover!(Err(None))}>
+			<svg viewBox="0 0 640 260" role="img" aria-label={label}>
 				{...rows.map_with_index(|row, r|
 					<text key={r} class="row" x={Format.coord(left - 8.0)} y={Format.coord(top + height * (r.to_dec() + 0.5))} dy="0.32em">{row}</text>
 				)}
@@ -52,7 +57,6 @@ Heatmap := [].{
 						width={Format.coord(width)}
 						height={Format.coord(height)}
 						style:--strength={strength!(cell.0, cell.1)}
-						on:pointerenter={|| set_hover!(Ok(cell))}
 					/>
 				)}
 				<rect
@@ -68,6 +72,18 @@ Heatmap := [].{
 						{if (c % step == 0) column else ""}
 					</text>
 				)}
+				{# Over the grid: the pointer, or a finger held down, finds a cell by where it is. }
+				<rect
+					class="hit"
+					x={Format.coord(left)}
+					y={Format.coord(top)}
+					width={Format.coord(right - left)}
+					height={Format.coord(bottom - top)}
+					on:pointermove.point={|point| set_pick!(Pick.over(pick!(), cell_at!(point)))}
+					on:pointerdown.point={|point| set_pick!(Pick.press(pick!(), cell_at!(point)))}
+					on:pointerup.point={|point| set_pick!(Pick.lift(pick!(), cell_at!(point)))}
+					on:pointerleave={|| set_pick!(Pick.leave(pick!()))}
+				/>
 			</svg>
 			<figcaption aria-hidden="true">
 				<span class="scale">
@@ -93,6 +109,15 @@ Heatmap := [].{
 			height: auto;
 			overflow: visible;
 			font: 12px/1 var(--chart-font, inherit);
+			/* A finger goes along the cells; up and down, it still scrolls the page. */
+			touch-action: pan-y pinch-zoom;
+			-webkit-touch-callout: none;
+			-webkit-user-select: none;
+			user-select: none;
+		}
+
+		.hit {
+			fill: transparent;
 		}
 
 		.cell {
@@ -170,3 +195,9 @@ top = 4.0
 
 bottom : Dec
 bottom = 236.0
+
+## Which of `count` rows or columns a share of the grid (0 to 1) is in: the last at its far edge.
+cell_of : Dec, U64 -> U64
+cell_of = |share, count| Band.band(count.to_dec(), (0.0, 1.0), 0.0).slot_at(share)
+
+expect [0.0, 0.24, 0.25, 0.99, 1.0].map(|share| cell_of(share, 4)) == [0, 0, 1, 3, 3]

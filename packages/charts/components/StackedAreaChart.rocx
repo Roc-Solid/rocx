@@ -4,6 +4,7 @@ import charts.Ease
 import charts.Format
 import charts.Keys
 import charts.Path
+import charts.Pick
 import charts.Scale
 import charts.Ticks
 
@@ -58,7 +59,7 @@ StackedAreaChart := [].{
 	view! = |{ data!, label, format, format_x, smooth, resting, legend }| {
 		goal! = create_memo!(|| StackedAreaChart.place(data!()))
 		(drawn!, set_drawn!) = create_signal!(untrack!(goal!))
-		(hover!, set_hover!) = create_signal!(Err(None))
+		(pick!, set_pick!) = create_signal!(Pick.none)
 		x! = create_memo!(|| Scale.linear(drawn!().across, (left, right)))
 		y! = create_memo!(|| Scale.linear(drawn!().up, (bottom, top)))
 		edges! = create_memo!(|| StackedAreaChart.edges(drawn!()))
@@ -69,6 +70,16 @@ StackedAreaChart := [].{
 		# The strip of the plot nearer each point than the others, which the pointer finds it by:
 		# where the data puts the points, so bands gliding to new values don't move them.
 		strips! = create_memo!(|| StackedAreaChart.strips(goal!()))
+		# The point looked at (`Pick`), by its `x`, so that a day kept stays that day when the data
+		# around it changes: its place now, if it is still there.
+		xs! = create_memo!(|| goal!().xs)
+		hover! = create_memo!(
+			|| {
+				at = Pick.shown(pick!())
+				xs!().find_first_index(|x| at == Ok(x)).map_err(|_| None)
+			},
+		)
+		x_at! = |point| xs!().get(Scale.strip_at(strips!(), left + point.x * (right - left))) ?? 0.0
 		said! = create_memo!(|| StackedAreaChart.said(goal!(), hover!(), resting, format))
 		said_of! = |key| said!().find_first(|entry| entry.key == key) ?? { key, value: "", share: "" }
 		# The point pointed at, while one is.
@@ -164,12 +175,14 @@ StackedAreaChart := [].{
 						<text x={Format.coord(spot_x!())} y={Format.coord(bottom + 20.0)}>{spot_text!(|_, at| format_x(at))}</text>
 					</g>
 				</svg>
-				{# A strip of the plot for each point, which the pointer finds it by, from top to bottom. }
-				<div class="strips" on:pointerleave={|| set_hover!(Err(None))}>
-					{...strips!().map_with_index(|(from, to), i|
-						<span key={i} style:left={share(from - left)} style:width={share(to - from)} on:pointerenter={|| set_hover!(Ok(i))}></span>
-					)}
-				</div>
+				{# Over the plot: the pointer, or a finger held down, finds the nearest point by where it is across. }
+				<div
+					class="strips"
+					on:pointermove.point={|point| set_pick!(Pick.over(pick!(), x_at!(point)))}
+					on:pointerdown.point={|point| set_pick!(Pick.press(pick!(), x_at!(point)))}
+					on:pointerup.point={|point| set_pick!(Pick.lift(pick!(), x_at!(point)))}
+					on:pointerleave={|| set_pick!(Pick.leave(pick!()))}
+				></div>
 				{# Without the legend, what it would say of the point pointed at, beside it, while one is (`spotted!()` first: a condition opening with a fixed value is taken as fixed, see D-175). }
 				{if spotted!() and !legend {
 					<div class="tip" class:flip={StackedAreaChart.flips(spot_x!())} style:left={StackedAreaChart.tip_left(spot_x!())} aria-hidden="true">
@@ -527,20 +540,18 @@ StackedAreaChart := [].{
 			text-align: right;
 		}
 
-		/* Over the plot (48 to 620 of the SVG's 640 across, 24 to 288 of its 320 down); each strip
-		   placed across by Roc, in shares of the plot's width. */
+		/* Over the plot (48 to 620 of the SVG's 640 across, 24 to 288 of its 320 down). */
 		.strips {
 			position: absolute;
 			top: 7.5%;
 			bottom: 10%;
 			left: 7.5%;
 			right: 3.125%;
-		}
-
-		.strips span {
-			position: absolute;
-			top: 0;
-			bottom: 0;
+			/* A finger goes along the points; up and down, it still scrolls the page. */
+			touch-action: pan-y pinch-zoom;
+			-webkit-touch-callout: none;
+			-webkit-user-select: none;
+			user-select: none;
 		}
 	</style>
 }

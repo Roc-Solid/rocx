@@ -5,6 +5,7 @@ import charts.Band
 import charts.Ease
 import charts.Format
 import charts.Keys
+import charts.Pick
 import charts.Scale
 import charts.Ticks
 
@@ -46,7 +47,13 @@ BarChart := [].{
 		rows! = create_memo!(|| BarChart.keyed(data!()))
 		goal! = create_memo!(|| BarChart.place(rows!()))
 		(drawn!, set_drawn!) = create_signal!(untrack!(goal!))
-		(hover!, set_hover!) = create_signal!(Err(None))
+		(pick!, set_pick!) = create_signal!(Pick.none)
+		hover! = create_memo!(|| Pick.shown(pick!()))
+		# The one whose slot the pointer is in, by where the data puts it.
+		key_at! = |point| {
+			slot = Band.band(goal!().count, (0.0, 1.0), 0.0).slot_at(point.x)
+			rows!().get(slot).map_ok(|row| row.key) ?? ""
+		}
 		y! = create_memo!(|| Scale.linear(drawn!().domain, (bottom, top)))
 		x! = create_memo!(|| Band.band(drawn!().count, (left, right), props.padding))
 		placed! = |key| BarChart.placed(drawn!(), goal!(), key)
@@ -83,10 +90,8 @@ BarChart := [].{
 						role="img"
 						tabindex="0"
 						aria-label={"${row.bar.label}: ${format(row.bar.value)}"}
-						on:pointerenter={|| set_hover!(Ok(row.key))}
-						on:pointerleave={|| set_hover!(Err(None))}
-						on:focus={|| set_hover!(Ok(row.key))}
-						on:blur={|| set_hover!(Err(None))}
+						on:focus={|| set_pick!(Pick.focus(pick!(), row.key))}
+						on:blur={|| set_pick!(Pick.blur(pick!(), row.key))}
 					>
 						{# Gone from the data, it shrinks into the axis as it fades. }
 						<rect
@@ -102,6 +107,18 @@ BarChart := [].{
 					</g>
 				)}
 				<line class="axis" x1={Format.coord(left)} x2={Format.coord(right)} y1={Format.coord(y!().at(0.0))} y2={Format.coord(y!().at(0.0))} />
+				{# Over the plot: the pointer, or a finger held down, finds a bar by where it is across. }
+				<rect
+					class="hit"
+					x={Format.coord(left)}
+					y={Format.coord(top)}
+					width={Format.coord(right - left)}
+					height={Format.coord(bottom - top)}
+					on:pointermove.point={|point| set_pick!(Pick.over(pick!(), key_at!(point)))}
+					on:pointerdown.point={|point| set_pick!(Pick.press(pick!(), key_at!(point)))}
+					on:pointerup.point={|point| set_pick!(Pick.lift(pick!(), key_at!(point)))}
+					on:pointerleave={|| set_pick!(Pick.leave(pick!()))}
+				/>
 			</svg>
 		</figure>
 	}
@@ -187,6 +204,15 @@ BarChart := [].{
 			height: auto;
 			overflow: visible;
 			font: 12px/1 var(--chart-font, inherit);
+			/* A finger goes along the bars; up and down, it still scrolls the page. */
+			touch-action: pan-y pinch-zoom;
+			-webkit-touch-callout: none;
+			-webkit-user-select: none;
+			user-select: none;
+		}
+
+		.hit {
+			fill: transparent;
 		}
 
 		.ticks line {

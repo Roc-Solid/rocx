@@ -1,14 +1,17 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_signal!, untrack!]
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, set_timeout!, untrack!]
 import charts.Candles
 import charts.Format
+import charts.Pick
 
 ## Prices over time as candles: each session (or each week's, or each month's) open, high, low and
 ## close, green where it rose and red where it fell, with its volume or its value under them. A menu
 ## picks how much is shown (a month to everything), and says which days are once the chart has been
 ## zoomed; a button goes from days to weeks to months and back. Dragging the chart (or ← →, or the
 ## wheel turned sideways) moves along the days, the wheel (or ↑ ↓) zooms where the pointer is, and
-## pointing at a bar reads its numbers out. Marks put events on their days (`marks!`): over a bar, under it, or along the plot's foot;
+## pointing at a bar reads its numbers out. A click or a tap keeps the bar read out until another is,
+## or it is pressed again; a finger held still a moment, then moved, reads along the days instead of
+## moving them. Marks put events on their days (`marks!`): over a bar, under it, or along the plot's foot;
 ## clicking one picks it (`pick!`), and the one `picked!` says is ringed. Rules (`rules!`) are dashed
 ## lines down the chart where their days begin, each with a word at its top: `Candles.quarters`
 ## gives the quarters' first days.
@@ -88,8 +91,10 @@ CandleChart := [].{
 		(preset!, set_preset!) = create_signal!(preset_of(range))
 		(lower!, set_lower!) = create_signal!(volume)
 		(width!, set_width!) = create_signal!(960.0)
-		(hover!, set_hover!) = create_signal!(nothing)
-		(drag!, set_drag!) = create_signal!(no_drag)
+		# The bar looked at (`Pick`), by its first day: a day kept stays that day as the chart moves.
+		(pointed!, set_pointed!) = create_signal!(Pick.none)
+		(drag!, set_drag!) = create_signal!(NoDrag)
+		(touched!, set_touched!) = create_signal!(Bool.False)
 		# What a sideways turn of the wheel has left over, short of a bar's width.
 		(carried!, set_carried!) = create_signal!(0.0)
 		bars! = create_memo!(|| Candles.bars(data!(), interval!()))
@@ -98,7 +103,32 @@ CandleChart := [].{
 		drawing! = create_memo!(|| Candles.draw(shown!(), frame!(), { lower: lower!(), format: format, look: look }))
 		placed! = create_memo!(|| Candles.place(shown!(), marks!(), frame!(), drawing!()))
 		ruled! = create_memo!(|| Candles.rules(shown!(), rules!(), frame!(), drawing!().slot))
-		# The bar read out: the one pointed at, else the last shown.
+		# Its place among the bars shown, if it is one of them.
+		hover! = create_memo!(
+			|| {
+				at = Pick.shown(pointed!())
+				shown!().find_first_index(|bar| at == Ok(bar.day)).map_err(|_| None)
+			},
+		)
+		day_at! = |x| shown!().get(Candles.index_at(x, shown!().len())).map_ok(|bar| bar.day) ?? 0
+		# A finger held still a moment takes the day along from then on, rather than the chart.
+		held! = create_memo!(
+			|| {
+				waiting =
+					match drag!() {
+						Pressed(_) => Bool.True
+						_ => Bool.False
+					}
+				waiting and touched!()
+			},
+		)
+		create_effect!(
+			held!,
+			|on| if on {
+				_ = set_timeout!(hold_ms, || set_drag!(Reading))
+			},
+		)
+		# The bar read out: the one looked at, else the last shown.
 		read! = create_memo!(
 			|| {
 				at =
@@ -127,16 +157,42 @@ CandleChart := [].{
 				Ok(at) => choose!(at, Candles.ranges.get(at) ?? 0)
 				Err(_) => {}
 			}
-		moved! = |point| {
-			count = shown!().len()
-			set_hover!(Ok(Candles.index_at(point.x, count)))
+		panned! = |held, x| {
+			by = ((held.x - x) * shown!().len().to_dec()).round().to_i64_wrap()
+			set_shown_days!(Candles.pan(bars!(), held.range, by))
+		}
+		moved! = |point|
 			match drag!() {
-				Ok(held) => {
-					by = ((held.x - point.x) * count.to_dec()).round().to_i64_wrap()
-					set_shown_days!(Candles.pan(bars!(), held.range, by))
+				# A hand is never quite still: under a few pixels, it is a press yet.
+				Pressed(held) =>
+					if Dec.abs(point.x - held.x) * (frame!().right - frame!().left) > slop {
+						set_drag!(Moving(held))
+						panned!(held, point.x)
+					}
+				Moving(held) => {
+					set_pointed!(Pick.over(pointed!(), day_at!(point.x)))
+					panned!(held, point.x)
 				}
-				Err(_) => {}
+				Reading => set_pointed!(Pick.over(pointed!(), day_at!(point.x)))
+				NoDrag => set_pointed!(Pick.over(pointed!(), day_at!(point.x)))
 			}
+		pressed! = |point| {
+			set_drag!(Pressed({ x: point.x, range: shown_days!() }))
+			set_pointed!(Pick.press(pointed!(), day_at!(point.x)))
+		}
+		# Pressed and lifted, or read along: the day under it is kept. The chart moved: what was.
+		lifted! = |point| {
+			match drag!() {
+				Moving(_) => {}
+				_ => set_pointed!(Pick.lift(pointed!(), day_at!(point.x)))
+			}
+			set_drag!(NoDrag)
+			set_touched!(Bool.False)
+		}
+		gone! = || {
+			set_drag!(NoDrag)
+			set_touched!(Bool.False)
+			set_pointed!(Pick.leave(pointed!()))
 		}
 		pan! = |direction| {
 			step = I64.max(1, shown!().len().to_i64_wrap() // 8)
@@ -155,7 +211,7 @@ CandleChart := [].{
 		# zooms too), sideways moves along the days.
 		turned! = |turn| {
 			count = shown!().len()
-			set_hover!(Ok(Candles.index_at(turn.x, count)))
+			set_pointed!(Pick.over(pointed!(), day_at!(turn.x)))
 			if Dec.abs(turn.dx) > Dec.abs(turn.dy) {
 				slot = Dec.max(1.0, drawing!().slot)
 				along = untrack!(carried!) + turn.dx
@@ -242,23 +298,26 @@ CandleChart := [].{
 					<path class="body up" d={drawing!().up} />
 					<path class="body down" d={drawing!().down} />
 					<path class="line" d={drawing!().line} />
-					<line class="cross" class:shown={hover!() != nothing} x1={hover_x!()} x2={hover_x!()} y1={Format.coord(frame!().top)} y2={Format.coord(frame!().lower_bottom)} />
+					<line class="cross" class:shown={hover!().is_ok()} x1={hover_x!()} x2={hover_x!()} y1={Format.coord(frame!().top)} y2={Format.coord(frame!().lower_bottom)} />
 				</svg>
 				<div
 					class="hit"
-					class:dragging={drag!() != no_drag}
+					class:dragging={
+						match drag!() {
+							Moving(_) => Bool.True
+							_ => Bool.False
+						}
+					}
 					style:left={share(frame!().left, width!())}
 					style:width={share(frame!().right - frame!().left, width!())}
 					style:top={share(frame!().top, frame!().height)}
 					style:height={share(frame!().lower_bottom - frame!().top, frame!().height)}
 					on:pointermove.point={moved!}
-					on:pointerdown.point={|point| set_drag!(Ok({ x: point.x, range: shown_days!() }))}
+					on:pointerdown.point={pressed!}
+					on:touchstart={|| set_touched!(Bool.True)}
 					on:wheel.turn={turned!}
-					on:pointerup={|| set_drag!(no_drag)}
-					on:pointerleave={|| {
-						set_drag!(no_drag)
-						set_hover!(nothing)
-					}}
+					on:pointerup.point={lifted!}
+					on:pointerleave={gone!}
 				></div>
 				{# What the panel under the candles shows, picked on the panel itself. }
 				<div class="group lower-switch" role="group" aria-label={words.lower} style:left={share(frame!().left, width!())} style:top={share(frame!().lower_top, frame!().height)}>
@@ -520,7 +579,11 @@ CandleChart := [].{
 		.hit {
 			position: absolute;
 			cursor: crosshair;
-			touch-action: none;
+			/* A finger goes along the days; up and down, it still scrolls the page. */
+			touch-action: pan-y pinch-zoom;
+			-webkit-touch-callout: none;
+			-webkit-user-select: none;
+			user-select: none;
 		}
 
 		.hit.dragging {
@@ -604,11 +667,13 @@ volume = Volume
 value : Candles.Lower
 value = Value
 
-nothing : Try(U64, [None])
-nothing = Err(None)
+## How far a press goes, in the chart's pixels, before it moves the chart.
+slop : Dec
+slop = 6.0
 
-no_drag : Try({ x : Dec, range : (I64, I64) }, [None])
-no_drag = Err(None)
+## How long a finger is held still before it reads along the days, in milliseconds.
+hold_ms : U64
+hold_ms = 350
 
 no_marks! : () => List(Candles.Mark)
 no_marks! = || []

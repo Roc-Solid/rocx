@@ -1469,6 +1469,16 @@ window.hydrated = true;
 			const area = await tab.eval("(() => { const box = document.querySelector('.area').getBoundingClientRect(); return { x: box.left, y: box.top }; })()");
 			for (const [x, y] of [[10, 10], [30, 70], [50, 50]]) await tab.moveTo(area.x + x, area.y + y);
 			await tab.wait("document.querySelector('.area').textContent.trim() === '0.25,0.5'");
+			// Gone before the frame a move waits for: the move isn't told after the leave.
+			const left = await tab.eval(`(async () => {
+				const area = document.querySelector('.area');
+				const box = area.getBoundingClientRect();
+				area.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + 100, clientY: box.top + 20, bubbles: true }));
+				area.dispatchEvent(new PointerEvent('pointerleave'));
+				await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+				return area.textContent.trim();
+			})()`);
+			assert.equal(left, "0.25,0.5");
 			// Whether the page shows.
 			const visibility = (state) => tab.eval(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${state}' }); document.dispatchEvent(new Event('visibilitychange')); document.querySelector('.visible').textContent`);
 			assert.equal(await visibility("hidden"), "hidden");
