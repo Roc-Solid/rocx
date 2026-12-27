@@ -11,7 +11,7 @@ path = "src/lib.rs"
 [features]
 default = ["std", "full"]
 # Every feature below: a phone's and the server's engine have them all. A browser's wasm has those
-# its app uses (rocx-cli/Static.roc's `features!` reads the app's code; web/host passes them on), the
+# its app uses (rocx-cli/Static.roc's `features!` reads its wasm and its code; web/host passes them on), the
 # others left out at build time, each a module of calls that do nothing and say so on the console.
 full = ["live", "nav", "motion", "drag", "point", "frames", "forms", "files", "templates"]
 # Live updates (D-140, live.rs): `Endpoint.listen!`'s streams and the channels (`subscribe!`,

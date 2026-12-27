@@ -151,12 +151,13 @@ The engine and start.js are made with only what the app uses (D-087's way, on th
   (`on:<event>.point`, `on:wheel.turn`), `frames` (`on_frame!`), `forms` (a form's submit sent by the engine), `files`
   (file inputs, `fileOf`, multipart) and `templates` (a list's rows as copies of a template).
   `web/host` has one of its own, `lazy` (a `<Lazy>` part's code asked of the page, D-254).
-  `Static.features!` reads the browser's copy of the app's code and its packages' folders for the
-  words each is written with (`Html.transition`, `subscribe!`, a `"form"`, more than one page…), and
-  `Hosts.web_host_for!` builds `web/host` with those alone, once per set of features
-  (`web/host/target/features/<set>/`). Without a feature the engine's calls for it do nothing, and the first
-  an app makes says on the console that its build left it out (a word `features!` missed shows at
-  once). Without `nav` a browser loads each page; without `forms` it sends each form itself.
+  `Static.features!` finds which the app uses (D-283): those a hosted function does (`live`, `nav`, `frames`,
+  `lazy`) by what the app's wasm imports, so code of a package that no page reaches brings
+  nothing; the markup's by the words each is written with (`Html.transition`, a `"form"`…), in the browser's
+  copy of the app's code and its packages' folders. `Hosts.web_host_for!` builds `web/host` with
+  those alone, once per set of features (`web/host/target/features/<set>/`). Without a feature the engine's
+  calls for it do nothing, and the first an app makes says on the console that its build left it out (a word
+  `features!` missed shows at once). Without `nav` a browser loads each page; without `forms` it sends each form itself.
 - **The engine's functions**: its wasm is linked for the app (`AppWasm.engine!`), keeping what the app's
   wasm imports and the page calls, and what those reach.
 - **What only a phone does** is never in a browser's wasm (web/host's `browser` feature:

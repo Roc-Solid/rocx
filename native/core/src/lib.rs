@@ -217,8 +217,8 @@ pub enum Message {
     Fetched(u64, u64, Result<http::Bytes, String>),
     /// What a page half asked to be done next (D-141): a held event sent on, a `toggle`.
     Page(u64, pages::Work),
-    /// An update over the air is here, or the app's start is held good (D-268).
-    Updates(updates::News),
+    /// The app ran long enough for the update it started with to be held good (updates.rs).
+    Settled,
 }
 
 /// The platform an app's module must be built for (core/build.rs): a dev client refuses another.
@@ -394,16 +394,11 @@ impl rocx_engine::Platform for Phone {
         );
     }
     fn stream(&self, id: u64, url: &str, headers: &[(String, String)]) {
-        // The phone's own (D-268): no server's.
-        if updates::listen(id, url) {
-            return;
-        }
         let stopper = http::Stopper::default();
         STREAMS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((id, stopper.clone()));
         http::stream(id, url.to_string(), headers.to_vec(), stopper);
     }
     fn stop_stream(&self, id: u64) {
-        updates::unlisten(id);
         let mut streams = STREAMS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         streams.retain(|(each, stopper)| {
             if *each == id {
@@ -932,7 +927,7 @@ pub fn pump() {
             Message::Heard(made, id, heard) if made == now => live::heard(id, heard),
             Message::Media(made, loaded) if made == now => media::loaded(loaded),
             Message::Page(made, work) if made == now => pages::work(work),
-            Message::Updates(news) => updates::news(news),
+            Message::Settled => updates::left(),
             Message::Fetched(made, token, answer) if made == now => {
                 if let Some(platform) = PLATFORM.get() {
                     match answer {

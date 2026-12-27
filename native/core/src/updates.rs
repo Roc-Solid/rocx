@@ -16,13 +16,13 @@
 //! installed again. `rocx-update` (src/bin) writes them.
 //!
 //! **A newer app.** When the newest of any host is newer than what runs and for another host, no update
-//! brings it: the person installs the app again (D-275), and the page is told, to say so
+//! brings it: the person installs the app again (D-275), and the page, which asks (`state`), says so
 //! (`Updates.needs_install!`).
 //!
 //! **When.** The app starts at once with what it has. A check (after the start, as the app comes back
 //! to the screen, `Updates.check!`) runs on a thread of its own; an update is taken whole or not at
-//! all, starts at the next start of the process, and the page is told it waits
-//! (`Updates.ready!`: `listen`), to offer `Updates.restart!`.
+//! all, starts at the next start of the process, and the page, which asks now and then whether one
+//! waits (`Updates.ready!`: `state`), offers `Updates.restart!`.
 //!
 //! **Going back.** A start is held good once the app has run for `SETTLED`, or is left. An update that
 //! can't be loaded, or whose process ended twice before that, is never started again; the one before it
@@ -32,7 +32,6 @@
 //! didn't, `came_back` and `left` as the app is shown and hidden.
 
 use crate::{Level, Message, http, log, post};
-use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -309,8 +308,6 @@ struct Updates {
     install: bool,
     /// One whose stylesheet's table only a newer host reads: not fetched again.
     unread: Option<u64>,
-    /// The page's streams that wait to hear of one (`listen`), with the run of the app each is of.
-    listening: BTreeMap<u64, u64>,
 }
 
 /// The installed app's version, as its shell says it (`version`).
@@ -450,7 +447,6 @@ pub(crate) fn configure(dir: &Path, said: &str) {
                 checked: None,
                 install: false,
                 unread: None,
-                listening: BTreeMap::new(),
             })
         })(),
         _ => None,
@@ -485,7 +481,7 @@ pub(crate) fn started() {
     check(true);
     std::thread::spawn(|| {
         std::thread::sleep(SETTLED);
-        post(Message::Updates(News::Settled));
+        post(Message::Settled);
     });
 }
 
@@ -506,15 +502,15 @@ pub(crate) fn ready() -> bool {
 
 // ---- The page's side (packages/device's `Updates`) ----
 
-/// Where the page listens for an update (`Endpoint.listen!`): answered here, never by a server.
-const STREAM: &str = "/rocx/phone/updates";
-
-/// `updates.state`'s answer: whether the app takes updates, and whether one waits.
+/// `updates.state`'s answer: whether the app takes updates, and whether one waits, or a newer version
+/// needs the app installed again (said once none waits: starting that one comes first). A page asks
+/// every few seconds.
 pub(crate) fn state() -> &'static str {
-    match with(|updates| updates.ready()) {
+    match with(|updates| (updates.ready(), updates.install)) {
         None => "\"none\"",
-        Some(false) => "\"waiting\"",
-        Some(true) => "\"ready\"",
+        Some((true, _)) => "\"ready\"",
+        Some((false, true)) => "\"install\"",
+        Some((false, false)) => "\"waiting\"",
     }
 }
 
@@ -534,67 +530,6 @@ pub(crate) fn version() -> String {
         INSTALLED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     });
     rocx_engine::json::quoted(&said)
-}
-
-/// A stream the page opens, when it is this one.
-pub(crate) fn listen(id: u64, url: &str) -> bool {
-    if !url.ends_with(STREAM) {
-        return false;
-    }
-    let made = crate::generation();
-    let heard = with(|updates| {
-        updates.listening.insert(id, made);
-        (updates.ready(), updates.install)
-    });
-    match heard {
-        None => post(Message::Heard(made, id, http::Heard::Closed(None))),
-        Some((ready, install)) => {
-            if ready {
-                tell(id, made, News::Ready);
-            }
-            if install {
-                tell(id, made, News::Install);
-            }
-        }
-    }
-    true
-}
-
-pub(crate) fn unlisten(id: u64) {
-    with(|updates| updates.listening.remove(&id));
-}
-
-/// `news` as the page's stream says it.
-fn tell(id: u64, made: u64, news: News) {
-    let data = match news {
-        News::Ready => "\"ready\"",
-        News::Install => "\"install\"",
-        News::Settled => return,
-    };
-    let event = http::Heard::Event { name: "message".into(), data: data.into() };
-    post(Message::Heard(made, id, event));
-}
-
-/// What a thread here tells the main one.
-#[derive(Clone, Copy)]
-pub enum News {
-    Settled,
-    /// An update waits for the next start.
-    Ready,
-    /// A newer version needs the app installed again.
-    Install,
-}
-
-pub(crate) fn news(news: News) {
-    match news {
-        News::Settled => left(),
-        News::Ready | News::Install => {
-            let all = with(|updates| updates.listening.clone()).unwrap_or_default();
-            for (id, made) in all {
-                tell(id, made, news);
-            }
-        }
-    }
 }
 
 // ---- A check ----
@@ -623,7 +558,6 @@ pub(crate) fn check(now: bool) {
                     Level::Info,
                     &format!("rocx: update {number} is here: it starts at the next start"),
                 );
-                post(Message::Updates(News::Ready));
             }
             Ok(None) => {}
             // No network, say: the next check may find it.
@@ -632,7 +566,6 @@ pub(crate) fn check(now: bool) {
         match install {
             Ok(true) if had != Some(true) => {
                 log(Level::Info, "rocx: a newer version needs the app installed again");
-                post(Message::Updates(News::Install));
             }
             Ok(_) => {}
             Err(why) => log(Level::Warn, &format!("rocx: the newest version isn't known: {why}")),
@@ -749,7 +682,6 @@ mod tests {
             checked: None,
             install: false,
             unread: None,
-            listening: BTreeMap::new(),
         }
     }
 
@@ -943,11 +875,14 @@ mod tests {
             *any.lock().unwrap() = Some(newest.signed(&SEED).unwrap());
             assert_eq!(look_past(), Ok(install));
         }
+        // One that waits is said before one to install.
+        assert_eq!(state(), "\"ready\"");
         assert_eq!(choose(), dir.join("updates/20").to_str().unwrap());
         assert_eq!(version(), "\"1.2.0\"");
+        assert_eq!(state(), "\"install\"");
         assert_eq!(failed("the test's"), "");
         assert_eq!(version(), "\"1.0\"");
-        assert_eq!(state(), "\"waiting\"");
+        assert_eq!(state(), "\"install\"");
 
         configure(&dir, "nothing");
         assert_eq!(state(), "\"none\"");

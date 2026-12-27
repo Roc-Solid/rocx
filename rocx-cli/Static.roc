@@ -212,8 +212,6 @@ Static := [].{
 	## that engine reaches (`shake!`).
 	browser! : Dev.Tools, Str, Str, Str => Try({}, [Failed(Str)])
 	browser! = |tools, home, client, level| {
-		features = Static.features!(home, client)
-		host = Hosts.web_host_for!(tools.rocx, tools.zig, features)?
 		program = Build.browser_program!(client)
 		out = Fs.join([client, "static", "rocx"])
 		scratch = Fs.join([Fs.dirname(client), "split"])
@@ -225,7 +223,15 @@ Static := [].{
 			parts = if (made.parts > 0) "${Static.count(made.parts, "<Lazy> part")}, " else ""
 			Term.note!("  ${Term.green(Term.styled!(), "✓")} browser wasm · split · ${Static.count(made.pages, "page")}, ${parts}${Static.count(made.chunks, "chunk")}, main ${(made.main / 1024).to_str()} KB")
 		}
-		engine = AppWasm.engine!({ zig: tools.zig, host, app: Fs.join([out, "app.wasm"]), out, scratch })?
+		app = Fs.join([out, "app.wasm"])
+		imported =
+			match File.read_bytes!(app) {
+				Ok(bytes) => AppWasm.imports(bytes)
+				Err(CantRead(why)) => return Err(Failed(why))
+			}
+		features = Static.features!(home, client, imported)
+		host = Hosts.web_host_for!(tools.rocx, tools.zig, features)?
+		engine = AppWasm.engine!({ zig: tools.zig, host, app, out, scratch })?
 		# What `rocx dev` runs an app over, if it left one here.
 		Fs.delete!(Fs.join([out, "engine.wasm"]))
 		Static.shake!(tools.rocx, client, features, engine)
@@ -266,18 +272,24 @@ Static := [].{
 		}
 	}
 
-	## The engine's features (web/host's cargo features, `Shake.features`) the app uses, read from the
-	## browser's copy of its code (its components, its modules) and its packages' (each folder its
-	## header names): navigating in place (D-040), when it has more than one page or navigates
-	## (`navigate!`, `<Navigate>`, `use_before_leave!`, `is_routing!`); live updates (`listen!`,
-	## `subscribe!`, `say!`, `resync!`); transitions (`Html.transition`); drags (their data and
-	## image, `Html.on_data`, a `dragstart` or `drop` handler); a pointer's point and the wheel's turn (`Html.on_point`, `Html.on_turn`);
-	## frames (`on_frame!`); forms (a `<form>`); files (`Html.on_files`, a `type="file"`
-	## input, `multipart`); templates (`Html.template`, which `rocx generate` writes for a list's
-	## rows); `<Lazy>` parts (`Html.lazy`, D-254: web/host's alone). A browser package names no packages of its own (`package […] {}`). A word is a word wherever it is (a comment, a string): what it keeps is kept for
-	## nothing, never left out for something.
-	features! : Str, Str => List(Str)
-	features! = |home, client| {
+	## The engine's features (web/host's cargo features, `Shake.features`) the app uses.
+	##
+	## Those that are a hosted function's work are read from what its wasm imports (`imported`, D-283), so a
+	## package's module that no page reaches asks for nothing: navigating in place (D-040), when it has more
+	## than one page or navigates (`navigate!`, `<Navigate>`, `use_before_leave!`, `is_routing!`, a
+	## `Search`); live updates (`listen!`, `subscribe!`, `say!`, `resync!`); frames (`on_frame!`);
+	## `<Lazy>` parts (`Html.lazy`, D-254: web/host's alone).
+	##
+	## The others are markup's, which no import tells: read from the browser's copy of its code (its
+	## components, its modules) and its packages' (each folder its header names): templates
+	## (`Html.template`, which `rocx generate` writes for a list's rows; every app's markup is written
+	## through `roc_template`); transitions (`Html.transition`); drags (their data and image, `Html.on_data`, a `dragstart` or `drop` handler); a
+	## pointer's point and the wheel's turn (`Html.on_point`, `Html.on_turn`); forms (a `<form>`); files
+	## (`Html.on_files`, a `type="file"` input, `multipart`). A browser package names no packages of its
+	## own (`package […] {}`). A word is a word wherever it is (a comment, a string): what it keeps is kept
+	## for nothing, never left out for something.
+	features! : Str, Str, List(Str) => List(Str)
+	features! = |home, client, imported| {
 		pages = Static.files_under!(Fs.join([home, "routes"])).keep_if(|path| Routes.route_kind(Fs.basename(path)) == Ok(Page)).len()
 		main = Fs.join([client, "main.roc"])
 		package_dirs =
@@ -293,19 +305,25 @@ Static := [].{
 				}
 			}
 		}
-		code = $code
+		Static.features_of({ pages, code: $code, imported })
+	}
+
+	## `features!`, of what it read: how many pages the app has, its code, what its wasm imports.
+	features_of : { pages : U64, code : Str, imported : List(Str) } -> List(Str)
+	features_of = |{ pages, code, imported }| {
 		uses = |words| words.any(|word| code.contains(word))
+		calls = |names| names.any(|name| imported.contains(name))
 		[
-			("live", uses(["listen!", "subscribe!", "say!", "resync!"])),
-			("nav", pages > 1 or uses(["navigate!", "Navigate.", "before_leave!", "is_routing!"])),
+			("live", calls(["roc_listen", "roc_subscribe", "roc_say", "roc_resync"])),
+			("nav", pages > 1 or calls(["roc_navigate", "roc_before_leave", "roc_is_routing"])),
 			("motion", uses(["Html.transition"])),
 			("drag", uses(["Html.drag_", "Html.on_data", "\"dragstart\"", "\"drop\""])),
 			("point", uses(["Html.on_point", "Html.on_turn"])),
-			("frames", uses(["on_frame!"])),
+			("frames", calls(["roc_frames"])),
 			("forms", uses(["\"form\""])),
 			("files", uses(["Html.on_files", "\"type\", \"file\"", "multipart"])),
 			("templates", uses(["Html.template"])),
-			("lazy", uses(["Html.lazy"])),
+			("lazy", calls(["roc_part"])),
 		].keep_if(|(_, on)| on).map(|(feature, _)| feature)
 	}
 
@@ -781,6 +799,12 @@ expect Static.links("<a href=\"/about\">A</a><a class=\"x\" href=\"/blog/one?x=1
 
 expect Static.holds("/work/site", ["/work/site/app", "/home"])
 expect Static.holds("/work/app", ["/work/app"])
+# A package's stream that no page opens (its words are there, no import is) brings nothing; markup's words do.
+expect Static.features_of({ pages: 1, code: "came.listen!(…) on_frame!(…) Html.on_point(…)", imported: ["roc_signal_get"] }) == ["point"]
+expect Static.features_of({ pages: 1, code: "", imported: ["roc_listen", "roc_navigate", "roc_frames", "roc_part"] }) == ["live", "nav", "frames", "lazy"]
+# Every app's wasm imports `roc_template`, one with no template too.
+expect Static.features_of({ pages: 1, code: "", imported: ["roc_template"] }) == []
+expect Static.features_of({ pages: 2, code: "", imported: [] }) == ["nav"]
 expect !Static.holds("/work/app/dist", ["/work/app", "/work"])
 expect Static.holds("/", ["/x"])
 

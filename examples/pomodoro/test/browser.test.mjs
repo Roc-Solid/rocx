@@ -8,8 +8,10 @@
 //   node --test 'examples/pomodoro/test/*.test.mjs'
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { eachEngine, launchBrowser, until } from "../../../packages/testing/index.mjs";
-import { started } from "./app.mjs";
+import { built, started } from "./app.mjs";
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -27,6 +29,17 @@ const rig = `(() => {
 
 const click = (tab, name) => tab.page.eval(`[...document.querySelectorAll("button")].find((each) => each.textContent.trim() === ${JSON.stringify(name)}).click()`);
 const timer = (tab) => tab.page.eval(`document.querySelector('[role="timer"]').getAttribute("aria-label")`);
+
+// The page offers a phone's app its updates (`Updates.ready!`), and a browser has none: the engine it
+// downloads can't open a stream (D-283), some 20 KB it would never use.
+test("the phone's updates bring a browser no streams", async () => {
+	const { statics } = await built();
+	const folder = statics.map((each) => join(each, "rocx")).find((each) => { try { return readdirSync(each).includes("app.wasm"); } catch { return false; } });
+	const engine = readdirSync(folder).find((name) => /^engine-[0-9a-f]{16}\.wasm$/.test(name));
+	const asked = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(join(folder, engine)))).map((each) => each.name);
+	assert.ok(asked.includes("js_timer"), "the engine's own imports are read");
+	assert.deepEqual(asked.filter((name) => /stream/.test(name)), []);
+});
 
 eachEngine("the pomodoro in a browser", (engine) => {
 	let run;

@@ -18674,7 +18674,8 @@ without Xcode. Nor on a phone in the hand.
 
 ## D-268 An Android app takes updates over the air: signed files at an address its build names
 
-**Status.** Changed by D-275 (2026-12-27: an app hears that a newer one must be installed).
+**Status.** Changed by D-275 (2026-12-27: an app hears that a newer one must be installed) and D-283
+(2026-12-27: the page asks whether an update waits, and listens to no stream).
 
 **Context.** Since D-267 an app's Roc is a module that the phone's host runs, so an installed app could
 start a newer one. The maintainer wanted the app to know an address where its newest version is, which the
@@ -18997,7 +18998,8 @@ as on the last pin (1.0 s, both measured in turns).
 
 ## D-275 An app that no update can reach is told that a newer one is there
 
-**Status.** Current (2026-12-27).
+**Status.** Changed by D-283 (2026-12-27: the page asks whether one must be installed, and listens to no
+stream).
 
 **Context.** An update is for a host (D-268), so one that needs more of the phone than an installed app has
 is never offered to it. That is right, but silent: the person stayed on an old version, and whoever
@@ -19382,3 +19384,49 @@ older behaviour until it gets a new APK: the host isn't part of an update (D-268
 same name in another folder and at another site). On the Android emulator, examples/quiz's app against a server
 built after its CSS changed: opened, and after a form's post, it kept its look and asked for no stylesheet; the
 app without this asked for both. Not on iOS, which wasn't built.
+
+## D-283 A page asks the phone about its updates, and an engine's parts are found in the app's wasm
+
+**Status.** Current (2026-12-27).
+
+**Context.** Updates over the air (D-268) are a phone's alone, yet they made the browser's download of
+examples/pomodoro 23 KB larger (brotli), and Rack's 25. `Updates.ready!` listened to a stream that the phone
+answers, and a stream needs the engine's `live` part: 20 KB in every browser, where nothing ever
+comes on it. An app that has no updates paid nearly as much: `rocx build` found the engine's parts by words in the
+code of each package the app names, so one that only plays a sound with packages/device had `live` for the
+`listen!` in a module it never uses.
+
+**Options.**
+
+1. How a page hears of an update:
+   a. the stream, in a part of the engine smaller than `live`: another way to do what there is;
+   b. a new hosted function through which a phone or a script speaks to the page: a platform's change for one use;
+   c. the question there is (`updates.state`), asked again while there is something to wait for.
+2. How a build finds the engine's parts an app uses:
+   a. words, in only the modules the app imports: closer, but a module of several uses still brings all of them;
+   b. what the app's wasm imports: the compiler leaves out what no page reaches.
+
+**Decision.** 1c and 2b.
+
+- **`Updates.ready!` and `needs_install!` ask** as the page wakes, and every five seconds until it is so. The phone
+  answers from memory, on no network. Where the answer is `none` (a browser, an app built without `--updates`) nothing is
+  asked again. `updates.state` answers one more word, `install`, said once no update waits.
+- **`live`, `nav`, `frames` and `lazy` are read from `app.wasm`'s imports** (`Static.features!`), which is
+  made before the engine since D-279. `motion`, `drag`, `point`, `forms`, `files` and `templates` are markup, which no
+  import tells (every app imports the templates' function): words still, in the packages' folders too.
+
+What an app writes doesn't change, and neither does the platform.
+
+**Costs, and what it gives.** The browser's files together, brotli, before and after: examples/pomodoro 260 and 237 KB,
+Rack 462 and 438 (all its pages'). Of these the updates are now 1.6 KB in pomodoro, its button and text included. A
+person sees that an update waits up to five seconds after the phone has it.
+
+An app installed before this answers no `install`, so an update that has this doesn't show it there: `needs_install!`
+stays false until the app is installed again.
+
+**Reversible.** Yes.
+
+**Tested.** `Static.features_of`'s expects; native/core's test of a whole check, which says `ready` before `install`;
+examples/pomodoro's test that its engine opens no stream; Rack's in both browsers (one to install said, and nothing
+asked again in a browser). On the Android 16 emulator, a copy of Rack with a file server: an update shown 2.4 s after
+it was there, started by its button, then a newer one for another host, to install. Not on iOS, which takes no updates yet.

@@ -371,6 +371,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-271 A list kept on the device: `Storage.list`, SQLite on a phone with no SQL in an app (changed by D-273)
 - D-273 A page shows a list kept on the device as a signal
 - D-279 An app's wasm is its Roc alone: the engine is a wasm of its own in the browser, and a phone runs the same file
+- D-283 A page asks the phone about its updates, and an engine's parts are found in the app's wasm
 
 ### Components and signals (Solid 2.0)
 
@@ -631,10 +632,10 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
 - D-165 The phones speak HTTPS (rustls, the phone's own certificate check) and gzip
 - D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine (changed by D-279)
-- D-268 An Android app takes updates over the air: signed files at an address its build names (changed by D-275)
+- D-268 An Android app takes updates over the air: signed files at an address its build names (changed by D-275 and D-283)
 - D-269 One file says what an app is on both phones: `mobile.properties`
 - D-272 A phone's app has a version, and an APK is signed with the app's own key
-- D-275 An app that no update can reach is told that a newer one is there
+- D-275 An app that no update can reach is told that a newer one is there (changed by D-283)
 - D-276 An app's icon on phones is one square PNG
 - D-277 An installed rocx builds Android apps: a release carries the phones' half built (changed by D-279)
 - D-278 An app bundle for Google Play is an APK's parts in another zip: `rocx build --android --aab`

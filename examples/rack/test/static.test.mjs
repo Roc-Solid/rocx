@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eachEngine, launchBrowser, withBuildLock } from "../../../packages/testing/index.mjs";
+import { eachEngine, launchBrowser, until, withBuildLock } from "../../../packages/testing/index.mjs";
 import { roc, rocxBinary } from "../../../test/repo.mjs";
 import { serve } from "../../../web/test/serve.mjs";
 import { dir } from "./app.mjs";
@@ -127,23 +127,37 @@ eachEngine("the static copy in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
-	// As the phone's host says it: an event on its own stream, here answered in place of the network.
+	// As the phone's host says it, asked `updates.state`: it looks, finds one, and says so when asked next.
 	test("on a phone, a newer version that must be installed: the start says so and where it is, having looked for one (D-275)", async () => {
 		const tab = await browser.open(`${site.url}/rack/nowhere`);
 		try {
 			await tab.page.eval("localStorage.clear()");
 			await tab.findByText("Nothing here");
-			await tab.page.eval(`window.rocxAsks["updates.state"] = () => "waiting"; window.rocxAsks["updates.version"] = () => "1.2.0";
-				window.checks = 0; window.rocxEffects["updates.check"] = () => { window.checks++; };
-				window.every = []; const interval = window.setInterval; window.setInterval = (tick, ms, ...rest) => { window.every.push(ms); return interval(tick, ms, ...rest); };
-				const fetched = window.fetch; window.fetch = (url, ...rest) => String(url.url ?? url).endsWith("/rocx/phone/updates")
-					? Promise.resolve(new Response(new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode('data: "install"\\n\\n')); } }), { headers: { "content-type": "text/event-stream" } }))
-					: fetched(url, ...rest); 0`);
+			await tab.page.eval(`window.state = "waiting"; window.rocxAsks["updates.state"] = () => window.state; window.rocxAsks["updates.version"] = () => "1.2.0";
+				window.checks = 0; window.rocxEffects["updates.check"] = () => { window.checks++; setTimeout(() => { window.state = "install"; }, 20); };
+				window.every = []; const interval = window.setInterval; window.setInterval = (tick, ms, ...rest) => { window.every.push(ms); return interval(tick, ms === 5_000 ? 50 : ms, ...rest); }; 0`);
 			await (await tab.findByRole("link", { name: "To the game" })).click();
 			await tab.findByText("A new version of Rack is out. Install it over this one: your games stay.");
 			assert.equal((await tab.findByRole("link", { name: "Download" })).attr("href"), "https://roc-solid.github.io/rack/rack.apk");
 			assert.equal(await tab.page.eval("window.checks"), 1);
 			assert.ok((await tab.page.eval("window.every")).includes(300_000), "and every five minutes");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test("in a browser, which has no updates, the start asks about them as it wakes and not again (D-283)", async () => {
+		const tab = await browser.open(`${site.url}/rack/nowhere`);
+		try {
+			await tab.page.eval("localStorage.clear()");
+			await tab.findByText("Nothing here");
+			await tab.page.eval(`window.asked = 0; const state = window.rocxAsks["updates.state"]; window.rocxAsks["updates.state"] = (arg) => { window.asked++; return state(arg); };
+				window.every = []; const interval = window.setInterval; window.setInterval = (tick, ms, ...rest) => { window.every.push(ms); return interval(tick, ms, ...rest); }; 0`);
+			await (await tab.findByRole("link", { name: "To the game" })).click();
+			await until(() => tab.page.eval("window.every.includes(300_000)"), { what: "the start awake" });
+			assert.ok((await tab.page.eval("window.asked")) > 0);
+			assert.ok(!(await tab.page.eval("window.every")).includes(5_000));
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();

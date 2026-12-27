@@ -1,7 +1,5 @@
 import pf.Browser
-import pf.Endpoint
-import pf.Events
-import pf.Solid exposing [create_signal!, on_settled!]
+import pf.Solid exposing [create_effect!, create_signal!, on_settled!, set_interval!]
 
 ## An app's updates over the air (D-268), as its pages see them. A phone's app built with
 ## `rocx build --android --updates …` looks for a newer version of itself, and has it ready for the
@@ -21,32 +19,13 @@ Updates := [].{
 	## from when the phone has one. Ask for it in a component of the page (a phone draws
 	## the pages without the root layout's document).
 	ready! : () => (() => Bool)
-	ready! = || {
-		(value!, set_value!) = create_signal!(Bool.False)
-		on_settled!(
-			|| match state!() {
-				None => {}
-				Waiting => hear!("ready", set_value!)
-				Ready => set_value!(Bool.True)
-			},
-		)
-		value!
-	}
+	ready! = || once!(Ready)
 
 	## Whether a newer version is there that no update brings, since it needs more of the phone than this
 	## app has (D-275): the person installs it. True from when the phone has found that out, soon after a start
 	## with a network; false on an app built before rocx had this.
 	needs_install! : () => (() => Bool)
-	needs_install! = || {
-		(value!, set_value!) = create_signal!(Bool.False)
-		on_settled!(
-			|| match state!() {
-				None => {}
-				Waiting | Ready => hear!("install", set_value!)
-			},
-		)
-		value!
-	}
+	needs_install! = || once!(Install)
 
 	## The version that runs, as `version` in `mobile.properties` said when it was built: the update's
 	## once one started, the installed app's until then. "" while the server renders, in a browser and
@@ -76,8 +55,9 @@ Updates := [].{
 	check! = || Browser.call!("updates.check", {})
 }
 
-## What the phone says of the app's updates: it takes none, none waits yet, or one does.
-State : [None, Waiting, Ready]
+## What the phone says of the app's updates: it takes none, there is none yet, one waits for the app to
+## start again, or there is one that needs the app installed again.
+State : [None, Waiting, Ready, Install]
 
 state! : () => State
 state! = || {
@@ -91,23 +71,25 @@ state_of = |said|
 	match said {
 		"ready" => Ready
 		"waiting" => Waiting
+		"install" => Install
 		_ => None
 	}
 
-## Calls `set!` once the phone says `news`.
-hear! : Str, (Bool => {}) => {}
-hear! = |news, set!|
-	came.listen!(
-		|heard| match heard {
-			Event(said) => if (said == news) set!(Bool.True)
-			Ended => {}
-			Failed(_) => {}
+## False until the phone says `news`, then true. The phone is asked every five seconds until it does (it
+## answers at once, from memory), and never again where there is nothing to update, as in a browser: a
+## stream the phone could speak on would put the engine's part for streams in every such page.
+once! : State => (() => Bool)
+once! = |news| {
+	(came!, set_came!) = create_signal!(Bool.False)
+	look! = || if (state!() == news) set_came!(Bool.True)
+	create_effect!(
+		came!,
+		|come| if !come and state!() != None {
+			look!()
+			_ = set_interval!(5_000, look!)
 		},
 	)
+	came!
+}
 
-## The phone's own stream, which it answers itself, asking no server: `ready` when an update waits,
-## `install` when a newer version needs the app installed again.
-came : Endpoint({}, {}, Events(Str))
-came = Endpoint.remote(Get, "/rocx/phone/updates")
-
-expect state_of("ready") == Ready and state_of("waiting") == Waiting and state_of("none") == None
+expect ["none", "waiting", "ready", "install", ""].map(state_of) == [None, Waiting, Ready, Install, None]
