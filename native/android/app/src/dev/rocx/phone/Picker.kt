@@ -23,15 +23,28 @@ import java.util.concurrent.Executors
  * (`rocx-picked/<n>/<its name>`), off the main thread, so the host can read it as a file (a form
  * with files, an action's `fileOf`, an `<img src>` of it, an element's phone half), and the input
  * is told: `files` with `[{"name","type","size","path"}]`, or `cancel` when nothing was picked.
+ *
+ * An app's half opens the same picker with [pick], for a file input that isn't the page's own (a web
+ * view's).
  */
 object Picker {
     private const val REQUEST = 0x7f0c
-    private var waiting = 0L
+    private var waiting: ((List<Uri>) -> Unit)? = null
     private var count = 0
     private val copier = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    fun open(activity: Activity, view: Long, accept: String, multiple: Boolean): Boolean {
+    /** The page's file input `view`: the files picked are copied, and it is told of them. */
+    fun open(activity: Activity, view: Long, accept: String, multiple: Boolean): Boolean =
+        pick(activity, accept, multiple) { uris -> if (uris.isEmpty()) Rocx.event(view, "cancel", "") else copy(activity, view, uris) }
+
+    /**
+     * The picker for `accept` (a file input's, its types and extensions with commas between), and
+     * whether it opened. `picked` is called once, on the main thread, with the address of each file
+     * (`content://…`, which the app may read), or with none when nothing was picked; never when the
+     * picker didn't open.
+     */
+    fun pick(activity: Activity, accept: String, multiple: Boolean, picked: (List<Uri>) -> Unit): Boolean {
         val wanted = accept.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val types = wanted.mapNotNull { each ->
             if (each.startsWith(".")) MimeTypeMap.getSingleton().getMimeTypeFromExtension(each.drop(1)) else each
@@ -53,8 +66,10 @@ object Picker {
             }
         }
         return try {
-            waiting = view
             activity.startActivityForResult(intent, REQUEST)
+            // One opened over another: the first has its answer, that nothing was picked.
+            waiting?.invoke(emptyList())
+            waiting = picked
             true
         } catch (failure: Exception) {
             Rocx.say(Log.ERROR, "files: the picker didn't open: ${failure.message}")
@@ -62,18 +77,20 @@ object Picker {
         }
     }
 
-    /** The activity's result: the files copied, then the input told. Whether it was the picker's. */
-    fun result(activity: Activity, request: Int, code: Int, data: Intent?): Boolean {
+    /** The activity's result, given to what opened the picker. Whether it was the picker's. */
+    fun result(request: Int, code: Int, data: Intent?): Boolean {
         if (request != REQUEST) return false
-        val view = waiting
-        waiting = 0L
+        val picked = waiting
+        waiting = null
         val uris = ArrayList<Uri>()
         data?.clipData?.let { clip -> for (at in 0 until clip.itemCount) uris.add(clip.getItemAt(at).uri) }
         if (uris.isEmpty()) data?.data?.let { uris.add(it) }
-        if (code != Activity.RESULT_OK || uris.isEmpty()) {
-            Rocx.event(view, "cancel", "")
-            return true
-        }
+        picked?.invoke(if (code == Activity.RESULT_OK) uris else emptyList())
+        return true
+    }
+
+    /** The files at `uris` copied into the app's cache, then the input `view` told. */
+    private fun copy(activity: Activity, view: Long, uris: List<Uri>) {
         val resolver = activity.contentResolver
         val dir = File(activity.cacheDir, "rocx-picked/${++count}")
         copier.execute {
@@ -99,6 +116,5 @@ object Picker {
             }
             main.post { Rocx.event(view, "files", files.toString()) }
         }
-        return true
     }
 }

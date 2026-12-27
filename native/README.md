@@ -879,6 +879,7 @@ object Confirm : PageHalf() {
   set or taken away: what the browser owns, a `<details>`' `open`, whose `toggle` follows), `view`
   (its Android view, when it has one: a scroll view's scroll; a box that only lays out has none,
   D-155) and `box` (its place and size on the page as the host laid it out, view or not). `Phone.confirm` is `confirm()`'s dialog.
+  `Picker.pick` opens the file input's picker, for a view of the half's own that takes files (a web view's `<input type="file">`).
 - **Touches** (`Touches.kt`) go where they are drawn, as a browser's tap hits what is painted: the
   page's topmost view at a finger down is found (children before parents, the last drawn first, cut
   off only by a box that clips), and a gesture on a view hanging out of its box (a menu's items

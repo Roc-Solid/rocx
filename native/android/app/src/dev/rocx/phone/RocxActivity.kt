@@ -155,7 +155,7 @@ class RocxActivity : Activity() {
 
     @Deprecated("the picker's result (D-139), as startActivityForResult gives it")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        if (!Picker.result(this, requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+        if (!Picker.result(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
