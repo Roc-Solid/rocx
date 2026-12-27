@@ -81,13 +81,18 @@ view! = |_|
 				<table>
 					<thead><tr><th>When</th><th>Model</th></tr></thead>
 					<tbody>
-						<tr><td>by default</td><td><code>Opus</code> (<code>claude-opus-5-5</code>)</td></tr>
+						<tr><td>by default</td><td><code>Opus</code> (<code>claude-opus-5-6</code>)</td></tr>
 						<tr><td>under <code>--dev</code> (<code>rocx dev</code>)</td><td><code>Haiku</code> (<code>claude-haiku-5-5</code>): fast and cheap while you develop</td></tr>
 						<tr><td>the plugin's <code>model</code> names one (<code>{"Ai.plugin({ model: Sonnet })"}</code>)</td><td>that model, under <code>--dev</code> too</td></tr>
 						<tr><td>a request names one (<code>model</code>)</td><td>that model, for that call</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
+			<p>
+				<code>Opus</code> and <code>Fable</code> need an account that keeps its data 30 days. One with zero
+				data retention gets a 400 from the API: name <code>Sonnet</code> or <code>Haiku</code>, for the plugin
+				too, whose default is <code>Opus</code>.
+			</p>
 			<p>
 				At start, the server logs the default model (<code>ai.model</code>), and the API's address if it isn't
 				Anthropic's:
@@ -482,15 +487,15 @@ view! = |_|
 			<Heading id="cost">What it costs</Heading>
 			<p>
 				Every reply has <code>cost_usd</code>: what its turns cost, in US dollars, at Anthropic's list prices
-				(the package's <code>Price</code> module, read from platform.claude.com's pricing page on 2026-11-29).
+				(the package's <code>Price</code> module, read from platform.claude.com's pricing page on 2026-12-27).
 				<code>{"Price.usd(model, usage)"}</code> prices a usage you kept;
 				<code>{"Price.rates(model, prompt)"}</code> gives a model's prices per million tokens.
 			</p>
 			<ul>
 				<li>
 					A cache write is the 5-minute cache's, which the package asks for: 1.25 times the input's price. A
-					cache read is a tenth of it on most models, a twentieth on Opus 5.5 and Sonnet 5.5, a fortieth on
-					Fable 5.2 and 5.1.
+					cache read is a tenth of it on most models, a twentieth on Opus and Sonnet 5.6 and 5.5, a fortieth
+					on Fable 5.2 and 5.1.
 				</li>
 				<li>
 					Claude Haiku 5.5 costs five times as much for a request whose prompt (its input, cache reads and
@@ -544,8 +549,8 @@ view! = |_|
 				</li>
 				<li><code>input</code>: read without the cache;</li>
 				<li>
-										<code>cache_read</code>: read from the cache, at a tenth of the input price (a twentieth on Opus 5.5
-					and Sonnet 5.5, a fortieth on Fable 5.2 and 5.1);
+										<code>cache_read</code>: read from the cache, at a tenth of the input price (a twentieth on Opus
+					and Sonnet 5.6 and 5.5, a fortieth on Fable 5.2 and 5.1);
 				</li>
 				<li><code>cache_write</code>: written to the cache, once, at a quarter more;</li>
 								<li>
@@ -623,7 +628,7 @@ view! = |_|
 						<tr><td><code>Unreachable(why)</code>, <code>TimedOut</code>, <code>Broken(why)</code></td><td>no whole answer came</td></tr>
 						<tr><td><code>Refused(category)</code></td><td>the model declined (the API's category, as <code>"cyber"</code>; often <code>""</code>)</td></tr>
 						<tr><td><code>Truncated</code></td><td><code>extract!</code>'s answer reached <code>max_tokens</code> before its JSON ended</td></tr>
-						<tr><td><code>InvalidJson(why)</code></td><td><code>extract!</code>'s answer didn't fit its type</td></tr>
+						<tr><td><code>InvalidJson(why)</code></td><td><code>extract!</code>'s answer didn't fit its type, or the API couldn't hold the model to its schema (rare; asked again, it can answer)</td></tr>
 						<tr><td><code>TooManyTurns(reply)</code></td><td><code>run!</code> took <code>max_turns</code> turns and the model still wanted its tools; <code>reply</code> is what it did (its <code>messages</code>, ending with the last tools' results, and every turn's <code>usage</code> and <code>cost_usd</code>)</td></tr>
 						<tr><td><code>Stopped(err)</code></td><td><code>heard!</code> answered <code>Err(err)</code>: from an endpoint's <code>events!</code>, the page went (<code>Stopped(Gone)</code>); at a step, a spending limit</td></tr>
 					</tbody>
@@ -646,7 +651,7 @@ view! = |_|
 				<code>extract!</code>'s
 				format; <code>cache_control</code> asks for the prompt cache. No sampling parameters (that version
 				refuses <code>temperature</code> and the rest), no <code>thinking</code> (models think as they need;
-				<code>effort</code> says how much), no forced <code>tool_choice</code> (Claude Opus 5.5 refuses it).
+				<code>effort</code> says how much), no forced <code>tool_choice</code> (Opus, Sonnet and Fable refuse it).
 				With <code>updates</code>, on models that write progress notes, <code>thinking</code> is
 				<code>{"{\"type\": \"adaptive\", \"display\": \"updates\"}"}</code> and <code>anthropic-beta</code>
 				lists
@@ -656,8 +661,8 @@ view! = |_|
 				<code>effort</code> is always sent; every model <code>Ai.Model</code> names accepts it.
 			</p>
 			<p>
-				On <code>Opus</code>, <code>Sonnet</code> and <code>Fable</code> (<code>claude-opus-5-5</code>,
-				<code>claude-sonnet-5-5</code>, <code>claude-fable-5-2</code>), it sends
+				On <code>Opus</code>, <code>Sonnet</code> and <code>Fable</code> (<code>claude-opus-5-6</code>,
+				<code>claude-sonnet-5-6</code>, <code>claude-fable-5-2</code>), it sends
 				<code>"fallbacks": "default"</code> with
 				<code>anthropic-beta: server-side-fallback-2026-07-01</code>. When the model's safety classifiers
 				decline a request, the API reruns it, in the same call, on the model it names for that refusal.

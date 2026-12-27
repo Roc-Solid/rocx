@@ -71,7 +71,7 @@ const statusesOf = (heard) => heard.filter((data) => data.status).map((data) => 
 
 test("the start says the default model (a call may name its own), and where the API is when it isn't Anthropic's", async () => {
 	await until(() => JSON.stringify(app.logs()).includes("ai.model"), { ms: 5000 });
-	assert.ok(JSON.stringify(app.logs()).includes(`default AI model: claude-opus-5-5, at ${api.url}`), JSON.stringify(app.logs()));
+	assert.ok(JSON.stringify(app.logs()).includes(`default AI model: claude-opus-5-6, at ${api.url}`), JSON.stringify(app.logs()));
 });
 
 test("a chat: the assistant hands the note to the notes keeper, an agent it uses as a tool; its answer streams; the next turn sends the conversation back as it came", async () => {
@@ -104,7 +104,7 @@ test("a chat: the assistant hands the note to the notes keeper, an agent it uses
 	assert.equal(done.problem, "");
 	assert.deepEqual(done.notes, [{ id: 1, text: "Buy oat milk" }]);
 	// The answer's cost counts the notes keeper's two turns with the assistant's two, each the
-	// stand-in's usage on claude-opus-5-5 ($0.0009424).
+	// stand-in's usage on claude-opus-5-6 ($0.0009424).
 	assert.equal(done.cost_usd, 0.0037696);
 
 	const [assistant1, keeper1, keeper2, assistant2] = api.requests.slice(sent).map((request) => request.body);
@@ -112,7 +112,7 @@ test("a chat: the assistant hands the note to the notes keeper, an agent it uses
 	assert.equal(headers["anthropic-version"], "2026-10-21");
 	assert.equal(headers["x-api-key"], KEY);
 	assert.equal(headers["anthropic-beta"], "server-side-fallback-2026-07-01,thinking-display-updates-2026-08-18", "the fallback's beta, and the progress notes'");
-	assert.equal(assistant1.model, "claude-opus-5-5");
+	assert.equal(assistant1.model, "claude-opus-5-6");
 	assert.equal(assistant1.stream, true);
 	assert.equal(assistant1.max_tokens, 64000);
 	assert.equal(assistant1.fallbacks, "default");
@@ -253,7 +253,7 @@ test("the notes summed up: one answer, whole", async () => {
 	api.turn({ blocks: [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: "You need oat milk." }] });
 	const answer = await app.client().json("/api/notes/summary", {});
 	assert.equal(answer.status, 200, answer.text);
-	// The stand-in's usage on claude-opus-5-5: 25 tokens read at $4, 12 from the cache at $0.20 and
+	// The stand-in's usage on claude-opus-5-6: 25 tokens read at $4, 12 from the cache at $0.20 and
 	// 42 written at $20, per million.
 	assert.deepEqual(answer.json(), { text: "You need oat milk.", cost_usd: 0.0009424 });
 	const body = api.requests[sent].body;
@@ -292,6 +292,19 @@ test("an answer that doesn't fit the type is a problem the app can say, not a cr
 	assert.equal(answer.status, 502);
 	assert.match(answer.text, /the answer didn't fit its type/);
 	assert.match(answer.text, /\(0\.0009424 USD spent\)/, "an answer that didn't fit was billed, and extract_with_cost! says what for");
+});
+
+test("an answer the API couldn't hold to its schema is discarded, whole JSON or not; JSON begun and left before the answer isn't read", async () => {
+	const meal = '{"items":[{"food":"egg","grams":60,"kcal":86}],"total_kcal":86}';
+	api.turn({ blocks: [{ type: "text", text: meal }], stop: "schema_enforcement_failed" });
+	const unmet = await app.client().json("/api/meal", { text: "an egg" });
+	assert.equal(unmet.status, 502);
+	assert.match(unmet.text, /couldn't hold the answer to its schema/);
+	assert.match(unmet.text, /\(0\.0009424 USD spent\)/);
+	api.turn({ blocks: [{ type: "text", text: '{"items":[{"fo' }, { type: "text", text: meal }] });
+	const answer = await app.client().json("/api/meal", { text: "an egg" });
+	assert.equal(answer.status, 200, answer.text);
+	assert.equal(answer.json().total_kcal, 86);
 });
 
 test("a meal photographed: the photo goes to the model before the text, as an image", async () => {
@@ -339,9 +352,9 @@ test("a run that fails after a step goes on from that step: the conversation kep
 });
 
 test("what a fallback costs: each attempt at its model's prices, a decline before any output free in its category; a model with no price costs 0, with a warning", async () => {
-	const fallback = { type: "fallback", from: { model: "claude-opus-5-5" }, to: { model: "claude-opus-4-8" }, trigger: { type: "refusal", category: "cyber" } };
+	const fallback = { type: "fallback", from: { model: "claude-opus-5-6" }, to: { model: "claude-opus-4-8" }, trigger: { type: "refusal", category: "cyber" } };
 	const iterations = [
-		{ type: "message", model: "claude-opus-5-5", input_tokens: 535, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+		{ type: "message", model: "claude-opus-5-6", input_tokens: 535, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
 		{ type: "fallback_message", model: "claude-opus-4-8", input_tokens: 412, output_tokens: 264, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
 	];
 	api.turn({ model: "claude-opus-4-8", blocks: [fallback, { type: "text", text: "Oat milk." }], usage: { iterations } });
@@ -371,7 +384,7 @@ test("an agent that fails part-way still counts what it spent: its turn before t
 
 test("an answer's limit counts what its agents spent: the step after the notes keeper's work stops it", async () => {
 	const sent = api.requests.length;
-	// Each turn written long: $0.1001024 on claude-opus-5-5, so the assistant's turn alone is under
+	// Each turn written long: $0.1001024 on claude-opus-5-6, so the assistant's turn alone is under
 	// the limit ($0.25), and with the keeper's two over it.
 	const long = { output_tokens: 5000 };
 	api.turn({ blocks: [{ type: "tool_use", id: "toolu_l1", name: "notes_keeper", input: { task: "Add a note: Call the plumber" } }], stop: "tool_use", usage: long });
@@ -430,7 +443,7 @@ test("each turn is logged: its model, why it stopped, its tokens, what they cost
 	const logged = () => app.logs().filter((line) => JSON.stringify(line).includes("ai.turn"));
 	const turns = await until(() => logged().length >= 5 && logged(), { what: "five turns on the log" });
 	const line = JSON.stringify(turns[0]);
-	for (const part of ['"model":"claude-opus-5-5"', '"input":25', '"output":42', '"cache_read":12', '"cost_usd":0.0009424']) assert.ok(line.includes(part), line);
+	for (const part of ['"model":"claude-opus-5-6"', '"input":25', '"output":42', '"cache_read":12', '"cost_usd":0.0009424']) assert.ok(line.includes(part), line);
 });
 
 test("a run's spans (D-199): the assistant's run, each call to the model and each tool, the agent it uses as a tool inside its tool's span, with the GenAI attributes and what each cost", async () => {
@@ -455,7 +468,7 @@ test("a run's spans (D-199): the assistant's run, each call to the model and eac
 	const [keeper] = named("invoke_agent notes_keeper");
 	const [tool] = named("execute_tool notes_keeper");
 	const [add] = named("execute_tool add_note");
-	const chats = named("chat claude-opus-5-5");
+	const chats = named("chat claude-opus-5-6");
 	assert.ok(keeper && tool && add, ours.map((span) => span.name).join(", "));
 	assert.equal(chats.length, 4, "a span for each call to the model");
 	assert.equal(tool.parent_id, assistant.span_id, "the tool is the assistant's");
@@ -465,7 +478,7 @@ test("a run's spans (D-199): the assistant's run, each call to the model and eac
 	const [first] = chats;
 	assert.equal(value(first, "gen_ai.operation.name"), "chat");
 	assert.equal(value(first, "gen_ai.provider.name"), "anthropic");
-	assert.equal(value(first, "gen_ai.request.model"), "claude-opus-5-5");
+	assert.equal(value(first, "gen_ai.request.model"), "claude-opus-5-6");
 	assert.equal(value(first, "gen_ai.usage.input_tokens"), "25");
 	assert.equal(value(first, "gen_ai.usage.output_tokens"), "42");
 	assert.equal(value(first, "gen_ai.usage.cache_read.input_tokens"), "12");

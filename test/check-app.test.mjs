@@ -227,7 +227,7 @@ program = App.program({
 		Ok({})
 	},
 	database: Sqlite("data/acme.db"),
-	plugins: [FlagStore.plugin({}), AudioPlayer.plugin({}), Stripe.plugin({ webhook_at: "/stripe/webhook" }), Ai.plugin({ model: "claude-sonnet-5-5" })],
+	plugins: [FlagStore.plugin({}), AudioPlayer.plugin({}), Stripe.plugin({ webhook_at: "/stripe/webhook" }), Ai.plugin({ model: "claude-sonnet-5-6" })],
 })
 `;
 
@@ -336,7 +336,7 @@ test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; t
 			/fixed main\.roc:4: FlagStore → FeatureFlags, in packages\/flags/,
 			/fixed main\.roc:5: import audio\.AudioPlayer → import device\.AudioPlayer \(D-177\)/,
 			/fixed main\.roc:18: Stripe\.plugin's webhook_at goes \(D-177\)/,
-			/fixed main\.roc:18: model: "claude-sonnet-5-5" → model: Sonnet \(D-193\)/,
+			/fixed main\.roc:18: model: "claude-sonnet-5-6" → model: Sonnet \(D-193\)/,
 			/fixed main\.roc:6: import storage\.Storage → import file_storage\.FileStorage \(D-270\)/,
 			/fixed main\.roc:14: Storage → FileStorage \(D-270\)/,
 			/fixed main\.roc:1: file_storage: "[^"]*\/packages\/file-storage\/main\.roc" in place of storage/,

@@ -41,10 +41,14 @@ file `--env-file` names: `rocx dev` names the `.env` where it runs), unless its 
 | `ANTHROPIC_BASE_URL` | `base_url : Str` | Where the API is (`""`: the variable's, else `https://api.anthropic.com`; the tests point it at their stand-in) |
 
 A model is named by its family, `Ai.Model`: `Opus`, `Sonnet`, `Haiku` or `Fable`, each the family's
-newest, which rocx keeps current (`Ai.model_id`: `claude-opus-5-5`, `claude-sonnet-5-5`,
+newest, which rocx keeps current (`Ai.model_id`: `claude-opus-5-6`, `claude-sonnet-5-6`,
 `claude-haiku-5-5`, `claude-fable-5-2`), so a new version comes with a new rocx; or `Default`. The
 plugin's `model` is what a call that names none gets (`Default`: `Opus`, or `Haiku` under `--dev`);
 a request's or an agent's `model` is that call's (`Default`: the plugin's).
+
+`Opus` and `Fable` need an account that keeps its data 30 days (Anthropic's condition for Claude Opus
+5.6 and Fable 5.2). One with zero data retention gets a 400 from the API: name `Sonnet` or `Haiku`, for
+the plugin too, whose `Default` is `Opus`.
 
 ```roc
 plugins: [Ai.plugin({ model: Sonnet })]

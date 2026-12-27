@@ -51,6 +51,9 @@ Ai := [].{
 	## new rocx (D-193). `Default` is the plugin's (for the plugin: `Opus`, or `Haiku` under
 	## `--dev`); it is one of the tags, so a model an app keeps (`model : Ai.Model`) goes wherever
 	## one is asked for.
+	##
+	## `Opus` (Claude Opus 5.6) and `Fable` need an account that keeps its data 30 days: one with
+	## zero data retention gets a 400 from the API, and names `Sonnet` or `Haiku`.
 	Model : [Default, Opus, Sonnet, Haiku, Fable]
 
 	## The name the API knows a model by: the family's newest; "" for `Default`, which the plugin
@@ -59,14 +62,14 @@ Ai := [].{
 	model_id = |model|
 		match model {
 			Default => ""
-			Opus => "claude-opus-5-5"
-			Sonnet => "claude-sonnet-5-5"
+			Opus => "claude-opus-5-6"
+			Sonnet => "claude-sonnet-5-6"
 			Haiku => "claude-haiku-5-5"
 			Fable => "claude-fable-5-2"
 		}
 
 	## The AI plugin: its options, with the environment's where they leave something out, kept when
-	## the server starts, and a look once started (`ai.model`: `default AI model: claude-opus-5-5`,
+	## the server starts, and a look once started (`ai.model`: `default AI model: claude-opus-5-6`,
 	## the model a call that names none is given; where the API is, when it isn't Anthropic's).
 	## Outside `--dev` the server doesn't start without a key; under it, it starts, and each call
 	## answers `NoKey`.
@@ -148,7 +151,8 @@ Ai := [].{
 	## - `Unreachable(why)`, `TimedOut`, `Broken(why)`: no whole answer came;
 	## - `Refused(category)`: the model declined (the API's category, as `"cyber"`; often "");
 	## - `Truncated`: `extract!`'s answer reached `max_tokens` before its JSON ended;
-	## - `InvalidJson(why)`: `extract!`'s answer didn't fit its type;
+	## - `InvalidJson(why)`: `extract!`'s answer didn't fit its type, or the API couldn't hold the
+	##   model to its schema (rare; asked again, it can answer);
 	## - `TooManyTurns(reply)`: `run!` took `max_turns` turns and the model still wanted its tools:
 	##   what it had done (its tools ran, perhaps changing things), as a `Reply` whose `messages`
 	##   end with the last tools' results (so it can be kept, or gone on with) and whose `usage` is
@@ -248,8 +252,12 @@ Ai := [].{
 		if reply.stop == MaxTokens {
 			return { result: Err(Truncated), cost_usd: reply.cost_usd }
 		}
+		# Not to be read, even where what there is of it is JSON.
+		if reply.stop == SchemaUnmet {
+			return { result: Err(InvalidJson("the API couldn't hold the answer to its schema")), cost_usd: reply.cost_usd }
+		}
 		answered =
-			match JsonValue.parse(reply.text) {
+			match JsonValue.parse(last_text(reply.messages)) {
 				Ok(parsed) => parsed
 				Err(InvalidJson(why)) => return { result: Err(InvalidJson("the answer isn't JSON: ${why}")), cost_usd: reply.cost_usd }
 			}
@@ -545,6 +553,19 @@ asked! = |request, format, heard!| {
 	}
 }
 
+## The last text block of the conversation's last message ("" for none): `extract!`'s JSON. One before
+## it can hold JSON the model began and left.
+last_text : List(Message) -> Str
+last_text = |messages|
+	match messages.last().map_ok(|message| Message.blocks(message).keep_if(|block| block.get("type") == Ok(String("text")))) {
+		Ok([.., block]) =>
+			match block.get("text") {
+				Ok(String(text)) => text
+				_ => ""
+			}
+		_ => ""
+	}
+
 ## The request's JSON: the model, the conversation, the tools, how hard to think, the answer's
 ## schema, the cache and fallback the model takes, and, for `updates`, the model's progress notes
 ## as text (`display: "updates"`; its reasoning stays hidden).
@@ -721,6 +742,7 @@ stop_word = |stop|
 		StopSequence => "stop_sequence"
 		ToolUse => "tool_use"
 		PauseTurn => "pause_turn"
+		SchemaUnmet => "schema_enforcement_failed"
 		Refusal(_) => "refusal"
 		Other(reason) => reason
 	}
@@ -764,6 +786,7 @@ logged! = |turn, label, ms| {
 			StopSequence => "stop_sequence"
 			ToolUse => "tool_use"
 			PauseTurn => "pause_turn"
+			SchemaUnmet => "schema_enforcement_failed"
 			Refusal(category) => "refusal ${category}"
 			Other(reason) => reason
 		}
@@ -991,13 +1014,13 @@ expect Message.blocks(Ai.without_calls(Message.of_blocks(Assistant, [Object([{ n
 # Every model a call may name has a price, so what it costs counts (`cost_usd`), and a budget kept by
 # it stops it.
 expect [Opus, Sonnet, Haiku, Fable].all(|model| Price.rates(Ai.model_id(model), 0).is_ok())
-expect Ai.model_id(Default) == "" and Ai.model_id(Sonnet) == "claude-sonnet-5-5"
+expect Ai.model_id(Default) == "" and Ai.model_id(Sonnet) == "claude-sonnet-5-6"
 # A model an app keeps, annotated, goes where a request asks for one.
 expect {
 	kept : Ai.Model
 	kept = Sonnet
 	request : Ai.Request
 	request = { prompt: "", model: kept }
-	Ai.model_id(request.model) == "claude-sonnet-5-5"
+	Ai.model_id(request.model) == "claude-sonnet-5-6"
 }
 expect falls_back(Ai.model_id(Fable)) and !falls_back(Ai.model_id(Haiku)) and !writes_updates(Ai.model_id(Haiku))

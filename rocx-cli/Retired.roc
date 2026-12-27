@@ -3058,7 +3058,7 @@ webhooks = |mod|
 	)
 
 ## A model packages/ai's calls name by its API name, as its family's tag (D-193): only the names
-## each tag stands for now (`"claude-sonnet-5-5"` → `Sonnet`), and `""` → `Default`; an older
+## each tag stands for now (`"claude-sonnet-5-6"` → `Sonnet`), and `""` → `Default`; an older
 ## version is a choice to make, and stays the rule's message.
 ai_models : Module -> List(Edit)
 ai_models = |mod|
@@ -3071,8 +3071,8 @@ ai_models = |mod|
 							was = text_of(mod.raw, field.value)
 							tag =
 								match was {
-									"\"claude-opus-5-5\"" => "Opus"
-									"\"claude-sonnet-5-5\"" => "Sonnet"
+									"\"claude-opus-5-6\"" => "Opus"
+									"\"claude-sonnet-5-6\"" => "Sonnet"
 									"\"claude-haiku-5-5\"" => "Haiku"
 									"\"claude-fable-5-2\"" => "Fable"
 									"\"\"" => "Default"
@@ -3420,7 +3420,7 @@ expect fix("import guard.Guard\n\nm = Guard.maintenance(config)\nr = Guard.rate_
 expect fix("import Guard\n\nm = Guard.feature(beta)\n") == "import Guard\n\nm = Guard.feature(beta)\n"
 expect fix("import audio.Audio\nimport local.LocalStore as Store\n") == "import device.Audio\nimport device.BrowserStorage as Store\n"
 expect fix("plugins: [Stripe.plugin({ webhook_at: \"/stripe\" })]\n") == "plugins: [Stripe.plugin({})]\n"
-expect fix("plugins: [Ai.plugin({ model: \"claude-sonnet-5-5\" })]\nx = Ai.run_with_cost!({ model: \"\", prompt: p }, tools, w, h!)\n") == "plugins: [Ai.plugin({ model: Sonnet })]\nx = Ai.run_with_cost!({ model: Default, prompt: p }, tools, w, h!)\n"
+expect fix("plugins: [Ai.plugin({ model: \"claude-sonnet-5-6\" })]\nx = Ai.run_with_cost!({ model: \"\", prompt: p }, tools, w, h!)\n") == "plugins: [Ai.plugin({ model: Sonnet })]\nx = Ai.run_with_cost!({ model: Default, prompt: p }, tools, w, h!)\n"
 # An older version is a choice: it stays, and the rule says it.
 expect fix("x = Ai.ask!({ model: \"claude-opus-4-8\" })\n") == "x = Ai.ask!({ model: \"claude-opus-4-8\" })\n"
 expect fix("plugins: [\n\tStripe.plugin({\n\t\twebhook_at: \"/stripe\",\n\t\tsecret_key!: || \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n") == "plugins: [\n\tStripe.plugin({\n\t\tsecret_key!: || \"k\",\n\t}),\n]\nhook = { webhook_at: 1 }\n"

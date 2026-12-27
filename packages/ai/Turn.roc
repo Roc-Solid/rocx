@@ -30,10 +30,11 @@ Turn := {
 	Heard : [Text(Str), Calling(Str), Progress(Str)]
 
 	## Why a turn stopped: it was done (`EndTurn`); it reached `max_tokens` (`MaxTokens`); it wants
-	## its tools used (`ToolUse`); it paused a long turn, to be sent again to go on (`PauseTurn`); it
+	## its tools used (`ToolUse`); it paused a long turn, to be sent again to go on (`PauseTurn`); the
+	## API couldn't hold its answer to the schema asked for (`SchemaUnmet`: `Ai.extract!`'s alone); it
 	## declined (`Refusal`, with the API's category, "" for none); or another reason, as the API
 	## names it.
-	Stop : [EndTurn, MaxTokens, StopSequence, ToolUse, PauseTurn, Refusal(Str), Other(Str)]
+	Stop : [EndTurn, MaxTokens, StopSequence, ToolUse, PauseTurn, SchemaUnmet, Refusal(Str), Other(Str)]
 
 	## A turn before its first event.
 	start : Turn
@@ -127,6 +128,7 @@ Turn := {
 			"stop_sequence" => StopSequence
 			"tool_use" => ToolUse
 			"pause_turn" => PauseTurn
+			"schema_enforcement_failed" => SchemaUnmet
 			"refusal" => Refusal(turn.category)
 			other => Other(other)
 		}
@@ -365,11 +367,11 @@ expect {
 # (as of 2026-12-01): it is billed at the turn's model, not at none.
 expect {
 	events = [
-		"{\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_3\",\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":8}}}",
+		"{\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-6\",\"id\":\"msg_3\",\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":8}}}",
 		"{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":18,\"iterations\":[{\"input_tokens\":12,\"output_tokens\":18,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0,\"type\":\"message\",\"model\":null}]}}",
 	]
 	match played(events) {
-		Ok({ turn, .. }) => Turn.billed(turn) == [{ model: "claude-opus-5-5", usage: { input: 12, output: 18, cache_read: 0, cache_write: 0 } }]
+		Ok({ turn, .. }) => Turn.billed(turn) == [{ model: "claude-opus-5-6", usage: { input: 12, output: 18, cache_read: 0, cache_write: 0 } }]
 		Err(_) => Bool.False
 	}
 }
@@ -377,7 +379,7 @@ expect {
 # A refusal, with its category.
 expect {
 	events = [
-		"{\"type\":\"message_start\",\"message\":{\"id\":\"msg_2\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}",
+		"{\"type\":\"message_start\",\"message\":{\"id\":\"msg_2\",\"model\":\"claude-opus-5-6\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}",
 		"{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\",\"stop_details\":{\"type\":\"refusal\",\"category\":\"cyber\"}},\"usage\":{\"output_tokens\":0}}",
 	]
 	match played(events) {
@@ -406,7 +408,7 @@ expect {
 	events = [
 		"{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"a\"}}",
 		"{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"Part\"}}",
-		"{\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"fallback\",\"from\":{\"model\":\"claude-opus-5-5\"},\"to\":{\"model\":\"claude-opus-5\"}}}",
+		"{\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"fallback\",\"from\":{\"model\":\"claude-opus-5-6\"},\"to\":{\"model\":\"claude-opus-5\"}}}",
 		"{\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"text\",\"text\":\"ly\"}}",
 		"{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}",
 	]
@@ -447,11 +449,11 @@ expect {
 # Without a fallback, the turn is billed as its model and usage.
 expect {
 	events = [
-		"{\"type\":\"message_start\",\"message\":{\"id\":\"msg_3\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":30,\"cache_read_input_tokens\":4,\"output_tokens\":1}}}",
+		"{\"type\":\"message_start\",\"message\":{\"id\":\"msg_3\",\"model\":\"claude-opus-5-6\",\"usage\":{\"input_tokens\":30,\"cache_read_input_tokens\":4,\"output_tokens\":1}}}",
 		"{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":9}}",
 	]
 	match played(events) {
-		Ok({ turn, .. }) => Turn.billed(turn) == [{ model: "claude-opus-5-5", usage: { input: 30, output: 9, cache_read: 4, cache_write: 0 } }]
+		Ok({ turn, .. }) => Turn.billed(turn) == [{ model: "claude-opus-5-6", usage: { input: 30, output: 9, cache_read: 4, cache_write: 0 } }]
 		Err(_) => Bool.False
 	}
 }
@@ -476,7 +478,7 @@ expect {
 expect {
 	refused = |category, text| {
 		streamed = if (text) ["{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"Sure\"}}", "{\"type\":\"content_block_stop\",\"index\":0}"] else []
-		events = ["{\"type\":\"message_start\",\"message\":{\"id\":\"msg_5\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":50,\"output_tokens\":0}}}"]
+		events = ["{\"type\":\"message_start\",\"message\":{\"id\":\"msg_5\",\"model\":\"claude-opus-5-6\",\"usage\":{\"input_tokens\":50,\"output_tokens\":0}}}"]
 			.concat(streamed)
 			.append("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\",\"stop_details\":{\"type\":\"refusal\",\"category\":\"${category}\"}},\"usage\":{\"output_tokens\":${if (text) "3" else "0"}}}")
 		played(events).map_ok(|{ turn, .. }| Turn.billed(turn).len())
