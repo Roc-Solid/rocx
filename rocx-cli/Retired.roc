@@ -278,13 +278,6 @@ Retired := [].{
 	## raised, and that every message saying a form is gone and naming its decision is one of these.
 	refusals : List({ what : Str, file : Str, refused : Str, since : Str, rewrite : [Some(Retired.Rewrite), None] })
 	refusals = [
-		{ what: "server!(…), a server function (D-023)", file: "Transpile.roc", refused: "server!(…) is gone (D-023)", since: "2026.11.22", rewrite: None },
-		{ what: "<Show>, <Switch> and <Match> (D-070)", file: "Transpile.roc", refused: "is gone (D-070): write a hole's if or match", since: "2026.11.24", rewrite: None },
-		{ what: "<For> (D-071)", file: "Transpile.roc", refused: "<For> is gone (D-071)", since: "2026.11.24", rewrite: None },
-		{ what: "a route file that names its own middleware (D-103)", file: "Routes.roc", refused: "names its own middleware, which a directory's +middleware.roc names now (D-103)", since: "2026.11.26", rewrite: None },
-		{ what: "rocx build --release (D-107)", file: "BuildArgs.roc", refused: "rocx build --release: a build is a release without it", since: "2026.11.27", rewrite: None },
-		{ what: "rocx build --client (D-107)", file: "BuildArgs.roc", refused: "rocx build --client: rocx generate [dir] --client <out>", since: "2026.11.27", rewrite: None },
-		{ what: "rocx build --dev (D-107)", file: "BuildArgs.roc", refused: "rocx build --dev: rocx build makes what is deployed", since: "2026.11.27", rewrite: None },
 		{ what: "a .rocx file's view_with! (D-169)", file: "Transpile.roc", refused: "view_with! is view! now", since: "2026.11.30", rewrite: None },
 		{ what: "on:event.key (D-169)", file: "Transpile.roc", refused: "which gets the key (keys.key) and the modifier keys held", since: "2026.11.30", rewrite: None },
 		{ what: "the hole {=…} (D-169)", file: "Transpile.roc", refused: "{=…} is gone: write {…}, the same hole (D-070, D-169)", since: "2026.11.30", rewrite: Some(EqualsHole) },

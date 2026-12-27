@@ -85,12 +85,12 @@ test("rocx check <dir>: from the sources, not an older build: a page broken afte
 	}
 });
 
-test("rocx check <dir>: markup rocx refuses (a <Show>, D-070) fails with rocx's own problem, at its line", { skip }, () => {
-	const dir = app(PAGE.replace("<button", "<Show when!={count!() > 3}><p>Many</p></Show>\n\t\t<button"));
+test("rocx check <dir>: markup rocx refuses (a <Many> that is no component, D-169) fails with rocx's own problem, at its line", { skip }, () => {
+	const dir = app(PAGE.replace("<button", "<Many count={3} />\n\t\t<button"));
 	try {
 		const ran = check(dir);
 		assert.equal(ran.code, 1, ran.said);
-		assert.match(ran.said, /routes\/\+page\.rocx:7:\d+: <Show> is gone \(D-070\)/);
+		assert.match(ran.said, /routes\/\+page\.rocx:7:\d+: <Many> isn't a component here/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

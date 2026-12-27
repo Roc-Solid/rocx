@@ -400,7 +400,8 @@ Routes := [].{
 	## What is wrong with where the app names middleware (D-103), a problem each: a `+middleware.roc`
 	## that names none, and a page, an endpoint, a layout or the error page that names its own
 	## (`middleware = …`): a directory's middleware is its `+middleware.roc`, which runs around every
-	## route file in it and below it.
+	## route file in it and below it. Nothing would run a route file's own, and the compiler doesn't
+	## say so: the page would be open to anyone, so this is an error for good, not one of `Retired`'s.
 	middleware_problems : Table, List(Source) -> List(Problem)
 	middleware_problems = |table, sources| {
 		errors =
@@ -423,7 +424,7 @@ Routes := [].{
 					|file| {
 						dir = file.split_on("/").drop_last(1)
 						at = if (dir.is_empty()) "routes/+middleware.roc" else "routes/${Str.join_with(dir, "/")}/+middleware.roc"
-						Problem.error(InApp("routes/${file}"), Whole, "names its own middleware, which a directory's +middleware.roc names now (D-103): move the line to ${at}, which runs around every route file in that directory and below it. A group, a directory in brackets (`(members)`), adds nothing to the path")
+						Problem.error(InApp("routes/${file}"), Whole, "defines middleware, which nothing would run: a directory's +middleware.roc says what runs around its route files. Move the line to ${at}, which runs around every route file in that directory and below it. A group, a directory in brackets (`(members)`), adds nothing to the path")
 					},
 				)
 		unnamed.concat(named)

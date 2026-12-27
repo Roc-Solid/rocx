@@ -7,9 +7,8 @@
 ## - `--android` is an Android app (`<dir>/<name>.apk`), `--ios` one for the iOS simulator
 ##   (`<dir>/<Name>.app`); `--origin` says the server it asks, `--no-server` that it has none.
 ## - What follows `--` goes to a static copy's server.
-## - The words before D-107 are refused, each saying what to write: `--release <out>`, `--image
-##   <file.tar>` and `<dir> --static <out>` are `--out`'s; `--client`, `--dev` and several
-##   directories are `rocx generate`'s.
+## - The words before D-107 are refused, each saying what to write: `--image <file.tar>` and
+##   `<dir> --static <out>` are `--out`'s; several directories are `rocx generate`'s.
 import Android
 import Fs
 import Hosts
@@ -83,12 +82,6 @@ BuildArgs := [].{
 			} else if word == "--no-server" {
 				$origin = Given(NoServer)
 				$i = $i + 1
-			} else if word == "--release" {
-				return Err(Usage("rocx build --release: a build is a release without it; where it goes is --out's: rocx build [dir] --out ${if (value.is_empty() or value.starts_with("-")) "dist" else value}"))
-			} else if word == "--client" {
-				return Err(Usage("rocx build --client: rocx generate [dir] --client <out> writes the browser's copy, and builds nothing"))
-			} else if word == "--dev" {
-				return Err(Usage("rocx build --dev: rocx build makes what is deployed; rocx generate [dir] --dev writes what rocx dev builds from, and rocx dev serves it"))
 			} else if BuildArgs.valued.contains(word) {
 				# An empty --google, --handoff or --updates turns it off.
 				off = ["--google", "--handoff", "--updates"].contains(word) and before.get($i + 1) == Ok("")
@@ -227,11 +220,8 @@ expect {
 			Ok(_) => ""
 		}
 	# The words before D-107, each refused with what to write.
-	refused([".", "--release", "dist"]).contains("rocx build [dir] --out dist")
-		and refused(["app", "--image", "build/app.tar"]).contains("rocx build app --image --out build/app.tar")
+	refused(["app", "--image", "build/app.tar"]).contains("rocx build app --image --out build/app.tar")
 		and refused(["site", "--static", "site/dist"]).contains("rocx build site --static --out site/dist")
-		and refused(["app", "--client", "out"]).contains("rocx generate [dir] --client <out>")
-		and refused(["app", "--dev"]).contains("rocx generate [dir] --dev")
 		and refused(["a", "b", "c"]).contains("rocx generate <dir>…")
 		# And what a build can't take.
 		and refused(["app", "--static", "--out"]).contains("--out: give it a value")

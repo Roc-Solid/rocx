@@ -1,2 +1,0 @@
-# <Match> is gone (D-070): writing one says what to write instead.
-x = <div><Match when!={a!()}><p>hi</p></Match></div>

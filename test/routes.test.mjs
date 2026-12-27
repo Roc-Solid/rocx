@@ -642,7 +642,7 @@ test("routes: a +middleware.roc runs around every route file in its directory an
 		["✗ routes/(members)/admin/+middleware.roc", "✗ routes/api/open/+server.roc", "✗ routes/+layout.rocx"],
 		"a +middleware.roc that names none; a route file that names its own",
 	);
-	assert.match(middlewareProblems(table, named)[1], /names its own middleware, which a directory's \+middleware\.roc names now \(D-103\): move the line to routes\/api\/open\/\+middleware\.roc/);
+	assert.match(middlewareProblems(table, named)[1], /defines middleware, which nothing would run: a directory's \+middleware\.roc says what runs around its route files\. Move the line to routes\/api\/open\/\+middleware\.roc/);
 	// A +middleware.roc with no route file in its directory or below it guards nothing: a warning.
 	assert.deepEqual(idleMiddlewares(table), []);
 	const emptied = routeTable([...files, "(gone)/+middleware.roc", "(gone)/+layout.rocx", "(members)/old/+middleware.roc"]);
@@ -922,7 +922,7 @@ test("rocx generate --client: a directory's middleware (+middleware.roc) is the 
 		put("app/routes/members/+page.rocx", "import pf.Html\nimport ../../Middlewares\n\nmiddleware = Middlewares.member\n\nview! = |_| <p>Members</p>\n");
 		const refused = [];
 		assert.equal(build([join(dir, "app")], { cwd: dir, log: (line) => refused.push(line) }), false);
-		assert.match(refused.join("\n"), /routes\/members\/\+page\.rocx: names its own middleware, .*move the line to routes\/members\/\+middleware\.roc/);
+		assert.match(refused.join("\n"), /routes\/members\/\+page\.rocx: defines middleware, which nothing would run.*Move the line to routes\/members\/\+middleware\.roc/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

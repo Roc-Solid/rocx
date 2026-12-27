@@ -1,4 +1,0 @@
-# server! is an app's own where the module names it (D-023): defined.
-server! = |name| Ok(name)
-
-x = server!("acme")

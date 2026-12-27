@@ -346,29 +346,6 @@ Transpile := [].{
 	fail : Cfg, Str, U64 -> [Rocx(RocxError), Crash(Str)]
 	fail = |cfg, reason, pos| Rocx({ reason, file: cfg.file, line: Text.line_of(cfg.src, pos), column: Text.column(cfg.src, pos) })
 
-	## Whether `server!(` at `pos` in `src` can be D-023's server function, which is gone: a bare call
-	## (not a module's `Remote.server!(…)` nor a value's `client.server!(…)`) in a module whose code
-	## names `server!` nowhere but in bare calls. The removed form was the transpiler's own, never
-	## defined, taken or imported, so a module that defines one (`server! = |…| …`), takes one
-	## (`|server!|`) or imports one (`import Remote exposing [server!]`) calls its own.
-	removed_server_call : List(U8), U64 -> Bool
-	removed_server_call = |src, pos| {
-		if pos > 0 and Text.at(src, pos - 1) == '.' {
-			return Bool.False
-		}
-		code = RocLex.blank(src, [])
-		word = "server!".to_utf8()
-		var $i = 0
-		while $i + word.len() <= code.len() {
-			before = if ($i == 0) ' ' else Text.at(code, $i - 1)
-			if Text.starts_with_at(code, word, $i) and !(Text.is_word(before) or before == '.') and Text.at(code, $i + word.len()) != '(' {
-				return Bool.False
-			}
-			$i = $i + 1
-		}
-		Bool.True
-	}
-
 	## The value of `key` in `pairs`.
 	lookup : List({ key : Str, value : Str }), Str -> [Some(Str), None]
 	lookup = |pairs, key|
@@ -1726,9 +1703,6 @@ Transpile := [].{
 					}
 					$last = if (made.open) "(" else ")"
 				} else {
-					if word == "server!" and Text.at(src, end) == '(' and Transpile.removed_server_call(src, pos) {
-						return Err(Transpile.fail(cfg, "server!(…) is gone (D-023): define a GET endpoint (get! in a route's +server.roc) and read it with Api.get_…(params).read!()", pos))
-					}
 					in_view = Transpile.view_at(cfg, pos)
 					read =
 						match in_view {
@@ -2461,16 +2435,6 @@ Transpile := [].{
 		# take what their types say, where they are written; a pure one (`view`), values, its call a hole
 		# of its own when one is read from what changes; any other, getters.
 		packaged = component and cfg.packaged.contains(name)
-		# D-070: `<Show>`, `<Switch>` and `<Match>` are gone; a hole's `if` and `match` are what they were.
-		# The platform's (an old `import pf.Show`) or none: the app's own module by that name is the app's.
-		gone = ["Show", "Switch", "Match"].contains(name) and (cfg.packaged.contains(name) or !cfg.modules.contains(name))
-		if component and gone {
-			return Err(Transpile.fail(cfg, "<${name}> is gone (D-070): write a hole's if or match, which makes only the branch that holds and keeps it while it does: {if (ready!()) <p>Ready</p> else <p>Waiting</p>}, {match card!() { Ok(card) => <Card card={card} />, Err(_) => <></> }}", start))
-		}
-		# D-071: `<For>` is gone too; a hole's `.map` is what it was.
-		if component and name == "For" and (cfg.packaged.contains(name) or !cfg.modules.contains(name)) {
-			return Err(Transpile.fail(cfg, "<For> is gone (D-071): write a hole's .map, a row per key, kept as the list changes: {...todos!().map(|todo| <li key={todo.id}>{todo.title}</li>)}; for a row per position, .map_with_index(|name, i| <li key={i}>{name}</li>)", start))
-		}
 		provider = component and Transpile.lookup(cfg.contexts, name) != None
 		# The tags rocx writes itself, which no module names: `<Document>`, `<Window>`, `<Meta>`, `<Link>`,
 		# `<Style>`, `<NoHydration>` and `<Lazy>`.
@@ -4430,13 +4394,6 @@ Transpile := [].{
 		}
 	}
 }
-
-# D-023's server function is a bare `server!(…)` in a module that names `server!` nowhere else: one
-# the module defines, takes or imports is its own, and so is another module's or a value's.
-expect Transpile.removed_server_call("x! = server!(|_, m| m)\nsaid = \"server! = 1\" # server! = 2\n".to_utf8(), 5)
-expect !Transpile.removed_server_call("server! = |n| n\n\nx = server!(1)\n".to_utf8(), 21)
-expect !Transpile.removed_server_call("start! = |server!| server!(1)\n".to_utf8(), 19)
-expect !Transpile.removed_server_call("x = Remote.server!(1)\n".to_utf8(), 11)
 
 # The views a file defines, by their types' names: pure (`view`) or put off (`view!`); a type with
 # no view has none. A type nested above the view leaves it the outer block's; each type its own.
