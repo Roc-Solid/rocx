@@ -15,6 +15,8 @@ import java.io.IOException
 object Updates {
     /** Whether the app was built to take updates (the manifest's `rocx.updates`). */
     private var on = false
+    /** The order the app's pages apply their stylesheets in (D-281), beside the tables. */
+    private const val ORDER = "sheets.txt"
 
     /** The app started, the newest there is: "" once it runs, else why not. */
     fun start(activity: Activity, meta: Bundle?, origin: String, path: String): String {
@@ -32,6 +34,7 @@ object Updates {
         while (folder.isNotEmpty()) {
             val said = try {
                 val files = File(folder).listFiles().orEmpty()
+                File(folder, ORDER).let { if (it.exists()) Rocx.ask("sheets", it.readText()) }
                 for (file in files) if (file.name.endsWith(".rcss")) Rocx.sheet(file.name.removeSuffix(".rcss"), file.readBytes())
                 Rocx.start(File(folder, "app.wasm").readBytes(), origin, path)
             } catch (failure: IOException) {
@@ -47,6 +50,7 @@ object Updates {
         val assets = activity.assets
         // The app's stylesheets compiled at build time (D-156): read, not fetched and parsed.
         for (name in assets.list("rocx").orEmpty()) {
+            if (name == ORDER) Rocx.ask("sheets", assets.open("rocx/$name").use { it.readBytes().decodeToString() })
             if (name.endsWith(".rcss")) Rocx.sheet(name.removeSuffix(".rcss"), assets.open("rocx/$name").use { it.readBytes() })
         }
         val module = try {

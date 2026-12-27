@@ -249,7 +249,9 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 
 - **`rocx generate`**: the code alone. Each `.rocx` file's `.roc`, `Generated/`, and with
   `--client <out>` the browser's copy: `<out>/main.roc`, `<out>/static/rocx/start.js` and the
-  stylesheet `styles-<hash>.css`. In the copy a `<NoHydration>` has no children, the names only it
+  stylesheet `styles-<hash>.css`. Without `--dev`, a file of the app's `static/` that its markup names is copied
+  there by its content's hash too, and the markup, in both programs, names that copy (D-281: `Address.roc`,
+  `Hashed.roc`; the list is `static/rocx/files.txt`, which the server reads). In the copy a `<NoHydration>` has no children, the names only it
   used are gone, and an import of what only the server has is warned of. An app with two or more
   pages has a second root there, `Generated/Paged.roc`, and a second program, `<out>/paged.roc`,
   which the browser's wasm is built from (D-226: the document names its page, and the browser's
@@ -348,7 +350,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-090 The browser's host is Rust (changed by D-158)
 - D-091 One memory for the web platform's two hosts (changed by D-158)
 - D-112 Hydrating passes over an extension's elements; a mismatch names its node (changed by D-263)
-- D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
+- D-148 The page's own files are kept by the browser: start.js names a version, `?v=` (changed by D-281)
 - D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render (changed by D-279)
 - D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device (changed by D-177 and D-270)
 - D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own (changed by D-247)
@@ -491,7 +493,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-256 The platforms hold a closed set as a union, not as text (changed by D-259)
 - D-259 rocx and the code it writes hold a closed set as a union, not as text
 - D-260 Passwords are hashed by the server's host: `Password.hash!` and `check!`
-- D-280 A static file is asked for again before each use, and its tag is of its bytes
+- D-280 A static file is asked for again before each use, and its tag is of its bytes (changed by D-281)
+- D-281 A static file the markup names has its content's hash in its name
 
 ### Databases
 
@@ -622,7 +625,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-150 A phone signs in with Google's own account sheet; an app's APK has its own id, Android's debug key, and its Kotlin as dex parts (changed by D-269 and D-272)
 - D-154 The phone's render costs what changed, not the page
 - D-155 Boxes that only lay out get no view on the phone
-- D-156 The app's stylesheet compiled at build time for the phone
+- D-156 The app's stylesheet compiled at build time for the phone (changed by D-281)
 - D-160 The phone draws an app's pages itself, with no document: a pure SPA, and apps with no server
 - D-161 A phone's views are named for screen readers by their elements' `aria-label`
 - D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own

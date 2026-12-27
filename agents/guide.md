@@ -26,11 +26,33 @@ rocx changes. Write the app's own notes outside that block.
 | `routes/` | Pages (`+page.rocx`), endpoints (`+server.roc`), layouts (`+layout.rocx`), the error page (`+error.rocx`), middleware (`+middleware.roc`), a package's route tree mounted here (`+mount.roc`) |
 | `components/`, other folders | `.rocx` components and plain `.roc` modules, imported by relative path |
 | `migrations/*.sql` | The app's tables, run in order at start, each once |
-| `static/` | Files served as they are |
+| `static/` | Files served as they are, at `/<name>`; one your markup names is kept for good by its content's hash (below) |
 | `android/` | Optional: Kotlin "phone halves" for page scripts the Android host can't run (an experiment) |
 | `Generated/` | Written by rocx (routes, `Api`, `Paths`, `App`, styles): never edit, never commit |
 | `components/*.roc` beside a `.rocx` | Written by rocx from the `.rocx`: edit the `.rocx` |
 | `.rocx/`, `.rocx-version` | The rocx the app builds with (a link, not committed), and its version (committed) |
+
+### Files in `static/`
+
+Write a file's plain address in markup: `<link rel="stylesheet" href="/theme.css" />`,
+`<script src="/menu.js">`, `<img src="/logo.svg" />`. `rocx build` writes its content's hash into it
+(`/theme-0123456789abcdef.css`), so browsers and CDNs keep the file for good and a deploy that changes it
+gives it another name. Never put a hash or `?v=` there yourself. What a stylesheet names (`url()`,
+`@import`) and a script imports (`import … from "./part.js"`) gets its hash the same way.
+
+An address that Roc computes, or passes to a component, isn't seen in the markup. Take it from
+`Generated/Files`, which has a definition for each file (`static/img/logo.svg` is `img_logo_svg`), so a
+file that isn't there doesn't compile:
+
+```roc
+import ../Generated/Files
+
+<img src={if (dark!()) Files.img_logo_dark_svg else Files.img_logo_svg} alt="Acme" />
+```
+
+A link to a file (`<a href="/report.pdf">`), an address in a script's own strings (`fetch("/data.json")`) and
+one written in a Roc string keep the plain name. That is correct too: the browser asks each time whether the
+file changed. Under `rocx dev` every name is plain.
 
 ## Commands
 

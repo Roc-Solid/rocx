@@ -8994,7 +8994,8 @@ server stops. A request doesn't write, a busy app writes once every 10 s, and th
 
 ## D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
 
-**Status.** Current (2026-11-29).
+**Status.** Changed by D-281 (2026-12-27: a name with another build's hash gets today's file, so its first
+option's reason against is gone).
 
 **Context.** A page loads `/rocx/start.js`, which loads `/rocx/runtime.js` and `/rocx/app.wasm`
 beside it: fixed names, answered with no `cache-control`, `ETag` or `Last-Modified`, so a browser
@@ -9522,7 +9523,8 @@ screen is pixel for pixel master's, before and after a tap, on the emulator.
 
 ## D-156 The app's stylesheet compiled at build time for the phone
 
-**Status.** Current (2026-11-29).
+**Status.** Changed by D-281 (2026-12-27: a table for each stylesheet the app links, applied in the document's
+order).
 
 **Context.** The third of the maintainer's three picks (the design's §6.2: "the build, not the
 phone, parses the CSS"). The phone fetched the app's stylesheet on every cold start, its first
@@ -19238,7 +19240,7 @@ over the air to it. A draft release installed on a Mac. Not on iOS.
 
 ## D-280 A static file is asked for again before each use, and its tag is of its bytes
 
-**Status.** Current (2026-12-27).
+**Status.** Changed by D-281 (2026-12-27: a file the markup names is served by its content's hash too).
 
 **Context.** D-223 left a file with no hash in its name saying nothing about how long to keep it, so that a
 CDN would keep it by its own rules. In production those rules were wrong: Cloudflare keeps a `.css` or a
@@ -19272,3 +19274,68 @@ more. Plugins' files had `no-cache` and a tag of their bytes already.
 **Tested.** server/host's cargo tests: two releases' files of one size, both of time 0, with other bytes (it
 failed first); `no-cache` with a file and its 304; which answers get `no-store`. test/e2e.test.mjs: start.js,
 with and without a version, and a 404.
+
+## D-281 A static file the markup names has its content's hash in its name
+
+**Status.** Current (2026-12-27).
+
+**Context.** An app writes `<link rel="stylesheet" href="/theme.css">` for a file in its `static/`. Since D-280
+nobody gets an old one, at the price of a request for each file on each page. And two builds could still mix: a
+page of one release with the other's CSS, in an open tab, or in an Android app whose build is older than its
+server. The maintainer settled where the hash goes: in the file's name, as Vite does, not in a `?v=`.
+
+**Options**, for who puts it there:
+
+1. The build, in the addresses written in the markup: the app keeps writing `/theme.css`.
+2. A function the app calls for each address (`Static.url("/theme.css")`): nothing found by reading, and
+   one forgotten is silently plain.
+3. The server, in the pages it sends: the browser's render says the plain name, so hydration differs.
+
+**Decision.** 1, with a typed module for the addresses the markup doesn't say.
+
+- **One place.** The transpiler writes the hashed address into the Roc of both programs, so the server and the
+  browser render the same string, and strict hydration holds. `rocx-cli/Address.roc` says what an address
+  names, `rocx-cli/Hashed.roc` what a file is called and what it names itself.
+- **What is read:** the attributes by which an element loads something (`<link href>` for a stylesheet, an icon, a
+  manifest or a preload, `<script src>`, `<img src>` and `srcset`, `enhanced:src`, media, SVG's `<image>` and
+  `<use>`), and a component's `<style>`. Not `<a href>`: its address is one people keep. An address with no
+  file in `static/` stays as it is, and so does an element with `integrity`.
+- **The hash** (FNV-1a, 64 bits, as D-040's) is of the file and of every file it names, theirs too, so a changed
+  picture renames the stylesheet that shows it. In the copy with the hashed name, `url()`, `@import`, `image-set()`
+  and a script's `import` name the hashed files. A script's `import(…)` of what only running it can say
+  is warned of.
+- **`Generated/Files`** has a definition for each file (`Files.img_logo_svg`), for an address that Roc works out
+  or passes to a component. It is written only for an app that imports it, with plain addresses under `rocx dev`.
+- **Both names are served.** The plain file stays, `no-cache` (D-280). The hashed one is kept a year. The
+  server takes the names from the list the build wrote (`rocx/files.txt`), not from their shape: a file its
+  author named `photo-0123456789abcdef.png` promises nothing.
+- **An old name gets today's file, with `no-store`.** D-148 kept fixed names because a page from before a deploy
+  would ask for files that are gone. It doesn't: a name with a hash the server doesn't know is answered with
+  the file of that name today. So start.js and app.wasm could be renamed now too; they aren't here (TODO.md).
+- **The build's id** covers the hashed names, as they are strings in the app's wasm: an open tab from before a deploy
+  that changed only a stylesheet loads the next page whole, and never mixes two builds' chunks.
+- **The phone.** The app's own linked stylesheets are compiled into the APK and its updates as D-156's one was:
+  a table each, and `sheets.txt`, the root layout's order. The phone took the compiled table before every
+  fetched sheet, whatever the `<head>` said, so an app that links a theme before its components' styles had the theme win.
+  It applies both in the document's order now. A name with no table (a server newer than the app) is
+  fetched, as before.
+- **Found on the way:** the phone's CSS parser never ended on a selector with a character no selector has (a sheet
+  cut in half, `} .x { … }`), and `rocx-css` took any comment after an empty line for one of rocx's marks, which cut
+  a theme so. The first is a warning now, as an unknown selector is; the second reads rocx's marks alone.
+
+**What keeps its plain name.** Under `rocx dev`, every file. An app without pages. A plugin's files
+(`/rocx/plugins/…`, or an address at the root, as a service worker's must be): the server has their bytes, says
+`no-cache` and tags them by content, so none is stale after a deploy. An address in a script's own strings
+(`fetch("/data.json")`), in a manifest, or one relative to the page.
+
+**Costs.** A file named by the markup is in the release twice. A CSS edit compiles both programs again at the
+next build. A static host (`rocx build --static`) can't answer an old name: it says 404 to a page from before
+a deploy. A phone fills a `<NoHydration>` from a newer server's document, whose `<link>`s are then fetched and
+applied beside the app's own.
+
+**Reversible.** Yes: the transpiler is given no names, and every address is what the app wrote.
+
+**Tested.** rocx-cli's expects (addresses, references, the closure's hash); server/host's cargo tests (the list,
+an old name); test/hashed.test.mjs (two releases, a static copy under a base, strict hydration in Chromium
+and Gecko); native/core's tests (tables and texts in each order); test/phones.test.mjs (what an APK, an
+update, a bundle and an iOS app carry).

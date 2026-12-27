@@ -37,9 +37,11 @@ test("rocx build --android: an APK of the app, its Kotlin's parts made once", { 
 	assert.equal(built.status, 0, built.said);
 	const apk = join(s.app, "Acme App.apk");
 	const files = s.unzip(apk);
-	const styles = Object.keys(files).filter((name) => /^assets\/rocx\/styles-\w+\.css\.rcss$/.test(name));
-	assert.equal(styles.length, 1, Object.keys(files).join(" "));
-	assert.deepEqual(Object.keys(files).filter((name) => !styles.includes(name)).sort(), ["AndroidManifest.xml", "assets/rocx/app.wasm", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/librocx.so"]);
+	const styles = Object.keys(files).filter((name) => /^assets\/rocx\/(styles|theme)-\w+\.css\.rcss$/.test(name));
+	assert.equal(styles.length, 2, Object.keys(files).join(" "));
+	// The app's stylesheets, in the order its layout links them (D-281).
+	assert.match(files["assets/rocx/sheets.txt"], /^\/rocx\/styles-[0-9a-f]{16}\.css\t\n\/theme-[0-9a-f]{16}\.css\t\n$/);
+	assert.deepEqual(Object.keys(files).filter((name) => !styles.includes(name)).sort(), ["AndroidManifest.xml", "assets/rocx/app.wasm", "assets/rocx/sheets.txt", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/librocx.so"]);
 	assert.deepEqual([files["classes.dex"], files["classes2.dex"], files["classes3.dex"]], ["dex of shell.jar", "dex of verifier.jar", "dex of kotlin-stdlib.jar"]);
 	// The app's Roc, a WebAssembly module (D-267), stored as it is.
 	assert.match(files["assets/rocx/app.wasm"], /^\0asm/);
@@ -165,7 +167,7 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	assert.deepEqual([key, id, on, version], ["k1", "dev.acme.app", host, "1.2.0"]);
 	assert.match(into, /static\/updates$/);
 	assert.ok(Number(number) >= Number(said.split(" ")[3]));
-	assert.match(files.map((file) => file.split("/").at(-1)).join(" "), /^app\.wasm styles-\w+\.css\.rcss$/);
+	assert.match(files.map((file) => file.split("/").at(-1)).join(" "), /^app\.wasm sheets\.txt styles-\w+\.css\.rcss theme-\w+\.css\.rcss$/);
 
 	// The first says nothing of the apps before it; a later one, what of its CSS they ignore (D-275).
 	assert.doesNotMatch(update.stderr, /installed so far|newer than/);
@@ -212,9 +214,9 @@ test("rocx build --android --aab: the APK's parts as an app bundle, for Google P
 	assert.equal(built.status, 0, built.said);
 	const files = s.unzip(bundle);
 	const names = Object.keys(files).sort();
-	const styles = names.filter((name) => /^base\/assets\/rocx\/styles-\w+\.css\.rcss$/.test(name));
-	assert.equal(styles.length, 1, names.join(" "));
-	assert.deepEqual(names.filter((name) => !styles.includes(name) && !/\/dex\/classes\d\.dex$/.test(name)), ["BundleConfig.pb", "base/assets.pb", "base/assets/rocx/app.wasm", "base/assets/rocx/trust.pem", "base/dex/classes.dex", "base/lib/arm64-v8a/librocx.so", "base/manifest/AndroidManifest.xml", "base/native.pb"]);
+	const styles = names.filter((name) => /^base\/assets\/rocx\/(styles|theme)-\w+\.css\.rcss$/.test(name));
+	assert.equal(styles.length, 2, names.join(" "));
+	assert.deepEqual(names.filter((name) => !styles.includes(name) && !/\/dex\/classes\d\.dex$/.test(name)), ["BundleConfig.pb", "base/assets.pb", "base/assets/rocx/app.wasm", "base/assets/rocx/sheets.txt", "base/assets/rocx/trust.pem", "base/dex/classes.dex", "base/lib/arm64-v8a/librocx.so", "base/manifest/AndroidManifest.xml", "base/native.pb"]);
 	assert.equal(files["base/dex/classes.dex"], "dex of shell.jar");
 	assert.match(files["base/manifest/AndroidManifest.xml"], /package="dev\.acme\.app"/);
 	assert.match(files["BundleConfig.pb"], /1\.18\.3[\s\S]*assets\/rocx\/\*\.wasm/);
@@ -270,7 +272,7 @@ test("rocx build --ios: a signed bundle for the simulator", { skip, timeout: 10 
 	assert.match(plist, /ShortVersionString<\/key>\s*<string>1\.2\.0<[\s\S]*BundleVersion<\/key>\s*<string>\d{8}</);
 	assert.match(plist, /<string>none<\/string>/);
 	const inside = readdirSync(join(bundle, "rocx")).sort();
-	assert.match(inside.join(" "), /^app\.wasm styles-\w+\.css\.rcss trust\.pem$/);
+	assert.match(inside.join(" "), /^app\.wasm sheets\.txt styles-\w+\.css\.rcss theme-\w+\.css\.rcss trust\.pem$/);
 	const [shell] = built.named("cargo").filter((each) => each.args.includes("rocx-ios"));
 	assert.deepEqual(shell.args, ["build", "--target", "aarch64-apple-ios-sim", "-p", "rocx-ios"], "Rust's debug build at --opt dev");
 	assert.deepEqual(shell.env, { IPHONEOS_DEPLOYMENT_TARGET: "17.0", SDKROOT: "/stand/iPhoneSimulator.sdk" });

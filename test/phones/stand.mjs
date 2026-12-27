@@ -56,6 +56,9 @@ export function stand() {
 	chmodSync(at("rocx/bin/rocx"), 0o755);
 	cpSync(join(root, "native"), at("rocx/native"), { recursive: true, filter: (from) => !/\/(target|build|evidence)$/.test(from) });
 
+	// A stylesheet of its own, linked after the components' (D-281).
+	put("Acme App/routes/+layout.rocx", `import pf.Html\nimport ../Generated/Styles\n\nview! = |{ children, .. }|\n\t<>\n\t\t<!doctype html>\n\t\t<html lang="en">\n\t\t\t<head>\n\t\t\t\t<NoHydration>{Styles.style}</NoHydration>\n\t\t\t\t<link rel="stylesheet" href="/theme.css" />\n\t\t\t</head>\n\t\t\t<body>{...children}</body>\n\t\t</html>\n\t</>\n`);
+	put("Acme App/static/theme.css", ".hello { color: teal; }\n");
 	put("Acme App/routes/+page.rocx", `import pf.Html\n\nview! = |_| <main class="hello"><h1>Hello from the phone</h1></main>\n\n<style>\n\t.hello { color: red; }\n</style>\n`);
 	symlinkSync(at("rocx"), at("Acme App/.rocx"));
 	put("ca.pem", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");

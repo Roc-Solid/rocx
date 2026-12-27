@@ -455,7 +455,7 @@ Dev := [].{
 			skip: ["build", "dist", "Generated", "node_modules"],
 			edited!: |path|
 				if path.starts_with("${app_static}/") {
-					Reload
+					if (Build.files_listed!(dir)) Reload else Build
 				} else if Dev.app_edit!(path) {
 					Build
 				} else {

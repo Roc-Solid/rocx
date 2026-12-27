@@ -361,6 +361,7 @@ pub async fn serve(
     }
     set_version(&config);
     set_manifest(&config);
+    set_hashed(&config);
     set_engine(&config);
     let config = Arc::new(config);
     let graceful = GracefulShutdown::new();
@@ -598,7 +599,7 @@ async fn answered(
             return Ok(image_copy(&path).await);
         }
         let query = request.uri().query();
-        if let Some(response) = file(&config, &path, query, request.headers()).await {
+        if let Some(response) = file(&config, hashed(), &path, query, request.headers()).await {
             return Ok(response);
         }
     }
@@ -626,6 +627,7 @@ fn host_answers(config: &Config, path: &str) -> bool {
         || matches!(path, "/rocx/live" | "/rocx/live/send")
         || crate::files::has(path)
         || file_at(config, path).is_some()
+        || hashed_now(config, hashed(), path).is_some()
 }
 
 /// The answer to `asks_page` where the path is no page (`Server.not_a_page`): 204,
@@ -664,6 +666,8 @@ fn file_at(config: &Config, path: &str) -> Option<PathBuf> {
 enum Keep {
     /// A year, never asked for again: its address changes when its content does.
     Forever,
+    /// By nobody: it isn't what its address names.
+    Never,
     /// As long as anyone likes, asked again before each use: a 304 while it is the same (`file_tag`).
     Asked,
 }
@@ -672,6 +676,7 @@ impl Keep {
     fn header(self) -> HeaderValue {
         HeaderValue::from_static(match self {
             Keep::Forever => IMMUTABLE,
+            Keep::Never => "no-store",
             Keep::Asked => "no-cache",
         })
     }
@@ -679,23 +684,28 @@ impl Keep {
 
 /// A file for `path` (`file_at`), its `query` the request's and `asked` its headers: one named by
 /// its content is kept a year, and so is a page's own file asked for with this run's version
-/// (`version`, D-148). Any other is asked for again each time (`no-cache`, D-280), and answered 304
-/// with no body when the browser's copy is still the file (`sent_file`, D-223). Under --dev nothing
-/// is kept, and no copy is sent.
+/// (`version`, D-148), or by a name the build's list has (`Hashed`, D-281). Any other is asked for
+/// again each time (`no-cache`, D-280), and answered 304 with no body when the browser's copy is
+/// still the file (`sent_file`, D-223). Under --dev nothing is kept, and no copy is sent.
 async fn file(
     config: &Config,
+    hashed: &Hashed,
     path: &str,
     query: Option<&str>,
     asked: &HeaderMap,
 ) -> Option<Response<Body>> {
-    let found = file_at(config, path)?;
+    let Some(found) = file_at(config, path) else {
+        // A name another release gave a file (D-281): the file there is today, kept by nobody.
+        let now = file_at(config, &hashed_now(config, hashed, path)?)?;
+        return sent_file(&now, Keep::Never, asked).await;
+    };
     if config.dev {
         let bytes = tokio::fs::read(&found).await.ok()?;
         let mut response = full(StatusCode::OK, content_type(&found), bytes);
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return Some(response);
     }
-    let named = named_by_content(path) || versioned(path, query);
+    let named = named_by_content(path) || versioned(path, query) || hashed.names.contains(path);
     sent_file(&found, if named { Keep::Forever } else { Keep::Asked }, asked).await
 }
 
@@ -974,6 +984,83 @@ fn manifest_of(text: &str) -> Vec<String> {
     text.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect()
 }
 
+/// The files `rocx build` named by their content (D-281): the app's own that its pages name
+/// (`/theme-0123456789abcdef.css`) and its components' stylesheets, as the build listed them. Known by
+/// that list, never by the look of a name: a photo the app itself calls `photo-0123456789abcdef.png`
+/// may change under it.
+#[derive(Default)]
+struct Hashed {
+    names: HashSet<String>,
+    /// Each one by its name without the hash (`without_hash`); none where two have one.
+    now: HashMap<String, Option<String>>,
+}
+
+impl Hashed {
+    fn of(listed: &str) -> Hashed {
+        let mut found = Hashed::default();
+        for name in listed.lines().filter(|line| line.starts_with('/')) {
+            found.names.insert(name.to_string());
+            if let Some(plain) = without_hash(name) {
+                found.now.entry(plain).and_modify(|now| *now = None).or_insert(Some(name.into()));
+            }
+        }
+        found
+    }
+}
+
+static HASHED: std::sync::OnceLock<Hashed> = std::sync::OnceLock::new();
+
+/// Where the build's list of them is served from.
+const HASHED_PATH: &str = "/rocx/files.txt";
+
+fn hashed() -> &'static Hashed {
+    static NONE: LazyLock<Hashed> = LazyLock::new(Hashed::default);
+    HASHED.get().unwrap_or(&NONE)
+}
+
+/// Reads `HASHED` from the files `config` serves; the first call's stays. Under --dev there are
+/// none.
+pub fn set_hashed(config: &Config) {
+    let listed = if config.dev { None } else { file_at(config, HASHED_PATH) };
+    let _ = HASHED.set(
+        listed
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map(|text| Hashed::of(&text))
+            .unwrap_or_default(),
+    );
+}
+
+/// Where the file is that a name with a hash was given to, when the server has none by that name: an
+/// open tab, a page from a cache or an installed app asks for another release's (D-281). Today's
+/// hashed one, or the file by its plain name if no page names it any more. None for a name with no hash,
+/// or one there is no file for: the app answers that. Under --dev too, where a phone's app may be a
+/// release's.
+fn hashed_now(config: &Config, hashed: &Hashed, path: &str) -> Option<String> {
+    let plain = without_hash(path)?;
+    match hashed.now.get(&plain) {
+        Some(now) => now.clone(),
+        None => file_at(config, &plain).map(|_| plain),
+    }
+}
+
+/// `/css/theme.css` for `/css/theme-0123456789abcdef.css`: a name without the hash `rocx build` puts in
+/// it (rocx-cli/Hashed.roc's `with_hash`), before its extension. None for a name with none.
+fn without_hash(path: &str) -> Option<String> {
+    let at = path.rfind('/')? + 1;
+    let (folder, name) = path.split_at(at);
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let (lead, hash) = stem.rsplit_once('-')?;
+    (!lead.is_empty() && is_hash(hash)).then(|| format!("{folder}{lead}{extension}"))
+}
+
+/// Whether `text` is a hash as `rocx build` writes one: 16 lowercase hex digits.
+fn is_hash(text: &str) -> bool {
+    text.len() == 16 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Works out `VERSION` from the files `config` serves; the first call's stays.
 pub fn set_version(config: &Config) {
     let _ = VERSION.set(if config.dev {
@@ -1042,11 +1129,7 @@ pub fn named_by_content(path: &str) -> bool {
     let Some(name) = path.strip_prefix("/rocx/") else { return false };
     let Some((stem, extension)) = name.rsplit_once('.') else { return false };
     let Some((lead, hash)) = stem.rsplit_once('-') else { return false };
-    !name.contains('/')
-        && !lead.is_empty()
-        && !extension.is_empty()
-        && hash.len() == 16
-        && hash.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    !name.contains('/') && !lead.is_empty() && !extension.is_empty() && is_hash(hash)
 }
 
 /// A file's content type, from its name's extension.
@@ -1775,6 +1858,62 @@ mod tests {
         assert_eq!(engine_among(&config).as_deref(), Some("engine.wasm"));
         put("engine-0123456789abcdef.wasm");
         assert_eq!(engine_among(&config).as_deref(), Some("engine-0123456789abcdef.wasm"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_name_is_read_without_its_hash() {
+        let of = |path| super::without_hash(path);
+        assert_eq!(of("/theme-0123456789abcdef.css").as_deref(), Some("/theme.css"));
+        assert_eq!(of("/a-b/x.min-0123456789abcdef.js").as_deref(), Some("/a-b/x.min.js"));
+        assert_eq!(of("/LICENSE-0123456789abcdef").as_deref(), Some("/LICENSE"));
+        for none in [
+            "/theme.css", "/-0123456789abcdef.css", "/theme-0123456789ABCDEF.css",
+            "/a-0123456789abcdef/x.css",
+        ] {
+            assert_eq!(of(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn a_file_the_build_named_by_its_content_is_kept_and_an_old_name_gets_todays() {
+        let dir = std::env::temp_dir().join(format!("rocx-hashed-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("rocx")).unwrap();
+        let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        put("theme.css", "plain");
+        put("theme-00000000000000aa.css", "hashed");
+        put("photo-00000000000000bb.png", "the app's own name");
+        put("gone.js", "no page names it now");
+        put("rocx/styles-00000000000000cc.css", "components");
+        let config = super::Config {
+            statics: vec![dir.clone()],
+            dev: false,
+            ..super::Config::parse(Vec::new()).unwrap()
+        };
+        let hashed =
+            super::Hashed::of("/rocx/styles-00000000000000cc.css\n/theme-00000000000000aa.css\n");
+        let get = |path: &str| {
+            tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+                use http_body_util::BodyExt;
+                let asked = hyper::HeaderMap::new();
+                let response = super::file(&config, &hashed, path, None, &asked).await?;
+                let kept = response.headers()["cache-control"].to_str().unwrap().to_string();
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                Some((String::from_utf8(body.to_vec()).unwrap(), kept))
+            })
+        };
+        let said = |text: &str, kept: &str| Some((text.to_string(), kept.to_string()));
+        assert_eq!(get("/theme-00000000000000aa.css"), said("hashed", super::IMMUTABLE));
+        assert_eq!(get("/theme.css"), said("plain", "no-cache"));
+        assert_eq!(
+            get("/theme-1111111111111111.css"),
+            said("hashed", "no-store"),
+            "a release before"
+        );
+        assert_eq!(get("/rocx/styles-1111111111111111.css"), said("components", "no-store"));
+        assert_eq!(get("/gone-1111111111111111.js"), said("no page names it now", "no-store"));
+        assert_eq!(get("/photo-00000000000000bb.png"), said("the app's own name", "no-cache"));
+        assert_eq!(get("/other-1111111111111111.css"), None, "the app's to answer");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

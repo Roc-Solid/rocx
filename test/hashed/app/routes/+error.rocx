@@ -1,0 +1,5 @@
+import pf.Html
+
+meta = { title: "No such page" }
+
+view! = |_| <main><h1>No such page</h1></main>

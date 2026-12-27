@@ -7,6 +7,7 @@
 ## The source is scanned by its bytes (every character rocx reads is ASCII; the rest is copied as it
 ## is, a whole character at a time); a problem's column is counted in UTF-16 units, as the
 ## JavaScript's was.
+import Address
 import RocLex
 import Text
 import Value
@@ -25,7 +26,9 @@ Transpile := [].{
 	## tags (`PicksContext` → `Picks.picks_context`), and `views` how other modules' components are
 	## called (`Heading` → `view`: pure, called where written; `view!`, put off in `Html.component`).
 	## A `release` build (`rocx build`, `--static`) refuses a component with variants (D-209).
-	Options : { module_path : Str, client : Bool, contexts : List({ key : Str, value : Str }), views : List({ key : Str, value : Str }), route : Bool, dev : Bool, release : Bool }
+	## `files`: the app's files served by their content's hash, each one's path in static/ and its hashed
+	## name (`Address`, D-281), which the addresses in markup are given; none in a dev build.
+	Options : { module_path : Str, client : Bool, contexts : List({ key : Str, value : Str }), views : List({ key : Str, value : Str }), route : Bool, dev : Bool, release : Bool, files : List({ key : Str, value : Str }) }
 
 	## What a file is, transpiled: its code; how many `<NoHydration>`s it has; its <style>s, scoped (a
 	## component's, or the file's when `component` is `None`); its stories (`<story>` in a component's
@@ -37,7 +40,12 @@ Transpile := [].{
 	##
 	## `rpc`'s `transpileModule` gives every field, and test/corpus.mjs records each one that says
 	## something, so a field added here goes in `transpileModule` too, and the corpus records it.
-	Module : { code : Str, regions : U64, styles : List({ css : Str, line : U64, component : [Some(Str), None] }), stories : List({ component : Str, name : Str, def : Str, line : U64, tested : Bool }), varied : Bool, warnings : List(RocxError), once : List(Once), handed : List(Handed) }
+	Module : { code : Str, regions : U64, styles : List({ css : Str, line : U64, component : [Some(Str), None] }), stories : List({ component : Str, name : Str, def : Str, line : U64, tested : Bool }), varied : Bool, warnings : List(RocxError), once : List(Once), handed : List(Handed), sheets : List(Sheet) }
+
+	## A stylesheet the file's markup links whatever is shown (D-281): by an address written in it, for
+	## a `media` or every one, or the app's own (`{Styles.style}`). A phone is told the root layout's, as
+	## it may have no document to read them in.
+	Sheet : [Linked({ href : Str, media : Str }), Own]
 
 	## A prop a component's body reads once (D-052's read, D-070's check): the component's tag, the
 	## prop, where.
@@ -62,6 +70,8 @@ Transpile := [].{
 		dev : Bool,
 		# A release build's (`rocx build`): a component with variants is refused (D-209).
 		release : Bool,
+		# The app's files served by their content's hash, by path (`Options`).
+		files : List({ key : Str, value : Str }),
 		# Each <style>'s class and the bytes it styles, less those of the variants in it (D-209).
 		scopes : List(Scope),
 		# The components with variants, as the first read found them: the second writes each one's
@@ -120,6 +130,8 @@ Transpile := [].{
 		rows : List(U64),
 		# The code in markup: each hole's and each attribute's `{…}`, inside its braces (`code_spans`).
 		holes : List({ from : U64, to : U64 }),
+		# The stylesheets linked (`Sheet`), and where.
+		sheets : List({ sheet : Sheet, at : U64 }),
 		# The props read through their getters (D-039), by key, as rocx writes each read (`read_prop`),
 		# and a match arm's or a row's getters named with their `!` (`found!`), as written: which of a
 		# match arm's or a `.map` row's names its code reads.
@@ -735,7 +747,7 @@ Transpile := [].{
 		src = source.to_utf8()
 		file_name = Transpile.last_part(file)
 		module_path = if (opts.module_path == "") (if (file_name.ends_with(".rocx")) file_name.drop_suffix(".rocx") else file_name) else opts.module_path
-		base = { src, file, module_path, client: opts.client, dev: opts.dev, release: opts.release, scopes, varied, modules: [], packaged: [], contexts: [], pure: [], getters: [], swaps: [], arms: [], row_key: Nowhere, row_parts: Bool.False, tags_checked: Bool.True }
+		base = { src, file, module_path, client: opts.client, dev: opts.dev, release: opts.release, files: opts.files, scopes, varied, modules: [], packaged: [], contexts: [], pure: [], getters: [], swaps: [], arms: [], row_key: Nowhere, row_parts: Bool.False, tags_checked: Bool.True }
 		starts = Transpile.line_starts(src)
 		# Markup is components, written with the platform's Html (both platforms have it): there is no
 		# other (the html package, which rendered static pages, is gone).
@@ -843,7 +855,7 @@ Transpile := [].{
 
 	## A transpiler at the start of the file.
 	fresh : St
-	fresh = { pos: 0, styles: [], variants: [], in_variant: Out, stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [], holes: [], read: [] }
+	fresh = { pos: 0, styles: [], variants: [], in_variant: Out, stories: [], preformatted: 0, spans: [], effects: 0, regions: 0, in_region: 0, closed: [], next_block: 0, frames: [], effectful_at: [], warnings: [], once: [], handed: [], keyed: [], rows: [], holes: [], sheets: [], read: [] }
 
 	## A `.map` row's attributes, each one not written in the file marked as a part of its `tag`'s
 	## (D-201): between bytes no file has (`row_template` reads them, `unmarked` takes them out), `A`
@@ -2851,6 +2863,8 @@ Transpile := [].{
 		# The names written on an element, and whether one is `enhanced:src` (D-125).
 		var $names = []
 		var $enhanced = Bool.False
+		# What each attribute written as a string says, for what the element loads (`Address.loads`).
+		var $written = []
 		var $st = st0
 		var $going = Bool.True
 		while $going {
@@ -2873,7 +2887,10 @@ Transpile := [].{
 				Some(done) => {
 					class_attr = if (scoped and !$classed) [Attr(Literal({ name: "class", value: Text.roc_string(scopes) }))] else []
 					enhanced_attrs = if ($enhanced) Transpile.enhanced_defaults(cfg, $names, at_pos)? else []
-					return Ok({ st: { ..$st, pos: done.end }, attrs: $attrs.concat(class_attr).concat(enhanced_attrs), self_closing: done.self_closing, reads_props: $reads_props })
+					said = $written
+					st = if (component) $st else Transpile.with_sheet($st, tag, said, cfg.files, at_pos)
+					own = if (component or cfg.files.is_empty()) $attrs else $attrs.map(|part| Transpile.hashed(part, tag, said, cfg.files))
+					return Ok({ st: { ..st, pos: done.end }, attrs: own.concat(class_attr).concat(enhanced_attrs), self_closing: done.self_closing, reads_props: $reads_props })
 				}
 				None => {}
 			}
@@ -2937,6 +2954,12 @@ Transpile := [].{
 						}
 					read = Transpile.read_value(cfg, $st, { name, name_start, eq, form, effect: handler, framed: !handler })?
 					$st = read.st
+					match read.given {
+						Quoted(text) if family == Plain or family == Enhanced => {
+							$written = $written.append({ name: if (family == Enhanced) "src" else name, text })
+						}
+						_ => {}
+					}
 					given =
 						match read.given {
 							Quoted(text) if scoped and name == "class" => {
@@ -2962,6 +2985,34 @@ Transpile := [].{
 			}
 		}
 		Ok({ st: $st, attrs: $attrs, self_closing: Bool.False, reads_props: $reads_props })
+	}
+
+	## An element's attribute with the address of a file of the app's static/ as a release serves it, its
+	## content's hash in it (D-281), where the attribute names what the page loads (`Address.loads`) and
+	## its value is written in the file (`written`: what each such attribute says).
+	hashed : Part, Str, List({ name : Str, text : Str }), List({ key : Str, value : Str }) -> Part
+	hashed = |part, tag, written, files|
+		match part {
+			Attr(Literal(attr)) if Address.loads(tag, written, attr.name) =>
+				match written.find_first(|each| each.name == attr.name) {
+					Ok(found) => Attr(Literal({ name: attr.name, value: Text.roc_string(if (attr.name.ends_with("srcset")) Address.srcset(files, found.text) else Address.address(files, found.text)) }))
+					Err(_) => part
+				}
+			_ => part
+		}
+
+	## `st` with the stylesheet a `<link rel="stylesheet">` names, if the element is one with its address
+	## written in it.
+	with_sheet : St, Str, List({ name : Str, text : Str }), List({ key : Str, value : Str }), U64 -> St
+	with_sheet = |st, tag, written, files, at| {
+		value = |name| (written.find_first(|each| each.name == name) ?? { name, text: "" }).text
+		rels = Text.lower(value("rel")).split_on(" ")
+		if tag == "link" and rels.contains("stylesheet") and !rels.contains("alternate") and !value("href").is_empty() {
+			href = if (Address.loads(tag, written, "href")) Address.address(files, value("href")) else value("href")
+			{ ..st, sheets: st.sheets.append({ sheet: Linked({ href, media: value("media") }), at }) }
+		} else {
+			st
+		}
 	}
 
 	## A component's prop, `name` at `name_start` (its `=` at `eq`): `Prop`, its value as the component
@@ -3604,7 +3655,8 @@ Transpile := [].{
 			} else {
 				[]
 			}
-		st1 = { ..inner.st, pos: inner.st.pos + 1, frames: inner.st.frames.drop_last(1), rows: inner.st.rows.concat(roots), holes: inner.st.holes.append({ from: start + 1 + kind.skip, to: inner.st.pos }) }
+		sheets = if (Text.trim(inner.out) == "Styles.style") inner.st.sheets.append({ sheet: Own, at: start }) else inner.st.sheets
+		st1 = { ..inner.st, sheets, pos: inner.st.pos + 1, frames: inner.st.frames.drop_last(1), rows: inner.st.rows.concat(roots), holes: inner.st.holes.append({ from: start + 1 + kind.skip, to: inner.st.pos }) }
 		expr = inner.out
 		trimmed = Text.trim(expr)
 		if trimmed == "" {
@@ -4293,8 +4345,10 @@ Transpile := [].{
 		}
 		warnings = first.st.warnings.map(|w| { reason: w.reason, file, line: Text.line_of(cfg1.src, w.at), column: Text.column(cfg1.src, w.at) })
 		once = first.st.once.map(|o| { component: o.component, prop: o.prop, line: Text.line_of(cfg1.src, o.at), column: Text.column(cfg1.src, o.at) })
+		# A link in a hole's code may not be shown (an `if`'s, a row's): only what is always there counts.
+		sheets = first.st.sheets.keep_if(|each| !first.st.holes.any(|hole| hole.from <= each.at and each.at < hole.to)).map(|each| each.sheet)
 		handed = first.st.handed.map(|h| { tag: h.tag, prop: h.prop, name: h.name, line: Text.line_of(cfg1.src, h.at), column: Text.column(cfg1.src, h.at) })
-		Ok({ code, regions: second.st.regions, styles: styles.map(|s| { css: s.css, line: s.line, component: s.component }), stories: first.st.stories, varied: !first.st.variants.is_empty(), warnings, once, handed })
+		Ok({ code, regions: second.st.regions, styles: styles.map(|s| { css: s.css, line: s.line, component: s.component }), stories: first.st.stories, varied: !first.st.variants.is_empty(), warnings, once, handed, sheets })
 	}
 
 	## Where a .rocx file's markup is, for rocx fmt: each markup expression its Roc has, those in holes too
@@ -4312,7 +4366,7 @@ Transpile := [].{
 	## again and may hold markup of its own.
 	code_spans : Str, Str -> Try(List(Span), [Rocx(RocxError), Crash(Str)])
 	code_spans = |source, file| {
-		cfg = Transpile.new_cfg(source, file, { module_path: "", client: Bool.False, contexts: [], views: [], route: Bool.False, dev: Bool.False, release: Bool.False }, [], [])?
+		cfg = Transpile.new_cfg(source, file, { module_path: "", client: Bool.False, contexts: [], views: [], route: Bool.False, dev: Bool.False, release: Bool.False, files: [] }, [], [])?
 		read = Transpile.read_code({ ..cfg, tags_checked: Bool.False }, Transpile.fresh, Bool.False)?
 		Ok(read.st.spans.concat(read.st.holes.map(|hole| { kind: Code, from: hole.from, to: hole.to })))
 	}
@@ -4329,6 +4383,7 @@ Transpile := [].{
 			route: Value.bool_or(Value.field(given, "route"), Bool.False),
 			dev: Value.bool_or(Value.field(given, "dev"), Bool.False),
 			release: Value.bool_or(Value.field(given, "release"), Bool.False),
+			files: pairs(Value.field(given, "files")),
 		}
 	}
 

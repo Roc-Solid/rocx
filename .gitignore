@@ -57,6 +57,9 @@ server/test/app/Generated/
 server/test/app/build/
 test/static/app/Generated/
 test/static/app/build/
+test/hashed/app/Generated/
+test/hashed/app/build/
+test/hashed/run-*/
 test/images/app/Generated/
 test/images/app/build/
 

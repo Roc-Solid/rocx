@@ -43,6 +43,8 @@ before(async () => {
 	await build({ log: () => {} });
 	wasm = readFileSync(appWasm);
 	[sheet] = readdirSync(join(clientStatic, "rocx")).filter((name) => /^styles-[0-9a-f]{16}\.css$/.test(name));
+	hashed = readdirSync(clientStatic).filter((name) => /^(site|favicon)-[0-9a-f]{16}\.(css|js|svg)$/.test(name));
+	assert.equal(hashed.length, 3, `the layout's stylesheet, script and icon: ${hashed}`);
 	await prerender(dir);
 	site = await startServer();
 });
@@ -56,6 +58,10 @@ after(async () => {
  * named by its content), which every page links. */
 let sheet;
 
+/** The files of the site's static/ its layout names, by their content's hashes (D-281): `site-<hash>.css`,
+ * `site-<hash>.js`, `favicon-<hash>.svg`. */
+let hashed;
+
 /** Until the page is awake: hydrated, and site.js has its demos' inspectors watching. */
 const AWAKE = "document.documentElement.hasAttribute('data-hydrated')";
 
@@ -63,7 +69,7 @@ const AWAKE = "document.documentElement.hasAttribute('data-hydrated')";
  * its icon and site.js, the audio plugin's script (the player, D-051), and start.js, the runtime
  * and the wasm (under `base`); anything else would be the page asking the server. */
 // D-158: start.js holds the engine's page side; no runtime.js.
-const loads = (base = "/") => ["site.css", `rocx/${sheet}`, "favicon.svg", "site.js", "rocx/plugins/audio/audio.js", "rocx/start.js", "rocx/app.wasm", `rocx/${basename(engineWasm())}`].map((file) => `${base}${file}`);
+const loads = (base = "/") => [...hashed, `rocx/${sheet}`, "rocx/plugins/audio/audio.js", "rocx/start.js", "rocx/app.wasm", `rocx/${basename(engineWasm())}`].map((file) => `${base}${file}`);
 
 /** The chunks of the site's wasm a page's document names (its bootstrap's `data-chunks`, D-226: the
  * wasm is split by page), as the files it loads beside main, under `base`. */

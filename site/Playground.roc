@@ -19,7 +19,7 @@ Playground := [].{
 	## App.rocx, transpiled for the browser.
 	transpile : Str -> Made
 	transpile = |source|
-		match Transpile.transpile_module(source, Playground.file, { module_path: "App", client: Bool.True, contexts: [], views: [], route: Bool.False, dev: Bool.True, release: Bool.False }) {
+		match Transpile.transpile_module(source, Playground.file, { module_path: "App", client: Bool.True, contexts: [], views: [], route: Bool.False, dev: Bool.True, release: Bool.False, files: [] }) {
 			Ok(made) => Ok({ roc: made.code, css: Str.join_with(made.styles.map(|style| style.css), "\n") })
 			Err(Rocx(problem)) => Err({ line: problem.line, column: problem.column, reason: problem.reason })
 			Err(Crash(why)) => Err({ line: 1, column: 1, reason: "the transpiler stopped: ${why}" })

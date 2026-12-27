@@ -293,10 +293,7 @@ pub fn start(
     machine::load(&module()?)?;
     let origin = if origin.is_empty() || origin == "none" { nav::NO_SERVER } else { origin };
     engine::init(Rc::new(Phone), origin.to_string(), path.to_string());
-    let sheets: Vec<nav::HeadSheet> = native::table_names()
-        .into_iter()
-        .map(|name| nav::HeadSheet { href: format!("/rocx/{name}"), media: None })
-        .collect();
+    let sheets = native::first_sheets();
     engine::with(|engine| engine.nav.sheets = sheets);
     nav::start(path);
     pump();
@@ -739,6 +736,11 @@ pub fn ask(what: &str, arg: &str) -> String {
         // The installed app's version (D-272), before the start.
         "version" => {
             updates::installed_as(arg);
+            String::new()
+        }
+        // The app's stylesheets' order (D-281), beside their tables, before the start.
+        "sheets" => {
+            native::set_order(arg);
             String::new()
         }
         "updates-failed" => {

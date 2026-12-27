@@ -177,6 +177,10 @@ fn sheets() {
     else {
         return;
     };
+    // The order the app's pages apply them in (D-281).
+    if let Ok(order) = std::fs::read_to_string(dir.join("sheets.txt")) {
+        rocx_native::ask("sheets", &order);
+    }
     let Ok(entries) = std::fs::read_dir(&dir) else { return };
     for entry in entries.flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();

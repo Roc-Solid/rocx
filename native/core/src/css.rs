@@ -1089,7 +1089,14 @@ fn parse_complex(
             };
             continue;
         }
+        let from = reader.at;
         let compound = parse_compound(&mut reader, specificity, pseudo.as_deref_mut())?;
+        // Nothing of a selector's here: asked again it would say the same, for ever.
+        if let Some(c) = reader.peek()
+            && reader.at == from
+        {
+            return Err(format!("no selector has a {c} there"));
+        }
         compounds.push((compound, combinator));
         combinator = Combinator::Descendant;
         let spaced = reader.skip_space();
@@ -2451,7 +2458,7 @@ pub fn newer(css: &str, had: &str) -> Vec<String> {
 }
 
 /// The page's stylesheet compiled (D-156): what `parse` makes of it, as bytes a phone reads back
-/// (`Sheet::with_table`) instead of parsing it; and the warnings parsing it gave.
+/// (`Sheet::of_parts`) instead of parsing it; and the warnings parsing it gave.
 pub fn compile(css: &str) -> (Vec<u8>, Vec<String>) {
     let mut sheet = Sheet::blank();
     sheet.parse(css, true);
@@ -2549,46 +2556,65 @@ pub fn readable(table: &[u8]) -> bool {
     table.len() >= 8 && &table[..4] == TABLE && table[4..8] == TABLE_VERSION.to_le_bytes()
 }
 
+/// A piece of a page's styles, in the page's order: a stylesheet compiled at build time, or CSS as text
+/// (one fetched, a `<style>`).
+#[derive(Clone)]
+pub enum Part {
+    Table(std::sync::Arc<[u8]>),
+    Text(String),
+}
+
+impl PartialEq for Part {
+    /// A table is the one its bytes are at: the app's are kept as long as it runs.
+    fn eq(&self, other: &Part) -> bool {
+        match (self, other) {
+            (Part::Table(one), Part::Table(two)) => std::sync::Arc::ptr_eq(one, two),
+            (Part::Text(one), Part::Text(two)) => one == two,
+            _ => false,
+        }
+    }
+}
+
 thread_local! {
-    /// The sheets made of tables last, each by its table (where its bytes are) and the text read
-    /// after it.
-    static FROM_TABLES: RefCell<Vec<(usize, usize, String, Rc<Sheet>)>> = const { RefCell::new(Vec::new()) };
+    /// The sheets made of parts last, each by its parts.
+    static FROM_PARTS: RefCell<Vec<(Vec<Part>, Rc<Sheet>)>> = const { RefCell::new(Vec::new()) };
 }
 
 impl Sheet {
-    /// The UA stylesheet, then a page's stylesheet as its compiled `table` has it (nothing parsed),
-    /// then `css` (the page's `<style>`s, parsed), with `@media` answered for `media`; none for a
-    /// table this host can't read.
-    pub fn with_table(table: &[u8], css: &str, media: Media) -> Option<Rc<Sheet>> {
-        let key = (table.as_ptr() as usize, table.len());
-        let found = FROM_TABLES.with(|made| {
-            made.borrow()
-                .iter()
-                .find(|(at, len, text, _)| (*at, *len) == key && text == css)
-                .map(|(_, _, _, sheet)| sheet.clone())
+    /// The UA stylesheet, then a page's styles in their order: a table's rules as it has them (nothing
+    /// parsed), a text's parsed, with `@media` answered for `media`. A table this host can't read
+    /// (`native::add_table` keeps none) says nothing.
+    pub fn of_parts(parts: &[Part], media: Media) -> Rc<Sheet> {
+        let found = FROM_PARTS.with(|made| {
+            made.borrow().iter().find(|(of, _)| of == parts).map(|(_, sheet)| sheet.clone())
         });
-        let sheet = match found {
-            Some(sheet) => sheet,
-            None => {
-                let mut sheet = Sheet::blank();
-                sheet.parse(UA, false);
-                sheet.ua = sheet.rules.len();
-                sheet.read_table(table)?;
-                sheet.parse(css, true);
-                sheet.index();
-                let sheet = Rc::new(sheet);
-                FROM_TABLES.with(|made| {
-                    let mut made = made.borrow_mut();
-                    if made.len() >= 3 {
-                        made.remove(0);
+        let sheet = found.unwrap_or_else(|| {
+            let mut sheet = Sheet::blank();
+            sheet.parse(UA, false);
+            sheet.ua = sheet.rules.len();
+            for part in parts {
+                match part {
+                    Part::Table(table) => {
+                        if sheet.read_table(table).is_none() {
+                            sheet.warnings.push("a compiled stylesheet couldn't be read".into());
+                        }
                     }
-                    made.push((key.0, key.1, css.to_string(), sheet.clone()));
-                });
-                sheet
+                    Part::Text(css) => sheet.parse(css, true),
+                }
             }
-        };
+            sheet.index();
+            let sheet = Rc::new(sheet);
+            FROM_PARTS.with(|made| {
+                let mut made = made.borrow_mut();
+                if made.len() >= 3 {
+                    made.remove(0);
+                }
+                made.push((parts.to_vec(), sheet.clone()));
+            });
+            sheet
+        });
         sheet.set_media(media);
-        Some(sheet)
+        sheet
     }
 
     /// A compiled table's rules and the rest, after what the sheet has.
@@ -3265,7 +3291,7 @@ mod tests {
         all.extend(links);
         for media in [Media::default(), Media { width: 800.0, reduced: true, ..Media::default() }] {
             let parsed = Sheet::of(css, media);
-            let read = Sheet::with_table(&table, "", media).expect("read back");
+            let read = Sheet::of_parts(&[Part::Table(table.as_slice().into())], media);
             let root = Computed::root(Ctx::default());
             for &at in &all {
                 for pseudo in
@@ -3295,15 +3321,33 @@ mod tests {
             }
             assert_eq!(parsed.warnings(), read.warnings());
         }
-        // A broken table, or another version's, isn't read.
-        assert!(Sheet::with_table(&table[..table.len() - 3], "", Media::default()).is_none());
+        // A broken table says so, and another version's isn't one (`native::add_table`).
+        let broken: std::sync::Arc<[u8]> = table[..table.len() - 3].into();
+        let sheet = Sheet::of_parts(&[Part::Table(broken)], Media::default());
+        assert_eq!(sheet.warnings().last().unwrap(), "a compiled stylesheet couldn't be read");
         let mut other = table.clone();
         other[4] = 99;
-        assert!(!readable(&other) && Sheet::with_table(&other, "", Media::default()).is_none());
-        // The page's `<style>`s after it.
-        let with_style = Sheet::with_table(&table, ".x { color: maroon; }", Media::default())
-            .expect("read back");
-        assert_eq!(color_of(&with_style, El(&doc, x)).as_deref(), Some("maroon"));
+        assert!(!readable(&other));
+        // Each wins over what comes before it, a table or a text.
+        let teal = Part::Table(compile(".x { color: teal; }").0.into());
+        let maroon = Part::Text(".x { color: maroon; }".into());
+        let of = |parts: &[Part]| {
+            color_of(&Sheet::of_parts(parts, Media::default()), El(&doc, x)).unwrap_or_default()
+        };
+        assert_eq!(of(&[teal.clone(), maroon.clone()]), "maroon");
+        assert_eq!(of(&[maroon, teal]), "teal");
+    }
+
+    #[test]
+    fn a_selector_that_isnt_one_ends() {
+        // What a sheet cut in half says, a `}` before its next rule, and a character no selector has.
+        for css in ["} .y { color: red; }", ".y } .z { color: red; }", ".y | 3 { color: red; }"] {
+            let sheet = Sheet::of(&format!("{css} .x {{ color: teal; }}"), Media::default());
+            assert_eq!(sheet.warnings().len(), 1, "{css}: {:?}", sheet.warnings());
+            let mut doc = Doc::new();
+            let x = doc.add(0, "div", &[("class", "x")]);
+            assert_eq!(color_of(&sheet, El(&doc, x)).as_deref(), Some("teal"), "{css}");
+        }
     }
 
     #[test]

@@ -6,9 +6,11 @@
 import pf.Cmd
 import pf.Env
 import pf.File
+import Address
 import AppWasm
 import Build
 import Fs
+import Hashed
 import Hosts
 import Remap
 import Term
@@ -198,14 +200,13 @@ Native := [].{
 
 	# ---- The stylesheet and the certificates ----
 
-	## The app's stylesheet compiled for the phone (D-156) into `<into>/rocx/`: the browser's file
-	## `rocx generate` wrote (`static/rocx/styles-<hash>.css`) as the table the phone reads in place of
-	## fetching and parsing it. What a phone ignores of it, by the .rocx file each rule is in; `None`
-	## for an app with no stylesheet.
+	## The app's stylesheets compiled for the phone (D-156, D-281) into `<into>/rocx/`: the browser's
+	## copy's own (`Native.sheets!`), each as the table the phone reads in place of fetching and parsing
+	## it, and the order its pages apply them in (`Build.order_file`). What a phone ignores of them, by
+	## the .rocx file each rule is in; `None` for an app with no stylesheet.
 	styles! : { rocx : Str, client : Str, into : Str, styled : Bool } => Try([Compiled(List(Str)), None], [Failed(Str)])
 	styles! = |asked| {
-		from = Fs.join([asked.client, "static", "rocx"])
-		sheets = Fs.entries!(from).keep_if(|name| name.starts_with("styles-") and name.ends_with(".css"))
+		sheets = Native.sheets!(asked.client)
 		if sheets.is_empty() {
 			return Ok(None)
 		}
@@ -217,9 +218,14 @@ Native := [].{
 				into = Fs.join([asked.into, "rocx"])
 				Fs.make_dirs!(into)
 				var $said = []
-				for name in sheets {
-					said = Hosts.run!(Cmd.new(css).args([Fs.join([from, name]), Fs.join([into, "${name}.rcss"])]), "rocx-css ${name}")?
+				for path in sheets {
+					name = Address.encoded(Fs.basename(path))
+					said = Hosts.run!(Cmd.new(css).args([path, Fs.join([into, "${name}.rcss"])]), "rocx-css ${name}")?
 					$said = $said.concat(Text.lines(said).keep_if(|line| !Text.is_blank(line)))
+				}
+				order = Fs.join([asked.client, Build.order_file])
+				if Fs.exists!(order) {
+					Native.copy!(order, Fs.join([into, Build.order_file]))?
 				}
 				Ok($said)
 			},
@@ -227,12 +233,19 @@ Native := [].{
 		Ok(Compiled(ignored))
 	}
 
-	## What the installed apps an update is for ignore of its stylesheet, that a phone of this rocx reads (D-275):
+	## The stylesheets of the browser's copy (`client`) that are named by their content: the one its
+	## components' `<style>`s make, and those of the app's static/ its pages link.
+	sheets! : Str => List(Str)
+	sheets! = |client|
+		Text.lines(Fs.read_or_empty!(Fs.join([client, "static", Hashed.list_file])))
+			.keep_if(|line| line.ends_with(".css"))
+			.map(|line| Fs.join([client, "static", line.drop_prefix("/")]))
+
+	## What the installed apps an update is for ignore of its stylesheets, that a phone of this rocx reads (D-275):
 	## `kept` is what the first of them read, written when there is none.
 	newer_css! : { rocx : Str, client : Str, kept : Str } => Try(List(Str), [Failed(Str)])
 	newer_css! = |asked| {
-		from = Fs.join([asked.client, "static", "rocx"])
-		sheets = Fs.entries!(from).keep_if(|name| name.starts_with("styles-") and name.ends_with(".css")).map(|name| Fs.join([from, name]))
+		sheets = Native.sheets!(asked.client)
 		if sheets.is_empty() {
 			return Ok([])
 		}

@@ -50,7 +50,7 @@ const MOST: u64 = 64 << 20;
 const MOST_SAID: usize = 64 << 10;
 
 /// The app's module among an update's files; the others are its stylesheets' tables
-/// (`styles-<hash>.css.rcss`).
+/// (`styles-<hash>.css.rcss`) and their order (`sheets.txt`, D-281).
 pub const MODULE: &str = "app.wasm";
 /// An address's file for a host, and for the newest of any (`phone`).
 pub const LATEST: &str = "latest.txt";

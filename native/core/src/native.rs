@@ -59,6 +59,7 @@ use crate::media;
 use crate::motion::{
     self, Animation, Easing, Fill, Keyframe, Kind as Moving, Motion, Timing, Track,
 };
+use crate::nav;
 use crate::svg;
 use crate::values::{self, Ctx, Length};
 use std::cell::RefCell;
@@ -487,7 +488,7 @@ impl<'a> css::Elem<'a> for El<'a> {
 /// The views the screen shows now (`project`), as the engine's document says; and whether a
 /// stylesheet a `<link>` names is still on its way.
 pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
-    let (table, text, loading) = stylesheet(engine);
+    let (parts, loading) = stylesheet(engine);
     let screen = SCREEN.with(|screen| *screen.borrow());
     let media = css::Media {
         width: screen.width,
@@ -495,12 +496,8 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
         dark: screen.dark,
         reduced: screen.reduced,
     };
-    // The app's stylesheet from its compiled table (D-156), the page's `<style>`s parsed after it.
-    let sheet = match &table {
-        Some(table) => css::Sheet::with_table(table, &text, media)
-            .unwrap_or_else(|| css::Sheet::of(&text, media)),
-        None => css::Sheet::of(&text, media),
-    };
+    // The app's stylesheets from their compiled tables (D-156), the rest parsed, in their order.
+    let sheet = css::Sheet::of_parts(&parts, media);
     HAS_ACTIVE.with(|has| has.set(sheet.has_active()));
     for warning in sheet.warnings() {
         engine.warn_once(warning, &format!("rocx native: {warning}"));
@@ -610,10 +607,9 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
 /// (the app's own is a file since D-040: `Styles.href`). A stylesheet the app has compiled
 /// (`add_table`) comes as its table, nothing fetched or parsed; the rest as their text. And whether
 /// one is still on its way (`Engine::sheet` asks the server for it).
-fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, bool) {
+fn stylesheet(engine: &mut Engine) -> (Vec<css::Part>, bool) {
     struct Found {
-        table: Option<std::sync::Arc<[u8]>>,
-        text: String,
+        parts: Vec<css::Part>,
         loading: bool,
         seen: Vec<String>,
     }
@@ -622,22 +618,17 @@ fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, boo
             return;
         }
         found.seen.push(href.clone());
-        if found.table.is_none()
-            && let Some(table) = table_for(&href)
-        {
-            found.table = Some(table);
+        if let Some(table) = table_for(&href) {
+            found.parts.push(css::Part::Table(table));
             return;
         }
         match engine.sheet(&href) {
-            engine::Sheet::Loaded(text) => {
-                found.text.push_str(&text);
-                found.text.push('\n');
-            }
+            engine::Sheet::Loaded(text) => found.parts.push(css::Part::Text(text)),
             engine::Sheet::Loading => found.loading = true,
             engine::Sheet::Failed => {}
         }
     }
-    let mut found = Found { table: None, text: String::new(), loading: false, seen: Vec::new() };
+    let mut found = Found { parts: Vec::new(), loading: false, seen: Vec::new() };
     // A sheet for another medium (`media="print"`) isn't the screen's, as a browser has it: the
     // head's as the document's below.
     let screen = SCREEN.with(|screen| {
@@ -660,10 +651,12 @@ fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, boo
         let dom = &engine.dom;
         match dom.tag(node) {
             Some("style") => {
+                let mut text = String::new();
                 for child in dom.children(node) {
-                    found.text.push_str(dom.text_of(child));
-                    found.text.push('\n');
+                    text.push_str(dom.text_of(child));
+                    text.push('\n');
                 }
+                found.parts.push(css::Part::Text(text));
                 continue;
             }
             Some("link")
@@ -696,11 +689,11 @@ fn stylesheet(engine: &mut Engine) -> (Option<std::sync::Arc<[u8]>>, String, boo
         stack.extend(engine.dom.children(node));
         stack[at..].reverse();
     }
-    (found.table, found.text, found.loading)
+    (found.parts, found.loading)
 }
 
-/// The app's compiled stylesheets (D-156), by file name (`styles-<hash>.css`): the APK's, which the
-/// shell gives the host at start (`add_table`).
+/// The app's compiled stylesheets (D-156, D-281), by file name (`styles-<hash>.css`,
+/// `theme-<hash>.css`): the APK's, which the shell gives the host at start (`add_table`).
 static TABLES: std::sync::Mutex<BTreeMap<String, std::sync::Arc<[u8]>>> =
     std::sync::Mutex::new(BTreeMap::new());
 
@@ -717,17 +710,53 @@ pub fn add_table(name: &str, table: Vec<u8>) -> bool {
     true
 }
 
-/// The tables given so far, forgotten: they were of an update that didn't start (D-268).
+/// The order the app's root layout has its stylesheets in (`set_order`).
+static ORDER: std::sync::Mutex<Vec<nav::HeadSheet>> = std::sync::Mutex::new(Vec::new());
+
+/// The tables given so far, and their order, forgotten: they were of an update that didn't start (D-268).
 pub fn forget_tables() {
     if let Ok(mut tables) = TABLES.lock() {
         tables.clear();
     }
+    if let Ok(mut order) = ORDER.lock() {
+        order.clear();
+    }
 }
 
-/// The names of the stylesheets compiled for the app (D-156), which the app's pages link as
-/// `/rocx/<name>`: a phone that draws its pages without their documents (D-160) styles them with
-/// these, whatever the page's `<head>` says (a `<NoHydration>` the phone renders empty).
-pub fn table_names() -> Vec<String> {
+/// The stylesheets of the app's root layout, in its order (D-281): `rocx/sheets.txt`, which the build
+/// writes beside the tables, a line each: its address, a tab, and its `media` (empty for none).
+pub fn set_order(text: &str) {
+    let order = text
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .map(|(href, media)| nav::HeadSheet {
+            href: href.to_string(),
+            media: (!media.is_empty()).then(|| media.to_string()),
+        })
+        .collect();
+    if let Ok(mut kept) = ORDER.lock() {
+        *kept = order;
+    }
+}
+
+/// The stylesheets every page of the app starts with, before any document says its own: those of
+/// its root layout there are tables for, in the layout's order. A build without that file (an
+/// update older than it) has one stylesheet, the app's own, which its pages link as `/rocx/<name>`.
+/// A phone that draws its pages without their documents (D-160) styles them with these, whatever
+/// the page's `<head>` says (a `<NoHydration>` the phone renders empty).
+pub fn first_sheets() -> Vec<nav::HeadSheet> {
+    let order = ORDER.lock().map(|order| order.clone()).unwrap_or_default();
+    if order.is_empty() {
+        return table_names()
+            .into_iter()
+            .map(|name| nav::HeadSheet { href: format!("/rocx/{name}"), media: None })
+            .collect();
+    }
+    order.into_iter().filter(|sheet| table_for(&sheet.href).is_some()).collect()
+}
+
+/// The names of the stylesheets compiled for the app (D-156).
+fn table_names() -> Vec<String> {
     TABLES.lock().map(|tables| tables.keys().cloned().collect()).unwrap_or_default()
 }
 
@@ -3207,9 +3236,14 @@ pub fn render() -> Vec<u8> {
     // Nothing that the views come from changed since the last render (the document, what fields
     // hold, the title, the focus, the screen, the stylesheets): nothing to send.
     let unchanged = engine::with(|engine| {
-        let (table, css, loading) = stylesheet(engine);
+        let (parts, loading) = stylesheet(engine);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        table.as_ref().map(|table| table.as_ptr() as usize).hash(&mut hasher);
+        for part in &parts {
+            match part {
+                css::Part::Table(table) => (table.as_ptr() as usize).hash(&mut hasher),
+                css::Part::Text(text) => text.len().hash(&mut hasher),
+            }
+        }
         engine.dom.version.hash(&mut hasher);
         let mut values: Vec<(&NodeId, &String)> = engine.values.iter().collect();
         values.sort();
@@ -3221,7 +3255,6 @@ pub fn render() -> Vec<u8> {
             (screen.width.to_bits(), screen.height.to_bits(), screen.dark, screen.reduced)
                 .hash(&mut hasher);
         });
-        css.len().hash(&mut hasher);
         loading.hash(&mut hasher);
         let key = hasher.finish();
         let shown = SHOWN.with(|shown| shown.borrow().is_some());
@@ -5855,6 +5888,58 @@ mod tests {
                 "{was:?} {now:?}"
             );
         }
+    }
+
+    #[test]
+    fn stylesheets_apply_in_the_documents_order() {
+        use Make::*;
+        let page = || vec![El("div", &[("class", "card")], vec![Text("title")])];
+        let shade = |model: &Model| {
+            model
+                .seen()
+                .into_iter()
+                .find_map(|(_, shape)| shape.props.get("style.background").cloned())
+                .expect("the card's background")
+        };
+        let alone = |color: &str| {
+            screen(&format!(".card {{ background: {color}; }}"), page());
+            shade(&fresh())
+        };
+        let (red, blue) = (alone("#f00"), alone("#00f"));
+        assert_ne!(red, blue);
+        for (name, css) in [
+            ("theme-0123456789abcdef.css", ".card { background: #f00; }"),
+            ("styles-order001.css", ".card { background: #00f; }"),
+        ] {
+            assert!(add_table(name, css::compile(css).0));
+        }
+        let shown = |sheets: &[&str]| {
+            screen("", page());
+            let sheets = sheets.iter().map(|&href| href.into()).collect();
+            engine::with(|engine| engine.nav.sheets = sheets);
+            let shade = shade(&fresh());
+            assert!(engine::with(|engine| engine.sheets_asked()).is_empty(), "nothing fetched");
+            shade
+        };
+        // Two tables, each way round (D-281).
+        assert_eq!(shown(&["/theme-0123456789abcdef.css", "/rocx/styles-order001.css"]), blue);
+        assert_eq!(shown(&["/rocx/styles-order001.css", "/theme-0123456789abcdef.css"]), red);
+        // A `<style>` after them still wins.
+        screen(".card { background: #f00; }", page());
+        engine::with(|engine| engine.nav.sheets = vec!["/rocx/styles-order001.css".into()]);
+        assert_eq!(shade(&fresh()), red);
+        // What the build says of the root layout's: its order and `media`, and only those with a table.
+        set_order("/theme-0123456789abcdef.css\t\n/rocx/styles-order001.css\tprint\n/gone.css\t\n");
+        let first: Vec<(String, Option<String>)> =
+            first_sheets().into_iter().map(|sheet| (sheet.href, sheet.media)).collect();
+        assert_eq!(
+            first,
+            [
+                ("/theme-0123456789abcdef.css".to_string(), None),
+                ("/rocx/styles-order001.css".to_string(), Some("print".to_string())),
+            ]
+        );
+        set_order("");
     }
 
     fn copy_make<'a>(make: &Make<'a>) -> Make<'a> {

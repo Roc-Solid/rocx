@@ -1,0 +1,22 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+import ../Generated/Files
+
+meta = { title: "Hashed" }
+
+## Addresses of static files as literals and from Generated/Files, in a page the browser hydrates.
+view! = |_| {
+	(large!, set_large!) = create_signal!(Bool.False)
+	<main>
+		<h1>Hashed</h1>
+		<img class="literal" src="/img/paper.svg" alt="" width="20" height="20" />
+		<img class="picked" src={if (large!()) Files.img_sheet_svg else Files.img_paper_svg} alt="" width="20" height="20" />
+		<button on:click={|| set_large!(Bool.True)}>Large</button>
+		<a href="/notes.txt">Notes</a>
+		<img class="gone" src="/img/none.svg" alt="" width="20" height="20" />
+	</main>
+}
+
+<style>
+	h1 { color: rgb(4, 5, 6); }
+</style>

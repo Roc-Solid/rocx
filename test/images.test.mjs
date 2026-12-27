@@ -89,6 +89,9 @@ async function pageWhen(running, ready, what) {
 	return html;
 }
 
+/** The photo of static/ as markup that writes its address names it. */
+const HASHED = /^\/photo-[0-9a-f]{16}\.jpg$/;
+
 before(async () => {
 	if (skip) return;
 	built = await buildForTests(app);
@@ -107,7 +110,7 @@ test("the first page shows each photo's src, and queues it; the next, once made,
 	const running = await started();
 	const first = await (await fetch(`${running.url}/`)).text();
 	const shown = img(first, "static");
-	assert.equal(shown.src, "/photo.jpg");
+	assert.match(shown.src, HASHED, "written in the file, so by its content's hash (D-281)");
 	assert.equal(shown.srcset, undefined, "nothing made yet: the photo's src alone");
 	assert.equal(shown.loading, "lazy");
 	assert.equal(shown.decoding, "async");
@@ -115,7 +118,7 @@ test("the first page shows each photo's src, and queues it; the next, once made,
 
 	const html = await pageWhen(running, (page) => img(page, "static").srcset && img(page, "route").srcset, "both photos' copies");
 	const photo = img(html, "static");
-	assert.equal(photo.src, "/photo.jpg", "the src stays the photo's");
+	assert.equal(photo.src, shown.src, "the src stays the photo's");
 	assert.equal(photo.sizes, "100vw");
 	assert.equal(photo.width, "1000");
 	assert.equal(photo.height, "600");
@@ -154,7 +157,9 @@ test("a keyed row's photo, its src read from the row or written in the file, get
 	const html = await pageWhen(running, rowsMade, "the rows' photos' copies");
 	const shown = (id) => rows(html, id).map((row) => [row.img.src, row.img.alt, row.text]);
 	assert.deepEqual(shown("read"), [["/photo.jpg", "One", "One"], ["/photos/one", "Two", "Two"]]);
-	assert.deepEqual(shown("written"), [["/photo.jpg", "One", "One"], ["/photo.jpg", "Two", "Two"]]);
+	const photo = img(html, "static").src;
+	assert.match(photo, HASHED);
+	assert.deepEqual(shown("written"), [[photo, "One", "One"], [photo, "Two", "Two"]]);
 	for (const row of rows(html, "written")) {
 		assert.equal(row.img.width, "1000");
 		assert.equal(row.img.sizes, "100vw");
@@ -187,14 +192,16 @@ test("the images directory is its own index: a server started again has the copi
 
 test("a changed photo's old copies aren't its: its src alone, then its own copies", { skip }, async () => {
 	const running = await started();
-	const before = img(await (await fetch(`${running.url}/`)).text(), "static");
+	// The one whose address isn't written in the markup: it has its plain name, so its file may change.
+	const before = img(await (await fetch(`${running.url}/`)).text(), "switched");
+	assert.equal(before.src, "/photo.jpg");
 	assert.ok(before.srcset);
 	// Another photo at the same path: the route's PNG, 400 by 300.
 	writeFileSync(join(statics, "photo.jpg"), readFileSync(join(app, "photos", "one.png")));
-	const changed = img(await (await fetch(`${running.url}/`)).text(), "static");
+	const changed = img(await (await fetch(`${running.url}/`)).text(), "switched");
 	assert.equal(changed.srcset, undefined, "the old photo's copies aren't the new one's");
-	const html = await pageWhen(running, (page) => img(page, "static").srcset, "the new photo's copies");
-	const now = img(html, "static");
+	const html = await pageWhen(running, (page) => img(page, "switched").srcset, "the new photo's copies");
+	const now = img(html, "switched");
 	assert.equal(now.width, "400");
 	assert.equal(now.height, "300");
 	assert.notEqual(candidates(now.srcset)[0].url, candidates(before.srcset)[0].url);
@@ -281,7 +288,9 @@ eachEngine("in a browser", { skip }, (engine) => {
 			const written = await listed("written");
 			const shown = (list) => list.map((row) => [row.attributes.src, row.attributes.alt, row.text]);
 			assert.deepEqual(shown(read), [["/photo.jpg", "One", "One"], ["/photos/one", "Two", "Two"], ["/photos/one", "Three", "Three"]]);
-			assert.deepEqual(shown(written), [["/photo.jpg", "One", "One"], ["/photo.jpg", "Two", "Two"], ["/photo.jpg", "Three", "Three"]]);
+			const photo = written[0].attributes.src;
+			assert.match(photo, HASHED);
+			assert.deepEqual(shown(written), [[photo, "One", "One"], [photo, "Two", "Two"], [photo, "Three", "Three"]]);
 			for (const row of [...read, ...written]) assert.deepEqual(row.tags, ["img", "span"]);
 			// The browser's row has no copies the server wrote: its src, and how it loads.
 			for (const row of [read[2], written[2]]) assert.deepEqual(Object.keys(row.attributes).sort(), ["alt", "decoding", "loading", "src"]);

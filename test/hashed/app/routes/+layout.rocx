@@ -1,0 +1,21 @@
+import pf.Html
+import ../Generated/Styles
+
+## The document: a stylesheet before the components' own, and a script.
+view! = |{ meta, children, .. }|
+	<>
+		<!doctype html>
+		<html lang="en">
+			<head>
+				<meta charset="utf-8" />
+				<title>{meta.title}</title>
+				<link rel="stylesheet" href="/theme.css" />
+				<NoHydration>{Styles.style}</NoHydration>
+				<link rel="stylesheet" href="/print.css" media="print" />
+				<script type="module" src="/menu.js"></script>
+			</head>
+			<body>
+				{...children}
+			</body>
+		</html>
+	</>

@@ -164,13 +164,25 @@ test("rocx dev: writes main.roc, gives the server the .env where it runs, serves
 		assert.equal(builds(), builtBefore, "no build for a static file");
 		assert.equal(await (await fetch(`${url}/note.txt`)).text(), "two\n");
 
+		// The app's code asks for the files' addresses (Generated/Files, D-281): plain under rocx dev, and
+		// a file that comes to static/ builds again, as the module has one more.
+		writeFileSync(page_file, hello.replace("import pf.Html\n", "import pf.Html\nimport ../Generated/Files\n").replace("<h1>Hello, Roc Solid</h1>", "<h1>{Files.note_txt}</h1>"));
+		await until(async () => (await page()).includes("<h1>/note.txt</h1>"), 60, `the page that names a file:\n${said}`);
+		const named = builds();
+		writeFileSync(join(dir, "static", "more.txt"), "more\n");
+		await until(() => builds() > named, 60, `a build for a file that came:\n${said}`);
+		assert.match(readFileSync(join(dir, "Generated", "Files.roc"), "utf8"), /more_txt = "\/more\.txt"/);
+		writeFileSync(page_file, hello);
+		await until(async () => (await page()).includes("<h1>Hello, Roc Solid</h1>"), 60, `the page as it was:\n${said}`);
+		const settled = builds();
+
 		// The .env saved: the server started again with it, no build (D-240).
 		const reads = () => said.match(/rocx server: settings read/g)?.length ?? 0;
 		const readBefore = reads();
 		writeFileSync(join(dir, ".env"), "ROCX_DEV_SETTING=from .env, again\n");
 		await until(() => reads() > readBefore, 30, `the server started again with the .env:\n${said}`);
 		assert.match(said, /\.env changed; the server started again with it/);
-		assert.equal(builds(), builtBefore, "no build for the .env");
+		assert.equal(builds(), settled, "no build for the .env");
 
 		// A warning alone (a name nothing uses): built and served, the warning said at its .rocx line.
 		writeFileSync(page_file, hello.replace("<h1>Hello, Roc Solid</h1>", "<h1>Hello, warned</h1>").replace("\t(count!, set_count!)", "\tunused = 1\n\t(count!, set_count!)"));

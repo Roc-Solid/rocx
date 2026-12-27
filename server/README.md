@@ -2378,8 +2378,13 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   with (`/rocx/start.js?v=<16 hex digits>`), and start.js asks for the wasm with the same `?v=`. A
   request for one of them with this run's version is answered as a file named by its content is,
   kept a year; without it, or with another (a page from before a deploy), it gets today's file, not
-  kept (D-148). Under `--dev` there is no version. Any other file is answered with `cache-control:
-  no-cache`: a browser, and a CDN in front, asks again before each use, so nobody gets a file from
+  kept (D-148). Under `--dev` there is no version. A file of the app's own `static/` that its markup
+  names is served by its content's hash too (D-281): `rocx build` writes `/theme-0123456789abcdef.css`
+  beside `/theme.css`, the page asks for that one, and it is kept a year. The server knows those names
+  from the list the build wrote (`/rocx/files.txt`), so a file you named `photo-0123456789abcdef.png`
+  yourself isn't taken for one. A name with another hash (an open tab, a page from a cache or an
+  installed app, from before a deploy) gets today's file with `cache-control: no-store`; a static host
+  answers it 404. Any other file is answered with `cache-control: no-cache`: a browser, and a CDN in front, asks again before each use, so nobody gets a file from
   before a deploy (D-280). Every file but under `--dev` has an `ETag` (of its bytes, read once for
   the file as it is), and a request that gives it back in `If-None-Match` is answered
   `304 Not Modified` with no body: the browser's copy is still the file (D-223).

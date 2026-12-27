@@ -155,7 +155,8 @@ and what is parked, with why.
 - **After the engine became a wasm of its own (D-279):**
   - `start.js` and `app.wasm` share one version (`?v=`), so a deploy that changes the app alone has a
     browser download `start.js` again (some 25 KB with brotli). Named by its bytes, as the engine is, it
-    would be kept too; it names the engine, so it still changes with it.
+    would be kept too; it names the engine, so it still changes with it. An old name is answered with
+    today's file since D-281, which was D-148's reason not to.
   - Where the engine's data ends and the app's begins is fixed (2 MiB, 4,096 table places:
     `split/src/app.rs`), so a page's memory is at least that; hello's needs a third of it.
   - A phone runs another app's `app.wasm` as well as its own, but has no element to show one in, as a page

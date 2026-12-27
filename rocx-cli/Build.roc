@@ -3,7 +3,10 @@
 ## Generated/ with Routes, Paths, Styles and App (Api and Handlers for an app with endpoints, Root for
 ## one with pages), the components of the packages its headers name into Generated/<package>/, a dev
 ## build's stories, and with `--client` the browser's copy of the app.
+import pf.File
+import Address
 import Fs
+import Hashed
 import Minify
 import Mobile
 import Text
@@ -143,7 +146,15 @@ Build := [].{
 				Err(Problem(problem)) => return Ok({ problems: [problem], notes: [], written: 0 })
 			}
 		units = Build.sources!(facts, options.dev)
-		transpiled = Build.lowered(units, { cwd, dir, pkgs: facts.pkgs, contexts: facts.contexts, views: facts.views, client, dev: options.dev, release: options.release })
+		# The app's files a release serves by their content's hash (D-281): where there is a browser's copy
+		# to put them in, for pages to name. A dev build's keep their names.
+		hashes = client and !options.dev and Build.has_pages(facts.table, facts.trees)
+		statics = Build.static_files!(dir)
+		own_code = Build.own_code!(dir, units)
+		read = if (hashes) Build.hashed!(dir, statics, own_code, units) else []
+		names = Hashed.names(read)
+		transpiled = Build.lowered(units, { cwd, dir, pkgs: facts.pkgs, contexts: facts.contexts, views: facts.views, client, dev: options.dev, release: options.release, files: names })
+		files = Build.named_files(read, names, statics, own_code, transpiled)
 		var $written = 0
 		for each in transpiled.modules {
 			if Build.write!(each.out, each.code) {
@@ -164,7 +175,15 @@ Build := [].{
 					_ => Bool.True
 				},
 		).map(|unit| unit.out)
-		var $copy = { browser: transpiled.browser, main: None, paged: [], sheets: [], contract: [] }
+		if Build.names_files(own_code) {
+			listing = [{ out: Fs.join([dir, Build.generated, "Files.roc"]), what: "${Build.generated}/Files", text: Ok(Hashed.module_text(statics, files.map(|file| { key: file.path, value: file.name }), Transpile.marker)) }]
+			wrote = Build.write_modules!(listing)
+			$problems = $problems.concat(wrote.problems)
+			$written = $written + wrote.written
+			$kept = $kept.concat(listing.map(|each| each.out))
+		}
+		$problems = $problems.concat(Build.computed_imports!(dir, files))
+		var $copy = { browser: transpiled.browser, main: None, paged: [], sheets: [], order: [], files, contract: [] }
 		if !facts.route_files.is_empty() {
 			found = Build.route_facts!(dir, facts.table, options.dev)
 			$problems = $problems.concat(Build.route_checks(dir, facts.table, facts.trees, found))
@@ -179,12 +198,12 @@ Build := [].{
 			# This rocx, which films a story's video (`rocx render`), when the app names packages/video:
 			# the catalog's Render.
 			render = if (facts.pkgs.any(|pkg| pkg.own == "video")) Fs.join([options.rocx, "bin", "rocx"]) else ""
-			made = Build.route_modules({ dir, table: facts.table, trees: facts.trees, found, placed: stories.placed, lowered: transpiled, inputs: Build.module_inputs!(dir, facts.table, found, transpiled.codes, options.rocx), client, dev: options.dev, render })
+			made = Build.route_modules({ dir, table: facts.table, trees: facts.trees, found, placed: stories.placed, lowered: transpiled, inputs: Build.module_inputs!(dir, facts.table, found, transpiled.codes, files.map(|file| file.name), options.rocx), files: files.map(|file| file.name), client, dev: options.dev, render })
 			wrote = Build.write_modules!(made.modules)
 			$problems = $problems.concat(wrote.problems)
 			$written = $written + wrote.written
 			$kept = $kept.concat(made.modules.map(|each| each.out))
-			$copy = { browser: transpiled.browser.concat(made.browser), main: if (made.main) Some(here) else None, paged: made.paged, sheets: made.sheets, contract: found.contract }
+			$copy = { browser: transpiled.browser.concat(made.browser), main: if (made.main) Some(here) else None, paged: made.paged, sheets: made.sheets, order: made.order, files, contract: found.contract }
 		}
 		match Content.collections!(dir) {
 			Err(Problem(problem)) => {
@@ -199,8 +218,8 @@ Build := [].{
 			}
 		}
 		if facts.route_files.is_empty() and !transpiled.styles.is_empty() {
-			files = Str.join_with(Text.unique(transpiled.styles.map(|style| style.file)), ", ")
-			$notes = $notes.append("rocx: ${here} has <style>s (${files}) but no routes/, so no layout to put them in")
+			styled = Str.join_with(Text.unique(transpiled.styles.map(|style| style.file)), ", ")
+			$notes = $notes.append("rocx: ${here} has <style>s (${styled}) but no routes/, so no layout to put them in")
 		}
 		Build.sweep!(dir, $kept, options.dev)
 		match options.client {
@@ -232,7 +251,7 @@ Build := [].{
 	## What lowering an app's .rocx files gives (`lowered`): the modules to write, the problems and
 	## warnings, the browser's copy of each file (by its path, as .rocx), every module's Roc (where
 	## a tag union's names are looked for), the `<style>`s (the app's stylesheet's, each mounted
-	## tree's and the packages'), the stories, whether a component has variants (D-209), and what
+	## tree's and the packages'), the stylesheets the app's root layout links, the stories, whether a component has variants (D-209), and what
 	## `held_once` checks across files.
 	Lowered : {
 		modules : List({ out : Str, code : Str }),
@@ -242,6 +261,7 @@ Build := [].{
 		styles : List(Build.Style),
 		tree_styles : List({ dir : Str, style : Build.Style }),
 		package_styles : List(Build.Style),
+		root_sheets : List(Transpile.Sheet),
 		stories : List(Stories.Story),
 		varied : Bool,
 		once : List({ component : Str, prop : Str, line : U64, column : U64, file : Str }),
@@ -249,9 +269,9 @@ Build := [].{
 	}
 
 	## How a build lowers: where it runs (`cwd`, which names a file to the transpiler), the app's
-	## directory, its packages, contexts and views (`facts!`), and whether it writes the browser's
-	## copy.
-	Lowering : { cwd : Str, dir : Str, pkgs : List({ name : Str, own : Str, paths : List(Str), modules : List(Str) }), contexts : List({ key : Str, value : Str }), views : List({ key : Str, value : Str }), client : Bool, dev : Bool, release : Bool }
+	## directory, its packages, contexts and views (`facts!`), whether it writes the browser's
+	## copy, and the app's files served by their content's hash (`files`, D-281).
+	Lowering : { cwd : Str, dir : Str, pkgs : List({ name : Str, own : Str, paths : List(Str), modules : List(Str) }), contexts : List({ key : Str, value : Str }), views : List({ key : Str, value : Str }), client : Bool, dev : Bool, release : Bool, files : List({ key : Str, value : Str }) }
 
 	## Every .rocx file the build lowers, in its order: the route files (the app's and its mounted
 	## trees'), the app's own (and a dev build's stories), and the components of the packages its
@@ -306,7 +326,7 @@ Build := [].{
 
 	## No file lowered yet.
 	nothing_lowered : Build.Lowered
-	nothing_lowered = { modules: [], problems: [], browser: [], codes: [], styles: [], tree_styles: [], package_styles: [], stories: [], varied: Bool.False, once: [], handed: [] }
+	nothing_lowered = { modules: [], problems: [], browser: [], codes: [], styles: [], tree_styles: [], package_styles: [], root_sheets: [], stories: [], varied: Bool.False, once: [], handed: [] }
 
 	## `so_far` with what the build makes of one file: the module it writes (the server's copy of a
 	## route file, a package's component with its reports pointed at the package's file), the
@@ -364,7 +384,7 @@ Build := [].{
 			Err(problem) => { ..so_far, problems: so_far.problems.append(problem) }
 			Ok({ server, browser }) => {
 				made = server.made
-				styles = Build.styles_of(made, Fs.relative(how.dir, path))
+				styles = Build.styles_of(made, how.files, Fs.relative(how.dir, path))
 				{
 					..so_far,
 					modules: so_far.modules.append({ out: file.out, code: server.code }),
@@ -378,6 +398,7 @@ Build := [].{
 							Some(tree) => styles.map(|style| { dir: tree.dir, style })
 						},
 					),
+					root_sheets: if (each.tree == None and each.entry.kind == Layout and each.entry.dirs.is_empty()) made.sheets else so_far.root_sheets,
 					varied: so_far.varied or made.varied,
 					once: so_far.once.concat(Build.once_of(made, named)),
 					handed: so_far.handed.concat(Build.handed_of(made, named, path)),
@@ -419,7 +440,7 @@ Build := [].{
 					},
 					browser: so_far.browser.concat(browser ?? []),
 					codes: so_far.codes.append(made.code),
-					styles: so_far.styles.concat(Build.styles_of(made, in_app)),
+					styles: so_far.styles.concat(Build.styles_of(made, how.files, in_app)),
 					stories: so_far.stories.concat(made.stories.map(|story| { file: in_app, module_path, component: story.component, name: story.name, def: story.def, line: story.line, tested: story.tested })),
 					varied: so_far.varied or made.varied,
 					once: so_far.once.concat(Build.once_of(made, named)),
@@ -439,7 +460,7 @@ Build := [].{
 		match Transpile.transpile_module(source, Fs.relative(how.cwd, path), Build.transpiling(how, "${Build.generated}/${pkg.name}/${Fs.basename_without(path, ".rocx")}", Bool.False, Bool.False)) {
 			Err(refusal) => { ..so_far, problems: so_far.problems.append(Build.refused(path, refusal)) }
 			Ok(made) => {
-				styles = Build.styles_of(made, Fs.relative(how.dir, path))
+				styles = Build.styles_of(made, how.files, Fs.relative(how.dir, path))
 				{
 					..so_far,
 					modules: so_far.modules.append({ out: file.out, code: Build.reattribute(made.code, Fs.relative(Fs.dirname(file.out), path)) }),
@@ -456,11 +477,12 @@ Build := [].{
 	## The transpiler's options for a file the build lowers to the module at `module_path`: the
 	## server's copy or the browser's (`client`), and for the browser's copy of a route file, `route`.
 	transpiling : Build.Lowering, Str, Bool, Bool -> Transpile.Options
-	transpiling = |how, module_path, client, route| { module_path, client, contexts: how.contexts, views: how.views, route, dev: how.dev, release: how.release }
+	transpiling = |how, module_path, client, route| { module_path, client, contexts: how.contexts, views: how.views, route, dev: how.dev, release: how.release, files: how.files }
 
-	## A lowered file's `<style>`s, at its file in the app (`in_app`).
-	styles_of : Transpile.Module, Str -> List(Build.Style)
-	styles_of = |made, in_app| made.styles.map(|style| { file: in_app, line: style.line, component: style.component, css: style.css })
+	## A lowered file's `<style>`s, at its file in the app (`in_app`), the app's files they name by their
+	## hashed names (`files`).
+	styles_of : Transpile.Module, List({ key : Str, value : Str }), Str -> List(Build.Style)
+	styles_of = |made, files, in_app| made.styles.map(|style| { file: in_app, line: style.line, component: style.component, css: Hashed.style(style.css, files) })
 
 	## Where a lowered file's components read a prop once (`held_once` checks them across files), at
 	## the file as the transpiler was given it (`named`).
@@ -603,10 +625,10 @@ Build := [].{
 	## What the modules under Generated/ need from the disk besides the route files: the build's id
 	## (D-040), the app's migrations, and for the OpenAPI document of an app with endpoints, the
 	## names a tag union's schema is tried with, from its modules' Roc (`codes`) and the app's own.
-	module_inputs! : Str, Routes.Table, Build.RouteFacts, List(Str), Str => { build : Str, migrations : List(Str), tags : List(Str) }
-	module_inputs! = |dir, table, found, codes, rocx| {
+	module_inputs! : Str, Routes.Table, Build.RouteFacts, List(Str), List(Str), Str => { build : Str, migrations : List(Str), tags : List(Str) }
+	module_inputs! = |dir, table, found, codes, files, rocx| {
 		tags = if (table.servers.is_empty() or found.openapi_package.is_empty()) [] else Routes.tag_names(codes.concat(Build.roc_code!(dir)))
-		{ build: Build.build_id!(dir, rocx), migrations: Routes.migrations_in!(dir), tags }
+		{ build: Build.build_id!(dir, rocx, files), migrations: Routes.migrations_in!(dir), tags }
 	}
 
 	## A module rocx writes under Generated/ (`what` names it in a problem): its text, or what keeps
@@ -615,14 +637,15 @@ Build := [].{
 
 	## The modules rocx writes for an app's routes (`route_modules`), and the parts of the browser's
 	## copy they make: Api's browser half of each (`browser`), whether the copy has a main.roc of
-	## its own (`main`: an app of pages), the paged roots (D-226), and the stylesheets as files.
-	RouteModules : { modules : List(Build.Module), browser : List({ key : Str, value : Str }), main : Bool, paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }) }
+	## its own (`main`: an app of pages), the paged roots (D-226), the stylesheets as files,
+	## and the order a phone applies the app's in (`sheet_order`).
+	RouteModules : { modules : List(Build.Module), browser : List({ key : Str, value : Str }), main : Bool, paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), order : List(Str) }
 
 	## The modules under Generated/ for an app's routes: Routes, a dev build's Stories, Paths,
 	## Styles, Api and Handlers (an app with endpoints), Root (one with pages) and App; and each
 	## mounted tree's own under Generated/<Tree>/ (D-167): its Routes, Paths, Mount, Styles, Root,
 	## Api and Handlers. With the browser's copy (`client`), what goes in it.
-	route_modules : { dir : Str, table : Routes.Table, trees : List(Routes.Tree), found : Build.RouteFacts, placed : [Some(List(Stories.Placed)), None], lowered : Build.Lowered, inputs : { build : Str, migrations : List(Str), tags : List(Str) }, client : Bool, dev : Bool, render : Str } -> Build.RouteModules
+	route_modules : { dir : Str, table : Routes.Table, trees : List(Routes.Tree), found : Build.RouteFacts, placed : [Some(List(Stories.Placed)), None], lowered : Build.Lowered, inputs : { build : Str, migrations : List(Str), tags : List(Str) }, files : List(Str), client : Bool, dev : Bool, render : Str } -> Build.RouteModules
 	route_modules = |made| {
 		dir = made.dir
 		table = made.table
@@ -717,6 +740,21 @@ Build := [].{
 			main: pages and made.client,
 			paged: own_paged.concat(tree_paged),
 			sheets,
+			order: Build.sheet_order(
+				made.lowered.root_sheets,
+				match sheet {
+					Some(file) => [file.name]
+					None => []
+				},
+				tree_sheets.keep_oks(
+					|each|
+						match each.sheet {
+							Some(file) => Ok(file.name)
+							None => Err(NoSheet)
+						},
+				),
+				made.files,
+			),
 		}
 	}
 
@@ -779,9 +817,9 @@ Build := [].{
 	## main.roc's app, its paged roots and stylesheets, and what Api imports, `route_facts!`), then
 	## checked: what it reaches but can't compile (a module that imports pf.Db), said where the import
 	## that reaches it is, before the browser's build fails far from it.
-	client! : Str, Str, { browser : List({ key : Str, value : Str }), main : [Some(Str), None], paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), contract : List(Routes.ContractImport) }, { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str } => Try({ problems : List(Problem), notes : List(Str) }, [Failed(Str)])
+	client! : Str, Str, { browser : List({ key : Str, value : Str }), main : [Some(Str), None], paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), order : List(Str), files : List(Build.HashedFile), contract : List(Routes.ContractImport) }, { client : [Some(Str), None], cwd : Str, dev : Bool, release : Bool, rocx : Str } => Try({ problems : List(Problem), notes : List(Str) }, [Failed(Str)])
 	client! = |dir, target, copy, options| {
-		Build.write_client!(dir, target, copy.browser, { main: copy.main, paged: copy.paged, sheets: copy.sheets, minify: !options.dev }, options.rocx)?
+		Build.write_client!(dir, target, copy.browser, { main: copy.main, paged: copy.paged, sheets: copy.sheets, order: copy.order, files: copy.files, minify: !options.dev }, options.rocx)?
 		# From what the browser builds: the main.roc rocx wrote, or the copy's apps on the web platform.
 		web = Fs.join([options.rocx, "web", "platform", "main.roc"])
 		roots =
@@ -1028,7 +1066,7 @@ Build := [].{
 	lower! = |facts, path, source| {
 		dir = facts.dir
 		file = path
-		options = |module_path| { module_path, client: Bool.False, contexts: facts.contexts, views: facts.views, route: Bool.False, dev: Bool.True, release: Bool.False }
+		options = |module_path| { module_path, client: Bool.False, contexts: facts.contexts, views: facts.views, route: Bool.False, dev: Bool.True, release: Bool.False, files: [] }
 		match facts.routed.find_first(|each| each.path == path) {
 			Ok(each) => {
 				made =
@@ -1380,7 +1418,7 @@ Build := [].{
 	## browser's wasm is built from, `paged.roc`; `main.roc` stays what a phone builds.
 	## `sheets`: the app's stylesheet and each mounted tree's (D-167), written as files beside start.js
 	## (`static/rocx/<name>`).
-	write_client! : Str, Str, List({ key : Str, value : Str }), { main : [Some(Str), None], paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), minify : Bool }, Str => Try({}, [Failed(Str)])
+	write_client! : Str, Str, List({ key : Str, value : Str }), { main : [Some(Str), None], paged : List({ name : Str, content : Str }), sheets : List({ name : Str, css : Str }), order : List(Str), files : List(Build.HashedFile), minify : Bool }, Str => Try({}, [Failed(Str)])
 	write_client! = |dir, out, client, wrote, rocx| {
 		main = wrote.main
 		sheets = wrote.sheets
@@ -1447,12 +1485,198 @@ Build := [].{
 				for file in sheets {
 					_ = Build.write!(Fs.join([target, "static", "rocx", file.name]), file.css)
 				}
+				Build.write_files!(dir, target, wrote.files)?
+				listed = sheets.map(|file| "/rocx/${file.name}").concat(wrote.files.map(|file| "/${file.name}"))
+				_ = Build.write!(Fs.join([target, "static", Hashed.list_file]), Str.join_with(listed.append(""), "\n"))
+				_ = Build.write!(Fs.join([target, Build.order_file]), Str.join_with(wrote.order.append(""), "\n"))
 			}
 			None => {}
 		}
 		# Where the app is, from here: rocx check points a report about the copy at the app's file.
 		_ = Fs.write!(ours, "The browser's copy of an app, written by rocx generate --client: don't edit.\n${Build.client_app_lead}${Fs.relative(target, root)}\n")
 		Ok({})
+	}
+
+	## A file of the app's static/ served by its content's hash too (D-281): its path there, its name with
+	## the hash (`css/theme-<hash>.css`), and where it names others.
+	HashedFile : { path : Str, name : Str, refs : List({ from : U64, to : U64, path : Str, suffix : Str }) }
+
+	## The browser's copy's list of the app's stylesheets in the order its pages apply them, for a phone
+	## (`sheet_order`): beside its main.roc, not served.
+	order_file : Str
+	order_file = "sheets.txt"
+
+	## The paths of the app's files, under its static/. `rocx/` there is the platform's.
+	static_files! : Str => List(Str)
+	static_files! = |dir| {
+		root = Fs.join([dir, "static"])
+		if Fs.is_dir!(root) {
+			Text.sorted(Fs.files!(root, "", |_| Bool.False).map(|path| Fs.relative(root, path)).keep_if(|path| !path.starts_with("rocx/")))
+		} else {
+			[]
+		}
+	}
+
+	## The app's own code, as it is written: its .rocx files (`units`, a package's not) and its .roc.
+	own_code! : Str, List(Build.Unit) => List(Str)
+	own_code! = |dir, units| {
+		skip = |path| Build.is_output(path) or Fs.basename(path) == Build.generated
+		var $codes = units.keep_oks(
+			|unit|
+				match (unit.kind, unit.read) {
+					(Package(_), _) | (_, Taken) => Err(NotOwn)
+					(_, Read(text)) => Ok(text)
+				},
+		)
+		for path in Fs.files!(dir, ".roc", skip) {
+			if !Build.is_generated!(path) {
+				$codes = $codes.append(Fs.read_or_empty!(path))
+			}
+		}
+		$codes
+	}
+
+	## Whether the app's code imports Generated/Files, which is written for it alone.
+	names_files : List(Str) -> Bool
+	names_files = |codes|
+		codes.any(
+			|code|
+				code.contains("${Build.generated}/Files") and Text.lines(code).any(
+					|line| {
+						words = Text.trim(line).split_on(" ")
+						words.first() == Ok("import") and (words.get(1) ?? "").ends_with("${Build.generated}/Files")
+					},
+				),
+		)
+
+	## Whether Generated/Files, if the app's code asks for it, has what static/ holds now: `rocx dev` builds
+	## again when a file there came or went.
+	files_listed! : Str => Bool
+	files_listed! = |dir| {
+		out = Fs.join([dir, Build.generated, "Files.roc"])
+		!Fs.exists!(out) or Fs.read_or_empty!(out) == Hashed.module_text(Build.static_files!(dir), [], Transpile.marker)
+	}
+
+	## The files of static/ that the app's code takes from Generated/Files.
+	taken_files : List(Str), List(Str) -> List(Str)
+	taken_files = |statics, codes| if (Build.names_files(codes)) statics.keep_if(|path| codes.any(|code| Hashed.takes_field(code, Hashed.field(path)))) else []
+
+	## The files of static/ (`statics`) the app may name, and those they name, read: a file nothing
+	## mentions isn't.
+	hashed! : Str, List(Str), List(Str), List(Build.Unit) => List(Hashed.Read)
+	hashed! = |dir, statics, codes, units| {
+		if statics.is_empty() {
+			return []
+		}
+		mentioned = units.join_map(
+			|unit|
+				match unit.read {
+					Read(text) => Hashed.mentioned(statics, text)
+					Taken => []
+				},
+		)
+		var $paths = Text.unique(mentioned.concat(Build.taken_files(statics, codes)))
+		var $read = []
+		var $i = 0
+		while $i < $paths.len() {
+			path = $paths.get($i) ?? ""
+			$i = $i + 1
+			match File.read_bytes!(Fs.join([dir, "static", path])) {
+				Ok(bytes) => {
+					refs = Hashed.known_refs(statics, path, Hashed.refs(path, bytes).refs)
+					$read = $read.append({ path, digest: Hashed.digest(bytes), refs })
+					for ref in refs {
+						if !$paths.contains(ref.path) {
+							$paths = $paths.append(ref.path)
+						}
+					}
+				}
+				Err(CantRead(_)) => {}
+			}
+		}
+		$read
+	}
+
+	## Of the files read (`read`, `names` their hashed names), those the code rocx wrote names, the ones
+	## Generated/Files is asked for, and those they name: the ones to copy.
+	named_files : List(Hashed.Read), List({ key : Str, value : Str }), List(Str), List(Str), Build.Lowered -> List(Build.HashedFile)
+	named_files = |read, names, statics, codes, made| {
+		written = made.codes.concat(made.styles.concat(made.tree_styles.map(|each| each.style)).map(|style| style.css))
+		by_code = names.keep_if(
+			|each| {
+				name = Address.encoded(Fs.basename(each.value))
+				written.any(|code| code.contains(name))
+			},
+		).map(|each| each.key)
+		reached = Hashed.reached(read, by_code.concat(Build.taken_files(statics, codes)))
+		read.keep_if(|file| reached.contains(file.path)).keep_oks(
+			|file| {
+				found = names.find_first(|each| each.key == file.path)?
+				Ok({ path: file.path, name: found.value, refs: file.refs })
+			},
+		)
+	}
+
+	## A warning at each `import(…)` of a script among `files` whose address only running it can say:
+	## it asks for the file as it is, which nobody keeps, where the rest of the script's have their hash.
+	computed_imports! : Str, List(Build.HashedFile) => List(Problem)
+	computed_imports! = |dir, files| {
+		var $problems = []
+		for file in files {
+			path = Fs.join([dir, "static", file.path])
+			bytes = File.read_bytes!(path) ?? []
+			for at in Hashed.refs(file.path, bytes).computed {
+				$problems = $problems.append(Problem.warning(Path(path), Spot({ line: Text.line_of(bytes, at), column: Text.column(bytes, at) }), "import(…) of an address the script works out: rocx can't give it the file's hash, so the browser loads the file by its plain name, asked for again each time, and as another module than the one an import of its name in quotes loads. Write the name in quotes: import(\"./chart.js\")"))
+			}
+		}
+		$problems
+	}
+
+	## The hashed copies written into the browser's copy at `target`, each beside where its file is
+	## served: what a stylesheet or a script names by its own hashed name, the rest as it is.
+	write_files! : Str, Str, List(Build.HashedFile) => Try({}, [Failed(Str)])
+	write_files! = |dir, target, files| {
+		names = files.map(|file| { key: file.path, value: file.name })
+		for file in files {
+			from = Fs.join([dir, "static", file.path])
+			to = Fs.join([target, "static", file.name])
+			Fs.make_dirs!(Fs.dirname(to))
+			if file.refs.is_empty() {
+				match File.copy!(from, to) {
+					Ok({}) => {}
+					Err(CantCopy(why)) => return Err(Failed(why))
+				}
+			} else {
+				bytes =
+					match File.read_bytes!(from) {
+						Ok(found) => found
+						Err(CantRead(why)) => return Err(Failed(why))
+					}
+				match File.write_bytes!(to, Hashed.rewritten(bytes, file.path, file.refs, names)) {
+					Ok({}) => {}
+					Err(CantWrite(why)) => return Err(Failed(why))
+				}
+			}
+		}
+		Ok({})
+	}
+
+	## The app's stylesheets in the order its root layout links them (`linked`), for a phone, which may
+	## have no document to read it in: a line each, its address, a tab and its `media`. Those a phone's
+	## build has: the components' (`own`; first, where the layout doesn't say), the hashed ones
+	## (`files`), then the mounted trees'.
+	sheet_order : List(Transpile.Sheet), List(Str), List(Str), List(Str) -> List(Str)
+	sheet_order = |linked, own, trees, files| {
+		own_lines = own.map(|name| "/rocx/${name}\t")
+		says = linked.any(|each| each == Own)
+		in_layout = linked.join_map(
+			|each|
+				match each {
+					Own => own_lines
+					Linked({ href, media }) => if (files.any(|name| "/${Address.encoded(name)}" == href)) ["${href}\t${media}"] else []
+				},
+		)
+		Text.unique((if (says) [] else own_lines).concat(in_layout).concat(trees.map(|name| "/rocx/${name}\t")))
 	}
 
 	## Empties `dir` but for the wasm built from the copy (`static/rocx/*.wasm`, by its path inside it),
@@ -1784,8 +2008,8 @@ Build := [].{
 	## didn't write, its content's Markdown, the packages and the platform its headers name, and the
 	## web platform with the runtime. The server writes it on each page's bootstrap (`data-build`),
 	## and a browser running another build's wasm loads a page it fetched instead of rendering it.
-	build_id! : Str, Str => Str
-	build_id! = |dir, rocx| {
+	build_id! : Str, Str, List(Str) => Str
+	build_id! = |dir, rocx, files| {
 		skip = |path| {
 			last = Fs.basename(path)
 			last == "build" or last == "dist" or last == Build.generated or last == "targets"
@@ -1832,6 +2056,11 @@ Build := [].{
 			for byte in bytes {
 				$hash = $hash.bitwise_xor(byte.to_u32()).times_wrap(prime)
 			}
+		}
+		# The app's files by their hashed names (D-281), which are in its code: another stylesheet is another
+		# wasm, with other chunks.
+		for byte in Str.join_with(files, "\n").to_utf8() {
+			$hash = $hash.bitwise_xor(byte.to_u32()).times_wrap(prime)
 		}
 		Text.pad_start(Text.in_base($hash.to_u64(), 16), 8, "0")
 	}
@@ -1890,7 +2119,7 @@ expect Build.openapi_link(["/openapi.json"]) == "/openapi.json" and Build.openap
 # Lowering, in the files' order: a module and the browser's copy for each file that transpiles, a
 # problem for one whose .roc rocx didn't write and for one the transpiler refuses, at its place.
 expect {
-	how = { cwd: "/app", dir: "/app", pkgs: [], contexts: [], views: [], client: Bool.True, dev: Bool.False, release: Bool.False }
+	how = { cwd: "/app", dir: "/app", pkgs: [], contexts: [], views: [], client: Bool.True, dev: Bool.False, release: Bool.False, files: [] }
 	units = [
 		{ path: "/app/Card.rocx", out: "/app/Card.roc", kind: Own, read: Read("x = 1\n") },
 		{ path: "/app/Taken.rocx", out: "/app/Taken.roc", kind: Own, read: Taken },
@@ -1905,7 +2134,7 @@ expect {
 # A route file's module goes under Generated/, the browser's copy beside it (as .rocx); a package's
 # component is copied under Generated/<package>/, the server's alone, pointed at the package's file.
 expect {
-	how = { cwd: "/app", dir: "/app", pkgs: [], contexts: [], views: [], client: Bool.True, dev: Bool.False, release: Bool.False }
+	how = { cwd: "/app", dir: "/app", pkgs: [], contexts: [], views: [], client: Bool.True, dev: Bool.False, release: Bool.False, files: [] }
 	page = { path: "/app/routes/+page.rocx", entry: { file: "+page.rocx", kind: Page, parts: [], dirs: [], module_name: "Route_RootPage", name: "root" }, out: "/app/Generated/Route_RootPage.roc", module_path: "Generated/Route_RootPage", tree: None }
 	units = [
 		{ path: page.path, out: page.out, kind: Route(page), read: Read("import pf.Html\n\nview! = |_| <main><p>Hi</p></main>\n") },
@@ -1949,7 +2178,7 @@ expect {
 		Ok(table) => {
 			sources = [{ file: "+page.rocx", defs: Routes.definitions("view! = |_| Html.text(\"Hi\")\n") }]
 			found = { sources, contract: [], cycles: [], jobs: { jobs: [], problems: [] }, actors: { actors: [], problems: [] }, tests: { tests: [], problems: [] }, jobs_package: "", retired: [], openapi: None, openapi_package: "" }
-			made = Build.route_modules({ dir: "/app", table, trees: [], found, placed: None, lowered: Build.nothing_lowered, inputs: { build: "0", migrations: [], tags: [] }, client: Bool.True, dev: Bool.False, render: "" })
+			made = Build.route_modules({ dir: "/app", table, trees: [], found, placed: None, lowered: Build.nothing_lowered, inputs: { build: "0", migrations: [], tags: [] }, files: [], client: Bool.True, dev: Bool.False, render: "" })
 			made.modules.map(|each| each.what) == ["Generated/Routes", "Generated/Paths", "Generated/Styles", "Generated/Root", "Generated/App"]
 				and made.modules.map(|each| each.out).first() == Ok("/app/Generated/Routes.roc")
 				and made.main
@@ -1974,3 +2203,11 @@ expect {
 	made("markdown") == [("/app/Generated/Content/Posts.roc", "")]
 		and made("") == [("/app/content/posts", "its frontmatter has a type, and the app's header names no markdown package: add markdown: \"…/packages/markdown/main.roc\" to it")]
 }
+
+# The root layout's order, the components' styles where it puts them; one linked by an address nothing hashed
+# (another site's) is the page's to fetch.
+expect Build.sheet_order([Linked({ href: "/theme-00.css", media: "" }), Own, Linked({ href: "/print-11.css", media: "print" }), Linked({ href: "https://example.com/x.css", media: "" })], ["styles-aa.css"], ["styles-bb.css"], ["theme-00.css", "print-11.css"]) == ["/theme-00.css\t", "/rocx/styles-aa.css\t", "/print-11.css\tprint", "/rocx/styles-bb.css\t"]
+expect Build.sheet_order([], ["styles-aa.css"], [], []) == ["/rocx/styles-aa.css\t"]
+expect Build.names_files(["import pf.Html\nimport ../Generated/Files\n"]) and Build.names_files(["import Generated/Files exposing [x]"])
+# A sample in a string, and another module.
+expect !Build.names_files(["<Code source={\"import ../Generated/Files\"} />", "import Generated/FilesOf"])

@@ -34,6 +34,7 @@ meta = {
 		{ id: "whitespace", label: "Whitespace" },
 		{ id: "raw", label: "Comments, entities, script and style" },
 		{ id: "styles", label: "Scoped styles" },
+		{ id: "static-files", label: "Static files" },
 		{ id: "stories", label: "Stories" },
 		{ id: "variants", label: "Variants" },
 		{ id: "where", label: "Where < starts markup" },
@@ -375,6 +376,27 @@ view! = |_|
 				<code>{"<link>"}</code> to <code>/rocx/styles-<var>hash</var>.css</code>, named by its content, so the
 				browser keeps it for every page and any change gives it a new name. A build with no browser copy has
 				nowhere to put the file, so there the stylesheet stays inline, in a <code>{"<style>"}</code>.
+			</p>
+
+			<Heading id="static-files">Static files</Heading>
+			<p>
+				A file in the app's <code>static/</code> is served at its name, and that is what you write:
+				<code>{"<link rel=\"stylesheet\" href=\"/theme.css\" />"}</code>, <code>{"<script src=\"/menu.js\">"}</code>,
+				<code>{"<img src=\"/logo.svg\" />"}</code>. <code>rocx build</code> writes the file's hash into the
+				address (<code>/theme-<var>hash</var>.css</code>), so browsers and CDNs keep it for good, and a deploy
+				that changes the file changes its name. What a stylesheet names (<code>url()</code>,
+				<code>@import</code>) and what a script imports get theirs the same way. Under
+				<code>rocx dev</code> the names are plain.
+			</p>
+			<p>
+				rocx reads the addresses written in the markup. One that Roc works out, or that a component takes as
+				a prop, comes from <code>Generated/Files</code>, which has a definition for each file, so a file that
+				isn't there doesn't compile:
+			</p>
+			<Code title="Logo.rocx" source={"import ../Generated/Files\n\nLogo := [].{\n\tview! : { dark : () => Bool } => Html\n\tview! = |{ dark! }|\n\t\t<img src={if (dark!()) Files.logo_dark_svg else Files.logo_svg} alt=\"Acme\" />\n}"} />
+			<p>
+				Any other address of a file (a link to it, a string in a script) keeps the plain name, and the
+				browser asks each time whether the file changed.
 			</p>
 
 			<Heading id="stories">Stories</Heading>

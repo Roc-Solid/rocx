@@ -410,7 +410,7 @@ without one prints a new key to keep.
                                time it was built), its version, each file's hash and size; signed (Ed25519)
 <address>/<host>/css.txt       the CSS properties a phone read when that host's first update was made
 <address>/android/latest.txt   the newest update of any host, the same signed text
-<address>/files/<sha256>       app.wasm and each stylesheet's table, gzipped, named by what they hold
+<address>/files/<sha256>       app.wasm and each stylesheet's table, and their order, gzipped, named by what they hold
 ```
 
 - **The host** is `android-` and a hash of web/platform's header and `Host.roc`, `engine/src/hosted.rs`, what
@@ -545,7 +545,7 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   its endpoints (the routing page says so for every target). A page whose component reads a value
   in its body, outside its markup, can't be drawn before its answer is in: its document is asked
   for and the page made from it, as before. The stylesheets are the
-  build's (D-156): rocx-native names its compiled tables at start. What only the server's render has
+  build's (D-156, D-281): rocx-native starts with its compiled tables, in the root layout's order. What only the server's render has
   comes from the page's document, asked for in the background: its `<NoHydration>` parts, and the
   first page's `<head>` stylesheets where the build gave the phone none (the dev client, the Mac
   runner). A form's post, a submission's redirect and the way back from a browser tab still fetch
@@ -1074,12 +1074,17 @@ spec's (`native/core/src/css.rs`: displays, headings, paragraphs, lists and thei
 `input` and `textarea` as Chromium draws them unstyled, `details`): those the page's document links
 in its `<head>` as the server rendered it (D-156: rocx's scoped `Generated/Styles` is a `<link>` to
 its file since D-040, which most layouts put in a `<NoHydration>`, empty in the phone's own
-document), then the `<style>`s and `<link>`s in the phone's document. **The app's stylesheet is
-compiled at build time** (D-156): `rocx build` makes its file into a table (native/core's `rocx-css`:
-the rules, selectors and declarations as `parse` makes them, in a binary layout of its own), which
-the APK carries in `assets/rocx/` and the shell hands the host at start; a `<link>` to that file is
-read from the table, with nothing fetched or parsed, and the first frame doesn't wait for it. Any
-other stylesheet (an app's own `<link>`s, the dev client's, a server's newer than the APK's) is
+document), then the `<style>`s and `<link>`s in the phone's document. **The app's stylesheets are
+compiled at build time** (D-156, D-281): the one its components' `<style>`s make, and each of its
+`static/` that its markup links (`/theme.css`). `rocx build` makes each file into a table (native/core's
+`rocx-css`: the rules, selectors and declarations as `parse` makes them, in a binary layout of its own),
+which the APK and its updates carry in `assets/rocx/` and the shell hands the host at start; a `<link>` to
+that file is read from the table, with nothing fetched or parsed, and the first frame doesn't wait for
+it. The file's name has its content's hash in it, so an installed app never mixes its own build with
+another's CSS. Tables and fetched sheets apply in the order the document links them; before the phone has
+a document, in the order of the root layout, which the build writes beside the tables (`sheets.txt`: a
+line each, an address, a tab and its `media`). Any other stylesheet (one whose address isn't written in
+the markup, another site's, the dev client's, a server's newer than the APK's) is
 asked of the server as a browser asks for it, its first frame waiting, and parsed once for its
 text. `@media` is kept with its rules and answered for the screen at hand, so a rotation, the dark
 scheme or the phone's "remove animations" parse nothing again. What a phone ignores of the

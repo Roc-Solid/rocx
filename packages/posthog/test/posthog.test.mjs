@@ -260,7 +260,7 @@ eachEngine("in a browser", (engine) => {
 			assert.equal(error.properties.source, "browser");
 			assert.equal(error.properties.$exception_list[0].type, "TypeError");
 			assert.equal(error.properties.place, "/");
-			assert.match(error.properties.stack, /broken\.js/);
+			assert.match(error.properties.stack, /broken-[0-9a-f]{16}\.js/);
 			const rejected = (await arrived(fake, "price 12.50 is out of range", rejectedBefore + 1)).at(-1);
 			assert.equal(rejected.properties.$exception_list[0].type, "RangeError");
 			assert.equal(rejected.properties.$exception_fingerprint, "browser | RangeError | price <n>.<n> is out of range");

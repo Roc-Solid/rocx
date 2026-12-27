@@ -64,7 +64,10 @@ view! = |_|
 					under <code>/rocx/</code> whose name ends in a dash and 16 hex digits
 					(<code>styles-0123456789abcdef.css</code>, as rocx build names the stylesheet, the engine's wasm and each
 					chunk of the app's) is cached for a
-					year (<code>cache-control: public, max-age=31536000, immutable</code>). Any other file is asked
+					year (<code>cache-control: public, max-age=31536000, immutable</code>), and so is a file of your
+					<code>static/</code> by the name with its hash that <code>rocx build</code> writes into your
+					markup (<a href={"${Paths.syntax}#static-files"}>Static files</a>). A page from before a deploy asks for the old
+					name and gets today's file, kept by nobody (<code>no-store</code>). Any other file is asked
 					for again before each use, by a browser and by a CDN (<code>cache-control: no-cache</code>), and
 					answered <code>304 Not Modified</code> with no body while their copy is still the file (its
 					<code>ETag</code>). An error or a passing redirect that says nothing of it is kept by nobody

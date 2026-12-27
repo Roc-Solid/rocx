@@ -89,7 +89,10 @@ test("rocx build --static: every page as a file under the base, what a link or a
 	const engines = files(copy).filter((file) => /^rocx\/engine-[0-9a-f]{16}\.wasm$/.test(file));
 	assert.equal(engines.length, 1, "one engine");
 	assert.ok(readFileSync(join(copy, "index.html"), "utf8").includes(`<link data-rocx="preload" rel="preload" href="/base/${engines[0]}" as="fetch"`), "asked for by the page's <head>, with no version: its name is one");
-	assert.deepEqual(files(copy).filter((file) => !copies.includes(file) && !chunks.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", ...engines, "rocx/pages.txt", "rocx/start.js", "tags/roc/index.html"]);
+	// The about page's photo, by its content's hash, which its markup writes the address of (D-281).
+	const [photo] = files(copy).filter((file) => /^harbour-[0-9a-f]{16}\.jpg$/.test(file));
+	assert.ok(photo, files(copy).join(" "));
+	assert.deepEqual(files(copy).filter((file) => !copies.includes(file) && !chunks.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", photo, "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", ...engines, "rocx/files.txt", "rocx/pages.txt", "rocx/start.js", "tags/roc/index.html"]);
 	const manifest = readFileSync(join(copy, "rocx/pages.txt"), "utf8").split("\n").slice(0, -1);
 	for (const page of ["index.html", "about/index.html", "blog/first-post/index.html", "tags/roc/index.html"]) {
 		const tag = /<script type="module" data-rocx[^>]* data-page="(\d+)" data-chunks="([^"]*)"(?: data-parts="([^"]*)")? src="\/base\/rocx\/start\.js/.exec(readFileSync(join(copy, page), "utf8"));
@@ -114,7 +117,7 @@ test("rocx build --static: every page as a file under the base, what a link or a
 	// The about page's photo (enhanced:src, D-125): its copies, made as the page rendered, under the base.
 	assert.deepEqual(copies.map((file) => Number(/-(\d+)\.webp$/.exec(file)[1])).sort((a, b) => a - b), [160, 320, 640, 960, 1000]);
 	const about = readFileSync(join(copy, "about/index.html"), "utf8");
-	assert.match(about, /<img src="\/base\/harbour\.jpg" alt="A harbour" loading="lazy" decoding="async" srcset="\/base\/rocx\/images\/[0-9a-f]{16}-160\.webp 160w, \/base\/rocx\/images\/[0-9a-f]{16}-320\.webp 320w, [^"]*" sizes="100vw" width="1000" height="600">/);
+	assert.match(about, /<img src="\/base\/harbour-[0-9a-f]{16}\.jpg" alt="A harbour" loading="lazy" decoding="async" srcset="\/base\/rocx\/images\/[0-9a-f]{16}-160\.webp 160w, \/base\/rocx\/images\/[0-9a-f]{16}-320\.webp 320w, [^"]*" sizes="100vw" width="1000" height="600">/);
 	assert.equal(readFileSync(join(copy, "api/hello"), "utf8"), '"hello"', "the endpoint's answer, as it is");
 	assert.match(readFileSync(join(copy, "tags/roc/index.html"), "utf8"), /<h1>Tag roc<\/h1>/);
 	assert.match(readFileSync(join(copy, "404.html"), "utf8"), /404/);
