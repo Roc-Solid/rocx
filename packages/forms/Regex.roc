@@ -56,11 +56,11 @@ Regex := { source : Str, program : List(Inst) }.{
 	## Whether the whole of `text` matches, as a browser's `pattern` attribute checks a field:
 	## `Regex.must("\\d+").matches("12")`, but not `"12a"`.
 	matches : Regex, Str -> Bool
-	matches = |regex, text| pike(regex.program, decode(text).points, Whole).is_ok()
+	matches = |regex, text| pike(regex.program, decode(text).points, 0, Whole).is_ok()
 
 	## Whether it matches anywhere in `text`, as JavaScript's `test`: `Regex.must("\\d").found_in("a1")`.
 	found_in : Regex, Str -> Bool
-	found_in = |regex, text| pike(regex.program, decode(text).points, Anywhere).is_ok()
+	found_in = |regex, text| pike(regex.program, decode(text).points, 0, Anywhere).is_ok()
 
 	## Where it first matches in `text`, as JavaScript's `exec` finds it (the leftmost match; of
 	## those, the one the pattern prefers: `a+` as long as it goes, `a+?` as short): its start and
@@ -68,7 +68,7 @@ Regex := { source : Str, program : List(Inst) }.{
 	find : Regex, Str -> Try({ start : U64, end : U64, text : Str }, [NotFound])
 	find = |regex, text| {
 		decoded = decode(text)
-		match pike(regex.program, decoded.points, Anywhere) {
+		match pike(regex.program, decoded.points, 0, Anywhere) {
 			Ok(span) => {
 				start = decoded.starts.get(span.start) ?? text.count_utf8_bytes()
 				end = decoded.starts.get(span.end) ?? text.count_utf8_bytes()
@@ -79,7 +79,8 @@ Regex := { source : Str, program : List(Inst) }.{
 		}
 	}
 
-	## Each match in `text`, left to right, none overlapping: the text of each.
+	## Each match in `text`, left to right, none overlapping, as JavaScript's `match` with the `g` flag
+	## finds them: the text of each. `^` is the start of `text`, not of what is left after a match.
 	find_all : Regex, Str -> List(Str)
 	find_all = |regex, text| {
 		decoded = decode(text)
@@ -89,14 +90,13 @@ Regex := { source : Str, program : List(Inst) }.{
 		var $from = 0
 		var $going = Bool.True
 		while $going {
-			rest = decoded.points.drop_first($from)
-			match pike(regex.program, rest, Anywhere) {
+			match pike(regex.program, decoded.points, $from, Anywhere) {
 				Ok(span) => {
-					start = decoded.starts.get($from + span.start) ?? size
-					end = decoded.starts.get($from + span.end) ?? size
+					start = decoded.starts.get(span.start) ?? size
+					end = decoded.starts.get(span.end) ?? size
 					$found = $found.append(Str.from_utf8_lossy(bytes.sublist({ start, len: end - start })))
 					# An empty match moves on a character, so the search ends.
-					$from = $from + (if (span.end == span.start) span.end + 1 else span.end)
+					$from = if (span.end == span.start) span.end + 1 else span.end
 					$going = $from <= decoded.points.len()
 				}
 				Err(NotFound) => {
@@ -621,14 +621,15 @@ Threads : { list : List(Thread), seen : List(U64) }
 
 ## The VM: each thread one step through the program per character, all at once, none twice at
 ## the same step. `Whole` matches the whole text; `Anywhere` finds the leftmost match, the one a
-## backtracking engine would find, by cutting the threads it prefers less once one matches.
-pike : List(Inst), List(U32), [Whole, Anywhere] -> Try({ start : U64, end : U64 }, [NotFound])
-pike = |program, points, mode| {
+## backtracking engine would find, by cutting the threads it prefers less once one matches. It
+## starts at `from`, the characters before it still there for `^` and `\b` to see.
+pike : List(Inst), List(U32), U64, [Whole, Anywhere] -> Try({ start : U64, end : U64 }, [NotFound])
+pike = |program, points, from, mode| {
 	n = points.len()
 	var $gen = 1
-	var $threads = add({ list: [], seen: List.repeat(0, program.len()) }, program, points, 0, 0, 0, $gen)
+	var $threads = add({ list: [], seen: List.repeat(0, program.len()) }, program, points, 0, from, from, $gen)
 	var $found = Err(NotFound)
-	var $pos = 0
+	var $pos = from
 	var $going = Bool.True
 	while $going {
 		$gen = $gen + 1
@@ -670,11 +671,11 @@ pike = |program, points, mode| {
 			$going = Bool.False
 		} else {
 			$pos = $pos + 1
-			# Not found yet: a match may start here too, preferred least.
+			# Not found yet: a match may start here too, preferred least, or, where its first
+			# assertion doesn't hold here (`\b`, `$`), further on.
 			if mode == Anywhere and $found.is_err() {
 				$next = add($next, program, points, 0, $pos, $pos, $gen)
-			}
-			if $next.list.is_empty() {
+			} else if $next.list.is_empty() {
 				$going = Bool.False
 			}
 		}
@@ -898,12 +899,24 @@ expect ok("ab|a").find("ab") == Ok({ start: 0, end: 2, text: "ab" })
 expect ok("a*").find("baa") == Ok({ start: 0, end: 0, text: "" })
 expect ok("é+").find("café é") == Ok({ start: 3, end: 5, text: "é" })
 expect ok("x").find("abc") == Err(NotFound)
+# An assertion that holds further on than where the search begins.
+expect ok("\\bcat\\b").found_in("hi, cat")
+expect !ok("\\bcat\\b").found_in("hi, cats")
+expect ok("\\b\\d+$").find("no.  42") == Ok({ start: 5, end: 7, text: "42" })
+expect ok("$").find("abc") == Ok({ start: 3, end: 3, text: "" })
 expect ok("<.+>").find("<a><b>") == Ok({ start: 0, end: 6, text: "<a><b>" })
 expect ok("<.+?>").find("<a><b>") == Ok({ start: 0, end: 3, text: "<a>" })
 expect ok("\\d+").find_all("1 22 333") == ["1", "22", "333"]
 expect ok("a*").find_all("ba") == ["", "a", ""]
 expect ok("[aeiou]").find_all("rhythm") == []
 expect ok("😀|é").find_all("é😀x") == ["é", "😀"]
+# After a match the search goes on in the same text: what came before still counts for `^` and `\b`.
+expect ok("^a").find_all("aaa") == ["a"]
+expect ok("^\\d+,?").find_all("1,2,3") == ["1,"]
+expect ok("\\b\\w").find_all("hello world") == ["h", "w"]
+expect ok("\\Bb").find_all("abb b") == ["b", "b"]
+expect ok("^").find_all("ab") == [""]
+expect ok("a$").find_all("aaa") == ["a"]
 
 # Errors, and where.
 expect bad("(ab") == "at 1: a ( with no ) after it"
