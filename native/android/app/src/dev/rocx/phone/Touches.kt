@@ -65,9 +65,12 @@ object Touches {
                 if (pressing != 0L) activity.window.decorView.postDelayed(press, android.view.ViewConfiguration.getTapTimeout().toLong())
                 if (found != null) forwarding = outside(found, x, y)
                 // A finger down off the focused field blurs it and the keyboard goes, as in a phone's
-                // browser (a tap on another field moves the focus there instead).
+                // browser (a tap on another field moves the focus there instead). A view an app's half
+                // put in a box of the page may have a field of its own (a web view): a finger on that
+                // box is the view's to answer.
                 val focused = activity.currentFocus
-                if (focused is android.widget.EditText && found !is android.widget.EditText && found !== focused) {
+                val typing = focused is android.widget.EditText || (focused?.onCheckIsTextEditor() == true && focused.parent !== found)
+                if (focused != null && typing && found !is android.widget.EditText) {
                     // The window itself takes the focus (a cleared field would hand it to the page's first field).
                     val root = activity.window.decorView as ViewGroup
                     root.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS

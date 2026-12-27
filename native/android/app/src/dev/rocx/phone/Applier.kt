@@ -100,8 +100,10 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
         }
         if (stickies.isNotEmpty()) screen.post { stick() }
         // The field the keyboard was up for is gone (a navigation made the page anew): the keyboard
-        // goes with it, as a browser's does when the focused field is removed (D-141).
-        if (activity.currentFocus !is EditText && screen.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true) {
+        // goes with it, as a browser's does when the focused field is removed (D-141). What has the
+        // focus says itself whether it takes text: a page's field, and a view an app's half put on
+        // the page, such as a web view while a field of its page has the focus.
+        if (activity.currentFocus?.onCheckIsTextEditor() != true && screen.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true) {
             val keyboard = activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             keyboard?.hideSoftInputFromWindow(screen.windowToken, 0)
         }

@@ -883,7 +883,10 @@ object Confirm : PageHalf() {
   off only by a box that clips), and a gesture on a view hanging out of its box (a menu's items
   below its summary, which Android never handed a touch) goes to the deepest box that doesn't hold
   the point, in its own coordinates. A finger down off the focused field blurs it and the keyboard
-  goes, as in a phone's browser; the keyboard goes when its field does (a navigation).
+  goes, as in a phone's browser; the keyboard goes when its field does (a navigation). A view that a
+  half puts in a box of the page and that takes text (a web view, while a field of its page has the
+  focus: Android's `onCheckIsTextEditor`) counts as a field too: the keyboard stays up for it, and a
+  finger down off its box blurs it.
 - Tried with a large app's halves (in its repo): its zone cookie (days and times in the phone's zone,
   as Chromium's in the same zone), its header menus (closed by a tap outside, back and a choice; their
   links followed), `data-confirm` on a form and on a submit button (Cancel sends nothing), and its
