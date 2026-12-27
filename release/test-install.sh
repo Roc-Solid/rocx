@@ -12,7 +12,8 @@
 # a server against the installed platform (an app outside the install, reaching it through a .rocx
 # link), which answers; on a Mac it also builds that server for the Linux targets the archive
 # carries. A newcomer's first app: rocx new, rocx check, check --sql and test, a release build
-# that starts under --dev and is signed in to through /auth/dev, /account showing who. Then:
+# that starts under --dev and is signed in to through /auth/dev, /account showing who; and an
+# Android app of it (D-277): an update over the air, and an APK where the Android SDK and Java are. Then:
 # installing again
 # changes nothing, --no-modify-path writes no start-up file, --no-current leaves current, a corrupt
 # download installs nothing, and a version that isn't there fails.
@@ -262,6 +263,28 @@ if newcomer "$apps" new shop --db sqlite && [ -f "$apps/shop/.rocx-version" ] &&
 	else
 		sed 's/^/  | /' "$tmp/newcomer.log" >&2
 		fail "rocx build ."
+	fi
+	# On Android, with nothing of a clone's (D-277). An update over the air needs none of Android's tools:
+	# it is the app's Roc built on the install's phone platform, its stylesheet compiled by its rocx-css, and
+	# both signed by its rocx-update, with the key the first try gives.
+	newcomer "$shop" build . --android --update || true
+	key=$(sed -n 's/^ROCX_UPDATES_KEY=//p' "$tmp/newcomer.log")
+	echo "ROCX_UPDATES_KEY=$key" >> "$shop/.env"
+	if [ -n "$key" ] && newcomer "$shop" build . --android --update && [ -n "$(ls -d "$shop"/static/updates/android-* 2>/dev/null)" ]; then
+		pass "rocx build . --android --update: $(ls "$shop/static/updates" | tr '\n' ' ')"
+	else
+		sed 's/^/  | /' "$tmp/newcomer.log" >&2
+		fail "rocx build . --android --update"
+	fi
+	if [ -d "${ANDROID_HOME:-/none}/platforms/android-36" ] && [ -d "$ANDROID_HOME/build-tools" ] && [ -x "${JAVA_HOME:-/none}/bin/java" ]; then
+		if newcomer "$shop" build . --android --no-server --updates "" && unzip -l "$shop/shop.apk" > "$tmp/apk.log" && grep -q "assets/rocx/app.wasm" "$tmp/apk.log" && grep -q "lib/arm64-v8a/librocx.so" "$tmp/apk.log"; then
+			pass "rocx build . --android: shop.apk"
+		else
+			sed 's/^/  | /' "$tmp/newcomer.log" >&2
+			fail "rocx build . --android"
+		fi
+	else
+		echo "skipped: rocx build . --android (no ANDROID_HOME with platform 36, or no JAVA_HOME)"
 	fi
 else
 	sed 's/^/  | /' "$tmp/newcomer.log" >&2

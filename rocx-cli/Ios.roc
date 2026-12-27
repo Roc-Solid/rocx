@@ -62,7 +62,7 @@ Ios := [].{
 	## The bundle built at `out` for the app in `asked.dir`, with work files in `work`.
 	bundle! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, styled : Bool } => Try({}, [Failed(Str)])
 	bundle! = |asked, given| {
-		native = Native.dir!(given.rocx)?
+		native = Native.sources!(given.rocx)?
 		sdk = match Cmd.new("xcrun").args(["--sdk", "iphonesimulator", "--show-sdk-path"]).output!() {
 			Ok(ran) if ran.code == 0 => Text.trim(ran.stdout)
 			_ => return Err(Failed("no iOS simulator SDK: rocx build --ios needs a Mac with Xcode (the Command Line Tools alone don't have it), chosen by xcode-select"))

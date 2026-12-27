@@ -572,9 +572,8 @@ and what is parked, with why.
   Apple's rule 2.5.2 on code that changes what an app does is to be read again first.
 - **Try `rocx build --ios` and `rocx run` of a bundle with Xcode (D-265):** checked with stand-ins
   alone, on a machine without it. Android's were tried on an emulator, not yet on a phone on USB.
-- **`rocx build --android` and `--ios` need a clone (D-265):** an installed version has no `native/`.
-  A release would carry the hosts prebuilt (`librocx.so`, `native/module`'s object, the shell's dexes, `rocx-css`; iOS's
-  shell as a library cargo needn't link).
+- **`rocx build --ios` needs a clone (D-265):** an installed version has Android's half built (D-277), not
+  iOS's. A release would carry its shell as a library cargo needn't link.
 - **iOS (D-158, an experiment like Android's):** the shell (`native/ios`, Rust and objc2) runs on the
   simulator, with taps through its own hit test, not real touches yet (HTTPS since D-165). Not
   built: a device build (signing; the app's Roc needs no iOS target of the fork since D-267), `rocx dev --ios`, video, the file picker,

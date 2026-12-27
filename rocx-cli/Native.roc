@@ -1,7 +1,8 @@
 ## What the phones' builds share (Android.roc, Ios.roc; D-265): the app's Roc as a WebAssembly module (D-267), Rust for a
 ## phone's target, the stylesheet compiled for the phone (D-156), the certificate authorities an app
 ## trusts (`--trust`, D-165), and text put in a manifest. They build with `native/` (rocx-native and
-## its shells), which a clone of the repository has and an installed version doesn't yet.
+## its shells): its sources in a clone of the repository, and in an installed version what its release
+## built of them (D-277, `release/pack.sh`), so an app's build needs neither Rust nor the NDK there.
 import pf.Cmd
 import pf.Env
 import pf.File
@@ -18,7 +19,69 @@ Native := [].{
 	dir! : Str => Try(Str, [Failed(Str)])
 	dir! = |rocx| {
 		dir = Fs.join([rocx, "native"])
-		if (File.is_dir!(dir)) Ok(dir) else Err(Failed("the phones' hosts (native/) are in a clone of rocx's repository, not in an installed version yet: build with a clone's bin/rocx, the app's .rocx linked to it"))
+		if (File.is_dir!(dir)) Ok(dir) else Err(Failed("the rocx in ${rocx} is without the phones' half (native/): one made before rocx had it, or a part of one. `rocx upgrade` gets a whole one"))
+	}
+
+	## `native/`'s sources, for what a release has no build of (iOS's shell).
+	sources! : Str => Try(Str, [Failed(Str)])
+	sources! = |rocx|
+		if Hosts.is_clone!(rocx) {
+			Native.dir!(rocx)
+		} else {
+			Err(Failed("iOS's shell is built from rocx's sources, which an installed version doesn't have: build with a clone of its repository, its bin/rocx and the app's .rocx linked to it"))
+		}
+
+	## The programs of the phones' half that run on this machine: an app's stylesheet compiled for a
+	## phone (D-156), its updates over the air (D-268), and an app mounted on this Mac (native/mac).
+	Program : [Css, Update, Runner]
+
+	program_name : Program -> Str
+	program_name = |program|
+		match program {
+			Css => "rocx-css"
+			Update => "rocx-update"
+			Runner => "rocx-native-mac"
+		}
+
+	## Its crate in `native/`.
+	program_crate : Program -> Str
+	program_crate = |program|
+		match program {
+			Css | Update => "rocx-native"
+			Runner => "rocx-native-mac"
+		}
+
+	## Its executable: built in a clone (cargo does nothing when nothing changed), an installed
+	## version's as its release has it.
+	program! : Str, Program => Try(Str, [Failed(Str)])
+	program! = |rocx, program| {
+		native = Native.dir!(rocx)?
+		name = Native.program_name(program)
+		if !Hosts.is_clone!(rocx) {
+			return Ok(Fs.join([native, "bin", name]))
+		}
+		_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", Native.program_crate(program), "--bin", name]).cwd(native), rocx, Bool.False), "cargo build (${name})")?
+		Ok(Fs.join([native, "target", "release", name]))
+	}
+
+	## What a release carries of them for `target`, into `<out>/bin/` (`rocx self-build --host
+	## phone-tools`): the Mac's runner on an Apple silicon Mac alone.
+	programs_for! : Str, Hosts.Target, Str => Try({}, [Failed(Str)])
+	programs_for! = |rocx, target, out| {
+		native = Native.sources!(rocx)?
+		programs = if (target == Arm64Mac) [Css, Update, Runner] else [Css, Update]
+		for program in programs {
+			name = Native.program_name(program)
+			# A Linux one is linked by Rust's own linker, whatever this machine is: the hosts are libraries,
+			# which Roc links, so nothing else here links one.
+			linker = if (Hosts.is_musl(target)) ["linker=\"rust-lld\""] else []
+			flags = "rustflags=[${Str.join_with(Native.no_home!(native).split_on("\u(1f)").map(|flag| "\"${flag}\""), ", ")}]"
+			settings = linker.append(flags).join_map(|setting| ["--config", "target.${Hosts.rust_target(target)}.${setting}"])
+			Hosts.cargo_host!(rocx, native, target, ["-p", Native.program_crate(program), "--bin", name].concat(settings))?
+			Fs.make_dirs!(Fs.join([out, "bin"]))
+			Native.copy!(Fs.join([native, "target", Hosts.rust_target(target), "release", name]), Fs.join([out, "bin", name]))?
+		}
+		Ok({})
 	}
 
 	# ---- The app ----
@@ -129,17 +192,16 @@ Native := [].{
 		if sheets.is_empty() {
 			return Ok(None)
 		}
-		native = Native.dir!(asked.rocx)?
 		ignored = Term.step!(
 			asked.styled,
 			"stylesheet",
 			|| {
-				_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", "rocx-native", "--bin", "rocx-css"]).cwd(native), asked.rocx, Bool.False), "cargo build (rocx-css)")?
+				css = Native.program!(asked.rocx, Css)?
 				into = Fs.join([asked.into, "rocx"])
 				Fs.make_dirs!(into)
 				var $said = []
 				for name in sheets {
-					said = Hosts.run!(Cmd.new(Fs.join([native, "target", "release", "rocx-css"])).args([Fs.join([from, name]), Fs.join([into, "${name}.rcss"])]), "rocx-css ${name}")?
+					said = Hosts.run!(Cmd.new(css).args([Fs.join([from, name]), Fs.join([into, "${name}.rcss"])]), "rocx-css ${name}")?
 					$said = $said.concat(Text.lines(said).keep_if(|line| !Text.is_blank(line)))
 				}
 				Ok($said)
@@ -149,17 +211,15 @@ Native := [].{
 	}
 
 	## What the installed apps an update is for ignore of its stylesheet, that a phone of this rocx reads (D-275):
-	## `kept` is what the first of them read, written when there is none. After `styles!`, which builds
-	## `rocx-css`.
+	## `kept` is what the first of them read, written when there is none.
 	newer_css! : { rocx : Str, client : Str, kept : Str } => Try(List(Str), [Failed(Str)])
 	newer_css! = |asked| {
-		native = Native.dir!(asked.rocx)?
 		from = Fs.join([asked.client, "static", "rocx"])
 		sheets = Fs.entries!(from).keep_if(|name| name.starts_with("styles-") and name.ends_with(".css")).map(|name| Fs.join([from, name]))
 		if sheets.is_empty() {
 			return Ok([])
 		}
-		said = Hosts.run!(Cmd.new(Fs.join([native, "target", "release", "rocx-css"])).args(["newer", asked.kept].concat(sheets)), "rocx-css newer")?
+		said = Hosts.run!(Cmd.new(Native.program!(asked.rocx, Css)?).args(["newer", asked.kept].concat(sheets)), "rocx-css newer")?
 		Ok(Text.lines(said).keep_if(|line| !Text.is_blank(line)))
 	}
 

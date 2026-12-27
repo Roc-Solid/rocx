@@ -47,9 +47,9 @@ rocx changes. Write the app's own notes outside that block.
   to that port is sent to `https://`, and an `ORIGIN` in the `.env` should say `https://` then.
   `--android` sends each build to the Android dev client too, on a phone or
   an emulator over adb (with `--lan`: a phone on the same Wi-Fi); an experiment, it needs the
-  Android SDK and NDK.
-- `rocx run`: the `.apk` or `.app` that `rocx build --android` or `--ios` made (an experiment, from
-  a clone of rocx), installed and opened on an emulator, a phone on USB or the booted simulator;
+  Android SDK and Java (Android Studio has both).
+- `rocx run`: the `.apk` or `.app` that `rocx build --android` or `--ios` made (an experiment; iOS's
+  from a clone of rocx), installed and opened on an emulator, a phone on USB or the booted simulator;
   `--path /login` for a page, `--device` when several run.
 - `rocx check`: rocx's own checks (among them, no `Html.source_text` in hand-written Roc), then the
   compiler on the server's program and the browser's; each problem is reported at its `.rocx`

@@ -69,6 +69,7 @@ esac
 
 # Each archive: the target bin/rocx is built for, the fork's compiler's name for it, and the server
 # platform's targets it carries (a Mac's carries the Linux ones too: it builds what it deploys).
+phone_tools() { case "$1" in macos_arm64) echo "rocx-css rocx-update rocx-native-mac" ;; *) echo "rocx-css rocx-update" ;; esac; }
 rocx_target() { case "$1" in macos_arm64) echo arm64mac ;; linux_arm64) echo arm64musl ;; linux_x86_64) echo x64musl ;; esac; }
 roc_os() { case "$1" in macos_arm64) echo macos_apple_silicon ;; *) echo "$1" ;; esac; }
 server_targets() { case "$1" in macos_arm64) echo "arm64mac arm64musl x64musl" ;; *) echo "arm64musl x64musl" ;; esac; }
@@ -121,6 +122,7 @@ for archive in "${archives[@]}"; do
 	need "$hosts/$(rocx_target "$archive")/rocx" "just release-hosts $(rocx_target "$archive")"
 	[ -n "$(compiler "$archive")" ] || fail "no fork compiler for $archive ($(roc_os "$archive")): just release-compilers, or just roc-fork-linux"
 	need "$(linker "$archive")" "just release-linkers $archive"
+	for tool in $(phone_tools "$archive"); do need "$hosts/$(rocx_target "$archive")/native/bin/$tool" "just release-hosts $(rocx_target "$archive")"; done
 	for target in $(server_targets "$archive"); do
 		need "$hosts/$target/server/libhost.a" "just release-hosts $target"
 		if [ "$target" != arm64mac ]; then
@@ -133,6 +135,8 @@ for archive in "${archives[@]}"; do
 done
 need "$hosts/wasm32/host.wasm" "just release-hosts wasm32"
 built_at "$hosts/wasm32"
+for file in platform/main.roc platform/targets/wasm32/host.wasm android/librocx.so android/parts/{shell,kotlin,verifier,google}/classes.dex; do need "$hosts/android/native/$file" "just release-hosts android"; done
+built_at "$hosts/android"
 if [ -f LICENSE ]; then license=LICENSE; else strict "no LICENSE at the repo's root: the release needs its text"; license=""; fi
 if [ -z "$(git ls-files templates/app)" ]; then
 	strict "no templates/app/ in git: the archives have no template for rocx new"
@@ -163,6 +167,12 @@ trap 'rm -rf "$tmp"' EXIT
 	echo web/README.md
 	# The decisions those READMEs and the packages' cite (D-nnn), as this version has them (D-187).
 	echo DECISIONS.md
+	# The phones' half (D-277), beside what is built of it: the manifest and what R8 keeps, which an
+	# APK is made with, and what Updates.roc's `host!` knows a phone's host by.
+	echo native/android/app/AndroidManifest.xml
+	echo native/android/app/rules.pro
+	echo native/android/app/src/dev/rocx/phone/Calls.kt
+	echo engine/src/hosted.rs
 } > "$tmp/files"
 
 echo "release/pack.sh: NOTICES" >&2
@@ -193,6 +203,10 @@ for archive in "${archives[@]}"; do
 	for name in $shared; do cp "web/platform/$name.roc" "$stage/server/platform/$name.roc"; done
 	mkdir -p "$stage/web/platform/targets/wasm32"
 	cp "$hosts/wasm32/host.wasm" "$stage/web/platform/targets/wasm32/host.wasm"
+	# What `rocx build --android` makes an app of with no clone (D-277).
+	cp -R "$hosts/android/native/." "$stage/native/"
+	mkdir -p "$stage/native/bin"
+	for tool in $(phone_tools "$archive"); do cp "$hosts/$(rocx_target "$archive")/native/bin/$tool" "$stage/native/bin/$tool"; done
 	for target in $(server_targets "$archive"); do
 		mkdir -p "$stage/server/platform/targets/$target"
 		find "$hosts/$target/server" -maxdepth 1 -type f -exec cp {} "$stage/server/platform/targets/$target/" \;
@@ -206,10 +220,10 @@ for archive in "${archives[@]}"; do
 	done
 	# What rocx looks for: no host sources (it would run cargo) and no rocx-cli/ (it would take the
 	# install for a clone); packages/dbcheck for check --sql.
-	for absent in server/host rocx-cli cli; do [ ! -e "$stage/$absent" ] || fail "$absent/ is in the archive"; done
+	for absent in server/host native/module rocx-cli cli; do [ ! -e "$stage/$absent" ] || fail "$absent/ is in the archive"; done
 	[ -f "$stage/packages/dbcheck/main.roc" ] || fail "no packages/dbcheck/main.roc in the archive"
 	chmod -R u+rwX,go+rX,go-w "$stage"
-	chmod 755 "$stage/bin/rocx" "$stage/bin/roc" "$stage/bin/zig"
+	chmod 755 "$stage/bin/rocx" "$stage/bin/roc" "$stage/bin/zig" "$stage"/native/bin/*
 	# No owner, no macOS metadata (extended attributes, ._ files): a Linux tar would warn of them.
 	if tar --version 2>/dev/null | grep -q 'GNU tar'; then
 		flags=(--owner=0 --group=0 --numeric-owner --sort=name)

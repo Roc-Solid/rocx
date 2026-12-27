@@ -6,10 +6,11 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
-import { buildHost, buildWebHost, roc, rocxBinary, root } from "./repo.mjs";
+import { dirname, join } from "node:path";
+import { makeRelease } from "./release.mjs";
+import { buildHost, buildWebHost, nativeTarget, roc, rocxBinary, root } from "./repo.mjs";
 import { stand } from "./phones/stand.mjs";
 
 const has = (command, flag) => spawnSync(command, [flag], { stdio: "ignore" }).error === undefined;
@@ -316,20 +317,17 @@ test("rocx run: what was built, installed and opened on the device there is", { 
 	}
 });
 
-test("rocx dev --android: the dev client built, installed and opened, with the app's Kotlin served beside the build", { skip, timeout: 15 * 60 * 1000 }, async () => {
-	// The hosts, with the real cargo: rocx dev finds them built.
-	buildHost();
-	buildWebHost();
+/** `rocx dev --android` of the app in `dir`, until the dev client is open: what `check` finds then. */
+async function devAndroid(program, dir, more, check) {
 	const port = await new Promise((resolve) => {
 		const probe = createServer().listen(0, "127.0.0.1", () => {
 			const { port } = probe.address();
 			probe.close(() => resolve(port));
 		});
 	});
-	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n}\n');
 	writeFileSync(s.env.PHONES_LOG, "");
-	const { DATABASE_URL: _postgres, ...env } = s.env;
-	const dev = spawn(rocx, ["dev", s.app, "--port", String(port), "--android"], { cwd: s.app, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+	const { DATABASE_URL: _postgres, ...env } = { ...s.env, ...more };
+	const dev = spawn(program, ["dev", dir, "--port", String(port), "--android"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 	let said = "";
 	dev.stdout.on("data", (chunk) => (said += chunk));
 	dev.stderr.on("data", (chunk) => (said += chunk));
@@ -340,11 +338,6 @@ test("rocx dev --android: the dev client built, installed and opened, with the a
 			assert.ok(Date.now() < deadline && dev.exitCode === null, said);
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
-		const client = s.unzip(s.at("rocx/native/android/build/dev-client/rocx-dev.apk"));
-		assert.deepEqual(Object.keys(client).sort(), ["AndroidManifest.xml", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/librocx.so"]);
-		assert.match(client["AndroidManifest.xml"], /rocx\.dev" android:value="true"/);
-		assert.match(client["AndroidManifest.xml"], /package="dev\.rocx\.devclient"[\s\S]*android:scheme="rocx-dev" android:host="connect"/);
-		assert.ok(s.tools().some((each) => each.name === "adb" && each.args[0] === "install"));
 		// The server starts beside the dev client: its first answer may come a moment later.
 		let latest;
 		while (!latest) {
@@ -353,11 +346,113 @@ test("rocx dev --android: the dev client built, installed and opened, with the a
 			if (!latest) await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 		assert.match(latest.file, /^app-\d+\.wasm$/);
-		assert.match(latest.halves, /^halves-\w+\.dex$/);
-		assert.equal(await (await fetch(`http://127.0.0.1:${port}/rocx/android/${latest.halves}`)).text(), "dex of devhalves.jar");
-		assert.match(readFileSync(join(s.app, "build/android/halves-gen/DevHalves.kt"), "utf8"), /^package dev\.rocx\.devhalves\n[\s\S]*listOf\(dev\.acme\.app\.Upload\)/);
+		await check({ port, latest, said });
 	} finally {
 		process.kill(-dev.pid, "SIGINT");
 		await ended;
 	}
+}
+
+test("rocx dev --android: the dev client built, installed and opened, with the app's Kotlin served beside the build", { skip, timeout: 15 * 60 * 1000 }, async () => {
+	// The hosts, with the real cargo: rocx dev finds them built.
+	buildHost();
+	buildWebHost();
+	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n}\n');
+	await devAndroid(rocx, s.app, {}, async ({ port, latest }) => {
+		const client = s.unzip(s.at("rocx/native/android/build/dev-client/rocx-dev.apk"));
+		assert.deepEqual(Object.keys(client).sort(), ["AndroidManifest.xml", "classes.dex", "classes2.dex", "classes3.dex", "lib/arm64-v8a/librocx.so"]);
+		assert.match(client["AndroidManifest.xml"], /rocx\.dev" android:value="true"/);
+		assert.match(client["AndroidManifest.xml"], /package="dev\.rocx\.devclient"[\s\S]*android:scheme="rocx-dev" android:host="connect"/);
+		assert.ok(s.tools().some((each) => each.name === "adb" && each.args[0] === "install"));
+		assert.match(latest.halves, /^halves-\w+\.dex$/);
+		assert.equal(await (await fetch(`http://127.0.0.1:${port}/rocx/android/${latest.halves}`)).text(), "dex of devhalves.jar");
+		assert.match(readFileSync(join(s.app, "build/android/halves-gen/DevHalves.kt"), "utf8"), /^package dev\.rocx\.devhalves\n[\s\S]*listOf\(dev\.acme\.app\.Upload\)/);
+	});
+});
+
+// An installed version (D-277) has the phones' half built: as release/hosts.sh asks rocx for it and
+// release/pack.sh lays it out. Nothing of a clone's is there to build it with.
+test("an installed rocx: an APK, an update and the dev client with no Rust and no NDK, and kotlinc for the app's own Kotlin alone", { skip, timeout: 15 * 60 * 1000 }, async () => {
+	buildHost();
+	buildWebHost();
+	const installed = makeRelease(s.at("installed"), "2026.12.27", {
+		more(dir) {
+			const own = s.at("rocx/bin/rocx");
+			for (const args of [["--host", "android"], ["--host", "phone-tools", "--target", nativeTarget()]]) {
+				const made = s.run(own, ["self-build", ...args, "--output", join(dir, "native")]);
+				assert.equal(made.status, 0, made.said);
+			}
+			for (const file of ["native/android/app/AndroidManifest.xml", "native/android/app/rules.pro", "native/android/app/src/dev/rocx/phone/Calls.kt", "engine/src/hosted.rs"]) {
+				mkdirSync(dirname(join(dir, file)), { recursive: true });
+				copyFileSync(join(root, file), join(dir, file));
+			}
+		},
+	});
+	const program = join(installed, "bin/rocx");
+	const shop = s.at("Shop");
+	const page = readFileSync(join(s.app, "routes/+page.rocx"), "utf8");
+	s.put("Shop/routes/+page.rocx", page);
+	s.put("Shop/main.roc", readFileSync(join(root, "examples/hello/main.roc"), "utf8").replaceAll(/"[^"]*\/server\/platform\/main\.roc"/g, '"./.rocx/server/platform/main.roc"'));
+	symlinkSync(installed, join(shop, ".rocx"));
+	const none = { ANDROID_NDK: s.at("none"), KOTLINC: s.at("none") };
+	const run = (args, more = none) => s.run(program, ["build", shop, "--android", "--opt", "dev", ...args], more);
+	const built = (ran) => {
+		assert.equal(ran.status, 0, ran.said);
+		assert.deepEqual([...ran.named("cargo"), ...ran.named("rustup")], [], "nothing of rocx's is built");
+		return ran;
+	};
+
+	const out = join(shop, "Shop.apk");
+	const first = built(run(["--google", "/auth/google"]));
+	const files = s.unzip(out);
+	const dexes = (of) => Object.keys(of).filter((name) => name.endsWith(".dex")).sort().map((name) => of[name]);
+	assert.deepEqual(dexes(files), ["dex of shell.jar", "dex of verifier.jar", "dex of google.jar", "dex of kotlin-stdlib.jar"]);
+	assert.equal(files["lib/arm64-v8a/librocx.so"], "host");
+	assert.match(files["assets/rocx/app.wasm"], /^\0asm/);
+	assert.match(files["AndroidManifest.xml"], /package="dev\.rocx\.example\.shop"/);
+	assert.match(first.stderr, /! phone: routes\/\+page\.rocx: float: ignored/);
+	if (mac) assert.match(first.stderr, /! phone: <canvas>: not on the phones yet: ignored/);
+	assert.equal(first.named("kotlinc").length, 0);
+
+	// Its updates are for the host the same rocx's clone would name: the release has what tells one.
+	s.put("Shop/.env", "ROCX_UPDATES_KEY=k1\n");
+	const hostOf = (apk) => s.unzip(apk)["AndroidManifest.xml"].match(/rocx\.updates" android:value="([^"]*)"/)[1].split(" ")[2];
+	built(run(["--host-only", "--updates", "/updates"]));
+	const host = hostOf(out);
+	built(run(["--host-only", "--update"]));
+	assert.ok(existsSync(join(shop, "static/updates", host, "latest.txt")));
+	const cloned = s.at("cloned.apk");
+	rmSync(join(s.app, "android"), { recursive: true, force: true });
+	const clone = s.run(s.at("rocx/bin/rocx"), ["build", s.app, "--android", "--opt", "dev", "--no-server", "--updates", "https://files.acme.example", "--out", cloned], { ROCX_UPDATES_KEY: "k1" });
+	assert.equal(clone.status, 0, clone.said);
+	assert.equal(hostOf(cloned), host);
+
+	// The app's own Kotlin needs a compiler, which is said before anything is built, and is compiled
+	// against the release's classes and Kotlin library, whatever library the compiler has beside it.
+	s.put("Shop/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n}\n');
+	const without = run([]);
+	assert.equal(without.status, 1);
+	assert.match(without.stderr, /no Kotlin compiler at .*none/);
+	assert.doesNotMatch(without.stderr, /app modules/);
+	const own = built(run(["--host-only"], { ...none, KOTLINC: s.at("kotlinc/bin/kotlinc") }));
+	assert.ok(dexes(s.unzip(out)).includes("dex of apphalves.jar"));
+	const [compiled] = own.named("kotlinc");
+	assert.ok(compiled.args.includes("-no-stdlib"));
+	const parts = join(installed, "native/android/parts");
+	assert.deepEqual(compiled.args[compiled.args.indexOf("-classpath") + 1].split(":").slice(1), [join(parts, "shell/shell.jar"), join(parts, "kotlin/kotlin.jar")]);
+	const shrunk = built(run(["--host-only", "--shrink"], { ...none, KOTLINC: s.at("kotlinc/bin/kotlinc") }));
+	assert.deepEqual(dexes(s.unzip(out)), ["one dex"]);
+	assert.ok(shrunk.named("java").some((each) => each.args.includes(join(parts, "verifier/verifier.jar"))));
+
+	// iOS's shell is Rust linked by Xcode: a clone's.
+	const ios = s.run(program, ["build", shop, "--ios"]);
+	assert.equal(ios.status, 1);
+	assert.match(ios.stderr, /iOS's shell is built from rocx's sources/);
+
+	// The dev client is made in the app's build folder: the installed version is read-only.
+	await devAndroid(program, shop, { ...none, KOTLINC: s.at("kotlinc/bin/kotlinc") }, async ({ latest }) => {
+		assert.match(s.unzip(join(shop, "build/android/dev-client/rocx-dev.apk"))["AndroidManifest.xml"], /package="dev\.rocx\.devclient"/);
+		assert.match(latest.halves, /^halves-\w+\.dex$/);
+		assert.equal(s.tools().filter((each) => each.name === "cargo" || each.name === "rustup").length, 0);
+	});
 });

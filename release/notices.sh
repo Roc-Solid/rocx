@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # NOTICES for a release of rocx, on stdout: the licenses of what its binaries are built from, past
-# the repository's own LICENSE. The Rust crates in the server's host and the CLI's (each crate
-# linked in for the targets a release has, with its license files; a text met before is named, not
-# repeated), Rust's standard library (its core and alloc in host.wasm too), musl and LLVM's
+# the repository's own LICENSE. The Rust crates in the server's host, the CLI's and the phones' half
+# (D-277; each crate linked in for the targets a release has, with its license files; a text met
+# before is named, not repeated), Kotlin's library (an Android app's), Rust's standard library (its core and alloc in host.wasm too), musl and LLVM's
 # libunwind (the Linux targets' C runtime), Zig (which compiles the hosts' C for Linux, and is in
 # each archive as bin/zig, the linker of an app's browser wasm), and the Roc
 # compiler (bin/roc: its LICENSE and legal_details, from the nightly the fork is of).
@@ -57,14 +57,17 @@ EOF
 
 # The crates: those linked into each host for a release's targets (normal dependencies only),
 # by name and version, with where cargo keeps their sources.
-for host in server/host cli/host; do
+for host in server/host cli/host native; do
+	# native/ is a workspace: what a release has of it is Android's library and the programs in native/bin.
+	built_for=("${triples[@]}") packages=()
+	if [ "$host" = native ]; then built_for+=(aarch64-linux-android) packages=(-p rocx-android -p rocx-native -p rocx-native-mac); fi
 	targets=()
-	for triple in "${triples[@]}"; do targets+=(--target "$triple"); done
+	for triple in "${built_for[@]}"; do targets+=(--target "$triple"); done
 	cargo fetch --locked --manifest-path "$host/Cargo.toml" "${targets[@]}" >&2
-	cargo tree --locked --offline --manifest-path "$host/Cargo.toml" -e normal,no-proc-macro "${targets[@]}" --prefix none --format '{p}' |
+	cargo tree --locked --offline --manifest-path "$host/Cargo.toml" ${packages[@]+"${packages[@]}"} -e normal,no-proc-macro "${targets[@]}" --prefix none --format '{p}' |
 		sed -e 's/ (\*)$//' -e 's/ (proc-macro)$//' | awk 'NF >= 2 { print $1, $2 }' >> "$tmp/crates"
 	filters=()
-	for triple in "${triples[@]}"; do filters+=(--filter-platform "$triple"); done
+	for triple in "${built_for[@]}"; do filters+=(--filter-platform "$triple"); done
 	cargo metadata --locked --offline --format-version 1 --manifest-path "$host/Cargo.toml" "${filters[@]}" |
 		jq -r '.packages[] | [.name, "v" + .version, (.license // ""), (.manifest_path | sub("/Cargo.toml$"; "")), (.source // "path")] | join("\u001f")' >> "$tmp/metadata"
 done
@@ -72,7 +75,9 @@ sort -u "$tmp/crates" > "$tmp/crates.sorted"
 sort -u "$tmp/metadata" > "$tmp/metadata.sorted"
 
 rule "Rust crates"
-echo "Linked into the server platform's host (server/platform/targets/*/libhost.a) and into bin/rocx."
+echo "Linked into the server platform's host (server/platform/targets/*/libhost.a), into bin/rocx, and into"
+echo "the phones' half: librocx.so (an Android app's library, native/android/) and the programs in native/bin/."
+echo "The Kotlin of rustls-platform-verifier-android is native/android/parts/verifier."
 echo
 while read -r name version; do
 	row=$(awk -F"$sep" -v n="$name" -v v="$version" '$1 == n && $2 == v { print; exit }' "$tmp/metadata.sorted")
@@ -112,6 +117,13 @@ licenses="$(rustc --print sysroot)/share/doc/rust/licenses"
 for name in MIT Apache-2.0 LLVM-exception Unicode-3.0; do
 	if [ -f "$licenses/$name.txt" ]; then text "Rust, $name" "$licenses/$name.txt"; else miss "no $licenses/$name.txt"; fi
 done
+
+rule "Kotlin's library"
+echo "native/android/parts/kotlin is Kotlin's standard library, which an Android app is linked with:"
+echo "Apache-2.0, its text above (Rust's). Its notice:"
+echo
+echo "   Kotlin Compiler"
+echo "   Copyright 2010-2024 JetBrains s.r.o and respective authors and developers"
 
 rule "musl"
 echo "The Linux targets' C library (server/platform/targets/{arm64musl,x64musl}/libc.a, rcrt1.o) and"

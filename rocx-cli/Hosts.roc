@@ -891,9 +891,13 @@ Hosts := [].{
 	## What an app's Roc is linked with for a phone (D-267): native/module, made the object Roc links,
 	## in a copy of web/platform whose header names the phone's ways in for the browser's. Its
 	## main.roc, for the phone's build of an app to take in place of web/platform's
-	## (`phone_args!`).
+	## (`phone_args!`). An installed version has it made (`native/platform`, D-277).
 	phone_platform! : Str, Str => Try(Str, [Failed(Str)])
 	phone_platform! = |rocx, zig| {
+		if !File.is_dir!(Fs.join([rocx, "native", "module"])) {
+			made = Fs.join([rocx, "native", "platform", "main.roc"])
+			return if (File.exists!(made)) Ok(made) else Err(Failed("no phones' platform in ${rocx}: no native/module, and no native/platform/main.roc"))
+		}
 		target = Fs.join([rocx, "native", "module", "target"])
 		copy = Fs.join([target, "platform"])
 		Hosts.wasm_object!(rocx, zig, { crate: ["native", "module"], library: "librocx_module.a", sources: [["native", "bridge"], ["web", "memory"], ["engine"]], flags: [], target, object: Fs.join([copy, "targets", "wasm32", "host.wasm"]) })?
@@ -1054,6 +1058,8 @@ Hosts := [].{
 	## - `--host phone`: what an app's Roc is linked with for a phone (`phone_platform!`); its path is
 	##   the platform's main.roc.
 	## - `--host cli [--target <target>]`: the CLI platform's host (`cli_host!`).
+	## - `--host android --output <dir>` and `--host phone-tools --target <target> --output <dir>`: the
+	##   phones' half an installed version has (Phone.roc's `release!`).
 	self_build! : Str, List(Str) => Try({}, [Exit(I32)])
 	self_build! = |rocx, args| {
 		valued = ["--host", "--target", "--engines", "--output"]
@@ -1065,7 +1071,7 @@ Hosts := [].{
 			} else if word == "--render" {
 				$i = $i + 1
 			} else {
-				_ = Stderr.line!("rocx self-build: not `${word}`: it takes --host server|web|phone|cli, --target, --engines, --output and --render")
+				_ = Stderr.line!("rocx self-build: not `${word}`: it takes --host server|web|phone|cli|android|phone-tools, --target, --engines, --output and --render")
 				return Err(Exit(2))
 			}
 		}
@@ -1140,7 +1146,7 @@ Hosts := [].{
 						Ok({}) => Ok(Fs.join([rocx, "cli", "platform", "targets", Hosts.target_name(target), "libhost.a"]))
 						Err(failed) => Err(failed)
 					}
-				other => Err(Failed("rocx self-build --host ${other}: server, web, phone or cli"))
+				other => Err(Failed("rocx self-build --host ${other}: server, web, phone, cli, android or phone-tools"))
 			}
 		match built {
 			Ok(path) => {

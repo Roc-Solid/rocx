@@ -82,6 +82,7 @@ main! = |args| {
 		Ok("site") if words.get(1) == Ok("prepare") => site_prepare!(words.drop_first(2), home)
 		Ok("site") if words.get(1) == Ok("dev") => SiteDev.run!(words.drop_first(2), home)
 		Ok("self-build") if !Hosts.is_clone!(home) => clone_only!("rocx self-build", home)
+		Ok("self-build") if Phone.releases(words) => Phone.release!(home, words)
 		Ok("self-build") => Hosts.self_build!(home, words.drop_first(1))
 		Ok("release-notes") if !Hosts.is_clone!(home) => clone_only!("rocx release-notes", home)
 		Ok("release-notes") => Notes.run!(home, words.drop_first(1))

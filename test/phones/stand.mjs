@@ -4,7 +4,7 @@
 // what isn't a phone's is built by the real Rust. Nothing else of the machine's shows through: a
 // phone's tool it has isn't found, and one it lacks isn't missed.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,11 +45,15 @@ export function stand() {
 	spawnSync("zip", ["-q", "rustls-platform-verifier-0.2.0.aar", "classes.jar"], { cwd: at(aar) });
 
 	mkdirSync(at("rocx"));
-	for (const name of readdirSync(root)) if (!["native", ".git", ".tools"].includes(name)) symlinkSync(join(root, name), at("rocx", name));
+	for (const name of readdirSync(root)) if (!["native", ".git", ".tools", "bin"].includes(name)) symlinkSync(join(root, name), at("rocx", name));
 	// Its .tools without the real NDK, which rocx looks for there (native/README.md, Setting up).
 	const tools = join(root, ".tools");
 	mkdirSync(at("rocx/.tools"));
 	if (existsSync(tools)) for (const name of readdirSync(tools)) if (name !== "android-ndk") symlinkSync(join(tools, name), at("rocx/.tools", name));
+	// A copy, whose home is this root: `rocx self-build` run by it builds in this native/.
+	mkdirSync(at("rocx/bin"));
+	copyFileSync(join(root, "bin/rocx"), at("rocx/bin/rocx"));
+	chmodSync(at("rocx/bin/rocx"), 0o755);
 	cpSync(join(root, "native"), at("rocx/native"), { recursive: true, filter: (from) => !/\/(target|build|evidence)$/.test(from) });
 
 	put("Acme App/routes/+page.rocx", `import pf.Html\n\nview! = |_| <main class="hello"><h1>Hello from the phone</h1></main>\n\n<style>\n\t.hello { color: red; }\n</style>\n`);
@@ -76,6 +80,10 @@ export function stand() {
 			const names = spawnSync("unzip", ["-Z1", file], { encoding: "utf8" }).stdout.split("\n").filter((name) => name && !name.endsWith("/"));
 			return Object.fromEntries(names.map((name) => [name, spawnSync("unzip", ["-p", file, name], { encoding: "utf8" }).stdout]));
 		},
-		remove: () => existsSync(dir) && rmSync(dir, { recursive: true, force: true }),
+		remove() {
+			// An installed version in it is read-only.
+			spawnSync("chmod", ["-R", "u+w", dir]);
+			if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+		},
 	};
 }

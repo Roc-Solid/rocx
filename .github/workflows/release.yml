@@ -1,7 +1,8 @@
 # A release of rocx (spike/install/DESIGN.md §3 and §6), from a tag the user pushes (v2026.11.25),
 # or by hand (workflow_dispatch) as a dry run that builds and tests everything and publishes
 # nothing. What is built per target (`just release-hosts`) on Linux (arm64musl and x64musl, cross,
-# and host.wasm) and on a Mac (arm64mac); then the archives (`just release-compilers`, `just
+# and host.wasm; the phones' half, D-277, on x86_64, for which Google has the NDK) and on a Mac
+# (arm64mac); then the archives (`just release-compilers`, `just
 # release-pack`) and the release's notes (`rocx release-notes`, D-187: what changed since the
 # release before); then each archive installed and checked (`release/test-install.sh`) on macOS
 # and in bare Alpine on arm64 and x86_64, with curl, xz and tar alone; then, on a tag, the GitHub
@@ -97,12 +98,43 @@ jobs:
           path: release/out/hosts/
           retention-days: 7
 
+  # The phones' half (D-277): librocx.so, the Kotlin's parts, and what an app's Roc is linked with
+  # for a phone. The runner's image has the SDK and a JDK; the NDK and Kotlin are the ones pinned
+  # here. Kotlin's is the version Android Studio has (release/hosts.sh says why not a newer one).
+  hosts-android:
+    name: hosts (Android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ndk: 30.0.16248370
+      kotlin: 2.3.20
+      kotlin_sha256: 222ba516cdc4052ce0be9d2ec6adf3c5c64fc53156d7dd91d1f5317809431b98
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: The NDK, the SDK's parts and Kotlin
+        run: |
+          rustup target add aarch64-linux-android
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          curl --retry 5 --retry-all-errors --fail --location --silent --show-error -o "$RUNNER_TEMP/kotlin.zip" "https://github.com/JetBrains/kotlin/releases/download/v$kotlin/kotlin-compiler-$kotlin.zip"
+          echo "$kotlin_sha256  $RUNNER_TEMP/kotlin.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP/kotlin"
+          echo "KOTLINC=$RUNNER_TEMP/kotlin/kotlinc/bin/kotlinc" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - run: just release-hosts android
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hosts-android
+          path: release/out/hosts/
+          retention-days: 7
+
   # The archives, SHA256SUMS, install.sh and nix/release.json, from the hosts above and the
   # fork's compilers its pins name. The toolchain is for NOTICES (the crates' licenses, musl's,
   # Zig's, Roc's) and for the notes, which are made from the history since the release before.
   pack:
     name: pack
-    needs: [version, hosts-linux, hosts-macos]
+    needs: [version, hosts-linux, hosts-macos, hosts-android]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:

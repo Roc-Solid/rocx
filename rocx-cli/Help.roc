@@ -97,7 +97,7 @@ Help := [].{
 				[
 					{ flag: "--port N", what: "where it listens (else `PORT`, the environment's or the `.env`'s, else 8080)" },
 					{ flag: "--opt L", what: "how hard the compiler works on both programs: dev (seconds, the default), or size or speed, as a release builds them, to try what ships" },
-					{ flag: "--android", what: "each build for Android's dev client too, on an emulator or a phone over USB, which reloads on each save (it needs the Android SDK and NDK; examples/pomodoro runs this way)" },
+					{ flag: "--android", what: "each build for Android's dev client too, on an emulator or a phone over USB, which reloads on each save (it needs the Android SDK and Java; examples/pomodoro runs this way)" },
 					{ flag: "--https", what: "over HTTPS, with mkcert's certificate for this machine (and the network address, with --lan); not with --android yet" },
 					{ flag: "--tls-cert F", what: "over HTTPS with your own certificate chain (a PEM file) and --tls-key" },
 					{ flag: "--tls-key K", what: "that certificate's key, a PEM file" },
@@ -123,7 +123,7 @@ Help := [].{
 			],
 			about: [
 				"The app in `dir` (here by default) built to deploy: its server optimized for speed, with the database engine its program names alone (SQLite if none) and, for Linux, no debug info; the browser's wasm optimized for size, carrying only the runtime code its pages reach. The build replaces where it goes only once it is complete, and that must be empty or an earlier build.",
-				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158), built from a clone of rocx's repository. An Android app needs the Android SDK and NDK, Java and kotlinc (`$ANDROID_HOME`, `$ANDROID_NDK`, `$JAVA_HOME`, `$KOTLINC`, else Android Studio's), and is signed with the app's release key when `ROCX_ANDROID_KEYSTORE` (a PKCS12 keystore in base64) and `ROCX_ANDROID_KEYSTORE_PASSWORD` are in the environment or its `.env`, else with Android's debug key. An iOS one needs Xcode, and runs on the simulator alone.",
+				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158). An Android app needs the Android SDK (its build-tools and platform 36) and Java, which Android Studio brings, and a Kotlin compiler when it has Kotlin of its own in `android/` (`$ANDROID_HOME`, `$JAVA_HOME`, `$KOTLINC` say where, else Android Studio's); a clone of rocx's repository builds the phones' half itself, with the NDK (`$ANDROID_NDK`), Rust and Kotlin too. It is signed with the app's release key when `ROCX_ANDROID_KEYSTORE` (a PKCS12 keystore in base64) and `ROCX_ANDROID_KEYSTORE_PASSWORD` are in the environment or its `.env`, else with Android's debug key. An iOS one needs a clone and Xcode, and runs on the simulator alone.",
 				"What a phone's app is told is kept in `mobile.properties`, beside `main.roc`, for both: `name=value` lines, `id`, `label`, `version` (`1.2.0`), `icon` (a square PNG, 512 pixels at least), `origin` (`none` for no server), `updates` and `google`. The flags below win over it for one build.",
 			],
 			options: [

@@ -5,22 +5,33 @@
 #     platform's host (libhost.a, and a musl target's rcrt1.o, libunwind.a, libc.a), debug info
 #     stripped; a musl target's `server/engines/<sqlite|postgres>/libhost.a` too, the host with
 #     SQLite alone or with Postgres (D-104), for a release of an app that names that engine (a Turso
-#     app's links the full host, only a little bigger than Turso's alone);
-#   wasm32: `host.wasm`, the browser's host.
+#     app's links the full host, only a little bigger than Turso's alone); and `native/bin/`, the
+#     phones' programs that run on it (D-277): rocx-css, rocx-update, and on the Mac rocx-native-mac;
+#   wasm32: `host.wasm`, the browser's host;
+#   android: `native/`, the phones' half every archive carries (D-277): `platform/`, what an app's
+#     Roc is linked with for a phone, and `android/`, librocx.so and the Kotlin's parts.
 # Each target's COMMIT names the commit that built it (with -dirty when tracked files had
 # changes), so pack.sh doesn't mix builds of two commits.
 #
 # rocx builds them and itself (`rocx self-build`, rocx-cli/Hosts.roc), as `rocx build` and the tests
-# build the hosts. A musl target needs rustup's target for it and Zig for its C. Stripping needs
+# build the hosts. A musl target needs rustup's target for it and Zig for its C. `android` needs the
+# Android SDK and NDK, Java and kotlinc (native/README.md, Setting up): Google has no NDK for Linux on
+# arm64. Its Kotlin is Android Studio's version, not a newer one: a kotlinc reads the classes of older
+# ones, and an app's own Kotlin is compiled against these with whichever its developer has. Stripping needs
 # llvm-strip: LLVM_STRIP, else rustup's (`rustup component add llvm-tools`), else one on PATH.
 #
-# Usage: ROCX=<this clone's bin/rocx> release/hosts.sh [arm64mac|arm64musl|x64musl|wasm32]...
-#   With none, what this machine builds: a Mac all four, Linux all but arm64mac.
+# Usage: ROCX=<this clone's bin/rocx> release/hosts.sh [arm64mac|arm64musl|x64musl|wasm32|android]...
+#   With none, what this machine builds: a Mac all five, Linux all but arm64mac, and android on
+#   x86_64 alone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ROCX:?ROCX names the rocx of this clone (just release-hosts passes it)}"
 if [ $# -eq 0 ]; then
-	if [ "$(uname -sm)" = "Darwin arm64" ]; then set -- arm64mac arm64musl x64musl wasm32; else set -- arm64musl x64musl wasm32; fi
+	case "$(uname -sm)" in
+		"Darwin arm64") set -- arm64mac arm64musl x64musl wasm32 android ;;
+		"Linux x86_64") set -- arm64musl x64musl wasm32 android ;;
+		*) set -- arm64musl x64musl wasm32 ;;
+	esac
 fi
 
 commit=$(git rev-parse --short=10 HEAD)
@@ -68,6 +79,10 @@ for target in "$@"; do
 			cp "$("$ROCX" self-build --host web)" "$dir/host.wasm"
 			echo "  host.wasm: $(size "$dir/host.wasm")"
 			;;
+		android)
+			"$ROCX" self-build --host android --output "$dir/native" >/dev/null
+			echo "  librocx.so: $(size "$dir/native/android/librocx.so"), the Kotlin's parts: $(size "$dir/native/android/parts")"
+			;;
 		arm64mac | arm64musl | x64musl)
 			if [ "$target" = arm64mac ] && [ "$(uname -sm)" != "Darwin arm64" ]; then
 				echo "arm64mac is built on a Mac with Apple silicon" >&2
@@ -85,6 +100,9 @@ for target in "$@"; do
 			for file in $files; do
 				stripped "$target" "server/platform/targets/$target/$file" "$dir/server/$file"
 			done
+			# The phones' programs that run on it (D-277).
+			"$ROCX" self-build --host phone-tools --target "$target" --output "$dir/native" >/dev/null
+			echo "  native/bin: $(ls "$dir/native/bin" | tr '\n' ' ')"
 			# The host with each set of database engines (D-104): what an installed rocx links a
 			# Linux release of an app that names one engine with (rocx-cli/Hosts.roc's
 			# release_platform!), as a clone builds it.
@@ -97,7 +115,7 @@ for target in "$@"; do
 			fi
 			;;
 		*)
-			echo "No target $target: arm64mac, arm64musl, x64musl or wasm32" >&2
+			echo "No target $target: arm64mac, arm64musl, x64musl, wasm32 or android" >&2
 			exit 2
 			;;
 	esac

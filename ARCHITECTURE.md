@@ -294,8 +294,9 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   and `--update` writes one (`rocx-cli/Updates.roc`; the phone's half is `native/core/src/updates.rs`, which also
   finds when a newer version needs the app installed again, D-275).
   What an app is on both phones (its id, name, version, icon and server) is its `mobile.properties` (`Mobile.roc`, D-269).
-  They need a clone, for `native/`. `rocx run` (`Run.roc`) installs and
-  opens what they made, by adb or simctl.
+  A clone builds the phones' half from `native/`; an installed version has Android's built (D-277: its own
+  `native/`, which `release/hosts.sh` makes with `rocx self-build --host android` and `phone-tools`),
+  and iOS needs a clone. `rocx run` (`Run.roc`) installs and opens what they made, by adb or simctl.
 - **The compiler** is a fork of Roc, pinned in the Justfile and linked as `.tools/roc-active`
   (AGENTS.md, "Toolchain"; `test/compiler-bugs/`).
 
@@ -592,7 +593,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-255 rocx's checks say what they find as one problem type, written out in one place
 - D-258 A story's test is given its own part, and `rocx test --browser` opens each story in Chromium
 - D-262 The pin moves to the fork on upstream's main of 2026-12-24 (changed by D-274)
-- D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts (changed by D-267)
+- D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts (changed by D-267 and D-277)
 - D-274 The pin moves to the fork on upstream's main of 2026-12-26
 
 ### Phones
@@ -619,5 +620,6 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-272 A phone's app has a version, and an APK is signed with the app's own key
 - D-275 An app that no update can reach is told that a newer one is there
 - D-276 An app's icon on phones is one square PNG
+- D-277 An installed rocx builds Android apps: a release carries the phones' half built
 
 <!-- end of the decisions index -->

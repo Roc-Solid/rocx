@@ -12,6 +12,7 @@
 ##    are made once (kotlinc, d8) and kept in native/android/build/parts/ by a hash of what they are
 ##    made of; the app's are compiled alone, against the shell's classes, when they changed. Each part
 ##    is a dex of the APK's. `--shrink` makes one of them all (R8), for an APK to ship.
+##    An installed version has 3 and these, but the app's, as its release built them (D-277, `half!`).
 ## 5. The app's stylesheet compiled (D-156), and `--trust`'s certificates (D-165): assets/rocx/.
 ## 6. The APK: aapt2, the dexes and the library, zipalign, apksigner with the app's release key
 ##    (`with_key!`, D-272), else Android's debug key
@@ -21,10 +22,12 @@
 ## `--update` makes an update over the air of it instead (Updates.roc, D-268): 1, 2 and 5 alone.
 ## 7. On an Apple silicon Mac, the app mounted once by native/mac, which says what a phone ignores.
 ##
-## Its tools: the Android SDK ($ANDROID_HOME, else ~/Library/Android/sdk: build-tools,
-## platforms/android-36), the NDK ($ANDROID_NDK, else the clone's .tools/android-ndk from Nix, else the
-## SDK's ndk/), Java ($JAVA_HOME, else Android Studio's), kotlinc ($KOTLINC, else Android Studio's),
-## and Rust (its Android target added when missing).
+## Its tools: the Android SDK ($ANDROID_HOME, else where Android Studio puts it: build-tools,
+## platforms/android-36) and Java ($JAVA_HOME, else Android Studio's, else the one on PATH). For an app
+## with Kotlin of its own, kotlinc too ($KOTLINC, else Android Studio's, else the one on PATH). A clone
+## builds the phones' half itself, so it needs kotlinc for every app, the NDK ($ANDROID_NDK, else the
+## clone's .tools/android-ndk from Nix, else the SDK's ndk/), and Rust (its Android target added when
+## missing).
 import pf.Cmd
 import pf.Env
 import pf.File
@@ -80,13 +83,71 @@ Android := [].{
 
 	# ---- Tools ----
 
-	## The Android SDK's folder.
+	## The Android SDK's folder: $ANDROID_HOME, else where Android Studio puts it.
 	sdk! : () => Str
 	sdk! = ||
 		match Env.var!("ANDROID_HOME") {
 			Ok(given) => given
-			Err(NotFound) => Fs.join([Env.var!("HOME") ?? "", "Library", "Android", "sdk"])
+			Err(NotFound) => {
+				home = Env.var!("HOME") ?? ""
+				linux = Fs.join([home, "Android", "Sdk"])
+				if (File.is_dir!(linux)) linux else Fs.join([home, "Library", "Android", "sdk"])
+			}
 		}
+
+	## What Android Studio brings, by where it is installed: its Java and its Kotlin compiler.
+	studios! : () => List({ java : Str, kotlinc : Str })
+	studios! = || {
+		mac = Fs.join(["/Applications", "Android Studio.app", "Contents"])
+		linux = [Fs.join([Env.var!("HOME") ?? "", "android-studio"]), "/opt/android-studio"]
+		kotlinc = |studio| Fs.join([studio, "plugins", "Kotlin", "kotlinc", "bin", "kotlinc"])
+		[{ java: Fs.join([mac, "jbr", "Contents", "Home"]), kotlinc: kotlinc(mac) }].concat(linux.map(|studio| { java: Fs.join([studio, "jbr"]), kotlinc: kotlinc(studio) }))
+	}
+
+	## A program of PATH's, as the file it links to; "" when it isn't there.
+	on_path! : Str => Str
+	on_path! = |name| {
+		for dir in (Env.var!("PATH") ?? "").split_on(":") {
+			found = Fs.join([dir, name])
+			if !dir.is_empty() and File.exists!(found) {
+				return Fs.real!(found)
+			}
+		}
+		""
+	}
+
+	## Java's home. A Mac's own /usr/bin/java is a stub that only says to install one: not taken.
+	java_home! : () => Try(Str, [Failed(Str)])
+	java_home! = || {
+		has! = |home| File.exists!(Fs.join([home, "bin", "java"]))
+		match Env.var!("JAVA_HOME") {
+			Ok(given) => return if (has!(given)) Ok(given) else Err(Failed("no Java in ${given} (JAVA_HOME)"))
+			Err(NotFound) => {}
+		}
+		on_path = Fs.dirname(Fs.dirname(Android.on_path!("java")))
+		for home in Android.studios!().map(|studio| studio.java).concat(if (["", ".", "/", "/usr"].contains(on_path)) [] else [on_path]) {
+			if has!(home) {
+				return Ok(home)
+			}
+		}
+		Err(Failed("no Java: install Android Studio or a JDK (17 or later), or say where one is with JAVA_HOME"))
+	}
+
+	## The Kotlin compiler.
+	kotlinc! : () => Try(Str, [Failed(Str)])
+	kotlinc! = || {
+		match Env.var!("KOTLINC") {
+			Ok(given) => return if (File.exists!(given)) Ok(given) else Err(Failed("no Kotlin compiler at ${given} (KOTLINC)"))
+			Err(NotFound) => {}
+		}
+		on_path = Android.on_path!("kotlinc")
+		for found in Android.studios!().map(|studio| studio.kotlinc).concat(if (on_path.is_empty()) [] else [on_path]) {
+			if File.exists!(found) {
+				return Ok(found)
+			}
+		}
+		Err(Failed("no Kotlin compiler: install Android Studio or kotlinc (https://kotlinlang.org/docs/command-line.html), or say where one is with KOTLINC"))
+	}
 
 	## The NDK's tools (its clang and llvm-ar's folder).
 	ndk! : Str => Try(Str, [Failed(Str)])
@@ -130,35 +191,40 @@ Android := [].{
 		tools = Fs.join([sdk, "build-tools"])
 		match Android.newest_first(Fs.entries!(tools)).first() {
 			Ok(version) => Ok(Fs.join([tools, version]))
-			Err(_) => Err(Failed("no Android build-tools in ${sdk} (set ANDROID_HOME, or see native/README.md, Setting up)"))
+			Err(_) => Err(Failed("no Android build-tools in ${sdk}: ${Android.get_sdk}"))
 		}
 	}
 
-	## What the Kotlin and the APK are made with.
-	Kit : { rocx : Str, native : Str, build_tools : Str, android_jar : Str, java_home : Str, kotlinc : Str, kotlin_stdlib : Str, styled : Bool }
+	## How to get the SDK's parts a build needs.
+	get_sdk : Str
+	get_sdk = "Android Studio's SDK Manager installs them, and so does `sdkmanager \"build-tools;36.0.0\" \"platforms;android-36\" platform-tools`; ANDROID_HOME says where the SDK is"
 
-	kit! : Str, Bool => Try(Kit, [Failed(Str)])
-	kit! = |rocx, styled| {
-		native = Native.dir!(rocx)?
+	## What the Kotlin and the APK are made with. `half` is where the phones' half is from: built
+	## here, in a clone (with the NDK's tools in `bin`, and `rust`), or an installed version's release (D-277).
+	## `kotlinc` is "" when nothing here is Kotlin to compile.
+	Kit : { rocx : Str, native : Str, half : [Built({ bin : Str, rust : Native.Rust }), Released], build_tools : Str, android_jar : Str, java_home : Str, kotlinc : Str, kotlin_stdlib : Str, styled : Bool }
+
+	## The tools to build the app in `dir` ("" for the dev client, which has none), or what is missing,
+	## before anything is built.
+	kit! : { rocx : Str, dir : Str, styled : Bool } => Try(Kit, [Failed(Str)])
+	kit! = |of| {
+		native = Native.dir!(of.rocx)?
+		clone = Hosts.is_clone!(of.rocx)
 		sdk = Android.sdk!()
-		see = "see native/README.md, Setting up"
 		build_tools = Android.build_tools!()?
 		android_jar = Fs.join([sdk, "platforms", "android-36", "android.jar"])
-		studio = Fs.join(["/Applications", "Android Studio.app", "Contents"])
-		java_home = Env.var!("JAVA_HOME") ?? Fs.join([studio, "jbr", "Contents", "Home"])
-		kotlinc = Env.var!("KOTLINC") ?? Fs.join([studio, "plugins", "Kotlin", "kotlinc", "bin", "kotlinc"])
-		kotlin_stdlib = Fs.join([Fs.dirname(Fs.dirname(kotlinc)), "lib", "kotlin-stdlib.jar"])
-		for need in [
-			{ path: android_jar, what: "no Android platform 36 (platforms/android-36) in ${sdk}: ${see}" },
-			{ path: Fs.join([java_home, "bin", "java"]), what: "no Java in ${java_home}: set JAVA_HOME, or install Android Studio" },
-			{ path: kotlinc, what: "no Kotlin compiler at ${kotlinc}: set KOTLINC, or install Android Studio" },
-			{ path: kotlin_stdlib, what: "no kotlin-stdlib.jar at ${kotlin_stdlib}, beside KOTLINC's bin/" },
-		] {
-			if !File.exists!(need.path) {
-				return Err(Failed(need.what))
-			}
+		if !File.exists!(android_jar) {
+			return Err(Failed("no Android platform 36 (platforms/android-36) in ${sdk}: ${Android.get_sdk}"))
 		}
-		Ok({ rocx, native, build_tools, android_jar, java_home, kotlinc, kotlin_stdlib, styled })
+		java_home = Android.java_home!()?
+		own = !of.dir.is_empty() and !Android.kotlin_files!(Fs.join([of.dir, "android"])).is_empty()
+		kotlinc = if (clone or own) Android.kotlinc!()? else ""
+		kotlin_stdlib = if (clone) Fs.join([Fs.dirname(Fs.dirname(kotlinc)), "lib", "kotlin-stdlib.jar"]) else Android.released(native, "kotlin").jar
+		if !File.exists!(kotlin_stdlib) {
+			return Err(Failed("no Kotlin library at ${kotlin_stdlib}${if (clone) ", beside KOTLINC's bin/" else ""}"))
+		}
+		half = if (clone) Built({ bin: Android.ndk!(of.rocx)?, rust: Native.rust!(of.rocx, Android.triple)? }) else Released
+		Ok({ rocx: of.rocx, native, half, build_tools, android_jar, java_home, kotlinc, kotlin_stdlib, styled: of.styled })
 	}
 
 	java : Kit -> Cmd
@@ -227,10 +293,11 @@ Android := [].{
 		Ok(Text.cut(Crypto.SHA256.hash($bytes.concat(tools.to_utf8())).to_hex().to_utf8(), 0, 16))
 	}
 
-	## Kotlin sources to a jar, against `classpath`.
+	## Kotlin sources to a jar, against `classpath` and the Kotlin library the APK has: an installed
+	## version's kotlinc may have another beside it.
 	kotlin_jar! : Kit, Str, List(Str), List(Str) => Try({}, [Failed(Str)])
 	kotlin_jar! = |kit, jar, classpath, sources| {
-		command = Cmd.new(kit.kotlinc).args(["-nowarn", "-no-reflect", "-jvm-target", "1.8", "-classpath", Str.join_with(classpath, ":"), "-d", jar].concat(sources)).env("JAVA_HOME", kit.java_home)
+		command = Cmd.new(kit.kotlinc).args(["-nowarn", "-no-reflect", "-no-stdlib", "-jvm-target", "1.8", "-classpath", Str.join_with(classpath.append(kit.kotlin_stdlib), ":"), "-d", jar].concat(sources)).env("JAVA_HOME", kit.java_home)
 		ran = match command.merged!() {
 			Ok(done) => done
 			Err(CantStart(why)) => return Err(Failed("kotlinc: ${why}"))
@@ -291,6 +358,71 @@ Android := [].{
 
 	parts : Kit -> Str
 	parts = |kit| Fs.join([kit.native, "android", "build", "parts"])
+
+	## A part as an installed version has it (D-277).
+	released : Str, Str -> Part
+	released = |native, name| {
+		dir = Fs.join([native, "android", "parts", name])
+		{ dir, jar: Fs.join([dir, "${name}.jar"]) }
+	}
+
+	## The phones' half of an APK, the same whatever the app: the host's library, and the Kotlin's
+	## parts, Google's sheet among them for one that asks for it.
+	Half : { host : Str, shell : Part, kotlin : Part, verifier : Part, google : [Some(Part), None] }
+
+	half! : Kit, { google : Bool } => Try(Half, [Failed(Str)])
+	half! = |kit, asks|
+		match kit.half {
+			Released => {
+				part = |name| Android.released(kit.native, name)
+				Ok({ host: Fs.join([kit.native, "android", "librocx.so"]), shell: part("shell"), kotlin: part("kotlin"), verifier: part("verifier"), google: if (asks.google) Some(part("google")) else None })
+			}
+			Built({ bin, rust }) => {
+				host = Android.host!(kit, bin, rust)?
+				shell = Android.shell!(kit)?
+				kotlin = Android.kotlin!(kit)?
+				verifier = Android.verifier!(kit, rust)?
+				google = if (asks.google) Some(Android.google!(kit, shell)?) else None
+				Ok({ host, shell, kotlin, verifier, google })
+			}
+		}
+
+	## The phones' half for Android, as an installed version has it, into `<out>/` (`rocx self-build --host android`,
+	## for release/pack.sh): `platform/`, what an app's Roc is linked with, and `android/`, the
+	## library and the parts, each part's classes beside its dex: an app's Kotlin is
+	## compiled against them, and `--shrink` starts from them.
+	release! : Str, Bool, Str => Try({}, [Failed(Str)])
+	release! = |rocx, styled, out| {
+		_ = Native.sources!(rocx)?
+		kit = Android.kit!({ rocx, dir: "", styled })?
+		platform = Fs.dirname(Hosts.phone_platform!(rocx, Hosts.zig!(rocx))?)
+		half = Android.half!(kit, { google: Bool.True })?
+		into = Fs.join([out, "android"])
+		Fs.make_dirs!(Fs.join([out, "platform", "targets", "wasm32"]))
+		Fs.make_dirs!(into)
+		# In place of what was there: a copy of a read-only file (a Kotlin from Nix) is read-only too.
+		put! = |from, to| {
+			Fs.delete!(to)
+			Native.copy!(from, to)
+		}
+		for name in Fs.entries!(platform).keep_if(|each| each.ends_with(".roc")).append(Fs.join(["targets", "wasm32", "host.wasm"])) {
+			put!(Fs.join([platform, name]), Fs.join([out, "platform", name]))?
+		}
+		put!(half.host, Fs.join([into, "librocx.so"]))?
+		sheet = match half.google {
+			Some(part) => [{ name: "google", part, jar: part.jar }]
+			None => []
+		}
+		for each in [{ name: "shell", part: half.shell, jar: half.shell.jar }, { name: "verifier", part: half.verifier, jar: half.verifier.jar }, { name: "kotlin", part: half.kotlin, jar: kit.kotlin_stdlib }].concat(sheet) {
+			to = Android.released(out, each.name)
+			Fs.make_dirs!(to.dir)
+			put!(each.jar, to.jar)?
+			for dex in Android.dexes_in!(each.part.dir) {
+				put!(dex, Fs.join([to.dir, Fs.basename(dex)]))?
+			}
+		}
+		Ok({})
+	}
 
 	kotlin_files! : Str => List(Str)
 	kotlin_files! = |dir| Fs.files!(dir, ".kt", |_| Bool.False)
@@ -596,21 +728,19 @@ Android := [].{
 	## The app's APK at `out`, with work files in `work`: what signed it, and its SHA-1.
 	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, icon : Str, updates : Str, styled : Bool } => Try({ key : Str, sha1 : Str }, [Failed(Str)])
 	apk! = |asked, given| {
-		kit = Android.kit!(given.rocx, given.styled)?
-		bin = Android.ndk!(given.rocx)?
-		rust = Native.rust!(given.rocx, Android.triple)?
+		kit = Android.kit!({ rocx: given.rocx, dir: asked.dir, styled: given.styled })?
 		{ client, wasm } = Android.module!(asked, { rocx: given.rocx, roc: given.roc, work: given.work, styled: given.styled })?
-		host = Android.host!(kit, bin, rust)?
-		shell = Android.shell!(kit)?
-		kotlin = Android.kotlin!(kit)?
-		verifier = Android.verifier!(kit, rust)?
-		sheet = if (given.named.google.is_empty()) [] else [Android.google!(kit, shell)?]
-		halves = match Android.halves!(kit, { dir: asked.dir, work: given.work, list: { space: "dev.rocx.apphalves", name: "AppHalves" } }, shell)? {
+		half = Android.half!(kit, { google: !given.named.google.is_empty() })?
+		sheet = match half.google {
 			Some(part) => [part]
 			None => []
 		}
-		own = [shell, verifier].concat(sheet).concat(halves)
-		dexes = if (asked.shrink) Android.shrunk!(kit, given.work, own.map(|part| part.jar))? else Android.dexes!(own.append(kotlin))
+		halves = match Android.halves!(kit, { dir: asked.dir, work: given.work, list: { space: "dev.rocx.apphalves", name: "AppHalves" } }, half.shell)? {
+			Some(part) => [part]
+			None => []
+		}
+		own = [half.shell, half.verifier].concat(sheet).concat(halves)
+		dexes = if (asked.shrink) Android.shrunk!(kit, given.work, own.map(|part| part.jar))? else Android.dexes!(own.append(half.kotlin))
 		assets = Fs.join([given.work, "assets"])
 		Fs.delete_all!(assets)
 		styles = Native.styles!({ rocx: given.rocx, client, into: assets, styled: given.styled })?
@@ -621,7 +751,7 @@ Android := [].{
 			kit,
 			{ dir: asked.dir, work: given.work },
 			|key| {
-				Android.package!(kit, { named: given.named, icon: given.icon, updates: given.updates, dev: Bool.False, work: given.work, host, dexes, assets: Some(assets), key, out: given.out })?
+				Android.package!(kit, { named: given.named, icon: given.icon, updates: given.updates, dev: Bool.False, work: given.work, host: half.host, dexes, assets: Some(assets), key, out: given.out })?
 				Ok({ key: key.named, sha1: Android.sha1!(kit, key) })
 			},
 		)?
@@ -697,11 +827,9 @@ Android := [].{
 		if Hosts.native_target!() != Ok(Arm64Mac) {
 			return {}
 		}
-		native = Fs.join([given.rocx, "native"])
 		step = Term.begin!(given.styled, "what a phone ignores")
 		ran! = || {
-			_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", "rocx-native-mac"]).cwd(native), given.rocx, Bool.False), "cargo build (rocx-native-mac)")?
-			match Cmd.new(Fs.join([native, "target", "release", "rocx-native-mac"])).args(["--app", wasm, "--origin", "http://127.0.0.1:9"]).merged!() {
+			match Cmd.new(Native.program!(given.rocx, Runner)?).args(["--app", wasm, "--origin", "http://127.0.0.1:9"]).merged!() {
 				Ok(mounted) if mounted.code == 0 => Ok(Text.lines(mounted.output).keep_if(|line| line.contains("[Warn]")).map(|line| Text.trim(line.replace_each("[Warn]", ""))))
 				Ok(mounted) => Err(Failed(Text.trim_end(mounted.output)))
 				Err(CantStart(why)) => Err(Failed(why))
@@ -724,16 +852,11 @@ Android := [].{
 	## The dev client: an app's APK with no app in it, which starts each build rocx dev serves, and Kotlin's library whole, for the app's halves it loads.
 	dev_client! : Str, Bool, Str => Try({}, [Failed(Str)])
 	dev_client! = |rocx, styled, out| {
-		kit = Android.kit!(rocx, styled)?
-		bin = Android.ndk!(rocx)?
-		rust = Native.rust!(rocx, Android.triple)?
-		host = Android.host!(kit, bin, rust)?
-		shell = Android.shell!(kit)?
-		kotlin = Android.kotlin!(kit)?
-		verifier = Android.verifier!(kit, rust)?
+		kit = Android.kit!({ rocx, dir: "", styled })?
+		half = Android.half!(kit, { google: Bool.False })?
 		client = { id: "dev.rocx.devclient", label: "rocx dev", version: "0.1", origin: "", handoff: "/auth/app", google: "" }
 		key = { path: Android.debug_key!(kit)?, password: "android", alias: "androiddebugkey", named: "" }
-		Android.package!(kit, { named: client, icon: "", updates: "", dev: Bool.True, work: Fs.dirname(out), host, dexes: Android.dexes!([shell, verifier, kotlin]), assets: None, key, out })
+		Android.package!(kit, { named: client, icon: "", updates: "", dev: Bool.True, work: Fs.dirname(out), host: half.host, dexes: Android.dexes!([half.shell, half.verifier, half.kotlin]), assets: None, key, out })
 	}
 
 	## The app's phone halves for the dev client (D-141): its Kotlin and their list
@@ -741,8 +864,11 @@ Android := [].{
 	## which the client loads with each build.
 	dev_halves! : Str, Bool, { dir : Str, work : Str, out : Str } => Try({}, [Failed(Str)])
 	dev_halves! = |rocx, styled, of| {
-		kit = Android.kit!(rocx, styled)?
-		shell = Android.shell!(kit)?
+		kit = Android.kit!({ rocx, dir: of.dir, styled })?
+		shell = match kit.half {
+			Built(_) => Android.shell!(kit)?
+			Released => Android.released(kit.native, "shell")
+		}
 		match Android.halves!(kit, { dir: of.dir, work: of.work, list: { space: "dev.rocx.devhalves", name: "DevHalves" } }, shell)? {
 			Some(part) => {
 				partial = "${of.out}.part"

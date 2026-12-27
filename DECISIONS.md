@@ -18427,7 +18427,8 @@ hydrated strictly with nothing patched; a mismatch in an `<svg>`, in a `<button>
 
 ## D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts
 
-**Status.** Changed by D-267 (2026-12-26: a phone's build makes the app's Roc a module, not an archive).
+**Status.** Changed by D-267 (2026-12-26: a phone's build makes the app's Roc a module, not an archive) and D-277 (2026-12-27: an
+installed version builds Android's too).
 
 **Context.** An app's APK and its bundle for the iOS simulator were made by `native/android/build.sh`
 (476 lines of bash) and `native/ios/build.sh` (142), and `rocx dev --android` ran the first for the
@@ -19061,3 +19062,52 @@ icon=icon.png        # mobile.properties, beside main.roc
 **Reversible.** Yes.
 
 **Tested.** The build with the phones' stand-ins; Rack's on the Android 16 emulator's launcher.
+
+## D-277 An installed rocx builds Android apps: a release carries the phones' half built
+
+**Status.** Current (2026-12-27).
+
+**Context.** `rocx build --android` worked in a clone alone (D-265): it built the phones' half (the native
+library, the Kotlin shell, `rocx-css`, `rocx-update`) from `native/`, with Rust, the NDK, Zig and a Kotlin
+compiler. Since D-267 none of that half is the app's: the app's Roc is a module beside it, so every app has
+the same library and the same dexes.
+
+**Options.**
+
+1. As it was: an app for a phone takes a clone of rocx, and all those tools.
+2. A download of its own, fetched at the first `rocx build --android`: a second thing to publish, check and
+   keep at the version of the first.
+3. The half built, in each release's archive.
+
+**Decision.** 3.
+
+```
+~/.rocx/versions/<v>/native/
+  platform/                 what the app's Roc is linked with (native/module's object, web/platform's modules)
+  android/librocx.so        the host, one for every app
+  android/parts/<name>/     shell, kotlin, verifier, google: each a dex and its classes
+  android/app/              the manifest, R8's rules
+  bin/                      rocx-css, rocx-update, and on a Mac rocx-native-mac
+```
+
+- **What an app's developer needs** is the Android SDK's build-tools and platform, and Java: aapt2, zipalign
+  and apksigner make and sign the APK. An app with Kotlin of its own needs a Kotlin compiler; no app needs
+  Rust or the NDK. `rocx build --android --update` needs nothing of Android's.
+- **A clone builds as it did.** Which of the two it is, is `Hosts.is_clone!`, as for the server's and the
+  browser's hosts. The dev client of `rocx dev --android` is made in the app's `build/`, as an installed version
+  is read-only.
+- **An app's Kotlin is compiled against the release's classes and Kotlin library**, not the library
+  beside the developer's compiler, as the APK has the release's. A compiler reads the classes of older
+  ones and of one version newer, so the release's are made by the version Android Studio has (2.3.20), not the newest.
+- **An app gets the same updates either way**: what names an update's host (D-268) is of the same files.
+- **It adds 5 to 6 MB to each archive** of 140 to 161 MB (13 to 17 MB unpacked). An app with
+  no phone's app downloads it too: one install, not two.
+- **iOS still takes a clone** and Xcode: its shell is an executable cargo links, with no prebuilt form yet.
+- **Google has no build-tools for Linux on arm64**, so an APK can't be made there; an update can.
+
+**Reversible.** Yes: a clone doesn't change.
+
+**Tested.** The phones' tests, from a read-only install with stand-ins for Android's tools; a draft release installed
+on a Mac and in bare Alpine on arm64 (`just release-test`), an update made on both, for the same host; on the Android
+16 emulator, Rack built by it, whole and with `--shrink`, an app with Kotlin of its own, and `rocx dev
+--android`. The workflow's Android job is new: it runs first in a dry run.

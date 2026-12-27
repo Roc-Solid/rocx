@@ -39,13 +39,11 @@ Updates := [].{
 		}
 	}
 
-	## The app's key, `ROCX_UPDATES_KEY` in the environment or its `.env`, with `rocx-update` built.
+	## The app's key, `ROCX_UPDATES_KEY` in the environment or its `.env`, with `rocx-update`.
 	## Without one, a new one is said, to keep.
 	tool! : { rocx : Str, dir : Str, styled : Bool } => Try(Tool, [Failed(Str)])
 	tool! = |given| {
-		native = Native.dir!(given.rocx)?
-		program = Fs.join([native, "target", "release", "rocx-update"])
-		_ = Term.step!(given.styled, "updates", || Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", "rocx-native", "--bin", "rocx-update"]).cwd(native), given.rocx, Bool.False), "cargo build (rocx-update)"))?
+		program = Term.step!(given.styled, "updates", || Native.program!(given.rocx, Update))?
 		key = Mobile.secret!(given.dir, "ROCX_UPDATES_KEY")
 		if key.is_empty() {
 			made = Text.trim(Hosts.run!(Cmd.new(program).args(["key"]), "rocx-update key")?)

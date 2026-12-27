@@ -5,6 +5,7 @@
 ## else), in one step at the end: a build that fails leaves the one before.
 import pf.File
 import pf.Stderr
+import pf.Stdout
 import Android
 import Fs
 import Hosts
@@ -179,6 +180,44 @@ Phone := [].{
 				Ok({})
 			}
 			Err(Failed(message)) => Phone.failed!(message)
+		}
+	}
+
+	## Whether `rocx self-build`'s words ask for the phones' half of a release (`release!`).
+	releases : List(Str) -> Bool
+	releases = |words| ["android", "phone-tools"].contains(Phone.word(words, "--host"))
+
+	word : List(Str), Str -> Str
+	word = |words, name|
+		match words.find_first_index(|each| each == name) {
+			Ok(at) => words.get(at + 1) ?? ""
+			Err(_) => ""
+		}
+
+	## The phones' half as an installed version has it (D-277), into `--output <dir>`, for
+	## release/pack.sh: `rocx self-build --host android`, what every machine's archive carries
+	## (`Android.release!`), and `--host phone-tools --target <target>`, the programs that run on one
+	## (`Native.programs_for!`).
+	release! : Str, List(Str) => Try({}, [Exit(I32)])
+	release! = |rocx, words| {
+		out = Phone.word(words, "--output")
+		target = Hosts.target_of(Phone.word(words, "--target"))
+		into = Fs.resolve(Fs.cwd!(), [out])
+		made = match (Phone.word(words, "--host"), target) {
+			_ if out.is_empty() => Err(Failed("rocx self-build --host android|phone-tools: and --output, the folder it goes to"))
+			("android", _) => Android.release!(rocx, Term.styled!(), into)
+			(_, Ok(found)) => Native.programs_for!(rocx, found, into)
+			(_, Err(Unknown)) => Err(Failed("rocx self-build --host phone-tools: and --target, one of ${Str.join_with(Hosts.all_targets.map(Hosts.target_name), ", ")}"))
+		}
+		match made {
+			Ok({}) => {
+				_ = Stdout.line!(into)
+				Ok({})
+			}
+			Err(Failed(message)) => {
+				_ = Stderr.line!(message)
+				Err(Exit(1))
+			}
 		}
 	}
 

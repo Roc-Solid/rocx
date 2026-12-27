@@ -58,8 +58,9 @@ or a phone on USB, it installs the dev client there and opens it on your app; ea
 With `--lan`, the server listens on your network too, and `rocx dev` prints a QR code that a phone
 on the same Wi-Fi scans to get the dev client and connect.
 
-It needs the Android SDK (`$ANDROID_HOME`, else `~/Library/Android/sdk`), the Android NDK
-(`$ANDROID_NDK`), Rust's `aarch64-linux-android` target, Java and the Kotlin compiler.
+It needs the Android SDK and Java, which Android Studio brings. A clone of rocx builds the phones'
+half itself, so there it needs the Android NDK, Rust's `aarch64-linux-android` target and the Kotlin
+compiler too.
 [native/README.md](../../native/README.md) ("Setting up" and "Dev mode") says
 how to get each, and how the phone runs the page.
 

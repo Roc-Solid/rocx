@@ -108,20 +108,37 @@ native/phone-hello/routes/+page.rocx
 
 ## Setting up
 
-Already on this Mac: the Android SDK (`~/Library/Android/sdk`: platforms 36 and 37, build-tools 35
-and 36, the emulator, the arm64 API 37 image and the AVD `Medium_Phone_API_37.0`), Android Studio's
-Java 25 (JBR) and its Kotlin compiler (`plugins/Kotlin/kotlinc`, Kotlin 2.3.20), Zig and Rust from
-Nix.
+**To build an app** with an installed rocx (D-277): the Android SDK's build-tools and its platform 36,
+and Java. Android Studio brings both. Without it, a JDK (17 or later) and Google's command-line tools:
 
-Installed for the spike:
+```sh
+sdkmanager "build-tools;36.0.0" "platforms;android-36" platform-tools
+```
 
-| What | How | Where |
+rocx takes them from `$ANDROID_HOME` (else where Android Studio puts the SDK: `~/Library/Android/sdk`,
+`~/Android/Sdk` on Linux) and `$JAVA_HOME` (else Android Studio's Java, else the `java` on PATH). An app with Kotlin of
+its own in `android/` needs a Kotlin compiler too: `$KOTLINC`, else Android Studio's, else the `kotlinc`
+on PATH, 2.3 or later. There is no Rust, no NDK and no Gradle. An update over the air (`--update`) needs none of
+this, so a server's machine can make one. An APK can't be made on Linux on arm64: Google has no
+build-tools for it.
+
+The release has the rest built, in its `native/` (`release/hosts.sh`, `release/pack.sh`):
+
+| There | What | In a clone |
 |---|---|---|
-| Android NDK 30.0.16248370 (2.8 GB unpacked) | Nix: `NIXPKGS_ALLOW_UNFREE=1 NIXPKGS_ACCEPT_ANDROID_SDK_LICENSE=1 nix build --impure --out-link ~/rocx/.tools/android-ndk nixpkgs#androidenv.androidPkgs.ndk-bundle` | `/nix/store/…-android-sdk-ndk-30.0.16248370`, a GC root at `.tools/android-ndk` (the shared `.tools`) |
-| Rust's std for `aarch64-linux-android` | `rustup target add aarch64-linux-android` on the repo's rustup toolchain (`RUSTUP_HOME=.tools/rust/rustup CARGO_HOME=.tools/rust/cargo`, Rust 1.100.0); Nix's Rust (1.99, no rustup) has no way to add a target | `.tools/rust/rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-linux-android` |
+| `platform/` | what the app's Roc is linked with (D-267) | `native/module`, by cargo and Zig |
+| `android/librocx.so` | the host, one for every app | `native/android` and `native/core`, by cargo and the NDK |
+| `android/parts/` | the Kotlin as dexes, with the classes an app's own Kotlin is compiled against and `--shrink` starts from | `native/android/app` and `google`, by kotlinc and d8 |
+| `bin/` | `rocx-css`, `rocx-update`, and on a Mac `rocx-native-mac`, which says what a phone ignores | `native/core` and `native/mac`, by cargo |
 
-Nothing else: no Gradle download (the SDK's own tools build the APK), no change to the shell's
-config or dotfiles, and the AVD runs with `-read-only`, so its own files don't change either.
+**To build the phones' half itself**, in a clone: these, kotlinc for every app, and
+
+| What | How |
+|---|---|
+| Android NDK 30.0.16248370 (2.8 GB unpacked) | `sdkmanager "ndk;30.0.16248370"`, or with Nix `NIXPKGS_ALLOW_UNFREE=1 NIXPKGS_ACCEPT_ANDROID_SDK_LICENSE=1 nix build --impure --out-link .tools/android-ndk nixpkgs#androidenv.androidPkgs.ndk-bundle`. rocx looks at `$ANDROID_NDK`, then `.tools/android-ndk`, then the SDK's `ndk/` |
+| Rust's std for `aarch64-linux-android` | rocx adds it with rustup, to the Rust `just setup` put in `.tools/rust` when the system's has no rustup |
+
+iOS is built in a clone alone, with Xcode.
 
 ## Building and running
 
@@ -265,7 +282,8 @@ bin/rocx dev native/phone-hello --port 8095 --android --lan    # and phones on t
 
 `rocx dev --android` does what `rocx dev` does (builds the app, serves it, builds again on each
 save) and, with each build, builds the app's Roc for the phone too. At start it builds the dev
-client (about a minute) if it is missing, older than what
+client (about a minute in a clone; seconds with an installed rocx, which has its parts, into the app's
+`build/android/dev-client`) if it is missing, older than what
 it is made from (native/'s sources, web/platform's header), or built for another fingerprint (another
 Roc compiler; `rocx-dev.fingerprint` beside the APK notes the one it was built for). If `adb` sees the emulator or a phone
 on USB, it reverses the server's port to it, installs the dev client if it was built or isn't on

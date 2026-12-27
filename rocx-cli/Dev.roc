@@ -970,11 +970,11 @@ Dev := [].{
 	## platform a build is for (`fingerprint`), which the dev client checks against its own.
 	Phone : { work : Str, served : Str, base : Str, adb : Str, fingerprint : Str, rocx : Str }
 
-	## What `--android` needs: the Android SDK (`Android.sdk!`) for adb, and the NDK (`Android.ndk!`)
-	## for the dev client's host.
+	## What `--android` needs: the Android SDK, for adb and the dev client's APK, with what else that
+	## is built with (`Android.kit!`).
 	phone! : Str, Str, Tools => Try(Phone, [Failed(Str)])
 	phone! = |dir, rocx, tools| {
-		match Android.ndk!(rocx) {
+		match Android.kit!({ rocx, dir, styled: Bool.False }) {
 			Ok(_) => {}
 			Err(Failed(why)) => return Err(Failed("rocx dev --android: ${why}"))
 		}
@@ -1101,7 +1101,7 @@ Dev := [].{
 			_ = Stderr.line!("rocx dev --android: ${line}")
 			{}
 		}
-		apk = Fs.join([phone.rocx, "native", "android", "build", "dev-client", "rocx-dev.apk"])
+		apk = Fs.join([if (Hosts.is_clone!(phone.rocx)) Fs.join([phone.rocx, "native", "android", "build"]) else phone.work, "dev-client", "rocx-dev.apk"])
 		built = match Dev.phone_client!(phone, apk) {
 			Ok(fresh) => fresh
 			Err(Failed(why)) => {
@@ -1262,10 +1262,10 @@ Dev := [].{
 		Str.from_utf8_lossy($out)
 	}
 
-	## The dev client's APK, built (`Android.dev_client!`, about a minute) when it
-	## is missing, older than what it is made from (native/'s sources and web/platform's header), or
-	## built for another fingerprint (another compiler: `rocx-dev.fingerprint` beside it says which).
-	## Whether it was built now.
+	## The dev client's APK, built (`Android.dev_client!`, about a minute; seconds with an installed
+	## version, which has its parts) when it is missing, older than what it is made from (native/'s
+	## sources and web/platform's header), or built for another fingerprint or by another installed
+	## version (another compiler: `rocx-dev.fingerprint` beside it says which). Whether it was built now.
 	phone_client! : Phone, Str => Try(Bool, [Failed(Str)])
 	phone_client! = |phone, apk| {
 		made = File.modified!(apk)
@@ -1275,7 +1275,9 @@ Dev := [].{
 		# The platform the client was built for (its fingerprint), as this rocx dev noted it when it
 		# built the client: another compiler or header means another client.
 		noted = Fs.join([Fs.dirname(apk), "rocx-dev.fingerprint"])
-		var $fresh = made > 0 and Fs.read_or_empty!(noted) == phone.fingerprint
+		version = Text.trim(Fs.read_or_empty!(Fs.join([phone.rocx, "VERSION"])))
+		by = if (version.is_empty()) phone.fingerprint else "${phone.fingerprint} ${version}"
+		var $fresh = made > 0 and Fs.read_or_empty!(noted) == by
 		for dir in sources {
 			if !Hosts.not_newer!(dir, made) {
 				$fresh = Bool.False
@@ -1289,11 +1291,11 @@ Dev := [].{
 		if $fresh {
 			return Ok(Bool.False)
 		}
-		_ = Stderr.line!("rocx dev --android: building the dev client (about a minute)")
+		_ = Stderr.line!("rocx dev --android: building the dev client${if (version.is_empty()) " (about a minute)" else ""}")
 		Fs.make_dirs!(Fs.dirname(apk))
 		match Android.dev_client!(phone.rocx, Term.styled!(), apk) {
 			Ok({}) => {
-				_ = Fs.write!(noted, phone.fingerprint)
+				_ = Fs.write!(noted, by)
 				Ok(Bool.True)
 			}
 			Err(Failed(why)) => Err(Failed("the dev client didn't build:\n${why}"))

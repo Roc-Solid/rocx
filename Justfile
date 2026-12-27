@@ -1067,9 +1067,10 @@ glue-check:
 # the workflow's, on a tag the user pushes.
 
 # What a release carries that is built per target (release/hosts.sh), into release/out/hosts/: the
-# ones named, or what this machine builds (a Mac: arm64mac, arm64musl, x64musl and wasm32; Linux:
-# arm64musl, x64musl and wasm32). A musl target needs rustup's target and llvm-strip
-# (`rustup component add llvm-tools`).
+# ones named, or what this machine builds (a Mac: arm64mac, arm64musl, x64musl, wasm32 and android, the
+# phones' half; Linux: arm64musl, x64musl and wasm32, and android on x86_64). A musl target needs
+# rustup's target and llvm-strip (`rustup component add llvm-tools`); android, Android's SDK and NDK,
+# Java and kotlinc (native/README.md, "Setting up").
 release-hosts *targets:
     ROC={{ roc }} ROCX={{ rocx }} release/hosts.sh {{ targets }}
 
