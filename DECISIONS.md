@@ -19277,7 +19277,7 @@ with and without a version, and a 404.
 
 ## D-281 A static file the markup names has its content's hash in its name
 
-**Status.** Current (2026-12-27).
+**Status.** Changed by D-282 (2026-12-27: a phone's app keeps its own stylesheets under a newer server).
 
 **Context.** An app writes `<link rel="stylesheet" href="/theme.css">` for a file in its `static/`. Since D-280
 nobody gets an old one, at the price of a request for each file on each page. And two builds could still mix: a
@@ -19339,3 +19339,46 @@ applied beside the app's own.
 an old name); test/hashed.test.mjs (two releases, a static copy under a base, strict hydration in Chromium
 and Gecko); native/core's tests (tables and texts in each order); test/phones.test.mjs (what an APK, an
 update, a bundle and an iOS app carry).
+
+## D-282 An installed app keeps its own stylesheets under a newer server
+
+**Status.** Current (2026-12-27).
+
+**Context.** An app on a phone has its stylesheets compiled in it (D-156, D-281), and is often older than its
+server: a deploy is at once, an update is when the phone takes it. A newer server's document links its own
+build's (`/theme-<another hash>.css`), a name the app has no table for, so the phone fetched it and applied it to the
+app's views, which are the older build's. A scoped class that build renamed or a token it changed styled them
+wrong. It reached the page in two ways: a `<NoHydration>` filled from the server's document, whose `<link>`
+came after the app's own; and a whole document (a form's post, a sign-in's way back), whose `<head>` took the place of
+the app's stylesheets.
+
+**Options.**
+
+1. Look a name up without its hash: where the app has a build of that file, the app's is the one.
+2. Fetch none of the app's server's stylesheets: one a newer page adds would be missing with no word.
+3. Send the app's build with each request, and have the server answer with that build's: it doesn't have it.
+
+**Decision.** 1, in `native/core/src/native.rs`.
+
+- **An address the app has no table for** is compared without the hash `rocx build` puts in a name, with those
+  of the app's root layout: the same folder and the same name is another build of the same file, and the app's own is
+  applied, once. When several of the app's share that name, all of them are, in the app's order.
+- **A document whose `<head>` lacks one of the app's own** is another build's. The app's come first then, in its
+  root layout's order, and what the document adds after them. So a stylesheet the newer build renamed or dropped
+  still styles the app's views.
+- **A stylesheet the app has no build of** is fetched, as before: the newer server's own addition, another
+  site's, one whose address the markup doesn't say.
+
+It is rocx-native's, for both phones' shells. A browser loads the document it was sent and its stylesheets, and nothing
+changes there or in the server.
+
+**Costs.** What a `<NoHydration>` shows is the newer server's markup in the app's older styles, so a class
+that only the newer build has is unstyled until the app is updated. An app installed before this has the
+older behaviour until it gets a new APK: the host isn't part of an update (D-268).
+
+**Reversible.** Yes: `tables_of` and `applied` are the whole of it.
+
+**Tested.** native/core's `a_newer_servers_stylesheets_dont_take_the_apps_own_place` (both ways, a renamed sheet, the
+same name in another folder and at another site). On the Android emulator, examples/quiz's app against a server
+built after its CSS changed: opened, and after a form's post, it kept its look and asked for no stylesheet; the
+app without this asked for both. Not on iOS, which wasn't built.

@@ -605,8 +605,9 @@ pub fn project(engine: &mut Engine) -> (u64, HashMap<u64, Rc<View>>, bool) {
 /// server's render put there, which the phone's own document lacks when it is in a
 /// `<NoHydration>`), then each `<style>`'s text and each `<link rel="stylesheet">` in the document
 /// (the app's own is a file since D-040: `Styles.href`). A stylesheet the app has compiled
-/// (`add_table`) comes as its table, nothing fetched or parsed; the rest as their text. And whether
-/// one is still on its way (`Engine::sheet` asks the server for it).
+/// (`add_table`) comes as its table, nothing fetched or parsed, and so does another build's of it,
+/// which a newer server links (`tables_of`); the rest as their text. And whether one is still on
+/// its way (`Engine::sheet` asks the server for it).
 fn stylesheet(engine: &mut Engine) -> (Vec<css::Part>, bool) {
     struct Found {
         parts: Vec<css::Part>,
@@ -618,8 +619,16 @@ fn stylesheet(engine: &mut Engine) -> (Vec<css::Part>, bool) {
             return;
         }
         found.seen.push(href.clone());
-        if let Some(table) = table_for(&href) {
-            found.parts.push(css::Part::Table(table));
+        let own = tables_of(&href);
+        if !own.is_empty() {
+            for name in own {
+                if !found.seen.contains(&name)
+                    && let Some(table) = table_for(&name)
+                {
+                    found.seen.push(name);
+                    found.parts.push(css::Part::Table(table));
+                }
+            }
             return;
         }
         match engine.sheet(&href) {
@@ -640,7 +649,7 @@ fn stylesheet(engine: &mut Engine) -> (Vec<css::Part>, bool) {
             reduced: screen.reduced,
         }
     });
-    for sheet in engine.nav.sheets.clone() {
+    for sheet in applied(engine.nav.sheets.clone()) {
         if sheet.media.as_deref().is_some_and(|media| !css::media_applies(media, screen)) {
             continue;
         }
@@ -753,6 +762,60 @@ pub fn first_sheets() -> Vec<nav::HeadSheet> {
             .collect();
     }
     order.into_iter().filter(|sheet| table_for(&sheet.href).is_some()).collect()
+}
+
+thread_local! {
+    /// The app's own stylesheets, in its root layout's order (`own_sheets`).
+    static OWN: RefCell<Vec<nav::HeadSheet>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The app's own stylesheets (`first_sheets`), as it starts: a newer server's documents link other
+/// builds of them, which don't take their place (D-282).
+pub fn own_sheets(sheets: Vec<nav::HeadSheet>) {
+    OWN.with(|own| *own.borrow_mut() = sheets);
+}
+
+/// The stylesheets a document's `<head>` links (`linked`), as this app applies them. A document that
+/// lacks one of the app's own is another build's (D-282): the app's come first then, in its own
+/// order, and of the document's only those the app has no build of add to them (`tables_of`).
+fn applied(linked: Vec<nav::HeadSheet>) -> Vec<nav::HeadSheet> {
+    OWN.with(|own| {
+        let own = own.borrow();
+        if own.iter().all(|sheet| linked.iter().any(|each| each.href == sheet.href)) {
+            return linked;
+        }
+        own.iter().cloned().chain(linked).collect()
+    })
+}
+
+/// The compiled tables a stylesheet's URL is read from, by their files' names: its own, or, where
+/// the app has another build of that file, the app's (D-282; `/theme-<another hash>.css`: the
+/// server is newer than the app). None for one the app has none of: it is fetched.
+fn tables_of(href: &str) -> Vec<String> {
+    let path = href.split(['?', '#']).next().unwrap_or(href);
+    let file = path.rsplit('/').next().unwrap_or(path);
+    if table_for(href).is_some() {
+        return vec![file.to_string()];
+    }
+    let Some(plain) = without_hash(path) else { return Vec::new() };
+    OWN.with(|own| {
+        own.borrow()
+            .iter()
+            .filter(|sheet| without_hash(&sheet.href).as_ref() == Some(&plain))
+            .filter(|sheet| table_for(&sheet.href).is_some())
+            .filter_map(|sheet| sheet.href.rsplit('/').next().map(str::to_string))
+            .collect()
+    })
+}
+
+/// `/css/theme.css` for `/css/theme-0123456789abcdef.css`: an address without the hash `rocx build`
+/// puts in it (D-281). None for one with none.
+fn without_hash(path: &str) -> Option<String> {
+    let (lead, extension) = path.rsplit_once('.')?;
+    let (name, hash) = lead.rsplit_once('-')?;
+    let hashed =
+        hash.len() == 16 && hash.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    hashed.then(|| format!("{name}.{extension}"))
 }
 
 /// The names of the stylesheets compiled for the app (D-156).
@@ -5940,6 +6003,78 @@ mod tests {
             ]
         );
         set_order("");
+    }
+
+    #[test]
+    fn a_newer_servers_stylesheets_dont_take_the_apps_own_place() {
+        use Make::*;
+        let page = |link: Option<&'static str>| {
+            let mut all = vec![El("div", &[("class", "card")], vec![Text("title")])];
+            // What a `<NoHydration>` filled from the server's document leaves in the page's own.
+            if link.is_some() {
+                all.push(El(
+                    "link",
+                    &[("rel", "stylesheet"), ("href", "/rocx/own-bbbbbbbbbbbbbbbb.css")],
+                    vec![],
+                ));
+            }
+            all
+        };
+        let shade = |model: &Model| {
+            model
+                .seen()
+                .into_iter()
+                .find_map(|(_, shape)| shape.props.get("style.background").cloned())
+                .expect("the card's background")
+        };
+        screen(".card { background: #00f; }", page(None));
+        let blue = shade(&fresh());
+        for (name, css) in [
+            ("brand-aaaaaaaaaaaaaaaa.css", ".card { background: #f00; }"),
+            ("own-aaaaaaaaaaaaaaaa.css", ".card { background: #00f; }"),
+        ] {
+            assert!(add_table(name, css::compile(css).0));
+        }
+        let shown = |sheets: &[&str], link| {
+            own_sheets(vec![
+                "/brand-aaaaaaaaaaaaaaaa.css".into(),
+                "/rocx/own-aaaaaaaaaaaaaaaa.css".into(),
+            ]);
+            // The app's first frame, then the server's stylesheets: one of them still on its way
+            // holds no later frame.
+            screen("", page(link));
+            let mut model = fresh();
+            let sheets = sheets.iter().map(|&href| href.into()).collect();
+            engine::with(|engine| {
+                engine.nav.sheets = sheets;
+                engine.dom.version += 1;
+            });
+            render_into(&mut model);
+            let shade = shade(&model);
+            let asked = engine::with(|engine| engine.sheets_asked());
+            own_sheets(Vec::new());
+            (shade, asked)
+        };
+        let none: Vec<String> = Vec::new();
+        let own = ["/brand-aaaaaaaaaaaaaaaa.css", "/rocx/own-aaaaaaaaaaaaaaaa.css"];
+        // In a `<NoHydration>`: the newer build's own.css, whose place this app's has.
+        assert_eq!(shown(&own, Some("newer")), (blue.clone(), none.clone()));
+        // A newer server's whole `<head>` (a form's post), in another order too: this app's, in its own.
+        let newer = ["/rocx/own-bbbbbbbbbbbbbbbb.css", "/brand-bbbbbbbbbbbbbbbb.css"];
+        assert_eq!(shown(&newer, None), (blue.clone(), none.clone()));
+        // One that build renamed: this app's stays, and the one this app hasn't is fetched.
+        let renamed = ["/look-bbbbbbbbbbbbbbbb.css", "/rocx/own-aaaaaaaaaaaaaaaa.css"];
+        assert_eq!(
+            shown(&renamed, None),
+            (blue.clone(), vec!["/look-bbbbbbbbbbbbbbbb.css".to_string()])
+        );
+        // The same name in another folder, or at another site, is another stylesheet.
+        for other in
+            ["/admin/brand-bbbbbbbbbbbbbbbb.css", "https://a.example/brand-bbbbbbbbbbbbbbbb.css"]
+        {
+            let (shade, asked) = shown(&[own[0], own[1], other], None);
+            assert_eq!((shade, asked), (blue.clone(), vec![other.to_string()]));
+        }
     }
 
     fn copy_make<'a>(make: &Make<'a>) -> Make<'a> {

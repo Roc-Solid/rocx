@@ -494,7 +494,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-259 rocx and the code it writes hold a closed set as a union, not as text
 - D-260 Passwords are hashed by the server's host: `Password.hash!` and `check!`
 - D-280 A static file is asked for again before each use, and its tag is of its bytes (changed by D-281)
-- D-281 A static file the markup names has its content's hash in its name
+- D-281 A static file the markup names has its content's hash in its name (changed by D-282)
 
 ### Databases
 
@@ -638,5 +638,6 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-276 An app's icon on phones is one square PNG
 - D-277 An installed rocx builds Android apps: a release carries the phones' half built (changed by D-279)
 - D-278 An app bundle for Google Play is an APK's parts in another zip: `rocx build --android --aab`
+- D-282 An installed app keeps its own stylesheets under a newer server
 
 <!-- end of the decisions index -->

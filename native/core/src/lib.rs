@@ -294,6 +294,7 @@ pub fn start(
     let origin = if origin.is_empty() || origin == "none" { nav::NO_SERVER } else { origin };
     engine::init(Rc::new(Phone), origin.to_string(), path.to_string());
     let sheets = native::first_sheets();
+    native::own_sheets(sheets.clone());
     engine::with(|engine| engine.nav.sheets = sheets);
     nav::start(path);
     pump();

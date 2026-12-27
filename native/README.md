@@ -1080,11 +1080,13 @@ compiled at build time** (D-156, D-281): the one its components' `<style>`s make
 `rocx-css`: the rules, selectors and declarations as `parse` makes them, in a binary layout of its own),
 which the APK and its updates carry in `assets/rocx/` and the shell hands the host at start; a `<link>` to
 that file is read from the table, with nothing fetched or parsed, and the first frame doesn't wait for
-it. The file's name has its content's hash in it, so an installed app never mixes its own build with
-another's CSS. Tables and fetched sheets apply in the order the document links them; before the phone has
+it. The file's name has its content's hash in it, and an app older than its server keeps its own (D-282):
+where a document of the server's links another build of a stylesheet the app has (`/theme-<another
+hash>.css`), the app's is applied and nothing is fetched. What the server writes in a `<NoHydration>` is
+still the newer build's, so a class only that build has is unstyled until the app is updated. Tables and fetched sheets apply in the order the document links them; before the phone has
 a document, in the order of the root layout, which the build writes beside the tables (`sheets.txt`: a
 line each, an address, a tab and its `media`). Any other stylesheet (one whose address isn't written in
-the markup, another site's, the dev client's, a server's newer than the APK's) is
+the markup, another site's, the dev client's, one a newer server added) is
 asked of the server as a browser asks for it, its first frame waiting, and parsed once for its
 text. `@media` is kept with its rules and answered for the screen at hand, so a rotation, the dark
 scheme or the phone's "remove animations" parse nothing again. What a phone ignores of the
