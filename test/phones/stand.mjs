@@ -29,7 +29,7 @@ export function stand() {
 	mkdirSync(at("sdk/build-tools/9.0.0"), { recursive: true });
 	put("sdk/platforms/android-36/android.jar", "android");
 	for (const name of ["aarch64-linux-android29-clang", "llvm-ar"]) link(join("ndk/toolchains/llvm/prebuilt/this/bin", name));
-	for (const name of ["java", "keytool"]) link(join("java/bin", name));
+	for (const name of ["java", "keytool", "jarsigner"]) link(join("java/bin", name));
 	link("kotlinc/bin/kotlinc");
 	put("kotlinc/lib/kotlin-stdlib.jar", "stdlib");
 	// The real Rust, for what isn't a phone's (tool.mjs): the system's, else the one in .tools, as

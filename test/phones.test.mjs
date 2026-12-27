@@ -205,6 +205,47 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	}
 });
 
+test("rocx build --android --aab: the APK's parts as an app bundle, for Google Play", { skip, timeout: 10 * 60 * 1000 }, () => {
+	const key = { ROCX_ANDROID_KEYSTORE: Buffer.from("a keystore").toString("base64"), ROCX_ANDROID_KEYSTORE_PASSWORD: "hush" };
+	const bundle = join(s.app, "Acme App.aab");
+	const built = build(["--android", "--aab", "--opt", "dev", "--trust", s.at("ca.pem")], key);
+	assert.equal(built.status, 0, built.said);
+	const files = s.unzip(bundle);
+	const names = Object.keys(files).sort();
+	const styles = names.filter((name) => /^base\/assets\/rocx\/styles-\w+\.css\.rcss$/.test(name));
+	assert.equal(styles.length, 1, names.join(" "));
+	assert.deepEqual(names.filter((name) => !styles.includes(name) && !/\/dex\/classes\d\.dex$/.test(name)), ["BundleConfig.pb", "base/assets.pb", "base/assets/rocx/app.wasm", "base/assets/rocx/trust.pem", "base/dex/classes.dex", "base/lib/arm64-v8a/librocx.so", "base/manifest/AndroidManifest.xml", "base/native.pb"]);
+	assert.equal(files["base/dex/classes.dex"], "dex of shell.jar");
+	assert.match(files["base/manifest/AndroidManifest.xml"], /package="dev\.acme\.app"/);
+	assert.match(files["BundleConfig.pb"], /1\.18\.3[\s\S]*assets\/rocx\/\*\.wasm/);
+	assert.ok(built.named("aapt2").find((each) => each.args[0] === "link").args.includes("--proto-format"));
+	assert.deepEqual([built.named("zipalign").length, built.named("java").filter((each) => each.args.includes("sign")).length], [0, 0], "Play aligns and signs the APKs");
+
+	// Signed with the only key of the app's keystore, which is gone from the disk after; its password is said nowhere.
+	const [signs] = built.named("jarsigner");
+	assert.equal(signs.args.at(-1), "acme");
+	assert.equal(signs.args[signs.args.indexOf("-keystore") + 1], join(s.app, "build/apk/release.keystore"));
+	assert.ok(!existsSync(join(s.app, "build/apk/release.keystore")));
+	assert.doesNotMatch(built.said + JSON.stringify(built.tools.map((each) => each.args)), /hush/);
+	assert.match(built.stderr, /signed by its upload key \(SHA-1 AA:BB:CC\)/);
+	assert.doesNotMatch(built.stderr, /debug key|rocx run/);
+
+	const before = readFileSync(bundle);
+	const several = build(["--android", "--aab", "--opt", "dev", "--host-only"], { ...key, PHONES_KEYS: "Alias name: acme\nAlias name: other" });
+	assert.equal(several.status, 1);
+	assert.match(several.stderr, /ROCX_ANDROID_KEYSTORE has 2 keys/);
+	assert.deepEqual(readFileSync(bundle), before);
+	const debug = build(["--android", "--aab", "--opt", "dev", "--host-only", "--out", s.at("debug.aab")]);
+	assert.equal(debug.status, 0, debug.said);
+	assert.match(debug.stderr, /debug key, which Google Play refuses/);
+	assert.equal(debug.named("jarsigner")[0].args.at(-1), "androiddebugkey");
+
+	const run = s.run(rocx, ["run", bundle]);
+	assert.equal(run.status, 1);
+	assert.match(run.stderr, /an app bundle, for Google Play/);
+	rmSync(bundle);
+});
+
 test("the settings' old file is refused, by a build and by rocx check, saying where they are now", { skip, timeout: 60 * 1000 }, () => {
 	s.put("Acme App/android/app.properties", "id=dev.acme.old\n");
 	s.put("Acme App/main.roc", readFileSync(join(root, "examples/hello/main.roc"), "utf8"));

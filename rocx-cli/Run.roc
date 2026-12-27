@@ -127,6 +127,9 @@ Run := [].{
 			Ok(kind) => return if (Fs.exists!(asked.at)) Ok({ path: asked.at, kind }) else Err(Failed("there is no ${shown(asked.at)}: rocx build ${Run.flag(kind)} makes one"))
 			Err(NotAnApp) => {}
 		}
+		if asked.at.ends_with(".aab") {
+			return Err(Failed("${shown(asked.at)} is an app bundle, for Google Play, which makes the phones' APKs of it: rocx build --android makes an APK to run"))
+		}
 		if !Fs.is_dir!(asked.at) {
 			return Err(Failed("${shown(asked.at)} is neither an app's directory, an .apk nor an .app"))
 		}

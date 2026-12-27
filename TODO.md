@@ -550,8 +550,8 @@ and what is parked, with why.
   four examples (adb's taps drove them), the line in its `.rocx` file for each CSS warning a phone
   build prints and the dev client's builds with their stylesheet compiled (D-156), HTTPS's gaps
   (D-165: HTTP/2, `--trust` scoped to one host, rustls-platform-verifier 0.7 with the shell's move
-  to jni 0.22), what `rocx build --android` lacks for a store (an AAB,
-  other ABIs; D-265), the app's icon on iOS (D-276), a button whose label wraps because its flex row is narrow (it keeps one
+  to jni 0.22), what `rocx build --android` lacks for a store (a bundle
+  uploaded to Google Play, D-278; other ABIs), the app's icon on iOS (D-276), a button whose label wraps because its flex row is narrow (it keeps one
   line's height on Android, where a browser grows it), D-144's https App
   Link in place of its custom scheme (`rocx build --android` taking the URI, the manifest's `autoVerify`
   filter, assetlinks.json; checked on a phone with the release key), Google's sheet below Android

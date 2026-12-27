@@ -289,7 +289,8 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   once per feature set for a release; `cli/host` for rocx itself.
 - **Phones**: `rocx build --android` and `--ios` (D-265; `rocx-cli/Android.roc`, `Ios.roc`) build the
   browser's copy as a module (`app.wasm`, D-267, on web/platform with `native/module` for its host) and
-  the native host, and package the two (an APK; a bundle for the simulator); `--no-server`
+  the native host, and package the two (an APK, or with `--aab` an app bundle for Google Play, D-278; a bundle
+  for the simulator); `--no-server`
   builds an app that has none. `--updates` builds an Android app that takes updates over the air (D-268),
   and `--update` writes one (`rocx-cli/Updates.roc`; the phone's half is `native/core/src/updates.rs`, which also
   finds when a newer version needs the app installed again, D-275).
@@ -621,5 +622,6 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-275 An app that no update can reach is told that a newer one is there
 - D-276 An app's icon on phones is one square PNG
 - D-277 An installed rocx builds Android apps: a release carries the phones' half built
+- D-278 An app bundle for Google Play is an APK's parts in another zip: `rocx build --android --aab`
 
 <!-- end of the decisions index -->

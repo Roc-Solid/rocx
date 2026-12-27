@@ -66,7 +66,8 @@ else if (name === "java") {
 	copyFileSync(args.at(-1), after("--out"));
 	put(`${after("--out")}.idsig`, "");
 } else if (name === "keytool" && args[0] === "-genkeypair") put(after("-keystore"), "key");
-else if (name === "keytool") console.log("Certificate fingerprints:\n\t SHA1: AA:BB:CC\n\t SHA256: DD");
+else if (name === "jarsigner") copyFileSync(args.at(-2), after("-signedjar"));
+else if (name === "keytool") console.log(`${process.env.PHONES_KEYS ?? "Alias name: acme"}\nCertificate fingerprints:\n\t SHA1: AA:BB:CC\n\t SHA256: DD`);
 else if (name === "adb") {
 	if (args[0] === "devices") console.log(process.env.PHONES_DEVICES ?? "List of devices attached\nemulator-5554\tdevice");
 	else if (args.includes("install") && process.env.PHONES_INSTALL) {

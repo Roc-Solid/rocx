@@ -32,6 +32,7 @@ examples/*/dist/
 examples/*/*.tar
 # And a phone's app of it (`rocx build --android`, `--ios`)
 *.apk
+*.aab
 examples/*/*.app/
 native/phone-hello/*.app/
 web/platform/targets/

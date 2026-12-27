@@ -33,7 +33,7 @@ BuildArgs := [].{
 	phones = ["--origin", "--no-server", "--id", "--label", "--trust", "--stories", "--host-only"]
 
 	androids : List(Str)
-	androids = ["--google", "--handoff", "--shrink", "--updates", "--update"]
+	androids = ["--google", "--handoff", "--shrink", "--updates", "--update", "--aab"]
 
 	## The flags that take a value, their value the next word.
 	valued : List(Str)
@@ -78,7 +78,7 @@ BuildArgs := [].{
 			value = before.get($i + 1) ?? ""
 			if (BuildArgs.phones.contains(word) and !phone) or (BuildArgs.androids.contains(word) and !android) {
 				return Err(Usage("rocx build${mode}: not with ${word}\n${usage}"))
-			} else if BuildArgs.modes.contains(word) or ["--shrink", "--stories", "--host-only", "--update"].contains(word) {
+			} else if BuildArgs.modes.contains(word) or ["--shrink", "--stories", "--host-only", "--update", "--aab"].contains(word) {
 				$i = $i + 1
 			} else if word == "--no-server" {
 				$origin = Given(NoServer)
@@ -189,7 +189,10 @@ BuildArgs := [].{
 			stories = before.contains("--stories")
 			host_only = before.contains("--host-only")
 			if android {
-				Ok(Android({ dir, out: at, origin: $origin, id: $id, label: $label, google: $google, handoff: $handoff, opt, shrink: before.contains("--shrink"), trust: $trust, stories, host_only, updates: $updates, makes: if (before.contains("--update")) Update else App }))
+				if before.contains("--update") and before.contains("--aab") {
+					return Err(Usage("rocx build --android: --aab (an app for Google Play) or --update (an update of an installed one), not both\n${usage}"))
+				}
+				Ok(Android({ dir, out: at, origin: $origin, id: $id, label: $label, google: $google, handoff: $handoff, opt, shrink: before.contains("--shrink"), trust: $trust, stories, host_only, updates: $updates, makes: if (before.contains("--update")) Update else if (before.contains("--aab")) Bundle else App }))
 			} else {
 				Ok(Ios({ dir, out: at, origin: $origin, id: $id, label: $label, opt, trust: $trust, stories, host_only }))
 			}
@@ -246,6 +249,8 @@ expect {
 		and refused(["app", "--android", "--ios"]).contains("--android or --ios, not both")
 		and refused(["app", "--ios", "--google", "/x"]).contains("rocx build --ios: not with --google")
 		and refused(["app", "--ios", "--update"]).contains("rocx build --ios: not with --update")
+		and refused(["app", "--ios", "--aab"]).contains("rocx build --ios: not with --aab")
+		and refused(["app", "--android", "--aab", "--update"]).contains("--aab (an app for Google Play) or --update")
 		and refused(["app", "--android", "--target", "arm64musl"]).contains("not with --target")
 		and refused(["app", "--android", "--origin", "acme.example"]).contains("http:// or https://")
 		and refused(["app", "--android", "--id", ""]).contains("--id: give it a value")

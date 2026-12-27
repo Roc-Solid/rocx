@@ -281,6 +281,11 @@ view! = |_|
 					installs it: Android replaces an app only with one signed by the same key.
 				</li>
 				<li>
+					<code>rocx build --android --aab</code> makes an app bundle for Google Play, signed with that key. An app
+					from Play takes the same updates. When it needs installing again, send people to its page there, not to
+					an APK.
+				</li>
+				<li>
 					An update brings the app's Roc and its stylesheet. A new version of Roc Solid's platform, or a change to
 					the Kotlin in <code>android/</code>, needs the app installed again: an app takes only updates made for
 					the host it has.

@@ -19111,3 +19111,44 @@ the same library and the same dexes.
 on a Mac and in bare Alpine on arm64 (`just release-test`), an update made on both, for the same host; on the Android
 16 emulator, Rack built by it, whole and with `--shrink`, an app with Kotlin of its own, and `rocx dev
 --android`. The workflow's Android job is new: it runs first in a dry run.
+
+## D-278 An app bundle for Google Play is an APK's parts in another zip: `rocx build --android --aab`
+
+**Status.** Current (2026-12-27).
+
+**Context.** Google Play takes a new app only as an app bundle (AAB), of which it makes each phone's APK
+itself. rocx made APKs alone, which anyone may install from a site.
+
+**Options.**
+
+1. bundletool, Google's own tool (a 32 MB jar), downloaded by the developer and named in a variable.
+2. bundletool, carried by the release.
+3. The bundle written by rocx. A bundle is a zip of the APK's parts in folders of their own, the manifest and
+   the resources in protobuf's form (which the SDK's aapt2 writes), and three files that say how Play cuts it:
+   63 bytes, the same for every app of rocx's.
+
+**Decision.** 3.
+
+```sh
+rocx build --android --aab      # <name>.aab, signed with the app's release key (D-272)
+```
+
+- **It needs what an APK needs**: the SDK's build-tools, and `jarsigner`, which each JDK has.
+- **The three files are bundletool 1.18.3's for the same parts**, byte for byte, and an `expect` holds them so. They
+  ask that Play's APKs keep the library and the app's module uncompressed, as rocx's own do: Android maps the
+  one from the APK, and the other is read at each start.
+- **The key is the upload key.** Play signs what phones get with a key it holds. So an app from Play and
+  one from the site have different signatures, and neither installs over the other, unless Play is given the
+  app's key when the app is first made there. Android's debug key makes a bundle too, to look at, with a warning:
+  Play refuses it.
+- **Updates over the air work the same** in an app from Play (D-268). Play's policy lets an app download code
+  that an interpreter runs, and forbids one that replaces its own APK: an app there sends people to its Play page
+  when it needs installing again (D-275), not to an APK.
+- **`rocx run` doesn't take a bundle**: a phone installs APKs.
+
+**Reversible.** Yes.
+
+**Tested.** Rack's bundle, signed with a key of its own: bundletool validates it, and makes the same files of the
+same parts but for the signature; the APKs it makes of it for the Android 16 emulator hold the library and the
+module uncompressed at 16 KB pages, install, and open. The build with the phones' stand-ins. Not uploaded
+to Google Play.

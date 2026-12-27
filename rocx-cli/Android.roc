@@ -19,6 +19,7 @@
 ##    (~/.android/debug.keystore, made as Android Studio makes it if there is none), so the signing
 ##    certificate is the same on every build and in every checkout (what a Google Android OAuth
 ##    client names, with the package).
+## `--aab` puts the same parts in an app bundle, for Google Play (`bundle!`, D-278).
 ## `--update` makes an update over the air of it instead (Updates.roc, D-268): 1, 2 and 5 alone.
 ## 7. On an Apple silicon Mac, the app mounted once by native/mac, which says what a phone ignores.
 ##
@@ -41,10 +42,10 @@ import Text
 Android := [].{
 
 	## What `rocx build --android` was asked (`BuildArgs.read`), over the app's own settings
-	## (`settings`). Paths are absolute; `id` and `label` are "" and `out` `Beside` (`<dir>/<name>.apk`)
+	## (`settings`). Paths are absolute; `id` and `label` are "" and `out` `Beside` (`<dir>/<name>.apk`, `.aab` for a bundle)
 	## when not given; `google` and `handoff` are paths of the server's, "" for none. `host_only`
 	## keeps the app's Roc as last built.
-	Asked : { dir : Str, out : [Given(Str), Beside], origin : [Given(Mobile.Origin), Setting], id : Str, label : Str, google : [Given(Str), Setting], handoff : Str, opt : Str, shrink : Bool, trust : [Some(Str), None], stories : Bool, host_only : Bool, updates : [Given(Str), Setting], makes : [App, Update] }
+	Asked : { dir : Str, out : [Given(Str), Beside], origin : [Given(Mobile.Origin), Setting], id : Str, label : Str, google : [Given(Str), Setting], handoff : Str, opt : Str, shrink : Bool, trust : [Some(Str), None], stories : Bool, host_only : Bool, updates : [Given(Str), Setting], makes : [App, Bundle, Update] }
 
 	## What an APK is known by and told: its application id, its label, its server, and the server's
 	## paths for signing in through a browser tab (D-144) and with Google (D-150).
@@ -615,8 +616,45 @@ Android := [].{
 		Ok(compiled)
 	}
 
+	## What an APK and an app bundle are made of.
+	Pieces : { named : Named, icon : Str, updates : Str, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], key : Key, out : Str }
+
+	## The dexes' names in an APK, in their order.
+	dex_names : List(Str) -> List(Str)
+	dex_names = |dexes| dexes.map_with_index(|_, i| if (i == 0) "classes.dex" else "classes${(i + 1).to_str()}.dex")
+
+	## The manifest filled in, with the icon and the assets: aapt2's, at `base`, with `form` its flags.
+	linked! : Kit, Pieces, List(Str), Str => Try({}, [Failed(Str)])
+	linked! = |kit, apk, form, base| {
+		manifest = Fs.join([apk.work, "AndroidManifest.xml"])
+		template = Fs.read_or_empty!(Fs.join([kit.native, "android", "app", "AndroidManifest.xml"]))
+		filled = Native.filled(
+			template,
+			[
+				{ name: "PACKAGE", value: apk.named.id },
+				{ name: "LABEL", value: apk.named.label },
+				{ name: "VERSION", value: apk.named.version },
+				{ name: "VERSION_CODE", value: Mobile.version_code!() },
+				{ name: "ORIGIN", value: apk.named.origin },
+				{ name: "HANDOFF", value: apk.named.handoff },
+				{ name: "GOOGLE", value: apk.named.google },
+				{ name: "UPDATES", value: apk.updates },
+			],
+		)
+		Native.write!(manifest, filled.replace_each("@DEV_LINK@", if (apk.dev) Android.dev_link else "").replace_each("@ICON@", if (apk.icon.is_empty()) "" else "android:icon=\"@mipmap/launcher\""))?
+		aapt2 = Fs.join([kit.build_tools, "aapt2"])
+		resources = if (apk.icon.is_empty()) [] else [Android.icon!(aapt2, apk.work, apk.icon)?]
+		assets = match apk.assets {
+			Some(dir) => ["-A", dir]
+			None => []
+		}
+		Fs.delete!(base)
+		_ = Hosts.run!(Cmd.new(aapt2).args(["link"].concat(form).concat(["-o", base, "-I", kit.android_jar, "--manifest", manifest]).concat(assets).concat(resources)), "aapt2 link")?
+		Ok({})
+	}
+
 	## The APK at `out`, of the library and the dexes: aapt2, zip, zipalign, apksigner.
-	package! : Kit, { named : Named, icon : Str, updates : Str, dev : Bool, work : Str, host : Str, dexes : List(Str), assets : [Some(Str), None], key : Key, out : Str } => Try({}, [Failed(Str)])
+	package! : Kit, Pieces => Try({}, [Failed(Str)])
 	package! = |kit, apk|
 		Term.step!(
 			kit.styled,
@@ -627,42 +665,19 @@ Android := [].{
 				Fs.delete_all!(stage)
 				Fs.make_dirs!(Fs.dirname(Fs.join([stage, lib])))
 				Native.copy!(apk.host, Fs.join([stage, lib]))?
-				names = apk.dexes.map_with_index(|_, i| if (i == 0) "classes.dex" else "classes${(i + 1).to_str()}.dex")
+				names = Android.dex_names(apk.dexes)
 				for each in apk.dexes.map_with_index(|from, i| { from, i }) {
 					Native.copy!(each.from, Fs.join([stage, names.get(each.i) ?? ""]))?
 				}
-				manifest = Fs.join([apk.work, "AndroidManifest.xml"])
-				template = Fs.read_or_empty!(Fs.join([kit.native, "android", "app", "AndroidManifest.xml"]))
-				filled = Native.filled(
-					template,
-					[
-						{ name: "PACKAGE", value: apk.named.id },
-						{ name: "LABEL", value: apk.named.label },
-						{ name: "VERSION", value: apk.named.version },
-						{ name: "VERSION_CODE", value: Mobile.version_code!() },
-						{ name: "ORIGIN", value: apk.named.origin },
-						{ name: "HANDOFF", value: apk.named.handoff },
-						{ name: "GOOGLE", value: apk.named.google },
-						{ name: "UPDATES", value: apk.updates },
-					],
-				)
-				Native.write!(manifest, filled.replace_each("@DEV_LINK@", if (apk.dev) Android.dev_link else "").replace_each("@ICON@", if (apk.icon.is_empty()) "" else "android:icon=\"@mipmap/launcher\""))?
-				tool = |name| Fs.join([kit.build_tools, name])
-				resources = if (apk.icon.is_empty()) [] else [Android.icon!(tool("aapt2"), apk.work, apk.icon)?]
 				base = Fs.join([apk.work, "base.apk"])
 				aligned = Fs.join([apk.work, "aligned.apk"])
 				signed = Fs.join([apk.work, "signed.apk"])
-				Fs.delete!(base)
-				assets = match apk.assets {
-					Some(dir) => ["-A", dir]
-					None => []
-				}
 				# The app's module is stored, not compressed: read at each start.
-				_ = Hosts.run!(Cmd.new(tool("aapt2")).args(["link", "-0", ".wasm", "-o", base, "-I", kit.android_jar, "--manifest", manifest].concat(assets).concat(resources)), "aapt2 link")?
+				Android.linked!(kit, apk, ["-0", ".wasm"], base)?
 				_ = Hosts.run!(Cmd.new("zip").args(["-q", "-D", base].concat(names)).cwd(stage), "zip (the dexes)")?
 				# Stored, not compressed: Android maps it from the APK (extractNativeLibs="false").
 				_ = Hosts.run!(Cmd.new("zip").args(["-q", "-D", "-0", base, lib]).cwd(stage), "zip (the library)")?
-				_ = Hosts.run!(Cmd.new(tool("zipalign")).args(["-f", "-P", "16", "4", base, aligned]), "zipalign")?
+				_ = Hosts.run!(Cmd.new(Fs.join([kit.build_tools, "zipalign"])).args(["-f", "-P", "16", "4", base, aligned]), "zipalign")?
 				_ = Hosts.run!(Android.java(kit).args(["--enable-native-access=ALL-UNNAMED", "-jar", Fs.join([kit.build_tools, "lib", "apksigner.jar"]), "sign", "--ks", apk.key.path, "--ks-pass", "env:ROCX_KEY_PASS", "--key-pass", "env:ROCX_KEY_PASS"].concat(if (apk.key.alias.is_empty()) [] else ["--ks-key-alias", apk.key.alias]).concat(["--out", signed, aligned])).env("ROCX_KEY_PASS", apk.key.password), "apksigner")?
 				for made in [base, aligned, "${signed}.idsig"] {
 					Fs.delete!(made)
@@ -672,9 +687,100 @@ Android := [].{
 		)
 
 	## What an APK is signed with: a keystore, its password, and which of its keys ("" for the
-	## one it has). `named` is what the build
-	## says of it.
-	Key : { path : Str, password : Str, alias : Str, named : Str }
+	## one it has).
+	Key : { path : Str, password : Str, alias : Str, kind : KeyKind }
+
+	## The app's own key, or Android's debug key.
+	KeyKind : [Release, Debug]
+
+	# ---- The app bundle (D-278) ----
+
+	## The app as Google Play takes it, at `out`: the APK's parts in one module (`base/`), its manifest and
+	## resources in protobuf's form, and what says how Play makes APKs of it (`bundle_config`,
+	## `bundle_library`, `bundle_assets`), zipped, and signed as a JAR is. It is what bundletool, Google's
+	## tool, makes of the same parts, without it: for an app of rocx's, all it adds are those three.
+	bundle! : Kit, Pieces => Try({}, [Failed(Str)])
+	bundle! = |kit, app|
+		Term.step!(
+			kit.styled,
+			"app bundle, signed",
+			|| {
+				stage = Fs.join([app.work, "bundle"])
+				base = Fs.join([stage, "base"])
+				Fs.delete_all!(stage)
+				for dir in [["manifest"], ["dex"], ["lib", "arm64-v8a"]] {
+					Fs.make_dirs!(Fs.join([base].concat(dir)))
+				}
+				linked = Fs.join([app.work, "linked.zip"])
+				Android.linked!(kit, app, ["--proto-format"], linked)?
+				_ = Hosts.run!(Cmd.new("unzip").args(["-q", linked, "-d", base]), "unzip (what aapt2 linked)")?
+				Native.replace!(Fs.join([base, "AndroidManifest.xml"]), Fs.join([base, "manifest", "AndroidManifest.xml"]))?
+				Native.copy!(app.host, Fs.join([base, "lib", "arm64-v8a", "librocx.so"]))?
+				names = Android.dex_names(app.dexes)
+				for each in app.dexes.map_with_index(|from, i| { from, i }) {
+					Native.copy!(each.from, Fs.join([base, "dex", names.get(each.i) ?? ""]))?
+				}
+				for file in [{ at: ["BundleConfig.pb"], bytes: Android.bundle_config }, { at: ["base", "native.pb"], bytes: Android.bundle_library }, { at: ["base", "assets.pb"], bytes: Android.bundle_assets }] {
+					match File.write_bytes!(Fs.join([stage].concat(file.at)), file.bytes) {
+						Ok({}) => {}
+						Err(CantWrite(why)) => return Err(Failed("can't write ${why}"))
+					}
+				}
+				unsigned = Fs.join([app.work, "unsigned.aab"])
+				signed = Fs.join([app.work, "signed.aab"])
+				Fs.delete!(unsigned)
+				_ = Hosts.run!(Cmd.new("zip").args(["-q", "-r", "-D", "-X", unsigned, "BundleConfig.pb", "base"]).cwd(stage), "zip (the bundle)")?
+				_ = Hosts.run!(Cmd.new(Fs.join([kit.java_home, "bin", "jarsigner"])).args(["-keystore", app.key.path, "-storepass:env", "ROCX_KEY_PASS", "-signedjar", signed, unsigned, Android.alias!(kit, app.key)?]).env("ROCX_KEY_PASS", app.key.password), "jarsigner")?
+				Fs.delete!(linked)
+				Fs.delete!(unsigned)
+				Native.replace!(signed, app.out)
+			},
+		)
+
+	## A protobuf field with a length (a text, a message): its number, how long it is, and it. None here is as
+	## long as 128 bytes, past which a length takes two.
+	field : U8, List(U8) -> List(U8)
+	field = |number, bytes| [number * 8 + 2, bytes.len().to_u8_wrap()].concat(bytes)
+
+	## A protobuf field that is a small number, a yes or a case of an enum.
+	value : U8, U8 -> List(U8)
+	value = |number, it| [number * 8, it]
+
+	## BundleConfig.pb (config.proto in bundletool, whose version's rules it follows): Play's APKs hold the library as it
+	## is, at pages of 16 KB, as Android maps it from the APK, and the app's module as it is, as it is read at each
+	## start.
+	bundle_config : List(U8)
+	bundle_config = {
+		bundletool = Android.field(1, Android.field(2, "1.18.3".to_utf8()))
+		uncompressed_library = Android.value(1, 1).concat(Android.value(2, 2))
+		optimizations = Android.field(2, Android.field(2, uncompressed_library))
+		compression = Android.field(3, Android.field(1, "assets/rocx/*.wasm".to_utf8()))
+		bundletool.concat(optimizations).concat(compression)
+	}
+
+	## native.pb (files.proto): the library's folder is for arm64 phones.
+	bundle_library : List(U8)
+	bundle_library = Android.field(1, Android.field(1, "lib/arm64-v8a".to_utf8()).concat(Android.field(2, Android.field(1, Android.value(1, 3)))))
+
+	## assets.pb (files.proto): the assets' folder is for every phone.
+	bundle_assets : List(U8)
+	bundle_assets = Android.field(1, Android.field(1, "assets/rocx".to_utf8()).concat(Android.field(2, [])))
+
+	## Which of the keystore's keys signs, as jarsigner is told it: the one named, else the only one there is.
+	alias! : Kit, Key => Try(Str, [Failed(Str)])
+	alias! = |kit, key| {
+		if !key.alias.is_empty() {
+			return Ok(key.alias)
+		}
+		listed = Hosts.run!(Android.keytool(kit).args(["-J-Duser.language=en", "-list", "-v", "-keystore", key.path, "-storepass:env", "ROCX_KEY_PASS"]).env("ROCX_KEY_PASS", key.password), "keytool -list")?
+		match Android.aliases(listed) {
+			[one] => Ok(one)
+			several => Err(Failed("ROCX_ANDROID_KEYSTORE has ${several.len().to_str()} keys, and a bundle is signed with the only one: keep the app's in a keystore of its own"))
+		}
+	}
+
+	aliases : Str -> List(Str)
+	aliases = |listed| Text.lines(listed).map(Text.trim).keep_if(|line| line.starts_with("Alias name:")).map(|line| Text.trim(line.drop_prefix("Alias name:")))
 
 	## The app's release key (D-272), when it has one: `ROCX_ANDROID_KEYSTORE` (a keystore in base64)
 	## and `ROCX_ANDROID_KEYSTORE_PASSWORD`, in the environment or its `.env`; else Android's debug key.
@@ -683,7 +789,7 @@ Android := [].{
 	with_key! = |kit, of, use!| {
 		keystore = Mobile.secret!(of.dir, "ROCX_ANDROID_KEYSTORE")
 		if keystore.is_empty() {
-			return use!({ path: Android.debug_key!(kit)?, password: "android", alias: "androiddebugkey", named: Android.debug_key_path!() })
+			return use!({ path: Android.debug_key!(kit)?, password: "android", alias: "androiddebugkey", kind: Debug })
 		}
 		password = Mobile.secret!(of.dir, "ROCX_ANDROID_KEYSTORE_PASSWORD")
 		if password.is_empty() {
@@ -693,7 +799,7 @@ Android := [].{
 		Fs.delete!(path)
 		written = Hosts.run!(Cmd.new("sh").args(["-c", "umask 077; printf %s \"$ROCX_ANDROID_KEYSTORE\" | base64 -d > \"$1\"", "sh", path]).env("ROCX_ANDROID_KEYSTORE", keystore), "ROCX_ANDROID_KEYSTORE isn't base64: base64 -d")
 		done = match written {
-			Ok(_) => use!({ path, password, alias: "", named: "the app's release key" })
+			Ok(_) => use!({ path, password, alias: "", kind: Release })
 			Err(Failed(why)) => Err(Failed(why))
 		}
 		Fs.delete!(path)
@@ -726,9 +832,12 @@ Android := [].{
 	# ---- What is built ----
 
 	## The app's APK at `out`, with work files in `work`: what signed it, and its SHA-1.
-	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, icon : Str, updates : Str, styled : Bool } => Try({ key : Str, sha1 : Str }, [Failed(Str)])
+	apk! : Asked, { rocx : Str, roc : Str, work : Str, out : Str, named : Named, icon : Str, updates : Str, styled : Bool } => Try({ key : KeyKind, sha1 : Str }, [Failed(Str)])
 	apk! = |asked, given| {
 		kit = Android.kit!({ rocx: given.rocx, dir: asked.dir, styled: given.styled })?
+		if asked.makes == Bundle and !File.exists!(Fs.join([kit.java_home, "bin", "jarsigner"])) {
+			return Err(Failed("no jarsigner in ${kit.java_home}, which signs an app bundle: a JDK has it (JAVA_HOME says which)"))
+		}
 		{ client, wasm } = Android.module!(asked, { rocx: given.rocx, roc: given.roc, work: given.work, styled: given.styled })?
 		half = Android.half!(kit, { google: !given.named.google.is_empty() })?
 		sheet = match half.google {
@@ -751,8 +860,12 @@ Android := [].{
 			kit,
 			{ dir: asked.dir, work: given.work },
 			|key| {
-				Android.package!(kit, { named: given.named, icon: given.icon, updates: given.updates, dev: Bool.False, work: given.work, host: half.host, dexes, assets: Some(assets), key, out: given.out })?
-				Ok({ key: key.named, sha1: Android.sha1!(kit, key) })
+				pieces = { named: given.named, icon: given.icon, updates: given.updates, dev: Bool.False, work: given.work, host: half.host, dexes, assets: Some(assets), key, out: given.out }
+				match asked.makes {
+					Bundle => Android.bundle!(kit, pieces)?
+					App | Update => Android.package!(kit, pieces)?
+				}
+				Ok({ key: key.kind, sha1: Android.sha1!(kit, key) })
 			},
 		)?
 		match styles {
@@ -842,7 +955,7 @@ Android := [].{
 			}
 			Err(Failed(why)) => {
 				Term.failed!(step)
-				Term.warn!(given.styled, "the APK is built; what a phone ignores of the app can't be said: ${why}")
+				Term.warn!(given.styled, "the app is built; what a phone ignores of the app can't be said: ${why}")
 			}
 		}
 	}
@@ -855,7 +968,7 @@ Android := [].{
 		kit = Android.kit!({ rocx, dir: "", styled })?
 		half = Android.half!(kit, { google: Bool.False })?
 		client = { id: "dev.rocx.devclient", label: "rocx dev", version: "0.1", origin: "", handoff: "/auth/app", google: "" }
-		key = { path: Android.debug_key!(kit)?, password: "android", alias: "androiddebugkey", named: "" }
+		key = { path: Android.debug_key!(kit)?, password: "android", alias: "androiddebugkey", kind: Debug }
 		Android.package!(kit, { named: client, icon: "", updates: "", dev: Bool.True, work: Fs.dirname(out), host: half.host, dexes: Android.dexes!([half.shell, half.verifier, half.kotlin]), assets: None, key, out })
 	}
 
@@ -886,3 +999,8 @@ expect Android.halves_in("package dev.acme.app\n\nobject Upload : ElementHalf(\"
 expect Android.halves_in("object Bare : PageHalf()") == { elements: [], pages: ["Bare"] }
 expect Android.crate_dir("{\"manifest_path\":\"/r/other-1/Cargo.toml\"},{\"manifest_path\":\"/r/rustls-platform-verifier-android-0.2/Cargo.toml\"}", "rustls-platform-verifier-android") == Ok("/r/rustls-platform-verifier-android-0.2")
 expect Android.d8_said("Warning: a.jar: an error in kotlin metadata\n  at x\njava.lang.X\nInfo: Class y has malformed kotlin.Metadata\nWarning: real\n") == "Warning: real\nd8 couldn't read Kotlin's metadata of 1 classes (a kotlinc newer than d8; only Kotlin's reflection reads it)"
+# As bundletool 1.18.3 writes them for the same parts.
+expect Android.bundle_config == [0x0a, 0x08, 0x12, 0x06, 0x31, 0x2e, 0x31, 0x38, 0x2e, 0x33, 0x12, 0x06, 0x12, 0x04, 0x08, 0x01, 0x10, 0x02, 0x1a, 0x14, 0x0a, 0x12, 0x61, 0x73, 0x73, 0x65, 0x74, 0x73, 0x2f, 0x72, 0x6f, 0x63, 0x78, 0x2f, 0x2a, 0x2e, 0x77, 0x61, 0x73, 0x6d]
+expect Android.bundle_library == [0x0a, 0x15, 0x0a, 0x0d, 0x6c, 0x69, 0x62, 0x2f, 0x61, 0x72, 0x6d, 0x36, 0x34, 0x2d, 0x76, 0x38, 0x61, 0x12, 0x04, 0x0a, 0x02, 0x08, 0x03]
+expect Android.bundle_assets == [0x0a, 0x0f, 0x0a, 0x0b, 0x61, 0x73, 0x73, 0x65, 0x74, 0x73, 0x2f, 0x72, 0x6f, 0x63, 0x78, 0x12, 0x00]
+expect Android.aliases("Your keystore contains 1 entry\n\nAlias name: acme\nCreation date: x\n") == ["acme"]

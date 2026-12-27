@@ -258,6 +258,31 @@ ROCX_ANDROID_KEYSTORE_PASSWORD=…
 
 Keep a copy somewhere else: with the key lost, no APK can replace the installed ones.
 
+**For Google Play (D-278)**, which takes an app bundle and makes each phone's APK of it:
+
+```sh
+bin/rocx build examples/rack --android --aab     # examples/rack/rack.aab
+```
+
+It is the APK's parts in another zip, signed (`jarsigner`) with the same key, which Play calls the upload key.
+rocx writes it itself; Google's [bundletool](https://github.com/google/bundletool/releases) shows what Play would
+make of it:
+
+```sh
+java -jar bundletool.jar validate --bundle=rack.aab
+java -jar bundletool.jar build-apks --bundle=rack.aab --output=rack.apks --connected-device
+java -jar bundletool.jar install-apks --apks=rack.apks
+```
+
+- **Play signs the APKs with a key it holds.** An app from Play and an APK from a site then don't install over
+  each other, and a Google Android OAuth client names the SHA-1 the Play Console shows. To have one key for both,
+  give Play the app's own when you first make the app there.
+- **An app from Play takes updates over the air** as any other does: Play's
+  [policy](https://support.google.com/googleplay/android-developer/answer/16559646) lets an app download code an
+  interpreter runs, as the app's module is, if it does nothing the policy forbids. It doesn't let an app install
+  its own APK from elsewhere: where `Updates.needs_install!` tells a page of a newer app, link its Play page.
+- **No bundle of rocx's was uploaded to Play yet.**
+
 **The Kotlin as dex parts (D-150).** The shell (native/android/app), Kotlin's library (whole),
 the certificate check's Kotlin half (rustls-platform-verifier's, from its crate's AAR, D-165) and
 Google's account sheet (native/android/google) are each compiled once, by kotlinc and d8 (nothing

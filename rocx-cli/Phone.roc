@@ -21,7 +21,7 @@ import Updates
 Phone := [].{
 
 	android_usage : Str
-	android_usage = "usage: rocx build [dir] --android [--origin http://10.0.2.2:8080 | --no-server] [--out <name>.apk] [--id dev.acme.app] [--label name] [--google /auth/google] [--handoff /auth/app] [--updates /updates] [--shrink] [--trust ca.pem] [--opt speed|size|dev] [--stories] [--host-only]\n       rocx build [dir] --android --update [--out static/updates] [--id dev.acme.app] [--opt speed|size|dev]"
+	android_usage = "usage: rocx build [dir] --android [--origin http://10.0.2.2:8080 | --no-server] [--out <name>.apk] [--id dev.acme.app] [--label name] [--google /auth/google] [--handoff /auth/app] [--updates /updates] [--shrink] [--aab] [--trust ca.pem] [--opt speed|size|dev] [--stories] [--host-only]\n       rocx build [dir] --android --update [--out static/updates] [--id dev.acme.app] [--opt speed|size|dev]"
 
 	ios_usage : Str
 	ios_usage = "usage: rocx build [dir] --ios [--origin http://127.0.0.1:8080 | --no-server] [--out <Name>.app] [--id dev.acme.app] [--label name] [--trust ca.pem] [--opt speed|size|dev] [--stories] [--host-only]"
@@ -37,7 +37,7 @@ Phone := [].{
 	android! : Android.Asked, Str => Try({}, [Exit(I32)])
 	android! = |asked, rocx|
 		match asked.makes {
-			App => Phone.apk!(asked, rocx)
+			App | Bundle => Phone.apk!(asked, rocx)
 			Update => Phone.update!(asked, rocx)
 		}
 
@@ -54,12 +54,12 @@ Phone := [].{
 		folder = Fs.basename(Fs.real!(asked.dir))
 		out = match asked.out {
 			Given(path) => path
-			Beside => Fs.join([asked.dir, "${folder}.apk"])
+			Beside => Fs.join([asked.dir, "${folder}${if (asked.makes == Bundle) ".aab" else ".apk"}"])
 		}
 		made! = |styled| {
 			found = Phone.app!(asked.dir, asked.trust, rocx)?
 			if File.is_dir!(out) {
-				return Err(Failed("${out} is a directory: --out names the APK"))
+				return Err(Failed("${out} is a directory: --out names the ${if (asked.makes == Bundle) "bundle" else "APK"}"))
 			}
 			named = Android.named(asked, folder, settings, server.origin)?
 			icon = Mobile.icon!(found.dir, settings)?
@@ -79,12 +79,17 @@ Phone := [].{
 		}
 		styled = Term.styled!()
 		shown = Static.shown(Fs.cwd!(), out)
-		Term.header!(styled, "rocx build --android", ["${folder} → ${shown}", Phone.server_said(server.origin)])
+		Term.header!(styled, "rocx build --android${if (asked.makes == Bundle) " --aab" else ""}", ["${folder} → ${shown}", Phone.server_said(server.origin)])
 		match made!(styled) {
 			Ok({ named, key, sha1 }) => {
 				Term.files!(styled, [{ path: shown, bytes: Release.bytes!(out) }])
-				Term.next!(styled, "Run", [Run.command(shown)])
-				Phone.notes!(key, named, sha1)
+				match asked.makes {
+					Bundle => Phone.store_notes!(styled, key, named, sha1)
+					App | Update => {
+						Term.next!(styled, "Run", [Run.command(shown)])
+						Phone.notes!(key, named, sha1)
+					}
+				}
 				Ok({})
 			}
 			Err(Failed(message)) => Phone.failed!(message)
@@ -132,15 +137,49 @@ Phone := [].{
 	}
 
 	## What the app's server and Google need to know of the APK.
-	notes! : Str, Android.Named, Str => {}
-	notes! = |key, named, sha1| {
-		handoff = if (named.handoff.is_empty()) [] else ["signing in through a browser tab (D-144): the server lists ${named.id}:${named.handoff.drop_suffix("/")}/back in packages/auth's `apps` (AUTH_APPS)"]
-		google = if (named.google.is_empty()) [] else ["${named.google} signs in with Google's own account sheet (D-150) on Android 14 and later: the server's provider has a keys_url and its client id (packages/auth)"]
+	notes! : Android.KeyKind, Android.Named, Str => {}
+	notes! = |key, named, sha1|
+		Phone.say!(
+			[
+				"application id ${named.id}, version ${named.version}, signed by ${
+					match key {
+						Release => "the app's release key"
+						Debug => Android.debug_key_path!()
+					}
+				} (SHA-1 ${sha1}): what a Google Android OAuth client names",
+			].concat(Phone.told(named)),
+		)
+
+	## What is next for a bundle (D-278): Google Play, which signs what phones get with a key of its own.
+	store_notes! : Bool, Android.KeyKind, Android.Named, Str => {}
+	store_notes! = |styled, key, named, sha1| {
+		if key == Debug {
+			Term.warn!(styled, "signed with Android's debug key, which Google Play refuses: give the app a release key, ROCX_ANDROID_KEYSTORE and ROCX_ANDROID_KEYSTORE_PASSWORD in the environment or its .env")
+		}
+		Term.next!(styled, "Upload", ["https://play.google.com/console"])
+		Phone.say!(
+			[
+				"application id ${named.id}, version ${named.version}, signed by its upload key (SHA-1 ${sha1})",
+				"Google Play makes the phones' APKs of it and signs them with a key of its own: its SHA-1, in the Play Console, is what a Google Android OAuth client names",
+			].concat(Phone.told(named)),
+		)
+	}
+
+	say! : List(Str) => {}
+	say! = |lines| {
 		_ = Stderr.line!("")
-		for line in ["application id ${named.id}, version ${named.version}, signed by ${key} (SHA-1 ${sha1}): what a Google Android OAuth client names"].concat(handoff).concat(google) {
+		for line in lines {
 			_ = Stderr.line!("  ${line}")
 		}
 		{}
+	}
+
+	## What the app's ways of signing in ask of its server.
+	told : Android.Named -> List(Str)
+	told = |named| {
+		handoff = if (named.handoff.is_empty()) [] else ["signing in through a browser tab (D-144): the server lists ${named.id}:${named.handoff.drop_suffix("/")}/back in packages/auth's `apps` (AUTH_APPS)"]
+		google = if (named.google.is_empty()) [] else ["${named.google} signs in with Google's own account sheet (D-150) on Android 14 and later: the server's provider has a keys_url and its client id (packages/auth)"]
+		handoff.concat(google)
 	}
 
 	ios! : Ios.Asked, Str => Try({}, [Exit(I32)])

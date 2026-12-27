@@ -182,7 +182,7 @@ A version found starts by itself the next time the app starts, so a page that sa
 up to date a start later. An app looks as it starts and as it comes back to the screen; a page that stays
 open asks again with `set_interval!(300_000, Updates.check!)`. `ready!()` and `restart!()` are for the page that offers it sooner; what the
 page holds and didn't keep is gone with the restart, so a person chooses when. `needs_install!()` is for a version whose phone half this app lacks:
-no update brings it, so the page says where the newer app is (a store's page, an APK). `native/README.md`,
+no update brings it, so the page says where the newer app is (its page in Google Play for an app from there, else an APK). `native/README.md`,
 "Updates over the air", says how to build and serve them.
 
 `PROPOSALS.md` says what it waits on.
