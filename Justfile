@@ -73,7 +73,8 @@ default:
 # The toolchain, into .tools/: Zig and Rust, unless the system's (on PATH, e.g. from Nix) will do;
 # the pinned Roc nightly and the glue spec for `just glue`; then the Roc fork rocx builds with
 # (`roc_fork_commit`), built (or, without the fork, downloaded prebuilt) and linked as
-# .tools/roc-active; then bin/rocx.
+# .tools/roc-active; then bin/rocx. What is in .tools/ from an earlier pin is replaced: each step
+# asks for the version pinned here, not whether there is one.
 setup: && prune
     #!/usr/bin/env bash
     set -euo pipefail
@@ -86,21 +87,29 @@ setup: && prune
     esac
     if [ "{{ zig }}" = zig ]; then
         echo "Zig {{ zig_version }}: the system's, $(command -v zig)"
-    elif [ ! -x .tools/zig/zig ]; then
-        mkdir -p .tools/download .tools/zig
+    elif [ "$(.tools/zig/zig version 2>/dev/null)" != "{{ zig_version }}" ]; then
+        mkdir -p .tools/download
         {{ curl }} -o .tools/download/zig.tar.xz "https://ziglang.org/download/{{ zig_version }}/zig-$zig_os-{{ zig_version }}.tar.xz"
         echo "$zig_sha  .tools/download/zig.tar.xz" | shasum -a 256 -c -
+        rm -rf .tools/zig
+        mkdir .tools/zig
         tar -xJf .tools/download/zig.tar.xz -C .tools/zig --strip-components 1
     fi
-    if ! ls .tools/roc/roc_nightly-*/roc >/dev/null 2>&1; then
-        mkdir -p .tools/download .tools/roc
-        nightly={{ roc_nightly }}
+    nightly={{ roc_nightly }}
+    nightly_dir=".tools/roc/roc_nightly-$roc_os-${nightly#nightly-}"
+    if [ ! -x "$nightly_dir/roc" ]; then
+        rm -rf .tools/download/roc
+        mkdir -p .tools/download/roc .tools/roc
         {{ curl }} -o .tools/download/roc.tar.gz "https://github.com/roc-lang/nightlies/releases/download/$nightly/roc_nightly-$roc_os-${nightly#nightly-}.tar.gz"
         # No SHA-256 is pinned for the nightly: read the archive whole first, so a broken one fails here.
         gzip -t .tools/download/roc.tar.gz
-        tar -xzf .tools/download/roc.tar.gz -C .tools/roc
+        tar -xzf .tools/download/roc.tar.gz -C .tools/download/roc
+        # The pin's alone is kept: an earlier one goes once this one is here whole.
+        rm -rf .tools/roc/roc_nightly-*
+        mv .tools/download/roc/* "$nightly_dir"
     fi
-    if [ ! -f .tools/glue/src/ZigGlue.roc ]; then
+    # .tools/glue/commit says whose glue spec it is, written once all of it is there.
+    if [ "$(cat .tools/glue/commit 2>/dev/null)" != "{{ roc_commit }}" ]; then
         # The glue spec, from upstream's commit: git's clone and fetch don't retry, so the whole
         # step is tried again (three times, after 5 and 10 s).
         glue_spec() {
@@ -115,8 +124,10 @@ setup: && prune
             if [ "$attempt" = 3 ]; then echo "The glue spec (roc-lang/roc at {{ roc_commit }}) couldn't be fetched" >&2; exit 1; fi
             sleep $((attempt * 5))
         done
+        rm -rf .tools/glue
         mkdir -p .tools/glue
         cp -R .tools/roc-src/src/glue/src .tools/roc-src/src/glue/platform .tools/glue/
+        echo "{{ roc_commit }}" > .tools/glue/commit
         rm -rf .tools/roc-src
     fi
     # The hosts (server/host, cli/host, and web/host for wasm32) are Rust: the system's cargo and
@@ -139,7 +150,7 @@ setup: && prune
                 echo "warning: the system's Rust has no wasm32-unknown-unknown target, which the browser's host (web/host) is built for" >&2
             fi
         fi
-    elif [ ! -x .tools/rust/cargo/bin/cargo ]; then
+    elif [ "$(RUSTUP_HOME="$PWD/.tools/rust/rustup" CARGO_HOME="$PWD/.tools/rust/cargo" .tools/rust/cargo/bin/cargo --version 2>/dev/null | awk '{ print $2 }')" != "{{ rust_version }}" ]; then
         mkdir -p .tools/download
         {{ curl }} -o .tools/download/rustup-init "https://static.rust-lang.org/rustup/dist/$rust_os/rustup-init"
         {{ curl }} -o .tools/download/rustup-init.sha256 "https://static.rust-lang.org/rustup/dist/$rust_os/rustup-init.sha256"
@@ -316,9 +327,8 @@ compiler-bugs tag="": server-host
         {{ curl }} ${auth[@]+"${auth[@]}"} -o .tools/roc-nightly/latest.json https://api.github.com/repos/roc-lang/nightlies/releases/latest
         tag=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag_name"])' .tools/roc-nightly/latest.json)
     fi
-    if [ "$tag" = "{{ roc_nightly }}" ] && ls .tools/roc/roc_nightly-*/roc >/dev/null 2>&1; then
-        nightly="$PWD/$(ls -d .tools/roc/roc_nightly-*/roc | head -1)"
-    else
+    nightly="$PWD/.tools/roc/roc_nightly-$roc_os-${tag#nightly-}/roc"
+    if [ ! -x "$nightly" ]; then
         dir=".tools/roc-nightly/$tag"
         if ! ls "$dir"/*/roc >/dev/null 2>&1; then
             mkdir -p "$dir"

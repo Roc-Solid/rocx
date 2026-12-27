@@ -185,7 +185,7 @@ them, what the build makes, and which decisions still hold.
 
 | Command | What it does |
 |---|---|
-| `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx` |
+| `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx`. Run it again after a pin moves: it replaces what an earlier pin left |
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
 | `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines; its prepare step refuses `Html.source_text` in its hand-written Roc) and checks every example app and every package's example (`rocx check`: `just examples-check`) |
 | `just test` | Everything, in four parts: `just test-rocx` (the transpiler and its corpus, `just corpus`; routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (the Rust crates' own tests: rocx-engine's, the server's and the CLI's hosts', the phones') |
