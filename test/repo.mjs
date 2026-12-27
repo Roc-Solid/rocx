@@ -87,7 +87,7 @@ const onPath = (command) => spawnSync(command, ["--version"], { stdio: "ignore" 
 
 /** cargo's environment: the system's toolchain (the cargo on PATH) if there is one, else the one in
  * .tools/rust. */
-function rustEnv() {
+export function rustEnv() {
 	const tools = join(root, ".tools", "rust");
 	if (onPath("cargo") || !existsSync(join(tools, "cargo", "bin", "cargo"))) return { ...process.env };
 	return {

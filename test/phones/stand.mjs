@@ -1,12 +1,14 @@
 // The stand-in Android SDK, NDK, Java, Kotlin, Xcode and Rust for test/phones.test.mjs: a folder of
 // links to tool.mjs, an app, and a root of rocx's own for it (`.rocx`), whose native/ is a copy, so
-// nothing is written into this tree's builds. The app's Roc is compiled by the real compiler.
+// nothing is written into this tree's builds. The app's Roc is compiled by the real compiler, and
+// what isn't a phone's is built by the real Rust. Nothing else of the machine's shows through: a
+// phone's tool it has isn't found, and one it lacks isn't missed.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { root } from "../repo.mjs";
+import { root, rustEnv } from "../repo.mjs";
 
 const tool = join(dirname(fileURLToPath(import.meta.url)), "tool.mjs");
 
@@ -30,20 +32,31 @@ export function stand() {
 	for (const name of ["java", "keytool"]) link(join("java/bin", name));
 	link("kotlinc/bin/kotlinc");
 	put("kotlinc/lib/kotlin-stdlib.jar", "stdlib");
-	for (const triple of ["aarch64-linux-android", "aarch64-apple-ios-sim"]) mkdirSync(at("sysroot/lib/rustlib", triple), { recursive: true });
+	// The real Rust, for what isn't a phone's (tool.mjs): the system's, else the one in .tools, as
+	// rocx's own builds choose. The stand-in rustc's sysroot has its targets beside the phones', so
+	// rocx asks rustup for one (wasm32) only where that Rust lacks it: Nix's has it, and no rustup.
+	const rust = rustEnv();
+	const targets = join(spawnSync("rustc", ["--print", "sysroot"], { encoding: "utf8", env: rust }).stdout?.trim() ?? "", "lib/rustlib");
+	const phones = ["aarch64-linux-android", "aarch64-apple-ios-sim"];
+	for (const triple of phones) mkdirSync(at("sysroot/lib/rustlib", triple), { recursive: true });
+	if (existsSync(targets)) for (const triple of readdirSync(targets)) if (!phones.includes(triple)) symlinkSync(join(targets, triple), at("sysroot/lib/rustlib", triple));
 	const aar = "registry/rustls-platform-verifier-android-0.2.0/maven/rustls/rustls-platform-verifier/0.2.0";
 	put(join(aar, "classes.jar"), "verifier classes");
 	spawnSync("zip", ["-q", "rustls-platform-verifier-0.2.0.aar", "classes.jar"], { cwd: at(aar) });
 
 	mkdirSync(at("rocx"));
-	for (const name of readdirSync(root)) if (!["native", ".git"].includes(name)) symlinkSync(join(root, name), at("rocx", name));
+	for (const name of readdirSync(root)) if (!["native", ".git", ".tools"].includes(name)) symlinkSync(join(root, name), at("rocx", name));
+	// Its .tools without the real NDK, which rocx looks for there (native/README.md, Setting up).
+	const tools = join(root, ".tools");
+	mkdirSync(at("rocx/.tools"));
+	if (existsSync(tools)) for (const name of readdirSync(tools)) if (name !== "android-ndk") symlinkSync(join(tools, name), at("rocx/.tools", name));
 	cpSync(join(root, "native"), at("rocx/native"), { recursive: true, filter: (from) => !/\/(target|build|evidence)$/.test(from) });
 
 	put("Acme App/routes/+page.rocx", `import pf.Html\n\nview! = |_| <main class="hello"><h1>Hello from the phone</h1></main>\n\n<style>\n\t.hello { color: red; }\n</style>\n`);
 	symlinkSync(at("rocx"), at("Acme App/.rocx"));
 	put("ca.pem", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");
 	const log = at("log.jsonl");
-	const env = { ...process.env, NO_COLOR: "1", HOME: at("home"), PATH: `${at("path")}:${process.env.PATH}`, PHONES_STAND: dir, PHONES_LOG: log, PHONES_REAL: JSON.stringify({ PATH: process.env.PATH, HOME: process.env.HOME }), ANDROID_HOME: at("sdk"), ANDROID_NDK: at("ndk"), JAVA_HOME: at("java"), KOTLINC: at("kotlinc/bin/kotlinc") };
+	const env = { ...process.env, NO_COLOR: "1", HOME: at("home"), PATH: `${at("path")}:${process.env.PATH}`, PHONES_STAND: dir, PHONES_LOG: log, PHONES_REAL: JSON.stringify({ PATH: rust.PATH, HOME: rust.HOME, RUSTUP_HOME: rust.RUSTUP_HOME, CARGO_HOME: rust.CARGO_HOME }), ANDROID_HOME: at("sdk"), ANDROID_NDK: at("ndk"), JAVA_HOME: at("java"), KOTLINC: at("kotlinc/bin/kotlinc") };
 	return {
 		dir,
 		at,
