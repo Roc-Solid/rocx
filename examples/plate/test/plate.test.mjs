@@ -544,9 +544,11 @@ eachEngine("in a browser", { parallel: true }, (engine) => {
 		await search.fill("bananas raw");
 		// The results follow the typing: the food the endpoint finds first is among them. In the list of
 		// what was found, not the foods added lately, which the page shows until the search's answer is
-		// in: a link found there is gone, or another, by the click.
+		// in: a link found there is gone, or another, by the click. Nor in what fewer letters found (Gecko
+		// types them one at a time), which shows, stale, until the last letter's answer takes its place.
 		const to = (link) => link.attr("href").startsWith(`/foods/${bananas.id}?`);
-		await tab.waitFor((dom) => dom.queryByRole("list", { name: "Foods found" }) && dom.queryAllByRole("link", { name: /^Bananas, raw/ }).some(to));
+		const answered = (dom) => dom.queryByRole("list", { name: "Foods found" })?.parent.hasClass("stale") === false;
+		await tab.waitFor((dom) => answered(dom) && dom.queryAllByRole("link", { name: /^Bananas, raw/ }).some(to));
 		const link = (await tab.getAllByRole("link", { name: /^Bananas, raw/ })).find(to);
 		assert.match(link.attr("href"), new RegExp(`^/foods/${bananas.id}\\?day=\\d{4}-\\d\\d-\\d\\d&meal=snacks$`));
 		await link.click();
