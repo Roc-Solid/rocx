@@ -1,3 +1,0 @@
-# On a component too.
-import Pill
-x = <Pill shown?={on} />

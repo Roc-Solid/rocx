@@ -4,10 +4,10 @@ import pf.Html
 
 Note := [].{
 	view! : {} => Html
-	view! = |{}| Html.element("p", [Html.attr_literal("title", "Search.here and latest!(x)"),], [Html.text("Html.flag( is gone; Log.line!( too"),])
+	view! = |{}| Html.element("p", [Html.attr_literal("title", "use_submission!(x)"),], [Html.text("use_submissions!( is gone; import pf.Submission too"),])
 
-	# Search.here
-	said = "Html.flag("
+	# use_submission!(x)
+	said = "use_submissions!("
 }
 
 # rocx: generated from markup.rocx: edit that file, not this one. Line N here is line N there.

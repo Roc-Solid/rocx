@@ -98,7 +98,7 @@ view! = |_|
 				wrote and what git ignores alone.
 			</p>
 			<Code
-				source={"$ rocx upgrade\n$ rocx check --fix\nfixed Store.roc:3: import forms.Date → import time.Date (D-176)\nfixed Store.roc:21: Date.from_str → Date.from_iso_str (D-176)\nfixed routes/+page.rocx:12: checked?={…} → checked={…} (D-180)\nfixed main.roc:1: time: \".rocx/packages/time/main.roc\" added, for the code moved to it (D-176)\nrocx check --fix: 4 changes; rocx check says what is left"}
+				source={"$ rocx upgrade\n$ rocx check --fix\nfixed Files.roc:3: import storage.Storage → import file_storage.FileStorage (D-270)\nfixed Files.roc:21: Storage → FileStorage (D-270)\nfixed routes/+page.rocx:12: key??={…} → key={…} (D-248)\nfixed main.roc:1: file_storage: \".rocx/packages/file-storage/main.roc\" in place of storage: \".rocx/packages/storage/main.roc\" (D-270)\nrocx check --fix: 4 changes; rocx check says what is left"}
 				numbers={Bool.False}
 				plain
 			/>

@@ -367,10 +367,6 @@ and what is parked, with why.
 - **`rocx dev --https` with `--android`** (D-241; rocx-cli/Dev.roc refuses the pair): the dev
   client speaks plain HTTP to the server, which sends another machine's plain requests to https://.
   The client would need the server's certificate, or its authority (mkcert's `rootCA.pem`), to trust.
-- **`rocx check --fix` and D-216's lists it can't move** (rocx-cli/Retired.roc, `pair_findings`): a
-  list built elsewhere and given by name, an app's own helper over pairs (`Query.given([(…)])`),
-  and `pair.0`/`pair.1` on what `Search.pairs` or `Server.form_fields` answers stay the compiler's
-  to say (a type mismatch there gets D-216's hint; an "invalid tuple access" doesn't).
 - **rocx on Linux** (D-062, D-069, D-078): on arm64 it runs (CI's), its watching polls (inotify is
   the next step). x86_64: the release builds its host and rocx (cross-built by Zig on the Mac), and its
   fork compiler is published (D-115); neither has run on x86_64 here.
@@ -402,10 +398,10 @@ and what is parked, with why.
   `Lowered`'s `in_string` (one place on a line), and the path readers (`Routes.quoted_at`, `Header`,
   `ServerOnly`: by line, by where `=` and `|` sit).
 - **`rocx check --fix` stops in a .rocx file at the first markup refusal it has no rewrite for**
-  (D-190): a `<Show>` or an `aria-pressed?={…}` before a `checked?={…}` leaves that one, and the
-  rules' rewrites in the file's code, for a run after it is moved by hand (and `rocx check` names
-  only that refusal, as the build stops there). A transpiler mode that notes each `?=` and `{=` and
-  reads on would make them all in one run.
+  (D-190): a `class:on??={…}` before a `key??={…}` leaves that one, and the rules' rewrites in the
+  file's code, for a run after it is moved by hand (and `rocx check` names only that refusal, as
+  the build stops there). A transpiler mode that notes each `??=` it refuses and reads on would
+  make them all in one run.
 - **`web/engine.js`'s op numbers are written twice**, as `case 1:` there and `self.op(1, …)` in
   `engine/src/dom.rs` (17 ops): one table in Rust and a test that reads engine.js against it. And
   `Shake.roc` reads engine.js by its indentation; when it can't (`Unshaped`) a build ships the whole

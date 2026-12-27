@@ -4,8 +4,8 @@ import pf.Html
 
 Note := [].{
 	view! : {} => Html
-	view! = |{}| <p title="Search.here and latest!(x)">Html.flag( is gone; Log.line!( too</p>
+	view! = |{}| <p title="use_submission!(x)">use_submissions!( is gone; import pf.Submission too</p>
 
-	# Search.here
-	said = "Html.flag("
+	# use_submission!(x)
+	said = "use_submissions!("
 }

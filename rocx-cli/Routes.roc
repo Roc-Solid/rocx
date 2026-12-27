@@ -1752,24 +1752,6 @@ Routes := [].{
 	api_name : Handled, Str -> Str
 	api_name = |method, name| "${Routes.handled_name(method).drop_suffix("!")}_${name}"
 
-	## The Api names an app's endpoints had before D-215, which kept a leading api/ in them
-	## (`get_api_tasks_id`), each with its name now (`get_tasks_id`): for `rocx check`'s message
-	## and `rocx check --fix` (`Retired`). An old name that is an endpoint's now isn't one.
-	renamed_api : Table, List(Source) -> List({ old : Str, new : Str })
-	renamed_api = |table, sources| {
-		now = table.servers.join_map(|server| Routes.contracted(sources, server).map(|method| Routes.api_name(method, server.name)))
-		table.servers
-			.keep_if(|server| Routes.named_parts(Server, server.parts) != server.parts)
-			.join_map(
-				|server| {
-					# A keyword's name has an underscore after it (`if_`); `api_if` needs none.
-					bare = if (Routes.keywords.contains(server.name.drop_suffix("_"))) server.name.drop_suffix("_") else server.name
-					Routes.contracted(sources, server).map(|method| { old: Routes.api_name(method, "api_${bare}"), new: Routes.api_name(method, server.name) })
-				},
-			)
-			.keep_if(|each| !now.contains(each.old))
-	}
-
 	## The URL of a path, its params put in, as a Roc string literal.
 	url_of : List(Str) -> Str
 	url_of = |parts| Text.json_string("/${Str.join_with(parts.map(|part| if (part.starts_with("[")) "\${Server.encode_segment(params.${part.drop_prefix("[").drop_suffix("]")})}" else part), "/")}")

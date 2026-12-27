@@ -15,7 +15,7 @@ import Transpile
 Fix := [].{
 
 	## The app in `dir` with what `Retired` can rewrite rewritten (`Retired.fixed`), its header
-	## naming the packages the moved code imports (`Retired.fixed_header`), and each change said on
+	## naming the packages that moved as they are now (`Retired.fixed_header`), and each change said on
 	## standard output, relative to where rocx runs: `path:line: what changed`. How many changes.
 	app! : Str => Try(U64, [Failed(Str)])
 	app! = |dir| {
@@ -24,7 +24,6 @@ Fix := [].{
 		main_path = Fs.join([home, "main.roc"])
 		aims = Retired.planned(Fs.read_or_empty!(main_path))
 		shorthands = Build.header_names!(home)
-		api = Build.renamed_api!(home)
 		skip = |path| {
 			last = Fs.basename(path)
 			last == "build" or last == "dist" or last == Build.generated
@@ -40,13 +39,12 @@ Fix := [].{
 		ignored = Fix.ignored!(home, found)
 		cwd = Fs.cwd!()
 		said! = |path, change| Stdout.line!("${Term.green(styled, "fixed")} ${Fs.relative(cwd, path)}:${change.line.to_str()}: ${change.said}")
-		var $needs = []
 		var $count = 0
 		for path in found {
 			code = Fs.read_or_empty!(path)
 			generated = (Text.lines(Text.trim_end(code)).last() ?? "").starts_with(Transpile.marker)
 			if !ignored.contains(path) and !generated {
-				done = Retired.fixed(code, { rocx: path.ends_with(".rocx"), shorthands, api }, aims)
+				done = Retired.fixed(code, { rocx: path.ends_with(".rocx"), shorthands }, aims)
 				if done.text != code {
 					match Fs.write!(path, done.text) {
 						Ok({}) => {}
@@ -56,13 +54,12 @@ Fix := [].{
 						_ = said!(path, change)
 					}
 					$count = $count + done.changes.len()
-					$needs = $needs.concat(done.needs)
 				}
 			}
 		}
 		if Fs.exists!(main_path) and !ignored.contains(main_path) {
 			main = Fs.read_or_empty!(main_path)
-			header = Retired.fixed_header(main, aims, Text.unique($needs))
+			header = Retired.fixed_header(main, aims)
 			if header.text != main {
 				match Fs.write!(main_path, header.text) {
 					Ok({}) => {}

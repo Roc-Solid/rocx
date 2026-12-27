@@ -207,279 +207,126 @@ test("rocx check <dir>: a match arm's value given to a component that reads it o
 	}
 });
 
-// D-190: one use of every rule `rocx check --fix` has a rewrite for, as an app on rocx 2026.11.29 had
+// D-190: one use of every rule `rocx check --fix` has a rewrite for, as an app on rocx 2026.12.06 had
 // it. `rocx check` names each; `--fix` rewrites them all, the header too; then the app checks clean,
 // and a second `--fix` finds nothing.
-const OLD_MAIN = (packages) => `app [program] { ai: "${packages}/ai/main.roc", audio: "${packages}/audio/main.roc", auth: "${packages}/auth/main.roc", crypto: "${packages}/crypto/main.roc", forms: "${packages}/forms/main.roc", guard: "${packages}/guard/main.roc", pf: platform "PLATFORM", storage: "${packages}/storage/main.roc", stripe: "${packages}/stripe/main.roc", tools: "${packages}/tools/main.roc" }
+const OLD_MAIN = (platform, packages) => `app [program] { device: "${packages}/device/main.roc", pf: platform "${platform}", storage: "${packages}/storage/main.roc" }
 
 import Generated/App
-import guard.FlagStore
-import audio.AudioPlayer
+import device.LocalStore
 import storage.Storage
-import stripe.Stripe
-import ai.Ai
 import Acme
 
 program = App.program({
 	init!: |_started| {
-		Acme.started!()
-		_ = Storage.from_url("memory:")
+		_ = Acme.link!(Storage.from_url("memory:"))
 		Ok({})
 	},
-	database: Sqlite("data/acme.db"),
-	plugins: [FlagStore.plugin({}), AudioPlayer.plugin({}), Stripe.plugin({ webhook_at: "/stripe/webhook" }), Ai.plugin({ model: "claude-sonnet-5-6" })],
+	plugins: [LocalStore.plugin()],
 })
 `;
 
-const OLD_ACME = `import pf.Log
-import pf.Server
-import pf.Middleware
-import pf.HttpResponse
-import forms.Date
-import guard.Guard
-import guard.Flag
-import guard.Flags
-import auth.Auth
+const OLD_ACME = `import pf.Endpoint
+import storage.Storage as Files
+import Generated/ApiNotesServer
 
 Acme := [].{
-	started! : () => {}
-	started! = || Log.line!(Acme.label("2026-12-01"))
+	saved! = ApiNotesServer.post!
 
-	label : Str -> Str
-	label = |text|
-		match Date.from_str(text) {
-			Ok(day) => Date.to_str(day)
-			Err(_) => "not a day"
+	link! : Try(Files.Bucket, [StorageErr(Str)]) => Str
+	link! = |made|
+		match made {
+			Ok(bucket) => Files.signed_url!(bucket, "notes/7", { method: "PUT", expires_s: 60 }) ?? ""
+			Err(_) => ""
 		}
 
-	fine : HttpResponse -> Bool
-	fine = |response| response.ok
-
-	signed_out : Server.Response -> Server.Response
-	signed_out = |answer| Server.without_cookie(answer, "acme_session")
-
-	beta_flag : Flag
-	beta_flag = Flag.define("beta", "The beta", Flags.off)
-
-	beta : Middleware({}, {})
-	beta = Guard.feature(Acme.beta_flag, |_| Flags.anyone)
-
-	google = { ..Auth.google, client_id_env: "ACME_GOOGLE_ID" }
+	weather : Endpoint({}, {}, Str)
+	weather = Endpoint.remote("GET", "https://example.com/weather")
 }
 `;
 
-const OLD_WIDGETS = `import pf.Html
+const OLD_BADGE = `import pf.Html
 
-Widgets := [].{
-	checkbox : Bool -> Html
-	checkbox = |on| Html.void("input", [Html.attr_literal("type", "checkbox"), Html.flag("checked", on), Html.flag_of("disabled", || !on)])
+Badge := [].{
+	view : { label : Str } -> Html
+	view = |{ label }| <b>{label}</b>
 }
 `;
 
 const OLD_PAGE = `import pf.Html
-import pf.Endpoint
-import pf.Solid exposing [create_signal!, latest!]
-import ../Widgets
+import pf.Router exposing [use_submission!]
+import device.Local
+import ../Badge
 import ../Generated/Api
 
 view! = |_| {
-	(count!, set_count!) = create_signal!(0.U64)
-	<main>
-		<button on:click={|| set_count!(count!() + 1)} disabled?={count!() > 9}>Clicked {latest!(count!)} times</button>
-		<p>{=count!()}</p>
-		<a href={Endpoint.url_of(Api.get_api_stats({}).with_query("days=7"))}>The week</a>
-		<p draggable="true" drag:data={[("text/plain", "Seven days")]}>Seven</p>
-		{Widgets.checkbox(Bool.True)}
-		<ul>{...[count!()].map(|n| <li key??={n.to_str()}>{n.to_str()}</li>)}</ul>
+	(size!, set_size!) = Local.signal!("acme.size", "small")
+	saving = use_submission!(Api.post_notes({}))
+	<main title="use_submission!(x)">
+		<form action={saving.url()}><input name="title" /><button type="submit">Save</button></form>
+		<button on:click={|| set_size!("large")}>{size!()}</button>
+		<ul>{...["a", "b"].map(|name| <li key??={name}><Badge label??={name} /></li>)}</ul>
 	</main>
 }
 `;
 
-const STATS = `import pf.Server
+const NOTES = `import pf.Server
 import pf.Endpoint
 
-get! : { request : Server.Request, params : {}, context : c } => Try(Str, Endpoint.Refusal)
-get! = |_| Ok("7 days")
+post! : { request : Server.Request, params : {}, context : c, body : { title : Str } } => Try(Server.Response, Endpoint.Refusal)
+post! = |_| Ok(Server.redirect("/"))
 `;
 
 test("rocx check --fix <dir>: every rewritable rule rewritten, the header too; then the app checks clean, and again nothing changes (D-190)", { skip }, () => {
-	const dir = app(OLD_PAGE, { "Acme.roc": OLD_ACME, "Widgets.roc": OLD_WIDGETS, "routes/api/stats/+server.roc": STATS });
+	const dir = app(OLD_PAGE, { "Acme.roc": OLD_ACME, "Badge.rocx": OLD_BADGE, "routes/api/notes/+server.roc": NOTES });
 	try {
 		const platform = relative(dir, realpathSync(join(repo, "server", "platform", "main.roc")));
 		const packages = relative(dir, realpathSync(join(repo, "packages")));
-		writeFileSync(join(dir, "main.roc"), OLD_MAIN(packages).replace("PLATFORM", platform));
+		writeFileSync(join(dir, "main.roc"), OLD_MAIN(platform, packages));
 		// The build stops at the first markup it refuses; past it, Retired names the rest.
 		const before = check(dir);
 		assert.equal(before.code, 1, before.said);
-		assert.match(before.said, /routes\/\+page\.rocx:10:\d+: disabled\?= is gone/);
+		assert.match(before.said, /routes\/\+page\.rocx:13:\d+: key is never left out: write key=\{…\}/);
 		// Paths as rocx prints them, from the directory it runs in: here, from the app's.
 		const here = (said) => said.replaceAll(new RegExp(`\\S*${basename(dir)}/`, "g"), "");
 		const fixed = { ...check(dir, "--fix") };
 		fixed.said = here(fixed.said);
 		assert.equal(fixed.code, 0, fixed.said);
 		for (const line of [
-			/fixed Acme\.roc:13: Log\.line!\(…\) → Log\.info!\(…, \{\}\) \(D-170\)/,
-			/fixed Acme\.roc:4: HttpResponse → Http\.Response \(D-170\)/,
-			/fixed Acme\.roc:5: import forms\.Date → import time\.Date \(D-176\)/,
-			/fixed Acme\.roc:17: Date\.from_str → Date\.from_iso_str \(D-176\)/,
-			/fixed Acme\.roc:26: Server\.without_cookie\(…\) → Server\.clear_cookie/,
-			/fixed Acme\.roc:32: Guard\.feature\(…\) → FeatureFlags\.required\(…\)/,
-			/fixed Acme\.roc:34: client_id_env: … → client_id!: \|\| Env\.var!\(…\) \?\? "" \(D-177\)/,
-			/fixed Widgets\.roc:5: Html\.flag\(…\) → Html\.attr\(…\) \(D-180\)/,
-			/fixed routes\/\+page\.rocx:10: disabled\?=\{…\} → disabled=\{…\} \(D-180\)/,
-			/fixed routes\/\+page\.rocx:10: latest!\(read!\) → read!\(\) \(D-171\)/,
-			/fixed routes\/\+page\.rocx:11: \{=…\} → \{…\} \(D-169\)/,
-			/fixed routes\/\+page\.rocx:12: with_query\(text\) → with_query\(\[\{ name, value \}\]\) \(D-171\)/,
-			/fixed routes\/\+page\.rocx:12: Api\.get_api_stats → Api\.get_stats \(D-215\)/,
-			/fixed routes\/\+page\.rocx:13: drag:data=\{\[\(type, value\)\]\} → drag:data=\{\[\{ type, value \}\]\} \(D-216\)/,
-			/fixed routes\/\+page\.rocx:15: key\?\?=\{…\} → key=\{…\} \(D-248\)/,
-			/fixed main\.roc:4: FlagStore → FeatureFlags, in packages\/flags/,
-			/fixed main\.roc:5: import audio\.AudioPlayer → import device\.AudioPlayer \(D-177\)/,
-			/fixed main\.roc:18: Stripe\.plugin's webhook_at goes \(D-177\)/,
-			/fixed main\.roc:18: model: "claude-sonnet-5-6" → model: Sonnet \(D-193\)/,
-			/fixed main\.roc:6: import storage\.Storage → import file_storage\.FileStorage \(D-270\)/,
-			/fixed main\.roc:14: Storage → FileStorage \(D-270\)/,
+			/fixed Acme\.roc:2: import storage\.Storage → import file_storage\.FileStorage \(D-270\)/,
+			/fixed Acme\.roc:3: \S*ApiNotesServer → \S*Route_ApiNotesServer/,
+			/fixed Acme\.roc:11: "PUT" → Put/,
+			/fixed Acme\.roc:16: "GET" → Get/,
+			/fixed routes\/\+page\.rocx:13: key\?\?=\{…\} → key=\{…\} \(D-248\)/,
+			/fixed routes\/\+page\.rocx:13: label\?\?=\{…\} → label=\{…\} \(D-248\)/,
+			/fixed routes\/\+page\.rocx:2: use_submission! → use_action! \(D-264\)/,
+			/fixed routes\/\+page\.rocx:9: use_submission! → use_action! \(D-264\)/,
+			/fixed routes\/\+page\.rocx:3: import device\.Local → import device\.Storage \(D-270\)/,
+			/fixed routes\/\+page\.rocx:8: Local → Storage \(D-270\)/,
+			/fixed main\.roc:4: import device\.LocalStore → import device\.BrowserStorage \(D-270\)/,
+			/fixed main\.roc:5: import storage\.Storage → import file_storage\.FileStorage \(D-270\)/,
+			/fixed main\.roc:10: Storage → FileStorage \(D-270\)/,
+			/fixed main\.roc:13: LocalStore → BrowserStorage \(D-270\)/,
 			/fixed main\.roc:1: file_storage: "[^"]*\/packages\/file-storage\/main\.roc" in place of storage/,
-			/fixed main\.roc:1: device: "[^"]*\/packages\/device\/main\.roc" in place of audio/,
-			/fixed main\.roc:1: flags: "[^"]*\/packages\/flags\/main\.roc" added/,
-			/fixed main\.roc:1: time: "[^"]*\/packages\/time\/main\.roc" added/,
 		]) {
 			assert.match(fixed.said, line);
 		}
 		const main = readFileSync(join(dir, "main.roc"), "utf8");
-		assert.match(main.split("\n")[0], /^app \[program\] \{ ai: "[^"]+", auth: "[^"]+", crypto: "[^"]+", device: "[^"]+", file_storage: "[^"]+", flags: "[^"]+", forms: "[^"]+", guard: "[^"]+", pf: platform "[^"]+", stripe: "[^"]+", time: "[^"]+", tools: "[^"]+" \}$/);
-		assert.match(main, /plugins: \[FeatureFlags\.plugin\(\), AudioPlayer\.plugin\(\), Stripe\.plugin\(\{\}\), Ai\.plugin\(\{ model: Sonnet \}\)\]/);
+		assert.match(main.split("\n")[0], /^app \[program\] \{ device: "[^"]+", file_storage: "[^"]+", pf: platform "[^"]+" \}$/);
+		assert.match(main, /plugins: \[BrowserStorage\.plugin\(\)\]/);
 		const page = readFileSync(join(dir, "routes", "+page.rocx"), "utf8");
-		assert.match(page, /import pf\.Solid exposing \[create_signal!\]\n/);
-		assert.match(page, /disabled=\{count!\(\) > 9\}>Clicked \{count!\(\)\} times<\/button>\n\t\t<p>\{count!\(\)\}<\/p>/);
-		assert.match(page, /Api\.get_stats\(\{\}\)\.with_query\(\[\{ name: "days", value: "7" \}\]\)/);
-		assert.match(page, /drag:data=\{\[\{ type: "text\/plain", value: "Seven days" \}\]\}/);
-		assert.match(page, /<li key=\{n\.to_str\(\)\}>/);
+		assert.match(page, /import pf\.Router exposing \[use_action!\]\n/);
+		assert.match(page, /saving = use_action!\(Api\.post_notes\(\{\}\)\)\n\t<main title="use_submission!\(x\)">/);
+		assert.match(page, /<li key=\{name\}><Badge label=\{name\} \/><\/li>/);
+		assert.match(readFileSync(join(dir, "Acme.roc"), "utf8"), /saved! = Route_ApiNotesServer\.post!\n/);
 		const after = check(dir);
 		assert.equal(after.code, 0, after.said);
-		const files = ["main.roc", "Acme.roc", "Widgets.roc", "routes/+page.rocx"].map((file) => readFileSync(join(dir, file), "utf8"));
+		const written = () => ["main.roc", "Acme.roc", "Badge.rocx", "routes/+page.rocx"].map((file) => readFileSync(join(dir, file), "utf8"));
+		const files = written();
 		const again = check(dir, "--fix");
 		assert.equal(again.code, 0, again.said);
 		assert.match(again.said, /rocx check --fix: nothing to rewrite/);
-		assert.deepEqual(["main.roc", "Acme.roc", "Widgets.roc", "routes/+page.rocx"].map((file) => readFileSync(join(dir, file), "utf8")), files);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
-
-// D-215: an old Api name is said as the call found and its name now, from the app's own endpoints
-// (routes/api/space/ here, and nothing else), and --fix rewrites it.
-test("rocx check <dir>: an Api name with its old api_ is named at its line with its name now, and --fix rewrites it (D-215)", { skip }, () => {
-	const page = `import pf.Html
-import ../Generated/Api
-
-view! = |_| {
-	space = Api.get_api_space({}).read!()
-	<main>{space}</main>
-}
-`;
-	const dir = app(page, { "routes/api/space/+server.roc": STATS });
-	try {
-		const before = check(dir);
-		assert.equal(before.code, 1, before.said);
-		assert.match(before.said, /routes\/\+page\.rocx:5: Api\.get_api_space is Api\.get_space now \(D-215\): an endpoint's name in Api leaves out a leading api\//);
-		assert.doesNotMatch(before.said, /tasks/);
-		const fixed = check(dir, "--fix");
-		assert.equal(fixed.code, 0, fixed.said);
-		assert.match(fixed.said, /routes\/\+page\.rocx:5: Api\.get_api_space → Api\.get_space \(D-215\)/);
-		assert.match(readFileSync(join(dir, "routes", "+page.rocx"), "utf8"), /space = Api\.get_space\(\{\}\)\.read!\(\)/);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
-
-// D-216: lists of pairs where records are taken now. Each is named at its line with what it is now;
-// --fix moves each list whole, the lists in its values and what is appended to it too, and a value
-// of more than one line as roc fmt writes it; an app's own Object tag is its own; a list with pairs
-// a function makes is left whole, and named with why. Then the app checks clean.
-const PAIRS_MAIN = (platform, packages) => `app [program] { pf: platform "${platform}", tools: "${packages}/tools/main.roc" }
-
-import Generated/App
-import Acme
-import Own
-
-program = App.program({
-	init!: |_started| {
-		Acme.traced!(Acme.event("a", Own.size(Own.sample)))
-		Ok({})
-	},
-})
-`;
-
-const PAIRS_ACME = `import pf.Trace
-import tools.JsonValue
-
-Acme := [].{
-	traced! : JsonValue => {}
-	traced! = |json| {
-		Trace.baggage!([("tenant", Text("acme"))])
-		Trace.set!([
-			("kind", match json {
-				Null => Text("none")
-				_ => Text("some")
-			}),
-		])
-	}
-
-	event : Str, U64 -> JsonValue
-	event = |id, size| Object([("category", Object([("id", String(id))]))].append(("size", Number(size.to_str()))))
-}
-`;
-
-const PAIRS_OWN = `Own := [Leaf(Str), Object(List((Str, Own)))].{
-	sample : Own
-	sample = Object([("a", Leaf("b"))])
-
-	size : Own -> U64
-	size = |own|
-		match own {
-			Leaf(text) => text.count_utf8_bytes()
-			Object(pairs) => pairs.len()
-		}
-}
-`;
-
-const PAIRS_MADE = `import tools.JsonValue
-
-Made := [].{
-	all : List(Str) -> JsonValue
-	all = |keys| Object([("all", Object(keys.map(|key| (key, String(key)))))])
-}
-`;
-
-test("rocx check --fix <dir>: lists of pairs where records are taken now, named and moved whole, or left whole and named (D-216)", { skip }, () => {
-	const dir = app(PAGE, { "Acme.roc": PAIRS_ACME, "Own.roc": PAIRS_OWN, "Made.roc": PAIRS_MADE });
-	try {
-		const platform = relative(dir, realpathSync(join(repo, "server", "platform", "main.roc")));
-		const packages = relative(dir, realpathSync(join(repo, "packages")));
-		writeFileSync(join(dir, "main.roc"), PAIRS_MAIN(platform, packages).replace("import Own\n", "import Own\nimport Made\n").replace("Ok({})", "_ = Made.all([])\n\t\tOk({})"));
-		const before = check(dir);
-		assert.equal(before.code, 1, before.said);
-		assert.match(before.said, /Acme\.roc:7: \[\("tenant", Text\("acme"\)\)\] given to Trace\.baggage! is \[\{ name: "tenant", value: Text\("acme"\) \}\] now \(D-216\)/);
-		assert.match(before.said, /Acme\.roc:8: .* given to Trace\.set! is \[\{ name: "kind", value: match json \{/);
-		assert.match(before.said, /Acme\.roc:17: \[\("category", Object\(\[\("id", String\(id\)\)\]\)\)\]\.append\(\("size", Number\(s… given to Object is \[\{ name: "category", value: Object\(\[\{ name: "id", value: String\(id\) \}… now \(D-216\)/);
-		assert.match(before.said, /Made\.roc:5: .* given to Object is a list of records now \(D-216\), never of pairs; rocx check --fix leaves it, as \(key, String\(key\)\) in it is a pair it can't move/);
-		assert.doesNotMatch(before.said, /Own\.roc/);
-		const fixed = check(dir, "--fix");
-		assert.match(fixed.said, /fixed \S*Acme\.roc:7: \[\("…", …\)\] → \[\{ name: "…", value: … \}\] \(D-216\)/);
-		const acme = readFileSync(join(dir, "Acme.roc"), "utf8");
-		assert.match(acme, /Trace\.baggage!\(\[\{ name: "tenant", value: Text\("acme"\) \}\]\)/);
-		assert.match(acme, /Trace\.set!\(\[\n\t\t\t\{\n\t\t\t\tname: "kind",\n\t\t\t\tvalue: match json \{\n\t\t\t\t\tNull => Text\("none"\)\n\t\t\t\t\t_ => Text\("some"\)\n\t\t\t\t\},\n\t\t\t\},\n\t\t\]\)/);
-		assert.match(acme, /Object\(\[\{ name: "category", value: Object\(\[\{ name: "id", value: String\(id\) \}\]\) \}\]\.append\(\{ name: "size", value: Number\(size\.to_str\(\)\) \}\)\)/);
-		assert.equal(readFileSync(join(dir, "Own.roc"), "utf8"), PAIRS_OWN);
-		assert.equal(readFileSync(join(dir, "Made.roc"), "utf8"), PAIRS_MADE);
-		// roc fmt has nothing to change in what --fix wrote.
-		const formatted = spawnSync(compiler, ["fmt", "--check", join(dir, "Acme.roc")], { encoding: "utf8" });
-		assert.equal(formatted.status, 0, `${formatted.stdout}${formatted.stderr}`);
-		// What it left, written by hand as it says; then the app checks clean.
-		writeFileSync(join(dir, "Made.roc"), PAIRS_MADE.replace('[("all", Object(keys.map(|key| (key, String(key)))))]', '[{ name: "all", value: Object(keys.map(|key| { name: key, value: String(key) })) }]'));
-		const after = check(dir);
-		assert.equal(after.code, 0, after.said);
+		assert.deepEqual(written(), files);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -503,14 +350,14 @@ test("rocx check --fix: not with --sql or a command; a generated file and one gi
 	const both = spawnSync(rocxBinary(), ["check", "--fix", "--sql", "."], { encoding: "utf8" });
 	assert.equal(both.status, 2);
 	assert.match(both.stderr, /rocx check --fix: not with --sql/);
-	const old = "import pf.Log\n\nsaid! = || Log.line!(\"hi\")\n";
+	const old = "import pf.Endpoint\n\nweather = Endpoint.remote(\"GET\", \"https://example.com/weather\")\n";
 	const dir = app(PAGE, { "Kept.roc": old, "Ignored.roc": old, "Made.roc": `${old}\n# rocx: generated from Made.rocx: edit that file, not this one. Line N here is line N there.\n`, ".gitignore": "Ignored.roc\n" });
 	try {
 		spawnSync("git", ["init", "-q", dir]);
 		const fixed = check(dir, "--fix");
-		assert.match(fixed.said, /fixed \S*\/Kept\.roc:3: Log\.line!/);
+		assert.match(fixed.said, /fixed \S*\/Kept\.roc:3: "GET" → Get/);
 		assert.doesNotMatch(fixed.said, /fixed \S*\/(Ignored|Made)\.roc/);
-		assert.equal(readFileSync(join(dir, "Kept.roc"), "utf8"), "import pf.Log\n\nsaid! = || Log.info!(\"hi\", {})\n");
+		assert.equal(readFileSync(join(dir, "Kept.roc"), "utf8"), old.replace('"GET"', "Get"));
 		assert.equal(readFileSync(join(dir, "Ignored.roc"), "utf8"), old);
 		assert.ok(readFileSync(join(dir, "Made.roc"), "utf8").startsWith(old));
 	} finally {

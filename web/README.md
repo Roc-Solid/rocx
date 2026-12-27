@@ -1763,7 +1763,7 @@ builds or patches) get the base, as the static export gives the server's.
   `meta`, `mod`.
 - `.prevent` prevents the default first (a link's click taken over).
 - Frames aren't an element's event: `on_frame!(|ms| …)` is a hook in the component's body
-  ([Frames](#frames-d-183)). `on:frame.ms` is refused with what to write.
+  ([Frames](#frames-d-183)).
 - `on:viewport` (`Html.on_viewport`) gives an `Html.Viewport` (`top`, `left`: how far it is
   scrolled; `width`, `height`: what shows inside its borders; whole pixels): once the element is on
   the page, then each time it scrolls or changes size, at most once an animation frame and only

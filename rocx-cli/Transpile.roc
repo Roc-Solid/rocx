@@ -188,9 +188,9 @@ Transpile := [].{
 	Form : [Alone, Quoted, Braced, Unquoted]
 
 	## An element's attribute as it is written, before its value is read: its name, its element's tag,
-	## whether it is `name??=`, what follows (`form`), whether that is a list of pairs (`={[(…`), and
-	## whether it is the `.map` row's own key, on the row's root (D-071).
-	Written : { name : Str, tag : Str, optional : Bool, form : Form, pairs : Bool, row_key : Bool }
+	## whether it is `name??=`, what follows (`form`), and whether it is the `.map` row's own key, on
+	## the row's root (D-071).
+	Written : { name : Str, tag : Str, optional : Bool, form : Form, row_key : Bool }
 
 	## An attribute's value, read (`read_value`): none, the text of a string (its entities decoded), or
 	## code: what rocx made of it, the code as the file has it, and whether it reads what changes.
@@ -615,8 +615,8 @@ Transpile := [].{
 	}
 
 	## Why a component is refused for its view's missing type, if one is: its props are the type of
-	## `view`'s (or `view!`'s) argument, written above it, so a component says what it takes. Where
-	## the first component without one defines its view.
+	## `view`'s (or `view!`'s) argument, written above it, so a component says what it takes (D-217):
+	## a rule for good, not one of `Retired`'s. Where the first component without one defines its view.
 	view_untyped : List(U8) -> [Untyped({ reason : Str, at : U64 }), Typed]
 	view_untyped = |src| {
 		lines = Transpile.view_lines(src)
@@ -757,17 +757,6 @@ Transpile := [].{
 				return Err(Transpile.fail(base, "import ${f.pkg}.Html: markup is components, written with the platform's Html, which the server renders and the browser hydrates: import pf.Html", f.ls + offset))
 			}
 			_ => {}
-		}
-		# D-169: a component's view is `view!` (or `view`), a function child its `children`: there is no
-		# `view_with!` (D-053's, for <Show>'s and <For>'s function children).
-		for ls in starts {
-			p = Text.run_end(src, ls, Transpile.is_space_or_tab)
-			if p > ls and Text.starts_with_at(src, "view_with!".to_utf8(), p) {
-				q = Text.run_end(src, p + 10, Transpile.is_space_or_tab)
-				if Text.at(src, q) == ':' or Text.at(src, q) == '=' {
-					return Err(Transpile.fail(base, "view_with! is view! now: a function child is the children view! is given (D-169)", p))
-				}
-			}
 		}
 		# Modules imported by name: a component tag with one of these names calls its `view`; those
 		# imported from a package (`import pf.Show`) are a platform's components, which are markup.
@@ -2874,15 +2863,12 @@ Transpile := [].{
 				banged = component and Text.at(src, name_end) == '!'
 				name = if (banged) Text.cut(src, pos, name_end + 1) else Text.cut(src, pos, name_end)
 				after_name = if (banged) name_end + 1 else name_end
-				# `name??={str}` is an attribute left out when the string is empty. `name?={bool}` was a
-				# boolean attribute: `name={…}` is one when its value is a `Bool` (D-180).
+				# `name??={str}` is an attribute left out when the string is empty. A boolean attribute is
+				# `name={…}`, its value a `Bool` (D-180).
 				optional = Text.starts_with_at(src, "??=".to_utf8(), after_name)
 				eq = if (optional) after_name + 2 else after_name
 				form = Transpile.form_at(src, eq)
 				oops = |reason| Transpile.fail(cfg, reason, name_start)
-				if !optional and Text.starts_with_at(src, "?=".to_utf8(), after_name) {
-					return Err(oops("${name}?= is gone: write ${name}={…}, which is there while a Bool is true and left out while it is false, as in Solid (D-180)"))
-				}
 				if component {
 					prop = Transpile.read_component_prop(cfg, $st, { tag, at: at_pos, getters, framed, name, name_start, eq, optional, form })?
 					$st = prop.st
@@ -2901,8 +2887,7 @@ Transpile := [].{
 							None => {}
 						}
 					}
-					listed = Text.skip_space(src, eq + 2)
-					written = { name, tag, optional, form, pairs: Text.at(src, listed) == '[' and Text.at(src, Text.skip_space(src, listed + 1)) == '(', row_key: cfg.row_key == At(name_start) }
+					written = { name, tag, optional, form, row_key: cfg.row_key == At(name_start) }
 					match Transpile.refusal(family, written) {
 						Some(reason) => return Err(oops(reason))
 						None => {}
@@ -3130,9 +3115,6 @@ Transpile := [].{
 					Some("${name}: write drag:data={[{ type, value }, …]} (what a drag of it carries) or drag:image={id} (the element it shows)")
 				} else if w.optional or !(w.form == Braced or (image and w.form == Quoted)) {
 					Some(if (image) "drag:image needs an element's id: write drag:image=\"ghost\" or drag:image={id}" else "drag:data needs {a list of { type, value }}: write drag:data={[{ type: \"text/plain\", value: title }]}")
-				} else if !image and w.pairs {
-					# A list of pairs, as drag:data took before D-216.
-					Some("drag:data takes { type, value } records now, as on:drop.data gives them (D-216): write drag:data={[{ type: \"text/plain\", value: title }]}")
 				} else {
 					None
 				}
@@ -3370,7 +3352,7 @@ Transpile := [].{
 	## `on:input.value` → the event (`input`) and what its handler is given (`value`; "" for nothing).
 	## `on:viewport` is the runtime's own event, once the element shows and each time it scrolls or
 	## changes size; so are `on:inview`, whether any of it is on the screen, and `on:passing`, how far
-	## it has gone through the screen as the page scrolls (D-198) (`on:frame` is gone: frames are `on_frame!`, a hook, D-183); `on:keydown.ArrowUp` (a key's
+	## it has gone through the screen as the page scrolls (D-198); `on:keydown.ArrowUp` (a key's
 	## name: capitalised, or one letter or digit; `.Space` for the space bar) runs its handler for that
 	## key only, with no modifier key held; `on:keydown.Shift+Enter`, with exactly those held (`Shift`,
 	## `Ctrl`, `Alt`, `Meta`, and `Mod`: ⌘ on macOS, Ctrl elsewhere), each once, before the key.
@@ -3391,16 +3373,12 @@ Transpile := [].{
 		match parsed {
 			None => Err(Transpile.fail(cfg, "${attr}: write on:event={a handler}, e.g. on:click={save!}", name_start))
 			Some({ event, takes }) =>
-				if event == "frame" or takes == "ms" {
-					Err(Transpile.fail(cfg, "${attr} is gone (D-183): frames are a hook in the component's body, on_frame!(|ms| …) for as long as it lives, or create_effect!(moving!, |on| if on { on_frame!(|ms| …) }) while moving!() is true (import pf.Solid exposing [create_effect!, on_frame!])", name_start))
-				} else if event == "viewport" {
+				if event == "viewport" {
 					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:viewport={|view| …}, which gets what of the element shows (an Html.Viewport)", name_start)) else Ok({ event, takes, key: None })
 				} else if event == "inview" {
 					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:inview={|shown| …}, which gets whether any of the element is on the screen (a Bool)", name_start)) else Ok({ event, takes, key: None })
 				} else if event == "passing" {
 					if (takes != "") Err(Transpile.fail(cfg, "${attr}: write on:passing={|passing| …}, which gets how far the element has gone through the screen (an Html.Passing)", name_start)) else Ok({ event, takes, key: None })
-				} else if takes == "key" {
-					Err(Transpile.fail(cfg, "${attr}: write on:${event}.keys={|keys| …}, which gets the key (keys.key) and the modifier keys held", name_start))
 				} else if takes == "visible" and event != "visibilitychange" {
 					Err(Transpile.fail(cfg, "${attr}: .visible goes with on:visibilitychange (on <Document>), which says whether the page shows", name_start))
 				} else if takes == "turn" and event != "wheel" {
@@ -3593,10 +3571,6 @@ Transpile := [].{
 	read_hole = |cfg, st0| {
 		src = cfg.src
 		start = st0.pos
-		# D-070 made `{=x}` the same hole as `{x}`; D-169 dropped it.
-		if Text.at(src, start + 1) == '=' {
-			return Err(Transpile.fail(cfg, "{=…} is gone: write {…}, the same hole (D-070, D-169)", start))
-		}
 		kind =
 			if Text.starts_with_at(src, "...".to_utf8(), start + 1) {
 				{ name: "list", skip: 3 }
@@ -4437,11 +4411,11 @@ expect Transpile.is_handler_part(Attr(Handler({ event: "keydown", takes: "Escape
 # from data takes a Bool; written `??=`, it is an attribute left out while it is empty. A row's own
 # key is read once, as the row is made, though it reads what changes (D-071). An attribute alone is
 # there as a Bool, but one that takes its state spelled out can't be.
-expect Transpile.refusal(Class, { name: "class:on", tag: "p", optional: Bool.False, form: Quoted, pairs: Bool.False, row_key: Bool.False }) == Some("class:on needs {a Bool}")
-expect Transpile.refusal(Class, { name: "class:on", tag: "p", optional: Bool.True, form: Braced, pairs: Bool.False, row_key: Bool.False }) == Some("class:on takes {a Bool}: write class:on={…}, which has the class while it is true")
-expect Transpile.refusal(Key, { name: "key", tag: "li", optional: Bool.True, form: Braced, pairs: Bool.False, row_key: Bool.True }) == Some("key is never left out: write key={…}")
-expect Transpile.attribute(Key, { name: "key", tag: "li", optional: Bool.False, form: Braced, pairs: Bool.False, row_key: Bool.True }, Braced({ code: "x!().id", written: "x.id", computed: Bool.True })) == Ok([Key({ code: "x!().id", computed: Bool.False })])
-expect Transpile.attribute(Plain, { name: "hidden", tag: "p", optional: Bool.False, form: Alone, pairs: Bool.False, row_key: Bool.False }, Alone) == Ok([Static({ name: "hidden", code: "Bool.True" })])
-expect Transpile.refusal(Plain, { name: "aria-hidden", tag: "p", optional: Bool.False, form: Alone, pairs: Bool.False, row_key: Bool.False }) == Some("aria-hidden takes its state spelled out, never on its own: write aria-hidden=\"true\" (D-180)")
-expect Transpile.refusal(Handler({ event: "click", takes: "", key: None }), { name: "on:click", tag: "button", optional: Bool.False, form: Quoted, pairs: Bool.False, row_key: Bool.False }) == Some("on:click needs {a handler}, not a string: a handler is Roc, never script")
-expect Transpile.attribute(Enhanced, { name: "enhanced:src", tag: "img", optional: Bool.False, form: Quoted, pairs: Bool.False, row_key: Bool.False }, Quoted("/a.jpg")) == Ok([Literal({ name: "src", value: "\"/a.jpg\"" }), Enhanced])
+expect Transpile.refusal(Class, { name: "class:on", tag: "p", optional: Bool.False, form: Quoted, row_key: Bool.False }) == Some("class:on needs {a Bool}")
+expect Transpile.refusal(Class, { name: "class:on", tag: "p", optional: Bool.True, form: Braced, row_key: Bool.False }) == Some("class:on takes {a Bool}: write class:on={…}, which has the class while it is true")
+expect Transpile.refusal(Key, { name: "key", tag: "li", optional: Bool.True, form: Braced, row_key: Bool.True }) == Some("key is never left out: write key={…}")
+expect Transpile.attribute(Key, { name: "key", tag: "li", optional: Bool.False, form: Braced, row_key: Bool.True }, Braced({ code: "x!().id", written: "x.id", computed: Bool.True })) == Ok([Key({ code: "x!().id", computed: Bool.False })])
+expect Transpile.attribute(Plain, { name: "hidden", tag: "p", optional: Bool.False, form: Alone, row_key: Bool.False }, Alone) == Ok([Static({ name: "hidden", code: "Bool.True" })])
+expect Transpile.refusal(Plain, { name: "aria-hidden", tag: "p", optional: Bool.False, form: Alone, row_key: Bool.False }) == Some("aria-hidden takes its state spelled out, never on its own: write aria-hidden=\"true\" (D-180)")
+expect Transpile.refusal(Handler({ event: "click", takes: "", key: None }), { name: "on:click", tag: "button", optional: Bool.False, form: Quoted, row_key: Bool.False }) == Some("on:click needs {a handler}, not a string: a handler is Roc, never script")
+expect Transpile.attribute(Enhanced, { name: "enhanced:src", tag: "img", optional: Bool.False, form: Quoted, row_key: Bool.False }, Quoted("/a.jpg")) == Ok([Literal({ name: "src", value: "\"/a.jpg\"" }), Enhanced])

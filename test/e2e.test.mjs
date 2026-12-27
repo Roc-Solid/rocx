@@ -84,7 +84,7 @@ test("a markup error stops the build at its line", () => {
 	}
 });
 
-test("rocx check refuses Html.source_text in hand-written Roc, a call and not a mention; every build refuses a page and an endpoint at one path; rocx lint is gone (D-172)", { skip: !hasRoc && "no Roc (run `just setup`, or set ROC)" }, () => {
+test("rocx check refuses Html.source_text in hand-written Roc, a call and not a mention; every build refuses a page and an endpoint at one path (D-172)", { skip: !hasRoc && "no Roc (run `just setup`, or set ROC)" }, () => {
 	const dir = mkdtempSync(join(here, "e2e", "run-"));
 	cpSync(join(here, "e2e", "routes"), dir, { recursive: true });
 	try {
@@ -103,9 +103,6 @@ test("rocx check refuses Html.source_text in hand-written Roc, a call and not a 
 		const paired = run("generate", dir);
 		assert.equal(paired.status, 1);
 		assert.match(paired.stdout + paired.stderr, /^✗ \S*\/routes\/\(members\)\/lists\/\[id\]\/\+server\.roc: it and routes\/\(members\)\/lists\/\[id\]\/\+page\.rocx are an endpoint and a page at one path \(\/lists\/\[id\]\): a path is one or the other, and a page's endpoints go under api\/: move the endpoint to routes\/api\/lists\/\[id\]\/\+server\.roc$/m);
-		const lint = run("lint", dir);
-		assert.equal(lint.status, 2);
-		assert.match(lint.stderr, /rocx lint is gone: rocx check <dir> refuses Html\.source_text/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

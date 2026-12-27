@@ -1,3 +1,3 @@
-retired/code.rocx:5: latest! is gone (D-171): read the accessor itself (read!()); a memo read again shows its last value meanwhile
-retired/code.rocx:10: Search.here is the platform's own (D-171): search = use_search_params!() (import pf.Router exposing [use_search_params!])
-retired/code.rocx:11: Html.flag and Html.flag_of are gone (D-180): Html.attr(name, is_on) and Html.attr_of(name, || Html.attr_value(is_on)) take a Bool, there while it is true and left out while it is false, as name={…} is in markup
+retired/code.rocx:5: use_submission! is use_action! now (D-264), one value that sends and says how it went: saving = use_action!(Api.post_x({})), its form's action={saving.url()}, saving.send!(arg) in a handler, and pending!, error!, result!, input! and field! as they were
+retired/code.rocx:10: use_submission! is use_action! now (D-264), one value that sends and says how it went: saving = use_action!(Api.post_x({})), its form's action={saving.url()}, saving.send!(arg) in a handler, and pending!, error!, result!, input! and field! as they were
+retired/code.rocx:11: Endpoint.to_request is Endpoint.to_request! now (D-249), called where effects are: a checked endpoint's arg its rules don't write goes as JSON, and the log says why

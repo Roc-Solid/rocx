@@ -21,10 +21,9 @@ import Text
 Versions := [].{
 
 	## The commands that work on an app, and so run the version it wants: `agents` too, whose block
-	## `rocx check` holds to that version's; and `lint`, gone since D-172, which an app on a rocx from
-	## before runs there.
+	## `rocx check` holds to that version's.
 	app_commands : List(Str)
-	app_commands = ["dev", "build", "generate", "check", "test", "routes", "agents", "lint"]
+	app_commands = ["dev", "build", "generate", "check", "test", "routes", "agents"]
 
 	## Where releases come from: `ROCX_RELEASES` (a URL, or a directory laid out as one), else
 	## GitHub's.

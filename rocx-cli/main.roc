@@ -72,7 +72,6 @@ main! = |args| {
 		Ok("agents") => Agents.run!(words.drop_first(1), home)
 		Ok("check") => check!(words.drop_first(1), home)
 		Ok("test") => Dev.test_app!(words.drop_first(1), home)
-		Ok("lint") => retired!("rocx lint", "rocx check <dir> refuses Html.source_text in hand-written Roc now, and every build refuses a page and an endpoint at one path")
 		Ok("routes") => routes!(words.drop_first(1))
 		Ok("build") => build_command!(words.drop_first(1), home)
 		Ok("run") => Run.run!(words.drop_first(1), Fs.cwd!())
@@ -87,7 +86,6 @@ main! = |args| {
 		Ok("self-build") => Hosts.self_build!(home, words.drop_first(1))
 		Ok("release-notes") if !Hosts.is_clone!(home) => clone_only!("rocx release-notes", home)
 		Ok("release-notes") => Notes.run!(home, words.drop_first(1))
-		Ok("qr") => retired!("rocx qr", "packages/qr's Qr.terminal(code) prints a code from Roc (rocx dev --android --lan still prints the server's)")
 		Ok("render") => Render.run!(words.drop_first(1))
 		Ok("fmt") if words.drop_first(1).any(|arg| arg != "--check") => fmt!(words.drop_first(1), home)
 		Ok(command) => usage!(command)
@@ -158,15 +156,6 @@ build_command! = |args, home|
 			Err(Exit(2))
 		}
 	}
-
-## A command rocx no longer has (`what`, `rocx lint`): what does its job now (`instead`), on standard
-## error; exit 2.
-retired! : Str, Str => Try({}, [Exit(I32)])
-retired! = |what, instead| {
-	styled = Term.styled!()
-	_ = Stderr.line!("${Term.red(styled, "${what} is gone")}: ${instead}")
-	Err(Exit(2))
-}
 
 ## A command for working on rocx itself (`what`), which an installed version (`home`) doesn't have:
 ## it needs a clone of the repo.

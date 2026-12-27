@@ -79,7 +79,7 @@ file changed. Under `rocx dev` every name is plain.
   (`rocx check --sql -- --env-file .env` for the settings in `.env`).
 - `rocx check --fix`: after `rocx upgrade`, rewrites in place the app's code that uses what the
   new version removed, where the move is mechanical (a renamed import or call, a package that
-  moved, the header too, `name?={…}`), prints each file and line it changed, then checks. Make by
+  moved, the header too, `key??={…}`), prints each file and line it changed, then checks. Make by
   hand what it still names, with the message's new form; never bring a removed API back.
 - `rocx test`: the app's `expect`s, then its tests that do things (`Test.define`: requests, the
   database) and its components' stories, each asked for as a page, in its own server.
