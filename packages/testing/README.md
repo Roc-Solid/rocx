@@ -135,7 +135,8 @@ with its browser tests skipped. `ROCX_BROWSERS=optional` lets them skip.
 
 A test uses the tab's methods, which are the same in both engines, rather than one engine's
 protocol: `browser.open(url)` opens a tab and waits for the page to hydrate, strictly; the tab has
-the same queries, and its elements are used with real clicks and keys; `tab.drag` and
+the same queries, and its elements are used with real clicks and keys (one that was found is that
+element wherever it moves on the page; once it has gone, using it is an error); `tab.drag` and
 `tab.touchDrag` drag by mouse and by touch; and `tab.page` is the driver's page
 (web/test/browser.mjs). The page's [In a browser](https://roc-solid.github.io/ecosystem/testing#browser)
 says how each works in each engine, and how a component with signals is tested through its story.

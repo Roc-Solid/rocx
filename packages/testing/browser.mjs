@@ -118,6 +118,38 @@ export class Browser {
  */
 const KINDS = ["Role", "Text", "LabelText", "TestId"];
 
+/** The document as it is now: its HTML, and its elements' numbers, a tree of its shape (an element's
+ * number, then each of its children's). The page keeps which element has which number, weakly, so
+ * one found is that one wherever it moves; each document has a name of its own, as the next one
+ * counts from the start again. */
+const READ = `(() => {
+	const known = (window.__rocxTesting ??= { document: Math.random().toString(36).slice(2), numbers: new WeakMap(), elements: new Map(), last: 0 });
+	const place = (node) => {
+		let number = known.numbers.get(node);
+		if (number === undefined) {
+			number = ++known.last;
+			known.numbers.set(node, number);
+			known.elements.set(number, new WeakRef(node));
+		}
+		return [number, ...Array.from(node.children, place)];
+	};
+	const html = document.documentElement;
+	return JSON.stringify({ html: html?.outerHTML ?? "<html></html>", places: { document: known.document, top: html ? [0, place(html)] : [0] } });
+})()`;
+
+/** Each document read (its parsed root), and its elements' numbers. */
+const read = new WeakMap();
+
+/** Which element of the page `node` was, in the document it was read from: `{ document, number }`. */
+function identity(node) {
+	let root = node;
+	while (root.parent) root = root.parent;
+	const { document, top } = read.get(root);
+	let at = top;
+	for (const index of node.path) at = at?.[index + 1];
+	return { document, number: at?.[0] ?? 0 };
+}
+
 /** A tab: its document as it is now, its elements found as a person finds them, and used. */
 export class Tab {
 	constructor(page) {
@@ -160,7 +192,10 @@ export class Tab {
 	 * (a click that goes to another page) there is none for a moment: an empty one then, which
 	 * finds nothing, so `waitFor` looks again. */
 	async dom() {
-		return within(parse(await this.page.eval(`document.documentElement?.outerHTML ?? "<html></html>"`)));
+		const { html, places } = JSON.parse(await this.page.eval(READ));
+		const root = parse(html);
+		read.set(root, places);
+		return within(root);
 	}
 
 	/** What a reader reads on the page now. */
@@ -252,8 +287,8 @@ export class Tab {
 /**
  * An element of the page as it was when it was found (`tag`, `text`, `attr`, `role`, `name`, `node`),
  * and what a person does to it, through the browser's input: `click`, `fill`, `type`, `press`. It is
- * found again by its place in the document when used, and one that has gone, or become another
- * element, refuses.
+ * that element when used, wherever it has moved in the document since; one that has gone refuses,
+ * whatever is where it was.
  */
 export class Element {
 	constructor(tab, node) {
@@ -264,28 +299,27 @@ export class Element {
 		this.text = node.text;
 		this.role = node.role;
 		this.name = node.name;
-		this.path = node.path;
+		this.identity = identity(node);
 	}
 
 	attr(name) {
 		return this.node.attr(name);
 	}
 
-	/** A CSS selector of it, by its place in the document (it refuses if it has gone). */
-	async selector() {
-		await this.#in("return true;");
-		return `:root${this.path
-			.slice(1)
-			.map((index) => ` > :nth-child(${index + 1})`)
-			.join("")}`;
+	/** A CSS selector of it, by its place in the document now (it refuses if it has gone). */
+	selector() {
+		return this.#in(`
+			let path = "";
+			for (let at = element; at.parentElement; at = at.parentElement) path = " > :nth-child(" + (Array.from(at.parentElement.children).indexOf(at) + 1) + ")" + path;
+			return ":root" + path;`);
 	}
 
 	/** Runs `body` (JavaScript, with `element` the live element; it may `await`) in the page: its value. */
 	async #in(body) {
 		const value = await this.tab.page.eval(`(async () => {
-			let element = document;
-			for (const index of ${JSON.stringify(this.path)}) element = element?.children[index];
-			if (!element || element.tagName.toLowerCase() !== ${JSON.stringify(this.tag)}) return { gone: true };
+			const known = window.__rocxTesting;
+			const element = known?.document === ${JSON.stringify(this.identity.document)} ? known.elements.get(${this.identity.number})?.deref() : null;
+			if (!element?.isConnected) return { gone: true };
 			return { value: await (async () => { ${body} })() };
 		})()`);
 		if (value.gone) throw new Error(`the <${this.tag}> ${JSON.stringify(this.text)} isn't on the page any more`);

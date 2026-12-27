@@ -2,7 +2,8 @@
 // and drop, and Gecko (Zen or Firefox), through the DOM's drag events. One page, no app: a card
 // that can be dragged, a list that takes it, and a tray that doesn't. Each skips without its browser.
 // And a browser that isn't there: a skip said once on the console, or, in CI, an error; and the
-// engines `ROCX_ENGINES` names, each a suite of its own (`eachEngine`). And a wait across a load.
+// engines `ROCX_ENGINES` names, each a suite of its own (`eachEngine`). And a wait across a load. And an
+// element found that has moved in the document since, or gone from it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -148,6 +149,41 @@ eachEngine("a tab's waitFor", { parallel: true }, (engine) => {
 			assert.ok(found);
 			assert.equal(looks, 2);
 			await assert.rejects(tab.waitFor(() => tab.page.eval("nowhere.at.all")), /nowhere/, "the page's own errors still fail it");
+		} finally {
+			await browser.close();
+		}
+	});
+});
+
+eachEngine("an element found", { parallel: true }, (engine) => {
+	test("is itself when used, wherever it has moved; one that has gone refuses, whatever took its place", async () => {
+		const browser = await launchBrowser({ engine });
+		try {
+			const tab = await browser.open(`http://127.0.0.1:${site.address().port}/`);
+			await tab.page.eval(`(() => {
+				document.querySelector("#tray").innerHTML = "<p>Before</p><button>One</button><button>Two</button><button>Three</button>";
+				window.clicked = [];
+				document.querySelector("#tray").addEventListener("click", (event) => window.clicked.push(event.target.textContent));
+				return true;
+			})()`);
+			const two = await tab.getByRole("button", { name: "Two" });
+			const three = await tab.getByRole("button", { name: "Three" });
+			// What was before them goes: Three's old place has nothing, and Two's has Three.
+			await tab.page.eval(`document.querySelector("#tray p").remove()`);
+			await two.click();
+			await three.click();
+			assert.deepEqual(await tab.page.eval("window.clicked.splice(0)"), ["Two", "Three"]);
+			assert.equal(await tab.page.eval(`document.querySelector(${JSON.stringify(await three.selector())}).textContent`), "Three", "its selector says where it is now");
+			// Gone, with another button where it was.
+			await tab.page.eval(`[...document.querySelectorAll("#tray button")][1].remove()`);
+			await assert.rejects(() => two.click(), /the <button> "Two" isn't on the page any more/);
+			assert.deepEqual(await tab.page.eval("window.clicked"), []);
+			// The page loaded again: its card is another one.
+			const card = await tab.getByText("Card");
+			await tab.goto(`http://127.0.0.1:${site.address().port}/`);
+			await tab.getByText("Card");
+			await assert.rejects(() => card.click(), /the <li> "Card" isn't on the page any more/);
+			assert.deepEqual(tab.errors, []);
 		} finally {
 			await browser.close();
 		}
