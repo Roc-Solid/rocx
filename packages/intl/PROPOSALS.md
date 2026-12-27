@@ -178,7 +178,7 @@ for today's issues. Two things would make the words better:
 
 ## Open questions
 
-1. **Catalogs as Roc, or as files?** v1 writes catalogs as Roc lists of `(key, message)`.
+1. **Catalogs as Roc, or as files?** v1 writes catalogs as Roc lists of `{ name, value }` records.
    Translators' tools want files (JSON, XLIFF, PO). Is proposal 3 (files read by `rocx generate`) the
    way to go, and which format?
 2. **A missing key shows the key** (`cart.items`), so it is seen. Some apps would rather show

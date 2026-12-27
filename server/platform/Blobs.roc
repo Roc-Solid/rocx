@@ -5,8 +5,8 @@ import Host
 ## (made when missing; an object's bytes at `<dir>/<key>`, written whole or not at all) or
 ## `memory:<name>` (gone when the server stops). A key is segments between `/`s, none empty, `.` or
 ## `..`; anything else is refused (`BlobErr`), so a key never reaches outside its root. An object has
-## its content type and its ETag (its MD5) beside it. `Server.stored(root, key, headers)` answers a
-## request with one, sent by the host as it is.
+## its content type and its ETag (its MD5) beside it. `Server.stored(root, key, request, headers)`
+## answers a request with one, sent by the host as it is.
 Blobs := [].{
 
 	## An object's size in bytes, its content type, and its ETag (no quotes).

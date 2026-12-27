@@ -78,17 +78,18 @@ The platform's Roc (`platform/`):
   defined in this file), and the hosted functions. Its `##` comment is the platform's own summary.
 - `Host.roc` declares the hosted functions. Apps never import it.
 - The server's own exposed modules: `Db`, `Kv`, `Live`, `Actor`, `Log`, `Time`, `Tcp`, `Http`,
-  `Env`, `Random`, `AesGcm`, `P256`, `Password`, `Blobs`, `Plugin`, `Process`, and `Navigate` (the server's
-  `<Navigate>`, which answers with a 303).
+  `Env`, `Random`, `AesGcm`, `P256`, `Password`, `Blobs`, `Plugin`, `Process`, `Trace`, `Cmd`, `File`,
+  `Wasm`, `Test`, and `Navigate` (the server's `<Navigate>`, which answers with a 303).
 - Internal modules: `Migrations` (the platform's tables, and applying migrations), `Plugins`
   (checking, ordering and logging plugins), `ActorTurn` and `ActorTimers` (an actor's turn and its
-  durable timers), `FlashStore` (where a form's flash waits), and `HttpResponse` (what
+  durable timers), `FlashStore` (where a form's flash waits), `ErrorLog` (where a request's failure is
+  told), and `HttpResponse` (what
   `Http.fetch!` answers, which apps name `Http.Response`: a module of its own because its `json`
   and `bytes` methods would meet `Http.json` and `Http.bytes` inside `Http`).
 - The shared modules, copied from `web/platform` (`shared_modules` in `rocx-cli/Hosts.roc`): `Html`,
   `Solid`, `Repeat`, `Loading`, `Errored`, `Context`, `Router`, `Search`, `Leave`,
-  `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Submission`, `Submissions` (and `Submitted`,
-  what those two share, not exposed), and HTTP's `Server`, `Endpoint`, `FormBody`, `Channel`,
+  `HttpStatusCode`, `Transition`, `Title`, `Browser`, `Variants`, `Action` (and `Submitted`, what it
+  reads, not exposed), and HTTP's `Server`, `Endpoint`, `FormBody`, `Channel`,
   `Middleware`, `Events`. They aren't committed: `just setup`, every `just` recipe that builds or
   checks, and every rocx command on an app write them (`rocx self-build`, `Dev.tools!`), so a fresh
   clone compiles once set up, and a pull that changes web/platform's reaches them at the next build.
@@ -1050,7 +1051,7 @@ reach every server started under it. The lines are dotenv's: `NAME=value`, `expo
 NAME=value`, `# comments`, a value in single quotes as it is, in double quotes with `\n`, `\t`, `\r`,
 `\"` and `\\`, either over several lines; no `${NAME}` expansion. A line that isn't a setting stops the
 server, saying which. The log names what was set and what the environment kept, never a value
-(`rocx server: settings read`, as the server listens, in the app's log format). Keep `.env` out of
+(`rocx server: settings read`, as the server listens, in the log's format). Keep `.env` out of
 git: the repository's `.gitignore`, and `rocx new`'s, list it. The context file is for what
 `init!` is given. `Env.dev!` says whether the server was started with `--dev`, and `Env.debug!`
 with `--debug` (as tests start it). `Env.public_url!` is where the app is, for links it sends
@@ -1944,6 +1945,8 @@ under a log collector.
   value is quoted when it has a space, a quote, an `=` or a control character, or is empty; objects
   and lists are written as JSON.
 - **JSON:** `time` (RFC 3339, UTC), `level` and `msg`, then the fields beside them.
+- In both, a field named `time`, `level` or `msg` is written as `fields.time` (and so on), so it
+  can't replace the line's own. A line is always one line.
 
 ### The level
 
@@ -1953,8 +1956,6 @@ written only when asked for. `ROCX_LOG` names another, alone or beside the forma
 `ROCX_LOG=debug`, `ROCX_LOG=warn`, `ROCX_LOG=json,debug`. Under `--debug` (as tests start a server)
 it is debug, unless `ROCX_LOG` names one. A line below it is dropped where it is logged, before
 anything is made of it. A word `ROCX_LOG` doesn't know is said as the server starts, and left out.
-- In both, a field named `time`, `level` or `msg` is written as `fields.time` (and so on), so it
-  can't replace the line's own. A line is always one line.
 
 ### Off the request path
 
@@ -2083,6 +2084,9 @@ what the app does with a Stripe event (`on_event!`).
 | packages/push | `Push.key_route!`, `subscribe_route!`, `unsubscribe_route!` | `routes/push/key/`, `subscribe/`, `unsubscribe/` |
 | packages/posthog | `PostHog.errors_route!`, `script_route` | `routes/rocx-errors/`, `routes/rocx-errors.js/` |
 | packages/stripe | `Stripe.webhook_route!` | `routes/stripe/webhook/` |
+| packages/oauth | `OAuth.metadata_route!`, `register_route!`, `token_route!` | `routes/.well-known/oauth-authorization-server/`, `routes/oauth/register/`, `routes/oauth/token/` |
+| packages/slack | `Slack.events_route!` | `routes/slack/events/` |
+| packages/consent | `ConsentServer.choose_route!` | `routes/api/consent/` |
 | packages/file-storage | `FileStorage.signed_route!` | `routes/_storage/`, where its signed links point |
 | packages/admin | its jobs tree, `mount = Jobs.mount({ … })` | `routes/(admin)/admin/jobs/+mount.roc` |
 | packages/openapi | `OpenApi.document_route`, `OpenApi.page_route` | `routes/openapi.json/`, `routes/openapi.html/` |
@@ -2266,7 +2270,7 @@ share the app's context.
 ## Building
 
 `rocx build <dir>` builds an app with routes as it is deployed (`--out`, `--target`, `--opt`; the
-docs' deploying page). Under it are two steps, which a bare `app.roc` on the platform (a test's app,
+docs' server page, "Deploying"). Under it are two steps, which a bare `app.roc` on the platform (a test's app,
 say) takes by hand: `rocx self-build --host server` builds the host with cargo into
 `server/platform/targets/<target>/libhost.a` (first copying the shared modules from
 `web/platform`), then `roc build` links the app and the host into one executable:
@@ -2287,8 +2291,9 @@ The repository's JavaScript does the same through `test/repo.mjs` (`buildHost`, 
   for TLS).
   The test app built for `arm64musl` has run in a container against `just db`'s Postgres, and CI
   builds and tests every app for it, natively, on Linux arm64 runners (D-069).
-- **`--opt`:** `dev` (the default) or `speed`.
-- **`--specialize` (D-064):** an optimized build uses boxy lowering (`--specialize=no`) unless you
+- **`--opt`:** `dev` (the default), `size` or `speed`.
+- **`--specialize` (D-064):** an optimized server uses boxy lowering (`--specialize=no`; an app's wasm
+  is specialized, `rocx-cli/AppWasm.roc`) unless you
   pass `--specialize=yes` (`specialize: true` to `buildApp` or packages/testing's
   `buildForTests`), or set `ROCX_SPECIALIZE=yes` for every build. Specialized, Roc inlines every
   closure of a lambda set into the function that calls through it. An app's pages all sit behind
@@ -2350,6 +2355,7 @@ header (with the other platforms' glue).
       --describe-sql FILE                 answer no HTTP: describe each statement FILE lists (a JSON array of SQL) on a scratch
                                           database the program's migrations are applied to, print what the database says, exit
       --sql-database URL                  for --describe-sql, a database it may migrate, in place of a scratch one (ROCX_SQL_DATABASE)
+      --precompile IN.wasm OUT.cwasm      serve nothing: compile a module for Wasm.respond! (a host with the wasm feature), write it, exit
 ```
 
 This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
@@ -2475,8 +2481,9 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
 
 `just test-server` runs this platform's tests, then every package's that git tracks
 (`packages/<name>/test/*.test.mjs` and `packages/<name>/example/test/*.test.mjs`: packages/testing's,
-posthog's, slack's and headless's, and the guard, flags, push, auth, stripe, ai, video and websocket
-examples', each against an app it builds), and `rocx new`'s template's (`templates/test`). A `.env`
+posthog's, slack's and headless's, and the flags, push, auth, consent, oauth, stripe, ai, video and
+websocket examples', each against an app it builds), each package example's `rocx test` (its
+`expect`s, its tests in Roc and its stories), and `rocx new`'s template's (`templates/test`). A `.env`
 here reaches none of their servers, which aren't given one. The packages' and the template's
 servers don't inherit `DATABASE_URL` either: packages/testing's `startServer` gives each the
 database its test names, so a SQLite app's tests pass with it set. Run one file with `node --test
@@ -2521,7 +2528,11 @@ too, and a level that loses to another's write on Turso's MVCC).
 `GET /env/<NAME>`, and starts it in directories of its own (D-088, D-098): `--env-file`'s file read
 into its environment, the environment's own value winning, no file without the flag (a `.env` where
 it starts neither, `ROCX_ENV_FILE` neither), the log's line naming what was set and kept in the
-app's format, a bad line or a missing named file stopping the server.
+log's format, a bad line or a missing named file stopping the server.
+
+**`server/test/cmd.test.mjs`** builds `server/test/cmd`, an app that runs one case of `Cmd` or `File` a
+path (D-185). **`server/test/wasm.test.mjs`** builds `server/test/wasm`, which hands every request to a
+small module it builds too (`Wasm`, D-184).
 
 **`server/test/host-entries.test.mjs`** builds nothing: it reads the host's sources and checks that
 every function Roc can call (the glue's runtime and hosted symbols, every exported function, the
@@ -2534,11 +2545,13 @@ the same type: its signals section is a copy, and the engine defines them once f
 **The host's own Rust tests** (`#[test]`s in `host/src`) run with `cargo test` in `host/`, which
 `just test-engine` runs, with the CLI host's (`cli/host`): a socket's read given up on losing no
 bytes, plain and over TLS (`tcp.rs`), the proxy a request takes (`proxy.rs`), the log's settings
-(`logging.rs`), `Kv` (`kv.rs`), `.env`'s parser (`dotenv.rs`), photos' copies (`images.rs`) and the
-version in the scripts' URLs (`http.rs`, D-148). The library's `main` is left out of a test build, and the test
+(`logging.rs`), `Kv` (`kv.rs`), `.env`'s parser (`dotenv.rs`), photos' copies (`images.rs`),
+compression (`compression.rs`), password hashes (`hosted.rs`), traces (`trace.rs`), which `Wasm`
+instances and modules are let go of (`wasm.rs`), and how static files are named, tagged and kept, with
+the version in the scripts' URLs (`http.rs`, D-148). The library's `main` is left out of a test build, and the test
 executable keeps nothing that calls into an app, so it links without one.
 
-Elsewhere: `site/test/site.test.mjs` runs the docs site on this platform, in Chromium, and compares
+Elsewhere: `site/test/site.test.mjs` runs the docs site on this platform, in Chromium and Gecko, and compares
 its pages with the site's browser half rendering them in Node (the same engine, in wasm); `test/check-sql.test.mjs` covers
 `rocx check --sql`, `test/images.test.mjs` photos' copies (D-125), `test/image.test.mjs` the
 container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.env` (D-098).

@@ -389,7 +389,7 @@ view! = |_|
 			<p>
 				Android's halves are in <code>native/android/app/src/dev/rocx/phone/Calls.kt</code>
 				(<code>Calls.call</code> for <code>audio.play</code> and <code>vibrate.pattern</code>,
-				<code>Calls.answer</code> for <code>storage.get</code> and <code>storage.set</code>); iOS's in
+				<code>Calls.answer</code> for <code>storage.*</code>, a list's in <code>Items.kt</code> beside it); iOS's in
 				<code>native/ios/src/shell.rs</code> (<code>Ios::ask</code>). The Mac runner, which the tests use
 				(<code>native/mac/src/main.rs</code>), prints each call and keeps values in memory for the run.
 			</p>

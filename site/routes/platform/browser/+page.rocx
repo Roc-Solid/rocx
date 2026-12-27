@@ -15,7 +15,7 @@ import ../../../Ui/ArchBox
 
 meta = {
 	title: "The browser",
-	description: "The Roc Solid browser platform: an app's pages compiled to WebAssembly with rocx-engine, the Rust engine that keeps the signals and runs holes again when they change, and a page of JavaScript that hydrates the page the server sent, applies the engine's changes and navigates without reloading. With the sizes and timings this build measured.",
+	description: "The Roc Solid browser platform: an app's pages compiled to WebAssembly, run by rocx-engine, the Rust engine that keeps the signals and runs holes again when they change, and a page of JavaScript that hydrates the page the server sent, applies the engine's changes and navigates without reloading. With the sizes and timings this build measured.",
 	toc: [
 		{ id: "parts", label: "The parts" },
 		{ id: "modules", label: "What components can use" },
@@ -50,7 +50,7 @@ view! = |_| {
 				title="The components and the engine in WebAssembly, and a page of JavaScript"
 			>
 				The browser runs the same components the server renders: every page, with its layouts, compiled
-				to one WebAssembly module with rocx-engine, the Rust engine every target runs. Your Roc decides
+				to WebAssembly, over rocx-engine, the Rust engine every target runs, in a module of its own. Your Roc decides
 				what each hole shows and what each handler does. The engine tracks what reads what and runs a hole
 				again when what it read changes, inside the wasm; a page of JavaScript applies what changed to the
 				DOM. You write no JavaScript.
@@ -111,7 +111,7 @@ view! = |_| {
 				</li>
 				<li>
 					<code>Endpoint</code>, <code>Events</code>, <code>Channel</code>,
-					<code>Submission</code> and <code>Submissions</code>: <a href={Paths.calls}>talking to the
+					<code>Action</code>: <a href={Paths.calls}>talking to the
 					server</a>.
 				</li>
 				<li>
@@ -122,8 +122,8 @@ view! = |_| {
 				<li>
 					<code>Browser</code> (<code>Browser.call!</code>: the page's own JavaScript, or a plugin's script,
 					from a handler; <code>Browser.ask!</code>: a question for it, answered at once, D-159;
-					<code>Browser.languages!</code>: the person's languages, for an app with no server, D-164) and
-					<code>Time</code> (the clock).
+					<code>Browser.languages!</code>: the person's languages, for an app with no server, D-164),
+					<code>Time</code> (the clock) and <code>Random</code> (chance, for handlers).
 				</li>
 			</ul>
 			<p>
@@ -137,7 +137,7 @@ view! = |_| {
 			<Code title={"${Sources.platform_requires.file}, in part"} source={Sources.platform_requires.rocx} numbers={Bool.False} />
 			<p>
 				<code>main!</code> is the app's root, which rocx writes into the browser's copy
-				(<code>Generated/Root</code>): a whole document, the page at the browser's path inside its layouts.
+				(<code>Generated/Root</code>, or <code>Generated/Paged</code> where the app has two or more pages): a whole document, the page at the browser's path inside its layouts.
 				The platform gives the host two functions: mount the root, and run a kept box. The browser answers
 				no requests: every endpoint a component reads is the server's (in the tests, Node answers reads
 				from the answers the page recorded). The rest of the header is what Roc may ask of the engine, each
@@ -241,8 +241,8 @@ view! = |_| {
 				no markers inside, leaving its reads out of the page's answers. In the browser's copy of a
 				<code>.rocx</code> file (in <code>build/client</code>, which rocx writes) the region has no
 				children, and imports only they used are gone, so none of it is in the wasm. Hydration skips the
-				nodes between the markers, never building, claiming or patching them; a <code>{"<body>"}</code>
-				rendered again keeps them.
+				nodes between the markers, never building, claiming or patching them; an element
+				rendered again after a mismatch keeps them.
 			</p>
 			<p>
 				Nothing inside runs in the browser, so rocx refuses a handler, a <code>key</code> or a transition
@@ -361,7 +361,7 @@ view! = |_| {
 			<p>
 				A page keeps its wasm instance while it is open, so memory has to come back. Roc's memory and the
 				engine's are a Rust crate, <code>web/memory</code>, which the engine uses on a phone too. It
-				allocates power-of-two slots, as Zig's allocator for wasm does, and counts what is live. A box the
+				allocates slots of a few sizes, four to each doubling, keeps a freed one for the next of its size, and counts what is live. A box the
 				engine keeps (a hole's closure, a signal's value) is released when what made it goes: a row
 				dropped, an <code>if</code> switching branch, a value replaced. A run that stops to wait skips the
 				frees Roc would make on the way out, so each run's allocations are noted, and what a stopped run

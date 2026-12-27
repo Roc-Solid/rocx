@@ -45,7 +45,7 @@ app's `.env` too). **With no endpoint, metrics are off**: nothing is measured, k
 | --- | --- |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector; `/v1/metrics` is added (`http://localhost:4318`). |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | The full URL, used instead when set. |
-| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | Headers, `name=value,…`, each value percent-decoded (`Authorization=Basic%20…`). The second, if set, is used instead. Or the plugin's `headers! : () => Str`, called once as the server starts (`Otel.plugin({ headers!: \|{}\| Vault.otel_headers!() })`), so a collector's credentials are never a value in the code (D-177). |
+| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | Headers, `name=value,…`, each value percent-decoded (`Authorization=Basic%20…`). The second, if set, is used instead. Or the plugin's `headers! : () => Str`, called once as the server starts (`Otel.plugin({ headers!: \|\| Vault.otel_headers!() })`), so a collector's credentials are never a value in the code (D-177). |
 | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | The service's name (or `service.name` in the attributes; `unknown_service` without either) and attributes (`key=value,…`). |
 | `OTEL_METRIC_EXPORT_INTERVAL` | Milliseconds between sends (60000, at least 1000). |
 | `OTEL_METRIC_EXPORT_TIMEOUT` | Milliseconds a send may take (30000). |

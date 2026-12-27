@@ -402,7 +402,7 @@ view! = |_|
 				and <code>input!()</code> is the endpoint's own type, not a <code>FormData</code>.
 				</li>
 				<li>
-				The form's <code>action</code> is <code>Endpoint.url_of(endpoint)</code>: Roc can't turn an
+				The form's <code>action</code> is <code>joining.url()</code>, or <code>Endpoint.url_of(endpoint)</code>: Roc can't turn an
 				endpoint into a string by itself.
 				</li>
 				<li>

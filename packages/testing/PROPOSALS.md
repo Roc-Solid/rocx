@@ -1,7 +1,7 @@
 # packages/testing: proposals
 
 What this package needs from outside `packages/testing/`, written up instead of built (the
-sections keep the numbers they were written with; 1 and 11 landed): each is a change to the platform, the host, the runtime or the `rocx` CLI.
+sections keep the numbers they were written with; 1, 8 and 11 landed): each is a change to the platform, the host, the runtime or the `rocx` CLI.
 Everything in the package compiles and passes its tests without them. Each section: the problem,
 the options weighed, the recommended change, what in the package waits on it, and how to undo it.
 
@@ -20,9 +20,11 @@ randomness, stub what the server asks of other servers, run a cron now or empty 
 because nothing in the platform listens for that.
 
 **How it would fit.** A plugin may answer paths under `/__rocx/` before the app, under a flag
-(`Plugin.Early`'s `under`: `[Dev, Debug]` today). The dev mailbox is packages/email's, answered that
-way (D-033, D-035), and the jobs plugin's `POST /__rocx/jobs/wake` too. A test mode is the same with
-one flag more.
+(`Plugin.Early`'s `under`: `Dev`, `Debug` or `Test`). The dev mailbox is packages/email's, answered that
+way (D-033, D-035), and the jobs plugin's `POST /__rocx/jobs/wake` too.
+
+**Since D-218** the flag is there: `--test` runs the app's Roc tests, at `/__rocx/test`, for `rocx test`
+(section 8), and warns on the log. The hooks below aren't built.
 
 **Options.**
 1. One flag, `--test` (`Test` in `under`), under which this package's plugin answers
@@ -67,7 +69,7 @@ of a page that says "2 minutes ago", has to wait, or can't be written.
 
 **Options.**
 1. Under `--test`, the host's `roc_host_now_millis` reads a clock the test sets: frozen at a moment,
-   moved on by hand. On SQLite the jobs' times come from Roc (packages/jobs's `Queue.now!`), so they
+   moved on by hand. On SQLite the jobs' times come from Roc (`Time.now_millis!`), so they
    move with it. Postgres's `now()` stays real: jobs there are due by the database's clock
    (`run_at <= now()`), so a job queued "in a day" is made due with `settleJobs({ later: true })`
    (today) or `runJobs({ later: true })`.
@@ -297,13 +299,13 @@ browser for each person).
 
 ## Open questions
 
-1. **Does `--test` belong in the shipped server?** Sections 2 to 7 put hooks in every build,
+1. **Does `--test` belong in the shipped server?** Answered by D-218, which put the flag in it, with a
+   warning in the log. Sections 2 to 7 put more hooks in every build,
    off unless the flag is given. The other way is a test build of the host (`cargo build
-   --features test`), which can't be turned on by mistake but doubles the host builds. The
-   recommendation is the flag, with a warning in the log; the user decides.
+   --features test`), which can't be turned on by mistake but doubles the host builds.
 2. **Should `rocx test` (section 8) be the way a Roc Solid app is tested,** with Node for the
-   browser only? That is the larger design question: in-process Roc tests are fast and typed, and
-   need the platform work above; the Node helpers here work today.
+   browser only? Answered by D-218: an app's tests are Roc, and Node is for what needs a real browser, a
+   stream read as it comes, or the server started another way.
 3. **Where should an app's JS tests import this package from** once Roc Solid is installed rather
    than checked out? Today it is a path into the repository (`../packages/testing/index.mjs`), and
    an installed release has no `.mjs` of any package (`release/pack.sh` leaves them out), so the JS

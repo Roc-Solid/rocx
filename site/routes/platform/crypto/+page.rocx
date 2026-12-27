@@ -7,13 +7,14 @@ import ../../../Ui/PageHero
 
 meta = {
 	title: "Crypto",
-	description: "Crypto on the Roc Solid server platform: secure random bytes, AES-GCM and P-256 from the host; SHA-256, HMAC, HKDF, Base64, Base32, Hex, SHA-1 (for TOTP) and UUIDs from the crypto package. For tokens, ids, signed links, sealed secrets and Web Push.",
+	description: "Crypto on the Roc Solid server platform: secure random bytes, AES-GCM, P-256 and password hashes from the host; SHA-256, HMAC, HKDF, Base64, Base32, Hex, SHA-1 (for TOTP) and UUIDs from the crypto package. For tokens, ids, signed links, sealed secrets and Web Push.",
 	toc: [
 		{ id: "tokens", label: "Tokens, and their digests" },
 		{ id: "ids", label: "Ids: UUIDs" },
 		{ id: "links", label: "Signed links" },
 		{ id: "sealed", label: "Sealed secrets" },
 		{ id: "p256", label: "P-256: ES256 and ECDH" },
+		{ id: "passwords", label: "Passwords" },
 		{ id: "modules", label: "The modules" },
 	],
 }
@@ -26,8 +27,8 @@ view! = |_|
 				title="Secrets, and what to do with them"
 			>
 				Most apps need unguessable tokens (stored so a leaked table is useless), unforgeable links, and
-				secrets stored encrypted. Secure random bytes, AES-GCM and the elliptic curve P-256 come from the
-				host. The rest is plain Roc in <a href={Paths.ecosystem_crypto}><code>packages/crypto</code></a>,
+				secrets stored encrypted. Secure random bytes, AES-GCM, the elliptic curve P-256 and password
+				hashes come from the host. The rest is plain Roc in <a href={Paths.ecosystem_crypto}><code>packages/crypto</code></a>,
 				checked against published test vectors. The secrets come from the app's
 				<a href={Paths.platform_settings}>environment</a>.
 			</PageHero>
@@ -132,7 +133,7 @@ view! = |_|
 				<code>Password.check!(password, hash, settings)</code> answers <code>Right</code>, <code>Wrong</code>,
 				or <code>Rehash</code>: right, but the hash isn't what <code>hash!</code> makes with
 				<code>settings</code>, so store a new one while you have the password. Give both the same settings,
-				and raising them moves every user's hash as they next sign in. Older means Argon2 with other
+				and raising them moves every user's hash as they next sign in. Such a hash is Argon2 with other
 				settings, or bcrypt
 				(<code>$2a$</code>, <code>$2b$</code>, <code>$2y$</code>), which users bring from a system they
 				move from: they sign in once and their password is kept as Argon2id from then on. A hash that

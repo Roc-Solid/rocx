@@ -31,7 +31,7 @@ renders the page, and break hydration.
 sketch of 2, for the decision:
 
 ```roc
-# web/platform/Html.roc and server/platform/Html.roc
+# web/platform/Html.roc (server/platform's is a copy of it)
 Html :: [ …, Trusted(Str) ].{
 	## Markup written as it is: for HTML the app trusts, never for anything a user typed.
 	trusted : Str -> Html

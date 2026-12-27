@@ -10,7 +10,7 @@ import ../../Ui/TableWrap
 
 meta = {
 	title: "Tooling",
-	description: "The rocx command: new, dev, build (a release, an image, a static copy), generate, check (an app and its SQL), test, routes, fmt, agents, render and upgrade, as rocx help says them; compiler errors reported at your .rocx lines; editor support; stories; how an app is built for production; upgrading an app, and each release's notes.",
+	description: "The rocx command: new, dev, build (a release, an image, a static copy, a phone's app), run, generate, check (an app and its SQL), test, routes, fmt, lsp, agents, render and upgrade, as rocx help says them; compiler errors reported at your .rocx lines; editor support; stories; how an app is built for production; upgrading an app, and each release's notes.",
 	toc: [
 		{ id: "commands", label: "Commands" },
 		{ id: "errors", label: "Errors at your lines" },
@@ -94,7 +94,7 @@ view! = |_|
 				mechanical, in place: a renamed import or call, a package that moved (your header too), an
 				attribute's old spelling. It prints each file and line it changed, then checks as usual, so what
 				needs your judgment is still named. Run it after <code>rocx upgrade</code>; run again, it changes
-				nothing. It leaves <code>Generated/</code>, <code>build/</code>, <code>.rocx/</code>, what rocx
+				nothing. It leaves <code>Generated/</code>, <code>build/</code>, <code>dist/</code>, <code>.rocx/</code>, what rocx
 				wrote and what git ignores alone.
 			</p>
 			<Code
@@ -319,14 +319,17 @@ view! = |_|
 						<tr><td><code>rocx-cli/</code></td><td>rocx, in Roc: the transpiler and every command (<code>just dev</code>'s loop too), built into <code>bin/rocx</code></td></tr>
 						<tr><td><code>cli/</code></td><td>the command-line platform rocx is built on (a Rust host): files, commands, a watched directory tree, signals, a WebSocket, and one wait for whichever comes first</td></tr>
 						<tr><td><code>agents/</code></td><td>rocx's rules for coding agents: the block <code>rocx agents</code> writes into an app's <code>AGENTS.md</code>, and the guide it points at</td></tr>
-						<tr><td><code>web/</code></td><td>the browser's platform: its Roc modules (with those both platforms share: components', requests, endpoints, events, middleware), the Rust host (built for wasm32), and the JavaScript runtime</td></tr>
+						<tr><td><code>web/</code></td><td>the browser's platform: its Roc modules (with those both platforms share: components', requests, endpoints, events, middleware), its host (the engine built for wasm32), and the page's JavaScript</td></tr>
+						<tr><td><code>engine/</code></td><td>rocx-engine, in Rust: the one engine that runs an app's components in the browser, in the server's render and on phones</td></tr>
+						<tr><td><code>split/</code></td><td>the crate that cuts an app's browser wasm by page, built into <code>bin/rocx</code></td></tr>
+						<tr><td><code>native/</code></td><td>the phones' hosts, an experiment: Android, and iOS on the simulator</td></tr>
 						<tr><td><code>server/</code></td><td>the server's platform: its Roc modules, the Rust host, and the build</td></tr>
 						<tr><td><code>packages/</code>, <code>examples/</code></td><td>the <a href={Paths.ecosystem}>ecosystem</a>'s packages, and complete <a href={Paths.examples}>example apps</a></td></tr>
 						<tr><td><code>site/</code></td><td>this site, in rocx (pages in <code>routes/</code>): <code>just dev</code> serves it as you edit, <code>site/build.mjs</code> (<code>just site</code>) builds it static</td></tr>
 						<tr><td><code>templates/</code></td><td>the app <code>rocx new</code> copies, and its tests</td></tr>
 						<tr><td><code>release/</code></td><td>a release of rocx: what is built per target, the archives, the install script and its test</td></tr>
 						<tr><td><code>editors/</code></td><td>the <code>.rocx</code> grammar, the VS Code extension and the Orca plugin</td></tr>
-						<tr><td><code>test/</code>, <code>web/test/</code>, <code>site/test/</code>, <code>server/test/</code></td><td>the transpiler and CLI, the browser's platform, the site in a real browser, the server's platform</td></tr>
+						<tr><td><code>test/</code>, <code>web/test/</code>, <code>site/test/</code>, <code>server/test/</code></td><td>the transpiler and CLI, the browser's platform, the site in real browsers, the server's platform</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -340,11 +343,12 @@ view! = |_|
 				or x86_64). Scripts use that compiler, never the <code>roc</code> on your <code>PATH</code>. Only
 				the repository's checks and tests, the site's build and the VS Code extension need Node; rocx and
 				your apps don't. CI runs <code>just check</code>, <code>just site</code>, the parts of
-				<code>just test</code>, <code>just lint-rust</code> (clippy on the Rust) and <code>just examples</code> on every push to master and every pull
+				<code>just test</code>, <code>just lint-rust</code> (rustfmt and clippy on the Rust),
+				<code>just conformance</code> and <code>just examples</code> on every push to master and every pull
 				request, on GitHub's Linux runners on arm64.
 			</p>
 			<Code
-				source={"just setup   # the Roc fork, the pinned nightly, Zig and Rust if need be, into .tools/; then bin/rocx\njust db      # a Postgres in Docker, for the server platform (prints its DATABASE_URL)\njust test    # everything: the transpiler, both platforms, the packages, rocx new's template, the site in Chromium\njust check   # formatting, no package copied by hand, and the site's and examples' checks\njust dev     # this site, rendered per request, rebuilt and reloaded on save\njust site    # the static site, in site/dist"}
+				source={"just setup   # the Roc fork, the pinned nightly, Zig and Rust if need be, into .tools/; then bin/rocx\njust db      # a Postgres in Docker, for the server platform (prints its DATABASE_URL)\njust test    # everything: the transpiler, both platforms, the packages, rocx new's template, the site in Chromium and Firefox, the Rust crates\njust check   # formatting, no package copied by hand, and the site's and examples' checks\njust dev     # this site, rendered per request, rebuilt and reloaded on save\njust site    # the static site, in site/dist"}
 				numbers={Bool.False}
 			/>
 			<p>

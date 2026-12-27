@@ -86,7 +86,7 @@ node --test --test-concurrency=1 --test-name-pattern="a value read by parts" web
 | Engine | `../engine/` | rocx-engine (D-158), the same crate on every target: every hosted function (`hosted.rs`), boxes, signals, memos and computations; what reads what; the flush; a document of its own (`dom.rs`) and the ops that change it; hydration's render; navigation, actions, submissions and channels (`nav.rs`, `live.rs`); what a form sends (`forms.rs`); events' dispatch; transitions' and glides' decisions; head tags; and its server mode (`server.rs`). What it can't do itself it asks of a `Platform` (`platform.rs`). |
 | Host | `host/` | rocx-engine built for wasm32 with no std (its `browser` feature), a wasm of its own that the app's runs over (D-279, [below](#what-an-app-ships)), with the page as its `Platform` (`Page`, `host/src/lib.rs`): its `js_*` imports (a flush's batch, a request, a stream, a timer, the clock, history, focus, `Browser.call!`) and `rocx_*` exports (start, an event, an answer, a timer fired, a link's click, a submit, the document described for hydrating). Roc's memory is rocx-memory's, the next row's. `just web-host` builds it with cargo for wasm32 and makes one relocatable object (`zig wasm-ld -r`), `platform/targets/wasm32/host.wasm`, and from it the engine with everything it can do, `engine.wasm` beside it. Its glue is the engine's, `engine/src/roc_platform_abi.rs` (`just glue`). Its `render` feature, in the tests' builds alone, adds the engine's server mode (`rocx_render`). |
 | Memory | `memory/` | rocx-memory (D-091), a Rust crate with no std that the engine uses in the browser and on a phone: the allocator (`memory/src/brk.rs`: slots of four sizes to each doubling, carved from pages the sizes share, a freed one kept on its size's list as Zig's allocator for wasm keeps them, D-206), and each run's allocations noted, so a run that unwinds can be freed (`memory/src/lib.rs`; [Waiting](#waiting-reads-that-arent-in-yet)). The server keeps its own lists per call. `just test-web` runs its `cargo test`. |
-| Page side | `engine.js` | What only a browser can do, and nothing that decides: applies each batch of ops to the DOM; hydrates by claiming the server's nodes for the engine's; listens for events and passes them in (the engine answers at once whether a handler took the default); fetches, reads event streams, runs timers, keeps history, scroll and focus; plays transitions, glides and View Transitions; drags by touch; the document cache and prefetch; tells the observer. About 3,000 lines. |
+| Page side | `engine.js` | What only a browser can do, and nothing that decides: applies each batch of ops to the DOM; hydrates by claiming the server's nodes for the engine's; listens for events and passes them in (the engine answers at once whether a handler took the default); fetches, reads event streams, runs timers, keeps history, scroll and focus; plays transitions, glides and View Transitions; drags by touch; the document cache and prefetch; tells the observer. About 3,800 lines. |
 | Bootstrap | `start.js` | The script the server puts before `</body>`. `rocx build` writes `engine.js` and it into one file, `/rocx/start.js`, which loads `app.wasm` and the engine's wasm from beside itself and hydrates the document. |
 | Tests | `test/` | Two test apps (`test/app`, `test/nav`), a scripted server (`serve.mjs`), a browser driver (`browser.mjs`) and two suites ([Tests](#tests)). |
 
@@ -114,7 +114,7 @@ here and copied into `server/platform` by each build (`rocx-cli/Hosts.roc`'s `sh
 `FormBody` and `Submitted` among them aren't exposed. A few are each platform's own, under the same
 name, and the reference shows the server's: `Navigate` (here a navigation that replaces the
 history entry, on the server a 303), `Time` (here the browser's clock, under the server's names),
-and, not exposed, `FlashStore` (here the flash the page carried), `ErrorLog` and `Host` (the hosted
+`Random` (here the browser's chance, under the server's names), and, not exposed, `FlashStore` (here the flash the page carried), `ErrorLog` and `Host` (the hosted
 functions, [above](#the-pieces)).
 
 `Generated/Api` (written by rocx) is the app's contract: each endpoint's method, URL and
@@ -681,6 +681,7 @@ design is being picked. Each is a `<variant name="…">` block in the component'
 
 ```roc
 Proof := [].{
+	view! : {} => Html
 	view! = |_|
 		<section class="wall">…</section>
 
@@ -1484,8 +1485,8 @@ As it hydrates the document, the runtime:
 - gives the history entry a key and an index (`{ rocx: { key, index } }` in its state);
 - takes over scrolling (`scrollRestoration` manual, each entry's scroll kept in `sessionStorage`, a
   reload's put back);
-- listens on the document for clicks, `pointerover`/`pointerout`, keyboard focus, `touchstart` and
-  `submit`, and on the window for `popstate` and `pagehide`.
+- listens on the document for clicks, `pointerover`, keyboard focus, `touchstart`, `submit` and what
+  the visitor presses (D-238), and on the window for `popstate`, `hashchange` and `pagehide`.
 
 ### `<Lazy>`: a part whose code loads when it shows (D-254)
 
@@ -1731,8 +1732,8 @@ D-238) and writes its index into it. Back or forward between two entries of the 
 fetches nothing and makes nothing anew: the scroll goes where that entry was. So `nav::popped` knows how far
 it went (`delta`). The address has changed already, so a leave stopped there has the browser go back
 the other way (`history.go(-delta)`; the `popstate` that makes, `restoring`, is passed over), as
-Solid Router does; the page never changed. Its retry goes `history.go(delta)` again with the
-listeners passed over (`forcing`) while the page is on the entry it was left from, and otherwise
+Solid Router does; the page never changed. A retry of a leave back goes back an entry
+again, its listeners passed over with `Force` and asked with `AskAgain`; one of a leave forward
 navigates to its URL. An entry the engine didn't index isn't asked about: the page at its address is
 shown, in place, unless it is the page on screen (`nav::unknown_entry`).
 
@@ -1850,8 +1851,8 @@ type. It is the one call that answers where Roc asks (`Platform::ask`, outside t
 borrow, as the clock is read).
 
 - The page gives the function as `Engine.load(source, { asks: { "storage.get"(arg) {…} } })` or on
-  `window.rocxAsks`; a plugin's script registers its own there (packages/device's `local.get` and
-  `local.set`). It is given the argument parsed and `{ under }`, as an effect is, and what it
+  `window.rocxAsks`; a plugin's script registers its own there (packages/device's `storage.get` and
+  `storage.set`). It is given the argument parsed and `{ under }`, as an effect is, and what it
   returns is written back as JSON (`js_ask`, the answer in the result buffer). A function that
   returns nothing (`undefined`) is unanswered.
 - Anywhere: a handler, an effect's apply, a component's body, a memo. Nothing tracks it.
@@ -1871,7 +1872,7 @@ borrow, as the clock is read).
 
 ### Drag and drop (D-029)
 
-Drag and drop are events too (engine.js's `dragAndDrop`; the engine says which elements take
+Drag and drop are events too (engine.js's `dragged`; the engine says which elements take
 which drag events, `rocx_listens`):
 
 - An element with a drop handler is a drop target. Its dragenter's and dragover's default is
@@ -2005,16 +2006,11 @@ patch.
 
 | Kind | When |
 | --- | --- |
-| `seeded` | a read answered from the page's answers, not asked of the server |
-| `fetch`, `fetched` | a request went out, and its answer came |
-| `listen`, `heard`, `unlisten` | an event stream |
-| `patch`, `row`, `show` | a node patched; a row made, moved or dropped; a part switched |
-| `frame`, `effect`, `apply` | an `on_frame!` handler ran (its `node`: its component's first element); a call of the page's own function; an effect's apply |
-| `submit`, `submitted`, `revalidate` | a submission sent and answered; a result reading the page's reads again |
+| `fetch`, `fetched` | a request went out, and its answer came (a page's document isn't told) |
+| `patch`, `row` | a node patched, or a markup hole made anew; a row made, moved or dropped |
+| `frame`, `effect` | an `on_frame!` handler ran (its `node`: its component's first element); a call of the page's own function |
 | `glide` | an element moving |
-| `subscribe`, `unsubscribe`, `connect`, `hello`, `replaced`, `dropped` | the channel hub |
-| `navigate`, `navigated`, `transition`, `leave`, `remade` | navigation in place |
-| `warn` | a dev build's read-made-once warning |
+| `navigated`, `remade` | a navigation in place is over; a level it made anew because it read the location once |
 
 ## Phones (`native/`)
 
@@ -2051,13 +2047,13 @@ the platform's one after the other, as its scripted server is the file's. Withou
 tests skip, said once on the console; in CI (`CI` set), or with `ROCX_BROWSERS=required`, they
 fail instead (`browser.mjs`'s `browsersRequired`). Before the tests run, `platform.test.mjs` builds
 what it needs: the test app through rocx, the browser's copy of it, a dev build of one component,
-the host, and each app's wasm, on the tests' copy of the platform whose host has the `render`
-feature ([Rendering as a server would](#rendering-as-a-server-would)), so the same wasm renders a
+each app's wasm, and the engine they run over, built with the host's `render` feature
+([Rendering as a server would](#rendering-as-a-server-would)), so the same wasm renders a
 page in Node as the server does and runs it in each browser.
 
-The engine's own tests are Rust: `cargo test --features dynamic` and `cargo test --features
-server` in `engine/` (the writer, labels, the markup's order, take and put, which forms the engine
-sends), which `just test-engine` runs with rocx-native's. A few of the suites' checks read the engine's accounting rather than the DOM (an observer
+The engine's own tests are Rust: `cargo test --features std`, `--features std,render` and
+`--features server` in `engine/` (the writer, labels, the markup's order, take and put, which forms the engine
+sends), which `just test-engine` runs with the hosts', the splitter's and rocx-native's. A few of the suites' checks read the engine's accounting rather than the DOM (an observer
 op for a markup hole made anew, templates refused, the counts in `runtime.stats`), where they read
 runtime.js's before D-158. `just conformance` runs web/test's pages on the browser's engine (in
 Chromium and in Gecko) and on the phone's, step by step, against documents recorded from runtime.js before D-158 (README.md,
@@ -2102,8 +2098,8 @@ its `<NoHydration>`s. `just test-site` runs them, and `just test-web` this platf
 
 ## Not yet
 
-- **What the browser downloads** (D-158): the engine in every app's wasm, 79 to 125 KB more with
-  brotli than runtime.js was, after the size work (examples/hello 135.0 KB against 56.0, the docs
+- **What the browser downloads** (D-158): the engine, 79 to 125 KB more with brotli than runtime.js
+  was, after the size work, measured while it was in each app's own wasm, before D-279 (examples/hello 135.0 KB against 56.0, the docs
   site 493.5 against 368.3), and 12 KB more since the engine is built for speed in it (D-205:
   hello's wasm 143.6 KB with brotli, where built for size it is 131.4). On 2026-12-04 hello's wasm
   is 144.9 KB with brotli (509.7 KB raw): 3.7 KB less than the day before, as the engine no longer
@@ -2147,11 +2143,9 @@ its `<NoHydration>`s. `just test-site` runs them, and `just test-web` this platf
 - **The dev warning sees only calls of accessors** in a component's body (`count!()`, a prop's
   getter). One a helper makes (`total!(items)`) isn't reported, nor one at the top of a `.map`'s row
   (made once too).
-- **The rest of Solid Router's actions and Solid 2.0's optimistic values:** `createOptimisticStore`;
-  `.with` is the form's URL's query (`Endpoint.url_of(toggle.with_query([{ name: "id", value: id }]))`), and an
+- **The rest of Solid Router's actions and Solid 2.0's optimistic values:** `.with` is the form's URL's query (`Endpoint.url_of(toggle.with_query([{ name: "id", value: id }]))`), and an
   action's values are bound by a closure instead; a revalidate key is a URL or the start of one, not a query's name and
-  arguments; an optimistic write is a value, not a function applied again to the source's new
-  value; a file is read whole with the request's body (`--max-body`), not streamed as it comes.
+  arguments; a file is read whole with the request's body (`--max-body`), not streamed as it comes.
 - **Drags:** a keyboard drag (a sensor that moves a thing with the arrow keys) isn't the
   platform's: an app gives keyboard users another way, as the docs' planner's menus do.
   engine.js's drag by touch stays in its page: another window or program can't take it. (A drag into

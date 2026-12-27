@@ -18,6 +18,12 @@ and what is parked, with why.
   drops a newline just after their start tag, as after `<textarea>`'s, so the server's text is one
   newline short of the engine's. The server (`engine/src/server.rs`'s `write`) and `Html.to_str`
   could write one more, as they do for a textarea (D-244).
+- **A stopped leave several entries back is retried one entry back** (read in the code, 2026-12-27, no
+  test yet): `engine/src/nav.rs` asks the listeners with how far the leave goes (`may_leave`'s
+  `delta`, such as -3 for a history jump), but `retry` goes to the entry before this one for any
+  negative `delta`.
+- **examples/plate's trends on a wide screen:** the chart's axis labels ("2,000 kcal") stand out past the
+  left edge of its card (`site/static/shots/plate/trends.webp`).
 
 ## Waiting on the maintainer's decision
 
@@ -53,10 +59,6 @@ and what is parked, with why.
     ranking, snippets, escaped queries, prefix matching), kept by triggers. Open: refusing Turso
     (no FTS5) or a `LIKE` fallback; the plugin making the index's tables or the app's migration;
     stemming off by default.
-  - **packages/posthog, analytics:** `PostHog.event!` beside errors, page views from the page
-    script (on load and on each `rocx:navigated`; not from middleware, which prefetches would
-    count), anonymous ids joined to the user at sign-in. Open: cookieless by default or a cookie;
-    our small script or posthog-js.
 - **Chat bots (D-153).** Telegram and Discord as packages with packages/chat's methods (Discord's
   slash commands need Ed25519, which packages/crypto doesn't check yet); buttons for an approval
   card; replies in a thread without a mention; more than one message answered at once (the
@@ -84,10 +86,6 @@ and what is parked, with why.
   changes from the app, Connect, embedded Checkout) wait for an app that needs them.
 - **The other packages' `PROPOSALS.md`** (admin, forms, intl, mcp, otel, push, testing) have more
   ideas and questions waiting.
-- **The live docs site** (roc-solid.github.io) was last deployed on 2026-12-07, from the commit
-  that landed js-framework-benchmark's run of that day: what lands after it isn't live until the
-  next `just deploy-pages`, which waits for the maintainer's go. Its echo numbers are from before
-  D-158: they are measured again on a quiet machine, on the maintainer's word.
 - **The VS Code extension on the Marketplace**: needs a Marketplace account (the user's call); until
   then `just vscode-extension` installs it from a clone.
 - **Fixes prepared on the fork wait for the user to open them as PRs**: each pair of commits of the
@@ -99,14 +97,6 @@ and what is parked, with why.
   Nothing is pushed from here. Its compiler is, as a binary (D-069): a release of this repository
   per pin, for CI and `just setup` without the fork, so a pin bump runs `just publish-roc-fork` and
   puts the SHA-256 it prints in the Justfile before it lands.
-- **Runs that need a quiet machine and the maintainer's go:**
-  - **echo's benchmark again:** the examples page's numbers (8f7abc5) are of its server built
-    specialized; since D-064 it ships boxy, so `just example-apps --bench` would measure what
-    ships.
-  - **sqlite-vs-turso's sale workloads aren't measured yet:** `sale`, `sale-job`,
-    `concurrent-sale` and `concurrent-sale-job` (a sale in one transaction, with its receipt job and
-    without) aren't in `site/sqlite-vs-turso.json`, so the docs page doesn't show them: `just
-    db-bench`.
 
 ## Next work
 
@@ -269,8 +259,8 @@ and what is parked, with why.
   (0.6 ms of the 8 a thousand rows made take in the wasm, and next to nothing of a small change):
   the time is spread over some 25 small values a row, with no one place to take it from (its table
   of names looked up by length changed nothing), so only a reader that walks the text in place
-  would, and `build`, `fill` and the templates read the tree in some sixty places. The wasm is the bigger part of what a page downloads. The entries go
-  upstream once the repository is public and its compiler can be downloaded.
+  would, and `build`, `fill` and the templates read the tree in some sixty places. The wasm is the bigger part of what a page downloads. The entries can go
+  upstream now: the repository is public and its compiler can be downloaded.
 - **A `Failed` refusal's why for packages/posthog (D-163):** its middleware sends a 5xx's body as the
   error, so a `Failed` reaches PostHog as `Internal server error`, its why on the server's log alone.
   The platform's `ErrorLog` could tell the plugins too (a hook for failures, as jobs' `on_failed!`
@@ -300,14 +290,14 @@ and what is parked, with why.
   they come (a `FileStorage.put!` of a photo, by the same code); a route that refuses a signed-out GET
   (a private photo) is asked again every 5 minutes a page shows it: remembered longer.
 
-- **The hosts' large modules** (audit, 2026-11-30): `engine/src/engine.rs` (5,400 lines, 221
+- **The hosts' large modules** (audit, 2026-11-30): `engine/src/engine.rs` (7,200 lines, 258
   functions; its section banners are the split: building, rows and switches, events, requests and
   timers, what the hosted functions do, after `engine/{submissions,motion,templates}.rs`) and
-  `native/core/src/native.rs` (4,300: the projection, the render and its ops, motion after layout,
+  `native/core/src/native.rs` (6,300: the projection, the render and its ops, motion after layout,
   inspecting). No behaviour changes; `just test-engine` and `just conformance --check` cover it.
-- **The engine's features are only checked in the sets the tests build** (`default+dynamic`,
-  `default+server`), and an app's browser build picks its own subset (`rocx-cli/Hosts.roc`): a
-  `cargo check` loop on wasm32 over none, each alone, and all.
+- **The engine's features are only checked in some sets** (`just lint-rust`: on wasm32 none, all, and
+  all with `render`), and an app's browser build picks its own subset (`rocx-cli/Hosts.roc`): a
+  `cargo check` loop on wasm32 over each alone.
 
 ### The CLI and tooling
 
@@ -420,14 +410,14 @@ and what is parked, with why.
   only that refusal, as the build stops there). A transpiler mode that notes each `?=` and `{=` and
   reads on would make them all in one run.
 - **`web/engine.js`'s op numbers are written twice**, as `case 1:` there and `self.op(1, …)` in
-  `engine/src/dom.rs` (31 ops): one table in Rust and a test that reads engine.js against it. And
+  `engine/src/dom.rs` (17 ops): one table in Rust and a test that reads engine.js against it. And
   `Shake.roc` reads engine.js by its indentation; when it can't (`Unshaped`) a build ships the whole
   file with a note, which this repository's own tests should fail on.
 - **`rocx-cli/Value.roc` and `packages/tools/JsonValue.roc` are two JSON values** (numbers as `I64`
   in one, as text in the other), and rocx-cli's header already names `tools`; `pascal`/`snake`
   are written three times in rocx-cli.
 - **Packing a release where Rust is Nix's** takes two steps by hand: `release/hosts.sh` finds no
-  llvm-strip in that toolchain (`LLVM_STRIP` names one), and `release/notices.sh` no license
+  llvm-strip in that toolchain (`LLVM_STRIP` names one, or one on PATH is taken), and `release/notices.sh` no license
   texts in its sysroot (the pack then fails; `.tools`' rustup toolchain first on PATH has them).
   Either could look in `.tools/rust` by itself, as `just test-engine` does for cargo.
 - **A compiler pin bump is five steps by hand, three SHA-256s pasted** (`Justfile`'s
@@ -458,7 +448,7 @@ and what is parked, with why.
 - **What D-249 left:** a form with a `.map` or `.try_map` isn't written back (`Err(OneWay)`), so
   a typed call to its endpoint goes as JSON and the log says why: a codec as zod's (`z.codec`), a
   field's way back given beside its way in, would write it. A renamed field inside a record of the record (a form of its
-  own) is said only when the form requires it. `Submission.retry!()` with no id finds the latest
+  own) is said only when the form requires it. `Action.retry!()` finds the latest
   when its handler is done, as `clear!` did before D-249: one the handler sent before it is the one
   sent again.
 - **packages/auth's other refusals beside the database's** (D-211): `user_for!`'s `NoAddress` and
@@ -524,8 +514,8 @@ and what is parked, with why.
 - **examples/rack's next version** (`examples/rack/README.md`, "Later"): checking a word against a
   list kept on the device, under an open licence (the official Polish one has a licence of its
   own); changing a move of a game already finished, as one in progress is changed. Its phone apps in
-  the stores wait on the phones' release builds (Android's release key and AAB, iOS's device build
-  and signing: below). Its games' days are written in UTC: the device's time zone, asked as
+  the stores wait on an upload to Google Play (its key and AAB are there: D-272, D-278) and on iOS's
+  device build and signing (below). Its games' days are written in UTC: the device's time zone, asked as
   `Browser.languages!` asks its languages (D-164), would put a game started after midnight on its
   own day.
 - **packages/intl's `Language.device_store!` settles once** (D-247): a device's language changed
@@ -668,8 +658,6 @@ and what is parked, with why.
   `main.roc`. A refusal raised elsewhere (`Routes.roc`, `BuildArgs.roc`), or a message that cites no
   decision, isn't in the notes. `Retired.refusals` (D-188) names each refusal's file and its text,
   so the notes could read every refusal through it, at the commits that have it.
-- **The docs' measured numbers from before D-158:** `site/example-apps.json` (each example's wasm
-  and "the JavaScript beside it", runtime.js's) wants `just example-apps` again after the size work.
 
 ### Tests and CI
 
@@ -677,7 +665,7 @@ and what is parked, with why.
   neither target (nor the NDK, nor Apple's SDK), so `rocx-android`'s and `rocx-ios`'s own code is
   linted on a Mac with them installed (`just lint-rust` says what it skipped).
 
-- **The conformance suite (D-158, `just conformance`)** covers 26 pages; not yet channels, actions,
+- **The conformance suite (D-158, `just conformance`)** covers 28 pages; not yet channels, actions,
   drags, glides, fades, scrolling, or a page that makes the engine focus something. A page added for
   those has no runtime.js documents to start from: record it from the engine, and check it by hand
   in a browser first.
@@ -697,13 +685,13 @@ and what is parked, with why.
   wrong answer). `Chunked` could keep its `Lent` and wait for it at the body's end; `let_go` runs
   outside the runtime, so dropping one there would need the runtime's handle to keep it later.
 
-- **`server/test/server.test.mjs` is 156 tests on one server** (4,500 lines, one SMTP stand-in,
-  one `server/test/app/main.roc` of 2,800), and `web/test/platform.test.mjs` 47 tests in 3,200
+- **`server/test/server.test.mjs` is 169 tests on one server** (4,950 lines, one SMTP stand-in,
+  one `server/test/app/main.roc` of 3,100), and `web/test/platform.test.mjs` is 4,050
   lines, some checking five behaviours in one body (audit, 2026-11-30): split the first by its
   topics (HTTP client, jobs and cron, mail, storage, channels, plugins) into files with one
   `harness.mjs`, each with its own server, so `node --test` runs them side by side and a failure
   names its topic.
-- **Two thirds of the conformance reference is `parts.txt`** (21,800 of 32,700 lines): web/test/app's
+- **Two thirds of the conformance reference is `parts.txt`** (21,800 of 33,400 lines): web/test/app's
   `Parts.rocx` grid of 400 memos, written out at each of 13 steps, so recording that page again
   gives a diff nobody reads. The 400 are platform.test.mjs's (four hundred memos of one signal,
   counted and timed): the grid's size a prop, small for the conformance page, would do.
@@ -717,7 +705,7 @@ and what is parked, with why.
   `just test-rocx` could run each through `Retired.problems` and the transpiler's parse. And a
   package's API is written three times (`##` comments, its README's tables, its site page):
   `SiteReference` could make the packages' reference as it makes the platforms'.
-- **DECISIONS.md's "Changed" entries don't say what still holds** (66 of 176, 41% of the file;
+- **DECISIONS.md's "Changed" entries don't say what still holds** (about 120 of 278;
   D-053's title is all removed things): a Changed status names what holds, or the entry is
   Superseded. One file an entry (`decisions/`) is the larger step; `test/decisions.mjs` and
   `just next-decision` read headers only.

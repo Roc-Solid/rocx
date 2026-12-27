@@ -6,7 +6,7 @@ with. It says how an app is laid out, the rules that keep it working, and where 
 
 - `.rocx/web/README.md`: components, reactivity, forms, navigation, the browser's runtime;
 - `.rocx/server/README.md`: endpoints, the database, settings, plugins, live data, running;
-- `.rocx/packages/<name>/README.md`: each package in short (auth, jobs, email, storage, ai,
+- `.rocx/packages/<name>/README.md`: each package in short (auth, jobs, email, file-storage, ai,
   testing…): installing it, the settings it reads, the route files it wants and its main API, with
   a link to its page on the docs site (`/ecosystem/<name>`), which has the rest;
 - the platform's modules, `.rocx/server/platform/*.roc`: every function's comment says what it does;
@@ -357,7 +357,7 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 
 - `Db.all!`, `Db.one!` (a row or `NotFound`, a 404), `Db.maybe!` (`Found(row)` or `Missing`, for
   a row that may not be there), `Db.run!` and `Db.transaction!`, with `$1`, `$2` parameters, each
-  `Text(…)`, `Int(…)`, `Bool(…)` or `Null`, never strings joined into SQL.
+  `Text(…)`, `Int(…)`, `Dec(…)`, `Bool(…)` or `Null` (a list is `Db.array`, on Postgres), never strings joined into SQL.
 - A row that may be absent is `Db.maybe!`'s: `?` it and match `Found` and `Missing`. Don't turn
   `Db.one!`'s `NotFound` into a value, nor take `.first()` of `Db.all!`'s rows.
 - A store's function that may answer `NotFound` (it runs `Db.one!`) answers `Db.Problem`, all a
@@ -392,7 +392,7 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
 
 `main.roc` lists plugins: jobs and schedules (packages/jobs), email (packages/email), sign-in and
 sessions (packages/auth), AI (packages/ai) and more. A plugin adds no routes (D-116): every URL is a
-file under `routes/`. A package that answers requests (auth's sign-in steps, storage's signed links)
+file under `routes/`. A package that answers requests (auth's sign-in steps, file-storage's signed links)
 offers handlers a route file calls with a one-line `respond!`; one with pages of its own (packages/
 admin's jobs console and tables admin) offers a route tree, which a `+mount.roc` puts at its
 folder's path, behind that folder's middleware: `mount = Jobs.mount({ back: { label: "Admin", href:
@@ -472,11 +472,11 @@ user, with `/app/data` for a volume (a SQLite database lives there).
 
 ## On a phone
 
-Android can run the app's pages as native views, with no WebView (an experiment: "Phones" in
+Android, and iOS on its simulator, can run the app's pages as native views, with no WebView (an experiment: "Phones" in
 `.rocx/web/README.md`). The pages are the same on both: never change a page, its CSS or
 its scripts for the phone. A page script the phone can't run (a custom element's, or a listener on
 `window`) gets a Kotlin half in `android/`, `object Name : ElementHalf("tag")` or
-`object Name : PageHalf()`, which `rocx dev --android` builds with the app.
+`object Name : PageHalf()`, which `rocx dev --android` builds with the app; iOS has no such halves yet.
 
 A phone draws the pages itself and asks the server only for their data (D-160): guard data in its
 endpoints, since a page's own middleware runs only on the requests that reach the server, and read

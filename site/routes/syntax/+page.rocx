@@ -297,12 +297,16 @@ view! = |_|
 			</p>
 
 			<Heading id="tags">Built-in tags</Heading>
-			<p>A few capitalised tags are rocx's own, unless your file has a module of the same name:</p>
+			<p>
+				A few tags are rocx's own. A module of yours named <code>Document</code>, <code>Window</code>,
+				<code>Meta</code>, <code>Link</code> or <code>Style</code> takes that tag's place:
+			</p>
 			<TableWrap>
 				<table>
 					<thead><tr><th>Written</th><th>Means</th></tr></thead>
 					<tbody>
 						<tr><td><code>{"<NoHydration>…</NoHydration>"}</code></td><td>Markup only the server renders. The browser keeps its HTML as is; none of the code inside is in the wasm.</td></tr>
+						<tr><td><code>{"<Lazy>…</Lazy>"}</code></td><td>A part whose code a built app loads the first time it shows (<a href={"${Paths.components}#waiting"}>waiting and failing</a>). It takes no attributes.</td></tr>
 						<tr><td><code>{"<Document on:keydown.Mod+K={…} />"}</code>, <code>{"<Window on:resize={…} />"}</code></td><td>Handlers on the whole document or window, while the markup around the tag is rendered. They take only handlers and render nothing.</td></tr>
 						<tr><td><code>{"<Meta name=\"description\" content={…} />"}</code>, <code>{"<Link … />"}</code>, <code>{"<Style>…</Style>"}</code></td><td>A <code>{"<meta>"}</code>, <code>{"<link>"}</code> or <code>{"<style>"}</code> in the document's <code>{"<head>"}</code>, while the markup around the tag is rendered.</td></tr>
 						<tr><td><code>{"<!doctype html>"}</code></td><td>The doctype, at the top of a root layout.</td></tr>
@@ -393,7 +397,7 @@ view! = |_|
 				a prop, comes from <code>Generated/Files</code>, which has a definition for each file, so a file that
 				isn't there doesn't compile:
 			</p>
-			<Code title="Logo.rocx" source={"import ../Generated/Files\n\nLogo := [].{\n\tview! : { dark : () => Bool } => Html\n\tview! = |{ dark! }|\n\t\t<img src={if (dark!()) Files.logo_dark_svg else Files.logo_svg} alt=\"Acme\" />\n}"} />
+			<Code title="Logo.rocx" source={"import pf.Html\nimport ../Generated/Files\n\nLogo := [].{\n\tview! : { dark! : () => Bool } => Html\n\tview! = |{ dark! }|\n\t\t<img src={if (dark!()) Files.logo_dark_svg else Files.logo_svg} alt=\"Acme\" />\n}"} />
 			<p>
 				Any other address of a file (a link to it, a string in a script) keeps the plain name, and the
 				browser asks each time whether the file changed.
@@ -453,8 +457,8 @@ view! = |_|
 						<tr><td><code>Html.to_str</code><code>{"Html -> Str"}</code></td><td>markup with nothing to run in it, as a string: an email's HTML, an <code>expect</code></td></tr>
 						<tr><td><code>Html.text</code><code>{"Str -> Html"}</code></td><td>escaped text</td></tr>
 						<tr><td><code>Html.join</code><code>{"List(Html) -> Html"}</code></td><td>several, as one</td></tr>
-						<tr><td><code>Html.empty</code><code>{"{} -> Html"}</code></td><td>nothing at all (<code>{"<></>"}</code> in markup)</td></tr>
-						<tr><td><code>Html.doctype</code><code>{"{} -> Html"}</code></td><td>the doctype (<code>{"<!doctype html>"}</code> in markup)</td></tr>
+						<tr><td><code>Html.empty</code><code>{"() -> Html"}</code></td><td>nothing at all (<code>{"<></>"}</code> in markup)</td></tr>
+						<tr><td><code>Html.doctype</code><code>{"() -> Html"}</code></td><td>the doctype (<code>{"<!doctype html>"}</code> in markup)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>

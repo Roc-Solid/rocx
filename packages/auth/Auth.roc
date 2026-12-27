@@ -68,7 +68,7 @@ import "migrations/0009_passwords.sql" as passwords_table : Str
 ## ```
 ##
 ## An app lists only the steps it uses. Each answers with a redirect: where the browser was going, or
-## the app's sign-in page with why not (`?error=link|refused|provider|state|unavailable|attempts|locked|timeout`,
+## the app's sign-in page with why not (`?error=link|password|refused|provider|state|unavailable|attempts|locked|timeout`,
 ## and `&reason=` for `refused` and `provider`), or the code page after a wrong code (`?error=code`);
 ## a method it doesn't take, 405.
 Auth := [].{

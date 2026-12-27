@@ -114,8 +114,8 @@ Html :: [
 
 	## A file dropped, pasted or chosen (`on:drop.files={|files| …}`, `on:change.files` on an
 	## `<input type="file">`): its name, its type (`image/png`; `""` when the browser can't tell), its
-	## size in bytes, and a `blob:` URL the page reads it by while the element that took it is there
-	## (`<img src={file.url}>` shows a picture). An action sends it (its URL is a form field's value).
+	## size in bytes, and a `blob:` URL the page reads it by (`<img src={file.url}>` shows a picture)
+	## until 256 newer files have come, or the page is left. An action sends it (its URL is a form field's value).
 	File : { name : Str, type : Str, size : U64, url : Str }
 
 	text : Str -> Html

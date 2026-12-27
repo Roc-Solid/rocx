@@ -22,8 +22,7 @@
 //! number of calls can be waiting at once, and none holds a thread while it does.
 //!
 //! Every line it logs, and every line Roc does, is an event on the log (`logging`): a level, a
-//! message and fields, written pretty or as JSON, as the app's `program` says, by a thread of its
-//! own.
+//! message and fields, written pretty or as JSON (`ROCX_LOG`, D-170), by a thread of its own.
 //!
 //! What it sends is compressed for a client that takes it (`compression`, D-245): a release's
 //! files by the copies `rocx build` wrote, a plugin's files once as it starts, and a page or a JSON

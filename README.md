@@ -15,18 +15,18 @@ Roc Solid has three parts:
   native code inside a Rust host. It serves HTTP and gives the app a database (Postgres, or SQLite
   inside the server's process, on SQLite's engine or Turso's), live channels, a key-value store,
   actors and plugins. On the **browser platform** (`web/`), the same components are compiled to
-  WebAssembly and linked with rocx-engine, the Rust engine that keeps their signals and their
+  WebAssembly and run over rocx-engine, the Rust engine that keeps their signals and their
   document, and a small script applies its changes to the page. The same engine renders pages on
   the server and runs them on phones (an experiment).
 - **The ecosystem**: packages any app can use, in `packages/`. Sign-in (mailed links, Google,
   GitHub, OpenID Connect; users and roles), payments, subscriptions and a billing page through
   Stripe, Claude from the server (streamed answers, typed answers, the app's functions as tools,
   agents as tools), chat bots (Slack), charts, forms, Markdown, intl, dates, an admin, guards (rate
-  limits), feature flags, jobs and cron, email, MCP, tools for models, an OpenAPI document,
-  presence, Web Push, OpenTelemetry, PostHog (errors and events), storage (S3, files, memory), a
-  WebSocket client, crypto (UUIDs too), QR codes, sounds, vibration and data kept on the device,
-  testing helpers, headless Chromium, virtual lists, and videos made of components (played live,
-  or rendered to MP4 and WebM).
+  limits), consent before tracking, an OAuth server of the app's own, feature flags, jobs and cron,
+  email, MCP, tools for models, an OpenAPI document, presence, Web Push, OpenTelemetry, PostHog
+  (errors and events), storage (S3, files, memory), a WebSocket client, crypto (UUIDs too), QR
+  codes, sounds, vibration and data kept on the device, testing helpers, headless Chromium, virtual
+  lists, and videos made of components (played live, or rendered to MP4 and WebM).
 
 ## How it works
 
@@ -69,8 +69,8 @@ An app is two programs built from one set of files: the server's (native code) a
 ### Install
 
 One command puts rocx, the Roc compiler it builds with, the linker it cuts an app's browser wasm
-with, and both platforms prebuilt into `~/.rocx` (macOS on Apple silicon, Linux on arm64 or
-x86_64), with no Rust, Zig or Node. It is a download of 130 to 150 MB, about 1 GB unpacked:
+with, both platforms and the phones' half prebuilt into `~/.rocx` (macOS on Apple silicon, Linux on
+arm64 or x86_64), with no Rust, Zig or Node. It is a download of 140 to 160 MB, about 1 GB unpacked:
 
 ```sh
 curl -fsSL https://github.com/Roc-Solid/rocx/releases/latest/download/install.sh | sh
@@ -354,6 +354,7 @@ or a stream, and its database, migrations, actors, log format, plugins and route
   tables, loops, files, paths for development, checked when the server starts; never a route,
   D-116); requests to other servers (`Http.fetch!(url, init)`, like JavaScript's `fetch`); bodies
   as bytes, and forwarded from elsewhere (`Server.forward`); cookies; settings (`Env`);
+  commands (`Cmd`); other apps' server halves as WebAssembly modules (`Wasm`);
   encryption (`AesGcm`), P-256's key pairs, ES256 and ECDH (`P256`), passwords (`Password`:
   Argon2id, and bcrypt checked) and random bytes; values in
   memory by key (`Kv`: TTLs, atomic counters, a size limit); channels (typed live updates, one
@@ -389,33 +390,36 @@ what every page uses, and a page loads beside it only the chunks with its own co
 (`dist/static/rocx/chunk-<hash>.wasm`, at most three), so a first load doesn't grow with the app.
 `web/README.md` explains how.
 
-**A native host for phones** (`native/`, an experiment). `rocx dev --android` runs an app's pages
-as Android's own views, with no WebView and no JavaScript: the same engine, under rocx-native
+**A native host for phones** (`native/`, an experiment). `rocx dev --android` runs an app's pages as
+Android's own views, with no WebView and no JavaScript: the same engine, under rocx-native
 (`native/core`), the phones' renderer and services (CSS, layout, motion, HTTP). An iOS shell
-(`native/ios`, Rust and objc2) runs the same pages in the simulator. See
-`native/README.md`, `spike/one-runtime/REPORT.md` and `examples/pomodoro`.
+(`native/ios`, Rust and objc2) runs the same pages in the simulator. `rocx build --android` makes an
+APK (`--aab`, a bundle for Google Play), which may take updates over the air, and `rocx build --ios`
+an app for the simulator. See `native/README.md`, `spike/one-runtime/REPORT.md` and
+`examples/pomodoro`.
 
 ## Repository layout
 
 | Where | What |
 |---|---|
-| `rocx-cli/` | rocx itself, in Roc on the CLI platform: the command (`main.roc`), the transpiler (`Transpile.roc`), scoped styles (`Styles.roc`), routing (`Routes.roc`), the build (`Build.roc`) and its warning when the browser's copy reaches server-only code (`ServerOnly.roc`), stories, error remapping (`Remap.roc`), `rocx fmt`, `rocx dev` (`Dev.roc`; `SiteDev.roc` for `just dev`), `rocx check --sql` (`CheckSql.roc`), `rocx check --fix` (`Fix.roc`, making the rewrites `Retired.roc` keeps beside its rules for removed APIs), `rocx build`'s release (`Release.roc`), image (`Image.roc`), static copy (`Static.roc`) and phones' apps (`Phone.roc`, `Android.roc`, `Ios.roc`, `Native.roc`), what a page loads made smaller for them (`Minify.roc`, `Shake.roc`), `rocx new` (`New.roc`), `rocx agents` (`Agents.roc`), `rocx render` (`Render.roc`), `rocx lsp` (`Lsp.roc`, with `Lowered.roc`), the help and the steps' look (`Help.roc`, `Term.roc`), versions and `rocx upgrade` (`Versions.roc`), the hosts and compiler it builds with (`Hosts.roc`), a release's notes and the docs site's stamp of its version (`Notes.roc`), and the docs site's generated modules (`Site.roc`, `SiteSources.roc`, `SiteReference.roc`). Built into `bin/rocx`. `rocx-cli/rocx.mjs` lets the JavaScript tests call its functions by name (`rocx internal`) |
-| `cli/` | The command-line platform rocx runs on: its Roc modules (`cli/platform`: output, files, commands, a watched directory tree, signals, a GET of a local server, a WebSocket, and `Events.next!`, the one wait) and its Rust host (`cli/host`); see its README |
-| `split/` | rocx-split (D-226): the crate that cuts an app's browser wasm by page, into main and a chunk for each set of pages, reading and writing wasm with code of its own. `cli/host` is built with it (`Wasm.split!`), and `rocx build` calls it; `cargo run --manifest-path split/Cargo.toml -- --help` tries it on a module by hand |
+| `rocx-cli/` | rocx itself, in Roc on the CLI platform: the command (`main.roc`), the transpiler (`Transpile.roc`), scoped styles (`Styles.roc`), routing (`Routes.roc`), the build (`Build.roc`) and its warning when the browser's copy reaches server-only code (`ServerOnly.roc`), stories, error remapping (`Remap.roc`), `rocx fmt`, `rocx dev` (`Dev.roc`; `SiteDev.roc` for `just dev`), `rocx check --sql` (`CheckSql.roc`), `rocx check --fix` (`Fix.roc`, making the rewrites `Retired.roc` keeps beside its rules for removed APIs), `rocx test` (`AppTests.roc`, `StoryPages.roc`), an app's wasm and the engine's it runs over (`AppWasm.roc`), static files named by their content (`Hashed.roc`, `Address.roc`), `rocx build`'s release (`Release.roc`), image (`Image.roc`), static copy (`Static.roc`) and phones' apps (`Phone.roc`, `Android.roc`, `Ios.roc`, `Native.roc`), their settings and updates (`Mobile.roc`, `Updates.roc`), `rocx run` (`Run.roc`), what a page loads made smaller for them (`Minify.roc`, `Shake.roc`), `rocx new` (`New.roc`), `rocx agents` (`Agents.roc`), `rocx render` (`Render.roc`), `rocx lsp` (`Lsp.roc`, with `Lowered.roc`), the help and the steps' look (`Help.roc`, `Term.roc`), versions and `rocx upgrade` (`Versions.roc`), the hosts and compiler it builds with (`Hosts.roc`), a release's notes and the docs site's stamp of its version (`Notes.roc`), and the docs site's generated modules (`Site.roc`, `SiteSources.roc`, `SiteReference.roc`, `Playground.roc`). Built into `bin/rocx`. `rocx-cli/rocx.mjs` lets the JavaScript tests call its functions by name (`rocx internal`) |
+| `cli/` | The command-line platform rocx runs on: its Roc modules (`cli/platform`: output, files, commands, a watched directory tree, signals, HTTP to a local server, a WebSocket, an app's wasm cut by page, and `Events.next!`, the one wait) and its Rust host (`cli/host`); see its README |
+| `split/` | rocx-split (D-226): the crate that cuts an app's browser wasm by page, into main and a chunk for each set of pages, reading and writing wasm with code of its own. `cli/host` is built with it (`Wasm.app!`), and `rocx build` calls it; `cargo run --manifest-path split/Cargo.toml -- --help` tries it on a module by hand |
 | `agents/` | What rocx tells coding agents (D-108): `block.md`, the block `rocx agents` writes into an app's AGENTS.md, and `guide.md`, the guide it points at (`.rocx/agents/guide.md` in an app). Both ship with each version |
 | `server/` | The server platform: native Roc in a Rust host (tokio, hyper, Postgres or SQLite, plugins, channels, actors, `Kv`); see `server/README.md`. Its copies of web/platform's shared modules aren't committed: `just setup`, every recipe and every build write them |
-| `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, linked into each app's wasm), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
+| `web/` | The browser platform: the modules components are written with (`Html`, `Solid`, `Router`, …) and HTTP's (`Server`, `Endpoint`, `Channel`, `Events`, `Middleware`), which the server platform shares; its host (`web/host`: rocx-engine built for wasm32, a wasm of its own that each app's runs over, D-279), Roc's memory there and on the phones (`web/memory`), and the page's side, `engine.js` and `start.js`; see `web/README.md` |
 | `packages/` | The ecosystem. Each package has a README and a page on the docs site (dbcheck's part is on the database page), and a `PROPOSALS.md` of what it waits on when it waits on something. A package whose modules use the server platform names it in its `main.roc`, with a `browser.roc` beside it for what the browser's half sees |
 | `packages/charts` | Bar, stacked bar, line, stacked area, multi-line, sparkline, donut, scatter and heatmap charts, styled by custom properties or coloured by their data: the arithmetic in plain Roc (scales, round ticks, SVG paths, in `Dec`), the components copied into each app |
 | `packages/forms` | Zod-like schemas: one for the page and the endpoint, issues shown in place, `LiveForm` |
 | `packages/time` | One `Date` (a day: ISO text, days since 1970, days and months added, compared), a form's field and JSON's text, and a moment as ISO 8601, HTTP and email write it, in plain Roc |
-| `packages/auth`, `stripe`, `jobs`, `email`, `push`, `flags`, `device` | Plugins: sign-in by mailed links and at providers, with sessions, middleware, two-factor sign-in, the app's users and their roles (`Auth.plugin`), payments and subscriptions through Stripe's Checkout and Customer Portal or the app's own billing page, its webhook kept in step (`Stripe.plugin`), jobs and cron in the app's database (`Job.plugin`), email over SMTP or the dev mailbox (`Email.plugin`), Web Push (`Push.plugin`, `<PushButton>`), feature flags with overrides that outlive a restart (`FeatureFlags.plugin`), and the device: sound files from a handler (`AudioPlayer.plugin`), the phone's vibration (`Vibrator.plugin`), signals kept on the device (`BrowserStorage.plugin`, `Storage.signal!`), a plugin a feature |
+| `packages/auth`, `stripe`, `jobs`, `email`, `push`, `flags`, `device` | Plugins: sign-in by mailed links and at providers, with sessions, middleware, two-factor sign-in, the app's users and their roles (`Auth.plugin`), payments and subscriptions through Stripe's Checkout and Customer Portal or the app's own billing page, its webhook kept in step (`Stripe.plugin`), jobs and cron in the app's database (`Job.plugin`), email over SMTP or the dev mailbox (`Email.plugin`), Web Push (`Push.plugin`, `<PushButton>`), feature flags with overrides that outlive a restart (`FeatureFlags.plugin`), and the device: sound files from a handler (`AudioPlayer.plugin`), the phone's vibration (`Vibrator.plugin`), signals and lists kept on the device (`BrowserStorage.plugin`, `Storage.signal!`, `Storage.list`), an Android app's updates over the air (`Updater.plugin`, `Updates`), a plugin a feature |
+| `packages/consent` | Asking before an app tracks people: a banner that works without a script, the answer kept in a cookie or on the account (`ConsentServer.plugin`), and third parties' scripts loaded only once their purpose is granted |
 | `packages/oauth` | The app as its own OAuth 2.1 authorization server, for the AI apps and tools that act for its people (`OAuth.plugin`): its metadata, clients known by their metadata documents or registering, the token endpoint with PKCE and rotated refresh tokens, the consent page's parts and the check of an access token |
 | `packages/ai` | Claude from the server, through Anthropic's Messages API: an answer whole (`Ai.ask!`), streamed to a page as it is written (`Ai.stream!`), read into a Roc type (`Ai.extract!`), a model that uses the app's functions as tools, packages/tools' `Tool`s (`Ai.run!`), and agents, each usable as another's tool (`Agent`); conversations kept exactly (`Message`), each turn's tokens on the log (`Ai.plugin`) |
 | `packages/tools` | What a tool is, for a model to use (`Tool`, what it answers, `Content`, and any JSON, `JsonValue`), on no platform: packages/ai gives tools to Claude and packages/mcp serves the same tools over MCP |
 | `packages/chat`, `slack` | Chat platforms behind one interface: a handler written once for a `Chat.Message` and its client's methods (`reply!`, `edit!`, `react!`, `working!`, `history!`, `download!`), in plain Roc; and a Slack bot (`Slack.plugin`), whose client has those methods and calls any of Slack's Web API, over Socket Mode or the Events API, with no SDK |
 | `packages/openapi` | An app's endpoints as an OpenAPI 3.2 document, `Api.openapi`, which rocx writes from the routes and the handlers' types, and the route files that serve it |
-| `packages/file-storage`, `crypto`, `qr`, `websocket` | Files in a bucket whose URL says where (S3, a directory, memory) with signed URLs; SHA-256, HMAC, HKDF, Base64, hex, percent-decoding and UUIDs (version 7 and 4) in plain Roc (and SHA-1 and Base32, for authenticator codes); QR codes and `<QrCode>`; a WebSocket client (`ws://`, `wss://`) on the server's `Tcp` |
+| `packages/file-storage`, `crypto`, `qr`, `websocket` | Files in a bucket whose URL says where (S3, a directory, memory) with signed URLs; SHA-256, HMAC, HKDF, Base64, hex, percent-decoding and UUIDs (version 7 and 4) in plain Roc (and SHA-1 and Base32, for authenticator codes; RSA signatures and JSON Web Tokens checked); QR codes and `<QrCode>`; a WebSocket client (`ws://`, `wss://`) on the server's `Tcp` |
 | `packages/admin`, `guard`, `intl`, `markdown`, `mcp`, `otel`, `posthog`, `presence`, `testing`, `video`, `virtual` | A Django-style admin for the app's tables (and the jobs console, a route tree an app mounts); rate limits and request guards; formatting and translations; Markdown with typed frontmatter; an MCP server; OpenTelemetry metrics, traces and logs; PostHog error tracking and events; who is here; test helpers; videos made of components, played live or rendered to MP4 and WebM; virtual lists |
 | `packages/dbcheck` | What `rocx check --sql` checks rows with; apps don't import it |
 | `packages/headless` | Chromium's headless shell driven from Roc, on the CLI platform: what `rocx render` films videos with; apps don't import it |
@@ -426,7 +430,7 @@ as Android's own views, with no WebView and no JavaScript: the same engine, unde
 | `site/` | The docs site: pages in `routes/`, components in `Ui/`, demos in `Demos/`, real examples in `examples/`, its program in `main.roc` ([The docs site](#the-docs-site)) |
 | `editors/` | The `.rocx` grammar, the VS Code extension and the Orca plugin |
 | `engine/` | rocx-engine, the one engine every target runs (D-158): web/platform's hosted functions, signals, memos, effects, the document, navigation, actions, channels, and the server's render (its server mode, which writes the HTML). Rust with no std, one thread; what it can't do itself it asks of each target's `Platform` |
-| `native/` | The phones' hosts, an experiment (`README.md`: how they work and run; `DESIGN.md`; the screen they were built on, `phone-hello`): rocx-native (`core`: the renderer and services under rocx-engine: CSS, layout, motion, SVG, HTTP), what the app's Roc is linked with to run there as a WebAssembly module (`module`, `bridge`, D-267), Android's shell (`android`), iOS's (`ios`, Rust and objc2, on the simulator), and a Mac runner (`mac`) that renders without drawing, for tests |
+| `native/` | The phones' hosts, an experiment (`README.md`: how they work and run; `DESIGN.md`; the screen they were built on, `phone-hello`): rocx-native (`core`: the renderer and services under rocx-engine: CSS, layout, motion, SVG, HTTP), what the app's `app.wasm` runs over there, in an interpreter (`module`, `bridge`, D-267, D-279), Android's shell (`android`), iOS's (`ios`, Rust and objc2, on the simulator), and a Mac runner (`mac`) that renders without drawing, for tests |
 | `test/`, `web/test/`, `site/test/`, `server/test/` | Tests: the transpiler (its corpus, `test/transpile/`), what `rocx generate` writes (`test/generate/`), routing and `rocx` commands; the browser platform; the docs site in a browser; the server platform |
 | `spike/` | Experiments' write-ups and designs (a `README.md`, `DESIGN.md` or `REPORT.md` each); the code an experiment had is in git's history, at the commit its write-up names |
 | `ARCHITECTURE.md`, `DECISIONS.md`, `TODO.md` | How the pieces fit now, why things are as they are (D-001 onward), and work still to do |
@@ -473,7 +477,7 @@ app); and the playground (`/playground`), one page. `site/main.roc` is its progr
   channel) says that no server answers.
 - **Playground.** `/playground` runs a component you write, with no server (D-200). The page
   transpiles `App.rocx` on each keystroke in the site's own wasm (the transpiler is rocx's,
-  `rocx-cli/Transpile.roc` and the five modules it imports, which `rocx site prepare` copies into
+  `rocx-cli/Transpile.roc` and the seven modules it imports, which `rocx site prepare` copies into
   `site/Generated/Syntax`), and hands the Roc it makes to `<roc-playground>`
   (`site/static/playground-files/element.js`). The element compiles it in a worker with the pin's
   Roc compiler built as wasm (a progress bar while it downloads), and runs the app in a frame of
@@ -507,27 +511,27 @@ just test
 - `test/transpile/` is the transpiler's corpus: each case a `.rocx` file covering a part of the
   syntax (holes, `if`, `match` and `.map` in holes, every family of attribute, handlers, components
   and their props, `<style>`, variants, stories, `<NoHydration>`, and each refusal), with what rocx
-  writes for it beside it: its `.roc` or its `.error` (file, line, column and reason), the
-  browser's copy where it differs (`.client.roc`), what else the transpiler says of it
-  (`.module.json`) and what rocx check says it uses that is gone (`.retired`). A case's options
-  (a dev or a release build, other modules' views and contexts) are its `.options.json`.
-  `test/generate/` is what `rocx generate` writes in `Generated/` for `test/e2e/app` and for
-  `templates/app`. `test/corpus.mjs` (`just corpus`) checks both against what this tree's rocx
-  writes, as `just conformance` does pages; `just corpus --record` records them again for a change
-  to what rocx writes, and the diff is reviewed as the change. `test/routes.test.mjs` covers
-  routing, and `test/e2e.test.mjs` builds an app with routes and checks where a type error is
-  reported. Other
-  files in `test/` cover `rocx check`, `rocx check --sql`, `rocx dev`, `rocx new`, `rocx agents`,
-  versions and the install (an installed rocx's build split by page, and refused where the install
-  has no linker), `rocx build --static` (a copy served as files and used in a browser) and
-  `--image`, photos' copies (`enhanced:src`), a package's components copied into an app, stories,
-  styles, formatting, content, that no package is copied into an app by hand, and that no refusal
-  of a removed API has outlived its two releases (`test/retired.test.mjs`, D-188).
+  writes for it beside it: its `.roc` or its `.error` (file, line, column and reason), the browser's
+  copy where it differs (`.client.roc`), what else the transpiler says of it (`.module.json`) and
+  what rocx check says it uses that is gone (`.retired`). A case's options (a dev or a release
+  build, other modules' views and contexts) are its `.options.json`. `test/generate/` is what `rocx
+  generate` writes in `Generated/` for `test/e2e/app` and for `templates/app`. `test/corpus.mjs`
+  (`just corpus`) checks both against what this tree's rocx writes, as `just conformance` does
+  pages; `just corpus --record` records them again for a change to what rocx writes, and the diff is
+  reviewed as the change. `test/routes.test.mjs` covers routing, and `test/e2e.test.mjs` builds an
+  app with routes and checks where a type error is reported. Other files in `test/` cover `rocx
+  check`, `rocx check --sql`, `rocx dev`, `rocx new`, `rocx agents`, `rocx lsp`, the phones' builds
+  and `rocx run` (with stand-ins for Android's and Apple's tools), versions and the install (an
+  installed rocx's build split by page, and refused where the install has no linker), `rocx build
+  --static` (a copy served as files and used in a browser) and `--image`, photos' copies
+  (`enhanced:src`), static files named by their content, a package's components copied into an app,
+  stories, styles, formatting, content, that no package is copied into an app by hand, and that no
+  refusal of a removed API has outlived its two releases (`test/retired.test.mjs`, D-188).
 - `roc test` runs every Roc module's `expect`s: rocx's own (`rocx-cli/main.roc`), the site's
   (`site/main.roc` imports the platform's modules, the pages and their components, the demos' rules,
   the highlighter) and each package's (`packages/<name>/main.roc`).
 - `web/test/platform.test.mjs` builds components on the browser platform, renders them in Node as
-  the server does (the engine's server mode,: the same wasm over an engine built with web/host's `render`
+  the server does (the engine's server mode: the same wasm over an engine built with web/host's `render`
   feature), then hydrates and uses them in a browser: signals, `if`, `match` and `.map` in holes,
   boundaries, contexts, documents, memory. `web/test/navigation.test.mjs` covers navigation in place, on each of an app's roots: the one with the route table, the paged one, and the paged one with its wasm split by page (D-226: the loader, and the render check).
   Before them, `cargo test` runs `web/memory`'s own tests (a run that unwinds freed, a box handed
@@ -537,31 +541,31 @@ just test
   hydration tests, then `server`). Its behaviour is tested with no browser and no app
   (`engine/src/tests/`): a stand-in for the app's Roc, in Rust, sends the markup and calls the
   hosted functions as web/platform's Roc does, and each test mounts it as a phone or a browser does
-  (or claims a server's render of it), clicks, types, answers its requests, then reads the
-  document, the ops a browser is sent and the runs. Those tests cover text and attributes, events,
-  keyed rows (js-framework-benchmark's cases: append, insert, remove, swap, replace all, a pick),
-  `if`, `match` and `.map` holes, templates, hydration, boundaries, effects and their cleanups'
-  order, timers, and memory. A fix in the engine starts with its failing test there. Then the
-  hosts' (`cargo test` in `server/host` and in `cli/host`: a socket's read given up on losing no
-  bytes, plain and over TLS, the proxy a request takes, the log's settings, `Kv`, `.env`'s parser,
-  photos' copies, the scripts' version; the CLI's HTTP client and WebSocket), the splitter's
-  (`cargo test` in `split/`, D-226: modules made for the tests, cut and run in Node where there is
-  one: a page from main and its own chunk, calls between files, data moved at its address, the
-  plan's proof, mounted trees' lists), and the phones' (`cargo test -p rocx-native --features
-  std` in `native/`: the projection, CSS, layout). A host's library defines `main` for Roc, so
-  a test build leaves it out, and links with no app, as nothing the tests run calls into one.
+  (or claims a server's render of it), clicks, types, answers its requests, then reads the document,
+  the ops a browser is sent and the runs. Those tests cover text and attributes, events, keyed rows
+  (js-framework-benchmark's cases: append, insert, remove, swap, replace all, a pick), `if`, `match`
+  and `.map` holes, templates, hydration, boundaries, effects and their cleanups' order, timers, and
+  memory. A fix in the engine starts with its failing test there. Then the hosts' (`cargo test` in
+  `server/host` and in `cli/host`: a socket's read given up on losing no bytes, plain and over TLS,
+  the proxy a request takes, the log's settings, `Kv`, `.env`'s parser, photos' copies, the scripts'
+  version; the CLI's HTTP client and WebSocket), the splitter's (`cargo test` in `split/`, D-226:
+  modules made for the tests, cut and run in Node where there is one: a page from main and its own
+  chunk, calls between files, data moved at its address, the plan's proof, mounted trees' lists),
+  and the phones' (`cargo test -p rocx-native -p rocx-bridge` in `native/`: the projection, CSS,
+  layout, what runs an app's wasm, updates). A host's library defines `main` for Roc, so a test
+  build leaves it out, and links with no app, as nothing the tests run calls into one.
 - `just lint-rust` checks first that every crate is formatted (`just fmt-rust --check`: rustfmt by
   `rustfmt.toml`, the glue left as `just glue` writes it), then runs clippy on every crate, as each
-  is built: rocx-engine with the server's features, the phones' (alone, and with `render` as its
-  tests run) and a browser's (on wasm32: every feature, none, and the tests' `render`), the hosts
-  (server/host with every database engine and with SQLite alone, cli/host, web/host and
-  web/memory), native/'s crates, here and for Android and the iOS simulator when their targets are
+  is built: rocx-engine with the server's features, the phones', its tests' (`std`, alone and with
+  `render`) and a browser's (on wasm32: every feature, none, and the tests' `render`), the hosts
+  (server/host with every database engine and with SQLite alone, cli/host, web/host and web/memory),
+  the splitter, native/'s crates, here and for Android and the iOS simulator when their targets are
   installed (Android with its NDK, iOS on macOS; it says which it skipped), and their tests. rustc's
   warnings and clippy's default lints are errors; the recipe holds the few allowed everywhere, each
-  with why, and a lint allowed in one place says why there (`reason = "…"`). An unsafe block
-  without a `// SAFETY:` comment saying why it is sound is an error too, but in the glue. It isn't
-  part of `just check` (a worktree's first run builds the crates' dependencies for clippy: a minute
-  or more, and 1.5 GB); a change to Rust runs it.
+  with why, and a lint allowed in one place says why there (`reason = "…"`). An unsafe block without
+  a `// SAFETY:` comment saying why it is sound is an error too, but in the glue. It isn't part of
+  `just check` (a worktree's first run builds the crates' dependencies for clippy: a minute or more,
+  and 1.5 GB); a change to Rust runs it.
 - `just conformance` (`test/conformance/`) runs web/test's pages step by step on each target: the
   browser on the engine in Chromium and in Gecko, and the phone's engine through
   the phones' runner (`native/mac`, on macOS or Linux), comparing the documents after each step with
@@ -584,7 +588,8 @@ just test
   transactions, migrations, jobs, cron, email over SMTP, live rooms, actors across a restart, and a
   graceful stop. `server/test/sqlite.test.mjs` does the same database, jobs and cron tests on SQLite
   and on Turso, which need no database server. Beside them: the app's context
-  (`context.test.mjs`), `--env-file` (`envfile.test.mjs`), and the host's entries from Roc
+  (`context.test.mjs`), `--env-file` (`envfile.test.mjs`), commands (`cmd.test.mjs`), other apps'
+  server halves (`wasm.test.mjs`), and the host's entries from Roc
   (`host-entries.test.mjs`, which also checks that `server/platform/Host.roc` declares
   web/platform's hosted functions as web/platform's `Host.roc` does). The server host's own Rust
   tests are `just test-engine`'s. A server those files start (`server/test/servers.mjs`) that
@@ -595,7 +600,7 @@ just test
   (`--database-url`), so a SQLite app's tests pass with `DATABASE_URL` set as without.
   `server.test.mjs` gives its app, which is Postgres's, the variable on purpose.
 - `packages/testing/test/` tests that package's helpers against an app it builds; posthog, slack,
-  and the guard, flags, push, auth, oauth, stripe, ai, video and websocket packages' examples, have tests of their
+  and the guard, flags, push, auth, oauth, consent, stripe, ai, video and websocket packages' examples, have tests of their
   own (stripe's against a stand-in for Stripe's API, ai's against one for Anthropic's Messages API,
   slack's against one for Slack's Web API and Socket Mode, video's running `rocx render`,
   websocket's against a WebSocket server written in the test);
@@ -648,7 +653,7 @@ pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebu
 crates for this machine only: the runners have neither target) and `just conformance --check`; and
 `just examples`. Each job sets up with `.github/actions/setup`: Rust at the Justfile's `rust_version`, and
 `bin/rocx` with its CLI host from a cache keyed on what they are built from (the fork's commit,
-Rust's version, `rocx-cli/`, `cli/` and the packages rocx imports), so only a change to those builds
+Rust's version, `rocx-cli/`, `cli/`, `split/` and the packages rocx imports), so only a change to those builds
 them again. Every download in it and in `just setup` (just, the compilers, Zig, the glue spec, the
 browsers) is tried again on a network error, and checked before it is unpacked, so a network blip
 doesn't lose a job. After `just check`, it times checking (`just check-times`: each example's and the site's

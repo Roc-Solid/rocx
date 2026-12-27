@@ -495,8 +495,10 @@ view! = |_|
 						<tr><td><code>Handlers.roc</code></td><td>the server's only: each endpoint bound to its handler</td></tr>
 						<tr><td><code>Routes.roc</code></td><td>the server's router: the answer to a request (<a href="#router">below</a>)</td></tr>
 						<tr><td><code>Root.roc</code></td><td>the pages as one component, in their layouts: what the server renders and the browser hydrates and navigates</td></tr>
+						<tr><td><code>Paged.roc</code></td><td>the browser's copy only, in an app with two or more pages: the browser's root in place of <code>Root.roc</code>, each page apart, so the wasm can be <a href={"${Paths.platform_browser}#split"}>cut by page</a></td></tr>
 						<tr><td><code>App.roc</code></td><td>the server's program, which <code>main.roc</code> finishes with <code>App.program</code></td></tr>
 						<tr><td><code>Styles.roc</code></td><td>the app's stylesheet, from the components' scoped <code>{"<style>"}</code>s</td></tr>
+						<tr><td><code>Files.roc</code></td><td>where the app's code imports it: the address of each file in <code>static/</code> (<a href={"${Paths.syntax}#static-files"}>static files</a>)</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -682,10 +684,6 @@ view! = |_|
 					<strong>A static copy has no guarded pages.</strong> <code>rocx build --static</code> writes
 					<code>/</code>, the pages without params, each <code>--route</code> and every page they link to,
 					but none behind a <code>+middleware.roc</code> other than <code>routes/</code>'s.
-				</li>
-				<li>
-					<strong>Nothing warns of a page and an endpoint at one path.</strong> They still answer, by
-					<code>Accept</code>.
 				</li>
 				<li>
 					<strong>One error page</strong>, the app's, at the root of <code>routes/</code>, and one a mounted

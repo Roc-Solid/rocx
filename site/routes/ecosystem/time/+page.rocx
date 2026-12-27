@@ -49,7 +49,7 @@ view! = |_|
 				Then <code>import time.Date</code> and <code>import time.Moment</code> where you use them.
 				<a href={Paths.ecosystem_forms}>Forms</a> and <a href={Paths.ecosystem_intl}>intl</a> name the package
 				themselves, so an app that only passes their days along doesn't have to; an app that names
-				<code>Date</code> in its own code does. The jobs, admin, email, posthog, storage and push packages
+				<code>Date</code> in its own code does. The jobs, admin, email, posthog, file-storage and push packages
 				count their dates with it too.
 			</p>
 

@@ -198,7 +198,7 @@ view! = |_|
 			</p>
 			<p>
 				The runtime empties a form whose send succeeded (D-122): its inputs go back to what the page wrote in
-				them, and the <code>LiveForm</code> starts afresh with them (<code>Submission.emptied!</code>), so an
+				them, and the <code>LiveForm</code> starts afresh with them (<code>Action.emptied!</code>), so an
 				add form is ready for the next, and <code>accepted!()</code> stays true for a "Saved" to show. An edit
 				form that stays on its page after a save says <code>data-rocx-keep</code> on its
 				<code>{"<form>"}</code>, to keep what was saved, in its inputs and in the live form alike. An edit form
@@ -337,7 +337,7 @@ view! = |_|
 						<tr><td><code>Issues.at(issues, field)</code>, <code>under</code>, <code>messages</code></td><td>a field's issues (<code>under</code>: its list items' too, <code>tags[0]</code>, <code>tags[1]</code>…), and their messages</td></tr>
 						<tr><td><code>Issues.to_json</code>, <code>Issues.from_json</code></td><td>the issues as JSON, and back</td></tr>
 						<tr><td><code>Issues.refusal(issues)</code></td><td>an endpoint's refusal: <code>Json(422, json)</code>, which is an <code>Endpoint.Refusal</code> sent as <code>application/json</code></td></tr>
-						<tr><td><code>Issues.from_problem(problem)</code></td><td>the issues of a <code>422</code>, from the <code>Server.Problem</code> that a submission's <code>error!()</code> or an endpoint's <code>send!</code> gives; <code>[]</code> for any other problem</td></tr>
+						<tr><td><code>Issues.from_problem(problem)</code></td><td>the issues of a <code>422</code>, from the <code>Server.Problem</code> that an action's <code>error!()</code> or an endpoint's <code>send!</code> gives; <code>[]</code> for any other problem</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -484,8 +484,7 @@ view! = |_|
 				<li>
 					<code>LiveForm</code> shows a <code>422</code>'s issues. Any other refusal (a guard's
 					<code>403</code> or <code>429</code>, a crash's <code>500</code>) shows nothing at the fields:
-					read it from the endpoint's action, <code>use_action!(endpoint).error!()</code>, and show it
-					with <code>Server.explain</code>.
+					read it from <code>live.problem!()</code>, and show it with <code>Server.explain</code>.
 				</li>
 				<li>
 					A <code>check_at</code> across fields runs when the whole form can be read, so a number left empty
@@ -535,7 +534,7 @@ signup_route = "import pf.Server\nimport pf.Endpoint\nimport ../../../Signup\n\n
 
 ## A value checked and changed by the app's own functions, and one read on its own.
 value_checks : Str
-value_checks = "username = Value.text([Trim, Required]).check(|name| !reserved.contains(name), Custom(\"reserved\", \"That name is taken\"))\nisbn = Value.text([Trim, Required]).try_map(|text| Isbn.from_str(text) ?? Err(Custom(\"isbn\", \"Enter an ISBN\")))\n\nValue.int([Min(18)]).parse(\"16\")   # Err([TooSmall(18)])"
+value_checks = "username = Value.text([Trim, Required]).check(|name| !reserved.contains(name), Custom(\"reserved\", \"That name is taken\"))\nisbn = Value.text([Trim, Required]).try_map(|text| Isbn.from_str(text).map_err(|_| Custom(\"isbn\", \"Enter an ISBN\")))\n\nValue.int([Min(18)]).parse(\"16\")   # Err([TooSmall(18)])"
 
 ## `Regex`'s functions, each with what it gives.
 regex_calls : Str

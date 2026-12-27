@@ -77,7 +77,7 @@ view! = |_|
 				(<code>web/platform</code>), and the build copies them into the server's: <code>Html</code>, <code>Solid</code>, <code>Repeat</code>,
 				<code>Loading</code>, <code>Errored</code>, <code>Context</code>, <code>Transition</code>,
 				<code>Router</code>, <code>Search</code>, <code>Leave</code>, <code>Title</code>,
-				<code>Submission</code>, <code>Submissions</code>, <code>Browser</code> and
+				<code>Action</code>, <code>Variants</code>, <code>Browser</code> and
 				<code>HttpStatusCode</code> for components; <code>Server</code>, <code>Endpoint</code>,
 				<code>FormBody</code>, <code>Channel</code>, <code>Events</code> and
 				<code>Middleware</code> for HTTP. The server renders a page with the engine
@@ -171,7 +171,6 @@ view! = |_|
 				<li><code>database</code>: <code>Postgres</code>, <code>Sqlite(path)</code> or <code>Turso(path)</code>.</li>
 				<li><code>migrations</code>: the app's schema, each a name and its SQL.</li>
 				<li><code>actors</code>: the methods of the app's actor kinds, so the server can run one when nobody waits on it (a tell, a timer).</li>
-				<li><code>logs</code>: the log's format (<code>Auto</code>, <code>Pretty</code> or <code>Json</code>).</li>
 				<li><code>plugins</code> and <code>routes</code>: what packages add, and the app's own paths; the server checks them for clashes at start.</li>
 			</ul>
 			<p>You can also write a program by hand, as the platform's test app does:</p>
@@ -276,7 +275,7 @@ view! = |_|
 			<Callout kind="note" title="A working prototype">
 				<p>
 					Both platforms are tested, together and apart: the server against Postgres, SQLite and Turso,
-					crashes included; the browser in Chromium; this site on both. Where something is missing, its
+					crashes included; the browser in Chromium and Gecko; this site on both. Where something is missing, its
 					page says so.
 				</p>
 			</Callout>

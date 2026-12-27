@@ -8,16 +8,17 @@ import ../../../Generated/Sources
 import ../../../Generated/Paths
 
 ## The auth package, a plugin, and its reference: the package's example app file by file, how
-## signing in goes (a mailed link, a provider, the dev sign-in), who gets in, users, sessions and the
+## signing in goes (a mailed link, a provider, a password, the dev sign-in), passwords, who gets in, users, sessions and the
 ## middleware, impersonation, roles, what a user may do, two-factor sign-in, the providers, phone apps
 ## signing in through a browser tab, what a failed sign-in says, the plugin's options, the routes,
 ## the API, the tables, safety, and what comes next. Static: signing in needs a server.
 meta = {
 	title: "Auth",
-	description: "Sign-in for Roc Solid apps, as a plugin: by a mailed link or at Google, GitHub and any OpenID Connect provider; two-factor sign-in with an authenticator app; the app's users, and sessions kept as hashed tokens, in its database; middleware that hands the signed-in user on; roles. No pages: the app's own.",
+	description: "Sign-in for Roc Solid apps, as a plugin: by a mailed link, by a password, or at Google, GitHub and any OpenID Connect provider; two-factor sign-in with an authenticator app; the app's users, and sessions kept as hashed tokens, in its database; middleware that hands the signed-in user on; roles. No pages: the app's own.",
 	toc: [
 		{ id: "example", label: "A first app" },
 		{ id: "how", label: "How signing in goes" },
+		{ id: "passwords", label: "Passwords" },
 		{ id: "admit", label: "Who gets in" },
 		{ id: "users", label: "Users" },
 		{ id: "sessions", label: "Sessions and middleware" },
@@ -44,7 +45,7 @@ view! = |_|
 				kicker={[<>{"The ecosystem · "}</>, <code>packages/auth</code>]}
 				title="Sign-in you don't write yourself"
 			>
-				People sign in by a mailed link or at Google, GitHub or any OpenID Connect provider, plus a code
+				People sign in by a mailed link, by a password, or at Google, GitHub or any OpenID Connect provider, plus a code
 				from an authenticator app once they turn that on. Sessions live in your app's database, and
 				middleware hands the signed-in user to your routes.
 			</PageHero>
@@ -73,7 +74,7 @@ view! = |_|
 				and <code>admit!</code> (<code>{"steps = Auth.steps({ providers: Accounts.providers, admit!: Accounts.admit! })"}</code>,
 				below). Add the steps you use:
 			</p>
-			<Code title="routes/auth/" source={"# [provider]/+server.roc: GET /auth/<provider>?then=…, off to a provider\nrespond! = |{ request, params, .. }| Accounts.steps.provider_route!(request, params.provider)\n# [provider]/callback/+server.roc: back from it (the redirect URI to register)\nrespond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)\n# link/+server.roc: a mailed link\nrespond! = |{ request, .. }| Accounts.steps.link_route!(request)\n# dev/+server.roc: any address, under --dev only\nrespond! = |{ request, .. }| Accounts.steps.dev_route!(request)\n# code/+server.roc: a sign-in's second factor\nrespond! = |{ request, .. }| Auth.code_route!(request)\n# sign-out/+server.roc\nrespond! = |{ request, .. }| Auth.sign_out_route!(request)"} numbers={Bool.False} />
+			<Code title="routes/auth/" source={"# [provider]/+server.roc: GET /auth/<provider>?then=…, off to a provider\nrespond! = |{ request, params, .. }| Accounts.steps.provider_route!(request, params.provider)\n# [provider]/callback/+server.roc: back from it (the redirect URI to register)\nrespond! = |{ request, params, .. }| Accounts.steps.callback_route!(request, params.provider)\n# link/+server.roc: a mailed link\nrespond! = |{ request, .. }| Accounts.steps.link_route!(request)\n# password/+server.roc: an address and its password\nrespond! = |{ request, .. }| Accounts.steps.password_route!(request)\n# dev/+server.roc: any address, under --dev only\nrespond! = |{ request, .. }| Accounts.steps.dev_route!(request)\n# code/+server.roc: a sign-in's second factor\nrespond! = |{ request, .. }| Auth.code_route!(request)\n# sign-out/+server.roc\nrespond! = |{ request, .. }| Auth.sign_out_route!(request)"} numbers={Bool.False} />
 			<p>
 				<strong>2. Who gets in</strong> (<a href="#admit"><code>admit!</code></a>). Here anyone gets in but
 				addresses at <code>refused.example</code>, and <a href="#users"><code>Auth.user_for!</code></a> finds
@@ -186,7 +187,7 @@ view! = |_|
 				<table>
 					<thead><tr><th>Field</th><th>Is</th></tr></thead>
 					<tbody>
-						<tr><td><code>provider : Str</code></td><td><code>"email"</code> for a link or the dev sign-in, else the provider's name</td></tr>
+						<tr><td><code>provider : Str</code></td><td><code>"email"</code> for a link or the dev sign-in, <code>"password"</code> for a password, else the provider's name</td></tr>
 						<tr><td><code>subject : Str</code></td><td>who they are there: the address, or the provider's own id for them</td></tr>
 						<tr><td><code>email : Str</code></td><td>their address, lower-cased; <code>""</code> when the provider has none it says is verified</td></tr>
 						<tr><td><code>name : Str</code></td><td>their name, or <code>""</code></td></tr>
@@ -761,7 +762,7 @@ view! = |_|
 				Each step is a handler you call from a route file of your own, in <code>routes/auth/</code> for the
 				default <code>at</code>, so the middleware of the folder it is in is around it, as around any route,
 				and <code>rocx routes</code> lists it. Write only the files for the steps you use (the app
-				<code>rocx new</code> makes has all but the phone app's). Each answers with a redirect, and a method
+				<code>rocx new</code> makes has all but the password's and the phone app's). Each answers with a redirect, and a method
 				it doesn't take with a 405.
 			</p>
 			<Code

@@ -12,7 +12,7 @@ import ../../../Generated/Sources
 import ../../../Generated/Paths
 
 ## The testing package: a first test in Roc (a pure component, its expects, and what the queries
-## answer, asked as this page renders), the four ways to test an app, the queries, then the same
+## answer, asked as this page renders), the ways to test an app, the queries, then the same
 ## queries from Node against the app's server, a database of a test's own and a real browser; the
 ## JavaScript modules, each in full; and how it is tested and what is not there yet. Static: nothing
 ## on it hydrates.
@@ -21,9 +21,10 @@ meta = {
 	description: "Tests that find things in a page as a person does, by role and name, label and text: in Roc expects, and from node:test against the app's server, a database of the test's own (Postgres or SQLite) and a real browser.",
 	toc: [
 		{ id: "first", label: "A first test" },
-		{ id: "ways", label: "Four ways to test" },
+		{ id: "ways", label: "Ways to test" },
 		{ id: "queries", label: "The queries" },
 		{ id: "dom", label: "Dom, in Roc" },
+		{ id: "in-roc", label: "The app, in Roc" },
 		{ id: "node", label: "From Node" },
 		{ id: "database", label: "A database, and jobs" },
 		{ id: "browser", label: "In a browser" },
@@ -83,7 +84,7 @@ view! = |_|
 			<Feature title="Rules and pure components, in Roc">
 				<p>
 					An <code>expect</code> beside the code. <code>Html.to_str</code> renders a pure component, and
-					<code>Dom.parse</code> reads it. Fast, typed, and run by <code>roc test</code>.
+					<code>Dom.parse</code> reads it. Fast, typed, and run by <code>rocx test</code>.
 				</p>
 			</Feature>
 			<Feature title="The app, in Roc, in its own server">
@@ -366,7 +367,8 @@ view! = |_|
 		<p>
 			<code>browser.open(url)</code> opens a tab and waits until the page hydrates, strictly: if the server's
 			page isn't what the browser's half renders, it throws. The tab has the same queries; each element
-			found can be clicked, typed in and filled through the browser's own input. A click waits for its
+			found can be clicked, typed in and filled through the browser's own input, and is that element wherever
+			it moves on the page; once it has gone, using it is an error. A click waits for its
 			element to hold still first (a scroll or a glide under way would move it), and presses the middle of
 			its first box (a link that wraps onto two lines has two, and the middle of the box around both may be
 			another link). <code>findBy…</code> keeps looking until the page shows what it asks for. A tab is 800
@@ -587,7 +589,7 @@ view! = |_|
 					<tr><td><code>sqlite.test.mjs</code></td><td>a SQLite file of a test's own, read, written and removed</td><td>nothing</td></tr>
 					<tr><td><code>roc.test.mjs</code></td><td>an app's <code>expect</code>s using <code>testing.Dom</code>, and a failing one reported at its <code>.rocx</code> line</td><td>Roc</td></tr>
 					<tr><td><code>build.test.mjs</code></td><td><code>buildForTests</code> throwing on a type error, and on a warning alone</td><td>the toolchain, and the server's host built</td></tr>
-					<tr><td><code>browser.test.mjs</code></td><td><code>tab.drag</code> in each engine; no browser, skipped outside CI and an error in it; <code>ROCX_ENGINES</code>'s suites</td><td>nothing</td></tr>
+					<tr><td><code>browser.test.mjs</code></td><td><code>tab.drag</code> and <code>tab.waitFor</code> in each engine, and an element found that moved or went; no browser, skipped outside CI and an error in it; <code>ROCX_ENGINES</code>'s suites</td><td>nothing</td></tr>
 					<tr><td><code>app.test.mjs</code></td><td>everything above against a real app it builds (<code>test/fixture.mjs</code>), with Postgres when it is there, and Chromium and Gecko (required in CI)</td><td>the toolchain, and the platforms' hosts built</td></tr>
 				</tbody>
 			</table>
@@ -612,8 +614,7 @@ view! = |_|
 				<code>waitForMail</code> to skip the messages already there.
 			</li>
 			<li>
-				Endpoints and pages tested in Roc, answered inside the server; and a component with signals rendered
-				in a Roc test.
+				A component with signals rendered inside a Roc test. Today a test asks for its story's page.
 			</li>
 			<li>Helpers in this package that run inside the server under test.</li>
 			<li>

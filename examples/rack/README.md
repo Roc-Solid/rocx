@@ -127,7 +127,7 @@ bin/rocx build examples/rack --ios                    # examples/rack/Rack.app (
 where its updates over the air are, and `origin=none`, which gives the
 app no address (D-160): its pages are drawn from the app, its stylesheet is
 compiled into it, its data is kept in the app's `SharedPreferences` (Android) or `NSUserDefaults`
-(iOS), and a request it might make fails at once, with no network. `--updates ""` builds an Android app that
+(iOS), the games played in its SQLite database, `rocx.storage.db`, and a request it might make fails at once, with no network. `--updates ""` builds an Android app that
 takes no updates, which needs no key; Rack's own keys are its maintainer's. `bin/rocx run
 examples/rack/rack.apk` (or `Rack.app`) installs and opens one;
 `rocx run`'s `-- --steps "…"` drives the simulator (`tap:G8,_empty` taps a square by its name, `type:kot`

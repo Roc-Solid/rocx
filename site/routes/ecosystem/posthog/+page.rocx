@@ -101,7 +101,7 @@ view! = |_|
 						<tr><td>an error or a rejected promise nothing caught in a browser</td><td><code>/rocx-errors.js</code></td><td>the error's own (<code>TypeError</code>)</td><td>no</td></tr>
 						<tr><td>Roc crashed in the browser (a <code>crash</code>, an overflow), in a component, a memo or a handler (the runtime's <code>rocx:error</code>)</td><td><code>/rocx-errors.js</code></td><td><code>RocCrash</code></td><td>no</td></tr>
 						<tr><td>a failure in the browser that the nearest <code>{"<Errored>"}</code> shows, or that nothing catches (the runtime's <code>rocx:error</code>)</td><td><code>/rocx-errors.js</code></td><td><code>RocError</code></td><td>no</td></tr>
-						<tr><td>a page that wasn't what the app renders, so the runtime rendered <code>{"<body>"}</code> again (<a href={"${Paths.platform_browser}#hydration"}>a hydration mismatch</a>, the runtime's <code>rocx:mismatch</code>)</td><td><code>/rocx-errors.js</code></td><td><code>HydrationMismatch</code></td><td>no</td></tr>
+						<tr><td>a page that wasn't what the app renders, so the runtime rendered the element it was in again (<a href={"${Paths.platform_browser}#hydration"}>a hydration mismatch</a>, the runtime's <code>rocx:mismatch</code>)</td><td><code>/rocx-errors.js</code></td><td><code>HydrationMismatch</code></td><td>no</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -242,11 +242,6 @@ view! = |_|
 					reported: to the jobs plugin, a crash is a failure.)
 				</li>
 				<li>
-					<strong>Some failures in the browser.</strong> A computation that fails with no
-					<code>{"<Errored>"}</code> around it, and a handler that fails, are written to the browser's console by
-					the runtime and never reach the script.
-				</li>
-				<li>
 					<strong>A phone's page errors.</strong> Android and iOS draw the pages as native views, with no
 					JavaScript, so the page's script doesn't run there. The server's half reports a phone's requests
 					as it does a browser's: its 5xx answers, <code>capture!</code> and failed jobs.
@@ -362,7 +357,7 @@ view! = |_|
 					<thead><tr><th>Function</th><th>What it does</th></tr></thead>
 					<tbody>
 						<tr><td><code>{"plugin : Options -> Plugin.Value(context)"}</code></td><td>The plugin: an interval that sends what was kept (and a last send as the server stops), the AI's spans among it (<a href="#ai">AI observability</a>), and a check that logs, once the server has started, where errors go or <code>off: no POSTHOG_KEY</code> (<code>posthog.reporting</code>). No routes: the two below are the app's.</td></tr>
-						<tr><td><code>{"script_route : Server.Request -> Server.Response"}</code></td><td>The page's script, for <code>routes/rocx-errors.js/+server.roc</code>: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises and hydration mismatches to its own path without <code>.js</code>.</td></tr>
+						<tr><td><code>{"script_route : Server.Request -> Server.Response"}</code></td><td>The page's script, for <code>routes/rocx-errors.js/+server.roc</code>: a GET (HEAD too); 405 for any other method. It sends a page's uncaught errors, rejected promises, Roc's crashes and errors the app didn't handle (the engine's <code>rocx:error</code>) and hydration mismatches to its own path without <code>.js</code>.</td></tr>
 						<tr><td><code>{"errors_route! : Server.Request, Who => Server.Response"}</code></td><td>Where the script sends an error, for <code>routes/rocx-errors/+server.roc</code>: a POST of JSON (at most 16 KiB), kept to be sent; 405 for any other method. A <code>User(id)</code>'s page errors are theirs; for <code>Nobody</code>, its person and session are posthog-js's, when the page runs it.</td></tr>
 						<tr><td><code>{"middleware : Watching(context) -> Middleware(context, context)"}</code></td><td>Reports every answer with a 5xx status that passes through it, for <code>user</code>, a function of the context the middleware before it handed on (<code>Nobody</code> when not given); with <code>pageviews: Bool.True</code> (off unless asked), tracks every page a browser is answered with as a <code>$pageview</code>, by its route's pattern, for who the context names or the day's visitor.</td></tr>
 						<tr><td><code>{"capture! : Who, Str, fields => {}"}</code></td><td>Reports an error the app dealt with, for whom (so PostHog counts the people an issue reached), with fields (a record, as <code>Log.error!</code> takes them). While answering a request, the report also carries the request's path and method.</td></tr>

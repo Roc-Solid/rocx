@@ -300,5 +300,4 @@ in the platform or in rocx since, and the app uses the fix:
 
 Still worth knowing, when you write Roc like this:
 
-- `has` is a keyword in Roc, so a SQL column alias called `has` doesn't parse as a record field.
 - `{ me }` alone is a block, not a record. Write `{ me: me }`.

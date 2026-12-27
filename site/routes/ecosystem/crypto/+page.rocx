@@ -50,10 +50,10 @@ view! = |_|
 			</p>
 			<p>
 				Packages that use it name it in their own headers, so an app that uses one of them doesn't have to
-				name this one too: storage (S3's signatures, signed URLs), push (Web Push's HKDF and keys), auth
+				name this one too: file-storage (S3's signatures, signed URLs), push (Web Push's HKDF and keys), auth
 				(tokens' digests, PKCE, two-factor codes, sealing keys, users' ids, Google's ID tokens), stripe
 				(webhook signatures, idempotency keys), slack (request signatures), websocket (the handshake's SHA-1
-				and Base64), posthog (a visitor's digest), email (Base64 for SMTP and MIME), headless, mcp, tools
+				and Base64), posthog (a visitor's digest), oauth (tokens' digests, grants' ids), email (Base64 for SMTP and MIME), headless, mcp, tools
 				and ai (Base64), forms, admin, otel, mcp and auth (<code>Percent</code>), and flags and guard
 				(<code>Hash</code>).
 			</p>
@@ -208,7 +208,11 @@ view! = |_|
 					generator). A key for <code>AesGcm</code> comes from <code>Random.bytes!(32)</code>, or from the app's
 					secret through <code>Hkdf</code>.
 				</li>
-				<li>Password hashing (bcrypt, scrypt, Argon2): not yet. SHA-256 and HKDF are too fast to protect passwords.</li>
+				<li>
+					Password hashing: it is the server platform's
+					(<a href={"${Paths.platform_crypto}#passwords"}><code>Password</code></a>: Argon2id, by the host).
+					SHA-256 and HKDF are too fast to protect passwords.
+				</li>
 				<li>
 					Public-key cryptography: the server platform's <code>P256</code> has what Web Push needs (ES256
 					signatures, ECDH with a key pair made for one call, and a new key pair); here, RSA signatures

@@ -99,5 +99,5 @@ a half. Only on the user's go.
 ## Not upstream yet
 
 The official results come from krausest's own machine, from entries in the benchmark's repository
-built from published releases. Ours can go there once this repository is public and rocx's compiler
-is a release one can download; until then the numbers are this machine's.
+built from published releases. This repository is public and rocx's releases carry its compiler, so
+ours can go there; until they do, the numbers are this machine's.

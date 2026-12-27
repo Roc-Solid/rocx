@@ -48,7 +48,7 @@ view! = |_|
 			</p>
 			<Code
 				title="The app's executable"
-				source={"<app> --port 8080 --host 127.0.0.1        where to listen (PORT)\n      --static DIR, --file /PATH=FILE     files served as they are\n      --context-file FILE                 what the app's init! is given, once, as it starts\n      --env-file FILE                     settings for the environment, read as it starts (none without it: a .env here isn't read unless named); the environment wins, but for an empty variable\n      --database-url URL                  the database (DATABASE_URL): postgres://…, or sqlite:<path> (turso:<path>) for a SQLite (Turso) app's file elsewhere\n      --actor-idle-ms 900000              an actor idle this long is let go (0: never; kept in the database)\n      --actor-mailbox 1000                the messages an actor's mailbox holds (each of its two lanes): past it, a tell waits for room\n      --kv-max-mb 64                      Kv's limit (KV_MAX_MB): the least recently used goes past it\n      --images-dir data/images            where enhanced:src's copies of photos are kept\n      --images-max-mb 1024                the most they take: the least recently used go past it\n      --images-wait                       a page waits for its photos' copies (a static build's server)\n      --max-body 16MiB                    the most a request's body may be (MAX_BODY): bytes, or KiB, MiB, GiB; 413 beyond\n      --public-url https://app.example    where the app is, for links it sends (PUBLIC_URL; else where it listens)\n      --dev                               reload pages on restart, show crashes, plugins' dev pages (/__rocx/mail)\n      --debug                             GET /__rocx/allocations and /__rocx/plugin-files, and plugins' debug paths\n      --live-beat-ms 15000                how often a channel stream beats, and its checks run again\n      --roc-threads N                     the threads Roc runs on (ROCX_ROC_THREADS; one a core)\n      --describe-sql FILE                 rocx check --sql's: answer no HTTP, describe each statement FILE lists on a scratch database the migrations are applied to, exit\n      --sql-database URL                  for --describe-sql, a database it may migrate in place of a scratch one (ROCX_SQL_DATABASE)"}
+				source={"<app> --port 8080 --host 127.0.0.1        where to listen (PORT)\n      --static DIR, --file /PATH=FILE     files served as they are\n      --context-file FILE                 what the app's init! is given, once, as it starts\n      --env-file FILE                     settings for the environment, read as it starts (none without it: a .env here isn't read unless named); the environment wins, but for an empty variable\n      --database-url URL                  the database (DATABASE_URL): postgres://…, or sqlite:<path> (turso:<path>) for a SQLite (Turso) app's file elsewhere\n      --actor-idle-ms 900000              an actor idle this long is let go (0: never; kept in the database)\n      --actor-mailbox 1000                the messages an actor's mailbox holds (each of its two lanes): past it, a tell waits for room\n      --kv-max-mb 64                      Kv's limit (KV_MAX_MB): the least recently used goes past it\n      --images-dir data/images            where enhanced:src's copies of photos are kept\n      --images-max-mb 1024                the most they take: the least recently used go past it\n      --images-wait                       a page waits for its photos' copies (a static build's server)\n      --max-body 16MiB                    the most a request's body may be (MAX_BODY): bytes, or KiB, MiB, GiB; 413 beyond\n      --public-url https://app.example    where the app is, for links it sends (PUBLIC_URL; else where it listens)\n      --tls-cert FILE --tls-key FILE      HTTPS, with this certificate (its chain) and key, PEM files\n      --dev                               reload pages on restart, show crashes, plugins' dev pages (/__rocx/mail)\n      --debug                             GET /__rocx/allocations and /__rocx/plugin-files, and plugins' debug paths\n      --test                              the app's tests at /__rocx/test, for rocx test (never in a deploy)\n      --live-beat-ms 15000                how often a channel stream beats, and its checks run again\n      --roc-threads N                     the threads Roc runs on (ROCX_ROC_THREADS; one a core)\n      --describe-sql FILE                 rocx check --sql's: answer no HTTP, describe each statement FILE lists on a scratch database the migrations are applied to, exit\n      --sql-database URL                  for --describe-sql, a database it may migrate in place of a scratch one (ROCX_SQL_DATABASE)\n      --precompile IN.wasm OUT.cwasm      serve nothing: compile a module for Wasm.respond!, write it, exit"}
 				numbers={Bool.False}
 				plain={Bool.True}
 			/>
@@ -138,7 +138,9 @@ view! = |_|
 			/>
 			<p>
 				<code>ROCX_LOG</code> names it (<code>pretty</code> or <code>json</code>) if set; otherwise it is
-				pretty lines to a terminal, and JSON elsewhere. A field named
+				pretty lines to a terminal, and JSON elsewhere. <code>ROCX_LOG</code> names the lowest level written too
+				(<code>debug</code>, <code>info</code>, the default, <code>warn</code> or <code>error</code>), alone or
+				with the format: <code>ROCX_LOG=json,debug</code>. A field named
 				<code>time</code>, <code>level</code> or <code>msg</code> is written as <code>fields.msg</code> and
 				so on, so it can't replace the line's own.
 			</p>
@@ -190,7 +192,7 @@ view! = |_|
 			<p>
 				An app whose pages need no server once rendered (docs, a blog, a landing page) can be deployed as
 				files: <code>rocx build app --static</code> writes every page, its data and what it loads, for
-				GitHub Pages or a CDN (<a href={"${Paths.tooling}#build"}>a static copy</a>).
+				GitHub Pages or a CDN (<a href={"${Paths.tooling}#commands"}>a static copy</a>).
 			</p>
 
 			<Heading id="layers">What is Rust, what is Roc</Heading>
@@ -204,7 +206,8 @@ view! = |_|
 					Postgres connections plus one listening for notifications, or SQLite's file in the process, its
 					calls on threads of their own); time zones; TCP and TLS sockets; live topics and rooms;
 					channels' streams; background loops and isolated calls; actors' mailboxes and timers; values in
-					memory (<code>Kv</code>); secure random numbers, AES-GCM and P-256; reading a settings file
+					memory (<code>Kv</code>); secure random numbers, AES-GCM, P-256 and password hashes; programs and
+					files; traces; reading a settings file
 					(<code>--env-file</code>); rendering pages of components; photos' copies.
 				</li>
 				<li>
@@ -258,7 +261,7 @@ view! = |_|
 			<p>
 				In Roc, a <code>crash</code> or an integer overflow stops the program, but Roc's ABI lets the host
 				choose how: <code>roc_crashed</code> must never return, so it can end the process or jump out of
-				the Roc code that called it. This host jumps. A guard (<code>server/host/src/guard.c</code>) sets a
+				the Roc code that called it. This host jumps. A guard (<code>engine/src/guard.c</code>) sets a
 				jump target around every call into Roc, so a crash ends only that call:
 			</p>
 			<ul>
@@ -467,7 +470,7 @@ view! = |_|
 
 			<Heading id="limits">Not yet</Heading>
 			<ul>
-				<li><strong>HTTP/1.1 only, and no TLS:</strong> put the server behind a proxy that terminates TLS.</li>
+				<li><strong>HTTP/1.1 only,</strong> over HTTPS too (<code>--tls-cert</code>): for HTTP/2, put the server behind a proxy that speaks it.</li>
 				<li><strong>A stack overflow in Roc</strong> still ends the process (it says so first).</li>
 				<li><strong>Photos' copies</strong> take a photo's colours as sRGB: one in a phone's wider colour space comes out slightly paler. No AVIF, no HEIC, no photos of other sites yet.</li>
 			</ul>
@@ -477,7 +480,8 @@ view! = |_|
 					SQLite compiled in, turso_core (Turso's engine; a release has Postgres's and Turso's only if its
 					program names them), image, fast_image_resize and libwebp (photos' copies, in a release whose
 					markup writes an <code>enhanced:src</code>), chrono-tz (time zones), rustls with ring (TLS, random
-					numbers, AES-GCM and P-256), brotli and flate2 (compression), and Roc's glue for the types the
+					numbers, AES-GCM and P-256), argon2 and bcrypt (password hashes), brotli and flate2
+					(compression), wasmtime (other apps' modules, in a release whose app imports <code>Wasm</code>), and Roc's glue for the types the
 					platform's header names (<code>just glue</code> writes
 					<code>server/host/src/roc_platform_abi.rs</code>).
 				</p>

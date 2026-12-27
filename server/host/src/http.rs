@@ -325,7 +325,7 @@ pub async fn serve(
     grace: Duration,
 ) -> std::io::Result<()> {
     // The address in the message itself: what starts the server reads it there.
-    // What `--env-file`'s file set, now that the log's format is the app's (D-088).
+    // What `--env-file`'s file set, now that the log is set up (D-088).
     if let Some((file, set, kept)) = crate::dotenv::read() {
         logging::info(
             "rocx server: settings read",

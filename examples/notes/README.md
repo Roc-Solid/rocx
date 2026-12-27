@@ -229,7 +229,7 @@ bin/rocx test examples/notes                  # the expects, then the tests in t
 node --test 'examples/notes/test/*.test.mjs'
 ```
 
-- **77 `expect`s** in the app's modules: `Token.roc` (shapes, the hash being SHA-256's, the hint,
+- **76 `expect`s** in the app's modules: `Token.roc` (shapes, the hash being SHA-256's, the hint,
   names), `Note.roc` (titles, bodies, tags, the search box's `#tags`, snippets' marks, dates, what a
   body reads as, appending), `Store.matching` (a search box's words as an FTS5 query),
   `Address.roc`, the editor's word count, `NoteCard` and `Topbar` rendered and read

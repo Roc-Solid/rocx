@@ -524,7 +524,7 @@ test-site: server-host web-host
 
 # `just test`'s fourth part: the server platform; every package's tests (`package_tests`: its own,
 # as packages/testing's, posthog's and slack's are, and its example's, against an app each builds, as
-# the guard, flags, push, auth, stripe, ai, video and websocket examples' are; packages/headless's
+# the flags, push, auth, stripe, ai, video, websocket, consent and oauth examples' are; packages/headless's
 # drive Chromium from a Roc program); each package example's `rocx test`: its `expect`s, its tests in
 # Roc (D-218: a test/*.roc) and its stories (D-224, each page opened in Chromium too:
 # `story_browser`, D-258); and `rocx new`'s template's (an app made
@@ -873,8 +873,8 @@ package_tests := `git ls-files ':(glob)packages/*/test/*.test.mjs' ':(glob)packa
 # `rocx check --sql` builds the server's). Every example is run, and those that
 # failed are named at the end.
 #
-# Not part of `just test`: each example's tests build its wasm and its server (about a minute for
-# the five here, more as examples come), and `just test` is already the long one. `just check` does
+# Not part of `just test`: each example's tests build its wasm and its server (some minutes for
+# them all), and `just test` is already the long one. `just check` does
 # the quick half (`examples-check`: `rocx check`), so a change to the
 # platform that breaks an example's code fails `just check`; run `just examples` before landing a
 # change to the platforms, the packages or an example, to see each app still work.

@@ -60,8 +60,8 @@ webpki-roots = "1"
 # Other apps' server halves as wasm modules (`Wasm`, wasm.rs): wasmtime, compiling with Cranelift.
 wasmtime = { version = "51", optional = true, default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
 
-# The database engines an app may name besides SQLite, which every host has: `rocx build --release`
-# and `--image` build the host with the one the app's program names alone (rocx dev's has both).
+# The database engines an app may name besides SQLite, which every host has: `rocx build` and
+# `rocx build --image` build the host with the one the app's program names alone (rocx dev's has both).
 # `images` is enhanced:src's (D-125): a release has it when the app's markup writes one.
 [features]
 default = ["postgres", "turso", "images", "wasm"]

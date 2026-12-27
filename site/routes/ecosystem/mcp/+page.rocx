@@ -389,7 +389,10 @@ view! = |_|
 				(<code>Api.tags</code>);
 			</li>
 			<li>an endpoint's doc comment as its tool's description (today you repeat it);</li>
-			<li>an OAuth authorization server of the platform's own.</li>
+			<li>
+				a middleware that checks a token and its scopes (<code>McpHttp.guarded</code>), which waits on
+				scopes in <code>packages/oauth</code>.
+			</li>
 		</ul>
 
 		<Heading id="limits">Limits</Heading>

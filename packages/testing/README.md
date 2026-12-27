@@ -7,7 +7,7 @@ mail it sent, give itself a database of its own, run the app's jobs, and use its
 browser.
 
 The docs site's [Testing page](https://roc-solid.github.io/ecosystem/testing) is the reference: a
-first test, the four ways to test, the queries and their rules, `Dom`, testing from Node (pages,
+first test, the ways to test, the queries and their rules, `Dom`, testing from Node (pages,
 forms, endpoints, events, mail), a database and jobs, browsers, every JavaScript module in full,
 how the package is tested, and what isn't there yet.
 

@@ -36,7 +36,7 @@ signature = Base64.url_encode(Hmac.sha256(key, message))            # a link's s
 Hmac.verify_sha256(key, message, Base64.url_decode(given) ?? [])    # compared in constant time
 ```
 
-A package that uses it (storage, push, auth, stripe, email and others) names it in its own header,
+A package that uses it (file-storage, push, auth, stripe, email and others) names it in its own header,
 so an app that uses one of them doesn't have to name this one too.
 
 ## API

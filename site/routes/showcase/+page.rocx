@@ -131,7 +131,8 @@ view! = |_|
 				A sound plays once the handler is done and the page is patched. Only handlers play sounds; in a
 				hole or on the server, it fails. For browser features with no platform module (the clipboard,
 				say), a handler calls the page's JavaScript with <code>{"Browser.call!(name, arg)"}</code>, like
-				Elm's ports. Nothing comes back; for answers, ask the server
+				Elm's ports. Nothing comes back; <code>{"Browser.ask!(name, arg)"}</code>
+				asks the page something it can answer at once, and the server answers the rest
 				(<a href={Paths.calls}>talking to the server</a>).
 			</p>
 			<Callout kind="tip" title="Watch it happen">
@@ -155,7 +156,7 @@ view! = |_|
 			<p>
 				The stopwatch keeps its interval's <code>clear!</code> in a signal, and Stop calls it:
 			</p>
-			<Code title={Sources.demo_timers.file} source={"(watch!, set_watch!) = create_signal!(stopped)\ntoggle! = ||\n\tmatch watch!() {\n\t\tRunning(clear!) => {\n\t\t\tclear!()\n\t\t\tset_watch!(Stopped)\n\t\t}\n\t\tStopped => set_watch!(Running(set_interval!(100, || set_tenths!(tenths!() + 1))))\n\t}"} numbers={Bool.False} />
+			<Code title={Sources.demo_timers.file} source={"(watch!, set_watch!) = create_signal_with!(stopped, { equals: Never })\ntoggle! = ||\n\tmatch watch!() {\n\t\tRunning(clear!) => {\n\t\t\tclear!()\n\t\t\tset_watch!(Stopped)\n\t\t}\n\t\tStopped => set_watch!(Running(set_interval!(100, || set_tenths!(tenths!() + 1))))\n\t}"} numbers={Bool.False} />
 			<p>
 				On each key, the search clears the last timeout and starts its own, so it searches once, 400 ms
 				after the last key. The clock clears nothing: a timer belongs to what started it (a component, or

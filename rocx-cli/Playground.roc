@@ -1,7 +1,7 @@
 ## What the docs' playground (site/routes/playground) needs, written by `rocx site prepare` before
 ## rocx build copies the site for the browser:
 ##
-## 1. site/Generated/Syntax/: copies of the transpiler's modules (Transpile and the five it imports,
+## 1. site/Generated/Syntax/: copies of the transpiler's modules (Transpile and the seven it imports,
 ##    Roc with no effects), which the page imports: it transpiles `.rocx` in the browser, in the
 ##    site's own wasm. They import each other by name, and the site's imports are relative to the
 ##    importing file, so the copies sit side by side unchanged.

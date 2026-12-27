@@ -193,7 +193,7 @@ view! = |_|
 				<code>Html.source_text</code> is how rocx writes a <code>{"<script>"}</code>'s or
 				<code>{"<style>"}</code>'s text from the file. In hand-written Roc it would put any string in a page
 				as markup, so <code>rocx check</code> refuses it there, a call and not a mention (in a comment or a
-				string). Run it in CI (<a href={"${Paths.tooling}#check"}>tooling</a>).
+				string). Run it in CI (<a href={"${Paths.tooling}#commands"}>tooling</a>).
 			</p>
 			<Code source={"$ rocx check app\n✗ app/Sneaky.roc:1: Html.source_text puts text in a page as markup; only rocx may write it"} numbers={Bool.False} plain />
 		</NoHydration>

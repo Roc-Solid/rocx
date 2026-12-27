@@ -10,6 +10,21 @@
 > ARCHITECTURE.md ("Phones"), D-158 in DECISIONS.md, and the comments of `engine/` and
 > `native/core`.
 
+> **Since (2026-12-27).** What was decided or built after this design, by its section:
+>
+> - **The app's Roc (§2, §4.1, §11, §16)** is no longer compiled for the phone: it is a WebAssembly
+>   module, run by an interpreter under the native engine (D-267), the same `app.wasm` format as the
+>   browser's (D-279). No target of the fork is needed, for a device either, and `web/platform` has
+>   none for phones.
+> - **Building (§11)** is `rocx build --android` (an APK, or `--aab` for Google Play, D-278) and
+>   `--ios` (the simulator's), with `rocx run` to install and open them (D-265): no Gradle, no Xcode
+>   project. An installed rocx builds Android's too (D-277). `mobile.properties` holds an app's
+>   settings for both phones (D-269), and an APK is signed with the app's own key (D-272).
+> - **Updates over the air ("Later")** are built for Android (D-268, D-275), not yet for iOS.
+> - **Offline (§2, §9):** an app may have no server at all (D-160), and keep data on the device
+>   (packages/device, D-159, D-271).
+> - **iOS** runs in the simulator (D-158). Not built: signing and a device, `rocx dev --ios`, updates.
+
 > **Status (2026-11-23):** the Android spike is built, on branch `nxy7/native-android`: one screen
 > (`native/phone-hello`) runs as native Android views on the emulator, with typed calls
 > to the server, and the same `.rocx` in a browser. What was built, how to run it, its
@@ -359,14 +374,19 @@ in the wasm today) and is mounted from nothing.
   server answers a light route check (the page's middleware, its status and redirect, no render),
   which D-040's navigation can use too. Question 4.
 
+> **Status (D-160):** a page is drawn from the app at once and its reads ask their endpoints; the
+> document is asked for only where the server has something to say (a refused read, a form's post, a
+> `<NoHydration>`'s parts). So a page's middleware guards its endpoints, not its drawing (README.md,
+> Pages, sessions and the server).
+
 ## 9. Talking to the server
 
 > **Status (2026-11-28, D-138, D-140):** one Rust client in `native/core` (question 5's), plain
 > `http://` with keep-alive, `fetch`'s redirects, timeouts and a cookie jar in the app's files;
-> server-sent events for `listen!` and the channels' `/rocx/live`. Not yet: rustls, the build's
-> header.
+> server-sent events for `listen!` and the channels' `/rocx/live`. HTTPS by rustls and gzip
+> since D-165. Not yet: the build's header.
 
-- The server's origin is set at build (`rocx build --ios --server https://…`); `rocx dev --ios`
+- The server's origin is set at build (`rocx build --ios --origin https://…`); `rocx dev --ios`
   points the simulator at the dev server.
 - `Host.fetch!` goes through an HTTP client in `native/core` (rustls with the platform's roots,
   keep-alive), and a cookie jar kept in the app's files, so sessions work as in a browser. One
@@ -392,8 +412,8 @@ name fails as the web's does, saying which plugin's native half it needs.
 > ImageUpload : ElementHalf("image-upload")`), built into its APK and told of every event on the
 > element and inside it; it reads the element's attributes, tells the page events with values (which
 > `on:<event>.value` reads), asks the app's server with its cookies, and uses the phone (the
-> clipboard, a file's size in pixels). The dev client has none (it would load an app's Kotlin at run
-> time). README.md, "Controls, media and custom elements' phone halves"; DECISIONS.md, D-139.
+> clipboard, a file's size in pixels). The dev client loads them from the dev server, as a dex of
+> their own. README.md, "Controls, media and custom elements' phone halves"; DECISIONS.md, D-139.
 >
 > **Status (2026-11-28, D-141):** page scripts that are no element's get page halves too (`object
 > Confirm : PageHalf()`): told of the app's start, each navigation, the events they name before and
@@ -402,6 +422,10 @@ name fails as the web's does, saying which plugin's native half it needs.
 > shell's registry. README.md, "Page halves"; DECISIONS.md, D-141.
 
 ## 11. Building and the dev loop
+
+> **Status (D-265, D-267):** built otherwise, by rocx itself with the phones' own tools: no fork
+> targets, no Gradle, no `xcodebuild`. The dev client downloads each build's `app.wasm`, not a library.
+> `rocx dev --ios` isn't built (README.md, Building and running, and Dev mode).
 
 - **The fork:** targets `arm64ios`, `arm64iossim` and `arm64android`, and whatever output Xcode
   needs to link (an object or a static library). The user opens these as PRs, as with other fork
@@ -425,6 +449,10 @@ name fails as the web's does, saying which plugin's native half it needs.
 - Signing, TestFlight and Play's internal track are phase 4.
 
 ## 12. Testing
+
+> **Status (D-158):** the conformance suite is `just conformance`, over web/test's pages, on the
+> browser's engine and the phone's; CI runs it, and `just check` doesn't. The reference is recorded
+> documents (`test/conformance/reference/`), as there is one engine now.
 
 - **Conformance, on the Mac, no phone.** `native/core` with a recording renderer, linked with the
   web platform's test apps (`web/test/app/*.rocx`) compiled for `arm64mac`, a target the fork has.
@@ -487,7 +515,9 @@ About two and a half to three months of background work to Plate on both phones.
 
 Each has a recommendation. The user answered 1, 2, 4 and 6 (the top of this file). The Android
 spike took the recommendations for 5 (one Rust client), 7 (a small Kotlin applier) and 8
-(`Browser.call!` kept, its native registry empty so far).
+(`Browser.call!` kept, its native registry empty then; §10 says what is in it since). Question 4 was
+settled by D-138 and D-160 (§8). 3 and 9 are open: checkboxes and radios are the platform's views unless
+the CSS says `appearance: none` (D-139), and the conformance suite is a recipe of its own, in CI.
 
 1. **CSS and tags a phone can't do:** report them and build anyway (recommended: the web is
    primary), or fail the phone build?
@@ -557,4 +587,5 @@ it was linked before.)
   the browser's `.wasm` in a WebAssembly interpreter on the same native host, not Roc's interpreter
   mode (which measured 40–250× slower than `--opt=speed` on the Mac).
 - **The dev mode exists (2026-11-23, `rocx dev --android`)**, so OTA's precondition is half met: an
-  iOS dev mode is the other half.
+  iOS dev mode is the other half. *(Android's updates over the air came without it, as signed modules an
+  installed app fetches: D-268, README.md, Updates over the air.)*

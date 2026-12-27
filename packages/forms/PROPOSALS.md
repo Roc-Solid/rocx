@@ -37,8 +37,8 @@ platform's `Json` refusal, sent as `application/json`), and reads it back with
    FieldIssue : { field : Str, code : Str, params : List({ name : Str, value : Str }), message : Str }
    Problem : [HttpErr(Str), Refused(U16, Str), BadAnswer(Str), Invalid(List(FieldIssue))]
    explain : Problem -> Str          # Invalid: its messages, one a line
-   # Submission
-   issues! : Submission(arg, result) => List(Server.FieldIssue)   # [] unless the latest was Invalid
+   # Action
+   issues! : Action(arg, result) => List(Server.FieldIssue)   # [] unless the latest was Invalid
    ```
 
    sent as `422` with `content-type: application/problem+json` (RFC 9457):
@@ -67,7 +67,7 @@ it as it keeps any body.
 
 **What depends on it.** `Issues.refusal` would answer `Invalid(…)` (each issue as `key`, `params`,
 `message`), `Issues.from_problem` would read `Invalid` too, and `LiveForm` would read
-`submission.issues!()` instead of parsing the text. The codes come back as strings: forms would map
+its action's `issues!()` instead of parsing the text. The codes come back as strings: forms would map
 its own keys back to `Issues.Code` (`Issues.from_key`), and any it doesn't know to
 `Custom(key, message)`.
 **Undo.** Drop the tag from `Refusal` and `Problem`; `Issues.refusal` answers `Json(422, json)`
@@ -122,18 +122,18 @@ a `<SubmitButton live={live}>` that marks it; the page's form would write
 
 ## 3. All of a submission's fields
 
-**Problem.** A `Submission` gives one field as typed (`field!(name)`, `FormData.get`) and the arg as
+**Problem.** An `Action` (`Router.use_action!`, D-264) gives one field as typed (`field!(name)`, `FormData.get`) and the arg as
 the endpoint reads it (`input!()`), but not every value of a field that has several (boxes that
 share a name: `topics=roc&topics=zig`). So `LiveForm` reads `Server.flash!` itself to fill in what
-was typed after a plain post, repeating what `Submission` keeps private: which flash is whose, and
+was typed after a plain post, repeating what `Action` keeps private: which flash is whose, and
 that the runtime's latest submission comes first.
 
-**Options.** 1. `Submission.fields! : Submission(arg, result) => List({ name : Str, value : Str })`,
+**Options.** 1. `Action.fields! : Action(arg, result) => List({ name : Str, value : Str })`,
 `FormData`'s entries: the runtime's latest submission's, or the flash's when it is this endpoint's.
 2. Leave it: `LiveForm` reads the flash, and keeps what is typed in its own signal after that.
 
-**Recommended: 1**: `Server.form_fields` of what `latest!(submission)` sent (`Submission.roc` has
-both; that `latest!` is the module's own helper, not `Solid.latest!`, which D-171 removed), made a
+**Recommended: 1**: `Server.form_fields` of what `latest!(action)` sent (`Action.roc` has
+`latest!`; that `latest!` is the module's own helper, not `Solid.latest!`, which D-171 removed), made a
 method. **What depends on it:** `LiveForm.filled!` would read it instead of
 `Server.flash!`.
 **Undo:** remove the method.

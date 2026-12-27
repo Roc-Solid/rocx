@@ -14,7 +14,7 @@ path = "src/lib.rs"
 # `rocx build`'s brotli copies of the files it serves (`File.brotli!`, D-229), at brotli's best.
 brotli = { version = "9.1", default-features = false, features = ["std"] }
 libc = "0.2"
-# The splitter (D-226): an app's browser wasm cut by page, behind one hosted function (`Wasm.split!`).
+# The splitter (D-226): an app's browser wasm cut by page, behind one hosted function (`Wasm.app!`).
 rocx-split = { path = "../../split" }
 
 [profile.release]

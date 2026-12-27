@@ -71,8 +71,9 @@ view! = |_|
 				tool for both.
 			</p>
 			<p>
-				Each package sends what its side needs. An MCP client is told a tool's hints, its answer's schema
-				(<code>answers</code>) and whether it reports progress (<code>reporting</code>); Claude is sent a
+				Each package sends what its side needs. An MCP client is told a tool's hints and its answer's schema
+				(<code>answers</code>), and is sent the progress of one that reports it (<code>reporting</code>)
+				when it asks; Claude is sent a
 				tool's name, description and arguments' schema.
 			</p>
 

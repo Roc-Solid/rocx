@@ -17,7 +17,7 @@ import "static/consent.js" as script : List(U8)
 ## choice made on one browser reaches every browser they sign in on, and saying no on one says no
 ## on all of them.
 ##
-##     # routes/consent/+server.roc
+##     # routes/api/consent/+server.roc
 ##     get! = |{ request, context, .. }| Ok(ConsentServer.state!(Privacy.consent, request, context.user))
 ##     post! = |{ request, context, body, .. }| Ok(ConsentServer.choose_route!(Privacy.consent, request, context.user, body))
 ConsentServer := [].{

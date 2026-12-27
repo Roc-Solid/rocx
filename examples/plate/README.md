@@ -222,7 +222,6 @@ instead. None of it needed a change to the platform.
 3. **No installing it, and nothing offline.** On a phone it is a web page: no icon on the home
    screen, and no way to log a meal on a plane.
 4. **Roc, met on the way:**
-    - `targets`, `has` and `with` are reserved: they can't name a field, a local or a definition.
     - A local or a lambda's argument can't share a name with a definition of its module (`grams`,
       `words`, `whole`, `sum`, `food`, `value`, `name`).
     - `Paths` has pages only (the endpoints are under `api/`: a path is a page or an endpoint,

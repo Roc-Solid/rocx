@@ -9,9 +9,9 @@ the jobs console (packages/admin), the platform, or more than one.
 
 **Problem.** When a job fails, the jobs console shows its last error and nothing else: not what the
 job did before it failed, and not what its earlier attempts said. What a job logs (`Log.info!` and
-the rest) goes to the server's stderr, mixed in with every request's lines, with nothing on them
-saying which job wrote them. An admin who opens a failed job wants the lines it wrote, attempt by
-attempt, beside its input.
+the rest) goes to the server's stderr, mixed in with every request's lines. A JSON line carries the
+`trace_id` and `span_id` of the attempt's span (D-199), but nothing on it names the job. An admin
+who opens a failed job wants the lines it wrote, attempt by attempt, beside its input.
 
 **How it works today.**
 
@@ -129,8 +129,7 @@ platform module stays only if it needs the host or the transpiler). No Roc code 
 
 **Related.**
 
-- otel's traces proposal (packages/otel/PROPOSALS.md, "Traces") wants a per-call slot in the host:
-  the same `Context` this extends.
+- Traces (D-199) already keep each call's trace in the host, in the same `Context` this extends.
 - The same collection could hand a crashed request's last lines to an error report
   (packages/posthog).
 - A smaller step on its own: the host could add `job` and `kind` fields to every stderr line

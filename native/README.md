@@ -23,7 +23,7 @@ UIKit side. `spike/one-runtime/` has how that came about.
 
 ```
 native/phone-hello/routes/+page.rocx
-   │ rocx build --client                       (the browser's copy: main.roc on web/platform)
+   │ rocx generate --client                    (the browser's copy: main.roc on web/platform)
    └─roc --target=wasm32 ──► app.wasm (the app's Roc alone, D-279)
                                    │ over engine.wasm (engine/ for wasm32), by start.js: the browser
                                    │ over native/module, run by an interpreter, a phone, in
@@ -36,7 +36,7 @@ native/phone-hello/routes/+page.rocx
 
 ## What it is
 
-- **`engine/`** (rocx-engine, D-158), the browser's and the server's render's too: web/platform's 70
+- **`engine/`** (rocx-engine, D-158), the browser's and the server's render's too: web/platform's 83
   hosted functions (`engine/src/hosted.rs`), and the reactive engine they drive
   (`engine/src/engine.rs`): computations, signals, memos and their waits, selectors, `<Loading>`,
   `<Errored>`, a hole's `if` and `match` and its `.map`'s keyed rows (D-070, D-071; templates,
@@ -63,7 +63,9 @@ native/phone-hello/routes/+page.rocx
   register for `Browser.call!` are `src/calls.rs`; what moves on the screen (`src/motion.rs`: CSS
   animations and transitions, glides, page transitions, Roc's transition directives as the engine
   starts and ends them) is D-142's (below, Motion, keys and presses); an `<svg>`'s drawing is
-  `src/svg.rs`, and signing in through a browser tab `src/handoff.rs` (D-144).
+  `src/svg.rs`, and signing in through a browser tab `src/handoff.rs` (D-144). `src/machine.rs` runs
+  the app's Roc (D-267), `src/updates.rs` keeps its updates (D-268), and `src/items.rs` is the table of
+  packages/device's lists (D-271; Android's shell has its own, `Items.kt`).
 - **`native/android`**, Android's shell: its half in Rust (`src/lib.rs`: `JNI_OnLoad`, `Rocx.start`
   and `Rocx.send`, the main looper's wake pipe, logcat), and the Kotlin shell (`app/`): one
   activity, and an applier that walks a batch of ops into Android views (a box is a `Box`, a
@@ -76,8 +78,8 @@ native/phone-hello/routes/+page.rocx
   keys, `Keys.kt`; a press's ripple, `Press.kt`). `rocx build --android` builds an app's APK
   (with the Kotlin in the app's `android/` folder), and `rocx dev --android` the dev client.
 - **`native/module`** and **`native/bridge`** (D-267): the app's Roc on a phone is a WebAssembly
-  module, which `native/core`'s `machine.rs` runs in an interpreter (wasmi). `native/module` is what
-  the app's Roc is linked with in that module (its memory, and each hosted function passed on);
+  module, which `native/core`'s `machine.rs` runs in an interpreter (wasmi). `native/module` is
+  what that module runs over, in the host since D-279 (its memory, and each hosted function passed on);
   `native/bridge` writes both sides of the way across from `engine/src/hosted.rs`, as they build
   (below, How the app's Roc runs).
 - **`rocx dev --android`**: the dev mode (below). The dev client is an app's APK with no app in it; it
@@ -90,10 +92,10 @@ native/phone-hello/routes/+page.rocx
   mounts an app's module (`--app app.wasm`), prints the screen as an outline, and takes taps and typing as
   steps. It is how the engine was debugged, the build uses it to say what a phone ignores, and the
   conformance suite runs pages on it (`dom`, `fire:`, `--stdin`).
-- **`web/platform`** is the phones' platform too. rocx builds an app for a phone on a copy of it
-  (`native/module/target/platform`, `rocx self-build --host phone`) with `native/module` in place of
-  `web/host`, and that crate's ways in as its exports. `web/host` and `web/engine.js` are the
-  browser's alone.
+- **`web/platform`** is the phones' platform too, with no copy of it since D-279: an app's
+  `app.wasm` is its Roc alone, and runs over `native/module` on a phone (`rocx self-build --host
+  phone` links that, and the host has it in it) as it does over `web/host` in a browser. `web/host`
+  and `web/engine.js` are the browser's alone.
 - **`native/phone-hello`** (here, not in `examples/`, where every app has a page on the
   docs site): one page with a counter (a signal, a button, a text hole), a value
   read from `GET /api/greeting` through `Api` with `Endpoint.read!` in a memo, shown under
@@ -126,8 +128,7 @@ The release has the rest built, in its `native/` (`release/hosts.sh`, `release/p
 
 | There | What | In a clone |
 |---|---|---|
-| `platform/` | what the app's Roc is linked with (D-267) | `native/module`, by cargo and Zig |
-| `android/librocx.so` | the host, one for every app | `native/android` and `native/core`, by cargo and the NDK |
+| `android/librocx.so` | the host, one for every app, with what an app's Roc runs over in it (D-279) | `native/android`, `native/core` and `native/module`, by cargo, Zig and the NDK |
 | `android/parts/` | the Kotlin as dexes, with the classes an app's own Kotlin is compiled against and `--shrink` starts from | `native/android/app` and `google`, by kotlinc and d8 |
 | `bin/` | `rocx-css`, `rocx-update`, and on a Mac `rocx-native-mac`, which says what a phone ignores | `native/core` and `native/mac`, by cargo |
 
@@ -205,8 +206,8 @@ order, with its work in the app's `build/apk/`: the browser's copy (`rocx genera
 aarch64-linux-android -p rocx-android` (`lib/arm64-v8a/librocx.so`, 16 KB pages, linked by the NDK's
 clang; the source files its panics name are written without the builder's home directory);
 the Kotlin as dex parts (below); `aapt2 link`, the dex files and the library zipped in (the
-library stored, `extractNativeLibs="false"`), `zipalign -P 16`, `apksigner` with Android's debug key
-(below); then the same `app.wasm` mounted once on the Mac by `native/mac`, whose warnings are printed
+library stored, `extractNativeLibs="false"`), `zipalign -P 16`, `apksigner` with the app's key,
+else Android's debug key (below); then the same `app.wasm` mounted once on the Mac by `native/mac`, whose warnings are printed
 as `phone: …`.
 
 **The app's settings (D-269).** `mobile.properties`, beside the app's `main.roc`, is what both phones'
@@ -333,7 +334,8 @@ Protect's offer to scan it (choose "Install without scanning" to keep the build 
 The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname -I`), or
 `$ROCX_LAN_IP`.
 
-- **The dev client** (`native/android/build/dev-client/rocx-dev.apk`, `dev.rocx.devclient`, 2.8 MB since
+- **The dev client** (`rocx-dev.apk`, in a clone's `native/android/build/dev-client/`, else the app's
+  `build/android/dev-client/`; `dev.rocx.devclient`, 2.8 MB since
   D-150: the shell's dex and Kotlin's library's, whole) is the
   shell and the host every app has, with no app, and `rocx.dev` in its manifest, which says it is the
   dev client. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new build's module is
@@ -616,8 +618,8 @@ https://board.acme.example` (and `--ios`), or an `origin` at launch. Every reque
   to trust it beside the phone's, `rocx build --android --trust ca.pem` (a PEM file of certificates: the APK's
   `assets/rocx/trust.pem`, the iOS bundle's `rocx/trust.pem`; the Mac runner's `--trust`). On the
   simulator, `xcrun simctl keychain <udid> add-root-cert ca.pem` installs one with no rebuild.
-- **gzip**: every request but a stream's asks for it, and a compressed answer (a proxy's or a CDN's:
-  the rocx server compresses nothing) is unpacked; a stream's events come as they are written.
+- **gzip**: every request but a stream's asks for it, and a compressed answer (the rocx server's
+  since D-245, a proxy's or a CDN's) is unpacked; a stream's events come as they are written.
 - **Behind TLS**, the server wants `PUBLIC_URL=https://…`, so its cookies are `Secure` (D-123), and the
   phone's jar sends those over HTTPS alone. Dev stays plain `http://` to the Mac.
 
@@ -1000,7 +1002,7 @@ All of it in [evidence/](evidence/), made by `evidence/run.sh` and `evidence/web
 ## The hosted functions
 
 All 63 were there when it landed (2026-11-24): 49 when the spike was built, and 14 that master's
-D-040, D-053 and D-054 brought. web/platform has 70 now (`Host.roc`), each written once in
+D-040, D-053 and D-054 brought. web/platform has 83 now (`Host.roc`), each written once in
 `engine/src/hosted.rs`, which the browser, the phones and the server's render all link (D-158), so a
 phone does each as the browser does; what a front end must do for one is a `Platform` method
 (`engine/src/platform.rs`), on a phone rocx-native's with its shell's help. The reactive engine's:
@@ -1008,7 +1010,7 @@ phone does each as the browser does; what a front end must do for one is a `Plat
 `selector_new!` and `selector_is!` (`create_selector!`, D-083), `refresh!`, `is_pending!`, `fail!`,
 `event_value!` (and the typed `event_viewport!`, `event_passing!`, `event_point!`, `event_turn!`,
 `event_drag_items!`, `event_files!`, D-233), `boundary!`, `problem!`, `retry!`, `for_new!`, `row_index!`, `row_set!`, `row_get!`,
-`template!` (a `.map`'s rows made as copies of a template, D-084), `context_value!`,
+`row_keys!` (a `.map`'s keys, each made to appear once, D-232), `template!` (a `.map`'s rows made as copies of a template, D-084), `context_value!`,
 `context_find!`, `context_get!`, `timeout!`, `interval!`, `clear_timer!`, `frames!` (`on_frame!`,
 D-183), `now_millis!`, `now_nanos!`, `random_u64!` (`Random`, rocx-native's, from `/dev/urandom`, D-249), `warn!` (a mistake the
 platform works around, said once on the log, D-249),
@@ -1018,7 +1020,7 @@ platform works around, said once on the log, D-249),
 setter's, D-145; and the `same` that `memo_done!` and `row_set!` take), and `own_writes!` (what
 `update!` reads in a handler: its own writes, not yet applied, D-094). Requests, actions and
 submissions: `fetch!` (an endpoint's read or send), `action!`, `submission!`, `submissions!`,
-`submission_clear!`, `submission_drop!`, `submit!`; the router actions' (D-054: `revalidate!` by
+`on_submit!` (`Action.on_submit!`, run as each submission is sent, D-266), `submission_clear!`, `submission_drop!`, `submit!`; the router actions' (D-054: `revalidate!` by
 URL, as an answer's `x-rocx-revalidate` too, `submission_retry!`, and `optimistic_set!`, whose
 writes a transition holds until the submissions sent with them are done); and `guess!` and
 `guess_at!` (`create_optimistic_store!`'s guesses, each held until its own submissions are done,
@@ -1027,11 +1029,12 @@ case's name changes. The conformance suite (`just conformance`) runs `web/test/a
 phone (`native/mac`) and in the browser, and compares them.
 
 Navigation's (D-040, as a phone does it since D-138: above): `app!` (the route table: its pages and
-the endpoints that take a POST), `location!` (tracked), `navigate!`, `is_routing!` (tracked),
+the endpoints that take a POST), `location!` (tracked), `page!` (which page is shown, D-226),
+`part!` (a `<Lazy>` part's code, there at once on a phone, D-254), `navigate!`, `is_routing!` (tracked),
 `before_leave!`, `leave_prevent!` and `leave_retry!`; `flash!` (the flash the page's document came
 with); and `head!` (a `<Meta>`, `<Link>` or `<Style>`: a phone has no `<head>`, so nothing).
 
-Three do on a phone what they do in a browser: `request!` (none), `status!` (nothing) and
+Four do on a phone what they do in a browser: `request!` (none), `status!` and `set_page!` (nothing) and
 `live_publish!`, which fails (it is the server's). Live updates (D-140): `listen!`, `subscribe!`,
 `say!` and `resync!`, the engine's `live.rs` (above).
 
@@ -1184,7 +1187,7 @@ Anything else (a property, a pseudo-class, an at-rule) is warned of once, `rocx:
 phones yet: ignored`, in logcat and, at build time, by `rocx build` (`phone: …`), and never fails the
 build: the user's answer to question 1. Not warned of, as a phone has no use for them: `cursor`,
 `user-select`, scrollbars, `will-change` and the like. `transition`, `animation` and `@keyframes` run
-(D-142, below: Motion, keys and presses); a keyframe's property that doesn't move on a phone is
+(D-142, above: Motion, keys and presses); a keyframe's property that doesn't move on a phone is
 warned of.
 
 Compared with Chromium at 412 px (`--es snapshot <ms>` saves the whole page as the phone draws it,
@@ -1340,8 +1343,8 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    scheme; an https App Link (assetlinks.json) is production's upgrade. Google's own account sheet
    (D-150) skips the tab for Google on Android 14 and later; below 14, the tab (androidx's Play
    services path for older phones would need its libraries: not done).
-7. **An APK for a store, and the dev mode's next steps.** `rocx build --android` (D-265) builds an APK
-   for arm64; Google's store takes an AAB. The dev mode
+7. **Google Play, and the dev mode's next steps.** `rocx build --android` (D-265) builds an APK
+   for arm64, and with `--aab` the bundle Google Play takes (D-278), not uploaded there yet. The dev mode
    (above) reloads in about a second, on USB and Wi-Fi, each a fresh start; next: the server's
    restart off the reload's path, and the page's APK
    copied again when the dev client is rebuilt while rocx dev runs (it is copied at start).
@@ -1359,12 +1362,13 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    doubled first letter ("hhello"); with the keyboard up it never did. Whether that is adb and
    Gboard or the applier isn't settled (a plain `EditText` app would tell). Letters lost in a field whose
    app writes each one again (Rack's capitals) were the applier's, which set the whole text (fixed 2026-12-27).
-10. **Release.** An app's own key since D-272 (its SHA-1 goes to the Android OAuth client too). Not yet: an
-    AAB, other ABIs (`x86_64` emulators), the icon on iOS. `--shrink` makes the release's one small dex.
+10. **Release.** An app's own key since D-272 (its SHA-1 goes to the Android OAuth client too). Not yet:
+    other ABIs (`x86_64` emulators), the icon on iOS. `--shrink` makes the release's one small dex.
 11. **iOS**: a shell in Rust and objc2 over the same `native/core` runs the four examples in the
-    simulator since D-158 (`native/ios`, the Mac's arm64 Roc relabelled for it), over HTTPS too
-    since D-165. Still to do: a fork target, signing and a device, `rocx build/dev --ios`, and the
-    gaps TODO.md lists.
+    simulator since D-158 (`native/ios`), over HTTPS too since D-165. `rocx build --ios` and `rocx run`
+    build and open it (D-265; not tried with Xcode yet), and the app's Roc is the module Android runs, so
+    it needs no target of the fork (D-267). Still to do: signing and a device, `rocx dev --ios`, updates
+    over the air, a build with an installed rocx, and the gaps TODO.md lists.
 12. **The dev backend on the Mac** (fixed in the fork since `rocx-fixes-7`, D-157). Built with
     `--opt=dev` for `arm64mac`, the app crashed in Roc's refcounting: a long string literal sat at
     an address that isn't a multiple of 8, because Roc's Mach-O writer put the read-only data where

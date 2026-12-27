@@ -1144,8 +1144,8 @@ view! = |_|
 				<li>
 					<strong>Files</strong> dropped, pasted or picked come to <code>on:drop.files</code>,
 					<code>on:paste.files</code> or a file input's <code>on:change.files</code>, each with its name, type,
-					size and a <code>blob:</code> URL to show it by (<code>{"<img src={file.url}>"}</code>) while the
-					element is on the page. An action sends one as a field of its arg.
+					size and a <code>blob:</code> URL to show it by (<code>{"<img src={file.url}>"}</code>); the page keeps
+					the newest 256. An action sends one as a field of its arg.
 				</li>
 			</ul>
 
@@ -1363,7 +1363,7 @@ view! = |_|
 				<li>
 					<strong>A component runs once, where it is rendered</strong>
 					<span>
-						and returns markup whose holes are Roc closures. The runtime, in JavaScript, keeps them as boxes
+						and returns markup whose holes are Roc closures. The engine, in Rust, keeps them as boxes
 						and runs them as needed, running the components inside as it builds.
 					</span>
 				</li>
@@ -1393,7 +1393,7 @@ view! = |_|
 			<p>
 				<a href={Paths.platform_browser}>The browser platform</a> has the rest: the wasm, its host, the
 				runtime, and the numbers. The <a href={Paths.platform_reference}>platform reference</a> types every
-				function in the modules used here (<code>Solid</code>, <code>Store</code>, <code>Html</code>,
+				function in the modules used here (<code>Solid</code>, <code>Action</code>, <code>Html</code>,
 				<code>Router</code> and the rest).
 			</p>
 
@@ -1413,13 +1413,13 @@ view! = |_|
 						<li>One tree per page, hydrated whole, browser extensions passed over; <code>{"<NoHydration>"}</code></li>
 						<li><code>if</code> and <code>match</code> in a hole, each part kept while its branch holds</li>
 						<li><code>.map</code> by key and by position; <code>{"<Repeat>"}</code> by index</li>
-						<li>Stores tracked by part; selectors; rows told only when their item changed</li>
+						<li>Parts of one value, each read through a memo; selectors; rows told only when their item changed</li>
 						<li><code>{"<Loading>"}</code>, <code>{"<Errored>"}</code>, retry</li>
 						<li>Handlers that wait for the server; modifier keys; <code>on:viewport</code>, <code>on:inview</code> and <code>on:passing</code>; document and window events</li>
 						<li>Effects split as in Solid 2.0; render effects; error handlers; <code>on_cleanup!</code>, <code>on_settled!</code></li>
 						<li>Timers, cleared by <code>clear!</code> or with their part; frames (<code>on_frame!</code>), while a signal says so</li>
 						<li>Forms sent by the runtime, or answered in place as plain forms; emptied after a success; a flash without JavaScript</li>
-						<li>Actions, submissions, optimistic values, <code>retry!</code>, revalidate keys, fields ahead of time, files</li>
+						<li>Actions, submissions, optimistic values and stores, <code>retry!</code>, revalidate keys, fields ahead of time, files</li>
 						<li>Drag and drop by mouse, touch and pen; drag data and image; dropped files</li>
 						<li>Transitions in and out; moves, keyed across lists</li>
 						<li><code>{"<Title>"}</code>, <code>{"<Meta>"}</code>, <code>{"<Link>"}</code>, <code>{"<Style>"}</code></li>
@@ -1432,7 +1432,7 @@ view! = |_|
 				<div class="roadmap-later">
 					<h3>Not yet</h3>
 					<ul>
-						<li>Stores (<code>createStore</code>, <code>createProjection</code>, <code>createOptimisticStore</code>): a signal and a memo of each part do what a store's reads do</li>
+						<li>Stores (<code>createStore</code>, <code>createProjection</code>): a signal and a memo of each part do what a store's reads do</li>
 						<li>Writes that touch only the paths written (each write computes every memo of the value again)</li>
 						<li>Finer reads within a row (a changed item reruns all its row's holes)</li>
 						<li>A dev warning for a value read once in a helper function or at a <code>.map</code> row's top</li>
