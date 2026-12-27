@@ -75,7 +75,9 @@ view! = |_|
 					<code>rocx build</code> writes a brotli and a gzip copy beside each file that compresses
 					(<code>app.wasm.br</code>, <code>app.wasm.gz</code>), and the server sends the brotli copy to a
 					browser that takes brotli (every one does over HTTPS), the gzip copy to one that takes only
-					gzip.
+					gzip. A request for a part of a file (<code>Range</code>) gets that part, so a film in
+					<code>static/</code> can be played from any point before all of it is there, under
+					<code>--dev</code> too.
 				</li>
 				<li>
 					<strong>Compression.</strong> A page or a JSON answer of 1 KiB or more is compressed as it is

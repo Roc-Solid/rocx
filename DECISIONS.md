@@ -19485,3 +19485,46 @@ machine; the first, begun under load, said 1.22x. An app that computes for long 
 **Tested.** `BuildArgs`' expects; the web platform's suites in Chromium and Gecko, whose optimized builds are
 for size now; every example app's; the docs site's; the CLI's. On the Android 16 emulator, Rack: a game begun and
 words laid. The table's phone file compared with its browser's, byte for byte.
+
+## D-285 A part of a static file is sent to a request for one
+
+**Status.** Current (2026-12-27).
+
+**Context.** The server sent a file of `static/` whole whatever was asked, and read it whole into memory for each
+request. A player asks for parts (`Range`): the first bytes, then from where the viewer seeks. macOS's own
+player (AVFoundation) refuses a server that has none (`-11850`); WebKit on the same Mac plays the file all the same.
+An object in a bucket had its ranges since D-047, by code in the same file. That code passed over `If-Range`,
+which `Server.passed_on` hands it: a download that went on after its object had changed got the end of the new one.
+
+**Options.**
+
+1. Leave it, and say that films belong in a bucket (packages/file-storage) or behind a CDN.
+2. Ranges of the file as it is, never of its brotli or gzip copy.
+3. Ranges of what the request would be sent whole, the file or a copy.
+
+**Decision.** 3. It is what HTTP means by a range (RFC 9110, 14.2: of the selected representation), and it needs no
+rule of its own: a copy has its own `ETag` (D-225), so parts of a copy only ever join parts of that copy. A
+browser's player takes no coding, so it gets the file's.
+
+- **One range.** 206 and its bytes; 416 for one that starts past the end, kept by nobody (D-280). Several, or one that
+  can't be read, get the whole file, as for an object. Only a `GET`'s: a `HEAD` gets the whole's headers.
+- **`If-Range`** gives the part only for the `ETag` it was sent, else the whole: for a file and for an object, whose
+  `last-modified` will do too. A weak tag never does.
+- **Under `--dev` too**, so that a film plays there as it does in a release.
+- **A file is read as it is sent**, 256 KiB at a time, and its `ETag` is worked out without holding it whole. One
+  function sends files and objects (`file_part`), and opens a file, measures it and reads its first 256 KiB in one step
+  on a blocking thread: a step each made a small file a quarter slower.
+
+**Costs.** None found in time: over one connection to a release server on this Mac, 4 KB, 80 KB and 700 KB files took
+59, 71 and 159 µs (60, 72 and 167 before; medians). Eight downloads of 100 MB at once took the server to 41 MB of memory (785 before).
+A film that is cut short on disk while it is sent ends early, its connection closed; before, it was read first.
+
+**Not in it.** Several ranges in one answer (`multipart/byteranges`), which players don't ask for. A plugin's file,
+which is small and in memory. A copy of a photo (`enhanced:src`).
+
+**Reversible.** Yes: without `Range` the answers are what they were, but for `accept-ranges`.
+
+**Tested.** server/host's cargo tests: parts from the start, the middle and the end, `If-Range` with the file's tag,
+another and a weak one, a copy's part, `--dev`. server/test/server.test.mjs, over HTTP: `--static` with and without
+`--dev`, a `HEAD`, a 416; an object's `If-Range`. By hand, AVFoundation playing a film from an app's `static/`, which it
+refused before.

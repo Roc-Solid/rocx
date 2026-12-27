@@ -777,7 +777,8 @@ refused. File operations run on tokio's blocking threads.
 `FileStorage.serve!` never brings an object into Roc. From S3 it answers with a `Forward` (below). From
 a directory or memory it answers with `Stored` (`Server.stored(root, key, request, headers)`),
 which the host sends as it is: with its length, type, ETag and `last-modified`; 206 for one
-`Range` (416 past the end); 304 for a matching `If-None-Match`. Signed URLs for a directory or
+`Range` (416 past the end; the whole object when `If-Range` names another one); 304 for a matching
+`If-None-Match`. Signed URLs for a directory or
 memory are answered at `/_storage` (or the path `signed_url!`'s `at` gives) by the app's route
 file that calls `FileStorage.signed_route!` (D-116). The docs site's
 [storage page](https://roc-solid.github.io/ecosystem/file-storage) has the rest: URLs, operations,
@@ -2402,6 +2403,11 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   is a copy of the file as it is now (the CRC-32 and length gzip ends with; brotli's
   decompressed), and one left from before an edit in place is passed over. Not under `--dev`
   (D-225, D-229).
+  A `GET` with a `Range` is answered with that part (206), under `--dev` too: a player seeks in a film
+  before all of it is there, and a download goes on where it stopped (D-285). It is a part of what
+  would be sent whole, the file or its copy. A range that starts past the end is a 416; several ranges, or one
+  that can't be read, get the whole; so does one whose `If-Range` names another `ETag` than the
+  file's now. A file is read as it is sent, 256 KiB at a time, never whole into memory.
 - **What nobody keeps** (D-280). An error (4xx, 5xx) and a redirect that isn't for good (302, 303,
   307) are sent with `cache-control: no-store` unless they say something themselves. A CDN keeps
   such answers by rules of its own, by the address's extension: without it, a 404 for a file asked

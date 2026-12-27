@@ -15,8 +15,8 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, StreamBody, combinators::BoxBody};
 use hyper::body::{Frame, Incoming};
 use hyper::header::{
-    CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, HeaderMap, HeaderName, HeaderValue,
-    IF_NONE_MATCH, VARY,
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE,
+    ETAG, HeaderMap, HeaderName, HeaderValue, IF_NONE_MATCH, IF_RANGE, RANGE, VARY,
 };
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -599,7 +599,8 @@ async fn answered(
             return Ok(image_copy(&path).await);
         }
         let query = request.uri().query();
-        if let Some(response) = file(&config, hashed(), &path, query, request.headers()).await {
+        let (method, headers) = (request.method(), request.headers());
+        if let Some(response) = file(&config, hashed(), &path, query, method, headers).await {
             return Ok(response);
         }
     }
@@ -682,39 +683,48 @@ impl Keep {
     }
 }
 
-/// A file for `path` (`file_at`), its `query` the request's and `asked` its headers: one named by
-/// its content is kept a year, and so is a page's own file asked for with this run's version
-/// (`version`, D-148), or by a name the build's list has (`Hashed`, D-281). Any other is asked for
-/// again each time (`no-cache`, D-280), and answered 304 with no body when the browser's copy is
-/// still the file (`sent_file`, D-223). Under --dev nothing is kept, and no copy is sent.
+/// A file for `path` (`file_at`), answered as the request's `query`, `method` and headers (`asked`)
+/// say: one named by its content is kept a year, and so is a page's own file asked for with this run's
+/// version (`version`, D-148), or by a name the build's list has (`Hashed`, D-281). Any other is asked
+/// for again each time (`no-cache`, D-280), and answered 304 with no body when the browser's copy is
+/// still the file (`sent_file`, D-223). Under --dev nothing is kept, and no copy is sent. Either way
+/// a part of it is sent to a request for one (`file_answer`, D-285).
 async fn file(
     config: &Config,
     hashed: &Hashed,
     path: &str,
     query: Option<&str>,
+    method: &Method,
     asked: &HeaderMap,
 ) -> Option<Response<Body>> {
     let Some(found) = file_at(config, path) else {
         // A name another release gave a file (D-281): the file there is today, kept by nobody.
         let now = file_at(config, &hashed_now(config, hashed, path)?)?;
-        return sent_file(&now, Keep::Never, asked).await;
+        return sent_file(&now, Keep::Never, method, asked).await;
     };
     if config.dev {
-        let bytes = tokio::fs::read(&found).await.ok()?;
-        let mut response = full(StatusCode::OK, content_type(&found), bytes);
+        let mut response =
+            file_answer(&found, content_type(&found), None, method, asked).await.ok()?;
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return Some(response);
     }
     let named = named_by_content(path) || versioned(path, query) || hashed.names.contains(path);
-    sent_file(&found, if named { Keep::Forever } else { Keep::Asked }, asked).await
+    sent_file(&found, if named { Keep::Forever } else { Keep::Asked }, method, asked).await
 }
 
 /// The file at `found`, answered to a request with the headers `asked`: whole, or 304 when it has
 /// the file already (`file_tag`), as a plugin's file is (`files::answer`). A file with a copy beside
 /// it in a coding (`copy_of`: brotli's, D-229, or gzip's, D-225) is answered with the copy the
 /// request takes best (`compression::chosen`: by its weights, brotli's before gzip's between
-/// equals), and says either way that its answer depends on that (`vary`).
-async fn sent_file(found: &Path, keep: Keep, asked: &HeaderMap) -> Option<Response<Body>> {
+/// equals), and says either way that its answer depends on that (`vary`). A request for a part of it
+/// is sent that part (`file_answer`) of what it would be sent whole, the file or the copy: a copy's
+/// parts make up the copy, and its tag says so.
+async fn sent_file(
+    found: &Path,
+    keep: Keep,
+    method: &Method,
+    asked: &HeaderMap,
+) -> Option<Response<Body>> {
     let meta = tokio::fs::metadata(found).await.ok()?;
     let mut copies = Vec::new();
     for coding in Coding::BEST_FIRST {
@@ -739,21 +749,49 @@ async fn sent_file(found: &Path, keep: Keep, asked: &HeaderMap) -> Option<Respon
         *unchanged.status_mut() = StatusCode::NOT_MODIFIED;
         unchanged
     } else {
-        let mut whole =
-            full(StatusCode::OK, content_type(found), tokio::fs::read(sent).await.ok()?);
+        let mut answer =
+            file_answer(sent, content_type(found), Some(&tag), method, asked).await.ok()?;
         if let Some((coding, _)) = zipped {
-            whole.headers_mut().insert(CONTENT_ENCODING, coding.header());
+            answer.headers_mut().insert(CONTENT_ENCODING, coding.header());
         }
-        whole
+        answer
     };
     if varies {
         compression::vary(response.headers_mut());
     }
-    response.headers_mut().insert(CACHE_CONTROL, keep.header());
+    // A range past the file's end is an error, kept by nobody (`unkept`).
+    if response.status() != StatusCode::RANGE_NOT_SATISFIABLE {
+        response.headers_mut().insert(CACHE_CONTROL, keep.header());
+    }
     if let Ok(tag) = HeaderValue::from_str(&tag) {
         response.headers_mut().insert(ETAG, tag);
     }
     Some(response)
+}
+
+/// The file at `path` as the answer to a request with the headers `asked`, `tag` its ETag if it is
+/// sent one: whole, or the part a GET's `Range` asks for (`part_of`, D-285), unless its `If-Range`
+/// says the client has another file's beginning (`still`).
+async fn file_answer(
+    path: &Path,
+    content_type: &'static str,
+    tag: Option<&str>,
+    method: &Method,
+    asked: &HeaderMap,
+) -> std::io::Result<Response<Body>> {
+    let said = |name| asked.get(name).and_then(|value: &HeaderValue| value.to_str().ok());
+    let range = said(RANGE).filter(|_| method == Method::GET && still(said(IF_RANGE), tag, None));
+    let (part, body) = file_part(path, range, method == Method::HEAD).await?;
+    let mut response = Response::new(body);
+    *response.status_mut() = part.status;
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(part.length));
+    if let Some(range) = part.range.and_then(|range| HeaderValue::from_str(&range).ok()) {
+        headers.insert(CONTENT_RANGE, range);
+    }
+    Ok(response)
 }
 
 /// The copy in `coding` of the file at `found` that `rocx build` wrote beside it (`<name>.br`,
@@ -883,7 +921,8 @@ static TAGS: LazyLock<Mutex<HashMap<PathBuf, (Stamp, String)>>> =
 
 /// The `ETag` of the file at `path` (`meta`, its details), from its bytes (`files::tag_of`), after
 /// `prefix` (a copy's coding): the same bytes deployed again keep their tag, and others never share
-/// one, whatever their size and time. Read once for the file as it is, not at each request.
+/// one, whatever their size and time. Read once for the file as it is, not at each request, a chunk at
+/// a time.
 async fn file_tag(path: &Path, meta: &std::fs::Metadata, prefix: &str) -> Option<String> {
     let stamp = Stamp::of(meta);
     let known =
@@ -891,8 +930,9 @@ async fn file_tag(path: &Path, meta: &std::fs::Metadata, prefix: &str) -> Option
     if known.is_some() {
         return known;
     }
-    let bytes = tokio::fs::read(path).await.ok()?;
-    let tag = crate::files::tag_of(prefix, &bytes);
+    let (from, prefix) = (path.to_path_buf(), prefix.to_string());
+    let read = move || crate::files::tag_read(&prefix, std::fs::File::open(from)?);
+    let tag = tokio::task::spawn_blocking(read).await.ok()?.ok()?;
     TAGS.locked().insert(path.to_path_buf(), (stamp, tag.clone()));
     Some(tag)
 }
@@ -1364,8 +1404,11 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
                     .map(|(_, value)| value.to_string())
             })
         };
-        let conditions =
-            Conditions { range: asked_for("range"), if_none_match: asked_for("if-none-match") };
+        let conditions = Conditions {
+            range: asked_for("range"),
+            if_range: asked_for("if-range"),
+            if_none_match: asked_for("if-none-match"),
+        };
         return stored(root, key, &answer.headers, &method, &asked, conditions).await;
     }
 
@@ -1435,17 +1478,19 @@ async fn from_roc(request: Request<Incoming>, config: Arc<Config>, peer: String)
         .map(|body| Full::new(body).boxed())
 }
 
-/// What a request asks of a stored object's answer: a range, and whether it has a copy already.
+/// What a request asks of a stored object's answer: a range, which object it has the rest of, and
+/// whether it has a copy already.
 struct Conditions {
     range: Option<String>,
+    if_range: Option<String>,
     if_none_match: Option<String>,
 }
 
 /// An object the host keeps (`Server.stored`: packages/file-storage's `file:` and `memory:` buckets,
 /// D-047), sent as it is, never through Roc: its length, type, ETag and `last-modified`, and the
 /// answer's own headers (in place of those); 304 when the request's `If-None-Match` meets its ETag;
-/// 206 and the bytes asked for, for one range (416 for one past its end; several, or one that can't
-/// be read, is the whole object); 404 when there is none.
+/// 206 and the bytes asked for, for one range (`part_of`), of the object the client has the rest of
+/// (`still`); 404 when there is none.
 async fn stored(
     root: String,
     key: String,
@@ -1491,7 +1536,7 @@ async fn stored(
         ("content-type".into(), info.content_type.clone()),
         ("accept-ranges".into(), "bytes".into()),
         ("etag".into(), etag.clone()),
-        ("last-modified".into(), modified),
+        ("last-modified".into(), modified.clone()),
     ];
     for line in own.lines() {
         let Some((name, value)) = line.split_once(": ") else { continue };
@@ -1516,75 +1561,124 @@ async fn stored(
             .body(Full::new(Bytes::new()).boxed())
             .unwrap();
     }
-    let size = info.size;
-    let (status, start, length, more) =
-        match conditions.range.as_deref().and_then(|range| one_range(range, size)) {
-            Some(Ok((start, end))) => (
-                StatusCode::PARTIAL_CONTENT,
-                start,
-                end - start + 1,
-                vec![("content-range".to_string(), format!("bytes {start}-{end}/{size}"))],
-            ),
-            Some(Err(())) => {
-                return answer(
-                    StatusCode::RANGE_NOT_SATISFIABLE,
-                    vec![("content-range".into(), format!("bytes */{size}"))],
-                )
-                .body(Full::new(Bytes::new()).boxed())
-                .unwrap();
+    let still = still(conditions.if_range.as_deref(), Some(&etag), Some(&modified));
+    let range = conditions.range.as_deref().filter(|_| still);
+    let head = *method == Method::HEAD;
+    let (part, body) = match found {
+        blobs::Found::Memory(bytes, _) => {
+            let part = part_of(range, info.size);
+            let sent = bytes.slice(part.start as usize..(part.start + part.length) as usize);
+            (part, Full::new(if head { Bytes::new() } else { sent }).boxed())
+        }
+        blobs::Found::File(path, _) => match file_part(&path, range, head).await {
+            Ok(opened) => opened,
+            Err(_) => {
+                return full(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "text/plain; charset=utf-8",
+                    "the object couldn't be read",
+                );
             }
-            None => (StatusCode::OK, 0, size, vec![]),
-        };
-    let builder = answer(status, more).header(hyper::header::CONTENT_LENGTH, length);
-    if *method == Method::HEAD || length == 0 {
-        return builder.body(Full::new(Bytes::new()).boxed()).unwrap();
+        },
+    };
+    let more =
+        part.range.iter().map(|range| ("content-range".to_string(), range.clone())).collect();
+    answer(part.status, more).header(CONTENT_LENGTH, part.length).body(body).unwrap()
+}
+
+/// How much of a file is read at a time as it is sent.
+const CHUNK: u64 = 256 * 1024;
+
+/// The part of the file at `path` that `range` asks for (`part_of`), and its bytes as a body (none for
+/// a `head`). The file is opened, measured and its first chunk read in one step on a blocking
+/// thread, and for most files that is all. A longer one's rest is read a chunk at a time, as the
+/// client takes it, so a film takes no more memory than a stylesheet; one that fails to read, or gets
+/// shorter, meanwhile ends the body there.
+async fn file_part(path: &Path, range: Option<&str>, head: bool) -> std::io::Result<(Part, Body)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (path, range) = (path.to_path_buf(), range.map(str::to_string));
+    let begin = move || {
+        let mut file = std::fs::File::open(path)?;
+        let part = part_of(range.as_deref(), file.metadata()?.len());
+        let wanted = if head { 0 } else { part.length.min(CHUNK) };
+        let mut first = Vec::with_capacity(wanted as usize);
+        if wanted > 0 {
+            if part.start > 0 {
+                file.seek(SeekFrom::Start(part.start))?;
+            }
+            (&mut file).take(wanted).read_to_end(&mut first)?;
+        }
+        // Got shorter since it was measured: its length would be a lie.
+        if (first.len() as u64) < wanted {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok::<_, std::io::Error>((part, first, file))
+    };
+    let (part, first, file) =
+        tokio::task::spawn_blocking(begin).await.map_err(std::io::Error::other)??;
+    if head || part.length <= CHUNK {
+        return Ok((part, Full::new(Bytes::from(first)).boxed()));
     }
-    match found {
-        blobs::Found::Memory(bytes, _) => builder
-            .body(Full::new(bytes.slice(start as usize..(start + length) as usize)).boxed())
-            .unwrap(),
-        blobs::Found::File(path, _) => {
-            use tokio::io::{AsyncReadExt, AsyncSeekExt};
-            let file = match tokio::fs::File::open(&path).await {
-                Ok(mut file) => match file.seek(std::io::SeekFrom::Start(start)).await {
-                    Ok(_) => file,
-                    Err(_) => {
-                        return full(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "text/plain; charset=utf-8",
-                            "the object couldn't be read",
-                        );
-                    }
-                },
-                Err(_) => {
-                    return full(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "text/plain; charset=utf-8",
-                        "the object couldn't be read",
-                    );
-                }
-            };
-            // A chunk at a time, as the client takes them; a file that fails to read ends the body.
-            let chunks =
-                futures_util::stream::unfold((file, length), |(mut file, left)| async move {
-                    if left == 0 {
-                        return None;
-                    }
-                    let mut buffer = vec![0u8; left.min(64 * 1024) as usize];
+    let left = part.length - first.len() as u64;
+    let rest = futures_util::stream::unfold(
+        (tokio::fs::File::from_std(file), Some(first), left),
+        |(mut file, first, left)| async move {
+            use tokio::io::AsyncReadExt;
+            let (chunk, left) = match first {
+                Some(first) => (first, left),
+                None if left == 0 => return None,
+                None => {
+                    let mut buffer = vec![0u8; left.min(CHUNK) as usize];
                     match file.read(&mut buffer).await {
-                        Ok(0) | Err(_) => None,
+                        Ok(0) | Err(_) => return None,
                         Ok(read) => {
                             buffer.truncate(read);
-                            Some((
-                                Ok::<_, Infallible>(Frame::data(Bytes::from(buffer))),
-                                (file, left - read as u64),
-                            ))
+                            (buffer, left - read as u64)
                         }
                     }
-                });
-            builder.body(StreamBody::new(chunks).boxed()).unwrap()
-        }
+                }
+            };
+            Some((Ok::<_, Infallible>(Frame::data(Bytes::from(chunk))), (file, None, left)))
+        },
+    );
+    Ok((part, StreamBody::new(rest).boxed()))
+}
+
+/// What of a file or a stored object an answer sends (`part_of`): its status, its `content-range` if
+/// it says one, the first byte sent, and how many are.
+struct Part {
+    status: StatusCode,
+    range: Option<String>,
+    start: u64,
+    length: u64,
+}
+
+/// What of `size` bytes a request whose `Range` is `range` is sent: for one range, 206 and those
+/// bytes; for one that starts past the end, 416 and none; for no range, several, or one that can't be
+/// read, 200 and all of them.
+fn part_of(range: Option<&str>, size: u64) -> Part {
+    match range.and_then(|range| one_range(range, size)) {
+        Some(Ok((start, end))) => Part {
+            status: StatusCode::PARTIAL_CONTENT,
+            range: Some(format!("bytes {start}-{end}/{size}")),
+            start,
+            length: end - start + 1,
+        },
+        Some(Err(())) => Part {
+            status: StatusCode::RANGE_NOT_SATISFIABLE,
+            range: Some(format!("bytes */{size}")),
+            start: 0,
+            length: 0,
+        },
+        None => Part { status: StatusCode::OK, range: None, start: 0, length: size },
     }
+}
+
+/// Whether what a client has the rest of is still what is here, by its `If-Range`: the ETag it was
+/// sent (a weak one never is), or the `last-modified`; yes when it doesn't ask. When it isn't, the
+/// whole is sent, not a part that doesn't fit the others.
+fn still(if_range: Option<&str>, etag: Option<&str>, modified: Option<&str>) -> bool {
+    if_range.is_none_or(|given| [etag, modified].contains(&Some(given.trim())))
 }
 
 /// The one range `range` asks for of `size` bytes (`bytes=0-99`, `bytes=100-`, `bytes=-100`): its
@@ -1793,8 +1887,8 @@ fn target(uri: &hyper::Uri) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Coding, Config, copy_of, crc32, engine_among, is_copy_of, names_tag, plain_answered,
-        version_of,
+        Coding, Config, Method, copy_of, crc32, engine_among, is_copy_of, names_tag,
+        plain_answered, version_of,
     };
 
     /// Plain HTTP to a server with TLS (D-241): this machine's own requests answered; a browser's,
@@ -1912,7 +2006,8 @@ mod tests {
             tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
                 use http_body_util::BodyExt;
                 let asked = hyper::HeaderMap::new();
-                let response = super::file(&config, &hashed, path, None, &asked).await?;
+                let response =
+                    super::file(&config, &hashed, path, None, &Method::GET, &asked).await?;
                 let kept = response.headers()["cache-control"].to_str().unwrap().to_string();
                 let body = response.into_body().collect().await.unwrap().to_bytes();
                 Some((String::from_utf8(body.to_vec()).unwrap(), kept))
@@ -1983,14 +2078,24 @@ mod tests {
         path: &str,
         given: Option<&str>,
     ) -> hyper::Response<super::Body> {
+        let given: Vec<_> = given.iter().map(|given| ("if-none-match", *given)).collect();
+        asked_as(Method::GET, &dir.join(path), &given)
+    }
+
+    /// What the file at `path` is answered with (`sent_file`), asked by `method` with `headers`.
+    fn asked_as(
+        method: Method,
+        path: &std::path::Path,
+        headers: &[(&'static str, &str)],
+    ) -> hyper::Response<super::Body> {
         let mut asked = hyper::HeaderMap::new();
-        if let Some(given) = given {
-            asked.insert("if-none-match", given.parse().unwrap());
+        for (name, value) in headers {
+            asked.insert(*name, value.parse().unwrap());
         }
         tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap()
-            .block_on(super::sent_file(&dir.join(path), super::Keep::Asked, &asked))
+            .block_on(super::sent_file(path, super::Keep::Asked, &method, &asked))
             .expect("the file")
     }
 
@@ -2039,6 +2144,119 @@ mod tests {
         // Edited under the running server.
         std::fs::write(dir.join("theme.css"), b"a{color:red;top:0}").unwrap();
         assert_eq!(asked_of(&dir, "theme.css", Some(&tag)).status(), 200);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An answer's status, its `content-range`, and its body.
+    fn sent(response: hyper::Response<super::Body>) -> (u16, Option<String>, Vec<u8>) {
+        use http_body_util::BodyExt;
+        let range = response.headers().get("content-range");
+        let range = range.map(|value| value.to_str().unwrap().to_string());
+        let status = response.status().as_u16();
+        let body = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(response.into_body().collect())
+            .unwrap();
+        (status, range, body.to_bytes().to_vec())
+    }
+
+    #[test]
+    fn a_part_of_a_file_is_sent_to_a_request_for_one() {
+        let dir = std::env::temp_dir().join(format!("rocx-file-range-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("clip.mp4");
+        // More than two chunks (`CHUNK`) as the body is read.
+        let bytes: Vec<u8> = (0..600_000u32).map(|at| (at * 13 + 7) as u8).collect();
+        std::fs::write(&clip, &bytes).unwrap();
+        let get = |headers: &[(&'static str, &str)]| asked_as(Method::GET, &clip, headers);
+        let whole = get(&[]);
+        assert_eq!(whole.headers()["accept-ranges"], "bytes");
+        assert_eq!(whole.headers()["content-length"], "600000");
+        let tag = whole.headers()["etag"].to_str().unwrap().to_string();
+        assert_eq!(tag, crate::files::tag_of("", &bytes), "read a chunk at a time");
+        assert_eq!(sent(whole), (200, None, bytes.clone()));
+        let part = |start: usize, end: usize| {
+            (206, Some(format!("bytes {start}-{end}/600000")), bytes[start..=end].to_vec())
+        };
+        let first = get(&[("range", "bytes=0-1")]);
+        assert_eq!(first.headers()["content-type"], "video/mp4");
+        assert_eq!(first.headers()["content-length"], "2");
+        assert_eq!(first.headers()["etag"], tag.as_str(), "the file's");
+        assert_eq!(sent(first), part(0, 1), "what a player asks first");
+        assert_eq!(sent(get(&[("range", "bytes=65000-596000")])), part(65_000, 596_000));
+        assert_eq!(sent(get(&[("range", "bytes=599990-")])), part(599_990, 599_999));
+        assert_eq!(sent(get(&[("range", "bytes=-5")])), part(599_995, 599_999), "the last five");
+        for whole in ["bytes=0-1,5-6", "bytes=5-1", "lines=1-2", "bytes=x"] {
+            assert_eq!(sent(get(&[("range", whole)])), (200, None, bytes.clone()), "{whole}");
+        }
+        let past = get(&[("range", "bytes=600000-")]);
+        assert!(!past.headers().contains_key("cache-control"), "an error: kept by nobody (unkept)");
+        assert_eq!(sent(past), (416, Some("bytes */600000".into()), vec![]));
+        // The rest of a download, of the same file and of another.
+        let rest = ("range", "bytes=599990-");
+        assert_eq!(sent(get(&[rest, ("if-range", &tag)])), part(599_990, 599_999));
+        for other in ["\"another\"", &format!("W/{tag}"), "Sun, 27 Dec 2026 20:00:00 GMT"] {
+            let answer = get(&[rest, ("if-range", other)]);
+            assert_eq!(sent(answer), (200, None, bytes.clone()), "{other}");
+        }
+        assert_eq!(get(&[rest, ("if-none-match", &tag)]).status(), 304, "it has all of it");
+        let head = asked_as(Method::HEAD, &clip, &[rest]);
+        assert_eq!(head.headers()["content-length"], "600000", "a HEAD's range says nothing");
+        assert_eq!(sent(head), (200, None, vec![]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_part_is_of_the_copy_where_the_copy_would_be_sent() {
+        let dir = std::env::temp_dir().join(format!("rocx-copy-range-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("app.wasm");
+        let bytes = b"the file ".repeat(2_000);
+        let copy = brotlied(&bytes);
+        std::fs::write(&file, &bytes).unwrap();
+        std::fs::write(dir.join("app.wasm.br"), &copy).unwrap();
+        let first = ("range", "bytes=0-9");
+        let plain = asked_as(Method::GET, &file, &[first]);
+        assert!(!plain.headers().contains_key("content-encoding"));
+        assert_eq!(plain.headers()["vary"], "accept-encoding");
+        let tag = plain.headers()["etag"].to_str().unwrap().to_string();
+        assert_eq!(sent(plain), (206, Some("bytes 0-9/18000".into()), bytes[..10].to_vec()));
+        let br = ("accept-encoding", "br");
+        let zipped = asked_as(Method::GET, &file, &[first, br]);
+        assert_eq!(zipped.headers()["content-encoding"], "br");
+        assert_eq!(
+            sent(zipped),
+            (206, Some(format!("bytes 0-9/{}", copy.len())), copy[..10].to_vec())
+        );
+        let mixed = asked_as(Method::GET, &file, &[first, br, ("if-range", &tag)]);
+        assert_eq!(sent(mixed), (200, None, copy), "it has the file's beginning, not the copy's");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_part_of_a_file_is_sent_under_dev_too() {
+        let dir = std::env::temp_dir().join(format!("rocx-dev-range-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("clip.mp4"), b"0123456789").unwrap();
+        let config =
+            Config { statics: vec![dir.clone()], dev: true, ..Config::parse(Vec::new()).unwrap() };
+        let mut asked = hyper::HeaderMap::new();
+        asked.insert("range", "bytes=2-4".parse().unwrap());
+        let answer = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(super::file(
+                &config,
+                &super::Hashed::default(),
+                "/clip.mp4",
+                None,
+                &Method::GET,
+                &asked,
+            ))
+            .unwrap();
+        assert_eq!(answer.headers()["cache-control"], "no-store");
+        assert_eq!(sent(answer), (206, Some("bytes 2-4/10".into()), b"234".to_vec()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -745,6 +745,32 @@ test("--max-body (MAX_BODY) sets the limit: bytes, or KiB, MiB, GiB; the limit i
 	}
 });
 
+// ---- Static files ----
+
+test("static files: a part of one is sent to a request for it (Range), under --dev too; a HEAD says how long it is; a range past its end is a 416 that nobody keeps", { skip }, async () => {
+	const statics = join(dir, "ranged");
+	mkdirSync(statics, { recursive: true });
+	const bytes = Buffer.from(Array.from({ length: 700_000 }, (_, i) => (i * 13 + 7) % 256));
+	writeFileSync(join(statics, "clip.mp4"), bytes);
+	for (const flags of [[], ["--dev"]]) {
+		const files = await start(["--static", statics, ...flags], app, mailEnv());
+		try {
+			const whole = await files.get("/clip.mp4");
+			assert.deepEqual([whole.status, whole.headers.get("content-type"), whole.headers.get("accept-ranges"), whole.headers.get("content-length")], [200, "video/mp4", "bytes", "700000"]);
+			assert.deepEqual(Buffer.from(await whole.arrayBuffer()), bytes);
+			const part = await files.get("/clip.mp4", { headers: { range: "bytes=100000-699998" } });
+			assert.deepEqual([part.status, part.headers.get("content-range"), part.headers.get("content-length")], [206, "bytes 100000-699998/700000", "599999"]);
+			assert.deepEqual(Buffer.from(await part.arrayBuffer()), bytes.subarray(100_000, 699_999));
+			const head = await files.get("/clip.mp4", { method: "HEAD" });
+			assert.deepEqual([head.status, head.headers.get("content-length"), (await head.arrayBuffer()).byteLength], [200, "700000", 0]);
+			const past = await files.get("/clip.mp4", { headers: { range: "bytes=700000-" } });
+			assert.deepEqual([past.status, past.headers.get("content-range"), past.headers.get("cache-control")], [416, "bytes */700000", "no-store"]);
+		} finally {
+			await files.stop();
+		}
+	}
+});
+
 // ---- Bytes ----
 
 test("bytes: a body is the bytes as they came (16 MiB of them at most), read as text only when asked; an answer of bytes is sent as they are", { skip }, async () => {
@@ -3325,6 +3351,11 @@ for (const backend of backends) {
 		assert.deepEqual(Buffer.from(await tail.arrayBuffer()), bytes.subarray(69_995), "the last five bytes");
 		const past = await ask(`/storage/serve?key=${key}`, { headers: { range: "bytes=70000-" } });
 		assert.equal(past.status, 416, "a range past its end");
+		// The rest of a download: of the object it has the beginning of, or else the whole of this one.
+		for (const [has, status, length] of [[etag, 206, 10], ['"another"', 200, 70_000]]) {
+			const rest = await ask(`/storage/serve?key=${key}`, { headers: { range: "bytes=69990-", "if-range": has } });
+			assert.deepEqual([rest.status, (await rest.arrayBuffer()).byteLength], [status, length], `If-Range: ${has}`);
+		}
 		const same = await ask(`/storage/serve?key=${key}`, { headers: { "if-none-match": etag } });
 		assert.equal(same.status, 304);
 		const whole = await ask(`/storage/serve?key=${key}&whole=1`, { headers: { range: "bytes=69990-69999" } });

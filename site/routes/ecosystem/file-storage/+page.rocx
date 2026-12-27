@@ -232,10 +232,10 @@ view! = |_|
 				<li>From a directory or memory, the server sends the file it keeps (<code>Server.stored</code>).</li>
 			</ul>
 			<p>
-				The request's <code>Range</code> and <code>If-None-Match</code> headers (and, to S3,
-				<code>If-Range</code> and <code>If-Modified-Since</code> too) are passed on, so a video player's range
+				The request's <code>Range</code>, <code>If-Range</code> and <code>If-None-Match</code> headers (and, to
+				S3, <code>If-Modified-Since</code> too) are passed on, so a video player's range
 				requests get 206s and a browser's cache gets its 304s. The answer is 200; 206 for a range; 416 for a
-				range past the end; 304 for a matching ETag; 404 for a file that isn't there, or an empty key. It
+				range past the end; the whole file for the rest of one that has changed since; 304 for a matching ETag; 404 for a file that isn't there, or an empty key. It
 				carries the file's length, range, ETag and last modified time. An empty <code>content_type</code>
 				sends the type the file was stored with, and an empty <code>cache_control</code> sends none. The
 				headers come from the request record, so you can change them first: <code>serve_whole!</code> above

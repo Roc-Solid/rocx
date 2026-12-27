@@ -41,7 +41,25 @@ struct Copy {
 
 /// An ETag of `bytes`: their SHA-256's first 16 bytes in hex, quoted, after `prefix`.
 pub fn tag_of(prefix: &str, bytes: &[u8]) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
+    tag(prefix, ring::digest::digest(&ring::digest::SHA256, bytes))
+}
+
+/// The ETag (`tag_of`) of all that `from` reads, a chunk at a time: a file of any size takes little
+/// memory.
+pub fn tag_read(prefix: &str, mut from: impl std::io::Read) -> std::io::Result<String> {
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut chunk = vec![0; 64 * 1024];
+    loop {
+        match from.read(&mut chunk) {
+            Ok(0) => return Ok(tag(prefix, digest.finish())),
+            Ok(read) => digest.update(&chunk[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn tag(prefix: &str, digest: ring::digest::Digest) -> String {
     let hex: String = digest.as_ref().iter().take(16).map(|byte| format!("{byte:02x}")).collect();
     format!("\"{prefix}{hex}\"")
 }

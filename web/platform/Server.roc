@@ -208,8 +208,9 @@ Server := [].{
 	## An answer whose body is the object at `key` under `root` (`Blobs`: `file:<dir>`,
 	## `memory:<name>`), sent by the server as it is, never through Roc: 200 with its length, type
 	## (its own, unless `headers` say another), ETag and `last-modified`; 206 for the request's
-	## `Range` (one range; 416 for one past its end); 304 for an `If-None-Match` its ETag meets; 404
-	## when there is none. The range and the ETag asked about are `request`'s, as its record has them
+	## `Range` (one range; 416 for one past its end; the whole when `If-Range` names another object's
+	## ETag or `last-modified`); 304 for an `If-None-Match` its ETag meets; 404
+	## when there is none. The range and the ETags asked about are `request`'s, as its record has them
 	## (`passed_on`), so an app may drop or change them first. `headers` are added, or replace those
 	## (`cache-control`). The answer's own `status` (200) is a stand-in.
 	stored : Str, Str, Request, List({ name : Str, value : Str }) -> Response

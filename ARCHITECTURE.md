@@ -497,6 +497,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-260 Passwords are hashed by the server's host: `Password.hash!` and `check!`
 - D-280 A static file is asked for again before each use, and its tag is of its bytes (changed by D-281)
 - D-281 A static file the markup names has its content's hash in its name (changed by D-282)
+- D-285 A part of a static file is sent to a request for one
 
 ### Databases
 
